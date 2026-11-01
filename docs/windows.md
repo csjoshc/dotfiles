@@ -55,7 +55,7 @@ Git configuration stays a physical local file with a shared include. Configure n
 A checkout shared by Windows and WSL also shares its Git hooks, including across linked worktrees. `pre-commit install` records the installing environment's Python path; installing it in one environment does not make the hook portable to the other. For a WSL-installed hook, run commits from WSL with `pre-commit` and the configured hook tools available there. Use the same worktree and staged changes, for example:
 
 ```sh
-cd /mnt/c/Users/Me/Projects/bootstrap  # or the path to your worktree
+cd /mnt/c/Users/Me/Projects/example-project  # or the path to your worktree
 git status
 git commit -m "your message"
 ```
