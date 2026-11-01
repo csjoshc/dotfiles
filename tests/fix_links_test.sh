@@ -73,12 +73,20 @@ check "an absolute managed link is migrated to relative" "$([[ $(readlink "${lin
 check "migrating a managed link creates no backup" "$(! compgen -G "${links[0]}.pre-bootstrap.*" >/dev/null; echo $?)"
 check "the migrated link remains healthy" "$(status "$h" >/dev/null; echo $?)"
 
-# 4. Re-running heals nothing more.
+# 4. Directory links need the same migration without moving the replacement into their target.
+dir_link=$h/.config/nvim
+rm "$dir_link"
+ln -s "$copy/nvim" "$dir_link"
+out=$(run "$h" --fix-links); rc=$?
+check "an absolute managed directory link becomes relative" "$([[ $(readlink "$dir_link") != /* && $dir_link -ef $copy/nvim && $rc -eq 0 ]]; echo $?)"
+check "relinking a directory leaves no temporary link in its source" "$(! compgen -G "$copy/nvim/nvim.tmp-link.*" >/dev/null; echo $?)"
+
+# 5. Re-running heals nothing more.
 out=$(run "$h" --fix-links); rc=$?
 check "an idempotent re-run exits 0" "$rc"
 check "an idempotent re-run links nothing" "$(! grep -q '^link     ' <<<"$out"; echo $?)"
 
-# 5. A real file or a foreign link at a destination is skipped, not replaced.
+# 6. A real file or a foreign link at a destination is skipped, not replaced.
 rm "${links[2]}" "$h/.config/git/protect-refs"
 echo '# mine' >"$h/.config/git/protect-refs"
 ln -sf /elsewhere.gitconfig "$h/.local/bin/git-tidy"

@@ -26,7 +26,7 @@ link_target_matches() {
 }
 
 link_to() {
-  local src=$1 dst=$2 policy=$3 target tmp
+  local src=$1 dst=$2 policy=$3 target tmp old
   target=$(relative_link_target "$src" "$dst") || return 1
   if [[ -L $dst ]] && link_target_matches "$dst" "$src"; then
     if [[ $(readlink "$dst") == "$target" ]]; then
@@ -36,7 +36,16 @@ link_to() {
     echo "relink   $dst -> $target"
     tmp="$dst.tmp-link.$$"
     run ln -s "$target" "$tmp" || return 1
-    run mv -f "$tmp" "$dst"
+    old="$dst.old-link.$$"
+    if ! run mv "$dst" "$old"; then
+      run unlink "$tmp"
+      return 1
+    fi
+    if ! run mv "$tmp" "$dst"; then
+      run mv "$old" "$dst" || echo "FAIL     could not restore $dst from $old" >&2
+      return 1
+    fi
+    run unlink "$old"
     return
   fi
   if [[ -e $dst || -L $dst ]]; then
