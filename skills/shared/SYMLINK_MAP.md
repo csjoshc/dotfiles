@@ -28,7 +28,7 @@ An external skill import blocks sync until its native readers are verified and i
 
 Codex installs system-managed skills (`imagegen`, `openai-docs`, `plugin-creator`, `skill-creator`, `skill-installer`, `slides`, `spreadsheets`) directly into `~/.codex/skills/`, marked by `~/.codex/skills/.system/.codex-system-skills.marker`. These are not portable to other agents.
 
-To preserve codex-only content while still syncing master skills, `~/.codex/skills/` is a real directory containing **per-skill symlinks** to `~/dotfiles/skills/<name>/`. Codex-managed skills coexist as plain directories.
+To preserve codex-only content while still syncing shared skills, `~/.codex/skills/` is a real directory containing **per-skill symlinks** to `~/dotfiles/skills/<name>/`. Codex-managed skills coexist as plain directories.
 
 Use the sync script for Codex links so it preserves `.system/` and native skills:
 
@@ -67,7 +67,7 @@ Projects inherit `~/AGENTS.md` from the home directory; keep project-specific ru
 | **Cline** | `.clinerules` | (Refers to AGENTS.md) | Shim file | Shim file |
 
 **Note:** All project-level skill folders (`.skills/`, `.claude/skills/`, etc.) MUST be added to the project's `.gitignore` and `.cursorignore`.
-Claude Desktop is sandboxed and cannot follow symlinks outside the workspace; use the filtered `rsync -aL` command in [sync/skills.md](../sync/skills.md) and re-copy when the master store changes.
+Claude Desktop is sandboxed and cannot follow symlinks outside the workspace; use the filtered `rsync -aL` command in [sync/skills.md](../sync/skills.md) and re-copy when the shared skills tree changes.
 The global directory of per-skill links (`~/.claude/skills/<name> → ~/dotfiles/skills/<name>`) is unaffected.
 
 ## Setup: Local `.skills` Granular Loop

@@ -8,16 +8,16 @@ disable-model-invocation: true
 
 For a named mode, read its file below.
 
-| Task | Read | Master store |
+| Task | Read | Source |
 |---|---|---|
 | Sync, audit or ingest skills; fix broken or stale links | [skills.md](skills.md) (run `sync.py`) | `~/dotfiles/skills` |
 | Reconcile, toggle or onboard one native MCP consumer | [mcp.md](mcp.md) | `~/.secrets/mcp.json` and private-pack `~/.secrets/mcp.d/` definitions |
 | Rotate or add a token or API key | [mcp.md#rotating-a-token](mcp.md#rotating-a-token) | The binding's declared work or personal credential store |
-| Sync or audit guard hooks (`/sync hooks`) | [../shared/HOOK_PRINCIPLES.md#guard-sync](../shared/HOOK_PRINCIPLES.md#guard-sync) | `~/dotfiles/skills/hooks/` and bootstrap's `BOM.md` |
+| Sync or audit guard hooks (`/sync hooks`) | [../shared/HOOK_PRINCIPLES.md#guard-sync](../shared/HOOK_PRINCIPLES.md#guard-sync) | `skills/hooks/` and the dotfiles `BOM.md` |
 
 With no mode specified, include the guard audit alongside skill-link discovery.
 Hook reconciliation is agent-assisted; `sync.py` does not install hooks.
-Per-repo git hooks belong to `/onboard` (step 0g); sync installs them only in `~/dotfiles/skills` and `~/dotfiles`.
+Per-repo Git hooks belong to `/onboard` (step 0g); sync installs them only in the dotfiles repository.
 An audit writes nothing; repair preserves unrelated settings and asks before replacing conflicting configuration.
 Report registration separately from live enforcement, and leave unverified harnesses explicit.
 Sync does not authorize commits, pushes, merges, service restarts or removal of old history.

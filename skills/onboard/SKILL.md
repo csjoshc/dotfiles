@@ -191,10 +191,10 @@ context exclusions, and operational rules.
 
 ## 5. Agent Synchronization & Symlinking (Multi-Tool)
 
-`~/dotfiles/skills` is the single authoritative store; tool-specific paths map to it.
+The `skills/` subtree of the dotfiles checkout is the shared source; tool-specific paths map to it.
 
-- **Claude Code CLI:** the global symlink `~/.claude/skills -> ~/dotfiles/skills` covers it. No project-level action.
-- **Claude Desktop:** sandboxed, cannot follow external symlinks. Use the filtered `rsync` copy in [sync/skills.md](../sync/skills.md) (about 2 MB; never a plain `cp -r ~/dotfiles/skills`) and re-run it when the master store changes.
+- **Claude Code CLI:** global per-skill links under `~/.claude/skills` are managed by sync. No project-level action.
+- **Claude Desktop:** sandboxed, cannot follow external symlinks. From the dotfiles checkout root, use the filtered `rsync` copy in [sync/skills.md](../sync/skills.md) (about 2 MB; never a plain `cp -r skills`) and re-run it when the shared skills tree changes.
 - **Everything else:** audit and establish links per [shared/SYMLINK_MAP.md](../shared/SYMLINK_MAP.md) before completing onboarding. Link, don't copy.
 - Add project-level skill folders (`.skills/`, `.claude/skills/`, etc.) to `.gitignore`.
 - Use `sync` to audit and fix broken links and stale copies.

@@ -9,7 +9,7 @@ Inspect the effective config root before editing; wrapper profiles can use a dif
 
 | Tool / Platform | Config Path | Root Key | Transports Supported | Toggle Approach |
 | :--- | :--- | :--- | :--- | :--- |
-| **Master store** | `~/.secrets/mcp.json` | `mcpServers` | any | Change intent, then reconcile each affected consumer |
+| **Definition store** | `~/.secrets/mcp.json` | `mcpServers` | any | Change intent, then reconcile each affected consumer |
 | **Devin** | `~/.config/devin/mcp_config.json`; project `.devin/mcp_config.json` | `mcpServers` | stdio, http | Preserve native permissions and inspect project overrides |
 | **Claude Code (CLI)** — user scope | `~/.claude.json` | root `mcpServers` | stdio, http, sse | Remove entry (no `enabled` field support) |
 | **Claude Code (CLI)** — local scope | `~/.claude.json` | `projects["<abs-path>"].mcpServers` | stdio, http, sse | Remove entry |
