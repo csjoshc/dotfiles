@@ -8,7 +8,8 @@ Mac unless a line says Windows.
 ## Prerequisites
 
 - Homebrew at `/opt/homebrew` (Apple Silicon) or `/usr/local`; install from https://brew.sh if missing.
-- Homebrew may need a compatible Xcode or Command Line Tools selection for formulae; macOS requires admin authorization to install or switch Apple developer tools.
+- Homebrew installs bottles and casks without Xcode or Command Line Tools; a formula built from source needs compatible tools.
+  macOS requires admin authorization to install or switch Apple developer tools, so prefer bottles when available.
   The OpenCode CLI uses its upstream per-user installer and does not need Xcode or Homebrew.
 - Windows uses WezTerm as its terminal; see [Windows](#windows) for the WSL and native host requirements.
 
