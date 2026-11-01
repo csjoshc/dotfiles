@@ -15,6 +15,7 @@ import platform
 import shutil
 import subprocess
 import sys
+import tempfile
 from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
@@ -340,6 +341,8 @@ def sync_per_skill_links(config: PlatformConfig, logger: Logger) -> bool:
     logger.info(f"Syncing {config.name} per-skill symlinks...")
 
     legacy_system = None
+    legacy_target = None
+    system_stage = None
     if is_symlink(links_dir):
         if links_dir.resolve() not in {
             SKILLS_DIR.resolve(), (HOME / ".skills").resolve()
@@ -348,16 +351,40 @@ def sync_per_skill_links(config: PlatformConfig, logger: Logger) -> bool:
             return False
         if config.platform_key == "codex" and (links_dir / ".system").is_dir():
             legacy_system = (links_dir / ".system").resolve()
+            legacy_target = links_dir.resolve()
+            system_stage = Path(tempfile.mkdtemp(
+                prefix=f".{links_dir.name}.system-", dir=links_dir.parent
+            ))
+            try:
+                shutil.copytree(legacy_system, system_stage / ".system")
+            except OSError:
+                shutil.rmtree(system_stage, ignore_errors=True)
+                raise
         logger.warn(
             f"{config.name} skills path is a symlink to the master store; "
             "converting to a real directory with per-skill links."
         )
-        remove_link(links_dir)
+        try:
+            remove_link(links_dir)
+        except OSError:
+            if system_stage is not None:
+                shutil.rmtree(system_stage, ignore_errors=True)
+            raise
 
-    links_dir.mkdir(parents=True, exist_ok=True)
-    if legacy_system is not None and not (links_dir / ".system").exists():
-        if not create_symlink(links_dir / ".system", legacy_system):
-            return False
+    try:
+        links_dir.mkdir(parents=True, exist_ok=True)
+        if system_stage is not None:
+            (system_stage / ".system").rename(links_dir / ".system")
+            logger.info("  Detached .system/ from the retired shared store")
+    except OSError:
+        if links_dir.is_dir() and not any(links_dir.iterdir()):
+            links_dir.rmdir()
+        if legacy_target is not None and not links_dir.exists() and not is_symlink(links_dir):
+            create_symlink(links_dir, legacy_target)
+        raise
+    finally:
+        if system_stage is not None:
+            shutil.rmtree(system_stage, ignore_errors=True)
 
     added = 0
     repaired = 0

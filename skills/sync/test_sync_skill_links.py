@@ -152,6 +152,36 @@ class TestOmpSkillLink(unittest.TestCase):
 
 
 class TestPrivateSkillBoundary(unittest.TestCase):
+    def test_codex_system_skills_survive_removing_the_legacy_store(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            home = Path(temporary).resolve()
+            script, master = copied_sync(home)
+            (master / "public").mkdir(parents=True)
+            (master / "public/SKILL.md").write_text("public definition\n")
+            legacy = home / ".skills"
+            system = legacy / ".system"
+            system.mkdir(parents=True)
+            marker = system / "manifest.json"
+            marker.write_text("system-managed\n")
+            codex = home / ".codex/skills"
+            codex.parent.mkdir(parents=True)
+            codex.symlink_to(legacy, target_is_directory=True)
+
+            result = subprocess.run(
+                [sys.executable, "-B", str(script)],
+                env=dict(os.environ, HOME=str(home), USERPROFILE=str(home)),
+                capture_output=True, text=True, encoding="utf-8", timeout=10, check=False,
+            )
+
+            migrated_system = codex / ".system"
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertTrue((codex / "public").is_symlink())
+            self.assertTrue(migrated_system.is_dir())
+            self.assertFalse(migrated_system.is_symlink())
+            self.assertEqual(marker.read_text(), "system-managed\n")
+            shutil.rmtree(legacy)
+            self.assertEqual((migrated_system / "manifest.json").read_text(), "system-managed\n")
+
     def test_project_skills_link_is_relative_to_the_repo_tree(self):
         with tempfile.TemporaryDirectory() as temporary:
             home = Path(temporary).resolve()
