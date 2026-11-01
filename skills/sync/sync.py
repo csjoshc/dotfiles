@@ -279,7 +279,7 @@ def audit_symlink(
         result.symlink_status = Status.WRONG_TARGET
         result.symlink_details = (
             f"{config.name} skills must be a real directory of per-skill symlinks, "
-            "not a single symlink to ~/.skills"
+            "not a single symlink to the shared skills tree"
         )
         logger.warn(f"{config.name}: Skills path is a full symlink (unsafe)")
         return result
@@ -316,7 +316,7 @@ def audit_symlink(
         return result
 
     result.symlink_status = Status.SYNCED
-    result.symlink_details = "per-skill symlinks → ~/.skills/<name>"
+    result.symlink_details = f"per-skill symlinks → {SKILLS_DIR}/<name>"
     logger.info(f"{config.name}: Per-skill symlinks OK")
     return result
 
@@ -325,7 +325,7 @@ def repair_symlink(config: PlatformConfig, logger: Logger) -> bool:
     """Repair a broken skills symlink."""
     # Codex keeps system-managed skills under ~/.codex/skills/.system and
     # must remain a real directory of per-skill symlinks — never a single
-    # symlink to ~/.skills (that shadows .system and risks rmtree of it).
+    # symlink to the shared tree (that shadows .system and risks rmtree of it).
     return sync_per_skill_links(config, logger)
 
 
@@ -498,7 +498,7 @@ def audit_permissions(config: PlatformConfig, logger: Logger) -> AuditResult:
 
 
 def repair_permissions(config: PlatformConfig, logger: Logger) -> bool:
-    """Add the ~/.skills allow rules to opencode's config, keeping every other key and the mode."""
+    """Allow this checkout's skills tree and remove obsolete shared-store rules."""
     path = config.config_path
     try:
         data = json.loads(path.read_text()) if path.exists() else {}
@@ -619,7 +619,7 @@ def full_audit(
                     repaired = repair_permissions(config, logger)
                     if repaired:
                         combined.permission_status = Status.PERMISSION_OK
-                        combined.permission_details = "~/.skills allowed (repaired)"
+                        combined.permission_details = f"{SKILLS_DIR} allowed (repaired)"
 
         results.append(combined)
 

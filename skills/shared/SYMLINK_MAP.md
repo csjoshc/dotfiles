@@ -58,7 +58,7 @@ Projects inherit `~/AGENTS.md` from the home directory; keep project-specific ru
 
 | Tool / Platform | Project Path | Target | Method | Purpose |
 | :--- | :--- | :--- | :--- | :--- |
-| **Universal Shim** | `.skills/` | Granular links to `~/dotfiles/skills/` | Symlink | General discovery (primary onboarding output) |
+| **Universal Shim** | `.skills/` | `~/dotfiles/skills/` | Directory link | General discovery (primary onboarding output) |
 | **Claude Code** | `.claude/skills` | `~/dotfiles/skills` | **Filtered copy** (see sync/skills.md) | Materializes upstream skill links for sandboxed projects |
 | **Cursor** | `.cursor/rules/master` | `~/dotfiles/skills` | Symlink | .mdc indexing |
 | **VS Code / Copilot** | `.vscode/skills` | `~/dotfiles/skills` | Symlink | Copilot workspace settings |
@@ -70,9 +70,9 @@ Projects inherit `~/AGENTS.md` from the home directory; keep project-specific ru
 Claude Desktop is sandboxed and cannot follow symlinks outside the workspace; use the filtered `rsync -aL` command in [sync/skills.md](../sync/skills.md) and re-copy when the shared skills tree changes.
 The global directory of per-skill links (`~/.claude/skills/<name> → ~/dotfiles/skills/<name>`) is unaffected.
 
-## Setup: Local `.skills` Granular Loop
+## Setup: Project `.skills` Link
 
-When onboarding a new project, use `sync.py --project` to add relative per-skill links in its `.skills` folder.
+When onboarding a project, use `sync.py --project` to link its `.skills` folder to the shared skills tree.
 
 ### macOS / Linux
 

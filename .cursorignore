@@ -9,7 +9,7 @@
 .DS_Store
 Thumbs.db
 
-# Local skill shims (symlinks to ~/.skills)
+# Local skill shims (links into the checkout's skills/ tree)
 .skills/
 .claude/skills/
 .cursor/rules/master
