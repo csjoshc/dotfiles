@@ -35,7 +35,7 @@ Distinguish verified implementation claims from review readiness under the contr
 
 For a bug fix or new behavior, show a check that fails without the change and passes with it.
 For preservation or refactoring, unchanged outcomes on both versions are expected.
-Use `python3 ~/.skills/tdd/scripts/red_first.py` where applicable (`--help` for characterization exemptions).
+Use `python3 ~/dotfiles/skills/tdd/scripts/red_first.py` where applicable (`--help` for characterization exemptions).
 A `WEAK` verdict means base failed only on a missing name; say so and show the check would catch a wrong implementation.
 
 | Change type | Required evidence | Format |

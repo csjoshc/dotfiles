@@ -13,7 +13,7 @@ sibling codes from the same row.
 
 - **AP-1..AP-16** — [`challenge/references/anti-patterns.md`](../challenge/references/anti-patterns.md) (design altitude)
 - **ARCH-\*-\*** — [`reviews/arch-violations/`](arch-violations/README.md) (diff / both altitudes)
-- **M1..M12** + **P5-1..P5-12** — [`~/.skills/shared/QUALITY_RUBRIC.md`](../shared/QUALITY_RUBRIC.md) (mechanical / subjective)
+- **M1..M12** + **P5-1..P5-12** — [`~/dotfiles/skills/shared/QUALITY_RUBRIC.md`](../shared/QUALITY_RUBRIC.md) (mechanical / subjective)
 
 ## Contents
 
@@ -193,7 +193,7 @@ table; they shape its next revision.
   Benefit: findings become navigable without grepping this file.
   Cost: ~60 entries to touch across three files. Deferred.
 - **Physical consolidation (Stage 3).** Move all taxonomies into
-  `~/.skills/patterns/{design,structural,mechanical}/`. Breaks existing
+  `~/dotfiles/skills/patterns/{design,structural,mechanical}/`. Breaks existing
   skill loaders; forces shape unification that degrades each category.
   Almost certainly not worth it. Documented here so the question does
   not re-open later.
@@ -217,7 +217,7 @@ table; they shape its next revision.
   of infrastructure") added to `challenge/references/anti-patterns.md`.
   `P5-13` ("eager construction at init") and `P5-14` ("mutable domain
   entity / in-place mutation") added to
-  `~/.skills/shared/QUALITY_RUBRIC.md` Part 5. Demeter left without an M-code
+  `~/dotfiles/skills/shared/QUALITY_RUBRIC.md` Part 5. Demeter left without an M-code
   (documented above).
 - **Per-smell good-finding / good-dismissal few-shots (resolved).**
   `ARCH-DEP-IO-IN-PURE`, `ARCH-BND-DEMETER`, `ARCH-BND-EAGER-INIT`,

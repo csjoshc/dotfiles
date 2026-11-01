@@ -64,7 +64,7 @@ Review in the current session by default.
 Open a diff pane only when the user explicitly requests one:
 
 ```bash
-~/.skills/shared/scripts/side-diff.sh <base>...<head>
+~/dotfiles/skills/shared/scripts/side-diff.sh <base>...<head>
 ```
 
 For a PR that isn't checked out, run `git fetch origin <base> pull/<N>/head` and pass `origin/<base>...FETCH_HEAD`.
@@ -87,7 +87,7 @@ Done when it prints `side-pane: <where>`; on exit 1, give the user the printed c
    (workflow in `reference/review-operations.md`).
 7. Emit `REVIEW-LEDGER` and `REVIEW-GATE: report → post` (local mode: stop
    at `phase-1 → report`).
-8. Run `python3 ~/.skills/reviews/validate.py --transcript <draft> --repo <root>`
+8. Run `python3 ~/dotfiles/skills/reviews/validate.py --transcript <draft> --repo <root>`
    (add `--local` in local mode); exit 0 required before posting or reporting.
    The transcript file carries the fenced blocks; local-mode chat stays lean.
 9. Disposition (see Fix-first disposition): apply auto-fixable findings to
@@ -106,7 +106,7 @@ companions below.
 Every `/pr-review` session emits, in order:
 
 1. One or more `REVIEW-FINDINGS` fenced blocks (schema in
-   [`~/.skills/reviews/schemas.md`](../reviews/schemas.md)).
+   [`~/dotfiles/skills/reviews/schemas.md`](../reviews/schemas.md)).
 2. `REVIEW-GATE: phase-1 → report. Criteria: [...]. Proceeding: yes.`
 3. `REVIEW-LEDGER` YAML summarizing counts and confidence.
 4. `REVIEW-GATE: report → post. Criteria: [validator exit 0: met]. Proceeding: yes.`
@@ -118,7 +118,7 @@ with evidence, disposition, and the validator boolean; the transcript
 (`.agent-local/reviews/<slug>.md`) carries the blocks. The blocks reappear
 readable only when something posts.
 
-Validate before reporting: run `python3 ~/.skills/reviews/validate.py --transcript <draft>`
+Validate before reporting: run `python3 ~/dotfiles/skills/reviews/validate.py --transcript <draft>`
 (add `--local` in local mode); exit 0 required before posting or reporting.
 
 Transcript-carrying rules (unchanged): every finding carries `source`
@@ -133,7 +133,7 @@ Architectural Drift. `line` is the new-file line number, not the diff-text
 position.
 
 Fixed phase sequence is documented in
-[`~/.skills/reviews/runbook.md`](../reviews/runbook.md).
+[`~/dotfiles/skills/reviews/runbook.md`](../reviews/runbook.md).
 
 ---
 
@@ -184,9 +184,9 @@ req.body.user_id  →  used in `WHERE id = ${user_id}`
 | [`../reviews/runbook.md`](../reviews/runbook.md)                   | Fixed phase sequence shared with cleanup                                | Every invocation |
 | [`../reviews/validate.py`](../reviews/validate.py)                 | Pre-post validator (stdlib-only)                                        | Before posting   |
 | [`../reviews/arch-violations/`](../reviews/arch-violations/)       | Architectural-violation catalog (11 files; index in README.md)          | Lens 6 runs      |
-| [`~/.skills/shared/QUALITY_RUBRIC.md`](../shared/QUALITY_RUBRIC.md) | Supplementary rubric (M1–M12, Tiers A–I, anti-patterns)                 | Supplementary    |
-| [`~/.skills/shared/TEST_ANTIPATTERNS.md`](../shared/TEST_ANTIPATTERNS.md) | Supplementary test anti-pattern catalog                            | Supplementary    |
-| [`~/.skills/shared/SKILL_NOISE_TERMS.md`](../shared/SKILL_NOISE_TERMS.md) | Skill-internal terms that must not appear in committed artifacts — flag as `scope-leak` | When reviewing comments, CI YAML, Makefile, PR body |
+| [`~/dotfiles/skills/shared/QUALITY_RUBRIC.md`](../shared/QUALITY_RUBRIC.md) | Supplementary rubric (M1–M12, Tiers A–I, anti-patterns)                 | Supplementary    |
+| [`~/dotfiles/skills/shared/TEST_ANTIPATTERNS.md`](../shared/TEST_ANTIPATTERNS.md) | Supplementary test anti-pattern catalog                            | Supplementary    |
+| [`~/dotfiles/skills/shared/SKILL_NOISE_TERMS.md`](../shared/SKILL_NOISE_TERMS.md) | Skill-internal terms that must not appear in committed artifacts — flag as `scope-leak` | When reviewing comments, CI YAML, Makefile, PR body |
 
 ---
 

@@ -70,7 +70,7 @@ from [references/prompt-templates.md](references/prompt-templates.md) or
 Halt and ask only for auth, public API, data-model, security, conflicting
 tickets, undefined success, a failed evidence review, or a specialist skill's
 own sign-off. Record reversible assumptions on the ticket.
-See `~/.skills/shared/ASSUMPTION_TIERS.md`.
+See `~/dotfiles/skills/shared/ASSUMPTION_TIERS.md`.
 
 ## Status output
 

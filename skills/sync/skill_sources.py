@@ -111,7 +111,7 @@ def sync_sources(master, audit=False):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--master", type=Path, default=Path.home() / ".skills")
+    parser.add_argument("--master", type=Path, default=Path(__file__).resolve().parent.parent)
     parser.add_argument("--audit", action="store_true")
     args = parser.parse_args()
     try:

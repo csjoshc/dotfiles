@@ -4,21 +4,21 @@ Authoritative symlink mapping for all AI coding agents. Used by `onboard` and `s
 
 ## Global Symlinks
 
-Native skill roots are real directories containing per-skill links to the public store at `~/.skills`.
-That store holds public definitions only; private pack skills belong in approved native consumer roots.
-Before any manual link or copy below, run `python3 ~/.skills/sync/sync.py --audit` successfully.
+Native skill roots are real directories containing per-skill links to the versioned skills tree at `~/dotfiles/skills`.
+Private pack skills stay in their owning packs and approved native consumer roots.
+Before any manual link or copy below, run `python3 ~/dotfiles/skills/sync/sync.py --audit` successfully.
 An external skill import blocks sync until its native readers are verified and its shared import is retired with approval.
 
 | Tool / Platform | Global Path | Target |
 | :--- | :--- | :--- |
-| **Master Store** | `~/.skills` | (Authoritative) |
-| **Codex** | `~/.codex/skills/<name>` | `~/.skills/<name>` (per-skill, see note) |
-| **Cursor (Skills)** | `~/.cursor/skills/<name>` | `~/.skills/<name>` |
-| **Claude Code** | `~/.claude/skills/<name>` | `~/.skills/<name>` |
-| **OpenCode** | `~/.config/opencode/skills/<name>` | `~/.skills/<name>` |
-| **Copilot / VS Code** | `~/.copilot/skills/<name>` | `~/.skills/<name>` |
-| **Devin CLI** | `~/.config/devin/skills/<name>` | `~/.skills/<name>` (per-skill, see Devin note) |
-| **ChatGPT** | `~/Documents/ChatGPT/CustomInstructions` | `~/.skills` (manual sync) |
+| **Shared skills source** | `~/dotfiles/skills` | (Versioned in the dotfiles repo) |
+| **Codex** | `~/.codex/skills/<name>` | `~/dotfiles/skills/<name>` (per-skill, see note) |
+| **Cursor (Skills)** | `~/.cursor/skills/<name>` | `~/dotfiles/skills/<name>` |
+| **Claude Code** | `~/.claude/skills/<name>` | `~/dotfiles/skills/<name>` |
+| **OpenCode** | `~/.config/opencode/skills/<name>` | `~/dotfiles/skills/<name>` |
+| **Copilot / VS Code** | `~/.copilot/skills/<name>` | `~/dotfiles/skills/<name>` |
+| **Devin CLI** | `~/.config/devin/skills/<name>` | `~/dotfiles/skills/<name>` (per-skill, see Devin note) |
+| **ChatGPT** | `~/Documents/ChatGPT/CustomInstructions` | `~/dotfiles/skills` (manual sync) |
 
 **Note:** If a path does not exist, create parent directories before symlinking.
 
@@ -28,28 +28,16 @@ An external skill import blocks sync until its native readers are verified and i
 
 Codex installs system-managed skills (`imagegen`, `openai-docs`, `plugin-creator`, `skill-creator`, `skill-installer`, `slides`, `spreadsheets`) directly into `~/.codex/skills/`, marked by `~/.codex/skills/.system/.codex-system-skills.marker`. These are not portable to other agents.
 
-To preserve codex-only content while still syncing master skills, `~/.codex/skills/` is a real directory containing **per-skill symlinks** to `~/.skills/<name>/`. Codex-managed skills coexist as plain directories.
+To preserve codex-only content while still syncing shared skills, `~/.codex/skills/` is a real directory containing **per-skill symlinks** to `~/dotfiles/skills/<name>/`. Codex-managed skills coexist as plain directories.
 
-**Sync workflow for codex:**
+Use the sync script for Codex links so it preserves `.system/` and native skills:
 
 ```bash
-python3 ~/.skills/sync/sync.py --audit || exit 1
-# Detect master skills missing from codex
-cd ~/.skills && for d in */; do
-  name="${d%/}"
-  [ -f "$d/SKILL.md" ] && [ ! -e "$HOME/.codex/skills/$name" ] && echo "$name"
-done
-
-# Add missing per-skill symlinks
-cd ~/.codex/skills && for s in <missing-skills>; do
-  ln -s "$HOME/.skills/$s" "$s"
-done
-
-# Detect stale codex symlinks (master skill deleted)
-find ~/.codex/skills -maxdepth 1 -type l ! -exec test -e {} \; -print
+python3 ~/dotfiles/skills/sync/sync.py --audit || exit 1
+python3 ~/dotfiles/skills/sync/sync.py
 ```
 
-This is forward-compatible: as new master skills are added, run the discovery loop to add symlinks. Codex-only skills are untouched.
+The audit reports drift without writing. Repair adds missing per-skill links and removes stale managed links; Codex-only skills are untouched.
 
 ## Global Memory File
 
@@ -70,41 +58,36 @@ Projects inherit `~/AGENTS.md` from the home directory; keep project-specific ru
 
 | Tool / Platform | Project Path | Target | Method | Purpose |
 | :--- | :--- | :--- | :--- | :--- |
-| **Universal Shim** | `.skills/` | Granular links to `~/.skills/` | Symlink | General discovery (primary onboarding output) |
-| **Claude Code** | `.claude/skills` | `~/.skills` | **Filtered copy** (see sync/skills.md) | Materializes upstream skill links for sandboxed projects |
-| **Cursor** | `.cursor/rules/master` | `~/.skills` | Symlink | .mdc indexing |
-| **VS Code / Copilot** | `.vscode/skills` | `~/.skills` | Symlink | Copilot workspace settings |
+| **Universal Shim** | `.skills/<name>` | `~/dotfiles/skills/<name>` | Relative per-skill links inside a real `.skills/` directory | General discovery (primary onboarding output) |
+| **Claude Code** | `.claude/skills` | `~/dotfiles/skills` | **Filtered copy** (see sync/skills.md) | Materializes upstream skill links for sandboxed projects |
+| **Cursor** | `.cursor/rules/master` | `~/dotfiles/skills` | Symlink | .mdc indexing |
+| **VS Code / Copilot** | `.vscode/skills` | `~/dotfiles/skills` | Symlink | Copilot workspace settings |
 | **Aider** | `.aider.conf.yml` | (Refers to AGENTS.md) | Config | Config-based |
 | **Windsurf** | `.windsurfrules` | (Refers to AGENTS.md) | Shim file | Shim file |
 | **Cline** | `.clinerules` | (Refers to AGENTS.md) | Shim file | Shim file |
 
 **Note:** All project-level skill folders (`.skills/`, `.claude/skills/`, etc.) MUST be added to the project's `.gitignore` and `.cursorignore`.
-Claude Desktop is sandboxed and cannot follow symlinks outside the workspace; use the filtered `rsync -aL` command in [sync/skills.md](../sync/skills.md) and re-copy when the master store changes.
-The global directory of per-skill links (`~/.claude/skills/<name> → ~/.skills/<name>`) is unaffected.
+Claude Desktop is sandboxed and cannot follow symlinks outside the workspace; use the filtered `rsync -aL` command in [sync/skills.md](../sync/skills.md) and re-copy when the shared skills tree changes.
+The global directory of per-skill links (`~/.claude/skills/<name> → ~/dotfiles/skills/<name>`) is unaffected.
 
-## Setup: Local `.skills` Granular Loop
+## Setup: Project `.skills` Link
 
-When onboarding a new project, create a `.skills` folder in the project root and symlink every skill from the master store.
+When onboarding a project, use `sync.py --project` to create a real `.skills/` directory containing one relative link per shared skill.
+This preserves the universal skill discovery path without a whole-store symlink.
 
 ### macOS / Linux
 
 ```bash
-#!/bin/bash
-MASTER_SKILLS="$HOME/.skills"
-python3 "$MASTER_SKILLS/sync/sync.py" --audit || exit 1
-mkdir -p .skills
-for skill in "$MASTER_SKILLS"/*; do
-  if [ -d "$skill" ]; then
-    skill_name=$(basename "$skill")
-    ln -sf "$skill" ".skills/$skill_name"
-  fi
-done
+python3 ~/dotfiles/skills/sync/sync.py --project "$PWD"
 ```
 
 ### Windows PowerShell
 
 ```powershell
-python "$HOME/.skills/sync/sync.py" --project (Get-Location).Path
+python "$HOME/dotfiles/skills/sync/sync.py" --project (Get-Location).Path
 ```
 
-It preserves an existing physical `.skills` directory and reports the conflict. Global repair uses `python "$HOME/.skills/sync/sync.py"`; append `--audit` for a check without writes. Each OS uses its own home and interpreter.
+It preserves existing physical entries inside `.skills`, adds or repairs shared per-skill links, and converts an existing whole-store link only when it points to the old or current shared skill store.
+Foreign whole-store links are preserved and reported as conflicts.
+Global repair uses `python "$HOME/dotfiles/skills/sync/sync.py"`; append `--audit` for a check without writes.
+Each OS uses its own home and interpreter.

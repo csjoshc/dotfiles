@@ -14,6 +14,74 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 class HostTests(unittest.TestCase):
+    def test_git_guard_link_uses_relative_target(self):
+        if not shutil.which("pwsh"):
+            self.skipTest("PowerShell is unavailable")
+        with tempfile.TemporaryDirectory(prefix="bootstrap guard ") as tmp:
+            root = Path(tmp) / "repo"
+            (root / "git/guard").mkdir(parents=True)
+            (root / ".git").mkdir()
+            source = root / "git/guard/protect-branches.sh"
+            source.write_text("#!/bin/sh\n")
+            profile = Path(tmp) / "profile"
+            env = dict(os.environ, USERPROFILE=str(profile))
+            script = f". '{ROOT / 'windows/lib/host.ps1'}'; Ensure-BootstrapWindowsGitGuard -RepoRoot '{root}'"
+            result = subprocess.run(["pwsh", "-NoProfile", "-NonInteractive", "-Command", script],
+                                    env=env, text=True, capture_output=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            link = profile / ".config/git/protect-branches"
+            target = os.readlink(link)
+            self.assertFalse(Path(target).is_absolute(), target)
+            self.assertEqual((link.parent / target).resolve(), source.resolve())
+
+    def test_git_guard_link_migrates_only_the_old_bootstrap_target(self):
+        if not shutil.which("pwsh"):
+            self.skipTest("PowerShell is unavailable")
+        with tempfile.TemporaryDirectory(prefix="bootstrap guard migration ") as tmp:
+            base = Path(tmp)
+            root = base / "dotfiles"
+            (root / "git/guard").mkdir(parents=True)
+            (root / ".git").mkdir()
+            source = root / "git/guard/protect-branches.sh"
+            source.write_text("#!/bin/sh\n")
+            profile = base / "profile"
+            old_source = profile / "bootstrap/git/guard/protect-branches.sh"
+            old_source.parent.mkdir(parents=True)
+            old_source.write_text("#!/bin/sh\n")
+            link = profile / ".config/git/protect-branches"
+            link.parent.mkdir(parents=True)
+            os.symlink(old_source, link)
+            env = dict(os.environ, USERPROFILE=str(profile))
+            script = f". '{ROOT / 'windows/lib/host.ps1'}'; Ensure-BootstrapWindowsGitGuard -RepoRoot '{root}'"
+            result = subprocess.run(["pwsh", "-NoProfile", "-NonInteractive", "-Command", script],
+                                    env=env, text=True, capture_output=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual((link.parent / os.readlink(link)).resolve(), source.resolve())
+            self.assertTrue(old_source.is_file())
+
+    def test_git_guard_link_preserves_unrecognized_symlink(self):
+        if not shutil.which("pwsh"):
+            self.skipTest("PowerShell is unavailable")
+        with tempfile.TemporaryDirectory(prefix="bootstrap guard foreign ") as tmp:
+            base = Path(tmp)
+            root = base / "dotfiles"
+            (root / "git/guard").mkdir(parents=True)
+            (root / ".git").mkdir()
+            (root / "git/guard/protect-branches.sh").write_text("#!/bin/sh\n")
+            profile = base / "profile"
+            foreign = profile / "private/guard.sh"
+            foreign.parent.mkdir(parents=True)
+            foreign.write_text("#!/bin/sh\n")
+            link = profile / ".config/git/protect-branches"
+            link.parent.mkdir(parents=True)
+            os.symlink(foreign, link)
+            env = dict(os.environ, USERPROFILE=str(profile))
+            script = f". '{ROOT / 'windows/lib/host.ps1'}'; Ensure-BootstrapWindowsGitGuard -RepoRoot '{root}'"
+            result = subprocess.run(["pwsh", "-NoProfile", "-NonInteractive", "-Command", script],
+                                    env=env, text=True, capture_output=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(link.resolve(), foreign.resolve())
+
     def run_host(self, args="", *, missing=False, version=2, fail="", installed=False, distro='Ubuntu-24.04', apps=False):
         with tempfile.TemporaryDirectory(prefix="bootstrap host & ") as tmp:
             log = Path(tmp) / "calls.jsonl"
@@ -49,7 +117,7 @@ function global:wsl.exe {
     if ($a -contains '--list') {
         if ($env:HOST_MISSING -eq '0') { "  NAME STATE VERSION"; "* $env:HOST_DISTRO Running $env:HOST_VERSION" }
     } elseif ($a -contains 'wslpath') {
-        '/mnt/c/repo space & dollar$/bootstrap'
+        '/mnt/c/repo space & dollar$/dotfiles'
     } elseif ($env:HOST_FAIL -eq 'wsl') { $global:LASTEXITCODE = 37 }
 }
 function global:winget.exe {
@@ -136,7 +204,7 @@ $global:hostInstalled = @{}
         self.assertEqual(calls[-1], ['wsl', '--distribution', 'Ubuntu-24.04', '--exec', 'env',
                                     'BOOTSTRAP_SKIP_PLUGINS=obsidian-excalidraw-plugin',
                                     'BOOTSTRAP_REMOVE_PLUGINS=obsidian-importer',
-                                    'bash', '/mnt/c/repo space & dollar$/bootstrap/bootstrap-wsl.sh',
+                                    'BOOTSTRAP_WSL_WINDOWS_HOST=1', 'bash', '/mnt/c/repo space & dollar$/dotfiles/bootstrap-wsl.sh',
                                     '--remove-pack', 'name & $x; literal'])
         self.assertFalse(any('install' in c for c in calls))
 
@@ -144,7 +212,7 @@ $global:hostInstalled = @{}
         result, calls = self.run_host("-AddVault 'C:\\vault space & $x' -Update")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertTrue(any(c[-1] == 'C:\\vault space & $x' and 'wslpath' in c for c in calls))
-        self.assertEqual(calls[-1][-3:], ['--add-vault', '/mnt/c/repo space & dollar$/bootstrap', '--update'])
+        self.assertEqual(calls[-1][-3:], ['--add-vault', '/mnt/c/repo space & dollar$/dotfiles', '--update'])
 
     def test_distro_spaces_and_metacharacters_are_literal_arguments(self):
         distro = 'Ubuntu space & $x; literal'

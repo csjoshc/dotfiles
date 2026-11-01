@@ -13,7 +13,9 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 copy=$tmp/repo
 mkdir -p "$copy"
-rsync -a --exclude .git "$repo/" "$copy/"
+rsync -a --exclude .git --exclude .worktrees "$repo/" "$copy/"
+# The pinned upstream source cache is intentionally absent from this temporary checkout.
+printf '[]\n' >"$copy/skills/sync/skill-sources.json"
 boot=$copy/bootstrap.sh
 master=$copy/agents/AGENTS.md
 mkdir -p "$tmp/bin"
@@ -21,19 +23,28 @@ printf '#!/bin/sh\nexit 0\n' >"$tmp/bin/brew"
 # A no-op code CLI: bootstrap installs VS Code extensions through whatever `code` is on PATH.
 printf '#!/bin/sh\nexit 0\n' >"$tmp/bin/code"; chmod +x "$tmp/bin/code"
 chmod +x "$tmp/bin/brew"
+python_bin=$(command -v python3.12 || command -v python3)
+ln -s "$python_bin" "$tmp/bin/python3"
 cat >"$tmp/bin/omp" <<'OMP'
 #!/bin/sh
 [[ $1 == --version ]] && { echo 'omp/18.12.2'; exit 0; }
 exit 0
 OMP
 chmod +x "$tmp/bin/omp"
-# SKILLS_REPO is empty so the tests never touch the network; the clone cases below set it.
 run() {
   local home=$1
   mkdir -p "$home/.local/bin"
-  HOME=$home PATH=$tmp/bin:$PATH SKILLS_REPO="${SKILLS_REPO-}" "$boot" "${@:2}" 2>&1
+  HOME=$home PATH=$tmp/bin:$PATH "$boot" "${@:2}" 2>&1
 }
 pointers() { echo "$1/.codex/AGENTS.md" "$1/.config/opencode/AGENTS.md" "$1/.gemini/GEMINI.md"; }
+link_points_to() {
+  [[ -L $1 ]] || return 1
+  [[ $(python3 -c 'import os,sys; p=sys.argv[1]; t=os.readlink(p); print(os.path.abspath(t if os.path.isabs(t) else os.path.join(os.path.realpath(os.path.dirname(p)), t)))' "$1") == \
+     $(python3 -c 'import os,sys; print(os.path.abspath(sys.argv[1]))' "$2") ]]
+}
+relative_target() {
+  python3 -c 'import os,sys; print(os.path.relpath(os.path.abspath(sys.argv[1]), os.path.realpath(os.path.dirname(sys.argv[2]))))' "$1" "$2"
+}
 
 check "the repo owns the global AGENTS file and it is not empty" "$([[ -s $master ]]; echo $?)"
 
@@ -41,15 +52,16 @@ check "the repo owns the global AGENTS file and it is not empty" "$([[ -s $maste
 h=$tmp/dry; mkdir -p "$h"
 out=$(run "$h" --dry-run)
 check "dry run creates no ~/AGENTS.md" "$([[ ! -e $h/AGENTS.md && ! -L $h/AGENTS.md ]]; echo $?)"
-check "dry run says it would link ~/AGENTS.md to the repo" "$(grep -q "^link .*$h/AGENTS.md -> $master" <<<"$out"; echo $?)"
+target=$(relative_target "$master" "$h/AGENTS.md")
+check "dry run says it would link ~/AGENTS.md to the repo" "$(grep -Fq "link     $h/AGENTS.md -> $target" <<<"$out"; echo $?)"
 check "dry run says it would link the harness pointers" "$(grep -q "^link .*\.codex/AGENTS.md" <<<"$out"; echo $?)"
 
 # 2. Fresh home: ~/AGENTS.md links to the repo file and each harness points at ~/AGENTS.md.
 h=$tmp/fresh; mkdir -p "$h"
 run "$h" >/dev/null
-check "~/AGENTS.md is a link to the repo file" "$([[ $(readlink "$h/AGENTS.md") == "$master" ]]; echo $?)"
+check "~/AGENTS.md is a link to the repo file" "$(link_points_to "$h/AGENTS.md" "$master"; echo $?)"
 for p in $(pointers "$h"); do
-  check "$(basename "$p") points at ~/AGENTS.md" "$([[ $(readlink "$p") == "$h/AGENTS.md" ]]; echo $?)"
+  check "$(basename "$p") points at ~/AGENTS.md" "$(link_points_to "$p" "$h/AGENTS.md"; echo $?)"
   check "$(basename "$p") reads the repo file content" "$(cmp -s "$p" "$h/AGENTS.md"; echo $?)"
 done
 check "CLAUDE.md imports ~/AGENTS.md" "$([[ $(cat "$h/.claude/CLAUDE.md") == "@$h/AGENTS.md" ]]; echo $?)"
@@ -66,7 +78,7 @@ echo "my old notes" >"$h/AGENTS.md"
 echo "my own claude file" >"$h/.claude/CLAUDE.md"
 run "$h" >/dev/null
 check "a real ~/AGENTS.md is backed up, not lost" "$([[ $(cat "$h"/AGENTS.md.pre-bootstrap.*) == "my old notes" ]]; echo $?)"
-check "~/AGENTS.md now links to the repo file" "$([[ $(readlink "$h/AGENTS.md") == "$master" ]]; echo $?)"
+check "~/AGENTS.md now links to the repo file" "$(link_points_to "$h/AGENTS.md" "$master"; echo $?)"
 check "existing CLAUDE.md is untouched" "$([[ $(cat "$h/.claude/CLAUDE.md") == "my own claude file" ]]; echo $?)"
 
 # 5. Editing through ~/AGENTS.md (what the memory skill does) lands in the repo copy and shows in every pointer.
@@ -77,23 +89,14 @@ check "a harness pointer sees the edit" "$(grep -q '<!-- harness probe -->' "$h/
 check "the edit landed in the repo file" "$(grep -q '<!-- harness probe -->' "$master"; echo $?)"
 sed -i.bak '/harness probe/d' "$master" && rm "$master.bak"
 
-# 6. The skills clone: default skipped when empty, cloned from SKILLS_REPO, left alone when present.
-git init -q "$tmp/skills_src" && git -C "$tmp/skills_src" -c user.name=t -c user.email=t@t commit -q --allow-empty -m init
-h=$tmp/skills_off; mkdir -p "$h"
-run "$h" >/dev/null
-check "an empty SKILLS_REPO skips the clone" "$([[ ! -e $h/.skills ]]; echo $?)"
-h=$tmp/skills_on; mkdir -p "$h"
-out=$(SKILLS_REPO=$tmp/skills_src run "$h")
-check "SKILLS_REPO is cloned into ~/.skills" "$([[ -d $h/.skills/.git ]]; echo $?)"
-check "the sync hint names the current path, not the retired path" "$(grep -Fq "$h/.skills/sync/sync.py" <<<"$out" && ! grep -q 'agent-sync/sync.py' <<<"$out"; echo $?)"
-echo marker >"$h/.skills/local-only"
-SKILLS_REPO=$tmp/skills_src run "$h" >/dev/null
-check "an existing ~/.skills is left alone" "$([[ -f $h/.skills/local-only ]]; echo $?)"
-h=$tmp/skills_bad; mkdir -p "$h"
-out=$(SKILLS_REPO=$tmp/nope run "$h"); rc=$?
-check "a failed clone warns but the run still succeeds" "$([[ $out == *'clone failed'* && -L $h/AGENTS.md ]]; echo $?)"
+# Shared skills live in the checkout; setup does not create a second ~/.skills repo.
+h=$tmp/embedded_skills; mkdir -p "$h"
+out=$(run "$h" --dry-run)
+skills_root=$(cd "$copy/skills" && pwd -P)
+check "dry-run syncs from the repo-owned skills tree" "$(grep -Fq "Skills: $skills_root" <<<"$out"; echo $?)"
+check "fresh setup creates no separate ~/.skills checkout" "$([[ ! -e $h/.skills && ! -L $h/.skills ]]; echo $?)"
 
-# 7. The memory hook prints the cwd's .memory.md and nothing above it.
+# 6. The memory hook prints the cwd's .memory.md and nothing above it.
 hook=$copy/agents/memory-context.sh
 mem=$tmp/mem; mkdir -p "$mem/sub"
 mkdir -p "$mem/.agent-local" "$mem/sub/.agent-local"

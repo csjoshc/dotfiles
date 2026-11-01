@@ -27,14 +27,7 @@ wsl_default_shell() {
 }
 
 wsl_base_links() {
-  local checkout shortcut
-  checkout=$(realpath -- "$REPO") || return
-  shortcut=$(realpath -m -- "$HOME/bootstrap") || return
   WSL_BASE_LINKS=()
-  # Never move the checkout or its containing directory to create this alias.
-  if [[ -L $HOME/bootstrap || ( $checkout != "$shortcut" && $checkout != "$shortcut/"* ) ]]; then
-    WSL_BASE_LINKS+=("$checkout" "$HOME/bootstrap")
-  fi
   WSL_BASE_LINKS+=(
     "$REPO/wsl/zshrc" "$HOME/.zshrc"
     "$REPO/zsh/starship.toml" "$HOME/.config/starship.toml"
@@ -63,10 +56,32 @@ wsl_base_links() {
   )
 }
 
+wsl_dotfiles_alias_setup() {
+  local alias=$HOME/dotfiles
+  [[ ${BOOTSTRAP_WSL_WINDOWS_HOST:-0} == 1 || $REPO == /mnt/* ]] || return 0
+  if [[ -L $alias ]] && link_target_matches "$alias" "$REPO"; then return 0; fi
+  if [[ -L $alias ]] && legacy_bootstrap_link_matches "$alias"; then
+    link_to "$REPO" "$alias" backup || return 1
+  elif [[ -e $alias || -L $alias ]]; then
+    echo "dotfiles: $alias exists and is not the Windows checkout; reconcile it by hand" >&2
+    return 1
+  else
+    link_to "$REPO" "$alias" skip || return 1
+  fi
+}
+
+wsl_dotfiles_alias_status() {
+  local alias=$HOME/dotfiles
+  [[ ${BOOTSTRAP_WSL_WINDOWS_HOST:-0} == 1 || $REPO == /mnt/* ]] || return 0
+  if [[ -L $alias ]] && link_target_matches "$alias" "$REPO" && [[ -e $alias ]]; then return 0; fi
+  echo "DRIFT    $alias (expected a link to the Windows checkout $REPO)"
+  return 1
+}
+
 wsl_git_setup() {
   local dst=$HOME/.gitconfig src=$REPO/git/gitconfig existing
   if [[ -L $dst ]]; then
-    if [[ $(readlink "$dst") == "$src" ]]; then
+    if link_target_matches "$dst" "$src"; then
       run unlink "$dst" || return
     else
       echo "git: $dst is a foreign symlink; restore a physical local file first" >&2
@@ -86,6 +101,7 @@ wsl_git_setup() {
 
 wsl_configure_base() {
   local i src dst
+  wsl_dotfiles_alias_setup || { INCOMPLETE=1; return 1; }
   wsl_base_links
   # Validate the checkout before replacing any local configuration.
   for ((i=0; i<${#WSL_BASE_LINKS[@]}; i+=2)); do
@@ -110,10 +126,11 @@ wsl_configure_base() {
 
 wsl_shell_status() {
   local i src dst bad=0
+  wsl_dotfiles_alias_status || bad=1
   wsl_base_links
   for ((i=0; i<${#WSL_BASE_LINKS[@]}; i+=2)); do
     src=${WSL_BASE_LINKS[i]} dst=${WSL_BASE_LINKS[i+1]}
-    if [[ ! -e $src || ! -L $dst || $(readlink "$dst") != "$src" || ! -e $dst ]]; then
+    if [[ ! -e $src || ! -L $dst ]] || ! link_target_matches "$dst" "$src" || [[ ! -e $dst ]]; then
       echo "DRIFT    $dst (expected link to $src)"
       bad=1
     fi

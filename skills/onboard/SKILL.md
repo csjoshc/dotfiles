@@ -7,9 +7,9 @@ description: "Sets up or reconciles agent instruction files (AGENTS.md, Cursor r
 
 Target the **project root** the user is onboarding (usually workspace root). **Default:** write `AGENTS.md`, `.cursorignore`, and `.cursorrules` at that root even when markers live only in subfolders (monorepo), so one workspace sees one set of rules—unless the user asks to onboard a subfolder as its own root.
 
-**Refuse these targets.** Do not onboard `~` or `~/.skills`, or write `AGENTS.md`, `.cursorrules` or `STANDARDS.md` there.
+**Refuse these targets.** Do not onboard `~` or `~/dotfiles/skills`, or write `AGENTS.md`, `.cursorrules` or `STANDARDS.md` there.
 `~/AGENTS.md` is the single global memory file; the other tools' global files are symlinks to it, and project templates must never overwrite it.
-If the resolved root equals `$HOME` or sits under `~/.skills`, stop and ask for a real project path.
+If the resolved root equals `$HOME` or sits under `~/dotfiles/skills`, stop and ask for a real project path.
 Their git guards are reconciled by `/sync hooks`, not here.
 
 Memory needs no per-repo setup (rules in `~/AGENTS.md`, files made on demand by the `memory` skill).
@@ -27,18 +27,18 @@ Companion files:
 
 ## 0. Check for Global STANDARDS.md (required first)
 
-`~/.skills/STANDARDS.md` is a thin index. The topic files live in `~/.skills/standards/`.
+`~/dotfiles/skills/STANDARDS.md` is a thin index. The topic files live in `~/dotfiles/skills/standards/`.
 
-1. **Confirm `~/.skills/STANDARDS.md` and `~/.skills/standards/` exist.** If not, stop and tell the user; do not recreate them.
+1. **Confirm `~/dotfiles/skills/STANDARDS.md` and `~/dotfiles/skills/standards/` exist.** If not, stop and tell the user; do not recreate them.
 2. **Create the local `./STANDARDS.md` as a copy of the global index.**
-   - Keep the topic table and rewrite its relative links to `~/.skills/standards/<file>`.
+   - Keep the topic table and rewrite its relative links to `~/dotfiles/skills/standards/<file>`.
    - Add project-specific decisions under "Project-Specific Additions". Project wins on conflict; note the override.
    - If a local `STANDARDS.md` or `ARCHITECTURE.md` already exists, merge into it instead of replacing it, and keep its project sections.
-   - Do not copy `standards/` into the project unless the user asks for a self-contained repo (teammates without `~/.skills` need it).
+   - Do not copy `standards/` into the project unless the user asks for a self-contained repo (teammates without `~/dotfiles/skills` need it).
 3. **Update AGENTS.md to reference both:**
    ```markdown
    ## STANDARDS.md
-   - Global standards: `~/.skills/STANDARDS.md` (index; topic files in `~/.skills/standards/`)
+   - Global standards: `~/dotfiles/skills/STANDARDS.md` (index; topic files in `~/dotfiles/skills/standards/`)
    - Project-specific: `./STANDARDS.md` (local, authoritative for this repo)
    - Agents: read the matching topic file before blocking on architectural questions; use `standards/pre-flight.md` for blocker detection
    ```
@@ -96,7 +96,7 @@ Onboarding must guarantee every project's `AGENTS.md` states that agents never p
 Do it when a commit or push is first attempted in a repo with a GitHub remote, after 0c (a hook framework can replace hooks), and stay silent when the guards are already present.
 
 1. Resolve the effective hooks directory with `git -C <repo> rev-parse --path-format=absolute --git-path hooks`; it honours `core.hooksPath` and worktrees, and without the flag it prints a path relative to the repo.
-2. Check it holds an executable copy of each stub listed in `~/bootstrap/BOM.md#git-guards`, each calling its shared guard; do not restate the list here.
+2. Check it holds an executable copy of each stub listed in `~/dotfiles/BOM.md#git-guards`, each calling its shared guard; do not restate the list here.
 3. With the default hooks directory and no hook present, run `git init` in the repo: it re-applies the template and overwrites nothing.
    With a hook present, show the integration and ask first; put the guard ahead of any `exec` or `exit` and keep pre-commit's `.legacy` chaining.
    When `core.hooksPath` points inside the repo (a tracked directory such as `.githooks`), `git init` fills `.git/hooks`, which git then ignores.
@@ -191,10 +191,10 @@ context exclusions, and operational rules.
 
 ## 5. Agent Synchronization & Symlinking (Multi-Tool)
 
-`~/.skills` is the single authoritative store; tool-specific paths map to it.
+The `skills/` subtree of the dotfiles checkout is the shared source; tool-specific paths map to it.
 
-- **Claude Code CLI:** the global symlink `~/.claude/skills -> ~/.skills` covers it. No project-level action.
-- **Claude Desktop:** sandboxed, cannot follow external symlinks. Use the filtered `rsync` copy in [sync/skills.md](../sync/skills.md) (about 2 MB; never a plain `cp -r ~/.skills`) and re-run it when the master store changes.
+- **Claude Code CLI:** global per-skill links under `~/.claude/skills` are managed by sync. No project-level action.
+- **Claude Desktop:** sandboxed, cannot follow external symlinks. From the dotfiles checkout root, use the filtered `rsync` copy in [sync/skills.md](../sync/skills.md) (about 2 MB; never a plain `cp -r skills`) and re-run it when the shared skills tree changes.
 - **Everything else:** audit and establish links per [shared/SYMLINK_MAP.md](../shared/SYMLINK_MAP.md) before completing onboarding. Link, don't copy.
 - Add project-level skill folders (`.skills/`, `.claude/skills/`, etc.) to `.gitignore`.
 - Use `sync` to audit and fix broken links and stale copies.
@@ -203,9 +203,9 @@ context exclusions, and operational rules.
 
 ## 6. Verification
 
-- [ ] Target root is not `~` or under `~/.skills`; `~/AGENTS.md` untouched.
+- [ ] Target root is not `~` or under `~/dotfiles/skills`; `~/AGENTS.md` untouched.
 - [ ] Stack detection recorded (npm / python / both / neither), including **nested** paths and **Python-without-manifest** when applicable.
-- [ ] Global STANDARDS.md checked (`~/.skills/STANDARDS.md`)
+- [ ] Global STANDARDS.md checked (`~/dotfiles/skills/STANDARDS.md`)
 - [ ] Project-specific STANDARDS.md merged (if exists) or section created
 - [ ] Static analysis enforced via git commit hooks (use existing hook framework if present; otherwise `pre-commit` for Python and/or `husky` for npm). “Run everything” commands documented.
 - [ ] `AGENTS.md` stays at or under 200 lines, with no README duplicates or uncited claims.
@@ -215,23 +215,23 @@ context exclusions, and operational rules.
 - [ ] `.cursorignore` contains Universal + every block for a detected stack; Python-only includes `dist/` and `build/`. If the tool cannot write `.cursorignore`, paste the missing block(s) for the user to add manually.
 - [ ] `.cursorrules` is a thin shim referencing `AGENTS.md` (no blocks copied from `AGENTS.md`).
 - [ ] Cross-tool shims (`GEMINI.md`, `.cursorrules`, etc.) exist if multi-tool support was requested or defaulted.
-- [ ] `.claude/skills` is a filtered copy of `~/.skills` for Claude Desktop (the `rsync` command in sync/skills.md, run from the project root). Claude Code CLI uses the global symlink.
+- [ ] `.claude/skills` is a filtered copy of `~/dotfiles/skills` for Claude Desktop (the `rsync` command in sync/skills.md, run from the project root). Claude Code CLI uses the global symlink.
 - [ ] Global and Project symlinks audited against [shared/SYMLINK_MAP.md](../shared/SYMLINK_MAP.md).
-- [ ] The effective hooks directory has the stubs listed in `~/bootstrap/BOM.md#git-guards` (0g).
+- [ ] The effective hooks directory has the stubs listed in `~/dotfiles/BOM.md#git-guards` (0g).
 - [ ] `.worktrees/` (or existing `worktrees/`) is gitignored; `AGENTS.md` includes the Parallel work (git worktrees) block; [`WORKTREES.md`](WORKTREES.md) is the operator playbook.
 
 ---
 
 ## Notes for the agent
 
-- `STANDARDS.md` (global: `~/.skills/STANDARDS.md`, an index into `~/.skills/standards/`) is the **architectural oracle** — agents read the matching topic file before blocking on assumptions.
+- `STANDARDS.md` (global: `~/dotfiles/skills/STANDARDS.md`, an index into `~/dotfiles/skills/standards/`) is the **architectural oracle** — agents read the matching topic file before blocking on assumptions.
 - Future stacks (Rust, Go, Java, etc.) become new labeled blocks in [STACK_PREAMBLES.md](STACK_PREAMBLES.md), not ad hoc edits.
 - Exact patterns live in this skill and its companions; copy blocks verbatim. The `AGENTS.md` exclusion list is a soft ignore for tools without an ignore file.
 - Never replace a user's `AGENTS.md` / `.cursorignore` / `.cursorrules` / `STANDARDS.md` wholesale; merge and dedupe.
 - When a user switches tools mid-session (e.g. rate-limited on Claude, jumps to Codex), the new agent reads `AGENTS.md` (or its shim) automatically — no manual re-onboarding needed for baseline project knowledge. Use `/todo` for `.agent-local/tickets/` workflow and `Stage:` transitions when continuing across sessions or agents.
 - **Nested layouts:** Do not conclude "npm only" just because the workspace root lacks `package.json`; nested `package.json` still means npm. Same for Python manifests or backend `.py` trees under a subfolder.
 - **STANDARDS.md lifecycle:**
-  - Global index and topic files live in `~/.skills`; they are not recreated per project
+  - Global index and topic files live in `~/dotfiles/skills`; they are not recreated per project
   - Extended with project-specific sections per project
   - Updated when agents block on questions humans have already decided
   - Reviewed every 3 months or when onboarding to significantly different project

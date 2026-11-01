@@ -11,7 +11,7 @@ Track each ambiguity as:
 
 ## Clarification Round Rules
 
-Build and ask rounds by `~/.skills/shared/GRILLING.md`: the design-tree frontier, up to 5 numbered questions per round, each with a recommended answer worded so "yes" accepts it.
+Build and ask rounds by `~/dotfiles/skills/shared/GRILLING.md`: the design-tree frontier, up to 5 numbered questions per round, each with a recommended answer worded so "yes" accepts it.
 Look facts up yourself; put only decisions to the user.
 If the user defers, record the `default_assumption` in the Ambiguity Ledger and continue.
 

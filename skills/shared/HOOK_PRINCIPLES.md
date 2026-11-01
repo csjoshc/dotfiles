@@ -131,8 +131,8 @@ is fine" is not an override.
 `merge-gate` accepts no marker-file bypass and infers no authorization from prompts.
 The owner merges and approves in their own terminal, where the `gh` wrapper asks them to confirm, or in the GitHub UI.
 What it blocks and what stays out of scope is listed in the `merge-gate.py` docstring; the code is the single source.
-Land work by pushing a branch, opening a PR and letting the owner merge it; `~/.skills` has no exception.
-On a block the agent stages the command for the owner with `~/.skills/shared/scripts/side-pane.sh stage '<cmd>'` and shows it in a code block.
+Land work by pushing a branch, opening a PR and letting the owner merge it; `~/dotfiles/skills` has no exception.
+On a block the agent stages the command for the owner with `~/dotfiles/skills/shared/scripts/side-pane.sh stage '<cmd>'` and shows it in a code block.
 That call types the command without Enter, so it is the one sanctioned retry; the gate allows it only as a lone single-quoted call, and `side-pane.sh` refuses multi-line text.
 Any other attempt to run the command is a workaround.
 Git probes inside the gate time out at 1s (the hook's budget is 5s), and a timeout blocks.
@@ -143,18 +143,18 @@ Git probes inside the gate time out at 1s (the hook's budget is 5s), and a timeo
 Installing hooks in an individual repository is `/onboard` step 0g; the two skills do not overlap.
 This is an agent procedure, not another installer or a new skill.
 The skill count is unchanged.
-Bootstrap owns the executable Git guards and machine setup facts; `~/.skills/hooks/merge-gate.py` owns the native agent gate.
+The dotfiles repo owns executable Git guards and machine setup facts; `skills/hooks/merge-gate.py` owns the native agent gate.
 Retire the older bootstrap repo-crawling installation path in favor of BOM reconciliation; do not reintroduce it under `/sync`.
 
 ### Reconcile
 
-1. Discover the bootstrap checkout, then read its `AGENTS.md`, `BOM.md` Git guards section and settings-migration procedure.
-   Use the approved checkout, not an unmerged branch or a copied wrapper in the skills repo.
+1. Discover the `~/dotfiles` checkout, then read its `AGENTS.md`, `BOM.md` Git guards section and settings-migration procedure.
+   Use the approved checkout, not an unmerged branch or a copied wrapper.
 2. Inventory installed harnesses from `shared/SYMLINK_MAP.md`, plus other harnesses the owner uses, including OMP and VS Code/Copilot.
    Record the active profile, config source and shell PATH for each; skill discovery does not establish hook support.
-3. Audit the shared wrapper, Git template and `init.templateDir` against bootstrap's BOM, including every stub it lists.
+3. Audit the shared wrapper, Git template and `init.templateDir` against the dotfiles BOM, including every stub it lists.
    Report the current repository's effective hooks too, but install into other repositories through `/onboard` 0g.
-   Reconcile `~/.skills` and `~/bootstrap` here by default, since `/onboard` refuses both as targets.
+   Reconcile `~/dotfiles` here by default, since `/onboard` refuses it as a target.
    Check `core.hooksPath` first, and preserve other hooks; an existing `exec` must not make the guard unreachable.
 4. Read the installed harness version's hook documentation before adding a registration or adapter.
    Register the canonical script by absolute path with a five-second timeout, after verifying its input and blocking-output contracts.

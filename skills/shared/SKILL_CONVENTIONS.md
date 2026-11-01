@@ -1,6 +1,6 @@
 # Skill Conventions
 
-The enforceable baseline for skills in `~/.skills`.
+The enforceable baseline for skills in `~/dotfiles/skills`.
 `skillsmith/scripts/skill_audit.py` checks the mechanical parts.
 
 Sources:
@@ -73,5 +73,5 @@ Public skills should carry `evals/evals.json` (3+ behavior cases, 2+ trigger cas
 ## Validate before commit
 
 ```bash
-python3 ~/.skills/skillsmith/scripts/skill_audit.py ~/.skills
+python3 ~/dotfiles/skills/skillsmith/scripts/skill_audit.py ~/dotfiles/skills
 ```

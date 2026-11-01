@@ -62,7 +62,7 @@ a config or spec hardcodes them. Pick names by these rules:
   `gate-7-cycle-login-flow.png`.
 
 A playwright config with a hardcoded gate-slug `PROOF_DIR` is the
-canonical AP-24 failure (see `~/.skills/challenge/references/anti-patterns.md`).
+canonical AP-24 failure (see `~/dotfiles/skills/challenge/references/anti-patterns.md`).
 
 ## Bug documentation
 

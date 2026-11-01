@@ -8,7 +8,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
 HELPER = Path(os.environ.get(
-    "CREDENTIAL_EXEC_HELPER", str(Path.home() / ".skills/shared/credential_exec.py")
+    "CREDENTIAL_EXEC_HELPER", str(REPO / "skills/shared/credential_exec.py")
 ))
 
 
@@ -17,7 +17,7 @@ class ExampleToolTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.home = Path(self.temp.name)
-        shared = self.home / ".skills/shared"
+        shared = self.home / "dotfiles/skills/shared"
         shared.mkdir(parents=True)
         shutil.copyfile(HELPER, shared / "credential_exec.py")
         secrets = self.home / ".config/secrets"
@@ -45,6 +45,7 @@ class ExampleToolTests(unittest.TestCase):
         consumer.chmod(0o700)
         self.env = {
             "HOME": str(self.home),
+            "BOOTSTRAP_DIR": str(self.home / "dotfiles"),
             "PATH": f"{bin_dir}:/usr/bin:/bin:/usr/sbin:/sbin",
             "EXAMPLE_TOKEN": "fake-inherited",
             "INHERITED_TOKEN": "fake-inherited-unrelated",

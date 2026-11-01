@@ -9,7 +9,7 @@
 
 A single-context audit of 18 patterns × N tickets has context-rot
 cost above ~5 tickets. For ticket sets larger than 5, delegating is
-suggested (policy: `~/.skills/shared/SUBAGENTS.md`). Inline, audit in batches of about 5 with the
+suggested (policy: `~/dotfiles/skills/shared/SUBAGENTS.md`). Inline, audit in batches of about 5 with the
 same verdict format. When delegating:
 
 ```

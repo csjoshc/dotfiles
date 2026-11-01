@@ -20,7 +20,10 @@ The host dry-run does not execute Linux setup; run the Linux preview for its det
 
 Bootstrap makes `Bootstrap Ubuntu-24.04` the default in Windows Terminal stable's actual user settings (Store and unpackaged locations), launching `zsh -l` in Linux home. The profile commandline passes the distro name unquoted: Store wsl.exe does not dequote its arguments, so a quoted `--distribution "Ubuntu-24.04"` fails with `Wsl/Service/WSL_E_DISTRO_NOT_FOUND` even though the distro exists. Store distro names contain no spaces, but never quote the distro name in wsl.exe commandlines. It clears startup actions and selects `firstWindowPreference: defaultProfile`, so a normal Start menu/taskbar launch opens this shell instead of a saved layout or another profile. Other profiles/settings remain; existing JSONC comments/formatting are retained in a timestamped backup, while the rewritten file uses JSON. Existing tabs keep their running processes; open a new tab or window after setup. A custom shortcut that explicitly passes a different profile/command still overrides app defaults; ordinary application icons need no replacement. This configures Terminal's profile, not Windows' separate OS-wide console-host selection. [Startup settings](https://learn.microsoft.com/en-us/windows/terminal/customize-settings/startup). VS Code gets missing-only Windows defaults and Remote WSL, with login zsh as its Linux terminal profile. Existing settings/keybindings are preserved.
 
-Keep Linux development checkouts under Linux home, such as `~/Projects`, rather than building through `/mnt/c`. The bootstrap checkout can remain on Windows because shared assets are linked into Linux home; moving the checkout breaks those links until setup is rerun.
+Keep Linux development checkouts under Linux home, such as `~/Projects`, rather than building through `/mnt/c`.
+The unified dotfiles checkout is the exception: keep one Windows-readable checkout at `%USERPROFILE%\dotfiles`, because `bootstrap.ps1` passes its own checkout path into WSL.
+When the source is under `/mnt/`, WSL setup creates `~/dotfiles` as a relative alias to that same checkout so existing skills and agent instructions resolve consistently; do not clone a second copy in Linux home.
+The WSL home links may cross onto the Windows filesystem, and Git is shared between native Windows and WSL, so do not run concurrent Git operations against this checkout.
 
 Windows Terminal's managed appearance and positional Alt bindings come from [windows/terminal.json](../windows/terminal.json); its command palette includes the generated shortcut help. Native WezTerm uses [its existing frontend modules](../wezterm/lib/shortcuts.lua) and opens the explicit WSL domain even from a PowerShell maintenance pane. Both preserve plain Ctrl+C/V for shell and CLI behavior. Alt+T opens a tab; Alt+D and Alt+Shift+D split right and below. Frontend rendering, process lifetime and supported actions have separate acceptance evidence; installed settings alone do not prove input dispatch.
 
@@ -41,7 +44,7 @@ Shared `.zsh`, secrets templates, MCP overlays and Obsidian assets retain overla
 Private skill definitions remain in the pack for approved native consumers; legacy shared skill imports block setup until their readers are migrated and the imports are retired.
 Unregistering prunes owned links and preserves sources.
 
-Use `bash ./bootstrap-wsl.sh --add-pack ~/private-pack --order 35` in Linux, or `./bootstrap.ps1 -AddPack C:\Projects\private-pack -Order 35` for a Windows-readable pack. Linux skills clone/update precedes packs; skills/MCP sync follows them. Dirty skills checkouts are preserved; clean ones update only by fast-forward.
+Use `bash ./bootstrap-wsl.sh --add-pack ~/private-pack --order 35` in Linux, or `./bootstrap.ps1 -AddPack C:\Projects\private-pack -Order 35` for a Windows-readable pack. Shared skills are versioned under `~/dotfiles/skills`; pack setup follows the checked-out repo, then skill/MCP sync runs.
 
 `--secrets` creates/appends names in Linux `~/.config/secrets/work.env`, retaining values and enforcing 700/600 modes. Values are never printed. Source secrets only in the process/launcher that needs them, following the pack template. Native apps do not inherit Linux secrets automatically.
 
@@ -52,7 +55,7 @@ Git configuration stays a physical local file with a shared include. Configure n
 A checkout shared by Windows and WSL also shares its Git hooks, including across linked worktrees. `pre-commit install` records the installing environment's Python path; installing it in one environment does not make the hook portable to the other. For a WSL-installed hook, run commits from WSL with `pre-commit` and the configured hook tools available there. Use the same worktree and staged changes, for example:
 
 ```sh
-cd /mnt/c/Users/Me/Projects/bootstrap  # or the path to your worktree
+cd /mnt/c/Users/Me/Projects/example-project  # or the path to your worktree
 git status
 git commit -m "your message"
 ```

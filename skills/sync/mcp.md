@@ -5,11 +5,11 @@
 
 **Summary:** Reconcile one native MCP consumer at a time from local definitions and private-pack drop-ins.
 Keep credentials in the declared owning store, preserve native authentication and permissions, and verify the final binding through that consumer before retiring its old dependencies.
-Bootstrap prepares definitions and skill links; it does not deploy native MCP bindings.
+The dotfiles setup prepares definitions and skill links; it does not deploy native MCP bindings.
 
 ## Contents
 
-- Master store schema
+- Definition store schema
 - New machine: the template and drop-ins
 - Critical rules
 - Claude Code scope model
@@ -29,7 +29,7 @@ Reconcile those together; copying another harness's whole config can overwrite a
 GitHub has no MCP server here: agents use `gh` and `gh api`.
 That keeps one auth path per account (`GH_CONFIG_DIR`), skips a ~25k-token tool schema and keeps merges as visible shell commands (2026-10-30).
 
-## Master store schema (`~/.secrets/mcp.json`)
+## Definition store schema (`~/.secrets/mcp.json`)
 
 ```json
 {
@@ -60,14 +60,14 @@ Omit it only for credential-free or native-authentication bindings.
 `~/.secrets/mcp.json` is local only, because it holds work URLs and an email address.
 The repo tracks a clean copy, [references/mcp.example.json](references/mcp.example.json), with only `${VAR}` placeholders.
 
-1. `mkdir -p ~/.secrets && chmod 700 ~/.secrets`, then `cp ~/.skills/sync/references/mcp.example.json ~/.secrets/mcp.json && chmod 600 ~/.secrets/mcp.json`.
+1. From the dotfiles checkout root, run `mkdir -p ~/.secrets && chmod 700 ~/.secrets`, then `cp skills/sync/references/mcp.example.json ~/.secrets/mcp.json && chmod 600 ~/.secrets/mcp.json`.
 2. Keep the servers you use, set `enabled`, and replace the example URL.
 3. Declare credential ownership explicitly.
-   A private pack registers its variable-name templates through bootstrap's existing overlay convention; values stay outside repositories.
+   A private pack registers its variable-name templates through the existing overlay convention; values stay outside repositories.
    `./bootstrap.sh --secrets` preserves values while preparing the owning work/personal stores.
-4. Reconcile one approved consumer using the workflow below and bootstrap's `docs/operations.md#secrets`.
+4. Reconcile one approved consumer using the workflow below and the dotfiles checkout's `docs/operations.md#secrets`.
 
-Servers that belong to another repo do not go in the master.
+Servers that belong to another repo do not go in the shared definition file.
 Put them in `~/.secrets/mcp.d/*.json`, which has the same schema and is read after the master in file-name order.
 A server with the same name as one in the master replaces it.
 For example, `ln -s ~/path/to/private-repo/mcp.work.json ~/.secrets/mcp.d/work.json` adds a private repo's server file without copying it.
@@ -80,7 +80,7 @@ Validate the merged definitions before editing a consumer; an invalid definition
 
 2. **Always include an explicit `type` field on target entries.** `stdio`/`http`/`sse`. Newer Claude Code versions require it; older ones tolerate its absence for stdio but not for URL transports.
 
-3. **Strip sync MCP extensions (`enabled`, `allowedTools`) when writing to any target.** These are not part of the standard MCP server schema. Keep them only in the master store.
+3. **Strip sync MCP extensions (`enabled`, `allowedTools`) when writing to any target.** These are not part of the standard MCP server schema. Keep them only in the local definition file.
 
 4. **A disabled server (`enabled: false` in master) means "omit from target entirely."** Do not emit `{"enabled": false}` into a target's config.
 

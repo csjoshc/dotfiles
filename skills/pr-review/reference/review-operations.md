@@ -76,7 +76,7 @@ git ls-files --others --exclude-standard   # untracked files are part of the cha
 
 Quiet reporting: write the assembled transcript (findings, gates, ledger) to
 `.agent-local/reviews/<slug>.md`, validate it there
-(`python3 ~/.skills/reviews/validate.py --transcript <file> --skill pr-review --local --repo <root>`),
+(`python3 ~/dotfiles/skills/reviews/validate.py --transcript <file> --skill pr-review --local --repo <root>`),
 and keep chat lean: the findings with evidence, the FIX/COMMENT disposition,
 test or gate results, and the one-line validator boolean. Chat never reprints
 the fenced blocks; the transcript is the artifact, and it is what a later
@@ -227,7 +227,7 @@ on the findings that survived validation, then assemble the review output
 (findings, ledger, gate lines) into a single draft file and run:
 
 ```bash
-python3 ~/.skills/reviews/validate.py --transcript <draft>.md --skill pr-review --repo <repo-root>
+python3 ~/dotfiles/skills/reviews/validate.py --transcript <draft>.md --skill pr-review --repo <repo-root>
 ```
 
 Local mode adds `--local`, which drops the `report → post` gate requirement.

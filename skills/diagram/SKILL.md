@@ -12,7 +12,7 @@ from "where it ends up" (consumer skills: `confluence`, README embedding, etc.).
 ## Prerequisites
 
 ```bash
-cd ~/.skills/diagram && npm install     # pins pele 1.7.0 in node_modules/
+cd ~/dotfiles/skills/diagram && npm install     # pins pele 1.7.0 in node_modules/
 brew install librsvg                    # rsvg-convert, needed only for PNG
 ```
 
@@ -162,11 +162,11 @@ fenced block. GitHub renders it with the user's theme (light/dark).
 ### Rendering with the script
 
 ```bash
-node ~/.skills/diagram/scripts/render.mjs diagram.mmd --show                    # catppuccin-latte + catppuccin SVG
-node ~/.skills/diagram/scripts/render.mjs diagram.mmd --for iterm --show        # catppuccin PNG
-node ~/.skills/diagram/scripts/render.mjs diagram.mmd --for obsidian --show     # catppuccin-latte SVG
-node ~/.skills/diagram/scripts/render.mjs diagram.mmd --for confluence --show   # light + dark SVG
-node ~/.skills/diagram/scripts/render.mjs diagram.mmd --theme dark --format png --zoom 3 --show
+node ~/dotfiles/skills/diagram/scripts/render.mjs diagram.mmd --show                    # catppuccin-latte + catppuccin SVG
+node ~/dotfiles/skills/diagram/scripts/render.mjs diagram.mmd --for iterm --show        # catppuccin PNG
+node ~/dotfiles/skills/diagram/scripts/render.mjs diagram.mmd --for obsidian --show     # catppuccin-latte SVG
+node ~/dotfiles/skills/diagram/scripts/render.mjs diagram.mmd --for confluence --show   # light + dark SVG
+node ~/dotfiles/skills/diagram/scripts/render.mjs diagram.mmd --theme dark --format png --zoom 3 --show
 ```
 
 Consumers of a pair pick the variant: on a Confluence light-theme page use `diagram.light.svg`;

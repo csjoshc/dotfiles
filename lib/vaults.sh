@@ -71,7 +71,8 @@ vault_same() { # vault_same <relpath> <a> <b>
       return ;;
     # Obsidian rewrites its JSON with its own formatting, so compare content, not bytes.
     *.json) f=. ;;
-    *) cmp -s "$2" "$3"; return ;;
+    # Obsidian rewrites CSS line endings; compare text without CRLF-only drift.
+    *) cmp -s <(sed 's/\r$//' "$2") <(sed 's/\r$//' "$3"); return ;;
   esac
   [[ $(jq -S "$f" "$2" 2>/dev/null) == "$(jq -S "$f" "$3" 2>/dev/null)" ]]
 }
@@ -108,6 +109,15 @@ vault_gitignore() { # vault_gitignore <dir>
   echo "$n"
 }
 
+vault_gitignore_matches() { # vault_gitignore_matches <template> <vault-gitignore>
+  local line
+  [[ -f $2 ]] || return 1
+  while IFS= read -r line || [[ -n $line ]]; do
+    [[ -z $line ]] && continue
+    grep -qxF -- "$line" "$2" || return 1
+  done <"$1"
+}
+
 vault_abs() { # vault_abs <dir>: absolute path, the folder itself may not exist yet
   local parent
   parent=$(cd "$(dirname "$1")" 2>/dev/null && pwd) || { echo "vault: parent of $1 does not exist" >&2; return 1; }
@@ -140,6 +150,8 @@ vault_add() { # vault_add <dir> [update]
     notes+=", git init"
   fi
   while IFS=$'\t' read -r rel src; do
+    # vault_gitignore already merged this template into the vault root.
+    [[ $rel == vault.gitignore ]] && continue
     dst=$dir/.obsidian/$rel
     if [[ -e $dst ]]; then
       vault_same "$rel" "$src" "$dst" && continue
@@ -235,6 +247,13 @@ vaults_status() {
     if [[ ! -d $dir ]]; then echo "vault  $(basename "$e")  MISSING $dir"; continue; fi
     ok=0; drift=0; missing=0
     while IFS=$'\t' read -r rel src; do
+      if [[ $rel == vault.gitignore ]]; then
+        # Vaults may add private ignore rules; require only the shared template lines.
+        if ! vault_gitignore_matches "$src" "$dir/.gitignore"; then
+          missing=$((missing + 1)); echo "MISSING  $dir/.gitignore lacks rules from $src"
+        else ok=$((ok + 1)); fi
+        continue
+      fi
       dst=$dir/.obsidian/$rel
       if [[ ! -e $dst ]]; then missing=$((missing + 1))
       elif vault_same "$rel" "$src" "$dst"; then ok=$((ok + 1))

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Audit skill compliance for ~/.skills style repositories."""
+"""Audit skill compliance for shared skills trees."""
 
 from __future__ import annotations
 

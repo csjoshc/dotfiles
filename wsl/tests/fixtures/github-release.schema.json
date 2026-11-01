@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/csjoshc/bootstrap/wsl/tests/fixtures/github-release.schema.json",
+  "$id": "https://github.com/csjoshc/dotfiles/wsl/tests/fixtures/github-release.schema.json",
   "title": "GitHub REST latest release fields used by the package installer",
   "type": "object",
   "required": ["tag_name", "assets"],

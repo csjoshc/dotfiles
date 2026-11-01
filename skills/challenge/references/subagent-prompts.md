@@ -16,7 +16,7 @@ Loaded during Phase 3 (Convergence Synthesis). Defines the prompts for the
 Planner and Challenger subagents that construct and validate the ticket DAG.
 
 Each role (Planner, Challenger, Coverage Auditor) is suggested as a
-subagent, not required; see `~/.skills/shared/SUBAGENTS.md`. Inline runs use the same prompts and
+subagent, not required; see `~/dotfiles/skills/shared/SUBAGENTS.md`. Inline runs use the same prompts and
 output format, with `run: inline` in the report header. The Challenger and
 Coverage Auditor gain the most from a separate context. The user does NOT
 interact with the roles directly; only escalated decision points surface.
@@ -195,7 +195,7 @@ You will receive:
    assumption that was not explicitly accepted by the user.
 5. The **Artifact Ingestion Log** (if any) — verify adopted items are justified
    and rejected items haven't crept back in.
-6. **The path** to `~/.skills/challenge/rubric.yaml` — the machine-readable AP
+6. **The path** to `~/dotfiles/skills/challenge/rubric.yaml` — the machine-readable AP
    source of truth. You MUST read it before scanning the DAG. Every `id` in
    the rubric becomes a required row in your audit table. The file lists the
    detection signals you scan for. The validate.py coverage check rejects

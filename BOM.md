@@ -8,7 +8,9 @@ Mac unless a line says Windows.
 ## Prerequisites
 
 - Homebrew at `/opt/homebrew` (Apple Silicon) or `/usr/local`; install from https://brew.sh if missing.
-- Xcode Command Line Tools (`xcode-select -p` succeeds).
+- Homebrew installs bottles and casks without Xcode or Command Line Tools; a formula built from source needs compatible tools.
+  macOS requires admin authorization to install or switch Apple developer tools, so prefer bottles when available.
+  The OpenCode CLI uses its upstream per-user installer and does not need Xcode or Homebrew.
 - Windows uses WezTerm as its terminal; see [Windows](#windows) for the WSL and native host requirements.
 
 ## Tools
@@ -19,7 +21,9 @@ Mac unless a line says Windows.
   - `uv` from Homebrew only. A copy from uv's own installer in `~/.local/bin` shadows it and goes stale.
   - OMP `18.12.2` at `~/.local/bin/omp`, from `https://raw.githubusercontent.com/can1357/oh-my-pi/main/scripts/install.sh --binary --ref v18.12.2`. Newer builds changed the profile format.
   - `fzf` 0.48+ (zshrc uses `fzf --zsh`).
-- Hand-installed on the reference machine and not yet in the Brewfile; decide per machine: `actionlint`, `git-filter-repo`, `semgrep`, `trivy`, `grype`, `syft`, `kubectl`, `helm`, `kind`, `ollama`, `ffmpeg`, `node@20`, Rust via rustup.
+- zsh autosuggestions `0.7.1` and syntax highlighting `0.8.0`, downloaded with SHA-256 verification by `bootstrap.sh` to `~/.local/share/dotfiles/zsh-plugins/`.
+- Optional reference-workstation CLI tools, not in the Brewfile: install the Homebrew formulae with `brew install actionlint git-filter-repo semgrep trivy grype syft kubernetes-cli helm kind ollama ffmpeg node@20`.
+- Rust is installed separately with rustup from https://rustup.rs; select the toolchain required by the machine.
 
 ## Apps
 
@@ -30,7 +34,7 @@ Mac unless a line says Windows.
 | Warp | by hand (`brew install --cask warp` or the download) | opt-in on Mac; `bootstrap.sh` configures it when `/Applications/Warp.app` exists |
 | Obsidian | cask `obsidian` | |
 | VS Code | cask `visual-studio-code` | |
-| OpenCode desktop | cask `opencode-desktop` | CLI is `brew install opencode-v2` |
+| OpenCode desktop | cask `opencode-desktop` | CLI: `curl -fsSL https://opencode.ai/v2/install | bash`; installs a prebuilt binary to `~/.opencode/bin` |
 | Fonts | cask `font-jetbrains-mono-nerd-font` | terminals and editors assume `JetBrainsMonoNF`; Windows install details are owned by `windows/lib/fonts.ps1` |
 
 ## Windows
@@ -42,14 +46,20 @@ Mac unless a line says Windows.
 - JetBrainsMono Nerd Font is installed per-user; `windows/lib/fonts.ps1` owns its version, files and registration details.
 - Obsidian vault settings are authored in `obsidian/` and shared through `lib/vaults.sh`; first Windows enrollment pauses Git automation before launch.
 
-Hand-installed on the reference machine, not managed: Docker, Cursor, Postman, Chrome, Slack, Figma, GitHub Desktop, Claude, IINA, LICEcap.
+Optional reference-workstation apps, not in the Brewfile: `brew install --cask docker-desktop cursor postman google-chrome slack figma github claude iina licecap`.
+These extras are not installed by `brew bundle`; install only the apps needed on the machine.
 
 Antigravity is retired; do not install it or create its profiles.
 
 ## Links
 
 Source in this repo, destination on the machine. A destination that exists and is not this link: ask, then move it aside as `*.pre-bootstrap.<stamp>`.
-The links point into the primary checkout, `~/bootstrap`, so whatever branch it has checked out is the live config; keep it on `main` and work on branches in `.worktrees/<slug>/` (gitignored). Never run `bootstrap.sh` or `bootstrap.ps1` for real from a worktree: they would relink config into the worktree.
+The links point into the primary checkout: `~/dotfiles` on macOS/Linux, or `%USERPROFILE%\dotfiles` on Windows.
+When Windows invokes WSL setup, WSL maintains `~/dotfiles` as a relative alias to that same Windows checkout so shell and skill references resolve through one source.
+Keep the primary checkout on the default branch and work on branches in `.worktrees/<slug>/` (gitignored).
+Never run `bootstrap.sh` or `bootstrap.ps1` for real from a worktree: they would relink config into the worktree.
+Link targets are relative to each destination where the platform supports it.
+No old `~/bootstrap` alias is created; `bootstrap.sh --fix-links` migrates existing managed links from `~/bootstrap`.
 
 | Source | Destination | Created by |
 |---|---|---|
@@ -98,7 +108,7 @@ Not links, on purpose:
   Recognized merge, auto-merge and approval commands require terminal input and output plus typed confirmation.
 - `init.templateDir` points at `~/.config/git/template`; preserve a different existing template and integrate the guard only after approval.
 - New repositories inherit every executable stub in `git/template/hooks/` from the template.
-  Existing repositories need them in their effective hooks directory, resolving `core.hooksPath` and worktrees first; `/onboard` step 0g installs them per repo, and `/sync hooks` covers `~/.skills` and `~/bootstrap`.
+  Existing repositories need them in their effective hooks directory, resolving `core.hooksPath` and worktrees first; `/onboard` step 0g installs them per repo, and `/sync hooks` covers the single `~/dotfiles` repository.
   Preserve existing hooks, including pre-commit; integrate the guard before any existing terminal `exec` or `exit`, with approval.
   Missing shared guard code blocks pushes rather than silently allowing them.
 - The pre-push guard blocks updates and deletions of `main`, `master` and `dev`.
@@ -106,13 +116,13 @@ Not links, on purpose:
   A local `main`, `master` or `dev` may only move to a commit its remote-tracking ref already has, or delete nothing.
   Local merges, commits, `update-ref` and `branch -f` onto it fail; a pull after a reviewed merge passes.
   A repo with no remote-tracking ref for the branch passes.
-  There are no exceptions: `~/.skills` is guarded like any other repository.
+  There are no exceptions: `~/dotfiles` is guarded like any other repository.
   A missing guard blocks only protected-branch updates, not every ref update.
   Setting `core.hooksPath` skips it; `merge-gate` blocks that in agent tool calls, but your own terminal or deleting the hook still bypasses it.
 - The `post-checkout` stub (same install rules as `pre-push`) runs `warn-leave-main` after each branch checkout.
   It warns on stderr when a repo's primary checkout ends up off `main` (or `master`), since every session there shares it.
   It cannot block, and it is silent in linked worktrees, during a rebase or bisect, and when its guard is missing.
-- Native agent registration is reconciled through `/sync hooks` in `~/.skills`, not duplicated in bootstrap.
+- Native agent registration is reconciled through `/sync hooks` in `~/dotfiles`; hook implementations live under `skills/hooks/`.
   Terminal prompts and local hooks prevent accidents; they do not authenticate a human or replace server-side protections.
 - Reconcile with the settings-migration procedure before changing local files.
   Do not install from an unmerged worktree or change GitHub rulesets as part of setup.
@@ -180,6 +190,11 @@ Seeding a vault:
 3. Open the vault once. Settings > Appearance: install theme `AnuPpuccin` and pick it. Settings > Community plugins: Obsidian installs every id in `community-plugins.json` when asked; `obsidian-excalidraw-plugin` is per vault and not listed.
 4. In `plugins/obsidian-git/data.json`, leave auto-sync off in a vault that already has files, and `disablePush: true` until the vault has a remote.
 
+Register and seed a Mac vault with `./bootstrap.sh --add-vault <vault-path>`.
+It fills missing settings and preserves differing files; `--update` explicitly refreshes shared settings.
+Use `--capture-vault <vault-path>` to copy reviewed vault changes back into `obsidian/`, and `--remove-vault <vault-path>` to unregister without deleting the vault.
+`./bootstrap.sh --status` reports registered vault drift and missing shared settings.
+
 Rules:
 
 - Files are copied, not linked: a vault must hold real files to work on mobile.
@@ -189,14 +204,14 @@ Rules:
 
 ## Agents and skills
 
-- `~/.skills` is the public skill store, cloned from https://github.com/csjoshc/skills.git.
+- `~/dotfiles/skills` is the shared skills tree tracked in this repo.
   Native consumers use per-skill links; private definitions stay in their owning packs and approved native roots.
-  Fast-forward only; never stash or reset local work there.
+  Skills and terminal config use the same branch and PR workflow; there is no separate skills checkout to update.
 - After skills and private config are in place, reconcile skill links and native MCP bindings using `docs/operations.md#secrets`.
   Bootstrap does not run the legacy MCP generator; do not overwrite scoped native entries with a bulk sync.
 - opencode `2.2.3` or newer (`brew upgrade opencode-v2`); `~/.config/opencode/opencode.json` uses native V2 shapes, and a V1 `provider`/`agent`/`tools` entry is converted only when it has a V2 equivalent:
   - `mcp.servers.<name>` with `disabled`, never `mcp.<name>` with `enabled`. `opencode mcp list --print-logs` must show the servers and no warnings.
-  - Top-level `permissions` rules, in this order, existing rules kept: `external_directory * ask` (V2 allows it by default), the `~/.skills/*` `external_directory` and `read` allows, `shell git push * deny` (a deny that saved approvals cannot override), then one `deny` per MCP tool glob that is off by default.
+  - Top-level `permissions` rules, in this order, existing rules kept: `external_directory * ask` (V2 allows it by default), the `~/dotfiles/skills/*` `external_directory` and `read` allows, `shell git push * deny` (a deny that saved approvals cannot override), then one `deny` per MCP tool glob that is off by default.
   - No `agent.build` block restating V2's allow-all base policy, and no `tool_output` or `compaction` overrides: no eval backs them (arXiv 2602.11988: extra context files raised cost over 20% without raising success).
   - Tool-managed `provider.ollama` stays in V1 shape; V2 does not accept mixed shapes inside one provider entry.
   - Windows: the same file on the Ubuntu side, or a named gap in `PARITY.md`.
@@ -216,9 +231,9 @@ Rules:
 - Secret names live in templates: the tracked base declares none. A registered pack declares its work or personal names through a `~/.config/secrets/templates.d/NN-<pack>-<file>.example` overlay; without one, `--secrets` prints `skip` for that store and stays silent.
   Values in the corresponding `~/.config/secrets/{work,personal}.env` files (dir 700, files 600).
   Never print a value.
-- MCP server list in `~/.secrets/mcp.json`, private drop-ins in `~/.secrets/mcp.d/*.json`; template at `~/.skills/sync/references/mcp.example.json`.
+- MCP server list in `~/.secrets/mcp.json`, private drop-ins in `~/.secrets/mcp.d/*.json`; template at `~/dotfiles/skills/sync/references/mcp.example.json`.
   Servers using `${VAR}` references must declare `credentialSource: "work"` or `"personal"`.
-- Consumers, including existing GUI MCP bridges, load only named variables via `~/.skills/shared/credential_exec.py`; do not source either file into the global shell.
+- Consumers, including existing GUI MCP bridges, load only named variables via `~/dotfiles/skills/shared/credential_exec.py`; do not source either file into the global shell.
   There is no personal-to-work fallback, and existing Codex policy is unchanged.
 
 ## Private config

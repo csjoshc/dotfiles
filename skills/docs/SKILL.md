@@ -137,6 +137,6 @@ Keep `CHANGELOG.md` at the repo root, newest first. Group entries under `Added` 
 
 After edits, run the skillsmith audit on the skills directory (if installed):
 
-`python3 "$HOME/.skills/skillsmith/scripts/skill_audit.py" "$HOME/.skills"`
+`python3 "$HOME/dotfiles/skills/skillsmith/scripts/skill_audit.py" "$HOME/dotfiles/skills"`
 
 Confirm this skill folder passes frontmatter rules (`name` matches directory `docs`, `description` present).

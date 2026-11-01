@@ -14,7 +14,7 @@ Confluence Cloud does not natively render Mermaid or PlantUML. This skill upload
 Rendering comes from the `diagram` skill (Pele, no browser). Set it up once:
 
 ```bash
-cd ~/.skills/diagram && npm install
+cd ~/dotfiles/skills/diagram && npm install
 ```
 
 ## Workflow: Upload & Embed
@@ -24,7 +24,7 @@ cd ~/.skills/diagram && npm install
 Confluence embeds SVG, so render the light and dark variants with the `diagram` skill and pick one:
 
 ```bash
-node ~/.skills/diagram/scripts/render.mjs diagram.mmd --for confluence
+node ~/dotfiles/skills/diagram/scripts/render.mjs diagram.mmd --for confluence
 # produces: diagram.light.svg + diagram.dark.svg
 ```
 
@@ -32,16 +32,16 @@ node ~/.skills/diagram/scripts/render.mjs diagram.mmd --for confluence
 
 Launch each approved operation with only `CONFLUENCE_API_TOKEN`, `CONFLUENCE_URL` (Cloud, ends in `/wiki`) and `CONFLUENCE_USERNAME` from its owning credential store.
 The example uses the work store; substitute the explicitly approved store for another account.
-If a required value is missing, run `./bootstrap.sh --secrets` in `~/bootstrap` and fill in that store.
+If a required value is missing, run `./bootstrap.sh --secrets` in `~/dotfiles` and fill in that store.
 `credential_exec.py` fails before launching Bash when a value is missing and keeps unrelated credentials out of the child environment.
 The sourced REST helper passes authentication to curl through a pipe, not process arguments.
 
 ```bash
-python3 -I ~/.skills/shared/credential_exec.py \
+python3 -I ~/dotfiles/skills/shared/credential_exec.py \
   --file ~/.config/secrets/work.env \
   --var CONFLUENCE_URL --var CONFLUENCE_USERNAME --var CONFLUENCE_API_TOKEN -- \
   bash --noprofile --norc <<'BASH'
-. ~/.skills/confluence/scripts/confluence_env.sh || exit 1
+. ~/dotfiles/skills/confluence/scripts/confluence_env.sh || exit 1
 
 confluence_curl -X PUT \
   -H "X-Atlassian-Token: nocheck" \
@@ -83,4 +83,4 @@ confluence_put_storage <page_id> body.html   # keeps the title, sets version = c
 - **SVG MIME type** may be `application/octet-stream` — this is fine.
 - **Re-uploading** the same filename auto-creates a new version.
 
-Test the helper: `bash ~/.skills/confluence/scripts/test_confluence_env.sh`.
+Test the helper: `bash ~/dotfiles/skills/confluence/scripts/test_confluence_env.sh`.

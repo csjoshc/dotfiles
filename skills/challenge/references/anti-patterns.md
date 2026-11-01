@@ -45,7 +45,7 @@ Each anti-pattern includes:
 **Cross-reference.** AP codes are the design-time altitude of the
 pattern taxonomy. For the diff-time (ARCH-\*) and mechanical (M-code,
 P5) counterparts of each AP, see
-`~/.skills/reviews/cross-reference.md` (`../../reviews/cross-reference.md`).
+`~/dotfiles/skills/reviews/cross-reference.md` (`../../reviews/cross-reference.md`).
 When an AP is flagged at Phase 2, the cross-reference gives the
 downstream code smell the speculation is flirting with — cite it in
 the challenge to make the design-time consequence concrete.

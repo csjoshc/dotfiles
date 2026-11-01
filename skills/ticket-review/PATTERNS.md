@@ -27,7 +27,7 @@
 For each pattern, assign one of:
 
 - `PASS`: No blocker found.
-- `AUTO-RESOLVED`: Question was answered by a topic file in `~/.skills/standards/` (via the `~/.skills/STANDARDS.md` index) or the local `./STANDARDS.md`.
+- `AUTO-RESOLVED`: Question was answered by a topic file in `~/dotfiles/skills/standards/` (via the `~/dotfiles/skills/STANDARDS.md` index) or the local `./STANDARDS.md`.
 - `BLOCKER`: Must be resolved before `Stage: BUILD` execution starts.
 
 Every `BLOCKER` finding must include evidence.
@@ -835,7 +835,7 @@ full review on:
   "adapted", "alternative", or "skipped"
 
 **Reviewer protocol:** see
-[`~/.skills/shared/EVIDENCE_REVIEWER.md`](~/.skills/shared/EVIDENCE_REVIEWER.md)
+[`~/dotfiles/skills/shared/EVIDENCE_REVIEWER.md`](../shared/EVIDENCE_REVIEWER.md)
 for the full evidence-reviewer procedure, which is the canonical
 implementation of this pattern.
 

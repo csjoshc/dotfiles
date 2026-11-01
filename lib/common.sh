@@ -9,10 +9,60 @@ run() {
 # link_to <absolute source> <destination> <backup|skip>
 # backup: this repo owns the destination, so a real file is moved aside.
 # skip:   a pack never replaces what it did not create, so it reports and leaves it.
+relative_link_target() {
+  python3 -c 'import os, sys; source=os.path.abspath(sys.argv[1]); parent=os.path.realpath(os.path.dirname(sys.argv[2])); print(os.path.relpath(source, parent))' "$1" "$2"
+}
+
+link_target_path() {
+  [[ -L $1 ]] || return 1
+  python3 -c 'import os, sys; path=os.path.abspath(sys.argv[1]); parent=os.path.realpath(os.path.dirname(path)); target=os.readlink(path); print(os.path.abspath(target if os.path.isabs(target) else os.path.join(parent, target)))' "$1"
+}
+
+link_target_matches() {
+  local target expected
+  target=$(link_target_path "$1") || return 1
+  expected=$(python3 -c 'import os, sys; print(os.path.abspath(sys.argv[1]))' "$2") || return 1
+  [[ $target == "$expected" ]]
+}
+
+legacy_bootstrap_link_matches() {
+  local target
+  target=$(link_target_path "$1") || return 1
+  python3 -c 'import os, sys
+target, root = map(os.path.realpath, sys.argv[1:])
+try:
+    matches = target != root and os.path.commonpath((target, root)) == root
+except ValueError:
+    matches = False
+raise SystemExit(0 if matches else 1)' "$target" "$HOME/bootstrap"
+}
+
 link_to() {
-  local src=$1 dst=$2 policy=$3
-  if [[ -L $dst && "$(readlink "$dst")" == "$src" ]]; then
-    echo "ok       $dst"
+  local src=$1 dst=$2 policy=$3 target tmp old managed=0
+  target=$(relative_link_target "$src" "$dst") || return 1
+  if [[ -L $dst ]] && link_target_matches "$dst" "$src"; then
+    managed=1
+  elif [[ -L $dst && $policy == backup ]] && legacy_bootstrap_link_matches "$dst"; then
+    managed=1
+  fi
+  if (( managed )); then
+    if [[ $(readlink "$dst") == "$target" ]]; then
+      echo "ok       $dst"
+      return
+    fi
+    echo "relink   $dst -> $target"
+    tmp="$dst.tmp-link.$$"
+    run ln -s "$target" "$tmp" || return 1
+    old="$dst.old-link.$$"
+    if ! run mv "$dst" "$old"; then
+      run unlink "$tmp"
+      return 1
+    fi
+    if ! run mv "$tmp" "$dst"; then
+      run mv "$old" "$dst" || echo "FAIL     could not restore $dst from $old" >&2
+      return 1
+    fi
+    run unlink "$old"
     return
   fi
   if [[ -e $dst || -L $dst ]]; then
@@ -26,6 +76,6 @@ link_to() {
   else
     run mkdir -p "$(dirname "$dst")"
   fi
-  echo "link     $dst -> $src"
-  run ln -s "$src" "$dst"
+  echo "link     $dst -> $target"
+  run ln -s "$target" "$dst"
 }

@@ -26,7 +26,7 @@ When running parallel lenses, launch each as a subagent at once (where the
 harness supports it; otherwise run them in sequence). Each lens receives:
 
 - The files in scope (Phase 0 may have narrowed the set).
-- Its owning rubric codes from [`~/.skills/shared/QUALITY_RUBRIC.md`](~/.skills/shared/QUALITY_RUBRIC.md).
+- Its owning rubric codes from [`~/dotfiles/skills/shared/QUALITY_RUBRIC.md`](../shared/QUALITY_RUBRIC.md).
 - Its owning `arch-violations/` files.
 - The Phase 0 table (tool-flagged rows may be promoted into lens findings).
 

@@ -29,7 +29,7 @@ class ConfigTests(unittest.TestCase):
         account.chmod(0o755)
         defaults = self.base / "omp-defaults"
         defaults.write_text("#!/bin/bash\nexit 0\n")
-        self.env = dict(os.environ, HOME=str(self.home), SKILLS_REPO="",
+        self.env = dict(os.environ, HOME=str(self.home),
                         PATH=str(tools) + ":" + os.environ["PATH"],
                         BOOTSTRAP_OMP_DEFAULTS=str(defaults),
                         GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=str(self.home / ".gitconfig"))

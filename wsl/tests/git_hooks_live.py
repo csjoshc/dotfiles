@@ -1,4 +1,4 @@
-"""Explicit installed pre-commit/gitleaks acceptance in two disposable Git repos."""
+"""Explicit installed pre-commit/gitleaks acceptance in the single repo."""
 import hashlib
 import os
 import shutil
@@ -11,14 +11,14 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 class GitHooksLive(unittest.TestCase):
-    def test_real_stage_installs_both_hooks_and_rejects_only_the_synthetic_secret(self):
+    def test_real_stage_installs_repo_hook_and_rejects_only_the_synthetic_secret(self):
         for command in ('pre-commit', 'gitleaks'):
             self.assertIsNotNone(shutil.which(command), 'use the configured WSL environment')
         with tempfile.TemporaryDirectory(prefix='bootstrap hooks acceptance ') as temporary:
             root = Path(temporary)
             home = root / 'home'
             home.mkdir()
-            repos = [root / 'checkout', home / '.skills']
+            repos = [root / 'checkout']
             env = {name: os.environ[name] for name in ('PATH', 'LANG') if name in os.environ}
             env.update(HOME=str(home), PRE_COMMIT_HOME=str(root / 'pre-commit-cache'),
                        GIT_CONFIG_GLOBAL='/dev/null', GIT_CONFIG_NOSYSTEM='1')

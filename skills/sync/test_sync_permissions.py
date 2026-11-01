@@ -43,8 +43,36 @@ class PermissionTests(unittest.TestCase):
         self.cfg.write_text(json.dumps({"permissions": sync.OPENCODE_SKILLS_RULES}))
         self.assertEqual(self.audit(), sync.Status.PERMISSION_OK)
 
-    def test_v1_object_is_ok(self):
+    def test_current_repo_path_is_allowed(self):
+        resource = sync.skills_permission_resource()
+        self.cfg.write_text(json.dumps({"permissions": [
+            {"action": "external_directory", "resource": resource, "effect": "allow"}
+        ]}))
+        self.assertEqual(self.audit(), sync.Status.PERMISSION_OK)
+
+    def test_legacy_skills_path_is_not_treated_as_current(self):
         self.cfg.write_text(json.dumps({"permission": {"external_directory": {"~/.skills/**": "allow"}}}))
+        self.assertEqual(self.audit(), sync.Status.PERMISSION_MISSING)
+
+    def test_repair_replaces_only_the_legacy_rules(self):
+        unrelated = {"action": "bash", "resource": "*", "effect": "ask"}
+        legacy = [
+            {"action": "external_directory", "resource": "~/.skills/*", "effect": "allow"},
+            {"action": "read", "resource": "~/.skills/*", "effect": "allow"},
+        ]
+        self.cfg.write_text(json.dumps({
+            "mcp": {"a": 1},
+            "permissions": [unrelated, *legacy],
+            "permission": {"external_directory": {"~/.skills/**": "allow", "/other/**": "allow"}},
+        }))
+        self.assertTrue(sync.repair_permissions(opencode(self.cfg), Quiet()))
+        data = json.loads(self.cfg.read_text())
+        self.assertEqual(data["mcp"], {"a": 1})
+        self.assertIn(unrelated, data["permissions"])
+        self.assertFalse(any(".skills/*" in rule.get("resource", "") for rule in data["permissions"]))
+        self.assertEqual(data["permissions"], [unrelated, *sync.OPENCODE_SKILLS_RULES])
+        self.assertNotIn("~/.skills/**", data["permission"]["external_directory"])
+        self.assertEqual(data["permission"]["external_directory"]["/other/**"], "allow")
         self.assertEqual(self.audit(), sync.Status.PERMISSION_OK)
 
     def test_deny_rule_is_not_ok(self):

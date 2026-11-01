@@ -26,6 +26,11 @@ new_repo() { # new_repo <dir> <initial branch>
   git -C "$1" commit -q --allow-empty -m init
 }
 warned() { grep -q 'WARNING \[main-guard\]' <<<"$1"; }
+link_points_to() {
+  [[ -L $1 ]] || return 1
+  [[ $(python3 -c 'import os,sys; p=sys.argv[1]; t=os.readlink(p); print(os.path.abspath(t if os.path.isabs(t) else os.path.join(os.path.realpath(os.path.dirname(p)), t)))' "$1") == \
+     $(python3 -c 'import os,sys; print(os.path.abspath(sys.argv[1]))' "$2") ]]
+}
 
 r=$tmp/primary; new_repo "$r" main
 out=$(git -C "$r" switch -c feat 2>&1)
@@ -60,15 +65,17 @@ check "a missing guard is silent and lets the checkout through" "$([[ $rc -eq 0 
 # Clean install: bootstrap.sh makes the guard links, the agent sets init.templateDir, and a new
 # repo then warns. Stub brew, gh and code keep bootstrap off the network (see git_test.sh).
 mkdir -p "$tmp/bin"
+python_bin=$(command -v python3.12 || command -v python3)
+ln -s "$python_bin" "$tmp/bin/python3"
 for b in brew gh code omp; do printf '#!/bin/sh\nexit 0\n' >"$tmp/bin/$b"; chmod +x "$tmp/bin/$b"; done
 export HOME=$tmp/fresh
 mkdir -p "$HOME/.local/bin"; : >"$HOME/AGENTS.md"
-boot() { PATH=$tmp/bin:$PATH SKILLS_REPO= "$repo/bootstrap.sh" 2>&1; }
+boot() { PATH=$tmp/bin:$PATH "$repo/bootstrap.sh" 2>&1; }
 boot >/dev/null
 for pair in guard/protect-branches.sh:protect-branches guard/protect-refs.sh:protect-refs \
   guard/warn-leave-main.sh:warn-leave-main template:template; do
   check "bootstrap links ~/.config/git/${pair#*:}" \
-    "$([[ $(readlink "$HOME/.config/git/${pair#*:}") == "$repo/git/${pair%%:*}" ]]; echo $?)"
+    "$(link_points_to "$HOME/.config/git/${pair#*:}" "$repo/git/${pair%%:*}"; echo $?)"
 done
 out=$(boot)
 check "a second bootstrap run leaves the guard links alone" \

@@ -21,7 +21,7 @@ PACKS_DIR="${BOOTSTRAP_PACKS_DIR:-$HOME/.config/bootstrap/packs.d}"
 PACK_DEFAULT_ORDER=50
 # Dirs a pack links into, scanned to find and remove links a pack no longer wants.
 pack_dropins() {
-  echo "$HOME/.zshrc.d" "$SECRETS_OVERLAYS" "$HOME/.secrets/mcp.d" "$HOME/.skills" "$HOME/.config/wezterm"
+  echo "$HOME/.zshrc.d" "$SECRETS_OVERLAYS" "$HOME/.secrets/mcp.d" "$REPO/skills" "$HOME/.config/wezterm"
 }
 # Registrations a dry run could not write, as "NN name dir" lines.
 PACKS_PENDING=()
@@ -32,7 +32,7 @@ packs_list() {
   for e in "$PACKS_DIR"/[0-9][0-9]-*; do
     [[ -L $e ]] || continue
     base=$(basename "$e")
-    echo "${base%%-*} ${base#*-} $(readlink "$e")"
+    echo "${base%%-*} ${base#*-} $(link_target_path "$e")"
   done
   (( ${#PACKS_PENDING[@]} )) && printf '%s\n' "${PACKS_PENDING[@]}"
   return 0
@@ -61,7 +61,7 @@ pack_remove() { # pack_remove <name>
     [[ -L $e ]] || continue
     found=1
     PACK_WANTED=()
-    pack_prune "$(readlink "$e")"
+    pack_prune "$(link_target_path "$e")"
     echo "unlink   $e"
     run rm "$e"
   done
@@ -78,11 +78,14 @@ pack_link() { # pack_link <source> <destination>
 # Removes symlinks into <dir> that the current layout no longer asks for: a renamed file, a
 # deleted skill, an old naming scheme. Only symlinks pointing inside the pack are touched.
 pack_prune() { # pack_prune <dir>
-  local dir=$1 d l w keep
+  local dir d l w keep target
+  dir=$(cd "$1" && pwd -P)
   for d in $(pack_dropins); do
     [[ -d $d ]] || continue
     for l in "$d"/*; do
-      [[ -L $l && $(readlink "$l") == "$dir"/* ]] || continue
+      [[ -L $l ]] || continue
+      target=$(link_target_path "$l") || continue
+      [[ $target == "$dir"/* ]] || continue
       keep=0
       for w in ${PACK_WANTED[@]+"${PACK_WANTED[@]}"}; do [[ $w == "$l" ]] && keep=1; done
       (( keep )) && continue
@@ -93,16 +96,17 @@ pack_prune() { # pack_prune <dir>
 }
 
 pack_install() { # pack_install <order> <name> <dir>
-  local order=$1 name=$2 dir=$3 f d pfx="$1-$2"
+  local order=$1 name=$2 dir=$3 f d pfx="$1-$2" target
   PACK_WANTED=()
   echo "== pack $name (order $order) $dir"
   if [[ ! -d $dir ]]; then
     echo "SKIP     $dir is missing; ./bootstrap.sh --remove-pack $name, or restore the folder"
     return
   fi
+  dir=$(cd "$dir" && pwd -P) || return
 
-  for f in "$HOME/.skills"/*; do
-    if [[ -L $f && $(readlink "$f") == "$dir"/* ]]; then
+  for f in "$REPO/skills"/*; do
+    if [[ -L $f ]] && { target=$(link_target_path "$f") || target=""; } && [[ $target == "$dir"/* ]]; then
       echo "FAIL     $f: reconcile approved native skill links before retiring this shared import"
       INCOMPLETE=1
       return 1
@@ -160,16 +164,18 @@ packs_install_all() {
 
 # Layers, packs and link health in one view.
 packs_status() {
-  local order name dir d l ok bad
+  local order name dir d l ok bad target
   echo "base      $REPO ($(git -C "$REPO" rev-parse --short HEAD 2>/dev/null || echo untracked))"
-  if [[ -d $HOME/.skills ]]; then echo "skills    $HOME/.skills"; else echo "skills    missing (run ./bootstrap.sh)"; fi
+  echo "skills    $REPO/skills"
   while read -r order name dir; do
     [[ -n $order ]] || continue
     if [[ ! -d $dir ]]; then echo "pack $order  $name  MISSING $dir"; continue; fi
     ok=0; bad=0
     for d in $(pack_dropins); do
       for l in "$d"/*; do
-        [[ -L $l && $(readlink "$l") == "$dir"/* ]] || continue
+        [[ -L $l ]] || continue
+        target=$(link_target_path "$l") || continue
+        [[ $target == "$(cd "$dir" && pwd -P)"/* ]] || continue
         if [[ -e $l ]]; then ok=$((ok + 1)); else bad=$((bad + 1)); fi
       done
     done

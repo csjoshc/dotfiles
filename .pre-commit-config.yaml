@@ -14,19 +14,21 @@ repos:
         entry: ruff check --fix
         language: system
         types: [python]
+        files: ^(iterm2|tests|warp|wezterm|wsl|windows|tools)/
       - id: mypy
         name: mypy
         entry: mypy
         language: system
         pass_filenames: false
         types: [python]
+        files: ^(iterm2|tests|warp|wezterm|wsl|windows|tools)/
       - id: shellcheck
         name: shellcheck
         # Errors only: the warning tier flags the tests' `$(cmd; echo $?)` and `VAR= cmd` idioms.
         entry: shellcheck -S error
         language: system
         types: [shell]
-        exclude: \.zsh$|^zsh/zshrc$
+        exclude: \.zsh$|^zsh/zshrc$|^skills/
       - id: terminal-bindings
         name: terminal binding reference
         entry: python -B tools/terminal_bindings.py --check

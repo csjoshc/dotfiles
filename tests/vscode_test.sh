@@ -15,6 +15,8 @@ printf '#!/bin/sh\nexit 0\n' >"$tmp/bin/brew"
 # Records installs; reports anything in $tmp/have as already installed.
 printf '#!/bin/sh\ncase "$1" in --install-extension) echo "$2" >>"%s/installed" ;; --list-extensions) cat "%s/have" 2>/dev/null ;; esac\nexit 0\n' "$tmp" "$tmp" >"$tmp/bin/code"
 chmod +x "$tmp/bin/brew" "$tmp/bin/code"
+python_bin=$(command -v python3.12 || command -v python3)
+ln -s "$python_bin" "$tmp/bin/python3"
 cat >"$tmp/bin/omp" <<'OMP'
 #!/bin/sh
 [[ $1 == --version ]] && { echo 'omp/18.12.2'; exit 0; }
@@ -29,7 +31,7 @@ seed_home() {
   [[ -e $1/AGENTS.md ]] || : >"$1/AGENTS.md"
 }
 seed_home "$h"
-run() { HOME=$h BOOTSTRAP_VSCODE_USER_DIR=$u PATH=$tmp/bin:$PATH SKILLS_REPO="" "$boot" "$@" 2>&1; }
+run() { HOME=$h BOOTSTRAP_VSCODE_USER_DIR=$u PATH=$tmp/bin:$PATH "$boot" "$@" 2>&1; }
 
 # 1. A fresh machine gets the defaults as real files, and every listed extension.
 run --no-sync >/dev/null
@@ -75,7 +77,7 @@ check "installed extensions skipped" "$([[ ! -s $tmp/installed ]]; echo $?)"
 
 # 4. A dry run on a fresh machine writes nothing.
 h2=$(mktemp -d "$tmp/h.XXXX"); u2=$h2/vs; seed_home "$h2"
-out=$(HOME=$h2 BOOTSTRAP_VSCODE_USER_DIR=$u2 PATH=$tmp/bin:$PATH SKILLS_REPO="" "$boot" --dry-run --no-sync 2>&1)
+out=$(HOME=$h2 BOOTSTRAP_VSCODE_USER_DIR=$u2 PATH=$tmp/bin:$PATH "$boot" --dry-run --no-sync 2>&1)
 check "dry run copies nothing" "$([[ ! -e $u2/settings.json ]] && grep -q "copy     vscode/settings.json" <<<"$out"; echo $?)"
 
 echo "VSCODE TEST: $pass passed, ${#failures[@]} failed"

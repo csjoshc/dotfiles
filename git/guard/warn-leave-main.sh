@@ -1,7 +1,7 @@
 #!/bin/sh
 # post-checkout guard: warn when a repo's primary checkout ends up off main (or master).
-# Every session in that directory shares HEAD, and links into it (bootstrap, ~/.skills) go live
-# from whatever is checked out. Warns only; post-checkout runs after the switch and cannot block.
+# Every session shares HEAD; links into that checkout go live from whatever is checked out.
+# Warns only; post-checkout runs after the switch and cannot block.
 [ "${3:-0}" = 1 ] || exit 0
 git_dir=$(git rev-parse --path-format=absolute --git-dir 2>/dev/null) || exit 0
 # Linked worktrees (git worktree add, treehouse) are where branch work belongs.

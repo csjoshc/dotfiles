@@ -26,7 +26,7 @@ classDef output   fill:#15913F40,stroke:#15913F,stroke-width:1.5px;
 classDef removed  fill:#EF444440,stroke:#EF4444,stroke-width:1.5px,stroke-dasharray: 5 5;
 ```
 
-Render each `.mmd` to `.svg` with the `diagram` skill: `node ~/.skills/diagram/scripts/render.mjs X.mmd --for confluence --theme light --out X.svg`.
+Render each `.mmd` to `.svg` with the `diagram` skill: `node ~/dotfiles/skills/diagram/scripts/render.mjs X.mmd --for confluence --theme light --out X.svg`.
 
 ## Quality checklist
 

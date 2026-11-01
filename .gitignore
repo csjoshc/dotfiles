@@ -20,3 +20,8 @@ skills/.vendor/
 skills/archify
 skills/*/evals/runs/
 skills/.trash/
+
+# This fixture tests how the cleanup audit reports tracked ignored paths.
+!skills/cleanup/evals/files/.agent-local/
+!skills/cleanup/evals/files/.agent-local/plan/
+!skills/cleanup/evals/files/.agent-local/plan/x.md

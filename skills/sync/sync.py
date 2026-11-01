@@ -6,7 +6,7 @@ Cross-platform symlink audit, repair, and permission management.
 Usage:
     python sync.py              # Full audit + repair (verbose)
     python sync.py --audit      # Audit only, no changes
-    python sync.py --project    # Add project-level .skills symlink
+    python sync.py --project    # Add project-level per-skill links
 """
 
 import json
@@ -15,6 +15,7 @@ import platform
 import shutil
 import subprocess
 import sys
+import tempfile
 from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
@@ -50,7 +51,7 @@ IS_WINDOWS = OS_TYPE == OS.WINDOWS
 # ─── Path Resolution ────────────────────────────────────────────────────────
 
 HOME = Path.home()
-SKILLS_DIR = HOME / ".skills"
+SKILLS_DIR = Path(__file__).resolve().parent.parent
 # Per-skill links preserve native private definitions and Codex's .system directory.
 LOG_FILE = SKILLS_DIR / "sync.log"
 
@@ -192,12 +193,6 @@ def is_symlink(path: Path) -> bool:
     return is_link(path)
 
 
-def get_symlink_target(path: Path) -> Optional[Path]:
-    if is_symlink(path):
-        return path.resolve()
-    return None
-
-
 def create_symlink(link_path: Path, target: Path) -> bool:
     """Create a directory link while preserving real local entries."""
     try:
@@ -219,6 +214,28 @@ def owned_skill_link(path):
     if not target.is_absolute():
         target = path.parent / target
     return target.resolve().is_relative_to(SKILLS_DIR.resolve())
+
+
+def legacy_skill_link(path):
+    """Recognize generated links from the retired per-user store during migration."""
+    if not is_symlink(path):
+        return False
+    raw_target = os.readlink(path)
+    if IS_WINDOWS:
+        raw_target = raw_target.removeprefix("\\\\?\\")
+    target = Path(raw_target)
+    if not target.is_absolute():
+        target = path.parent / target
+    try:
+        legacy_root = (HOME / ".skills").resolve()
+        resolved = target.resolve()
+    except (OSError, RuntimeError):
+        return False
+    return resolved != legacy_root and resolved.is_relative_to(legacy_root)
+
+
+def managed_skill_link(path):
+    return owned_skill_link(path) or legacy_skill_link(path)
 
 
 # ─── Symlink Audit ──────────────────────────────────────────────────────────
@@ -257,7 +274,7 @@ def audit_symlink(
         result.symlink_status = Status.WRONG_TARGET
         result.symlink_details = (
             f"{config.name} skills must be a real directory of per-skill symlinks, "
-            "not a single symlink to ~/.skills"
+            "not a single symlink to the shared skills tree"
         )
         logger.warn(f"{config.name}: Skills path is a full symlink (unsafe)")
         return result
@@ -275,13 +292,13 @@ def audit_symlink(
         if not (skill_dir / "SKILL.md").is_file():
             continue
         link = symlink_path / skill_dir.name
-        if owned_skill_link(link) and link.resolve() != skill_dir.resolve():
+        if managed_skill_link(link) and link.resolve() != skill_dir.resolve():
             issues.append(f"wrong: {skill_dir.name}")
         elif not link.exists() and not is_symlink(link):
             issues.append(f"missing: {skill_dir.name}")
 
     for entry in symlink_path.iterdir():
-        if not entry.name.startswith(".") and owned_skill_link(entry) and not (SKILLS_DIR / entry.name / "SKILL.md").is_file():
+        if not entry.name.startswith(".") and managed_skill_link(entry) and not (SKILLS_DIR / entry.name / "SKILL.md").is_file():
             issues.append(f"stale: {entry.name}")
 
     if issues:
@@ -294,7 +311,7 @@ def audit_symlink(
         return result
 
     result.symlink_status = Status.SYNCED
-    result.symlink_details = "per-skill symlinks → ~/.skills/<name>"
+    result.symlink_details = f"per-skill symlinks → {SKILLS_DIR}/<name>"
     logger.info(f"{config.name}: Per-skill symlinks OK")
     return result
 
@@ -303,7 +320,7 @@ def repair_symlink(config: PlatformConfig, logger: Logger) -> bool:
     """Repair a broken skills symlink."""
     # Codex keeps system-managed skills under ~/.codex/skills/.system and
     # must remain a real directory of per-skill symlinks — never a single
-    # symlink to ~/.skills (that shadows .system and risks rmtree of it).
+    # symlink to the shared tree (that shadows .system and risks rmtree of it).
     return sync_per_skill_links(config, logger)
 
 
@@ -318,22 +335,50 @@ def sync_per_skill_links(config: PlatformConfig, logger: Logger) -> bool:
     logger.info(f"Syncing {config.name} per-skill symlinks...")
 
     legacy_system = None
+    legacy_target = None
+    system_stage = None
     if is_symlink(links_dir):
-        if links_dir.resolve() != SKILLS_DIR.resolve():
+        if links_dir.resolve() not in {
+            SKILLS_DIR.resolve(), (HOME / ".skills").resolve()
+        }:
             logger.error(f"{config.name}: reconcile the foreign skills root before syncing")
             return False
         if config.platform_key == "codex" and (links_dir / ".system").is_dir():
             legacy_system = (links_dir / ".system").resolve()
+            legacy_target = links_dir.resolve()
+            system_stage = Path(tempfile.mkdtemp(
+                prefix=f".{links_dir.name}.system-", dir=links_dir.parent
+            ))
+            try:
+                shutil.copytree(legacy_system, system_stage / ".system")
+            except OSError:
+                shutil.rmtree(system_stage, ignore_errors=True)
+                raise
         logger.warn(
             f"{config.name} skills path is a symlink to the master store; "
             "converting to a real directory with per-skill links."
         )
-        remove_link(links_dir)
+        try:
+            remove_link(links_dir)
+        except OSError:
+            if system_stage is not None:
+                shutil.rmtree(system_stage, ignore_errors=True)
+            raise
 
-    links_dir.mkdir(parents=True, exist_ok=True)
-    if legacy_system is not None and not (links_dir / ".system").exists():
-        if not create_symlink(links_dir / ".system", legacy_system):
-            return False
+    try:
+        links_dir.mkdir(parents=True, exist_ok=True)
+        if system_stage is not None:
+            (system_stage / ".system").rename(links_dir / ".system")
+            logger.info("  Detached .system/ from the retired shared store")
+    except OSError:
+        if links_dir.is_dir() and not any(links_dir.iterdir()):
+            links_dir.rmdir()
+        if legacy_target is not None and not links_dir.exists() and not is_symlink(links_dir):
+            create_symlink(links_dir, legacy_target)
+        raise
+    finally:
+        if system_stage is not None:
+            shutil.rmtree(system_stage, ignore_errors=True)
 
     added = 0
     repaired = 0
@@ -353,7 +398,10 @@ def sync_per_skill_links(config: PlatformConfig, logger: Logger) -> bool:
             except (OSError, RuntimeError):
                 current = None
             if current != expected:
-                if current is None or not current.is_relative_to(skills_root):
+                if current is None or not (
+                    current.is_relative_to(skills_root)
+                    or legacy_skill_link(link_path)
+                ):
                     logger.debug(f"  Preserving native symlink: {link_path.name}")
                     continue
                 if create_symlink(link_path, skill_dir):
@@ -377,12 +425,12 @@ def sync_per_skill_links(config: PlatformConfig, logger: Logger) -> bool:
     # Drop broken symlinks that no longer exist in master
     stale = []
     for entry in links_dir.iterdir():
-        if not entry.name.startswith(".") and owned_skill_link(entry) and not (SKILLS_DIR / entry.name / "SKILL.md").is_file():
+        if not entry.name.startswith(".") and managed_skill_link(entry) and not (SKILLS_DIR / entry.name / "SKILL.md").is_file():
             try:
                 target = entry.resolve()
             except (OSError, RuntimeError):
                 continue
-            if target.is_relative_to(skills_root):
+            if target.is_relative_to(skills_root) or legacy_skill_link(entry):
                 stale.append(entry)
     for entry in stale:
         remove_link(entry)
@@ -406,23 +454,27 @@ def sync_per_skill_links(config: PlatformConfig, logger: Logger) -> bool:
 
 
 # opencode v2 reads a `permissions` rule array. `*` also matches `/`, so one rule covers the tree.
+def skills_permission_resource():
+    return str(SKILLS_DIR / "*")
+
+
 OPENCODE_SKILLS_RULES = [
-    {"action": "external_directory", "resource": "~/.skills/*", "effect": "allow"},
-    {"action": "read", "resource": "~/.skills/*", "effect": "allow"},
+    {"action": "external_directory", "resource": skills_permission_resource(), "effect": "allow"},
+    {"action": "read", "resource": skills_permission_resource(), "effect": "allow"},
 ]
 
 
 def opencode_allows_skills(data: dict) -> bool:
-    """True if the config allows ~/.skills, as a v2 rule array or the older v1 object."""
+    """True if OpenCode allows the skills tree owned by this checkout."""
     for rule in data.get("permissions") or []:
         if (
             rule.get("action") == "external_directory"
             and rule.get("effect") == "allow"
-            and ".skills" in rule.get("resource", "")
+            and rule.get("resource") == skills_permission_resource()
         ):
             return True
     v1 = (data.get("permission") or {}).get("external_directory")
-    return isinstance(v1, dict) and any(".skills" in k and v == "allow" for k, v in v1.items())
+    return isinstance(v1, dict) and v1.get(skills_permission_resource()) == "allow"
 
 
 def audit_permissions(config: PlatformConfig, logger: Logger) -> AuditResult:
@@ -459,15 +511,15 @@ def audit_permissions(config: PlatformConfig, logger: Logger) -> AuditResult:
 
     if opencode_allows_skills(data):
         result.permission_status = Status.PERMISSION_OK
-        result.permission_details = "~/.skills allowed"
+        result.permission_details = f"{SKILLS_DIR} allowed"
     else:
         result.permission_status = Status.PERMISSION_MISSING
-        result.permission_details = "No allow rule for ~/.skills"
+        result.permission_details = f"No allow rule for {SKILLS_DIR}"
     return result
 
 
 def repair_permissions(config: PlatformConfig, logger: Logger) -> bool:
-    """Add the ~/.skills allow rules to opencode's config, keeping every other key and the mode."""
+    """Allow this checkout's skills tree and remove obsolete shared-store rules."""
     path = config.config_path
     try:
         data = json.loads(path.read_text()) if path.exists() else {}
@@ -476,9 +528,20 @@ def repair_permissions(config: PlatformConfig, logger: Logger) -> bool:
         logger.error(f"  Not touching {path}: {e}")
         return False
 
-    rules = list(data.get("permissions") or [])
+    rules = [
+        rule for rule in (data.get("permissions") or [])
+        if not (
+            rule.get("action") in {"external_directory", "read"}
+            and rule.get("resource") in {"~/.skills/*", str(HOME / ".skills" / "*")}
+            and rule.get("effect") == "allow"
+        )
+    ]
     rules += [r for r in OPENCODE_SKILLS_RULES if r not in rules]
     data["permissions"] = rules
+    legacy_v1 = (data.get("permission") or {}).get("external_directory")
+    if isinstance(legacy_v1, dict):
+        for legacy_path in ("~/.skills/**", str(HOME / ".skills" / "**")):
+            legacy_v1.pop(legacy_path, None)
 
     path.parent.mkdir(parents=True, exist_ok=True)
     mode = path.stat().st_mode & 0o777 if path.exists() else 0o644
@@ -486,7 +549,7 @@ def repair_permissions(config: PlatformConfig, logger: Logger) -> bool:
     tmp.write_text(json.dumps(data, indent=2) + "\n")
     os.chmod(tmp, mode)
     os.replace(tmp, path)
-    logger.info(f"  Added ~/.skills allow rules to {path}")
+    logger.info(f"  Added {SKILLS_DIR} allow rules to {path}")
     return True
 
 
@@ -494,34 +557,30 @@ def repair_permissions(config: PlatformConfig, logger: Logger) -> bool:
 
 
 def add_project_symlink(project_dir: Path, logger: Logger) -> bool:
-    """Add a project-level .skills symlink."""
+    """Create per-skill links in a project's .skills directory."""
     project_skills = project_dir / ".skills"
-
-    if is_symlink(project_skills) and get_symlink_target(project_skills) == SKILLS_DIR.resolve():
-        logger.info(f"Project link already exists: {project_skills}")
-        return True
-
-    if project_skills.exists() and not is_symlink(project_skills):
-        logger.error(f"Project .skills contains local files; preserved: {project_skills}")
+    config = PlatformConfig(
+        name=f"Project {project_dir}",
+        skills_symlink=project_skills,
+        permission_type="unmanaged",
+        platform_key="project",
+    )
+    if not sync_per_skill_links(config, logger):
+        logger.error(f"Project .skills could not be reconciled safely: {project_skills}")
         return False
 
-    success = create_symlink(project_skills, SKILLS_DIR)
-    if success:
-        logger.info(f"Created project symlink: {project_skills} → {SKILLS_DIR}")
-        gitignore = project_dir / ".gitignore"
-        if gitignore.exists():
-            content = gitignore.read_text()
-            if ".skills" not in content:
-                with open(gitignore, "a") as f:
-                    f.write("\n# Skills symlink (managed by sync.py)\n.skills\n")
-                logger.info("Added .skills to .gitignore")
-        else:
-            gitignore.write_text(".skills\n")
-            logger.info("Created .gitignore with .skills entry")
+    gitignore = project_dir / ".gitignore"
+    if gitignore.exists():
+        content = gitignore.read_text()
+        if ".skills" not in content:
+            with open(gitignore, "a") as f:
+                f.write("\n# Skills links (managed by sync.py)\n.skills\n")
+            logger.info("Added .skills to .gitignore")
     else:
-        logger.error("Failed to create project symlink")
+        gitignore.write_text(".skills\n")
+        logger.info("Created .gitignore with .skills entry")
 
-    return success
+    return True
 
 
 # ─── Main Sync Logic ────────────────────────────────────────────────────────
@@ -577,7 +636,7 @@ def full_audit(
                     repaired = repair_permissions(config, logger)
                     if repaired:
                         combined.permission_status = Status.PERMISSION_OK
-                        combined.permission_details = "~/.skills allowed (repaired)"
+                        combined.permission_details = f"{SKILLS_DIR} allowed (repaired)"
 
         results.append(combined)
 
@@ -619,7 +678,7 @@ def main():
 
     parser = argparse.ArgumentParser(description="Universal Skills Sync System")
     parser.add_argument("--audit", action="store_true", help="Audit only, no repairs")
-    parser.add_argument("--project", type=str, help="Add project-level .skills symlink")
+    parser.add_argument("--project", type=str, help="Add project-level per-skill links")
     parser.add_argument(
         "--verbose", action="store_true", default=True, help="Verbose output (default)"
     )
@@ -644,7 +703,7 @@ def main():
 
     if args.project:
         project_dir = Path(args.project).resolve()
-        logger.info(f"Adding project symlink for: {project_dir}")
+        logger.info(f"Adding project skill links for: {project_dir}")
         if args.audit:
             parser.error("--audit cannot be combined with --project")
         return 0 if add_project_symlink(project_dir, logger) else 1

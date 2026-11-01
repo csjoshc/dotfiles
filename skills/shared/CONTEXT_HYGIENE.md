@@ -4,7 +4,7 @@
 
 Curate what the agent sees. Too little → hallucination. Too much → loss of focus. Context is the single biggest lever on output quality.
 
-> **Scope:** this file is *agent-facing*: patterns the working agent should apply during a task (rules-file, packing, confusion-management). For *skill-author-facing* conventions (how to write SKILL.md, frontmatter rules, file layout), see `~/.skills/shared/SKILL_CONVENTIONS.md`.
+> **Scope:** this file is *agent-facing*: patterns the working agent should apply during a task (rules-file, packing, confusion-management). For *skill-author-facing* conventions (how to write SKILL.md, frontmatter rules, file layout), see `~/dotfiles/skills/shared/SKILL_CONVENTIONS.md`.
 
 ## Contents
 

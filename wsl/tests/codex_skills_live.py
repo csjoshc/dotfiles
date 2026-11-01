@@ -14,7 +14,7 @@ class CodexSkills(unittest.TestCase):
     def test_private_app_server_discovers_all_linked_master_skills(self):
         binary = shutil.which('codex')
         self.assertIsNotNone(binary, 'use the configured WSL zsh environment')
-        store = Path.home() / '.skills'
+        store = Path(__file__).resolve().parents[2] / 'skills'
         skills = [path for path in store.iterdir() if not path.name.startswith('.') and
                   (path / 'SKILL.md').is_file()]
         self.assertTrue(skills, 'install the WSL master skills first')

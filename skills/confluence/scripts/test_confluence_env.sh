@@ -1,5 +1,5 @@
 #!/bin/bash
-# Run: bash ~/.skills/confluence/scripts/test_confluence_env.sh
+# Run: bash ~/dotfiles/skills/confluence/scripts/test_confluence_env.sh
 # Uses fake values and a local stub server; no real network.
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -14,7 +14,8 @@ check "all three from env" \
   "https://env.example|env-user|env-token"
 out="$(run CONFLUENCE_URL=https://env.example CONFLUENCE_USERNAME=env-user 2>&1)"
 check "missing token is named" "$(echo "$out" | grep -c 'missing: CONFLUENCE_API_TOKEN')" "1"
-check "error points at bootstrap" "$(echo "$out" | grep -c './bootstrap.sh --secrets')" "1"
+check "error points at dotfiles bootstrap" "$(echo "$out" | grep -c '~/dotfiles/bootstrap.sh --secrets')" "1"
+check "error drops retired bootstrap path" "$(echo "$out" | grep -c '~/bootstrap')" "0"
 check "error points at work.env" "$(echo "$out" | grep -c 'work.env')" "1"
 check "error points at scoped launch" "$(echo "$out" | grep -c 'credential_exec.py')" "1"
 check "error does not suggest global shell loading" "$(echo "$out" | grep -c 'open a new shell')" "0"

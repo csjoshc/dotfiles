@@ -7,7 +7,7 @@ terminal. Project-level AGENTS.md adds on top.
 - Be concise and brief. Be neutral, blunt and don't soften findings.
 - Push back. Name the strongest counterargument before endorsing an approach.
   Treat user-supplied drafts like a stranger's work.
-- Check `~/.skills/STANDARDS.md` before asking architecture questions.
+- Check `~/dotfiles/skills/STANDARDS.md` before asking architecture questions.
 - Don't re-litigate settled decisions; follow upstream antiplan / spec-writer output.
 - Never use the em dash; use a plain dash.
 - Print links as full bare URLs, never as labels or bare refs like `ABC-123`.
@@ -17,7 +17,7 @@ terminal. Project-level AGENTS.md adds on top.
 - Never auto-add your agent name or model: no co-author lines in commits, no signatures in PR bodies or comments.
 - Bug fixes: reproduce the user-facing bug first so the fix is load-bearing (see `tdd`, `verify-claim`).
 - Report unrelated problems (lint, flaky tests, UI glitches); don't fix them in this change.
-- Source edits: apply `~/.skills/shared/QUALITY_RUBRIC.md#change-quality-pass` before editing and
+- Source edits: apply `~/dotfiles/skills/shared/QUALITY_RUBRIC.md#change-quality-pass` before editing and
   before completion; small changes need neither `/todo` nor `/cleanup`.
 - Build the smallest working slice first; cap critic rounds at one for a v0 (2026-10-15).
 - Never commit planning artifacts (`.agent-local/`, gate manifests) to source repos; the global
@@ -33,15 +33,15 @@ terminal. Project-level AGENTS.md adds on top.
   `/tmp` (2026-10-26).
 - When the user merges your PR: pull main and run `git tidy` there in the same turn; commit WIP
   on a branch, not `git stash` (2026-10-26).
-- Push only when the user says push; `~/.skills` has no exception: branch, PR, the user merges,
-  then `git -C ~/.skills pull --ff-only` - skill sync never pulls (2026-10-26).
+- Push only when the user says push. `~/dotfiles` is the only repository, so all config and skills
+  changes use the same branch and PR workflow.
 - Missing GitHub SSH alias: verify account and destination, not alias availability.
-  Recovery and privacy checks: `~/.skills/pr-create/GIT_PREP.md#portable-github-authentication`.
+  Recovery and privacy checks: `~/dotfiles/skills/pr-create/GIT_PREP.md#portable-github-authentication`.
 - Never merge, approve or enable auto-merge on a PR unless the user says "merge #N" in that turn;
   an option the agent wrote doesn't count, and questions never bundle an irreversible step with
   another choice (2026-10-22).
 - Commands the user must run (merges, pushes, sudo, auth): also type them, unrun, into a side
-  pane with `~/.skills/shared/scripts/side-pane.sh stage '<cmd>'`; keep the code block and
+  pane with `~/dotfiles/skills/shared/scripts/side-pane.sh stage '<cmd>'`; keep the code block and
   quote the `side-pane:` result line (tool output is collapsed). One action per staged line,
   under 80 chars: a wrapped block pasted into Warp ran as two commands (2026-10-28).
 - A staged squash merge passes `--body-file` with the branch's commit messages minus agent
@@ -59,10 +59,9 @@ Plain English, no AI-slop. 1-2 lines (<=100 chars), next to the code. Say why, n
 Only real footguns earn more.
 
 ## Deliberate decisions (do NOT silently revert)
-- `~/.skills` is the only skill store. `python3 ~/.skills/sync/sync.py` owns the platform
-  links: per-skill symlinks on every harness (Codex keeps `.system/`). Run repair after
-  pulling skill updates; no whole-store symlinks anywhere (2026-10-31).
-- `~/AGENTS.md` is the only global memory file, linked from `~/bootstrap/agents/AGENTS.md` so it
+- `~/dotfiles/skills` is the shared skills tree in the dotfiles repo. `python3 ~/dotfiles/skills/sync/sync.py`
+  owns platform links: per-skill links on every harness (Codex keeps `.system/`).
+- `~/AGENTS.md` is the only global memory file, linked from `~/dotfiles/agents/AGENTS.md` so it
   syncs across machines; `~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md`, `~/.config/opencode/AGENTS.md`
   and `~/.gemini/GEMINI.md` point at it. Don't fork copies; commit edits.
 

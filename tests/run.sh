@@ -63,6 +63,7 @@ run_bootstrap() {
   suite "main guard" "$here/main_guard_test.sh"
   suite "secrets onboarding" "$here/secrets_test.sh"
   suite "layers and packs" "$here/layers_test.sh"
+  suite "Obsidian vault setup" "$here/vaults_test.sh"
   suite "skills updates" "$here/skills_update_test.sh"
   suite "MCP starter config" "$here/mcp_master_test.sh"
   suite "status" "$here/status_test.sh"

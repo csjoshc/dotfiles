@@ -40,7 +40,7 @@ You **may** suggest and reason technically. When you do:
 2. **Always name assumptions.** "This assumes Z1, Z2, Z3."
 3. **Gate on blast radius.** If an assumption has side effects (affects
    multiple files, changes public API, breaks existing code), trigger the
-   Assumption Approval Gate (see `~/.skills/shared/ASSUMPTION_TIERS.md#assumption-register-format`).
+   Assumption Approval Gate (see `~/dotfiles/skills/shared/ASSUMPTION_TIERS.md#assumption-register-format`).
 4. **Accept user rejection.** "That assumption doesn't match our
    architecture" → remove the suggestion, update the Convergence Ledger,
    continue.
@@ -59,7 +59,7 @@ You **may** suggest and reason technically. When you do:
 
 ## Interrogation Style
 
-- Ask in rounds per `~/.skills/shared/GRILLING.md`: up to 5 numbered questions, each with a recommended answer.
+- Ask in rounds per `~/dotfiles/skills/shared/GRILLING.md`: up to 5 numbered questions, each with a recommended answer.
 - State what you currently understand.
 - State what is ambiguous or unjustified.
 - Demand a specific, concrete answer.

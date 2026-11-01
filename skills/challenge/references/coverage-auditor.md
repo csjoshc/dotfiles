@@ -53,7 +53,7 @@ The main agent must pass:
    pass the full raw transcript.
 2. **PRD path** — `.agent-local/plan/PRD.md` (final post-reconciliation version)
 3. **Task-sequence path** — `.agent-local/plan/task-sequence.md`
-4. **Rubric path** — `~/.skills/challenge/rubric.yaml` (for AP cross-reference)
+4. **Rubric path** — `~/dotfiles/skills/challenge/rubric.yaml` (for AP cross-reference)
 
 If the transcript file does not exist on disk, the main agent must dump
 the relevant interrogation messages to a temp file before invocation. The

@@ -156,5 +156,5 @@ Global-Constraints:
 
 ## Canonical copy of this file
 
-Master store: `~/.skills/spec/PARALLEL_TICKETS_BATCH.md`.
-**Skill sync:** `~/.cursor/skills` should symlink to `~/.skills` (see sync). Repos may add `project/.cursor/skills/spec` → `../../../../.skills/spec` so agents in the repo resolve the same companion as the global skill.
+Canonical copy: `skills/spec/PARALLEL_TICKETS_BATCH.md` in the dotfiles checkout.
+**Skill sync:** `~/.cursor/skills` uses per-skill links managed by sync. Repos may add `project/.cursor/skills/spec` → `../../../../.skills/spec` so agents in the repo resolve the same companion as the global skill.

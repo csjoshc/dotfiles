@@ -1,4 +1,4 @@
-# bootstrap
+# dotfiles
 
 Mac terminal configuration and native Windows Terminal/WezTerm frontends over WSL.
 An agent sets up a machine by reading `BOM.md` and reconciling it against what is installed.
@@ -42,10 +42,10 @@ If requirements are ambiguous or conflict, state your assumption and ask before 
 
 ## STANDARDS.md
 
-- Global standards: `~/.skills/STANDARDS.md` (index; topic files in `~/.skills/standards/`)
+- Global standards: `~/dotfiles/skills/STANDARDS.md` (index; topic files in `~/dotfiles/skills/standards/`)
 - Project-specific: `./STANDARDS.md` (local, authoritative for this repo)
 - Agents: read the matching topic file before blocking on architectural questions; use `standards/pre-flight.md` for blocker detection
-- Workflow gates: read `~/.skills/onboard/WORKFLOW_GATES.md` at session start and phase transitions.
+- Workflow gates: read `~/dotfiles/skills/onboard/WORKFLOW_GATES.md` at session start and phase transitions.
 - Planning-system IDs belong in commit messages and PR threads, never committed prose or code (see `STANDARDS.md`).
 
 ## Parallel work (git worktrees)
@@ -125,4 +125,7 @@ A change to Windows or WSL code is not done until `pwsh -File wezterm/tests/run.
   launch command explicitly changed directories (2026-10-29).
 - Run Mac installer checks with iTerm2 open - their isolated HOME and recording AppleScript
   still use real app-process discovery; otherwise three launch/restart assertions fail (2026-10-29).
+- Do not call the unified migration load-bearing or show its PR for review until `~/bootstrap`
+  and `~/.skills` are deleted, every config/app/shell/Brew/CLI/Obsidian/skills/agent/sync setup
+  is reproducible from dotfiles guidance alone, and no stale elements remain (2026-11-01).
 <!-- memory:end -->

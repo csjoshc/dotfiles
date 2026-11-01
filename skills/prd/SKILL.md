@@ -47,12 +47,12 @@ Load companion files only when needed:
 - `references/workflow-map.md`: stage map and gate rules
 - `references/fanout-subagents.md`: role definitions and subagent prompts
 - `references/ambiguity-and-acceptance.md`: ambiguity resolution and acceptance criteria rubric
-- `~/.skills/shared/PRD_TEMPLATES.md`: PRD and ticket output format (see "prd-specific templates" section)
+- `~/dotfiles/skills/shared/PRD_TEMPLATES.md`: PRD and ticket output format (see "prd-specific templates" section)
 
 ## Operating Rules
 
 1. Start with a short intake summary of what you understood.
-2. Ask only high-leverage questions, in rounds per `~/.skills/shared/GRILLING.md`.
+2. Ask only high-leverage questions, in rounds per `~/dotfiles/skills/shared/GRILLING.md`.
 3. **If challenge output exists**, reference its findings on counterarguments and ruled-out alternatives. Do not re-debate settled decisions.
 4. **If no prior analysis**, ask high-leverage questions to surface doubts and assumptions — avoid repeating challenge's work.
 5. Keep a visible `Decision Ledger` with:
@@ -181,11 +181,11 @@ Plus session-only outputs:
 In the first response after invocation:
 1. Confirm objective and constraints in 3-6 bullets.
 2. Propose the immediate plan for this session.
-3. Ask the smallest set of clarification questions needed to start drafting, formatted per `~/.skills/shared/GRILLING.md`.
+3. Ask the smallest set of clarification questions needed to start drafting, formatted per `~/dotfiles/skills/shared/GRILLING.md`.
 
 ## Assumptions & Escalation
 
-See [`~/.skills/shared/ASSUMPTION_TIERS.md`](~/.skills/shared/ASSUMPTION_TIERS.md) for canonical tier definitions.
+See [`~/dotfiles/skills/shared/ASSUMPTION_TIERS.md`](../shared/ASSUMPTION_TIERS.md) for canonical tier definitions.
 
 **Domain-specific examples for prd:**
 - **Tier 1 (reversible):** Ticket naming, ordering — proceed, flag for review
@@ -204,4 +204,4 @@ Output: Intake → Fan-out analysis → Synthesis → 8-ticket pack with depende
 
 ---
 
-**Editing this skill?** Use [`~/.skills/skillsmith`](~/.skills/skillsmith) for skill creation guidelines.
+**Editing this skill?** Use [`~/dotfiles/skills/skillsmith`](../skillsmith) for skill creation guidelines.

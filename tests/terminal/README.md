@@ -25,7 +25,7 @@ checks without invoking desktop input. Install screenshot review support with
 
 ## Windows desktop execution
 
-Run this yourself from native Windows PowerShell 7 in the bootstrap checkout:
+Run this yourself from native Windows PowerShell 7 in the dotfiles checkout:
 
 ```powershell
 pwsh -NoProfile -STA -File .\tests\terminal\platforms\windows\run.ps1 -Frontend Terminal

@@ -18,14 +18,14 @@ class ClaudeSkills(support.ClaudeInputFixture):
     bare = False
 
     def launch_options(self, config):
-        store = Path.home() / '.skills'
+        store = Path(__file__).resolve().parents[2] / 'skills'
         self.source = {path.name: path / 'SKILL.md' for path in store.iterdir()
                        if not path.name.startswith('.') and (path / 'SKILL.md').is_file()}
         self.assertTrue(self.source, 'install the configured WSL master skills first')
         self.hashes = {name: hashlib.sha256(path.read_bytes()).hexdigest()
                        for name, path in self.source.items()}
-        private_store = Path(self.env['HOME']) / '.skills'
-        private_store.mkdir()
+        private_store = Path(self.env['HOME']) / 'dotfiles/skills'
+        private_store.mkdir(parents=True)
         for name, path in self.source.items():
             (private_store / name).mkdir()
             shutil.copy2(path, private_store / name / 'SKILL.md')
@@ -36,7 +36,7 @@ import sys
 from pathlib import Path
 sys.path.insert(0, sys.argv[1])
 import sync
-sync.SKILLS_DIR=Path.home()/'.skills'
+sync.SKILLS_DIR=Path.home()/'dotfiles/skills'
 config=sync.PLATFORMS['claude']
 logger=sync.Logger(verbose=False)
 assert sync.repair_symlink(config,logger)
