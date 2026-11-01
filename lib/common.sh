@@ -25,10 +25,27 @@ link_target_matches() {
   [[ $target == "$expected" ]]
 }
 
+legacy_bootstrap_link_matches() {
+  local target
+  target=$(link_target_path "$1") || return 1
+  python3 -c 'import os, sys
+target, root = map(os.path.realpath, sys.argv[1:])
+try:
+    matches = target != root and os.path.commonpath((target, root)) == root
+except ValueError:
+    matches = False
+raise SystemExit(0 if matches else 1)' "$target" "$HOME/bootstrap"
+}
+
 link_to() {
-  local src=$1 dst=$2 policy=$3 target tmp old
+  local src=$1 dst=$2 policy=$3 target tmp old managed=0
   target=$(relative_link_target "$src" "$dst") || return 1
   if [[ -L $dst ]] && link_target_matches "$dst" "$src"; then
+    managed=1
+  elif [[ -L $dst && $policy == backup ]] && legacy_bootstrap_link_matches "$dst"; then
+    managed=1
+  fi
+  if (( managed )); then
     if [[ $(readlink "$dst") == "$target" ]]; then
       echo "ok       $dst"
       return

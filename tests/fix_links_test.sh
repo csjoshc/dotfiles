@@ -99,6 +99,18 @@ check "the real file is backed up by no one" "$(! ls "$h/.config/git/protect-ref
 check "skips fail the run" "$([[ $rc -eq 1 ]]; echo $?)"
 check "the summary counts both skips" "$(grep -q "^base links ok=$((n - 2)) skip=2$" <<<"$out"; echo $?)"
 
+# 7. Links into the retired bootstrap checkout are recognized as managed during cutover.
+h_old=$(mktemp -d "$tmp/legacy.XXXX")
+seed_home "$h_old"
+mkdir -p "$h_old/bootstrap/zsh"
+cp "$copy/zsh/zshrc" "$h_old/bootstrap/zsh/zshrc"
+ln -s "$h_old/bootstrap/zsh/zshrc" "$h_old/.zshrc"
+out=$(run "$h_old" --fix-links); rc=$?
+check "an old bootstrap link is repointed" "$([[ $rc -eq 0 && $h_old/.zshrc -ef $copy/zsh/zshrc ]]; echo $?)"
+check "the repointed legacy link is relative" "$([[ $(readlink "$h_old/.zshrc") != /* ]]; echo $?)"
+check "retiring bootstrap creates no dangling link backup" "$(! compgen -G "$h_old/.zshrc.pre-bootstrap.*" >/dev/null; echo $?)"
+check "the old source is left intact until retirement" "$([[ -f $h_old/bootstrap/zsh/zshrc ]]; echo $?)"
+
 echo "FIX-LINKS TEST: $pass passed, ${#failures[@]} failed"
 for f in ${failures[@]+"${failures[@]}"}; do echo "  FAIL: $f"; done
 [[ ${#failures[@]} -eq 0 ]]

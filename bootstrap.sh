@@ -19,8 +19,8 @@
 #   --secrets      only set up ~/.config/secrets/{work,personal}.env from templates plus pack
 #                  overlays (no brew, no links): creates missing files, appends names they lack,
 #                  fixes loose modes, reports set/empty names.
-#   --fix-links    recreate only the base links that are missing; a real file or a link to
-#                  elsewhere at a destination is reported, never moved aside or replaced
+#   --fix-links    recreate missing base links and migrate links from ~/bootstrap; a real file
+#                  or foreign link at a destination is reported, never moved aside or replaced
 #                  (the full run owns backing those up, and --status names them first).
 #   --status       show base link health, WezTerm config shadows and build, Brewfile commands
 #                  shadowed by another install on PATH, uncommitted edits, the layers and the
@@ -171,14 +171,13 @@ wezterm_build_status() {
   return 1
 }
 
-# Repairs only missing base links, so drift can be closed without a full run. A real file or a
-# foreign link at a destination is reported and left alone: moving it aside is the full run's job,
-# shown as REPLACED/WRONG by --status first. Every base link ok counts toward success.
+# Repairs missing base links and links into the retired ~/bootstrap checkout. A real file or a
+# foreign link at a destination is reported and left alone. Every base link ok counts toward success.
 fix_links() {
   local i src dst ok=0 skip=0
   for (( i = 0; i < ${#BASE_LINKS[@]}; i += 2 )); do
     src=$(abs_src "${BASE_LINKS[i]}") dst=${BASE_LINKS[i + 1]}
-    if [[ -L $dst ]] && link_target_matches "$dst" "$src"; then
+    if [[ -L $dst ]] && { link_target_matches "$dst" "$src" || legacy_bootstrap_link_matches "$dst"; }; then
       link_to "$src" "$dst" backup
       ok=$((ok + 1)); continue
     fi
