@@ -75,7 +75,8 @@ try {
     # Windows drops the Importer plugin from vault seeds, comparisons and engine status.
     $skipArg = 'BOOTSTRAP_SKIP_PLUGINS=' + ($script:BootstrapObsidianSkippedPlugins -join ',')
     $removeArg = 'BOOTSTRAP_REMOVE_PLUGINS=' + ($script:BootstrapObsidianRemovedPlugins -join ',')
-    $commandArgs = @('--distribution', $Distro, '--exec', 'env', $skipArg, $removeArg, 'bash', "$linuxRepo/bootstrap-wsl.sh") + $linuxArgs
+    $commandArgs = @('--distribution', $Distro, '--exec', 'env', $skipArg, $removeArg,
+                     'BOOTSTRAP_WSL_WINDOWS_HOST=1', 'bash', "$linuxRepo/bootstrap-wsl.sh") + $linuxArgs
     if ($DryRun) {
         Write-Host ('DRY RUN wsl.exe ' + (ConvertTo-Json -Compress -InputObject $commandArgs))
         Write-Host 'Linux package/configuration plan: run bootstrap-wsl.sh --dry-run inside WSL for details.'

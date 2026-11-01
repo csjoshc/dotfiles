@@ -49,8 +49,12 @@ Antigravity is retired; do not install it or create its profiles.
 ## Links
 
 Source in this repo, destination on the machine. A destination that exists and is not this link: ask, then move it aside as `*.pre-bootstrap.<stamp>`.
-The links point into the primary checkout, `~/dotfiles`, so whatever branch it has checked out is the live config; keep it on `main` and work on branches in `.worktrees/<slug>/` (gitignored). Never run `bootstrap.sh` or `bootstrap.ps1` for real from a worktree: they would relink config into the worktree.
-Link targets are relative to each destination where the platform supports it. No old-checkout alias is created; `bootstrap.sh --fix-links` migrates existing managed links from `~/bootstrap`.
+The links point into the primary checkout: `~/dotfiles` on macOS/Linux, or `%USERPROFILE%\dotfiles` on Windows.
+When Windows invokes WSL setup, WSL maintains `~/dotfiles` as a relative alias to that same Windows checkout so shell and skill references resolve through one source.
+Keep the primary checkout on the default branch and work on branches in `.worktrees/<slug>/` (gitignored).
+Never run `bootstrap.sh` or `bootstrap.ps1` for real from a worktree: they would relink config into the worktree.
+Link targets are relative to each destination where the platform supports it.
+No old `~/bootstrap` alias is created; `bootstrap.sh --fix-links` migrates existing managed links from `~/bootstrap`.
 
 | Source | Destination | Created by |
 |---|---|---|

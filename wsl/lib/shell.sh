@@ -56,6 +56,28 @@ wsl_base_links() {
   )
 }
 
+wsl_dotfiles_alias_setup() {
+  local alias=$HOME/dotfiles
+  [[ ${BOOTSTRAP_WSL_WINDOWS_HOST:-0} == 1 || $REPO == /mnt/* ]] || return 0
+  if [[ -L $alias ]] && link_target_matches "$alias" "$REPO"; then return 0; fi
+  if [[ -L $alias ]] && legacy_bootstrap_link_matches "$alias"; then
+    link_to "$REPO" "$alias" backup || return 1
+  elif [[ -e $alias || -L $alias ]]; then
+    echo "dotfiles: $alias exists and is not the Windows checkout; reconcile it by hand" >&2
+    return 1
+  else
+    link_to "$REPO" "$alias" skip || return 1
+  fi
+}
+
+wsl_dotfiles_alias_status() {
+  local alias=$HOME/dotfiles
+  [[ ${BOOTSTRAP_WSL_WINDOWS_HOST:-0} == 1 || $REPO == /mnt/* ]] || return 0
+  if [[ -L $alias ]] && link_target_matches "$alias" "$REPO" && [[ -e $alias ]]; then return 0; fi
+  echo "DRIFT    $alias (expected a link to the Windows checkout $REPO)"
+  return 1
+}
+
 wsl_git_setup() {
   local dst=$HOME/.gitconfig src=$REPO/git/gitconfig existing
   if [[ -L $dst ]]; then
@@ -79,6 +101,7 @@ wsl_git_setup() {
 
 wsl_configure_base() {
   local i src dst
+  wsl_dotfiles_alias_setup || { INCOMPLETE=1; return 1; }
   wsl_base_links
   # Validate the checkout before replacing any local configuration.
   for ((i=0; i<${#WSL_BASE_LINKS[@]}; i+=2)); do
@@ -103,6 +126,7 @@ wsl_configure_base() {
 
 wsl_shell_status() {
   local i src dst bad=0
+  wsl_dotfiles_alias_status || bad=1
   wsl_base_links
   for ((i=0; i<${#WSL_BASE_LINKS[@]}; i+=2)); do
     src=${WSL_BASE_LINKS[i]} dst=${WSL_BASE_LINKS[i+1]}

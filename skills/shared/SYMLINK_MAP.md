@@ -58,7 +58,7 @@ Projects inherit `~/AGENTS.md` from the home directory; keep project-specific ru
 
 | Tool / Platform | Project Path | Target | Method | Purpose |
 | :--- | :--- | :--- | :--- | :--- |
-| **Universal Shim** | `.skills/` | `~/dotfiles/skills/` | Directory link | General discovery (primary onboarding output) |
+| **Universal Shim** | `.skills/<name>` | `~/dotfiles/skills/<name>` | Relative per-skill links inside a real `.skills/` directory | General discovery (primary onboarding output) |
 | **Claude Code** | `.claude/skills` | `~/dotfiles/skills` | **Filtered copy** (see sync/skills.md) | Materializes upstream skill links for sandboxed projects |
 | **Cursor** | `.cursor/rules/master` | `~/dotfiles/skills` | Symlink | .mdc indexing |
 | **VS Code / Copilot** | `.vscode/skills` | `~/dotfiles/skills` | Symlink | Copilot workspace settings |
@@ -72,7 +72,8 @@ The global directory of per-skill links (`~/.claude/skills/<name> → ~/dotfiles
 
 ## Setup: Project `.skills` Link
 
-When onboarding a project, use `sync.py --project` to link its `.skills` folder to the shared skills tree.
+When onboarding a project, use `sync.py --project` to create a real `.skills/` directory containing one relative link per shared skill.
+This preserves the universal skill discovery path without a whole-store symlink.
 
 ### macOS / Linux
 
@@ -86,4 +87,7 @@ python3 ~/dotfiles/skills/sync/sync.py --project "$PWD"
 python "$HOME/dotfiles/skills/sync/sync.py" --project (Get-Location).Path
 ```
 
-It preserves an existing physical `.skills` directory and reports the conflict. Global repair uses `python "$HOME/dotfiles/skills/sync/sync.py"`; append `--audit` for a check without writes. Each OS uses its own home and interpreter.
+It preserves existing physical entries inside `.skills`, adds or repairs shared per-skill links, and converts an existing whole-store link only when it points to the old or current shared skill store.
+Foreign whole-store links are preserved and reported as conflicts.
+Global repair uses `python "$HOME/dotfiles/skills/sync/sync.py"`; append `--audit` for a check without writes.
+Each OS uses its own home and interpreter.

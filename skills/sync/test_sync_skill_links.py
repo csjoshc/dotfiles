@@ -186,6 +186,12 @@ class TestPrivateSkillBoundary(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             home = Path(temporary).resolve()
             script, master = copied_sync(home)
+            public = master / "public"
+            public.mkdir(parents=True)
+            (public / "SKILL.md").write_text("public definition\n")
+            legacy_public = home / ".skills/public"
+            legacy_public.mkdir(parents=True)
+            (legacy_public / "SKILL.md").write_text("legacy definition\n")
             project = home / "project"
             project.mkdir()
             result = subprocess.run(
@@ -195,9 +201,57 @@ class TestPrivateSkillBoundary(unittest.TestCase):
             )
             link = project / ".skills"
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            self.assertTrue(link.is_symlink())
-            self.assertFalse(Path(os.readlink(link)).is_absolute())
-            self.assertEqual(link.resolve(), master.resolve())
+            self.assertTrue(link.is_dir())
+            self.assertFalse(link.is_symlink())
+            self.assertTrue((link / "public").is_symlink())
+            self.assertFalse(Path(os.readlink(link / "public")).is_absolute())
+            self.assertEqual((link / "public").resolve(), public.resolve())
+
+    def test_project_setup_migrates_legacy_store_link_and_preserves_local_entries(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            home = Path(temporary).resolve()
+            script, master = copied_sync(home)
+            public = master / "public"
+            public.mkdir(parents=True)
+            (public / "SKILL.md").write_text("public definition\n")
+            project = home / "project"
+            project.mkdir()
+            legacy = home / ".skills"
+            (legacy / "public").mkdir(parents=True)
+            (legacy / "public/SKILL.md").write_text("legacy definition\n")
+            (project / ".skills").symlink_to(legacy, target_is_directory=True)
+            result = subprocess.run(
+                [sys.executable, "-B", str(script), "--project", str(project)],
+                env=dict(os.environ, HOME=str(home), USERPROFILE=str(home)),
+                capture_output=True, text=True, encoding="utf-8", timeout=10, check=False,
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertTrue((project / ".skills").is_dir())
+            self.assertFalse((project / ".skills").is_symlink())
+            self.assertEqual((project / ".skills/public").resolve(), public.resolve())
+            self.assertTrue((project / ".gitignore").read_text().find(".skills") >= 0)
+
+    def test_project_setup_adds_links_to_physical_root_without_replacing_private_skill(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            home = Path(temporary).resolve()
+            script, master = copied_sync(home)
+            public = master / "public"
+            public.mkdir(parents=True)
+            (public / "SKILL.md").write_text("public definition\n")
+            (home / ".skills").mkdir()
+            project = home / "project"
+            native = project / ".skills/private"
+            native.mkdir(parents=True)
+            (native / "SKILL.md").write_text("private override\n")
+            result = subprocess.run(
+                [sys.executable, "-B", str(script), "--project", str(project)],
+                env=dict(os.environ, HOME=str(home), USERPROFILE=str(home)),
+                capture_output=True, text=True, encoding="utf-8", timeout=10, check=False,
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertFalse((project / ".skills").is_symlink())
+            self.assertEqual((project / ".skills/private/SKILL.md").read_text(), "private override\n")
+            self.assertEqual((project / ".skills/public").resolve(), public.resolve())
 
     def test_repairs_only_shared_links_and_preserves_native_private_entries(self):
         with tempfile.TemporaryDirectory() as temporary:

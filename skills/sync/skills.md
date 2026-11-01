@@ -117,12 +117,16 @@ python3 "$REPO/skills/sync/sync.py"
 
 If `.system/` is missing, open Codex Desktop or run the Codex CLI once — it reinstalls embedded system skills automatically.
 
-### Step 4: Project-Level Symlink Setup
+### Step 4: Project-Level Link Setup
 
 Refer to [shared/SYMLINK_MAP.md](../shared/SYMLINK_MAP.md) to determine:
 - Whether the current project requires project-level symlinks
 - Which symlinks to create (VS Code is recommended; others are optional)
 - How to handle project-specific (non-synced) skills vs. master-synced skills
+
+For universal project discovery, run `sync.py --project` from the project root.
+It creates a real `.skills/` directory with relative links for shared skills, preserving local entries and converting only a recognized legacy whole-store link.
+Do not create a whole-store `.skills` symlink.
 
 **Claude Code (project-level) — copy, not symlink:** Claude Desktop is sandboxed and cannot follow symlinks outside the workspace. Use the filtered copy below instead of a symlink (about 2 MB; a plain `cp -r` drags in `.git`, eval runs and mirrors, over 30 MB).
 
@@ -149,7 +153,7 @@ Always provide a **Sync Status Report** table with the following structure:
 | :--- | :--- | :--- | :--- |
 | Cursor | Synced / Out of Sync / Missing | Setup / Missing / N/A | Refer to shared/SYMLINK_MAP.md |
 | Claude Code | Synced / Out of Sync / Missing | Setup / Stale / Missing / N/A | Project-level uses `cp -r` (not symlink) |
-| Codex | Synced / Out of Sync / Missing | N/A | Global `~/.codex/skills` symlink required |
+| Codex | Synced / Out of Sync / Missing | N/A | Global `~/.codex/skills` is a real directory with per-skill links and native `.system` content |
 | VS Code | Synced / Out of Sync / Missing | Setup / Missing / N/A | Project-level discovery recommended |
 | *[Others]* | Synced / Out of Sync / Missing | Setup / Missing / N/A | See shared/SYMLINK_MAP.md |
 

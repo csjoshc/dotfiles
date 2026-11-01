@@ -187,6 +187,31 @@ class BaseTests(unittest.TestCase):
         self.assertFalse(editor.is_symlink())
         self.assertEqual(self.run_base("wsl_shell_status").returncode, 0)
 
+    def test_windows_host_checkout_gets_relative_dotfiles_alias(self):
+        self.env["BOOTSTRAP_WSL_WINDOWS_HOST"] = "1"
+        alias = self.home / "dotfiles"
+        dry_run = self.run_base(dry=1)
+        self.assertEqual(dry_run.returncode, 0, dry_run.stdout + dry_run.stderr)
+        self.assertIn("dotfiles", dry_run.stdout)
+        self.assertFalse(alias.exists())
+        result = self.run_base()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertTrue(alias.is_symlink())
+        self.assertFalse(os.path.isabs(os.readlink(alias)))
+        self.assertEqual(alias.resolve(), self.repo.resolve())
+        self.assertEqual(self.run_base("wsl_shell_status").returncode, 0)
+
+    def test_windows_host_checkout_refuses_to_replace_a_real_dotfiles_directory(self):
+        self.env["BOOTSTRAP_WSL_WINDOWS_HOST"] = "1"
+        alias = self.home / "dotfiles"
+        alias.mkdir()
+        marker = alias / "private.txt"
+        marker.write_text("preserve\n")
+        result = self.run_base()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(marker.read_text(), "preserve\n")
+        self.assertFalse(alias.is_symlink())
+
     def test_dry_run_does_not_write(self):
         p = self.run_base(dry=1)
         self.assertEqual(p.returncode, 0, p.stderr)

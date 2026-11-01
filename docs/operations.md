@@ -171,8 +171,13 @@ After the unified repository is merged and pulled into `~/dotfiles`, run `~/dotf
 The Git config update backs up the file first and preserves settings outside its marked block.
 Then run `python3 ~/dotfiles/skills/sync/sync.py` to repoint harness skill links and `python3 ~/dotfiles/skills/sync/sync.py --audit` to verify them.
 Run `python3 ~/dotfiles/skills/hooks/register-gate.py --dry-run`, review the planned hook links, apply with `python3 ~/dotfiles/skills/hooks/register-gate.py`, then verify with `--check`.
-On Windows, run `bootstrap.ps1 -DryRun` from the new primary checkout, inspect the WSL path it forwards, then run setup and `-Status`; the Windows Git guard link is migrated only when it targets `%USERPROFILE%\bootstrap` exactly.
+On macOS, run `iterm2/install.sh --check` and `warp/install.sh --check` when Warp is installed; `bootstrap.sh --status` checks the WezTerm source links.
+If iTerm2 reports a stale installed daemon snapshot, inspect the settings diff and backups, then rerun `iterm2/install.sh` and check again.
+In WSL, run `bash ~/dotfiles/bootstrap-wsl.sh --status`, then verify a fresh login shell with `zsh -lic 'command -v zsh; git config --get-all include.path'`.
+On Windows, run `pwsh -File ./bootstrap.ps1 -DryRun` from the new primary checkout, inspect the WSL path it forwards, then run setup and `-Status`.
+The Windows Git guard link is migrated only when it targets `%USERPROFILE%\bootstrap` exactly; verify the WezTerm junction with `pwsh -File ./wezterm/install.ps1 -Check`.
 Codex project trust entries are local configuration and must be moved from old checkout paths to `~/dotfiles` while preserving their trust level.
+For each active project checkout with a `.skills` root, run `python3 ~/dotfiles/skills/sync/sync.py --project <project-path>` or the matching Windows Python command, then verify `.skills` is a real directory containing per-skill links.
 Before deleting `~/.skills`, inspect all other home-directory symlinks into it; the sync tool only repairs platform roots listed in `skills/shared/SYMLINK_MAP.md`.
 Repoint skill roots with per-skill links while preserving native entries, or remove obsolete links after confirming their consumer.
 Inspect backup and temporary roots too; preserve their files, but remove or re-home confirmed stale symlinks into the retired checkout.

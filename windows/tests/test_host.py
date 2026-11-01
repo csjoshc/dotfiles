@@ -117,7 +117,7 @@ function global:wsl.exe {
     if ($a -contains '--list') {
         if ($env:HOST_MISSING -eq '0') { "  NAME STATE VERSION"; "* $env:HOST_DISTRO Running $env:HOST_VERSION" }
     } elseif ($a -contains 'wslpath') {
-        '/mnt/c/repo space & dollar$/bootstrap'
+        '/mnt/c/repo space & dollar$/dotfiles'
     } elseif ($env:HOST_FAIL -eq 'wsl') { $global:LASTEXITCODE = 37 }
 }
 function global:winget.exe {
@@ -204,7 +204,7 @@ $global:hostInstalled = @{}
         self.assertEqual(calls[-1], ['wsl', '--distribution', 'Ubuntu-24.04', '--exec', 'env',
                                     'BOOTSTRAP_SKIP_PLUGINS=obsidian-excalidraw-plugin',
                                     'BOOTSTRAP_REMOVE_PLUGINS=obsidian-importer',
-                                    'bash', '/mnt/c/repo space & dollar$/bootstrap/bootstrap-wsl.sh',
+                                    'BOOTSTRAP_WSL_WINDOWS_HOST=1', 'bash', '/mnt/c/repo space & dollar$/dotfiles/bootstrap-wsl.sh',
                                     '--remove-pack', 'name & $x; literal'])
         self.assertFalse(any('install' in c for c in calls))
 
@@ -212,7 +212,7 @@ $global:hostInstalled = @{}
         result, calls = self.run_host("-AddVault 'C:\\vault space & $x' -Update")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertTrue(any(c[-1] == 'C:\\vault space & $x' and 'wslpath' in c for c in calls))
-        self.assertEqual(calls[-1][-3:], ['--add-vault', '/mnt/c/repo space & dollar$/bootstrap', '--update'])
+        self.assertEqual(calls[-1][-3:], ['--add-vault', '/mnt/c/repo space & dollar$/dotfiles', '--update'])
 
     def test_distro_spaces_and_metacharacters_are_literal_arguments(self):
         distro = 'Ubuntu space & $x; literal'

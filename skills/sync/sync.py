@@ -6,7 +6,7 @@ Cross-platform symlink audit, repair, and permission management.
 Usage:
     python sync.py              # Full audit + repair (verbose)
     python sync.py --audit      # Audit only, no changes
-    python sync.py --project    # Add project-level .skills symlink
+    python sync.py --project    # Add project-level per-skill links
 """
 
 import json
@@ -191,12 +191,6 @@ if IS_WINDOWS:
 
 def is_symlink(path: Path) -> bool:
     return is_link(path)
-
-
-def get_symlink_target(path: Path) -> Optional[Path]:
-    if is_symlink(path):
-        return path.resolve()
-    return None
 
 
 def create_symlink(link_path: Path, target: Path) -> bool:
@@ -563,34 +557,30 @@ def repair_permissions(config: PlatformConfig, logger: Logger) -> bool:
 
 
 def add_project_symlink(project_dir: Path, logger: Logger) -> bool:
-    """Add a project-level .skills symlink."""
+    """Create per-skill links in a project's .skills directory."""
     project_skills = project_dir / ".skills"
-
-    if is_symlink(project_skills) and get_symlink_target(project_skills) == SKILLS_DIR.resolve():
-        logger.info(f"Project link already exists: {project_skills}")
-        return True
-
-    if project_skills.exists() and not is_symlink(project_skills):
-        logger.error(f"Project .skills contains local files; preserved: {project_skills}")
+    config = PlatformConfig(
+        name=f"Project {project_dir}",
+        skills_symlink=project_skills,
+        permission_type="unmanaged",
+        platform_key="project",
+    )
+    if not sync_per_skill_links(config, logger):
+        logger.error(f"Project .skills could not be reconciled safely: {project_skills}")
         return False
 
-    success = create_symlink(project_skills, SKILLS_DIR)
-    if success:
-        logger.info(f"Created project symlink: {project_skills} → {SKILLS_DIR}")
-        gitignore = project_dir / ".gitignore"
-        if gitignore.exists():
-            content = gitignore.read_text()
-            if ".skills" not in content:
-                with open(gitignore, "a") as f:
-                    f.write("\n# Skills symlink (managed by sync.py)\n.skills\n")
-                logger.info("Added .skills to .gitignore")
-        else:
-            gitignore.write_text(".skills\n")
-            logger.info("Created .gitignore with .skills entry")
+    gitignore = project_dir / ".gitignore"
+    if gitignore.exists():
+        content = gitignore.read_text()
+        if ".skills" not in content:
+            with open(gitignore, "a") as f:
+                f.write("\n# Skills links (managed by sync.py)\n.skills\n")
+            logger.info("Added .skills to .gitignore")
     else:
-        logger.error("Failed to create project symlink")
+        gitignore.write_text(".skills\n")
+        logger.info("Created .gitignore with .skills entry")
 
-    return success
+    return True
 
 
 # ─── Main Sync Logic ────────────────────────────────────────────────────────
@@ -688,7 +678,7 @@ def main():
 
     parser = argparse.ArgumentParser(description="Universal Skills Sync System")
     parser.add_argument("--audit", action="store_true", help="Audit only, no repairs")
-    parser.add_argument("--project", type=str, help="Add project-level .skills symlink")
+    parser.add_argument("--project", type=str, help="Add project-level per-skill links")
     parser.add_argument(
         "--verbose", action="store_true", default=True, help="Verbose output (default)"
     )
@@ -713,7 +703,7 @@ def main():
 
     if args.project:
         project_dir = Path(args.project).resolve()
-        logger.info(f"Adding project symlink for: {project_dir}")
+        logger.info(f"Adding project skill links for: {project_dir}")
         if args.audit:
             parser.error("--audit cannot be combined with --project")
         return 0 if add_project_symlink(project_dir, logger) else 1
