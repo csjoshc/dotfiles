@@ -8,7 +8,9 @@ Mac unless a line says Windows.
 ## Prerequisites
 
 - Homebrew at `/opt/homebrew` (Apple Silicon) or `/usr/local`; install from https://brew.sh if missing.
-- Xcode Command Line Tools (`xcode-select -p` succeeds).
+- Xcode or Command Line Tools selected with `xcode-select` must support the installed macOS version; Homebrew rejects an older selected CLT.
+  Accept the Xcode license on first use with `sudo xcodebuild -license`.
+  If full Xcode is installed but an old CLT is selected, switch with `sudo xcode-select --switch /Applications/Xcode.app/Contents/Developer`.
 - Windows uses WezTerm as its terminal; see [Windows](#windows) for the WSL and native host requirements.
 
 ## Tools
