@@ -27,14 +27,7 @@ wsl_default_shell() {
 }
 
 wsl_base_links() {
-  local checkout shortcut
-  checkout=$(realpath -- "$REPO") || return
-  shortcut=$(realpath -m -- "$HOME/bootstrap") || return
   WSL_BASE_LINKS=()
-  # Never move the checkout or its containing directory to create this alias.
-  if [[ -L $HOME/bootstrap || ( $checkout != "$shortcut" && $checkout != "$shortcut/"* ) ]]; then
-    WSL_BASE_LINKS+=("$checkout" "$HOME/bootstrap")
-  fi
   WSL_BASE_LINKS+=(
     "$REPO/wsl/zshrc" "$HOME/.zshrc"
     "$REPO/zsh/starship.toml" "$HOME/.config/starship.toml"
@@ -66,7 +59,7 @@ wsl_base_links() {
 wsl_git_setup() {
   local dst=$HOME/.gitconfig src=$REPO/git/gitconfig existing
   if [[ -L $dst ]]; then
-    if [[ $(readlink "$dst") == "$src" ]]; then
+    if link_target_matches "$dst" "$src"; then
       run unlink "$dst" || return
     else
       echo "git: $dst is a foreign symlink; restore a physical local file first" >&2
@@ -113,7 +106,7 @@ wsl_shell_status() {
   wsl_base_links
   for ((i=0; i<${#WSL_BASE_LINKS[@]}; i+=2)); do
     src=${WSL_BASE_LINKS[i]} dst=${WSL_BASE_LINKS[i+1]}
-    if [[ ! -e $src || ! -L $dst || $(readlink "$dst") != "$src" || ! -e $dst ]]; then
+    if [[ ! -e $src || ! -L $dst ]] || ! link_target_matches "$dst" "$src" || [[ ! -e $dst ]]; then
       echo "DRIFT    $dst (expected link to $src)"
       bad=1
     fi

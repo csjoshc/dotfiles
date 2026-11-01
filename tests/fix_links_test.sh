@@ -58,10 +58,20 @@ check "missing links are recreated" "$([[ $(grep -c '^link     ' <<<"$out") -eq 
 check "the run exits 0" "$rc"
 check "all links count as ok" "$(grep -q "^base links ok=$n skip=0$" <<<"$out"; echo $?)"
 check "the link points at the repo" "$([[ $(readlink "${links[0]}") == $copy/git/tidy.sh ]]; echo $?)"
+check "managed links use relative targets" "$([[ $(readlink "${links[0]}") != /* ]]; echo $?)"
+check "relative target resolves to the repo file" "$(cd "$(dirname "${links[0]}")" && [[ -e $(readlink "${links[0]}") ]]; echo $?)"
 status "$h"
 check "a follow-up status is green" "$([[ $rc -eq 0 ]] && grep -q "^base links ok=$n problems=0$" <<<"$out"; echo $?)"
 
-# 3. Re-running heals nothing more.
+# 3. An old absolute managed link to the same source is converted without backup.
+rm "${links[0]}"
+ln -s "$copy/git/tidy.sh" "${links[0]}"
+out=$(run "$h" --fix-links); rc=$?
+check "an absolute managed link is migrated to relative" "$([[ $(readlink "${links[0]}") != /* ]]; echo $?)"
+check "migrating a managed link creates no backup" "$([[ ! -e ${links[0]}.pre-bootstrap.* ]]; echo $?)"
+check "the migrated link remains healthy" "$(status "$h" >/dev/null; echo $?)"
+
+# 4. Re-running heals nothing more.
 out=$(run "$h" --fix-links); rc=$?
 check "an idempotent re-run exits 0" "$rc"
 check "an idempotent re-run links nothing" "$(! grep -q '^link     ' <<<"$out"; echo $?)"

@@ -40,12 +40,13 @@ function Ensure-BootstrapWindowsGitGuard {
     if ($Status) { Write-Host "Windows Git branch guard: $state ($($paths.Link))"; return }
     if ($state -eq 'ready') { return }
     if (Test-Path -LiteralPath $paths.Link) { throw "Windows Git guard destination exists and differs; preserved: $($paths.Link)" }
-    if ($DryRun) { Write-Host "DRY RUN link Windows Git guard $($paths.Link) -> $($paths.Source)"; return }
+    $relativeTarget = [IO.Path]::GetRelativePath((Split-Path -Parent $paths.Link), $paths.Source)
+    if ($DryRun) { Write-Host "DRY RUN link Windows Git guard $($paths.Link) -> $relativeTarget"; return }
     New-Item -ItemType Directory -Force -Path (Split-Path -Parent $paths.Link) | Out-Null
-    try { New-Item -ItemType SymbolicLink -Path $paths.Link -Target $paths.Source | Out-Null }
+    try { New-Item -ItemType SymbolicLink -Path $paths.Link -Target $relativeTarget | Out-Null }
     catch { throw "Could not link the Windows Git branch guard at $($paths.Link): $($_.Exception.Message)" }
     if ((Get-BootstrapWindowsGitGuardStatus -RepoRoot $RepoRoot) -ne 'ready') { throw "Windows Git guard link did not resolve: $($paths.Link)" }
-    Write-Host "LINKED Windows Git branch guard $($paths.Link) -> $($paths.Source)"
+    Write-Host "LINKED Windows Git branch guard $($paths.Link) -> $relativeTarget"
 }
 
 function Resolve-BootstrapHostExecutable {

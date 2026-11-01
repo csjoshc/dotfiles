@@ -14,6 +14,26 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 class HostTests(unittest.TestCase):
+    def test_git_guard_link_uses_relative_target(self):
+        if not shutil.which("pwsh"):
+            self.skipTest("PowerShell is unavailable")
+        with tempfile.TemporaryDirectory(prefix="bootstrap guard ") as tmp:
+            root = Path(tmp) / "repo"
+            (root / "git/guard").mkdir(parents=True)
+            (root / ".git").mkdir()
+            source = root / "git/guard/protect-branches.sh"
+            source.write_text("#!/bin/sh\n")
+            profile = Path(tmp) / "profile"
+            env = dict(os.environ, USERPROFILE=str(profile))
+            script = f". '{ROOT / 'windows/lib/host.ps1'}'; Ensure-BootstrapWindowsGitGuard -RepoRoot '{root}'"
+            result = subprocess.run(["pwsh", "-NoProfile", "-NonInteractive", "-Command", script],
+                                    env=env, text=True, capture_output=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            link = profile / ".config/git/protect-branches"
+            target = os.readlink(link)
+            self.assertFalse(Path(target).is_absolute(), target)
+            self.assertEqual((link.parent / target).resolve(), source.resolve())
+
     def run_host(self, args="", *, missing=False, version=2, fail="", installed=False, distro='Ubuntu-24.04', apps=False):
         with tempfile.TemporaryDirectory(prefix="bootstrap host & ") as tmp:
             log = Path(tmp) / "calls.jsonl"
