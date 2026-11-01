@@ -14,6 +14,8 @@ trap 'rm -rf "$tmp"' EXIT
 copy=$tmp/repo
 mkdir -p "$copy"
 rsync -a --exclude .git --exclude .worktrees "$repo/" "$copy/"
+# The pinned upstream source cache is intentionally absent from this temporary checkout.
+printf '[]\n' >"$copy/skills/sync/skill-sources.json"
 boot=$copy/bootstrap.sh
 master=$copy/agents/AGENTS.md
 mkdir -p "$tmp/bin"
