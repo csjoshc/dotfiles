@@ -30,26 +30,14 @@ Codex installs system-managed skills (`imagegen`, `openai-docs`, `plugin-creator
 
 To preserve codex-only content while still syncing master skills, `~/.codex/skills/` is a real directory containing **per-skill symlinks** to `~/dotfiles/skills/<name>/`. Codex-managed skills coexist as plain directories.
 
-**Sync workflow for codex:**
+Use the sync script for Codex links so it preserves `.system/` and native skills:
 
 ```bash
 python3 ~/dotfiles/skills/sync/sync.py --audit || exit 1
-# Detect master skills missing from codex
-cd ~/dotfiles/skills && for d in */; do
-  name="${d%/}"
-  [ -f "$d/SKILL.md" ] && [ ! -e "$HOME/.codex/skills/$name" ] && echo "$name"
-done
-
-# Add missing per-skill symlinks
-cd ~/.codex/skills && for s in <missing-skills>; do
-  ln -s "$HOME/dotfiles/skills/$s" "$s"
-done
-
-# Detect stale codex symlinks (master skill deleted)
-find ~/.codex/skills -maxdepth 1 -type l ! -exec test -e {} \; -print
+python3 ~/dotfiles/skills/sync/sync.py
 ```
 
-This is forward-compatible: as new master skills are added, run the discovery loop to add symlinks. Codex-only skills are untouched.
+The audit reports drift without writing. Repair adds missing per-skill links and removes stale managed links; Codex-only skills are untouched.
 
 ## Global Memory File
 
@@ -84,21 +72,12 @@ The global directory of per-skill links (`~/.claude/skills/<name> → ~/dotfiles
 
 ## Setup: Local `.skills` Granular Loop
 
-When onboarding a new project, create a `.skills` folder in the project root and symlink every skill from the master store.
+When onboarding a new project, use `sync.py --project` to add relative per-skill links in its `.skills` folder.
 
 ### macOS / Linux
 
 ```bash
-#!/bin/bash
-MASTER_SKILLS="$HOME/dotfiles/skills"
-python3 "$MASTER_SKILLS/sync/sync.py" --audit || exit 1
-mkdir -p .skills
-for skill in "$MASTER_SKILLS"/*; do
-  if [ -d "$skill" ]; then
-    skill_name=$(basename "$skill")
-    ln -sf "$skill" ".skills/$skill_name"
-  fi
-done
+python3 ~/dotfiles/skills/sync/sync.py --project "$PWD"
 ```
 
 ### Windows PowerShell
