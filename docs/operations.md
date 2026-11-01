@@ -87,18 +87,11 @@ In an app that captures the mouse, such as Claude Code fullscreen, the app owns 
 
 After linking, bootstrap checks that `opencode` is installed and reminds you to run `opencode service restart` from a fresh shell, since the service loads plugins once.
 MCP consumers in opencode load only named variables through `~/dotfiles/skills/shared/credential_exec.py` from their declared work or personal source; do not source either credential file into the global shell.
-opencode is not in the Brewfile; here it comes from the `opencode-v2` formula.
-bootstrap does not change opencode's permissions.
-For a yolo-like mode that keeps your explicit denies (`webfetch`, `websearch`), start opencode with `opencode --auto`, which the CLI describes as "Auto-approve permissions that are not explicitly denied" (also accepted by `opencode run`).
-The docs at https://opencode.ai/v2/docs/permissions describe a config form instead, where the last matching rule wins, so the denies must come after the allow:
-
-    { "permissions": [
-        { "action": "*", "resource": "*", "effect": "allow" },
-        { "action": "webfetch", "resource": "*", "effect": "deny" },
-        { "action": "websearch", "resource": "*", "effect": "deny" } ] }
-
-The current `opencode.json` uses the older `"permission": { "webfetch": "deny", "websearch": "deny" }` shape, so confirm which shape v2.0.28 accepts (`opencode debug config` lists the sources) before switching.
-Do not paste the snippet over that file blindly.
+The OpenCode desktop app is in the Brewfile; the CLI comes from the `opencode-v2` formula.
+Skill sync manages only the top-level V2 permission rules that allow `external_directory` and `read` access to `~/dotfiles/skills/*`.
+It preserves unrelated rules and removes recognized allow rules for the retired `~/.skills` path.
+Run `python3 ~/dotfiles/skills/sync/sync.py --audit` to check permissions and links without writing; run it without `--audit` to repair them.
+Keep other OpenCode permission choices in `~/.config/opencode/opencode.json`; the sync does not replace them.
 
 Alerts raised by programs inside the terminal are suppressed (`notification_handling = "NeverShow"`); the agent notifications above are separate and unaffected.
 
