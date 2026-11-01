@@ -10,18 +10,18 @@ run() {
 # backup: this repo owns the destination, so a real file is moved aside.
 # skip:   a pack never replaces what it did not create, so it reports and leaves it.
 relative_link_target() {
-  python3 -c 'import os, sys; source=os.path.realpath(sys.argv[1]); parent=os.path.realpath(os.path.dirname(os.path.abspath(sys.argv[2]))); print(os.path.relpath(source, parent))' "$1" "$2"
+  python3 -c 'import os, sys; source=os.path.abspath(sys.argv[1]); parent=os.path.realpath(os.path.dirname(sys.argv[2])); print(os.path.relpath(source, parent))' "$1" "$2"
 }
 
 link_target_path() {
   [[ -L $1 ]] || return 1
-  python3 -c 'import os, sys; path=sys.argv[1]; parent=os.path.realpath(os.path.dirname(os.path.abspath(path))); target=os.readlink(path); print(os.path.realpath(target if os.path.isabs(target) else os.path.join(parent, target)))' "$1"
+  python3 -c 'import os, sys; path=os.path.abspath(sys.argv[1]); parent=os.path.realpath(os.path.dirname(path)); target=os.readlink(path); print(os.path.abspath(target if os.path.isabs(target) else os.path.join(parent, target)))' "$1"
 }
 
 link_target_matches() {
   local target expected
   target=$(link_target_path "$1") || return 1
-  expected=$(python3 -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "$2") || return 1
+  expected=$(python3 -c 'import os, sys; print(os.path.abspath(sys.argv[1]))' "$2") || return 1
   [[ $target == "$expected" ]]
 }
 

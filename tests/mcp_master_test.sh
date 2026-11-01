@@ -5,10 +5,14 @@ here=$(cd "$(dirname "$0")" && pwd)
 repo=$(dirname "$here")
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
+rsync -a --exclude .git --exclude .worktrees "$repo/" "$tmp/repo/"
+repo=$tmp/repo
 mkdir -p "$tmp/bin"
 printf '#!/bin/sh\nexit 0\n' >"$tmp/bin/brew"
 cp "$tmp/bin/brew" "$tmp/bin/code"
 chmod +x "$tmp/bin/"*
+python_bin=$(command -v python3.12 || command -v python3)
+ln -s "$python_bin" "$tmp/bin/python3"
 cat >"$tmp/bin/omp" <<'OMP'
 #!/bin/sh
 [[ $1 == --version ]] && { echo 'omp/18.12.2'; exit 0; }
@@ -22,16 +26,16 @@ check() { if eval "$2"; then pass=$((pass + 1)); else failures+=("$1"); fi; }
 new_home() {
   h=$(mktemp -d "$tmp/home.XXXXXX")
   : >"$h/AGENTS.md"
-  mkdir -p "$h/.skills/sync/references"
-  cat >"$h/.skills/sync/references/mcp.example.json" <<'JSON'
+  mkdir -p "$repo/skills/sync/references"
+  cat >"$repo/skills/sync/references/mcp.example.json" <<'JSON'
 {"_readme":"Starter example", "mcpServers":{"example":{"command":"example", "enabled":true},"disabled":{"command":"other", "enabled":false}}}
 JSON
-  cat >"$h/.skills/sync/sync.py" <<'PY'
+  cat >"$repo/skills/sync/sync.py" <<'PY'
 import os, sys
 from pathlib import Path
 Path(os.environ['HOME'], 'skills-call').write_text(' '.join(sys.argv[1:]))
 PY
-  cat >"$h/.skills/sync/mcp_sync.py" <<'PY'
+  cat >"$repo/skills/sync/mcp_sync.py" <<'PY'
 import json, os, sys
 from pathlib import Path
 home = Path(os.environ['HOME'])
@@ -39,7 +43,7 @@ json.loads((home / '.secrets/mcp.json').read_text())
 (home / 'mcp-call').write_text(' '.join(sys.argv[1:]))
 PY
 }
-run() { HOME=$h PATH=$tmp/bin:$PATH SKILLS_REPO= "$repo/bootstrap.sh" "$@"; }
+run() { HOME=$h PATH=$tmp/bin:$PATH "$repo/bootstrap.sh" "$@"; }
 
 new_home
 run --dry-run >"$tmp/out" 2>&1

@@ -2,7 +2,7 @@
 // All policy lives in the Python gate. This file only maps OpenCode's execute.before event to
 // the gate's payload and the gate's exit code to a thrown error, which OpenCode reports as a
 // Tool.Error and no tool call runs. Link it, do not copy:
-//   ln -s ~/.skills/hooks/adapters/opencode/merge-gate.ts ~/.config/opencode/plugins/merge-gate.ts
+//   ln -s ~/dotfiles/skills/hooks/adapters/opencode/merge-gate.ts ~/.config/opencode/plugins/merge-gate.ts
 //
 // Contract (OpenCode 2.0.32): ctx.tool.hook("execute.before", ({tool, input}) => void) runs for
 // every tool call, including code-mode and MCP calls; a throw blocks it. There is no fail-open

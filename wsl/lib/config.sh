@@ -14,7 +14,6 @@ wsl_configure() {
   wsl_configure_base || return
   wsl_default_shell || return
   bash "$defaults" "${args[@]}" || return
-  wsl_skills_setup || return
   packs_install_all || return
   wsl_agent_sync || return
   wsl_agent_hooks || return

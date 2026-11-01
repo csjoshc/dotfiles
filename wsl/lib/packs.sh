@@ -6,7 +6,7 @@ PACKS_PENDING=()
 PACK_WANTED=()
 
 pack_dropins() {
-  printf '%s\n' "$HOME/.zshrc.d" "$SECRETS_OVERLAYS" "$HOME/.secrets/mcp.d" "$HOME/.skills"
+  printf '%s\n' "$HOME/.zshrc.d" "$SECRETS_OVERLAYS" "$HOME/.secrets/mcp.d" "$REPO/skills"
 }
 
 packs_list() {
@@ -14,7 +14,7 @@ packs_list() {
   for e in "$PACKS_DIR"/[0-9][0-9]-*; do
     [[ -L $e ]] || continue
     base=${e##*/}
-    printf '%s %s %s\n' "${base%%-*}" "${base#*-}" "$(readlink "$e")"
+    printf '%s %s %s\n' "${base%%-*}" "${base#*-}" "$(link_target_path "$e")"
   done
   if ((${#PACKS_PENDING[@]})); then printf '%s\n' "${PACKS_PENDING[@]}"; fi
   return 0
@@ -30,7 +30,7 @@ pack_add() {
   }
   # A foreign entry must not remove an existing registration at another order.
   if [[ -e $PACKS_DIR/$order-$name || -L $PACKS_DIR/$order-$name ]]; then
-    if [[ ! -L $PACKS_DIR/$order-$name || $(readlink "$PACKS_DIR/$order-$name") != "$dir" ]]; then
+    if [[ ! -L $PACKS_DIR/$order-$name ]] || ! link_target_matches "$PACKS_DIR/$order-$name" "$dir"; then
       echo "SKIP     foreign registration $PACKS_DIR/$order-$name"; return 0
     fi
   fi
@@ -45,11 +45,14 @@ pack_add() {
 pack_link() { PACK_WANTED+=("$2"); link_to "$1" "$2" skip; }
 
 pack_prune() {
-  local dir=$1 d l w keep
+  local dir d l w keep target
+  dir=$(cd "$1" && pwd -P)
   while IFS= read -r d; do
     [[ -d $d ]] || continue
     for l in "$d"/*; do
-      [[ -L $l && $(readlink "$l") == "$dir"/* ]] || continue
+      [[ -L $l ]] || continue
+      target=$(link_target_path "$l") || continue
+      [[ $target == "$dir"/* ]] || continue
       keep=0
       for w in "${PACK_WANTED[@]}"; do [[ $w != "$l" ]] || keep=1; done
       if ((!keep)); then echo "prune    $l"; run rm -- "$l" || return; fi
@@ -62,7 +65,7 @@ pack_remove() {
   for e in "$PACKS_DIR"/[0-9][0-9]-"$1"; do
     [[ -L $e ]] || continue
     found=1; PACK_WANTED=()
-    pack_prune "$(readlink "$e")" || return
+    pack_prune "$(link_target_path "$e")" || return
     run rm -- "$e" || return
   done
   ((found)) || { echo "pack: '$1' is not registered" >&2; return 1; }
@@ -92,13 +95,14 @@ pack_linux_packages() {
 }
 
 pack_install() {
-  local order=$1 name=$2 dir=$3 pfx=$1-$2 d f
+  local order=$1 name=$2 dir=$3 pfx=$1-$2 d f target
   local args=()
   PACK_WANTED=()
   [[ -d $dir ]] || { echo "pack: missing $name at $dir" >&2; return 1; }
+  dir=$(cd "$dir" && pwd -P) || return
   echo "== pack $name (order $order) $dir"
-  for f in "$HOME/.skills"/*; do
-    if [[ -L $f && $(readlink "$f") == "$dir"/* ]]; then
+  for f in "$REPO/skills"/*; do
+    if [[ -L $f ]] && { target=$(link_target_path "$f") || target=""; } && [[ $target == "$dir"/* ]]; then
       echo "FAIL     $f: reconcile approved native skill links before retiring this shared import" >&2
       INCOMPLETE=1
       return 1
@@ -139,14 +143,17 @@ packs_install_all() {
 }
 
 packs_status() {
-  local order name dir d l ok bad failed=0
+  local order name dir d l ok bad failed=0 target
   while read -r order name dir; do
     [[ -n $order ]] || continue
     if [[ ! -d $dir ]]; then echo "pack $order $name MISSING $dir"; failed=1; continue; fi
+    dir=$(cd "$dir" && pwd -P) || { failed=1; continue; }
     ok=0; bad=0
     while IFS= read -r d; do
       for l in "$d"/*; do
-        [[ -L $l && $(readlink "$l") == "$dir"/* ]] || continue
+        [[ -L $l ]] || continue
+        target=$(link_target_path "$l") || continue
+        [[ $target == "$dir"/* ]] || continue
         if [[ -e $l ]]; then ok=$((ok+1)); else bad=$((bad+1)); failed=1; fi
       done
     done < <(pack_dropins)

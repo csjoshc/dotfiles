@@ -14,6 +14,8 @@ check() { # check <name> <condition exit status>
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$tmp/bin"
+python_bin=$(command -v python3.12 || command -v python3)
+ln -s "$python_bin" "$tmp/bin/python3"
 printf '#!/bin/sh\nexit 0\n' >"$tmp/bin/brew"
 chmod +x "$tmp/bin/brew"
 copy=$tmp/repo
@@ -32,7 +34,7 @@ seed_home() {
   : >"$1/.omp/agent/config.yml"
 }
 test_path=$tmp/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin
-run() { seed_home "$1"; HOME=$1 PATH=$test_path SKILLS_REPO="" env -u WEZTERM_CONFIG_FILE "$boot" "${@:2}" 2>&1; }
+run() { seed_home "$1"; HOME=$1 PATH=$test_path env -u WEZTERM_CONFIG_FILE "$boot" "${@:2}" 2>&1; }
 status() { out=$(run "$1" --status); rc=$?; }
 new_home() { local h; h=$(mktemp -d "$tmp/h.XXXX"); seed_home "$h"; run "$h" --no-sync >"$h/install.log"; echo "$h"; }
 

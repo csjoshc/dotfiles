@@ -51,7 +51,7 @@ QUOTED = re.compile(r"'[^']*'|\"(?:\\.|[^\"\\])*\"")
 SUBSTITUTION = re.compile(r"\$\(|`")
 # Single quotes only, so nothing expands on the agent's side; side-pane.sh refuses newlines too.
 STAGE_ONLY = re.compile(r"^\s*[\w~./-]*side-pane\.sh\s+stage\s+'[^'\n\r]*'\s*$")
-STAGE_HINT = "~/.skills/shared/scripts/side-pane.sh stage '<cmd>'"
+STAGE_HINT = "~/dotfiles/skills/shared/scripts/side-pane.sh stage '<cmd>'"
 MCP_BLOCKED = {"merge_pull_request", "enable_auto_merge"}
 # GitHub MCP tools that commit straight to args["branch"], skipping review.
 MCP_BRANCH_WRITERS = {"push_files", "create_or_update_file", "delete_file"}

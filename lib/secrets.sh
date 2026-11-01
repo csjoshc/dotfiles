@@ -128,7 +128,7 @@ secrets_setup() {
   fi
   for source in work personal; do secrets_setup_source "$source"; done
   echo
-  echo "Consumers load only named variables via ~/.skills/shared/credential_exec.py."
+  echo "Consumers load only named variables via $REPO/skills/shared/credential_exec.py."
   echo "See work_template/shell/example.zsh. Do not source either file into your global shell."
   echo "GUI apps use the existing MCP bridges with the same scoped helper, not whole-file exports."
   echo 'MCP ${VAR} references require credentialSource: "work" or "personal"; there is no fallback.'

@@ -58,7 +58,7 @@ check "personal file mode is 600" "$([[ $(mode "$(sec "$h")/personal.env") == 60
 check "personal file holds the overlay name" "$(grep -q '^PERSONAL_ONE=$' "$(sec "$h")/personal.env"; echo $?)"
 check "the personal overlay does not reach work" "$(! grep -q '^PERSONAL_ONE=' "$(sec "$h")/work.env"; echo $?)"
 check "the work overlay does not reach personal" "$(! grep -q '^JIRA_API_TOKEN=' "$(sec "$h")/personal.env"; echo $?)"
-check "scoped helper is named" "$(grep -qF '~/.skills/shared/credential_exec.py' <<<"$out"; echo $?)"
+check "scoped helper is named" "$(grep -qF "$repo/skills/shared/credential_exec.py" <<<"$out"; echo $?)"
 check "no global source snippet" "$(! grep -qF 'source ~/.config/secrets/work.env' <<<"$out"; echo $?)"
 check "global sourcing is discouraged" "$(grep -q 'Do not source.*global shell' <<<"$out"; echo $?)"
 check "GUI note printed" "$(grep -q 'GUI apps' <<<"$out"; echo $?)"

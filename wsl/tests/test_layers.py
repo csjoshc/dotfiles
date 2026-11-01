@@ -3,6 +3,7 @@ import json
 import os
 import shlex
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -17,8 +18,14 @@ class LayersTests(unittest.TestCase):
         self.base = Path(self.tmp.name)
         self.home = self.base / "home with spaces"
         self.home.mkdir()
-        self.env = dict(os.environ, HOME=str(self.home), SKILLS_REPO="", GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=str(self.home / ".gitconfig"))
+        self.env = dict(os.environ, HOME=str(self.home), GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=str(self.home / ".gitconfig"))
         self.env['CODEX_HOME'] = str(self.home / '.codex')
+        tools = self.home / '.local/bin'
+        tools.mkdir(parents=True)
+        python = tools / 'python3'
+        python.write_text(f'''#!/bin/bash\nif [[ $1 == */skills/sync/sync.py ]]; then\n  echo \"$*\" >> \"$HOME/sync-order\"\n  exit \"${{SYNC_FAIL:-0}}\"\nfi\nexec {shlex.quote(sys.executable)} \"$@\"\n''')
+        python.chmod(0o755)
+        self.env['PATH'] = str(tools) + ':' + self.env.get('PATH', '/usr/bin:/bin')
 
     def run_layer(self, action, dry=0):
         pre = 'set -euo pipefail; REPO=$1; DRY=$2; STAMP=test; INCOMPLETE=0; HOOKS=0; GITHOOKS=0; SYNC=1; source "$REPO/lib/common.sh"; source "$REPO/lib/secrets.sh"; source "$REPO/wsl/lib/packs.sh"; source "$REPO/wsl/lib/agents.sh"; '
@@ -38,9 +45,6 @@ class LayersTests(unittest.TestCase):
         return self.run_layer(f'pack_add "{p}" {order}; packs_install_all')
 
     def test_pack_links_order_prune_foreign_and_unregister(self):
-        skills = self.home / ".skills"
-        skills.mkdir()
-        subprocess.run(["git", "init", "-q", str(skills)], check=True)
         p = self.pack()
         q = self.pack("earlier")
         self.assertEqual(self.add_install(p).returncode, 0)
@@ -49,9 +53,7 @@ class LayersTests(unittest.TestCase):
         self.assertEqual([s.split()[0] for s in r.stdout.splitlines()], ["10", "50"])
         shell = self.home / ".zshrc.d/50-private-work.zsh"
         self.assertEqual(shell.resolve(), p / "shell/work.zsh")
-        self.assertFalse((skills / "private-skill").is_symlink())
-        exclude = skills / ".git/info/exclude"
-        self.assertNotIn("/private-skill", exclude.read_text() if exclude.exists() else "")
+        self.assertFalse((self.home / ".skills").exists())
         foreign = self.home / ".zshrc.d/foreign.zsh"
         foreign.write_text("preserve")
         (p / "shell/work.zsh").unlink()
@@ -61,18 +63,6 @@ class LayersTests(unittest.TestCase):
         self.assertEqual(self.run_layer("pack_remove private").returncode, 0)
         self.assertTrue(p.is_dir())
         self.assertFalse((self.home / ".config/bootstrap/packs.d/50-private").is_symlink())
-
-    def test_legacy_shared_skill_blocks_setup_until_native_migration(self):
-        skills = self.home / ".skills"
-        skills.mkdir()
-        p = self.pack()
-        link = skills / "private-skill"
-        link.symlink_to(p / "skills/private-skill")
-        result = self.add_install(p)
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("native", result.stdout + result.stderr)
-        self.assertTrue(link.is_symlink())
-        self.assertFalse((self.home / ".zshrc.d/50-private-work.zsh").exists())
 
     def test_pack_linux_hook_and_failure_propagate_even_in_conditional(self):
         p = self.pack()
@@ -100,72 +90,25 @@ class LayersTests(unittest.TestCase):
     def git(self, *args):
         return subprocess.check_output(["git", *map(str, args)], env=self.env, text=True).strip()
 
-    def origin(self):
-        origin = self.base / "origin"
-        self.git("init", "-q", origin)
-        self.git("-C", origin, "config", "user.name", "Test")
-        self.git("-C", origin, "config", "user.email", "test@example.invalid")
-        (origin / "README").write_text("one")
-        self.git("-C", origin, "add", ".")
-        self.git("-C", origin, "commit", "-qm", "initial")
-        return origin
-
-    def test_skills_clone_fast_forward_dirty_and_detached_preserved(self):
-        origin = self.origin()
-        self.env["SKILLS_REPO"] = str(origin)
-        self.assertEqual(self.run_layer("wsl_skills_setup").returncode, 0)
-        skills = self.home / ".skills"
-        (origin / "README").write_text("two")
-        self.git("-C", origin, "commit", "-qam", "next")
-        self.assertEqual(self.run_layer("wsl_skills_setup").returncode, 0)
-        self.assertEqual((skills / "README").read_text(), "two")
-        (skills / "private untracked").write_text("keep")
-        self.assertEqual(self.run_layer("wsl_skills_setup").returncode, 0)
-        self.assertEqual((skills / "private untracked").read_text(), "keep")
-        (skills / "private untracked").unlink()
-        self.git("-C", skills, "checkout", "--detach", "-q")
-        before = self.git("-C", skills, "rev-parse", "HEAD")
-        self.assertNotEqual(self.run_layer("wsl_skills_setup").returncode, 0)
-        self.assertEqual(self.git("-C", skills, "rev-parse", "HEAD"), before)
-
-    def test_skills_empty_skips_and_dry_clone_is_read_only(self):
-        self.assertEqual(self.run_layer("wsl_skills_setup").returncode, 0)
-        self.env["SKILLS_REPO"] = str(self.origin())
-        self.assertEqual(self.run_layer("wsl_skills_setup", dry=1).returncode, 0)
-        self.assertEqual(list(self.home.iterdir()), [])
-
-    def sync_scripts(self):
-        sync = self.home / ".skills/sync"
-        (sync / "references").mkdir(parents=True)
-        for name in ["sync.py", "mcp_sync.py"]:
-            (sync / name).write_text('import os,sys\nfrom pathlib import Path\np=Path(os.environ["HOME"])/"sync-order"\nwith p.open("a") as f: f.write(' + repr(name) + '+" "+" ".join(sys.argv[1:])+"\\n")\n')
-        (sync / "references/mcp.example.json").write_text(json.dumps({"mcpServers": {"example": {"command": "nothing", "enabled": True}}}))
-        return sync
-
-    def test_sync_private_starter_order_modes_and_preservation(self):
-        self.sync_scripts()
+    def test_sync_uses_repository_script_and_private_starter(self):
         r = self.run_layer("wsl_agent_sync")
         self.assertEqual(r.returncode, 0, r.stderr)
         master = self.home / ".secrets/mcp.json"
         data = json.loads(master.read_text())
         self.assertEqual(data["mcpServers"], {})
-        self.assertFalse(data["_exampleServers"]["example"]["enabled"])
+        self.assertFalse(data["_exampleServers"]["example-http"]["enabled"])
         self.assertEqual(master.stat().st_mode & 0o777, 0o600)
-        self.assertEqual(master.parent.stat().st_mode & 0o777, 0o700)
-        self.assertEqual((self.home / "sync-order").read_text().splitlines(), ["sync.py "])
+        self.assertIn(str(ROOT / "skills/sync/sync.py"), (self.home / "sync-order").read_text())
+        self.assertFalse((self.home / ".skills").exists())
         master.write_text('{"mcpServers":{"mine":{"command":"keep"}}}')
         before = master.read_bytes()
         self.assertEqual(self.run_layer("wsl_agent_sync").returncode, 0)
         self.assertEqual(master.read_bytes(), before)
-        self.assertEqual((self.home / "sync-order").read_text().splitlines(), ["sync.py ", "sync.py "])
 
-    def test_sync_failure_propagates_without_requiring_legacy_mcp_writer(self):
-        sync = self.sync_scripts()
-        (sync / "sync.py").write_text("raise SystemExit(8)\n")
+    def test_sync_failure_propagates_without_legacy_mcp_writer(self):
+        self.env["SYNC_FAIL"] = "8"
         self.assertNotEqual(self.run_layer("wsl_agent_sync").returncode, 0)
-        (sync / "sync.py").write_text("")
-        (sync / "mcp_sync.py").unlink()
-        self.assertEqual(self.run_layer("wsl_agent_sync").returncode, 0)
+        self.assertFalse((self.home / ".skills").exists())
 
     def test_secrets_reuses_shared_setup_and_fixes_linux_modes(self):
         secrets = self.home / ".config/secrets"

@@ -3,7 +3,7 @@
 _pack=${${(%):-%x}:A:h:h}
 # Only EXAMPLE_TOKEN reaches this tool's process tree; the helper strips unrelated credentials.
 example-tool() {
-  command python3 -I "$HOME/.skills/shared/credential_exec.py" \
+  command python3 -I "$BOOTSTRAP_DIR/skills/shared/credential_exec.py" \
     --file "$HOME/.config/secrets/work.env" --var EXAMPLE_TOKEN -- example-tool "$@"
 }
 # A pack-owned bin dir, so the pack's scripts need no copy into the base repo.

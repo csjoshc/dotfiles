@@ -14,7 +14,7 @@ class OpenCodeSkills(unittest.TestCase):
     def test_private_service_discovers_all_linked_master_skills(self):
         binary = shutil.which('opencode')
         self.assertIsNotNone(binary, 'use the configured WSL zsh environment')
-        store = Path.home() / '.skills'
+        store = Path(__file__).resolve().parents[2] / 'skills'
         expected = {path.name for path in store.iterdir() if not path.name.startswith('.') and
                     (path / 'SKILL.md').is_file()}
         self.assertTrue(expected, 'install the WSL master skills first')
@@ -23,7 +23,10 @@ class OpenCodeSkills(unittest.TestCase):
             home = root / 'home'
             link = home / '.config/opencode/skills'
             link.parent.mkdir(parents=True)
-            link.symlink_to(store, target_is_directory=True)
+            link.mkdir()
+            for skill in store.iterdir():
+                if not skill.name.startswith('.') and (skill / 'SKILL.md').is_file():
+                    (link / skill.name).symlink_to(skill.resolve(), target_is_directory=True)
             env = {name: os.environ[name] for name in ('PATH', 'LANG') if name in os.environ}
             env.update(HOME=str(home), XDG_CONFIG_HOME=str(home / '.config'),
                        XDG_DATA_HOME=str(home / '.local/share'), XDG_STATE_HOME=str(home / '.local/state'),

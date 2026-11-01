@@ -15,10 +15,12 @@ check() { # check <name> <condition exit status>
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$tmp/bin"
+python_bin=$(command -v python3.12 || command -v python3)
+ln -s "$python_bin" "$tmp/bin/python3"
 printf '#!/bin/sh\nexit 0\n' >"$tmp/bin/brew"
 chmod +x "$tmp/bin/brew"
 copy=$tmp/repo
-rsync -a --exclude .git "$repo/" "$copy/"
+rsync -a --exclude .git --exclude .worktrees "$repo/" "$copy/"
 git -C "$copy" init -q && git -C "$copy" add -A \
   && git -C "$copy" -c user.name=t -c user.email=t@t -c commit.gpgsign=false commit -qm copy
 boot=$copy/bootstrap.sh
@@ -33,7 +35,7 @@ seed_home() {
   : >"$1/.omp/agent/config.yml"
 }
 test_path=$tmp/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin
-run() { seed_home "$1"; HOME=$1 PATH=$test_path SKILLS_REPO="" env -u WEZTERM_CONFIG_FILE "$boot" "${@:2}" 2>&1; }
+run() { seed_home "$1"; HOME=$1 PATH=$test_path env -u WEZTERM_CONFIG_FILE "$boot" "${@:2}" 2>&1; }
 status() { out=$(run "$1" --status); rc=$?; }
 
 # Every link starts healthy; these three are the ones drift leaves behind in practice.
@@ -57,9 +59,9 @@ out=$(run "$h" --fix-links); rc=$?
 check "missing links are recreated" "$([[ $(grep -c '^link     ' <<<"$out") -eq 3 ]]; echo $?)"
 check "the run exits 0" "$rc"
 check "all links count as ok" "$(grep -q "^base links ok=$n skip=0$" <<<"$out"; echo $?)"
-check "the link points at the repo" "$([[ $(readlink "${links[0]}") == $copy/git/tidy.sh ]]; echo $?)"
+check "the link points at the repo" "$([[ ${links[0]} -ef $copy/git/tidy.sh ]]; echo $?)"
 check "managed links use relative targets" "$([[ $(readlink "${links[0]}") != /* ]]; echo $?)"
-check "relative target resolves to the repo file" "$(cd "$(dirname "${links[0]}")" && [[ -e $(readlink "${links[0]}") ]]; echo $?)"
+check "relative target resolves to the repo file" "$([[ -e ${links[0]} ]]; echo $?)"
 status "$h"
 check "a follow-up status is green" "$([[ $rc -eq 0 ]] && grep -q "^base links ok=$n problems=0$" <<<"$out"; echo $?)"
 
@@ -76,7 +78,7 @@ out=$(run "$h" --fix-links); rc=$?
 check "an idempotent re-run exits 0" "$rc"
 check "an idempotent re-run links nothing" "$(! grep -q '^link     ' <<<"$out"; echo $?)"
 
-# 4. A real file or a foreign link at a destination is skipped, not replaced.
+# 5. A real file or a foreign link at a destination is skipped, not replaced.
 rm "${links[2]}" "$h/.config/git/protect-refs"
 echo '# mine' >"$h/.config/git/protect-refs"
 ln -sf /elsewhere.gitconfig "$h/.local/bin/git-tidy"

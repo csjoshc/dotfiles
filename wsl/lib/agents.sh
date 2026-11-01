@@ -1,29 +1,7 @@
-# shellcheck shell=bash
-SKILLS_REPO="${SKILLS_REPO-https://github.com/csjoshc/skills.git}"
-
 wsl_layer_failure() { echo "FAIL     $*" >&2; INCOMPLETE=1; return 1; }
 
-wsl_skills_setup() {
-  local dir=$HOME/.skills top dirty
-  [[ -n $SKILLS_REPO ]] || return 0
-  if [[ ! -e $dir && ! -L $dir ]]; then
-    run git clone "$SKILLS_REPO" "$dir" || { wsl_layer_failure 'skills clone failed'; return 1; }
-    return 0
-  fi
-  top=$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null) || top=''
-  [[ -n $top && $top == "$(cd "$dir" 2>/dev/null && pwd -P)" ]] || {
-    wsl_layer_failure 'skills is not a Git checkout; preserved'; return 1;
-  }
-  dirty=$(git -C "$dir" status --porcelain --untracked-files=all) || { wsl_layer_failure 'cannot inspect skills checkout'; return 1; }
-  if [[ -n $dirty ]]; then echo 'skills: local changes; update skipped, edits preserved'; return 0; fi
-  if ! git -C "$dir" symbolic-ref -q HEAD >/dev/null || ! git -C "$dir" rev-parse --verify '@{upstream}' >/dev/null 2>&1; then
-    wsl_layer_failure 'skills needs a branch with an upstream; preserved'; return 1
-  fi
-  run git -C "$dir" pull --ff-only --no-rebase || { wsl_layer_failure 'skills fast-forward failed; preserved'; return 1; }
-}
-
 wsl_mcp_seed() {
-  local sync=$HOME/.skills/sync master=$HOME/.secrets/mcp.json template
+  local sync=$REPO/skills/sync master=$HOME/.secrets/mcp.json template
   if [[ ! -e $master && ! -L $master ]]; then
     template=$sync/references/mcp.example.json
     [[ -f $template ]] || { echo 'sync: MCP master and template missing; skipped'; return 0; }
@@ -51,17 +29,14 @@ PY
 }
 
 wsl_agent_sync() {
-  local sync=$HOME/.skills/sync
+  local sync=$REPO/skills/sync
   local args=()
   ((SYNC)) || { echo 'sync: skipped (--no-sync)'; return 0; }
   if [[ ! -f $sync/sync.py ]]; then
-    if [[ -z $SKILLS_REPO ]] || { ((DRY)) && [[ ! -e $HOME/.skills ]]; }; then
-      echo 'sync: skills checkout missing'; return 0
-    fi
     wsl_layer_failure 'sync.py missing'; return 1
   fi
   ((!DRY)) || args=(--audit)
-  python3 "$sync/sync.py" "${args[@]}" || { wsl_layer_failure 'sync.py failed'; return 1; }
+  python3 "$sync/sync.py" ${args[@]+"${args[@]}"} || { wsl_layer_failure 'sync.py failed'; return 1; }
   wsl_mcp_seed || return 1
   echo "MCP bindings: reconcile native entries using docs/operations.md#secrets; no automatic rewrite"
 }
@@ -101,7 +76,7 @@ wsl_git_hooks() {
   command -v gitleaks >/dev/null && gitleaks version >/dev/null || {
     wsl_layer_failure 'working Linux gitleaks is required for --git-hooks'; return 1;
   }
-  for dir in "$REPO" "$HOME/.skills"; do
+  for dir in "$REPO"; do
     [[ -e $dir/.git && -f $dir/.pre-commit-config.yaml ]] || continue
     if ((DRY)); then echo "[dry-run] pre-commit install in $dir";
     elif ! (cd "$dir" && pre-commit install); then wsl_layer_failure "pre-commit install failed in $dir"; return 1; fi

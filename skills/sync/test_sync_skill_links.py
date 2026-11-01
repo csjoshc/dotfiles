@@ -4,6 +4,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import shutil
 import unittest
 from unittest import mock
 from pathlib import Path
@@ -16,6 +17,22 @@ spec.loader.exec_module(sync)
 class Quiet:
     def __getattr__(self, _):
         return lambda *a, **k: None
+
+
+def copied_sync(home):
+    repo = home / "dotfiles"
+    skills = repo / "skills"
+    sync_dir = skills / "sync"
+    sync_dir.mkdir(parents=True, exist_ok=True)
+    source = Path(__file__).parent
+    for path in source.glob("*.py"):
+        shutil.copy2(path, sync_dir / path.name)
+    return sync_dir / "sync.py", skills
+
+
+class TestRepositorySkillRoot(unittest.TestCase):
+    def test_default_store_is_the_repo_skills_directory(self):
+        self.assertEqual(sync.SKILLS_DIR, Path(__file__).resolve().parents[1])
 
 
 class TestOmpSkillLink(unittest.TestCase):
@@ -65,6 +82,40 @@ class TestOmpSkillLink(unittest.TestCase):
         self.assertEqual(sync.audit_symlink("omp", self.cfg, Quiet()).symlink_status,
                          sync.Status.SYNCED)
 
+    def test_legacy_store_links_are_repointed_and_native_entries_survive(self):
+        legacy = self.root / ".skills"
+        old_skill = legacy / "caveman"
+        old_skill.mkdir(parents=True)
+        (old_skill / "SKILL.md").write_text("old shared skill\n")
+        old_link = self.omp / "caveman"
+        old_link.symlink_to(old_skill)
+        system = self.omp / ".system"
+        system.mkdir()
+        (system / "manifest.json").write_text("system-managed\n")
+        native = self.root / "private-pack" / "native"
+        native.mkdir(parents=True)
+        foreign_link = self.omp / "native"
+        foreign_link.symlink_to(native)
+
+        previous_home = sync.HOME
+        self.addCleanup(setattr, sync, "HOME", previous_home)
+        sync.HOME = self.root
+
+        self.assertEqual(
+            sync.audit_symlink("omp", self.cfg, Quiet()).symlink_status,
+            sync.Status.BROKEN,
+        )
+        self.assertTrue(sync.repair_symlink(self.cfg, Quiet()))
+
+        self.assertEqual(old_link.resolve(), (self.master / "caveman").resolve())
+        self.assertEqual((old_skill / "SKILL.md").read_text(), "old shared skill\n")
+        self.assertEqual((system / "manifest.json").read_text(), "system-managed\n")
+        self.assertEqual(foreign_link.resolve(), native.resolve())
+        self.assertEqual(
+            sync.audit_symlink("omp", self.cfg, Quiet()).symlink_status,
+            sync.Status.SYNCED,
+        )
+
     def test_audit_detects_wrong_shared_link_and_removes_retired_skill(self):
         sync.create_link(self.omp / "caveman", self.master / "tdd")
         self.assertEqual(sync.audit_symlink("omp", self.cfg, Quiet()).symlink_status,
@@ -103,7 +154,7 @@ class TestPrivateSkillBoundary(unittest.TestCase):
     def test_repairs_only_shared_links_and_preserves_native_private_entries(self):
         with tempfile.TemporaryDirectory() as temporary:
             home = Path(temporary).resolve()
-            master = home / ".skills"
+            script, master = copied_sync(home)
             native = home / ".claude/skills"
             native.mkdir(parents=True)
             for name in ("shared", "new-public", "wrong"):
@@ -120,7 +171,7 @@ class TestPrivateSkillBoundary(unittest.TestCase):
             (native / "wrong").symlink_to(master / "shared")
             for _ in range(2):
                 result = subprocess.run(
-                    [sys.executable, "-B", str(Path(__file__).with_name("sync.py"))],
+                    [sys.executable, "-B", str(script)],
                     env=dict(os.environ, HOME=str(home), USERPROFILE=str(home)),
                     capture_output=True, text=True, encoding="utf-8", timeout=10, check=False,
                 )
@@ -136,14 +187,14 @@ class TestPrivateSkillBoundary(unittest.TestCase):
     def test_foreign_native_root_is_preserved_and_reported_as_failure(self):
         with tempfile.TemporaryDirectory() as temporary:
             home = Path(temporary)
-            (home / ".skills").mkdir()
+            script, _ = copied_sync(home)
             private = home / "private-pack/skills"
             private.mkdir(parents=True)
             native = home / ".config/devin/skills"
             native.parent.mkdir(parents=True)
             native.symlink_to(private)
             result = subprocess.run(
-                [sys.executable, "-B", str(Path(__file__).with_name("sync.py"))],
+                [sys.executable, "-B", str(script)],
                 env=dict(os.environ, HOME=str(home), USERPROFILE=str(home)),
                 capture_output=True, text=True, encoding="utf-8", timeout=10, check=False,
             )
@@ -154,23 +205,24 @@ class TestPrivateSkillBoundary(unittest.TestCase):
     def test_missing_link_audit_fails_without_repair_or_log(self):
         with tempfile.TemporaryDirectory() as temporary:
             home = Path(temporary)
-            skill = home / ".skills/public"
+            script, master = copied_sync(home)
+            skill = master / "public"
             skill.mkdir(parents=True)
             (skill / "SKILL.md").write_text("public definition\n")
             (home / ".claude").mkdir()
             result = subprocess.run(
-                [sys.executable, "-B", str(Path(__file__).with_name("sync.py")), "--audit"],
+                [sys.executable, "-B", str(script), "--audit"],
                 env=dict(os.environ, HOME=str(home), USERPROFILE=str(home)),
                 capture_output=True, text=True, encoding="utf-8", timeout=10, check=False,
             )
             self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertFalse((home / ".claude/skills").exists())
-            self.assertFalse((home / ".skills/sync.log").exists())
+            self.assertFalse((master / "sync.log").exists())
 
     def test_shared_vendor_links_sync_without_touching_native_private_links(self):
         with tempfile.TemporaryDirectory() as temporary:
             home = Path(temporary)
-            master = home / ".skills"
+            script, master = copied_sync(home)
             vendor = master / ".vendor/public/package"
             vendor.mkdir(parents=True)
             (vendor / "SKILL.md").write_text("public definition\n")
@@ -186,7 +238,7 @@ class TestPrivateSkillBoundary(unittest.TestCase):
                 native.mkdir(parents=True)
                 (native / "work-only").symlink_to(private)
             result = subprocess.run(
-                [sys.executable, "-B", str(Path(__file__).with_name("sync.py"))],
+                [sys.executable, "-B", str(script)],
                 env=dict(os.environ, HOME=str(home), USERPROFILE=str(home)),
                 capture_output=True, text=True, encoding="utf-8", timeout=10, check=False,
             )
@@ -200,7 +252,8 @@ class TestPrivateSkillBoundary(unittest.TestCase):
     def test_cli_does_not_recreate_retired_antigravity_links(self):
         with tempfile.TemporaryDirectory() as temporary:
             home = Path(temporary)
-            public = home / ".skills/public"
+            script, master = copied_sync(home)
+            public = master / "public"
             public.mkdir(parents=True)
             (public / "SKILL.md").write_text("public definition\n")
             retired = home / ".gemini/antigravity"
@@ -208,7 +261,7 @@ class TestPrivateSkillBoundary(unittest.TestCase):
             (home / ".copilot").mkdir()
             for _ in range(2):
                 result = subprocess.run(
-                    [sys.executable, "-B", str(Path(__file__).with_name("sync.py"))],
+                    [sys.executable, "-B", str(script)],
                     env=dict(os.environ, HOME=str(home), USERPROFILE=str(home)),
                     capture_output=True, text=True, encoding="utf-8", timeout=10, check=False,
                 )
@@ -220,8 +273,8 @@ class TestPrivateSkillBoundary(unittest.TestCase):
     def test_cli_refuses_external_definitions_before_linking_any_consumer(self):
         with tempfile.TemporaryDirectory() as temporary:
             home = Path(temporary)
-            master = home / ".skills"
-            master.mkdir()
+            script, master = copied_sync(home)
+            master.mkdir(exist_ok=True)
             private = home / "private-pack/skills/work-only"
             private.mkdir(parents=True)
             (private / "SKILL.md").write_text("private definition\n")
@@ -232,7 +285,7 @@ class TestPrivateSkillBoundary(unittest.TestCase):
             for args in ([], ["--audit"], ["--project", str(project)]):
                 with self.subTest(args=args):
                     result = subprocess.run(
-                        [sys.executable, "-B", str(Path(__file__).with_name("sync.py")), *args],
+                        [sys.executable, "-B", str(script), *args],
                         env=dict(os.environ, HOME=str(home), USERPROFILE=str(home)),
                         capture_output=True, text=True, encoding="utf-8", timeout=10, check=False,
                     )

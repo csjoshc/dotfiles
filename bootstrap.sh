@@ -1,14 +1,12 @@
 #!/usr/bin/env bash
 # Idempotent Mac bootstrap. Phases, in order, each owning one layer:
 #   1 base    brew, iTerm2, zsh, git, nvim, links to the global agent memory file
-#   2 skills  clone ~/.skills if missing, update clean checkouts               (skills repo)
+#   2 skills  use the shared skills/ directory in this repository
 #   3 packs   install every registered pack, in NN order                     (private repos)
 #   4 sync    skill links and MCP definitions; native bindings are agent-reconciled
-# Usage: [SKILLS_REPO=<url>|""] ./bootstrap.sh [--dry-run] [--add-pack <dir> [--order NN]]
+# Usage: ./bootstrap.sh [--dry-run] [--add-pack <dir> [--order NN]]
 #          [--agent-hooks] [--git-hooks] [--no-sync] [--wezterm]
 #        ./bootstrap.sh --secrets | --status | --fix-links | --remove-pack <name>   (these run alone and exit)
-#   SKILLS_REPO    where ~/.skills is cloned from when missing (default: the public skills repo);
-#                  set it to an empty string to skip cloning and updating.
 #   --add-pack     register a pack (a folder laid out as in lib/packs.sh), then run as usual.
 #                  --order NN (two digits, default 50) sets install order and file-name order.
 #   --remove-pack  unregister a pack and remove the links it made; its folder is left alone.
@@ -16,7 +14,7 @@
 #   --agent-hooks  also wire wezterm-notify into Claude Code's hooks (edits ~/.claude/settings.json,
 #                  keeping a backup); needed for the agent status colors and notifications.
 #   --wezterm      also install WezTerm nightly (iTerm2 is the default terminal).
-#   --git-hooks    run `pre-commit install` in this repo and ~/.skills, so the gitleaks hook runs on
+#   --git-hooks    run `pre-commit install` in this repo, so the gitleaks hook runs on
 #                  commit (writes .git/hooks/pre-commit; opt-in, like the other hooks).
 #   --secrets      only set up ~/.config/secrets/{work,personal}.env from templates plus pack
 #                  overlays (no brew, no links): creates missing files, appends names they lack,
@@ -107,9 +105,11 @@ base_status() {
   local i src dst ok=0 bad=0 dirty
   for (( i = 0; i < ${#BASE_LINKS[@]}; i += 2 )); do
     src=$(abs_src "${BASE_LINKS[i]}") dst=${BASE_LINKS[i + 1]}
-    if [[ -L $dst && $(readlink "$dst") == "$src" && -e $dst ]]; then ok=$((ok + 1)); continue; fi
+    if [[ -L $dst ]] && link_target_matches "$dst" "$src" && [[ -e $dst ]]; then
+      ok=$((ok + 1)); continue
+    fi
     bad=$((bad + 1))
-    if [[ -L $dst && $(readlink "$dst") == "$src" ]]; then echo "BROKEN   $dst -> $src (source missing)"
+    if [[ -L $dst ]] && link_target_matches "$dst" "$src"; then echo "BROKEN   $dst -> $src (source missing)"
     elif [[ -L $dst ]]; then echo "WRONG    $dst -> $(readlink "$dst") (want $src)"
     elif [[ -e $dst ]]; then echo "REPLACED $dst is a real file, not a link to $src"
     else echo "MISSING  $dst (want a link to $src)"; fi
@@ -178,15 +178,16 @@ fix_links() {
   local i src dst ok=0 skip=0
   for (( i = 0; i < ${#BASE_LINKS[@]}; i += 2 )); do
     src=$(abs_src "${BASE_LINKS[i]}") dst=${BASE_LINKS[i + 1]}
-    if [[ -L $dst && $(readlink "$dst") == "$src" && -e $dst ]]; then ok=$((ok + 1)); continue; fi
+    if [[ -L $dst ]] && link_target_matches "$dst" "$src"; then
+      link_to "$src" "$dst" backup
+      ok=$((ok + 1)); continue
+    fi
     if [[ -e $dst || -L $dst ]]; then
       echo "SKIP     $dst exists and is not a link to $src; fix it by hand"
       skip=$((skip + 1))
       continue
     fi
-    run mkdir -p "$(dirname "$dst")"
-    echo "link     $dst -> $src"
-    run ln -s "$src" "$dst"
+    link_to "$src" "$dst" backup
     ok=$((ok + 1))
   done
   echo "base links ok=$ok skip=$skip"
@@ -338,7 +339,7 @@ fi
 git_hooks() {
   local d
   command -v pre-commit >/dev/null || { echo "git-hooks: pre-commit not installed (brew bundle adds it)"; return; }
-  for d in "$REPO" "$HOME/.skills"; do
+  for d in "$REPO"; do
     # -e, not -d: in a git worktree .git is a file pointing at the main repo.
     [[ -f $d/.pre-commit-config.yaml && -e $d/.git ]] || continue
     echo "hook     pre-commit install in $d"
@@ -350,42 +351,10 @@ git_hooks() {
 # opencode: the plugin is linked above, but the shared service loads plugins once at start.
 if command -v opencode >/dev/null; then
   echo "opencode: restart the service from a fresh shell to load the plugin: opencode service restart"
-  echo "opencode: MCP consumers load only named variables via ~/.skills/shared/credential_exec.py; do not source credential files into the global shell"
+  echo "opencode: MCP consumers load only named variables via $REPO/skills/shared/credential_exec.py; do not source credential files into the global shell"
 else
   echo "opencode: not installed (brew install opencode-v2); the plugin link is ready for when it is"
 fi
-
-# Phase 2, skills: clone or fast-forward before packs add links and sync reads the scripts.
-# Never stash, reset, merge, or rebase local work. An empty SKILLS_REPO skips Git operations.
-SKILLS_REPO="${SKILLS_REPO-https://github.com/csjoshc/skills.git}"
-skills_setup() {
-  local dir=$HOME/.skills top dirty
-  [[ -n $SKILLS_REPO ]] || return 0
-  if [[ ! -e $dir && ! -L $dir ]]; then
-    if ! run git clone "$SKILLS_REPO" "$dir"; then
-      echo "WARN     skills: clone failed; retry with SKILLS_REPO=<url> ./bootstrap.sh"
-      INCOMPLETE=1
-    fi
-    return 0
-  fi
-  top=$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null) || top=""
-  if [[ -z $top || $top != "$(cd "$dir" 2>/dev/null && pwd -P)" ]]; then
-    echo "WARN     skills: $dir is not a Git checkout; update skipped (folder preserved)"
-    INCOMPLETE=1
-  elif ! dirty=$(git -C "$dir" status --porcelain --untracked-files=all); then
-    echo "WARN     skills: could not check local changes in $dir; update skipped"
-    INCOMPLETE=1
-  elif [[ -n $dirty ]]; then
-    echo "WARN     skills: $dir has local changes; update skipped (edits preserved)"
-  elif ! git -C "$dir" symbolic-ref -q HEAD >/dev/null || ! git -C "$dir" rev-parse --verify '@{upstream}' >/dev/null 2>&1; then
-    echo "WARN     skills: $dir needs a branch with an upstream; update skipped"
-    INCOMPLETE=1
-  elif ! run git -C "$dir" pull --ff-only --no-rebase; then
-    echo "WARN     skills: fast-forward update failed; checkout preserved, resolve it and re-run"
-    INCOMPLETE=1
-  fi
-}
-skills_setup
 
 # Phase 3, packs: register (once) and install every pack, in NN order.
 [[ -z $ADD_PACK ]] || pack_add "$ADD_PACK" "${ADD_ORDER:-$PACK_DEFAULT_ORDER}"
@@ -396,12 +365,11 @@ vscode_setup
 # Phase 4, sync: update skill links and prepare definitions without rewriting native MCP bindings.
 # It runs after packs; consumer-specific reconciliation preserves scoped readers and permissions.
 agent_sync() {
-  local sync=$HOME/.skills/sync master=$HOME/.secrets/mcp.json template
+  local sync=$REPO/skills/sync master=$HOME/.secrets/mcp.json template
   (( SYNC )) || { echo "sync: skipped (--no-sync)"; return; }
   if [[ ! -f $sync/sync.py ]]; then
     echo "sync: $sync/sync.py not found; skills not linked into the agents"
-    # An explicitly empty SKILLS_REPO allows a base-only setup with no skills checkout.
-    if [[ -n $SKILLS_REPO ]] && { (( ! DRY )) || [[ -e $HOME/.skills ]]; }; then INCOMPLETE=1; fi
+    INCOMPLETE=1
     return
   fi
   echo "== agent-sync: skills into each agent"

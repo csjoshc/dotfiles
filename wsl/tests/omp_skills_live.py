@@ -14,7 +14,7 @@ class OmpSkills(unittest.TestCase):
     def test_rpc_discovers_linked_master_skills_and_honors_explicit_disable(self):
         binary = shutil.which('omp')
         self.assertIsNotNone(binary, 'use the configured WSL zsh environment')
-        store = Path.home() / '.skills'
+        store = Path(__file__).resolve().parents[2] / 'skills'
         skills = [path for path in store.iterdir() if not path.name.startswith('.') and
                   (path / 'SKILL.md').is_file()]
         self.assertTrue(skills, 'install the configured WSL master skills first')

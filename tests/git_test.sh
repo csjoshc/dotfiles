@@ -20,18 +20,19 @@ printf '#!/bin/sh\nexit 0\n' >"$tmp/bin/gh"
 # Bootstrap installs VS Code extensions through whatever `code` is on PATH.
 printf '#!/bin/sh\nexit 0\n' >"$tmp/bin/code"
 chmod +x "$tmp/bin/brew" "$tmp/bin/gh" "$tmp/bin/code"
+python_bin=$(command -v python3.12 || command -v python3)
+ln -s "$python_bin" "$tmp/bin/python3"
 cat >"$tmp/bin/omp" <<'OMP'
 #!/bin/sh
 [[ $1 == --version ]] && { echo 'omp/18.12.2'; exit 0; }
 exit 0
 OMP
 chmod +x "$tmp/bin/omp"
-# SKILLS_REPO is empty so the tests never touch the network.
 seed_home() {
   mkdir -p "$1/.local/bin"
   [[ -e $1/AGENTS.md ]] || : >"$1/AGENTS.md"
 }
-run() { seed_home "$1"; HOME=$1 PATH=$tmp/bin:$PATH SKILLS_REPO= "$boot" "${@:2}" 2>&1; }
+run() { seed_home "$1"; HOME=$1 PATH=$tmp/bin:$PATH "$boot" "${@:2}" 2>&1; }
 cfg() { HOME=$1 git config --global --includes "${@:2}"; } # cfg <home> <args>
 before=$(shasum "$tracked")
 
@@ -97,18 +98,18 @@ check "the foreign target is untouched" "$([[ ! -s $tmp/elsewhere ]]; echo $?)"
 # 9. --git-hooks runs pre-commit install in the repos that have a config, and only with the flag.
 printf '#!/bin/sh\necho "$PWD" >> "$HOOKLOG"\n' >"$tmp/bin/pre-commit"; chmod +x "$tmp/bin/pre-commit"
 export HOOKLOG=$tmp/hooklog
-h=$tmp/hooks; mkdir -p "$h/.skills"; git init -q "$h/.skills"; cp "$repo/.pre-commit-config.yaml" "$h/.skills/"
+h=$tmp/hooks
 run "$h" >/dev/null
 check "no hooks are installed without the flag" "$([[ ! -s $HOOKLOG ]]; echo $?)"
 out=$(run "$h" --dry-run --git-hooks)
 check "dry run installs nothing" "$([[ ! -s $HOOKLOG ]]; echo $?)"
 run "$h" --git-hooks >/dev/null
-check "the flag installs in this repo and ~/.skills" "$([[ $(sort "$HOOKLOG" | tr '\n' ' ') == "$h/.skills $repo " || $(sort "$HOOKLOG" | tr '\n' ' ') == "$repo $h/.skills " ]]; echo $?)"
+check "the flag installs hooks in the one repo" "$([[ $(cat "$HOOKLOG") == "$repo" ]]; echo $?)"
 
 # 10. The global ignore file keeps local planning dirs out of every repo, with no per-repo edit.
 h=$tmp/ignore; mkdir -p "$h/.config/git"; printf 'old\n' >"$h/.config/git/ignore"
 run "$h" >/dev/null
-check "~/.config/git/ignore links to the tracked file" "$([[ $(readlink "$h/.config/git/ignore") == "$repo/git/ignore" ]]; echo $?)"
+check "~/.config/git/ignore links to the tracked file" "$([[ $h/.config/git/ignore -ef $repo/git/ignore ]]; echo $?)"
 check "the old ignore file is backed up" "$(ls "$h"/.config/git/ignore.pre-bootstrap.* >/dev/null 2>&1; echo $?)"
 r=$h/proj; git init -q "$r"
 for p in .plan/PRD.md .tickets/01-a.md .handoff/plan-x.md sub/.claude/settings.local.json .memory.md sub/dir/.memory.md .agent-local/memory.md sub/.agent-local/x .agent-local/plan/x .agent-local/tickets/x .agent-local/handoff/x; do
