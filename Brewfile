@@ -23,8 +23,6 @@ brew "gitleaks"
 brew "ruff"
 brew "shellcheck"
 brew "starship"
-brew "zsh-autosuggestions"
-brew "zsh-syntax-highlighting"
 # Browser automation for agents, a CLI; replaces the chrome-devtools and playwright MCP servers.
 brew "agent-browser"
 

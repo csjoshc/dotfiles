@@ -321,6 +321,41 @@ if ! run brew bundle --no-upgrade --file="$REPO/Brewfile"; then
   echo "brew bundle: failed; resolve missing packages or existing app conflicts shown above."
   INCOMPLETE=1
 fi
+
+install_zsh_plugin() {
+  local name=$1 version=$2 url=$3 sha256=$4 entry=$5 root="$HOME/.local/share/dotfiles/zsh-plugins"
+  local target="$root/$name/$version" tmp archive
+  [[ -f $target/$entry ]] && return 0
+  if (( DRY )); then echo "[dry-run] install $name $version to $target"; return 0; fi
+  mkdir -p "$root/$name"
+  tmp=$(mktemp -d "$root/$name/.install.XXXXXX")
+  archive="$tmp/source.tar.gz"
+  if ! curl -fsSL "$url" -o "$archive" \
+    || ! printf '%s  %s\n' "$sha256" "$archive" | shasum -a 256 -c - >/dev/null \
+    || ! tar -xzf "$archive" -C "$tmp"; then
+    echo "zsh plugin install failed: $name $version"
+    rm -rf "$tmp"
+    INCOMPLETE=1
+    return 0
+  fi
+  if [[ ! -f $tmp/$name-$version/$entry ]]; then
+    echo "zsh plugin archive has unexpected contents: $name $version"
+    rm -rf "$tmp"
+    INCOMPLETE=1
+    return 0
+  fi
+  mv "$tmp/$name-$version" "$target"
+  rm -rf "$tmp"
+}
+
+# These plugins are source-only Homebrew formulae without bottles for this macOS release.
+install_zsh_plugin zsh-autosuggestions 0.7.1 \
+  https://github.com/zsh-users/zsh-autosuggestions/archive/refs/tags/v0.7.1.tar.gz \
+  0df7affff21cd87ed298e6a3970ed08a1dd66a6efa676454ee5b091ad503badf zsh-autosuggestions.zsh
+install_zsh_plugin zsh-syntax-highlighting 0.8.0 \
+  https://github.com/zsh-users/zsh-syntax-highlighting/archive/refs/tags/0.8.0.tar.gz \
+  5981c19ebaab027e356fe1ee5284f7a021b89d4405cc53dc84b476c3aee9cc32 zsh-syntax-highlighting.zsh
+
 if (( WEZTERM )); then
   if [[ -d /Applications/WezTerm.app ]]; then echo "ok       WezTerm installed"; else run brew install --cask wezterm@nightly; fi
 fi

@@ -21,6 +21,7 @@ Mac unless a line says Windows.
   - `uv` from Homebrew only. A copy from uv's own installer in `~/.local/bin` shadows it and goes stale.
   - OMP `18.12.2` at `~/.local/bin/omp`, from `https://raw.githubusercontent.com/can1357/oh-my-pi/main/scripts/install.sh --binary --ref v18.12.2`. Newer builds changed the profile format.
   - `fzf` 0.48+ (zshrc uses `fzf --zsh`).
+- zsh autosuggestions `0.7.1` and syntax highlighting `0.8.0`, downloaded with SHA-256 verification by `bootstrap.sh` to `~/.local/share/dotfiles/zsh-plugins/`.
 - Optional reference-workstation CLI tools, not in the Brewfile: install the Homebrew formulae with `brew install actionlint git-filter-repo semgrep trivy grype syft kubernetes-cli helm kind ollama ffmpeg node@20`.
 - Rust is installed separately with rustup from https://rustup.rs; select the toolchain required by the machine.
 
