@@ -187,6 +187,11 @@ Seeding a vault:
 3. Open the vault once. Settings > Appearance: install theme `AnuPpuccin` and pick it. Settings > Community plugins: Obsidian installs every id in `community-plugins.json` when asked; `obsidian-excalidraw-plugin` is per vault and not listed.
 4. In `plugins/obsidian-git/data.json`, leave auto-sync off in a vault that already has files, and `disablePush: true` until the vault has a remote.
 
+Register and seed a Mac vault with `./bootstrap.sh --add-vault <vault-path>`.
+It fills missing settings and preserves differing files; `--update` explicitly refreshes shared settings.
+Use `--capture-vault <vault-path>` to copy reviewed vault changes back into `obsidian/`, and `--remove-vault <vault-path>` to unregister without deleting the vault.
+`./bootstrap.sh --status` reports registered vault drift and missing shared settings.
+
 Rules:
 
 - Files are copied, not linked: a vault must hold real files to work on mobile.

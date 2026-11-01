@@ -7,7 +7,9 @@ Mac setup: iTerm2 by default (WezTerm behind `--wezterm`), zsh, starship, a smal
 Node versions come from mise; choose a default with `mise use --global --pin node@<version>`, or run `mise install` in a project that declares its versions.
 The shell also reads `.nvmrc` and `.node-version` through mise, without loading nvm; Python environments stay with uv.
 
-Obsidian vaults are seeded by the shared engine in `lib/vaults.sh`, called from `bootstrap.sh` on Mac and `bootstrap.ps1` on Windows; the machine requirements are in `BOM.md`.
+Obsidian vaults are seeded by the shared engine in `lib/vaults.sh`.
+On Mac, use `./bootstrap.sh --add-vault <vault-path>`; on Windows, `bootstrap.ps1 -AddVault` forwards through WSL.
+Both preserve differing files unless the explicit update option is set; see `BOM.md` for capture and removal steps.
 
 The Brewfile installs iTerm2, Obsidian, VS Code and OpenCode.
 Bootstrap passes `--no-upgrade` to avoid requested upgrades; Homebrew may still upgrade dependencies needed for an installation.

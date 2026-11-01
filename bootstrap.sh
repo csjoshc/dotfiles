@@ -6,10 +6,16 @@
 #   4 sync    skill links and MCP definitions; native bindings are agent-reconciled
 # Usage: ./bootstrap.sh [--dry-run] [--add-pack <dir> [--order NN]]
 #          [--agent-hooks] [--git-hooks] [--no-sync] [--wezterm]
-#        ./bootstrap.sh --secrets | --status | --fix-links | --remove-pack <name>   (these run alone and exit)
+#        ./bootstrap.sh --secrets | --status | --fix-links | --remove-pack <name>
+#          | --add-vault <dir> [--update] | --capture-vault <dir> | --remove-vault <dir>
+#          (these run alone and exit)
 #   --add-pack     register a pack (a folder laid out as in lib/packs.sh), then run as usual.
 #                  --order NN (two digits, default 50) sets install order and file-name order.
 #   --remove-pack  unregister a pack and remove the links it made; its folder is left alone.
+#   --add-vault    seed a vault from obsidian/ and register it; existing settings are kept.
+#   --update       with --add-vault, refresh differing shared settings in that vault.
+#   --capture-vault copy vault changes back into obsidian/; review the diff before committing.
+#   --remove-vault unregister a vault; its files are left alone.
 #   --no-sync      skip phase 4.
 #   --agent-hooks  also wire wezterm-notify into Claude Code's hooks (edits ~/.claude/settings.json,
 #                  keeping a backup); needed for the agent status colors and notifications.
@@ -41,7 +47,11 @@ INCOMPLETE=0
 ADD_PACK=""
 ADD_ORDER=""
 REMOVE_PACK=""
-usage="use --dry-run, --add-pack <dir> [--order NN], --remove-pack <name>, --status, --fix-links, --secrets, --no-sync, --agent-hooks, --wezterm and/or --git-hooks"
+ADD_VAULT=""
+CAPTURE_VAULT=""
+REMOVE_VAULT=""
+UPDATE=0
+usage="use --dry-run, --add-pack <dir> [--order NN], --remove-pack <name>, --add-vault <dir> [--update], --capture-vault <dir>, --remove-vault <dir>, --status, --fix-links, --secrets, --no-sync, --agent-hooks, --wezterm and/or --git-hooks"
 while (( $# )); do
   case $1 in
     --dry-run) DRY=1 ;;
@@ -55,17 +65,34 @@ while (( $# )); do
     --add-pack) [[ $# -ge 2 ]] || { echo "--add-pack needs a folder"; exit 2; }; ADD_PACK=$2; shift ;;
     --order) [[ $# -ge 2 ]] || { echo "--order needs two digits"; exit 2; }; ADD_ORDER=$2; shift ;;
     --remove-pack) [[ $# -ge 2 ]] || { echo "--remove-pack needs a name"; exit 2; }; REMOVE_PACK=$2; shift ;;
+    --add-vault) [[ $# -ge 2 ]] || { echo "--add-vault needs a folder"; exit 2; }; ADD_VAULT=$2; shift ;;
+    --capture-vault) [[ $# -ge 2 ]] || { echo "--capture-vault needs a folder"; exit 2; }; CAPTURE_VAULT=$2; shift ;;
+    --remove-vault) [[ $# -ge 2 ]] || { echo "--remove-vault needs a folder"; exit 2; }; REMOVE_VAULT=$2; shift ;;
+    --update) UPDATE=1 ;;
     *) echo "unknown option: $1 ($usage)"; exit 2 ;;
   esac
   shift
 done
 [[ -z $ADD_ORDER || -n $ADD_PACK ]] || { echo "--order only goes with --add-pack"; exit 2; }
+[[ $UPDATE -eq 0 || -n $ADD_VAULT ]] || { echo "--update only goes with --add-vault"; exit 2; }
+vault_actions=0
+[[ -z $ADD_VAULT ]] || vault_actions=$((vault_actions + 1))
+[[ -z $CAPTURE_VAULT ]] || vault_actions=$((vault_actions + 1))
+[[ -z $REMOVE_VAULT ]] || vault_actions=$((vault_actions + 1))
+(( vault_actions <= 1 )) || { echo "choose one vault action"; exit 2; }
+if (( vault_actions )); then
+  [[ -z $ADD_PACK && -z $REMOVE_PACK && -z $ADD_ORDER && $SYNC -eq 1 ]] &&
+    (( ! STATUS && ! FIXLINKS && ! SECRETS && ! HOOKS && ! GITHOOKS && ! WEZTERM )) || {
+    echo "vault actions run alone (with --dry-run and optional --update)"; exit 2;
+  }
+fi
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 STAMP="$(date +%Y%m%d-%H%M%S)"
 . "$REPO/lib/common.sh"
 . "$REPO/lib/secrets.sh"
 . "$REPO/lib/packs.sh"
+. "$REPO/lib/vaults.sh"
 . "$REPO/lib/vscode.sh"
 
 
@@ -256,6 +283,10 @@ if (( STATUS )); then
   brew_shadow_status || rc=1
   wezterm_build_status || rc=1
   packs_status
+  vault_status=$(vaults_status)
+  printf '%s\n' "$vault_status"
+  if [[ $vault_status =~ (^|$'\n')DRIFT[[:space:]] ||
+        $vault_status =~ missing=[1-9] || $vault_status =~ [[:space:]]MISSING[[:space:]] ]]; then rc=1; fi
   secrets_hint
   exit $rc
 fi
@@ -265,6 +296,13 @@ if (( FIXLINKS )); then
   git_global_setup
   exit $rc
 fi
+if [[ -n $ADD_VAULT ]]; then
+  command -v git >/dev/null && command -v jq >/dev/null || { echo 'vault: git and jq are required' >&2; exit 1; }
+  if (( UPDATE )); then vault_add "$ADD_VAULT" update; else vault_add "$ADD_VAULT"; fi
+  exit
+fi
+if [[ -n $CAPTURE_VAULT ]]; then vault_capture "$CAPTURE_VAULT"; exit; fi
+if [[ -n $REMOVE_VAULT ]]; then vault_remove "$REMOVE_VAULT"; exit; fi
 [[ -z $REMOVE_PACK ]] || { pack_remove "$REMOVE_PACK"; exit 0; }
 if (( SECRETS )); then
   secrets_setup
