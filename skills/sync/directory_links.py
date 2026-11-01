@@ -23,14 +23,18 @@ def remove_link(path):
 
 def create_link(link, target):
     """Stage a replacement before removing an old link; preserve physical entries."""
-    link, target = Path(link), Path(target).absolute()
+    link, target = Path(link), Path(target).resolve()
     if link.exists() and not is_link(link):
         raise FileExistsError(f"Local entry preserved: {link}")
     link.parent.mkdir(parents=True, exist_ok=True)
     staged = link.with_name(f".{link.name}.sync-{uuid.uuid4().hex}")
     try:
         try:
-            os.symlink(target, staged, target_is_directory=True)
+            try:
+                symlink_target = os.path.relpath(target, link.parent.resolve())
+            except ValueError:
+                symlink_target = str(target)
+            os.symlink(symlink_target, staged, target_is_directory=True)
         except OSError as exc:
             if os.name != "nt" or getattr(exc, "winerror", None) != 1314:
                 raise

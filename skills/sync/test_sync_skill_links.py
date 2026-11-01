@@ -78,6 +78,7 @@ class TestOmpSkillLink(unittest.TestCase):
         self.assertEqual((self.omp / "tdd" / "SKILL.md").read_bytes(), before)
         self.assertEqual(local.read_bytes(), local_before)
         self.assertTrue((self.omp / "caveman").is_symlink())
+        self.assertFalse(Path(os.readlink(self.omp / "caveman")).is_absolute())
         self.assertEqual((self.omp / "caveman").resolve(), (self.master / "caveman").resolve())
         self.assertEqual(sync.audit_symlink("omp", self.cfg, Quiet()).symlink_status,
                          sync.Status.SYNCED)
@@ -151,6 +152,23 @@ class TestOmpSkillLink(unittest.TestCase):
 
 
 class TestPrivateSkillBoundary(unittest.TestCase):
+    def test_project_skills_link_is_relative_to_the_repo_tree(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            home = Path(temporary).resolve()
+            script, master = copied_sync(home)
+            project = home / "project"
+            project.mkdir()
+            result = subprocess.run(
+                [sys.executable, "-B", str(script), "--project", str(project)],
+                env=dict(os.environ, HOME=str(home), USERPROFILE=str(home)),
+                capture_output=True, text=True, encoding="utf-8", timeout=10, check=False,
+            )
+            link = project / ".skills"
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertTrue(link.is_symlink())
+            self.assertFalse(Path(os.readlink(link)).is_absolute())
+            self.assertEqual(link.resolve(), master.resolve())
+
     def test_repairs_only_shared_links_and_preserves_native_private_entries(self):
         with tempfile.TemporaryDirectory() as temporary:
             home = Path(temporary).resolve()
@@ -203,6 +221,7 @@ class TestPrivateSkillBoundary(unittest.TestCase):
             self.assertIn("foreign skills root", result.stdout)
 
     def test_missing_link_audit_fails_without_repair_or_log(self):
+        # red-first: exempt audit stays read-only while the shared store moves.
         with tempfile.TemporaryDirectory() as temporary:
             home = Path(temporary)
             script, master = copied_sync(home)
