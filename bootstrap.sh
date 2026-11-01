@@ -19,8 +19,8 @@
 #   --secrets      only set up ~/.config/secrets/{work,personal}.env from templates plus pack
 #                  overlays (no brew, no links): creates missing files, appends names they lack,
 #                  fixes loose modes, reports set/empty names.
-#   --fix-links    recreate missing base links and migrate links from ~/bootstrap; a real file
-#                  or foreign link at a destination is reported, never moved aside or replaced
+#   --fix-links    repair base links, migrate the legacy gh guard and managed git config; real
+#                  files and foreign links are reported, never moved aside or replaced
 #                  (the full run owns backing those up, and --status names them first).
 #   --status       show base link health, WezTerm config shadows and build, Brewfile commands
 #                  shadowed by another install on PATH, uncommitted edits, the layers and the
@@ -190,7 +190,63 @@ fix_links() {
     ok=$((ok + 1))
   done
   echo "base links ok=$ok skip=$skip"
+  migrate_legacy_gh_guard
   (( skip == 0 ))
+}
+
+migrate_legacy_gh_guard() {
+  local src=$REPO/git/gh-guard.sh dst=$HOME/.local/bin/gh
+  if [[ -L $dst && $dst -ef $HOME/bootstrap/git/gh-guard.sh ]]; then
+    link_to "$src" "$dst" backup
+  fi
+}
+
+# ~/.gitconfig stays a real local file; only its managed block is regenerated and backed up.
+git_global_block() {
+  local gh key=$HOME/.ssh/id_ed25519.pub url
+  gh=$(type -ap gh | while IFS= read -r candidate; do
+    [[ $candidate -ef "$REPO/git/gh-guard.sh" || $candidate -ef "$HOME/bootstrap/git/gh-guard.sh" ]] && continue
+    printf '%s\n' "$candidate"
+    break
+  done)
+  echo "# bootstrap: begin (managed block, rewritten on each run; put your own settings below it)"
+  if [[ -f $key ]]; then
+    printf '[gpg]\n\tformat = ssh\n[gpg "ssh"]\n\tallowedSignersFile = ~/.ssh/allowed_signers\n'
+    printf '[commit]\n\tgpgsign = true\n[user]\n\tsigningkey = %s\n' "$key"
+  fi
+  printf '[include]\n\tpath = %s/git/gitconfig\n' "$REPO"
+  if [[ -n $gh ]]; then
+    # Absolute path: GUI apps start git with a minimal PATH that lacks Homebrew.
+    for url in https://github.com https://gist.github.com; do
+      printf '[credential "%s"]\n\thelper =\n\thelper = !%s auth git-credential\n' "$url" "$gh"
+    done
+  fi
+  echo "# bootstrap: end"
+}
+
+git_global_setup() {
+  local dst=$HOME/.gitconfig new rest
+  # Legacy and current tracked-file links must become a real file before machine settings are added.
+  if [[ -L $dst && ( $dst -ef "$REPO/git/gitconfig" || $dst -ef "$HOME/bootstrap/git/gitconfig" ) ]]; then
+    echo "unlink   $dst (was a link into this repo)"
+    run rm "$dst"
+  elif [[ -L $dst ]]; then
+    echo "SKIP     $dst is a link to somewhere else; writing through it is not safe, fix it by hand"
+    return
+  fi
+  rest=""
+  [[ -f $dst && ! -L $dst ]] && rest=$(sed '/^# bootstrap: begin/,/^# bootstrap: end/d' "$dst")
+  new=$(git_global_block; if [[ -n $rest ]]; then printf '%s\n' "$rest"; fi)
+  if [[ -f $dst && ! -L $dst && "$new" == "$(cat "$dst")" ]]; then
+    echo "ok       $dst"
+    return
+  fi
+  if [[ -f $dst && ! -L $dst ]]; then
+    echo "backup   $dst -> $dst.pre-bootstrap.$STAMP"
+    run cp "$dst" "$dst.pre-bootstrap.$STAMP"
+  fi
+  echo "write    $dst (managed block)"
+  (( DRY )) || printf '%s\n' "$new" > "$dst"
 }
 
 # Modes that run alone, before anything touches the machine.
@@ -204,8 +260,10 @@ if (( STATUS )); then
   exit $rc
 fi
 if (( FIXLINKS )); then
-  fix_links
-  exit $?
+  rc=0
+  fix_links || rc=$?
+  git_global_setup
+  exit $rc
 fi
 [[ -z $REMOVE_PACK ]] || { pack_remove "$REMOVE_PACK"; exit 0; }
 if (( SECRETS )); then
@@ -254,57 +312,7 @@ fi
 # Only when WezTerm is opted in: the tab bar layout depends on this build (see wezterm_build_status).
 (( WEZTERM )) && { wezterm_build_status || true; }
 
-# ~/.gitconfig stays a real local file: `git config --global` (gh, git lfs, you) would write
-# straight through a symlink into this repo. It gets one managed block that includes
-# git/gitconfig and holds what depends on this machine: the gh path, and SSH signing only when
-# the key exists, since gpgsign=true with no key makes every commit fail.
-git_global_block() {
-  local gh key=$HOME/.ssh/id_ed25519.pub url
-  gh=$(type -ap gh | while IFS= read -r candidate; do
-    [[ $candidate -ef "$REPO/git/gh-guard.sh" ]] && continue
-    printf '%s\n' "$candidate"
-    break
-  done)
-  echo "# bootstrap: begin (managed block, rewritten on each run; put your own settings below it)"
-  if [[ -f $key ]]; then
-    printf '[gpg]\n\tformat = ssh\n[gpg "ssh"]\n\tallowedSignersFile = ~/.ssh/allowed_signers\n'
-    printf '[commit]\n\tgpgsign = true\n[user]\n\tsigningkey = %s\n' "$key"
-  fi
-  printf '[include]\n\tpath = %s/git/gitconfig\n' "$REPO"
-  if [[ -n $gh ]]; then
-    # Absolute path: GUI apps start git with a minimal PATH that lacks Homebrew.
-    for url in https://github.com https://gist.github.com; do
-      printf '[credential "%s"]\n\thelper =\n\thelper = !%s auth git-credential\n' "$url" "$gh"
-    done
-  fi
-  echo "# bootstrap: end"
-}
-
-git_global_setup() {
-  local dst=$HOME/.gitconfig new rest
-  # The old layout linked this repo's file as ~/.gitconfig; drop that link, keep nothing from it.
-  if [[ -L $dst && "$(readlink "$dst")" == "$REPO/git/gitconfig" ]]; then
-    echo "unlink   $dst (was a link into this repo)"
-    run rm "$dst"
-  elif [[ -L $dst ]]; then
-    echo "SKIP     $dst is a link to somewhere else; writing through it is not safe, fix it by hand"
-    return
-  fi
-  rest=""
-  [[ -f $dst && ! -L $dst ]] && rest=$(sed '/^# bootstrap: begin/,/^# bootstrap: end/d' "$dst")
-  new=$(git_global_block; if [[ -n $rest ]]; then printf '%s\n' "$rest"; fi)
-  if [[ -f $dst && ! -L $dst && "$new" == "$(cat "$dst")" ]]; then
-    echo "ok       $dst"
-    return
-  fi
-  if [[ -f $dst && ! -L $dst ]]; then
-    echo "backup   $dst -> $dst.pre-bootstrap.$STAMP"
-    run cp "$dst" "$dst.pre-bootstrap.$STAMP"
-  fi
-  echo "write    $dst (managed block)"
-  (( DRY )) || printf '%s\n' "$new" > "$dst"
-}
-
+migrate_legacy_gh_guard
 git_global_setup
 # Without the local file commits have no author; the tracked config holds no identity.
 [[ -e $HOME/.gitconfig.local ]] || echo "git: no ~/.gitconfig.local; copy git/gitconfig.local.example there and set your name and email"

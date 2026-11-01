@@ -50,7 +50,7 @@ Antigravity is retired; do not install it or create its profiles.
 
 Source in this repo, destination on the machine. A destination that exists and is not this link: ask, then move it aside as `*.pre-bootstrap.<stamp>`.
 The links point into the primary checkout, `~/dotfiles`, so whatever branch it has checked out is the live config; keep it on `main` and work on branches in `.worktrees/<slug>/` (gitignored). Never run `bootstrap.sh` or `bootstrap.ps1` for real from a worktree: they would relink config into the worktree.
-Link targets are relative to each destination where the platform supports it; the old checkout path has no compatibility alias.
+Link targets are relative to each destination where the platform supports it. No old-checkout alias is created; `bootstrap.sh --fix-links` migrates existing managed links from `~/bootstrap`.
 
 | Source | Destination | Created by |
 |---|---|---|

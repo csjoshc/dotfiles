@@ -165,6 +165,14 @@ Clone and update `~/dotfiles` through its normal Git workflow; bootstrap does no
 
 Existing files are moved to `*.pre-bootstrap.<timestamp>`, never deleted. The Brewfile only adds.
 
+## Unified checkout cutover
+
+After the unified repository is merged and pulled into `~/dotfiles`, run `~/dotfiles/bootstrap.sh --fix-links` to repoint managed links from `~/bootstrap`, migrate an existing `~/.local/bin/gh` guard link, and refresh the managed block in `~/.gitconfig`.
+The Git config update backs up the file first and preserves settings outside its marked block.
+Then run `python3 ~/dotfiles/skills/sync/sync.py` to repoint harness skill links and `python3 ~/dotfiles/skills/sync/sync.py --audit` to verify them.
+Keep the old checkout until both commands complete cleanly and any old worktrees are archived or closed.
+The `~/bootstrap` and `~/.skills` recognition in the repair code is transitional; remove it only after every machine using this config has passed the same checks.
+
 ## What is tracked vs. local
 
 | Tracked here (generic) | Local only (never in this repo) |

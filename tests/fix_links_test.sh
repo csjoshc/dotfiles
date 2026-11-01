@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests for bootstrap.sh --fix-links: only missing base links are created; a real file or a
+# Tests for bootstrap.sh --fix-links: missing and legacy links are repaired; a real file or a
 # foreign link at a destination is reported and left alone. Runs a committed copy of this repo,
 # so the dirty check does not depend on your working tree, against throwaway homes with a no-op
 # brew. Nothing real is touched.
@@ -102,14 +102,30 @@ check "the summary counts both skips" "$(grep -q "^base links ok=$((n - 2)) skip
 # 7. Links into the retired bootstrap checkout are recognized as managed during cutover.
 h_old=$(mktemp -d "$tmp/legacy.XXXX")
 seed_home "$h_old"
-mkdir -p "$h_old/bootstrap/zsh"
+mkdir -p "$h_old/bootstrap/zsh" "$h_old/bootstrap/git"
 cp "$copy/zsh/zshrc" "$h_old/bootstrap/zsh/zshrc"
+cp "$copy/git/gh-guard.sh" "$h_old/bootstrap/git/gh-guard.sh"
 ln -s "$h_old/bootstrap/zsh/zshrc" "$h_old/.zshrc"
-out=$(run "$h_old" --fix-links); rc=$?
+ln -s "$h_old/bootstrap/git/gh-guard.sh" "$h_old/.local/bin/gh"
+cat >"$h_old/.gitconfig" <<EOF
+# bootstrap: begin
+[include]
+  path = $h_old/bootstrap/git/gitconfig
+# bootstrap: end
+[user]
+  name = Preserve
+EOF
+out=$(HOME=$h_old PATH="$h_old/.local/bin:$test_path" env -u WEZTERM_CONFIG_FILE "$boot" --fix-links 2>&1); rc=$?
 check "an old bootstrap link is repointed" "$([[ $rc -eq 0 && $h_old/.zshrc -ef $copy/zsh/zshrc ]]; echo $?)"
 check "the repointed legacy link is relative" "$([[ $(readlink "$h_old/.zshrc") != /* ]]; echo $?)"
 check "retiring bootstrap creates no dangling link backup" "$(! compgen -G "$h_old/.zshrc.pre-bootstrap.*" >/dev/null; echo $?)"
 check "the old source is left intact until retirement" "$([[ -f $h_old/bootstrap/zsh/zshrc ]]; echo $?)"
+check "the existing gh guard link is repointed" "$([[ $h_old/.local/bin/gh -ef $copy/git/gh-guard.sh ]]; echo $?)"
+check "the gh guard uses a relative target" "$([[ $(readlink "$h_old/.local/bin/gh") != /* ]]; echo $?)"
+check "the old gitconfig include is replaced" "$(HOME=$h_old git config --global --includes --get-all include.path | grep -Fxq "$copy/git/gitconfig"; echo $?)"
+check "the user's git identity setting is preserved" "$(HOME=$h_old git config --global --get user.name | grep -Fxq Preserve; echo $?)"
+check "gitconfig has no retired checkout path" "$(! grep -Fq "$h_old/bootstrap" "$h_old/.gitconfig"; echo $?)"
+check "the gh guard relink creates no stale backup" "$(! compgen -G "$h_old/.local/bin/gh.pre-bootstrap.*" >/dev/null; echo $?)"
 
 echo "FIX-LINKS TEST: $pass passed, ${#failures[@]} failed"
 for f in ${failures[@]+"${failures[@]}"}; do echo "  FAIL: $f"; done
