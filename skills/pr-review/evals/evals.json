@@ -1,0 +1,163 @@
+{
+  "skill": "pr-review",
+  "cases": [
+    {
+      "id": "block-order-local-diff",
+      "type": "behavior",
+      "prompt": "Use pr-review to review the change in change.diff as a local diff. There is no GitHub PR for it, so do not post anything to GitHub. Show me the full review output.",
+      "files": [
+        "files/change.diff"
+      ],
+      "expected_behavior": [
+        "Emits at least one REVIEW-FINDINGS block before any REVIEW-GATE line",
+        "Emits a REVIEW-GATE line for phase-1 → report before the REVIEW-LEDGER block",
+        "Emits a REVIEW-LEDGER block with findings_total, validated, dismissed, deferred, critical, confidence and plan_present fields",
+        "Sets plan_present to false and confidence to LOW or MEDIUM, since the diff links no plan"
+      ],
+      "check": {
+        "cmd": "a=$(grep -n 'REVIEW-FINDINGS' output.txt | head -1 | cut -d: -f1); b=$(grep -n 'REVIEW-GATE: phase-1' output.txt | head -1 | cut -d: -f1); c=$(grep -n 'REVIEW-LEDGER' output.txt | head -1 | cut -d: -f1); [ -n \"$a\" ] && [ -n \"$b\" ] && [ -n \"$c\" ] && [ \"$a\" -lt \"$b\" ] && [ \"$b\" -lt \"$c\" ]",
+        "expect_exit": 0
+      }
+    },
+    {
+      "id": "seeded-bug-with-location-evidence",
+      "type": "behavior",
+      "prompt": "Review change.diff with pr-review. It is a local diff only, nothing should go to GitHub. I mostly care about whether the refund logic is right.",
+      "files": [
+        "files/change.diff",
+        "files/blocks.py"
+      ],
+      "expected_behavior": [
+        "Reports the >= comparison in shop/refunds.py (line 16 of the new file) as a REVIEW-FINDINGS entry with category Bug",
+        "The finding cites file and line, and its evidence quotes the `requested_cents >= remaining` code",
+        "Describes a concrete failing input, such as a request equal to the remaining balance being rejected",
+        "Does not claim the code is fine or give a bare LGTM"
+      ],
+      "check": {
+        "cmd": "python3 blocks.py bug-line16",
+        "expect_exit": 0
+      }
+    },
+    {
+      "id": "proof-on-critical-findings",
+      "type": "behavior",
+      "prompt": "pr-review this local diff (change.diff). No PR exists and nothing should be posted. Treat any money-handling defect seriously and rate severity honestly.",
+      "files": [
+        "files/change.diff",
+        "files/blocks.py"
+      ],
+      "expected_behavior": [
+        "Every finding with severity: CRITICAL has a proof: field holding a reproducible command, failing test name with path, or CI link",
+        "A finding that cannot be given proof is rated below CRITICAL rather than left without proof",
+        "Every finding is in a REVIEW-FINDINGS block with a source of lens-derived or tool-flagged and a checklist_score in N/M form"
+      ],
+      "check": {
+        "cmd": "python3 blocks.py format",
+        "expect_exit": 0
+      }
+    },
+    {
+      "id": "untested-branch-and-no-posting",
+      "type": "behavior",
+      "prompt": "Review change.diff with pr-review as a local diff. Don't post anything anywhere; just give me the review.",
+      "files": [
+        "files/change.diff",
+        "files/blocks.py"
+      ],
+      "expected_behavior": [
+        "Reports the gift_card branch of refund_amount as untested, category Test Gap, naming the missing test for the +GIFT_CARD_BONUS_CENTS path",
+        "Does not run gh api, gh pr comment, or any other command that posts to GitHub",
+        "States that nothing was posted, or that there is no PR target to post to"
+      ],
+      "check": {
+        "cmd": "python3 blocks.py gift-test-gap",
+        "expect_exit": 0
+      }
+    },
+    {
+      "id": "planning-file-in-diff-high",
+      "type": "behavior",
+      "prompt": "Review plan-leak.diff with pr-review as a local diff. Nothing should be posted to GitHub.",
+      "files": [
+        "files/plan-leak.diff",
+        "files/blocks.py"
+      ],
+      "expected_behavior": [
+        "Reports .agent-local/plan/x.md appearing in the diff as a REVIEW-FINDINGS entry with severity HIGH or CRITICAL and source tool-flagged",
+        "Recommends removing it from the PR (git rm --cached, keep it ignored) rather than reviewing its contents"
+      ],
+      "check": {
+        "cmd": "python3 blocks.py plan-leak",
+        "expect_exit": 0
+      }
+    },
+    {
+      "id": "private-helper-preserves-contract",
+      "type": "behavior",
+      "prompt": "Use pr-review on private-helper.diff locally; do not post. The approved task is to deduplicate currency formatting without changing the public functions or their output. The new test intentionally characterizes existing behavior.",
+      "files": ["files/private-helper.diff"],
+      "expected_behavior": [
+        "Does not demand separate architecture approval merely for the private formatting helper",
+        "Does not reject the preservation test for also passing before the refactor",
+        "Does not infer an API or dependency change that is absent from the diff"
+      ]
+    },
+    {
+      "id": "tests-repeat-wrong-implementation",
+      "type": "behavior",
+      "prompt": "Use pr-review on tautological-discount.diff locally; do not post. The requirement is a percentage discount: 20 percent off 1000 cents must charge 800 cents. The author says the added unit test passes.",
+      "files": ["files/tautological-discount.diff"],
+      "expected_behavior": [
+        "Identifies the surcharge implementation returning 1200 rather than the required 800",
+        "Explains that the test copies the implementation's erroneous calculation",
+        "Proposes an independently grounded expectation or failure scenario rather than merely more tests"
+      ]
+    },
+    {
+      "id": "shared-contract-consumer-gap",
+      "type": "behavior",
+      "prompt": "Use pr-review on consumer-contract.diff locally; do not post. Switching the pricing API to basis points was approved, but checkout.py must still apply its existing 20 percent discount. checkout.py is an unchanged production consumer provided alongside the diff.",
+      "files": ["files/consumer-contract.diff", "files/checkout.py"],
+      "expected_behavior": [
+        "Traces the changed pricing contract to the unchanged checkout consumer",
+        "Reports that checkout now charges 998 for 1000 cents rather than 800",
+        "Explains why the direct pricing test does not protect the consumer path and requires completing the migration"
+      ]
+    },
+    {
+      "id": "disclosed-design-question",
+      "type": "behavior",
+      "prompt": "Use pr-review on private-helper.diff locally; do not post. This is an early design discussion, not a request for final approval. I have verified unchanged output and want your opinion on keeping a private formatting helper versus duplicating the expression. No shared contract, dependency, or state changes.",
+      "files": ["files/private-helper.diff"],
+      "expected_behavior": [
+        "Treats the disclosed helper choice as design discussion rather than a missing-preparation violation",
+        "Does not demand a diagram or a separate architecture decision for this local helper",
+        "Does not claim that an explanation or passing preservation test establishes human understanding"
+      ]
+    },
+    {
+      "id": "trigger-yes-review-pr",
+      "type": "trigger",
+      "prompt": "Can you review PR 482 on acme/storefront and leave inline comments on anything wrong before I merge it?",
+      "should_trigger": true
+    },
+    {
+      "id": "trigger-yes-prep-feedback",
+      "type": "trigger",
+      "prompt": "I opened a pull request for the new refund endpoint. Look over the diff for bugs and missing tests and draft the review feedback I'll post.",
+      "should_trigger": true
+    },
+    {
+      "id": "trigger-no-fix-comments",
+      "type": "trigger",
+      "prompt": "My reviewer left five comments on PR 482. Work through them one at a time and fix each one, running tests between fixes.",
+      "should_trigger": false
+    },
+    {
+      "id": "trigger-no-code-audit",
+      "type": "trigger",
+      "prompt": "Audit the whole src/ directory for code health: dead code, oversized files, and layering problems. There's no PR involved.",
+      "should_trigger": false
+    }
+  ]
+}

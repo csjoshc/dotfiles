@@ -1,0 +1,31 @@
+name: Windows and Linux bootstrap contracts
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - name: Install terminal screenshot review dependency
+        run: python -m pip install -r tests/terminal/requirements.txt
+      - name: Native PowerShell contracts
+        shell: pwsh
+        run: ./windows/tests/run.ps1
+  linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install test prerequisites
+        run: sudo apt-get update && sudo apt-get install -y jq zsh tmux
+      - name: Linux filesystem, toolchain and terminal contracts
+        run: |
+          # Hosted runners add writable completions; keep compaudit enabled with distro functions only.
+          export FPATH="$(zsh -dfc 'print -r -- ${(j.:.)${(M)fpath:#/usr/share/zsh/functions/*}}')"
+          bash wsl/tests/run.sh

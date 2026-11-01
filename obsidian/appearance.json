@@ -1,0 +1,13 @@
+{
+  "baseFontSize": 15,
+  "nativeMenus": true,
+  "cssTheme": "AnuPpuccin",
+  "baseFontSizeAction": true,
+  "enabledCssSnippets": [
+    "style",
+    "AnuPpuccin-extended-colorschemes"
+  ],
+  "monospaceFontFamily": "JetBrains Mono,JetBrainsMono Nerd Font,Menlo",
+  "textFontFamily": "Charter",
+  "theme": "moonstone"
+}

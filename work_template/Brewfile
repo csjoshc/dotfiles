@@ -1,0 +1,2 @@
+# Tools only this pack needs. The base Brewfile stays small. Only adds, never removes.
+# brew "kubernetes-cli"

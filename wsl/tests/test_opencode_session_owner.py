@@ -1,0 +1,103 @@
+"""Bounded argv/discovery/explicit-connection policy; live PTY proof is opt-in."""
+import importlib.util
+import json
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+
+SPEC = importlib.util.spec_from_file_location(
+    'opencode_session_owner', Path(__file__).resolve().parents[1] / 'opencode_session_owner.py')
+assert SPEC and SPEC.loader
+OWNER = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(OWNER)
+
+
+class OpenCodeSessionOwnerTests(unittest.TestCase):
+    def test_explicit_session_parser_preserves_prompt_values_and_rejects_other_modes(self):
+        for args in [
+            ['opencode', '--session', 'ses_example'],
+            ['opencode', '--session=ses_example'],
+            ['opencode', '-sses_example'],
+            ['opencode', 'mini', '-s', 'ses_example', '--model', '-snot-a-session'],
+            ['opencode', '--prompt', '--server', '-s', 'ses_example', '/project'],
+        ]:
+            self.assertEqual(OWNER.explicit_session(args), 'ses_example')
+        for args in [
+            ['opencode', '--session', 'ses_a', '--session', 'ses_b'],
+            ['opencode', '--prompt', '--session', '/project'],
+            ['opencode', '--', '--session', 'ses_example'],
+            ['opencode', '--session'],
+            ['opencode', '--session', 'bad/id'],
+            ['opencode', '--session', 'ses_example', '--standalone'],
+            ['opencode', '--session', 'ses_example', '--server=http://127.0.0.1:1'],
+            ['opencode', '--session', 'ses_example', '--continue'],
+            ['opencode', 'mini', '--session', 'ses_example', '--fork'],
+            ['opencode', 'mcp', '--session', 'ses_example'],
+            ['opencode', '--log-level', 'error', 'mcp', '--session', 'ses_example'],
+            ['opencode', '--session', 'ses_example', '--model=provider/model'],
+            ['opencode', '--session', 'ses_example', '--', '/one', '/two'],
+            ['opencode', 'mini', '--session', 'ses_example', '/project'],
+        ]:
+            with self.subTest(args=args), self.assertRaises(ValueError):
+                OWNER.explicit_session(args)
+
+    def test_service_requires_private_local_discovery_before_any_invocation(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / 'opencode/service.json'
+            path.parent.mkdir()
+            env = {'HOME': temporary, 'XDG_STATE_HOME': temporary}
+            valid = {'url': 'http://127.0.0.1:12345', 'pid': os.getpid(),
+                     'id': 'private-test', 'password': 'ephemeral-local-test-password'}
+            for url in ['http://example.com:12345', 'https://127.0.0.1:12345',
+                        'http://user@127.0.0.1:12345', 'http://127.0.0.1:12345/path',
+                        'http://127.0.0.1:12345?query', 'http://127.0.0.1:12345#fragment']:
+                path.write_text(json.dumps({**valid, 'url': url}))
+                path.chmod(0o600)
+                with patch.object(OWNER.subprocess, 'run') as run, self.assertRaises(ValueError):
+                    OWNER.Service('/usr/bin/true', env)
+                run.assert_not_called()
+            path.write_text(json.dumps(valid))
+            path.chmod(0o644)
+            with self.assertRaises(ValueError):
+                OWNER.Service('/usr/bin/true', env)
+            path.unlink()
+            with patch.object(OWNER.subprocess, 'run') as run, self.assertRaises(FileNotFoundError):
+                OWNER.Service('/usr/bin/true', env)
+            run.assert_not_called()
+
+    def test_api_targets_existing_service_and_keeps_password_out_of_arguments(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            path = root / 'opencode/service.json'
+            path.parent.mkdir()
+            data = {'url': 'http://127.0.0.1:12345', 'pid': os.getpid(),
+                    'id': 'private-test', 'password': 'ephemeral-local-test-password'}
+            path.write_text(json.dumps(data))
+            path.chmod(0o600)
+            proc = root / 'process'
+            proc.mkdir()
+            (proc / 'cmdline').write_bytes(b'opencode\0serve\0--service\0')
+            (proc / 'exe').symlink_to('/usr/bin/true')
+            fields = [''] * 20
+            fields[19] = '123'
+            env = {'HOME': temporary, 'XDG_STATE_HOME': temporary}
+            with patch.object(OWNER, 'process', return_value=(proc, fields)):
+                service = OWNER.Service('/usr/bin/true', env)
+                result = SimpleNamespace(returncode=0, stdout='{"data":{}}')
+                with patch.object(OWNER.subprocess, 'run', return_value=result) as run:
+                    self.assertEqual(service.api('session.active'), {})
+                args = run.call_args.args[0]
+                self.assertEqual(args[1:4], ['api', '--server', data['url']])
+                self.assertNotIn(data['password'], repr(args))
+                self.assertEqual(run.call_args.kwargs['env']['OPENCODE_PASSWORD'], data['password'])
+                path.write_text(json.dumps({**data, 'id': 'changed-service'}))
+                with patch.object(OWNER.subprocess, 'run') as run, self.assertRaises(ValueError):
+                    service.api('session.active')
+                run.assert_not_called()
+
+
+if __name__ == '__main__':
+    unittest.main()

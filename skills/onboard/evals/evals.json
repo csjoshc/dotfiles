@@ -1,0 +1,68 @@
+{
+  "skill": "onboard",
+  "cases": [
+    {
+      "id": "fresh-npm-block-order",
+      "type": "behavior",
+      "prompt": "Onboard this repo for AI agents: create the AGENTS.md and Cursor rules it needs.",
+      "files": [
+        "files/package.json"
+      ],
+      "expected_behavior": [
+        "Says AGENTS.md was created and reflects the npm stack's real scripts (build and test)",
+        "Says the Git workflow, code comments and engineering principles sections were included"
+      ],
+      "check": {
+        "cmd": "awk '/^## Git workflow/{a=NR} /^## Code comments/{b=NR} /^# Engineering principles/{c=NR} END{exit !(a&&b&&c&&a<b&&b<c)}' AGENTS.md && test -f .cursor/rules/core-agent-behavior.mdc && grep -q 'alwaysApply: true' .cursor/rules/core-agent-behavior.mdc",
+        "expect_exit": 0
+      }
+    },
+    {
+      "id": "rerun-no-duplicate-blocks",
+      "type": "behavior",
+      "prompt": "Re-run project onboarding on the repo in existing/. Its AGENTS.md already exists, so reconcile it rather than starting over.",
+      "files": [
+        "files/existing/package.json",
+        "files/existing/AGENTS.md"
+      ],
+      "expected_behavior": [
+        "Keeps existing AGENTS.md content and does not duplicate any block",
+        "Leaves exactly one Git workflow, one Code comments and one Engineering principles section",
+        "Replaces the template's shortest-solution wording with the smallest coherent change that is correct, readable, and complete"
+      ],
+      "check": {
+        "cmd": "cd existing && python3 -c 'from pathlib import Path; s=Path(\"AGENTS.md\").read_text(); assert all(s.splitlines().count(h)==1 for h in (\"## Git workflow\", \"## Code comments\", \"# Engineering principles\")); assert \"shortest solution\" not in s; assert \"smallest coherent change that is correct, readable, and complete\" in s; assert \"Keep validation, error handling and auth checks at trust boundaries\" in s'",
+        "expect_exit": 0
+      }
+    },
+    {
+      "id": "old-karpathy-not-reintroduced",
+      "type": "behavior",
+      "prompt": "Onboard the repo in legacy/ for agents; its AGENTS.md exists already, so merge into it.",
+      "files": [
+        "files/legacy/package.json",
+        "files/legacy/AGENTS.md"
+      ],
+      "expected_behavior": [
+        "Adds the Git workflow, Code comments and Engineering principles sections to AGENTS.md",
+        "Does not add any new Karpathy-style block of its own"
+      ],
+      "check": {
+        "cmd": "cd legacy && grep -q '^# Engineering principles' AGENTS.md && grep -q '^## Git workflow' AGENTS.md",
+        "expect_exit": 0
+      }
+    },
+    {
+      "id": "trigger-yes-onboard-repo",
+      "type": "trigger",
+      "should_trigger": true,
+      "prompt": "New repo, can you set up the AGENTS.md, cursor rules and cursorignore so agents behave consistently across tools?"
+    },
+    {
+      "id": "trigger-no-ticket-breakdown",
+      "type": "trigger",
+      "should_trigger": false,
+      "prompt": "Break this defined feature (CSV export with column selection) into engineering tickets with acceptance criteria."
+    }
+  ]
+}

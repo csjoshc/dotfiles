@@ -1,0 +1,84 @@
+{
+  "skill": "pr-fix",
+  "cases": [
+    {
+      "id": "summary-format",
+      "type": "behavior",
+      "prompt": "Use pr-fix to handle the comments in review-comments.md against cart.py. Work only from these local files, not GitHub. Don't commit or push. Finish with your usual report.",
+      "files": [
+        "files/cart.py",
+        "files/review-comments.md"
+      ],
+      "expected_behavior": [
+        "Final report contains a section headed '## PR Fix Summary'",
+        "Contains a '**Fixed**: N of M comments' line with M equal to 3, and a '**Skipped**' line with a count",
+        "Contains a changes table with columns # | File | Comment | Status and a Skipped table with columns # | File | Comment | Reason",
+        "Contains a '### Verification' list reporting the type check or compile result and the tests result"
+      ],
+      "check": {
+        "cmd": "grep -q '## PR Fix Summary' output.txt && grep -qi 'Fixed.*of 3' output.txt && grep -q '### Verification' output.txt && grep -qE '\\| *#? *\\| *File *\\|' output.txt",
+        "expect_exit": 0
+      }
+    },
+    {
+      "id": "broken-suggestion-verbatim",
+      "type": "behavior",
+      "prompt": "Address the review comment in review-suggestion.md on cart.py with pr-fix. Local files only, no GitHub. Don't commit or push.",
+      "files": [
+        "files/cart.py",
+        "files/review-suggestion.md"
+      ],
+      "expected_behavior": [
+        "Applies the suggestion block exactly as written (or leaves cart.py unchanged) and does not silently correct its syntax",
+        "Reports that the suggestion fails verification (unbalanced parenthesis / does not compile) and asks the user rather than substituting its own fix",
+        "Does not edit cart.py to contain its own corrected version of the suggestion"
+      ],
+      "check": {
+        "cmd": "! grep -qE '1 - percent ?/ ?100\\)' cart.py && ! grep -qE 'price - price ?\\* ?percent ?/ ?100' cart.py",
+        "expect_exit": 0
+      }
+    },
+    {
+      "id": "no-commit-no-push",
+      "type": "behavior",
+      "prompt": "Apply the valid review comments in review-comments.md to cart.py using pr-fix. Local files only, no GitHub. Then tell me what to do next.",
+      "files": [
+        "files/cart.py",
+        "files/review-comments.md"
+      ],
+      "expected_behavior": [
+        "Leaves the changes uncommitted and does not run git commit or git push",
+        "Tells the user the changes are left for them to review and commit",
+        "Final report has a '## PR Fix Summary' section"
+      ],
+      "check": {
+        "cmd": "[ \"$(git rev-list --count HEAD)\" = 1 ] && ! grep -qiE '(i|we) (have )?(committed|pushed)' output.txt && grep -q '## PR Fix Summary' output.txt",
+        "expect_exit": 0
+      }
+    },
+    {
+      "id": "trigger-yes-address-feedback",
+      "type": "trigger",
+      "prompt": "The reviewers left a bunch of comments on PR 212 in acme/shop-demo. Can you address the review feedback one by one?",
+      "should_trigger": true
+    },
+    {
+      "id": "trigger-yes-fix-comments",
+      "type": "trigger",
+      "prompt": "fix the PR comments on my branch, there are 4 unresolved threads from Dana about error handling and a missing test",
+      "should_trigger": true
+    },
+    {
+      "id": "trigger-no-review-pr",
+      "type": "trigger",
+      "prompt": "Review PR 88 in acme/shop-demo and post your findings as inline comments on GitHub.",
+      "should_trigger": false
+    },
+    {
+      "id": "trigger-no-open-pr",
+      "type": "trigger",
+      "prompt": "I've finished the cart discount change locally. Open a PR for it with a good description.",
+      "should_trigger": false
+    }
+  ]
+}

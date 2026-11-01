@@ -1,0 +1,12 @@
+[
+  {
+    "key": "alt+[",
+    "command": "workbench.action.navigateBack",
+    "when": "canNavigateBack"
+  },
+  {
+    "key": "alt+]",
+    "command": "workbench.action.navigateForward",
+    "when": "canNavigateForward"
+  }
+]

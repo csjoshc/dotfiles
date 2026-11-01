@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+# git tidy: remove worktrees and branches whose work already reached origin's default branch,
+# and list what needs a person (uncommitted work, unmerged branches, stashes). Drops nothing else.
+# Usage: git tidy [-n]   (-n shows what would be removed)
+set -euo pipefail
+dry=0
+[[ ${1:-} == -n ]] && dry=1
+# A commit this recent may belong to a live session, unless its remote branch was deleted on merge.
+fresh=${GIT_TIDY_FRESH_SECS:-600}
+
+primary=$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")
+here=$(git rev-parse --show-toplevel)
+git fetch -q --prune origin 2>/dev/null || echo "tidy: fetch failed, using cached remote refs" >&2
+((dry)) || git worktree prune
+base=$(git symbolic-ref -q --short refs/remotes/origin/HEAD || echo origin/main)
+now=$(date +%s)
+
+# Merged means every commit is in base, or has an equivalent patch there (squash of one commit).
+# Only branches that were pushed count: a never-pushed branch with no commits is a new session.
+merged() {
+  git config --get "branch.$1.remote" >/dev/null || return 1
+  git merge-base --is-ancestor "$1" "$base" || ! git cherry "$base" "$1" | grep -q '^+'
+}
+drop() { # drop <worktree|branch> <path|name>
+  if ((dry)); then echo "would remove $1 $2"; return; fi
+  if [[ $1 == worktree ]]; then git worktree remove "$2"; else git branch -q -D "$2"; fi && echo "removed $1 $2"
+}
+
+path='' branch=''
+while IFS= read -r line; do
+  case $line in
+    "worktree "*) path=${line#worktree } branch='' ;;
+    "branch refs/heads/"*) branch=${line#branch refs/heads/} ;;
+    '')
+      [[ -z $path || $path == "$primary" ]] && continue
+      if [[ $path == "$here" ]]; then echo "keep $path: you are in it"
+      elif [[ $path == */.treehouse/* ]]; then echo "keep $path: treehouse worktree, use treehouse prune"
+      elif [[ -z $branch ]]; then echo "keep $path: detached HEAD, check by hand"
+      elif [[ -n $(git -C "$path" status --porcelain) ]]; then echo "keep $path: uncommitted work"
+      elif [[ $(git for-each-ref --format='%(upstream:track)' "refs/heads/$branch") != '[gone]' ]] \
+        && (( now - $(git log -1 --format=%ct "$branch") < fresh )); then
+        echo "keep $path: committed in the last $((fresh / 60)) min"
+      elif merged "$branch"; then
+        drop worktree "$path" && drop branch "$branch"
+      elif ! git config --get "branch.$branch.remote" >/dev/null; then echo "keep $path: never pushed"
+      else echo "keep $path: $branch not merged into $base"; fi
+      path='' ;;
+  esac
+done < <(git worktree list --porcelain; echo)
+
+default=${base#origin/}
+for branch in $(git for-each-ref --format='%(if)%(worktreepath)%(then)%(else)%(refname:short)%(end)' refs/heads); do
+  [[ $branch == "$default" ]] && continue
+  if merged "$branch"; then drop branch "$branch"
+  elif ! git config --get "branch.$branch.remote" >/dev/null; then echo "keep branch $branch: never pushed"
+  else echo "keep branch $branch: not merged into $base"; fi
+done
+
+git stash list --format='stash %gd (%cr): %gs' | sed 's/^/keep /'

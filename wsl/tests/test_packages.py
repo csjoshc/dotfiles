@@ -1,0 +1,352 @@
+"""Offline package boundaries; run inside Ubuntu, never invokes real apt/network."""
+import hashlib
+import io
+import json
+import os
+import subprocess
+import tarfile
+import tempfile
+import unittest
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[2]
+
+
+class Packages(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        self.bin = self.root / "bin"
+        self.bin.mkdir()
+        self.home = self.root / "home"
+        self.home.mkdir()
+        self.log = self.root / "calls"
+        self.env = dict(os.environ, HOME=str(self.home), PATH=f"{self.bin}:/usr/bin:/bin",
+                        FIXTURE_LOG=str(self.log))
+        # A runner-level nvm install must not leak into this isolated package fixture.
+        self.env.pop("NVM_DIR", None)
+        self.exe("uname", "echo x86_64")
+        self.exe("dpkg-query", 'echo installed')
+        self.exe("sudo", 'exec "$@"')
+        self.exe("apt-get", 'echo "apt $*" >> "$FIXTURE_LOG"; exit "${APT_FAIL:-0}"')
+        self.exe("curl", 'echo network >> "$FIXTURE_LOG"; exit 90')
+        for cmd in ("cc", "make", "cmake", "ninja", "unzip", "git", "git-lfs", "gh", "jq", "zsh", "tmux", "rg", "fdfind"):
+            self.exe(cmd, 'exit 0')
+        for cmd, version in {"uv": "0.13.4", "node": "24.0.0", "npm": "11.0.0",
+                             "pre-commit": "4.0.0", "fzf": "0.74.0", "zoxide": "0.10.0",
+                             "starship": "1.27.0", "just": "1.59.0", "gitleaks": "8.30.0",
+                             "delta": "0.20.1", "difft": "0.71.0", "treehouse": "3.1.4",
+                             "omp": "18.12.2", "agent-browser": "0.41.0"}.items():
+            self.exe(cmd, f'echo "{cmd} {version}"')
+        self.exe("yq", 'echo "yq (https://github.com/mikefarah/yq/) version v4.54.1"')
+        self.exe("uv", 'if [[ $1 == --version ]]; then echo "uv 0.13.4"; else echo "uv $*" >> "$FIXTURE_LOG"; fi')
+
+    def exe(self, name, body):
+        path = self.bin / name
+        if name == "curl":
+            body = '[[ $1 != --version ]] || exit 0\n' + body
+        path.write_text("#!/bin/bash\n" + body + "\n")
+        path.chmod(0o755)
+
+    def run_module(self, code, **env):
+        return subprocess.run(["bash", "-c", 'set -euo pipefail; REPO=$1; DRY=0; source "$REPO/wsl/lib/packages.sh"; ' + code, "test", str(REPO)],
+                              env=dict(self.env, **env), capture_output=True, text=True)
+
+    def test_compatible_existing_is_idempotent(self):
+        result = self.run_module("wsl_install_packages")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(self.log.exists(), self.log.read_text() if self.log.exists() else "")
+
+    def test_missing_neovim_and_parser_do_not_block_setup_or_status(self):
+        result = self.run_module("wsl_install_packages; wsl_status_packages")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(self.log.exists())
+        self.assertFalse((self.home / ".local/bin/nvim").exists())
+        self.assertFalse((self.home / ".local/bin/tree-sitter").exists())
+
+    def test_old_neovim_and_parser_are_left_untouched(self):
+        self.exe("nvim", 'echo "NVIM v0.11.5"')
+        self.exe("tree-sitter", 'echo "tree-sitter 0.25.0"')
+        before = {name: (self.bin / name).read_bytes() for name in ("nvim", "tree-sitter")}
+        result = self.run_module("wsl_install_packages; wsl_status_packages")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(self.log.exists())
+        self.assertEqual(before, {name: (self.bin / name).read_bytes() for name in before})
+
+    def test_wrong_yq_rejected(self):
+        self.exe("yq", 'echo "yq 3.4.3"')
+        self.assertNotEqual(self.run_module("wsl_status_packages").returncode, 0)
+
+    def test_omp_accepts_versions_above_floor(self):
+        self.exe("omp", 'echo "28.0.0"')
+        result = self.run_module("wsl_install_packages")
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_omp_rejects_versions_below_floor(self):
+        self.exe("omp", 'echo "18.12.1"')
+        result = self.run_module("wsl_status_packages")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("omp", result.stdout)
+
+    def test_gitleaks_version_subcommand(self):
+        self.exe("gitleaks", '[[ $1 == version ]] || exit 1; echo 8.30.1')
+        result = self.run_module("wsl_install_packages")
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_unsupported_arch_before_any_mutation(self):
+        self.exe("uname", "echo riscv64")
+        result = self.run_module("wsl_install_packages")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("architecture", result.stderr)
+        self.assertFalse(self.log.exists())
+
+    def test_dry_run_no_home_writes_or_network(self):
+        (self.bin / "uv").unlink()
+        self.exe("dpkg-query", "exit 1")
+        before = sorted(str(p) for p in self.home.rglob("*"))
+        result = self.run_module("DRY=1; wsl_install_packages")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(before, sorted(str(p) for p in self.home.rglob("*")))
+        self.assertFalse(self.log.exists())
+
+    def test_missing_image_encoder_is_reported_without_installing_in_dry_run(self):
+        self.exe('dpkg-query', '[[ ${@: -1} != chafa ]] || exit 1; echo installed')
+        missing = self.run_module('wsl_apt_missing')
+        self.assertEqual(missing.returncode, 0, missing.stderr)
+        self.assertEqual(missing.stdout.splitlines(), ['chafa'])
+        result = self.run_module('DRY=1; wsl_install_packages')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('would apt install: chafa', result.stdout)
+        self.assertFalse(self.log.exists())
+        status = self.run_module('wsl_status_packages')
+        self.assertNotEqual(status.returncode, 0)
+        self.assertIn('missing apt package: chafa', status.stdout)
+
+    def test_apt_failure_stops_before_network(self):
+        self.exe("dpkg-query", "exit 1")
+        result = self.run_module("wsl_install_packages", APT_FAIL="42")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertNotIn("network", self.log.read_text())
+
+    def test_bootstrap_installs_missing_shellcheck(self):
+        self.exe("dpkg-query", '[[ ${@: -1} != shellcheck ]] || exit 1; echo installed')
+        self.exe("apt-get", 'echo "apt $*" >> "$FIXTURE_LOG"; [[ $1 != install ]] || exit 42')
+        result = subprocess.run(["bash", str(REPO / "bootstrap-wsl.sh"), "--no-sync"],
+                                env=self.env, capture_output=True, text=True)
+        calls = self.log.read_text().splitlines() if self.log.exists() else []
+        self.assertEqual(calls, ["apt update", "apt install -y -- shellcheck"])
+        self.assertEqual(result.returncode, 42, result.stderr)
+
+    def test_windows_binary_is_not_a_linux_dependency(self):
+        result = self.run_module("wsl_linux_command /mnt/c/Windows/node.exe")
+        self.assertNotEqual(result.returncode, 0)
+
+    def test_missing_base_command_fails_before_network(self):
+        self.exe("cc", "exit 127")
+        result = self.run_module("wsl_install_packages")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("cc", result.stderr)
+        self.assertFalse(self.log.exists())
+
+    def test_fd_alias_after_base_packages(self):
+        result = self.run_module("wsl_install_packages")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue((self.home / ".local/bin/fd").is_symlink())
+
+    def test_apt_runs_before_release_network(self):
+        self.exe("dpkg-query", "exit 1")
+        (self.bin / "fzf").unlink()
+        result = self.run_module("wsl_install_packages")
+        self.assertNotEqual(result.returncode, 0)
+        calls = self.log.read_text().splitlines()
+        self.assertEqual(calls[0], "apt update")
+        self.assertTrue(calls[1].startswith("apt install"), calls)
+        self.assertEqual(calls[2], "network")
+
+    def test_arm64_asset_selected(self):
+        self.exe("uname", "echo aarch64")
+        result = self.run_module('wsl_platform; printf "%s %s %s" "$WSL_ARCH" "$WSL_RUST" "$WSL_NODE"')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, "arm64 aarch64 arm64")
+
+    def test_unsupported_os_rejected(self):
+        result = self.run_module('function .() { ID=debian; VERSION_ID=12; }; wsl_platform')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Ubuntu", result.stderr)
+
+    def test_missing_linux_npm_fails(self):
+        (self.bin / "npm").unlink()
+        self.exe("npm", "exit 127")
+        result = self.run_module("wsl_install_packages")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("npm", result.stderr)
+
+    def test_checksum_failure_does_not_publish_binary(self):
+        (self.bin / "fzf").unlink()
+        data = self.root / "payload"
+        data.write_bytes(b"corrupt")
+        metadata = self.root / "release.json"
+        metadata.write_text(json.dumps({"tag_name": "v0.74.5", "assets": [{"name": "fzf-0.74.5-linux_amd64.tar.gz", "browser_download_url": "https://github.com/fixture/payload", "digest": "sha256:" + "0" * 64}]}))
+        self.exe("curl", f'out=""; for ((i=1; i<=$#; i++)); do if [[ ${{!i}} == -o ]]; then j=$((i+1)); out=${{!j}}; fi; done; if [[ $* == *api.github.com* ]]; then cp "{metadata}" "$out"; else cp "{data}" "$out"; fi')
+        result = self.run_module("wsl_install_packages")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse((self.home / ".local/bin/fzf").exists())
+
+    def test_real_archive_install_and_second_run_no_download(self):
+        (self.bin / "fzf").unlink()
+        payload = b'#!/bin/bash\necho "fzf 0.74.5"\n'
+        archive = self.root / "fzf.tar.gz"
+        with tarfile.open(archive, "w:gz") as tar:
+            info = tarfile.TarInfo("fzf")
+            info.size, info.mode = len(payload), 0o755
+            tar.addfile(info, io.BytesIO(payload))
+        metadata = self.root / "release.json"
+        metadata.write_text(json.dumps({"tag_name": "v0.74.5", "assets": [{"name": "fzf-0.74.5-linux_amd64.tar.gz", "browser_download_url": "https://github.com/fixture/payload", "digest": "sha256:" + hashlib.sha256(archive.read_bytes()).hexdigest()}]}))
+        self.exe("curl", f'echo network >> "$FIXTURE_LOG"; out=""; for ((i=1; i<=$#; i++)); do if [[ ${{!i}} == -o ]]; then j=$((i+1)); out=${{!j}}; fi; done; if [[ $* == *api.github.com* ]]; then cp "{metadata}" "$out"; else cp "{archive}" "$out"; fi')
+        result = self.run_module("wsl_install_packages; wsl_install_packages")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.log.read_text().splitlines(), ["network", "network"])
+        self.assertTrue((self.home / ".local/bin/fzf").is_file())
+
+    def release_fixture(self, name, asset, members):
+        (self.bin / name).unlink()
+        archive = self.root / "release.tar.gz"
+        with tarfile.open(archive, "w:gz") as tar:
+            for filename, payload in members:
+                info = tarfile.TarInfo(filename)
+                info.size, info.mode = len(payload), 0o755
+                tar.addfile(info, io.BytesIO(payload))
+        metadata = self.root / "release.json"
+        metadata.write_text(json.dumps({"tag_name": "v0.74.5", "assets": [{"name": asset, "browser_download_url": "https://github.com/fixture/payload", "digest": "sha256:" + hashlib.sha256(archive.read_bytes()).hexdigest()}]}))
+        self.exe("curl", f'out=""; for ((i=1; i<=$#; i++)); do if [[ ${{!i}} == -o ]]; then j=$((i+1)); out=${{!j}}; fi; done; if [[ $* == *api.github.com* ]]; then cp "{metadata}" "$out"; else cp "{archive}" "$out"; fi; exit "${{CURL_EXIT:-0}}"')
+
+    def test_rejected_archive_member_does_not_publish_valid_member(self):
+        self.release_fixture("fzf", "fzf-0.74.5-linux_amd64.tar.gz", [("fzf", b'#!/bin/bash\necho "fzf 0.74.5"\n'), ("../escape", b"untrusted")])
+        result = self.run_module("wsl_install_packages || exit $?")
+        self.assertNotEqual(result.returncode, 0, result.stderr)
+        self.assertFalse((self.home / ".local/bin/fzf").exists())
+
+    def test_failed_metadata_download_with_valid_data_is_rejected(self):
+        self.release_fixture("fzf", "fzf-0.74.5-linux_amd64.tar.gz", [("fzf", b'#!/bin/bash\necho "fzf 0.74.5"\n')])
+        result = self.run_module("wsl_install_packages || exit $?", CURL_EXIT="31")
+        self.assertEqual(result.returncode, 31, result.stderr)
+        self.assertFalse((self.home / ".local/bin/fzf").exists())
+
+    def test_failed_tree_move_does_not_publish_dangling_command(self):
+        self.release_fixture("fzf", "fzf-0.74.5-linux_amd64.tar.gz", [("fixture/bin/fzf", b'#!/bin/bash\necho "fzf 0.74.5"\n')])
+        self.exe("mv", "exit 33")
+        result = self.run_module('wsl_platform; wsl_release_install fzf 0.51.0 junegunn/fzf latest "fzf-{version}-linux_{go}.tar.gz" tree || exit $?')
+        self.assertEqual(result.returncode, 33, result.stderr)
+        self.assertFalse((self.home / ".local/bin/fzf").is_symlink())
+
+    def test_omp_latest_github_asset_and_checksum_install(self):
+        (self.bin / "omp").unlink()
+        payload = self.root / "omp"
+        payload.write_bytes(b'#!/bin/bash\necho "omp/18.12.5"\n')
+        metadata = self.root / "omp.json"
+        metadata.write_text(json.dumps({"tag_name": "v18.12.5", "assets": [{"name": "omp-linux-x64", "browser_download_url": "https://github.com/fixture/omp", "digest": "sha256:" + hashlib.sha256(payload.read_bytes()).hexdigest()}]}))
+        # contract: ./fixtures/github-release.schema.json (GitHub REST Releases API)
+        # contract-version: 2026-10-21
+        self.exe("curl", f'[[ $* == *api.github.com/repos/can1357/oh-my-pi/releases/latest* || $* == *fixture/omp* ]] || exit 41; out=""; for ((i=1; i<=$#; i++)); do if [[ ${{!i}} == -o ]]; then j=$((i+1)); out=${{!j}}; fi; done; if [[ $* == *api.github.com* ]]; then cp "{metadata}" "$out"; else cp "{payload}" "$out"; fi')
+        result = self.run_module("wsl_install_packages")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue((self.home / ".local/bin/omp").is_file())
+
+    def test_omp_latest_selects_arm64_asset(self):
+        self.exe("uname", "echo aarch64")
+        (self.bin / "omp").unlink()
+        payload = self.root / "omp"
+        payload.write_bytes(b'#!/bin/bash\necho "omp/18.12.5"\n')
+        metadata = self.root / "omp-arm64.json"
+        metadata.write_text(json.dumps({"tag_name": "v18.12.5", "assets": [{"name": "omp-linux-arm64", "browser_download_url": "https://github.com/fixture/omp-arm64", "digest": "sha256:" + hashlib.sha256(payload.read_bytes()).hexdigest()}]}))
+        # contract: ./fixtures/github-release.schema.json (GitHub REST Releases API)
+        # contract-version: 2026-10-21
+        self.exe("curl", f'[[ $* == *releases/latest* || $* == *fixture/omp-arm64* ]] || exit 41; out=""; for ((i=1; i<=$#; i++)); do if [[ ${{!i}} == -o ]]; then j=$((i+1)); out=${{!j}}; fi; done; if [[ $* == *api.github.com* ]]; then cp "{metadata}" "$out"; else cp "{payload}" "$out"; fi')
+        result = self.run_module("wsl_install_packages")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue((self.home / ".local/bin/omp").is_file())
+
+    def test_omp_rejects_github_digest_mismatch_for_valid_binary(self):
+        (self.bin / "omp").unlink()
+        payload = self.root / "omp-bad-digest"
+        payload.write_bytes(b'#!/bin/bash\necho "omp/18.12.5"\n')
+        metadata = self.root / "omp-bad-digest.json"
+        metadata.write_text(json.dumps({"tag_name": "v18.12.5", "assets": [{"name": "omp-linux-x64", "browser_download_url": "https://github.com/fixture/omp", "digest": "sha256:" + "0" * 64}]}))
+        # contract: ./fixtures/github-release.schema.json (GitHub REST Releases API)
+        # contract-version: 2026-10-21
+        self.exe("curl", f'[[ $* == *releases/latest* || $* == *fixture/omp* ]] || exit 41; out=""; for ((i=1; i<=$#; i++)); do if [[ ${{!i}} == -o ]]; then j=$((i+1)); out=${{!j}}; fi; done; if [[ $* == *api.github.com* ]]; then cp "{metadata}" "$out"; else cp "{payload}" "$out"; fi')
+        result = self.run_module("wsl_install_packages")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("checksum mismatch", result.stderr)
+        self.assertFalse((self.home / ".local/bin/omp").exists())
+
+    def test_node_lts_checked_archive_includes_npm(self):
+        (self.bin / "node").unlink()
+        archive = self.root / "node.tar.xz"
+        with tarfile.open(archive, "w:xz") as tar:
+            for name, payload in {"node": b'#!/bin/bash\necho v24.1.0\n', "npm": b'#!/bin/bash\necho 11.0.0\n', "npx": b'#!/bin/bash\nexit 0\n'}.items():
+                info = tarfile.TarInfo("node-v24.1.0-linux-x64/bin/" + name)
+                info.size, info.mode = len(payload), 0o755
+                tar.addfile(info, io.BytesIO(payload))
+        index = self.root / "index.json"
+        index.write_text(json.dumps([{"version": "v26.0.0", "lts": False}, {"version": "v24.1.0", "lts": "Krypton"}]))
+        checksum = self.root / "sums"
+        checksum.write_text(hashlib.sha256(archive.read_bytes()).hexdigest() + "  node-v24.1.0-linux-x64.tar.xz\n")
+        self.exe("curl", f'out=""; for ((i=1; i<=$#; i++)); do if [[ ${{!i}} == -o ]]; then j=$((i+1)); out=${{!j}}; fi; done; case "$*" in *index.json*) cp "{index}" "$out";; *SHASUMS256.txt*) cp "{checksum}" "$out";; *node-v24.1.0-linux-x64.tar.xz*) cp "{archive}" "$out";; *) exit 99;; esac')
+        result = self.run_module("wsl_install_packages; wsl_install_packages")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue((self.home / ".local/bin/npm").is_symlink())
+        self.assertTrue((self.home / ".local/share/bootstrap/node/bin/node").exists())
+
+
+class EntryPoint(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.repo = Path(self.tmp.name)
+        (self.repo / "wsl/lib").mkdir(parents=True)
+        (self.repo / "bootstrap-wsl.sh").write_bytes((REPO / "bootstrap-wsl.sh").read_bytes())
+        (self.repo / "wsl/lib/packages.sh").write_text('wsl_platform() { :; }\nwsl_install_packages() { echo packages; return "${PACKAGE_EXIT:-0}"; }\nwsl_status_packages() { echo package-status; return "${PACKAGE_EXIT:-0}"; }\n')
+        (self.repo / "wsl/lib/config.sh").write_text('echo config-loaded\nwsl_configure() { echo configure; }\nwsl_config_status() { echo config-status; }\nwsl_config_action() { printf "action <%s> <%s> <%s> <%s>\\n" "$@"; }\n')
+
+    def invoke(self, *args, **env):
+        return subprocess.run(["bash", str(self.repo / "bootstrap-wsl.sh"), *args], env=dict(os.environ, **env), capture_output=True, text=True)
+
+    def test_packages_before_config(self):
+        result = self.invoke()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.splitlines(), ["packages", "config-loaded", "configure"])
+
+    def test_failed_packages_never_load_config(self):
+        result = self.invoke(PACKAGE_EXIT="32")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertNotIn("config-loaded", result.stdout)
+
+    def test_config_only_preserves_pack_arguments(self):
+        result = self.invoke("--no-packages", "--add-pack", "/home/me/a pack", "--order", "07")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.splitlines(), ["config-loaded", "action <add-pack> </home/me/a pack> <07> <0>", "configure"])
+
+    def test_status_calls_both_and_propagates_missing_package(self):
+        result = self.invoke("--status", PACKAGE_EXIT="1")
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(result.stdout.splitlines(), ["package-status", "config-loaded", "config-status"])
+
+    def test_missing_config_cannot_succeed(self):
+        (self.repo / "wsl/lib/config.sh").unlink()
+        result = self.invoke("--no-packages")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("configuration module missing", result.stderr)
+
+    def test_conflicting_operations_before_provisioning(self):
+        result = subprocess.run(["bash", str(REPO / "bootstrap-wsl.sh"), "--status", "--secrets"], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 2, result.stderr)
+
+    def test_bad_order_before_provisioning(self):
+        result = subprocess.run(["bash", str(REPO / "bootstrap-wsl.sh"), "--order", "abc"], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 2, result.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()

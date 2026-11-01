@@ -1,0 +1,10 @@
+
+
+
+a {
+    font-weight: 700;
+}
+/* Border layout leaves 20px dead space under the side panes; keep just a sliver. */
+body.anp-border-layout {
+    --anp-border-bottom-padding: 6px;
+}

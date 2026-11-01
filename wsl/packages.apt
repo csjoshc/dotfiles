@@ -1,0 +1,36 @@
+# Ubuntu owns these packages; upstream-only tools are in packages.tsv.
+build-essential
+make
+cmake
+ninja-build
+pkg-config
+autoconf
+automake
+libtool
+gettext
+unzip
+zip
+tar
+xz-utils
+gzip
+ca-certificates
+curl
+git
+git-lfs
+gh
+jq
+shellcheck
+zsh
+tmux
+chafa
+ripgrep
+fd-find
+zsh-autosuggestions
+zsh-syntax-highlighting
+python3
+python3-venv
+python3-dev
+# Chrome for Testing used by agent-browser needs these even on headless WSL.
+libnspr4
+libnss3
+libasound2t64

@@ -1,0 +1,22 @@
+# No Python package here; this only configures the linters the pre-commit hook runs.
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+
+[tool.ruff.lint]
+# E7 (one statement per line) is off: the WezTerm harness scripts use compact one-liners on purpose.
+select = ["E4", "E9", "F", "I", "B"]
+
+[tool.ruff.lint.per-file-ignores]
+# iterm2.Reference(...) in a default is how the iTerm2 API declares RPC argument references.
+"iterm2/agent.py" = ["B008"]
+# The git() closure is called inside the loop iteration that defines it.
+"tests/line_endings_test.py" = ["B023"]
+# Stress harness: env-driven default and a repeat-count loop are intended.
+"wezterm/tests/lifecycle/stress.py" = ["B007", "B008", "B905"]
+
+[tool.mypy]
+# iterm2/agent.py and iterm2/lib/agent.py share a basename; package bases keep them apart.
+explicit_package_bases = true
+ignore_missing_imports = true
+files = ["iterm2", "tests", "warp", "wezterm", "wsl", "windows", "tools"]

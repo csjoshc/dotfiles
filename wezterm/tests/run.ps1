@@ -1,0 +1,70 @@
+# Native runtime gate. A successful WezTerm process exit is not a test result:
+# every Lua suite must write its assertion summary, or this gate fails.
+[CmdletBinding()]
+param([string] $WezTerm = $env:WEZTERM_TEST_BIN)
+$ErrorActionPreference = 'Stop'
+$root = (Split-Path -Parent $PSScriptRoot).Replace('\', '/')
+if (!$WezTerm) {
+    $found = Get-Command wezterm.exe -ErrorAction SilentlyContinue
+    if ($found) { $WezTerm = $found.Source }
+    else {
+        $WezTerm = Get-ChildItem -Path "$env:LOCALAPPDATA/Programs/WezTerm-nightly-*/*/wezterm.exe" |
+            Sort-Object FullName -Descending | Select-Object -First 1 -ExpandProperty FullName
+    }
+}
+if (!$WezTerm -or !(Test-Path -LiteralPath $WezTerm)) { throw 'Native nightly WezTerm is required' }
+$temporary = Join-Path ([IO.Path]::GetTempPath()) ('wezterm-runtime-' + [guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $temporary | Out-Null
+$saved = @{}
+foreach ($name in @('WEZ_PROD', 'WEZTERM_TEST_PWSH', 'WEZTERM_TEST_BIN', 'WEZTERM_AGENT_STATUS_DIR')) {
+    $saved[$name] = [Environment]::GetEnvironmentVariable($name, 'Process')
+}
+function LuaString([string] $value) { return '"' + $value.Replace('\', '/').Replace('"', '\"') + '"' }
+$failures = 0
+$distro = if ($env:WEZTERM_WSL_DISTRO) { $env:WEZTERM_WSL_DISTRO } else { 'Ubuntu-24.04' }
+try {
+    $env:WEZ_PROD = "$root/wezterm.lua"
+    $env:WEZTERM_TEST_PWSH = (Get-Command pwsh.exe -ErrorAction Stop).Source
+    $env:WEZTERM_TEST_BIN = $WezTerm
+    $env:WEZTERM_AGENT_STATUS_DIR = Join-Path $temporary 'status'
+    New-Item -ItemType Directory -Path $env:WEZTERM_AGENT_STATUS_DIR | Out-Null
+    foreach ($suite in @('logic', 'windows', 'workspace', 'palette', 'links', 'prune')) {
+        $report = Join-Path $temporary "$suite.txt"
+        $wrapper = Join-Path $temporary "$suite.lua"
+        $source = @(
+            'local wezterm = require("wezterm")',
+            ('wezterm.config_dir = ' + (LuaString $root)),
+            ('wezterm.config_file = ' + (LuaString "$root/tests/${suite}_test.lua")),
+            ('io.stderr = assert(io.open(' + (LuaString $report) + ', "w"))'),
+            'print = function(...) local s = {} for _, v in ipairs({...}) do s[#s+1] = tostring(v) end io.stderr:write(table.concat(s, " ") .. "\n") end',
+            'local result = assert(loadfile(wezterm.config_file))()',
+            'io.stderr:flush()',
+            'return result'
+        ) -join "`n"
+        [IO.File]::WriteAllText($wrapper, $source, [Text.UTF8Encoding]::new($false))
+        $output = @(& $WezTerm --config-file $wrapper show-keys 2>&1)
+        $exitCode = $LASTEXITCODE
+        $summary = if (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report -Raw } else { '' }
+        $expectedSummary = '(?m)^' + $suite.ToUpperInvariant() + ' TEST: [1-9]\d* passed, 0 failed\r?$'
+        $configError = ($output -join "`n") -match '\bERROR\b|Error converting|configuration error'
+        if ($exitCode -ne 0 -or $configError -or $summary -notmatch $expectedSummary -or $summary -match '(?m)^\s*FAIL|TEST NOTE:.*skipped') {
+            $failures++
+            Write-Output "FAIL $suite`: $summary"
+            $output | Where-Object { "$_" -match 'ERROR|error' } | Write-Output
+        } else { Write-Output $summary.Trim() }
+    }
+    & python -X utf8 -B -I (Join-Path (Split-Path -Parent $root) 'tests/terminal_bindings_test.py')
+    if ($LASTEXITCODE -ne 0) { $failures++ }
+    & python (Join-Path $PSScriptRoot 'test_install.py')
+    if ($LASTEXITCODE -ne 0) { $failures++ }
+    & python (Join-Path $PSScriptRoot 'windows_wsl_test.py')
+    if ($LASTEXITCODE -ne 0) { $failures++ }
+    $linuxTest = (& wsl.exe --distribution $distro --exec wslpath -u "$root/tests/wsl_bridge_test.py").Trim()
+    if ($LASTEXITCODE -ne 0) { throw 'Could not resolve Linux test path' }
+    & wsl.exe --distribution $distro --exec python3 $linuxTest
+    if ($LASTEXITCODE -ne 0) { $failures++ }
+    Write-Output "WINDOWS RUNTIME GATE: $failures failing suites; evidence: $temporary"
+} finally {
+    foreach ($name in $saved.Keys) { [Environment]::SetEnvironmentVariable($name, $saved[$name], 'Process') }
+}
+exit ([int]($failures -gt 0))

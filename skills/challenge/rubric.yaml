@@ -1,0 +1,291 @@
+# Antiplan Anti-Pattern Rubric (machine-readable source of truth)
+#
+# Stable IDs and detection signals for the Challenger subagent and the
+# validate.py coverage checker. Prose definitions, historical examples, and
+# challenge questions live in references/anti-patterns.md — DO NOT duplicate
+# them here. This file is parsed; that file is read.
+#
+# Contract:
+# - Every AP that exists in references/anti-patterns.md MUST appear here with
+#   the same ID. validate.py rejects mismatch.
+# - The Challenger MUST emit one audit-table row per rule ID below. Missing
+#   row = malformed response, validator FAIL.
+# - For BLOCK/WARN verdicts the row's `evidence` field must be a verbatim
+#   quote (>= 10 chars) from the DAG/PRD. For PASS the evidence must be the
+#   literal string "no signal found".
+#
+# When you add an AP to anti-patterns.md, add it here in the same commit.
+
+version: 1
+
+rules:
+  - id: AP-1
+    name: Speculative Architecture
+    phase: design
+    detection_signals:
+      - Component exists but maps to no Phase 1 feature
+      - Justification uses future tense (will need / might want / could support)
+      - Component name contains base / abstract / generic / extensible
+      - Architecture diagram shows a component with no data flowing through it
+
+  - id: AP-2
+    name: Post-Hoc Rationalization Documents
+    phase: design
+    detection_signals:
+      - Plan describes the system as-is rather than as-intended
+      - Document was created AFTER implementation started
+      - Multiple plan versions with increasing scope
+      - Plan references code that already exists rather than code to be written
+
+  - id: AP-3
+    name: Ticket-Closure Loop
+    phase: design
+    detection_signals:
+      - Tickets validated by unit tests with mocks, not integration tests
+      - ACs reference internal implementation details, not user-visible behavior
+      - Boundary-crossing ticket lacks a negative-path AC
+      - Error handling described only as "return error response"
+      - Single AC uses "wire X into Y" / "integrate X with Y" without naming
+        specific calls or events at the boundary
+
+  - id: AP-4
+    name: God Function
+    phase: design
+    detection_signals:
+      - Component "orchestrates" or "manages" multiple unrelated concerns
+      - Function signature with >5 params or >3 type-union params
+      - Component name is vague (handler / manager / processor / engine)
+      - Test for the component requires >3 mocked dependencies
+
+  - id: AP-5
+    name: Mock-Validated Integration
+    phase: design
+    detection_signals:
+      - Integration test imports a mock/stub/fake of the dependency
+      - No test in the suite makes a real HTTP/DB/queue call
+      - '"Integration" test runs in <100ms'
+
+  - id: AP-6
+    name: Untestable Abstraction
+    phase: design
+    detection_signals:
+      - ACs reference behavior of components not yet built
+      - Testing requires "set up the entire system first"
+      - Component test would equal the end-to-end test of the whole system
+      - No one can write a given/when/then for the component alone
+
+  - id: AP-7
+    name: Premature Horizontal Expansion
+    phase: design
+    detection_signals:
+      - Tickets grouped by layer rather than by feature
+      - Phase 1 features built in parallel across all layers
+      - No single user flow works end-to-end until late in the sequence
+      - The word "scaffold" appears in ticket titles
+
+  - id: AP-8
+    name: Ceremony as Rigor Substitute
+    phase: design
+    detection_signals:
+      - Many tickets / detailed ACs but the system doesn't work
+      - Review gates passed by the same agent that did the work
+      - Tests written after implementation
+      - Quality metrics green but user-visible bugs exist
+
+  - id: AP-9
+    name: Greenfield Hallucination
+    phase: design
+    detection_signals:
+      - Ticket says "create package X" when overlapping package exists
+      - New directory structure breaks project naming convention
+      - New files duplicate existing functions/types/classes
+      - Plan references no existing file paths — only abstract names
+      - Scope lines use vague component names instead of file paths
+
+  - id: AP-10
+    name: Silent Failure Suppression
+    phase: implementation
+    detection_signals:
+      - ACs say "handle errors gracefully" without specifying user-visible result
+      - Try/catch blocks log and continue without returning error state
+      - Default/fallback values mask missing data
+      - Test asserts "no exception thrown" without checking output correctness
+
+  - id: AP-11
+    name: Completion Drive
+    phase: implementation
+    detection_signals:
+      - Test modified in same commit as implementation to make it pass
+      - Assertion thresholds relaxed without justification
+      - '"All tests pass" but tests are trivial (only assert no-throw)'
+      - Ticket marked complete but no integration gate has run
+
+  - id: AP-12
+    name: Context Rot
+    phase: implementation
+    detection_signals:
+      - Late-session tickets drift from early-session conventions
+      - Agent creates a file duplicating one it modified earlier in the session
+      - Constitution / AGENTS.md rules violated only in late-session tickets
+      - Import paths or package names wrong in ways suggesting forgotten structure
+
+  - id: AP-13
+    name: Exemplar Blindness
+    phase: implementation
+    detection_signals:
+      - Ticket says "follow project conventions" without naming an existing file
+      - '"Add tests" without pointing to an existing test file as exemplar'
+      - Component description uses abstract language instead of referencing a similar service
+      - Brownfield ticket has no Exemplar files entry
+
+  - id: AP-14
+    name: Orchestrator Observability Blindspot
+    phase: implementation
+    detection_signals:
+      - Console output shows fewer event types than raw subprocess log
+      - Parsed event objects have empty fields the raw JSON populated
+      - Depends-On edges absent from scheduler DB without warning
+      - Operator cannot distinguish a working agent from a stuck one
+
+  - id: AP-15
+    name: I/O in the Pure Layer
+    phase: design
+    detection_signals:
+      - Pure-module function signature contains URL strings / filenames / sockets / client handles
+      - Module's dependency list is empty but it performs network/disk/subprocess/clock reads
+      - Test plan proposes mocking stdlib primitives (requests, open, time.time, subprocess)
+      - Plan says "we'll add a port later" / "for now the function just calls the API"
+      - Ports named in diagram but the domain function's params don't include them
+
+  - id: AP-16
+    name: Eager Construction of Infrastructure
+    phase: design
+    detection_signals:
+      - Class constructor takes db=None / client=None and falls back to real constructor
+      - Module-level statement initializes a connection pool / singleton at import
+      - Plan says "we'll add a DI framework later"
+      - Test plan says "monkey-patch the class attribute" / "patch module.DB_CLIENT"
+      - Architecture diagram has no composition root / bootstrap module
+
+  - id: AP-17
+    name: Cross-Package Consumer Integration Untested
+    phase: design
+    detection_signals:
+      - Ticket produces a dist/ / build/ / lib/ artifact but no AC asserts a sibling consumer can import from it
+      - Package has tsconfig path aliases (@/, ~/, #/) but the build pipeline does not run tsc-alias / vite-tsconfig-paths / rollup-alias to rewrite them
+      - package.json#exports promises paths the build script does not emit
+      - Slice gate runs the producer's own tests but does not boot a consumer that imports the producer's built artifact
+      - Brownfield context lists a package as "out of scope" but a Phase 1 ticket adds it as a workspace dependency of an in-scope package
+      - No dependency on `tsc-alias`, `vite-tsconfig-paths`, `tsconfig-paths-webpack-plugin`, or equivalent in any package that ships dist/ with source path aliases
+
+  - id: AP-18
+    name: Gate-Closure Without Green Proof
+    phase: implementation
+    detection_signals:
+      - Gate ticket Stage is COMPLETE but its proof artifact contains BLOCKED / FAIL / ERROR
+      - Gate ticket lists artifact path under Proof Artifacts but the file does not exist on disk
+      - Auto-commit / orchestrator marks gate COMPLETE on agent silence (no real implementation commit)
+      - Gate's Failure Protocol allows passing with "explicit cataloging" without surfacing the catalog as a BLOCKER
+      - Gate ticket scope explicitly forbids the code changes its ACs require, creating a deadlock the gate "passes" by skipping
+      - Same proof artifact referenced by multiple gates without a per-gate evidence diff
+
+  - id: AP-19
+    name: Slice-Local Gate Blindness (Cumulative Gate Missing)
+    phase: design
+    detection_signals:
+      - Each slice gate validates only its own slice; no gate re-runs prior gates' smoke
+      - First gate in the DAG is narrower than the existing-system smoke baseline
+      - Gate artifact list does not include "all prior gates green at this commit"
+      - Brownfield migration plan with no baseline-boot ticket before the first mutation
+      - Stack with multiple consumer/producer boundaries but only one gate boots the user-facing surface
+
+  - id: AP-20
+    name: Runtime Service Dependency Untested
+    phase: design
+    detection_signals:
+      - In-scope package config (env vars, proxy paths, OAuth redirect URIs, hardcoded URLs) references another package's service, but no AC boots both packages together and exercises one round-trip
+      - vite.config / next.config / nginx.conf has a `proxy:` or `rewrite` block pointing at a sibling package's port, with no AC asserting that sibling is up
+      - Env var like `BACKEND_ORIGIN`, `API_URL`, `OAUTH_ISSUER`, `KEYCLOAK_URL` resolves to a port owned by an out-of-scope package, and no AC tests the integration
+      - docker-compose service has `depends_on:` chains where only one service is in scope; the plan never boots the full chain
+      - Plan moves auth / classification / audit responsibility to a sibling service but the gate's user-journey AC only "renders" the SPA without completing the auth flow
+      - First-five-minutes walkthrough requires booting services the plan doesn't enumerate
+      - Two entry points / packages claim the same default port and no ticket reconciles the collision
+
+  - id: AP-21
+    name: Requirement Drift / Apologetic Workaround
+    phase: design
+    detection_signals:
+      - Override / overlay file contains prose like "to restore the X path", "this is no longer used", "we kept it because", or "the bind-mount below was used in an earlier attempt but is no longer needed"
+      - Idle service - a container/process boots on the default profile but serves no traffic in the canonical operator flow (healthcheck passes; round-trips do not flow through it)
+      - depends_on / requires edge in the base file is silently removed or rerouted by an override file
+      - Doc paragraph explaining "why we keep X" is longer than the cost of removing X
+      - Config default (model name, URL, endpoint, port) references a value the canonical operator path does not use, with the operator path documented in an override / .local / gitignored file
+      - '"Production-ish" path documented alongside the actual dev path with no named operator persona today (e.g. "Linux operators or CI runners" without citing a CI job by file or a teammate)'
+      - Gitignored file exists in the working tree and documents how the system actually works
+      - Base file and override file describe two different topologies and operators only ever run the override topology
+
+  - id: AP-22
+    name: Hardened-but-Untested Pod Security Combo
+    phase: design
+    detection_signals:
+      - Manifest combines readOnlyRootFilesystem true + runAsUser non-zero + capabilities.drop ALL + allowPrivilegeEscalation false, AND containerPort <1024, AND a custom entrypoint script (start-*.sh / entrypoint.sh / docker-entrypoint.sh) that does file I/O at startup
+      - Per-ticket ACs for a hardened-pod chart are all static (helm lint / helm template / grep for securityContext keys) with no AC that kubectl apply's the manifest to a real kind/k3d/minikube cluster and waits for pod Ready
+      - Failure-path AC for the securityContext is deferred to the terminal gate ("caught at IG-N by make local-up wait") — the terminal gate is the first deploy
+      - Image base + non-root UID + entrypoint combination is novel for the cycle and the PRD names no prior cycle / image / chart that has booted this exact combination green
+      - Chart inherits a security baseline from a sibling chart but the new image runs a different entrypoint (nginx vs uvicorn, node vs python) — the baseline was validated against the sibling's entrypoint, not the new one
+      - Cycle budget assumes one make local-up succeeds first try; no buffer for image-rebuild iteration (rc1 → rc2 → ... → rcN) when the hardened pod fails to start
+
+  - id: AP-23
+    name: Publish Not Equals Deploy
+    phase: design
+    detection_signals:
+      - CI workflow runs docker build + docker push (or docker/build-push-action / kaniko / buildah) but has no subsequent step that runs the published image — no docker run --rm <image> --version, no docker run --health-cmd, no crane validate
+      - PRD success criteria measure "image is pullable" or "tag exists in registry" but not "image starts and responds on its declared port"
+      - Per-ticket AC for the publish workflow lists "gh run view --log shows docker push exit 0" as the strongest postcondition; no AC pulls the image and runs it from a CI job
+      - Multi-image matrix publish where each image's runtime is exercised only by a manual follow-up ("on a clean mac, the operator runs docker run") or by the terminal gate — not by a CI job in the publish workflow
+      - Dockerfile changes a runtime layer (base image, entrypoint, user, workdir) but no AC in the publish ticket exercises the runtime — only the build
+      - Workflow's permissions include packages write (push capable) but no companion job uses docker pull + docker run to validate the artifact it just pushed
+
+  - id: AP-24
+    name: Cycle-Path Coupling
+    phase: design
+    detection_signals:
+      - Committed paths matching `proof/<N>G<n>-*`, `proof/[Ss]lice-<n>/`, `evidence/<cycle-slug>/`, or any artifact root whose top-level directory contains a gate ID, slice number, or ticket-ish slug
+      - Scripts named `scripts/verify-<ticket-id>.sh`, `scripts/test-<gate-slug>.sh`, `tools/<cycle>-smoke.sh`
+      - Test files like `tests/tickets/test_T732_*.py`, `tests/<cycle>/test_*.py` (a `tests/tickets/` directory is itself an AP-24 marker — tests should live by their type, not their ticket)
+      - Doc filenames `docs/PRD-<cycle>.md`, `docs/<gate>-cutover.md` kept in the long-lived `docs/` tree instead of `.agent-local/plan/` or `.agent-local/tickets/`
+      - e2e configs that hardcode `PROOF_DIR = "../proof/<gate-slug>/..."` in playwright/jest/cypress configs instead of taking the path from env
+      - Diff stats that show a new top-level directory whose name encodes the ticket lifecycle (e.g. `ui-cycle/`, `IG-N/`) rather than the feature
+
+  - id: AP-25
+    name: Vendor Coupling in Agnostic Identifier
+    phase: design
+    detection_signals:
+      - Config files named `*-<vendor>.<ext>` (`agent.local-vendora.yaml`, `provider-vendorb.json`) when the spec says provider/runtime is selected by env var or CLI flag
+      - Class / function / module names containing a vendor token when the same code paths handle multiple vendors (`VendorBClient` in a module that also handles vLLM, ChatGPT, and Bedrock)
+      - Env vars / config keys with vendor prefixes (`VENDOR_B_BASE_URL`, `VENDOR_A_MODEL`) when the spec defines a runtime-agnostic surface — the project's own naming convention should be `LLM_BASE_URL` / `LLM_MODEL`
+      - Doc page titles "Local dev with Vendor A" when the doc actually describes a runtime-agnostic startup flow whose only vendor-specific content is the default `base_url`
+      - Mermaid diagram nodes labeled `Vendor A runtime` / `localhost:<vendor-port>` in an architecture doc that's supposed to read at the abstraction level
+      - Test data tags hardpinning the vendor's source ref (`EMBEDDING_PULL_TAG = "registry.example/org/model"`) in a doc-test that's supposed to assert the alias is documented
+
+  - id: AP-26
+    name: Operator Entry Point Not Smoke-Tested
+    phase: design
+    detection_signals:
+      - DAG introduces a user-facing command (make target, wrapper script, docker compose target) but no AC in any ticket runs the literal command from a fresh-clone state and asserts exit 0
+      - Per-ticket ACs verify infrastructure pieces (docker build, ASGI request, unit tests) but no AC executes the wrapper invocation an operator would actually type ("make compose-up", "./deploy.sh", "make demo")
+      - Compose / Makefile / wrapper-script ticket references "profiles", "services", or "env_file" but no AC asserts the operator invocation produces only the intended services / env / state (positive AND negative — intended up, unintended NOT up)
+      - Subagent verification path for an operator-target ticket uses an explicit-service or sidestep invocation (docker compose up svc1 svc2) instead of the wrapper target the operator will type (make compose-patent) — the sidestep masks bugs in the wrapper
+      - Compose stack adds new profile-tagged services to a root compose that has default-profile services; no AC scopes the up invocation to the new profile's services explicitly and no AC verifies the default services do NOT get auto-up'd by --profile X
+      - Ticket DAG defers operator validation to a downstream integration gate that is itself skip-prone (Docker not running, DB unreachable, local model server unavailable) — when the gate skips, the operator command is never end-to-end-validated
+
+  - id: AP-27
+    name: Brownfield Surface Lacks Runtime Contracts
+    phase: research
+    detection_signals:
+      - brownfield-context.md enumerates files at paths but doesn't capture the runtime invariants for each — Pydantic schema constraints (min_length, max_length, regex), enum value lists, base-image package availability, env-var requirements, profile membership
+      - Brownfield doc lists a path like app/X/Y.py — verifier (Read or ls) was not run to confirm the path exists on disk; spec inherits an incorrect path and downstream subagents must correct mid-build
+      - Brownfield doc references model / enum / Literal types by name but doesn't enumerate the actual values or field count — downstream tickets reason about "the 6 fields" when the schema has 9, or assume enum values that aren't there
+      - Brownfield doc captures a fact like "no profile" or "no Dockerfile" or "uses pnpm 8" as a path attribute but doesn't draw the implication — services without profile auto-up under any --profile X; absent Dockerfile = wrapper command will fail; pnpm version mismatch = lockfile install will fail
+      - Brownfield doc lists base images without inventorying which CLI binaries are present (curl, wget, jq, python, nc) — downstream healthcheck or startup commands prescribed in tickets reference binaries not in the image
+      - Brownfield doc was authored from prose / memory / a different repo's mental model rather than from grep + Read against the actual target repo; paths and types drift

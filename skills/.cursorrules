@@ -1,0 +1,4 @@
+# Project context
+
+- Full project conventions and context exclusions: see `AGENTS.md`.
+- Indexing exclusions: `.cursorignore` (separate from `.gitignore`).

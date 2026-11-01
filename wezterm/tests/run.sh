@@ -1,0 +1,124 @@
+#!/usr/bin/env bash
+# WezTerm-specific tests: the Lua config, notify.sh against a private mux, the agent hooks
+# installer, the OMP checks and the opencode plugin. Terminal-agnostic bootstrap tests live in
+# tests/ and tests/run.sh runs every suite, this one included.
+#   links_test.lua   lib/links.lua rules and the open-uri handler
+#   broadcast_ids_test.sh  punctuation key callback ids stay stable across config loads (real WezTerm)
+#   prune_test.lua   lib/prune.lua: which idle mux tabs get killed on attach
+#   logic_test.lua   handlers in wezterm.lua against mocked windows/panes/focus
+#   workspace_test.lua  workspace picker and project discovery handoff
+#   palette_test.lua custom actions map to established shortcuts
+#   windows_test.lua the config loaded as Windows: shortcut parity, Ctrl mouse key, status files
+#   script_test.py   notify.sh against real panes in an isolated headless mux server
+#   hooks_test.sh    agent-hooks.sh against throwaway home directories
+#   codex_notify_test.sh  codex-notify.sh against a fake wezterm-notify and chained client
+#   wsl_bridge_test.py  wsl_bridge.py and wsl.zsh in an Ubuntu container (skipped without Docker)
+#   omp/e2e_test.py  production WezTerm config, zsh launcher and the live OMP profile contract
+#   opencode/test.mjs  the opencode plugin against a fake opencode (needs node)
+# Needs the WezTerm app, python3, jq, node and the pinned omp on PATH. Never touches your running
+# WezTerm: the mux server gets its own socket and runtime dir under a temp directory.
+# One selector runs a single OMP check instead (see run_dispatch.sh): --omp-ux-contract,
+# --omp-interaction-contract, and the live-provider --omp-tui-e2e, --omp-e2e and --omp-search-live.
+set -u
+here=$(cd "$(dirname "$0")" && pwd)
+bin=/Applications/WezTerm.app/Contents/MacOS
+. "$here/run_dispatch.sh"
+if (( $# )); then
+  run_omp_selector "$1" "$here"
+  exit $?
+fi
+"$here/reap.sh"
+tmp=$(mktemp -d)
+server=
+cleanup() { [[ -n $server ]] && kill "$server" 2>/dev/null; rm -rf "$tmp"; }
+trap cleanup EXIT
+
+status=0
+echo "== logic"
+out=$("$bin/wezterm" --config-file "$here/logic_test.lua" show-keys 2>&1 | grep -E "LOGIC TEST|FAIL")
+echo "$out"
+grep -q " 0 failed" <<<"$out" || status=1
+
+echo "== workspace"
+out=$("$bin/wezterm" --config-file "$here/workspace_test.lua" show-keys 2>&1 | grep -E "WORKSPACE TEST|WORKSPACE FAIL")
+echo "$out"
+grep -q " 0 failed" <<<"$out" || status=1
+
+echo "== palette"
+out=$("$bin/wezterm" --config-file "$here/palette_test.lua" show-keys 2>&1 | grep -E "PALETTE TEST|PALETTE FAIL")
+echo "$out"
+grep -q " 0 failed" <<<"$out" || status=1
+
+echo "== windows parity"
+out=$("$bin/wezterm" --config-file "$here/windows_test.lua" show-keys 2>&1 | grep -E "WINDOWS TEST|FAIL")
+echo "$out"
+grep -q " 0 failed" <<<"$out" || status=1
+
+echo "== broadcast callback ids"
+out=$(bash "$here/broadcast_ids_test.sh" 2>&1)
+echo "$out"
+grep -q " 0 failed" <<<"$out" || status=1
+
+echo "== links"
+out=$("$bin/wezterm" --config-file "$here/links_test.lua" show-keys 2>&1 | grep -E "LINKS TEST|FAIL")
+echo "$out"
+grep -q " 0 failed" <<<"$out" || status=1
+
+echo "== prune"
+out=$("$bin/wezterm" --config-file "$here/prune_test.lua" show-keys 2>&1 | grep -E "PRUNE TEST|FAIL")
+echo "$out"
+grep -q " 0 failed" <<<"$out" || status=1
+
+echo "== script"
+mkdir -p "$tmp/rt"
+cat >"$tmp/mux.lua" <<LUA
+local wezterm = require("wezterm")
+local config = wezterm.config_builder()
+config.unix_domains = { { name = "iso", socket_path = "$tmp/iso.sock" } }
+config.default_prog = { "/bin/zsh", "-f" }
+return config
+LUA
+# XDG_RUNTIME_DIR keeps the server off your real pid-file lock.
+XDG_RUNTIME_DIR=$tmp/rt WEZTERM_UNIX_SOCKET= "$bin/wezterm-mux-server" --config-file "$tmp/mux.lua" >"$tmp/mux.log" 2>&1 &
+server=$!
+disown
+for _ in $(seq 1 50); do [[ -S $tmp/iso.sock ]] && break; sleep 0.1; done
+[[ -S $tmp/iso.sock ]] || { echo "mux server did not start:"; cat "$tmp/mux.log"; exit 1; }
+out=$(TEST_TMP=$tmp python3 -I "$here/script_test.py" 2>&1)
+echo "$out"
+grep -q " 0 failed" <<<"$out" || status=1
+
+echo "== agent hooks installer"
+out=$("$here/hooks_test.sh" 2>&1)
+echo "$out" | tail -4
+grep -q " 0 failed" <<<"$out" || status=1
+
+echo "== codex notify"
+out=$("$here/codex_notify_test.sh" 2>&1)
+echo "$out" | tail -4
+grep -q " 0 failed" <<<"$out" || status=1
+
+echo "== WSL bridge and zsh hook (Linux container)"
+# The Windows half's Linux side needs /proc and a pty, so it runs in Ubuntu like WSL does.
+if docker info >/dev/null 2>&1; then
+  docker build -q -t bootstrap-wsl-test - >/dev/null <<'DOCKERFILE' || status=1
+FROM ubuntu:24.04
+RUN apt-get update -qq && apt-get install -y -qq zsh python3 git procps >/dev/null
+DOCKERFILE
+  out=$(docker run --rm -v "$here/../..:/bootstrap:ro" bootstrap-wsl-test python3 -B /bootstrap/wezterm/tests/wsl_bridge_test.py 2>&1) || status=1
+  echo "$out" | tail -1
+else
+  echo "WSL BRIDGE NOTE: Docker unavailable; Linux bridge tests skipped"
+fi
+
+echo "== OMP production config and zsh launch"
+out=$(python3 -B -I "$here/../omp/e2e_test.py" 2>&1) || status=1
+echo "$out"
+grep -q "OMP E2E TEST: production Zsh runs omp/18.12.2" <<<"$out" || status=1
+
+echo "== opencode plugin"
+out=$(node "$here/../opencode/test.mjs" 2>&1)
+echo "$out" | tail -4
+grep -q "PLUGIN TEST: ok" <<<"$out" || status=1
+
+exit $status

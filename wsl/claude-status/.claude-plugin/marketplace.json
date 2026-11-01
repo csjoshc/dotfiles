@@ -1,0 +1,11 @@
+{
+  "name": "bootstrap-local",
+  "owner": {"name": "Bootstrap"},
+  "plugins": [
+    {
+      "name": "bootstrap-status",
+      "source": "./",
+      "description": "Clear interrupted or empty main turns' Bootstrap terminal status."
+    }
+  ]
+}

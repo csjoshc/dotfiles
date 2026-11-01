@@ -1,0 +1,58 @@
+---
+title: "Diagram Convention Example"
+---
+flowchart TB
+  classDef person fill:#78716C40,stroke:#78716C,stroke-width:1.5px
+  classDef service fill:#3B82F640,stroke:#3B82F6,stroke-width:1.5px
+  classDef library fill:#0284C740,stroke:#0284C7,stroke-width:1.5px
+  classDef guard fill:#CA6A0440,stroke:#CA6A04,stroke-width:1.5px
+  classDef external fill:#64748B40,stroke:#64748B,stroke-width:1.5px
+  classDef state fill:#A855F740,stroke:#A855F7,stroke-width:1.5px
+  classDef errBlock fill:#EF444440,stroke:#EF4444,stroke-width:1.5px
+  classDef passNode fill:#15913F40,stroke:#15913F,stroke-width:1.5px
+
+  %% ─── Nodes by category ───────────────────────────────────
+  User["User<br/>(Browser)"]:::person
+  API["API Gateway<br/>FastAPI :8090"]:::service
+  Core["Core Library<br/>Python library"]:::library
+  Guard["Input Checks<br/>CheckA<br/>CheckB"]:::guard
+  LLM["LLM Provider<br/>Ollama / Cloud"]:::external
+  Config["AgentConfig<br/>(frozen Pydantic)"]:::state
+  Blocked["ValidationError<br/>→ HTTP 400"]:::errBlock
+  Success["Sanitized response<br/>→ SSE stream"]:::passNode
+
+  %% ─── Edges by style ──────────────────────────────────────
+
+  %% Solid = synchronous call
+  User -->|"POST /v1/chat/stream<br/>ChatStreamRequest"| API
+  API -->|"run_chat_turn_stream()"| Orch
+  Orch -->|"load_config()"| Config
+
+  %% Solid = HTTP call
+  Orch -->|"generate_stream_with_tools()<br/>Messages + ToolDefinition[]"| LLM
+
+  %% Solid = guardrail check
+  Orch -->|"filter_input(text, ctx)"| Guard
+
+  %% Dashed = async / streaming return
+  LLM -.->|"StreamEvent chunks<br/>text_delta, tool_call"| Orch
+  Orch -.->|"SSE text/event-stream"| User
+
+  %% Dashed = error / block path
+  Guard -. "block → raise" .-> Blocked
+
+  %% Solid = success path
+  Guard -->|"filtered_text: str"| Success
+
+  %% ─── Legend ──────────────────────────────────────────────
+  subgraph Legend ["LEGEND"]
+    direction LR
+    L_person["Person / Client"]:::person
+    L_svc["Service / API"]:::service
+    L_lib["Library / Module"]:::library
+    L_guard["Security / Guardrail"]:::guard
+    L_ext["External System"]:::external
+    L_state["State / Data"]:::state
+    L_err["Error / Block"]:::errBlock
+    L_pass["Success / Pass"]:::passNode
+  end

@@ -1,0 +1,595 @@
+"""Linux shell contracts; run inside WSL with python3 -m unittest."""
+import json
+import os
+import shlex
+import shutil
+import subprocess
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+
+# The installed Treehouse contract exposes identity/holder JSON. Keep boundary
+# fixtures honest while real lifecycle acceptance runs against the installed tool.
+TREEHOUSE_LEASE_STUB = '''#!/usr/bin/python3
+import json,os,sys
+from pathlib import Path
+a=sys.argv[1:]
+if a[0]=="return": sys.exit(0)
+if os.environ.get("ACQUIRED"): Path(os.environ["ACQUIRED"]).touch()
+lease=os.environ["LEASE"]
+print(json.dumps(dict(path=lease,lease_id="fixture-lease",lease_holder=a[a.index("--lease-holder")+1])) if "--json" in a else lease)
+sys.exit(int(os.environ.get("LEASE_EXIT","0")))
+'''
+
+
+class BaseTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(prefix="bootstrap shell ")
+        self.addCleanup(self.tmp.cleanup)
+        self.home = Path(self.tmp.name) / "home"
+        self.home.mkdir()
+        self.repo = Path(self.tmp.name) / "repo with spaces"
+        self.repo.mkdir()
+        for name in ["wsl", "lib", "git", "zsh", "nvim", "agents"]:
+            shutil.copytree(ROOT / name, self.repo / name)
+        self.env = dict(os.environ, HOME=str(self.home), GIT_CONFIG_NOSYSTEM="1",
+                        GIT_CONFIG_GLOBAL=str(self.home / ".gitconfig"))
+
+    def run_base(self, action="wsl_configure_base", dry=0):
+        script = 'set -euo pipefail; REPO=$1; DRY=$2; STAMP=test; INCOMPLETE=0; source "$REPO/lib/common.sh"; source "$REPO/wsl/lib/shell.sh"; ' + action
+        return subprocess.run(["bash", "-c", script, "test", str(self.repo), str(dry)], env=self.env, text=True, capture_output=True)
+
+    def test_base_links_backups_rerun_and_real_git_identity(self):
+        (self.home / ".zshrc").write_text("old shell\n")
+        subprocess.run(["git", "config", "--global", "user.name", "Actual User"], env=self.env, check=True)
+        subprocess.run(["git", "config", "--global", "credential.helper", "keep-me"], env=self.env, check=True)
+        result = self.run_base()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual((self.home / ".zshrc.pre-bootstrap.test").read_text(), "old shell\n")
+        self.assertEqual((self.home / ".zshrc").resolve(), self.repo / "wsl/zshrc")
+        self.assertEqual((self.home / "AGENTS.md").resolve(), self.repo / "agents/AGENTS.md")
+        self.assertFalse((self.home / ".gitconfig").is_symlink())
+        self.assertEqual(self.run_base().returncode, 0)
+        for key, expected in [("user.name", "Actual User"), ("credential.helper", "keep-me"), ("user.useConfigOnly", "true")]:
+            p = subprocess.run(["git", "config", "--includes", "--global", "--get", key], env=self.env, text=True, capture_output=True)
+            self.assertEqual(p.stdout.strip(), expected)
+        includes = subprocess.check_output(["git", "config", "--file", str(self.home / ".gitconfig"), "--get-all", "include.path"], env=self.env, text=True)
+        self.assertEqual(includes.splitlines(), [str(self.repo / "git/gitconfig")])
+        self.assertEqual(self.run_base("wsl_shell_status").returncode, 0)
+        (self.home / ".zshrc").unlink()
+        self.assertNotEqual(self.run_base("wsl_shell_status").returncode, 0)
+
+    def test_workspace_picker_is_linked_with_backup_and_rerun(self):
+        helper = self.home / '.local/bin/bootstrap-workspace'
+        helper.parent.mkdir(parents=True)
+        helper.write_text('# prior workspace helper\n')
+        result = self.run_base()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(helper.is_symlink())
+        self.assertEqual(helper.resolve(), self.repo / 'wsl/workspace.py')
+        self.assertEqual(Path(str(helper) + '.pre-bootstrap.test').read_text(), '# prior workspace helper\n')
+        self.assertEqual(self.run_base().returncode, 0)
+        self.assertEqual(self.run_base('wsl_shell_status').returncode, 0)
+
+    def test_checkout_shortcut_preserves_existing_directory_and_reports_drift(self):
+        shortcut = self.home / 'bootstrap'
+        shortcut.mkdir()
+        (shortcut / 'personal.txt').write_text('keep this directory\n')
+        self.assertEqual(self.run_base(dry=1).returncode, 0)
+        self.assertFalse(shortcut.is_symlink())
+        self.assertEqual((shortcut / 'personal.txt').read_text(), 'keep this directory\n')
+        result = self.run_base()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(shortcut.is_symlink())
+        self.assertEqual(shortcut.resolve(), self.repo)
+        backup = self.home / 'bootstrap.pre-bootstrap.test'
+        self.assertEqual((backup / 'personal.txt').read_text(), 'keep this directory\n')
+        self.assertEqual(self.run_base().returncode, 0)
+        self.assertEqual(self.run_base('wsl_shell_status').returncode, 0)
+        cwd = subprocess.check_output(['bash', '-c', 'cd "$HOME/bootstrap"; pwd -P'],
+                                      env=self.env, text=True).strip()
+        self.assertEqual(cwd, str(self.repo))
+        shortcut.unlink()
+        drift = self.run_base('wsl_shell_status')
+        self.assertNotEqual(drift.returncode, 0)
+        self.assertIn(str(shortcut), drift.stdout)
+        self.assertEqual((backup / 'personal.txt').read_text(), 'keep this directory\n')
+
+    def test_checkout_already_at_shortcut_is_never_moved(self):
+        checkout = self.home / 'bootstrap'
+        shutil.move(str(self.repo), checkout)
+        self.repo = checkout
+        result = self.run_base()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertFalse(checkout.is_symlink())
+        self.assertTrue((checkout / 'wsl/zshrc').is_file())
+        self.assertFalse((self.home / 'bootstrap.pre-bootstrap.test').exists())
+        self.assertEqual(self.run_base().returncode, 0)
+        self.assertEqual(self.run_base('wsl_shell_status').returncode, 0)
+
+    def test_checkout_under_shortcut_directory_is_never_moved(self):
+        shortcut = self.home / 'bootstrap'
+        shortcut.mkdir()
+        checkout = shortcut / 'checkout'
+        shutil.move(str(self.repo), checkout)
+        self.repo = checkout
+        result = self.run_base()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertFalse(shortcut.is_symlink())
+        self.assertTrue((checkout / 'wsl/zshrc').is_file())
+        self.assertFalse((self.home / 'bootstrap.pre-bootstrap.test').exists())
+        self.assertEqual(self.run_base('wsl_shell_status').returncode, 0)
+
+    def test_image_opener_is_linked_with_backup_and_rerun(self):
+        helper = self.home / '.local/bin/bootstrap-open-image'
+        helper.parent.mkdir(parents=True)
+        helper.write_text('# prior image helper\n')
+        result = self.run_base()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(helper.is_symlink())
+        self.assertEqual(helper.resolve(), self.repo / 'wsl/open-image.py')
+        self.assertEqual(Path(str(helper) + '.pre-bootstrap.test').read_text(), '# prior image helper\n')
+        self.assertEqual(self.run_base().returncode, 0)
+        self.assertEqual(self.run_base('wsl_shell_status').returncode, 0)
+
+    def test_inline_image_renderer_is_linked_with_backup_and_rerun(self):
+        helper = self.home / '.local/bin/bootstrap-inline-image'
+        helper.parent.mkdir(parents=True)
+        helper.write_text('# prior renderer\n')
+        result = self.run_base()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(helper.is_symlink())
+        self.assertEqual(helper.resolve(), self.repo / 'wsl/inline-image.py')
+        self.assertEqual(Path(str(helper) + '.pre-bootstrap.test').read_text(), '# prior renderer\n')
+        self.assertEqual(self.run_base().returncode, 0)
+        self.assertEqual(self.run_base('wsl_shell_status').returncode, 0)
+
+    def test_file_opener_is_linked_with_backup_and_rerun(self):
+        helper = self.home / '.local/bin/bootstrap-open-file'
+        helper.parent.mkdir(parents=True)
+        helper.write_text('# prior opener\n')
+        result = self.run_base()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(helper.is_symlink())
+        self.assertEqual(helper.resolve(), self.repo / 'wsl/open-file.py')
+        self.assertEqual(Path(str(helper) + '.pre-bootstrap.test').read_text(), '# prior opener\n')
+        self.assertEqual(self.run_base().returncode, 0)
+        self.assertEqual(self.run_base('wsl_shell_status').returncode, 0)
+
+    def test_opencode_notification_plugin_is_linked_with_backup_and_rerun(self):
+        plugin = self.home / '.config/opencode/plugins/bootstrap-notify.js'
+        plugin.parent.mkdir(parents=True)
+        plugin.write_text('// personal old adapter\n')
+        result = self.run_base()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(plugin.is_symlink())
+        self.assertEqual(plugin.resolve(), self.repo / 'wsl/opencode/bootstrap-notify.js')
+        self.assertEqual(Path(str(plugin) + '.pre-bootstrap.test').read_text(), '// personal old adapter\n')
+        self.assertEqual(self.run_base().returncode, 0)
+        self.assertEqual(self.run_base('wsl_shell_status').returncode, 0)
+
+    def test_omp_notification_extension_is_linked_with_backup_and_rerun(self):
+        extension = self.home / '.omp/agent/extensions/bootstrap-notify.js'
+        extension.parent.mkdir(parents=True)
+        extension.write_text('// prior local extension\n')
+        result = self.run_base()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(extension.is_symlink())
+        self.assertEqual(extension.resolve(), self.repo / 'wsl/omp/bootstrap-notify.js')
+        self.assertEqual(Path(str(extension) + '.pre-bootstrap.test').read_text(), '// prior local extension\n')
+        self.assertEqual(self.run_base().returncode, 0)
+        self.assertEqual(self.run_base('wsl_shell_status').returncode, 0)
+
+    def test_base_setup_without_neovim_preserves_existing_editor_config(self):
+        shutil.rmtree(self.repo / "nvim")
+        editor = self.home / ".config/nvim"
+        editor.mkdir(parents=True)
+        (editor / "init.lua").write_text("-- my existing editor\n")
+        result = self.run_base()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual((editor / "init.lua").read_text(), "-- my existing editor\n")
+        self.assertFalse(editor.is_symlink())
+        self.assertEqual(self.run_base("wsl_shell_status").returncode, 0)
+
+    def test_dry_run_does_not_write(self):
+        p = self.run_base(dry=1)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertEqual(list(self.home.iterdir()), [])
+
+    def test_default_login_shell_is_configured_idempotently_and_checked(self):
+        tools = self.home / "bin"
+        tools.mkdir()
+        state = self.home / "login-shell"
+        state.write_text("/bin/bash")
+        for name, body in {
+            "getent": 'printf "me:x:1000:1000::%s:%s\\n" "$HOME" "$(cat "$HOME/login-shell")"',
+            "id": 'echo me',
+            "sudo": 'exec "$@"',
+            "chsh": 'printf "%s" "$2" > "$HOME/login-shell"; echo changed >> "$HOME/changes"',
+        }.items():
+            script = tools / name
+            script.write_text("#!/bin/sh\n" + body + "\n")
+            script.chmod(0o755)
+        self.env["PATH"] = str(tools) + ":" + os.environ["PATH"]
+        self.assertNotEqual(self.run_base("wsl_default_shell_status").returncode, 0)
+        self.assertEqual(self.run_base("wsl_default_shell", dry=1).returncode, 0)
+        self.assertEqual(state.read_text(), "/bin/bash")
+        applied = self.run_base("wsl_default_shell")
+        self.assertEqual(applied.returncode, 0, applied.stderr)
+        self.assertEqual(state.read_text(), "/usr/bin/zsh")
+        self.assertEqual(self.run_base("wsl_default_shell_status").returncode, 0)
+        self.assertEqual(self.run_base("wsl_default_shell").returncode, 0)
+        self.assertEqual((self.home / "changes").read_text(), "changed\n")
+
+    def test_missing_source_and_foreign_git_symlink_fail_without_dangling_links(self):
+        (self.repo / "zsh/starship.toml").unlink()
+        p = self.run_base()
+        self.assertNotEqual(p.returncode, 0)
+        self.assertIn("starship.toml", p.stdout + p.stderr)
+        self.assertFalse((self.home / ".config/starship.toml").is_symlink())
+        other = self.home / "foreign"
+        other.write_text("[user]\n name = Keep\n")
+        (self.home / ".gitconfig").symlink_to(other)
+        self.assertNotEqual(self.run_base().returncode, 0)
+        self.assertEqual(other.read_text(), "[user]\n name = Keep\n")
+
+    def test_local_identity_signing_and_memory_preserved(self):
+        local = self.home / ".gitconfig.local"
+        local.write_text('[user]\n name = Local Person\n email = local@example.com\n[commit]\n gpgsign = false\n')
+        memory = self.home / "AGENTS.md"
+        memory.write_text("my memory\n")
+        result = self.run_base()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual((self.home / "AGENTS.md.pre-bootstrap.test").read_text(), "my memory\n")
+        self.assertEqual(memory.resolve(), self.repo / "agents/AGENTS.md")
+        self.assertEqual(subprocess.check_output(["git", "config", "--includes", "--global", "user.email"], env=self.env, text=True).strip(), "local@example.com")
+        self.assertEqual(subprocess.check_output(["git", "config", "--includes", "--global", "commit.gpgsign"], env=self.env, text=True).strip(), "false")
+
+    def test_managed_git_symlink_migrates_without_editing_source(self):
+        src = self.repo / "git/gitconfig"
+        before = src.read_bytes()
+        (self.home / ".gitconfig").symlink_to(src)
+        result = self.run_base()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse((self.home / ".gitconfig").is_symlink())
+        self.assertEqual(src.read_bytes(), before)
+
+    def test_nvm_loads_only_on_demand_and_default_node_tools_resolve(self):
+        nvm = self.home / '.nvm'
+        (nvm / 'alias').mkdir(parents=True)
+        node_bin = nvm / 'versions/node/v24.22.0/bin'
+        node_bin.mkdir(parents=True)
+        node = node_bin / 'node'
+        node.write_text('#!/bin/sh\nprintf "node-ready\\n"\n')
+        node.chmod(0o755)
+        older = nvm / 'versions/node/v24.9.0/bin'
+        older.mkdir(parents=True)
+        (older / 'node').write_text('#!/bin/sh\nprintf "old-node\\n"\n')
+        (older / 'node').chmod(0o755)
+        (nvm / 'nvm.sh').write_text('print loaded >> "$HOME/nvm-loads"\nnvm() { print -r -- "nvm:$*"; }\n')
+        (nvm / 'bash_completion').write_text('export NVM_COMPLETION_READY=1\n')
+        command = ('source "$1"; [[ ! -e $HOME/nvm-loads ]] || exit 41; '
+                   'node; nvm use default; nvm current; '
+                   '[[ $(<"$HOME/nvm-loads") == loaded && $NVM_COMPLETION_READY == 1 ]] || exit 42')
+        aliases = nvm / 'alias/lts'
+        aliases.mkdir()
+        (aliases / '*').write_text('lts/krypton\n')
+        (aliases / 'krypton').write_text('v24.22.0\n')
+        for default in ('24', '24.22', '24.22.0', 'v24.22.0', 'lts/*'):
+            with self.subTest(default=default):
+                (nvm / 'alias/default').write_text(default + '\n')
+                (self.home / 'nvm-loads').unlink(missing_ok=True)
+                result = subprocess.run(['zsh', '-dfc', command, 'test', str(ROOT / 'wsl/zshrc')],
+                                        env=dict(self.env, PATH='/usr/bin:/bin'), capture_output=True, text=True, timeout=20)
+                self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+                self.assertEqual(result.stdout.splitlines(), ['node-ready', 'nvm:use default', 'nvm:current'])
+                self.assertEqual((self.home / 'nvm-loads').read_text(), 'loaded\n')
+
+    def test_nvm_alias_cycle_does_not_block_shell_startup(self):
+        nvm = self.home / '.nvm'
+        (nvm / 'alias').mkdir(parents=True)
+        (nvm / 'alias/default').write_text('cycle\n')
+        (nvm / 'alias/cycle').write_text('default\n')
+        (nvm / 'nvm.sh').write_text('print should-not-load\n')
+        result = subprocess.run(['zsh', '-dfc', 'source "$1"; print shell-ready',
+                                 'test', str(ROOT / 'wsl/zshrc')], env=dict(self.env, PATH='/usr/bin:/bin'),
+                                capture_output=True, text=True, timeout=5)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), 'shell-ready')
+
+    def test_login_profile_initializes_tools_and_passes_omp_through(self):
+        tools = self.home / "bin"
+        tools.mkdir()
+        for name, output in {"starship": "export PROMPT_READY=1", "fzf": "export FZF_READY=1",
+                             "zoxide": "export ZOXIDE_READY=1"}.items():
+            path = tools / name
+            path.write_text("#!/bin/sh\nprintf '%s\\n' " + shlex.quote(output) + "\n")
+            path.chmod(0o755)
+        omp = tools / 'omp'
+        omp.write_text('#!/bin/sh\nprintf "%s\\n" "omp/19.0.0" "$@"\nexit 23\n')
+        omp.chmod(0o755)
+        overlay = self.home / ".zshrc.d"
+        overlay.mkdir()
+        (overlay / "local.zsh").write_text('export OVERLAY_PROMPT=$PROMPT_READY\n')
+        env = dict(self.env, PATH=str(tools) + ":" + os.environ["PATH"])
+        # Local acceptance can use an extracted interpreter; CI uses installed zsh.
+        prefix = env.get("BOOTSTRAP_TEST_ZSH_ROOT", "")
+        init = ""
+        if prefix:
+            init = 'module_path=(' + shlex.quote(prefix + '/usr/lib/x86_64-linux-gnu/zsh/5.9') + ' $module_path); fpath=(' + shlex.quote(prefix + '/usr/share/zsh/functions/Completion') + ' $fpath); '
+        command = (init + 'source "$1"; print -r -- "$PROMPT_READY|$FZF_READY|$ZOXIDE_READY|$OVERLAY_PROMPT|$HISTSIZE"; '
+                   '(( ${+functions[omp]} == 0 )) || exit 41; omp \'one two\' \'$literal;[value]\'')
+        result = subprocess.run(["zsh", "-dfc", command, "test", str(ROOT / "wsl/zshrc")],
+                                env=env, capture_output=True, text=True, input="", timeout=20)
+        self.assertIn("1|1|1|1|100000", result.stdout)
+        self.assertEqual(result.returncode, 23, result.stderr)
+        self.assertEqual(result.stdout.splitlines()[-3:], ['omp/19.0.0', 'one two', '$literal;[value]'])
+        self.assertNotIn("pinned", result.stderr)
+
+    def test_ordinary_interactive_and_login_shells_load_bootstrap_without_manual_source(self):
+        # red-first: exempt characterization of existing startup; guards the real default-launch contract.
+        tools = self.home / "bin"
+        tools.mkdir()
+        for name, variable in [("starship", "PROMPT_READY"), ("fzf", "FZF_READY"),
+                               ("zoxide", "ZOXIDE_READY")]:
+            path = tools / name
+            path.write_text("#!/bin/sh\necho 'export " + variable + "=1'\n")
+            path.chmod(0o755)
+        self.assertEqual(self.run_base().returncode, 0)
+        env = dict(self.env, PATH=str(tools) + ":" + os.environ["PATH"])
+        for mode in ("-ic", "-lic"):
+            with self.subTest(mode=mode):
+                result = subprocess.run(["zsh", mode,
+                    '[[ $PROMPT_READY == 1 && $FZF_READY == 1 && $ZOXIDE_READY == 1 && $HISTSIZE == 100000 ]] && print BOOTSTRAP_READY'],
+                    env=env, capture_output=True, text=True, input="", timeout=20)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn("BOOTSTRAP_READY", result.stdout)
+
+
+@unittest.skipUnless(shutil.which("tmux"), "requires real tmux")
+class TmuxTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(prefix="bootstrap tmux ")
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        self.socket = str(self.root / "socket")
+        self.tmux("-f", str(ROOT / "wsl/tmux.conf"), "new-session", "-d", "-s", "test", "sleep 120")
+        self.addCleanup(lambda: self.tmux("kill-server", check=False))
+        self.tmux('source-file', str(ROOT / 'wsl/tmux.conf'))  # Syntax errors must fail, not silently leave defaults.
+        self.pane = self.tmux("display-message", "-p", "#{pane_id}").stdout.strip()
+        self.env = dict(os.environ, TMUX=self.tmux("display-message", "-p", "#{socket_path},#{pid},0").stdout.strip(), TMUX_PANE=self.pane)
+
+    def tmux(self, *args, check=True):
+        return subprocess.run(["tmux", "-S", self.socket, *args], text=True, capture_output=True, check=check)
+
+    def helper(self, name, *args, env=None, cwd=None):
+        return subprocess.run(["bash", str(ROOT / "wsl" / name), *args], env=env or self.env, cwd=cwd, text=True, capture_output=True)
+
+    def test_notify_targets_only_current_pane_and_clears(self):
+        second = self.tmux("split-window", "-d", "-P", "-F", "#{pane_id}", "sleep 120").stdout.strip()
+        for state in ("waiting", "done", "clear"):
+            p = self.helper("notify.sh", state)
+            self.assertEqual(p.returncode, 0, p.stderr)
+            value = self.tmux("show-options", "-p", "-v", "-t", self.pane, "@bootstrap_agent", check=False).stdout.strip()
+            self.assertEqual(value, "" if state == "clear" else state)
+            self.assertEqual(self.tmux("show-options", "-p", "-v", "-t", second, "@bootstrap_agent", check=False).stdout, "")
+        self.assertNotEqual(self.helper("notify.sh", "invalid").returncode, 0)
+        clean_env = dict(self.env, TMUX="", TMUX_PANE="")
+        self.assertEqual(self.helper("notify.sh", "done", env=clean_env).returncode, 0)
+
+    def test_notify_tracks_state_age_without_reordering_repeated_events(self):
+        for state in ('processing', 'waiting', 'ready', 'error', 'idle'):
+            result = self.helper('notify.sh', state)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            expected = 'done' if state == 'ready' else state
+            self.assertEqual(self.tmux('show-options', '-pv', '-t', self.pane, '@bootstrap_agent').stdout.strip(), expected)
+            stamp = self.tmux('show-options', '-pv', '-t', self.pane, '@bootstrap_agent_since').stdout.strip()
+            self.assertRegex(stamp, r'^\d+$')
+            self.assertEqual(self.helper('notify.sh', state).returncode, 0)
+            self.assertEqual(self.tmux('show-options', '-pv', '-t', self.pane, '@bootstrap_agent_since').stdout.strip(), stamp)
+        self.assertEqual(self.helper('notify.sh', 'clear').returncode, 0)
+        self.assertEqual(self.tmux('show-options', '-pv', '-t', self.pane,
+                                  '@bootstrap_agent_since', check=False).stdout.strip(), '')
+
+    def test_clone_single_executable_path_with_spaces(self):
+        repo = self.root / "repo"
+        repo.mkdir()
+        subprocess.run(["git", "init", "-q", str(repo)], check=True)
+        subprocess.run(["git", "-C", str(repo), "-c", "user.name=Test", "-c", "user.email=t@example.com", "commit", "-qm", "initial", "--allow-empty"], check=True)
+        lease = self.root / "lease"
+        subprocess.run(["git", "-C", str(repo), "worktree", "add", "-qb", "lease", str(lease)], check=True)
+        treehouse = self.root / "treehouse"
+        treehouse.write_text(TREEHOUSE_LEASE_STUB)
+        treehouse.chmod(0o755)
+        record = self.root / "record"
+        agent = self.root / "agent with spaces"
+        agent.write_text('#!/bin/sh\nprintf "%s" "$PWD" > ' + shlex.quote(str(record)) + '\n')
+        agent.chmod(0o755)
+        env = dict(self.env, PATH=str(self.root) + ":" + os.environ["PATH"], LEASE=str(lease), RECORD=str(record))
+        result = self.helper("clone.sh", str(agent), env=env, cwd=repo)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for _ in range(40):
+            if record.exists():
+                break
+            time.sleep(.05)
+        self.assertTrue(record.exists(), "single executable with spaces was not launched")
+        self.assertEqual(record.read_text(), str(lease))
+
+    def test_clone_split_direction_size_and_returned_pane_id(self):
+        repo = self.root / 'source'
+        subprocess.run(['git', 'init', '-q', str(repo)], check=True)
+        subprocess.run(['git', '-C', str(repo), '-c', 'user.name=Test', '-c',
+                        'user.email=test@example.invalid', 'commit', '-qm', 'initial', '--allow-empty'], check=True)
+        lease = self.root / 'lease'
+        subprocess.run(['git', '-C', str(repo), 'worktree', 'add', '-qb', 'lease', str(lease)], check=True)
+        treehouse = self.root / 'treehouse'
+        treehouse.write_text(TREEHOUSE_LEASE_STUB)
+        treehouse.chmod(0o755)
+        env = dict(self.env, PATH=str(self.root) + ':' + os.environ['PATH'], LEASE=str(lease),
+                   BOOTSTRAP_CLONE_DIRECTION='right', BOOTSTRAP_CLONE_PERCENT='60')
+        before = self.tmux('display-message', '-p', '-t', self.pane, '#{pane_width} #{pane_height}').stdout.split()
+        result = self.helper('clone.sh', 'sleep', '120', env=env, cwd=repo)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        new_pane = result.stdout.strip()
+        self.assertRegex(new_pane, r'^%\d+$')
+        after = self.tmux('display-message', '-p', '-t', new_pane, '#{pane_width} #{pane_height}').stdout.split()
+        self.assertEqual(after[1], before[1], 'right split must preserve pane height')
+        self.assertGreater(int(after[0]), int(before[0]) // 2, 'new pane should take 60 percent')
+        for direction, percent in [('diagonal', '50'), ('right', '0'), ('down', '100'), ('down', 'x')]:
+            bad = self.helper('clone.sh', 'sleep', '120', env=dict(env,
+                              BOOTSTRAP_CLONE_DIRECTION=direction, BOOTSTRAP_CLONE_PERCENT=percent), cwd=repo)
+            self.assertNotEqual(bad.returncode, 0)
+        self.assertEqual(len(self.tmux('list-panes', '-F', '#{pane_id}').stdout.splitlines()), 2)
+
+    def test_clone_without_argv_reads_real_foreground_process(self):
+        repo = self.root / 'source'
+        subprocess.run(['git', 'init', '-q', str(repo)], check=True)
+        subprocess.run(['git', '-C', str(repo), '-c', 'user.name=Test', '-c',
+                        'user.email=test@example.invalid', 'commit', '-qm', 'initial', '--allow-empty'], check=True)
+        lease = self.root / 'lease'
+        subprocess.run(['git', '-C', str(repo), 'worktree', 'add', '-qb', 'lease', str(lease)], check=True)
+        treehouse = self.root / 'treehouse'
+        treehouse.write_text(TREEHOUSE_LEASE_STUB)
+        treehouse.chmod(0o755)
+        agent = self.root / 'agent.py'
+        record = self.root / 'argv.json'
+        agent.write_text('import json,os,pathlib,sys,time\n'
+                         'if os.getcwd()!=sys.argv[1]: pathlib.Path(sys.argv[2]).write_text(json.dumps([os.getcwd(),sys.argv[3:]]))\n'
+                         'time.sleep(120)\n')
+        source = self.tmux('new-window', '-d', '-P', '-F', '#{pane_id}', '-c', str(repo),
+                           'python3', str(agent), str(repo), str(record), 'literal space', '$(touch injected)').stdout.strip()
+        env = dict(self.env, TMUX_PANE=source, PATH=str(self.root) + ':' + os.environ['PATH'], LEASE=str(lease))
+        # Deliberately invoke from another cwd: source process cwd must win.
+        result = self.helper('clone.sh', env=env, cwd=self.root)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for _ in range(100):
+            if record.exists():
+                break
+            time.sleep(.02)
+        self.assertTrue(record.exists(), 'foreground program was not cloned')
+        self.assertEqual(json.loads(record.read_text()), [str(lease), ['literal space', '$(touch injected)']])
+        self.assertFalse((lease / 'injected').exists())
+
+    def test_omp_clone_cwd_flag_cannot_redirect_back_to_the_source_checkout(self):
+        self.assert_clone_cwd_flags('omp', ('--cwd', '--cwd='))
+
+    def test_codex_clone_cd_flags_cannot_redirect_back_to_the_source_checkout(self):
+        self.assert_clone_cwd_flags('codex', ('-C', '--cd', '--cd='))
+
+    def test_codex_clone_compact_cd_flag_keeps_the_leased_checkout(self):
+        self.assert_clone_cwd_flags('codex', ('-C{}', '-C={}'))
+
+    @unittest.skipUnless(shutil.which('node'), 'requires Linux Node')
+    def test_codex_npm_launcher_clone_keeps_cd_in_the_leased_checkout(self):
+        self.assert_clone_cwd_flags('codex', ('-C', '--cd', '--cd='), node_wrapper=True)
+
+    @unittest.skipUnless(shutil.which('node'), 'requires Linux Node')
+    def test_codex_npm_clone_compact_cd_flag_keeps_the_leased_checkout(self):
+        self.assert_clone_cwd_flags('codex', ('-C{}', '-C={}'), node_wrapper=True)
+
+    def assert_clone_cwd_flags(self, program, options, node_wrapper=False):
+        repo = self.root / 'source repo'
+        subprocess.run(['git', 'init', '-q', str(repo)], check=True)
+        subprocess.run(['git', '-C', str(repo), '-c', 'user.name=Test', '-c',
+                        'user.email=test@example.invalid', 'commit', '-qm', 'initial', '--allow-empty'], check=True)
+        lease = self.root / 'leased worktree'
+        subprocess.run(['git', '-C', str(repo), 'worktree', 'add', '-qb', 'lease', str(lease)], check=True)
+        bindir = self.root / 'bin'
+        bindir.mkdir()
+        treehouse = bindir / 'treehouse'
+        treehouse.write_text(TREEHOUSE_LEASE_STUB)
+        treehouse.chmod(0o755)
+        agent = bindir / program
+        record = self.root / 'record.json'
+        agent.write_text('#!/usr/bin/python3\nimport json,os,pathlib,sys,time\n'
+                         'args=sys.argv[1:]\n'
+                         'directory=args[0].split("=",1)[1] if "=" in args[0] else (args[0][2:] if args[0].startswith("-C") and len(args[0])>2 else args[1])\n'
+                         'os.chdir(directory)\n'
+                         f'pathlib.Path({str(record)!r}).write_text(json.dumps([os.getcwd(),args]))\n'
+                         'time.sleep(120)\n')
+        agent.chmod(0o755)
+        argv = [str(agent)]
+        if node_wrapper:
+            entrypoint = bindir / '@openai/codex/bin/codex.js'
+            entrypoint.parent.mkdir(parents=True)
+            entrypoint.write_text('const fs=require("fs"); const args=process.argv.slice(2);\n'
+                                  'process.chdir(args[0].includes("=")?args[0].split("=").slice(1).join("="):(args[0].startsWith("-C")&&args[0].length>2?args[0].slice(2):args[1]));\n'
+                                  f'fs.writeFileSync({json.dumps(str(record))},JSON.stringify([process.cwd(),args]));\n'
+                                  'setInterval(()=>{},10000);\n')
+            agent.unlink()
+            agent.symlink_to(entrypoint)
+            argv = [shutil.which('node'), str(agent)]
+        env = dict(self.env, PATH=str(bindir) + ':' + os.environ['PATH'], LEASE=str(lease))
+        for option in options:
+            if '{}' in option:
+                flags, expected = [option.format(repo)], [option.format(lease)]
+            else:
+                flags = [option + str(repo)] if option.endswith('=') else [option, str(repo)]
+                expected = [option + str(lease)] if option.endswith('=') else [option, str(lease)]
+            with self.subTest(flags=flags):
+                literals = (['--system-prompt', '--cwd=/literal', '--append-system-prompt', '--cwd']
+                            if program == 'omp' else [])
+                result = self.helper('clone.sh', *argv, *flags, *literals, '--', '--cd=keep', 'literal --cwd=keep', cwd=repo, env=env)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                try:
+                    for _ in range(100):
+                        if record.exists():
+                            break
+                        time.sleep(.02)
+                    self.assertTrue(record.exists())
+                    self.assertEqual(json.loads(record.read_text()),
+                                     [str(lease), [*expected, *literals, '--', '--cd=keep', 'literal --cwd=keep']])
+                finally:
+                    self.tmux('kill-pane', '-t', result.stdout.strip(), check=False)
+                    record.unlink(missing_ok=True)
+
+    def test_clone_bare_shell_opens_a_shell_without_a_worktree_lease(self):
+        self.tmux('set-option', '-g', 'default-shell', '/bin/sh')
+        source = self.tmux('new-window', '-d', '-P', '-F', '#{pane_id}', '-c', str(self.root),
+                           'zsh', '-f').stdout.strip()
+        result = self.helper('clone.sh', env=dict(self.env, TMUX_PANE=source), cwd=self.root)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertRegex(result.stdout.strip(), r'^%\d+$')
+        self.assertEqual(self.tmux('display-message', '-p', '-t', result.stdout.strip(),
+                                  '#{pane_current_path}').stdout.strip(), str(self.root))
+
+    def test_clone_requires_real_different_worktree_and_preserves_argv(self):
+        repo = self.root / "source repo"
+        repo.mkdir()
+        subprocess.run(["git", "init", "-q", str(repo)], check=True)
+        subprocess.run(["git", "-C", str(repo), "-c", "user.name=Test", "-c", "user.email=t@example.com", "commit", "-qm", "initial", "--allow-empty"], check=True)
+        worktree = self.root / "leased worktree"
+        subprocess.run(["git", "-C", str(repo), "worktree", "add", "-qb", "lease", str(worktree)], check=True)
+        bindir = self.root / "bin"
+        bindir.mkdir()
+        treehouse = bindir / "treehouse"
+        treehouse.write_text(TREEHOUSE_LEASE_STUB)
+        treehouse.chmod(0o755)
+        env = dict(self.env, PATH=str(bindir) + ":" + os.environ["PATH"], LEASE=str(worktree))
+        record = self.root / "argv.json"
+        agent = self.root / "record.py"
+        agent.write_text('import json,os,sys; open(sys.argv[1],"w").write(json.dumps([os.getcwd(),sys.argv[2:]]))\n')
+        argv = ["python3", str(agent), str(record), "space value", "$(touch should-not-exist)", "a'b; c"]
+        for lease, code in [(str(worktree), "2"), (str(repo), "0"), (str(self.root), "0")]:
+            badenv = dict(env, LEASE=lease, LEASE_EXIT=code)
+            p = self.helper("clone.sh", *argv, cwd=repo, env=badenv)
+            self.assertNotEqual(p.returncode, 0, p.stdout)
+            self.assertFalse(record.exists())
+        p = self.helper("clone.sh", *argv, cwd=repo, env=env)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        for _ in range(40):
+            if record.exists():
+                break
+            time.sleep(.05)
+        import json
+        self.assertTrue(record.exists(), p.stderr)
+        self.assertEqual(json.loads(record.read_text()), [str(worktree), argv[3:]])
+        self.assertFalse((worktree / "should-not-exist").exists())
+        self.assertNotEqual(self.helper("clone.sh", *argv, cwd=repo, env=dict(env, TMUX="")).returncode, 0)
+
+
+if __name__ == "__main__":
+    unittest.main()

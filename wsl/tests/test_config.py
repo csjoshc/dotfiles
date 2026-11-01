@@ -1,0 +1,206 @@
+"""Run the actual Linux entry point against disposable homes and vaults."""
+import json
+import os
+import shutil
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+class ConfigTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory(prefix="bootstrap integration ")
+        self.addCleanup(self.temp.cleanup)
+        self.base = Path(self.temp.name)
+        self.home = self.base / "home"
+        self.home.mkdir()
+        tools = self.base / "bin"
+        tools.mkdir()
+        jq = shutil.which("jq")
+        if not jq:
+            self.fail("Linux integration tests require jq")
+        shutil.copy2(jq, tools / "jq")
+        # Account-database boundary: disposable HOME must never change the real user's shell.
+        account = tools / "getent"
+        account.write_text('#!/bin/sh\nprintf "test:x:1000:1000::%s:/usr/bin/zsh\\n" "$HOME"\n')
+        account.chmod(0o755)
+        defaults = self.base / "omp-defaults"
+        defaults.write_text("#!/bin/bash\nexit 0\n")
+        self.env = dict(os.environ, HOME=str(self.home), SKILLS_REPO="",
+                        PATH=str(tools) + ":" + os.environ["PATH"],
+                        BOOTSTRAP_OMP_DEFAULTS=str(defaults),
+                        GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=str(self.home / ".gitconfig"))
+        self.payload = self.base / "obsidian"
+        (self.payload / "plugins/obsidian-git").mkdir(parents=True)
+        (self.payload / "appearance.json").write_text('{"theme":"shared"}')
+        (self.payload / "community-plugins.json").write_text('["obsidian-git"]')
+        (self.payload / "plugins/obsidian-git/data.json").write_text(json.dumps({
+            "commitMessage": "shared", "autoSaveInterval": 1, "autoPushInterval": 0,
+            "autoPullInterval": 10, "autoPullOnBoot": True, "disablePush": False,
+            "pullBeforePush": True}))
+        self.env["BOOTSTRAP_OBSIDIAN_BASE"] = str(self.payload)
+
+    def run_setup(self, *args):
+        return subprocess.run(["bash", str(ROOT / "bootstrap-wsl.sh"), *map(str, args)],
+                              env=self.env, capture_output=True, text=True)
+
+    def test_full_config_rerun_and_no_write_dry_run(self):
+        args = ("--no-packages", "--no-sync")
+        dry = self.run_setup(*args, "--dry-run")
+        self.assertEqual(dry.returncode, 0, dry.stderr)
+        self.assertEqual(list(self.home.iterdir()), [])
+        real = self.run_setup(*args)
+        self.assertEqual(real.returncode, 0, real.stderr)
+        self.assertTrue((self.home / ".zshrc").is_symlink())
+        before = (self.home / ".gitconfig").read_bytes()
+        self.assertEqual(self.run_setup(*args).returncode, 0)
+        self.assertEqual((self.home / ".gitconfig").read_bytes(), before)
+
+    def test_installed_hook_runs_the_real_notification_helper(self):
+        settings = self.home / ".claude/settings.json"
+        settings.parent.mkdir()
+        settings.write_text('{"theme":"preserve"}')
+        result = self.run_setup("--no-packages", "--no-sync", "--agent-hooks")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        data = json.loads(settings.read_text())
+        self.assertEqual(data["theme"], "preserve")
+        command = data["hooks"]["Stop"][0]["hooks"][0]["command"]
+        event = subprocess.run(["bash", "-c", command], env=dict(self.env, TMUX=""),
+                               capture_output=True, text=True)
+        self.assertEqual(event.returncode, 0, event.stderr)
+
+    def test_vault_add_update_capture_and_remove_preserve_notes_and_local_state(self):
+        vault = self.home / "notes with spaces"
+        vault.mkdir()
+        (vault / "note.md").write_text("keep my note")
+        (vault / ".obsidian").mkdir()
+        (vault / ".obsidian/app.json").write_text('{"local":true}')
+        result = self.run_setup("--add-vault", vault)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(".obsidian/workspace.json", (vault / ".gitignore").read_text().splitlines())
+        target = vault / ".obsidian/plugins/obsidian-git/data.json"
+        data = json.loads(target.read_text())
+        self.assertEqual(data["autoSaveInterval"], 0)
+        self.assertTrue(data["disablePush"])
+        self.assertFalse(data["pullBeforePush"])
+        data["autoSaveInterval"] = 17
+        target.write_text(json.dumps(data))
+        self.assertEqual(self.run_setup("--add-vault", vault, "--update").returncode, 0)
+        self.assertEqual(json.loads(target.read_text())["autoSaveInterval"], 17)
+        (vault / ".obsidian/appearance.json").write_text('{"theme":"captured"}')
+        self.assertEqual(self.run_setup("--capture-vault", vault).returncode, 0)
+        self.assertEqual(json.loads((self.payload / "appearance.json").read_text())["theme"], "captured")
+        self.assertEqual(self.run_setup("--remove-vault", vault).returncode, 0)
+        self.assertEqual((vault / "note.md").read_text(), "keep my note")
+        self.assertEqual((vault / ".obsidian/app.json").read_text(), '{"local":true}')
+        self.assertFalse((vault / ".obsidian/appearance.json").is_symlink())
+
+    def test_vault_capture_adds_enabled_plugins_and_removes_disabled_ones(self):
+        for plugin in ("kept-plugin", "disabled-plugin"):
+            directory = self.payload / "plugins" / plugin
+            directory.mkdir()
+            (directory / "main.js").write_text(plugin)
+        (self.payload / "community-plugins.json").write_text(
+            json.dumps(["kept-plugin", "disabled-plugin"]))
+        vault = self.home / "capture-plugins"
+        self.assertEqual(self.run_setup("--add-vault", vault).returncode, 0)
+        config = vault / ".obsidian"
+        (config / "community-plugins.json").write_text(json.dumps(["kept-plugin", "added-plugin"]))
+        added = config / "plugins/added-plugin"
+        added.mkdir(parents=True)
+        (added / "main.js").write_text("added")
+
+        result = self.run_setup("--capture-vault", vault)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse((self.payload / "plugins/disabled-plugin").exists())
+        self.assertEqual((self.payload / "plugins/added-plugin/main.js").read_text(), "added")
+        self.assertEqual(json.loads((self.payload / "community-plugins.json").read_text()),
+                         ["kept-plugin", "added-plugin"])
+
+    def test_bootstrap_skip_plugins_drops_a_layer_plugin_from_seeds(self):
+        # The engine drops skipped IDs from a new vault's enabled list but still
+        # copies their files; Windows removals use BOOTSTRAP_REMOVE_PLUGINS.
+        (self.payload / "plugins/obsidian-importer").mkdir()
+        (self.payload / "plugins/obsidian-importer/main.js").write_text("x")
+        plugins = json.loads((self.payload / "community-plugins.json").read_text())
+        plugins.append("obsidian-importer")
+        (self.payload / "community-plugins.json").write_text(json.dumps(plugins))
+        vault = self.home / "skipped"
+        with_skip = subprocess.run(["bash", str(ROOT / "bootstrap-wsl.sh"), "--add-vault", str(vault)],
+                                   env=dict(self.env, BOOTSTRAP_SKIP_PLUGINS="obsidian-excalidraw-plugin,obsidian-importer"),
+                                   capture_output=True, text=True)
+        self.assertEqual(with_skip.returncode, 0, with_skip.stderr)
+        enabled = json.loads((vault / ".obsidian/community-plugins.json").read_text())
+        self.assertEqual(enabled, ["obsidian-git"])
+        self.assertTrue((vault / ".obsidian/plugins/obsidian-importer/main.js").is_file())
+        second = self.home / "unskipped"
+        self.assertEqual(self.run_setup("--add-vault", str(second)).returncode, 0)
+        self.assertIn("obsidian-importer", json.loads((second / ".obsidian/community-plugins.json").read_text()))
+
+    def test_bootstrap_remove_plugins_prunes_existing_vault_on_update(self):
+        importer = self.payload / "plugins/obsidian-importer"
+        importer.mkdir()
+        (importer / "main.js").write_text("x")
+        plugins = json.loads((self.payload / "community-plugins.json").read_text())
+        plugins.append("obsidian-importer")
+        (self.payload / "community-plugins.json").write_text(json.dumps(plugins))
+        vault = self.home / "windows-vault"
+        config = vault / ".obsidian"
+        config.mkdir(parents=True)
+        (config / "community-plugins.json").write_text(json.dumps(
+            ["obsidian-git", "obsidian-excalidraw-plugin", "obsidian-importer"]))
+        env = dict(self.env,
+                   BOOTSTRAP_SKIP_PLUGINS="obsidian-excalidraw-plugin",
+                   BOOTSTRAP_REMOVE_PLUGINS="obsidian-importer")
+        result = subprocess.run(["bash", str(ROOT / "bootstrap-wsl.sh"), "--add-vault", str(vault), "--update"],
+                                env=env, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads((config / "community-plugins.json").read_text()),
+                         ["obsidian-git", "obsidian-excalidraw-plugin"])
+
+    def test_plugin_runtime_state_is_per_vault_and_not_drift(self):
+        # TaskNotes rewrites its release marker at runtime; like the Git sync
+        # keys this is vault-owned state, so add-vault keeps it and status
+        # ignores it instead of reporting drift or overwriting the vault.
+        (self.payload / "plugins/tasknotes").mkdir(parents=True)
+        (self.payload / "plugins/tasknotes/data.json").write_text('{"editorWidth":480}')
+        vault = self.home / "stateful"
+        (vault / ".obsidian/plugins/tasknotes").mkdir(parents=True)
+        (vault / ".obsidian/plugins/tasknotes/data.json").write_text(
+            '{"editorWidth":480,"lastNotifiedReleaseVersion":"4.13.10"}')
+        result = self.run_setup("--add-vault", str(vault))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads((vault / ".obsidian/plugins/tasknotes/data.json").read_text()),
+                         {"editorWidth": 480, "lastNotifiedReleaseVersion": "4.13.10"})
+        loop = '''set -euo pipefail
+. "%s/lib/common.sh"; . "%s/wsl/lib/packs.sh"; . "%s/lib/vaults.sh"
+VAULT='%s'
+while IFS=$'\\t' read -r rel src; do
+  if ! vault_same "$rel" "$src" "$VAULT/.obsidian/$rel"; then
+    printf 'drift: %%s\\n' "$rel"; exit 1
+  fi
+done < <(vault_files)
+echo engine-status-ok
+''' % (ROOT, ROOT, ROOT, vault)
+        status = subprocess.run(["bash", "-c", loop],
+                                env=dict(self.env, BOOTSTRAP_SKIP_PLUGINS="obsidian-importer"),
+                                capture_output=True, text=True)
+        self.assertEqual(status.returncode, 0, status.stderr + status.stdout)
+
+    def test_vault_dry_run_and_duplicate_basename_are_safe(self):
+        vault = self.home / "notes"
+        result = self.run_setup("--add-vault", vault, "--dry-run")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(list(self.home.iterdir()), [])
+        self.assertEqual(self.run_setup("--add-vault", vault).returncode, 0)
+        other = self.base / "other/notes"
+        other.parent.mkdir()
+        self.assertNotEqual(self.run_setup("--add-vault", other).returncode, 0)
+        self.assertFalse(other.exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

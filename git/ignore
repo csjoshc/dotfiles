@@ -1,0 +1,16 @@
+# Global ignore, linked as ~/.config/git/ignore (git reads it when core.excludesFile is unset).
+# Personal tooling state goes here, not in each repo's .gitignore, which teammates see.
+**/.claude/settings.local.json
+# Local planning (antiplan, spec-writer, handoff); never committed to a source repo.
+# Legacy lines: drop these once every repo has moved its local dirs under .agent-local/.
+.plan/
+.tickets/
+.handoff/
+
+# Agent worktrees (see ~/AGENTS.md); every repo needs this, not only the ones that list it.
+.worktrees/
+
+# Local agent scratch and memory; never committed (see ~/AGENTS.md "Memory").
+.agent-local/
+# Legacy memory file; drop this line once ~/.memory.md and other repos' copies have moved.
+.memory.md

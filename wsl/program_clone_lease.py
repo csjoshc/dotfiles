@@ -1,0 +1,362 @@
+"""Owned single-clone allocations and private fan-out process/lease receipts."""
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+import uuid
+from pathlib import Path
+
+from opencode_session_owner import explicit_session
+
+CODEX_VALUE_OPTIONS = {'-c', '--config', '--enable', '--disable', '--remote', '--remote-auth-token-env',
+                       '-i', '--image', '-m', '--model', '--local-provider', '-p', '--profile',
+                       '-s', '--sandbox', '--add-dir', '-a', '--ask-for-approval', '-C', '--cd',
+                       '--thread-source', '--cyber-access-program', '--output-schema', '--color',
+                       '-o', '--output-last-message'}
+
+
+OMP_VALUE_OPTIONS = {'--cwd', '--config', '--add-dir', '--mode', '--fork', '--provider',
+                     '--model', '--smol', '--slow', '--goal', '--prewalk-into',
+                     '--plan-yolo-into', '--max-time', '--service-tier', '--api-key',
+                     '--system-prompt', '--system-prompt-template', '--append-system-prompt',
+                     '--provider-session-id', '--prompt-cache-key', '--session-dir',
+                     '--models', '--tools', '--thinking', '--export', '--hook', '--extension',
+                     '-e', '--trusted-extension', '--plugin-dir', '--skills', '--approval-mode',
+                     '--profile', '--alias'}
+
+
+def codex_arg_start(argv):
+    """Recognize the native CLI and the existing installed npm launcher form."""
+    if not argv:
+        return None
+    program = Path(argv[0]).name
+    if program == 'codex':
+        return 1
+    if (program in {'node', 'nodejs'} and len(argv) > 1 and Path(argv[1]).exists()
+            and os.path.realpath(argv[1]).endswith('/@openai/codex/bin/codex.js')):
+        return 2
+    return None
+
+
+def run(args, env, cwd=None, timeout=20):
+    return subprocess.run(args, env=env, cwd=cwd, stdin=subprocess.DEVNULL,
+                          capture_output=True, text=True, check=True, timeout=timeout).stdout.strip()
+
+
+def process(pid):
+    base = Path('/proc') / str(pid)
+    if base.stat().st_uid != os.getuid():
+        raise ValueError('foreign process owner')
+    stat = (base / 'stat').read_text()
+    return base, stat[stat.rindex(')') + 2:].split()
+
+
+def server(env):
+    return run(['tmux', 'display-message', '-p', '#{socket_path}:#{pid}'], env)
+
+
+def snapshot(pane, env):
+    pid = int(run(['tmux', 'display-message', '-p', '-t', pane, '#{pane_pid}'], env))
+    _, root = process(pid)
+    front = int(root[5])
+    base, fields = process(front)
+    if int(root[4]) == 0 or fields[4] != root[4]:
+        raise ValueError('foreground process does not own the pane tty')
+    argv = [os.fsdecode(value) for value in (base / 'cmdline').read_bytes().split(b'\0') if value]
+    if not argv:
+        raise ValueError('foreground argv is unavailable')
+    return dict(pane=pane, root_pid=pid, root_start=root[19], pid=front, start=fields[19],
+                tty=fields[4], argv=argv, directory=os.readlink(base / 'cwd'),
+                executable=os.readlink(base / 'exe'), server=server(env))
+
+
+def rewrite(argv, lease):
+    """Keep explicit agent cwd options inside the allocated worktree."""
+    result = list(argv)
+    program, first = Path(result[0]).name, 1
+    if program == 'opencode':
+        if result[1:2] == ['mini']:
+            return result
+        index = 1
+        while index < len(result):
+            token = result[index]
+            if token in {'--prompt', '--log-level'}:
+                index += 2
+                continue
+            if token == '--':
+                if index + 1 < len(result):
+                    result[index + 1] = lease
+                    return result
+                break
+            if not token.startswith('-'):
+                result[index] = lease
+                return result
+            index += 1
+        return result + [lease]
+    codex_first = codex_arg_start(result)
+    if codex_first is not None:
+        index, found = codex_first, False
+        while index < len(result) and result[index] != '--':
+            token = result[index]
+            if token in {'-C', '--cd'}:
+                if index + 1 >= len(result):
+                    raise ValueError('agent cwd option requires a directory')
+                result[index + 1], found = lease, True
+                index += 2
+            elif token.startswith('--cd=') or (token.startswith('-C') and len(token) > 2):
+                prefix = '--cd=' if token.startswith('--cd=') else ('-C=' if token.startswith('-C=') else '-C')
+                result[index], found = prefix + lease, True
+                index += 1
+            elif token in CODEX_VALUE_OPTIONS:
+                if index + 1 >= len(result):
+                    raise ValueError('Codex option requires a value: ' + token)
+                index += 2
+            else:
+                index += 1
+        if not found:
+            # A saved fork can restore its source workspace without chdir'ing
+            # the process. Pin Codex's logical cwd as well as tmux's launch cwd.
+            result[index:index] = ['-C', lease]
+        return result
+    if program == 'omp':
+        index = first
+        while index < len(result):
+            token = result[index]
+            if token == '--':
+                break
+            if token == '--cwd':
+                if index + 1 >= len(result):
+                    raise ValueError('agent cwd option requires a directory')
+                result[index + 1] = lease
+                index += 1
+            elif token.startswith('--cwd='):
+                result[index] = token.split('=', 1)[0] + '=' + lease
+            elif token in OMP_VALUE_OPTIONS:
+                # Built-in values may look like flags; preserve their literal text.
+                index += 1
+            index += 1
+    return result
+
+
+def validate_session_launch(argv):
+    """Refuse saved-session replay without verified distinct-session ownership.
+
+    Native --fork is distinct: installed acceptance proves a new session is
+    created in the launch cwd. Resume/continue need a separate source resolver.
+    Value flags mirror the pinned v18.12.2 CLI table; don't interpret their
+    literal values as selectors. Unknown flags remain conservative boundaries.
+    """
+    if Path(argv[0]).name == 'opencode':
+        if explicit_session(argv, required=False) is not None:
+            raise ValueError('OpenCode session cloning needs a verified distinct-session fork')
+        return
+    first = codex_arg_start(argv)
+    if first is not None:
+        index, exec_mode = first, False
+        while index < len(argv):
+            token = argv[index]
+            if token == '--':
+                return
+            if token in CODEX_VALUE_OPTIONS:
+                index += 2
+                continue
+            if token.startswith('-'):
+                index += 1
+                continue
+            if token == 'resume':
+                raise ValueError('Codex resume cloning needs a verified distinct-session fork')
+            if not exec_mode and token in {'exec', 'e'}:
+                exec_mode = True
+                index += 1
+                continue
+            return
+        return
+    if Path(argv[0]).name != 'omp':
+        return
+    selectors = {'--resume', '-r', '--session', '--restore', '--continue', '-c'}
+    index = 1
+    while index < len(argv):
+        token = argv[index]
+        if token == '--':
+            break
+        if token.split('=', 1)[0] in selectors:
+            raise ValueError('OMP session resume/continue cloning needs a verified source resolver; '
+                             'use an explicit native --fork path for a separate session')
+        # --plan may be a boolean extension when followed by another flag.
+        plan_value = (token == '--plan' and index + 1 < len(argv)
+                      and not argv[index + 1].startswith('-'))
+        index += 2 if token in OMP_VALUE_OPTIONS or plan_value else 1
+
+
+def verify_pane(receipt, env):
+    pane = receipt['pane']
+    if pane in {receipt['origin'], receipt['target']} or server(env) != receipt['server']:
+        raise ValueError('source/server ownership changed')
+    if 'proof' in receipt:
+        if snapshot(pane, env) != receipt['proof']:
+            raise ValueError('new pane process changed')
+    else:
+        pid, dead = run(['tmux', 'display-message', '-p', '-t', pane,
+                         '#{pane_pid} #{pane_dead}'], env).split()
+        if int(pid) != receipt['pane_pid']:
+            raise ValueError('new pane generation changed')
+        if dead != '1':
+            _, fields = process(int(pid))
+            if fields[19] != receipt.get('pane_start'):
+                raise ValueError('new pane process generation changed')
+
+
+def rollback(receipt, env):
+    """Reclaim only unchanged new resources; never force dirty/adopted work away."""
+    try:
+        pane = receipt.get('pane')
+        if pane:
+            verify_pane(receipt, env)
+        git_env = dict(env, GIT_OPTIONAL_LOCKS='0')
+        lease = receipt['lease']
+        if (run(['git', 'status', '--porcelain=v1', '--untracked-files=normal', '--ignored',
+                 '--ignore-submodules=none'], git_env, lease)
+                or run(['git', 'rev-parse', 'HEAD'], git_env, lease) != receipt['revision']):
+            raise ValueError('new worktree changed')
+        if pane:
+            verify_pane(receipt, env)
+            run(['tmux', 'kill-pane', '-t', pane], env, timeout=4)
+        run(['treehouse', 'return', lease, '--if-lease-id=' + receipt['lease_id'],
+             '--if-lease-holder=' + receipt['holder']], env)
+        return True
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError):
+        print('fanout: allocation cleanup requires review: ' + receipt.get('pane', '(no pane)') +
+              ' ' + receipt.get('lease', '(lease unavailable)'), file=sys.stderr)
+        return False
+
+
+def source_branch(env, runner):
+    """Resolve only an existing branch at a detached source's exact HEAD."""
+    branch = runner(['git', 'branch', '--show-current'], env)
+    if not branch:
+        # Treehouse --base accepts branch names, not SHAs. A pooled checkout
+        # normally has detached HEAD at a source branch tip; reuse only an
+        # existing local ref at that exact commit, never the default branch.
+        candidates = runner(['git', 'for-each-ref', '--format=%(refname:lstrip=2)',
+                             '--points-at=HEAD', 'refs/heads/'], env).splitlines()
+        if not candidates:
+            raise ValueError('no local branch at the detached source commit; create a branch before cloning')
+        branch = sorted(candidates)[0]
+    return branch
+
+
+def allocate(argv, env, cwd=None):
+    """Acquire a verified lease and rewrite launch cwd without depending on a frontend."""
+    if not argv:
+        raise ValueError('missing clone program')
+    validate_session_launch(argv)
+    source = Path(run(['git', 'rev-parse', '--show-toplevel'], env, cwd)).resolve()
+    common = Path(run(['git', 'rev-parse', '--path-format=absolute', '--git-common-dir'], env, cwd)).resolve()
+    revision = run(['git', 'rev-parse', 'HEAD'], env, cwd)
+    branch = source_branch(env, lambda args, env: run(args, env, cwd))
+    holder = 'bootstrap-fanout-' + uuid.uuid4().hex
+    receipt = None
+    try:
+        allocation = json.loads(run(['treehouse', 'get', '--lease', '--json', '--lease-holder', holder,
+                                     '--no-fetch', '--base', branch], env, cwd))
+        path, identity = Path(allocation['path']), allocation['lease_id']
+        if (not path.is_absolute() or not path.is_dir() or path.resolve() == source
+                or allocation['lease_holder'] != holder or not re.fullmatch(r'[A-Za-z0-9_-]{1,128}', identity)):
+            raise ValueError('invalid fan-out lease allocation')
+        path = path.resolve()
+        if (Path(run(['git', 'rev-parse', '--show-toplevel'], env, path)).resolve() != path
+                or Path(run(['git', 'rev-parse', '--path-format=absolute', '--git-common-dir'], env, path)).resolve() != common):
+            raise ValueError('lease is not a distinct worktree of the source repository')
+        receipt = dict(lease=str(path), lease_id=identity, holder=holder, revision=revision)
+        if run(['git', 'rev-parse', 'HEAD'], env, path) != revision:
+            raise ValueError('lease revision differs from source')
+        receipt['argv'] = rewrite(argv, str(path))
+        return receipt
+    except BaseException:
+        if receipt:
+            rollback(receipt, env)
+        raise
+
+
+def clone(argv, env, *, wait_foreground=True):
+    target = env.get('TMUX_PANE', '')
+    origin = env.get('BOOTSTRAP_FANOUT_SOURCE_PANE', target)
+    direction = env.get('BOOTSTRAP_CLONE_DIRECTION', 'down')
+    percent = env.get('BOOTSTRAP_CLONE_PERCENT', '50')
+    if (not argv or not env.get('TMUX') or not re.fullmatch(r'%\d+', target) or not re.fullmatch(r'%\d+', origin)
+            or direction not in {'right', 'down'} or not re.fullmatch(r'[1-9][0-9]?', percent)):
+        raise ValueError('invalid fan-out source/layout')
+    validate_session_launch(argv)
+    before = snapshot(target, env)
+    receipt, succeeded, uncertain = None, False, False
+    try:
+        receipt = allocate(argv, env)
+        receipt.update(origin=origin, target=target, server=before['server'])
+        path = Path(receipt['lease'])
+        arguments = receipt.pop('argv')
+        if snapshot(target, env) != before:
+            raise ValueError('fan-out target changed before splitting')
+        pane = run(['tmux', 'split-window', '-d', '-P', '-F', '#{pane_id}',
+                    '-h' if direction == 'right' else '-v', '-l', percent + '%',
+                    '-t', target, '-c', str(path), '/usr/bin/env', '--', *arguments], env)
+        uncertain = True
+        if not re.fullmatch(r'%\d+', pane) or pane in {origin, target}:
+            raise ValueError('invalid new pane identity; lease retained for review')
+        receipt['pane'] = pane
+        if not wait_foreground:
+            # Preserve the public single-clone contract for short-lived commands:
+            # a successful tmux split returns its ID even if the command exits.
+            succeeded = True
+            return receipt
+        receipt['pane_pid'] = int(run(['tmux', 'display-message', '-p', '-t', pane, '#{pane_pid}'], env))
+        try:
+            receipt['pane_start'] = process(receipt['pane_pid'])[1][19]
+        except FileNotFoundError:
+            pass  # remain-on-exit may have retained a command which already failed.
+        uncertain = False
+        deadline, previous = time.monotonic() + 5, None
+        while time.monotonic() < deadline:
+            try:
+                proof = snapshot(pane, env)
+                if proof == previous and os.path.realpath(proof['directory']) == str(path):
+                    receipt['proof'] = proof
+                    succeeded = True
+                    return receipt
+                previous = proof
+            except (OSError, ValueError, subprocess.SubprocessError):
+                pass
+            time.sleep(.1)
+        raise ValueError('new program did not establish a stable foreground in its lease')
+    finally:
+        if not succeeded and receipt:
+            if uncertain:
+                print('fanout: uncertain new pane; lease retained: ' + receipt['lease'], file=sys.stderr)
+            else:
+                rollback(receipt, env)
+
+
+if __name__ == '__main__':
+    try:
+        if sys.argv[1:2] == ['--native-argv']:
+            argv = json.loads(sys.argv[3])
+            if not isinstance(argv, list) or not argv or not all(isinstance(arg, str) for arg in argv):
+                raise ValueError('foreground argv is unavailable')
+            validate_session_launch(argv)
+            print(json.dumps(rewrite(argv, sys.argv[2])))
+        elif sys.argv[1:2] == ['--rollback']:
+            sys.exit(0 if rollback(json.load(sys.stdin), dict(os.environ)) else 1)
+        elif sys.argv[1:2] == ['--pane']:
+            pane = json.load(sys.stdin)['pane']
+            if not re.fullmatch(r'%\d+', pane):
+                raise ValueError('invalid receipt pane')
+            print(pane)
+        elif sys.argv[1:2] == ['--single']:
+            print(clone(sys.argv[2:], dict(os.environ), wait_foreground=False)['pane'])
+        else:
+            print(json.dumps(clone(sys.argv[1:], dict(os.environ))))
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
+        detail = str(error) if isinstance(error, ValueError) else type(error).__name__
+        print(('clone: ' if sys.argv[1:2] == ['--single'] else 'fanout: ') + detail, file=sys.stderr)
+        sys.exit(1)

@@ -1,0 +1,32 @@
+{
+  // Defaults for a new machine: bootstrap.sh copies this only when VS Code has no settings yet,
+  // so edits made in the VS Code UI stay local and never write back into this repo.
+  "workbench.colorTheme": "Monokai Dimmed",
+  "terminal.integrated.defaultProfile.osx": "zsh",
+  "terminal.integrated.stickyScroll.enabled": false,
+  "notebook.stickyScroll.enabled": true,
+
+  "python.defaultInterpreterPath": "${workspaceFolder}/.venv",
+  "python.analysis.typeCheckingMode": "standard",
+  "typescript.tsserver.maxTsServerMemory": 8192,
+  "typescript.tsserver.nodePath": "node",
+  "typescript.tsserver.watchOptions": {
+    "watchFile": "useFsEvents",
+    "watchDirectory": "useFsEvents",
+    "fallbackPolling": "dynamicPriorityPolling"
+  },
+
+  "editor.formatOnSave": true,
+  "editor.codeActionsOnSave": { "source.fixAll.eslint": "explicit" },
+  "editor.defaultFormatter": "esbenp.prettier-vscode",
+  "prettier.requireConfig": true,
+  "[python]": { "editor.defaultFormatter": "ms-python.black-formatter" },
+  "[jsonc]": { "editor.defaultFormatter": "vscode.json-language-features" },
+  "[scss]": { "editor.defaultFormatter": "vscode.css-language-features" },
+
+  "workbench.editorAssociations": { "*.md": "vscode.markdown.preview.editor" },
+  "workbench.diffEditorAssociations": { "*.md": "default" },
+  "telemetry.telemetryLevel": "off",
+  "claudeCode.preferredLocation": "panel",
+  "claudeCode.hideOnboarding": true
+}

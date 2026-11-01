@@ -1,0 +1,6 @@
+# Copied to ~/.gitconfig.local by bootstrap when missing, never overwritten.
+# Uncomment and set your name and email. Until you do, git refuses to commit, which is better
+# than committing as a placeholder.
+# [user]
+# 	name = Your Name
+# 	email = you@example.com

@@ -1,0 +1,22 @@
+.DS_Store
+*.pre-bootstrap.*
+.vscode/
+__pycache__/
+.worktrees/
+.skills/
+.claude/skills/
+.cursor/rules/master
+.mypy_cache/
+.ruff_cache/
+wezterm/local.lua
+
+# Skills repo local files
+skills/sync.log
+skills/__pycache__/
+skills/*.pyc
+skills/codex-primary-runtime/
+skills/.system/
+skills/.vendor/
+skills/archify
+skills/*/evals/runs/
+skills/.trash/

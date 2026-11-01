@@ -1,0 +1,8 @@
+# Copy to ~/.gitconfig.local (never tracked). Name, email and per-account includes live here.
+# Uncomment and set both. Until you do, git refuses to commit.
+# [user]
+# 	name = Your Name
+# 	email = you@example.com
+# Pull in another identity for repos cloned through an SSH host alias from ~/.ssh/config.
+# [includeIf "hasconfig:remote.*.url:git@github-second:**/**"]
+# 	path = ~/.gitconfig-second

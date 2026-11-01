@@ -1,0 +1,229 @@
+"""Host contracts, using real PowerShell and fake external command boundaries."""
+import json
+import os
+import queue
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+class HostTests(unittest.TestCase):
+    def run_host(self, args="", *, missing=False, version=2, fail="", installed=False, distro='Ubuntu-24.04', apps=False):
+        with tempfile.TemporaryDirectory(prefix="bootstrap host & ") as tmp:
+            log = Path(tmp) / "calls.jsonl"
+            repo = Path(tmp) / 'repo space & $literal'
+            (repo / 'windows/lib').mkdir(parents=True)
+            for name in ['bootstrap.ps1', 'windows/lib/host.ps1', 'windows/packages.json']:
+                shutil.copy2(ROOT / name, repo / name)
+            if apps:
+                exe = repo / 'local/Programs/Obsidian/Obsidian.exe'
+                exe.parent.mkdir(parents=True)
+                shutil.copy2(sys.executable, exe)
+                plugin = repo / 'obsidian/plugins/example/manifest.json'
+                plugin.parent.mkdir(parents=True)
+                plugin.write_text('{"minAppVersion":"1.0.0"}')
+                (repo / 'windows/lib/apps.ps1').write_text(r'''
+function Assert-BootstrapObsidianClosed { Add-Content -LiteralPath $env:HOST_LOG -Value '["closed"]' }
+function Assert-BootstrapObsidianVaultReady { param($VaultPath) }
+function Invoke-BootstrapObsidianVaults { param($RepoRoot,$Distro,$VaultPath,[switch]$RegisterOnly,[switch]$DryRun)
+ Add-Content -LiteralPath $env:HOST_LOG -Value (ConvertTo-Json -Compress -InputObject @('vault-startup',$VaultPath,[bool]$RegisterOnly))
+}
+function Invoke-BootstrapApps { param($RepoRoot,$Distro,[switch]$DryRun,[switch]$Status)
+ Add-Content -LiteralPath $env:HOST_LOG -Value '["apps"]'
+}
+''')
+            env = dict(os.environ, HOST_LOG=str(log), HOST_REPO=str(repo), HOST_DISTRO=distro,
+                       HOST_MISSING=str(int(missing)), HOST_VERSION=str(version),
+                       HOST_FAIL=fail, HOST_INSTALLED=str(int(installed)), LOCALAPPDATA=str(repo / 'local'))
+            runner = r'''
+function global:wsl.exe {
+    $a = @($args)
+    Add-Content -LiteralPath $env:HOST_LOG -Value (ConvertTo-Json -Compress -InputObject (@('wsl') + $a))
+    $global:LASTEXITCODE = 0
+    if ($a -contains '--list') {
+        if ($env:HOST_MISSING -eq '0') { "  NAME STATE VERSION"; "* $env:HOST_DISTRO Running $env:HOST_VERSION" }
+    } elseif ($a -contains 'wslpath') {
+        '/mnt/c/repo space & dollar$/bootstrap'
+    } elseif ($env:HOST_FAIL -eq 'wsl') { $global:LASTEXITCODE = 37 }
+}
+function global:winget.exe {
+    $a = @($args)
+    Add-Content -LiteralPath $env:HOST_LOG -Value (ConvertTo-Json -Compress -InputObject (@('winget') + $a))
+    $global:LASTEXITCODE = 0
+    $id = $a[$a.IndexOf('--id') + 1]
+    if ($a[0] -eq 'list' -and $env:HOST_INSTALLED -eq '0' -and -not $global:hostInstalled.ContainsKey($id)) { $global:LASTEXITCODE = -1978335212 }
+    elseif ($a[0] -eq 'install' -and $env:HOST_FAIL -eq 'winget') { $global:LASTEXITCODE = 38 }
+    elseif ($a[0] -eq 'install' -and $env:HOST_FAIL -ne 'false-success') { $global:hostInstalled[$id] = $true }
+    elseif ($a[0] -eq 'list') { $a[$a.IndexOf('--id') + 1] }
+}
+$global:hostInstalled = @{}
+& (Join-Path $env:HOST_REPO 'bootstrap.ps1') ''' + args
+            result = subprocess.run(["pwsh", "-NoProfile", "-NonInteractive", "-Command", runner],
+                                    env=env, text=True, capture_output=True)
+            calls = [json.loads(s) for s in log.read_text(encoding="utf-8-sig").splitlines()] if log.exists() else []
+            return result, calls
+
+    def test_dry_run_does_not_install_or_execute_linux(self):
+        before = {p: (p.stat().st_size, p.stat().st_mtime_ns) for p in ROOT.rglob('*') if p.is_file() and '.git' not in p.parts}
+        result, calls = self.run_host('-DryRun')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(any('install' in c or 'bash' in c for c in calls), calls)
+        self.assertIn('bootstrap-wsl.sh', result.stdout)
+        self.assertEqual(before, {p: (p.stat().st_size, p.stat().st_mtime_ns) for p in before})
+
+    def test_add_vault_also_selects_native_startup_after_successful_seed(self):
+        result, calls = self.run_host("-AddVault 'C:\\Notes\\My Vault'", apps=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(['vault-startup', 'C:\\Notes\\My Vault', True], calls)
+        seed_index = next(i for i, c in enumerate(calls) if '--add-vault' in c)
+        self.assertLess(calls.index(['closed']), seed_index)
+        self.assertLess(seed_index, next(i for i, c in enumerate(calls) if c[0] == 'vault-startup'))
+        self.assertFalse(any(c[0] == 'winget' for c in calls))
+        result, calls = self.run_host("-AddVault 'C:\\Notes\\My Vault'", apps=True, fail='wsl')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse(any(c[0] == 'vault-startup' for c in calls))
+
+    def test_invalid_combinations_rejected_before_external_commands(self):
+        for args in ['-Order 12', '-Update', '-Status -Secrets', '-AddVault x -NoSync', '-Order xx -AddPack x', '-Distro " "']:
+            with self.subTest(args=args):
+                result, calls = self.run_host(args)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(calls, [])
+
+    def test_missing_distro_is_actionable_and_never_installs(self):
+        result, calls = self.run_host(missing=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('wsl --install -d Ubuntu-24.04', result.stderr)
+        self.assertFalse(any('install' in c for c in calls))
+
+    def test_wsl1_is_rejected(self):
+        result, calls = self.run_host(version=1)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('WSL2', result.stderr)
+        self.assertFalse(any('install' in c for c in calls))
+
+    def test_installs_only_declared_host_apps(self):
+        result, calls = self.run_host()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        installs = [c for c in calls if c[0:2] == ['winget', 'install']]
+        self.assertEqual({c[c.index('--id') + 1] for c in installs},
+                         {'Microsoft.WindowsTerminal', 'Obsidian.Obsidian', 'Microsoft.VisualStudioCode', 'Git.Git'})
+        for call in installs:
+            self.assertIn('--exact', call)
+            self.assertIn('--no-upgrade', call)
+            self.assertEqual(call[call.index('--source') + 1], 'winget')
+
+    def test_existing_installs_are_preserved(self):
+        result, calls = self.run_host(installed=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(any('install' in c for c in calls))
+
+    def test_status_is_read_only_and_forwarded(self):
+        result, calls = self.run_host('-Status')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(any('install' in c for c in calls))
+        self.assertIn('--status', calls[-1])
+
+    def test_arguments_and_repository_path_are_preserved(self):
+        result, calls = self.run_host("-RemovePack 'name & $x; literal'")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(calls[-1], ['wsl', '--distribution', 'Ubuntu-24.04', '--exec', 'env',
+                                    'BOOTSTRAP_SKIP_PLUGINS=obsidian-excalidraw-plugin',
+                                    'BOOTSTRAP_REMOVE_PLUGINS=obsidian-importer',
+                                    'bash', '/mnt/c/repo space & dollar$/bootstrap/bootstrap-wsl.sh',
+                                    '--remove-pack', 'name & $x; literal'])
+        self.assertFalse(any('install' in c for c in calls))
+
+    def test_windows_action_path_is_converted(self):
+        result, calls = self.run_host("-AddVault 'C:\\vault space & $x' -Update")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(any(c[-1] == 'C:\\vault space & $x' and 'wslpath' in c for c in calls))
+        self.assertEqual(calls[-1][-3:], ['--add-vault', '/mnt/c/repo space & dollar$/bootstrap', '--update'])
+
+    def test_distro_spaces_and_metacharacters_are_literal_arguments(self):
+        distro = 'Ubuntu space & $x; literal'
+        result, calls = self.run_host("-SkipApps -Distro 'Ubuntu space & $x; literal'", distro=distro)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(calls[-1][2], distro)
+
+    def test_native_arguments_preserve_quotes_empty_values_and_metacharacters(self):
+        with tempfile.TemporaryDirectory(prefix='native argv & ') as tmp:
+            script = Path(tmp) / 'echo args.py'
+            script.write_text('import json,sys; print(json.dumps(sys.argv[1:]))', encoding='utf-8')
+            env = dict(os.environ, HOST_LIB=str(ROOT / 'windows/lib/host.ps1'), HOST_PYTHON=sys.executable, HOST_ECHO=str(script))
+            command = r'''. $env:HOST_LIB
+$r = Invoke-BootstrapCommand -File $env:HOST_PYTHON -Arguments @($env:HOST_ECHO, '', 'a b', 'literal "quotes"', 'x & $y; `z')
+$r.Output
+exit $r.ExitCode'''
+            result = subprocess.run(['pwsh', '-NoProfile', '-Command', command], env=env, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(json.loads(result.stdout), ['', 'a b', 'literal "quotes"', 'x & $y; `z'])
+
+    def test_command_failures_propagate(self):
+        for failure in ['winget', 'wsl']:
+            with self.subTest(failure=failure):
+                result, calls = self.run_host(fail=failure)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn('failed', result.stderr)
+
+    def test_linux_failure_stops_before_host_app_installation(self):
+        result, calls = self.run_host(fail='wsl')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse(any(c[0] == 'winget' for c in calls))
+
+    def test_successful_install_must_pass_post_install_detection(self):
+        result, calls = self.run_host(fail='false-success')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('verification failed', result.stderr)
+
+    def test_linux_progress_is_visible_before_child_exits(self):
+        with tempfile.TemporaryDirectory(prefix='bootstrap stream ') as tmp:
+            child = Path(tmp) / 'progress.py'
+            release = Path(tmp) / 'release'
+            child.write_text(
+                'import pathlib,sys,time\n'
+                'print("LINUX_PROGRESS", flush=True)\n'
+                'deadline=time.monotonic()+8\n'
+                'while not pathlib.Path(sys.argv[1]).exists() and time.monotonic()<deadline: time.sleep(.05)\n',
+                encoding='utf-8')
+            env = dict(os.environ, HOST_REPO=str(ROOT), HOST_PYTHON=sys.executable,
+                       HOST_PROGRESS=str(child), HOST_RELEASE=str(release))
+            runner = r'''
+function global:wsl.exe {
+    $global:LASTEXITCODE = 0
+    if ($args -contains '--list') { '* Ubuntu-24.04 Running 2' }
+    elseif ($args -contains 'wslpath') { '/mnt/c/repo' }
+    else { & $env:HOST_PYTHON $env:HOST_PROGRESS $env:HOST_RELEASE }
+}
+& (Join-Path $env:HOST_REPO 'bootstrap.ps1') -SkipApps
+'''
+            proc = subprocess.Popen(['pwsh', '-NoProfile', '-Command', runner], env=env,
+                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+            lines = queue.Queue()
+            reader = threading.Thread(target=lambda: lines.put(proc.stdout.readline()), daemon=True)
+            reader.start()
+            progress = None
+            running = False
+            try:
+                try:
+                    progress = lines.get(timeout=4)
+                    running = proc.poll() is None
+                except queue.Empty:
+                    pass
+            finally:
+                release.touch()
+                reader.join(timeout=5)
+                _, stderr = proc.communicate(timeout=5)
+            self.assertEqual(proc.returncode, 0, stderr)
+            self.assertEqual(progress, 'LINUX_PROGRESS\n', 'Linux progress was buffered until the child exited')
+            self.assertTrue(running, 'Progress must appear while the Linux child is still waiting')
+
+
+if __name__ == '__main__':
+    unittest.main()

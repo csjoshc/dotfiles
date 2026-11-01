@@ -1,0 +1,63 @@
+#!/usr/bin/env bash
+# Tests for git/tidy.sh against a throwaway origin and clone, with no global config or hooks.
+set -u
+here=$(cd "$(dirname "$0")" && pwd)
+tidy=$(dirname "$here")/git/tidy.sh
+pass=0
+failures=()
+check() { if [[ $2 -eq 0 ]]; then pass=$((pass + 1)); else failures+=("$1"); fi; }
+
+tmp=$(cd "$(mktemp -d)" && pwd -P) # git reports resolved paths (/private/var on macOS)
+trap 'rm -rf "$tmp"' EXIT
+printf '[user]\n\tname = t\n\temail = t@t\n[init]\n\tdefaultBranch = main\n' >"$tmp/gitconfig"
+export GIT_CONFIG_GLOBAL=$tmp/gitconfig GIT_CONFIG_NOSYSTEM=1 GIT_TIDY_FRESH_SECS=0
+g() { git -C "$tmp/repo" "$@" >/dev/null 2>&1; }
+commit() { echo "$2" >"$1/$2"; git -C "$1" add -A && git -C "$1" commit -qm "$2"; }
+
+git init -q --bare --template= "$tmp/origin.git"
+git clone -q --template= "$tmp/origin.git" "$tmp/repo" 2>/dev/null
+commit "$tmp/repo" base && g push -u origin main && g remote set-head origin main
+
+# merged: pushed, merged with a merge commit, remote branch deleted.
+g worktree add -b merged "$tmp/wt-merged" && commit "$tmp/wt-merged" m && g -C "$tmp/wt-merged" push -u origin merged
+g merge --no-ff -m "merge merged" merged && g push origin main && g push origin --delete merged
+# squashed: same, but main gets an equivalent patch instead of the commits.
+g worktree add -b squashed "$tmp/wt-squash" && commit "$tmp/wt-squash" s && g -C "$tmp/wt-squash" push -u origin squashed
+g cherry-pick squashed && g push origin main && g push origin --delete squashed
+# fresh: a new worktree with no commits and no upstream, like a session that just started.
+g worktree add -b fresh "$tmp/wt-fresh"
+# dirty: merged, but with uncommitted work.
+g worktree add -b dirty "$tmp/wt-dirty" && commit "$tmp/wt-dirty" d && g -C "$tmp/wt-dirty" push -u origin dirty
+g merge --no-ff -m "merge dirty" dirty && g push origin main && echo wip >"$tmp/wt-dirty/wip"
+# open: pushed and not merged. stale: a merged branch with no worktree.
+g branch open && g -C "$tmp/repo" switch -q open && commit "$tmp/repo" o && g push -u origin open && g switch -q main
+g branch stale main~1 && g push -u origin stale && g push origin --delete stale
+echo stash >"$tmp/repo/base" && g stash push -m parked
+
+out=$(cd "$tmp/repo" && "$tidy" -n 2>&1)
+check "dry run names the merged worktree" "$(grep -q "would remove worktree $tmp/wt-merged" <<<"$out"; echo $?)"
+check "dry run removes nothing" "$([[ -d $tmp/wt-merged ]]; echo $?)"
+
+out=$(cd "$tmp/repo" && "$tidy" 2>&1)
+check "merge-commit worktree removed" "$([[ ! -d $tmp/wt-merged ]] && ! git -C "$tmp/repo" rev-parse -q --verify merged >/dev/null; echo $?)"
+check "squash-merged worktree removed" "$([[ ! -d $tmp/wt-squash ]] && ! git -C "$tmp/repo" rev-parse -q --verify squashed >/dev/null; echo $?)"
+check "merged branch without a worktree deleted" "$(! git -C "$tmp/repo" rev-parse -q --verify stale >/dev/null; echo $?)"
+check "never-pushed worktree kept" "$([[ -d $tmp/wt-fresh ]]; echo $?)"
+check "dirty worktree kept and reported" "$([[ -f $tmp/wt-dirty/wip ]] && grep -q "keep $tmp/wt-dirty: uncommitted" <<<"$out"; echo $?)"
+check "unmerged branch kept and reported" "$(git -C "$tmp/repo" rev-parse -q --verify open >/dev/null && grep -q "keep branch open: not merged" <<<"$out"; echo $?)"
+check "stash listed, never dropped" "$(grep -q "parked" <<<"$out" && git -C "$tmp/repo" stash list | grep -q parked; echo $?)"
+check "primary checkout untouched" "$([[ $(git -C "$tmp/repo" branch --show-current) == main ]]; echo $?)"
+
+# A merged worktree with a commit from the last few minutes may still be in use, unless its
+# remote branch is gone, which is how a merged PR looks with delete-branch-on-merge.
+g worktree add -b recent "$tmp/wt-recent" && commit "$tmp/wt-recent" r && g -C "$tmp/wt-recent" push -u origin recent
+g merge --no-ff -m "merge recent" recent && g push origin main
+g worktree add -b landed "$tmp/wt-landed" && commit "$tmp/wt-landed" l && g -C "$tmp/wt-landed" push -u origin landed
+g merge --no-ff -m "merge landed" landed && g push origin main && g push origin --delete landed
+out=$(cd "$tmp/repo" && GIT_TIDY_FRESH_SECS=600 "$tidy" 2>&1)
+check "recently committed worktree kept" "$([[ -d $tmp/wt-recent ]] && grep -q "keep $tmp/wt-recent: committed" <<<"$out"; echo $?)"
+check "recent worktree with a deleted remote branch removed" "$([[ ! -d $tmp/wt-landed ]]; echo $?)"
+
+echo "TIDY TEST: $pass passed, ${#failures[@]} failed"
+for f in ${failures[@]+"${failures[@]}"}; do echo "  FAIL: $f"; done
+[[ ${#failures[@]} -eq 0 ]]

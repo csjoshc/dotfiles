@@ -1,0 +1,12 @@
+#!/bin/sh
+guard="$HOME/.config/git/protect-refs"
+[ "$1" = prepared ] || { cat >/dev/null; exit 0; }
+if [ ! -x "$guard" ]; then
+  # Only a protected branch is blocked, so a missing guard does not stop every ref update.
+  if grep -Eq ' refs/heads/(main|master|dev)$'; then
+    echo "BLOCKED [ref-guard]: shared guard is missing or not executable. Reconcile bootstrap's Git guards." >&2
+    exit 1
+  fi
+  exit 0
+fi
+exec "$guard" "$@"

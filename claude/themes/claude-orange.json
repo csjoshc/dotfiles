@@ -1,0 +1,21 @@
+{
+  "name": "Claude Orange",
+  "base": "dark",
+  "overrides": {
+    "claude": "#d77757",
+    "claudeShimmer": "#eb9f7f",
+    "promptBorder": "#d77757",
+    "promptBorderShimmer": "#eb9f7f",
+    "suggestion": "#eb9f7f",
+
+    "userMessageBackground": "#3a2a24",
+    "userMessageBackgroundHover": "#4a352c",
+    "bashMessageBackgroundColor": "#3a2a24",
+    "memoryBackgroundColor": "#3a2a24",
+    "selectionBg": "#5a3f33",
+
+    "briefLabelClaude": "#d77757",
+    "rate_limit_fill": "#d77757",
+    "rate_limit_empty": "#4a352c"
+  }
+}

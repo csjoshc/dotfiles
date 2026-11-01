@@ -1,0 +1,67 @@
+"""Check styles accepted by the real tmux parser; final appearance is a human gate."""
+import unittest
+
+import test_shell as support
+
+
+class TmuxStyleTests(unittest.TestCase):
+    setUp = support.TmuxTests.setUp
+    tmux = support.TmuxTests.tmux
+
+    def check_style(self, scope, option, value):
+        self.assertEqual(self.tmux('show-options', '-g' + scope + 'v', option).stdout.strip(), value)
+
+    def test_status_style(self):
+        self.check_style('', 'status-style', 'bg=#181825,fg=#cdd6f4')
+
+    def test_window_status_style(self):
+        self.check_style('w', 'window-status-style', 'bg=#45475a,fg=#cdd6f4')
+
+    def test_window_status_current_style(self):
+        self.check_style('w', 'window-status-current-style', 'bg=#89b4fa,fg=#11111b,bold')
+
+    def test_pane_border_style(self):
+        self.check_style('w', 'pane-border-style', 'fg=#45475a')
+
+    def test_pane_active_border_style(self):
+        self.check_style('w', 'pane-active-border-style', 'fg=#89b4fa')
+
+    def test_active_pane_default_foreground(self):
+        self.check_style('w', 'window-active-style', 'fg=#cdd6f4')
+
+    def test_inactive_pane_default_foreground(self):
+        self.check_style('w', 'window-style', 'fg=#7f849c')
+
+    def test_message_style(self):
+        self.check_style('', 'message-style', 'bg=#89b4fa,fg=#11111b')
+
+    def test_copy_mode_selection_style(self):
+        self.check_style('w', 'mode-style', 'bg=#585b70,fg=#cdd6f4')
+
+    def test_agent_state_colors_are_evaluated_for_each_pane(self):
+        for state, color in [('waiting', '#fab387'), ('done', '#94e2d5'),
+                             ('error', '#f38ba8'), ('processing', '#89b4fa'), ('idle', '#7f849c')]:
+            with self.subTest(state=state):
+                self.tmux('set-option', '-p', '-t', self.pane, '@bootstrap_agent', state)
+                label = self.tmux('display-message', '-p', '-t', self.pane,
+                                  '#{E:pane-border-format}').stdout.strip()
+                self.assertIn(f'#[fg={color}]{state}#[default]', label)
+
+    def test_menu_style(self):
+        self.check_style('', 'menu-style', 'bg=#1e1e2e,fg=#cdd6f4')
+
+    def test_menu_selected_style(self):
+        self.check_style('', 'menu-selected-style', 'bg=#89b4fa,fg=#11111b')
+
+    def test_menu_border_style(self):
+        self.check_style('', 'menu-border-style', 'fg=#45475a')
+
+    def test_popup_style(self):
+        self.check_style('', 'popup-style', 'bg=#1e1e2e,fg=#cdd6f4')
+
+    def test_popup_border_style(self):
+        self.check_style('', 'popup-border-style', 'fg=#45475a')
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -1,0 +1,143 @@
+{
+  "iterm2-mac": {
+    "selection.quick_select": {
+      "status": "unverified",
+      "description": "No verified equivalent of WezTerm Quick Select in the managed iTerm2 profile."
+    },
+    "font.disable_ctrl_equals": {
+      "status": "not-applicable",
+      "description": "WezTerm Windows-only override that preserves Ctrl input for WSL zsh."
+    },
+    "font.disable_ctrl_minus": {
+      "status": "not-applicable",
+      "description": "WezTerm Windows-only override that preserves Ctrl input for WSL zsh."
+    },
+    "font.disable_ctrl_zero": {
+      "status": "not-applicable",
+      "description": "WezTerm Windows-only override that preserves Ctrl input for WSL zsh."
+    },
+    "font.disable_ctrl_plus": {
+      "status": "not-applicable",
+      "description": "WezTerm Windows-only override that preserves Ctrl input for WSL zsh."
+    }
+  },
+  "wezterm-mac": {
+    "font.disable_ctrl_equals": {
+      "status": "not-applicable",
+      "description": "WezTerm Windows-only override that preserves Ctrl input for WSL zsh."
+    },
+    "font.disable_ctrl_minus": {
+      "status": "not-applicable",
+      "description": "WezTerm Windows-only override that preserves Ctrl input for WSL zsh."
+    },
+    "font.disable_ctrl_zero": {
+      "status": "not-applicable",
+      "description": "WezTerm Windows-only override that preserves Ctrl input for WSL zsh."
+    },
+    "font.disable_ctrl_plus": {
+      "status": "not-applicable",
+      "description": "WezTerm Windows-only override that preserves Ctrl input for WSL zsh."
+    }
+  },
+  "warp-mac": {
+    "font.disable_ctrl_equals": {
+      "status": "not-applicable",
+      "description": "WezTerm Windows-only override that preserves Ctrl input for WSL zsh."
+    },
+    "font.disable_ctrl_minus": {
+      "status": "not-applicable",
+      "description": "WezTerm Windows-only override that preserves Ctrl input for WSL zsh."
+    },
+    "font.disable_ctrl_zero": {
+      "status": "not-applicable",
+      "description": "WezTerm Windows-only override that preserves Ctrl input for WSL zsh."
+    },
+    "font.disable_ctrl_plus": {
+      "status": "not-applicable",
+      "description": "WezTerm Windows-only override that preserves Ctrl input for WSL zsh."
+    }
+  },
+  "wezterm-windows": {},
+  "windows-terminal": {
+    "agent.jump": {
+      "status": "unverified",
+      "description": "No verified mapping in the versioned Windows Terminal reference; this is not a claim of unsupported functionality."
+    },
+    "editing.delete_line_start": {
+      "status": "unverified",
+      "description": "No verified mapping in the versioned Windows Terminal reference; this is not a claim of unsupported functionality."
+    },
+    "editing.delete_word": {
+      "status": "unverified",
+      "description": "No verified mapping in the versioned Windows Terminal reference; this is not a claim of unsupported functionality."
+    },
+    "editing.newline": {
+      "status": "unverified",
+      "description": "No verified mapping in the versioned Windows Terminal reference; this is not a claim of unsupported functionality."
+    },
+    "editing.word_back": {
+      "status": "unverified",
+      "description": "No verified mapping in the versioned Windows Terminal reference; this is not a claim of unsupported functionality."
+    },
+    "editing.word_forward": {
+      "status": "unverified",
+      "description": "No verified mapping in the versioned Windows Terminal reference; this is not a claim of unsupported functionality."
+    },
+    "help.shortcuts": {
+      "status": "unverified",
+      "description": "No verified mapping in the versioned Windows Terminal reference; this is not a claim of unsupported functionality."
+    },
+    "pane.clone_down": {
+      "status": "unverified",
+      "description": "No verified mapping in the versioned Windows Terminal reference; this is not a claim of unsupported functionality."
+    },
+    "pane.clone_right": {
+      "status": "unverified",
+      "description": "No verified mapping in the versioned Windows Terminal reference; this is not a claim of unsupported functionality."
+    },
+    "pane.fan_out": {
+      "status": "unverified",
+      "description": "No verified mapping in the versioned Windows Terminal reference; this is not a claim of unsupported functionality."
+    },
+    "pane.pick": {
+      "status": "unverified",
+      "description": "No verified mapping in the versioned Windows Terminal reference; this is not a claim of unsupported functionality."
+    },
+    "pane.swap": {
+      "status": "unverified",
+      "description": "No verified mapping in the versioned Windows Terminal reference; this is not a claim of unsupported functionality."
+    },
+    "pane.to_tab": {
+      "status": "unverified",
+      "description": "No verified mapping in the versioned Windows Terminal reference; this is not a claim of unsupported functionality."
+    },
+    "scrollback.save_handoff": {
+      "status": "unverified",
+      "description": "No verified mapping in the versioned Windows Terminal reference; this is not a claim of unsupported functionality."
+    },
+    "selection.quick_select": {
+      "status": "unverified",
+      "description": "No verified mapping in the versioned Windows Terminal reference; this is not a claim of unsupported functionality."
+    },
+    "tab.close": {
+      "status": "unverified",
+      "description": "No verified mapping in the versioned Windows Terminal reference; this is not a claim of unsupported functionality."
+    },
+    "font.disable_ctrl_equals": {
+      "status": "not-applicable",
+      "description": "WezTerm Windows-only override that preserves Ctrl input for WSL zsh."
+    },
+    "font.disable_ctrl_minus": {
+      "status": "not-applicable",
+      "description": "WezTerm Windows-only override that preserves Ctrl input for WSL zsh."
+    },
+    "font.disable_ctrl_zero": {
+      "status": "not-applicable",
+      "description": "WezTerm Windows-only override that preserves Ctrl input for WSL zsh."
+    },
+    "font.disable_ctrl_plus": {
+      "status": "not-applicable",
+      "description": "WezTerm Windows-only override that preserves Ctrl input for WSL zsh."
+    }
+  }
+}

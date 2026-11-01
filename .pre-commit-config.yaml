@@ -1,0 +1,35 @@
+# Blocks commits with secrets, static-analysis failures or stale terminal references.
+# Static tools are local; the stdlib-only reference hook uses pre-commit's Python environment.
+# Enable: pre-commit install. Run all: pre-commit run -a. Windows/WSL: see docs/windows.md.
+repos:
+  - repo: local
+    hooks:
+      - id: gitleaks
+        name: gitleaks
+        entry: gitleaks git --pre-commit --staged --redact --no-banner
+        language: system
+        pass_filenames: false
+      - id: ruff
+        name: ruff
+        entry: ruff check --fix
+        language: system
+        types: [python]
+      - id: mypy
+        name: mypy
+        entry: mypy
+        language: system
+        pass_filenames: false
+        types: [python]
+      - id: shellcheck
+        name: shellcheck
+        # Errors only: the warning tier flags the tests' `$(cmd; echo $?)` and `VAR= cmd` idioms.
+        entry: shellcheck -S error
+        language: system
+        types: [shell]
+        exclude: \.zsh$|^zsh/zshrc$
+      - id: terminal-bindings
+        name: terminal binding reference
+        entry: python -B tools/terminal_bindings.py --check
+        language: python
+        pass_filenames: false
+        files: ^(iterm2/lib/iterm_profile\.py|warp/lib/warp_config\.py|wezterm/(lib/(shortcuts|platform)\.lua|export_bindings\.lua)|tools/.*|tests/terminal_bindings_test\.py|docs/terminal-bindings\.(md|json))$

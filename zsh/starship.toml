@@ -1,0 +1,43 @@
+add_newline = false
+# The hostname leads so remote sessions are unmistakable; everything else is two lines: context, prompt.
+format = "$hostname$directory$git_branch$git_status$cmd_duration$line_break$character"
+
+[hostname]
+ssh_only = true
+format = "[$ssh_symbol$hostname]($style) "
+style = "bold #6c7086"
+
+[directory]
+style = "#89b4fa"
+format = "[$path]($style)[$read_only]($read_only_style) "
+read_only_style = "#f38ba8"
+truncation_length = 4
+
+[git_branch]
+style = "#cba6f7"
+format = "[$symbol$branch(:$remote_branch)]($style) "
+
+# Counts keep dirty trees legible: ?12 untracked, !3 modified, +2 staged, plus ⇡⇣ ahead/behind.
+[git_status]
+style = "#f9e2af"
+format = "([$all_status$ahead_behind]($style) )"
+ahead = "⇡${count}"
+behind = "⇣${count}"
+diverged = "⇕⇡${ahead_count}⇣${behind_count}"
+stashed = "*${count}"
+modified = "!${count}"
+staged = "+${count}"
+renamed = "»${count}"
+deleted = "✘${count}"
+untracked = "?${count}"
+conflicted = "= ${count}"
+
+# Instant commands were drowning the prompt; duration only earns its space past two seconds.
+[cmd_duration]
+min_time = 2000
+format = "[$duration]($style) "
+style = "#6c7086"
+
+[character]
+success_symbol = "[❯](#cba6f7)"
+error_symbol = "[❯](#f38ba8)"

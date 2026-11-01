@@ -1,0 +1,5 @@
+#!/bin/sh
+guard="$HOME/.config/git/warn-leave-main"
+# A warning, not a gate: a missing guard stays silent rather than failing every checkout.
+[ -x "$guard" ] || exit 0
+exec "$guard" "$@"

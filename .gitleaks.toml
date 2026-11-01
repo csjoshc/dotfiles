@@ -1,0 +1,12 @@
+[extend]
+useDefault = true
+
+# The generic key rule mistakes a public directional chord for a credential.
+# Keep all credential rules active; accept only this literal family in this file.
+[[allowlists]]
+description = "Windows Terminal directional key chords"
+condition = "AND"
+paths = ['windows/terminal\.json$']
+regexTarget = "secret"
+regexes = ['^ctrl\+shift\+alt\+(left|right|up|down)$']
+targetRules = ["generic-api-key"]

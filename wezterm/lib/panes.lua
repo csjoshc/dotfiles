@@ -1,0 +1,306 @@
+-- Pane actions: close immediately, fan a pane out into an even grid, clone a pane's program.
+local wezterm = require("wezterm")
+local platform = require("platform")
+local util = require("util")
+local act = wezterm.action
+
+local M = {}
+
+-- Close the focused pane immediately. WezTerm's own prompt (CloseCurrentPane with
+-- confirm = true) removes the pane from the GUI's local layout, which hands the neighbour a stale,
+-- too-tall size (a Claude prompt ends up below the window). Closing with confirm = false
+-- goes through the mux instead and sizes the neighbour correctly.
+local close_pane = act.CloseCurrentPane({ confirm = false })
+
+-- Smallest pane worth reading, in cells. Grid size follows from how much room the current pane
+-- has: half an ultrawide gives 2x2, a full one 4x2, a laptop 2x2. Tune these if the counts feel off.
+local FAN_MIN_COLS = 75
+local FAN_MIN_ROWS = 22
+local FAN_MAX_ROWS = 2
+local FAN_MAX_PANES = 8
+
+local pane_cwd = util.pane_cwd
+
+-- Split `pane` into `n` equal parts along `direction`; returns the panes in order.
+local function split_even(pane, n, direction, spawn)
+	local parts = { pane }
+	local rest = pane
+	for i = 1, n - 1 do
+		-- Layout owns only geometry; each program gets its own verified launch command.
+		local command, receipt = spawn()
+		local ok, child = pcall(function()
+			return rest:split({ direction = direction, size = (n - i) / (n - i + 1), cwd = command.cwd, args = command.args })
+		end)
+		if not ok then
+			if type(receipt) == "string" then
+				error(tostring(child) .. "; lease retained for review: " .. receipt)
+			elseif receipt then
+				local returned, _, reason = require("wsl").call("return", wezterm.json_encode(receipt))
+				if not returned then wezterm.log_warn("Unspawned lease retained for review: " .. receipt.lease .. " " .. tostring(reason)) end
+			end
+			error(child)
+		end
+		rest = child
+		parts[#parts + 1] = rest
+	end
+	return parts
+end
+
+-- The mux-server list entry for `pane`: by the `agent_pane` id that zshrc (and the agent hooks)
+-- publish as a user var, else, for shells that started before zshrc did so, by an unambiguous
+-- match on title and working directory.
+local function find_server_entry(pane, entries)
+	local server_id = tonumber(pane:get_user_vars().agent_pane)
+	if server_id then
+		for _, entry in ipairs(entries) do
+			if entry.pane_id == server_id then
+				return entry
+			end
+		end
+		return nil
+	end
+	local function norm(path)
+		return ((path or ""):gsub("^file://[^/]*", ""):gsub("/+$", ""))
+	end
+	local title, cwd, found = pane:get_title(), norm(pane_cwd(pane)), nil
+	for _, entry in ipairs(entries) do
+		if entry.tty_name and entry.title == title and norm(entry.cwd) == cwd then
+			if found then
+				wezterm.log_info("clone_pane: no agent_pane var and title/cwd match is ambiguous")
+				return nil
+			end
+			found = entry
+		end
+	end
+	if not found then
+		wezterm.log_info("clone_pane: no agent_pane var and no title/cwd match")
+	end
+	return found
+end
+
+-- The shell command line of the focused pane's foreground program, or nil for a bare shell.
+-- Panes normally live in the mux server, where get_foreground_process_info() is nil. There we go
+-- via the pane's server entry: its tty, then the foreground process on that tty. Panes we cannot
+-- identify just get a plain split. Windows has no mux server, so the direct read is the only path.
+local function foreground_command(pane)
+	if require("wsl").is_pane(pane) then return require("wsl").foreground(pane) end
+	local info = pane:get_foreground_process_info()
+	if info and info.argv and #info.argv > 0 then
+		return info.argv
+	end
+	if platform.is_windows then
+		return nil
+	end
+	-- The GUI exports its own socket in WEZTERM_UNIX_SOCKET, which would list GUI pane ids with no
+	-- tty. Clearing it makes --prefer-mux reach the mux server from the config.
+	local ok, out = wezterm.run_child_process({
+		"env", "-u", "WEZTERM_UNIX_SOCKET", wezterm.executable_dir .. "/wezterm",
+		"--config-file", wezterm.config_file, "cli", "--prefer-mux", "list", "--format", "json",
+	})
+	if not ok then
+		wezterm.log_warn("clone_pane: wezterm cli list failed: " .. tostring(out))
+		return nil
+	end
+	local entry = find_server_entry(pane, wezterm.json_parse(out))
+	if not (entry and entry.tty_name) then
+		return nil
+	end
+	local tty = entry.tty_name:gsub("^/dev/", "")
+	local ps_ok, ps_out = wezterm.run_child_process({ "ps", "-t", tty, "-o", "pid=,tpgid=,command=" })
+	if not ps_ok then
+		wezterm.log_warn("clone_pane: ps failed for " .. tty .. ": " .. tostring(ps_out))
+		return nil
+	end
+	-- The foreground process group's leader is the one whose pid equals the tty's tpgid.
+	for line in ps_out:gmatch("[^\n]+") do
+		local pid, tpgid, command = line:match("^%s*(%d+)%s+(%d+)%s+(.*)$")
+		if pid and pid == tpgid then
+			-- ps prints argv re-joined with spaces, which loses quoting. procinfo has the exact
+			-- argv; fall back to the ps string only when the process is gone or unreadable.
+			local ok_info, info = pcall(wezterm.procinfo.get_info_for_pid, tonumber(pid))
+			if ok_info and info and info.argv and #info.argv > 0 then
+				return info.argv
+			end
+			return command
+		end
+	end
+	wezterm.log_info("clone_pane: no foreground process on " .. tty)
+	return nil
+end
+
+-- argv that re-runs `command` in a new pane, or nil for a bare shell (a plain split is enough).
+-- The pane keeps a shell open after the program exits.
+local function launch_args(command, pane, cwd)
+	if not command then
+		return nil
+	end
+	local program = (type(command) == "table" and command[1] or command:match("^%S+")):gsub("^.*[/\\]", "")
+	if platform.is_shell(program) then
+		return nil
+	end
+	if require("wsl").is_pane(pane) then
+		local script = wezterm.shell_join_args(command) .. "; exec /usr/bin/zsh -l"
+		if cwd then script = "cd -- " .. wezterm.shell_quote_arg(cwd) .. " && " .. script end
+		return { "/usr/bin/zsh", "-lic", script }
+	end
+	return platform.run_then_shell(command)
+end
+
+-- Lease a pool worktree (treehouse) for the repo at `cwd`, cut from the branch checked out there.
+-- Returns its path, or nil plus a reason. Committed work carries over; uncommitted edits do not.
+-- --no-fetch keeps this quick, since it blocks the GUI. The lease lasts until `treehouse return`.
+local function lease_worktree(cwd)
+	-- Checked first so a plain folder gets a short message, not treehouse's raw git error.
+	local in_repo = wezterm.run_child_process({ "git", "-C", cwd, "rev-parse", "--is-inside-work-tree" })
+	if not in_repo then
+		return nil, "Not a git repo, opened a shell"
+	end
+	local treehouse = util.find_bin(platform.bin_candidates("treehouse"))
+	if not treehouse then
+		return nil, "treehouse not installed, opened a shell"
+	end
+	local _, branch = wezterm.run_child_process({ "git", "-C", cwd, "branch", "--show-current" })
+	branch = (branch or ""):gsub("%s+$", "")
+	-- treehouse reads the repo from its working directory; git -C has no equivalent here.
+	local cmd = platform.is_windows
+		and { "cmd.exe", "/c", "cd", "/d", cwd, "&&", treehouse, "get", "--lease", "--no-fetch" }
+		or { "sh", "-c", 'cd "$1" && shift && exec "$@"', "sh", cwd, treehouse, "get", "--lease", "--no-fetch" }
+	if branch ~= "" then
+		table.insert(cmd, "--base")
+		table.insert(cmd, branch)
+	end
+	local ok, out, err = wezterm.run_child_process(cmd)
+	local path = (out or ""):gsub("%s+$", "")
+	if not ok or path == "" then
+		return nil, "No worktree, opened a shell: " .. (err or ""):gsub("%s+$", "")
+	end
+	return path
+end
+
+local fan_out = wezterm.action_callback(function(window, pane)
+	local dims = pane:get_dimensions()
+	local cols = math.max(1, math.floor(dims.cols / FAN_MIN_COLS))
+	local rows = math.max(1, math.min(FAN_MAX_ROWS, math.floor(dims.viewport_rows / FAN_MIN_ROWS)))
+	while cols * rows > FAN_MAX_PANES and cols > 1 do cols = cols - 1 end
+	local cwd = pane_cwd(pane)
+	local command = foreground_command(pane)
+	local args = launch_args(command, pane)
+	local wsl = require("wsl")
+	local function native_argv(destination)
+		if type(command) ~= "table" then return nil, "Cannot verify foreground arguments, opened a shell" end
+		local ok, out, err = wezterm.run_child_process({ "python3", wezterm.config_dir .. "/lib/../../wsl/program_clone_lease.py",
+			"--native-argv", destination, wezterm.json_encode(command) })
+		if not ok then return nil, "Cannot safely clone program: " .. (err or "") end
+		local parsed, value = pcall(wezterm.json_parse, out)
+		if not parsed or type(value) ~= "table" or #value == 0 then return nil, "Invalid clone policy output" end
+		return value
+	end
+	local no_lease -- first reason a native cell had to open a shell instead of the program
+	local function spawn()
+		if wsl.is_pane(pane) then
+			if args then
+				local ok, out, err = wsl.call("clone", pane:pane_id())
+				if not ok then error(err or "Cannot acquire an isolated worktree") end
+				local receipt = wezterm.json_parse(out)
+				return { cwd = receipt.cwd, args = launch_args(receipt.argv, pane, receipt.cwd) }, receipt
+			end
+			-- Pin a bare shell too: a fresh WSL child's native cwd can override split cwd.
+			if cwd then
+				return { cwd = cwd, args = { "/usr/bin/zsh", "-lic", "cd -- " .. wezterm.shell_quote_arg(cwd) .. " && exec /usr/bin/zsh -l" } }
+			end
+			return { cwd = cwd, args = args }
+		end
+		-- Native: same contract as clone_pane. Each program cell gets its own worktree; a cell
+		-- the pool cannot serve becomes a plain shell, never a second agent in the checkout.
+		if not args then
+			return { cwd = cwd, args = args }
+		end
+		if not cwd then
+			no_lease = no_lease or "Cannot determine the pane directory, opened a shell"
+			return {}
+		end
+		if platform.is_mac then
+			local valid, reason = native_argv(cwd)
+			if not valid then no_lease = no_lease or reason; return { cwd = cwd } end
+		end
+		local path, reason = lease_worktree(cwd)
+		if path then
+			if platform.is_mac then
+				local rewritten, failure = native_argv(path)
+				if not rewritten then error(failure .. "; lease retained for review: " .. path) end
+				args = platform.run_then_shell("cd -- " .. wezterm.shell_quote_arg(path)
+					.. " && " .. wezterm.shell_join_args(rewritten))
+			end
+			return { cwd = path, args = args }, path
+		end
+		no_lease = no_lease or reason
+		return { cwd = cwd }
+	end
+	local ok, err = pcall(function()
+		for _, column in ipairs(split_even(pane, cols, "Right", spawn)) do
+			split_even(column, rows, "Bottom", spawn)
+		end
+	end)
+	pane:activate()
+	if not ok then
+		-- Do not tear down a successfully launched program or a lease the user may have adopted.
+		window:toast_notification("WezTerm", "Fan-out stopped; created panes retained: " .. tostring(err), nil, 5000)
+	elseif no_lease then
+		window:toast_notification("WezTerm", no_lease, nil, 5000)
+	end
+end)
+
+-- Split and start a fresh copy of whatever the focused pane is running (a new claude, not the
+-- same session), in its own treehouse worktree so two agents never edit the same checkout.
+-- Outside a git repo, or if the lease fails, toast and open a plain shell. Never relaunch the
+-- agent in the same checkout.
+-- A bare shell, or a pane we cannot read, gets a plain split.
+local function clone_pane(direction)
+	return wezterm.action_callback(function(window, pane)
+		local dims = pane:get_dimensions()
+		local cells = direction == "Right" and dims.cols or dims.viewport_rows
+		-- Native SplitPane can launch an orphan before rejecting the layout; see wezterm/docs/api-gotchas.md.
+		if cells < 3 then
+			window:toast_notification("WezTerm", "Not enough space to split this pane", nil, 5000)
+			return
+		end
+		wezterm.log_info("clone_pane: " .. direction)
+		local split = { direction = direction, command = { domain = "CurrentPaneDomain" } }
+		local command = foreground_command(pane)
+		local args = launch_args(command, pane)
+		wezterm.log_info("clone_pane: args = " .. tostring(args and args[3]))
+		-- A bare shell has nothing worth isolating, so it gets a plain split with no lease.
+		if args then
+			local cwd = pane_cwd(pane)
+			local path, reason
+			if require("wsl").is_pane(pane) then
+				local ok, out, err = require("wsl").call("clone", pane:pane_id())
+				if ok then
+					local receipt = wezterm.json_parse(out)
+					path = receipt.cwd
+					args = launch_args(receipt.argv, pane, receipt.cwd)
+				else reason = err end
+			elseif cwd then
+				path, reason = lease_worktree(cwd)
+			end
+			if path then
+				if require("wsl").is_pane(pane) then args = launch_args(command, pane, path) end
+				split.command = { args = args, cwd = path, domain = "CurrentPaneDomain" }
+			else
+				wezterm.log_warn("clone_pane: no worktree: " .. tostring(reason))
+				window:toast_notification("WezTerm", reason or "No worktree, opened a shell", nil, 5000)
+				if cwd then
+					split.command = { cwd = cwd, domain = "CurrentPaneDomain" }
+				end
+			end
+		end
+		window:perform_action(act.SplitPane(split), pane)
+	end)
+end
+
+M.foreground_command = foreground_command
+M.clone_pane = clone_pane
+M.close_pane = close_pane
+M.fan_out = fan_out
+
+return M

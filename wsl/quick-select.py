@@ -1,0 +1,118 @@
+#!/usr/bin/env python3
+"""Copy a path, URL, identifier or hash from the visible tmux pane using fzf."""
+import re
+import runpy
+import shlex
+import subprocess
+import sys
+from pathlib import Path
+
+PATTERNS = [
+    r'''["']((?:[A-Za-z]:[\\/]|~?/|\./|\.\./)[^"'\r\n]+|[^"'\r\n]*\.[A-Za-z0-9]{1,8}(?::\d+(?::\d+)?)?)["']''',
+    r'''https?://[^\s<>"']+''',
+    r'\b[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}\b',
+    r'\b[\w.-]+/[\w.-]+\#\d+\b',
+    r'\b[A-Z][A-Z0-9]{1,9}-\d+\b',
+    r'\b[\w.@+-]+\.[A-Za-z0-9]{1,8}:\d+(?::\d+)?\b',
+    r'(?:[A-Za-z]:[\\/]|~?/|\./|\.\./)?(?:[\w.@+-]+[\\/])+[\w.@+-]+(?::\d+(?::\d+)?)?',
+    r'(?<![\w./\\])[\w@+-][\w.@+-]*\.[A-Za-z0-9]{1,8}(?::\d+(?::\d+)?)?(?![\w.])',
+    r'\b[0-9a-fA-F]{7,64}\b',
+]
+
+
+def candidates(text, *, files=False):
+    matches = []
+    patterns = PATTERNS
+    if files:
+        # File actions subsequently resolve every candidate against the pane cwd.
+        # Broader names are useful there without filling copy/URL pickers with prose.
+        patterns = [r'''["']([^"'\r\n]+)["']''', *PATTERNS[1:],
+                    r'(?<!\S)[\w.@+-]+(?::\d+(?::\d+)?)?(?!\S)']
+    for priority, pattern in enumerate(patterns):
+        for match in re.finditer(pattern, text):
+            value = match.group(1) if priority == 0 else match.group()
+            if not any(ord(char) < 32 or ord(char) == 127 for char in value):
+                matches.append((match.start(), priority, match.end(), value))
+    result, seen, end = [], set(), -1
+    for start, _, stop, value in sorted(matches):
+        if start < end:
+            continue
+        end = stop
+        if value not in seen:
+            result.append(value)
+            seen.add(value)
+    return result
+
+
+def choose(pane, mode='copy'):
+    if mode not in {'copy', 'open', 'image', 'url'}:
+        raise ValueError('unknown picker action')
+    if not re.fullmatch(r'%\d+', pane):
+        raise ValueError('invalid originating pane')
+    screen = subprocess.check_output(['tmux', 'capture-pane', '-p', '-t', pane], text=True)
+    tokens = candidates(screen, files=mode in {'open', 'image'})
+    if mode == 'url':
+        opener = runpy.run_path(str(Path(__file__).resolve().with_name('open-url.py')))
+        web_urls = []
+        for token in tokens:
+            try:
+                opener['validate_url'](token)
+                web_urls.append(token)
+            except ValueError:
+                continue
+        tokens = web_urls
+    if mode in {'open', 'image'}:
+        helper = 'open-image.py' if mode == 'image' else 'open-file.py'
+        opener = runpy.run_path(str(Path(__file__).resolve().with_name(helper)))
+        resolve = opener['resolve_image' if mode == 'image' else 'resolve_target']
+        cwd = subprocess.check_output(['tmux', 'display-message', '-p', '-t', pane,
+                                       '#{pane_current_path}'], text=True).rstrip('\n')
+        existing = []
+        for token in tokens:
+            try:
+                resolve(token, cwd)
+                existing.append(token)
+            except (OSError, ValueError, subprocess.SubprocessError):
+                continue
+        tokens = existing
+    if not tokens:
+        return
+    prompt = {'open': 'Open file> ', 'image': 'Open image> ', 'copy': 'Copy token> ', 'url': 'Open URL> '}[mode]
+    result = subprocess.run(['fzf', '--no-multi', '--prompt', prompt, '--layout=reverse'],
+                            input='\n'.join(tokens) + '\n', text=True, stdout=subprocess.PIPE)
+    if result.returncode in {1, 130}:
+        return
+    result.check_returncode()
+    selected = result.stdout.removesuffix('\n')
+    if selected not in tokens:
+        raise ValueError('picker returned an unknown token')
+    if mode == 'url':
+        opener['open_url'](selected)
+        return
+    if mode in {'open', 'image'}:
+        opener['open_image' if mode == 'image' else 'open_file'](selected, cwd)
+        return
+    # Ask tmux to copy using OSC 52 as well as keeping its own paste buffer.
+    # The selected text is a literal argv value, never a command to execute.
+    subprocess.run(['tmux', 'set-buffer', '-w', '--', selected], check=True)
+
+
+if __name__ == '__main__':
+    try:
+        if len(sys.argv) in (4, 5) and sys.argv[1] == '--popup':
+            client, pane = sys.argv[2:4]
+            mode = sys.argv[4] if len(sys.argv) == 5 else 'copy'
+            if mode not in {'copy', 'open', 'image', 'url'}:
+                raise ValueError('unknown picker action')
+            if not re.fullmatch(r'%\d+', pane):
+                raise ValueError('invalid originating pane')
+            command = shlex.join(['python3', str(Path(__file__).resolve()), pane, mode])
+            subprocess.run(['tmux', 'display-popup', '-c', client, '-t', pane,
+                            '-E', '-w', '80%', '-h', '70%', command], check=True)
+        elif len(sys.argv) not in (2, 3):
+            raise ValueError('usage: python3 bootstrap-quick-select <pane> [copy|open|image|url]')
+        else:
+            choose(sys.argv[1], sys.argv[2] if len(sys.argv) == 3 else 'copy')
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        print(f'quick-select: {error}', file=sys.stderr)
+        sys.exit(1)

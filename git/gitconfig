@@ -1,0 +1,37 @@
+# Generic git config, safe to publish. bootstrap.sh includes this file from ~/.gitconfig, which
+# stays a real local file. Machine-specific parts (gh path, SSH signing) are written there, and
+# identity (name, email, per-account includes) goes in ~/.gitconfig.local (see the .example).
+[filter "lfs"]
+	clean = git-lfs clean -- %f
+	smudge = git-lfs smudge -- %f
+	process = git-lfs filter-process
+	required = true
+[push]
+	autoSetupRemote = true
+[core]
+	pager = delta
+[delta]
+	side-by-side = false
+# delta stays the default pager; `git difftool` gives a structural diff on demand.
+[diff]
+	tool = difftastic
+[difftool]
+	prompt = false
+[difftool "difftastic"]
+	cmd = difft "$LOCAL" "$REMOTE"
+[pager]
+	difftool = true
+[merge]
+	conflictStyle = zdiff3
+[rerere]
+	enabled = true
+	autoupdate = false
+[fetch]
+	prune = true
+# No guessed identity: without a name and email in ~/.gitconfig.local (or the repo) a commit fails
+# loudly instead of using user@hostname.
+[user]
+	useConfigOnly = true
+# Last, so the local file wins over anything above.
+[include]
+	path = ~/.gitconfig.local
