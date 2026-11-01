@@ -70,7 +70,7 @@ rm "${links[0]}"
 ln -s "$copy/git/tidy.sh" "${links[0]}"
 out=$(run "$h" --fix-links); rc=$?
 check "an absolute managed link is migrated to relative" "$([[ $(readlink "${links[0]}") != /* ]]; echo $?)"
-check "migrating a managed link creates no backup" "$([[ ! -e ${links[0]}.pre-bootstrap.* ]]; echo $?)"
+check "migrating a managed link creates no backup" "$(! compgen -G "${links[0]}.pre-bootstrap.*" >/dev/null; echo $?)"
 check "the migrated link remains healthy" "$(status "$h" >/dev/null; echo $?)"
 
 # 4. Re-running heals nothing more.

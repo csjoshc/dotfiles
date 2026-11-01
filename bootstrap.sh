@@ -334,17 +334,14 @@ if (( HOOKS )); then
   if (( DRY )); then "$REPO/wezterm/agent-hooks.sh" --dry-run; else "$REPO/wezterm/agent-hooks.sh"; fi
 fi
 
-# Optional: turn on the gitleaks pre-commit hook in the two public repos. Opt-in because it writes
+# Optional: turn on the gitleaks pre-commit hook in this repo. Opt-in because it writes
 # into each repo's .git/hooks; pre-commit install is safe to repeat.
 git_hooks() {
-  local d
   command -v pre-commit >/dev/null || { echo "git-hooks: pre-commit not installed (brew bundle adds it)"; return; }
-  for d in "$REPO"; do
-    # -e, not -d: in a git worktree .git is a file pointing at the main repo.
-    [[ -f $d/.pre-commit-config.yaml && -e $d/.git ]] || continue
-    echo "hook     pre-commit install in $d"
-    (( DRY )) || (cd "$d" && pre-commit install >/dev/null)
-  done
+  # -e, not -d: in a git worktree .git is a file pointing at the main repo.
+  [[ -f $REPO/.pre-commit-config.yaml && -e $REPO/.git ]] || return 0
+  echo "hook     pre-commit install in $REPO"
+  (( DRY )) || (cd "$REPO" && pre-commit install >/dev/null)
 }
 
 

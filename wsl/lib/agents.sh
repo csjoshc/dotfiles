@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 wsl_layer_failure() { echo "FAIL     $*" >&2; INCOMPLETE=1; return 1; }
 
 wsl_mcp_seed() {
@@ -70,15 +71,12 @@ wsl_agent_hooks() {
 }
 
 wsl_git_hooks() {
-  local dir
   ((GITHOOKS)) || return 0
   command -v pre-commit >/dev/null || { wsl_layer_failure 'pre-commit is required for --git-hooks'; return 1; }
   command -v gitleaks >/dev/null && gitleaks version >/dev/null || {
     wsl_layer_failure 'working Linux gitleaks is required for --git-hooks'; return 1;
   }
-  for dir in "$REPO"; do
-    [[ -e $dir/.git && -f $dir/.pre-commit-config.yaml ]] || continue
-    if ((DRY)); then echo "[dry-run] pre-commit install in $dir";
-    elif ! (cd "$dir" && pre-commit install); then wsl_layer_failure "pre-commit install failed in $dir"; return 1; fi
-  done
+  [[ -e $REPO/.git && -f $REPO/.pre-commit-config.yaml ]] || return 0
+  if ((DRY)); then echo "[dry-run] pre-commit install in $REPO";
+  elif ! (cd "$REPO" && pre-commit install); then wsl_layer_failure "pre-commit install failed in $REPO"; return 1; fi
 }
