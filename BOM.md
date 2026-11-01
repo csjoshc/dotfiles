@@ -19,7 +19,8 @@ Mac unless a line says Windows.
   - `uv` from Homebrew only. A copy from uv's own installer in `~/.local/bin` shadows it and goes stale.
   - OMP `18.12.2` at `~/.local/bin/omp`, from `https://raw.githubusercontent.com/can1357/oh-my-pi/main/scripts/install.sh --binary --ref v18.12.2`. Newer builds changed the profile format.
   - `fzf` 0.48+ (zshrc uses `fzf --zsh`).
-- Hand-installed on the reference machine and not yet in the Brewfile; decide per machine: `actionlint`, `git-filter-repo`, `semgrep`, `trivy`, `grype`, `syft`, `kubectl`, `helm`, `kind`, `ollama`, `ffmpeg`, `node@20`, Rust via rustup.
+- Optional reference-workstation CLI tools, not in the Brewfile: install the Homebrew formulae with `brew install actionlint git-filter-repo semgrep trivy grype syft kubernetes-cli helm kind ollama ffmpeg node@20`.
+- Rust is installed separately with rustup from https://rustup.rs; select the toolchain required by the machine.
 
 ## Apps
 
@@ -42,7 +43,8 @@ Mac unless a line says Windows.
 - JetBrainsMono Nerd Font is installed per-user; `windows/lib/fonts.ps1` owns its version, files and registration details.
 - Obsidian vault settings are authored in `obsidian/` and shared through `lib/vaults.sh`; first Windows enrollment pauses Git automation before launch.
 
-Hand-installed on the reference machine, not managed: Docker, Cursor, Postman, Chrome, Slack, Figma, GitHub Desktop, Claude, IINA, LICEcap.
+Optional reference-workstation apps, not in the Brewfile: `brew install --cask docker-desktop cursor postman google-chrome slack figma github claude iina licecap`.
+These extras are not installed by `brew bundle`; install only the apps needed on the machine.
 
 Antigravity is retired; do not install it or create its profiles.
 
