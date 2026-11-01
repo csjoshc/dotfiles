@@ -8,9 +8,8 @@ Mac unless a line says Windows.
 ## Prerequisites
 
 - Homebrew at `/opt/homebrew` (Apple Silicon) or `/usr/local`; install from https://brew.sh if missing.
-- Xcode or Command Line Tools selected with `xcode-select` must support the installed macOS version; Homebrew rejects an older selected CLT.
-  Accept the Xcode license on first use with `sudo xcodebuild -license`.
-  If full Xcode is installed but an old CLT is selected, switch with `sudo xcode-select --switch /Applications/Xcode.app/Contents/Developer`.
+- Homebrew may need a compatible Xcode or Command Line Tools selection for formulae; macOS requires admin authorization to install or switch Apple developer tools.
+  The OpenCode CLI uses its upstream per-user installer and does not need Xcode or Homebrew.
 - Windows uses WezTerm as its terminal; see [Windows](#windows) for the WSL and native host requirements.
 
 ## Tools
@@ -33,7 +32,7 @@ Mac unless a line says Windows.
 | Warp | by hand (`brew install --cask warp` or the download) | opt-in on Mac; `bootstrap.sh` configures it when `/Applications/Warp.app` exists |
 | Obsidian | cask `obsidian` | |
 | VS Code | cask `visual-studio-code` | |
-| OpenCode desktop | cask `opencode-desktop` | CLI is `brew install opencode-v2` |
+| OpenCode desktop | cask `opencode-desktop` | CLI: `curl -fsSL https://opencode.ai/v2/install | bash`; installs a prebuilt binary to `~/.opencode/bin` |
 | Fonts | cask `font-jetbrains-mono-nerd-font` | terminals and editors assume `JetBrainsMonoNF`; Windows install details are owned by `windows/lib/fonts.ps1` |
 
 ## Windows

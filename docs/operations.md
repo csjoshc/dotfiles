@@ -87,7 +87,8 @@ In an app that captures the mouse, such as Claude Code fullscreen, the app owns 
 
 After linking, bootstrap checks that `opencode` is installed and reminds you to run `opencode service restart` from a fresh shell, since the service loads plugins once.
 MCP consumers in opencode load only named variables through `~/dotfiles/skills/shared/credential_exec.py` from their declared work or personal source; do not source either credential file into the global shell.
-The OpenCode desktop app is in the Brewfile; the CLI comes from the `opencode-v2` formula.
+The OpenCode desktop app is in the Brewfile; `bootstrap.sh` installs the CLI from the upstream V2 installer into `~/.opencode/bin` when missing.
+This uses a prebuilt per-user binary, so the CLI does not depend on Homebrew's Xcode or Command Line Tools selection.
 Skill sync manages only the top-level V2 permission rules that allow `external_directory` and `read` access to `~/dotfiles/skills/*`.
 It preserves unrelated rules and removes recognized allow rules for the retired `~/.skills` path.
 Run `python3 ~/dotfiles/skills/sync/sync.py --audit` to check permissions and links without writing; run it without `--audit` to repair them.
