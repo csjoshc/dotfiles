@@ -20,7 +20,7 @@ class LayersTests(unittest.TestCase):
         self.home.mkdir()
         self.env = dict(os.environ, HOME=str(self.home), GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=str(self.home / ".gitconfig"))
         self.env['CODEX_HOME'] = str(self.home / '.codex')
-        tools = self.home / '.local/bin'
+        tools = self.base / 'tools/bin'
         tools.mkdir(parents=True)
         python = tools / 'python3'
         python.write_text(f'''#!/bin/bash\nif [[ $1 == */skills/sync/sync.py ]]; then\n  echo \"$*\" >> \"$HOME/sync-order\"\n  exit \"${{SYNC_FAIL:-0}}\"\nfi\nexec {shlex.quote(sys.executable)} \"$@\"\n''')
