@@ -170,7 +170,11 @@ Existing files are moved to `*.pre-bootstrap.<timestamp>`, never deleted. The Br
 After the unified repository is merged and pulled into `~/dotfiles`, run `~/dotfiles/bootstrap.sh --fix-links` to repoint managed links from `~/bootstrap`, migrate an existing `~/.local/bin/gh` guard link, and refresh the managed block in `~/.gitconfig`.
 The Git config update backs up the file first and preserves settings outside its marked block.
 Then run `python3 ~/dotfiles/skills/sync/sync.py` to repoint harness skill links and `python3 ~/dotfiles/skills/sync/sync.py --audit` to verify them.
-Keep the old checkout until both commands complete cleanly and any old worktrees are archived or closed.
+On Windows, run `bootstrap.ps1 -DryRun` from the new primary checkout, inspect the WSL path it forwards, then run setup and `-Status`; the Windows Git guard link is migrated only when it targets `%USERPROFILE%\bootstrap` exactly.
+Codex project trust entries are local configuration and must be moved from old checkout paths to `~/dotfiles` while preserving their trust level.
+Before deleting `~/.skills`, inspect all other home-directory symlinks into it; the sync tool only repairs platform roots listed in `skills/shared/SYMLINK_MAP.md`.
+Repoint skill roots with per-skill links while preserving native entries, or remove obsolete links after confirming their consumer.
+Keep the old checkouts until every platform's repair and audit completes cleanly and any old worktrees are archived or closed.
 The `~/bootstrap` and `~/.skills` recognition in the repair code is transitional; remove it only after every machine using this config has passed the same checks.
 
 ## What is tracked vs. local
