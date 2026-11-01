@@ -472,7 +472,7 @@ All of the following must be true:
 ## Interrogation Style Guide
 
 ### Rounds
-Build and ask question rounds by `~/.skills/shared/GRILLING.md`: the design-tree frontier, up to 5 numbered questions per round, each with a recommended answer worded so "yes" accepts it.
+Build and ask question rounds by `~/dotfiles/skills/shared/GRILLING.md`: the design-tree frontier, up to 5 numbered questions per round, each with a recommended answer worded so "yes" accepts it.
 Look facts up yourself; put only decisions to the user.
 State what you understand and what is ambiguous before the questions.
 
@@ -547,7 +547,7 @@ request a focused re-interrogation on a specific area (e.g., security,
 performance, error handling, data model). This adds depth without restarting:
 
 1. Agent identifies the focus area from Contested or low-confidence items
-2. Ask a round on that area only (rules in `~/.skills/shared/GRILLING.md`)
+2. Ask a round on that area only (rules in `~/dotfiles/skills/shared/GRILLING.md`)
 3. New resolutions add to the Convergence Ledger without resetting it
 4. Repeat for additional focus areas as needed
 

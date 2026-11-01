@@ -23,7 +23,7 @@ are generated until all are signed.
 ## Sign-off Output Contract
 
 Emit a fenced `SIGNOFF-APPROVALS:` block listing each artifact and its
-approval state. See `~/.skills/shared/PRD_TEMPLATES.md` → Phase-Block Contracts for the
+approval state. See `~/dotfiles/skills/shared/PRD_TEMPLATES.md` → Phase-Block Contracts for the
 exact shape.
 
 ---

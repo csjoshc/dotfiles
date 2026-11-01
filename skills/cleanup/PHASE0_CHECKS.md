@@ -1,7 +1,7 @@
 # Phase 0 Mechanical Checks
 
 Every Phase 0 finding is non-negotiable; a later subjective judgment cannot dismiss it.
-Schema for the emitted block: [`~/.skills/reviews/schemas.md`](../reviews/schemas.md).
+Schema for the emitted block: [`~/dotfiles/skills/reviews/schemas.md`](../reviews/schemas.md).
 
 | Check                      | Python                                 | TypeScript/JS                               |
 | -------------------------- | -------------------------------------- | ------------------------------------------- |

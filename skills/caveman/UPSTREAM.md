@@ -105,9 +105,9 @@ For `detect.py`: re-add the `__main__` block.
 ### Verify
 
 ```bash
-python3 ~/.skills/caveman/scripts/detect.py ~/.skills/caveman/SKILL.md
-python3 ~/.skills/caveman/scripts/safety.py ~/.skills/caveman/SKILL.md
-python3 ~/.skills/caveman/scripts/validate.py ~/.skills/caveman/SKILL.md ~/.skills/caveman/SKILL.md
+python3 ~/dotfiles/skills/caveman/scripts/detect.py ~/dotfiles/skills/caveman/SKILL.md
+python3 ~/dotfiles/skills/caveman/scripts/safety.py ~/dotfiles/skills/caveman/SKILL.md
+python3 ~/dotfiles/skills/caveman/scripts/validate.py ~/dotfiles/skills/caveman/SKILL.md ~/dotfiles/skills/caveman/SKILL.md
 ```
 
 Then run `/skillsmith` audit on `SKILL.md`.

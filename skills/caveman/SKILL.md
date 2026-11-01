@@ -52,9 +52,9 @@ Compressing once pays back continuously across sessions.
 
 **Workflow** (the agent follows this when invoked):
 
-1. `python3 ~/.skills/caveman/scripts/detect.py <path>` — confirm
+1. `python3 ~/dotfiles/skills/caveman/scripts/detect.py <path>` — confirm
    natural-language file (exits 0 if compressible, 1 if not)
-2. `python3 ~/.skills/caveman/scripts/safety.py <path>` — size limit
+2. `python3 ~/dotfiles/skills/caveman/scripts/safety.py <path>` — size limit
    (<500KB) and sensitive-content scan (credentials, secrets, tokens,
    private keys). Exits 0 if safe.
 3. Read the file
@@ -63,7 +63,7 @@ Compressing once pays back continuously across sessions.
    performs the transform.
 5. Write compressed content back to `<path>`. Save original as
    `<path stem>.original.md`.
-6. `python3 ~/.skills/caveman/scripts/validate.py <original> <compressed>` —
+6. `python3 ~/dotfiles/skills/caveman/scripts/validate.py <original> <compressed>` —
    deterministic preservation check (headings, code blocks, URLs, paths)
 7. If validate exits non-zero: read errors, fix inline, re-validate.
    Max 2 retries.

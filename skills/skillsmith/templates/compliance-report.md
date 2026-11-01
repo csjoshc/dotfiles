@@ -36,6 +36,6 @@
 ## Verification
 
 ```bash
-python3 ~/.skills/skillsmith/scripts/skill_audit.py ~/.skills
+python3 ~/dotfiles/skills/skillsmith/scripts/skill_audit.py ~/dotfiles/skills
 ```
 

@@ -23,7 +23,7 @@ Companion to SKILL.md §3. Copy the relevant blocks for the detected stack.
 .DS_Store
 Thumbs.db
 
-# Local skill shims (symlinks to ~/.skills)
+# Local skill shims (symlinks to ~/dotfiles/skills)
 .skills/
 ```
 

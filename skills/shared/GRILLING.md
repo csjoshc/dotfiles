@@ -42,7 +42,7 @@ Recommended: <your answer>
 
 When a frontier question needs a fact from the environment (code, config, docs, tools, runtime), look it up yourself.
 Ask the user only for what you can't look up.
-A lookup can run in a subagent when that pays off (see `~/.skills/shared/SUBAGENTS.md`); inline is fine otherwise.
+A lookup can run in a subagent when that pays off (see `~/dotfiles/skills/shared/SUBAGENTS.md`); inline is fine otherwise.
 
 A pending lookup is an unsettled prerequisite.
 Only the questions downstream of it wait; ask the rest of the frontier now.

@@ -1,13 +1,15 @@
 # Project Context
 
-- **Repo:** `~/.skills` — authoritative store for cross-agent skills.
+- **Repo:** `~/dotfiles` — this directory is a skills subtree inside the dotfiles repo, not a separate Git root.
+- **Shared skills:** `~/dotfiles/skills` — authoritative source for cross-agent skills.
 - Prefer source directories; avoid large or generated trees.
 - **Do not read** build output, dependency caches, lock files, or log files unless they are the direct subject of the task.
 - Cursor users: see `.cursorignore` for indexing exclusions (separate from `.gitignore`).
 
 ## STANDARDS.md
 
-- Global standards: `~/.skills/STANDARDS.md` (authoritative for patterns — this is the global home)
+- Skill authoring standards: `STANDARDS.md` in this subtree.
+- Repository standards: `../STANDARDS.md` at the dotfiles repo root.
 - Agents: Check STANDARDS.md before blocking on architectural questions; use pre-flight checklist for blocker detection.
 
 ## Anti-Sycophancy Rules

@@ -2,7 +2,7 @@
 
 Resolve architecture questions here before blocking on a human.
 This file is an index. Read only the topic file you need.
-Global topic files live in `~/.skills/standards/`; project decisions are below and win on conflict.
+Global topic files live in `~/dotfiles/skills/standards/`; project decisions are below and win on conflict.
 
 ## How to use
 
@@ -18,14 +18,14 @@ Global topic files live in `~/.skills/standards/`; project decisions are below a
 
 | Topic | Read when | File |
 |---|---|---|
-| Blocker detection, ticket review, template | Reviewing a ticket before marking it READY | `~/.skills/standards/pre-flight.md` |
-| Block vs. proceed, assumption tiers | Unsure whether to ask or assume | `~/.skills/standards/decisions.md` |
-| API, auth, data, testing, structure, file size, errors | Designing or placing code | `~/.skills/standards/architecture.md` |
-| Layer ownership (domain, service, application, infra) | Deciding where logic belongs | `~/.skills/standards/layers.md` |
-| Security checklist, subprocess rules | Before implementing any feature | `~/.skills/standards/security.md` |
-| Performance budgets, cleanup | Setting or checking targets | `~/.skills/standards/performance.md` |
-| Docstrings and comment format | Writing or reviewing docs in code | `~/.skills/standards/docstrings.md` |
-| Previously answered questions | Before asking the human | `~/.skills/standards/resolved.md` |
+| Blocker detection, ticket review, template | Reviewing a ticket before marking it READY | `~/dotfiles/skills/standards/pre-flight.md` |
+| Block vs. proceed, assumption tiers | Unsure whether to ask or assume | `~/dotfiles/skills/standards/decisions.md` |
+| API, auth, data, testing, structure, file size, errors | Designing or placing code | `~/dotfiles/skills/standards/architecture.md` |
+| Layer ownership (domain, service, application, infra) | Deciding where logic belongs | `~/dotfiles/skills/standards/layers.md` |
+| Security checklist, subprocess rules | Before implementing any feature | `~/dotfiles/skills/standards/security.md` |
+| Performance budgets, cleanup | Setting or checking targets | `~/dotfiles/skills/standards/performance.md` |
+| Docstrings and comment format | Writing or reviewing docs in code | `~/dotfiles/skills/standards/docstrings.md` |
+| Previously answered questions | Before asking the human | `~/dotfiles/skills/standards/resolved.md` |
 
 ## Project-Specific Additions
 

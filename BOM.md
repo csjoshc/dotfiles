@@ -49,7 +49,8 @@ Antigravity is retired; do not install it or create its profiles.
 ## Links
 
 Source in this repo, destination on the machine. A destination that exists and is not this link: ask, then move it aside as `*.pre-bootstrap.<stamp>`.
-The links point into the primary checkout, `~/bootstrap`, so whatever branch it has checked out is the live config; keep it on `main` and work on branches in `.worktrees/<slug>/` (gitignored). Never run `bootstrap.sh` or `bootstrap.ps1` for real from a worktree: they would relink config into the worktree.
+The links point into the primary checkout, `~/dotfiles`, so whatever branch it has checked out is the live config; keep it on `main` and work on branches in `.worktrees/<slug>/` (gitignored). Never run `bootstrap.sh` or `bootstrap.ps1` for real from a worktree: they would relink config into the worktree.
+Link targets are relative to each destination where the platform supports it; the old checkout path has no compatibility alias.
 
 | Source | Destination | Created by |
 |---|---|---|
@@ -98,7 +99,7 @@ Not links, on purpose:
   Recognized merge, auto-merge and approval commands require terminal input and output plus typed confirmation.
 - `init.templateDir` points at `~/.config/git/template`; preserve a different existing template and integrate the guard only after approval.
 - New repositories inherit every executable stub in `git/template/hooks/` from the template.
-  Existing repositories need them in their effective hooks directory, resolving `core.hooksPath` and worktrees first; `/onboard` step 0g installs them per repo, and `/sync hooks` covers `~/.skills` and `~/bootstrap`.
+  Existing repositories need them in their effective hooks directory, resolving `core.hooksPath` and worktrees first; `/onboard` step 0g installs them per repo, and `/sync hooks` covers the single `~/dotfiles` repository.
   Preserve existing hooks, including pre-commit; integrate the guard before any existing terminal `exec` or `exit`, with approval.
   Missing shared guard code blocks pushes rather than silently allowing them.
 - The pre-push guard blocks updates and deletions of `main`, `master` and `dev`.
@@ -106,13 +107,13 @@ Not links, on purpose:
   A local `main`, `master` or `dev` may only move to a commit its remote-tracking ref already has, or delete nothing.
   Local merges, commits, `update-ref` and `branch -f` onto it fail; a pull after a reviewed merge passes.
   A repo with no remote-tracking ref for the branch passes.
-  There are no exceptions: `~/.skills` is guarded like any other repository.
+  There are no exceptions: `~/dotfiles` is guarded like any other repository.
   A missing guard blocks only protected-branch updates, not every ref update.
   Setting `core.hooksPath` skips it; `merge-gate` blocks that in agent tool calls, but your own terminal or deleting the hook still bypasses it.
 - The `post-checkout` stub (same install rules as `pre-push`) runs `warn-leave-main` after each branch checkout.
   It warns on stderr when a repo's primary checkout ends up off `main` (or `master`), since every session there shares it.
   It cannot block, and it is silent in linked worktrees, during a rebase or bisect, and when its guard is missing.
-- Native agent registration is reconciled through `/sync hooks` in `~/.skills`, not duplicated in bootstrap.
+- Native agent registration is reconciled through `/sync hooks` in `~/dotfiles`; hook implementations live under `skills/hooks/`.
   Terminal prompts and local hooks prevent accidents; they do not authenticate a human or replace server-side protections.
 - Reconcile with the settings-migration procedure before changing local files.
   Do not install from an unmerged worktree or change GitHub rulesets as part of setup.
@@ -189,14 +190,14 @@ Rules:
 
 ## Agents and skills
 
-- `~/.skills` is the public skill store, cloned from https://github.com/csjoshc/skills.git.
+- `~/dotfiles/skills` is the shared skills tree tracked in this repo.
   Native consumers use per-skill links; private definitions stay in their owning packs and approved native roots.
-  Fast-forward only; never stash or reset local work there.
+  Skills and terminal config use the same branch and PR workflow; there is no separate skills checkout to update.
 - After skills and private config are in place, reconcile skill links and native MCP bindings using `docs/operations.md#secrets`.
   Bootstrap does not run the legacy MCP generator; do not overwrite scoped native entries with a bulk sync.
 - opencode `2.2.3` or newer (`brew upgrade opencode-v2`); `~/.config/opencode/opencode.json` uses native V2 shapes, and a V1 `provider`/`agent`/`tools` entry is converted only when it has a V2 equivalent:
   - `mcp.servers.<name>` with `disabled`, never `mcp.<name>` with `enabled`. `opencode mcp list --print-logs` must show the servers and no warnings.
-  - Top-level `permissions` rules, in this order, existing rules kept: `external_directory * ask` (V2 allows it by default), the `~/.skills/*` `external_directory` and `read` allows, `shell git push * deny` (a deny that saved approvals cannot override), then one `deny` per MCP tool glob that is off by default.
+  - Top-level `permissions` rules, in this order, existing rules kept: `external_directory * ask` (V2 allows it by default), the `~/dotfiles/skills/*` `external_directory` and `read` allows, `shell git push * deny` (a deny that saved approvals cannot override), then one `deny` per MCP tool glob that is off by default.
   - No `agent.build` block restating V2's allow-all base policy, and no `tool_output` or `compaction` overrides: no eval backs them (arXiv 2602.11988: extra context files raised cost over 20% without raising success).
   - Tool-managed `provider.ollama` stays in V1 shape; V2 does not accept mixed shapes inside one provider entry.
   - Windows: the same file on the Ubuntu side, or a named gap in `PARITY.md`.
@@ -216,9 +217,9 @@ Rules:
 - Secret names live in templates: the tracked base declares none. A registered pack declares its work or personal names through a `~/.config/secrets/templates.d/NN-<pack>-<file>.example` overlay; without one, `--secrets` prints `skip` for that store and stays silent.
   Values in the corresponding `~/.config/secrets/{work,personal}.env` files (dir 700, files 600).
   Never print a value.
-- MCP server list in `~/.secrets/mcp.json`, private drop-ins in `~/.secrets/mcp.d/*.json`; template at `~/.skills/sync/references/mcp.example.json`.
+- MCP server list in `~/.secrets/mcp.json`, private drop-ins in `~/.secrets/mcp.d/*.json`; template at `~/dotfiles/skills/sync/references/mcp.example.json`.
   Servers using `${VAR}` references must declare `credentialSource: "work"` or `"personal"`.
-- Consumers, including existing GUI MCP bridges, load only named variables via `~/.skills/shared/credential_exec.py`; do not source either file into the global shell.
+- Consumers, including existing GUI MCP bridges, load only named variables via `~/dotfiles/skills/shared/credential_exec.py`; do not source either file into the global shell.
   There is no personal-to-work fallback, and existing Codex policy is unchanged.
 
 ## Private config

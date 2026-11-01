@@ -37,7 +37,7 @@ ticket-review is optional. Do not wait on a critic report.
 3. **Parallel-safety.** Group only tickets with disjoint `Files:` and low risk.
    `Risk: medium` or higher, mutation hubs, and integration gates run solo.
    Capture a before-wave source snapshot and ownership map as specified in
-   `~/.skills/shared/EVIDENCE_REVIEWER.md`; retain it for retries and resume.
+   `~/dotfiles/skills/shared/EVIDENCE_REVIEWER.md`; retain it for retries and resume.
 4. **Spawn.** Pick the runner (see Runner selection below). Either way, each
    ticket gets one subagent whose brief is the build template plus the
    ticket's absolute path. Pointers only. For frontend UI scope, the brief
@@ -49,7 +49,7 @@ ticket-review is optional. Do not wait on a critic report.
      brief inlines the `tdd` and `verify` SKILL.md paths as read-first files
      instead of asking the subagent to invoke them.
 5. **Review.** Capture the after-wave snapshot and pass both snapshots,
-   ownership, and reports to the reviewer in `~/.skills/shared/EVIDENCE_REVIEWER.md`.
+   ownership, and reports to the reviewer in `~/dotfiles/skills/shared/EVIDENCE_REVIEWER.md`.
    Include uncommitted and untracked source; earlier tickets' work is part of
    the before-state, not new drift. In a harness run the reviewer is the
    final phase; its verdict is the run's result.

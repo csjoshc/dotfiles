@@ -121,7 +121,7 @@ on the assembled output. Only post if exit code is 0. Emit final
 ## Validator invocation
 
 ```bash
-python3 ~/.skills/reviews/validate.py --transcript <path>
+python3 ~/dotfiles/skills/reviews/validate.py --transcript <path>
 ```
 
 Exit codes:

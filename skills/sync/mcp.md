@@ -60,7 +60,7 @@ Omit it only for credential-free or native-authentication bindings.
 `~/.secrets/mcp.json` is local only, because it holds work URLs and an email address.
 The repo tracks a clean copy, [references/mcp.example.json](references/mcp.example.json), with only `${VAR}` placeholders.
 
-1. `mkdir -p ~/.secrets && chmod 700 ~/.secrets`, then `cp ~/.skills/sync/references/mcp.example.json ~/.secrets/mcp.json && chmod 600 ~/.secrets/mcp.json`.
+1. `mkdir -p ~/.secrets && chmod 700 ~/.secrets`, then `cp ~/dotfiles/skills/sync/references/mcp.example.json ~/.secrets/mcp.json && chmod 600 ~/.secrets/mcp.json`.
 2. Keep the servers you use, set `enabled`, and replace the example URL.
 3. Declare credential ownership explicitly.
    A private pack registers its variable-name templates through bootstrap's existing overlay convention; values stay outside repositories.

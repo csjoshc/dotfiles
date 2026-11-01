@@ -35,4 +35,4 @@ This maps the original pipeline intent to an interactive skill flow.
 ## Interaction Model
 
 - Prefer one context, not repeated fresh sessions.
-- Clarification rounds follow `~/.skills/shared/GRILLING.md` (frontier per round, up to 5 questions).
+- Clarification rounds follow `~/dotfiles/skills/shared/GRILLING.md` (frontier per round, up to 5 questions).

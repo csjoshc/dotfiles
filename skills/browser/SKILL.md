@@ -77,7 +77,7 @@ The boundary markers show provenance; they are not a security control.
 | Device/network emulation | `set viewport`, `set device`, `set offline on`, `set media dark` |
 
 Name artifacts by what they show, not by cycle: `checkout-empty-cart.png`, not `cycle-4.png`.
-See `~/.skills/ui/references/testing.md`, § *Test artifact naming*.
+See `~/dotfiles/skills/ui/references/testing.md`, § *Test artifact naming*.
 
 **Browser-test workflow:** see `references/browser-test.md`.
 

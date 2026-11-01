@@ -12,7 +12,7 @@ Architecture Decisions / `AGENTS.md`. This rubric fills gaps.
 mechanical / subjective altitude of the pattern taxonomy. For the
 design-time (AP-\*) and diff-time (ARCH-\*) counterparts of each
 code, see
-[`~/.skills/reviews/cross-reference.md`](../reviews/cross-reference.md).
+[`~/dotfiles/skills/reviews/cross-reference.md`](../reviews/cross-reference.md).
 When a mechanical tool surfaces an M-code, the cross-reference tells
 you whether the finding escalates to a lens-level architectural
 violation or stays mechanical.
@@ -39,7 +39,7 @@ violation or stays mechanical.
 4. **No threshold anchoring** — score from code evidence, not a target number.
 5. **Structured findings** — emit every finding into a `REVIEW-FINDINGS`
    block (see *Part 7* and
-   [`~/.skills/reviews/schemas.md`](../reviews/schemas.md)).
+   [`~/dotfiles/skills/reviews/schemas.md`](../reviews/schemas.md)).
 6. **Source tag required** — every finding carries `source: tool-flagged |
    rubric-derived | user-confirmed`. `tool-flagged` only for Phase 0
    promotions; `rubric-derived` for M-pattern / Tier matches.
@@ -318,7 +318,7 @@ Detection: `grep -n '\.\w*()\.\w*()\.\w*()' src/`
 > Cite the ARCH code when the finding is a topology fact (lens-owned);
 > cite P5-13 / P5-14 when the finding is a single-site readability or
 > testability cost (rubric-owned). See
-> [`~/.skills/reviews/cross-reference.md`](../reviews/cross-reference.md).
+> [`~/dotfiles/skills/reviews/cross-reference.md`](../reviews/cross-reference.md).
 
 ---
 
@@ -339,7 +339,7 @@ empty results without masking real errors.
 
 Every finding this rubric produces is serialized into the shared
 `REVIEW-FINDINGS` fenced block (full schema:
-[`~/.skills/reviews/schemas.md`](../reviews/schemas.md)).
+[`~/dotfiles/skills/reviews/schemas.md`](../reviews/schemas.md)).
 
 Required mapping from rubric to schema:
 

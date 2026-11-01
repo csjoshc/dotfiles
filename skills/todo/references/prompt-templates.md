@@ -35,7 +35,7 @@ Invoke spec for this defined feature (no challenge PRD):
 **Working directory:** <pwd>
 
 Write one ticket per independently testable slice to .agent-local/tickets/NNN-slug.md.
-Each ticket follows ~/.skills/shared/TICKET_CONTRACT.md with Stage: NEW.
+Each ticket follows ~/dotfiles/skills/shared/TICKET_CONTRACT.md with Stage: NEW.
 Do not write .agent-local/plan/.
 ```
 
@@ -60,7 +60,7 @@ Invoke spec.
 - .agent-local/plan/brownfield-context.md (if present)
 
 For every stub in task-sequence.md, write one .agent-local/tickets/NNN-slug.md following
-~/.skills/shared/TICKET_CONTRACT.md. Stage: NEW. One coherent behavior per ticket,
+~/dotfiles/skills/shared/TICKET_CONTRACT.md. Stage: NEW. One coherent behavior per ticket,
 including its implementation files, tests, and required consumer updates.
 ```
 

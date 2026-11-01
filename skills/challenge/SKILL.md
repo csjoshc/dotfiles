@@ -44,7 +44,7 @@ Then emit the YAML ledger (see Output Contracts below), then the
 ## Output Contracts (structural, not prose)
 
 In phased modes, every response is malformed-on-sight if these are missing.
-Full schemas in `~/.skills/shared/PRD_TEMPLATES.md` and
+Full schemas in `~/dotfiles/skills/shared/PRD_TEMPLATES.md` and
 `references/convergence-engine.md`.
 
 | Artifact | When | Block name |
@@ -129,7 +129,7 @@ as needed across phases:
 - `rubric.yaml` — machine-readable AP source of truth; passed to the
   Challenger subagent and to `validate.py --challenger-report`
 - `references/persona-rules.md` — alignment/reasoning gating
-- `~/.skills/shared/ASSUMPTION_TIERS.md` — every assumption, every phase (see `#assumption-register-format`)
+- `~/dotfiles/skills/shared/ASSUMPTION_TIERS.md` — every assumption, every phase (see `#assumption-register-format`)
 - `references/artifact-ingestion.md` — when user provides reference material
 - `references/domain-model.md` — Phase 2, when domain terminology, the GLOSSARY.md glossary, or ADR decisions arise
 - `references/coverage-auditor.md` — Phase 3.5, second-pass requirement-coverage check
@@ -164,7 +164,7 @@ Antiplan's output boundary:
 2. **Brownfield research artifact** (brownfield only) — reviewed by user
 3. **PRD** — written to `.agent-local/plan/PRD.md`. §1 through §17 including §8b
    Implementation Topology and §8c Risk Surface. Template:
-   `~/.skills/shared/PRD_TEMPLATES.md`.
+   `~/dotfiles/skills/shared/PRD_TEMPLATES.md`.
 4. **Task sequence** — written to `.agent-local/plan/task-sequence.md`. Ordered graph +
    per-task placeholder (YAML frontmatter + 1-paragraph scope + 2–3 invariant
    ACs). Placeholders, not tickets — `spec` expands them into

@@ -21,7 +21,7 @@ You are implementing one ticket. The ticket file is the source of truth.
 **Exploration notes (if present):** <absolute path outside the repo>
 
 1. Read the ticket, its Read-First files, any pointers, and the change-quality
-   pass in `~/.skills/shared/QUALITY_RUBRIC.md`.
+   pass in `~/dotfiles/skills/shared/QUALITY_RUBRIC.md`.
    Carry its authoring contract from the ticket into implementation and the final report.
 2. Set Stage: BUILD.
 3. Invoke tdd. Phase 0 writes .agent-local/tickets/tdd/toq-<id>.yaml. Then red-green

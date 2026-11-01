@@ -723,7 +723,7 @@ with `Proceeding: yes` while criteria are not met, is a process failure.
 These are in addition to the Ordering Rules above. They govern the
 plan/challenge loop, not DAG shape.
 
-- Challenge step cannot be skipped (a subagent is suggested, not required; `~/.skills/shared/SUBAGENTS.md`)
+- Challenge step cannot be skipped (a subagent is suggested, not required; `~/dotfiles/skills/shared/SUBAGENTS.md`)
 - Challenger cannot modify the DAG directly — only flag findings
 - "Evidence insufficient" or "depends on business preference" → escalate to
   the user, not the Planner

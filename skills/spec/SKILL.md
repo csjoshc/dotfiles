@@ -60,7 +60,7 @@ Record reversible local assumptions; resolve its decision boundary and the tiers
 
 After all three sections, add an **Assumptions summary**: a numbered list of every `[ASSUMPTION: ...]`, most important first. Tier definitions: [../shared/ASSUMPTION_TIERS.md](../shared/ASSUMPTION_TIERS.md).
 
-1. Check `~/.skills/STANDARDS.md` (a thin index) and read the matching topic file in `~/.skills/standards/`.
+1. Check `~/dotfiles/skills/STANDARDS.md` (a thin index) and read the matching topic file in `~/dotfiles/skills/standards/`.
 2. If it resolves the assumption, apply it and mark "Resolved via standards/<file>".
 3. Otherwise tier it:
    - **Tier 1 (LOW):** reversible, naming, file locations, UI copy. Proceed, flag for post-review.

@@ -84,7 +84,7 @@ Click and drag is WezTerm's native selection, and a double or triple click copie
 In an app that captures the mouse, such as Claude Code fullscreen, the app owns click and drag; Cmd is the bypass key, so Cmd+click still reaches WezTerm, and Shift does not bypass.
 
 After linking, bootstrap checks that `opencode` is installed and reminds you to run `opencode service restart` from a fresh shell, since the service loads plugins once.
-MCP consumers in opencode load only named variables through `~/.skills/shared/credential_exec.py` from their declared work or personal source; do not source either credential file into the global shell.
+MCP consumers in opencode load only named variables through `~/dotfiles/skills/shared/credential_exec.py` from their declared work or personal source; do not source either credential file into the global shell.
 opencode is not in the Brewfile; here it comes from the `opencode-v2` formula.
 bootstrap does not change opencode's permissions.
 For a yolo-like mode that keeps your explicit denies (`webfetch`, `websearch`), start opencode with `opencode --auto`, which the CLI describes as "Auto-approve permissions that are not explicitly denied" (also accepted by `opencode run`).
@@ -103,7 +103,7 @@ Alerts raised by programs inside the terminal are suppressed (`notification_hand
 `wezterm/docs/api-gotchas.md` records the WezTerm Lua traps found along the way; read it before changing `lib/`.
 
 `tests/run.sh` runs every suite: the terminal-agnostic bootstrap tests in `tests/`, the iTerm2 tests, the Warp merge and installer tests, then `wezterm/tests/run.sh` (skipped when WezTerm is not installed).
-The runtime group includes `tests/example_tool_test.py`, which copies the canonical `~/.skills/shared/credential_exec.py` into a synthetic HOME; set `CREDENTIAL_EXEC_HELPER` to an actual helper path when testing a skills worktree.
+The runtime group includes `tests/example_tool_test.py`, which copies the canonical `~/dotfiles/skills/shared/credential_exec.py` into a synthetic HOME; set `CREDENTIAL_EXEC_HELPER` to an actual helper path when testing a skills worktree.
 A missing helper fails the test rather than skipping it.
 `wezterm/tests/mutants.sh` checks that the WezTerm tests can fail by breaking one behavior at a time in a temp copy.
 The WezTerm suite runs the tab and badge logic against mocked windows and panes, then drives `notify.sh` against real panes in a throwaway mux server (your running WezTerm is untouched).
@@ -158,9 +158,10 @@ The Lua side is covered by `windows_test.lua`; the two scripts need one Windows 
 ```sh
 ./bootstrap.sh --dry-run   # show what would change
 ./bootstrap.sh
-SKILLS_REPO=<clone url> ./bootstrap.sh   # clone ~/.skills from another URL (default: the public skills repo)
-SKILLS_REPO= ./bootstrap.sh              # skip cloning/updating ~/.skills
 ```
+
+The shared skills source lives under `skills/` in this repository.
+Clone and update `~/dotfiles` through its normal Git workflow; bootstrap does not clone or pull a separate skills checkout.
 
 Existing files are moved to `*.pre-bootstrap.<timestamp>`, never deleted. The Brewfile only adds.
 
@@ -268,8 +269,8 @@ Do not treat this procedure as permission to merge arbitrary settings.
 ### Git guards and harness hooks
 
 Read `BOM.md#git-guards` for the shared runtime files and desired links.
-Reconcile only the agent-owned parts listed there (the `gh` guard link, `init.templateDir`, the selected repositories' effective hooks for every stub in `git/template/hooks/`) and registrations of `~/.skills/hooks/merge-gate.py`.
-The `/sync hooks` procedure in `~/.skills/shared/HOOK_PRINCIPLES.md` owns harness discovery, registration formats and coverage reporting.
+Reconcile only the agent-owned parts listed there (the `gh` guard link, `init.templateDir`, the selected repositories' effective hooks for every stub in `git/template/hooks/`) and registrations of `~/dotfiles/skills/hooks/merge-gate.py`.
+The `/sync hooks` procedure in `~/dotfiles/skills/shared/HOOK_PRINCIPLES.md` owns harness discovery, registration formats and coverage reporting.
 Do not replace `core.hooksPath`, an existing template, another pre-push hook, or unrelated agent settings.
 Show the integration needed and ask before changing an existing conflicting value or hook.
 Install from the approved checkout after merge, not the feature worktree.
@@ -286,7 +287,8 @@ The repo root `AGENTS.md` adds bootstrap-specific rules.
 `~/.codex/AGENTS.md`, `~/.config/opencode/AGENTS.md` and `~/.gemini/GEMINI.md` point at `~/AGENTS.md`.
 `~/.claude/CLAUDE.md` is a one-line `@` import, created only if missing.
 Edit `~/AGENTS.md` for global rules and the repo root `AGENTS.md` for bootstrap-specific rules.
-It names skills that live in `~/.skills`, so bootstrap clones it when missing, fast-forwards a clean checkout, and runs its `sync/sync.py` for the skill links. Local edits prevent updating and are left alone; failed updates or syncs report incomplete setup and exit nonzero (see `SKILLS_REPO` above).
+It reads skills from the versioned `skills/` subtree and runs `skills/sync/sync.py` to reconcile native skill links.
+Updating skills uses the same Git branch and PR as the rest of the dotfiles repo.
 
 ## Secrets
 
@@ -302,8 +304,8 @@ The ownership model is prose, not a new configuration schema:
 Desired ownership layout, using the existing pack convention:
 
 ```text
-~/bootstrap/                generic setup and this procedure
-~/.skills/                  shared definitions; not a work-content import for personal consumers
+~/dotfiles/                generic setup and this procedure
+~/dotfiles/skills/                  shared definitions; not a work-content import for personal consumers
 ~/AGENTS.md                 shared instructions
 ~/.agent-local/memory.md   shared machine facts, not employer facts
 <private-pack>/
@@ -350,17 +352,17 @@ Keep permanent tests for runtime boundaries and actual regressions, not for one-
 
 ### Existing file-backed readers
 
-Until individually migrated, existing consumers use `~/.skills/shared/credential_exec.py` and the pack's `shell/example.zsh` pattern.
+Until individually migrated, existing consumers use `~/dotfiles/skills/shared/credential_exec.py` and the pack's `shell/example.zsh` pattern.
 Their stores are `~/.config/secrets/{personal,work}.env` (files 600, directory 700); `./bootstrap.sh --secrets` maintains names and modes without overwriting values.
-Existing MCP definitions use `~/.secrets/mcp.json` plus private `mcp.d` drop-ins; reader details remain in `~/.skills/sync/mcp.md`.
+Existing MCP definitions use `~/.secrets/mcp.json` plus private `mcp.d` drop-ins; reader details remain in `~/dotfiles/skills/sync/mcp.md`.
 CLI login state and an MCP's account are independent; verify the consumer's actual identity.
 Keep deployed reader paths intact until their replacements pass; keep full bootstrap, pack setup and live sync paused during that migration.
 Rotate at the owning store, relaunch only affected consumers with approval, verify them, then obtain approval to revoke the old credential.
 
 ## Layers and packs
 
-Three repos stack, and each call goes one way: bootstrap (this repo) calls the skills repo, and registered packs plug into bootstrap.
-`./bootstrap.sh` runs four phases in order: base (brew, shell, git, terminal), skills (clone or fast-forward `~/.skills`), packs (every registered pack, in `NN` order), then sync (skill links and a missing local MCP definition file).
+One `~/dotfiles` repo holds bootstrap and shared skills; registered private packs plug into its setup.
+`./bootstrap.sh` runs four phases in order: base (brew, shell, git, terminal), shared skills (use the checked-out `skills/` tree), packs (every registered pack, in `NN` order), then sync (skill links and a missing local MCP definition file).
 Native MCP bindings are agent-reconciled using the credential contract above; bootstrap never invokes the legacy MCP generator.
 A pack is a private folder laid out by convention (`Brewfile`, `skills/`, `shell/*.zsh`, `secrets/*.example`, `mcp/*.json`, `git/gitconfig.local.example`, `wezterm/local.lua`, `obsidian/`, optional `pack.sh`); `work_template/` is the skeleton and its README is the contract.
 Register one with `./bootstrap.sh --add-pack ~/acme-pack [--order 35]`; the default order is 50, and the same number prefixes the pack's files in `~/.zshrc.d`, `templates.d` and `mcp.d`.
@@ -370,8 +372,8 @@ Overlay filenames ending in `personal.env.example` target personal; all other `*
 `./bootstrap.sh --status` shows the layers and link health, and `--remove-pack <name>` removes a pack's links.
 Bootstrap never overwrites a real file a pack wants; it reports `SKIP`.
 
-Both public repos carry a gitleaks pre-commit config.
-Run `./bootstrap.sh --git-hooks` once per machine to enable it here and in `~/.skills`; it only runs `pre-commit install`.
+The `~/dotfiles` repo carries a gitleaks pre-commit config.
+Run `./bootstrap.sh --git-hooks` once per machine to enable its hooks; it only runs `pre-commit install`.
 
 ## Deliberately left out
 

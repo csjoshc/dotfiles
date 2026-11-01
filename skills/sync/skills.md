@@ -15,12 +15,12 @@
 
 ## Windows and Mac use the same entry point
 
-The master stays `~/.skills` on every OS. Python and Git are the only sync prerequisites; no harness CLI or account is needed. Use Windows Python 3.12+ for junction detection (bootstrap installs 3.13); Mac/Linux support Python 3.10+.
+The master stays `~/dotfiles/skills` on every OS. Python and Git are the only sync prerequisites; no harness CLI or account is needed. Use Windows Python 3.12+ for junction detection (bootstrap installs 3.13); Mac/Linux support Python 3.10+.
 
 | Action | Windows PowerShell | Mac/Linux shell |
 |---|---|---|
-| Audit | `python "$HOME/.skills/sync/sync.py" --audit` | `python3 ~/.skills/sync/sync.py --audit` |
-| Repair | `python "$HOME/.skills/sync/sync.py"` | `python3 ~/.skills/sync/sync.py` |
+| Audit | `python "$HOME/dotfiles/skills/sync/sync.py" --audit` | `python3 ~/dotfiles/skills/sync/sync.py --audit` |
+| Repair | `python "$HOME/dotfiles/skills/sync/sync.py"` | `python3 ~/dotfiles/skills/sync/sync.py` |
 
 The audit writes no log or configuration, performs no downloads, and exits nonzero for unresolved source, link or installed-harness permission problems. Repair installs pinned sources, repairs links, then verifies them. Missing harness parent directories are skipped; start/install a harness before syncing it. The `PLATFORMS` table in `sync.py` owns the harness paths.
 
@@ -32,16 +32,16 @@ Bootstrap's current main uses agent-led setup. Its BOM lists the native prerequi
 
 ## Context
 
-The user maintains a "Universal Skills" directory at `~/.skills`. This is the authoritative source for all AI behavior, tool definitions, and SOPs.
+The dotfiles repo stores shared skills in `~/dotfiles/skills`. This versioned subtree is the authoritative source for reusable agent behavior, tool definitions, and SOPs.
 
 ## Objectives
 
-1. **Identify New Skills:** Scan the current working directory and common skill locations for any `.md` files that are NOT yet present in `~/.skills`.
-2. **Ingest:** If a new skill is found, copy it to `~/.skills` after confirming with the user.
-3. **Audit Symlinks:** Verify per-skill links to public definitions in `~/.skills`, preserving native private entries.
+1. **Identify New Skills:** Scan the current working directory and common skill locations for any `.md` files that are NOT yet present in `~/dotfiles/skills`.
+2. **Ingest:** If a new shared skill is found, copy it to `~/dotfiles/skills` after confirming with the user.
+3. **Audit Symlinks:** Verify per-skill links to shared definitions in `~/dotfiles/skills`, preserving native private entries.
 4. **Propagate Removals (Audit Stale):** 
    - Identify broken symlinks in platform paths (pointing to deleted master skills).
-   - Identify files in "Local-only" platforms that have been deleted from the master `~/.skills` store.
+   - Identify files in "Local-only" platforms that have been deleted from the master `~/dotfiles/skills` store.
    - Propose removal to keep all tools in sync with the authoritative state.
 
 ## Companion Files
@@ -60,12 +60,12 @@ Before any sync or project-link action, `sync.py` refuses external skill imports
 Reconcile their permitted native readers, verify those readers, then obtain approval to remove the old shared imports and any disallowed consumer links.
 Keep Codex personal-only and preserve native private links outside the shared store.
 
-Run `python3 ~/.skills/sync/sync.py` to install missing pinned sources before repairing harness links.
+Run `python3 ~/dotfiles/skills/sync/sync.py` to install missing pinned sources before repairing harness links.
 Run it with `--audit` for a read-only check that performs no clone, fetch or checkout.
 Both commands fail with a nonzero exit when a source cannot be verified; platform repair stops until that source is resolved.
 
 [`skill-sources.json`](skill-sources.json) records each upstream repository, full commit SHA and package path.
-The installer clones into ignored `~/.skills/.vendor/<name>/`, checks out the pin detached, and creates an ignored `~/.skills/<name>` symlink to the package inside that clone.
+The installer clones into ignored `~/dotfiles/skills/.vendor/<name>/`, checks out the pin detached, and creates an ignored `~/dotfiles/skills/<name>` symlink to the package inside that clone.
 For Archify, the package path is `archify`, so the skill link resolves to `.vendor/archify/archify/`.
 Keep the manifest and installer tracked; keep upstream checkouts and their root skill links ignored.
 This manifest replaces the former Archify bundle; the upstream Archify source replaces the vendored bundle.
@@ -77,19 +77,19 @@ Resolve local work before retrying; do not reset or delete it to make sync pass.
 Removing a source requires removing its manifest entry, root skill link and corresponding per-skill harness links together.
 Retain its ignored checkout until any local work is saved, then run sync to audit the remaining skills.
 
-Tests: `python3 -I ~/.skills/sync/test_skill_sources.py` uses real local Git repositories to exercise fresh installs, pin changes, read-only audits and protection of local work.
+Tests: `python3 -I ~/dotfiles/skills/sync/test_skill_sources.py` uses real local Git repositories to exercise fresh installs, pin changes, read-only audits and protection of local work.
 
 ### Step 1: Discovery & Audit
 
 - List all files in the current agent's local skill repository.
-- Compare filenames and checksums against `~/.skills`.
+- Compare filenames and checksums against `~/dotfiles/skills`.
 - Report any "untracked" (new) skills OR "stale" (removed from master but still local) skills.
 
 ### Step 2: The "Master Sync"
 
-- **New Skills:** Offer to copy a missing public skill to `~/.skills`; private definitions remain in their owning pack or native consumer root.
-- **Stale Skills:** If a skill is missing from `~/.skills` but still exists in a local-only or non-symlinked folder, offer to `rm` it.
-- **Broken Links:** If a symlink exists but its target in `~/.skills` is gone, offer to remove the broken link.
+- **New Skills:** Offer to add a missing shared skill to `~/dotfiles/skills`; private definitions remain in their owning pack or native consumer root.
+- **Stale Skills:** If a skill is missing from `~/dotfiles/skills` but still exists in a local-only or non-symlinked folder, offer to `rm` it.
+- **Broken Links:** If a symlink exists but its target in `~/dotfiles/skills` is gone, offer to remove the broken link.
 
 ### Step 3: Symlink Verification (The Bridge)
 
@@ -98,20 +98,20 @@ For global symlinks, refer to [shared/SYMLINK_MAP.md](../shared/SYMLINK_MAP.md) 
 For each path:
 1. Check whether it is a **symlink** (and where it points) or a **regular directory/file**
 2. Expect a real native directory containing per-skill links; a whole-store symlink needs migration.
-3. Reconcile public definitions with `~/.skills`; preserve private definitions in approved native roots rather than moving them into the shared store.
+3. Reconcile shared definitions from `~/dotfiles/skills`; preserve private definitions in approved native roots rather than moving them into the shared tree.
 
-**Codex exception (per-skill symlinks):** `~/.codex/skills/` is a real directory containing per-skill symlinks because Codex installs system-managed skills under `.system/` (`imagegen`, `openai-docs`, `slides`, `spreadsheets`, etc.). Do NOT replace it with a single symlink to `~/.skills` — that shadows `.system` and `sync.py` must never `rmtree` it.
+**Codex exception (per-skill symlinks):** `~/.codex/skills/` is a real directory containing per-skill symlinks because Codex installs system-managed skills under `.system/` (`imagegen`, `openai-docs`, `slides`, `spreadsheets`, etc.). Do NOT replace it with a single symlink to `~/dotfiles/skills` — that shadows `.system` and `sync.py` must never `rmtree` it.
 
 `sync/sync.py` uses per-skill links for every supported consumer.
-Repair converts a whole-store link only when it points to `~/.skills`, then adds or fixes public skill links while preserving native entries and Codex's `.system/`.
+Repair converts a whole-store link only when it points to `~/dotfiles/skills`, then adds or fixes shared skill links while preserving native entries and Codex's `.system/`.
 A foreign root is a reconciliation blocker, not permission to replace it.
 
-OMP reads skills from `~/.omp/agent/skills`. Shared skills are linked individually from `~/.skills`; OMP-local skills remain in place. Run `python3 ~/.skills/sync/sync.py --audit` to inspect the path and `python3 ~/.skills/sync/sync.py` to repair it.
+OMP reads skills from `~/.omp/agent/skills`. Shared skills are linked individually from `~/dotfiles/skills`; OMP-local skills remain in place. Run `python3 ~/dotfiles/skills/sync/sync.py --audit` to inspect the path and `python3 ~/dotfiles/skills/sync/sync.py` to repair it.
 
 Use the canonical sync command for Codex so the shared-store ownership check runs before linking:
 
 ```bash
-python3 ~/.skills/sync/sync.py
+python3 ~/dotfiles/skills/sync/sync.py
 ```
 
 If `.system/` is missing, open Codex Desktop or run the Codex CLI once — it reinstalls embedded system skills automatically.
@@ -126,12 +126,12 @@ Refer to [shared/SYMLINK_MAP.md](../shared/SYMLINK_MAP.md) to determine:
 **Claude Code (project-level) — copy, not symlink:** Claude Desktop is sandboxed and cannot follow symlinks outside the workspace. Use the filtered copy below instead of a symlink (about 2 MB; a plain `cp -r` drags in `.git`, eval runs and mirrors, over 30 MB).
 
 ```bash
-python3 ~/.skills/sync/sync.py --audit &&
-  rsync -aL --exclude='.git' --exclude='.vendor' --exclude='.backup' --exclude='synced' --exclude='.trash' --exclude='__pycache__' --exclude='evals/runs' --exclude='*.log' --exclude='/master' ~/.skills/ .claude/skills/
+python3 ~/dotfiles/skills/sync/sync.py --audit &&
+  rsync -aL --exclude='.git' --exclude='.vendor' --exclude='.backup' --exclude='synced' --exclude='.trash' --exclude='__pycache__' --exclude='evals/runs' --exclude='*.log' --exclude='/master' ~/dotfiles/skills/ .claude/skills/
 ```
 
 Run it from the project root.
-During sync, compare the managed public copies against `~/.skills`; remove stale public copies only with approval, preserving project-private content.
+During sync, compare the managed public copies against `~/dotfiles/skills`; remove stale public copies only with approval, preserving project-private content.
 Global `~/.claude/skills` remains a separate directory of per-skill links.
 `-L` materializes upstream skill links inside the sandboxed project copy; excluding `.vendor` keeps the upstream repository and Git metadata out.
 
@@ -156,20 +156,20 @@ Add a **Stale/Broken Links** section below if any removals are required to propa
 
 ## Permissions column
 
-The audit's Permissions column says whether a tool can read `~/.skills` without asking.
+The audit's Permissions column says whether a tool can read `~/dotfiles/skills` without asking.
 
 | Value | Meaning |
 |---|---|
 | OK | Nothing to configure (workspace trust), or the allow rule is present. |
-| Missing | opencode only: no allow rule for `~/.skills`. A repair run adds one. |
+| Missing | opencode only: no allow rule for `~/dotfiles/skills`. A repair run adds one. |
 | Unmanaged | Codex: no managed config exists. Nothing is written, and it is not a failure. |
 
 opencode v2 takes a `permissions` rule array in `~/.config/opencode/opencode.json`.
 The repair adds two rules and leaves every other key and the file mode alone:
 
 ```json
-{ "action": "external_directory", "resource": "~/.skills/*", "effect": "allow" }
-{ "action": "read", "resource": "~/.skills/*", "effect": "allow" }
+{ "action": "external_directory", "resource": "~/dotfiles/skills/*", "effect": "allow" }
+{ "action": "read", "resource": "~/dotfiles/skills/*", "effect": "allow" }
 ```
 
 `*` also matches `/`, so one rule covers the whole tree.

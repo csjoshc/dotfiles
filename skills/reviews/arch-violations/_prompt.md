@@ -7,20 +7,20 @@ Paste this prompt into a fresh session along with the section of the
 ---
 
 ```
-I'm extending the `pr-review` and `cleanup` skills in ~/.skills with a
+I'm extending the `pr-review` and `cleanup` skills in ~/dotfiles/skills with a
 catalog of architecturally relevant violations. The goal is generalizable,
 language-agnostic few-shot examples that raise finding quality for a
 reviewing LLM — not a lint rulebook.
 
 Context files to read first (READ-ONLY):
-- ~/.skills/reviews/schemas.md                  (REVIEW-FINDINGS block shape, severity, source tags)
-- ~/.skills/reviews/runbook.md                  (phase sequence)
-- ~/.skills/reviews/arch-violations/README.md   (index + decidable-at legend)
-- ~/.skills/reviews/arch-violations/TEMPLATE.md (per-file shape to copy)
-- ~/.skills/reviews/arch-violations/01-dependency-direction.md
+- ~/dotfiles/skills/reviews/schemas.md                  (REVIEW-FINDINGS block shape, severity, source tags)
+- ~/dotfiles/skills/reviews/runbook.md                  (phase sequence)
+- ~/dotfiles/skills/reviews/arch-violations/README.md   (index + decidable-at legend)
+- ~/dotfiles/skills/reviews/arch-violations/TEMPLATE.md (per-file shape to copy)
+- ~/dotfiles/skills/reviews/arch-violations/01-dependency-direction.md
                                                 (fully worked exemplar — MATCH this quality)
-- ~/.skills/pr-review/reference/review-lenses.md (lens checklists)
-- ~/.skills/shared/QUALITY_RUBRIC.md             (M1–M12, Tiers A–I)
+- ~/dotfiles/skills/pr-review/reference/review-lenses.md (lens checklists)
+- ~/dotfiles/skills/shared/QUALITY_RUBRIC.md             (M1–M12, Tiers A–I)
 
 Task: overwrite the target stub file <arch-violations/NN-name.md> with a
 fully populated version following TEMPLATE.md exactly.
@@ -37,8 +37,8 @@ Rules (every rule matters — do not relax any):
      concrete reproduction path.
 
   3. YAML THAT PASSES THE VALIDATOR. Every few-shot REVIEW-FINDINGS block
-     must be valid against ~/.skills/reviews/schemas.md and pass
-     ~/.skills/reviews/validate.py. Include `proof:` when severity is
+     must be valid against ~/dotfiles/skills/reviews/schemas.md and pass
+     ~/dotfiles/skills/reviews/validate.py. Include `proof:` when severity is
      CRITICAL. Include `decidable_at:` on every row.
 
   4. GOOD DISMISSAL IS MANDATORY. Describe a concrete situation where the
@@ -65,7 +65,7 @@ Rules (every rule matters — do not relax any):
 
 After writing, verify the embedded REVIEW-FINDINGS block parses:
 
-    python3 ~/.skills/reviews/validate.py --transcript <target-file>.md
+    python3 ~/dotfiles/skills/reviews/validate.py --transcript <target-file>.md
 
 The few-shot YAML inside the file must itself validate. Fix and retry
 until it does.

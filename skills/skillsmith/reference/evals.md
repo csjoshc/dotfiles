@@ -68,7 +68,7 @@ Fields:
 ## Running
 
 ```
-python3 ~/.skills/skillsmith/scripts/run_evals.py <skill> [--model <model>] [--case <id>] [--no-baseline]
+python3 ~/dotfiles/skills/skillsmith/scripts/run_evals.py <skill> [--model <model>] [--case <id>] [--no-baseline]
 ```
 
 Each behavior case runs twice in a throwaway directory: once with the skill installed as a project skill, once without. Trigger cases run once with the skill installed and check whether the Skill tool loaded it. Results print as a table; raw outputs go to `<skill>/evals/runs/`. Runs cost tokens and are manual only.

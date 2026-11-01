@@ -1,5 +1,5 @@
 {
-  "_readme": "Template for ~/.secrets/mcp.json. Keep only the servers you use. Authenticated servers declare credentialSource as work or personal; values stay in that owning store and definitions contain ${VAR} references only. Reconcile one native consumer at a time using ~/.skills/sync/mcp.md, not the legacy generator. Definition metadata is not copied into native configs. Codex remains personal-only with no work credentials. Private-pack definitions belong in ~/.secrets/mcp.d/*.json.",
+  "_readme": "Template for ~/.secrets/mcp.json. Keep only the servers you use. Authenticated servers declare credentialSource as work or personal; values stay in that owning store and definitions contain ${VAR} references only. Reconcile one native consumer at a time using ~/dotfiles/skills/sync/mcp.md, not the legacy generator. Definition metadata is not copied into native configs. Codex remains personal-only with no work credentials. Private-pack definitions belong in ~/.secrets/mcp.d/*.json.",
   "mcpServers": {
     "example-http": {
       "credentialSource": "work",
@@ -15,7 +15,7 @@
       "args": ["mcp", "--tools", "core"],
       "personal": true,
       "enabled": false,
-      "_note": "Only for consumers without a shell (Claude Desktop). Coding harnesses call the agent-browser CLI directly; see ~/.skills/browser/SKILL.md."
+      "_note": "Only for consumers without a shell (Claude Desktop). Coding harnesses call the agent-browser CLI directly; see ~/dotfiles/skills/browser/SKILL.md."
     }
   }
 }

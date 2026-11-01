@@ -1,11 +1,11 @@
 ---
 name: skillsmith
-description: "Audits, creates and refactors skills against ~/.skills conventions. Use when creating a skill, reviewing skill quality, or fixing a non-compliant SKILL.md."
+description: "Audits, creates and refactors skills against ~/dotfiles/skills conventions. Use when creating a skill, reviewing skill quality, or fixing a non-compliant SKILL.md."
 ---
 
 # Skillsmith
 
-Skillsmith is the enforcement skill for `~/.skills` quality.
+Skillsmith is the enforcement skill for `~/dotfiles/skills` quality.
 It converts principle-level guidance into concrete checks and repeatable remediation steps.
 Apply it to requests that create or edit a skill; leave other files to their own conventions.
 
@@ -13,12 +13,12 @@ Apply it to requests that create or edit a skill; leave other files to their own
 
 1. Run the audit:
 ```bash
-python3 ~/.skills/skillsmith/scripts/skill_audit.py ~/.skills
+python3 ~/dotfiles/skills/skillsmith/scripts/skill_audit.py ~/dotfiles/skills
 ```
 
 2. Fix all `FAIL` items first.
 
-Evals: optional; the audit does not warn when they are missing. A skill can have `evals/evals.json` (format in `reference/evals.md`). Run one with `python3 ~/.skills/skillsmith/scripts/run_evals.py <skill>`. It costs tokens, so run it by hand.
+Evals: optional; the audit does not warn when they are missing. A skill can have `evals/evals.json` (format in `reference/evals.md`). Run one with `python3 ~/dotfiles/skills/skillsmith/scripts/run_evals.py <skill>`. It costs tokens, so run it by hand.
 
 3. Resolve `WARN` items when they affect discovery, clarity, or token hygiene.
 4. Re-run the audit and include a short compliance report.
@@ -108,9 +108,9 @@ Re-run the audit on every amended skill, including amendments to an existing one
 Done when:
 
 1. The audit shows no new `FAIL`, and SKILL.md stays under 500 lines; overflow moves to a companion behind a one-line pointer.
-2. New rule codes (`AP-NN`, `DC-NN`, `Pattern N`) are counted in `~/.skills/shared/SKILL_NOISE_TERMS.md`.
+2. New rule codes (`AP-NN`, `DC-NN`, `Pattern N`) are counted in `~/dotfiles/skills/shared/SKILL_NOISE_TERMS.md`.
 3. New prose has passed stop-slop.
-4. If a file under `~/.skills/shared/` changed, every skill that points at it (`grep -rl '<shared-file>' ~/.skills`) still matches its own scope.
+4. If a file under `~/dotfiles/skills/shared/` changed, every skill that points at it (`grep -rl '<shared-file>' ~/dotfiles/skills`) still matches its own scope.
 5. The report lists scope audited, rules enforced, files changed, and remaining risk or deferred warnings.
 
 ## Hard Constraints

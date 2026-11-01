@@ -28,12 +28,12 @@ Before proposing a check, read the repo's own check command (lint, typecheck, te
 ## Where each fix goes
 
 Classify every finding first:
-- **Mechanical** (a fixed pattern, banned API, import shape, file location): a deterministic check. In a project, a lint rule, a commit hook or a CI job, whichever its stack makes cheapest. In `~/.skills`, `hooks/` or `skillsmith/scripts/skill_audit.py`. Prefer building the check over writing a rule.
-- **Judgement call** (consistency, fit with surrounding code): the project's standards file (`./STANDARDS.md`), or `~/.skills/standards/` for global ones.
+- **Mechanical** (a fixed pattern, banned API, import shape, file location): a deterministic check. In a project, a lint rule, a commit hook or a CI job, whichever its stack makes cheapest. In `~/dotfiles/skills`, `hooks/` or `skillsmith/scripts/skill_audit.py`. Prefer building the check over writing a rule.
+- **Judgement call** (consistency, fit with surrounding code): the project's standards file (`./STANDARDS.md`), or `~/dotfiles/skills/standards/` for global ones.
 
 Keep AGENTS.md to navigation pointers and rules every session needs.
 Standards are read at review time, so they carry the rules review enforces.
-Before adding a hook, apply `~/.skills/shared/HOOK_PRINCIPLES.md`.
+Before adding a hook, apply `~/dotfiles/skills/shared/HOOK_PRINCIPLES.md`.
 
 ## Mechanical gate
 

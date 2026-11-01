@@ -5,7 +5,7 @@
 Use when the user wants markdown tickets upgraded in place:
 
 ```
-Read AGENTS.md first, then check ~/.skills/STANDARDS.md (index) for which skill to consult.
+Read AGENTS.md first, then check ~/dotfiles/skills/STANDARDS.md (index) for which skill to consult.
 
 Use ticket-review (this skill) for Stage gate and 10 patterns.
 Read spec and tdd skills for structure and test-first discipline.

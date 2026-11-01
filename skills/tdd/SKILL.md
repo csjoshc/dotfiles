@@ -23,7 +23,7 @@ More: [shared/TEST_ANTIPATTERNS.md](../shared/TEST_ANTIPATTERNS.md).
 
 - **Plan evidence first.** Apply the Evidence obligation in the [shared contract](../shared/QUALITY_RUBRIC.md#change-quality-pass) before writing tests; use ticket ACs or the inline brief.
 - **Red before green.** For changed behavior, write the failing test first, then only enough code to pass it, with no speculative features.
-- **Prove the red.** Before claiming a cycle done, run `python3 ~/.skills/tdd/scripts/red_first.py --worktree`.
+- **Prove the red.** Before claiming a cycle done, run `python3 ~/dotfiles/skills/tdd/scripts/red_first.py --worktree`.
   It fails any added or changed test that still passes on base code; `--help` has every shape (Python built in;
   vitest, jest and others via `--cmd ... {junit} {checks}`), the verdicts, and how to fix a flag. Read it once.
   Red-first distinguishes versions, not whether expectations are correct.

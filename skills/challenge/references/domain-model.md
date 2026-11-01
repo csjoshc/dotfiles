@@ -17,7 +17,7 @@ anchoring architectural decisions to existing glossary definitions.
 
 This is the active discipline: challenge terms, invent edge-case scenarios,
 and write the glossary and decisions down the moment they settle.
-Ask questions in rounds per `~/.skills/shared/GRILLING.md`.
+Ask questions in rounds per `~/dotfiles/skills/shared/GRILLING.md`.
 Merely reading `GLOSSARY.md` for vocabulary is a habit any phase can have; load this file when you're changing the model.
 
 Adapted from Matt Pocock's `domain-modeling` skill (MIT).
