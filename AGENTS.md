@@ -125,4 +125,7 @@ A change to Windows or WSL code is not done until `pwsh -File wezterm/tests/run.
   launch command explicitly changed directories (2026-10-29).
 - Run Mac installer checks with iTerm2 open - their isolated HOME and recording AppleScript
   still use real app-process discovery; otherwise three launch/restart assertions fail (2026-10-29).
+- Do not call the unified migration load-bearing or show its PR for review until `~/bootstrap`
+  and `~/.skills` are deleted, every config/app/shell/Brew/CLI/Obsidian/skills/agent/sync setup
+  is reproducible from dotfiles guidance alone, and no stale elements remain (2026-11-01).
 <!-- memory:end -->
