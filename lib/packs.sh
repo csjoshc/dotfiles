@@ -62,13 +62,6 @@ pack_add() { # pack_add <dir> <order>
       echo "SKIP     foreign registration $PACKS_DIR/$order-$name"; return 0
     fi
   fi
-||||||| parent of 5783bfd (chore: drop employer-specific references from the public-facing repo)
-  [[ -d $1 ]] || { echo "pack: $1 is not a directory"; exit 1; }
-  dir=$(cd "$1" && pwd)
-  # A dotted folder (~/.example-pack) registers under its plain name: the name is used in file names.
-  name=$(basename "$dir"); name=${name#.}
-  [[ $name =~ ^[a-z0-9][a-z0-9_-]*$ ]] || { echo "pack: name '$name' (the folder name) must be lowercase letters, digits, - or _"; exit 1; }
-  [[ $order =~ ^[0-9][0-9]$ ]] || { echo "pack: --order must be two digits, like 50"; exit 1; }
   # Re-adding under a new order replaces the old entry instead of installing twice.
   for e in "$PACKS_DIR"/[0-9][0-9]-"$name"; do
     if [[ -L $e && $e != "$PACKS_DIR/$order-$name" ]]; then
