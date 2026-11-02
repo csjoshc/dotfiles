@@ -16,6 +16,8 @@
 # Each suite ends with one line: `pass <suite>`, `fail <suite>` or `skip <suite>: <why>`. A skip is
 # `unsupported` (this OS cannot run it) or `missing: <prerequisite>`; --strict fails on `missing`
 # so CI cannot go green by not running. Each *_test.sh also runs alone.
+# Mac installer checks need iTerm2 open: their isolated HOME and recording AppleScript still use real
+# app-process discovery, otherwise three launch/restart assertions fail.
 # Installed-agent tests (wsl/tests/*_live.py) are not part of this run; tests/live.sh runs them
 # per module, gated on the agent binaries rather than the OS.
 set -u

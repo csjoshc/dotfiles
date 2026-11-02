@@ -316,6 +316,7 @@ def main():
         print(f"FAIL production WezTerm config ({config.returncode}): {config.stderr.strip()}")
         return 1
 
+    # OMP is pinned to 18.12.2 (bootstrap.sh and the live fixtures); a newer local OMP fails here.
     shell = run(["zsh", "-f", "-c", 'source "$BOOTSTRAP_ZSHRC"; whence -w omp; omp --version'], env)
     if shell.returncode or shell.stdout.strip().splitlines()[-1:] != ["omp/18.12.2"]:
         print("FAIL production Zsh OMP launch identity")

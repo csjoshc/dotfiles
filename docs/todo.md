@@ -62,3 +62,7 @@ Add only what gets used; the Brewfile is deliberately small.
 
 Moot in part: `omp-defaults.sh` and the three `omp_*_test.sh` files are gone; the OMP config defaults are a `BOM.md` line.
 What is left is `wezterm/omp/e2e_test.py` and its selectors in `run_dispatch.sh`, which could move to `omp/` since only the `--interaction` mode needs WezTerm.
+
+## 9. Unified migration is not load-bearing yet
+
+Do not call it load-bearing or show its PR for review until `~/bootstrap` and `~/.skills` are deleted, every config, app, shell, Brew, CLI, Obsidian, skills, agent and sync setup is reproducible from dotfiles guidance alone, and no stale elements remain.

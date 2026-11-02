@@ -113,6 +113,11 @@ ConPTY strips OSC 1337, and a hook has no tty, so user vars cannot carry agent s
 Pane ids restart from zero with the GUI on Windows (no mux server), so the `gui-startup` handler clears stale status files.
 Config loads from the CLI or a reload must not clear them: they belong to live panes.
 
+## Splits and working directories
+
+A mux split accepted a leased `cwd` but launched in the source checkout until the launch command explicitly changed directory.
+Check each child process's OS cwd in fan-out acceptance, not only the split options.
+
 ## UI details
 
 `InputSelector` shows `description` as its prompt line, not `title`.
