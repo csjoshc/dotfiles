@@ -17,10 +17,8 @@ class CombinedRunnerTests(unittest.TestCase):
             native.mkdir(parents=True)
             wezterm.mkdir(parents=True)
             (root / 'tests/terminal/unit').mkdir(parents=True)
-            (root / 'wave/tests').mkdir(parents=True)
             shutil.copyfile(Path(__file__).with_name('run.ps1'), native / 'run.ps1')
             (wezterm / 'run.ps1').write_text("$global:calls.Add('wezterm'); exit 7\n", encoding='utf-8')
-            (root / 'wave/tests/run.ps1').write_text("$global:calls.Add('wave'); exit 0\n", encoding='utf-8')
             script = root / 'probe.ps1'
             script.write_text("""$global:calls=[Collections.Generic.List[string]]::new()
 function python {
@@ -41,5 +39,5 @@ exit $result
             result = subprocess.run(['pwsh', '-NoProfile', '-File', str(script)],
                                     capture_output=True, text=True, timeout=30)
             self.assertEqual(json.loads(result.stdout.strip()),
-                             ['native', 'terminal-offline', 'wave', 'wezterm', 'windows-wsl', 'wsl'])
+                             ['native', 'terminal-offline', 'wezterm', 'windows-wsl', 'wsl'])
             self.assertNotEqual(result.returncode, 0, result.stderr)

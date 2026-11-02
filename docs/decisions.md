@@ -35,3 +35,8 @@ Do not propose retiring it.
 `lib/packs.sh` and `work_template/` are the integration point for work-specific layering, Helm-chart style.
 Base stays generic and packs graft on.
 Do not propose removing them.
+
+## Wave removed (2026-11-02)
+
+The Mac and Windows Wave trials added a seventh and eighth shortcut target, about 2,200 lines and their own reference files, with clone and fan-out still refused upstream.
+Do not re-add a terminal frontend without a written kill-or-keep date and criteria in `PARITY.md`.
