@@ -18,8 +18,8 @@ mkdir -p "$tmp/badbin"
 ln -s "$(command -v python3.12 || command -v python3)" "$tmp/badbin/python3"
 # Fails only for a pack's Brewfile: a broken base Brewfile is meant to stop the run.
 printf '#!/bin/sh\ncase "$*" in */packs/*) exit 1 ;; esac\nexit 0\n' >"$tmp/badbin/brew"
-cp "$tmp/bin/code" "$tmp/badbin/code" 2>/dev/null || true
-chmod +x "$tmp/bin/brew" "$tmp/badbin/brew"
+cp "$tmp/bin/code" "$tmp/badbin/code"
+chmod +x "$tmp/badbin/brew"
 seed_home() {
   mkdir -p "$1/.local/bin"
   [[ -e $1/AGENTS.md ]] || : >"$1/AGENTS.md"
