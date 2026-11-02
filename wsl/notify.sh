@@ -8,6 +8,10 @@ case ${1-} in
 esac
 if [[ -z ${TMUX-} || -z ${TMUX_PANE-} ]]; then
   script_dir=$(dirname "$(realpath -- "${BASH_SOURCE[0]}")")
+  if [[ -n ${WAVETERM_BLOCKID-} && ${WAVETERM_CONN-} == wsl://* ]]; then
+    [[ -n ${BOOTSTRAP_WAVE_TARGET-} ]] || { echo 'notify: Wave shell is not registered' >&2; exit 1; }
+    exec python3 "$script_dir/../wave/cli.py" status "$state"
+  fi
   if [[ ${WEZTERM_PANE-} =~ ^[0-9]+$ && -n ${WEZTERM_WSL_BRIDGE-} && -n ${WEZTERM_AGENT_STATUS_DIR-} ]]; then
     exec python3 "$script_dir/../wezterm/wsl_bridge.py" notify "$state" "$WEZTERM_PANE"
   fi

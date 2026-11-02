@@ -99,6 +99,20 @@ class MatrixTests(unittest.TestCase):
         self.assertEqual((warp["tab.previous"]["chord"], warp["tab.previous"]["status"]), ("⌘←", "configured"))
         self.assertEqual(warp["pane.clone_right"]["status"], "unsupported")
 
+    def test_wave_inherited_keys_and_runtime_gaps_do_not_claim_configured_shortcuts(self):
+        data = self.matrix.build_matrix()
+        rows = {row['id']: row['targets']['wave-windows'] for row in data['behaviors']}
+        self.assertEqual((rows['pane.split_right']['chord'], rows['pane.split_right']['status']),
+                         ('Alt+D', 'default-reference'))
+        self.assertEqual(rows['pane.broadcast']['chord'], 'Ctrl+Shift+I')
+        self.assertEqual(rows['tab.rename']['chord'], 'F2')
+        self.assertEqual(rows['agent.jump']['status'], 'unsupported')
+        self.assertIn('Alt+Shift+A', rows['agent.jump']['description'])
+        self.assertEqual(rows['scrollback.save_handoff']['status'], 'unverified')
+        self.assertIn('command', rows['scrollback.save_handoff']['description'])
+        self.assertEqual(data['sources']['wave-windows']['version'], 'v0.14.5')
+        self.assertIn('tools/wave-windows-reference.json', data['definition_sha256'])
+
     def test_generated_artifacts_are_current_and_stale_output_is_rejected(self):
         result = subprocess.run([sys.executable, "-B", str(ROOT / "tools/terminal_bindings.py"), "--check"],
                                 capture_output=True, text=True, encoding="utf-8", timeout=60)

@@ -74,6 +74,84 @@ Remove the stable `launch.ps1` if newly created, or restore its recorded backup 
 The versioned runtime snapshots can remain inert after removing their startup references.
 Wave itself can be removed through Windows Installed Apps; no default terminal or unrelated configuration needs restoring.
 
+## Commands and native limits
+
+In a native Dotfiles WSL block, `wave inspect` prints the validated owner token.
+Run these commands yourself; `wave shell` focuses the new block.
+
+```sh
+wave inspect
+wave shell
+wave status waiting
+wave status clear
+wave export
+```
+
+When an agent occupies the source block, open a second block in the same WSL connection and use an explicit source UUID:
+
+```sh
+wsh blocks list --json --view term
+wave shell --block SOURCE_UUID
+wave status waiting --block SOURCE_UUID
+wave export --block SOURCE_UUID
+```
+
+The UUID comes from native block enumeration, never the focused terminal's display title.
+Identity validation checks tab, connection, shell PID, start time, controlling PTY and the registered shell generation before operations.
+The adapter rejects stale owners and never retries an uncertain creation receipt.
+Wave 0.14.5 ignores its requested WSL cwd when spawning, so the startup hook explicitly changes to verified native `cmd:cwd` before registration.
+The isolated startup regression checks the real child process cwd with spaces and Unicode.
+A creation receipt still does not prove the actual Wave child passed native acceptance.
+
+`wave clone` and `wave fan-out` refuse before allocating a lease.
+Wave 0.14.5 `wsh run` copies the source identity and authentication environment into its child, and the supported CLI cannot safely start a sanitized paused block.
+There is no native clone, independently leased fan-out, resumed-session replay or equivalent grid claim.
+Use WezTerm for those workflows.
+
+Waiting, error and done appear as amber, red and green block badges, in that priority order.
+Processing, idle and clear remove the badge; ready aliases done.
+Badges do not tint panes/tabs, raise desktop toasts, clear automatically on focus or provide ordered navigation.
+Alt+Shift+A toggles Wave AI, so it cannot be the agent-jump chord.
+Major application shortcuts are hardcoded; the generated six-target binding map records inherited keys and gaps.
+Ctrl+Shift+I is Wave's inherited multi-input toggle for basic terminals, awaiting native agent acceptance.
+
+Exports save only the history currently retained by the frontend, under the Git root's `.handoff/`, or the home directory's `.handoff/` outside Git.
+The local Git exclude file keeps `.handoff/` untracked without editing repository ignore rules.
+Saved files are private and uniquely named.
+Only after a successful save does the verified source PTY receive an OSC52 request containing the raw absolute Linux path.
+No shell quotes, transcript content or Windows path conversion go into the clipboard payload.
+Wave supplies no clipboard acknowledgment or complete-lifetime transcript receipt.
+
+The startup hook routes environment-aware notification clients through the snapshot's `notify.sh`.
+Nested tmux deliberately delegates to the existing installed notification owner.
+Existing Claude hooks use the fixed `~/.local/bin/bootstrap-notify` path; intercepting that link requires an explicit preview and retains its original target as `~/.local/state/dotfiles/wave/notify-fallback`.
+Without that optional link change, use explicit `wave status` and environment-aware OMP notifications; Claude's fixed hooks stay with the existing dispatcher.
+OpenCode's service adapter currently recognizes tmux and Windows Terminal ownership only, and native Codex lifecycle hooks require a proven tmux TUI.
+Their automatic native Wave status integration is a gap; a manual status command is not automatic hook parity.
+
+Local/WSL sessions have no claimed restart survival; durable SSH sessions do not establish it.
+Image viewers, click behavior, full-screen agent input, Shift+Enter, multiline paste, selection, clipboard and word editing require native acceptance.
+
+## Manual acceptance
+
+- [ ] Launch through the stable launcher and select Dotfiles WSL in Ubuntu-24.04.
+- [ ] Confirm Mocha, font, prompt and normal shared shell startup.
+- [ ] From a non-home directory, split and run `wave shell`; verify each child with `pwd -P` and `/proc/$$/cwd`.
+- [ ] Run the CLI agents actually used; check Shift+Enter, multiline paste, Ctrl+C, selection, copy/paste and word editing.
+- [ ] Confirm clone and fan-out report the release blocker without creating leases or children.
+- [ ] Trigger waiting/error/done in an explicitly targeted background block and clear it manually.
+- [ ] Verify available agent hooks separately from explicit manual status commands and review documented gaps.
+- [ ] Export scrollback, paste the raw Linux path and open the saved file.
+- [ ] Close children and confirm unrelated sessions remain alive.
+- [ ] Review the Wave rows in `PARITY.md` and generated bindings before choosing the trial for daily use.
+
+## Offline verification
+
+`pwsh -NoProfile -File wave/tests/run.ps1` runs portable configuration/deployment tests and parses the PowerShell entry points.
+Linux ownership, PTY, startup cwd, dispatcher, badge and export checks run with `bash wave/tests/run.sh` inside WSL.
+Those checks use isolated processes and a source-backed fake `wsh`, not the real clipboard or a visible Wave instance.
+Windows-created worktree Git files contain Windows absolute paths that Linux Git cannot resolve; run aggregate Git-dependent verification from an archived-source Linux test directory instead of rewriting shared Git metadata.
+
 ## Release evidence
 
 Configuration keys and connection fields:

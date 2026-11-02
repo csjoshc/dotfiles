@@ -36,7 +36,7 @@ def desired_config(distro: str, runtime_root: str) -> dict[str, dict[str, Any]]:
     return {
         "settings.json": {
             "term:theme": "dotfiles-mocha", "term:fontfamily": "JetBrainsMono Nerd Font",
-            "term:fontsize": 13, "term:scrollback": 20000, "term:osc52": "always",
+            "term:fontsize": 14, "term:scrollback": 20000, "term:osc52": "always",
             "term:allowbracketedpaste": True, "term:shiftenternewline": True,
             "telemetry:enabled": False, "app:hideaibutton": True,
         },

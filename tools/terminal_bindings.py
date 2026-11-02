@@ -14,11 +14,12 @@ from pathlib import Path
 from windows_terminal_bindings import refresh
 
 ROOT = Path(__file__).resolve().parents[1]
-TARGETS = ("iterm2-mac", "wezterm-mac", "warp-mac", "wezterm-windows", "windows-terminal")
-LABELS = ("iTerm2 (Mac)", "WezTerm (Mac)", "Warp (Mac)", "WezTerm (Windows)", "Windows Terminal")
+TARGETS = ("iterm2-mac", "wezterm-mac", "warp-mac", "wezterm-windows", "windows-terminal", "wave-windows")
+LABELS = ("iTerm2 (Mac)", "WezTerm (Mac)", "Warp (Mac)", "WezTerm (Windows)", "Windows Terminal", "Wave (Windows)")
 STATUSES = {"configured", "default-unverified", "default-reference", "unbound", "unsupported", "unverified", "shell-configured", "disabled", "not-applicable"}
 GAPS = ROOT / "tools/terminal-binding-gaps.json"
 WINDOWS = ROOT / "tools/windows-terminal-reference.json"
+WAVE = ROOT / "tools/wave-windows-reference.json"
 
 
 def validate_records(records):
@@ -122,6 +123,8 @@ def build_matrix(executable=None):
                 record["bindings"] = record["bindings"] or []
     reference = json.loads(WINDOWS.read_text(encoding="utf-8"))
     targets["windows-terminal"] = reference["records"]
+    wave = json.loads(WAVE.read_text(encoding="utf-8"))
+    targets["wave-windows"] = wave["records"]
     gaps = json.loads(GAPS.read_text(encoding="utf-8"))
     all_ids = validate_targets(targets, gaps)
     indexed = {target: {r["id"]: r for r in rows} for target, rows in targets.items()}
@@ -133,13 +136,13 @@ def build_matrix(executable=None):
         rows.append({"id": behavior, "targets": cells})
     # Hash normalized text so CRLF checkouts do not create platform-dependent artifacts.
     definitions = ("iterm2/lib/iterm_profile.py", "warp/lib/warp_config.py", "wezterm/lib/shortcuts.lua",
-                   "wezterm/lib/platform.lua", "wezterm/export_bindings.lua")
+                   "wezterm/lib/platform.lua", "wezterm/export_bindings.lua", "tools/wave-windows-reference.json")
     fingerprints = {path: hashlib.sha256((ROOT / path).read_text(encoding="utf-8").encode("utf-8")).hexdigest()
                     for path in definitions}
     return {
         "definition_sha256": fingerprints,
         "schema_version": 1,
-        "scope": "Every repo-defined shortcut plus defaults explicitly surfaced by the shortcut helpers; Windows Terminal is a versioned reference, not local effective settings. Modal key tables and mouse bindings are outside this table.",
+        "scope": "Every repo-defined shortcut plus defaults explicitly surfaced by the shortcut helpers; Windows Terminal and Wave are versioned references, not local effective settings. Modal key tables and mouse bindings are outside this table.",
         "verification": "Configuration inspection only; no live GUI behavior verified.",
         "sources": {
             "iterm2-mac": {"path": "iterm2/lib/iterm_profile.py", "version": "not inspected"},
@@ -147,6 +150,7 @@ def build_matrix(executable=None):
             "wezterm-mac": {"path": "wezterm/lib/shortcuts.lua", "platform": "aarch64-apple-darwin"},
             "wezterm-windows": {"path": "wezterm/lib/shortcuts.lua", "platform": "x86_64-pc-windows-msvc"},
             "windows-terminal": {k: v for k, v in reference.items() if k != "records"},
+            "wave-windows": {k: v for k, v in wave.items() if k != "records"},
         },
         "behaviors": rows,
     }
@@ -179,6 +183,7 @@ def render_markdown(data):
               "- Warp: [native definitions](../warp/lib/warp_config.py), written into `~/.warp/keybindings.yaml` by `warp/install.sh`. Warp defaults were read from Warp's open-source client, not from the installed app.",
               "- WezTerm: [native definitions](../wezterm/lib/shortcuts.lua), evaluated for both platforms with custom callbacks replaced by no-ops during inspection. The native suites test callback behavior separately.",
               f"- Windows Terminal {data['sources']['windows-terminal']['version']}: [upstream defaults]({data['sources']['windows-terminal']['source']}). The JSON reference retains the source digest. User overrides are not inspected.",
+              f"- Wave {data['sources']['wave-windows']['version']}: [release key definitions]({data['sources']['wave-windows']['source']}). Cmd maps to Alt on Windows. Inherited defaults are source evidence, awaiting manual acceptance; adapter commands do not establish shortcut parity.",
               "- Gap reasons: [coverage exceptions](../tools/terminal-binding-gaps.json). New behaviors require a record or explicit gap in every target.",
               "- Machine-readable records: [terminal-bindings.json](terminal-bindings.json). Stable behavior IDs can select records for tests and lookups; expected behavior still needs independent assertions.",
               "", "Regenerate: `python tools/terminal_bindings.py`. Check without writing: `python tools/terminal_bindings.py --check`.",

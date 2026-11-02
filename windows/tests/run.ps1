@@ -15,6 +15,8 @@ python -m unittest discover -s $PSScriptRoot -p 'test_*.py' -v
 $failures = [int]($LASTEXITCODE -ne 0)
 python -m unittest discover -s (Join-Path $PSScriptRoot '../../tests/terminal/unit') -p 'test_*.py' -v
 if ($LASTEXITCODE -ne 0) { $failures++ }
+& (Join-Path $PSScriptRoot '../../wave/tests/run.ps1')
+if ($LASTEXITCODE -ne 0) { $failures++ }
 if ($AllFrontends) {
     # Shared Linux policy runs once; each native frontend keeps its own transport gate.
     # Desktop UAT remains a separate explicit operator action.

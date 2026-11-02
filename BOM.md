@@ -151,6 +151,15 @@ Apps read these at launch; press-and-hold needs a logout.
 - Agent CLIs (Claude via `https://claude.ai/install.sh`, OMP, OpenCode, Codex, gh) install inside WSL; a Windows install does not put them on the Linux PATH.
 - Footguns: `wezterm/docs/api-gotchas.md`.
 
+## Wave (opt-in Windows trial)
+
+- Official `CommandLine.Wave` 0.14.5, installed only by `wave/install.ps1`; never a mandatory Windows package.
+- Native `wsl://Ubuntu-24.04` connection with shared Linux zsh startup, Catppuccin Mocha, JetBrainsMono Nerd Font 14, and 20,000 retained lines.
+- The installer deploys committed runtime snapshots under `%LOCALAPPDATA%/dotfiles/wave/<commit>/`, preserving unrelated configuration keys.
+- Launch through `%LOCALAPPDATA%/dotfiles/wave/launch.ps1` to set `WAVETERM_NOPING=1`; `telemetry:enabled=false` also disables usage telemetry.
+- Select the Dotfiles WSL widget manually on first launch; no default terminal change or account requirement.
+- Native clone/fan-out are refused because upstream `wsh run` inherits source identity/authentication variables; supported shell, status, export commands and acceptance steps are in `wave/README.md`.
+
 ## Warp
 
 - `warp/install.sh` writes `~/.warp/themes/bootstrap.yaml` and sets only the keys in `warp/lib/warp_config.py`: `SETTINGS` in `~/.warp/settings.toml`, `BINDINGS` and `UNBIND` in `~/.warp/keybindings.yaml`. Everything else in those files is yours. `--check` reports drift; a managed key changed in Warp's Settings is drift.

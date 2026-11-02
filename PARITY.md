@@ -28,6 +28,27 @@ A change to one column is not done until the other columns are updated or a gap 
 | Word-wise editing (Opt+arrows, Opt+Backspace, Cmd+Backspace) | key map `_escape("b")`, `_escape("f")`, hex sends | `shortcuts.lua` | Ctrl+arrows in WSL zsh; Ctrl+Backspace; Alt+Backspace | Warp's input editor; full-screen apps get Warp's encodings (gap) |
 | Shift+Enter inserts a newline in OMP | key map CSI-u `[13;2u` | `shortcuts.lua` | same | `CSI 13;2u` only once the app enables the kitty keyboard protocol |
 
+## Wave Windows trial
+
+Wave is an opt-in native WSL frontend alongside the existing terminals.
+The generated shortcut reference includes `wave-windows` from pinned v0.14.5 source; no Wave GUI behavior has been accepted automatically.
+Installation, commands, rollback and the manual checklist live in `wave/README.md`.
+
+| Behavior | Wave 0.14.5 trial | Evidence or gap |
+|---|---|---|
+| Native WSL terminal and same-directory shell | Explicit `wave shell --block UUID`, inside the same WSL connection, creates a block using the source process's OS cwd | Ownership checks and isolated PTYs tested; actual native child cwd remains manual acceptance; creation focuses the new block |
+| Leased clone and fan-out | Refused before allocation | `wsh run` copies the source Wave identity/authentication environment into children; supported CLI lacks a safe sanitized-start operation; no tmux substitution |
+| Layout | Native Alt+D / Alt+Shift+D splits; magnify Alt+M | Inherited defaults; adapter shell creation cannot promise directional placement or an equivalent grid |
+| Broadcast input | Native Ctrl+Shift+I multi-input for basic terminal blocks | Source evidence only; actual full-screen agent behavior pending |
+| Attention | Explicit targeted waiting/error/done badges, with waiting highest priority; processing/idle/clear clear | No pane tint, tab tint, desktop toast, automatic focus acknowledgment, persisted event age, or status-ordered navigation |
+| Agent jump | No adapter equivalent | Alt+Shift+A toggles Wave AI; major keys are hardcoded |
+| Handoff | `wave export --block UUID` saves retained scrollback and requests raw Linux path clipboard delivery through the verified source PTY | No shortcut while an agent occupies the block; no lifetime-transcript guarantee or clipboard acknowledgment |
+| Retained history | Configured 20,000 lines, supported by source cap of 50,000 | Older smaller-cap documentation does not match v0.14.5; retention is not persistence |
+| Local/WSL restart survival | No claim | Durable sessions apply to supported SSH connections, not restart survival for this WSL trial |
+| Full-screen agent input | Shared zsh environment plus configured bracketed paste and Shift+Enter behavior | CLI agents, multiline paste, Ctrl+C, selection, copy/paste and word editing require manual acceptance |
+| Preview and images | Wave's upstream viewers | No adapter image/path click equivalence or automatic acceptance claimed |
+| Resumed sessions | No clone replay | Clone is refused for every agent before allocation; native session resumption remains an agent operation |
+
 ## Scrollback export verification
 
 The clipboard receives the raw absolute filename, not shell-quoted text or the transcript.
