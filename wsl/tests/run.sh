@@ -1,11 +1,14 @@
 #!/usr/bin/env bash
 # Offline contracts by default; --acceptance additionally builds against real tools.
+# --strict fails (instead of skipping) when node is missing; CI should pass it.
 set -euo pipefail
 REPO=$(cd "$(dirname "$0")/../.." && pwd)
+STRICT=0
+if [[ ${1:-} == --strict ]]; then STRICT=1; shift; fi
 case ${1:-} in
   '') ;;
   --acceptance) ;;
-  *) echo 'usage: wsl/tests/run.sh [--acceptance]' >&2; exit 2 ;;
+  *) echo 'usage: wsl/tests/run.sh [--strict] [--acceptance]' >&2; exit 2 ;;
 esac
 (( $# <= 1 )) || { echo 'too many arguments' >&2; exit 2; }
 # The suite drives procfs, Linux tty ioctls and /etc/os-release; elsewhere it hangs instead of failing.
@@ -15,6 +18,10 @@ for command in python3 git jq zsh tmux; do
 done
 # Optional: tests that need these skip with a named reason instead of failing.
 for command in node fzf zoxide chafa; do
+  if [[ $command == node && $STRICT == 1 ]]; then
+    command -v node >/dev/null || { echo 'test prerequisite missing under --strict: node' >&2; exit 1; }
+    continue
+  fi
   command -v "$command" >/dev/null || echo "optional test prerequisite missing: $command (dependent tests skip)" >&2
 done
 # Deterministic syntax gate: every shell script parses before any test runs.
@@ -22,7 +29,7 @@ shopt -s globstar nullglob
 for script in "$REPO"/*.sh "$REPO"/lib/*.sh "$REPO"/wsl/*.sh "$REPO"/wsl/lib/*.sh "$REPO"/wsl/tests/*.sh "$REPO"/iterm2/**/*.sh; do
   bash -n "$script" || { echo "syntax error: $script" >&2; exit 1; }
 done
-python3 -m unittest discover -s "$REPO/wsl/tests" -p 'test_*.py' -v
+WSL_TEST_STRICT=$STRICT python3 -m unittest discover -s "$REPO/wsl/tests" -p 'test_*.py' -v
 [[ ${1:-} == --acceptance ]] || exit 0
 
 DRY=0

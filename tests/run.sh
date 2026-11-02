@@ -125,7 +125,8 @@ run_wsl() {
     report wsl skip "unsupported (Linux only; run wsl/tests/run.sh in Ubuntu)"
     return
   fi
-  "$repo/wsl/tests/run.sh" || status=1
+  local flag=(); [[ $strict -eq 1 ]] && flag=(--strict)
+  "$repo/wsl/tests/run.sh" "${flag[@]}" || status=1
 }
 
 for s in "${suites[@]}"; do

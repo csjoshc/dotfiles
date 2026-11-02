@@ -1,8 +1,8 @@
 """OMP lifecycle adapter, with the real notification helper and tmux backend."""
-import shutil
 import subprocess
 import unittest
 
+import node_support
 import test_shell as support
 
 
@@ -11,9 +11,7 @@ class OmpNotifyTests(unittest.TestCase):
     tmux = support.TmuxTests.tmux
 
     def test_session_transitions_refresh_identity_state_and_pending_prompt_ownership(self):
-        node = shutil.which('node')
-        if not node:
-            self.skipTest('requires Linux Node.js from the configured zsh environment')
+        node = node_support.require_node(self)
         script = '''
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
@@ -56,9 +54,7 @@ for (const event of ['session_switch','session_branch','session_tree']) {
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_session_start_publishes_idle_identity_and_discards_previous_pending_prompts(self):
-        node = shutil.which('node')
-        if not node:
-            self.skipTest('requires Linux Node.js from the configured zsh environment')
+        node = node_support.require_node(self)
         script = '''
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
@@ -90,9 +86,7 @@ assert.equal(option('@bootstrap_agent'),'processing');
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_synchronous_spawn_failure_does_not_poison_later_notifications(self):
-        node = shutil.which('node')
-        if not node:
-            self.skipTest('requires Linux Node.js from the configured zsh environment')
+        node = node_support.require_node(self)
         script = '''
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
@@ -115,9 +109,7 @@ assert.equal(state(), 'processing', 'delivery queue must recover after a synchro
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_session_start_restores_an_existing_plan_reviews_waiting_state(self):
-        node = shutil.which('node')
-        if not node:
-            self.skipTest('requires Linux Node.js from the configured zsh environment')
+        node = node_support.require_node(self)
         script = '''
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
@@ -141,9 +133,7 @@ assert.equal(state(),'processing');
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_interactive_agent_start_marks_processing_without_child_updates(self):
-        node = shutil.which('node')
-        if not node:
-            self.skipTest('requires Linux Node.js from the configured zsh environment')
+        node = node_support.require_node(self)
         script = '''
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -198,9 +188,7 @@ console.log('OMP real tmux processing regression passed');
         self.assertIn('regression passed', result.stdout)
 
     def test_done_requires_terminal_success_and_ignores_headless_children(self):
-        node = shutil.which('node')
-        if not node:
-            self.skipTest('requires Linux Node.js from the configured zsh environment')
+        node = node_support.require_node(self)
         script = '''
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
@@ -238,9 +226,7 @@ console.log('OMP real tmux completion regression passed');
         self.assertIn('regression passed', result.stdout)
 
     def test_approval_waiting_tracks_every_pending_prompt_without_changing_decisions(self):
-        node = shutil.which('node')
-        if not node:
-            self.skipTest('requires Linux Node.js from the configured zsh environment')
+        node = node_support.require_node(self)
         script = '''
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
