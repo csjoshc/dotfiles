@@ -48,6 +48,9 @@ command -v fzf >/dev/null && source <(fzf --zsh)
 # z <part of a dir name> jumps to a visited dir; zi picks from history with fzf.
 command -v zoxide >/dev/null && eval "$(zoxide init zsh)"
 
+# Native Wave block: register the shell for badges and handoff export (a no-op elsewhere).
+[[ -n ${WAVETERM_BLOCKID-} ]] && source "${${(%):-%x}:A:h:h}/wave/local.zsh"
+
 # Local overlay: sourced before the plugins because syntax-highlighting must load last.
 for _f in "$HOME"/.zshrc.d/*.zsh(N); do . "$_f"; done
 unset _f
