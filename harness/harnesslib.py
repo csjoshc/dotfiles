@@ -73,10 +73,14 @@ def pack_profiles(ctx: Context, harness: str) -> tuple[list[Path], list[Result]]
             listed = json.loads(path.read_text(encoding="utf-8")).get(harness, [])
             if not isinstance(listed, list) or not all(isinstance(d, str) and d for d in listed):
                 raise ValueError(f"{harness} is not a list of paths")
+            expanded = [Path(ctx.expand(d)) for d in listed]
+            # A relative entry would resolve against the caller's cwd, often this repo.
+            if not all(p.is_absolute() for p in expanded):
+                raise ValueError(f"{harness} lists a path that is neither absolute nor ~/")
         except (OSError, ValueError, AttributeError) as exc:
             problems.append(Result(f"{harness}.profiles", "conflict", f"{path}: {exc}; its profiles skipped"))
             continue
-        roots += [Path(ctx.expand(d)) for d in listed]
+        roots += expanded
     return roots, problems
 
 

@@ -42,7 +42,7 @@ class HarnessCase(unittest.TestCase):
 
     def apply(self, *args, profile="mac"):
         return subprocess.run([sys.executable, "-B", str(APPLY), "--profile", profile, "--stamp", "test", *args],
-                              capture_output=True, text=True, env=self.env, check=False)
+                              capture_output=True, text=True, env=self.env, check=False, cwd=self.home)
 
     def settings(self, data=None):
         path = self.home / ".claude/settings.json"
@@ -196,6 +196,12 @@ class ClaudeProfileTests(HarnessCase):
         self.settings("{}")
         self.pack_profiles({"claude": "~/.g-claude"})
         self.assertIn("conflict claude.profiles:", self.apply("claude.notify").stdout)
+
+    def test_a_relative_profile_path_is_a_conflict_not_a_folder_in_the_cwd(self):
+        self.install("claude")
+        self.pack_profiles({"claude": ["g-claude"]})
+        self.assertIn("conflict claude.profiles:", self.apply("claude.notify").stdout)
+        self.assertFalse((self.home / "g-claude").exists())
 
 
 class GateTests(HarnessCase):
