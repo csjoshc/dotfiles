@@ -15,6 +15,7 @@ def badge(args, state):
     sys.exit(state.get("badge_exit", 0))
 def scrollback(args, state):
     state.setdefault("exports", []).append(args)
+    state["meta"].update(state.get("meta_after_scrollback", {}))
     path.write_text(json.dumps(state))
     sys.stdout.write(state.get("history", "retained terminal output\\n"))
     sys.exit(state.get("scrollback_exit", 0))
