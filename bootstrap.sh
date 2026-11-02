@@ -426,7 +426,7 @@ git_hooks() {
   # -e, not -d: in a git worktree .git is a file pointing at the main repo.
   [[ -f $REPO/.pre-commit-config.yaml && -e $REPO/.git ]] || return 0
   echo "hook     pre-commit install in $REPO"
-  (( DRY )) || (cd "$REPO" && pre-commit install >/dev/null)
+  (( DRY )) || (cd "$REPO" && pre-commit install --hook-type pre-commit --hook-type pre-push >/dev/null)
 }
 
 
