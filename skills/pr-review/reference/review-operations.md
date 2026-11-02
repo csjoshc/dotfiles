@@ -37,6 +37,8 @@ Skip review if:
 - PR is trivial (dependency bump, generated update, single typo)
 - This skill already commented on the PR
 
+Red or pending CI is not a reason to skip.
+
 If the PR description is too weak to explain intent, edge cases, and
 integration points, request clarification before continuing.
 
@@ -271,10 +273,22 @@ gh api repos/{owner}/{repo}/pulls/{pr_number}/comments \
   -f side="RIGHT"
 ```
 
+Every comment follows Conventional Comments: start with a label and a decoration, for example
+`issue (blocking):`, `suggestion (non-blocking):`, `question:` or `nitpick (non-blocking):`.
+Then state the action the author takes, in one of these shapes:
+
+- `change <X> to <Y>`
+- `add a test for <case>`
+- `bug: when <X>, it does <Y>`
+
+Never post a comment like "I don't think this is the right approach" or "this will cause an
+issue with X". If you cannot name the action, it is a `question:`, not a finding.
+
 Use GitHub suggestion blocks only for small, self-contained fixes. For larger
 fixes, describe the remediation without a suggestion block.
 
-After inline comments, post one summary comment.
+After inline comments, post one summary comment: the verdict (see SKILL.md Verdict), the
+failing CI checks if any, and the DEFERRED tickets.
 
 ---
 

@@ -86,6 +86,10 @@ Before delegating any ticket to a subagent, run the audit in [references/brief-a
 - Every task is independently deployable or testable. If it can't be verified alone, split it.
 - Acceptance criteria are binary. "Works correctly" is not one; "Returns 401 when unauthenticated" is.
 - Never write a task that says "implement the feature." That is the whole spec.
+- **PR size cap:** a ticket must land as a PR of about 400 changed handwritten lines or fewer
+  (the review budget in `QUALITY_RUBRIC.md`). Split a ticket that would exceed it at spec time,
+  by behavior, with its tests and consumers kept together. A big rewrite is cheap to reject at
+  200 lines and costly at 2,000.
 - **Size signals:** use [ANTIPATTERNS.md](ANTIPATTERNS.md) to identify mixed responsibilities or difficult verification, not to mandate refactoring by line count. Include a preparatory refactor only when needed for the requested change; keep its tests and required consumers together.
 - **Deploy-time ACs** for tickets touching `Dockerfile`, `helm/**/*.yaml`, or `*-entry.sh` / `start-*.sh` / `entrypoint*.sh` / `docker-entrypoint*`: apply the three conventions in [references/deploy-time-acs.md](references/deploy-time-acs.md). `helm lint` PASS is not deploy proof. Cross-referenced with `ticket-review` patterns 11/12/13.
 - **Artifact and naming hygiene** ([references/artifact-hygiene.md](references/artifact-hygiene.md)): no cycle/gate/ticket IDs in committed paths or filenames; no vendor/runtime tokens in agnostic identifiers; no internal-label drops in docstrings; every ticket has a mandatory `## Docs to Update` checklist; review codes (`F-NN`, `RISK-NN`, `Pattern N`) live in commits and PR threads, never in committed prose.
