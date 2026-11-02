@@ -24,10 +24,8 @@ n=$(awk '/^BASE_LINKS=\(/,/^\)/' "$boot" | grep -c '^  [^#]')
 # WEZTERM_CONFIG_FILE is unset because these tests usually run inside WezTerm, which sets it.
 seed_home() {
   mkdir -p "$1/.local/bin"
-  printf '#!/bin/sh\necho "omp/%s"\n' "$omp_version" >"$1/.local/bin/omp"
-  chmod +x "$1/.local/bin/omp"
+  cp "$tmp/bin/omp" "$1/.local/bin/omp"
   mkdir -p "$1/.omp/agent"
-  : >"$1/.omp/agent/config.yml"
 }
 test_path=$tmp/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin
 run() { seed_home "$1"; HOME=$1 PATH=$test_path env -u WEZTERM_CONFIG_FILE "$boot" "${@:2}" 2>&1; }

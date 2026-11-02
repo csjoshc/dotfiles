@@ -172,18 +172,16 @@ Apps read these at launch; press-and-hold needs a logout.
 - Codex: `notify` in `~/.codex/config.toml` runs `~/.local/bin/wezterm-notify-codex` (done only; Codex has no approval or failure event). An existing `notify` command keeps working chained after `--then`; the header of `wezterm/codex-notify.sh` shows both forms. Ask before replacing a `notify` that is already set.
 - opencode loads the plugin from the link above once at service start: `opencode service restart` after linking.
 - Which agent raises which flag, per terminal: the matrix in `PARITY.md`.
-- `harness/` is the one writer of the keys this repo owns in agent configs, listed as data in `harness/managed.json`: Claude notify hooks, merge gate and `Read(~/.config/secrets/**)` deny; Codex merge gate and WSL lifecycle hooks; the Devin CLI merge gate; OpenCode skill and secret-store rules and the gate plugin; the OMP gate extension.
+- `harness/` is the one writer of the keys this repo owns in agent configs, listed as data in `harness/managed.json`: Claude notify hooks, merge gate and `Read(~/.config/secrets/**)` deny; Codex merge gate and WSL lifecycle hooks; the Devin CLI merge gate; OpenCode skill and secret-store rules and the gate plugin; the OMP gate extension and config defaults.
   A hook script this repo deletes goes into `retired_hooks` there, so every run removes its stale registrations.
-  `python3 harness/apply.py --check` reports drift, `--dry-run` previews and no argument applies; `bootstrap.sh` applies every part on each run, and WSL applies the notify parts with `--agent-hooks`.
+  `python3 harness/apply.py --check` reports drift, `--dry-run` previews and no argument applies; `bootstrap.sh` applies every part on each run; WSL applies `omp.defaults` on every run and the notify parts with `--agent-hooks`.
   Codex `config.toml` `notify` is checked, never written.
   `wezterm/install.ps1 -AgentHooks` reads the Windows entry of the same file.
-- OMP `~/.omp/agent/config.yml`, set only when missing, existing values win: `modelRoles.default` `anthropic/claude-sonnet-5-5` (needs the Anthropic `/login`), `defaultThinkingLevel` `high`, `tools.approvalMode` `yolo`, `startup.quiet` `true`.
-  - Lean tool set, same rule, via `omp config set <key> false`: `todo.enabled`, `plan.enabled`, `goal.enabled`, `astEdit.enabled`, `debug.enabled`, `launch.enabled`, `archive.enabled`, `lsp.enabled`, `browser.enabled` (OMP's Puppeteer tool; `agent-browser` replaces it), and `task.maxRecursionDepth` `0` (no subagents).
-    Measured on the gateway profile with `tools/harness_probe.py`: about 15% fewer first-turn tokens (1.6k, excluding `~/AGENTS.md`), and the three-task eval still passed.
+- OMP config defaults are the `omp.defaults` part of `harness/managed.json`: set with `omp config set` only when missing, existing values win, in `~/.omp/agent` and in each listed wrapper profile that exists (`~/.gateway-omp`).
+  `modelRoles.default` needs the Anthropic `/login`; `browser.enabled` is off because `agent-browser` replaces OMP's Puppeteer tool; `task.maxRecursionDepth` `0` means no subagents.
+  - Why the lean tool set: measured on the gateway profile with `tools/harness_probe.py`, about 15% fewer first-turn tokens (1.6k, excluding `~/AGENTS.md`), and the three-task eval still passed 3/3.
     `grep`, `glob`, `fetch`, `web_search`, `ask` and skills stay on; `--no-skills --tools read,bash,edit,write` is the per-session leaner variant (about 27% fewer).
-  - Wrapper profiles are separate rows: `~/.gateway-omp` carries the same keys (about 15% fewer first-turn tokens, three-task eval 3/3), set with `PI_CODING_AGENT_DIR=~/.gateway-omp omp config set`.
-    Dropping the `chrome-devtools` MCP entry and `browser.enabled` cut its first turn from 10.7k to 9.4k tokens (about 12%).
-  - `wsl/omp/omp-defaults.sh` does not apply them; reconcile the Ubuntu side by hand.
+  - Dropping the gateway profile's `chrome-devtools` MCP entry and `browser.enabled` cut its first turn from 10.7k to 9.4k tokens (about 12%); the MCP entry is not managed.
 
 ## VS Code
 

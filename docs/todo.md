@@ -56,7 +56,7 @@ Add only what gets used; the Brewfile is deliberately small.
 
 ## 8. OMP tests out of `wezterm/`
 
-Moot in part: `omp-defaults.sh` and the three `omp_*_test.sh` files are gone; the OMP config defaults are a `BOM.md` line.
+Moot in part: the three `omp_*_test.sh` files are gone, and the OMP config defaults are `harness/` data with unit tests.
 What is left is `wezterm/omp/e2e_test.py` and its selectors in `run_dispatch.sh`, which could move to `omp/` since only the `--interaction` mode needs WezTerm.
 
 ## 9. Unified migration is not load-bearing yet

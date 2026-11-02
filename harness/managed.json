@@ -64,6 +64,30 @@
       "~/.config/secrets/*"
     ]
   },
+  "omp": {
+    "_defaults": "Set with omp config set only when missing; existing values win. A record value merges per key.",
+    "profiles": [
+      "~/.gateway-omp"
+    ],
+    "defaults": {
+      "modelRoles": {
+        "default": "anthropic/claude-sonnet-5-5"
+      },
+      "defaultThinkingLevel": "high",
+      "tools.approvalMode": "yolo",
+      "startup.quiet": true,
+      "todo.enabled": false,
+      "plan.enabled": false,
+      "goal.enabled": false,
+      "astEdit.enabled": false,
+      "debug.enabled": false,
+      "launch.enabled": false,
+      "archive.enabled": false,
+      "lsp.enabled": false,
+      "browser.enabled": false,
+      "task.maxRecursionDepth": 0
+    }
+  },
   "devin": {
     "gate": {
       "matcher": "^(exec|write_to_process|mcp_call_tool|mcp__.*)$",

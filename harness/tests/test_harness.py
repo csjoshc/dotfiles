@@ -18,6 +18,7 @@ MATCHER = "^(permission_prompt|elicitation_dialog|elicitation_url_dialog|agent_n
 ROOTS = ("CLAUDE_CONFIG_DIR", "CODEX_HOME", "XDG_CONFIG_HOME", "PI_CODING_AGENT_DIR")
 sys.path.insert(0, str(HARNESS))
 import common  # noqa: E402
+import omp  # noqa: E402
 
 
 class HarnessCase(unittest.TestCase):
@@ -27,6 +28,9 @@ class HarnessCase(unittest.TestCase):
         self.home = Path(tmp.name)
         self.env = {k: v for k, v in os.environ.items() if k not in ROOTS}
         self.env["HOME"] = str(self.home)
+        # A real omp on PATH would make omp.defaults write into the throwaway home.
+        path = self.env.get("PATH", "").split(os.pathsep)
+        self.env["PATH"] = os.pathsep.join(d for d in path if not (Path(d) / "omp").exists())
 
     def apply(self, *args, profile="mac"):
         return subprocess.run([sys.executable, "-B", str(APPLY), "--profile", profile, "--stamp", "test", *args],
@@ -208,10 +212,10 @@ class GateTests(HarnessCase):
 
     def test_omp_extension_link(self):
         (self.home / ".omp/agent").mkdir(parents=True)
-        self.assertEqual(self.apply("omp").returncode, 0)
+        self.assertEqual(self.apply("omp.gate").returncode, 0)
         link = self.home / ".omp/agent/extensions/merge-gate.ts"
         self.assertEqual(link.resolve(), (ADAPTERS / "omp/merge-gate.ts").resolve())
-        self.assertEqual(self.apply("--check", "omp").returncode, 0)
+        self.assertEqual(self.apply("--check", "omp.gate").returncode, 0)
 
 
 class RetiredAndDevinTests(HarnessCase):
@@ -320,6 +324,79 @@ class CodexNotifyTests(HarnessCase):
                 common.save(self.hooks, {"hooks": {}}, b"{}\n", "test")
         self.assertEqual(json.loads(self.hooks.read_text()), {"description": "concurrent writer"})
         self.assertEqual(list(self.codex.glob(".hooks.json.*")), [])
+
+
+
+class OmpDefaultsTests(HarnessCase):
+    def setUp(self):
+        super().setUp()
+        bin_dir = self.home / "bin"
+        bin_dir.mkdir()
+        (bin_dir / "omp").symlink_to(HARNESS / "tests/fake_omp.py")
+        self.env["PATH"] = f"{bin_dir}{os.pathsep}{self.env['PATH']}"
+        self.log = self.home / "omp.log"
+        self.env["FAKE_OMP_LOG"] = str(self.log)
+        self.config = self.home / ".omp/agent/config.yml"
+
+    def omp(self, *args, root=None):
+        env = dict(self.env, PI_CODING_AGENT_DIR=str(root or self.config.parent))
+        subprocess.run([str(self.home / "bin/omp"), "config", *args], env=env, check=True, capture_output=True)
+
+    def keys(self, path=None):
+        return omp.present((path or self.config).read_text())
+
+    def test_missing_keys_are_set_on_a_fresh_profile_and_rerun_writes_nothing(self):
+        result = self.apply("omp.defaults")
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertIn("changed  omp.defaults", result.stdout)
+        self.assertEqual(self.keys(), set(omp.wanted()) | {"modelRoles", "tools", "startup", "todo", "plan", "goal",
+                                                           "astEdit", "debug", "launch", "archive", "lsp", "browser", "task"})
+        self.assertIn("approvalMode: yolo", self.config.read_text())
+        self.log.unlink()
+        again = self.apply("omp.defaults")
+        self.assertIn("ok       omp.defaults", again.stdout)
+        self.assertFalse(self.log.exists())
+
+    def test_existing_values_win_and_a_record_keeps_its_other_entries(self):
+        self.omp("set", "defaultThinkingLevel", "low")
+        self.omp("set", "modelRoles", '{"smol": "x/small"}')
+        self.assertEqual(self.apply("omp.defaults").returncode, 0)
+        text = self.config.read_text()
+        self.assertIn("defaultThinkingLevel: low", text)
+        self.assertIn("smol: x/small", text)
+        self.assertIn("default: anthropic/claude-sonnet-5-5", text)
+
+    def test_check_and_dry_run_report_missing_and_run_nothing(self):
+        self.config.parent.mkdir(parents=True)
+        self.config.write_text("startup:\n  quiet: false\n")
+        check = self.apply("--check", "omp.defaults")
+        self.assertEqual(check.returncode, 1)
+        self.assertIn("MISSING  omp.defaults", check.stdout)
+        self.assertNotIn("startup.quiet", check.stdout)
+        self.assertIn("would    omp.defaults", self.apply("--dry-run", "omp.defaults").stdout)
+        self.assertEqual(self.config.read_text(), "startup:\n  quiet: false\n")
+        self.assertFalse(self.log.exists())
+
+    def test_absent_omp_is_skip(self):
+        (self.home / "bin/omp").unlink()
+        result = self.apply("omp.defaults")
+        self.assertEqual(result.returncode, 0)
+        self.assertIn("skip     omp.defaults: omp is not installed", result.stdout)
+        self.assertFalse((self.home / ".omp").exists())
+
+    def test_wrapper_profile_is_filled_once_it_exists(self):
+        gateway = self.home / ".gateway-omp"
+        self.assertIn(f"skip     omp.defaults: {gateway} does not exist", self.apply("omp.defaults").stdout)
+        gateway.mkdir()
+        self.omp("set", "lsp.enabled", "true", root=gateway)
+        self.assertEqual(self.apply("omp.defaults").returncode, 0)
+        self.assertEqual(self.keys(gateway / "config.yml"), self.keys())
+        self.assertIn("lsp:\n  enabled: true", (gateway / "config.yml").read_text())
+
+    def test_parser_reads_presence_from_flow_maps_comments_and_lists(self):
+        text = "# todo:\nmodelRoles: {default: a, \"smol\": b}\nlist:\n  - name: x\n'task':\n  maxRecursionDepth: 2\n"
+        self.assertEqual(omp.present(text), {"modelRoles", "modelRoles.default", "modelRoles.smol", "list", "task",
+                                             "task.maxRecursionDepth"})
 
 
 if __name__ == "__main__":

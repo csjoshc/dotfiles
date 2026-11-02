@@ -17,7 +17,9 @@ fixture_init() {
   # The real code CLI writes logs under the throwaway HOME and breaks the idempotence diff.
   stub code 'exit 0'
   omp_version=$(sed -n 's/^OMP_VERSION=//p' "$repo/lib/status.sh")
-  stub omp "[ \"\$1\" = --version ] && echo omp/$omp_version; exit 0"
+  # Pinned version for the status check; config get/set go to a fake that writes config.yml.
+  stub omp "[ \"\$1\" = --version ] && { echo omp/$omp_version; exit 0; }
+exec python3 '$repo/harness/tests/fake_omp.py' \"\$@\""
   # No installed apps: the iTerm2 and Warp checks would otherwise judge this machine.
   export BOOTSTRAP_APPS_DIR=$tmp/apps
 }

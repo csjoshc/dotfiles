@@ -336,7 +336,8 @@ fi
 run mkdir -p "$HOME/.zshrc.d"
 
 # harness/ owns the keys this repo sets in agent configs (harness/managed.json): notify hooks, the
-# merge gate and the secret-store read deny. Each change backs the file up; the rest is the user's.
+# merge gate, the secret-store read deny and OMP defaults. JSON edits are backed up; the rest is
+# the user's.
 harness_args=(--profile mac --stamp "$STAMP")
 (( DRY )) && harness_args+=(--dry-run)
 python3 "$REPO/harness/apply.py" "${harness_args[@]}" || INCOMPLETE=1

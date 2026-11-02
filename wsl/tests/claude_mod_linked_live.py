@@ -42,13 +42,10 @@ class ClaudeLinkedMod(support.ClaudeApprovalInterrupt):
         notifier = Path(self.env['HOME']) / '.local/bin/bootstrap-notify'
         notifier.parent.mkdir(parents=True)
         notifier.symlink_to(terminal.ROOT / 'wsl/notify.sh')
-        defaults = self.root / 'omp-defaults-noop.sh'
-        defaults.write_text('#!/usr/bin/env bash\nexit 0\n')
-        env = dict(self.env, BOOTSTRAP_OMP_DEFAULTS=str(defaults))
         script = ('set -euo pipefail; REPO=$1; DRY=0; STAMP=linked; HOOKS=1; '
                   'source "$2/wsl/lib/agents.sh"; wsl_agent_hooks')
         result = subprocess.run(['bash', '-c', script, 'test', str(private_repo), str(terminal.ROOT)],
-                                env=env, capture_output=True, text=True, timeout=30)
+                                env=self.env, capture_output=True, text=True, timeout=30)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn('already installed; config preserved', result.stdout)
         self.assertEqual(set(config.rglob('*.pre-bootstrap-status-*')), backups,

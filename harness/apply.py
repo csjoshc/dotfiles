@@ -4,8 +4,9 @@
 Usage: apply.py [--check | --dry-run] [--profile mac|wsl] [--stamp S] [PART ...]
 A PART is a harness (claude, codex, devin, opencode, omp) or one of its parts (claude.notify,
 claude.gate, claude.deny, claude.retired, codex.gate, codex.notify, codex.retired, devin.gate,
-devin.retired, opencode.permissions, opencode.gate, omp.gate). No PART means every part.
-A harness whose config directory is absent is skipped.
+devin.retired, opencode.permissions, opencode.gate, omp.gate, omp.defaults). No PART means every part.
+A harness whose config directory is absent is skipped; omp.defaults instead skips when omp is not
+installed, and seeds the default OMP profile before its first run.
 Output is one line per part: ok, MISSING, DRIFT (check), changed, would (dry run), skip, note, conflict.
 Exit 1 on a conflict, or with --check on anything MISSING or DRIFT.
 """

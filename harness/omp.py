@@ -1,14 +1,115 @@
-"""OMP: the merge-gate extension link this repo owns under the agent directory."""
+"""OMP: the merge-gate extension link and the config defaults this repo owns per profile."""
 from __future__ import annotations
 
-from common import ADAPTERS, Context, Result, link
+import json
+import os
+import re
+import shutil
+import subprocess
+from pathlib import Path
+from typing import Any
+
+from common import ADAPTERS, MANAGED, Context, Result, link
+
+DEFAULTS: dict[str, Any] = MANAGED["omp"]["defaults"]
+KEY = re.compile(r"""(["']?)([^"':#{}\[\]]+?)\1\s*:(?:\s|$)""")
 
 
 def run(ctx: Context, parts: set[str]) -> list[Result]:
-    if "gate" not in parts:
-        return []
+    results = []
     root = ctx.root("omp")
-    return [link(ctx, "omp.gate", ADAPTERS / "omp" / "merge-gate.ts", root / "extensions" / "merge-gate.ts", root)]
+    if "gate" in parts:
+        results.append(link(ctx, "omp.gate", ADAPTERS / "omp" / "merge-gate.ts", root / "extensions" / "merge-gate.ts", root))
+    if "defaults" in parts:
+        results += defaults(ctx, root)
+    return results
 
 
-PARTS = ("gate",)
+def binary(ctx: Context) -> str | None:
+    pinned = ctx.home / ".local" / "bin" / "omp"
+    return str(pinned) if os.access(pinned, os.X_OK) else shutil.which("omp")
+
+
+def wanted() -> list[str]:
+    """Every dotted key the defaults set; a record value contributes one key per entry."""
+    keys: list[str] = []
+    for key, value in DEFAULTS.items():
+        keys += [f"{key}.{sub}" for sub in value] if isinstance(value, dict) else [key]
+    return keys
+
+
+def present(text: str) -> set[str]:
+    """Dotted mapping keys in OMP's block-style config.yml; presence only, values are never read.
+
+    --check must not run omp: its config get prints the built-in default for an unset key,
+    and any omp command creates agent.db in a profile that has none.
+    """
+    keys: set[str] = set()
+    stack: list[tuple[int, str]] = []
+    for line in text.splitlines():
+        body = line.lstrip()
+        match = KEY.match(body)
+        if not match or body.startswith(("#", "-")):
+            continue
+        indent = len(line) - len(body)
+        while stack and stack[-1][0] >= indent:
+            stack.pop()
+        path = ".".join([k for _, k in stack] + [match.group(2).strip()])
+        keys.add(path)
+        stack.append((indent, match.group(2).strip()))
+        rest = body[match.end():].strip()
+        if rest.startswith("{"):  # one level of flow mapping, e.g. modelRoles: {default: x}
+            keys.update(f"{path}.{k.strip()}" for k in re.findall(r"""[{,]\s*["']?([^"':,{}]+)["']?\s*:""", rest))
+    return keys
+
+
+def defaults(ctx: Context, root: Path) -> list[Result]:
+    exe = binary(ctx)
+    if exe is None:
+        return [Result("omp.defaults", "skip", "omp is not installed")]
+    # The default profile is seeded even before omp first runs; a wrapper profile only once it exists.
+    results = [profile(ctx, exe, root)]
+    for extra in (Path(ctx.expand(d)) for d in MANAGED["omp"]["profiles"]):
+        if extra != root:
+            results.append(profile(ctx, exe, extra) if extra.is_dir() else Result("omp.defaults", "skip", f"{extra} does not exist"))
+    return results
+
+
+def profile(ctx: Context, exe: str, root: Path) -> Result:
+    config = root / "config.yml"
+    try:
+        have = present(config.read_text(encoding="utf-8")) if config.exists() else set()
+    except (OSError, UnicodeDecodeError) as exc:
+        return Result("omp.defaults", "conflict", f"{config}: unreadable ({exc}); left unchanged")
+    missing = [k for k in wanted() if k not in have]
+    if not missing:
+        return Result("omp.defaults", "ok", str(config))
+    names = " ".join(missing)
+    if ctx.check:
+        return Result("omp.defaults", "MISSING", f"{config} (not set: {names})")
+    if ctx.dry:
+        return Result("omp.defaults", "would", f"set {names} in {config}")
+    env = dict(os.environ, PI_CODING_AGENT_DIR=str(root))
+    try:
+        for setting, value in DEFAULTS.items():
+            if isinstance(value, dict):
+                add = {k: v for k, v in value.items() if f"{setting}.{k}" in missing}
+                if add:
+                    # omp config set replaces a whole record, so merge into what is there.
+                    current = json.loads(omp(exe, env, "get", setting, "--json")).get("value") or {}
+                    if not isinstance(current, dict):
+                        raise ValueError(f"{setting} is not a record")
+                    omp(exe, env, "set", setting, json.dumps({**current, **add}))
+            elif setting in missing:
+                omp(exe, env, "set", setting, json.dumps(value) if isinstance(value, bool) else str(value))
+    except (OSError, ValueError, subprocess.CalledProcessError) as exc:
+        detail = (getattr(exc, "stderr", None) or "").strip().splitlines() or [str(exc)]
+        return Result("omp.defaults", "conflict", f"{config}: {detail[0]}")
+    return Result("omp.defaults", "changed", f"set {names} in {config}")
+
+
+def omp(exe: str, env: dict[str, str], *args: str) -> str:
+    return subprocess.run([exe, "config", *args], env=env, capture_output=True, text=True, check=True).stdout
+
+
+PARTS = ("gate", "defaults")

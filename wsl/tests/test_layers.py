@@ -146,10 +146,6 @@ class LayersTests(unittest.TestCase):
         before = settings.read_bytes()
         self.assertEqual(self.run_layer("wsl_agent_hooks").returncode, 0)
         self.assertEqual(settings.read_bytes(), before)
-        # OMP defaults are an external CLI boundary, supplied as a successful script.
-        script = self.base / "defaults"
-        script.write_text("#!/bin/bash\nexit 0\n")
-        self.env["BOOTSTRAP_OMP_DEFAULTS"] = str(script)
         r = self.run_layer("HOOKS=1; wsl_agent_hooks")
         self.assertEqual(r.returncode, 0, r.stderr)
         data = json.loads(settings.read_text())
