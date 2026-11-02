@@ -215,9 +215,12 @@ packs_install_all() {
   return "$failed"
 }
 
-# Each pack's link health; returns 1 if a pack folder is missing or a link is broken.
+# Layer header lines, then each pack's link health; returns 1 if a pack folder is missing or a
+# link is broken.
 packs_status() {
   local order name dir d l ok bad failed=0 target
+  echo "base      $REPO ($(git -C "$REPO" rev-parse --short HEAD 2>/dev/null || echo untracked))"
+  echo "skills    $REPO/skills"
   while read -r order name dir; do
     [[ -n $order ]] || continue
     if [[ ! -d $dir ]]; then echo "pack $order  $name  MISSING $dir"; failed=1; continue; fi

@@ -231,8 +231,6 @@ if (( STATUS )); then
   base_status || rc=1
   brew_shadow_status || rc=1
   wezterm_build_status || rc=1
-  echo "base      $REPO ($(git -C "$REPO" rev-parse --short HEAD 2>/dev/null || echo untracked))"
-  echo "skills    $REPO/skills"
   packs_status || rc=1
   vault_status=$(vaults_status)
   printf '%s\n' "$vault_status"
