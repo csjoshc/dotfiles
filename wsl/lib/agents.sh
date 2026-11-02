@@ -2,31 +2,12 @@
 wsl_layer_failure() { echo "FAIL     $*" >&2; INCOMPLETE=1; return 1; }
 
 wsl_mcp_seed() {
-  local sync=$REPO/skills/sync master=$HOME/.secrets/mcp.json template
+  local master=$HOME/.secrets/mcp.json template=$REPO/skills/sync/references/mcp.example.json
   if [[ ! -e $master && ! -L $master ]]; then
-    template=$sync/references/mcp.example.json
     [[ -f $template ]] || { echo 'sync: MCP master and template missing; skipped'; return 0; }
     if ((DRY)); then echo "[dry-run] create $master (empty mcpServers, private modes)"; return 0; fi
-    if ! python3 - "$template" "$master" <<'PY'
-import json, os, sys
-from pathlib import Path
-template, master = map(Path, sys.argv[1:])
-data = json.loads(template.read_text())
-examples = data.pop('mcpServers')
-for server in examples.values():
-    server['enabled'] = False
-data['_exampleServers'] = examples
-data['mcpServers'] = {}
-os.umask(0o077)
-master.parent.mkdir(parents=True, exist_ok=True)
-master.parent.chmod(0o700)
-with master.open('x') as stream:
-    json.dump(data, stream, indent=2)
-    stream.write('\n')
-PY
-    then wsl_layer_failure 'cannot create private MCP starter'; return 1; fi
   fi
-  [[ -f $master ]] || { wsl_layer_failure 'MCP master is not a regular config'; return 1; }
+  python3 "$REPO/lib/mcp_seed.py" "$template" "$master" || { wsl_layer_failure 'cannot create private MCP starter'; return 1; }
 }
 
 wsl_agent_sync() {

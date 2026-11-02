@@ -282,7 +282,9 @@ if (( STATUS )); then
   base_status || rc=1
   brew_shadow_status || rc=1
   wezterm_build_status || rc=1
-  packs_status
+  echo "base      $REPO ($(git -C "$REPO" rev-parse --short HEAD 2>/dev/null || echo untracked))"
+  echo "skills    $REPO/skills"
+  packs_status || rc=1
   vault_status=$(vaults_status)
   printf '%s\n' "$vault_status"
   if [[ $vault_status =~ (^|$'\n')DRIFT[[:space:]] ||
@@ -303,7 +305,7 @@ if [[ -n $ADD_VAULT ]]; then
 fi
 if [[ -n $CAPTURE_VAULT ]]; then vault_capture "$CAPTURE_VAULT"; exit; fi
 if [[ -n $REMOVE_VAULT ]]; then vault_remove "$REMOVE_VAULT"; exit; fi
-[[ -z $REMOVE_PACK ]] || { pack_remove "$REMOVE_PACK"; exit 0; }
+[[ -z $REMOVE_PACK ]] || { pack_remove "$REMOVE_PACK" || exit 1; exit 0; }
 if (( SECRETS )); then
   secrets_setup
   exit 0
@@ -403,8 +405,9 @@ else
 fi
 
 # Phase 3, packs: register (once) and install every pack, in NN order.
-[[ -z $ADD_PACK ]] || pack_add "$ADD_PACK" "${ADD_ORDER:-$PACK_DEFAULT_ORDER}"
-packs_install_all
+[[ -z $ADD_PACK ]] || pack_add "$ADD_PACK" "${ADD_ORDER:-$PACK_DEFAULT_ORDER}" || exit 1
+# A failed pack sets INCOMPLETE; the remaining phases still run.
+packs_install_all || true
 
 vscode_setup
 
@@ -424,49 +427,16 @@ agent_sync() {
   else
     python3 "$sync/sync.py" || { echo "WARN     sync.py failed; re-run it by hand"; INCOMPLETE=1; }
   fi
-  if [[ ! -e $master && ! -L $master ]]; then
-    template=$sync/references/mcp.example.json
-    if [[ ! -f $template ]]; then
-      echo "sync: no MCP master at $master or template at $template; MCP setup skipped"
-      return
-    fi
-    echo "create   $master from $template (empty server list; examples saved separately)"
-    if (( DRY )); then
-      echo "[dry-run] create private directory (700) and MCP config (600)"
-      echo "MCP bindings: reconcile native entries after the starter config is created"
-      return
-    fi
-    # Disabled entries actively remove servers, so examples stay outside the managed server map.
-    # Exclusive creation also protects a config created by another process during this run.
-    if ! python3 - "$template" "$master" <<'PY'
-import json, os, sys
-from pathlib import Path
-template, master = map(Path, sys.argv[1:])
-data = json.loads(template.read_text())
-examples = data.pop('mcpServers')
-for server in examples.values():
-    server['enabled'] = False
-data['_exampleServers'] = examples
-data['mcpServers'] = {}
-data['_readme'] = data.get('_readme', '') + ' Copy entries from _exampleServers into mcpServers and enable only the servers you use.'
-os.umask(0o077)
-master.parent.mkdir(parents=True, exist_ok=True)
-master.parent.chmod(0o700)
-with master.open('x') as stream:
-    json.dump(data, stream, indent=2)
-    stream.write('\n')
-PY
-    then
-      echo "WARN     sync: could not create $master; MCP servers not synced"
-      INCOMPLETE=1
-      return
-    fi
-  fi
-  if [[ ! -f $master ]]; then
-    echo "WARN     sync: $master is not a regular config file; left untouched"
-    INCOMPLETE=1
+  template=$sync/references/mcp.example.json
+  if [[ ! -e $master && ! -L $master && ! -f $template ]]; then
+    echo "sync: no MCP master at $master or template at $template; MCP setup skipped"
     return
   fi
+  if (( DRY )) && [[ ! -e $master && ! -L $master ]]; then
+    echo "[dry-run] create $master (700 directory, 600 file) from $template"
+    return
+  fi
+  python3 "$REPO/lib/mcp_seed.py" "$template" "$master" || { INCOMPLETE=1; return; }
   # The bulk writer can overwrite scoped commands and each consumer's reviewed permission choices.
   echo "MCP bindings: reconcile native entries using docs/operations.md#secrets; no automatic rewrite"
 }
