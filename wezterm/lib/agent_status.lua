@@ -187,6 +187,11 @@ local function task_summary(agent, title)
 	return text
 end
 
+-- Last path component of cwd, tolerating trailing slashes and either separator; nil when empty.
+local function dir_name(cwd)
+	return ((cwd or ""):gsub("[/\\]+$", "")):match("([^/\\]+)$")
+end
+
 -- "<agent> . repo@branch . task summary"; the summary last, so truncation drops it first.
 local function tab_label(pane_info)
 	local agent = agent_name(pane_info)
@@ -204,7 +209,7 @@ local function tab_label(pane_info)
 		parts[#parts + 1] = repo
 	elseif agent then
 		-- Outside a repo the glyph alone (Claude's star) says nothing about where the agent runs.
-		local dir = (cwd or ""):gsub("[/\\]+$", ""):match("([^/\\]+)$")
+		local dir = dir_name(cwd)
 		if dir then parts[#parts + 1] = dir end
 	end
 	if agent then
@@ -215,8 +220,7 @@ local function tab_label(pane_info)
 	end
 	if #parts == 0 then
 		-- A bare shell name says nothing and some shells set no title at all: use the directory.
-		local dir = (cwd or ""):gsub("[/\\]+$", "")
-		return dir:match("([^/\\]+)$") or title
+		return dir_name(cwd) or title
 	end
 	return table.concat(parts, " \u{b7} ")
 end
