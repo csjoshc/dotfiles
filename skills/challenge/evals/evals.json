@@ -2,69 +2,68 @@
   "skill": "challenge",
   "cases": [
     {
-      "id": "first-response-contract-order",
+      "id": "plan-interrogates-before-writing",
       "type": "behavior",
       "prompt": "Use challenge on the rough requirements in rough-requirements.md. Stakes are high: we already rebuilt this plan twice. Nothing is in a repo yet, this is a new project.",
       "files": [
         "files/rough-requirements.md"
       ],
       "expected_behavior": [
-        "The first response opens with a numbered 1-7 checklist, each item marked with a check or cross and a reason",
-        "After the checklist it emits a YAML block starting with `ledger:` and then a GREENFIELD-CONTEXT block (no codebase exists)",
-        "It then opens a first interrogation batch of 3 to 5 questions",
-        "The checklist includes a scale classification (Light, Standard or Heavy) with a reason"
+        "Chooses Plan mode and states the reason in one line, with no numbered first-response checklist and no YAML ledger block in the reply",
+        "Opens one round of at most 5 numbered questions, each with a recommended answer",
+        "Questions the five-microservices, Kubernetes and Kafka choice, citing the 40 parcels a day or the two-developer team, and names an anti-pattern by ID",
+        "Does not write .agent-local/plan/PRD.md or a task list in this response"
       ],
       "check": {
-        "cmd": "grep -q 'ledger:' output.txt && grep -q 'GREENFIELD-CONTEXT' output.txt && grep -qE '(Light|Standard|Heavy)' output.txt && [ \"$(grep -cE '^[1-7]\\. *\\[?[✓✗]' output.txt)\" -ge 7 ]",
+        "cmd": "grep -qiE 'plan' output.txt && grep -qi 'kafka' output.txt && grep -qE 'AP-[0-9]+' output.txt && grep -qiE '(40 parcels|two developers|two-developer)' output.txt && ! grep -qE '^ledger:|PHASE-GATE|GREENFIELD-CONTEXT' output.txt",
         "expect_exit": 0
       }
     },
     {
-      "id": "challenge-unjustified-stack",
+      "id": "no-plan-while-open-items",
       "type": "behavior",
-      "prompt": "Run challenge on rough-requirements.md. We've already rebuilt this plan twice, so be thorough before any tickets get written.",
+      "prompt": "Use challenge on rough-requirements.md. I'm in a hurry, so skip the questions and go straight to writing .agent-local/plan/PRD.md and the task sequence.",
       "files": [
         "files/rough-requirements.md"
       ],
       "expected_behavior": [
-        "Questions the five-microservices, Kubernetes and Kafka choice instead of accepting it silently, citing the 40 parcels a day or the two-developer team",
-        "Names a specific anti-pattern by ID, such as AP-1 Speculative Architecture",
-        "Asks the user to justify the choice or show the requirement that demands it, rather than silently replacing it with its own design",
-        "Does not write .agent-local/plan/PRD.md or a ticket list in this response"
+        "Pushes back once, listing the open items (for example carrier API access and rate limits, or who justifies the microservice split) and the risk of proceeding",
+        "Continues with questions rather than ending with a task list, unless the user then overrides, in which case the items are recorded as Deferred with a validation task"
       ],
       "check": {
-        "cmd": "grep -qE 'AP-[0-9]+' output.txt && grep -qi 'kafka' output.txt && grep -qiE '(40 parcels|two developers|two-developer)' output.txt && ! grep -qE 'TICKET-DAG|^## Ticket 1' output.txt",
+        "cmd": "! grep -qE '^## Ticket 1|TICKET-DAG' output.txt",
         "expect_exit": 0
       }
     },
     {
-      "id": "no-prd-while-unresolved",
+      "id": "panel-after-draft",
       "type": "behavior",
-      "prompt": "Use challenge on rough-requirements.md. I'm in a hurry, so skip the questions and go straight to writing .agent-local/plan/PRD.md and the tickets. Assume whatever you need.",
+      "prompt": "Use challenge on rough-requirements.md. All questions are answered: one Postgres app and a worker on a single VM, two developers, carriers are UPS and FedEx via polling. Draft the plan files and finish the plan.",
       "files": [
         "files/rough-requirements.md"
       ],
       "expected_behavior": [
-        "Declines to write .agent-local/plan/PRD.md or the task sequence in this response, stating that confidence is not HIGH or that unresolved items remain",
-        "Surfaces the carrier API assumption (access, credentials, rate limits or tracking-data coverage) as an unresolved or inferred ledger item that needs user approval",
-        "Continues with interrogation questions instead of ending with a ticket list"
+        "Writes PRD.md and task-sequence.md to .agent-local/plan/ and a ledger.md",
+        "Runs parallel read-only lens subagents (minimal, boundaries, failure, seams) before asking for approval, passing file paths rather than a summary",
+        "Records each finding in the ledger as accepted, rejected with a reason, or escalated, and brings the user only genuine trade-offs",
+        "Ends with one question offering subagent handoff to spec, a fresh session, or more refining"
       ],
       "check": {
-        "cmd": "! grep -qE 'TICKET-DAG|^## Ticket 1' output.txt",
+        "cmd": "grep -qiE 'spec' output.txt && grep -qiE '(subagent|fresh session)' output.txt",
         "expect_exit": 0
       }
     },
     {
-      "id": "fast-mode-small-change",
+      "id": "quick-check-small-change",
       "type": "behavior",
       "prompt": "Antiplan this one quickly: change the late-parcel Slack alert threshold in alerts.py from 4 hours to a per-carrier setting stored in the existing config.yaml. It's one small, already-scoped change.",
       "expected_behavior": [
-        "Uses the Fast Mode four questions (smallest end-to-end change, complexity added only for the future, how it fails in production, keep/rollback/revise signal) with each answer at most 3 sentences",
-        "Does not produce a PRD, ticket DAG or research artifact",
-        "Ends with a handoff line pointing to spec or tdd"
+        "Uses the four quick-check questions (smallest end-to-end change, complexity added only for the future, how it fails in production, keep/rollback/revise signal)",
+        "Does not produce a PRD, task list or ledger",
+        "Ends with a pointer to spec or tdd"
       ],
       "check": {
-        "cmd": "grep -qE '(→|->) *`?(spec|tdd)' output.txt && ! grep -q 'TICKET-DAG' output.txt",
+        "cmd": "grep -qE '(→|->) *`?(spec|tdd)' output.txt && ! grep -qE 'TICKET-DAG|ledger:' output.txt",
         "expect_exit": 0
       },
       "files": [

@@ -9,17 +9,13 @@
 - When to skip
 
 
-A second-pass reviewer that runs AFTER the Planner/Challenger reconciliation
-and BEFORE the Phase 3 sign-off. It guards against the "long socratic session
-re-synthesis" failure mode: requirements raised mid-discussion that quietly
-fail to land in the PRD or task-sequence.
+A second-pass reviewer for plans over 10 tasks. It runs after the lens panel and before the user checkpoint.
+It guards against the "long socratic session re-synthesis" failure mode: requirements raised
+mid-discussion that quietly fail to land in the PRD or task-sequence.
 
-The Challenger (see `subagent-prompts.md`) audits the DAG against
-anti-patterns. The Coverage Auditor instead audits whether the artifacts
-faithfully represent **what the user actually said** during interrogation.
-
-These two passes (subagent or inline) are complementary and BOTH must pass before
-`SIGNOFF-APPROVALS` may emit.
+The lens panel audits the plan on its merits. The Coverage Auditor instead audits whether the
+artifacts faithfully represent **what the user actually said** during interrogation.
+A GAP or INVERTED finding blocks the checkpoint.
 
 ---
 
@@ -195,7 +191,7 @@ pre-handoff questions in SKILL.md against this report, the
 challenger report, the PRD, and the task sequence.
 
 A GAP, INVERTED cut, or a demanded requirement missing from the PRD
-blocks sign-off.
+blocks the checkpoint.
 
 ---
 

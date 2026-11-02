@@ -15,11 +15,10 @@ Scan the repo root for these paths:
 
 | Path | Meaning |
 | --- | --- |
-| `.agent-local/plan/brownfield-context.md` | challenge Phase 0 done (brownfield) |
-| `.agent-local/plan/PRD.md` | challenge Phases 1–2 done |
+| `.agent-local/plan/ledger.md` | challenge session started |
+| `.agent-local/plan/PRD.md` | challenge draft PRD written |
 | `.agent-local/plan/task-sequence.md` | DAG: ticket ids, deps, one-line intent |
-| `.agent-local/plan/challenger-report.md` | challenge Challenger ran |
-| `.agent-local/plan/coverage-audit.md` | challenge Coverage Auditor ran |
+| `.agent-local/plan/coverage-audit.md` | challenge Coverage Auditor ran (plans over 10 tasks) |
 | `.agent-local/tickets/*.md` | spec has run |
 | Any `.agent-local/tickets/*.md` with `Stage: BUILD` | a ticket build has started |
 | Any `.agent-local/tickets/*.md` with `Stage: COMPLETE` | a ticket build has finished |
@@ -42,12 +41,9 @@ Do not read whole ticket bodies in the orchestrator.
   - small, already-scoped non-UI → skip tickets; implement (tdd if test-first)
   - defined feature → write Lite tickets and drive
   - risky, contested or large → challenge, then spec, then drive
-- **phase-0-done** — only `brownfield-context.md` → continue challenge Phase 1
-- **prd-done-no-dag** — `PRD.md`, no `task-sequence.md` → continue challenge Phase 3
-- **dag-done-no-audits** — DAG present, Challenger missing, or Coverage missing
-  on Standard/Heavy → continue challenge audits. Light may skip coverage with
-  `COVERAGE-AUDIT: skipped — Light classification`.
-- **audit findings** — Challenger BLOCK or Coverage GAP/INVERTED → fix or ask
+- **planning** — `ledger.md`, no `PRD.md` → continue challenge
+- **prd-done-no-dag** — `PRD.md`, no `task-sequence.md` → continue challenge (write the task stubs)
+- **audit findings** — `coverage-audit.md` has GAP/INVERTED → fix or ask
 - **dag-done** — DAG present, no tickets → spec
 - **lite-ready / ready-for-build / partial-build** — `Stage: NEW` remain →
   build waves
@@ -66,10 +62,8 @@ ticket-review is optional. Missing critic output is not a stage.
 
 - `PRD.md` newer than `task-sequence.md` → DAG may be stale
 - `task-sequence.md` newer than any `.agent-local/tickets/*.md` → tickets may be stale
-- `task-sequence.md` newer than `challenger-report.md` → Challenger may be stale
 - `PRD.md` or DAG newer than `coverage-audit.md` → Coverage may be stale
 - Full mode: `.agent-local/tickets/*.md` whose id is not in the DAG → orphan
 - Ticket newer than its TOQ → re-scope before the next RED cycle
 - HEAD past a BUILD ticket's TOQ `diff_base` → re-scope
-- `.agent-local/plan/brownfield-context.md` has a non-empty `open_questions` list →
-  confirm they are answered or ticketed
+- `.agent-local/plan/ledger.md` has Open items → confirm they are answered or ticketed

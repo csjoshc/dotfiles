@@ -1,7 +1,7 @@
 # Output Templates
 
 Templates for the deliverables produced by the challenge skill. These are
-populated after Phase 3 completes and the DAG is approved by the user.
+populated once the plan is drafted and the user approves it.
 
 ---
 
@@ -126,7 +126,7 @@ Errors: [error types and when]
 
 ## 12. Ticket Dependency Graph
 
-[paste DAG from Phase 3]
+[paste the task sequence]
 
 ## 13. Convergence Ledger (Final)
 
@@ -189,131 +189,6 @@ before ticket generation.
 
 Ticket files (feature, integration gate, infrastructure) follow one contract: [`TICKET_CONTRACT.md`](TICKET_CONTRACT.md).
 challenge's task-sequence stubs use the same frontmatter (`id`, `title`, `Stage: NEW`, `Depends-On`, `Blocks`, `Gate`, `Files`) plus a short scope and two or three invariant ACs; spec turns each stub into a full ticket.
-
----
-
-## Phase-Block Contracts (Structural Output Requirements)
-
-Every phase exit must emit a fenced block the user can spot on sight. Missing
-blocks are malformed-on-sight. `/todo` greps for these markers.
-
-### Header YAML Ledger (every response)
-
-```yaml
-ledger:
-  phase: 0 | 1 | 2 | signoff | 3 | fast
-  resolved: <int>
-  contested: <int>
-  unresolved: <int>
-  cut: <int>
-  confidence: LOW | MEDIUM | HIGH
-  reclassified: false | "Light→Standard: <reason>"
-```
-
-### Phase 0 Exit
-
-````
-```BROWNFIELD-CONTEXT
-constitution:
-  - "<principle 1>"
-packages:
-  | Package | Directory (ls-verified) | Import name | Key modules |
-conventions:
-  - <convention>
-must_not_break:
-  - <behavior>
-architecture_interpretation: |
-  <agent's written understanding>
-history_and_owners:          # optional; why things are this way, each with an issue/file pointer
-  - <fact> (<pointer>)
-open_questions:               # optional; surfaced by /todo until resolved
-  - <question>
-topology_preview:
-  - feature: <name>
-    files_to_modify: [<paths>]
-    files_to_create: [<paths or none>]
-```
-````
-
-Greenfield projects emit `GREENFIELD-CONTEXT` with `constitution` and
-`architecture_interpretation` only.
-
-### Phase 1 Exit
-
-````
-```PROBLEM-STATEMENT
-users:
-  - name: <role>
-    workflow: <1 line>
-mtp: <1–2 sentences>
-features:
-  - id: F-1
-    name: <feature>
-    user: <named user>
-    priority: P1 | P2 | P3
-    acs:
-      - given: <state>
-        when: <action>
-        then: <observable outcome>
-        verify: <grep/test/curl command>
-success_criteria:
-  - id: SC-001
-    metric: <name>
-    threshold: <number + unit>
-non_goals:
-  - <explicit cut>
-```
-````
-
-### Phase 2 Exit
-
-````
-```ARCHITECTURE-DECISIONS
-components:
-  - name: <component>
-    justification: <why; which Phase 1 feature requires it>
-    deletion_test: <what breaks if removed>
-    merge_test: <why it can't be absorbed>
-    contracts:
-      - boundary: <A → B>
-        shape: <type signature or OpenAPI ref>
-        errors: <status codes / exception types>
-topology:
-  - ticket: T-1
-    action: MODIFY | CREATE
-    files: [<paths>]
-    exemplar: <pre-existing file demonstrating pattern>
-risk_surface_ref: §8c
-```
-````
-
-### Sign-off Exit
-
-````
-```SIGNOFF-APPROVALS
-problem_statement: /approve | /reject
-mtp: /approve | /reject
-non_goals: /approve | /reject
-architecture: /approve | /reject
-ig1_scope: /approve | /reject
-topology: /approve | /reject | n/a  # brownfield only
-```
-````
-
-### Phase 3 Exit
-
-````
-```TICKET-DAG
-<text DAG with execution modes; see convergence-engine.md § DAG Text Format>
-```
-
-```INTEGRATION-GATES
-- id: IG-1
-  validates: [T-1]
-  scope: <flow>
-  proof_artifact: <curl transcript | Playwright run | etc.>
-```
-````
 
 ---
 

@@ -21,9 +21,9 @@ Invoke challenge for this feature:
 **Working directory:** <pwd>
 **Artifact dir:** .agent-local/plan/
 
-Let challenge pick its mode (Fast Mode by default). If it escalates, write
-brownfield-context.md, PRD.md and task-sequence.md into .agent-local/plan/ and stop
-after Phase 3. Do not emit fleshed ticket bodies.
+Let challenge pick its mode (quick check by default). If it escalates to Plan, write
+ledger.md, PRD.md and task-sequence.md into .agent-local/plan/ and stop at the
+checkpoint. Do not emit fleshed ticket bodies.
 ```
 
 ### spec-direct (`/todo spec <feature>`, Lite)
@@ -57,7 +57,7 @@ Invoke spec.
 **Inputs:**
 - .agent-local/plan/PRD.md
 - .agent-local/plan/task-sequence.md
-- .agent-local/plan/brownfield-context.md (if present)
+- .agent-local/plan/ledger.md (if present)
 
 For every stub in task-sequence.md, write one .agent-local/tickets/NNN-slug.md following
 ~/dotfiles/skills/shared/TICKET_CONTRACT.md. Stage: NEW. One coherent behavior per ticket,
