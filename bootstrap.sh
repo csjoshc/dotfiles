@@ -17,7 +17,7 @@
 #   --capture-vault copy vault changes back into obsidian/; review the diff before committing.
 #   --remove-vault unregister a vault; its files are left alone.
 #   --no-sync      skip phase 4.
-#   --agent-hooks  also wire wezterm-notify into Claude Code's hooks (edits ~/.claude/settings.json,
+#   --agent-hooks  also wire wezterm-notify into Claude Code's hooks (harness/apply.py claude.notify,
 #                  keeping a backup); needed for the agent status colors and notifications.
 #   --wezterm      also install WezTerm nightly (iTerm2 is the default terminal).
 #   --git-hooks    run `pre-commit install` in this repo, so the gitleaks hook runs on
@@ -376,11 +376,13 @@ fi
 
 run mkdir -p "$HOME/.zshrc.d"
 
-# Optional: wire wezterm-notify into Claude Code's hooks. Off by default because it edits a file
-# that holds personal settings; it only adds what is missing and backs the file up first.
-if (( HOOKS )); then
-  if (( DRY )); then "$REPO/wezterm/agent-hooks.sh" --dry-run; else "$REPO/wezterm/agent-hooks.sh"; fi
-fi
+# harness/ owns the keys this repo sets in agent configs. The secret-store read deny is always on;
+# the notify hooks stay opt-in (--agent-hooks) because they change what every session runs.
+harness_parts=(claude.deny)
+(( HOOKS )) && harness_parts+=(claude.notify)
+harness_args=(--profile mac --stamp "$STAMP")
+(( DRY )) && harness_args+=(--dry-run)
+python3 "$REPO/harness/apply.py" "${harness_args[@]}" "${harness_parts[@]}" || INCOMPLETE=1
 
 # Optional: turn on the gitleaks pre-commit hook in this repo. Opt-in because it writes
 # into each repo's .git/hooks; pre-commit install is safe to repeat.

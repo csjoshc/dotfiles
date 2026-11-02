@@ -73,6 +73,9 @@ run_bootstrap() {
   suite "test runner" "$here/runner_test.sh"
   suite "live runner" "$here/live_test.sh"
   suite "vscode defaults" "$here/vscode_test.sh"
+  echo "== agent harness config owners"
+  python3 -B -I "$repo/harness/tests/test_harness.py" 2>&1 | tail -3
+  [[ ${PIPESTATUS[0]} -eq 0 ]] || status=1
   echo "== project runtimes"
   python3 -B -I "$here/runtime_test.py" || status=1
   python3 -B -I "$here/example_tool_test.py" || status=1

@@ -158,6 +158,7 @@ Retire the older bootstrap repo-crawling installation path in favor of BOM recon
    Check `core.hooksPath` first, and preserve other hooks; an existing `exec` must not make the guard unreachable.
 4. Read the installed harness version's hook documentation before adding a registration or adapter.
    Register the canonical script by absolute path with a five-second timeout, after verifying its input and blocking-output contracts.
+   For Claude, Codex, OpenCode and OMP, `python3 ~/dotfiles/harness/apply.py <harness>.gate` is the registration; add another harness there, not as a new installer.
    Keep unrelated hooks and settings; a missing hook is added, a conflicting one needs approval.
    Follow bootstrap's backup, format-preservation and concurrent-edit checks.
 5. When duplicate registrations exist, identify their effective source, including compatibility imports.

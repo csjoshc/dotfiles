@@ -1,0 +1,293 @@
+"""harness/apply.py owns its keys in each harness config and leaves everything else alone."""
+import json
+import os
+import shlex
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+HARNESS = Path(__file__).resolve().parents[1]
+REPO = HARNESS.parent
+APPLY = HARNESS / "apply.py"
+GATE = REPO / "skills/hooks/merge-gate.py"
+ADAPTERS = REPO / "skills/hooks/adapters"
+MATCHER = "^(permission_prompt|elicitation_dialog|elicitation_url_dialog|agent_needs_input)$"
+ROOTS = ("CLAUDE_CONFIG_DIR", "CODEX_HOME", "XDG_CONFIG_HOME", "PI_CODING_AGENT_DIR")
+sys.path.insert(0, str(HARNESS))
+import common  # noqa: E402
+
+
+class HarnessCase(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory(prefix="harness home ")
+        self.addCleanup(tmp.cleanup)
+        self.home = Path(tmp.name)
+        self.env = {k: v for k, v in os.environ.items() if k not in ROOTS}
+        self.env["HOME"] = str(self.home)
+
+    def apply(self, *args, profile="mac"):
+        return subprocess.run([sys.executable, "-B", str(APPLY), "--profile", profile, "--stamp", "test", *args],
+                              capture_output=True, text=True, env=self.env, check=False)
+
+    def settings(self, data=None):
+        path = self.home / ".claude/settings.json"
+        path.parent.mkdir(exist_ok=True)
+        if data is not None:
+            path.write_text(data if isinstance(data, str) else json.dumps(data))
+        return path
+
+    def commands(self, event):
+        data = json.loads(self.settings().read_text())
+        return [h["command"] for g in data["hooks"].get(event, []) for h in g["hooks"]]
+
+    def backups(self, directory):
+        return list(directory.glob("*.pre-bootstrap.*"))
+
+
+class ClaudeNotifyTests(HarnessCase):
+    def notify(self, state):
+        return shlex.quote(str(self.home / ".local/bin/wezterm-notify")) + " " + state
+
+    def test_missing_config_dir_is_skipped_and_nothing_is_created(self):
+        result = self.apply("claude.notify")
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertIn("skip", result.stdout)
+        self.assertFalse((self.home / ".claude").exists())
+
+    def test_empty_settings_get_every_mac_hook_with_this_home(self):
+        self.settings("{}")
+        self.assertEqual(self.apply("claude.notify").returncode, 0)
+        self.assertEqual(self.commands("Notification"), [self.notify("waiting")])
+        self.assertEqual(self.commands("Stop"), [self.notify("done")])
+        self.assertEqual(self.commands("StopFailure"), [self.notify("error")])
+        self.assertEqual(len(self.backups(self.home / ".claude")), 1)
+
+    def test_other_settings_and_hooks_survive_and_rerun_is_byte_identical(self):
+        original = {"model": "x", "permissions": {"allow": ["Bash(ls)"]}, "hooks": {
+            "PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "/bin/true"}]}],
+            "Notification": [{"hooks": [{"type": "command", "command": "/opt/other-status"}]}]}}
+        path = self.settings(original)
+        self.apply("claude.notify")
+        data = json.loads(path.read_text())
+        self.assertEqual({k: v for k, v in data.items() if k != "hooks"}, {k: v for k, v in original.items() if k != "hooks"})
+        self.assertEqual(data["hooks"]["PreToolUse"], original["hooks"]["PreToolUse"])
+        self.assertIn("/opt/other-status", self.commands("Notification"))
+        before, backups = path.read_bytes(), self.backups(path.parent)
+        again = self.apply("claude.notify", "--stamp", "again")
+        self.assertEqual(path.read_bytes(), before)
+        self.assertEqual(self.backups(path.parent), backups)
+        self.assertTrue(again.stdout.startswith("ok"))
+
+    def test_installed_real_world_shape_is_not_rewritten(self):
+        path = self.settings({"hooks": {
+            "Notification": [{"matcher": MATCHER, "hooks": [{"type": "command", "command": "/x/cc-status"},
+                                                            {"type": "command", "command": self.notify("waiting")}]}],
+            "StopFailure": [{"hooks": [{"type": "command", "command": self.notify("error")}]}],
+            "Stop": [{"hooks": [{"type": "command", "command": self.notify("done")}]}]}})
+        before = path.read_bytes()
+        self.assertEqual(self.apply("--check", "claude.notify").returncode, 0)
+        self.apply("claude.notify")
+        self.assertEqual(path.read_bytes(), before)
+        self.assertEqual(self.backups(path.parent), [])
+
+    def test_invalid_json_is_a_conflict_and_untouched(self):
+        path = self.settings("this is { not json")
+        result = self.apply("claude.notify")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("conflict", result.stdout)
+        self.assertEqual(path.read_text(), "this is { not json")
+        self.assertEqual(self.backups(path.parent), [])
+
+    def test_dry_run_and_check_write_nothing(self):
+        path = self.settings("{}")
+        self.assertIn("would", self.apply("--dry-run", "claude.notify").stdout)
+        check = self.apply("--check", "claude.notify")
+        self.assertEqual(check.returncode, 1)
+        self.assertIn("MISSING", check.stdout)
+        self.assertEqual(path.read_text(), "{}")
+        self.assertEqual(self.backups(path.parent), [])
+
+    def test_file_mode_is_preserved(self):
+        path = self.settings("{}")
+        path.chmod(0o600)
+        self.apply("claude.notify")
+        self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+
+    def test_notification_only_flags_prompts_that_need_input(self):
+        self.settings("{}")
+        self.apply("claude.notify")
+        group = json.loads(self.settings().read_text())["hooks"]["Notification"][0]
+        self.assertEqual(group["matcher"], MATCHER)
+
+    def test_an_unmatched_shared_group_loses_only_our_hook(self):
+        path = self.settings({"hooks": {"Notification": [{"hooks": [
+            {"type": "command", "command": "/x/cc-status"}, {"type": "command", "command": self.notify("waiting")}]}]}})
+        check = self.apply("--check", "claude.notify")
+        self.assertIn("DRIFT", check.stdout)
+        self.apply("claude.notify")
+        groups = json.loads(path.read_text())["hooks"]["Notification"]
+        self.assertEqual(groups[0], {"hooks": [{"type": "command", "command": "/x/cc-status"}]})
+        self.assertEqual(groups[1]["matcher"], MATCHER)
+        before = path.read_bytes()
+        self.apply("claude.notify", "--stamp", "again")
+        self.assertEqual(path.read_bytes(), before)
+
+    def test_wsl_profile_uses_the_linux_helper_and_its_events(self):
+        self.settings("{}")
+        self.apply("claude.notify", profile="wsl")
+        helper = shlex.quote(str(self.home / ".local/bin/bootstrap-notify"))
+        self.assertEqual(self.commands("UserPromptSubmit"), [helper + " processing"])
+        self.assertEqual(self.commands("StopFailure"), [helper + " waiting"])
+        self.assertEqual(self.commands("PostToolBatch"), [helper + " processing"])
+
+
+class GateTests(HarnessCase):
+    def gate_answer(self, command, gh):
+        payload = json.dumps({"tool_name": "Bash", "tool_input": {"command": gh}})
+        return subprocess.run(["/bin/sh", "-c", command], input=payload, capture_output=True,
+                              text=True, check=False, cwd="/")
+
+    def test_claude_registration_blocks_merges_and_allows_reads(self):
+        self.settings()
+        self.assertEqual(self.apply("claude.gate").returncode, 0)
+        group = json.loads(self.settings().read_text())["hooks"]["PreToolUse"][0]
+        self.assertEqual((group["matcher"], group["hooks"][0]["timeout"]), ("^(Bash|mcp__.*)$", 5))
+        self.assertEqual(self.gate_answer(group["hooks"][0]["command"], "gh pr merge 1").returncode, 2)
+        self.assertEqual(self.gate_answer(group["hooks"][0]["command"], "gh pr view 1").returncode, 0)
+
+    def test_claude_stale_worktree_is_repointed_without_duplicating(self):
+        stale = {"matcher": "^(Bash|mcp__.*)$", "hooks": [{
+            "type": "command", "command": "python3 /old/worktree/hooks/merge-gate.py", "timeout": 5}]}
+        foreign = {"matcher": "Bash", "hooks": [{"type": "command", "command": "/bin/true"}]}
+        path = self.settings({"hooks": {"PreToolUse": [foreign, stale]}})
+        self.assertIn("DRIFT", self.apply("--check", "claude.gate").stdout)
+        self.apply("claude.gate")
+        groups = json.loads(path.read_text())["hooks"]["PreToolUse"]
+        self.assertEqual(len(groups), 2)
+        self.assertEqual(groups[0], foreign)
+        self.assertIn(str(GATE), groups[1]["hooks"][0]["command"])
+        self.assertEqual(self.apply("--check", "claude.gate").returncode, 0)
+
+    def test_codex_registration_answers_deny_and_allow_and_is_idempotent(self):
+        codex = self.home / ".codex"
+        codex.mkdir()
+        (codex / "hooks.json").write_text(json.dumps({"description": "mine", "hooks": {"Stop": []}}))
+        result = self.apply("codex.gate")
+        self.assertIn("/hooks", result.stdout)
+        data = json.loads((codex / "hooks.json").read_text())
+        self.assertEqual((data["description"], data["hooks"]["Stop"]), ("mine", []))
+        command = data["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
+        denied = self.gate_answer(command, "gh pr merge 1")
+        self.assertEqual(json.loads(denied.stdout)["hookSpecificOutput"]["permissionDecision"], "deny")
+        self.assertEqual(self.gate_answer(command, "gh pr view 1").stdout.strip(), "")
+        before = (codex / "hooks.json").read_bytes()
+        self.apply("codex.gate", "--stamp", "again")
+        self.assertEqual((codex / "hooks.json").read_bytes(), before)
+
+    def test_default_run_skips_every_harness_that_is_not_installed(self):
+        self.settings()
+        result = self.apply("--check")
+        self.assertIn("skip     codex.gate", result.stdout)
+        self.assertIn("skip     omp.gate", result.stdout)
+        self.assertFalse((self.home / ".codex").exists() or (self.home / ".omp").exists())
+
+    def test_opencode_wrong_link_is_repointed_and_a_real_file_is_kept(self):
+        plugins = self.home / ".config/opencode/plugins"
+        plugins.mkdir(parents=True)
+        (plugins / "merge-gate.ts").symlink_to("/tmp/not-the-adapter.ts")
+        self.assertIn("DRIFT", self.apply("--check", "opencode.gate").stdout)
+        self.assertEqual(self.apply("opencode.gate").returncode, 0)
+        self.assertEqual((plugins / "merge-gate.ts").resolve(), (ADAPTERS / "opencode/merge-gate.ts").resolve())
+        (plugins / "merge-gate.ts").unlink()
+        (plugins / "merge-gate.ts").write_text("// mine\n")
+        self.assertEqual(self.apply("opencode.gate").returncode, 1)
+        self.assertEqual((plugins / "merge-gate.ts").read_text(), "// mine\n")
+
+    def test_omp_extension_link(self):
+        (self.home / ".omp/agent").mkdir(parents=True)
+        self.assertEqual(self.apply("omp").returncode, 0)
+        link = self.home / ".omp/agent/extensions/merge-gate.ts"
+        self.assertEqual(link.resolve(), (ADAPTERS / "omp/merge-gate.ts").resolve())
+        self.assertEqual(self.apply("--check", "omp").returncode, 0)
+
+
+class DenyTests(HarnessCase):
+    def test_claude_secret_read_deny_is_added_once_beside_user_rules(self):
+        path = self.settings({"permissions": {"deny": ["Bash(rm:*)"], "allow": ["Bash(ls)"]}})
+        self.apply("claude.deny")
+        self.apply("claude.deny", "--stamp", "again")
+        permissions = json.loads(path.read_text())["permissions"]
+        self.assertEqual(permissions["deny"], ["Bash(rm:*)", "Read(~/.config/secrets/**)"])
+        self.assertEqual(permissions["allow"], ["Bash(ls)"])
+
+    def test_opencode_rules_append_after_user_rules_and_drop_the_legacy_store(self):
+        config = self.home / ".config/opencode/opencode.json"
+        config.parent.mkdir(parents=True)
+        user = {"action": "external_directory", "resource": "*", "effect": "ask"}
+        legacy = {"action": "read", "resource": "~/.skills/*", "effect": "allow"}
+        config.write_text(json.dumps({"permissions": [user, legacy]}))
+        self.apply("opencode.permissions")
+        rules = json.loads(config.read_text())["permissions"]
+        self.assertEqual(rules[0], user)
+        self.assertNotIn(legacy, rules)
+        self.assertEqual(rules[-1], {"action": "read", "resource": str(self.home / ".config/secrets/*"), "effect": "deny"})
+        self.assertEqual(self.apply("--check", "opencode.permissions").returncode, 0)
+
+
+class CodexNotifyTests(HarnessCase):
+    def setUp(self):
+        super().setUp()
+        self.codex = self.home / ".codex"
+        self.codex.mkdir()
+        self.hooks = self.codex / "hooks.json"
+
+    def test_wsl_lifecycle_hooks_keep_personal_entries_and_modes(self):
+        self.hooks.write_text(json.dumps({"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "personal"}]}]}}))
+        self.hooks.chmod(0o640)
+        self.apply("codex.notify", profile="wsl")
+        hooks = json.loads(self.hooks.read_text())["hooks"]
+        self.assertEqual(set(hooks), {"UserPromptSubmit", "Interrupt", "Stop", "PermissionRequest"})
+        self.assertEqual(hooks["Stop"][0]["hooks"][0]["command"], "personal")
+        self.assertEqual(hooks["Interrupt"][0]["hooks"][0]["timeout"], 3)
+        self.assertEqual(self.hooks.stat().st_mode & 0o777, 0o640)
+        backup = self.codex / "hooks.json.pre-bootstrap.test"
+        self.assertEqual(backup.stat().st_mode & 0o777, 0o600)
+
+    def test_inline_config_hooks_are_preserved_and_no_json_source_is_added(self):
+        (self.codex / "config.toml").write_text("[hooks]\nStop = []\n")
+        result = self.apply("codex", profile="wsl")
+        self.assertIn("inline hooks", result.stdout)
+        self.assertFalse(self.hooks.exists())
+
+    def test_mac_config_notify_is_checked_never_written(self):
+        config = self.codex / "config.toml"
+        config.write_text('notify = ["/other/client", "turn-ended"]\nmodel = "keep"\n')
+        before = config.read_bytes()
+        result = self.apply("codex.notify")
+        self.assertIn("DRIFT    codex.config_notify", result.stdout)
+        self.assertEqual(config.read_bytes(), before)
+        want = str(self.home / ".local/bin/wezterm-notify-codex")
+        config.write_text(f'notify = ["{want}", "--then", "/other/client"]\n')
+        self.assertEqual(self.apply("--check", "codex.notify").returncode, 0)
+
+    def test_a_concurrent_writer_is_never_overwritten(self):
+        self.hooks.write_text("{}\n")
+        create = common.tempfile.mkstemp
+
+        def concurrent(*args, **kwargs):
+            result = create(*args, **kwargs)
+            self.hooks.write_text('{"description":"concurrent writer"}\n')
+            return result
+
+        with mock.patch.object(common.tempfile, "mkstemp", side_effect=concurrent):
+            with self.assertRaisesRegex(common.Conflict, "changed during the merge"):
+                common.save(self.hooks, {"hooks": {}}, b"{}\n", "test")
+        self.assertEqual(json.loads(self.hooks.read_text()), {"description": "concurrent writer"})
+        self.assertEqual(list(self.codex.glob(".hooks.json.*")), [])
+
+
+if __name__ == "__main__":
+    unittest.main()

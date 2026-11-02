@@ -49,7 +49,7 @@ Warp adds its own layer on top: it installs hooks into Claude Code, Codex and Ge
 
 | Agent | waiting (orange) | error (red) | done (green) | Wired by |
 |---|---|---|---|---|
-| Claude Code | `Notification` hook (permission, elicitation and agent-input prompts; not `idle_prompt`) | `StopFailure` hook | `Stop` hook | `agent-hooks.sh` (Mac), `install.ps1 -AgentHooks` (Windows) |
+| Claude Code | `Notification` hook (permission, elicitation and agent-input prompts; not `idle_prompt`) | `StopFailure` hook | `Stop` hook | `harness/apply.py claude.notify` (Mac, WSL), `install.ps1 -AgentHooks` (Windows); both read `harness/managed.json` |
 | opencode TUI | `permission.asked`, `form.created` | `session.execution.failed` | `session.execution.succeeded`, top-level session only | `wezterm/opencode/wezterm-notify.js`; `opencode run`, IDE sessions and interrupted runs flag nothing |
 | Codex | none: `notify` has no approval event | none: no failure event | `agent-turn-complete` | `wezterm-notify-codex` in `~/.codex/config.toml` `notify` |
 | OMP | none | none | none | not wired |

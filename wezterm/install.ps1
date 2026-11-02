@@ -5,7 +5,7 @@
 #      editing the repo edits the live config. A junction needs no developer mode or admin, which
 #      a symlink does. An existing real directory is moved aside, never deleted.
 #   3. A local.lua is created for per-machine overrides if there is none.
-#   4. -AgentHooks: the Windows agent-hooks.sh. Adds Claude Code's Notification (waiting),
+#   4. -AgentHooks: the Windows side of harness/claude.py (same managed.json data). Adds Claude Code's Notification (waiting),
 #      StopFailure (error) and Stop (done) hooks running notify.ps1 to %USERPROFILE%\.claude\
 #      settings.json, keeping everything already there; a backup is written first.
 # Usage: pwsh -ExecutionPolicy Bypass -File wezterm\install.ps1 [-DryRun] [-Check] [-AgentHooks]
@@ -44,25 +44,33 @@ function Link-State {
     return 'REPLACED (real directory)'
 }
 
-# Claude Code hooks: event -> the notify.ps1 command for it. Same three events as agent-hooks.sh.
+# Claude Code hooks: event -> the notify.ps1 command for it. The events, command and matcher come
+# from harness/managed.json, the same data harness/claude.py applies on macOS and WSL.
 $settingsPath = Join-Path $HOME '.claude\settings.json'
-$notify = Join-Path $here 'notify.ps1'
-$hookCommands = [ordered]@{
-    Notification = "pwsh -NoProfile -ExecutionPolicy Bypass -File `"$notify`" waiting"
-    StopFailure  = "pwsh -NoProfile -ExecutionPolicy Bypass -File `"$notify`" error"
-    Stop         = "pwsh -NoProfile -ExecutionPolicy Bypass -File `"$notify`" done"
+$managed = (Get-Content -LiteralPath (Join-Path $here '..\harness\managed.json') -Raw | ConvertFrom-Json).claude
+$checkout = Split-Path -Parent $here
+$notifyBase = $managed.notify.windows.command.Replace('{checkout}', $checkout)
+$matcher = $managed.notification_matcher
+$hookCommands = [ordered]@{}
+foreach ($entry in $managed.notify.windows.events.PSObject.Properties) {
+    $hookCommands[$entry.Name] = "$notifyBase $($entry.Value)"
 }
+
+# Notification hooks only count inside the matcher group, so idle prompts never flag a pane.
+function Want-Matcher($event) { if ($event -eq 'Notification') { return $matcher } return $null }
 
 function Has-Hook($settings, $event, $cmd) {
     if (-not ($settings.PSObject.Properties.Name -contains 'hooks') -or $null -eq $settings.hooks) { return $false }
     if (-not ($settings.hooks.PSObject.Properties.Name -contains $event)) { return $false }
+    $want = Want-Matcher $event
     foreach ($group in @($settings.hooks.$event)) {
+        if ($want -and -not ($group.PSObject.Properties.Name -contains 'matcher' -and $group.matcher -eq $want)) { continue }
         foreach ($hook in @($group.hooks)) { if ($hook.command -eq $cmd) { return $true } }
     }
     return $false
 }
 
-# Appends our hook as a new group, as agent-hooks.sh does; returns whether anything changed.
+# Appends our hook as a new group, as harness/claude.py does; returns whether anything changed.
 function Ensure-Hook($settings, $event, $cmd) {
     if (Has-Hook $settings $event $cmd) { return $false }
     if (-not ($settings.PSObject.Properties.Name -contains 'hooks') -or $null -eq $settings.hooks) {
@@ -70,7 +78,19 @@ function Ensure-Hook($settings, $event, $cmd) {
     }
     $groups = @()
     if ($settings.hooks.PSObject.Properties.Name -contains $event) { $groups = @($settings.hooks.$event) }
-    $groups += [pscustomobject]@{ hooks = @([pscustomobject]@{ type = 'command'; command = $cmd }) }
+    $want = Want-Matcher $event
+    if ($want) {
+        # An older unmatched copy of our hook would still flag idle prompts; other tools' hooks stay.
+        foreach ($old in $groups) {
+            if ($old.PSObject.Properties.Name -contains 'matcher' -and $old.matcher -eq $want) { continue }
+            $old.hooks = @(@($old.hooks) | Where-Object { $_.command -ne $cmd })
+        }
+        $groups = @($groups | Where-Object { @($_.hooks).Count -gt 0 })
+    }
+    $group = [ordered]@{}
+    if ($want) { $group.matcher = $want }
+    $group.hooks = @([pscustomobject]@{ type = 'command'; command = $cmd })
+    $groups += [pscustomobject]$group
     $settings.hooks | Add-Member -NotePropertyName $event -NotePropertyValue $groups -Force
     return $true
 }

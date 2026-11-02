@@ -160,10 +160,14 @@ Apps read these at launch; press-and-hold needs a logout.
 ## Agent status and hooks
 
 - `wezterm-notify waiting|error|done` flags the calling pane in either terminal (tint, tab color, badge, notification): orange needs input, red failed, green finished.
-- Claude Code needs three hooks in `~/.claude/settings.json`: `Notification` runs `wezterm-notify waiting`, `StopFailure` runs `wezterm-notify error`, `Stop` runs `wezterm-notify done`. `wezterm/agent-hooks.sh` adds them without touching anything else.
+- Claude Code needs three hooks in `~/.claude/settings.json`: `Notification` runs `wezterm-notify waiting`, `StopFailure` runs `wezterm-notify error`, `Stop` runs `wezterm-notify done`. `harness/apply.py claude.notify` (`bootstrap.sh --agent-hooks`) adds them without touching anything else.
 - Codex: `notify` in `~/.codex/config.toml` runs `~/.local/bin/wezterm-notify-codex` (done only; Codex has no approval or failure event). An existing `notify` command keeps working chained after `--then`; the header of `wezterm/codex-notify.sh` shows both forms. Ask before replacing a `notify` that is already set.
 - opencode loads the plugin from the link above once at service start: `opencode service restart` after linking.
 - Which agent raises which flag, per terminal: the matrix in `PARITY.md`.
+- `harness/` is the one writer of the keys this repo owns in agent configs, listed as data in `harness/managed.json`: Claude notify hooks, merge gate and `Read(~/.config/secrets/**)` deny; Codex merge gate and WSL lifecycle hooks; OpenCode skill and secret-store rules and the gate plugin; the OMP gate extension.
+  `python3 harness/apply.py --check` reports drift, `--dry-run` previews and no argument applies; `bootstrap.sh` applies `claude.deny` on every run.
+  Codex `config.toml` `notify` is checked, never written.
+  `wezterm/install.ps1 -AgentHooks` reads the Windows entry of the same file.
 - OMP `~/.omp/agent/config.yml`, set only when missing, existing values win: `modelRoles.default` `anthropic/claude-sonnet-5-5` (needs the Anthropic `/login`), `defaultThinkingLevel` `high`, `tools.approvalMode` `yolo`, `startup.quiet` `true`.
   - Lean tool set, same rule, via `omp config set <key> false`: `todo.enabled`, `plan.enabled`, `goal.enabled`, `astEdit.enabled`, `debug.enabled`, `launch.enabled`, `archive.enabled`, `lsp.enabled`, `browser.enabled` (OMP's Puppeteer tool; `agent-browser` replaces it), and `task.maxRecursionDepth` `0` (no subagents).
     Measured on the gateway profile with `tools/harness_probe.py`: about 15% fewer first-turn tokens (1.6k, excluding `~/AGENTS.md`), and the three-task eval still passed.

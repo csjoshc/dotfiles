@@ -16,6 +16,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
@@ -453,15 +454,24 @@ def sync_per_skill_links(config: PlatformConfig, logger: Logger) -> bool:
 # ─── Permission Config Audit ────────────────────────────────────────────────
 
 
-# opencode v2 reads a `permissions` rule array. `*` also matches `/`, so one rule covers the tree.
+# opencode.json has one owner, harness/opencode.py; sync only supplies this checkout's skills tree.
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "harness"))
+import common as harness_common  # noqa: E402
+import opencode as harness_opencode  # noqa: E402
+
+
 def skills_permission_resource():
     return str(SKILLS_DIR / "*")
 
 
-OPENCODE_SKILLS_RULES = [
-    {"action": "external_directory", "resource": skills_permission_resource(), "effect": "allow"},
-    {"action": "read", "resource": skills_permission_resource(), "effect": "allow"},
-]
+def opencode_rules():
+    """Skill allow rules plus the secret-store read deny, in the order they are appended."""
+    deny = [{"action": "read", "resource": str(HOME / r[2:]) if r.startswith("~/") else r, "effect": "deny"}
+            for r in harness_opencode.SPEC["deny_read"]]
+    return harness_opencode.skills_rules(SKILLS_DIR) + deny
+
+
+OPENCODE_SKILLS_RULES = harness_opencode.skills_rules(SKILLS_DIR)
 
 
 def opencode_allows_skills(data: dict) -> bool:
@@ -519,36 +529,18 @@ def audit_permissions(config: PlatformConfig, logger: Logger) -> AuditResult:
 
 
 def repair_permissions(config: PlatformConfig, logger: Logger) -> bool:
-    """Allow this checkout's skills tree and remove obsolete shared-store rules."""
+    """Allow this checkout's skills tree, deny the secret store, drop obsolete shared-store rules."""
     path = config.config_path
     try:
-        data = json.loads(path.read_text()) if path.exists() else {}
-    except (OSError, json.JSONDecodeError) as e:
+        data, before = harness_common.load(path)
+        if harness_opencode.merge_permissions(data, opencode_rules(), HOME) is None:
+            return True
+        path.parent.mkdir(parents=True, exist_ok=True)
+        harness_common.save(path, data, before, time.strftime("%Y%m%d-%H%M%S"))
+    except (OSError, harness_common.Conflict) as e:
         # Never overwrite a file we cannot parse.
         logger.error(f"  Not touching {path}: {e}")
         return False
-
-    rules = [
-        rule for rule in (data.get("permissions") or [])
-        if not (
-            rule.get("action") in {"external_directory", "read"}
-            and rule.get("resource") in {"~/.skills/*", str(HOME / ".skills" / "*")}
-            and rule.get("effect") == "allow"
-        )
-    ]
-    rules += [r for r in OPENCODE_SKILLS_RULES if r not in rules]
-    data["permissions"] = rules
-    legacy_v1 = (data.get("permission") or {}).get("external_directory")
-    if isinstance(legacy_v1, dict):
-        for legacy_path in ("~/.skills/**", str(HOME / ".skills" / "**")):
-            legacy_v1.pop(legacy_path, None)
-
-    path.parent.mkdir(parents=True, exist_ok=True)
-    mode = path.stat().st_mode & 0o777 if path.exists() else 0o644
-    tmp = path.with_name(path.name + ".tmp-sync")
-    tmp.write_text(json.dumps(data, indent=2) + "\n")
-    os.chmod(tmp, mode)
-    os.replace(tmp, path)
     logger.info(f"  Added {SKILLS_DIR} allow rules to {path}")
     return True
 

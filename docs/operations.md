@@ -166,7 +166,7 @@ Existing files are moved to `*.pre-bootstrap.<timestamp>`, never deleted. The Br
 After the unified repository is merged and pulled into `~/dotfiles`, run `~/dotfiles/bootstrap.sh --fix-links` to repoint managed links from `~/bootstrap`, migrate an existing `~/.local/bin/gh` guard link, and refresh the managed block in `~/.gitconfig`.
 The Git config update backs up the file first and preserves settings outside its marked block.
 Then run `python3 ~/dotfiles/skills/sync/sync.py` to repoint harness skill links and `python3 ~/dotfiles/skills/sync/sync.py --audit` to verify them.
-Run `python3 ~/dotfiles/skills/hooks/register-gate.py --dry-run`, review the planned hook links, apply with `python3 ~/dotfiles/skills/hooks/register-gate.py`, then verify with `--check`.
+Run `python3 ~/dotfiles/harness/apply.py --dry-run claude.gate codex.gate opencode.gate omp.gate`, review the planned changes, apply without `--dry-run`, then verify with `--check`.
 On macOS, run `iterm2/install.sh --check` and `warp/install.sh --check` when Warp is installed; `bootstrap.sh --status` checks the WezTerm source links.
 If iTerm2 reports a stale installed daemon snapshot, inspect the settings diff and backups, then rerun `iterm2/install.sh` and check again.
 In WSL, run `bash ~/dotfiles/bootstrap-wsl.sh --status`, then verify a fresh login shell with `zsh -lic 'command -v zsh; git config --get-all include.path'`.

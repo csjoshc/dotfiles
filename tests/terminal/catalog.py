@@ -38,7 +38,7 @@ MACRO_SOURCES = ('wsl/tmux.conf', 'wsl/clone.sh', 'wsl/fanout.sh', 'wsl/program_
                  'wsl/opencode_session_owner.py', 'wsl/opencode_session_clone.py', 'wsl/opencode_session_fanout.py',
                  'wsl/project_label.py', 'wsl/toast.py', 'wsl/toast_policy.py', 'wsl/toast_agent.py')
 WEZTERM_SOURCES = ('wezterm/wezterm.lua', 'wezterm/wsl_bridge.py', 'wezterm/wsl.zsh', 'wezterm/lib/idle_windows.lua',
-                   'wezterm/agent-hooks.sh', 'wezterm/notify.sh', 'wezterm/notify.ps1',
+                   'harness/claude.py', 'wezterm/notify.sh', 'wezterm/notify.ps1',
                    'wezterm/lib/shortcuts.lua', 'wezterm/lib/look.lua', 'wezterm/lib/panes.lua',
                    'wezterm/lib/wsl.lua', 'wezterm/lib/broadcast.lua', 'wezterm/lib/agent_status.lua',
                    'wezterm/lib/export.lua', 'wezterm/lib/links.lua', 'wezterm/lib/mouse.lua',

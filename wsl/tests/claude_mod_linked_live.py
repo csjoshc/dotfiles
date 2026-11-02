@@ -19,10 +19,9 @@ class ClaudeLinkedMod(support.ClaudeApprovalInterrupt):
         shutil.copytree(terminal.ROOT / 'wsl/claude-status', source,
                         ignore=shutil.ignore_patterns('types', 'tsconfig.json', '__pycache__'))
         # Hook reconciliation reads both mergers from $REPO, including this private source.
-        (private_repo / 'lib').mkdir()
-        shutil.copy2(terminal.ROOT / 'lib/claude_hooks.py', private_repo / 'lib/claude_hooks.py')
-        for name in ('codex_hooks.py', 'codex_notify.py'):
-            shutil.copy2(terminal.ROOT / 'wsl' / name, private_repo / 'wsl' / name)
+        shutil.copytree(terminal.ROOT / 'harness', private_repo / 'harness',
+                        ignore=shutil.ignore_patterns('tests', '__pycache__'))
+        shutil.copy2(terminal.ROOT / 'wsl/codex_notify.py', private_repo / 'wsl/codex_notify.py')
         manifest = source / '.claude-plugin/plugin.json'
         data = json.loads(manifest.read_text())
         current_version = data['version']

@@ -1,0 +1,64 @@
+#!/usr/bin/env python3
+"""Apply or check the keys this repo owns in each agent harness's native config.
+
+Usage: apply.py [--check | --dry-run] [--profile mac|wsl] [--stamp S] [PART ...]
+A PART is a harness (claude, codex, opencode, omp) or one of its parts (claude.notify,
+claude.gate, claude.deny, codex.gate, codex.notify, opencode.permissions, opencode.gate,
+omp.gate). No PART means every part. A harness whose config directory is absent is skipped.
+Output is one line per part: ok, MISSING, DRIFT (check), changed, would (dry run), skip, conflict.
+Exit 1 on a conflict, or with --check on anything MISSING or DRIFT.
+"""
+from __future__ import annotations
+
+import argparse
+import platform
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import codex  # noqa: E402
+import omp  # noqa: E402
+import opencode  # noqa: E402
+from common import GATE, PROBLEMS, Context  # noqa: E402
+
+import claude  # noqa: E402
+
+HARNESSES = {"claude": claude, "codex": codex, "opencode": opencode, "omp": omp}
+
+
+def selected(names: list[str]) -> dict[str, set[str]]:
+    chosen: dict[str, set[str]] = {}
+    for name in names or list(HARNESSES):
+        harness, _, part = name.partition(".")
+        module = HARNESSES.get(harness)
+        if module is None or (part and part not in module.PARTS):
+            raise SystemExit(f"unknown part: {name}")
+        chosen.setdefault(harness, set()).update({part} if part else module.PARTS)
+    return chosen
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--check", action="store_true", help="report drift; write nothing")
+    mode.add_argument("--dry-run", action="store_true", help="report changes without writing")
+    parser.add_argument("--profile", choices=("mac", "wsl"),
+                        default="mac" if platform.system() == "Darwin" else "wsl")
+    parser.add_argument("--stamp", help="backup suffix (default: now)")
+    parser.add_argument("parts", nargs="*")
+    args = parser.parse_args(argv)
+    chosen = selected(args.parts)
+    if any("gate" in parts for parts in chosen.values()) and not GATE.is_file():
+        print(f"error: {GATE} is missing", file=sys.stderr)
+        return 2
+    ctx = Context.current(args.profile, args.dry_run, args.check, args.stamp)
+    results = [r for name, parts in chosen.items() for r in HARNESSES[name].run(ctx, parts)]
+    for result in results:
+        print(result.line())
+    if any(r.part.startswith("codex.") and r.action == "changed" for r in results):
+        print("next     run /hooks once in a Codex session; an untrusted hook is skipped silently")
+    return int(any(r.action in PROBLEMS for r in results))
+
+
+if __name__ == "__main__":
+    sys.exit(main())

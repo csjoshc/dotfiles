@@ -1,0 +1,39 @@
+{
+  "_readme": "Keys this repo owns in each agent harness's native config. harness/*.py apply and check them; wezterm/install.ps1 reads the windows notify entry. Everything else in those files is the user's.",
+  "claude": {
+    "notification_matcher": "^(permission_prompt|elicitation_dialog|elicitation_url_dialog|agent_needs_input)$",
+    "notify": {
+      "mac": {
+        "command": "~/.local/bin/wezterm-notify",
+        "events": {"Notification": "waiting", "StopFailure": "error", "Stop": "done"}
+      },
+      "wsl": {
+        "command": "~/.local/bin/bootstrap-notify",
+        "events": {
+          "UserPromptSubmit": "processing",
+          "PermissionRequest": "waiting",
+          "Notification": "waiting",
+          "Stop": "done",
+          "StopFailure": "waiting",
+          "PostToolBatch": "processing"
+        }
+      },
+      "windows": {
+        "command": "pwsh -NoProfile -ExecutionPolicy Bypass -File \"{checkout}\\wezterm\\notify.ps1\"",
+        "events": {"Notification": "waiting", "StopFailure": "error", "Stop": "done"}
+      }
+    },
+    "gate": {"matcher": "^(Bash|mcp__.*)$", "timeout": 5},
+    "deny": ["Read(~/.config/secrets/**)"]
+  },
+  "codex": {
+    "gate": {"matcher": "^(Bash|mcp__.*)$", "timeout": 5},
+    "notify_hooks": {
+      "wsl": {"UserPromptSubmit": 5, "Interrupt": 3, "Stop": 5, "PermissionRequest": 5}
+    },
+    "config_notify": {"mac": "~/.local/bin/wezterm-notify-codex"}
+  },
+  "opencode": {
+    "deny_read": ["~/.config/secrets/*"]
+  }
+}

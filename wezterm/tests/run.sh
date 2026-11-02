@@ -10,7 +10,6 @@
 #   palette_test.lua custom actions map to established shortcuts
 #   windows_test.lua the config loaded as Windows: shortcut parity, Ctrl mouse key, status files
 #   script_test.py   notify.sh against real panes in an isolated headless mux server
-#   hooks_test.sh    agent-hooks.sh against throwaway home directories
 #   codex_notify_test.sh  codex-notify.sh against a fake wezterm-notify and chained client
 #   wsl_bridge_test.py  wsl_bridge.py and wsl.zsh in an Ubuntu container (skipped without Docker)
 #   omp/e2e_test.py  production WezTerm config, zsh launcher and the live OMP profile contract
@@ -86,11 +85,6 @@ for _ in $(seq 1 50); do [[ -S $tmp/iso.sock ]] && break; sleep 0.1; done
 [[ -S $tmp/iso.sock ]] || { echo "mux server did not start:"; cat "$tmp/mux.log"; exit 1; }
 out=$(TEST_TMP=$tmp python3 -I "$here/script_test.py" 2>&1)
 echo "$out"
-grep -q " 0 failed" <<<"$out" || status=1
-
-echo "== agent hooks installer"
-out=$("$here/hooks_test.sh" 2>&1)
-echo "$out" | tail -4
 grep -q " 0 failed" <<<"$out" || status=1
 
 echo "== codex notify"

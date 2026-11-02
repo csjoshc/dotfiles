@@ -34,10 +34,11 @@ wsl_secrets_setup() (
 
 wsl_agent_hooks() {
   ((HOOKS)) || return 0
-  if ! python3 "$REPO/lib/claude_hooks.py" "$HOME/.claude/settings.json" "$HOME/.local/bin/bootstrap-notify" \
-    "$STAMP" "$DRY" UserPromptSubmit=processing PermissionRequest=waiting Notification=waiting \
-    Stop=done StopFailure=waiting PostToolBatch=processing
-  then wsl_layer_failure 'Claude hook merge failed; settings preserved'; return 1; fi
+  local args=(--profile wsl --stamp "$STAMP")
+  ((!DRY)) || args+=(--dry-run)
+  python3 "$REPO/harness/apply.py" "${args[@]}" claude.notify codex.notify || {
+    wsl_layer_failure 'agent hook merge failed; settings preserved'; return 1;
+  }
   if ((DRY)); then
     echo '[dry-run] install local Claude interruption-status mod when supported'
   else
@@ -45,10 +46,6 @@ wsl_agent_hooks() {
       wsl_layer_failure 'Claude interruption-status mod install failed'; return 1;
     }
   fi
-  python3 "$REPO/wsl/codex_hooks.py" "${CODEX_HOME:-$HOME/.codex}/hooks.json" \
-    "$REPO/wsl/codex_notify.py" "$STAMP" "$DRY" || {
-      wsl_layer_failure 'Codex hook merge failed'; return 1;
-    }
 }
 
 wsl_git_hooks() {

@@ -70,7 +70,7 @@ class PermissionTests(unittest.TestCase):
         self.assertEqual(data["mcp"], {"a": 1})
         self.assertIn(unrelated, data["permissions"])
         self.assertFalse(any(".skills/*" in rule.get("resource", "") for rule in data["permissions"]))
-        self.assertEqual(data["permissions"], [unrelated, *sync.OPENCODE_SKILLS_RULES])
+        self.assertEqual(data["permissions"], [unrelated, *sync.opencode_rules()])
         self.assertNotIn("~/.skills/**", data["permission"]["external_directory"])
         self.assertEqual(data["permission"]["external_directory"]["/other/**"], "allow")
         self.assertEqual(self.audit(), sync.Status.PERMISSION_OK)
@@ -103,7 +103,7 @@ class PermissionTests(unittest.TestCase):
         first = self.cfg.read_text()
         sync.repair_permissions(opencode(self.cfg), Quiet())
         self.assertEqual(self.cfg.read_text(), first)
-        self.assertEqual(len(json.loads(first)["permissions"]), len(sync.OPENCODE_SKILLS_RULES))
+        self.assertEqual(len(json.loads(first)["permissions"]), len(sync.opencode_rules()))
 
     def test_unmanaged_platform_is_reported_not_failed(self):
         cfg = sync.PlatformConfig(name="X", skills_symlink=Path("/x"), permission_type="unmanaged",
