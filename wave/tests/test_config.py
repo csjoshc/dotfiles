@@ -19,11 +19,12 @@ spec.loader.exec_module(config)
 class ConfigTests(unittest.TestCase):
     def test_preserves_unrelated_nested_keys_and_is_idempotent(self):
         with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
+            root = Path(directory) / "配置 with space"
+            root.mkdir()
             path = root / "connections.json"
             path.write_text(json.dumps({"other": {"cmd:env": {"KEEP": "yes"}},
                                         "wsl://Ubuntu-24.04": {"cmd:env": {"KEEP": "also"}}}))
-            desired = config.desired_config("Ubuntu-24.04", "/mnt/c/trial with space")
+            desired = config.desired_config("Ubuntu-24.04", "/mnt/c/trial β with space")
             plans = config.plan(root, desired)
             config.apply(plans)
             actual = json.loads(path.read_text())
@@ -31,7 +32,7 @@ class ConfigTests(unittest.TestCase):
             self.assertEqual(actual["wsl://Ubuntu-24.04"]["cmd:env"]["KEEP"], "also")
             self.assertEqual(actual["wsl://Ubuntu-24.04"]["conn:shellpath"], "/usr/bin/zsh")
             self.assertEqual(actual["wsl://Ubuntu-24.04"]["cmd:initscript.zsh"],
-                             "source '/mnt/c/trial with space/wave/wsl.zsh'")
+                             "source '/mnt/c/trial β with space/wave/wsl.zsh'")
             self.assertEqual(config.plan(root, desired), [])
 
     def test_conflicting_owned_values_require_explicit_replacement_and_backup(self):
