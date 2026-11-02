@@ -183,7 +183,7 @@ ssh_key_setup() {
 git_global_block() {
   local gh key=$HOME/.ssh/id_ed25519.pub url
   gh=$(type -ap gh | while IFS= read -r candidate; do
-    [[ $candidate -ef "$REPO/git/gh-guard.sh" || $candidate -ef "$HOME/bootstrap/git/gh-guard.sh" ]] && continue
+    [[ $candidate -ef "$REPO/git/gh-guard.sh" ]] && continue
     printf '%s\n' "$candidate"
     break
   done)
@@ -293,8 +293,8 @@ if (( WEZTERM )); then
 fi
 
 if ! omp_status >/dev/null; then
-  if (( DRY )); then echo "[dry-run] install OMP $OMP_VERSION to ~/.local/bin"
-  else curl -fsSL https://raw.githubusercontent.com/can1357/oh-my-pi/main/scripts/install.sh | bash -s -- --binary --ref "v$OMP_VERSION"
+  if (( DRY )); then echo "[dry-run] install the latest OMP to ~/.local/bin"
+  else curl -fsSL https://raw.githubusercontent.com/can1357/oh-my-pi/main/scripts/install.sh | bash -s -- --binary
   fi
 fi
 

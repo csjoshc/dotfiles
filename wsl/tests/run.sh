@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Offline contracts by default; --acceptance additionally builds against real tools.
-# --strict fails (instead of skipping) when node is missing; CI should pass it.
+# --strict fails (instead of skipping) when node is missing; CI passes it.
 set -euo pipefail
 REPO=$(cd "$(dirname "$0")/../.." && pwd)
 STRICT=0

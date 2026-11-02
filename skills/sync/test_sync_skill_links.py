@@ -27,6 +27,9 @@ def copied_sync(home):
     source = Path(__file__).parent
     for path in source.glob("*.py"):
         shutil.copy2(path, sync_dir / path.name)
+    # sync.py imports the harness owners from <repo>/harness, so the copy needs them too.
+    shutil.copytree(source.parents[1] / "harness", repo / "harness",
+                    ignore=shutil.ignore_patterns("tests", "__pycache__"), dirs_exist_ok=True)
     return sync_dir / "sync.py", skills
 
 

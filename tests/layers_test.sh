@@ -30,6 +30,8 @@ new_pack() { # new_pack <name>: a copy of the template under a lowercase folder 
   mkdir -p "$tmp/packs"; cp -R "$repo/work_template" "$tmp/packs/$1"; echo "$tmp/packs/$1"
 }
 pk=$(new_pack acme-pack)
+# Not in the template: an unchanged copy would make harness/ report a missing example profile.
+mkdir -p "$pk/harness" && echo '{"claude": ["~/.acme-claude"]}' >"$pk/harness/profiles.json"
 
 # 1. Dry run registers nothing and creates no links, but says what it would do.
 h=$(new_home)
@@ -47,6 +49,7 @@ check "registry entry points at the pack" "$([[ $h/.config/bootstrap/packs.d/50-
 check "shell fragment linked" "$([[ $h/.zshrc.d/50-acme-pack-example.zsh -ef $pk/shell/example.zsh ]]; echo $?)"
 check "secret names linked" "$([[ $h/.config/secrets/templates.d/50-acme-pack-work.env.example -ef $pk/secrets/work.env.example ]]; echo $?)"
 check "MCP drop-in linked" "$([[ $h/.secrets/mcp.d/50-acme-pack-mcp.example.json -ef $pk/mcp/mcp.example.json ]]; echo $?)"
+check "harness profiles drop-in linked" "$([[ $h/.config/bootstrap/harness.d/50-acme-pack-profiles.json -ef $pk/harness/profiles.json ]]; echo $?)"
 check "wezterm local.lua linked" "$([[ $h/.config/wezterm/local.lua -ef $pk/wezterm/local.lua ]]; echo $?)"
 check "gitconfig.local created" "$([[ -f $h/.gitconfig.local ]]; echo $?)"
 check "the identity example is inert" "$([[ -z $(HOME=$h git config --file "$h/.gitconfig.local" --get user.email) ]]; echo $?)"

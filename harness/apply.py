@@ -5,8 +5,9 @@ Usage: apply.py [--check | --dry-run] [--profile mac|wsl] [--stamp S] [PART ...]
 A PART is a harness (claude, codex, devin, opencode, omp) or one of its parts (claude.notify,
 claude.gate, claude.deny, claude.retired, codex.gate, codex.notify, codex.retired, devin.gate,
 devin.retired, opencode.permissions, opencode.gate, omp.gate, omp.defaults). No PART means every part.
-A harness whose config directory is absent is skipped; omp.defaults instead skips when omp is not
-installed, and seeds the default OMP profile before its first run.
+An installed agent gets its config directory (and any pack profile's) created first, so its keys,
+the merge gate above all, are in place before its first launch; an agent that is not installed is
+skipped. omp.defaults also skips when omp is not installed.
 Output is one line per part: ok, MISSING, DRIFT (check), changed, would (dry run), skip, note, conflict.
 Exit 1 on a conflict, or with --check on anything MISSING or DRIFT.
 """
@@ -22,7 +23,7 @@ import codex  # noqa: E402
 import devin  # noqa: E402
 import omp  # noqa: E402
 import opencode  # noqa: E402
-from common import GATE, PROBLEMS, Context  # noqa: E402
+from harnesslib import GATE, PROBLEMS, Context, ensure_roots  # noqa: E402
 
 import claude  # noqa: E402
 
@@ -55,7 +56,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"error: {GATE} is missing", file=sys.stderr)
         return 2
     ctx = Context.current(args.profile, args.dry_run, args.check, args.stamp)
-    results = [r for name, parts in chosen.items() for r in HARNESSES[name].run(ctx, parts)]
+    results = [r for name, parts in chosen.items() for r in ensure_roots(ctx, name) + HARNESSES[name].run(ctx, parts)]
     for result in results:
         print(result.line())
     if any(r.part.startswith("codex.") and r.action == "changed" for r in results):

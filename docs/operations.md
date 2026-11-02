@@ -341,4 +341,3 @@ Run `./bootstrap.sh --git-hooks` once per machine to enable its hooks; it only r
 ## Deliberately left out
 
 `BOM.md#deliberately-not-here` lists what this repo will not do.
-Planned additions, with the reasoning for each, are in [todo.md](todo.md).

@@ -13,7 +13,7 @@ CI covers `windows/tests` and `wsl/tests` only.
 
 Declare them in the Brewfile and let `brew upgrade` move them.
 A pin that needs a PR per bump is the wrong tool.
-OMP is the exception: it is not a cask and newer builds changed the profile format, so `bootstrap.sh` pins it.
+OMP is not pinned either (2026-11-02): the pin claimed newer builds changed the profile format, but 18.15.0 ran the gateway profile, model routing and merge gate unchanged. `bootstrap.sh` installs the latest when it is missing; `omp update` moves it.
 
 ## One-time setup gets no wrapper CLI or one-off knobs (2026-10-27)
 

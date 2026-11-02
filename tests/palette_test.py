@@ -1,37 +1,80 @@
-"""Every terminal, tmux and prompt colour comes from theme/palette.json.
+"""Every terminal, tmux and prompt colour comes from theme/palette.json, in the role its file declares.
 
 Each runtime file keeps its native format (Lua, TOML, JSON, iTerm2 plist keys, shell escapes), so the
 test normalizes what it finds to lowercase #rrggbb. A new colour goes into the palette first.
-The runtime scan checks membership in the palette union only, not which role a file uses; the
-agent-status test below pins the per-kind roles. RUNTIME is a hand-kept list: a new file with
-colours must be added (a glob would sweep in files that legitimately have none).
+Every tracked file is scanned except EXEMPT, so a new file with colours cannot slip past: it fails
+until ROLES says which palette roles it uses. A colour shared by two roles (red is also tab.error)
+passes when either is declared.
 """
 import json
 import re
+import subprocess
 import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 PALETTE = json.loads((ROOT / "theme/palette.json").read_text(encoding="utf-8"))
-MOCHA = set(PALETTE["catppuccin_mocha"].values())
 STATUS = PALETTE["agent_status"]
-ALLOWED = MOCHA | set(STATUS["tab"].values()) | set(STATUS["tint"].values())
-RUNTIME = (
-    "iterm2/lib/iterm_profile.py", "iterm2/lib/agent.py",
-    "wezterm/lib/look.lua", "wezterm/lib/agent_status.lua", "wezterm/lib/broadcast.lua",
-    "wezterm/lib/shortcuts.lua", "wezterm/notify.sh", "wezterm/wsl_bridge.py",
-    "warp/lib/warp_config.py", "windows/terminal.json",
-    "wsl/tmux.conf", "wsl/agent-summary.py", "zsh/starship.toml",
-)
+# hex -> every role name it fills: Catppuccin names, then tab.<kind> and tint.<kind>.
+HEX_ROLES: dict[str, set[str]] = {}
+for _name, _hex in PALETTE["catppuccin_mocha"].items():
+    HEX_ROLES.setdefault(_hex, set()).add(_name)
+for _group in ("tab", "tint"):
+    for _name, _hex in STATUS[_group].items():
+        HEX_ROLES.setdefault(_hex, set()).add(f"{_group}.{_name}")
+ANSI = {"base", "blue", "green", "pink", "red", "rosewater", "subtext0", "subtext1", "surface1", "surface2",
+        "teal", "text", "yellow"}
+TAB = {"tab.waiting", "tab.error", "tab.done"}
+TINT = {"tint.waiting", "tint.error", "tint.done"}
+ROLES = {
+    "iterm2/lib/iterm_profile.py": ANSI | {"sky"},
+    "iterm2/lib/agent.py": TAB | TINT,
+    "wezterm/lib/look.lua": {"blue", "crust", "mantle", "overlay0", "subtext0", "surface1", "surface2", "text"},
+    "wezterm/lib/agent_status.lua": TAB | {"crust", "overlay0"},
+    "wezterm/lib/broadcast.lua": {"crust", "red"},
+    "wezterm/lib/shortcuts.lua": {"overlay0", "text", "yellow"},
+    "wezterm/notify.sh": TAB | TINT,
+    "wezterm/wsl_bridge.py": TINT,
+    "warp/lib/warp_config.py": ANSI - {"base"} | {"mantle"},
+    "windows/terminal.json": ANSI | {"mantle", "overlay0", "overlay1"},
+    "wsl/tmux.conf": TAB | {"base", "blue", "crust", "mantle", "overlay1", "surface1", "surface2", "text"},
+    "wsl/agent-summary.py": TAB | {"tab.processing"},
+    "zsh/starship.toml": {"blue", "mauve", "overlay0", "red", "yellow"},
+}
+# Not terminal colours: the palette itself, tools that keep their own theme on purpose (AGENTS.md),
+# diagram render themes, and test fixtures, which may use any colour.
+EXEMPT = ("theme/palette.json", "claude/themes/", "obsidian/", "skills/diagram/palettes/")
+# Code and config that a terminal, tmux or prompt reads; prose and SVG docs show colours on purpose.
+CODE = (".py", ".lua", ".sh", ".zsh", ".conf", ".toml", ".json", ".yaml", ".yml", ".ps1", ".js", ".mjs", ".ts")
 HEX = re.compile(r"(?<![0-9A-Za-z])#([0-9A-Fa-f]{6})(?![0-9A-Za-z])")
 # iTerm2 profile colours are bare hex strings under "... Color" keys.
 ITERM = re.compile(r'Color": "([0-9A-Fa-f]{6})"')
 
 
+def is_test(path: str) -> bool:
+    name = path.rsplit("/", 1)[-1]
+    return "tests/" in path or name.startswith("test_") or "_test." in name
+
+
 def colours(path: str) -> set[str]:
     text = (ROOT / path).read_text(encoding="utf-8")
-    found = HEX.findall(text) + (ITERM.findall(text) if path.endswith("iterm_profile.py") else [])
-    return {"#" + h.lower() for h in found}
+    return {"#" + h.lower() for h in HEX.findall(text) + ITERM.findall(text)}
+
+
+def scanned() -> dict[str, set[str]]:
+    """Tracked code files with at least one colour, minus EXEMPT and tests. zsh/zshrc has no suffix."""
+    listed = subprocess.run(["git", "-C", str(ROOT), "ls-files"], capture_output=True, text=True, check=True)
+    found = {}
+    for path in listed.stdout.splitlines():
+        if path.startswith(EXEMPT) or is_test(path) or not (path.endswith(CODE) or path.startswith("zsh/")):
+            continue
+        try:
+            hexes = colours(path)
+        except (UnicodeDecodeError, IsADirectoryError, FileNotFoundError):
+            continue  # binary files, submodule paths and files deleted in the working tree
+        if hexes:
+            found[path] = hexes
+    return found
 
 
 def read(path: str) -> str:
@@ -47,12 +90,25 @@ def kind_colours(text: str, anchor: str) -> dict[str, str]:
 
 
 class PaletteTests(unittest.TestCase):
-    def test_every_runtime_colour_is_in_the_palette(self):
-        for path in RUNTIME:
+    def test_every_file_with_colours_declares_its_roles(self):
+        self.assertEqual(set(scanned()), set(ROLES), "add new colour files to ROLES, or drop stale entries")
+
+    def test_every_colour_is_in_the_palette_in_a_declared_role(self):
+        for path, hexes in scanned().items():
             with self.subTest(path=path):
-                found = colours(path)
-                self.assertTrue(found, f"{path} has no colours; drop it from RUNTIME")
-                self.assertEqual(found - ALLOWED, set(), f"{path} uses colours outside theme/palette.json")
+                self.assertEqual({h for h in hexes if h not in HEX_ROLES}, set(),
+                                 f"{path} uses colours outside theme/palette.json")
+                declared = ROLES.get(path, set())
+                wrong = {h: sorted(HEX_ROLES[h]) for h in hexes if h in HEX_ROLES and not HEX_ROLES[h] & declared}
+                self.assertEqual(wrong, {}, f"{path} uses a palette colour in a role ROLES does not declare")
+                used = set().union(*(HEX_ROLES.get(h, set()) for h in hexes))
+                self.assertEqual(declared - used, set(), f"{path} no longer uses these ROLES entries")
+
+    def test_role_names_exist_in_the_palette(self):
+        known = set().union(*HEX_ROLES.values())
+        for path, roles in ROLES.items():
+            with self.subTest(path=path):
+                self.assertEqual(roles - known, set())
 
     def test_scan_catches_every_native_format(self):
         self.assertIn("#1e1e2e", colours("iterm2/lib/iterm_profile.py"))

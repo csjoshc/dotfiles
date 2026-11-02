@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import os
 import shlex
+import shutil
 import tempfile
 import time
 from dataclasses import dataclass
@@ -57,6 +58,54 @@ class Context:
 
     def expand(self, path: str) -> str:
         return str(self.home / path[2:]) if path.startswith("~/") else path
+
+
+def pack_profiles(ctx: Context, harness: str) -> tuple[list[Path], list[Result]]:
+    """Extra profile roots packs declare for one harness, and a conflict per unreadable drop-in.
+
+    A pack ships harness/profiles.json, e.g. {"claude": ["~/.g-claude"]}; lib/packs.sh links it
+    into ~/.config/bootstrap/harness.d. The pack owns those profiles; this repo only adds its keys.
+    """
+    roots: list[Path] = []
+    problems: list[Result] = []
+    for path in sorted((ctx.home / ".config/bootstrap/harness.d").glob("*.json")):
+        try:
+            listed = json.loads(path.read_text(encoding="utf-8")).get(harness, [])
+            if not isinstance(listed, list) or not all(isinstance(d, str) and d for d in listed):
+                raise ValueError(f"{harness} is not a list of paths")
+        except (OSError, ValueError, AttributeError) as exc:
+            problems.append(Result(f"{harness}.profiles", "conflict", f"{path}: {exc}; its profiles skipped"))
+            continue
+        roots += [Path(ctx.expand(d)) for d in listed]
+    return roots, problems
+
+
+def installed(ctx: Context, harness: str) -> bool:
+    """The agent's CLI is on PATH or in a per-user install dir its own installer uses."""
+    extra = [ctx.home / ".local/bin", ctx.home / ".opencode/bin"]
+    return shutil.which(harness, path=os.pathsep.join([os.environ.get("PATH", ""), *map(str, extra)])) is not None
+
+
+def ensure_roots(ctx: Context, harness: str) -> list[Result]:
+    """Create the missing config roots of an installed agent, default and pack profiles alike.
+
+    Every owner skips a root that does not exist, and the agent only makes it on first launch, so
+    without this the merge gate would arrive one bootstrap run after the agent had already been used.
+    """
+    if not installed(ctx, harness):
+        return []
+    results = []
+    for root in dict.fromkeys([ctx.root(harness), *pack_profiles(ctx, harness)[0]]):
+        if root.is_dir():
+            continue
+        if ctx.check:
+            results.append(Result(f"{harness}.root", "MISSING", f"{root} (agent installed; its keys are not set)"))
+        elif ctx.dry:
+            results.append(Result(f"{harness}.root", "would", f"create {root}"))
+        else:
+            root.mkdir(parents=True)
+            results.append(Result(f"{harness}.root", "changed", f"created {root} (agent installed)"))
+    return results
 
 
 def command(*words: str) -> str:

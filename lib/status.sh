@@ -1,5 +1,5 @@
 # shellcheck shell=bash
-# Pins and shared predicates (OMP_VERSION, MACOS_DEFAULTS, login_home) plus the read-only drift
+# Shared predicates (MACOS_DEFAULTS, login_home) plus the read-only drift
 # checks for bootstrap.sh --status. Each *_status prints only problem lines and returns 1 on drift.
 # Needs REPO and BASE_LINKS, and abs_src (bootstrap.sh) and link_target_matches.
 
@@ -76,13 +76,11 @@ wezterm_build_status() {
   return 1
 }
 
-# OMP is pinned: newer builds changed the profile format. Not a cask, so brew bundle cannot do it.
-OMP_VERSION=18.12.2
+# OMP is not a cask, so brew bundle cannot install it. Any version counts: `omp update` moves it,
+# as /update does for the other agents, and the live tests are what catch a breaking release.
 omp_status() {
-  local have
-  have=$(PATH="$HOME/.local/bin:$PATH" omp --version 2>/dev/null | head -1) || true
-  [[ $have == "omp/$OMP_VERSION" ]] && return 0
-  echo "DRIFT    omp is ${have:-missing}, want omp/$OMP_VERSION (rerun ./bootstrap.sh)"
+  PATH="$HOME/.local/bin:$PATH" omp --version >/dev/null 2>&1 && return 0
+  echo "DRIFT    omp is missing (rerun ./bootstrap.sh)"
   return 1
 }
 

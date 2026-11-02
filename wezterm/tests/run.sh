@@ -108,7 +108,7 @@ fi
 echo "== OMP production config and zsh launch"
 out=$(python3 -B -I "$here/../omp/e2e_test.py" 2>&1) || status=1
 echo "$out"
-grep -q "OMP E2E TEST: production Zsh runs omp/18.12.2" <<<"$out" || status=1
+grep -q "OMP E2E TEST: production Zsh runs omp/" <<<"$out" || status=1
 
 echo "== opencode plugin"
 out=$(node "$here/../opencode/test.mjs" 2>&1)

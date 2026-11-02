@@ -1,4 +1,7 @@
-"""OMP: the merge-gate extension link and the config defaults this repo owns per profile."""
+"""OMP: the merge-gate extension link in every profile, and config defaults in the default one.
+
+Pack profiles get the gate only: their config (provider, model, effort) belongs to the pack.
+"""
 from __future__ import annotations
 
 import json
@@ -9,17 +12,20 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
-from common import ADAPTERS, MANAGED, Context, Result, link
+from harnesslib import ADAPTERS, MANAGED, Context, Result, link, pack_profiles
 
 DEFAULTS: dict[str, Any] = MANAGED["omp"]["defaults"]
 KEY = re.compile(r"""(["']?)([^"':#{}\[\]]+?)\1\s*:(?:\s|$)""")
 
 
 def run(ctx: Context, parts: set[str]) -> list[Result]:
-    results = []
+    results: list[Result] = []
     root = ctx.root("omp")
     if "gate" in parts:
-        results.append(link(ctx, "omp.gate", ADAPTERS / "omp" / "merge-gate.ts", root / "extensions" / "merge-gate.ts", root))
+        extra, results = pack_profiles(ctx, "omp")
+        for profile_root in dict.fromkeys([root, *extra]):
+            results.append(link(ctx, "omp.gate", ADAPTERS / "omp" / "merge-gate.ts",
+                                profile_root / "extensions" / "merge-gate.ts", profile_root))
     if "defaults" in parts:
         results += defaults(ctx, root)
     return results
@@ -67,12 +73,8 @@ def defaults(ctx: Context, root: Path) -> list[Result]:
     exe = binary(ctx)
     if exe is None:
         return [Result("omp.defaults", "skip", "omp is not installed")]
-    # The default profile is seeded even before omp first runs; a wrapper profile only once it exists.
-    results = [profile(ctx, exe, root)]
-    for extra in (Path(ctx.expand(d)) for d in MANAGED["omp"]["profiles"]):
-        if extra != root:
-            results.append(profile(ctx, exe, extra) if extra.is_dir() else Result("omp.defaults", "skip", f"{extra} does not exist"))
-    return results
+    # Seeded even before omp first runs.
+    return [profile(ctx, exe, root)]
 
 
 def profile(ctx: Context, exe: str, root: Path) -> Result:

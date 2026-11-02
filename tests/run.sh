@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Entry point for every test in this repo. Five suites, in order:
+# Entry point for every test in this repo. Six suites, in order:
 #   bootstrap  the *_test.sh files here: bootstrap.sh, lib/ and the shared config, against throwaway
 #              homes. No terminal emulator involved; they only need bash, git, python3 and jq, so
 #              they run the same from any shell or terminal.
@@ -9,8 +9,9 @@
 #   wezterm    wezterm/tests/run.sh: the Lua config, notify.sh in a private mux, the OMP and opencode
 #              checks. Needs the WezTerm app; skipped with a note when it is not installed.
 #   wsl        wsl/tests/run.sh: the Ubuntu runtime (zshrc, tmux macros, agent hooks, packages).
+#   skills     every tracked skills/**/test_*.py (merge gate, sync, tdd, reviews) under pytest via uv.
 # windows/tests needs PowerShell and runs from Windows by hand.
-# Usage: tests/run.sh [--strict] [--bootstrap | --iterm2 | --warp | --wezterm | --wsl]
+# Usage: tests/run.sh [--strict] [--bootstrap | --iterm2 | --warp | --wezterm | --wsl | --skills]
 # Each suite ends with one line: `pass <suite>`, `fail <suite>` or `skip <suite>: <why>`. A skip is
 # `unsupported` (this OS cannot run it) or `missing: <prerequisite>`; --strict fails on `missing`
 # so CI cannot go green by not running. Each *_test.sh also runs alone.
@@ -21,9 +22,9 @@
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(dirname "$here")
-suites=(bootstrap iterm2 warp wezterm wsl)
+suites=(bootstrap iterm2 warp wezterm wsl skills)
 strict=0
-usage() { echo "usage: tests/run.sh [--strict] [--bootstrap | --iterm2 | --warp | --wezterm | --wsl]" >&2; exit 2; }
+usage() { echo "usage: tests/run.sh [--strict] [--bootstrap | --iterm2 | --warp | --wezterm | --wsl | --skills]" >&2; exit 2; }
 for arg in "$@"; do
   case $arg in
     --strict) strict=1 ;;
@@ -32,6 +33,7 @@ for arg in "$@"; do
     --warp) suites=(warp) ;;
     --wezterm) suites=(wezterm) ;;
     --wsl) suites=(wsl) ;;
+    --skills) suites=(skills) ;;
     *) usage ;;
   esac
 done
@@ -127,6 +129,21 @@ run_wsl() {
   fi
   local flag=(); [[ $strict -eq 1 ]] && flag=(--strict)
   "$repo/wsl/tests/run.sh" "${flag[@]}" || status=1
+}
+
+run_skills() {
+  if ! command -v uv >/dev/null; then
+    report skills skip "missing: uv (Brewfile)"
+    return
+  fi
+  local out tests
+  # Tracked files only: packs link their own skills into skills/, and those are not ours to run.
+  tests=$(git -C "$repo" ls-files 'skills/**/test_*.py')
+  # importlib mode: two test files share the basename test_merge_gate.py.
+  # shellcheck disable=SC2086 # one path per word; tracked paths have no spaces
+  out=$(cd "$repo" && uv run -q --no-project --with pytest -- python -B -m pytest -q -p no:cacheprovider \
+    --import-mode=importlib $tests 2>&1) || status=1
+  echo "$out" | tail -3
 }
 
 for s in "${suites[@]}"; do
