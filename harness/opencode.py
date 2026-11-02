@@ -46,8 +46,8 @@ def run(ctx: Context, parts: set[str]) -> list[Result]:
     results = []
     if "permissions" in parts:
         wanted = skills_rules() + deny_rules(ctx)
-        results.append(merge_json(ctx, "opencode.permissions", root / "opencode.json",
-                                  lambda d: merge_permissions(d, wanted, ctx.home)))
+        results += merge_json(ctx, root / "opencode.json",
+                              [("opencode.permissions", lambda d: merge_permissions(d, wanted, ctx.home))])
     if "gate" in parts:
         results.append(link(ctx, "opencode.gate", ADAPTERS / "opencode" / "merge-gate.ts",
                             root / "plugins" / "merge-gate.ts", root))

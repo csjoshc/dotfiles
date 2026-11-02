@@ -23,7 +23,7 @@ PROBLEMS = {"MISSING", "DRIFT", "conflict"}
 @dataclass
 class Result:
     part: str
-    action: str  # ok | MISSING | DRIFT | changed | would | skip | conflict
+    action: str  # ok | MISSING | DRIFT | changed | would | skip | note | conflict
     detail: str
 
     def line(self) -> str:
@@ -111,24 +111,31 @@ def save(path: Path, data: dict[str, Any], before: bytes | None, stamp: str) -> 
             os.unlink(temporary)
 
 
-def merge_json(ctx: Context, part: str, path: Path, mutate) -> Result:
-    """Apply or check one owned part of a JSON file. mutate(data) returns a drift label or None."""
+def merge_json(ctx: Context, path: Path, parts: list[tuple[str, Any]]) -> list[Result]:
+    """Apply or check owned parts of one JSON file with one read and at most one write.
+
+    Each part is (name, mutate); mutate(data) edits data in place and returns MISSING, DRIFT or None.
+    """
     if not path.parent.is_dir():
-        return Result(part, "skip", f"{path.parent} does not exist")
+        return [Result(name, "skip", f"{path.parent} does not exist") for name, _ in parts]
     try:
         data, before = load(path)
-        label = mutate(data)
-        if label is None:
-            return Result(part, "ok", str(path))
-        if ctx.check:
-            return Result(part, label, f"{path} ({'not set' if label == 'MISSING' else 'differs'})")
-        if ctx.dry:
-            return Result(part, "would", f"update {path}")
-        path.parent.mkdir(parents=True, exist_ok=True)
-        save(path, data, before, ctx.stamp)
+        labels = [(name, mutate(data)) for name, mutate in parts]
     except Conflict as exc:
-        return Result(part, "conflict", str(exc))
-    return Result(part, "changed", f"updated {path} (backup: {path.name}.pre-bootstrap.{ctx.stamp})")
+        return [Result(name, "conflict", str(exc)) for name, _ in parts]
+    changed = [name for name, label in labels if label]
+    if ctx.check or not changed:
+        return [Result(name, label or "ok", f"{path} ({'not set' if label == 'MISSING' else 'differs'})"
+                       if label else str(path)) for name, label in labels]
+    if not ctx.dry:
+        try:
+            save(path, data, before, ctx.stamp)
+        except Conflict as exc:
+            return [Result(name, "conflict", str(exc)) for name, _ in parts]
+    done = "would" if ctx.dry else "changed"
+    note = f"update {path}" if ctx.dry else f"updated {path}" + (
+        f" (backup: {path.name}.pre-bootstrap.{ctx.stamp})" if before is not None else "")
+    return [Result(name, done if label else "ok", note if label else str(path)) for name, label in labels]
 
 
 def link(ctx: Context, part: str, target: Path, dest: Path, root: Path) -> Result:

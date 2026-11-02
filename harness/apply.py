@@ -5,7 +5,7 @@ Usage: apply.py [--check | --dry-run] [--profile mac|wsl] [--stamp S] [PART ...]
 A PART is a harness (claude, codex, opencode, omp) or one of its parts (claude.notify,
 claude.gate, claude.deny, codex.gate, codex.notify, opencode.permissions, opencode.gate,
 omp.gate). No PART means every part. A harness whose config directory is absent is skipped.
-Output is one line per part: ok, MISSING, DRIFT (check), changed, would (dry run), skip, conflict.
+Output is one line per part: ok, MISSING, DRIFT (check), changed, would (dry run), skip, note, conflict.
 Exit 1 on a conflict, or with --check on anything MISSING or DRIFT.
 """
 from __future__ import annotations

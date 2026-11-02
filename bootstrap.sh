@@ -5,7 +5,7 @@
 #   3 packs   install every registered pack, in NN order                     (private repos)
 #   4 sync    skill links and MCP definitions; native bindings are agent-reconciled
 # Usage: ./bootstrap.sh [--dry-run] [--add-pack <dir> [--order NN]]
-#          [--agent-hooks] [--git-hooks] [--no-sync] [--wezterm]
+#          [--git-hooks] [--no-sync] [--wezterm]
 #        ./bootstrap.sh --secrets | --status | --fix-links | --remove-pack <name>
 #          | --add-vault <dir> [--update] | --capture-vault <dir> | --remove-vault <dir>
 #          (these run alone and exit)
@@ -17,8 +17,6 @@
 #   --capture-vault copy vault changes back into obsidian/; review the diff before committing.
 #   --remove-vault unregister a vault; its files are left alone.
 #   --no-sync      skip phase 4.
-#   --agent-hooks  also wire wezterm-notify into Claude Code's hooks (harness/apply.py claude.notify,
-#                  keeping a backup); needed for the agent status colors and notifications.
 #   --wezterm      also install WezTerm nightly (iTerm2 is the default terminal).
 #   --git-hooks    run `pre-commit install` in this repo, so the gitleaks hook runs on
 #                  commit (writes .git/hooks/pre-commit; opt-in, like the other hooks).
@@ -28,15 +26,14 @@
 #   --fix-links    repair base links, migrate the legacy gh guard and managed git config; real
 #                  files and foreign links are reported, never moved aside or replaced
 #                  (the full run owns backing those up, and --status names them first).
-#   --status       show base link health, WezTerm config shadows and build, Brewfile commands
-#                  shadowed by another install on PATH, uncommitted edits, the layers and the
-#                  registered packs; exits 1 if a base link, the WezTerm config or build, or a
-#                  brew command is off.
+#   --status       read-only drift report: base links, WezTerm config shadows and build, Brewfile
+#                  commands shadowed on PATH, uncommitted edits, packs and vaults, then one line per
+#                  component check (iTerm2, Warp, OMP pin, macOS defaults, skill links, agent
+#                  harness configs); exits 1 if anything is MISSING or DRIFT.
 # Existing files are moved aside (*.pre-bootstrap.<timestamp>), never deleted.
 set -euo pipefail
 
 DRY=0
-HOOKS=0
 SECRETS=0
 GITHOOKS=0
 WEZTERM=0
@@ -51,11 +48,10 @@ ADD_VAULT=""
 CAPTURE_VAULT=""
 REMOVE_VAULT=""
 UPDATE=0
-usage="use --dry-run, --add-pack <dir> [--order NN], --remove-pack <name>, --add-vault <dir> [--update], --capture-vault <dir>, --remove-vault <dir>, --status, --fix-links, --secrets, --no-sync, --agent-hooks, --wezterm and/or --git-hooks"
+usage="use --dry-run, --add-pack <dir> [--order NN], --remove-pack <name>, --add-vault <dir> [--update], --capture-vault <dir>, --remove-vault <dir>, --status, --fix-links, --secrets, --no-sync, --wezterm and/or --git-hooks"
 while (( $# )); do
   case $1 in
     --dry-run) DRY=1 ;;
-    --agent-hooks) HOOKS=1 ;;
     --wezterm) WEZTERM=1 ;;
     --secrets) SECRETS=1 ;;
     --git-hooks) GITHOOKS=1 ;;
@@ -82,7 +78,7 @@ vault_actions=0
 (( vault_actions <= 1 )) || { echo "choose one vault action"; exit 2; }
 if (( vault_actions )); then
   [[ -z $ADD_PACK && -z $REMOVE_PACK && -z $ADD_ORDER && $SYNC -eq 1 ]] &&
-    (( ! STATUS && ! FIXLINKS && ! SECRETS && ! HOOKS && ! GITHOOKS && ! WEZTERM )) || {
+    (( ! STATUS && ! FIXLINKS && ! SECRETS && ! GITHOOKS && ! WEZTERM )) || {
     echo "vault actions run alone (with --dry-run and optional --update)"; exit 2;
   }
 fi
@@ -198,6 +194,59 @@ wezterm_build_status() {
   return 1
 }
 
+# OMP is pinned: newer builds changed the profile format. Not a cask, so brew bundle cannot do it.
+OMP_VERSION=18.12.2
+omp_status() {
+  local have
+  have=$(PATH="$HOME/.local/bin:$PATH" omp --version 2>/dev/null | head -1) || true
+  [[ $have == "omp/$OMP_VERSION" ]] && return 0
+  echo "DRIFT    omp is ${have:-missing}, want omp/$OMP_VERSION (rerun ./bootstrap.sh)"
+  return 1
+}
+
+# Smart quotes and auto-capitalization mangle pasted code; press-and-hold swallows held j/k in vim.
+MACOS_DEFAULTS=(ApplePressAndHoldEnabled NSAutomaticQuoteSubstitutionEnabled NSAutomaticDashSubstitutionEnabled
+  NSAutomaticPeriodSubstitutionEnabled NSAutomaticCapitalizationEnabled NSAutomaticSpellingCorrectionEnabled)
+# Only the login home, so the tests' throwaway HOME never reads or writes the real global domain.
+login_home() { [[ $HOME == "$(dscl . -read "/Users/$USER" NFSHomeDirectory 2>/dev/null | awk '{print $2}')" ]]; }
+macos_defaults_status() {
+  local key bad=0
+  for key in "${MACOS_DEFAULTS[@]}"; do
+    [[ $(defaults read -g "$key" 2>/dev/null) == 0 ]] && continue
+    echo "DRIFT    defaults -g $key is not false"
+    bad=1
+  done
+  return "$bad"
+}
+
+# One summary line per component check, with the check's own problem lines under it.
+# A component that is not installed is skipped, not failed.
+APPS_DIR=${BOOTSTRAP_APPS_DIR:-/Applications}
+status_component() { # status_component <name> <command...>
+  local name=$1 out rc=0 shown
+  shift
+  out=$("$@" 2>&1) || rc=$?
+  if (( rc == 0 )); then echo "ok       $name"; return 0; fi
+  shown="$*"
+  echo "DRIFT    $name (check: ${shown//$REPO\//})"
+  # Only problem lines: each checker marks them with a leading word, sync.py with a cross mark.
+  grep -E '^(FAIL|WARN|ERROR|DRIFT|MISSING|BROKEN|WRONG|conflict)[[:space:]]|❌' <<<"$out" | head -15 | sed 's/^/         /'
+  return 1
+}
+components_status() {
+  local rc=0
+  if [[ -d $APPS_DIR/iTerm.app ]]; then status_component iterm2 "$REPO/iterm2/install.sh" --check || rc=1
+  else echo "skip     iterm2 (not installed)"; fi
+  if [[ -d $APPS_DIR/Warp.app ]]; then status_component warp "$REPO/warp/install.sh" --check || rc=1
+  else echo "skip     warp (not installed)"; fi
+  status_component omp omp_status || rc=1
+  if login_home; then status_component "macos defaults" macos_defaults_status || rc=1
+  else echo "skip     macos defaults (not the login home)"; fi
+  status_component skills python3 "$REPO/skills/sync/sync.py" --audit --quiet || rc=1
+  status_component "agent harnesses" python3 "$REPO/harness/apply.py" --check --profile mac || rc=1
+  return "$rc"
+}
+
 # Repairs missing base links and links into the retired ~/bootstrap checkout. A real file or a
 # foreign link at a destination is reported and left alone. Every base link ok counts toward success.
 fix_links() {
@@ -226,6 +275,31 @@ migrate_legacy_gh_guard() {
   if [[ -L $dst && $dst -ef $HOME/bootstrap/git/gh-guard.sh ]]; then
     link_to "$src" "$dst" backup
   fi
+}
+
+# git_global_block turns on SSH commit signing only when this key exists, so a new Mac without one
+# would silently make unsigned commits. Generating it prompts for a passphrase; only the login home,
+# so tests never block on it. Uploading stays manual: the right gh account depends on GH_CONFIG_DIR.
+ssh_key_setup() {
+  local key=$HOME/.ssh/id_ed25519 email signers=$HOME/.ssh/allowed_signers line
+  login_home || return 0
+  email=$(git config --file "$HOME/.gitconfig.local" --get user.email 2>/dev/null) || true
+  if [[ ! -f $key ]]; then
+    if [[ -z $email ]]; then echo "ssh: no $key and no email in ~/.gitconfig.local yet; set it, then re-run"; return 0; fi
+    if (( DRY )); then echo "[dry-run] ssh-keygen -t ed25519 -C $email -f $key"; return 0; fi
+    [[ -t 0 ]] || { echo "ssh: no $key; re-run from a terminal to create it (it asks for a passphrase)"; return 0; }
+    echo "ssh: creating $key for $email (choose a passphrase; the keychain remembers it)"
+    mkdir -p "$HOME/.ssh" && chmod 700 "$HOME/.ssh"
+    ssh-keygen -t ed25519 -C "$email" -f "$key" || { echo "ssh: ssh-keygen failed"; INCOMPLETE=1; return 0; }
+    ssh-add --apple-use-keychain "$key" || echo "ssh: add it to the agent later: ssh-add --apple-use-keychain $key"
+    echo "ssh: upload it for each gh account: gh ssh-key add $key.pub --type authentication; gh ssh-key add $key.pub --type signing"
+  fi
+  [[ -n $email && -f $key.pub ]] || return 0
+  line="$email $(cut -d' ' -f1,2 "$key.pub")"
+  # Any line naming this public key already lets git verify it, whatever else that line says.
+  grep -qF "$(cut -d' ' -f2 "$key.pub")" "$signers" 2>/dev/null && return 0
+  echo "append   $signers (signing key for $email)"
+  (( DRY )) || printf '%s\n' "$line" >>"$signers"
 }
 
 # ~/.gitconfig stays a real local file; only its managed block is regenerated and backed up.
@@ -289,6 +363,7 @@ if (( STATUS )); then
   printf '%s\n' "$vault_status"
   if [[ $vault_status =~ (^|$'\n')DRIFT[[:space:]] ||
         $vault_status =~ missing=[1-9] || $vault_status =~ [[:space:]]MISSING[[:space:]] ]]; then rc=1; fi
+  components_status || rc=1
   secrets_hint
   exit $rc
 fi
@@ -313,9 +388,23 @@ fi
 
 [[ "$(uname -s)" == "Darwin" ]] || { echo "macOS only (Windows is not covered yet)"; exit 1; }
 
+# A brand new Mac has no Homebrew. Its official installer asks for the admin password and installs
+# the Command Line Tools it needs, so it runs in the foreground; anything else waits for a rerun.
 if ! command -v brew >/dev/null; then
-  echo "Homebrew missing; install it from https://brew.sh, then re-run."
-  exit 1
+  if (( DRY )); then
+    echo "[dry-run] install Homebrew from https://brew.sh (asks for the admin password)"
+  elif [[ -t 0 ]]; then
+    echo "Homebrew missing; running its installer from https://brew.sh"
+    /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)" \
+      || { echo "Homebrew install failed; fix the message above, then re-run."; exit 1; }
+    for prefix in /opt/homebrew /usr/local; do
+      [[ -x $prefix/bin/brew ]] && { eval "$("$prefix/bin/brew" shellenv)"; break; }
+    done
+    command -v brew >/dev/null || { echo "Homebrew installed but not found; open a new shell, then re-run."; exit 1; }
+  else
+    echo "Homebrew missing; run ./bootstrap.sh from a terminal so its installer can ask for the password."
+    exit 1
+  fi
 fi
 
 # A cask for an app installed by hand (iTerm2, VS Code) makes bundle exit non-zero; the rest still installs.
@@ -328,10 +417,9 @@ if (( WEZTERM )); then
   if [[ -d /Applications/WezTerm.app ]]; then echo "ok       WezTerm installed"; else run brew install --cask wezterm@nightly; fi
 fi
 
-# OMP is pinned: newer builds changed the profile format. Not a cask, so brew bundle cannot do it.
-if [[ $(PATH="$HOME/.local/bin:$PATH" omp --version 2>/dev/null | head -1) != 'omp/18.12.2' ]]; then
-  if (( DRY )); then echo "[dry-run] install OMP 18.12.2 to ~/.local/bin"
-  else curl -fsSL https://raw.githubusercontent.com/can1357/oh-my-pi/main/scripts/install.sh | bash -s -- --binary --ref v18.12.2
+if ! omp_status >/dev/null; then
+  if (( DRY )); then echo "[dry-run] install OMP $OMP_VERSION to ~/.local/bin"
+  else curl -fsSL https://raw.githubusercontent.com/can1357/oh-my-pi/main/scripts/install.sh | bash -s -- --binary --ref "v$OMP_VERSION"
   fi
 fi
 
@@ -341,18 +429,14 @@ if [[ -d /Applications/Warp.app ]]; then
   if (( DRY )); then "$REPO/warp/install.sh" --dry-run; else "$REPO/warp/install.sh"; fi
 fi
 
-# Smart quotes and auto-capitalization mangle pasted code; press-and-hold swallows held j/k in vim.
-# Only on the login home, so the tests' throwaway HOME never writes the real global domain.
-if [[ $HOME == "$(dscl . -read "/Users/$USER" NFSHomeDirectory 2>/dev/null | awk '{print $2}')" ]]; then
-  for key in ApplePressAndHoldEnabled NSAutomaticQuoteSubstitutionEnabled NSAutomaticDashSubstitutionEnabled \
-             NSAutomaticPeriodSubstitutionEnabled NSAutomaticCapitalizationEnabled NSAutomaticSpellingCorrectionEnabled; do
-    run defaults write -g "$key" -bool false
-  done
+if login_home; then
+  for key in "${MACOS_DEFAULTS[@]}"; do run defaults write -g "$key" -bool false; done
 fi
 
 # Only when WezTerm is opted in: the tab bar layout depends on this build (see wezterm_build_status).
 (( WEZTERM )) && { wezterm_build_status || true; }
 
+ssh_key_setup
 migrate_legacy_gh_guard
 git_global_setup
 # Without the local file commits have no author; the tracked config holds no identity.
@@ -376,13 +460,11 @@ fi
 
 run mkdir -p "$HOME/.zshrc.d"
 
-# harness/ owns the keys this repo sets in agent configs. The secret-store read deny is always on;
-# the notify hooks stay opt-in (--agent-hooks) because they change what every session runs.
-harness_parts=(claude.deny)
-(( HOOKS )) && harness_parts+=(claude.notify)
+# harness/ owns the keys this repo sets in agent configs (harness/managed.json): notify hooks, the
+# merge gate and the secret-store read deny. Each change backs the file up; the rest is the user's.
 harness_args=(--profile mac --stamp "$STAMP")
 (( DRY )) && harness_args+=(--dry-run)
-python3 "$REPO/harness/apply.py" "${harness_args[@]}" "${harness_parts[@]}" || INCOMPLETE=1
+python3 "$REPO/harness/apply.py" "${harness_args[@]}" || INCOMPLETE=1
 
 # Optional: turn on the gitleaks pre-commit hook in this repo. Opt-in because it writes
 # into each repo's .git/hooks; pre-commit install is safe to repeat.
@@ -455,5 +537,4 @@ fi
 echo "Layers and packs: ./bootstrap.sh --status"
 secrets_hint
 [[ -x $REPO/.git/hooks/pre-commit ]] || (( GITHOOKS )) || echo "The gitleaks pre-commit hook is not enabled in this repo: ./bootstrap.sh --git-hooks"
-(( HOOKS )) || echo "Agent status (tab colors, notifications) needs Claude Code hooks: ./bootstrap.sh --agent-hooks"
 exit "$INCOMPLETE"

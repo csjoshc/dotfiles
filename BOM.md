@@ -5,9 +5,17 @@ An agent reads this on a new machine or when asked what drifted, checks each lin
 Mac unless a line says Windows.
 "Why" notes are the only prose; everything else is a fact to check.
 
+## Drift
+
+`./bootstrap.sh --status` is the one read-only report for this machine.
+It checks base links, WezTerm shadows and build, Brewfile shadows, packs and vaults, then one `ok`, `skip` or `DRIFT` line per component: iTerm2 and Warp (`install.sh --check`), the OMP pin, the macOS defaults below, skill links (`skills/sync/sync.py --audit`) and agent harness configs (`harness/apply.py --check`).
+It exits 1 on any drift; rerunning `./bootstrap.sh` repairs what it owns, and a second run changes nothing (`tests/fix_links_test.sh`).
+
 ## Prerequisites
 
-- Homebrew at `/opt/homebrew` (Apple Silicon) or `/usr/local`; install from https://brew.sh if missing.
+- Homebrew at `/opt/homebrew` (Apple Silicon) or `/usr/local`; `bootstrap.sh` runs the installer from https://brew.sh when it is missing (from a terminal; it asks for the admin password).
+- `~/.ssh/id_ed25519` signs commits; `bootstrap.sh` creates it on a new Mac (with a passphrase prompt), adds it to the keychain agent and `~/.ssh/allowed_signers`, and prints the `gh ssh-key add` commands to run per account.
+- `zsh/zshrc` sets a one-week supply-chain cooldown for new installs: `UV_EXCLUDE_NEWER` and `NPM_CONFIG_MIN_RELEASE_AGE`.
 - Homebrew installs bottles and casks without Xcode or Command Line Tools; a formula built from source needs compatible tools.
   macOS requires admin authorization to install or switch Apple developer tools, so prefer bottles when available.
   The OpenCode CLI uses its upstream per-user installer and does not need Xcode or Homebrew.
@@ -160,12 +168,12 @@ Apps read these at launch; press-and-hold needs a logout.
 ## Agent status and hooks
 
 - `wezterm-notify waiting|error|done` flags the calling pane in either terminal (tint, tab color, badge, notification): orange needs input, red failed, green finished.
-- Claude Code needs three hooks in `~/.claude/settings.json`: `Notification` runs `wezterm-notify waiting`, `StopFailure` runs `wezterm-notify error`, `Stop` runs `wezterm-notify done`. `harness/apply.py claude.notify` (`bootstrap.sh --agent-hooks`) adds them without touching anything else.
+- Claude Code needs three hooks in `~/.claude/settings.json`: `Notification` runs `wezterm-notify waiting`, `StopFailure` runs `wezterm-notify error`, `Stop` runs `wezterm-notify done`. `harness/apply.py claude.notify` (run by `bootstrap.sh`) adds them without touching anything else.
 - Codex: `notify` in `~/.codex/config.toml` runs `~/.local/bin/wezterm-notify-codex` (done only; Codex has no approval or failure event). An existing `notify` command keeps working chained after `--then`; the header of `wezterm/codex-notify.sh` shows both forms. Ask before replacing a `notify` that is already set.
 - opencode loads the plugin from the link above once at service start: `opencode service restart` after linking.
 - Which agent raises which flag, per terminal: the matrix in `PARITY.md`.
 - `harness/` is the one writer of the keys this repo owns in agent configs, listed as data in `harness/managed.json`: Claude notify hooks, merge gate and `Read(~/.config/secrets/**)` deny; Codex merge gate and WSL lifecycle hooks; OpenCode skill and secret-store rules and the gate plugin; the OMP gate extension.
-  `python3 harness/apply.py --check` reports drift, `--dry-run` previews and no argument applies; `bootstrap.sh` applies `claude.deny` on every run.
+  `python3 harness/apply.py --check` reports drift, `--dry-run` previews and no argument applies; `bootstrap.sh` applies every part on each run, and WSL applies the notify parts with `--agent-hooks`.
   Codex `config.toml` `notify` is checked, never written.
   `wezterm/install.ps1 -AgentHooks` reads the Windows entry of the same file.
 - OMP `~/.omp/agent/config.yml`, set only when missing, existing values win: `modelRoles.default` `anthropic/claude-sonnet-5-5` (needs the Anthropic `/login`), `defaultThinkingLevel` `high`, `tools.approvalMode` `yolo`, `startup.quiet` `true`.

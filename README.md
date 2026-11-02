@@ -19,7 +19,7 @@ Check `./bootstrap.sh --status` to inspect links and registered packs.
   When native credential lookup is unavailable, the small `~/dotfiles/skills/shared/credential_exec.py` CLI provides one tested launch boundary instead of repeated wrappers that expose the whole store.
   It handles credential delivery only; setup and permissions remain [consumer-specific reconciliation](docs/operations.md#secrets), not another configuration framework.
 - Setup runs in layers: base tools and links, skills, private packs, then agent sync. Later layers can build on earlier ones without making the shared bootstrap depend on private repositories.
-- OMP is installed at the pinned version; its config defaults are listed in `BOM.md`. `--agent-hooks` adds Claude hooks and `--git-hooks` separately opts into installing commit hooks.
+- OMP is installed at the pinned version; its config defaults are listed in `BOM.md`. Agent config keys (notify hooks, merge gate, secret-store deny) are applied by `harness/apply.py`; `--git-hooks` separately opts into installing commit hooks.
 
 This is a macOS installer. iTerm2 is the default terminal; pass `--wezterm` to also install WezTerm. WezTerm stays maintained as the Windows terminal: iTerm2 is Mac only, the WezTerm config translates every shortcut for Windows, and `wezterm\install.ps1` installs it there (see the operations guide). `bootstrap.sh` itself does not run on Windows.
 

@@ -61,7 +61,8 @@ def config_notify(ctx: Context) -> Result:
     current = tomllib.loads(config.read_text()).get("notify") or []
     if current[:1] == [want]:
         return Result("codex.config_notify", "ok", str(config))
-    label = "MISSING" if not current else "DRIFT"
+    # Apply only reports it: replacing another client's notify needs the user's decision.
+    label = "note" if not ctx.check else "MISSING" if not current else "DRIFT"
     return Result("codex.config_notify", label,
                   f"{config}: notify should start with {want}; chain another client after --then (BOM.md)")
 
@@ -73,11 +74,10 @@ def run(ctx: Context, parts: set[str]) -> list[Result]:
     if json_parts and ctx.root("codex").is_dir() and inline_hooks(ctx):
         results += [Result(f"codex.{p}", "skip", "existing inline hooks in config.toml preserved") for p in json_parts]
         json_parts = []
-    if "gate" in json_parts:
-        results.append(merge_json(ctx, "codex.gate", path, merge_gate))
-    if "notify" in json_parts:
-        results.append(merge_json(ctx, "codex.notify", path,
-                                  lambda d: merge_notify(d, SPEC["notify_hooks"]["wsl"])))
+    owned = [("codex.gate", merge_gate), ("codex.notify", lambda d: merge_notify(d, SPEC["notify_hooks"]["wsl"]))]
+    chosen = [(name, mutate) for name, mutate in owned if name.split(".")[1] in json_parts]
+    if chosen:
+        results += merge_json(ctx, path, chosen)
     if "notify" in parts and ctx.profile == "mac":
         results.append(config_notify(ctx))
     return results

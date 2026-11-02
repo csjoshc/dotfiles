@@ -48,9 +48,8 @@ Mute one kind by deleting its key from `NOTIFY` in `wezterm/lib/agent_status.lua
 Two macOS settings cannot be scripted, so do them once by hand: allow notifications for WezTerm (System Settings, Notifications), and if a Focus mode is on, add WezTerm to that Focus's allowed apps or banners are held back.
 WezTerm requests a provisional permission, so a notification can arrive quietly in Notification Center; promote it there to get banners.
 Each notification is kept for ten minutes, then WezTerm removes it.
-Run `./bootstrap.sh --agent-hooks` to wire it into Claude Code, or add the hooks by hand.
-The flag adds only what is missing to `~/.claude/settings.json`, keeps your other hooks and settings, and saves the original as `settings.json.pre-bootstrap.<timestamp>` first.
-It is off by default because that file holds personal settings.
+`./bootstrap.sh` wires it into Claude Code through `harness/apply.py`, or add the hooks by hand.
+It adds only what is missing to `~/.claude/settings.json`, keeps your other hooks and settings, and saves the original as `settings.json.pre-bootstrap.<timestamp>` first.
 The hooks it adds are:
 
     "hooks": {
@@ -167,7 +166,7 @@ After the unified repository is merged and pulled into `~/dotfiles`, run `~/dotf
 The Git config update backs up the file first and preserves settings outside its marked block.
 Then run `python3 ~/dotfiles/skills/sync/sync.py` to repoint harness skill links and `python3 ~/dotfiles/skills/sync/sync.py --audit` to verify them.
 Run `python3 ~/dotfiles/harness/apply.py --dry-run claude.gate codex.gate opencode.gate omp.gate`, review the planned changes, apply without `--dry-run`, then verify with `--check`.
-On macOS, run `iterm2/install.sh --check` and `warp/install.sh --check` when Warp is installed; `bootstrap.sh --status` checks the WezTerm source links.
+On macOS, run `bootstrap.sh --status`: it runs the iTerm2, Warp, OMP, macOS defaults, skill-link and agent-harness checks and prints one line each.
 If iTerm2 reports a stale installed daemon snapshot, inspect the settings diff and backups, then rerun `iterm2/install.sh` and check again.
 In WSL, run `bash ~/dotfiles/bootstrap-wsl.sh --status`, then verify a fresh login shell with `zsh -lic 'command -v zsh; git config --get-all include.path'`.
 On Windows, run `pwsh -File ./bootstrap.ps1 -DryRun` from the new primary checkout, inspect the WSL path it forwards, then run setup and `-Status`.

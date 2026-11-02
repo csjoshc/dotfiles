@@ -18,9 +18,13 @@ mkdir -p "$tmp/bin"
 python_bin=$(command -v python3.12 || command -v python3)
 ln -s "$python_bin" "$tmp/bin/python3"
 printf '#!/bin/sh\nexit 0\n' >"$tmp/bin/brew"
-chmod +x "$tmp/bin/brew"
+# A no-op code CLI: the real one writes logs under the throwaway HOME and breaks the idempotence diff.
+cp "$tmp/bin/brew" "$tmp/bin/code"
+chmod +x "$tmp/bin/brew" "$tmp/bin/code"
 copy=$tmp/repo
 rsync -a --exclude .git --exclude .worktrees "$repo/" "$copy/"
+# Skill links are sync.py's own suite; a fresh --no-sync home has none, so the audit is a stub here.
+printf 'import sys\nsys.exit(0)\n' >"$copy/skills/sync/sync.py"
 git -C "$copy" init -q && git -C "$copy" add -A \
   && git -C "$copy" -c user.name=t -c user.email=t@t -c commit.gpgsign=false commit -qm copy
 boot=$copy/bootstrap.sh
@@ -35,6 +39,9 @@ seed_home() {
   : >"$1/.omp/agent/config.yml"
 }
 test_path=$tmp/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin
+# No installed apps: the iTerm2 and Warp checks read the real app and would judge this machine.
+mkdir -p "$tmp/apps"
+export BOOTSTRAP_APPS_DIR=$tmp/apps
 run() { seed_home "$1"; HOME=$1 PATH=$test_path env -u WEZTERM_CONFIG_FILE "$boot" "${@:2}" 2>&1; }
 status() { out=$(run "$1" --status); rc=$?; }
 
@@ -162,7 +169,8 @@ check "the second full run exits 0" "$rc2"
 check "the install produced links to compare" "$([[ $(grep -c '^L ' "$tmp/snap1") -ge $n ]]; echo $?)"
 check "a second run leaves the tree, link targets and mtimes unchanged" "$(diff -u "$tmp/snap1" "$tmp/snap2" >"$tmp/snapdiff"; echo $?)"
 [[ -s $tmp/snapdiff ]] && head -20 "$tmp/snapdiff" >&2
-check "a second run announces no link, write or backup" "$(! grep -Eq '^(link|backup|prune) ' <<<"$out2"; echo $?)"
+check "a second run announces no change of any kind" "$(! grep -Eq '^(link|relink|unlink|backup|prune|write|copy|create|changed|hooks) ' <<<"$out2"; echo $?)"
+grep -E '^(link|relink|unlink|backup|prune|write|copy|create|changed|hooks) ' <<<"$out2" >&2
 check "the repo copy stays clean after two runs" "$([[ -z $(git -C "$copy" status --porcelain) ]]; echo $?)"
 
 # Behavior of the result, not the installer's own list.

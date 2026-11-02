@@ -69,17 +69,11 @@ def merge_deny(data: dict[str, Any]) -> str | None:
 
 
 def run(ctx: Context, parts: set[str]) -> list[Result]:
-    path = ctx.root("claude") / "settings.json"
-    results = []
-    if "notify" in parts:
-        notify = SPEC["notify"][ctx.profile]
-        results.append(merge_json(ctx, "claude.notify", path,
-                                  lambda d: merge_notify(d, ctx.expand(notify["command"]), notify["events"])))
-    if "gate" in parts:
-        results.append(merge_json(ctx, "claude.gate", path, merge_gate))
-    if "deny" in parts:
-        results.append(merge_json(ctx, "claude.deny", path, merge_deny))
-    return results
+    notify = SPEC["notify"][ctx.profile]
+    owned = [("claude.notify", lambda d: merge_notify(d, ctx.expand(notify["command"]), notify["events"])),
+             ("claude.gate", merge_gate), ("claude.deny", merge_deny)]
+    chosen = [(name, mutate) for name, mutate in owned if name.split(".")[1] in parts]
+    return merge_json(ctx, ctx.root("claude") / "settings.json", chosen) if chosen else []
 
 
 PARTS = ("notify", "gate", "deny")

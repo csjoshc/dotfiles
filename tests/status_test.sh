@@ -20,6 +20,8 @@ printf '#!/bin/sh\nexit 0\n' >"$tmp/bin/brew"
 chmod +x "$tmp/bin/brew"
 copy=$tmp/repo
 rsync -a --exclude .git "$repo/" "$copy/"
+# Skill links are sync.py's own suite; a fresh --no-sync home has none, so the audit is a stub here.
+printf 'import sys\nsys.exit(0)\n' >"$copy/skills/sync/sync.py"
 git -C "$copy" init -q && git -C "$copy" add -A \
   && git -C "$copy" -c user.name=t -c user.email=t@t -c commit.gpgsign=false commit -qm copy
 boot=$copy/bootstrap.sh
@@ -34,6 +36,9 @@ seed_home() {
   : >"$1/.omp/agent/config.yml"
 }
 test_path=$tmp/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin
+# No installed apps: the iTerm2 and Warp checks read the real app and would judge this machine.
+mkdir -p "$tmp/apps"
+export BOOTSTRAP_APPS_DIR=$tmp/apps
 run() { seed_home "$1"; HOME=$1 PATH=$test_path env -u WEZTERM_CONFIG_FILE "$boot" "${@:2}" 2>&1; }
 status() { out=$(run "$1" --status); rc=$?; }
 new_home() { local h; h=$(mktemp -d "$tmp/h.XXXX"); seed_home "$h"; run "$h" --no-sync >"$h/install.log"; echo "$h"; }
@@ -139,6 +144,27 @@ status "$h"
 cp "$tmp/AGENTS.orig" "$copy/agents/AGENTS.md"
 check "an AGENTS.md over 100 lines is LONG" "$(grep -qE "^LONG     $copy/agents/AGENTS.md has [0-9]+ lines \(cap 100\)" <<<"$out"; echo $?)"
 check "LONG alone exits 0" "$rc"
+
+# 8. Component checks: each prints one line, and its drift fails the status.
+status "$h"
+check "a healthy home reports the OMP pin ok" "$(grep -q '^ok       omp$' <<<"$out"; echo $?)"
+check "a healthy home reports the agent harnesses ok" "$(grep -q '^ok       agent harnesses$' <<<"$out"; echo $?)"
+check "apps that are not installed are skipped" "$(grep -q '^skip     iterm2 (not installed)$' <<<"$out"; echo $?)"
+printf '#!/bin/sh\necho "omp/18.14.0"\n' >"$tmp/omp-new"; chmod +x "$tmp/omp-new"
+out=$(HOME=$h PATH=$test_path env -u WEZTERM_CONFIG_FILE bash -c 'cp "$1" "$HOME/.local/bin/omp"; "$2" --status' _ "$tmp/omp-new" "$boot" 2>&1); rc=$?
+check "a drifted OMP pin is DRIFT" "$(grep -q '^DRIFT    omp' <<<"$out" && grep -q 'omp/18.14.0, want omp/18.12.2' <<<"$out"; echo $?)"
+check "a drifted OMP pin exits 1" "$([[ $rc -eq 1 ]]; echo $?)"
+python3 - "$h/.claude/settings.json" <<'PY2'
+import json, sys
+d = json.load(open(sys.argv[1])); d["permissions"]["deny"] = []
+json.dump(d, open(sys.argv[1], "w"))
+PY2
+status "$h"
+check "a removed secret-store deny is reported under the harness line" "$(grep -q '^DRIFT    agent harnesses' <<<"$out" && grep -q 'MISSING  claude.deny' <<<"$out"; echo $?)"
+check "harness drift exits 1" "$([[ $rc -eq 1 ]]; echo $?)"
+run "$h" --no-sync >/dev/null
+status "$h"
+check "a full run restores the harness keys" "$(grep -q '^ok       agent harnesses$' <<<"$out" && [[ $rc -eq 0 ]]; echo $?)"
 
 echo "STATUS TEST: $pass passed, ${#failures[@]} failed"
 for f in ${failures[@]+"${failures[@]}"}; do echo "  FAIL: $f"; done
