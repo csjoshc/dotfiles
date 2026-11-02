@@ -768,7 +768,8 @@ class TmuxShortcutTests(unittest.TestCase):
         self.assertEqual(self.tmux('show-buffer').stdout.strip(), 'src/a.py:12:3',
                          'cancelling must preserve the existing paste buffer')
 
-    @unittest.skipUnless(shutil.which('fzf'), 'requires the real Linux fzf')
+    # open-url.py converts its helper path with wslpath, so this needs WSL, not just fzf.
+    @unittest.skipUnless(shutil.which('fzf') and shutil.which('wslpath'), 'requires Linux fzf and wslpath')
     def test_url_picker_opens_the_literal_url_and_cancel_preserves_clipboard(self):
         log = self.root / 'browser.json'
         browser = self.home / '.local/bin/powershell.exe'
@@ -801,7 +802,8 @@ class TmuxShortcutTests(unittest.TestCase):
         self.assertFalse(log.exists())
         self.assertEqual(self.tmux('show-buffer').stdout.strip(), 'clipboard stays')
 
-    @unittest.skipUnless(shutil.which('fzf'), 'requires the real Linux fzf')
+    # The editor URI names the distro, so this needs WSL_DISTRO_NAME, not just fzf.
+    @unittest.skipUnless(shutil.which('fzf') and os.environ.get('WSL_DISTRO_NAME'), 'requires Linux fzf in WSL')
     def test_file_picker_opens_source_cwd_location_and_cancel_leaves_clipboard(self):
         log = self.root / 'editor.json'
         editor = self.home / '.local/bin/code'
@@ -836,7 +838,8 @@ class TmuxShortcutTests(unittest.TestCase):
         self.assertFalse(log.exists())
         self.assertEqual(self.tmux('show-buffer').stdout.strip(), 'clipboard stays')
 
-    @unittest.skipUnless(shutil.which('fzf'), 'requires the real Linux fzf')
+    # The editor URI names the distro, so this needs WSL_DISTRO_NAME, not just fzf.
+    @unittest.skipUnless(shutil.which('fzf') and os.environ.get('WSL_DISTRO_NAME'), 'requires Linux fzf in WSL')
     def test_file_picker_opens_bare_and_quoted_files_from_the_pane_directory(self):
         log = self.root / 'relative-editor.json'
         editor = self.home / '.local/bin/code'

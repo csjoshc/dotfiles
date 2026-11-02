@@ -28,9 +28,24 @@ jobs:
         with:
           node-version: '24'
       - name: Install test prerequisites
-        run: sudo apt-get update && sudo apt-get install -y jq zsh tmux
+        run: sudo apt-get update && sudo apt-get install -y jq zsh tmux zoxide chafa
+      # Ubuntu's apt fzf (0.44) is below the 0.51 floor in wsl/packages.tsv; WSL installs the release too.
+      - name: Install fzf from its latest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download --repo junegunn/fzf --pattern 'fzf-*-linux_amd64.tar.gz' --output fzf.tar.gz
+          sudo tar -xzf fzf.tar.gz -C /usr/local/bin fzf && rm fzf.tar.gz && fzf --version
       - name: Linux filesystem, toolchain and terminal contracts
         run: |
           # Hosted runners add writable completions; keep compaudit enabled with distro functions only.
           export FPATH="$(zsh -dfc 'print -r -- ${(j.:.)${(M)fpath:#/usr/share/zsh/functions/*}}')"
           bash wsl/tests/run.sh --strict
+  # The skills/ tests (merge gate, sync, tdd, reviews) are platform-independent; tests/run.sh owns them.
+  skills:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10
+      - name: skills suite
+        run: bash tests/run.sh --strict --skills
