@@ -51,9 +51,11 @@ def _events(out):
 
 def probe(harness, model, prompt, timeout):
     if harness == "omp":
-        # gateway-omp is a zsh function that loads the gateway env; it never reaches argv.
+        # The wrapper is a zsh function that loads its own env, so it runs through zsh -ic.
+        # Set HARNESS_PROBE_OMP_WRAPPER to your private wrapper; the default is the plain omp binary.
+        wrapper = os.environ.get("HARNESS_PROBE_OMP_WRAPPER", "omp")
         flags = f"--model {model} " if model else ""
-        cmd = ["zsh", "-ic", f"gateway-omp -p --mode json --no-session {flags}'{prompt}'"]
+        cmd = ["zsh", "-ic", f"{wrapper} -p --mode json --no-session {flags}'{prompt}'"]
         parse = parse_omp
     else:
         # --standalone avoids attaching to the shared background service and its session state.
