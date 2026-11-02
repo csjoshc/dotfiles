@@ -183,3 +183,38 @@ def test_unparseable_input_does_not_block() -> None:
     proc = subprocess.run([sys.executable, str(GATE)], input="not json",
                           capture_output=True, text=True, check=False)
     assert proc.returncode == 0
+
+
+@pytest.mark.parametrize("cmd", ["git switch -c topic", "git switch feat", "git checkout feat",
+                                 "git checkout -b topic", "git checkout --detach",
+                                 "git -C {repo} switch feat", "git switch -C topic"])
+def test_primary_checkout_cannot_leave_main(checkout: Path, cmd: str) -> None:
+    assert in_dir(cmd.format(repo=checkout), checkout, {}) == 2
+
+
+@pytest.mark.parametrize("cmd", ["git switch main", "git checkout main", "git checkout -- f",
+                                 "git checkout main -- f", "git checkout somefile.txt",
+                                 "git worktree add -b topic .worktrees/topic",
+                                 "git status", "git branch topic"])
+def test_primary_checkout_allows_staying_on_main(checkout: Path, cmd: str) -> None:
+    assert in_dir(cmd, checkout, {}) == 0
+
+
+@pytest.mark.parametrize("cmd", ["git switch -c topic", "git checkout main", "git switch main",
+                                 "git checkout -b topic2"])
+def test_linked_worktree_switches_freely(checkout: Path, cmd: str) -> None:
+    assert in_dir(cmd, checkout / ".worktrees/feat", {}) == 0
+    assert in_dir(cmd, checkout, {"cwd": ".worktrees/feat"}) == 0
+
+
+@pytest.mark.parametrize("cmd", ["git add -f .agent-local/plan.md", "git add --force .plan",
+                                 "git add -fA .handoff/x.md", "git add -f sub/.agent-local/m.md"])
+def test_force_adding_planning_files_is_blocked(cmd: str) -> None:
+    assert shell(cmd, tool="Bash") == 2
+
+
+@pytest.mark.parametrize("cmd", ["git add .agent-local/x.md", "git add -f src/app.py",
+                                 "git add -A", "git add -f docs/agent-local-notes.md",
+                                 "git add -f planning.md", "git status --ignored"])
+def test_normal_adds_pass(cmd: str) -> None:
+    assert shell(cmd, tool="Bash") == 0
