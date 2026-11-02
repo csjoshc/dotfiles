@@ -17,6 +17,9 @@ double-quoted $(...) or backticks, and via a full git path.
 Allowed: git pull --ff-only|--rebase, and --abort/--quit/--continue/--skip.
 Allowed: a lone `side-pane.sh stage '<cmd>'`, which types cmd unrun for the user to run.
 Out of scope: programs that call git or the API themselves, and git reset --hard.
+Also blocks (own message, not the merge advice):
+- git switch/checkout that moves the primary checkout off main/master (a linked worktree is fine)
+- git add -f/--force of local planning dirs (.agent-local/, .plan/, .tickets/, .handoff/)
 A git probe that times out blocks (fail closed).
 """
 from __future__ import annotations
@@ -178,6 +181,65 @@ def _imports_history(sub: str, args: list[str]) -> bool:
     return sub == "pull" and not SYNC_SAFE & flags
 
 
+HOME_BRANCHES = {"main", "master"}
+PLANNING_DIR = re.compile(r"(?:^|/)\.(?:agent-local|plan|tickets|handoff)(?:/|$)")
+BRANCH_CREATING = {"b", "B", "c", "C", "d"}  # short flags: new branch or detach, both leave
+
+
+def _is_primary(repo: str) -> bool | None:
+    """True for the primary checkout, False for a linked worktree or non-repo, None on timeout."""
+    out = _git(repo, "rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir")
+    if out is None:
+        return None
+    lines = out.splitlines()
+    return len(lines) == 2 and lines[0] == lines[1]
+
+
+def _names_a_ref(repo: str, name: str) -> bool:
+    """A branch (local or remote-tracking DWIM) or commit, as opposed to a path to check out."""
+    if _git(repo, "rev-parse", "--verify", "-q", f"{name}^{{commit}}"):
+        return True
+    return bool(_git(repo, "for-each-ref", "--count=1", f"refs/remotes/*/{name}"))
+
+
+def leaves_primary_main(command: str, cwd: str) -> bool:
+    """git switch/checkout that moves the primary checkout off main (worktrees are the way)."""
+    for repo, sub, args, switched in git_commands(command, cwd):
+        if sub not in {"switch", "checkout"} or "--" in args:  # `--` means file restore
+            continue
+        flags = {w for w in args if w.startswith("-")}
+        short = {c for w in flags if not w.startswith("--") for c in w[1:]}
+        names = [w for w in args if not w.startswith("-")]
+        creating = bool(short & BRANCH_CREATING or flags & {"--detach", "--orphan",
+                                                            "--force-create"})
+        if not creating and not (names and names[0] not in HOME_BRANCHES):
+            continue
+        primary = _is_primary(repo)
+        if primary is False:
+            continue
+        current = switched or _git(repo, "rev-parse", "--abbrev-ref", "HEAD")
+        if primary is None or current is None:
+            return True
+        if current not in HOME_BRANCHES:
+            continue
+        if creating or _names_a_ref(repo, names[0]):
+            return True
+    return False
+
+
+def force_adds_planning(command: str, cwd: str) -> bool:
+    """`git add -f` of ignored planning dirs; the global ignore is the only other barrier."""
+    for _, sub, args, _ in git_commands(command, cwd):
+        if sub != "add":
+            continue
+        flags = {w for w in args if w.startswith("-")}
+        forced = "--force" in flags or any(
+            "f" in w[1:] for w in flags if not w.startswith("--"))
+        if forced and any(PLANNING_DIR.search(w) for w in args if not w.startswith("-")):
+            return True
+    return False
+
+
 def moves_protected(command: str, cwd: str) -> bool:
     """Any local way to land unreviewed work on a protected branch (push is checked apart)."""
     for repo, sub, args, switched in git_commands(command, cwd):
@@ -249,9 +311,16 @@ def reason(payload: dict) -> str | None:
         return "git push to a protected branch"
     if overrides_hooks(command, cwd):
         return "overriding core.hooksPath"
+    if leaves_primary_main(command, cwd):
+        return "moving the primary checkout off main (use `treehouse get` or .worktrees/<slug>)"
+    if force_adds_planning(command, cwd):
+        return "force-adding local planning files (.agent-local/ and friends are never committed)"
     if moves_protected(command, cwd):
         return f"local git history change on a protected branch (hook cwd: {cwd})"
     return None
+
+
+OWN_ADVICE = ("moving the primary", "force-adding")
 
 
 def main() -> int:
@@ -262,6 +331,10 @@ def main() -> int:
     found = reason(payload) if isinstance(payload, dict) else None
     if not found:
         return 0
+    if found.startswith(OWN_ADVICE):
+        print(f"BLOCKED [merge-gate]: {found}. Ask the user if this is really wanted.",
+              file=sys.stderr)
+        return 2
     print(f"BLOCKED [merge-gate]: {found}. Agents never merge, approve, or change "
           f"{'/'.join(sorted(PROTECTED))}. Stage it for the user instead: run `{STAGE_HINT}` "
           "as the whole command (single quotes, nothing chained, no shell wrapper), and show "

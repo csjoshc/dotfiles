@@ -76,8 +76,7 @@ If requirements are ambiguous or conflict, state your assumption and ask before 
 - Windows supports both Windows Terminal with WSL/tmux and native WezTerm with WSL. Frontend adapters own UI behavior; shared Linux process, lease and agent policies live in `wsl/`. Mac-only behavior is marked in `BOM.md`.
 - Never commit third-party plugin code, themes, plists, sessions, secrets or planning dirs.
 - Each tool keeps its own theme on purpose (Catppuccin terminals, AnuPpuccin Obsidian, Monokai Dimmed VS Code, Claude orange): the color says which tool is in front.
-- Footguns live next to the code they protect: `wezterm/docs/api-gotchas.md`, `iterm2/README.md`, `warp/README.md`, the top of `obsidian/` files and `zsh/zshrc`.
-  Read the one for an area before editing it.
+- Footguns live next to the code they protect; read the doc for an area (table at the end) before editing it.
 - Line endings: `.gitattributes` and `.editorconfig` require LF, except CRLF for `.bat`/`.cmd`.
 
 ## New machine
@@ -129,3 +128,16 @@ A change to Windows or WSL code is not done until `pwsh -File wezterm/tests/run.
   and `~/.skills` are deleted, every config/app/shell/Brew/CLI/Obsidian/skills/agent/sync setup
   is reproducible from dotfiles guidance alone, and no stale elements remain (2026-11-01).
 <!-- memory:end -->
+
+## When to read what
+
+| Task or area | Read first |
+|---|---|
+| Edit `wezterm/` | `wezterm/docs/api-gotchas.md` |
+| Edit `iterm2/` | `iterm2/README.md` |
+| Edit `warp/` | `warp/README.md` |
+| Edit `obsidian/` or `zsh/` | the header of the file you edit (`zsh/zshrc`) |
+| Change a shortcut | `PARITY.md`, `docs/terminal-bindings.md` |
+| Windows or WSL | `WINDOWS_FOOTGUNS.md`, `docs/windows.md` |
+| Set up or reconcile a machine | `BOM.md`, then `docs/operations.md` for migration |
+| Run tests | `tests/run.sh`, the Tests section |

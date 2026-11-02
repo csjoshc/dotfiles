@@ -67,6 +67,7 @@ run_bootstrap() {
   suite "layers and packs" "$here/layers_test.sh"
   suite "Obsidian vault setup" "$here/vaults_test.sh"
   suite "skills updates" "$here/skills_update_test.sh"
+  suite "brew drift audit" "$here/brew_drift_test.sh"
   suite "MCP starter config" "$here/mcp_master_test.sh"
   suite "status" "$here/status_test.sh"
   suite "fix-links" "$here/fix_links_test.sh"

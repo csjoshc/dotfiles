@@ -12,7 +12,7 @@ failures=()
 check() { # check <name> <condition exit status>
   if [[ $2 -eq 0 ]]; then pass=$((pass + 1)); else failures+=("$1"); fi
 }
-tmp=$(mktemp -d)
+tmp=$(mktemp -d "$(cd -P "${TMPDIR:-/tmp}" && pwd)/fixlinks.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$tmp/bin"
 python_bin=$(command -v python3.12 || command -v python3)
@@ -126,6 +126,60 @@ check "the old gitconfig include is replaced" "$(HOME=$h_old git config --global
 check "the user's git identity setting is preserved" "$(HOME=$h_old git config --global --get user.name | grep -Fxq Preserve; echo $?)"
 check "gitconfig has no retired checkout path" "$(! grep -Fq "$h_old/bootstrap" "$h_old/.gitconfig"; echo $?)"
 check "the gh guard relink creates no stale backup" "$(! compgen -G "$h_old/.local/bin/gh.pre-bootstrap.*" >/dev/null; echo $?)"
+
+# 8. A full bootstrap on a fresh home is idempotent and leaves a working, clean install.
+# snap prints one line per path: type, link target or content hash, and mtime for files, so a
+# second run that rewrites, relinks or even touches anything shows up in the diff.
+snap() {
+  python3 -I - "$1" <<'PY'
+import hashlib, os, sys
+root = sys.argv[1]
+for d, dirs, files in os.walk(root):
+    dirs.sort()
+    for n in sorted(dirs + files):
+        p = os.path.join(d, n)
+        rel = os.path.relpath(p, root)
+        if os.path.islink(p):
+            print("L", rel, os.readlink(p))
+        elif os.path.isdir(p):
+            print("D", rel)
+        else:
+            h = hashlib.sha256(open(p, "rb").read()).hexdigest()[:16]
+            print("F", rel, h, os.stat(p).st_mtime_ns)
+PY
+}
+h2=$(mktemp -d "$tmp/idem.XXXX")
+# Seed once and call bootstrap directly: run() reseeds omp on every call, which would touch mtimes.
+seed_home "$h2"
+fresh() { HOME=$h2 PATH=$test_path env -u WEZTERM_CONFIG_FILE "$boot" --no-sync 2>&1; }
+fresh >/dev/null; rc1=$?
+snap "$h2" >"$tmp/snap1"
+sleep 1 # one tick, so a rewrite cannot hide inside the same mtime
+out2=$(fresh); rc2=$?
+snap "$h2" >"$tmp/snap2"
+check "a fresh full run exits 0" "$rc1"
+check "the second full run exits 0" "$rc2"
+check "the install produced links to compare" "$([[ $(grep -c '^L ' "$tmp/snap1") -ge $n ]]; echo $?)"
+check "a second run leaves the tree, link targets and mtimes unchanged" "$(diff -u "$tmp/snap1" "$tmp/snap2" >"$tmp/snapdiff"; echo $?)"
+[[ -s $tmp/snapdiff ]] && head -20 "$tmp/snapdiff" >&2
+check "a second run announces no link, write or backup" "$(! grep -Eq '^(link|backup|prune) ' <<<"$out2"; echo $?)"
+check "the repo copy stays clean after two runs" "$([[ -z $(git -C "$copy" status --porcelain) ]]; echo $?)"
+
+# Behavior of the result, not the installer's own list.
+check "the new shell starts and exits 0" "$(HOME=$h2 PATH=$test_path TERM=xterm-256color env -u WEZTERM_CONFIG_FILE zsh -ic 'exit 0' >/dev/null 2>&1 </dev/null; echo $?)"
+check "git-tidy resolves to an executable script" "$([[ -x $h2/.local/bin/git-tidy && -s $h2/.local/bin/git-tidy ]]; echo $?)"
+check "the linked zshrc has the repo's content" "$(cmp -s "$h2/.zshrc" "$copy/zsh/zshrc"; echo $?)"
+check "no link dangles" "$([[ -z $(find "$h2" -type l ! -exec test -e {} \; -print) ]]; echo $?)"
+check "a fresh home gets no backup files" "$([[ -z $(find "$h2" -name '*.pre-bootstrap.*') ]]; echo $?)"
+check "no temporary link is left behind" "$([[ -z $(find "$h2" "$copy" -name '*.tmp-link.*' -not -path '*/.git/*') ]]; echo $?)"
+# Parent directories hold user data: a link into the repo here would write runtime files into it.
+for d in .config .config/git .config/wezterm .local .local/bin .claude; do
+  check "$d is a real directory, not a link into the repo" "$([[ -d $h2/$d && ! -L $h2/$d ]]; echo $?)"
+done
+# Files that must not exist: secrets and local identity are created by their own steps, not here.
+for f in .secrets .gitconfig.local .config/secrets/work.env; do
+  check "$f is absent after a plain bootstrap" "$([[ ! -e $h2/$f && ! -L $h2/$f ]]; echo $?)"
+done
 
 echo "FIX-LINKS TEST: $pass passed, ${#failures[@]} failed"
 for f in ${failures[@]+"${failures[@]}"}; do echo "  FAIL: $f"; done

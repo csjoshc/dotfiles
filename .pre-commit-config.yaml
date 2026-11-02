@@ -35,3 +35,11 @@ repos:
         language: python
         pass_filenames: false
         files: ^(iterm2/lib/iterm_profile\.py|warp/lib/warp_config\.py|wezterm/(lib/(shortcuts|platform)\.lua|export_bindings\.lua)|tools/.*|tests/terminal_bindings_test\.py|docs/terminal-bindings\.(md|json))$
+      - id: syntax-check
+        name: syntax check (Lua, PowerShell, zsh, bash, JSON, TOML, plist, YAML)
+        # Pre-push only: parses every shipped config so Windows/WSL breakage shows up on the Mac.
+        # luac, pwsh and PyYAML are optional; a missing one prints SKIP and does not fail.
+        entry: python -B tools/syntax_check.py
+        language: python
+        stages: [pre-push]
+        types_or: [lua, powershell, zsh, shell, json, toml, plist, yaml]
