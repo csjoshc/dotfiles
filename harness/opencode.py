@@ -25,6 +25,8 @@ def merge_permissions(data: dict[str, Any], wanted: list[dict[str, str]], legacy
     rules = data.get("permissions") or []
     if not isinstance(rules, list):
         raise Conflict("permissions is not a list; left unchanged")
+    if not all(isinstance(r, dict) for r in rules):
+        raise Conflict("permissions has an entry that is not a rule object; left unchanged")
     legacy = {"~/.skills/*", str(legacy_home / ".skills" / "*")}
     kept = [r for r in rules if not (r.get("action") in {"external_directory", "read"}
                                      and r.get("resource") in legacy and r.get("effect") == "allow")]

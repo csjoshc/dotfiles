@@ -2,12 +2,14 @@
 from __future__ import annotations
 
 import tomllib
+from pathlib import Path
 from typing import Any
 
 from common import (
     ADAPTERS,
     MANAGED,
     REPO,
+    Conflict,
     Context,
     Result,
     command,
@@ -46,11 +48,18 @@ def merge_notify(data: dict[str, Any], events: dict[str, int]) -> str | None:
     return worst(labels)
 
 
+def read_toml(path: Path) -> dict[str, Any]:
+    try:
+        return tomllib.loads(path.read_text(encoding="utf-8"))
+    except (tomllib.TOMLDecodeError, UnicodeDecodeError) as exc:
+        raise Conflict(f"{path}: invalid TOML ({exc}); left unchanged") from exc
+
+
 def inline_hooks(ctx: Context) -> bool:
     """Codex also reads hooks from config.toml; a separate JSON source would run them twice."""
     config = ctx.root("codex") / "config.toml"
     hooks = ctx.root("codex") / "hooks.json"
-    return not hooks.exists() and config.is_file() and "hooks" in tomllib.loads(config.read_text())
+    return not hooks.exists() and config.is_file() and "hooks" in read_toml(config)
 
 
 def config_notify(ctx: Context) -> Result:
@@ -59,7 +68,7 @@ def config_notify(ctx: Context) -> Result:
     if not config.is_file():
         return Result("codex.config_notify", "skip", f"{config} does not exist")
     want = ctx.expand(SPEC["config_notify"]["mac"])
-    current = tomllib.loads(config.read_text()).get("notify") or []
+    current = read_toml(config).get("notify") or []
     if current[:1] == [want]:
         return Result("codex.config_notify", "ok", str(config))
     # Apply only reports it: replacing another client's notify needs the user's decision.
@@ -69,6 +78,14 @@ def config_notify(ctx: Context) -> Result:
 
 
 def run(ctx: Context, parts: set[str]) -> list[Result]:
+    try:
+        return apply(ctx, parts)
+    except Conflict as exc:
+        # An unreadable config.toml must not stop the harnesses that run after this one.
+        return [Result(f"codex.{p}", "conflict", str(exc)) for p in sorted(parts)]
+
+
+def apply(ctx: Context, parts: set[str]) -> list[Result]:
     path = ctx.root("codex") / "hooks.json"
     results = []
     json_parts = [p for p in ("gate", "notify", "retired") if p in parts and (p != "notify" or ctx.profile == "wsl")]

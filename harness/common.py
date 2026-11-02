@@ -180,6 +180,10 @@ def hook_groups(data: dict[str, Any], event: str) -> list[Any]:
     groups = hooks.setdefault(event, [])
     if not isinstance(groups, list):
         raise Conflict(f"hooks.{event} is not a list; left unchanged")
+    for group in groups:
+        entries = group.get("hooks", []) if isinstance(group, dict) else None
+        if not isinstance(entries, list) or not all(isinstance(h, dict) for h in entries):
+            raise Conflict(f"hooks.{event} has an entry that is not a hook group; left unchanged")
     return groups
 
 
@@ -208,7 +212,8 @@ def drop_retired(data: dict[str, Any]) -> str | None:
         for group in groups:
             entries = group.get("hooks") if isinstance(group, dict) else None
             if isinstance(entries, list):
-                kept = [h for h in entries if not any(r in str(h.get("command", "")) for r in RETIRED)]
+                kept = [h for h in entries
+                        if not (isinstance(h, dict) and any(r in str(h.get("command", "")) for r in RETIRED))]
                 if len(kept) != len(entries):
                     removed = True
                     if not kept:

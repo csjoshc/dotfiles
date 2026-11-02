@@ -416,5 +416,39 @@ class OmpDefaultsTests(HarnessCase):
                                              "task.maxRecursionDepth"})
 
 
+class MalformedConfigTests(HarnessCase):
+    """A config in an unexpected shape is a reported conflict, never a traceback that stops later harnesses."""
+
+    def assert_conflict_and_untouched(self, result, part, path, before):
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn(f"conflict {part}", result.stdout)
+        self.assertNotIn("Traceback", result.stderr)
+        self.assertEqual(path.read_text(), before)
+
+    def test_a_hook_group_that_is_not_an_object_is_a_conflict(self):
+        before = json.dumps({"hooks": {"Stop": ["x"]}})
+        path = self.settings(before)
+        self.assert_conflict_and_untouched(self.apply("claude.notify"), "claude.notify", path, before)
+
+    def test_an_opencode_rule_that_is_not_an_object_is_a_conflict(self):
+        path = self.home / ".config/opencode/opencode.json"
+        path.parent.mkdir(parents=True)
+        before = json.dumps({"permissions": ["x"]})
+        path.write_text(before)
+        self.assert_conflict_and_untouched(self.apply("opencode.permissions"), "opencode.permissions", path, before)
+
+    def test_invalid_codex_toml_is_a_conflict_and_later_harnesses_still_run(self):
+        config = self.home / ".codex/config.toml"
+        config.parent.mkdir()
+        config.write_text("notify = [")
+        self.settings({})
+        result = self.apply("codex", "claude.deny")
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("conflict codex.gate", result.stdout)
+        self.assertNotIn("Traceback", result.stderr)
+        self.assertIn("Read(~/.config/secrets/**)", self.settings().read_text())
+        self.assertEqual(config.read_text(), "notify = [")
+
+
 if __name__ == "__main__":
     unittest.main()
