@@ -92,7 +92,11 @@ r=$tmp/refguard; new_repo "$r" main
 git -C "$r" pack-refs --all --prune >/dev/null 2>&1; rc=$?
 check "pack-refs --prune passes the ref guard" "$rc"
 check "pack-refs --prune leaves main in place" "$(git -C "$r" rev-parse -q --verify refs/heads/main >/dev/null; echo $?)"
-check "gc passes the ref guard" "$(git -C "$r" gc -q >/dev/null 2>&1; echo $?)"
+# A fresh repo, so main is still loose and gc has something to prune.
+r3=$tmp/refguard-gc; new_repo "$r3" main
+# gc exits 0 even when its pack-refs step fails, so read the output.
+out=$(git -C "$r3" gc 2>&1)
+check "gc passes the ref guard" "$(! grep -q 'BLOCKED \[ref-guard\]' <<<"$out"; echo $?)"
 out=$(git -C "$r" update-ref -d refs/heads/main 2>&1); rc=$?
 check "a real delete of a packed main is still blocked" "$([[ $rc -ne 0 ]] && grep -q 'cannot delete main' <<<"$out"; echo $?)"
 r2=$tmp/refguard-loose; new_repo "$r2" main
