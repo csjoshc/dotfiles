@@ -40,7 +40,7 @@ class PermissionTests(unittest.TestCase):
         self.assertEqual(self.audit(), sync.Status.PERMISSION_MISSING)
 
     def test_v2_rule_array_is_ok(self):
-        self.cfg.write_text(json.dumps({"permissions": sync.OPENCODE_SKILLS_RULES}))
+        self.cfg.write_text(json.dumps({"permissions": sync.harness_opencode.skills_rules(sync.SKILLS_DIR)}))
         self.assertEqual(self.audit(), sync.Status.PERMISSION_OK)
 
     def test_current_repo_path_is_allowed(self):

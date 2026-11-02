@@ -24,6 +24,10 @@ from typing import Optional
 
 # Standalone scripts also load through importlib in the isolated regression checks.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+# harness/opencode.py imports its sibling `common` by bare name, so the folder must lead sys.path.
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "harness"))
+import common as harness_common
+import opencode as harness_opencode
 from directory_links import create_link, is_link, remove_link
 
 
@@ -455,11 +459,6 @@ def sync_per_skill_links(config: PlatformConfig, logger: Logger) -> bool:
 
 
 # opencode.json has one owner, harness/opencode.py; sync only supplies this checkout's skills tree.
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "harness"))
-import common as harness_common  # noqa: E402
-import opencode as harness_opencode  # noqa: E402
-
-
 def skills_permission_resource():
     return str(SKILLS_DIR / "*")
 
@@ -469,9 +468,6 @@ def opencode_rules():
     deny = [{"action": "read", "resource": str(HOME / r[2:]) if r.startswith("~/") else r, "effect": "deny"}
             for r in harness_opencode.SPEC["deny_read"]]
     return harness_opencode.skills_rules(SKILLS_DIR) + deny
-
-
-OPENCODE_SKILLS_RULES = harness_opencode.skills_rules(SKILLS_DIR)
 
 
 def opencode_allows_skills(data: dict) -> bool:
