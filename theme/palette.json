@@ -1,0 +1,30 @@
+{
+  "_readme": "The one colour list for the terminals, tmux and the prompt. Runtime files keep their own native format; tests/palette_test.py fails when one uses a colour that is not here, or an agent-status colour other than the one named here. Claude keeps its own orange theme on purpose (claude/themes).",
+  "catppuccin_mocha": {
+    "rosewater": "#f5e0dc",
+    "pink": "#f5c2e7",
+    "mauve": "#cba6f7",
+    "red": "#f38ba8",
+    "peach": "#fab387",
+    "yellow": "#f9e2af",
+    "green": "#a6e3a1",
+    "teal": "#94e2d5",
+    "sky": "#89dceb",
+    "blue": "#89b4fa",
+    "text": "#cdd6f4",
+    "subtext1": "#bac2de",
+    "subtext0": "#a6adc8",
+    "overlay1": "#7f849c",
+    "overlay0": "#6c7086",
+    "surface2": "#585b70",
+    "surface1": "#45475a",
+    "base": "#1e1e2e",
+    "mantle": "#181825",
+    "crust": "#11111b"
+  },
+  "agent_status": {
+    "_readme": "Orange needs you, red failed, green finished (PARITY.md). Tab and badge fill, then the dark pane tint; processing is WSL tmux only.",
+    "tab": {"waiting": "#f5a142", "error": "#f38ba8", "done": "#a6e3a1", "processing": "#89b4fa"},
+    "tint": {"waiting": "#4a3524", "error": "#4a2430", "done": "#24392a"}
+  }
+}

@@ -79,6 +79,8 @@ run_bootstrap() {
   echo "== project runtimes"
   python3 -B -I "$here/runtime_test.py" || status=1
   python3 -B -I "$here/example_tool_test.py" || status=1
+  echo "== one colour palette"
+  python3 -B -I "$here/palette_test.py" || status=1
   echo "== cross-platform line endings"
   python3 -B -I "$here/line_endings_test.py" || status=1
   echo "== portable terminal evidence checks (no desktop)"

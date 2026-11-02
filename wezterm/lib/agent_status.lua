@@ -21,7 +21,7 @@ local KIND_BG = { waiting = "#f5a142", error = "#f38ba8", done = "#a6e3a1" }
 -- Most urgent first: jump order, tab fill precedence and badge order all follow it.
 local KINDS = { "waiting", "error", "done" }
 local RANK = { waiting = 0, error = 1, done = 2 }
-local STATUS_FG = "#232136"
+local STATUS_FG = "#11111b"
 -- Keep workspace and clock muted so agent badges carry the color.
 local CONTEXT_FG = "#6c7086"
 

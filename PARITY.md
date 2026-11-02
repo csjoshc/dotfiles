@@ -7,7 +7,7 @@ A change to one column is not done until the other columns are updated or a gap 
 
 | Behavior | iTerm2 | WezTerm (Mac) | WezTerm (Windows) | Warp (Mac) |
 |---|---|---|---|---|
-| Theme Catppuccin Mocha, JetBrainsMonoNF 14, 160x44, 20k scrollback, opaque | `profile()` in `iterm_profile.py` | `look.lua` | same | `PALETTE` and `SETTINGS` in `warp_config.py`; background is Mocha's mantle `#181825` under Warp's block chrome; scrollback is per block at Warp's default |
+| Theme Catppuccin Mocha (`theme/palette.json`, enforced by `tests/palette_test.py`), JetBrainsMonoNF 14, 160x44, 20k scrollback, opaque | `profile()` in `iterm_profile.py` | `look.lua` | same | `PALETTE` and `SETTINGS` in `warp_config.py`; background is Mocha's mantle `#181825` under Warp's block chrome; scrollback is per block at Warp's default |
 | Inactive panes dim | `PREFERENCES` whole-pane overcast 0.28, also on background windows; daemon deepens to 0.36 while another app is in front | `look.lua` `inactive_pane_hsb` brightness 0.45, saturation 0.7, panes only | same | `should_dim_inactive_panes`, Warp's one fixed strength (no amount setting), panes only |
 | Tab bar always dark, no native window tabs | `PREFERENCES` (`TabStyleWithAutomaticOption`, `AppleWindowTabbingMode`) | `look.lua` `use_fancy_tab_bar=false` | same | Warp's own tab bar in the theme's colors |
 | Native title bar and resizable frame above terminal tabs | profile `Window Type=0`, dark non-compact theme | `look.lua` `TITLE\|RESIZE\|MACOS_USE_BACKGROUND_COLOR_AS_TITLEBAR_COLOR`, no traffic-light offsets | `look.lua` `TITLE\|RESIZE`, OS-owned caption buttons | Warp's own window chrome |

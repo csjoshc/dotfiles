@@ -178,7 +178,7 @@ function M.apply(config, actions)
 	end
 
 	local HELP_GROUPS = { "Panes", "Tabs", "Agents", "Window", "Editing", "Help", "WezTerm" }
-	local HELP_COLORS = { group = "#6e6a86", keys = "#f6c177", desc = "#e0def4" }
+	local HELP_COLORS = { group = "#6c7086", keys = "#f9e2af", desc = "#cdd6f4" }
 	-- Windows chords spell out "Ctrl+Shift+C Ctrl+Shift+V", so the key column is wider there.
 	local KEY_COLUMN = platform.is_mac and 10 or 27
 

@@ -5,7 +5,7 @@ import subprocess
 import sys
 from collections import Counter
 
-COLORS = {'waiting': '#fab387', 'done': '#94e2d5', 'processing': '#89b4fa', 'error': '#f38ba8'}
+COLORS = {'waiting': '#f5a142', 'done': '#a6e3a1', 'processing': '#89b4fa', 'error': '#f38ba8'}
 
 
 def summary():

@@ -39,7 +39,7 @@ class TmuxStyleTests(unittest.TestCase):
         self.check_style('w', 'mode-style', 'bg=#585b70,fg=#cdd6f4')
 
     def test_agent_state_colors_are_evaluated_for_each_pane(self):
-        for state, color in [('waiting', '#fab387'), ('done', '#94e2d5'),
+        for state, color in [('waiting', '#f5a142'), ('done', '#a6e3a1'),
                              ('error', '#f38ba8'), ('processing', '#89b4fa'), ('idle', '#7f849c')]:
             with self.subTest(state=state):
                 self.tmux('set-option', '-p', '-t', self.pane, '@bootstrap_agent', state)
