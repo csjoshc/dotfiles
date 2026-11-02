@@ -27,15 +27,10 @@ class ClaudeHookFixture(support.ClaudeInputFixture):
         settings = config / 'settings.json'
         initial = self.initial_settings()
         settings.write_text(json.dumps(initial) + '\n')
-        defaults = self.root / 'omp-defaults-noop.sh'
-        defaults.write_text('#!/usr/bin/env bash\nexit 0\n')
-        env = dict(self.env, BOOTSTRAP_OMP_DEFAULTS=str(defaults))
-        # Run the actual Claude merge; the unrelated OMP stage is outside this
-        # fixture's boundary, as in test_layers.py.
         script = ('set -euo pipefail; REPO=$1; DRY=0; STAMP=live; HOOKS=1; '
                   'source "$REPO/wsl/lib/agents.sh"; wsl_agent_hooks')
         result = subprocess.run(['bash', '-c', script, 'test', str(support.ROOT)],
-                                env=env, capture_output=True, text=True, timeout=10)
+                                env=self.env, capture_output=True, text=True, timeout=10)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(json.loads((config / 'settings.json.pre-bootstrap.live').read_text()), initial)
         self.settings = settings

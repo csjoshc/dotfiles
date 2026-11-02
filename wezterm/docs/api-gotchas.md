@@ -74,10 +74,11 @@ When a Focus mode is on, WezTerm must be on that Focus's allowed-apps list or ba
 
 `CloseCurrentPane({ confirm = true })` leaves the neighbouring pane taller than its tab.
 The built-in prompt closes through `Tab::kill_pane`, which sizes the survivor from the GUI's stale local layout (50 + 25 + 1 = 76 rows in a 50-row tab), so a Claude prompt ends up below the window.
-`lib/panes.lua` closes immediately with `confirm = false`, which goes through the mux and sizes correctly.
+`lib/panes.lua` closes with `confirm = false`, which goes through the mux and sizes correctly.
+The pane shortcut first exits a known agent (Ctrl+C, its exit command, up to 5s wait), then closes.
 `tests/resize/README.md` has the full story and the regression scenarios.
 
-Pane and tab shortcuts use `confirm = false` on both macOS and Windows, including the last pane or tab.
+Pane and tab shortcuts end in `confirm = false` on both macOS and Windows, including the last pane or tab.
 `lib/session.lua` keeps `window_close_confirmation = "AlwaysPrompt"` with an empty process exemption list so native window closes still prompt for live local panes, even idle shells.
 Mux-client panes are different: upstream `ClientPane::can_close_without_prompting(CloseReason::Window)` always returns true because closing the window only detaches.
 The Mac mux safe-detach exception is intentional; changing the local-process exemption list cannot override it.

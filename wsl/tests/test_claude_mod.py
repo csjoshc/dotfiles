@@ -2,12 +2,13 @@
 import json
 import os
 import runpy
-import shutil
 import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
+
+import node_support
 
 ROOT = Path(__file__).resolve().parents[2]
 INSTALL = ROOT / 'wsl/claude-status/install.py'
@@ -103,8 +104,7 @@ class ClaudeModInstallTests(unittest.TestCase):
 
 class ClaudeModTests(unittest.TestCase):
     def test_abort_empty_scope_pass_through_and_literal_notifier_argv(self):
-        node = shutil.which('node')
-        self.assertIsNotNone(node)
+        node = node_support.require_node(self)
         script = '''
 import assert from 'node:assert/strict';
 const {register} = await import(process.env.TEST_MODULE);

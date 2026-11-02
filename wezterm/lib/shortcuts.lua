@@ -78,7 +78,7 @@ function M.apply(config, actions)
 	bind("scrollback.save_handoff", "Panes", "CMD|SHIFT", "s", "Save scrollback to .handoff/ and copy absolute path", actions.save_scrollback)
 	bind("pane.zoom", "Panes", "CMD|SHIFT", "Enter", "Zoom pane (toggle)", act.TogglePaneZoomState)
 	-- Default Cmd+W closes the whole tab; iTerm2 closes just the pane.
-	bind("pane.close", "Panes", "CMD", "w", "Close pane immediately", actions.close_pane)
+	bind("pane.close", "Panes", "CMD", "w", "Close pane; an agent exits first", actions.close_pane)
 
 	bind("window.fullscreen", "Window", "CMD", "Enter", "Toggle fullscreen", act.ToggleFullScreen)
 	bind("scrollback.clear", "Window", "CMD", "k", "Clear scrollback", act.ClearScrollback("ScrollbackAndViewport"))
@@ -178,7 +178,7 @@ function M.apply(config, actions)
 	end
 
 	local HELP_GROUPS = { "Panes", "Tabs", "Agents", "Window", "Editing", "Help", "WezTerm" }
-	local HELP_COLORS = { group = "#6e6a86", keys = "#f6c177", desc = "#e0def4" }
+	local HELP_COLORS = { group = "#6c7086", keys = "#f9e2af", desc = "#cdd6f4" }
 	-- Windows chords spell out "Ctrl+Shift+C Ctrl+Shift+V", so the key column is wider there.
 	local KEY_COLUMN = platform.is_mac and 10 or 27
 

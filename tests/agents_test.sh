@@ -9,28 +9,13 @@ failures=()
 check() { # check <name> <condition exit status>
   if [[ $2 -eq 0 ]]; then pass=$((pass + 1)); else failures+=("$1"); fi
 }
-tmp=$(mktemp -d)
-trap 'rm -rf "$tmp"' EXIT
-copy=$tmp/repo
-mkdir -p "$copy"
-rsync -a --exclude .git --exclude .worktrees "$repo/" "$copy/"
+. "$here/lib/fixture.sh"
+fixture_init
+fixture_copy_only
 # The pinned upstream source cache is intentionally absent from this temporary checkout.
 printf '[]\n' >"$copy/skills/sync/skill-sources.json"
 boot=$copy/bootstrap.sh
 master=$copy/agents/AGENTS.md
-mkdir -p "$tmp/bin"
-printf '#!/bin/sh\nexit 0\n' >"$tmp/bin/brew"
-# A no-op code CLI: bootstrap installs VS Code extensions through whatever `code` is on PATH.
-printf '#!/bin/sh\nexit 0\n' >"$tmp/bin/code"; chmod +x "$tmp/bin/code"
-chmod +x "$tmp/bin/brew"
-python_bin=$(command -v python3.12 || command -v python3)
-ln -s "$python_bin" "$tmp/bin/python3"
-cat >"$tmp/bin/omp" <<'OMP'
-#!/bin/sh
-[[ $1 == --version ]] && { echo 'omp/18.12.2'; exit 0; }
-exit 0
-OMP
-chmod +x "$tmp/bin/omp"
 run() {
   local home=$1
   mkdir -p "$home/.local/bin"

@@ -21,6 +21,10 @@ unset NVM_DIR
 (( $+functions[nvm] )) && unfunction nvm
 export MISE_IDIOMATIC_VERSION_FILE_ENABLE_TOOLS="${MISE_IDIOMATIC_VERSION_FILE_ENABLE_TOOLS:-node}"
 command -v mise >/dev/null && eval "$(mise activate zsh)"
+# Supply-chain cooldown: nothing published in the last week resolves; most hijacked releases are
+# yanked within days. An npm without min-release-age ignores it. Override per command.
+export NPM_CONFIG_MIN_RELEASE_AGE="${NPM_CONFIG_MIN_RELEASE_AGE:-7}"
+export UV_EXCLUDE_NEWER="${UV_EXCLUDE_NEWER:-1 week}"
 # Claude Code skips transcripts when launched under another Claude session; keep them always.
 export CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1
 
@@ -49,9 +53,6 @@ command -v starship >/dev/null && eval "$(starship init zsh)"
 command -v fzf >/dev/null && source <(fzf --zsh)
 # z <part of a dir name> jumps to a visited dir; zi picks from history with fzf.
 command -v zoxide >/dev/null && eval "$(zoxide init zsh)"
-
-# Native Wave block: register the shell for badges and handoff export (a no-op elsewhere).
-[[ -n ${WAVETERM_BLOCKID-} ]] && source "${${(%):-%x}:A:h:h}/wave/local.zsh"
 
 # Local overlay: sourced before the plugins because syntax-highlighting must load last.
 for _f in "$HOME"/.zshrc.d/*.zsh(N); do . "$_f"; done

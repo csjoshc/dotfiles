@@ -1,0 +1,89 @@
+"""Claude Code: the keys this repo owns in settings.json (notify hooks, merge gate, deny rules, retired hooks)."""
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+from common import (
+    GATE,
+    MANAGED,
+    Conflict,
+    Context,
+    Result,
+    command,
+    drop_retired,
+    hook_groups,
+    merge_json,
+    replace_group,
+    runs_gate,
+    worst,
+)
+
+SPEC = MANAGED["claude"]
+MATCHER = SPEC["notification_matcher"]
+
+
+def has_hook(groups: list[Any], hook: str, matcher_ok) -> bool:
+    return any(h.get("command") == hook and matcher_ok(g.get("matcher")) for g in groups for h in g.get("hooks", []))
+
+
+def merge_notification(groups: list[Any], hook: str) -> str | None:
+    """Our Notification hook belongs only in the matcher group: an unmatched one also flags idle_prompt.
+    Our hook is taken out of other groups (other tools' hooks stay put); a group left empty goes."""
+    before = sum(len(g.get("hooks", [])) for g in groups)
+    for group in groups:
+        if group.get("matcher") != MATCHER:
+            group["hooks"] = [h for h in group.get("hooks", []) if h.get("command") != hook]
+    groups[:] = [g for g in groups if g.get("hooks")]
+    moved = before != sum(len(g.get("hooks", [])) for g in groups)
+    if has_hook(groups, hook, lambda m: m == MATCHER):
+        return "DRIFT" if moved else None
+    groups.append({"matcher": MATCHER, "hooks": [{"type": "command", "command": hook}]})
+    return "DRIFT" if moved else "MISSING"
+
+
+def merge_notify(data: dict[str, Any], notify: str, events: dict[str, str]) -> str | None:
+    labels = []
+    for event, state in events.items():
+        hook = command(notify) + " " + state
+        groups = hook_groups(data, event)
+        if event == "Notification":
+            labels.append(merge_notification(groups, hook))
+            continue
+        # A user hook restricted to one tool cannot cover other permission prompts.
+        unscoped = (lambda m: m in (None, "", "*")) if event == "PermissionRequest" else (lambda m: True)
+        if not has_hook(groups, hook, unscoped):
+            groups.append({"hooks": [{"type": "command", "command": hook}]})
+            labels.append("MISSING")
+    return worst(labels)
+
+
+def merge_gate(data: dict[str, Any]) -> str | None:
+    gate = SPEC["gate"]
+    desired = {"matcher": gate["matcher"],
+               "hooks": [{"type": "command", "command": command("python3", str(GATE)), "timeout": gate["timeout"]}]}
+    return replace_group(hook_groups(data, "PreToolUse"), desired, runs_gate)
+
+
+def merge_deny(data: dict[str, Any]) -> str | None:
+    permissions = data.setdefault("permissions", {})
+    if not isinstance(permissions, dict) or not isinstance(permissions.setdefault("deny", []), list):
+        raise Conflict("permissions.deny is not a list; left unchanged")
+    missing = [rule for rule in SPEC["deny"] if rule not in permissions["deny"]]
+    permissions["deny"] += missing
+    return "MISSING" if missing else None
+
+
+def run(ctx: Context, parts: set[str]) -> list[Result]:
+    notify = SPEC["notify"][ctx.profile]
+    owned = [("claude.notify", lambda d: merge_notify(d, ctx.expand(notify["command"]), notify["events"])),
+             ("claude.gate", merge_gate), ("claude.deny", merge_deny), ("claude.retired", drop_retired)]
+    chosen = [(name, mutate) for name, mutate in owned if name.split(".")[1] in parts]
+    if not chosen:
+        return []
+    # A wrapper profile (its own CLAUDE_CONFIG_DIR) needs the same keys, or its tabs never flag.
+    roots = [ctx.root("claude")] + [Path(ctx.expand(d)) for d in SPEC["profiles"]]
+    return [r for root in dict.fromkeys(roots) for r in merge_json(ctx, root / "settings.json", chosen)]
+
+
+PARTS = ("notify", "gate", "deny", "retired")

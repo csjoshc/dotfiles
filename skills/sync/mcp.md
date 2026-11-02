@@ -169,6 +169,12 @@ These paths and schema differences inform reconciliation of the installed consum
   A Claude config root or the Claude Code extension does not prove native Agent Chat wiring.
   Reconcile only MCP runtime definitions, preserving that profile's model, account and permission settings.
 - Refresh the affected native connection with approval; a saved config does not prove the running app loaded it.
+- A Claude Desktop entry that runs `credential_exec.py` uses the helper path from `BOM.md#secrets`; the reason `shared/` is not under a skill root is in `docs/decisions.md`.
+  Keep the descriptor argument as it is; only the helper path changes.
+- Claude Desktop starts a stdio server as a host child process of the logged-in user, reading the config and the helper path on the host.
+  The failure log shows the host Python raising `Errno 2` on the old helper path, so the path must exist on the host, not inside a sandbox.
+  Descriptor-named files, such as `~/.config/secrets/work.env`, need the same host readability and the 600 mode the helper requires.
+- After a change, quit and reopen Claude Desktop with approval, then confirm each entry logs `Server started and connected successfully` in `~/Library/Logs/Claude/mcp-server-<name>.log`.
 
 ### Per-target server names
 - A tool may already keep a server under another name. Set `"names": {"<target>": "<name>"}` on the master entry, for example `"names": {"vscode": "Docs-Server"}`.

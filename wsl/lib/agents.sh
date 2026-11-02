@@ -2,31 +2,14 @@
 wsl_layer_failure() { echo "FAIL     $*" >&2; INCOMPLETE=1; return 1; }
 
 wsl_mcp_seed() {
-  local sync=$REPO/skills/sync master=$HOME/.secrets/mcp.json template
+  local out flag master=$HOME/.secrets/mcp.json template=$REPO/skills/sync/references/mcp.example.json
   if [[ ! -e $master && ! -L $master ]]; then
-    template=$sync/references/mcp.example.json
     [[ -f $template ]] || { echo 'sync: MCP master and template missing; skipped'; return 0; }
-    if ((DRY)); then echo "[dry-run] create $master (empty mcpServers, private modes)"; return 0; fi
-    if ! python3 - "$template" "$master" <<'PY'
-import json, os, sys
-from pathlib import Path
-template, master = map(Path, sys.argv[1:])
-data = json.loads(template.read_text())
-examples = data.pop('mcpServers')
-for server in examples.values():
-    server['enabled'] = False
-data['_exampleServers'] = examples
-data['mcpServers'] = {}
-os.umask(0o077)
-master.parent.mkdir(parents=True, exist_ok=True)
-master.parent.chmod(0o700)
-with master.open('x') as stream:
-    json.dump(data, stream, indent=2)
-    stream.write('\n')
-PY
-    then wsl_layer_failure 'cannot create private MCP starter'; return 1; fi
   fi
-  [[ -f $master ]] || { wsl_layer_failure 'MCP master is not a regular config'; return 1; }
+  ((DRY)) && flag=(--dry-run) || flag=()
+  out=$(python3 "$REPO/lib/mcp_seed.py" ${flag[@]+"${flag[@]}"} "$template" "$master" 2>&1) ||
+    { wsl_layer_failure "cannot create private MCP starter: $out"; return 1; }
+  [[ -z $out ]] || echo "$out"
 }
 
 wsl_agent_sync() {
@@ -53,10 +36,11 @@ wsl_secrets_setup() (
 
 wsl_agent_hooks() {
   ((HOOKS)) || return 0
-  if ! python3 "$REPO/lib/claude_hooks.py" "$HOME/.claude/settings.json" "$HOME/.local/bin/bootstrap-notify" \
-    "$STAMP" "$DRY" UserPromptSubmit=processing PermissionRequest=waiting Notification=waiting \
-    Stop=done StopFailure=waiting PostToolBatch=processing
-  then wsl_layer_failure 'Claude hook merge failed; settings preserved'; return 1; fi
+  local args=(--profile wsl --stamp "$STAMP")
+  ((!DRY)) || args+=(--dry-run)
+  python3 "$REPO/harness/apply.py" "${args[@]}" claude.notify codex.notify || {
+    wsl_layer_failure 'agent hook merge failed; settings preserved'; return 1;
+  }
   if ((DRY)); then
     echo '[dry-run] install local Claude interruption-status mod when supported'
   else
@@ -64,10 +48,6 @@ wsl_agent_hooks() {
       wsl_layer_failure 'Claude interruption-status mod install failed'; return 1;
     }
   fi
-  python3 "$REPO/wsl/codex_hooks.py" "${CODEX_HOME:-$HOME/.codex}/hooks.json" \
-    "$REPO/wsl/codex_notify.py" "$STAMP" "$DRY" || {
-      wsl_layer_failure 'Codex hook merge failed'; return 1;
-    }
 }
 
 wsl_git_hooks() {

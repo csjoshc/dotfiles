@@ -12,25 +12,14 @@ failures=()
 check() { # check <name> <condition exit status>
   if [[ $2 -eq 0 ]]; then pass=$((pass + 1)); else failures+=("$1"); fi
 }
-tmp=$(mktemp -d)
-trap 'rm -rf "$tmp"' EXIT
-mkdir -p "$tmp/bin" "$tmp/badbin"
-printf '#!/bin/sh\nexit 0\n' >"$tmp/bin/brew"
-# A no-op code CLI: bootstrap installs VS Code extensions through whatever `code` is on PATH.
-printf '#!/bin/sh\nexit 0\n' >"$tmp/bin/code"; chmod +x "$tmp/bin/code"
-python_bin=$(command -v python3.12 || command -v python3)
-ln -s "$python_bin" "$tmp/bin/python3"
-ln -s "$python_bin" "$tmp/badbin/python3"
+. "$here/lib/fixture.sh"
+fixture_init
+mkdir -p "$tmp/badbin"
+ln -s "$(command -v python3.12 || command -v python3)" "$tmp/badbin/python3"
 # Fails only for a pack's Brewfile: a broken base Brewfile is meant to stop the run.
 printf '#!/bin/sh\ncase "$*" in */packs/*) exit 1 ;; esac\nexit 0\n' >"$tmp/badbin/brew"
-cp "$tmp/bin/code" "$tmp/badbin/code" 2>/dev/null || true
-chmod +x "$tmp/bin/brew" "$tmp/badbin/brew"
-cat >"$tmp/bin/omp" <<'OMP'
-#!/bin/sh
-[[ $1 == --version ]] && { echo 'omp/18.12.2'; exit 0; }
-exit 0
-OMP
-chmod +x "$tmp/bin/omp"
+cp "$tmp/bin/code" "$tmp/badbin/code"
+chmod +x "$tmp/badbin/brew"
 seed_home() {
   mkdir -p "$1/.local/bin"
   [[ -e $1/AGENTS.md ]] || : >"$1/AGENTS.md"

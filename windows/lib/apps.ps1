@@ -268,13 +268,6 @@ function Assert-BootstrapObsidianVersion {
     }
 }
 
-function Invoke-BootstrapWave {
-    param([string]$RepoRoot, [string]$Distro, [switch]$DryRun, [switch]$Status)
-    # Wave is opt-in; the ordinary application reconciliation never calls this.
-    & (Join-Path $RepoRoot 'wave/install.ps1') -Distro $Distro -DryRun:$DryRun -Status:$Status
-    if ($LASTEXITCODE -ne 0) { throw 'Wave reconciliation failed' }
-}
-
 function Invoke-BootstrapApps {
     param([string]$RepoRoot, [string]$Distro, [switch]$DryRun, [switch]$Status)
     if (-not $DryRun) {

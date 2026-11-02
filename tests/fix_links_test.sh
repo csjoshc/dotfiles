@@ -12,27 +12,18 @@ failures=()
 check() { # check <name> <condition exit status>
   if [[ $2 -eq 0 ]]; then pass=$((pass + 1)); else failures+=("$1"); fi
 }
-tmp=$(mktemp -d "$(cd -P "${TMPDIR:-/tmp}" && pwd)/fixlinks.XXXXXX")
-trap 'rm -rf "$tmp"' EXIT
-mkdir -p "$tmp/bin"
-python_bin=$(command -v python3.12 || command -v python3)
-ln -s "$python_bin" "$tmp/bin/python3"
-printf '#!/bin/sh\nexit 0\n' >"$tmp/bin/brew"
-chmod +x "$tmp/bin/brew"
-copy=$tmp/repo
-rsync -a --exclude .git --exclude .worktrees "$repo/" "$copy/"
-git -C "$copy" init -q && git -C "$copy" add -A \
-  && git -C "$copy" -c user.name=t -c user.email=t@t -c commit.gpgsign=false commit -qm copy
+. "$here/lib/fixture.sh"
+fixture_init
+fixture_copy_repo
+fixture_stub_sync
 boot=$copy/bootstrap.sh
 # The expected link count comes from BASE_LINKS itself, so adding a link does not break the test.
 n=$(awk '/^BASE_LINKS=\(/,/^\)/' "$boot" | grep -c '^  [^#]')
 # WEZTERM_CONFIG_FILE is unset because these tests usually run inside WezTerm, which sets it.
 seed_home() {
   mkdir -p "$1/.local/bin"
-  printf '#!/bin/sh\necho "omp/18.12.2"\n' >"$1/.local/bin/omp"
-  chmod +x "$1/.local/bin/omp"
+  cp "$tmp/bin/omp" "$1/.local/bin/omp"
   mkdir -p "$1/.omp/agent"
-  : >"$1/.omp/agent/config.yml"
 }
 test_path=$tmp/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin
 run() { seed_home "$1"; HOME=$1 PATH=$test_path env -u WEZTERM_CONFIG_FILE "$boot" "${@:2}" 2>&1; }
@@ -162,7 +153,8 @@ check "the second full run exits 0" "$rc2"
 check "the install produced links to compare" "$([[ $(grep -c '^L ' "$tmp/snap1") -ge $n ]]; echo $?)"
 check "a second run leaves the tree, link targets and mtimes unchanged" "$(diff -u "$tmp/snap1" "$tmp/snap2" >"$tmp/snapdiff"; echo $?)"
 [[ -s $tmp/snapdiff ]] && head -20 "$tmp/snapdiff" >&2
-check "a second run announces no link, write or backup" "$(! grep -Eq '^(link|backup|prune) ' <<<"$out2"; echo $?)"
+check "a second run announces no change of any kind" "$(! grep -Eq '^(link|relink|unlink|backup|prune|write|copy|create|changed|hooks) ' <<<"$out2"; echo $?)"
+grep -E '^(link|relink|unlink|backup|prune|write|copy|create|changed|hooks) ' <<<"$out2" >&2
 check "the repo copy stays clean after two runs" "$([[ -z $(git -C "$copy" status --porcelain) ]]; echo $?)"
 
 # Behavior of the result, not the installer's own list.

@@ -62,7 +62,8 @@ If requirements are ambiguous or conflict, state your assumption and ask before 
 
 - Authored config, edit these: `wezterm/`, `iterm2/`, `warp/`, `obsidian/`, `zsh/`, `git/`, `nvim/`, `vscode/`, `claude/`.
 - Runtime code, tested: `wezterm/lib/*.lua`, `iterm2/agent.py` and `iterm2/lib/`, `warp/lib/`, `wezterm/notify.sh`, `wezterm/opencode/`,
-  `wsl/` (the Ubuntu side every Windows frontend attaches to; `bootstrap-wsl.sh` sets it up) and `windows/lib/`.
+  `wsl/` (the Ubuntu side every Windows frontend attaches to; `bootstrap-wsl.sh` sets it up), `windows/lib/`,
+  `harness/` (the one writer of the keys this repo owns in agent configs) and `lib/packs.sh` (macOS and WSL).
 - Facts, read on setup or when asked what drifted: `BOM.md`, `Brewfile`, `vscode/extensions.txt`.
 - Terminal behavior map and known gaps: `PARITY.md`.
 
@@ -72,11 +73,14 @@ If requirements are ambiguous or conflict, state your assumption and ask before 
   A shortcut or behavior change lands in `iterm2/lib/iterm_profile.py` and `wezterm/lib/` in the same change, or it is not done.
   A gap one terminal cannot close is named in `PARITY.md`, never left implicit.
 - Warp is opt-in on Mac and best effort: a behavior change updates `warp/lib/warp_config.py` or names the Warp gap in `PARITY.md`.
+  Opt-in frontends carry a keep-or-remove date in `PARITY.md`; a new frontend starts there.
   `tools/terminal_bindings.py` rejects a shortcut behavior with neither a Warp record nor a Warp gap.
 - Windows supports both Windows Terminal with WSL/tmux and native WezTerm with WSL. Frontend adapters own UI behavior; shared Linux process, lease and agent policies live in `wsl/`. Mac-only behavior is marked in `BOM.md`.
 - Never commit third-party plugin code, themes, plists, sessions, secrets or planning dirs.
   One exception: `obsidian/snippets/AnuPpuccin-extended-colorschemes.css` (upstream copy, see `BOM.md`).
 - Each tool keeps its own theme on purpose (Catppuccin terminals, AnuPpuccin Obsidian, Monokai Dimmed VS Code, Claude orange): the color says which tool is in front.
+  Terminal, tmux and prompt colours come from `theme/palette.json`; `tests/palette_test.py` rejects any other.
+- An agent config key this repo sets (hook, gate, permission) is a `harness/managed.json` entry applied by `harness/apply.py`; no second writer.
 - Footguns live next to the code they protect; read the doc for an area (table at the end) before editing it.
 - Line endings: `.gitattributes` and `.editorconfig` require LF, except CRLF for `.bat`/`.cmd`.
 
@@ -112,7 +116,7 @@ Standing rules; the history behind each is in `docs/decisions.md`.
 - WezTerm stays as the Windows fallback terminal; don't propose retiring it.
 - Packs (`lib/packs.sh`, `work_template/`) stay; base is generic and packs graft on.
 - No macOS CI job; the Mac gate is `tests/run.sh --strict` run locally.
-- CI flake: tmux tests (`test_tmux_shortcuts`, `test_tmux_exit`) flaked once on Linux; rerun once before debugging.
+- tmux flake: `test_tmux_exit` fails about 1 run in 5 on tmux 3.4 (a dead pane's process is never reaped, so no exit status); rerun before debugging.
 - Do not show the unified migration PR for review before the exit list in `docs/todo.md` item 9 is met.
 
 ## When to read what
@@ -126,4 +130,5 @@ Standing rules; the history behind each is in `docs/decisions.md`.
 | Change a shortcut | `PARITY.md`, `docs/terminal-bindings.md` |
 | Windows or WSL | `WINDOWS_FOOTGUNS.md`, `docs/windows.md` |
 | Set up or reconcile a machine | `BOM.md`, then `docs/operations.md` for migration |
+| Find drift | `./bootstrap.sh --status` (one line per component) |
 | Run tests | `tests/run.sh`, the Tests section |

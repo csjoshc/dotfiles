@@ -13,18 +13,14 @@ Key repeat and press-and-hold affect every terminal, nvim and TUI agent session;
 It is also the part of a Mac setup that is lost first on a new machine, since none of it lives in a dotfile.
 Caveat: some keys need a logout or `killall Finder`/`killall Dock` to apply; print that instead of killing apps.
 
-## 2. SSH key and commit signing on a fresh machine
+## 2. SSH key and commit signing on a fresh machine (implemented)
 
-What: if `~/.ssh/id_ed25519` is missing, generate it (`ssh-keygen -t ed25519 -C <email from ~/.gitconfig.local>`), add it to the agent with the keychain flag, write `~/.ssh/allowed_signers`, and print the `gh ssh-key add --type signing` command for each account.
-Why: `git_global_block` enables SSH signing only when the public key already exists, so a new machine silently gets unsigned commits until someone notices.
-Generating the key is the one step this repo cannot skip and still call itself machine setup.
-The upload stays manual because `gh` has two accounts here and the right one depends on `GH_CONFIG_DIR`.
+`bootstrap.sh` creates `~/.ssh/id_ed25519` on the login home when it is missing, adds it to the agent with the keychain flag, writes `~/.ssh/allowed_signers` and prints the `gh ssh-key add` commands; the upload stays manual.
 
-## 3. Xcode Command Line Tools and Homebrew
+## 3. Homebrew on a fresh machine (implemented)
 
-What: at the top of `bootstrap.sh`, run `xcode-select --install` when `xcode-select -p` fails, and install Homebrew from its official script when `brew` is missing, instead of exiting with a message.
-Why: a brand new Mac fails today at the first check; the script's purpose is that first run.
-Caveat: both prompt for a password or a GUI click, so the script must stop and ask to be rerun after each, not loop.
+`bootstrap.sh` runs Homebrew's official installer when `brew` is missing, from a terminal only, and stops on failure.
+The installer brings the Command Line Tools it needs, so bootstrap does not call `xcode-select --install` itself (`BOM.md` prefers bottles over developer tools).
 
 ## 4. Keyboard remap: Karabiner-Elements
 
@@ -60,7 +56,7 @@ Add only what gets used; the Brewfile is deliberately small.
 
 ## 8. OMP tests out of `wezterm/`
 
-Moot in part: `omp-defaults.sh` and the three `omp_*_test.sh` files are gone; the OMP config defaults are a `BOM.md` line.
+Moot in part: the three `omp_*_test.sh` files are gone, and the OMP config defaults are `harness/` data with unit tests.
 What is left is `wezterm/omp/e2e_test.py` and its selectors in `run_dispatch.sh`, which could move to `omp/` since only the `--interaction` mode needs WezTerm.
 
 ## 9. Unified migration is not load-bearing yet

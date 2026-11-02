@@ -5,7 +5,7 @@
 #   3 packs   install every registered pack, in NN order                     (private repos)
 #   4 sync    skill links and MCP definitions; native bindings are agent-reconciled
 # Usage: ./bootstrap.sh [--dry-run] [--add-pack <dir> [--order NN]]
-#          [--agent-hooks] [--git-hooks] [--no-sync] [--wezterm]
+#          [--git-hooks] [--no-sync] [--wezterm]
 #        ./bootstrap.sh --secrets | --status | --fix-links | --remove-pack <name>
 #          | --add-vault <dir> [--update] | --capture-vault <dir> | --remove-vault <dir>
 #          (these run alone and exit)
@@ -17,9 +17,9 @@
 #   --capture-vault copy vault changes back into obsidian/; review the diff before committing.
 #   --remove-vault unregister a vault; its files are left alone.
 #   --no-sync      skip phase 4.
-#   --agent-hooks  also wire wezterm-notify into Claude Code's hooks (edits ~/.claude/settings.json,
-#                  keeping a backup); needed for the agent status colors and notifications.
 #   --wezterm      also install WezTerm nightly (iTerm2 is the default terminal).
+#   (harness)      on Mac every harness/apply.py part is applied each run, no opt-out; WSL still
+#                  gates its notify parts behind --agent-hooks.
 #   --git-hooks    run `pre-commit install` in this repo, so the gitleaks hook runs on
 #                  commit (writes .git/hooks/pre-commit; opt-in, like the other hooks).
 #   --secrets      only set up ~/.config/secrets/{work,personal}.env from templates plus pack
@@ -28,15 +28,14 @@
 #   --fix-links    repair base links, migrate the legacy gh guard and managed git config; real
 #                  files and foreign links are reported, never moved aside or replaced
 #                  (the full run owns backing those up, and --status names them first).
-#   --status       show base link health, WezTerm config shadows and build, Brewfile commands
-#                  shadowed by another install on PATH, uncommitted edits, the layers and the
-#                  registered packs; exits 1 if a base link, the WezTerm config or build, or a
-#                  brew command is off.
+#   --status       read-only drift report: base links, WezTerm config shadows and build, Brewfile
+#                  commands shadowed on PATH, uncommitted edits, packs and vaults, then one line per
+#                  component check (iTerm2, Warp, OMP pin, macOS defaults, skill links, agent
+#                  harness configs); exits 1 if anything is MISSING or DRIFT.
 # Existing files are moved aside (*.pre-bootstrap.<timestamp>), never deleted.
 set -euo pipefail
 
 DRY=0
-HOOKS=0
 SECRETS=0
 GITHOOKS=0
 WEZTERM=0
@@ -51,11 +50,10 @@ ADD_VAULT=""
 CAPTURE_VAULT=""
 REMOVE_VAULT=""
 UPDATE=0
-usage="use --dry-run, --add-pack <dir> [--order NN], --remove-pack <name>, --add-vault <dir> [--update], --capture-vault <dir>, --remove-vault <dir>, --status, --fix-links, --secrets, --no-sync, --agent-hooks, --wezterm and/or --git-hooks"
+usage="use --dry-run, --add-pack <dir> [--order NN], --remove-pack <name>, --add-vault <dir> [--update], --capture-vault <dir>, --remove-vault <dir>, --status, --fix-links, --secrets, --no-sync, --wezterm and/or --git-hooks"
 while (( $# )); do
   case $1 in
     --dry-run) DRY=1 ;;
-    --agent-hooks) HOOKS=1 ;;
     --wezterm) WEZTERM=1 ;;
     --secrets) SECRETS=1 ;;
     --git-hooks) GITHOOKS=1 ;;
@@ -82,7 +80,7 @@ vault_actions=0
 (( vault_actions <= 1 )) || { echo "choose one vault action"; exit 2; }
 if (( vault_actions )); then
   [[ -z $ADD_PACK && -z $REMOVE_PACK && -z $ADD_ORDER && $SYNC -eq 1 ]] &&
-    (( ! STATUS && ! FIXLINKS && ! SECRETS && ! HOOKS && ! GITHOOKS && ! WEZTERM )) || {
+    (( ! STATUS && ! FIXLINKS && ! SECRETS && ! GITHOOKS && ! WEZTERM )) || {
     echo "vault actions run alone (with --dry-run and optional --update)"; exit 2;
   }
 fi
@@ -94,6 +92,7 @@ STAMP="$(date +%Y%m%d-%H%M%S)"
 . "$REPO/lib/packs.sh"
 . "$REPO/lib/vaults.sh"
 . "$REPO/lib/vscode.sh"
+. "$REPO/lib/status.sh"
 
 
 # Every link the base layer owns, as source then target. The install and --status both read this
@@ -125,79 +124,6 @@ BASE_LINKS=(
 )
 abs_src() { if [[ $1 == /* ]]; then echo "$1"; else echo "$REPO/$1"; fi; }
 
-# Reports each base link that is not a live link to its source, things that make WezTerm read a
-# different config, and uncommitted edits (live here through the links, absent on other machines).
-# Prints nothing per link when all is well. Returns 1 if any problem was found.
-base_status() {
-  local i src dst ok=0 bad=0 dirty
-  for (( i = 0; i < ${#BASE_LINKS[@]}; i += 2 )); do
-    src=$(abs_src "${BASE_LINKS[i]}") dst=${BASE_LINKS[i + 1]}
-    if [[ -L $dst ]] && link_target_matches "$dst" "$src" && [[ -e $dst ]]; then
-      ok=$((ok + 1)); continue
-    fi
-    bad=$((bad + 1))
-    if [[ -L $dst ]] && link_target_matches "$dst" "$src"; then echo "BROKEN   $dst -> $src (source missing)"
-    elif [[ -L $dst ]]; then echo "WRONG    $dst -> $(readlink "$dst") (want $src)"
-    elif [[ -e $dst ]]; then echo "REPLACED $dst is a real file, not a link to $src"
-    else echo "MISSING  $dst (want a link to $src)"; fi
-  done
-  echo "base links ok=$ok problems=$bad"
-  # WezTerm reads ~/.wezterm.lua or $WEZTERM_CONFIG_FILE instead of the linked file.
-  if [[ -e $HOME/.wezterm.lua || -L $HOME/.wezterm.lua ]]; then
-    echo "SHADOW   $HOME/.wezterm.lua exists; WezTerm may load it instead of the linked config"
-    bad=$((bad + 1))
-  fi
-  if [[ -n ${WEZTERM_CONFIG_FILE:-} && $WEZTERM_CONFIG_FILE != "$HOME/.config/wezterm/wezterm.lua" ]]; then
-    echo "SHADOW   WEZTERM_CONFIG_FILE=$WEZTERM_CONFIG_FILE overrides the linked config"
-    bad=$((bad + 1))
-  fi
-  dirty=$(git -C "$REPO" status --porcelain 2>/dev/null | wc -l | tr -d ' ')
-  if (( dirty )); then
-    echo "DIRTY    $dirty uncommitted path(s) in $REPO; live here, missing on other machines until committed"
-  fi
-  # Every agent session loads this file, so it is kept short; prune with the memory skill.
-  local lines
-  lines=$(wc -l <"$REPO/agents/AGENTS.md" | tr -d ' ')
-  (( lines > 100 )) && echo "LONG     $REPO/agents/AGENTS.md has $lines lines (cap 100); prune it with the memory skill"
-  (( bad == 0 ))
-}
-
-# Reports Brewfile commands that resolve somewhere other than Homebrew's bin: a copy from another
-# installer earlier on PATH (uv's, a hand-built binary) silently wins and goes stale. Prints
-# nothing when all is well. Returns 1 if any command is shadowed.
-brew_shadow_status() {
-  local prefix formula bin name found bad=0
-  for prefix in /opt/homebrew /usr/local; do [[ -x $prefix/bin/brew ]] && break; done
-  [[ -x $prefix/bin/brew ]] || return 0
-  while read -r formula; do
-    [[ -d $prefix/opt/$formula/bin ]] || continue
-    for bin in "$prefix/opt/$formula/bin"/*; do
-      name=${bin##*/}
-      [[ -e $prefix/bin/$name ]] || continue
-      found=$(command -v "$name" || true)
-      [[ -z $found || $found == "$prefix/bin/$name" ]] && continue
-      [[ $name == gh && $found -ef "$REPO/git/gh-guard.sh" ]] && continue
-      echo "SHADOW   $name resolves to $found, not $prefix/bin/$name (brew \"$formula\")"
-      bad=$((bad + 1))
-    done
-  done < <(sed -n 's/^brew "\([^"]*\)".*/\1/p' "$REPO/Brewfile")
-  (( bad == 0 ))
-}
-
-# The tab bar inset and pill layout were checked on this nightly build; another build can shift
-# them. Prints one line and returns 1 when the installed WezTerm differs; silent when it matches
-# or is not installed. WEZTERM_APP overrides the binary (tests).
-WEZTERM_KNOWN_GOOD=20261010-083911-e2a98e1b
-wezterm_build_status() {
-  local bin=${WEZTERM_APP:-/Applications/WezTerm.app/Contents/MacOS/wezterm} ver
-  [[ -x $bin ]] || return 0
-  # || true: set -e must not turn a failed version probe into an aborted bootstrap.
-  ver=$("$bin" --version 2>/dev/null | awk '{print $2}') || true
-  [[ $ver == "$WEZTERM_KNOWN_GOOD" ]] && return 0
-  echo "BUILD    WezTerm is ${ver:-unknown}, the config was checked on $WEZTERM_KNOWN_GOOD; check the tab bar, then update WEZTERM_KNOWN_GOOD"
-  return 1
-}
-
 # Repairs missing base links and links into the retired ~/bootstrap checkout. A real file or a
 # foreign link at a destination is reported and left alone. Every base link ok counts toward success.
 fix_links() {
@@ -226,6 +152,31 @@ migrate_legacy_gh_guard() {
   if [[ -L $dst && $dst -ef $HOME/bootstrap/git/gh-guard.sh ]]; then
     link_to "$src" "$dst" backup
   fi
+}
+
+# git_global_block turns on SSH commit signing only when this key exists, so a new Mac without one
+# would silently make unsigned commits. Generating it prompts for a passphrase; only the login home,
+# so tests never block on it. Uploading stays manual: the right gh account depends on GH_CONFIG_DIR.
+ssh_key_setup() {
+  local key=$HOME/.ssh/id_ed25519 email signers=$HOME/.ssh/allowed_signers line
+  login_home || return 0
+  email=$(git config --file "$HOME/.gitconfig.local" --get user.email 2>/dev/null) || true
+  if [[ ! -f $key ]]; then
+    if [[ -z $email ]]; then echo "ssh: no $key and no email in ~/.gitconfig.local yet; set it, then re-run"; return 0; fi
+    if (( DRY )); then echo "[dry-run] ssh-keygen -t ed25519 -C $email -f $key"; return 0; fi
+    [[ -t 0 ]] || { echo "ssh: no $key; re-run from a terminal to create it (it asks for a passphrase)"; return 0; }
+    echo "ssh: creating $key for $email (choose a passphrase; the keychain remembers it)"
+    mkdir -p "$HOME/.ssh" && chmod 700 "$HOME/.ssh"
+    ssh-keygen -t ed25519 -C "$email" -f "$key" || { echo "ssh: ssh-keygen failed"; INCOMPLETE=1; return 0; }
+    ssh-add --apple-use-keychain "$key" || echo "ssh: add it to the agent later: ssh-add --apple-use-keychain $key"
+    echo "ssh: upload it for each gh account: gh ssh-key add $key.pub --type authentication; gh ssh-key add $key.pub --type signing"
+  fi
+  [[ -n $email && -f $key.pub ]] || return 0
+  line="$email $(cut -d' ' -f1,2 "$key.pub")"
+  # Any line naming this public key already lets git verify it, whatever else that line says.
+  grep -qF "$(cut -d' ' -f2 "$key.pub")" "$signers" 2>/dev/null && return 0
+  echo "append   $signers (signing key for $email)"
+  (( DRY )) || printf '%s\n' "$line" >>"$signers"
 }
 
 # ~/.gitconfig stays a real local file; only its managed block is regenerated and backed up.
@@ -282,11 +233,12 @@ if (( STATUS )); then
   base_status || rc=1
   brew_shadow_status || rc=1
   wezterm_build_status || rc=1
-  packs_status
+  packs_status || rc=1
   vault_status=$(vaults_status)
   printf '%s\n' "$vault_status"
   if [[ $vault_status =~ (^|$'\n')DRIFT[[:space:]] ||
         $vault_status =~ missing=[1-9] || $vault_status =~ [[:space:]]MISSING[[:space:]] ]]; then rc=1; fi
+  components_status || rc=1
   secrets_hint
   exit $rc
 fi
@@ -303,7 +255,7 @@ if [[ -n $ADD_VAULT ]]; then
 fi
 if [[ -n $CAPTURE_VAULT ]]; then vault_capture "$CAPTURE_VAULT"; exit; fi
 if [[ -n $REMOVE_VAULT ]]; then vault_remove "$REMOVE_VAULT"; exit; fi
-[[ -z $REMOVE_PACK ]] || { pack_remove "$REMOVE_PACK"; exit 0; }
+[[ -z $REMOVE_PACK ]] || { pack_remove "$REMOVE_PACK" || exit 1; exit 0; }
 if (( SECRETS )); then
   secrets_setup
   exit 0
@@ -311,9 +263,23 @@ fi
 
 [[ "$(uname -s)" == "Darwin" ]] || { echo "macOS only (Windows is not covered yet)"; exit 1; }
 
+# A brand new Mac has no Homebrew. Its official installer asks for the admin password and installs
+# the Command Line Tools it needs, so it runs in the foreground; anything else waits for a rerun.
 if ! command -v brew >/dev/null; then
-  echo "Homebrew missing; install it from https://brew.sh, then re-run."
-  exit 1
+  if (( DRY )); then
+    echo "[dry-run] install Homebrew from https://brew.sh (asks for the admin password)"
+  elif [[ -t 0 ]]; then
+    echo "Homebrew missing; running its installer from https://brew.sh"
+    /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)" \
+      || { echo "Homebrew install failed; fix the message above, then re-run."; exit 1; }
+    for prefix in /opt/homebrew /usr/local; do
+      [[ -x $prefix/bin/brew ]] && { eval "$("$prefix/bin/brew" shellenv)"; break; }
+    done
+    command -v brew >/dev/null || { echo "Homebrew installed but not found; open a new shell, then re-run."; exit 1; }
+  else
+    echo "Homebrew missing; run ./bootstrap.sh from a terminal so its installer can ask for the password."
+    exit 1
+  fi
 fi
 
 # A cask for an app installed by hand (iTerm2, VS Code) makes bundle exit non-zero; the rest still installs.
@@ -326,10 +292,9 @@ if (( WEZTERM )); then
   if [[ -d /Applications/WezTerm.app ]]; then echo "ok       WezTerm installed"; else run brew install --cask wezterm@nightly; fi
 fi
 
-# OMP is pinned: newer builds changed the profile format. Not a cask, so brew bundle cannot do it.
-if [[ $(PATH="$HOME/.local/bin:$PATH" omp --version 2>/dev/null | head -1) != 'omp/18.12.2' ]]; then
-  if (( DRY )); then echo "[dry-run] install OMP 18.12.2 to ~/.local/bin"
-  else curl -fsSL https://raw.githubusercontent.com/can1357/oh-my-pi/main/scripts/install.sh | bash -s -- --binary --ref v18.12.2
+if ! omp_status >/dev/null; then
+  if (( DRY )); then echo "[dry-run] install OMP $OMP_VERSION to ~/.local/bin"
+  else curl -fsSL https://raw.githubusercontent.com/can1357/oh-my-pi/main/scripts/install.sh | bash -s -- --binary --ref "v$OMP_VERSION"
   fi
 fi
 
@@ -339,23 +304,14 @@ if [[ -d /Applications/Warp.app ]]; then
   if (( DRY )); then "$REPO/warp/install.sh" --dry-run; else "$REPO/warp/install.sh"; fi
 fi
 
-# Wave is opt-in too (brew install --cask wave); configure it only where it is installed.
-if [[ -d /Applications/Wave.app ]]; then
-  if (( DRY )); then "$REPO/wave/install.sh" --dry-run; else "$REPO/wave/install.sh"; fi
-fi
-
-# Smart quotes and auto-capitalization mangle pasted code; press-and-hold swallows held j/k in vim.
-# Only on the login home, so the tests' throwaway HOME never writes the real global domain.
-if [[ $HOME == "$(dscl . -read "/Users/$USER" NFSHomeDirectory 2>/dev/null | awk '{print $2}')" ]]; then
-  for key in ApplePressAndHoldEnabled NSAutomaticQuoteSubstitutionEnabled NSAutomaticDashSubstitutionEnabled \
-             NSAutomaticPeriodSubstitutionEnabled NSAutomaticCapitalizationEnabled NSAutomaticSpellingCorrectionEnabled; do
-    run defaults write -g "$key" -bool false
-  done
+if login_home; then
+  for key in "${MACOS_DEFAULTS[@]}"; do run defaults write -g "$key" -bool false; done
 fi
 
 # Only when WezTerm is opted in: the tab bar layout depends on this build (see wezterm_build_status).
 (( WEZTERM )) && { wezterm_build_status || true; }
 
+ssh_key_setup
 migrate_legacy_gh_guard
 git_global_setup
 # Without the local file commits have no author; the tracked config holds no identity.
@@ -379,11 +335,12 @@ fi
 
 run mkdir -p "$HOME/.zshrc.d"
 
-# Optional: wire wezterm-notify into Claude Code's hooks. Off by default because it edits a file
-# that holds personal settings; it only adds what is missing and backs the file up first.
-if (( HOOKS )); then
-  if (( DRY )); then "$REPO/wezterm/agent-hooks.sh" --dry-run; else "$REPO/wezterm/agent-hooks.sh"; fi
-fi
+# harness/ owns the keys this repo sets in agent configs (harness/managed.json): notify hooks, the
+# merge gate, the secret-store read deny and OMP defaults. JSON edits are backed up; the rest is
+# the user's.
+harness_args=(--profile mac --stamp "$STAMP")
+(( DRY )) && harness_args+=(--dry-run)
+python3 "$REPO/harness/apply.py" "${harness_args[@]}" || INCOMPLETE=1
 
 # Optional: turn on the gitleaks pre-commit hook in this repo. Opt-in because it writes
 # into each repo's .git/hooks; pre-commit install is safe to repeat.
@@ -408,8 +365,9 @@ else
 fi
 
 # Phase 3, packs: register (once) and install every pack, in NN order.
-[[ -z $ADD_PACK ]] || pack_add "$ADD_PACK" "${ADD_ORDER:-$PACK_DEFAULT_ORDER}"
-packs_install_all
+[[ -z $ADD_PACK ]] || pack_add "$ADD_PACK" "${ADD_ORDER:-$PACK_DEFAULT_ORDER}" || exit 1
+# A failed pack sets INCOMPLETE; the remaining phases still run.
+packs_install_all || true
 
 vscode_setup
 
@@ -429,49 +387,16 @@ agent_sync() {
   else
     python3 "$sync/sync.py" || { echo "WARN     sync.py failed; re-run it by hand"; INCOMPLETE=1; }
   fi
-  if [[ ! -e $master && ! -L $master ]]; then
-    template=$sync/references/mcp.example.json
-    if [[ ! -f $template ]]; then
-      echo "sync: no MCP master at $master or template at $template; MCP setup skipped"
-      return
-    fi
-    echo "create   $master from $template (empty server list; examples saved separately)"
-    if (( DRY )); then
-      echo "[dry-run] create private directory (700) and MCP config (600)"
-      echo "MCP bindings: reconcile native entries after the starter config is created"
-      return
-    fi
-    # Disabled entries actively remove servers, so examples stay outside the managed server map.
-    # Exclusive creation also protects a config created by another process during this run.
-    if ! python3 - "$template" "$master" <<'PY'
-import json, os, sys
-from pathlib import Path
-template, master = map(Path, sys.argv[1:])
-data = json.loads(template.read_text())
-examples = data.pop('mcpServers')
-for server in examples.values():
-    server['enabled'] = False
-data['_exampleServers'] = examples
-data['mcpServers'] = {}
-data['_readme'] = data.get('_readme', '') + ' Copy entries from _exampleServers into mcpServers and enable only the servers you use.'
-os.umask(0o077)
-master.parent.mkdir(parents=True, exist_ok=True)
-master.parent.chmod(0o700)
-with master.open('x') as stream:
-    json.dump(data, stream, indent=2)
-    stream.write('\n')
-PY
-    then
-      echo "WARN     sync: could not create $master; MCP servers not synced"
-      INCOMPLETE=1
-      return
-    fi
-  fi
-  if [[ ! -f $master ]]; then
-    echo "WARN     sync: $master is not a regular config file; left untouched"
-    INCOMPLETE=1
+  template=$sync/references/mcp.example.json
+  if [[ ! -e $master && ! -L $master && ! -f $template ]]; then
+    echo "sync: no MCP master at $master or template at $template; MCP setup skipped"
     return
   fi
+  (( DRY )) && seed_flag=(--dry-run) || seed_flag=()
+  seed_out=$(python3 "$REPO/lib/mcp_seed.py" ${seed_flag[@]+"${seed_flag[@]}"} "$template" "$master" 2>&1) ||
+    { echo "WARN     sync: $seed_out" >&2; INCOMPLETE=1; return; }
+  [[ -z $seed_out ]] || echo "$seed_out"
+  if (( DRY )) && [[ ! -e $master && ! -L $master ]]; then return; fi
   # The bulk writer can overwrite scoped commands and each consumer's reviewed permission choices.
   echo "MCP bindings: reconcile native entries using docs/operations.md#secrets; no automatic rewrite"
 }
@@ -488,5 +413,4 @@ fi
 echo "Layers and packs: ./bootstrap.sh --status"
 secrets_hint
 [[ -x $REPO/.git/hooks/pre-commit ]] || (( GITHOOKS )) || echo "The gitleaks pre-commit hook is not enabled in this repo: ./bootstrap.sh --git-hooks"
-(( HOOKS )) || echo "Agent status (tab colors, notifications) needs Claude Code hooks: ./bootstrap.sh --agent-hooks"
 exit "$INCOMPLETE"

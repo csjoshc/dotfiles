@@ -663,6 +663,16 @@ lbl = label_for({ title = "zsh", current_working_dir = "/tmp/elsewhere" })
 check("T4 a bare shell outside a repo is named by its directory", lbl:find(" 1: elsewhere ", 1, true) ~= nil and not lbl:find("zsh", 1, true), lbl)
 lbl = label_for({ title = "", current_working_dir = "/tmp/elsewhere/" })
 check("T4 an untitled shell outside a repo is named by its directory", lbl:find(" 1: elsewhere ", 1, true) ~= nil, lbl)
+lbl = label_for({ title = "\u{2733} Claude Code", current_working_dir = "/Users/me/Projects/example-project" })
+check("T4b an agent outside a repo is named by its directory, not just its glyph",
+	lbl:find("\u{273b} \u{b7} example-project", 1, true) ~= nil, lbl)
+lbl = label_for({ title = "\u{2733} Fix titles", current_working_dir = "/Users/me/Projects/example-project" })
+check("T4b the task summary still follows the directory", lbl:find("\u{273b} \u{b7} example-project \u{b7} Fix titles", 1, true) ~= nil, lbl)
+-- Titles and process names captured from live wrapper-omp and wrapper-opencode panes.
+lbl = label_for({ title = "\u{3c0} > example-project", foreground_process_name = "/Users/me/.local/bin/omp", current_working_dir = "/Users/me/Projects/example-project" })
+check("T4b OMP outside a repo is named by its directory", lbl:find("omp \u{b7} example-project", 1, true) ~= nil, lbl)
+lbl = label_for({ title = "OpenCode", foreground_process_name = "/opt/homebrew/bin/opencode", current_working_dir = "/Users/me/Projects/example-project" })
+check("T4b opencode outside a repo is named by its directory", lbl:find("opencode \u{b7} example-project", 1, true) ~= nil, lbl)
 git_out["/work/wt"] = "/work/wt\nHEAD\n"
 lbl = label_for({ title = "\u{2733} x", current_working_dir = "/work/wt" })
 check("T5 detached HEAD shows the short commit", lbl:find("wt@abc1234", 1, true) ~= nil, lbl)
@@ -1442,6 +1452,60 @@ do
 		else
 			wezterm.run_child_process({ "rmdir", home .. "/.handoff", home })
 		end
+	end
+end
+
+-- ---- G1..G4: closing an agent pane asks the agent to exit first; other panes close at once
+do
+	local panes = require("panes")
+	check("G1 claude, codex and npm codex are agents",
+		panes.agent_exit_command({ "claude", "--resume" }) == "/exit"
+		and panes.agent_exit_command({ "/opt/homebrew/bin/codex" }) == "/quit"
+		and panes.agent_exit_command({ "node", "/usr/lib/node_modules/@openai/codex/bin/codex.js" }) == "/quit"
+		and panes.agent_exit_command("claude --append-system-prompt be terse") == "/exit")
+	check("G2 shells and other programs are not agents",
+		panes.agent_exit_command({ "zsh" }) == nil and panes.agent_exit_command(nil) == nil
+		and panes.agent_exit_command({ "vim", "claude" }) == nil)
+	local close = key_action("w", platform.mods.CMD)
+	check("G3 the close shortcut is a callback", close ~= nil)
+	if close then
+		local function run_close(argv_after, gone_at)
+			local argv = { "claude" }
+			local p = mk_pane(7, {})
+			function p:get_foreground_process_info() return { argv = argv } end
+			local win = { performed = {} }
+			function win:perform_action(a) self.performed[#self.performed + 1] = a end
+			local sleep, slept = wezterm.sleep_ms, 0
+			wezterm.sleep_ms = function(ms)
+				slept = slept + ms
+				if slept >= (gone_at or 1000) then argv = argv_after end
+			end
+			local ok, err = pcall(close, win, p)
+			wezterm.sleep_ms = sleep
+			return ok, err, win.performed, slept
+		end
+		local ok, err, performed, slept = run_close({ "zsh" })
+		check("G3 an agent pane gets Ctrl+C, its exit command and Enter, then closes", ok and #performed == 4
+			and send_string_of[performed[2]] == "/exit"
+			and wezterm.to_string(performed[4]) == wezterm.to_string(wezterm.action.CloseCurrentPane({ confirm = false })),
+			tostring(err))
+		check("G3 the close waits only until the agent is gone", slept < 2000, tostring(slept))
+		ok, err, performed, slept = run_close({ "claude" })
+		check("G4 an agent that never exits is closed after the wait", ok and #performed == 4 and slept >= 5000,
+			tostring(err) .. " " .. tostring(slept))
+		-- The agent quits on the Ctrl+C itself: nothing more may be typed into the shell behind it.
+		ok, err, performed = run_close({ "zsh" }, 300)
+		check("G4 an agent gone after Ctrl+C gets no exit string, then closes", ok and #performed == 2
+			and wezterm.to_string(performed[2]) == wezterm.to_string(wezterm.action.CloseCurrentPane({ confirm = false })),
+			tostring(err) .. " " .. tostring(performed and #performed))
+		local p = mk_pane(8, {})
+		function p:get_foreground_process_info() return { argv = { "zsh" } } end
+		local win = { performed = {} }
+		function win:perform_action(a) self.performed[#self.performed + 1] = a end
+		ok, err = pcall(close, win, p)
+		check("G4 a shell pane closes at once without a prompt", ok and #win.performed == 1
+			and wezterm.to_string(win.performed[1]) == wezterm.to_string(wezterm.action.CloseCurrentPane({ confirm = false })),
+			tostring(err))
 	end
 end
 

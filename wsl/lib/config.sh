@@ -9,11 +9,11 @@
 export PATH="$HOME/.local/bin:$PATH"
 
 wsl_configure() {
-  local defaults=${BOOTSTRAP_OMP_DEFAULTS:-$REPO/wsl/omp/omp-defaults.sh} args=()
-  (( ! DRY )) || args=(--dry-run)
+  local args=(--profile wsl)
+  (( ! DRY )) || args+=(--dry-run)
   wsl_configure_base || return
   wsl_default_shell || return
-  bash "$defaults" "${args[@]}" || return
+  python3 "$REPO/harness/apply.py" "${args[@]}" omp.defaults || return
   packs_install_all || return
   wsl_agent_sync || return
   wsl_agent_hooks || return

@@ -1,72 +1,76 @@
 # Bootstrap operations guide
 
-**Summary:** This guide covers bootstrap setup and the opt-in agent procedure for reconciling existing local settings.
+**Summary:** This guide covers bootstrap procedures and the reasons behind them; facts about what a machine needs live in their owners.
+`BOM.md` owns what is installed and linked, `PARITY.md` owns terminal behavior and gaps, `harness/managed.json` owns agent config keys, and each component README owns its footguns.
 Bootstrap does not overwrite existing VS Code settings; use the agent-assisted settings migration below when those need updating.
 
-Mac setup: iTerm2 by default (WezTerm behind `--wezterm`), zsh, starship, a small Brewfile.
-Node versions come from mise; choose a default with `mise use --global --pin node@<version>`, or run `mise install` in a project that declares its versions.
-The shell also reads `.nvmrc` and `.node-version` through mise, without loading nvm; Python environments stay with uv.
+## Setup
 
-Obsidian vaults are seeded by the shared engine in `lib/vaults.sh`.
-On Mac, use `./bootstrap.sh --add-vault <vault-path>`; on Windows, `bootstrap.ps1 -AddVault` forwards through WSL.
-Both preserve differing files unless the explicit update option is set; see `BOM.md` for capture and removal steps.
+```sh
+./bootstrap.sh --dry-run   # show what would change
+./bootstrap.sh
+```
 
-The Brewfile installs iTerm2, Obsidian, VS Code and OpenCode.
-Bootstrap passes `--no-upgrade` to avoid requested upgrades; Homebrew may still upgrade dependencies needed for an installation.
-Pass `--wezterm` to also install the `wezterm@nightly` cask (the stable cask is years old).
+Apps, casks and pins: `BOM.md#tools` and `BOM.md#apps`.
+Bootstrap passes `--no-upgrade` to `brew bundle` to avoid requested upgrades; Homebrew may still upgrade dependencies needed for an installation.
 An existing WezTerm app is left alone; upgrade it deliberately with `brew upgrade --cask wezterm@nightly --greedy-latest`.
 A bundle failure, including a conflict with a hand-installed app, lets the remaining setup continue but marks the run incomplete and exits nonzero.
 Resolve the reported failures before rerunning; bootstrap does not assume every failure is an app conflict.
 First launch may need right-click > Open.
-iTerm2 config is the Dynamic Profile and AutoLaunch script from `iterm2/`. WezTerm still reads `~/.config/wezterm/wezterm.lua`, which the script always symlinks, so editing the repo file edits the live WezTerm config even when WezTerm is not the default install.
+Existing files are moved to `*.pre-bootstrap.<timestamp>`, never deleted.
 
-With `--wezterm`, panes run in a background mux server (`unix_domains` in `wezterm.lua`), so closing a window detaches and leaves processes such as a Claude session running. Reopen WezTerm to reattach. Cmd+W (close pane or tab) still ends that pane's process. Windows opened before this was enabled are not in the server. Stopping the server (`pkill wezterm-mux-server`) kills every pane in it. After editing `wezterm.lua`, a running server may need a restart to see the change; do that only when no work is running in it. Not enabled on Windows.
+Node versions come from mise; choose a default with `mise use --global --pin node@<version>`, or run `mise install` in a project that declares its versions.
+The shell also reads `.nvmrc` and `.node-version` through mise, without loading nvm; Python environments stay with uv.
 
+The shared skills source lives under `skills/` in this repository.
+Clone and update `~/dotfiles` through its normal Git workflow; bootstrap does not clone or pull a separate skills checkout.
 
-`wezterm/wezterm.lua` is a thin entry point; the config lives in `wezterm/lib/` (linked next to it by `bootstrap.sh`), one module per concern.
-`look.lua` is appearance and dimming, `session.lua` is the mux server and scrollback, `agent_status.lua` is the tab colors, badge, notifications and the jump key, `panes.lua` is fan-out and immediate pane close, and `shortcuts.lua` is every key binding plus the Cmd+/ helper.
-`platform.lua` says which OS this is.
+Obsidian vaults: `BOM.md#obsidian` on Mac, `docs/windows.md#obsidian-vaults` on Windows; both go through `lib/vaults.sh`.
+
+## Terminals
+
+iTerm2 is the default Mac terminal; setup, the Python runtime click and drift checks are in `BOM.md#iterm2`, footguns in `iterm2/README.md`.
+Rerun `iterm2/install.sh` after editing anything in `iterm2/`; it swaps the running daemon snapshot itself.
+Profile values, dimming amounts and the RPC-backed keys are rows in `PARITY.md`.
+
+WezTerm config is linked even when WezTerm is not installed (`BOM.md#links`), so editing a repo file edits the live config.
+`wezterm/wezterm.lua` is a thin entry point; the config lives in `wezterm/lib/`, one module per concern, and `PARITY.md` names the module behind each behavior.
 WezTerm watches the module files, so editing one reloads the config.
+Read `wezterm/docs/api-gotchas.md` before changing `lib/`.
 
-iTerm2 is the default terminal. `iterm2/install.sh` writes a Dynamic Profile (Catppuccin Mocha, JetBrains Mono 14, 160x44, 20k scrollback), makes it the default profile, and sets the app prefs in `PREFERENCES` in `iterm2/lib/iterm_profile.py` (GPU renderer, whole-pane dimming). AutoLaunch gets a small shim that runs a copy of the daemon under `~/Library/Application Support/bootstrap/iterm2/`, so switching branches cannot break it; rerun the installer to update that copy. A replaced profile is backed up to `iTerm2/bootstrap-backups/`, never inside DynamicProfiles. `iterm2/install.sh --check` reports what is missing or stale. The profile binds the WezTerm shortcut table from one list that also feeds the Cmd+/ help: Cmd+D and Cmd+Shift+D split into the bootstrap profile in the same folder, rename, broadcast, close tab, break-out, zoom and Cmd+Ctrl arrows (move the divider) are native iTerm2 menu actions, and clone, fan-out, jump-to-agent, scrollback and help are Python RPCs on Cmd+E, Cmd+Shift+E/G/A/S and Cmd+/. Cmd+J and Cmd+Shift+J have no iTerm2 equivalent. The profile is opaque; inactive panes and background windows get a whole-pane dim (0.28). While another app is in front, the daemon raises the shared dimming amount to 0.36, making inactive panes and windows more distinct. `wezterm-notify` in an iTerm pane uses Session Status (tab dot + subtitle), OSC 11 tint, dock attention, and OSC 9 banners. The daemon needs iTerm2's Python runtime once (Scripts > Manage > Install Python Runtime). After that it starts with iTerm2, and the installer swaps in an updated daemon on a running iTerm2 by itself. WezTerm stays available via `--wezterm`.
+On Mac, panes run in a background mux server (`session.lua`), so closing a window detaches and leaves processes such as a Claude session running.
+Reopen WezTerm to reattach.
+Windows opened before the server was enabled are not in it.
+Stopping the server (`pkill wezterm-mux-server`) kills every pane in it.
+After editing `wezterm.lua`, a running server may need a restart to see the change; do that only when no work is running in it.
 
-Warp is opt-in: install it by hand, and `bootstrap.sh` runs `warp/install.sh` whenever `/Applications/Warp.app` exists.
-Warp keeps its state and your choices in the same files, so the installer owns keys, not files: the `SETTINGS` keys in `~/.warp/settings.toml` (the bootstrap theme, JetBrains Mono Nerd Font 14 Medium, 160x44 windows, inactive-pane dimming, left Option as Meta, Starship prompt, OSC 52 writes, new sessions open a shell, telemetry and crash reports off) and the `BINDINGS`/`UNBIND` actions in `~/.warp/keybindings.yaml`, all in `warp/lib/warp_config.py`.
-It also writes the Catppuccin Mocha theme to `~/.warp/themes/bootstrap.yaml`. Changed files are backed up to `~/.warp/bootstrap-backups/` first; `warp/install.sh --check` reports drift.
-Settings and the theme apply live; key bindings load when Warp starts, so quit and reopen it after an install that changes them.
-Warp gets the shared tab keys (Cmd+Left/Right, Cmd+Shift+Left/Right, Cmd+Shift+L, Cmd+Shift+W) and Cmd+B broadcast; splits, pane focus, resize, zoom and Cmd+/ are Warp's defaults already.
-Clone, fan-out, pick, swap, break-out and scrollback export have no Warp key, and `keybindings.yaml` cannot send raw text or run a named workflow. Warp's closest command-macro equivalent is a YAML Workflow under `~/.warp/workflows/` or a repository's `.warp/workflows/`: it is searchable with `Ctrl+Shift+R` or `Cmd+P` and inserts a command into Warp's input for review before execution. Bootstrap does not manage these files; [Warp workflow setup](https://docs.warp.dev/terminal/entry/yaml-workflows) covers them. `warpctrl` scripting remains feature-flagged per account. Agent status reaches Warp as a desktop notification only (`wezterm-notify` sends OSC 777), not as a tint, tab color or badge. `PARITY.md` lists each gap; `warp/README.md` has the footguns.
+Warp is opt-in; what the installer owns and when changes apply is in `BOM.md#warp`, footguns and workflow limits in `warp/README.md`, and every missing behavior in `PARITY.md#gaps`.
 
-`wezterm-notify waiting|error|done` (linked to `~/.local/bin`) flags the calling pane.
-The pane gets a tinted background (orange for waiting, red for error, green for done), its tab turns the same color with a bell, warning triangle or check before the title, and a `N waiting` / `N failed` / `N done` badge shows at the right of the tab bar.
-Waiting outranks error, which outranks done, in the tab color and in the jump key.
-All of it clears when you focus the pane with WezTerm in front.
-A pane in an unfocused window stays flagged until you come back to it.
-When WezTerm is not the focused window, a new status also raises a macOS notification ("Agent is waiting" / "Agent failed" / "Agent finished", naming the tab).
-Only a status that arrives while the window is unfocused notifies, only if it is under 30 seconds old, and each status notifies once.
-Mute one kind by deleting its key from `NOTIFY` in `wezterm/lib/agent_status.lua`.
-Two macOS settings cannot be scripted, so do them once by hand: allow notifications for WezTerm (System Settings, Notifications), and if a Focus mode is on, add WezTerm to that Focus's allowed apps or banners are held back.
-WezTerm requests a provisional permission, so a notification can arrive quietly in Notification Center; promote it there to get banners.
-Each notification is kept for ten minutes, then WezTerm removes it.
-Run `./bootstrap.sh --agent-hooks` to wire it into Claude Code, or add the hooks by hand.
-The flag adds only what is missing to `~/.claude/settings.json`, keeps your other hooks and settings, and saves the original as `settings.json.pre-bootstrap.<timestamp>` first.
-It is off by default because that file holds personal settings.
-The hooks it adds are:
+## Shortcuts
 
-    "hooks": {
-      "Notification": [{ "matcher": "^(permission_prompt|elicitation_dialog|elicitation_url_dialog|agent_needs_input)$", "hooks": [{ "type": "command", "command": "$HOME/.local/bin/wezterm-notify waiting" }] }],
-      "StopFailure":  [{ "hooks": [{ "type": "command", "command": "$HOME/.local/bin/wezterm-notify error" }] }],
-      "Stop":         [{ "hooks": [{ "type": "command", "command": "$HOME/.local/bin/wezterm-notify done" }] }]
-    }
+Every terminal's bindings, per platform, are in the generated `docs/terminal-bindings.md`; `Cmd+/` (`Alt+/` on Windows) lists them in the running terminal.
+Change a shortcut through `PARITY.md` and the native definitions it names, never here.
 
-Write `$HOME` out as your actual home path if you add them by hand.
-Other agents can call `wezterm-notify waiting`, `error` and `done` from their own hooks the same way; `PARITY.md` lists which agent raises which flag.
-Codex gets `done` through `~/.local/bin/wezterm-notify-codex` (linked from `wezterm/codex-notify.sh`) as the `notify` command in `~/.codex/config.toml`; Codex sends no approval or failure event, so its panes never turn orange or red.
-`notify` holds one command, so an existing client is chained after `--then` and receives the same arguments (see the script header).
-opencode v2 gets the same flags from a plugin, `wezterm/opencode/wezterm-notify.js`, which `bootstrap.sh` links into `~/.config/opencode/plugins/`.
-A permission prompt or a question flags the pane as waiting, a failed run flags it as error, and a finished top-level session flags it as done.
+## Agent notifications
+
+`wezterm-notify waiting|error|done` flags the calling pane; colors and wiring are in `BOM.md#agent-status-and-hooks`, and which agent raises which flag is in `PARITY.md#which-agents-flag`.
+The hook keys bootstrap writes are entries in `harness/managed.json`; `python3 harness/apply.py --check claude.notify` shows whether the Claude hooks are in place.
+`harness/apply.py` saves a file it changes as `<file>.pre-bootstrap.<timestamp>` first.
+Other agents can call `wezterm-notify waiting`, `error` and `done` from their own hooks the same way.
+
+WezTerm behavior, not stated elsewhere:
+- Waiting outranks error, which outranks done, in the tab color and in the jump key.
+- A flag clears when you focus the pane with WezTerm in front; a pane in an unfocused window stays flagged until you come back to it.
+- A macOS notification fires only for a status that arrives while the window is unfocused, only if it is under 30 seconds old, and once per status.
+- Mute one kind by deleting its key from `NOTIFY` in `wezterm/lib/agent_status.lua`.
+
+macOS notification permission cannot be scripted, so do it once by hand: allow notifications for WezTerm (System Settings, Notifications), add WezTerm to any active Focus's allowed apps, and promote the provisional grant in Notification Center to get banners.
+Why each step is needed: `wezterm/docs/api-gotchas.md#notifications-on-macos`.
+
+### opencode service mode
+
+The plugin `wezterm/opencode/wezterm-notify.js` is linked per `BOM.md#links`; restart the service (`opencode service restart`) after linking or editing it, since the service loads it once.
 Sub-agent sessions never flag done, and their prompts flag the pane of the session that started them.
-Restart the opencode service (`opencode service restart`) after linking or editing the plugin, since the service loads it once.
 The background service (`opencode serve --service`) is shared by every pane, so its own `WEZTERM_PANE` is stale.
 Each TUI sends the service its env when a session starts, so the plugin runs `echo $WEZTERM_PANE` as a shell owned by that session through `opencode api` and flags the pane that comes back.
 The lookup happens on every event, so a session resumed in another pane flags the new one.
@@ -79,113 +83,53 @@ Known limits in service mode:
 - A question or permission prompt only flags when opencode raises a `form.created` or `permission.asked` event, and an interrupted run flags nothing.
 - Run `node wezterm/opencode/test.mjs` (also part of `wezterm/tests/run.sh`) for the unit tests; they use a fake opencode, so the end-to-end path needs a manual check.
 
-OMP is the managed terminal agent. Bootstrap installs the pinned binary; config defaults are in `BOM.md` and are set only when missing, so profile settings, theme, MCP configuration, credentials, sessions, and history stay in place.
+## Agents
+
+OMP config defaults and the pin are in `BOM.md`; they are set only when missing, so profile settings, theme, MCP configuration, credentials, sessions and history stay in place.
 OMP runs with `tui.mouse=false`, so WezTerm handles every click in its pane.
 A click on a link, path or folder copies it and shows a "Copied link" toast; Cmd+click opens a URL in the browser and a file or folder in VS Code.
 Click and drag is WezTerm's native selection, and a double or triple click copies the word or line with a toast.
 In an app that captures the mouse, such as Claude Code fullscreen, the app owns click and drag; Cmd is the bypass key, so Cmd+click still reaches WezTerm, and Shift does not bypass.
 
-After linking, bootstrap checks that `opencode` is installed and reminds you to run `opencode service restart` from a fresh shell, since the service loads plugins once.
-MCP consumers in opencode load only named variables through `~/dotfiles/skills/shared/credential_exec.py` from their declared work or personal source; do not source either credential file into the global shell.
-The OpenCode desktop app is in the Brewfile; `bootstrap.sh` installs the CLI from the upstream V2 installer into `~/.opencode/bin` when missing.
-This uses a prebuilt per-user binary, so the CLI does not depend on Homebrew's Xcode or Command Line Tools selection.
-Skill sync manages only the top-level V2 permission rules that allow `external_directory` and `read` access to `~/dotfiles/skills/*`.
+The OpenCode CLI install and V2 config shape are in `BOM.md#apps` and `BOM.md#agents-and-skills`; the per-user binary means the CLI does not depend on Homebrew's Xcode or Command Line Tools selection.
+After linking, bootstrap checks that `opencode` is installed and reminds you to run `opencode service restart` from a fresh shell.
+Skill sync manages the `~/dotfiles/skills/*` permission rules and the secret-store read deny; `harness/opencode.py` owns that rule set.
 It preserves unrelated rules and removes recognized allow rules for the retired `~/.skills` path.
 Run `python3 ~/dotfiles/skills/sync/sync.py --audit` to check permissions and links without writing; run it without `--audit` to repair them.
-Keep other OpenCode permission choices in `~/.config/opencode/opencode.json`; the sync does not replace them.
+MCP consumers load credentials per `BOM.md#secrets`.
 
-Alerts raised by programs inside the terminal are suppressed (`notification_handling = "NeverShow"`); the agent notifications above are separate and unaffected.
+## Tests
 
-`wezterm/docs/api-gotchas.md` records the WezTerm Lua traps found along the way; read it before changing `lib/`.
-
-`tests/run.sh` runs every suite: the terminal-agnostic bootstrap tests in `tests/`, the iTerm2 tests, the Warp merge and installer tests, then `wezterm/tests/run.sh` (skipped when WezTerm is not installed).
-The runtime group includes `tests/example_tool_test.py`, which copies the canonical `~/dotfiles/skills/shared/credential_exec.py` into a synthetic HOME; set `CREDENTIAL_EXEC_HELPER` to an actual helper path when testing a skills worktree.
+Runners and suite order: the Tests section of `AGENTS.md`.
+`tests/example_tool_test.py` copies the canonical `~/dotfiles/skills/shared/credential_exec.py` into a synthetic HOME; set `CREDENTIAL_EXEC_HELPER` to an actual helper path when testing a skills worktree.
 A missing helper fails the test rather than skipping it.
 `wezterm/tests/mutants.sh` checks that the WezTerm tests can fail by breaking one behavior at a time in a temp copy.
-The WezTerm suite runs the tab and badge logic against mocked windows and panes, then drives `notify.sh` against real panes in a throwaway mux server (your running WezTerm is untouched).
-Run it after changing `wezterm.lua` or `notify.sh`.
-
-The config adds iTerm2-style keys on macOS: Cmd+Left/Right (previous/next tab), Opt+Left/Right
-(word), Cmd/Opt+Backspace (delete line/word), Cmd+D and Cmd+Shift+D (splits), Cmd+[ ] and
-Cmd+Opt+arrows (pane focus), Cmd+Shift+Enter (zoom pane), Cmd+W closes the pane, Cmd+K clears.
-Press Cmd+/ for a filterable list of every shortcut, generated from the same table the bindings come from.
-Cmd+N opens a new window; Cmd+Shift+N moves the active pane into a new window with its running session.
-Cmd+Shift+A jumps to the agent that most needs you: the longest-waiting pane, else the longest-finished one, switching tabs if needed.
-Also on macOS: Cmd+Shift+G fans the current pane out into an even grid sized to the room it has (cwd is inherited), Cmd+J and Cmd+Shift+J jump to or swap with a pane by letter, Cmd+Ctrl+arrows resize panes, Cmd+Shift+B breaks a pane out into its own tab, and Cmd+Shift+L renames a tab.
-
-## Wave on Mac (opt-in trial)
-
-`brew install --cask wave`, then `wave/install.sh --dry-run` and `wave/install.sh`; `bootstrap.sh` does the same when the app exists.
-Check drift with `wave/install.sh --check`; start Wave through `wave-launch` so the diagnostics opt-out applies.
-The shell hook lives in `zsh/zshrc`, so a new Wave block registers itself; `wave/README.md` owns commands, unverified local-block assumptions and acceptance steps.
-Clone and fan-out are refused for the same inherited-identity reason as on Windows; use iTerm2 or WezTerm for them.
-
-## Wave on Windows (opt-in trial)
-
-Use only `pwsh -NoProfile -File wave/install.ps1 -Distro Ubuntu-24.04` from a clean, committed branch to install the trial.
-Preview with `-DryRun`, inspect drift with `-Status`, and review any managed-key diff before using `-ReplaceOwned`.
-Do not run full bootstrap from a feature worktree.
-The installer snapshots committed runtime bytes under `%USERPROFILE%/.local/share/dotfiles/wave/<commit>/`, checks real WSL access, and preserves unrelated configuration keys.
-Launch manually through `%LOCALAPPDATA%/dotfiles/wave/launch.ps1` so the Windows process inherits the diagnostics opt-out, then select the Dotfiles WSL widget.
-The default terminal stays unchanged.
-`wave/README.md` owns exact commands, hook-routing limits, restoration and manual acceptance.
-Native clone/fan-out are blocked by inherited child identity in Wave 0.14.5; do not interpret passing offline tests as native parity.
+The WezTerm suite drives `notify.sh` against real panes in a throwaway mux server, so your running WezTerm is untouched; run it after changing `wezterm.lua` or `notify.sh`.
 
 ## WezTerm on Windows
 
-WezTerm is the Windows terminal; the same `wezterm/` config runs there with every shortcut translated, not a subset.
-`wezterm/lib/shortcuts.lua` holds one binding table written in Mac chords and `wezterm/lib/platform.lua` maps each chord:
+Windows host setup, WSL and both frontends: `docs/windows.md`; host requirements: `BOM.md#windows` and `BOM.md#wezterm`.
+The Windows modifier map lives in `wezterm/lib/platform.lua` and the resulting chords in `docs/terminal-bindings.md`; `wezterm/tests/windows_test.lua` loads the config as Windows on a Mac and fails when a Mac shortcut has no Windows counterpart.
 
-| Mac chord | Windows / Linux chord |
-|---|---|
-| Cmd | Ctrl+Shift |
-| Cmd+Shift | Ctrl+Shift+Alt |
-| Cmd+Opt | Ctrl+Alt |
-| Cmd+Ctrl (resize) | Alt+Shift |
-| Opt, Shift | Alt, Shift |
-
-So Cmd+D is Ctrl+Shift+D, Cmd+Shift+G (fan out) is Ctrl+Shift+Alt+G, Cmd+Opt+arrows is Ctrl+Alt+arrows, and Ctrl+Shift+/ lists them all.
-The four zsh editing keys (Cmd+Backspace, Opt+arrows, Opt+Backspace) stay Mac-only; PSReadLine already has Ctrl+arrows and Ctrl+Backspace.
-Ctrl+click opens a link or file and bypasses a TUI's mouse capture, where the Mac uses Cmd.
-`C:\path\file.ts:42` output is clickable; VS Code is found at its per-user or Program Files install.
-`wezterm/tests/windows_test.lua` loads the config as Windows on a Mac and fails when a Mac shortcut has no Windows counterpart.
-
-The shell is PowerShell 7 (`pwsh`) if installed, otherwise Windows PowerShell.
-There is no mux server on Windows: closing the window ends its panes, as in Windows Terminal, and the idle-tab pruner never runs.
-Instead `idle_windows.lua` closes a window once every pane in it has been a bare shell (no running command, no agent flag) for 30 minutes without a break, unless the window is focused or the last one; `IDLE_SECONDS` in that file sets the wait.
-A WSL pane counts as bare while its zsh sits at the prompt: `wsl.zsh` writes `busy` into the pane's record around each command, and a program started by clone or fan-out is busy from the start.
-A PowerShell or cmd pane counts as bare with no child process, so a long in-process command such as `Start-Sleep` looks idle to it, which is why the wait is long.
-
-Install: clone this repo, then `pwsh -ExecutionPolicy Bypass -File wezterm\install.ps1` (add `-DryRun` to preview, `-Check` for a health report).
+Install the frontend alone: clone this repo, then `pwsh -ExecutionPolicy Bypass -File wezterm\install.ps1` (add `-DryRun` to preview, `-Check` for a health report).
 It installs WezTerm nightly and Git through winget, makes `%USERPROFILE%\.config\wezterm` a directory junction to `wezterm/` (no developer mode needed; a real directory there is moved aside), and creates an empty `local.lua`.
-`bootstrap.sh` itself does not run on Windows; the rest of this repo (zsh, iTerm2, packs) is Mac-only.
+`install.ps1 -AgentHooks` writes the Windows Claude Code hooks from `harness/managed.json`, and `-Check` reports whether they are in place.
 
-Agent status on Windows goes through files instead of escape sequences: a hook has no tty to write to and ConPTY strips OSC 1337.
-`wezterm/notify.ps1 waiting|error|done` writes `%LOCALAPPDATA%\wezterm-agent-status\<pane id>` and `agent_status.lua` reads those files each tick, so tab colors, the badge, notifications and the jump key work the same.
-`install.ps1 -AgentHooks` points the Claude Code hooks at `pwsh -NoProfile -ExecutionPolicy Bypass -File <checkout>\wezterm\notify.ps1 waiting` (and `error`, `done`), and `-Check` reports whether they are in place; `--agent-hooks` does not run on Windows.
-The pane tint (OSC 11) has no Windows equivalent.
+There is no mux server on Windows, so `idle_windows.lua` closes idle windows instead (`PARITY.md` has the rule).
+The wait is 30 minutes (`IDLE_SECONDS` in that file) because a PowerShell or cmd pane counts as bare with no child process, so a long in-process command such as `Start-Sleep` looks idle.
+Agent status reaches WezTerm through per-pane files on Windows; why is in `wezterm/docs/api-gotchas.md#windows`.
 Clone and fan-out relaunch the program with `pwsh -NoExit -Command`; the worktree lease needs `treehouse` on PATH or in the winget, scoop or cargo bin folders, else they open a plain shell and say why.
 
 `install.ps1` and `notify.ps1` were written on a Mac and have not run on Windows yet (2026-10-26).
 The Lua side is covered by `windows_test.lua`; the two scripts need one Windows run before they are trusted.
-
-```sh
-./bootstrap.sh --dry-run   # show what would change
-./bootstrap.sh
-```
-
-The shared skills source lives under `skills/` in this repository.
-Clone and update `~/dotfiles` through its normal Git workflow; bootstrap does not clone or pull a separate skills checkout.
-
-Existing files are moved to `*.pre-bootstrap.<timestamp>`, never deleted. The Brewfile only adds.
 
 ## Unified checkout cutover
 
 After the unified repository is merged and pulled into `~/dotfiles`, run `~/dotfiles/bootstrap.sh --fix-links` to repoint managed links from `~/bootstrap`, migrate an existing `~/.local/bin/gh` guard link, and refresh the managed block in `~/.gitconfig`.
 The Git config update backs up the file first and preserves settings outside its marked block.
 Then run `python3 ~/dotfiles/skills/sync/sync.py` to repoint harness skill links and `python3 ~/dotfiles/skills/sync/sync.py --audit` to verify them.
-Run `python3 ~/dotfiles/skills/hooks/register-gate.py --dry-run`, review the planned hook links, apply with `python3 ~/dotfiles/skills/hooks/register-gate.py`, then verify with `--check`.
-On macOS, run `iterm2/install.sh --check` and `warp/install.sh --check` when Warp is installed; `bootstrap.sh --status` checks the WezTerm source links.
+Run `python3 ~/dotfiles/harness/apply.py --dry-run claude.gate codex.gate opencode.gate omp.gate`, review the planned changes, apply without `--dry-run`, then verify with `--check`.
+On macOS, run `bootstrap.sh --status`: it runs the iTerm2, Warp, OMP, macOS defaults, skill-link and agent-harness checks and prints one line each.
 If iTerm2 reports a stale installed daemon snapshot, inspect the settings diff and backups, then rerun `iterm2/install.sh` and check again.
 In WSL, run `bash ~/dotfiles/bootstrap-wsl.sh --status`, then verify a fresh login shell with `zsh -lic 'command -v zsh; git config --get-all include.path'`.
 On Windows, run `pwsh -File ./bootstrap.ps1 -DryRun` from the new primary checkout, inspect the WSL path it forwards, then run setup and `-Status`.
@@ -200,19 +144,12 @@ The `~/bootstrap` and `~/.skills` recognition in the repair code is transitional
 
 ## What is tracked vs. local
 
-| Tracked here (generic) | Local only (never in this repo) |
-|---|---|
-| `AGENTS.md`: bootstrap-specific rules; `agents/AGENTS.md`: the global instruction file behind `~/AGENTS.md` | `~/.agent-local/memory.md`: facts about this machine (accounts, hosts) |
-| `zsh/zshrc` -> `~/.zshrc` | `~/.zshrc.d/*.zsh`: work tools, proxies, accounts, personal PATH additions |
-| `zsh/starship.toml` | secrets and tokens |
-| `git/gitconfig`, included from `~/.gitconfig` (LFS, push); `~/.gitconfig` itself is a local file with a block bootstrap writes (gh path, SSH signing if the key exists); `git/ignore` linked as `~/.config/git/ignore` (local planning dirs) | `~/.gitconfig.local`: name, email, per-account `includeIf`; template in `git/gitconfig.local.example` |
-| `wezterm/wezterm.lua` | `~/.config/wezterm/local.lua`: per-machine WezTerm overrides |
-| The keys in `warp/lib/warp_config.py` | everything else in `~/.warp/settings.toml` and `~/.warp/keybindings.yaml` |
-| `secrets/work.env.example`, `secrets/personal.env.example` (names only; the tracked base declares none) | `~/.config/secrets/work.env`, `~/.config/secrets/personal.env`: the corresponding values; pack overlays declare the names |
+Every tracked file and its destination is in `BOM.md#links`; the local-only files (`~/.gitconfig`, `~/.gitconfig.local`, `~/.zshrc.d/*.zsh`) are under "Not links, on purpose" there.
+`~/.config/wezterm/local.lua` is in `BOM.md#wezterm` and the secret stores are in `BOM.md#secrets`.
+Warp files are shared: the installer owns only the keys in `warp/lib/warp_config.py`, everything else in them is yours.
+Facts about this machine (accounts, hosts) go in `~/.agent-local/memory.md`, never in this repo.
 
-`~/.zshrc` sources `~/.zshrc.d/*.zsh` in name order, before the autosuggestion and
-syntax-highlighting plugins (highlighting must load last). `local.lua` should
-`return function(config) ... end`.
+`~/.zshrc` sources `~/.zshrc.d/*.zsh` in name order, before the autosuggestion and syntax-highlighting plugins, because highlighting must load last.
 
 ## Line endings
 
@@ -315,13 +252,10 @@ No GitHub ruleset changes or service restarts are part of this migration.
 
 ## Global agent memory
 
-`~/AGENTS.md` is the single global instruction file for every coding agent; it is a link to `agents/AGENTS.md` here, so every machine runs the same rules and an edit is a commit.
-The repo root `AGENTS.md` adds bootstrap-specific rules.
-`~/.codex/AGENTS.md`, `~/.config/opencode/AGENTS.md` and `~/.gemini/GEMINI.md` point at `~/AGENTS.md`.
-`~/.claude/CLAUDE.md` is a one-line `@` import, created only if missing.
-Edit `~/AGENTS.md` for global rules and the repo root `AGENTS.md` for bootstrap-specific rules.
-It reads skills from the versioned `skills/` subtree and runs `skills/sync/sync.py` to reconcile native skill links.
-Updating skills uses the same Git branch and PR as the rest of the dotfiles repo.
+`~/AGENTS.md` is the single global instruction file for every coding agent, so every machine runs the same rules and an edit is a commit.
+Its links and the harness files that point at it are in `BOM.md#links`.
+Edit `~/AGENTS.md` for global rules and the repo root `AGENTS.md` for repo-specific rules.
+Skills come from the versioned `skills/` subtree; `skills/sync/sync.py` reconciles native skill links, and skill updates use the same branch and PR as the rest of the repo.
 
 ## Secrets
 
@@ -397,21 +331,14 @@ Rotate at the owning store, relaunch only affected consumers with approval, veri
 One `~/dotfiles` repo holds bootstrap and shared skills; registered private packs plug into its setup.
 `./bootstrap.sh` runs four phases in order: base (brew, shell, git, terminal), shared skills (use the checked-out `skills/` tree), packs (every registered pack, in `NN` order), then sync (skill links and a missing local MCP definition file).
 Native MCP bindings are agent-reconciled using the credential contract above; bootstrap never invokes the legacy MCP generator.
-A pack is a private folder laid out by convention (`Brewfile`, `skills/`, `shell/*.zsh`, `secrets/*.example`, `mcp/*.json`, `git/gitconfig.local.example`, `wezterm/local.lua`, `obsidian/`, optional `pack.sh`); `work_template/` is the skeleton and its README is the contract.
-Register one with `./bootstrap.sh --add-pack ~/acme-pack [--order 35]`; the default order is 50, and the same number prefixes the pack's files in `~/.zshrc.d`, `templates.d` and `mcp.d`.
-Within each credential source, reading order is base, then packs by `NN`, and a repeated secret name keeps its first line, so that source's base wins.
-Overlay filenames ending in `personal.env.example` target personal; all other `*.example` files, including legacy private-pack overlays and `work.env.example`, remain work-owned.
+The pack layout, registration, ordering, secret precedence and `SKIP` rules are the contract in `work_template/README.md`.
 `~/.zshrc.d` bands: 00-49 are your own machine files, 50-89 are packs, 90+ load last.
 `./bootstrap.sh --status` shows the layers and link health, and `--remove-pack <name>` removes a pack's links.
-Bootstrap never overwrites a real file a pack wants; it reports `SKIP`.
 
 The `~/dotfiles` repo carries a gitleaks pre-commit config.
 Run `./bootstrap.sh --git-hooks` once per machine to enable its hooks; it only runs `pre-commit install`.
 
 ## Deliberately left out
 
-- Kun's `cc`/`co` aliases that skip permission prompts.
-- nix and Homebrew `zap` cleanup.
-- A Windows installer. `wezterm.lua` branches on OS, but `bootstrap.sh` is macOS only.
-
+`BOM.md#deliberately-not-here` lists what this repo will not do.
 Planned additions, with the reasoning for each, are in [todo.md](todo.md).

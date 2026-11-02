@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Entry point for every test in this repo. Six suites, in order:
+# Entry point for every test in this repo. Five suites, in order:
 #   bootstrap  the *_test.sh files here: bootstrap.sh, lib/ and the shared config, against throwaway
 #              homes. No terminal emulator involved; they only need bash, git, python3 and jq, so
 #              they run the same from any shell or terminal.
@@ -9,10 +9,8 @@
 #   wezterm    wezterm/tests/run.sh: the Lua config, notify.sh in a private mux, the OMP and opencode
 #              checks. Needs the WezTerm app; skipped with a note when it is not installed.
 #   wsl        wsl/tests/run.sh: the Ubuntu runtime (zshrc, tmux macros, agent hooks, packages).
-#   wave       portable configuration plus native block ownership contracts on Linux (WSL) and
-#              macOS (local shell), no desktop and no Wave app. windows/tests needs PowerShell and
-#              runs from Windows by hand.
-# Usage: tests/run.sh [--strict] [--bootstrap | --iterm2 | --warp | --wezterm | --wsl | --wave]
+# windows/tests needs PowerShell and runs from Windows by hand.
+# Usage: tests/run.sh [--strict] [--bootstrap | --iterm2 | --warp | --wezterm | --wsl]
 # Each suite ends with one line: `pass <suite>`, `fail <suite>` or `skip <suite>: <why>`. A skip is
 # `unsupported` (this OS cannot run it) or `missing: <prerequisite>`; --strict fails on `missing`
 # so CI cannot go green by not running. Each *_test.sh also runs alone.
@@ -23,9 +21,9 @@
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(dirname "$here")
-suites=(bootstrap iterm2 warp wezterm wsl wave)
+suites=(bootstrap iterm2 warp wezterm wsl)
 strict=0
-usage() { echo "usage: tests/run.sh [--strict] [--bootstrap | --iterm2 | --warp | --wezterm | --wsl | --wave]" >&2; exit 2; }
+usage() { echo "usage: tests/run.sh [--strict] [--bootstrap | --iterm2 | --warp | --wezterm | --wsl]" >&2; exit 2; }
 for arg in "$@"; do
   case $arg in
     --strict) strict=1 ;;
@@ -34,7 +32,6 @@ for arg in "$@"; do
     --warp) suites=(warp) ;;
     --wezterm) suites=(wezterm) ;;
     --wsl) suites=(wsl) ;;
-    --wave) suites=(wave) ;;
     *) usage ;;
   esac
 done
@@ -76,9 +73,14 @@ run_bootstrap() {
   suite "test runner" "$here/runner_test.sh"
   suite "live runner" "$here/live_test.sh"
   suite "vscode defaults" "$here/vscode_test.sh"
+  echo "== agent harness config owners"
+  python3 -B -I "$repo/harness/tests/test_harness.py" 2>&1 | tail -3
+  [[ ${PIPESTATUS[0]} -eq 0 ]] || status=1
   echo "== project runtimes"
   python3 -B -I "$here/runtime_test.py" || status=1
   python3 -B -I "$here/example_tool_test.py" || status=1
+  echo "== one colour palette"
+  python3 -B -I "$here/palette_test.py" || status=1
   echo "== cross-platform line endings"
   python3 -B -I "$here/line_endings_test.py" || status=1
   echo "== portable terminal evidence checks (no desktop)"
@@ -118,16 +120,13 @@ run_wezterm() {
   "$repo/wezterm/tests/run.sh" || status=1
 }
 
-run_wave() {
-  bash "$repo/wave/tests/run.sh" || status=1
-}
-
 run_wsl() {
   if [[ $(uname -s) != Linux ]]; then
     report wsl skip "unsupported (Linux only; run wsl/tests/run.sh in Ubuntu)"
     return
   fi
-  "$repo/wsl/tests/run.sh" || status=1
+  local flag=(); [[ $strict -eq 1 ]] && flag=(--strict)
+  "$repo/wsl/tests/run.sh" "${flag[@]}" || status=1
 }
 
 for s in "${suites[@]}"; do

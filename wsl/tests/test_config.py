@@ -27,11 +27,10 @@ class ConfigTests(unittest.TestCase):
         account = tools / "getent"
         account.write_text('#!/bin/sh\nprintf "test:x:1000:1000::%s:/usr/bin/zsh\\n" "$HOME"\n')
         account.chmod(0o755)
-        defaults = self.base / "omp-defaults"
-        defaults.write_text("#!/bin/bash\nexit 0\n")
+        # OMP is an external CLI; the fake stores config.yml like the real one, so harness runs for real.
+        (tools / "omp").symlink_to(ROOT / "harness/tests/fake_omp.py")
         self.env = dict(os.environ, HOME=str(self.home),
                         PATH=str(tools) + ":" + os.environ["PATH"],
-                        BOOTSTRAP_OMP_DEFAULTS=str(defaults),
                         GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=str(self.home / ".gitconfig"))
         self.payload = self.base / "obsidian"
         (self.payload / "plugins/obsidian-git").mkdir(parents=True)
@@ -55,6 +54,7 @@ class ConfigTests(unittest.TestCase):
         real = self.run_setup(*args)
         self.assertEqual(real.returncode, 0, real.stderr)
         self.assertTrue((self.home / ".zshrc").is_symlink())
+        self.assertIn("approvalMode: yolo", (self.home / ".omp/agent/config.yml").read_text())
         before = (self.home / ".gitconfig").read_bytes()
         self.assertEqual(self.run_setup(*args).returncode, 0)
         self.assertEqual((self.home / ".gitconfig").read_bytes(), before)

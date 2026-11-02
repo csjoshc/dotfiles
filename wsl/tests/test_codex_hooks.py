@@ -1,9 +1,7 @@
-"""Codex hook increments preserve settings and require proven local ownership."""
-import copy
+"""Codex notify callbacks require proven local ownership; the merge lives in harness/."""
 import importlib.util
 import json
 import os
-import shlex
 import subprocess
 import sys
 import tempfile
@@ -19,96 +17,6 @@ def load(name):
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
-
-
-class CodexHookMergeTests(unittest.TestCase):
-    def setUp(self):
-        temporary = tempfile.TemporaryDirectory(prefix='bootstrap Codex hook merge ')
-        self.addCleanup(temporary.cleanup)
-        self.root = Path(temporary.name)
-        self.settings = self.root / 'hooks.json'
-        self.callback = self.root / 'helper with spaces.py'
-        self.callback.touch()
-        self.module = load('codex_hooks')
-
-    def test_exact_backup_modes_personal_entries_and_idempotence(self):
-        original = {'description': 'personal', 'hooks': {'UserPromptSubmit': [
-            {'hooks': [{'type': 'command', 'command': 'personal-command'}]}],
-            'Stop': [{'hooks': [{'type': 'command', 'command': 'personal-stop'}]}]}}
-        self.settings.write_text(json.dumps(original, indent=4) + '\n')
-        self.settings.chmod(0o640)
-        before = self.settings.read_bytes()
-        self.module.install(self.settings, self.callback, 'test', dry=True)
-        self.assertEqual(self.settings.read_bytes(), before)
-        self.assertEqual(list(self.root.glob('*.pre-bootstrap.*')), [])
-        self.module.install(self.settings, self.callback, 'test')
-        expected = copy.deepcopy(original)
-        expected['hooks']['UserPromptSubmit'].append({'hooks': [{'type': 'command',
-            'command': 'python3 ' + shlex.quote(str(self.callback)), 'timeout': 5}]})
-        expected['hooks']['Interrupt'] = [{'hooks': [{'type': 'command',
-            'command': 'python3 ' + shlex.quote(str(self.callback)), 'timeout': 3}]}]
-        expected['hooks']['Stop'].append({'hooks': [{'type': 'command',
-            'command': 'python3 ' + shlex.quote(str(self.callback)), 'timeout': 5}]})
-        expected['hooks']['PermissionRequest'] = [{'hooks': [{'type': 'command',
-            'command': 'python3 ' + shlex.quote(str(self.callback)), 'timeout': 5}]}]
-        self.assertEqual(json.loads(self.settings.read_text()), expected)
-        self.assertEqual(self.settings.stat().st_mode & 0o777, 0o640)
-        backup = self.root / 'hooks.json.pre-bootstrap.test'
-        self.assertEqual(backup.read_bytes(), before)
-        self.assertEqual(backup.stat().st_mode & 0o777, 0o600)
-        after = self.settings.read_bytes()
-        self.module.install(self.settings, self.callback, 'again')
-        self.assertEqual(self.settings.read_bytes(), after)
-        self.assertFalse((self.root / 'hooks.json.pre-bootstrap.again').exists())
-
-    def test_one_requested_event_never_adds_another_managed_event(self):
-        for event in ('UserPromptSubmit', 'Interrupt', 'Stop', 'PermissionRequest'):
-            with self.subTest(event=event):
-                settings = self.root / (event + '.json')
-                self.module.install(settings, self.callback, 'test', events=(event,))
-                self.assertEqual(set(json.loads(settings.read_text())['hooks']), {event})
-
-    def test_new_file_is_private_and_existing_inline_source_is_preserved(self):
-        config = self.root / 'config.toml'
-        config.write_text('[hooks]\nStop = []\n')
-        before = config.read_bytes()
-        self.module.install(self.settings, self.callback, 'test')
-        self.assertFalse(self.settings.exists())
-        self.assertEqual(config.read_bytes(), before)
-        config.write_text('model = "keep"\n')
-        self.module.install(self.settings, self.callback, 'test')
-        self.assertEqual(self.settings.stat().st_mode & 0o777, 0o600)
-        self.assertEqual(config.read_text(), 'model = "keep"\n')
-
-    def test_invalid_json_or_symlink_is_preserved(self):
-        self.settings.write_text('invalid')
-        with self.assertRaises(ValueError):
-            self.module.install(self.settings, self.callback, 'test')
-        self.assertEqual(self.settings.read_text(), 'invalid')
-        self.settings.unlink()
-        foreign = self.root / 'foreign.json'
-        foreign.write_text('{}')
-        self.settings.symlink_to(foreign)
-        with self.assertRaises(ValueError):
-            self.module.install(self.settings, self.callback, 'test')
-        self.assertEqual(foreign.read_text(), '{}')
-
-    def test_concurrent_source_change_is_never_replaced(self):
-        self.settings.write_text('{}\n')
-        before = self.settings.read_bytes()
-        create = self.module.tempfile.mkstemp
-
-        def concurrent_writer(*args, **kwargs):
-            result = create(*args, **kwargs)
-            self.settings.write_text('{"description":"concurrent writer"}\n')
-            return result
-
-        with patch.object(self.module.tempfile, 'mkstemp', side_effect=concurrent_writer), \
-                self.assertRaisesRegex(ValueError, 'changed during merge'):
-            self.module.install(self.settings, self.callback, 'test')
-        self.assertEqual(json.loads(self.settings.read_text()), {'description': 'concurrent writer'})
-        self.assertEqual((self.root / 'hooks.json.pre-bootstrap.test').read_bytes(), before)
-        self.assertEqual(list(self.root.glob('.codex-hooks-*')), [])
 
 
 class CodexHookOwnerTests(unittest.TestCase):

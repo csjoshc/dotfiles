@@ -53,7 +53,7 @@ class WezTermExportTests(unittest.TestCase):
         self.assertEqual(mac["pane.split_right"]["chord"], "⌘D")
         self.assertEqual(win["pane.split_right"]["chord"], "Alt+D")
         self.assertEqual(win["pane.previous"]["key"], "phys:LeftBracket")
-        self.assertEqual(win["pane.close"]["description"], "Close pane immediately")
+        self.assertEqual(win["pane.close"]["description"], "Close pane; an agent exits first")
         self.assertEqual(win["editing.word_back"]["status"], "shell-configured")
         self.assertEqual(win["tab.rename"]["chord"], "Alt+Shift+L")
         self.assertEqual(win["tab.new"]["chord"], "Alt+T")
@@ -89,7 +89,7 @@ class MatrixTests(unittest.TestCase):
         self.assertEqual(set(rows["pane.close"]["targets"]), set(self.matrix.TARGETS))
         self.assertEqual(rows["pane.pick"]["targets"]["iterm2-mac"]["status"], "unsupported")
         self.assertIn("asks first", rows["pane.close"]["targets"]["iterm2-mac"]["description"])
-        self.assertIn("immediately", rows["pane.close"]["targets"]["wezterm-windows"]["description"])
+        self.assertIn("agent exits first", rows["pane.close"]["targets"]["wezterm-windows"]["description"])
         wt = rows["pane.split_right"]["targets"]["windows-terminal"]
         self.assertEqual(wt["chord"], "alt+shift+plus")
         self.assertEqual(wt["status"], "default-reference")
@@ -98,35 +98,6 @@ class MatrixTests(unittest.TestCase):
         warp = {behavior: rows[behavior]["targets"]["warp-mac"] for behavior in ("tab.previous", "pane.clone_right")}
         self.assertEqual((warp["tab.previous"]["chord"], warp["tab.previous"]["status"]), ("⌘←", "configured"))
         self.assertEqual(warp["pane.clone_right"]["status"], "unsupported")
-
-    def test_wave_inherited_keys_and_runtime_gaps_do_not_claim_configured_shortcuts(self):
-        data = self.matrix.build_matrix()
-        rows = {row['id']: row['targets']['wave-windows'] for row in data['behaviors']}
-        self.assertEqual((rows['pane.split_right']['chord'], rows['pane.split_right']['status']),
-                         ('Alt+D', 'default-reference'))
-        self.assertEqual(rows['pane.broadcast']['chord'], 'Ctrl+Shift+I')
-        self.assertEqual(rows['tab.rename']['chord'], 'F2')
-        self.assertEqual(rows['agent.jump']['status'], 'unsupported')
-        self.assertIn('Alt+Shift+A', rows['agent.jump']['description'])
-        self.assertEqual(rows['scrollback.save_handoff']['status'], 'unverified')
-        self.assertIn('command', rows['scrollback.save_handoff']['description'])
-        self.assertEqual(data['sources']['wave-windows']['version'], 'v0.14.5')
-        self.assertIn('tools/wave-windows-reference.json', data['definition_sha256'])
-
-    def test_wave_mac_records_are_live_verified_and_gaps_are_explicit(self):
-        data = self.matrix.build_matrix()
-        rows = {row['id']: row['targets']['wave-mac'] for row in data['behaviors']}
-        self.assertEqual((rows['pane.split_right']['chord'], rows['pane.split_right']['status']), ('Cmd+D', 'default-reference'))
-        self.assertEqual(rows['pane.broadcast']['chord'], 'Ctrl+Shift+I')
-        self.assertEqual(rows['editing.word_back']['status'], 'shell-configured')
-        self.assertEqual(rows['editing.newline']['status'], 'configured')
-        self.assertEqual(rows['window.fullscreen']['chord'], 'Ctrl+Cmd+F')
-        self.assertTrue(all(r['description'].startswith('Verified live') for r in rows.values()
-                            if r['status'] in {'default-reference', 'configured', 'shell-configured'}))
-        self.assertIn('Cmd+Shift+A', rows['agent.jump']['description'])
-        self.assertIn('DEL', rows['editing.delete_line_start']['description'])
-        self.assertEqual(rows['pane.resize_left']['status'], 'unsupported')
-        self.assertIn('tools/wave-mac-reference.json', data['definition_sha256'])
 
     def test_generated_artifacts_are_current_and_stale_output_is_rejected(self):
         result = subprocess.run([sys.executable, "-B", str(ROOT / "tools/terminal_bindings.py"), "--check"],

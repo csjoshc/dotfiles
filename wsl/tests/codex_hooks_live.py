@@ -60,12 +60,9 @@ class CodexHookFixture(unittest.TestCase):
             event: [{'hooks': [{'type': 'command', 'command': self.observer_command,
                                 'timeout': 3 if event == 'Interrupt' else 5}]}]
             for event in self.observer_events}}))
-        defaults = self.root / 'omp-defaults-noop.sh'
-        defaults.write_text('#!/usr/bin/env bash\nexit 0\n')
-        env = dict(self.env, BOOTSTRAP_OMP_DEFAULTS=str(defaults))
         script = ('set -euo pipefail; REPO=$1; DRY=0; STAMP=codex; HOOKS=1; '
                   'source "$REPO/wsl/lib/agents.sh"; wsl_agent_hooks')
-        result = subprocess.run(['bash', '-c', script, 'test', str(ROOT)], env=env,
+        result = subprocess.run(['bash', '-c', script, 'test', str(ROOT)], env=self.env,
                                 capture_output=True, text=True, timeout=30)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.allowed_commands = {self.observer_command, self.managed_command}

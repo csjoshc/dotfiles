@@ -1,0 +1,227 @@
+"""Shared file handling for the harness owners: one backup, write and link policy."""
+from __future__ import annotations
+
+import json
+import os
+import shlex
+import tempfile
+import time
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+HARNESS = Path(__file__).resolve().parent
+REPO = HARNESS.parent
+MANAGED = json.loads((HARNESS / "managed.json").read_text(encoding="utf-8"))
+GATE = REPO / "skills/hooks/merge-gate.py"
+ADAPTERS = REPO / "skills/hooks/adapters"
+GATE_MARK = "merge-gate"
+# Hooks this repo used to register; apply removes them so a deleted script never runs (or fails).
+RETIRED = tuple(MANAGED["retired_hooks"])
+# Drift words shared with bootstrap.sh --status; the rest describe what apply did.
+PROBLEMS = {"MISSING", "DRIFT", "conflict"}
+
+
+@dataclass
+class Result:
+    part: str
+    action: str  # ok | MISSING | DRIFT | changed | would | skip | note | conflict
+    detail: str
+
+    def line(self) -> str:
+        return f"{self.action:8} {self.part}: {self.detail}"
+
+
+@dataclass
+class Context:
+    home: Path
+    profile: str  # mac | wsl
+    dry: bool
+    check: bool
+    stamp: str
+
+    @classmethod
+    def current(cls, profile: str, dry: bool, check: bool, stamp: str | None) -> "Context":
+        home = Path(os.environ.get("HOME") or Path.home())
+        return cls(home, profile, dry, check, stamp or time.strftime("%Y%m%d-%H%M%S"))
+
+    def root(self, name: str) -> Path:
+        xdg = Path(os.environ.get("XDG_CONFIG_HOME") or self.home / ".config")
+        return {
+            "claude": Path(os.environ.get("CLAUDE_CONFIG_DIR") or self.home / ".claude"),
+            "codex": Path(os.environ.get("CODEX_HOME") or self.home / ".codex"),
+            "opencode": xdg / "opencode",
+            "omp": Path(os.environ.get("PI_CODING_AGENT_DIR") or self.home / ".omp" / "agent"),
+            "devin": xdg / "devin",
+        }[name]
+
+    def expand(self, path: str) -> str:
+        return str(self.home / path[2:]) if path.startswith("~/") else path
+
+
+def command(*words: str) -> str:
+    return " ".join(shlex.quote(w) for w in words)
+
+
+class Conflict(Exception):
+    pass
+
+
+def load(path: Path) -> tuple[dict[str, Any], bytes | None]:
+    """The parsed object and its exact bytes (None when absent); never follows a symlink."""
+    if path.is_symlink():
+        raise Conflict(f"{path} is a symlink; left unchanged")
+    if not path.exists():
+        return {}, None
+    raw = path.read_bytes()
+    try:
+        data = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        raise Conflict(f"{path}: invalid JSON ({exc.msg}); left unchanged") from exc
+    if not isinstance(data, dict):
+        raise Conflict(f"{path}: top-level JSON is not an object; left unchanged")
+    return data, raw
+
+
+def chmod(stream, mode: int) -> None:
+    # Native Windows Python before 3.13 has no fchmod; NTFS ignores the bits anyway.
+    if hasattr(os, "fchmod"):
+        os.fchmod(stream.fileno(), mode)
+
+
+def save(path: Path, data: dict[str, Any], before: bytes | None, stamp: str) -> None:
+    """Back up the exact old bytes once per run, then replace atomically, keeping the file mode."""
+    mode = path.stat().st_mode & 0o777 if before is not None else 0o600
+    if before is not None:
+        backup = path.with_name(f"{path.name}.pre-bootstrap.{stamp}")
+        if not backup.exists():
+            with backup.open("xb") as stream:
+                chmod(stream, 0o600)
+                stream.write(before)
+    fd, temporary = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+            chmod(stream, mode)
+            json.dump(data, stream, indent=2)
+            stream.write("\n")
+        # Another writer (the harness itself) may have saved while we merged.
+        now = path.read_bytes() if path.exists() and not path.is_symlink() else None
+        if path.is_symlink() or now != before:
+            raise Conflict(f"{path} changed during the merge; left unchanged, run again")
+        os.replace(temporary, path)
+    finally:
+        if os.path.exists(temporary):
+            os.unlink(temporary)
+
+
+def merge_json(ctx: Context, path: Path, parts: list[tuple[str, Any]]) -> list[Result]:
+    """Apply or check owned parts of one JSON file with one read and at most one write.
+
+    Each part is (name, mutate); mutate(data) edits data in place and returns MISSING, DRIFT or None.
+    """
+    if not path.parent.is_dir():
+        return [Result(name, "skip", f"{path.parent} does not exist") for name, _ in parts]
+    try:
+        data, before = load(path)
+        labels = [(name, mutate(data)) for name, mutate in parts]
+        if not ctx.check and not ctx.dry and any(label for _, label in labels):
+            save(path, data, before, ctx.stamp)
+    except Conflict as exc:
+        return [Result(name, "conflict", str(exc)) for name, _ in parts]
+    return [Result(name, *outcome(ctx, label, path, before is not None)) for name, label in labels]
+
+
+def outcome(ctx: Context, label: str | None, path: Path, backed_up: bool) -> tuple[str, str]:
+    """The action word and detail for one part, given its drift label and the run mode."""
+    if label is None:
+        return "ok", str(path)
+    if ctx.check:
+        return label, f"{path} ({'not set' if label == 'MISSING' else 'differs'})"
+    if ctx.dry:
+        return "would", f"update {path}"
+    return "changed", f"updated {path}" + (f" (backup: {path.name}.pre-bootstrap.{ctx.stamp})" if backed_up else "")
+
+
+def link(ctx: Context, part: str, target: Path, dest: Path, root: Path) -> Result:
+    """Own a link under an installed harness root; a real file in the way is never replaced."""
+    if not root.is_dir():
+        return Result(part, "skip", f"{root} does not exist")
+    if dest.is_symlink() and dest.exists() and dest.resolve() == target.resolve():
+        return Result(part, "ok", f"{dest} -> {target}")
+    if dest.exists() and not dest.is_symlink():
+        return Result(part, "conflict", f"{dest} is a real file; left unchanged")
+    if ctx.check:
+        return Result(part, "DRIFT" if dest.is_symlink() else "MISSING", f"{dest} should link to {target}")
+    if ctx.dry:
+        return Result(part, "would", f"link {dest} -> {target}")
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    if dest.is_symlink():
+        dest.unlink()
+    dest.symlink_to(target)
+    return Result(part, "changed", f"{dest} -> {target}")
+
+
+def replace_group(groups: list[Any], desired: dict[str, Any], ours) -> str | None:
+    """Swap the first group ours() claims for desired, or append it. Foreign groups stay."""
+    for i, group in enumerate(groups):
+        if isinstance(group, dict) and ours(group):
+            if group == desired:
+                return None
+            groups[i] = desired
+            return "DRIFT"
+    groups.append(desired)
+    return "MISSING"
+
+
+def hook_groups(data: dict[str, Any], event: str) -> list[Any]:
+    hooks = data.setdefault("hooks", {})
+    if not isinstance(hooks, dict):
+        raise Conflict("hooks is not an object; left unchanged")
+    groups = hooks.setdefault(event, [])
+    if not isinstance(groups, list):
+        raise Conflict(f"hooks.{event} is not a list; left unchanged")
+    for group in groups:
+        entries = group.get("hooks", []) if isinstance(group, dict) else None
+        if not isinstance(entries, list) or not all(isinstance(h, dict) for h in entries):
+            raise Conflict(f"hooks.{event} has an entry that is not a hook group; left unchanged")
+    return groups
+
+
+def runs_gate(group: dict[str, Any]) -> bool:
+    return any(isinstance(h, dict) and GATE_MARK in str(h.get("command", "")) for h in group.get("hooks") or [])
+
+
+def worst(labels: list[str | None]) -> str | None:
+    """The label a part reports when several keys inside it changed."""
+    present = [label for label in labels if label]
+    if not present:
+        return None
+    return "DRIFT" if "DRIFT" in present else "MISSING"
+
+
+def drop_retired(data: dict[str, Any]) -> str | None:
+    """Remove hook entries that run a retired script; a group they leave empty goes too."""
+    hooks = data.get("hooks")
+    if not isinstance(hooks, dict):
+        return None
+    removed = False
+    for event, groups in list(hooks.items()):
+        if not isinstance(groups, list):
+            continue
+        kept_groups = []
+        for group in groups:
+            entries = group.get("hooks") if isinstance(group, dict) else None
+            if isinstance(entries, list):
+                kept = [h for h in entries
+                        if not (isinstance(h, dict) and any(r in str(h.get("command", "")) for r in RETIRED))]
+                if len(kept) != len(entries):
+                    removed = True
+                    if not kept:
+                        continue
+                    group["hooks"] = kept
+            kept_groups.append(group)
+        if kept_groups:
+            hooks[event] = kept_groups
+        elif groups:
+            del hooks[event]
+    return "DRIFT" if removed else None

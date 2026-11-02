@@ -2,7 +2,6 @@
 # Flag a pane as waiting, failed (error) or done.
 # WezTerm: OSC 11 tint + SetUserVar (wezterm.lua colors the tab).
 # iTerm2:  OSC 11 tint + Session Status (tab dot) + a datagram to the AutoLaunch daemon.
-# Wave:    a badge on the registered block through wave/cli.py.
 # Warp:    OSC 777 desktop notification only; it has no tint, user var or pane API (PARITY.md).
 # Silent no-op elsewhere, so it is safe to call from hooks in any terminal.
 #
@@ -22,13 +21,6 @@ tint() {
     done) printf '#24392a' ;;
   esac
 }
-
-# Native Wave block on macOS: wave/local.zsh registered the shell and exported the runtime path.
-# An unregistered or nested-tmux shell falls through to the other terminals' handling.
-if [[ -n ${WAVETERM_BLOCKID:-} && -n ${BOOTSTRAP_WAVE_TARGET:-} && -n ${BOOTSTRAP_WAVE_DIR:-} && -z ${TMUX:-} ]]; then
-  python3 "$BOOTSTRAP_WAVE_DIR/cli.py" status "$1" 2>/dev/null
-  exit 0
-fi
 
 iterm_session=${ITERM_SESSION_ID:-}
 wez_pane=${2:-${WEZTERM_PANE:-}}

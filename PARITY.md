@@ -7,7 +7,7 @@ A change to one column is not done until the other columns are updated or a gap 
 
 | Behavior | iTerm2 | WezTerm (Mac) | WezTerm (Windows) | Warp (Mac) |
 |---|---|---|---|---|
-| Theme Catppuccin Mocha, JetBrainsMonoNF 14, 160x44, 20k scrollback, opaque | `profile()` in `iterm_profile.py` | `look.lua` | same | `PALETTE` and `SETTINGS` in `warp_config.py`; background is Mocha's mantle `#181825` under Warp's block chrome; scrollback is per block at Warp's default |
+| Theme Catppuccin Mocha (`theme/palette.json`, enforced by `tests/palette_test.py`), JetBrainsMonoNF 14, 160x44, 20k scrollback, opaque | `profile()` in `iterm_profile.py` | `look.lua` | same | `PALETTE` and `SETTINGS` in `warp_config.py`; background is Mocha's mantle `#181825` under Warp's block chrome; scrollback is per block at Warp's default |
 | Inactive panes dim | `PREFERENCES` whole-pane overcast 0.28, also on background windows; daemon deepens to 0.36 while another app is in front | `look.lua` `inactive_pane_hsb` brightness 0.45, saturation 0.7, panes only | same | `should_dim_inactive_panes`, Warp's one fixed strength (no amount setting), panes only |
 | Tab bar always dark, no native window tabs | `PREFERENCES` (`TabStyleWithAutomaticOption`, `AppleWindowTabbingMode`) | `look.lua` `use_fancy_tab_bar=false` | same | Warp's own tab bar in the theme's colors |
 | Native title bar and resizable frame above terminal tabs | profile `Window Type=0`, dark non-compact theme | `look.lua` `TITLE\|RESIZE\|MACOS_USE_BACKGROUND_COLOR_AS_TITLEBAR_COLOR`, no traffic-light offsets | `look.lua` `TITLE\|RESIZE`, OS-owned caption buttons | Warp's own window chrome |
@@ -15,7 +15,7 @@ A change to one column is not done until the other columns are updated or a gap 
 | OSC 52 clipboard writes allowed | `PREFERENCES` `AllowClipboardAccess` | default | default | `osc52_clipboard_access = "write_only"` |
 | Split, clone into a new worktree, fan out to a grid, zoom, break out | key map + daemon RPCs `bootstrap_clone_*`, `bootstrap_fan_out` | `panes.lua`, `shortcuts.lua` | Alt variants, see `shortcuts.lua` | split and zoom are Warp defaults; the rest is a gap |
 | Move the active pane into a new window, keeping its session | native `Move Session to Window` menu action | `pane:move_to_new_window()`, also in the command palette | same | gap (drag only) |
-| Pane/tab close shortcuts | stock iTerm2 confirmation behavior | `panes.lua`, `shortcuts.lua`: immediate, including the last pane/tab | same, translated shortcuts | Cmd+W Warp default, Cmd+Shift+W `BINDINGS`; Warp's own confirmation |
+| Pane/tab close shortcuts | stock iTerm2 confirmation behavior | `panes.lua`, `shortcuts.lua`: immediate, including the last pane/tab; a Claude or Codex pane gets Ctrl+C, `/exit` or `/quit` and up to 5 s to exit first | same, translated shortcuts | Cmd+W Warp default, Cmd+Shift+W `BINDINGS`; Warp's own confirmation |
 | Native window close confirmation | stock iTerm2 behavior | `session.lua`: prompts for live local panes; mux windows safely detach without prompting | `session.lua`: prompts, including idle shells | Warp's own confirmation |
 | Broadcast typing to every pane in the tab | native menu action | `broadcast.lua` | same | Warp's input sync on Cmd+B (`BINDINGS`) |
 | Agent waiting (orange) / failed (red) / done (green): pane tint, tab color, badge, notification | `notify.sh` OSC 11 + Session Status + datagram to daemon | `notify.sh` OSC 11 + SetUserVar; `agent_status.lua` | WezTerm WSL panes: `notify.sh` hands off to `wsl_bridge.py` (status file + tint); PowerShell panes: `notify.ps1` status files, no tint. Windows Terminal WSL panes: native title + OSC 9;4 taskbar progress; no dynamic tab tint/color or badge | Warp's own agent hooks: needs-attention and task-completed toasts plus the tab activity dot (`SETTINGS` pins them on) for Claude Code, Codex and Gemini; `notify.sh` OSC 777 toast for everything else; no tint, no red, no badge (gap) |
@@ -28,30 +28,17 @@ A change to one column is not done until the other columns are updated or a gap 
 | Word-wise editing (Opt+arrows, Opt+Backspace, Cmd+Backspace) | key map `_escape("b")`, `_escape("f")`, hex sends | `shortcuts.lua` | Ctrl+arrows in WSL zsh; Ctrl+Backspace; Alt+Backspace | Warp's input editor; full-screen apps get Warp's encodings (gap) |
 | Shift+Enter inserts a newline in OMP | key map CSI-u `[13;2u` | `shortcuts.lua` | same | `CSI 13;2u` only once the app enables the kitty keyboard protocol |
 
-## Wave trial (Windows and Mac)
+## Opt-in frontends: keep or remove
 
-Wave is an opt-in native frontend alongside the existing terminals: a WSL connection on Windows, the local shell on Mac.
-The generated shortcut reference includes `wave-windows` and `wave-mac` from pinned v0.14.5 source; no Wave GUI behavior has been accepted automatically.
-The table below applies to both platforms except where a row says otherwise.
-The Mac column is verified live key by key (`tools/wave-mac-reference.json`); the Windows column is release-source evidence only.
-Mac differs in chords (Cmd for Alt), local-shell startup through `zsh/zshrc`, and the shell-side Option+arrow bridge.
-Mac-only gaps: Cmd+Shift+A opens Wave AI instead of jumping to an agent, and Cmd+Backspace delivers plain DEL.
-Installation, commands, rollback and the manual checklist live in `wave/README.md`.
+Every frontend adds a column here, a target in the binding reference and a test suite, so an opt-in one carries a review date.
+iTerm2 and WezTerm are the supported pair and have none; Wave was removed on 2026-11-02 (`docs/decisions.md`).
 
-| Behavior | Wave 0.14.5 trial | Evidence or gap |
-|---|---|---|
-| Native WSL terminal and same-directory shell | Explicit `wave shell --block UUID`, inside the same WSL connection, creates a block using the source process's OS cwd | Ownership checks and isolated PTYs tested; actual native child cwd remains manual acceptance; creation focuses the new block |
-| Leased clone and fan-out | Refused before allocation | `wsh run` copies the source Wave identity/authentication environment into children; supported CLI lacks a safe sanitized-start operation; no tmux substitution |
-| Layout | Native Alt+D / Alt+Shift+D splits; magnify Alt+M | Inherited defaults; adapter shell creation cannot promise directional placement or an equivalent grid |
-| Broadcast input | Native Ctrl+Shift+I multi-input for basic terminal blocks | Source evidence only; actual full-screen agent behavior pending |
-| Attention | Explicit targeted waiting/error/done badges, with waiting highest priority; processing/idle/clear clear | Upstream tab-header rollup and clear-on-focus are source-backed, awaiting native acceptance; no adapter pane/tab tint, toast, persisted event age or status-ordered navigation |
-| Agent jump | No adapter equivalent | Alt+Shift+A toggles Wave AI; major keys are hardcoded |
-| Handoff | `wave export --block UUID` saves retained scrollback and requests raw Linux path clipboard delivery through the verified source PTY | No shortcut while an agent occupies the block; no lifetime-transcript guarantee or clipboard acknowledgment |
-| Retained history | Configured 20,000 lines, supported by source cap of 50,000 | Older smaller-cap documentation does not match v0.14.5; retention is not persistence |
-| Local/WSL restart survival | No claim | Durable sessions apply to supported SSH connections, not restart survival for this WSL trial |
-| Full-screen agent input | Shared zsh environment plus configured bracketed paste and Shift+Enter behavior | CLI agents, multiline paste, Ctrl+C, selection, copy/paste and word editing require manual acceptance |
-| Preview and images | Wave's upstream viewers | No adapter image/path click equivalence or automatic acceptance claimed |
-| Resumed sessions | No clone replay | Clone is refused for every agent before allocation; native session resumption remains an agent operation |
+| Frontend | Review by | Keep only if, at that date | Otherwise |
+|---|---|---|---|
+| Warp (Mac) | 2027-02-01 | it was the daily terminal for at least four of the previous eight weeks; its gap rows above did not grow since 2026-11-02; and its native agent toasts and panel replaced something `wezterm-notify` cannot show | remove `warp/`, its `Brewfile`/`BOM.md` lines, the `warp-mac` binding target and gap records, and its rows here, in one change |
+
+A kept frontend gets the next review date six months later.
+A new frontend starts with a row in this table, not in the parity table above.
 
 ## Scrollback export verification
 
@@ -74,7 +61,7 @@ Warp adds its own layer on top: it installs hooks into Claude Code, Codex and Ge
 
 | Agent | waiting (orange) | error (red) | done (green) | Wired by |
 |---|---|---|---|---|
-| Claude Code | `Notification` hook (permission, elicitation and agent-input prompts; not `idle_prompt`) | `StopFailure` hook | `Stop` hook | `agent-hooks.sh` (Mac), `install.ps1 -AgentHooks` (Windows) |
+| Claude Code | `Notification` hook (permission, elicitation and agent-input prompts; not `idle_prompt`) | `StopFailure` hook | `Stop` hook | `harness/apply.py claude.notify` (Mac, WSL), `install.ps1 -AgentHooks` (Windows); both read `harness/managed.json` |
 | opencode TUI | `permission.asked`, `form.created` | `session.execution.failed` | `session.execution.succeeded`, top-level session only | `wezterm/opencode/wezterm-notify.js`; `opencode run`, IDE sessions and interrupted runs flag nothing |
 | Codex | none: `notify` has no approval event | none: no failure event | `agent-turn-complete` | `wezterm-notify-codex` in `~/.codex/config.toml` `notify` |
 | OMP | none | none | none | not wired |
@@ -94,6 +81,8 @@ Claude's idle notification is not wired: it fires about a minute after the agent
 | Drag tabs to reorder them | WezTerm | use Move tab left/right shortcuts instead; iTerm2 supports tab dragging |
 | Move a whole split tab into a new window, or drag a tab out | WezTerm | no direct whole-tab move API or tab tear-off; move the active pane instead; iTerm2 has `Move Tab to New Window` |
 | Immediate pane/tab close shortcuts | iTerm2 | this policy change is WezTerm-only by request; iTerm2 retains its confirmation behavior |
+| Tab label `<agent> · repo@branch · task`, or `<agent> · <folder> · task` outside a repo | iTerm2 | iTerm2 shows its own session title; the label is built in `agent_status.lua` from the pane's process, cwd and Git |
+| Agent exits before its pane closes | iTerm2, Warp, WezTerm tab and window close | iTerm2 would need Cmd+W bound to a daemon RPC, and a stopped daemon (the RPC keys do nothing until it starts) would leave Cmd+W dead; its native close still asks first when a job runs. WezTerm covers the pane shortcut only |
 | Immediate tab close through mouse/context menus | WezTerm | built-in paths still request confirmation upstream; use the configured close shortcuts |
 | Dynamic per-tab agent tint, tab color and badge | Windows Terminal | A native `setTabColor` action and color picker can change a tab, but applications cannot set its color through escape sequences. Agent status uses native title and OSC 9;4 progress instead; there is no per-agent tab color, pane tint or badge ([actions](https://learn.microsoft.com/en-us/windows/terminal/customize-settings/actions), [Terminal tips](https://learn.microsoft.com/en-us/windows/terminal/tips-and-tricks)) |
 | Cmd+Option arrow pane focus as one modifier swap | Windows | Alt+Ctrl+Shift, because Alt+Ctrl is resize (Cmd+Ctrl) |

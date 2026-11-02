@@ -11,27 +11,18 @@ failures=()
 check() { # check <name> <condition exit status>
   if [[ $2 -eq 0 ]]; then pass=$((pass + 1)); else failures+=("$1"); fi
 }
-tmp=$(mktemp -d)
-trap 'rm -rf "$tmp"' EXIT
-mkdir -p "$tmp/bin"
-python_bin=$(command -v python3.12 || command -v python3)
-ln -s "$python_bin" "$tmp/bin/python3"
-printf '#!/bin/sh\nexit 0\n' >"$tmp/bin/brew"
-chmod +x "$tmp/bin/brew"
-copy=$tmp/repo
-rsync -a --exclude .git "$repo/" "$copy/"
-git -C "$copy" init -q && git -C "$copy" add -A \
-  && git -C "$copy" -c user.name=t -c user.email=t@t -c commit.gpgsign=false commit -qm copy
+. "$here/lib/fixture.sh"
+fixture_init
+fixture_copy_repo
+fixture_stub_sync
 boot=$copy/bootstrap.sh
 # The expected link count comes from BASE_LINKS itself, so adding a link does not break the test.
 n=$(awk '/^BASE_LINKS=\(/,/^\)/' "$boot" | grep -c '^  [^#]')
 # WEZTERM_CONFIG_FILE is unset because these tests usually run inside WezTerm, which sets it.
 seed_home() {
   mkdir -p "$1/.local/bin"
-  printf '#!/bin/sh\necho "omp/18.12.2"\n' >"$1/.local/bin/omp"
-  chmod +x "$1/.local/bin/omp"
+  cp "$tmp/bin/omp" "$1/.local/bin/omp"
   mkdir -p "$1/.omp/agent"
-  : >"$1/.omp/agent/config.yml"
 }
 test_path=$tmp/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin
 run() { seed_home "$1"; HOME=$1 PATH=$test_path env -u WEZTERM_CONFIG_FILE "$boot" "${@:2}" 2>&1; }
@@ -66,7 +57,7 @@ fi
 # app are silent. WEZTERM_APP points --status at a stub binary.
 printf '#!/bin/sh\necho "wezterm 20990101-000000-deadbeef"\n' >"$tmp/bin/wez-other"
 chmod +x "$tmp/bin/wez-other"
-pinned=$(sed -n 's/^WEZTERM_KNOWN_GOOD=//p' "$boot")
+pinned=$(sed -n 's/^WEZTERM_KNOWN_GOOD=//p' "$copy/lib/status.sh")
 printf '#!/bin/sh\necho "wezterm %s"\n' "$pinned" >"$tmp/bin/wez-pinned"
 chmod +x "$tmp/bin/wez-pinned"
 out=$(WEZTERM_APP=$tmp/bin/wez-other run "$h" --status); rc=$?
@@ -139,6 +130,27 @@ status "$h"
 cp "$tmp/AGENTS.orig" "$copy/agents/AGENTS.md"
 check "an AGENTS.md over 100 lines is LONG" "$(grep -qE "^LONG     $copy/agents/AGENTS.md has [0-9]+ lines \(cap 100\)" <<<"$out"; echo $?)"
 check "LONG alone exits 0" "$rc"
+
+# 8. Component checks: each prints one line, and its drift fails the status.
+status "$h"
+check "a healthy home reports the OMP pin ok" "$(grep -q '^ok       omp$' <<<"$out"; echo $?)"
+check "a healthy home reports the agent harnesses ok" "$(grep -q '^ok       agent harnesses$' <<<"$out"; echo $?)"
+check "apps that are not installed are skipped" "$(grep -q '^skip     iterm2 (not installed)$' <<<"$out"; echo $?)"
+printf '#!/bin/sh\necho "omp/18.14.0"\n' >"$tmp/omp-new"; chmod +x "$tmp/omp-new"
+out=$(HOME=$h PATH=$test_path env -u WEZTERM_CONFIG_FILE bash -c 'cp "$1" "$HOME/.local/bin/omp"; "$2" --status' _ "$tmp/omp-new" "$boot" 2>&1); rc=$?
+check "a drifted OMP pin is DRIFT" "$(grep -q '^DRIFT    omp' <<<"$out" && grep -q "omp/18.14.0, want omp/$omp_version" <<<"$out"; echo $?)"
+check "a drifted OMP pin exits 1" "$([[ $rc -eq 1 ]]; echo $?)"
+python3 - "$h/.claude/settings.json" <<'PY2'
+import json, sys
+d = json.load(open(sys.argv[1])); d["permissions"]["deny"] = []
+json.dump(d, open(sys.argv[1], "w"))
+PY2
+status "$h"
+check "a removed secret-store deny is reported under the harness line" "$(grep -q '^DRIFT    agent harnesses' <<<"$out" && grep -q 'MISSING  claude.deny' <<<"$out"; echo $?)"
+check "harness drift exits 1" "$([[ $rc -eq 1 ]]; echo $?)"
+run "$h" --no-sync >/dev/null
+status "$h"
+check "a full run restores the harness keys" "$(grep -q '^ok       agent harnesses$' <<<"$out" && [[ $rc -eq 0 ]]; echo $?)"
 
 echo "STATUS TEST: $pass passed, ${#failures[@]} failed"
 for f in ${failures[@]+"${failures[@]}"}; do echo "  FAIL: $f"; done

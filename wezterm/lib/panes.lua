@@ -1,4 +1,4 @@
--- Pane actions: close immediately, fan a pane out into an even grid, clone a pane's program.
+-- Pane actions: close (a known agent exits first, then confirm=false), fan a pane out into an even grid, clone a pane's program.
 local wezterm = require("wezterm")
 local platform = require("platform")
 local util = require("util")
@@ -6,11 +6,16 @@ local act = wezterm.action
 
 local M = {}
 
--- Close the focused pane immediately. WezTerm's own prompt (CloseCurrentPane with
--- confirm = true) removes the pane from the GUI's local layout, which hands the neighbour a stale,
--- too-tall size (a Claude prompt ends up below the window). Closing with confirm = false
--- goes through the mux instead and sizes the neighbour correctly.
-local close_pane = act.CloseCurrentPane({ confirm = false })
+-- WezTerm's own prompt (CloseCurrentPane with confirm = true) removes the pane from the GUI's
+-- local layout, which hands the neighbour a stale, too-tall size (a Claude prompt ends up below
+-- the window). Closing with confirm = false goes through the mux and sizes the neighbour correctly.
+local close_now = act.CloseCurrentPane({ confirm = false })
+
+-- Closing a pane kills a coding agent with SIGHUP mid-turn, which can cut off a tool call or a
+-- file write. These agents get their own exit command first; only these two are verified.
+local AGENT_EXIT = { claude = "/exit", codex = "/quit" }
+local INTERPRETERS = { node = true, bun = true }
+local EXIT_WAIT_MS, EXIT_POLL_MS = 5000, 250
 
 -- Smallest pane worth reading, in cells. Grid size follows from how much room the current pane
 -- has: half an ultrawide gives 2x2, a full one 4x2, a laptop 2x2. Tune these if the counts feel off.
@@ -127,6 +132,44 @@ local function foreground_command(pane)
 	wezterm.log_info("clone_pane: no foreground process on " .. tty)
 	return nil
 end
+
+-- The exit command for an agent's foreground argv (table, or the ps string fallback), else nil.
+-- npm's codex runs as `node .../codex.js`, so an interpreter's script name counts too.
+local function agent_exit_command(command)
+	local argv = type(command) == "table" and command or {}
+	if type(command) == "string" then
+		for word in command:gmatch("%S+") do argv[#argv + 1] = word end
+	end
+	local function stem(path) return path and (path:gsub("^.*[/\\]", ""):gsub("%.%w+$", "")) end
+	local name = stem(argv[1])
+	if INTERPRETERS[name] then name = stem(argv[2]) end
+	return name and AGENT_EXIT[name]
+end
+
+-- Close the focused pane. A bare shell or any other program closes at once; an agent is asked to
+-- exit and given up to EXIT_WAIT_MS, so the slower close only happens when there is work to save.
+local close_pane = wezterm.action_callback(function(window, pane)
+	local exit = agent_exit_command(foreground_command(pane))
+	if exit then
+		-- Ctrl+C clears typed input or interrupts a turn; Enter goes separately, or the command
+		-- arrives as one paste and is not submitted.
+		window:perform_action(act.SendKey({ key = "c", mods = "CTRL" }), pane)
+		wezterm.sleep_ms(300)
+		-- A second Ctrl+C on an idle Codex composer quits it; typing the exit string then would
+		-- land in the user's shell, so only send it while the agent is still the foreground.
+		if agent_exit_command(foreground_command(pane)) then
+			window:perform_action(act.SendString(exit), pane)
+			wezterm.sleep_ms(200)
+			window:perform_action(act.SendKey({ key = "Enter" }), pane)
+			local waited = 0
+			while waited < EXIT_WAIT_MS and agent_exit_command(foreground_command(pane)) do
+				wezterm.sleep_ms(EXIT_POLL_MS)
+				waited = waited + EXIT_POLL_MS
+			end
+		end
+	end
+	window:perform_action(close_now, pane)
+end)
 
 -- argv that re-runs `command` in a new pane, or nil for a bare shell (a plain split is enough).
 -- The pane keeps a shell open after the program exits.
@@ -301,6 +344,7 @@ end
 M.foreground_command = foreground_command
 M.clone_pane = clone_pane
 M.close_pane = close_pane
+M.agent_exit_command = agent_exit_command
 M.fan_out = fan_out
 
 return M

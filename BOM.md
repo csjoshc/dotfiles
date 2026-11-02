@@ -5,9 +5,17 @@ An agent reads this on a new machine or when asked what drifted, checks each lin
 Mac unless a line says Windows.
 "Why" notes are the only prose; everything else is a fact to check.
 
+## Drift
+
+`./bootstrap.sh --status` is the one read-only report for this machine.
+It checks base links, WezTerm shadows and build, Brewfile shadows, packs and vaults, then one `ok`, `skip` or `DRIFT` line per component: iTerm2 and Warp (`install.sh --check`), the OMP pin, the macOS defaults below, skill links (`skills/sync/sync.py --audit`) and agent harness configs (`harness/apply.py --check`).
+It exits 1 on any drift; rerunning `./bootstrap.sh` repairs what it owns, and a second run changes nothing (`tests/fix_links_test.sh`).
+
 ## Prerequisites
 
-- Homebrew at `/opt/homebrew` (Apple Silicon) or `/usr/local`; install from https://brew.sh if missing.
+- Homebrew at `/opt/homebrew` (Apple Silicon) or `/usr/local`; `bootstrap.sh` runs the installer from https://brew.sh when it is missing (from a terminal; it asks for the admin password).
+- `~/.ssh/id_ed25519` signs commits; `bootstrap.sh` creates it on a new Mac (with a passphrase prompt), adds it to the keychain agent and `~/.ssh/allowed_signers`, and prints the `gh ssh-key add` commands to run per account.
+- `zsh/zshrc` sets a one-week supply-chain cooldown for new installs: `UV_EXCLUDE_NEWER` and `NPM_CONFIG_MIN_RELEASE_AGE`.
 - Homebrew installs bottles and casks without Xcode or Command Line Tools; a formula built from source needs compatible tools.
   macOS requires admin authorization to install or switch Apple developer tools, so prefer bottles when available.
   The OpenCode CLI uses its upstream per-user installer and does not need Xcode or Homebrew.
@@ -31,7 +39,6 @@ Mac unless a line says Windows.
 | iTerm2 | cask `iterm2` | default terminal on Mac |
 | WezTerm | cask `wezterm@nightly` | opt-in on Mac, the terminal on Windows; the stable cask is years old |
 | Warp | by hand (`brew install --cask warp` or the download) | opt-in on Mac; `bootstrap.sh` configures it when `/Applications/Warp.app` exists |
-| Wave | by hand (`brew install --cask wave`, pinned 0.14.5) | opt-in on Mac and Windows; `bootstrap.sh` runs `wave/install.sh` when `/Applications/Wave.app` exists |
 | Obsidian | cask `obsidian` | |
 | VS Code | cask `visual-studio-code` | |
 | OpenCode desktop | cask `opencode-desktop` | CLI: `curl -fsSL https://opencode.ai/v2/install | bash`; installs a prebuilt binary to `~/.opencode/bin` |
@@ -151,22 +158,6 @@ Apps read these at launch; press-and-hold needs a logout.
 - Agent CLIs (Claude via `https://claude.ai/install.sh`, OMP, OpenCode, Codex, gh) install inside WSL; a Windows install does not put them on the Linux PATH.
 - Footguns: `wezterm/docs/api-gotchas.md`.
 
-## Wave on Mac (opt-in)
-
-- Official cask `wave` 0.14.5; `wave/install.sh` refuses any other version and never launches Wave or changes the default terminal.
-- It owns keys in `~/.config/waveterm/settings.json` and `termthemes.json` (Catppuccin Mocha, JetBrainsMono Nerd Font 14, 20,000 lines, Option as Meta) and links `~/.local/bin/wave-launch`, which sets `WAVETERM_NOPING=1` for the Wave process.
-- Local shells ignore connection init scripts, so `zsh/zshrc` sources `wave/local.zsh` inside a Wave block; the shared `wezterm-notify` routes registered Wave shells to a block badge.
-- `wave shell`, `wave status`, `wave export` and the clone/fan-out refusal behave as on Windows; `wave/README.md` owns commands and acceptance steps.
-
-## Wave (opt-in Windows trial)
-
-- Official `CommandLine.Wave` 0.14.5, installed only by `wave/install.ps1`; never a mandatory Windows package.
-- Native `wsl://Ubuntu-24.04` connection with shared Linux zsh startup, Catppuccin Mocha, JetBrainsMono Nerd Font 14, and 20,000 retained lines.
-- The installer deploys committed runtime snapshots under `%USERPROFILE%/.local/share/dotfiles/wave/<commit>/`, preserving unrelated configuration keys and checking WSL access.
-- Launch through `%LOCALAPPDATA%/dotfiles/wave/launch.ps1` to set `WAVETERM_NOPING=1`; `telemetry:enabled=false` also disables usage telemetry.
-- Select the Dotfiles WSL widget manually on first launch; no default terminal change or account requirement.
-- Native clone/fan-out are refused because upstream `wsh run` inherits source identity/authentication variables; supported shell, status, export commands and acceptance steps are in `wave/README.md`.
-
 ## Warp
 
 - `warp/install.sh` writes `~/.warp/themes/bootstrap.yaml` and sets only the keys in `warp/lib/warp_config.py`: `SETTINGS` in `~/.warp/settings.toml`, `BINDINGS` and `UNBIND` in `~/.warp/keybindings.yaml`. Everything else in those files is yours. `--check` reports drift; a managed key changed in Warp's Settings is drift.
@@ -177,22 +168,25 @@ Apps read these at launch; press-and-hold needs a logout.
 ## Agent status and hooks
 
 - `wezterm-notify waiting|error|done` flags the calling pane in either terminal (tint, tab color, badge, notification): orange needs input, red failed, green finished.
-- Claude Code needs three hooks in `~/.claude/settings.json`: `Notification` runs `wezterm-notify waiting`, `StopFailure` runs `wezterm-notify error`, `Stop` runs `wezterm-notify done`. `wezterm/agent-hooks.sh` adds them without touching anything else.
+- Claude Code needs three hooks in `~/.claude/settings.json`: `Notification` runs `wezterm-notify waiting`, `StopFailure` runs `wezterm-notify error`, `Stop` runs `wezterm-notify done`. `harness/apply.py claude.notify` (run by `bootstrap.sh`) adds them without touching anything else.
 - Codex: `notify` in `~/.codex/config.toml` runs `~/.local/bin/wezterm-notify-codex` (done only; Codex has no approval or failure event). An existing `notify` command keeps working chained after `--then`; the header of `wezterm/codex-notify.sh` shows both forms. Ask before replacing a `notify` that is already set.
 - opencode loads the plugin from the link above once at service start: `opencode service restart` after linking.
 - Which agent raises which flag, per terminal: the matrix in `PARITY.md`.
-- OMP `~/.omp/agent/config.yml`, set only when missing, existing values win: `modelRoles.default` `anthropic/claude-sonnet-5-5` (needs the Anthropic `/login`), `defaultThinkingLevel` `high`, `tools.approvalMode` `yolo`, `startup.quiet` `true`.
-  - Lean tool set, same rule, via `omp config set <key> false`: `todo.enabled`, `plan.enabled`, `goal.enabled`, `astEdit.enabled`, `debug.enabled`, `launch.enabled`, `archive.enabled`, `lsp.enabled`, `browser.enabled` (OMP's Puppeteer tool; `agent-browser` replaces it), and `task.maxRecursionDepth` `0` (no subagents).
-    Measured on the gateway profile with `tools/harness_probe.py`: about 15% fewer first-turn tokens (1.6k, excluding `~/AGENTS.md`), and the three-task eval still passed.
+- `harness/` is the one writer of the keys this repo owns in agent configs, listed as data in `harness/managed.json`: Claude notify hooks, merge gate and `Read(~/.config/secrets/**)` deny; Codex merge gate and WSL lifecycle hooks; the Devin CLI merge gate; OpenCode skill and secret-store rules and the gate plugin; the OMP gate extension and config defaults.
+  Claude wrapper profiles listed under `claude.profiles` (`~/.wrapper-claude`) get the same keys once their directory exists.
+  A hook script this repo deletes goes into `retired_hooks` there, so every run removes its stale registrations.
+  `python3 harness/apply.py --check` reports drift, `--dry-run` previews and no argument applies; `bootstrap.sh` applies every part on each run; WSL applies `omp.defaults` on every run and the notify parts with `--agent-hooks`.
+  Codex `config.toml` `notify` is checked, never written.
+  `wezterm/install.ps1 -AgentHooks` reads the Windows entry of the same file.
+- OMP config defaults are the `omp.defaults` part of `harness/managed.json`: set with `omp config set` only when missing, existing values win, in `~/.omp/agent` and in each listed wrapper profile that exists (`~/.wrapper-omp`).
+  `modelRoles.default` needs the Anthropic `/login`; `browser.enabled` is off because `agent-browser` replaces OMP's Puppeteer tool; `task.maxRecursionDepth` `0` means no subagents.
+  - Why the lean tool set: measured on the gateway profile with `tools/harness_probe.py`, about 15% fewer first-turn tokens (1.6k, excluding `~/AGENTS.md`), and the three-task eval still passed 3/3.
     `grep`, `glob`, `fetch`, `web_search`, `ask` and skills stay on; `--no-skills --tools read,bash,edit,write` is the per-session leaner variant (about 27% fewer).
-  - Wrapper profiles are separate rows: `~/.gateway-omp` carries the same keys (about 15% fewer first-turn tokens, three-task eval 3/3), set with `PI_CODING_AGENT_DIR=~/.gateway-omp omp config set`.
-    Dropping the `chrome-devtools` MCP entry and `browser.enabled` cut its first turn from 10.7k to 9.4k tokens (about 12%).
-  - `wsl/omp/omp-defaults.sh` does not apply them; reconcile the Ubuntu side by hand.
+  - Dropping the gateway profile's `chrome-devtools` MCP entry and `browser.enabled` cut its first turn from 10.7k to 9.4k tokens (about 12%); the MCP entry is not managed.
 
 ## VS Code
 
 - Install every id in `vscode/extensions.txt`; never remove one.
-- `c3ai.c3-ai-dx-v8` is not on the Marketplace; manual install.
 - `vscode/settings.json` and `keybindings.json` are copied into `~/Library/Application Support/Code/User/` only when missing; an existing file is the user's.
 
 ## Obsidian

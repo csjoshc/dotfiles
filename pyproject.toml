@@ -19,4 +19,4 @@ select = ["E4", "E9", "F", "I", "B"]
 # iterm2/agent.py and iterm2/lib/agent.py share a basename; package bases keep them apart.
 explicit_package_bases = true
 ignore_missing_imports = true
-files = ["iterm2", "tests", "warp", "wave", "wezterm", "wsl", "windows", "tools"]
+files = ["harness", "iterm2", "tests", "warp", "wezterm", "wsl", "windows", "tools"]
