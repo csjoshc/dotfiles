@@ -1,4 +1,4 @@
--- Pane actions: close immediately, fan a pane out into an even grid, clone a pane's program.
+-- Pane actions: close (a known agent exits first, then confirm=false), fan a pane out into an even grid, clone a pane's program.
 local wezterm = require("wezterm")
 local platform = require("platform")
 local util = require("util")
