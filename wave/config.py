@@ -18,7 +18,7 @@ from typing import Any
 
 
 def desired_config(distro: str, runtime_root: str) -> dict[str, dict[str, Any]]:
-    if not distro or distro.startswith("-") or any(ord(char) < 32 for char in distro):
+    if not distro or distro.startswith("-") or any(ord(char) < 32 or ord(char) == 127 for char in distro):
         raise ValueError("Distro must be a nonempty WSL distribution name")
     if not runtime_root.startswith("/") or any(ord(char) < 32 for char in runtime_root):
         raise ValueError("Runtime root must be an absolute Linux path")
@@ -43,7 +43,6 @@ def desired_config(distro: str, runtime_root: str) -> dict[str, dict[str, Any]]:
         "connections.json": {connection: {
             "conn:shellpath": "/usr/bin/zsh", "conn:wshenabled": True,
             "conn:askbeforewshinstall": False,
-            "cmd:env": {"BOOTSTRAP_WAVE_RUNTIME": root + "/wave/runtime.py"},
             "cmd:initscript.zsh": "source " + shlex.quote(root + "/wave/wsl.zsh"),
         }},
         "termthemes.json": {"dotfiles-mocha": colors},
@@ -73,7 +72,11 @@ def read_object(path: Path) -> dict[str, Any]:
             result[key] = value
         return result
 
-    value = json.loads(path.read_text(encoding="utf-8-sig"), object_pairs_hook=pairs)
+    def invalid_constant(value: str) -> None:
+        raise ValueError(f"Invalid JSON constant in {path}: {value}")
+
+    value = json.loads(path.read_text(encoding="utf-8-sig"), object_pairs_hook=pairs,
+                       parse_constant=invalid_constant)
     if not isinstance(value, dict):
         raise ValueError(f"Expected JSON object; preserved: {path}")
     return value
@@ -114,7 +117,7 @@ def plan(directory: Path, desired: dict[str, dict[str, Any]]) -> list[Change]:
         path = directory / name
         before = read_object(path)
         after, conflicts = merge_owned(before, wanted)
-        if before != after:
+        if render(before) != render(after):
             changes.append(Change(path, before, after, conflicts))
     return changes
 
@@ -126,7 +129,7 @@ def apply(changes: list[Change], *, replace_owned: bool = False) -> list[Path]:
     stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S%fZ")
     for change in changes:
         assert_unlinked(change.path)
-        if read_object(change.path) != change.before:
+        if render(read_object(change.path)) != render(change.before):
             raise ValueError(f"Configuration changed since planning; preserved: {change.path}")
         change.path.parent.mkdir(parents=True, exist_ok=True)
         if change.path.exists():

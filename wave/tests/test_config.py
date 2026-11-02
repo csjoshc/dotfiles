@@ -30,8 +30,8 @@ class ConfigTests(unittest.TestCase):
             self.assertEqual(actual["other"], {"cmd:env": {"KEEP": "yes"}})
             self.assertEqual(actual["wsl://Ubuntu-24.04"]["cmd:env"]["KEEP"], "also")
             self.assertEqual(actual["wsl://Ubuntu-24.04"]["conn:shellpath"], "/usr/bin/zsh")
-            self.assertEqual(actual["wsl://Ubuntu-24.04"]["cmd:env"]["BOOTSTRAP_WAVE_RUNTIME"],
-                             "/mnt/c/trial with space/wave/runtime.py")
+            self.assertEqual(actual["wsl://Ubuntu-24.04"]["cmd:initscript.zsh"],
+                             "source '/mnt/c/trial with space/wave/wsl.zsh'")
             self.assertEqual(config.plan(root, desired), [])
 
     def test_conflicting_owned_values_require_explicit_replacement_and_backup(self):
@@ -49,7 +49,7 @@ class ConfigTests(unittest.TestCase):
             self.assertEqual(json.loads(path.read_text()), {"term:fontsize": 13, "unrelated": "preserve"})
 
     def test_invalid_json_and_shapes_are_preserved_before_any_write(self):
-        for invalid in ("[1]", "{broken", '{"term:fontsize":13,"term:fontsize":14}',
+        for invalid in ("[1]", "{broken", '{"value":NaN}', '{"term:fontsize":13,"term:fontsize":14}',
                         '{"wsl://Ubuntu-24.04": []}'):
             with self.subTest(invalid=invalid), tempfile.TemporaryDirectory() as directory:
                 root = Path(directory)
@@ -76,6 +76,7 @@ class ConfigTests(unittest.TestCase):
             path = root / "settings.json"
             path.write_text('{"keep":true}')
             changes = config.plan(root, {"settings.json": {"term:fontsize": 13}})
+            # contract: Python os.replace raises OSError when the replacement cannot be written.
             with patch.object(config.os, "replace", side_effect=OSError("disk write failed")):
                 with self.assertRaisesRegex(OSError, "disk write failed"):
                     config.apply(changes)
@@ -90,6 +91,7 @@ class ConfigTests(unittest.TestCase):
             path.write_text('{"changed":true}')
             with self.assertRaisesRegex(ValueError, "changed since planning"):
                 config.apply(changes)
+            # contract: Python pathlib.Path.is_symlink returns a boolean without following the link.
             with patch.object(Path, "is_symlink", return_value=True):
                 with self.assertRaisesRegex(ValueError, "linked"):
                     config.plan(root, {"settings.json": {"term:fontsize": 13}})
