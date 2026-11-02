@@ -170,12 +170,14 @@ Retire the older bootstrap repo-crawling installation path in favor of BOM recon
 
 ### Native registrations
 
+Matchers, timeouts and commands live in `harness/managed.json`; the table keeps each harness's file and its payload and blocking contract.
+
 | Harness | Registration | Contract |
 |---|---|---|
-| Claude Code | `hooks.PreToolUse` in the active profile's `settings.json` | Matcher `^(Bash|mcp__.*)$`; command receives `tool_name` and `tool_input`; exit 2 blocks |
-| Devin CLI | `hooks.PreToolUse` in `~/.config/devin/config.json` | Matcher `^(exec|write_to_process|mcp_call_tool|mcp__.*)$`; same command payload and exit 2. Verified live 2026-10-22 for `write_to_process` |
+| Claude Code | `hooks.PreToolUse` in the active profile's `settings.json` | Command receives `tool_name` and `tool_input`; exit 2 blocks |
+| Devin CLI | `hooks.PreToolUse` in `~/.config/devin/config.json` | Same command payload and exit 2 as Claude. Verified live 2026-10-22 for `write_to_process` |
 | OMP | Extension `merge-gate.ts` in the active agent dir's `extensions/`, a symlink to `hooks/adapters/omp/merge-gate.ts`; default `~/.omp/agent`, or wherever `PI_CODING_AGENT_DIR` points | `pi.on("tool_call")` gets `{toolName, input}` and `ctx.cwd`; return `{block, reason}`; a throw or timeout also blocks. Shell is `bash`, MCP is `mcp__<server>_<tool>`. Verified live 2026-10-22 with `omp -p -e` |
-| Codex | `hooks.PreToolUse` in `~/.codex/hooks.json`; command `/bin/sh <abs>/hooks/adapters/codex/merge-gate.sh` | Matcher `^(Bash|mcp__.*)$`; the adapter translates the gate's exit 2 into `hookSpecificOutput.permissionDecision: deny` because Codex fails open on a nonzero hook exit or unparseable output; every adapter failure path answers deny. MCP tools arrive as `mcp__<server>__<tool>`. Verified live 2026-10-22 on `codex exec` 0.163.0 |
+| Codex | `hooks.PreToolUse` in `~/.codex/hooks.json` | The adapter `hooks/adapters/codex/merge-gate.sh` translates the gate's exit 2 into `hookSpecificOutput.permissionDecision: deny` because Codex fails open on a nonzero hook exit or unparseable output; every adapter failure path answers deny. MCP tools arrive as `mcp__<server>__<tool>`. Verified live 2026-10-22 on `codex exec` 0.163.0 |
 | OpenCode | Plugin file in `~/.config/opencode/plugins/`, symlinked to `hooks/adapters/opencode/merge-gate.ts` | V2 plugin hooks `execute.before` and throws to block; the hook fires for shell, built-in, MCP and code-mode inner tool calls. Shell is `shell`, MCP flattens to `<server>_<tool>` or `<server>.<tool>`. Every adapter failure path blocks, so `--auto` and permission prompts cannot bypass it. Verified live 2026-10-22 on 2.0.32 |
 | Cursor, pi, VS Code/Copilot, other installed harnesses | Resolve from the installed version's documentation | Until an adapter is implemented and demonstrated, report `native gate unverified` rather than copying Claude's schema |
 
