@@ -78,13 +78,15 @@ Required fields:
 - `severity` — LOW | MEDIUM | HIGH | CRITICAL.
 - `source` — tool-flagged | lens-derived | rubric-derived | user-confirmed. See *Source tags*.
 - `checklist_score` — `N/M` matching the lens threshold (pr-review); `N/A` for cleanup rubric findings.
-- `status` — VALIDATED | DISMISSED | DEFERRED.
+- `status` — VALIDATED | DISMISSED | DEFERRED. DEFERRED means a real finding moved to a follow-up ticket; its `suggested_fix` names the ticket.
 - `evidence` — literal code or behavior quote.
 - `proof` — required when `severity: CRITICAL`, `category: Architectural Drift`, **or** (`category: Layer` **and** `severity: HIGH` or `CRITICAL`). See *proof requirement* below.
 - `suggested_fix` — concrete remediation. For `category: Architectural Drift` and `category: Layer`, `suggested_fix` must eliminate the quoted evidence pattern — not rename it, relocate it, or wrap it behind a new parameter. A fix that preserves the violation's shape is the five-example failure mode the validator's `structural_findings_have_proof` check does not catch; reviewers must self-enforce.
 
 Optional fields:
 
+- `blocking` — `yes` | `no`, default `no`. `yes` only for a defect the PR must not merge with: a bug,
+  data loss, a security hole or a broken contract. Style, naming, redundancy and refactors are `no`.
 - `decidable_at` — `design` | `diff` | `both`. Signals whether the
   violation should have been caught at /challenge Phase 2 (`design`), is
   only visible post-code (`diff`), or both (policy at `design`,

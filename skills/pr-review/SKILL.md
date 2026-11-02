@@ -218,8 +218,22 @@ Mode rules:
 - **PR branch not checked out or not writable by you:** every finding becomes
   a COMMENT; note in the summary which ones would otherwise have been fixed.
 
+- **DEFER:** a real finding that is not a defect in this change: redundancy, modularity,
+  cleanup, or pre-existing debt the diff only touches. Record it as `status: DEFERRED`, write a
+  local ticket and name it in `suggested_fix`. Do not post it as a comment on the PR.
+
 When unsure whether a finding is FIX or COMMENT, treat it as COMMENT. The
 validator gate still runs on whatever is posted.
+
+## Verdict
+
+Default to approve with comments: when no VALIDATED finding has `blocking: yes`, the verdict is
+approve, and every remaining COMMENT is non-blocking. The author actions them and merges
+without a second review. Request changes only for a blocking finding. This skill never merges
+or enables auto-merge (global rule).
+
+CI state is context, never a gate. Review a PR whose CI is red or pending, and name the failing
+checks in the summary.
 
 ## Scope Boundary
 
