@@ -40,3 +40,12 @@ Do not propose removing them.
 
 The Mac and Windows Wave trials added a seventh and eighth shortcut target, about 2,200 lines and their own reference files, with clone and fan-out still refused upstream.
 Do not re-add a terminal frontend without a written kill-or-keep date and criteria in `PARITY.md`.
+
+## Skill links are per-skill, never a whole-store link (2026-11-02)
+
+A harness skill root is a real directory of per-skill links to `~/dotfiles/skills/<name>`.
+A whole-store link hides native entries such as Codex `.system/`, and a foreign whole-store link cannot be preserved or reported as a conflict.
+`sync.py` creates, repairs and audits per-skill links and does not create whole-store links.
+`shared/` is not a skill, so no skill root exposes `shared/credential_exec.py`.
+Consumers load that helper from `~/dotfiles/skills/shared/credential_exec.py`, the path BOM.md names for GUI MCP bridges.
+Rejected: a whole-store symlink at `~/.skills`, which would hide the native Codex entries and cannot be checked for conflicts.
