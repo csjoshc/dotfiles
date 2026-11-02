@@ -4,6 +4,9 @@
     "skills/hooks/diff-pane.sh"
   ],
   "claude": {
+    "profiles": [
+      "~/.gateway-claude"
+    ],
     "notification_matcher": "^(permission_prompt|elicitation_dialog|elicitation_url_dialog|agent_needs_input)$",
     "notify": {
       "mac": {

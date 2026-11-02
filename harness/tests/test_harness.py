@@ -148,6 +148,23 @@ class ClaudeNotifyTests(HarnessCase):
         self.assertEqual(self.commands("PostToolBatch"), [helper + " processing"])
 
 
+class ClaudeProfileTests(HarnessCase):
+    def test_a_wrapper_profile_gets_the_same_keys_once_it_exists(self):
+        # gateway-claude runs with CLAUDE_CONFIG_DIR=~/.gateway-claude; its tabs never flagged.
+        self.settings("{}")
+        self.assertIn("skip     claude.notify: " + str(self.home / ".gateway-claude"), self.apply("claude").stdout)
+        gateway = self.home / ".gateway-claude/settings.json"
+        gateway.parent.mkdir()
+        gateway.write_text('{"model": "keep"}')
+        self.assertIn("MISSING", self.apply("--check", "claude.notify").stdout)
+        self.apply("claude")
+        data = json.loads(gateway.read_text())
+        self.assertEqual(data["model"], "keep")
+        self.assertIn("Stop", data["hooks"])
+        self.assertIn("Read(~/.config/secrets/**)", data["permissions"]["deny"])
+        self.assertEqual(self.apply("--check", "claude").returncode, 0)
+
+
 class GateTests(HarnessCase):
     def gate_answer(self, command, gh):
         payload = json.dumps({"tool_name": "Bash", "tool_input": {"command": gh}})

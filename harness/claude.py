@@ -1,6 +1,7 @@
 """Claude Code: the keys this repo owns in settings.json (notify hooks, merge gate, deny rules, retired hooks)."""
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 from common import (
@@ -78,7 +79,11 @@ def run(ctx: Context, parts: set[str]) -> list[Result]:
     owned = [("claude.notify", lambda d: merge_notify(d, ctx.expand(notify["command"]), notify["events"])),
              ("claude.gate", merge_gate), ("claude.deny", merge_deny), ("claude.retired", drop_retired)]
     chosen = [(name, mutate) for name, mutate in owned if name.split(".")[1] in parts]
-    return merge_json(ctx, ctx.root("claude") / "settings.json", chosen) if chosen else []
+    if not chosen:
+        return []
+    # A wrapper profile (its own CLAUDE_CONFIG_DIR) needs the same keys, or its tabs never flag.
+    roots = [ctx.root("claude")] + [Path(ctx.expand(d)) for d in SPEC["profiles"]]
+    return [r for root in dict.fromkeys(roots) for r in merge_json(ctx, root / "settings.json", chosen)]
 
 
 PARTS = ("notify", "gate", "deny", "retired")
