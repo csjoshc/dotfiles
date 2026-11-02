@@ -116,7 +116,7 @@ Standing rules; the history behind each is in `docs/decisions.md`.
 - WezTerm stays as the Windows fallback terminal; don't propose retiring it.
 - Packs (`lib/packs.sh`, `work_template/`) stay; base is generic and packs graft on.
 - No macOS CI job; the Mac gate is `tests/run.sh --strict` run locally.
-- CI flake: tmux tests (`test_tmux_shortcuts`, `test_tmux_exit`) flaked once on Linux; rerun once before debugging.
+- tmux flake: `test_tmux_exit` fails about 1 run in 5 on tmux 3.4 (a dead pane's process is never reaped, so no exit status); rerun before debugging.
 - Do not show the unified migration PR for review before the exit list in `docs/todo.md` item 9 is met.
 
 ## When to read what

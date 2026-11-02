@@ -21,7 +21,7 @@ Check `./bootstrap.sh --status` to inspect links and registered packs.
 - Setup runs in layers: base tools and links, skills, private packs, then agent sync. Later layers can build on earlier ones without making the shared bootstrap depend on private repositories.
 - OMP is installed at the pinned version; its config defaults are listed in `BOM.md`. Agent config keys (notify hooks, merge gate, secret-store deny) are applied by `harness/apply.py`; `--git-hooks` separately opts into installing commit hooks.
 
-This is a macOS installer. iTerm2 is the default terminal; pass `--wezterm` to also install WezTerm. WezTerm stays maintained as the Windows terminal: iTerm2 is Mac only, the WezTerm config translates every shortcut for Windows, and `wezterm\install.ps1` installs it there (see the operations guide). `bootstrap.sh` itself does not run on Windows.
+`bootstrap.sh` is the macOS installer; on Windows, `bootstrap.ps1` sets up the native host and runs `bootstrap-wsl.sh` inside WSL. iTerm2 is the default Mac terminal; pass `--wezterm` to also install WezTerm. WezTerm stays maintained as the Windows terminal: iTerm2 is Mac only, and the WezTerm config translates every shortcut for Windows.
 
 ## More detail
 
