@@ -668,7 +668,7 @@ check("T4b an agent outside a repo is named by its directory, not just its glyph
 	lbl:find("\u{273b} \u{b7} example-project", 1, true) ~= nil, lbl)
 lbl = label_for({ title = "\u{2733} Fix titles", current_working_dir = "/Users/me/Projects/example-project" })
 check("T4b the task summary still follows the directory", lbl:find("\u{273b} \u{b7} example-project \u{b7} Fix titles", 1, true) ~= nil, lbl)
--- Titles and process names captured from live gateway-omp and gateway-opencode panes.
+-- Titles and process names captured from live wrapper-omp and wrapper-opencode panes.
 lbl = label_for({ title = "\u{3c0} > example-project", foreground_process_name = "/Users/me/.local/bin/omp", current_working_dir = "/Users/me/Projects/example-project" })
 check("T4b OMP outside a repo is named by its directory", lbl:find("omp \u{b7} example-project", 1, true) ~= nil, lbl)
 lbl = label_for({ title = "OpenCode", foreground_process_name = "/opt/homebrew/bin/opencode", current_working_dir = "/Users/me/Projects/example-project" })

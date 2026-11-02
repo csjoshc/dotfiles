@@ -150,10 +150,10 @@ class ClaudeNotifyTests(HarnessCase):
 
 class ClaudeProfileTests(HarnessCase):
     def test_a_wrapper_profile_gets_the_same_keys_once_it_exists(self):
-        # gateway-claude runs with CLAUDE_CONFIG_DIR=~/.gateway-claude; its tabs never flagged.
+        # wrapper-claude runs with CLAUDE_CONFIG_DIR=~/.wrapper-claude; its tabs never flagged.
         self.settings("{}")
-        self.assertIn("skip     claude.notify: " + str(self.home / ".gateway-claude"), self.apply("claude").stdout)
-        gateway = self.home / ".gateway-claude/settings.json"
+        self.assertIn("skip     claude.notify: " + str(self.home / ".wrapper-claude"), self.apply("claude").stdout)
+        gateway = self.home / ".wrapper-claude/settings.json"
         gateway.parent.mkdir()
         gateway.write_text('{"model": "keep"}')
         self.assertIn("MISSING", self.apply("--check", "claude.notify").stdout)
@@ -402,7 +402,7 @@ class OmpDefaultsTests(HarnessCase):
         self.assertFalse((self.home / ".omp").exists())
 
     def test_wrapper_profile_is_filled_once_it_exists(self):
-        gateway = self.home / ".gateway-omp"
+        gateway = self.home / ".wrapper-omp"
         self.assertIn(f"skip     omp.defaults: {gateway} does not exist", self.apply("omp.defaults").stdout)
         gateway.mkdir()
         self.omp("set", "lsp.enabled", "true", root=gateway)

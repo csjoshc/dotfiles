@@ -5,7 +5,7 @@
   ],
   "claude": {
     "profiles": [
-      "~/.gateway-claude"
+      "~/.wrapper-claude"
     ],
     "notification_matcher": "^(permission_prompt|elicitation_dialog|elicitation_url_dialog|agent_needs_input)$",
     "notify": {
@@ -70,7 +70,7 @@
   "omp": {
     "_defaults": "Set with omp config set only when missing; existing values win. A record value merges per key.",
     "profiles": [
-      "~/.gateway-omp"
+      "~/.wrapper-omp"
     ],
     "defaults": {
       "modelRoles": {
