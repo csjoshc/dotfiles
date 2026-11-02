@@ -28,6 +28,18 @@ A change to one column is not done until the other columns are updated or a gap 
 | Word-wise editing (Opt+arrows, Opt+Backspace, Cmd+Backspace) | key map `_escape("b")`, `_escape("f")`, hex sends | `shortcuts.lua` | Ctrl+arrows in WSL zsh; Ctrl+Backspace; Alt+Backspace | Warp's input editor; full-screen apps get Warp's encodings (gap) |
 | Shift+Enter inserts a newline in OMP | key map CSI-u `[13;2u` | `shortcuts.lua` | same | `CSI 13;2u` only once the app enables the kitty keyboard protocol |
 
+## Opt-in frontends: keep or remove
+
+Every frontend adds a column here, a target in the binding reference and a test suite, so an opt-in one carries a review date.
+iTerm2 and WezTerm are the supported pair and have none; Wave was removed on 2026-11-02 (`docs/decisions.md`).
+
+| Frontend | Review by | Keep only if, at that date | Otherwise |
+|---|---|---|---|
+| Warp (Mac) | 2027-02-01 | it was the daily terminal for at least four of the previous eight weeks; its gap rows above did not grow since 2026-11-02; and its native agent toasts and panel replaced something `wezterm-notify` cannot show | remove `warp/`, its `Brewfile`/`BOM.md` lines, the `warp-mac` binding target and gap records, and its rows here, in one change |
+
+A kept frontend gets the next review date six months later.
+A new frontend starts with a row in this table, not in the parity table above.
+
 ## Scrollback export verification
 
 The clipboard receives the raw absolute filename, not shell-quoted text or the transcript.
