@@ -32,6 +32,7 @@ Mac unless a line says Windows.
 | iTerm2 | cask `iterm2` | default terminal on Mac |
 | WezTerm | cask `wezterm@nightly` | opt-in on Mac, the terminal on Windows; the stable cask is years old |
 | Warp | by hand (`brew install --cask warp` or the download) | opt-in on Mac; `bootstrap.sh` configures it when `/Applications/Warp.app` exists |
+| Wave | by hand (`brew install --cask wave`, pinned 0.14.5) | opt-in on Mac and Windows; `bootstrap.sh` runs `wave/install.sh` when `/Applications/Wave.app` exists |
 | Obsidian | cask `obsidian` | |
 | VS Code | cask `visual-studio-code` | |
 | OpenCode desktop | cask `opencode-desktop` | CLI: `curl -fsSL https://opencode.ai/v2/install | bash`; installs a prebuilt binary to `~/.opencode/bin` |
@@ -150,6 +151,22 @@ Apps read these at launch; press-and-hold needs a logout.
 - Windows uses Alt where the Mac uses Cmd, leaving Ctrl to the shell; `Alt+/` lists the map.
 - Agent CLIs (Claude via `https://claude.ai/install.sh`, OMP, OpenCode, Codex, gh) install inside WSL; a Windows install does not put them on the Linux PATH.
 - Footguns: `wezterm/docs/api-gotchas.md`.
+
+## Wave on Mac (opt-in)
+
+- Official cask `wave` 0.14.5; `wave/install.sh` refuses any other version and never launches Wave or changes the default terminal.
+- It owns keys in `~/.config/waveterm/settings.json` and `termthemes.json` (Catppuccin Mocha, JetBrainsMono Nerd Font 14, 20,000 lines, Option as Meta) and links `~/.local/bin/wave-launch`, which sets `WAVETERM_NOPING=1` for the Wave process.
+- Local shells ignore connection init scripts, so `zsh/zshrc` sources `wave/local.zsh` inside a Wave block; the shared `wezterm-notify` routes registered Wave shells to a block badge.
+- `wave shell`, `wave status`, `wave export` and the clone/fan-out refusal behave as on Windows; `wave/README.md` owns commands and acceptance steps.
+
+## Wave (opt-in Windows trial)
+
+- Official `CommandLine.Wave` 0.14.5, installed only by `wave/install.ps1`; never a mandatory Windows package.
+- Native `wsl://Ubuntu-24.04` connection with shared Linux zsh startup, Catppuccin Mocha, JetBrainsMono Nerd Font 14, and 20,000 retained lines.
+- The installer deploys committed runtime snapshots under `%USERPROFILE%/.local/share/dotfiles/wave/<commit>/`, preserving unrelated configuration keys and checking WSL access.
+- Launch through `%LOCALAPPDATA%/dotfiles/wave/launch.ps1` to set `WAVETERM_NOPING=1`; `telemetry:enabled=false` also disables usage telemetry.
+- Select the Dotfiles WSL widget manually on first launch; no default terminal change or account requirement.
+- Native clone/fan-out are refused because upstream `wsh run` inherits source identity/authentication variables; supported shell, status, export commands and acceptance steps are in `wave/README.md`.
 
 ## Warp
 

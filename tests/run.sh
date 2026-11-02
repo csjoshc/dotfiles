@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Entry point for every test in this repo. Five suites, in order:
+# Entry point for every test in this repo. Six suites, in order:
 #   bootstrap  the *_test.sh files here: bootstrap.sh, lib/ and the shared config, against throwaway
 #              homes. No terminal emulator involved; they only need bash, git, python3 and jq, so
 #              they run the same from any shell or terminal.
@@ -9,9 +9,10 @@
 #   wezterm    wezterm/tests/run.sh: the Lua config, notify.sh in a private mux, the OMP and opencode
 #              checks. Needs the WezTerm app; skipped with a note when it is not installed.
 #   wsl        wsl/tests/run.sh: the Ubuntu runtime (zshrc, tmux macros, agent hooks, packages).
-#              Linux only; skipped with a note elsewhere. windows/tests needs PowerShell and runs
-#              from Windows by hand.
-# Usage: tests/run.sh [--strict] [--bootstrap | --iterm2 | --warp | --wezterm | --wsl]   (default: all five)
+#   wave       portable configuration plus native block ownership contracts on Linux (WSL) and
+#              macOS (local shell), no desktop and no Wave app. windows/tests needs PowerShell and
+#              runs from Windows by hand.
+# Usage: tests/run.sh [--strict] [--bootstrap | --iterm2 | --warp | --wezterm | --wsl | --wave]
 # Each suite ends with one line: `pass <suite>`, `fail <suite>` or `skip <suite>: <why>`. A skip is
 # `unsupported` (this OS cannot run it) or `missing: <prerequisite>`; --strict fails on `missing`
 # so CI cannot go green by not running. Each *_test.sh also runs alone.
@@ -20,9 +21,9 @@
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(dirname "$here")
-suites=(bootstrap iterm2 warp wezterm wsl)
+suites=(bootstrap iterm2 warp wezterm wsl wave)
 strict=0
-usage() { echo "usage: tests/run.sh [--strict] [--bootstrap | --iterm2 | --warp | --wezterm | --wsl]" >&2; exit 2; }
+usage() { echo "usage: tests/run.sh [--strict] [--bootstrap | --iterm2 | --warp | --wezterm | --wsl | --wave]" >&2; exit 2; }
 for arg in "$@"; do
   case $arg in
     --strict) strict=1 ;;
@@ -31,6 +32,7 @@ for arg in "$@"; do
     --warp) suites=(warp) ;;
     --wezterm) suites=(wezterm) ;;
     --wsl) suites=(wsl) ;;
+    --wave) suites=(wave) ;;
     *) usage ;;
   esac
 done
@@ -111,6 +113,10 @@ run_wezterm() {
   echo "== terminal binding reference"
   python3 -B -I "$repo/tests/terminal_bindings_test.py" || status=1
   "$repo/wezterm/tests/run.sh" || status=1
+}
+
+run_wave() {
+  bash "$repo/wave/tests/run.sh" || status=1
 }
 
 run_wsl() {

@@ -1,0 +1,197 @@
+{
+  "version": "v0.14.5",
+  "source": "https://github.com/wavetermdev/waveterm/blob/v0.14.5/frontend/app/store/keymodel.ts",
+  "source_commit": "97e5600",
+  "source_files": [
+    {
+      "path": "frontend/app/store/keymodel.ts",
+      "sha256": "736245f96d916ead0d6fb8fe26d42e93e253384c148afceefd7d7d9709a66fff"
+    },
+    {
+      "path": "frontend/util/keyutil.ts",
+      "sha256": "e4b9a6af4f0c4bea2a0a060ba45bafd205a381e27fb5194be35704f69a7cf3bc"
+    },
+    {
+      "path": "frontend/app/view/term/term-model.ts",
+      "sha256": "edf9f7204a5e568e9f76a6d926e2ecabeba0e1e3eb184718715692b034f0325f"
+    }
+  ],
+  "verification": "Live macOS session with System Events keystrokes, wsh state snapshots, a raw byte probe and screenshots; not an automated acceptance suite.",
+  "records": [
+    {
+      "id": "clipboard.copy_paste",
+      "chord": "Cmd+C Cmd+V",
+      "status": "default-reference",
+      "description": "Verified live on macOS Wave 0.14.5. Select all then copy put the terminal text on the clipboard; paste delivers text, and multi-line paste stays unsubmitted in Claude Code.",
+      "requires": []
+    },
+    {
+      "id": "editing.delete_word",
+      "chord": "Opt+Backspace",
+      "status": "default-reference",
+      "description": "Verified live on macOS Wave 0.14.5. Delivers ESC DEL, zsh's backward-kill-word, because term:macoptionismeta is set.",
+      "requires": []
+    },
+    {
+      "id": "editing.newline",
+      "chord": "Shift+Enter",
+      "status": "configured",
+      "description": "Verified live on macOS Wave 0.14.5. term:shiftenternewline delivers LF; it inserted a newline in both Claude Code and OMP input boxes.",
+      "requires": []
+    },
+    {
+      "id": "editing.word_back",
+      "chord": "Opt+Left",
+      "status": "shell-configured",
+      "description": "Verified live on macOS Wave 0.14.5. wave/local.zsh binds the CSI 1;3 D sequence Wave sends; line editing moved by word in zsh.",
+      "requires": []
+    },
+    {
+      "id": "editing.word_forward",
+      "chord": "Opt+Right",
+      "status": "shell-configured",
+      "description": "Verified live on macOS Wave 0.14.5. wave/local.zsh binds the CSI 1;3 C sequence Wave sends.",
+      "requires": []
+    },
+    {
+      "id": "font.size",
+      "chord": "Cmd+= Cmd+- Cmd+0",
+      "status": "default-reference",
+      "description": "Verified live on macOS Wave 0.14.5. Zoom in and out and reset; terminal width went 57 to 45 to 38 to 45 to 57 columns.",
+      "requires": []
+    },
+    {
+      "id": "pane.broadcast",
+      "chord": "Ctrl+Shift+I",
+      "status": "default-reference",
+      "description": "Verified live on macOS Wave 0.14.5. One typed command reached both terminal blocks of the tab.",
+      "requires": []
+    },
+    {
+      "id": "pane.close",
+      "chord": "Cmd+W",
+      "status": "default-reference",
+      "description": "Verified live on macOS Wave 0.14.5. Closes the focused block.",
+      "requires": []
+    },
+    {
+      "id": "pane.focus_down",
+      "chord": "Ctrl+Shift+Down",
+      "status": "default-reference",
+      "description": "Verified live on macOS Wave 0.14.5. Moves focus to the neighbor down; Ctrl+Shift+J is an alias.",
+      "requires": []
+    },
+    {
+      "id": "pane.focus_left",
+      "chord": "Ctrl+Shift+Left",
+      "status": "default-reference",
+      "description": "Verified live on macOS Wave 0.14.5. Moves focus to the neighbor left; Ctrl+Shift+H is an alias.",
+      "requires": []
+    },
+    {
+      "id": "pane.focus_right",
+      "chord": "Ctrl+Shift+Right",
+      "status": "default-reference",
+      "description": "Verified live on macOS Wave 0.14.5. Moves focus to the neighbor right; Ctrl+Shift+L is an alias.",
+      "requires": []
+    },
+    {
+      "id": "pane.focus_up",
+      "chord": "Ctrl+Shift+Up",
+      "status": "default-reference",
+      "description": "Verified live on macOS Wave 0.14.5. Moves focus to the neighbor up; Ctrl+Shift+K is an alias.",
+      "requires": []
+    },
+    {
+      "id": "pane.split_down",
+      "chord": "Cmd+Shift+D",
+      "status": "default-reference",
+      "description": "Verified live on macOS Wave 0.14.5. Splits below and focuses the new block.",
+      "requires": []
+    },
+    {
+      "id": "pane.split_right",
+      "chord": "Cmd+D",
+      "status": "default-reference",
+      "description": "Verified live on macOS Wave 0.14.5. Splits after the source block and focuses the new one; Ctrl+Shift+S then an arrow splits in that direction with matching placement (all four directions checked).",
+      "requires": []
+    },
+    {
+      "id": "pane.zoom",
+      "chord": "Cmd+M",
+      "status": "default-reference",
+      "description": "Verified live on macOS Wave 0.14.5. Toggles magnify of the focused block.",
+      "requires": []
+    },
+    {
+      "id": "scrollback.clear",
+      "chord": "Cmd+K",
+      "status": "default-reference",
+      "description": "Verified live on macOS Wave 0.14.5. Clears the screen and retained scrollback.",
+      "requires": []
+    },
+    {
+      "id": "scrollback.search",
+      "chord": "Cmd+F",
+      "status": "default-reference",
+      "description": "Verified live on macOS Wave 0.14.5. Opens the search bar over the focused terminal.",
+      "requires": []
+    },
+    {
+      "id": "tab.close",
+      "chord": "Cmd+Shift+W",
+      "status": "default-reference",
+      "description": "Verified live on macOS Wave 0.14.5. Closes the active tab.",
+      "requires": []
+    },
+    {
+      "id": "tab.new",
+      "chord": "Cmd+T",
+      "status": "default-reference",
+      "description": "Verified live on macOS Wave 0.14.5. Creates a tab with one terminal block.",
+      "requires": []
+    },
+    {
+      "id": "tab.next",
+      "chord": "Cmd+]",
+      "status": "default-reference",
+      "description": "Verified live on macOS Wave 0.14.5. Next tab; Cmd+Shift+] is an alias.",
+      "requires": []
+    },
+    {
+      "id": "tab.previous",
+      "chord": "Cmd+[",
+      "status": "default-reference",
+      "description": "Verified live on macOS Wave 0.14.5. Previous tab; Cmd+Shift+[ is an alias.",
+      "requires": []
+    },
+    {
+      "id": "tab.rename",
+      "chord": "F2",
+      "status": "default-reference",
+      "description": "Verified live on macOS Wave 0.14.5. Opens the inline tab-name editor.",
+      "requires": []
+    },
+    {
+      "id": "tab.select",
+      "chord": "Cmd+1..9",
+      "status": "default-reference",
+      "description": "Verified live on macOS Wave 0.14.5. Cmd+1, 2 and 3 checked; 4 to 9 share the registered range.",
+      "requires": []
+    },
+    {
+      "id": "window.fullscreen",
+      "chord": "Ctrl+Cmd+F",
+      "status": "default-reference",
+      "description": "Verified live on macOS Wave 0.14.5. macOS full screen; Cmd+Return does not toggle it and delivers CR to the shell.",
+      "requires": []
+    },
+    {
+      "id": "window.new",
+      "chord": "Cmd+Shift+N",
+      "status": "default-reference",
+      "description": "Verified live on macOS Wave 0.14.5. Opens a new empty window. Cmd+N creates a terminal block in the current tab instead.",
+      "requires": []
+    }
+  ]
+}

@@ -373,6 +373,11 @@ if [[ -d /Applications/Warp.app ]]; then
   if (( DRY )); then "$REPO/warp/install.sh" --dry-run; else "$REPO/warp/install.sh"; fi
 fi
 
+# Wave is opt-in too (brew install --cask wave); configure it only where it is installed.
+if [[ -d /Applications/Wave.app ]]; then
+  if (( DRY )); then "$REPO/wave/install.sh" --dry-run; else "$REPO/wave/install.sh"; fi
+fi
+
 # Smart quotes and auto-capitalization mangle pasted code; press-and-hold swallows held j/k in vim.
 # Only on the login home, so the tests' throwaway HOME never writes the real global domain.
 if [[ $HOME == "$(dscl . -read "/Users/$USER" NFSHomeDirectory 2>/dev/null | awk '{print $2}')" ]]; then
