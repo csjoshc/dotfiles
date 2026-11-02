@@ -74,6 +74,7 @@ function Has-Hook($settings, $event, $cmd) {
     $want = Want-Matcher $event
     foreach ($group in @($settings.hooks.$event)) {
         if ($want -and -not ($group.PSObject.Properties.Name -contains 'matcher' -and $group.matcher -eq $want)) { continue }
+        if (-not ($group.PSObject.Properties.Name -contains 'hooks')) { continue }
         foreach ($hook in @($group.hooks)) { if ($hook.command -eq $cmd) { return $true } }
     }
     return $false
@@ -92,9 +93,11 @@ function Ensure-Hook($settings, $event, $cmd) {
         # An older unmatched copy of our hook would still flag idle prompts; other tools' hooks stay.
         foreach ($old in $groups) {
             if ($old.PSObject.Properties.Name -contains 'matcher' -and $old.matcher -eq $want) { continue }
+            # StrictMode throws on a foreign group without a hooks property.
+            if (-not ($old.PSObject.Properties.Name -contains 'hooks')) { continue }
             $old.hooks = @(@($old.hooks) | Where-Object { $_.command -ne $cmd })
         }
-        $groups = @($groups | Where-Object { @($_.hooks).Count -gt 0 })
+        $groups = @($groups | Where-Object { -not ($_.PSObject.Properties.Name -contains 'hooks') -or @($_.hooks).Count -gt 0 })
     }
     $group = [ordered]@{}
     if ($want) { $group.matcher = $want }
