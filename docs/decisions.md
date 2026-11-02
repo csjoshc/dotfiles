@@ -38,8 +38,15 @@ Do not propose removing them.
 
 ## Wave removed (2026-11-02)
 
-The Mac and Windows Wave trials added a seventh and eighth shortcut target, about 2,200 lines and their own reference files, with clone and fan-out still refused upstream.
+The Mac and Windows Wave trials were two of seven shortcut targets (five remain), about 2,200 lines and their own reference files, with clone and fan-out still refused upstream.
 Do not re-add a terminal frontend without a written kill-or-keep date and criteria in `PARITY.md`.
+
+## Mac bootstrap applies every agent harness part (2026-11-02)
+
+The Mac `--agent-hooks` flag is gone.
+`bootstrap.sh` applies every `harness/apply.py` part on each run (notify hooks, merge gate, secret-store deny) in one read and one write per file.
+An existing file is backed up as `*.pre-bootstrap.<stamp>` before it changes.
+WSL and native Windows still use the opt-in flag.
 
 ## Skill links are per-skill, never a whole-store link (2026-11-02)
 
