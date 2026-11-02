@@ -21,6 +21,8 @@ unset NVM_DIR
 (( $+functions[nvm] )) && unfunction nvm
 export MISE_IDIOMATIC_VERSION_FILE_ENABLE_TOOLS="${MISE_IDIOMATIC_VERSION_FILE_ENABLE_TOOLS:-node}"
 command -v mise >/dev/null && eval "$(mise activate zsh)"
+# Claude Code skips transcripts when launched under another Claude session; keep them always.
+export CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1
 
 HISTFILE=$HOME/.zsh_history
 HISTSIZE=100000
