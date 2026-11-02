@@ -8,12 +8,13 @@ local M = {}
 M.tab_bar = {
 	background = "#181825",
 	active_tab = { bg_color = "#89b4fa", fg_color = "#11111b" },
-	inactive_tab = { bg_color = "#45475a", fg_color = "#cdd6f4" },
+	-- subtext0: dimmer than the terminal text so the blue active pill carries the focus.
+	inactive_tab = { bg_color = "#45475a", fg_color = "#a6adc8" },
 	inactive_tab_hover = { bg_color = "#585b70", fg_color = "#cdd6f4" },
 	-- The fancy bar draws a divider between tabs; matching the bar hides it so only pills show.
 	inactive_tab_edge = "#181825",
 	inactive_tab_edge_hover = "#181825",
-	new_tab = { bg_color = "#181825", fg_color = "#cdd6f4" },
+	new_tab = { bg_color = "#181825", fg_color = "#6c7086" },
 	new_tab_hover = { bg_color = "#45475a", fg_color = "#cdd6f4" },
 }
 
@@ -52,7 +53,7 @@ function M.apply(config)
 	config.show_tab_index_in_tab_bar = false
 	config.window_frame = {
 		font = config.font,
-		font_size = 13.0,
+		font_size = 15.0,
 		active_titlebar_bg = "#181825",
 		inactive_titlebar_bg = "#181825",
 	}
