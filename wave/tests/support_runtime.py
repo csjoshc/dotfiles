@@ -32,6 +32,11 @@ elif len(args) == 4 and args[0] == "-b" and args[2] == "setmeta":
 elif args[0] == "run":
     print(state.get("run_response", "run block created: block:33333333-3333-4333-8333-333333333333"))
     sys.exit(state.get("run_exit", 0))
+elif args[0] == "term":
+    state["term_tab"] = os.environ.get("WAVETERM_TABID")
+    path.write_text(json.dumps(state))
+    print(state.get("term_response", "terminal block created: block:33333333-3333-4333-8333-333333333333"))
+    sys.exit(state.get("term_exit", 0))
 else:
     sys.exit("unexpected fake wsh operation")
 '''
