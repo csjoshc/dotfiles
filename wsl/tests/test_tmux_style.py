@@ -1,7 +1,11 @@
 """Check styles accepted by the real tmux parser; final appearance is a human gate."""
+import json
 import unittest
+from pathlib import Path
 
 import test_shell as support
+
+TAB = json.loads((Path(__file__).resolve().parents[2] / 'theme/palette.json').read_text())['agent_status']['tab']
 
 
 class TmuxStyleTests(unittest.TestCase):
@@ -39,8 +43,9 @@ class TmuxStyleTests(unittest.TestCase):
         self.check_style('w', 'mode-style', 'bg=#585b70,fg=#cdd6f4')
 
     def test_agent_state_colors_are_evaluated_for_each_pane(self):
-        for state, color in [('waiting', '#f5a142'), ('done', '#a6e3a1'),
-                             ('error', '#f38ba8'), ('processing', '#89b4fa'), ('idle', '#7f849c')]:
+        # idle is the palette's overlay1, not an agent_status colour.
+        for state, color in [*((k, TAB[k]) for k in ('waiting', 'done', 'error', 'processing')),
+                             ('idle', '#7f849c')]:
             with self.subTest(state=state):
                 self.tmux('set-option', '-p', '-t', self.pane, '@bootstrap_agent', state)
                 label = self.tmux('display-message', '-p', '-t', self.pane,
