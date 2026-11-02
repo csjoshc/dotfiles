@@ -13,6 +13,10 @@ esac
 for command in python3 git jq zsh tmux; do
   command -v "$command" >/dev/null || { echo "test prerequisite missing: $command" >&2; exit 1; }
 done
+# Optional: tests that need these skip with a named reason instead of failing.
+for command in node fzf zoxide chafa; do
+  command -v "$command" >/dev/null || echo "optional test prerequisite missing: $command (dependent tests skip)" >&2
+done
 # Deterministic syntax gate: every shell script parses before any test runs.
 shopt -s globstar nullglob
 for script in "$REPO"/*.sh "$REPO"/lib/*.sh "$REPO"/wsl/*.sh "$REPO"/wsl/lib/*.sh "$REPO"/wsl/tests/*.sh "$REPO"/iterm2/**/*.sh; do

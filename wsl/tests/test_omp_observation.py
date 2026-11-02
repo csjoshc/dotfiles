@@ -12,7 +12,8 @@ ROOT = Path(__file__).resolve().parents[2]
 class OmpObservationTests(unittest.TestCase):
     def test_observation_age_and_identity_survive_repeats_and_change_with_state_or_session(self):
         node = shutil.which('node')
-        self.assertIsNotNone(node, 'use the configured WSL zsh environment')
+        if not node:
+            self.skipTest('requires Linux Node.js from the configured zsh environment')
         with tempfile.TemporaryDirectory(prefix='bootstrap omp observation ') as scratch:
             root = Path(scratch)
             receipt = root / 'events.jsonl'

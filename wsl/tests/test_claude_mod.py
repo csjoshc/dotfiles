@@ -104,7 +104,8 @@ class ClaudeModInstallTests(unittest.TestCase):
 class ClaudeModTests(unittest.TestCase):
     def test_abort_empty_scope_pass_through_and_literal_notifier_argv(self):
         node = shutil.which('node')
-        self.assertIsNotNone(node)
+        if not node:
+            self.skipTest('requires Linux Node.js from the configured zsh environment')
         script = '''
 import assert from 'node:assert/strict';
 const {register} = await import(process.env.TEST_MODULE);

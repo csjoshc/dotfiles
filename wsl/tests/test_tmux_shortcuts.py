@@ -64,8 +64,9 @@ class TmuxShortcutTests(unittest.TestCase):
         treehouse.chmod(0o755)
         self.env = dict(os.environ, HOME=str(self.home), PATH=str(bindir) + ':/usr/bin:/bin',
                         TERM='xterm-256color', TMUX='', LEASE_ROOT=str(self.root))
+        # exec: dash as default-shell keeps `sh -c` in front, so clone sees a shell, not sleep.
         self.tmux('-f', str(ROOT / 'wsl/tmux.conf'), 'new-session', '-d', '-s', 'keys',
-                  '-x', '160', '-y', '60', '-c', str(self.repo), 'sleep 120')
+                  '-x', '160', '-y', '60', '-c', str(self.repo), 'exec sleep 120')
         self.addCleanup(lambda: self.tmux('kill-server', check=False))
         self.tmux('source-file', str(ROOT / 'wsl/tmux.conf'))
         # These PTY writes represent key events, however quickly CI schedules them.
