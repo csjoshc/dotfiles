@@ -75,6 +75,7 @@ If requirements are ambiguous or conflict, state your assumption and ask before 
   `tools/terminal_bindings.py` rejects a shortcut behavior with neither a Warp record nor a Warp gap.
 - Windows supports both Windows Terminal with WSL/tmux and native WezTerm with WSL. Frontend adapters own UI behavior; shared Linux process, lease and agent policies live in `wsl/`. Mac-only behavior is marked in `BOM.md`.
 - Never commit third-party plugin code, themes, plists, sessions, secrets or planning dirs.
+  One exception: `obsidian/snippets/AnuPpuccin-extended-colorschemes.css` (upstream copy, see `BOM.md`).
 - Each tool keeps its own theme on purpose (Catppuccin terminals, AnuPpuccin Obsidian, Monokai Dimmed VS Code, Claude orange): the color says which tool is in front.
 - Footguns live next to the code they protect; read the doc for an area (table at the end) before editing it.
 - Line endings: `.gitattributes` and `.editorconfig` require LF, except CRLF for `.bat`/`.cmd`.
@@ -115,10 +116,9 @@ A change to Windows or WSL code is not done until `pwsh -File wezterm/tests/run.
   Helm-chart style; base stays generic and packs graft on. Don't propose removing them (2026-10-22).
 - No macOS CI job: hosted macOS runners sat queued 15 min and were cancelled twice; the Mac gate
   is `tests/run.sh --strict` run locally (2026-10-28).
-- Known-red CI, not a PR's fault unless it touches `wsl/` or `lib/`: `test_layers` secrets test fails
-  on main since #61 (`SECRETS_FILE: unbound variable`); tmux tests flake on the Linux runner
-  (`test_tmux_shortcuts` macro-menu broadcast, `test_tmux_exit` pane-close timeouts in PR #84 - a
-  rerun of the same job passed). Rerun once before debugging; compare against the latest main run.
+- CI flake: tmux tests (`test_tmux_shortcuts` macro-menu broadcast, `test_tmux_exit` pane-close
+  timeouts) flaked once on the Linux runner in PR #84; a rerun passed. Rerun once before debugging.
+  Main is green and `tests/layers_test.sh` passes (the old `SECRETS_FILE` failure is gone) (2026-11-02).
 - `wezterm/omp/e2e_test.py` and the OMP live fixtures pin `omp/18.12.2`; a newer local OMP fails
   the wezterm suite and `tests/live.sh` omp modules on any machine (2026-10-28).
 - Native Mac fan-out acceptance must check each child process's OS cwd, not just split options:
