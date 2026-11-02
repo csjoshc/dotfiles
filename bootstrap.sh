@@ -335,13 +335,6 @@ fi
 
 run mkdir -p "$HOME/.zshrc.d"
 
-# harness/ owns the keys this repo sets in agent configs (harness/managed.json): notify hooks, the
-# merge gate, the secret-store read deny and OMP defaults. JSON edits are backed up; the rest is
-# the user's.
-harness_args=(--profile mac --stamp "$STAMP")
-(( DRY )) && harness_args+=(--dry-run)
-python3 "$REPO/harness/apply.py" "${harness_args[@]}" || INCOMPLETE=1
-
 # Optional: turn on the gitleaks pre-commit hook in this repo. Opt-in because it writes
 # into each repo's .git/hooks; pre-commit install is safe to repeat.
 git_hooks() {
@@ -368,6 +361,14 @@ fi
 [[ -z $ADD_PACK ]] || pack_add "$ADD_PACK" "${ADD_ORDER:-$PACK_DEFAULT_ORDER}" || exit 1
 # A failed pack sets INCOMPLETE; the remaining phases still run.
 packs_install_all || true
+
+# harness/ owns the keys this repo sets in agent configs (harness/managed.json): notify hooks, the
+# merge gate, the secret-store read deny and OMP defaults. JSON edits are backed up; the rest is
+# the user's. It runs after every agent install above and after packs, so a fresh machine and a
+# new pack's profiles get the merge gate in this run, not the next one.
+harness_args=(--profile mac --stamp "$STAMP")
+(( DRY )) && harness_args+=(--dry-run)
+python3 "$REPO/harness/apply.py" "${harness_args[@]}" || INCOMPLETE=1
 
 vscode_setup
 

@@ -88,3 +88,4 @@ def run(ctx: Context, parts: set[str]) -> list[Result]:
 
 
 PARTS = ("notify", "gate", "deny", "retired")
+PACK_PARTS = PARTS  # every part is written to pack profiles too

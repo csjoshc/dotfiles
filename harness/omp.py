@@ -115,3 +115,4 @@ def omp(exe: str, env: dict[str, str], *args: str) -> str:
 
 
 PARTS = ("gate", "defaults")
+PACK_PARTS = ("gate",)  # the defaults stay out of pack profiles

@@ -90,8 +90,8 @@ def installed(ctx: Context, harness: str) -> bool:
     return shutil.which(harness, path=os.pathsep.join([os.environ.get("PATH", ""), *map(str, extra)])) is not None
 
 
-def ensure_roots(ctx: Context, harness: str) -> list[Result]:
-    """Create the missing config roots of an installed agent, default and pack profiles alike.
+def ensure_roots(ctx: Context, harness: str, packs: bool) -> list[Result]:
+    """Create the missing config roots of an installed agent; pack profiles too when `packs`.
 
     Every owner skips a root that does not exist, and the agent only makes it on first launch, so
     without this the merge gate would arrive one bootstrap run after the agent had already been used.
@@ -99,7 +99,9 @@ def ensure_roots(ctx: Context, harness: str) -> list[Result]:
     if not installed(ctx, harness):
         return []
     results = []
-    for root in dict.fromkeys([ctx.root(harness), *pack_profiles(ctx, harness)[0]]):
+    # Drop-in conflicts are reported by the owner that reads the profiles, not here.
+    extra = pack_profiles(ctx, harness)[0] if packs else []
+    for root in dict.fromkeys([ctx.root(harness), *extra]):
         if root.is_dir():
             continue
         if ctx.check:

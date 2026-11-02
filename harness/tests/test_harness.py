@@ -469,6 +469,12 @@ class OmpDefaultsTests(HarnessCase):
         self.assertFalse((gateway / "config.yml").exists())
         self.assertIn(f"ok       omp.gate: {link}", self.apply("--check", "omp.gate").stdout)
 
+    def test_defaults_alone_never_create_a_pack_profile(self):
+        # WSL runs omp.defaults on every run; that part never writes to pack profiles.
+        self.pack_profiles({"omp": ["~/.g-omp"]})
+        self.assertEqual(self.apply("omp.defaults").returncode, 0)
+        self.assertFalse((self.home / ".g-omp").exists())
+
     def test_parser_reads_presence_from_flow_maps_comments_and_lists(self):
         text = "# todo:\nmodelRoles: {default: a, \"smol\": b}\nlist:\n  - name: x\n'task':\n  maxRecursionDepth: 2\n"
         self.assertEqual(omp.present(text), {"modelRoles", "modelRoles.default", "modelRoles.smol", "list", "task",
