@@ -1469,7 +1469,7 @@ do
 	local close = key_action("w", platform.mods.CMD)
 	check("G3 the close shortcut is a callback", close ~= nil)
 	if close then
-		local function run_close(argv_after)
+		local function run_close(argv_after, gone_at)
 			local argv = { "claude" }
 			local p = mk_pane(7, {})
 			function p:get_foreground_process_info() return { argv = argv } end
@@ -1478,7 +1478,7 @@ do
 			local sleep, slept = wezterm.sleep_ms, 0
 			wezterm.sleep_ms = function(ms)
 				slept = slept + ms
-				if slept >= 1000 then argv = argv_after end
+				if slept >= (gone_at or 1000) then argv = argv_after end
 			end
 			local ok, err = pcall(close, win, p)
 			wezterm.sleep_ms = sleep
@@ -1493,6 +1493,11 @@ do
 		ok, err, performed, slept = run_close({ "claude" })
 		check("G4 an agent that never exits is closed after the wait", ok and #performed == 4 and slept >= 5000,
 			tostring(err) .. " " .. tostring(slept))
+		-- The agent quits on the Ctrl+C itself: nothing more may be typed into the shell behind it.
+		ok, err, performed = run_close({ "zsh" }, 300)
+		check("G4 an agent gone after Ctrl+C gets no exit string, then closes", ok and #performed == 2
+			and wezterm.to_string(performed[2]) == wezterm.to_string(wezterm.action.CloseCurrentPane({ confirm = false })),
+			tostring(err) .. " " .. tostring(performed and #performed))
 		local p = mk_pane(8, {})
 		function p:get_foreground_process_info() return { argv = { "zsh" } } end
 		local win = { performed = {} }

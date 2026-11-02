@@ -155,13 +155,17 @@ local close_pane = wezterm.action_callback(function(window, pane)
 		-- arrives as one paste and is not submitted.
 		window:perform_action(act.SendKey({ key = "c", mods = "CTRL" }), pane)
 		wezterm.sleep_ms(300)
-		window:perform_action(act.SendString(exit), pane)
-		wezterm.sleep_ms(200)
-		window:perform_action(act.SendKey({ key = "Enter" }), pane)
-		local waited = 0
-		while waited < EXIT_WAIT_MS and agent_exit_command(foreground_command(pane)) do
-			wezterm.sleep_ms(EXIT_POLL_MS)
-			waited = waited + EXIT_POLL_MS
+		-- A second Ctrl+C on an idle Codex composer quits it; typing the exit string then would
+		-- land in the user's shell, so only send it while the agent is still the foreground.
+		if agent_exit_command(foreground_command(pane)) then
+			window:perform_action(act.SendString(exit), pane)
+			wezterm.sleep_ms(200)
+			window:perform_action(act.SendKey({ key = "Enter" }), pane)
+			local waited = 0
+			while waited < EXIT_WAIT_MS and agent_exit_command(foreground_command(pane)) do
+				wezterm.sleep_ms(EXIT_POLL_MS)
+				waited = waited + EXIT_POLL_MS
+			end
 		end
 	end
 	window:perform_action(close_now, pane)
