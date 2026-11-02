@@ -18,6 +18,8 @@
 #   --remove-vault unregister a vault; its files are left alone.
 #   --no-sync      skip phase 4.
 #   --wezterm      also install WezTerm nightly (iTerm2 is the default terminal).
+#   (harness)      on Mac every harness/apply.py part is applied each run, no opt-out; WSL still
+#                  gates its notify parts behind --agent-hooks.
 #   --git-hooks    run `pre-commit install` in this repo, so the gitleaks hook runs on
 #                  commit (writes .git/hooks/pre-commit; opt-in, like the other hooks).
 #   --secrets      only set up ~/.config/secrets/{work,personal}.env from templates plus pack
