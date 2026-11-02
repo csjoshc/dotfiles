@@ -94,7 +94,7 @@ When reconciling an existing machine, follow `docs/operations.md#agent-assisted-
 ## Tests
 
 Static analysis: `pre-commit run -a` (gitleaks, ruff, mypy, shellcheck); hooks block commits once `pre-commit install` has run.
-`tests/run.sh` runs everything (bootstrap, iTerm2, Warp, WezTerm, then WSL suites); each `*_test.sh` also runs alone.
+`tests/run.sh` runs everything (bootstrap, iTerm2, Warp, WezTerm, WSL, then skills suites); each `*_test.sh` also runs alone.
 Every suite ends `pass`, `fail` or `skip <suite>: <reason>`; `--strict` turns a missing-prerequisite skip into a failure, so CI runs it that way.
 `tests/live.sh` runs the installed-agent tests (`wsl/tests/*_live.py`) one module at a time, skipping a module when a tool it names is not on PATH; it is the only runner that executes them.
 The WSL suite is Linux only (`wsl/tests/run.sh`, also CI); `windows/tests` needs PowerShell and runs on Windows by hand.
@@ -117,7 +117,6 @@ Standing rules; the history behind each is in `docs/decisions.md`.
 - Packs (`lib/packs.sh`, `work_template/`) stay; base is generic and packs graft on.
 - No macOS CI job; the Mac gate is `tests/run.sh --strict` run locally.
 - tmux flake: `test_tmux_exit` fails about 1 run in 5 on tmux 3.4 (a dead pane's process is never reaped, so no exit status); rerun before debugging.
-- Do not show the unified migration PR for review before the exit list in `docs/todo.md` item 9 is met.
 
 ## When to read what
 

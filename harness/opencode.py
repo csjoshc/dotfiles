@@ -4,7 +4,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from common import ADAPTERS, MANAGED, REPO, Conflict, Context, Result, link, merge_json
+from harnesslib import ADAPTERS, MANAGED, REPO, Conflict, Context, Result, link, merge_json
 
 SPEC = MANAGED["opencode"]
 SKILLS = REPO / "skills"

@@ -24,9 +24,9 @@ from typing import Optional
 
 # Standalone scripts also load through importlib in the isolated regression checks.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-# harness/opencode.py imports its sibling `common` by bare name, so the folder must lead sys.path.
+# The harness owners import their sibling `harnesslib` by bare name, so the folder must lead sys.path.
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "harness"))
-import common as harness_common
+import harnesslib as harness_common
 import opencode as harness_opencode
 from directory_links import create_link, is_link, remove_link
 

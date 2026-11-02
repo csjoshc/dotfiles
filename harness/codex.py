@@ -5,7 +5,7 @@ import tomllib
 from pathlib import Path
 from typing import Any
 
-from common import (
+from harnesslib import (
     ADAPTERS,
     MANAGED,
     REPO,

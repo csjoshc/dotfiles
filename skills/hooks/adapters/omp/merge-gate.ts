@@ -2,7 +2,7 @@
 // All policy lives in the Python gate. This file only translates OMP's tool_call event into
 // the gate's payload and the gate's exit code back into a block. Link it, do not copy:
 //   ln -s ~/dotfiles/skills/hooks/adapters/omp/merge-gate.ts ~/.omp/agent/extensions/merge-gate.ts
-// Contract (OMP 18.12.2): event {toolName, toolCallId, input}, ctx.cwd; return {block, reason};
+// Contract (checked on OMP 18.12.2 and 18.15.0): event {toolName, toolCallId, input}, ctx.cwd; return {block, reason};
 // a throw or a timeout also blocks the call, so every failure below fails closed.
 import { spawnSync } from "node:child_process";
 import { realpathSync } from "node:fs";

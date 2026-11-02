@@ -2,7 +2,7 @@
 """Installed OMP transcript forks in private worktrees; no provider turn.
 
 Capability prerequisite for clone adapters, not physical key or adapter acceptance.
-Pinned semantics: oh-my-pi/v18.12.2/docs/session-operations-export-share-fork-resume.md
+Semantics as of: oh-my-pi/v18.12.2/docs/session-operations-export-share-fork-resume.md
 """
 import fcntl
 import json
@@ -121,7 +121,7 @@ export default function(pi) {
         self.assertNotEqual(child['id'], source['id'])
         self.assertNotEqual(child['file'], source['file'])
         self.assertTrue(Path(child['file']).is_file())
-        # Installed v18.12.2 records the parent's ID, not its JSONL path.
+        # OMP records the parent's ID, not its JSONL path.
         self.assertEqual(child['header']['parentSession'], source['id'])
         self.assertIn('Offline fork history α', json.dumps(child['entries'], ensure_ascii=False))
         self.assertIsNone(source_proc.poll())

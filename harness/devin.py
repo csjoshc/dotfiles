@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from common import GATE, MANAGED, Context, Result, drop_retired, hook_groups, merge_json, replace_group, runs_gate
+from harnesslib import GATE, MANAGED, Context, Result, drop_retired, hook_groups, merge_json, replace_group, runs_gate
 
 SPEC = MANAGED["devin"]
 

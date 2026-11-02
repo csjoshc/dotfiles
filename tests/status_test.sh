@@ -133,13 +133,16 @@ check "LONG alone exits 0" "$rc"
 
 # 8. Component checks: each prints one line, and its drift fails the status.
 status "$h"
-check "a healthy home reports the OMP pin ok" "$(grep -q '^ok       omp$' <<<"$out"; echo $?)"
+check "a healthy home reports OMP ok" "$(grep -q '^ok       omp$' <<<"$out"; echo $?)"
 check "a healthy home reports the agent harnesses ok" "$(grep -q '^ok       agent harnesses$' <<<"$out"; echo $?)"
 check "apps that are not installed are skipped" "$(grep -q '^skip     iterm2 (not installed)$' <<<"$out"; echo $?)"
-printf '#!/bin/sh\necho "omp/18.14.0"\n' >"$tmp/omp-new"; chmod +x "$tmp/omp-new"
-out=$(HOME=$h PATH=$test_path env -u WEZTERM_CONFIG_FILE bash -c 'cp "$1" "$HOME/.local/bin/omp"; "$2" --status' _ "$tmp/omp-new" "$boot" 2>&1); rc=$?
-check "a drifted OMP pin is DRIFT" "$(grep -q '^DRIFT    omp' <<<"$out" && grep -q "omp/18.14.0, want omp/$omp_version" <<<"$out"; echo $?)"
-check "a drifted OMP pin exits 1" "$([[ $rc -eq 1 ]]; echo $?)"
+printf '#!/bin/sh\necho "omp/99.0.0"\n' >"$tmp/omp-new"; chmod +x "$tmp/omp-new"
+out=$(HOME=$h PATH=$test_path env -u WEZTERM_CONFIG_FILE bash -c 'cp "$1" "$HOME/.local/bin/omp"; "$2" --status' _ "$tmp/omp-new" "$boot" 2>&1)
+check "a newer OMP is still ok" "$(grep -q '^ok       omp$' <<<"$out"; echo $?)"
+printf '#!/bin/sh\nexit 127\n' >"$tmp/omp-broken"; chmod +x "$tmp/omp-broken"
+out=$(HOME=$h PATH=$test_path env -u WEZTERM_CONFIG_FILE bash -c 'cp "$1" "$HOME/.local/bin/omp"; "$2" --status' _ "$tmp/omp-broken" "$boot" 2>&1); rc=$?
+check "an OMP that does not run is DRIFT" "$(grep -q '^DRIFT    omp ' <<<"$out" && grep -q 'omp is missing' <<<"$out"; echo $?)"
+check "a missing OMP exits 1" "$([[ $rc -eq 1 ]]; echo $?)"
 python3 - "$h/.claude/settings.json" <<'PY2'
 import json, sys
 d = json.load(open(sys.argv[1])); d["permissions"]["deny"] = []

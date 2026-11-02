@@ -30,6 +30,7 @@ Every later `./bootstrap.sh` re-installs the registered shared drop-ins and repo
 | `shell/*.zsh` | `~/.zshrc.d/NN-<pack>-<file>` | launcher functions, PATH additions |
 | `secrets/*.example` | `~/.config/secrets/templates.d/NN-<pack>-<file>` | secret names, no values; `*personal.env.example` targets personal.env, all other filenames target work.env |
 | `mcp/*.json` | `~/.secrets/mcp.d/NN-<pack>-<file>` | MCP servers, tokens as `${NAME}` placeholders with `credentialSource: "work"` or `"personal"` |
+| `harness/profiles.json` | `~/.config/bootstrap/harness.d/NN-<pack>-<file>` | agent profiles the pack launches, e.g. `{"claude": ["~/.g-claude"], "omp": ["~/.g-omp"]}`; `harness/` adds its gate and status keys there, never the pack's model config |
 | `git/gitconfig.local.example` | copied to `~/.gitconfig.local` if missing | name, email, per-account includes |
 | `wezterm/local.lua` | `~/.config/wezterm/local.lua` if nothing is there | terminal overrides |
 | `obsidian/<path>` | `<vault>/.obsidian/<path>` when a vault is seeded (BOM.md), over the base file | Obsidian overrides; the example makes obsidian-git commit without pushing |

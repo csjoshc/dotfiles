@@ -22,10 +22,15 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
+      # Explicit, so a runner image without Node fails --strict instead of skipping the Node tests.
+      # 24 matches the newest LTS wsl/lib/packages.sh installs (22 or 24).
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
       - name: Install test prerequisites
         run: sudo apt-get update && sudo apt-get install -y jq zsh tmux
       - name: Linux filesystem, toolchain and terminal contracts
         run: |
           # Hosted runners add writable completions; keep compaudit enabled with distro functions only.
           export FPATH="$(zsh -dfc 'print -r -- ${(j.:.)${(M)fpath:#/usr/share/zsh/functions/*}}')"
-          bash wsl/tests/run.sh
+          bash wsl/tests/run.sh --strict

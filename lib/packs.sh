@@ -14,6 +14,8 @@
 #   shell/*.zsh                   ~/.zshrc.d/NN-<pack>-<file>
 #   secrets/*.example             ~/.config/secrets/templates.d/NN-<pack>-<file> (names only)
 #   mcp/*.json                    ~/.secrets/mcp.d/NN-<pack>-<file>
+#   harness/*.json                ~/.config/bootstrap/harness.d/NN-<pack>-<file>: extra agent
+#                                 profiles, e.g. {"claude": ["~/.g-claude"]}, that harness/ adds its keys to
 #   git/gitconfig.local.example   copied to ~/.gitconfig.local when missing (first pack wins)
 #   wezterm/local.lua             ~/.config/wezterm/local.lua when nothing is there (macOS)
 #   obsidian/<path>               overrides obsidian/<path> when an agent seeds a vault (BOM.md)
@@ -30,7 +32,7 @@ PACK_WANTED=()
 
 # Dirs a pack links into, one per line, scanned to find and remove links a pack no longer wants.
 pack_dropins() {
-  printf '%s\n' "$HOME/.zshrc.d" "$SECRETS_OVERLAYS" "$HOME/.secrets/mcp.d" "$REPO/skills"
+  printf '%s\n' "$HOME/.zshrc.d" "$SECRETS_OVERLAYS" "$HOME/.secrets/mcp.d" "$HOME/.config/bootstrap/harness.d" "$REPO/skills"
   [[ $PACK_PLATFORM == linux ]] || printf '%s\n' "$HOME/.config/wezterm"
 }
 
@@ -185,6 +187,9 @@ pack_install() { # pack_install <order> <name> <dir>
   for f in "$dir"/shell/*.zsh; do [[ ! -f $f ]] || pack_link "$f" "$HOME/.zshrc.d/$pfx-${f##*/}" || return; done
   for f in "$dir"/secrets/*.example; do [[ ! -f $f ]] || pack_link "$f" "$SECRETS_OVERLAYS/$pfx-${f##*/}" || return; done
   for f in "$dir"/mcp/*.json; do [[ ! -f $f ]] || pack_link "$f" "$HOME/.secrets/mcp.d/$pfx-${f##*/}" || return; done
+  for f in "$dir"/harness/*.json; do
+    [[ ! -f $f ]] || pack_link "$f" "$HOME/.config/bootstrap/harness.d/$pfx-${f##*/}" || return
+  done
   if [[ $PACK_PLATFORM != linux && -f $dir/wezterm/local.lua ]]; then
     pack_link "$dir/wezterm/local.lua" "$HOME/.config/wezterm/local.lua" || return
   fi

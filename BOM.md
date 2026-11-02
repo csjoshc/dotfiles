@@ -8,7 +8,7 @@ Mac unless a line says Windows.
 ## Drift
 
 `./bootstrap.sh --status` is the one read-only report for this machine.
-It checks base links, WezTerm shadows and build, Brewfile shadows, packs and vaults, then one `ok`, `skip` or `DRIFT` line per component: iTerm2 and Warp (`install.sh --check`), the OMP pin, the macOS defaults below, skill links (`skills/sync/sync.py --audit`) and agent harness configs (`harness/apply.py --check`).
+It checks base links, WezTerm shadows and build, Brewfile shadows, packs and vaults, then one `ok`, `skip` or `DRIFT` line per component: iTerm2 and Warp (`install.sh --check`), OMP (installed or not), the macOS defaults below, skill links (`skills/sync/sync.py --audit`) and agent harness configs (`harness/apply.py --check`).
 It exits 1 on any drift; rerunning `./bootstrap.sh` repairs what it owns, and a second run changes nothing (`tests/fix_links_test.sh`).
 
 ## Prerequisites
@@ -27,7 +27,6 @@ It exits 1 on any drift; rerunning `./bootstrap.sh` repairs what it owns, and a 
 - `mypy` 2.1.0 via `uv tool install mypy==2.1.0`; `~/.local/bin` must be on PATH before enabling the system-language pre-commit hooks.
 - Pins and why:
   - `uv` from Homebrew only. A copy from uv's own installer in `~/.local/bin` shadows it and goes stale.
-  - OMP `18.12.2` at `~/.local/bin/omp`, from `https://raw.githubusercontent.com/can1357/oh-my-pi/main/scripts/install.sh --binary --ref v18.12.2`. Newer builds changed the profile format.
   - `fzf` 0.48+ (zshrc uses `fzf --zsh`).
 - Optional reference-workstation CLI tools, not in the Brewfile: install the Homebrew formulae with `brew install actionlint git-filter-repo semgrep trivy grype syft kubernetes-cli helm kind ollama ffmpeg node@20`.
 - Rust is installed separately with rustup from https://rustup.rs; select the toolchain required by the machine.
@@ -173,12 +172,12 @@ Apps read these at launch; press-and-hold needs a logout.
 - opencode loads the plugin from the link above once at service start: `opencode service restart` after linking.
 - Which agent raises which flag, per terminal: the matrix in `PARITY.md`.
 - `harness/` is the one writer of the keys this repo owns in agent configs, listed as data in `harness/managed.json`: Claude notify hooks, merge gate and `Read(~/.config/secrets/**)` deny; Codex merge gate and WSL lifecycle hooks; the Devin CLI merge gate; OpenCode skill and secret-store rules and the gate plugin; the OMP gate extension and config defaults.
-  Claude wrapper profiles listed under `claude.profiles` (`~/.wrapper-claude`) get the same keys once their directory exists.
+  Extra profiles a pack launches (a gateway `CLAUDE_CONFIG_DIR`, a second `PI_CODING_AGENT_DIR`) are listed in the pack's `harness/profiles.json`, linked into `~/.config/bootstrap/harness.d/`; they get the Claude keys and the OMP gate once their directory exists, never the OMP defaults.
   A hook script this repo deletes goes into `retired_hooks` there, so every run removes its stale registrations.
   `python3 harness/apply.py --check` reports drift, `--dry-run` previews and no argument applies; `bootstrap.sh` applies every part on each run; WSL applies `omp.defaults` on every run and the notify parts with `--agent-hooks`.
   Codex `config.toml` `notify` is checked, never written.
   `wezterm/install.ps1 -AgentHooks` reads the Windows entry of the same file.
-- OMP config defaults are the `omp.defaults` part of `harness/managed.json`: set with `omp config set` only when missing, existing values win, in `~/.omp/agent` and in each listed wrapper profile that exists (`~/.wrapper-omp`).
+- OMP config defaults are the `omp.defaults` part of `harness/managed.json`: set with `omp config set` only when missing, existing values win, in `~/.omp/agent` only; a pack's profiles keep the pack's own config.
   `modelRoles.default` needs the Anthropic `/login`; `browser.enabled` is off because `agent-browser` replaces OMP's Puppeteer tool; `task.maxRecursionDepth` `0` means no subagents.
   - Why the lean tool set: measured on the gateway profile with `tools/harness_probe.py`, about 15% fewer first-turn tokens (1.6k, excluding `~/AGENTS.md`), and the three-task eval still passed 3/3.
     `grep`, `glob`, `fetch`, `web_search`, `ask` and skills stay on; `--no-skills --tools read,bash,edit,write` is the per-session leaner variant (about 27% fewer).
@@ -257,3 +256,6 @@ Today that is the "pack" registered in `~/.config/bootstrap/packs.d/`.
 - No `cc`/`co` aliases that skip permission prompts.
 - No Homebrew cleanup or zap: this repo only adds.
 - No tracking of iTerm2's plist, OMP sessions or window state.
+- No macOS defaults beyond the six above: key repeat, Finder, Dock and screenshot settings are taste, set by hand.
+- No keyboard remapper (Karabiner) or window manager (AeroSpace, Rectangle); macOS tiling covers window snapping.
+- No shell extras that overlap what is here: fzf owns history search, mise owns per-directory env; `bat`, `eza` and `lazygit` are taste.

@@ -16,8 +16,9 @@ GATE = REPO / "skills/hooks/merge-gate.py"
 ADAPTERS = REPO / "skills/hooks/adapters"
 MATCHER = "^(permission_prompt|elicitation_dialog|elicitation_url_dialog|agent_needs_input)$"
 ROOTS = ("CLAUDE_CONFIG_DIR", "CODEX_HOME", "XDG_CONFIG_HOME", "PI_CODING_AGENT_DIR")
+AGENTS = ("claude", "codex", "devin", "opencode", "omp")
 sys.path.insert(0, str(HARNESS))
-import common  # noqa: E402
+import harnesslib  # noqa: E402
 import omp  # noqa: E402
 
 
@@ -28,9 +29,16 @@ class HarnessCase(unittest.TestCase):
         self.home = Path(tmp.name)
         self.env = {k: v for k, v in os.environ.items() if k not in ROOTS}
         self.env["HOME"] = str(self.home)
-        # A real omp on PATH would make omp.defaults write into the throwaway home.
+        # A real agent CLI on PATH counts as installed and would create its root in the throwaway home.
         path = self.env.get("PATH", "").split(os.pathsep)
-        self.env["PATH"] = os.pathsep.join(d for d in path if not (Path(d) / "omp").exists())
+        self.env["PATH"] = os.pathsep.join(d for d in path if not any((Path(d) / a).exists() for a in AGENTS))
+
+    def install(self, agent):
+        """A stand-in CLI where the agent's own installer would put it."""
+        exe = self.home / ".local/bin" / agent
+        exe.parent.mkdir(parents=True, exist_ok=True)
+        exe.write_text("#!/bin/sh\nexit 0\n")
+        exe.chmod(0o755)
 
     def apply(self, *args, profile="mac"):
         return subprocess.run([sys.executable, "-B", str(APPLY), "--profile", profile, "--stamp", "test", *args],
@@ -49,6 +57,12 @@ class HarnessCase(unittest.TestCase):
 
     def backups(self, directory):
         return list(directory.glob("*.pre-bootstrap.*"))
+
+    def pack_profiles(self, data, name="50-pack-profiles.json"):
+        """Stand in for lib/packs.sh linking a pack's harness/profiles.json into harness.d."""
+        dropins = self.home / ".config/bootstrap/harness.d"
+        dropins.mkdir(parents=True, exist_ok=True)
+        (dropins / name).write_text(data if isinstance(data, str) else json.dumps(data))
 
 
 class ClaudeNotifyTests(HarnessCase):
@@ -149,11 +163,17 @@ class ClaudeNotifyTests(HarnessCase):
 
 
 class ClaudeProfileTests(HarnessCase):
-    def test_a_wrapper_profile_gets_the_same_keys_once_it_exists(self):
-        # wrapper-claude runs with CLAUDE_CONFIG_DIR=~/.wrapper-claude; its tabs never flagged.
+    def test_no_pack_profile_means_only_the_default_root(self):
         self.settings("{}")
-        self.assertIn("skip     claude.notify: " + str(self.home / ".wrapper-claude"), self.apply("claude").stdout)
-        gateway = self.home / ".wrapper-claude/settings.json"
+        self.assertNotIn(".g-claude", self.apply("claude").stdout)
+
+    def test_a_pack_profile_gets_the_same_keys_once_it_exists(self):
+        # A gateway launcher runs with CLAUDE_CONFIG_DIR=~/.g-claude; without the keys its tabs never flag.
+        self.settings("{}")
+        self.pack_profiles({"claude": ["~/.g-claude"]})
+        # Not installed here, so the pack profile waits for its folder instead of being created.
+        self.assertIn("skip     claude.notify: " + str(self.home / ".g-claude"), self.apply("claude").stdout)
+        gateway = self.home / ".g-claude/settings.json"
         gateway.parent.mkdir()
         gateway.write_text('{"model": "keep"}')
         self.assertIn("MISSING", self.apply("--check", "claude.notify").stdout)
@@ -163,6 +183,19 @@ class ClaudeProfileTests(HarnessCase):
         self.assertIn("Stop", data["hooks"])
         self.assertIn("Read(~/.config/secrets/**)", data["permissions"]["deny"])
         self.assertEqual(self.apply("--check", "claude").returncode, 0)
+
+    def test_an_unreadable_drop_in_is_a_conflict_and_the_default_root_still_applies(self):
+        self.settings("{}")
+        self.pack_profiles("{not json")
+        result = self.apply("claude.notify")
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("conflict claude.profiles:", result.stdout)
+        self.assertIn("Stop", json.loads(self.settings().read_text())["hooks"])
+
+    def test_a_drop_in_with_a_non_list_is_a_conflict(self):
+        self.settings("{}")
+        self.pack_profiles({"claude": "~/.g-claude"})
+        self.assertIn("conflict claude.profiles:", self.apply("claude.notify").stdout)
 
 
 class GateTests(HarnessCase):
@@ -207,6 +240,24 @@ class GateTests(HarnessCase):
         before = (codex / "hooks.json").read_bytes()
         self.apply("codex.gate", "--stamp", "again")
         self.assertEqual((codex / "hooks.json").read_bytes(), before)
+
+    def test_an_installed_agent_gets_its_gate_before_its_first_launch(self):
+        for agent in ("claude", "codex", "devin", "opencode"):
+            self.install(agent)
+        self.assertIn("MISSING  claude.root", self.apply("--check").stdout)
+        result = self.apply()
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertIn(str(GATE), (self.home / ".claude/settings.json").read_text())
+        self.assertIn("merge-gate", (self.home / ".codex/hooks.json").read_text())  # via its adapter script
+        self.assertIn(str(GATE), (self.home / ".config/devin/config.json").read_text())
+        self.assertTrue((self.home / ".config/opencode/plugins/merge-gate.ts").is_symlink())
+        self.assertFalse((self.home / ".omp").exists(), "omp is not installed here")
+        self.assertEqual(self.apply("--check", "claude", "codex", "devin", "opencode").returncode, 0)
+
+    def test_dry_run_creates_no_root_for_an_installed_agent(self):
+        self.install("claude")
+        self.assertIn("would    claude.root", self.apply("--dry-run", "claude").stdout)
+        self.assertFalse((self.home / ".claude").exists())
 
     def test_default_run_skips_every_harness_that_is_not_installed(self):
         self.settings()
@@ -329,16 +380,16 @@ class CodexNotifyTests(HarnessCase):
 
     def test_a_concurrent_writer_is_never_overwritten(self):
         self.hooks.write_text("{}\n")
-        create = common.tempfile.mkstemp
+        create = harnesslib.tempfile.mkstemp
 
         def concurrent(*args, **kwargs):
             result = create(*args, **kwargs)
             self.hooks.write_text('{"description":"concurrent writer"}\n')
             return result
 
-        with mock.patch.object(common.tempfile, "mkstemp", side_effect=concurrent):
-            with self.assertRaisesRegex(common.Conflict, "changed during the merge"):
-                common.save(self.hooks, {"hooks": {}}, b"{}\n", "test")
+        with mock.patch.object(harnesslib.tempfile, "mkstemp", side_effect=concurrent):
+            with self.assertRaisesRegex(harnesslib.Conflict, "changed during the merge"):
+                harnesslib.save(self.hooks, {"hooks": {}}, b"{}\n", "test")
         self.assertEqual(json.loads(self.hooks.read_text()), {"description": "concurrent writer"})
         self.assertEqual(list(self.codex.glob(".hooks.json.*")), [])
 
@@ -401,14 +452,16 @@ class OmpDefaultsTests(HarnessCase):
         self.assertIn("skip     omp.defaults: omp is not installed", result.stdout)
         self.assertFalse((self.home / ".omp").exists())
 
-    def test_wrapper_profile_is_filled_once_it_exists(self):
-        gateway = self.home / ".wrapper-omp"
-        self.assertIn(f"skip     omp.defaults: {gateway} does not exist", self.apply("omp.defaults").stdout)
-        gateway.mkdir()
-        self.omp("set", "lsp.enabled", "true", root=gateway)
-        self.assertEqual(self.apply("omp.defaults").returncode, 0)
-        self.assertEqual(self.keys(gateway / "config.yml"), self.keys())
-        self.assertIn("lsp:\n  enabled: true", (gateway / "config.yml").read_text())
+    def test_a_pack_profile_gets_the_gate_but_never_the_defaults(self):
+        # The pack owns its profile's provider, model and effort; this repo only adds its guard.
+        gateway = self.home / ".g-omp"
+        self.pack_profiles({"omp": ["~/.g-omp"]})
+        # omp is installed (the fake on PATH), so the profile is created and gated on the first run.
+        self.assertEqual(self.apply("omp").returncode, 0)
+        link = gateway / "extensions/merge-gate.ts"
+        self.assertEqual(link.resolve(), (ADAPTERS / "omp/merge-gate.ts").resolve())
+        self.assertFalse((gateway / "config.yml").exists())
+        self.assertIn(f"ok       omp.gate: {link}", self.apply("--check", "omp.gate").stdout)
 
     def test_parser_reads_presence_from_flow_maps_comments_and_lists(self):
         text = "# todo:\nmodelRoles: {default: a, \"smol\": b}\nlist:\n  - name: x\n'task':\n  maxRecursionDepth: 2\n"

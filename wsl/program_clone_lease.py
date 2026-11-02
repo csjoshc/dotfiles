@@ -145,7 +145,7 @@ def validate_session_launch(argv):
 
     Native --fork is distinct: installed acceptance proves a new session is
     created in the launch cwd. Resume/continue need a separate source resolver.
-    Value flags mirror the pinned v18.12.2 CLI table; don't interpret their
+    Value flags mirror the v18.12.2 CLI table (recheck when OMP adds flags); don't interpret their
     literal values as selectors. Unknown flags remain conservative boundaries.
     """
     if Path(argv[0]).name == 'opencode':
