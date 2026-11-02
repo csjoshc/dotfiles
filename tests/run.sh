@@ -62,6 +62,8 @@ report() { # report <suite> pass|fail|skip [reason]
 run_bootstrap() {
   suite "agent memory links" "$here/agents_test.sh"
   suite "git config" "$here/git_test.sh"
+  echo "== git diff panes"
+  python3 -B -I "$here/side_diff_test.py" || status=1
   suite "git tidy" "$here/tidy_test.sh"
   suite "main guard" "$here/main_guard_test.sh"
   suite "secrets onboarding" "$here/secrets_test.sh"

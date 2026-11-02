@@ -1,7 +1,6 @@
 # No `cleanup`/zap: this only adds things, it never removes what you already have.
 brew "git"
 brew "git-delta"
-brew "difftastic"
 brew "gh"
 brew "jq"
 brew "ripgrep"

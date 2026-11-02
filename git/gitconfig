@@ -12,15 +12,16 @@
 	pager = delta
 [delta]
 	side-by-side = false
-# delta stays the default pager; `git difftool` gives a structural diff on demand.
+	navigate = true
+# delta owns paging for both ordinary diffs and `git difftool`.
 [diff]
-	tool = difftastic
+	tool = delta
 [difftool]
 	prompt = false
-[difftool "difftastic"]
-	cmd = difft "$LOCAL" "$REMOTE"
+[difftool "delta"]
+	cmd = delta -- \"$LOCAL\" \"$REMOTE\"
 [pager]
-	difftool = true
+	difftool = false
 [merge]
 	conflictStyle = zdiff3
 [rerere]

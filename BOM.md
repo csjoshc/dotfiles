@@ -102,7 +102,7 @@ Not links, on purpose:
   The profile also adds `%USERPROFILE%\.local\bin` to its process PATH when missing, so shells launched by an existing app can find the installed tools.
   Claude and Codex SessionStart callbacks invoke that function; reconcile Codex trust through `/hooks` before claiming it runs.
 - WSL (`Ubuntu-24.04`): `~/.zshrc.d/50-wezterm.zsh` -> `<checkout>/wezterm/wsl.zsh` and `~/.local/bin/wezterm-notify` -> `<checkout>/wezterm/notify.sh`, using the `/mnt/<drive>` path of the Windows checkout.
-- WSL Linux Git tools: `delta` and `difft` are installed by `bootstrap-wsl.sh` from the release manifest in `wsl/packages.tsv`.
+- WSL Linux Git diffs use `delta`, installed by `bootstrap-wsl.sh` from the release manifest in `wsl/packages.tsv`.
 
 ## Git guards
 
