@@ -78,7 +78,12 @@ def desired_config(distro: str, runtime_root: str) -> dict[str, dict[str, Any]]:
 
 
 def assert_unlinked(path: Path) -> None:
-    for item in (path, *path.parents):
+    # Under HOME, check only HOME's children: an OS alias above it (macOS /var) is not ours to refuse.
+    home = Path.home()
+    items = (path, *path.parents)
+    if home in path.parents:
+        items = items[:items.index(home)]
+    for item in items:
         if item.is_symlink() or item.is_junction():
             raise ValueError(f"Refusing linked configuration path: {item}")
 

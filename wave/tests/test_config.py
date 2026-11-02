@@ -97,6 +97,22 @@ class ConfigTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "linked"):
                     config.plan(root, {"settings.json": {"term:fontsize": 13}})
 
+    def test_links_above_home_are_fine_but_links_below_it_are_refused(self):
+        with tempfile.TemporaryDirectory() as directory:
+            real = Path(directory).resolve() / "real"
+            (real / "home" / ".config").mkdir(parents=True)
+            alias = Path(directory).resolve() / "alias"
+            alias.symlink_to(real, target_is_directory=True)  # like macOS /var -> /private/var
+            home = alias / "home"
+            wanted = {"settings.json": {"term:fontsize": 13}}
+            with patch.object(Path, "home", return_value=home):
+                config.apply(config.plan(home / ".config", wanted))
+                self.assertTrue((real / "home" / ".config" / "settings.json").exists())
+                (real / "elsewhere").mkdir()
+                (home / ".config" / "waveterm").symlink_to(real / "elsewhere", target_is_directory=True)
+                with self.assertRaisesRegex(ValueError, "linked"):
+                    config.plan(home / ".config" / "waveterm", wanted)
+
     def test_rejects_invalid_distro_and_runtime_paths(self):
         for distro in ("", "-bad", "Ubuntu\nOther"):
             with self.assertRaises(ValueError):
