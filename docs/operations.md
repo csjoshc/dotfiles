@@ -118,7 +118,7 @@ Also on macOS: Cmd+Shift+G fans the current pane out into an even grid sized to 
 Use only `pwsh -NoProfile -File wave/install.ps1 -Distro Ubuntu-24.04` from a clean, committed branch to install the trial.
 Preview with `-DryRun`, inspect drift with `-Status`, and review any managed-key diff before using `-ReplaceOwned`.
 Do not run full bootstrap from a feature worktree.
-The installer snapshots committed runtime bytes under `%LOCALAPPDATA%/dotfiles/wave/<commit>/` and preserves unrelated configuration keys.
+The installer snapshots committed runtime bytes under `%USERPROFILE%/.local/share/dotfiles/wave/<commit>/`, checks real WSL access, and preserves unrelated configuration keys.
 Launch manually through `%LOCALAPPDATA%/dotfiles/wave/launch.ps1` so the Windows process inherits the diagnostics opt-out, then select the Dotfiles WSL widget.
 The default terminal stays unchanged.
 `wave/README.md` owns exact commands, hook-routing limits, restoration and manual acceptance.

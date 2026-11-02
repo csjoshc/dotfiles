@@ -51,7 +51,9 @@ After reviewing and approving that exact diff, use `-ReplaceOwned` to reconcile 
 Existing files receive `.pre-wave.<timestamp>` backups before writes.
 `-DryRun` and `-Status` never write configuration, snapshots, or launchers.
 
-Committed runtime files are copied into `%LOCALAPPDATA%/dotfiles/wave/<full-source-commit>/`.
+Committed runtime files are copied into `%USERPROFILE%/.local/share/dotfiles/wave/<full-source-commit>/`.
+The installer verifies actual WSL readability and notification-helper execution permission before changing configuration.
+This machine's AppData snapshot was invisible to WSL, so Windows-only existence checks cannot establish runtime availability.
 The snapshot includes the native Wave scripts and their required shared Linux module, with source commit and SHA256 hashes in `manifest.json`.
 Deployment rejects dirty Wave source and validates existing snapshots against committed bytes.
 Configuration sources the snapshot directly, so the trial does not depend on a disposable worktree remaining present.

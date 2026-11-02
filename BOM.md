@@ -155,7 +155,7 @@ Apps read these at launch; press-and-hold needs a logout.
 
 - Official `CommandLine.Wave` 0.14.5, installed only by `wave/install.ps1`; never a mandatory Windows package.
 - Native `wsl://Ubuntu-24.04` connection with shared Linux zsh startup, Catppuccin Mocha, JetBrainsMono Nerd Font 14, and 20,000 retained lines.
-- The installer deploys committed runtime snapshots under `%LOCALAPPDATA%/dotfiles/wave/<commit>/`, preserving unrelated configuration keys.
+- The installer deploys committed runtime snapshots under `%USERPROFILE%/.local/share/dotfiles/wave/<commit>/`, preserving unrelated configuration keys and checking WSL access.
 - Launch through `%LOCALAPPDATA%/dotfiles/wave/launch.ps1` to set `WAVETERM_NOPING=1`; `telemetry:enabled=false` also disables usage telemetry.
 - Select the Dotfiles WSL widget manually on first launch; no default terminal change or account requirement.
 - Native clone/fan-out are refused because upstream `wsh run` inherits source identity/authentication variables; supported shell, status, export commands and acceptance steps are in `wave/README.md`.

@@ -76,12 +76,24 @@ elseif ($env:XDG_CONFIG_HOME) { Join-Path $env:XDG_CONFIG_HOME 'waveterm' }
 else { Join-Path $HOME '.config/waveterm' }
 $configDir = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($configDir)
 $deploymentRoot = Join-Path $env:LOCALAPPDATA 'dotfiles/wave'
-$deployArgs = @('-X', 'utf8', '-B', (Join-Path $PSScriptRoot 'deploy.py'), '--repo-root', $repoRoot, '--destination', $deploymentRoot)
+# AppData may be unavailable through this host's WSL mount; keep runtime in the shared user home.
+$runtimeRoot = Join-Path $HOME '.local/share/dotfiles/wave'
+$deployArgs = @('-X', 'utf8', '-B', (Join-Path $PSScriptRoot 'deploy.py'), '--repo-root', $repoRoot, '--destination', $runtimeRoot)
 if ($DryRun -or $Status) { $deployArgs += '--dry-run' }
 $snapshot = & python @deployArgs
 if ($LASTEXITCODE -ne 0 -or -not $snapshot) { throw 'Committed Wave runtime deployment failed.' }
 $snapshot = [string]$snapshot
 $linuxSnapshot = ConvertTo-BootstrapWslPath -Distro $Distro -Path $snapshot
+if (-not $DryRun) {
+    foreach ($asset in @('wave/wsl.zsh', 'wave/cli.py', 'wsl/terminal_target.py')) {
+        $visible = Invoke-BootstrapCommand -File 'wsl.exe' -Arguments @('--distribution', $Distro, '--exec',
+            '/usr/bin/test', '-r', "$linuxSnapshot/$asset")
+        if ($visible.ExitCode -ne 0) { throw "Deployed Wave asset is not readable inside WSL: $linuxSnapshot/$asset" }
+    }
+    $visible = Invoke-BootstrapCommand -File 'wsl.exe' -Arguments @('--distribution', $Distro, '--exec',
+        '/usr/bin/test', '-x', "$linuxSnapshot/wave/notify.sh")
+    if ($visible.ExitCode -ne 0) { throw 'Deployed Wave notification adapter is not executable inside WSL.' }
+}
 $configArgs = @('-X', 'utf8', '-B', (Join-Path $PSScriptRoot 'config.py'), '--config-dir', $configDir, '--distro', $Distro,
     '--runtime-root', $linuxSnapshot)
 if ($Status) { $configArgs += '--status' }
