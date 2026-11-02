@@ -87,6 +87,18 @@ r=$tmp/fresh-repo; new_repo "$r" main
 out=$(git -C "$r" switch -c x 2>&1)
 check "after a clean install, leaving main in a new repo warns" "$(warned "$out"; echo $?)"
 
+# ref guard: pack-refs --prune (run by gc and maintenance) must pass; a real delete must not.
+r=$tmp/refguard; new_repo "$r" main
+git -C "$r" pack-refs --all --prune >/dev/null 2>&1; rc=$?
+check "pack-refs --prune passes the ref guard" "$rc"
+check "pack-refs --prune leaves main in place" "$(git -C "$r" rev-parse -q --verify refs/heads/main >/dev/null; echo $?)"
+check "gc passes the ref guard" "$(git -C "$r" gc -q >/dev/null 2>&1; echo $?)"
+out=$(git -C "$r" update-ref -d refs/heads/main 2>&1); rc=$?
+check "a real delete of a packed main is still blocked" "$([[ $rc -ne 0 ]] && grep -q 'cannot delete main' <<<"$out"; echo $?)"
+r2=$tmp/refguard-loose; new_repo "$r2" main
+out=$(git -C "$r2" update-ref -d refs/heads/main 2>&1); rc=$?
+check "a real delete of a loose main is still blocked" "$([[ $rc -ne 0 ]] && grep -q 'cannot delete main' <<<"$out"; echo $?)"
+
 echo "MAIN GUARD TEST: $pass passed, ${#failures[@]} failed"
 for f in ${failures[@]+"${failures[@]}"}; do echo "  FAIL: $f"; done
 [[ ${#failures[@]} -eq 0 ]]

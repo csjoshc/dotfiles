@@ -12,6 +12,13 @@ while read -r old new ref; do
   esac
   b=${ref#refs/heads/}
   if [ "$new" = "$zero" ]; then
+    # pack-refs --prune (gc, maintenance) removes the loose file of a ref that packed-refs
+    # already holds. Git reports that as a delete but never locks packed-refs for it; a real
+    # delete always does, so the lock tells them apart.
+    common=$(git rev-parse --git-common-dir)
+    if [ ! -e "$common/packed-refs.lock" ] && grep -qx "$old $ref" "$common/packed-refs" 2>/dev/null; then
+      continue
+    fi
     echo "BLOCKED [ref-guard]: cannot delete $b locally." >&2; status=1; continue
   fi
   remotes=$(git for-each-ref --format='%(objectname)' "refs/remotes/*/$b")
