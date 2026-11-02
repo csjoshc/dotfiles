@@ -1,0 +1,37 @@
+# Decisions
+
+Why the standing rules in `AGENTS.md` exist.
+Each entry is a rule an agent should not re-propose changing, with the history that earned it.
+
+## No macOS CI job (2026-10-28)
+
+Hosted macOS runners sat queued 15 minutes and were cancelled twice.
+The Mac gate is `tests/run.sh --strict` run locally.
+CI covers `windows/tests` and `wsl/tests` only.
+
+## No version pins or download scripts for Homebrew tools (2026-11-01)
+
+Declare them in the Brewfile and let `brew upgrade` move them.
+A pin that needs a PR per bump is the wrong tool.
+OMP is the exception: it is not a cask and newer builds changed the profile format, so `bootstrap.sh` pins it.
+
+## One-time setup gets no wrapper CLI or one-off knobs (2026-10-27)
+
+A platform adapter may mirror the bootstrap entry point's standing status, dry-run and action flags to bridge the OS boundary.
+Facts go in `BOM.md`; the agent handles stale state.
+
+## README stays minimal (2026-10-14)
+
+Touch it only when an existing line becomes wrong.
+A new tool is a Brewfile or `BOM.md` entry; README additions were called fluff.
+
+## WezTerm stays as the Windows fallback (2026-10-21)
+
+It is the terminal that is native on Windows (iTerm2 is Mac only).
+Do not propose retiring it.
+
+## Packs stay (2026-10-22)
+
+`lib/packs.sh` and `work_template/` are the integration point for work-specific layering, Helm-chart style.
+Base stays generic and packs graft on.
+Do not propose removing them.
