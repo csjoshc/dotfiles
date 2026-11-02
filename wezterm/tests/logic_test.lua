@@ -635,11 +635,11 @@ A = mk_pane(1, {})
 git_out["/work/myrepo"] = "/work/myrepo\nmain\n"
 local lbl = label_for({ title = "\u{2733} Fix the tab titles", current_working_dir = "/work/myrepo" })
 check("T1 Claude shows the star, repo@branch, then the task summary",
-	lbl:find("\u{2733}\u{fe0e} \u{b7} myrepo@main \u{b7} Fix the tab titles", 1, true) ~= nil, lbl)
+	lbl:find("\u{273b} \u{b7} myrepo@main \u{b7} Fix the tab titles", 1, true) ~= nil, lbl)
 lbl = label_for({ title = "\u{2733} Claude Code", current_working_dir = "/work/myrepo" })
 check("T1 the default Claude title adds no summary", lbl:find("myrepo@main ", 1, true) ~= nil and not lbl:find("Claude Code", 1, true), lbl)
 lbl = label_for({ title = "\u{25d1} Cmd+E fix", current_working_dir = "/work/myrepo" })
-check("T1 a geometric state glyph still reads as Claude", lbl:find("\u{2733}\u{fe0e} \u{b7} myrepo@main \u{b7} Cmd+E fix", 1, true) ~= nil, lbl)
+check("T1 a geometric state glyph still reads as Claude", lbl:find("\u{273b} \u{b7} myrepo@main \u{b7} Cmd+E fix", 1, true) ~= nil, lbl)
 lbl = label_for({ title = "OC | Refactor panes", current_working_dir = "/work/myrepo" })
 check("T1b opencode title gives agent and summary", lbl:find("opencode \u{b7} myrepo@main \u{b7} Refactor panes", 1, true) ~= nil, lbl)
 lbl = label_for({ title = "OpenCode", current_working_dir = "/work/myrepo" })
@@ -1193,7 +1193,7 @@ local function underlined_text(items)
 end
 local rendered = render_tab(true, false)
 txt, bg = title_of(rendered)
-check("R1 active pills have rounded caps and one trailing gap", txt == "\u{e0b6} 1: repo@main \u{e0b4} ", txt)
+check("R1 active pills have rounded caps and no trailing gap", txt == "\u{e0b6} 1: repo@main \u{e0b4}", txt)
 check("R1 the active pill is blue", bg == "#89b4fa", bg)
 check("R1 only the active tab number is underlined", underlined_text(rendered) == "1", underlined_text(rendered))
 check("R1 the result is accepted by WezTerm's formatter", pcall(wezterm.format, rendered))
@@ -1225,7 +1225,7 @@ globals["broadcast_tab_0"] = 10
 local long_title = "bootstrap@codex/update-skills-on-bootstrap"
 txt = title_of(render_tab(true, false, 24, long_title))
 check("W1 long titles end with an ellipsis", txt:find("…", 1, true) ~= nil, txt)
-check("W1 pane count is reserved before truncating the title", txt:find(" ·2 \u{e0b4} ", 1, true) ~= nil, txt)
+check("W1 pane count is reserved before truncating the title", txt:find(" ·2 \u{e0b4}", 1, true) ~= nil, txt)
 check("W1 both status icons survive title truncation", txt:find("\u{f012}", 1, true) ~= nil and txt:find("\u{f0f3}", 1, true) ~= nil, txt)
 check("W1 the entire decorated title fits", wezterm.column_width(txt) <= 24, wezterm.column_width(txt))
 txt = title_of(render_tab(true, false, 12, long_title))
@@ -1239,7 +1239,7 @@ reset()
 A = mk_pane(1, {})
 t1 = mk_tab(10, 0, { A })
 txt = title_of(render_tab(true, false, 12, "界界界界"))
-check("W4 wide characters are truncated by cells", txt == "\u{e0b6} 1: 界… \u{e0b4} ", txt)
+check("W4 wide characters are truncated by cells", txt == "\u{e0b6} 1: 界界… \u{e0b4}", txt)
 txt = title_of(render_tab(true, false, 12, "e\u{301}e\u{301}e\u{301}e\u{301}"))
 check("W4 combining characters fit without unnecessary truncation", txt:find("…", 1, true) == nil, txt)
 for _, title in ipairs({ "界界界界界界", "🔔✅📡🔔✅📡", "👩‍💻👩‍💻👩‍💻", long_title, "e\u{301}e\u{301}e\u{301}e\u{301}" }) do
@@ -1251,7 +1251,7 @@ for _, title in ipairs({ "界界界界界界", "🔔✅📡🔔✅📡", "👩�
 	end
 end
 txt = title_of(render_tab(true, false, 32, "x"))
-check("W6 short labels do not stretch to the maximum width", txt == "\u{e0b6} 1: x \u{e0b4} ", txt)
+check("W6 short labels do not stretch to the maximum width", txt == "\u{e0b6} 1: x \u{e0b4}", txt)
 local two_digit = tab_info(t1, A, true)
 two_digit.tab_index, two_digit.tab_title = 11, long_title
 rendered = format_tab(two_digit, {}, {}, config, false, 16)

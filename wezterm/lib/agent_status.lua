@@ -100,7 +100,8 @@ end
 -- Tab label: "<agent> . repo@branch" instead of the program's raw title (Claude puts a changing
 -- symbol and task summary there). Agents are recognised by process name, or by the title when
 -- the pane lives in the mux server and reports no process.
-local AGENT_LABEL = { claude = "\u{2733}", codex = "codex", opencode = "opencode", omp = "omp" }
+-- U+273B has no emoji form so it takes the tab color; U+2733 renders as a green color emoji.
+local AGENT_LABEL = { claude = "\u{273b}", codex = "codex", opencode = "opencode", omp = "omp" }
 local SHELLS = { zsh = true, bash = true, sh = true, fish = true }
 -- Branch lookups shell out to git, so each cwd is cached. format-tab-title cannot run child
 -- processes at all (it is not allowed to yield), so only update-status fills the cache.
@@ -431,8 +432,8 @@ function M.apply()
 		-- Fan-out grids read by the count; a lone pane needs no plate.
 		local count = tab.panes and #tab.panes > 1 and string.format(" \u{b7}%d", #tab.panes) or ""
 		local index = tostring(tab.tab_index + 1)
-		-- Two caps, two inner spaces and a trailing gap cost five cells before the label.
-		local fixed_width = 5 + wezterm.column_width(index .. ": " .. flag)
+		-- Two caps and two inner spaces cost four cells before the label; the curved caps leave the gap.
+		local fixed_width = 4 + wezterm.column_width(index .. ": " .. flag)
 		if fixed_width + wezterm.column_width(count) >= max_width then count = "" end
 		if fixed_width >= max_width then
 			-- In a crowded bar, keep the state before decoration or a partial title.
@@ -454,8 +455,6 @@ function M.apply()
 		if wezterm.column_width(title) > title_width then
 			title = wezterm.truncate_right(title, title_width - 1) .. "…"
 		end
-		-- VS15 asks for the text glyph; the color emoji star is green and clashes with the blue pill.
-		title = title:gsub("\u{2733}", "\u{2733}\u{fe0e}")
 		local text = ": " .. flag .. title .. count
 		return {
 			"ResetAttributes",
@@ -471,7 +470,7 @@ function M.apply()
 			{ Text = text .. " " },
 			{ Background = { Color = tab_colors.background } },
 			{ Foreground = { Color = bg } },
-			{ Text = wezterm.nerdfonts.ple_right_half_circle_thick .. " " },
+			{ Text = wezterm.nerdfonts.ple_right_half_circle_thick },
 			"ResetAttributes",
 		}
 	end)
