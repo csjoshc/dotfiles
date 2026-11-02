@@ -9,7 +9,6 @@ just|1.35.0|casey/just|latest|just-{version}-{rust}-unknown-linux-musl.tar.gz|bi
 yq|4.0.0|mikefarah/yq|latest|yq_linux_{go}|raw
 gitleaks|8.20.0|gitleaks/gitleaks|latest|gitleaks_{version}_linux_{node}.tar.gz|binary
 delta|0.18.0|dandavison/delta|latest|delta-{version}-{rust}-unknown-linux-gnu.tar.gz|binary
-difft|0.60.0|Wilfred/difftastic|latest|difft-{version}-{rust}-unknown-linux-gnu.tar.gz|binary
 treehouse|3.0.0|kunchenguid/treehouse|latest|treehouse-{tag}-linux-{go}.tar.gz|binary
 omp|18.12.2|can1357/oh-my-pi|latest|omp-linux-{node}|raw
 agent-browser|0.41.0|vercel-labs/agent-browser|latest|agent-browser-linux-{node}|raw

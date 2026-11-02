@@ -58,7 +58,7 @@ pushing, or when the current branch has no PR. Base defaults to the merge-base
 with the remote default branch. Context commands are in
 `reference/review-operations.md` → Local mode.
 
-### Side-by-side diff
+### Diff pane
 
 Review in the current session by default.
 Open a diff pane only when the user explicitly requests one:
@@ -68,8 +68,10 @@ Open a diff pane only when the user explicitly requests one:
 ```
 
 For a PR that isn't checked out, run `git fetch origin <base> pull/<N>/head` and pass `origin/<base>...FETCH_HEAD`.
-It picks WezTerm, tmux or iTerm2 from the environment, falls back to a new Terminal.app window on macOS, and uses difftastic when installed.
-Done when it prints `side-pane: <where>`; on exit 1, give the user the printed command.
+It picks WezTerm, tmux or iTerm2 from the environment, falls back to a new Terminal.app window on macOS, and uses delta with navigation enabled.
+Delta is required; install it through the repository's package setup if missing.
+Done when it prints `side-pane: <where>`.
+On exit 1, report the diagnostic and any fallback command printed.
 
 ---
 

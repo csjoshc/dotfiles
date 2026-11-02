@@ -36,7 +36,7 @@ class Packages(unittest.TestCase):
         for cmd, version in {"uv": "0.13.4", "node": "24.0.0", "npm": "11.0.0",
                              "pre-commit": "4.0.0", "fzf": "0.74.0", "zoxide": "0.10.0",
                              "starship": "1.27.0", "just": "1.59.0", "gitleaks": "8.30.0",
-                             "delta": "0.20.1", "difft": "0.71.0", "treehouse": "3.1.4",
+                             "delta": "0.20.1", "treehouse": "3.1.4",
                              "omp": "18.12.2", "agent-browser": "0.41.0"}.items():
             self.exe(cmd, f'echo "{cmd} {version}"')
         self.exe("yq", 'echo "yq (https://github.com/mikefarah/yq/) version v4.54.1"')
