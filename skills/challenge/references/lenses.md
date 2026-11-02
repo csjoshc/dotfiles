@@ -1,0 +1,48 @@
+# Lens panel
+
+Each lens is a read-only subagent that reads the plan files and attacks them from one framing.
+Lenses disagree on purpose; the main agent resolves the disagreement and tells the user only about trade-offs that change scope, cost or a decision they made.
+
+Subagents run in parallel, one round, per `../../shared/SUBAGENTS.md`.
+They get paths, not a summary: `.agent-local/plan/PRD.md`, `task-sequence.md`, `ledger.md`, and the repo.
+They write nothing.
+
+## Lenses
+
+| Lens | Asks | Default |
+|---|---|---|
+| minimal | What is the smallest end-to-end slice? What is built for a future that has no named requirement? Which component, abstraction or ticket can go? | yes |
+| boundaries | Are modules decoupled and cohesive? Do boundaries follow domain language and real change pressure (a second consumer, a different rate of change), or are they speculative? Does any layer reach across another? | yes |
+| failure | How does each slice fail in production? What is irreversible, what leaks data, what crosses a trust boundary? What signal says keep, roll back or revise? | yes |
+| seams | Is every AC verifiable through a named public seam, ideally one per feature? Is the order such that each slice runs on real code? Could `tdd` start from these ACs without discovering the seam mid-build? | yes |
+| anti-patterns | Which AP entries in `rubric.yaml` does the plan hit? | greenfield or over 10 tasks |
+
+Add a lens only when the work calls for one (for example `data-migration`, `security`).
+Do not add one for symmetry.
+
+## Prompt
+
+```
+You are the <lens> reviewer of a plan. Frame: <the lens row's questions>.
+Read: .agent-local/plan/PRD.md, task-sequence.md, ledger.md, and the repo for facts.
+Decisions in ledger.md under Decided were made by the user; challenge them only with new evidence.
+Return one page, in this order:
+- Verdict: ship | change | rework, one line.
+- Blocking: each item is what is wrong, the plan text that shows it, the change you propose.
+  Blocking means the plan fails a demanded requirement or risks irreversible harm.
+- Preferences: at most 3, one line each. Anything not tied to a demanded requirement goes here.
+- Would cut: tasks or components you would drop, with the reason.
+Do not restate the plan. Do not praise. Do not suggest work outside the stated goal.
+```
+
+## Synthesis
+
+1. Collect all reports. Drop every Preference not tied to a demanded requirement.
+2. Apply a Blocking item that no other lens contradicts and that does not overturn a Decided entry.
+3. When lenses conflict, the smaller scope wins until a second real consumer exists, unless the failure lens flags irreversible harm, data loss or a security boundary.
+4. Escalate to the user, as a forced choice with your recommendation, only when the outcome changes scope, cost, or a Decided entry.
+5. Record every finding in the ledger's Panel section as accepted, rejected (reason) or escalated.
+6. One round. Re-run a lens only if synthesis changed the architecture it reviewed.
+
+An agent told to find problems finds problems.
+The blocking-versus-preference split and the step 1 drop are what keep the panel from adding noise.
