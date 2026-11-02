@@ -202,6 +202,10 @@ local function tab_label(pane_info)
 	end
 	if repo ~= "" then
 		parts[#parts + 1] = repo
+	elseif agent then
+		-- Outside a repo the glyph alone (Claude's star) says nothing about where the agent runs.
+		local dir = (cwd or ""):gsub("[/\\]+$", ""):match("([^/\\]+)$")
+		if dir then parts[#parts + 1] = dir end
 	end
 	if agent then
 		local summary = task_summary(agent, pane_info.title or "")

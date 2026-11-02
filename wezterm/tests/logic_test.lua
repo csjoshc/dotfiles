@@ -663,6 +663,11 @@ lbl = label_for({ title = "zsh", current_working_dir = "/tmp/elsewhere" })
 check("T4 a bare shell outside a repo is named by its directory", lbl:find(" 1: elsewhere ", 1, true) ~= nil and not lbl:find("zsh", 1, true), lbl)
 lbl = label_for({ title = "", current_working_dir = "/tmp/elsewhere/" })
 check("T4 an untitled shell outside a repo is named by its directory", lbl:find(" 1: elsewhere ", 1, true) ~= nil, lbl)
+lbl = label_for({ title = "\u{2733} Claude Code", current_working_dir = "/Users/me/Projects/psp7" })
+check("T4b an agent outside a repo is named by its directory, not just its glyph",
+	lbl:find("\u{273b} \u{b7} psp7", 1, true) ~= nil, lbl)
+lbl = label_for({ title = "\u{2733} Fix titles", current_working_dir = "/Users/me/Projects/psp7" })
+check("T4b the task summary still follows the directory", lbl:find("\u{273b} \u{b7} psp7 \u{b7} Fix titles", 1, true) ~= nil, lbl)
 git_out["/work/wt"] = "/work/wt\nHEAD\n"
 lbl = label_for({ title = "\u{2733} x", current_working_dir = "/work/wt" })
 check("T5 detached HEAD shows the short commit", lbl:find("wt@abc1234", 1, true) ~= nil, lbl)
