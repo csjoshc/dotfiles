@@ -14,9 +14,7 @@ check() { # check <name> <condition exit status>
 . "$here/lib/fixture.sh"
 fixture_init
 fixture_copy_repo
-# Skill links are sync.py's own suite; a fresh --no-sync home has none, so the audit is a stub here.
-printf 'import sys\nsys.exit(0)\n' >"$copy/skills/sync/sync.py"
-git -C "$copy" -c user.name=t -c user.email=t@t -c commit.gpgsign=false commit -qam stub
+fixture_stub_sync
 boot=$copy/bootstrap.sh
 # The expected link count comes from BASE_LINKS itself, so adding a link does not break the test.
 n=$(awk '/^BASE_LINKS=\(/,/^\)/' "$boot" | grep -c '^  [^#]')

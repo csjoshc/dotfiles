@@ -5,8 +5,8 @@ here=$(cd "$(dirname "$0")" && pwd)
 repo=$(dirname "$here")
 . "$here/lib/fixture.sh"
 fixture_init
-rsync -a --exclude .git --exclude .worktrees "$repo/" "$tmp/repo/"
-repo=$tmp/repo
+fixture_copy_only
+repo=$copy
 
 pass=0
 failures=()

@@ -11,9 +11,7 @@ check() { # check <name> <condition exit status>
 }
 . "$here/lib/fixture.sh"
 fixture_init
-copy=$tmp/repo
-mkdir -p "$copy"
-rsync -a --exclude .git --exclude .worktrees "$repo/" "$copy/"
+fixture_copy_only
 # The pinned upstream source cache is intentionally absent from this temporary checkout.
 printf '[]\n' >"$copy/skills/sync/skill-sources.json"
 boot=$copy/bootstrap.sh
