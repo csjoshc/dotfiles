@@ -73,7 +73,7 @@ Configuration inspection only; no live GUI behavior verified.
 | `agent.jump` | Warp (Mac) | Agent panel: every Claude Code, Codex or Gemini session and whether it is blocked (toggle) |
 | `agent.jump` | WezTerm (Windows) | Jump to the next agent that needs you (waiting, failed, then done) |
 | `agent.jump` | Windows Terminal | No verified mapping in the versioned Windows Terminal reference; this is not a claim of unsupported functionality. |
-| `agent.jump` | Wave (Windows) | Alt+Shift+A toggles Wave AI; no supported status-ordered agent jump or automatic acknowledgment. |
+| `agent.jump` | Wave (Windows) | Alt+Shift+A toggles Wave AI; no supported status-ordered agent jump. Upstream badge clear-on-focus awaits native acceptance. |
 | `clipboard.copy_paste` | iTerm2 (Mac) | Copy and paste |
 | `clipboard.copy_paste` | WezTerm (Mac) | Copy and paste |
 | `clipboard.copy_paste` | Warp (Mac) | Copy and paste |

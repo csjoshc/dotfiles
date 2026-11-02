@@ -124,7 +124,7 @@
           "id": "agent.jump",
           "chord": "",
           "status": "unsupported",
-          "description": "Alt+Shift+A toggles Wave AI; no supported status-ordered agent jump or automatic acknowledgment."
+          "description": "Alt+Shift+A toggles Wave AI; no supported status-ordered agent jump. Upstream badge clear-on-focus awaits native acceptance."
         }
       }
     },

@@ -112,7 +112,9 @@ Use WezTerm for those workflows.
 
 Waiting, error and done appear as amber, red and green block badges, in that priority order.
 Processing, idle and clear remove the badge; ready aliases done.
-Badges do not tint panes/tabs, raise desktop toasts, clear automatically on focus or provide ordered navigation.
+Badges do not tint panes/tabs, raise desktop toasts or provide ordered navigation.
+Wave's release source rolls badges up to tab headers and clears non-PID-linked badges when their block gains focus.
+Those inherited behaviors await native acceptance; the adapter adds no separate acknowledgment policy.
 Alt+Shift+A toggles Wave AI, so it cannot be the agent-jump chord.
 Major application shortcuts are hardcoded; the generated six-target binding map records inherited keys and gaps.
 Ctrl+Shift+I is Wave's inherited multi-input toggle for basic terminals, awaiting native agent acceptance.

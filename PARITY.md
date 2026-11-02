@@ -40,7 +40,7 @@ Installation, commands, rollback and the manual checklist live in `wave/README.m
 | Leased clone and fan-out | Refused before allocation | `wsh run` copies the source Wave identity/authentication environment into children; supported CLI lacks a safe sanitized-start operation; no tmux substitution |
 | Layout | Native Alt+D / Alt+Shift+D splits; magnify Alt+M | Inherited defaults; adapter shell creation cannot promise directional placement or an equivalent grid |
 | Broadcast input | Native Ctrl+Shift+I multi-input for basic terminal blocks | Source evidence only; actual full-screen agent behavior pending |
-| Attention | Explicit targeted waiting/error/done badges, with waiting highest priority; processing/idle/clear clear | No pane tint, tab tint, desktop toast, automatic focus acknowledgment, persisted event age, or status-ordered navigation |
+| Attention | Explicit targeted waiting/error/done badges, with waiting highest priority; processing/idle/clear clear | Upstream tab-header rollup and clear-on-focus are source-backed, awaiting native acceptance; no adapter pane/tab tint, toast, persisted event age or status-ordered navigation |
 | Agent jump | No adapter equivalent | Alt+Shift+A toggles Wave AI; major keys are hardcoded |
 | Handoff | `wave export --block UUID` saves retained scrollback and requests raw Linux path clipboard delivery through the verified source PTY | No shortcut while an agent occupies the block; no lifetime-transcript guarantee or clipboard acknowledgment |
 | Retained history | Configured 20,000 lines, supported by source cap of 50,000 | Older smaller-cap documentation does not match v0.14.5; retention is not persistence |
