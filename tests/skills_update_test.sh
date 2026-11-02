@@ -4,20 +4,9 @@ set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(dirname "$here")
 boot=${BOOTSTRAP_TEST_SCRIPT:-$repo/bootstrap.sh}
-tmp=$(mktemp -d)
-trap 'rm -rf "$tmp"' EXIT
-mkdir -p "$tmp/bin" "$tmp/empty-skills"
-python_bin=$(command -v python3.12 || command -v python3)
-ln -s "$python_bin" "$tmp/bin/python3"
-printf '#!/bin/sh\nexit 0\n' >"$tmp/bin/brew"
-cp "$tmp/bin/brew" "$tmp/bin/code"
-chmod +x "$tmp/bin/brew" "$tmp/bin/code"
-cat >"$tmp/bin/omp" <<'OMP'
-#!/bin/sh
-[[ $1 == --version ]] && { echo 'omp/18.12.2'; exit 0; }
-exit 0
-OMP
-chmod +x "$tmp/bin/omp"
+. "$here/lib/fixture.sh"
+fixture_init
+mkdir -p "$tmp/empty-skills"
 h=$(mktemp -d "$tmp/home.XXXXXX")
 skills_root=$(cd "$repo/skills" && pwd -P)
 mkdir -p "$h/.skills"

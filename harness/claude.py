@@ -1,4 +1,4 @@
-"""Claude Code: the keys this repo owns in settings.json (notify hooks, merge gate, deny rules)."""
+"""Claude Code: the keys this repo owns in settings.json (notify hooks, merge gate, deny rules, retired hooks)."""
 from __future__ import annotations
 
 from typing import Any
@@ -10,6 +10,7 @@ from common import (
     Context,
     Result,
     command,
+    drop_retired,
     hook_groups,
     merge_json,
     replace_group,
@@ -21,33 +22,37 @@ SPEC = MANAGED["claude"]
 MATCHER = SPEC["notification_matcher"]
 
 
+def has_hook(groups: list[Any], hook: str, matcher_ok) -> bool:
+    return any(h.get("command") == hook and matcher_ok(g.get("matcher")) for g in groups for h in g.get("hooks", []))
+
+
+def merge_notification(groups: list[Any], hook: str) -> str | None:
+    """Our Notification hook belongs only in the matcher group: an unmatched one also flags idle_prompt.
+    Our hook is taken out of other groups (other tools' hooks stay put); a group left empty goes."""
+    before = sum(len(g.get("hooks", [])) for g in groups)
+    for group in groups:
+        if group.get("matcher") != MATCHER:
+            group["hooks"] = [h for h in group.get("hooks", []) if h.get("command") != hook]
+    groups[:] = [g for g in groups if g.get("hooks")]
+    moved = before != sum(len(g.get("hooks", [])) for g in groups)
+    if has_hook(groups, hook, lambda m: m == MATCHER):
+        return "DRIFT" if moved else None
+    groups.append({"matcher": MATCHER, "hooks": [{"type": "command", "command": hook}]})
+    return "DRIFT" if moved else "MISSING"
+
+
 def merge_notify(data: dict[str, Any], notify: str, events: dict[str, str]) -> str | None:
     labels = []
     for event, state in events.items():
         hook = command(notify) + " " + state
         groups = hook_groups(data, event)
-        managed: dict[str, Any] = {"hooks": [{"type": "command", "command": hook}]}
         if event == "Notification":
-            # An unmatched group would still flag idle_prompt. Take only our own hook out of it
-            # (other tools' hooks stay put); a group left empty is dropped.
-            before = len([h for g in groups for h in g.get("hooks", [])])
-            for group in groups:
-                if group.get("matcher") != MATCHER:
-                    group["hooks"] = [h for h in group.get("hooks", []) if h.get("command") != hook]
-            groups[:] = [g for g in groups if g.get("hooks")]
-            moved = before != len([h for g in groups for h in g.get("hooks", [])])
-            managed["matcher"] = MATCHER
-            if not any(g.get("matcher") == MATCHER and any(h.get("command") == hook for h in g.get("hooks", []))
-                       for g in groups):
-                groups.append(managed)
-                labels.append("DRIFT" if moved else "MISSING")
-            elif moved:
-                labels.append("DRIFT")
+            labels.append(merge_notification(groups, hook))
+            continue
         # A user hook restricted to one tool cannot cover other permission prompts.
-        elif not any(h.get("command") == hook
-                     and (event != "PermissionRequest" or group.get("matcher") in (None, "", "*"))
-                     for group in groups for h in group.get("hooks", [])):
-            groups.append(managed)
+        unscoped = (lambda m: m in (None, "", "*")) if event == "PermissionRequest" else (lambda m: True)
+        if not has_hook(groups, hook, unscoped):
+            groups.append({"hooks": [{"type": "command", "command": hook}]})
             labels.append("MISSING")
     return worst(labels)
 
@@ -71,9 +76,9 @@ def merge_deny(data: dict[str, Any]) -> str | None:
 def run(ctx: Context, parts: set[str]) -> list[Result]:
     notify = SPEC["notify"][ctx.profile]
     owned = [("claude.notify", lambda d: merge_notify(d, ctx.expand(notify["command"]), notify["events"])),
-             ("claude.gate", merge_gate), ("claude.deny", merge_deny)]
+             ("claude.gate", merge_gate), ("claude.deny", merge_deny), ("claude.retired", drop_retired)]
     chosen = [(name, mutate) for name, mutate in owned if name.split(".")[1] in parts]
     return merge_json(ctx, ctx.root("claude") / "settings.json", chosen) if chosen else []
 
 
-PARTS = ("notify", "gate", "deny")
+PARTS = ("notify", "gate", "deny", "retired")

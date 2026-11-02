@@ -214,6 +214,37 @@ class GateTests(HarnessCase):
         self.assertEqual(self.apply("--check", "omp").returncode, 0)
 
 
+class RetiredAndDevinTests(HarnessCase):
+    def devin(self, data):
+        path = self.home / ".config/devin/config.json"
+        path.parent.mkdir(parents=True)
+        path.write_text(json.dumps(data))
+        return path
+
+    def test_a_retired_hook_is_reported_and_removed_and_its_neighbours_stay(self):
+        # A Stop hook for the deleted diff-pane.sh failed with exit 127 after every Devin turn.
+        stale = {"type": "command", "command": str(REPO / "skills/hooks/diff-pane.sh"), "timeout": 5}
+        mine = {"type": "command", "command": "/opt/mine"}
+        path = self.devin({"theme_mode": "dark", "hooks": {
+            "Stop": [{"matcher": "", "hooks": [stale]}],
+            "Notification": [{"hooks": [stale, mine]}]}})
+        self.assertIn("DRIFT    devin.retired", self.apply("--check", "devin.retired").stdout)
+        self.assertEqual(self.apply("devin.retired").returncode, 0)
+        data = json.loads(path.read_text())
+        self.assertEqual(data["theme_mode"], "dark")
+        self.assertNotIn("Stop", data["hooks"])
+        self.assertEqual(data["hooks"]["Notification"], [{"hooks": [mine]}])
+        self.assertEqual(self.apply("--check", "devin.retired").returncode, 0)
+
+    def test_devin_gate_runs_the_script_directly_with_devin_tool_names(self):
+        path = self.devin({})
+        self.apply("devin.gate")
+        group = json.loads(path.read_text())["hooks"]["PreToolUse"][0]
+        self.assertEqual(group["matcher"], "^(exec|write_to_process|mcp_call_tool|mcp__.*)$")
+        self.assertEqual(group["hooks"][0]["command"], str(GATE))
+        self.assertTrue(os.access(GATE, os.X_OK))
+
+
 class DenyTests(HarnessCase):
     def test_claude_secret_read_deny_is_added_once_beside_user_rules(self):
         path = self.settings({"permissions": {"deny": ["Bash(rm:*)"], "allow": ["Bash(ls)"]}})

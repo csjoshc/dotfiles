@@ -172,7 +172,8 @@ Apps read these at launch; press-and-hold needs a logout.
 - Codex: `notify` in `~/.codex/config.toml` runs `~/.local/bin/wezterm-notify-codex` (done only; Codex has no approval or failure event). An existing `notify` command keeps working chained after `--then`; the header of `wezterm/codex-notify.sh` shows both forms. Ask before replacing a `notify` that is already set.
 - opencode loads the plugin from the link above once at service start: `opencode service restart` after linking.
 - Which agent raises which flag, per terminal: the matrix in `PARITY.md`.
-- `harness/` is the one writer of the keys this repo owns in agent configs, listed as data in `harness/managed.json`: Claude notify hooks, merge gate and `Read(~/.config/secrets/**)` deny; Codex merge gate and WSL lifecycle hooks; OpenCode skill and secret-store rules and the gate plugin; the OMP gate extension.
+- `harness/` is the one writer of the keys this repo owns in agent configs, listed as data in `harness/managed.json`: Claude notify hooks, merge gate and `Read(~/.config/secrets/**)` deny; Codex merge gate and WSL lifecycle hooks; the Devin CLI merge gate; OpenCode skill and secret-store rules and the gate plugin; the OMP gate extension.
+  A hook script this repo deletes goes into `retired_hooks` there, so every run removes its stale registrations.
   `python3 harness/apply.py --check` reports drift, `--dry-run` previews and no argument applies; `bootstrap.sh` applies every part on each run, and WSL applies the notify parts with `--agent-hooks`.
   Codex `config.toml` `notify` is checked, never written.
   `wezterm/install.ps1 -AgentHooks` reads the Windows entry of the same file.

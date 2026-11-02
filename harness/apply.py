@@ -2,9 +2,10 @@
 """Apply or check the keys this repo owns in each agent harness's native config.
 
 Usage: apply.py [--check | --dry-run] [--profile mac|wsl] [--stamp S] [PART ...]
-A PART is a harness (claude, codex, opencode, omp) or one of its parts (claude.notify,
-claude.gate, claude.deny, codex.gate, codex.notify, opencode.permissions, opencode.gate,
-omp.gate). No PART means every part. A harness whose config directory is absent is skipped.
+A PART is a harness (claude, codex, devin, opencode, omp) or one of its parts (claude.notify,
+claude.gate, claude.deny, claude.retired, codex.gate, codex.notify, codex.retired, devin.gate,
+devin.retired, opencode.permissions, opencode.gate, omp.gate). No PART means every part.
+A harness whose config directory is absent is skipped.
 Output is one line per part: ok, MISSING, DRIFT (check), changed, would (dry run), skip, note, conflict.
 Exit 1 on a conflict, or with --check on anything MISSING or DRIFT.
 """
@@ -17,13 +18,14 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import codex  # noqa: E402
+import devin  # noqa: E402
 import omp  # noqa: E402
 import opencode  # noqa: E402
 from common import GATE, PROBLEMS, Context  # noqa: E402
 
 import claude  # noqa: E402
 
-HARNESSES = {"claude": claude, "codex": codex, "opencode": opencode, "omp": omp}
+HARNESSES = {"claude": claude, "codex": codex, "devin": devin, "opencode": opencode, "omp": omp}
 
 
 def selected(names: list[str]) -> dict[str, set[str]]:

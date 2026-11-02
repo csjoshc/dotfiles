@@ -1,7 +1,6 @@
 """Materialize pinned third-party skills before harness discovery."""
 import argparse
 import json
-import os
 from pathlib import Path, PurePosixPath
 import subprocess
 import sys

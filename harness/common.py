@@ -16,6 +16,8 @@ MANAGED = json.loads((HARNESS / "managed.json").read_text(encoding="utf-8"))
 GATE = REPO / "skills/hooks/merge-gate.py"
 ADAPTERS = REPO / "skills/hooks/adapters"
 GATE_MARK = "merge-gate"
+# Hooks this repo used to register; apply removes them so a deleted script never runs (or fails).
+RETIRED = tuple(MANAGED["retired_hooks"])
 # Drift words shared with bootstrap.sh --status; the rest describe what apply did.
 PROBLEMS = {"MISSING", "DRIFT", "conflict"}
 
@@ -50,6 +52,7 @@ class Context:
             "codex": Path(os.environ.get("CODEX_HOME") or self.home / ".codex"),
             "opencode": xdg / "opencode",
             "omp": Path(os.environ.get("PI_CODING_AGENT_DIR") or self.home / ".omp" / "agent"),
+            "devin": xdg / "devin",
         }[name]
 
     def expand(self, path: str) -> str:
@@ -121,21 +124,22 @@ def merge_json(ctx: Context, path: Path, parts: list[tuple[str, Any]]) -> list[R
     try:
         data, before = load(path)
         labels = [(name, mutate(data)) for name, mutate in parts]
+        if not ctx.check and not ctx.dry and any(label for _, label in labels):
+            save(path, data, before, ctx.stamp)
     except Conflict as exc:
         return [Result(name, "conflict", str(exc)) for name, _ in parts]
-    changed = [name for name, label in labels if label]
-    if ctx.check or not changed:
-        return [Result(name, label or "ok", f"{path} ({'not set' if label == 'MISSING' else 'differs'})"
-                       if label else str(path)) for name, label in labels]
-    if not ctx.dry:
-        try:
-            save(path, data, before, ctx.stamp)
-        except Conflict as exc:
-            return [Result(name, "conflict", str(exc)) for name, _ in parts]
-    done = "would" if ctx.dry else "changed"
-    note = f"update {path}" if ctx.dry else f"updated {path}" + (
-        f" (backup: {path.name}.pre-bootstrap.{ctx.stamp})" if before is not None else "")
-    return [Result(name, done if label else "ok", note if label else str(path)) for name, label in labels]
+    return [Result(name, *outcome(ctx, label, path, before is not None)) for name, label in labels]
+
+
+def outcome(ctx: Context, label: str | None, path: Path, backed_up: bool) -> tuple[str, str]:
+    """The action word and detail for one part, given its drift label and the run mode."""
+    if label is None:
+        return "ok", str(path)
+    if ctx.check:
+        return label, f"{path} ({'not set' if label == 'MISSING' else 'differs'})"
+    if ctx.dry:
+        return "would", f"update {path}"
+    return "changed", f"updated {path}" + (f" (backup: {path.name}.pre-bootstrap.{ctx.stamp})" if backed_up else "")
 
 
 def link(ctx: Context, part: str, target: Path, dest: Path, root: Path) -> Result:
@@ -189,3 +193,30 @@ def worst(labels: list[str | None]) -> str | None:
     if not present:
         return None
     return "DRIFT" if "DRIFT" in present else "MISSING"
+
+
+def drop_retired(data: dict[str, Any]) -> str | None:
+    """Remove hook entries that run a retired script; a group they leave empty goes too."""
+    hooks = data.get("hooks")
+    if not isinstance(hooks, dict):
+        return None
+    removed = False
+    for event, groups in list(hooks.items()):
+        if not isinstance(groups, list):
+            continue
+        kept_groups = []
+        for group in groups:
+            entries = group.get("hooks") if isinstance(group, dict) else None
+            if isinstance(entries, list):
+                kept = [h for h in entries if not any(r in str(h.get("command", "")) for r in RETIRED)]
+                if len(kept) != len(entries):
+                    removed = True
+                    if not kept:
+                        continue
+                    group["hooks"] = kept
+            kept_groups.append(group)
+        if kept_groups:
+            hooks[event] = kept_groups
+        elif groups:
+            del hooks[event]
+    return "DRIFT" if removed else None

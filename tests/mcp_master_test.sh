@@ -3,22 +3,10 @@
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(dirname "$here")
-tmp=$(mktemp -d)
-trap 'rm -rf "$tmp"' EXIT
+. "$here/lib/fixture.sh"
+fixture_init
 rsync -a --exclude .git --exclude .worktrees "$repo/" "$tmp/repo/"
 repo=$tmp/repo
-mkdir -p "$tmp/bin"
-printf '#!/bin/sh\nexit 0\n' >"$tmp/bin/brew"
-cp "$tmp/bin/brew" "$tmp/bin/code"
-chmod +x "$tmp/bin/"*
-python_bin=$(command -v python3.12 || command -v python3)
-ln -s "$python_bin" "$tmp/bin/python3"
-cat >"$tmp/bin/omp" <<'OMP'
-#!/bin/sh
-[[ $1 == --version ]] && { echo 'omp/18.12.2'; exit 0; }
-exit 0
-OMP
-chmod +x "$tmp/bin/omp"
 
 pass=0
 failures=()

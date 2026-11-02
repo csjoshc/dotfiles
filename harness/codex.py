@@ -11,6 +11,7 @@ from common import (
     Context,
     Result,
     command,
+    drop_retired,
     hook_groups,
     merge_json,
     replace_group,
@@ -70,11 +71,12 @@ def config_notify(ctx: Context) -> Result:
 def run(ctx: Context, parts: set[str]) -> list[Result]:
     path = ctx.root("codex") / "hooks.json"
     results = []
-    json_parts = [p for p in ("gate", "notify") if p in parts and (p != "notify" or ctx.profile == "wsl")]
+    json_parts = [p for p in ("gate", "notify", "retired") if p in parts and (p != "notify" or ctx.profile == "wsl")]
     if json_parts and ctx.root("codex").is_dir() and inline_hooks(ctx):
         results += [Result(f"codex.{p}", "skip", "existing inline hooks in config.toml preserved") for p in json_parts]
         json_parts = []
-    owned = [("codex.gate", merge_gate), ("codex.notify", lambda d: merge_notify(d, SPEC["notify_hooks"]["wsl"]))]
+    owned = [("codex.gate", merge_gate), ("codex.notify", lambda d: merge_notify(d, SPEC["notify_hooks"]["wsl"])),
+             ("codex.retired", drop_retired)]
     chosen = [(name, mutate) for name, mutate in owned if name.split(".")[1] in json_parts]
     if chosen:
         results += merge_json(ctx, path, chosen)
@@ -83,4 +85,4 @@ def run(ctx: Context, parts: set[str]) -> list[Result]:
     return results
 
 
-PARTS = ("gate", "notify")
+PARTS = ("gate", "notify", "retired")

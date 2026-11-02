@@ -8,21 +8,10 @@ boot=$repo/bootstrap.sh
 pass=0
 failures=()
 check() { if [[ $2 -eq 0 ]]; then pass=$((pass + 1)); else failures+=("$1"); fi; }
-tmp=$(mktemp -d)
-trap 'rm -rf "$tmp"' EXIT
-mkdir -p "$tmp/bin"
-printf '#!/bin/sh\nexit 0\n' >"$tmp/bin/brew"
+. "$here/lib/fixture.sh"
+fixture_init
 # Records installs; reports anything in $tmp/have as already installed.
 printf '#!/bin/sh\ncase "$1" in --install-extension) echo "$2" >>"%s/installed" ;; --list-extensions) cat "%s/have" 2>/dev/null ;; esac\nexit 0\n' "$tmp" "$tmp" >"$tmp/bin/code"
-chmod +x "$tmp/bin/brew" "$tmp/bin/code"
-python_bin=$(command -v python3.12 || command -v python3)
-ln -s "$python_bin" "$tmp/bin/python3"
-cat >"$tmp/bin/omp" <<'OMP'
-#!/bin/sh
-[[ $1 == --version ]] && { echo 'omp/18.12.2'; exit 0; }
-exit 0
-OMP
-chmod +x "$tmp/bin/omp"
 
 h=$(mktemp -d "$tmp/h.XXXX")
 u=$h/vs

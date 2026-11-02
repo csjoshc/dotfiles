@@ -50,15 +50,7 @@ WezTerm requests a provisional permission, so a notification can arrive quietly 
 Each notification is kept for ten minutes, then WezTerm removes it.
 `./bootstrap.sh` wires it into Claude Code through `harness/apply.py`, or add the hooks by hand.
 It adds only what is missing to `~/.claude/settings.json`, keeps your other hooks and settings, and saves the original as `settings.json.pre-bootstrap.<timestamp>` first.
-The hooks it adds are:
-
-    "hooks": {
-      "Notification": [{ "matcher": "^(permission_prompt|elicitation_dialog|elicitation_url_dialog|agent_needs_input)$", "hooks": [{ "type": "command", "command": "$HOME/.local/bin/wezterm-notify waiting" }] }],
-      "StopFailure":  [{ "hooks": [{ "type": "command", "command": "$HOME/.local/bin/wezterm-notify error" }] }],
-      "Stop":         [{ "hooks": [{ "type": "command", "command": "$HOME/.local/bin/wezterm-notify done" }] }]
-    }
-
-Write `$HOME` out as your actual home path if you add them by hand.
+The events, matcher and command per platform are in `harness/managed.json` (`claude.notify`); `python3 harness/apply.py --check claude.notify` shows whether they are in place.
 Other agents can call `wezterm-notify waiting`, `error` and `done` from their own hooks the same way; `PARITY.md` lists which agent raises which flag.
 Codex gets `done` through `~/.local/bin/wezterm-notify-codex` (linked from `wezterm/codex-notify.sh`) as the `notify` command in `~/.codex/config.toml`; Codex sends no approval or failure event, so its panes never turn orange or red.
 `notify` holds one command, so an existing client is chained after `--then` and receives the same arguments (see the script header).
