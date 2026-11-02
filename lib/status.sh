@@ -1,6 +1,7 @@
 # shellcheck shell=bash
-# Read-only drift checks for bootstrap.sh --status, plus the pins the install compares against.
-# Each *_status prints only problem lines and returns 1 on drift. Needs REPO and BASE_LINKS.
+# Pins and shared predicates (OMP_VERSION, MACOS_DEFAULTS, login_home) plus the read-only drift
+# checks for bootstrap.sh --status. Each *_status prints only problem lines and returns 1 on drift.
+# Needs REPO and BASE_LINKS, and abs_src (bootstrap.sh) and link_target_matches.
 
 # Reports each base link that is not a live link to its source, things that make WezTerm read a
 # different config, and uncommitted edits (live here through the links, absent on other machines).
