@@ -228,9 +228,12 @@ check("W5 Shift+Enter still reaches OMP as CSI-u", (function()
 end)())
 
 for _, case in ipairs({
-	{ name = "Mac", config = mac, pane_mods = "CMD", tab_mods = "CMD|SHIFT" },
-	{ name = "Windows", config = win, pane_mods = "ALT", tab_mods = "ALT|SHIFT" },
+	{ name = "Mac", triple = "aarch64-apple-darwin", pane_mods = "CMD", tab_mods = "CMD|SHIFT" },
+	{ name = "Windows", triple = "x86_64-pc-windows-msvc", pane_mods = "ALT", tab_mods = "ALT|SHIFT" },
 }) do
+	-- Reload so require("panes") is the module instance this config was built from.
+	case.config = load_as(case.triple)
+	local real_close_pane = require("panes").close_pane
 	for _, close in ipairs({
 		{ name = "pane", mods = case.pane_mods, action = wezterm.action.CloseCurrentPane({ confirm = false }) },
 		{ name = "tab", mods = case.tab_mods, action = wezterm.action.CloseCurrentTab({ confirm = false }) },
@@ -239,10 +242,10 @@ for _, case in ipairs({
 		for _, key in ipairs(case.config.keys) do
 			if key.key == "w" and key.mods == close.mods then actual = key.action end
 		end
-		-- The pane close is a callback so an agent can exit first; logic_test.lua G3/G4 check that
-		-- it still ends in CloseCurrentPane without a prompt.
-		local expected = close.name == "pane" and wezterm.to_string(actual):find("EmitEvent", 1, true) ~= nil
-			or wezterm.to_string(actual) == wezterm.to_string(close.action)
+		-- The pane close is panes.close_pane so an agent can exit first; logic_test.lua G3/G4 check
+		-- that it ends in CloseCurrentPane without a prompt. Tab closes stay a plain confirm=false.
+		local expected = close.name == "pane" and actual == real_close_pane
+			or close.name == "tab" and wezterm.to_string(actual) == wezterm.to_string(close.action)
 		check("W5 " .. case.name .. " closes the " .. close.name .. " without a prompt", expected,
 			wezterm.to_string(actual))
 	end
