@@ -34,6 +34,15 @@ WezTerm also has no drag-to-reorder for tabs; use the Move tab left/right shortc
 `bootstrap.sh` holds the build this was checked on (`WEZTERM_KNOWN_GOOD`); `--status` and an opted-in install print a `BUILD` line when the installed build differs, and `--status` exits 1.
 After an upgrade, open a new window, check the tab bar, then move the pin.
 
+## Fancy tab bar
+
+`lib/look.lua` uses the fancy bar for hover and spacing, but `lib/agent_status.lua` still draws the pill caps: without them the fancy bar renders flat squares that touch.
+`format-tab-title` Background and Foreground items are honored per tab, so the status fills work unchanged.
+The bar defaults to the system UI font and drops the Nerd Font icons; `window_frame.font` reuses the terminal font chain.
+Per-tab close buttons are off (`show_close_tab_button_in_tabs`) and `inactive_tab_edge` matches the bar so no divider lines show.
+Mac only: `front_end = "WebGpu"`, 0.95 opacity with blur, and 120 fps; Windows keeps the default renderer and an opaque window until checked there.
+Check the bar after a change by running an isolated window: `wezterm --config-file wezterm/wezterm.lua start --always-new-process`.
+
 ## Do not fight the window from Lua
 
 On Windows, `window:perform_action(SplitPane(...), pane)` can start the child before

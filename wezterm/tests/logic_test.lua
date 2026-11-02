@@ -1259,8 +1259,12 @@ txt = title_of(rendered)
 check("W7 multi-digit tab numbers reserve their full width", wezterm.column_width(txt) <= 16
 	and underlined_text(rendered) == "12" and txt:find("…", 1, true) ~= nil, txt)
 
--- ---- V: the retro bar uses terminal typography below the native window controls.
-check("V1 rounded tabs use the retro bar", config.use_fancy_tab_bar == false)
+-- ---- V: the fancy bar hosts the rounded pills, with the terminal font and fallbacks below the native window controls.
+check("V1 rounded tabs use the fancy bar", config.use_fancy_tab_bar == true)
+check("V1b the fancy bar uses the terminal font chain", config.window_frame.font == config.font)
+check("V1c tabs drop the per-tab close button", config.show_close_tab_button_in_tabs == false)
+check("V1e tab dividers blend into the bar", config.colors.tab_bar.inactive_tab_edge == config.colors.tab_bar.background)
+check("V1d the frame rate cap matches a 120Hz display", config.max_fps == 120, config.max_fps)
 check("V2 terminal and tabs use 14pt", config.font_size == 14.0, config.font_size)
 check("V3 single tabs stay visible", config.hide_tab_bar_if_only_one_tab == false)
 check("V4 tab labels have a 32-cell ceiling", config.tab_max_width == 32, config.tab_max_width)
@@ -1274,8 +1278,11 @@ if require("platform").is_mac then
 		config.window_decorations == "TITLE|RESIZE|MACOS_USE_BACKGROUND_COLOR_AS_TITLEBAR_COLOR")
 	-- Native decorations reserve their own space above the tab strip, so the old traffic-light
 	-- offsets must not leave extra space above or to the left of terminal tabs.
-	check("V9 the retro strip has no integrated-control top inset", config.window_frame.border_top_height == nil)
-	check("V9 the retro strip has no integrated-control left inset", config.window_frame.border_left_width == nil)
+	check("V9 the tab strip has no integrated-control top inset", config.window_frame.border_top_height == nil)
+	check("V9 the tab strip has no integrated-control left inset", config.window_frame.border_left_width == nil)
+	check("V8b Mac renders with WebGpu", config.front_end == "WebGpu", config.front_end)
+	check("V8c Mac is translucent over a blur", config.window_background_opacity == 0.95
+		and config.macos_window_background_blur == 20, config.window_background_opacity)
 	check("V10 Cmd-click bypasses fullscreen mouse capture", config.bypass_mouse_reporting_modifiers == "CMD")
 	-- links.lua owns the single click; a later module that replaced config.mouse_bindings would drop it.
 	local plain_click, captured, ctrl, multi = {}, {}, {}, {}
