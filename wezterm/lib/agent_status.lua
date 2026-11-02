@@ -454,6 +454,8 @@ function M.apply()
 		if wezterm.column_width(title) > title_width then
 			title = wezterm.truncate_right(title, title_width - 1) .. "…"
 		end
+		-- VS15 asks for the text glyph; the color emoji star is green and clashes with the blue pill.
+		title = title:gsub("\u{2733}", "\u{2733}\u{fe0e}")
 		local text = ": " .. flag .. title .. count
 		return {
 			"ResetAttributes",

@@ -635,11 +635,11 @@ A = mk_pane(1, {})
 git_out["/work/myrepo"] = "/work/myrepo\nmain\n"
 local lbl = label_for({ title = "\u{2733} Fix the tab titles", current_working_dir = "/work/myrepo" })
 check("T1 Claude shows the star, repo@branch, then the task summary",
-	lbl:find("\u{2733} \u{b7} myrepo@main \u{b7} Fix the tab titles", 1, true) ~= nil, lbl)
+	lbl:find("\u{2733}\u{fe0e} \u{b7} myrepo@main \u{b7} Fix the tab titles", 1, true) ~= nil, lbl)
 lbl = label_for({ title = "\u{2733} Claude Code", current_working_dir = "/work/myrepo" })
 check("T1 the default Claude title adds no summary", lbl:find("myrepo@main ", 1, true) ~= nil and not lbl:find("Claude Code", 1, true), lbl)
 lbl = label_for({ title = "\u{25d1} Cmd+E fix", current_working_dir = "/work/myrepo" })
-check("T1 a geometric state glyph still reads as Claude", lbl:find("\u{2733} \u{b7} myrepo@main \u{b7} Cmd+E fix", 1, true) ~= nil, lbl)
+check("T1 a geometric state glyph still reads as Claude", lbl:find("\u{2733}\u{fe0e} \u{b7} myrepo@main \u{b7} Cmd+E fix", 1, true) ~= nil, lbl)
 lbl = label_for({ title = "OC | Refactor panes", current_working_dir = "/work/myrepo" })
 check("T1b opencode title gives agent and summary", lbl:find("opencode \u{b7} myrepo@main \u{b7} Refactor panes", 1, true) ~= nil, lbl)
 lbl = label_for({ title = "OpenCode", current_working_dir = "/work/myrepo" })
@@ -1271,7 +1271,7 @@ check("V4 tab labels have a 32-cell ceiling", config.tab_max_width == 32, config
 check("V5 active tabs use blue with dark text", config.colors.tab_bar.active_tab.bg_color == "#89b4fa"
 	and config.colors.tab_bar.active_tab.fg_color == "#11111b")
 check("V6 inactive tabs retain readable light text", config.colors.tab_bar.inactive_tab.bg_color == "#45475a"
-	and config.colors.tab_bar.inactive_tab.fg_color == "#cdd6f4")
+	and config.colors.tab_bar.inactive_tab.fg_color == "#a6adc8")
 check("V7 the renderer owns tab numbers", config.show_tab_index_in_tab_bar == false)
 if require("platform").is_mac then
 	check("V8 Mac uses a native resizable title bar",
