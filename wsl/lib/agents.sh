@@ -2,12 +2,14 @@
 wsl_layer_failure() { echo "FAIL     $*" >&2; INCOMPLETE=1; return 1; }
 
 wsl_mcp_seed() {
-  local master=$HOME/.secrets/mcp.json template=$REPO/skills/sync/references/mcp.example.json
+  local out flag master=$HOME/.secrets/mcp.json template=$REPO/skills/sync/references/mcp.example.json
   if [[ ! -e $master && ! -L $master ]]; then
     [[ -f $template ]] || { echo 'sync: MCP master and template missing; skipped'; return 0; }
-    if ((DRY)); then echo "[dry-run] create $master (empty mcpServers, private modes)"; return 0; fi
   fi
-  python3 "$REPO/lib/mcp_seed.py" "$template" "$master" || { wsl_layer_failure 'cannot create private MCP starter'; return 1; }
+  ((DRY)) && flag=(--dry-run) || flag=()
+  out=$(python3 "$REPO/lib/mcp_seed.py" ${flag[@]+"${flag[@]}"} "$template" "$master" 2>&1) ||
+    { wsl_layer_failure "cannot create private MCP starter: $out"; return 1; }
+  [[ -z $out ]] || echo "$out"
 }
 
 wsl_agent_sync() {

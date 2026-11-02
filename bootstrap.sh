@@ -390,11 +390,11 @@ agent_sync() {
     echo "sync: no MCP master at $master or template at $template; MCP setup skipped"
     return
   fi
-  if (( DRY )) && [[ ! -e $master && ! -L $master ]]; then
-    echo "[dry-run] create $master (700 directory, 600 file) from $template"
-    return
-  fi
-  python3 "$REPO/lib/mcp_seed.py" "$template" "$master" || { INCOMPLETE=1; return; }
+  (( DRY )) && seed_flag=(--dry-run) || seed_flag=()
+  seed_out=$(python3 "$REPO/lib/mcp_seed.py" ${seed_flag[@]+"${seed_flag[@]}"} "$template" "$master" 2>&1) ||
+    { echo "WARN     sync: $seed_out" >&2; INCOMPLETE=1; return; }
+  [[ -z $seed_out ]] || echo "$seed_out"
+  if (( DRY )) && [[ ! -e $master && ! -L $master ]]; then return; fi
   # The bulk writer can overwrite scoped commands and each consumer's reviewed permission choices.
   echo "MCP bindings: reconcile native entries using docs/operations.md#secrets; no automatic rewrite"
 }
