@@ -1,5 +1,4 @@
 # One extension id per line; bootstrap.sh installs whichever are missing and never removes any.
-# The C3 extension (c3ai.c3-ai-dx-v8) is not on the Marketplace, so it stays a manual install.
 anthropic.claude-code
 bierner.markdown-mermaid
 dbaeumer.vscode-eslint

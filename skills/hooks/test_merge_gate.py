@@ -29,7 +29,7 @@ def shell(cmd: str, tool: str = "exec") -> int:
     "gh pr merge 55 --squash",
     "cd /repo && export GH_CONFIG_DIR=$HOME/x && gh pr merge 56 --squash --match-head-commit abc",
     "GH_CONFIG_DIR=~/.gh gh pr merge --auto --merge",
-    "gh -R c3-e/repo pr merge 7",
+    "gh -R example/repo pr merge 7",
     "gh pr review 57 --approve",
     "gh pr review 57 -a -b ok",
     "gh api -X PUT repos/o/r/pulls/5/merge",

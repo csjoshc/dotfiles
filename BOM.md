@@ -187,7 +187,6 @@ Apps read these at launch; press-and-hold needs a logout.
 ## VS Code
 
 - Install every id in `vscode/extensions.txt`; never remove one.
-- `c3ai.c3-ai-dx-v8` is not on the Marketplace; manual install.
 - `vscode/settings.json` and `keybindings.json` are copied into `~/Library/Application Support/Code/User/` only when missing; an existing file is the user's.
 
 ## Obsidian
