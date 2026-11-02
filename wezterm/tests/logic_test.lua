@@ -1477,7 +1477,8 @@ do
 		local ok, err, performed, slept = run_close({ "zsh" })
 		check("G3 an agent pane gets Ctrl+C, its exit command and Enter, then closes", ok and #performed == 4
 			and send_string_of[performed[2]] == "/exit"
-			and wezterm.to_string(performed[4]):find("CloseCurrentPane", 1, true) ~= nil, tostring(err))
+			and wezterm.to_string(performed[4]) == wezterm.to_string(wezterm.action.CloseCurrentPane({ confirm = false })),
+			tostring(err))
 		check("G3 the close waits only until the agent is gone", slept < 2000, tostring(slept))
 		ok, err, performed, slept = run_close({ "claude" })
 		check("G4 an agent that never exits is closed after the wait", ok and #performed == 4 and slept >= 5000,
@@ -1487,7 +1488,9 @@ do
 		local win = { performed = {} }
 		function win:perform_action(a) self.performed[#self.performed + 1] = a end
 		ok, err = pcall(close, win, p)
-		check("G4 a shell pane closes at once", ok and #win.performed == 1, tostring(err))
+		check("G4 a shell pane closes at once without a prompt", ok and #win.performed == 1
+			and wezterm.to_string(win.performed[1]) == wezterm.to_string(wezterm.action.CloseCurrentPane({ confirm = false })),
+			tostring(err))
 	end
 end
 

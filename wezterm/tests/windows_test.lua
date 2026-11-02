@@ -239,8 +239,12 @@ for _, case in ipairs({
 		for _, key in ipairs(case.config.keys) do
 			if key.key == "w" and key.mods == close.mods then actual = key.action end
 		end
-		check("W5 " .. case.name .. " closes the " .. close.name .. " without a prompt",
-			wezterm.to_string(actual) == wezterm.to_string(close.action), wezterm.to_string(actual))
+		-- The pane close is a callback so an agent can exit first; logic_test.lua G3/G4 check that
+		-- it still ends in CloseCurrentPane without a prompt.
+		local expected = close.name == "pane" and wezterm.to_string(actual):find("EmitEvent", 1, true) ~= nil
+			or wezterm.to_string(actual) == wezterm.to_string(close.action)
+		check("W5 " .. case.name .. " closes the " .. close.name .. " without a prompt", expected,
+			wezterm.to_string(actual))
 	end
 	check("W5 " .. case.name .. " retains window-close confirmation",
 		case.config.window_close_confirmation == "AlwaysPrompt")
