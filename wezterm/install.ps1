@@ -47,13 +47,22 @@ function Link-State {
 # Claude Code hooks: event -> the notify.ps1 command for it. The events, command and matcher come
 # from harness/managed.json, the same data harness/claude.py applies on macOS and WSL.
 $settingsPath = Join-Path $HOME '.claude\settings.json'
-$managed = (Get-Content -LiteralPath (Join-Path $here '..\harness\managed.json') -Raw | ConvertFrom-Json).claude
-$checkout = Split-Path -Parent $here
-$notifyBase = $managed.notify.windows.command.Replace('{checkout}', $checkout)
-$matcher = $managed.notification_matcher
+$matcher = $null
 $hookCommands = [ordered]@{}
-foreach ($entry in $managed.notify.windows.events.PSObject.Properties) {
-    $hookCommands[$entry.Name] = "$notifyBase $($entry.Value)"
+
+# Only the hook paths need harness/managed.json, so link install and -Check work without it.
+function Load-Managed {
+    try {
+        $managed = (Get-Content -LiteralPath (Join-Path $here '..\harness\managed.json') -Raw | ConvertFrom-Json).claude
+        $checkout = Split-Path -Parent $here
+        $notifyBase = $managed.notify.windows.command.Replace('{checkout}', $checkout)
+        $script:matcher = $managed.notification_matcher
+        foreach ($entry in $managed.notify.windows.events.PSObject.Properties) {
+            $script:hookCommands[$entry.Name] = "$notifyBase $($entry.Value)"
+        }
+    } catch {
+        throw "cannot read harness/managed.json: $($_.Exception.Message)"
+    }
 }
 
 # Notification hooks only count inside the matcher group, so idle prompts never flag a pane.
@@ -105,6 +114,7 @@ if ($Check) {
     if (Test-Path -LiteralPath $shadow) { Say "SHADOW   $shadow exists; WezTerm loads it instead of the linked config"; $problems++ }
     if (Test-Path -LiteralPath (Join-Path $target 'local.lua')) { Say "ok       local.lua present" } else { Say "note     no local.lua (optional)" }
     if (Test-Path -LiteralPath $settingsPath) {
+        Load-Managed
         $settings = Get-Content -LiteralPath $settingsPath -Raw | ConvertFrom-Json
         foreach ($event in $hookCommands.Keys) {
             if (Has-Hook $settings $event $hookCommands[$event]) { Say "ok       Claude Code $event hook runs notify.ps1" }
@@ -119,6 +129,7 @@ if ($AgentHooks) {
         Say "skip     $settingsPath does not exist yet; start Claude Code once, then run this again"
         exit 0
     }
+    Load-Managed
     # ConvertFrom-Json throws on invalid JSON, and $ErrorActionPreference stops us before any write.
     $settings = Get-Content -LiteralPath $settingsPath -Raw | ConvertFrom-Json
     $changed = $false
