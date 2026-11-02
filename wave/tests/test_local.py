@@ -115,6 +115,7 @@ class InstallerTests(unittest.TestCase):
                                 capture_output=True, text=True, timeout=10)
         self.assertEqual((result.returncode, result.stdout.split()[0]), (0, "skip"))
 
+    @unittest.skipUnless(sys.platform in ("linux", "darwin"), "bash on Windows is the WSL launcher")
     def test_unknown_flag_is_rejected(self):
         result = subprocess.run(["bash", str(ROOT / "wave/install.sh"), "--bogus"],
                                 capture_output=True, text=True, timeout=10)
