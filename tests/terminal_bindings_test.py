@@ -53,7 +53,7 @@ class WezTermExportTests(unittest.TestCase):
         self.assertEqual(mac["pane.split_right"]["chord"], "⌘D")
         self.assertEqual(win["pane.split_right"]["chord"], "Alt+D")
         self.assertEqual(win["pane.previous"]["key"], "phys:LeftBracket")
-        self.assertEqual(win["pane.close"]["description"], "Close pane immediately")
+        self.assertEqual(win["pane.close"]["description"], "Close pane; an agent exits first")
         self.assertEqual(win["editing.word_back"]["status"], "shell-configured")
         self.assertEqual(win["tab.rename"]["chord"], "Alt+Shift+L")
         self.assertEqual(win["tab.new"]["chord"], "Alt+T")
@@ -89,7 +89,7 @@ class MatrixTests(unittest.TestCase):
         self.assertEqual(set(rows["pane.close"]["targets"]), set(self.matrix.TARGETS))
         self.assertEqual(rows["pane.pick"]["targets"]["iterm2-mac"]["status"], "unsupported")
         self.assertIn("asks first", rows["pane.close"]["targets"]["iterm2-mac"]["description"])
-        self.assertIn("immediately", rows["pane.close"]["targets"]["wezterm-windows"]["description"])
+        self.assertIn("agent exits first", rows["pane.close"]["targets"]["wezterm-windows"]["description"])
         wt = rows["pane.split_right"]["targets"]["windows-terminal"]
         self.assertEqual(wt["chord"], "alt+shift+plus")
         self.assertEqual(wt["status"], "default-reference")

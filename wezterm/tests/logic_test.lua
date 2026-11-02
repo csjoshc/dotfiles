@@ -1445,6 +1445,52 @@ do
 	end
 end
 
+-- ---- G1..G4: closing an agent pane asks the agent to exit first; other panes close at once
+do
+	local panes = require("panes")
+	check("G1 claude, codex and npm codex are agents",
+		panes.agent_exit_command({ "claude", "--resume" }) == "/exit"
+		and panes.agent_exit_command({ "/opt/homebrew/bin/codex" }) == "/quit"
+		and panes.agent_exit_command({ "node", "/usr/lib/node_modules/@openai/codex/bin/codex.js" }) == "/quit"
+		and panes.agent_exit_command("claude --append-system-prompt be terse") == "/exit")
+	check("G2 shells and other programs are not agents",
+		panes.agent_exit_command({ "zsh" }) == nil and panes.agent_exit_command(nil) == nil
+		and panes.agent_exit_command({ "vim", "claude" }) == nil)
+	local close = key_action("w", platform.mods.CMD)
+	check("G3 the close shortcut is a callback", close ~= nil)
+	if close then
+		local function run_close(argv_after)
+			local argv = { "claude" }
+			local p = mk_pane(7, {})
+			function p:get_foreground_process_info() return { argv = argv } end
+			local win = { performed = {} }
+			function win:perform_action(a) self.performed[#self.performed + 1] = a end
+			local sleep, slept = wezterm.sleep_ms, 0
+			wezterm.sleep_ms = function(ms)
+				slept = slept + ms
+				if slept >= 1000 then argv = argv_after end
+			end
+			local ok, err = pcall(close, win, p)
+			wezterm.sleep_ms = sleep
+			return ok, err, win.performed, slept
+		end
+		local ok, err, performed, slept = run_close({ "zsh" })
+		check("G3 an agent pane gets Ctrl+C, its exit command and Enter, then closes", ok and #performed == 4
+			and send_string_of[performed[2]] == "/exit"
+			and wezterm.to_string(performed[4]):find("CloseCurrentPane", 1, true) ~= nil, tostring(err))
+		check("G3 the close waits only until the agent is gone", slept < 2000, tostring(slept))
+		ok, err, performed, slept = run_close({ "claude" })
+		check("G4 an agent that never exits is closed after the wait", ok and #performed == 4 and slept >= 5000,
+			tostring(err) .. " " .. tostring(slept))
+		local p = mk_pane(8, {})
+		function p:get_foreground_process_info() return { argv = { "zsh" } } end
+		local win = { performed = {} }
+		function win:perform_action(a) self.performed[#self.performed + 1] = a end
+		ok, err = pcall(close, win, p)
+		check("G4 a shell pane closes at once", ok and #win.performed == 1, tostring(err))
+	end
+end
+
 io.stderr:write(string.format("LOGIC TEST: %d passed, %d failed\n", passed, #failures))
 for _, f in ipairs(failures) do io.stderr:write("  FAIL " .. f .. "\n") end
 return wezterm.config_builder()

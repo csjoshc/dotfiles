@@ -154,9 +154,9 @@ Configuration inspection only; no live GUI behavior verified.
 | `pane.clone_right` | WezTerm (Windows) | Split side by side, same program in a new git worktree |
 | `pane.clone_right` | Windows Terminal | No verified mapping in the versioned Windows Terminal reference; this is not a claim of unsupported functionality. |
 | `pane.close` | iTerm2 (Mac) | Close pane (asks first) |
-| `pane.close` | WezTerm (Mac) | Close pane immediately |
+| `pane.close` | WezTerm (Mac) | Close pane; an agent exits first |
 | `pane.close` | Warp (Mac) | Close pane |
-| `pane.close` | WezTerm (Windows) | Close pane immediately |
+| `pane.close` | WezTerm (Windows) | Close pane; an agent exits first |
 | `pane.close` | Windows Terminal | Close pane; live close/confirmation behavior has not been verified. |
 | `pane.fan_out` | iTerm2 (Mac) | Fan out into an even grid Requires: iTerm2 Python runtime and bootstrap daemon. |
 | `pane.fan_out` | WezTerm (Mac) | Fan out into an even grid |
