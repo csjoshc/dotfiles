@@ -20,6 +20,7 @@ STATUSES = {"configured", "default-unverified", "default-reference", "unbound", 
 GAPS = ROOT / "tools/terminal-binding-gaps.json"
 WINDOWS = ROOT / "tools/windows-terminal-reference.json"
 WAVE = ROOT / "tools/wave-windows-reference.json"
+WAVE_MAC = ROOT / "tools/wave-mac-reference.json"
 
 
 def validate_records(records):
@@ -114,13 +115,6 @@ def wezterm_records(executable=None):
     return json.loads(payloads[0])
 
 
-def wave_mac_records(records):
-    """Wave maps its Cmd modifier to Alt on Windows and Command on macOS; Ctrl chords are shared."""
-    def mac(text):
-        return re.sub(r"\bAlt\b", "Cmd", text)
-    return [{**row, "chord": mac(row["chord"]), "description": mac(row["description"])} for row in records]
-
-
 def build_matrix(executable=None):
     targets = {"iterm2-mac": iterm_records(), "warp-mac": warp_records(), **wezterm_records(executable)}
     for records in targets.values():
@@ -132,7 +126,8 @@ def build_matrix(executable=None):
     targets["windows-terminal"] = reference["records"]
     wave = json.loads(WAVE.read_text(encoding="utf-8"))
     targets["wave-windows"] = wave["records"]
-    targets["wave-mac"] = wave_mac_records(wave["records"])
+    wave_mac = json.loads(WAVE_MAC.read_text(encoding="utf-8"))
+    targets["wave-mac"] = wave_mac["records"]
     gaps = json.loads(GAPS.read_text(encoding="utf-8"))
     all_ids = validate_targets(targets, gaps)
     indexed = {target: {r["id"]: r for r in rows} for target, rows in targets.items()}
@@ -144,7 +139,8 @@ def build_matrix(executable=None):
         rows.append({"id": behavior, "targets": cells})
     # Hash normalized text so CRLF checkouts do not create platform-dependent artifacts.
     definitions = ("iterm2/lib/iterm_profile.py", "warp/lib/warp_config.py", "wezterm/lib/shortcuts.lua",
-                   "wezterm/lib/platform.lua", "wezterm/export_bindings.lua", "tools/wave-windows-reference.json")
+                   "wezterm/lib/platform.lua", "wezterm/export_bindings.lua", "tools/wave-windows-reference.json",
+                   "tools/wave-mac-reference.json")
     fingerprints = {path: hashlib.sha256((ROOT / path).read_text(encoding="utf-8").encode("utf-8")).hexdigest()
                     for path in definitions}
     return {
@@ -159,7 +155,7 @@ def build_matrix(executable=None):
             "wezterm-windows": {"path": "wezterm/lib/shortcuts.lua", "platform": "x86_64-pc-windows-msvc"},
             "windows-terminal": {k: v for k, v in reference.items() if k != "records"},
             "wave-windows": {k: v for k, v in wave.items() if k != "records"},
-            "wave-mac": {k: v for k, v in wave.items() if k != "records"},
+            "wave-mac": {k: v for k, v in wave_mac.items() if k != "records"},
         },
         "behaviors": rows,
     }
@@ -192,7 +188,7 @@ def render_markdown(data):
               "- Warp: [native definitions](../warp/lib/warp_config.py), written into `~/.warp/keybindings.yaml` by `warp/install.sh`. Warp defaults were read from Warp's open-source client, not from the installed app.",
               "- WezTerm: [native definitions](../wezterm/lib/shortcuts.lua), evaluated for both platforms with custom callbacks replaced by no-ops during inspection. The native suites test callback behavior separately.",
               f"- Windows Terminal {data['sources']['windows-terminal']['version']}: [upstream defaults]({data['sources']['windows-terminal']['source']}). The JSON reference retains the source digest. User overrides are not inspected.",
-              f"- Wave {data['sources']['wave-windows']['version']}: [release key definitions]({data['sources']['wave-windows']['source']}). Cmd maps to Alt on Windows and stays Command on Mac; the Mac column applies that mapping to the same source records. Inherited defaults are source evidence, awaiting manual acceptance; adapter commands do not establish shortcut parity.",
+              f"- Wave {data['sources']['wave-windows']['version']}: [release key definitions]({data['sources']['wave-windows']['source']}). The Windows column is source evidence only. The Mac column was verified key by key in a live macOS session and records that evidence; Cmd maps to Alt on Windows. Inherited defaults are source evidence, awaiting manual acceptance; adapter commands do not establish shortcut parity.",
               "- Gap reasons: [coverage exceptions](../tools/terminal-binding-gaps.json). New behaviors require a record or explicit gap in every target.",
               "- Machine-readable records: [terminal-bindings.json](terminal-bindings.json). Stable behavior IDs can select records for tests and lookups; expected behavior still needs independent assertions.",
               "", "Regenerate: `python tools/terminal_bindings.py`. Check without writing: `python tools/terminal_bindings.py --check`.",

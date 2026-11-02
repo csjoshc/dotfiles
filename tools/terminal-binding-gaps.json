@@ -281,31 +281,11 @@
   "wave-mac": {
     "agent.jump": {
       "status": "unsupported",
-      "description": "Cmd+Shift+A toggles Wave AI; no supported status-ordered agent jump. Upstream badge clear-on-focus awaits native acceptance."
-    },
-    "clipboard.copy_paste": {
-      "status": "unverified",
-      "description": "No verified Wave v0.14.5 mapping for this behavior; native acceptance is pending."
+      "description": "No status-ordered jump. Cmd+Shift+A opens the Wave AI panel, which asks for telemetry, so the iTerm/WezTerm chord is a hazard here."
     },
     "editing.delete_line_start": {
-      "status": "unverified",
-      "description": "No verified Wave v0.14.5 mapping for this behavior; native acceptance is pending."
-    },
-    "editing.delete_word": {
-      "status": "unverified",
-      "description": "term:macoptionismeta is configured so Option+Backspace sends ESC DEL (zsh backward-kill-word); native acceptance is pending."
-    },
-    "editing.newline": {
-      "status": "unverified",
-      "description": "term:shiftenternewline is configured; whether full-screen agents receive the newline is pending native acceptance."
-    },
-    "editing.word_back": {
-      "status": "unverified",
-      "description": "Verified live: wave/local.zsh binds Option+Left (CSI 1;3D) to backward-word. Cmd+arrow and Cmd+Backspace line editing remain unverified."
-    },
-    "editing.word_forward": {
-      "status": "unverified",
-      "description": "Verified live: wave/local.zsh binds Option+Right (CSI 1;3C) to forward-word."
+      "status": "unsupported",
+      "description": "Cmd+Backspace delivers DEL (0x7f), identical to Backspace, so no shell binding can tell them apart. Use Ctrl+U."
     },
     "font.disable_ctrl_equals": {
       "status": "not-applicable",
@@ -323,97 +303,85 @@
       "status": "not-applicable",
       "description": "WezTerm-specific native default override; not a Wave setting."
     },
-    "font.size": {
-      "status": "unverified",
-      "description": "No verified Wave v0.14.5 mapping for this behavior; native acceptance is pending."
-    },
     "help.command_palette": {
-      "status": "unverified",
-      "description": "No verified Wave v0.14.5 mapping for this behavior; native acceptance is pending."
+      "status": "unsupported",
+      "description": "No command palette in Wave 0.14.5; Ctrl+Shift+X opens the block launcher."
     },
     "help.shortcuts": {
       "status": "unsupported",
-      "description": "No adapter shortcut-help chord; use the generated reference and Wave menus."
+      "description": "No in-app shortcut help chord; use the generated reference."
     },
     "pane.clone_down": {
       "status": "unsupported",
-      "description": "Adapter clone is an explicit command, not a terminal shortcut; wsh run focuses a new block without directional placement."
+      "description": "Refused before allocation: wsh run copies the source identity environment. No keyboard clone."
     },
     "pane.clone_right": {
       "status": "unsupported",
-      "description": "Adapter clone is an explicit command, not a terminal shortcut; wsh run focuses a new block without directional placement."
+      "description": "Refused before allocation: wsh run copies the source identity environment. No keyboard clone."
     },
     "pane.fan_out": {
       "status": "unsupported",
-      "description": "Adapter fan-out creates multiple native blocks, not an equivalent grid or a terminal shortcut."
+      "description": "Refused before allocation for the same inherited-identity reason; Cmd+Shift+G is not bound."
     },
     "pane.next": {
-      "status": "unverified",
-      "description": "No verified Wave v0.14.5 mapping for this behavior; native acceptance is pending."
+      "status": "unsupported",
+      "description": "Cmd+] and Cmd+[ switch tabs. There is no pane cycle; Ctrl+Shift+1..9 jumps to block N and Ctrl+Shift+arrows move by direction."
     },
     "pane.pick": {
       "status": "unsupported",
-      "description": "No supported adapter letter picker; upstream numbered block navigation is not equivalent."
+      "description": "No letter-pick chord; Ctrl+Shift+1..9 selects a block by number."
     },
     "pane.previous": {
-      "status": "unverified",
-      "description": "No verified Wave v0.14.5 mapping for this behavior; native acceptance is pending."
+      "status": "unsupported",
+      "description": "Cmd+[ switches tabs. There is no pane cycle; use Ctrl+Shift+1..9 or the directional focus chords."
     },
     "pane.resize_down": {
-      "status": "unverified",
-      "description": "No verified Wave v0.14.5 mapping for this behavior; native acceptance is pending."
+      "status": "unsupported",
+      "description": "No resize chord; Ctrl+Cmd+arrows left the layout unchanged."
     },
     "pane.resize_left": {
-      "status": "unverified",
-      "description": "No verified Wave v0.14.5 mapping for this behavior; native acceptance is pending."
+      "status": "unsupported",
+      "description": "No resize chord; Ctrl+Cmd+arrows left the layout unchanged."
     },
     "pane.resize_right": {
-      "status": "unverified",
-      "description": "No verified Wave v0.14.5 mapping for this behavior; native acceptance is pending."
+      "status": "unsupported",
+      "description": "No resize chord; Ctrl+Cmd+arrows left the layout unchanged."
     },
     "pane.resize_up": {
-      "status": "unverified",
-      "description": "No verified Wave v0.14.5 mapping for this behavior; native acceptance is pending."
+      "status": "unsupported",
+      "description": "No resize chord; Ctrl+Cmd+arrows left the layout unchanged."
     },
     "pane.swap": {
       "status": "unsupported",
-      "description": "No supported adapter operation to swap blocks by letter."
+      "description": "No swap chord; blocks move by drag only."
     },
     "pane.to_tab": {
-      "status": "unverified",
-      "description": "No verified Wave v0.14.5 mapping for this behavior; native acceptance is pending."
+      "status": "unsupported",
+      "description": "Cmd+Shift+B does nothing; blocks move between tabs by drag only."
     },
     "pane.to_window": {
-      "status": "unverified",
-      "description": "No verified Wave v0.14.5 mapping for this behavior; native acceptance is pending."
+      "status": "unsupported",
+      "description": "Cmd+Shift+N opens an empty window; it does not move the pane."
     },
     "scrollback.save_handoff": {
-      "status": "unverified",
-      "description": "Adapter export command saves retained scrollback to .handoff/ and copies the raw absolute Linux path; no shortcut while an agent occupies its block, manual clipboard acceptance pending."
+      "status": "unsupported",
+      "description": "No chord; run wave export in a registered shell instead."
     },
     "selection.copy_mode": {
-      "status": "unverified",
-      "description": "No verified Wave v0.14.5 mapping for this behavior; native acceptance is pending."
+      "status": "unsupported",
+      "description": "No keyboard selection mode; select with the mouse or Cmd+A and copy."
     },
     "selection.quick_select": {
-      "status": "unverified",
-      "description": "No verified Wave v0.14.5 mapping for this behavior; native acceptance is pending."
+      "status": "unsupported",
+      "description": "No quick-select; use Cmd+F search."
     },
     "tab.move_left": {
-      "status": "unverified",
-      "description": "No verified Wave v0.14.5 mapping for this behavior; native acceptance is pending."
+      "status": "unsupported",
+      "description": "Cmd+Shift+Left does nothing; tabs reorder by drag only."
     },
     "tab.move_right": {
-      "status": "unverified",
-      "description": "No verified Wave v0.14.5 mapping for this behavior; native acceptance is pending."
-    },
-    "window.fullscreen": {
-      "status": "unverified",
-      "description": "No verified Wave v0.14.5 mapping for this behavior; native acceptance is pending."
-    },
-    "window.new": {
-      "status": "unverified",
-      "description": "No verified Wave v0.14.5 mapping for this behavior; native acceptance is pending."
+      "status": "unsupported",
+      "description": "Cmd+Shift+Right does nothing; tabs reorder by drag only."
     }
   }
 }

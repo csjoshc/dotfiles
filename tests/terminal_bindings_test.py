@@ -113,13 +113,20 @@ class MatrixTests(unittest.TestCase):
         self.assertEqual(data['sources']['wave-windows']['version'], 'v0.14.5')
         self.assertIn('tools/wave-windows-reference.json', data['definition_sha256'])
 
-    def test_wave_mac_maps_cmd_modifier_and_keeps_ctrl_chords(self):
+    def test_wave_mac_records_are_live_verified_and_gaps_are_explicit(self):
         data = self.matrix.build_matrix()
         rows = {row['id']: row['targets']['wave-mac'] for row in data['behaviors']}
-        self.assertEqual(rows['pane.split_right']['chord'], 'Cmd+D')
+        self.assertEqual((rows['pane.split_right']['chord'], rows['pane.split_right']['status']), ('Cmd+D', 'default-reference'))
         self.assertEqual(rows['pane.broadcast']['chord'], 'Ctrl+Shift+I')
+        self.assertEqual(rows['editing.word_back']['status'], 'shell-configured')
+        self.assertEqual(rows['editing.newline']['status'], 'configured')
+        self.assertEqual(rows['window.fullscreen']['chord'], 'Ctrl+Cmd+F')
+        self.assertTrue(all(r['description'].startswith('Verified live') for r in rows.values()
+                            if r['status'] in {'default-reference', 'configured', 'shell-configured'}))
         self.assertIn('Cmd+Shift+A', rows['agent.jump']['description'])
-        self.assertIn('wave/local.zsh', rows['editing.word_back']['description'])
+        self.assertIn('DEL', rows['editing.delete_line_start']['description'])
+        self.assertEqual(rows['pane.resize_left']['status'], 'unsupported')
+        self.assertIn('tools/wave-mac-reference.json', data['definition_sha256'])
 
     def test_generated_artifacts_are_current_and_stale_output_is_rejected(self):
         result = subprocess.run([sys.executable, "-B", str(ROOT / "tools/terminal_bindings.py"), "--check"],

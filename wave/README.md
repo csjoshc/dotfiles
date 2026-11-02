@@ -29,17 +29,24 @@ Process identity uses `ps`, `lsof` and `KERN_PROCARGS2` where Windows uses `/pro
 The shared `wezterm-notify` hook target routes a registered Wave shell to `wave/cli.py status`, so existing Claude, Codex and OMP hooks need no extra link; a Wave shell inside tmux keeps the tmux handling.
 `wave/tests/run.sh` runs the ownership, hook and config tests on macOS against a real PTY and fake `wsh`.
 
-Verified in a live Wave 0.14.5 session on macOS (screenshots and process inspection, not automated acceptance):
-- a local block's `WAVETERM_CONN` is empty and its version is `0.14.5`, so the owner connection is the normalized name `local`;
-- the registered owner passes the live `wsh blocks list` and metadata checks;
-- `wave status` shows an amber question, red warning or green check badge on the targeted block, rolled up to the tab header, and `clear` removes it;
-- a badge set on the focused block is cleared by Wave, so target a background block with `--block`;
-- a lower-priority state does not replace a higher one, so `clear` before moving from waiting to error or done;
-- Cmd+D splits the block, and `wave shell` creates a block whose shell has the source OS cwd;
-- `wave clone` is refused; `wave export` writes a private file and the clipboard holds exactly its raw path;
-- Option+Left/Right word motion works through the hook binding, and the launcher puts `WAVETERM_NOPING=1` in the Wave process.
+Verified key by key in a live Wave 0.14.5 session on macOS (System Events keystrokes, `wsh` state snapshots, a raw byte probe and screenshots; not an automated suite).
+`tools/wave-mac-reference.json` holds one record per behavior, and `docs/terminal-bindings.md` shows them next to iTerm2 and WezTerm.
+Wave 0.14.5 has no key remapping, so every difference below is a gap or a shell-side bridge, not something to configure.
 
-Still manual: Cmd+Backspace and Opt+Backspace, Shift+Enter and multiline paste in a full-screen agent, the remaining Cmd chords in the Mac bindings column, and the hook-driven Claude/Codex/OMP notifications.
+Works, with Wave's own chord:
+- Tabs: Cmd+T, Cmd+1..3, Cmd+[ and Cmd+] (and the Shift aliases), F2 rename, Cmd+Shift+W close.
+- Panes: Cmd+D and Cmd+Shift+D split; Ctrl+Shift+S then an arrow splits in that direction with checked placement; Ctrl+Shift+arrows and H/J/K/L move focus; Ctrl+Shift+1..9 jumps to a block; Cmd+M magnifies; Cmd+W closes; Cmd+N makes a terminal block; Ctrl+Shift+I broadcasts typed input to every terminal block.
+- Terminal: Cmd+K clears, Cmd+F searches, Cmd+C and Cmd+V copy and paste (multi-line paste stays unsubmitted in Claude Code), Cmd+= Cmd+- Cmd+0 change font size, Cmd+Left and Cmd+Right send Ctrl-A and Ctrl-E, Ctrl+Cmd+F toggles full screen, Cmd+Shift+N opens a new window.
+- Editing: Shift+Enter inserts a newline in Claude Code and OMP, Opt+Backspace deletes a word, and Opt+Left and Opt+Right move by word through `wave/local.zsh`.
+- Triggers: `wave status` and the shared `wezterm-notify` hook path draw amber, red and green badges on the registered block and its tab; a block's own focus clears its badge, and a lower-priority state needs a `clear` first.
+
+Gaps (no equivalent, checked as no-ops or absent from the release source):
+- Cmd+Shift+A opens the Wave AI panel, so there is no agent-jump chord and the iTerm/WezTerm muscle memory is a hazard.
+- Cmd+Backspace delivers plain DEL, so line-start delete cannot be bridged; use Ctrl+U.
+- No pane next/previous cycle, pane resize, swap, pick, move to tab or window, tab reordering, command palette, shortcut help, keyboard selection or quick select.
+- Clone and fan-out are refused; Cmd+Return forwards CR instead of toggling full screen.
+
+Still manual: Cmd+4 to 9 and Ctrl+Shift+3 to 9 (only 1 to 3 and 1 to 2 were exercised), Ctrl+Left and similar chords that macOS Spaces intercepts, and image or path click behavior.
 
 ## Windows
 

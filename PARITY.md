@@ -33,7 +33,9 @@ A change to one column is not done until the other columns are updated or a gap 
 Wave is an opt-in native frontend alongside the existing terminals: a WSL connection on Windows, the local shell on Mac.
 The generated shortcut reference includes `wave-windows` and `wave-mac` from pinned v0.14.5 source; no Wave GUI behavior has been accepted automatically.
 The table below applies to both platforms except where a row says otherwise.
-Mac differs only in chords (Cmd for Alt), local-shell startup through `zsh/zshrc`, and Option-as-Meta word editing.
+The Mac column is verified live key by key (`tools/wave-mac-reference.json`); the Windows column is release-source evidence only.
+Mac differs in chords (Cmd for Alt), local-shell startup through `zsh/zshrc`, and the shell-side Option+arrow bridge.
+Mac-only gaps: Cmd+Shift+A opens Wave AI instead of jumping to an agent, and Cmd+Backspace delivers plain DEL.
 Installation, commands, rollback and the manual checklist live in `wave/README.md`.
 
 | Behavior | Wave 0.14.5 trial | Evidence or gap |
