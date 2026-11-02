@@ -51,6 +51,26 @@
         }
       ],
       "verification": "Release source inspection only; installed v0.14.5, no foreground acceptance."
+    },
+    "wave-mac": {
+      "version": "v0.14.5",
+      "source": "https://github.com/wavetermdev/waveterm/blob/v0.14.5/frontend/app/store/keymodel.ts",
+      "source_commit": "97e5600",
+      "source_files": [
+        {
+          "path": "frontend/app/store/keymodel.ts",
+          "sha256": "736245f96d916ead0d6fb8fe26d42e93e253384c148afceefd7d7d9709a66fff"
+        },
+        {
+          "path": "frontend/util/keyutil.ts",
+          "sha256": "e4b9a6af4f0c4bea2a0a060ba45bafd205a381e27fb5194be35704f69a7cf3bc"
+        },
+        {
+          "path": "frontend/app/view/term/term-model.ts",
+          "sha256": "edf9f7204a5e568e9f76a6d926e2ecabeba0e1e3eb184718715692b034f0325f"
+        }
+      ],
+      "verification": "Release source inspection only; installed v0.14.5, no foreground acceptance."
     }
   },
   "behaviors": [
@@ -125,6 +145,12 @@
           "chord": "",
           "status": "unsupported",
           "description": "Alt+Shift+A toggles Wave AI; no supported status-ordered agent jump. Upstream badge clear-on-focus awaits native acceptance."
+        },
+        "wave-mac": {
+          "id": "agent.jump",
+          "chord": "",
+          "status": "unsupported",
+          "description": "Cmd+Shift+A toggles Wave AI; no supported status-ordered agent jump. Upstream badge clear-on-focus awaits native acceptance."
         }
       }
     },
@@ -200,6 +226,12 @@
           "chord": "",
           "status": "unverified",
           "description": "No verified Wave v0.14.5 mapping for this behavior; native acceptance is pending."
+        },
+        "wave-mac": {
+          "id": "clipboard.copy_paste",
+          "chord": "",
+          "status": "unverified",
+          "description": "No verified Wave v0.14.5 mapping for this behavior; native acceptance is pending."
         }
       }
     },
@@ -265,6 +297,12 @@
           "description": "No verified mapping in the versioned Windows Terminal reference; this is not a claim of unsupported functionality."
         },
         "wave-windows": {
+          "id": "editing.delete_line_start",
+          "chord": "",
+          "status": "unverified",
+          "description": "No verified Wave v0.14.5 mapping for this behavior; native acceptance is pending."
+        },
+        "wave-mac": {
           "id": "editing.delete_line_start",
           "chord": "",
           "status": "unverified",
@@ -338,6 +376,12 @@
           "chord": "",
           "status": "unverified",
           "description": "No verified Wave v0.14.5 mapping for this behavior; native acceptance is pending."
+        },
+        "wave-mac": {
+          "id": "editing.delete_word",
+          "chord": "",
+          "status": "unverified",
+          "description": "term:macoptionismeta is configured so Option+Backspace sends ESC DEL (zsh backward-kill-word); native acceptance is pending."
         }
       }
     },
@@ -410,6 +454,12 @@
           "chord": "",
           "status": "unverified",
           "description": "No verified Wave v0.14.5 mapping for this behavior; native acceptance is pending."
+        },
+        "wave-mac": {
+          "id": "editing.newline",
+          "chord": "",
+          "status": "unverified",
+          "description": "term:shiftenternewline is configured; whether full-screen agents receive the newline is pending native acceptance."
         }
       }
     },
@@ -478,6 +528,12 @@
           "chord": "",
           "status": "unverified",
           "description": "No verified Wave v0.14.5 mapping for this behavior; native acceptance is pending."
+        },
+        "wave-mac": {
+          "id": "editing.word_back",
+          "chord": "",
+          "status": "unverified",
+          "description": "Verified live: wave/local.zsh binds Option+Left (CSI 1;3D) to backward-word. Cmd+arrow and Cmd+Backspace line editing remain unverified."
         }
       }
     },
@@ -546,6 +602,12 @@
           "chord": "",
           "status": "unverified",
           "description": "No verified Wave v0.14.5 mapping for this behavior; native acceptance is pending."
+        },
+        "wave-mac": {
+          "id": "editing.word_forward",
+          "chord": "",
+          "status": "unverified",
+          "description": "Verified live: wave/local.zsh binds Option+Right (CSI 1;3C) to forward-word."
         }
       }
     },
@@ -593,6 +655,12 @@
           "description": "WezTerm Windows-only override that preserves Ctrl input for WSL zsh."
         },
         "wave-windows": {
+          "id": "font.disable_ctrl_equals",
+          "chord": "",
+          "status": "not-applicable",
+          "description": "WezTerm-specific native default override; not a Wave setting."
+        },
+        "wave-mac": {
           "id": "font.disable_ctrl_equals",
           "chord": "",
           "status": "not-applicable",
@@ -648,6 +716,12 @@
           "chord": "",
           "status": "not-applicable",
           "description": "WezTerm-specific native default override; not a Wave setting."
+        },
+        "wave-mac": {
+          "id": "font.disable_ctrl_minus",
+          "chord": "",
+          "status": "not-applicable",
+          "description": "WezTerm-specific native default override; not a Wave setting."
         }
       }
     },
@@ -699,6 +773,12 @@
           "chord": "",
           "status": "not-applicable",
           "description": "WezTerm-specific native default override; not a Wave setting."
+        },
+        "wave-mac": {
+          "id": "font.disable_ctrl_plus",
+          "chord": "",
+          "status": "not-applicable",
+          "description": "WezTerm-specific native default override; not a Wave setting."
         }
       }
     },
@@ -746,6 +826,12 @@
           "description": "WezTerm Windows-only override that preserves Ctrl input for WSL zsh."
         },
         "wave-windows": {
+          "id": "font.disable_ctrl_zero",
+          "chord": "",
+          "status": "not-applicable",
+          "description": "WezTerm-specific native default override; not a Wave setting."
+        },
+        "wave-mac": {
           "id": "font.disable_ctrl_zero",
           "chord": "",
           "status": "not-applicable",
@@ -834,6 +920,12 @@
           "chord": "",
           "status": "unverified",
           "description": "No verified Wave v0.14.5 mapping for this behavior; native acceptance is pending."
+        },
+        "wave-mac": {
+          "id": "font.size",
+          "chord": "",
+          "status": "unverified",
+          "description": "No verified Wave v0.14.5 mapping for this behavior; native acceptance is pending."
         }
       }
     },
@@ -888,6 +980,12 @@
           "requires": []
         },
         "wave-windows": {
+          "id": "help.command_palette",
+          "chord": "",
+          "status": "unverified",
+          "description": "No verified Wave v0.14.5 mapping for this behavior; native acceptance is pending."
+        },
+        "wave-mac": {
           "id": "help.command_palette",
           "chord": "",
           "status": "unverified",
@@ -959,6 +1057,12 @@
           "description": "No verified mapping in the versioned Windows Terminal reference; this is not a claim of unsupported functionality."
         },
         "wave-windows": {
+          "id": "help.shortcuts",
+          "chord": "",
+          "status": "unsupported",
+          "description": "No adapter shortcut-help chord; use the generated reference and Wave menus."
+        },
+        "wave-mac": {
           "id": "help.shortcuts",
           "chord": "",
           "status": "unsupported",
@@ -1041,6 +1145,13 @@
           "status": "default-reference",
           "description": "Toggle Wave multi-input for basic terminal blocks; requires multiple terminals.",
           "requires": []
+        },
+        "wave-mac": {
+          "id": "pane.broadcast",
+          "chord": "Ctrl+Shift+I",
+          "status": "default-reference",
+          "description": "Toggle Wave multi-input for basic terminal blocks; requires multiple terminals.",
+          "requires": []
         }
       }
     },
@@ -1111,6 +1222,12 @@
           "chord": "",
           "status": "unsupported",
           "description": "Adapter clone is an explicit command, not a terminal shortcut; wsh run focuses a new block without directional placement."
+        },
+        "wave-mac": {
+          "id": "pane.clone_down",
+          "chord": "",
+          "status": "unsupported",
+          "description": "Adapter clone is an explicit command, not a terminal shortcut; wsh run focuses a new block without directional placement."
         }
       }
     },
@@ -1177,6 +1294,12 @@
           "description": "No verified mapping in the versioned Windows Terminal reference; this is not a claim of unsupported functionality."
         },
         "wave-windows": {
+          "id": "pane.clone_right",
+          "chord": "",
+          "status": "unsupported",
+          "description": "Adapter clone is an explicit command, not a terminal shortcut; wsh run focuses a new block without directional placement."
+        },
+        "wave-mac": {
           "id": "pane.clone_right",
           "chord": "",
           "status": "unsupported",
@@ -1254,6 +1377,13 @@
           "status": "default-reference",
           "description": "Close the focused block using Wave genericClose.",
           "requires": []
+        },
+        "wave-mac": {
+          "id": "pane.close",
+          "chord": "Cmd+W",
+          "status": "default-reference",
+          "description": "Close the focused block using Wave genericClose.",
+          "requires": []
         }
       }
     },
@@ -1320,6 +1450,12 @@
           "description": "No verified mapping in the versioned Windows Terminal reference; this is not a claim of unsupported functionality."
         },
         "wave-windows": {
+          "id": "pane.fan_out",
+          "chord": "",
+          "status": "unsupported",
+          "description": "Adapter fan-out creates multiple native blocks, not an equivalent grid or a terminal shortcut."
+        },
+        "wave-mac": {
           "id": "pane.fan_out",
           "chord": "",
           "status": "unsupported",
@@ -1399,6 +1535,13 @@
           "requires": []
         },
         "wave-windows": {
+          "id": "pane.focus_down",
+          "chord": "Ctrl+Shift+Down",
+          "status": "default-reference",
+          "description": "Focus the block below; Ctrl+Shift+J is an alias.",
+          "requires": []
+        },
+        "wave-mac": {
           "id": "pane.focus_down",
           "chord": "Ctrl+Shift+Down",
           "status": "default-reference",
@@ -1484,6 +1627,13 @@
           "status": "default-reference",
           "description": "Focus the block to the left; Ctrl+Shift+H is an alias.",
           "requires": []
+        },
+        "wave-mac": {
+          "id": "pane.focus_left",
+          "chord": "Ctrl+Shift+Left",
+          "status": "default-reference",
+          "description": "Focus the block to the left; Ctrl+Shift+H is an alias.",
+          "requires": []
         }
       }
     },
@@ -1559,6 +1709,13 @@
           "requires": []
         },
         "wave-windows": {
+          "id": "pane.focus_right",
+          "chord": "Ctrl+Shift+Right",
+          "status": "default-reference",
+          "description": "Focus the block to the right; Ctrl+Shift+L is an alias.",
+          "requires": []
+        },
+        "wave-mac": {
           "id": "pane.focus_right",
           "chord": "Ctrl+Shift+Right",
           "status": "default-reference",
@@ -1644,6 +1801,13 @@
           "status": "default-reference",
           "description": "Focus the block above; Ctrl+Shift+K is an alias.",
           "requires": []
+        },
+        "wave-mac": {
+          "id": "pane.focus_up",
+          "chord": "Ctrl+Shift+Up",
+          "status": "default-reference",
+          "description": "Focus the block above; Ctrl+Shift+K is an alias.",
+          "requires": []
         }
       }
     },
@@ -1721,6 +1885,12 @@
           "chord": "",
           "status": "unverified",
           "description": "No verified Wave v0.14.5 mapping for this behavior; native acceptance is pending."
+        },
+        "wave-mac": {
+          "id": "pane.next",
+          "chord": "",
+          "status": "unverified",
+          "description": "No verified Wave v0.14.5 mapping for this behavior; native acceptance is pending."
         }
       }
     },
@@ -1780,6 +1950,12 @@
           "description": "No verified mapping in the versioned Windows Terminal reference; this is not a claim of unsupported functionality."
         },
         "wave-windows": {
+          "id": "pane.pick",
+          "chord": "",
+          "status": "unsupported",
+          "description": "No supported adapter letter picker; upstream numbered block navigation is not equivalent."
+        },
+        "wave-mac": {
           "id": "pane.pick",
           "chord": "",
           "status": "unsupported",
@@ -1857,6 +2033,12 @@
           "requires": []
         },
         "wave-windows": {
+          "id": "pane.previous",
+          "chord": "",
+          "status": "unverified",
+          "description": "No verified Wave v0.14.5 mapping for this behavior; native acceptance is pending."
+        },
+        "wave-mac": {
           "id": "pane.previous",
           "chord": "",
           "status": "unverified",
@@ -1940,6 +2122,12 @@
           "chord": "",
           "status": "unverified",
           "description": "No verified Wave v0.14.5 mapping for this behavior; native acceptance is pending."
+        },
+        "wave-mac": {
+          "id": "pane.resize_down",
+          "chord": "",
+          "status": "unverified",
+          "description": "No verified Wave v0.14.5 mapping for this behavior; native acceptance is pending."
         }
       }
     },
@@ -2015,6 +2203,12 @@
           "requires": []
         },
         "wave-windows": {
+          "id": "pane.resize_left",
+          "chord": "",
+          "status": "unverified",
+          "description": "No verified Wave v0.14.5 mapping for this behavior; native acceptance is pending."
+        },
+        "wave-mac": {
           "id": "pane.resize_left",
           "chord": "",
           "status": "unverified",
@@ -2098,6 +2292,12 @@
           "chord": "",
           "status": "unverified",
           "description": "No verified Wave v0.14.5 mapping for this behavior; native acceptance is pending."
+        },
+        "wave-mac": {
+          "id": "pane.resize_right",
+          "chord": "",
+          "status": "unverified",
+          "description": "No verified Wave v0.14.5 mapping for this behavior; native acceptance is pending."
         }
       }
     },
@@ -2173,6 +2373,12 @@
           "requires": []
         },
         "wave-windows": {
+          "id": "pane.resize_up",
+          "chord": "",
+          "status": "unverified",
+          "description": "No verified Wave v0.14.5 mapping for this behavior; native acceptance is pending."
+        },
+        "wave-mac": {
           "id": "pane.resize_up",
           "chord": "",
           "status": "unverified",
@@ -2258,6 +2464,13 @@
           "status": "default-reference",
           "description": "Split after the source block vertically; inherits connection and reported cwd.",
           "requires": []
+        },
+        "wave-mac": {
+          "id": "pane.split_down",
+          "chord": "Cmd+Shift+D",
+          "status": "default-reference",
+          "description": "Split after the source block vertically; inherits connection and reported cwd.",
+          "requires": []
         }
       }
     },
@@ -2339,6 +2552,13 @@
           "status": "default-reference",
           "description": "Split after the source block horizontally; inherits connection and reported cwd.",
           "requires": []
+        },
+        "wave-mac": {
+          "id": "pane.split_right",
+          "chord": "Cmd+D",
+          "status": "default-reference",
+          "description": "Split after the source block horizontally; inherits connection and reported cwd.",
+          "requires": []
         }
       }
     },
@@ -2398,6 +2618,12 @@
           "description": "No verified mapping in the versioned Windows Terminal reference; this is not a claim of unsupported functionality."
         },
         "wave-windows": {
+          "id": "pane.swap",
+          "chord": "",
+          "status": "unsupported",
+          "description": "No supported adapter operation to swap blocks by letter."
+        },
+        "wave-mac": {
           "id": "pane.swap",
           "chord": "",
           "status": "unsupported",
@@ -2466,6 +2692,12 @@
           "description": "No verified mapping in the versioned Windows Terminal reference; this is not a claim of unsupported functionality."
         },
         "wave-windows": {
+          "id": "pane.to_tab",
+          "chord": "",
+          "status": "unverified",
+          "description": "No verified Wave v0.14.5 mapping for this behavior; native acceptance is pending."
+        },
+        "wave-mac": {
           "id": "pane.to_tab",
           "chord": "",
           "status": "unverified",
@@ -2546,6 +2778,12 @@
           "chord": "",
           "status": "unverified",
           "description": "No verified Wave v0.14.5 mapping for this behavior; native acceptance is pending."
+        },
+        "wave-mac": {
+          "id": "pane.to_window",
+          "chord": "",
+          "status": "unverified",
+          "description": "No verified Wave v0.14.5 mapping for this behavior; native acceptance is pending."
         }
       }
     },
@@ -2618,6 +2856,13 @@
         "wave-windows": {
           "id": "pane.zoom",
           "chord": "Alt+M",
+          "status": "default-reference",
+          "description": "Toggle magnification of the focused block.",
+          "requires": []
+        },
+        "wave-mac": {
+          "id": "pane.zoom",
+          "chord": "Cmd+M",
           "status": "default-reference",
           "description": "Toggle magnification of the focused block.",
           "requires": []
@@ -2701,6 +2946,13 @@
           "status": "default-reference",
           "description": "Clear the focused terminal through the terminal key handler.",
           "requires": []
+        },
+        "wave-mac": {
+          "id": "scrollback.clear",
+          "chord": "Cmd+K",
+          "status": "default-reference",
+          "description": "Clear the focused terminal through the terminal key handler.",
+          "requires": []
         }
       }
     },
@@ -2771,6 +3023,12 @@
           "chord": "",
           "status": "unverified",
           "description": "Adapter export command saves retained scrollback to .handoff/ and copies the raw absolute Linux path; no shortcut while an agent occupies its block, manual clipboard acceptance pending."
+        },
+        "wave-mac": {
+          "id": "scrollback.save_handoff",
+          "chord": "",
+          "status": "unverified",
+          "description": "Adapter export command saves retained scrollback to .handoff/ and copies the raw absolute Linux path; no shortcut while an agent occupies its block, manual clipboard acceptance pending."
         }
       }
     },
@@ -2835,6 +3093,13 @@
           "status": "default-reference",
           "description": "Search retained terminal scrollback.",
           "requires": []
+        },
+        "wave-mac": {
+          "id": "scrollback.search",
+          "chord": "Cmd+F",
+          "status": "default-reference",
+          "description": "Search retained terminal scrollback.",
+          "requires": []
         }
       }
     },
@@ -2892,6 +3157,12 @@
           "chord": "",
           "status": "unverified",
           "description": "No verified Wave v0.14.5 mapping for this behavior; native acceptance is pending."
+        },
+        "wave-mac": {
+          "id": "selection.copy_mode",
+          "chord": "",
+          "status": "unverified",
+          "description": "No verified Wave v0.14.5 mapping for this behavior; native acceptance is pending."
         }
       }
     },
@@ -2936,6 +3207,12 @@
           "description": "No verified mapping in the versioned Windows Terminal reference; this is not a claim of unsupported functionality."
         },
         "wave-windows": {
+          "id": "selection.quick_select",
+          "chord": "",
+          "status": "unverified",
+          "description": "No verified Wave v0.14.5 mapping for this behavior; native acceptance is pending."
+        },
+        "wave-mac": {
           "id": "selection.quick_select",
           "chord": "",
           "status": "unverified",
@@ -3010,6 +3287,13 @@
         "wave-windows": {
           "id": "tab.close",
           "chord": "Alt+Shift+W",
+          "status": "default-reference",
+          "description": "Close the active tab using Wave confirmation behavior.",
+          "requires": []
+        },
+        "wave-mac": {
+          "id": "tab.close",
+          "chord": "Cmd+Shift+W",
           "status": "default-reference",
           "description": "Close the active tab using Wave confirmation behavior.",
           "requires": []
@@ -3089,6 +3373,12 @@
           "requires": []
         },
         "wave-windows": {
+          "id": "tab.move_left",
+          "chord": "",
+          "status": "unverified",
+          "description": "No verified Wave v0.14.5 mapping for this behavior; native acceptance is pending."
+        },
+        "wave-mac": {
           "id": "tab.move_left",
           "chord": "",
           "status": "unverified",
@@ -3173,6 +3463,12 @@
           "chord": "",
           "status": "unverified",
           "description": "No verified Wave v0.14.5 mapping for this behavior; native acceptance is pending."
+        },
+        "wave-mac": {
+          "id": "tab.move_right",
+          "chord": "",
+          "status": "unverified",
+          "description": "No verified Wave v0.14.5 mapping for this behavior; native acceptance is pending."
         }
       }
     },
@@ -3234,6 +3530,13 @@
         "wave-windows": {
           "id": "tab.new",
           "chord": "Alt+T",
+          "status": "default-reference",
+          "description": "Create a new tab.",
+          "requires": []
+        },
+        "wave-mac": {
+          "id": "tab.new",
+          "chord": "Cmd+T",
           "status": "default-reference",
           "description": "Create a new tab.",
           "requires": []
@@ -3317,6 +3620,13 @@
           "status": "default-reference",
           "description": "Select the next tab; Alt+Shift+] is an alias.",
           "requires": []
+        },
+        "wave-mac": {
+          "id": "tab.next",
+          "chord": "Cmd+]",
+          "status": "default-reference",
+          "description": "Select the next tab; Cmd+Shift+] is an alias.",
+          "requires": []
         }
       }
     },
@@ -3397,6 +3707,13 @@
           "status": "default-reference",
           "description": "Select the previous tab; Alt+Shift+[ is an alias.",
           "requires": []
+        },
+        "wave-mac": {
+          "id": "tab.previous",
+          "chord": "Cmd+[",
+          "status": "default-reference",
+          "description": "Select the previous tab; Cmd+Shift+[ is an alias.",
+          "requires": []
         }
       }
     },
@@ -3470,6 +3787,13 @@
           "requires": []
         },
         "wave-windows": {
+          "id": "tab.rename",
+          "chord": "F2",
+          "status": "default-reference",
+          "description": "Rename the active tab.",
+          "requires": []
+        },
+        "wave-mac": {
           "id": "tab.rename",
           "chord": "F2",
           "status": "default-reference",
@@ -3614,6 +3938,13 @@
           "status": "default-reference",
           "description": "Select tab by its one-based index.",
           "requires": []
+        },
+        "wave-mac": {
+          "id": "tab.select",
+          "chord": "Cmd+1..9",
+          "status": "default-reference",
+          "description": "Select tab by its one-based index.",
+          "requires": []
         }
       }
     },
@@ -3691,6 +4022,12 @@
           "chord": "",
           "status": "unverified",
           "description": "No verified Wave v0.14.5 mapping for this behavior; native acceptance is pending."
+        },
+        "wave-mac": {
+          "id": "window.fullscreen",
+          "chord": "",
+          "status": "unverified",
+          "description": "No verified Wave v0.14.5 mapping for this behavior; native acceptance is pending."
         }
       }
     },
@@ -3750,6 +4087,12 @@
           "requires": []
         },
         "wave-windows": {
+          "id": "window.new",
+          "chord": "",
+          "status": "unverified",
+          "description": "No verified Wave v0.14.5 mapping for this behavior; native acceptance is pending."
+        },
+        "wave-mac": {
           "id": "window.new",
           "chord": "",
           "status": "unverified",

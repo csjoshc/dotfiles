@@ -113,6 +113,14 @@ class MatrixTests(unittest.TestCase):
         self.assertEqual(data['sources']['wave-windows']['version'], 'v0.14.5')
         self.assertIn('tools/wave-windows-reference.json', data['definition_sha256'])
 
+    def test_wave_mac_maps_cmd_modifier_and_keeps_ctrl_chords(self):
+        data = self.matrix.build_matrix()
+        rows = {row['id']: row['targets']['wave-mac'] for row in data['behaviors']}
+        self.assertEqual(rows['pane.split_right']['chord'], 'Cmd+D')
+        self.assertEqual(rows['pane.broadcast']['chord'], 'Ctrl+Shift+I')
+        self.assertIn('Cmd+Shift+A', rows['agent.jump']['description'])
+        self.assertIn('wave/local.zsh', rows['editing.word_back']['description'])
+
     def test_generated_artifacts_are_current_and_stale_output_is_rejected(self):
         result = subprocess.run([sys.executable, "-B", str(ROOT / "tools/terminal_bindings.py"), "--check"],
                                 capture_output=True, text=True, encoding="utf-8", timeout=60)

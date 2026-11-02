@@ -277,5 +277,143 @@
       "status": "unverified",
       "description": "No verified Wave v0.14.5 mapping for this behavior; native acceptance is pending."
     }
+  },
+  "wave-mac": {
+    "agent.jump": {
+      "status": "unsupported",
+      "description": "Cmd+Shift+A toggles Wave AI; no supported status-ordered agent jump. Upstream badge clear-on-focus awaits native acceptance."
+    },
+    "clipboard.copy_paste": {
+      "status": "unverified",
+      "description": "No verified Wave v0.14.5 mapping for this behavior; native acceptance is pending."
+    },
+    "editing.delete_line_start": {
+      "status": "unverified",
+      "description": "No verified Wave v0.14.5 mapping for this behavior; native acceptance is pending."
+    },
+    "editing.delete_word": {
+      "status": "unverified",
+      "description": "term:macoptionismeta is configured so Option+Backspace sends ESC DEL (zsh backward-kill-word); native acceptance is pending."
+    },
+    "editing.newline": {
+      "status": "unverified",
+      "description": "term:shiftenternewline is configured; whether full-screen agents receive the newline is pending native acceptance."
+    },
+    "editing.word_back": {
+      "status": "unverified",
+      "description": "Verified live: wave/local.zsh binds Option+Left (CSI 1;3D) to backward-word. Cmd+arrow and Cmd+Backspace line editing remain unverified."
+    },
+    "editing.word_forward": {
+      "status": "unverified",
+      "description": "Verified live: wave/local.zsh binds Option+Right (CSI 1;3C) to forward-word."
+    },
+    "font.disable_ctrl_equals": {
+      "status": "not-applicable",
+      "description": "WezTerm-specific native default override; not a Wave setting."
+    },
+    "font.disable_ctrl_minus": {
+      "status": "not-applicable",
+      "description": "WezTerm-specific native default override; not a Wave setting."
+    },
+    "font.disable_ctrl_plus": {
+      "status": "not-applicable",
+      "description": "WezTerm-specific native default override; not a Wave setting."
+    },
+    "font.disable_ctrl_zero": {
+      "status": "not-applicable",
+      "description": "WezTerm-specific native default override; not a Wave setting."
+    },
+    "font.size": {
+      "status": "unverified",
+      "description": "No verified Wave v0.14.5 mapping for this behavior; native acceptance is pending."
+    },
+    "help.command_palette": {
+      "status": "unverified",
+      "description": "No verified Wave v0.14.5 mapping for this behavior; native acceptance is pending."
+    },
+    "help.shortcuts": {
+      "status": "unsupported",
+      "description": "No adapter shortcut-help chord; use the generated reference and Wave menus."
+    },
+    "pane.clone_down": {
+      "status": "unsupported",
+      "description": "Adapter clone is an explicit command, not a terminal shortcut; wsh run focuses a new block without directional placement."
+    },
+    "pane.clone_right": {
+      "status": "unsupported",
+      "description": "Adapter clone is an explicit command, not a terminal shortcut; wsh run focuses a new block without directional placement."
+    },
+    "pane.fan_out": {
+      "status": "unsupported",
+      "description": "Adapter fan-out creates multiple native blocks, not an equivalent grid or a terminal shortcut."
+    },
+    "pane.next": {
+      "status": "unverified",
+      "description": "No verified Wave v0.14.5 mapping for this behavior; native acceptance is pending."
+    },
+    "pane.pick": {
+      "status": "unsupported",
+      "description": "No supported adapter letter picker; upstream numbered block navigation is not equivalent."
+    },
+    "pane.previous": {
+      "status": "unverified",
+      "description": "No verified Wave v0.14.5 mapping for this behavior; native acceptance is pending."
+    },
+    "pane.resize_down": {
+      "status": "unverified",
+      "description": "No verified Wave v0.14.5 mapping for this behavior; native acceptance is pending."
+    },
+    "pane.resize_left": {
+      "status": "unverified",
+      "description": "No verified Wave v0.14.5 mapping for this behavior; native acceptance is pending."
+    },
+    "pane.resize_right": {
+      "status": "unverified",
+      "description": "No verified Wave v0.14.5 mapping for this behavior; native acceptance is pending."
+    },
+    "pane.resize_up": {
+      "status": "unverified",
+      "description": "No verified Wave v0.14.5 mapping for this behavior; native acceptance is pending."
+    },
+    "pane.swap": {
+      "status": "unsupported",
+      "description": "No supported adapter operation to swap blocks by letter."
+    },
+    "pane.to_tab": {
+      "status": "unverified",
+      "description": "No verified Wave v0.14.5 mapping for this behavior; native acceptance is pending."
+    },
+    "pane.to_window": {
+      "status": "unverified",
+      "description": "No verified Wave v0.14.5 mapping for this behavior; native acceptance is pending."
+    },
+    "scrollback.save_handoff": {
+      "status": "unverified",
+      "description": "Adapter export command saves retained scrollback to .handoff/ and copies the raw absolute Linux path; no shortcut while an agent occupies its block, manual clipboard acceptance pending."
+    },
+    "selection.copy_mode": {
+      "status": "unverified",
+      "description": "No verified Wave v0.14.5 mapping for this behavior; native acceptance is pending."
+    },
+    "selection.quick_select": {
+      "status": "unverified",
+      "description": "No verified Wave v0.14.5 mapping for this behavior; native acceptance is pending."
+    },
+    "tab.move_left": {
+      "status": "unverified",
+      "description": "No verified Wave v0.14.5 mapping for this behavior; native acceptance is pending."
+    },
+    "tab.move_right": {
+      "status": "unverified",
+      "description": "No verified Wave v0.14.5 mapping for this behavior; native acceptance is pending."
+    },
+    "window.fullscreen": {
+      "status": "unverified",
+      "description": "No verified Wave v0.14.5 mapping for this behavior; native acceptance is pending."
+    },
+    "window.new": {
+      "status": "unverified",
+      "description": "No verified Wave v0.14.5 mapping for this behavior; native acceptance is pending."
+    }
   }
 }

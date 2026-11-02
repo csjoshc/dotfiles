@@ -26,7 +26,7 @@ checks without invoking desktop input. Install screenshot review support with
 ## Windows desktop execution
 
 Wave's opt-in trial is outside this foreground desktop-input harness.
-Its background checks run under `wave/tests/`; the native manual checklist and known gaps live in `wave/README.md`.
+Its background checks run under `wave/tests/` (Linux and macOS); the native manual checklist and known gaps live in `wave/README.md`.
 Do not add Wave to the supported frontend catalog until a real adapter and independent acceptance evidence exist.
 
 Run this yourself from native Windows PowerShell 7 in the dotfiles checkout:

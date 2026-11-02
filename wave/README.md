@@ -1,9 +1,47 @@
-# Wave Windows trial
+# Wave trial (Windows and Mac)
 
-Wave is opt-in alongside WezTerm and Windows Terminal.
-The supported adapter targets official Wave 0.14.5, package `CommandLine.Wave`.
+Wave is opt-in alongside WezTerm, iTerm2 and Windows Terminal.
+The supported adapter targets official Wave 0.14.5: package `CommandLine.Wave` on Windows, cask `wave` on Mac.
 It neither changes the default terminal nor launches a GUI during installation or verification.
-Mac and Linux desktop acceptance is outside this trial.
+Linux desktop acceptance is outside this trial.
+The commands, badges, export and clone/fan-out refusal are identical on both platforms; install, config and hook wiring differ.
+
+## Mac
+
+```sh
+brew install --cask wave
+wave/install.sh --dry-run
+wave/install.sh
+wave/install.sh --check
+wave-launch
+```
+
+`bootstrap.sh` runs the same installer when `/Applications/Wave.app` exists.
+The installer owns keys in `settings.json` and `termthemes.json` under the release's configuration directory (usually `~/.config/waveterm`), preserves everything else, and refuses a conflicting owned value without `--replace-owned`.
+It refuses any Wave version other than 0.14.5.
+`~/.local/bin/wave-launch` starts Wave with `WAVETERM_NOPING=1`; a Wave opened any other way still sends its diagnostics ping.
+Option is configured as Meta for Opt+Backspace, and `wave/local.zsh` binds Wave's Option+arrow sequences (`ESC [ 1;3 D/C`) to word motion because Wave cannot remap keys the way iTerm2 and WezTerm do.
+
+Wave 0.14.5 does not apply connection init scripts to local shells, so there is no connection entry.
+Instead `zsh/zshrc` sources `wave/local.zsh` when `WAVETERM_BLOCKID` is set, which registers the shell exactly like the WSL hook.
+Local blocks honor `cmd:cwd`, so no startup `cd` workaround is needed.
+Process identity uses `ps`, `lsof` and `KERN_PROCARGS2` where Windows uses `/proc`; the owner token is the same shell PID, start time and controlling PTY.
+The shared `wezterm-notify` hook target routes a registered Wave shell to `wave/cli.py status`, so existing Claude, Codex and OMP hooks need no extra link; a Wave shell inside tmux keeps the tmux handling.
+`wave/tests/run.sh` runs the ownership, hook and config tests on macOS against a real PTY and fake `wsh`.
+
+Verified in a live Wave 0.14.5 session on macOS (screenshots and process inspection, not automated acceptance):
+- a local block's `WAVETERM_CONN` is empty and its version is `0.14.5`, so the owner connection is the normalized name `local`;
+- the registered owner passes the live `wsh blocks list` and metadata checks;
+- `wave status` shows an amber question, red warning or green check badge on the targeted block, rolled up to the tab header, and `clear` removes it;
+- a badge set on the focused block is cleared by Wave, so target a background block with `--block`;
+- a lower-priority state does not replace a higher one, so `clear` before moving from waiting to error or done;
+- Cmd+D splits the block, and `wave shell` creates a block whose shell has the source OS cwd;
+- `wave clone` is refused; `wave export` writes a private file and the clipboard holds exactly its raw path;
+- Option+Left/Right word motion works through the hook binding, and the launcher puts `WAVETERM_NOPING=1` in the Wave process.
+
+Still manual: Cmd+Backspace and Opt+Backspace, Shift+Enter and multiline paste in a full-screen agent, the remaining Cmd chords in the Mac bindings column, and the hook-driven Claude/Codex/OMP notifications.
+
+## Windows
 
 ## Install and launch
 

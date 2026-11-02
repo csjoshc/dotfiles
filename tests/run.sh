@@ -9,9 +9,9 @@
 #   wezterm    wezterm/tests/run.sh: the Lua config, notify.sh in a private mux, the OMP and opencode
 #              checks. Needs the WezTerm app; skipped with a note when it is not installed.
 #   wsl        wsl/tests/run.sh: the Ubuntu runtime (zshrc, tmux macros, agent hooks, packages).
-#   wave       portable configuration and native Linux block ownership contracts, no desktop.
-#              Linux only; skipped with a note elsewhere. windows/tests needs PowerShell and runs
-#              from Windows by hand.
+#   wave       portable configuration plus native block ownership contracts on Linux (WSL) and
+#              macOS (local shell), no desktop and no Wave app. windows/tests needs PowerShell and
+#              runs from Windows by hand.
 # Usage: tests/run.sh [--strict] [--bootstrap | --iterm2 | --warp | --wezterm | --wsl | --wave]
 # Each suite ends with one line: `pass <suite>`, `fail <suite>` or `skip <suite>: <why>`. A skip is
 # `unsupported` (this OS cannot run it) or `missing: <prerequisite>`; --strict fails on `missing`

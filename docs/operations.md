@@ -113,6 +113,13 @@ Cmd+N opens a new window; Cmd+Shift+N moves the active pane into a new window wi
 Cmd+Shift+A jumps to the agent that most needs you: the longest-waiting pane, else the longest-finished one, switching tabs if needed.
 Also on macOS: Cmd+Shift+G fans the current pane out into an even grid sized to the room it has (cwd is inherited), Cmd+J and Cmd+Shift+J jump to or swap with a pane by letter, Cmd+Ctrl+arrows resize panes, Cmd+Shift+B breaks a pane out into its own tab, and Cmd+Shift+L renames a tab.
 
+## Wave on Mac (opt-in trial)
+
+`brew install --cask wave`, then `wave/install.sh --dry-run` and `wave/install.sh`; `bootstrap.sh` does the same when the app exists.
+Check drift with `wave/install.sh --check`; start Wave through `wave-launch` so the diagnostics opt-out applies.
+The shell hook lives in `zsh/zshrc`, so a new Wave block registers itself; `wave/README.md` owns commands, unverified local-block assumptions and acceptance steps.
+Clone and fan-out are refused for the same inherited-identity reason as on Windows; use iTerm2 or WezTerm for them.
+
 ## Wave on Windows (opt-in trial)
 
 Use only `pwsh -NoProfile -File wave/install.ps1 -Distro Ubuntu-24.04` from a clean, committed branch to install the trial.
