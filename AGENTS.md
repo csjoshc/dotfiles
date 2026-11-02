@@ -97,7 +97,7 @@ Static analysis: `pre-commit run -a` (gitleaks, ruff, mypy, shellcheck); hooks b
 `tests/run.sh` runs everything (bootstrap, iTerm2, Warp, WezTerm, WSL, then skills suites); each `*_test.sh` also runs alone.
 Every suite ends `pass`, `fail` or `skip <suite>: <reason>`; `--strict` turns a missing-prerequisite skip into a failure, so CI runs it that way.
 `tests/live.sh` runs the installed-agent tests (`wsl/tests/*_live.py`) one module at a time, skipping a module when a tool it names is not on PATH; it is the only runner that executes them.
-The WSL suite is Linux only (`wsl/tests/run.sh`, also CI); `windows/tests` needs PowerShell and runs on Windows by hand.
+The WSL suite is Linux only (`wsl/tests/run.sh`, also CI); the skills suite runs in CI too; `windows/tests` needs PowerShell and runs on Windows by hand.
 Pytest is not installed; run one file with `uv run -q --no-project --with pytest -- python -B -m pytest -q <file>`.
 Terminal-agnostic tests go in `tests/`, never under a terminal's folder.
 Runtime integration tests need mise and zsh; they use local synthetic Node installs, not downloads.

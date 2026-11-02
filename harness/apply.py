@@ -56,7 +56,11 @@ def main(argv: list[str] | None = None) -> int:
         print(f"error: {GATE} is missing", file=sys.stderr)
         return 2
     ctx = Context.current(args.profile, args.dry_run, args.check, args.stamp)
-    results = [r for name, parts in chosen.items() for r in ensure_roots(ctx, name) + HARNESSES[name].run(ctx, parts)]
+    results = []
+    for name, parts in chosen.items():
+        module = HARNESSES[name]
+        packs = bool(parts & set(getattr(module, "PACK_PARTS", ())))
+        results += ensure_roots(ctx, name, packs) + module.run(ctx, parts)
     for result in results:
         print(result.line())
     if any(r.part.startswith("codex.") and r.action == "changed" for r in results):

@@ -42,7 +42,7 @@ class HarnessCase(unittest.TestCase):
 
     def apply(self, *args, profile="mac"):
         return subprocess.run([sys.executable, "-B", str(APPLY), "--profile", profile, "--stamp", "test", *args],
-                              capture_output=True, text=True, env=self.env, check=False)
+                              capture_output=True, text=True, env=self.env, check=False, cwd=self.home)
 
     def settings(self, data=None):
         path = self.home / ".claude/settings.json"
@@ -196,6 +196,12 @@ class ClaudeProfileTests(HarnessCase):
         self.settings("{}")
         self.pack_profiles({"claude": "~/.g-claude"})
         self.assertIn("conflict claude.profiles:", self.apply("claude.notify").stdout)
+
+    def test_a_relative_profile_path_is_a_conflict_not_a_folder_in_the_cwd(self):
+        self.install("claude")
+        self.pack_profiles({"claude": ["g-claude"]})
+        self.assertIn("conflict claude.profiles:", self.apply("claude.notify").stdout)
+        self.assertFalse((self.home / "g-claude").exists())
 
 
 class GateTests(HarnessCase):
@@ -462,6 +468,12 @@ class OmpDefaultsTests(HarnessCase):
         self.assertEqual(link.resolve(), (ADAPTERS / "omp/merge-gate.ts").resolve())
         self.assertFalse((gateway / "config.yml").exists())
         self.assertIn(f"ok       omp.gate: {link}", self.apply("--check", "omp.gate").stdout)
+
+    def test_defaults_alone_never_create_a_pack_profile(self):
+        # WSL runs omp.defaults on every run; that part never writes to pack profiles.
+        self.pack_profiles({"omp": ["~/.g-omp"]})
+        self.assertEqual(self.apply("omp.defaults").returncode, 0)
+        self.assertFalse((self.home / ".g-omp").exists())
 
     def test_parser_reads_presence_from_flow_maps_comments_and_lists(self):
         text = "# todo:\nmodelRoles: {default: a, \"smol\": b}\nlist:\n  - name: x\n'task':\n  maxRecursionDepth: 2\n"

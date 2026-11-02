@@ -73,10 +73,14 @@ def pack_profiles(ctx: Context, harness: str) -> tuple[list[Path], list[Result]]
             listed = json.loads(path.read_text(encoding="utf-8")).get(harness, [])
             if not isinstance(listed, list) or not all(isinstance(d, str) and d for d in listed):
                 raise ValueError(f"{harness} is not a list of paths")
+            expanded = [Path(ctx.expand(d)) for d in listed]
+            # A relative entry would resolve against the caller's cwd, often this repo.
+            if not all(p.is_absolute() for p in expanded):
+                raise ValueError(f"{harness} lists a path that is neither absolute nor ~/")
         except (OSError, ValueError, AttributeError) as exc:
             problems.append(Result(f"{harness}.profiles", "conflict", f"{path}: {exc}; its profiles skipped"))
             continue
-        roots += [Path(ctx.expand(d)) for d in listed]
+        roots += expanded
     return roots, problems
 
 
@@ -86,8 +90,8 @@ def installed(ctx: Context, harness: str) -> bool:
     return shutil.which(harness, path=os.pathsep.join([os.environ.get("PATH", ""), *map(str, extra)])) is not None
 
 
-def ensure_roots(ctx: Context, harness: str) -> list[Result]:
-    """Create the missing config roots of an installed agent, default and pack profiles alike.
+def ensure_roots(ctx: Context, harness: str, packs: bool) -> list[Result]:
+    """Create the missing config roots of an installed agent; pack profiles too when `packs`.
 
     Every owner skips a root that does not exist, and the agent only makes it on first launch, so
     without this the merge gate would arrive one bootstrap run after the agent had already been used.
@@ -95,7 +99,9 @@ def ensure_roots(ctx: Context, harness: str) -> list[Result]:
     if not installed(ctx, harness):
         return []
     results = []
-    for root in dict.fromkeys([ctx.root(harness), *pack_profiles(ctx, harness)[0]]):
+    # Drop-in conflicts are reported by the owner that reads the profiles, not here.
+    extra = pack_profiles(ctx, harness)[0] if packs else []
+    for root in dict.fromkeys([ctx.root(harness), *extra]):
         if root.is_dir():
             continue
         if ctx.check:

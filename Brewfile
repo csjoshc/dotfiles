@@ -28,7 +28,7 @@ brew "starship"
 # Browser automation for agents, a CLI; replaces the chrome-devtools and playwright MCP servers.
 brew "agent-browser"
 
-# WezTerm (wezterm@nightly) is opt-in on Mac: ./bootstrap.sh --wezterm. OMP is a pinned binary, also in bootstrap.sh.
+# WezTerm (wezterm@nightly) is opt-in on Mac: ./bootstrap.sh --wezterm. OMP is not a cask; bootstrap.sh installs it.
 cask "font-jetbrains-mono-nerd-font"
 cask "iterm2"
 cask "obsidian"
