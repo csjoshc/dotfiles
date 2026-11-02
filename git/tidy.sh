@@ -13,12 +13,22 @@ here=$(git rev-parse --show-toplevel)
 git fetch -q --prune origin 2>/dev/null || echo "tidy: fetch failed, using cached remote refs" >&2
 ((dry)) || git worktree prune
 base=$(git symbolic-ref -q --short refs/remotes/origin/HEAD || echo origin/main)
+# origin/HEAD outlives a deleted default branch; a dangling base would fail every merged check.
+if ! git rev-parse -q --verify "$base" >/dev/null; then
+  echo "tidy: $base no longer exists, using origin/main (repair: git remote set-head origin -a)" >&2
+  base=origin/main
+fi
 now=$(date +%s)
 
 # Merged means every commit is in base, or has an equivalent patch there (squash of one commit).
 # Only branches that were pushed count: a never-pushed branch with no commits is a new session.
+# A branch cut from base tracks it, which is not a push of its own.
+pushed() {
+  git config --get "branch.$1.remote" >/dev/null \
+    && [[ $(git for-each-ref --format='%(upstream:short)' "refs/heads/$1") != "$base" ]]
+}
 merged() {
-  git config --get "branch.$1.remote" >/dev/null || return 1
+  pushed "$1" || return 1
   git merge-base --is-ancestor "$1" "$base" || ! git cherry "$base" "$1" | grep -q '^+'
 }
 drop() { # drop <worktree|branch> <path|name>
@@ -42,7 +52,7 @@ while IFS= read -r line; do
         echo "keep $path: committed in the last $((fresh / 60)) min"
       elif merged "$branch"; then
         drop worktree "$path" && drop branch "$branch"
-      elif ! git config --get "branch.$branch.remote" >/dev/null; then echo "keep $path: never pushed"
+      elif ! pushed "$branch"; then echo "keep $path: never pushed"
       else echo "keep $path: $branch not merged into $base"; fi
       path='' ;;
   esac
@@ -52,7 +62,7 @@ default=${base#origin/}
 for branch in $(git for-each-ref --format='%(if)%(worktreepath)%(then)%(else)%(refname:short)%(end)' refs/heads); do
   [[ $branch == "$default" ]] && continue
   if merged "$branch"; then drop branch "$branch"
-  elif ! git config --get "branch.$branch.remote" >/dev/null; then echo "keep branch $branch: never pushed"
+  elif ! pushed "$branch"; then echo "keep branch $branch: never pushed"
   else echo "keep branch $branch: not merged into $base"; fi
 done
 

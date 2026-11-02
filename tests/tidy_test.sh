@@ -58,6 +58,24 @@ out=$(cd "$tmp/repo" && GIT_TIDY_FRESH_SECS=600 "$tidy" 2>&1)
 check "recently committed worktree kept" "$([[ -d $tmp/wt-recent ]] && grep -q "keep $tmp/wt-recent: committed" <<<"$out"; echo $?)"
 check "recent worktree with a deleted remote branch removed" "$([[ ! -d $tmp/wt-landed ]]; echo $?)"
 
+# A worktree just cut from origin/main tracks it but has no work of its own: keep it, even once
+# main's head commit is older than the freshness window.
+g worktree add -b cut "$tmp/wt-cut" origin/main
+sleep 2
+out=$(cd "$tmp/repo" && GIT_TIDY_FRESH_SECS=1 "$tidy" 2>&1)
+check "worktree cut from origin/main kept" "$([[ -d $tmp/wt-cut ]]; echo $?)"
+check "worktree cut from origin/main says never pushed" "$(grep -q "keep $tmp/wt-cut: never pushed" <<<"$out"; echo $?)"
+
+# origin/HEAD left pointing at a deleted branch (the old default): fall back to origin/main.
+g worktree add -b late "$tmp/wt-late" && commit "$tmp/wt-late" late && g -C "$tmp/wt-late" push -u origin late
+g merge --no-ff -m "merge late" late && g push origin main && g push origin --delete late
+git -C "$tmp/repo" symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/retired
+out=$(cd "$tmp/repo" && "$tidy" 2>&1); rc=$?
+check "dangling origin/HEAD: tidy exits 0" "$rc"
+check "dangling origin/HEAD: no fatal" "$(! grep -q 'fatal' <<<"$out"; echo $?)"
+check "dangling origin/HEAD: merged worktree still removed" "$([[ ! -d $tmp/wt-late ]]; echo $?)"
+check "dangling origin/HEAD: says what it used" "$(grep -q 'using origin/main' <<<"$out"; echo $?)"
+
 echo "TIDY TEST: $pass passed, ${#failures[@]} failed"
 for f in ${failures[@]+"${failures[@]}"}; do echo "  FAIL: $f"; done
 [[ ${#failures[@]} -eq 0 ]]

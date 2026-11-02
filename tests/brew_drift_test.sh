@@ -14,7 +14,7 @@ brew "git"
 brew "acme/tap/widget"
 cask "obsidian"
 B
-printf 'Optional: `brew install foo bar`.\nApps: `brew install --cask baz`.\n' >"$tmp/repo/BOM.md"
+printf 'Optional: `brew install foo bar`.\n' >"$tmp/repo/BOM.md"
 # The fake brew serves FAKE_LEAVES, FAKE_FORMULAE and FAKE_CASKS, one name per line.
 cat >"$tmp/bin/brew" <<'B'
 #!/bin/sh
@@ -30,15 +30,11 @@ audit() { # audit <leaves> <formulae> <casks>
   out=$(PATH=$tmp/bin:$PATH DOTFILES_REPO=$tmp/repo FAKE_LEAVES=$1 FAKE_FORMULAE=$2 FAKE_CASKS=$3 "$script" 2>&1); rc=$?
 }
 
-audit $'git\nwidget\nfoo\n' $'git\nwidget\nfoo\nlibdep\n' $'obsidian\nbaz\n'
+# Packages the repo does not manage are not its business, whatever else is installed.
+audit $'git\nwidget\nfoo\nnvm\n' $'git\nwidget\nfoo\nnvm\nlibdep\n' $'obsidian\nslack\n'
 check "clean machine exits 0" "$([[ $rc -eq 0 ]]; echo $?)"
 check "clean machine says clean" "$([[ $out == "brew-drift: clean" ]]; echo $?)"
-
-audit $'git\nwidget\nnvm\n' $'git\nwidget\nnvm\n' $'obsidian\nslack\n'
-check "drift exits 1" "$([[ $rc -eq 1 ]]; echo $?)"
-check "hand-installed formula is UNDECLARED" "$(grep -qx 'UNDECLARED nvm' <<<"$out"; echo $?)"
-check "hand-installed cask is UNDECLARED" "$(grep -qx 'UNDECLARED slack' <<<"$out"; echo $?)"
-check "declared items are not reported" "$(! grep -q 'git\|widget\|obsidian' <<<"$out"; echo $?)"
+check "hand-installed packages are ignored" "$(! grep -q 'nvm\|slack\|foo' <<<"$out"; echo $?)"
 
 audit $'git\n' $'git\n' $'obsidian\n'
 check "uninstalled Brewfile formula exits 1" "$([[ $rc -eq 1 ]]; echo $?)"

@@ -57,12 +57,14 @@ command -v zoxide >/dev/null && eval "$(zoxide init zsh)"
 for _f in "$HOME"/.zshrc.d/*.zsh(N); do . "$_f"; done
 unset _f
 
-_zsh_plugins="$HOME/.local/share/dotfiles/zsh-plugins"
-_autosuggestions="$_zsh_plugins/zsh-autosuggestions/0.7.1/zsh-autosuggestions.zsh"
-if [[ -f $_autosuggestions ]]; then
-  . "$_autosuggestions"
-  bindkey '^f' autosuggest-accept
+# Homebrew plugins; syntax-highlighting must load last. A missing one is a Brewfile drift.
+if [[ -n $HOMEBREW_PREFIX ]]; then
+  _share=$HOMEBREW_PREFIX/share
+  if [[ -f $_share/zsh-autosuggestions/zsh-autosuggestions.zsh ]]; then
+    . "$_share/zsh-autosuggestions/zsh-autosuggestions.zsh"
+    bindkey '^f' autosuggest-accept
+  fi
+  [[ -f $_share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh ]] \
+    && . "$_share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh"
+  unset _share
 fi
-_syntax_highlighting="$_zsh_plugins/zsh-syntax-highlighting/0.8.0/zsh-syntax-highlighting.zsh"
-[[ -f $_syntax_highlighting ]] && . "$_syntax_highlighting"
-unset _autosuggestions _syntax_highlighting _zsh_plugins

@@ -108,6 +108,8 @@ A change to Windows or WSL code is not done until `pwsh -File wezterm/tests/run.
 - One-time machine setup gets no second wrapper CLI or one-off knobs. A platform adapter may
   mirror the existing bootstrap entry point's standing status, dry-run and action flags to
   bridge the OS boundary; facts go in BOM.md and the agent handles stale state (updated 2026-10-27).
+- No version pins or download scripts for tools Homebrew ships: declare them in the Brewfile and let
+  `brew upgrade` move them. A pin that needs a PR per bump is the wrong tool (2026-11-01).
 - WezTerm stays as the Windows fallback terminal; don't propose retiring it (2026-10-21).
 - Packs (lib/packs.sh, work_template/) are the integration point for work-specific layering,
   Helm-chart style; base stays generic and packs graft on. Don't propose removing them (2026-10-22).
