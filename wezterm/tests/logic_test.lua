@@ -668,6 +668,11 @@ check("T4b an agent outside a repo is named by its directory, not just its glyph
 	lbl:find("\u{273b} \u{b7} psp7", 1, true) ~= nil, lbl)
 lbl = label_for({ title = "\u{2733} Fix titles", current_working_dir = "/Users/me/Projects/psp7" })
 check("T4b the task summary still follows the directory", lbl:find("\u{273b} \u{b7} psp7 \u{b7} Fix titles", 1, true) ~= nil, lbl)
+-- Titles and process names captured from live gateway-omp and gateway-opencode panes.
+lbl = label_for({ title = "\u{3c0} > psp7", foreground_process_name = "/Users/me/.local/bin/omp", current_working_dir = "/Users/me/Projects/psp7" })
+check("T4b OMP outside a repo is named by its directory", lbl:find("omp \u{b7} psp7", 1, true) ~= nil, lbl)
+lbl = label_for({ title = "OpenCode", foreground_process_name = "/opt/homebrew/bin/opencode", current_working_dir = "/Users/me/Projects/psp7" })
+check("T4b opencode outside a repo is named by its directory", lbl:find("opencode \u{b7} psp7", 1, true) ~= nil, lbl)
 git_out["/work/wt"] = "/work/wt\nHEAD\n"
 lbl = label_for({ title = "\u{2733} x", current_working_dir = "/work/wt" })
 check("T5 detached HEAD shows the short commit", lbl:find("wt@abc1234", 1, true) ~= nil, lbl)
