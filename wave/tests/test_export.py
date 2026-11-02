@@ -18,7 +18,7 @@ from runtime import OWNER_KEY
 from support_attention import WaveOperationsFixture
 
 
-@unittest.skipUnless(sys.platform == "linux", "real /proc and owner PTY require WSL/Linux")
+@unittest.skipUnless(sys.platform in ("linux", "darwin"), "real owner PTY requires Linux or macOS")
 class ExportTests(unittest.TestCase):
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory(prefix="wave export ")
@@ -96,7 +96,8 @@ class ExportTests(unittest.TestCase):
         (self.root / ".handoff").mkdir()
         fd, incomplete = tempfile.mkstemp(dir=self.root / ".handoff")
         os.close(fd)
-        full = os.open("/dev/full", os.O_WRONLY)
+        # A read-only descriptor fails every write on any OS (macOS has no /dev/full).
+        full = os.open(incomplete, os.O_RDONLY)
         # contract: Python tempfile.mkstemp returns an owned descriptor and absolute file path.
         with patch("tempfile.mkstemp", return_value=(full, incomplete)), self.assertRaises(OSError):
             wave_export.export_scrollback(self.wave.client)

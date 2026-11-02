@@ -6,14 +6,18 @@ import re
 import subprocess
 import sys
 from dataclasses import asdict, dataclass
-from pathlib import Path
 from uuid import UUID
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "wsl"))
-from terminal_target import shell_identity  # noqa: E402
+import procinfo
+from procinfo import TTY_PATTERN, shell_identity
 
 OWNER_KEY = "dotfiles:owner"
 SUPPORTED_VERSION = "0.14.5"
+
+
+def connection_name(value):
+    """Wave leaves a local block's connection empty; normalize it to one name."""
+    return "local" if value in (None, "", "local") else value
 
 
 def block_id(value):
@@ -35,10 +39,10 @@ class Identity:
         block_id(self.block)
         block_id(self.tab)
         if (not isinstance(self.connection, str)
-                or not re.fullmatch(r"wsl://[^/\x00-\x1f]+", self.connection)
+                or not re.fullmatch(r"local|wsl://[^/\x00-\x1f]+", self.connection)
                 or type(self.pid) is not int or self.pid <= 0
                 or not isinstance(self.start, str) or not re.fullmatch(r"[1-9]\d*", self.start)
-                or not isinstance(self.tty, str) or not re.fullmatch(r"/dev/pts/\d+", self.tty)):
+                or not isinstance(self.tty, str) or not re.fullmatch(TTY_PATTERN, self.tty)):
             raise ValueError("invalid Wave WSL owner identity")
 
     def encode(self):
@@ -73,8 +77,8 @@ class WshClient:
 
 def native_block(client, block, tab, connection):
     """Check upstream identity independently of our shell registration metadata."""
-    if client.env.get("WAVETERM_CONN") != connection:
-        raise ValueError("Wave operation must run in the source WSL connection")
+    if connection_name(client.env.get("WAVETERM_CONN")) != connection:
+        raise ValueError("Wave operation must run in the source connection")
     version = client.env.get("WAVETERM_VERSION", "").removeprefix("v")
     if version != SUPPORTED_VERSION:
         raise ValueError("Wave adapter requires verified release " + SUPPORTED_VERSION)
@@ -87,8 +91,8 @@ def native_block(client, block, tab, connection):
     entry = matches[0]
     meta = entry.get("meta", {})
     if (entry.get("tabid") != tab or entry.get("view") != "term"
-            or not isinstance(meta, dict) or meta.get("connection") != connection):
-        raise ValueError("Wave block tab, terminal view, or WSL connection changed")
+            or not isinstance(meta, dict) or connection_name(meta.get("connection")) != connection):
+        raise ValueError("Wave block tab, terminal view, or connection changed")
 
 
 def validate_identity(client, identity):
@@ -97,7 +101,7 @@ def validate_identity(client, identity):
     native_block(client, identity.block, identity.tab, identity.connection)
     meta = client.metadata(identity.block)
     if (meta.get(OWNER_KEY) != asdict(identity) or meta.get("view") != "term"
-            or meta.get("connection") != identity.connection):
+            or connection_name(meta.get("connection")) != identity.connection):
         raise ValueError("Wave block owner generation changed")
     if shell_identity(identity.pid) != (identity.start, identity.tty):
         raise ValueError("Wave shell changed during validation")
@@ -121,13 +125,12 @@ def register(client, pid):
         raise ValueError("register the native Wave shell outside tmux")
     start, tty = shell_identity(pid)
     identity = Identity(client.env.get("WAVETERM_BLOCKID", ""), client.env.get("WAVETERM_TABID", ""),
-                        client.env.get("WAVETERM_CONN", ""), pid, start, tty)
+                        connection_name(client.env.get("WAVETERM_CONN")), pid, start, tty)
     ancestor = os.getpid()
     for _ in range(64):
         if ancestor == pid:
             break
-        _, fields = process(ancestor)
-        ancestor = int(fields[1])
+        ancestor = procinfo.inspect(ancestor).ppid
         if ancestor <= 1:
             raise ValueError("Wave owner must be the invoking shell")
     else:
@@ -140,29 +143,19 @@ def register(client, pid):
     return identity
 
 
-def process(pid):
-    root = Path("/proc") / str(pid)
-    if root.stat().st_uid != os.geteuid():
-        raise ValueError("Wave process belongs to another user")
-    raw = (root / "stat").read_text()
-    return root, raw[raw.rindex(")") + 2:].split()
-
-
 def foreground_snapshot(client, identity):
     """Read argv from the actual foreground process, never the displayed title."""
     validate_identity(client, identity)
-    _, shell = process(identity.pid)
-    pid = int(shell[5])
-    root, fields = process(pid)
-    if (pid <= 0 or fields[4] != shell[4] or shell_identity(pid)[1] != identity.tty
-            or fields[2] != str(pid)):
+    shell = procinfo.inspect(identity.pid)
+    pid = shell.foreground
+    fg = procinfo.inspect(pid) if pid > 0 else None
+    if (fg is None or fg.tty != shell.tty or shell_identity(pid)[1] != identity.tty
+            or fg.pgrp != pid):
         raise ValueError("Wave foreground process does not own the source PTY")
-    argv = [os.fsdecode(arg) for arg in (root / "cmdline").read_bytes().split(b"\0") if arg]
-    if not argv:
+    if not fg.argv:
         raise ValueError("Wave foreground argv is unavailable")
-    result = dict(pid=pid, start=fields[19], tty=identity.tty, argv=argv,
-                  directory=os.readlink(root / "cwd"))
-    if process(pid)[1][19] != result["start"] or process(identity.pid)[1][5] != str(pid):
+    result = dict(pid=pid, start=fg.start, tty=identity.tty, argv=fg.argv, directory=fg.directory)
+    if procinfo.inspect(pid).start != result["start"] or procinfo.inspect(identity.pid).foreground != pid:
         raise ValueError("Wave foreground changed during inspection")
     validate_identity(client, identity)
     return result

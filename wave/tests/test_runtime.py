@@ -34,14 +34,14 @@ class ClientTests(unittest.TestCase):
         valid = dict(block=BLOCK, tab=TAB, connection="wsl://Ubuntu-24.04", pid=123, start="42", tty="/dev/pts/1")
         identity = runtime.Identity(**valid)
         self.assertEqual(runtime.Identity.decode(identity.encode()), identity)
-        for key, value in (("block", "this"), ("connection", "local"), ("pid", True), ("tty", "/dev/tty0")):
+        for key, value in (("block", "this"), ("connection", "ssh://host"), ("pid", True), ("tty", "/dev/tty0")):
             with self.subTest(key=key), self.assertRaises(ValueError):
                 runtime.Identity(**dict(valid, **{key: value}))
         with self.assertRaises(ValueError):
             runtime.Identity.decode(json.dumps(dict(valid, extra="ignored")))
 
 
-@unittest.skipUnless(sys.platform == "linux", "real /proc and controlling PTY require WSL/Linux")
+@unittest.skipUnless(sys.platform in ("linux", "darwin"), "real controlling PTY requires Linux or macOS")
 class OwnerTests(unittest.TestCase):
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory(prefix="wave owner ")

@@ -7,6 +7,7 @@ import time
 from dataclasses import asdict
 from pathlib import Path
 
+import procinfo
 import runtime
 
 BLOCK = "11111111-1111-4111-8111-111111111111"
@@ -42,11 +43,15 @@ else:
 '''
 
 
+# macOS has no WSL: its native Wave blocks are the local connection, whose env value is empty.
+CONNECTION = "local" if sys.platform == "darwin" else "wsl://Ubuntu-24.04"
+
+
 class WaveFixture:
     def __init__(self, directory):
         import pty
 
-        self.directory = Path(directory)
+        self.directory = Path(directory).resolve()
         self.pid, self.fd = pty.fork()
         if self.pid == 0:
             os.chdir(self.directory)
@@ -54,10 +59,10 @@ class WaveFixture:
         for _ in range(100):
             try:
                 start, tty = runtime.shell_identity(self.pid)
-                self.identity = runtime.Identity(BLOCK, TAB, "wsl://Ubuntu-24.04", self.pid, start, tty)
-                if os.readlink(Path("/proc") / str(self.pid) / "cwd") == str(self.directory):
+                self.identity = runtime.Identity(BLOCK, TAB, CONNECTION, self.pid, start, tty)
+                if procinfo.inspect(self.pid).directory == str(self.directory):
                     break
-            except OSError:
+            except (OSError, ValueError):
                 pass
             time.sleep(.01)
         else:
@@ -70,7 +75,7 @@ class WaveFixture:
                 runtime.OWNER_KEY: asdict(self.identity)}
         self.write(dict(meta=meta, blocks=[dict(blockid=BLOCK, tabid=TAB, view="term", meta=meta)]))
         self.client = runtime.WshClient(str(executable), dict(
-            os.environ, WAVETERM_CONN=self.identity.connection, WAVETERM_VERSION="0.14.5",
+            os.environ, WAVETERM_CONN="" if CONNECTION == "local" else CONNECTION, WAVETERM_VERSION="0.14.5",
             WAVETERM_BLOCKID=BLOCK, WAVETERM_TABID=TAB, WAVE_TEST_STATE=str(self.state_file),
             BOOTSTRAP_WAVE_TARGET=self.identity.encode(),
         ))

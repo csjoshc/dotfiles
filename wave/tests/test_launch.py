@@ -11,7 +11,7 @@ import launch
 from support_runtime import WaveFixture
 
 
-@unittest.skipUnless(sys.platform == "linux", "real PTY ownership requires WSL/Linux")
+@unittest.skipUnless(sys.platform in ("linux", "darwin"), "real PTY ownership requires Linux or macOS")
 class LaunchTests(unittest.TestCase):
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory(prefix="wave launch ü ")

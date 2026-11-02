@@ -12,7 +12,7 @@ import runtime
 from support_attention import WaveOperationsFixture
 
 
-@unittest.skipUnless(sys.platform == "linux", "real /proc and owner PTY require WSL/Linux")
+@unittest.skipUnless(sys.platform in ("linux", "darwin"), "real owner PTY requires Linux or macOS")
 class AttentionTests(unittest.TestCase):
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory(prefix="wave attention ")

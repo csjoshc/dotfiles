@@ -7,8 +7,8 @@ import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 
+from procinfo import open_shell
 from runtime import foreground_snapshot, load_identity, validate_identity
-from terminal_target import open_shell
 
 
 def _git(client, directory, *args):
