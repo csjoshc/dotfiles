@@ -46,6 +46,6 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10
+      - uses: astral-sh/setup-uv@v10.3.3  # no v10 major tag upstream
       - name: skills suite
         run: bash tests/run.sh --strict --skills
