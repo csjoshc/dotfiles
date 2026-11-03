@@ -24,6 +24,17 @@ config.notification_handling = "SuppressFromFocusedWindow"
 -- Explicit backgrounds (the inactive-pane overcast) stay as translucent as the window itself.
 config.text_background_opacity = config.window_background_opacity
 
+-- Open at the working size and maximize once per window, as session.lua does for the native
+-- setup; later ticks must not maximize again, that fights a drag.
+config.initial_cols = 160
+config.initial_rows = 44
+wezterm.on("update-status", function(window)
+	local key = "trial_zoomed_" .. window:window_id()
+	if wezterm.GLOBAL[key] then return end
+	wezterm.GLOBAL[key] = true
+	window:maximize()
+end)
+
 local function alt(key) return act.SendString("\x1b" .. key) end
 -- user-keys[n] in tmux.conf; keep the numbers in step with that file.
 local function user(n) return act.SendString(string.format("\x1b[%d~", 9000 + n)) end
