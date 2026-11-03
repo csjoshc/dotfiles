@@ -119,6 +119,7 @@ Standing rules; the history behind each is in `docs/decisions.md`.
 - Packs (`lib/packs.sh`, `work_template/`) stay; base is generic and packs graft on.
 - No macOS CI job; the Mac gate is `tests/run.sh --strict` run locally.
 - tmux flake: `test_tmux_exit` fails about 1 run in 5 on tmux 3.4 (a dead pane's process is never reaped, so no exit status); rerun before debugging.
+- Notes store: `.agent-local/notes` links to `~/notes/dotfiles` (WSL: `/mnt/c/Users/<user>/notes/dotfiles`) in every checkout and worktree; recreate the link, never a second copy (`BOM.md`, "Per-project notes store").
 
 ## When to read what
 
