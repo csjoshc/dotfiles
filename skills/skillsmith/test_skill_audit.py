@@ -44,6 +44,30 @@ def test_broken_first_party_skill_fails(tmp_path):
     assert "[FAIL] bad/SKILL.md :: frontmatter" in result.stdout
 
 
+@pytest.mark.parametrize("source,link,corrected", [
+    ("SKILL.md", "references/Guide.md#overview", "references/guide.md#overview"),
+    ("SKILL.md", "References/guide.md?view=source#overview", "references/guide.md?view=source#overview"),
+    ("references/global-mcp.md", "../mcp.md#overview", "../MCP.md#overview"),
+])
+def test_anchored_source_references_require_exact_case(tmp_path, source, link, corrected):
+    skill = tmp_path / "good"
+    write(skill / "SKILL.md", GOOD_SKILL.format(name="good"))
+    write(skill / "MCP.md", "# MCP\n")
+    write(skill / "references" / "guide.md", "# Guide\n")
+    path = skill / source
+    with path.open("a") as companion:
+        companion.write(f"\n[Guide]({link})\n\n```markdown\n[Output](generated.md)\n```\n")
+
+    result = audit(tmp_path)
+    assert result.returncode == 1, result.stdout
+    assert f"[FAIL] {Path('good') / source} :: broken-ref" in result.stdout
+    assert link in result.stdout
+
+    path.write_text(path.read_text().replace(link, corrected))
+    result = audit(tmp_path)
+    assert result.returncode == 0, result.stdout
+
+
 def test_vendored_tree_is_not_audited(tmp_path):
     write(tmp_path / "good" / "SKILL.md", GOOD_SKILL.format(name="good"))
     write(tmp_path / ".vendor" / "pack" / "SKILL.md", "# upstream skill, no frontmatter\n")

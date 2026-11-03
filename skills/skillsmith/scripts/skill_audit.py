@@ -97,12 +97,25 @@ def parse_frontmatter(text: str) -> tuple[dict[str, str], int]:
 def is_local_md_link(link: str) -> bool:
     if link.startswith(("http://", "https://", "#", "~", "/")):
         return False
-    return link.lower().endswith(".md")
+    return link.split("#", 1)[0].split("?", 1)[0].lower().endswith(".md")
 
 
 def resolve_link(skill_path: Path, link: str) -> Path:
     link = link.split("#", 1)[0].split("?", 1)[0]
-    return (skill_path.parent / link).resolve()
+    return skill_path.parent / link
+
+
+def exists_exact_case(path: Path, base: Path) -> bool:
+    """Check each link segment before resolve can hide case mismatches on Windows."""
+    current = base
+    for part in path.relative_to(base).parts:
+        if part == "..":
+            current = current.parent
+            continue
+        if not current.is_dir() or part not in {child.name for child in current.iterdir()}:
+            return False
+        current /= part
+    return current.is_file()
 
 
 def audit_skill(skill_path: Path) -> list[Issue]:
@@ -215,20 +228,26 @@ def audit_skill(skill_path: Path) -> list[Issue]:
         if len(ref_text.splitlines()) > 100 and not CONTENTS_RE.search(ref_text):
             issues.append(Issue("WARN", ref, "no-contents", "Companion over 100 lines needs a `## Contents` list."))
 
-    # Broken local .md references — prevents dead traversal paths
-    for link in LINK_RE.findall(text):
-        if not is_local_md_link(link):
+    # Templates and examples link to generated outputs, not source companions.
+    for ref in owned_files(skill_path.parent):
+        rel = ref.relative_to(skill_path.parent)
+        if ref.suffix != ".md" or any(part in {"templates", "examples", "evals"} for part in rel.parts):
             continue
-        target = resolve_link(skill_path, link)
-        if not target.exists():
-            issues.append(
-                Issue(
-                    "FAIL",
-                    skill_path,
-                    "broken-ref",
-                    f"Local reference does not exist: {link}",
+        ref_text = ref.read_text(encoding="utf-8")
+        # Fenced examples describe generated files, not instructions to traverse this tree.
+        ref_text = re.sub(r"(?ms)^(`{3,}|~{3,})[^\n]*\n.*?^\1[ \t]*$", "", ref_text)
+        for link in LINK_RE.findall(ref_text):
+            if not is_local_md_link(link):
+                continue
+            if not exists_exact_case(resolve_link(ref, link), ref.parent):
+                issues.append(
+                    Issue(
+                        "FAIL",
+                        ref,
+                        "broken-ref",
+                        f"Local reference does not exist with exact case: {link}",
+                    )
                 )
-            )
 
     return issues
 

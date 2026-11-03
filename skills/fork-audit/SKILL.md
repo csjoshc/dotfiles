@@ -92,9 +92,9 @@ The Confluence page is the deliverable; each intermediate follows a defined shap
 |---|---|---|---|
 | **Confluence design page** (final) | [templates/confluence-design-page.md](templates/confluence-design-page.md) | Q&A vernacular, `/stop-slop`ed | Identity + one-sentence framing; fork-in-one-screen table; request flow; novel pattern; mechanics with surprises; numbers table; numbered gaps; pointer table |
 | `README.md` | [templates/README.md](templates/README.md) | Neutral | Reading-by-audience table; one-screen diff summary; "What was written / not written" |
-| `L0-executive-summary.md` | [templates/L0-executive-summary.md](templates/L0-executive-summary.md) | Exec | Identity paragraph; Problem · Constraints · Solution table; "What changed vs upstream" 3-column table (PR / files / what it does); "Where to go from here" |
-| `L1-technical-overview.md` | [templates/L1-technical-overview.md](templates/L1-technical-overview.md) | Architect | Thesis; core-tension table; component-boundaries diagram; reuse map; NFRs; migration considerations; parking lot |
-| `L2-deep-dive.md` | [templates/L2-deep-dive.md](templates/L2-deep-dive.md) | Engineer | Per-PR section with sub-section per logical commit; file table with additions/deletions; key code snippets where the design choice isn't obvious from the diff |
+| `L0-executive-summary.md` | [templates/l0-executive-summary.md](templates/l0-executive-summary.md) | Exec | Identity paragraph; Problem · Constraints · Solution table; "What changed vs upstream" 3-column table (PR / files / what it does); "Where to go from here" |
+| `L1-technical-overview.md` | [templates/l1-technical-overview.md](templates/l1-technical-overview.md) | Architect | Thesis; core-tension table; component-boundaries diagram; reuse map; NFRs; migration considerations; parking lot |
+| `L2-deep-dive.md` | [templates/l2-deep-dive.md](templates/l2-deep-dive.md) | Engineer | Per-PR section with sub-section per logical commit; file table with additions/deletions; key code snippets where the design choice isn't obvious from the diff |
 | `topics/<name>.md` | [templates/topic.md](templates/topic.md) | Engineer | Single-purpose; lead with "where it lives" + "why it exists"; diagram link if applicable; "see also" tail |
 | `questions.md` / `answers.md` | none (freeform) | Interrogative / verdict | Questions verbatim; answers cite file:line; gaps flagged "design gap — not implemented"; cross-cutting gaps numbered with active/latent status + confirm check |
 
@@ -116,9 +116,9 @@ The Confluence page is the deliverable; each intermediate follows a defined shap
 | [templates/confluence-design-page.md](templates/confluence-design-page.md) | Synthesizing the final Confluence page (Phase 7) |
 | [../shared/CONFLUENCE_EDITING.md](../shared/CONFLUENCE_EDITING.md) | Publishing onto a Confluence page that already has content (Phase 7) |
 | [templates/README.md](templates/README.md) | Writing the index page |
-| [templates/L0-executive-summary.md](templates/L0-executive-summary.md) | Writing the exec layer |
-| [templates/L1-technical-overview.md](templates/L1-technical-overview.md) | Writing the architect layer |
-| [templates/L2-deep-dive.md](templates/L2-deep-dive.md) | Writing the engineer file-by-file layer |
+| [templates/l0-executive-summary.md](templates/l0-executive-summary.md) | Writing the exec layer |
+| [templates/l1-technical-overview.md](templates/l1-technical-overview.md) | Writing the architect layer |
+| [templates/l2-deep-dive.md](templates/l2-deep-dive.md) | Writing the engineer file-by-file layer |
 | [templates/topic.md](templates/topic.md) | Each topic breakout |
 | [references/workflow-phases.md](references/workflow-phases.md) | Executing any phase in detail |
 | [references/diagrams-and-checklist.md](references/diagrams-and-checklist.md) | Drawing diagrams (Phase 5) and the final quality checklist (Phase 8) |

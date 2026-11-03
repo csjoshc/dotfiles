@@ -1,6 +1,6 @@
 # Global MCP Configuration Map
 
-**Summary:** Native config locations for [named-consumer reconciliation](../mcp.md#1-named-consumer-reconciliation), not a bulk-write target list.
+**Summary:** Native config locations for [named-consumer reconciliation](../MCP.md#1-named-consumer-reconciliation), not a bulk-write target list.
 Definitions live in `~/.secrets/mcp.json` and private-pack `~/.secrets/mcp.d/*.json` drop-ins.
 Start a new master from [mcp.example.json](mcp.example.json).
 Inspect the effective config root before editing; wrapper profiles can use a different root from the base CLI.
@@ -28,7 +28,7 @@ Inspect the effective config root before editing; wrapper profiles can use a dif
 ## Secret references per target
 
 Definitions contain references and explicit `credentialSource: work|personal` ownership.
-For file-backed credentials, use [scoped startup](../mcp.md#scoped-startup-for-an-individually-reconciled-consumer) so only named variables reach the child process.
+For file-backed credentials, use [scoped startup](../MCP.md#scoped-startup-for-an-individually-reconciled-consumer) so only named variables reach the child process.
 Keep values in the owning private store, not native config, parent shell exports or a whole-file sourcing wrapper.
 Preserve native OAuth and account stores rather than translating them into file-backed credentials.
 Codex receives no work credentials.
@@ -44,7 +44,7 @@ Codex receives no work credentials.
 Use the installed consumer's schema, not one shared entry shape.
 For example, OpenCode local entries use a command array; Claude-style stdio entries use `command` and `args`.
 Keep definition metadata, including credential ownership, out of native entries.
-See [target-specific formats](../mcp.md#target-specific-formats).
+See [target-specific formats](../MCP.md#target-specific-formats).
 
 ## Claude Code specifics
 
@@ -61,4 +61,4 @@ See [target-specific formats](../mcp.md#target-specific-formats).
 `claude mcp list` checks discovery/connectivity; `claude mcp get <name>` checks the selected definition.
 Neither proves an authenticated native tool call.
 A successful CLI exit or non-empty assistant summary is also insufficient: verify the actual requested tool result, expected identity and final binding.
-Follow the [reconciliation workflow](../mcp.md#1-named-consumer-reconciliation) for entry-level rollback, missing-credential checks, native activation and retirement gates.
+Follow the [reconciliation workflow](../MCP.md#1-named-consumer-reconciliation) for entry-level rollback, missing-credential checks, native activation and retirement gates.
