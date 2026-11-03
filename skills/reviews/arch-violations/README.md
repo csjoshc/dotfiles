@@ -43,7 +43,7 @@ a fresh session.
 ## Cross-reference
 
 For the mapping between these codes and the AP/M/P5 taxonomies, see
-[`../cross-reference.md`](../cross-reference.md).
+[`../CROSS_REFERENCE.md`](../CROSS_REFERENCE.md).
 
 ## Generator
 

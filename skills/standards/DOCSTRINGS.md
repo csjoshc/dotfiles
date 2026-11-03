@@ -1,4 +1,4 @@
-# Commenting & Docstrings
+# Commenting and docstrings
 
 **Python:**
 - **Format:** Google style ([reference](https://google.github.io/styleguide/pyguide.html#38-comments-and-docstrings))

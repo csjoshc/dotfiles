@@ -11,7 +11,7 @@ implementation. Bare `/todo` drives. `/todo auto` is an alias. `/todo manual`
 emits the next-stage prompt without driving.
 
 - **Drive (default):** detect state, create missing artifacts from the request
-  and the repo, then run each required stage. Pause only for load-bearing
+   and the repo, then run each required stage. Pause only for load-bearing
   decisions in [references/auto-driver.md](references/auto-driver.md).
 - **Manual:** report the next skill and emit its prompt. The user runs that
   stage, then invokes `/todo manual` again.
@@ -42,7 +42,7 @@ Follow [references/auto-driver.md](references/auto-driver.md).
 
 1. Detect state from paths and ticket frontmatter. Do not ingest every ticket body.
 2. If fresh and the user named work: write a thin DAG + compact tickets, or skip
-   tickets for a small change. Proceed on Tier 1 assumptions.
+   tickets for a small change. Proceed with authorized, evidence-supported assumptions.
 3. Spawn one BUILD subagent per implementation ticket. Parallel only when
    `Depends-On` is satisfied, `Files:` are disjoint, and risk is low.
    Serialize overlapping files, mutation hubs, integration gates, and
@@ -67,9 +67,9 @@ from [references/prompt-templates.md](references/prompt-templates.md) or
 
 ## Escalation
 
-Halt and ask only for auth, public API, data-model, security, conflicting
-tickets, undefined success, a failed evidence review, or a specialist skill's
-own sign-off. Record reversible assumptions on the ticket.
+Halt for an unresolved consequential decision, conflicting tickets, undefined
+success, a failed evidence review, or a required sign-off not already granted.
+Record load-bearing assumptions on the ticket.
 See `~/dotfiles/skills/shared/ASSUMPTION_TIERS.md`.
 
 ## Status output

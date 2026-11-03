@@ -6,7 +6,7 @@ description: "Addresses PR review feedback with evidence and per-fix verificatio
 # PR Fix
 
 Address actionable review feedback one fix at a time.
-Read [workflow.md](workflow.md) before the first fix and [comment-types.md](comment-types.md) for relevant comment types.
+Read [WORKFLOW.md](WORKFLOW.md) before the first fix and [COMMENT_TYPES.md](COMMENT_TYPES.md) for relevant comment types.
 
 1. Gather the current diff and comments; skip resolved, outdated and status-only comments.
 2. Validate each request against the contract and code, then order the work by risk and dependencies.

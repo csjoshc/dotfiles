@@ -1,4 +1,4 @@
-# evidence-reviewer
+# Evidence reviewer
 
 ## Contents
 
@@ -35,8 +35,8 @@ You return exactly one verdict:
   exist, or aren't reproducible. Re-run the AC verification or
   produce the artifact before the next ticket proceeds.
 
-This skill implements the audit pattern documented in
-[ticket-review's PATTERNS.md → Pattern 18](../ticket-review/PATTERNS.md).
+This skill checks completion evidence described in
+[AP-18](ANTI_PATTERNS.md#ap-18-completion-contradicts-evidence).
 
 ---
 
@@ -198,10 +198,9 @@ Read the subagent's final report for these signals:
   output has counts.
 - "all ACs pass" with the skip count > 0 — break it down per-AC.
 
-### 5. Wrapper-target verification (Pattern 17 cross-check)
+### 5. Wrapper-target verification (AP-26)
 
-If the ticket touched a Makefile target, wrapper script, or compose
-target:
+If the ticket changed an operator entry point or behavior beneath it:
 
 - Did the subagent's verification use the LITERAL wrapper (`make
   X`) or a sidestep (`docker compose up svc1 svc2`)?
@@ -331,8 +330,7 @@ direction.
 
 ## Related skills
 
-- [`/ticket-review`](../ticket-review/SKILL.md) — Pattern 18 is the
-  ticket-review rule that mandates this review
+- [`/ticket-review`](../ticket-review/SKILL.md) — checks ticket readiness
 - [`/challenge`](../challenge/SKILL.md) — AP-26 and AP-27 are the
   upstream anti-patterns that drive the need for this gate
 - [`/spec`](../spec/SKILL.md) — brief-audit step is

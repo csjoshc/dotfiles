@@ -17,7 +17,7 @@ Examples: [TESTS.md](TESTS.md).
 - **Tautological:** the expected value is recomputed the way the code computes it (`expect(add(a, b)).toBe(a + b)`), so it passes by construction. Take expected values from an independent source: a known literal, a worked example, the spec.
 - **Horizontal slicing:** all tests first, then all code. Bulk tests check imagined behavior and the shape of things, and you commit to test structure before you understand the code. Work in vertical slices: each test is a tracer bullet shaped by what the last cycle taught you.
 
-More: [shared/TEST_ANTIPATTERNS.md](../shared/TEST_ANTIPATTERNS.md).
+More: [shared/TEST_ANTI_PATTERNS.md](../shared/TEST_ANTI_PATTERNS.md).
 
 ## Rules of the loop
 
@@ -89,7 +89,7 @@ Read only when the situation matches:
 - [TEST_CRAFT.md](TEST_CRAFT.md): FIRST, flaky tests, smells, coverage, doubles, integration/e2e, black-box techniques, pyramid
 - [INTERFACE_DESIGN.md](INTERFACE_DESIGN.md): testable surfaces, interaction specs, Deps/Params/Payload, fractal companions
 - [MOCKING.md](MOCKING.md) / [MOCK_CONTRACT.md](MOCK_CONTRACT.md): boundary mocks and canonical doubles; MOCK_CONTRACT is required when the red-step test introduces an external boundary mock
-- [MUTATION.md](MUTATION.md): auto-fires at green for TOQ entries with `mutation_candidate: true` (T1 + score > 60); optional otherwise
+- [MUTATION.md](MUTATION.md): targeted checks when test sensitivity needs evidence
 - [REFACTORING.md](REFACTORING.md): the refactor step after green
 - [CI_CD.md](CI_CD.md): running tests locally or in CI
 - [DRY_RUN.md](DRY_RUN.md): a test or run uses dry-run mode

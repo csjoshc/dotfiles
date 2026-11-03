@@ -56,7 +56,7 @@ If already on the PR branch, detect repo and PR automatically via `gh pr view`.
 Local mode: no PR, no posting. Use it when the user asks to review before
 pushing, or when the current branch has no PR. Base defaults to the merge-base
 with the remote default branch. Context commands are in
-`reference/review-operations.md` → Local mode.
+`references/review-operations.md` → Local mode.
 
 ### Diff pane
 
@@ -78,22 +78,22 @@ On exit 1, report the diagnostic and any fallback command printed.
 ## Workflow Summary
 
 1. Run pre-flight checks and fetch the PR context (local mode: the git diff).
-2. Gather standards from `reference/review-standards.md` and repo-local policy files.
+2. Gather standards from `references/review-standards.md` and repo-local policy files.
 3. Run deterministic checks before LLM critique when available.
-4. Launch specialist review lenses from `reference/review-lenses.md`.
+4. Launch specialist review lenses from `references/review-lenses.md`.
 5. Validate, deduplicate, and sort findings into `REVIEW-FINDINGS` blocks.
 6. Independent re-check: a harness subagent with a different chat model (at
    minimum fresh context with no view of this transcript) re-derives each
    verdict and verifies proof targets; `OVERRULE` findings drop to
    `DISMISSED` with the reason, a skipped re-check caps confidence at MEDIUM
-   (workflow in `reference/review-operations.md`).
+   (workflow in `references/review-operations.md`).
 7. Preserve and verify original proof before fixes; disposition and fix findings.
    Repeat targeted review as needed (see below).
 8. Assemble the final findings, dispositions, gates and ledger; validate the
    transcript with `reviews/validate.py --repo <root>` (`--local` in local mode).
    Exit 0 is required before reporting or posting.
 9. PR mode: post the remaining unresolved comments and a summary using
-   `reference/review-operations.md`. Local mode: print unresolved findings in chat
+   `references/review-operations.md`. Local mode: print unresolved findings in chat
    as `file:line` with the suggested fix, and post nothing.
 
 Do not expand the full lens definitions or posting templates here. Load the
@@ -106,7 +106,7 @@ companions below.
 Every `/pr-review` session emits, in order:
 
 1. One or more `REVIEW-FINDINGS` fenced blocks (schema in
-   [`~/dotfiles/skills/reviews/schemas.md`](../reviews/schemas.md)).
+   [`~/dotfiles/skills/reviews/SCHEMAS.md`](../reviews/SCHEMAS.md)).
 2. `REVIEW-GATE: phase-1 → report. Criteria: [...]. Proceeding: yes.`
 3. `REVIEW-LEDGER` YAML summarizing counts and confidence.
 4. `REVIEW-GATE: report → post. Criteria: [validator exit 0: met]. Proceeding: yes.`
@@ -133,13 +133,13 @@ Architectural Drift. `line` is the new-file line number, not the diff-text
 position.
 
 Fixed phase sequence is documented in
-[`~/dotfiles/skills/reviews/runbook.md`](../reviews/runbook.md).
+[`~/dotfiles/skills/reviews/RUNBOOK.md`](../reviews/RUNBOOK.md).
 
 ---
 
 ## Review Lenses (supplemental)
 
-Use alongside the specialist lenses in `reference/review-lenses.md`. Apply only when relevant to the diff.
+Use alongside the specialist lenses in `references/review-lenses.md`. Apply only when relevant to the diff.
 
 Operate as `Mode: Reviewer`: hunt **EO&D** (errors, omissions, discrepancies) from the diff and on-disk artifacts — not from author narrative or checkbox status. Same vocabulary as `shared/EVIDENCE_REVIEWER.md`.
 
@@ -177,15 +177,15 @@ req.body.user_id  →  used in `WHERE id = ${user_id}`
 
 | File                                                       | Role                                                                    | Load when        |
 | ---------------------------------------------------------- | ----------------------------------------------------------------------- | ---------------- |
-| [`reference/review-lenses.md`](reference/review-lenses.md)         | Specialist agents, checklists, validation, output format                | Every invocation |
-| [`reference/review-standards.md`](reference/review-standards.md)   | Standards cited by the standards compliance lens                        | Every invocation |
-| [`reference/review-operations.md`](reference/review-operations.md) | Pre-flight, commands, posting flow, platform-context handling, traceability execution | Every invocation |
-| [`../reviews/schemas.md`](../reviews/schemas.md)                   | Fenced-block schemas + source-tag rules                                 | Every invocation |
-| [`../reviews/runbook.md`](../reviews/runbook.md)                   | Fixed phase sequence shared with cleanup                                | Every invocation |
+| [`references/review-lenses.md`](references/review-lenses.md)         | Specialist agents, checklists, validation, output format                | Every invocation |
+| [`references/review-standards.md`](references/review-standards.md)   | Standards cited by the standards compliance lens                        | Every invocation |
+| [`references/review-operations.md`](references/review-operations.md) | Pre-flight, commands, posting flow, platform-context handling, traceability execution | Every invocation |
+| [`../reviews/SCHEMAS.md`](../reviews/SCHEMAS.md)                   | Fenced-block schemas + source-tag rules                                 | Every invocation |
+| [`../reviews/RUNBOOK.md`](../reviews/RUNBOOK.md)                   | Fixed phase sequence shared with cleanup                                | Every invocation |
 | [`../reviews/validate.py`](../reviews/validate.py)                 | Pre-post validator (stdlib-only)                                        | Before posting   |
 | [`../reviews/arch-violations/`](../reviews/arch-violations/)       | Architectural-violation catalog (11 files; index in README.md)          | Lens 6 runs      |
 | [`~/dotfiles/skills/shared/QUALITY_RUBRIC.md`](../shared/QUALITY_RUBRIC.md) | Supplementary rubric (M1–M12, Tiers A–I, anti-patterns)                 | Supplementary    |
-| [`~/dotfiles/skills/shared/TEST_ANTIPATTERNS.md`](../shared/TEST_ANTIPATTERNS.md) | Supplementary test anti-pattern catalog                            | Supplementary    |
+| [`~/dotfiles/skills/shared/TEST_ANTI_PATTERNS.md`](../shared/TEST_ANTI_PATTERNS.md) | Supplementary test anti-pattern catalog                            | Supplementary    |
 | [`~/dotfiles/skills/shared/SKILL_NOISE_TERMS.md`](../shared/SKILL_NOISE_TERMS.md) | Skill-internal terms that must not appear in committed artifacts — flag as `scope-leak` | When reviewing comments, CI YAML, Makefile, PR body |
 
 ---

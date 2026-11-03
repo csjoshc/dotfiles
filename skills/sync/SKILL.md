@@ -10,9 +10,9 @@ For a named mode, read its file below.
 
 | Task | Read | Source |
 |---|---|---|
-| Sync, audit or ingest skills; fix broken or stale links | [skills.md](skills.md) (run `sync.py`) | `~/dotfiles/skills` |
-| Reconcile, toggle or onboard one native MCP consumer | [mcp.md](mcp.md) | `~/.secrets/mcp.json` and private-pack `~/.secrets/mcp.d/` definitions |
-| Rotate or add a token or API key | [mcp.md#rotating-a-token](mcp.md#rotating-a-token) | The binding's declared work or personal credential store |
+| Sync, audit or ingest skills; fix broken or stale links | [SKILLS.md](SKILLS.md) (run `sync.py`) | `~/dotfiles/skills` |
+| Reconcile, toggle or onboard one native MCP consumer | [MCP.md](MCP.md) | `~/.secrets/mcp.json` and private-pack `~/.secrets/mcp.d/` definitions |
+| Rotate or add a token or API key | [MCP.md#rotating-a-token](MCP.md#rotating-a-token) | The binding's declared work or personal credential store |
 | Sync or audit guard hooks (`/sync hooks`) | [../shared/HOOK_PRINCIPLES.md#guard-sync](../shared/HOOK_PRINCIPLES.md#guard-sync) | `skills/hooks/` and the dotfiles `BOM.md` |
 
 With no mode specified, include the guard audit alongside skill-link discovery.

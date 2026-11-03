@@ -48,7 +48,7 @@ Without the table, every reader has to grep across mode-specific subsections to 
 
 ### Internal labels are doc-filename identifiers, not source-comment identifiers
 
-`docs/ADR-XXX.md` is a fine filename. Copying `ADR-XXX` (or `T-NNN`, `Constitution P\d+`, `Slice \d+`, `IG-\d+G\d+`, `RISK-NN`, `Pattern \d+`, `AP-\d+`) into source-code docstrings, code comments, or other doc-page bodies is not. The label tells the reader nothing they didn't already know from filename or context; the *why* of the decision is what they actually need.
+`docs/ADR-XXX.md` is a fine filename. Copying `ADR-XXX` (or `T-NNN`, `Constitution P\d+`, `Slice \d+`, `IG-\d+G\d+`, `RISK-NN`, `AP-\d+`) into source-code docstrings, code comments, or other doc-page bodies is not. The label tells the reader nothing they didn't already know from filename or context; the *why* of the decision is what they actually need.
 
 When a runtime docstring or a doc body needs to reference an ADR, pair the rationale prose with the stable path:
 

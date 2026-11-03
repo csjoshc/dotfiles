@@ -125,8 +125,8 @@ decisions): "PRD §X names this `agent.local-<vendor>.yaml` but §Y says
 the runtime is configurable. Which is wrong — the name or the
 commitment?" The user picks; the answer goes in the ledger.
 
-This audit is the upstream analog of `challenge`'s Naming-Test
-coupling sub-test and `ticket-review` Pattern 15. Catching the
+This audit applies the shared naming checks AP-24 and AP-25.
+Catching the
 issue at PRD time means the ticket-review check is a no-op.
 
 ## Divergent thinking lenses
@@ -187,10 +187,8 @@ In the first response after invocation:
 
 See [`~/dotfiles/skills/shared/ASSUMPTION_TIERS.md`](../shared/ASSUMPTION_TIERS.md) for canonical tier definitions.
 
-**Domain-specific examples for prd:**
-- **Tier 1 (reversible):** Ticket naming, ordering — proceed, flag for review
-- **Tier 2 (architecture):** Feature scope boundaries, dependency sequencing — check STANDARDS.md
-- **Tier 3 (security):** Compliance/privacy-impacting features — always block for human confirmation
+Assess the actual consequence and authorization for each decision.
+Reuse prior approvals and ask when a consequential choice remains unresolved.
 
 ## Examples (Few-Shot)
 

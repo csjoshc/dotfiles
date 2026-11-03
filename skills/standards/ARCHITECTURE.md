@@ -1,4 +1,4 @@
-# Architecture Decisions
+# Architecture decisions
 
 ## API Pattern
 - **Default:** REST with JSON responses
@@ -26,14 +26,14 @@
 
 ## Code Organization
 
-**Backend structure:**
+**Example backend structure:** Adapt to the project; no layout or pure layer is required by default.
 ```
 src/
 ├── api/
 │   ├── routes/      # HTTP endpoint handlers
 │   ├── dto/         # Data transfer objects (Pydantic models)
 │   └── helpers.py   # Shared helper functions
-├── domain/          # Pure business logic (no external deps)
+├── domain/          # Business logic; pure where needed
 ├── services/        # Orchestration, calls domain + infrastructure
 ├── config/          # Configuration loading
 └── models/          # Database models

@@ -11,7 +11,7 @@ sibling codes from the same row.
 
 **Source taxonomies:**
 
-- **AP-1..AP-16** — [`challenge/references/anti-patterns.md`](../challenge/references/anti-patterns.md) (design altitude)
+- **AP-1..AP-31** — [shared anti-patterns](../shared/ANTI_PATTERNS.md) (planning and implementation)
 - **ARCH-\*-\*** — [`reviews/arch-violations/`](arch-violations/README.md) (diff / both altitudes)
 - **M1..M12** + **P5-1..P5-12** — [`~/dotfiles/skills/shared/QUALITY_RUBRIC.md`](../shared/QUALITY_RUBRIC.md) (mechanical / subjective)
 
@@ -80,9 +80,9 @@ missing entry; some patterns genuinely live at one altitude only.
 | Missing anti-corruption layer | — | ARCH-BND-ACL | — | Vendor types / error codes flow unchanged through callers. |
 | Public surface leaks internals | — | ARCH-BND-LEAK | — | ORM rows, internal enums, storage shape exposed on the API boundary. |
 | Law of Demeter (reaching through collaborators) | — | ARCH-BND-DEMETER | — | Deep `a.b.c.d` attribute chains in callers. The fingerprint is nested mock structures in tests. Distinct from BND-LEAK: LEAK exposes internals outward; DEMETER reaches through collaborators inward. Covers W9006. |
-| Eager construction of infrastructure at init | AP-16 | ARCH-BND-EAGER-INIT | P5-13 | `def __init__(self, db=None): self.db = db or PostgresClient()` and module-level client construction. No DI seam; import has side effects. Covers W9301. |
+| Eager construction of infrastructure at init | AP-16 | ARCH-BND-EAGER-INIT | P5-13 | Resource construction causes a demonstrated lifecycle, failure-handling, or testability problem. Covers W9301. |
 | Upward import / wrong-direction dependency | — | ARCH-DEP-UP | — | Pure layer imports infrastructure or transport. |
-| I/O primitive inside a pure module | AP-15 | ARCH-DEP-IO-IN-PURE | — | `open()`, `requests`, `subprocess`, socket, clock inside a pure/domain module. Distinct from DEP-UP: no upward import is required — the *use* of the primitive is the violation. Covers W9004 and the AI-specific flavor of W9010. |
+| I/O primitive inside a pure module | AP-15 | ARCH-DEP-IO-IN-PURE | — | An effect violates a declared pure boundary or causes a concrete problem; a domain name, import, or value alone is not proof. Covers W9004 and W9010. |
 | Dependency cycle | — | ARCH-DEP-CYCLE | — | Mutually-importing modules; blocks isolation testing. |
 | Cross-package side-importing (peer reach-across) | — | ARCH-DEP-SIDE | — | Feature A imports Feature B's internals. |
 | Shared mutable state across requests/threads | — | ARCH-STATE-SHARED | P5-9 | Module-level cache mutated per-request; P5-9 is the same smell phrased as a code-review heuristic. |
@@ -145,9 +145,9 @@ Each was added as a new smell in its owning file, not as a new file.
 
 | W-code | Pattern | ARCH | Lives in |
 | --- | --- | --- | --- |
-| W9004 | I/O primitive (`open`, `requests`, socket) in pure/domain layer | ARCH-DEP-IO-IN-PURE | [`arch-violations/01-dependency-direction.md`](arch-violations/01-dependency-direction.md) |
-| W9010 | Cross-context HTTP call (`requests.post`) in a use-case module | ARCH-DEP-IO-IN-PURE | [`arch-violations/01-dependency-direction.md`](arch-violations/01-dependency-direction.md) |
-| W9301 | Constructor-time side effect / direct instantiation of infrastructure | ARCH-BND-EAGER-INIT | [`arch-violations/02-boundary-contracts.md`](arch-violations/02-boundary-contracts.md) |
+| W9004 | Candidate I/O in a potentially pure layer; verify the boundary and effect | ARCH-DEP-IO-IN-PURE | [`arch-violations/01-dependency-direction.md`](arch-violations/01-dependency-direction.md) |
+| W9010 | Candidate cross-context HTTP call; verify the boundary and consequences | ARCH-DEP-IO-IN-PURE | [`arch-violations/01-dependency-direction.md`](arch-violations/01-dependency-direction.md) |
+| W9301 | Candidate constructor-time effect; verify the lifecycle risk | ARCH-BND-EAGER-INIT | [`arch-violations/02-boundary-contracts.md`](arch-violations/02-boundary-contracts.md) |
 | W9401 | Domain-entity mutability (mutable `@dataclass`, in-place mutation inside a single flow) | ARCH-STATE-DOMAIN-MUTATION | [`arch-violations/03-state-concurrency.md`](arch-violations/03-state-concurrency.md) |
 | W9006 | Law of Demeter / deep attribute chains (`order.user.address.get_zip()`) | ARCH-BND-DEMETER | [`arch-violations/02-boundary-contracts.md`](arch-violations/02-boundary-contracts.md) |
 
@@ -200,7 +200,7 @@ table; they shape its next revision.
 
 ## Resolved
 
-- **Proof requirement widening (item 2, resolved).** `schemas.md`
+- **Proof requirement widening (item 2, resolved).** `SCHEMAS.md`
   now requires `proof:` for `severity: CRITICAL`, `category:
   Architectural Drift`, or `category: Layer` with `severity: HIGH` or
   `CRITICAL`. Validator function renamed
@@ -210,11 +210,11 @@ table; they shape its next revision.
   checklist widened from 3-of-4 to 4-of-5 with criterion #5:
   "`suggested_fix` eliminates the quoted evidence pattern — it does
   not rename it, relocate it, inject it, or wrap it behind a new
-  parameter." `schemas.md` `suggested_fix` bullet updated with the
+  parameter." `SCHEMAS.md` `suggested_fix` bullet updated with the
   same rule for `category: Architectural Drift` and `category: Layer`.
 - **AP / P5 counterparts for the new structural codes (resolved).**
   `AP-15` ("I/O in the pure layer") and `AP-16` ("eager construction
-  of infrastructure") added to `challenge/references/anti-patterns.md`.
+  of infrastructure") in `shared/ANTI_PATTERNS.md`.
   `P5-13` ("eager construction at init") and `P5-14` ("mutable domain
   entity / in-place mutation") added to
   `~/dotfiles/skills/shared/QUALITY_RUBRIC.md` Part 5. Demeter left without an M-code

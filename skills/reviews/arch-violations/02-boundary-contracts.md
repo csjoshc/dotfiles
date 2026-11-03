@@ -135,40 +135,22 @@ the chain crosses a declared layer boundary) / severity `MEDIUM` /
 
 ### Eager construction of infrastructure at init or import time
 
-**Shape (language-agnostic):** A class, module, or service
-instantiates expensive, failure-prone, or environment-coupled
-collaborators (DB clients, HTTP clients, message brokers, file
-handles, network sockets, background threads) directly inside its
-`__init__`, at module import, or via a default argument that
-evaluates at definition time. No dependency injection, no lazy
-initialization, no configurable seam. The canonical shape is
-`def __init__(self, db=None): self.db = db or PostgresClient()` —
-the fallback *looks* injectable but defaults to a concrete client
-that the module now depends on unconditionally for its own import.
+**Shape:** Resource creation or side effects during import or construction
+cause a concrete lifecycle, failure-handling, or testability problem.
+Constructing a collaborator is not a violation by itself.
 
-**Decidable at:** `both` — /challenge should set "external
-collaborators are injected through a port, never constructed at
-init or module-load" as a policy. pr-review/cleanup catches the
-direct-construction pattern on the diff.
+**Decidable at:** `both` - assess the stated lifecycle and actual call sites
+against project requirements.
 
-**Why it compounds:** Every test of the class now requires either a
-working collaborator or an elaborate mock of the constructor. The
-class cannot be reused in a different context (different DB, test
-harness, migration script) without the same collaborator graph. If
-construction can fail — network unreachable, config missing — that
-failure propagates to every caller trying to instantiate the class,
-often at import time where it crashes the whole process before any
-error-handling layer gets a chance. Module import gains side effects
-(opens connections, reads config, starts threads), making import
-order load-bearing.
+**Why it matters:** Opening a connection at import can fail before the
+application can handle the error or leave resource cleanup unclear.
+Give resources a clear owner and cleanup path; inject or delay creation
+when that solves the demonstrated problem.
 
-Distinct from `ARCH-BND-ACL`: ACL is about *translating* vendor
-types at the boundary so callers don't import vendor SDKs. EAGER-INIT
-is about *owning* the construction of collaborators instead of
-receiving them. A module can have a clean ACL and still violate
-EAGER-INIT by constructing its own adapter.
+Distinct from `ARCH-BND-ACL`, which concerns vendor types crossing a
+boundary. A clean boundary does not resolve a resource lifecycle problem.
 
-**Category mapping:** `category: Layer` / severity `HIGH` / `rule_code: ARCH-BND-EAGER-INIT`
+**Category mapping:** `Layer` for a declared boundary violation, otherwise `Standards` / severity based on impact / `rule_code: ARCH-BND-EAGER-INIT`
 
 ---
 
@@ -181,7 +163,7 @@ EAGER-INIT by constructing its own adapter.
 | Missing anti-corruption layer | `rg -n "from <vendor-sdk>" --type <lang>` showing vendor types imported outside a single adapter directory; OR graph query of callers of the vendor package crossing >1 layer. |
 | Public surface leaks internals | Schema diff / OpenAPI diff showing ORM column names in response bodies; OR `rg -n "class .*Row\|def .*_model" <public-api-dir>/` showing storage types on the boundary. |
 | Demeter violation | `rg -nE "\.\w+\.\w+\.\w+" <caller-dir>/` surfacing three-deep access chains; OR a test file that builds nested mock chains (`rg -n "\.return_value\." <test-dir>/`) — each nested `.return_value.` is a collaborator the code under test knows about. |
-| Eager construction | `rg -nE "def __init__.*=\s*None.*\n.*or \w+\(\)" <dir>/ -U` for the `x = x or Client()` anti-pattern; OR `rg -n "= \w+Client\(\)\|= \w+\(\)" <module-top>/` for module-level construction; OR a test that imports the module with no network available and observes import failure. |
+| Eager construction | Show the resource creation and the concrete lifecycle, failure-handling, or testability problem it causes. A constructor call alone is not proof. |
 
 Prose alone never satisfies proof. A reviewer should re-run the command
 and see the same evidence.
@@ -300,12 +282,8 @@ and see the same evidence.
     tests/services/test_order_service.py:31
     Three tests patch module-level attributes — the X-ray of coupling.
   suggested_fix: |
-    Make `db` and `stripe` required parameters (no default). Assemble
-    `OrderService` once in `src/bootstrap/app.py`, passing real clients.
-    Tests construct with in-memory fakes. Fix must delete the `None`
-    defaults *and* the `or Client()` fallback — changing the default to
-    `db: DbPort = NullDb()` when `NullDb()` itself does real work at
-    module import preserves the eager-init shape.
+    Give client construction and cleanup an owner that can handle failure.
+    Pass clients in or defer creation if that fits the application lifecycle.
 ```
 ````
 
@@ -341,8 +319,8 @@ I/O, and the stdlib's logger registry is designed for exactly this
 access pattern. The violation is when the default path opens a
 connection, reads a file, or sends a request. Null-object defaults
 (`db or NullDb()` where `NullDb` has an empty constructor and no I/O)
-are fine provided the test suite can swap them. The discriminator is:
-does `Service()` with no arguments cause *any* effectful work?
+are fine provided the test suite can swap them. Identify the actual risk,
+not merely whether `Service()` performs an effect.
 
 ---
 
@@ -355,7 +333,7 @@ does `Service()` with no arguments cause *any* effectful work?
 | Missing anti-corruption layer | partial — should mandate adapter | ✅ | ✅ |
 | Public surface leaks internals | partial — sets boundary-type policy | ✅ | ✅ |
 | Demeter violation | ❌ — emerges in code | ✅ | ✅ |
-| Eager construction | partial — sets DI / no-construction-at-init policy | ✅ | ✅ |
+| Eager construction | partial — identifies lifecycle and failure risks | ✅ | ✅ |
 
 **partial** means /challenge sets the policy but cannot see the code;
 pr-review/cleanup should emit `category: Architectural Drift` with

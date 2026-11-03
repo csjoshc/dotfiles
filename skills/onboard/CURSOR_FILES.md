@@ -37,4 +37,4 @@ Cursor reads **`.cursorignore`** at the project root for indexing and `@` contex
 
 When merging into an existing `.cursorignore`: keep user lines; append missing patterns; deduplicate exact lines; preserve section comments.
 
-Verbatim Universal / npm / Python blocks live in [cursorignore-blocks.md](cursorignore-blocks.md). Copy what applies to the detected stack.
+Verbatim Universal / npm / Python blocks live in [CURSORIGNORE_BLOCKS.md](CURSORIGNORE_BLOCKS.md). Copy what applies to the detected stack.

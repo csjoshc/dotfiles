@@ -1,4 +1,4 @@
-# SKILL_NOISE_TERMS.md
+# Skill noise terms
 
 Terms that are **skill-internal scaffolding** — they must not appear in any committed artifact
 that a downstream reader (or external contributor) will encounter. Specifically:
@@ -18,6 +18,15 @@ the long-lived tree.
 
 > **Used by**: `pr-review`, `cleanup`, `pr-create` (pre-flight grep), `onboard` (fork audit), `ticket-review` (build-stage scan)
 > **Severity when found**: LOW (one-off comment) · MEDIUM (CI YAML, Makefile, docs, config filename) · HIGH (docstring on a public surface, path literal, identifier name)
+
+## Contents
+
+- "Constitution" system (cross-skill policy labels)
+- spec / ticket lifecycle
+- challenge
+- ticket-review
+- pr-review / cleanup
+- How to apply
 
 ---
 
@@ -59,7 +68,7 @@ the long-lived tree.
 
 | Term / Pattern | Explanation |
 |---|---|
-| `AP-1` … `AP-25` | Antiplan anti-pattern codes |
+| `AP-1` … `AP-31` | Shared anti-pattern codes |
 | `Phase 0\|1\|2\|3\|3.5` (challenge context) | Antiplan phase labels |
 | `BROWNFIELD-CONTEXT`, `GREENFIELD-CONTEXT` | Antiplan section headers |
 | `PROBLEM-STATEMENT`, `TICKET-DAG`, `INTEGRATION-GATES` | Antiplan PRD section names |
@@ -81,7 +90,6 @@ the long-lived tree.
 
 | Term / Pattern | Explanation |
 |---|---|
-| `Pattern 1–15` | Ticket-critic issue-pattern codes |
 | `AC→Test traceability` | Ticket-critic review phrase |
 | `machine-executable verification` | Ticket-critic AC quality label |
 | `MRA` (Minimal Reproducible Artifact) | Ticket-critic jargon |
@@ -129,7 +137,6 @@ IG-[0-9]+G[0-9]*      # integration gate IDs
 Slice [0-9]+
 Constitution P[0-9]+|^P[0-9]+\b|[^A-Z]P[0-9]+\b
 AP-[0-9]+
-Pattern [0-9]+        # ticket-review codes
 M[0-9]+\b             # rubric dimension codes (in code context only)
 ```
 

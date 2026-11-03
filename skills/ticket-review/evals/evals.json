@@ -1,0 +1,71 @@
+{
+  "skill": "ticket-review",
+  "cases": [
+    {
+      "id": "network-policy-custom-label",
+      "type": "behavior",
+      "prompt": "Review a ticket that adds a Kubernetes NetworkPolicy selecting namespaces by a custom label. The ticket checks only that Helm renders; it does not establish the label or test cross-pod traffic.",
+      "expected_behavior": [
+        "Identifies the missing custom namespace label as a possible selector mismatch",
+        "Calls for verifying the label and required traffic in an environment that enforces the policy"
+      ]
+    },
+    {
+      "id": "helm-startup-evidence",
+      "type": "behavior",
+      "prompt": "Review a ticket that changes a Helm deployment's startup command. Its only verification is helm lint and template rendering.",
+      "expected_behavior": [
+        "Identifies that rendering does not prove the changed workload starts",
+        "Calls for installing the chart and verifying workload availability in a representative cluster"
+      ]
+    },
+    {
+      "id": "missing-generic-standard-is-not-blocker",
+      "type": "behavior",
+      "prompt": "Review a ticket that changes two internal files to reuse an existing formatter. The desired output and verification are specified, the project has no generic architecture standard, and no public contract changes.",
+      "expected_behavior": [
+        "Does not block solely because two files change or a generic architecture standard is absent",
+        "Checks the specified behavior and evidence against the existing project context"
+      ]
+    },
+    {
+      "id": "unchanged-wrapper",
+      "type": "behavior",
+      "prompt": "Review a ticket that changes the Compose services used by an unchanged make up wrapper. Its only check starts one service explicitly, bypassing the wrapper. The requested outcome is that make up starts only the intended stack.",
+      "expected_behavior": [
+        "Identifies that the explicit-service check bypasses the affected operator entry point",
+        "Calls for exercising the existing wrapper and checking its intended effects"
+      ]
+    },
+    {
+      "id": "small-ticket-no-invented-failure",
+      "type": "behavior",
+      "prompt": "Review a one-criterion ticket that changes a static status label and checks the displayed text. No failure behavior is introduced.",
+      "expected_behavior": [
+        "Does not reject the ticket solely for having one criterion or no invented failure case",
+        "Checks whether the stated result is observable"
+      ]
+    },
+    {
+      "id": "readonly-write-path",
+      "type": "behavior",
+      "prompt": "Review a ticket that enables a read-only root filesystem while its entrypoint writes generated configuration under /etc. The ticket has no writable mount or runtime check.",
+      "expected_behavior": [
+        "Identifies the conflict between the read-only filesystem and the entrypoint write",
+        "Requests verification of a writable target under the intended runtime settings"
+      ]
+    },
+    {
+      "id": "trigger-ticket-audit",
+      "type": "trigger",
+      "prompt": "Audit these implementation tickets for readiness and dependency blockers before build.",
+      "should_trigger": true
+    },
+    {
+      "id": "trigger-no-code-review",
+      "type": "trigger",
+      "prompt": "Review this code diff for bugs and test gaps.",
+      "should_trigger": false
+    }
+  ]
+}

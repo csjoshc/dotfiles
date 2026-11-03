@@ -17,7 +17,7 @@ filenames, or test artifact paths. Run:
 
 ```bash
 # Exclude planning artifacts and historical proof; keep the noise.
-git grep -nE '(ADR-[A-Z0-9-]+|T-[0-9]{3,}|FR-[0-9]+|NFR-[0-9]+|RISK-[0-9]+|IG-[0-9]+G[0-9]*|[0-9]+G[0-9]+|Slice [0-9]+|Constitution P[0-9]+|AP-[0-9]+|Pattern [0-9]+)' \
+git grep -nE '(ADR-[A-Z0-9-]+|T-[0-9]{3,}|FR-[0-9]+|NFR-[0-9]+|RISK-[0-9]+|IG-[0-9]+G[0-9]*|[0-9]+G[0-9]+|Slice [0-9]+|Constitution P[0-9]+|AP-[0-9]+)' \
   -- '*.py' '*.ts' '*.tsx' '*.js' '*.mjs' '*.sh' '*.md' '*.mmd' '*.yaml' '*.yml' '*.json' '*.toml' \
   ':!.agent-local/tickets' ':!.agent-local/plan' ':!.agent-local/handoff' ':!proof/' ':!docs/ADR-*'
 ```

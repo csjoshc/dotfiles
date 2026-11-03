@@ -35,7 +35,7 @@ PLAYWRIGHT_BACKEND_URL=http://localhost:8000   # backend API URL
 
 ### Option B: write a custom Playwright script
 
-Only when existing tests do not cover the requested behavior. Setup order: discover the frontend URL from project config, start required services, then verify the frontend responds. Playwright commands and a script skeleton: [SETUP.md](SETUP.md). Selector patterns: [SELECTORS.md](SELECTORS.md).
+Only when existing tests do not cover the requested behavior. Setup order: discover the frontend URL from project config, start required services, then verify the frontend responds. Playwright commands and a script skeleton: [setup.md](setup.md). Selector patterns: [selectors.md](selectors.md).
 
 ## Test artifact naming
 
@@ -62,17 +62,17 @@ a config or spec hardcodes them. Pick names by these rules:
   `gate-7-cycle-login-flow.png`.
 
 A playwright config with a hardcoded gate-slug `PROOF_DIR` is the
-canonical AP-24 failure (see `~/dotfiles/skills/challenge/references/anti-patterns.md`).
+canonical AP-24 failure (see `~/dotfiles/skills/shared/ANTI_PATTERNS.md`).
 
 ## Bug documentation
 
-When the user requests a persistent defect report, write it to `fixes/NN-bug-description.md` using [BUG_REPORT.md](BUG_REPORT.md). Otherwise report concise evidence in the response.
+When the user requests a persistent defect report, write it to `fixes/NN-bug-description.md` using [bug-report.md](bug-report.md). Otherwise report concise evidence in the response.
 
 ## Companion files
 
 Read only when the situation matches:
 
-- [SETUP.md](SETUP.md): starting services and custom Playwright scripts
-- [SELECTORS.md](SELECTORS.md): writing locators
-- [BUG_REPORT.md](BUG_REPORT.md): documenting a defect
-- [CHECKLIST.md](CHECKLIST.md): coverage checklist (navigation, forms, display, interactions) and troubleshooting table
+- [setup.md](setup.md): starting services and custom Playwright scripts
+- [selectors.md](selectors.md): writing locators
+- [bug-report.md](bug-report.md): documenting a defect
+- [checklist.md](checklist.md): coverage checklist (navigation, forms, display, interactions) and troubleshooting table

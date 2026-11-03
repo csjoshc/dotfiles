@@ -107,7 +107,8 @@ Weights table (override per repo via `.risk-registry.yaml: weights_override`):
 | `novelty` | new_file=8, new_public_api=10 |
 | `test_cost` | unit=1, characterization=2, contract=2, integration=4, e2e=10 |
 
-`mutation_candidate: true` is set when `tier == T1 AND score > 60`.
+Consider a targeted mutation when test sensitivity is uncertain and the change has meaningful risk.
+Set `mutation_candidate: true` only when that check can add useful evidence.
 
 ---
 
@@ -229,7 +230,7 @@ deferred:
 6. Sort descending.
 7. Apply bounding rules; mark overflow as deferred.
 8. Apply refactor prepend if applicable.
-9. Set mutation_candidate flags.
+9. Set mutation_candidate flags where a targeted mutation can add useful evidence.
 10. Write .agent-local/tickets/tdd/toq-<ticket-id>.yaml.
 11. Hand to Planning: present TOQ for user confirm / reprioritize / reject.
 ```

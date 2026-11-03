@@ -34,6 +34,7 @@ agents working in them.
 
 ## Core principles
 
+- **One owner per behavior.** Entry points for the same action call its shared operation; keep intentional differences explicit.
 - **Depth is a property of the interface, not the implementation.** A deep
   module can be built from small swappable parts, as long as they stay out of
   the interface.

@@ -2,7 +2,7 @@
 """Reviews pre-post validator.
 
 Mechanically checks a review transcript (from `pr-review` or `cleanup`)
-against the fenced-block contracts in schemas.md. Exits non-zero if any
+against the fenced-block contracts in SCHEMAS.md. Exits non-zero if any
 check fails. Run this before posting to GitHub or finalizing a cleanup
 report.
 
@@ -403,7 +403,7 @@ def structural_findings_have_proof(t: Transcript) -> list[str]:
       ARCH-BND-EAGER-INIT findings are exactly the kind that benefit from
       a `madge --circular` / `importlinter` / grep excerpt in `proof:`.
 
-    See schemas.md "Proof requirement (structural findings)"."""
+    See SCHEMAS.md "Proof requirement (structural findings)"."""
     errors = []
     for f in t.findings:
         sev = str(f.fields.get("severity", "")).upper()
@@ -426,7 +426,7 @@ def structural_findings_have_proof(t: Transcript) -> list[str]:
                 reason = f"Layer+{sev}+VALIDATED (Layer-HIGH rule)"
             errors.append(
                 f"finding {fid}: {reason} without `proof:` field "
-                f"(required by schemas.md 'Proof requirement (structural findings)')"
+                f"(required by SCHEMAS.md 'Proof requirement (structural findings)')"
             )
     return errors
 
@@ -435,7 +435,7 @@ def structural_findings_have_proof(t: Transcript) -> list[str]:
 def proof_targets_exist(t: Transcript) -> list[str]:
     """On-disk existence check for structural findings' proof targets.
 
-    schemas.md requires `proof:` for CRITICAL findings and Layer HIGH+;
+    SCHEMAS.md requires `proof:` for CRITICAL findings and Layer HIGH+;
     presence alone proved nothing: a fabricated path passes a presence-only
     gate. When `--repo` is given, every path-shaped token in the proof must
     exist under the repo root, and a `path::NAME` token must name something
@@ -523,7 +523,7 @@ def architectural_drift_has_plan_reference(t: Transcript) -> list[str]:
         if decidable not in {"design", "diff", "both"}:
             errors.append(
                 f"finding {fid}: Architectural Drift requires "
-                f"`decidable_at: design|diff|both` (schemas.md)"
+                f"`decidable_at: design|diff|both` (SCHEMAS.md)"
             )
         if not proof:
             errors.append(
@@ -549,7 +549,7 @@ def architectural_drift_has_plan_reference(t: Transcript) -> list[str]:
 def confidence_ceiling_respects_plan_present(t: Transcript) -> list[str]:
     """If `plan_present: false`, ledger confidence may not be HIGH. A
     review without a linked plan cannot fully assess architectural
-    drift, so we cap confidence at MEDIUM (schemas.md)."""
+    drift, so we cap confidence at MEDIUM (SCHEMAS.md)."""
     if t.ledger is None:
         return []
     plan_present = t.ledger.get("plan_present")
@@ -557,7 +557,7 @@ def confidence_ceiling_respects_plan_present(t: Transcript) -> list[str]:
     if plan_present is False and conf == "HIGH":
         return [
             "REVIEW-LEDGER: confidence='HIGH' requires plan_present=true "
-            "(schemas.md — architectural drift unassessable without a plan)"
+            "(SCHEMAS.md — architectural drift unassessable without a plan)"
         ]
     return []
 

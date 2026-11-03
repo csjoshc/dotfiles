@@ -1,0 +1,53 @@
+{
+  "skill": "spec",
+  "cases": [
+    {
+      "id": "concise-nonweb-brief",
+      "type": "behavior",
+      "prompt": "Use spec for a small CLI change: add --dry-run to an existing file organizer. It should print proposed moves without changing files. Give me a short brief, not tickets.",
+      "expected_behavior": [
+        "States that dry-run reports proposed moves without changing files and names suitable verification",
+        "Keeps the output concise without inventing a web stack or mandatory ticket sections"
+      ]
+    },
+    {
+      "id": "small-refactor",
+      "type": "behavior",
+      "prompt": "Use spec for a small refactor: two functions duplicate name normalization. Reuse a private helper and preserve their public outputs. Give me a concise brief.",
+      "expected_behavior": [
+        "States the preserved public behavior and a way to check it",
+        "Does not require a GitHub issue, issue filing, or an extensive interview"
+      ]
+    },
+    {
+      "id": "async-dialog-lifecycle",
+      "type": "behavior",
+      "prompt": "Use spec for a dialog that fetches details for a selected item. A user can close it and open another item before the first request finishes. Describe the behavior and verification.",
+      "expected_behavior": [
+        "Specifies that obsolete responses cannot update the current dialog and covers closing or changing selection",
+        "Names a check with controlled out-of-order responses and appropriate loading or failure behavior"
+      ]
+    },
+    {
+      "id": "todo-ticket-handoff",
+      "type": "behavior",
+      "prompt": "As the /todo pipeline's spec stage, write a ticket for an approved slice. Use the shared ticket contract and do not implement the change.",
+      "expected_behavior": [
+        "Uses the shared ticket contract including Stage NEW, dependencies, files, acceptance checks, and verification",
+        "Keeps implementation and required consumer updates together without implementing the ticket"
+      ]
+    },
+    {
+      "id": "trigger-defined-feature",
+      "type": "trigger",
+      "prompt": "Turn this defined feature into an engineering breakdown with observable acceptance criteria.",
+      "should_trigger": true
+    },
+    {
+      "id": "trigger-not-ticket-audit",
+      "type": "trigger",
+      "prompt": "Audit these existing implementation tickets for readiness and dependency blockers.",
+      "should_trigger": false
+    }
+  ]
+}

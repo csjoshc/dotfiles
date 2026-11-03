@@ -1,7 +1,7 @@
 # Phase 0 Mechanical Checks
 
 Every Phase 0 finding is non-negotiable; a later subjective judgment cannot dismiss it.
-Schema for the emitted block: [`~/dotfiles/skills/reviews/schemas.md`](../reviews/schemas.md).
+Schema for the emitted block: [`~/dotfiles/skills/reviews/SCHEMAS.md`](../reviews/SCHEMAS.md).
 
 | Check                      | Python                                 | TypeScript/JS                               |
 | -------------------------- | -------------------------------------- | ------------------------------------------- |
@@ -11,8 +11,8 @@ Schema for the emitted block: [`~/dotfiles/skills/reviews/schemas.md`](../review
 | Cyclomatic complexity      | `radon cc -n C` (>10 = refactor)       | `npx complexity-report`                     |
 | Duplication                | `jscpd .` (>5% = consolidate)          | same                                        |
 | Import cycles              | `pycycle` / `importlinter`             | `npx madge --circular`                      |
-| **Layer boundaries**       | delegate to `layer-boundary-critic.md` | same                                        |
-| **Dead code / redundancy** | delegate to `redundancy-watcher.md`    | same                                        |
+| **Layer boundaries**       | delegate to `LAYER_BOUNDARY_CRITIC.md` | same                                        |
+| **Dead code / redundancy** | delegate to `REDUNDANCY_WATCHER.md`    | same                                        |
 | Dead branches              | `# pragma: no cover` without reason    | `istanbul ignore` without reason            |
 | Commented-out blocks       | `grep -En '^\s*(#\|//)[^!]'`           | same                                        |
 | **Scope-leak vocabulary**  | `git grep -nE '(ADR-[A-Z0-9-]+\|T-[0-9]{3,}\|FR-[0-9]+\|NFR-[0-9]+\|RISK-[0-9]+\|IG-[0-9]+G[0-9]*\|[0-9]+G[0-9]+\|Slice [0-9]+\|Constitution P[0-9]+\|AP-[0-9]+)' -- '*.py'` (extend to docstrings) | `git grep -nE '<same>' -- '*.ts' '*.tsx' '*.js' '*.mjs' '*.sh'` |

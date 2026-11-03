@@ -1,4 +1,4 @@
-# Test Antipatterns
+# Test anti-patterns
 
 ## Contents
 

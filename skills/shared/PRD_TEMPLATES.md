@@ -1,7 +1,14 @@
-# Output Templates
+# PRD and ticket templates
 
 Templates for the deliverables produced by the challenge skill. These are
 populated once the plan is drafted and the user approves it.
+
+## Contents
+
+- PRD template
+- Ticket templates
+- §8c risk surface
+- prd-specific templates
 
 ---
 
@@ -43,7 +50,7 @@ The smallest set of features that proves the design works end-to-end:
 1. [Feature A] — [1-sentence description]
 2. [Feature B] — [1-sentence description]
 
-**MTP validation:** After [ticket IDs], integration gate IG-1 confirms:
+**MTP validation:** After [relevant slices], verify:
 - [given/when/then]
 - [given/when/then]
 
@@ -138,10 +145,10 @@ Errors: [error types and when]
 
 | ID | Statement | Source | Confidence | Impact if wrong | Validation method | Blocking? |
 |----|-----------|--------|------------|----------------|-------------------|-----------|
-| A-1 | [assumption] | Observed / User-stated / Inferred / Deferred | HIGH/MED/LOW | [consequence] | [how to validate] | Yes/No |
+| A-1 | [assumption] | Inferred / Deferred | HIGH/MED/LOW | [consequence] | [how to validate] | Yes/No |
 
-All Inferred assumptions that are blocking were explicitly accepted by user
-before ticket generation.
+Resolve blocking assumptions from evidence or prior decisions where possible.
+Ask when a consequential choice remains unresolved or exceeds authorization.
 
 ## 15. Artifact Ingestion Log
 
@@ -188,7 +195,7 @@ before ticket generation.
 ## Ticket templates
 
 Ticket files (feature, integration gate, infrastructure) follow one contract: [`TICKET_CONTRACT.md`](TICKET_CONTRACT.md).
-challenge's task-sequence stubs use the same frontmatter (`id`, `title`, `Stage: NEW`, `Depends-On`, `Blocks`, `Gate`, `Files`) plus a short scope and two or three invariant ACs; spec turns each stub into a full ticket.
+Challenge's task-sequence stubs name the scope, dependencies, and relevant acceptance criteria; spec expands them into tickets.
 
 ---
 
@@ -218,9 +225,8 @@ survive renames.
 ```
 
 Rules:
-- Every ticket in the DAG must have ≥1 glob in the tier map covering its
-  touch points. If not, trigger the Assumption Approval Gate — planning work
-  with unknown risk.
+- Map ticket paths when the risk surface is used.
+  If a path has no tier, assess its actual risk and add it before relying on the map.
 - Critical flows promote any touched path under their globs to T1 regardless
   of tier map.
 
@@ -247,7 +253,6 @@ Rules:
   - <AC 1.1>
   - <AC 1.2>
 - <Requirement 2>
-- ## Integration Gate
 - <Requirement 3>
 
 ## Verification

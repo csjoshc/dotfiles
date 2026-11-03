@@ -36,6 +36,12 @@ Do not read whole ticket bodies in the orchestrator.
 
 ## Stage inference
 
+When states overlap, resume an active BUILD ticket before starting another ticket.
+For a BUILD ticket without a TOQ, run Phase 0 before resuming.
+Otherwise review a ready integration gate before starting the next implementation wave.
+If multiple BUILD tickets remain without active workers, report them and resume one at a time, checking dependencies and file ownership.
+If a ticket has a missing or unknown stage, report it and stop driving until its state is resolved.
+
 - **fresh** - none of the above. Size the work:
   - small, already-scoped frontend UI → `/ui`
   - small, already-scoped non-UI → skip tickets; implement (tdd if test-first)
@@ -45,10 +51,9 @@ Do not read whole ticket bodies in the orchestrator.
 - **prd-done-no-dag** — `PRD.md`, no `task-sequence.md` → continue challenge (write the task stubs)
 - **audit findings** — `coverage-audit.md` has GAP/INVERTED → fix or ask
 - **dag-done** — DAG present, no tickets → spec
-- **lite-ready / ready-for-build / partial-build** — `Stage: NEW` remain →
-  build waves
-- **slice-gate-pending** — in a slice, non-gate tickets COMPLETE and the gate
-  (`gate: true` or `0G/1G/2G/3G`) is NEW → independent gate review
+- **slice-gate-pending** — a NEW integration gate has its dependencies COMPLETE → gate review.
+  Recognize `Type: integration-gate`, and retain support for existing `gate: true` or `0G/1G/2G/3G` tickets.
+- **lite-ready / ready-for-build / partial-build** — implementation tickets with `Stage: NEW` remain → build waves.
 - **mid-build-resume** — exactly one `Stage: BUILD` and no active subagent or
   harness run → resume that ticket. A paused harness run is a hint, not state;
   the ticket `Stage:` decides.

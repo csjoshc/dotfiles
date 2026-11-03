@@ -15,7 +15,7 @@ They write nothing.
 | boundaries | Are modules decoupled and cohesive? Do boundaries follow domain language and real change pressure (a second consumer, a different rate of change), or are they speculative? Does any layer reach across another? | yes |
 | failure | How does each slice fail in production? What is irreversible, what leaks data, what crosses a trust boundary? What signal says keep, roll back or revise? | yes |
 | seams | Is every AC verifiable through a named public seam, ideally one per feature? Is the order such that each slice runs on real code? Could `tdd` start from these ACs without discovering the seam mid-build? | yes |
-| anti-patterns | Which AP entries in `rubric.yaml` does the plan hit? | greenfield or over 10 tasks |
+| anti-patterns | Which entries in `../../shared/ANTI_PATTERNS.md` does the plan hit? | greenfield or over 10 tasks |
 
 Add a lens only when the work calls for one (for example `data-migration`, `security`).
 Do not add one for symmetry.

@@ -49,7 +49,7 @@ The main agent must pass:
    pass the full raw transcript.
 2. **PRD path** — `.agent-local/plan/PRD.md` (final post-reconciliation version)
 3. **Task-sequence path** — `.agent-local/plan/task-sequence.md`
-4. **Rubric path** — `~/dotfiles/skills/challenge/rubric.yaml` (for AP cross-reference)
+4. **Catalog path** — `~/dotfiles/skills/shared/ANTI_PATTERNS.md` (for AP cross-reference)
 
 If the transcript file does not exist on disk, the main agent must dump
 the relevant interrogation messages to a temp file before invocation. The
@@ -79,7 +79,7 @@ You will receive file paths only. Read each file with the Read tool:
 1. TRANSCRIPT_PATH — raw interrogation log
 2. PRD_PATH — .agent-local/plan/PRD.md
 3. TASKS_PATH — .agent-local/plan/task-sequence.md
-4. RUBRIC_PATH — challenge/rubric.yaml (anti-pattern IDs)
+4. CATALOG_PATH — skills/shared/ANTI_PATTERNS.md (anti-pattern IDs)
 
 Do NOT read any other files. Do NOT consult prior conversation. Your
 verdict must be derivable solely from the four input files.

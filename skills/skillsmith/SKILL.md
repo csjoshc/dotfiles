@@ -18,7 +18,7 @@ python3 ~/dotfiles/skills/skillsmith/scripts/skill_audit.py ~/dotfiles/skills
 
 2. Fix all `FAIL` items first.
 
-Evals: optional; the audit does not warn when they are missing. A skill can have `evals/evals.json` (format in `reference/evals.md`). Run one with `python3 ~/dotfiles/skills/skillsmith/scripts/run_evals.py <skill>`. It costs tokens, so run it by hand.
+Evals: optional; the audit does not warn when they are missing. A skill can have `evals/evals.json` (format in `references/evals.md`). Run one with `python3 ~/dotfiles/skills/skillsmith/scripts/run_evals.py <skill>`. It costs tokens, so run it by hand.
 
 3. Resolve `WARN` items when they affect discovery, clarity, or token hygiene.
 4. Re-run the audit and include a short compliance report.
@@ -28,8 +28,8 @@ Use the report template: [templates/compliance-report.md](templates/compliance-r
 ## Companion References
 
 - Rules (frontmatter, invocation, structure, writing): [../shared/SKILL_CONVENTIONS.md](../shared/SKILL_CONVENTIONS.md)
-- Why the rules hold (two loads, information hierarchy, pruning): [reference/context-hygiene.md](reference/context-hygiene.md)
-- Specialized review rules: [reference/specialized-review.md](reference/specialized-review.md)
+- Why the rules hold (two loads, information hierarchy, pruning): [references/context-hygiene.md](references/context-hygiene.md)
+- Specialized review rules: [references/specialized-review.md](references/specialized-review.md)
 
 ## Workflow
 
@@ -108,7 +108,7 @@ Re-run the audit on every amended skill, including amendments to an existing one
 Done when:
 
 1. The audit shows no new `FAIL`, and SKILL.md stays under 500 lines; overflow moves to a companion behind a one-line pointer.
-2. New rule codes (`AP-NN`, `DC-NN`, `Pattern N`) are counted in `~/dotfiles/skills/shared/SKILL_NOISE_TERMS.md`.
+2. New rule codes (`AP-NN`, `DC-NN`) are counted in `~/dotfiles/skills/shared/SKILL_NOISE_TERMS.md`.
 3. New prose has passed stop-slop.
 4. If a file under `~/dotfiles/skills/shared/` changed, every skill that points at it (`grep -rl '<shared-file>' ~/dotfiles/skills`) still matches its own scope.
 5. The report lists scope audited, rules enforced, files changed, and remaining risk or deferred warnings.

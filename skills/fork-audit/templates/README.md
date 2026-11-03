@@ -62,9 +62,9 @@ Re-render: `node ~/dotfiles/skills/diagram/scripts/render.mjs <file>.mmd --for c
 ### Written
 
 - ✅ `README.md` (this file) — index and reading guide
-- ✅ `L0-executive-summary.md` — product/exec summary
-- ✅ `L1-technical-overview.md` — architect-audience overview
-- ✅ `L2-deep-dive.md` — engineer-audience file-by-file walkthrough
+- ✅ `l0-executive-summary.md` — product/exec summary
+- ✅ `l1-technical-overview.md` — architect-audience overview
+- ✅ `l2-deep-dive.md` — engineer-audience file-by-file walkthrough
 - ✅ `topics/*.md` — single-topic breakouts
 - ✅ `diagrams/*.{mmd,svg}` — Mermaid sources + rendered SVGs
 
