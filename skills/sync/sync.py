@@ -221,28 +221,6 @@ def owned_skill_link(path):
     return target.resolve().is_relative_to(SKILLS_DIR.resolve())
 
 
-def legacy_skill_link(path):
-    """Recognize generated links from the retired per-user store during migration."""
-    if not is_symlink(path):
-        return False
-    raw_target = os.readlink(path)
-    if IS_WINDOWS:
-        raw_target = raw_target.removeprefix("\\\\?\\")
-    target = Path(raw_target)
-    if not target.is_absolute():
-        target = path.parent / target
-    try:
-        legacy_root = (HOME / ".skills").resolve()
-        resolved = target.resolve()
-    except (OSError, RuntimeError):
-        return False
-    return resolved != legacy_root and resolved.is_relative_to(legacy_root)
-
-
-def managed_skill_link(path):
-    return owned_skill_link(path) or legacy_skill_link(path)
-
-
 # ─── Symlink Audit ──────────────────────────────────────────────────────────
 
 
@@ -297,13 +275,15 @@ def audit_symlink(
         if not (skill_dir / "SKILL.md").is_file():
             continue
         link = symlink_path / skill_dir.name
-        if managed_skill_link(link) and link.resolve() != skill_dir.resolve():
+        if is_symlink(link) and not link.exists():
+            issues.append(f"broken: {skill_dir.name}")
+        elif owned_skill_link(link) and link.resolve() != skill_dir.resolve():
             issues.append(f"wrong: {skill_dir.name}")
         elif not link.exists() and not is_symlink(link):
             issues.append(f"missing: {skill_dir.name}")
 
     for entry in symlink_path.iterdir():
-        if not entry.name.startswith(".") and managed_skill_link(entry) and not (SKILLS_DIR / entry.name / "SKILL.md").is_file():
+        if not entry.name.startswith(".") and owned_skill_link(entry) and not (SKILLS_DIR / entry.name / "SKILL.md").is_file():
             issues.append(f"stale: {entry.name}")
 
     if issues:
@@ -343,9 +323,7 @@ def sync_per_skill_links(config: PlatformConfig, logger: Logger) -> bool:
     legacy_target = None
     system_stage = None
     if is_symlink(links_dir):
-        if links_dir.resolve() not in {
-            SKILLS_DIR.resolve(), (HOME / ".skills").resolve()
-        }:
+        if links_dir.resolve() != skills_root:
             logger.error(f"{config.name}: reconcile the foreign skills root before syncing")
             return False
         if config.platform_key == "codex" and (links_dir / ".system").is_dir():
@@ -374,7 +352,7 @@ def sync_per_skill_links(config: PlatformConfig, logger: Logger) -> bool:
         links_dir.mkdir(parents=True, exist_ok=True)
         if system_stage is not None:
             (system_stage / ".system").rename(links_dir / ".system")
-            logger.info("  Detached .system/ from the retired shared store")
+            logger.info("  Detached .system/ from the shared store")
     except OSError:
         if links_dir.is_dir() and not any(links_dir.iterdir()):
             links_dir.rmdir()
@@ -403,10 +381,11 @@ def sync_per_skill_links(config: PlatformConfig, logger: Logger) -> bool:
             except (OSError, RuntimeError):
                 current = None
             if current != expected:
-                if current is None or not (
-                    current.is_relative_to(skills_root)
-                    or legacy_skill_link(link_path)
-                ):
+                if current is None or not current.is_relative_to(skills_root):
+                    if not link_path.exists():
+                        logger.warn(f"  Broken foreign symlink preserved: {link_path.name}")
+                        success = False
+                        continue
                     logger.debug(f"  Preserving native symlink: {link_path.name}")
                     continue
                 if create_symlink(link_path, skill_dir):
@@ -430,12 +409,12 @@ def sync_per_skill_links(config: PlatformConfig, logger: Logger) -> bool:
     # Drop broken symlinks that no longer exist in master
     stale = []
     for entry in links_dir.iterdir():
-        if not entry.name.startswith(".") and managed_skill_link(entry) and not (SKILLS_DIR / entry.name / "SKILL.md").is_file():
+        if not entry.name.startswith(".") and owned_skill_link(entry) and not (SKILLS_DIR / entry.name / "SKILL.md").is_file():
             try:
                 target = entry.resolve()
             except (OSError, RuntimeError):
                 continue
-            if target.is_relative_to(skills_root) or legacy_skill_link(entry):
+            if target.is_relative_to(skills_root):
                 stale.append(entry)
     for entry in stale:
         remove_link(entry)

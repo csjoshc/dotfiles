@@ -65,7 +65,6 @@ When Windows invokes WSL setup, WSL maintains `~/dotfiles` as a relative alias t
 Keep the primary checkout on the default branch and work on branches in `.worktrees/<slug>/` (gitignored).
 Never run `bootstrap.sh` or `bootstrap.ps1` for real from a worktree: they would relink config into the worktree.
 Link targets are relative to each destination where the platform supports it.
-No old `~/bootstrap` alias is created; `bootstrap.sh --fix-links` migrates existing managed links from `~/bootstrap`.
 
 | Source | Destination | Created by |
 |---|---|---|

@@ -34,7 +34,7 @@ class HostTests(unittest.TestCase):
             self.assertFalse(Path(target).is_absolute(), target)
             self.assertEqual((link.parent / target).resolve(), source.resolve())
 
-    def test_git_guard_link_migrates_only_the_old_bootstrap_target(self):
+    def test_git_guard_preserves_old_bootstrap_target(self):
         if not shutil.which("pwsh"):
             self.skipTest("PowerShell is unavailable")
         with tempfile.TemporaryDirectory(prefix="bootstrap guard migration ") as tmp:
@@ -55,8 +55,8 @@ class HostTests(unittest.TestCase):
             script = f". '{ROOT / 'windows/lib/host.ps1'}'; Ensure-BootstrapWindowsGitGuard -RepoRoot '{root}'"
             result = subprocess.run(["pwsh", "-NoProfile", "-NonInteractive", "-Command", script],
                                     env=env, text=True, capture_output=True)
-            self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertEqual((link.parent / os.readlink(link)).resolve(), source.resolve())
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(link.resolve(), old_source.resolve())
             self.assertTrue(old_source.is_file())
 
     def test_git_guard_link_preserves_unrecognized_symlink(self):

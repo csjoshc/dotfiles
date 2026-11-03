@@ -201,6 +201,16 @@ class BaseTests(unittest.TestCase):
         self.assertEqual(alias.resolve(), self.repo.resolve())
         self.assertEqual(self.run_base("wsl_shell_status").returncode, 0)
 
+    def test_windows_host_checkout_preserves_foreign_bootstrap_alias(self):
+        self.env["BOOTSTRAP_WSL_WINDOWS_HOST"] = "1"
+        old = self.home / "bootstrap" / "checkout"
+        old.mkdir(parents=True)
+        alias = self.home / "dotfiles"
+        alias.symlink_to(old, target_is_directory=True)
+        result = self.run_base()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(alias.resolve(), old.resolve())
+
     def test_windows_host_checkout_refuses_to_replace_a_real_dotfiles_directory(self):
         self.env["BOOTSTRAP_WSL_WINDOWS_HOST"] = "1"
         alias = self.home / "dotfiles"

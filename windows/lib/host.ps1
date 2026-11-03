@@ -25,8 +25,6 @@ function Get-BootstrapWindowsGitGuardStatus {
     catch { return 'drift' }
     $source = [IO.Path]::GetFullPath($paths.Source)
     if ([string]::Equals($target, $source, [StringComparison]::OrdinalIgnoreCase)) { return 'ready' }
-    $legacySource = [IO.Path]::GetFullPath((Join-Path $env:USERPROFILE 'bootstrap/git/guard/protect-branches.sh'))
-    if ([string]::Equals($target, $legacySource, [StringComparison]::OrdinalIgnoreCase)) { return 'legacy' }
     'drift'
 }
 
@@ -41,11 +39,6 @@ function Ensure-BootstrapWindowsGitGuard {
     }
     if ($Status) { Write-Host "Windows Git branch guard: $state ($($paths.Link))"; return }
     if ($state -eq 'ready') { return }
-    if ($state -eq 'legacy') {
-        if ($DryRun) { Write-Host "DRY RUN migrate Windows Git guard link from $($paths.Link)"; return }
-        Remove-Item -LiteralPath $paths.Link -Force
-        $state = 'missing'
-    }
     if (Test-Path -LiteralPath $paths.Link) { throw "Windows Git guard destination exists and differs; preserved: $($paths.Link)" }
     $relativeTarget = [IO.Path]::GetRelativePath((Split-Path -Parent $paths.Link), $paths.Source)
     if ($DryRun) { Write-Host "DRY RUN link Windows Git guard $($paths.Link) -> $relativeTarget"; return }

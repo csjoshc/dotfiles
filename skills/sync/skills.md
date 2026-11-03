@@ -25,7 +25,7 @@ In PowerShell, set it with `$REPO = Join-Path $HOME 'dotfiles'`. In sh or zsh, s
 
 The audit writes no log or configuration, performs no downloads, and exits nonzero for unresolved source, link or installed-harness permission problems. Repair installs pinned sources, repairs links, then verifies them. Missing harness parent directories are skipped; start/install a harness before syncing it. The `PLATFORMS` table in `sync.py` owns the harness paths.
 
-Windows first tries directory symlinks, then local-volume junctions when symlink privileges are unavailable. Both refer to the same files, so edits are immediately visible through every linked harness. Every native skill root uses individual skill links, preserving physical overrides and private links. A foreign whole-store link requires deliberate reconciliation. Only stale links into the shared store are removed. Codex's existing `.system` remains reachable during migration from a legacy whole-store link.
+Windows first tries directory symlinks, then local-volume junctions when symlink privileges are unavailable. Both refer to the same files, so edits are immediately visible through every linked harness. Every native skill root uses individual skill links, preserving physical overrides and private links. A foreign whole-store link requires deliberate reconciliation. Only stale links into the shared store are removed. Codex's existing `.system` remains reachable when converting a whole-store link to the current shared store.
 
 Windows and WSL have separate homes. Run sync with the interpreter for the consuming OS; Windows clients receive Windows paths. Git checkout updates are separate from link repair. Sync provides discovery; sandbox access and each skill's runtime still depend on the consuming harness and machine. Native MCP projection is a separate Windows gap; running the current Mac MCP sync against Windows configs is not part of this skill-link flow.
 
@@ -125,7 +125,7 @@ Refer to [shared/SYMLINK_MAP.md](../shared/SYMLINK_MAP.md) to determine:
 - How to handle project-specific (non-synced) skills vs. master-synced skills
 
 For universal project discovery, run `sync.py --project` from the project root.
-It creates a real `.skills/` directory with relative links for shared skills, preserving local entries and converting only a recognized legacy whole-store link.
+It creates a real `.skills/` directory with relative links for shared skills, preserving local entries and converting only a whole-store link to the current shared store.
 Do not create a whole-store `.skills` symlink.
 
 **Claude Code (project-level) — copy, not symlink:** Claude Desktop is sandboxed and cannot follow symlinks outside the workspace. Use the filtered copy below instead of a symlink (about 2 MB; a plain `cp -r` drags in `.git`, eval runs and mirrors, over 30 MB).
