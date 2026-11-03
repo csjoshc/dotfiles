@@ -17,7 +17,7 @@ fixture_copy_repo
 fixture_stub_sync
 boot=$copy/bootstrap.sh
 # The expected link count comes from BASE_LINKS itself, so adding a link does not break the test.
-n=$(awk '/^BASE_LINKS=\(/,/^\)/' "$boot" | grep -c '^  [^#]')
+n=$(awk '/^BASE_LINKS=\(/,/^\)/' "$copy/lib/links.sh" | grep -c '^  [^#]')
 # WEZTERM_CONFIG_FILE is unset because these tests usually run inside WezTerm, which sets it.
 seed_home() {
   mkdir -p "$1/.local/bin"
@@ -162,6 +162,130 @@ check "harness drift exits 1" "$([[ $rc -eq 1 ]]; echo $?)"
 run "$h" --no-sync >/dev/null
 status "$h"
 check "a full run restores the harness keys" "$(grep -q '^ok       agent harnesses$' <<<"$out" && [[ $rc -eq 0 ]]; echo $?)"
+
+# 9. Each slice of base_status runs alone: silent and 0 when healthy, problem lines and 1 on drift.
+slice() { # slice <home> <function>: sets out and rc from one status function
+  out=$(HOME=$1 REPO=$copy env -u WEZTERM_CONFIG_FILE bash -c '. "$REPO/lib/common.sh"; . "$REPO/lib/links.sh"; . "$REPO/lib/status.sh"; "$1"' _ "$2" 2>&1); rc=$?
+}
+h3=$(new_home)
+for fn in base_links_status wezterm_shadow_status agents_md_length_status; do
+  slice "$h3" "$fn"
+  check "$fn: healthy home prints nothing and exits 0" "$([[ -z $out && $rc -eq 0 ]]; echo $?)"
+done
+rm "$h3/.zshrc"
+slice "$h3" base_links_status
+check "base_links_status: a missing link is a MISSING line and exits 1" "$(grep -q "^MISSING  $h3/.zshrc" <<<"$out" && [[ $rc -eq 1 ]]; echo $?)"
+echo 'return {}' >"$h3/.wezterm.lua"
+slice "$h3" wezterm_shadow_status
+check "wezterm_shadow_status: a home .wezterm.lua is a SHADOW and exits 1" "$(grep -q "^SHADOW   $h3/.wezterm.lua" <<<"$out" && [[ $rc -eq 1 ]]; echo $?)"
+for i in $(seq 1 120); do echo "- filler $i"; done >>"$copy/agents/AGENTS.md"
+slice "$h3" agents_md_length_status
+cp "$tmp/AGENTS.orig" "$copy/agents/AGENTS.md"
+check "agents_md_length_status: an over-cap file is LONG and exits 1" "$(grep -q '^LONG     ' <<<"$out" && [[ $rc -eq 1 ]]; echo $?)"
+
+# 10. lib/check.sh is dt's argv face of the same checks: same exit status, same problem lines.
+chk=$copy/lib/check.sh
+cx() { # cx <home> <name...>: sets out and rc from one check.sh run on a throwaway home
+  local h=$1
+  shift
+  out=$(HOME=$h PATH=$test_path env -u WEZTERM_CONFIG_FILE "$chk" "$@" 2>&1); rc=$?
+}
+h4=$(new_home)
+cx "$h4" base-links
+check "check.sh base-links: a clean home prints nothing and exits 0" "$([[ -z $out && $rc -eq 0 ]]; echo $?)"
+rm "$h4/.zshrc"
+rm "$h4/.config/wezterm/wezterm.lua"; echo 'return {}' >"$h4/.config/wezterm/wezterm.lua"
+rm "$h4/.config/starship.toml"; ln -s /nowhere/starship.toml "$h4/.config/starship.toml"
+mv "$copy/nvim" "$tmp/nvim.aside"
+cx "$h4" base-links
+old=$(HOME=$h4 PATH=$test_path env -u WEZTERM_CONFIG_FILE "$boot" --status 2>&1 | grep -E '^(BROKEN|WRONG|REPLACED|MISSING) ')
+mv "$tmp/nvim.aside" "$copy/nvim"
+check "check.sh base-links matches base_status" "$([[ $rc -eq 1 && -n $old && $out == "$old" ]]; echo $?)"
+check "check.sh base-links: one BROKEN, WRONG, REPLACED and MISSING line each" \
+  "$([[ $(grep -c '^BROKEN ' <<<"$out") -eq 1 && $(grep -c '^WRONG ' <<<"$out") -eq 1 && $(grep -c '^REPLACED ' <<<"$out") -eq 1 && $(grep -c '^MISSING ' <<<"$out") -eq 1 ]]; echo $?)"
+
+cx "$h4" wezterm-shadow
+check "check.sh wezterm-shadow: clean exits 0" "$([[ -z $out && $rc -eq 0 ]]; echo $?)"
+echo 'return {}' >"$h4/.wezterm.lua"
+cx "$h4" wezterm-shadow
+check "check.sh wezterm-shadow: a home .wezterm.lua is a SHADOW" "$(grep -q "^SHADOW   $h4/.wezterm.lua" <<<"$out" && [[ $rc -eq 1 ]]; echo $?)"
+rm "$h4/.wezterm.lua"
+out=$(HOME=$h4 PATH=$test_path WEZTERM_CONFIG_FILE=/elsewhere.lua "$chk" wezterm-shadow 2>&1); rc=$?
+check "check.sh wezterm-shadow: a foreign WEZTERM_CONFIG_FILE is a SHADOW" "$(grep -q '^SHADOW   WEZTERM_CONFIG_FILE=/elsewhere.lua' <<<"$out" && [[ $rc -eq 1 ]]; echo $?)"
+
+if [[ -d /opt/homebrew/opt/gh/bin || -d /usr/local/opt/gh/bin ]]; then
+  cx "$h4" brew-shadow
+  check "check.sh brew-shadow: nothing shadowed exits 0" "$([[ $rc -eq 0 ]]; echo $?)"
+  printf '#!/bin/sh\nexit 0\n' >"$tmp/bin/gh"
+  chmod +x "$tmp/bin/gh"
+  cx "$h4" brew-shadow
+  rm "$tmp/bin/gh"
+  check "check.sh brew-shadow: a shadowing gh exits 1 with a SHADOW line" "$(grep -q '^SHADOW   gh ' <<<"$out" && [[ $rc -eq 1 ]]; echo $?)"
+else
+  echo "SKIP: check.sh brew-shadow requires Homebrew gh"
+fi
+
+# Drift per name, each seeded the way the old function was tested above.
+out=$(WEZTERM_APP=$tmp/bin/wez-other HOME=$h4 PATH=$test_path "$chk" wezterm-build 2>&1); rc=$?
+check "check.sh wezterm-build: another build is BUILD and exits 1" "$(grep -q '^BUILD    WezTerm is 20990101' <<<"$out" && [[ $rc -eq 1 ]]; echo $?)"
+out=$(WEZTERM_APP=$tmp/bin/wez-pinned HOME=$h4 PATH=$test_path "$chk" wezterm-build 2>&1); rc=$?
+check "check.sh wezterm-build: the pinned build exits 0" "$([[ -z $out && $rc -eq 0 ]]; echo $?)"
+cx "$h4" omp
+check "check.sh omp: a working omp exits 0" "$([[ $rc -eq 0 ]]; echo $?)"
+cp "$tmp/omp-broken" "$h4/.local/bin/omp"
+cx "$h4" omp
+check "check.sh omp: a broken omp is DRIFT and exits 1" "$(grep -q '^DRIFT    omp is missing' <<<"$out" && [[ $rc -eq 1 ]]; echo $?)"
+stub defaults 'echo 0'
+cx "$h4" defaults
+check "check.sh defaults: all keys false exits 0" "$([[ $rc -eq 0 ]]; echo $?)"
+stub defaults 'echo 1'
+cx "$h4" defaults
+rm "$tmp/bin/defaults"
+check "check.sh defaults: a key that is not false is DRIFT and exits 1" "$(grep -q '^DRIFT    defaults -g ' <<<"$out" && [[ $rc -eq 1 ]]; echo $?)"
+export_packs=$tmp/packs.d
+mkdir -p "$export_packs"
+out=$(HOME=$h4 PATH=$test_path BOOTSTRAP_PACKS_DIR=$export_packs "$chk" packs 2>&1); rc=$?
+check "check.sh packs: no packs exits 0" "$([[ $rc -eq 0 ]]; echo $?)"
+ln -s "$tmp/no-such-pack" "$export_packs/50-gone"
+out=$(HOME=$h4 PATH=$test_path BOOTSTRAP_PACKS_DIR=$export_packs "$chk" packs 2>&1); rc=$?
+check "check.sh packs: a pack folder that is gone is MISSING and exits 1" "$(grep -q 'MISSING' <<<"$out" && [[ $rc -eq 1 ]]; echo $?)"
+export_vaults=$tmp/vaults.d
+mkdir -p "$export_vaults"
+out=$(HOME=$h4 PATH=$test_path BOOTSTRAP_VAULTS_DIR=$export_vaults "$chk" vaults 2>&1); rc=$?
+check "check.sh vaults: no vaults exits 0" "$([[ $rc -eq 0 ]]; echo $?)"
+ln -s "$tmp/no-such-vault" "$export_vaults/gone"
+out=$(HOME=$h4 PATH=$test_path BOOTSTRAP_VAULTS_DIR=$export_vaults "$chk" vaults 2>&1); rc=$?
+check "check.sh vaults: a vault folder that is gone is MISSING and exits 1" "$(grep -q 'MISSING' <<<"$out" && [[ $rc -eq 1 ]]; echo $?)"
+mkdir -p "$tmp/vault-src/.obsidian"
+rm "$export_vaults/gone"; ln -s "$tmp/vault-src" "$export_vaults/src"
+out=$(HOME=$h4 PATH=$test_path BOOTSTRAP_VAULTS_DIR=$export_vaults "$chk" vaults 2>&1); rc=$?
+check "check.sh vaults: shared files that are absent count as missing=N and exit 1" "$(grep -q 'missing=[1-9]' <<<"$out" && [[ $rc -eq 1 ]]; echo $?)"
+cx "$h4" agents-md-length
+check "check.sh agents-md-length: under the cap exits 0" "$([[ -z $out && $rc -eq 0 ]]; echo $?)"
+for i in $(seq 1 120); do echo "- filler $i"; done >>"$copy/agents/AGENTS.md"
+cx "$h4" agents-md-length
+cp "$tmp/AGENTS.orig" "$copy/agents/AGENTS.md"
+check "check.sh agents-md-length: an over-cap file is LONG and exits 1" "$(grep -q '^LONG     ' <<<"$out" && [[ $rc -eq 1 ]]; echo $?)"
+
+# Predicates: app honors BOOTSTRAP_APPS_DIR, login-home is false in a throwaway home.
+out=$(HOME=$h4 PATH=$test_path BOOTSTRAP_APPS_DIR=$tmp/apps "$chk" app iTerm.app 2>&1); rc=$?
+check "check.sh app: an absent bundle exits 1" "$([[ $rc -eq 1 ]]; echo $?)"
+mkdir -p "$tmp/apps/iTerm.app"
+out=$(HOME=$h4 PATH=$test_path BOOTSTRAP_APPS_DIR=$tmp/apps "$chk" app iTerm.app 2>&1); rc=$?
+rmdir "$tmp/apps/iTerm.app"
+check "check.sh app: a present bundle exits 0" "$([[ $rc -eq 0 ]]; echo $?)"
+cx "$h4" app
+check "check.sh app: no bundle name is a usage error" "$([[ $rc -eq 2 ]]; echo $?)"
+cx "$h4" login-home
+check "check.sh login-home: a throwaway home is not the login home" "$([[ $rc -eq 1 ]]; echo $?)"
+
+# Unknown or missing name: usage on stderr, exit 2.
+cx "$h4" no-such-check
+check "check.sh unknown name exits 2 with a usage line" "$(grep -q '^usage: ' <<<"$out" && [[ $rc -eq 2 ]]; echo $?)"
+cx "$h4"
+check "check.sh with no name exits 2" "$([[ $rc -eq 2 ]]; echo $?)"
+# It only sources and dispatches: no status function of its own.
+check "check.sh defines no *_status body" "$([[ $(grep -c '_status()' "$chk") -eq 0 ]]; echo $?)"
 
 echo "STATUS TEST: $pass passed, ${#failures[@]} failed"
 for f in ${failures[@]+"${failures[@]}"}; do echo "  FAIL: $f"; done

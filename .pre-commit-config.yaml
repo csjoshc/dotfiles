@@ -54,3 +54,15 @@ repos:
         language: python
         stages: [pre-push]
         types_or: [lua, powershell, zsh, shell, json, toml, plist, yaml]
+      - id: dt
+        name: dt (what changed since the last apply)
+        # Post-merge and post-rewrite only; opt-in with ./bootstrap.sh --git-hooks. The wrapper
+        # keeps a missing dt.py a one-line notice, never a failed pull. verbose: pre-commit hides
+        # the output of a passing hook, and that one line is the whole point.
+        entry: >-
+          sh -c 'python3 -B "$1" --hook || echo "dt: hook failed, run dt"; exit 0' dt tools/dt.py
+        language: system
+        stages: [post-merge, post-rewrite]
+        pass_filenames: false
+        always_run: true
+        verbose: true

@@ -63,6 +63,10 @@ run_bootstrap() {
   suite "agent memory links" "$here/agents_test.sh"
   echo "== notes store check"
   python3 -B -I "$here/notes_store_test.py" || status=1
+  echo "== dt"
+  python3 -B -I "$here/dt_test.py" || status=1
+  # DT_REPO unset: lint this repo, not a fixture.
+  env -u DT_REPO -u DT_MANIFEST python3 -B "$repo/tools/dt.py" lint || status=1
   suite "git config" "$here/git_test.sh"
   echo "== side panes"
   python3 -B -I "$here/side_diff_test.py" || status=1

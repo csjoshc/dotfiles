@@ -28,6 +28,21 @@ Clone and update `~/dotfiles` through its normal Git workflow; bootstrap does no
 Obsidian vaults: `BOM.md#obsidian` on Mac, `docs/windows.md#obsidian-vaults` on Windows; both go through `lib/vaults.sh`.
 Per-project agent notes: one vault at `~/notes`, one folder per repo (`~/notes/<repo>`), reached from the checkout through a symlink; layout and link rule in `BOM.md#obsidian`, creation in `skills/onboard/SKILL.md` step 0h.
 
+## After a pull (dt)
+
+Run `dt` after `git pull`; `dt --json` is the form for agents.
+It lists each component as `ok`, `changed`, `unknown`, `drift`, `pending-activation` or `skip`, with the reason and how the change becomes live.
+`dt up [<id>...]` applies what changed and records it in `~/.local/state/dotfiles/applied.json` only after the component's own check passes.
+Restarting a live service is never automatic: `up` leaves it `pending-activation` with a hint, and `dt up --activate <id>` records that you did it.
+A component with `risk: ask` (brew) needs `--yes <id>`; there is no blanket yes.
+`dt lint` fails when a tracked file belongs to no component, which is how a new directory cannot go unnoticed.
+The manifest is `components.json`; one component is one set of owned paths plus the check, apply and activation for them.
+`vscode` and `obsidian` are notify-only: a change shows up as `pending-activation` with the migration hint, and `dt` writes nothing there.
+The ledger is per machine and never committed; a missing ledger shows every component as `unknown`.
+A moved or recloned checkout needs `dt up --adopt-repo` once.
+`./bootstrap.sh --git-hooks` installs a `post-merge` and `post-rewrite` hook that prints one line after a pull or rebase; it never applies anything.
+`bootstrap.sh --status` stays until `dt` has run on this Mac for about a week, then it is removed.
+
 ## Terminals
 
 iTerm2 is the default Mac terminal; setup, the Python runtime click and drift checks are in `BOM.md#iterm2`, footguns in `iterm2/README.md`.
