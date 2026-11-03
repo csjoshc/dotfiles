@@ -49,12 +49,13 @@ class SideDiffTests(unittest.TestCase):
         path.chmod(0o755)
 
     def git(self, *args):
-        return subprocess.run(["git", *args], cwd=self.repo, env=self.env,
+        # The difftool fake delta reads stdin; an inherited open stdin (CI, agents) would hang it.
+        return subprocess.run(["git", *args], cwd=self.repo, env=self.env, stdin=subprocess.DEVNULL,
                               capture_output=True, text=True, check=True)
 
     def launch(self, revision):
         return subprocess.run(["bash", str(SCRIPT), revision], cwd=self.repo / "subdir",
-                              env=self.env, capture_output=True, text=True, timeout=10)
+                              env=self.env, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=10)
 
     def test_delta_renders_the_requested_revision_without_external_diff(self):
         self.git("branch", "topic;false")
