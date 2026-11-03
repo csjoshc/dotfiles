@@ -30,6 +30,7 @@ You are implementing one ticket. The ticket file is the source of truth.
    and browser review within ticket scope; keep `/tdd` as owner of AC order.
 4. When ACs are green, run the project's lint + typecheck.
    Fix issues introduced by this change; report pre-existing failures separately.
+   Run long checks per `~/dotfiles/skills/shared/LONG_RUNNING_CHECKS.md`.
 5. Review the final diff against the contract, then invoke verify.
    Do not claim done until it passes.
 6. Do not commit. Return the concise, updated account of the change and
@@ -74,6 +75,7 @@ The gate ticket is NEW.
 **PRD parity / demo policy:** .agent-local/plan/PRD.md (if present)
 
 1. Collect the evidence named by the gate, including any required artifacts.
+   Read each gate's log and exit code per `~/dotfiles/skills/shared/LONG_RUNNING_CHECKS.md`; re-run a missing or stale one.
 2. Independent review (subagent or fresh session; inline only if needed,
    mark run: inline):
    - Every gate AC has named evidence, including any required artifact.

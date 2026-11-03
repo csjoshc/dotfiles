@@ -30,6 +30,8 @@ Reuse a current pass for the same diff and scope; this is not a second full code
 An unresolved material scope expansion or an incomplete migration is a gap.
 Separate verified implementation claims from review readiness under the contract's review budget.
 
+Evidence from a long-running command is its log and exit code per [LONG_RUNNING_CHECKS.md](../shared/LONG_RUNNING_CHECKS.md), not the author's summary.
+
 For a bug fix or new behavior, show a check that fails without the change and passes with it; the procedure is in [references/regression-test.md](references/regression-test.md).
 For preservation or refactoring, unchanged outcomes on both versions are expected.
 

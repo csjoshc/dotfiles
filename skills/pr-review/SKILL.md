@@ -83,7 +83,8 @@ On exit 1, report the diagnostic and any fallback command printed.
 
 1. Run pre-flight checks and fetch the PR context (local mode: the git diff).
 2. Gather standards from `references/review-standards.md` and repo-local policy files.
-3. Run deterministic checks before LLM critique when available.
+3. Run deterministic checks before LLM critique when available; long ones follow
+   [LONG_RUNNING_CHECKS.md](../shared/LONG_RUNNING_CHECKS.md).
 4. Launch specialist review lenses from `references/review-lenses.md`.
 5. Validate, deduplicate, and sort findings into `REVIEW-FINDINGS` blocks.
 6. Independent re-check: a harness subagent with a different chat model (at
