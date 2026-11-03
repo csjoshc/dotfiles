@@ -200,7 +200,7 @@ table; they shape its next revision.
 
 ## Resolved
 
-- **Proof requirement widening (item 2, resolved).** `schemas.md`
+- **Proof requirement widening (item 2, resolved).** `SCHEMAS.md`
   now requires `proof:` for `severity: CRITICAL`, `category:
   Architectural Drift`, or `category: Layer` with `severity: HIGH` or
   `CRITICAL`. Validator function renamed
@@ -210,7 +210,7 @@ table; they shape its next revision.
   checklist widened from 3-of-4 to 4-of-5 with criterion #5:
   "`suggested_fix` eliminates the quoted evidence pattern — it does
   not rename it, relocate it, inject it, or wrap it behind a new
-  parameter." `schemas.md` `suggested_fix` bullet updated with the
+  parameter." `SCHEMAS.md` `suggested_fix` bullet updated with the
   same rule for `category: Architectural Drift` and `category: Layer`.
 - **AP / P5 counterparts for the new structural codes (resolved).**
   `AP-15` ("I/O in the pure layer") and `AP-16` ("eager construction

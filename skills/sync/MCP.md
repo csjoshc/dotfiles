@@ -128,7 +128,7 @@ Native bindings are reconciled individually; `sync.py` manages shared skills, no
 
 - If the repo needs a committed MCP config, create `.mcp.json` at the project root (user must approve once per project via Claude Code's trust dialog).
 - If it needs a personal-only MCP for this repo, add under `~/.claude.json → projects["<abs-path>"].mcpServers`.
-- For non-Claude tools (OpenCode, Cursor), see target-specific paths in [GLOBAL_MCP.md](references/GLOBAL_MCP.md).
+- For non-Claude tools (OpenCode, Cursor), see target-specific paths in [global-mcp.md](references/global-mcp.md).
 - Add project-local personal configs (`.claude/settings.local.json`) to `.gitignore`.
 
 ## Target-specific formats

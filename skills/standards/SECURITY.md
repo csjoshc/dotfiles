@@ -1,4 +1,4 @@
-# Security Checklist
+# Security checklist
 
 **Before implementing any feature, verify:**
 

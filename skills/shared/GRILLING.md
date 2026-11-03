@@ -1,4 +1,4 @@
-# Grilling: Shared Question-Round Rules
+# Grilling: shared question-round rules
 
 Used by planning skills (challenge, prd) that interview the user to reach a shared understanding.
 This is a reference file, not a skill.

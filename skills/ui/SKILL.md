@@ -12,7 +12,7 @@ Handle frontend design and implementation from one entry. Infer the requested ou
 1. **Create or revise a reusable design system** → read [design-spec.md](references/design-spec.md). Do this only when requested or when the feature needs durable cross-page design decisions; ordinary UI work does not require a `DESIGN.md`.
 2. **Build or restyle UI** → read the project’s `AGENTS.md`, existing UI patterns, and root `DESIGN.md` if present. With a spec, follow [apply-mode.md](references/apply-mode.md). Without one, follow [vibe-mode.md](references/vibe-mode.md) and infer a direction from the product, content, and existing interface.
 3. **Audit appearance** → read [audit-mode.md](references/audit-mode.md). Use `DESIGN.md` when present; otherwise audit against the user's criteria, existing product patterns, and relevant accessibility and responsive expectations.
-4. **Test UI behavior or document a defect** → read [testing.md](references/testing.md), then only the relevant [setup](references/SETUP.md), [selector](references/SELECTORS.md), [coverage](references/CHECKLIST.md), or [bug report](references/BUG_REPORT.md) reference.
+4. **Test UI behavior or document a defect** → read [testing.md](references/testing.md), then only the relevant [setup](references/setup.md), [selector](references/selectors.md), [coverage](references/checklist.md), or [bug report](references/bug-report.md) reference.
 
 When a request combines implementation and review, implement first and verify the changed surface. Keep each pass within the requested scope.
 

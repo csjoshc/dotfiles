@@ -1,4 +1,4 @@
-# Skill Conventions
+# Skill conventions
 
 The enforceable baseline for skills in `~/dotfiles/skills`.
 `skillsmith/scripts/skill_audit.py` checks the mechanical parts.
@@ -49,6 +49,20 @@ The description sits in every session's context, so every word costs on every tu
 - References one level deep: no SKILL.md -> A -> B chains for required instructions.
 - Companion files over 100 lines start with `## Contents`.
 
+## File names
+
+- A companion file directly in `skills/<skill>/`, or at the root of a shared pool (`shared/`, `standards/`, `reviews/`), is `UPPER_SNAKE_CASE.md`.
+- Anything inside a subdirectory (`references/`, `examples/`, `evals/`, `templates/`) is `lowercase-kebab.md`.
+- `SKILL.md`, `README.md` and `TEMPLATE.md` keep their names.
+- A subagent brief keeps the frontmatter `name` (the agent id); only its file name follows the rules above.
+- Reference directories are `references/`, plural.
+
+## Headings
+
+- Exactly one H1, in sentence case: `# Test anti-patterns`, not `# Test Antipatterns`.
+- The H1 names the file's subject in the words a reader would search for. It never restates the file name (`# SKILL_NOISE_TERMS.md`).
+- `##` sections sit under the H1; do not skip a level.
+
 ## Writing
 
 - Every step ends on a completion criterion the agent can check.
@@ -68,7 +82,7 @@ A skill that reviews, audits or critiques:
 
 ## Evals
 
-Public skills should carry `evals/evals.json` (3+ behavior cases, 2+ trigger cases). Format and runner: `skillsmith/reference/evals.md`.
+Public skills should carry `evals/evals.json` (3+ behavior cases, 2+ trigger cases). Format and runner: `skillsmith/references/evals.md`.
 
 ## Validate before commit
 

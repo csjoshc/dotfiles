@@ -239,7 +239,7 @@ the linked plan's `ARCHITECTURE-DECISIONS` block.
 - `~/dotfiles/skills/reviews/arch-violations/README.md` (`../../reviews/arch-violations/README.md`)
   and the specific catalog file relevant to the detected smell (e.g.,
   01-dependency-direction (`../../reviews/arch-violations/01-dependency-direction.md`))
-- `~/dotfiles/skills/standards/modularity.md` (`../../standards/modularity.md`) — shared
+- `~/dotfiles/skills/standards/MODULARITY.md` (`../../standards/MODULARITY.md`) — shared
   module/interface/seam/depth/leverage/locality vocabulary. Use these terms
   exactly for `category: Modularity` findings so review and `cleanup` agree.
 
@@ -334,7 +334,7 @@ When in doubt, validate rather than dismiss.
 ## Issue Output Format
 
 Every validated finding is serialized into a `REVIEW-FINDINGS` fenced
-block (schema in `~/dotfiles/skills/reviews/schemas.md` (`../../reviews/schemas.md`)):
+block (schema in `~/dotfiles/skills/reviews/SCHEMAS.md` (`../../reviews/SCHEMAS.md`)):
 
 ````markdown
 ```REVIEW-FINDINGS

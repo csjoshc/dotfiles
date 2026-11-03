@@ -1,6 +1,6 @@
 <!-- imported from addyosmani/agent-skills context-engineering -->
 
-# Context Hygiene
+# Context hygiene
 
 Curate what the agent sees. Too little → hallucination. Too much → loss of focus. Context is the single biggest lever on output quality.
 

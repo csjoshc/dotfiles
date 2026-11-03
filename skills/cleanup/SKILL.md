@@ -37,16 +37,16 @@ Load on every invocation:
 
 1. **`AGENTS.md`** in the repo root — exclusions, layer map, agent rules.
 2. **`~/dotfiles/skills/shared/QUALITY_RUBRIC.md`** — full criteria.
-3. **[`~/dotfiles/skills/reviews/schemas.md`](../reviews/schemas.md)** — required output
+3. **[`~/dotfiles/skills/reviews/SCHEMAS.md`](../reviews/SCHEMAS.md)** — required output
    block contracts (`REVIEW-PHASE-0`, `REVIEW-FINDINGS`, `REVIEW-LEDGER`,
    `REVIEW-GATE`).
-4. **[`~/dotfiles/skills/reviews/runbook.md`](../reviews/runbook.md)** — fixed phase
+4. **[`~/dotfiles/skills/reviews/RUNBOOK.md`](../reviews/RUNBOOK.md)** — fixed phase
    sequence shared with `pr-review`.
 
 Load on demand:
 
-5. **`redundancy-watcher.md`** — before any `Write` of a new file or export.
-6. **`layer-boundary-critic.md`** — during Phase 0 when imports change.
+5. **`REDUNDANCY_WATCHER.md`** — before any `Write` of a new file or export.
+6. **`LAYER_BOUNDARY_CRITIC.md`** — during Phase 0 when imports change.
 
 ---
 
@@ -55,7 +55,7 @@ Load on demand:
 1. **Scope** — use paths, package, or PR diff the user named; default to
    project source per `AGENTS.md`.
 2. **Phase 0 — Mechanical pass** — deterministic first; emit a
-   `REVIEW-PHASE-0` block (schema in `~/dotfiles/skills/reviews/schemas.md`).
+   `REVIEW-PHASE-0` block (schema in `~/dotfiles/skills/reviews/SCHEMAS.md`).
    Aggregate LOW/MEDIUM hits per tool + rule. Before subjective review, every
    HIGH/CRITICAL row must be `RESOLVED` or `OVERRIDDEN`; LOW/MEDIUM rows may
    stay `OPEN` and are reported as data.
@@ -85,7 +85,7 @@ Run deterministic checks before any LLM-driven reasoning. A later subjective jud
 The full tool table (unused imports and exports, file size, complexity, duplication, import cycles, layer boundaries, redundancy, dead branches, commented-out blocks, scope-leak vocabulary, cycle-coupled paths, runtime-coupled names, tracked-but-ignored files, inline lookup tables): [PHASE0_CHECKS.md](PHASE0_CHECKS.md). Read it before running the pass.
 Two rules to remember: every tracked-but-ignored path (`git ls-files -ci --exclude-standard`, plus `git ls-files .agent-local/plan .agent-local/tickets .agent-local/handoff`) is HIGH, and scope-leak and cycle-coupled hits follow `~/dotfiles/skills/shared/SKILL_NOISE_TERMS.md`.
 
-Emit the output in the `REVIEW-PHASE-0` block (schema: [`~/dotfiles/skills/reviews/schemas.md`](../reviews/schemas.md)):
+Emit the output in the `REVIEW-PHASE-0` block (schema: [`~/dotfiles/skills/reviews/SCHEMAS.md`](../reviews/SCHEMAS.md)):
 
 ````markdown
 ```REVIEW-PHASE-0
@@ -162,14 +162,14 @@ cross-cutting concern (logging, config, errors, file I/O).
 | File                                                   | Role                                                     | Load when                     |
 | ------------------------------------------------------ | -------------------------------------------------------- | ----------------------------- |
 | [`~/dotfiles/skills/shared/QUALITY_RUBRIC.md`](../shared/QUALITY_RUBRIC.md) | Full rubric: M1–M12, Tiers A–I, anti-patterns, layers    | Every invocation              |
-| [`../reviews/schemas.md`](../reviews/schemas.md)       | Fenced-block schemas and source-tag rules                | Every invocation              |
-| [`../reviews/runbook.md`](../reviews/runbook.md)       | Fixed phase sequence shared with pr-review               | Every invocation              |
+| [`../reviews/SCHEMAS.md`](../reviews/SCHEMAS.md)       | Fenced-block schemas and source-tag rules                | Every invocation              |
+| [`../reviews/RUNBOOK.md`](../reviews/RUNBOOK.md)       | Fixed phase sequence shared with pr-review               | Every invocation              |
 | [`../reviews/validate.py`](../reviews/validate.py)     | Pre-report validator (stdlib-only)                       | Final step, before reporting  |
 | [`../reviews/arch-violations/`](../reviews/arch-violations/) | Architectural-violation catalog (11 files; index in README.md) | When Phase 1 lenses run        |
 | [`PHASE0_CHECKS.md`](PHASE0_CHECKS.md) | Phase 0 tool table (all mechanical checks and commands) | Every Phase 0 |
 | [`PHASE1_LENSES.md`](PHASE1_LENSES.md) | Lens table, thresholds, dedupe and ordering | Before launching Phase 1 lenses |
-| [`redundancy-watcher.md`](redundancy-watcher.md)       | Blocks duplicate implementations at write time           | Before any new file or export |
-| [`layer-boundary-critic.md`](layer-boundary-critic.md) | Enforces downward-only imports from AGENTS.md layer cake | Phase 0 when imports change   |
+| [`REDUNDANCY_WATCHER.md`](REDUNDANCY_WATCHER.md)       | Blocks duplicate implementations at write time           | Before any new file or export |
+| [`LAYER_BOUNDARY_CRITIC.md`](LAYER_BOUNDARY_CRITIC.md) | Enforces downward-only imports from AGENTS.md layer cake | Phase 0 when imports change   |
 | [`ARCHITECTURE_DEPTH.md`](ARCHITECTURE_DEPTH.md)       | Architectural depth lens (module, seam, depth, dependency categories, design-it-twice) | Phase 1 when scope includes multi-module design |
 | [`~/dotfiles/skills/shared/SKILL_NOISE_TERMS.md`](../shared/SKILL_NOISE_TERMS.md) | Skill-internal terms that must not appear in committed artifacts — flag as `scope-leak` | Every Phase 0 (mechanical pass) — scope covers comments, docstrings, path literals, identifiers, config filenames, CI YAML, Makefile, docs |
 

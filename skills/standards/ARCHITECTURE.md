@@ -1,4 +1,4 @@
-# Architecture Decisions
+# Architecture decisions
 
 ## API Pattern
 - **Default:** REST with JSON responses

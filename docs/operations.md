@@ -302,7 +302,7 @@ Keep permanent tests for runtime boundaries and actual regressions, not for one-
 
 Until individually migrated, existing consumers use `~/dotfiles/skills/shared/credential_exec.py` and the pack's `shell/example.zsh` pattern.
 Their stores are `~/.config/secrets/{personal,work}.env` (files 600, directory 700); `./bootstrap.sh --secrets` maintains names and modes without overwriting values.
-Existing MCP definitions use `~/.secrets/mcp.json` plus private `mcp.d` drop-ins; reader details remain in `~/dotfiles/skills/sync/mcp.md`.
+Existing MCP definitions use `~/.secrets/mcp.json` plus private `mcp.d` drop-ins; reader details remain in `~/dotfiles/skills/sync/MCP.md`.
 CLI login state and an MCP's account are independent; verify the consumer's actual identity.
 Keep deployed reader paths intact until their replacements pass; keep full bootstrap, pack setup and live sync paused during that migration.
 Rotate at the owning store, relaunch only affected consumers with approval, verify them, then obtain approval to revoke the old credential.

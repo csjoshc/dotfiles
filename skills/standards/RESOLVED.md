@@ -1,4 +1,4 @@
-# Resolved Questions
+# Resolved questions
 
 ### Q: Where do new endpoints go?
 **A:** `src/api/routes/{domain}.py` following FastAPI router pattern. One router per domain (wildcards, batches, generation, queue, uploads, presets, health).

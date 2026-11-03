@@ -11,6 +11,7 @@ Challenge examines the proposed design; ticket review checks the evidence and de
 - AP-10 to AP-16: failures, ownership, and boundaries
 - AP-17 to AP-27: integration and operational risks
 - AP-28 to AP-31: trust, prerequisites, resources, and verification
+
 ## AP-1: Speculative architecture
 
 **Risk:** A component or abstraction has no current requirement.

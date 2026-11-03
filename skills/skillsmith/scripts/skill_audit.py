@@ -28,6 +28,12 @@ DESC_MIN_CHARS = 60
 HIDDEN_UNICODE_RE = re.compile("[\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff\U000e0000-\U000e007f]")
 HIDDEN_SCAN_SUFFIXES = {".md", ".yaml", ".yml", ".sh", ".py", ".json", ".mmd"}
 
+CONTENTS_RE = re.compile(r"(?im)^#+\s*(table of )?contents")
+H1_RE = re.compile(r"(?m)^#\s+\S")
+NAME_ALLOW = {"README.md", "TEMPLATE.md", "SKILL.md"}
+TOP_LEVEL_NAME_RE = re.compile(r"^[A-Z0-9][A-Z0-9_]*\.md$")
+SUBDIR_NAME_RE = re.compile(r"^[a-z0-9_][a-z0-9-]*\.md$")
+
 @dataclass
 class Issue:
     severity: str  # FAIL or WARN
@@ -202,7 +208,7 @@ def audit_skill(skill_path: Path) -> list[Issue]:
         if ref.name == "SKILL.md" or "evals" in ref.relative_to(skill_path.parent).parts:
             continue
         ref_text = ref.read_text(encoding="utf-8", errors="ignore")
-        if len(ref_text.splitlines()) > 100 and not re.search(r"(?im)^#+\s*(table of )?contents", ref_text):
+        if len(ref_text.splitlines()) > 100 and not CONTENTS_RE.search(ref_text):
             issues.append(Issue("WARN", ref, "no-contents", "Companion over 100 lines needs a `## Contents` list."))
 
     # Broken local .md references — prevents dead traversal paths
@@ -223,6 +229,37 @@ def audit_skill(skill_path: Path) -> list[Issue]:
     return issues
 
 
+def audit_names(root: Path) -> list[Issue]:
+    """Companions at a folder root are UPPER_SNAKE; files inside subdirectories are lowercase-kebab."""
+    issues: list[Issue] = []
+    for path in sorted(root.rglob("*.md")):
+        rel = path.relative_to(root)
+        if "evals" in rel.parts or path.name in NAME_ALLOW:
+            continue
+        if len(rel.parts) <= 2:
+            if not TOP_LEVEL_NAME_RE.match(path.name):
+                issues.append(Issue("FAIL", path, "file-name", "Root companion must be UPPER_SNAKE_CASE.md."))
+        elif not SUBDIR_NAME_RE.match(path.name):
+            issues.append(Issue("FAIL", path, "file-name", "Files inside subdirectories use lowercase-kebab.md."))
+    return issues
+
+
+def audit_pool(pool: Path) -> list[Issue]:
+    """Shared pools carry no SKILL.md, so audit_skill never reaches their markdown."""
+    issues: list[Issue] = []
+    for ref in sorted(pool.rglob("*.md")):
+        if "evals" in ref.relative_to(pool).parts:
+            continue
+        text = ref.read_text(encoding="utf-8", errors="ignore")
+        if not H1_RE.search(text):
+            issues.append(Issue("FAIL", ref, "heading", "Missing an H1."))
+        if HIDDEN_UNICODE_RE.search(text):
+            issues.append(Issue("FAIL", ref, "hidden-unicode", "Contains zero-width, bidi-control, or tag characters."))
+        if len(text.splitlines()) > 100 and not CONTENTS_RE.search(text):
+            issues.append(Issue("WARN", ref, "no-contents", "Companion over 100 lines needs a `## Contents` list."))
+    return issues
+
+
 def discover_skills(root: Path) -> list[Path]:
     return sorted(p for p in root.glob("*/SKILL.md") if p.is_file())
 
@@ -238,18 +275,21 @@ def main() -> int:
         return 2
 
     skills = discover_skills(root)
-    if not skills:
+    pools = sorted(p for p in root.iterdir() if p.is_dir() and not (p / "SKILL.md").is_file())
+    if not skills and not pools:
         print(f"No SKILL.md files found under {root}")
         return 0
 
-    all_issues: list[Issue] = []
+    all_issues: list[Issue] = list(audit_names(root))
     for skill in skills:
         all_issues.extend(audit_skill(skill))
+    for pool in pools:
+        all_issues.extend(audit_pool(pool))
 
     fails = [i for i in all_issues if i.severity == "FAIL"]
     warns = [i for i in all_issues if i.severity == "WARN"]
 
-    print(f"Audited {len(skills)} skills in {root}")
+    print(f"Audited {len(skills)} skills and {len(pools)} shared pools in {root}")
     print(f"FAIL: {len(fails)}  WARN: {len(warns)}")
 
     for issue in sorted(all_issues, key=lambda x: (x.severity != "FAIL", str(x.file), x.rule)):

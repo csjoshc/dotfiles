@@ -1,4 +1,4 @@
-# Pre-Flight Checklist — Blocker Detection
+# Pre-flight checklist — blocker detection
 
 ## Contents
 

@@ -1,4 +1,4 @@
-# Performance Budgets
+# Performance budgets
 
 ## Default Targets (adjust per project)
 

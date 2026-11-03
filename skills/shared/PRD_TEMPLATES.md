@@ -1,7 +1,14 @@
-# Output Templates
+# PRD and ticket templates
 
 Templates for the deliverables produced by the challenge skill. These are
 populated once the plan is drafted and the user approves it.
+
+## Contents
+
+- PRD template
+- Ticket templates
+- §8c risk surface
+- prd-specific templates
 
 ---
 

@@ -1,8 +1,21 @@
-# Hook & Skill Principles
+# Hook and skill principles
 
 Canonical reference for when to invoke each enforcement skill and when
 to promote it to a hook. Referenced by `onboard`,
-and any agent that asks "should this be a hook?"
+and any agent that asks "should this be a hook?".
+
+## Contents
+
+- Why hooks backfire
+- Hook criteria
+- Skill trigger matrix
+- The decision rule
+- Mechanical rule or judgement call
+- Advisory vs. blocking
+- Hook catalogue
+- Override protocol
+- Guard sync
+- Escalation for new hooks
 
 ## Why hooks backfire
 
@@ -35,8 +48,8 @@ If any criterion fails, keep it as a skill invoked on demand.
 | `verify` | Before completion, PR, or commit of a fix | Mid-TDD loop | No - verification gaps are reported as warnings |
 | `caveman` | Context > 50%, bulk reports | First reply, specs, errors | No - the agent cannot measure its own context; invoke on demand |
 | Shared change-quality pass | Before source edits, first working slice, final diff | Read-only work | No - called by instructions and implementation/completion skills |
-| `cleanup/redundancy-watcher.md` | Detailed redundancy audit | Routine small edits | No - read as a cleanup companion |
-| `cleanup/layer-boundary-critic.md` | Import-boundary audit with a layer map | No layer map | No - read as an audit companion |
+| `cleanup/REDUNDANCY_WATCHER.md` | Detailed redundancy audit | Routine small edits | No - read as a cleanup companion |
+| `cleanup/LAYER_BOUNDARY_CRITIC.md` | Import-boundary audit with a layer map | No layer map | No - read as an audit companion |
 | `tdd/MOCK_CONTRACT.md` | New boundary mock in prod test | Pure-fn tests, spikes | No - read during TDD |
 | `tdd/MUTATION.md` | End of TDD cycle, pre-PR audit | Every save (too slow) | No — on demand |
 | `onboard/WORKFLOW_GATES.md` | First turn of a session | Every prompt | No - link it from the project AGENTS.md, which every harness loads |

@@ -26,7 +26,7 @@ Source: [codebase-design](https://github.com/mattpocock/skills) by Matt Pocock (
 ## Vocabulary
 
 Module, interface, implementation, depth, seam, adapter, leverage and locality
-are defined once in [`../standards/modularity.md`](../standards/modularity.md).
+are defined once in [`../standards/MODULARITY.md`](../standards/MODULARITY.md).
 Use those terms exactly; `pr-review` cites the same file. Depth is measured as
 leverage, not as a ratio of implementation lines to interface lines, which
 would reward padding.

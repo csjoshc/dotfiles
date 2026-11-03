@@ -38,13 +38,13 @@ Use the catalog's AP IDs when naming findings.
 - For runtime changes, check the affected artifact and operator entry point.
 - For a `/todo` build wave, use the [evidence reviewer](../shared/EVIDENCE_REVIEWER.md).
 
-**More than 5 tickets:** subagents are suggested (see `~/dotfiles/skills/shared/SUBAGENTS.md`); otherwise audit in batches inline. When delegating, provide the ticket, relevant catalog entries, and project context. Any BLOCKER is reported to the user; `/todo` does not wait on this skill. See [reference/scaled-audit.md](reference/scaled-audit.md).
+**More than 5 tickets:** subagents are suggested (see `~/dotfiles/skills/shared/SUBAGENTS.md`); otherwise audit in batches inline. When delegating, provide the ticket, relevant catalog entries, and project context. Any BLOCKER is reported to the user; `/todo` does not wait on this skill. See [references/scaled-audit.md](references/scaled-audit.md).
 
 ## E2E Validation Gap
 
 Check whether the proposed evidence covers the integration risks introduced by the ticket.
 When runtime or pipeline behavior is material, require a check at that boundary or report the gap.
-See [reference/e2e-validation-gap.md](reference/e2e-validation-gap.md).
+See [references/e2e-validation-gap.md](references/e2e-validation-gap.md).
 
 ## Auto-Resolution Policy
 
@@ -89,9 +89,9 @@ Read only when the situation matches:
 
 - [shared anti-patterns](../shared/ANTI_PATTERNS.md): risk signals and probes (read for every audit)
 - [`~/dotfiles/skills/shared/TICKET_CONTRACT.md`](../shared/TICKET_CONTRACT.md): the ticket format
-- [reference/scaled-audit.md](reference/scaled-audit.md): auditing more than 5 tickets; which patterns apply to which ticket surface
-- [reference/e2e-validation-gap.md](reference/e2e-validation-gap.md): the ticket has no E2E validation strategy
+- [references/scaled-audit.md](references/scaled-audit.md): auditing more than 5 tickets; which patterns apply to which ticket surface
+- [references/e2e-validation-gap.md](references/e2e-validation-gap.md): the ticket has no E2E validation strategy
 - [examples/audit-findings.md](examples/audit-findings.md): what good findings look like
-- [reference/integration.md](reference/integration.md): how this skill hands off to spec, tdd, onboard and cleanup
-- [reference/super-prompts.md](reference/super-prompts.md): ready-made prompt pack
+- [references/integration.md](references/integration.md): how this skill hands off to spec, tdd, onboard and cleanup
+- [references/super-prompts.md](references/super-prompts.md): ready-made prompt pack
 - [`~/dotfiles/skills/shared/QUALITY_RUBRIC.md`](../shared/QUALITY_RUBRIC.md): supplementary rubric (M1-M12, Tiers A-I)

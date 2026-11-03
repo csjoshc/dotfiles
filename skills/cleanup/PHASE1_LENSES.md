@@ -36,7 +36,7 @@ relevant.
 
 ### Checklist threshold
 
-Each lens adopts the N-of-M pattern from `pr-review/reference/review-lenses.md`:
+Each lens adopts the N-of-M pattern from `pr-review/references/review-lenses.md`:
 
 | Lens | Threshold |
 | --- | --- |

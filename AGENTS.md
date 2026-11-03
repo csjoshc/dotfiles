@@ -44,7 +44,7 @@ If requirements are ambiguous or conflict, state your assumption and ask before 
 
 - Global standards: `~/dotfiles/skills/STANDARDS.md` (index; topic files in `~/dotfiles/skills/standards/`)
 - Project-specific: `./STANDARDS.md` (local, authoritative for this repo)
-- Agents: read the matching topic file before blocking on architectural questions; use `standards/pre-flight.md` for blocker detection
+- Agents: read the matching topic file before blocking on architectural questions; use `standards/PRE_FLIGHT.md` for blocker detection
 - Workflow gates: read `~/dotfiles/skills/onboard/WORKFLOW_GATES.md` at session start and phase transitions.
 - Planning-system IDs belong in commit messages and PR threads, never committed prose or code (see `STANDARDS.md`).
 

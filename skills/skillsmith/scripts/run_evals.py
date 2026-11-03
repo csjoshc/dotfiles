@@ -3,7 +3,7 @@
 
 Usage: run_evals.py <skill> [--model M] [--judge-model M] [--case ID] [--no-baseline]
 
-Format: see skillsmith/reference/evals.md. Costs tokens; run by hand.
+Format: see skillsmith/references/evals.md. Costs tokens; run by hand.
 """
 from __future__ import annotations
 

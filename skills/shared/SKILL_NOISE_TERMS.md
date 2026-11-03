@@ -1,4 +1,4 @@
-# SKILL_NOISE_TERMS.md
+# Skill noise terms
 
 Terms that are **skill-internal scaffolding** — they must not appear in any committed artifact
 that a downstream reader (or external contributor) will encounter. Specifically:
@@ -18,6 +18,15 @@ the long-lived tree.
 
 > **Used by**: `pr-review`, `cleanup`, `pr-create` (pre-flight grep), `onboard` (fork audit), `ticket-review` (build-stage scan)
 > **Severity when found**: LOW (one-off comment) · MEDIUM (CI YAML, Makefile, docs, config filename) · HIGH (docstring on a public surface, path literal, identifier name)
+
+## Contents
+
+- "Constitution" system (cross-skill policy labels)
+- spec / ticket lifecycle
+- challenge
+- ticket-review
+- pr-review / cleanup
+- How to apply
 
 ---
 

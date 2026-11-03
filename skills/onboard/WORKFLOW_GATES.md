@@ -27,7 +27,7 @@ Read linked companions as documents, not as skills.
 - `/todo` remains a user-invoked entry for planned multi-ticket work; do not call it automatically for a small edit.
 - Reuse the shared pass at each checkpoint for its specific purpose: initial scope, first-slice expansion, final diff.
   Do not run a full cleanup audit or PR review at every checkpoint.
-- Cleanup's [redundancy](../cleanup/redundancy-watcher.md) and [layer](../cleanup/layer-boundary-critic.md) companions are detailed audit references.
+- Cleanup's [redundancy](../cleanup/REDUNDANCY_WATCHER.md) and [layer](../cleanup/LAYER_BOUNDARY_CRITIC.md) companions are detailed audit references.
   Routine implementation uses the shared pass's reuse and scope checks, not mandatory standalone watcher calls.
 - Escalate unexpected subsystem or contract changes before editing them.
   A second declared implementation/support file is not itself a blocker.

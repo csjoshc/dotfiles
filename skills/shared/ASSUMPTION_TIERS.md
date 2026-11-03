@@ -1,4 +1,4 @@
-# Assumptions and decisions
+# Assumption tiers
 
 Use these tiers to assess the consequence of an unresolved assumption, not as automatic approval rules.
 User instructions, project rules, and existing approvals take precedence.

@@ -1,4 +1,4 @@
-# Symlink Map
+# Symlink map
 
 Authoritative symlink mapping for all AI coding agents. Used by `onboard` and `sync`.
 
@@ -59,7 +59,7 @@ Projects inherit `~/AGENTS.md` from the home directory; keep project-specific ru
 | Tool / Platform | Project Path | Target | Method | Purpose |
 | :--- | :--- | :--- | :--- | :--- |
 | **Universal Shim** | `.skills/<name>` | `~/dotfiles/skills/<name>` | Relative per-skill links inside a real `.skills/` directory | General discovery (primary onboarding output) |
-| **Claude Code** | `.claude/skills` | `~/dotfiles/skills` | **Filtered copy** (see sync/skills.md) | Materializes upstream skill links for sandboxed projects |
+| **Claude Code** | `.claude/skills` | `~/dotfiles/skills` | **Filtered copy** (see sync/SKILLS.md) | Materializes upstream skill links for sandboxed projects |
 | **Cursor** | `.cursor/rules/master` | `~/dotfiles/skills` | Symlink | .mdc indexing |
 | **VS Code / Copilot** | `.vscode/skills` | `~/dotfiles/skills` | Symlink | Copilot workspace settings |
 | **Aider** | `.aider.conf.yml` | (Refers to AGENTS.md) | Config | Config-based |
@@ -67,7 +67,7 @@ Projects inherit `~/AGENTS.md` from the home directory; keep project-specific ru
 | **Cline** | `.clinerules` | (Refers to AGENTS.md) | Shim file | Shim file |
 
 **Note:** All project-level skill folders (`.skills/`, `.claude/skills/`, etc.) MUST be added to the project's `.gitignore` and `.cursorignore`.
-Claude Desktop is sandboxed and cannot follow symlinks outside the workspace; use the filtered `rsync -aL` command in [sync/skills.md](../sync/skills.md) and re-copy when the shared skills tree changes.
+Claude Desktop is sandboxed and cannot follow symlinks outside the workspace; use the filtered `rsync -aL` command in [sync/SKILLS.md](../sync/SKILLS.md) and re-copy when the shared skills tree changes.
 The global directory of per-skill links (`~/.claude/skills/<name> → ~/dotfiles/skills/<name>`) is unaffected.
 
 ## Setup: Project `.skills` Link

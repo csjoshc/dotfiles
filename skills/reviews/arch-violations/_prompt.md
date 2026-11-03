@@ -13,13 +13,13 @@ language-agnostic few-shot examples that raise finding quality for a
 reviewing LLM — not a lint rulebook.
 
 Context files to read first (READ-ONLY):
-- ~/dotfiles/skills/reviews/schemas.md                  (REVIEW-FINDINGS block shape, severity, source tags)
-- ~/dotfiles/skills/reviews/runbook.md                  (phase sequence)
+- ~/dotfiles/skills/reviews/SCHEMAS.md                  (REVIEW-FINDINGS block shape, severity, source tags)
+- ~/dotfiles/skills/reviews/RUNBOOK.md                  (phase sequence)
 - ~/dotfiles/skills/reviews/arch-violations/README.md   (index + decidable-at legend)
 - ~/dotfiles/skills/reviews/arch-violations/TEMPLATE.md (per-file shape to copy)
 - ~/dotfiles/skills/reviews/arch-violations/01-dependency-direction.md
                                                 (fully worked exemplar — MATCH this quality)
-- ~/dotfiles/skills/pr-review/reference/review-lenses.md (lens checklists)
+- ~/dotfiles/skills/pr-review/references/review-lenses.md (lens checklists)
 - ~/dotfiles/skills/shared/QUALITY_RUBRIC.md             (M1–M12, Tiers A–I)
 
 Task: overwrite the target stub file <arch-violations/NN-name.md> with a
@@ -37,7 +37,7 @@ Rules (every rule matters — do not relax any):
      concrete reproduction path.
 
   3. YAML THAT PASSES THE VALIDATOR. Every few-shot REVIEW-FINDINGS block
-     must be valid against ~/dotfiles/skills/reviews/schemas.md and pass
+     must be valid against ~/dotfiles/skills/reviews/SCHEMAS.md and pass
      ~/dotfiles/skills/reviews/validate.py. Include `proof:` when severity is
      CRITICAL. Include `decidable_at:` on every row.
 

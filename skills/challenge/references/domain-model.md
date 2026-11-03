@@ -88,7 +88,7 @@ Surface contradictions:
 ### Update GLOSSARY.md inline
 
 When a term is resolved, update `GLOSSARY.md` right then, not batched at session end.
-Use the format in [GLOSSARY-FORMAT.md](GLOSSARY-FORMAT.md).
+Use the format in [glossary-format.md](glossary-format.md).
 
 `GLOSSARY.md` holds domain language only.
 Implementation details, specs and scratch notes go in the PRD, tickets or ADRs.
@@ -107,7 +107,7 @@ Offer an ADR only when all three hold:
 3. **The result of a real trade-off**: there were genuine alternatives and you picked one for specific reasons
 
 If any of the three is missing, skip the ADR.
-Use the format in [ADR-FORMAT.md](ADR-FORMAT.md).
+Use the format in [adr-format.md](adr-format.md).
 
 When a user rejects an architecture candidate with a load-bearing reason
 ("we tried X and it failed because Y"), offer: "Want me to record this so

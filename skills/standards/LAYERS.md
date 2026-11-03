@@ -1,4 +1,4 @@
-# Layer Ownership
+# Layer ownership
 
 Use the project's actual boundaries; this is a possible split, not a required layout.
 Keep a boundary pure when the project or the behavior requires it.

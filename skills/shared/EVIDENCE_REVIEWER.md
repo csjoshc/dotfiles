@@ -1,4 +1,4 @@
-# evidence-reviewer
+# Evidence reviewer
 
 ## Contents
 
