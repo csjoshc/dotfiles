@@ -13,8 +13,8 @@ fixed code here
 When a suggestion block is present:
 1. Extract the suggested replacement text
 2. Identify the lines it replaces (from the comment's `line` and optional `start_line` fields)
-3. Apply the replacement exactly as written
-4. Run verification — if it fails, report to the user rather than modifying the suggestion
+3. Apply the replacement if correct; correct it when broken and its intent is clear
+4. Run verification and report any deviation from the suggestion
 
 ## "Add logging"
 
@@ -22,7 +22,7 @@ Add the log statement in the catch/error block. Do not restructure the try-catch
 
 ## "Add tests"
 
-See Step 4 in [workflow.md](workflow.md). Create a new test file following project conventions. Do not modify the source file unless the comment explicitly asks for a source change to improve testability.
+Use project conventions and fix an in-scope source defect exposed by the test.
 
 ## "Fix type error / add type"
 
