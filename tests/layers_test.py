@@ -191,7 +191,7 @@ def test_skills_come_from_this_repository_and_legacy_data_is_left_alone(sandbox)
     (h / ".skills").mkdir()
     (h / ".skills/marker").write_text("legacy\n")
     out = sandbox.run(h, "--dry-run")
-    assert f"Skills: {REPO}/skills" in out, out
+    assert f"Skills: {sandbox.repo}/skills" in out, out
     assert (h / ".skills/marker").read_text() == "legacy\n" and not (h / ".skills/.git").exists()
     assert "git clone" not in out and "SKILLS_REPO" not in out, out
 
@@ -204,7 +204,7 @@ def test_the_pack_hook_gets_its_context_and_dry_run(sandbox):
                     'echo "ctx $PACK_NAME $PACK_ORDER $PACK_DIR $BOOTSTRAP_DIR args=$*" >> "$HOME/hook.log"\n')
     hook.chmod(0o755)
     log = h / "hook.log"
-    context = f"ctx hook-pack 33 {pack.resolve()} {REPO}"
+    context = f"ctx hook-pack 33 {pack.resolve()} {sandbox.repo}"
     sandbox.run(h, "--add-pack", str(pack), "--order", "33")
     assert log.read_text().splitlines() == [f"{context} args="]
     log.write_text("")

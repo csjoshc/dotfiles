@@ -1,8 +1,8 @@
 """bootstrap.sh --fix-links, and a full bootstrap's second run on a fresh home.
 
 Missing links are repaired; a real file or a foreign link at a destination is reported and left alone.
-Every case runs a committed copy of this repo (Sandbox.copy_repo) against a throwaway HOME with
-conftest.py's stubs; nothing real is touched.
+Every case runs conftest.py's committed repo copy, with a stub sync.py, against a throwaway HOME
+and conftest.py's stubs; nothing real is touched.
 """
 
 import filecmp
@@ -23,6 +23,8 @@ DRIFTED = {
     ".local/bin/git-tidy": "git/tidy.sh",
     ".local/bin/wezterm-notify-codex": "wezterm/codex-notify.sh",
 }
+# Skill links are sync.py's own suite; a fresh --no-sync home has none, so its audit would fail.
+SYNC_STUB = {"skills/sync/sync.py": "import sys\nsys.exit(0)\n"}
 
 
 def base_link_count() -> int:
@@ -89,7 +91,7 @@ def sandbox(sandbox, monkeypatch):
                                                 "/usr/sbin", "/sbin"]))
     # WezTerm sets it in every pane, and --status then reports the linked config as shadowed.
     monkeypatch.delenv("WEZTERM_CONFIG_FILE", raising=False)
-    sandbox.copy_repo()
+    sandbox.commit(SYNC_STUB)
     return sandbox
 
 
