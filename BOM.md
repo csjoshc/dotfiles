@@ -69,6 +69,8 @@ Link targets are relative to each destination where the platform supports it.
 | Source | Destination | Created by |
 |---|---|---|
 | `git/guard/protect-branches.sh` | Windows: `%USERPROFILE%\.config\git\protect-branches` | `bootstrap.ps1` |
+| `git/guard/protect-refs.sh` | Windows: `%USERPROFILE%\.config\git\protect-refs` | `bootstrap.ps1` |
+| `git/guard/reject-agent-trailer.sh` | Windows: `%USERPROFILE%\.config\git\reject-agent-trailer` | `bootstrap.ps1` |
 | `zsh/zshrc` | `~/.zshrc` | `bootstrap.sh` |
 | `zsh/starship.toml` | `~/.config/starship.toml` | `bootstrap.sh` |
 | `git/ignore` | `~/.config/git/ignore` | `bootstrap.sh` |
@@ -76,6 +78,7 @@ Link targets are relative to each destination where the platform supports it.
 | `git/guard/protect-branches.sh` | `~/.config/git/protect-branches` | `bootstrap.sh` |
 | `git/guard/protect-refs.sh` | `~/.config/git/protect-refs` | `bootstrap.sh` |
 | `git/guard/warn-leave-main.sh` | `~/.config/git/warn-leave-main` | `bootstrap.sh` |
+| `git/guard/reject-agent-trailer.sh` | `~/.config/git/reject-agent-trailer` | `bootstrap.sh` |
 | `git/template` | `~/.config/git/template` | `bootstrap.sh` |
 | `git/tidy.sh` | `~/.local/bin/git-tidy` (run as `git tidy`) | `bootstrap.sh` |
 | `nvim` | `~/.config/nvim` | `bootstrap.sh` |
@@ -107,9 +110,11 @@ Not links, on purpose:
 
 ## Git guards
 
-- `bootstrap.sh` creates the four `~/.config/git/` guard links above (no flag needed).
+- `bootstrap.sh` creates the five `~/.config/git/` guard links above (no flag needed).
   The agent reconciles the parts that need judgment: the `gh` guard link, `init.templateDir` and each repo's stubs.
-- `bootstrap.ps1` links the same branch guard into `%USERPROFILE%\.config\git\protect-branches` so Git for Windows hooks used by Codex resolve the canonical guard; WSL terminals use the `bootstrap.sh` link under Linux `~/.config/git/`.
+- `bootstrap.ps1` links the branch, ref and agent-trailer guards into `%USERPROFILE%\.config\git\` so the Git for Windows hooks Codex pushes through, and the commit-msg stub, resolve the canonical guards; WSL terminals use the `bootstrap.sh` links under Linux `~/.config/git/`.
+  A link to the right guard with an absolute target reports as `absolute` and is relinked relative without a backup, matching the Mac conversion; a checkout on another drive has no relative path, so its absolute link counts as ready.
+  Any other existing destination is preserved and reported.
 - Clean install, in order: run `bootstrap.sh` for the links, set `init.templateDir`, then add the per-repo stubs through `/onboard` step 0g.
 - `~/.local/bin/gh` resolves before the real `gh` in each harness's shell environment.
   Recognized merge, auto-merge and approval commands require terminal input and output plus typed confirmation.
@@ -129,6 +134,11 @@ Not links, on purpose:
 - The `post-checkout` stub (same install rules as `pre-push`) runs `warn-leave-main` after each branch checkout.
   It warns on stderr when a repo's primary checkout ends up off `main` (or `master`), since every session there shares it.
   It cannot block, and it is silent in linked worktrees, during a rebase or bisect, and when its guard is missing.
+- The `commit-msg` stub (same install rules as `pre-push`) runs `reject-agent-trailer` on every message.
+  It blocks a `Co-Authored-By` naming a known agent and a "generated with" signature line; a human co-author passes.
+  The rule against agent attribution is in `~/AGENTS.md`, so the guard makes it hold without that context.
+  It fails open with a warning when its guard is missing, because a style rule must not block every commit on a machine that has not run `bootstrap.sh`.
+  `git commit --no-verify` bypasses it like any other hook.
 - Native agent registration is reconciled through `/sync hooks` in `~/dotfiles`; hook implementations live under `skills/hooks/`.
   Terminal prompts and local hooks prevent accidents; they do not authenticate a human or replace server-side protections.
 - Reconcile with the settings-migration procedure before changing local files.

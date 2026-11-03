@@ -64,6 +64,7 @@ check "a missing guard is silent and lets the checkout through" "$([[ $rc -eq 0 
 
 # Clean install: bootstrap.sh makes the guard links, the agent sets init.templateDir, and a new
 # repo then warns. Stub brew, gh and code keep bootstrap off the network (see git_test.sh).
+if [[ $(uname -s) == Darwin ]]; then
 mkdir -p "$tmp/bin"
 python_bin=$(command -v python3.12 || command -v python3)
 ln -s "$python_bin" "$tmp/bin/python3"
@@ -73,7 +74,8 @@ mkdir -p "$HOME/.local/bin"; : >"$HOME/AGENTS.md"
 boot() { PATH=$tmp/bin:$PATH "$repo/bootstrap.sh" 2>&1; }
 boot >/dev/null
 for pair in guard/protect-branches.sh:protect-branches guard/protect-refs.sh:protect-refs \
-  guard/warn-leave-main.sh:warn-leave-main template:template; do
+  guard/warn-leave-main.sh:warn-leave-main guard/reject-agent-trailer.sh:reject-agent-trailer \
+  template:template; do
   check "bootstrap links ~/.config/git/${pair#*:}" \
     "$(link_points_to "$HOME/.config/git/${pair#*:}" "$repo/git/${pair%%:*}"; echo $?)"
 done
@@ -86,6 +88,11 @@ git config --global user.email t@example.com
 r=$tmp/fresh-repo; new_repo "$r" main
 out=$(git -C "$r" switch -c x 2>&1)
 check "after a clean install, leaving main in a new repo warns" "$(warned "$out"; echo $?)"
+else
+  # bootstrap.sh exits off macOS; the template hooks still run from the repo's own template.
+  echo "SKIP clean install checks: bootstrap.sh is macOS only"
+  git config --global init.templateDir "$repo/git/template"
+fi
 
 # ref guard: pack-refs --prune (run by gc and maintenance) must pass; a real delete must not.
 r=$tmp/refguard; new_repo "$r" main

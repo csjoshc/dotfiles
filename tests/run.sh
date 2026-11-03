@@ -68,6 +68,7 @@ run_bootstrap() {
   python3 -B -I "$here/side_diff_test.py" || status=1
   suite "git tidy" "$here/tidy_test.sh"
   suite "main guard" "$here/main_guard_test.sh"
+  suite "commit-msg guard" "$here/commit_msg_guard_test.sh"
   suite "secrets onboarding" "$here/secrets_test.sh"
   suite "layers and packs" "$here/layers_test.sh"
   suite "Obsidian vault setup" "$here/vaults_test.sh"

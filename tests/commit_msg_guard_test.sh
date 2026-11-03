@@ -1,0 +1,81 @@
+#!/usr/bin/env bash
+# Tests for git/guard/reject-agent-trailer.sh through the template commit-msg stub, in throwaway
+# repos with a throwaway $HOME so the real ~/.config/git is never read.
+set -u
+here=$(cd "$(dirname "$0")" && pwd)
+repo=$(dirname "$here")
+pass=0
+failures=()
+
+check() { # check <name> <condition exit status>
+  if [[ $2 -eq 0 ]]; then pass=$((pass + 1)); else failures+=("$1"); fi
+}
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+export HOME=$tmp/home GIT_CONFIG_NOSYSTEM=1
+mkdir -p "$HOME/.config/git"
+ln -s "$repo/git/guard/reject-agent-trailer.sh" "$HOME/.config/git/reject-agent-trailer"
+# The template also installs the ref guard stub, which blocks commits on main without its guard.
+ln -s "$repo/git/guard/protect-refs.sh" "$HOME/.config/git/protect-refs"
+git config --global user.name t
+git config --global user.email t@example.com
+git config --global init.templateDir "$repo/git/template"
+
+# On a feature branch: the ref guard only blocks main, master and dev, and --no-verify would skip
+# this very hook.
+r=$tmp/repo
+git init -q -b feat "$r"
+commit() { git -C "$r" commit -q --allow-empty -F - <<<"$1" 2>&1; }
+blocked() { [[ $1 -ne 0 ]] && grep -q 'BLOCKED \[commit-msg\]' <<<"$2"; }
+allowed() { [[ $1 -eq 0 ]]; }
+
+out=$(commit $'feat: add a thing\n\nCo-Authored-By: Codebuff <noreply@codebuff.com>'); rc=$?
+check "an agent co-author trailer is blocked" "$(blocked "$rc" "$out"; echo $?)"
+out=$(commit $'feat: add a thing\n\nco-authored-by: claude <noreply@anthropic.com>'); rc=$?
+check "a lowercase co-author trailer is blocked" "$(blocked "$rc" "$out"; echo $?)"
+out=$(commit $'feat: add a thing\n\nGenerated with Codebuff 🤖'); rc=$?
+check "a generated-with signature is blocked" "$(blocked "$rc" "$out"; echo $?)"
+out=$(commit $'feat: add a thing\n\nCo-Authored-By: Jane Doe <jane@example.com>'); rc=$?
+check "a human co-author passes" "$(allowed "$rc"; echo $?)"
+out=$(commit $'feat: document the claude config\n\nNo trailer here, just prose about claude.'); rc=$?
+check "an agent name in prose passes" "$(allowed "$rc"; echo $?)"
+out=$(commit $'feat: add a thing\n\n# Co-Authored-By: Claude <noreply@anthropic.com>'); rc=$?
+check "a commented-out trailer passes" "$(allowed "$rc"; echo $?)"
+
+git -C "$r" commit -q --allow-empty -m "feat: base"
+out=$(git -C "$r" commit -q --allow-empty --amend -F - <<<$'feat: base\n\nCo-Authored-By: Copilot <copilot@github.com>' 2>&1); rc=$?
+check "an amend carrying a trailer is blocked" "$(blocked "$rc" "$out"; echo $?)"
+
+check "the template installs an executable commit-msg stub" \
+  "$(git -C "$r" ls-files -s >/dev/null; [[ -x $r/.git/hooks/commit-msg ]]; echo $?)"
+
+rm "$HOME/.config/git/reject-agent-trailer"
+out=$(commit $'feat: add a thing\n\nCo-Authored-By: Codebuff <noreply@codebuff.com>'); rc=$?
+check "a missing guard warns and lets the commit through" \
+  "$([[ $rc -eq 0 ]] && grep -q 'WARNING \[commit-msg\]' <<<"$out"; echo $?)"
+
+# Clean install: bootstrap.sh makes the guard link, and a new repo then blocks a trailer.
+if [[ $(uname -s) == Darwin ]]; then
+mkdir -p "$tmp/bin"
+python_bin=$(command -v python3.12 || command -v python3)
+ln -s "$python_bin" "$tmp/bin/python3"
+for b in brew gh code omp; do printf '#!/bin/sh\nexit 0\n' >"$tmp/bin/$b"; chmod +x "$tmp/bin/$b"; done
+export HOME=$tmp/fresh
+mkdir -p "$HOME/.local/bin"; : >"$HOME/AGENTS.md"
+PATH=$tmp/bin:$PATH "$repo/bootstrap.sh" >/dev/null 2>&1
+check "bootstrap links ~/.config/git/reject-agent-trailer" \
+  "$([[ -x $HOME/.config/git/reject-agent-trailer ]]; echo $?)"
+git config --global init.templateDir "$HOME/.config/git/template"
+git config --global user.name t
+git config --global user.email t@example.com
+r=$tmp/fresh-repo
+git init -q -b feat "$r"
+out=$(git -C "$r" commit -q --allow-empty -F - <<<$'feat: base\n\nCo-Authored-By: Codebuff <noreply@codebuff.com>' 2>&1); rc=$?
+check "after a clean install, a new repo blocks a trailer" "$(blocked "$rc" "$out"; echo $?)"
+else
+  echo "SKIP clean install checks: bootstrap.sh is macOS only"
+fi
+
+echo "COMMIT-MSG GUARD TEST: $pass passed, ${#failures[@]} failed"
+for f in ${failures[@]+"${failures[@]}"}; do echo "  FAIL: $f"; done
+[[ ${#failures[@]} -eq 0 ]]

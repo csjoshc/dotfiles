@@ -14,25 +14,53 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 class HostTests(unittest.TestCase):
-    def test_git_guard_link_uses_relative_target(self):
+    def test_git_guard_links_use_relative_targets(self):
         if not shutil.which("pwsh"):
             self.skipTest("PowerShell is unavailable")
         with tempfile.TemporaryDirectory(prefix="bootstrap guard ") as tmp:
             root = Path(tmp) / "repo"
             (root / "git/guard").mkdir(parents=True)
             (root / ".git").mkdir()
-            source = root / "git/guard/protect-branches.sh"
-            source.write_text("#!/bin/sh\n")
+            for name in ("protect-branches.sh", "protect-refs.sh", "reject-agent-trailer.sh"):
+                (root / "git/guard" / name).write_text("#!/bin/sh\n")
             profile = Path(tmp) / "profile"
             env = dict(os.environ, USERPROFILE=str(profile))
             script = f". '{ROOT / 'windows/lib/host.ps1'}'; Ensure-BootstrapWindowsGitGuard -RepoRoot '{root}'"
             result = subprocess.run(["pwsh", "-NoProfile", "-NonInteractive", "-Command", script],
                                     env=env, text=True, capture_output=True)
             self.assertEqual(result.returncode, 0, result.stderr)
+            for name in ("protect-branches", "protect-refs", "reject-agent-trailer"):
+                link = profile / f".config/git/{name}"
+                target = os.readlink(link)
+                self.assertFalse(Path(target).is_absolute(), target)
+                self.assertEqual((link.parent / target).resolve(), (root / f"git/guard/{name}.sh").resolve())
+
+    def test_git_guard_relinks_an_absolute_target(self):
+        if not shutil.which("pwsh"):
+            self.skipTest("PowerShell is unavailable")
+        with tempfile.TemporaryDirectory(prefix="bootstrap guard absolute ") as tmp:
+            root = Path(tmp) / "repo"
+            (root / "git/guard").mkdir(parents=True)
+            (root / ".git").mkdir()
+            for name in ("protect-branches.sh", "protect-refs.sh", "reject-agent-trailer.sh"):
+                (root / "git/guard" / name).write_text("#!/bin/sh\n")
+            profile = Path(tmp) / "profile"
             link = profile / ".config/git/protect-branches"
+            link.parent.mkdir(parents=True)
+            os.symlink(root / "git/guard/protect-branches.sh", link)
+            env = dict(os.environ, USERPROFILE=str(profile))
+            script = (f". '{ROOT / 'windows/lib/host.ps1'}'; "
+                      f"$g = Get-BootstrapWindowsGitGuardPaths -RepoRoot '{root}' | Select-Object -First 1; "
+                      f"Get-BootstrapWindowsGitGuardState -RepoRoot '{root}' -Guard $g; "
+                      f"Ensure-BootstrapWindowsGitGuard -RepoRoot '{root}'")
+            result = subprocess.run(["pwsh", "-NoProfile", "-NonInteractive", "-Command", script],
+                                    env=env, text=True, capture_output=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("absolute", result.stdout)
+            self.assertIn("RELINKED", result.stdout)
             target = os.readlink(link)
             self.assertFalse(Path(target).is_absolute(), target)
-            self.assertEqual((link.parent / target).resolve(), source.resolve())
+            self.assertEqual((link.parent / target).resolve(), (root / "git/guard/protect-branches.sh").resolve())
 
     def test_git_guard_preserves_old_bootstrap_target(self):
         if not shutil.which("pwsh"):
@@ -42,8 +70,8 @@ class HostTests(unittest.TestCase):
             root = base / "dotfiles"
             (root / "git/guard").mkdir(parents=True)
             (root / ".git").mkdir()
-            source = root / "git/guard/protect-branches.sh"
-            source.write_text("#!/bin/sh\n")
+            for name in ("protect-branches.sh", "protect-refs.sh", "reject-agent-trailer.sh"):
+                (root / "git/guard" / name).write_text("#!/bin/sh\n")
             profile = base / "profile"
             old_source = profile / "bootstrap/git/guard/protect-branches.sh"
             old_source.parent.mkdir(parents=True)
@@ -67,7 +95,8 @@ class HostTests(unittest.TestCase):
             root = base / "dotfiles"
             (root / "git/guard").mkdir(parents=True)
             (root / ".git").mkdir()
-            (root / "git/guard/protect-branches.sh").write_text("#!/bin/sh\n")
+            for name in ("protect-branches.sh", "protect-refs.sh", "reject-agent-trailer.sh"):
+                (root / "git/guard" / name).write_text("#!/bin/sh\n")
             profile = base / "profile"
             foreign = profile / "private/guard.sh"
             foreign.parent.mkdir(parents=True)
