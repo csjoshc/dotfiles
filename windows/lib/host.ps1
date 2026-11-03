@@ -40,8 +40,13 @@ function Get-BootstrapWindowsGitGuardState {
     catch { return 'drift' }
     $source = [IO.Path]::GetFullPath($Guard.Source)
     if (-not [string]::Equals($target, $source, [StringComparison]::OrdinalIgnoreCase)) { return 'drift' }
-    if ($rooted) { return 'absolute' }
-    'ready'
+    if (-not $rooted) { return 'ready' }
+    # A checkout on another drive (CI runs the repo from D:, the profile is on C:) has no relative
+    # path to the profile, so that absolute link is the only possible one and counts as ready.
+    try { $relative = [IO.Path]::GetRelativePath((Split-Path -Parent $Guard.Link), $Guard.Source) }
+    catch { return 'absolute' }
+    if ([IO.Path]::IsPathRooted($relative)) { return 'ready' }
+    'absolute'
 }
 
 function Ensure-BootstrapWindowsGitGuard {
