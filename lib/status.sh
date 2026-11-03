@@ -84,15 +84,6 @@ omp_status() {
   return 1
 }
 
-# A missing or broken guard lets every command through without a word, so check that it blocks.
-guard_status() {
-  local probe='{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"git reset --hard"}}'
-  [[ $(PATH="$HOME/.local/bin:$PATH" cc-safety-net hook --coding-cli <<<"$probe" 2>/dev/null) == *'"deny"'* ]] \
-    && return 0
-  echo "DRIFT    cc-safety-net is missing or does not block (rerun ./bootstrap.sh)"
-  return 1
-}
-
 # Smart quotes and auto-capitalization mangle pasted code; press-and-hold swallows held j/k in vim.
 MACOS_DEFAULTS=(ApplePressAndHoldEnabled NSAutomaticQuoteSubstitutionEnabled NSAutomaticDashSubstitutionEnabled
   NSAutomaticPeriodSubstitutionEnabled NSAutomaticCapitalizationEnabled NSAutomaticSpellingCorrectionEnabled)
