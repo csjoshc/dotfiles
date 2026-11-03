@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shlex
 import shutil
 import tempfile
@@ -244,6 +245,54 @@ def hook_groups(data: dict[str, Any], event: str) -> list[Any]:
 
 def runs_gate(group: dict[str, Any]) -> bool:
     return any(isinstance(h, dict) and GATE_MARK in str(h.get("command", "")) for h in group.get("hooks") or [])
+
+
+class Guard:
+    """The one cc-safety-net install (lib/common.sh guard_install) every agent's safety part points at."""
+
+    def __init__(self, binary: Path, package: Path):
+        self.binary = binary  # the PATH entry, so a node upgrade that moves it shows as drift
+        self.package = package
+
+    @classmethod
+    def find(cls, ctx: Context) -> "Guard | None":
+        """The installed guard, None when absent; Conflict when the binary is not npm's link."""
+        extra = str(ctx.home / ".local/bin")
+        found = shutil.which("cc-safety-net", path=os.pathsep.join([os.environ.get("PATH", ""), extra]))
+        if found is None:
+            return None
+        # npm links <prefix>/bin/cc-safety-net to <package>/dist/bin/cc-safety-net.js.
+        package = Path(found).resolve().parents[2]
+        try:
+            name = json.loads((package / "package.json").read_text(encoding="utf-8")).get("name")
+        except (OSError, ValueError, AttributeError):
+            name = None
+        if name != "cc-safety-net":
+            raise Conflict(f"{found} is not npm's link into the cc-safety-net package; reinstall it")
+        return cls(Path(found), package)
+
+
+def find_guard(ctx: Context, part: str) -> tuple[Guard | None, list[Result]]:
+    """The guard, or the one result that stands in for the part when it cannot be applied."""
+    try:
+        guard = Guard.find(ctx)
+    except Conflict as exc:
+        return None, [Result(part, "conflict", str(exc))]
+    if guard is None:
+        return None, [Result(part, "skip", "cc-safety-net is not installed (rerun bootstrap)")]
+    return guard, []
+
+
+def runs_safety(group: dict[str, Any]) -> bool:
+    return any(isinstance(h, dict) and re.search(r"cc-safety-net\S* hook ", str(h.get("command", "")))
+               for h in group.get("hooks") or [])
+
+
+def merge_safety(data: dict[str, Any], guard: Guard, spec: dict[str, Any]) -> str | None:
+    """The guard's PreToolUse hook. No matcher, because it also checks file tools for secret paths."""
+    desired = {"hooks": [{"type": "command", "command": command(str(guard.binary), "hook", spec["flag"]),
+                          "timeout": spec["timeout"]}]}
+    return replace_group(hook_groups(data, "PreToolUse"), desired, runs_safety)
 
 
 def worst(labels: list[str | None]) -> str | None:

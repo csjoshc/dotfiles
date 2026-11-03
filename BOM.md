@@ -189,9 +189,14 @@ Apps read these at launch; press-and-hold needs a logout.
 - Codex: `notify` in `~/.codex/config.toml` runs `~/.local/bin/wezterm-notify-codex` (done only; Codex has no approval or failure event). An existing `notify` command keeps working chained after `--then`; the header of `wezterm/codex-notify.sh` shows both forms. Ask before replacing a `notify` that is already set.
 - opencode loads the plugin from the link above once at service start: `opencode service restart` after linking.
 - Which agent raises which flag, per terminal: the matrix in `PARITY.md`.
-- `harness/` is the one writer of the keys this repo owns in agent configs, listed as data in `harness/managed.json`: Claude notify hooks, merge gate and `Read(~/.config/secrets/**)` deny; Codex merge gate and WSL lifecycle hooks; the Devin CLI merge gate; OpenCode skill and secret-store rules and the gate plugin; the OMP gate extension and config defaults.
+- `harness/` is the one writer of the keys this repo owns in agent configs, listed as data in `harness/managed.json`: Claude notify hooks, merge gate and `Read(~/.config/secrets/**)` deny; Codex merge gate and WSL lifecycle hooks; the Devin CLI merge gate; OpenCode skill and secret-store rules and the gate plugin; the OMP gate extension and config defaults; and in every agent, a `safety` part pointing it at cc-safety-net.
   Extra profiles a pack launches (a gateway `CLAUDE_CONFIG_DIR`, a second `PI_CODING_AGENT_DIR`) are listed in the pack's `harness/profiles.json`, linked into `~/.config/bootstrap/harness.d/`; they get the Claude keys and the OMP gate once their directory exists (created up front when the agent is installed), never the OMP defaults.
   A hook script this repo deletes goes into `retired_hooks` there, so every run removes its stale registrations.
+- cc-safety-net (https://github.com/kenryu42/cc-safety-net) blocks destructive git and filesystem commands and secret reads in every agent, beside the merge gate.
+  It is one npm install under `~/.local` (`guard_install` in `lib/common.sh`, run by `bootstrap.sh` and the WSL setup); it updates only when you run `npm update -g --prefix ~/.local cc-safety-net`.
+  The `safety` parts write a hook running `~/.local/bin/cc-safety-net hook --<agent>` for Claude, Codex and Devin, and link its package entry into the OpenCode plugins and OMP extensions folders; its own installer and `doctor` are not used.
+  `agents/cc-safety-net/policy.json` links to `~/.cc-safety-net/policy.json` and adds `~/.config/secrets` and `~/.secrets` to its built-in `.env`, SSH and cloud-credential rules.
+  `bootstrap.sh --status` checks that it blocks a probe, because a missing guard lets every command through silently.
   `python3 harness/apply.py --check` reports drift, `--dry-run` previews and no argument applies; `bootstrap.sh` applies every part on each run; WSL applies `omp.defaults` on every run and the notify parts with `--agent-hooks`.
   Codex `config.toml` `notify` is checked, never written.
   `wezterm/install.ps1 -AgentHooks` reads the Windows entry of the same file.

@@ -232,6 +232,15 @@ Then confirm registration and a harmless blocked command in a fresh harness sess
 Report configuration presence separately from demonstrated enforcement; when verification is deferred, leave that status explicit.
 No GitHub ruleset changes or service restarts are part of this migration.
 
+### Command guard
+
+cc-safety-net blocks `rm -rf` on dangerous targets, `git reset --hard`, force pushes, `curl | bash` and reads of secret files, in every agent (`BOM.md#agent-status-and-hooks`).
+It is static command analysis, not a sandbox: a shell glob such as `cat ~/.ssh/*`, or a path a script builds at runtime, gets past it.
+A blocked command tells the agent why; when one blocks real work, add a rule to `agents/cc-safety-net/policy.json` or report it upstream.
+Update it deliberately with `npm update -g --prefix ~/.local cc-safety-net`, then run `./bootstrap.sh --status`.
+After a Node or prefix move, `python3 harness/apply.py --check` reports the hooks as DRIFT; rerun bootstrap.
+Codex runs the new hook only after you trust it once in `/hooks`.
+
 ## Global agent memory
 
 `~/AGENTS.md` is the single global instruction file for every coding agent, so every machine runs the same rules and an edit is a commit.

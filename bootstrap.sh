@@ -117,6 +117,8 @@ BASE_LINKS=(
   claude/themes/claude-orange.json  "$HOME/.claude/themes/claude-orange.json"
   agents/memory-context.sh          "$HOME/.local/bin/agent-memory-context"
   agents/notes-store-check.sh     "$HOME/.local/bin/notes-store-check"
+  # cc-safety-net's user policy: our secret stores on top of its built-in .env and SSH rules.
+  agents/cc-safety-net/policy.json  "$HOME/.cc-safety-net/policy.json"
   # The one global agent memory file is versioned here so every machine gets the same rules;
   # the harness pointers below go through ~/AGENTS.md, so it is linked first.
   agents/AGENTS.md                  "$HOME/AGENTS.md"
@@ -293,6 +295,8 @@ if ! omp_status >/dev/null; then
   fi
 fi
 
+guard_install || INCOMPLETE=1
+
 if (( DRY )); then "$REPO/iterm2/install.sh" --dry-run; else "$REPO/iterm2/install.sh"; fi
 # Warp is installed by hand and opt-in; configure it only where it is installed.
 if [[ -d /Applications/Warp.app ]]; then
@@ -357,9 +361,9 @@ fi
 packs_install_all || true
 
 # harness/ owns the keys this repo sets in agent configs (harness/managed.json): notify hooks, the
-# merge gate, the secret-store read deny and OMP defaults. JSON edits are backed up; the rest is
-# the user's. It runs after every agent install above and after packs, so a fresh machine and a
-# new pack's profiles get the merge gate in this run, not the next one.
+# merge gate, the cc-safety-net guard, the secret-store read deny and OMP defaults. JSON edits are
+# backed up; the rest is the user's. It runs after every agent install above and after packs, so a
+# fresh machine and a new pack's profiles get the merge gate in this run, not the next one.
 harness_args=(--profile mac --stamp "$STAMP")
 (( DRY )) && harness_args+=(--dry-run)
 python3 "$REPO/harness/apply.py" "${harness_args[@]}" || INCOMPLETE=1

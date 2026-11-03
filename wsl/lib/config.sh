@@ -14,8 +14,10 @@ wsl_configure() {
   wsl_configure_base || return
   wsl_default_shell || return
   packs_install_all || return
+  guard_install || INCOMPLETE=1
   python3 "$REPO/harness/apply.py" "${args[@]}" \
-    claude.gate codex.gate devin.gate opencode.gate omp.gate omp.defaults || return
+    claude.gate codex.gate devin.gate opencode.gate omp.gate omp.defaults \
+    claude.safety codex.safety devin.safety opencode.safety omp.safety || return
   wsl_agent_sync || return
   wsl_agent_hooks || return
   wsl_git_hooks || return

@@ -143,6 +143,14 @@ printf '#!/bin/sh\nexit 127\n' >"$tmp/omp-broken"; chmod +x "$tmp/omp-broken"
 out=$(HOME=$h PATH=$test_path env -u WEZTERM_CONFIG_FILE bash -c 'cp "$1" "$HOME/.local/bin/omp"; "$2" --status' _ "$tmp/omp-broken" "$boot" 2>&1); rc=$?
 check "an OMP that does not run is DRIFT" "$(grep -q '^DRIFT    omp ' <<<"$out" && grep -q 'omp is missing' <<<"$out"; echo $?)"
 check "a missing OMP exits 1" "$([[ $rc -eq 1 ]]; echo $?)"
+cp "$tmp/bin/omp" "$h/.local/bin/omp"
+status "$h"
+check "a guard that blocks is ok" "$(grep -q '^ok       cc-safety-net$' <<<"$out"; echo $?)"
+# ~/.local/bin wins over the fixture's working stub, as the npm --prefix install would.
+printf '#!/bin/sh\nexit 127\n' >"$h/.local/bin/cc-safety-net"; chmod +x "$h/.local/bin/cc-safety-net"
+status "$h"
+rm "$h/.local/bin/cc-safety-net"
+check "a guard that does not run is DRIFT" "$(grep -q '^DRIFT    cc-safety-net ' <<<"$out" && grep -q 'does not block' <<<"$out" && [[ $rc -eq 1 ]]; echo $?)"
 python3 - "$h/.claude/settings.json" <<'PY2'
 import json, sys
 d = json.load(open(sys.argv[1])); d["permissions"]["deny"] = []

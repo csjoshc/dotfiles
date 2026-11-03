@@ -84,6 +84,15 @@ omp_status() {
   return 1
 }
 
+# A missing or broken guard lets every command through without a word, so check that it blocks.
+guard_status() {
+  local probe='{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"git reset --hard"}}'
+  [[ $(PATH="$HOME/.local/bin:$PATH" cc-safety-net hook --coding-cli <<<"$probe" 2>/dev/null) == *'"deny"'* ]] \
+    && return 0
+  echo "DRIFT    cc-safety-net is missing or does not block (rerun ./bootstrap.sh)"
+  return 1
+}
+
 # Smart quotes and auto-capitalization mangle pasted code; press-and-hold swallows held j/k in vim.
 MACOS_DEFAULTS=(ApplePressAndHoldEnabled NSAutomaticQuoteSubstitutionEnabled NSAutomaticDashSubstitutionEnabled
   NSAutomaticPeriodSubstitutionEnabled NSAutomaticCapitalizationEnabled NSAutomaticSpellingCorrectionEnabled)
@@ -120,6 +129,7 @@ components_status() {
   if [[ -d $APPS_DIR/Warp.app ]]; then status_component warp "$REPO/warp/install.sh" --check || rc=1
   else echo "skip     warp (not installed)"; fi
   status_component omp omp_status || rc=1
+  status_component cc-safety-net guard_status || rc=1
   if login_home; then status_component "macos defaults" macos_defaults_status || rc=1
   else echo "skip     macos defaults (not the login home)"; fi
   status_component skills python3 "$REPO/skills/sync/sync.py" --audit --quiet || rc=1
