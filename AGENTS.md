@@ -4,6 +4,7 @@ Mac terminal configuration and native Windows Terminal/WezTerm frontends over WS
 An agent sets up a machine by reading `BOM.md` and reconciling it against what is installed.
 There is no installer to run; `bootstrap.sh` is a convenience for the deterministic parts.
 This file adds repo rules on top of the inherited global `~/AGENTS.md`.
+Global agent rules live in `agents/AGENTS.md` here; read it if your harness did not load it at startup.
 
 # Project Context
 
