@@ -8,6 +8,7 @@ import fnmatch
 import os
 import re
 import sys
+from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -35,6 +36,10 @@ H1_RE = re.compile(r"(?m)^#\s+\S")
 NAME_ALLOW = {"README.md", "TEMPLATE.md", "SKILL.md"}
 TOP_LEVEL_NAME_RE = re.compile(r"^[A-Z0-9][A-Z0-9_]*\.md$")
 SUBDIR_NAME_RE = re.compile(r"^[a-z0-9_][a-z0-9-]*\.md$")
+
+SHELL_FENCE_LANGS = {"sh", "bash", "shell", "zsh"}
+BASH_ONLY_RE = re.compile(r"\b(PIPESTATUS|BASH_SOURCE|BASH_REMATCH)\b")
+BASH_SHEBANG_RE = re.compile(r"^#!\s*(/usr/bin/env\s+bash|/bin/bash)\b")
 
 @dataclass
 class Issue:
@@ -105,21 +110,45 @@ def resolve_link(skill_path: Path, link: str) -> Path:
     return skill_path.parent / link
 
 
-def instruction_links(text: str) -> list[str]:
-    links: list[str] = []
+def fenced_lines(text: str) -> Iterator[tuple[int, str, tuple[int, str] | None]]:
+    """Yield (line number, line, block) for each non-marker line; block is (opening line, info) or None."""
     fence = ""
-    for line in text.splitlines():
+    block: tuple[int, str] | None = None
+    for number, line in enumerate(text.splitlines(), 1):
         marker = re.match(r"^ {0,3}(`{3,}|~{3,})(.*)$", line)
         if fence:
             if (marker and marker[1][0] == fence[0] and len(marker[1]) >= len(fence)
                     and not marker[2].strip()):
-                fence = ""
+                fence, block = "", None
+                continue
+            yield number, line, block
             continue
         if marker and not (marker[1][0] == "`" and "`" in marker[2]):
-            fence = marker[1]
+            fence, block = marker[1], (number, marker[2].strip())
             continue
-        links.extend(LINK_RE.findall(line))
-    return links
+        yield number, line, None
+
+
+def instruction_links(text: str) -> list[str]:
+    return [link for _, line, block in fenced_lines(text) if block is None for link in LINK_RE.findall(line)]
+
+
+def shell_portability(path: Path, text: str) -> list[Issue]:
+    """Agents paste shell examples into the harness shell, zsh on macOS, where bash-only variables read empty."""
+    issues: list[Issue] = []
+    bash_scripts: set[int] = set()
+    for number, line, block in fenced_lines(text):
+        if block is None or (block[1].split() or [""])[0].lower() not in SHELL_FENCE_LANGS:
+            continue
+        if number == block[0] + 1 and BASH_SHEBANG_RE.match(line):
+            bash_scripts.add(block[0])
+        if block[0] in bash_scripts:
+            continue
+        for match in BASH_ONLY_RE.finditer(line):
+            issues.append(Issue("FAIL", path, "shell-portability",
+                                f"line {number}: `{match[1]}` is bash-only and reads empty in zsh; "
+                                "use a portable form or open the block with a bash shebang."))
+    return issues
 
 
 def exists_exact_case(path: Path, base: Path) -> bool:
@@ -251,6 +280,7 @@ def audit_skill(skill_path: Path, root: Path | None = None, ignores: tuple[str, 
         if ref.suffix != ".md" or any(part in {"templates", "examples", "evals"} for part in rel.parts):
             continue
         ref_text = ref.read_text(encoding="utf-8")
+        issues.extend(shell_portability(ref, ref_text))
         # Fenced examples describe generated files, not instructions to traverse this tree.
         for link in instruction_links(ref_text):
             if not is_local_md_link(link):
@@ -296,6 +326,7 @@ def audit_pool(pool: Path, root: Path | None = None, ignores: tuple[str, ...] = 
             issues.append(Issue("FAIL", ref, "hidden-unicode", "Contains zero-width, bidi-control, or tag characters."))
         if len(text.splitlines()) > 100 and not CONTENTS_RE.search(text):
             issues.append(Issue("WARN", ref, "no-contents", "Companion over 100 lines needs a `## Contents` list."))
+        issues.extend(shell_portability(ref, text))
     return issues
 
 
