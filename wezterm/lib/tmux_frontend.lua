@@ -85,6 +85,30 @@ M.DEFAULT_KEYS = {
 	end)(),
 }
 
+-- WezTerm's built-in chords for its own tabs and panes, which shortcuts.lua does not list: under
+-- tmux they would do nothing, or open a hidden WezTerm tab or split. Each goes to the tmux key that
+-- does what the native setup does. { mods, key, user key }
+M.NATIVE_DEFAULTS = {
+	{ "CTRL", "Tab", 13 }, { "SHIFT|CTRL", "Tab", 12 }, { "CTRL", "PageDown", 13 }, { "CTRL", "PageUp", 12 },
+	{ "SUPER", "}", 13 }, { "SUPER", "{", 12 }, { "SHIFT|SUPER", "}", 13 }, { "SHIFT|SUPER", "{", 12 },
+	{ "SHIFT|SUPER", "]", 13 }, { "SHIFT|SUPER", "[", 12 },
+	{ "SHIFT|CTRL", "PageUp", 14 }, { "SHIFT|CTRL", "PageDown", 15 },
+	{ "SHIFT|CTRL", "LeftArrow", 18 }, { "SHIFT|CTRL", "RightArrow", 19 },
+	{ "SHIFT|CTRL", "UpArrow", 20 }, { "SHIFT|CTRL", "DownArrow", 21 },
+	{ "SHIFT|ALT|CTRL", "LeftArrow", 22 }, { "SHIFT|ALT|CTRL", "RightArrow", 23 },
+	{ "SHIFT|ALT|CTRL", "UpArrow", 24 }, { "SHIFT|ALT|CTRL", "DownArrow", 25 },
+	{ "ALT|CTRL", "%", 0 }, { "SHIFT|ALT|CTRL", "%", 0 }, { "SHIFT|ALT|CTRL", "5", 0 },
+	{ "ALT|CTRL", '"', 1 }, { "SHIFT|ALT|CTRL", '"', 1 }, { "SHIFT|ALT|CTRL", "'", 1 },
+	{ "CTRL", "T", 2 }, { "SHIFT|CTRL", "t", 2 }, { "SHIFT|CTRL", "T", 2 },
+	{ "CTRL", "Z", 27 }, { "SHIFT|CTRL", "z", 27 }, { "SHIFT|CTRL", "Z", 27 },
+}
+-- Ctrl+Shift+1-9 (and the shifted symbols WezTerm also binds) pick a tab; 9 is the last one.
+for i, shifted in ipairs({ "!", "@", "#", "$", "%", "^", "&", "*", "(" }) do
+	for _, k in ipairs({ { "CTRL", shifted }, { "SHIFT|CTRL", shifted }, { "SHIFT|CTRL", tostring(i) } }) do
+		M.NATIVE_DEFAULTS[#M.NATIVE_DEFAULTS + 1] = { k[1], k[2], 2 + i }
+	end
+end
+
 function M.apply(config)
 	local dir = wezterm.config_dir .. "/tmux"
 	require("look").apply(config)
@@ -107,6 +131,9 @@ function M.apply(config)
 	-- Shift+PageUp/Down would scroll WezTerm's own (empty) scrollback; tmux holds the history.
 	config.keys[#config.keys + 1] = { key = "PageUp", mods = "SHIFT", action = user(34) }
 	config.keys[#config.keys + 1] = { key = "PageDown", mods = "SHIFT", action = user(35) }
+	for _, k in ipairs(M.NATIVE_DEFAULTS) do
+		config.keys[#config.keys + 1] = { mods = k[1], key = k[2], action = user(k[3]) }
+	end
 
 	-- Open at the working size and maximize once per window, as session.lua does for the native
 	-- setup; later ticks must not maximize again, that fights a drag.
