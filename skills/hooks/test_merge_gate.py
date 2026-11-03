@@ -218,3 +218,30 @@ def test_force_adding_planning_files_is_blocked(cmd: str) -> None:
                                  "git add -f planning.md", "git status --ignored"])
 def test_normal_adds_pass(cmd: str) -> None:
     assert shell(cmd, tool="Bash") == 0
+
+
+# Substitutions run their git calls, so they are checked like any other segment, not refused.
+@pytest.mark.parametrize("cmd", [
+    "echo $(git push origin main)",
+    "echo `git push origin main`",
+    "cat <(git push origin main)",
+    "echo $(echo $(git push origin main))",
+    'echo "$(git push origin main)"',
+    'echo "`git push origin main`"',
+    "(cd /repo && git push origin main)",
+])
+def test_git_inside_substitutions_is_checked(cmd: str) -> None:
+    assert shell(cmd, tool="Bash") == 2
+
+
+def test_merge_inside_quoted_substitution_on_main_blocks(checkout: Path) -> None:
+    assert in_dir('echo "$(git merge feat)"', checkout, {}) == 2
+
+
+@pytest.mark.parametrize("cmd", [
+    'cd "$(git rev-parse --show-toplevel)"',
+    "GH_TOKEN=$(gh auth token) gh pr view 1",
+    "git log $(git merge-base HEAD main)..HEAD",
+])
+def test_harmless_substitutions_pass(cmd: str) -> None:
+    assert shell(cmd, tool="Bash") == 0

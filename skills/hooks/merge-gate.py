@@ -91,7 +91,8 @@ def git_commands(command: str, cwd: str):
         for quoted in QUOTED.findall(command):
             if "git" in quoted:
                 yield from git_commands(quoted[1:-1], cwd)
-    for segment in re.split(r"&&|\|\||[;|\n]", command):
+    # Substitutions, subshells and backticks run their own commands, so their edges split too.
+    for segment in re.split(r"&&|\|\||[;|\n`()]|[$<>]\(", command):
         try:
             words = shlex.split(segment)
         except ValueError:
