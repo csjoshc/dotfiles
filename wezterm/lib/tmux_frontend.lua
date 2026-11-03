@@ -11,7 +11,7 @@ local M = {}
 
 -- WEZTERM_FRONTEND wins (tests, shell launches); the Dock passes no shell environment, so a
 -- file is the switch that works there.
-function M.enabled()
+local function choose()
 	local choice = os.getenv("WEZTERM_FRONTEND")
 	if choice and choice ~= "" then
 		return choice == "tmux"
@@ -32,6 +32,15 @@ function M.enabled()
 	end
 	attach:close()
 	return true
+end
+
+-- Once per GUI process: a reload after bootstrap.sh adds the link mid-session must not give open
+-- native windows tmux keys (Cmd+D would type ESC[9000~ into a shell). A switch needs a restart.
+function M.enabled()
+	if wezterm.GLOBAL.tmux_frontend == nil then
+		wezterm.GLOBAL.tmux_frontend = choose()
+	end
+	return wezterm.GLOBAL.tmux_frontend
 end
 
 -- user-keys[n] in tmux.conf; keep the numbers in step with that file.

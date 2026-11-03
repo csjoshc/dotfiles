@@ -74,6 +74,25 @@ class ConfigSelectionTests(unittest.TestCase):
             (config / "native").touch()
             self.assertIn("SplitHorizontal", show_keys(config, None))
 
+    @unittest.skipUnless(sys.platform == "darwin", "the file switch is the Mac default")
+    def test_a_reload_keeps_the_frontend_the_process_started_with(self):
+        # bootstrap.sh may add the link while native windows are open; their keys must not change.
+        with tempfile.TemporaryDirectory() as tmp:
+            config = Path(tmp)
+            (config / "tmux").mkdir()
+            (config / "tmux" / "attach.sh").touch()
+            (config / "wezterm.lua").write_text(f"""
+local wezterm = require("wezterm")
+package.path = package.path .. ";{WEZ}/lib/?.lua"
+wezterm.config_dir = {str(config)!r}
+local first = require("tmux_frontend").enabled()
+io.open(wezterm.config_dir .. "/native", "w"):close()
+package.loaded.tmux_frontend = nil -- a reload loads the module afresh
+wezterm.log_error("FRONTEND " .. tostring(first) .. " " .. tostring(require("tmux_frontend").enabled()))
+return {{}}
+""")
+            self.assertIn("FRONTEND true true", show_keys(config, None))
+
     @unittest.skipUnless(sys.platform == "darwin", "the fallback guards the Mac default")
     def test_missing_tmux_link_falls_back_to_native(self):
         with tempfile.TemporaryDirectory() as tmp:

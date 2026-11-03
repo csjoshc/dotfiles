@@ -120,8 +120,9 @@ Look in this order; stop on first match:
    or text containing `ARCHITECTURE-DECISIONS` / `challenge`.
 2. **Linked tickets** — any linked issue whose body contains an
    `ARCHITECTURE-DECISIONS` fenced block.
-3. **Local plan** — `.agent-local/tickets/PRD.md`, `.agent-local/plan/**/PRD.md` or
-   `.agent-local/plan/**/task-sequence.md` in the reviewer's local checkout. Planning
+3. **Local plan** — `.agent-local/tickets/PRD.md`, `.agent-local/plan/**/PRD.md`,
+   `.agent-local/plan/**/task-sequence.md` or `.agent-local/plan/**/ledger.md` (a plan folder
+   may hold only its decision ledger) in the reviewer's local checkout. Planning
    dirs are never committed, so do not look for them on the PR branch; a
    planning file in the PR diff is itself a finding (see pre-flight).
 
