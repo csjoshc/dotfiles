@@ -28,7 +28,8 @@ repos:
         entry: shellcheck -S error
         language: system
         types: [shell]
-        exclude: \.zsh$|^zsh/zshrc$|^skills/
+        # Vendored skill packs are upstream code; first-party skill scripts are linted like the rest.
+        exclude: \.zsh$|^zsh/zshrc$|^skills/\.vendor/
       - id: terminal-bindings
         name: terminal binding reference
         entry: python -B tools/terminal_bindings.py --check
