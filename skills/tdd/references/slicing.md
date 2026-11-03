@@ -119,12 +119,18 @@ Each increment changes one logical thing. Don't mix concerns.
 
 After each increment: project builds, existing tests pass.
 
-### Rule 3 — Feature Flags for WIP
+### Rule 3 - A Flag Needs Two Real States
+
+A flag is a runtime branch someone has to remove later, so it needs a second state that already exists: an operator, a tenant, a staged rollout, with both paths tested.
+Work in progress with nothing to flip is not a flag; it is a revertible additive slice (Rule 5).
 
 ```typescript
-const ENABLE_TASK_SHARING = process.env.FEATURE_TASK_SHARING === 'true';
-if (ENABLE_TASK_SHARING) { /* new sharing UI */ }
+// Both states are real: ops flips this during the staged rollout.
+const SCHEMA_V2 = process.env.SCHEMA_V2 === 'true';
+if (SCHEMA_V2) { /* v2 write path */ } else { /* v1 write path */ }
 ```
+
+When a flag is justified, its off state stops the work in every layer rather than hiding the UI, and the ticket records the condition and owner for removing it.
 
 ### Rule 4 — Safe Defaults
 
@@ -171,7 +177,7 @@ After implementing, run `npm test` and `npm run build`.
 | "I'll test it all at the end" | Bugs compound. Slice 1 bug makes 2-5 wrong. |
 | "Faster to do it all at once" | Until something breaks across 500 lines. |
 | "Too small to commit separately" | Small commits are free. Large commits hide bugs. |
-| "I'll add the feature flag later" | Add it now if not complete. |
+| "I'll add a flag rather than split the work" | A flag with one path is debt someone must remove; a revertible additive slice is cheaper. |
 | "This refactor is small enough to include" | Mixed refactor + feature is harder to review. |
 
 ## Red Flags

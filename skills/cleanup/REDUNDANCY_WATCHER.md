@@ -129,6 +129,9 @@ Reject these patterns unless the PR description cites a concrete, imminent
 
 For each: _who calls this within the next two weeks?_ If "nobody yet" — delete it.
 
+A flag a planning skill authorized still counts here.
+Authorization to add it was not permission to keep it: the removal condition and owner recorded with the ticket are what this check reads.
+
 ---
 
 ## Hard Rules

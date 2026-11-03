@@ -117,6 +117,21 @@ Optional sections:
 Review the evidence independently when feasible; otherwise record an inline review and its limits.
 Set `Stage: COMPLETE` only after the required checks pass.
 
+## Feature gates
+
+An integration gate proves tickets work together; a feature gate is a runtime on/off switch.
+They are different things and this contract does not spend one word on both.
+
+A ticket that adds or keeps a runtime flag records one `## Notes` line per item below:
+
+- the two states, and who or what flips it
+- what the off state does in every layer that acts on the feature, not only the UI (a hidden button over a worker that still writes rows is not off, see `../reviews/arch-violations/09-evolution.md`)
+- the check that exercises each state
+- the condition and owner for removing the flag
+
+A ticket with no runtime flag records `No runtime flag: <why not>` there instead.
+Absence is the default answer; an unstated flag is the finding.
+
 Keep the ticket short. Do not paste the PRD or chat. Point at them.
 Load-bearing questions the subagent must answer or halt on live in `## Notes`.
 Reversible assumptions go there as `[ASSUMPTION: ...]`, not as user questions.
