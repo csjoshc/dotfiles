@@ -75,6 +75,13 @@ def test_unittest_assert_equal_with_itself_is_flagged(tmp_path, capsys):
     assert rules(report) == ["vacuous-assert"]
 
 
+def test_assertion_that_can_only_fail_is_flagged(tmp_path, capsys):
+    body = "class T:\n    def test_total(self):\n        self.assertNotEqual(self.total, self.total)\n"
+    write(tmp_path, "test_calc.py", body)
+    _, report = run(capsys, tmp_path)
+    assert rules(report) == ["vacuous-assert"]
+
+
 def test_real_comparison_is_not_flagged(tmp_path, capsys):
     body = (
         "def test_total():\n"
@@ -156,6 +163,13 @@ def test_directory_scan_skips_virtualenvs_and_non_test_files(tmp_path, capsys):
     write(tmp_path, "tests/helpers.py", "def helper():\n    return 1\n")
     _, report = run(capsys, tmp_path)
     assert [f["file"] for f in report["findings"]] == [str(tmp_path / "tests/test_real.py")]
+
+
+def test_nested_ignored_directory_is_not_walked(tmp_path, capsys):
+    write(tmp_path, "test_real.py", "def test_one():\n    assert True\n")
+    write(tmp_path, "node_modules/pkg/test_vendor.py", "def test_two():\n    assert True\n")
+    _, report = run(capsys, tmp_path)
+    assert [Path(f["file"]).name for f in report["findings"]] == ["test_real.py"]
 
 
 def test_missing_path_exits_2(tmp_path, capsys):

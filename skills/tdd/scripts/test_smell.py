@@ -18,6 +18,7 @@ from __future__ import annotations
 import argparse
 import ast
 import json
+import os
 import re
 import sys
 from pathlib import Path
@@ -134,14 +135,22 @@ def exempt_reason(lines: list[str], fn: ast.AST) -> str | None:
 
 
 def python_files(root: Path) -> list[Path]:
+    """Test files under root, pruned while walking.
+
+    `rglob` walks `.venv` and `node_modules` before SKIP_DIRS can filter them, and the default
+    `.` invocation has no upper bound on how many files that is.
+    """
     if root.is_file():
         return [root] if root.suffix == ".py" else []
-    found = [
-        p for p in root.rglob("*.py")
-        if p.name.startswith("test_") or p.name.endswith("_test.py")
-        if not SKIP_DIRS.intersection(p.relative_to(root).parts[:-1])
-    ]
-    return sorted(found)
+    found: list[Path] = []
+    for dirpath, dirnames, filenames in os.walk(root):
+        here = Path(dirpath)
+        dirnames[:] = sorted(d for d in dirnames
+                             if d not in SKIP_DIRS and not (here / d).is_symlink())
+        found.extend(here / name for name in sorted(filenames)
+                     if (name.startswith("test_") or name.endswith("_test.py"))
+                     and not (here / name).is_symlink())
+    return found
 
 
 def scan(paths: list[Path]) -> dict:
@@ -165,7 +174,7 @@ def scan(paths: list[Path]) -> dict:
             reasons = [n for n in ast.walk(fn) if vacuous_assert(n) or vacuous_call(n)]
             if reasons:
                 findings.append({**where, "rule": "vacuous-assert",
-                                 "detail": "assertion holds whatever the code does"})
+                                 "detail": "outcome is fixed by the operands, not the code"})
             elif not has_assertion(fn):
                 findings.append({**where, "rule": "no-assert",
                                  "detail": "no assertion: it passes unless the call raises"})
@@ -200,6 +209,7 @@ EPILOG = """\
 
 A finding means the test cannot do its job, so delete it or make it assert something:
 red_first.py answers the next question, whether the expectation is the right one.
+A test that asserts through a helper keeps `# test-smell: exempt <reason>` in its body.
 unittest's assertX methods, pytest.raises, pytest.fail and any name starting with `assert`
 count as assertions. Only exact duplicates count: same body, different name.
 """
