@@ -1,4 +1,15 @@
-# No Python package here; this only configures the linters the pre-commit hook runs.
+# No Python package here; this configures the test runner and the linters the pre-commit hook runs.
+[dependency-groups]
+# `uv run pytest` installs these into .venv/ and pins them in uv.lock.
+dev = ["pytest>=9", "pytest-xdist>=3"]
+
+[tool.pytest.ini_options]
+# The repo names test files *_test.py; skills/ uses test_*.py and run.sh passes those by path.
+python_files = ["*_test.py"]
+testpaths = ["tests"]
+# A failed test keeps its throwaway HOME under pytest's basetemp for inspection.
+tmp_path_retention_policy = "failed"
+
 [tool.ruff]
 line-length = 120
 target-version = "py312"
