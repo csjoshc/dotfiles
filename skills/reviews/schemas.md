@@ -78,7 +78,7 @@ Required fields:
 - `severity` — LOW | MEDIUM | HIGH | CRITICAL.
 - `source` — tool-flagged | lens-derived | rubric-derived | user-confirmed. See *Source tags*.
 - `checklist_score` — `N/M` matching the lens threshold (pr-review); `N/A` for cleanup rubric findings.
-- `status` — VALIDATED | DISMISSED | DEFERRED. DEFERRED means a real finding moved to a follow-up ticket; its `suggested_fix` names the ticket.
+- `status` — VALIDATED | DISMISSED | DEFERRED. In `pr-review`, DEFERRED is pre-existing debt outside the change; name a follow-up in `suggested_fix` when warranted. A fixed finding remains VALIDATED as historical evidence and is identified in `REVIEW-FIXED`; it is not an open finding. In `cleanup`, DEFERRED denotes a finding moved to a follow-up ticket named in `suggested_fix`.
 - `evidence` — literal code or behavior quote.
 - `proof` — required when `severity: CRITICAL`, `category: Architectural Drift`, **or** (`category: Layer` **and** `severity: HIGH` or `CRITICAL`). See *proof requirement* below.
 - `suggested_fix` — concrete remediation. For `category: Architectural Drift` and `category: Layer`, `suggested_fix` must eliminate the quoted evidence pattern — not rename it, relocate it, or wrap it behind a new parameter. A fix that preserves the violation's shape is the five-example failure mode the validator's `structural_findings_have_proof` check does not catch; reviewers must self-enforce.
@@ -111,6 +111,13 @@ Proof is one of:
 - a log/transcript snippet with a timestamp and file/line,
 - a linked CI job URL,
 - for `category: Layer`: a concrete import edge, cycle, or layer-map excerpt that makes the violation reproducible — e.g. `madge --circular src/` output showing the forbidden edge.
+
+For a fixed finding, independently verify and retain the original proof before
+the fix. If its paths or symbols no longer exist, retain that historical proof
+in `evidence` and use a timestamped verification log excerpt for `proof`, with
+no deleted path tokens. Record the fix and its verification in `REVIEW-FIXED`.
+The final `--repo` check then validates any paths that still appear in `proof`;
+it does not independently verify log excerpts or historical evidence.
 
 Narrative prose alone is not proof. The validator blocks posting
 without it. The Layer-HIGH extension covers ARCH-DEP-UP,

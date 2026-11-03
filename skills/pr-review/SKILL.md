@@ -1,6 +1,6 @@
 ---
 name: pr-review
-description: "Reviews a pull request or an unpushed local branch with specialist lenses (bugs, standards, errors, tests, scope), applies auto-fixable findings to the working tree, and leaves comments only for open questions. Use when reviewing a PR, posting review comments, or reviewing local changes before pushing."
+description: "Reviews PRs or local changes, fixes in-scope findings and reports unresolved issues. Use when reviewing a PR or changes before pushing."
 ---
 
 # pr-review
@@ -87,15 +87,13 @@ On exit 1, report the diagnostic and any fallback command printed.
    verdict and verifies proof targets; `OVERRULE` findings drop to
    `DISMISSED` with the reason, a skipped re-check caps confidence at MEDIUM
    (workflow in `reference/review-operations.md`).
-7. Emit `REVIEW-LEDGER` and `REVIEW-GATE: report → post` (local mode: stop
-   at `phase-1 → report`).
-8. Run `python3 ~/dotfiles/skills/reviews/validate.py --transcript <draft> --repo <root>`
-   (add `--local` in local mode); exit 0 required before posting or reporting.
-   The transcript file carries the fenced blocks; local-mode chat stays lean.
-9. Disposition (see Fix-first disposition): apply auto-fixable findings to
-   the working tree; carry only open questions forward as comments.
-10. PR mode: post the remaining open-question comments and a summary using
-   `reference/review-operations.md`. Local mode: print open questions in chat
+7. Preserve and verify original proof before fixes; disposition and fix findings.
+   Repeat targeted review as needed (see below).
+8. Assemble the final findings, dispositions, gates and ledger; validate the
+   transcript with `reviews/validate.py --repo <root>` (`--local` in local mode).
+   Exit 0 is required before reporting or posting.
+9. PR mode: post the remaining unresolved comments and a summary using
+   `reference/review-operations.md`. Local mode: print unresolved findings in chat
    as `file:line` with the suggested fix, and post nothing.
 
 Do not expand the full lens definitions or posting templates here. Load the
@@ -194,48 +192,63 @@ req.body.user_id  →  used in `WHERE id = ${user_id}`
 
 ## Fix-first disposition
 
-The reviewer commits fixes; it does not just leave comments. A pull request
-full of comments is more human work; a reviewed artifact with the fixes
-already applied is less. Comments are for genuine open questions, not for
-work the reviewer could do itself.
+Fix findings within the authorized task; report unresolved findings with evidence.
 
-After the ledger, give every VALIDATED finding a disposition:
+Give each validated finding a disposition before assembling the final ledger:
 
-- **FIX (default):** mechanical or unambiguous changes with a localized blast
-  radius: the lens's suggested edit is clearly correct and behavior-preserving
-  (banned API, import shape, null guard, dead code, naming, obvious bug with a
-  single correct fix). Apply it to the working tree using `pr-fix`'s safety
-  rules (one at a time, minimal diff, verify after each). Collect these in a
-  `REVIEW-FIXED` block: `file:line`, the finding, and the commit/diff.
-- **COMMENT:** open questions only: a behavior change, an ambiguous intent, a
-  design trade-off, a one-way-door or high-blast-radius change, or anything
-  where more than one fix is defensible. These are posted (PR mode) or reported
-  (local mode).
+- **FIX:** fix an evidence-backed defect introduced or worsened by the change,
+  including the behavior correction, tests and consumer updates required by its
+  contract. Use `pr-fix` safety rules and record the finding and fix evidence
+  in `REVIEW-FIXED`. Make ordinary implementation choices without asking.
+- **ESCALATE:** report an unresolved consequential intent or boundary decision,
+  unsafe or unavailable verification, or a failure that cannot be resolved with
+  available evidence. An unfixed change defect remains open and blocking when
+  its impact warrants it. COMMENT is the delivery mechanism for open findings,
+  not a separate reason to stop fixing.
+- **DEFER:** report pre-existing debt that the change neither worsens nor needs
+  to address. Set `status: DEFERRED`; name a local follow-up when warranted.
+  Do not defer defects introduced by the change or post debt as a PR comment.
 
 Mode rules:
 
-- **Branch checked out locally (local mode, or a PR branch in a worktree):**
-  apply FIX findings and commit locally. Never push; the user reviews and
-  pushes. Report the `REVIEW-FIXED` block plus any COMMENT findings in chat.
-- **PR branch not checked out or not writable by you:** every finding becomes
-  a COMMENT; note in the summary which ones would otherwise have been fixed.
+- **Writable branch:** apply FIX findings in an isolated worktree. Commit locally
+  when authorized by the task; respect any explicit no-commit instruction.
+  Push only when the user says push. Report fixes and unresolved findings.
+- **PR branch not writable:** report unresolved in-scope findings and identify
+  which would otherwise be fixed; keep deferred debt separate.
 
-- **DEFER:** a real finding that is not a defect in this change: redundancy, modularity,
-  cleanup, or pre-existing debt the diff only touches. Record it as `status: DEFERRED`, write a
-  local ticket and name it in `suggested_fix`. Do not post it as a comment on the PR.
+### Continue to readiness
 
-When unsure whether a finding is FIX or COMMENT, treat it as COMMENT. The
-validator gate still runs on whatever is posted.
+After the initial substantive review, fix and verify each independent issue,
+then recheck the affected changes and consumers. Run another substantive review
+when the fixes materially change scope or design. Resolve merge conflicts in the
+feature worktree using both sides' intent; verify the resolution and final diff.
+Escalate conflicts only when intent or a consequential boundary remains unclear.
+
+Continue while making progress, within any turn budget supplied by the harness.
+A budget is a ceiling, not a target; no skill can create or enforce a harness
+turn limit. If the user explicitly requests a goal and the harness supports it,
+use it to persist the readiness objective; it grants no extra authority.
+Resume from the current diff and recorded findings, reusing evidence that still applies.
+Stop at readiness, an unresolved decision or external prerequisite,
+unsafe verification, stalled progress, or budget exhaustion. Report evidence,
+remaining work and the next action. Reuse valid checks; do not run `cleanup` or
+a complete review after every fix.
+
+Local readiness requires no unresolved blocking findings or conflicts, required
+local checks on the final revision, and an inspected final diff including required
+migrations. PR merge readiness additionally requires the current remote revision,
+applicable CI and human-review gates, and any required review-budget exception.
+Report unrelated pre-existing failures separately. If local changes need an
+unauthorized push, report local readiness only. Never merge, approve, or enable auto-merge without
+the user's explicit `merge #N` instruction in that turn.
 
 ## Verdict
 
-Default to approve with comments: when no VALIDATED finding has `blocking: yes`, the verdict is
-approve, and every remaining COMMENT is non-blocking. The author actions them and merges
-without a second review. Request changes only for a blocking finding. This skill never merges
-or enables auto-merge (global rule).
+Report whether unresolved findings block merging. Request changes only for a
+blocking finding. Do not approve a PR unless the user says `merge #N` in that turn.
 
-CI state is context, never a gate. Review a PR whose CI is red or pending, and name the failing
-checks in the summary.
+Review red or pending CI and report its state; required CI gates still apply to merge readiness.
 
 ## Scope Boundary
 

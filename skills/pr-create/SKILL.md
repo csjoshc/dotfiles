@@ -53,6 +53,9 @@ Checklist:
 Before choosing the reviewer in 0.2, apply the completion and review-budget checks in the [change-quality pass](../shared/QUALITY_RUBRIC.md#change-quality-pass) to the aggregate proposed PR.
 Reuse current scope evidence from `verify`, but include earlier commits and all pending files against the intended PR target.
 Run one substantive review, not both built-in review and `pr-review`.
+After fixes, recheck affected changes; a material scope or design change can
+require another substantive review. Local readiness does not establish remote
+CI or merge readiness until the current revision is pushed with authorization.
 
 These gates are cheap relative to opening and re-opening a PR. Skipping
 them costs far more in review cycles than it saves now.

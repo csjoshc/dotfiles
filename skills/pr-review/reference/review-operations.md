@@ -259,7 +259,7 @@ REVIEW-GATE: report → post. Criteria: [validator exit 0: met]. Proceeding: yes
 
 ## Posting Review Comments
 
-For each validated issue, post an inline PR comment, with no agent or model signature.
+For each unresolved issue selected for posting, post an inline PR comment, with no agent or model signature.
 
 Inline comment example:
 
@@ -287,20 +287,24 @@ issue with X". If you cannot name the action, it is a `question:`, not a finding
 Use GitHub suggestion blocks only for small, self-contained fixes. For larger
 fixes, describe the remediation without a suggestion block.
 
-After inline comments, post one summary comment: the verdict (see SKILL.md Verdict), the
-failing CI checks if any, and the DEFERRED tickets.
+After inline comments, post one summary comment: readiness, failing CI checks,
+and deferred debt or follow-ups, if any.
 
 ---
 
 ## No-Issue Path
 
-If no validated issues remain, post:
+If no issues were found and posting is authorized, post:
 
 ```bash
 gh pr comment <PR> --body "## Code Review — No Issues Found
 
 Checked for bugs, standards compliance, error handling, tests, and scope integrity."
 ```
+
+If findings were fixed locally, report their verification and whether those fixes
+are present on the remote revision; do not describe that revision as issue-free
+until it contains the fixes.
 
 ---
 

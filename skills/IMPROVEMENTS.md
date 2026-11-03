@@ -24,9 +24,8 @@
   A fresh reviewer agent reviewed the diff.
   ```
 
-- [ ] Integrate "goal" to babysit the `pr-review` skill so 3-4 rounds of back and forth are self-driving from the user's point of view.
-  Don't request user approval for "do you want to fix this", "do you want to commit this", or "do this or leave unfixed"?
-- [ ] Rely on the `cleanup` skill as the judge for do or not, and only alert the user for big headaches like deleting or moving large amounts at once (10+ files, 1,000+ lines)?
+- [x] Continue review and fixes toward readiness within the harness budget, without routine approval prompts.
+- [x] Use the quality rubric selectively; escalate consequential decisions rather than size alone.
 - [x] Rely heavily on validation - captured extensively, but not thrown in our face in the PR description.
   Maybe added as a comment, tracked locally, or in the CI workflow on GitHub.
 - [ ] Plan code so AI can easily work on isolated features as "leaf nodes" - tasks or modules highly sandboxed in their potential blast radius - and build in integration feature gating so we can easily test an "on and off" pattern without too many branches or worktrees.
