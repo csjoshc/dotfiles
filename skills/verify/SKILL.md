@@ -1,13 +1,13 @@
 ---
 name: verify
-description: "Blocks done or fixed claims without proof: passing tests, a regression test for bugs, screenshots for UI, a curl for APIs. Use when about to report completion or open a PR."
+description: "Checks completion claims against tests, UI proof and runtime evidence. Use when reporting completion or opening a PR."
 ---
 
 # verify
 
 Catches false completion claims before they reach the user.
 Every "done" must be backed by machine-checkable evidence.
-If the evidence does not exist, this skill blocks the claim and lists what is missing.
+If evidence is missing, qualify the claim and report the gap; missing proof does not block a PR.
 
 ## When to invoke
 
@@ -38,7 +38,7 @@ For preservation or refactoring, unchanged outcomes on both versions are expecte
 | Bug fix | Regression test that fails on `HEAD~1`, passes on `HEAD`; `red_first.py --base HEAD~1` PASS where tests run | `pytest`/`jest` output, both runs, or the red_first JSON verdict |
 | New feature | At least one test per AC, all passing; `red_first.py` PASS or justified WEAK where tests run | Test runner output, AC→test table, red_first JSON verdict |
 | Refactor | Full suite passes; no behavior diff | Test runner output + `git diff --stat` |
-| UI change | Screenshot at visible URL | `.png` file + URL + viewport size |
+| UI change | Inspected screenshot of the relevant state | Image + URL + viewport size + claim supported |
 | API change | Curl/httpie against running server | Request + full response, incl. status |
 | Infra / config | Command output proving the change works | Shell output |
 | Perf improvement | Before/after measurement | Two numbered runs, units, environment |
@@ -59,8 +59,8 @@ For preservation or refactoring, unchanged outcomes on both versions are expecte
    | "Added dark mode toggle" | Screenshot at URL | No PNG found, no URL mentioned |
    ```
 
-4. **Pass or block.** An empty table passes: delete `CLAIM_UNVERIFIED.md` if it exists and proceed.
-   Otherwise write the block to `CLAIM_UNVERIFIED.md` at the repo root (only there) and add it to `.git/info/exclude` so it is never committed:
+4. **Report.** An empty table passes: delete `CLAIM_UNVERIFIED.md` if it exists and proceed.
+   Otherwise try to collect feasible evidence, then write remaining gaps to `CLAIM_UNVERIFIED.md` at the repo root and add it to `.git/info/exclude` so it is never committed:
 
    ```markdown
    ## CLAIM UNVERIFIED — proceeding with user caution
@@ -70,18 +70,16 @@ For preservation or refactoring, unchanged outcomes on both versions are expecte
    Options:
    1. Generate the missing evidence now (recommended)
    2. Downgrade the claim ("attempted" / "likely works" / "needs verification")
-   3. Explicit user override: user types "override: <reason>"
    ```
 
-The `verify-gate` hook blocks `git commit` and `gh pr create` while the marker exists.
-`pr-create` also refuses to run.
-The marker catches shipping past a failed check; it cannot catch a check that never ran, which is why invoking is unconditional.
+Report remaining gaps as warnings in the final response and PR validation section.
+Do not present an unverified claim as verified or block PR creation over missing evidence.
+When runtime behavior is not established by tests or a response, capture a relevant log or trace if feasible; identify the scenario and run, and remove private data before sharing.
 
 ### Marker lifecycle
 
 - **Evidence produced:** re-run this skill; a clean pass deletes the marker.
-- **Claim downgraded:** drop that row; delete the marker once no rows remain.
-- **User override:** only on the user's own `override: <reason>`. Delete the marker and record the reason in the PR body or the final report.
+- **Claim downgraded:** retain the gap until it is evidenced or no longer relevant.
 
 ## Common Rationalizations
 
@@ -94,7 +92,7 @@ The marker catches shipping past a failed check; it cannot catch a check that ne
 
 ## Hard rules
 
-- Never mark a task done while `CLAIM_UNVERIFIED.md` exists without the user's own `override: <reason>`.
+- Distinguish implemented work from behavior that remains unverified.
 - Never fabricate evidence: missing test output is missing, so do not invent "`5 passed`" lines.
 - "Looks right" and "should work" are not evidence. Observation beats reasoning.
 

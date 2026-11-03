@@ -12,9 +12,9 @@
 
 ## 3A: UI Evidence (frontend changes)
 
-**Goal:** Attach visual documentation of the UI changes to the PR. This is MANDATORY for UI-heavy PRs — an agent MUST NOT skip this step.
+**Goal:** Make visual evidence of the changed UI accessible to reviewers when feasible.
 
-> ⚠️ **CRITICAL:** If the PR touches any UI (components, styles, pages, themes), you MUST capture visual evidence. Skipping this makes review harder and delays merging.
+Capture and inspect evidence of the relevant states when feasible. Record the route, viewport and claim supported; report a concrete blocker as a PR warning.
 
 **When to capture:**
 - Any visual change (new component, style change, theme change)
@@ -46,9 +46,9 @@ Checklist:
 ```
 
 **Screenshot requirements:**
-1. Screenshot of change in default state (REQUIRED)
-2. Dark mode screenshot if theme exists (REQUIRED if applicable)
-3. Interactive states: empty → filled → error (REQUIRED for forms)
+1. Screenshot of change in default state (when feasible)
+2. Dark mode screenshot if theme exists (when applicable)
+3. Interactive states: empty → filled → error (when applicable)
 4. Before/after comparison if refactoring
 
 Use a reviewer-accessible attachment or artifact for screenshots; link it from the PR body.
@@ -97,7 +97,7 @@ git push
 **In terminal agent (no IDE browser):**
 
 ```bash
-# CRITICAL: Do NOT skip this step - start dev server if needed
+# Start the dev server if feasible
 agent-browser --session pr-evidence --allowed-domains localhost open http://localhost:3000/<route>
 agent-browser --session pr-evidence screenshot "$TMPDIR/<feature>-default.png"
 agent-browser --session pr-evidence set media dark && agent-browser --session pr-evidence screenshot "$TMPDIR/<feature>-dark.png"
@@ -106,8 +106,8 @@ agent-browser --session pr-evidence close
 # Then use a reviewer-accessible attachment or artifact.
 ```
 
-**Minimum UI evidence for ANY frontend PR:**
-1. Screenshot of the change in default state (REQUIRED)
-2. If dark mode exists: both themes shown (REQUIRED if applicable)
-3. If interactive: key interaction states documented (REQUIRED if applicable)
+**Useful UI evidence:**
+1. Screenshot of the change in default state (when feasible)
+2. If dark mode exists: both themes shown (when applicable)
+3. If interactive: key interaction states documented (when applicable)
 4. Screen recording for complex flows (RECOMMENDED)

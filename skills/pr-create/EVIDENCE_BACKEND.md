@@ -9,9 +9,11 @@
 
 ## 3B: Backend Evidence (backend changes)
 
-**Goal:** Attach test results and coverage to the PR. This is MANDATORY for code changes — an agent MUST capture test evidence.
+**Goal:** Make relevant test and runtime evidence accessible to reviewers.
 
-> ⚠️ **CRITICAL:** If the PR touches backend code (Python, API routes, services), you MUST run tests and capture evidence. Skipping test results makes review harder and risks regressions.
+Run relevant tests when feasible; report failures and unavailable evidence as warnings in the PR.
+When tests or a response do not establish the runtime behavior, capture a relevant log or trace if feasible, with the scenario and run identified.
+Share a sanitized excerpt or accessible artifact, not private output.
 
 **When to capture:**
 - Any backend code change (new endpoint, service, model)
@@ -22,10 +24,10 @@
 
 ```
 Checklist:
-- [ ] Run the project's test suite (REQUIRED)
-- [ ] Capture test output (pass/fail summary) (REQUIRED)
-- [ ] Run coverage if available (REQUIRED if applicable)
-- [ ] Summarize outcomes in the PR body and make detailed results accessible (REQUIRED)
+- [ ] Run the project's test suite (when feasible)
+- [ ] Capture test output (pass/fail summary) (when feasible)
+- [ ] Run coverage if available (when applicable)
+- [ ] Summarize outcomes in the PR body and make detailed results accessible (when feasible)
 - [ ] Save logs to file for attachment
 ```
 
@@ -46,7 +48,7 @@ npx vitest --coverage 2>&1 | tail -30 > /tmp/coverage.txt
 ```
 
 **Test output requirements:**
-1. Pass/fail summary with counts (REQUIRED)
-2. Failed test names if any failures (REQUIRED if applicable)
-3. Coverage report (REQUIRED if available)
-4. Error messages from failures (REQUIRED if applicable)
+1. Pass/fail summary with counts (when feasible)
+2. Failed test names if any failures (when applicable)
+3. Coverage report (when available)
+4. Error messages from failures (when applicable)

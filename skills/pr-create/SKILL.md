@@ -35,10 +35,8 @@ false completions or scope-creep PRs.
 
 ```
 Checklist:
-- [ ] 0.1 Run `verify` on the current session's claims. If it
-        writes CLAIM_UNVERIFIED.md at the repo root, halt and surface
-        the gap table to the user. Do not proceed without evidence or
-        an explicit `override: <reason>`.
+- [ ] 0.1 Run `verify` on the current session's claims. Capture feasible
+        missing evidence and surface remaining gaps as warnings in the PR.
 - [ ] 0.2 Self-review the pending diff with the harness's built-in code
         review if it has one; otherwise run `pr-review --local`
         (no posting). Fix or acknowledge findings before continuing.
@@ -47,7 +45,7 @@ Checklist:
         evidence, use a targeted failure scenario or `tdd/MUTATION.md`.
         Do not add a mutation pass for every touched function.
 - [ ] 0.4 If the changed files introduce a new boundary mock, run
-        `tdd/MOCK_CONTRACT.md`. Missing contract refs → BLOCK.
+        `tdd/MOCK_CONTRACT.md`. Report missing contract evidence.
 ```
 
 Before choosing the reviewer in 0.2, apply the completion and review-budget checks in the [change-quality pass](../shared/QUALITY_RUBRIC.md#change-quality-pass) to the aggregate proposed PR.
@@ -63,14 +61,14 @@ them costs far more in review cycles than it saves now.
 <!-- pattern: evidence-gate -->
 ### Evidence gate (Phase 0 mandatory)
 
-Before opening a PR, collect evidence for the applicable checks below. Summarize outcomes and any failures, gaps or overrides in the PR body; include evidence inline or link to accessible detailed evidence. A rollup does not replace the underlying proof.
+Before opening a PR, collect feasible evidence for the applicable checks below. Summarize outcomes and any failures or gaps in the PR body; include evidence inline or link to accessible detailed evidence. A rollup does not replace the underlying proof. Missing evidence is a warning, not a PR creation blocker.
 
 - [ ] Test output (command + last 20 lines, exit 0)
 - [ ] Screenshot or recording (UI changes only)
 - [ ] curl response (API changes only)
 - [ ] Reproduction test (bug fixes only — must fail on `main`, pass on branch)
 
-A claim of "fixed" without one of the above is a /verify block. Call the Skill tool with `verify`.
+A claim of "fixed" without evidence remains unverified. Call the Skill tool with `verify`.
 
 **Production-bound PRs** (ship to production directly or behind a flag) also need the pre-launch checklist and a rollback plan in the PR body: [PRODUCTION_CHECKLIST.md](PRODUCTION_CHECKLIST.md). Skip for purely internal changes.
 
@@ -116,8 +114,8 @@ Both? → Do both 3A and 3B
 Deleted or renamed a package, symbol, route or config? → also 3C
 ```
 
-- **3A UI evidence is MANDATORY for any PR touching components, styles, pages or themes.** Never skip it. Minimum: default-state screenshot (REQUIRED), both themes if dark mode exists, key interaction states if interactive; recording recommended for complex flows. Procedure and the ephemeral commit recipe: [EVIDENCE_UI.md](EVIDENCE_UI.md).
-- **3B backend evidence is MANDATORY for backend code, config, schema or integration changes.** Run the test suite and capture pass/fail counts, failed test names, coverage and error messages. Keep detailed logs accessible to reviewers, inline or by link; do not commit them at the branch tip. Commands per stack: [EVIDENCE_BACKEND.md](EVIDENCE_BACKEND.md).
+- **3A UI evidence:** capture the relevant default and interaction states, and themes when applicable; use a recording for complex flows when useful. Report unavailable proof as a warning. Procedure: [EVIDENCE_UI.md](EVIDENCE_UI.md).
+- **3B backend evidence:** run relevant tests and capture results when feasible. Keep detailed logs accessible to reviewers, inline or by link; do not commit them at the branch tip. Report gaps as warnings. Commands per stack: [EVIDENCE_BACKEND.md](EVIDENCE_BACKEND.md).
 - **3C cross-reference scrub** when a package, public symbol, endpoint or config file is deleted: grep docs, diagrams, CI filters, manifests for the old name; every hit is removed, updated or escalated, and the PR states `Cross-reference scrub: ran for <NAME>; N hits, all resolved.` Commands: [DOC_XREF_SCRUB.md](DOC_XREF_SCRUB.md).
 
 ## Phase 4: Create PR
@@ -137,7 +135,7 @@ Keep production rollback and consequential risks visible in the body.
 
 ## Conditional Paths
 
-> ⚠️ **IMPORTANT:** These paths are ONLY for trivial changes. If your change touches UI or backend code, you MUST complete Phase 3.
+> Collect feasible evidence for UI and backend changes; disclose gaps.
 
 **Trivial change (< 5 lines, single file, no functional change):**
 - [ ] Skip Phase 3 only if truly trivial (typo fix, comment, whitespace)
@@ -150,7 +148,7 @@ Keep production rollback and consequential risks visible in the body.
 **No running dev server for UI evidence:**
 - [ ] Start dev server: `npm run dev` or `python -m flask run`
 - [ ] If unable to start: note in PR what browser steps reviewer should follow
-- [ ] NEVER skip UI evidence just because "it's inconvenient"
+- [ ] Report the missing visual evidence and blocker as a warning
 
 **Draft PR requested:**
 Add `--draft` flag to `gh pr create`.

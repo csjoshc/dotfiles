@@ -268,7 +268,9 @@ def drop_retired(data: dict[str, Any]) -> str | None:
             entries = group.get("hooks") if isinstance(group, dict) else None
             if isinstance(entries, list):
                 kept = [h for h in entries
-                        if not (isinstance(h, dict) and any(r in str(h.get("command", "")) for r in RETIRED))]
+                        if not (isinstance(h, dict) and any(
+                            r in str(h.get("command", "")).replace("\\", "/") for r in RETIRED
+                        ))]
                 if len(kept) != len(entries):
                     removed = True
                     if not kept:

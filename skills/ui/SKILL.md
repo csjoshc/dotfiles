@@ -25,6 +25,7 @@ When a request combines implementation and review, implement first and verify th
 - Apply the [change-quality pass](../shared/QUALITY_RUBRIC.md#change-quality-pass) before editing, when the requested surface first works, and on the final diff; reuse a current pass from the caller.
 - Run relevant existing UI tests before adding custom browser automation. Read [technical-standards.md](references/technical-standards.md) when implementation needs design, accessibility, responsive, or motion guidance; adapt those defaults to the project.
 - When the app can run and browser tools are available, inspect the changed UI at representative desktop and mobile widths. Fix defects introduced by this change or required by the request; report unrelated visual defects separately. Capture the changed surface again and report any remaining issue. Call the Skill tool with `browser` for live browser work.
+- Inspect each capture and identify the claim, route, viewport and state it shows.
 - If rendered-browser evidence cannot be collected, state the concrete blocker and use available automated checks. Do not imply visual verification succeeded.
 - For a new or revised `DESIGN.md`, follow the Stitch structure in [stitch-format.md](references/stitch-format.md), generate the preview artifacts, and call the Skill tool with `stop-slop` on generated prose. Infer choices and emit without section-by-section approvals; pause only for a consequential unresolved choice.
 
