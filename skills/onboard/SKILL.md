@@ -1,6 +1,6 @@
 ---
 name: onboard
-description: "Sets up or reconciles agent instruction files (AGENTS.md, Cursor rules, ignore patterns, worktree conventions) for a repo. Use when onboarding a repo to agents or standardizing its agent setup."
+description: "Sets up or reconciles agent instruction files (AGENTS.md, Cursor rules, ignore patterns, worktree conventions, notes-store links) for a repo. Use when onboarding a repo to agents or standardizing its agent setup."
 ---
 
 # onboard
@@ -14,6 +14,7 @@ Their git guards are reconciled by `/sync hooks`, not here.
 
 Memory needs no per-repo setup (rules in `~/AGENTS.md`, files made on demand by the `memory` skill).
 Don't add `.agent-local/` or memory entries to a repo's `.gitignore`, and don't create memory files during onboarding.
+The optional notes-store link in 0h is a document store, not memory.
 
 Companion files:
 - Windows notes: [WINDOWS.md](WINDOWS.md)
@@ -102,6 +103,25 @@ Do it when a commit or push is first attempted in a repo with a GitHub remote, a
    When `core.hooksPath` points inside the repo (a tracked directory such as `.githooks`), `git init` fills `.git/hooks`, which git then ignores.
    Copy the stubs from `~/.config/git/template/hooks/` into that directory as local files and list them in `.git/info/exclude`; never commit them, because they fail closed for teammates who lack the shared guards.
 4. Report it in one line.
+
+---
+
+## 0h. Notes store link (optional, only when the user asks for a notes vault)
+
+Link the project's folder in the user's Obsidian notes vault into the checkout:
+
+```sh
+mkdir -p .agent-local
+ln -s ~/notes/<repo> .agent-local/notes
+```
+
+1. Ask for the folder name when the repo name matches no folder in `~/notes`; list the folders rather than guessing.
+2. Register a vault that must survive machines once with `./bootstrap.sh --add-vault ~/notes`; it seeds settings, merges `vault.gitignore` and runs `git init` in the vault only.
+3. Stop and ask when `.agent-local/notes` is a real directory: replacing it discards notes that never reached the vault.
+4. Repeat the link in every worktree of the project, all pointing at the same folder; `git clean -xdf` removes the link and keeps the vault.
+5. Name the target in the repo's `AGENTS.md` so the next agent recreates the link instead of writing a second copy.
+
+Done when `.agent-local/notes` is a symlink to `~/notes/<repo>` in this checkout and in each worktree, and `AGENTS.md` names the target.
 
 ---
 
@@ -219,6 +239,7 @@ The `skills/` subtree of the dotfiles checkout is the shared source; tool-specif
 - [ ] Global and Project symlinks audited against [shared/SYMLINK_MAP.md](../shared/SYMLINK_MAP.md).
 - [ ] The effective hooks directory has the stubs listed in `~/dotfiles/BOM.md#git-guards` (0g).
 - [ ] `.worktrees/` (or existing `worktrees/`) is gitignored; `AGENTS.md` includes the Parallel work (git worktrees) block; [`WORKTREES.md`](WORKTREES.md) is the operator playbook.
+- [ ] When a notes store was requested: `.agent-local/notes` is a symlink to `~/notes/<repo>` in the checkout and every worktree, and `AGENTS.md` names the target (0h).
 
 ---
 

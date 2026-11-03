@@ -26,6 +26,7 @@ The shared skills source lives under `skills/` in this repository.
 Clone and update `~/dotfiles` through its normal Git workflow; bootstrap does not clone or pull a separate skills checkout.
 
 Obsidian vaults: `BOM.md#obsidian` on Mac, `docs/windows.md#obsidian-vaults` on Windows; both go through `lib/vaults.sh`.
+Per-project agent notes: one vault at `~/notes`, one folder per repo (`~/notes/<repo>`), reached from the checkout through a symlink; layout and link rule in `BOM.md#obsidian`, creation in `skills/onboard/SKILL.md` step 0h.
 
 ## Terminals
 
