@@ -1,8 +1,10 @@
 """The Mac tmux frontend: which config loads, that its key map and tmux.conf agree, the tab bar
 rules (bar.py), and attach/prune/close against a private tmux server."""
 import importlib.util
+import inspect
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -20,6 +22,8 @@ spec = importlib.util.spec_from_file_location("bar", TMUX_DIR / "bar.py")
 assert spec and spec.loader
 bar = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(bar)
+sys.path.insert(0, str(WEZ.parent / "wsl"))
+import procinfo  # noqa: E402
 
 
 def show_keys(config_dir, frontend):
@@ -38,6 +42,22 @@ class ConfigSelectionTests(unittest.TestCase):
 
     def test_tmux_frontend_sends_tmux_keys(self):
         self.assertRegex(show_keys(WEZ, "tmux"), self.TMUX_SPLIT)
+
+    # WezTerm actions on its own tabs and panes: under tmux they would act on the one pane WezTerm
+    # draws, or open a hidden tab or split.
+    NATIVE_LAYOUT = (r"->\s+(SpawnTab|SplitHorizontal|SplitVertical|SplitPane|ActivateTab|MoveTabRelative"
+                     r"|ActivatePaneDirection|AdjustPaneSize|TogglePaneZoomState)\b")
+
+    @staticmethod
+    def default_table(out):
+        return out.split("Default key table", 1)[-1].split("\nKey Table", 1)[0]
+
+    def test_tmux_frontend_sends_wezterm_tab_and_pane_chords_to_tmux(self):
+        self.assertRegex(self.default_table(show_keys(WEZ, "native")), self.NATIVE_LAYOUT)
+        tmux = self.default_table(show_keys(WEZ, "tmux"))
+        self.assertNotRegex(tmux, self.NATIVE_LAYOUT)
+        # Ctrl+Tab is the next tab (user key 13), as it is natively.
+        self.assertRegex(tmux, r'CTRL +Tab +-> +SendString\("\\u\{1b\}\[9013~"\)')
 
     def test_native_opt_out_keeps_native_splits(self):
         out = show_keys(WEZ, "native")
@@ -90,11 +110,29 @@ class KeyMapTests(unittest.TestCase):
         self.assertEqual(sent - declared, set(), "sent but not declared in user-keys")
         self.assertEqual(sent - bound, set(), "sent but not bound")
 
-    def test_every_alt_key_sent_has_a_root_binding(self):
-        sent = set(re.findall(r'alt\("(.)"\)', self.lua))
-        overlay = set(re.findall(r"bind-key -n M-(.) ", self.conf))
-        shared = set(re.findall(r"bind-key -n M-(.) ", (WEZ.parent / "wsl/tmux.conf").read_text()))
-        self.assertEqual(sent - (overlay | shared), set())
+    @unittest.skipUnless(TMUX, "tmux is required")
+    def test_option_chords_reach_programs(self):
+        # WezTerm's left Option sends ESC+key, so a root M- binding (ours, or the Alt-as-Cmd ones
+        # wsl/tmux.conf sets for Windows Terminal) would steal Option+key from every program.
+        self.assertEqual(set(re.findall(r'\] = (\w+)\(', self.lua)), {"user"})
+        server, env = f"wezterm-keys-{os.getpid()}", {k: v for k, v in os.environ.items() if k != "TMUX"}
+        try:
+            subprocess.run([TMUX, "-L", server, "-f", str(TMUX_DIR / "tmux.conf"), "new-session", "-d"],
+                           env=env, check=True, capture_output=True, timeout=10)
+            keys = subprocess.run([TMUX, "-L", server, "list-keys"], env=env,
+                                  capture_output=True, text=True, timeout=10).stdout
+        finally:
+            subprocess.run([TMUX, "-L", server, "kill-server"], env=env, capture_output=True, timeout=10)
+        meta = [k for k in re.findall(r"^bind-key\s+(?:-r\s+)?-T root\s+(M-\S+)", keys, re.M)
+                if not re.search("Mouse|Wheel", k)]
+        self.assertTrue(re.search(r"-T root\s+User37\s", keys), "user keys not loaded")
+        self.assertEqual(meta, [])
+        # The P menu dispatches keys; one that sends a dropped M- key types ESC+key into the pane.
+        menu = re.search(r"-T prefix\s+P\s+display-menu (.*)", keys)
+        self.assertTrue(menu, "no P menu")
+        self.assertNotRegex(menu.group(1), r"send-keys -K \S+ \S+ M-")
+        bound = set(re.findall(r"-T root\s+(User\d+)\s", keys))
+        self.assertLessEqual(set(re.findall(r"(User\d+)", menu.group(1))), bound)
 
 
 class BarTests(unittest.TestCase):
@@ -143,13 +181,76 @@ class BarTests(unittest.TestCase):
         self.assertIn("BROADCAST", bar.render_right([], True, "12:00"))
 
 
+@unittest.skipUnless(TMUX, "tmux is required")
+class StampTests(unittest.TestCase):
+    """status-interval is long, so each bar.py job's stamp must change whenever its output can, stay
+    put on a title spinner frame, and reach the job's shell quoted."""
+
+    def setUp(self):
+        self.server = f"wezterm-stamp-{os.getpid()}"
+        self.env = {k: v for k, v in os.environ.items() if k != "TMUX"}
+        self.addCleanup(lambda: self.tmux("kill-server"))
+        conf = (TMUX_DIR / "tmux.conf").read_text()
+        self.stamps = {}
+        for mode in ("tab", "right"):
+            found = set(re.findall(rf'bar\.py" {mode} \S+ \S+ (?:[01] )?(.*)\)\'$', conf, re.M))
+            self.assertEqual(len(found), 1, mode)
+            self.stamps[mode] = found.pop()
+        self.pane = self.tmux("-f", str(TMUX_DIR / "tmux.conf"), "new-session", "-d", "-P", "-F", "#{pane_id}",
+                              "-s", "s", "-c", "/tmp", "sleep 300").strip()
+
+    def tmux(self, *args):
+        return subprocess.run([TMUX, "-L", self.server, *args], env=self.env, capture_output=True,
+                              text=True, timeout=10).stdout
+
+    def stamp(self, mode):
+        return self.tmux("display-message", "-p", "-t", self.pane, self.stamps[mode])
+
+    def test_stamps_name_every_fact_bar_reads(self):
+        def names(text):
+            return set(re.findall(r"[{:](@?[a-z][\w-]*)\}", text))
+        # The tab stamp names the active pane by id where bar.py asks each pane whether it is active.
+        for mode, reader, swap in (("tab", bar.tab, {"pane_active": "pane_id"}), ("right", bar.right, {})):
+            read = {swap.get(name, name) for name in names(inspect.getsource(reader))}
+            self.assertLessEqual(read, names(self.stamps[mode]), mode)
+        self.assertIn("%H%M", self.stamps["right"], "the clock reruns once a minute")
+
+    def test_a_status_on_the_active_pane_changes_both_stamps(self):
+        before = self.stamp("tab"), self.stamp("right")
+        self.tmux("set-option", "-p", "-t", self.pane, "@bootstrap_agent", "waiting")
+        after = self.stamp("tab"), self.stamp("right")
+        self.assertNotEqual(after[0], before[0])
+        self.assertNotEqual(after[1], before[1])
+
+    def test_a_spinner_frame_is_no_change_but_the_text_is(self):
+        self.tmux("select-pane", "-t", self.pane, "-T", "\u25d0 fix the bug")
+        frame = self.stamp("tab")
+        self.tmux("select-pane", "-t", self.pane, "-T", "\u25d1 fix the bug")
+        self.assertEqual(self.stamp("tab"), frame)
+        self.tmux("select-pane", "-t", self.pane, "-T", "\u25d1 write the test")
+        self.assertNotEqual(self.stamp("tab"), frame)
+        # A leading space before the glyph is stripped too, as plain() does.
+        self.tmux("select-pane", "-t", self.pane, "-T", " \u25d0 write the test")
+        spaced = self.stamp("tab")
+        self.tmux("select-pane", "-t", self.pane, "-T", " \u25d1 write the test")
+        self.assertEqual(self.stamp("tab"), spaced)
+
+    def test_untrusted_text_reaches_the_shell_quoted(self):
+        self.tmux("select-pane", "-t", self.pane, "-T", "x$(touch nope) y")
+        self.tmux("rename-window", "-t", self.pane, "w`id`")
+        stamp = self.stamp("tab")
+        self.assertIn(r"x\$\(touch\ nope\)\ y", stamp)
+        self.assertIn(r"w\`id\`", stamp)
+
+
 @unittest.skipUnless(TMUX and shutil.which("script"), "tmux and script(1) are required")
 class SessionTests(unittest.TestCase):
     """attach.sh against a private server: cold start, detach on close, reattach, prune."""
 
     def setUp(self):
         self.server = f"wezterm-test-{os.getpid()}"
-        self.env = dict(os.environ, WEZTERM_TMUX_SERVER=self.server, WEZTERM_TMUX_BIN=TMUX)
+        self.env = dict(os.environ, WEZTERM_TMUX_SERVER=self.server, WEZTERM_TMUX_BIN=TMUX,
+                        BOOTSTRAP_WSL=str(WEZ.parent / "wsl"))
         self.env.pop("TMUX", None)
         self.addCleanup(lambda: self.tmux("kill-server"))
 
@@ -202,12 +303,74 @@ class SessionTests(unittest.TestCase):
         self.assertIn("sleep", commands)
         self.assertEqual(len(commands), 1, commands)
 
+    def test_bar_jobs_do_not_run_a_pane_title(self):
+        # Any program can set its pane title (OSC 2), so the title is untrusted text in a #() job.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(os.path.realpath(tmp))
+            marker, seen, shim = root / "marker", root / "seen", root / "shim"
+            shim.mkdir()
+            (shim / "bar.py").write_text(f"import sys\nopen({str(seen)!r}, 'a').write(sys.argv[-1] + '\\n')\n")
+            self.tmux("-f", str(TMUX_DIR / "tmux.conf"), "new-session", "-d", "-s", "t", "-c", str(root), "sleep 300")
+            self.tmux("set-environment", "-g", "WEZTERM_TMUX_DIR", str(shim))
+            self.tmux("select-pane", "-t", "t:", "-T", f"x$(touch {marker})")
+            self.window(5)
+            self.wait(lambda: seen.exists() and "touch" in seen.read_text(), "no bar job ran with the title")
+            self.assertFalse(marker.exists(), "a pane title ran as a command")
+
+    def test_cmd_9_selects_the_last_tab(self):
+        self.tmux("-f", str(TMUX_DIR / "tmux.conf"), "new-session", "-d", "-s", "n", "-c", "/tmp")
+        for _ in range(2):
+            self.tmux("new-window", "-t", "n:", "-c", "/tmp")
+        self.tmux("select-window", "-t", "n:1")
+        self.window(5)
+        self.wait(lambda: any(s[1] == "1" for s in self.sessions()), "no attach")
+        client = self.tmux("list-clients", "-F", "#{client_name}").split()[0]
+        self.tmux("send-keys", "-K", "-c", client, "User11")
+        self.wait(lambda: self.tmux("display-message", "-p", "-c", client, "#{window_index}").strip() == "3",
+                  "Cmd+9 did not select the last tab")
+
     def test_close_pane_closes_a_plain_program_at_once(self):
         self.tmux("-f", str(TMUX_DIR / "tmux.conf"), "new-session", "-d", "-s", "c")
         pane = self.tmux("split-window", "-P", "-F", "#{pane_id}", "-t", "c:", "sleep 300").strip()
         socket = self.tmux("display-message", "-p", "#{socket_path}").strip()
         subprocess.run(["bash", str(TMUX_DIR / "close-pane.sh"), socket, pane], env=self.env, timeout=10, check=True)
         self.assertNotIn(pane, self.tmux("list-panes", "-a", "-F", "#{pane_id}").split())
+
+    def test_close_pane_asks_an_agent_named_by_its_argv_to_exit(self):
+        # Claude Code's native build runs as "2.1.317", so tmux's pane_current_command never says
+        # "claude"; a bash started as `claude` has the same split between kernel name and argv.
+        with tempfile.TemporaryDirectory() as tmp:
+            typed, agent = Path(tmp) / "typed", Path(tmp) / "agent.sh"
+            agent.write_text("exec -a claude /bin/bash -c 'trap \"\" INT; read -r line; printf %s \"$line\" > \"$0\"' \"$1\"\n")
+            self.tmux("-f", str(TMUX_DIR / "tmux.conf"), "new-session", "-d", "-s", "a")
+            pane = self.tmux("split-window", "-P", "-F", "#{pane_id}", "-t", "a:",
+                             f"bash {shlex.quote(str(agent))} {shlex.quote(str(typed))}").strip()
+            pid = int(self.tmux("display-message", "-p", "-t", pane, "#{pane_pid}"))
+            self.wait(lambda: procinfo.argv(pid)[:1] == ["claude"], "agent did not start")
+            self.assertNotEqual(self.tmux("display-message", "-p", "-t", pane, "#{pane_current_command}").strip(), "claude")
+            socket = self.tmux("display-message", "-p", "#{socket_path}").strip()
+            subprocess.run(["bash", str(TMUX_DIR / "close-pane.sh"), socket, pane], env=self.env, timeout=15, check=True)
+            self.assertEqual(typed.read_text() if typed.exists() else "", "/exit")
+            self.assertNotIn(pane, self.tmux("list-panes", "-a", "-F", "#{pane_id}").split())
+
+    def test_focus_hook_does_not_run_a_directory_name(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(os.path.realpath(tmp))
+            marker, seen, shim = root / "marker", root / "seen", root / "shim"
+            evil = root / 'x$(touch "$MARKER")'
+            evil.mkdir()
+            shim.mkdir()
+            # Record what the hook passes instead of sending OSC 7 to the client.
+            (shim / "focus.sh").write_text(f'printf %s "$2" > {shlex.quote(str(seen))}\n')
+            self.tmux("-f", str(TMUX_DIR / "tmux.conf"), "new-session", "-d", "-s", "q", "-c", str(evil))
+            self.tmux("set-environment", "-g", "WEZTERM_TMUX_DIR", str(shim))
+            self.tmux("set-environment", "-g", "MARKER", str(marker))
+            self.tmux("split-window", "-t", "q:", "-c", str(root))
+            self.window(5)
+            self.wait(lambda: any(s[1] == "1" for s in self.sessions()), "no attach")
+            self.tmux("select-pane", "-t", "q:", "-U")
+            self.wait(lambda: seen.exists() and seen.read_text() == str(evil), "focus hook did not get the directory")
+            self.assertFalse(marker.exists(), "a directory name ran as a command")
 
 
 if __name__ == "__main__":

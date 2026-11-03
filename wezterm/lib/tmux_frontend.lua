@@ -34,7 +34,6 @@ function M.enabled()
 	return true
 end
 
-local function alt(key) return act.SendString("\x1b" .. key) end
 -- user-keys[n] in tmux.conf; keep the numbers in step with that file.
 local function user(n) return act.SendString(string.format("\x1b[%d~", 9000 + n)) end
 
@@ -46,31 +45,31 @@ M.ACTIONS = {
 	["tab.move_left"] = user(14),
 	["tab.move_right"] = user(15),
 	["tab.rename"] = user(29),
-	["tab.close"] = alt("W"),
+	["tab.close"] = user(38),
 	["pane.split_right"] = user(0),
 	["pane.split_down"] = user(1),
-	["pane.clone_right"] = alt("e"),
-	["pane.clone_down"] = alt("E"),
-	["pane.fan_out"] = alt("G"),
+	["pane.clone_right"] = user(43),
+	["pane.clone_down"] = user(44),
+	["pane.fan_out"] = user(45),
 	["pane.previous"] = user(16),
 	["pane.next"] = user(17),
 	["pane.focus_left"] = user(18),
 	["pane.focus_right"] = user(19),
 	["pane.focus_up"] = user(20),
 	["pane.focus_down"] = user(21),
-	["pane.pick"] = alt("j"),
-	["pane.swap"] = alt("J"),
+	["pane.pick"] = user(41),
+	["pane.swap"] = user(42),
 	["pane.resize_left"] = user(22),
 	["pane.resize_right"] = user(23),
 	["pane.resize_up"] = user(24),
 	["pane.resize_down"] = user(25),
 	["pane.to_tab"] = user(26),
 	["pane.to_window"] = user(36),
-	["scrollback.save_handoff"] = alt("S"),
+	["scrollback.save_handoff"] = user(39),
 	["pane.zoom"] = user(27),
-	["pane.close"] = alt("w"),
+	["pane.close"] = user(37),
 	["scrollback.clear"] = user(28),
-	["agent.jump"] = alt("A"),
+	["agent.jump"] = user(40),
 	["pane.broadcast"] = user(30),
 }
 
@@ -85,6 +84,29 @@ M.DEFAULT_KEYS = {
 		return keys
 	end)(),
 }
+
+-- WezTerm's own tab and pane chords (not in shortcuts.lua) would do nothing under tmux, or open a
+-- hidden WezTerm tab or split; each goes to the tmux key that does the native thing. {mods, key, n}
+M.NATIVE_DEFAULTS = {
+	{ "CTRL", "Tab", 13 }, { "SHIFT|CTRL", "Tab", 12 }, { "CTRL", "PageDown", 13 }, { "CTRL", "PageUp", 12 },
+	{ "SUPER", "}", 13 }, { "SUPER", "{", 12 }, { "SHIFT|SUPER", "}", 13 }, { "SHIFT|SUPER", "{", 12 },
+	{ "SHIFT|SUPER", "]", 13 }, { "SHIFT|SUPER", "[", 12 },
+	{ "SHIFT|CTRL", "PageUp", 14 }, { "SHIFT|CTRL", "PageDown", 15 },
+	{ "SHIFT|CTRL", "LeftArrow", 18 }, { "SHIFT|CTRL", "RightArrow", 19 },
+	{ "SHIFT|CTRL", "UpArrow", 20 }, { "SHIFT|CTRL", "DownArrow", 21 },
+	{ "SHIFT|ALT|CTRL", "LeftArrow", 22 }, { "SHIFT|ALT|CTRL", "RightArrow", 23 },
+	{ "SHIFT|ALT|CTRL", "UpArrow", 24 }, { "SHIFT|ALT|CTRL", "DownArrow", 25 },
+	{ "ALT|CTRL", "%", 0 }, { "SHIFT|ALT|CTRL", "%", 0 }, { "SHIFT|ALT|CTRL", "5", 0 },
+	{ "ALT|CTRL", '"', 1 }, { "SHIFT|ALT|CTRL", '"', 1 }, { "SHIFT|ALT|CTRL", "'", 1 },
+	{ "CTRL", "T", 2 }, { "SHIFT|CTRL", "t", 2 }, { "SHIFT|CTRL", "T", 2 },
+	{ "CTRL", "Z", 27 }, { "SHIFT|CTRL", "z", 27 }, { "SHIFT|CTRL", "Z", 27 },
+}
+-- Ctrl+Shift+1-9 (and the shifted symbols WezTerm also binds) pick a tab; 9 is the last one.
+for i, shifted in ipairs({ "!", "@", "#", "$", "%", "^", "&", "*", "(" }) do
+	for _, k in ipairs({ { "CTRL", shifted }, { "SHIFT|CTRL", shifted }, { "SHIFT|CTRL", tostring(i) } }) do
+		M.NATIVE_DEFAULTS[#M.NATIVE_DEFAULTS + 1] = { k[1], k[2], 2 + i }
+	end
+end
 
 function M.apply(config)
 	local dir = wezterm.config_dir .. "/tmux"
@@ -108,6 +130,9 @@ function M.apply(config)
 	-- Shift+PageUp/Down would scroll WezTerm's own (empty) scrollback; tmux holds the history.
 	config.keys[#config.keys + 1] = { key = "PageUp", mods = "SHIFT", action = user(34) }
 	config.keys[#config.keys + 1] = { key = "PageDown", mods = "SHIFT", action = user(35) }
+	for _, k in ipairs(M.NATIVE_DEFAULTS) do
+		config.keys[#config.keys + 1] = { mods = k[1], key = k[2], action = user(k[3]) }
+	end
 
 	-- Open at the working size and maximize once per window, as session.lua does for the native
 	-- setup; later ticks must not maximize again, that fights a drag.
