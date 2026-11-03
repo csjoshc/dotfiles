@@ -140,6 +140,13 @@ VAULT=$4
 . "$REPO/lib/vaults.sh"
 plugins=
 while IFS=$'\t' read -r rel src; do
+  if [[ $rel == vault.gitignore ]]; then
+    if ! vault_gitignore_matches "$src" "$VAULT/.gitignore"; then
+      printf 'Obsidian configuration differs from bootstrap: vault.gitignore\n' >&2
+      exit 1
+    fi
+    continue
+  fi
   if ! vault_same "$rel" "$src" "$VAULT/.obsidian/$rel"; then
     printf 'Obsidian configuration differs from bootstrap: %s\n' "$rel" >&2
     exit 1
