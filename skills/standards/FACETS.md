@@ -16,6 +16,7 @@ Classify by behavior, not by language, framework or file name.
 | Shared state over time | Data that outlives the process or crosses machines: schemas, caches, queues, replicas, files other tools read | Name the guarantee (ordering, idempotency, consistency); plan schema change as old and new readers coexisting (DDIA) | The storage or message contract |
 
 Module shape (`standards/MODULARITY.md`) applies inside every facet; it is not a facet of its own.
+Orchestration and shared state over time also follow `standards/STATE.md`.
 When no row fits, say so and use the repo's standards; do not force a facet.
 
 ## Conflicting advice

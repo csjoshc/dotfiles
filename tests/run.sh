@@ -64,8 +64,9 @@ run_bootstrap() {
   echo "== notes store check"
   python3 -B -I "$here/notes_store_test.py" || status=1
   suite "git config" "$here/git_test.sh"
-  echo "== git diff panes"
+  echo "== side panes"
   python3 -B -I "$here/side_diff_test.py" || status=1
+  python3 -B -I "$here/side_pane_test.py" || status=1
   suite "git tidy" "$here/tidy_test.sh"
   suite "main guard" "$here/main_guard_test.sh"
   suite "commit-msg guard" "$here/commit_msg_guard_test.sh"

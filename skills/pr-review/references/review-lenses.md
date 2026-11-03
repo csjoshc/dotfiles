@@ -46,6 +46,7 @@ Tie preparation findings to its unmet obligation and concrete reviewer burden, d
 - Null/undefined dereferences
 - Off-by-one errors
 - Race conditions
+- Desync and staleness per [`standards/STATE.md`](../../standards/STATE.md): a second copy of owned state, a restore after a wait, a wait that tests the transport
 - Resource leaks
 - Wrong-result logic errors
 - Missing returns or incorrect operators

@@ -42,8 +42,15 @@ sh=${SHELL:-/bin/sh}
 held="$cmd; exec $(printf %q "$sh")"
 
 # Typing before the prompt draws makes the tty echo the text once above it; wait up to 3s.
+# Read the whole capture: piping into grep -q made the CLI die on EPIPE, which pipefail counted
+# as "no prompt", so every wait ran the full 3s.
 wait_for_prompt() {
-  for _ in $(seq 30); do "$@" 2>/dev/null | grep -q '[^[:space:]]' && return; sleep 0.1; done
+  local text
+  for _ in $(seq 30); do
+    text=$("$@" 2>/dev/null) || text=
+    [[ $text == *[![:space:]]* ]] && return
+    sleep 0.1
+  done
 }
 
 if [ -n "${WEZTERM_PANE:-}" ] && command -v wezterm >/dev/null; then
@@ -55,10 +62,13 @@ if [ -n "${WEZTERM_PANE:-}" ] && command -v wezterm >/dev/null; then
     pane=$("${split[@]}" -- "$sh" -lc "$held")
   else
     pane=$("${split[@]}")
+  fi
+  # Hand focus back before any waiting; typing into a pane does not need it focused.
+  wezterm cli activate-pane --pane-id "${focused:-$WEZTERM_PANE}"
+  if [ "$mode" = stage ]; then
     wait_for_prompt wezterm cli get-text --pane-id "$pane"
     printf '%s' "$cmd" | wezterm cli send-text --pane-id "$pane" --no-paste
   fi
-  wezterm cli activate-pane --pane-id "${focused:-$WEZTERM_PANE}"
   echo "side-pane: WezTerm pane $pane ($mode)"
 elif [ -n "${TMUX:-}" ]; then
   if [ "$mode" = run ]; then
