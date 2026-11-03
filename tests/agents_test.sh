@@ -21,7 +21,7 @@ run() {
   mkdir -p "$home/.local/bin"
   HOME=$home PATH=$tmp/bin:$PATH "$boot" "${@:2}" 2>&1
 }
-pointers() { echo "$1/.codex/AGENTS.md" "$1/.config/opencode/AGENTS.md" "$1/.gemini/GEMINI.md"; }
+pointers() { echo "$1/.codex/AGENTS.md" "$1/.config/opencode/AGENTS.md" "$1/.gemini/GEMINI.md" "$1/.AGENTS.md"; }
 link_points_to() {
   [[ -L $1 ]] || return 1
   [[ $(python3 -c 'import os,sys; p=sys.argv[1]; t=os.readlink(p); print(os.path.abspath(t if os.path.isabs(t) else os.path.join(os.path.realpath(os.path.dirname(p)), t)))' "$1") == \

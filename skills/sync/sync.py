@@ -87,6 +87,14 @@ PLATFORMS = {
         config_path=HOME / ".config" / "opencode" / "opencode.json",
         platform_key="opencode",
     ),
+    # Freebuff (Codebuff's CLI) reads ~/.agents/skills and ~/.claude/skills; it gets its own root
+    # so a private skill stays out of the Claude links it would otherwise share.
+    "freebuff": PlatformConfig(
+        name="Freebuff",
+        skills_symlink=HOME / ".agents" / "skills",
+        permission_type="trust",
+        platform_key="freebuff",
+    ),
     "codex": PlatformConfig(
         name="Codex",
         skills_symlink=HOME / ".codex" / "skills",

@@ -16,6 +16,7 @@ An external skill import blocks sync until its native readers are verified and i
 | **Cursor (Skills)** | `~/.cursor/skills/<name>` | `~/dotfiles/skills/<name>` |
 | **Claude Code** | `~/.claude/skills/<name>` | `~/dotfiles/skills/<name>` |
 | **OpenCode** | `~/.config/opencode/skills/<name>` | `~/dotfiles/skills/<name>` |
+| **Freebuff** | `~/.agents/skills/<name>` | `~/dotfiles/skills/<name>` |
 | **Copilot / VS Code** | `~/.copilot/skills/<name>` | `~/dotfiles/skills/<name>` |
 | **Devin CLI** | `~/.config/devin/skills/<name>` | `~/dotfiles/skills/<name>` (per-skill, see Devin note) |
 | **ChatGPT** | `~/Documents/ChatGPT/CustomInstructions` | `~/dotfiles/skills` (manual sync) |
@@ -49,6 +50,7 @@ The audit reports drift without writing. Repair adds missing per-skill links and
 | **Claude Code** | `~/.claude/CLAUDE.md` | `@<absolute home path>/AGENTS.md` import (Claude Code reads only a project-level AGENTS.md, and only when no CLAUDE.md or CLAUDE.local.md is in that folder or above) |
 | **Codex** | `~/.codex/AGENTS.md` | Symlink |
 | **OpenCode** | `~/.config/opencode/AGENTS.md` | Symlink |
+| **Freebuff** | `~/.AGENTS.md` | Symlink (Freebuff reads only the home dot-file, never `~/AGENTS.md`; created by bootstrap, not `sync.py`) |
 | **Devin CLI** | `~/.config/devin/AGENTS.md` | Symlink (Devin does not walk up to `~/AGENTS.md`); created by bootstrap, not `sync.py` |
 | **Cursor / Copilot** | (none) | No global file; use project `AGENTS.md` |
 

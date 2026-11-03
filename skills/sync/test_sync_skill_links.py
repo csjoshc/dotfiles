@@ -68,6 +68,9 @@ class TestOmpSkillLink(unittest.TestCase):
     def test_copilot_uses_native_personal_skills_path(self):
         self.assertEqual(sync.PLATFORMS["copilot"].skills_symlink, sync.HOME / ".copilot/skills")
 
+    def test_freebuff_uses_native_agents_skills_path(self):
+        self.assertEqual(sync.PLATFORMS["freebuff"].skills_symlink, sync.HOME / ".agents/skills")
+
     def test_shared_skill_links_leave_omp_local_skills_unchanged(self):
         before = (self.omp / "tdd" / "SKILL.md").read_bytes()
         local = self.omp / "local-only" / "SKILL.md"

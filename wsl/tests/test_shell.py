@@ -53,6 +53,7 @@ class BaseTests(unittest.TestCase):
         self.assertEqual((self.home / "AGENTS.md").resolve(), (self.repo / "agents/AGENTS.md").resolve())
         self.assertFalse(os.path.isabs(os.readlink(self.home / ".zshrc")))
         self.assertFalse(os.path.isabs(os.readlink(self.home / ".codex/AGENTS.md")))
+        self.assertEqual((self.home / ".AGENTS.md").resolve(), (self.home / "AGENTS.md").resolve())
         self.assertFalse((self.home / ".gitconfig").is_symlink())
         self.assertEqual(self.run_base().returncode, 0)
         for key, expected in [("user.name", "Actual User"), ("credential.helper", "keep-me"), ("user.useConfigOnly", "true")]:

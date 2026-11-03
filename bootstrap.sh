@@ -121,6 +121,8 @@ BASE_LINKS=(
   "$HOME/AGENTS.md"                 "$HOME/.codex/AGENTS.md"
   "$HOME/AGENTS.md"                 "$HOME/.config/opencode/AGENTS.md"
   "$HOME/AGENTS.md"                 "$HOME/.gemini/GEMINI.md"
+  # Freebuff reads only the home dot-file, so the same file needs a second name for it.
+  "$HOME/AGENTS.md"                 "$HOME/.AGENTS.md"
 )
 abs_src() { if [[ $1 == /* ]]; then echo "$1"; else echo "$REPO/$1"; fi; }
 
