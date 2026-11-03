@@ -10,7 +10,7 @@ Read this only when the user asks for a portable design system or the UI work ha
 
 ## Emit
 
-Write these artifacts at the project root:
+Write these artifacts at the project root. If `DESIGN.md` already exists, read it and revise it in place; it records decisions someone made, so ask before replacing it wholesale.
 
 ```text
 DESIGN.md
