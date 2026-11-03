@@ -32,7 +32,7 @@ If any criterion fails, keep it as a skill invoked on demand.
 
 | Skill / companion | Best trigger | Avoid when | Hook? |
 |---|---|---|---|
-| `verify` | Before completion, PR, or commit of a fix | Mid-TDD loop | `verify-gate` halts PR/commit only when a failure marker exists |
+| `verify` | Before completion, PR, or commit of a fix | Mid-TDD loop | No - verification gaps are reported as warnings |
 | `caveman` | Context > 50%, bulk reports | First reply, specs, errors | No - the agent cannot measure its own context; invoke on demand |
 | Shared change-quality pass | Before source edits, first working slice, final diff | Read-only work | No - called by instructions and implementation/completion skills |
 | `cleanup/redundancy-watcher.md` | Detailed redundancy audit | Routine small edits | No - read as a cleanup companion |
@@ -52,7 +52,7 @@ If any criterion fails, keep it as a skill invoked on demand.
 
 Examples applied:
 
-- `verify-gate` on `git commit` → HIGH cost (shipping past a failed check), CHEAP marker lookup, RARE event → **hook**.
+- Missing verification evidence → report the gap in `verify` and the PR, without blocking delivery.
 - `mutation-critic` on every save → HIGH cost (tautological test), but
   EXPENSIVE check (seconds) and FREQUENT event → **skill**.
 - Reuse checks before implementation → codebase search and judgment, not a mechanical violation → **shared change-quality pass**, not a hook on every write.
@@ -71,7 +71,6 @@ Prove each new hook fires: trigger its event once (for a commit hook, make a com
 Reserve `halt` for unambiguous, user-visible harms:
 
 - Secrets in staged files
-- `CLAIM_UNVERIFIED.md` present at PR/commit time
 - Upward layer imports with a provided fix suggestion
 
 Everything else belongs in a skill's advisory report, not an advisory harness hook.
@@ -83,19 +82,15 @@ Add a hook only when a real failure mode points to it.
 
 | Hook | Event | Mode | Timeout |
 |---|---|---|---|
-| `verify-gate` | `PreToolUse: Bash` running `git commit` or `gh pr create` | halt | 5s |
 | `merge-gate` | `PreToolUse`: shell and MCP merge, approval, protected-branch push and local merge attempts | halt | 5s |
 
 Open panes automatically only to stage CLI commands the user must run interactively, such as a guarded `gh pr merge`, sudo or authentication.
 Paste each command without Enter using `side-pane.sh stage`; keep the command visible in chat too.
 Code reviews stay in the current session unless the user explicitly requests a diff pane.
 
-`verify-gate` only catches an agent that ran verify, recorded a failure, and
-tried to ship anyway. It cannot catch an agent that never ran the check;
-that rule lives in AGENTS.md and `pr-create` Phase 0.
-
 Removed hooks and where their intent lives now:
 
+- `verify-gate`: `harness/apply.py` removes stale registrations; `verify` reports evidence gaps as warnings.
 - `diff-pane`: `harness/apply.py` removes its `Stop` registrations (`retired_hooks` in `harness/managed.json`); explicit diff-pane requests use `shared/scripts/side-diff.sh`.
 - PR self-review reminder → `pr-create` Phase 0.
 - Ticket BUILD reminder → `/todo` state detection.
@@ -116,17 +111,6 @@ Anti-examples (do NOT add these):
 - Any hook reporting subjective judgments (opinion-as-policy)
 
 ## Override protocol
-
-`verify-gate` accepts two bypasses:
-
-1. Resolve the cause (for `verify-gate`: produce the evidence, or
-   the user says `override: <reason>` and the agent deletes the marker
-   and records the reason in the PR body).
-2. `.hooks-disabled` (or `.claude/hooks-disabled`) at repo root - hooks
-   skip silently until removed. Used for spikes and prototypes.
-
-Agents MUST NOT override hooks on their own reasoning. "I think this
-is fine" is not an override.
 
 `merge-gate` accepts no marker-file bypass and infers no authorization from prompts.
 The owner merges and approves in their own terminal, where the `gh` wrapper asks them to confirm, or in the GitHub UI.
@@ -156,6 +140,7 @@ Retire the older bootstrap repo-crawling installation path in favor of BOM recon
    Report the current repository's effective hooks too, but install into other repositories through `/onboard` 0g.
    Reconcile `~/dotfiles` here by default, since `/onboard` refuses it as a target.
    Check `core.hooksPath` first, and preserve other hooks; an existing `exec` must not make the guard unreachable.
+   Run `harness/apply.py` for the installed harnesses' retired-hook parts to remove obsolete registrations.
 4. Read the installed harness version's hook documentation before adding a registration or adapter.
    Register the canonical script by absolute path with a five-second timeout, after verifying its input and blocking-output contracts.
    For Claude, Codex, Devin, OpenCode and OMP, `python3 ~/dotfiles/harness/apply.py <harness>.gate` is the registration; add another harness there, not as a new installer.

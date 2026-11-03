@@ -314,6 +314,12 @@ class RetiredAndDevinTests(HarnessCase):
         self.assertEqual(data["hooks"]["Notification"], [{"hooks": [mine]}])
         self.assertEqual(self.apply("--check", "devin.retired").returncode, 0)
 
+    def test_retired_verify_gate_is_removed(self):
+        stale = {"type": "command", "command": str(REPO / "skills/hooks/verify-gate.sh")}
+        path = self.devin({"hooks": {"PreToolUse": [{"hooks": [stale]}]}})
+        self.assertEqual(self.apply("devin.retired").returncode, 0)
+        self.assertNotIn("PreToolUse", json.loads(path.read_text())["hooks"])
+
     def test_devin_gate_runs_the_script_directly_with_devin_tool_names(self):
         path = self.devin({})
         self.apply("devin.gate")

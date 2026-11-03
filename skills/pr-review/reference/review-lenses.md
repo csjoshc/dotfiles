@@ -164,6 +164,7 @@ A documented repo rule overrides the baseline: where the repo endorses a pattern
 - Violations of project test conventions
 - Weak assertions
 - Test data leakage
+- Whether linked visual or runtime evidence supports the stated claim and scenario
 
 **Do not flag:**
 
