@@ -115,6 +115,7 @@ BASE_LINKS=(
   # Warm Claude orange, so a Claude pane does not look like the Catppuccin WezTerm around it.
   claude/themes/claude-orange.json  "$HOME/.claude/themes/claude-orange.json"
   agents/memory-context.sh          "$HOME/.local/bin/agent-memory-context"
+  agents/notes-store-check.sh     "$HOME/.local/bin/notes-store-check"
   # The one global agent memory file is versioned here so every machine gets the same rules;
   # the harness pointers below go through ~/AGENTS.md, so it is linked first.
   agents/AGENTS.md                  "$HOME/AGENTS.md"

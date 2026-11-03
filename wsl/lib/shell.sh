@@ -49,7 +49,7 @@ wsl_base_links() {
     "$REPO/wsl/omp/bootstrap-notify.js" "$HOME/.omp/agent/extensions/bootstrap-notify.js"
     "$REPO/agents/memory-context.sh" "$HOME/.local/bin/agent-memory-context"
     # Agents check the notes-store link before touching the vault (BOM.md#obsidian).
-    "$REPO/wsl/notes-store.sh" "$HOME/.local/bin/notes-store-check"
+    "$REPO/agents/notes-store-check.sh" "$HOME/.local/bin/notes-store-check"
     # The global agent memory file is versioned in the repo; the harness pointers go through ~/AGENTS.md.
     "$REPO/agents/AGENTS.md" "$HOME/AGENTS.md"
     "$HOME/AGENTS.md" "$HOME/.codex/AGENTS.md"

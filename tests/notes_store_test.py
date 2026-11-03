@@ -5,8 +5,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
-SCRIPT = ROOT / "wsl/notes-store.sh"
+ROOT = Path(__file__).resolve().parents[1]
+SCRIPT = ROOT / "agents/notes-store-check.sh"
 
 
 class NotesStoreCheckTests(unittest.TestCase):
