@@ -60,16 +60,19 @@ class Sandbox:
         (home / "AGENTS.md").touch()
         return home
 
-    def run(self, home: Path, *args: str, env: dict[str, str] | None = None) -> str:
-        """Runs bootstrap.sh as `home`'s user and returns stdout and stderr interleaved."""
-        result = subprocess.run(
+    def result(self, home: Path, *args: str, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
+        """Runs bootstrap.sh as `home`'s user; stdout holds stdout and stderr interleaved."""
+        return subprocess.run(
             [str(REPO / "bootstrap.sh"), *args],
             # No installed apps: the iTerm2 and Warp checks would otherwise judge this machine.
             env={**os.environ, "HOME": str(home), "PATH": f"{self.bin}{os.pathsep}{os.environ['PATH']}",
                  "BOOTSTRAP_APPS_DIR": str(self.apps), **(env or {})},
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=TIMEOUT, check=False,
         )
-        return result.stdout
+
+    def run(self, home: Path, *args: str, env: dict[str, str] | None = None) -> str:
+        """Runs bootstrap.sh as `home`'s user and returns stdout and stderr interleaved."""
+        return self.result(home, *args, env=env).stdout
 
 
 @pytest.fixture
