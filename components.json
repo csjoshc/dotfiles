@@ -1,6 +1,6 @@
 {
   "unowned": [
-    ".*", ".cursor/**", ".github/**", "*.md", "*.ps1", "bootstrap-wsl.sh", "pyproject.toml", "components.json",
+    ".*", ".cursor/**", ".github/**", "*.md", "*.ps1", "bootstrap-wsl.sh", "pyproject.toml", "uv.lock", "components.json",
     "docs/**", "lib/check.sh", "lib/mcp_seed.py", "lib/secrets.sh", "lib/status.sh", "secrets/**", "theme/**",
     "tests/**", "tools/**", "windows/**", "work_template/**", "wsl/**", "wezterm/docs/**", "wezterm/tests/**",
     "wezterm/omp/**", "wezterm/opencode/test.mjs", "wezterm/*.ps1", "wezterm/*.py", "wezterm/*.zsh",
