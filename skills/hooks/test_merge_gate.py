@@ -218,3 +218,47 @@ def test_force_adding_planning_files_is_blocked(cmd: str) -> None:
                                  "git add -f planning.md", "git status --ignored"])
 def test_normal_adds_pass(cmd: str) -> None:
     assert shell(cmd, tool="Bash") == 0
+
+
+@pytest.mark.parametrize("cmd", [
+    "cat > cases.tsv <<'EOF'\nforce\tgit push -f\nmain\tgit push origin main\nEOF",
+    'cat > cases.tsv <<"EOF"\ngit push -f\nEOF',
+    "cat > cases.tsv <<-'EOF'\n\tgit push -f\n\tEOF",
+    "cat > a <<'A' && cat > b <<'B'\ngit push -f\nA\ngit push origin main\nB\necho done",
+])
+def test_quoted_heredoc_body_is_data(cmd: str) -> None:
+    assert shell(cmd, tool="Bash") == 0
+
+
+@pytest.mark.parametrize("cmd", [
+    "cat > f <<'EOF' && git push origin main\nx\nEOF",  # the opener's own line still runs
+    "cat > f <<'EOF'\nx\nEOF\ngit push origin main",  # so does everything after the body
+    "cat > f <<EOF\ngit push origin main\nEOF",  # unquoted bodies expand $(...): still scanned
+    "bash <<'EOF'\ngit push origin main\nEOF",  # a body fed to a shell runs
+    "sudo /bin/sh -s <<'EOF'\ngit push origin main\nEOF",
+    "cat <<'EOF' | sh\ngit push origin main\nEOF",
+    "echo \"<<'X'\"\ngit push origin main\nX",  # a quoted opener is no heredoc
+    "cat <<<'x'\ngit push origin main\nx",  # nor is a here-string
+    "gh api graphql -F query=@- <<'EOF'\nmutation { mergePullRequest(input: {}) { x } }\nEOF",
+    # Any reader but a plain cat or tee may run the body.
+    "sudo -s <<'EOF'\ngit push origin main\nEOF",
+    "$SHELL <<'EOF'\ngit push origin main\nEOF",
+    "pwsh -Command - <<'EOF'\ngit push origin main\nEOF",
+    "\"bash\" <<'EOF'\ngit push origin main\nEOF",
+    "sh -s \\\ncat <<'EOF'\ngit push origin main\nEOF",
+    # So may a pipe or substitution anywhere in the command.
+    "cat <<'EOF' | /bin/sh\ngit push origin main\nEOF",
+    "cat <<'EOF' | sudo dash\ngit push origin main\nEOF",
+    "cat <<'EOF' |\ngit push origin main\nEOF\nsh",
+    "while true; do\ncat <<'EOF'\ngit push origin main\nEOF\nbreak; done | dash",
+    "bash <(cat <<'EOF'\ngit push origin main\nEOF\n)",
+    "tee >(sh) <<'EOF'\ngit push origin main\nEOF",
+    # An opener bash never sees: after # or \, or inside quotes bash pairs differently.
+    "# then cat <<'EOF'\ngit push origin main",
+    "cat # <<'X'\ngit push origin main",
+    "echo \\<<'X'\ngit push origin main",
+    "echo $'\\' x\ncat <<'Y'\n'; git push origin main\nY",
+    "cat \"${x:-\"<<'Y'\"}\"\ngit push origin main\nY",
+])
+def test_heredoc_lookalikes_still_block(cmd: str) -> None:
+    assert shell(cmd, tool="Bash") == 2
