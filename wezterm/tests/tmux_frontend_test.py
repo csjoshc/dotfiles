@@ -172,6 +172,15 @@ class BarTests(unittest.TestCase):
         out = self.pill([["1", "done", "zsh", "/r", "zsh"], ["0", "done", "zsh", "/r", "zsh"]])
         self.assertIn(bar.ICON["done"] + "2", out)
 
+    def test_one_job_draws_every_tab(self):
+        words = ("1", "x1", "xa", "x0", "x0", "x1", "xzsh", "x/r", "xzsh", "x.",
+                 "0", "x2", "xb", "x0", "x0", "x1", "xzsh", "x/r", "xzsh", "xwaiting.")
+        out = bar.tabs(*words)
+        self.assertEqual(out.count(bar.CAP_L), 2)
+        self.assertLess(out.index(": a"), out.index(" b "))
+        self.assertIn(f"bg={bar.ACTIVE[0]}", out)
+        self.assertIn(f"bg={bar.KIND_BG['waiting']}", out)
+
     def test_calm_tab_uses_active_and_inactive_colors(self):
         self.assertIn(f"bg={bar.ACTIVE[0]}", self.pill([["1", "", "zsh", "/r", "zsh"]], active=True))
         self.assertIn(f"bg={bar.INACTIVE[0]}", self.pill([["1", "", "zsh", "/r", "zsh"]]))
@@ -212,7 +221,10 @@ class StampTests(unittest.TestCase):
         conf = (TMUX_DIR / "tmux.conf").read_text()
         self.stamps = {}
         for mode in ("tab", "right"):
-            found = set(re.findall(rf'bar\.py" {mode} \S+ \S+ (?:[01] )?(.*)\)\'$', conf, re.M))
+            if mode == "tab":
+                found = set(re.findall(r"bar\.py\" tabs (.*)\)'$", conf, re.M))
+            else:
+                found = set(re.findall(r"bar\.py\" right \S+ \S+ (.*)\)'$", conf, re.M))
             self.assertEqual(len(found), 1, mode)
             self.stamps[mode] = found.pop()
         self.pane = self.tmux("-f", str(TMUX_DIR / "tmux.conf"), "new-session", "-d", "-P", "-F", "#{pane_id}",
@@ -229,9 +241,13 @@ class StampTests(unittest.TestCase):
         def names(text):
             return set(re.findall(r"[{:](@?[a-z][\w-]*)\}", text))
         # The tab stamp names the active pane by id where bar.py asks each pane whether it is active.
-        for mode, reader, swap in (("tab", bar.tab, {"pane_active": "pane_id"}), ("right", bar.right, {})):
-            read = {swap.get(name, name) for name in names(inspect.getsource(reader))}
-            self.assertLessEqual(read, names(self.stamps[mode]), mode)
+        # The tab job reads no tmux at all: every fact it renders must be on its command line.
+        tab_facts = {"window_index", "window_name", "automatic-rename", "synchronize-panes", "window_panes",
+                     "pane_current_command", "pane_current_path", "pane_title", "@bootstrap_agent"}
+        self.assertLessEqual(tab_facts, names(self.stamps["tab"]))
+        self.assertNotIn("tmux(", inspect.getsource(bar.tab) + inspect.getsource(bar.tabs))
+        read = names(inspect.getsource(bar.right))
+        self.assertLessEqual(read, names(self.stamps["right"]))
         self.assertIn("%H%M", self.stamps["right"], "the clock reruns once a minute")
 
     def test_a_status_on_the_active_pane_changes_both_stamps(self):
@@ -328,7 +344,7 @@ class SessionTests(unittest.TestCase):
             root = Path(os.path.realpath(tmp))
             marker, seen, shim = root / "marker", root / "seen", root / "shim"
             shim.mkdir()
-            (shim / "bar.py").write_text(f"import sys\nopen({str(seen)!r}, 'a').write(sys.argv[-1] + '\\n')\n")
+            (shim / "bar.py").write_text(f"import sys\nopen({str(seen)!r}, 'a').write(' '.join(sys.argv) + '\\n')\n")
             self.tmux("-f", str(TMUX_DIR / "tmux.conf"), "new-session", "-d", "-s", "t", "-c", str(root), "sleep 300")
             self.tmux("set-environment", "-g", "WEZTERM_TMUX_DIR", str(shim))
             self.tmux("select-pane", "-t", "t:", "-T", f"x$(touch {marker})")
