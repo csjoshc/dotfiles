@@ -8,7 +8,7 @@ copy=$tmp/repo
 home=$tmp/home
 vault=$tmp/notes
 mkdir -p "$copy" "$home" "$vault"
-rsync -a --exclude .git "$repo/" "$copy/"
+rsync -a --exclude .git --exclude .venv "$repo/" "$copy/"
 git -C "$copy" init -q
 git -C "$copy" add -A
 git -C "$copy" -c user.name=t -c user.email=t@t -c commit.gpgsign=false commit -qm copy

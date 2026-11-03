@@ -2,6 +2,7 @@
 # Throwaway environment shared by the bootstrap tests. fixture_init makes $tmp (removed on exit) and
 # $tmp/bin with a no-op stub for each external command bootstrap.sh runs, so a new one is one edit
 # here instead of one per test. Needs $repo.
+# Sandbox in tests/conftest.py is the pytest twin: a new stub goes in both until this file goes.
 # fixture_init owns the EXIT trap. A test that needs its own cleanup registers it with
 # fixture_on_exit; a second `trap ... EXIT` would replace this one and leak $tmp.
 
@@ -48,7 +49,7 @@ exec python3 '$repo/harness/tests/fake_omp.py' \"\$@\""
 fixture_copy_only() {
   copy=$tmp/repo
   mkdir -p "$copy"
-  rsync -a --exclude .git --exclude .worktrees "$repo/" "$copy/"
+  rsync -a --exclude .git --exclude .venv --exclude .worktrees "$repo/" "$copy/"
 }
 
 # A committed copy of the repo at $copy, so the dirty check does not depend on your working tree.

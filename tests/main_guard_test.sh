@@ -63,7 +63,7 @@ out=$(git -C "$r" switch -c feat 2>&1); rc=$?
 check "a missing guard is silent and lets the checkout through" "$([[ $rc -eq 0 ]] && ! warned "$out"; echo $?)"
 
 # Clean install: bootstrap.sh makes the guard links, the agent sets init.templateDir, and a new
-# repo then warns. Stub brew, gh and code keep bootstrap off the network (see git_test.sh).
+# repo then warns. Stub brew, gh and code keep bootstrap off the network (see git_test.py).
 if [[ $(uname -s) == Darwin ]]; then
 mkdir -p "$tmp/bin"
 python_bin=$(command -v python3.12 || command -v python3)
