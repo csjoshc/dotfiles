@@ -13,7 +13,7 @@ Read [WORKFLOW.md](WORKFLOW.md) before the first fix and [COMMENT_TYPES.md](COMM
 3. Apply the smallest coherent fix, including required tests and consumers; verify before the next independent fix.
 4. Diagnose verification failures and continue while there is a credible next step.
    If progress stalls, preserve unrelated edits and report the unresolved finding, evidence and next action.
-5. Inspect the final diff and run applicable aggregate checks; report fixed and unresolved findings and verification.
+5. Inspect the final diff and run applicable aggregate checks (long ones per [LONG_RUNNING_CHECKS.md](../shared/LONG_RUNNING_CHECKS.md)); report fixed and unresolved findings and verification.
 
 Reproduce user-facing bugs before fixing them.
 Preserve existing behavior except where the established contract or feedback calls for a correction.

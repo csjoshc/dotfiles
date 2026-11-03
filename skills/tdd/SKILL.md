@@ -64,6 +64,8 @@ Pick the path first:
 3. **Incremental loop.** One TOQ entry at a time, in score order. While iterating, run only `TOQ[i].target` plus its `existing_tests`; run the full suite once at end of ticket, before Stage COMPLETE.
 4. **Refactor** after all tests pass, running tests after each step. Candidates: [REFACTORING.md](REFACTORING.md).
 
+A full-suite run over 30 seconds follows [LONG_RUNNING_CHECKS.md](../shared/LONG_RUNNING_CHECKS.md).
+
 One coherent behavior per cycle, including its declared implementation and support files.
 Pause for unexpected scope or contract expansion, not merely a second file; see the discovery halt in [WORKFLOW.md](WORKFLOW.md).
 

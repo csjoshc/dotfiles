@@ -115,7 +115,7 @@ Deleted or renamed a package, symbol, route or config? → also 3C
 ```
 
 - **3A UI evidence:** capture the relevant default and interaction states, and themes when applicable; use a recording for complex flows when useful. Report unavailable proof as a warning. Procedure: [EVIDENCE_UI.md](EVIDENCE_UI.md).
-- **3B backend evidence:** run relevant tests and capture results when feasible. Keep detailed logs accessible to reviewers, inline or by link; do not commit them at the branch tip. Report gaps as warnings. Commands per stack: [EVIDENCE_BACKEND.md](EVIDENCE_BACKEND.md).
+- **3B backend evidence:** run relevant tests and capture results when feasible (long runs per [LONG_RUNNING_CHECKS.md](../shared/LONG_RUNNING_CHECKS.md)). Keep detailed logs accessible to reviewers, inline or by link; do not commit them at the branch tip. Report gaps as warnings. Commands per stack: [EVIDENCE_BACKEND.md](EVIDENCE_BACKEND.md).
 - **3C cross-reference scrub** when a package, public symbol, endpoint or config file is deleted: grep docs, diagrams, CI filters, manifests for the old name; every hit is removed, updated or escalated, and the PR states `Cross-reference scrub: ran for <NAME>; N hits, all resolved.` Commands: [DOC_XREF_SCRUB.md](DOC_XREF_SCRUB.md).
 
 ## Phase 4: Create PR

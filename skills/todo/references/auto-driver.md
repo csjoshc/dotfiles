@@ -54,7 +54,8 @@ ticket-review is optional. Do not wait on a critic report.
 5. **Review.** Capture the after-wave snapshot and pass both snapshots,
    ownership, and reports to the reviewer in `~/dotfiles/skills/shared/EVIDENCE_REVIEWER.md`.
    Include uncommitted and untracked source; earlier tickets' work is part of
-   the before-state, not new drift. In a harness run the reviewer is the
+   the before-state, not new drift. The reviewer reads builders' check logs per
+   `~/dotfiles/skills/shared/LONG_RUNNING_CHECKS.md`. In a harness run the reviewer is the
    final phase; its verdict is the run's result.
 6. **Gate.** ALL VERIFIED → optional ticket-scoped checkpoint commit (never
    add `.agent-local/plan/` or `.agent-local/tickets/`; never push). ANY drift or missing evidence → **HALT**.

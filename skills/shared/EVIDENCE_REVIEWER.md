@@ -158,6 +158,9 @@ For each AC in the ticket's `## Acceptance Criteria` and
    - **NO-EVIDENCE** — command can't run because the artifact
      doesn't exist OR the env is wrong → **EVIDENCE-INSUFFICIENT**
 
+For a long-running check, read the builder's log and exit code per
+[LONG_RUNNING_CHECKS.md](LONG_RUNNING_CHECKS.md) before any re-run.
+
 For test ACs, verify the test was actually executed (not just
 collected):
 
