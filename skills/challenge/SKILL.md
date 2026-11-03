@@ -19,6 +19,7 @@ Answer against the proposed change, each in at most 3 sentences:
 2. What **complexity is added only for the future** and can be cut?
 3. How can it **fail in production**?
 4. What **signal** says keep, roll back or revise?
+5. What must **keep working**, and what proves it?
 
 Name a hit anti-pattern inline ([shared catalog](../shared/ANTI_PATTERNS.md)).
 End with `→ spec`, `→ tdd` or `→ plan`.
