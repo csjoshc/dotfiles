@@ -146,7 +146,7 @@ Not links, on purpose:
   It blocks a `Co-Authored-By` naming a known agent and a "generated with" signature line; a human co-author passes.
   The rule against agent attribution is in `~/AGENTS.md`, so the guard makes it hold without that context.
   It fails open with a warning when its guard is missing, because a style rule must not block every commit on a machine that has not run `bootstrap.sh`.
-  `git commit --no-verify` bypasses it like any other hook.
+  `git commit --no-verify` bypasses it like any other hook; `merge-gate` blocks that, `commit -n` and pre-commit's `SKIP=` in agent tool calls.
 - Native agent registration is reconciled through `/sync hooks` in `~/dotfiles`; hook implementations live under `skills/hooks/`.
   Terminal prompts and local hooks prevent accidents; they do not authenticate a human or replace server-side protections.
 - Reconcile with the settings-migration procedure before changing local files.

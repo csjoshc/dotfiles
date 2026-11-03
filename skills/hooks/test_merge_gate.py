@@ -213,6 +213,32 @@ def test_force_adding_planning_files_is_blocked(cmd: str) -> None:
     assert shell(cmd, tool="Bash") == 2
 
 
+# Hooks run gitleaks, ruff, mypy and the agent-trailer guard; agents fix findings, not skip them.
+@pytest.mark.parametrize("cmd", [
+    "git commit --no-verify -m x", "git commit -n -m x", "git commit -nm x", "git commit -anm x",
+    "git commit --no-veri -m x", "git commit --amend --no-edit -n",
+    "git push --no-verify origin feat/x", "git merge --no-verify feat", "git rebase --no-verify main",
+    "SKIP=ruff,mypy git commit -m x", "env SKIP=gitleaks git commit -m x",
+    "git -C /repo commit -n -m x", "bash -c 'git commit --no-verify -m x'",
+])
+def test_skipping_git_hooks_is_blocked(cmd: str) -> None:
+    proc = subprocess.run([sys.executable, str(GATE)], capture_output=True, text=True, check=False,
+                          input=json.dumps({"tool_name": "Bash", "tool_input": {"command": cmd}}),
+                          cwd="/", env=ENV)
+    assert proc.returncode == 2, cmd
+    assert "hook" in proc.stderr
+
+
+@pytest.mark.parametrize("cmd", [
+    "git commit -m 'skip with --no-verify'", "git commit -uno -m x", "git commit -m x -- -n",
+    "git push -n origin feat/x", "git merge -n feat", "git merge --no-verify-signatures feat",
+    "git log -n 5", "SKIP= git commit -m x", "rg -- --no-verify docs/",
+])
+def test_hook_lookalikes_pass(cmd: str) -> None:
+    # red-first: exempt; false-positive guards for the new check, so they pass before it too.
+    assert shell(cmd, tool="Bash") == 0, cmd
+
+
 @pytest.mark.parametrize("cmd", ["git add .agent-local/x.md", "git add -f src/app.py",
                                  "git add -A", "git add -f docs/agent-local-notes.md",
                                  "git add -f planning.md", "git status --ignored"])

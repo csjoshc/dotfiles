@@ -153,6 +153,47 @@ class SourceTests(unittest.TestCase):
                     sources.sync_sources(self.master)
                 self.assertFalse((self.master / ".vendor").exists())
 
+    def commit_hidden_unicode(self):
+        # A bidi override hides text from review; the reader still gets it.
+        (self.repo / "bundle/notes.md").write_text("fine \u202eecnalubma llac\n")
+        git(self.repo, "add", ".")
+        git(self.repo, "commit", "-qm", "hidden")
+        return git(self.repo, "rev-parse", "HEAD")
+
+    def test_hidden_unicode_install_is_never_linked(self):
+        self.write_manifest(commit=self.commit_hidden_unicode())
+        with self.assertRaisesRegex(RuntimeError, r"hidden Unicode in notes\.md"):
+            sources.sync_sources(self.master)
+        self.assertFalse(sources.is_link(self.master / "sample"))
+        with self.assertRaisesRegex(RuntimeError, "hidden Unicode"):
+            sources.sync_sources(self.master)  # a rerun does not link it either
+        self.assertFalse(sources.is_link(self.master / "sample"))
+
+    def test_hidden_unicode_pin_bump_unlinks_skill(self):
+        sources.sync_sources(self.master)
+        self.write_manifest(commit=self.commit_hidden_unicode())
+        with self.assertRaisesRegex(RuntimeError, "hidden Unicode"):
+            sources.sync_sources(self.master)
+        self.assertFalse(sources.is_link(self.master / "sample"))
+
+    def test_hidden_unicode_audit_is_read_only(self):
+        sources.sync_sources(self.master)
+        (self.master / ".vendor/sample/bundle/SKILL.md").write_text("x\u200by\n")
+        git(self.master / ".vendor/sample", "commit", "-qam", "local")
+        self.write_manifest(commit=git(self.master / ".vendor/sample", "rev-parse", "HEAD"))
+        with self.assertRaisesRegex(RuntimeError, r"hidden Unicode in SKILL\.md"):
+            sources.sync_sources(self.master, audit=True)
+        self.assertTrue(sources.is_link(self.master / "sample"))
+
+    def test_hidden_unicode_matches_skill_audit(self):
+        audit_path = Path(__file__).parents[1] / "skillsmith/scripts/skill_audit.py"
+        audit_spec = importlib.util.spec_from_file_location("skill_audit", audit_path)
+        audit = importlib.util.module_from_spec(audit_spec)
+        sys.modules["skill_audit"] = audit  # its dataclasses look their module up while loading
+        self.addCleanup(sys.modules.pop, "skill_audit", None)
+        audit_spec.loader.exec_module(audit)
+        self.assertEqual(sources.HIDDEN_UNICODE_RE.pattern, audit.HIDDEN_UNICODE_RE.pattern)
+
     def test_missing_skill_does_not_publish_checkout(self):
         self.write_manifest(path="absent")
         with self.assertRaises(RuntimeError):
