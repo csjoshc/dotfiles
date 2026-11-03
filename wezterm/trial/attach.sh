@@ -7,12 +7,13 @@ here=$(cd "$(dirname "$0")" && pwd)
 server=${TRIAL_TMUX:-trial}  # tests pass their own server name
 t() { /opt/homebrew/bin/tmux -L "$server" -f "$here/tmux.conf" "$@"; }
 
-t start-server
-# The trial GUI's own socket, so a tmux binding can open a new WezTerm window.
-[[ -n ${WEZTERM_UNIX_SOCKET:-} ]] && t set-option -g @trial_gui_sock "$WEZTERM_UNIX_SOCKET"
+# The trial GUI's own socket, so a tmux binding can open a new WezTerm window. Sent with the
+# attach itself: a bare start-server exits at once when no session exists yet.
+note=()
+[[ -n ${WEZTERM_UNIX_SOCKET:-} ]] && note=(';' set-option -g @trial_gui_sock "$WEZTERM_UNIX_SOCKET")
 
 if (( $# )); then
-  exec /opt/homebrew/bin/tmux -L "$server" attach-session -t "$1"
+  exec /opt/homebrew/bin/tmux -L "$server" attach-session -t "$1" ${note[@]+"${note[@]}"}
 fi
 
 while read -r attached window; do
@@ -23,8 +24,8 @@ while read -r attached window; do
 done < <(t list-windows -a -F '#{session_attached} #{window_id}' 2>/dev/null)
 
 target=$(t list-sessions -F '#{session_attached} #{session_activity} #{session_id}' 2>/dev/null |
-  awk '$1 == 0' | sort -k2 -nr | awk 'NR == 1 {print $3}')
+  awk '$1 == 0' | sort -k2 -nr | awk 'NR == 1 {print $3}' || true)  # no server yet is fine
 if [[ -n $target ]]; then
-  exec /opt/homebrew/bin/tmux -L "$server" attach-session -t "$target"
+  exec /opt/homebrew/bin/tmux -L "$server" attach-session -t "$target" ${note[@]+"${note[@]}"}
 fi
-exec /opt/homebrew/bin/tmux -L "$server" new-session -c "$HOME"
+exec /opt/homebrew/bin/tmux -L "$server" -f "$here/tmux.conf" new-session -c "$HOME" ${note[@]+"${note[@]}"}
