@@ -121,7 +121,7 @@ ln -s ~/notes/<repo> .agent-local/notes
 4. Repeat the link in every worktree of the project, all pointing at the same folder; `git clean -xdf` removes the link and keeps the vault.
 5. Name the target in the repo's `AGENTS.md` so the next agent recreates the link instead of writing a second copy.
 
-Done when `.agent-local/notes` is a symlink to `~/notes/<repo>` in this checkout and in each worktree, and `AGENTS.md` names the target.
+Done when `.agent-local/notes` is a symlink to `~/notes/<repo>` in this checkout and in each worktree, `notes-store-check` exits 0 when the helper is on PATH, and `AGENTS.md` names the target.
 
 ---
 
