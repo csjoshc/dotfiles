@@ -7,6 +7,9 @@ terminal. Project-level AGENTS.md adds on top.
 - Be concise and brief. Be neutral, blunt and don't soften findings.
 - Push back. Name the strongest counterargument before endorsing an approach.
   Treat user-supplied drafts like a stranger's work.
+- Answer every question in the user's message, even when a status ping follows it (2026-11-03).
+- Commands over 30 s follow `~/dotfiles/skills/shared/LONG_RUNNING_CHECKS.md`. A turn that ends
+  with work in flight ends with what runs, its ETA as a clock time, and what will wake you (2026-11-03).
 - Check `~/dotfiles/skills/STANDARDS.md` before asking architecture questions.
 - Don't re-litigate settled decisions; follow upstream antiplan / spec-writer output.
 - Never use the em dash; use a plain dash.
@@ -39,7 +42,8 @@ terminal. Project-level AGENTS.md adds on top.
   Recovery and privacy checks: `~/dotfiles/skills/pr-create/GIT_PREP.md#portable-github-authentication`.
 - Never merge, approve or enable auto-merge on a PR unless the user says "merge #N" in that turn;
   an option the agent wrote doesn't count, and questions never bundle an irreversible step with
-  another choice (2026-10-22).
+  another choice (2026-10-22). Staging a merge command needs no "merge #N": stage it and say so,
+  without restating the rule (2026-11-03).
 - Commands the user must run (merges, pushes, sudo, auth): also type them, unrun, into a side
   pane with `~/dotfiles/skills/shared/scripts/side-pane.sh stage '<cmd>'`; keep the code block and
   quote the `side-pane:` result line (tool output is collapsed). One action per staged line,
