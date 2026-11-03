@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# Checks that <checkout>/.agent-local/notes is a symlink to an existing vault folder.
+# Obsidian indexes only real files, so a real directory there is a silent second copy
+# (see BOM.md#obsidian and skills/onboard step 0h). Exit codes: 0 ok, 1 missing,
+# 2 real directory, 3 dangling or not a directory, 4 WSL link into the Linux filesystem.
+set -u
+
+quiet=0
+if [[ ${1:-} == -q ]]; then quiet=1; shift; fi
+checkout=${1:-$PWD}
+link=$checkout/.agent-local/notes
+
+if [[ ! -e $link && ! -L $link ]]; then
+  echo "notes-store: $link is missing; create it: ln -s <vault>/$(basename -- "$checkout") $link" >&2
+  exit 1
+fi
+if [[ ! -L $link ]]; then
+  echo "notes-store: $link is a real directory or file; compare it with the vault before replacing it" >&2
+  exit 2
+fi
+target=$(readlink -f -- "$link" 2>/dev/null) || target=
+if [[ -z $target || ! -d $target ]]; then
+  echo "notes-store: $link points at ${target:-$(readlink -- "$link")}, which is not a directory; recreate it against the vault folder" >&2
+  exit 3
+fi
+# Obsidian runs on Windows and cannot index a WSL-home vault, so the link has to reach /mnt.
+if [[ -n ${WSL_DISTRO_NAME:-} && $target != /mnt/* ]]; then
+  echo "notes-store: $target is on the Linux filesystem; Obsidian on Windows cannot index it, so keep the vault on the Windows side and link /mnt/c/... instead" >&2
+  exit 4
+fi
+((quiet)) || echo "$target"
