@@ -235,6 +235,14 @@ check "check.sh omp: a working omp exits 0" "$([[ $rc -eq 0 ]]; echo $?)"
 cp "$tmp/omp-broken" "$h4/.local/bin/omp"
 cx "$h4" omp
 check "check.sh omp: a broken omp is DRIFT and exits 1" "$(grep -q '^DRIFT    omp is missing' <<<"$out" && [[ $rc -eq 1 ]]; echo $?)"
+cx "$h4" guard
+check "check.sh guard: a guard that blocks exits 0" "$([[ -z $out && $rc -eq 0 ]]; echo $?)"
+printf '#!/bin/sh\nexit 127\n' >"$h4/.local/bin/cc-safety-net"; chmod +x "$h4/.local/bin/cc-safety-net"
+cx "$h4" guard
+rm "$h4/.local/bin/cc-safety-net"
+# The hint names the installers, never the script that happened to run the check.
+check "check.sh guard: a broken guard is DRIFT, names the installers and exits 1" \
+  "$([[ $out == 'DRIFT    cc-safety-net is missing or does not block (rerun bootstrap.sh, or bootstrap-wsl.sh in WSL)' && $rc -eq 1 ]]; echo $?)"
 stub defaults 'echo 0'
 cx "$h4" defaults
 check "check.sh defaults: all keys false exits 0" "$([[ $rc -eq 0 ]]; echo $?)"
