@@ -240,6 +240,25 @@ def test_quoted_heredoc_body_is_data(cmd: str) -> None:
     "echo \"<<'X'\"\ngit push origin main\nX",  # a quoted opener is no heredoc
     "cat <<<'x'\ngit push origin main\nx",  # nor is a here-string
     "gh api graphql -F query=@- <<'EOF'\nmutation { mergePullRequest(input: {}) { x } }\nEOF",
+    # Any reader but a plain cat or tee may run the body.
+    "sudo -s <<'EOF'\ngit push origin main\nEOF",
+    "$SHELL <<'EOF'\ngit push origin main\nEOF",
+    "pwsh -Command - <<'EOF'\ngit push origin main\nEOF",
+    "\"bash\" <<'EOF'\ngit push origin main\nEOF",
+    "sh -s \\\ncat <<'EOF'\ngit push origin main\nEOF",
+    # So may a pipe or substitution anywhere in the command.
+    "cat <<'EOF' | /bin/sh\ngit push origin main\nEOF",
+    "cat <<'EOF' | sudo dash\ngit push origin main\nEOF",
+    "cat <<'EOF' |\ngit push origin main\nEOF\nsh",
+    "while true; do\ncat <<'EOF'\ngit push origin main\nEOF\nbreak; done | dash",
+    "bash <(cat <<'EOF'\ngit push origin main\nEOF\n)",
+    "tee >(sh) <<'EOF'\ngit push origin main\nEOF",
+    # An opener bash never sees: after # or \, or inside quotes bash pairs differently.
+    "# then cat <<'EOF'\ngit push origin main",
+    "cat # <<'X'\ngit push origin main",
+    "echo \\<<'X'\ngit push origin main",
+    "echo $'\\' x\ncat <<'Y'\n'; git push origin main\nY",
+    "cat \"${x:-\"<<'Y'\"}\"\ngit push origin main\nY",
 ])
 def test_heredoc_lookalikes_still_block(cmd: str) -> None:
     assert shell(cmd, tool="Bash") == 2

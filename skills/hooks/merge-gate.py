@@ -14,7 +14,8 @@ Blocks, for main/master/dev:
 The same typed into a process (Devin write_to_process; unreadable key mixes block).
 The same inside sh -c, eval, xargs or `side-pane.sh run` text (matched unblanked), inside
 double-quoted $(...) or backticks, and via a full git path.
-Allowed: a <<'EOF' heredoc body (data), unless a shell reads it; unquoted bodies are checked.
+Allowed: a <<'EOF' body that a plain cat or tee copies out, unless a pipe, (...), {...},
+backtick, comment or line continuation could route it to a shell; other bodies are checked.
 Allowed: git pull --ff-only|--rebase, and --abort/--quit/--continue/--skip.
 Allowed: a lone `side-pane.sh stage '<cmd>'`, which types cmd unrun for the user to run.
 Out of scope: programs that call git or the API themselves, and git reset --hard.
@@ -56,10 +57,15 @@ SUBSTITUTION = re.compile(r"\$\(|`")
 # Single quotes only, so nothing expands on the agent's side; side-pane.sh refuses newlines too.
 STAGE_ONLY = re.compile(r"^\s*[\w~./-]*side-pane\.sh\s+stage\s+'[^'\n\r]*'\s*$")
 STAGE_HINT = "~/dotfiles/skills/shared/scripts/side-pane.sh stage '<cmd>'"
-# A heredoc opener, or a quoted string skipped whole so an opener inside it is not one.
-HEREDOC = re.compile(r"(?<!<)<<(-?)\s*(['\"]?)([\w.-]+)\2|'[^']*'|\"(?:\\.|[^\"\\])*\"")
-# A heredoc fed to one of these runs as commands, quoted delimiter or not.
-SHELLS = {"sh", "bash", "zsh", "dash", "ksh", "fish", "ssh", "eval", "xargs", "source", "."}
+# A heredoc opener; quoted strings and escapes are skipped whole so an opener inside them is
+# not one. $'...' goes first because its \' does not end the string.
+HEREDOC = re.compile(r"(?<!<)<<(-?)\s*(['\"]?)([\w.-]+)\2"
+                     r"|\$'(?:\\.|[^'\\])*'|'[^']*'|\"(?:\\.|[^\"\\])*\"|\\.")
+# The only readers whose body is dropped: cat or tee with plain words, which copy it out.
+DATA_HEAD = re.compile(r"\s*(?:[\w./~-]*/)?(?:cat|tee)(?:\s+[\w./~=>+,:@%-]+)*\s*")
+# Outside quotes and bodies, each can route a body to a shell or hide an opener:
+# | sh, <(...), { } | sh, `...`, a comment, a \ line continuation.
+ROUTES = re.compile(r"[|(){}`#\\]")
 MCP_BLOCKED = {"merge_pull_request", "enable_auto_merge"}
 # GitHub MCP tools that commit straight to args["branch"], skipping review.
 MCP_BRANCH_WRITERS = {"push_files", "create_or_update_file", "delete_file"}
@@ -77,13 +83,16 @@ SYNC_SAFE = {"--ff-only", "--rebase", "-r"}  # pull forms that cannot create a m
 
 
 def without_data_heredocs(command: str) -> str:
-    """The command minus <<'EOF' / <<"EOF" bodies, which reach their program as literal text.
+    """The command minus <<'EOF' / <<"EOF" bodies that cat or tee only copy out.
 
-    Unquoted bodies expand $(...) and stay; so does any body fed to a shell.
+    Fails closed, keeping every body, when one could reach a shell: another reader, an
+    unquoted delimiter ($(...) expands), a ROUTES character, or a quoted string spanning
+    lines, which bash may pair differently.
     """
     if SHELL_WRAPPER.search(command):
         return command
     kept: list[str] = []
+    skeleton: list[str] = []  # kept text minus quoted strings and escapes, checked for ROUTES
     pos = 0
     pending: list[tuple[str, str, bool]] = []  # (strip tabs, delimiter, drop body) on this line
     while True:
@@ -91,6 +100,7 @@ def without_data_heredocs(command: str) -> str:
         eol = command.find("\n", pos)
         if pending and eol != -1 and (m is None or m.start() > eol):
             kept.append(command[pos:eol + 1])
+            skeleton.append(command[pos:eol + 1])
             pos = eol + 1
             for tabs, delim, drop in pending:  # bodies follow the line in opener order
                 start = pos
@@ -107,13 +117,19 @@ def without_data_heredocs(command: str) -> str:
         if m is None:
             break
         if m.group(3):
-            head = re.split(r"[\n;&|(]", command[:m.start()])[-1].split()
-            fed_to_shell = any(os.path.basename(w) in SHELLS for w in head)
-            pending.append((m.group(1), m.group(3), bool(m.group(2)) and not fed_to_shell))
+            head = re.split(r"[;&|\n]", command[:m.start()])[-1]
+            pending.append((m.group(1), m.group(3),
+                            bool(m.group(2)) and bool(DATA_HEAD.fullmatch(head))))
+            skeleton.append(command[pos:m.end()])
+        elif "\n" in m.group(0):
+            return command
+        else:
+            skeleton.append(command[pos:m.start()])
         kept.append(command[pos:m.end()])
         pos = m.end()
     kept.append(command[pos:])
-    return "".join(kept)
+    skeleton.append(command[pos:])
+    return command if ROUTES.search("".join(skeleton)) else "".join(kept)
 
 
 def _git(repo: str, *args: str) -> str | None:
