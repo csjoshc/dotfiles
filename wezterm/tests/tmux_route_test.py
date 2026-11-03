@@ -76,6 +76,16 @@ class TmuxRouteTests(unittest.TestCase):
         self.assertIn("]777;notify;Agent is waiting;", mine.read_text())
         self.assertEqual(other.read_text(), "")
 
+    def test_a_detached_session_banners_through_one_other_window(self):
+        first, second = self.root / "first-tty", self.root / "second-tty"
+        first.touch()
+        second.touch()
+        # Its window was closed: the session has no client, two other windows are open.
+        self.env["FAKE_CLIENTS"] = f"{first}\n{second}"
+        self.assertEqual(self.notify("done").returncode, 0)
+        self.assertIn("]777;notify;Agent finished;", first.read_text())
+        self.assertEqual(second.read_text(), "")
+
     def test_clear_unsets_the_tmux_status(self):
         result = self.notify("clear")
         self.assertEqual(result.returncode, 0, result.stderr)

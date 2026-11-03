@@ -85,9 +85,8 @@ M.DEFAULT_KEYS = {
 	end)(),
 }
 
--- WezTerm's built-in chords for its own tabs and panes, which shortcuts.lua does not list: under
--- tmux they would do nothing, or open a hidden WezTerm tab or split. Each goes to the tmux key that
--- does what the native setup does. { mods, key, user key }
+-- WezTerm's own tab and pane chords (not in shortcuts.lua) would do nothing under tmux, or open a
+-- hidden WezTerm tab or split; each goes to the tmux key that does the native thing. {mods, key, n}
 M.NATIVE_DEFAULTS = {
 	{ "CTRL", "Tab", 13 }, { "SHIFT|CTRL", "Tab", 12 }, { "CTRL", "PageDown", 13 }, { "CTRL", "PageUp", 12 },
 	{ "SUPER", "}", 13 }, { "SUPER", "{", 12 }, { "SHIFT|SUPER", "}", 13 }, { "SHIFT|SUPER", "{", 12 },

@@ -119,14 +119,20 @@ class KeyMapTests(unittest.TestCase):
         try:
             subprocess.run([TMUX, "-L", server, "-f", str(TMUX_DIR / "tmux.conf"), "new-session", "-d"],
                            env=env, check=True, capture_output=True, timeout=10)
-            keys = subprocess.run([TMUX, "-L", server, "list-keys", "-T", "root"], env=env,
+            keys = subprocess.run([TMUX, "-L", server, "list-keys"], env=env,
                                   capture_output=True, text=True, timeout=10).stdout
         finally:
             subprocess.run([TMUX, "-L", server, "kill-server"], env=env, capture_output=True, timeout=10)
-        meta = [k for k in re.findall(r"^bind-key\s+(?:-r\s+)?-T root (M-\S+)", keys, re.M)
+        meta = [k for k in re.findall(r"^bind-key\s+(?:-r\s+)?-T root\s+(M-\S+)", keys, re.M)
                 if not re.search("Mouse|Wheel", k)]
-        self.assertTrue(re.search(r"-T root User37 ", keys), "user keys not loaded")
+        self.assertTrue(re.search(r"-T root\s+User37\s", keys), "user keys not loaded")
         self.assertEqual(meta, [])
+        # The P menu dispatches keys; one that sends a dropped M- key types ESC+key into the pane.
+        menu = re.search(r"-T prefix\s+P\s+display-menu (.*)", keys)
+        self.assertTrue(menu, "no P menu")
+        self.assertNotRegex(menu.group(1), r"send-keys -K \S+ \S+ M-")
+        bound = set(re.findall(r"-T root\s+(User\d+)\s", keys))
+        self.assertLessEqual(set(re.findall(r"(User\d+)", menu.group(1))), bound)
 
 
 class BarTests(unittest.TestCase):
@@ -175,7 +181,6 @@ class BarTests(unittest.TestCase):
         self.assertIn("BROADCAST", bar.render_right([], True, "12:00"))
 
 
-@unittest.skipUnless(TMUX and shutil.which("script"), "tmux and script(1) are required")
 @unittest.skipUnless(TMUX, "tmux is required")
 class StampTests(unittest.TestCase):
     """status-interval is long, so each bar.py job's stamp must change whenever its output can, stay
@@ -188,7 +193,7 @@ class StampTests(unittest.TestCase):
         conf = (TMUX_DIR / "tmux.conf").read_text()
         self.stamps = {}
         for mode in ("tab", "right"):
-            found = set(re.findall(rf'bar\.py" {mode} .* (\S+)\)\'$', conf, re.M))
+            found = set(re.findall(rf'bar\.py" {mode} \S+ \S+ (?:[01] )?(.*)\)\'$', conf, re.M))
             self.assertEqual(len(found), 1, mode)
             self.stamps[mode] = found.pop()
         self.pane = self.tmux("-f", str(TMUX_DIR / "tmux.conf"), "new-session", "-d", "-P", "-F", "#{pane_id}",
@@ -224,6 +229,11 @@ class StampTests(unittest.TestCase):
         self.assertEqual(self.stamp("tab"), frame)
         self.tmux("select-pane", "-t", self.pane, "-T", "\u25d1 write the test")
         self.assertNotEqual(self.stamp("tab"), frame)
+        # A leading space before the glyph is stripped too, as plain() does.
+        self.tmux("select-pane", "-t", self.pane, "-T", " \u25d0 write the test")
+        spaced = self.stamp("tab")
+        self.tmux("select-pane", "-t", self.pane, "-T", " \u25d1 write the test")
+        self.assertEqual(self.stamp("tab"), spaced)
 
     def test_untrusted_text_reaches_the_shell_quoted(self):
         self.tmux("select-pane", "-t", self.pane, "-T", "x$(touch nope) y")
@@ -233,12 +243,14 @@ class StampTests(unittest.TestCase):
         self.assertIn(r"w\`id\`", stamp)
 
 
+@unittest.skipUnless(TMUX and shutil.which("script"), "tmux and script(1) are required")
 class SessionTests(unittest.TestCase):
     """attach.sh against a private server: cold start, detach on close, reattach, prune."""
 
     def setUp(self):
         self.server = f"wezterm-test-{os.getpid()}"
-        self.env = dict(os.environ, WEZTERM_TMUX_SERVER=self.server, WEZTERM_TMUX_BIN=TMUX)
+        self.env = dict(os.environ, WEZTERM_TMUX_SERVER=self.server, WEZTERM_TMUX_BIN=TMUX,
+                        BOOTSTRAP_WSL=str(WEZ.parent / "wsl"))
         self.env.pop("TMUX", None)
         self.addCleanup(lambda: self.tmux("kill-server"))
 
