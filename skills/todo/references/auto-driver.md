@@ -24,7 +24,7 @@ Bare `/todo` and `/todo auto` use this loop. `/todo auto <N>` caps tickets;
 | `slice-gate-pending` | Gate review; use independent review when feasible and record inline review otherwise |
 | `build-unscoped` | Resume the in-flight ticket in a subagent; run `tdd` Phase 0 before continuing |
 | `mid-build-resume` | Resume the in-flight ticket in a subagent |
-| `all-complete` | Apply the aggregate PR size/scope checkpoint in Build waves step 7, then stop |
+| `all-complete` | Apply the aggregate PR size/scope checkpoint in Build waves step 7, then take the requested endpoint: print the delivery handoff, then stop (`build`) or continue into `pr-create` (`through PR`, `through merge-ready`) |
 
 ticket-review is optional. Do not wait on a critic report.
 
@@ -118,7 +118,7 @@ operator-interrupt>
 
 ## Forbidden
 
-- Push without per-repo authorization
+- Push without per-repo authorization, or merge, approve or enable auto-merge without the user's word in this turn
 - Invent a feature when `fresh` has no description
 - Auto-accept drift or missing evidence
 - Recurse `/todo auto` from a subagent

@@ -1,9 +1,11 @@
 # Improvements
 
-- [ ] Is `todo` really the full entry point, from the first ideation to planning, looking at how to roll things out, integration gates, and reviewing?
+- [x] Is `todo` really the full entry point, from the first ideation to planning, looking at how to roll things out, integration gates, and reviewing?
+  Yes: it orchestrates challenge → spec → build, then hands off through the `pr-create` endpoint; each phase stays owned by its own skill.
 - [ ] What changed, and what CANNOT change?
   How would failure manifest and how can we reverse changes?
-- [ ] Do I need a "rollout" skill that combines PR create, review, fix, cleanup, and invoking merge (copy command for human merge currently)?
+- [x] Do I need a "rollout" skill that combines PR create, review, fix, cleanup, and invoking merge (copy command for human merge currently)?
+  No: `/todo through merge-ready` routes and stages the merge command; a second orchestrator would duplicate `pr-create`, `pr-review` and `pr-fix`.
 - [ ] Linting - a CLI tool, agent, or both?
 - [ ] Should `pr-review` be "adversarial subagent" explicitly noted in its own skill?
 - [x] Very minimalist template for PR description.

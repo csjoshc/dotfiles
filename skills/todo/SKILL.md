@@ -16,6 +16,18 @@ emits the next-stage prompt without driving.
 - **Manual:** report the next skill and emit its prompt. The user runs that
   stage, then invokes `/todo manual` again.
 
+**Endpoints** set where the run stops. Say one after the request, as in
+`/todo <work> through PR`:
+
+- **build (default):** build, then the delivery handoff.
+- **`through PR`:** also run `pr-create` up to its push gate, then stop and
+  ask; push stays your call.
+- **`through merge-ready`:** also report CI and review state and stage the
+  merge command; never merge.
+
+Each phase stays owned by the skill that documents it. Push and merge
+authorization stay with the user.
+
 `/todo status` prints state without driving. `/todo handoff` writes
 `.agent-local/handoff/<slug>.md` via the handoff skill and replies with its path plus a
 few sentences.
@@ -29,6 +41,7 @@ the relevant skill directly. For frontend UI work, that entry is `/ui`.
 Full: challenge → spec → build
 Lite: spec → build
 Build: subagent per ticket; /tdd + /verify; Stage NEW → BUILD → COMPLETE
+Endpoint: build (default) → PR → merge-ready
 ```
 
 The DAG and tickets on disk are the guardrails against drift.
@@ -50,20 +63,23 @@ Follow [references/auto-driver.md](references/auto-driver.md).
    the wave runs as one throwaway script; tickets stay the only state.
 4. Check returned evidence against ACs
    (`../shared/EVIDENCE_REVIEWER.md`). Drift or missing evidence → halt.
-5. Loop until complete or a load-bearing halt.
+5. Loop until complete or a load-bearing halt; on completion, run the
+   delivery handoff.
 
 For a ticket whose scope changes frontend UI, the BUILD subagent calls the
 Skill tool with `ui` while preserving ticket ACs, `/tdd`, and `/verify`.
 
-Never commit `.agent-local/plan/` or `.agent-local/tickets/` and never push. Require a clean working
-tree before the first source change; if it is dirty, ask the user to commit,
-stash, or choose a separate worktree.
+Never commit `.agent-local/plan/` or `.agent-local/tickets/` and never push;
+the endpoint defers push to `pr-create`. Require a clean working tree before
+the first source change; if it is dirty, ask the user to commit, stash, or
+choose a separate worktree.
 
 ## Manual
 
 Read paths, ticket frontmatter, and artifact mtimes. Emit the matching template
 from [references/prompt-templates.md](references/prompt-templates.md) or
 [references/execution-templates.md](references/execution-templates.md).
+A `through PR` or `through merge-ready` endpoint adds the `pr-create` prompt after the build stage.
 
 ## Escalation
 
@@ -88,8 +104,28 @@ Report integration gates separately; exclude them from the implementation total.
 Derive progress from `.agent-local/tickets/` and `.agent-local/plan/` on each run.
 No progress files, history, percentages, graphical bars, or generated diagrams.
 
-Driving: short status, then either the next halt question or "pipeline done".
-On "pipeline done", add one line suggesting `/retro` on the run to turn any
+Driving: short status, then either the next halt question or the delivery handoff.
+
+## Delivery handoff
+
+Print this when the run reaches the requested endpoint, before continuing
+past it or stopping:
+
+```text
+**Endpoint:** <build | PR | merge-ready>
+**Done:** tickets complete, evidence reviewed, aggregate scope checked
+**Still local:** uncommitted, unpushed, unreviewed, open findings
+**Next:** <exact command, or the halt question that comes first>
+```
+
+Name only what is true; check `git status`, `git log @{u}..`, and the PR state.
+`pr-create` keeps its own gates: its Phase 0 review is the aggregate review,
+so per-ticket build reviews do not replace it, and it runs once.
+`through merge-ready` reports CI, review state and open findings, then stages
+the `gh pr merge` line in a side pane
+(`~/dotfiles/skills/shared/scripts/side-pane.sh stage`) and stops.
+
+On the default endpoint, add one line suggesting `/retro` on the run to turn any
 review comment or rework into a check or standard so it is not repeated.
 `/todo handoff` returns the file path plus 2-4 sentences; no paste block.
 
