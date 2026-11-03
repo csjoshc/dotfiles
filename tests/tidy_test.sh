@@ -14,6 +14,18 @@ export GIT_CONFIG_GLOBAL=$tmp/gitconfig GIT_CONFIG_NOSYSTEM=1 GIT_TIDY_FRESH_SEC
 g() { git -C "$tmp/repo" "$@" >/dev/null 2>&1; }
 commit() { echo "$2" >"$1/$2"; git -C "$1" add -A && git -C "$1" commit -qm "$2"; }
 
+# Fake gh: `pr list --head B --state S` prints the heads recorded in prs/S/B, as --jq would.
+mkdir -p "$tmp/bin"
+cat >"$tmp/bin/gh" <<'EOF'
+#!/usr/bin/env bash
+head='' state=open
+while (($#)); do case $1 in --head) head=$2; shift ;; --state) state=$2; shift ;; esac; shift; done
+cat "$(dirname "$0")/../prs/$state/$head" 2>/dev/null || true
+EOF
+chmod +x "$tmp/bin/gh"
+export PATH=$tmp/bin:$PATH
+pr() { mkdir -p "$tmp/prs/$1" && git -C "$tmp/repo" rev-parse "$2" >>"$tmp/prs/$1/$2"; } # pr <state> <branch>
+
 git init -q --bare --template= "$tmp/origin.git"
 git clone -q --template= "$tmp/origin.git" "$tmp/repo" 2>/dev/null
 commit "$tmp/repo" base && g push -u origin main && g remote set-head origin main
@@ -31,6 +43,7 @@ g worktree add -b dirty "$tmp/wt-dirty" && commit "$tmp/wt-dirty" d && g -C "$tm
 g merge --no-ff -m "merge dirty" dirty && g push origin main && echo wip >"$tmp/wt-dirty/wip"
 # open: pushed and not merged. stale: a merged branch with no worktree.
 g branch open && g -C "$tmp/repo" switch -q open && commit "$tmp/repo" o && g push -u origin open && g switch -q main
+pr open open # an open PR at the branch head is not a merge
 g branch stale main~1 && g push -u origin stale && g push origin --delete stale
 echo stash >"$tmp/repo/base" && g stash push -m parked
 
@@ -65,6 +78,31 @@ sleep 2
 out=$(cd "$tmp/repo" && GIT_TIDY_FRESH_SECS=1 "$tidy" 2>&1)
 check "worktree cut from origin/main kept" "$([[ -d $tmp/wt-cut ]]; echo $?)"
 check "worktree cut from origin/main says never pushed" "$(grep -q "keep $tmp/wt-cut: never pushed" <<<"$out"; echo $?)"
+
+# A squash of several commits matches no single patch in main; only a merged PR at this head counts.
+g worktree add -b multi "$tmp/wt-multi" && commit "$tmp/wt-multi" m1 && commit "$tmp/wt-multi" m2
+g -C "$tmp/wt-multi" push -u origin multi && g merge --squash multi && g commit -m "squash multi" && g push origin main
+pr merged multi
+# onward: its PR merged, then it got another commit, which still needs a person.
+g worktree add -b onward "$tmp/wt-onward" && commit "$tmp/wt-onward" n1 && commit "$tmp/wt-onward" n2
+g -C "$tmp/wt-onward" push -u origin onward && g merge --squash onward && g commit -m "squash onward" && g push origin main
+pr merged onward && commit "$tmp/wt-onward" n3 && g -C "$tmp/wt-onward" push
+
+# Without a working gh, tidy falls back to the local checks and keeps the multi-commit squash.
+mkdir -p "$tmp/noauth" "$tmp/nogh"
+printf '#!/usr/bin/env bash\necho "gh auth login" >&2; exit 4\n' >"$tmp/noauth/gh" && chmod +x "$tmp/noauth/gh"
+for tool in bash git dirname date grep sed; do ln -s "$(command -v "$tool")" "$tmp/nogh/$tool"; done
+out=$(cd "$tmp/repo" && PATH=$tmp/noauth:$PATH "$tidy" 2>&1); rc=$?
+check "gh unauthenticated: tidy exits 0" "$rc"
+check "gh unauthenticated: multi-commit squash kept" "$([[ -d $tmp/wt-multi ]] && grep -q "keep $tmp/wt-multi: multi not merged" <<<"$out"; echo $?)"
+out=$(cd "$tmp/repo" && PATH=$tmp/nogh "$tidy" 2>&1); rc=$?
+check "gh missing: tidy exits 0" "$rc"
+check "gh missing: multi-commit squash kept" "$([[ -d $tmp/wt-multi ]] && grep -q "keep $tmp/wt-multi: multi not merged" <<<"$out"; echo $?)"
+check "gh missing: no command-not-found noise" "$(! grep -q 'not found' <<<"$out"; echo $?)"
+
+out=$(cd "$tmp/repo" && "$tidy" 2>&1)
+check "multi-commit squash removed once its PR merged at this head" "$([[ ! -d $tmp/wt-multi ]] && ! git -C "$tmp/repo" rev-parse -q --verify multi >/dev/null; echo $?)"
+check "commits after the merged PR head kept" "$([[ -d $tmp/wt-onward ]] && grep -q "keep $tmp/wt-onward: onward not merged" <<<"$out"; echo $?)"
 
 # origin/HEAD left pointing at a deleted branch (the old default): fall back to origin/main.
 g worktree add -b late "$tmp/wt-late" && commit "$tmp/wt-late" late && g -C "$tmp/wt-late" push -u origin late
