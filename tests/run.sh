@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Entry point for every test in this repo. Six suites, in order:
-#   bootstrap  the *_test.sh and *_test.py files here: bootstrap.sh, lib/ and the shared config,
-#              against throwaway homes. No terminal emulator involved; they only need bash, git,
-#              python3, jq and uv, so they run the same from any shell or terminal.
+#   bootstrap  one pytest run over pyproject's testpaths, then the *_test.sh files here: bootstrap.sh,
+#              lib/, harness/ and the shared config, against throwaway homes. No terminal emulator
+#              involved; they need bash, git, python3, jq and uv (skipped as missing without uv).
 #   iterm2     iterm2/tests: Dynamic Profile, daemon against a fake API, notify dual-mode, installer.
 #   warp       warp/tests: the settings/keybindings merge, the installer and notify.sh's Warp
 #              branch, against a throwaway home. Needs no Warp app.
@@ -59,18 +59,20 @@ report() { # report <suite> pass|fail|skip [reason]
 
 run_bootstrap() {
   local out
-  echo "== notes store check"
-  python3 -B -I "$here/notes_store_test.py" || status=1
+  # Half this suite is pytest; running only the shell half would pass by not running.
+  if ! command -v uv >/dev/null; then
+    report bootstrap skip "missing: uv (Brewfile)"
+    return
+  fi
+  echo "== Python tests (pytest, pyproject testpaths)"
+  # run_wezterm runs the bindings check: it reads the installed WezTerm app.
+  if out=$(cd "$repo" && uv run -q -- python -B -m pytest -q -n auto --ignore=tests/terminal_bindings_test.py 2>&1)
+  then echo "$out" | tail -1
+  else status=1; echo "$out" | tail -25
+  fi
+  echo "== dt manifest lint"
   # DT_REPO unset: lint this repo, not a fixture.
   env -u DT_REPO -u DT_MANIFEST python3 -B "$repo/tools/dt.py" lint || status=1
-
-  echo "== git config and sandbox twins (pytest)"
-  # One xdist run for every ported file; a new pytest file goes on this line.
-  out=$(cd "$repo" && uv run -q pytest -q -n auto tests/git_test.py tests/layers_test.py tests/fix_links_test.py tests/agents_test.py tests/sandbox_test.py tests/dt_test.py 2>&1) || status=1
-  echo "$out" | tail -3
-  echo "== side panes"
-  python3 -B -I "$here/side_diff_test.py" || status=1
-  python3 -B -I "$here/side_pane_test.py" || status=1
   suite "git tidy" "$here/tidy_test.sh"
   suite "main guard" "$here/main_guard_test.sh"
   suite "commit-msg guard" "$here/commit_msg_guard_test.sh"
@@ -80,21 +82,8 @@ run_bootstrap() {
   suite "brew drift audit" "$here/brew_drift_test.sh"
   suite "MCP starter config" "$here/mcp_master_test.sh"
   suite "status" "$here/status_test.sh"
-  suite "test runner" "$here/runner_test.sh"
   suite "live runner" "$here/live_test.sh"
   suite "vscode defaults" "$here/vscode_test.sh"
-  echo "== agent harness config owners"
-  python3 -B -I "$repo/harness/tests/test_harness.py" 2>&1 | tail -3
-  [[ ${PIPESTATUS[0]} -eq 0 ]] || status=1
-  echo "== project runtimes"
-  python3 -B -I "$here/runtime_test.py" || status=1
-  python3 -B -I "$here/example_tool_test.py" || status=1
-  echo "== one colour palette"
-  python3 -B -I "$here/palette_test.py" || status=1
-  echo "== cross-platform line endings"
-  python3 -B -I "$here/line_endings_test.py" || status=1
-  echo "== portable terminal evidence checks (no desktop)"
-  python3 -B -m unittest discover -s "$here/terminal/unit" || status=1
 }
 
 run_iterm2() {

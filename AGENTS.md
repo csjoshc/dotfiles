@@ -99,8 +99,8 @@ Static analysis: `pre-commit run -a` (gitleaks, ruff, mypy, shellcheck); hooks b
 Every suite ends `pass`, `fail` or `skip <suite>: <reason>`; `--strict` turns a missing-prerequisite skip into a failure, so CI runs it that way.
 `tests/live.sh` runs the installed-agent tests (`wsl/tests/*_live.py`) one module at a time, skipping a module when a tool it names is not on PATH; it is the only runner that executes them.
 The WSL suite is Linux only (`wsl/tests/run.sh`, also CI); the skills suite runs in CI too; `windows/tests` needs PowerShell and runs on Windows by hand.
-Pytest and xdist come from the `dev` group in `pyproject.toml`: `uv run pytest <file>`, `-n auto` for parallel, `--lf` to rerun failures.
-New bootstrap tests are pytest files on the `sandbox` fixture in `tests/conftest.py`, listed on the pytest line in `run_bootstrap`, not new `*_test.sh`.
+Pytest and xdist come from the `dev` group in `pyproject.toml` and run on the system `python3`: `uv run pytest` runs the testpaths there (`tests/`, `harness/tests/`), `-n auto` for parallel, `--lf` to rerun failures.
+New bootstrap tests are `tests/*_test.py` files on the `sandbox` fixture in `tests/conftest.py`, not new `*_test.sh`; `run_bootstrap` collects them with no edit.
 Terminal-agnostic tests go in `tests/`, never under a terminal's folder.
 Runtime integration tests need mise and zsh; they use local synthetic Node installs, not downloads.
 From WezTerm, use `env -u WEZTERM_PANE tests/run.sh`; the iTerm2 notification tests inherit that variable.

@@ -4,9 +4,12 @@ Ports fixture_init and fixture_copy_repo from tests/lib/fixture.sh; delete that 
 *_test.sh that sources it.
 """
 
+import contextlib
 import os
 import shutil
+import signal
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -17,6 +20,22 @@ TIMEOUT = 300
 # sync.py clones the pinned upstream skills into <repo>/skills/.vendor. A copy that lists none keeps
 # every run offline and out of the checkout, where parallel workers raced on the clone's rename.
 NO_SKILL_SOURCES = {"skills/sync/skill-sources.json": "[]\n"}
+# Each points git, its config or Python outside the throwaway HOME. An exported GIT_CONFIG_GLOBAL
+# sent the tests' `git config --global` writes into the caller's real config.
+CALLER_OVERRIDES = ("GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE",
+                    "XDG_CONFIG_HOME", "VIRTUAL_ENV")
+
+
+@pytest.fixture(autouse=True, scope="session")
+def caller_env_scrubbed():
+    """Every test and subprocess sees what the shell tests saw: no caller overrides, no test venv on PATH."""
+    with pytest.MonkeyPatch.context() as patch:
+        for name in CALLER_OVERRIDES:
+            patch.delenv(name, raising=False)
+        if sys.prefix != sys.base_prefix:
+            venv_bin = str(Path(sys.prefix) / "bin")
+            patch.setenv("PATH", os.pathsep.join(p for p in os.environ["PATH"].split(os.pathsep) if p != venv_bin))
+        yield
 
 
 class Sandbox:
@@ -109,13 +128,24 @@ class Sandbox:
 
     def result(self, home: Path, *args: str, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
         """Runs bootstrap.sh as `home`'s user; stdout holds stdout and stderr interleaved."""
-        return subprocess.run(
-            [str(self.repo / "bootstrap.sh"), *args],
+        cmd = [str(self.repo / "bootstrap.sh"), *args]
+        with subprocess.Popen(
+            cmd,
             # No installed apps: the iTerm2 and Warp checks would otherwise judge this machine.
             env={**os.environ, "HOME": str(home), "PATH": f"{self.bin}{os.pathsep}{os.environ['PATH']}",
                  "BOOTSTRAP_APPS_DIR": str(self.apps), **(env or {})},
-            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=TIMEOUT, check=False,
-        )
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+            # Its own process group, so a timeout also stops what bootstrap.sh started.
+            start_new_session=True,
+        ) as proc:
+            try:
+                out = proc.communicate(timeout=TIMEOUT)[0]
+            except subprocess.TimeoutExpired:
+                # Everything in the group may have exited just as the timeout hit.
+                with contextlib.suppress(ProcessLookupError):
+                    os.killpg(proc.pid, signal.SIGKILL)
+                raise
+        return subprocess.CompletedProcess(cmd, proc.returncode, out)
 
     def run(self, home: Path, *args: str, env: dict[str, str] | None = None) -> str:
         """Runs bootstrap.sh as `home`'s user and returns stdout and stderr interleaved."""
