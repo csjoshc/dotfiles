@@ -7,7 +7,8 @@
 - [x] Do I need a "rollout" skill that combines PR create, review, fix, cleanup, and invoking merge (copy command for human merge currently)?
   No: `/todo through merge-ready` routes and stages the merge command; a second orchestrator would duplicate `pr-create`, `pr-review` and `pr-fix`.
 - [ ] Linting - a CLI tool, agent, or both?
-- [ ] Should `pr-review` be "adversarial subagent" explicitly noted in its own skill?
+- [x] Should `pr-review` be "adversarial subagent" explicitly noted in its own skill?
+  Yes: named in its `description` and opening paragraph; the mechanism (independent re-check on a different model) already existed in step 6 and `reviews/RUNBOOK.md`.
 - [x] Very minimalist template for PR description.
   Don't have a description longer than the code change!
 
