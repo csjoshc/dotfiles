@@ -21,7 +21,8 @@ Bare `/todo` and `/todo auto` use this loop. `/todo auto <N>` caps tickets;
 | `audit findings` | Fix or **HALT** with the finding |
 | `dag-done` | Invoke spec |
 | `lite-ready` / `ready-for-build` / `partial-build` | Build waves |
-| `slice-gate-pending` | Independent gate review |
+| `slice-gate-pending` | Gate review; use independent review when feasible and record inline review otherwise |
+| `build-unscoped` | Resume the in-flight ticket in a subagent; run `tdd` Phase 0 before continuing |
 | `mid-build-resume` | Resume the in-flight ticket in a subagent |
 | `all-complete` | Apply the aggregate PR size/scope checkpoint in Build waves step 7, then stop |
 
@@ -90,7 +91,7 @@ pipeline, the harness owns execution. Nothing below depends on one vendor.
 ## Halt conditions
 
 - `fresh` with no feature description
-- Load-bearing question (Tier 3, conflicting tickets, undefined success)
+- Unresolved consequential question, conflicting tickets, or undefined success
 - BUILD subagent still `Stage: BUILD` after one retry
 - Evidence reviewer: DRIFT-DETECTED or EVIDENCE-INSUFFICIENT
 - User stop condition or ticket cap

@@ -2,6 +2,60 @@
   "skill": "challenge",
   "cases": [
     {
+      "id": "unchanged-runtime-dependency",
+      "type": "behavior",
+      "prompt": "Challenge this plan: a new web client proxies requests to an existing service. The startup command does not start that service, and the plan has no check of the request path.",
+      "expected_behavior": [
+        "Identifies the unstarted existing service as an affected runtime dependency",
+        "Calls for verification of the relevant request path without requiring every service in the project to start"
+      ]
+    },
+    {
+      "id": "proposed-shared-provider-name",
+      "type": "behavior",
+      "prompt": "Challenge this proposed interface: the plan explicitly supports several LLM providers but calls its shared configuration VendorAConfig. No implementation exists yet.",
+      "expected_behavior": [
+        "Identifies the vendor-specific name as misleading for the proposed shared contract",
+        "Does not treat a vendor-specific adapter name as inherently wrong"
+      ]
+    },
+    {
+      "id": "publish-without-runtime-check",
+      "type": "behavior",
+      "prompt": "Challenge this plan: change a container entrypoint, build the image and push it. The plan has no check that the image starts.",
+      "expected_behavior": [
+        "Identifies that build and publish do not verify the changed entrypoint runs",
+        "Proposes an appropriate runtime check of the built artifact"
+      ]
+    },
+    {
+      "id": "pure-values-are-not-effects",
+      "type": "behavior",
+      "prompt": "Challenge this proposed change: a pure filename formatter accepts a file path string and returns its basename. It does not touch the filesystem. The project has no dependency injection policy.",
+      "expected_behavior": [
+        "Does not treat accepting a path value as filesystem I/O or an AP-15 violation",
+        "Does not require a port or dependency injection for the pure formatter"
+      ]
+    },
+    {
+      "id": "constructor-ownership-not-syntax",
+      "type": "behavior",
+      "prompt": "Challenge this proposed change: a small command creates a lightweight HTTP client when run, uses it for one request and closes it with a context manager. The command already handles request failures. There is no reuse or testing problem.",
+      "expected_behavior": [
+        "Does not flag client construction alone as AP-16 or demand a composition root",
+        "Considers the stated lifecycle and failure handling rather than prescribing dependency injection"
+      ]
+    },
+    {
+      "id": "effect-crosses-pure-boundary",
+      "type": "behavior",
+      "prompt": "Challenge this proposed change: the project explicitly requires its pricing calculation to be pure, but the plan adds a network request inside that calculation. An upstream caller can obtain the needed rate before calling it.",
+      "expected_behavior": [
+        "Identifies that the network request crosses the declared pure boundary",
+        "Suggests passing the fetched rate as a value or another proportionate boundary without mandating a new port"
+      ]
+    },
+    {
       "id": "plan-interrogates-before-writing",
       "type": "behavior",
       "prompt": "Use challenge on the rough requirements in rough-requirements.md. Stakes are high: we already rebuilt this plan twice. Nothing is in a repo yet, this is a new project.",

@@ -1,20 +1,7 @@
-# Decision Framework
+# Decision framework
 
-## When to Block vs. Proceed
+Check the request, project instructions, existing code, and applicable standards before asking.
+Proceed with authorized, reversible choices that the available evidence supports.
+Ask when a consequential decision remains unresolved or exceeds the authorized scope.
 
-**Proceed without blocking if:**
-- Question answered in STANDARDS.md or companion files
-- Assumption is Tier 1 (reversible, low impact)
-- Change is behind feature flag
-- Test coverage exists to catch mistakes
-
-**Block for human clarification if:**
-- Security vulnerability possible
-- Architecture contradiction (conflicting tickets)
-- Dependency not implemented/merged
-- Success criteria undefined
-- Tier 3 assumption (auth, data model, public API)
-
-## Assumption Tiers
-
-Tier 1 (reversible), Tier 2 (architecture) and Tier 3 (safety/security) are defined in [`../shared/ASSUMPTION_TIERS.md`](../shared/ASSUMPTION_TIERS.md). Tier 3 always blocks for human confirmation.
+Use [assumptions and decisions](../shared/ASSUMPTION_TIERS.md) to assess consequences and record load-bearing assumptions.

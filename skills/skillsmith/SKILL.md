@@ -108,7 +108,7 @@ Re-run the audit on every amended skill, including amendments to an existing one
 Done when:
 
 1. The audit shows no new `FAIL`, and SKILL.md stays under 500 lines; overflow moves to a companion behind a one-line pointer.
-2. New rule codes (`AP-NN`, `DC-NN`, `Pattern N`) are counted in `~/dotfiles/skills/shared/SKILL_NOISE_TERMS.md`.
+2. New rule codes (`AP-NN`, `DC-NN`) are counted in `~/dotfiles/skills/shared/SKILL_NOISE_TERMS.md`.
 3. New prose has passed stop-slop.
 4. If a file under `~/dotfiles/skills/shared/` changed, every skill that points at it (`grep -rl '<shared-file>' ~/dotfiles/skills`) still matches its own scope.
 5. The report lists scope audited, rules enforced, files changed, and remaining risk or deferred warnings.

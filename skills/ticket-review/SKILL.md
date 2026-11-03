@@ -12,7 +12,7 @@ Use it when the user asks for a pre-build audit of `.agent-local/tickets/`.
 ## Quick Start
 
 1. Read each ticket against [`~/dotfiles/skills/shared/TICKET_CONTRACT.md`](../shared/TICKET_CONTRACT.md).
-2. Review design, risk and load-bearing questions against [PATTERNS.md](PATTERNS.md).
+2. Review applicable risks against the [shared anti-patterns](../shared/ANTI_PATTERNS.md).
 3. Auto-resolve only when standards already answer the question.
 4. Return `PASS` or `BLOCKED` per ticket, with evidence for every finding.
 
@@ -29,26 +29,27 @@ These need a reader, not a script:
 A `BLOCKER` makes the ticket `FAIL`. A `WARN` is recorded but does not block.
 Do not change ticket files or stages; route failures to spec.
 
-## 18-Pattern Audit
+## Risk audit
 
-[PATTERNS.md](PATTERNS.md) is the judgement checklist. Walk every pattern that applies to the ticket's surface, but report only findings (`BLOCKER` or `WARN`) with evidence and the remediation; a pattern with nothing to say gets no line.
+Use the shared catalog for applicable risks; report only findings (`BLOCKER` or `WARN`) with evidence and remediation.
+Use the catalog's AP IDs when naming findings.
 
-- Patterns 1-10: foundational hygiene (scope, dependencies, architecture, success criteria, tests).
-- Patterns 11-14: container-image and Kubernetes failure modes that only surface in a real pod. Always check them for tickets touching a `Dockerfile`, a `helm/` chart or a `securityContext` block.
-- Pattern 15: source-prose hygiene (naming, identifiers, leaked planning labels).
-- Pattern 16: AC shell commands must be runnable in the target environment.
-- Pattern 17: operator entry-point smoke gate (AP-26 gatekeeper).
-- Pattern 18: subagent claims need adversarial evidence review (delegates to `shared/EVIDENCE_REVIEWER.md`).
+- Check relevant scope, trust boundaries, dependencies, success criteria, and evidence.
+- For runtime changes, check the affected artifact and operator entry point.
+- For a `/todo` build wave, use the [evidence reviewer](../shared/EVIDENCE_REVIEWER.md).
 
-**More than 5 tickets:** subagents are suggested (see `~/dotfiles/skills/shared/SUBAGENTS.md`); otherwise audit tickets in batches inline. When delegating, brief each with the ticket path, the relevant PATTERNS.md subset and the PRD/brownfield context, returning findings only. Any BLOCKER is reported to the user; `/todo` does not wait on this skill. Brief contract and the pattern-relevance table by ticket surface: [reference/scaled-audit.md](reference/scaled-audit.md).
+**More than 5 tickets:** subagents are suggested (see `~/dotfiles/skills/shared/SUBAGENTS.md`); otherwise audit in batches inline. When delegating, provide the ticket, relevant catalog entries, and project context. Any BLOCKER is reported to the user; `/todo` does not wait on this skill. See [reference/scaled-audit.md](reference/scaled-audit.md).
 
 ## E2E Validation Gap
 
-Passing unit tests do not prove a ticket survives the real pipeline. If the ticket has no E2E test that runs it through the full pipeline against real artifacts, **WARN**. A first-time pipeline ticket must declare `<!-- SMOKE TEST: validates E2E pipeline -->`, stay minimal (10-20 lines) and test against the real system, not stubs. Detection, bug classification and the MRA strategy: [reference/e2e-validation-gap.md](reference/e2e-validation-gap.md).
+Check whether the proposed evidence covers the integration risks introduced by the ticket.
+When runtime or pipeline behavior is material, require a check at that boundary or report the gap.
+See [reference/e2e-validation-gap.md](reference/e2e-validation-gap.md).
 
 ## Auto-Resolution Policy
 
-Auto-resolve only when the answer is already explicit in standards: read the matching topic file under `~/dotfiles/skills/standards/` (via the `~/dotfiles/skills/STANDARDS.md` index) and the project's local `./STANDARDS.md`. If standards are ambiguous or missing, mark `BLOCKER`.
+Resolve questions from the ticket, project instructions, code, and applicable standards.
+Mark a blocker when a consequential unresolved decision prevents safe implementation; do not block on a missing generic standard alone.
 
 ## Output Contract
 
@@ -59,8 +60,8 @@ PASS T-1
 FAIL T-2: <reasons, semicolon separated>
 
 ## T-2
-- BLOCKER Pattern 3: <finding> (<file:line or section>). Fix: <remediation>.
-- WARN Pattern 10: <finding>. Fix: <remediation>.
+- BLOCKER AP-28: <finding> (<file:line or section>). Fix: <remediation>.
+- WARN AP-30: <finding>. Fix: <remediation>.
 ```
 
 Write `.agent-local/plan/critic-report.md` only if the user asks to persist the audit.
@@ -71,7 +72,7 @@ Canonical assumption tiers: [`~/dotfiles/skills/shared/ASSUMPTION_TIERS.md`](../
 
 Escalate immediately when:
 
-- Tier 3 safety/security concerns are present
+- A consequential safety or security decision is unresolved
 - Architecture decisions conflict and no authority is declared
 - Required evidence cannot be established from ticket + standards
 
@@ -86,7 +87,7 @@ Escalate immediately when:
 
 Read only when the situation matches:
 
-- [PATTERNS.md](PATTERNS.md): the judgement checklist, detection signals and remediation (read for every audit)
+- [shared anti-patterns](../shared/ANTI_PATTERNS.md): risk signals and probes (read for every audit)
 - [`~/dotfiles/skills/shared/TICKET_CONTRACT.md`](../shared/TICKET_CONTRACT.md): the ticket format
 - [reference/scaled-audit.md](reference/scaled-audit.md): auditing more than 5 tickets; which patterns apply to which ticket surface
 - [reference/e2e-validation-gap.md](reference/e2e-validation-gap.md): the ticket has no E2E validation strategy

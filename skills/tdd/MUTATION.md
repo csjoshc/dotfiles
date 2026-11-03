@@ -26,12 +26,8 @@ A killed mutant does not establish an independent basis for the expected result.
 
 ## When to invoke
 
-- **Auto-fire** after the `tdd` green step for any TOQ entry with
-  `mutation_candidate: true` (set in `.agent-local/tickets/tdd/toq-<ticket-id>.yaml` when
-  tier is T1 AND score > 60 — see `./SCOPING.md`). This is the
-  default path; no opt-in required.
-- After `tdd` green step for any other entry, **optional** — invoke on demand
-  when test quality is in question
+- After the `tdd` green step when test sensitivity needs evidence, including
+  TOQ entries marked `mutation_candidate: true` (see `./SCOPING.md`).
 - During `pr-review` Test Analyzer agent
 - During `pr-fix` after any fix to code that claims test coverage
 

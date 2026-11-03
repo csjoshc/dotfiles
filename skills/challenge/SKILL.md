@@ -20,7 +20,7 @@ Answer against the proposed change, each in at most 3 sentences:
 3. How can it **fail in production**?
 4. What **signal** says keep, roll back or revise?
 
-Name a hit anti-pattern inline (`references/anti-patterns.md`).
+Name a hit anti-pattern inline ([shared catalog](../shared/ANTI_PATTERNS.md)).
 End with `→ spec`, `→ tdd` or `→ plan`.
 No PRD, no ticket list.
 
@@ -47,9 +47,9 @@ Requirements come before components, but do not stall design talk the user opens
 - Reject vagueness ("flexible", "might need"): make them decide, or defer with the cost named.
 - A requirement is real only as Given/When/Then at a named seam. No seam, no requirement.
 - For every new component, abstraction or protocol: why not a function in the existing module, or something already available?
-- Brownfield: list behavior that must not break; the first task stub is a regression gate that proves it.
-- Tag assumptions per `../shared/ASSUMPTION_TIERS.md`; ask before adopting one with blast radius.
-- Name an anti-pattern (`references/anti-patterns.md`) only when you hit one.
+- Brownfield: name behavior that must not break and the evidence needed to preserve it.
+- Assess consequential assumptions using `../shared/ASSUMPTION_TIERS.md`; reuse prior decisions and ask only when a load-bearing choice remains unresolved.
+- Name an anti-pattern from the [shared catalog](../shared/ANTI_PATTERNS.md) only when you hit one.
 - Be relentless, not hostile. Fatigue is not a reason to ship speculative architecture.
   If the user wants to stop with items open, push back once with the list and the risk, then comply: record each as `Deferred (user override)` with a named validation task.
 
@@ -58,8 +58,9 @@ Requirements come before components, but do not stall design talk the user opens
 When the open list is empty or deferred, write the drafts straight to disk:
 
 - `.agent-local/plan/PRD.md` using the concise template in `../shared/PRD_TEMPLATES.md#prd-template-concise`. Drop sections that have nothing to say.
-- `.agent-local/plan/task-sequence.md`: ordered stubs, each with YAML frontmatter (id, depends-on, gate), one paragraph of scope and 2-3 invariant ACs. `spec` expands them; do not write ticket bodies.
-  Every vertical slice ends in an integration gate that runs on real code, not mocks (`../shared/TICKET_CONTRACT.md`).
+- `.agent-local/plan/task-sequence.md`: ordered stubs with scope, dependencies, and the criteria each slice needs.
+  `spec` expands them into tickets; do not write ticket bodies.
+  Add an integration gate when separate evidence is needed; follow `../shared/TICKET_CONTRACT.md`.
 
 ### 4. Panel
 
@@ -109,6 +110,6 @@ That beats a speculative plan that gets rebuilt.
 ## Files
 
 - `references/lenses.md`: panel lenses, prompt, synthesis rules.
-- `references/anti-patterns.md` and `rubric.yaml`: the AP catalog and its machine-readable form.
+- `../shared/ANTI_PATTERNS.md`: shared planning and ticket-review risks.
 - `references/artifact-ingestion.md`, `references/domain-model.md`: load when material is provided or domain terms and ADRs come up.
 - `references/coverage-auditor.md`: large plans only.

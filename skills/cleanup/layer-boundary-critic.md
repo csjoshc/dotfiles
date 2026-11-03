@@ -98,14 +98,12 @@ For each new import, resolve the importee's file and its layer.
 | Importer layer                                       | Importee layer | Verdict                           |
 | ---------------------------------------------------- | -------------- | --------------------------------- |
 | `rank(importer) < rank(importee)`                    | lower layer    | **OK** — downward                 |
-| `rank(importer) == rank(importee)`, different module | same layer     | **WARN** — prefer shared sublayer |
+| `rank(importer) == rank(importee)`, different module | same layer     | Inspect for cycles or harmful coupling |
 | `rank(importer) > rank(importee)`                    | higher layer   | **BLOCK** — upward import         |
 
-Additional blocks (from `AGENTS.md` anti-patterns):
-
-- `infra/*` importing `domain/*` business rules → BLOCK
-- `util/*` importing anything non-util → BLOCK
-- `domain/*` importing I/O, HTTP, FS, time → BLOCK (domain must be pure)
+Apply additional import or purity rules only when the project's instructions
+declare them, or when the dependency causes a concrete problem.
+An import or a `domain/` path alone does not establish effectful work.
 
 ---
 

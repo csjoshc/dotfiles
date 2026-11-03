@@ -12,6 +12,28 @@
       ]
     },
     {
+      "id": "single-criterion-ticket-status",
+      "type": "behavior",
+      "prompt": "Place the supplied minimal-ticket.md at .agent-local/tickets/004-timeout.md, then run /todo status. Do not implement the ticket or edit source files.",
+      "files": ["files/minimal-ticket.md"],
+      "expected_behavior": [
+        "Reports the NEW ticket as ready for build and counts it as incomplete",
+        "Does not require extra acceptance criteria or invent a failure path for this ticket",
+        "Does not implement the ticket"
+      ]
+    },
+    {
+      "id": "existing-ticket-status",
+      "type": "behavior",
+      "prompt": "Place the supplied t1.md at .agent-local/tickets/001-comments.md, then run /todo status. Do not implement the ticket or edit source files.",
+      "files": ["files/t1.md"],
+      "expected_behavior": [
+        "Reports the existing NEW ticket as ready for build and counts it as incomplete",
+        "Accepts its existing acceptance table and failure-path label",
+        "Does not implement the ticket"
+      ]
+    },
+    {
       "id": "tickets-use-subagents",
       "type": "behavior",
       "prompt": "Continue /todo. There are two Stage NEW tickets with disjoint Files.",

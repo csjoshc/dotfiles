@@ -71,9 +71,11 @@ An abstraction's name or size does not determine its significance.
 
 - **Before editing:** establish the contract above, expected implementation/support files, and planned evidence.
   Use existing ticket fields or a short chat brief, not a separate contract document.
+  When introducing names, apply [naming guidance](../spec/references/artifact-hygiene.md) to source, documentation, and local artifacts.
   Small changes need neither tickets nor a cleanup audit.
   Record pre-existing edits so they are not mistaken for this task's work.
   Check existing package functions and same-role code before adding custom code; change the narrowest correct owner.
+  Apply [one owner per behavior](../standards/modularity.md#core-principles) when multiple entry points perform the same action.
 - **At the first working slice:** compare actual scope with that intent.
   Preserve behavior and local conventions, including decorators, auth, logging, tracing, validation, and error handling, unless the task changes them.
   Pause for an unapproved boundary decision or material scope expansion; an extra declared support file is not itself expansion.
@@ -306,7 +308,7 @@ Detection: `grep -n '\.\w*()\.\w*()\.\w*()' src/`
 | 10  | Redundant comments    | Line-by-line narration                                             | Names + **why** comments only                             |
 | 11  | Semantic naming drift | Names look valid but obscure intent (`processData`, `handleStuff`) | Domain vocabulary review; rename to match actual behavior |
 | 12  | Documentation drift   | Code changed without updating related docs or docstrings           | Grep doc references in diff; flag stale param/return docs |
-| 13  | Eager construction at init | Constructor / module-import builds real infrastructure (`def __init__(self, db=None): self.db = db or PostgresClient()`, module-level DB client, "DI-supported" with a defaulted real-client fallback) | Required constructor params for all infrastructure; composition root assembles and injects; module import has no side effects |
+| 13  | Eager construction at init | Resource creation causes a concrete lifecycle, failure-handling, or testability problem | Give the resource an owner and cleanup path; inject or defer creation when needed |
 | 14  | Mutable domain entity | Mutable `@dataclass` / record; method mutates `self` (e.g., `apply_discount`, `add_item`) without returning; caller aliases the same instance across steps | `frozen=True` + method returns a new instance; or explicit copy before mutation; name mutations so the call site can audit them |
 
 > **#11 and #12** are AI-specific failure modes — LLMs tend to preserve

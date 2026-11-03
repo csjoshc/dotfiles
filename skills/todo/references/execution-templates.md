@@ -41,8 +41,8 @@ You are implementing one ticket. The ticket file is the source of truth.
 If tdd or verify fails: do not flip COMPLETE.
 Leave Stage: BUILD or FAILED, and report the blocker.
 
-Auth, public API, data-model, or security gaps: stop and report the
-question. Do not guess Tier 3.
+Stop and report an unresolved consequential decision that exceeds the
+ticket's authorization; reuse approved decisions and project rules.
 ```
 
 ## build-ticket-resume
@@ -73,12 +73,12 @@ The gate ticket is NEW.
 **Slice tickets:** <absolute paths>
 **PRD parity / demo policy:** .agent-local/plan/PRD.md (if present)
 
-1. Collect the gate's proof artifact to the path the ticket names.
+1. Collect the evidence named by the gate, including any required artifacts.
 2. Independent review (subagent or fresh session; inline only if needed,
    mark run: inline):
-   - Every gate AC has named evidence in the artifact.
-   - The artifact hits real services, not mocks.
-   - Failure paths have visible assertions.
+   - Every gate AC has named evidence, including any required artifact.
+   - The checks exercise real services or inputs when the gate requires them.
+   - Relevant failure paths have observable assertions.
 3. PASS → Stage COMPLETE. FAIL → leave NEW, name the missing evidence.
    Do not start the next slice on FAIL.
 ```

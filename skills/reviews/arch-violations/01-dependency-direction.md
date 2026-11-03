@@ -95,32 +95,19 @@ domain types) or `category: Layer` / severity `HIGH` / `rule_code: ARCH-DEP-LEAK
 
 ### I/O primitive used inside a pure or domain module
 
-**Shape (language-agnostic):** A module that the project's layer cake
-designates as pure (domain, use-case, business-logic) invokes an I/O
-primitive directly — `open()` on the filesystem, a socket or HTTP call,
-`subprocess`, stdin/stdout, a clock, a random source without injection.
-The module may have no imports from a higher layer at all; the
-violation is the *use* of an environmental primitive, not the import
-edge. Imports like `import requests` or `from pathlib import Path`
-inside `domain/` are structurally enough to trigger this smell even
-when no upward layer import exists.
+**Shape:** Effectful work crosses a boundary the project explicitly
+requires to be pure, or creates a concrete testability or lifecycle problem.
+A module named `domain` is not proof that the project requires purity.
+An import, path, or URL used as a value is not an effect.
 
-**Decidable at:** `both` — /challenge Phase 2 should set "no I/O in
-domain; environmental dependencies go through ports" as a policy.
-pr-review/cleanup catches the primitives on the diff. Distinct from
-`ARCH-DEP-UP` because no upward import is required — reaching for
-`open()` or `requests.get()` inside a pure module is the violation.
+**Decidable at:** `both` - compare the actual effect with the project's
+declared boundary or demonstrate its practical consequence.
 
-**Why it compounds:** Every test of the pure layer now requires a
-working filesystem, network, clock, or subprocess runner. Unit tests
-either go slow and flaky or grow elaborate mock structures of the I/O
-primitive (which — per the mock-as-X-ray heuristic — indict the
-coupling). The pure layer loses its portability property: it cannot
-run in a different environment (different storage backend, async
-runtime, WASM target) without re-creating its I/O assumptions.
-Domain logic becomes structurally inseparable from its I/O choices.
+**Why it matters:** Uncontrolled effects can make a pure calculation
+non-deterministic or couple a policy to external availability.
+Separate effects, pass in values, or introduce a port only when needed.
 
-**Category mapping:** `category: Layer` / severity `HIGH` / `rule_code: ARCH-DEP-IO-IN-PURE`
+**Category mapping:** `Layer` for a declared boundary violation, otherwise `Standards` / severity based on impact / `rule_code: ARCH-DEP-IO-IN-PURE`
 
 ---
 
@@ -132,7 +119,7 @@ Domain logic becomes structurally inseparable from its I/O choices.
 | Sideways without sublayer | `madge --image deps.svg` showing bidirectional edge, OR a grep for both sides importing each other |
 | Import cycle | `madge --circular .` / `npx madge --circular` / `pycycle` output listing the cycle members |
 | Leaking implementation type | Public signature line + a grep of callers showing them importing the leaked type, OR the linked plan's ARCHITECTURE-DECISIONS block stating domain-type requirement |
-| I/O primitive in pure module | `rg -nE "\bopen\(\|requests\.\|httpx\.\|socket\.\|subprocess\.\|time\.time\(\)\|datetime\.now\(\)\|random\." <pure-dir>/` — every hit in the pure-layer directory is a candidate. Cross-reference with the project's declared layer map. |
+| I/O primitive in pure module | Find the effectful call and the declared pure boundary, or show the concrete failure it causes. Imports and value-only operations are not proof. |
 
 Prose alone never satisfies proof. A reviewer should be able to re-run
 the command and see the same result.
@@ -196,15 +183,10 @@ the command and see the same result.
     $ rg -n "requests\.|httpx\.|open\(|datetime\.now\(\)|time\.time\(" src/domain/
     src/domain/stats/aggregator.py:34:    response = requests.get(url)
     src/domain/stats/aggregator.py:48:    stamp = datetime.now()
-    Both calls cross the pure-layer boundary. AP-15 at plan time would
-    have required a port; its absence is the design-altitude evidence.
+    Both calls cross this project's explicitly pure boundary.
   suggested_fix: |
-    Introduce `MetricsPort` and `Clock` protocols in src/domain/ports.py;
-    `compute_daily_rollup` takes them as required parameters. Move the
-    `requests.get` call into src/infrastructure/http_metrics.py implementing
-    `MetricsPort`. Fix must delete `import requests` and `from datetime
-    import datetime` from aggregator.py — renaming the function or
-    wrapping the call behind a retry decorator preserves the violation.
+    Fetch the metrics and current time outside the pure calculation and pass
+    their values in. Introduce a port only if the actual boundary needs one.
 ```
 ````
 
@@ -233,7 +215,8 @@ imported inside `src/domain/orders/policy.py` is *not* a violation if
 primitive; only its effectful methods cross the boundary. Confirm with
 `rg -n "\.read_|\.write_|\.exists\(|\.open\(" <file>` — zero hits means
 the import is benign. Similarly, `from datetime import timedelta` is
-pure arithmetic; `datetime.now()` is the violation.
+pure arithmetic; `datetime.now()` is an effect only relevant to a declared
+pure boundary or a demonstrated problem.
 
 ---
 
@@ -245,7 +228,7 @@ pure arithmetic; `datetime.now()` is the violation.
 | Sideways without sublayer | ❌ — emerges from code structure | ✅ | ✅ |
 | Import cycle | ❌ | ✅ | ✅ |
 | Leaking implementation type | partial — sets domain-type policy | ✅ | ✅ |
-| I/O primitive in pure module | partial — sets "no I/O in domain" policy | ✅ | ✅ |
+| I/O primitive in pure module | partial — identifies relevant purity requirements | ✅ | ✅ |
 
 **partial** means /challenge should set the policy but cannot detect
 instances. pr-review/cleanup should emit `category: Architectural Drift`

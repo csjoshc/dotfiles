@@ -89,7 +89,7 @@ Read only when the situation matches:
 - [TEST_CRAFT.md](TEST_CRAFT.md): FIRST, flaky tests, smells, coverage, doubles, integration/e2e, black-box techniques, pyramid
 - [INTERFACE_DESIGN.md](INTERFACE_DESIGN.md): testable surfaces, interaction specs, Deps/Params/Payload, fractal companions
 - [MOCKING.md](MOCKING.md) / [MOCK_CONTRACT.md](MOCK_CONTRACT.md): boundary mocks and canonical doubles; MOCK_CONTRACT is required when the red-step test introduces an external boundary mock
-- [MUTATION.md](MUTATION.md): auto-fires at green for TOQ entries with `mutation_candidate: true` (T1 + score > 60); optional otherwise
+- [MUTATION.md](MUTATION.md): targeted checks when test sensitivity needs evidence
 - [REFACTORING.md](REFACTORING.md): the refactor step after green
 - [CI_CD.md](CI_CD.md): running tests locally or in CI
 - [DRY_RUN.md](DRY_RUN.md): a test or run uses dry-run mode
