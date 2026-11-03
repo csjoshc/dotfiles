@@ -21,8 +21,9 @@ config.default_prog = { here .. "/attach.sh" }
 config.bypass_mouse_reporting_modifiers = "CMD"
 -- Agents raise banners through OSC 777 now (notify.sh), not WezTerm's own Lua.
 config.notification_handling = "SuppressFromFocusedWindow"
--- Explicit backgrounds (the inactive-pane overcast) stay as translucent as the window itself.
-config.text_background_opacity = config.window_background_opacity
+-- Explicit backgrounds stay opaque, so an inactive pane's dark background reads as solid
+-- against the translucent active pane.
+config.text_background_opacity = 1.0
 
 -- Open at the working size and maximize once per window, as session.lua does for the native
 -- setup; later ticks must not maximize again, that fights a drag.

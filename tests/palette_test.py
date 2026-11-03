@@ -39,7 +39,7 @@ ROLES = {
     "windows/terminal.json": ANSI | {"mantle", "overlay0", "overlay1"},
     "wsl/tmux.conf": TAB | {"base", "blue", "crust", "mantle", "overlay1", "surface1", "surface2", "text"},
     "wsl/agent-summary.py": TAB | {"tab.processing"},
-    "wezterm/trial/tmux.conf": {"blue", "crust", "mantle", "overlay1", "surface1", "text"},
+    "wezterm/trial/tmux.conf": {"blue", "crust", "mantle", "overlay0", "surface1", "surface2", "text"},
     "wezterm/trial/bar.py": TAB | {"blue", "crust", "mantle", "overlay0", "subtext0", "surface1"},
     "zsh/starship.toml": {"blue", "mauve", "overlay0", "red", "yellow"},
 }
