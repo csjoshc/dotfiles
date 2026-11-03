@@ -235,9 +235,10 @@ No GitHub ruleset changes or service restarts are part of this migration.
 ### Command guard
 
 cc-safety-net blocks `rm -rf` on dangerous targets, `git reset --hard`, force pushes, `curl | bash` and reads of secret files, in every agent (`BOM.md#agent-status-and-hooks`).
+Native Windows agents get neither this guard nor the merge gate: `wezterm/install.ps1 -AgentHooks` writes only the notify hooks, so run agents inside WSL.
 It is static command analysis, not a sandbox: a shell glob such as `cat ~/.ssh/*`, or a path a script builds at runtime, gets past it.
 A blocked command tells the agent why; when one blocks real work, add a rule to `agents/cc-safety-net/policy.json` or report it upstream.
-Update it deliberately with `npm update -g --prefix ~/.local cc-safety-net`, then run `./bootstrap.sh --status`.
+Update it deliberately with `npm update -g --prefix ~/.local cc-safety-net`, then run `./bootstrap.sh --status` (`./bootstrap-wsl.sh --status` in WSL).
 After a Node or prefix move, `python3 harness/apply.py --check` reports the hooks as DRIFT; rerun bootstrap.
 Codex runs the new hook only after you trust it once in `/hooks`.
 

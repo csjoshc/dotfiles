@@ -34,6 +34,16 @@ class ConfigTests(unittest.TestCase):
             executable.chmod(0o755)
         # OMP is an external CLI; the fake stores config.yml like the real one, so harness runs for real.
         (tools / "omp").symlink_to(ROOT / "harness/tests/fake_omp.py")
+        # cc-safety-net laid out as npm installs it, so guard_install finds it instead of downloading.
+        guard = self.base / "npm/lib/node_modules/cc-safety-net"
+        (guard / "dist/pi").mkdir(parents=True)
+        (guard / "dist/bin").mkdir()
+        (guard / "package.json").write_text('{"name": "cc-safety-net"}')
+        for entry in ("dist/index.js", "dist/pi/index.js"):
+            (guard / entry).write_text("export default () => {};\n")
+        (guard / "dist/bin/cc-safety-net.js").write_text("#!/bin/sh\nexit 0\n")
+        (guard / "dist/bin/cc-safety-net.js").chmod(0o755)
+        (tools / "cc-safety-net").symlink_to(guard / "dist/bin/cc-safety-net.js")
         self.env = dict(os.environ, HOME=str(self.home),
                         PATH=str(tools) + ":" + os.environ["PATH"],
                         GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=str(self.home / ".gitconfig"))
@@ -75,6 +85,16 @@ class ConfigTests(unittest.TestCase):
         claude = json.loads((self.home / ".claude/settings.json").read_text())
         self.assertIn("PreToolUse", claude["hooks"])
         self.assertNotIn("Stop", claude["hooks"])
+
+    def test_status_reports_a_guard_that_does_not_block(self):
+        # The agent hooks fail open when cc-safety-net cannot run, so only status can notice.
+        guard = self.home / ".local/bin/cc-safety-net"
+        guard.parent.mkdir(parents=True)
+        guard.write_text("#!/bin/sh\nexit 127\n")
+        guard.chmod(0o755)
+        self.assertIn("DRIFT    cc-safety-net ", self.run_setup("--status").stdout)
+        guard.write_text("#!/bin/sh\necho '{\"permissionDecision\":\"deny\"}'\n")
+        self.assertNotIn("DRIFT    cc-safety-net ", self.run_setup("--status").stdout)
 
     def test_fresh_home_installs_a_template_that_blocks_agent_trailers(self):
         result = self.run_setup("--no-packages", "--no-sync")
