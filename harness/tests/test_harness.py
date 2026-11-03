@@ -132,6 +132,18 @@ class ClaudeNotifyTests(HarnessCase):
         self.assertEqual(path.read_text(), "{}")
         self.assertEqual(self.backups(path.parent), [])
 
+    def test_dry_run_diff_never_prints_a_value_it_leaves_unchanged(self):
+        # A token beside the hunk was a context line; a file not in indent=2 form printed whole.
+        fake = "sk-fake-dry-run-0000"
+        shapes = {"context": json.dumps({"env": {"FAKE_API_TOKEN": fake}, "hooks": {}}, indent=2),
+                  "compact": json.dumps({"env": {"FAKE_API_TOKEN": fake}, "model": "opus"})}
+        for shape, text in shapes.items():
+            with self.subTest(shape):
+                self.settings(text)
+                dry = self.apply("--dry-run", "claude.notify")
+                self.assertNotIn(fake, dry.stderr)
+                self.assertIn(self.notify("waiting"), dry.stderr)
+
     def test_file_mode_is_preserved(self):
         path = self.settings("{}")
         path.chmod(0o600)

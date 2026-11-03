@@ -172,11 +172,35 @@ def save(path: Path, data: dict[str, Any], before: bytes | None, stamp: str) -> 
             os.unlink(temporary)
 
 
+def strings(value: Any) -> set[str]:
+    if isinstance(value, dict):
+        return set().union(*map(strings, value.values()))
+    if isinstance(value, list):
+        return set().union(*map(strings, value))
+    return {value} if isinstance(value, str) else set()
+
+
+def masked(value: Any, hide: set[str]) -> Any:
+    if isinstance(value, dict):
+        return {k: masked(v, hide) for k, v in value.items()}
+    if isinstance(value, list):
+        return [masked(v, hide) for v in value]
+    return "***" if isinstance(value, str) and value in hide else value
+
+
 def show_diff(path: Path, data: dict[str, Any], before: bytes | None) -> None:
-    """Print what a dry run would write; stderr keeps stdout at one line per part."""
-    old = before.decode("utf-8").splitlines(keepends=True) if before is not None else []
-    new = (json.dumps(data, indent=2) + "\n").splitlines(keepends=True)
-    sys.stderr.writelines(difflib.unified_diff(old, new, f"{path} (current)", f"{path} (after apply)"))
+    """Print what a dry run would write; stderr keeps stdout at one line per part.
+
+    A string on both sides is masked, so only values a part adds or removes print: context lines
+    sit next to user tokens. Both sides are re-rendered, or a hand-formatted file diffs whole.
+    """
+    old = json.loads(before) if before is not None else None
+    hide = strings(old) & strings(data)
+
+    def render(value: Any) -> list[str]:
+        return [] if value is None else (json.dumps(masked(value, hide), indent=2) + "\n").splitlines(keepends=True)
+
+    sys.stderr.writelines(difflib.unified_diff(render(old), render(data), f"{path} (current)", f"{path} (after apply)"))
 
 
 def merge_json(ctx: Context, path: Path, parts: list[tuple[str, Any]]) -> list[Result]:
