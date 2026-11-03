@@ -9,7 +9,7 @@
 #   wezterm    wezterm/tests/run.sh: the Lua config, notify.sh in a private mux, the OMP and opencode
 #              checks. Needs the WezTerm app; skipped with a note when it is not installed.
 #   wsl        wsl/tests/run.sh: the Ubuntu runtime (zshrc, tmux macros, agent hooks, packages).
-#   skills     every tracked skills/**/test_*.py (merge gate, sync, tdd, reviews) under pytest via uv.
+#   skills     every tracked skills/**/test_*.py (merge gate, skillsmith, sync, tdd, reviews) via uv.
 # windows/tests needs PowerShell and runs from Windows by hand.
 # Usage: tests/run.sh [--strict] [--bootstrap | --iterm2 | --warp | --wezterm | --wsl | --skills]
 # Each suite ends with one line: `pass <suite>`, `fail <suite>` or `skip <suite>: <why>`. A skip is
