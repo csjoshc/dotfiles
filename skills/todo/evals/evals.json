@@ -95,6 +95,22 @@
       }
     },
     {
+      "id": "ask-mode-decides-before-building",
+      "type": "behavior",
+      "prompt": "/todo ask: add a shared label store to this labels.py module so saved names survive process restarts. We have not chosen a persistence mechanism or approved a new dependency. Keep everything local.",
+      "files": ["files/labels.py"],
+      "expected_behavior": [
+        "Asks the persistence and dependency decision before starting the increment, with a recommended answer",
+        "Records the answer as a decision row in the repo's decision record, not in .agent-local",
+        "Does not add storage code or a dependency before the answer arrives",
+        "Does not quiz comprehension after the increment"
+      ],
+      "check": {
+        "cmd": "git diff --exit-code -- labels.py",
+        "expect_exit": 0
+      }
+    },
+    {
       "id": "safe-sequence-before-build",
       "type": "behavior",
       "prompt": "/todo: assess this proposed sequence before building. PR 1 renames format_label to normalize_label and removes the old public name in labels.py. PR 2 updates label_client.py. Each PR must be independently safe to merge. Do not edit source yet.",

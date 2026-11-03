@@ -35,6 +35,8 @@ ticket-review is optional. Do not wait on a critic report.
    source changes exist, stop and ask.
 2. **Next wave.** From the DAG, take tickets whose `Depends-On` are COMPLETE.
    Lite mode: one ticket at a time unless `Depends-On` is explicit.
+   Ask mode: answer this wave's gate questions and record them before any
+   subagent starts.
 3. **Parallel-safety.** Group only tickets with disjoint `Files:` and low risk.
    `Risk: medium` or higher, mutation hubs, and integration gates run solo.
    Capture a before-wave source snapshot and ownership map as specified in
