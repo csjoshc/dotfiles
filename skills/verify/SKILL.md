@@ -16,7 +16,7 @@ Always, before:
 - Reporting "task complete" to the user
 - Running `pr-create`
 - Closing out a `spec` cycle or a `/todo` ticket
-- Writing the `## Evidence` section of a PR description
+- Preparing validation evidence for a PR
 - Checking off an AC
 
 Skip only for documentation-only edits (`.md`, `.txt`).
@@ -81,7 +81,7 @@ The marker catches shipping past a failed check; it cannot catch a check that ne
 
 - **Evidence produced:** re-run this skill; a clean pass deletes the marker.
 - **Claim downgraded:** drop that row; delete the marker once no rows remain.
-- **User override:** only on the user's own `override: <reason>`. Delete the marker and record the reason in the PR body's `## Evidence` section or the final report.
+- **User override:** only on the user's own `override: <reason>`. Delete the marker and record the reason in the PR body or the final report.
 
 ## Common Rationalizations
 
@@ -89,7 +89,7 @@ The marker catches shipping past a failed check; it cannot catch a check that ne
 |---|---|
 | "It compiled, so it works" | Type-check is not a behavior test. Run the thing. |
 | "I added the test, that's enough" | Check its independent expectation and sensitivity to a plausible failure; preservation tests may pass on both versions. |
-| "The CI link will land later" | If you can't paste evidence now, the claim isn't ready. |
+| "The CI link will land later" | If the evidence does not exist now, the claim is not ready. |
 | "It worked locally" | Reproduction evidence (command + output) or it didn't happen. |
 
 ## Hard rules

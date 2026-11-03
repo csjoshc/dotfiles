@@ -25,7 +25,7 @@ Checklist:
 - [ ] Run the project's test suite (REQUIRED)
 - [ ] Capture test output (pass/fail summary) (REQUIRED)
 - [ ] Run coverage if available (REQUIRED if applicable)
-- [ ] Format results for PR description (REQUIRED)
+- [ ] Summarize outcomes in the PR body and make detailed results accessible (REQUIRED)
 - [ ] Save logs to file for attachment
 ```
 
@@ -41,9 +41,8 @@ npx vitest --coverage 2>&1 | tail -30 > /tmp/coverage.txt
 # Other platforms
 # Use the project's test runner as documented in AGENTS.md
 
-# IMPORTANT: Save logs to /tmp/ only. Paste contents into the PR body
-# as fenced code blocks. For large logs, use the ephemeral commit pattern
-# from 3A (save to .evidence/, commit, capture SHA, remove, embed URL).
+# Keep detailed logs inline or link a reviewer-accessible PR comment, CI run or artifact.
+# Do not publish private output or leave evidence files at the branch tip.
 ```
 
 **Test output requirements:**

@@ -35,7 +35,7 @@ Checklist:
 - [ ] For form changes: show empty, filled, and error states
 - [ ] For new components: show all visual states
 - [ ] Unlock browser (browser_unlock)
-- [ ] Collect screenshots into PR description as inline images
+- [ ] Include screenshots inline or link reviewer-accessible visual evidence from the PR body
 ```
 
 **Screen recording (preferred for complex flows):**
@@ -51,18 +51,18 @@ Checklist:
 3. Interactive states: empty → filled → error (REQUIRED for forms)
 4. Before/after comparison if refactoring
 
-Upload screenshots to the PR using the **ephemeral commit** pattern:
+Use a reviewer-accessible attachment or artifact for screenshots; link it from the PR body.
+The **ephemeral commit** pattern is an alternative when appropriate:
 
 ```bash
 # The ephemeral commit pattern:
 # 1. Commit evidence files to .evidence/ and push
-# 2. Capture the commit SHA (pinned URL survives forever)
+# 2. Capture the commit SHA (use a SHA-pinned URL)
 # 3. Remove .evidence/ in the next commit and push
 # 4. Use raw.githubusercontent.com/{owner}/{repo}/{SHA}/.evidence/{file} in PR body
 #
-# Why it works: the "add" commit is an ancestor of HEAD, so GitHub never
-# garbage-collects it. The SHA-pinned URL renders images inline permanently,
-# even after the file is deleted from the branch tip.
+# The commit remains in branch history; check that reviewers can access the URL.
+# Repository visibility and history changes can affect access.
 
 # Step 1: Save screenshots to .evidence/ in the repo root
 mkdir -p .evidence
@@ -87,13 +87,8 @@ git push
 # Example:
 #   https://raw.githubusercontent.com/acme/app/a1b2c3d/.evidence/dashboard-dark.png
 
-# Step 6: Embed in PR body
-gh pr edit <PR_NUMBER> --body "$(cat <<'EOF'
-## Evidence
-![Dark mode](https://raw.githubusercontent.com/{owner}/{repo}/${EVIDENCE_SHA}/.evidence/dashboard-dark.png)
-![Light mode](https://raw.githubusercontent.com/{owner}/{repo}/${EVIDENCE_SHA}/.evidence/dashboard-light.png)
-EOF
-)"
+# Step 6: Add the resolved URLs to the existing PR body or linked evidence.
+# Verify reviewer access and preserve the rest of the PR body.
 ```
 
 > **Tip:** Add `.evidence/` to `.gitignore` so evidence files are ignored by default.
@@ -108,11 +103,11 @@ agent-browser --session pr-evidence screenshot "$TMPDIR/<feature>-default.png"
 agent-browser --session pr-evidence set media dark && agent-browser --session pr-evidence screenshot "$TMPDIR/<feature>-dark.png"
 agent-browser --session pr-evidence record start "$TMPDIR/<feature>-flow.webm"   # complex flows
 agent-browser --session pr-evidence close
-# Then use the ephemeral commit pattern above.
+# Then use a reviewer-accessible attachment or artifact.
 ```
 
 **Minimum UI evidence for ANY frontend PR:**
-1. Screenshot or description of the change in default state (REQUIRED)
+1. Screenshot of the change in default state (REQUIRED)
 2. If dark mode exists: both themes shown (REQUIRED if applicable)
 3. If interactive: key interaction states documented (REQUIRED if applicable)
 4. Screen recording for complex flows (RECOMMENDED)

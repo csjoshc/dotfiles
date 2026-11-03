@@ -1,6 +1,6 @@
 ---
 name: pr-create
-description: "Opens a GitHub PR from local changes: branch prep, evidence, and a body with a summary visual, before/after evidence and merge danger. Use when asked to create, open or submit a PR."
+description: "Opens a GitHub PR from local changes: branch prep, a concise body, and accessible validation evidence. Use when asked to create, open or submit a PR."
 ---
 
 # Create PR
@@ -60,7 +60,7 @@ them costs far more in review cycles than it saves now.
 <!-- pattern: evidence-gate -->
 ### Evidence gate (Phase 0 mandatory)
 
-Before opening a PR, paste evidence inline in the `## Evidence` section of the description. No PR ships without:
+Before opening a PR, collect evidence for the applicable checks below. Summarize outcomes and any failures, gaps or overrides in the PR body; include evidence inline or link to accessible detailed evidence. A rollup does not replace the underlying proof.
 
 - [ ] Test output (command + last 20 lines, exit 0)
 - [ ] Screenshot or recording (UI changes only)
@@ -69,7 +69,7 @@ Before opening a PR, paste evidence inline in the `## Evidence` section of the d
 
 A claim of "fixed" without one of the above is a /verify block. Call the Skill tool with `verify`.
 
-**Production-bound PRs** (ship to production directly or behind a flag) also need the pre-launch checklist and a rollback plan under `## Merge Danger`: [PRODUCTION_CHECKLIST.md](PRODUCTION_CHECKLIST.md). Skip for purely internal changes.
+**Production-bound PRs** (ship to production directly or behind a flag) also need the pre-launch checklist and a rollback plan in the PR body: [PRODUCTION_CHECKLIST.md](PRODUCTION_CHECKLIST.md). Skip for purely internal changes.
 
 ## Phase 1: Git Preparation
 
@@ -102,8 +102,7 @@ HEREDOC commit and push commands: [GIT_PREP.md](GIT_PREP.md).
 ## Phase 3: Evidence Collection
 
 > **Evidence files (screenshots, recordings, test logs) must NOT persist in the final
-> branch HEAD.** Use the **ephemeral commit** pattern (in EVIDENCE_UI.md) to embed images in
-> the PR description without polluting the codebase.
+> branch HEAD.** Use a reviewer-accessible attachment or artifact; see EVIDENCE_UI.md.
 
 Determine the change type by analyzing the diff:
 
@@ -115,7 +114,7 @@ Deleted or renamed a package, symbol, route or config? → also 3C
 ```
 
 - **3A UI evidence is MANDATORY for any PR touching components, styles, pages or themes.** Never skip it. Minimum: default-state screenshot (REQUIRED), both themes if dark mode exists, key interaction states if interactive; recording recommended for complex flows. Procedure and the ephemeral commit recipe: [EVIDENCE_UI.md](EVIDENCE_UI.md).
-- **3B backend evidence is MANDATORY for backend code, config, schema or integration changes.** Run the test suite and capture pass/fail counts, failed test names, coverage and error messages. Logs go to `/tmp/` and are pasted into the PR body, never committed. Commands per stack: [EVIDENCE_BACKEND.md](EVIDENCE_BACKEND.md).
+- **3B backend evidence is MANDATORY for backend code, config, schema or integration changes.** Run the test suite and capture pass/fail counts, failed test names, coverage and error messages. Keep detailed logs accessible to reviewers, inline or by link; do not commit them at the branch tip. Commands per stack: [EVIDENCE_BACKEND.md](EVIDENCE_BACKEND.md).
 - **3C cross-reference scrub** when a package, public symbol, endpoint or config file is deleted: grep docs, diagrams, CI filters, manifests for the old name; every hit is removed, updated or escalated, and the PR states `Cross-reference scrub: ran for <NAME>; N hits, all resolved.` Commands: [DOC_XREF_SCRUB.md](DOC_XREF_SCRUB.md).
 
 ## Phase 4: Create PR
@@ -125,28 +124,13 @@ Checklist:
 - [ ] 4.1 Analyze ALL commits on the branch (not just latest)
 - [ ] 4.2 Draft PR title and body
 - [ ] 4.3 Create PR using gh cli
-- [ ] 4.4 If evidence was collected, edit PR body to include it
+- [ ] 4.4 Attach or link any separate evidence and verify reviewer access before marking ready
 - [ ] 4.5 Return the PR URL
 ```
 
-Title: `<type>(<scope>): <summary>`. Body sections:
-- `## Summary`: why and the actual delta; add a small visual when it clarifies changed relationships or sequencing.
-- `## Evidence`: before and after, then the `Test Results` and `Coverage` pastes.
-- `## Merge Danger`: one-way or two-way door, plus blast radius.
-- `## Not Doing` and `## Test Plan`.
-
-Full `gh pr create` template, guidance per section, and how to edit the body after creation: [PR_BODY.md](PR_BODY.md).
-
-<!-- pattern: not-doing-callout -->
-### "Not Doing" callout in PR body
-
-Include a `## Not Doing` section in every non-trivial PR. Lists what was deliberately left out:
-
-- Adjacent refactors that were tempting but out of scope
-- Edge cases handled by upstream/middleware
-- Follow-up tickets created instead of inlined fixes
-
-Reviewers stop asking "why didn't you also..." when they can see what was deferred and why.
+Title: `<type>(<scope>): <summary>`.
+Use the compact body and evidence guidance in [PR_BODY.md](PR_BODY.md).
+Keep production rollback and consequential risks visible in the body.
 
 ## Conditional Paths
 
@@ -177,4 +161,4 @@ Read only when the situation matches:
 - [EVIDENCE_BACKEND.md](EVIDENCE_BACKEND.md): the PR touches backend code
 - [DOC_XREF_SCRUB.md](DOC_XREF_SCRUB.md): the PR deletes or renames a package, symbol, route or config
 - [PRODUCTION_CHECKLIST.md](PRODUCTION_CHECKLIST.md): the PR ships to production
-- [PR_BODY.md](PR_BODY.md): drafting or editing the PR body (Summary, Evidence, Merge Danger)
+- [PR_BODY.md](PR_BODY.md): drafting the PR body and linking detailed evidence
