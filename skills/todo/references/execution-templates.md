@@ -28,9 +28,13 @@ You are implementing one ticket. The ticket file is the source of truth.
    against the ticket ACs. Do not skip Phase 0.
    If the ticket changes frontend UI, invoke `/ui` for visual implementation
    and browser review within ticket scope; keep `/tdd` as owner of AC order.
-4. When ACs are green, run the project's lint + typecheck.
+4. When ACs are green, run the project's lint + typecheck, the ticket's Verify
+   commands, and the suites covering the files you changed. Never run the
+   project's full suite; it runs once per PR, at the integration gate or
+   before `pr-create`.
    Fix issues introduced by this change; report pre-existing failures separately.
-   Run long checks per `~/dotfiles/skills/shared/LONG_RUNNING_CHECKS.md`.
+   Run and wait on each long check per `~/dotfiles/skills/shared/LONG_RUNNING_CHECKS.md`;
+   never end your turn while one runs.
 5. Review the final diff against the contract, then invoke verify.
    Do not claim done until it passes.
 6. Do not commit. Return the concise, updated account of the change and

@@ -21,8 +21,8 @@ increment on its open decisions.
 `/todo <work> through PR`:
 
 - **build (default):** build, then the delivery handoff.
-- **`through PR`:** also run `pr-create` up to its push gate, then stop and
-  ask; push stays your call.
+- **`through PR`:** also run `pr-create` up to its push gate, then push if you
+  allowed it when the drive started; otherwise stop and ask.
 - **`through merge-ready`:** also report CI and review state and stage the
   merge command; never merge.
 
@@ -72,10 +72,10 @@ Follow [references/auto-driver.md](references/auto-driver.md).
 For a ticket whose scope changes frontend UI, the BUILD subagent calls the
 Skill tool with `ui` while preserving ticket ACs, `/tdd`, and `/verify`.
 
-Never commit `.agent-local/plan/` or `.agent-local/tickets/` and never push;
-the endpoint defers push to `pr-create`. Require a clean working tree before
-the first source change; if it is dirty, ask the user to commit, stash, or
-choose a separate worktree.
+Never commit `.agent-local/plan/` or `.agent-local/tickets/`. Push only as the
+drive-start answer allows (auto-driver.md, Build waves); never merge. Require a
+clean working tree before the first source change; if it is dirty, ask the
+user to commit, stash, or choose a separate worktree.
 
 ## Ask mode
 
@@ -141,7 +141,8 @@ past it or stopping:
 
 Name only what is true; check `git status`, `git log @{u}..`, and the PR state.
 `pr-create` keeps its own gates: its Phase 0 review is the aggregate review,
-so per-ticket build reviews do not replace it, and it runs once.
+so per-ticket build reviews do not replace it. It runs once, alongside the
+plan's last gate when there is one.
 `through merge-ready` reports CI, review state and open findings, then stages
 the `gh pr merge` line in a side pane
 (`~/dotfiles/skills/shared/scripts/side-pane.sh stage`) and stops.

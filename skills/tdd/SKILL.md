@@ -61,10 +61,10 @@ Pick the path first:
 0. **Scoping (ticket builds).** Load [SCOPING.md](SCOPING.md); it produces the ranked Test Obligation Queue (TOQ) at `.agent-local/tickets/tdd/toq-<ticket-id>.yaml`. Signals are deterministic; the model only ranks and shapes. Reuse a fresh TOQ.
 1. **Planning.** Present the TOQ (or the inline list) and have the user confirm, reprioritize or reject entries. Caps: top 5 unit, 3 integration, 1 e2e per ticket; the rest is deferred, not discarded.
 2. **Tracer bullet.** Take the top TOQ entry, write ONE test for its `done_when`, make it pass.
-3. **Incremental loop.** One TOQ entry at a time, in score order. While iterating, run only `TOQ[i].target` plus its `existing_tests`; run the full suite once at end of ticket, before Stage COMPLETE.
+3. **Incremental loop.** One TOQ entry at a time, in score order. While iterating, run only `TOQ[i].target` plus its `existing_tests`; before Stage COMPLETE, run the ticket's Verify commands and the suites covering its files, never the full suite (that runs once per PR).
 4. **Refactor** after all tests pass, running tests after each step. Candidates: [REFACTORING.md](REFACTORING.md).
 
-A long full-suite run follows [LONG_RUNNING_CHECKS.md](../shared/LONG_RUNNING_CHECKS.md).
+A check over 30 s follows [LONG_RUNNING_CHECKS.md](../shared/LONG_RUNNING_CHECKS.md).
 
 One coherent behavior per cycle, including its declared implementation and support files.
 Pause for unexpected scope or contract expansion, not merely a second file; see the discovery halt in [WORKFLOW.md](WORKFLOW.md).
