@@ -7,6 +7,7 @@ __pycache__/
 .worktrees/
 .skills/
 .claude/skills/
+.claude/worktrees/
 .cursor/rules/master
 .mypy_cache/
 .ruff_cache/
