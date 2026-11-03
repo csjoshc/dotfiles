@@ -22,7 +22,10 @@ else
   previous=$(tmux show-options -pv -t "$TMUX_PANE" @bootstrap_agent 2>/dev/null || true)
   since=$(tmux show-options -pv -t "$TMUX_PANE" @bootstrap_agent_since 2>/dev/null || true)
   if [[ $previous != "$state" || -z $since ]]; then
-    tmux set-option -p -t "$TMUX_PANE" @bootstrap_agent_since "$(date +%s%N)"
+    # BSD date (macOS) has no %N and prints a literal N; the jump order needs real nanoseconds.
+    since=$(date +%s%N)
+    [[ $since == *N ]] && since=$(python3 -c 'import time; print(time.time_ns())')
+    tmux set-option -p -t "$TMUX_PANE" @bootstrap_agent_since "$since"
   fi
   tmux set-option -p -t "$TMUX_PANE" @bootstrap_agent "$state"
 fi
