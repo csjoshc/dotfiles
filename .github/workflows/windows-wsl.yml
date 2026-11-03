@@ -43,6 +43,8 @@ jobs:
           bash wsl/tests/run.sh --strict
       - name: Installed commit message guard and executable Git modes
         run: tests/commit_msg_guard_test.sh
+      - name: Shared notes-store link contracts
+        run: python3 -B -I tests/notes_store_test.py
   # The skills/ tests (merge gate, sync, tdd, reviews) are platform-independent; tests/run.sh owns them.
   skills:
     runs-on: ubuntu-24.04

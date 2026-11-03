@@ -96,7 +96,10 @@ Explicit add/update/capture/remove use the shared vault engine: missing-only for
 
 Per-project agent notes stay on the Windows filesystem: Obsidian can open a `\\wsl$\<distro>\home\<user>\notes` vault, but change watching and file locking over that share are unreliable, so the vault is `%USERPROFILE%\notes`, one folder per repo, registered with `./bootstrap.ps1 -AddVault 'C:\Users\<user>\notes'`.
 A WSL agent links that folder from the Windows mount, `ln -s /mnt/c/Users/<user>/notes/<repo> .agent-local/notes`, instead of the `~/notes/<repo>` that `BOM.md#obsidian` describes for Mac and Linux; line endings, permissions and Git behavior follow the `/mnt/c` filesystem, and obsidian-git commits from the native side.
-This conversion is untested: nothing in `bootstrap.sh --status` or `wsl/tests` checks the link, and no Windows test covers the notes store, so a missing or replaced link is visible only to the agent that writes through it.
+The shared `notes-store-check` helper validates the link before agents use the store: it rejects missing, real, dangling and non-directory links, and WSL targets outside `/mnt/`.
+`tests/notes_store_test.py` covers those failures, valid links and quiet/explicit-checkout use; its `/mnt/c` acceptance case runs on WSL and skips on hosts without that mount.
+The Linux CI job runs this shared behavior suite separately from `wsl/tests`.
+These checks do not verify native Windows onboarding or real Obsidian indexing, change watching and synchronization for the notes store; `bootstrap.sh --status` does not check its link.
 
 ## Windows-only differences
 
