@@ -1,6 +1,6 @@
 """The one reader of process facts (owner, tty, start, argv, cwd, exe, environment).
 
-Linux reads /proc; macOS (the tmux trial backend) uses libproc and sysctl.
+Linux reads /proc; macOS (the WezTerm tmux backend) uses libproc and sysctl.
 A missing process raises FileNotFoundError on both, as /proc does.
 """
 import ctypes

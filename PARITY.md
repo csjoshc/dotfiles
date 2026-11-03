@@ -1,32 +1,33 @@
 # Terminal parity
 
 iTerm2 and WezTerm must behave the same; Warp (opt-in, Mac) matches where it can, and every behavior it cannot express is a Warp row under Gaps.
+On Mac, WezTerm runs tmux as its backend by default (`wezterm/lib/tmux_frontend.lua`, `wezterm/tmux/`); `~/.config/wezterm/native` keeps the native mux setup, which is the column the Windows frontend shares. See [tmux backend](#tmux-backend-mac-default).
 The [generated keybinding reference](docs/terminal-bindings.md) maps iTerm2 (Mac), WezTerm (Mac/Windows), Warp (Mac) and versioned Windows Terminal defaults. Native definitions in `iterm2/lib/iterm_profile.py`, `wezterm/lib/shortcuts.lua` and `warp/lib/warp_config.py` own configured shortcuts and their stable behavior IDs; `Cmd+/` (Alt+/ on Windows) shows the configured helper. Run `python tools/terminal_bindings.py --check` to reject stale output. Inherited defaults and unverified mappings are labeled explicitly.
 This table covers behaviors, where each half lives, and the gaps.
 A change to one column is not done until the other columns are updated or a gap row is added.
 
-| Behavior | iTerm2 | WezTerm (Mac) | WezTerm (Windows) | Warp (Mac) |
-|---|---|---|---|---|
-| Theme Catppuccin Mocha (`theme/palette.json`, enforced by `tests/palette_test.py`), JetBrainsMonoNF 14, 160x44, 20k scrollback, opaque | `profile()` in `iterm_profile.py` | `look.lua` | same | `PALETTE` and `SETTINGS` in `warp_config.py`; background is Mocha's mantle `#181825` under Warp's block chrome; scrollback is per block at Warp's default |
-| Inactive panes dim | `PREFERENCES` whole-pane overcast 0.28, also on background windows; daemon deepens to 0.36 while another app is in front | `look.lua` `inactive_pane_hsb` brightness 0.45, saturation 0.7, panes only | same | `should_dim_inactive_panes`, Warp's one fixed strength (no amount setting), panes only |
-| Tab bar always dark, no native window tabs | `PREFERENCES` (`TabStyleWithAutomaticOption`, `AppleWindowTabbingMode`) | `look.lua` `use_fancy_tab_bar=false` | same | Warp's own tab bar in the theme's colors |
-| Native title bar and resizable frame above terminal tabs | profile `Window Type=0`, dark non-compact theme | `look.lua` `TITLE\|RESIZE\|MACOS_USE_BACKGROUND_COLOR_AS_TITLEBAR_COLOR`, no traffic-light offsets | `look.lua` `TITLE\|RESIZE`, OS-owned caption buttons | Warp's own window chrome |
-| Left Option sends Esc+, right Option types symbols | profile `Option Key Sends 2`, `Right Option Key Sends 0` | WezTerm defaults | Alt handles Cmd actions; Ctrl supplies word editing | `extra_meta_keys` left Option only |
-| OSC 52 clipboard writes allowed | `PREFERENCES` `AllowClipboardAccess` | default | default | `osc52_clipboard_access = "write_only"` |
-| Split, clone into a new worktree, fan out to a grid, zoom, break out | key map + daemon RPCs `bootstrap_clone_*`, `bootstrap_fan_out` | `panes.lua`, `shortcuts.lua` | Alt variants, see `shortcuts.lua` | split and zoom are Warp defaults; the rest is a gap |
-| Move the active pane into a new window, keeping its session | native `Move Session to Window` menu action | `pane:move_to_new_window()`, also in the command palette | same | gap (drag only) |
-| Pane/tab close shortcuts | stock iTerm2 confirmation behavior | `panes.lua`, `shortcuts.lua`: immediate, including the last pane/tab; a Claude or Codex pane gets Ctrl+C, `/exit` or `/quit` and up to 5 s to exit first | same, translated shortcuts | Cmd+W Warp default, Cmd+Shift+W `BINDINGS`; Warp's own confirmation |
-| Native window close confirmation | stock iTerm2 behavior | `session.lua`: prompts for live local panes; mux windows safely detach without prompting | `session.lua`: prompts, including idle shells | Warp's own confirmation |
-| Broadcast typing to every pane in the tab | native menu action | `broadcast.lua` | same | Warp's input sync on Cmd+B (`BINDINGS`) |
-| Agent waiting (orange) / failed (red) / done (green): pane tint, tab color, badge, notification | `notify.sh` OSC 11 + Session Status + datagram to daemon | `notify.sh` OSC 11 + SetUserVar; `agent_status.lua` | WezTerm WSL panes: `notify.sh` hands off to `wsl_bridge.py` (status file + tint); PowerShell panes: `notify.ps1` status files, no tint. Windows Terminal WSL panes: native title + OSC 9;4 taskbar progress; no dynamic tab tint/color or badge | Warp's own agent hooks: needs-attention and task-completed toasts plus the tab activity dot (`SETTINGS` pins them on) for Claude Code, Codex and Gemini; `notify.sh` OSC 777 toast for everything else; no tint, no red, no badge (gap) |
-| Jump to the next agent that needs you: waiting, then failed, then done | daemon RPC `bootstrap_jump_agent` | `agent_status.lua` | Alt+Shift+A | Cmd+Shift+A opens Warp's agent panel, a picker listing each CLI agent session and whether it is blocked (`BINDINGS`); Ctrl+Tab walks the tab bar in order (`SETTINGS`). No status-ordered jump (gap) |
-| Save pane scrollback to `.handoff/` and copy its absolute path | `bootstrap_save_scrollback` on Cmd+Shift+S sends OSC 52; managed `AllowClipboardAccess` must be enabled | `export.lua` on Cmd+Shift+S uses the GUI clipboard API | Alt+Shift+S; clipboard contains the pane filesystem's path, including Linux paths for WSL | gap |
-| Shortcut help | daemon RPC `bootstrap_shortcut_help` on Cmd+/ | `shortcuts.lua` palette on Cmd+/ | Alt+/ | Warp's keyboard shortcuts panel on Cmd+/, in Warp's action names |
-| Panes survive closing the window | n/a (iTerm2 keeps sessions) | mux server, `session.lua`; idle tabs pruned on attach by `prune.lua` | no mux persistence; confirming a window close terminates its panes | not managed |
-| Idle shells left behind get cleaned up | n/a | `prune.lua`: bare shells in `$HOME` killed on attach | `idle_windows.lua`: an unfocused window of bare shells (WSL zsh at its prompt per `wsl.zsh`'s `busy` record; PowerShell/cmd with no child), idle 30 min without a break, closes itself; never the last window | n/a |
-| Clickable file paths and URLs | stock Semantic History | `links.lua`, Cmd+click | `links.lua`, Alt+click; Linux files use Code WSL remote paths | Warp built-in, not managed |
-| Word-wise editing (Opt+arrows, Opt+Backspace, Cmd+Backspace) | key map `_escape("b")`, `_escape("f")`, hex sends | `shortcuts.lua` | Ctrl+arrows in WSL zsh; Ctrl+Backspace; Alt+Backspace | Warp's input editor; full-screen apps get Warp's encodings (gap) |
-| Shift+Enter inserts a newline in OMP | key map CSI-u `[13;2u` | `shortcuts.lua` | same | `CSI 13;2u` only once the app enables the kitty keyboard protocol |
+| Behavior | iTerm2 | WezTerm (Mac, tmux default) | WezTerm (Mac, native opt-out) | WezTerm (Windows) | Warp (Mac) |
+|---|---|---|---|---|---|
+| Theme Catppuccin Mocha (`theme/palette.json`, enforced by `tests/palette_test.py`), JetBrainsMonoNF 14, 160x44, 20k scrollback, opaque | `profile()` in `iterm_profile.py` | `look.lua`; tmux history 100k (`wsl/tmux.conf`) | `look.lua` | same | `PALETTE` and `SETTINGS` in `warp_config.py`; background is Mocha's mantle `#181825` under Warp's block chrome; scrollback is per block at Warp's default |
+| Inactive panes dim | `PREFERENCES` whole-pane overcast 0.28, also on background windows; daemon deepens to 0.36 while another app is in front | tmux `window-style`: opaque `#11111b` background and dim default text against the translucent active pane (`bg=terminal`); colored text keeps full brightness (gap below) | `look.lua` `inactive_pane_hsb` brightness 0.45, saturation 0.7, panes only | same | `should_dim_inactive_panes`, Warp's one fixed strength (no amount setting), panes only |
+| Tab bar always dark, no native window tabs | `PREFERENCES` (`TabStyleWithAutomaticOption`, `AppleWindowTabbingMode`) | tmux status line at the top drawn by `wezterm/tmux/bar.py`: same pills, colors, icons and `·N` pane count; no hover color | `look.lua` `use_fancy_tab_bar=false` | same | Warp's own tab bar in the theme's colors |
+| Native title bar and resizable frame above terminal tabs | profile `Window Type=0`, dark non-compact theme | `look.lua`; title from tmux `set-titles` (program · folder) | `look.lua` `TITLE\|RESIZE\|MACOS_USE_BACKGROUND_COLOR_AS_TITLEBAR_COLOR`, no traffic-light offsets | `look.lua` `TITLE\|RESIZE`, OS-owned caption buttons | Warp's own window chrome |
+| Left Option sends Esc+, right Option types symbols | profile `Option Key Sends 2`, `Right Option Key Sends 0` | WezTerm defaults; tmux `escape-time 10` | WezTerm defaults | Alt handles Cmd actions; Ctrl supplies word editing | `extra_meta_keys` left Option only |
+| OSC 52 clipboard writes allowed | `PREFERENCES` `AllowClipboardAccess` | tmux `set-clipboard on` | default | default | `osc52_clipboard_access = "write_only"` |
+| Split, clone into a new worktree, fan out to a grid, zoom, break out | key map + daemon RPCs `bootstrap_clone_*`, `bootstrap_fan_out` | `tmux_frontend.lua` key map to tmux; clone and fan-out run `wsl/clone.sh`, `wsl/fanout.sh` (process facts via `wsl/procinfo.py`) | `panes.lua`, `shortcuts.lua` | Alt variants, see `shortcuts.lua` | split and zoom are Warp defaults; the rest is a gap |
+| Move the active pane into a new window, keeping its session | native `Move Session to Window` menu action | `wezterm/tmux/move-to-window.sh`: the pane moves to a new tmux session and a new WezTerm window attaches to it | `pane:move_to_new_window()`, also in the command palette | same | gap (drag only) |
+| Pane/tab close shortcuts | stock iTerm2 confirmation behavior | `wezterm/tmux/close-pane.sh`: immediate; Claude gets Ctrl+C then `/exit`, Codex `/quit`, up to 5 s | `panes.lua`, `shortcuts.lua`: immediate, including the last pane/tab; a Claude or Codex pane gets Ctrl+C, `/exit` or `/quit` and up to 5 s to exit first | same, translated shortcuts | Cmd+W Warp default, Cmd+Shift+W `BINDINGS`; Warp's own confirmation |
+| Native window close confirmation | stock iTerm2 behavior | no prompt: closing a window detaches its tmux session | `session.lua`: prompts for live local panes; mux windows safely detach without prompting | `session.lua`: prompts, including idle shells | Warp's own confirmation |
+| Broadcast typing to every pane in the tab | native menu action | tmux `synchronize-panes`; BROADCAST badge and tab signal icon from `bar.py` | `broadcast.lua` | same | Warp's input sync on Cmd+B (`BINDINGS`) |
+| Agent waiting (orange) / failed (red) / done (green): pane tint, tab color, badge, notification | `notify.sh` OSC 11 + Session Status + datagram to daemon | `notify.sh` tmux route over `wsl/notify.sh` pane options: pane tint (`window-style`), tab pill and right badges (`bar.py`), cleared on pane focus, OSC 777 banner only when no window is in front | `notify.sh` OSC 11 + SetUserVar; `agent_status.lua` | WezTerm WSL panes: `notify.sh` hands off to `wsl_bridge.py` (status file + tint); PowerShell panes: `notify.ps1` status files, no tint. Windows Terminal WSL panes: native title + OSC 9;4 taskbar progress; no dynamic tab tint/color or badge | Warp's own agent hooks: needs-attention and task-completed toasts plus the tab activity dot (`SETTINGS` pins them on) for Claude Code, Codex and Gemini; `notify.sh` OSC 777 toast for everything else; no tint, no red, no badge (gap) |
+| Jump to the next agent that needs you: waiting, then failed, then done | daemon RPC `bootstrap_jump_agent` | `wsl/jump-agent.py` | `agent_status.lua` | Alt+Shift+A | Cmd+Shift+A opens Warp's agent panel, a picker listing each CLI agent session and whether it is blocked (`BINDINGS`); Ctrl+Tab walks the tab bar in order (`SETTINGS`). No status-ordered jump (gap) |
+| Save pane scrollback to `.handoff/` and copy its absolute path | `bootstrap_save_scrollback` on Cmd+Shift+S sends OSC 52; managed `AllowClipboardAccess` must be enabled | `wsl/scrollback.py` | `export.lua` on Cmd+Shift+S uses the GUI clipboard API | Alt+Shift+S; clipboard contains the pane filesystem's path, including Linux paths for WSL | gap |
+| Shortcut help | daemon RPC `bootstrap_shortcut_help` on Cmd+/ | `shortcuts.lua` palette on Cmd+/ (same list) | `shortcuts.lua` palette on Cmd+/ | Alt+/ | Warp's keyboard shortcuts panel on Cmd+/, in Warp's action names |
+| Panes survive closing the window | n/a (iTerm2 keeps sessions) | tmux server `-L wezterm`, one session per window; `wezterm/tmux/attach.sh` reattaches the latest detached session | mux server, `session.lua`; idle tabs pruned on attach by `prune.lua` | no mux persistence; confirming a window close terminates its panes | not managed |
+| Idle shells left behind get cleaned up | n/a | `attach.sh`: tabs of idle shells in `$HOME` in detached sessions pruned before attach | `prune.lua`: bare shells in `$HOME` killed on attach | `idle_windows.lua`: an unfocused window of bare shells (WSL zsh at its prompt per `wsl.zsh`'s `busy` record; PowerShell/cmd with no child), idle 30 min without a break, closes itself; never the last window | n/a |
+| Clickable file paths and URLs | stock Semantic History | `links.lua`, Cmd+click (Cmd bypasses tmux mouse mode); relative paths resolve against the directory sent on pane focus (OSC 7) | `links.lua`, Cmd+click | `links.lua`, Alt+click; Linux files use Code WSL remote paths | Warp built-in, not managed |
+| Word-wise editing (Opt+arrows, Opt+Backspace, Cmd+Backspace) | key map `_escape("b")`, `_escape("f")`, hex sends | `shortcuts.lua` (native bytes pass through tmux) | `shortcuts.lua` | Ctrl+arrows in WSL zsh; Ctrl+Backspace; Alt+Backspace | Warp's input editor; full-screen apps get Warp's encodings (gap) |
+| Shift+Enter inserts a newline in OMP | key map CSI-u `[13;2u` | `shortcuts.lua` CSI-u, kept by tmux `extended-keys` | `shortcuts.lua` | same | `CSI 13;2u` only once the app enables the kitty keyboard protocol |
 
 ## Opt-in frontends: keep or remove
 
@@ -74,6 +75,13 @@ Claude's idle notification is not wired: it fires about a minute after the agent
 
 | Behavior | Missing in | Why |
 |---|---|---|
+| Inactive panes dim colored text (`inactive_pane_hsb`) | WezTerm Mac tmux default | WezTerm sees one pane, so its HSB never applies; tmux restyles only default colors, so colored output stays bright in inactive panes |
+| Border along the window edge around the active pane | WezTerm Mac tmux default | tmux draws borders only between panes; the active pane is marked by its lighter background, blue header bar and blue shared edges |
+| Hover color on tabs | WezTerm Mac tmux default | the tmux status line has no hover state |
+| Relative Cmd+click paths after `cd` without refocusing | WezTerm Mac tmux default | tmux does not pass a pane's own OSC 7 through; the frontend sends the pane directory on focus only |
+| OpenCode resumed-session clone and fan-out | WezTerm Mac tmux default (unverified) | ported through `wsl/procinfo.py` but not run live on Mac; macOS hides the environment of Apple platform binaries, so the service-home check fails closed there |
+| tmux as the backend | iTerm2, Warp, Windows | iTerm2 has no key map for the tmux user keys yet (it could also use `tmux -CC`); Windows Terminal already runs `wsl/tmux.conf`; native Windows WezTerm keeps the native setup |
+| Background windows dim | WezTerm Mac tmux default | same as the native WezTerm gap above |
 | Pick a pane by letter (Cmd+J), swap with a pane by letter (Cmd+Shift+J) | iTerm2 | no such action in iTerm2; `GAPS` in `iterm_profile.py` |
 | Clone, fan-out, jump, save scrollback, help | iTerm2 until the Python runtime is installed | the daemon provides them; one-time GUI install |
 | Background windows dim, and dimming deepens while another app is in front | WezTerm | window-level dimming needed `set_config_overrides`, which reloads the config and stalled the GUI (see `look.lua`) |
@@ -124,6 +132,22 @@ agent's complete approval/composer lifecycle.
 | Rename chord | Solved on 2026-10-27: the tab rename chord moved to Cmd/Alt+Shift+L because the NVIDIA overlay registers Alt+R and Alt+Shift+R globally (RegisterHotKey wins before WezTerm; the identical binding opens the renamer on every unclaimed key). Rename on WezTerm stays chord-only: its tab bar dispatches no mouse events, so iTerm2's double-click rename has no equivalent (upstream wezterm#4795). |
 | Diagram preview | Production SIXEL image transport reaches both native renderers. The installed `/diagram` skill's side-pane preview remains macOS-specific. |
 | Image appearance | Balanced-quadrant screenshot checks reject clipped output. Resizable tmux preview is verified with Windows Terminal plus tmux 3.6a and with WezTerm; direct native image presentation and `/diagram` integration need separate acceptance. |
+
+## tmux backend (Mac default)
+
+What owns what, so an agent can tell which file to change:
+
+| Concern | Owner |
+|---|---|
+| Panes, tabs, layout, sizes | the tmux server `-L wezterm`; WezTerm draws one pane per window, so the GUI/mux size desyncs of the native setup cannot happen |
+| Agent status | tmux pane options `@bootstrap_agent` (`wsl/notify.sh`); `wezterm/notify.sh` adds tint, seen-on-focus and banners |
+| Keys | `wezterm/lib/shortcuts.lua` chords and behavior ids; `tmux_frontend.lua` maps each to a tmux root key (`M-x`) or user key (`ESC [ 9000+n ~`) bound in `wezterm/tmux/tmux.conf` |
+| Tab bar and badges | `wezterm/tmux/bar.py`, ported from `agent_status.lua`; a tab rule change lands in both |
+| Sessions | `wezterm/tmux/attach.sh`: one session per window, reattach on reopen, idle pruning |
+| Switch | `~/.config/wezterm/native` or `WEZTERM_FRONTEND=native|tmux` (`tmux_frontend.enabled`) |
+
+Tests: `wezterm/tests/tmux_frontend_test.py` (switch, key map agreement, tab bar rules, sessions) and `wezterm/tests/tmux_route_test.py` (notify route).
+Every other WezTerm suite pins `WEZTERM_FRONTEND=native`.
 
 ## Checking parity
 

@@ -11,8 +11,11 @@ local BROADCAST = require("broadcast").TOGGLE_KEY
 local M = {}
 
 -- `actions` are built elsewhere: { fan_out, clone_right, clone_down, close_pane,
--- save_scrollback, jump_to_next_agent, toggle_broadcast }.
+-- save_scrollback, jump_to_next_agent, toggle_broadcast }. A frontend that is not native
+-- WezTerm (tmux_frontend.lua) passes `override` (behavior id -> action) and `default_keys`
+-- (behavior id -> { {key, action} }), keeping these chords and records the only key list.
 function M.apply(config, actions)
+	local override = actions.override or {}
 	-- One bypass modifier: a TUI that captures the mouse still lets this key's clicks through.
 	config.bypass_mouse_reporting_modifiers = platform.bypass_mod
 
@@ -24,6 +27,7 @@ function M.apply(config, actions)
 		if only and not platform[only] then
 			return
 		end
+		action = override[behavior] or action
 		assert(action, "missing native action for " .. behavior)
 		local mods = assert(platform.mods[mac_mods], "no platform mapping for " .. mac_mods)
 		keys[#keys + 1] = { key = platform.phys[key] or key, mods = mods, action = action }
@@ -108,6 +112,7 @@ function M.apply(config, actions)
 	-- Windows defaults use Ctrl+Shift, so `alt` rebinds the Cmd ones there as Alt+key.
 	local W = platform.is_windows
 	local function default_key(behavior, shown, desc, alt)
+		alt = (actions.default_keys or {})[behavior] or alt
 		local native = {}
 		for _, k in ipairs(alt or {}) do native[#native + 1] = { key = k[1], mods = platform.mods.CMD } end
 		records[#records + 1] = { id = behavior, group = "WezTerm", desc = desc,

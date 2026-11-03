@@ -8,6 +8,10 @@ NOTIFY = Path(__file__).resolve().parents[1] / "notify.sh"
 
 FAKE = """#!/bin/bash
 echo "$(basename "$0") $*" >> "$CALLS"
+# list-clients answers from FAKE_CLIENTS: one "<flags> <pane>" or "<tty>" line per client.
+[[ $1 == list-clients ]] && printf '%s\\n' "${FAKE_CLIENTS:-}" | sed '/^$/d'
+[[ $1 == show-options && $* == *window-style* ]] && echo 'fg=#7f849c'
+exit 0
 """
 
 
@@ -35,6 +39,27 @@ class TmuxRouteTests(unittest.TestCase):
         calls = self.calls.read_text().splitlines()
         self.assertIn("tmux set-option -p -t %3 @bootstrap_agent done", calls)
         self.assertFalse([c for c in calls if c.startswith("wezterm ")], calls)
+
+    def test_a_status_in_the_pane_in_front_of_you_is_seen_at_once(self):
+        self.env["FAKE_CLIENTS"] = "attached,focused,UTF-8 %3"
+        self.assertEqual(self.notify("done").returncode, 0)
+        calls = self.calls.read_text().splitlines()
+        self.assertIn("tmux set-option -pu -t %3 @bootstrap_agent", calls)
+        self.assertFalse([c for c in calls if "window-style" in c and "-p -t" in c], calls)
+
+    def test_a_background_status_tints_the_pane(self):
+        result = self.notify("waiting")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        calls = self.calls.read_text().splitlines()
+        self.assertIn("tmux set-option -p -t %3 window-style fg=#7f849c,bg=#4a3524", calls)
+        self.assertIn("tmux set-option -p -t %3 window-active-style bg=#4a3524", calls)
+
+    def test_a_banner_reaches_the_client_only_when_no_window_is_in_front(self):
+        banner = self.root / "client-tty"
+        banner.touch()
+        self.env["FAKE_CLIENTS"] = str(banner)
+        self.notify("done")
+        self.assertIn("]777;notify;Agent finished;", banner.read_text())
 
     def test_clear_unsets_the_tmux_status(self):
         result = self.notify("clear")

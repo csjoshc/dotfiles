@@ -11,6 +11,7 @@
 #   windows_test.lua the config loaded as Windows: shortcut parity, Ctrl mouse key, status files
 #   script_test.py   notify.sh against real panes in an isolated headless mux server
 #   tmux_route_test.py  notify.sh inside tmux publishes to the tmux pane
+#   tmux_frontend_test.py  the Mac tmux default: config switch, key map, tab bar, sessions
 #   codex_notify_test.sh  codex-notify.sh against a fake wezterm-notify and chained client
 #   wsl_bridge_test.py  wsl_bridge.py and wsl.zsh in an Ubuntu container (skipped without Docker)
 #   omp/e2e_test.py  production WezTerm config, zsh launcher and the live OMP profile contract
@@ -21,6 +22,8 @@
 # One selector runs a single OMP check instead (see run_dispatch.sh): --omp-ux-contract,
 # --omp-interaction-contract, and the live-provider --omp-tui-e2e, --omp-e2e and --omp-search-live.
 set -u
+# The suites below test the native mux setup; tmux_frontend_test.py covers the Mac tmux default.
+export WEZTERM_FRONTEND=native
 here=$(cd "$(dirname "$0")" && pwd)
 bin=/Applications/WezTerm.app/Contents/MacOS
 . "$here/run_dispatch.sh"
@@ -91,6 +94,9 @@ grep -q " 0 failed" <<<"$out" || status=1
 
 echo "== notify inside tmux"
 python3 -B -I "$here/tmux_route_test.py" || status=1
+
+echo "== Mac tmux frontend"
+python3 -B -I "$here/tmux_frontend_test.py" || status=1
 
 echo "== codex notify"
 out=$("$here/codex_notify_test.sh" 2>&1)

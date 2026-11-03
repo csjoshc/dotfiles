@@ -87,6 +87,7 @@ Link targets are relative to each destination where the platform supports it.
 | `nvim` | `~/.config/nvim` | `bootstrap.sh` |
 | `wezterm/wezterm.lua` | `~/.config/wezterm/wezterm.lua` | `bootstrap.sh` |
 | `wezterm/lib` | `~/.config/wezterm/lib` | `bootstrap.sh` |
+| `wezterm/tmux` | `~/.config/wezterm/tmux` | `bootstrap.sh` |
 | `wezterm/notify.sh` | `~/.local/bin/wezterm-notify` | `bootstrap.sh` |
 | `wezterm/codex-notify.sh` | `~/.local/bin/wezterm-notify-codex` | `bootstrap.sh` |
 | `wezterm/opencode/wezterm-notify.js` | `~/.config/opencode/plugins/wezterm-notify.js` | `bootstrap.sh` |
@@ -167,6 +168,9 @@ Apps read these at launch; press-and-hold needs a logout.
 
 - Config is linked, so edits are live; WezTerm reloads on save.
 - `~/.config/wezterm/local.lua` is the per-machine override and must `return function(config) ... end`.
+- On Mac, WezTerm runs tmux as its backend by default (`wezterm/lib/tmux_frontend.lua`, `wezterm/tmux/`): tmux owns panes, tabs, layout and agent status, and each WezTerm window is one tmux session on the `wezterm` server (`tmux -L wezterm`).
+  An empty `~/.config/wezterm/native` file switches back to the native mux setup; `WEZTERM_FRONTEND=native|tmux` overrides both for a shell launch or a test.
+  Requires Homebrew `tmux` (Brewfile).
 - The tab bar layout was checked on nightly `20261010-083911-e2a98e1b`; after an upgrade look at the tab bar once.
 - `~/.wezterm.lua` or `WEZTERM_CONFIG_FILE` shadows the linked config; neither should exist.
 - Windows opens `Ubuntu-24.04` WSL login zsh (`WEZTERM_WSL_DISTRO` overrides); PowerShell stays in the launch menu.

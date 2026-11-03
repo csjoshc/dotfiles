@@ -56,3 +56,12 @@ A whole-store link hides native entries such as Codex `.system/`, and a foreign 
 `shared/` is not a skill, so no skill root exposes `shared/credential_exec.py`.
 Consumers load that helper from `~/dotfiles/skills/shared/credential_exec.py`, the path BOM.md names for GUI MCP bridges.
 Rejected: a whole-store symlink at `~/.skills`, which would hide the native Codex entries and cannot be checked for conflicts.
+
+## tmux is the Mac WezTerm backend (2026-11-03)
+
+The native setup splits state between the WezTerm GUI and its mux server, and that split kept failing: a GUI panic in `wezterm-client` (`domain.rs:624`) on 2026-11-01 and 2026-11-03, a tab left at half the window width after a resize, and divider drags that snapped back.
+None of these can be fixed from config; WezTerm owns that layout logic.
+Under tmux one process owns panes, tabs, layout and agent status, and WezTerm draws a single pane per window.
+A same-day trial on Mac covered every `PARITY.md` row; the remaining differences are named under Gaps.
+The native setup stays as the opt-out (`~/.config/wezterm/native`) and as the Windows frontend; do not delete it while Windows uses it.
+

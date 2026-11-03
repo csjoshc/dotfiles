@@ -3,7 +3,7 @@
 # (panes.lua close_pane). close-pane.sh SOCKET PANE
 set -uo pipefail
 socket=$1 pane=$2
-t() { /opt/homebrew/bin/tmux -S "$socket" "$@"; }
+t() { "${WEZTERM_TMUX_BIN:-tmux}" -S "$socket" "$@"; }
 front() { t display-message -p -t "$pane" '#{pane_current_command}' 2>/dev/null; }
 
 command=$(front)

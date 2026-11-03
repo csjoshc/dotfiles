@@ -6,7 +6,8 @@
 
 STAMP is any text that changes with the state (tmux reruns a #() job when its command changes),
 so a new agent status redraws at once instead of on the next status interval.
-Ported from wezterm/lib/agent_status.lua (format-tab-title, status_summary); keep them in step.
+Ported from wezterm/lib/agent_status.lua (format-tab-title, status_summary), which the native
+setup still uses; a change to the tab rules lands in both.
 """
 import os
 import subprocess
@@ -107,16 +108,20 @@ def esc(text):
 def tab(socket, window, active):
     info = tmux(socket, "display-message", "-p", "-t", window, SEP.join(
         ["#{window_index}", "#{window_name}", "#{automatic-rename}", "#{synchronize-panes}", "#{window_panes}"]))
-    index, name, automatic, synced, panes = info.rstrip("\n").split(SEP)
     rows = tmux(socket, "list-panes", "-t", window, "-F", SEP.join(
         ["#{pane_active}", "#{@bootstrap_agent}", "#{pane_current_command}", "#{pane_current_path}", "#{pane_title}"]))
+    return render_tab(info.rstrip("\n").split(SEP), [row.split(SEP) for row in rows.splitlines()], active == "1")
+
+
+def render_tab(info, rows, active, label_of=label):
+    """One pill from tmux facts; pure, so the WezTerm tab rules can be tested without tmux."""
+    index, name, automatic, synced, panes = info
     statuses, pane = [], None
-    for row in rows.splitlines():
-        is_active, status, command, path, title = row.split(SEP)
+    for is_active, status, command, path, title in rows:
         statuses.append(status)
         if is_active == "1":
             pane = (command, path, title)
-    bg, fg = ACTIVE if active == "1" else INACTIVE
+    bg, fg = ACTIVE if active else INACTIVE
     flag = SIGNAL + " " if synced == "1" else ""
     found = counts(statuses)
     kind = top(found)
@@ -125,31 +130,36 @@ def tab(socket, window, active):
         flag += ICON[kind] + (str(n) if n > 1 else "") + " "
         bg, fg = KIND_BG[kind], STATUS_FG
     # A name set with rename-window (Cmd+Shift+L) wins over the running program.
-    title = name if automatic == "0" or not pane else label(*pane)
-    count = f" ·{panes}" if int(panes) > 1 else ""
+    title = name if automatic == "0" or not pane else label_of(*pane)
+    count = f" \u00b7{panes}" if int(panes) > 1 else ""
     fixed = 4 + len(index + ": " + flag)
     if fixed + len(count) >= MAX_WIDTH:
         count = ""
     room = MAX_WIDTH - fixed - len(count)
     if len(title) > room:
-        title = title[:max(0, room - 1)] + "…"
-    underline = ("#[underscore]", "#[nounderscore]") if active == "1" else ("", "")
+        title = title[:max(0, room - 1)] + "\u2026"
+    underline = ("#[underscore]", "#[nounderscore]") if active else ("", "")
     return (f"#[bg={BAR},fg={bg}]{CAP_L}#[bg={bg},fg={fg}] {underline[0]}{index}{underline[1]}"
             f"{esc(': ' + flag + title + count)} #[bg={BAR},fg={bg}]{CAP_R}#[default]")
 
 
 def right(socket, session):
     rows = tmux(socket, "list-panes", "-s", "-t", session, "-F", "#{@bootstrap_agent}")
-    found = counts(rows.split())
     synced = tmux(socket, "display-message", "-p", "-t", session, "#{synchronize-panes}").strip()
+    return render_right(rows.split(), synced == "1", time.strftime("%H:%M"))
+
+
+def render_right(statuses, synced, clock):
+    """Broadcast badge, then one badge per kind (status_summary); the clock only when calm."""
+    found = counts(statuses)
     out = ""
-    if synced == "1":
-        out += f"#[bg={KIND_BG['error']},fg={STATUS_FG},bold] ● BROADCAST #[default] "
+    if synced:
+        out += f"#[bg={KIND_BG['error']},fg={STATUS_FG},bold] \u25cf BROADCAST #[default] "
     for kind in KINDS:
         if found[kind]:
             out += f"#[bg={KIND_BG[kind]},fg={STATUS_FG},bold] {found[kind]} {BADGE[kind]} #[default] "
     if not top(found):
-        out += f"#[fg={CONTEXT_FG}]{time.strftime('%H:%M')} "
+        out += f"#[fg={CONTEXT_FG}]{clock} "
     return out
 
 
