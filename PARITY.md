@@ -141,7 +141,7 @@ What owns what, so an agent can tell which file to change:
 |---|---|
 | Panes, tabs, layout, sizes | the tmux server `-L wezterm`; WezTerm draws one pane per window, so the GUI/mux size desyncs of the native setup cannot happen |
 | Agent status | tmux pane options `@bootstrap_agent` (`wsl/notify.sh`); `wezterm/notify.sh` adds tint, seen-on-focus and banners |
-| Keys | `wezterm/lib/shortcuts.lua` chords and behavior ids; `tmux_frontend.lua` maps each to a tmux root key (`M-x`) or user key (`ESC [ 9000+n ~`) bound in `wezterm/tmux/tmux.conf` |
+| Keys | `wezterm/lib/shortcuts.lua` chords and behavior ids; `tmux_frontend.lua` maps each to a tmux user key (`ESC [ 9000+n ~`) bound in `wezterm/tmux/tmux.conf`; no root `M-` keys, so Option chords reach programs |
 | Tab bar and badges | `wezterm/tmux/bar.py`, ported from `agent_status.lua`; a tab rule change lands in both |
 | Sessions | `wezterm/tmux/attach.sh`: one session per window, reattach on reopen, idle pruning |
 | Switch | `~/.config/wezterm/native` or `WEZTERM_FRONTEND=native|tmux` (`tmux_frontend.enabled`) |

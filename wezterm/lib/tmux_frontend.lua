@@ -34,7 +34,6 @@ function M.enabled()
 	return true
 end
 
-local function alt(key) return act.SendString("\x1b" .. key) end
 -- user-keys[n] in tmux.conf; keep the numbers in step with that file.
 local function user(n) return act.SendString(string.format("\x1b[%d~", 9000 + n)) end
 
@@ -46,31 +45,31 @@ M.ACTIONS = {
 	["tab.move_left"] = user(14),
 	["tab.move_right"] = user(15),
 	["tab.rename"] = user(29),
-	["tab.close"] = alt("W"),
+	["tab.close"] = user(38),
 	["pane.split_right"] = user(0),
 	["pane.split_down"] = user(1),
-	["pane.clone_right"] = alt("e"),
-	["pane.clone_down"] = alt("E"),
-	["pane.fan_out"] = alt("G"),
+	["pane.clone_right"] = user(43),
+	["pane.clone_down"] = user(44),
+	["pane.fan_out"] = user(45),
 	["pane.previous"] = user(16),
 	["pane.next"] = user(17),
 	["pane.focus_left"] = user(18),
 	["pane.focus_right"] = user(19),
 	["pane.focus_up"] = user(20),
 	["pane.focus_down"] = user(21),
-	["pane.pick"] = alt("j"),
-	["pane.swap"] = alt("J"),
+	["pane.pick"] = user(41),
+	["pane.swap"] = user(42),
 	["pane.resize_left"] = user(22),
 	["pane.resize_right"] = user(23),
 	["pane.resize_up"] = user(24),
 	["pane.resize_down"] = user(25),
 	["pane.to_tab"] = user(26),
 	["pane.to_window"] = user(36),
-	["scrollback.save_handoff"] = alt("S"),
+	["scrollback.save_handoff"] = user(39),
 	["pane.zoom"] = user(27),
-	["pane.close"] = alt("w"),
+	["pane.close"] = user(37),
 	["scrollback.clear"] = user(28),
-	["agent.jump"] = alt("A"),
+	["agent.jump"] = user(40),
 	["pane.broadcast"] = user(30),
 }
 

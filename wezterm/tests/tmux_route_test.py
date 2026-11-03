@@ -8,8 +8,12 @@ NOTIFY = Path(__file__).resolve().parents[1] / "notify.sh"
 
 FAKE = """#!/bin/bash
 echo "$(basename "$0") $*" >> "$CALLS"
-# list-clients answers from FAKE_CLIENTS: one "<flags> <pane>" or "<tty>" line per client.
-[[ $1 == list-clients ]] && printf '%s\\n' "${FAKE_CLIENTS:-}" | sed '/^$/d'
+# list-clients answers from FAKE_CLIENTS (every client) or, with -t, FAKE_SESSION_CLIENTS (the
+# pane's session): one "<flags> <pane>" or "<tty>" line per client.
+if [[ $1 == list-clients ]]; then
+  [[ " $* " == *" -t "* ]] && clients=${FAKE_SESSION_CLIENTS:-} || clients=${FAKE_CLIENTS:-}
+  printf '%s\\n' "$clients" | sed '/^$/d'
+fi
 [[ $1 == show-options && $* == *window-style* ]] && echo 'fg=#7f849c'
 exit 0
 """
@@ -57,9 +61,20 @@ class TmuxRouteTests(unittest.TestCase):
     def test_a_banner_reaches_the_client_only_when_no_window_is_in_front(self):
         banner = self.root / "client-tty"
         banner.touch()
-        self.env["FAKE_CLIENTS"] = str(banner)
+        self.env["FAKE_SESSION_CLIENTS"] = str(banner)
         self.notify("done")
         self.assertIn("]777;notify;Agent finished;", banner.read_text())
+
+    def test_a_banner_goes_to_this_sessions_window_only(self):
+        mine, other = self.root / "mine-tty", self.root / "other-tty"
+        mine.touch()
+        other.touch()
+        # Another session's window is in front: it neither hides this banner nor gets a copy.
+        self.env["FAKE_CLIENTS"] = f"attached,focused,UTF-8 %9\n{other}"
+        self.env["FAKE_SESSION_CLIENTS"] = str(mine)
+        self.assertEqual(self.notify("waiting").returncode, 0)
+        self.assertIn("]777;notify;Agent is waiting;", mine.read_text())
+        self.assertEqual(other.read_text(), "")
 
     def test_clear_unsets_the_tmux_status(self):
         result = self.notify("clear")
