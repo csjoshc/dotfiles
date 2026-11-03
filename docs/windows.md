@@ -50,12 +50,14 @@ Use `bash ./bootstrap-wsl.sh --add-pack ~/private-pack --order 35` in Linux, or 
 
 Git configuration stays a physical local file with a shared include. Configure native Windows and Linux identities/credentials separately; no identity/signing key is guessed. Git LFS and ShellCheck are in the Linux package base. `--git-hooks` / `-GitHooks` opt into pre-commit installation with working gitleaks; installation failures fail setup.
 
-`bootstrap-wsl.sh` links the shared agent-attribution guard and Git hook template into Linux `~/.config/git/` on every setup, independently of `--git-hooks`.
+`bootstrap-wsl.sh` links the shared Git guards (branch, ref, main-checkout and agent-attribution) and the Git hook template into Linux `~/.config/git/` on every setup, independently of `--git-hooks`.
+It also links `git tidy` as `~/.local/bin/git-tidy`, as on macOS.
 It leaves `init.templateDir` and existing repository hooks for manual reconciliation.
 With no existing custom template, select it with `git config --global init.templateDir ~/.config/git/template`; preserve a different template and integrate its hooks after review.
-New repositories then inherit the executable `commit-msg` stub.
-For existing repositories, integrate the stub from `git/template/hooks/commit-msg` without overwriting existing hooks, including pre-commit; run it before an existing terminal `exec` or `exit`.
-The other template hooks require their shared branch/ref guards; reconcile those through `/onboard` before selecting the entire template.
+New repositories then inherit every executable stub in `git/template/hooks/`.
+For existing repositories, integrate those stubs without overwriting existing hooks, including pre-commit; run each before an existing terminal `exec` or `exit`.
+The `gh` guard (`~/.local/bin/gh`) stays an agent step, as on macOS (`BOM.md#git-guards`), because shadowing `gh` changes every call.
+Until an agent links it, `gh pr` bodies skip the agent-attribution check and only the harness merge gates stop an agent merge.
 
 ### Committing from Windows and WSL
 

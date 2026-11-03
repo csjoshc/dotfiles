@@ -114,6 +114,31 @@ class ConfigTests(unittest.TestCase):
         self.assertNotEqual(committed.returncode, 0, committed.stdout + committed.stderr)
         self.assertIn("BLOCKED [commit-msg]", committed.stderr)
 
+    def test_fresh_home_template_pushes_a_feature_branch_and_blocks_main(self):
+        # The pre-push stub blocks every push when its guard is missing, so setup must link it too.
+        result = self.run_setup("--no-packages", "--no-sync")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        remote = self.base / "remote.git"
+        repository = self.base / "pushing repository"
+        subprocess.run(["git", "init", "-q", "--bare", str(remote)], env=self.env, check=True)
+        subprocess.run(["git", "init", "-q", "-b", "feat",
+                        f"--template={self.home / '.config/git/template'}", str(repository)],
+                       env=self.env, check=True)
+
+        def git(*args):
+            return subprocess.run(
+                ["git", "-C", str(repository), "-c", "user.name=Test", "-c",
+                 "user.email=test@example.com", *args],
+                env=self.env, capture_output=True, text=True)
+
+        self.assertEqual(git("commit", "--allow-empty", "-m", "feat: add a thing").returncode, 0)
+        self.assertEqual(git("remote", "add", "origin", str(remote)).returncode, 0)
+        pushed = git("push", "-q", "origin", "feat")
+        self.assertEqual(pushed.returncode, 0, pushed.stderr)
+        blocked = git("push", "-q", "origin", "feat:main")
+        self.assertNotEqual(blocked.returncode, 0, blocked.stderr)
+        self.assertIn("direct push to main", blocked.stderr)
+
     def test_new_pack_profile_gets_merge_gate_during_setup(self):
         pack = self.base / "pack"
         (pack / "harness").mkdir(parents=True)
