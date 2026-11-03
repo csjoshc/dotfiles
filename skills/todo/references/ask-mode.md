@@ -1,0 +1,96 @@
+# Ask mode
+
+`/todo ask` drives the pipeline and holds each increment until the decisions it
+would settle are answered and recorded.
+The output is a decision trail a stranger can read later; comprehension is
+evidenced by the increment's tests and review, never by a quiz.
+
+## The gate
+
+An increment is one build wave, or one ticket in Lite mode.
+Before it starts, list the decisions it settles that cross the
+[decision boundary](../../shared/QUALITY_RUBRIC.md#change-quality-pass): a new
+dependency, persistence mechanism, shared mutable state, public contract, or
+responsibility transfer.
+
+| Gate result | Action |
+| --- | --- |
+| Nothing crosses the boundary | Start the increment |
+| One or more decisions open | Ask the round, then start on the answers |
+| A decision already settled by `challenge`, a ticket, or project rules | Reuse it without asking |
+
+Ask before the work, never after it.
+Approval of one increment does not approve the decisions in the next.
+
+## Rounds
+
+Follow [grilling](../../shared/GRILLING.md): up to five numbered questions,
+highest impact first, each carrying a recommended answer so a plain "yes"
+accepts it.
+Look facts up in the repo, code, or docs rather than asking for them.
+Wait for the answers before the increment starts; when the user declines to
+choose, continue on the recommended answers and record that they were assumed.
+
+## Decision record
+
+Each answered decision goes into the record the repo already keeps, in this
+order of preference:
+
+| Repo state | Where the answer goes |
+| --- | --- |
+| An ADR directory (`docs/adr/`, or the path `AGENTS.md` names) | One new numbered file, one paragraph, `Status: accepted` |
+| An existing decision file (`docs/decisions.md`, `DESIGN.md`, `DECISIONS.md`) | A section or row in it, shaped like its neighbours |
+| No record | Create `DECISIONS.md` with one `## <decision> (<date>)` section per decision |
+
+Use a table row only where the file already tables its decisions:
+
+| Decision | Chosen design | Alternative considered | Reason |
+| --- | --- | --- | --- |
+
+Name the file for what it holds. `ADR.md` reads as a numbered ADR directory, and
+a `DESIGN.md` containing only decisions misnames the design document a later run
+will want. Write the entry before implementation and commit it with the
+increment, so the reason outlives the run. `.agent-local/` stays gitignored
+planning state; the record belongs in the repo.
+
+### Keeping the record current
+
+The record states what governs the code now; git holds the history.
+
+- **One entry per decision.** A revision edits that entry in place, updates its
+date, and lands in the same commit as the change. A second entry for the same
+decision is a log starting.
+- **One sentence per cell.** A reason that needs a paragraph is two decisions.
+- **An entry names what it constrains.** When the code, file, or boundary it
+governs is removed, the same commit removes or rewrites the entry.
+- **A trigger, not a hope.** Adding an entry to a record already past 20 entries
+means retiring first: delete the entries that no longer constrain anything.
+If none can be retired, the gate is recording non-decisions, so narrow what it
+asks rather than growing the file.
+- **An ADR directory is history by design.** Supersede by setting the old file's
+`Status: superseded by NNNN` and writing one new file; never rewrite an accepted
+ADR's decision text.
+
+## Pause output
+
+Show the increment, the questions, and the answer assumed for each.
+
+```text
+**Increment:** 003-chart-drilldown
+Q1 - <question>: <body>
+Recommended: <answer>
+Waiting on Q1. Starting on the recommendation if you agree.
+```
+
+## Boundaries
+
+- **Unit is the increment.** Files and commits stay inside it; approval is never
+  sought per file.
+- **Evidence over quizzes.** Tests, review, and the recorded reason carry the
+  claim; a quiz on the agent's own account adds nothing.
+- **Per invocation.** Naming the mode selects it, and the next `/todo` is a
+  normal drive, so no stale flag changes behaviour later.
+- **Settled stays settled.** A decision recorded in the run or the repo is not
+  asked again.
+- **The record is the deliverable.** A gate that asks and then implements
+  without recording the answer has not run.
