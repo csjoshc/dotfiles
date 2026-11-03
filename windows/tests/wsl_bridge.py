@@ -58,6 +58,9 @@ class WslBridge(unittest.TestCase):
             base = Path(directory)
             vault = base / 'startup notes'
             shutil.copytree(ROOT / 'obsidian', vault / '.obsidian')
+            ignore = (ROOT / 'obsidian/vault.gitignore').read_text()
+            (vault / '.gitignore').write_bytes((ignore + 'private-cache/\n').encode())
+            (vault / '.obsidian/vault.gitignore').unlink()
             plugins_path = vault / '.obsidian/community-plugins.json'
             plugins = json.loads(plugins_path.read_text())
             plugins_path.write_text(json.dumps([plugin for plugin in plugins if plugin != 'obsidian-importer']))
@@ -90,6 +93,13 @@ class WslBridge(unittest.TestCase):
             before = registry.read_bytes()
             result = status()
             self.assertEqual(result.returncode, 0, result.stderr)
+            ignore_path = vault / '.gitignore'
+            ignore_bytes = ignore_path.read_bytes()
+            ignore_path.write_bytes(ignore_bytes.replace(b'.trash/\n', b''))
+            result = status()
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn('vault.gitignore', result.stderr)
+            ignore_path.write_bytes(ignore_bytes)
             plugins_path.write_text('[]')
             result = status()
             self.assertNotEqual(result.returncode, 0)

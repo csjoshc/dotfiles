@@ -27,6 +27,11 @@ class ConfigTests(unittest.TestCase):
         account = tools / "getent"
         account.write_text('#!/bin/sh\nprintf "test:x:1000:1000::%s:/usr/bin/zsh\\n" "$HOME"\n')
         account.chmod(0o755)
+        # Stub installed harnesses so bootstrap configures their first-run roots.
+        for agent in ("claude", "codex", "devin", "opencode"):
+            executable = tools / agent
+            executable.write_text("#!/bin/sh\nexit 0\n")
+            executable.chmod(0o755)
         # OMP is an external CLI; the fake stores config.yml like the real one, so harness runs for real.
         (tools / "omp").symlink_to(ROOT / "harness/tests/fake_omp.py")
         self.env = dict(os.environ, HOME=str(self.home),
@@ -58,6 +63,33 @@ class ConfigTests(unittest.TestCase):
         before = (self.home / ".gitconfig").read_bytes()
         self.assertEqual(self.run_setup(*args).returncode, 0)
         self.assertEqual((self.home / ".gitconfig").read_bytes(), before)
+
+    def test_fresh_home_gets_merge_gates_without_notification_hooks(self):
+        result = self.run_setup("--no-packages", "--no-sync")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        checked = subprocess.run(
+            ["python3", str(ROOT / "harness/apply.py"), "--profile", "wsl", "--check",
+             "claude.gate", "codex.gate", "devin.gate", "opencode.gate", "omp.gate"],
+            env=self.env, capture_output=True, text=True)
+        self.assertEqual(checked.returncode, 0, checked.stdout + checked.stderr)
+        claude = json.loads((self.home / ".claude/settings.json").read_text())
+        self.assertIn("PreToolUse", claude["hooks"])
+        self.assertNotIn("Stop", claude["hooks"])
+
+    def test_new_pack_profile_gets_merge_gate_during_setup(self):
+        pack = self.base / "pack"
+        (pack / "harness").mkdir(parents=True)
+        (pack / "harness/profiles.json").write_text(json.dumps({"claude": ["~/.claude-pack"]}))
+        result = self.run_setup("--add-pack", pack, "--no-packages", "--no-sync")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        checked = subprocess.run(
+            ["python3", str(ROOT / "harness/apply.py"), "--profile", "wsl", "--check",
+             "claude.gate"],
+            env=self.env, capture_output=True, text=True)
+        self.assertEqual(checked.returncode, 0, checked.stdout + checked.stderr)
+        claude = json.loads((self.home / ".claude-pack/settings.json").read_text())
+        self.assertIn("PreToolUse", claude["hooks"])
+        self.assertNotIn("Stop", claude["hooks"])
 
     def test_installed_hook_runs_the_real_notification_helper(self):
         settings = self.home / ".claude/settings.json"

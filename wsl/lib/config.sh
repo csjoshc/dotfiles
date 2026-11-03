@@ -9,12 +9,13 @@
 export PATH="$HOME/.local/bin:$PATH"
 
 wsl_configure() {
-  local args=(--profile wsl)
+  local args=(--profile wsl --stamp "$STAMP")
   (( ! DRY )) || args+=(--dry-run)
   wsl_configure_base || return
   wsl_default_shell || return
-  python3 "$REPO/harness/apply.py" "${args[@]}" omp.defaults || return
   packs_install_all || return
+  python3 "$REPO/harness/apply.py" "${args[@]}" \
+    claude.gate codex.gate devin.gate opencode.gate omp.gate omp.defaults || return
   wsl_agent_sync || return
   wsl_agent_hooks || return
   wsl_git_hooks || return
