@@ -28,7 +28,7 @@ repos:
         entry: shellcheck -S error
         language: system
         types: [shell]
-        # Vendored skill packs are upstream code; first-party skill scripts are linted like the rest.
+        # Vendored packs are upstream code; first-party skill scripts get linted like the rest.
         exclude: \.zsh$|^zsh/zshrc$|^skills/\.vendor/
       - id: terminal-bindings
         name: terminal binding reference
