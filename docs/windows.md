@@ -50,6 +50,13 @@ Use `bash ./bootstrap-wsl.sh --add-pack ~/private-pack --order 35` in Linux, or 
 
 Git configuration stays a physical local file with a shared include. Configure native Windows and Linux identities/credentials separately; no identity/signing key is guessed. Git LFS and ShellCheck are in the Linux package base. `--git-hooks` / `-GitHooks` opt into pre-commit installation with working gitleaks; installation failures fail setup.
 
+`bootstrap-wsl.sh` links the shared agent-attribution guard and Git hook template into Linux `~/.config/git/` on every setup, independently of `--git-hooks`.
+It leaves `init.templateDir` and existing repository hooks for manual reconciliation.
+With no existing custom template, select it with `git config --global init.templateDir ~/.config/git/template`; preserve a different template and integrate its hooks after review.
+New repositories then inherit the executable `commit-msg` stub.
+For existing repositories, integrate the stub from `git/template/hooks/commit-msg` without overwriting existing hooks, including pre-commit; run it before an existing terminal `exec` or `exit`.
+The other template hooks require their shared branch/ref guards; reconcile those through `/onboard` before selecting the entire template.
+
 ### Committing from Windows and WSL
 
 A checkout shared by Windows and WSL also shares its Git hooks, including across linked worktrees. `pre-commit install` records the installing environment's Python path; installing it in one environment does not make the hook portable to the other. For a WSL-installed hook, run commits from WSL with `pre-commit` and the configured hook tools available there. Use the same worktree and staged changes, for example:

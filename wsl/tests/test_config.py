@@ -76,6 +76,24 @@ class ConfigTests(unittest.TestCase):
         self.assertIn("PreToolUse", claude["hooks"])
         self.assertNotIn("Stop", claude["hooks"])
 
+    def test_fresh_home_installs_a_template_that_blocks_agent_trailers(self):
+        result = self.run_setup("--no-packages", "--no-sync")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        # Template selection and existing-repo hook integration remain explicit user steps.
+        template = self.home / ".config/git/template"
+        repository = self.base / "new repository"
+        initialized = subprocess.run(
+            ["git", "init", "-q", "-b", "feat", f"--template={template}", str(repository)],
+            env=self.env, capture_output=True, text=True)
+        self.assertEqual(initialized.returncode, 0, initialized.stderr)
+        committed = subprocess.run(
+            ["git", "-C", str(repository), "-c", "user.name=Test", "-c",
+             "user.email=test@example.com", "commit", "--allow-empty", "-F", "-"],
+            input="feat: add a thing\n\nCo-Authored-By: Codex <codex@openai.com>\n",
+            env=self.env, capture_output=True, text=True)
+        self.assertNotEqual(committed.returncode, 0, committed.stdout + committed.stderr)
+        self.assertIn("BLOCKED [commit-msg]", committed.stderr)
+
     def test_new_pack_profile_gets_merge_gate_during_setup(self):
         pack = self.base / "pack"
         (pack / "harness").mkdir(parents=True)

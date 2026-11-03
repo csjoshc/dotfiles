@@ -41,6 +41,8 @@ jobs:
           # Hosted runners add writable completions; keep compaudit enabled with distro functions only.
           export FPATH="$(zsh -dfc 'print -r -- ${(j.:.)${(M)fpath:#/usr/share/zsh/functions/*}}')"
           bash wsl/tests/run.sh --strict
+      - name: Installed commit message guard and executable Git modes
+        run: tests/commit_msg_guard_test.sh
   # The skills/ tests (merge gate, sync, tdd, reviews) are platform-independent; tests/run.sh owns them.
   skills:
     runs-on: ubuntu-24.04

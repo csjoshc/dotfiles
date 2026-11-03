@@ -10,6 +10,11 @@ failures=()
 check() { # check <name> <condition exit status>
   if [[ $2 -eq 0 ]]; then pass=$((pass + 1)); else failures+=("$1"); fi
 }
+# DrvFS can report executable files even when a fresh POSIX checkout would not.
+for executable in git/guard/reject-agent-trailer.sh git/template/hooks/commit-msg tests/commit_msg_guard_test.sh; do
+  mode=$(git -C "$repo" ls-files --stage -- "$executable")
+  check "$executable has an executable Git mode" "$([[ $mode == '100755 '* ]]; echo $?)"
+done
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 export HOME=$tmp/home GIT_CONFIG_NOSYSTEM=1

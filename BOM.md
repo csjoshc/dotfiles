@@ -78,8 +78,8 @@ Link targets are relative to each destination where the platform supports it.
 | `git/guard/protect-branches.sh` | `~/.config/git/protect-branches` | `bootstrap.sh` |
 | `git/guard/protect-refs.sh` | `~/.config/git/protect-refs` | `bootstrap.sh` |
 | `git/guard/warn-leave-main.sh` | `~/.config/git/warn-leave-main` | `bootstrap.sh` |
-| `git/guard/reject-agent-trailer.sh` | `~/.config/git/reject-agent-trailer` | `bootstrap.sh` |
-| `git/template` | `~/.config/git/template` | `bootstrap.sh` |
+| `git/guard/reject-agent-trailer.sh` | `~/.config/git/reject-agent-trailer` | `bootstrap.sh` / `bootstrap-wsl.sh` |
+| `git/template` | `~/.config/git/template` | `bootstrap.sh` / `bootstrap-wsl.sh` |
 | `git/tidy.sh` | `~/.local/bin/git-tidy` (run as `git tidy`) | `bootstrap.sh` |
 | `nvim` | `~/.config/nvim` | `bootstrap.sh` |
 | `wezterm/wezterm.lua` | `~/.config/wezterm/wezterm.lua` | `bootstrap.sh` |
@@ -112,9 +112,11 @@ Not links, on purpose:
 
 - `bootstrap.sh` creates the five `~/.config/git/` guard links above (no flag needed).
   The agent reconciles the parts that need judgment: the `gh` guard link, `init.templateDir` and each repo's stubs.
-- `bootstrap.ps1` links the branch, ref and agent-trailer guards into `%USERPROFILE%\.config\git\` so the Git for Windows hooks Codex pushes through, and the commit-msg stub, resolve the canonical guards; WSL terminals use the `bootstrap.sh` links under Linux `~/.config/git/`.
+- `bootstrap.ps1` links the branch, ref and agent-trailer guards into `%USERPROFILE%\.config\git\` so the Git for Windows hooks Codex pushes through, and the commit-msg stub, resolve the canonical guards.
   A link to the right guard with an absolute target reports as `absolute` and is relinked relative without a backup, matching the Mac conversion; a checkout on another drive has no relative path, so its absolute link counts as ready.
   Any other existing destination is preserved and reported.
+- `bootstrap-wsl.sh` links the agent-trailer guard and template under Linux `~/.config/git/`.
+  WSL template selection and per-repository hook integration remain manual; see `docs/windows.md#packs-secrets-and-git`.
 - Clean install, in order: run `bootstrap.sh` for the links, set `init.templateDir`, then add the per-repo stubs through `/onboard` step 0g.
 - `~/.local/bin/gh` resolves before the real `gh` in each harness's shell environment.
   Recognized merge, auto-merge and approval commands require terminal input and output plus typed confirmation.
