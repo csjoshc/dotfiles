@@ -54,22 +54,40 @@ def repo_root() -> str:
     return os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 
 
-def run(argv: list[str], cwd: str, timeout: float | None) -> dict[str, Any]:
-    """Run argv in its own process group; a timeout kills the whole group, not just the child."""
+def _kill_group(proc: subprocess.Popen[bytes]) -> None:
     try:
-        proc = subprocess.Popen(argv, cwd=cwd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                stderr=subprocess.STDOUT, start_new_session=True)
-    except OSError as exc:
-        return {"ok": False, "timed_out": False, "output": f"could not run {argv[0]}: {exc}"}
-    try:
-        out, _ = proc.communicate(timeout=timeout)
-        timed_out = False
-    except subprocess.TimeoutExpired:
         os.killpg(proc.pid, signal.SIGKILL)
-        out, _ = proc.communicate()
-        timed_out = True
-    return {"ok": proc.returncode == 0 and not timed_out, "timed_out": timed_out,
-            "output": out.decode(errors="replace")}
+    except ProcessLookupError:  # the group is already gone
+        pass
+
+
+def run(argv: list[str], cwd: str, timeout: float | None) -> dict[str, Any]:
+    """Run argv in its own process group; a timeout or an interrupt kills the whole group.
+
+    Output goes to a temp file, not a pipe: a daemon the command leaves behind keeps a pipe open and
+    would hold dt until it exits. start_new_session also detaches the group from the terminal, so
+    Ctrl-C reaches dt only; the BaseException handler is what stops the child then.
+    """
+    with tempfile.TemporaryFile() as sink:
+        try:
+            proc = subprocess.Popen(argv, cwd=cwd, stdin=subprocess.DEVNULL, stdout=sink,
+                                    stderr=subprocess.STDOUT, start_new_session=True)
+        except OSError as exc:
+            return {"ok": False, "timed_out": False, "output": f"could not run {argv[0]}: {exc}"}
+        try:
+            proc.wait(timeout=timeout)
+            timed_out = False
+        except subprocess.TimeoutExpired:
+            _kill_group(proc)
+            proc.wait()
+            timed_out = True
+        except BaseException:
+            _kill_group(proc)
+            proc.wait()
+            raise
+        sink.seek(0)
+        return {"ok": proc.returncode == 0 and not timed_out, "timed_out": timed_out,
+                "output": sink.read().decode(errors="replace")}
 
 
 def is_primary_checkout(path: str) -> bool:

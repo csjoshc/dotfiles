@@ -10,6 +10,7 @@ import pty
 import re
 import select
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -1029,6 +1030,63 @@ class DtTests(unittest.TestCase):
         self.assertIn("dt: a changed since last apply; run dt", result.stdout)
 
 
+class RunTests(unittest.TestCase):
+    """dt.run: the child's whole process group is the unit, and a straggler never holds dt hostage."""
+
+    def test_detached_descendant_holding_stdout_does_not_block_run(self):
+        dt = load_dt()
+        code = ("import subprocess, sys; "
+                "subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(8)'], start_new_session=True)")
+        start = time.monotonic()
+        result = dt.run([sys.executable, "-c", code], ".", None)
+        self.assertTrue(result["ok"], result)
+        self.assertLess(time.monotonic() - start, 4, "run waited for a detached descendant to close the pipe")
+
+    def test_timeout_with_detached_descendant_returns_and_reports_timeout(self):
+        dt = load_dt()
+        code = ("import subprocess, sys, time; "
+                "subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(8)'], start_new_session=True); "
+                "time.sleep(30)")
+        start = time.monotonic()
+        result = dt.run([sys.executable, "-c", code], ".", 1)
+        self.assertTrue(result["timed_out"], result)
+        self.assertLess(time.monotonic() - start, 5)
+
+    def test_interrupt_kills_the_child_group(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            pidfile = Path(tmp) / "pid"
+            # A background-launched suite inherits SIGINT ignored; restore it so the signal means Ctrl-C.
+            driver = ("import signal, sys; signal.signal(signal.SIGINT, signal.default_int_handler); "
+                      "sys.path.insert(0, sys.argv[1]); import dt; "
+                      "dt.run(['sh', '-c', 'echo $$ > \"$1\"; sleep 30', 'sh', sys.argv[2]], '.', None)")
+            proc = subprocess.Popen([sys.executable, "-c", driver, str(ROOT / "tools"), str(pidfile)],
+                                    stderr=subprocess.DEVNULL)
+            pid = None
+            try:
+                deadline = time.monotonic() + 10
+                while time.monotonic() < deadline and not (pidfile.exists() and pidfile.read_text().strip()):
+                    time.sleep(0.05)
+                pid = int(pidfile.read_text())
+                proc.send_signal(signal.SIGINT)
+                proc.wait(timeout=10)
+                gone = False
+                for _ in range(40):
+                    try:
+                        os.kill(pid, 0)
+                    except ProcessLookupError:
+                        gone = True
+                        break
+                    time.sleep(0.05)
+                self.assertTrue(gone, "the apply outlived an interrupted dt")
+            finally:
+                proc.kill()
+                if pid:
+                    try:
+                        os.killpg(pid, signal.SIGKILL)
+                    except OSError:
+                        pass
+
+
 STATUS_CLASSES = ROOT / "tests/dt_status_classes.json"
 ANY_STATE = {"ok", "skip"}
 
@@ -1083,6 +1141,16 @@ class RealRepoTests(unittest.TestCase):
         (cls.seed / ".local/bin").mkdir(parents=True)
         (cls.seed / ".omp/agent").mkdir(parents=True)
         shutil.copy2(cls.bin / "omp", cls.seed / ".local/bin/omp")
+        # An npm-shaped guard (harness finds it by the package.json two levels above the real file)
+        # that blocks like the real one when the guard check probes `cc-safety-net hook`.
+        package = cls.seed / ".local/lib/node_modules/cc-safety-net"
+        (package / "dist/bin").mkdir(parents=True)
+        (package / "dist/pi").mkdir()
+        (package / "dist/index.js").write_text("\n")  # the opencode and omp plugins link to these
+        (package / "dist/pi/index.js").write_text("\n")
+        (package / "package.json").write_text('{"name": "cc-safety-net"}\n')
+        cls.stub(package / "dist/bin", "cc-safety-net.js", "echo '{\"permissionDecision\":\"deny\"}'")
+        (cls.seed / ".local/bin/cc-safety-net").symlink_to("../lib/node_modules/cc-safety-net/dist/bin/cc-safety-net.js")
         build = {**cls.env_for(cls.seed, cls.base / "unused"), "DT_TEST_BREW_MARK": str(cls.base / "brew.mark")}
         subprocess.run(["./bootstrap.sh", "--fix-links"], cwd=cls.repo, env=build, check=True, capture_output=True,
                        stdin=subprocess.DEVNULL)
@@ -1314,6 +1382,30 @@ class RealRepoTests(unittest.TestCase):
                                         f"{entry['id']} {key} runs {rel}, outside owns {entry['owns']}")
         self.assertGreaterEqual(checked, 8)
 
+    def test_runtime_files_a_component_ships_or_runs_are_owned_by_it(self):
+        """A file outside owns never marks its component changed: the gap lint cannot see."""
+        manifest = {e["id"]: e for e in json.loads((self.repo / "components.json").read_text())["components"]}
+        sys.path.insert(0, str(ROOT / "tools"))
+        try:
+            import dt_core
+        finally:
+            sys.path.remove(str(ROOT / "tools"))
+
+        def assert_owned(cid, rel):
+            self.assertTrue((self.repo / rel).exists(), rel)
+            self.assertTrue(dt_core.owned_files([rel], manifest[cid]["owns"]), f"{cid} does not own {rel}")
+
+        conf = (self.repo / "wezterm/tmux/tmux.conf").read_text()
+        wsl_run = set(re.findall(r'BOOTSTRAP_WSL/([\w.-]+)', conf))
+        self.assertGreaterEqual(len(wsl_run), 5)
+        for name in wsl_run | {"project_label.py", "tmux.conf"}:  # bar.py imports project_label
+            assert_owned("wezterm-tmux", f"wsl/{name}")
+        for name in re.findall(r'wsl/([\w.-]+\.py)', (self.repo / "wezterm/lib/panes.lua").read_text()):
+            assert_owned("wezterm-lib", f"wsl/{name}")
+        shipped = re.findall(r'\$HERE/\.\./wsl/|lib/([\w]+\.py)', (self.repo / "iterm2/install.sh").read_text())
+        for name in {n for n in shipped if n and (self.repo / "wsl" / n).exists()}:
+            assert_owned("iterm2", f"wsl/{name}")
+
     # AC-9, AC-10
     def classes(self):
         return json.loads(STATUS_CLASSES.read_text())
@@ -1443,7 +1535,13 @@ def fix_harness(t):
     path.write_text(json.dumps(data))
 
 
+def fix_guard_broken(t):
+    (t.home / ".local/bin/cc-safety-net").unlink()
+    t.stub(t.home / ".local/bin", "cc-safety-net", "exit 127")
+
+
 FIXTURES = {
+    "guard-broken": fix_guard_broken,
     "broken-link": fix_broken, "wrong-link": fix_wrong, "replaced-link": fix_replaced, "missing-link": fix_missing,
     "clean-links": fix_clean, "wezterm-lua-in-home": fix_shadow_file, "foreign-config-env": fix_shadow_env,
     "uncommitted-file": fix_dirty, "long-agents-md": fix_long, "shadowing-gh": fix_brew_shadow,

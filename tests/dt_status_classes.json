@@ -112,6 +112,13 @@
     "output": "omp is missing"
   },
   {
+    "old_class": "DRIFT cc-safety-net",
+    "component": "cc-safety-net",
+    "fixture": "guard-broken",
+    "state": "drift",
+    "output": "cc-safety-net"
+  },
+  {
     "old_class": "DRIFT macos defaults",
     "component": "macos-defaults",
     "fixture": "defaults-not-false",

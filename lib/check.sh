@@ -13,7 +13,7 @@ STAMP=none DRY=0
 . "$REPO/lib/links.sh"
 . "$REPO/lib/status.sh"
 
-names="base-links wezterm-shadow brew-shadow wezterm-build omp defaults packs vaults agents-md-length app <bundle> login-home"
+names="base-links wezterm-shadow brew-shadow wezterm-build omp guard defaults packs vaults agents-md-length app <bundle> login-home"
 usage() { echo "usage: lib/check.sh <$names>" >&2; exit 2; }
 [[ $# -ge 1 ]] || usage
 
@@ -23,6 +23,7 @@ case $1 in
   brew-shadow) brew_shadow_status ;;
   wezterm-build) wezterm_build_status ;;
   omp) omp_status ;;
+  guard) guard_status ;;
   defaults) macos_defaults_status ;;
   packs) packs_status ;;
   # Same rule bootstrap --status applies: a DRIFT line, missing=N with N above 0, or a MISSING word.

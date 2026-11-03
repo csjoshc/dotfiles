@@ -11,7 +11,7 @@
       "id": "wezterm-lib",
       "title": "WezTerm Lua modules",
       "platforms": ["mac"],
-      "owns": ["wezterm/lib/**"],
+      "owns": ["wezterm/lib/**", "wsl/program_clone_lease.py", "wsl/procinfo.py"],
       "check": ["lib/check.sh", "base-links"],
       "apply": null,
       "activate": {"kind": "reload", "safe": true},
@@ -21,7 +21,7 @@
       "id": "wezterm-tmux",
       "title": "WezTerm tmux backend",
       "platforms": ["mac"],
-      "owns": ["wezterm/tmux/**", "wsl/tmux.conf"],
+      "owns": ["wezterm/tmux/**", "wsl/tmux.conf", "wsl/*.py", "wsl/*.sh"],
       "check": ["lib/check.sh", "base-links"],
       "apply": null,
       "activate": {"kind": "reload", "safe": false, "hint": "scripts apply on the next window; for tmux.conf run: tmux -L wezterm source-file ~/.config/wezterm/tmux/tmux.conf (running panes keep running)"},
@@ -93,7 +93,7 @@
       "title": "iTerm2 profile and daemon",
       "platforms": ["mac"],
       "installed": ["lib/check.sh", "app", "iTerm.app"],
-      "owns": ["iterm2/**", "wsl/program_clone_lease.py", "wsl/opencode_session_owner.py"],
+      "owns": ["iterm2/**", "wsl/program_clone_lease.py", "wsl/opencode_session_owner.py", "wsl/procinfo.py"],
       "check": ["iterm2/install.sh", "--check"],
       "apply": ["iterm2/install.sh"],
       "activate": {"kind": "rerun", "safe": true},
@@ -169,6 +169,14 @@
       "owns": [],
       "check": ["lib/check.sh", "omp"],
       "activate": {"kind": "none", "safe": true, "hint": "run ./bootstrap.sh"}
+    },
+    {
+      "id": "cc-safety-net",
+      "title": "agent command guard is installed and blocks",
+      "platforms": ["mac"],
+      "owns": [],
+      "check": ["lib/check.sh", "guard"],
+      "activate": {"kind": "none", "safe": true, "hint": "rerun ./bootstrap.sh"}
     },
     {
       "id": "macos-defaults",
