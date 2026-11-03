@@ -17,7 +17,7 @@ Examples: [TESTS.md](TESTS.md).
 - **Tautological:** the expected value is recomputed the way the code computes it (`expect(add(a, b)).toBe(a + b)`), so it passes by construction. Take expected values from an independent source: a known literal, a worked example, the spec.
 - **Horizontal slicing:** all tests first, then all code. Bulk tests check imagined behavior and the shape of things, and you commit to test structure before you understand the code. Work in vertical slices: each test is a tracer bullet shaped by what the last cycle taught you.
 
-Mechanical ones are checked: `python3 ~/dotfiles/skills/tdd/scripts/test_smell.py <paths>` reports `no-assert`, `vacuous-assert` and `duplicate-body`; delete or tighten what it flags.
+In Python trees, `python3 ~/dotfiles/skills/tdd/scripts/test_smell.py <paths>` checks the mechanical ones (`no-assert`, `vacuous-assert`, `duplicate-body`); elsewhere apply them by hand. Delete or tighten what it flags.
 
 More: [shared/TEST_ANTI_PATTERNS.md](../shared/TEST_ANTI_PATTERNS.md).
 
