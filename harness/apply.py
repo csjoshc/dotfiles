@@ -11,6 +11,7 @@ An installed agent gets its config directory (and any pack profile's) created fi
 the merge gate above all, are in place before its first launch; an agent that is not installed is
 skipped. omp.defaults also skips when omp is not installed.
 Output is one line per part: ok, MISSING, DRIFT (check), changed, would (dry run), skip, note, conflict.
+--dry-run also prints a unified diff of each JSON file to stderr.
 Exit 1 on a conflict, or with --check on anything MISSING or DRIFT.
 """
 from __future__ import annotations
