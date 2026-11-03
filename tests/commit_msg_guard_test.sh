@@ -42,6 +42,38 @@ out=$(commit $'feat: add a thing\n\nGenerated with Codebuff 🤖'); rc=$?
 check "a generated-with signature is blocked" "$(blocked "$rc" "$out"; echo $?)"
 out=$(commit $'feat: add a thing\n\nCo-Authored-By: Jane Doe <jane@example.com>'); rc=$?
 check "a human co-author passes" "$(allowed "$rc"; echo $?)"
+for identity in \
+  'Jane Thompson <jane@example.com>' \
+  'Jane Doe <jane@company.com>' \
+  'Claudette Doe <jane@example.com>' \
+  'Claudeberg Doe <jane@example.com>' \
+  'Jane Codexson <jane@example.com>' \
+  'Devinson Doe <jane@example.com>' \
+  'Jane Doe <mycodex@example.com>' \
+  'Jane Doe <jane+claudette@example.com>' \
+  'Jane Doe <jane_codexson@example.com>' \
+  'Jane Doe <jane@claude.example>' \
+  'Jane Doe <jane@openai.com>' \
+  'Jane Doe <jane@codebuff.com>' \
+  'Jane Doe <jane@my-codex-company.com>'; do
+  out=$(commit "$(printf 'feat: add a thing\n\nCo-Authored-By: %s' "$identity")"); rc=$?
+  check "a human co-author containing an agent substring passes: $identity" "$(allowed "$rc"; echo $?)"
+done
+for identity in \
+  'Claude Code <noreply@example.com>' \
+  'GitHub Copilot <noreply@example.com>' \
+  'Review (CoDeX) <noreply@example.com>' \
+  'Jane Doe <claude@example.com>' \
+  'Jane Doe <claude+reviews@example.com>' \
+  'Jane Doe <team.codex@example.com>' \
+  'Jane Doe <copilot-bot@example.com>' \
+  'Jane Doe <build_openai@example.com>'; do
+  out=$(commit "$(printf 'feat: add a thing\n\nCo-Authored-By: %s' "$identity")"); rc=$?
+  check "an agent token in the name or email local part is blocked: $identity" \
+    "$(blocked "$rc" "$out"; echo $?)"
+done
+out=$(commit $'feat: add a thing\n\nCo-Authored-By: Codex <bot@example.com>\nCo-Authored-By: Jane Doe <jane@company.com>'); rc=$?
+check "a later human co-author does not hide an agent" "$(blocked "$rc" "$out"; echo $?)"
 out=$(commit $'feat: document the claude config\n\nNo trailer here, just prose about claude.'); rc=$?
 check "an agent name in prose passes" "$(allowed "$rc"; echo $?)"
 out=$(commit $'feat: add a thing\n\n# Co-Authored-By: Claude <noreply@anthropic.com>'); rc=$?
