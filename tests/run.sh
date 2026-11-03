@@ -60,18 +60,18 @@ report() { # report <suite> pass|fail|skip [reason]
 run_bootstrap() {
   local out
   suite "agent memory links" "$here/agents_test.sh"
-  echo "== notes store check"
-  python3 -B -I "$here/notes_store_test.py" || status=1
+  echo "== dt lint"
   # DT_REPO unset: lint this repo, not a fixture.
   env -u DT_REPO -u DT_MANIFEST python3 -B "$repo/tools/dt.py" lint || status=1
 
-  echo "== git config and sandbox twins (pytest)"
-  # One xdist run for every ported file; a new pytest file goes on this line.
-  out=$(cd "$repo" && uv run -q pytest -q -n auto tests/git_test.py tests/layers_test.py tests/fix_links_test.py tests/sandbox_test.py tests/dt_test.py 2>&1) || status=1
+  echo "== tests/*_test.py (pytest)"
+  # pyproject.toml's testpaths finds every file, so a new one needs no edit here. A file another
+  # suite runs by name is ignored, one per line, or it runs twice.
+  local ignore=(
+    --ignore=tests/terminal_bindings_test.py # wezterm suite
+  )
+  out=$(cd "$repo" && uv run -q pytest -q -n auto "${ignore[@]}" 2>&1) || status=1
   echo "$out" | tail -3
-  echo "== side panes"
-  python3 -B -I "$here/side_diff_test.py" || status=1
-  python3 -B -I "$here/side_pane_test.py" || status=1
   suite "git tidy" "$here/tidy_test.sh"
   suite "main guard" "$here/main_guard_test.sh"
   suite "commit-msg guard" "$here/commit_msg_guard_test.sh"
@@ -87,13 +87,6 @@ run_bootstrap() {
   echo "== agent harness config owners"
   python3 -B -I "$repo/harness/tests/test_harness.py" 2>&1 | tail -3
   [[ ${PIPESTATUS[0]} -eq 0 ]] || status=1
-  echo "== project runtimes"
-  python3 -B -I "$here/runtime_test.py" || status=1
-  python3 -B -I "$here/example_tool_test.py" || status=1
-  echo "== one colour palette"
-  python3 -B -I "$here/palette_test.py" || status=1
-  echo "== cross-platform line endings"
-  python3 -B -I "$here/line_endings_test.py" || status=1
   echo "== portable terminal evidence checks (no desktop)"
   python3 -B -m unittest discover -s "$here/terminal/unit" || status=1
 }
