@@ -328,6 +328,8 @@ When in doubt, validate rather than dismiss.
    the plan made a topology decision; prefer Operational Hygiene if
    the divergence is between the base config and an override file
    with no plan involvement.
+4. Resolve findings with contradictory fixes by
+   [`standards/FACETS.md#conflicting-advice`](../../standards/FACETS.md#conflicting-advice).
 
 ---
 

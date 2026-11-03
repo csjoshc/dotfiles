@@ -12,7 +12,7 @@ They write nothing.
 | Lens | Asks | Default |
 |---|---|---|
 | minimal | What is the smallest end-to-end slice? What is built for a future that has no named requirement? Which component, abstraction or ticket can go? | yes |
-| boundaries | Are modules decoupled and cohesive? Do boundaries follow domain language and real change pressure (a second consumer, a different rate of change), or are they speculative? Does any layer reach across another? Can each slice land as a leaf, reaching production only through one declared seam, and what is the blast radius where it cannot? | yes |
+| boundaries | Are modules decoupled and cohesive? Do boundaries follow domain language and real change pressure (a second consumer, a different rate of change), or are they speculative? Does any layer reach across another? Can each slice land as a leaf, reaching production only through one declared seam, and what is the blast radius where it cannot? Does each piece follow its facet's rule in `../../standards/FACETS.md`? | yes |
 | failure | How does each slice fail in production? What is irreversible, what leaks data, what crosses a trust boundary? What signal says keep, roll back or revise? | yes |
 | seams | Is every AC verifiable through a named public seam, ideally one per feature? Is the order such that each slice runs on real code? Could `tdd` start from these ACs without discovering the seam mid-build? | yes |
 | anti-patterns | Which entries in `../../shared/ANTI_PATTERNS.md` does the plan hit? | greenfield or over 10 tasks |
@@ -39,7 +39,8 @@ Do not restate the plan. Do not praise. Do not suggest work outside the stated g
 
 1. Collect all reports. Merge duplicate findings: two or more lenses raising the same item is the strongest signal. Drop every Preference not tied to a demanded requirement.
 2. Apply a Blocking item that no other lens contradicts and that does not overturn a Decided entry.
-3. When lenses conflict, the smaller scope wins until a second real consumer exists, unless the failure lens flags irreversible harm, data loss or a security boundary.
+3. When lenses conflict, resolve by `../../standards/FACETS.md#conflicting-advice`.
+   If it still ties, the smaller scope wins until a second real consumer exists, unless the failure lens flags irreversible harm, data loss or a security boundary.
 4. Escalate to the user, as a forced choice with your recommendation, only when the outcome changes scope, cost, or a Decided entry.
 5. Record every finding in the ledger's Panel section as accepted, rejected (reason) or escalated.
 6. One round. Re-run a lens only if synthesis changed the architecture it reviewed.

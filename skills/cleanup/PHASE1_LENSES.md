@@ -54,7 +54,9 @@ After all lenses emit, merge and sort before the ledger:
 1. Drop duplicates (same file + line + rule_code).
 2. If a rubric-derived finding overlaps an arch-violation finding, prefer
    the arch-violation (stronger architectural signal).
-3. Sort by category: Layer → Architectural Drift → Error Handling → Bug
+3. Resolve findings with contradictory fixes by
+   [`standards/FACETS.md#conflicting-advice`](../standards/FACETS.md#conflicting-advice).
+4. Sort by category: Layer → Architectural Drift → Error Handling → Bug
    → Redundancy → Modularity → Standards → Test Gap.
 
 ### When to skip parallel execution
