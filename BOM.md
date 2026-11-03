@@ -9,7 +9,7 @@ Mac unless a line says Windows.
 
 `./bootstrap.sh --status` is the one read-only report for this machine.
 It checks base links, WezTerm shadows and build, Brewfile shadows, packs and vaults, then one `ok`, `skip` or `DRIFT` line per component: iTerm2 and Warp (`install.sh --check`), OMP (installed or not), the macOS defaults below, skill links (`skills/sync/sync.py --audit`) and agent harness configs (`harness/apply.py --check`).
-It exits 1 on any drift; rerunning `./bootstrap.sh` repairs what it owns, and a second run changes nothing (`tests/fix_links_test.sh`).
+It exits 1 on any drift; rerunning `./bootstrap.sh` repairs what it owns, and a second run changes nothing (`tests/fix_links_test.py`).
 
 ## Prerequisites
 

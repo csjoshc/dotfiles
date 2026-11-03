@@ -1,6 +1,7 @@
 """Shared fixtures for tests that run bootstrap.sh against a throwaway HOME.
 
-Ports fixture_init from tests/lib/fixture.sh; delete that file with the last *_test.sh that sources it.
+Ports fixture_init and fixture_copy_repo from tests/lib/fixture.sh; delete that file with the last
+*_test.sh that sources it.
 """
 
 import os
@@ -20,6 +21,8 @@ class Sandbox:
 
     def __init__(self, root: Path) -> None:
         self.root = root
+        # The checkout whose bootstrap.sh runs; copy_repo() swaps in a committed copy.
+        self.repo = REPO
         self.bin = root / "bin"
         self.apps = root / "apps"
         self.bin.mkdir()
@@ -60,10 +63,36 @@ class Sandbox:
         (home / "AGENTS.md").touch()
         return home
 
+    def copy_repo(self) -> Path:
+        """Runs bootstrap.sh from a committed copy of this checkout, so a clean-tree check does not
+        depend on your working tree and a stray write lands in the copy.
+
+        The copy holds what `git add -A` would commit: tracked and untracked files, not ignored ones.
+        """
+        copy = self.root / "repo"
+        listed = subprocess.run(["git", "-C", str(REPO), "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
+                                capture_output=True, text=True, timeout=30, check=True).stdout
+        for rel in filter(None, listed.split("\0")):
+            src = REPO / rel
+            # Tracked but deleted in the working tree.
+            if not os.path.lexists(src):
+                continue
+            (copy / rel).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(src, copy / rel, follow_symlinks=False)
+        # Skill links are sync.py's own suite; a fresh --no-sync home has none, so the audit is a stub.
+        (copy / "skills/sync/sync.py").write_text("import sys\nsys.exit(0)\n")
+        git = ["git", "-C", str(copy), "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"]
+        # The caller's git config could add hooks or a template to this commit.
+        isolated = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+        for args in (["init", "-q"], ["add", "-A"], ["commit", "-qm", "copy"]):
+            subprocess.run([*git, *args], env=isolated, timeout=60, check=True)
+        self.repo = copy
+        return copy
+
     def result(self, home: Path, *args: str, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
         """Runs bootstrap.sh as `home`'s user; stdout holds stdout and stderr interleaved."""
         return subprocess.run(
-            [str(REPO / "bootstrap.sh"), *args],
+            [str(self.repo / "bootstrap.sh"), *args],
             # No installed apps: the iTerm2 and Warp checks would otherwise judge this machine.
             env={**os.environ, "HOME": str(home), "PATH": f"{self.bin}{os.pathsep}{os.environ['PATH']}",
                  "BOOTSTRAP_APPS_DIR": str(self.apps), **(env or {})},

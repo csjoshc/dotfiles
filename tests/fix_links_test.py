@@ -1,0 +1,240 @@
+"""bootstrap.sh --fix-links, and a full bootstrap's second run on a fresh home.
+
+Missing links are repaired; a real file or a foreign link at a destination is reported and left alone.
+Every case runs a committed copy of this repo (Sandbox.copy_repo) against a throwaway HOME with
+conftest.py's stubs; nothing real is touched.
+"""
+
+import filecmp
+import hashlib
+import os
+import re
+import shutil
+import subprocess
+import time
+from pathlib import Path
+
+import pytest
+
+REPO = Path(__file__).resolve().parents[1]
+# Every link starts healthy; these three are the ones drift leaves behind in practice.
+DRIFTED = {
+    ".config/git/warn-leave-main": "git/guard/warn-leave-main.sh",
+    ".local/bin/git-tidy": "git/tidy.sh",
+    ".local/bin/wezterm-notify-codex": "wezterm/codex-notify.sh",
+}
+
+
+def base_link_count() -> int:
+    """Entries in BASE_LINKS, so adding a link does not break the counts below."""
+    table = re.search(r"^BASE_LINKS=\(\n(.*?)^\)", (REPO / "lib/links.sh").read_text(), re.MULTILINE | re.DOTALL)
+    assert table, "BASE_LINKS not found in lib/links.sh"
+    return len(re.findall(r"^  [^#]", table.group(1), re.MULTILINE))
+
+
+N = base_link_count()
+
+
+def named(word: str, out: str) -> list[str]:
+    """The destinations bootstrap.sh output names on its `word` lines (`link     <dst> -> <target>`)."""
+    return sorted(re.findall(rf"^{word} +(\S+)", out, re.MULTILINE))
+
+
+def has_line(pattern: str, out: str) -> bool:
+    return re.search(pattern, out, re.MULTILINE) is not None
+
+
+def is_relative(link: Path) -> bool:
+    return not os.path.isabs(os.readlink(link))
+
+
+def walk(root: Path) -> list[Path]:
+    """Every path under `root` but .git, in order, without following links (find's default)."""
+    paths = []
+    for d, dirs, files in os.walk(root):
+        dirs[:] = sorted(n for n in dirs if n != ".git")
+        paths += [Path(d, name) for name in sorted(dirs + files)]
+    return paths
+
+
+def snapshot(root: Path) -> list[tuple[str, ...]]:
+    """Type, then link target or content hash and mtime, per path: a rewrite, relink or touch shows."""
+    entries: list[tuple[str, ...]] = []
+    for p in walk(root):
+        rel = str(p.relative_to(root))
+        if p.is_symlink():
+            entries.append(("L", rel, os.readlink(p)))
+        elif p.is_dir():
+            entries.append(("D", rel))
+        else:
+            entries.append(("F", rel, hashlib.sha256(p.read_bytes()).hexdigest()[:16], str(p.stat().st_mtime_ns)))
+    return entries
+
+
+def porcelain(repo: Path) -> str:
+    return subprocess.run(["git", "-C", str(repo), "status", "--porcelain"],
+                          capture_output=True, text=True, timeout=30, check=True).stdout
+
+
+def git_global(home: Path, *args: str) -> list[str]:
+    return subprocess.run(["git", "config", "--global", *args], env={**os.environ, "HOME": str(home)},
+                          capture_output=True, text=True, timeout=30, check=False).stdout.splitlines()
+
+
+@pytest.fixture
+def sandbox(sandbox, monkeypatch):
+    # The shell suite's PATH, for bootstrap.sh and the git and zsh checks alike: the stubs, then
+    # Homebrew and the system, so no tool from the caller's own bin dirs answers instead.
+    monkeypatch.setenv("PATH", os.pathsep.join([str(sandbox.bin), "/opt/homebrew/bin", "/usr/bin", "/bin",
+                                                "/usr/sbin", "/sbin"]))
+    # WezTerm sets it in every pane, and --status then reports the linked config as shadowed.
+    monkeypatch.delenv("WEZTERM_CONFIG_FILE", raising=False)
+    sandbox.copy_repo()
+    return sandbox
+
+
+def new_home(sandbox, name: str) -> Path:
+    """A HOME where omp is installed, so harness/ configures it.
+
+    Not Sandbox.home: its ~/AGENTS.md is a base-link destination that --fix-links would skip.
+    """
+    home = sandbox.root / name
+    (home / ".local/bin").mkdir(parents=True)
+    shutil.copy2(sandbox.bin / "omp", home / ".local/bin/omp")
+    (home / ".omp/agent").mkdir(parents=True)
+    return home
+
+
+@pytest.fixture
+def healthy(sandbox) -> Path:
+    """A home after one full bootstrap: every base link starts healthy."""
+    home = new_home(sandbox, "h")
+    result = sandbox.result(home, "--no-sync")
+    assert result.returncode == 0, result.stdout
+    return home
+
+
+def drift(home: Path) -> list[str]:
+    for rel in DRIFTED:
+        (home / rel).unlink()
+    return sorted(str(home / rel) for rel in DRIFTED)
+
+
+def test_a_dry_run_names_the_missing_links_and_creates_nothing(sandbox, healthy):
+    missing = drift(healthy)
+    result = sandbox.result(healthy, "--fix-links", "--dry-run")
+    assert result.returncode == 0, result.stdout
+    assert named("link", result.stdout) == missing, result.stdout
+    assert [p for p in missing if os.path.lexists(p)] == []
+
+
+def test_missing_links_come_back_relative_and_status_turns_green(sandbox, healthy):
+    missing = drift(healthy)
+    result = sandbox.result(healthy, "--fix-links")
+    assert result.returncode == 0, result.stdout
+    assert named("link", result.stdout) == missing, result.stdout
+    assert has_line(rf"^base links ok={N} skip=0$", result.stdout), result.stdout
+    assert {rel: (healthy / rel).resolve() for rel in DRIFTED} == {
+        rel: sandbox.repo / src for rel, src in DRIFTED.items()}
+    assert [rel for rel in DRIFTED if not is_relative(healthy / rel)] == []
+    status = sandbox.result(healthy, "--status")
+    assert status.returncode == 0 and has_line(rf"^base links ok={N} problems=0$", status.stdout), status.stdout
+
+
+def test_an_absolute_managed_link_becomes_relative_without_a_backup(sandbox, healthy):
+    link = healthy / ".local/bin/git-tidy"
+    link.unlink()
+    link.symlink_to(sandbox.repo / "git/tidy.sh")
+    result = sandbox.result(healthy, "--fix-links")
+    assert result.returncode == 0 and named("relink", result.stdout) == [str(link)], result.stdout
+    assert is_relative(link) and link.samefile(sandbox.repo / "git/tidy.sh")
+    assert list(link.parent.glob("git-tidy.pre-bootstrap.*")) == []
+    status = sandbox.result(healthy, "--status")
+    assert status.returncode == 0, status.stdout
+
+
+def test_an_absolute_directory_link_is_relinked_without_writing_into_its_target(sandbox, healthy):
+    link = healthy / ".config/nvim"
+    link.unlink()
+    link.symlink_to(sandbox.repo / "nvim")
+    result = sandbox.result(healthy, "--fix-links")
+    assert result.returncode == 0, result.stdout
+    assert is_relative(link) and link.samefile(sandbox.repo / "nvim")
+    # mv onto a link to a directory moves into that directory, which here is the repo.
+    assert porcelain(sandbox.repo) == ""
+
+
+def test_a_second_fix_links_changes_nothing(sandbox, healthy):
+    drift(healthy)
+    sandbox.result(healthy, "--fix-links")
+    result = sandbox.result(healthy, "--fix-links")
+    assert result.returncode == 0, result.stdout
+    assert re.findall(r"^(?:link|relink|backup) .*", result.stdout, re.MULTILINE) == []
+
+
+def test_a_real_file_or_a_foreign_link_is_skipped_and_fails_the_run(sandbox, healthy):
+    mine, foreign = healthy / ".config/git/protect-refs", healthy / ".local/bin/git-tidy"
+    missing = healthy / ".config/git/warn-leave-main"
+    for p in (mine, foreign, missing):
+        p.unlink()
+    mine.write_text("# mine\n")
+    foreign.symlink_to("/elsewhere.gitconfig")
+    result = sandbox.result(healthy, "--fix-links")
+    assert result.returncode == 1, result.stdout
+    assert named("SKIP", result.stdout) == sorted([str(mine), str(foreign)]), result.stdout
+    assert named("link", result.stdout) == [str(missing)], "a skip does not stop the other repairs"
+    assert has_line(rf"^base links ok={N - 2} skip=2$", result.stdout), result.stdout
+    assert mine.read_text() == "# mine\n" and not mine.is_symlink()
+    assert os.readlink(foreign) == "/elsewhere.gitconfig"
+    assert list(mine.parent.glob("protect-refs.pre-bootstrap.*")) == []
+
+
+def test_links_into_another_checkout_are_foreign_and_left_alone(sandbox):
+    home = new_home(sandbox, "legacy")
+    old = home / "bootstrap"
+    (old / "zsh").mkdir(parents=True)
+    (old / "git").mkdir()
+    shutil.copy2(sandbox.repo / "zsh/zshrc", old / "zsh/zshrc")
+    shutil.copy2(sandbox.repo / "git/gh-guard.sh", old / "git/gh-guard.sh")
+    (home / ".zshrc").symlink_to(old / "zsh/zshrc")
+    (home / ".local/bin/gh").symlink_to(old / "git/gh-guard.sh")
+    (home / ".gitconfig").write_text(f"# bootstrap: begin\n[include]\n  path = {old}/git/gitconfig\n"
+                                     "# bootstrap: end\n[user]\n  name = Preserve\n")
+    # The old checkout's gh guard first on PATH, as on the machine it set up.
+    result = sandbox.result(home, "--fix-links", env={"PATH": f"{home / '.local/bin'}{os.pathsep}{os.environ['PATH']}"})
+    assert result.returncode == 1 and named("SKIP", result.stdout) == [str(home / ".zshrc")], result.stdout
+    assert (home / ".zshrc").samefile(old / "zsh/zshrc")
+    assert (home / ".local/bin/gh").samefile(old / "git/gh-guard.sh")
+    assert str(sandbox.repo / "git/gitconfig") in git_global(home, "--includes", "--get-all", "include.path")
+    assert git_global(home, "--get", "user.name") == ["Preserve"]
+    assert str(old) not in (home / ".gitconfig").read_text()
+
+
+def test_a_second_full_run_on_a_fresh_home_changes_nothing_and_the_install_works(sandbox):
+    home = new_home(sandbox, "fresh")
+    first = sandbox.result(home, "--no-sync")
+    before = snapshot(home)
+    time.sleep(1)  # one tick, so a rewrite cannot hide inside the same mtime
+    second = sandbox.result(home, "--no-sync")
+    assert (first.returncode, second.returncode) == (0, 0), first.stdout + second.stdout
+    assert len([e for e in before if e[0] == "L"]) >= N, "the install produced links to compare"
+    assert snapshot(home) == before
+    assert re.findall(r"^(?:link|relink|unlink|backup|prune|write|copy|create|changed|hooks) .*", second.stdout, re.MULTILINE) == []
+    assert porcelain(sandbox.repo) == ""
+
+    # Behavior of the result, not the installer's own list.
+    shell = subprocess.run(["zsh", "-ic", "exit 0"], env={**os.environ, "HOME": str(home), "TERM": "xterm-256color"},
+                           stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60, check=False)
+    assert shell.returncode == 0, shell.stderr
+    tidy = home / ".local/bin/git-tidy"
+    assert os.access(tidy, os.X_OK) and tidy.stat().st_size > 0
+    assert filecmp.cmp(home / ".zshrc", sandbox.repo / "zsh/zshrc", shallow=False)
+    paths = walk(home)
+    assert [p for p in paths if p.is_symlink() and not p.exists()] == [], "no link dangles"
+    assert [p for p in paths if ".pre-bootstrap." in p.name] == []
+    assert [p for p in paths + walk(sandbox.repo) if ".tmp-link." in p.name] == []
+    # Parent directories hold user data: a link into the repo here would write runtime files into it.
+    parents = [".config", ".config/git", ".config/wezterm", ".local", ".local/bin", ".claude"]
+    assert {d: (home / d).is_dir() and not (home / d).is_symlink() for d in parents} == dict.fromkeys(parents, True)
+    # Secrets and local identity are created by their own steps, not here.
+    assert [f for f in (".secrets", ".gitconfig.local", ".config/secrets/work.env") if os.path.lexists(home / f)] == []
