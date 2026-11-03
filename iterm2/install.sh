@@ -113,13 +113,14 @@ runtime_present() {
 # iTerm2 starts scripts through ~/.config/iterm2/AppSupport, a link to $support without spaces.
 daemon_pattern="$daemon|$HOME/.config/iterm2/AppSupport/Scripts/AutoLaunch/bootstrap.py|$snapshot/agent.py"
 OSASCRIPT=${ITERM2_OSASCRIPT:-osascript}
+PS=${ITERM2_PS:-ps}
 daemon_changed=0
 
 # AutoLaunch only fires when iTerm2 starts, so after an update swap the running daemon in place.
 restart_daemon() {
   runtime_present || return 0
   # pgrep misses the app process on macOS 27; ps sees it. No grep -q: pipefail plus SIGPIPE.
-  if [[ $(ps -axo comm=) != *"/iTerm.app/Contents/MacOS/iTerm2"* ]]; then
+  if [[ $("$PS" -axo comm=) != *"/iTerm.app/Contents/MacOS/iTerm2"* ]]; then
     echo "iterm2   daemon starts with iTerm2"
     return 0
   fi
