@@ -103,6 +103,8 @@ end
 -- U+273B has no emoji form so it takes the tab color; U+2733 renders as a green color emoji.
 local AGENT_LABEL = { claude = "\u{273b}", codex = "codex", opencode = "opencode", omp = "omp" }
 local SHELLS = { zsh = true, bash = true, sh = true, fish = true }
+-- ConPTY titles a WSL pane after its Windows host process, not the Linux program inside it.
+local CONSOLE_HOSTS = { wslhost = true, wsl = true, conhost = true, openconsole = true }
 -- Branch lookups shell out to git, so each cwd is cached. format-tab-title cannot run child
 -- processes at all (it is not allowed to yield), so only update-status fills the cache.
 local GIT_TTL = 30
@@ -175,6 +177,12 @@ local function plain_title(title)
 	return (title:gsub("^[\128-\255%s]+", ""))
 end
 
+-- True when the title is the Windows console host ConPTY substitutes for a program's own title.
+local function console_host_title(title)
+	local name = title:lower():gsub("^.*[/\\]", ""):gsub("%.exe$", "")
+	return CONSOLE_HOSTS[name] == true
+end
+
 -- The task summary an agent put in its title, minus the agent's own name and default titles.
 local function task_summary(agent, title)
 	local text = plain_title(title)
@@ -199,6 +207,9 @@ local function tab_label(pane_info)
 	local cwd = state and state.cwd or cwd_path(pane_info.current_working_dir)
 	local repo = repo_label(cwd, false)
 	local title = plain_title(pane_info.title or "")
+	if console_host_title(title) then
+		title = ""
+	end
 	local parts = {}
 	if agent then
 		parts[1] = AGENT_LABEL[agent]
