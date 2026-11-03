@@ -1,0 +1,143 @@
+"""Tests for skill_audit.py, including the gate over this repository's own skills tree."""
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+SKILLS_ROOT = Path(__file__).resolve().parents[1]
+SCRIPT = Path(__file__).with_name("scripts") / "skill_audit.py"
+
+GOOD_SKILL = """---
+name: {name}
+description: "Audits a thing against the conventions. Use when checking a thing before merging."
+---
+
+# {name}
+
+Short body.
+"""
+
+
+def write(path, text):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text)
+    return path
+
+
+def audit(root, *flags):
+    return subprocess.run([sys.executable, "-B", str(SCRIPT), str(root), *flags],
+                          capture_output=True, text=True)
+
+
+def test_repository_skills_tree_passes():
+    result = audit(SKILLS_ROOT, "--ignore", ".vendor", "--ignore", "archify")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "FAIL: 0" in result.stdout
+
+
+def test_broken_first_party_skill_fails(tmp_path):
+    write(tmp_path / "bad" / "SKILL.md", "# no frontmatter\n")
+    result = audit(tmp_path)
+    assert result.returncode == 1
+    assert "[FAIL] bad/SKILL.md :: frontmatter" in result.stdout
+
+
+def test_vendored_tree_is_not_audited(tmp_path):
+    write(tmp_path / "good" / "SKILL.md", GOOD_SKILL.format(name="good"))
+    write(tmp_path / ".vendor" / "pack" / "SKILL.md", "# upstream skill, no frontmatter\n")
+    write(tmp_path / ".vendor" / "pack" / "CHANGELOG.md", "no heading\n")
+    result = audit(tmp_path)
+    assert result.returncode == 0, result.stdout
+    assert ".vendor" not in result.stdout
+
+
+def test_symlinked_pack_skill_is_not_audited(tmp_path):
+    outside = tmp_path / "outside"
+    write(outside / "SKILL.md", "# upstream skill, no frontmatter\n")
+    root = tmp_path / "skills"
+    write(root / "good" / "SKILL.md", GOOD_SKILL.format(name="good"))
+    try:
+        os.symlink(outside, root / "pack", target_is_directory=True)
+    except OSError:
+        pytest.skip("symlinks are not permitted here")
+    result = audit(root)
+    assert result.returncode == 0, result.stdout
+    assert "pack/" not in result.stdout
+
+
+def test_ignored_directory_is_not_audited(tmp_path):
+    write(tmp_path / "good" / "SKILL.md", GOOD_SKILL.format(name="good"))
+    write(tmp_path / "packs" / "SKILL.md", "# upstream skill, no frontmatter\n")
+    result = audit(tmp_path, "--ignore", "packs")
+    assert result.returncode == 0, result.stdout
+    assert "packs/" not in result.stdout
+
+
+def test_ignoring_a_tree_is_opt_in(tmp_path):
+    write(tmp_path / "good" / "SKILL.md", GOOD_SKILL.format(name="good"))
+    write(tmp_path / "packs" / "SKILL.md", "# upstream skill, no frontmatter\n")
+    result = audit(tmp_path)
+    assert result.returncode == 1
+    assert "[FAIL] packs/SKILL.md :: frontmatter" in result.stdout
+
+
+def test_nested_skill_is_audited(tmp_path):
+    write(tmp_path / "good" / "SKILL.md", GOOD_SKILL.format(name="good"))
+    write(tmp_path / "packs" / "skill-a" / "SKILL.md", "# upstream skill, no frontmatter\n")
+    result = audit(tmp_path)
+    assert result.returncode == 1
+    assert "[FAIL] packs/skill-a/SKILL.md :: frontmatter" in result.stdout
+
+
+def test_nested_skill_under_an_ignored_pack_is_skipped(tmp_path):
+    write(tmp_path / "good" / "SKILL.md", GOOD_SKILL.format(name="good"))
+    write(tmp_path / "packs" / "skill-a" / "SKILL.md", "# upstream skill, no frontmatter\n")
+    result = audit(tmp_path, "--ignore", "packs")
+    assert result.returncode == 0, result.stdout
+    assert "packs/" not in result.stdout
+
+
+def test_paths_scope_the_audit(tmp_path):
+    write(tmp_path / "good" / "SKILL.md", GOOD_SKILL.format(name="good"))
+    write(tmp_path / "bad" / "SKILL.md", "# upstream skill, no frontmatter\n")
+    scoped = audit(tmp_path, str(tmp_path / "good" / "SKILL.md"))
+    assert (scoped.returncode, "bad/" in scoped.stdout) == (0, False)
+    whole = audit(tmp_path)
+    assert whole.returncode == 1
+    assert "[FAIL] bad/SKILL.md :: frontmatter" in whole.stdout
+
+
+def test_a_changed_companion_audits_its_skill(tmp_path):
+    write(tmp_path / "skill" / "SKILL.md", "# no frontmatter\n")
+    write(tmp_path / "skill" / "NOTES.md", "# notes\n")
+    result = audit(tmp_path, str(tmp_path / "skill" / "NOTES.md"))
+    assert result.returncode == 1
+    assert "[FAIL] skill/SKILL.md :: frontmatter" in result.stdout
+
+
+def test_paths_outside_the_root_are_ignored(tmp_path):
+    write(tmp_path / "skills" / "good" / "SKILL.md", GOOD_SKILL.format(name="good"))
+    outside = write(tmp_path / "elsewhere" / "bad" / "SKILL.md", "# no frontmatter\n")
+    result = audit(tmp_path / "skills", str(outside))
+    assert result.returncode == 0, result.stdout
+    assert "elsewhere" not in result.stdout
+
+
+def test_options_between_the_root_and_the_paths(tmp_path):
+    """pre-commit calls: ROOT --ignore X --ignore Y FILES...; argparse must not drop the files."""
+    write(tmp_path / "good" / "SKILL.md", GOOD_SKILL.format(name="good"))
+    write(tmp_path / "packs" / "SKILL.md", "# upstream skill, no frontmatter\n")
+    result = audit(tmp_path, "--ignore", "packs", str(tmp_path / "good" / "SKILL.md"))
+    assert result.returncode == 0, result.stdout
+    assert "packs/" not in result.stdout
+
+
+def test_warnings_do_not_fail_the_gate(tmp_path):
+    write(tmp_path / "good" / "SKILL.md", GOOD_SKILL.format(name="good"))
+    notes = "\n".join(f"line {n}" for n in range(120)) + "\n"
+    write(tmp_path / "good" / "references" / "long-notes.md", notes)
+    result = audit(tmp_path)
+    assert result.returncode == 0, result.stdout
+    assert "[WARN] good/references/long-notes.md :: no-contents" in result.stdout
