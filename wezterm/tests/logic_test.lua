@@ -659,6 +659,13 @@ lbl = label_for({ title = "zsh", current_working_dir = "/work/myrepo" })
 check("T3 a bare shell in a repo shows just repo@branch", lbl:find(" myrepo@main ", 1, true) ~= nil and not lbl:find("zsh", 1, true), lbl)
 lbl = label_for({ title = "vim notes.md", current_working_dir = "/work/myrepo" })
 check("T3 other programs keep their title", lbl:find("vim notes.md \u{b7} myrepo@main", 1, true) ~= nil, lbl)
+-- On Windows ConPTY titles a WSL pane after its host process, not the program the shell runs.
+for _, host in ipairs({ "wslhost.exe", "WSL.EXE", "C:\\Windows\\System32\\wslhost.exe" }) do
+	lbl = label_for({ title = host, current_working_dir = "/work/myrepo" })
+	check("T3b a console host is not a tab name", lbl:find(" 1: myrepo@main ", 1, true) ~= nil and not lbl:lower():find(".exe", 1, true), lbl)
+end
+lbl = label_for({ title = "wslhost.exe", current_working_dir = "/tmp/elsewhere" })
+check("T3b a console host outside a repo is named by its directory", lbl:find(" 1: elsewhere ", 1, true) ~= nil, lbl)
 lbl = label_for({ title = "zsh", current_working_dir = "/tmp/elsewhere" })
 check("T4 a bare shell outside a repo is named by its directory", lbl:find(" 1: elsewhere ", 1, true) ~= nil and not lbl:find("zsh", 1, true), lbl)
 lbl = label_for({ title = "", current_working_dir = "/tmp/elsewhere/" })

@@ -106,6 +106,7 @@ Every OS difference goes through `lib/platform.lua` (modifier map, shell, open k
 With Shift in a chord WezTerm matches the shifted character, so punctuation binds by physical key (`phys:LeftBracket`); letters are case-folded and need nothing.
 WezTerm's Windows defaults use Ctrl+Shift, so `shortcuts.lua` rebinds the Cmd defaults (new tab, copy, font size) to Alt there; the Mac keeps WezTerm's own.
 On Windows the GUI only sees `wsl.exe`, never the Linux program in a pane.
+ConPTY reports the host process (`wslhost.exe`) as the pane title, so `agent_status.lua` drops console-host names from the tab label, leaving the folder or `repo@branch` the Mac shows.
 `wsl.zsh` writes the pane's cwd and tty to its status record and `wsl_bridge.py` reads the foreground program from that tty; without a record, clone opens a plain shell rather than relaunching `wsl.exe`.
 Cloning starts a fresh app session in a leased worktree, preserving the source directory relative to the repository root.
 WSLENV carries `WEZTERM_PANE` and translates the status and bridge paths, which assumes the standard `/mnt/<drive>` automount.
