@@ -87,6 +87,7 @@ Link targets are relative to each destination where the platform supports it.
 | `wezterm/notify.sh` | `~/.local/bin/wezterm-notify` | `bootstrap.sh` |
 | `wezterm/codex-notify.sh` | `~/.local/bin/wezterm-notify-codex` | `bootstrap.sh` |
 | `wezterm/opencode/wezterm-notify.js` | `~/.config/opencode/plugins/wezterm-notify.js` | `bootstrap.sh` |
+| `wezterm/omp/wezterm-notify.js` | `~/.omp/agent/extensions/wezterm-notify.js` | `harness/apply.py omp.notify` (Mac) |
 | `claude/themes/claude-orange.json` | `~/.claude/themes/claude-orange.json` | `bootstrap.sh` |
 | `agents/memory-context.sh` | `~/.local/bin/agent-memory-context` | `bootstrap.sh` |
 | `agents/notes-store-check.sh` | `~/.local/bin/notes-store-check` | `bootstrap.sh` |

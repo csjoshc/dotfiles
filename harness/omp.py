@@ -1,4 +1,4 @@
-"""OMP: the merge-gate extension link in every profile, and config defaults in the default one.
+"""OMP: the merge-gate extension link in every profile, the Mac notify extension link, and config defaults in the default one.
 
 Pack profiles get the gate only: their config (provider, model, effort) belongs to the pack.
 """
@@ -12,7 +12,7 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
-from harnesslib import ADAPTERS, MANAGED, Context, Result, link, pack_profiles
+from harnesslib import ADAPTERS, MANAGED, REPO, Context, Result, link, pack_profiles
 
 DEFAULTS: dict[str, Any] = MANAGED["omp"]["defaults"]
 KEY = re.compile(r"""(["']?)([^"':#{}\[\]]+?)\1\s*:(?:\s|$)""")
@@ -26,6 +26,10 @@ def run(ctx: Context, parts: set[str]) -> list[Result]:
         for profile_root in dict.fromkeys([root, *extra]):
             results.append(link(ctx, "omp.gate", ADAPTERS / "omp" / "merge-gate.ts",
                                 profile_root / "extensions" / "merge-gate.ts", profile_root))
+    # WSL notifies through wsl/omp/bootstrap-notify.js, wired by bootstrap-wsl.sh.
+    if "notify" in parts and ctx.profile == "mac":
+        results.append(link(ctx, "omp.notify", REPO / "wezterm/omp/wezterm-notify.js",
+                            root / "extensions" / "wezterm-notify.js", root))
     if "defaults" in parts:
         results += defaults(ctx, root)
     return results
@@ -114,5 +118,5 @@ def omp(exe: str, env: dict[str, str], *args: str) -> str:
     return subprocess.run([exe, "config", *args], env=env, capture_output=True, text=True, check=True).stdout
 
 
-PARTS = ("gate", "defaults")
+PARTS = ("gate", "notify", "defaults")
 PACK_PARTS = ("gate",)  # the defaults stay out of pack profiles
