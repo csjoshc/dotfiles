@@ -30,8 +30,9 @@
 - [x] Use the quality rubric selectively; escalate consequential decisions rather than size alone.
 - [x] Rely heavily on validation - captured extensively, but not thrown in our face in the PR description.
   Maybe added as a comment, tracked locally, or in the CI workflow on GitHub.
-- [ ] Plan code so AI can easily work on isolated features as "leaf nodes" - tasks or modules highly sandboxed in their potential blast radius - and build in integration feature gating so we can easily test an "on and off" pattern without too many branches or worktrees.
+- [x] Plan code so AI can easily work on isolated features as "leaf nodes" - tasks or modules highly sandboxed in their potential blast radius - and build in integration feature gating so we can easily test an "on and off" pattern without too many branches or worktrees.
   For example, design new code as "leaf code" loosely coupled to production code.
+  Landed as: `leaf node` and `blast radius` in `standards/MODULARITY.md`, a boundaries-lens question in `challenge`, a leaf-placement rule in `spec`, and flag discipline in `shared/TICKET_CONTRACT.md#feature-gates` and `tdd/references/slicing.md`.
 - [ ] Not writing useless tests.
 - [ ] Runtime evidence - logs - don't seem to be integrated much in my skills at all.
 - [ ] UI proof?

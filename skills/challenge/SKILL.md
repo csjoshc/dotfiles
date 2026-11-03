@@ -50,6 +50,7 @@ Requirements come before components, but do not stall design talk the user opens
 - For every new component, abstraction or protocol: why not a function in the existing module, or something already available?
 - Brownfield: name behavior that must not break and the evidence needed to preserve it.
 - Assess consequential assumptions using `../shared/ASSUMPTION_TIERS.md`; reuse prior decisions and ask only when a load-bearing choice remains unresolved.
+- Name each slice's blast radius: which existing callers, layers or stored state can it break, and does it reach production through one seam (`../standards/MODULARITY.md`)? A slice that cannot land as a leaf says what makes that unavoidable.
 - Name an anti-pattern from the [shared catalog](../shared/ANTI_PATTERNS.md) only when you hit one.
 - Be relentless, not hostile. Fatigue is not a reason to ship speculative architecture.
   If the user wants to stop with items open, push back once with the list and the risk, then comply: record each as `Deferred (user override)` with a named validation task.
