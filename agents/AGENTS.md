@@ -62,8 +62,8 @@ Only real footguns earn more.
 - `~/dotfiles/skills` is the shared skills tree in the dotfiles repo. `python3 ~/dotfiles/skills/sync/sync.py`
   owns platform links: per-skill links on every harness (Codex keeps `.system/`).
 - `~/AGENTS.md` is the only global memory file, linked from `~/dotfiles/agents/AGENTS.md` so it
-  syncs across machines; `~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md`, `~/.config/opencode/AGENTS.md`
-  and `~/.gemini/GEMINI.md` point at it. Don't fork copies; commit edits.
+  syncs across machines; `~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md`, `~/.config/opencode/AGENTS.md`,
+  `~/.gemini/GEMINI.md` and `~/.AGENTS.md` point at it. Don't fork copies; commit edits.
 
 ## Memory
 Durable facts go in plain AGENTS.md files every harness already loads; never in harness-private
