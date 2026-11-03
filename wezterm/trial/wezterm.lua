@@ -21,6 +21,8 @@ config.default_prog = { here .. "/attach.sh" }
 config.bypass_mouse_reporting_modifiers = "CMD"
 -- Agents raise banners through OSC 777 now (notify.sh), not WezTerm's own Lua.
 config.notification_handling = "SuppressFromFocusedWindow"
+-- Explicit backgrounds (the inactive-pane overcast) stay as translucent as the window itself.
+config.text_background_opacity = config.window_background_opacity
 
 local function alt(key) return act.SendString("\x1b" .. key) end
 -- user-keys[n] in tmux.conf; keep the numbers in step with that file.
