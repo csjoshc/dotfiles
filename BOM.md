@@ -212,10 +212,10 @@ Rules:
 
 Per-project notes store (optional):
 
-One vault holds the agent notes for every project, one folder each: `~/notes/<proj>`.
+One vault holds the agent notes for every project, one folder per repo: `~/notes/<repo>`.
 Register it once with `./bootstrap.sh --add-vault ~/notes`; a vault per project also registers cleanly, because the project folder names differ.
 
-- A checkout reaches its folder through a symlink, never a copy: `mkdir -p .agent-local && ln -s ~/notes/<proj> .agent-local/notes`.
+- A checkout reaches its folder through a symlink, never a copy: `mkdir -p .agent-local && ln -s ~/notes/<repo> .agent-local/notes`.
 - The link points inward, so Obsidian indexes only real files under `~/notes`; `.agent-local/` is in the global `git/ignore`, so the link is machine-local state that no clone carries.
 - Repeat the link in every worktree of that project, all aimed at the same folder; `skills/onboard/SKILL.md` step 0h creates it and names the target in the repo's `AGENTS.md`.
 - Only `notes/` mirrors the vault. `plan/`, `tickets/`, `handoff/` and `memory.md` stay local, and `skills/memory/SKILL.md` reads and writes the store only on request.

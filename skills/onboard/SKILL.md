@@ -112,16 +112,16 @@ Link the project's folder in the user's Obsidian notes vault into the checkout:
 
 ```sh
 mkdir -p .agent-local
-ln -s ~/notes/<proj> .agent-local/notes
+ln -s ~/notes/<repo> .agent-local/notes
 ```
 
-1. Ask for `<proj>` when the repo name matches no folder in `~/notes`; list the folders rather than guessing.
+1. Ask for the folder name when the repo name matches no folder in `~/notes`; list the folders rather than guessing.
 2. Register a vault that must survive machines once with `./bootstrap.sh --add-vault ~/notes`; it seeds settings, merges `vault.gitignore` and runs `git init` in the vault only.
 3. Stop and ask when `.agent-local/notes` is a real directory: replacing it discards notes that never reached the vault.
 4. Repeat the link in every worktree of the project, all pointing at the same folder; `git clean -xdf` removes the link and keeps the vault.
 5. Name the target in the repo's `AGENTS.md` so the next agent recreates the link instead of writing a second copy.
 
-Done when `.agent-local/notes` is a symlink to `~/notes/<proj>` in this checkout and in each worktree, and `AGENTS.md` names the target.
+Done when `.agent-local/notes` is a symlink to `~/notes/<repo>` in this checkout and in each worktree, and `AGENTS.md` names the target.
 
 ---
 
@@ -239,7 +239,7 @@ The `skills/` subtree of the dotfiles checkout is the shared source; tool-specif
 - [ ] Global and Project symlinks audited against [shared/SYMLINK_MAP.md](../shared/SYMLINK_MAP.md).
 - [ ] The effective hooks directory has the stubs listed in `~/dotfiles/BOM.md#git-guards` (0g).
 - [ ] `.worktrees/` (or existing `worktrees/`) is gitignored; `AGENTS.md` includes the Parallel work (git worktrees) block; [`WORKTREES.md`](WORKTREES.md) is the operator playbook.
-- [ ] When a notes store was requested: `.agent-local/notes` is a symlink to `~/notes/<proj>` in the checkout and every worktree, and `AGENTS.md` names the target (0h).
+- [ ] When a notes store was requested: `.agent-local/notes` is a symlink to `~/notes/<repo>` in the checkout and every worktree, and `AGENTS.md` names the target (0h).
 
 ---
 
