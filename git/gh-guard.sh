@@ -35,6 +35,46 @@ case $cmd in
       action="approve a pull request through the API"
     fi ;;
 esac
+
+# Agent signatures in PR text go through the same guard commit messages use (one pattern).
+# Only body flags are read: a body written through `gh api` is not covered.
+stdin_copy=""
+if [[ $cmd == pr && $sub =~ ^(create|edit|comment|review)$ ]]; then
+  guard=$HOME/.config/git/reject-agent-trailer
+  text=$(mktemp)
+  for ((j = i + 2; j < ${#args[@]}; j++)); do
+    a=${args[j]}
+    file=""
+    case $a in
+      -b|--body) printf '%s\n' "${args[j + 1]:-}" >>"$text"; j=$((j + 1)) ;;
+      --body=*) printf '%s\n' "${a#--body=}" >>"$text" ;;
+      -b?*) printf '%s\n' "${a#-b}" >>"$text" ;;
+      -F|--body-file) file=${args[j + 1]:-}; j=$((j + 1)) ;;
+      --body-file=*) file=${a#--body-file=} ;;
+    esac
+    if [[ $file == - ]]; then
+      stdin_copy=$(mktemp)
+      cat >"$stdin_copy"
+      cat "$stdin_copy" >>"$text"
+    elif [[ -n $file && -r $file ]]; then
+      cat "$file" >>"$text"
+    fi
+  done
+  if [[ ! -x $guard ]]; then
+    # Same fail-open as the commit-msg stub; --status reports the missing link.
+    echo "WARNING [gh-guard]: shared guard is missing; run bootstrap.sh for ~/.config/git/reject-agent-trailer." >&2
+  elif ! "$guard" "$text" pr-body; then
+    rm -f "$text" "$stdin_copy"
+    exit 1
+  fi
+  rm -f "$text"
+fi
+if [[ -n $stdin_copy ]]; then
+  # exec would leak the copy; the body was already consumed from stdin.
+  "$real" "$@" <"$stdin_copy"; rc=$?
+  rm -f "$stdin_copy"
+  exit $rc
+fi
 [[ -z $action ]] && exec "$real" "$@"
 
 if [[ ! -t 0 || ! -t 1 ]]; then
