@@ -26,6 +26,8 @@ The shared skills source lives under `skills/` in this repository.
 Clone and update `~/dotfiles` through its normal Git workflow; bootstrap does not clone or pull a separate skills checkout.
 
 Obsidian vaults: `BOM.md#obsidian` on Mac, `docs/windows.md#obsidian-vaults` on Windows; both go through `lib/vaults.sh`.
+Per-project agent notes use one registered vault, `~/notes`, with a folder per project; a checkout reaches its folder through `<repo>/.agent-local/notes` as a symlink, so Obsidian indexes real files and the checkout carries nothing.
+Create or repair that link with `skills/onboard/SKILL.md` step 0h, which also names the target in the repo's `AGENTS.md`; `skills/memory/SKILL.md` reads and writes the store only when asked.
 
 ## Terminals
 
@@ -129,6 +131,7 @@ Every tracked file and its destination is in `BOM.md#links`; the local-only file
 `~/.config/wezterm/local.lua` is in `BOM.md#wezterm` and the secret stores are in `BOM.md#secrets`.
 Warp files are shared: the installer owns only the keys in `warp/lib/warp_config.py`, everything else in them is yours.
 Facts about this machine (accounts, hosts) go in `~/.agent-local/memory.md`, never in this repo.
+`<repo>/.agent-local/notes` is a machine-local link to `~/notes/<proj>`: `git/ignore` covers it, a fresh clone has no such link, and `skills/onboard` step 0h recreates it.
 
 `~/.zshrc` sources `~/.zshrc.d/*.zsh` in name order, before the autosuggestion and syntax-highlighting plugins, because highlighting must load last.
 

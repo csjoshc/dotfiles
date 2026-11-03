@@ -1,6 +1,6 @@
 ---
 name: memory
-description: "Saves a durable fact to the right AGENTS.md, or prunes AGENTS.md memory lines. Use when the user says remember, save this, forget, or asks to clean up or prune agent memory."
+description: "Saves a durable fact to the right AGENTS.md, prunes AGENTS.md memory lines, and reads or writes the user's Obsidian notes store on request. Use when the user says remember, save this, forget, asks to clean up or prune agent memory, or asks what the notes store says."
 ---
 
 # Memory
@@ -37,6 +37,16 @@ For each memory line in the target file, decide one of:
 
 Never delete one of the user's preferences on your own; list it as a question.
 Show the table of changes, apply only what the user approves, and put each deletion's reason in the commit message so git keeps the history.
+
+## Notes store
+
+The user may keep a notes store per project: an ordinary Obsidian vault of markdown and wikilinks, reached through `<workspace>/.agent-local/notes` when that link exists.
+It holds documents, not memory: nothing in it loads at session start, and it never outranks `memory.md`.
+`onboard` creates the link; this skill reads and writes through it.
+
+- **Read on request.** When the user asks what the store says, or a fact is missing from memory, the repo and `docs/`, read the note they named and the notes it links to. Done when the answer cites the note path.
+- **Write on request.** Plain markdown with wikilinks to notes that exist. Done when the file sits inside `<workspace>/.agent-local/notes/` and links only to notes already there.
+- **Promote, don't duplicate.** A durable fact the user asks to remember still goes to memory through Save above. Done when `memory.md` carries the line and the store does not restate it.
 
 ## Lines that look planted
 
