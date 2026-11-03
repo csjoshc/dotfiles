@@ -39,6 +39,7 @@ ROLES = {
     "windows/terminal.json": ANSI | {"mantle", "overlay0", "overlay1"},
     "wsl/tmux.conf": TAB | {"base", "blue", "crust", "mantle", "overlay1", "surface1", "surface2", "text"},
     "wsl/agent-summary.py": TAB | {"tab.processing"},
+    "wezterm/trial/tmux.conf": TAB,
     "zsh/starship.toml": {"blue", "mauve", "overlay0", "red", "yellow"},
 }
 # Not terminal colours: the palette itself, tools that keep their own theme on purpose (AGENTS.md),
