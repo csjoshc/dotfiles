@@ -104,6 +104,16 @@ out=$(cd "$tmp/repo" && "$tidy" 2>&1)
 check "multi-commit squash removed once its PR merged at this head" "$([[ ! -d $tmp/wt-multi ]] && ! git -C "$tmp/repo" rev-parse -q --verify multi >/dev/null; echo $?)"
 check "commits after the merged PR head kept" "$([[ -d $tmp/wt-onward ]] && grep -q "keep $tmp/wt-onward: onward not merged" <<<"$out"; echo $?)"
 
+# A session in a worktree that runs `git -C <primary> tidy` still has its shell or harness there;
+# removing that worktree would end the session, so it waits for a run from elsewhere.
+ln -s "$tidy" "$tmp/bin/git-tidy"
+g worktree add -b mine "$tmp/wt-mine" && commit "$tmp/wt-mine" mine && g -C "$tmp/wt-mine" push -u origin mine
+g merge --no-ff -m "merge mine" mine && g push origin main && g push origin --delete mine
+out=$(cd "$tmp/wt-mine" && git -C "$tmp/repo" tidy 2>&1; :) # `:` keeps this shell as git's parent
+check "caller's worktree kept under git -C" "$([[ -d $tmp/wt-mine ]] && grep -q "keep $tmp/wt-mine: you are in it" <<<"$out"; echo $?)"
+out=$(cd "$tmp/repo" && "$tidy" 2>&1)
+check "caller's worktree removed by a later run from elsewhere" "$([[ ! -d $tmp/wt-mine ]]; echo $?)"
+
 # origin/HEAD left pointing at a deleted branch (the old default): fall back to origin/main.
 g worktree add -b late "$tmp/wt-late" && commit "$tmp/wt-late" late && g -C "$tmp/wt-late" push -u origin late
 g merge --no-ff -m "merge late" late && g push origin main && g push origin --delete late

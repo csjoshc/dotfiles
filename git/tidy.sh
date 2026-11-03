@@ -9,7 +9,19 @@ dry=0
 fresh=${GIT_TIDY_FRESH_SECS:-600}
 
 primary=$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")
-here=$(git rev-parse --show-toplevel)
+# Where this process and its parents run: after `git -C <primary> tidy` or `cd <primary>`, the
+# caller's shell or agent harness is still in its worktree, and removing it would end that session.
+caller_cwds() {
+  local pid=$PPID pids=$PPID
+  while read -r pid < <(ps -o ppid= -p "$pid" 2>/dev/null) && ((pid > 1)); do pids+=" $pid"; done
+  pwd -P
+  if [[ -d /proc/self ]]; then
+    for pid in $pids; do readlink "/proc/$pid/cwd" 2>/dev/null || true; done
+  else # one lsof for all of them: each call takes about 0.1 s on macOS
+    lsof -a -d cwd -Fn -p "${pids// /,}" 2>/dev/null | sed -n 's/^n//p' || true
+  fi
+}
+cwds=$(caller_cwds)
 git fetch -q --prune origin 2>/dev/null || echo "tidy: fetch failed, using cached remote refs" >&2
 ((dry)) || git worktree prune
 base=$(git symbolic-ref -q --short refs/remotes/origin/HEAD || echo origin/main)
@@ -39,6 +51,11 @@ merged() {
   pushed "$1" || return 1
   git merge-base --is-ancestor "$1" "$base" || ! git cherry "$base" "$1" | grep -q '^+' || pr_merged "$1"
 }
+in_use() { # in_use <worktree path>
+  local d
+  while IFS= read -r d; do [[ $d == "$1" || $d == "$1"/* ]] && return 0; done <<<"$cwds"
+  return 1
+}
 drop() { # drop <worktree|branch> <path|name>
   if ((dry)); then echo "would remove $1 $2"; return; fi
   if [[ $1 == worktree ]]; then git worktree remove "$2"; else git branch -q -D "$2"; fi && echo "removed $1 $2"
@@ -51,7 +68,7 @@ while IFS= read -r line; do
     "branch refs/heads/"*) branch=${line#branch refs/heads/} ;;
     '')
       [[ -z $path || $path == "$primary" ]] && continue
-      if [[ $path == "$here" ]]; then echo "keep $path: you are in it"
+      if in_use "$path"; then echo "keep $path: you are in it (this shell or a parent process)"
       elif [[ $path == */.treehouse/* ]]; then echo "keep $path: treehouse worktree, use treehouse prune"
       elif [[ -z $branch ]]; then echo "keep $path: detached HEAD, check by hand"
       elif [[ -n $(git -C "$path" status --porcelain) ]]; then echo "keep $path: uncommitted work"
