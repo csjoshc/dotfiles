@@ -16,13 +16,17 @@ emits the next-stage prompt without driving.
 - **Manual:** report the next skill and emit its prompt. The user runs that
   stage, then invokes `/todo manual` again.
 
-**Endpoints** set where the run stops:
+**Endpoints** set where the run stops. Say one after the request, as in
+`/todo <work> through PR`:
 
 - **build (default):** build, then the delivery handoff.
-- **`through PR`:** also run `pr-create` up to its push gate, then stop and ask. The PR opens on your push approval.
-- **`through merge-ready`:** also report CI and review state and stage the merge command; never merge.
+- **`through PR`:** also run `pr-create` up to its push gate, then stop and
+  ask; push stays your call.
+- **`through merge-ready`:** also report CI and review state and stage the
+  merge command; never merge.
 
-Each phase stays owned by the skill that documents it. Push and merge authorization stay with the user.
+Each phase stays owned by the skill that documents it. Push and merge
+authorization stay with the user.
 
 `/todo status` prints state without driving. `/todo handoff` writes
 `.agent-local/handoff/<slug>.md` via the handoff skill and replies with its path plus a
@@ -59,14 +63,16 @@ Follow [references/auto-driver.md](references/auto-driver.md).
    the wave runs as one throwaway script; tickets stay the only state.
 4. Check returned evidence against ACs
    (`../shared/EVIDENCE_REVIEWER.md`). Drift or missing evidence → halt.
-5. Loop until complete or a load-bearing halt, then run the endpoint handoff.
+5. Loop until complete or a load-bearing halt; on completion, run the
+   delivery handoff.
 
 For a ticket whose scope changes frontend UI, the BUILD subagent calls the
 Skill tool with `ui` while preserving ticket ACs, `/tdd`, and `/verify`.
 
-Never commit `.agent-local/plan/` or `.agent-local/tickets/` and never push; the endpoint defers push to `pr-create`. Require a clean working
-tree before the first source change; if it is dirty, ask the user to commit,
-stash, or choose a separate worktree.
+Never commit `.agent-local/plan/` or `.agent-local/tickets/` and never push;
+the endpoint defers push to `pr-create`. Require a clean working tree before
+the first source change; if it is dirty, ask the user to commit, stash, or
+choose a separate worktree.
 
 ## Manual
 
@@ -102,7 +108,8 @@ Driving: short status, then either the next halt question or the delivery handof
 
 ## Delivery handoff
 
-Print this at the requested endpoint, before continuing or stopping:
+Print this when the run reaches the requested endpoint, before continuing
+past it or stopping:
 
 ```text
 **Endpoint:** <build | PR | merge-ready>
@@ -112,9 +119,11 @@ Print this at the requested endpoint, before continuing or stopping:
 ```
 
 Name only what is true; check `git status`, `git log @{u}..`, and the PR state.
-Then continue to the endpoint.
-`pr-create` keeps its own gates: its Phase 0 review is the aggregate review, so per-ticket build reviews do not replace it, and it runs once.
-`through merge-ready` reports CI, review state and open findings, then stages the `gh pr merge` line in a side pane (`~/dotfiles/skills/shared/scripts/side-pane.sh stage`) and stops.
+`pr-create` keeps its own gates: its Phase 0 review is the aggregate review,
+so per-ticket build reviews do not replace it, and it runs once.
+`through merge-ready` reports CI, review state and open findings, then stages
+the `gh pr merge` line in a side pane
+(`~/dotfiles/skills/shared/scripts/side-pane.sh stage`) and stops.
 
 On the default endpoint, add one line suggesting `/retro` on the run to turn any
 review comment or rework into a check or standard so it is not repeated.

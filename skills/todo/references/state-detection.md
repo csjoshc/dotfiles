@@ -59,7 +59,8 @@ If a ticket has a missing or unknown stage, report it and stop driving until its
   the ticket `Stage:` decides.
 - **build-unscoped** — `Stage: BUILD` without `.agent-local/tickets/tdd/toq-<id>.yaml` →
   tdd Phase 0 in that subagent first
-- **all-complete** — every ticket COMPLETE → aggregate PR scope/size checkpoint in the drive loop, then the delivery handoff and the requested endpoint
+- **all-complete** — every ticket COMPLETE → aggregate PR scope/size checkpoint
+  in the drive loop, then the delivery handoff and the requested endpoint
 
 ticket-review is optional. Missing critic output is not a stage.
 
