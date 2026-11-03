@@ -14,6 +14,8 @@ Blocks, for main/master/dev:
 The same typed into a process (Devin write_to_process; unreadable key mixes block).
 The same inside sh -c, eval, xargs or `side-pane.sh run` text (matched unblanked), inside
 double-quoted $(...) or backticks, and via a full git path.
+Allowed: a <<'EOF' body that a plain cat or tee copies out, unless a pipe, (...), {...},
+backtick, comment or line continuation could route it to a shell; other bodies are checked.
 Allowed: git pull --ff-only|--rebase, and --abort/--quit/--continue/--skip.
 Allowed: a lone `side-pane.sh stage '<cmd>'`, which types cmd unrun for the user to run.
 Out of scope: programs that call git or the API themselves, and git reset --hard.
@@ -55,6 +57,15 @@ SUBSTITUTION = re.compile(r"\$\(|`")
 # Single quotes only, so nothing expands on the agent's side; side-pane.sh refuses newlines too.
 STAGE_ONLY = re.compile(r"^\s*[\w~./-]*side-pane\.sh\s+stage\s+'[^'\n\r]*'\s*$")
 STAGE_HINT = "~/dotfiles/skills/shared/scripts/side-pane.sh stage '<cmd>'"
+# A heredoc opener; quoted strings and escapes are skipped whole so an opener inside them is
+# not one. $'...' goes first because its \' does not end the string.
+HEREDOC = re.compile(r"(?<!<)<<(-?)\s*(['\"]?)([\w.-]+)\2"
+                     r"|\$'(?:\\.|[^'\\])*'|'[^']*'|\"(?:\\.|[^\"\\])*\"|\\.")
+# The only readers whose body is dropped: cat or tee with plain words, which copy it out.
+DATA_HEAD = re.compile(r"\s*(?:[\w./~-]*/)?(?:cat|tee)(?:\s+[\w./~=>+,:@%-]+)*\s*")
+# Outside quotes and bodies, each can route a body to a shell or hide an opener:
+# | sh, <(...), { } | sh, `...`, a comment, a \ line continuation.
+ROUTES = re.compile(r"[|(){}`#\\]")
 MCP_BLOCKED = {"merge_pull_request", "enable_auto_merge"}
 # GitHub MCP tools that commit straight to args["branch"], skipping review.
 MCP_BRANCH_WRITERS = {"push_files", "create_or_update_file", "delete_file"}
@@ -69,6 +80,56 @@ GIT_TIMEOUT = 1  # seconds per git probe; the hook's own budget is 5s
 LOCAL_MERGERS = {"merge", "cherry-pick", "rebase", "am", "revert"}
 CONTINUATIONS = {"--abort", "--quit", "--continue", "--skip"}
 SYNC_SAFE = {"--ff-only", "--rebase", "-r"}  # pull forms that cannot create a merge commit
+
+
+def without_data_heredocs(command: str) -> str:
+    """The command minus <<'EOF' / <<"EOF" bodies that cat or tee only copy out.
+
+    Fails closed, keeping every body, when one could reach a shell: another reader, an
+    unquoted delimiter ($(...) expands), a ROUTES character, or a quoted string spanning
+    lines, which bash may pair differently.
+    """
+    if SHELL_WRAPPER.search(command):
+        return command
+    kept: list[str] = []
+    skeleton: list[str] = []  # kept text minus quoted strings and escapes, checked for ROUTES
+    pos = 0
+    pending: list[tuple[str, str, bool]] = []  # (strip tabs, delimiter, drop body) on this line
+    while True:
+        m = HEREDOC.search(command, pos)
+        eol = command.find("\n", pos)
+        if pending and eol != -1 and (m is None or m.start() > eol):
+            kept.append(command[pos:eol + 1])
+            skeleton.append(command[pos:eol + 1])
+            pos = eol + 1
+            for tabs, delim, drop in pending:  # bodies follow the line in opener order
+                start = pos
+                while pos < len(command):
+                    end = command.find("\n", pos)
+                    end = len(command) if end == -1 else end
+                    line, pos = command[pos:end], end + 1
+                    if (line.lstrip("\t") if tabs else line) == delim:
+                        break
+                if not drop:
+                    kept.append(command[start:pos])
+            pending = []
+            continue
+        if m is None:
+            break
+        if m.group(3):
+            head = re.split(r"[;&|\n]", command[:m.start()])[-1]
+            pending.append((m.group(1), m.group(3),
+                            bool(m.group(2)) and bool(DATA_HEAD.fullmatch(head))))
+            skeleton.append(command[pos:m.end()])
+        elif "\n" in m.group(0):
+            return command
+        else:
+            skeleton.append(command[pos:m.start()])
+        kept.append(command[pos:m.end()])
+        pos = m.end()
+    kept.append(command[pos:])
+    skeleton.append(command[pos:])
+    return command if ROUTES.search("".join(skeleton)) else "".join(kept)
 
 
 def _git(repo: str, *args: str) -> str | None:
@@ -293,13 +354,15 @@ def reason(payload: dict) -> str | None:
         command = args.get("command") or args.get("cmd") if isinstance(args, dict) else None
     if not isinstance(command, str) or (tool != "write_to_process" and STAGE_ONLY.match(command)):
         return None
+    # The GraphQL check reads the original: `gh api graphql -F query=@- <<'EOF'` sends its body.
+    full, command = command, without_data_heredocs(command)
     bare = command if SHELL_WRAPPER.search(command) else QUOTED.sub(
         lambda m: m.group(0) if m.group(0)[0] == '"' and SUBSTITUTION.search(m.group(0)) else "''",
         command)
     for pattern, label in PATTERNS:
         if pattern.search(bare):
             return label
-    if GH_GRAPHQL.search(bare) and GRAPHQL_MUTATION.search(command):
+    if GH_GRAPHQL.search(bare) and GRAPHQL_MUTATION.search(full):
         return "GraphQL merge/approve"
     # The tool's own directory wins over the session's: Codex sends `workdir`, OMP's bash `cwd`,
     # possibly relative. Reading only the session's let a feature-branch rebase in a worktree
