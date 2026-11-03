@@ -165,6 +165,13 @@ def test_directory_scan_skips_virtualenvs_and_non_test_files(tmp_path, capsys):
     assert [f["file"] for f in report["findings"]] == [str(tmp_path / "tests/test_real.py")]
 
 
+def test_non_python_test_files_are_not_parsed(tmp_path, capsys):
+    write(tmp_path, "test_calc.py", "def test_adds():\n    assert add(1, 2) == 3\n")
+    write(tmp_path, "test_env.sh", "#!/bin/sh\nenv | sort\n")
+    rc, report = run(capsys, tmp_path)
+    assert (rc, report["errors"], report["verdict"]) == (0, [], "CLEAN")
+
+
 def test_nested_ignored_directory_is_not_walked(tmp_path, capsys):
     write(tmp_path, "test_real.py", "def test_one():\n    assert True\n")
     write(tmp_path, "node_modules/pkg/test_vendor.py", "def test_two():\n    assert True\n")

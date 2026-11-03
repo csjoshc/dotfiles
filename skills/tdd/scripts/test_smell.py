@@ -148,7 +148,8 @@ def python_files(root: Path) -> list[Path]:
         dirnames[:] = sorted(d for d in dirnames
                              if d not in SKIP_DIRS and not (here / d).is_symlink())
         found.extend(here / name for name in sorted(filenames)
-                     if (name.startswith("test_") or name.endswith("_test.py"))
+                     if name.endswith(".py")
+                     and (name.startswith("test_") or name.endswith("_test.py"))
                      and not (here / name).is_symlink())
     return found
 
