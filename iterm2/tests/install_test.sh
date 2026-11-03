@@ -19,6 +19,10 @@ export ITERM2_OSASCRIPT=$tmp/osascript
 printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> "%s"\n' "$tmp/osascript.log" >"$ITERM2_OSASCRIPT"
 chmod +x "$ITERM2_OSASCRIPT"
 launches() { [[ -f $tmp/osascript.log ]] && grep -c "launch API script named" "$tmp/osascript.log" || echo 0; }
+# A fake ps lists the iTerm2 app, so the launch checks pass whether or not the real app is open.
+export ITERM2_PS=$tmp/ps
+printf '#!/bin/sh\necho /Applications/iTerm.app/Contents/MacOS/iTerm2\n' >"$ITERM2_PS"
+chmod +x "$ITERM2_PS"
 support="$HOME/Library/Application Support/iTerm2"
 profile="$support/DynamicProfiles/bootstrap.json"
 daemon="$support/Scripts/AutoLaunch/bootstrap.py"
@@ -80,6 +84,9 @@ check "no runtime, no daemon launch" "$([[ $(launches) == 0 ]]; echo $?)"
 
 # iTerm2 3.7 keeps a uv-managed runtime and runs scripts through ~/.config/iterm2/AppSupport.
 mkdir -p "$support/uv/venvs/3.12/bin"
+# `true` lists no processes: iTerm2 is closed, so AutoLaunch starts the daemon later.
+out=$(ITERM2_PS=true bash "$script")
+check "with iTerm2 closed, the daemon is not launched" "$(grep -q 'daemon starts with iTerm2' <<<"$out" && [[ $(launches) == 0 ]]; echo $?)"
 out=$(bash "$script")
 check "uv runtime is not reported missing" "$(! grep -q 'Install Python Runtime' <<<"$out"; echo $?)"
 check "a stopped daemon is started without a click" "$(grep -qF "launch API script named \"$daemon\"" "$tmp/osascript.log"; echo $?)"
