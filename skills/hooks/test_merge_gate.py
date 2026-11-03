@@ -218,3 +218,28 @@ def test_force_adding_planning_files_is_blocked(cmd: str) -> None:
                                  "git add -f planning.md", "git status --ignored"])
 def test_normal_adds_pass(cmd: str) -> None:
     assert shell(cmd, tool="Bash") == 0
+
+
+@pytest.mark.parametrize("cmd", [
+    "cat > cases.tsv <<'EOF'\nforce\tgit push -f\nmain\tgit push origin main\nEOF",
+    'cat > cases.tsv <<"EOF"\ngit push -f\nEOF',
+    "cat > cases.tsv <<-'EOF'\n\tgit push -f\n\tEOF",
+    "cat > a <<'A' && cat > b <<'B'\ngit push -f\nA\ngit push origin main\nB\necho done",
+])
+def test_quoted_heredoc_body_is_data(cmd: str) -> None:
+    assert shell(cmd, tool="Bash") == 0
+
+
+@pytest.mark.parametrize("cmd", [
+    "cat > f <<'EOF' && git push origin main\nx\nEOF",  # the opener's own line still runs
+    "cat > f <<'EOF'\nx\nEOF\ngit push origin main",  # so does everything after the body
+    "cat > f <<EOF\ngit push origin main\nEOF",  # unquoted bodies expand $(...): still scanned
+    "bash <<'EOF'\ngit push origin main\nEOF",  # a body fed to a shell runs
+    "sudo /bin/sh -s <<'EOF'\ngit push origin main\nEOF",
+    "cat <<'EOF' | sh\ngit push origin main\nEOF",
+    "echo \"<<'X'\"\ngit push origin main\nX",  # a quoted opener is no heredoc
+    "cat <<<'x'\ngit push origin main\nx",  # nor is a here-string
+    "gh api graphql -F query=@- <<'EOF'\nmutation { mergePullRequest(input: {}) { x } }\nEOF",
+])
+def test_heredoc_lookalikes_still_block(cmd: str) -> None:
+    assert shell(cmd, tool="Bash") == 2
