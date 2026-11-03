@@ -33,3 +33,5 @@ cask "iterm2"
 cask "obsidian"
 cask "visual-studio-code"
 cask "opencode-desktop"
+# Codex CLI; an npm global under mise is tied to one Node version and vanishes on upgrade.
+cask "codex"
