@@ -393,7 +393,7 @@ def main() -> int:
     print(f"FAIL: {len(fails)}  WARN: {len(warns)}")
 
     for issue in sorted(all_issues, key=lambda x: (x.severity != "FAIL", str(x.file), x.rule)):
-        rel = issue.file.relative_to(root)
+        rel = issue.file.relative_to(root).as_posix()
         print(f"[{issue.severity}] {rel} :: {issue.rule} :: {issue.message}")
 
     return 1 if fails else 0

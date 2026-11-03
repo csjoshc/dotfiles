@@ -96,7 +96,8 @@ Link targets are relative to each destination where the platform supports it.
 Not links, on purpose:
 
 - `~/.claude/CLAUDE.md` holds one line, `@~/AGENTS.md`. Never create `CLAUDE.local.md`; it stops Claude Code reading `AGENTS.md`.
-- Not every client reads a global instruction file: `bootstrap.sh` wires Claude Code, Codex, opencode and Gemini to `~/AGENTS.md`, while Freebuff and Cursor load only the workspace `AGENTS.md`, which points at `agents/AGENTS.md` for them.
+- `bootstrap.sh` wires Claude Code, Codex, opencode and Gemini to `~/AGENTS.md`, and Freebuff to the same file through `~/.AGENTS.md`.
+  Cursor loads the workspace `AGENTS.md`, which points at `agents/AGENTS.md`.
 - `~/.gitconfig` is a real file. It includes `git/gitconfig` and holds machine parts: the real `gh` binary, not the guard wrapper, as credential helper by absolute path (GUI apps lack Homebrew on PATH), SSH signing only when `~/.ssh/id_ed25519.pub` exists (gpgsign with no key fails every commit).
 - Signing defaults precede the `git/gitconfig` include so local per-account settings can disable signing.
 - `~/.gitconfig.local` holds name, email and per-account `includeIf`; template in `git/gitconfig.local.example`. Without it commits fail loudly (`useConfigOnly`), which is intended.
