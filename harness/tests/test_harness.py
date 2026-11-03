@@ -122,7 +122,10 @@ class ClaudeNotifyTests(HarnessCase):
 
     def test_dry_run_and_check_write_nothing(self):
         path = self.settings("{}")
-        self.assertIn("would", self.apply("--dry-run", "claude.notify").stdout)
+        dry = self.apply("--dry-run", "claude.notify")
+        self.assertIn("would", dry.stdout)
+        self.assertIn("(after apply)", dry.stderr)
+        self.assertNotIn("---", dry.stdout)
         check = self.apply("--check", "claude.notify")
         self.assertEqual(check.returncode, 1)
         self.assertIn("MISSING", check.stdout)
