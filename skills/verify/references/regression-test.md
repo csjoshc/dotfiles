@@ -2,10 +2,16 @@
 
 Read when the diff is described as a fix.
 
-1. Check out the pre-fix state in a separate worktree, never `git stash` (the stash is shared by every worktree of the repo, so another session can pop it):
-   `pre=$(mktemp -d) && git worktree add --detach "$pre" HEAD~1`, then copy the new test file(s) into `$pre`.
-2. Run the new test(s) in `$pre`. They MUST fail. If they pass on the broken state, the test does not exercise the bug.
-3. Run them again on HEAD. They MUST pass. Then `git worktree remove "$pre"`.
+1. Keep the primary checkout on main and use a `treehouse get` lease or a separate worktree under its ignored `.worktrees/` directory.
+   From the primary checkout, set `pre=.worktrees/regression-<slug>` and run `git worktree add --detach "$pre" <pre-fix-ref>`, then copy the regression test file(s) into `$pre`.
+   Choose the actual pre-fix ref; use `HEAD~1` only when that commit is the broken state.
+   Never use `git stash`, which is shared by every worktree.
+2. Run the regression test(s) in `$pre`.
+   They MUST fail.
+   If they pass on the broken state, the test does not exercise the bug.
+3. Run them again on the fixed branch.
+   They MUST pass.
+   From the primary checkout, run `git worktree remove "$pre"` after preserving any evidence needed from that worktree.
 4. Record both outputs as before and after evidence, inline or in reviewer-accessible material linked from the PR body.
 
 `python3 ~/dotfiles/skills/tdd/scripts/red_first.py --base HEAD~1` automates the same check; `--help` lists the characterization exemptions.

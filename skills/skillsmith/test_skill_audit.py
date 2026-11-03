@@ -22,7 +22,7 @@ Short body.
 
 def write(path, text):
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text)
+    path.write_text(text, encoding="utf-8")
     return path
 
 
@@ -42,6 +42,38 @@ def test_broken_first_party_skill_fails(tmp_path):
     result = audit(tmp_path)
     assert result.returncode == 1
     assert "[FAIL] bad/SKILL.md :: frontmatter" in result.stdout
+
+
+@pytest.mark.parametrize("source,link,corrected", [
+    ("SKILL.md", "references/Guide.md#overview", "references/guide.md#overview"),
+    ("SKILL.md", "References/guide.md?view=source#overview", "references/guide.md?view=source#overview"),
+    ("references/global-mcp.md", "../mcp.md#overview", "../MCP.md#overview"),
+])
+def test_anchored_source_references_require_exact_case(tmp_path, source, link, corrected):
+    skill = tmp_path / "good"
+    write(skill / "SKILL.md", GOOD_SKILL.format(name="good"))
+    write(skill / "MCP.md", "# MCP\n")
+    write(skill / "references" / "guide.md", "# Guide\n")
+    path = skill / source
+    with path.open("a") as companion:
+        companion.write(f"\n[Guide]({link})\n\n```markdown\n[Output](generated.md)\n```\n")
+
+    result = audit(tmp_path)
+    assert result.returncode == 1, result.stdout
+    assert f"[FAIL] {(Path('good') / source).as_posix()} :: broken-ref" in result.stdout
+    assert link in result.stdout
+
+    path.write_text(path.read_text().replace(link, corrected))
+    result = audit(tmp_path)
+    assert result.returncode == 0, result.stdout
+
+
+@pytest.mark.parametrize("opening,closing", [("   ```md", "   ```"), ("```md", "````")])
+def test_generated_links_in_fenced_companions_are_not_audited(tmp_path, opening, closing):
+    write(tmp_path / "good" / "SKILL.md", GOOD_SKILL.format(name="good"))
+    write(tmp_path / "good" / "NOTES.md", f"# Notes\n{opening}\n[Output](generated.md)\n{closing}\n")
+    result = audit(tmp_path)
+    assert result.returncode == 0, result.stdout + result.stderr
 
 
 def test_vendored_tree_is_not_audited(tmp_path):
@@ -73,6 +105,46 @@ def test_ignored_directory_is_not_audited(tmp_path):
     result = audit(tmp_path, "--ignore", "packs")
     assert result.returncode == 0, result.stdout
     assert "packs/" not in result.stdout
+
+
+def test_staged_file_in_ignored_copied_pack_is_not_audited(tmp_path):
+    staged = write(tmp_path / "archify" / "SKILL.md", "# no frontmatter\n")
+    result = audit(tmp_path, "--ignore", "archify", str(staged))
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "No files in scope" in result.stdout
+
+
+@pytest.mark.parametrize("scoped", [False, True])
+def test_nested_root_relative_ignore_excludes_skill_discovery(tmp_path, scoped):
+    skill = write(tmp_path / "pack" / "good" / "SKILL.md", GOOD_SKILL.format(name="good"))
+    write(tmp_path / "pack" / "vendor" / "SKILL.md", "# no frontmatter\n")
+    paths = (str(skill),) if scoped else ()
+    result = audit(tmp_path, "--ignore", "pack/vendor", *paths)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "Audited 1 skills" in result.stdout
+
+
+def test_staged_file_inside_root_relative_ignore_leaves_no_scope(tmp_path):
+    write(tmp_path / "pack" / "bad" / "SKILL.md", "# no frontmatter\n")
+    staged = write(tmp_path / "pack" / "vendor" / "nested" / "SKILL.md", "# no frontmatter\n")
+    result = audit(tmp_path, "--ignore", "pack/vendor", str(staged))
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "No files in scope" in result.stdout
+
+
+@pytest.mark.parametrize("scoped", [False, True])
+@pytest.mark.parametrize("kind", ["skill", "pool"])
+def test_root_relative_ignore_applies_to_companion_scans(tmp_path, scoped, kind):
+    if kind == "skill":
+        entry = write(tmp_path / "good" / "SKILL.md", GOOD_SKILL.format(name="good"))
+    else:
+        entry = write(tmp_path / "good" / "NOTES.md", "# Notes\n")
+    notes = "# Upstream notes\n[missing](missing.md)\n\u200b\n" + "line\n" * 120
+    write(tmp_path / "good" / "vendor" / "notes.md", notes)
+    paths = (str(entry),) if scoped else ()
+    result = audit(tmp_path, "--ignore", "good/vendor", *paths)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "FAIL: 0  WARN: 0" in result.stdout
 
 
 def test_ignoring_a_tree_is_opt_in(tmp_path):

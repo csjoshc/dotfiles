@@ -14,6 +14,7 @@
 #   wsl_bridge_test.py  wsl_bridge.py and wsl.zsh in an Ubuntu container (skipped without Docker)
 #   omp/e2e_test.py  production WezTerm config, zsh launcher and the live OMP profile contract
 #   opencode/test.mjs  the opencode plugin against a fake opencode (needs node)
+#   omp/notify_test.mjs  the OMP notify extension's verb mapping (needs node)
 # Needs the WezTerm app, python3, jq, node and omp on PATH. Never touches your running
 # WezTerm: the mux server gets its own socket and runtime dir under a temp directory.
 # One selector runs a single OMP check instead (see run_dispatch.sh): --omp-ux-contract,
@@ -114,5 +115,10 @@ echo "== opencode plugin"
 out=$(node "$here/../opencode/test.mjs" 2>&1)
 echo "$out" | tail -4
 grep -q "PLUGIN TEST: ok" <<<"$out" || status=1
+
+echo "== OMP notify extension"
+out=$(node "$here/../omp/notify_test.mjs" 2>&1)
+echo "$out" | tail -4
+grep -q "OMP NOTIFY TEST: ok" <<<"$out" || status=1
 
 exit $status

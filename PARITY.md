@@ -63,8 +63,8 @@ Warp adds its own layer on top: it installs hooks into Claude Code, Codex and Ge
 |---|---|---|---|---|
 | Claude Code | `Notification` hook (permission, elicitation and agent-input prompts; not `idle_prompt`) | `StopFailure` hook | `Stop` hook | `harness/apply.py claude.notify` (Mac, WSL), `install.ps1 -AgentHooks` (Windows); both read `harness/managed.json` |
 | opencode TUI | `permission.asked`, `form.created` | `session.execution.failed` | `session.execution.succeeded`, top-level session only | `wezterm/opencode/wezterm-notify.js`; `opencode run`, IDE sessions and interrupted runs flag nothing |
-| Codex | none: `notify` has no approval event | none: no failure event | `agent-turn-complete` | `wezterm-notify-codex` in `~/.codex/config.toml` `notify` |
-| OMP | none | none | none | not wired |
+| Codex | none: `notify` has no approval event | none: no failure event | `agent-turn-complete` | `wezterm-notify-codex` in `~/.codex/config.toml` `notify`; secondary client, done only |
+| OMP | `tool_approval_requested`, `plan_review_requested`, `ask` tool start | `agent_end` with an error stop | `agent_end` that settles the turn (aborted and continuing turns flag nothing) | `wezterm/omp/wezterm-notify.js`, linked by `harness/apply.py omp.notify` (Mac); WSL uses `wsl/omp/bootstrap-notify.js` |
 | Gemini, Cursor | none | none | none | not wired |
 
 Nothing flashes: a flag is a static fill until the pane is focused in a focused window.

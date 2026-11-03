@@ -32,6 +32,8 @@ wsl_base_links() {
     "$REPO/wsl/zshrc" "$HOME/.zshrc"
     "$REPO/zsh/starship.toml" "$HOME/.config/starship.toml"
     "$REPO/git/ignore" "$HOME/.config/git/ignore"
+    "$REPO/git/guard/reject-agent-trailer.sh" "$HOME/.config/git/reject-agent-trailer"
+    "$REPO/git/template" "$HOME/.config/git/template"
     "$REPO/wsl/tmux.conf" "$HOME/.tmux.conf"
     "$REPO/wsl/notify.sh" "$HOME/.local/bin/bootstrap-notify"
     "$REPO/wsl/clone.sh" "$HOME/.local/bin/bootstrap-clone"

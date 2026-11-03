@@ -108,20 +108,51 @@ Do it when a commit or push is first attempted in a repo with a GitHub remote, a
 
 ## 0h. Notes store link (optional, only when the user asks for a notes vault)
 
-Link the project's folder in the user's Obsidian notes vault into the checkout:
+Choose the vault before discovering the project's folder:
+
+- Mac or Linux outside WSL: `~/notes`.
+- WSL: the Windows user's `%USERPROFILE%\notes`, viewed through its Windows mount, for example `/mnt/c/Users/<user>/notes`.
+  Confirm the Windows profile path; the WSL username may differ.
+  Follow `docs/windows.md#obsidian-vaults` in the dotfiles repo for Windows setup.
+  A WSL-home `~/notes` target fails `notes-store-check` with exit 4 unless it resolves into `/mnt/`.
+
+List folders in that vault, then ask for the folder name if the repo name matches none.
+Use the same chosen repo folder in every worktree, even when a worktree's directory has a different name.
+
+Register a vault that must survive machines once with the platform's dotfiles entry point:
+
+- Mac or Linux outside WSL: `~/dotfiles/bootstrap.sh --add-vault ~/notes`.
+- WSL or native Windows: run `./bootstrap.ps1 -AddVault 'C:\Users\<user>\notes'` from the Windows dotfiles checkout in native PowerShell, using the confirmed Windows path.
+  Close Obsidian first; this native entry point also registers and verifies the Windows app's startup vault.
+
+Set `notes_folder` for the current platform, replacing the placeholders.
+On Mac or Linux outside WSL:
+
+```sh
+notes_folder="$HOME/notes/<repo>"
+```
+
+On WSL, use the confirmed Windows mount and chosen repo folder:
+
+```sh
+notes_folder='/mnt/c/Users/<user>/notes/<repo>'
+```
+
+Link it from each checkout:
 
 ```sh
 mkdir -p .agent-local
-ln -s ~/notes/<repo> .agent-local/notes
+ln -s "$notes_folder" .agent-local/notes
 ```
 
-1. Ask for the folder name when the repo name matches no folder in `~/notes`; list the folders rather than guessing.
-2. Register a vault that must survive machines once with the dotfiles entry point for this platform (`~/dotfiles/bootstrap.sh --add-vault ~/notes`; Windows: `bootstrap.ps1 -AddVault`); it seeds settings, merges `vault.gitignore` and runs `git init` in the vault only.
-3. Stop and ask when `.agent-local/notes` is a real directory: replacing it discards notes that never reached the vault.
-4. Repeat the link in every worktree of the project, all pointing at the same folder; `git clean -xdf` removes the link and keeps the vault.
-5. Name the target in the repo's `AGENTS.md` so the next agent recreates the link instead of writing a second copy.
+Stop and ask when `.agent-local/notes` is a real directory: replacing it discards notes that never reached the vault.
+Reuse an existing link when it resolves to the chosen folder; compare any other target before changing it.
+`git clean -xdf` removes the link and keeps the vault.
+Name the chosen target and its platform path in the repo's `AGENTS.md` so the next agent recreates the link instead of writing a second copy.
 
-Done when `.agent-local/notes` is a symlink to `~/notes/<repo>` in this checkout and in each worktree, `notes-store-check` exits 0 when the helper is on PATH, and `AGENTS.md` names the target.
+Done when `.agent-local/notes` is a symlink to the same chosen vault folder in this checkout and every worktree, the WSL target resolves under `/mnt/`, and `AGENTS.md` names the target.
+Run `notes-store-check <checkout>` for each checkout when the helper is on PATH; each must exit 0.
+Report an unavailable helper as a verification gap.
 
 ---
 
@@ -239,7 +270,7 @@ The `skills/` subtree of the dotfiles checkout is the shared source; tool-specif
 - [ ] Global and Project symlinks audited against [shared/SYMLINK_MAP.md](../shared/SYMLINK_MAP.md).
 - [ ] The effective hooks directory has the stubs listed in `~/dotfiles/BOM.md#git-guards` (0g).
 - [ ] `.worktrees/` (or existing `worktrees/`) is gitignored; `AGENTS.md` includes the Parallel work (git worktrees) block; [`WORKTREES.md`](WORKTREES.md) is the operator playbook.
-- [ ] When a notes store was requested: `.agent-local/notes` is a symlink to `~/notes/<repo>` in the checkout and every worktree, and `AGENTS.md` names the target (0h).
+- [ ] When a notes store was requested: `.agent-local/notes` is a symlink to the same chosen repo folder in the platform's vault in every checkout/worktree (`~/notes` on Mac/Linux, Windows-hosted under `/mnt/` on WSL); registration used the platform entry point, `AGENTS.md` names the target, and the helper passed for each checkout or its absence is reported (0h).
 
 ---
 

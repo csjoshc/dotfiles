@@ -63,8 +63,8 @@ Adapted from Matt Pocock's `ask-matt` phase boundaries (MIT).
 
 ## Hooks
 
-Gate hooks live in `hooks/` and parse input from any harness via `hooks/lib/hook-input.sh`.
-Disable per project with `.hooks-disabled` (or `.claude/hooks-disabled`) at the repo root.
+`hooks/merge-gate.py` owns gate policy; harness adapters in `hooks/adapters/` translate input and verdicts.
+The merge gate accepts no marker-file bypass.
 Read `shared/HOOK_PRINCIPLES.md` before adding a hook.
 
 ## Use skills sparingly

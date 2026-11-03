@@ -291,6 +291,14 @@ class GateTests(HarnessCase):
         self.assertEqual(link.resolve(), (ADAPTERS / "omp/merge-gate.ts").resolve())
         self.assertEqual(self.apply("--check", "omp.gate").returncode, 0)
 
+    def test_omp_notify_link_is_mac_only(self):
+        (self.home / ".omp/agent").mkdir(parents=True)
+        link = self.home / ".omp/agent/extensions/wezterm-notify.js"
+        self.assertEqual(self.apply("omp.notify", profile="wsl").returncode, 0)
+        self.assertFalse(link.exists())
+        self.assertEqual(self.apply("omp.notify").returncode, 0)
+        self.assertEqual(link.resolve(), (REPO / "wezterm/omp/wezterm-notify.js").resolve())
+
 
 class RetiredAndDevinTests(HarnessCase):
     def devin(self, data):

@@ -27,25 +27,19 @@ Keep private overlays, internal instructions and work-only logs out of public co
 If publishing is blocked, continue credential-free tests, preserve the branch/evidence, report work-only checks as not run, and request only the missing auth/configuration action.
 Reverify access afterward; testing success is not push/PR completion.
 
-## Branch from dirty main
+## Isolate changes from dirty main
 
-When on `main` (or `master`) with local changes not on remote:
+Keep the primary checkout on `main` (or `master`), including when it has local changes.
+Use a `treehouse get` lease or create a linked worktree from the primary checkout:
+Confirm `.worktrees/` is ignored before creating it.
 
 ```bash
-# Stage changes
-git add -A
-
-# Create descriptive branch name from the changes
-# Pattern: <type>/<short-description>
-# Types: feat, fix, refactor, style, docs, test, chore
-git checkout -b <type>/<short-description>
+git worktree add .worktrees/<slug> -b codex/<slug> main
 ```
 
-Branch name rules:
-- Lowercase, hyphens only (no spaces, underscores, or uppercase)
-- Max 50 chars
-- Derive from the actual diff content, not a generic name
-- Examples: `feat/theme-migration`, `fix/date-picker-dark-mode`, `refactor/api-error-handling`
+Transfer only the task's staged, unstaged and untracked changes into the worktree, preserving unrelated work and the original dirty checkout until the transfer is verified.
+Run all edits, staging and commits from the worktree; do not switch primary, stage all of dirty main, or use the shared stash.
+Use a descriptive lowercase, hyphenated slug with the default `codex/` prefix, unless the user requests another prefix.
 
 ## Already on feature branch
 
@@ -63,9 +57,14 @@ git add -A
 git commit -m "$(cat <<'EOF'
 <type>(<scope>): <summary>
 
-<body — explain WHY, not WHAT>
+<body - explain WHY, not WHAT>
 EOF
 )"
+```
+
+Run the push only after the user explicitly says to push:
+
+```bash
 git push -u origin HEAD
 ```
 
