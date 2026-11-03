@@ -18,9 +18,22 @@ Use these terms exactly. Say module, interface, seam or adapter rather than
 | **Adapter** | A concrete thing satisfying an interface at a seam. Names a role, not a substance |
 | **Leverage** | What callers get from depth: one implementation pays back across N call sites and M tests |
 | **Locality** | What maintainers get from depth: change, bugs, knowledge and verification concentrate in one place |
+| **Leaf node** | A module with few named callers, none on a hot production path, so a change to it reaches production behaviour only through one declared seam |
+| **Blast radius** | The callers, layers and stored state a change can reach, counted in named call sites rather than assumed to be small |
 
 Depth is measured as leverage, not as a ratio of implementation lines to
 interface lines, which would reward padding.
+
+## Leaf nodes and blast radius
+
+Where a change lands decides its blast radius more than how the code is written.
+A change placed in a leaf reaches production through one seam a test can cross, so it can be reviewed, reverted and run beside the old path without a branch or worktree per attempt.
+Leaves are found by placing the work, not by inserting an abstraction over production code.
+An abstraction that exists only to make a slice look isolated has one adapter, which this vocabulary already treats as a hypothetical seam.
+When a change cannot land as a leaf, name what makes the blast radius unavoidable instead of wrapping it.
+
+A feature gate is a runtime switch, not a leaf.
+It earns its place when both states are real, something flips it, and the off state stops the work in every layer rather than hiding one.
 
 ## Why it matters for agents
 

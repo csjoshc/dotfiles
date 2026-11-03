@@ -1,6 +1,6 @@
 ---
 name: pr-review
-description: "Reviews PRs or local changes, fixes in-scope findings and reports unresolved issues. Use when reviewing a PR or changes before pushing."
+description: "Reviews PRs or local changes with adversarial, independently re-checked findings, fixes in-scope issues and reports the rest. Use when reviewing a PR, asking for an adversarial review, or checking changes before pushing."
 ---
 
 # pr-review
@@ -8,6 +8,10 @@ description: "Reviews PRs or local changes, fixes in-scope findings and reports 
 Reviews pull requests, or local changes before they are pushed, with
 specialist review lenses and criteria-based checklists. Every reported issue
 must pass an explicit binary checklist.
+
+Findings are adversarial by construction: an independent subagent, on a
+different model where the harness has one, re-derives each verdict and can
+overrule it. A skipped re-check caps ledger confidence at MEDIUM.
 
 PR mode posts GitHub review comments. Local mode reviews the branch diff plus
 uncommitted work and reports in chat; nothing leaves the machine. For codebase

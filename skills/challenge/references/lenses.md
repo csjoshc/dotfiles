@@ -12,7 +12,7 @@ They write nothing.
 | Lens | Asks | Default |
 |---|---|---|
 | minimal | What is the smallest end-to-end slice? What is built for a future that has no named requirement? Which component, abstraction or ticket can go? | yes |
-| boundaries | Are modules decoupled and cohesive? Do boundaries follow domain language and real change pressure (a second consumer, a different rate of change), or are they speculative? Does any layer reach across another? | yes |
+| boundaries | Are modules decoupled and cohesive? Do boundaries follow domain language and real change pressure (a second consumer, a different rate of change), or are they speculative? Does any layer reach across another? Can each slice land as a leaf, reaching production only through one declared seam, and what is the blast radius where it cannot? | yes |
 | failure | How does each slice fail in production? What is irreversible, what leaks data, what crosses a trust boundary? What signal says keep, roll back or revise? | yes |
 | seams | Is every AC verifiable through a named public seam, ideally one per feature? Is the order such that each slice runs on real code? Could `tdd` start from these ACs without discovering the seam mid-build? | yes |
 | anti-patterns | Which entries in `../../shared/ANTI_PATTERNS.md` does the plan hit? | greenfield or over 10 tasks |

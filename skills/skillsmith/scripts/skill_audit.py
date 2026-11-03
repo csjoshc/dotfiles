@@ -4,6 +4,8 @@
 from __future__ import annotations
 
 import argparse
+import fnmatch
+import os
 import re
 import sys
 from dataclasses import dataclass
@@ -198,14 +200,16 @@ def audit_skill(skill_path: Path) -> list[Issue]:
         )
 
     # Hidden Unicode can smuggle instructions past a human reviewer
-    for f in sorted(skill_path.parent.rglob("*")):
-        if f.is_file() and f.suffix in HIDDEN_SCAN_SUFFIXES:
+    for f in owned_files(skill_path.parent):
+        if f.suffix in HIDDEN_SCAN_SUFFIXES:
             if HIDDEN_UNICODE_RE.search(f.read_text(encoding="utf-8", errors="ignore")):
                 issues.append(Issue("FAIL", f, "hidden-unicode", "Contains zero-width, bidi-control, or tag characters."))
 
     # Long companion files need a contents list so partial reads still show scope
-    for ref in sorted(skill_path.parent.rglob("*.md")):
-        if ref.name == "SKILL.md" or "evals" in ref.relative_to(skill_path.parent).parts:
+    for ref in owned_files(skill_path.parent):
+        if ref.suffix != ".md" or ref.name == "SKILL.md":
+            continue
+        if "evals" in ref.relative_to(skill_path.parent).parts:
             continue
         ref_text = ref.read_text(encoding="utf-8", errors="ignore")
         if len(ref_text.splitlines()) > 100 and not CONTENTS_RE.search(ref_text):
@@ -229,12 +233,12 @@ def audit_skill(skill_path: Path) -> list[Issue]:
     return issues
 
 
-def audit_names(root: Path) -> list[Issue]:
+def audit_names(files: list[Path], root: Path) -> list[Issue]:
     """Companions at a folder root are UPPER_SNAKE; files inside subdirectories are lowercase-kebab."""
     issues: list[Issue] = []
-    for path in sorted(root.rglob("*.md")):
+    for path in files:
         rel = path.relative_to(root)
-        if "evals" in rel.parts or path.name in NAME_ALLOW:
+        if path.suffix != ".md" or "evals" in rel.parts or path.name in NAME_ALLOW:
             continue
         if len(rel.parts) <= 2:
             if not TOP_LEVEL_NAME_RE.match(path.name):
@@ -247,8 +251,8 @@ def audit_names(root: Path) -> list[Issue]:
 def audit_pool(pool: Path) -> list[Issue]:
     """Shared pools carry no SKILL.md, so audit_skill never reaches their markdown."""
     issues: list[Issue] = []
-    for ref in sorted(pool.rglob("*.md")):
-        if "evals" in ref.relative_to(pool).parts:
+    for ref in owned_files(pool):
+        if ref.suffix != ".md" or "evals" in ref.relative_to(pool).parts:
             continue
         text = ref.read_text(encoding="utf-8", errors="ignore")
         if not H1_RE.search(text):
@@ -260,27 +264,99 @@ def audit_pool(pool: Path) -> list[Issue]:
     return issues
 
 
-def discover_skills(root: Path) -> list[Path]:
-    return sorted(p for p in root.glob("*/SKILL.md") if p.is_file())
+def owned(path: Path, root: Path, ignores: tuple[str, ...] = ()) -> bool:
+    """Vendored and pack-linked trees are not ours, so they are not audited.
+
+    Dot directories and symlinked skill roots are always skipped: `skills/archify` links into the
+    gitignored `.vendor/`, and auditing it reported 43 FAILs no change here could fix.
+    `--ignore` names the rest, matching a top-level name or a root-relative path.
+    """
+    rel = path.relative_to(root)
+    if not rel.parts:
+        return True
+    if any(part.startswith(".") for part in rel.parts):
+        return False
+    if any(fnmatch.fnmatchcase(rel.parts[0], pat) or fnmatch.fnmatchcase(rel.as_posix(), pat)
+           for pat in ignores):
+        return False
+    return not (root / rel.parts[0]).is_symlink()
+
+
+def owned_files(root: Path, ignores: tuple[str, ...] = ()) -> list[Path]:
+    """Every file under root outside ignored and symlinked trees, pruned while walking.
+
+    Nested skills sit below their pack's directory, so discovery has to descend; it must not
+    descend into `.vendor` (thousands of files) or a linked pack, which would be walked twice.
+    """
+    found: list[Path] = []
+    for dirpath, dirnames, filenames in os.walk(root):
+        here = Path(dirpath)
+        dirnames[:] = sorted(d for d in dirnames
+                             if not (here / d).is_symlink() and owned(here / d, root, ignores))
+        found.extend(here / name for name in sorted(filenames) if not (here / name).is_symlink())
+    return found
+
+
+def scopes_for(root: Path, paths: list[str], ignores: tuple[str, ...]) -> list[Path]:
+    """The top-level entries under root that the given paths belong to, else every owned entry.
+
+    Scoping keeps the hook proportional to the commit: touching one skill audits that skill.
+    Cross-file rules still read the filesystem, so a reference to an unchanged file is checked.
+    """
+    if not paths:
+        return sorted(p for p in root.iterdir() if owned(p, root, ignores))
+    entries = set()
+    for raw in paths:
+        try:
+            rel = Path(raw).expanduser().resolve().relative_to(root)
+        except ValueError:
+            continue
+        if rel.parts:
+            entries.add(root / rel.parts[0])
+    return sorted(entries)
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Audit skill compliance.")
-    parser.add_argument("root", nargs="?", default=".", help="Skill root path (default: current directory)")
-    args = parser.parse_args()
+    parser.add_argument("paths", nargs="*", metavar="ROOT [PATH ...]",
+                        help="skill root, then optional files or directories to audit; pre-commit "
+                             "passes the staged files after the root")
+    parser.add_argument("--ignore", action="append", default=[], metavar="GLOB",
+                        help="skip a non-owned tree: a top-level name or a root-relative path "
+                             "(repeatable); dot directories and symlinked skills are always skipped")
+    # parse_known_args, not parse_args: a nargs='*' positional cannot resume after an option, and
+    # pre-commit invokes root, its own flags, then the staged files. Stray flags still fail.
+    args, extra = parser.parse_known_args()
+    stray = [arg for arg in extra if arg.startswith("-")]
+    if stray:
+        parser.error(f"unrecognized arguments: {' '.join(stray)}")
+    paths = [*args.paths, *extra]
 
-    root = Path(args.root).expanduser().resolve()
+    root = Path(paths[0] if paths else ".").expanduser().resolve()
     if not root.exists():
         print(f"ERROR: Root path does not exist: {root}", file=sys.stderr)
         return 2
 
-    skills = discover_skills(root)
-    pools = sorted(p for p in root.iterdir() if p.is_dir() and not (p / "SKILL.md").is_file())
+    ignores = tuple(args.ignore)
+    scoped = paths[1:]
+    scopes = scopes_for(root, scoped, ignores)
+    if not scopes:
+        print(f"No files in scope under {root}")
+        return 0
+    files: list[Path] = []
+    for scope in scopes:
+        files.extend([scope] if scope.is_file() else owned_files(scope, ignores))
+    skills = [f for f in files if f.name == "SKILL.md"]
+    skill_dirs = [skill.parent for skill in skills]
+    # A tree that carries skills is a skill tree, not a prose pool: its markdown is audited per
+    # skill, and treating it as both would report every companion twice.
+    pools = [s for s in scopes
+             if s.is_dir() and not any(s == d or s in d.parents for d in skill_dirs)]
     if not skills and not pools:
         print(f"No SKILL.md files found under {root}")
         return 0
 
-    all_issues: list[Issue] = list(audit_names(root))
+    all_issues: list[Issue] = list(audit_names(files, root))
     for skill in skills:
         all_issues.extend(audit_skill(skill))
     for pool in pools:
@@ -289,7 +365,8 @@ def main() -> int:
     fails = [i for i in all_issues if i.severity == "FAIL"]
     warns = [i for i in all_issues if i.severity == "WARN"]
 
-    print(f"Audited {len(skills)} skills and {len(pools)} shared pools in {root}")
+    scope_note = f" (scoped to {len(scopes)} entries)" if scoped else ""
+    print(f"Audited {len(skills)} skills and {len(pools)} shared pools in {root}{scope_note}")
     print(f"FAIL: {len(fails)}  WARN: {len(warns)}")
 
     for issue in sorted(all_issues, key=lambda x: (x.severity != "FAIL", str(x.file), x.rule)):
