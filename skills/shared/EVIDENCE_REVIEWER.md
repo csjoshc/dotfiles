@@ -182,6 +182,7 @@ ls -la <artifact-path>
 - If the artifact is structured (JSON, log), does it parse?
 - If the artifact is a screenshot, does `file <path>` confirm it's
   a valid image format?
+- Inspect screenshots and runtime excerpts against the claim and scenario they are meant to support; file existence alone is not proof.
 
 ### 4. Subagent-deviation audit
 

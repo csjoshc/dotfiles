@@ -24,7 +24,7 @@ Keep detailed commands, outputs, regression results and applicable UI proof inli
 Identify the tested commit and update the evidence when it no longer applies to the diff.
 Check links and access before relying on them; local files alone are not reviewer-accessible.
 Do not publish secrets, private overlays or work-only logs.
-Evidence must exist before the PR is opened; a future CI link is not proof.
+Capture feasible evidence before opening the PR; identify missing evidence as a warning and do not present a future CI link as proof.
 If a PR comment is the evidence location, create the PR as a draft, attach and link the comment, then verify access before marking it ready for review.
 
 Use a small visual only when it clarifies the change.
