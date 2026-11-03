@@ -69,7 +69,7 @@ run_bootstrap() {
 
   echo "== git config and sandbox twins (pytest)"
   # One xdist run for every ported file; a new pytest file goes on this line.
-  out=$(cd "$repo" && uv run -q pytest -q -n auto tests/git_test.py tests/layers_test.py tests/sandbox_test.py tests/dt_test.py 2>&1) || status=1
+  out=$(cd "$repo" && uv run -q pytest -q -n auto tests/git_test.py tests/layers_test.py tests/fix_links_test.py tests/sandbox_test.py tests/dt_test.py 2>&1) || status=1
   echo "$out" | tail -3
   echo "== side panes"
   python3 -B -I "$here/side_diff_test.py" || status=1
@@ -83,7 +83,6 @@ run_bootstrap() {
   suite "brew drift audit" "$here/brew_drift_test.sh"
   suite "MCP starter config" "$here/mcp_master_test.sh"
   suite "status" "$here/status_test.sh"
-  suite "fix-links" "$here/fix_links_test.sh"
   suite "test runner" "$here/runner_test.sh"
   suite "live runner" "$here/live_test.sh"
   suite "vscode defaults" "$here/vscode_test.sh"
