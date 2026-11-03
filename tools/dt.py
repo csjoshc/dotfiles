@@ -57,7 +57,7 @@ def repo_root() -> str:
 def _kill_group(proc: subprocess.Popen[bytes]) -> None:
     try:
         os.killpg(proc.pid, signal.SIGKILL)
-    except ProcessLookupError:  # the group is already gone
+    except OSError:  # gone (ESRCH), or only an unreaped zombie left (EPERM on macOS)
         pass
 
 
