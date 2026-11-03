@@ -1,52 +1,82 @@
 # External commands receive argument arrays, never interpolated shell source.
+# Each entry is one guard the Windows Git hooks exec by name from $HOME/.config/git.
 function Get-BootstrapWindowsGitGuardPaths {
     param([string]$RepoRoot)
     if ([string]::IsNullOrWhiteSpace($env:USERPROFILE)) { throw 'USERPROFILE is missing; cannot locate the Windows Git guard path.' }
-    [pscustomobject]@{
-        Source = Join-Path $RepoRoot 'git/guard/protect-branches.sh'
-        Link = Join-Path $env:USERPROFILE '.config/git/protect-branches'
-    }
+    @(
+        [pscustomobject]@{
+            Label = 'branch guard'
+            Source = Join-Path $RepoRoot 'git/guard/protect-branches.sh'
+            Link = Join-Path $env:USERPROFILE '.config/git/protect-branches'
+        },
+        [pscustomobject]@{
+            Label = 'ref guard'
+            Source = Join-Path $RepoRoot 'git/guard/protect-refs.sh'
+            Link = Join-Path $env:USERPROFILE '.config/git/protect-refs'
+        },
+        [pscustomobject]@{
+            Label = 'agent-trailer guard'
+            Source = Join-Path $RepoRoot 'git/guard/reject-agent-trailer.sh'
+            Link = Join-Path $env:USERPROFILE '.config/git/reject-agent-trailer'
+        }
+    )
 }
 
-function Get-BootstrapWindowsGitGuardStatus {
-    param([string]$RepoRoot)
-    $paths = Get-BootstrapWindowsGitGuardPaths -RepoRoot $RepoRoot
+function Get-BootstrapWindowsGitGuardState {
+    param([string]$RepoRoot, $Guard)
     $gitMetadata = Get-Item -LiteralPath (Join-Path $RepoRoot '.git') -Force -ErrorAction SilentlyContinue
     if (-not $gitMetadata -or -not $gitMetadata.PSIsContainer) { return 'not-primary' }
-    if (-not (Test-Path -LiteralPath $paths.Source -PathType Leaf)) { throw "Git branch guard is missing: $($paths.Source)" }
-    $item = Get-Item -LiteralPath $paths.Link -Force -ErrorAction SilentlyContinue
+    if (-not (Test-Path -LiteralPath $Guard.Source -PathType Leaf)) { throw "Git guard is missing: $($Guard.Source)" }
+    $item = Get-Item -LiteralPath $Guard.Link -Force -ErrorAction SilentlyContinue
     if (-not $item) { return 'missing' }
     if ($item.LinkType -ne 'SymbolicLink') { return 'drift' }
     $linkTargets = @($item.Target)
     if ($linkTargets.Count -ne 1 -or -not $linkTargets[0]) { return 'drift' }
     $linkTarget = [string]$linkTargets[0]
-    if (-not [IO.Path]::IsPathRooted($linkTarget)) { $linkTarget = Join-Path (Split-Path -Parent $paths.Link) $linkTarget }
+    # A relative target follows the checkout; an absolute one is drift, like a foreign whole-store link.
+    $rooted = [IO.Path]::IsPathRooted($linkTarget)
+    if (-not $rooted) { $linkTarget = Join-Path (Split-Path -Parent $Guard.Link) $linkTarget }
     try { $target = [IO.Path]::GetFullPath($linkTarget) }
     catch { return 'drift' }
-    $source = [IO.Path]::GetFullPath($paths.Source)
-    if ([string]::Equals($target, $source, [StringComparison]::OrdinalIgnoreCase)) { return 'ready' }
-    'drift'
+    $source = [IO.Path]::GetFullPath($Guard.Source)
+    if (-not [string]::Equals($target, $source, [StringComparison]::OrdinalIgnoreCase)) { return 'drift' }
+    if ($rooted) { return 'absolute' }
+    'ready'
 }
 
 function Ensure-BootstrapWindowsGitGuard {
     param([string]$RepoRoot, [switch]$DryRun, [switch]$Status)
-    $paths = Get-BootstrapWindowsGitGuardPaths -RepoRoot $RepoRoot
-    $state = Get-BootstrapWindowsGitGuardStatus -RepoRoot $RepoRoot
-    if ($state -eq 'not-primary') {
-        if ($Status) { Write-Host 'Windows Git branch guard: not-primary (manage links from the primary checkout)'; return }
-        Write-Host 'SKIPPED Windows Git guard link from a worktree; bootstrap from the primary checkout to manage it.'
+    $guards = Get-BootstrapWindowsGitGuardPaths -RepoRoot $RepoRoot
+    if ((Get-BootstrapWindowsGitGuardState -RepoRoot $RepoRoot -Guard $guards[0]) -eq 'not-primary') {
+        if ($Status) { Write-Host 'Windows Git guards: not-primary (manage links from the primary checkout)'; return }
+        Write-Host 'SKIPPED Windows Git guard links from a worktree; bootstrap from the primary checkout to manage them.'
         return
     }
-    if ($Status) { Write-Host "Windows Git branch guard: $state ($($paths.Link))"; return }
-    if ($state -eq 'ready') { return }
-    if (Test-Path -LiteralPath $paths.Link) { throw "Windows Git guard destination exists and differs; preserved: $($paths.Link)" }
-    $relativeTarget = [IO.Path]::GetRelativePath((Split-Path -Parent $paths.Link), $paths.Source)
-    if ($DryRun) { Write-Host "DRY RUN link Windows Git guard $($paths.Link) -> $relativeTarget"; return }
-    New-Item -ItemType Directory -Force -Path (Split-Path -Parent $paths.Link) | Out-Null
-    try { New-Item -ItemType SymbolicLink -Path $paths.Link -Target $relativeTarget | Out-Null }
-    catch { throw "Could not link the Windows Git branch guard at $($paths.Link): $($_.Exception.Message)" }
-    if ((Get-BootstrapWindowsGitGuardStatus -RepoRoot $RepoRoot) -ne 'ready') { throw "Windows Git guard link did not resolve: $($paths.Link)" }
-    Write-Host "LINKED Windows Git branch guard $($paths.Link) -> $relativeTarget"
+    foreach ($guard in $guards) {
+        $state = Get-BootstrapWindowsGitGuardState -RepoRoot $RepoRoot -Guard $guard
+        if ($Status) { Write-Host "Windows Git $($guard.Label): $state ($($guard.Link))"; continue }
+        if ($state -eq 'ready') { continue }
+        # Anything that is not this guard's own link belongs to the owner: report it, never replace it.
+        if ($state -eq 'drift') { throw "Windows Git guard destination exists and differs; preserved: $($guard.Link)" }
+        $relativeTarget = [IO.Path]::GetRelativePath((Split-Path -Parent $guard.Link), $guard.Source)
+        if ($state -eq 'absolute') { $word = 'relink'; $done = 'RELINKED' } else { $word = 'link'; $done = 'LINKED' }
+        if ($DryRun) { Write-Host "DRY RUN $word Windows Git $($guard.Label) $($guard.Link) -> $relativeTarget"; continue }
+        New-Item -ItemType Directory -Force -Path (Split-Path -Parent $guard.Link) | Out-Null
+        # Stage the link so a failed symlink never leaves a guard missing; the absolute link points at
+        # this same guard, so converting it needs no backup.
+        $staged = "$($guard.Link).$([guid]::NewGuid().ToString('N')).tmp"
+        try {
+            New-Item -ItemType SymbolicLink -Path $staged -Target $relativeTarget | Out-Null
+            if ($state -eq 'absolute') { Remove-Item -LiteralPath $guard.Link -Force }
+            Move-Item -LiteralPath $staged -Destination $guard.Link
+        }
+        catch {
+            Remove-Item -LiteralPath $staged -Force -ErrorAction SilentlyContinue
+            throw "Could not $word the Windows Git $($guard.Label) at $($guard.Link): $($_.Exception.Message)"
+        }
+        if ((Get-BootstrapWindowsGitGuardState -RepoRoot $RepoRoot -Guard $guard) -ne 'ready') { throw "Windows Git guard link did not resolve: $($guard.Link)" }
+        Write-Host "$done Windows Git $($guard.Label) $($guard.Link) -> $relativeTarget"
+    }
 }
 
 function Resolve-BootstrapHostExecutable {

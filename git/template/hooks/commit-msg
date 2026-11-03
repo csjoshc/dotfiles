@@ -1,0 +1,9 @@
+#!/bin/sh
+guard="$HOME/.config/git/reject-agent-trailer"
+# Fails open with a warning: a style rule must not block every commit on a machine that has not
+# run bootstrap yet, and --status reports the missing link.
+if [ ! -x "$guard" ]; then
+  echo "WARNING [commit-msg]: shared guard is missing; run bootstrap.sh for ~/.config/git/reject-agent-trailer." >&2
+  exit 0
+fi
+exec "$guard" "$@"

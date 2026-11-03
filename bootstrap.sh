@@ -103,6 +103,7 @@ BASE_LINKS=(
   git/ignore                        "$HOME/.config/git/ignore"
   git/guard/protect-branches.sh     "$HOME/.config/git/protect-branches"
   git/guard/protect-refs.sh         "$HOME/.config/git/protect-refs"
+  git/guard/reject-agent-trailer.sh "$HOME/.config/git/reject-agent-trailer"
   git/guard/warn-leave-main.sh      "$HOME/.config/git/warn-leave-main"
   git/template                      "$HOME/.config/git/template"
   git/tidy.sh                       "$HOME/.local/bin/git-tidy"
