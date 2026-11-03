@@ -110,7 +110,7 @@ running_line() { # running_line <log>
 }
 
 cmd_start() {
-  local name=${1:-} dir='' stamp log n=1 t0 pid
+  local name=${1:-} dir='' stamp log n=1 t0 pid eta_now
   [ $# -gt 0 ] && shift
   case $name in '' | [-.]* | *[!A-Za-z0-9._-]*) usage ;; esac
   while [ $# -gt 0 ]; do
@@ -131,6 +131,8 @@ cmd_start() {
     n=$((n + 1)) log=$dir/$name-$stamp-$n.log
   done
   { echo "state=$(tree_state)"; echo "longrun: $name in $PWD: $(printf '%q ' "$@")"; } >>"$log"
+  # Before the fork: a quick job can record its own run before this line would read the history.
+  eta_now=$(eta "$name" 0)
   # Job control puts the job in its own process group, which stop kills; macOS has no setsid.
   set -m
   (
@@ -147,7 +149,7 @@ cmd_start() {
   set +m
   # Written whole and renamed, so status never reads a half-written file.
   echo "$pid $t0 $name $(started "$pid")" >"$log.pid.tmp" && mv "$log.pid.tmp" "$log.pid"
-  echo "longrun: started $name pid=$pid log=$(q "$log") eta=$(eta "$name" 0); next: $(q "$self") wait $(q "$log")"
+  echo "longrun: started $name pid=$pid log=$(q "$log") eta=$eta_now; next: $(q "$self") wait $(q "$log")"
 }
 
 cmd_wait() {
