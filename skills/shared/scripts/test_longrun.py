@@ -1,0 +1,201 @@
+import os
+import re
+import signal
+import subprocess
+import time
+from pathlib import Path
+
+import pytest
+
+SCRIPT = Path(__file__).with_name("longrun.sh")
+# macOS ships bash 3.2 here; running it directly keeps the script honest about portability.
+BASH = "/bin/bash"
+GIT = ["git", "-c", "commit.gpgsign=false", "-c", "user.name=lr-test", "-c", "user.email=test@invalid"]
+# Blocks until $RELEASE exists, then exits $CODE: the same argv in every test, so only env tells jobs apart.
+HOLD = ["sh", "-c", 'echo held; while [ ! -e "$RELEASE" ]; do sleep 0.1; done; exit "${CODE:-0}"']
+
+
+def longrun(*args, env=None, cwd=None):
+    return subprocess.run([BASH, str(SCRIPT), *args], capture_output=True, text=True, timeout=30, env=env, cwd=cwd)
+
+
+def alive(pid):
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    return True
+
+
+def gone_within(pid, seconds=5):
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        if not alive(pid):
+            return True
+        time.sleep(0.05)
+    return False
+
+
+def job_pid(log):
+    return int(Path(f"{log}.pid").read_text().split()[0])
+
+
+@pytest.fixture
+def jobs(tmp_path, monkeypatch):
+    """Starts jobs with history in a temp state dir; stops whatever a test leaves running."""
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    logs = []
+
+    def start(name, cmd, logdir, **env):
+        r = longrun("start", name, "--dir", str(logdir), "--", *cmd, env={**os.environ, **env}, cwd=tmp_path)
+        assert r.returncode == 0, r.stderr
+        m = re.search(r"log=(\S+)", r.stdout)
+        assert m, r.stdout
+        logs.append(m.group(1))
+        return m.group(1), r.stdout
+
+    yield start
+    for log in logs:
+        if not Path(f"{log}.exit").exists():
+            try:
+                os.killpg(job_pid(log), signal.SIGKILL)
+            except (ProcessLookupError, FileNotFoundError, ValueError):
+                pass
+
+
+def test_wait_returns_the_commands_result_and_the_log_records_it(jobs, tmp_path):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    subprocess.run([*GIT, "-C", str(repo), "init", "-q"], check=True)
+    r = longrun("start", "fails", "--dir", str(tmp_path / "logs"), "--", "sh", "-c", "echo boom; exit 3", cwd=repo)
+    assert r.returncode == 0, r.stderr
+    log = re.search(r"log=(\S+)", r.stdout).group(1)
+    assert re.match(r"longrun: started fails pid=\d+ log=\S+ eta=unknown; next: \S*/longrun.sh wait \S+$", r.stdout)
+
+    w = longrun("wait", log, "--max", "0")
+
+    assert w.returncode == 1
+    assert "exit=3" in w.stdout and log in w.stdout and "boom" in w.stdout
+    assert Path(f"{log}.exit").read_text().strip() == "3"
+    lines = Path(log).read_text().splitlines()
+    assert lines[0] == longrun("state", cwd=repo).stdout.strip()
+    assert re.fullmatch(r"state=[0-9a-f]{40,}", lines[0])
+
+    ok, _ = jobs("passes", ["true"], tmp_path / "logs")
+    assert longrun("wait", ok, "--max", "0").returncode == 0
+
+
+def test_state_changes_when_the_tree_changes(tmp_path):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    subprocess.run([*GIT, "-C", str(repo), "init", "-q"], check=True)
+    (repo / "a.txt").write_text("one\n")
+    subprocess.run([*GIT, "-C", str(repo), "add", "a.txt"], check=True)
+    subprocess.run([*GIT, "-C", str(repo), "commit", "-q", "-m", "base"], check=True)
+    states = [longrun("state", cwd=repo).stdout]
+    (repo / "a.txt").write_text("two\n")
+    states.append(longrun("state", cwd=repo).stdout)
+    (repo / "new.txt").write_text("untracked\n")
+    states.append(longrun("state", cwd=repo).stdout)
+    (repo / "new.txt").rename(repo / "renamed.txt")
+    states.append(longrun("state", cwd=repo).stdout)
+    assert len(set(states)) == 4, states
+
+
+def test_state_survives_committing_the_tested_content(tmp_path):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    subprocess.run([*GIT, "-C", str(repo), "init", "-q"], check=True)
+    (repo / "a.txt").write_text("one\n")
+    subprocess.run([*GIT, "-C", str(repo), "add", "a.txt"], check=True)
+    subprocess.run([*GIT, "-C", str(repo), "commit", "-q", "-m", "base"], check=True)
+    (repo / "a.txt").write_text("two\n")
+    (repo / "new.txt").write_text("untracked\n")
+    tested = longrun("state", cwd=repo).stdout
+
+    subprocess.run([*GIT, "-C", str(repo), "add", "-A"], check=True)
+    subprocess.run([*GIT, "-C", str(repo), "commit", "-q", "-m", "tested"], check=True)
+
+    tree = subprocess.run([*GIT, "-C", str(repo), "rev-parse", "HEAD^{tree}"], capture_output=True, text=True).stdout
+    assert longrun("state", cwd=repo).stdout == tested == f"state={tree}"
+
+
+def test_wait_max_on_a_running_job_exits_75_and_leaves_it_running(jobs, tmp_path):
+    release = tmp_path / "release"
+    log, _ = jobs("held", HOLD, tmp_path / "logs", RELEASE=str(release), CODE="0")
+
+    w = longrun("wait", log, "--max", "1")
+
+    assert w.returncode == 75
+    assert re.search(r"held running \S+", w.stdout) and log in w.stdout, w.stdout
+    assert alive(job_pid(log))
+    release.touch()
+    assert longrun("wait", log, "--max", "0").returncode == 0
+
+
+def test_jobs_with_the_same_command_in_different_dirs_never_see_each_other(jobs, tmp_path):
+    rel_a, rel_b = tmp_path / "release-a", tmp_path / "release-b"
+    log_a, _ = jobs("suite", HOLD, tmp_path / "a", RELEASE=str(rel_a), CODE="0")
+    log_b, _ = jobs("suite", HOLD, tmp_path / "b", RELEASE=str(rel_b), CODE="4")
+
+    status_a = longrun("status", "--dir", str(tmp_path / "a")).stdout
+    assert log_a in status_a and log_b not in status_a
+
+    rel_a.touch()
+    assert longrun("wait", log_a, "--max", "0").returncode == 0
+    assert longrun("wait", log_b, "--max", "1").returncode == 75
+    assert log_b in longrun("status", "--dir", str(tmp_path / "b")).stdout
+    assert log_b not in longrun("status", "--dir", str(tmp_path / "a")).stdout
+    rel_b.touch()
+    assert longrun("wait", log_b, "--max", "0").returncode == 1
+
+
+def test_status_reports_load_against_cpu_count(tmp_path):
+    out = longrun("status", "--dir", str(tmp_path)).stdout
+    assert re.match(r"load [0-9.]+ on \d+ cpus", out), out
+
+
+def test_eta_appears_after_one_recorded_run(jobs, tmp_path):
+    logs = tmp_path / "logs"
+    first, out = jobs("quick", ["true"], logs)
+    assert "eta=unknown" in out
+    assert longrun("wait", first, "--max", "0").returncode == 0
+    assert (tmp_path / "state" / "longrun" / "quick.tsv").exists()
+
+    _, out = jobs("quick", ["true"], logs)
+    assert re.search(r"eta=~\d+s", out), out
+
+
+def test_eta_is_the_median_of_the_last_five_runs(jobs, tmp_path):
+    hist = tmp_path / "state" / "longrun"
+    hist.mkdir(parents=True)
+    # Last five: 30 240 300 600 3000, median 300 s. All seven would give 240 s and a mean 834 s.
+    rows = [10, 20, 30, 240, 300, 600, 3000]
+    (hist / "slow.tsv").write_text("".join(f"{1700000000 + i}\t{s}\t0\n" for i, s in enumerate(rows)))
+
+    _, out = jobs("slow", ["true"], tmp_path / "logs")
+
+    assert re.search(r"eta=~5m\b", out), out
+
+
+def test_stop_kills_its_job_group_and_spares_an_identical_command(jobs, tmp_path):
+    cmd = ["sh", "-c", "sleep 300 & echo child=$!; wait"]
+    outsider = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, start_new_session=True)
+    try:
+        log, _ = jobs("victim", cmd, tmp_path / "logs")
+        deadline = time.monotonic() + 5
+        while not (m := re.search(r"child=(\d+)", Path(log).read_text())) and time.monotonic() < deadline:
+            time.sleep(0.05)
+        assert m, Path(log).read_text()
+        child = int(m.group(1))
+        leader = job_pid(log)
+
+        s = longrun("stop", log)
+
+        assert s.returncode == 0, s.stderr
+        assert gone_within(leader) and gone_within(child)
+        assert outsider.poll() is None
+        assert longrun("wait", log, "--max", "0").returncode == 1
+    finally:
+        os.killpg(outsider.pid, signal.SIGKILL)
+        outsider.wait()
