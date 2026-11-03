@@ -21,7 +21,8 @@
 #   (harness)      on Mac every harness/apply.py part is applied each run, no opt-out; WSL still
 #                  gates its notify parts behind --agent-hooks.
 #   --git-hooks    run `pre-commit install` in this repo, so the gitleaks hook runs on
-#                  commit (writes .git/hooks/pre-commit; opt-in, like the other hooks).
+#                  commit and dt reports changes after a pull (writes .git/hooks/pre-commit,
+#                  pre-push, post-merge, post-rewrite; opt-in, like the other hooks).
 #   --secrets      only set up ~/.config/secrets/{work,personal}.env from templates plus pack
 #                  overlays (no brew, no links): creates missing files, appends names they lack,
 #                  fixes loose modes, reports set/empty names.
@@ -92,43 +93,9 @@ STAMP="$(date +%Y%m%d-%H%M%S)"
 . "$REPO/lib/packs.sh"
 . "$REPO/lib/vaults.sh"
 . "$REPO/lib/vscode.sh"
+. "$REPO/lib/links.sh"
 . "$REPO/lib/status.sh"
 
-
-# Every link the base layer owns, as source then target. The install and --status both read this
-# list, so a new link is checked the moment it is added.
-BASE_LINKS=(
-  zsh/zshrc                         "$HOME/.zshrc"
-  zsh/starship.toml                 "$HOME/.config/starship.toml"
-  git/ignore                        "$HOME/.config/git/ignore"
-  git/guard/protect-branches.sh     "$HOME/.config/git/protect-branches"
-  git/guard/protect-refs.sh         "$HOME/.config/git/protect-refs"
-  git/guard/reject-agent-trailer.sh "$HOME/.config/git/reject-agent-trailer"
-  git/guard/warn-leave-main.sh      "$HOME/.config/git/warn-leave-main"
-  git/template                      "$HOME/.config/git/template"
-  git/tidy.sh                       "$HOME/.local/bin/git-tidy"
-  wezterm/wezterm.lua               "$HOME/.config/wezterm/wezterm.lua"
-  wezterm/lib                       "$HOME/.config/wezterm/lib"
-  wezterm/tmux                      "$HOME/.config/wezterm/tmux"
-  nvim                              "$HOME/.config/nvim"
-  wezterm/notify.sh                 "$HOME/.local/bin/wezterm-notify"
-  wezterm/codex-notify.sh           "$HOME/.local/bin/wezterm-notify-codex"
-  wezterm/opencode/wezterm-notify.js "$HOME/.config/opencode/plugins/wezterm-notify.js"
-  # Warm Claude orange, so a Claude pane does not look like the Catppuccin WezTerm around it.
-  claude/themes/claude-orange.json  "$HOME/.claude/themes/claude-orange.json"
-  agents/memory-context.sh          "$HOME/.local/bin/agent-memory-context"
-  agents/notes-store-check.sh     "$HOME/.local/bin/notes-store-check"
-  # cc-safety-net's user policy: our secret stores on top of its built-in .env and SSH rules.
-  agents/cc-safety-net/policy.json  "$HOME/.cc-safety-net/policy.json"
-  # The one global agent memory file is versioned here so every machine gets the same rules;
-  # the harness pointers below go through ~/AGENTS.md, so it is linked first.
-  agents/AGENTS.md                  "$HOME/AGENTS.md"
-  "$HOME/AGENTS.md"                 "$HOME/.codex/AGENTS.md"
-  "$HOME/AGENTS.md"                 "$HOME/.config/opencode/AGENTS.md"
-  # Freebuff reads only the home dot-file, so the same file needs a second name for it.
-  "$HOME/AGENTS.md"                 "$HOME/.AGENTS.md"
-)
-abs_src() { if [[ $1 == /* ]]; then echo "$1"; else echo "$REPO/$1"; fi; }
 
 # Repairs missing base links. A real file or a
 # foreign link at a destination is reported and left alone. Every base link ok counts toward success.
@@ -341,7 +308,8 @@ git_hooks() {
   # -e, not -d: in a git worktree .git is a file pointing at the main repo.
   [[ -f $REPO/.pre-commit-config.yaml && -e $REPO/.git ]] || return 0
   echo "hook     pre-commit install in $REPO"
-  (( DRY )) || (cd "$REPO" && pre-commit install --hook-type pre-commit --hook-type pre-push >/dev/null)
+  (( DRY )) || (cd "$REPO" && pre-commit install --hook-type pre-commit --hook-type pre-push \
+    --hook-type post-merge --hook-type post-rewrite >/dev/null)
 }
 
 
@@ -413,4 +381,6 @@ fi
 echo "Layers and packs: ./bootstrap.sh --status"
 secrets_hint
 [[ -x $REPO/.git/hooks/pre-commit ]] || (( GITHOOKS )) || echo "The gitleaks pre-commit hook is not enabled in this repo: ./bootstrap.sh --git-hooks"
+dt_hooks=$(git -C "$REPO" rev-parse --path-format=absolute --git-path hooks 2>/dev/null || echo "$REPO/.git/hooks")
+[[ -e $dt_hooks/post-merge && -e $dt_hooks/post-rewrite ]] || (( GITHOOKS )) || echo "The dt post-merge hook is not enabled in this repo: ./bootstrap.sh --git-hooks"
 exit "$INCOMPLETE"

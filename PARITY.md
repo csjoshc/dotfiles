@@ -75,6 +75,7 @@ Claude's idle notification is not wired: it fires about a minute after the agent
 
 | Behavior | Missing in | Why |
 |---|---|---|
+| `dt` (apply-after-pull planner, `docs/operations.md#after-a-pull-dt`) | WSL, native Windows | v0 is Mac only; the manifest has a `platforms` field so the Windows frontends can join after the Mac version has run for two weeks. Nothing on the Mac can test the `wsl.exe` boundary |
 | Inactive panes dim colored text (`inactive_pane_hsb`) | WezTerm Mac tmux default | WezTerm sees one pane, so its HSB never applies; tmux restyles only default colors, so colored output stays bright in inactive panes |
 | Border along the window edge around the active pane | WezTerm Mac tmux default | tmux draws borders only between panes; the active pane is marked by its lighter background, blue header bar and blue shared edges |
 | Hover color on tabs | WezTerm Mac tmux default | the tmux status line has no hover state |

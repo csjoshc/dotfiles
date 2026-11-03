@@ -1,0 +1,240 @@
+{
+  "unowned": [
+    ".*", ".cursor/**", ".github/**", "*.md", "*.ps1", "bootstrap-wsl.sh", "pyproject.toml", "uv.lock", "components.json",
+    "docs/**", "lib/check.sh", "lib/mcp_seed.py", "lib/secrets.sh", "lib/status.sh", "secrets/**", "theme/**",
+    "tests/**", "tools/**", "windows/**", "work_template/**", "wsl/**", "wezterm/docs/**", "wezterm/tests/**",
+    "wezterm/omp/**", "wezterm/opencode/test.mjs", "wezterm/*.ps1", "wezterm/*.py", "wezterm/*.zsh",
+    "wezterm/export_bindings.lua"
+  ],
+  "components": [
+    {
+      "id": "wezterm-lib",
+      "title": "WezTerm Lua modules",
+      "platforms": ["mac"],
+      "owns": ["wezterm/lib/**", "wsl/program_clone_lease.py", "wsl/opencode_session_owner.py",
+               "wsl/procinfo.py"],
+      "check": ["lib/check.sh", "base-links"],
+      "apply": null,
+      "activate": {"kind": "reload", "safe": true},
+      "risk": "safe"
+    },
+    {
+      "id": "wezterm-tmux",
+      "title": "WezTerm tmux backend",
+      "platforms": ["mac"],
+      "owns": ["wezterm/tmux/**", "wsl/tmux.conf", "wsl/*.py", "wsl/*.sh"],
+      "check": ["lib/check.sh", "base-links"],
+      "apply": null,
+      "activate": {"kind": "reload", "safe": false, "hint": "scripts apply on the next window; for tmux.conf run: tmux -L wezterm source-file ~/.config/wezterm/tmux/tmux.conf (running panes keep running)"},
+      "risk": "safe"
+    },
+    {
+      "id": "wezterm-entry",
+      "title": "WezTerm entry file",
+      "platforms": ["mac"],
+      "owns": ["wezterm/wezterm.lua"],
+      "check": ["lib/check.sh", "base-links"],
+      "apply": null,
+      "activate": {"kind": "restart", "safe": false, "hint": "restart the WezTerm mux server"},
+      "risk": "safe"
+    },
+    {
+      "id": "opencode-plugin",
+      "title": "opencode notify plugin",
+      "platforms": ["mac"],
+      "owns": ["wezterm/opencode/**"],
+      "check": ["lib/check.sh", "base-links"],
+      "apply": null,
+      "activate": {"kind": "restart", "safe": false, "hint": "opencode service restart"},
+      "risk": "safe"
+    },
+    {
+      "id": "zsh",
+      "title": "zsh config and prompt",
+      "platforms": ["mac"],
+      "owns": ["zsh/**"],
+      "check": ["lib/check.sh", "base-links"],
+      "apply": null,
+      "activate": {"kind": "newshell", "safe": false, "hint": "open a new shell"},
+      "risk": "safe"
+    },
+    {
+      "id": "nvim",
+      "title": "Neovim config",
+      "platforms": ["mac"],
+      "owns": ["nvim/**"],
+      "check": ["lib/check.sh", "base-links"],
+      "apply": null,
+      "activate": {"kind": "none", "safe": true},
+      "risk": "safe"
+    },
+    {
+      "id": "git",
+      "title": "git config, guards and tidy",
+      "platforms": ["mac"],
+      "owns": ["git/**", "bootstrap.sh", "lib/common.sh", "lib/links.sh"],
+      "check": ["lib/check.sh", "base-links"],
+      "apply": ["./bootstrap.sh", "--fix-links"],
+      "activate": {"kind": "none", "safe": true},
+      "risk": "safe"
+    },
+    {
+      "id": "agent-links",
+      "title": "agent memory file and helper links",
+      "platforms": ["mac"],
+      "owns": ["agents/**", "bootstrap.sh", "lib/common.sh", "lib/links.sh", "claude/themes/**", "wezterm/notify.sh",
+               "wezterm/codex-notify.sh", "tools/dt.py", "tools/dt_core.py"],
+      "check": ["lib/check.sh", "base-links"],
+      "apply": ["./bootstrap.sh", "--fix-links"],
+      "activate": {"kind": "none", "safe": true},
+      "risk": "safe"
+    },
+    {
+      "id": "iterm2",
+      "title": "iTerm2 profile and daemon",
+      "platforms": ["mac"],
+      "installed": ["lib/check.sh", "app", "iTerm.app"],
+      "owns": ["iterm2/**", "wsl/program_clone_lease.py", "wsl/opencode_session_owner.py", "wsl/procinfo.py"],
+      "check": ["iterm2/install.sh", "--check"],
+      "apply": ["iterm2/install.sh"],
+      "activate": {"kind": "rerun", "safe": true},
+      "risk": "safe"
+    },
+    {
+      "id": "warp",
+      "title": "Warp settings and keybindings",
+      "platforms": ["mac"],
+      "installed": ["lib/check.sh", "app", "Warp.app"],
+      "owns": ["warp/**"],
+      "check": ["warp/install.sh", "--check"],
+      "apply": ["warp/install.sh"],
+      "activate": {"kind": "rerun", "safe": true},
+      "risk": "safe"
+    },
+    {
+      "id": "skills",
+      "title": "agent skill links",
+      "platforms": ["mac"],
+      "owns": ["skills/**"],
+      "check": ["python3", "skills/sync/sync.py", "--audit", "--quiet"],
+      "apply": ["python3", "skills/sync/sync.py"],
+      "activate": {"kind": "none", "safe": true},
+      "risk": "safe"
+    },
+    {
+      "id": "harness",
+      "title": "agent harness config keys",
+      "platforms": ["mac"],
+      "owns": ["harness/**", "wezterm/omp/wezterm-notify.js"],
+      "check": ["python3", "harness/apply.py", "--check", "--profile", "mac"],
+      "apply": ["python3", "harness/apply.py", "--profile", "mac"],
+      "activate": {"kind": "none", "safe": true},
+      "risk": "safe"
+    },
+    {
+      "id": "vscode",
+      "title": "VS Code settings and extensions",
+      "platforms": ["mac"],
+      "owns": ["vscode/**", "lib/vscode.sh"],
+      "check": null,
+      "apply": null,
+      "activate": {"kind": "restart", "safe": false,
+                   "hint": "settings are never written by dt; follow docs/operations.md#agent-assisted-settings-migration"},
+      "risk": "safe"
+    },
+    {
+      "id": "obsidian",
+      "title": "Obsidian vault config",
+      "platforms": ["mac"],
+      "owns": ["obsidian/**"],
+      "check": null,
+      "apply": null,
+      "activate": {"kind": "restart", "safe": false,
+                   "hint": "run ./bootstrap.sh --add-vault <dir> --update per registered vault"},
+      "risk": "safe"
+    },
+    {
+      "id": "brew",
+      "title": "Homebrew packages",
+      "platforms": ["mac"],
+      "owns": ["Brewfile"],
+      "check": ["brew", "bundle", "check", "--file=Brewfile"],
+      "apply": ["brew", "bundle", "--no-upgrade", "--file=Brewfile"],
+      "activate": {"kind": "none", "safe": true},
+      "risk": "ask"
+    },
+    {
+      "id": "omp",
+      "title": "OMP agent is installed",
+      "platforms": ["mac"],
+      "owns": [],
+      "check": ["lib/check.sh", "omp"],
+      "activate": {"kind": "none", "safe": true, "hint": "run ./bootstrap.sh"}
+    },
+    {
+      "id": "cc-safety-net",
+      "title": "agent command guard is installed and blocks",
+      "platforms": ["mac"],
+      "owns": [],
+      "check": ["lib/check.sh", "guard"],
+      "activate": {"kind": "none", "safe": true, "hint": "rerun ./bootstrap.sh"}
+    },
+    {
+      "id": "macos-defaults",
+      "title": "macOS text-input defaults",
+      "platforms": ["mac"],
+      "installed": ["lib/check.sh", "login-home"],
+      "owns": [],
+      "check": ["lib/check.sh", "defaults"],
+      "activate": {"kind": "none", "safe": true, "hint": "run ./bootstrap.sh"}
+    },
+    {
+      "id": "wezterm-build",
+      "title": "WezTerm build is the checked one",
+      "platforms": ["mac"],
+      "owns": [],
+      "check": ["lib/check.sh", "wezterm-build"],
+      "activate": {"kind": "none", "safe": true, "hint": "check the tab bar, then update WEZTERM_KNOWN_GOOD in lib/status.sh"}
+    },
+    {
+      "id": "brew-shadow",
+      "title": "no command shadows Homebrew's",
+      "platforms": ["mac"],
+      "owns": [],
+      "check": ["lib/check.sh", "brew-shadow"],
+      "activate": {"kind": "none", "safe": true, "hint": "remove the earlier copy from PATH"}
+    },
+    {
+      "id": "wezterm-shadow",
+      "title": "nothing overrides the linked WezTerm config",
+      "platforms": ["mac"],
+      "owns": [],
+      "check": ["lib/check.sh", "wezterm-shadow"],
+      "activate": {"kind": "none", "safe": true, "hint": "remove ~/.wezterm.lua or unset WEZTERM_CONFIG_FILE"}
+    },
+    {
+      "id": "packs",
+      "title": "registered packs",
+      "platforms": ["mac"],
+      "owns": ["lib/packs.sh"],
+      "check": ["lib/check.sh", "packs"],
+      "activate": {"kind": "none", "safe": true, "hint": "run ./bootstrap.sh"}
+    },
+    {
+      "id": "vaults",
+      "title": "registered Obsidian vaults",
+      "platforms": ["mac"],
+      "owns": ["lib/vaults.sh"],
+      "check": ["lib/check.sh", "vaults"],
+      "activate": {"kind": "none", "safe": true, "hint": "run ./bootstrap.sh"}
+    },
+    {
+      "id": "agents-md-length",
+      "title": "global agent memory file is under its cap",
+      "platforms": ["mac"],
+      "owns": [],
+      "check": ["lib/check.sh", "agents-md-length"],
+      "activate": {"kind": "none", "safe": true, "hint": "prune agents/AGENTS.md with the memory skill"}
+    }
+  ]
+}

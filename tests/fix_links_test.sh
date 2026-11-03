@@ -18,7 +18,7 @@ fixture_copy_repo
 fixture_stub_sync
 boot=$copy/bootstrap.sh
 # The expected link count comes from BASE_LINKS itself, so adding a link does not break the test.
-n=$(awk '/^BASE_LINKS=\(/,/^\)/' "$boot" | grep -c '^  [^#]')
+n=$(awk '/^BASE_LINKS=\(/,/^\)/' "$copy/lib/links.sh" | grep -c '^  [^#]')
 # WEZTERM_CONFIG_FILE is unset because these tests usually run inside WezTerm, which sets it.
 seed_home() {
   mkdir -p "$1/.local/bin"

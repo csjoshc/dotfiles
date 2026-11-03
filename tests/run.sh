@@ -64,9 +64,12 @@ run_bootstrap() {
   suite "agent memory links" "$here/agents_test.sh"
   echo "== notes store check"
   python3 -B -I "$here/notes_store_test.py" || status=1
+  # DT_REPO unset: lint this repo, not a fixture.
+  env -u DT_REPO -u DT_MANIFEST python3 -B "$repo/tools/dt.py" lint || status=1
+
   echo "== git config and sandbox twins (pytest)"
   # One xdist run for every ported file; a new pytest file goes on this line.
-  out=$(cd "$repo" && uv run -q pytest -q -n auto tests/git_test.py tests/sandbox_test.py 2>&1) || status=1
+  out=$(cd "$repo" && uv run -q pytest -q -n auto tests/git_test.py tests/sandbox_test.py tests/dt_test.py 2>&1) || status=1
   echo "$out" | tail -3
   echo "== side panes"
   python3 -B -I "$here/side_diff_test.py" || status=1

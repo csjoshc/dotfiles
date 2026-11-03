@@ -19,6 +19,15 @@ OMP is not pinned either (2026-11-02): the pin claimed newer builds changed the 
 
 A platform adapter may mirror the bootstrap entry point's standing status, dry-run and action flags to bridge the OS boundary.
 Facts go in `BOM.md`; the agent handles stale state.
+Amended 2026-11-03: reconciling after a pull recurs, so it is not one-time setup; `dt` owns it (next entry).
+
+## `dt` is the one entrance for reconciling after a pull (2026-11-03)
+
+After `git pull` an agent had to scan the commit history to learn what needed turning on.
+`dt` compares a content hash of each component's files with a machine-local ledger, runs the component's own check and prints one plan.
+`bootstrap.sh` keeps first install and the one-off actions (packs, vaults, secrets); `dt` never writes vault or editor settings.
+Rejected: extending `bootstrap.sh` with plan flags (a 400-line bash script is the wrong place for hashing and JSON), a catch-all "other files changed" component (noise), and applying vault or VS Code settings from `dt` (it would become a second writer of data the user owns).
+Mac only for now; the WSL and Windows gap is in `PARITY.md#gaps`.
 
 ## README stays minimal (2026-10-14)
 
