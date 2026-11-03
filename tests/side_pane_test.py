@@ -1,0 +1,54 @@
+import subprocess
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+SCRIPT = ROOT / "skills/shared/scripts/side-pane.sh"
+
+# A fake wezterm CLI: logs each subcommand, and get-text prints a prompt then enough lines that a
+# reader closing early (grep -q) makes the writer fail, as the real CLI panics on EPIPE.
+FAKE_WEZTERM = """#!/bin/bash
+echo "$2" >> "$CALLS"
+case $2 in
+  list-clients) echo '[{"focused_pane_id": 7}]' ;;
+  split-pane) echo 42 ;;
+  get-text) echo '$ '; for i in $(seq 5000); do echo "line $i" || exit 101; done ;;
+esac
+"""
+
+
+class SidePaneWezTermTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        (self.root / "wezterm").write_text(FAKE_WEZTERM)
+        (self.root / "wezterm").chmod(0o755)
+        self.calls = self.root / "calls"
+        self.env = {"PATH": f"{self.root}:/usr/bin:/bin", "SHELL": "/bin/sh", "WEZTERM_PANE": "3",
+                    "CALLS": str(self.calls), "HOME": str(self.root)}
+
+    def launch(self, mode):
+        start = time.monotonic()
+        result = subprocess.run(["bash", str(SCRIPT), mode, "echo hi"], cwd=self.root, env=self.env,
+                                capture_output=True, text=True, timeout=10)
+        return result, time.monotonic() - start
+
+    def test_focus_returns_before_the_staged_pane_is_typed_into(self):
+        result, _ = self.launch("stage")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        calls = self.calls.read_text().split()
+        self.assertLess(calls.index("activate-pane"), calls.index("get-text"), calls)
+        self.assertLess(calls.index("activate-pane"), calls.index("send-text"), calls)
+
+    def test_a_drawn_prompt_ends_the_wait_at_once(self):
+        result, elapsed = self.launch("stage")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.calls.read_text().split().count("get-text"), 1)
+        self.assertLess(elapsed, 1.5)
+
+
+if __name__ == "__main__":
+    unittest.main()
