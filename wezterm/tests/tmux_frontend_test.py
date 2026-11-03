@@ -284,7 +284,8 @@ class SessionTests(unittest.TestCase):
 
     def setUp(self):
         self.server = f"wezterm-test-{os.getpid()}"
-        self.env = dict(os.environ, WEZTERM_TMUX_SERVER=self.server, WEZTERM_TMUX_BIN=TMUX,
+        # WezTerm's default TERM. Agent shells often have none, and the tmux client then won't attach.
+        self.env = dict(os.environ, TERM="xterm-256color", WEZTERM_TMUX_SERVER=self.server, WEZTERM_TMUX_BIN=TMUX,
                         BOOTSTRAP_WSL=str(WEZ.parent / "wsl"))
         self.env.pop("TMUX", None)
         self.addCleanup(lambda: self.tmux("kill-server"))
