@@ -10,6 +10,7 @@
 #   palette_test.lua custom actions map to established shortcuts
 #   windows_test.lua the config loaded as Windows: shortcut parity, Ctrl mouse key, status files
 #   script_test.py   notify.sh against real panes in an isolated headless mux server
+#   tmux_route_test.py  notify.sh inside tmux publishes to the tmux pane
 #   codex_notify_test.sh  codex-notify.sh against a fake wezterm-notify and chained client
 #   wsl_bridge_test.py  wsl_bridge.py and wsl.zsh in an Ubuntu container (skipped without Docker)
 #   omp/e2e_test.py  production WezTerm config, zsh launcher and the live OMP profile contract
@@ -87,6 +88,9 @@ for _ in $(seq 1 50); do [[ -S $tmp/iso.sock ]] && break; sleep 0.1; done
 out=$(TEST_TMP=$tmp python3 -I "$here/script_test.py" 2>&1)
 echo "$out"
 grep -q " 0 failed" <<<"$out" || status=1
+
+echo "== notify inside tmux"
+python3 -B -I "$here/tmux_route_test.py" || status=1
 
 echo "== codex notify"
 out=$("$here/codex_notify_test.sh" 2>&1)

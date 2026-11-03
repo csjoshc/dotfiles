@@ -12,6 +12,12 @@ set -u
 PATH=$PATH:/opt/homebrew/bin:/usr/local/bin
 case "${1:-}" in waiting | error | done | clear) ;; *) exit 0 ;; esac
 
+# Inside tmux the pane belongs to tmux; WEZTERM_PANE is whatever the tmux server inherited, so
+# following it would tint some other pane. A clear with an explicit id comes from the GUI instead.
+if [[ -n ${TMUX:-} && -n ${TMUX_PANE:-} && -z ${2:-} ]]; then
+  exec bash "$(dirname "$(realpath -- "${BASH_SOURCE[0]}")")/../wsl/notify.sh" "$1"
+fi
+
 # Dark pane tints, one per kind; the tab colors they echo live in wezterm/lib/agent_status.lua
 # and iterm2/lib/agent.py. Orange needs you, red failed, green finished.
 tint() {
