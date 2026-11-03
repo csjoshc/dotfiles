@@ -37,11 +37,12 @@ Do not restate the plan. Do not praise. Do not suggest work outside the stated g
 
 ## Synthesis
 
-1. Collect all reports. Merge duplicate findings: two or more lenses raising the same item is the strongest signal. Drop every Preference not tied to a demanded requirement.
+1. Collect all reports. Merge duplicate findings: two or more lenses raising the same item is the strongest signal. Drop every Preference not tied to a demanded requirement, unless it names a failure mode the plan leaves open.
 2. Apply a Blocking item that no other lens contradicts and that does not overturn a Decided entry.
 3. When lenses conflict, resolve by `../../standards/FACETS.md#conflicting-advice`.
    If it still ties, the smaller scope wins until a second real consumer exists, unless the failure lens flags irreversible harm, data loss or a security boundary.
-4. Escalate to the user, as a forced choice with your recommendation, only when the outcome changes scope, cost, or a Decided entry.
+   A tie whose smaller scope leaves a known failure mode open is not resolved here; it goes to step 4.
+4. Escalate to the user, as a forced choice with your recommendation, only when the outcome changes scope, cost, or a Decided entry, or leaves a known failure mode open.
 5. Record every finding in the ledger's Panel section as accepted, rejected (reason) or escalated.
 6. One round. Re-run a lens only if synthesis changed the architecture it reviewed.
 

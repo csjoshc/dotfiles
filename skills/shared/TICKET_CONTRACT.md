@@ -40,7 +40,8 @@ verified ACs, or `FAILED` / `BLOCKED`.
 Use file count as a review signal, not an automatic split or approval gate.
 Keep tests and required consumer migrations with the behavior they validate.
 
-Optional: `Blocks`, `Type` (`integration-gate` for gates), `Gate` (the gate that validates this ticket), `Validates` (on a gate: the tickets it proves), `Read-First`, `Assumptions-Validated` (PRD assumption ids), `Regression-Baseline` (commands that must stay green).
+Optional: `Blocks`, `Type` (`integration-gate` for gates), `Gate` (the gate that validates this ticket), `Validates` (on a gate: the tickets it proves), `Read-First`, `Assumptions-Validated` (PRD assumption ids), `Regression-Baseline` (commands that must stay green), `Lands`.
+`Lands` is `alone | with-plan`: `alone` merges as its own PR off the default branch once its checks pass; `with-plan`, the default, merges with the rest of the plan.
 A `BLOCKED` ticket also needs `Blocked-By` (what it waits for) and `Unblock-Check` (one command that exits 0 once unblocked).
 
 Paths are repo-relative, or absolute for other repos.
@@ -53,6 +54,7 @@ Required sections, in this order:
 1. `## Scope`: what changes, naming the files.
 2. `## Acceptance Criteria → Tests`: the table below.
 3. `## Verify`: one bash block that exits non-zero when any AC fails.
+   Give each command its expected duration as a comment (`# ~40 s`); outside an integration gate, run only the AC checks and the suites covering the ticket's files.
 4. `## Notes`: implementation anchors (APIs, existing functions, decisions with a one-line reason).
 
 Optional, only when they have content: `## Not Doing`, `## Docs to Update`, `## Assumptions`, `## Failure Protocol` (only to override the default).
@@ -109,6 +111,7 @@ A ticket with `Type: integration-gate` changes no code and verifies the integrat
 Create a gate when separate integration evidence is needed; a slice does not need one by default.
 Use real services or inputs when they are necessary to prove the behavior.
 State the gate's checks and required evidence in its existing AC and Verify sections.
+A gate's Verify runs the project's full suite (for example `tests/run.sh --strict`).
 Optional sections:
 
 - `## Silent Failure Detection`: a relevant check for a plausible silent failure.

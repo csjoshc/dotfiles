@@ -61,6 +61,7 @@ When the open list is empty or deferred, write the drafts straight to disk:
 
 - `.agent-local/plan/PRD.md` using the concise template in `../shared/PRD_TEMPLATES.md#prd-template-concise`. Drop sections that have nothing to say.
 - `.agent-local/plan/task-sequence.md`: ordered stubs with scope, dependencies, and the criteria each slice needs.
+  A refactor that moves or reshapes a list or hub file other tasks also edit goes first, marked `Lands: alone`, so it merges before they build on that file.
   `spec` expands them into tickets; do not write ticket bodies.
   Add an integration gate when separate evidence is needed; follow `../shared/TICKET_CONTRACT.md`.
 
@@ -69,7 +70,8 @@ When the open list is empty or deferred, write the drafts straight to disk:
 Run the lens panel in `references/lenses.md` against the drafts: parallel read-only subagents, one round.
 Skip it for 3 tasks or fewer in a known brownfield area.
 Apply what the lenses agree on, drop preferences, and bring only real trade-offs to the user as forced-choice questions.
-Record each finding as accepted, rejected with a reason, or escalated.
+Record each finding as accepted, rejected with a reason, or escalated; a finding that leaves a known failure mode open is escalated with the risk named, never rejected by you.
+The user's answer goes under Decided before the plan is approved, so the build does not reopen it.
 
 ### 5. Checkpoint and handoff
 
@@ -78,7 +80,7 @@ Before showing the user, answer these. A "no" is a blocker: fix the artifacts fi
 - Does every task map to a demanded requirement, and every demanded requirement to a task?
 - Did a user-cut non-goal leak back in?
 - Does every `Files:` path exist or say CREATE?
-- Was every panel finding accepted, rejected with a reason or escalated?
+- Was every panel finding accepted, rejected with a reason, or escalated and answered by the user?
 - For over 10 tasks: run `references/coverage-auditor.md` once against the transcript.
 
 Then ask one question: approve the plan, and hand off how?
