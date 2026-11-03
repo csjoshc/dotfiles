@@ -34,8 +34,9 @@ terminal. Project-level AGENTS.md adds on top.
 - In a git repo, never move the primary checkout off main (switch, checkout, `gh pr checkout`)
   without the user's approval; branch work goes in `treehouse get` or `.worktrees/<slug>`, never
   `/tmp` (2026-10-26).
-- When the user merges your PR: pull main and run `git tidy` there in the same turn; commit WIP
-  on a branch, not `git stash` (2026-10-26).
+- When the user merges your PR, in the same turn: `git -C <primary> pull`, then `git tidy` from
+  your own directory, not after `cd <primary>`; it keeps the worktree you are in, since removing
+  your cwd ends the session. Commit WIP on a branch, not `git stash` (2026-11-03).
 - Push only when the user says push. `~/dotfiles` is the only repository, so all config and skills
   changes use the same branch and PR workflow.
 - Missing GitHub SSH alias: verify account and destination, not alias availability.
