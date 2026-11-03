@@ -1,18 +1,46 @@
 {
   "unowned": [
-    ".*", ".cursor/**", ".github/**", "*.md", "*.ps1", "bootstrap-wsl.sh", "pyproject.toml", "uv.lock", "components.json",
-    "docs/**", "lib/check.sh", "lib/mcp_seed.py", "lib/secrets.sh", "lib/status.sh", "secrets/**", "theme/**",
-    "tests/**", "tools/**", "windows/**", "work_template/**", "wsl/**", "wezterm/docs/**", "wezterm/tests/**",
-    "wezterm/omp/**", "wezterm/opencode/test.mjs", "wezterm/*.ps1", "wezterm/*.py", "wezterm/*.zsh",
-    "wezterm/export_bindings.lua"
+    "*.md",
+    "*.ps1",
+    ".*",
+    ".cursor/**",
+    ".github/**",
+    "bootstrap-wsl.sh",
+    "components.json",
+    "docs/**",
+    "lib/check.sh",
+    "lib/mcp_seed.py",
+    "lib/secrets.sh",
+    "lib/status.sh",
+    "pyproject.toml",
+    "secrets/**",
+    "tests/**",
+    "theme/**",
+    "tools/**",
+    "uv.lock",
+    "wezterm/*.ps1",
+    "wezterm/*.py",
+    "wezterm/*.zsh",
+    "wezterm/docs/**",
+    "wezterm/export_bindings.lua",
+    "wezterm/omp/**",
+    "wezterm/opencode/test.mjs",
+    "wezterm/tests/**",
+    "windows/**",
+    "work_template/**",
+    "wsl/**"
   ],
   "components": [
     {
       "id": "wezterm-lib",
       "title": "WezTerm Lua modules",
       "platforms": ["mac"],
-      "owns": ["wezterm/lib/**", "wsl/program_clone_lease.py", "wsl/opencode_session_owner.py",
-               "wsl/procinfo.py"],
+      "owns": [
+        "wezterm/lib/**",
+        "wsl/opencode_session_owner.py",
+        "wsl/procinfo.py",
+        "wsl/program_clone_lease.py"
+      ],
       "check": ["lib/check.sh", "base-links"],
       "apply": null,
       "activate": {"kind": "reload", "safe": true},
@@ -22,7 +50,12 @@
       "id": "wezterm-tmux",
       "title": "WezTerm tmux backend",
       "platforms": ["mac"],
-      "owns": ["wezterm/tmux/**", "wsl/tmux.conf", "wsl/*.py", "wsl/*.sh"],
+      "owns": [
+        "wezterm/tmux/**",
+        "wsl/*.py",
+        "wsl/*.sh",
+        "wsl/tmux.conf"
+      ],
       "check": ["lib/check.sh", "base-links"],
       "apply": null,
       "activate": {"kind": "reload", "safe": false, "hint": "scripts apply on the next window; for tmux.conf run: tmux -L wezterm source-file ~/.config/wezterm/tmux/tmux.conf (running panes keep running)"},
@@ -32,7 +65,9 @@
       "id": "wezterm-entry",
       "title": "WezTerm entry file",
       "platforms": ["mac"],
-      "owns": ["wezterm/wezterm.lua"],
+      "owns": [
+        "wezterm/wezterm.lua"
+      ],
       "check": ["lib/check.sh", "base-links"],
       "apply": null,
       "activate": {"kind": "restart", "safe": false, "hint": "restart the WezTerm mux server"},
@@ -42,7 +77,9 @@
       "id": "opencode-plugin",
       "title": "opencode notify plugin",
       "platforms": ["mac"],
-      "owns": ["wezterm/opencode/**"],
+      "owns": [
+        "wezterm/opencode/**"
+      ],
       "check": ["lib/check.sh", "base-links"],
       "apply": null,
       "activate": {"kind": "restart", "safe": false, "hint": "opencode service restart"},
@@ -52,7 +89,9 @@
       "id": "zsh",
       "title": "zsh config and prompt",
       "platforms": ["mac"],
-      "owns": ["zsh/**"],
+      "owns": [
+        "zsh/**"
+      ],
       "check": ["lib/check.sh", "base-links"],
       "apply": null,
       "activate": {"kind": "newshell", "safe": false, "hint": "open a new shell"},
@@ -62,7 +101,9 @@
       "id": "nvim",
       "title": "Neovim config",
       "platforms": ["mac"],
-      "owns": ["nvim/**"],
+      "owns": [
+        "nvim/**"
+      ],
       "check": ["lib/check.sh", "base-links"],
       "apply": null,
       "activate": {"kind": "none", "safe": true},
@@ -72,7 +113,12 @@
       "id": "git",
       "title": "git config, guards and tidy",
       "platforms": ["mac"],
-      "owns": ["git/**", "bootstrap.sh", "lib/common.sh", "lib/links.sh"],
+      "owns": [
+        "bootstrap.sh",
+        "git/**",
+        "lib/common.sh",
+        "lib/links.sh"
+      ],
       "check": ["lib/check.sh", "base-links"],
       "apply": ["./bootstrap.sh", "--fix-links"],
       "activate": {"kind": "none", "safe": true},
@@ -82,8 +128,17 @@
       "id": "agent-links",
       "title": "agent memory file and helper links",
       "platforms": ["mac"],
-      "owns": ["agents/**", "bootstrap.sh", "lib/common.sh", "lib/links.sh", "claude/themes/**", "wezterm/notify.sh",
-               "wezterm/codex-notify.sh", "tools/dt.py", "tools/dt_core.py"],
+      "owns": [
+        "agents/**",
+        "bootstrap.sh",
+        "claude/themes/**",
+        "lib/common.sh",
+        "lib/links.sh",
+        "tools/dt.py",
+        "tools/dt_core.py",
+        "wezterm/codex-notify.sh",
+        "wezterm/notify.sh"
+      ],
       "check": ["lib/check.sh", "base-links"],
       "apply": ["./bootstrap.sh", "--fix-links"],
       "activate": {"kind": "none", "safe": true},
@@ -94,7 +149,12 @@
       "title": "iTerm2 profile and daemon",
       "platforms": ["mac"],
       "installed": ["lib/check.sh", "app", "iTerm.app"],
-      "owns": ["iterm2/**", "wsl/program_clone_lease.py", "wsl/opencode_session_owner.py", "wsl/procinfo.py"],
+      "owns": [
+        "iterm2/**",
+        "wsl/opencode_session_owner.py",
+        "wsl/procinfo.py",
+        "wsl/program_clone_lease.py"
+      ],
       "check": ["iterm2/install.sh", "--check"],
       "apply": ["iterm2/install.sh"],
       "activate": {"kind": "rerun", "safe": true},
@@ -105,7 +165,9 @@
       "title": "Warp settings and keybindings",
       "platforms": ["mac"],
       "installed": ["lib/check.sh", "app", "Warp.app"],
-      "owns": ["warp/**"],
+      "owns": [
+        "warp/**"
+      ],
       "check": ["warp/install.sh", "--check"],
       "apply": ["warp/install.sh"],
       "activate": {"kind": "rerun", "safe": true},
@@ -115,7 +177,9 @@
       "id": "skills",
       "title": "agent skill links",
       "platforms": ["mac"],
-      "owns": ["skills/**"],
+      "owns": [
+        "skills/**"
+      ],
       "check": ["python3", "skills/sync/sync.py", "--audit", "--quiet"],
       "apply": ["python3", "skills/sync/sync.py"],
       "activate": {"kind": "none", "safe": true},
@@ -125,7 +189,10 @@
       "id": "harness",
       "title": "agent harness config keys",
       "platforms": ["mac"],
-      "owns": ["harness/**", "wezterm/omp/wezterm-notify.js"],
+      "owns": [
+        "harness/**",
+        "wezterm/omp/wezterm-notify.js"
+      ],
       "check": ["python3", "harness/apply.py", "--check", "--profile", "mac"],
       "apply": ["python3", "harness/apply.py", "--profile", "mac"],
       "activate": {"kind": "none", "safe": true},
@@ -135,7 +202,10 @@
       "id": "vscode",
       "title": "VS Code settings and extensions",
       "platforms": ["mac"],
-      "owns": ["vscode/**", "lib/vscode.sh"],
+      "owns": [
+        "lib/vscode.sh",
+        "vscode/**"
+      ],
       "check": null,
       "apply": null,
       "activate": {"kind": "restart", "safe": false,
@@ -146,7 +216,9 @@
       "id": "obsidian",
       "title": "Obsidian vault config",
       "platforms": ["mac"],
-      "owns": ["obsidian/**"],
+      "owns": [
+        "obsidian/**"
+      ],
       "check": null,
       "apply": null,
       "activate": {"kind": "restart", "safe": false,
@@ -157,7 +229,9 @@
       "id": "brew",
       "title": "Homebrew packages",
       "platforms": ["mac"],
-      "owns": ["Brewfile"],
+      "owns": [
+        "Brewfile"
+      ],
       "check": ["brew", "bundle", "check", "--file=Brewfile"],
       "apply": ["brew", "bundle", "--no-upgrade", "--file=Brewfile"],
       "activate": {"kind": "none", "safe": true},
@@ -216,7 +290,9 @@
       "id": "packs",
       "title": "registered packs",
       "platforms": ["mac"],
-      "owns": ["lib/packs.sh"],
+      "owns": [
+        "lib/packs.sh"
+      ],
       "check": ["lib/check.sh", "packs"],
       "activate": {"kind": "none", "safe": true, "hint": "run ./bootstrap.sh"}
     },
@@ -224,7 +300,9 @@
       "id": "vaults",
       "title": "registered Obsidian vaults",
       "platforms": ["mac"],
-      "owns": ["lib/vaults.sh"],
+      "owns": [
+        "lib/vaults.sh"
+      ],
       "check": ["lib/check.sh", "vaults"],
       "activate": {"kind": "none", "safe": true, "hint": "run ./bootstrap.sh"}
     },

@@ -102,6 +102,9 @@ Test count and mutant kill rate are not substitutes for this argument.
 For a stack, show the overall sequence and what is complete at the current step without making the reviewer read future implementation.
 Update durable architecture documentation when its described ownership or contracts become inaccurate.
 
+**Shared lists:** a list more than one branch may extend (a registry, a file list, a link table) has one entry per line, sorted, with the closing bracket on its own line, so two additions conflict only when they sort next to each other.
+Prefer finding entries from disk, or one file per entry, over a hand-kept list; never pack many entries on one line.
+
 **Diff coverage:** use the merge-base with the intended PR target, or the preceding branch for a stack.
 `git diff <base>` covers the final tracked content across committed, staged, and unstaged work; also inspect `git diff --cached` before committing and `git ls-files --others --exclude-standard` for untracked files.
 For ticket attribution, compare with the ticket/wave starting state, not just `HEAD` or the entire branch.
