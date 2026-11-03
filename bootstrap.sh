@@ -25,7 +25,7 @@
 #   --secrets      only set up ~/.config/secrets/{work,personal}.env from templates plus pack
 #                  overlays (no brew, no links): creates missing files, appends names they lack,
 #                  fixes loose modes, reports set/empty names.
-#   --fix-links    repair base links, migrate the legacy gh guard and managed git config; real
+#   --fix-links    repair base links and refresh managed git config; real
 #                  files and foreign links are reported, never moved aside or replaced
 #                  (the full run owns backing those up, and --status names them first).
 #   --status       read-only drift report: base links, WezTerm config shadows and build, Brewfile
@@ -124,13 +124,13 @@ BASE_LINKS=(
 )
 abs_src() { if [[ $1 == /* ]]; then echo "$1"; else echo "$REPO/$1"; fi; }
 
-# Repairs missing base links and links into the retired ~/bootstrap checkout. A real file or a
+# Repairs missing base links. A real file or a
 # foreign link at a destination is reported and left alone. Every base link ok counts toward success.
 fix_links() {
   local i src dst ok=0 skip=0
   for (( i = 0; i < ${#BASE_LINKS[@]}; i += 2 )); do
     src=$(abs_src "${BASE_LINKS[i]}") dst=${BASE_LINKS[i + 1]}
-    if [[ -L $dst ]] && { link_target_matches "$dst" "$src" || legacy_bootstrap_link_matches "$dst"; }; then
+    if [[ -L $dst ]] && link_target_matches "$dst" "$src"; then
       link_to "$src" "$dst" backup
       ok=$((ok + 1)); continue
     fi
@@ -143,15 +143,7 @@ fix_links() {
     ok=$((ok + 1))
   done
   echo "base links ok=$ok skip=$skip"
-  migrate_legacy_gh_guard
   (( skip == 0 ))
-}
-
-migrate_legacy_gh_guard() {
-  local src=$REPO/git/gh-guard.sh dst=$HOME/.local/bin/gh
-  if [[ -L $dst && $dst -ef $HOME/bootstrap/git/gh-guard.sh ]]; then
-    link_to "$src" "$dst" backup
-  fi
 }
 
 # git_global_block turns on SSH commit signing only when this key exists, so a new Mac without one
@@ -204,8 +196,8 @@ git_global_block() {
 
 git_global_setup() {
   local dst=$HOME/.gitconfig new rest
-  # Legacy and current tracked-file links must become a real file before machine settings are added.
-  if [[ -L $dst && ( $dst -ef "$REPO/git/gitconfig" || $dst -ef "$HOME/bootstrap/git/gitconfig" ) ]]; then
+  # A tracked-file link must become a real file before machine settings are added.
+  if [[ -L $dst && $dst -ef "$REPO/git/gitconfig" ]]; then
     echo "unlink   $dst (was a link into this repo)"
     run rm "$dst"
   elif [[ -L $dst ]]; then
@@ -312,7 +304,6 @@ fi
 (( WEZTERM )) && { wezterm_build_status || true; }
 
 ssh_key_setup
-migrate_legacy_gh_guard
 git_global_setup
 # Without the local file commits have no author; the tracked config holds no identity.
 [[ -e $HOME/.gitconfig.local ]] || echo "git: no ~/.gitconfig.local; copy git/gitconfig.local.example there and set your name and email"

@@ -60,9 +60,7 @@ wsl_dotfiles_alias_setup() {
   local alias=$HOME/dotfiles
   [[ ${BOOTSTRAP_WSL_WINDOWS_HOST:-0} == 1 || $REPO == /mnt/* ]] || return 0
   if [[ -L $alias ]] && link_target_matches "$alias" "$REPO"; then return 0; fi
-  if [[ -L $alias ]] && legacy_bootstrap_link_matches "$alias"; then
-    link_to "$REPO" "$alias" backup || return 1
-  elif [[ -e $alias || -L $alias ]]; then
+  if [[ -e $alias || -L $alias ]]; then
     echo "dotfiles: $alias exists and is not the Windows checkout; reconcile it by hand" >&2
     return 1
   else

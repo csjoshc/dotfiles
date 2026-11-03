@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests for bootstrap.sh --fix-links: missing and legacy links are repaired; a real file or a
+# Tests for bootstrap.sh --fix-links: missing links are repaired; a real file or a
 # foreign link at a destination is reported and left alone. Runs a committed copy of this repo,
 # so the dirty check does not depend on your working tree, against throwaway homes with a no-op
 # brew. Nothing real is touched.
@@ -90,7 +90,7 @@ check "the real file is backed up by no one" "$(! ls "$h/.config/git/protect-ref
 check "skips fail the run" "$([[ $rc -eq 1 ]]; echo $?)"
 check "the summary counts both skips" "$(grep -q "^base links ok=$((n - 2)) skip=2$" <<<"$out"; echo $?)"
 
-# 7. Links into the retired bootstrap checkout are recognized as managed during cutover.
+# 7. Links into another checkout are foreign and are left untouched.
 h_old=$(mktemp -d "$tmp/legacy.XXXX")
 seed_home "$h_old"
 mkdir -p "$h_old/bootstrap/zsh" "$h_old/bootstrap/git"
@@ -107,16 +107,11 @@ cat >"$h_old/.gitconfig" <<EOF
   name = Preserve
 EOF
 out=$(HOME=$h_old PATH="$h_old/.local/bin:$test_path" env -u WEZTERM_CONFIG_FILE "$boot" --fix-links 2>&1); rc=$?
-check "an old bootstrap link is repointed" "$([[ $rc -eq 0 && $h_old/.zshrc -ef $copy/zsh/zshrc ]]; echo $?)"
-check "the repointed legacy link is relative" "$([[ $(readlink "$h_old/.zshrc") != /* ]]; echo $?)"
-check "retiring bootstrap creates no dangling link backup" "$(! compgen -G "$h_old/.zshrc.pre-bootstrap.*" >/dev/null; echo $?)"
-check "the old source is left intact until retirement" "$([[ -f $h_old/bootstrap/zsh/zshrc ]]; echo $?)"
-check "the existing gh guard link is repointed" "$([[ $h_old/.local/bin/gh -ef $copy/git/gh-guard.sh ]]; echo $?)"
-check "the gh guard uses a relative target" "$([[ $(readlink "$h_old/.local/bin/gh") != /* ]]; echo $?)"
+check "the foreign shell link is skipped" "$([[ $rc -eq 1 && $h_old/.zshrc -ef $h_old/bootstrap/zsh/zshrc ]]; echo $?)"
+check "the foreign gh guard link is preserved" "$([[ $h_old/.local/bin/gh -ef $h_old/bootstrap/git/gh-guard.sh ]]; echo $?)"
 check "the old gitconfig include is replaced" "$(HOME=$h_old git config --global --includes --get-all include.path | grep -Fxq "$copy/git/gitconfig"; echo $?)"
 check "the user's git identity setting is preserved" "$(HOME=$h_old git config --global --get user.name | grep -Fxq Preserve; echo $?)"
 check "gitconfig has no retired checkout path" "$(! grep -Fq "$h_old/bootstrap" "$h_old/.gitconfig"; echo $?)"
-check "the gh guard relink creates no stale backup" "$(! compgen -G "$h_old/.local/bin/gh.pre-bootstrap.*" >/dev/null; echo $?)"
 
 # 8. A full bootstrap on a fresh home is idempotent and leaves a working, clean install.
 # snap prints one line per path: type, link target or content hash, and mtime for files, so a

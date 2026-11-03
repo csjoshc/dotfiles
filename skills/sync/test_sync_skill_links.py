@@ -86,7 +86,7 @@ class TestOmpSkillLink(unittest.TestCase):
         self.assertEqual(sync.audit_symlink("omp", self.cfg, Quiet()).symlink_status,
                          sync.Status.SYNCED)
 
-    def test_legacy_store_links_are_repointed_and_native_entries_survive(self):
+    def test_foreign_store_links_and_native_entries_survive(self):
         legacy = self.root / ".skills"
         old_skill = legacy / "caveman"
         old_skill.mkdir(parents=True)
@@ -105,13 +105,9 @@ class TestOmpSkillLink(unittest.TestCase):
         self.addCleanup(setattr, sync, "HOME", previous_home)
         sync.HOME = self.root
 
-        self.assertEqual(
-            sync.audit_symlink("omp", self.cfg, Quiet()).symlink_status,
-            sync.Status.BROKEN,
-        )
         self.assertTrue(sync.repair_symlink(self.cfg, Quiet()))
 
-        self.assertEqual(old_link.resolve(), (self.master / "caveman").resolve())
+        self.assertEqual(old_link.resolve(), old_skill.resolve())
         self.assertEqual((old_skill / "SKILL.md").read_text(), "old shared skill\n")
         self.assertEqual((system / "manifest.json").read_text(), "system-managed\n")
         self.assertEqual(foreign_link.resolve(), native.resolve())
@@ -131,6 +127,17 @@ class TestOmpSkillLink(unittest.TestCase):
                          sync.Status.BROKEN)
         self.assertTrue(sync.repair_symlink(self.cfg, Quiet()))
         self.assertFalse(sync.is_symlink(self.omp / "caveman"))
+
+    def test_dangling_foreign_skill_link_is_reported_and_preserved(self):
+        dangling = self.omp / "caveman"
+        target = self.root / "foreign" / "missing"
+        dangling.symlink_to(target)
+
+        self.assertEqual(sync.audit_symlink("omp", self.cfg, Quiet()).symlink_status,
+                         sync.Status.BROKEN)
+        self.assertFalse(sync.repair_symlink(self.cfg, Quiet()))
+        self.assertTrue(dangling.is_symlink())
+        self.assertEqual(dangling.resolve(), target.resolve())
 
     @unittest.skipUnless(os.name == "nt", "native Windows junction fallback")
     def test_junction_fallback_preserves_target_and_repairs_shared_links(self):
@@ -155,20 +162,19 @@ class TestOmpSkillLink(unittest.TestCase):
 
 
 class TestPrivateSkillBoundary(unittest.TestCase):
-    def test_codex_system_skills_survive_removing_the_legacy_store(self):
+    def test_codex_system_skills_survive_converting_the_shared_store(self):
         with tempfile.TemporaryDirectory() as temporary:
             home = Path(temporary).resolve()
             script, master = copied_sync(home)
             (master / "public").mkdir(parents=True)
             (master / "public/SKILL.md").write_text("public definition\n")
-            legacy = home / ".skills"
-            system = legacy / ".system"
+            system = master / ".system"
             system.mkdir(parents=True)
             marker = system / "manifest.json"
             marker.write_text("system-managed\n")
             codex = home / ".codex/skills"
             codex.parent.mkdir(parents=True)
-            codex.symlink_to(legacy, target_is_directory=True)
+            codex.symlink_to(master, target_is_directory=True)
 
             result = subprocess.run(
                 [sys.executable, "-B", str(script)],
@@ -182,7 +188,6 @@ class TestPrivateSkillBoundary(unittest.TestCase):
             self.assertTrue(migrated_system.is_dir())
             self.assertFalse(migrated_system.is_symlink())
             self.assertEqual(marker.read_text(), "system-managed\n")
-            shutil.rmtree(legacy)
             self.assertEqual((migrated_system / "manifest.json").read_text(), "system-managed\n")
 
     def test_project_skills_link_is_relative_to_the_repo_tree(self):
@@ -210,7 +215,7 @@ class TestPrivateSkillBoundary(unittest.TestCase):
             self.assertFalse(Path(os.readlink(link / "public")).is_absolute())
             self.assertEqual((link / "public").resolve(), public.resolve())
 
-    def test_project_setup_migrates_legacy_store_link_and_preserves_local_entries(self):
+    def test_project_setup_preserves_foreign_store_root(self):
         with tempfile.TemporaryDirectory() as temporary:
             home = Path(temporary).resolve()
             script, master = copied_sync(home)
@@ -228,11 +233,10 @@ class TestPrivateSkillBoundary(unittest.TestCase):
                 env=dict(os.environ, HOME=str(home), USERPROFILE=str(home)),
                 capture_output=True, text=True, encoding="utf-8", timeout=10, check=False,
             )
-            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            self.assertTrue((project / ".skills").is_dir())
-            self.assertFalse((project / ".skills").is_symlink())
-            self.assertEqual((project / ".skills/public").resolve(), public.resolve())
-            self.assertTrue((project / ".gitignore").read_text().find(".skills") >= 0)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertTrue((project / ".skills").is_symlink())
+            self.assertEqual((project / ".skills").resolve(), legacy.resolve())
+            self.assertFalse((project / ".gitignore").exists())
 
     def test_project_setup_adds_links_to_physical_root_without_replacing_private_skill(self):
         with tempfile.TemporaryDirectory() as temporary:

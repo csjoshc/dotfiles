@@ -74,13 +74,12 @@ run "$h" >/dev/null
 check "the existing file is backed up" "$(ls "$h"/.gitconfig.pre-bootstrap.* >/dev/null 2>&1; echo $?)"
 check "its settings are kept" "$([[ $(cfg "$h" --get user.name) == "Keep Me" ]]; echo $?)"
 
-# 7. The old layout link into ~/bootstrap becomes a real managed file.
+# 7. A link into another checkout is never written through.
 h=$tmp/oldlink; mkdir -p "$h/bootstrap/git"; cp "$tracked" "$h/bootstrap/git/gitconfig"
 ln -s "$h/bootstrap/git/gitconfig" "$h/.gitconfig"
-run "$h" >/dev/null
-check "the old link is replaced by a real file" "$([[ -f $h/.gitconfig && ! -L $h/.gitconfig ]]; echo $?)"
-check "the old gitconfig link creates no stale backup" "$(! compgen -G "$h/.gitconfig.pre-bootstrap.*" >/dev/null; echo $?)"
-check "the new managed config is active" "$([[ $(cfg "$h" --get filter.lfs.required) == true ]]; echo $?)"
+out=$(run "$h")
+check "the foreign gitconfig link is skipped" "$(grep -q '^SKIP .*gitconfig' <<<"$out"; echo $?)"
+check "the foreign gitconfig link is preserved" "$([[ -L $h/.gitconfig && $h/.gitconfig -ef $h/bootstrap/git/gitconfig ]]; echo $?)"
 check "the tracked file is still unchanged" "$([[ $(shasum "$tracked") == "$before" ]]; echo $?)"
 
 # 8. A link to somewhere else is never written through.

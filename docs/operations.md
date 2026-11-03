@@ -123,25 +123,6 @@ Clone and fan-out relaunch the program with `pwsh -NoExit -Command`; the worktre
 `install.ps1` and `notify.ps1` were written on a Mac and have not run on Windows yet (2026-10-26).
 The Lua side is covered by `windows_test.lua`; the two scripts need one Windows run before they are trusted.
 
-## Unified checkout cutover
-
-After the unified repository is merged and pulled into `~/dotfiles`, run `~/dotfiles/bootstrap.sh --fix-links` to repoint managed links from `~/bootstrap`, migrate an existing `~/.local/bin/gh` guard link, and refresh the managed block in `~/.gitconfig`.
-The Git config update backs up the file first and preserves settings outside its marked block.
-Then run `python3 ~/dotfiles/skills/sync/sync.py` to repoint harness skill links and `python3 ~/dotfiles/skills/sync/sync.py --audit` to verify them.
-Run `python3 ~/dotfiles/harness/apply.py --dry-run claude.gate codex.gate opencode.gate omp.gate`, review the planned changes, apply without `--dry-run`, then verify with `--check`.
-On macOS, run `bootstrap.sh --status`: it runs the iTerm2, Warp, OMP, macOS defaults, skill-link and agent-harness checks and prints one line each.
-If iTerm2 reports a stale installed daemon snapshot, inspect the settings diff and backups, then rerun `iterm2/install.sh` and check again.
-In WSL, run `bash ~/dotfiles/bootstrap-wsl.sh --status`, then verify a fresh login shell with `zsh -lic 'command -v zsh; git config --get-all include.path'`.
-On Windows, run `pwsh -File ./bootstrap.ps1 -DryRun` from the new primary checkout, inspect the WSL path it forwards, then run setup and `-Status`.
-The Windows Git guard link is migrated only when it targets `%USERPROFILE%\bootstrap` exactly; verify the WezTerm junction with `pwsh -File ./wezterm/install.ps1 -Check`.
-Codex project trust entries are local configuration and must be moved from old checkout paths to `~/dotfiles` while preserving their trust level.
-For each active project checkout with a `.skills` root, run `python3 ~/dotfiles/skills/sync/sync.py --project <project-path>` or the matching Windows Python command, then verify `.skills` is a real directory containing per-skill links.
-Before deleting `~/.skills`, inspect all other home-directory symlinks into it; the sync tool only repairs platform roots listed in `skills/shared/SYMLINK_MAP.md`.
-Repoint skill roots with per-skill links while preserving native entries, or remove obsolete links after confirming their consumer.
-Inspect backup and temporary roots too; preserve their files, but remove or re-home confirmed stale symlinks into the retired checkout.
-Keep the old checkouts until every platform's repair and audit completes cleanly and any old worktrees are archived or closed.
-The `~/bootstrap` and `~/.skills` recognition in the repair code is transitional; remove it only after every machine using this config has passed the same checks.
-
 ## What is tracked vs. local
 
 Every tracked file and its destination is in `BOM.md#links`; the local-only files (`~/.gitconfig`, `~/.gitconfig.local`, `~/.zshrc.d/*.zsh`) are under "Not links, on purpose" there.
