@@ -111,7 +111,7 @@ def resolve_link(skill_path: Path, link: str) -> Path:
 
 
 def fenced_lines(text: str) -> Iterator[tuple[int, str, tuple[int, str] | None]]:
-    """Yield (line number, line, block) for each non-marker line; block is (opening line, info) or None."""
+    """Yield (number, line, block) per non-marker line; block is (opening line, info) or None."""
     fence = ""
     block: tuple[int, str] | None = None
     for number, line in enumerate(text.splitlines(), 1):
@@ -134,7 +134,7 @@ def instruction_links(text: str) -> list[str]:
 
 
 def shell_portability(path: Path, text: str) -> list[Issue]:
-    """Agents paste shell examples into the harness shell, zsh on macOS, where bash-only variables read empty."""
+    """Agents paste shell examples into zsh on macOS, where bash-only variables read empty."""
     issues: list[Issue] = []
     bash_scripts: set[int] = set()
     for number, line, block in fenced_lines(text):
