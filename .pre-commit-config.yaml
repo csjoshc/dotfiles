@@ -35,6 +35,17 @@ repos:
         language: python
         pass_filenames: false
         files: ^(iterm2/lib/iterm_profile\.py|warp/lib/warp_config\.py|wezterm/(lib/(shortcuts|platform)\.lua|export_bindings\.lua)|tools/.*|tests/terminal_bindings_test\.py|docs/terminal-bindings\.(md|json))$
+      - id: skill-audit
+        name: skills compliance
+        # The skills tree's own lint: frontmatter, names, refs, hidden unicode, line budget.
+        # Scoped to the staged files, so a commit pays for the skills it touches, not the tree.
+        # Non-owned trees stay out: dot dirs and symlinked skills skip themselves, --ignore names
+        # the rest, so a pack copied in rather than linked cannot block a commit here.
+        entry: >-
+          python -B skills/skillsmith/scripts/skill_audit.py skills
+          --ignore .vendor --ignore archify
+        language: python
+        files: ^skills/.*\.md$
       - id: syntax-check
         name: syntax check (Lua, PowerShell, zsh, bash, JSON, TOML, plist, YAML)
         # Pre-push only: parses every shipped config so Windows/WSL breakage shows up on the Mac.

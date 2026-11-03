@@ -89,3 +89,5 @@ Public skills should carry `evals/evals.json` (3+ behavior cases, 2+ trigger cas
 ```bash
 python3 ~/dotfiles/skills/skillsmith/scripts/skill_audit.py ~/dotfiles/skills
 ```
+
+The `skill-audit` pre-commit hook runs it on any `skills/` markdown change, and `skills/skillsmith/test_skill_audit.py` gates the whole tree in the skills suite.
