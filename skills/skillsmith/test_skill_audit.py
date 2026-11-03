@@ -60,12 +60,20 @@ def test_anchored_source_references_require_exact_case(tmp_path, source, link, c
 
     result = audit(tmp_path)
     assert result.returncode == 1, result.stdout
-    assert f"[FAIL] {Path('good') / source} :: broken-ref" in result.stdout
+    assert f"[FAIL] {(Path('good') / source).as_posix()} :: broken-ref" in result.stdout
     assert link in result.stdout
 
     path.write_text(path.read_text().replace(link, corrected))
     result = audit(tmp_path)
     assert result.returncode == 0, result.stdout
+
+
+@pytest.mark.parametrize("opening,closing", [("   ```md", "   ```"), ("```md", "````")])
+def test_generated_links_in_fenced_companions_are_not_audited(tmp_path, opening, closing):
+    write(tmp_path / "good" / "SKILL.md", GOOD_SKILL.format(name="good"))
+    write(tmp_path / "good" / "NOTES.md", f"# Notes\n{opening}\n[Output](generated.md)\n{closing}\n")
+    result = audit(tmp_path)
+    assert result.returncode == 0, result.stdout + result.stderr
 
 
 def test_vendored_tree_is_not_audited(tmp_path):

@@ -105,6 +105,23 @@ def resolve_link(skill_path: Path, link: str) -> Path:
     return skill_path.parent / link
 
 
+def instruction_links(text: str) -> list[str]:
+    links: list[str] = []
+    fence = ""
+    for line in text.splitlines():
+        marker = re.match(r"^ {0,3}(`{3,}|~{3,})(.*)$", line)
+        if fence:
+            if (marker and marker[1][0] == fence[0] and len(marker[1]) >= len(fence)
+                    and not marker[2].strip()):
+                fence = ""
+            continue
+        if marker and not (marker[1][0] == "`" and "`" in marker[2]):
+            fence = marker[1]
+            continue
+        links.extend(LINK_RE.findall(line))
+    return links
+
+
 def exists_exact_case(path: Path, base: Path) -> bool:
     """Check each link segment before resolve can hide case mismatches on Windows."""
     current = base
@@ -235,8 +252,7 @@ def audit_skill(skill_path: Path, root: Path | None = None, ignores: tuple[str, 
             continue
         ref_text = ref.read_text(encoding="utf-8")
         # Fenced examples describe generated files, not instructions to traverse this tree.
-        ref_text = re.sub(r"(?ms)^(`{3,}|~{3,})[^\n]*\n.*?^\1[ \t]*$", "", ref_text)
-        for link in LINK_RE.findall(ref_text):
+        for link in instruction_links(ref_text):
             if not is_local_md_link(link):
                 continue
             if not exists_exact_case(resolve_link(ref, link), ref.parent):
