@@ -13,7 +13,8 @@ class HelperExecutableTests(unittest.TestCase):
         expected = [('wsl/fanout.sh', 'run inside tmux', 1),
                     ('wsl/scrollback.py', 'run inside a tmux pane', 1),
                     ('wsl/jump-agent.py', 'usage:', 1),
-                    ('wsl/agent-summary.py', '', 0)]
+                    ('wsl/agent-summary.py', '', 0),
+                    ('wsl/notes-store.sh', 'is missing', 1)]
         for source, diagnostic, code in expected:
             with self.subTest(source=source), tempfile.TemporaryDirectory(prefix='bootstrap executable ') as temp:
                 subprocess.run(['git', 'checkout-index', '--prefix=' + temp + '/', '--', source],

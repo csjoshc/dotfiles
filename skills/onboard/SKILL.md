@@ -116,12 +116,12 @@ ln -s ~/notes/<repo> .agent-local/notes
 ```
 
 1. Ask for the folder name when the repo name matches no folder in `~/notes`; list the folders rather than guessing.
-2. Register a vault that must survive machines once with `./bootstrap.sh --add-vault ~/notes`; it seeds settings, merges `vault.gitignore` and runs `git init` in the vault only.
+2. Register a vault that must survive machines once with the dotfiles entry point for this platform (`~/dotfiles/bootstrap.sh --add-vault ~/notes`; Windows: `bootstrap.ps1 -AddVault`); it seeds settings, merges `vault.gitignore` and runs `git init` in the vault only.
 3. Stop and ask when `.agent-local/notes` is a real directory: replacing it discards notes that never reached the vault.
 4. Repeat the link in every worktree of the project, all pointing at the same folder; `git clean -xdf` removes the link and keeps the vault.
 5. Name the target in the repo's `AGENTS.md` so the next agent recreates the link instead of writing a second copy.
 
-Done when `.agent-local/notes` is a symlink to `~/notes/<repo>` in this checkout and in each worktree, and `AGENTS.md` names the target.
+Done when `.agent-local/notes` is a symlink to `~/notes/<repo>` in this checkout and in each worktree, `notes-store-check` exits 0 when the helper is on PATH, and `AGENTS.md` names the target.
 
 ---
 

@@ -43,6 +43,7 @@ Show the table of changes, apply only what the user approves, and put each delet
 The user may keep a notes store per project: an ordinary Obsidian vault of markdown and wikilinks, reached through `<workspace>/.agent-local/notes` when that link exists.
 It holds documents, not memory: nothing in it loads at session start, and it never outranks `memory.md`.
 `onboard` creates the link; this skill reads and writes through it.
+Run `notes-store-check` before the first read or write when the helper is on PATH; a nonzero exit means report its path and stop.
 
 - **Read on request.** When the user asks what the store says, or a fact is missing from memory, the repo and `docs/`, read the note they named and the notes it links to. Done when the answer cites the note path.
 - **Write on request.** Plain markdown with wikilinks to notes that exist. Done when the file sits inside `<workspace>/.agent-local/notes/` and links only to notes already there.
