@@ -28,7 +28,9 @@ It exits 1 on any drift; rerunning `./bootstrap.sh` repairs what it owns, and a 
 - Pins and why:
   - `uv` from Homebrew only. A copy from uv's own installer in `~/.local/bin` shadows it and goes stale.
   - `fzf` 0.48+ (zshrc uses `fzf --zsh`).
-- Optional reference-workstation CLI tools, not in the Brewfile: install the Homebrew formulae with `brew install actionlint git-filter-repo semgrep trivy grype syft kubernetes-cli helm kind ollama ffmpeg node@20`.
+- Optional reference-workstation CLI tools, not in the Brewfile: install the Homebrew formulae with `brew install actionlint git-filter-repo semgrep trivy grype syft kubernetes-cli helm kind ollama ffmpeg`.
+- Node comes from mise, never Homebrew: `mise use -g node@24` sets the global default in `~/.config/mise/config.toml`.
+  Projects pin their own with `.nvmrc` or `mise.toml`; npm globals live per Node version, so reinstall them after an upgrade.
 - Rust is installed separately with rustup from https://rustup.rs; select the toolchain required by the machine.
 
 ## Apps
@@ -40,6 +42,7 @@ It exits 1 on any drift; rerunning `./bootstrap.sh` repairs what it owns, and a 
 | Warp | by hand (`brew install --cask warp` or the download) | opt-in on Mac; `bootstrap.sh` configures it when `/Applications/Warp.app` exists |
 | Obsidian | cask `obsidian` | |
 | VS Code | cask `visual-studio-code` | |
+| Codex CLI | cask `codex` | not `npm i -g @openai/codex`: an npm global lives under one mise Node version |
 | OpenCode desktop | cask `opencode-desktop` | CLI: `curl -fsSL https://opencode.ai/v2/install | bash`; installs a prebuilt binary to `~/.opencode/bin` |
 | Fonts | cask `font-jetbrains-mono-nerd-font` | terminals and editors assume `JetBrainsMonoNF`; Windows install details are owned by `windows/lib/fonts.ps1` |
 
@@ -92,12 +95,12 @@ Link targets are relative to each destination where the platform supports it.
 | `agents/memory-context.sh` | `~/.local/bin/agent-memory-context` | `bootstrap.sh` |
 | `agents/notes-store-check.sh` | `~/.local/bin/notes-store-check` | `bootstrap.sh` |
 | `agents/AGENTS.md` | `~/AGENTS.md` (the one global agent memory file; the memory skill edits it through this link) | `bootstrap.sh` |
-| `~/AGENTS.md` | `~/.codex/AGENTS.md`, `~/.config/opencode/AGENTS.md`, `~/.gemini/GEMINI.md`, `~/.AGENTS.md` | `bootstrap.sh` |
+| `~/AGENTS.md` | `~/.codex/AGENTS.md`, `~/.config/opencode/AGENTS.md`, `~/.AGENTS.md` | `bootstrap.sh` |
 
 Not links, on purpose:
 
 - `~/.claude/CLAUDE.md` holds one line, `@~/AGENTS.md`. Never create `CLAUDE.local.md`; it stops Claude Code reading `AGENTS.md`.
-- `bootstrap.sh` wires Claude Code, Codex, opencode and Gemini to `~/AGENTS.md`, and Freebuff to the same file through `~/.AGENTS.md`.
+- `bootstrap.sh` wires Claude Code, Codex and opencode to `~/AGENTS.md`, and Freebuff to the same file through `~/.AGENTS.md`.
   Cursor loads the workspace `AGENTS.md`, which points at `agents/AGENTS.md`.
 - `~/.gitconfig` is a real file. It includes `git/gitconfig` and holds machine parts: the real `gh` binary, not the guard wrapper, as credential helper by absolute path (GUI apps lack Homebrew on PATH), SSH signing only when `~/.ssh/id_ed25519.pub` exists (gpgsign with no key fails every commit).
 - Signing defaults precede the `git/gitconfig` include so local per-account settings can disable signing.

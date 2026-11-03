@@ -21,7 +21,7 @@ run() {
   mkdir -p "$home/.local/bin"
   HOME=$home PATH=$tmp/bin:$PATH "$boot" "${@:2}" 2>&1
 }
-pointers() { echo "$1/.codex/AGENTS.md" "$1/.config/opencode/AGENTS.md" "$1/.gemini/GEMINI.md" "$1/.AGENTS.md"; }
+pointers() { echo "$1/.codex/AGENTS.md" "$1/.config/opencode/AGENTS.md" "$1/.AGENTS.md"; }
 link_points_to() {
   [[ -L $1 ]] || return 1
   [[ $(python3 -c 'import os,sys; p=sys.argv[1]; t=os.readlink(p); print(os.path.abspath(t if os.path.isabs(t) else os.path.join(os.path.realpath(os.path.dirname(p)), t)))' "$1") == \
@@ -55,7 +55,7 @@ check "the import target resolves to the repo file" "$(cmp -s "$h/AGENTS.md" "$m
 # 3. A second run changes nothing and leaves no backups.
 out=$(run "$h")
 check "rerun reports ok for an AGENTS pointer" "$(grep -q "^ok .*$h/.codex/AGENTS.md" <<<"$out"; echo $?)"
-check "rerun makes no backups" "$([[ -z $(find "$h" -name '*.pre-bootstrap.*' -path '*AGENTS*' -o -name '*.pre-bootstrap.*' -name 'CLAUDE*' -o -name '*.pre-bootstrap.*' -name 'GEMINI*') ]]; echo $?)"
+check "rerun makes no backups" "$([[ -z $(find "$h" -name '*.pre-bootstrap.*' -path '*AGENTS*' -o -name '*.pre-bootstrap.*' -name 'CLAUDE*') ]]; echo $?)"
 
 # 4. Existing real files are backed up, never lost; an existing CLAUDE.md is left alone.
 h=$tmp/existing; mkdir -p "$h/.claude"
@@ -70,7 +70,7 @@ check "existing CLAUDE.md is untouched" "$([[ $(cat "$h/.claude/CLAUDE.md") == "
 h=$tmp/edit; mkdir -p "$h"
 run "$h" >/dev/null
 echo "<!-- harness probe -->" >>"$h/AGENTS.md"
-check "a harness pointer sees the edit" "$(grep -q '<!-- harness probe -->' "$h/.gemini/GEMINI.md"; echo $?)"
+check "a harness pointer sees the edit" "$(grep -q '<!-- harness probe -->' "$h/.codex/AGENTS.md"; echo $?)"
 check "the edit landed in the repo file" "$(grep -q '<!-- harness probe -->' "$master"; echo $?)"
 sed -i.bak '/harness probe/d' "$master" && rm "$master.bak"
 
