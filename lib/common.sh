@@ -75,3 +75,13 @@ guard_install() {
   echo "install  cc-safety-net into $HOME/.local"
   run npm install -g --prefix "$HOME/.local" --no-fund --no-audit --loglevel=error cc-safety-net
 }
+
+# A missing or broken guard lets every command through without a word, so check that it blocks.
+# Shared by bootstrap.sh and bootstrap-wsl.sh --status; $0 names whichever one is running.
+guard_status() {
+  local probe='{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"git reset --hard"}}'
+  [[ $(PATH="$HOME/.local/bin:$PATH" cc-safety-net hook --coding-cli <<<"$probe" 2>/dev/null) == *'"deny"'* ]] \
+    && return 0
+  echo "DRIFT    cc-safety-net is missing or does not block (rerun ${0##*/})"
+  return 1
+}

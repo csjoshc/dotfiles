@@ -52,6 +52,7 @@ wsl_config_status() {
   wsl_shell_status || failed=1
   wsl_default_shell_status || failed=1
   packs_status || failed=1
+  guard_status || failed=1
   if wsl_linux_command jq; then
     vault_status=$(vaults_status) || failed=1
     printf '%s\n' "$vault_status"

@@ -20,16 +20,24 @@ if ! git rev-parse -q --verify "$base" >/dev/null; then
 fi
 now=$(date +%s)
 
-# Merged means every commit is in base, or has an equivalent patch there (squash of one commit).
+# Merged means every commit is in base, or has an equivalent patch there (squash of one commit),
+# or GitHub merged a PR whose head is this exact commit (squash of several).
 # Only branches that were pushed count: a never-pushed branch with no commits is a new session.
 # A branch cut from base tracks it, which is not a push of its own.
 pushed() {
   git config --get "branch.$1.remote" >/dev/null \
     && [[ $(git for-each-ref --format='%(upstream:short)' "refs/heads/$1") != "$base" ]]
 }
+# No gh, no auth or no network reads as not merged, so the local checks decide.
+pr_merged() {
+  local head oids
+  head=$(git rev-parse -q --verify "refs/heads/$1") || return 1
+  oids=$(gh pr list --head "$1" --state merged --json headRefOid --jq '.[].headRefOid' 2>/dev/null) || return 1
+  grep -qxF "$head" <<<"$oids"
+}
 merged() {
   pushed "$1" || return 1
-  git merge-base --is-ancestor "$1" "$base" || ! git cherry "$base" "$1" | grep -q '^+'
+  git merge-base --is-ancestor "$1" "$base" || ! git cherry "$base" "$1" | grep -q '^+' || pr_merged "$1"
 }
 drop() { # drop <worktree|branch> <path|name>
   if ((dry)); then echo "would remove $1 $2"; return; fi

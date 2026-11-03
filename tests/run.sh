@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Entry point for every test in this repo. Six suites, in order:
-#   bootstrap  the *_test.sh files here: bootstrap.sh, lib/ and the shared config, against throwaway
-#              homes. No terminal emulator involved; they only need bash, git, python3 and jq, so
-#              they run the same from any shell or terminal.
+#   bootstrap  the *_test.sh and *_test.py files here: bootstrap.sh, lib/ and the shared config,
+#              against throwaway homes. No terminal emulator involved; they only need bash, git,
+#              python3, jq and uv, so they run the same from any shell or terminal.
 #   iterm2     iterm2/tests: Dynamic Profile, daemon against a fake API, notify dual-mode, installer.
 #   warp       warp/tests: the settings/keybindings merge, the installer and notify.sh's Warp
 #              branch, against a throwaway home. Needs no Warp app.
@@ -60,14 +60,17 @@ report() { # report <suite> pass|fail|skip [reason]
 }
 
 run_bootstrap() {
+  local out
   suite "agent memory links" "$here/agents_test.sh"
   echo "== notes store check"
   python3 -B -I "$here/notes_store_test.py" || status=1
-  echo "== dt"
-  python3 -B -I "$here/dt_test.py" || status=1
   # DT_REPO unset: lint this repo, not a fixture.
   env -u DT_REPO -u DT_MANIFEST python3 -B "$repo/tools/dt.py" lint || status=1
-  suite "git config" "$here/git_test.sh"
+
+  echo "== git config and sandbox twins (pytest)"
+  # One xdist run for every ported file; a new pytest file goes on this line.
+  out=$(cd "$repo" && uv run -q pytest -q -n auto tests/git_test.py tests/sandbox_test.py tests/dt_test.py 2>&1) || status=1
+  echo "$out" | tail -3
   echo "== side panes"
   python3 -B -I "$here/side_diff_test.py" || status=1
   python3 -B -I "$here/side_pane_test.py" || status=1
@@ -151,7 +154,7 @@ run_skills() {
   tests=$(git -C "$repo" ls-files 'skills/**/test_*.py')
   # importlib mode: two test files share the basename test_merge_gate.py.
   # shellcheck disable=SC2086 # one path per word; tracked paths have no spaces
-  out=$(cd "$repo" && uv run -q --no-project --with pytest -- python -B -m pytest -q -p no:cacheprovider \
+  out=$(cd "$repo" && uv run -q -- python -B -m pytest -q -p no:cacheprovider \
     --import-mode=importlib $tests 2>&1) || status=1
   echo "$out" | tail -3
 }

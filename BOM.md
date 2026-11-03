@@ -145,6 +145,8 @@ Not links, on purpose:
   It cannot block, and it is silent in linked worktrees, during a rebase or bisect, and when its guard is missing.
 - The `commit-msg` stub (same install rules as `pre-push`) runs `reject-agent-trailer` on every message.
   It blocks a `Co-Authored-By` naming a known agent and a "generated with" signature line; a human co-author passes.
+  `gh-guard.sh` runs the same script on `gh pr create|edit|comment|review` bodies (`--body`, `--body-file`, `-F -`), so the pattern lives in one place.
+  A body written through `gh api` is not checked.
   The rule against agent attribution is in `~/AGENTS.md`, so the guard makes it hold without that context.
   It fails open with a warning when its guard is missing, because a style rule must not block every commit on a machine that has not run `bootstrap.sh`.
   `git commit --no-verify` bypasses it like any other hook.

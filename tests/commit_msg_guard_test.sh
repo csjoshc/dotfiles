@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Tests for git/guard/reject-agent-trailer.sh through the template commit-msg stub, in throwaway
-# repos with a throwaway $HOME so the real ~/.config/git is never read.
+# Tests for git/guard/reject-agent-trailer.sh through the template commit-msg stub and gh-guard.sh
+# (PR text), in throwaway repos with a throwaway $HOME so the real ~/.config/git is never read.
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(dirname "$here")
@@ -86,7 +86,39 @@ check "an amend carrying a trailer is blocked" "$(blocked "$rc" "$out"; echo $?)
 check "the template installs an executable commit-msg stub" \
   "$(git -C "$r" ls-files -s >/dev/null; [[ -x $r/.git/hooks/commit-msg ]]; echo $?)"
 
+out=$(commit $'feat: add a thing\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)'); rc=$?
+check "an emoji-prefixed generated-with signature is blocked" "$(blocked "$rc" "$out"; echo $?)"
+
+# gh-guard.sh checks PR text with the same guard; a fake gh records that it was reached.
+mkdir -p "$tmp/fakebin"
+printf '#!/bin/sh\necho REAL-GH "$@"\ncat >/dev/null\n' >"$tmp/fakebin/gh"; chmod +x "$tmp/fakebin/gh"
+gh_guard() { PATH=$tmp/fakebin:$PATH "$repo/git/gh-guard.sh" "$@" </dev/null 2>&1; }
+pr_blocked() { [[ $1 -ne 0 ]] && grep -q 'BLOCKED \[pr-body\]' <<<"$2" && ! grep -q REAL-GH <<<"$2"; }
+sig=$'## Summary\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)'
+out=$(gh_guard pr create --title t --body "$sig"); rc=$?
+check "pr create --body with a signature is blocked" "$(pr_blocked "$rc" "$out"; echo $?)"
+out=$(gh_guard pr create --body="$sig"); rc=$?
+check "pr create --body= with a signature is blocked" "$(pr_blocked "$rc" "$out"; echo $?)"
+out=$(gh_guard pr edit 5 -b "$sig"); rc=$?
+check "pr edit -b with a signature is blocked" "$(pr_blocked "$rc" "$out"; echo $?)"
+out=$(gh_guard pr comment 5 --body "Co-Authored-By: Claude <noreply@anthropic.com>"); rc=$?
+check "pr comment with a co-author line is blocked" "$(pr_blocked "$rc" "$out"; echo $?)"
+printf '%s\n' "$sig" >"$tmp/body.md"
+out=$(gh_guard pr create --body-file "$tmp/body.md"); rc=$?
+check "pr create --body-file with a signature is blocked" "$(pr_blocked "$rc" "$out"; echo $?)"
+out=$(PATH=$tmp/fakebin:$PATH "$repo/git/gh-guard.sh" pr create -F - <<<"$sig" 2>&1); rc=$?
+check "pr create -F - with a signature is blocked" "$(pr_blocked "$rc" "$out"; echo $?)"
+out=$(gh_guard pr create --title t --body $'## Summary\n\nDocuments the claude config.'); rc=$?
+check "a clean PR body reaches gh" "$([[ $rc -eq 0 ]] && grep -q REAL-GH <<<"$out"; echo $?)"
+out=$(PATH=$tmp/fakebin:$PATH "$repo/git/gh-guard.sh" pr create -F - <<<"clean" 2>&1); rc=$?
+check "a clean stdin body is passed through to gh" "$([[ $rc -eq 0 ]] && grep -q REAL-GH <<<"$out"; echo $?)"
+out=$(gh_guard pr view 5); rc=$?
+check "other gh commands are untouched" "$([[ $rc -eq 0 ]] && grep -q REAL-GH <<<"$out"; echo $?)"
+
 rm "$HOME/.config/git/reject-agent-trailer"
+out=$(gh_guard pr create --body "$sig"); rc=$?
+check "a missing guard warns and lets the PR through" \
+  "$([[ $rc -eq 0 ]] && grep -q 'WARNING \[gh-guard\]' <<<"$out"; echo $?)"
 out=$(commit $'feat: add a thing\n\nCo-Authored-By: Codebuff <noreply@codebuff.com>'); rc=$?
 check "a missing guard warns and lets the commit through" \
   "$([[ $rc -eq 0 ]] && grep -q 'WARNING \[commit-msg\]' <<<"$out"; echo $?)"

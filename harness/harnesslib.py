@@ -1,11 +1,13 @@
 """Shared file handling for the harness owners: one backup, write and link policy."""
 from __future__ import annotations
 
+import difflib
 import json
 import os
 import re
 import shlex
 import shutil
+import sys
 import tempfile
 import time
 from dataclasses import dataclass
@@ -170,6 +172,13 @@ def save(path: Path, data: dict[str, Any], before: bytes | None, stamp: str) -> 
             os.unlink(temporary)
 
 
+def show_diff(path: Path, data: dict[str, Any], before: bytes | None) -> None:
+    """Print what a dry run would write; stderr keeps stdout at one line per part."""
+    old = before.decode("utf-8").splitlines(keepends=True) if before is not None else []
+    new = (json.dumps(data, indent=2) + "\n").splitlines(keepends=True)
+    sys.stderr.writelines(difflib.unified_diff(old, new, f"{path} (current)", f"{path} (after apply)"))
+
+
 def merge_json(ctx: Context, path: Path, parts: list[tuple[str, Any]]) -> list[Result]:
     """Apply or check owned parts of one JSON file with one read and at most one write.
 
@@ -182,6 +191,8 @@ def merge_json(ctx: Context, path: Path, parts: list[tuple[str, Any]]) -> list[R
         labels = [(name, mutate(data)) for name, mutate in parts]
         if not ctx.check and not ctx.dry and any(label for _, label in labels):
             save(path, data, before, ctx.stamp)
+        elif ctx.dry and any(label for _, label in labels):
+            show_diff(path, data, before)
     except Conflict as exc:
         return [Result(name, "conflict", str(exc)) for name, _ in parts]
     return [Result(name, *outcome(ctx, label, path, before is not None)) for name, label in labels]

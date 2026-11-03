@@ -2,6 +2,8 @@
 *.pre-bootstrap.*
 .vscode/
 __pycache__/
+.venv/
+.pytest_cache/
 .worktrees/
 .skills/
 .claude/skills/
