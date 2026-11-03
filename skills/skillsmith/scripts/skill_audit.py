@@ -118,7 +118,7 @@ def exists_exact_case(path: Path, base: Path) -> bool:
     return current.is_file()
 
 
-def audit_skill(skill_path: Path) -> list[Issue]:
+def audit_skill(skill_path: Path, root: Path | None = None, ignores: tuple[str, ...] = ()) -> list[Issue]:
     issues: list[Issue] = []
     text = skill_path.read_text(encoding="utf-8")
     frontmatter, fm_lines = parse_frontmatter(text)
@@ -213,13 +213,13 @@ def audit_skill(skill_path: Path) -> list[Issue]:
         )
 
     # Hidden Unicode can smuggle instructions past a human reviewer
-    for f in owned_files(skill_path.parent):
+    for f in owned_files(skill_path.parent, ignores, root=root):
         if f.suffix in HIDDEN_SCAN_SUFFIXES:
             if HIDDEN_UNICODE_RE.search(f.read_text(encoding="utf-8", errors="ignore")):
                 issues.append(Issue("FAIL", f, "hidden-unicode", "Contains zero-width, bidi-control, or tag characters."))
 
     # Long companion files need a contents list so partial reads still show scope
-    for ref in owned_files(skill_path.parent):
+    for ref in owned_files(skill_path.parent, ignores, root=root):
         if ref.suffix != ".md" or ref.name == "SKILL.md":
             continue
         if "evals" in ref.relative_to(skill_path.parent).parts:
@@ -229,7 +229,7 @@ def audit_skill(skill_path: Path) -> list[Issue]:
             issues.append(Issue("WARN", ref, "no-contents", "Companion over 100 lines needs a `## Contents` list."))
 
     # Templates and examples link to generated outputs, not source companions.
-    for ref in owned_files(skill_path.parent):
+    for ref in owned_files(skill_path.parent, ignores, root=root):
         rel = ref.relative_to(skill_path.parent)
         if ref.suffix != ".md" or any(part in {"templates", "examples", "evals"} for part in rel.parts):
             continue
@@ -267,10 +267,10 @@ def audit_names(files: list[Path], root: Path) -> list[Issue]:
     return issues
 
 
-def audit_pool(pool: Path) -> list[Issue]:
+def audit_pool(pool: Path, root: Path | None = None, ignores: tuple[str, ...] = ()) -> list[Issue]:
     """Shared pools carry no SKILL.md, so audit_skill never reaches their markdown."""
     issues: list[Issue] = []
-    for ref in owned_files(pool):
+    for ref in owned_files(pool, ignores, root=root):
         if ref.suffix != ".md" or "evals" in ref.relative_to(pool).parts:
             continue
         text = ref.read_text(encoding="utf-8", errors="ignore")
@@ -295,24 +295,28 @@ def owned(path: Path, root: Path, ignores: tuple[str, ...] = ()) -> bool:
         return True
     if any(part.startswith(".") for part in rel.parts):
         return False
-    if any(fnmatch.fnmatchcase(rel.parts[0], pat) or fnmatch.fnmatchcase(rel.as_posix(), pat)
-           for pat in ignores):
-        return False
+    for ancestor in (rel, *rel.parents):
+        if any(fnmatch.fnmatchcase(ancestor.as_posix(), pat) for pat in ignores):
+            return False
     return not (root / rel.parts[0]).is_symlink()
 
 
-def owned_files(root: Path, ignores: tuple[str, ...] = ()) -> list[Path]:
-    """Every file under root outside ignored and symlinked trees, pruned while walking.
+def owned_files(directory: Path, ignores: tuple[str, ...] = (), *, root: Path | None = None) -> list[Path]:
+    """Every owned file under directory, with exclusions relative to the audit root.
 
     Nested skills sit below their pack's directory, so discovery has to descend; it must not
     descend into `.vendor` (thousands of files) or a linked pack, which would be walked twice.
     """
+    root = root if root is not None else directory
+    if not owned(directory, root, ignores):
+        return []
     found: list[Path] = []
-    for dirpath, dirnames, filenames in os.walk(root):
+    for dirpath, dirnames, filenames in os.walk(directory):
         here = Path(dirpath)
         dirnames[:] = sorted(d for d in dirnames
                              if not (here / d).is_symlink() and owned(here / d, root, ignores))
-        found.extend(here / name for name in sorted(filenames) if not (here / name).is_symlink())
+        found.extend(here / name for name in sorted(filenames)
+                     if not (here / name).is_symlink() and owned(here / name, root, ignores))
     return found
 
 
@@ -330,7 +334,7 @@ def scopes_for(root: Path, paths: list[str], ignores: tuple[str, ...]) -> list[P
             rel = Path(raw).expanduser().resolve().relative_to(root)
         except ValueError:
             continue
-        if rel.parts:
+        if rel.parts and owned(root / rel, root, ignores):
             entries.add(root / rel.parts[0])
     return sorted(entries)
 
@@ -364,7 +368,7 @@ def main() -> int:
         return 0
     files: list[Path] = []
     for scope in scopes:
-        files.extend([scope] if scope.is_file() else owned_files(scope, ignores))
+        files.extend([scope] if scope.is_file() else owned_files(scope, ignores, root=root))
     skills = [f for f in files if f.name == "SKILL.md"]
     skill_dirs = [skill.parent for skill in skills]
     # A tree that carries skills is a skill tree, not a prose pool: its markdown is audited per
@@ -377,9 +381,9 @@ def main() -> int:
 
     all_issues: list[Issue] = list(audit_names(files, root))
     for skill in skills:
-        all_issues.extend(audit_skill(skill))
+        all_issues.extend(audit_skill(skill, root, ignores))
     for pool in pools:
-        all_issues.extend(audit_pool(pool))
+        all_issues.extend(audit_pool(pool, root, ignores))
 
     fails = [i for i in all_issues if i.severity == "FAIL"]
     warns = [i for i in all_issues if i.severity == "WARN"]
