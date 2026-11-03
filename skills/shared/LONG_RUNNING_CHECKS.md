@@ -30,6 +30,7 @@ lr=~/dotfiles/skills/shared/scripts/longrun.sh
 - Keep logs out of tracked files, and out of `/tmp` other than the harness scratchpad unless the user asked.
 - The log's first line is `state=<hash>`: the git tree id of the working tree, untracked files included, defined only in `longrun.sh` (`tree_state`).
   Committing the tested content keeps it fresh, and a clean tree matches `git rev-parse HEAD^{tree}`.
+  `state=unknown-…` means the hash failed; it never matches, so the log proves nothing.
 - A live process or a growing log is not completion; `<log>.exit` is.
 - Logs can contain environment output, so never print secrets and never attach a log to a PR or ticket unredacted.
 - Logs are scratch: not committed, not a progress store, not state.

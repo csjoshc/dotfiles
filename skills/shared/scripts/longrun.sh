@@ -8,11 +8,12 @@
 #   state                               prints state=<hash> of this tree, to compare with a log
 # Log dir: --dir, else $LONGRUN_DIR, else <git toplevel>/.agent-local/logs.
 # <dir>/<name>-<yyyymmdd-hhmmss>.log starts with state=; <log>.pid holds "<pid> <start epoch>
-# <name>"; <log>.exit holds the exit code once the job ends.
+# <name> <ps lstart>"; <log>.exit holds the exit code once the job ends.
 # History: ${XDG_STATE_HOME:-~/.local/state}/longrun/<name>.tsv, "<end epoch> <seconds> <exit>"
 # tab-separated; the ETA is the median of the last 5 runs.
 # Runs on macOS /bin/bash 3.2: no setsid, timeout, mapfile or GNU-only date/stat flags.
 set -u
+unset CDPATH # an exported CDPATH makes cd print the dir, which corrupts $(cd ... && pwd)
 
 self=$(cd "$(dirname "$0")" && pwd)/$(basename "$0")
 # Lines worth showing first from a failed log: run.sh suites, shell tests, pytest, TAP.
@@ -23,21 +24,27 @@ usage() {
   exit 2
 }
 die() { echo "longrun: $*" >&2; exit 2; }
+q() { printf '%q' "$1"; } # paths printed for pasting back into a shell
 
 # The hash a reader compares with a log's first line: the git tree id of the working tree,
 # untracked files included. It ignores HEAD, so committing the tested content keeps a log fresh
 # and a clean tree matches `git rev-parse HEAD^{tree}`. Logs must live where git ignores them.
+# Any failure yields a value no other call repeats, so it never vouches for a log.
 tree_state() {
-  local top idx
-  top=$(git rev-parse --show-toplevel 2>/dev/null) || { echo none; return; }
-  idx=$(mktemp "${TMPDIR:-/tmp}/longrun-index.XXXXXX") || { echo none; return; }
+  local top tmp unknown
+  unknown=unknown-$$-$(date +%s)
+  top=$(git rev-parse --show-toplevel 2>/dev/null) || { echo "$unknown"; return; }
+  tmp=$(mktemp -d "${TMPDIR:-/tmp}/longrun-state.XXXXXX") || { echo "$unknown"; return; }
   (
-    cd "$top" || exit 1
-    # A copy of the real index keeps its stat cache, so only changed files are re-hashed.
-    cp "$(git rev-parse --git-path index)" "$idx" 2>/dev/null || rm -f "$idx"
-    GIT_INDEX_FILE=$idx git add -A . 2>/dev/null && GIT_INDEX_FILE=$idx git write-tree
-  ) || echo none
-  rm -f "$idx" "$idx.lock"
+    cd "$top" && objects=$(cd "$(git rev-parse --git-path objects)" && pwd) || exit 1
+    # The copy keeps the stat cache, so only changed files are re-hashed; -p keeps the index
+    # mtime, without which git trusts a same-size edit made in the second the index was written.
+    cp -p "$(git rev-parse --git-path index)" "$tmp/index" 2>/dev/null
+    # New blobs and trees go to the temp dir, so hashing never grows the repo's object store.
+    export GIT_INDEX_FILE=$tmp/index GIT_OBJECT_DIRECTORY=$tmp/objects GIT_ALTERNATE_OBJECT_DIRECTORIES=$objects
+    mkdir "$tmp/objects" && git add -A . 2>/dev/null && git write-tree
+  ) || echo "$unknown"
+  rm -rf "$tmp"
 }
 
 log_dir() { # log_dir <--dir value or empty>
@@ -84,18 +91,22 @@ eta() { # eta <name> <elapsed seconds> -> "~4m (14:32)", "overdue 1m2s (median ~
   else echo "overdue $(dur $(($2 - m))) (median $(approx "$m"))"; fi
 }
 
-read_job() { # read_job <log>: sets pid, t0 and name from <log>.pid
-  [ -s "$1.pid" ] || die "no job for $1 (missing $1.pid)"
-  read -r pid t0 name <"$1.pid"
-  case "$pid:$t0" in *[!0-9:]* | :* | *:) die "unreadable $1.pid" ;; esac
-  [ "$pid" -gt 1 ] || die "unreadable $1.pid"
+read_job() { # read_job <log>: sets pid, t0, name and lstart from <log>.pid; 1 if unreadable
+  pid='' t0='' lstart=''
+  [ -s "$1.pid" ] && read -r pid t0 name lstart <"$1.pid"
+  case "$pid:$t0" in *[!0-9:]* | :* | *:) return 1 ;; esac
+  [ "$pid" -gt 1 ]
 }
 
-running() { kill -0 "$pid" 2>/dev/null && [ ! -s "$1.exit" ]; }
+# A job killed before it writes .exit leaves its pid free for reuse, often by another group
+# leader; the start time ps reports tells that stranger from the job.
+started() { ps -o lstart= -p "$1" 2>/dev/null | awk '{ $1 = $1; print }'; }
+alive() { kill -0 "$pid" 2>/dev/null && { [ -z "$lstart" ] || [ "$(started "$pid")" = "$lstart" ]; }; }
+running() { alive && [ ! -s "$1.exit" ]; }
 
 running_line() { # running_line <log>
   local el=$(($(date +%s) - t0))
-  echo "longrun: $name running $(dur "$el"), eta $(eta "$name" "$el"), log=$1"
+  echo "longrun: $name running $(dur "$el"), eta $(eta "$name" "$el"), log=$(q "$1")"
 }
 
 cmd_start() {
@@ -134,12 +145,13 @@ cmd_start() {
   ) </dev/null >>"$log" 2>&1 &
   pid=$!
   set +m
-  echo "$pid $t0 $name" >"$log.pid"
-  echo "longrun: started $name pid=$pid log=$log eta=$(eta "$name" 0); next: $self wait $log"
+  # Written whole and renamed, so status never reads a half-written file.
+  echo "$pid $t0 $name $(started "$pid")" >"$log.pid.tmp" && mv "$log.pid.tmp" "$log.pid"
+  echo "longrun: started $name pid=$pid log=$(q "$log") eta=$(eta "$name" 0); next: $(q "$self") wait $(q "$log")"
 }
 
 cmd_wait() {
-  local log=${1:-} max=300 begin now last seen=0 n rc took
+  local log=${1:-} max=300 begin now last seen=0 new rc took
   [ -n "$log" ] || usage
   shift
   while [ $# -gt 0 ]; do
@@ -149,29 +161,29 @@ cmd_wait() {
     esac
   done
   case $max in '' | *[!0-9]*) usage ;; esac
-  read_job "$log"
+  read_job "$log" || die "no readable job file $log.pid"
   begin=$(date +%s) last=$begin
   while :; do
     # Liveness before .exit: a gone leader has already written whatever .exit it ever will.
     rc=''
-    kill -0 "$pid" 2>/dev/null || rc=died
+    alive || rc=died
     [ -s "$log.exit" ] && rc=$(cat "$log.exit")
-    n=$(grep -cE '^(pass|fail|skip) [^ ]' "$log")
-    if [ "$n" -gt "$seen" ]; then
-      grep -E '^(pass|fail|skip) [^ ]' "$log" | tail -n +$((seen + 1))
-      seen=$n
+    new=$(grep -E '^(pass|fail|skip) [^ ]' "$log" | tail -n +$((seen + 1)))
+    if [ -n "$new" ]; then
+      echo "$new"
+      seen=$((seen + $(echo "$new" | wc -l)))
     fi
     [ -n "$rc" ] && break
     now=$(date +%s)
     if [ "$max" -gt 0 ] && [ $((now - begin)) -ge "$max" ]; then
-      echo "$(running_line "$log"); next: $self wait $log"
+      echo "$(running_line "$log"); next: $(q "$self") wait $(q "$log")"
       exit 75
     fi
     if [ $((now - last)) -ge 60 ]; then running_line "$log"; last=$now; fi
     sleep 1
   done
   took=$(sed -n 's/^longrun: exit=[0-9]* after //p' "$log" | tail -n 1)
-  echo "longrun: $name exit=$rc${took:+ after $took} log=$log"
+  echo "longrun: $name exit=$rc${took:+ after $took} log=$(q "$log")"
   if [ "$rc" != 0 ] && grep -qE "$fail_re" "$log"; then
     echo "first failing lines:"
     grep -nE "$fail_re" "$log" | head -n 20
@@ -195,11 +207,11 @@ cmd_status() {
   else load=$(sysctl -n vm.loadavg | awk '{ print $2 }'); fi
   echo "load $load on $(getconf _NPROCESSORS_ONLN) cpus"
   for p in "$dir"/*.log.pid; do
-    [ -e "$p" ] || continue
-    read_job "${p%.pid}"
-    running "${p%.pid}" || continue
-    running_line "${p%.pid}"
-    n=$((n + 1))
+    # Skip rather than die: one bad file must not hide the jobs after it.
+    if read_job "${p%.pid}" && running "${p%.pid}"; then
+      running_line "${p%.pid}"
+      n=$((n + 1))
+    fi
   done
   [ "$n" -gt 0 ] || echo "no running jobs in $dir"
 }
@@ -207,9 +219,9 @@ cmd_status() {
 cmd_stop() {
   local log=${1:-} i=0
   [ $# -eq 1 ] || usage
-  read_job "$log"
+  read_job "$log" || die "no readable job file $log.pid"
   if ! running "$log"; then
-    echo "longrun: $name is not running, log=$log"
+    echo "longrun: $name is not running, log=$(q "$log")"
     return 0
   fi
   # A reused pid is rarely a group leader; refuse rather than kill a stranger's group.
@@ -218,7 +230,7 @@ cmd_stop() {
   while kill -0 -- "-$pid" 2>/dev/null && [ "$i" -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
   kill -KILL -- "-$pid" 2>/dev/null
   [ -s "$log.exit" ] || { echo "longrun: stopped" >>"$log"; echo 143 >"$log.exit"; }
-  echo "longrun: stopped $name pid=$pid log=$log"
+  echo "longrun: stopped $name pid=$pid log=$(q "$log")"
 }
 
 cmd=${1:-}

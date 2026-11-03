@@ -1,5 +1,6 @@
 import os
 import re
+import shlex
 import signal
 import subprocess
 import time
@@ -199,3 +200,74 @@ def test_stop_kills_its_job_group_and_spares_an_identical_command(jobs, tmp_path
     finally:
         os.killpg(outsider.pid, signal.SIGKILL)
         outsider.wait()
+
+
+def test_a_reused_pid_is_never_trusted(jobs, tmp_path):
+    """A job killed before it writes .exit leaves a .pid whose pid can later belong to a stranger."""
+    logs = tmp_path / "logs"
+    log, _ = jobs("crashed", HOLD, logs, RELEASE=str(tmp_path / "never"))
+    leader, t0, name, _ = Path(f"{log}.pid").read_text().split(" ", 3)
+    os.killpg(int(leader), signal.SIGKILL)
+    assert gone_within(int(leader))
+    stranger = subprocess.Popen(["sleep", "300"], start_new_session=True)
+    try:
+        # Real reuse comes long after the job started; ps start times only resolve to the second.
+        Path(f"{log}.pid").write_text(f"{stranger.pid} {t0} {name} Mon Jan 1 00:00:00 2001\n")
+
+        assert longrun("stop", log).returncode == 0
+        assert longrun("wait", log, "--max", "0").returncode == 1
+        assert log not in longrun("status", "--dir", str(logs)).stdout
+        assert stranger.poll() is None
+    finally:
+        stranger.kill()
+        stranger.wait()
+
+
+def test_state_outside_a_repo_never_matches_another(tmp_path):
+    assert longrun("state", cwd=tmp_path).stdout != longrun("state", cwd=tmp_path).stdout
+
+
+def test_state_leaves_the_object_store_alone(tmp_path):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    subprocess.run([*GIT, "-C", str(repo), "init", "-q"], check=True)
+    (repo / "new.txt").write_text("never added\n")
+    blob = subprocess.run([*GIT, "-C", str(repo), "hash-object", "new.txt"], capture_output=True, text=True).stdout
+
+    longrun("state", cwd=repo)
+
+    assert subprocess.run([*GIT, "-C", str(repo), "cat-file", "-e", blob.strip()]).returncode != 0
+
+
+def test_status_skips_an_unreadable_pid_file(jobs, tmp_path):
+    logs = tmp_path / "logs"
+    release = tmp_path / "release"
+    log, _ = jobs("held", HOLD, logs, RELEASE=str(release))
+    (logs / "aaa-20260101-000000.log.pid").write_text("")
+
+    s = longrun("status", "--dir", str(logs))
+
+    assert s.returncode == 0 and log in s.stdout, s.stdout + s.stderr
+    release.touch()
+
+
+def test_the_next_hint_runs_as_printed_from_a_dir_with_spaces(jobs, tmp_path):
+    r = longrun("start", "spaced", "--dir", str(tmp_path / "with space"), "--", "true", cwd=tmp_path)
+    assert r.returncode == 0, r.stderr
+
+    hint = shlex.split(r.stdout.split("next: ", 1)[1])
+
+    assert hint[1] == "wait" and Path(hint[2]).exists(), hint
+    assert subprocess.run(hint, capture_output=True, timeout=30).returncode == 0
+
+
+def test_a_relative_dir_ignores_cdpath(jobs, tmp_path):
+    (tmp_path / "elsewhere" / "logs").mkdir(parents=True)
+    here = tmp_path / "here"
+    here.mkdir()
+    env = {**os.environ, "CDPATH": str(tmp_path / "elsewhere")}
+
+    r = longrun("start", "rel", "--dir", "logs", "--", "true", env=env, cwd=here)
+
+    assert r.returncode == 0, r.stderr
+    assert list((here / "logs").glob("rel-*.log")) and not list((tmp_path / "elsewhere" / "logs").iterdir())
