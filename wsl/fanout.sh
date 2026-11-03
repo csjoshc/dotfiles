@@ -6,7 +6,9 @@ fail() { echo "fanout: $*" >&2; exit 1; }
 [[ -n ${TMUX-} && ${TMUX_PANE-} =~ ^%[0-9]+$ ]] || fail 'run inside tmux'
 script_dir=$(dirname "$(realpath -- "${BASH_SOURCE[0]}")")
 if (( $# == 0 )); then
-  mapfile -d '' -t detected < <(python3 "$script_dir/pane-command.py" "$TMUX_PANE")
+  # A read loop, not mapfile: macOS ships bash 3.2.
+  detected=()
+  while IFS= read -r -d '' field; do detected+=("$field"); done < <(python3 "$script_dir/pane-command.py" "$TMUX_PANE")
   ((${#detected[@]})) || fail 'cannot identify the pane foreground program'
   cd -- "${detected[0]}" || fail 'source directory is unavailable'
   set -- "${detected[@]:1}"
@@ -29,7 +31,8 @@ rollback() {
   local result=$? pane index
   # A failed lease/launch leaves the original pane and all unrelated panes intact.
   if ((result != 0 && BASH_SUBSHELL == 0)); then
-    for pane in "${created[@]}"; do tmux kill-pane -t "$pane" 2>/dev/null || true; done
+    # The +alternate form: bash 3.2 under set -u rejects an empty array.
+    for pane in ${created[@]+"${created[@]}"}; do tmux kill-pane -t "$pane" 2>/dev/null || true; done
     for ((index=${#receipts[@]}-1; index>=0; index--)); do
       printf '%s' "${receipts[index]}" | python3 "$script_dir/program_clone_lease.py" --rollback || true
     done

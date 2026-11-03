@@ -8,6 +8,7 @@ import time
 import uuid
 from pathlib import Path
 
+import procinfo
 from opencode_session_owner import explicit_session
 
 CODEX_VALUE_OPTIONS = {'-c', '--config', '--enable', '--disable', '--remote', '--remote-auth-token-env',
@@ -46,11 +47,10 @@ def run(args, env, cwd=None, timeout=20):
 
 
 def process(pid):
-    base = Path('/proc') / str(pid)
-    if base.stat().st_uid != os.getuid():
+    info = procinfo.stat(pid)
+    if info.uid != os.getuid():
         raise ValueError('foreign process owner')
-    stat = (base / 'stat').read_text()
-    return base, stat[stat.rindex(')') + 2:].split()
+    return info
 
 
 def server(env):
@@ -59,17 +59,17 @@ def server(env):
 
 def snapshot(pane, env):
     pid = int(run(['tmux', 'display-message', '-p', '-t', pane, '#{pane_pid}'], env))
-    _, root = process(pid)
-    front = int(root[5])
-    base, fields = process(front)
-    if int(root[4]) == 0 or fields[4] != root[4]:
+    root = process(pid)
+    front = root.tpgid
+    fields = process(front)
+    if int(root.tty) == 0 or fields.tty != root.tty:
         raise ValueError('foreground process does not own the pane tty')
-    argv = [os.fsdecode(value) for value in (base / 'cmdline').read_bytes().split(b'\0') if value]
+    argv = procinfo.argv(front)
     if not argv:
         raise ValueError('foreground argv is unavailable')
-    return dict(pane=pane, root_pid=pid, root_start=root[19], pid=front, start=fields[19],
-                tty=fields[4], argv=argv, directory=os.readlink(base / 'cwd'),
-                executable=os.readlink(base / 'exe'), server=server(env))
+    return dict(pane=pane, root_pid=pid, root_start=root.start, pid=front, start=fields.start,
+                tty=fields.tty, argv=argv, directory=procinfo.cwd(front),
+                executable=procinfo.executable(front), server=server(env))
 
 
 def rewrite(argv, lease):
@@ -203,8 +203,7 @@ def verify_pane(receipt, env):
         if int(pid) != receipt['pane_pid']:
             raise ValueError('new pane generation changed')
         if dead != '1':
-            _, fields = process(int(pid))
-            if fields[19] != receipt.get('pane_start'):
+            if process(int(pid)).start != receipt.get('pane_start'):
                 raise ValueError('new pane process generation changed')
 
 
@@ -312,7 +311,7 @@ def clone(argv, env, *, wait_foreground=True):
             return receipt
         receipt['pane_pid'] = int(run(['tmux', 'display-message', '-p', '-t', pane, '#{pane_pid}'], env))
         try:
-            receipt['pane_start'] = process(receipt['pane_pid'])[1][19]
+            receipt['pane_start'] = process(receipt['pane_pid']).start
         except FileNotFoundError:
             pass  # remain-on-exit may have retained a command which already failed.
         uncertain = False

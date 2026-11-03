@@ -67,13 +67,11 @@ class CodexHookOwnerTests(unittest.TestCase):
 
     def test_only_stable_ancestor_owned_local_foreground_can_publish(self):
         owner = {'pid': 30, 'start': '300', 'argv': ['codex', '--no-daemon'], 'tty': '5'}
-        fields = [''] * 20
-        fields[1], fields[19] = '30', '100'
-        parent = list(fields)
-        parent[1], parent[19] = '1', '300'
+        fields = self.module.procinfo.Stat(uid=0, ppid=30, tty='5', tpgid=0, start='100')
+        parent = fields._replace(ppid=1, start='300')
         with patch.object(self.module, 'snapshot', return_value=owner), \
                 patch.object(self.module.os, 'getpid', return_value=100), \
-                patch.object(self.module, 'process', side_effect=[(None, fields), (None, parent)]), \
+                patch.object(self.module, 'process', side_effect=[fields, parent]), \
                 patch.object(self.module.subprocess, 'run') as run:
             self.module.publish(self.event, self.env)
             run.assert_called_once()
@@ -81,21 +79,21 @@ class CodexHookOwnerTests(unittest.TestCase):
             self.assertEqual(run.call_args.kwargs['env'], self.env)
         with patch.object(self.module, 'snapshot', return_value=owner), \
                 patch.object(self.module.os, 'getpid', return_value=100), \
-                patch.object(self.module, 'process', side_effect=[(None, fields), (None, parent)]), \
+                patch.object(self.module, 'process', side_effect=[fields, parent]), \
                 patch.object(self.module.subprocess, 'run') as run:
             self.module.publish(dict(self.event, hook_event_name='Interrupt'), self.env)
             run.assert_called_once()
             self.assertEqual(run.call_args.args[0][-1], 'clear')
         with patch.object(self.module, 'snapshot', return_value=owner), \
                 patch.object(self.module.os, 'getpid', return_value=100), \
-                patch.object(self.module, 'process', side_effect=[(None, fields), (None, parent)]), \
+                patch.object(self.module, 'process', side_effect=[fields, parent]), \
                 patch.object(self.module.subprocess, 'run') as run:
             self.module.publish(dict(self.event, hook_event_name='Stop', last_assistant_message='private answer'), self.env)
             run.assert_called_once()
             self.assertEqual(run.call_args.args[0][-1], 'done')
         with patch.object(self.module, 'snapshot', return_value=owner), \
                 patch.object(self.module.os, 'getpid', return_value=100), \
-                patch.object(self.module, 'process', side_effect=[(None, fields), (None, parent)]), \
+                patch.object(self.module, 'process', side_effect=[fields, parent]), \
                 patch.object(self.module.subprocess, 'run') as run:
             self.module.publish(dict(self.event, hook_event_name='PermissionRequest'), self.env)
             run.assert_called_once()
@@ -106,13 +104,13 @@ class CodexHookOwnerTests(unittest.TestCase):
             run.assert_not_called()
         with patch.object(self.module, 'snapshot', side_effect=[owner, dict(owner, start='301')]), \
                 patch.object(self.module.os, 'getpid', return_value=100), \
-                patch.object(self.module, 'process', side_effect=[(None, fields), (None, parent)]), \
+                patch.object(self.module, 'process', side_effect=[fields, parent]), \
                 patch.object(self.module.subprocess, 'run') as run:
             self.module.publish(self.event, self.env)
             run.assert_not_called()
         with patch.object(self.module, 'snapshot', return_value=owner), \
                 patch.object(self.module.os, 'getpid', return_value=100), \
-                patch.object(self.module, 'process', return_value=(None, parent)), \
+                patch.object(self.module, 'process', return_value=parent), \
                 patch.object(self.module.subprocess, 'run') as run:
             self.module.publish(self.event, self.env)
             run.assert_not_called()

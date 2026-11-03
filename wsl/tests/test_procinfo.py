@@ -1,0 +1,86 @@
+"""Process facts against real children, so a wrong struct offset or /proc field fails here."""
+import os
+import pty
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import procinfo  # noqa: E402
+
+SLEEPER = [sys.executable, '-c', 'import time; time.sleep(30)']
+
+
+class ProcInfoTests(unittest.TestCase):
+    def spawn(self, argv, **kwargs):
+        child = subprocess.Popen(argv, stdin=subprocess.DEVNULL, **kwargs)
+        self.addCleanup(child.wait)
+        self.addCleanup(child.kill)
+        return child
+
+    def test_argv_cwd_environment_and_owner_of_a_child(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            env = dict(os.environ, HOME='/home with space', XDG_STATE_HOME='/state')
+            child = self.spawn([*SLEEPER, 'two words', '--flag=a b'], cwd=temporary, env=env)
+            # Whatever path python reports for itself, the kernel argv tail is exact.
+            self.assertEqual(procinfo.argv(child.pid)[1:], SLEEPER[1:] + ['two words', '--flag=a b'])
+            self.assertEqual(os.path.realpath(procinfo.cwd(child.pid)), os.path.realpath(temporary))
+            self.assertEqual(procinfo.environ(child.pid, {'HOME', 'XDG_STATE_HOME'}),
+                             {'HOME': '/home with space', 'XDG_STATE_HOME': '/state'})
+            info = procinfo.stat(child.pid)
+            self.assertEqual((info.uid, info.ppid), (os.getuid(), os.getpid()))
+
+    def test_executable_is_the_absolute_program_path(self):
+        child = self.spawn(['sleep', '30'])
+        self.assertEqual(os.path.realpath(procinfo.executable(child.pid)),
+                         os.path.realpath(subprocess.check_output(['sh', '-c', 'command -v sleep'], text=True).strip()))
+
+    def test_start_token_is_stable_and_differs_between_processes(self):
+        first = self.spawn(SLEEPER)
+        token = procinfo.stat(first.pid).start
+        time.sleep(.05)  # Linux counts start in 10ms ticks; a reused pid is never that fast.
+        second = self.spawn(SLEEPER)
+        self.assertEqual(procinfo.stat(first.pid).start, token)
+        self.assertNotEqual(procinfo.stat(second.pid).start, token)
+
+    def test_terminal_foreground_group_and_tty_identity(self):
+        pid, fd = pty.fork()
+        if pid == 0:
+            os.execv(sys.executable, SLEEPER)
+        self.addCleanup(os.close, fd)
+        self.addCleanup(os.waitpid, pid, 0)
+        self.addCleanup(os.kill, pid, 9)
+        ps = subprocess.check_output(['ps', '-o', 'tpgid=', '-p', str(pid)], text=True).split()
+        leader = procinfo.stat(pid)
+        self.assertEqual(leader.tpgid, pid)  # A pty session leader owns its foreground group.
+        self.assertEqual(leader.tpgid, int(ps[0]))
+        self.assertNotEqual(leader.tty, '0')
+        self.assertNotEqual(leader.tty, procinfo.stat(self.spawn(SLEEPER).pid).tty)
+        self.assertEqual(procinfo.stat(self.spawn(SLEEPER, start_new_session=True).pid).tty, '0')
+
+    def test_missing_process_raises_file_not_found(self):
+        child = subprocess.Popen(['true'])
+        child.wait()
+        for read in (procinfo.stat, procinfo.argv, procinfo.cwd):
+            with self.subTest(read=read.__name__), self.assertRaises(FileNotFoundError):
+                read(child.pid)
+
+    @unittest.skipUnless(sys.platform == 'darwin', 'KERN_PROCARGS2 keeps empty arguments')
+    def test_macos_argv_keeps_empty_arguments(self):
+        child = self.spawn([*SLEEPER, '', 'after'])
+        self.assertEqual(procinfo.argv(child.pid)[-2:], ['', 'after'])
+
+    @unittest.skipUnless(sys.platform.startswith('linux'), '/proc stat layout')
+    def test_linux_stat_matches_proc_fields(self):
+        child = self.spawn(SLEEPER)
+        raw = Path(f'/proc/{child.pid}/stat').read_text()
+        fields = raw[raw.rindex(')') + 2:].split()
+        self.assertEqual(procinfo.stat(child.pid),
+                         procinfo.Stat(os.getuid(), int(fields[1]), fields[4], int(fields[5]), fields[19]))
+
+
+if __name__ == '__main__':
+    unittest.main()

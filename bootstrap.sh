@@ -109,6 +109,7 @@ BASE_LINKS=(
   git/tidy.sh                       "$HOME/.local/bin/git-tidy"
   wezterm/wezterm.lua               "$HOME/.config/wezterm/wezterm.lua"
   wezterm/lib                       "$HOME/.config/wezterm/lib"
+  wezterm/tmux                      "$HOME/.config/wezterm/tmux"
   nvim                              "$HOME/.config/nvim"
   wezterm/notify.sh                 "$HOME/.local/bin/wezterm-notify"
   wezterm/codex-notify.sh           "$HOME/.local/bin/wezterm-notify-codex"

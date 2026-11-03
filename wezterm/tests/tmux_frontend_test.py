@@ -1,0 +1,214 @@
+"""The Mac tmux frontend: which config loads, that its key map and tmux.conf agree, the tab bar
+rules (bar.py), and attach/prune/close against a private tmux server."""
+import importlib.util
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+WEZ = Path(__file__).resolve().parents[1]
+TMUX_DIR = WEZ / "tmux"
+WEZTERM = os.environ.get("WEZTERM_TEST_BIN") or shutil.which("wezterm") or "/Applications/WezTerm.app/Contents/MacOS/wezterm"
+TMUX = shutil.which("tmux")
+
+spec = importlib.util.spec_from_file_location("bar", TMUX_DIR / "bar.py")
+assert spec and spec.loader
+bar = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(bar)
+
+
+def show_keys(config_dir, frontend):
+    env = {k: v for k, v in os.environ.items() if not k.startswith("WEZTERM_")}
+    if frontend:
+        env["WEZTERM_FRONTEND"] = frontend
+    run = subprocess.run([WEZTERM, "--config-file", str(config_dir / "wezterm.lua"), "show-keys"],
+                         env=env, capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL)
+    return run.stdout + run.stderr
+
+
+@unittest.skipUnless(Path(WEZTERM).exists() or shutil.which("wezterm"), "WezTerm not installed")
+class ConfigSelectionTests(unittest.TestCase):
+    """Cmd+D is the tell: a tmux user key under tmux, a native split otherwise."""
+    TMUX_SPLIT = r'SendString\("\\u\{1b\}\[9000~"\)'
+
+    def test_tmux_frontend_sends_tmux_keys(self):
+        self.assertRegex(show_keys(WEZ, "tmux"), self.TMUX_SPLIT)
+
+    def test_native_opt_out_keeps_native_splits(self):
+        out = show_keys(WEZ, "native")
+        self.assertIn("SplitHorizontal", out)
+        self.assertNotRegex(out, self.TMUX_SPLIT)
+
+    @unittest.skipUnless(sys.platform == "darwin", "the file switch is the Mac default")
+    def test_native_file_switches_the_mac_default(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            config = Path(tmp)
+            for name in ("wezterm.lua", "lib", "tmux"):
+                (config / name).symlink_to(WEZ / name)
+            self.assertRegex(show_keys(config, None), self.TMUX_SPLIT)
+            (config / "native").touch()
+            self.assertIn("SplitHorizontal", show_keys(config, None))
+
+    @unittest.skipUnless(sys.platform == "darwin", "the fallback guards the Mac default")
+    def test_missing_tmux_link_falls_back_to_native(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            config = Path(tmp)
+            for name in ("wezterm.lua", "lib"):
+                (config / name).symlink_to(WEZ / name)
+            out = show_keys(config, None)
+            self.assertIn("SplitHorizontal", out)
+            self.assertIn("run bootstrap.sh", out)
+
+
+class KeyMapTests(unittest.TestCase):
+    """tmux_frontend.lua and tmux.conf each hold half of every user key; neither may drift."""
+
+    def setUp(self):
+        self.lua = (WEZ / "lib/tmux_frontend.lua").read_text()
+        self.conf = (TMUX_DIR / "tmux.conf").read_text()
+        self.shortcuts = (WEZ / "lib/shortcuts.lua").read_text()
+
+    def test_every_overridden_behavior_exists_in_shortcuts(self):
+        bound = set(re.findall(r'(?:bind|default_key)\("([a-z_.]+)"', self.shortcuts))
+        overridden = set(re.findall(r'\["([a-z_.]+)"\] =', self.lua))
+        self.assertEqual(overridden - bound, set())
+
+    def test_every_user_key_sent_is_declared_and_bound_in_tmux(self):
+        sent = {int(n) for n in re.findall(r"user\((\d+)\)", self.lua)}
+        sent |= {2 + i for i in range(1, 10)}  # Cmd+1..9, built in a loop
+        pairs = re.findall(r'user-keys\[(\d+)\] "\\e\[9(\d{3})~"', self.conf)
+        self.assertTrue(pairs)
+        self.assertEqual([(int(n), int(code)) for n, code in pairs], [(int(n), int(n)) for n, _ in pairs],
+                         "user-keys[n] must send ESC [ 9000+n ~")
+        declared = {int(n) for n, _ in pairs}
+        bound = {int(n) for n in re.findall(r"bind-key -n User(\d+) ", self.conf)}
+        self.assertEqual(sent - declared, set(), "sent but not declared in user-keys")
+        self.assertEqual(sent - bound, set(), "sent but not bound")
+
+    def test_every_alt_key_sent_has_a_root_binding(self):
+        sent = set(re.findall(r'alt\("(.)"\)', self.lua))
+        overlay = set(re.findall(r"bind-key -n M-(.) ", self.conf))
+        shared = set(re.findall(r"bind-key -n M-(.) ", (WEZ.parent / "wsl/tmux.conf").read_text()))
+        self.assertEqual(sent - (overlay | shared), set())
+
+
+class BarTests(unittest.TestCase):
+    """The WezTerm tab rules (agent_status.lua format-tab-title) as bar.py renders them."""
+
+    @staticmethod
+    def pill(rows, active=False, name="zsh", automatic="1", synced="0"):
+        return bar.render_tab(["1", name, automatic, synced, str(len(rows))], rows, active,
+                              label_of=lambda command, path, title: "dotfiles@main")
+
+    def test_waiting_wins_over_done_and_fills_the_pill(self):
+        out = self.pill([["1", "done", "zsh", "/r", "zsh"], ["0", "waiting", "zsh", "/r", "zsh"]])
+        self.assertIn(f"bg={bar.KIND_BG['waiting']}", out)
+        self.assertIn(bar.ICON["waiting"], out)
+        self.assertNotIn(bar.ICON["done"], out)
+
+    def test_count_shows_on_the_icon_when_more_than_one(self):
+        out = self.pill([["1", "done", "zsh", "/r", "zsh"], ["0", "done", "zsh", "/r", "zsh"]])
+        self.assertIn(bar.ICON["done"] + "2", out)
+
+    def test_calm_tab_uses_active_and_inactive_colors(self):
+        self.assertIn(f"bg={bar.ACTIVE[0]}", self.pill([["1", "", "zsh", "/r", "zsh"]], active=True))
+        self.assertIn(f"bg={bar.INACTIVE[0]}", self.pill([["1", "", "zsh", "/r", "zsh"]]))
+
+    def test_renamed_tab_keeps_its_name(self):
+        self.assertIn("my tab", self.pill([["1", "", "zsh", "/r", "zsh"]], name="my tab", automatic="0"))
+
+    def test_broadcast_marks_the_tab(self):
+        self.assertIn(bar.SIGNAL, self.pill([["1", "", "zsh", "/r", "zsh"]], synced="1"))
+
+    def test_long_labels_truncate_and_hash_is_escaped(self):
+        out = bar.render_tab(["1", "x", "1", "0", "1"], [["1", "", "zsh", "/r", "t"]], False,
+                             label_of=lambda *_: "#" + "a" * 60)
+        self.assertIn("##", out)
+        self.assertIn("\u2026", out)
+
+    def test_claude_is_recognised_by_its_title_glyph(self):
+        self.assertEqual(bar.agent_name("2.1.317", "\u2733 Claude Code"), "claude")
+        self.assertEqual(bar.agent_name("omp", "\u03c0 tmp"), "omp")
+        self.assertIsNone(bar.agent_name("zsh", "zsh"))
+
+    def test_right_side_badges_then_clock(self):
+        self.assertIn("2 waiting", bar.render_right(["waiting", "waiting", ""], False, "12:00"))
+        self.assertNotIn("12:00", bar.render_right(["done"], False, "12:00"))
+        self.assertIn("12:00", bar.render_right(["", "processing"], False, "12:00"))
+        self.assertIn("BROADCAST", bar.render_right([], True, "12:00"))
+
+
+@unittest.skipUnless(TMUX and shutil.which("script"), "tmux and script(1) are required")
+class SessionTests(unittest.TestCase):
+    """attach.sh against a private server: cold start, detach on close, reattach, prune."""
+
+    def setUp(self):
+        self.server = f"wezterm-test-{os.getpid()}"
+        self.env = dict(os.environ, WEZTERM_TMUX_SERVER=self.server, WEZTERM_TMUX_BIN=TMUX)
+        self.env.pop("TMUX", None)
+        self.addCleanup(lambda: self.tmux("kill-server"))
+
+    def tmux(self, *args):
+        return subprocess.run([TMUX, "-L", self.server, *args], capture_output=True, text=True).stdout
+
+    def window(self, seconds):
+        """A WezTerm window for `seconds`: attach.sh on a pseudo-terminal, then closed."""
+        cmd = ["script", "-q", "/dev/null", "bash", str(TMUX_DIR / "attach.sh")]
+        proc = subprocess.Popen(["perl", "-e", f"alarm {seconds}; exec @ARGV", *cmd], env=self.env,
+                                stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.addCleanup(self.reap, proc)
+        return proc
+
+    @staticmethod
+    def reap(proc):
+        proc.stdin.close()
+        if proc.poll() is None:
+            proc.kill()
+        proc.wait(10)
+
+    def sessions(self):
+        return [line.split() for line in self.tmux("list-sessions", "-F", "#{session_id} #{session_attached}").splitlines()]
+
+    def wait(self, cond, what):
+        for _ in range(50):
+            if cond():
+                return
+            time.sleep(0.1)
+        self.fail(what)
+
+    def test_cold_start_close_and_reopen_keep_one_session(self):
+        first = self.window(3)
+        self.wait(lambda: self.sessions() and self.sessions()[0][1] == "1", "no session on cold start")
+        self.assertEqual(self.tmux("show-options", "-gv", "status-position").strip(), "top")
+        session = self.sessions()[0][0]
+        first.wait(10)
+        self.wait(lambda: self.sessions() and self.sessions()[0][1] == "0", "closing did not detach")
+        self.window(3)
+        self.wait(lambda: self.sessions() and self.sessions()[0][1] == "1", "reopen did not attach")
+        self.assertEqual([s[0] for s in self.sessions()], [session])
+
+    def test_idle_home_tabs_are_pruned_and_busy_ones_kept(self):
+        self.tmux("-f", str(TMUX_DIR / "tmux.conf"), "new-session", "-d", "-s", "old", "-c", os.environ["HOME"])
+        self.tmux("new-window", "-t", "old:", "-c", "/tmp", "sleep 300")
+        self.wait(lambda: "sleep" in self.tmux("list-panes", "-a", "-F", "#{pane_current_command}"), "busy pane")
+        self.window(3)
+        self.wait(lambda: any(s[1] == "1" for s in self.sessions()), "no attach")
+        commands = self.tmux("list-panes", "-a", "-F", "#{pane_current_command}").split()
+        self.assertIn("sleep", commands)
+        self.assertEqual(len(commands), 1, commands)
+
+    def test_close_pane_closes_a_plain_program_at_once(self):
+        self.tmux("-f", str(TMUX_DIR / "tmux.conf"), "new-session", "-d", "-s", "c")
+        pane = self.tmux("split-window", "-P", "-F", "#{pane_id}", "-t", "c:", "sleep 300").strip()
+        socket = self.tmux("display-message", "-p", "#{socket_path}").strip()
+        subprocess.run(["bash", str(TMUX_DIR / "close-pane.sh"), socket, pane], env=self.env, timeout=10, check=True)
+        self.assertNotIn(pane, self.tmux("list-panes", "-a", "-F", "#{pane_id}").split())
+
+
+if __name__ == "__main__":
+    unittest.main()

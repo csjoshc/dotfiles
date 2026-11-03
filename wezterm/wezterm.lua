@@ -4,11 +4,28 @@ local wezterm = require("wezterm")
 -- Modules live in lib/ beside this file; bootstrap.sh links that directory next to the symlinked
 -- wezterm.lua. The path is appended, so a test harness can put another copy of lib/ ahead of it.
 package.path = package.path .. ";" .. wezterm.config_dir .. "/lib/?.lua"
-for _, name in ipairs({ "platform", "util", "wsl", "status_files", "look", "session", "agent_status", "panes", "export", "broadcast", "shortcuts", "links", "mouse", "prune", "idle_windows" }) do
+for _, name in ipairs({ "platform", "util", "wsl", "status_files", "look", "session", "agent_status", "panes", "export", "broadcast", "shortcuts", "links", "mouse", "prune", "idle_windows", "tmux_frontend" }) do
 	wezterm.add_to_config_reload_watch_list(wezterm.config_dir .. "/lib/" .. name .. ".lua")
 end
 
 local config = wezterm.config_builder()
+
+-- Optional untracked overlay: return function(config) ... end
+local function finish(cfg)
+	local ok, apply_local = pcall(dofile, wezterm.config_dir .. "/local.lua")
+	if ok and type(apply_local) == "function" then
+		apply_local(cfg)
+	end
+	return cfg
+end
+
+-- Mac uses tmux as the backend unless ~/.config/wezterm/native exists (tmux_frontend.lua);
+-- everything below is the native mux setup, the Windows config and the Mac opt-out.
+local tmux_frontend = require("tmux_frontend")
+if tmux_frontend.enabled() then
+	tmux_frontend.apply(config)
+	return finish(config)
+end
 
 require("look").apply(config)
 require("session").apply(config)
@@ -82,10 +99,4 @@ end)
 require("shortcuts").apply(config, actions)
 require("mouse").apply(config)
 
--- Optional untracked overlay: return function(config) ... end
-local ok, apply_local = pcall(dofile, wezterm.config_dir .. "/local.lua")
-if ok and type(apply_local) == "function" then
-	apply_local(config)
-end
-
-return config
+return finish(config)

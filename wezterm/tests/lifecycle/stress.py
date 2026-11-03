@@ -22,7 +22,8 @@ WEZ = "/Applications/WezTerm.app/Contents/MacOS"
 DEADLINE = int(os.environ.get("STRESS_DEADLINE", "900"))
 TMP = tempfile.mkdtemp(prefix="wezlife_")
 HOME = os.path.expanduser("~")
-ENV = dict(os.environ, SANDBOX_DIR=TMP, WEZTERM_MUX_SOCKET=TMP + "/mux.sock", XDG_RUNTIME_DIR=TMP + "/rt", WEZTERM_CONFIG_FILE=HERE + "/sandbox.lua")
+ENV = dict(os.environ, SANDBOX_DIR=TMP, WEZTERM_MUX_SOCKET=TMP + "/mux.sock", XDG_RUNTIME_DIR=TMP + "/rt", WEZTERM_CONFIG_FILE=HERE + "/sandbox.lua",
+           WEZTERM_FRONTEND="native")  # the sandbox tests the native mux setup
 for k in ("WEZTERM_PANE", "WEZTERM_UNIX_SOCKET"):
     ENV.pop(k, None)
 os.makedirs(TMP + "/rt")

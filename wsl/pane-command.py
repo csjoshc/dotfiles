@@ -6,12 +6,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-
-def process(pid):
-    base = Path('/proc') / str(pid)
-    stat = (base / 'stat').read_text()
-    fields = stat[stat.rindex(')') + 2:].split()
-    return base, fields
+import procinfo
 
 
 def foreground(pane):
@@ -19,17 +14,16 @@ def foreground(pane):
         raise ValueError('invalid pane id')
     pid = int(subprocess.check_output(['tmux', 'display-message', '-p', '-t', pane,
                                        '#{pane_pid}'], text=True).strip())
-    _, source = process(pid)
-    pgid = int(source[5])  # /proc stat field 8: controlling terminal foreground pgrp.
+    source = procinfo.stat(pid)
+    pgid = source.tpgid
     if pgid <= 0:
         raise ValueError('pane has no foreground process group')
-    front, fields = process(pgid)
-    if fields[4] != source[4]:  # field 7: controlling tty device number.
+    if procinfo.stat(pgid).tty != source.tty:
         raise ValueError('foreground process does not belong to the pane terminal')
-    argv = [os.fsdecode(arg) for arg in (front / 'cmdline').read_bytes().split(b'\0') if arg]
+    argv = procinfo.argv(pgid)
     if not argv:
         raise ValueError('foreground argv is unavailable')
-    cwd = os.readlink(front / 'cwd')
+    cwd = procinfo.cwd(pgid)
     # A shell has no program to replay; let tmux open a fresh shell in its cwd.
     if Path(argv[0]).name.lstrip('-') in {'sh', 'bash', 'zsh', 'dash', 'fish', 'ksh'}:
         argv = []

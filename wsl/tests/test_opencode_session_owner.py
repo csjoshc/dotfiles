@@ -2,12 +2,14 @@
 import importlib.util
 import json
 import os
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 SPEC = importlib.util.spec_from_file_location(
     'opencode_session_owner', Path(__file__).resolve().parents[1] / 'opencode_session_owner.py')
 assert SPEC and SPEC.loader
@@ -77,14 +79,11 @@ class OpenCodeSessionOwnerTests(unittest.TestCase):
                     'id': 'private-test', 'password': 'ephemeral-local-test-password'}
             path.write_text(json.dumps(data))
             path.chmod(0o600)
-            proc = root / 'process'
-            proc.mkdir()
-            (proc / 'cmdline').write_bytes(b'opencode\0serve\0--service\0')
-            (proc / 'exe').symlink_to('/usr/bin/true')
-            fields = [''] * 20
-            fields[19] = '123'
+            fields = OWNER.procinfo.Stat(uid=os.getuid(), ppid=1, tty='0', tpgid=0, start='123')
             env = {'HOME': temporary, 'XDG_STATE_HOME': temporary}
-            with patch.object(OWNER, 'process', return_value=(proc, fields)):
+            with patch.object(OWNER, 'process', return_value=fields), \
+                    patch.object(OWNER.procinfo, 'argv', return_value=['opencode', 'serve', '--service']), \
+                    patch.object(OWNER.procinfo, 'executable', return_value='/usr/bin/true'):
                 service = OWNER.Service('/usr/bin/true', env)
                 result = SimpleNamespace(returncode=0, stdout='{"data":{}}')
                 with patch.object(OWNER.subprocess, 'run', return_value=result) as run:
