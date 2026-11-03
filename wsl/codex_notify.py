@@ -9,7 +9,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
-from program_clone_lease import CODEX_VALUE_OPTIONS, codex_arg_start, process  # noqa: E402 - isolated hook entry point
+import procinfo  # noqa: E402 - isolated hook entry point
+from program_clone_lease import CODEX_VALUE_OPTIONS, codex_arg_start, process  # noqa: E402
 
 NONINTERACTIVE = {'agents', 'exec', 'e', 'review', 'login', 'logout', 'mcp', 'plugin',
                   'app-server', 'remote-control', 'completion', 'update', 'doctor',
@@ -50,17 +51,17 @@ def snapshot(pane, env):
     server, root = map(int, output.split(':'))
     if server != int(identity[1]):
         raise ValueError('stale tmux server')
-    _, server_fields = process(server)
-    _, source = process(root)
-    foreground = int(source[5])
-    if foreground <= 0 or int(source[4]) <= 0:
+    server_fields = process(server)
+    source = process(root)
+    foreground = source.tpgid
+    if foreground <= 0 or int(source.tty) <= 0:
         raise ValueError('pane has no foreground terminal process')
-    base, fields = process(foreground)
-    if fields[4] != source[4]:
+    fields = process(foreground)
+    if fields.tty != source.tty:
         raise ValueError('foreground terminal changed')
-    argv = [os.fsdecode(value) for value in (base / 'cmdline').read_bytes().split(b'\0') if value]
-    return {'server': (server, server_fields[19]), 'root': (root, source[19]),
-            'pid': foreground, 'start': fields[19], 'tty': fields[4], 'argv': argv}
+    argv = procinfo.argv(foreground)
+    return {'server': (server, server_fields.start), 'root': (root, source.start),
+            'pid': foreground, 'start': fields.start, 'tty': fields.tty, 'argv': argv}
 
 
 def publish(event, env):
@@ -88,11 +89,11 @@ def publish(event, env):
     for _ in range(32):
         if current <= 1:
             break
-        _, fields = process(current)
-        if current == owner['pid'] and fields[19] == owner['start']:
+        fields = process(current)
+        if current == owner['pid'] and fields.start == owner['start']:
             found = True
             break
-        current = int(fields[1])
+        current = fields.ppid
     if not found or snapshot(pane, env) != owner:
         return
     subprocess.run(['bash', str(ROOT / 'notify.sh'), STATES[event['hook_event_name']]], env=env,

@@ -15,7 +15,9 @@ split_percent=${BOOTSTRAP_CLONE_PERCENT:-50}
 [[ $split_percent =~ ^([1-9]|[1-9][0-9])$ ]] || fail 'split percentage must be 1 through 99'
 if (( $# == 0 )); then
   script_dir=$(dirname "$(realpath -- "${BASH_SOURCE[0]}")")
-  mapfile -d '' -t detected < <(python3 "$script_dir/pane-command.py" "$TMUX_PANE")
+  # A read loop, not mapfile: macOS ships bash 3.2.
+  detected=()
+  while IFS= read -r -d '' field; do detected+=("$field"); done < <(python3 "$script_dir/pane-command.py" "$TMUX_PANE")
   ((${#detected[@]})) || fail 'cannot identify the pane foreground program'
   cd -- "${detected[0]}" || fail 'source directory is unavailable'
   set -- "${detected[@]:1}"

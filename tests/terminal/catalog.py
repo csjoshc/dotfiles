@@ -36,7 +36,8 @@ MACRO_SOURCES = ('wsl/tmux.conf', 'wsl/clone.sh', 'wsl/fanout.sh', 'wsl/program_
                  'wsl/quick-select.py', 'wsl/workspace.py', 'wsl/scrollback.py',
                  'wsl/open-file.py', 'wsl/pane-context.py', 'wsl/pane-command.py',
                  'wsl/opencode_session_owner.py', 'wsl/opencode_session_clone.py', 'wsl/opencode_session_fanout.py',
-                 'wsl/project_label.py', 'wsl/toast.py', 'wsl/toast_policy.py', 'wsl/toast_agent.py')
+                 'wsl/project_label.py', 'wsl/toast.py', 'wsl/toast_policy.py', 'wsl/toast_agent.py',
+                 'wsl/procinfo.py')
 WEZTERM_SOURCES = ('wezterm/wezterm.lua', 'wezterm/wsl_bridge.py', 'wezterm/wsl.zsh', 'wezterm/lib/idle_windows.lua',
                    'harness/claude.py', 'wezterm/notify.sh', 'wezterm/notify.ps1',
                    'wezterm/lib/shortcuts.lua', 'wezterm/lib/look.lua', 'wezterm/lib/panes.lua',
@@ -44,7 +45,7 @@ WEZTERM_SOURCES = ('wezterm/wezterm.lua', 'wezterm/wsl_bridge.py', 'wezterm/wsl.
                    'wezterm/lib/export.lua', 'wezterm/lib/links.lua', 'wezterm/lib/mouse.lua',
                    'wezterm/lib/platform.lua', 'wezterm/lib/prune.lua', 'wezterm/lib/session.lua',
                    'wezterm/lib/status_files.lua', 'wezterm/lib/util.lua',
-                   'wsl/program_clone_lease.py', 'wsl/opencode_session_owner.py')
+                   'wsl/program_clone_lease.py', 'wsl/opencode_session_owner.py', 'wsl/procinfo.py')
 
 
 def required_sources(frontend, suite):

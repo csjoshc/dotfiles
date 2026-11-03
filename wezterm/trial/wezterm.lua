@@ -1,6 +1,6 @@
 -- Trial: WezTerm as a thin frontend over tmux on Mac. tmux owns panes, tabs and agent status;
--- WezTerm only draws and turns the usual Mac shortcuts into keys tmux binds (tmux.conf here).
--- Runs as its own process beside the normal setup; start.sh launches it.
+-- WezTerm draws, opens links, and turns the usual Mac shortcuts into keys tmux binds
+-- (tmux.conf here). Runs as its own process beside the normal setup; start.sh launches it.
 local wezterm = require("wezterm")
 local act = wezterm.action
 
@@ -9,20 +9,25 @@ package.path = here:gsub("/trial$", "") .. "/lib/?.lua;" .. package.path
 
 local config = wezterm.config_builder()
 require("look").apply(config)
+require("links").apply(config)
+require("mouse").apply(config)
 
--- tmux's status line is the tab bar; a second one would only ever show one tab.
+-- tmux's status line is the tab bar (top, pills like look.lua); a second bar would show one tab.
 config.enable_tab_bar = false
+-- Closing a window detaches its tmux session; attach.sh reattaches it in the next window.
 config.window_close_confirmation = "NeverPrompt"
--- A private tmux server (-L trial), so the trial never touches another tmux you run.
-config.default_prog = { "/opt/homebrew/bin/tmux", "-L", "trial", "-f", here .. "/tmux.conf",
-	"new-session", "-A", "-s", "trial" }
+config.default_prog = { here .. "/attach.sh" }
+-- tmux takes the mouse; Cmd hands a click or drag back to WezTerm (links, native selection).
+config.bypass_mouse_reporting_modifiers = "CMD"
+-- Agents raise banners through OSC 777 now (notify.sh), not WezTerm's own Lua.
+config.notification_handling = "SuppressFromFocusedWindow"
 
 local function alt(key) return act.SendString("\x1b" .. key) end
 -- user-keys[n] in tmux.conf; keep the numbers in step with that file.
 local function user(n) return act.SendString(string.format("\x1b[%d~", 9000 + n)) end
 
 config.keys = {
-	-- Existing wsl/tmux.conf root bindings (positional Command -> Alt).
+	-- Root bindings from wsl/tmux.conf and the overlay (positional Command -> Alt).
 	{ key = "e", mods = "CMD", action = alt("e") },
 	{ key = "e", mods = "CMD|SHIFT", action = alt("E") },
 	{ key = "g", mods = "CMD|SHIFT", action = alt("G") },
@@ -55,12 +60,19 @@ config.keys = {
 	{ key = "k", mods = "CMD", action = user(28) },
 	{ key = "l", mods = "CMD|SHIFT", action = user(29) },
 	{ key = "b", mods = "CMD", action = user(30) },
-	-- Kept native: fullscreen, line editing, newline for agents.
+	{ key = "/", mods = "CMD", action = user(31) },
+	{ key = "p", mods = "CMD|SHIFT", action = user(32) },
+	{ key = "f", mods = "CMD", action = user(33) },
+	{ key = "PageUp", mods = "SHIFT", action = user(34) },
+	{ key = "PageDown", mods = "SHIFT", action = user(35) },
+	{ key = "n", mods = "CMD|SHIFT", action = user(36) },
+	-- Kept native: fullscreen, new window, line editing, newline for agents.
 	{ key = "Enter", mods = "CMD", action = act.ToggleFullScreen },
 	{ key = "Backspace", mods = "CMD", action = act.SendString("\x15") },
 	{ key = "LeftArrow", mods = "OPT", action = act.SendString("\x1bb") },
 	{ key = "RightArrow", mods = "OPT", action = act.SendString("\x1bf") },
 	{ key = "Backspace", mods = "OPT", action = act.SendString("\x1b\x7f") },
+	{ key = "Enter", mods = "SHIFT", action = act.SendString("\x1b[13;2u") },
 }
 for i = 1, 9 do
 	config.keys[#config.keys + 1] = { key = tostring(i), mods = "CMD", action = user(2 + i) }

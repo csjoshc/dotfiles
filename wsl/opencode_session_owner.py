@@ -13,13 +13,14 @@ import time
 from pathlib import Path
 from urllib.parse import urlsplit
 
+import procinfo
+
 
 def process(pid):
-    root = Path('/proc') / str(pid)
-    if root.stat().st_uid != os.getuid():
+    info = procinfo.stat(pid)
+    if info.uid != os.getuid():
         raise ValueError('OpenCode process belongs to another user')
-    raw = (root / 'stat').read_text()
-    return root, raw[raw.rindex(')') + 2:].split()
+    return info
 
 
 def explicit_session(argv, *, required=True):
@@ -93,26 +94,23 @@ def snapshot(binary, pane, env):
         raise ValueError('OpenCode source pane does not match the caller')
     pane_pid = int(subprocess.check_output(
         ['tmux', 'display-message', '-p', '-t', pane, '#{pane_pid}'], env=env, text=True, timeout=3))
-    _, shell = process(pane_pid)
-    pid = int(shell[5])  # Controlling terminal foreground process group.
+    shell = process(pane_pid)
+    pid = shell.tpgid  # Controlling terminal foreground process group.
     if pid <= 0:
         raise ValueError('OpenCode pane has no foreground process')
-    root, fields = process(pid)
-    if fields[4] != shell[4] or int(fields[4]) == 0:
+    fields = process(pid)
+    if fields.tty != shell.tty or int(fields.tty) == 0:
         raise ValueError('OpenCode foreground process has the wrong terminal')
-    argv = [os.fsdecode(item) for item in (root / 'cmdline').read_bytes().split(b'\0') if item]
-    if not argv or Path(argv[0]).name != 'opencode' or os.path.realpath(root / 'exe') != os.path.realpath(binary):
+    argv = procinfo.argv(pid)
+    if (not argv or Path(argv[0]).name != 'opencode'
+            or os.path.realpath(procinfo.executable(pid)) != os.path.realpath(binary)):
         raise ValueError('OpenCode source executable does not match')
-    selected = {}
-    for entry in (root / 'environ').read_bytes().split(b'\0'):
-        key, _, value = entry.partition(b'=')
-        if key in {b'HOME', b'XDG_STATE_HOME'}:
-            selected[os.fsdecode(key)] = os.fsdecode(value)
+    selected = procinfo.environ(pid, {'HOME', 'XDG_STATE_HOME'})
     for key in ('HOME', 'XDG_STATE_HOME'):
         if selected.get(key, '') != env.get(key, ''):
             raise ValueError('OpenCode source uses a different service home')
-    return {'pid': pid, 'start': fields[19], 'tty': fields[4],
-            'directory': os.path.realpath(root / 'cwd'), 'argv': argv, 'pane': pane}
+    return {'pid': pid, 'start': fields.start, 'tty': fields.tty,
+            'directory': os.path.realpath(procinfo.cwd(pid)), 'argv': argv, 'pane': pane}
 
 
 class Service:
@@ -130,17 +128,18 @@ class Service:
                 or url.username or url.password or url.path not in {'', '/'} or url.query or url.fragment):
             raise ValueError('OpenCode service is not a plain loopback endpoint')
         self.url, self.pid, self.identity = data['url'], data['pid'], data['id']
-        root, fields = process(self.pid)
-        argv = (root / 'cmdline').read_bytes().split(b'\0')
-        if os.path.realpath(root / 'exe') != os.path.realpath(binary) or b'serve' not in argv or b'--service' not in argv:
+        fields = process(self.pid)
+        argv = procinfo.argv(self.pid)
+        if (os.path.realpath(procinfo.executable(self.pid)) != os.path.realpath(binary)
+                or 'serve' not in argv or '--service' not in argv):
             raise ValueError('OpenCode service executable does not match')
-        self.start = fields[19]
+        self.start = fields.start
         # The local service password stays in child environment, never argv/logs.
         self.env.update(OPENCODE_PASSWORD=data['password'], OPENCODE_SERVER_PASSWORD=data['password'])
         self.env['NO_PROXY'] = '127.0.0.1,::1,localhost'
 
     def check(self):
-        if process(self.pid)[1][19] != self.start or self.path.read_bytes() != self.original:
+        if process(self.pid).start != self.start or self.path.read_bytes() != self.original:
             raise ValueError('OpenCode service changed during ownership verification')
 
     def api(self, operation, body=None, **params):
