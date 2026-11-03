@@ -65,3 +65,13 @@ link_to() {
   echo "link     $dst -> $target"
   run ln -s "$target" "$dst"
 }
+
+# cc-safety-net, the command guard every agent hook points at (harness/ writes the hooks). One
+# npm install under ~/.local, so a Node switch does not lose it; update with
+# `npm update -g --prefix ~/.local cc-safety-net`.
+guard_install() {
+  PATH="$HOME/.local/bin:$PATH" command -v cc-safety-net >/dev/null && return 0
+  command -v npm >/dev/null || { echo "cc-safety-net: npm not found; install Node, then rerun"; return 1; }
+  echo "install  cc-safety-net into $HOME/.local"
+  run npm install -g --prefix "$HOME/.local" --no-fund --no-audit --loglevel=error cc-safety-net
+}

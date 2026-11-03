@@ -1,10 +1,10 @@
-"""OpenCode: the keys this repo owns in opencode.json (skill and secret rules) and the gate plugin."""
+"""OpenCode: the keys this repo owns in opencode.json (skill and secret rules), the gate and safety plugins."""
 from __future__ import annotations
 
 from pathlib import Path
 from typing import Any
 
-from harnesslib import ADAPTERS, MANAGED, REPO, Conflict, Context, Result, link, merge_json
+from harnesslib import ADAPTERS, MANAGED, REPO, Conflict, Context, Result, find_guard, link, merge_json
 
 SPEC = MANAGED["opencode"]
 SKILLS = REPO / "skills"
@@ -53,7 +53,13 @@ def run(ctx: Context, parts: set[str]) -> list[Result]:
     if "gate" in parts:
         results.append(link(ctx, "opencode.gate", ADAPTERS / "opencode" / "merge-gate.ts",
                             root / "plugins" / "merge-gate.ts", root))
+    if "safety" in parts:
+        guard, skipped = find_guard(ctx, "opencode.safety")
+        results += skipped
+        if guard:
+            results.append(link(ctx, "opencode.safety", guard.package / SPEC["safety"]["entry"],
+                                root / "plugins" / "cc-safety-net.js", root))
     return results
 
 
-PARTS = ("permissions", "gate")
+PARTS = ("permissions", "gate", "safety")

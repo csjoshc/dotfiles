@@ -1,6 +1,6 @@
-"""OMP: the merge-gate extension link in every profile, the Mac notify extension link, and config defaults in the default one.
+"""OMP: the merge-gate and safety extension links in every profile, the Mac notify extension link, and config defaults in the default one.
 
-Pack profiles get the gate only: their config (provider, model, effort) belongs to the pack.
+Pack profiles get the gate and safety links only: their config (provider, model, effort) belongs to the pack.
 """
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
-from harnesslib import ADAPTERS, MANAGED, REPO, Context, Result, link, pack_profiles
+from harnesslib import ADAPTERS, MANAGED, REPO, Context, Result, find_guard, link, pack_profiles
 
 DEFAULTS: dict[str, Any] = MANAGED["omp"]["defaults"]
 KEY = re.compile(r"""(["']?)([^"':#{}\[\]]+?)\1\s*:(?:\s|$)""")
@@ -21,11 +21,21 @@ KEY = re.compile(r"""(["']?)([^"':#{}\[\]]+?)\1\s*:(?:\s|$)""")
 def run(ctx: Context, parts: set[str]) -> list[Result]:
     results: list[Result] = []
     root = ctx.root("omp")
-    if "gate" in parts:
+    profiles: list[Path] = []
+    if parts & {"gate", "safety"}:
         extra, results = pack_profiles(ctx, "omp")
-        for profile_root in dict.fromkeys([root, *extra]):
+        profiles = list(dict.fromkeys([root, *extra]))
+    if "gate" in parts:
+        for profile_root in profiles:
             results.append(link(ctx, "omp.gate", ADAPTERS / "omp" / "merge-gate.ts",
                                 profile_root / "extensions" / "merge-gate.ts", profile_root))
+    if "safety" in parts:
+        guard, skipped = find_guard(ctx, "omp.safety")
+        results += skipped
+        if guard:
+            entry = guard.package / MANAGED["omp"]["safety"]["entry"]
+            results += [link(ctx, "omp.safety", entry, profile_root / "extensions" / "cc-safety-net.js", profile_root)
+                        for profile_root in profiles]
     # WSL notifies through wsl/omp/bootstrap-notify.js, wired by bootstrap-wsl.sh.
     if "notify" in parts and ctx.profile == "mac":
         results.append(link(ctx, "omp.notify", REPO / "wezterm/omp/wezterm-notify.js",
@@ -118,5 +128,5 @@ def omp(exe: str, env: dict[str, str], *args: str) -> str:
     return subprocess.run([exe, "config", *args], env=env, capture_output=True, text=True, check=True).stdout
 
 
-PARTS = ("gate", "notify", "defaults")
-PACK_PARTS = ("gate",)  # the defaults stay out of pack profiles
+PARTS = ("gate", "safety", "notify", "defaults")
+PACK_PARTS = ("gate", "safety")  # the defaults stay out of pack profiles

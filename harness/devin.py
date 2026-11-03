@@ -1,9 +1,21 @@
-"""Devin CLI: the keys this repo owns in config.json (merge gate, retired hooks)."""
+"""Devin CLI: the keys this repo owns in config.json (merge gate, safety guard, retired hooks)."""
 from __future__ import annotations
 
 from typing import Any
 
-from harnesslib import GATE, MANAGED, Context, Result, drop_retired, hook_groups, merge_json, replace_group, runs_gate
+from harnesslib import (
+    GATE,
+    MANAGED,
+    Context,
+    Result,
+    drop_retired,
+    find_guard,
+    hook_groups,
+    merge_json,
+    merge_safety,
+    replace_group,
+    runs_gate,
+)
 
 SPEC = MANAGED["devin"]
 
@@ -17,9 +29,12 @@ def merge_gate(data: dict[str, Any]) -> str | None:
 
 
 def run(ctx: Context, parts: set[str]) -> list[Result]:
+    guard, results = find_guard(ctx, "devin.safety") if "safety" in parts else (None, [])
     owned = [("devin.gate", merge_gate), ("devin.retired", drop_retired)]
+    if guard:
+        owned.append(("devin.safety", lambda d: merge_safety(d, guard, SPEC["safety"])))
     chosen = [(name, mutate) for name, mutate in owned if name.split(".")[1] in parts]
-    return merge_json(ctx, ctx.root("devin") / "config.json", chosen) if chosen else []
+    return results + (merge_json(ctx, ctx.root("devin") / "config.json", chosen) if chosen else [])
 
 
-PARTS = ("gate", "retired")
+PARTS = ("gate", "safety", "retired")

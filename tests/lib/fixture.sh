@@ -30,6 +30,16 @@ fixture_init() {
   # Any version passes the status check; config get/set go to a fake that writes config.yml.
   stub omp "[ \"\$1\" = --version ] && { echo omp/0.0.0; exit 0; }
 exec python3 '$repo/harness/tests/fake_omp.py' \"\$@\""
+  # cc-safety-net laid out as npm installs it (harness/ resolves the package from the bin link);
+  # it denies everything, which is all the status probe asks. npm is stubbed so nothing downloads.
+  local guard=$tmp/guard/lib/node_modules/cc-safety-net
+  mkdir -p "$guard/dist/bin" "$guard/dist/pi"
+  printf '{"name": "cc-safety-net"}\n' >"$guard/package.json"
+  touch "$guard/dist/index.js" "$guard/dist/pi/index.js"
+  printf '#!/bin/sh\necho %s\n' "'{\"hookSpecificOutput\":{\"permissionDecision\":\"deny\"}}'" >"$guard/dist/bin/cc-safety-net.js"
+  chmod +x "$guard/dist/bin/cc-safety-net.js"
+  ln -s "$guard/dist/bin/cc-safety-net.js" "$tmp/bin/cc-safety-net"
+  stub npm 'exit 0'
   # No installed apps: the iTerm2 and Warp checks would otherwise judge this machine.
   export BOOTSTRAP_APPS_DIR=$tmp/apps
 }

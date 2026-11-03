@@ -31,7 +31,8 @@ class HarnessCase(unittest.TestCase):
         self.env["HOME"] = str(self.home)
         # A real agent CLI on PATH counts as installed and would create its root in the throwaway home.
         path = self.env.get("PATH", "").split(os.pathsep)
-        self.env["PATH"] = os.pathsep.join(d for d in path if not any((Path(d) / a).exists() for a in AGENTS))
+        hidden = (*AGENTS, "cc-safety-net")  # a real global guard would be found instead of the test's
+        self.env["PATH"] = os.pathsep.join(d for d in path if not any((Path(d) / a).exists() for a in hidden))
 
     def install(self, agent):
         """A stand-in CLI where the agent's own installer would put it."""
@@ -527,6 +528,107 @@ class MalformedConfigTests(HarnessCase):
         self.assertNotIn("Traceback", result.stderr)
         self.assertIn("Read(~/.config/secrets/**)", self.settings().read_text())
         self.assertEqual(config.read_text(), "notify = [")
+
+
+class SafetyTests(HarnessCase):
+    """cc-safety-net: one global npm install; each agent gets a hook or a link pointing at it."""
+
+    def guard(self):
+        """Lay out a global npm install: the package, and a bin link on PATH into its dist/bin."""
+        package = self.home / ".local/lib/node_modules/cc-safety-net"
+        for entry in ("dist/index.js", "dist/pi/index.js"):
+            (package / entry).parent.mkdir(parents=True, exist_ok=True)
+            (package / entry).write_text("export default () => {};\n")
+        (package / "package.json").write_text(json.dumps({"name": "cc-safety-net"}))
+        script = package / "dist/bin/cc-safety-net.js"
+        script.parent.mkdir(parents=True)
+        script.write_text('#!/bin/sh\necho "guard $*"\n')
+        script.chmod(0o755)
+        binary = self.home / ".local/bin/cc-safety-net"
+        binary.parent.mkdir(parents=True, exist_ok=True)
+        binary.symlink_to(script)
+        return package, binary
+
+    def hook_commands(self, path, event="PreToolUse"):
+        groups = json.loads(path.read_text())["hooks"][event]
+        return [(g.get("matcher"), h["command"]) for g in groups for h in g["hooks"]]
+
+    def test_no_global_install_is_a_skip_and_the_other_parts_still_apply(self):
+        self.settings({})
+        result = self.apply("claude")
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertIn("skip     claude.safety: cc-safety-net is not installed", result.stdout)
+        self.assertIn(str(GATE), self.settings().read_text())
+
+    def test_claude_hook_sits_beside_the_gate_covers_every_tool_and_is_idempotent(self):
+        _, binary = self.guard()
+        self.settings({})
+        self.assertEqual(self.apply("claude.gate", "claude.safety").returncode, 0)
+        hooks = self.hook_commands(self.settings())
+        self.assertIn((None, shlex.quote(str(binary)) + " hook --coding-cli"), hooks)
+        self.assertTrue(any(str(GATE) in command for _, command in hooks))
+        before = self.settings().read_bytes()
+        self.assertEqual(self.apply("--check", "claude.safety").returncode, 0)
+        self.apply("claude.safety", "--stamp", "again")
+        self.assertEqual(self.settings().read_bytes(), before)
+
+    def test_a_removed_hook_is_missing_and_a_moved_binary_is_drift(self):
+        _, binary = self.guard()
+        path = self.settings({})
+        self.apply("claude.safety")
+        path.write_text("{}")
+        result = self.apply("--check", "claude.safety")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("MISSING  claude.safety", result.stdout)
+        self.settings({"hooks": {"PreToolUse": [{"hooks": [
+            {"type": "command", "command": "/old/node/bin/cc-safety-net hook --coding-cli", "timeout": 30}]}]}})
+        self.assertIn("DRIFT    claude.safety", self.apply("--check", "claude.safety").stdout)
+        self.apply("claude.safety")
+        self.assertEqual(self.hook_commands(path), [(None, shlex.quote(str(binary)) + " hook --coding-cli")])
+
+    def test_codex_and_devin_hooks_use_their_own_flags(self):
+        _, binary = self.guard()
+        (self.home / ".codex").mkdir()
+        devin = self.home / ".config/devin"
+        devin.mkdir(parents=True)
+        self.assertEqual(self.apply("codex.safety", "devin.safety").returncode, 0)
+        guard = shlex.quote(str(binary))
+        self.assertEqual(self.hook_commands(self.home / ".codex/hooks.json"), [(None, guard + " hook --codex")])
+        self.assertEqual(self.hook_commands(devin / "config.json"), [(None, guard + " hook --devin")])
+        hook = json.loads((devin / "config.json").read_text())["hooks"]["PreToolUse"][0]["hooks"][0]
+        answer = subprocess.run(["/bin/sh", "-c", hook["command"]], capture_output=True, text=True, check=False)
+        self.assertEqual(answer.stdout.strip(), "guard hook --devin")
+
+    def test_opencode_and_omp_link_the_package_entries(self):
+        package, _ = self.guard()
+        (self.home / ".config/opencode").mkdir(parents=True)
+        (self.home / ".omp/agent").mkdir(parents=True)
+        self.assertEqual(self.apply("opencode.safety", "omp.safety").returncode, 0)
+        opencode = self.home / ".config/opencode/plugins/cc-safety-net.js"
+        extension = self.home / ".omp/agent/extensions/cc-safety-net.js"
+        self.assertEqual(opencode.resolve(), (package / "dist/index.js").resolve())
+        self.assertEqual(extension.resolve(), (package / "dist/pi/index.js").resolve())
+        self.assertEqual(self.apply("--check", "opencode.safety", "omp.safety").returncode, 0)
+
+    def test_pack_profiles_get_the_guard_too(self):
+        _, binary = self.guard()
+        self.pack_profiles({"claude": ["~/.g-claude"], "omp": ["~/.g-omp"]})
+        (self.home / ".g-claude").mkdir()
+        (self.home / ".g-omp").mkdir()
+        self.assertEqual(self.apply("claude.safety", "omp.safety").returncode, 0)
+        self.assertIn((None, shlex.quote(str(binary)) + " hook --coding-cli"),
+                      self.hook_commands(self.home / ".g-claude/settings.json"))
+        self.assertTrue((self.home / ".g-omp/extensions/cc-safety-net.js").is_symlink())
+
+    def test_a_binary_outside_the_package_is_a_conflict(self):
+        binary = self.home / ".local/bin/cc-safety-net"
+        binary.parent.mkdir(parents=True)
+        binary.write_text("#!/bin/sh\n")
+        binary.chmod(0o755)
+        self.settings({})
+        result = self.apply("claude.safety")
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("conflict claude.safety", result.stdout)
 
 
 if __name__ == "__main__":
