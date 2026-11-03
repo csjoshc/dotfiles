@@ -89,8 +89,8 @@ transfer. Anything below that boundary proceeds without asking.
 Ask in [grilling](../shared/GRILLING.md) rounds before the increment starts: up
 to five numbered questions, highest impact first, each with a recommended answer
 so a plain "yes" accepts it.
-Record each answer as a row in the repo's decision record (`DESIGN.md` by
-default) and commit it with the increment that it governs.
+Record each answer in the repo's decision record (`DECISIONS.md` when it keeps
+none) and commit it with the increment that it governs.
 
 Ask mode selects for one invocation, so the next `/todo` is a normal drive.
 Gate rules, record format and pause output: [ask-mode.md](references/ask-mode.md).

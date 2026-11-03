@@ -33,18 +33,43 @@ choose, continue on the recommended answers and record that they were assumed.
 
 ## Decision record
 
-Each answered decision becomes one row in the repo's architecture record.
+Each answered decision goes into the record the repo already keeps, in this
+order of preference:
+
+| Repo state | Where the answer goes |
+| --- | --- |
+| An ADR directory (`docs/adr/`, or the path `AGENTS.md` names) | One new numbered file, one paragraph, `Status: accepted` |
+| An existing decision file (`docs/decisions.md`, `DESIGN.md`, `DECISIONS.md`) | A section or row in it, shaped like its neighbours |
+| No record | Create `DECISIONS.md` with one `## <decision> (<date>)` section per decision |
+
+Use a table row only where the file already tables its decisions:
 
 | Decision | Chosen design | Alternative considered | Reason |
 | --- | --- | --- | --- |
 
-- Path: `DESIGN.md` at the repo root, or the record the project's `AGENTS.md`
-  names, or an existing ADR directory.
-- No record yet: create `DESIGN.md` with a `## Decision record` heading and the
-  table above.
-- Write the row before implementation and commit it with the increment it
-  governs, so the reason outlives the run.
-- `.agent-local/` stays gitignored planning state; the record belongs in the repo.
+Name the file for what it holds. `ADR.md` reads as a numbered ADR directory, and
+a `DESIGN.md` containing only decisions misnames the design document a later run
+will want. Write the entry before implementation and commit it with the
+increment, so the reason outlives the run. `.agent-local/` stays gitignored
+planning state; the record belongs in the repo.
+
+### Keeping the record current
+
+The record states what governs the code now; git holds the history.
+
+- **One entry per decision.** A revision edits that entry in place, updates its
+date, and lands in the same commit as the change. A second entry for the same
+decision is a log starting.
+- **One sentence per cell.** A reason that needs a paragraph is two decisions.
+- **An entry names what it constrains.** When the code, file, or boundary it
+governs is removed, the same commit removes or rewrites the entry.
+- **A trigger, not a hope.** Adding an entry to a record already past 20 entries
+means retiring first: delete the entries that no longer constrain anything.
+If none can be retired, the gate is recording non-decisions, so narrow what it
+asks rather than growing the file.
+- **An ADR directory is history by design.** Supersede by setting the old file's
+`Status: superseded by NNNN` and writing one new file; never rewrite an accepted
+ADR's decision text.
 
 ## Pause output
 
