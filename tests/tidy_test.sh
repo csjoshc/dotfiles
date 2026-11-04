@@ -9,7 +9,9 @@ check() { if [[ $2 -eq 0 ]]; then pass=$((pass + 1)); else failures+=("$1"); fi;
 
 tmp=$(cd "$(mktemp -d)" && pwd -P) # git reports resolved paths (/private/var on macOS)
 trap 'rm -rf "$tmp"' EXIT
-printf '[user]\n\tname = t\n\temail = t@t\n[init]\n\tdefaultBranch = main\n' >"$tmp/gitconfig"
+# This repo's git/ignore, not the host's, so .agent-local/ is ignored as on installed machines.
+printf '[user]\n\tname = t\n\temail = t@t\n[init]\n\tdefaultBranch = main\n[core]\n\texcludesFile = %s\n' \
+  "$(dirname "$here")/git/ignore" >"$tmp/gitconfig"
 export GIT_CONFIG_GLOBAL=$tmp/gitconfig GIT_CONFIG_NOSYSTEM=1 GIT_TIDY_FRESH_SECS=0
 g() { git -C "$tmp/repo" "$@" >/dev/null 2>&1; }
 commit() { echo "$2" >"$1/$2"; git -C "$1" add -A && git -C "$1" commit -qm "$2"; }
@@ -113,6 +115,34 @@ out=$(cd "$tmp/wt-mine" && git -C "$tmp/repo" tidy 2>&1; :) # `:` keeps this she
 check "caller's worktree kept under git -C" "$([[ -d $tmp/wt-mine ]] && grep -q "keep $tmp/wt-mine: you are in it" <<<"$out"; echo $?)"
 out=$(cd "$tmp/repo" && "$tidy" 2>&1)
 check "caller's worktree removed by a later run from elsewhere" "$([[ ! -d $tmp/wt-mine ]]; echo $?)"
+
+# .agent-local/ state that outlives a branch keeps a merged worktree, even dry; scratch beside it
+# (logs, PR-body drafts, the notes link) and empty directories go with the worktree.
+landed() { # landed <name>: worktree wt-<name> whose branch was pushed, merged, and deleted on origin
+  g worktree add -b "$1" "$tmp/wt-$1" && commit "$tmp/wt-$1" "$1" && g -C "$tmp/wt-$1" push -u origin "$1"
+  g merge --no-ff -m "merge $1" "$1" && g push origin main && g push origin --delete "$1"
+}
+put() { mkdir -p "$(dirname "$1")" && echo state >"$1"; }
+held() { echo "keep $tmp/wt-$1: .agent-local has $2; move them to $tmp/repo/.agent-local or delete them"; }
+for name in handoff memory plan tickets scratch empty; do landed "$name"; done
+put "$tmp/wt-handoff/.agent-local/handoff/h.md"
+put "$tmp/wt-memory/.agent-local/memory.md"
+put "$tmp/wt-plan/.agent-local/plan/topic/PLAN.md"
+put "$tmp/wt-tickets/.agent-local/tickets/001-x.md"
+put "$tmp/wt-scratch/.agent-local/logs/run.log" && put "$tmp/wt-scratch/.agent-local/pr-body.md"
+put "$tmp/vault/n.md" && ln -s "$tmp/vault" "$tmp/wt-scratch/.agent-local/notes"
+mkdir -p "$tmp/wt-empty/.agent-local/handoff" "$tmp/wt-empty/.agent-local/plan" "$tmp/wt-empty/.agent-local/tickets/tdd"
+out=$(cd "$tmp/repo" && "$tidy" -n 2>&1)
+check "dry run reports the keep for durable state" "$(grep -qxF "$(held handoff handoff/)" <<<"$out" \
+  && ! grep -q "would remove worktree $tmp/wt-handoff" <<<"$out"; echo $?)"
+out=$(cd "$tmp/repo" && "$tidy" 2>&1)
+for entry in handoff/ memory.md plan/ tickets/; do
+  name=${entry%/} && name=${name%.md}
+  check "merged worktree kept for .agent-local/$entry" "$([[ -d $tmp/wt-$name ]] \
+    && grep -qxF "$(held "$name" "$entry")" <<<"$out"; echo $?)"
+done
+check "merged worktree with only scratch removed, vault kept" "$([[ ! -d $tmp/wt-scratch && -f $tmp/vault/n.md ]]; echo $?)"
+check "merged worktree with empty durable directories removed" "$([[ ! -d $tmp/wt-empty ]]; echo $?)"
 
 # origin/HEAD left pointing at a deleted branch (the old default): fall back to origin/main.
 g worktree add -b late "$tmp/wt-late" && commit "$tmp/wt-late" late && g -C "$tmp/wt-late" push -u origin late
