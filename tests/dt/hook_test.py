@@ -235,7 +235,8 @@ class HookTests(DtCase):
         self.stamp("a")
         self.write("a/one.txt", "edited\n")
         self.git("commit", "-qam", "edit")  # pre-commit stashes unstaged edits before it runs a hook
-        env = {**self.env, "PRE_COMMIT_HOME": str(self.base / "pc-home")}
+        # The wheel updater can outlive pre-commit and race cleanup of this throwaway home.
+        env = {**self.env, "PRE_COMMIT_HOME": str(self.base / "pc-home"), "VIRTUALENV_NO_PERIODIC_UPDATE": "1"}
         result = subprocess.run(["pre-commit", "run", "--hook-stage", "post-merge", "dt"], cwd=str(self.repo),
                                 env=env, stdin=subprocess.DEVNULL, text=True, capture_output=True)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
