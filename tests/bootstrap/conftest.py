@@ -102,6 +102,13 @@ class Sandbox:
         self.git(self.repo, "commit", "-qm", "override")
 
     @staticmethod
+    def points_at(link: Path) -> str | None:
+        """Where `link` points, one hop and absolute; None when it is not a link."""
+        if not link.is_symlink():
+            return None
+        return os.path.abspath(os.path.join(os.path.realpath(link.parent), os.readlink(link)))
+
+    @staticmethod
     def git(repo: Path, *args: str) -> None:
         # The caller's git config could add hooks or a template to these commits.
         subprocess.run(["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t",

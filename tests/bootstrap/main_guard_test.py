@@ -13,19 +13,9 @@ import pytest
 REPO = Path(__file__).resolve().parents[2]
 
 
-@pytest.fixture(autouse=True)
-def no_shared_git_config(monkeypatch: pytest.MonkeyPatch) -> None:
-    # Either would send `git config --global` past the test HOME, into a file other runs share.
-    # Unset for the process, so sandbox.run's bootstrap.sh does not inherit them either.
-    for name in ("GIT_CONFIG_GLOBAL", "XDG_CONFIG_HOME"):
-        monkeypatch.delenv(name, raising=False)
-
-
 def git_env(home: Path) -> dict[str, str]:
-    env = {**os.environ, "HOME": str(home), "GIT_CONFIG_NOSYSTEM": "1"}
-    for name in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"):
-        env.pop(name, None)
-    return env
+    # tests/conftest.py already strips GIT_CONFIG_GLOBAL, XDG_CONFIG_HOME and GIT_DIR from the caller.
+    return {**os.environ, "HOME": str(home), "GIT_CONFIG_NOSYSTEM": "1"}
 
 
 def git(env: dict[str, str], *args: str, cwd: Path | None = None) -> tuple[int, str]:
@@ -58,17 +48,6 @@ def warned(text: str) -> bool:
     return "WARNING [main-guard]" in text
 
 
-def link_points_to(link: Path, expected: Path) -> bool:
-    if not link.is_symlink():
-        return False
-    target = os.readlink(link)
-    if os.path.isabs(target):
-        got = os.path.abspath(target)
-    else:
-        got = os.path.abspath(os.path.join(os.path.realpath(link.parent), target))
-    return got == os.path.abspath(expected)
-
-
 @pytest.fixture
 def guard(tmp_path: Path):
     home = tmp_path / "home"
@@ -81,7 +60,7 @@ def guard(tmp_path: Path):
 
 
 def test_the_primary_checkout_warns_only_when_it_leaves_home(guard):
-    # red-first: exempt characterization of tests/main_guard_test.sh
+    # red-first: exempt characterization of the shell suite this file replaced
     _home, env, tmp = guard
     repo = tmp / "primary"
     new_repo(env, repo, "main")
@@ -107,7 +86,7 @@ def test_the_primary_checkout_warns_only_when_it_leaves_home(guard):
 
 
 def test_master_counts_as_home_when_there_is_no_main(guard):
-    # red-first: exempt characterization of tests/main_guard_test.sh
+    # red-first: exempt characterization of the shell suite this file replaced
     _home, env, tmp = guard
     repo = tmp / "master"
     new_repo(env, repo, "master")
@@ -116,7 +95,7 @@ def test_master_counts_as_home_when_there_is_no_main(guard):
 
 
 def test_a_repo_with_neither_main_nor_master_is_silent(guard):
-    # red-first: exempt characterization of tests/main_guard_test.sh
+    # red-first: exempt characterization of the shell suite this file replaced
     _home, env, tmp = guard
     repo = tmp / "trunk"
     new_repo(env, repo, "trunk")
@@ -125,7 +104,7 @@ def test_a_repo_with_neither_main_nor_master_is_silent(guard):
 
 
 def test_a_missing_guard_lets_the_checkout_through(guard):
-    # red-first: exempt characterization of tests/main_guard_test.sh
+    # red-first: exempt characterization of the shell suite this file replaced
     home, env, tmp = guard
     (home / ".config/git/warn-leave-main").unlink()
     repo = tmp / "noguard"
@@ -136,7 +115,7 @@ def test_a_missing_guard_lets_the_checkout_through(guard):
 
 
 def test_pack_refs_and_gc_pass_but_deleting_main_is_blocked(guard):
-    # red-first: exempt characterization of tests/main_guard_test.sh
+    # red-first: exempt characterization of the shell suite this file replaced
     _home, env, tmp = guard
     packed = tmp / "refguard"
     new_repo(env, packed, "main")
@@ -235,11 +214,12 @@ def test_a_worktree_commit_reports_the_primary_checkout_off_main(leases):
 
 @pytest.mark.skipif(sys.platform != "darwin", reason="bootstrap.sh is macOS only")
 def test_bootstrap_links_the_guards_and_a_new_repo_warns(sandbox):
-    # red-first: exempt characterization of tests/main_guard_test.sh
+    # red-first: exempt characterization of the shell suite this file replaced
     sandbox.stub("gh", "exit 0")
     home = sandbox.home("fresh")
     # The guard links are phase 1; phase 4's skill links are sync.py's own suite.
-    sandbox.run(home, "--no-sync")
+    install = sandbox.result(home, "--no-sync")
+    assert install.returncode == 0, install.stdout
     pairs = {
         "protect-branches": "guard/protect-branches.sh",
         "protect-refs": "guard/protect-refs.sh",
@@ -248,7 +228,7 @@ def test_bootstrap_links_the_guards_and_a_new_repo_warns(sandbox):
         "template": "template",
     }
     for name, rel in pairs.items():
-        assert link_points_to(home / ".config/git" / name, sandbox.repo / "git" / rel), name
+        assert sandbox.points_at(home / ".config/git" / name) == str(sandbox.repo / "git" / rel), name
     # No rerun here: fix_links_test's rerun fails on any link or backup line, these included.
     env = git_env(home)
     configure(env, home / ".config/git/template")

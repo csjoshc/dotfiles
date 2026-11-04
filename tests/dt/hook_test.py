@@ -8,7 +8,10 @@ import re
 import shutil
 import subprocess
 
-from dtcase import HOOK_CMD, ROOT, DtCase, appliable, component, sh
+from dtcase import ROOT, DtCase, appliable, component, sh
+
+# What the git hook runs: python itself failing (missing file) must still end as one line, exit 0.
+HOOK_CMD = 'python3 -B "$1" --hook || echo "dt: hook failed, run dt"; exit 0'
 
 
 class HookTests(DtCase):

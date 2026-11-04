@@ -7,7 +7,7 @@ import os
 
 
 def test_a_vault_can_be_registered_updated_captured_and_removed(sandbox):
-    # red-first: exempt characterization of tests/vaults_test.sh
+    # red-first: exempt characterization of the shell suite this file replaced
     home = sandbox.root / "home"
     home.mkdir()
     vault = sandbox.root / "notes"

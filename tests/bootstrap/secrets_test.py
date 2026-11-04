@@ -57,7 +57,7 @@ def names(path: Path) -> list[str]:
 
 
 def test_a_dry_run_creates_nothing_while_no_name_is_declared(sandbox):
-    # red-first: exempt characterization of tests/secrets_test.sh
+    # red-first: exempt characterization of the shell suite this file replaced
     home = sandbox.home("home")
     result = sandbox.result(home, "--secrets", "--dry-run")
     out = result.stdout
@@ -70,7 +70,7 @@ def test_a_dry_run_creates_nothing_while_no_name_is_declared(sandbox):
 
 
 def test_overlays_create_private_files_that_do_not_cross(sandbox):
-    # red-first: exempt characterization of tests/secrets_test.sh
+    # red-first: exempt characterization of the shell suite this file replaced
     home = sandbox.home("home")
     first = sandbox.run(home, "--secrets")
     assert mode(sec(home)) == "700", first
@@ -95,7 +95,7 @@ def test_overlays_create_private_files_that_do_not_cross(sandbox):
 
 
 def test_existing_values_are_kept_and_a_second_run_changes_nothing(sandbox):
-    # red-first: exempt characterization of tests/secrets_test.sh
+    # red-first: exempt characterization of the shell suite this file replaced
     home = sandbox.home("home")
     work_overlay(home)
     personal_overlay(home)
@@ -137,7 +137,7 @@ def test_existing_values_are_kept_and_a_second_run_changes_nothing(sandbox):
 
 
 def test_status_hints_follow_what_is_declared_and_never_print_a_value(sandbox):
-    # red-first: exempt characterization of tests/secrets_test.sh
+    # red-first: exempt characterization of the shell suite this file replaced
     home = sandbox.home("home")
     work_overlay(home)
     out = sandbox.run(home, "--status")
@@ -171,7 +171,7 @@ def test_status_hints_follow_what_is_declared_and_never_print_a_value(sandbox):
 
 @pytest.mark.pure
 def test_the_base_templates_declare_no_names_and_hold_only_comments_or_empty_assignments():
-    # red-first: exempt characterization of tests/secrets_test.sh
+    # red-first: exempt characterization of the shell suite this file replaced
     paths = (REPO / "secrets/work.env.example", REPO / "secrets/personal.env.example")
     assert [names(path) for path in paths] == [[], []]
     bad = [
@@ -190,7 +190,7 @@ def test_the_base_templates_declare_no_names_and_hold_only_comments_or_empty_ass
 
 
 def test_the_repo_has_no_secret_shaped_strings():
-    # red-first: exempt characterization of tests/secrets_test.sh
+    # red-first: exempt characterization of the shell suite this file replaced
     listed = subprocess.run(
         ["git", "-C", str(REPO), "ls-files", "-co", "--exclude-standard"],
         capture_output=True, text=True, timeout=30, check=True,
@@ -214,13 +214,13 @@ DELIMITERS = {"line-start": "", "quote": '"', "equals": "=", "colon": ":"}
       for prefix in ("ghp_", "sk-") for name, before in DELIMITERS.items()),
 ])
 def test_the_shape_pattern_flags_a_key_only_where_a_token_starts(sample: str, flagged: bool):
-    # red-first: exempt characterization of tests/secrets_test.sh
+    # red-first: exempt characterization of the shell suite this file replaced
     found = subprocess.run(["grep", "-qE", SHAPES], input=f"{sample}\n", text=True, timeout=30)
     assert found.returncode == (0 if flagged else 1)
 
 
 def test_a_private_overlay_adds_names_and_a_derived_value_is_not_empty(sandbox):
-    # red-first: exempt characterization of tests/secrets_test.sh
+    # red-first: exempt characterization of the shell suite this file replaced
     home = sandbox.home("home")
     overlay = sec(home) / "templates.d"
     overlay.mkdir(parents=True)
@@ -251,7 +251,7 @@ def test_a_private_overlay_adds_names_and_a_derived_value_is_not_empty(sandbox):
 
 
 def test_a_pack_added_later_appends_its_name_and_keeps_the_value(sandbox):
-    # red-first: exempt characterization of tests/secrets_test.sh
+    # red-first: exempt characterization of the shell suite this file replaced
     home = sandbox.home("home")
     work_overlay(home)
     sandbox.run(home, "--secrets")
@@ -270,7 +270,7 @@ def test_a_pack_added_later_appends_its_name_and_keeps_the_value(sandbox):
 
 
 def test_the_same_name_in_two_overlays_is_written_once(sandbox):
-    # red-first: exempt characterization of tests/secrets_test.sh
+    # red-first: exempt characterization of the shell suite this file replaced
     home = sandbox.home("home")
     overlay = sec(home) / "templates.d"
     overlay.mkdir(parents=True)

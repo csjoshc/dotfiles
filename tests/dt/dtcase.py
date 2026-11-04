@@ -11,10 +11,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 DT = ROOT / "tools/dt.py"
-CORE = ROOT / "tools/dt_core.py"
 THIS_PLATFORM = {"darwin": "mac", "linux": "linux"}.get(sys.platform, sys.platform)
-# What the git hook runs: python itself failing (missing file) must still end as one line, exit 0.
-HOOK_CMD = 'python3 -B "$1" --hook || echo "dt: hook failed, run dt"; exit 0'
 
 
 def component(cid, owns=None, **extra):
@@ -128,9 +125,6 @@ class DtCase(unittest.TestCase):
         result = self.dt("--json")
         self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
         self.assertIn(needle, result.stderr)
-
-
-    # ---- dt up (T-3) ----
 
     def up(self, *args, **env):
         return self.dt("up", *args, DT_NOW=NOW, **env)
