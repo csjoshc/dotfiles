@@ -167,6 +167,10 @@ def test_treehouse_seeds_notes_as_a_file_and_return_keeps_unseeded_files(world: 
     (slot / ".agent-local/handoff/h.md").write_text("written in the slot\n")
     world.run(TREEHOUSE, "--root", world.pool, "return", slot, cwd=world.primary)
     world.show("after return:", slot)
+    # prune without --yes is a dry run. It prints a slot it skips as dirty too, so check the bucket.
+    pruned = world.run(TREEHOUSE, "--root", world.pool, "prune", cwd=world.primary)
+    assert "would prune 1 stale worktree" in pruned.stdout and "Skipped" not in pruned.stdout \
+        and str(slot) in pruned.stdout, f"{world.state(slot)}\n{pruned.stdout}"
     again = world.lease()
     world.show("after next get:", again)
     assert again == slot, world.state(again)

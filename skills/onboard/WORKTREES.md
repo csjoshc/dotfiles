@@ -113,7 +113,8 @@ git worktree prune                       # if directory was deleted out-of-band
 ## Local state and build output
 
 A worktree checks out tracked files only; everything ignored is per checkout, and each worktree tool treats it differently.
-`tests/bootstrap/worktree_state_test.py` pins the tool behavior below against real git, treehouse, uv, node and pytest; rerun it after upgrading one of them.
+`tests/bootstrap/worktree_state_test.py` pins the git, treehouse, uv, node and pytest behavior below; rerun it after upgrading one of them.
+Lines marked observed come from one-off runs on 2026-11-03.
 
 | State | Examples | Home |
 |---|---|---|
@@ -126,20 +127,21 @@ A worktree checks out tracked files only; everything ignored is per checkout, an
 
 - Run `/spec`, `/todo`, `ticket-review` and memory saves from the primary checkout.
   A worktree session that writes a handoff or ticket moves it to the primary before cleanup; `git tidy` keeps the worktree until then and names the files.
+  It also keeps a worktree whose `.agent-local/notes` is a real directory: merge that copy into the vault.
 - `git worktree remove` (without `--force`) and `git clean -xdf` delete ignored files, so nothing under a worktree's `.agent-local/` survives them.
   Both remove the notes link and leave the vault.
 - Do not list `.agent-local/` entries in `.worktreeinclude`.
-  treehouse seeds a symlink as a text file holding its target; Claude Code skips the symlink and copies `memory.md` into a copy that drifts from the primary's.
-- `treehouse return` removes only the files it seeded: other ignored files stay in the slot for the next lease, and `treehouse prune` does not count them as dirty.
+  treehouse seeds a symlink as a text file holding its target; Claude Code skips the symlink and copies `memory.md` into a copy that drifts from the primary's (observed with Claude Code 2.1.318).
+- `treehouse return` removes only the files it seeded: other ignored files stay in the slot for the next lease, and `treehouse prune` lists such a slot as stale, not dirty, so `--yes` would take it.
 - Never run `rm -rf .agent-local/notes/` with the trailing slash: on macOS it deletes the vault folder itself and leaves the link dangling (observed 2026-11-03).
 
 ### Build output
 
 - Each worktree builds its own: `uv run` creates `.venv` in the worktree it runs in, from uv's shared cache.
 - Node resolves `node_modules` up through parent folders.
-  A worktree under the repo (`.worktrees/`, `.claude/worktrees/`) with no install of its own silently uses the primary's packages, so its tests run against main's lockfile.
+  A worktree under the repo (`.worktrees/`, `.claude/worktrees/`) with no install of its own silently uses the primary's installed packages.
   Install in the worktree, or use an out-of-repo worktree (treehouse), where a missing install fails with `MODULE_NOT_FOUND`.
-- An activated venv from the primary wins over the worktree for bare `python`, and an editable install there imports the primary's source; use `uv run` from the worktree.
+- With the primary's venv activated, `pytest` and other entry points run from it, and a src-layout editable install imports the primary's source (observed); use `uv run` from the worktree.
 - pytest started in the primary collects no tests inside nested worktrees, because its default `norecursedirs` skips dot-directories.
   Other tools that glob from the primary may not; check before adding one.
 
