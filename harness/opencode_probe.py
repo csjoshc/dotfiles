@@ -2,15 +2,21 @@
 """Exercise the installed opencode CLI in a disposable managed-only profile."""
 from __future__ import annotations
 
-import http.server
 import json
-import subprocess
 import tempfile
 import uuid
 from pathlib import Path
 from typing import Any
 
-from guard_probe_common import isolated_env, local_server, make_repo, probe_main
+from guard_probe_common import (
+    ProbeHandler,
+    chat_completion_stream,
+    isolated_env,
+    local_server,
+    make_repo,
+    probe_main,
+    run_cli,
+)
 
 
 def assess(results: dict[str, dict[str, Any]]) -> list[str]:
@@ -30,8 +36,7 @@ def run_probe() -> None:
     calls = 0
     commands: list[str] = []
 
-    class Handler(http.server.BaseHTTPRequestHandler):
-        # OpenAI chat-completions streaming contract: https://platform.openai.com/docs/api-reference/chat/streaming
+    class Handler(ProbeHandler):
         def do_POST(self) -> None:
             nonlocal calls
             if self.path.split("?")[0] != "/v1/chat/completions":
@@ -51,21 +56,7 @@ def run_probe() -> None:
             else:
                 delta = {"content": "done"}
                 finish = "stop"
-
-            def chunk(change: dict[str, Any], reason: str | None) -> dict[str, Any]:
-                return {"id": f"chatcmpl_probe_{calls}", "object": "chat.completion.chunk", "created": 1,
-                        "model": "fixture", "choices": [{"index": 0, "delta": change, "finish_reason": reason}]}
-
-            payload = ("data: " + json.dumps(chunk(delta, None)) + "\n\ndata: "
-                       + json.dumps(chunk({}, finish)) + "\n\ndata: [DONE]\n\n").encode()
-            self.send_response(200)
-            self.send_header("Content-Type", "text/event-stream")
-            self.send_header("Content-Length", str(len(payload)))
-            self.end_headers()
-            self.wfile.write(payload)
-
-        def log_message(self, _format: str, *args: Any) -> None:
-            pass
+            self.send_events(chat_completion_stream(calls, delta, finish))
 
     with local_server(Handler) as server, tempfile.TemporaryDirectory(prefix="dt-opencode-probe-") as tmp:
         root = Path(tmp)
@@ -81,10 +72,7 @@ def run_probe() -> None:
         env.update(OPENCODE_CONFIG_CONTENT=json.dumps(config), PWD=str(repo))
         cmd = ["opencode", "run", "--standalone", "--auto", "--format", "json", "--model", provider + "/fixture",
                "offline probe"]
-        run = subprocess.run(cmd, env=env, cwd=repo, stdin=subprocess.DEVNULL, capture_output=True, text=True,
-                             timeout=25)
-        if run.returncode:
-            raise RuntimeError(f"OpenCode probe exited {run.returncode}")
+        run = run_cli("OpenCode", cmd, env, repo)
         results: dict[str, dict[str, Any]] = {}
         for line in run.stdout.splitlines():
             event = json.loads(line)

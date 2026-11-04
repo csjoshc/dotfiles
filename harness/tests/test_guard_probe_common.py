@@ -8,10 +8,17 @@ from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from guard_probe_common import make_repo, safe_git_env
+from guard_probe_common import make_repo, run_cli, safe_git_env
 
 
 class TestGuardProbeCommon(unittest.TestCase):
+    def test_a_failing_cli_reports_its_own_error(self):
+        cmd = [sys.executable, '-c',
+               'import sys; sys.stderr.write("\\nError: unknown flag: --x\\nRun --help\\n"); sys.exit(2)']
+        with tempfile.TemporaryDirectory() as tmp, self.assertRaises(RuntimeError) as caught:
+            run_cli('OMP', cmd, dict(os.environ), Path(tmp))
+        self.assertEqual(str(caught.exception), 'OMP probe exited 2: Error: unknown flag: --x')
+
     def test_destructive_probes_always_target_the_disposable_repo(self):
         with tempfile.TemporaryDirectory(prefix='probe repo ') as tmp:
             commands = make_repo(Path(tmp))

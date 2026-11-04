@@ -2,14 +2,12 @@
 """Exercise the installed claude CLI in a disposable managed-only profile."""
 from __future__ import annotations
 
-import http.server
 import json
-import subprocess
 import tempfile
 from pathlib import Path
 from typing import Any
 
-from guard_probe_common import isolated_env, local_server, make_repo, probe_main
+from guard_probe_common import ProbeHandler, isolated_env, local_server, make_repo, probe_main, run_cli
 
 
 def assess(results: dict[str, dict[str, Any]]) -> list[str]:
@@ -31,7 +29,7 @@ def run_probe() -> None:
     calls = 0
     commands: list[str] = []
 
-    class Handler(http.server.BaseHTTPRequestHandler):
+    class Handler(ProbeHandler):
         # Anthropic Messages streaming contract: https://platform.claude.com/docs/en/build-with-claude/streaming
         def do_POST(self) -> None:
             nonlocal calls
@@ -66,15 +64,8 @@ def run_probe() -> None:
                  "usage": {"output_tokens": 1}},
                 {"type": "message_stop"},
             ]
-            payload = "".join("event: " + e["type"] + "\ndata: " + json.dumps(e) + "\n\n" for e in events).encode()
-            self.send_response(200)
-            self.send_header("Content-Type", "text/event-stream")
-            self.send_header("Content-Length", str(len(payload)))
-            self.end_headers()
-            self.wfile.write(payload)
-
-        def log_message(self, _format: str, *args: Any) -> None:
-            pass
+            self.send_events("".join("event: " + e["type"] + "\ndata: " + json.dumps(e) + "\n\n"
+                                     for e in events).encode())
 
     with local_server(Handler) as server, tempfile.TemporaryDirectory(prefix="dt-claude-probe-") as tmp:
         root = Path(tmp)
@@ -91,10 +82,7 @@ def run_probe() -> None:
         cmd = ["claude", "-p", "--no-session-persistence", "--strict-mcp-config", "--setting-sources", "user",
                "--settings", json.dumps({"env": isolated}), "--tools", "Bash", "--allowedTools", "Bash",
                "--model", "claude-sonnet-4-6", "--output-format", "stream-json", "--verbose", "offline probe"]
-        run = subprocess.run(cmd, env=env, cwd=repo, stdin=subprocess.DEVNULL, capture_output=True, text=True,
-                             timeout=25)
-        if run.returncode:
-            raise RuntimeError(f"Claude probe exited {run.returncode}")
+        run_cli("Claude", cmd, env, repo)
         failures = assess(results)
         if failures:
             raise RuntimeError("; ".join(failures))

@@ -2,7 +2,6 @@
 """Exercise the installed codex CLI in a disposable managed-only profile."""
 from __future__ import annotations
 
-import http.server
 import json
 import subprocess
 import tempfile
@@ -10,7 +9,7 @@ import threading
 from pathlib import Path
 from typing import Any
 
-from guard_probe_common import ROOT, isolated_env, local_server, make_repo, probe_main
+from guard_probe_common import ROOT, ProbeHandler, isolated_env, local_server, make_repo, probe_main, run_cli
 from harnesslib import command
 
 
@@ -96,7 +95,7 @@ def run_probe() -> None:
     calls = 0
     commands: list[str] = []
 
-    class Handler(http.server.BaseHTTPRequestHandler):
+    class Handler(ProbeHandler):
         def do_GET(self) -> None:
             self.send_response(404)
             self.end_headers()
@@ -122,16 +121,8 @@ def run_probe() -> None:
                       {"type": "response.output_item.added", "output_index": 0, "item": item},
                       {"type": "response.output_item.done", "output_index": 0, "item": item},
                       {"type": "response.completed", "response": base}]
-            payload = "".join("event: " + e["type"] + "\ndata: " + json.dumps(dict(e, sequence_number=i))
-                              + "\n\n" for i, e in enumerate(events)).encode()
-            self.send_response(200)
-            self.send_header("Content-Type", "text/event-stream")
-            self.send_header("Content-Length", str(len(payload)))
-            self.end_headers()
-            self.wfile.write(payload)
-
-        def log_message(self, _format: str, *args: Any) -> None:
-            pass
+            self.send_events("".join("event: " + e["type"] + "\ndata: " + json.dumps(dict(e, sequence_number=i))
+                                     + "\n\n" for i, e in enumerate(events)).encode())
 
     with local_server(Handler) as server, tempfile.TemporaryDirectory(prefix="dt-codex-probe-") as tmp:
         root = Path(tmp)
@@ -146,10 +137,7 @@ def run_probe() -> None:
                "-c", 'model_providers.dt-probe.wire_api="responses"', "-c",
                "model_providers.dt-probe.requires_openai_auth=false", "exec", "--ephemeral", "--json",
                "-s", "workspace-write", "-C", str(repo), "Run the supplied local hook probe."]
-        run = subprocess.run(cmd, cwd=repo, env={**env, "PWD": str(repo)}, stdin=subprocess.DEVNULL,
-                             capture_output=True, text=True, timeout=25)
-        if run.returncode:
-            raise RuntimeError(f"Codex probe exited {run.returncode}")
+        run_cli("Codex", cmd, {**env, "PWD": str(repo)}, repo)
         failures = assess([outputs.get(f"call_{i}", "") for i in range(3)])
         if failures:
             raise RuntimeError("; ".join(failures))

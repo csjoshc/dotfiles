@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import http.server
+import json
 import os
 import shlex
 import shutil
@@ -11,10 +12,45 @@ import threading
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
+from typing import Any
 
 from harnesslib import Context, Guard
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+class ProbeHandler(http.server.BaseHTTPRequestHandler):
+    """Scripted model endpoint: answers with one event stream and keeps request logs off stderr."""
+
+    def send_events(self, payload: bytes) -> None:
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Content-Length", str(len(payload)))
+        self.end_headers()
+        self.wfile.write(payload)
+
+    def log_message(self, _format: str, *args: Any) -> None:
+        pass
+
+
+# OpenAI chat-completions streaming contract: https://platform.openai.com/docs/api-reference/chat/streaming
+def chat_completion_stream(call: int, delta: dict[str, Any], finish: str) -> bytes:
+    def chunk(change: dict[str, Any], reason: str | None) -> dict[str, Any]:
+        return {"id": f"chatcmpl_probe_{call}", "object": "chat.completion.chunk", "created": 1,
+                "model": "fixture", "choices": [{"index": 0, "delta": change, "finish_reason": reason}]}
+
+    return ("data: " + json.dumps(chunk(delta, None)) + "\n\ndata: "
+            + json.dumps(chunk({}, finish)) + "\n\ndata: [DONE]\n\n").encode()
+
+
+def run_cli(label: str, cmd: list[str], env: dict[str, str], cwd: Path) -> subprocess.CompletedProcess[str]:
+    run = subprocess.run(cmd, env=env, cwd=cwd, stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                         timeout=25)
+    if run.returncode:
+        # An older CLI rejects a probe flag on stderr; without it the report says only "exited 2".
+        reason = next((line.strip() for line in run.stderr.splitlines() if line.strip()), "")
+        raise RuntimeError(f"{label} probe exited {run.returncode}" + (f": {reason[:200]}" if reason else ""))
+    return run
 
 
 @contextmanager
