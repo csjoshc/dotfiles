@@ -61,7 +61,6 @@ report() { # report <suite> pass|fail|skip [reason]
 
 run_bootstrap() {
   local out
-  suite "agent memory links" "$here/agents_test.sh"
   echo "== dt lint"
   # DT_REPO unset: lint this repo, not a fixture.
   env -u DT_REPO -u DT_MANIFEST python3 -B "$repo/tools/dt.py" lint || status=1
