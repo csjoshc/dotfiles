@@ -64,15 +64,20 @@ run_bootstrap() {
     report bootstrap skip "missing: uv (Brewfile)"
     return
   fi
+  echo "== dt lint"
+  # DT_REPO unset: lint this repo, not a fixture.
+  env -u DT_REPO -u DT_MANIFEST python3 -B "$repo/tools/dt.py" lint || status=1
+
   echo "== Python tests (pytest, pyproject testpaths)"
-  # run_wezterm runs the bindings check: it reads the installed WezTerm app.
-  if out=$(cd "$repo" && uv run -q -- python -B -m pytest -q -n auto --ignore=tests/terminal_bindings_test.py 2>&1)
+  # pyproject.toml's testpaths finds every file, so a new one needs no edit here. A file another
+  # suite runs by name is ignored, one per line, or it runs twice.
+  local ignore=(
+    --ignore=tests/terminal_bindings_test.py # wezterm suite
+  )
+  if out=$(cd "$repo" && uv run -q -- python -B -m pytest -q -n auto "${ignore[@]}" 2>&1)
   then echo "$out" | tail -1
   else status=1; echo "$out" | tail -25
   fi
-  echo "== dt manifest lint"
-  # DT_REPO unset: lint this repo, not a fixture.
-  env -u DT_REPO -u DT_MANIFEST python3 -B "$repo/tools/dt.py" lint || status=1
   suite "git tidy" "$here/tidy_test.sh"
   suite "main guard" "$here/main_guard_test.sh"
   suite "commit-msg guard" "$here/commit_msg_guard_test.sh"

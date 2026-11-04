@@ -94,9 +94,7 @@ It MAY:
 - Run `git log <SHA>..HEAD` for the commit history (if any)
 - Run `docker ps`, `docker logs <container>`, `docker images`
 - Run `cat`, `ls`, `wc -l`, `file` against artifact paths
-- Re-run the ticket's `Verify commands` section independently (this
-  is the strongest form of verification — if the original
-  invocation passed, it should pass again now)
+- Re-run a ticket's `Verify commands` when step 2's reuse rule calls for it
 
 ---
 
@@ -148,7 +146,7 @@ For each AC in the ticket's `## Acceptance Criteria` and
    - Binary exists (`command -v <bin>`)
    - File paths referenced are present (`[ -f <path> ]`)
    - Env-vars the command depends on are set
-3. Re-run the command and assess its result against the shared contract's Evidence obligation, not only its exit code.
+3. Take its result from the builder's log, or re-run it (rule below); assess it against the shared contract's Evidence obligation, not only its exit code.
 4. Record one of:
    - **PASS** — command ran, assertion held
    - **PASS-via-skip** — command was correctly skipped per the
@@ -158,8 +156,8 @@ For each AC in the ticket's `## Acceptance Criteria` and
    - **NO-EVIDENCE** — command can't run because the artifact
      doesn't exist OR the env is wrong → **EVIDENCE-INSUFFICIENT**
 
-For a long-running check, read the builder's log and exit code per
-[LONG_RUNNING_CHECKS.md](LONG_RUNNING_CHECKS.md) before any re-run.
+A builder's log is the evidence for an AC's command when it records that command, its `state=` matches `longrun.sh state` run in the source worktree (not a snapshot), and its `.exit` is 0; read it per [LONG_RUNNING_CHECKS.md](LONG_RUNNING_CHECKS.md).
+Re-run only when that log is missing or stale, or the AC needs a fresh run against real inputs.
 
 For test ACs, verify the test was actually executed (not just
 collected):
@@ -324,7 +322,7 @@ direction.
 | Out-of-scope file modifications | Step 1 — git diff vs declared Files: |
 | Wrapper-target sidestep | Step 5 — re-run the literal wrapper |
 | Phantom artifacts (claimed but missing) | Step 3 — ls + size check |
-| "Tests pass" via `--collect-only` | Step 2 — re-run, look for numeric exit summary |
+| "Tests pass" via `--collect-only` | Step 2 - read the log, look for numeric exit summary |
 | Stage flipped prematurely | Step 6 — only earned flips survive |
 | Cumulative drift across multiple tickets | Trigger on ≥3-ticket window |
 | Checkbox-as-proof / narrative trust | EO&D re-read from disk ignores status badges |
