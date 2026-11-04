@@ -76,7 +76,7 @@ def test_a_fresh_home_gets_a_real_file_that_includes_the_tracked_config(sandbox)
     h = sandbox.home("fresh")
     out = sandbox.run(h)
     assert (h / ".gitconfig").is_file() and not (h / ".gitconfig").is_symlink()
-    assert git_config(h, "--get-all", "include.path").splitlines()[:1] == [str(TRACKED)]
+    assert git_config(h, "--get-all", "include.path").splitlines()[:1] == [str(sandbox.repo / "git/gitconfig")]
     assert {key: git_config(h, "--get", key) for key in SHARED_DEFAULTS} == SHARED_DEFAULTS
     helpers = git_config(h, "--get-all", "credential.https://github.com.helper").splitlines()
     assert helpers[-1:] == [f"!{sandbox.bin}/gh auth git-credential"], "the gh helper is an absolute path"
@@ -88,11 +88,12 @@ def test_a_fresh_home_gets_a_real_file_that_includes_the_tracked_config(sandbox)
 
 def test_global_writes_land_in_the_home_file_and_survive_a_rerun(sandbox):
     h = sandbox.home("edits")
-    before = TRACKED.read_text()
+    tracked = sandbox.repo / "git/gitconfig"
+    before = tracked.read_text()
     sandbox.run(h)
     assert git(h, "config", "--global", "user.email", "leak@example.test").returncode == 0
     assert "leak@example.test" in (h / ".gitconfig").read_text()
-    assert TRACKED.read_text() == before, "a tool writing global config must not touch the repo"
+    assert tracked.read_text() == before, "a tool writing global config must not touch the repo"
     (h / ".gitconfig.local").write_text("[core]\n\tpager = less\n")
     out = sandbox.run(h)
     assert has_line(rf"^ok .*{re.escape(str(h))}/\.gitconfig", out), out
@@ -123,11 +124,12 @@ def test_a_link_into_another_checkout_is_never_written_through(sandbox):
     old.parent.mkdir(parents=True)
     shutil.copy(TRACKED, old)
     (h / ".gitconfig").symlink_to(old)
-    before = TRACKED.read_text()
+    tracked = sandbox.repo / "git/gitconfig"
+    before = tracked.read_text()
     out = sandbox.run(h)
     assert has_line(r"^SKIP .*gitconfig", out), out
     assert (h / ".gitconfig").is_symlink() and (h / ".gitconfig").samefile(old)
-    assert TRACKED.read_text() == before
+    assert tracked.read_text() == before
 
 
 def test_a_link_to_anywhere_else_is_never_written_through(sandbox):
@@ -151,7 +153,7 @@ def test_git_hooks_install_only_with_the_flag_and_only_in_repos_with_a_config(sa
     sandbox.run(h, "--dry-run", "--git-hooks", env=env)
     assert log.read_text() == "", "a dry run installs nothing"
     sandbox.run(h, "--git-hooks", env=env)
-    assert log.read_text().splitlines() == [str(REPO)]
+    assert log.read_text().splitlines() == [str(sandbox.repo)]
 
 
 def test_the_global_ignore_keeps_planning_dirs_out_of_every_repo(sandbox):
@@ -160,7 +162,7 @@ def test_the_global_ignore_keeps_planning_dirs_out_of_every_repo(sandbox):
     ignore.parent.mkdir(parents=True)
     ignore.write_text("old\n")
     sandbox.run(h)
-    assert ignore.samefile(REPO / "git/ignore")
+    assert ignore.samefile(sandbox.repo / "git/ignore")
     assert list(ignore.parent.glob("ignore.pre-bootstrap.*")), "the old ignore file is backed up"
     proj = h / "proj"
     git(h, "init", "-q", str(proj))

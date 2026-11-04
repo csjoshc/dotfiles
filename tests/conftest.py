@@ -14,15 +14,17 @@ import pytest
 REPO = Path(__file__).resolve().parents[1]
 # A real run takes seconds; this only keeps a hung bootstrap from stalling the suite.
 TIMEOUT = 300
+# sync.py clones the pinned upstream skills into <repo>/skills/.vendor. A copy that lists none keeps
+# every run offline and out of the checkout, where parallel workers raced on the clone's rename.
+NO_SKILL_SOURCES = {"skills/sync/skill-sources.json": "[]\n"}
 
 
 class Sandbox:
-    """A temp dir whose bin/ shadows each external command bootstrap.sh runs, plus homes to run it in."""
+    """A temp dir whose bin/ shadows each external command bootstrap.sh runs, a committed copy of this
+    checkout whose bootstrap.sh runs, and homes to run it in."""
 
     def __init__(self, root: Path) -> None:
         self.root = root
-        # The checkout whose bootstrap.sh runs; copy_repo() swaps in a committed copy.
-        self.repo = REPO
         self.bin = root / "bin"
         self.apps = root / "apps"
         self.bin.mkdir()
@@ -49,6 +51,7 @@ class Sandbox:
         cli.chmod(0o755)
         (self.bin / "cc-safety-net").symlink_to(cli)
         self.stub("npm", "exit 0")
+        self.repo = self._copy_repo()
 
     def stub(self, name: str, body: str) -> None:
         """Puts a /bin/sh script called `name` first on bootstrap.sh's PATH."""
@@ -63,9 +66,9 @@ class Sandbox:
         (home / "AGENTS.md").touch()
         return home
 
-    def copy_repo(self) -> Path:
-        """Runs bootstrap.sh from a committed copy of this checkout, so a clean-tree check does not
-        depend on your working tree and a stray write lands in the copy.
+    def _copy_repo(self) -> Path:
+        """A committed copy of this checkout, so a clean-tree check does not depend on your working
+        tree and a stray write lands in the copy.
 
         The copy holds what `git add -A` would commit: tracked and untracked files, not ignored ones.
         """
@@ -79,15 +82,30 @@ class Sandbox:
                 continue
             (copy / rel).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(src, copy / rel, follow_symlinks=False)
-        # Skill links are sync.py's own suite; a fresh --no-sync home has none, so the audit is a stub.
-        (copy / "skills/sync/sync.py").write_text("import sys\nsys.exit(0)\n")
-        git = ["git", "-C", str(copy), "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"]
-        # The caller's git config could add hooks or a template to this commit.
-        isolated = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
-        for args in (["init", "-q"], ["add", "-A"], ["commit", "-qm", "copy"]):
-            subprocess.run([*git, *args], env=isolated, timeout=60, check=True)
-        self.repo = copy
+        for rel, text in NO_SKILL_SOURCES.items():
+            (copy / rel).write_text(text)
+        self.git(copy, "init", "-q")
+        self.git(copy, "add", "-A")
+        self.git(copy, "commit", "-qm", "copy")
         return copy
+
+    def commit(self, files: dict[str, str]) -> None:
+        """Rewrites repo-relative `files` in the copy and commits them, so the copy stays clean.
+
+        Call it before the first run: `add -A` would also commit what a run left in the copy.
+        """
+        for rel, text in files.items():
+            (self.repo / rel).write_text(text)
+        self.git(self.repo, "add", "-A")
+        self.git(self.repo, "commit", "-qm", "override")
+
+    @staticmethod
+    def git(repo: Path, *args: str) -> None:
+        # The caller's git config could add hooks or a template to these commits.
+        subprocess.run(["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t",
+                        "-c", "commit.gpgsign=false", *args],
+                       env={**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"},
+                       timeout=60, check=True)
 
     def result(self, home: Path, *args: str, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
         """Runs bootstrap.sh as `home`'s user; stdout holds stdout and stderr interleaved."""
