@@ -18,6 +18,8 @@
 #   omp/e2e_test.py  production WezTerm config, zsh launcher and the live OMP profile contract
 #   opencode/test.mjs  the opencode plugin against a fake opencode (needs node)
 #   omp/notify_test.mjs  the OMP notify extension's verb mapping (needs node)
+# TESTS_FAST=1 (tests/run.sh --fast) skips the slow tier: script_test.py, tmux_route_test.py and the two tmux
+# frontend files, which start a real mux server or tmux servers and take about half a minute together.
 # Needs the WezTerm app, python3, jq, node and omp on PATH. Never touches your running
 # WezTerm: the mux server gets its own socket and runtime dir under a temp directory.
 # One selector runs a single OMP check instead (see run_dispatch.sh): --omp-ux-contract,
@@ -76,6 +78,10 @@ out=$("$bin/wezterm" --config-file "$here/prune_test.lua" show-keys 2>&1 | grep 
 echo "$out"
 grep -q " 0 failed" <<<"$out" || status=1
 
+if [[ ${TESTS_FAST:-0} == 1 ]]; then
+  echo "== script, notify inside tmux, tmux frontend: skipped (slow tier; tests/run.sh without --fast runs them)"
+else
+# The block below is not indented: its heredoc terminator must start the line.
 echo "== script"
 mkdir -p "$tmp/rt"
 cat >"$tmp/mux.lua" <<LUA
@@ -101,6 +107,7 @@ python3 -B -I "$here/tmux_route_test.py" || status=1
 echo "== tmux frontend"
 python3 -B -I "$here/tmux_frontend_test.py" || status=1
 python3 -B -I "$here/tmux_wsl_test.py" || status=1
+fi
 
 echo "== codex notify"
 out=$("$here/codex_notify_test.sh" 2>&1)

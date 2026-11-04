@@ -4,10 +4,15 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
-import sys
 from pathlib import Path
+
+import pytest
+
+# Real git, pytest and background processes: seconds a test, so --fast leaves them out.
+pytestmark = pytest.mark.slow
 
 spec = importlib.util.spec_from_file_location("skill_sources", Path(__file__).with_name("skill_sources.py"))
 sources = importlib.util.module_from_spec(spec)

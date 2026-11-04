@@ -3,9 +3,12 @@
 import os
 from pathlib import Path
 
+import pytest
+
 REPO = Path(__file__).resolve().parents[2]
 
 
+@pytest.mark.slow
 def test_a_clone_starts_clean_whatever_an_earlier_clone_wrote(sandbox_base, tmp_path):
     git = sandbox_base.git
     built = (git(sandbox_base.repo, "rev-parse", "HEAD", "HEAD^{tree}"), sorted(os.listdir(sandbox_base.bin)))
@@ -33,6 +36,7 @@ def test_a_clone_starts_clean_whatever_an_earlier_clone_wrote(sandbox_base, tmp_
     assert [p for p in links if p != root / "bin/python3" and not p.resolve().is_relative_to(root)] == []
 
 
+@pytest.mark.slow
 def test_a_clone_holds_what_git_add_would_commit_and_reads_clean(sandbox_base, tmp_path):
     clone, git = sandbox_base.clone(tmp_path), sandbox_base.git
     listed = git(REPO, "ls-files", "-z", "--cached", "--others", "--exclude-standard").split("\0")

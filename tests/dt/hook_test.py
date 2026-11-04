@@ -8,6 +8,7 @@ import re
 import shutil
 import subprocess
 
+import pytest
 from dtcase import ROOT, DtCase, appliable, component, sh
 
 # What the git hook runs: python itself failing (missing file) must still end as one line, exit 0.
@@ -39,6 +40,7 @@ class HookTests(DtCase):
 
 
     # AC-4 (T-4e): the whole loop on a manifest shaped like the real one (safe rerun, unsafe newshell/restart).
+    @pytest.mark.slow
     def test_end_to_end_pull_then_up_converges(self):
         iterm_marker = self.base / "iterm.marker"
         self.set_manifest(
@@ -100,6 +102,7 @@ class HookTests(DtCase):
         return [ln for ln in (result.stdout + result.stderr).splitlines() if ln.startswith("dt:")]
 
     # AC-1 (T-2)
+    @pytest.mark.slow
     def test_fast_forward_pull_prints_one_line(self):
         self.set_manifest(component("a"), component("b"))
         self.hook_fixture()
@@ -108,6 +111,7 @@ class HookTests(DtCase):
         self.assertEqual(self.pull(), ["dt: a changed since last apply; run dt"])
 
     # AC-2 (T-2)
+    @pytest.mark.slow
     def test_pull_rebase_prints_one_line(self):
         self.set_manifest(component("a"), component("b"), component("c"))
         self.hook_fixture()
@@ -118,6 +122,7 @@ class HookTests(DtCase):
         self.assertEqual(self.pull("--rebase"), ["dt: a changed since last apply; run dt"])
 
     # AC-3 (T-2)
+    @pytest.mark.slow
     def test_clean_pull_prints_nothing(self):
         self.set_manifest(component("a"), component("b"))
         self.hook_fixture()
@@ -126,6 +131,7 @@ class HookTests(DtCase):
         self.assertEqual(self.pull(), [])
 
     # AC-4 (T-2)
+    @pytest.mark.slow
     def test_pull_in_linked_worktree_prints_nothing(self):
         self.set_manifest(component("a"))
         self.hook_fixture()
@@ -142,6 +148,7 @@ class HookTests(DtCase):
         self.assertEqual(self.pull(cwd=wt, DT_REPO=str(wt)), [])
 
     # AC-5 (T-2)
+    @pytest.mark.slow
     def test_amend_prints_nothing(self):
         self.set_manifest(component("a"))
         self.hook_fixture()
@@ -153,6 +160,7 @@ class HookTests(DtCase):
         self.assertNotIn("dt:", result.stdout + result.stderr)
 
     # AC-6 (T-2)
+    @pytest.mark.slow
     def test_hook_fast_path_runs_no_check(self):
         marker = self.base / "marker"
         self.set_manifest(component("a", check=["sh", "-c", f"touch '{marker}'"]))
@@ -164,6 +172,7 @@ class HookTests(DtCase):
         self.assertFalse(marker.exists(), "hook ran a check command")
 
     # AC-7 (T-2)
+    @pytest.mark.slow
     def test_hook_failure_does_not_fail_the_pull(self):
         self.set_manifest(component("a"))
         self.hook_fixture()
@@ -173,6 +182,7 @@ class HookTests(DtCase):
         self.assertEqual(self.pull(), ["dt: hook failed, run dt"])
 
     # AC-8 (T-2)
+    @pytest.mark.slow
     def test_pull_with_unknown_components_names_them(self):
         self.set_manifest(component("a"), component("b"))
         self.hook_fixture()
@@ -205,6 +215,7 @@ class HookTests(DtCase):
         self.set_manifest(component("a", owns=[], check=["true"]))
         self.assertEqual(self.dt(DT_REPO=str(wt)).stdout.splitlines()[0], "dirty: 0")
 
+    @pytest.mark.slow
     def test_hook_silent_for_amend_signalled_by_pre_commit_env(self):
         self.set_manifest(component("a"))
         self.assertTrue(self.dt("--hook").stdout)
@@ -217,6 +228,7 @@ class HookTests(DtCase):
         self.assertIsNotNone(match, "no dt hook in .pre-commit-config.yaml")
         return match.group(0)
 
+    @pytest.mark.slow
     def test_precommit_config_declares_dt_hook_stages(self):
         block = self.dt_hook_block()
         self.assertRegex(block, r"stages: \[post-merge, post-rewrite\]")
@@ -227,6 +239,7 @@ class HookTests(DtCase):
         self.assertRegex(block, r"always_run: true")
         self.assertRegex(block, r"verbose: true")  # pre-commit hides the output of a passing hook otherwise
 
+    @pytest.mark.slow
     def test_precommit_post_merge_stage_runs_hook_when_available(self):
         if not shutil.which("pre-commit"):
             self.skipTest("pre-commit not installed")

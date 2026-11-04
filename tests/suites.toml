@@ -3,7 +3,8 @@
 #
 # A group runs when a changed path matches one of its `covers`. `tests` are pytest paths, all in
 # run_bootstrap's one pytest run; `suite` is a run.sh suite.
-# A `files` table maps each test file of a group to what its tests and the code they run read; a path
+# A `files` table (in tests/suites.d/<group>.toml, so a new test file does not conflict with the other groups'
+# edits here) maps each test file of a group to what its tests and the code they run read; a path
 # only `files` entries match runs those files, and the group's `covers` keep what every file shares.
 # A file with e2e tests also names bootstrap.sh; what only a full bootstrap.sh run reaches is `e2e_only`.
 # --changed leaves out the e2e tier: `-m "not e2e"` on both pytest runs.
@@ -18,6 +19,7 @@ everything = [
   "tests/conftest.py",
   "tests/run.sh",
   "tests/scope.py",
+  "tests/suites.d/*",
   "tests/suites.toml",
   "tests/suites/*",
   "uv.lock",
@@ -55,134 +57,6 @@ covers = [
 tests = ["tests/bootstrap"]
 covers = [
   "tests/bootstrap/conftest.py",
-]
-
-[bootstrap.files]
-"tests/bootstrap/agents_test.py" = [
-  "agents/AGENTS.md",
-  "agents/memory-context.sh",
-  "bootstrap.sh",
-]
-"tests/bootstrap/brew_drift_test.py" = ["skills/brew-drift/*"]
-"tests/bootstrap/check_test.py" = [
-  "Brewfile",
-  "agents/AGENTS.md",
-  "agents/cc-safety-net/*",
-  "git/gh-guard.sh",
-  "lib/check.sh",
-  "lib/common.sh",
-  "lib/links.sh",
-  "lib/packs.sh",
-  "lib/secrets.sh",
-  "lib/status.sh",
-  "lib/vaults.sh",
-  "obsidian/*",
-]
-"tests/bootstrap/commit_msg_guard_test.py" = [
-  "git/gh-guard.sh",
-  "git/guard/*",
-  "git/template/*",
-]
-"tests/bootstrap/fix_links_test.py" = [
-  "bootstrap.sh",
-  "lib/check.sh",
-  "lib/common.sh",
-  "lib/links.sh",
-  "lib/packs.sh",
-  "lib/secrets.sh",
-  "lib/status.sh",
-  "lib/vaults.sh",
-]
-"tests/bootstrap/gh_gate_rulebook_test.py" = [
-  "agents/cc-safety-net/*",
-  "bootstrap.sh",
-  "lib/common.sh",
-]
-"tests/bootstrap/git_test.py" = [
-  "bootstrap.sh",
-  "git/gitconfig*",
-  "git/ignore",
-  "lib/common.sh",
-  "lib/git_setup.sh",
-]
-"tests/bootstrap/layers_test.py" = [
-  "bootstrap.sh",
-  "lib/check.sh",
-  "lib/common.sh",
-  "lib/links.sh",
-  "lib/packs.sh",
-  "lib/secrets.sh",
-  "lib/status.sh",
-  "lib/vaults.sh",
-  "work_template/*",
-]
-"tests/bootstrap/link_helpers_test.py" = [
-  "lib/check.sh",
-  "lib/common.sh",
-  "lib/links.sh",
-]
-"tests/bootstrap/live_test.py" = ["tests/live.sh"]
-"tests/bootstrap/main_guard_test.py" = [
-  "bootstrap.sh",
-  "git/guard/*",
-  "git/template/*",
-]
-"tests/bootstrap/mcp_master_test.py" = [
-  "bootstrap.sh",
-  "lib/mcp_seed.py",
-]
-"tests/bootstrap/notes_store_test.py" = ["agents/notes-store-check.sh"]
-"tests/bootstrap/prompt_appearance_test.py" = [
-  "zsh/starship.toml",
-  "zsh/zshrc",
-]
-"tests/bootstrap/runtime_test.py" = ["zsh/zshrc"]
-"tests/bootstrap/sandbox_clone_test.py" = []
-"tests/bootstrap/secrets_test.py" = [
-  "bootstrap.sh",
-  "lib/check.sh",
-  "lib/common.sh",
-  "lib/links.sh",
-  "lib/packs.sh",
-  "lib/secrets.sh",
-  "lib/status.sh",
-  "lib/vaults.sh",
-  "secrets/*",
-  "skills/shared/credential_exec.py",
-  "tools/secrets_advice.py",
-]
-"tests/bootstrap/status_retirement_test.py" = [
-  "bootstrap-wsl.sh",
-  "bootstrap.sh",
-  "lib/check.sh",
-  "lib/common.sh",
-  "lib/links.sh",
-  "lib/packs.sh",
-  "lib/secrets.sh",
-  "lib/status.sh",
-  "lib/vaults.sh",
-  "tools/secrets_advice.py",
-]
-"tests/bootstrap/vaults_test.py" = [
-  "bootstrap.sh",
-  "lib/check.sh",
-  "lib/common.sh",
-  "lib/links.sh",
-  "lib/packs.sh",
-  "lib/secrets.sh",
-  "lib/status.sh",
-  "lib/vaults.sh",
-  "obsidian/*",
-]
-"tests/bootstrap/vscode_test.py" = [
-  "bootstrap.sh",
-  "lib/common.sh",
-  "lib/vscode.sh",
-  "vscode/*",
-]
-"tests/bootstrap/worktree_state_test.py" = [
-  "agents/notes-store-check.sh",
-  "git/ignore",
 ]
 
 [git]
@@ -313,42 +187,3 @@ covers = [
 # Each skills test reads its own skill's folder; skill_audit.py reads every skill, so a skill's .md runs it.
 [skills]
 suite = "skills"
-
-[skills.files]
-"skills/challenge/test_resume_escalation.py" = ["skills/challenge/*"]
-"skills/hooks/adapters/codex/test_merge_gate.py" = ["skills/hooks/*"]
-"skills/hooks/test_merge_gate.py" = [
-  "skills/hooks/*",
-  "skills/shared/scripts/side-pane.sh",
-]
-"skills/hooks/test_merge_gate_root_cause.py" = ["skills/hooks/*"]
-"skills/reviews/test_validate.py" = ["skills/reviews/*"]
-"skills/shared/scripts/test_longrun.py" = ["skills/shared/scripts/*"]
-"skills/shared/test_credential_exec.py" = ["skills/shared/credential_exec.py"]
-"skills/skillsmith/test_skill_audit.py" = ["skills/*"]
-"skills/sync/test_skill_sources.py" = [
-  "harness/harnesslib.py",
-  "harness/managed.json",
-  "harness/opencode.py",
-  "skills/skillsmith/scripts/skill_audit.py",
-  "skills/sync/*",
-]
-"skills/sync/test_sync_hooks.py" = [
-  "harness/harnesslib.py",
-  "harness/managed.json",
-  "harness/opencode.py",
-  "skills/sync/*",
-]
-"skills/sync/test_sync_permissions.py" = [
-  "harness/harnesslib.py",
-  "harness/managed.json",
-  "harness/opencode.py",
-  "skills/sync/*",
-]
-"skills/sync/test_sync_skill_links.py" = [
-  "harness/harnesslib.py",
-  "harness/managed.json",
-  "harness/opencode.py",
-  "skills/sync/*",
-]
-"skills/tdd/scripts/test_red_first.py" = ["skills/tdd/scripts/*"]

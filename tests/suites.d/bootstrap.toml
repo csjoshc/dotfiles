@@ -1,0 +1,128 @@
+# Which paths each bootstrap test file reads; tests/suites.toml holds the group. One file per group: a new test file edits only its group's table.
+[bootstrap.files]
+"tests/bootstrap/agents_test.py" = [
+  "agents/AGENTS.md",
+  "agents/memory-context.sh",
+  "bootstrap.sh",
+]
+"tests/bootstrap/brew_drift_test.py" = ["skills/brew-drift/*"]
+"tests/bootstrap/check_test.py" = [
+  "Brewfile",
+  "agents/AGENTS.md",
+  "agents/cc-safety-net/*",
+  "git/gh-guard.sh",
+  "lib/check.sh",
+  "lib/common.sh",
+  "lib/links.sh",
+  "lib/packs.sh",
+  "lib/secrets.sh",
+  "lib/status.sh",
+  "lib/vaults.sh",
+  "obsidian/*",
+]
+"tests/bootstrap/commit_msg_guard_test.py" = [
+  "git/gh-guard.sh",
+  "git/guard/*",
+  "git/template/*",
+]
+"tests/bootstrap/fix_links_test.py" = [
+  "bootstrap.sh",
+  "lib/check.sh",
+  "lib/common.sh",
+  "lib/links.sh",
+  "lib/packs.sh",
+  "lib/secrets.sh",
+  "lib/status.sh",
+  "lib/vaults.sh",
+]
+"tests/bootstrap/gh_gate_rulebook_test.py" = [
+  "agents/cc-safety-net/*",
+  "bootstrap.sh",
+  "lib/common.sh",
+]
+"tests/bootstrap/git_test.py" = [
+  "bootstrap.sh",
+  "git/gitconfig*",
+  "git/ignore",
+  "lib/common.sh",
+  "lib/git_setup.sh",
+]
+"tests/bootstrap/layers_test.py" = [
+  "bootstrap.sh",
+  "lib/check.sh",
+  "lib/common.sh",
+  "lib/links.sh",
+  "lib/packs.sh",
+  "lib/secrets.sh",
+  "lib/status.sh",
+  "lib/vaults.sh",
+  "work_template/*",
+]
+"tests/bootstrap/link_helpers_test.py" = [
+  "lib/check.sh",
+  "lib/common.sh",
+  "lib/links.sh",
+]
+"tests/bootstrap/live_test.py" = ["tests/live.sh"]
+"tests/bootstrap/main_guard_test.py" = [
+  "bootstrap.sh",
+  "git/guard/*",
+  "git/template/*",
+]
+"tests/bootstrap/mcp_master_test.py" = [
+  "bootstrap.sh",
+  "lib/mcp_seed.py",
+]
+"tests/bootstrap/notes_store_test.py" = ["agents/notes-store-check.sh"]
+"tests/bootstrap/prompt_appearance_test.py" = [
+  "zsh/starship.toml",
+  "zsh/zshrc",
+]
+"tests/bootstrap/runtime_test.py" = ["zsh/zshrc"]
+"tests/bootstrap/sandbox_clone_test.py" = []
+"tests/bootstrap/secrets_test.py" = [
+  "bootstrap.sh",
+  "lib/check.sh",
+  "lib/common.sh",
+  "lib/links.sh",
+  "lib/packs.sh",
+  "lib/secrets.sh",
+  "lib/status.sh",
+  "lib/vaults.sh",
+  "secrets/*",
+  "skills/shared/credential_exec.py",
+  "tools/secrets_advice.py",
+]
+"tests/bootstrap/status_retirement_test.py" = [
+  "bootstrap-wsl.sh",
+  "bootstrap.sh",
+  "lib/check.sh",
+  "lib/common.sh",
+  "lib/links.sh",
+  "lib/packs.sh",
+  "lib/secrets.sh",
+  "lib/status.sh",
+  "lib/vaults.sh",
+  "tools/secrets_advice.py",
+]
+"tests/bootstrap/vaults_test.py" = [
+  "bootstrap.sh",
+  "lib/check.sh",
+  "lib/common.sh",
+  "lib/links.sh",
+  "lib/packs.sh",
+  "lib/secrets.sh",
+  "lib/status.sh",
+  "lib/vaults.sh",
+  "obsidian/*",
+]
+"tests/bootstrap/vscode_test.py" = [
+  "bootstrap.sh",
+  "lib/common.sh",
+  "lib/vscode.sh",
+  "vscode/*",
+]
+"tests/bootstrap/worktree_state_test.py" = [
+  "agents/notes-store-check.sh",
+  "git/ignore",
+]

@@ -13,12 +13,19 @@
 #   skills     every tracked skills/**/test_*.py (merge gate, skillsmith, sync, tdd, reviews) via uv,
 #              under xdist, in test repos that read no caller git config (the root conftest.py).
 # windows/tests needs PowerShell and runs from Windows by hand.
-# Usage: tests/run.sh [--strict] [--changed[=REF] | --bootstrap | --iterm2 | --warp | --wezterm | --wsl | --skills]
+# Usage: tests/run.sh [--strict] [--fast] [--changed[=REF] | --bootstrap | --iterm2 | --warp | --wezterm | --wsl | --skills]
+# Suites run at the same time, each one's output held and printed in the order above, so a run takes as long
+# as its slowest suite instead of the sum. A pytest suite gets a private --basetemp: two pytest runs on one
+# basetemp delete each other's temp dirs.
+# --fast is the edit-loop gate: every suite, without the e2e and slow tiers (pytest `-m "not e2e and not slow"`,
+# and the real-mux and real-tmux sections of the wezterm suite). It is the tier that must stay under 30 s.
 # --changed runs only what tests/suites.toml maps the change to: the paths that differ from the
 # merge-base with REF (default origin/main), working tree and untracked files included. tests/scope.py
 # prints why each path runs what it runs; a path the map does not know runs everything. It also leaves
 # out the e2e tier (`-m "not e2e"` on both pytest runs) and prints one
-# `changed: left out e2e: ` line naming what it left out. A plain run and CI run every tier.
+# `changed: left out e2e: ` line naming what it left out. A change scope.py cannot pin to a group (the runner,
+# conftest.py, a path the map does not know) runs every group in the --fast tier, since it names no surface the
+# slow tests cover. A plain run and CI run every tier.
 # Under --changed the pytest run takes the test files or dirs scope's `pytest:` line names, the skills
 # run the files its `skills:` line names (`all`: every tracked one), and both run changed_workers
 # xdist workers instead of auto. The edit loop is `uv run pytest -q -p no:xdist <file>`.
@@ -35,10 +42,11 @@ repo=$(dirname "$here")
 suites=(bootstrap iterm2 warp wezterm wsl skills)
 # shellcheck disable=SC1090 # the suite files, by glob
 for f in "$here"/suites/*.sh; do . "$f"; done
-strict=0 changed="" picked=0
-usage() { echo "usage: tests/run.sh [--strict] [--changed[=REF] | --bootstrap | --iterm2 | --warp | --wezterm | --wsl | --skills]" >&2; exit 2; }
+strict=0 changed="" picked=0 fast=0
+usage() { echo "usage: tests/run.sh [--strict] [--fast] [--changed[=REF] | --bootstrap | --iterm2 | --warp | --wezterm | --wsl | --skills]" >&2; exit 2; }
 for arg in "$@"; do
   case $arg in
+    --fast) fast=1 ;;
     --strict) strict=1; [[ -n ${CI:-} ]] || export TEST_BUDGETS=enforce ;;  # local runs fail a test over budget
     --changed) changed=origin/main ;;
     --changed=*) changed=${arg#--changed=}; [[ -n $changed ]] || usage ;;
@@ -51,6 +59,9 @@ done
 # shellcheck disable=SC2034 # read by the suite files
 pytest_paths=() not_e2e=()
 skills_tests=all workers=auto
+# The slow tier is skipped by --fast, and by a --changed run that names no surface (see the header).
+no_slow=0
+[[ $fast -eq 1 ]] && no_slow=1
 # A --changed selection is mostly small, and auto starts a worker per core; 4 is not yet measured
 # against 8 and auto.
 changed_workers=4
@@ -64,11 +75,19 @@ if [[ -n $changed ]]; then
     exit 0
   fi
   not_e2e=(-m "not e2e")
+  [[ $(sed -n 's/^broad: //p' <<<"$plan") == yes ]] && no_slow=1
   runs=""
   ((${#pytest_paths[@]})) && runs=bootstrap
   [[ " ${suites[*]} " == *" skills "* ]] && runs+="${runs:+, }skills"
   [[ -z $runs ]] || echo "changed: left out e2e: tests marked e2e ($runs)"
 fi
+
+# --fast and a broad --changed also leave out the slow tier; the suite files read not_e2e as the pytest -m filter.
+if ((no_slow)); then
+  not_e2e=(-m "not e2e and not slow")
+  echo "left out: e2e and slow tests (--fast); tests/run.sh without it runs them"
+fi
+export TESTS_FAST=$no_slow  # the shell-driven suites read this
 
 status=0
 passed=0 failed=0 skipped=0
@@ -93,11 +112,26 @@ report() { # report <suite> pass|fail|skip [reason]
 }
 
 # A run_* function either reports its own skip and returns, or lets its tests set `status`.
-for s in "${suites[@]}"; do
-  status=0 skip=0 started=$SECONDS
+# Each suite runs in a subshell writing its output and its counts to a file, so the suites overlap.
+results=$(mktemp -d)
+trap 'rm -rf "$results"' EXIT
+run_one() {
+  local s=$1
+  passed=0 failed=0 skipped=0 status=0 skip=0 started=$SECONDS
   "run_$s"
-  [[ $skip -eq 1 ]] && continue
-  if [[ $status -eq 0 ]]; then report "$s" pass; else report "$s" fail; fi
+  if [[ $skip -eq 0 ]]; then
+    if [[ $status -eq 0 ]]; then report "$s" pass; else report "$s" fail; fi
+  fi
+  echo "$passed $failed $skipped" >"$results/$s.counts"
+}
+for s in "${suites[@]}"; do
+  run_one "$s" >"$results/$s.out" 2>&1 &
+done
+wait
+for s in "${suites[@]}"; do
+  cat "$results/$s.out"
+  read -r p f k <"$results/$s.counts" || { echo "fail $s: the suite ended without a result"; f=1 p=0 k=0; }
+  passed=$((passed + p)) failed=$((failed + f)) skipped=$((skipped + k))
 done
 echo "$passed passed, $failed failed, $skipped skipped"
 [[ $failed -eq 0 ]]

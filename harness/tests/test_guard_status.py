@@ -6,6 +6,7 @@ import subprocess
 import sys
 from unittest import mock
 
+import pytest
 import test_harness
 from guard_probe_common import isolated_env
 from test_harness import HARNESS, HarnessCase
@@ -56,6 +57,7 @@ class TestGuardStatus(HarnessCase):
         self.assertTrue((selected / 'cc-safety-net.js').is_symlink())
         self.assertFalse((self.home / 'also-ignored').exists())
 
+    @pytest.mark.slow
     def test_status_never_starts_agents_even_with_unrelated_callbacks(self):
         test_harness.SafetyTests.guard(self)
         (self.home / 'dotfiles').symlink_to(HARNESS.parent, target_is_directory=True)

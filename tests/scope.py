@@ -9,8 +9,9 @@ does a path no group covers and the map does not list: a gap in the map costs ti
 
   python3 tests/scope.py [--base REF] [--paths PATH ...] [--map FILE]
 
-prints three lines for run.sh (`suites:`, `pytest:`, `skills:`) and, on stderr,
-why each path runs what it runs. `pytest:` names test files for a partly selected group and the dir for
+prints four lines for run.sh (`suites:`, `pytest:`, `skills:`, `broad:`) and, on stderr,
+why each path runs what it runs. `broad: yes` means every group runs only because the change names no
+surface (it is in `everything`, or no group covers it), so run.sh leaves out the slow tier. `pytest:` names test files for a partly selected group and the dir for
 a whole one; `skills:` names the skills test files to run, `all`, or nothing when that suite does not
 run.
 """
@@ -47,6 +48,7 @@ class Selection:
     unmatched: tuple[str, ...]
     reasons: tuple[tuple[str, tuple[str, ...]], ...]  # (path, the groups or group files it runs)
     files: dict[str, tuple[str, ...]] = field(default_factory=dict)  # group -> its test files, when not whole
+    broad: bool = False  # every group runs because of `everything` or an unmapped path, not a surface
 
 
 @dataclass(frozen=True)
@@ -54,6 +56,7 @@ class Plan:
     suites: tuple[str, ...]
     pytest: tuple[str, ...]
     skills: tuple[str, ...] = ()  # skills test files, ("all",) or () when the suite does not run
+    broad: bool = False  # Selection.broad
 
 
 @dataclass(frozen=True)
@@ -65,8 +68,12 @@ class Map:
 
 
 def load(path: Path) -> Map:
-    """The groups and the untested, everything and e2e-only paths in a suites.toml."""
+    """The groups and the untested, everything and e2e-only paths in a suites.toml and its suites.d tables."""
     data = tomllib.loads(path.read_text())
+    # tests/suites.d/<group>.toml holds a group's `files` table, so a new test file edits one small file.
+    for extra in sorted(path.with_name("suites.d").glob("*.toml")):
+        for name, table in tomllib.loads(extra.read_text()).items():
+            data[name]["files"] = table["files"]
     untested = tuple(data.pop("untested", ()))
     everything = tuple(data.pop("everything", ()))
     e2e_only = tuple(data.pop("e2e_only", ()))
@@ -113,7 +120,8 @@ def select(changed: Iterable[str], groups: dict[str, Group], untested: Sequence[
     else:
         names = hit | set(files) | {g.name for g in groups.values() if g.always}
     return Selection(tuple(sorted(names)), tuple(unmatched), tuple(reasons),
-                     {name: tuple(sorted(fs)) for name, fs in files.items() if name not in hit})
+                     {name: tuple(sorted(fs)) for name, fs in files.items() if name not in hit},
+                     broad=bool(unmatched or run_all))
 
 
 def plan(selection: Selection, groups: dict[str, Group]) -> Plan:
@@ -122,7 +130,7 @@ def plan(selection: Selection, groups: dict[str, Group]) -> Plan:
     pytest = sorted({t for g in chosen for t in (selection.files.get(g.name, g.tests) if g.tests else ())})
     skills = next((selection.files.get(g.name, ("all",)) for g in chosen if g.suite == SKILLS_SUITE), ())
     suites = {g.suite for g in chosen if g.suite} | ({PYTEST_SUITE} if pytest else set())
-    return Plan(tuple(sorted(suites)), tuple(pytest), skills)
+    return Plan(tuple(sorted(suites)), tuple(pytest), skills, selection.broad)
 
 
 def changed_paths(repo: Path, base: str) -> tuple[str, ...]:
@@ -155,6 +163,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     print(f"suites: {' '.join(result.suites)}")
     print(f"pytest: {' '.join(result.pytest)}")
     print(f"skills: {' '.join(result.skills)}")
+    print(f"broad: {'yes' if result.broad else 'no'}")
     return 0
 
 

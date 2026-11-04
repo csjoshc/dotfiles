@@ -19,9 +19,15 @@ run_bootstrap() {
   )
   if [[ -n $changed && ${#pytest_paths[@]} -eq 0 ]]; then
     echo "no pytest group covers this change"
-  elif out=$(cd "$repo" && uv run -q -- python -B -m pytest -q -n "$workers" ${not_e2e[@]+"${not_e2e[@]}"} \
-               "${ignore[@]}" ${pytest_paths[@]+"${pytest_paths[@]}"} 2>&1)
-  then echo "$out" | tail -1
-  else status=1; echo "$out" | tail -25
+  else
+    # A basetemp of its own: suites run at the same time, and pytest runs on one basetemp delete each other's dirs.
+    local basetemp
+    basetemp=$(mktemp -d)
+    if out=$(cd "$repo" && uv run -q -- python -B -m pytest -q -n "$workers" --basetemp "$basetemp" \
+               ${not_e2e[@]+"${not_e2e[@]}"} "${ignore[@]}" ${pytest_paths[@]+"${pytest_paths[@]}"} 2>&1)
+    then echo "$out" | tail -1
+    else status=1; echo "$out" | tail -25
+    fi
+    rm -rf "$basetemp"
   fi
 }

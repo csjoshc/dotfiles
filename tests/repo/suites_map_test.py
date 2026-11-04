@@ -18,6 +18,8 @@ REPO = Path(__file__).resolve().parents[2]
 SUITES = REPO / "tests/suites.toml"
 RUN = "".join(p.read_text() for p in sorted((REPO / "tests").glob("suites/*.sh")))  # the suites own the --ignore lines
 MAP = scope.load(SUITES)
+# The text of the map: suites.toml and each suites.d table, for the format checks.
+MAP_TEXT = [p.read_text() for p in (SUITES, *sorted(SUITES.with_name("suites.d").glob("*.toml")))]
 TRACKED = subprocess.run(["git", "-C", str(REPO), "ls-files"], capture_output=True, text=True, timeout=30,
                          check=True).stdout.splitlines()
 PYTEST = tomllib.loads((REPO / "pyproject.toml").read_text())["tool"]["pytest"]["ini_options"]
@@ -88,12 +90,12 @@ def sorted_one_per_line(body: str) -> bool:
 
 
 def test_every_list_is_one_entry_per_line_and_sorted():
-    blocks = re.finditer(r"^(\w+) = \[(.*?)\]$", SUITES.read_text(), re.MULTILINE | re.DOTALL)
+    blocks = [b for text in MAP_TEXT for b in re.finditer(r"^(\w+) = \[(.*?)\]$", text, re.MULTILINE | re.DOTALL)]
     assert [b.group(1) for b in blocks if not sorted_one_per_line(b.group(2))] == []
 
 
 def test_every_files_table_is_sorted_one_entry_per_line():
-    tables = re.findall(r"^\[(\w+)\.files\]\n(.*?)(?=^\[|\Z)", SUITES.read_text(), re.MULTILINE | re.DOTALL)
+    tables = [t for text in MAP_TEXT for t in re.findall(r"^\[(\w+)\.files\]\n(.*?)(?=^\[|\Z)", text, re.MULTILINE | re.DOTALL)]
     assert sorted(name for name, _ in tables) == sorted(g.name for g in MAP.groups.values() if g.files)
     bad = []
     for name, table in tables:

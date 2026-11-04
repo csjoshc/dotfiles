@@ -138,7 +138,7 @@ def cli(tmp_path: Path, *paths: str) -> subprocess.CompletedProcess[str]:
 
 def test_cli_prints_the_plan_and_names_uncovered_paths(tmp_path: Path):
     out = cli(tmp_path, "wsl/x.sh")
-    assert out.stdout.splitlines() == ["suites: bootstrap wsl", "pytest: tests/repo", "skills: "]
+    assert out.stdout.splitlines() == ["suites: bootstrap wsl", "pytest: tests/repo", "skills: ", "broad: no"]
     assert "wsl/x.sh: wsl" in out.stderr
     out = cli(tmp_path, "skills/a/SKILL.md", "lib/x.sh")
     assert out.stdout.splitlines()[:3] == ["suites: bootstrap skills", "pytest: tests/bootstrap/a_test.py tests/repo",
@@ -153,3 +153,14 @@ def test_an_uncovered_path_still_runs_every_group_whole(tmp_path: Path):
     assert out.stdout.splitlines()[:3] == ["suites: bootstrap skills wsl", "pytest: tests/bootstrap tests/repo",
                                            "skills: all"]
     assert "new/y: no group covers it; running everything" in out.stderr
+
+
+def test_a_change_that_names_no_surface_is_broad_and_a_mapped_one_is_not():
+    assert not plan("lib/x.sh").broad and not plan("skills/a.md").broad
+    assert plan("tests/run.sh").broad, "the runner is in `everything`"
+    assert plan("unmapped/file.txt").broad, "a path no group covers runs everything"
+    assert not plan("docs/a.md").broad, "an untested path selects only the always groups"
+
+
+def test_cli_prints_broad(tmp_path: Path):
+    assert cli(tmp_path, "tests/run.sh").stdout.splitlines()[3] == "broad: yes"

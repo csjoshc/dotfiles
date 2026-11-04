@@ -10,6 +10,9 @@ from pathlib import Path
 
 import pytest
 
+# Real git hooks and worktrees: seconds a test, so --fast leaves them out.
+pytestmark = pytest.mark.slow
+
 REPO = Path(__file__).resolve().parents[2]
 # For setup calls no assertion reads: the template's reference-transaction hook runs once per phase
 # of each ref transaction (3 times an init, 12-15 a switch), and those calls test nothing.

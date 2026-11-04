@@ -11,6 +11,7 @@ import shutil
 import subprocess
 import sys
 
+import pytest
 from dtcase import DT, ROOT, DtCase, component, sh
 
 CORE = ROOT / "tools/dt_core.py"
@@ -92,6 +93,7 @@ class StatusTests(DtCase):
         self.assertEqual(self.states(), {"a": "drift", "b": "ok"})
 
     # AC-5
+    @pytest.mark.slow
     def test_check_timeout_is_drift(self):
         self.set_manifest(component("a", check=sh("sleep 300")))
         self.stamp("a", DT_CHECK_TIMEOUT="0.5")

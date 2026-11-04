@@ -44,7 +44,7 @@ def test_a_missing_app_is_a_skip_that_only_strict_fails():
 
 def test_bootstrap_without_uv_is_a_missing_skip(tmp_path):
     # Only what run.sh needs before its uv check.
-    for tool in ("bash", "dirname"):
+    for tool in ("bash", "dirname", "mktemp", "cat", "rm"):
         found = shutil.which(tool)
         assert found, f"no {tool} on PATH"
         (tmp_path / tool).symlink_to(found)
@@ -55,6 +55,7 @@ def test_bootstrap_without_uv_is_a_missing_skip(tmp_path):
     assert run("--strict", "--bootstrap", env=env).returncode == 1
 
 
+@pytest.mark.slow
 def test_a_pass_and_a_fail_end_with_the_seconds_they_ran(tmp_path):
     # A fake uv stands in for the skills suite's pytest run, so pass and fail cost no real tests.
     uv = tmp_path / "uv"
@@ -178,3 +179,42 @@ def test_changed_runs_a_fixed_worker_count_and_a_plain_run_runs_auto(scoped):
         result, uv_calls = run_sh(f"--{suite}")
         assert " -n auto " in uv_calls[suite], result.stdout
 
+
+
+def test_fast_runs_every_suite_without_the_slow_tier_and_says_so(scoped):
+    _, run_sh = scoped
+    result, uv_calls = run_sh("--fast")
+    assert sorted(uv_calls) == ["bootstrap", "skills"], result.stdout
+    assert all(' -m not e2e and not slow ' in call for call in uv_calls.values()), uv_calls
+    assert has_line(r"^left out: e2e and slow tests \(--fast\)", result.stdout), result.stdout
+    result, uv_calls = run_sh("--bootstrap")
+    assert "slow" not in uv_calls["bootstrap"] and "left out" not in result.stdout, "a plain suite run keeps every tier"
+
+
+def test_a_change_naming_no_surface_runs_the_fast_tier_and_a_mapped_change_keeps_slow(scoped):
+    repo, run_sh = scoped
+    (repo / "lib").mkdir()
+    (repo / "lib/a.sh").write_text("x\n")
+    result, uv_calls = run_sh("--changed=HEAD")
+    assert all(" -m not e2e " in call and "slow" not in call for call in uv_calls.values()), uv_calls
+    (repo / "other").mkdir()
+    (repo / "other/x.txt").write_text("x\n")  # no group covers it, so scope runs everything
+    result, uv_calls = run_sh("--changed=HEAD")
+    assert all(" -m not e2e and not slow " in call for call in uv_calls.values()), uv_calls
+    assert "left out: e2e and slow tests" in result.stdout, result.stdout
+
+
+def test_suites_run_at_once_and_print_in_order(scoped):
+    # Each fake suite waits for the other's marker, so both only pass when they overlap.
+    repo, run_sh = scoped
+    marks = repo.parent / "marks"
+    marks.mkdir()
+    for me, other in (("a1", "b1"), ("b1", "a1")):
+        (repo / f"tests/suites/{me}.sh").write_text(
+            f'run_{me}() {{ touch "{marks}/{me}"; for _ in $(seq 100); do [[ -e "{marks}/{other}" ]] && break; sleep 0.1; done\n'
+            f'  echo {me}-out; [[ -e "{marks}/{other}" ]] || status=1; }}\n')
+    runner = repo / "tests/run.sh"
+    runner.write_text(runner.read_text().replace("suites=(bootstrap ", "suites=(a1 b1 bootstrap ", 1))
+    result, _ = run_sh()
+    assert result.stdout.index("a1-out") < result.stdout.index("b1-out"), "output keeps the suite order"
+    assert has_line(r"^pass a1 [0-9]+s$", result.stdout) and has_line(r"^pass b1 [0-9]+s$", result.stdout), result.stdout

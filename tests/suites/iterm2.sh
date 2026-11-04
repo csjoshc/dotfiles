@@ -10,5 +10,7 @@ run_iterm2() {
   echo "$out" | tail -6
   # notify.sh detects the hosting terminal; a WezTerm-launched run must not look like WezTerm.
   suite "iTerm2 notify dual-mode" env -u WEZTERM_PANE "$repo/iterm2/tests/notify_test.sh"
-  suite "iTerm2 installer" "$repo/iterm2/tests/install_test.sh"
+  # The installer runs install.sh against a throwaway home: 8 s of process starts, so the slow tier.
+  if [[ ${TESTS_FAST:-0} == 1 ]]; then echo "== iTerm2 installer: skipped (slow tier)"
+  else suite "iTerm2 installer" "$repo/iterm2/tests/install_test.sh"; fi
 }

@@ -80,7 +80,7 @@ def pytest_runtest_call(item: pytest.Item) -> Generator[None, object, object]:
 
 
 def pytest_addoption(parser: pytest.Parser) -> None:
-    for tier, limit in (("unmarked", 2.0), ("e2e", 30.0)):
+    for tier, limit in (("unmarked", 2.0), ("slow", 10.0), ("e2e", 30.0)):
         parser.addini(f"budget_{tier}", f"seconds of setup plus call a {tier} test may take", type="float", default=limit)
 
 
@@ -97,7 +97,7 @@ def pytest_configure(config: pytest.Config) -> None:
 @pytest.hookimpl(trylast=True)
 def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
     for item in items:
-        item.user_properties.append(("tier", next((m for m in ("pure", "e2e") if item.get_closest_marker(m)), "unmarked")))
+        item.user_properties.append(("tier", next((m for m in ("pure", "e2e", "slow") if item.get_closest_marker(m)), "unmarked")))
 
 
 class Budgets:
@@ -107,7 +107,7 @@ class Budgets:
         # Read before xdist starts workers: the limits come from -n auto runs, so their own load is inside them.
         self.load, self.cpus, self.enforce = os.getloadavg()[0], os.cpu_count() or 1, enforce
         self.slack = 1 + self.load / self.cpus
-        self.limits = {t: config.getini(f"budget_{t}") * self.slack for t in ("unmarked", "e2e")}
+        self.limits = {t: config.getini(f"budget_{t}") * self.slack for t in ("unmarked", "slow", "e2e")}
         self.took: dict[tuple[str, str], float] = {}
         self.over: list[str] = []
 
@@ -127,5 +127,6 @@ class Budgets:
             terminalreporter.write_line("\n".join(self.over))
             if self.enforce:
                 terminalreporter.write_line("TEST_BUDGETS=enforce fails these: rewrite in-process, build setup once per "
-                                            "worker, or mark e2e if it runs bootstrap.sh or a real external tool")
+                                            "worker, mark it slow if it needs real git hooks, tmux or timeouts, or e2e if it runs bootstrap.sh or "
+                                            "a real external tool")
             terminalreporter.stats["over budget"] = self.over

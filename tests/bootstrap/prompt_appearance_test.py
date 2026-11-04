@@ -6,6 +6,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import pytest
+
 REPO = Path(__file__).resolve().parents[2]
 STARSHIP = shutil.which("starship")
 
@@ -53,6 +55,7 @@ class PromptAppearanceTests(unittest.TestCase):
         self.prompt_config()
         self.assertIn('palette = "latte"', self.light.read_text())
 
+    @pytest.mark.slow
     def test_a_config_you_set_yourself_is_left_alone(self):
         self.state.write_text("light\n")
         self.assertEqual(self.prompt_config("/elsewhere.toml"), "/elsewhere.toml")
