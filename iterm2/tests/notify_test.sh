@@ -48,9 +48,14 @@ PY
 listener=$!
 for _ in $(seq 1 20); do [[ -S $sock ]] && break; sleep 0.05; done
 
-: >"$tty"
-out=$(ITERM_SESSION_ID='w0t1p0:ABC' ITERM2_NOTIFY_SOCK=$sock ITERM2_NOTIFY_TTY=$tty "$notify" waiting)
+# Logs each python3 start; on PATH only for the counted calls, not this suite's own helpers.
+mkdir -p "$tmp/bin"
+printf '#!/bin/sh\necho x >>"%s"\nexec "%s" "$@"\n' "$tmp/py.log" "$(command -v python3)" >"$tmp/bin/python3"
+chmod +x "$tmp/bin/python3"
+: >"$tty" && : >"$tmp/py.log"
+out=$(PATH=$tmp/bin:$PATH ITERM_SESSION_ID='w0t1p0:ABC' ITERM2_NOTIFY_SOCK=$sock ITERM2_NOTIFY_TTY=$tty "$notify" waiting)
 check "iTerm mode keeps stdout empty" "$([[ -z $out ]]; echo $?)"
+check "a delivered event starts one python3" "$([[ $(wc -l <"$tmp/py.log") -eq 1 ]]; echo $?)"
 wait $listener 2>/dev/null || true
 check "datagram names the session" "$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["verb"]=="waiting" and d["session"]=="ABC" and d["ts"]>0' "$tmp/got"; echo $?)"
 ts=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["ts"])' "$tmp/got" 2>/dev/null)
@@ -83,8 +88,9 @@ wait $listener2 2>/dev/null || true
 check "a json.py or socket.py in cwd is never run" "$([[ ! -e $tmp/hijacked-json && ! -e $tmp/hijacked-socket ]]; echo $?)"
 check "and the datagram still arrives" "$(python3 -I -c 'import json,sys; assert json.load(open(sys.argv[1]))["verb"]=="waiting"' "$tmp/got2" 2>/dev/null; echo $?)"
 
-: >"$tty"
-ITERM_SESSION_ID='w0t1p0:ABC' ITERM2_NOTIFY_SOCK=$tmp/missing.sock ITERM2_NOTIFY_TTY=$tty "$notify" waiting >/dev/null
+: >"$tty" && : >"$tmp/py.log"
+PATH=$tmp/bin:$PATH ITERM_SESSION_ID='w0t1p0:ABC' ITERM2_NOTIFY_SOCK=$tmp/missing.sock ITERM2_NOTIFY_TTY=$tty "$notify" waiting >/dev/null
+check "no daemon socket starts no python3" "$([[ $(wc -l <"$tmp/py.log") -eq 0 ]]; echo $?)"
 check "no daemon: waiting OSC 11 tint reaches the tty" "$(grep -q $'\e]11;#4a3524' "$tty"; echo $?)"
 check "no daemon: waiting session status reaches the tty" "$(grep -q 'status=Waiting' "$tty"; echo $?)"
 check "no daemon: waiting requests attention" "$(grep -q 'RequestAttention=once' "$tty"; echo $?)"

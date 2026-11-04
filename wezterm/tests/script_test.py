@@ -122,6 +122,16 @@ check("T8 done with a GUI socket in the env tints the right pane", B.bg() == GRE
 gui_like("clear", B.id)
 check("T8 and clears it", B.bg() == base_bg, B.bg())
 
+# T9: agent hooks still fire after the mux server is gone; the CLI must fail at once, not start one.
+none = TMP + "/none.sock"
+start = time.monotonic()
+r = subprocess.run([NOTIFY, "waiting"], capture_output=True, text=True,
+                   env=dict(ENV, WEZTERM_PANE=str(A.id), WEZTERM_UNIX_SOCKET=none, WEZTERM_NOTIFY_MUX_SOCK=none))
+took = time.monotonic() - start
+check("T9 a pane id with no mux server returns at once",
+      r.returncode == 0 and not r.stdout and took < 2 and not os.path.exists(none),
+      f"rc={r.returncode} out={r.stdout!r} took={took:.2f}s sock={os.path.exists(none)}")
+
 A.close(); B.close()
 print(f"SCRIPT TEST: {passed} passed, {len(failed)} failed")
 for f in failed: print("  FAIL", f)

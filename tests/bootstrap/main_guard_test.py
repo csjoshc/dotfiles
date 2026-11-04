@@ -179,6 +179,15 @@ def test_a_branch_checked_out_in_another_worktree_cannot_be_moved_from_here(leas
     assert rev(env, primary, "refs/heads/main") == rev(env, primary, "two~1")
 
 
+def test_a_gitdir_file_without_a_trailing_newline_still_fences_its_branch(leases):
+    # red-first: exempt preservation; the guard once skipped such a worktree and unfenced its branch
+    env, primary, one, two = leases
+    gitdir = primary / ".git/worktrees/one/gitdir"
+    gitdir.write_text(gitdir.read_text().rstrip("\n"))
+    rc, out = git(env, "update-ref", "refs/heads/one", "main", cwd=two)
+    assert rc != 0 and f"one is checked out in {one}" in out, out
+
+
 def test_a_branch_another_worktree_is_rebasing_is_held_until_the_rebase_ends(leases):
     env, _primary, one, two = leases
     rc, out = git(env, "rebase", "-x", "false", "HEAD~1", cwd=one)  # stops after the pick, detached
@@ -215,6 +224,16 @@ def test_a_worktree_commit_reports_stray_changes_in_the_primary_checkout(leases)
     assert f"WARNING [primary-check]: {primary} has uncommitted changes" in out, out
     assert "stray.txt" in out, out
     assert "primary-check" not in commit_in(env, primary)  # the primary is not told about itself
+
+
+def test_any_branch_update_in_a_worktree_reports_stray_changes_in_the_primary(leases):
+    # red-first: exempt preservation; a guard speedup once warned only for held or protected branches
+    env, primary, _one, two = leases
+    (primary / "stray.txt").write_text("x\n")
+    assert git(env, *NO_HOOKS, "branch", "free", cwd=two)[0] == 0
+    for args in (("switch", "-c", "new"), ("branch", "-D", "free")):
+        rc, out = git(env, *args, cwd=two)
+        assert rc == 0 and "WARNING [primary-check]" in out, (args, out)
 
 
 def test_a_worktree_commit_reports_the_primary_checkout_off_main(leases):
