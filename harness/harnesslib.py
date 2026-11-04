@@ -30,7 +30,9 @@ def omp_profile(value: str) -> str | None:
     selected = value.strip()
     if not selected or selected == "default":
         return None
-    if not re.fullmatch(r"[a-z0-9][a-z0-9._-]{0,63}", selected):
+    # OMP's own profile-name rule, on every platform: apply must not guard a profile OMP refuses.
+    if (not re.fullmatch(r"[a-z0-9][a-z0-9._-]{0,63}", selected) or selected.endswith(".")
+            or re.fullmatch(r"(?i:CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9])(?:\..*)?", selected)):
         raise Conflict("invalid OMP profile name; no profile was changed")
     return selected
 
