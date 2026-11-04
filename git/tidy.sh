@@ -83,7 +83,7 @@ while IFS= read -r line; do
       elif [[ -z $branch ]]; then echo "keep $path: detached HEAD, check by hand"
       elif [[ -n $(git -C "$path" status --porcelain) ]]; then echo "keep $path: uncommitted work"
       elif [[ $(git for-each-ref --format='%(upstream:track)' "refs/heads/$branch") != '[gone]' ]] \
-        && (( now - $(git log -1 --format=%ct "$branch") < fresh )); then
+        && (( now - $(git log -1 --format=%ct "refs/heads/$branch") < fresh )); then
         echo "keep $path: committed in the last $((fresh / 60)) min"
       elif held=$(durable "$path"); then
         echo "keep $path: .agent-local has $held; move them to $primary/.agent-local or delete them"

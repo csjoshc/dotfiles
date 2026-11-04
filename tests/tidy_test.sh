@@ -125,12 +125,13 @@ landed() { # landed <name>: worktree wt-<name> whose branch was pushed, merged, 
 }
 put() { mkdir -p "$(dirname "$1")" && echo state >"$1"; }
 held() { echo "keep $tmp/wt-$1: .agent-local has $2; move them to $tmp/repo/.agent-local or delete them"; }
-for name in handoff memory notes plan tickets scratch empty; do landed "$name"; done
+for name in handoff memory notes plan tickets pair scratch empty; do landed "$name"; done
 put "$tmp/wt-handoff/.agent-local/handoff/h.md"
 put "$tmp/wt-memory/.agent-local/memory.md"
 put "$tmp/wt-notes/.agent-local/notes/n.md"
 put "$tmp/wt-plan/.agent-local/plan/topic/PLAN.md"
 put "$tmp/wt-tickets/.agent-local/tickets/001-x.md"
+put "$tmp/wt-pair/.agent-local/handoff/h.md" && put "$tmp/wt-pair/.agent-local/memory.md"
 put "$tmp/wt-scratch/.agent-local/logs/run.log" && put "$tmp/wt-scratch/.agent-local/pr-body.md"
 put "$tmp/vault/n.md" && ln -s "$tmp/vault" "$tmp/wt-scratch/.agent-local/notes"
 mkdir -p "$tmp/wt-empty/.agent-local/handoff" "$tmp/wt-empty/.agent-local/plan" "$tmp/wt-empty/.agent-local/tickets/tdd"
@@ -143,8 +144,15 @@ for entry in handoff/ memory.md notes/ plan/ tickets/; do
   check "merged worktree kept for .agent-local/$entry" "$([[ -d $tmp/wt-$name ]] \
     && grep -qxF "$(held "$name" "$entry")" <<<"$out"; echo $?)"
 done
+check "merged worktree with two durable entries kept, both named" "$(grep -qxF "$(held pair "handoff/, memory.md")" <<<"$out"; echo $?)"
 check "merged worktree with only scratch removed, vault kept" "$([[ ! -d $tmp/wt-scratch && -f $tmp/vault/n.md ]]; echo $?)"
 check "merged worktree with empty durable directories removed" "$([[ ! -d $tmp/wt-empty ]]; echo $?)"
+
+# A branch named like a path in the primary (the file "base") once made tidy's git log fatal.
+g worktree add -b base "$tmp/wt-base" && commit "$tmp/wt-base" b && g -C "$tmp/wt-base" push -u origin base
+out=$(cd "$tmp/repo" && "$tidy" 2>&1)
+check "branch named like a file: no fatal" "$(! grep -q 'fatal' <<<"$out"; echo $?)"
+check "branch named like a file: kept as not merged" "$(grep -q "keep $tmp/wt-base: base not merged" <<<"$out"; echo $?)"
 
 # origin/HEAD left pointing at a deleted branch (the old default): fall back to origin/main.
 g worktree add -b late "$tmp/wt-late" && commit "$tmp/wt-late" late && g -C "$tmp/wt-late" push -u origin late
