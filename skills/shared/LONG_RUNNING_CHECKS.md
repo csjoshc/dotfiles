@@ -9,8 +9,8 @@ Run it through [`longrun.sh`](scripts/longrun.sh); its header documents every su
 
 ```sh
 lr=~/dotfiles/skills/shared/scripts/longrun.sh
-"$lr" start skills --dir <scratchpad dir> -- tests/run.sh --skills   # prints the log path and an ETA
-"$lr" wait <log> --max 0                                              # 0 pass, 1 fail, 75 still running
+"$lr" start changed --dir <scratchpad dir> -- tests/run.sh --changed   # prints the log path and an ETA
+"$lr" wait <log> --max 0                                                # 0 pass, 1 fail, 75 still running
 ```
 
 - Claude Code: run `longrun.sh wait <log> --max 0` with `run_in_background`; its completion notice wakes you.

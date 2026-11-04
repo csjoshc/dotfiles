@@ -83,10 +83,19 @@ def scoped(tmp_path):
     (repo / "tests/suites.toml").write_text(
         'untested = ["docs/*"]\n\n'
         '[repo]\ntests = ["tests/repo"]\nalways = true\n\n'
-        '[bootstrap]\ntests = ["tests/bootstrap"]\ncovers = ["lib/*"]\n\n'
-        '[skills]\nsuite = "skills"\ncovers = ["lib/*"]\n')
+        '[bootstrap]\ntests = ["tests/bootstrap"]\nshell = true\ncovers = ["lib/*"]\n\n'
+        '[bootstrap.files]\n"tests/bootstrap/a_test.py" = ["tools/a.py"]\n\n'
+        '[skills]\nsuite = "skills"\ncovers = ["lib/*"]\n\n'
+        '[skills.files]\n"skills/a/test_a.py" = ["skills/a/*"]\n"skills/b/test_b.py" = ["skills/b/*"]\n')
     (repo / "tools").mkdir()
     (repo / "tools/dt.py").write_text("")  # dt lint runs first in run_bootstrap
+    for name in ("a", "b"):
+        (repo / "skills" / name).mkdir(parents=True)
+        (repo / "skills" / name / f"test_{name}.py").write_text("")
+    # The e2e suite leaves a mark outside the repo, where it is no change for --changed to see.
+    for name, body in (("tidy_test.sh", ""), ("slow_test.sh", f'touch "{tmp_path}/slow-ran"\n')):
+        (repo / "tests" / name).write_text(f'#!/bin/sh\n{body}echo "{name}: 1 passed, 0 failed"\n')
+        (repo / "tests" / name).chmod(0o755)
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     log = tmp_path / "uv.log"
@@ -141,11 +150,46 @@ def test_changed_leaves_out_e2e_and_a_plain_run_keeps_it(scoped):
         assert "e2e" not in uv_calls[suite] and "left out" not in result.stdout, result.stdout
 
 
-def test_the_skills_run_spreads_over_xdist_workers(scoped):
+def test_changed_runs_only_the_skills_files_scope_names(scoped):
     repo, run_sh = scoped
+    (repo / "skills/a/SKILL.md").write_text("x\n")
+    result, uv_calls = run_sh("--changed=HEAD")
+    assert uv_calls["skills"].split()[-1] == "skills/a/test_a.py" and "test_b" not in uv_calls["skills"], result.stdout
     (repo / "lib").mkdir()
     (repo / "lib/a.sh").write_text("x\n")
-    for args, not_e2e in ((["--skills"], False), (["--changed=HEAD"], True)):
-        result, uv_calls = run_sh(*args)
-        assert " -n auto " in uv_calls["skills"], result.stdout
-        assert (" -m not e2e " in uv_calls["skills"]) == not_e2e, uv_calls
+    result, uv_calls = run_sh("--changed=HEAD")
+    assert uv_calls["skills"].split()[-2:] == ["skills/a/test_a.py", "skills/b/test_b.py"], result.stdout
+
+
+def test_changed_runs_only_the_bootstrap_files_scope_names(scoped):
+    repo, run_sh = scoped
+    (repo / "tools/a.py").write_text("x\n")
+    result, uv_calls = run_sh("--changed=HEAD")
+    assert uv_calls["bootstrap"].split()[-2:] == ["tests/bootstrap/a_test.py", "tests/repo"], result.stdout
+
+
+def test_changed_runs_a_fixed_worker_count_and_a_plain_run_runs_auto(scoped):
+    repo, run_sh = scoped
+    workers = re.search(r"^\s*changed_workers=(\S+)$", RUN.read_text(), re.MULTILINE)
+    assert workers and workers[1] != "auto"
+    (repo / "lib").mkdir()
+    (repo / "lib/a.sh").write_text("x\n")
+    result, uv_calls = run_sh("--changed=HEAD")
+    assert sorted(uv_calls) == ["bootstrap", "skills"], result.stdout
+    assert all(f" -n {workers[1]} " in call and " -n auto " not in call for call in uv_calls.values()), uv_calls
+    for suite in ("bootstrap", "skills"):
+        result, uv_calls = run_sh(f"--{suite}")
+        assert " -n auto " in uv_calls[suite], result.stdout
+
+
+def test_changed_runs_only_the_unmarked_shell_suites(scoped):
+    repo, run_sh = scoped
+    slow_ran = repo.parent / "slow-ran"
+    (repo / "lib").mkdir()
+    (repo / "lib/a.sh").write_text("x\n")
+    result, _ = run_sh("--changed=HEAD")
+    assert "== tidy_test.sh" in result.stdout and "== slow_test.sh" not in result.stdout, result.stdout
+    assert not slow_ran.exists(), "--changed started the e2e suite"
+    assert has_line(r"^changed: left out e2e: .*slow_test\.sh$", result.stdout), result.stdout
+    result, _ = run_sh("--bootstrap")
+    assert "== slow_test.sh" in result.stdout and slow_ran.exists(), result.stdout

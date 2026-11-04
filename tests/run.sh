@@ -18,7 +18,9 @@
 # prints why each path runs what it runs; a path the map does not know runs everything. It also leaves
 # out the e2e tier (`-m "not e2e"` on both pytest runs) and prints one
 # `changed: left out e2e: ` line naming what it left out. A plain run and CI run every tier.
-# The edit loop is `uv run pytest -q -p no:xdist -m pure <dir>`.
+# Under --changed the pytest run takes the test files or dirs scope's `pytest:` line names, the skills
+# run the files its `skills:` line names (`all`: every tracked one), and both run changed_workers
+# xdist workers instead of auto. The edit loop is `uv run pytest -q -p no:xdist <file>`.
 # Each suite ends with one line: `pass <suite>`, `fail <suite>` or `skip <suite>: <why>`, then its
 # wall time in whole seconds (`pass bootstrap 312s`). A skip is `unsupported` (this OS cannot run
 # it) or `missing: <prerequisite>`; --strict fails on `missing` so CI cannot go green by not
@@ -46,12 +48,19 @@ for arg in "$@"; do
   esac
 done
 [[ -n $changed && $picked == 1 ]] && usage
-# Without --changed: every suite, pytest over all of pyproject's testpaths and every tier.
-pytest_paths=() not_e2e=()
+# Without --changed: every suite, pytest over all of pyproject's testpaths, every *_test.sh and every tier.
+pytest_paths=() shell=("$here"/*_test.sh) not_e2e=()
+skills_tests=all workers=auto
+# A --changed selection is mostly small, and auto starts a worker per core; 4 is not yet measured
+# against 8 and auto.
+changed_workers=4
 if [[ -n $changed ]]; then
   plan=$(python3 -B "$here/scope.py" --base "$changed") || exit 2
   read -r -a suites <<<"$(sed -n 's/^suites: //p' <<<"$plan")"
   read -r -a pytest_paths <<<"$(sed -n 's/^pytest: //p' <<<"$plan")"
+  skills_tests=$(sed -n 's/^skills: //p' <<<"$plan") workers=$changed_workers
+  read -r -a shell <<<"$(sed -n 's/^shell: //p' <<<"$plan")"
+  read -r -a shell_e2e <<<"$(sed -n 's/^shell e2e: //p' <<<"$plan")"
   if [[ ${#suites[@]} -eq 0 ]]; then
     echo "changed: nothing differs from $changed; nothing to run"
     exit 0
@@ -104,7 +113,7 @@ run_bootstrap() {
   )
   if [[ -n $changed && ${#pytest_paths[@]} -eq 0 ]]; then
     echo "no pytest group covers this change"
-  elif out=$(cd "$repo" && uv run -q -- python -B -m pytest -q -n auto ${not_e2e[@]+"${not_e2e[@]}"} \
+  elif out=$(cd "$repo" && uv run -q -- python -B -m pytest -q -n "$workers" ${not_e2e[@]+"${not_e2e[@]}"} \
                "${ignore[@]}" ${pytest_paths[@]+"${pytest_paths[@]}"} 2>&1)
   then echo "$out" | tail -1
   else status=1; echo "$out" | tail -25
@@ -158,13 +167,13 @@ run_skills() {
     report skills skip "missing: uv (Brewfile)"
     return
   fi
-  local out tests
+  local out tests=$skills_tests
   # Tracked files only: packs link their own skills into skills/, and those are not ours to run.
-  tests=$(git -C "$repo" ls-files 'skills/**/test_*.py')
+  [[ $tests == all ]] && tests=$(git -C "$repo" ls-files 'skills/**/test_*.py')
   # importlib mode: two test files share the basename test_merge_gate.py. xdist is safe because the
   # root conftest.py gives each worker a HOME and git config of its own.
   # shellcheck disable=SC2086 # one path per word; tracked paths have no spaces
-  out=$(cd "$repo" && uv run -q -- python -B -m pytest -q -p no:cacheprovider -n auto ${not_e2e[@]+"${not_e2e[@]}"} \
+  out=$(cd "$repo" && uv run -q -- python -B -m pytest -q -p no:cacheprovider -n "$workers" ${not_e2e[@]+"${not_e2e[@]}"} \
     --import-mode=importlib $tests 2>&1) || status=1
   echo "$out" | tail -3
 }

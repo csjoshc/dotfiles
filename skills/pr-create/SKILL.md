@@ -41,7 +41,7 @@ Checklist:
         `../shared/LONG_RUNNING_CHECKS.md`. A docs-only change (files no
         suite reads) runs none; a change only to files one suite tests runs
         that suite instead (skill `.md` files in `~/dotfiles`:
-        `tests/run.sh --skills`). Reuse the integration gate's log when its
+        `tests/run.sh --strict --changed`). Reuse the integration gate's log when its
         `state=` matches the tree, or differs only by review fixes whose
         covering suites you reran.
 - [ ] 0.3 While it runs, self-review the pending diff with the harness's
