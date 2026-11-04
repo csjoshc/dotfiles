@@ -1,5 +1,5 @@
 """The Mac tmux frontend: which config loads, that its key map and tmux.conf agree, the tab bar
-rules (bar.py), and attach/prune/close against a private tmux server."""
+rules (tmux.conf formats and bar.py), and attach/prune/close against a private tmux server."""
 import importlib.util
 import inspect
 import os
@@ -154,53 +154,163 @@ class KeyMapTests(unittest.TestCase):
         self.assertLessEqual(set(re.findall(r"(User\d+)", menu.group(1))), bound)
 
 
-class BarTests(unittest.TestCase):
-    """The WezTerm tab rules (agent_status.lua format-tab-title) as bar.py renders them."""
+@unittest.skipUnless(TMUX, "tmux is required")
+class TabFormatTests(unittest.TestCase):
+    """The tab pills: the @bar_ formats in tmux.conf, which follow agent_status.lua format-tab-title,
+    rendered on a private server."""
+
+    def setUp(self):
+        self.server = f"wezterm-tabs-{os.getpid()}"
+        self.env = {k: v for k, v in os.environ.items() if k != "TMUX"}
+        self.addCleanup(lambda: self.tmux("kill-server"))
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        # A one-letter folder, so a full label fits in a pill.
+        self.root = Path(os.path.realpath(tmp.name)) / "p"
+        self.root.mkdir()
+        self.pane = self.tmux("-f", str(TMUX_DIR / "tmux.conf"), "new-session", "-d", "-P", "-F", "#{pane_id}",
+                              "-s", "s", "-c", str(self.root), "cat").strip()
+
+    def tmux(self, *args):
+        return subprocess.run([TMUX, "-L", self.server, *args], env=self.env, capture_output=True,
+                              text=True, timeout=10).stdout
+
+    def program(self, name, title):
+        """The first tab runs a program called `name` (tmux names a pane by its executable)."""
+        path = self.root / name
+        shutil.copy(shutil.which("sleep"), path)
+        if sys.platform == "darwin":
+            # A copy keeps Apple's platform signature, and tmux then cannot read its directory.
+            subprocess.run(["codesign", "-s", "-", "-f", str(path)], check=True, capture_output=True)
+        self.tmux("respawn-pane", "-k", "-t", self.pane, str(path), "300")
+        self.tmux("select-pane", "-t", self.pane, "-T", title)
+        # Until the program has started, tmux reports no command or directory for the pane.
+        for _ in range(50):
+            if self.tmux("display-message", "-p", "-t", self.pane,
+                         "#{pane_current_command} #{pane_current_path}").strip() == f"{name} {self.root}":
+                return
+            time.sleep(0.1)
+        self.fail(f"{name} did not start")
+
+    def pills(self):
+        return self.tmux("display-message", "-p", "-t", "s", "#{E:status-left}").rstrip("\n").split("#[default]")[:-1]
 
     @staticmethod
-    def pill(rows, active=False, name="zsh", automatic="1", synced="0"):
-        return bar.render_tab(["1", name, automatic, synced, str(len(rows))], rows, active,
-                              label_of=lambda command, path, title: "dotfiles@main")
+    def text(pill):
+        """What a pill shows: styles dropped, ## drawn as #."""
+        return re.sub(r"#\[[^]]*\]", "", pill.replace("##", "\0")).replace("\0", "#")
+
+    def split(self, status):
+        pane = self.tmux("split-window", "-d", "-P", "-F", "#{pane_id}", "-t", self.pane, "cat").strip()
+        self.tmux("set-option", "-p", "-t", pane, "@bootstrap_agent", status)
 
     def test_waiting_wins_over_done_and_fills_the_pill(self):
-        out = self.pill([["1", "done", "zsh", "/r", "zsh"], ["0", "waiting", "zsh", "/r", "zsh"]])
-        self.assertIn(f"bg={bar.KIND_BG['waiting']}", out)
-        self.assertIn(bar.ICON["waiting"], out)
-        self.assertNotIn(bar.ICON["done"], out)
+        self.tmux("set-option", "-p", "-t", self.pane, "@bootstrap_agent", "done")
+        self.split("waiting")
+        [pill] = self.pills()
+        self.assertIn("bg=#f5a142", pill)
+        self.assertIn("\uf0f3 ", pill)
+        self.assertNotIn("\uf00c", pill)
 
     def test_count_shows_on_the_icon_when_more_than_one(self):
-        out = self.pill([["1", "done", "zsh", "/r", "zsh"], ["0", "done", "zsh", "/r", "zsh"]])
-        self.assertIn(bar.ICON["done"] + "2", out)
+        self.tmux("set-option", "-p", "-t", self.pane, "@bootstrap_agent", "done")
+        self.split("done")
+        self.split("processing")
+        self.assertIn("\uf00c2 ", self.pills()[0])
 
-    def test_one_job_draws_every_tab(self):
-        words = ("1", "x1", "xa", "x0", "x0", "x1", "xzsh", "x/r", "xzsh", "x.",
-                 "0", "x2", "xb", "x0", "x0", "x1", "xzsh", "x/r", "xzsh", "xwaiting.")
-        out = bar.tabs(*words)
-        self.assertEqual(out.count(bar.CAP_L), 2)
-        self.assertLess(out.index(": a"), out.index(" b "))
-        self.assertIn(f"bg={bar.ACTIVE[0]}", out)
-        self.assertIn(f"bg={bar.KIND_BG['waiting']}", out)
+    def test_every_tab_in_order_with_the_current_one_marked(self):
+        self.tmux("rename-window", "-t", self.pane, "a")
+        self.tmux("new-window", "-d", "-t", "s:", "-n", "b", "cat")
+        first, second = self.pills()
+        self.assertEqual((self.text(first), self.text(second)), ("\ue0b6 1: a \ue0b4", "\ue0b6 2: b \ue0b4"))
+        self.assertIn("bg=#89b4fa,fg=#11111b] #[underscore]1", first)
+        self.assertIn("bg=#45475a,fg=#a6adc8] 2", second)
 
-    def test_calm_tab_uses_active_and_inactive_colors(self):
-        self.assertIn(f"bg={bar.ACTIVE[0]}", self.pill([["1", "", "zsh", "/r", "zsh"]], active=True))
-        self.assertIn(f"bg={bar.INACTIVE[0]}", self.pill([["1", "", "zsh", "/r", "zsh"]]))
+    def test_broadcast_and_pane_count_mark_the_tab(self):
+        self.split("")
+        self.tmux("set-window-option", "-t", self.pane, "synchronize-panes", "on")
+        self.assertRegex(self.text(self.pills()[0]), "^\ue0b6 1: \uf012 .* \u00b72 \ue0b4$")
 
-    def test_renamed_tab_keeps_its_name(self):
-        self.assertIn("my tab", self.pill([["1", "", "zsh", "/r", "zsh"]], name="my tab", automatic="0"))
+    def test_a_renamed_tab_keeps_its_name_and_a_hash_cannot_start_a_style(self):
+        self.tmux("rename-window", "-t", self.pane, "my #[fg=red]tab")
+        [pill] = self.pills()
+        self.assertIn("my ##[fg=red]tab", pill)
+        self.assertEqual(self.text(pill), "\ue0b6 1: my #[fg=red]tab \ue0b4")
 
-    def test_broadcast_marks_the_tab(self):
-        self.assertIn(bar.SIGNAL, self.pill([["1", "", "zsh", "/r", "zsh"]], synced="1"))
+    def test_long_labels_stop_at_32_cells(self):
+        self.tmux("rename-window", "-t", self.pane, "#" + "a" * 60)
+        self.split("")
+        shown = self.text(self.pills()[0])
+        self.assertEqual(len(shown), 32)
+        self.assertTrue(shown.endswith("\u2026 \u00b72 \ue0b4"), shown)
 
-    def test_long_labels_truncate_and_hash_is_escaped(self):
-        out = bar.render_tab(["1", "x", "1", "0", "1"], [["1", "", "zsh", "/r", "t"]], False,
-                             label_of=lambda *_: "#" + "a" * 60)
-        self.assertIn("##", out)
-        self.assertIn("\u2026", out)
+    def test_agents_are_named_from_their_program_or_title(self):
+        folder = self.root.name
+        for name, title, label in (
+                ("2.1.317", "\u2733 Claude Code", f"\u273b \u00b7 {folder}"),
+                ("2.1.317", " \u2802 Fix the bug", f"\u273b \u00b7 {folder} \u00b7 Fix the bug"),
+                ("node", "oc | Refactor", f"opencode \u00b7 {folder} \u00b7 Refactor"),
+                ("omp", "\u03c0 tmp", f"omp \u00b7 {folder} \u00b7 tmp"),
+                ("vim", "vim notes.md", "vim notes.md"),
+                ("vim", "vim", folder)):
+            with self.subTest(name=name, title=title):
+                self.program(name, title)
+                self.assertEqual(self.text(self.pills()[0]), f"\ue0b6 1: {label} \ue0b4")
 
-    def test_claude_is_recognised_by_its_title_glyph(self):
-        self.assertEqual(bar.agent_name("2.1.317", "\u2733 Claude Code"), "claude")
-        self.assertEqual(bar.agent_name("omp", "\u03c0 tmp"), "omp")
-        self.assertIsNone(bar.agent_name("zsh", "zsh"))
+    def test_a_repo_label_shows_only_in_its_directory(self):
+        self.program("vim", "vim")
+        self.tmux("set-option", "-p", "-t", self.pane, "@bar_label", "proj@main")
+        self.tmux("set-option", "-p", "-t", self.pane, "@bar_label_path", str(self.root))
+        self.assertIn(": proj@main ", self.text(self.pills()[0]))
+        self.tmux("set-option", "-p", "-t", self.pane, "@bar_label_path", "/elsewhere")
+        self.assertIn(f": {self.root.name} ", self.text(self.pills()[0]))
+        # A new tab has no label of its own yet; the session's, for the same directory, stands in.
+        self.tmux("set-option", "-t", "s", "@bar_session_label", "proj@topic")
+        self.tmux("set-option", "-t", "s", "@bar_session_path", str(self.root))
+        self.assertIn(": proj@topic ", self.text(self.pills()[0]))
+
+
+class LabelTests(unittest.TestCase):
+    """bar.py right keeps each tab's repo@branch label where the tab formats read it, writing only changes."""
+
+    LABELS = {"/a": "a@main", "/b": "b@main"}
+
+    @staticmethod
+    def row(active, pane, path, own=("", ""), session=("", "")):
+        return bar.SEP.join([active, pane, path, *own, *session])
+
+    def updates(self, *rows):
+        return bar.label_updates("\n".join(rows), label_of=self.LABELS.__getitem__)
+
+    def test_the_session_labels_the_current_tab_and_each_other_tab_gets_its_own(self):
+        self.assertEqual(self.updates(self.row("1", "%1", "/a"), self.row("0", "%2", "/b")), [
+            ["set-option", "-t", "%1", "@bar_session_label", "a@main"],
+            ["set-option", "-t", "%1", "@bar_session_path", "/a"],
+            ["set-option", "-p", "-t", "%2", "@bar_label", "b@main"],
+            ["set-option", "-p", "-t", "%2", "@bar_label_path", "/b"]])
+
+    def test_current_labels_write_nothing(self):
+        session = ("/a", "a@main")
+        self.assertEqual(self.updates(self.row("1", "%1", "/a", session=session),
+                                      self.row("0", "%3", "/a", session=session),
+                                      self.row("0", "%2", "/b", ("/b", "b@main"), session)), [])
+
+    def test_a_branch_switch_relabels_the_tab(self):
+        self.assertEqual(self.updates(self.row("0", "%2", "/b", ("/b", "b@old"))), [
+            ["set-option", "-p", "-t", "%2", "@bar_label", "b@main"],
+            ["set-option", "-p", "-t", "%2", "@bar_label_path", "/b"]])
+
+    def test_a_tab_the_session_labelled_keeps_its_label_when_you_leave_it(self):
+        session = ("/a", "a@main")
+        self.assertEqual(self.updates(self.row("0", "%1", "/a", session=session),
+                                      self.row("1", "%2", "/b", ("/b", "b@main"), session)), [
+            ["set-option", "-t", "%2", "@bar_session_label", "b@main"],
+            ["set-option", "-t", "%2", "@bar_session_path", "/b"],
+            ["set-option", "-p", "-t", "%1", "@bar_label", "a@main"],
+            ["set-option", "-p", "-t", "%1", "@bar_label_path", "/a"]])
+
+    def test_a_row_split_by_a_newline_in_its_path_is_skipped(self):
+        self.assertEqual(self.updates(bar.SEP.join(["0", "%2", "/x"]), "y" + bar.SEP * 4), [])
 
     def test_right_side_badges_then_clock(self):
         self.assertIn("2 waiting", bar.render_right(["waiting", "waiting", ""], False, "12:00"))
@@ -211,22 +321,16 @@ class BarTests(unittest.TestCase):
 
 @unittest.skipUnless(TMUX, "tmux is required")
 class StampTests(unittest.TestCase):
-    """status-interval is long, so each bar.py job's stamp must change whenever its output can, stay
-    put on a title spinner frame, and reach the job's shell quoted."""
+    """status-interval is long, so the bar.py right job's stamp must change whenever its output can."""
 
     def setUp(self):
         self.server = f"wezterm-stamp-{os.getpid()}"
         self.env = {k: v for k, v in os.environ.items() if k != "TMUX"}
         self.addCleanup(lambda: self.tmux("kill-server"))
         conf = (TMUX_DIR / "tmux.conf").read_text()
-        self.stamps = {}
-        for mode in ("tab", "right"):
-            if mode == "tab":
-                found = set(re.findall(r"bar\.py\" tabs (.*)\)'$", conf, re.M))
-            else:
-                found = set(re.findall(r"bar\.py\" right \S+ \S+ (.*)\)'$", conf, re.M))
-            self.assertEqual(len(found), 1, mode)
-            self.stamps[mode] = found.pop()
+        found = set(re.findall(r"bar\.py\" right \S+ \S+ (.*)\)'$", conf, re.M))
+        self.assertEqual(len(found), 1)
+        self.stamp_format = found.pop()
         self.pane = self.tmux("-f", str(TMUX_DIR / "tmux.conf"), "new-session", "-d", "-P", "-F", "#{pane_id}",
                               "-s", "s", "-c", "/tmp", "sleep 300").strip()
 
@@ -234,48 +338,19 @@ class StampTests(unittest.TestCase):
         return subprocess.run([TMUX, "-L", self.server, *args], env=self.env, capture_output=True,
                               text=True, timeout=10).stdout
 
-    def stamp(self, mode):
-        return self.tmux("display-message", "-p", "-t", self.pane, self.stamps[mode])
+    def stamp(self):
+        return self.tmux("display-message", "-p", "-t", self.pane, self.stamp_format)
 
-    def test_stamps_name_every_fact_bar_reads(self):
+    def test_the_stamp_names_every_fact_the_badges_read(self):
         def names(text):
             return set(re.findall(r"[{:](@?[a-z][\w-]*)\}", text))
-        # The tab stamp names the active pane by id where bar.py asks each pane whether it is active.
-        # The tab job reads no tmux at all: every fact it renders must be on its command line.
-        tab_facts = {"window_index", "window_name", "automatic-rename", "synchronize-panes", "window_panes",
-                     "pane_current_command", "pane_current_path", "pane_title", "@bootstrap_agent"}
-        self.assertLessEqual(tab_facts, names(self.stamps["tab"]))
-        self.assertNotIn("tmux(", inspect.getsource(bar.tab) + inspect.getsource(bar.tabs))
-        read = names(inspect.getsource(bar.right))
-        self.assertLessEqual(read, names(self.stamps["right"]))
-        self.assertIn("%H%M", self.stamps["right"], "the clock reruns once a minute")
+        self.assertLessEqual(names(inspect.getsource(bar.right)), names(self.stamp_format))
+        self.assertIn("%H%M", self.stamp_format, "the clock reruns once a minute")
 
-    def test_a_status_on_the_active_pane_changes_both_stamps(self):
-        before = self.stamp("tab"), self.stamp("right")
+    def test_a_status_on_the_active_pane_changes_the_stamp(self):
+        before = self.stamp()
         self.tmux("set-option", "-p", "-t", self.pane, "@bootstrap_agent", "waiting")
-        after = self.stamp("tab"), self.stamp("right")
-        self.assertNotEqual(after[0], before[0])
-        self.assertNotEqual(after[1], before[1])
-
-    def test_a_spinner_frame_is_no_change_but_the_text_is(self):
-        self.tmux("select-pane", "-t", self.pane, "-T", "\u25d0 fix the bug")
-        frame = self.stamp("tab")
-        self.tmux("select-pane", "-t", self.pane, "-T", "\u25d1 fix the bug")
-        self.assertEqual(self.stamp("tab"), frame)
-        self.tmux("select-pane", "-t", self.pane, "-T", "\u25d1 write the test")
-        self.assertNotEqual(self.stamp("tab"), frame)
-        # A leading space before the glyph is stripped too, as plain() does.
-        self.tmux("select-pane", "-t", self.pane, "-T", " \u25d0 write the test")
-        spaced = self.stamp("tab")
-        self.tmux("select-pane", "-t", self.pane, "-T", " \u25d1 write the test")
-        self.assertEqual(self.stamp("tab"), spaced)
-
-    def test_untrusted_text_reaches_the_shell_quoted(self):
-        self.tmux("select-pane", "-t", self.pane, "-T", "x$(touch nope) y")
-        self.tmux("rename-window", "-t", self.pane, "w`id`")
-        stamp = self.stamp("tab")
-        self.assertIn(r"x\$\(touch\ nope\)\ y", stamp)
-        self.assertIn(r"w\`id\`", stamp)
+        self.assertNotEqual(self.stamp(), before)
 
 
 @unittest.skipUnless(TMUX and shutil.which("script"), "tmux and script(1) are required")
@@ -339,18 +414,24 @@ class SessionTests(unittest.TestCase):
         self.assertIn("sleep", commands)
         self.assertEqual(len(commands), 1, commands)
 
-    def test_bar_jobs_do_not_run_a_pane_title(self):
-        # Any program can set its pane title (OSC 2), so the title is untrusted text in a #() job.
+    def test_the_tab_bar_draws_a_pane_title_as_text_and_labels_the_tab_from_git(self):
+        # Any program can set its pane title (OSC 2); the bar must never run it. tmux turns a # in it
+        # into _, and select-pane -T expands its argument as a format, so the program sets it here.
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(os.path.realpath(tmp))
-            marker, seen, shim = root / "marker", root / "seen", root / "shim"
-            shim.mkdir()
-            (shim / "bar.py").write_text(f"import sys\nopen({str(seen)!r}, 'a').write(' '.join(sys.argv) + '\\n')\n")
-            self.tmux("-f", str(TMUX_DIR / "tmux.conf"), "new-session", "-d", "-s", "t", "-c", str(root), "sleep 300")
-            self.tmux("set-environment", "-g", "WEZTERM_TMUX_DIR", str(shim))
-            self.tmux("select-pane", "-t", "t:", "-T", f"x$(touch {marker})")
-            self.window(5)
-            self.wait(lambda: seen.exists() and "touch" in seen.read_text(), "no bar job ran with the title")
+            marker, repo = root / "marker", root / "proj"
+            subprocess.run(["git", "init", "-qb", "topic", str(repo)], check=True)
+            title = 'x$(touch "$MARKER")`touch "$MARKER"`'
+            program = f"printf '\\033]2;%s\\033\\\\' {shlex.quote(title)}; exec sleep 300"
+            self.tmux("-f", str(TMUX_DIR / "tmux.conf"), "new-session", "-d", "-s", "t", "-c", str(repo), program)
+            self.tmux("set-environment", "-g", "MARKER", str(marker))
+            self.wait(lambda: self.tmux("display-message", "-p", "-t", "t", "#{pane_title}").strip() == title,
+                      "the program did not set its title")
+            self.window(10)
+            self.wait(lambda: any(s[1] == "1" for s in self.sessions()), "no attach")
+            self.wait(lambda: self.tmux("display-message", "-p", "-t", "t", "#{@bar_session_label}").strip()
+                      == "proj@topic", "bar.py right did not label the tab")
+            self.assertIn(": x$(touch", self.tmux("display-message", "-p", "-t", "t", "#{E:status-left}"))
             self.assertFalse(marker.exists(), "a pane title ran as a command")
 
     def test_cmd_9_selects_the_last_tab(self):
@@ -375,13 +456,14 @@ class SessionTests(unittest.TestCase):
         proc = self.window(30)
         self.wait(lambda: any(s[1] == "1" for s in self.sessions()), "no attach")
         client = self.tmux("list-clients", "-F", "#{client_name}").split()[0]
-        # The middle of the third pill on row 1, in the columns bar.py draws: SGR press then release.
-        pill = len(re.sub(r"#\[[^\]]*\]", "", bar.tabs(*("0", "x1", "xa", "x0", "x0", "x1", "xzsh", "x/tmp", "xzsh", "x."))))
+        # The middle of the third pill on row 1, in the columns tmux draws: SGR press then release.
+        first = self.tmux("display-message", "-p", "-t", "m", "#{E:status-left}").split("#[default]")[0]
+        pill = len(re.sub(r"#\[[^\]]*\]", "", first))
         column = 2 * pill + pill // 2
         click = f"\x1b[<0;{column};1M\x1b[<0;{column};1m".encode()
 
         def clicked():
-            # The bar is drawn by an async job, so keep clicking until it has appeared.
+            # The client may not have drawn the bar yet, so keep clicking until it has.
             proc.stdin.write(click)
             proc.stdin.flush()
             time.sleep(0.2)

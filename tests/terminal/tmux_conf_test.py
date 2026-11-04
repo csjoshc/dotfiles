@@ -4,6 +4,8 @@ tmux pastes a format's value into a run-shell, if-shell or #() command before th
 A pane title (any program sets it with OSC 2), a path, or a window or session name is untrusted, so
 it must go through #{q:NAME}; #{q:#{a}#{b}} quotes nothing. In a #{P:a,b} or #{W:a,b} loop, b is the
 active item's format, so a trailing comma silently drops the active pane or window.
+#{E:NAME} and #{T:NAME} expand a value as a format, so a #(cmd) in it would run: only a format these
+configs set may be expanded.
 """
 import os
 import re
@@ -91,8 +93,14 @@ def walk(text):
         yield from walk(body)
 
 
-def lint(conf):
+def formats(conf):
+    """User options a config sets to a format of its own."""
+    return set(re.findall(r"^set(?:-option)? -g (@[\w-]+) '", conf, re.M))
+
+
+def lint(conf, defined=()):
     lines = conf.replace("\\\n", " ").splitlines()
+    defined = formats(conf) | set(defined)
     problems = []
     for n, line in enumerate(lines, 1):
         if line.lstrip().startswith("#") and not line.lstrip().startswith("#{"):
@@ -102,6 +110,9 @@ def lint(conf):
         for body in walk(line):
             if body.startswith(LOOPS) and len(split_top(body[2:])) > 1 and split_top(body[2:])[-1] == "":
                 problems.append(f"{n}: #{{{body}}}: the empty part after the comma is the active item's format")
+            mods, _, name = body.partition(":")
+            if {"E", "T"} & set(mods.split(";")) and name not in defined:
+                problems.append(f"{n}: #{{{body}}}: expands {name} as a format; only a format set here may be")
     return problems
 
 
@@ -112,7 +123,9 @@ class LintSelfTests(unittest.TestCase):
         for bad in ("run-shell -b 'focus.sh \"#{pane_current_path}\"'",
                     "set -g status-right '#(bar.py #{q:#{window_name}#{pane_title}})'",
                     "setw -g window-status-format '#(bar.py #{P:#{@bootstrap_agent},})'",
-                    "set -g status-right '#(bar.py #{b:pane_current_path})'"):
+                    "set -g status-right '#(bar.py #{b:pane_current_path})'",
+                    "set -g status-left '#{W:#{E:pane_title}}'",
+                    "set -g status-left '#{T:@from_a_program}'"):
             with self.subTest(bad=bad):
                 self.assertTrue(lint(bad), bad)
 
@@ -120,16 +133,19 @@ class LintSelfTests(unittest.TestCase):
         for good in ("run-shell -b 'x.sh \"#{pane_id}\" #{q:pane_current_path}'",
                      "run-shell -C '#{S:#{?#{==:#{session_name},x},y,}}'",
                      "set -g status-right '#(bar.py #{s/^(\\\\ |[^!-~])+//;q:pane_title} #{P:#{q:@a}.})'",
-                     "split-window -h -c '#{pane_current_path}'"):
+                     "split-window -h -c '#{pane_current_path}'",
+                     "set -g @pill '#{pane_title}'\nset -g status-left '#{W:#{E:@pill}}'"):
             with self.subTest(good=good):
                 self.assertEqual(lint(good), [])
 
 
 class ConfTests(unittest.TestCase):
     def test_untrusted_values_reach_shells_quoted_and_loops_keep_the_active_item(self):
+        # The Mac config sources the WSL one, so either may expand a format the other sets.
+        defined = set().union(*(formats(conf.read_text()) for conf in CONFS))
         for conf in CONFS:
             with self.subTest(conf=conf.relative_to(ROOT)):
-                self.assertEqual(lint(conf.read_text()), [])
+                self.assertEqual(lint(conf.read_text(), defined), [])
 
     @unittest.skipUnless(TMUX, "tmux is required")
     def test_every_config_parses(self):
