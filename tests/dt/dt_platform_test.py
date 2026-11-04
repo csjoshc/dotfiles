@@ -8,6 +8,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
@@ -38,18 +39,33 @@ class CheckoutBoundary(unittest.TestCase):
 class ProcessBoundary(unittest.TestCase):
     def test_timeout_terminates_child_and_descendant(self):
         with tempfile.TemporaryDirectory(prefix="dt tree ", ignore_cleanup_errors=True) as temporary:
-            marker = Path(temporary) / "survived"
-            descendant = ("import time,pathlib,sys;"
-                          "pathlib.Path(sys.argv[1]).with_name('started').touch();"
-                          "time.sleep(1.5);pathlib.Path(sys.argv[1]).write_text('alive')")
+            tree = Path(temporary)
+            started, go, alive = tree / "started", tree / "go", tree / "alive"
+            # alive is written only after go, which the test writes once dt.run has returned.
+            descendant = ("import pathlib,sys,time\nd=pathlib.Path(sys.argv[1]);(d/'started').touch()\n"
+                          "end=time.monotonic()+30\n"
+                          "while not (d/'go').exists() and time.monotonic()<end: time.sleep(0.02)\n"
+                          "(d/'alive').touch()")
             parent = ("import subprocess,sys,time;subprocess.Popen([sys.executable,'-c',sys.argv[1],sys.argv[2]]);"
-                      "time.sleep(3)")
-            result = dt.run([sys.executable, "-c", parent, descendant, str(marker)], temporary, 0.6)
+                      "time.sleep(30)")
+            real_wait = subprocess.Popen.wait
+
+            def wait_after_start(proc, timeout=None):
+                # Start dt.run's timeout once the descendant runs: under the gate's -n auto load,
+                # two interpreter startups outlast any fixed budget.
+                deadline = time.monotonic() + 10
+                while timeout is not None and not started.exists() and time.monotonic() < deadline:
+                    time.sleep(0.01)
+                return real_wait(proc, timeout)
+
+            with mock.patch.object(subprocess.Popen, "wait", wait_after_start):
+                result = dt.run([sys.executable, "-c", parent, descendant, temporary], temporary, 0.2)
+            self.assertTrue(started.exists(), "the descendant did not start before the timeout")
             self.assertFalse(result["ok"])
             self.assertTrue(result["timed_out"])
-            self.assertTrue(marker.with_name("started").exists(), "the descendant did not start before the timeout")
-            time.sleep(1.7)
-            self.assertFalse(marker.exists(), "the descendant survived the timeout")
+            go.touch()
+            time.sleep(1.5)
+            self.assertFalse(alive.exists(), "the descendant survived the timeout")
 
 
 @unittest.skipUnless(sys.platform == "linux", "requires Linux; Windows gate uses real wsl.exe")
