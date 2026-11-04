@@ -43,17 +43,6 @@ secret_state() { # secret_state <file> <name>
 # A template line with a non-empty value is derived from other variables, not a secret to fill in.
 secret_is_derived() { grep -Eq "^$2=.+" "$1"; }
 
-# Names the user still has to fill in (one per line); empty output means nothing is missing.
-secrets_empty_names() {
-  local n
-  [[ -r $SECRETS_FILE && -r $SECRETS_TEMPLATE_BASE ]] || return 0
-  while IFS= read -r n; do
-    if secret_is_derived "$SECRETS_TEMPLATE" "$n"; then continue; fi
-    if [[ $(secret_state "$SECRETS_FILE" "$n") == empty ]]; then echo "$n"; fi
-  done < <(secret_names "$SECRETS_TEMPLATE")
-  return 0
-}
-
 secrets_hint() {
   local source
   for source in work personal; do secrets_hint_source "$source"; done
