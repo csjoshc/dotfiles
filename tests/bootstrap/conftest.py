@@ -9,6 +9,7 @@ import os
 import shutil
 import signal
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -144,6 +145,8 @@ class Sandbox:
 
 @pytest.fixture
 def sandbox(tmp_path: Path) -> Sandbox:
+    if sys.platform != "darwin":
+        pytest.skip("bootstrap.sh is macOS only")
     return Sandbox(tmp_path)
 
 

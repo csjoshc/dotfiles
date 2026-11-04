@@ -7,7 +7,6 @@ bootstrap.sh run proves a clean install does. A throwaway HOME keeps the real ~/
 
 import os
 import subprocess
-import sys
 from collections.abc import Callable
 from pathlib import Path
 
@@ -236,7 +235,6 @@ def gh(home: Path, tmp_path: Path) -> GH:
 
 
 # First in the file: xdist hands out tests in this order, so -n auto starts the slow one at once.
-@pytest.mark.skipif(sys.platform != "darwin", reason="bootstrap.sh is macOS only")
 def test_after_a_clean_install_a_new_repo_blocks_an_agent_trailer(sandbox) -> None:
     sandbox.stub("gh", "exit 0")
     home = sandbox.home("fresh")

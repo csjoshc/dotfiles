@@ -7,7 +7,6 @@ import importlib.util
 import json
 import os
 import stat
-import sys
 from pathlib import Path
 
 import pytest
@@ -18,7 +17,6 @@ assert SPEC is not None and SPEC.loader is not None
 mcp_seed = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(mcp_seed)
 
-darwin = pytest.mark.skipif(sys.platform != "darwin", reason="bootstrap.sh is macOS only")
 
 TEMPLATE = (
     '{"_readme":"Starter example", "mcpServers":{"example":{"command":"example", "enabled":true},'
@@ -118,7 +116,6 @@ def stub_sync(sandbox) -> None:
                     "skills/sync/sync.py": SYNC, "skills/sync/mcp_sync.py": MCP})
 
 
-@darwin
 def test_a_run_seeds_the_master_from_the_template_and_installs_skills(sandbox):
     stub_sync(sandbox)
     home = sandbox.home("fresh")
@@ -131,7 +128,6 @@ def test_a_run_seeds_the_master_from_the_template_and_installs_skills(sandbox):
     assert not (home / "mcp-call").exists()
 
 
-@darwin
 def test_a_dry_run_previews_the_master_and_only_audits_skills(sandbox):
     stub_sync(sandbox)
     home = sandbox.home("dry")
@@ -140,3 +136,15 @@ def test_a_dry_run_previews_the_master_and_only_audits_skills(sandbox):
     assert not (home / ".secrets").exists()
     assert (home / "skills-call").read_text() == "--audit"
     assert not (home / "mcp-call").exists()
+
+
+def test_a_dangling_master_link_marks_the_run_incomplete(sandbox):
+    stub_sync(sandbox)
+    home = sandbox.home("dangling")
+    master = home / ".secrets/mcp.json"
+    master.parent.mkdir()
+    master.symlink_to(home / "missing-config")
+    result = sandbox.result(home)
+    assert result.returncode == 1, result.stdout
+    assert f"WARN     sync: {master} is not a regular config file; left untouched" in result.stdout
+    assert master.is_symlink() and not (home / "missing-config").exists()

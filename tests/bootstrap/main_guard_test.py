@@ -5,7 +5,6 @@ Throwaway repos and a throwaway HOME, so the real ~/.config/git is never read.
 
 import os
 import subprocess
-import sys
 from pathlib import Path
 
 import pytest
@@ -212,7 +211,6 @@ def test_a_worktree_commit_reports_the_primary_checkout_off_main(leases):
     assert f"WARNING [primary-check]: {primary} is on side, not main" in out, out
 
 
-@pytest.mark.skipif(sys.platform != "darwin", reason="bootstrap.sh is macOS only")
 def test_bootstrap_links_the_guards_and_a_new_repo_warns(sandbox):
     # red-first: exempt characterization of the shell suite this file replaced
     sandbox.stub("gh", "exit 0")
