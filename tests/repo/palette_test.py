@@ -12,7 +12,7 @@ import subprocess
 import unittest
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 PALETTE = json.loads((ROOT / "theme/palette.json").read_text(encoding="utf-8"))
 STATUS = PALETTE["agent_status"]
 # hex -> every role name it fills: Catppuccin names, then tab.<kind> and tint.<kind>.

@@ -117,7 +117,7 @@ MCP consumers load credentials per `BOM.md#secrets`.
 ## Tests
 
 Runners and suite order: the Tests section of `AGENTS.md`.
-`tests/example_tool_test.py` copies the canonical `~/dotfiles/skills/shared/credential_exec.py` into a synthetic HOME; set `CREDENTIAL_EXEC_HELPER` to an actual helper path when testing a skills worktree.
+`tests/skills_shared/example_tool_test.py` copies the canonical `~/dotfiles/skills/shared/credential_exec.py` into a synthetic HOME; set `CREDENTIAL_EXEC_HELPER` to an actual helper path when testing a skills worktree.
 A missing helper fails the test rather than skipping it.
 `wezterm/tests/mutants.sh` checks that the WezTerm tests can fail by breaking one behavior at a time in a temp copy.
 The WezTerm suite drives `notify.sh` against real panes in a throwaway mux server, so your running WezTerm is untouched; run it after changing `wezterm.lua` or `notify.sh`.
@@ -157,7 +157,7 @@ It sets no indentation, encoding, whitespace trimming, or final-newline rules.
 This policy applies to this repo, not every repo on the machine; do not set a global `files.eol` or change global Git conversion settings.
 When patching other repositories or local application config, preserve their existing endings and encoding unless the requested migration explicitly changes them.
 Never run a repository-wide renormalization as part of an unrelated setup task.
-Verify with `python3 -B -I tests/line_endings_test.py`; it exercises Git with both Windows-style and non-converting `core.autocrlf` settings.
+Verify with `python3 -B -I tests/repo/line_endings_test.py`; it exercises Git with both Windows-style and non-converting `core.autocrlf` settings.
 
 ## Agent-assisted settings migration
 

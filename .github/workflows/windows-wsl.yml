@@ -45,12 +45,12 @@ jobs:
         run: tests/commit_msg_guard_test.sh
       # wsl/tmux.conf runs on Ubuntu's tmux, older than the Mac's, so parse and lint it there too.
       - name: tmux config parse and quoting lint
-        run: python3 -B -I tests/tmux_conf_test.py
+        run: python3 -B -I tests/terminal/tmux_conf_test.py
       # bootstrap-wsl.sh links git-tidy, whose worktree keep check reads /proc on Linux.
       - name: git tidy against a throwaway origin
         run: tests/tidy_test.sh
       - name: Shared notes-store link contracts
-        run: python3 -B -I tests/notes_store_test.py
+        run: python3 -B -I tests/bootstrap/notes_store_test.py
   # The skills/ tests (merge gate, sync, tdd, reviews) are platform-independent; tests/run.sh owns them.
   skills:
     runs-on: ubuntu-24.04

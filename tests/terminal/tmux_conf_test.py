@@ -12,7 +12,7 @@ import subprocess
 import unittest
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 CONFS = [ROOT / "wsl" / "tmux.conf", ROOT / "wezterm" / "tmux" / "tmux.conf"]
 TMUX = shutil.which("tmux")
 # Values tmux makes itself: ids, counts, flags and tty or socket paths, never shell syntax.
