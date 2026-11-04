@@ -83,6 +83,8 @@ def scoped(tmp_path):
                                             '[bootstrap]\ntests = ["tests/bootstrap"]\nshell = true\ncovers = ["lib/*"]\n')
     (repo / "tools").mkdir()
     (repo / "tools/dt.py").write_text("")  # dt lint runs first in run_bootstrap
+    (repo / "tests/tidy_test.sh").write_text('#!/bin/sh\necho "TIDY TEST: 1 passed, 0 failed"\n')  # one shell suite
+    (repo / "tests/tidy_test.sh").chmod(0o755)
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     (bin_dir / "uv").write_text(f'#!/bin/sh\necho "$*" >> "{tmp_path}/uv.log"\necho "1 passed"\n')
@@ -114,9 +116,9 @@ def test_changed_runs_only_the_mapped_pytest_paths_and_shell_suites_only_when_ma
     (repo / "docs/a.md").write_text("x\n")
     result, uv_calls = run_changed()
     assert [c.split()[-1] for c in uv_calls] == ["tests/repo"], result.stdout
-    assert "== git tidy" not in result.stdout and has_line(r"^pass bootstrap", result.stdout), result.stdout
+    assert "== tidy_test.sh" not in result.stdout and has_line(r"^pass bootstrap", result.stdout), result.stdout
     (repo / "lib").mkdir()
     (repo / "lib/a.sh").write_text("x\n")
     result, uv_calls = run_changed()
     assert uv_calls[-1].split()[-2:] == ["tests/bootstrap", "tests/repo"], result.stdout
-    assert "== git tidy" in result.stdout, "the bootstrap group brings the shell suites"
+    assert "== tidy_test.sh" in result.stdout, "the bootstrap group brings the shell suites"

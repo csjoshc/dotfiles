@@ -12,6 +12,8 @@ check() { # check <name> <condition exit status>
 }
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
+# Either would send `git config --global` past this HOME, into a file other runs share.
+unset GIT_CONFIG_GLOBAL XDG_CONFIG_HOME
 export HOME=$tmp/home GIT_CONFIG_NOSYSTEM=1
 mkdir -p "$HOME/.config/git"
 ln -s "$repo/git/guard/warn-leave-main.sh" "$HOME/.config/git/warn-leave-main"
@@ -63,7 +65,8 @@ out=$(git -C "$r" switch -c feat 2>&1); rc=$?
 check "a missing guard is silent and lets the checkout through" "$([[ $rc -eq 0 ]] && ! warned "$out"; echo $?)"
 
 # Clean install: bootstrap.sh makes the guard links, the agent sets init.templateDir, and a new
-# repo then warns. Stub brew, gh and code keep bootstrap off the network (see git_test.py).
+# repo then warns. Stub brew, gh and code keep bootstrap off the network (see git_test.py), and
+# --no-sync keeps sync.py from cloning pinned skills into this checkout's skills/.vendor.
 if [[ $(uname -s) == Darwin ]]; then
 mkdir -p "$tmp/bin"
 python_bin=$(command -v python3.12 || command -v python3)
@@ -71,7 +74,7 @@ ln -s "$python_bin" "$tmp/bin/python3"
 for b in brew gh code omp; do printf '#!/bin/sh\nexit 0\n' >"$tmp/bin/$b"; chmod +x "$tmp/bin/$b"; done
 export HOME=$tmp/fresh
 mkdir -p "$HOME/.local/bin"; : >"$HOME/AGENTS.md"
-boot() { PATH=$tmp/bin:$PATH "$repo/bootstrap.sh" 2>&1; }
+boot() { PATH=$tmp/bin:$PATH "$repo/bootstrap.sh" --no-sync 2>&1; }
 boot >/dev/null
 for pair in guard/protect-branches.sh:protect-branches guard/protect-refs.sh:protect-refs \
   guard/warn-leave-main.sh:warn-leave-main guard/reject-agent-trailer.sh:reject-agent-trailer \

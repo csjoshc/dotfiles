@@ -17,6 +17,8 @@ for executable in git/guard/reject-agent-trailer.sh git/template/hooks/commit-ms
 done
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
+# Either would send `git config --global` past this HOME, into a file other runs share.
+unset GIT_CONFIG_GLOBAL XDG_CONFIG_HOME
 export HOME=$tmp/home GIT_CONFIG_NOSYSTEM=1
 mkdir -p "$HOME/.config/git"
 ln -s "$repo/git/guard/reject-agent-trailer.sh" "$HOME/.config/git/reject-agent-trailer"
@@ -124,6 +126,7 @@ check "a missing guard warns and lets the commit through" \
   "$([[ $rc -eq 0 ]] && grep -q 'WARNING \[commit-msg\]' <<<"$out"; echo $?)"
 
 # Clean install: bootstrap.sh makes the guard link, and a new repo then blocks a trailer.
+# --no-sync keeps sync.py from cloning pinned skills into this checkout's skills/.vendor.
 if [[ $(uname -s) == Darwin ]]; then
 mkdir -p "$tmp/bin"
 python_bin=$(command -v python3.12 || command -v python3)
@@ -131,7 +134,7 @@ ln -s "$python_bin" "$tmp/bin/python3"
 for b in brew gh code omp; do printf '#!/bin/sh\nexit 0\n' >"$tmp/bin/$b"; chmod +x "$tmp/bin/$b"; done
 export HOME=$tmp/fresh
 mkdir -p "$HOME/.local/bin"; : >"$HOME/AGENTS.md"
-PATH=$tmp/bin:$PATH "$repo/bootstrap.sh" >/dev/null 2>&1
+PATH=$tmp/bin:$PATH "$repo/bootstrap.sh" --no-sync >/dev/null 2>&1
 check "bootstrap links ~/.config/git/reject-agent-trailer" \
   "$([[ -x $HOME/.config/git/reject-agent-trailer ]]; echo $?)"
 git config --global init.templateDir "$HOME/.config/git/template"

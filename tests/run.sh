@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Entry point for every test in this repo. Six suites, in order:
-#   bootstrap  one pytest run over pyproject's testpaths, then the *_test.sh files here: bootstrap.sh,
+#   bootstrap  one pytest run (pyproject testpaths) alongside the *_test.sh files here: bootstrap.sh,
 #              lib/, harness/ and the shared config, against throwaway homes. No terminal emulator
 #              involved; they need bash, git, python3, jq and uv (skipped as missing without uv).
 #   iterm2     iterm2/tests: Dynamic Profile, daemon against a fake API, notify dual-mode, installer.
@@ -77,11 +77,20 @@ report() { # report <suite> pass|fail|skip [reason]
 }
 
 run_bootstrap() {
-  local out
+  local out f
   # Half this suite is pytest; running only the shell half would pass by not running.
   if ! command -v uv >/dev/null; then
     report bootstrap skip "missing: uv (Brewfile)"
     return
+  fi
+  # Every tests/*_test.sh runs at once, alongside pytest: each makes its own mktemp HOME and dirs and
+  # writes nothing into this checkout. Output is buffered per file and printed below in name order.
+  # A file ported to pytest drops out with no edit here; the last port deletes these lines.
+  # --changed leaves these out unless the bootstrap group covers the change.
+  if ((shell_suites)); then
+    shell_out=$(mktemp -d)
+    trap 'rm -rf "$shell_out"' EXIT
+    for f in "$here"/*_test.sh; do "$f" >"$shell_out/${f##*/}" 2>&1 & done
   fi
   echo "== dt lint"
   # DT_REPO unset: lint this repo, not a fixture.
@@ -100,18 +109,9 @@ run_bootstrap() {
   then echo "$out" | tail -1
   else status=1; echo "$out" | tail -25
   fi
-  # --changed leaves these out unless the bootstrap group covers the change.
   ((shell_suites)) || return 0
-  suite "git tidy" "$here/tidy_test.sh"
-  suite "main guard" "$here/main_guard_test.sh"
-  suite "commit-msg guard" "$here/commit_msg_guard_test.sh"
-  suite "secrets onboarding" "$here/secrets_test.sh"
-  suite "Obsidian vault setup" "$here/vaults_test.sh"
-  suite "brew drift audit" "$here/brew_drift_test.sh"
-  suite "MCP starter config" "$here/mcp_master_test.sh"
-  suite "status" "$here/status_test.sh"
-  suite "live runner" "$here/live_test.sh"
-  suite "vscode defaults" "$here/vscode_test.sh"
+  wait
+  for f in "$here"/*_test.sh; do suite "${f##*/}" cat "$shell_out/${f##*/}"; done
 }
 
 run_iterm2() {
