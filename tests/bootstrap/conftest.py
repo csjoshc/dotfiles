@@ -138,6 +138,13 @@ class Sandbox:
                 raise
         return subprocess.CompletedProcess(cmd, proc.returncode, out)
 
+    def check(self, home: Path, name: str, *, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
+        """Run one validator owned by dt without bootstrapping the fixture home."""
+        return subprocess.run(['bash', str(self.repo / 'lib/check.sh'), name],
+                              env={**os.environ, 'HOME': str(home),
+                                   'PATH': f"{self.bin}{os.pathsep}{os.environ['PATH']}", **(env or {})},
+                              capture_output=True, text=True, timeout=TIMEOUT)
+
     def run(self, home: Path, *args: str, env: dict[str, str] | None = None) -> str:
         """Runs bootstrap.sh as `home`'s user and returns stdout and stderr interleaved."""
         return self.result(home, *args, env=env).stdout

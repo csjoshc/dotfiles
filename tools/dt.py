@@ -11,7 +11,7 @@ Test seams, read only by the adapters:
   DT_REPO           checkout to inspect (default: the real parent of tools/, so a symlink works)
   DT_STATE          ledger path (default: ~/.local/state/dotfiles/applied.json)
   DT_MANIFEST       manifest path (default: <repo>/components.json)
-  DT_CHECK_TIMEOUT  seconds a check may run (default 30)
+  DT_CHECK_TIMEOUT  overrides the component check timeout (default 30 seconds)
   DT_NOW            clock for ledger stamps, ISO UTC like 2026-11-03T10:20:30Z (default: the real time)
 
 The header line `dirty: N` counts uncommitted paths in the repo (the old --status DIRTY line).
@@ -147,14 +147,14 @@ def load_manifest(repo: str) -> list[dict[str, Any]]:
 
 
 def observe_entry(entry: dict[str, Any], repo: str, fast: bool, list_files: Any,
-                  shared: dict[tuple[str, ...], dict[str, Any]] | None = None) -> dict[str, Any]:
+                  shared: dict[tuple[tuple[str, ...], float], dict[str, Any]] | None = None) -> dict[str, Any]:
     """shared, when given, holds each distinct check argv's result so components that share one run it once."""
-    timeout = float(os.environ.get("DT_CHECK_TIMEOUT") or CHECK_TIMEOUT)
+    timeout = float(os.environ.get("DT_CHECK_TIMEOUT") or entry.get("check_timeout") or CHECK_TIMEOUT)
     here = PLATFORMS.get(sys.platform, sys.platform)
     obs: dict[str, Any] = {}
     if here not in entry["platforms"]:
         obs["skip"] = f"platform {here} is not in {entry['platforms']}"
-        if here == "windows" and entry["id"] == "cc-safety-net":
+        if here == "windows" and entry["id"] in {"cc-safety-net", "harness", "wsl-harness"}:
             obs["skip"] = "native agent command guard and merge gate are unsupported; use WSL for both"
         return obs
     if entry["installed"] and not run(entry["installed"], repo, timeout)["ok"]:
@@ -166,7 +166,7 @@ def observe_entry(entry: dict[str, Any], repo: str, fast: bool, list_files: Any,
         except (OSError, subprocess.CalledProcessError) as exc:
             obs["error"] = f"cannot hash owned files: {exc}"
     if entry["check"] and not fast:
-        key = tuple(entry["check"])
+        key = (tuple(entry["check"]), timeout)
         if shared is not None and key in shared:
             obs["check"] = shared[key]
         else:
@@ -184,7 +184,7 @@ def observe(manifest: list[dict[str, Any]], repo: str, fast: bool) -> dict[str, 
             cache.append(repo_files(repo))
         return cache[0]
 
-    shared: dict[tuple[str, ...], dict[str, Any]] = {}
+    shared: dict[tuple[tuple[str, ...], float], dict[str, Any]] = {}
     return {entry["id"]: observe_entry(entry, repo, fast, list_files, shared) for entry in manifest}
 
 
@@ -423,7 +423,7 @@ def lint_main(argv: list[str]) -> int:
     return 1 if problems else 0
 
 
-PROBLEM_LINES_SHOWN = 15  # per component in text mode, as bootstrap --status printed
+PROBLEM_LINES_SHOWN = 15  # per component in text mode
 
 
 def render_text(result: dict[str, Any]) -> str:
@@ -432,6 +432,8 @@ def render_text(result: dict[str, Any]) -> str:
     body = ""
     for c in result["components"]:
         body += f"{c['state']:<19} {c['id']:<18} {' '.join(c['reason'].split())}\n"
+        body += "".join(f"         {line.strip()}\n" for line in c["check_output"].splitlines()
+                        if line.lstrip().startswith("secrets:"))
         if c["state"] in ("ok", "skip"):
             continue
         shown, more = dt_core.problem_lines(c["check_output"], PROBLEM_LINES_SHOWN)

@@ -176,11 +176,10 @@ def test_status_shows_the_layers_and_flags_a_missing_pack_folder(sandbox):
     h = sandbox.home("h")
     pack = new_pack(sandbox, "stat-pack")
     sandbox.run(h, "--add-pack", str(pack))
-    out = sandbox.run(h, "--status")
-    assert has_line(r"^base ", out), out
+    out = sandbox.check(h, "packs").stdout
     assert has_line(r"^pack 50 +stat-pack .*links ok=[1-9][0-9]* broken=0", out), out
     pack.rename(pack.with_name("stat-pack.gone"))
-    out = sandbox.run(h, "--status")
+    out = sandbox.check(h, "packs").stdout
     assert "stat-pack  MISSING" in out, out
     out = sandbox.run(h)
     assert has_line(r"^SKIP .*stat-pack", out) and has_line(r"^Done", out), out

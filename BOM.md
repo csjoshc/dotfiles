@@ -7,7 +7,7 @@ Mac unless a line says Windows.
 
 ## Drift
 
-`./bootstrap.sh --status` is the one read-only report for this machine.
+`dt` is the read-only report for this machine (native Windows: `pwsh -File tools/dt.ps1`).
 It checks base links, WezTerm shadows and build, Brewfile shadows, packs and vaults, then one `ok`, `skip` or `DRIFT` line per component: iTerm2 and Warp (`install.sh --check`), OMP (installed or not), the macOS defaults below, skill links (`skills/sync/sync.py --audit`) and agent harness configs (`harness/apply.py --check`).
 It exits 1 on any drift; rerunning `./bootstrap.sh` repairs what it owns, and a second run changes nothing (`tests/bootstrap/fix_links_test.py`).
 
@@ -220,7 +220,7 @@ Apps read these at launch; press-and-hold needs a logout.
   `gh-gate/rulebook.json` is refreshed on every run; an existing `rule.json` is the user's and is kept, so it must list `gh-gate` (the status probe reports it when it does not).
   Gaps, by design of its exact-token rules: `gh -R o/r pr merge` is missed (an unknown option does not consume its value, so the rule fails open), and REST `gh api .../pulls/N/merge`, GraphQL merge mutations and `git push` to a protected branch cannot be expressed.
   Those stay with the merge gate, and an invalid `rule.json` silently turns the rules off, which only the status probe notices.
-  `bootstrap.sh --status` checks that it blocks a probe (`git reset --hard`, then `gh pr merge 1`), because a missing guard lets every command through silently.
+  `dt` checks that it blocks a probe (`git reset --hard`, then `gh pr merge 1`), because a missing guard lets every command through silently.
   `python3 harness/apply.py --check` reports drift, `--dry-run` previews and no argument applies; `bootstrap.sh` applies every part on each run; WSL applies `omp.defaults` on every run and the notify parts with `--agent-hooks`.
   Codex `config.toml` `notify` is checked, never written.
   `wezterm/install.ps1 -AgentHooks` reads the Windows entry of the same file.
@@ -249,7 +249,7 @@ Seeding a vault:
 Register and seed a Mac vault with `./bootstrap.sh --add-vault <vault-path>`.
 It fills missing settings and preserves differing files; `--update` explicitly refreshes shared settings.
 Use `--capture-vault <vault-path>` to copy reviewed vault changes back into `obsidian/`, and `--remove-vault <vault-path>` to unregister without deleting the vault.
-`./bootstrap.sh --status` reports registered vault drift and missing shared settings.
+`dt` reports registered vault drift and missing shared settings.
 
 Rules:
 

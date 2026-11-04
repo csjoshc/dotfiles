@@ -14,7 +14,9 @@ ACTIVATE_KINDS = ("none", "reload", "rerun", "restart", "newshell")
 RISKS = ("safe", "ask")
 SHARED_SCRIPTS = ("lib/check.sh",)  # the check dispatcher belongs to no single component
 OUTPUT_LIMIT = 2048  # bytes of non-problem check output kept in the plan
-PROBLEM_LINE = re.compile(r"(FAIL|WARN|ERROR|DRIFT|MISSING|BROKEN|WRONG|conflict|SHADOW|REPLACED|BUILD|LONG)(\s|$)")
+# Keep nested WSL planner problems visible in native Windows dt.
+PROBLEM_LINE = re.compile(r"(FAIL|WARN|ERROR|DRIFT|MISSING|BROKEN|WRONG|conflict|SHADOW|REPLACED|BUILD|LONG|"
+                          r"unknown|changed|drift|pending-activation)(\s|$)")
 PROBLEM_CAP = 200  # problem lines kept per component
 MORE_LINE = re.compile(r"\.\.\. (\d+) more")
 
@@ -52,15 +54,17 @@ def _validate_entry(raw: Any, where: str) -> dict[str, Any]:
         raise ManifestError(f"{name}: activate.safe must be true or false")
     if activate.get("command") is not None and not _argv(activate["command"]):
         raise ManifestError(f"{name}: activate.command must be an argv list, not a string")
-    timeout = raw.get("apply_timeout")
-    if timeout is not None and (isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or timeout <= 0):
-        raise ManifestError(f"{name}: apply_timeout must be a positive number of seconds")
+    for field in ("apply_timeout", "check_timeout"):
+        timeout = raw.get(field)
+        if timeout is not None and (isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or timeout <= 0):
+            raise ManifestError(f"{name}: {field} must be a positive number of seconds")
     risk = raw.get("risk", "safe")
     if risk not in RISKS:
         raise ManifestError(f"{name}: risk must be one of {', '.join(RISKS)}")
     return {"id": cid, "title": raw.get("title", cid), "platforms": platforms, "installed": raw.get("installed"),
             "owns": owns, "check": raw.get("check"), "apply": raw.get("apply"),
-            "activate": {"safe": True, **activate}, "risk": risk, "apply_timeout": raw.get("apply_timeout")}
+            "activate": {"safe": True, **activate}, "risk": risk, "apply_timeout": raw.get("apply_timeout"),
+            "check_timeout": raw.get("check_timeout")}
 
 
 def validate_manifest(data: Any) -> list[dict[str, Any]]:

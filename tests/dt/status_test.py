@@ -18,6 +18,47 @@ CORE = ROOT / "tools/dt_core.py"
 
 
 class StatusTests(DtCase):
+    def test_secrets_advice_is_visible_without_failing_or_changing_component_state(self):
+        message = 'secrets: empty in work.env: EXAMPLE_TOKEN; fill it in'
+        self.set_manifest(component('secrets', owns=[], check=[sys.executable, '-c', f'print({message!r})']))
+        result = self.dt()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn(message, result.stdout)
+        by_id, _ = self.plan()
+        self.assertEqual(by_id['secrets']['state'], 'ok')
+        self.assertIn(message, by_id['secrets']['check_output'])
+
+    def test_nested_secrets_advice_is_visible_in_native_host_check_output(self):
+        message = 'secrets: empty in work.env: EXAMPLE_TOKEN; fill it in'
+        self.set_manifest(component('windows-host', owns=[],
+                                    check=[sys.executable, '-c', f'print({("         " + message)!r})']))
+        result = self.dt()
+        self.assertEqual(result.returncode, 0)
+        self.assertIn(message, result.stdout)
+
+    def test_nested_planner_problems_remain_visible_in_text_output(self):
+        report = "unknown wsl-base never applied on this machine\npending-activation wsl-harness trust hooks in /hooks"
+        check = [sys.executable, '-c', f'print({report!r}); raise SystemExit(1)']
+        self.set_manifest(component('windows-host', owns=[], check=check))
+        result = self.dt()
+        self.assertIn('unknown wsl-base never applied on this machine', result.stdout)
+        self.assertIn('pending-activation wsl-harness trust hooks in /hooks', result.stdout)
+
+    def test_component_check_timeout_is_enforced_and_environment_can_override(self):
+        check = [sys.executable, "-c", "import time; time.sleep(0.3)"]
+        self.set_manifest(component("slow", owns=[], check=check, check_timeout=0.1))
+        self.assertEqual(self.states()["slow"], "drift")
+        self.assertEqual(self.states(DT_CHECK_TIMEOUT="2")["slow"], "ok")
+
+    def test_same_check_with_distinct_timeouts_is_not_shared(self):
+        check = [sys.executable, "-c", "import time; time.sleep(0.3)"]
+        self.set_manifest(component("short", owns=[], check=check, check_timeout=0.1),
+                          component("long", owns=[], check=check, check_timeout=2))
+        self.assertEqual(self.states(), {"short": "drift", "long": "ok"})
+
+    def test_nonpositive_component_check_timeout_is_rejected(self):
+        self.assert_manifest_rejected("check_timeout", component("slow", owns=[], check=["true"], check_timeout=0))
+
     # AC-1
     def test_no_ledger_every_hashable_component_unknown(self):
         self.set_manifest(component("a"), component("b"), component("c", owns=[], check=["true"]))

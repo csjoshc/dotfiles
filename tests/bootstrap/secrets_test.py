@@ -128,33 +128,33 @@ def test_status_hints_follow_what_is_declared_and_never_print_a_value(sandbox):
     # red-first: exempt characterization of the shell suite this file replaced
     home = sandbox.home("home")
     work_overlay(home)
-    out = sandbox.run(home, "--status")
+    out = sandbox.check(home, "secrets").stdout
     assert re.search(r"^secrets: .*missing; run \./bootstrap\.sh --secrets", out, re.M), out
     assert "personal.env" not in out, out
     sandbox.run(home, "--secrets")
-    out = sandbox.run(home, "--status")
+    out = sandbox.check(home, "secrets").stdout
     assert re.search(
         r"^secrets: empty in work\.env: JIRA_API_TOKEN, CONFLUENCE_API_TOKEN, CONFLUENCE_URL, CONFLUENCE_USERNAME;",
         out, re.M,
     ), out
     assert len(re.findall(r"^secrets:", out, re.M)) == 1
     personal_overlay(home)
-    out = sandbox.run(home, "--status")
+    out = sandbox.check(home, "secrets").stdout
     assert re.search(r"^secrets: .*personal\.env is missing", out, re.M), out
     sandbox.run(home, "--secrets")
     work = sec(home) / "work.env"
     work.write_text(
         f"JIRA_API_TOKEN={FAKE}\nCONFLUENCE_API_TOKEN={FAKE}\nCONFLUENCE_URL={FAKE}\nCONFLUENCE_USERNAME={FAKE}\n"
     )
-    out = sandbox.run(home, "--status")
+    out = sandbox.check(home, "secrets").stdout
     assert re.search(r"^secrets: empty in personal\.env: PERSONAL_ONE;", out, re.M), out
     assert re.search(r"^secrets: empty in work\.env:", out, re.M) is None
     (sec(home) / "personal.env").write_text(f"PERSONAL_ONE={FAKE}\n")
-    out = sandbox.run(home, "--status")
+    out = sandbox.check(home, "secrets").stdout
     assert re.search(r"^secrets:", out, re.M) is None, out
     assert FAKE not in out
     other = sandbox.home("empty")
-    assert re.search(r"^secrets:", sandbox.run(other, "--status"), re.M) is None
+    assert re.search(r"^secrets:", sandbox.check(other, "secrets").stdout, re.M) is None
 
 
 def test_a_private_overlay_adds_names_and_a_derived_value_is_not_empty(sandbox):
@@ -179,7 +179,7 @@ def test_a_private_overlay_adds_names_and_a_derived_value_is_not_empty(sandbox):
     assert "REMOTE_TOKEN=" in work
     assert "REMOTE_TOKEN: empty" in out
     assert "REMOTE_AUTH: set (derived)" in out
-    hinted = sandbox.run(home, "--status")
+    hinted = sandbox.check(home, "secrets").stdout
     assert re.search(r"^secrets: empty in work\.env: .*REMOTE_TOKEN", hinted, re.M), hinted
     assert "REMOTE_AUTH" not in hinted
     bare = sandbox.home("bare")

@@ -16,7 +16,7 @@ The dependency points one way: the pack plugs into bootstrap, and bootstrap neve
    Credential access must work on macOS and WSL without Keychain; `./bootstrap.sh --secrets` maintains private-file fallbacks, not encrypted storage.
 
 Every later `./bootstrap.sh` re-installs the registered shared drop-ins and reports private skill definitions for native reconciliation.
-`./bootstrap.sh --status` shows the packs and their link health.
+`dt` shows the packs and their link health.
 `./bootstrap.sh --remove-pack acme-pack` unregisters it and removes the links it made.
 
 ## What each file does

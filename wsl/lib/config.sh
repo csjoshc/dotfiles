@@ -52,20 +52,3 @@ wsl_config_action() {
     *) echo "unknown configuration action: $action" >&2; return 2 ;;
   esac
 }
-
-wsl_config_status() {
-  local failed=0 vault_status
-  wsl_shell_status || failed=1
-  wsl_default_shell_status || failed=1
-  packs_status || failed=1
-  guard_status || failed=1
-  if wsl_linux_command jq; then
-    vault_status=$(vaults_status) || failed=1
-    printf '%s\n' "$vault_status"
-    if [[ $vault_status =~ (^|$'\n')DRIFT[[:space:]] ||
-          $vault_status =~ missing=[1-9] || $vault_status =~ [[:space:]]MISSING[[:space:]] ]]; then failed=1; fi
-  else
-    echo 'vault: Linux jq missing; cannot inspect registered vaults'; failed=1
-  fi
-  return "$failed"
-}

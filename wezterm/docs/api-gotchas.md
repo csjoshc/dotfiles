@@ -31,7 +31,7 @@ Do not restore the former `0.6cell` left border or `6.5pt` top border: those off
 On the pinned build, `mouse_event_tab_bar` in upstream `wezterm-gui/src/termwindow/mouseevent.rs` still starts window dragging from blank/status areas regardless of `TITLE`.
 There is no config switch for disabling that path, so a native title bar separates the controls visually but does not make the tab strip entirely non-draggable.
 WezTerm also has no drag-to-reorder for tabs; use the Move tab left/right shortcuts.
-`bootstrap.sh` holds the build this was checked on (`WEZTERM_KNOWN_GOOD`); `--status` and an opted-in install print a `BUILD` line when the installed build differs, and `--status` exits 1.
+`lib/status.sh` holds the build this was checked on (`WEZTERM_KNOWN_GOOD`); `dt` and an opted-in install report `BUILD` when it differs, and `dt` reports drift.
 After an upgrade, open a new window, check the tab bar, then move the pin.
 
 ## Fancy tab bar

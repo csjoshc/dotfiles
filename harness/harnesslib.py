@@ -22,8 +22,19 @@ ADAPTERS = REPO / "skills/hooks/adapters"
 GATE_MARK = "merge-gate"
 # Hooks this repo used to register; apply removes them so a deleted script never runs (or fails).
 RETIRED = tuple(MANAGED["retired_hooks"])
-# Drift words shared with bootstrap.sh --status; the rest describe what apply did.
+# Drift words consumed by dt; the rest describe what apply did.
 PROBLEMS = {"MISSING", "DRIFT", "conflict"}
+
+
+def omp_profile(value: str) -> str | None:
+    selected = value.strip()
+    if not selected or selected == "default":
+        return None
+    # OMP's own profile-name rule, on every platform: apply must not guard a profile OMP refuses.
+    if (not re.fullmatch(r"[a-z0-9][a-z0-9._-]{0,63}", selected) or selected.endswith(".")
+            or re.fullmatch(r"(?i:CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9])(?:\..*)?", selected)):
+        raise Conflict("invalid OMP profile name; no profile was changed")
+    return selected
 
 
 @dataclass
@@ -51,11 +62,25 @@ class Context:
 
     def root(self, name: str) -> Path:
         xdg = Path(os.environ.get("XDG_CONFIG_HOME") or self.home / ".config")
+        if name == "omp":
+            base = Path(os.path.normpath(self.home / (os.environ.get("PI_CONFIG_DIR") or ".omp").lstrip("/")))
+            selected = omp_profile(os.environ.get("OMP_PROFILE", os.environ.get("PI_PROFILE", "")))
+            if selected:
+                # OMP's named profile takes precedence over PI_CODING_AGENT_DIR.
+                return base / "profiles" / selected / "agent"
+            override = os.environ.get("PI_CODING_AGENT_DIR")
+            try:
+                previous = omp_profile(os.environ.get("PI_PROFILE", ""))
+            except Conflict:
+                previous = None
+            # Switching back to default discards the directory OMP exported for its old profile.
+            if override and previous and Path(override) == base / "profiles" / previous / "agent":
+                override = None
+            return Path(override) if override else base / "agent"
         return {
             "claude": Path(os.environ.get("CLAUDE_CONFIG_DIR") or self.home / ".claude"),
             "codex": Path(os.environ.get("CODEX_HOME") or self.home / ".codex"),
             "opencode": xdg / "opencode",
-            "omp": Path(os.environ.get("PI_CODING_AGENT_DIR") or self.home / ".omp" / "agent"),
             "devin": xdg / "devin",
         }[name]
 

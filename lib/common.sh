@@ -110,8 +110,7 @@ guard_denies() {
 
 # A missing or broken guard lets every command through without a word, so check that it blocks.
 # The gh probe catches a rulebook that is missing, invalid or a symlink: cc-safety-net drops its
-# rules silently then. bootstrap.sh, bootstrap-wsl.sh --status and lib/check.sh call this; $0 would
-# name lib/check.sh.
+# rules silently then. dt calls this through lib/check.sh; the installer hint names setup commands.
 guard_status() {
   if ! guard_denies "git reset --hard"; then
     echo "DRIFT    cc-safety-net is missing or does not block (rerun bootstrap.sh, or bootstrap-wsl.sh in WSL)"

@@ -36,6 +36,16 @@ class CheckoutBoundary(unittest.TestCase):
             self.assertIn("linked worktree", result.stderr)
 
 
+class GuardPlatformReport(unittest.TestCase):
+    def test_native_windows_guard_checks_explain_the_wsl_boundary(self):
+        for name in ("cc-safety-net", "harness", "wsl-harness"):
+            with self.subTest(name=name), mock.patch.object(dt.sys, "platform", "win32"):
+                entry = {"id": name, "platforms": ["mac", "linux"]}
+                report = dt.observe_entry(entry, ".", False, lambda: [])
+                self.assertIn("unsupported", report["skip"])
+                self.assertIn("WSL", report["skip"])
+
+
 class ProcessBoundary(unittest.TestCase):
     def test_timeout_terminates_child_and_descendant(self):
         with tempfile.TemporaryDirectory(prefix="dt tree ", ignore_cleanup_errors=True) as temporary:

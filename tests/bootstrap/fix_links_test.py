@@ -89,7 +89,7 @@ def sandbox(sandbox, monkeypatch):
     # Homebrew and the system, so no tool from the caller's own bin dirs answers instead.
     monkeypatch.setenv("PATH", os.pathsep.join([str(sandbox.bin), "/opt/homebrew/bin", "/usr/bin", "/bin",
                                                 "/usr/sbin", "/sbin"]))
-    # WezTerm sets it in every pane, and --status then reports the linked config as shadowed.
+    # WezTerm sets it in every pane, and dt then reports the linked config as shadowed.
     monkeypatch.delenv("WEZTERM_CONFIG_FILE", raising=False)
     sandbox.commit(SYNC_STUB)
     return sandbox
@@ -139,8 +139,8 @@ def test_missing_links_come_back_relative_and_status_turns_green(sandbox, health
     assert {rel: (healthy / rel).resolve() for rel in DRIFTED} == {
         rel: sandbox.repo / src for rel, src in DRIFTED.items()}
     assert [rel for rel in DRIFTED if not is_relative(healthy / rel)] == []
-    status = sandbox.result(healthy, "--status")
-    assert status.returncode == 0 and has_line(rf"^base links ok={N} problems=0$", status.stdout), status.stdout
+    status = sandbox.check(healthy, "base-links")
+    assert status.returncode == 0 and status.stdout == "", status.stdout
 
 
 def test_an_absolute_managed_link_becomes_relative_without_a_backup(sandbox, healthy):
@@ -151,7 +151,7 @@ def test_an_absolute_managed_link_becomes_relative_without_a_backup(sandbox, hea
     assert result.returncode == 0 and named("relink", result.stdout) == [str(link)], result.stdout
     assert is_relative(link) and link.samefile(sandbox.repo / "git/tidy.sh")
     assert list(link.parent.glob("git-tidy.pre-bootstrap.*")) == []
-    status = sandbox.result(healthy, "--status")
+    status = sandbox.check(healthy, "base-links")
     assert status.returncode == 0, status.stdout
 
 

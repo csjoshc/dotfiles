@@ -9,7 +9,7 @@ Run it from this checkout on a new machine, then rerun it to apply committed set
 ```
 
 The script is safe to rerun: it adds Homebrew packages, links shared configuration, copies VS Code defaults only when missing, and moves conflicting files aside as `*.pre-bootstrap.<timestamp>` instead of deleting them.
-Check `./bootstrap.sh --status` to inspect links and registered packs.
+Run `dt` to inspect links and registered packs.
 
 ## Why it is structured this way
 

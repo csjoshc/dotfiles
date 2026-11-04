@@ -232,7 +232,7 @@ vault_remove() { # vault_remove <dir>
   local dir reg
   dir=$(cd "$1" 2>/dev/null && pwd) || dir=$1
   reg=$VAULTS_DIR/$(basename "$dir")
-  [[ -L $reg && $(readlink "$reg") == "$dir" ]] || { echo "vault: $1 is not registered (see ./bootstrap.sh --status)"; exit 1; }
+  [[ -L $reg && $(readlink "$reg") == "$dir" ]] || { echo "vault: $1 is not registered (see dt)"; exit 1; }
   echo "unlink   $reg (vault files left as they are)"
   (( DRY )) || rm "$reg"
 }
