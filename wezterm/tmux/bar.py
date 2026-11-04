@@ -1,31 +1,25 @@
 #!/usr/bin/env python3
-"""tmux status bar right side drawn like the WezTerm tab bar: agent badges, else the clock.
+"""tmux status job that keeps each tab's repo@branch label where the tab formats read it.
 
-  bar.py right SOCKET SESSION_ID STAMP         badges, else the clock; refreshes tab labels
+  bar.py labels SOCKET SESSION_ID
 
-The tab pills are plain tmux formats (the @bar_ options in tmux.conf), so drawing a tab waits on
-nothing. This job stores each tab's repo@branch label where those formats read it; tmux reruns it,
-async, on the tick and on any redraw a second after its last run, so a tab action still spawns it.
-STAMP is any text that changes with the state (tmux reruns a #() job when its command changes),
-so a new agent status redraws at once instead of on the next status interval.
-Ported from wezterm/lib/agent_status.lua (status_summary), which the native setup still uses.
+Everything the bar draws is a plain tmux format (the @bar_ options in tmux.conf); this job prints
+nothing. tmux reruns it, async, on the tick and on any redraw in a later second than its last run,
+so a tab action or a cd still relabels within a few seconds.
+Ported from wezterm/lib/agent_status.lua (format-tab-title), which the native setup still uses.
 """
-import hashlib
 import os
 import subprocess
 import sys
-import tempfile
 import time
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "..", "wsl"))
-from project_label import clean, project_label  # noqa: E402
+from project_label import clean, repo_label  # noqa: E402
 
-KIND_BG = {"waiting": "#f5a142", "error": "#f38ba8", "done": "#a6e3a1"}
-STATUS_FG = "#11111b"
-CONTEXT_FG = "#6c7086"
-KINDS = ("waiting", "error", "done")
-BADGE = {"waiting": "waiting", "error": "failed", "done": "done"}
 SEP = "\x1f"
+# One budget for the whole run: a slow path (a network mount, a git fallback) must not hold up the
+# rest, and a tab whose label missed it keeps the one it has.
+LABEL_BUDGET = 1
 
 
 def tmux(socket, *args):
@@ -33,59 +27,34 @@ def tmux(socket, *args):
                           timeout=2, check=True).stdout
 
 
-# Just under status-interval: each tick refreshes, reruns from tab actions between ticks reuse it.
-LABEL_TTL = 4
-# Seconds for both git calls; this job is off the tab path, so a loaded machine can take its time.
-LABEL_BUDGET = 1
-
-
-def cached_label(path):
-    """project_label costs two git calls; tabs switched to within a few seconds reuse the answer.
-
-    The cache lives in a private per-user directory; it is skipped if that is not ours."""
-    try:
-        root = os.path.join(tempfile.gettempdir(), f"bar-label-{os.getuid()}")
-        os.makedirs(root, mode=0o700, exist_ok=True)
-        info = os.lstat(root)
-        if not os.path.isdir(root) or os.path.islink(root) or info.st_uid != os.getuid():
-            return project_label(path, budget=LABEL_BUDGET)
-        entry = os.path.join(root, hashlib.sha1(path.encode()).hexdigest())
-        try:
-            if time.time() - os.stat(entry).st_mtime < LABEL_TTL:
-                with open(entry, encoding="utf-8") as handle:
-                    return handle.read()
-        except OSError:
-            pass
-        found = project_label(path, budget=LABEL_BUDGET)
-        scratch = f"{entry}.{os.getpid()}"
-        with open(scratch, "w", encoding="utf-8") as handle:
-            handle.write(found)
-        os.replace(scratch, entry)
-        return found
-    except OSError:
-        return project_label(path, budget=LABEL_BUDGET)
-
-
 LABEL_ROW = SEP.join(["#{window_active}", "#{pane_id}", "#{pane_current_path}", "#{@bar_label_path}",
                       "#{@bar_label}", "#{@bar_session_path}", "#{@bar_session_label}"])
 
 
-def label_updates(rows, label_of=cached_label):
+def label_updates(rows, label_of):
     """tmux set-option commands for every label a tab shows wrong; none when all are current.
 
+    label_of returns None for a path it ran out of time on; those tabs are left as they are.
     Only changes are written: a write redraws the bar, which can rerun this job."""
     # A directory name with a newline splits its row; that tab keeps the plain folder name.
     tabs = [fields for fields in (row.split(SEP) for row in rows.splitlines())
             if len(fields) == 7 and fields[2]]
-    found = {path: clean(label_of(path)) for path in {fields[2] for fields in tabs}}
+    current = {fields[2] for fields in tabs if fields[0] == "1"}
+    found = {}
+    for path in sorted({fields[2] for fields in tabs}, key=lambda path: path not in current):
+        label = label_of(path)
+        if label is not None:
+            found[path] = clean(label)
     commands = []
     session = next(((fields[5], fields[6]) for fields in tabs), ("", ""))
     for active, pane, path, _, _, session_path, session_label in tabs:
-        if active == "1" and (session_path, session_label) != (path, found[path]):
+        if active == "1" and path in found and (session_path, session_label) != (path, found[path]):
             session = (path, found[path])
             commands += [["set-option", "-t", pane, "@bar_session_label", found[path]],
                          ["set-option", "-t", pane, "@bar_session_path", path]]
     for _, pane, path, pane_path, pane_label, _, _ in tabs:
+        if path not in found:
+            continue
         # What the tab format shows: the pane's own label, else the session's, for this path.
         shown = pane_label if pane_path == path else session[1] if session[0] == path else None
         if shown != found[path]:
@@ -94,52 +63,31 @@ def label_updates(rows, label_of=cached_label):
     return commands
 
 
-def refresh_labels(socket, session):
-    # One call each: tmux splits an argv word ending in ";", and a path can end in one.
-    for command in label_updates(tmux(socket, "list-windows", "-t", session, "-F", LABEL_ROW)):
-        tmux(socket, *command)
+def labels(socket, session):
+    deadline = time.monotonic() + LABEL_BUDGET
 
+    def label_of(path):
+        try:
+            return repo_label(path, deadline)
+        except subprocess.TimeoutExpired:
+            return None
 
-def right(socket, session):
     try:
-        refresh_labels(socket, session)
+        # One call each: tmux splits an argv word ending in ";", and a path can end in one.
+        for command in label_updates(tmux(socket, "list-windows", "-t", session, "-F", LABEL_ROW), label_of):
+            tmux(socket, *command)
     except subprocess.CalledProcessError:
-        pass  # a tab closed while git ran; the badges still draw and the next run relabels
-    rows = tmux(socket, "list-panes", "-s", "-t", session, "-F", "#{@bootstrap_agent}")
-    synced = tmux(socket, "display-message", "-p", "-t", session, "#{synchronize-panes}").strip()
-    return render_right(rows.split(), synced == "1", time.strftime("%H:%M"))
-
-
-def counts(statuses):
-    return {kind: sum(1 for s in statuses if s == kind) for kind in KINDS}
-
-
-def top(found):
-    return next((kind for kind in KINDS if found[kind]), None)
-
-
-def render_right(statuses, synced, clock):
-    """Broadcast badge, then one badge per kind (status_summary); the clock only when calm."""
-    found = counts(statuses)
-    out = ""
-    if synced:
-        out += f"#[bg={KIND_BG['error']},fg={STATUS_FG},bold] \u25cf BROADCAST #[default] "
-    for kind in KINDS:
-        if found[kind]:
-            out += f"#[bg={KIND_BG[kind]},fg={STATUS_FG},bold] {found[kind]} {BADGE[kind]} #[default] "
-    if not top(found):
-        out += f"#[fg={CONTEXT_FG}]{clock} "
-    return out
+        pass  # a tab closed mid-run; the next run relabels
 
 
 def main():
-    if sys.argv[1] == "right":
-        print(right(sys.argv[2], sys.argv[3]), end="")
+    if sys.argv[1] == "labels":
+        labels(sys.argv[2], sys.argv[3])
 
 
 if __name__ == "__main__":
     try:
         main()
     except (OSError, IndexError, ValueError, subprocess.SubprocessError) as error:
-        # A broken bar must say why rather than go blank.
+        # A broken job must say why rather than fail silently.
         print(f"bar: {error}"[:60], end="")

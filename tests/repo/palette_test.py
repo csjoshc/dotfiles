@@ -48,7 +48,6 @@ ROLES = {
     "warp/lib/warp_config.py": ANSI - {"base"} | {"mantle"},
     "windows/terminal.json": ANSI | {"mantle", "overlay0", "overlay1"},
     "wsl/tmux.conf": TAB | {"base", "blue", "crust", "mantle", "overlay1", "surface1", "surface2", "text"},
-    "wsl/agent-summary.py": TAB | {"tab.processing"},
     "wsl/notify.sh": TINT,
     "wezterm/tmux/tmux.conf": TAB | {"crust"},
     "wezterm/tmux/theme-dark.conf": TINT | {"base", "blue", "crust", "mantle", "overlay0", "subtext0", "surface1",
@@ -56,7 +55,6 @@ ROLES = {
     "wezterm/tmux/theme-light.conf": TINT_LIGHT | {f"latte.{n}" for n in ("base", "blue", "crust", "mantle", "overlay0",
                                                                           "subtext0", "surface1", "surface2",
                                                                           "text")},
-    "wezterm/tmux/bar.py": TAB | {"crust", "overlay0"},
     "zsh/starship.toml": {"blue", "mauve", "overlay0", "red", "yellow"}
     | {f"latte.{n}" for n in ("blue", "mauve", "red", "subtext0")} | {"ink.yellow"},
 }
@@ -150,13 +148,14 @@ class PaletteTests(unittest.TestCase):
             self.assertEqual(theme, dict(want), mode)
         bridge = read("wezterm/wsl_bridge.py")
         self.assertEqual(kind_colours(bridge, "colors ="), dict(tint))
-        summary = kind_colours(read("wsl/agent-summary.py"), "COLORS =")
+        summary = {k: c for c, k in re.findall(r"#\[fg=(#[0-9a-f]{6})\]#\{E:@agents_(\w+)\}", read("wsl/tmux.conf"))}
         self.assertEqual(summary, {k: tab[k] for k in ("waiting", "done", "processing", "error")})
         tmux = dict(re.findall(r"@bootstrap_agent\},(\w+)\},#\[fg=(#[0-9a-f]{6})\]", read("wsl/tmux.conf")))
         self.assertEqual({k: tmux.get(k) for k in kinds}, {k: tab[k] for k in kinds})
         pill = dict(re.findall(r"#\{==:#\{E:@bar_kind\},(\w+)\},(#[0-9a-f]{6})", read("wezterm/tmux/tmux.conf")))
         self.assertEqual(pill, {k: tab[k] for k in kinds})
-        self.assertEqual(kind_colours(read("wezterm/tmux/bar.py"), "KIND_BG ="), {k: tab[k] for k in kinds})
+        badge = dict(re.findall(r"@bar_seg_(\w+) '#\[fg=(#[0-9a-f]{6})", read("wezterm/tmux/tmux.conf")))
+        self.assertEqual({k: badge[k] for k in kinds}, {k: tab[k] for k in kinds})
 
 if __name__ == "__main__":
     unittest.main()

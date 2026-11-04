@@ -38,7 +38,7 @@ def setup(directory, nonce):
     (repo / 'private-uncommitted.txt').write_text('must remain in source\n')
     bindir = home / '.local/bin'
     bindir.mkdir(parents=True)
-    scripts = {'clone': 'clone.sh', 'fanout': 'fanout.sh', 'agent-summary': 'agent-summary.py',
+    scripts = {'clone': 'clone.sh', 'fanout': 'fanout.sh',
                'jump-agent': 'jump-agent.py', 'select-pane': 'select-pane.py',
                'quick-select': 'quick-select.py', 'workspace': 'workspace.py',
                'save-scrollback': 'scrollback.py', 'open-file': 'open-file.py'}
