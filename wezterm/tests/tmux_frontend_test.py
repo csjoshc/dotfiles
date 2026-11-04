@@ -365,6 +365,29 @@ class SessionTests(unittest.TestCase):
         self.wait(lambda: self.tmux("display-message", "-p", "-c", client, "#{window_index}").strip() == "3",
                   "Cmd+9 did not select the last tab")
 
+    def test_clicking_a_tab_selects_it(self):
+        self.tmux("-f", str(TMUX_DIR / "tmux.conf"), "new-session", "-d", "-s", "m", "-c", "/tmp")
+        for _ in range(2):
+            self.tmux("new-window", "-t", "m:", "-c", "/tmp")
+        for index, name in enumerate("abc", 1):
+            self.tmux("rename-window", "-t", f"m:{index}", name)
+        self.tmux("select-window", "-t", "m:1")
+        proc = self.window(30)
+        self.wait(lambda: any(s[1] == "1" for s in self.sessions()), "no attach")
+        client = self.tmux("list-clients", "-F", "#{client_name}").split()[0]
+        # The middle of the third pill on row 1, in the columns bar.py draws: SGR press then release.
+        pill = len(re.sub(r"#\[[^\]]*\]", "", bar.tabs(*("0", "x1", "xa", "x0", "x0", "x1", "xzsh", "x/tmp", "xzsh", "x."))))
+        column = 2 * pill + pill // 2
+        click = f"\x1b[<0;{column};1M\x1b[<0;{column};1m".encode()
+
+        def clicked():
+            # The bar is drawn by an async job, so keep clicking until it has appeared.
+            proc.stdin.write(click)
+            proc.stdin.flush()
+            time.sleep(0.2)
+            return self.tmux("display-message", "-p", "-c", client, "#{window_index}").strip() == "3"
+        self.wait(clicked, "clicking the third tab did not select it")
+
     def test_close_pane_closes_a_plain_program_at_once(self):
         self.tmux("-f", str(TMUX_DIR / "tmux.conf"), "new-session", "-d", "-s", "c")
         pane = self.tmux("split-window", "-P", "-F", "#{pane_id}", "-t", "c:", "sleep 300").strip()
