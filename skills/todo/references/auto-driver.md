@@ -21,7 +21,7 @@ Bare `/todo` and `/todo auto` use this loop. `/todo auto <N>` caps tickets;
 | `audit findings` | Fix or **HALT** with the finding |
 | `dag-done` | Invoke spec |
 | `lite-ready` / `ready-for-build` / `partial-build` | Build waves |
-| `slice-gate-pending` | Gate review; use independent review when feasible and record inline review otherwise |
+| `slice-gate-pending` | Gate review; use independent review when feasible and record inline review otherwise. With the plan's last gate, start the aggregate review (`pr-create` Phase 0.3, read-only) alongside it; its findings block per that phase's follow-up rule |
 | `build-unscoped` | Resume the in-flight ticket in a subagent; run `tdd` Phase 0 before continuing |
 | `mid-build-resume` | Resume the in-flight ticket in a subagent |
 | `all-complete` | Apply the aggregate PR size/scope checkpoint in Build waves step 7, then take the requested endpoint: print the delivery handoff, then stop (`build`) or continue into `pr-create` (`through PR`, `through merge-ready`) |
@@ -32,7 +32,10 @@ ticket-review is optional. Do not wait on a critic report.
 
 1. Confirm the source worktree is clean before the first source change. Ignore
    `.agent-local/plan/`, `.agent-local/tickets/`, and other local planning artifacts. If unrelated
-   source changes exist, stop and ask.
+   source changes exist, stop and ask. If the plan has a `Lands: alone` ticket
+   or a PR endpoint, ask once whether its branches may be pushed and opened as
+   PRs as their gates pass; the answer holds for the whole drive. Keep driving
+   meanwhile; until a yes, push nothing. Never merge.
 2. **Next wave.** From the DAG, take tickets whose `Depends-On` are COMPLETE.
    Lite mode: one ticket at a time unless `Depends-On` is explicit.
    Ask mode: answer this wave's gate questions and record them before any
@@ -44,7 +47,9 @@ ticket-review is optional. Do not wait on a critic report.
 4. **Spawn.** Pick the runner (see Runner selection below). Either way, each
    ticket gets one subagent whose brief is the build template plus the
    ticket's absolute path. Pointers only. For frontend UI scope, the brief
-   tells the subagent to invoke `ui`.
+   tells the subagent to invoke `ui`. As the wave starts, post its ticket ids,
+   an ETA as a clock time (from `longrun.sh` history, else the tickets' Verify
+   duration comments), and what will wake you.
    - *Harness runner:* write one throwaway run covering this wave and its
      review; the run's phases are the wave then the reviewer.
    - *Fallback:* one `Agent` call per ticket, same turn, background. If the
@@ -54,15 +59,26 @@ ticket-review is optional. Do not wait on a critic report.
 5. **Review.** Capture the after-wave snapshot and pass both snapshots,
    ownership, and reports to the reviewer in `~/dotfiles/skills/shared/EVIDENCE_REVIEWER.md`.
    Include uncommitted and untracked source; earlier tickets' work is part of
-   the before-state, not new drift. The reviewer reads builders' check logs per
-   `~/dotfiles/skills/shared/LONG_RUNNING_CHECKS.md`. In a harness run the reviewer is the
-   final phase; its verdict is the run's result.
-6. **Gate.** ALL VERIFIED → optional ticket-scoped checkpoint commit (never
-   add `.agent-local/plan/` or `.agent-local/tickets/`; never push). ANY drift or missing evidence → **HALT**.
-7. **Loop.** At slice boundaries and before final completion, apply the
+   the before-state, not new drift. The reviewer reuses builders' check logs
+   per its step 2; the parent never re-runs a builder's suite on the same
+   `state=`. In a harness run the reviewer is the final phase; its verdict
+   is the run's result.
+6. **Land.** ALL VERIFIED → for each ticket, unless the user said not to commit:
+   - `Lands: alone` (`~/dotfiles/skills/shared/TICKET_CONTRACT.md`): commit it
+     on the feature branch, cherry-pick that commit onto its own branch off
+     `origin/<default>` in a new worktree, and rerun its Verify there. If
+     step 1 allowed it, open its PR with `pr-create`. A cherry-pick conflict
+     or a Verify failure there is a halt.
+   - Otherwise: a checkpoint commit on the feature branch.
+   Never commit `.agent-local/plan/`, `.agent-local/tickets/` or other planning
+   dirs. ANY drift or missing evidence → **HALT**.
+7. **Loop.** At each wave boundary, fetch; if `origin/<default>` moved, rebase
+   the feature branch onto it in its worktree, then rerun the project's lint
+   and the suites covering the files the rebase changed.
+   At slice boundaries and before final completion, apply the
    [change-quality pass](../../shared/QUALITY_RUBRIC.md#change-quality-pass)
    review budget to the aggregate proposed PR, not only the latest ticket.
-   Recommend coherent splits without creating branches or publishing them.
+   Recommend further coherent splits without creating branches for them.
    Re-detect state.
 
 ## Runner selection
@@ -121,7 +137,7 @@ operator-interrupt>
 
 ## Forbidden
 
-- Push without per-repo authorization, or merge, approve or enable auto-merge without the user's word in this turn
+- Push without the user's yes (the Build waves step 1 answer counts), or merge, approve or enable auto-merge without the user's word in this turn
 - Invent a feature when `fresh` has no description
 - Auto-accept drift or missing evidence
 - Recurse `/todo auto` from a subagent

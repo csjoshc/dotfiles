@@ -11,7 +11,7 @@ and evidence-based descriptions (UI recordings for frontend, test logs for backe
 ## Workflow
 
 ```
-Phase 0: Pre-flight gates (verify, pr-review self-check)
+Phase 0: Pre-flight gates (verify, full suite with pr-review self-check)
 Phase 1: Git Preparation
 Phase 2: Commit & Push
 Phase 3: Evidence Collection (conditional)
@@ -37,22 +37,32 @@ false completions or scope-creep PRs.
 Checklist:
 - [ ] 0.1 Run `verify` on the current session's claims. Capture feasible
         missing evidence and surface remaining gaps as warnings in the PR.
-- [ ] 0.2 Self-review the pending diff with the harness's built-in code
-        review if it has one; otherwise run `pr-review --local`
-        (no posting). Fix or acknowledge findings before continuing.
-- [ ] 0.3 Inspect the evidence planned under the shared contract.
+- [ ] 0.2 Run the project's full suite at most once per PR (not for a
+        docs-only change), per `../shared/LONG_RUNNING_CHECKS.md`. Reuse
+        the integration gate's log when its `state=` matches the tree, or
+        differs only by review fixes whose covering suites you reran.
+- [ ] 0.3 While it runs, self-review the pending diff with the harness's
+        built-in code review if it has one; otherwise run `pr-review --local`
+        (no posting). Keep it read-only (findings, no fixes) so the tree
+        under test stays fixed; fix or acknowledge findings once both
+        finish. If `/todo` started this review with the plan's last gate,
+        reuse it.
+- [ ] 0.4 Inspect the evidence planned under the shared contract.
         Reuse results that still apply; for missing or weak consequential
         evidence, use a targeted failure scenario or `tdd/MUTATION.md`.
         Do not add a mutation pass for every touched function.
-- [ ] 0.4 If the changed files introduce a new boundary mock, run
+- [ ] 0.5 If the changed files introduce a new boundary mock, run
         `tdd/MOCK_CONTRACT.md`. Report missing contract evidence.
 ```
 
-Before choosing the reviewer in 0.2, apply the completion and review-budget checks in the [change-quality pass](../shared/QUALITY_RUBRIC.md#change-quality-pass) to the aggregate proposed PR.
+Before choosing the reviewer in 0.3, apply the completion and review-budget checks in the [change-quality pass](../shared/QUALITY_RUBRIC.md#change-quality-pass) to the aggregate proposed PR.
 Reuse current scope evidence from `verify`, but include earlier commits and all pending files against the intended PR target.
 Run one substantive review, not both built-in review and `pr-review`.
-After fixes, recheck affected changes; a material scope or design change can
-require another substantive review. Local readiness does not establish remote
+After fixes, recheck affected changes and rerun the suites covering them; a
+material scope or design change can require another substantive review.
+Once the user has approved the push, only a correctness bug or a security
+finding blocks it, overriding `pr-review`'s fix loop; file every other finding
+as a local follow-up ticket named in the PR body. Local readiness does not establish remote
 CI or merge readiness until the current revision is pushed with authorization.
 
 These gates are cheap relative to opening and re-opening a PR. Skipping
