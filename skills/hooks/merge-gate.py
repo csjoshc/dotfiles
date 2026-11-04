@@ -14,9 +14,10 @@ Blocks, for main/master/dev:
 The same typed into a process (Devin write_to_process; unreadable key mixes block).
 The same inside sh -c, eval, xargs or `side-pane.sh run` text (matched unblanked), inside
 double-quoted $(...) or backticks, and via a full git path.
-gh matches bare, quoted, or behind any path ending in /gh (/opt/homebrew/bin/gh, ~/.local/bin/gh,
-$HOME/bin/gh). A path-qualified gh skips the git/gh-guard.sh wrapper, so this gate and the
-cc-safety-net gh-gate rulebook are the guards there. Other words (ghc, gh-foo, a gh/ directory) do not match.
+gh matches bare, quoted, escaped (\gh), or behind any path ending in /gh (/opt/homebrew/bin/gh,
+~/.local/bin/gh, $HOME/bin/gh). A path-qualified gh skips the git/gh-guard.sh wrapper, so this
+gate is the guard there; the cc-safety-net gh-gate rulebook also blocks a plain pr merge, not the
+API routes. Other words (ghc, gh-foo, a gh/ directory) do not match.
 Allowed: a <<'EOF' body that a plain cat or tee copies out, unless a pipe, (...), {...},
 backtick, comment or line continuation could route it to a shell; other bodies are checked.
 Allowed: git pull --ff-only|--rebase, and --abort/--quit/--continue/--skip.
@@ -42,9 +43,10 @@ import time
 PROTECTED = {"main", "master", "dev"}
 # A `/` before gh makes it path-qualified (/opt/homebrew/bin/gh, ~/.local/bin/gh, $HOME/bin/gh),
 # and a quote after it closes a quoted path; neither matches ghc, gh-foo or a gh/ directory.
-GH = r"(?:^|[;&|(\'\"`/]|\s)gh[\'\"]?(?:\s+-{1,2}\S+(?:\s+[^-\s]\S*)?)*\s+"
-# A quoted gh word (`'gh'`, `"$HOME/.local/bin/gh"`) is a command, so blanking must keep it.
-QUOTED_GH = re.compile(r"""(['"])(?:[^\s'"]*/)?gh\1""")
+GH = r"(?:^|[;&|(\'\"`/\\]|\s)gh[\'\"]?(?:\s+-{1,2}\S+(?:\s+[^-\s]\S*)?)*\s+"
+# A quoted gh word (`'gh'`, `"/opt/my tools/gh"`) is a command, so blanking must keep it; only a
+# path-looking one may hold spaces, so quoted prose that ends in /gh is still blanked.
+QUOTED_GH = re.compile(r"""(['"])(?:[~$/][^'"]*/|[^\s'"]*/)?gh\1""")
 # Matched against the command with quoted text blanked, so `echo 'gh pr merge'` passes.
 PATTERNS = [
     (re.compile(GH + r"pr\s+merge(?:\s|$)"), "gh pr merge"),
