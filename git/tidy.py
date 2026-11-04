@@ -59,13 +59,22 @@ class Evidence:
 
 
 @dataclass(frozen=True)
+class Process:
+    pid: int
+    ppid: int
+    command: str
+    cwd: str  # '' when it cannot be read
+
+
+@dataclass(frozen=True)
 class Facts:
     primary: str
     base: str
     base_exists: bool
     now: int
     fresh: int  # a commit this recent may belong to a live session
-    cwds: tuple[str, ...] = ()
+    cwds: tuple[str, ...] = ()  # where tidy and its parents run
+    others: tuple[Process, ...] = ()  # every other process this user can see
     worktrees: tuple[Worktree, ...] = ()
     branches: dict[str, Branch] = field(default_factory=dict)
     dirty: frozenset[str] = frozenset()  # worktree paths with uncommitted work
@@ -115,10 +124,18 @@ def loose(facts: Facts) -> list[Branch]:
     return [b for b in facts.branches.values() if not b.worktree and b.name != default]
 
 
+def inside(path: str, root: str) -> bool:
+    return path == root or path.startswith(root + "/")
+
+
 def held_back(w: Worktree, facts: Facts) -> str | None:
     """Why a linked worktree stays whatever its merge state, or None when the merge check decides."""
-    if any(d == w.path or d.startswith(w.path + "/") for d in facts.cwds):
+    if any(inside(d, w.path) for d in facts.cwds):
         return "you are in it (this shell or a parent process)"
+    # Another session's harness stays in its worktree between commands, when no shell of it runs there.
+    user = next((p for p in facts.others if inside(p.cwd, w.path)), None)
+    if user:
+        return f"in use by {user.command} (pid {user.pid})"
     # git worktree remove deletes an ignored .worktrees/ inside it, and the worktrees there with it.
     inner = next((o.path for o in facts.worktrees if o.path.startswith(w.path + "/")), None)
     if inner:
@@ -180,6 +197,14 @@ def ancestors(pid: int, parent: Callable[[int], int]) -> list[int]:
     return chain
 
 
+def split_cwds(procs: dict[int, Process], me: int, cwd: str) -> tuple[tuple[str, ...], tuple[Process, ...]]:
+    """The cwds of tidy and its parents, and every other process. After `git -C <primary> tidy` or
+    `cd <primary>`, the caller's shell or agent harness is still in its worktree."""
+    chain = ancestors(me, lambda p: procs[p].ppid if p in procs else 0)
+    cwds = (cwd, *(procs[p].cwd for p in chain if p in procs))
+    return cwds, tuple(procs[p] for p in sorted(procs) if p not in chain)
+
+
 # Parse: pure functions of git's output.
 
 def parse_worktrees(porcelain: str) -> tuple[Worktree, ...]:
@@ -216,8 +241,25 @@ def parse_cherry(out: str) -> bool:
     return not any(line.startswith("+") for line in out.splitlines())
 
 
-def parse_lsof_cwds(out: str) -> list[str]:
-    return [line[1:] for line in out.splitlines() if line.startswith("n")]
+def parse_lsof(out: str) -> list[Process]:
+    """`lsof -d cwd -FpRcn`: p, R and c lines open each process, and its n line is the cwd."""
+    found: list[Process] = []
+    fields: dict[str, str] = {}
+    for line in out.splitlines():
+        tag, value = line[:1], line[1:]
+        if tag == "p":
+            fields = {}
+        fields[tag] = value
+        if tag == "n":
+            found.append(Process(int(fields["p"]), int(fields.get("R", 0)), fields.get("c", ""), value))
+    return found
+
+
+def parse_proc_stat(stat: str, cwd: str) -> Process:
+    """/proc/<pid>/stat is 'pid (command) state ppid ...'; the command may hold spaces or ')'."""
+    head, _, tail = stat.rpartition(")")
+    pid, _, command = head.partition(" (")
+    return Process(int(pid), int(tail.split()[1]), command, cwd)
 
 
 # Gather: the only reads.
@@ -239,32 +281,27 @@ def warn(message: str) -> None:
     print(message, file=sys.stderr, flush=True)
 
 
-def caller_cwds() -> tuple[str, ...]:
-    """Where this process and its parents run: after `git -C <primary> tidy` or `cd <primary>`, the
-    caller's shell or agent harness is still in its worktree, and removing it would end that session."""
-    cwds = [os.getcwd()]
+def processes() -> dict[int, Process]:
+    """Every process this user can see, by pid. Removing a worktree a process runs in ends that session."""
     if os.path.isdir("/proc/self"):
-        for pid in ancestors(os.getppid(), proc_parent):
-            try:
-                cwds.append(os.readlink(f"/proc/{pid}/cwd"))
-            except OSError:
-                pass
-        return tuple(cwds)
-    table = subprocess.run(["ps", "-A", "-o", "pid=,ppid="], stdout=subprocess.PIPE, text=True).stdout
-    parents = {int(pid): int(ppid) for pid, ppid in (line.split() for line in table.splitlines() if line.strip())}
-    pids = ancestors(os.getppid(), lambda p: parents.get(p, 0))
-    # One lsof for all of them: each call takes about 0.1 s on macOS.
-    out = subprocess.run(["lsof", "-a", "-d", "cwd", "-Fn", "-p", ",".join(map(str, pids))],
-                         stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True).stdout
-    return tuple(cwds + parse_lsof_cwds(out))
+        return {p.pid: p for p in map(proc_process, filter(str.isdigit, os.listdir("/proc"))) if p}
+    # One lsof for every process: about 0.7 s on a loaded Mac, run beside the fetch.
+    out = subprocess.run(["lsof", "-d", "cwd", "-FpRcn"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                         text=True).stdout
+    return {p.pid: p for p in parse_lsof(out)}
 
 
-def proc_parent(pid: int) -> int:
+def proc_process(pid: str) -> Process | None:
     try:
         with open(f"/proc/{pid}/stat") as f:
-            return int(f.read().rsplit(")", 1)[1].split()[1])  # the command name may hold spaces or ')'
-    except (OSError, IndexError, ValueError):
-        return 0
+            stat = f.read()
+    except OSError:
+        return None  # exited since the listing
+    try:
+        cwd = os.readlink(f"/proc/{pid}/cwd")
+    except OSError:
+        cwd = ""  # another user's: its parent link still counts
+    return parse_proc_stat(stat, cwd)
 
 
 def resolve_base() -> tuple[str, bool]:
@@ -316,12 +353,13 @@ def is_dirty(path: str) -> bool:
 
 def gather(dry: bool, fresh: int) -> Facts:
     primary = os.path.dirname(git("rev-parse", "--path-format=absolute", "--git-common-dir").stdout.strip())
-    with ThreadPoolExecutor(max_workers=2) as pool:  # ps and lsof take ~0.2 s on macOS; overlap the fetch
-        callers = pool.submit(caller_cwds)
+    with ThreadPoolExecutor(max_workers=2) as pool:  # overlap lsof with the fetch
+        procs = pool.submit(processes)
         stash_list = pool.submit(git, "stash", "list", "--format=stash %gd (%cr): %gs")
         if subprocess.run(["git", "fetch", "-q", "--prune", "origin"], stderr=subprocess.DEVNULL).returncode:
             warn("tidy: fetch failed, using cached remote refs")
-        cwds, stashes = callers.result(), tuple(stash_list.result().stdout.splitlines())
+        cwds, other_procs = split_cwds(procs.result(), os.getpid(), os.getcwd())
+        stashes = tuple(stash_list.result().stdout.splitlines())
     if not dry:
         git("worktree", "prune")
     base, base_exists = resolve_base()
@@ -335,7 +373,8 @@ def gather(dry: bool, fresh: int) -> Facts:
     checked = [w.path for w in others if w.branch and not fnmatch.fnmatchcase(w.path, "*/.treehouse/*")]
     dirty = frozenset(p for p, d in at_once(is_dirty, checked).items() if d)
     durable = {w.path: held for w in others if (held := durable_entries(w.path))}
-    return Facts(primary, base, base_exists, now, fresh, cwds, worktrees, branches, dirty, durable, stashes)
+    return Facts(primary, base, base_exists, now, fresh, cwds, other_procs, worktrees, branches, dirty, durable,
+                 stashes)
 
 
 def gather_evidence(facts: Facts) -> dict[str, Evidence]:
