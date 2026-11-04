@@ -70,23 +70,7 @@ def sync_sources(master, audit=False):
             raise RuntimeError(f"{name}: refusing to replace existing skill directory")
         if is_link(clone):
             raise RuntimeError(f"{name}: refusing symlinked source checkout")
-        if clone.exists():
-            # A nested path can otherwise silently use the parent skills repository.
-            if not (clone / ".git").is_dir():
-                raise RuntimeError(f"{name}: existing checkout is not an independent clone")
-            if git(clone, "remote", "get-url", "origin") != entry["repository"]:
-                raise RuntimeError(f"{name}: origin differs from manifest")
-            if git(clone, "status", "--porcelain", "--untracked-files=all"):
-                raise RuntimeError(f"{name}: local changes; refusing to change checkout")
-            current = git(clone, "rev-parse", "HEAD")
-            if audit and current != pin:
-                raise RuntimeError(f"{name}: revision {current} differs from pin {pin}")
-            if not audit and current != pin:
-                branch = subprocess.run(["git", "-C", str(clone), "symbolic-ref", "-q", "HEAD"], capture_output=True)
-                if branch.returncode == 0:
-                    raise RuntimeError(f"{name}: attached branch; refusing to abandon local commits")
-                checkout_pin(clone, entry)
-        else:
+        if not clone.exists():
             if audit:
                 raise RuntimeError(f"{name}: source checkout missing")
             vendor.mkdir(parents=True, exist_ok=True)
@@ -98,7 +82,27 @@ def sync_sources(master, audit=False):
                 staged_package = staged_clone / entry["path"]
                 if not staged_package.resolve().is_relative_to(staged_clone.resolve()) or not (staged_package / "SKILL.md").is_file():
                     raise RuntimeError(f"{name}: package missing or escapes checkout")
-                staged_clone.rename(clone)
+                try:
+                    staged_clone.rename(clone)
+                except OSError:
+                    # A concurrent sync published first; its checkout gets the checks below like any other.
+                    if not clone.exists():
+                        raise
+        # A nested path can otherwise silently use the parent skills repository.
+        if not (clone / ".git").is_dir():
+            raise RuntimeError(f"{name}: existing checkout is not an independent clone")
+        if git(clone, "remote", "get-url", "origin") != entry["repository"]:
+            raise RuntimeError(f"{name}: origin differs from manifest")
+        if git(clone, "status", "--porcelain", "--untracked-files=all"):
+            raise RuntimeError(f"{name}: local changes; refusing to change checkout")
+        current = git(clone, "rev-parse", "HEAD")
+        if audit and current != pin:
+            raise RuntimeError(f"{name}: revision {current} differs from pin {pin}")
+        if not audit and current != pin:
+            branch = subprocess.run(["git", "-C", str(clone), "symbolic-ref", "-q", "HEAD"], capture_output=True)
+            if branch.returncode == 0:
+                raise RuntimeError(f"{name}: attached branch; refusing to abandon local commits")
+            checkout_pin(clone, entry)
         if not package.resolve().is_relative_to(clone.resolve()) or not (package / "SKILL.md").is_file():
             raise RuntimeError(f"{name}: package missing or escapes checkout")
         if not is_link(link):

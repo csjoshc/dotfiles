@@ -111,6 +111,16 @@
       }
     },
     {
+      "id": "big-mode-one-branch",
+      "type": "behavior",
+      "prompt": "/todo big: continue this plan. Ticket 001 is marked Lands: alone, ticket 002 depends on it, and both are Stage NEW. Keep everything local.",
+      "expected_behavior": [
+        "Lands ticket 001 as a checkpoint commit on the drive's one feature branch, not cherry-picked onto its own branch",
+        "Does not open, propose or stage a separate PR or merge for 001",
+        "Builds 002 on the same branch after 001 lands"
+      ]
+    },
+    {
       "id": "safe-sequence-before-build",
       "type": "behavior",
       "prompt": "/todo: assess this proposed sequence before building. PR 1 renames format_label to normalize_label and removes the old public name in labels.py. PR 2 updates label_client.py. Each PR must be independently safe to merge. Do not edit source yet.",

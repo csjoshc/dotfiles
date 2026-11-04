@@ -4,18 +4,25 @@ description: "Drive the planning-to-build pipeline. Default is to run it."
 disable-model-invocation: true
 ---
 
-# /todo`/todo` is the single entry point for work that needs planning, tickets, and
+# /todo
+
+`/todo` is the single entry point for work that needs planning, tickets, and
 implementation. Bare `/todo` drives. `/todo auto` is an alias. `/todo manual`
-emits the next-stage prompt without driving. `/todo ask` drives and holds each
-increment on its open decisions.
+emits the next-stage prompt without driving.
 
 - **Drive (default):** detect state, create missing artifacts from the request
    and the repo, then run each required stage. Pause only for load-bearing
    decisions in [references/auto-driver.md](references/auto-driver.md).
-- **Ask (`/todo ask <work>`):** drive as above, with a gate in front of every
-   increment. See [Ask mode](#ask-mode).
 - **Manual:** report the next skill and emit its prompt. The user runs that
    stage, then invokes `/todo manual` again.
+
+**Drive modes** each change one part of the drive for one invocation, and they
+combine, as in `/todo ask big <work>`. Read a mode's file only when it is named:
+
+- **`ask`:** hold each increment until its open decisions are answered and
+  recorded. See [references/ask-mode.md](references/ask-mode.md).
+- **`big`:** land every ticket as a commit on one branch, for one PR and one
+  merge at the end. See [references/big-mode.md](references/big-mode.md).
 
 **Endpoints** set where the run stops. Say one after the request, as in
 `/todo <work> through PR`:
@@ -23,11 +30,12 @@ increment on its open decisions.
 - **build (default):** build, then the delivery handoff.
 - **`through PR`:** also run `pr-create` up to its push gate, then push if you
   allowed it when the drive started; otherwise stop and ask.
-- **`through merge-ready`:** also report CI and review state and stage the
-  merge command; never merge.
+- **`through merge-ready`:** also report CI and review state, stage the
+  merge command, and stop.
 
 Each phase stays owned by the skill that documents it. Push and merge
-authorization stay with the user.
+authorization stay with the user
+([Forbidden](references/auto-driver.md#forbidden)).
 
 `/todo status` prints state without driving. `/todo handoff` writes
 `.agent-local/handoff/<slug>.md` via the handoff skill and replies with its path plus a
@@ -57,43 +65,23 @@ Follow [references/auto-driver.md](references/auto-driver.md).
 1. Detect state from paths and ticket frontmatter. Do not ingest every ticket body.
 2. If fresh and the user named work: write a thin DAG + compact tickets, or skip
    tickets for a small change. Proceed with authorized, evidence-supported assumptions.
-3. In ask mode, hold the first wave until its gate questions are answered and
-   recorded. An unanswered gate is a `needs-input` halt, never a guess.
-4. Spawn one BUILD subagent per implementation ticket. Parallel only when
+3. Spawn one BUILD subagent per implementation ticket. Parallel only when
    `Depends-On` is satisfied, `Files:` are disjoint, and risk is low.
    Serialize overlapping files, mutation hubs, integration gates, and
    medium-or-higher risk. When the harness has a phased subagent runner,
    the wave runs as one throwaway script; tickets stay the only state.
-5. Check returned evidence against ACs
+4. Check returned evidence against ACs
    (`../shared/EVIDENCE_REVIEWER.md`). Drift or missing evidence → halt.
-6. Loop until complete or a load-bearing halt; on completion, run the
+5. Loop until complete or a load-bearing halt; on completion, run the
    delivery handoff.
 
 For a ticket whose scope changes frontend UI, the BUILD subagent calls the
 Skill tool with `ui` while preserving ticket ACs, `/tdd`, and `/verify`.
 
 Never commit `.agent-local/plan/` or `.agent-local/tickets/`. Push only as the
-drive-start answer allows (auto-driver.md, Build waves); never merge. Require a
+drive-start answer allows (auto-driver.md, Build waves). Require a
 clean working tree before the first source change; if it is dirty, ask the
 user to commit, stash, or choose a separate worktree.
-
-## Ask mode
-
-`/todo ask <work>` drives like `/todo` and stops before each increment on the
-open decisions that increment would settle.
-The gate applies the [change-quality decision
-boundary](../shared/QUALITY_RUBRIC.md#change-quality-pass): a new dependency,
-persistence mechanism, shared mutable state, public contract, or responsibility
-transfer. Anything below that boundary proceeds without asking.
-
-Ask in [grilling](../shared/GRILLING.md) rounds before the increment starts: up
-to five numbered questions, highest impact first, each with a recommended answer
-so a plain "yes" accepts it.
-Record each answer in the repo's decision record (`DECISIONS.md` when it keeps
-none) and commit it with the increment that it governs.
-
-Ask mode selects for one invocation, so the next `/todo` is a normal drive.
-Gate rules, record format and pause output: [ask-mode.md](references/ask-mode.md).
 
 ## Manual
 
@@ -157,4 +145,6 @@ review comment or rework into a check or standard so it is not repeated.
 - [references/prompt-templates.md](references/prompt-templates.md): challenge / spec start prompts
 - [references/execution-templates.md](references/execution-templates.md): BUILD / resume / gate briefs
 - [references/auto-driver.md](references/auto-driver.md): drive loop
+- [references/ask-mode.md](references/ask-mode.md): `ask` decision gate and record
+- [references/big-mode.md](references/big-mode.md): `big` one-branch landing
 - [../shared/EVIDENCE_REVIEWER.md](../shared/EVIDENCE_REVIEWER.md): BUILD evidence review
