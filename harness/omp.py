@@ -1,6 +1,6 @@
-"""OMP: the merge-gate and safety extension links in every profile, the Mac notify extension link, and config defaults in the default one.
+"""OMP: the merge-gate, reply-gate and safety extension links in every profile, the Mac notify extension link, and config defaults in the default one.
 
-Pack profiles get the gate and safety links only: their config (provider, model, effort) belongs to the pack.
+Pack profiles get the gate, reply and safety links only: their config (provider, model, effort) belongs to the pack.
 """
 from __future__ import annotations
 
@@ -22,13 +22,16 @@ def run(ctx: Context, parts: set[str]) -> list[Result]:
     results: list[Result] = []
     root = ctx.root("omp")
     profiles: list[Path] = []
-    if parts & {"gate", "safety"}:
+    if parts & {"gate", "reply", "safety"}:
         extra, results = pack_profiles(ctx, "omp")
         profiles = list(dict.fromkeys([root, *extra]))
     if "gate" in parts:
         for profile_root in profiles:
             results.append(link(ctx, "omp.gate", ADAPTERS / "omp" / "merge-gate.ts",
                                 profile_root / "extensions" / "merge-gate.ts", profile_root))
+    if "reply" in parts:
+        results += [link(ctx, "omp.reply", ADAPTERS / "omp" / "reply-gate.js",
+                         profile_root / "extensions" / "reply-gate.js", profile_root) for profile_root in profiles]
     if "safety" in parts:
         guard, skipped = find_guard(ctx, "omp.safety")
         results += skipped
@@ -128,5 +131,5 @@ def omp(exe: str, env: dict[str, str], *args: str) -> str:
     return subprocess.run([exe, "config", *args], env=env, capture_output=True, text=True, check=True).stdout
 
 
-PARTS = ("gate", "safety", "notify", "defaults")
-PACK_PARTS = ("gate", "safety")  # the defaults stay out of pack profiles
+PARTS = ("gate", "reply", "safety", "notify", "defaults")
+PACK_PARTS = ("gate", "reply", "safety")  # the defaults stay out of pack profiles

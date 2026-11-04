@@ -20,6 +20,8 @@ MANAGED = json.loads((HARNESS / "managed.json").read_text(encoding="utf-8"))
 GATE = REPO / "skills/hooks/merge-gate.py"
 ADAPTERS = REPO / "skills/hooks/adapters"
 GATE_MARK = "merge-gate"
+REPLY_GATE = REPO / "skills/hooks/reply-gate.py"
+REPLY_MARK = "reply-gate"
 # Hooks this repo used to register; apply removes them so a deleted script never runs (or fails).
 RETIRED = tuple(MANAGED["retired_hooks"])
 # Drift words shared with bootstrap.sh --status; the rest describe what apply did.
@@ -280,6 +282,18 @@ def hook_groups(data: dict[str, Any], event: str) -> list[Any]:
 
 def runs_gate(group: dict[str, Any]) -> bool:
     return any(isinstance(h, dict) and GATE_MARK in str(h.get("command", "")) for h in group.get("hooks") or [])
+
+
+def merge_reply(data: dict[str, Any]) -> str | None:
+    """The Stop hook that sends an over-long reply back once. Claude and Codex share its contract."""
+    spec = MANAGED["reply_gate"]
+    desired = {"hooks": [{"type": "command", "timeout": spec["timeout"],
+                          "command": command("python3", str(REPLY_GATE), "--max-words", str(spec["max_words"]))}]}
+    return replace_group(hook_groups(data, "Stop"), desired, runs_reply)
+
+
+def runs_reply(group: dict[str, Any]) -> bool:
+    return any(isinstance(h, dict) and REPLY_MARK in str(h.get("command", "")) for h in group.get("hooks") or [])
 
 
 class Guard:

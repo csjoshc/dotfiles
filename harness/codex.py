@@ -17,6 +17,7 @@ from harnesslib import (
     find_guard,
     hook_groups,
     merge_json,
+    merge_reply,
     merge_safety,
     replace_group,
     runs_gate,
@@ -90,7 +91,7 @@ def run(ctx: Context, parts: set[str]) -> list[Result]:
 def apply(ctx: Context, parts: set[str]) -> list[Result]:
     path = ctx.root("codex") / "hooks.json"
     results = []
-    json_parts = [p for p in ("gate", "safety", "notify", "retired")
+    json_parts = [p for p in ("gate", "reply", "safety", "notify", "retired")
                   if p in parts and (p != "notify" or ctx.profile == "wsl")]
     if json_parts and ctx.root("codex").is_dir() and inline_hooks(ctx):
         results += [Result(f"codex.{p}", "skip", "existing inline hooks in config.toml preserved") for p in json_parts]
@@ -99,7 +100,7 @@ def apply(ctx: Context, parts: set[str]) -> list[Result]:
     if "safety" in json_parts:
         guard, skipped = find_guard(ctx, "codex.safety")
         results += skipped
-    owned = [("codex.gate", merge_gate), ("codex.notify", lambda d: merge_notify(d, SPEC["notify_hooks"]["wsl"])),
+    owned = [("codex.gate", merge_gate), ("codex.reply", merge_reply), ("codex.notify", lambda d: merge_notify(d, SPEC["notify_hooks"]["wsl"])),
              ("codex.retired", drop_retired)]
     if guard:
         owned.append(("codex.safety", lambda d: merge_safety(d, guard, SPEC["safety"])))
@@ -111,4 +112,4 @@ def apply(ctx: Context, parts: set[str]) -> list[Result]:
     return results
 
 
-PARTS = ("gate", "safety", "notify", "retired")
+PARTS = ("gate", "reply", "safety", "notify", "retired")

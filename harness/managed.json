@@ -4,6 +4,10 @@
     "skills/hooks/diff-pane.sh",
     "skills/hooks/verify-gate.sh"
   ],
+  "reply_gate": {
+    "max_words": 350,
+    "timeout": 5
+  },
   "claude": {
     "notification_matcher": "^(permission_prompt|elicitation_dialog|elicitation_url_dialog|agent_needs_input)$",
     "notify": {

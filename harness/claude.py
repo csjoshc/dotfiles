@@ -14,6 +14,7 @@ from harnesslib import (
     find_guard,
     hook_groups,
     merge_json,
+    merge_reply,
     merge_safety,
     pack_profiles,
     replace_group,
@@ -80,7 +81,8 @@ def run(ctx: Context, parts: set[str]) -> list[Result]:
     notify = SPEC["notify"][ctx.profile]
     guard, results = find_guard(ctx, "claude.safety") if "safety" in parts else (None, [])
     owned = [("claude.notify", lambda d: merge_notify(d, ctx.expand(notify["command"]), notify["events"])),
-             ("claude.gate", merge_gate), ("claude.deny", merge_deny), ("claude.retired", drop_retired)]
+             ("claude.gate", merge_gate), ("claude.reply", merge_reply), ("claude.deny", merge_deny),
+             ("claude.retired", drop_retired)]
     if guard:
         owned.append(("claude.safety", lambda d: merge_safety(d, guard, SPEC["safety"])))
     chosen = [(name, mutate) for name, mutate in owned if name.split(".")[1] in parts]
@@ -92,5 +94,5 @@ def run(ctx: Context, parts: set[str]) -> list[Result]:
     return results + problems + [r for root in roots for r in merge_json(ctx, root / "settings.json", chosen)]
 
 
-PARTS = ("notify", "gate", "safety", "deny", "retired")
+PARTS = ("notify", "gate", "reply", "safety", "deny", "retired")
 PACK_PARTS = PARTS  # every part is written to pack profiles too
