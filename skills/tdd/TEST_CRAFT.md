@@ -3,6 +3,7 @@
 ## Contents
 
 - FIRST principles and flaky tests
+- Fast suites: process budgets, long poles, timing
 - Test smells, asserts per test
 - Coverage and testability
 - Mocks: test double taxonomy and drawbacks
@@ -40,6 +41,26 @@ def test_pi_flaky():
 def test_pi():
     assert math.sync_pi(10) == 3.1415926535
 ```
+
+---
+
+## Fast suites
+
+For scripts and runners, wall time is process starts, not CPU work.
+The old shell suite for `git tidy` ran 30 s wall for 17.6 s of CPU and started 1,200 processes; its replacement in `tests/git/` starts 44 and takes 2.8 s (https://github.com/csjoshc/dotfiles/pull/118).
+At load 9-12 on 16 cores one start cost git 20-40 ms, python3 40-90 ms, ps 73 ms, lsof 100 ms, `bash -c` 22 ms and `sh -c` 30-47 ms.
+
+- **Measure.** `/usr/bin/time -l` gives wall against user + sys; a wide gap means waiting on process starts or on one long test.
+  A PATH shim per hot command counts its execs, but the counts are floors: they miss absolute paths, `sys.executable` and tests that set PATH themselves.
+- **Skip what the test does not exercise.** A git call no assertion reads runs with `-c core.hooksPath=/dev/null`, and a test of one hook starts its repo from a template holding only that hook (`tests/bootstrap/main_guard_test.py`); one `git switch` runs the `reference-transaction` hook in `git/template` 14 times.
+- **Merge cases one process can judge.** Run them as one call with a subtest per case, so a failure still names the case (`tests/bootstrap/commit_msg_guard_test.py`).
+- **Isolate the caller's config once, at the root.** The code under test starts its own git processes, so a `--template=` on the test's `git init` misses them; the root `conftest.py` gives every run an empty HOME instead.
+  Before it, `skills/sync/test_skill_sources.py` took 26-28 s with the user's git config and 7-8 s without, and signed its test commits with the user's SSH key.
+- **One test per case.** Wall is at least the longest single test, and xdist cannot split one: the status-class loop in `tests/dt/real_repo_test.py` ran 20 rows through `setUp()` in one test and took 324 s under load, longer than the rest of its group.
+- **More workers do not fix contention.** On a loaded machine they slow each other: the `tests/bootstrap` run used 2.4 of 16 cores (user + sys over wall).
+- **Make races deterministic.** A fixed short timeout fails under load; start the timer only once the process it bounds has written a file the test watches (`tests/dt/dt_platform_test.py`).
+  When two tests own one racy behavior, delete the copy instead of fixing both: `tests/dt/up_test.py` dropped its kill check because `dt_platform_test.py` owns it.
+- **Compare speed only against itself, in one window.** Other load swung the `tests/git` suite from 1.7 s to 6.3 s within half an hour; alternate old and new runs, print the load, and report the spread.
 
 ---
 
@@ -91,6 +112,10 @@ Testability is a design property: code that is easy to test tends to be well-str
 1. **Extract domain logic** — if a class depends on hard-to-instantiate types (HTTP request/response, servlet context), pull the pure logic into a separate class that takes only primitives. Test the inner class.
 
 2. **Extract sync core from async** — if a function spawns a thread, extract the computation into a synchronous helper. Test the helper; leave the async wrapper untested or integration-tested.
+
+3. **Split a script that branches** into gather, plan and act ([INTERFACE_DESIGN.md](INTERFACE_DESIGN.md#2-return-results-dont-produce-side-effects)), so the table of cases runs in-process.
+   `tests/git/tidy_test.py` runs 42 `pure` tests of `git/tidy.py` in 0.1-0.2 s, while `uv run pytest -p no:xdist -m pure tests/git` takes 0.5-1.6 s wall at load 11-16: the edit loop's floor is interpreter and plugin start.
+   Keep one end-to-end run through the entry point the user runs, plus parser tests on the tool's real output formats (`tests/git/tidy_git_test.py`).
 
 ```python
 # Hard to test — depends on HTTP context
@@ -159,6 +184,11 @@ Key patterns:
 - Reset state before each test (`@BeforeEach` truncates DB tables, clears queues)
 - Clean up connections after each test (`@AfterEach`)
 - Slower than unit tests — run less frequently, but at minimum in CI
+- Build expensive state once per session (once per xdist worker) and give each test a copy-on-write clone (`cp -c` on APFS, `--reflink=auto` elsewhere), as `tests/git/tidy_git_test.py` does.
+- Build it in one batch process where the tool has one: `git fast-import` writes that fixture in one process, where the old suite built commit by commit and started 647 git processes.
+- A copy costs per file (about 0.5 ms each under load), so keep fixtures small (no reflogs, no hook templates, one pack) and share what no test writes.
+- A tool that stores absolute paths (a git worktree's `.git` file and admin `gitdir`, remote URLs) needs them rewritten in the copy, or the copy points back at the original.
+- Write stub executables once per session, from shell builtins only: a stub that runs `cat` doubles its cost.
 
 ```python
 class ForumIntegrationTest:

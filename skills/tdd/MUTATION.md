@@ -30,6 +30,8 @@ A killed mutant does not establish an independent basis for the expected result.
   TOQ entries marked `mutation_candidate: true` (see `./SCOPING.md`).
 - During `pr-review` Test Analyzer agent
 - During `pr-fix` after any fix to code that claims test coverage
+- When porting a suite: map every old check to its new assertion and seam, list what moved, tightened or dropped, and give each new safety path a mutant.
+  The `git tidy` port's first pass missed one (a refused removal still exited 0) until a test pinned `main()`'s exit code (https://github.com/csjoshc/dotfiles/pull/118).
 
 Targeting: run mutants against `TOQ[i].target` only, not the full changed-file
 set. This keeps the mutant pass scoped to the obligation that just turned green.

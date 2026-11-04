@@ -130,6 +130,12 @@ def test_full_pipeline():
     pass
 ```
 
+### The cheap tier
+
+Mark the cheap tier, not the expensive one, so a new unmarked test that starts a process stays out of the edit loop.
+In this repo `pure` tests start no process and run on every edit with `-m pure -p no:xdist`: worker start costs more than the tier, as `-m pure tests/git` took 0.44 s without workers and 2.86 s with `-n auto` on 16 cores at load 6.
+A guard in the root `conftest.py` fails a `pure` test whose setup or call starts a process, so the tier cannot slow down unnoticed (https://github.com/csjoshc/dotfiles/pull/128).
+
 ---
 
 ## CI Configuration

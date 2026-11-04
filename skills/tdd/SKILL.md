@@ -21,7 +21,7 @@ More: [shared/TEST_ANTI_PATTERNS.md](../shared/TEST_ANTI_PATTERNS.md).
 
 ## What a good suite is
 
-Three properties, each checkable in any language:
+Four properties, each checkable in any language:
 
 - **Hermetic, so parallel-safe.** A test writes only inside a temp root it created and reads nothing from the home directory or a global config: no network, no shared ports or sockets, no writes into the checkout.
   Then any order and any degree of parallelism give the same result.
@@ -31,6 +31,9 @@ Three properties, each checkable in any language:
   A hand-rolled harness that counts exit codes (shell `check` helpers over `grep -q`) turns a typo, an unset variable or a missing tool into a silent pass or one opaque failure.
 - **Selectable.** Each test runs alone by path and name, and its setup lives in fixtures, never in an earlier test, so the loop runs only what a change touches.
   A changed-files mode maps paths to the tests that cover them and runs everything when a path maps to nothing.
+  Pin the map with a test per hot source path, and time the loop on a source edit, not a test-only edit: a broad `git/*` cover sent a one-file `git/tidy.py` edit to every shell suite and the 166 s skills run (`tests/repo/suites_map_test.py`, https://github.com/csjoshc/dotfiles/pull/118).
+- **Fast, budgeted in the processes a test starts.** In scripts and runners, wall time goes to starting processes, not to CPU work, so a review counts them.
+  Figures and how to measure: [TEST_CRAFT.md](TEST_CRAFT.md#fast-suites).
 
 ## Rules of the loop
 
@@ -43,6 +46,7 @@ Three properties, each checkable in any language:
   Intentional preservation checks use the supported characterization exemption; do not weaken them to force a failure.
   For changed behavior, fix the assertion rather than exempting it; `WEAK` must be tightened or justified in the PR.
 - **One slice at a time.** One seam, one test, one minimal implementation per cycle.
+- **Run the cheap tier on every edit.** Mark the tests that start no process (`pure` here), not the costly ones, and keep a guard that fails a marked test when it starts one ([CI_CD.md](CI_CD.md#the-cheap-tier)).
 - **Check local code quality.** Apply the [change-quality pass](../shared/QUALITY_RUBRIC.md#change-quality-pass) before implementation, at the first green slice, and on the final diff; these are scope checkpoints, not full audits.
 - **Refactor only on green**, as its own phase after the slices pass, running tests after each step.
 
