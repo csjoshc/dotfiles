@@ -117,7 +117,7 @@ Choose the vault before discovering the project's folder:
   A WSL-home `~/notes` target fails `notes-store-check` with exit 4 unless it resolves into `/mnt/`.
 
 List folders in that vault, then ask for the folder name if the repo name matches none.
-Use the same chosen repo folder in every worktree, even when a worktree's directory has a different name.
+Worktrees get no link of their own: `notes-store-check` resolves them through the primary checkout's link.
 
 Register a vault that must survive machines once with the platform's dotfiles entry point:
 
@@ -138,7 +138,7 @@ On WSL, use the confirmed Windows mount and chosen repo folder:
 notes_folder='/mnt/c/Users/<user>/notes/<repo>'
 ```
 
-Link it from each checkout:
+Link it from the primary checkout only (the first entry of `git worktree list`):
 
 ```sh
 mkdir -p .agent-local
@@ -150,8 +150,8 @@ Reuse an existing link when it resolves to the chosen folder; compare any other 
 `git clean -xdf` removes the link and keeps the vault.
 Name the chosen target and its platform path in the repo's `AGENTS.md` so the next agent recreates the link instead of writing a second copy.
 
-Done when `.agent-local/notes` is a symlink to the same chosen vault folder in this checkout and every worktree, the WSL target resolves under `/mnt/`, and `AGENTS.md` names the target.
-Run `notes-store-check <checkout>` for each checkout when the helper is on PATH; each must exit 0.
+Done when the primary checkout's `.agent-local/notes` is a symlink to the chosen vault folder, the WSL target resolves under `/mnt/`, and `AGENTS.md` names the target.
+Run `notes-store-check` once when the helper is on PATH; it must exit 0.
 Report an unavailable helper as a verification gap.
 
 ---
@@ -270,7 +270,7 @@ The `skills/` subtree of the dotfiles checkout is the shared source; tool-specif
 - [ ] Global and Project symlinks audited against [shared/SYMLINK_MAP.md](../shared/SYMLINK_MAP.md).
 - [ ] The effective hooks directory has the stubs listed in `~/dotfiles/BOM.md#git-guards` (0g).
 - [ ] `.worktrees/` (or existing `worktrees/`) is gitignored; `AGENTS.md` includes the Parallel work (git worktrees) block; [`WORKTREES.md`](WORKTREES.md) is the operator playbook.
-- [ ] When a notes store was requested: `.agent-local/notes` is a symlink to the same chosen repo folder in the platform's vault in every checkout/worktree (`~/notes` on Mac/Linux, Windows-hosted under `/mnt/` on WSL); registration used the platform entry point, `AGENTS.md` names the target, and the helper passed for each checkout or its absence is reported (0h).
+- [ ] When a notes store was requested: the primary checkout's `.agent-local/notes` is a symlink to the chosen repo folder in the platform's vault (`~/notes` on Mac/Linux, Windows-hosted under `/mnt/` on WSL); registration used the platform entry point, `AGENTS.md` names the target, and the helper passed once or its absence is reported (0h).
 
 ---
 

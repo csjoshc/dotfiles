@@ -56,6 +56,16 @@ in_use() { # in_use <worktree path>
   while IFS= read -r d; do [[ $d == "$1" || $d == "$1"/* ]] && return 0; done <<<"$cwds"
   return 1
 }
+# .agent-local entries that outlive the branch belong in the primary; scratch beside them may go.
+durable() { # durable <worktree path>: prints those entries that hold a file, or fails
+  local entry names=''
+  # notes/ counts only as a real directory, a second copy the vault never got; the link is skipped.
+  for entry in handoff/ memory.md notes/ plan/ tickets/; do
+    # -type f skips links: removing one (notes, a linked entry) loses nothing.
+    [[ -n $(find "$1/.agent-local/${entry%/}" -type f -print -quit 2>/dev/null) ]] && names+="${names:+, }$entry"
+  done
+  [[ -n $names ]] && echo "$names"
+}
 drop() { # drop <worktree|branch> <path|name>
   if ((dry)); then echo "would remove $1 $2"; return; fi
   if [[ $1 == worktree ]]; then git worktree remove "$2"; else git branch -q -D "$2"; fi && echo "removed $1 $2"
@@ -73,8 +83,10 @@ while IFS= read -r line; do
       elif [[ -z $branch ]]; then echo "keep $path: detached HEAD, check by hand"
       elif [[ -n $(git -C "$path" status --porcelain) ]]; then echo "keep $path: uncommitted work"
       elif [[ $(git for-each-ref --format='%(upstream:track)' "refs/heads/$branch") != '[gone]' ]] \
-        && (( now - $(git log -1 --format=%ct "$branch") < fresh )); then
+        && (( now - $(git log -1 --format=%ct "refs/heads/$branch") < fresh )); then
         echo "keep $path: committed in the last $((fresh / 60)) min"
+      elif held=$(durable "$path"); then
+        echo "keep $path: .agent-local has $held; move them to $primary/.agent-local or delete them"
       elif merged "$branch"; then
         drop worktree "$path" && drop branch "$branch"
       elif ! pushed "$branch"; then echo "keep $path: never pushed"
