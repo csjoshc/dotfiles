@@ -22,7 +22,7 @@ ADAPTERS = REPO / "skills/hooks/adapters"
 GATE_MARK = "merge-gate"
 # Hooks this repo used to register; apply removes them so a deleted script never runs (or fails).
 RETIRED = tuple(MANAGED["retired_hooks"])
-# Drift words shared with bootstrap.sh --status; the rest describe what apply did.
+# Drift words consumed by dt; the rest describe what apply did.
 PROBLEMS = {"MISSING", "DRIFT", "conflict"}
 
 

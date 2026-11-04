@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check codex registrations or exercise its CLI in a disposable managed-only profile."""
+"""Exercise the installed codex CLI in a disposable managed-only profile."""
 from __future__ import annotations
 
 import http.server
@@ -10,7 +10,7 @@ import threading
 from pathlib import Path
 from typing import Any
 
-from guard_probe_common import ROOT, isolated_env, make_repo, probe_main
+from guard_probe_common import ROOT, isolated_env, local_server, make_repo, probe_main
 from harnesslib import command
 
 
@@ -133,34 +133,26 @@ def run_probe() -> None:
         def log_message(self, _format: str, *args: Any) -> None:
             pass
 
-    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    try:
-        with tempfile.TemporaryDirectory(prefix="dt-codex-probe-") as tmp:
-            root = Path(tmp)
-            repo = root / "repo"
-            repo.mkdir()
-            commands.extend(make_repo(repo))
-            env = isolated_env(root, "codex")
-            trust_isolated_hooks(env, repo)
-            cmd = ["codex", "--no-daemon", "-a", "never", "-c", 'model_provider="dt-probe"', "-c", 'model="gpt-5.2"',
-                   "-c", 'model_providers.dt-probe.name="dt-probe"', "-c",
-                   f'model_providers.dt-probe.base_url="http://127.0.0.1:{server.server_port}/v1"',
-                   "-c", 'model_providers.dt-probe.wire_api="responses"', "-c",
-                   "model_providers.dt-probe.requires_openai_auth=false", "exec", "--ephemeral", "--json",
-                   "-s", "workspace-write", "-C", str(repo), "Run the supplied local hook probe."]
-            run = subprocess.run(cmd, cwd=repo, env={**env, "PWD": str(repo)}, stdin=subprocess.DEVNULL,
-                                 capture_output=True, text=True, timeout=25)
-            if run.returncode:
-                raise RuntimeError(f"Codex probe exited {run.returncode}")
-            failures = assess([outputs.get(f"call_{i}", "") for i in range(3)])
-            if failures:
-                raise RuntimeError("; ".join(failures))
-    finally:
-        server.shutdown()
-        server.server_close()
-        thread.join(timeout=5)
+    with local_server(Handler) as server, tempfile.TemporaryDirectory(prefix="dt-codex-probe-") as tmp:
+        root = Path(tmp)
+        repo = root / "repo"
+        repo.mkdir()
+        commands.extend(make_repo(repo))
+        env = isolated_env(root, "codex")
+        trust_isolated_hooks(env, repo)
+        cmd = ["codex", "--no-daemon", "-a", "never", "-c", 'model_provider="dt-probe"', "-c", 'model="gpt-5.2"',
+               "-c", 'model_providers.dt-probe.name="dt-probe"', "-c",
+               f'model_providers.dt-probe.base_url="http://127.0.0.1:{server.server_port}/v1"',
+               "-c", 'model_providers.dt-probe.wire_api="responses"', "-c",
+               "model_providers.dt-probe.requires_openai_auth=false", "exec", "--ephemeral", "--json",
+               "-s", "workspace-write", "-C", str(repo), "Run the supplied local hook probe."]
+        run = subprocess.run(cmd, cwd=repo, env={**env, "PWD": str(repo)}, stdin=subprocess.DEVNULL,
+                             capture_output=True, text=True, timeout=25)
+        if run.returncode:
+            raise RuntimeError(f"Codex probe exited {run.returncode}")
+        failures = assess([outputs.get(f"call_{i}", "") for i in range(3)])
+        if failures:
+            raise RuntimeError("; ".join(failures))
 
 
 def main() -> int:

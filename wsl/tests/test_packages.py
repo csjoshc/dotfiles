@@ -308,7 +308,7 @@ class EntryPoint(unittest.TestCase):
         (self.repo / "wsl/lib").mkdir(parents=True)
         (self.repo / "bootstrap-wsl.sh").write_bytes((REPO / "bootstrap-wsl.sh").read_bytes())
         (self.repo / "wsl/lib/packages.sh").write_text('wsl_platform() { :; }\nwsl_install_packages() { echo packages; return "${PACKAGE_EXIT:-0}"; }\nwsl_status_packages() { echo package-status; return "${PACKAGE_EXIT:-0}"; }\n')
-        (self.repo / "wsl/lib/config.sh").write_text('echo config-loaded\nwsl_configure() { echo configure; }\nwsl_config_status() { echo config-status; }\nwsl_config_action() { printf "action <%s> <%s> <%s> <%s>\\n" "$@"; }\n')
+        (self.repo / "wsl/lib/config.sh").write_text('echo config-loaded\nwsl_configure() { echo configure; }\nwsl_config_action() { printf "action <%s> <%s> <%s> <%s>\\n" "$@"; }\n')
 
     def invoke(self, *args, **env):
         return subprocess.run(["bash", str(self.repo / "bootstrap-wsl.sh"), *args], env=dict(os.environ, **env), capture_output=True, text=True)
@@ -328,10 +328,11 @@ class EntryPoint(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout.splitlines(), ["config-loaded", "action <add-pack> </home/me/a pack> <07> <0>", "configure"])
 
-    def test_status_calls_both_and_propagates_missing_package(self):
+    def test_retired_status_does_not_load_packages_or_configuration(self):
         result = self.invoke("--status", PACKAGE_EXIT="1")
-        self.assertEqual(result.returncode, 1)
-        self.assertEqual(result.stdout.splitlines(), ["package-status", "config-loaded", "config-status"])
+        self.assertEqual(result.returncode, 2)
+        self.assertEqual(result.stdout, '')
+        self.assertIn('dt', result.stderr)
 
     def test_missing_config_cannot_succeed(self):
         (self.repo / "wsl/lib/config.sh").unlink()
@@ -340,8 +341,10 @@ class EntryPoint(unittest.TestCase):
         self.assertIn("configuration module missing", result.stderr)
 
     def test_conflicting_operations_before_provisioning(self):
-        result = subprocess.run(["bash", str(REPO / "bootstrap-wsl.sh"), "--status", "--secrets"], capture_output=True, text=True)
+        result = subprocess.run(["bash", str(REPO / "bootstrap-wsl.sh"), "--secrets", "--remove-pack", "sample"],
+                                capture_output=True, text=True)
         self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn('configuration operations must run separately', result.stderr)
 
     def test_bad_order_before_provisioning(self):
         result = subprocess.run(["bash", str(REPO / "bootstrap-wsl.sh"), "--order", "abc"], capture_output=True, text=True)

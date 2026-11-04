@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
-# The status checks as argv commands for dt's manifest: sources the libraries and dispatches by
-# name, so each name exits with the status the old *_status function returned and prints the same
-# problem lines. Nothing is checked here; add a check to lib/status.sh, then a case below.
+# Command adapter for dt: dispatch checks to their existing library owners.
+# Each check returns nonzero on drift and prints its problem details.
 # Usage: lib/check.sh <name> [args]. Names are listed in the usage line.
 set -euo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -41,7 +40,7 @@ case $1 in
   guard) guard_status ;;
   defaults) macos_defaults_status ;;
   packs) packs_status ;;
-  # Same rule bootstrap --status applies: a DRIFT line, missing=N with N above 0, or a MISSING word.
+  # Vault drift is reported as a DRIFT line, missing=N with N above 0, or a MISSING word.
   vaults)
     out=$(vaults_status)
     [[ -z $out ]] || printf '%s\n' "$out"

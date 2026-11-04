@@ -188,13 +188,13 @@
     },
     {
       "id": "harness",
-      "title": "agent harness config keys",
+      "title": "agent registrations and defaults (execution unverified)",
       "platforms": ["mac"],
       "owns": [
         "harness/**",
         "wezterm/omp/wezterm-notify.js"
       ],
-      "check": ["python3", "harness/apply.py", "--check", "--profile", "mac"],
+      "check": ["python3", "-B", "harness/apply.py", "--check", "--profile", "mac"],
       "apply": ["python3", "harness/apply.py", "--profile", "mac"],
       "activate": {"kind": "none", "safe": true},
       "risk": "safe"
@@ -321,7 +321,8 @@
       "title": "Windows host setup and WSL foundation",
       "platforms": ["windows"],
       "owns": [],
-      "check": ["pwsh", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", "bootstrap.ps1", "-Status"],
+      "check": ["pwsh", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", "windows/check.ps1"],
+      "check_timeout": 120,
       "activate": {"kind": "none", "safe": true, "hint": "review drift and reconcile with bootstrap.ps1 from the primary checkout"}
     },
     {
@@ -373,56 +374,14 @@
       "risk": "ask"
     },
     {
-      "id": "claude-hooks",
-      "title": "Claude guard registrations (execution unverified)",
-      "platforms": ["mac", "linux"],
-      "owns": [],
-      "installed": ["python3", "-c", "import shutil,sys; sys.exit(shutil.which(\"claude\") is None)"],
-      "check": ["python3", "-B", "harness/claude_probe.py"],
-      "check_timeout": 120,
-      "activate": {"kind": "none", "safe": true, "hint": "run python3 ~/dotfiles/harness/claude_probe.py --repair to reconcile managed hooks"},
-      "risk": "safe"
-    },
-    {
-      "id": "opencode-hooks",
-      "title": "OpenCode guard registrations (execution unverified)",
-      "platforms": ["mac", "linux"],
-      "owns": [],
-      "installed": ["python3", "-c", "import shutil,sys; sys.exit(shutil.which(\"opencode\") is None)"],
-      "check": ["python3", "-B", "harness/opencode_probe.py"],
-      "activate": {"kind": "none", "safe": true, "hint": "run python3 ~/dotfiles/harness/opencode_probe.py --repair to reconcile managed plugins"},
-      "risk": "safe"
-    },
-    {
-      "id": "omp-hooks",
-      "title": "OMP guard registrations (execution unverified)",
-      "platforms": ["mac", "linux"],
-      "owns": [],
-      "installed": ["python3", "-c", "import shutil,sys; sys.exit(shutil.which(\"omp\") is None)"],
-      "check": ["python3", "-B", "harness/omp_probe.py"],
-      "check_timeout": 120,
-      "activate": {"kind": "none", "safe": true, "hint": "run python3 ~/dotfiles/harness/omp_probe.py --repair to reconcile managed extensions"},
-      "risk": "safe"
-    },
-    {
-      "id": "codex-hooks",
-      "title": "Codex guard registrations (execution unverified)",
-      "platforms": ["mac", "linux"],
-      "owns": [],
-      "installed": ["python3", "-c", "import shutil,sys; sys.exit(shutil.which(\"codex\") is None)"],
-      "check": ["python3", "-B", "harness/codex_probe.py"],
-      "activate": {"kind": "none", "safe": true, "hint": "run python3 ~/dotfiles/harness/codex_probe.py --repair to reconcile managed hooks"},
-      "risk": "safe"
-    },
-    {
       "id": "wsl-harness",
-      "title": "WSL agent harness gates and defaults",
+      "title": "WSL agent registrations and defaults (execution unverified)",
       "platforms": ["linux"],
       "owns": [
         "harness/**",
         "skills/hooks/**"
       ],
-      "check": ["python3", "harness/apply.py", "--check", "--profile", "wsl", "claude.deny", "claude.gate", "codex.gate", "devin.gate", "opencode.gate", "opencode.permissions", "omp.gate", "omp.defaults", "claude.safety", "codex.safety", "devin.safety", "opencode.safety", "omp.safety"],
+      "check": ["python3", "-B", "harness/apply.py", "--check", "--profile", "wsl", "claude.deny", "claude.gate", "codex.gate", "devin.gate", "opencode.gate", "opencode.permissions", "omp.gate", "omp.defaults", "claude.safety", "codex.safety", "devin.safety", "opencode.safety", "omp.safety"],
       "apply": ["python3", "harness/apply.py", "--profile", "wsl", "claude.deny", "claude.gate", "codex.gate", "devin.gate", "opencode.gate", "opencode.permissions", "omp.gate", "omp.defaults", "claude.safety", "codex.safety", "devin.safety", "opencode.safety", "omp.safety"],
       "activate": {"kind": "restart", "safe": false, "hint": "start a fresh agent session; trust new Codex hooks in /hooks"}
     },

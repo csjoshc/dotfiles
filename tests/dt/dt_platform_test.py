@@ -38,7 +38,7 @@ class CheckoutBoundary(unittest.TestCase):
 
 class GuardPlatformReport(unittest.TestCase):
     def test_native_windows_guard_checks_explain_the_wsl_boundary(self):
-        for name in ("codex-hooks", "claude-hooks", "omp-hooks", "opencode-hooks"):
+        for name in ("cc-safety-net", "harness", "wsl-harness"):
             with self.subTest(name=name), mock.patch.object(dt.sys, "platform", "win32"):
                 entry = {"id": name, "platforms": ["mac", "linux"]}
                 report = dt.observe_entry(entry, ".", False, lambda: [])

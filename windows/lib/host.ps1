@@ -1,4 +1,11 @@
 # External commands receive argument arrays, never interpolated shell source.
+function Assert-BootstrapDistro {
+    param([string]$Distro)
+    if ([string]::IsNullOrWhiteSpace($Distro) -or $Distro.StartsWith('-') -or $Distro.Contains("`n") -or $Distro.Contains("`r")) {
+        throw 'Distro must be a nonempty WSL distribution name.'
+    }
+}
+
 function Assert-BootstrapPrimaryCheckout {
     param([string]$RepoRoot)
     if (-not (Test-Path -LiteralPath (Join-Path $RepoRoot '.git') -PathType Leaf)) { return }

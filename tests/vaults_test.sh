@@ -32,7 +32,7 @@ grep -q '^.obsidian/workspace.json$' "$vault/.gitignore"
 grep -q '^Companies/\*$' "$vault/.gitignore"
 
 status=$(HOME=$home BOOTSTRAP_VAULTS_DIR="$home/.config/bootstrap/vaults.d" \
-  BOOTSTRAP_OBSIDIAN_BASE="$copy/obsidian" "$copy/bootstrap.sh" --status || true)
+  BOOTSTRAP_OBSIDIAN_BASE="$copy/obsidian" "$copy/lib/check.sh" vaults || true)
 grep -q '^DRIFT .*appearance.json' <<<"$status"
 grep -q '^vault  notes .*missing=0$' <<<"$status"
 
@@ -47,7 +47,7 @@ p=Path(sys.argv[1])
 p.write_bytes(p.read_bytes().replace(b'\n', b'\r\n'))
 PY
 status=$(HOME=$home BOOTSTRAP_VAULTS_DIR="$home/.config/bootstrap/vaults.d" \
-  BOOTSTRAP_OBSIDIAN_BASE="$copy/obsidian" "$copy/bootstrap.sh" --status || true)
+  BOOTSTRAP_OBSIDIAN_BASE="$copy/obsidian" "$copy/lib/check.sh" vaults || true)
 ! grep -q '^DRIFT' <<<"$status"
 grep -q '^vault  notes .*drift=0 missing=0$' <<<"$status"
 

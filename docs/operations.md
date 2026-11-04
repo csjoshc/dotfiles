@@ -44,26 +44,25 @@ Windows and WSL each use a ledger under their own home.
 A missing ledger shows the components as `unknown`.
 The native Windows planner checks host and WSL setup and can apply WezTerm configuration.
 Use WSL `dt` for Linux runtime and agent configuration.
-The Codex, Claude, OMP and OpenCode guard components check managed registrations without launching an agent.
-Their titles explicitly mark effective execution as unverified.
-On drift, run `python3 ~/dotfiles/harness/<harness>_probe.py --repair`; only `harness/apply.py` writes registrations, preserving unrelated settings and callbacks.
-Claude and OMP include pack-declared profiles; OMP also honors `OMP_PROFILE` (then `PI_PROFILE`) ahead of `PI_CODING_AGENT_DIR`.
-An existing executable is detected by its path; a broken executable is not treated as absent.
-Run `python3 ~/dotfiles/harness/<harness>_probe.py --isolated` separately for runtime evidence.
+The `harness` (Mac) and `wsl-harness` components check managed registrations and defaults through `harness/apply.py --check`.
+These checks do not launch agents or verify effective execution.
+On drift, use `dt up harness` or `dt up wsl-harness`; `harness/apply.py` remains the only writer of managed registrations.
+Claude and OMP include pack-declared profiles; OMP honors `OMP_PROFILE` (then `PI_PROFILE`) and `PI_CONFIG_DIR` when selecting its directory.
+Run `python3 -B ~/dotfiles/harness/<harness>_probe.py` separately for isolated CLI runtime evidence, where `<harness>` is `codex`, `claude`, `omp` or `opencode`.
 It uses the installed CLI, a local scripted model, a disposable Git repository and a fresh profile containing only managed guards.
 The probe excludes inherited credentials, user hooks, extensions, MCP servers, named-profile settings and remote or custom config sources.
 It checks an allowed shell command and separate merge-gate and cc-safety-net denials.
 This proves isolated CLI routing; it does not verify the effective user profile, Codex hook trust, system policy, model credentials or executable health during status.
 Codex trust is granted only inside the disposable probe profile; use `/hooks` in the real Codex profile to review its trust.
-Unrelated callbacks, extensions and config sources can change effective behavior, so registration checks never claim full-profile protection.
 These checks cover CLI shell tools, not Desktop, nested code-mode calls, MCP tools or Devin.
-Native Windows guard integrations remain unsupported; use the WSL agents and run `dt` there.
-Components can set `check_timeout` for slower checks; `DT_CHECK_TIMEOUT` overrides it.
+Native Windows guard integrations remain unsupported; use WSL agents and run `dt` there.
+The Windows host adapter runs the WSL `dt` planner and native owner checks; it never calls setup scripts.
+Its component permits 120 seconds for the nested checks; `DT_CHECK_TIMEOUT` overrides component timeouts.
 Run apply operations from the primary checkout.
 A moved or recloned checkout needs `dt up --adopt-repo` once.
 `./bootstrap.sh --git-hooks` and `./bootstrap-wsl.sh --git-hooks` opt into a read-only `post-merge` and `post-rewrite` report.
 Run Git in the environment that installed the shared checkout's pre-commit hook.
-`bootstrap.sh --status` stays until `dt` has run on this Mac for about a week, then it is removed.
+Bootstrap status flags are retired on all platforms; use `dt` or `pwsh -File tools/dt.ps1`.
 
 ## Terminals
 
@@ -272,7 +271,7 @@ cc-safety-net blocks `rm -rf` on dangerous targets, `git reset --hard`, force pu
 Native Windows agents get neither this guard nor the merge gate: `wezterm/install.ps1 -AgentHooks` writes only the notify hooks, so run agents inside WSL.
 It is static command analysis, not a sandbox: a shell glob such as `cat ~/.ssh/*`, or a path a script builds at runtime, gets past it.
 A blocked command tells the agent why; when one blocks real work, add a rule to `agents/cc-safety-net/policy.json` or report it upstream.
-Update it deliberately with `npm update -g --prefix ~/.local cc-safety-net`, then run `./bootstrap.sh --status` (`./bootstrap-wsl.sh --status` in WSL).
+Update it deliberately with `npm update -g --prefix ~/.local cc-safety-net`, then run `dt`.
 After a Node or prefix move, `python3 harness/apply.py --check` reports the hooks as DRIFT; rerun bootstrap.
 Codex runs the new hook only after you trust it once in `/hooks`.
 
@@ -359,7 +358,7 @@ One `~/dotfiles` repo holds bootstrap and shared skills; registered private pack
 Native MCP bindings are agent-reconciled using the credential contract above; bootstrap never invokes the legacy MCP generator.
 The pack layout, registration, ordering, secret precedence and `SKIP` rules are the contract in `work_template/README.md`.
 `~/.zshrc.d` bands: 00-49 are your own machine files, 50-89 are packs, 90+ load last.
-`./bootstrap.sh --status` shows the layers and link health, and `--remove-pack <name>` removes a pack's links.
+`dt` shows the layers and link health, and `--remove-pack <name>` removes a pack's links.
 
 The `~/dotfiles` repo carries a gitleaks pre-commit config.
 Run `./bootstrap.sh --git-hooks` once per machine to enable its hooks; it only runs `pre-commit install`.

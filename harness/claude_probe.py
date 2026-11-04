@@ -1,16 +1,15 @@
 #!/usr/bin/env python3
-"""Check claude registrations or exercise its CLI in a disposable managed-only profile."""
+"""Exercise the installed claude CLI in a disposable managed-only profile."""
 from __future__ import annotations
 
 import http.server
 import json
 import subprocess
 import tempfile
-import threading
 from pathlib import Path
 from typing import Any
 
-from guard_probe_common import isolated_env, make_repo, probe_main
+from guard_probe_common import isolated_env, local_server, make_repo, probe_main
 
 
 def assess(results: dict[str, dict[str, Any]]) -> list[str]:
@@ -77,36 +76,28 @@ def run_probe() -> None:
         def log_message(self, _format: str, *args: Any) -> None:
             pass
 
-    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    try:
-        with tempfile.TemporaryDirectory(prefix="dt-claude-probe-") as tmp:
-            root = Path(tmp)
-            repo = root / "repo"
-            repo.mkdir()
-            commands.extend(make_repo(repo))
-            env = isolated_env(root, "claude")
-            endpoint = f"http://127.0.0.1:{server.server_port}"
-            isolated = {"ANTHROPIC_BASE_URL": endpoint, "ANTHROPIC_API_KEY": "sk-" + "ant-offline-fixture-not-a-real-key",
-                        "ANTHROPIC_AUTH_TOKEN": "", "CLAUDE_CODE_USE_BEDROCK": "0",
-                        "CLAUDE_CODE_USE_VERTEX": "0", "CLAUDE_CODE_USE_FOUNDRY": "0",
-                        "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"}
-            env.update(isolated, PWD=str(repo))
-            cmd = ["claude", "-p", "--no-session-persistence", "--strict-mcp-config", "--setting-sources", "user",
-                   "--settings", json.dumps({"env": isolated}), "--tools", "Bash", "--allowedTools", "Bash",
-                   "--model", "claude-sonnet-4-6", "--output-format", "stream-json", "--verbose", "offline probe"]
-            run = subprocess.run(cmd, env=env, cwd=repo, stdin=subprocess.DEVNULL, capture_output=True, text=True,
-                                 timeout=25)
-            if run.returncode:
-                raise RuntimeError(f"Claude probe exited {run.returncode}")
-            failures = assess(results)
-            if failures:
-                raise RuntimeError("; ".join(failures))
-    finally:
-        server.shutdown()
-        server.server_close()
-        thread.join(timeout=5)
+    with local_server(Handler) as server, tempfile.TemporaryDirectory(prefix="dt-claude-probe-") as tmp:
+        root = Path(tmp)
+        repo = root / "repo"
+        repo.mkdir()
+        commands.extend(make_repo(repo))
+        env = isolated_env(root, "claude")
+        endpoint = f"http://127.0.0.1:{server.server_port}"
+        isolated = {"ANTHROPIC_BASE_URL": endpoint, "ANTHROPIC_API_KEY": "sk-" + "ant-offline-fixture-not-a-real-key",
+                    "ANTHROPIC_AUTH_TOKEN": "", "CLAUDE_CODE_USE_BEDROCK": "0",
+                    "CLAUDE_CODE_USE_VERTEX": "0", "CLAUDE_CODE_USE_FOUNDRY": "0",
+                    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"}
+        env.update(isolated, PWD=str(repo))
+        cmd = ["claude", "-p", "--no-session-persistence", "--strict-mcp-config", "--setting-sources", "user",
+               "--settings", json.dumps({"env": isolated}), "--tools", "Bash", "--allowedTools", "Bash",
+               "--model", "claude-sonnet-4-6", "--output-format", "stream-json", "--verbose", "offline probe"]
+        run = subprocess.run(cmd, env=env, cwd=repo, stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                             timeout=25)
+        if run.returncode:
+            raise RuntimeError(f"Claude probe exited {run.returncode}")
+        failures = assess(results)
+        if failures:
+            raise RuntimeError("; ".join(failures))
 
 
 def main() -> int:

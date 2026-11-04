@@ -111,12 +111,13 @@ class HostTests(unittest.TestCase):
             self.assertNotEqual(result.returncode, 0)
             self.assertEqual(link.resolve(), foreign.resolve())
 
-    def run_host(self, args="", *, missing=False, version=2, fail="", installed=False, distro='Ubuntu-24.04', apps=False):
+    def run_host(self, args="", *, missing=False, version=2, fail="", installed=False, distro='Ubuntu-24.04', apps=False,
+                 checker=False):
         with tempfile.TemporaryDirectory(prefix="bootstrap host & ") as tmp:
             log = Path(tmp) / "calls.jsonl"
             repo = Path(tmp) / 'repo space & $literal'
             (repo / 'windows/lib').mkdir(parents=True)
-            for name in ['bootstrap.ps1', 'windows/lib/host.ps1', 'windows/packages.json']:
+            for name in ['bootstrap.ps1', 'windows/check.ps1', 'windows/lib/host.ps1', 'windows/packages.json']:
                 shutil.copy2(ROOT / name, repo / name)
             if apps:
                 exe = repo / 'local/Programs/Obsidian/Obsidian.exe'
@@ -132,7 +133,7 @@ function Invoke-BootstrapObsidianVaults { param($RepoRoot,$Distro,$VaultPath,[sw
  Add-Content -LiteralPath $env:HOST_LOG -Value (ConvertTo-Json -Compress -InputObject @('vault-startup',$VaultPath,[bool]$RegisterOnly))
 }
 function Invoke-BootstrapApps { param($RepoRoot,$Distro,[switch]$DryRun,[switch]$Status)
- Add-Content -LiteralPath $env:HOST_LOG -Value '["apps"]'
+ Add-Content -LiteralPath $env:HOST_LOG -Value (ConvertTo-Json -Compress -InputObject @('apps', [bool]$Status))
 }
 ''')
             env = dict(os.environ, HOST_LOG=str(log), HOST_REPO=str(repo), HOST_DISTRO=distro,
@@ -160,7 +161,7 @@ function global:winget.exe {
     elseif ($a[0] -eq 'list') { $a[$a.IndexOf('--id') + 1] }
 }
 $global:hostInstalled = @{}
-& (Join-Path $env:HOST_REPO 'bootstrap.ps1') ''' + args
+& (Join-Path $env:HOST_REPO ''' + repr('windows/check.ps1' if checker else 'bootstrap.ps1') + ''') ''' + args
             result = subprocess.run(["pwsh", "-NoProfile", "-NonInteractive", "-Command", runner],
                                     env=env, text=True, capture_output=True)
             calls = [json.loads(s) for s in log.read_text(encoding="utf-8-sig").splitlines()] if log.exists() else []
@@ -187,7 +188,7 @@ $global:hostInstalled = @{}
         self.assertFalse(any(c[0] == 'vault-startup' for c in calls))
 
     def test_invalid_combinations_rejected_before_external_commands(self):
-        for args in ['-Order 12', '-Update', '-Status -Secrets', '-AddVault x -NoSync', '-Order xx -AddPack x', '-Distro " "']:
+        for args in ['-Order 12', '-Update', '-Secrets -RemovePack sample', '-AddVault x -NoSync', '-Order xx -AddPack x', '-Distro " "']:
             with self.subTest(args=args):
                 result, calls = self.run_host(args)
                 self.assertNotEqual(result.returncode, 0)
@@ -221,11 +222,26 @@ $global:hostInstalled = @{}
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertFalse(any('install' in c for c in calls))
 
-    def test_status_is_read_only_and_forwarded(self):
+    def test_setup_rejects_retired_status_before_external_commands(self):
         result, calls = self.run_host('-Status')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(calls, [])
+
+    def test_dt_windows_check_uses_linux_dt_without_setup_or_installation(self):
+        result, calls = self.run_host(checker=True, apps=True)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertFalse(any('install' in c for c in calls))
-        self.assertIn('--status', calls[-1])
+        linux = next(c for c in calls if 'python3' in c)
+        self.assertEqual(linux[-3:], ['python3', '-B', '/mnt/c/repo space & dollar$/dotfiles/tools/dt.py'])
+        self.assertIn('DT_MANIFEST', linux)
+        self.assertFalse(any('install' in c or 'bootstrap-wsl.sh' in str(c) for c in calls), calls)
+        self.assertEqual(calls[-1], ['apps', True])
+
+    def test_dt_windows_check_reports_linux_failure_and_still_checks_native_owners(self):
+        result, calls = self.run_host(checker=True, apps=True, fail='wsl')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('DRIFT', result.stdout)
+        self.assertIn('exit 37', result.stdout)
+        self.assertIn(['apps', True], calls)
 
     def test_arguments_and_repository_path_are_preserved(self):
         result, calls = self.run_host("-RemovePack 'name & $x; literal'")

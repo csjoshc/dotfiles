@@ -71,15 +71,21 @@ class TestGuardStatus(HarnessCase):
                                for part in ('gate', 'safety')], profile='wsl')
         self.assertEqual(install.returncode, 0, install.stdout)
         original = (self.home / '.claude/settings.json').read_bytes()
+        registry = json.loads((HARNESS.parent / 'components.json').read_text())['components']
+        component = next(c for c in registry if c['id'] == 'wsl-harness')
+        manifest = self.home / 'components.json'
+        manifest.write_text(json.dumps({'components': [component]}))
+        env = dict(self.env, DT_MANIFEST=str(manifest), DT_STATE=str(self.home / 'ledger.json'))
+        result = subprocess.run([sys.executable, '-B', str(HARNESS.parent / 'tools/dt.py'), '--json'],
+                                env=env, text=True, capture_output=True, timeout=15)
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        report = json.loads(result.stdout)['components'][0]
+        self.assertEqual(report['id'], 'wsl-harness')
+        self.assertIn('execution unverified', report['title'])
+        self.assertFalse(marker.exists())
         for name in ('claude', 'codex', 'omp', 'opencode'):
             with self.subTest(name=name):
-                result = subprocess.run([sys.executable, '-B', str(HARNESS / f'{name}_probe.py')],
-                                        env=self.env, text=True, capture_output=True, timeout=10)
-                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-                self.assertIn('registrations', result.stdout)
-                self.assertIn('effective execution unverified', result.stdout)
-                self.assertFalse(marker.exists(), result.stdout)
-                broken = subprocess.run([sys.executable, '-B', str(HARNESS / f'{name}_probe.py'), '--isolated'],
+                broken = subprocess.run([sys.executable, '-B', str(HARNESS / f'{name}_probe.py')],
                                         env=self.env, text=True, capture_output=True, timeout=10)
                 self.assertNotEqual(broken.returncode, 0, broken.stdout + broken.stderr)
                 self.assertIn('DRIFT', broken.stdout)

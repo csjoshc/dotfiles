@@ -84,7 +84,7 @@ pack_remove() { # pack_remove <name>
     echo "unlink   $e"
     run rm -- "$e" || return
   done
-  ((found)) || { echo "pack: '$1' is not registered (see --status)" >&2; return 1; }
+  ((found)) || { echo "pack: '$1' is not registered (see dt)" >&2; return 1; }
 }
 
 # Records a link as wanted, then makes it.
@@ -162,7 +162,7 @@ pack_install() { # pack_install <order> <name> <dir>
   echo "== pack $name (order $order) $dir"
   if [[ ! -d $dir ]]; then
     echo "SKIP     $dir is missing; --remove-pack $name, or restore the folder"
-    # Linux setup treats a missing registered pack as incomplete; macOS reports it in --status.
+    # Linux setup treats a missing registered pack as incomplete; dt reports it.
     if [[ $PACK_PLATFORM == linux ]]; then return 1; fi
     return 0
   fi

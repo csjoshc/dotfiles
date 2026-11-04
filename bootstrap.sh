@@ -6,7 +6,7 @@
 #   4 sync    skill links and MCP definitions; native bindings are agent-reconciled
 # Usage: ./bootstrap.sh [--dry-run] [--add-pack <dir> [--order NN]]
 #          [--git-hooks] [--no-sync] [--wezterm]
-#        ./bootstrap.sh --secrets | --status | --fix-links | --remove-pack <name>
+#        ./bootstrap.sh --secrets | --fix-links | --remove-pack <name>
 #          | --add-vault <dir> [--update] | --capture-vault <dir> | --remove-vault <dir>
 #          (these run alone and exit)
 #   --add-pack     register a pack (a folder laid out as in lib/packs.sh), then run as usual.
@@ -28,11 +28,7 @@
 #                  fixes loose modes, reports set/empty names.
 #   --fix-links    repair base links and refresh managed git config; real
 #                  files and foreign links are reported, never moved aside or replaced
-#                  (the full run owns backing those up, and --status names them first).
-#   --status       read-only drift report: base links, WezTerm config shadows and build, Brewfile
-#                  commands shadowed on PATH, uncommitted edits, packs and vaults, then one line per
-#                  component check (iTerm2, Warp, OMP pin, macOS defaults, skill links, agent
-#                  harness configs); exits 1 if anything is MISSING or DRIFT.
+#                  (the full run owns backing those up, and dt names them first).
 # Existing files are moved aside (*.pre-bootstrap.<timestamp>), never deleted.
 set -euo pipefail
 
@@ -41,7 +37,6 @@ SECRETS=0
 GITHOOKS=0
 WEZTERM=0
 SYNC=1
-STATUS=0
 FIXLINKS=0
 INCOMPLETE=0
 ADD_PACK=""
@@ -51,7 +46,7 @@ ADD_VAULT=""
 CAPTURE_VAULT=""
 REMOVE_VAULT=""
 UPDATE=0
-usage="use --dry-run, --add-pack <dir> [--order NN], --remove-pack <name>, --add-vault <dir> [--update], --capture-vault <dir>, --remove-vault <dir>, --status, --fix-links, --secrets, --no-sync, --wezterm and/or --git-hooks"
+usage="use dt for status; setup accepts --dry-run, --add-pack <dir> [--order NN], --remove-pack <name>, --add-vault <dir> [--update], --capture-vault <dir>, --remove-vault <dir>, --fix-links, --secrets, --no-sync, --wezterm and/or --git-hooks"
 while (( $# )); do
   case $1 in
     --dry-run) DRY=1 ;;
@@ -59,7 +54,6 @@ while (( $# )); do
     --secrets) SECRETS=1 ;;
     --git-hooks) GITHOOKS=1 ;;
     --no-sync) SYNC=0 ;;
-    --status) STATUS=1 ;;
     --fix-links) FIXLINKS=1 ;;
     --add-pack) [[ $# -ge 2 ]] || { echo "--add-pack needs a folder"; exit 2; }; ADD_PACK=$2; shift ;;
     --order) [[ $# -ge 2 ]] || { echo "--order needs two digits"; exit 2; }; ADD_ORDER=$2; shift ;;
@@ -81,7 +75,7 @@ vault_actions=0
 (( vault_actions <= 1 )) || { echo "choose one vault action"; exit 2; }
 if (( vault_actions )); then
   [[ -z $ADD_PACK && -z $REMOVE_PACK && -z $ADD_ORDER && $SYNC -eq 1 ]] &&
-    (( ! STATUS && ! FIXLINKS && ! SECRETS && ! GITHOOKS && ! WEZTERM )) || {
+    (( ! FIXLINKS && ! SECRETS && ! GITHOOKS && ! WEZTERM )) || {
     echo "vault actions run alone (with --dry-run and optional --update)"; exit 2;
   }
 fi
@@ -193,20 +187,6 @@ git_global_setup() {
 }
 
 # Modes that run alone, before anything touches the machine.
-if (( STATUS )); then
-  rc=0
-  base_status || rc=1
-  brew_shadow_status || rc=1
-  wezterm_build_status || rc=1
-  packs_status || rc=1
-  vault_status=$(vaults_status)
-  printf '%s\n' "$vault_status"
-  if [[ $vault_status =~ (^|$'\n')DRIFT[[:space:]] ||
-        $vault_status =~ missing=[1-9] || $vault_status =~ [[:space:]]MISSING[[:space:]] ]]; then rc=1; fi
-  components_status || rc=1
-  secrets_hint
-  exit $rc
-fi
 if (( FIXLINKS )); then
   rc=0
   fix_links || rc=$?
@@ -372,14 +352,12 @@ agent_sync() {
 agent_sync
 (( GITHOOKS )) && git_hooks
 
-# A dry run made no links, so checking them would only report every one as missing.
-(( DRY )) || base_status | grep -v '^base links ok=[0-9]* problems=0$' || true
 if (( INCOMPLETE )); then
   echo "Incomplete: setup needs attention; see messages above."
 else
   echo "Done. Open a new WezTerm window. Machine-specific shell config goes in ~/.zshrc.d/*.zsh."
 fi
-echo "Layers and packs: ./bootstrap.sh --status"
+echo "Check configuration and pending activation with dt."
 secrets_hint
 [[ -x $REPO/.git/hooks/pre-commit ]] || (( GITHOOKS )) || echo "The gitleaks pre-commit hook is not enabled in this repo: ./bootstrap.sh --git-hooks"
 dt_hooks=$(git -C "$REPO" rev-parse --path-format=absolute --git-path hooks 2>/dev/null || echo "$REPO/.git/hooks")

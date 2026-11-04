@@ -16,6 +16,14 @@ from dtcase import CORE, DT, ROOT, DtCase, component, sh
 
 
 class StatusTests(DtCase):
+    def test_nested_planner_problems_remain_visible_in_text_output(self):
+        report = "unknown wsl-base never applied on this machine\npending-activation wsl-harness trust hooks in /hooks"
+        check = [sys.executable, '-c', f'print({report!r}); raise SystemExit(1)']
+        self.set_manifest(component('windows-host', owns=[], check=check))
+        result = self.dt()
+        self.assertIn('unknown wsl-base never applied on this machine', result.stdout)
+        self.assertIn('pending-activation wsl-harness trust hooks in /hooks', result.stdout)
+
     def test_component_check_timeout_is_enforced_and_environment_can_override(self):
         check = [sys.executable, "-c", "import time; time.sleep(0.3)"]
         self.set_manifest(component("slow", owns=[], check=check, check_timeout=0.1))

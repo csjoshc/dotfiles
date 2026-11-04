@@ -135,5 +135,5 @@ Standing rules; the history behind each is in `docs/decisions.md`.
 | Change a shortcut | `PARITY.md`, `docs/terminal-bindings.md` |
 | Windows or WSL | `WINDOWS_FOOTGUNS.md`, `docs/windows.md` |
 | Set up or reconcile a machine | `BOM.md`, then `docs/operations.md` for migration |
-| After a pull, or find drift | `dt` (`dt --json` for agents); `docs/operations.md#after-a-pull-dt`; `./bootstrap.sh --status` until it is retired |
+| After a pull, or find drift | `dt` (`dt --json` for agents); `docs/operations.md#after-a-pull-dt` |
 | Run tests | `tests/run.sh`, the Tests section |

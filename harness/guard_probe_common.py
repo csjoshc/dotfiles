@@ -1,13 +1,15 @@
 """Shared setup for deterministic native agent guard probes."""
 from __future__ import annotations
 
+import http.server
 import os
-import platform
 import shlex
 import shutil
 import subprocess
 import sys
-from collections.abc import Callable
+import threading
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 from harnesslib import Context, Guard
@@ -15,45 +17,32 @@ from harnesslib import Context, Guard
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def reconcile(name: str, repair: bool) -> str:
-    profile = "mac" if platform.system() == "Darwin" else "wsl"
-    args = [sys.executable, "-B", str(ROOT / "harness/apply.py"), "--profile", profile,
-            f"{name}.gate", f"{name}.safety"]
-    check_args = args[:3] + ["--check"] + args[3:]
-    check = subprocess.run(check_args, capture_output=True, text=True, timeout=20)
-    if (check.returncode or "skip " in check.stdout) and repair:
-        fix = subprocess.run(args, capture_output=True, text=True, timeout=20)
-        if fix.returncode:
-            raise RuntimeError(f"cannot reconcile managed {name} hooks: " + fix.stdout.strip())
-        check = subprocess.run(check_args, capture_output=True, text=True, timeout=20)
-    if check.returncode or "skip " in check.stdout:
-        raise RuntimeError(f"managed {name} hooks drifted; run python3 ~/dotfiles/harness/{name}_probe.py --repair")
-    return profile
+@contextmanager
+def local_server(handler: type[http.server.BaseHTTPRequestHandler]) -> Iterator[http.server.ThreadingHTTPServer]:
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield server
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
 
 
 def probe_main(name: str, run_probe: Callable[[], None]) -> int:
     import argparse
 
-    parser = argparse.ArgumentParser(description="Check managed guard registrations without starting an agent.")
-    mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("--repair", action="store_true", help="reconcile registrations through harness/apply.py")
-    mode.add_argument("--isolated", action="store_true", help="exercise only a temporary managed-only profile")
-    args = parser.parse_args()
+    argparse.ArgumentParser(description="Exercise an installed CLI in a temporary managed-only profile.").parse_args()
     if not shutil.which(name):
         print(f"skip: {name} is not on PATH")
         return 0
     try:
-        if args.isolated:
-            run_probe()
-        else:
-            reconcile(name, args.repair)
+        run_probe()
     except (OSError, ValueError, KeyError, RuntimeError, subprocess.SubprocessError) as exc:
         print(f"DRIFT {name} guard check: {exc}")
         return 1
-    if args.isolated:
-        print(f"ok {name} isolated CLI: shell control, merge gate and cc-safety-net; effective execution unverified")
-    else:
-        print(f"ok {name} managed registrations; effective execution unverified (including trust and config overrides)")
+    print(f"ok {name} isolated CLI: shell control, merge gate and cc-safety-net; effective execution unverified")
     return 0
 
 
