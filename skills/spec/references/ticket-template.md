@@ -9,7 +9,7 @@ Follow a different project ticket format when the user or project requests one.
 - State the behavior, affected files and consumers, constraints, and any dependencies.
 - Describe observable outcomes and checks that can fail when the behavior is wrong.
 - Cover relevant boundary failures and recovery.
-- Name permanent test paths where the implementation needs tests.
+- Where the implementation needs tests, name the test file of the script or module the ticket changes; when two tickets would share a test file but no source file, split it by unit under test rather than serialize them.
 - Record consequential assumptions and applicable documentation updates without repeating the plan.
 - Preserve accepted design decisions and use existing project conventions.
 
