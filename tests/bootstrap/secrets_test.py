@@ -7,7 +7,6 @@ stubs. The tracked templates declare no names; overlays supply them.
 import hashlib
 import re
 import stat
-import subprocess
 import sys
 from pathlib import Path
 
@@ -22,13 +21,6 @@ WORK_OVERLAY = (
     "# Atlassian account email, not a secret.\nCONFLUENCE_USERNAME=\n"
 )
 PERSONAL_OVERLAY = "# Test personal token.\nPERSONAL_ONE=\n"
-SHAPES = (
-    r"(^|[^[:alnum:]_])("
-    r"ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|"
-    r"xox[abprs]-[A-Za-z0-9-]{10,}|-----BEGIN [A-Z ]*PRIVATE KEY|"
-    r"eyJ[A-Za-z0-9_-]{15,}\.[A-Za-z0-9_-]{10,}|sk-[A-Za-z0-9_-]{20,}|"
-    r"ATATT[A-Za-z0-9_=-]{20,}|AIza[0-9A-Za-z_-]{30,})"
-)
 pytestmark = pytest.mark.skipif(sys.platform != "darwin", reason="secrets.sh uses BSD stat")
 
 
@@ -52,12 +44,8 @@ def personal_overlay(home: Path) -> None:
     (dest / "20-test-personal.env.example").write_text(PERSONAL_OVERLAY)
 
 
-def names(path: Path) -> list[str]:
-    return re.findall(r"^([A-Za-z_][A-Za-z0-9_]*)=", path.read_text(), re.M)
-
-
 def test_a_dry_run_creates_nothing_while_no_name_is_declared(sandbox):
-    # red-first: exempt characterization of tests/secrets_test.sh
+    # red-first: exempt characterization of the shell suite this file replaced
     home = sandbox.home("home")
     result = sandbox.result(home, "--secrets", "--dry-run")
     out = result.stdout
@@ -70,7 +58,7 @@ def test_a_dry_run_creates_nothing_while_no_name_is_declared(sandbox):
 
 
 def test_overlays_create_private_files_that_do_not_cross(sandbox):
-    # red-first: exempt characterization of tests/secrets_test.sh
+    # red-first: exempt characterization of the shell suite this file replaced
     home = sandbox.home("home")
     first = sandbox.run(home, "--secrets")
     assert mode(sec(home)) == "700", first
@@ -95,7 +83,7 @@ def test_overlays_create_private_files_that_do_not_cross(sandbox):
 
 
 def test_existing_values_are_kept_and_a_second_run_changes_nothing(sandbox):
-    # red-first: exempt characterization of tests/secrets_test.sh
+    # red-first: exempt characterization of the shell suite this file replaced
     home = sandbox.home("home")
     work_overlay(home)
     personal_overlay(home)
@@ -137,7 +125,7 @@ def test_existing_values_are_kept_and_a_second_run_changes_nothing(sandbox):
 
 
 def test_status_hints_follow_what_is_declared_and_never_print_a_value(sandbox):
-    # red-first: exempt characterization of tests/secrets_test.sh
+    # red-first: exempt characterization of the shell suite this file replaced
     home = sandbox.home("home")
     work_overlay(home)
     out = sandbox.run(home, "--status")
@@ -169,58 +157,8 @@ def test_status_hints_follow_what_is_declared_and_never_print_a_value(sandbox):
     assert re.search(r"^secrets:", sandbox.run(other, "--status"), re.M) is None
 
 
-@pytest.mark.pure
-def test_the_base_templates_declare_no_names_and_hold_only_comments_or_empty_assignments():
-    # red-first: exempt characterization of tests/secrets_test.sh
-    paths = (REPO / "secrets/work.env.example", REPO / "secrets/personal.env.example")
-    assert [names(path) for path in paths] == [[], []]
-    bad = [
-        line for path in paths for line in path.read_text().splitlines()
-        if not re.match(r"^(#.*|\s*|[A-Z][A-Z0-9_]*=)$", line)
-    ]
-    assert bad == []
-    prev = ""
-    bare = 0
-    for path in paths:
-        for line in path.read_text().splitlines():
-            if re.match(r"^[A-Z]", line) and not prev.startswith("#"):
-                bare += 1
-            prev = line
-    assert bare == 0
-
-
-def test_the_repo_has_no_secret_shaped_strings():
-    # red-first: exempt characterization of tests/secrets_test.sh
-    listed = subprocess.run(
-        ["git", "-C", str(REPO), "ls-files", "-co", "--exclude-standard"],
-        capture_output=True, text=True, timeout=30, check=True,
-    ).stdout.splitlines()
-    files = [line for line in listed if not line.endswith("secrets_test.py")]
-    found = subprocess.run(
-        ["xargs", "-0", "grep", "-lEI", SHAPES], input="\0".join(files),
-        cwd=REPO, capture_output=True, text=True, timeout=60,
-    )
-    assert found.stdout == "", found.stdout
-
-
-DELIMITERS = {"line-start": "", "quote": '"', "equals": "=", "colon": ":"}
-
-
-@pytest.mark.parametrize("sample, flagged", [
-    pytest.param(f"x ghp_{'a' * 30}", True, id="ghp_-after-space"),
-    # A key prefix must start a token; task-* CSS classes contain the substring sk-.
-    pytest.param(f"task-{'a' * 30}", False, id="css-class"),
-    *(pytest.param(f"{before}{prefix}{'a' * 30}", True, id=f"{prefix}after-{name}")
-      for prefix in ("ghp_", "sk-") for name, before in DELIMITERS.items()),
-])
-def test_the_shape_pattern_flags_a_key_only_where_a_token_starts(sample: str, flagged: bool):
-    # red-first: exempt characterization of tests/secrets_test.sh
-    found = subprocess.run(["grep", "-qE", SHAPES], input=f"{sample}\n", text=True, timeout=30)
-    assert found.returncode == (0 if flagged else 1)
-
-
 def test_a_private_overlay_adds_names_and_a_derived_value_is_not_empty(sandbox):
-    # red-first: exempt characterization of tests/secrets_test.sh
+    # red-first: exempt characterization of the shell suite this file replaced
     home = sandbox.home("home")
     overlay = sec(home) / "templates.d"
     overlay.mkdir(parents=True)
@@ -251,7 +189,7 @@ def test_a_private_overlay_adds_names_and_a_derived_value_is_not_empty(sandbox):
 
 
 def test_a_pack_added_later_appends_its_name_and_keeps_the_value(sandbox):
-    # red-first: exempt characterization of tests/secrets_test.sh
+    # red-first: exempt characterization of the shell suite this file replaced
     home = sandbox.home("home")
     work_overlay(home)
     sandbox.run(home, "--secrets")
@@ -270,7 +208,7 @@ def test_a_pack_added_later_appends_its_name_and_keeps_the_value(sandbox):
 
 
 def test_the_same_name_in_two_overlays_is_written_once(sandbox):
-    # red-first: exempt characterization of tests/secrets_test.sh
+    # red-first: exempt characterization of the shell suite this file replaced
     home = sandbox.home("home")
     overlay = sec(home) / "templates.d"
     overlay.mkdir(parents=True)

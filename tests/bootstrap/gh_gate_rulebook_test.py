@@ -99,3 +99,19 @@ def test_status_reports_a_rulebook_the_guard_cannot_use(tmp_path: Path) -> None:
     rulebook.symlink_to(RULES / "gh-gate/rulebook.json")
     linked = shell(tmp_path, "guard_status")
     assert linked.returncode == 1 and "real files, not links" in linked.stdout
+    # The DRIFT line says to rerun bootstrap, so its sync must turn the link back into a file.
+    assert shell(tmp_path, "guard_rules_sync").returncode == 0
+    assert not rulebook.is_symlink() and rulebook.read_bytes() == (RULES / "gh-gate/rulebook.json").read_bytes()
+    assert shell(tmp_path, "guard_status").returncode == 0
+
+
+@needs_guard
+def test_status_reports_a_stale_rulebook_copy_and_sync_refreshes_it(tmp_path: Path) -> None:
+    assert shell(tmp_path, "guard_rules_sync").returncode == 0
+    rulebook = tmp_path / ".cc-safety-net/rules/gh-gate/rulebook.json"
+    # Still valid and still blocking a merge, but not what the repo ships after a pull.
+    rulebook.write_text(rulebook.read_text() + "\n")
+    stale = shell(tmp_path, "guard_status")
+    assert stale.returncode == 1 and "stale" in stale.stdout, stale.stdout
+    assert shell(tmp_path, "guard_rules_sync").returncode == 0
+    assert shell(tmp_path, "guard_status").returncode == 0

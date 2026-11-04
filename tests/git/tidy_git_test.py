@@ -267,3 +267,10 @@ def test_without_a_working_gh_no_pr_counts_as_merged(built, tools, bin_dir, monk
     assert tidy.merged_pr_heads("multi") == frozenset()
     monkeypatch.setenv("PATH", str(built.root / "prs"))  # no gh anywhere on it
     assert tidy.merged_pr_heads("multi") == frozenset()
+
+
+@pytest.mark.skipif(not Path("/usr/bin/python3").exists(), reason="no system python3")
+def test_tidy_loads_on_the_system_python3():
+    # macOS's is 3.9; ruff's py39 target checks syntax, not what runs at import.
+    r = subprocess.run(["/usr/bin/python3", "-I", str(REPO / "git/tidy.py"), "-h"], capture_output=True, text=True)
+    assert (r.returncode, r.stderr) == (2, "usage: git tidy [-n]\n")

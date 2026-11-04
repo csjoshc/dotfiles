@@ -157,33 +157,36 @@ def held_back(w: Worktree, facts: Facts) -> str | None:
     return None
 
 
+def triage(facts: Facts) -> list[Keep | tuple[str, Branch]]:
+    """A Keep per held-back worktree, else (worktree path, or '' for a loose branch, branch) for merged()."""
+    out: list[Keep | tuple[str, Branch]] = []
+    for w in linked(facts):
+        reason = held_back(w, facts)
+        out.append(Keep(f"keep {w.path}: {reason}") if reason is not None else (w.path, facts.branches[w.branch]))
+    return out + [("", b) for b in loose(facts)]
+
+
 def merge_candidates(facts: Facts) -> list[str]:
     """The branches plan() asks merged() about whose answer needs git cherry or gh."""
     if not facts.base_exists:
         return []
-    names = [w.branch for w in linked(facts) if held_back(w, facts) is None] + [b.name for b in loose(facts)]
-    return [n for n in names if pushed(facts.branches[n], facts.base) and not facts.branches[n].ancestor]
+    return [t[1].name for t in triage(facts)
+            if not isinstance(t, Keep) and pushed(t[1], facts.base) and not t[1].ancestor]
 
 
 def plan(facts: Facts, evidence: dict[str, Evidence]) -> list[Step]:
     steps: list[Step] = []
-    for w in linked(facts):
-        reason = held_back(w, facts)
-        if reason is not None:
-            steps.append(Keep(f"keep {w.path}: {reason}"))
+    for t in triage(facts):
+        if isinstance(t, Keep):
+            steps.append(t)
             continue
-        b = facts.branches[w.branch]
+        path, b = t
         if merged(b, facts, evidence):
-            steps.append(Drop(w.path, b.name, b.head))
+            steps.append(Drop(path, b.name, b.head))
         elif not pushed(b, facts.base):
-            steps.append(Keep(f"keep {w.path}: never pushed"))
-        else:
-            steps.append(Keep(f"keep {w.path}: {b.name} not merged into {facts.base}"))
-    for b in loose(facts):
-        if merged(b, facts, evidence):
-            steps.append(Drop("", b.name, b.head))
-        elif not pushed(b, facts.base):
-            steps.append(Keep(f"keep branch {b.name}: never pushed"))
+            steps.append(Keep(f"keep {path or 'branch ' + b.name}: never pushed"))
+        elif path:
+            steps.append(Keep(f"keep {path}: {b.name} not merged into {facts.base}"))
         else:
             steps.append(Keep(f"keep branch {b.name}: not merged into {facts.base}"))
     return steps + [Keep(f"keep {s}") for s in facts.stashes]

@@ -211,6 +211,8 @@ if (( FIXLINKS )); then
   rc=0
   fix_links || rc=$?
   git_global_setup
+  # dt's apply for an agents/ change lands here; the rules are copies, so fix_links skips them.
+  guard_rules_sync || rc=1
   exit $rc
 fi
 if [[ -n $ADD_VAULT ]]; then

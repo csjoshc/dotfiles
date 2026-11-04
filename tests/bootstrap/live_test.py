@@ -61,7 +61,7 @@ def run_live(bin_dir: Path, suite: Path, *args: str, **env_extra: str) -> subpro
 
 
 def test_a_linux_only_module_follows_live_os(tmp_path: Path, bin_dir: Path):
-    # red-first: exempt characterization of tests/live_test.sh
+    # red-first: exempt characterization of the shell suite this file replaced
     suite = write_suite(tmp_path, "proc_probe_live.py")
     darwin = run_live(bin_dir, suite, LIVE_OS="Darwin")
     assert "skip proc_probe_live: linux-only (reads /proc)" in darwin.stdout.splitlines(), darwin.stdout
@@ -70,7 +70,7 @@ def test_a_linux_only_module_follows_live_os(tmp_path: Path, bin_dir: Path):
 
 
 def test_missing_tools_skip_a_plain_module_passes_and_a_failure_fails_the_run(tmp_path: Path, bin_dir: Path):
-    # red-first: exempt characterization of tests/live_test.sh
+    # red-first: exempt characterization of the shell suite this file replaced
     suite = write_suite(
         tmp_path, "codex_probe_live.py", "plain_probe_live.py", "git_hooks_probe_live.py",
         "broken_probe_live.py", "helper_support.py", "indirect_probe_live.py",
@@ -87,7 +87,7 @@ def test_missing_tools_skip_a_plain_module_passes_and_a_failure_fails_the_run(tm
 
 
 def test_skips_alone_exit_0_and_strict_fails_them(tmp_path: Path, bin_dir: Path):
-    # red-first: exempt characterization of tests/live_test.sh
+    # red-first: exempt characterization of the shell suite this file replaced
     suite = write_suite(
         tmp_path, "codex_probe_live.py", "plain_probe_live.py", "git_hooks_probe_live.py",
         "helper_support.py", "indirect_probe_live.py",
@@ -99,7 +99,7 @@ def test_skips_alone_exit_0_and_strict_fails_them(tmp_path: Path, bin_dir: Path)
 
 
 def test_an_empty_suite_cannot_report_success(tmp_path: Path, bin_dir: Path):
-    # red-first: exempt characterization of tests/live_test.sh
+    # red-first: exempt characterization of the shell suite this file replaced
     empty = tmp_path / "empty"
     empty.mkdir()
     result = run_live(bin_dir, empty)

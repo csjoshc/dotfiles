@@ -133,6 +133,9 @@ class PaletteTests(unittest.TestCase):
         self.assertEqual(summary, {k: tab[k] for k in ("waiting", "done", "processing", "error")})
         tmux = dict(re.findall(r"@bootstrap_agent\},(\w+)\},#\[fg=(#[0-9a-f]{6})\]", read("wsl/tmux.conf")))
         self.assertEqual({k: tmux.get(k) for k in kinds}, {k: tab[k] for k in kinds})
+        pill = dict(re.findall(r"#\{==:#\{E:@bar_kind\},(\w+)\},(#[0-9a-f]{6})", read("wezterm/tmux/tmux.conf")))
+        self.assertEqual(pill, {k: tab[k] for k in kinds})
+        self.assertEqual(kind_colours(read("wezterm/tmux/bar.py"), "KIND_BG ="), {k: tab[k] for k in kinds})
 
 if __name__ == "__main__":
     unittest.main()

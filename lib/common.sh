@@ -83,6 +83,15 @@ guard_install() {
 guard_rules_sync() {
   local src=$REPO/agents/cc-safety-net/rules dst=${CC_SAFETY_NET_HOME:-$HOME/.cc-safety-net}/rules file
   for file in gh-gate/rulebook.json rule.json; do
+    # A link would also make cp write through it into its target, so make it a file first.
+    if [[ -L $dst/$file ]]; then
+      echo "unlink   $dst/$file"
+      if [[ -e $dst/$file ]]; then
+        run cp "$dst/$file" "$dst/$file.tmp" && run mv -f "$dst/$file.tmp" "$dst/$file" || return 1
+      else
+        run rm "$dst/$file" || return 1
+      fi
+    fi
     if [[ $file == rule.json && -e $dst/$file ]] || cmp -s "$src/$file" "$dst/$file" 2>/dev/null; then
       echo "ok       $dst/$file"
       continue
@@ -108,7 +117,13 @@ guard_status() {
     echo "DRIFT    cc-safety-net is missing or does not block (rerun bootstrap.sh, or bootstrap-wsl.sh in WSL)"
     return 1
   fi
-  guard_denies "gh pr merge 1" && return 0
-  echo "DRIFT    cc-safety-net does not block gh pr merge (rerun bootstrap.sh, or bootstrap-wsl.sh in WSL; ~/.cc-safety-net/rules/rule.json must list gh-gate, and the rules must be real files, not links)"
+  if ! guard_denies "gh pr merge 1"; then
+    echo "DRIFT    cc-safety-net does not block gh pr merge (rerun bootstrap.sh, or bootstrap-wsl.sh in WSL; ~/.cc-safety-net/rules/rule.json must list gh-gate, and the rules must be real files, not links)"
+    return 1
+  fi
+  # The probe passes on an old copy too, so a rule added after a pull would never go live.
+  local installed=${CC_SAFETY_NET_HOME:-$HOME/.cc-safety-net}/rules/gh-gate/rulebook.json
+  cmp -s "$REPO/agents/cc-safety-net/rules/gh-gate/rulebook.json" "$installed" && return 0
+  echo "DRIFT    $installed is stale (rerun bootstrap.sh, or bootstrap-wsl.sh in WSL)"
   return 1
 }

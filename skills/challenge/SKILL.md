@@ -73,7 +73,6 @@ When the panel already ran, read the synthesis rules in `references/lenses.md` b
 Apply what the lenses agree on, drop preferences, and bring only real trade-offs to the user as forced-choice questions.
 Record each finding as accepted, rejected with a reason, or escalated.
 A finding that leaves a known failure mode open is escalated with the risk named, never rejected or filed as Deferred by you.
-You do not overturn a Decided entry to settle a finding.
 The user's answer goes under Decided before the plan is approved, so the build does not reopen it.
 
 ### 5. Checkpoint and handoff

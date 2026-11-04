@@ -12,7 +12,9 @@ import subprocess
 import sys
 import time
 
-from dtcase import CORE, DT, ROOT, DtCase, component, sh
+from dtcase import DT, ROOT, DtCase, component, sh
+
+CORE = ROOT / "tools/dt_core.py"
 
 
 class StatusTests(DtCase):

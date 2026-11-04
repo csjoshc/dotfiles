@@ -46,7 +46,7 @@ def audit(repo: Path, leaves: str, formulae: str, casks: str) -> subprocess.Comp
 
 
 def test_extra_packages_are_not_this_repos_business(repo: Path):
-    # red-first: exempt characterization of tests/brew_drift_test.sh
+    # red-first: exempt characterization of the shell suite this file replaced
     result = audit(repo, "git\nwidget\nfoo\nnvm\n", "git\nwidget\nfoo\nnvm\nlibdep\n", "obsidian\nslack\n")
     assert result.returncode == 0, result.stderr
     # The whole output on both streams, so no hand-installed name (nvm, slack, foo) slips in.
@@ -54,21 +54,21 @@ def test_extra_packages_are_not_this_repos_business(repo: Path):
 
 
 def test_a_missing_brewfile_formula_is_missing_by_its_short_name(repo: Path):
-    # red-first: exempt characterization of tests/brew_drift_test.sh
+    # red-first: exempt characterization of the shell suite this file replaced
     result = audit(repo, "git\n", "git\n", "obsidian\n")
     assert result.returncode == 1
     assert "MISSING    widget" in result.stdout.splitlines()
 
 
 def test_a_declared_formula_installed_as_a_dependency_is_not_missing(repo: Path):
-    # red-first: exempt characterization of tests/brew_drift_test.sh
+    # red-first: exempt characterization of the shell suite this file replaced
     result = audit(repo, "widget\n", "git\nwidget\n", "obsidian\n")
     assert result.returncode == 0, result.stdout
     assert "MISSING" not in result.stdout
 
 
 def test_no_brew_on_path_exits_2(repo: Path):
-    # red-first: exempt characterization of tests/brew_drift_test.sh
+    # red-first: exempt characterization of the shell suite this file replaced
     env = {**os.environ, "PATH": "/usr/bin:/bin", "DOTFILES_REPO": str(repo)}
     result = subprocess.run([str(SCRIPT)], env=env, capture_output=True, text=True, timeout=30)
     assert result.returncode == 2, result.stdout + result.stderr

@@ -190,7 +190,9 @@ def test_skills_come_from_this_repository_and_legacy_data_is_left_alone(sandbox)
     h = sandbox.home("h")
     (h / ".skills").mkdir()
     (h / ".skills/marker").write_text("legacy\n")
-    out = sandbox.run(h, "--dry-run")
+    result = sandbox.result(h, "--dry-run")
+    out = result.stdout
+    assert result.returncode == 0, out
     assert f"Skills: {sandbox.repo}/skills" in out, out
     assert (h / ".skills/marker").read_text() == "legacy\n" and not (h / ".skills/.git").exists()
     assert "git clone" not in out and "SKILLS_REPO" not in out, out

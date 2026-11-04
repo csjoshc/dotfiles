@@ -5,9 +5,9 @@ description: "Sets up or reconciles agent instruction files (AGENTS.md, Cursor r
 
 # onboard
 
-Target the **project root** the user is onboarding (usually workspace root). **Default:** write `AGENTS.md`, `.cursorignore`, and `.cursorrules` at that root even when markers live only in subfolders (monorepo), so one workspace sees one set of rules—unless the user asks to onboard a subfolder as its own root.
+Target the **project root** the user is onboarding (usually workspace root). **Default:** write `AGENTS.md`, `.cursorignore`, and `.cursor/rules/core-agent-behavior.mdc` at that root even when markers live only in subfolders (monorepo), so one workspace sees one set of rules—unless the user asks to onboard a subfolder as its own root.
 
-**Refuse these targets.** Do not onboard `~` or `~/dotfiles/skills`, or write `AGENTS.md`, `.cursorrules` or `STANDARDS.md` there.
+**Refuse these targets.** Do not onboard `~` or `~/dotfiles/skills`, or write `AGENTS.md`, Cursor rules or `STANDARDS.md` there.
 `~/AGENTS.md` is the single global memory file; the other tools' global files are symlinks to it, and project templates must never overwrite it.
 If the resolved root equals `$HOME` or sits under `~/dotfiles/skills`, stop and ask for a real project path.
 Their git guards are reconciled by `/sync hooks`, not here.
@@ -141,8 +141,9 @@ notes_folder='/mnt/c/Users/<user>/notes/<repo>'
 Link it from the primary checkout only (the first entry of `git worktree list`):
 
 ```sh
-mkdir -p .agent-local
-ln -s "$notes_folder" .agent-local/notes
+primary=$(git worktree list --porcelain 2>/dev/null | sed -n '1s/^worktree //p')
+mkdir -p "${primary:-.}/.agent-local"
+ln -s "$notes_folder" "${primary:-.}/.agent-local/notes"
 ```
 
 Stop and ask when `.agent-local/notes` is a real directory: replacing it discards notes that never reached the vault.
@@ -160,7 +161,7 @@ Report an unavailable helper as a verification gap.
 
 Record only what the code can't say (trade-offs, domain rules, external constraints, files not to touch, how to run checks); each claim cites a file or issue. Skip README content and generic advice.
 
-This is the **single source of truth** read by every tool. All other instruction files (`.cursorrules`, `GEMINI.md`) are thin shims that reference it.
+This is the **single source of truth** read by every tool. All other instruction files (`core-agent-behavior.mdc`, `GEMINI.md`) are thin shims that reference it.
 
 Create **`AGENTS.md`** at the project root using the appropriate stack template below.
 
@@ -201,7 +202,7 @@ The base comment style (plain English, 1-2 lines, why not what) lives in the glo
 Same style as the global rules. History behind odd code earns a comment too, with an issue or file pointer.
 ```
 
-Cursor and Copilot have no global file. If the user targets those tools, tell them the base style will not reach them.
+Cursor and Copilot have no global file. If the user targets those tools, tell them the base comment and tone rules in `~/AGENTS.md` will not reach them.
 
 ### Verbatim blocks (Engineering principles, Tokenify, MCP Tools)
 
@@ -225,7 +226,7 @@ Read and follow AGENTS.md in this directory for project conventions,
 context exclusions, and operational rules.
 ```
 
-- **Cursor**: `.cursorrules` (Note: older `.cursorrules` that copy stack or rules blocks should be replaced with this shim).
+- **Cursor**: no extra shim; `core-agent-behavior.mdc` is its pointer. Merge an older `.cursorrules` into `AGENTS.md`, then delete it.
 - **Windsurf**: `.windsurfrules`
 - **Cline**: `.clinerules`
 
@@ -264,8 +265,8 @@ The `skills/` subtree of the dotfiles checkout is the shared source; tool-specif
 - [ ] Git workflow block present exactly once, immediately after the stack preamble (never-push-to-protected-branch rule, no quick-fix exception).
 - [ ] `core-agent-behavior.mdc` exists with `alwaysApply: true`.
 - [ ] `.cursorignore` contains Universal + every block for a detected stack; Python-only includes `dist/` and `build/`. If the tool cannot write `.cursorignore`, paste the missing block(s) for the user to add manually.
-- [ ] `.cursorrules` is a thin shim referencing `AGENTS.md` (no blocks copied from `AGENTS.md`).
-- [ ] Cross-tool shims (`GEMINI.md`, `.cursorrules`, etc.) exist if multi-tool support was requested or defaulted.
+- [ ] No `.cursorrules` remains; its rules live in `AGENTS.md`.
+- [ ] Cross-tool shims (`.windsurfrules`, `.clinerules`) exist if multi-tool support was requested or defaulted.
 - [ ] `.claude/skills` is a filtered copy of `~/dotfiles/skills` for Claude Desktop (the `rsync` command in sync/SKILLS.md, run from the project root). Claude Code CLI uses the global symlink.
 - [ ] Global and Project symlinks audited against [shared/SYMLINK_MAP.md](../shared/SYMLINK_MAP.md).
 - [ ] The effective hooks directory has the stubs listed in `~/dotfiles/BOM.md#git-guards` (0g).
@@ -279,7 +280,7 @@ The `skills/` subtree of the dotfiles checkout is the shared source; tool-specif
 - `STANDARDS.md` (global: `~/dotfiles/skills/STANDARDS.md`, an index into `~/dotfiles/skills/standards/`) is the **architectural oracle** — agents read the matching topic file before blocking on assumptions.
 - Future stacks (Rust, Go, Java, etc.) become new labeled blocks in [STACK_PREAMBLES.md](STACK_PREAMBLES.md), not ad hoc edits.
 - Exact patterns live in this skill and its companions; copy blocks verbatim. The `AGENTS.md` exclusion list is a soft ignore for tools without an ignore file.
-- Never replace a user's `AGENTS.md` / `.cursorignore` / `.cursorrules` / `STANDARDS.md` wholesale; merge and dedupe.
+- Never replace a user's `AGENTS.md` / `.cursorignore` / Cursor rules / `STANDARDS.md` wholesale; merge and dedupe.
 - When a user switches tools mid-session (e.g. rate-limited on Claude, jumps to Codex), the new agent reads `AGENTS.md` (or its shim) automatically — no manual re-onboarding needed for baseline project knowledge. Use `/todo` for `.agent-local/tickets/` workflow and `Stage:` transitions when continuing across sessions or agents.
 - **Nested layouts:** Do not conclude "npm only" just because the workspace root lacks `package.json`; nested `package.json` still means npm. Same for Python manifests or backend `.py` trees under a subfolder.
 - **STANDARDS.md lifecycle:**

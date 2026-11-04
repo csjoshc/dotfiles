@@ -3,9 +3,9 @@
 
   bar.py right SOCKET SESSION_ID STAMP         badges, else the clock; refreshes tab labels
 
-The tab pills are plain tmux formats (the @bar_ options in tmux.conf), so a tab open, close or
-switch spawns nothing. This job runs on the status tick instead and stores each tab's repo@branch
-label where those formats read it, so git never runs on the tab path.
+The tab pills are plain tmux formats (the @bar_ options in tmux.conf), so drawing a tab waits on
+nothing. This job stores each tab's repo@branch label where those formats read it; tmux reruns it,
+async, on the tick and on any redraw a second after its last run, so a tab action still spawns it.
 STAMP is any text that changes with the state (tmux reruns a #() job when its command changes),
 so a new agent status redraws at once instead of on the next status interval.
 Ported from wezterm/lib/agent_status.lua (status_summary), which the native setup still uses.
@@ -33,7 +33,8 @@ def tmux(socket, *args):
                           timeout=2, check=True).stdout
 
 
-LABEL_TTL = 3
+# Just under status-interval: each tick refreshes, reruns from tab actions between ticks reuse it.
+LABEL_TTL = 4
 # Seconds for both git calls; this job is off the tab path, so a loaded machine can take its time.
 LABEL_BUDGET = 1
 
@@ -100,7 +101,10 @@ def refresh_labels(socket, session):
 
 
 def right(socket, session):
-    refresh_labels(socket, session)
+    try:
+        refresh_labels(socket, session)
+    except subprocess.CalledProcessError:
+        pass  # a tab closed while git ran; the badges still draw and the next run relabels
     rows = tmux(socket, "list-panes", "-s", "-t", session, "-F", "#{@bootstrap_agent}")
     synced = tmux(socket, "display-message", "-p", "-t", session, "#{synchronize-panes}").strip()
     return render_right(rows.split(), synced == "1", time.strftime("%H:%M"))
