@@ -93,7 +93,7 @@ add_field() { # add_field <key=value> <1 when @file is read, as -F does>
 if (( scan )); then
   guard=$HOME/.config/git/reject-agent-trailer
   if [[ ! -x $guard ]]; then
-    # Same fail-open as the commit-msg stub; --status reports the missing link.
+    # Same fail-open as the commit-msg stub; dt reports the missing link.
     echo "WARNING [gh-guard]: shared guard is missing; run bootstrap.sh for ~/.config/git/reject-agent-trailer." >&2
   else
     text=$(mktemp)

@@ -2,7 +2,7 @@
 # The base layer's link table and its path helper, shared by bootstrap.sh (install, --fix-links)
 # and lib/status.sh. Needs REPO.
 
-# Every link the base layer owns, as source then target. The install and --status both read this
+# Every link the base layer owns, as source then target. The install and dt both read this
 # list, so a new link is checked the moment it is added.
 # Sorted by source, then target (tests/repo/registry_format_test.py). Order carries no meaning: link_to
 # never needs its source to exist, so a link may point at one made later in the loop.
