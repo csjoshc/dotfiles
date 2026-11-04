@@ -1,25 +1,27 @@
 add_newline = false
 # The hostname leads so remote sessions are unmistakable; everything else is two lines: context, prompt.
 format = "$hostname$directory$git_branch$git_status$cmd_duration$line_break$character"
+# ANSI names, not hex: the terminal's Mocha or Latte palette colors them, so the prompt follows
+# light mode (Cmd+Shift+T) with no switch of its own.
 
 [hostname]
 ssh_only = true
 format = "[$ssh_symbol$hostname]($style) "
-style = "bold #6c7086"
+style = "bold bright-black"
 
 [directory]
-style = "#89b4fa"
+style = "blue"
 format = "[$path]($style)[$read_only]($read_only_style) "
-read_only_style = "#f38ba8"
+read_only_style = "red"
 truncation_length = 4
 
 [git_branch]
-style = "#cba6f7"
+style = "purple"
 format = "[$symbol$branch(:$remote_branch)]($style) "
 
 # Counts keep dirty trees legible: ?12 untracked, !3 modified, +2 staged, plus ⇡⇣ ahead/behind.
 [git_status]
-style = "#f9e2af"
+style = "yellow"
 format = "([$all_status$ahead_behind]($style) )"
 ahead = "⇡${count}"
 behind = "⇣${count}"
@@ -36,8 +38,8 @@ conflicted = "= ${count}"
 [cmd_duration]
 min_time = 2000
 format = "[$duration]($style) "
-style = "#6c7086"
+style = "bright-black"
 
 [character]
-success_symbol = "[❯](#cba6f7)"
-error_symbol = "[❯](#f38ba8)"
+success_symbol = "[❯](purple)"
+error_symbol = "[❯](red)"

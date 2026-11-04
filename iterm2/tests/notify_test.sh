@@ -15,6 +15,8 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 sock=$tmp/agent-notify.sock
 tty=$tmp/tty
+# Dark tints unless a check writes the appearance file; your own mode must not change results.
+export XDG_STATE_HOME=$tmp/state
 # Hooks have no tty; the WezTerm branch must not find a live mux either.
 export WEZTERM_UNIX_SOCKET=$tmp/no-mux.sock WEZTERM_NOTIFY_MUX_SOCK=$tmp/no-mux.sock
 
@@ -93,6 +95,12 @@ python3 -c 'import socket,sys; s=socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM
 : >"$tty"
 ITERM_SESSION_ID='w0t1p0:ABC' ITERM2_NOTIFY_SOCK=$tmp/dead.sock ITERM2_NOTIFY_TTY=$tty "$notify" waiting >/dev/null
 check "dead socket falls back to the tty tint" "$(grep -q $'\e]11;#4a3524' "$tty"; echo $?)"
+
+mkdir -p "$XDG_STATE_HOME/dotfiles" && echo light >"$XDG_STATE_HOME/dotfiles/appearance"
+: >"$tty"
+ITERM_SESSION_ID='w0t1p0:ABC' ITERM2_NOTIFY_SOCK=$tmp/missing.sock ITERM2_NOTIFY_TTY=$tty "$notify" waiting >/dev/null
+check "light mode: waiting takes the light tint" "$(grep -q $'\e]11;#f8e0c8' "$tty"; echo $?)"
+rm "$XDG_STATE_HOME/dotfiles/appearance"
 
 : >"$tty"
 out=$(ITERM_SESSION_ID='w0t1p0:ABC' ITERM2_NOTIFY_SOCK=$tmp/missing.sock ITERM2_NOTIFY_TTY=$tty "$notify" done)

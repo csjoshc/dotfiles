@@ -141,7 +141,18 @@ function M.apply(config)
 	else
 		config.default_prog = { dir .. "/attach.sh" }
 		config.set_environment_variables = config.set_environment_variables or {}
-		config.set_environment_variables.WEZTERM_TMUX_BIN = util.find_bin(platform.bin_candidates("tmux")) or "tmux"
+		local tmux = util.find_bin(platform.bin_candidates("tmux")) or "tmux"
+		config.set_environment_variables.WEZTERM_TMUX_BIN = tmux
+		-- tmux.conf picks the theme when the server starts; a toggle after that (here or in iTerm2,
+		-- through the watched state file) reloads the config, and this re-themes the live server.
+		-- An event, not config evaluation: every `wezterm cli` call evaluates the config too.
+		wezterm.on("window-config-reloaded", function()
+			local mode = require("look").mode()
+			if wezterm.GLOBAL.tmux_appearance == mode then return end
+			wezterm.GLOBAL.tmux_appearance = mode
+			local server = os.getenv("WEZTERM_TMUX_SERVER") or "wezterm"
+			wezterm.background_child_process({ tmux, "-L", server, "source-file", dir .. "/theme-" .. mode .. ".conf" })
+		end)
 	end
 	config.set_environment_variables.BOOTSTRAP_TMUX_FRONTEND = "wezterm"
 	-- Agents raise banners through OSC 777 (notify.sh); WezTerm shows them when not in front.

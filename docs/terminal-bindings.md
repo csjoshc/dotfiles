@@ -61,6 +61,7 @@ Configuration inspection only; no live GUI behavior verified.
 | `tab.previous` | ⌘←<br>configured | ⌘←<br>configured | ⌘←<br>configured | Alt+←<br>configured | ctrl+shift+tab<br>default-reference |
 | `tab.rename` | ⇧⌘L<br>configured | ⇧⌘L<br>configured | ⇧⌘L<br>configured | Alt+Shift+L<br>configured | unbound |
 | `tab.select` | ⌘1-9<br>default-unverified | ⌘1-9<br>default-unverified | ⌘1-9<br>default-unverified | Alt+1 / Alt+2 / Alt+3 / Alt+4 / Alt+5 / Alt+6 / Alt+7 / Alt+8 / Alt+9<br>configured | ctrl+alt+1 / ctrl+alt+2 / ctrl+alt+3 / ctrl+alt+4 / ctrl+alt+5 / ctrl+alt+6 / ctrl+alt+7 / ctrl+alt+8 / ctrl+alt+9<br>default-reference |
+| `window.appearance` | ⇧⌘T<br>configured | ⇧⌘T<br>configured | unsupported | unsupported | unsupported |
 | `window.fullscreen` | ⌘⏎<br>configured | ⌘⏎<br>configured | ⌃⌘F<br>default-unverified | Alt+⏎<br>configured | alt+enter / f11<br>default-reference |
 | `window.new` | ⌘N<br>default-unverified | ⌘N<br>default-unverified | ⌘N<br>default-unverified | Alt+N<br>configured | ctrl+shift+n<br>default-reference |
 
@@ -313,6 +314,11 @@ Configuration inspection only; no live GUI behavior verified.
 | `tab.select` | Warp (Mac) | Jump to tab 1 to 8; ⌘9 is the last tab |
 | `tab.select` | WezTerm (Windows) | Jump to tab 1 to 9 |
 | `tab.select` | Windows Terminal | Ctrl+Alt+1–8 selects indexed tabs; Ctrl+Alt+9 selects the last tab. |
+| `window.appearance` | iTerm2 (Mac) | Toggle light and dark mode Requires: iTerm2 Python runtime and bootstrap daemon. |
+| `window.appearance` | WezTerm (Mac) | Toggle light and dark mode |
+| `window.appearance` | Warp (Mac) | no built-in action flips between two themes; Warp stays on the Mocha theme |
+| `window.appearance` | WezTerm (Windows) | Light mode is Mac-only for now; WSL tmux and Windows Terminal have no Latte theme yet. |
+| `window.appearance` | Windows Terminal | Light mode is Mac-only for now; WSL tmux and Windows Terminal have no Latte theme yet. |
 | `window.fullscreen` | iTerm2 (Mac) | Toggle fullscreen |
 | `window.fullscreen` | WezTerm (Mac) | Toggle fullscreen |
 | `window.fullscreen` | Warp (Mac) | Toggle fullscreen (macOS menu key; Warp's input owns ⌘⏎) |

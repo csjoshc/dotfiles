@@ -112,8 +112,9 @@ os.remove(dir .. "/4")
 check("W0 the Windows config loads", win ~= nil and win_platform.is_windows)
 check("Windows uses the same installed Nerd Font family as Terminal", wezterm.to_string(win.font):find("JetBrainsMono Nerd Font", 1, true) ~= nil, wezterm.to_string(win.font))
 
--- Shortcuts: every Mac binding has a Windows counterpart, except the zsh editing keys.
-local MAC_ONLY = {}
+-- Shortcuts: every Mac binding has a Windows counterpart, except light mode, which has no WSL tmux
+-- or Windows Terminal theme yet (PARITY.md gaps).
+local MAC_ONLY = { ["Toggle light and dark mode"] = true }
 local mac_desc, win_desc = described(mac_rows), described(win_rows)
 local missing = {}
 for desc in pairs(mac_desc) do
@@ -124,7 +125,11 @@ check("W1 every Mac shortcut is also bound on Windows", #missing == 0, table.con
 check("W1b WSL exposes every Mac word-editing action", (function()
 	return win_desc["Word back"] and win_desc["Word forward"] and win_desc["Delete previous word"]
 end)())
-check("W1c the Windows helper has every Mac action", #win_rows == #mac_rows, #win_rows .. " vs " .. #mac_rows)
+local mac_only_rows = 0
+for desc in pairs(MAC_ONLY) do
+	if mac_desc[desc] then mac_only_rows = mac_only_rows + 1 end
+end
+check("W1c the Windows helper has every Mac action", #win_rows == #mac_rows - mac_only_rows, #win_rows .. " vs " .. #mac_rows)
 check("W1d every Windows help row keeps a gap between key and description", (function()
 	for _, row in ipairs(win_rows) do
 		if not row:find("^%S+%s+.-%s%s+%S") then return false, row end
@@ -158,7 +163,7 @@ end
 local mac_actions = action_signatures(mac, mac_platform, mac_callback_code, false)
 local win_actions = action_signatures(win, win_platform, win_callback_code, true)
 local mac_only_keys = {
-	["OPT+LeftArrow"] = true, ["OPT+RightArrow"] = true,
+	["OPT+LeftArrow"] = true, ["OPT+RightArrow"] = true, ["CMD|SHIFT+t"] = true,
 }
 local action_mismatches, missing_actions, unexpected_mac_only = {}, {}, {}
 for chord, signature in pairs(mac_actions) do
@@ -187,7 +192,7 @@ check("W1g Alt+T and Alt+N open WSL even from a PowerShell pane",
 	and win_actions["CMD+n"] == wezterm.to_string(wezterm.action.SpawnCommandInNewWindow({ domain = wsl_domain })),
 	tostring(win_actions["CMD+t"]))
 check("W1h Mac keeps WezTerm's own Cmd+T and Cmd+C", mac_actions["CMD+t"] == nil and mac_actions["CMD+c"] == nil)
-check("W1f only word arrows are handled in zsh rather than terminal bindings", (function()
+check("W1f word arrows (zsh) and light mode stay off the Windows bindings", (function()
 	for chord in pairs(mac_only_keys) do
 		if not mac_actions[chord] or win_actions[chord] then return false end
 	end

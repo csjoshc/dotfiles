@@ -12,9 +12,19 @@ set -u
 PATH=$PATH:/opt/homebrew/bin:/usr/local/bin
 case "${1:-}" in waiting | error | done | clear) ;; *) exit 0 ;; esac
 
-# Dark pane tints, one per kind; the tab colors they echo live in wezterm/lib/agent_status.lua
-# and iterm2/lib/agent.py. Orange needs you, red failed, green finished.
+# Pane tints, one per kind and mode; the tab colors they echo live in wezterm/lib/agent_status.lua
+# and iterm2/lib/agent.py. Orange needs you, red failed, green finished. The mode file is the one
+# Cmd+Shift+T writes (wezterm/lib/look.lua).
+appearance=$(cat "${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles/appearance" 2>/dev/null || true)
 tint() {
+  if [[ $appearance == light ]]; then
+    case "$1" in
+      waiting) printf '#f8e0c8' ;;
+      error) printf '#f6d3dc' ;;
+      done) printf '#d6eed3' ;;
+    esac
+    return
+  fi
   case "$1" in
     waiting) printf '#4a3524' ;;
     error) printf '#4a2430' ;;

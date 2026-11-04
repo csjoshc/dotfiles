@@ -1516,6 +1516,30 @@ do
 	end
 end
 
+-- ---- L1..L5: light mode (Cmd+Shift+T) flips the appearance file and the next load reads it.
+-- Only under tests/run.sh, which points XDG_STATE_HOME at a temp dir: never write your real file.
+if platform.is_mac and real_getenv("XDG_STATE_HOME") then
+	local look = require("look")
+	check("L1 dark without an appearance file", look.mode() == "dark" and config.color_scheme == "Catppuccin Mocha", config.color_scheme)
+	local toggle = key_action("t", platform.mods["CMD|SHIFT"])
+	check("L2 Cmd+Shift+T is bound to the toggle", toggle ~= nil)
+	if toggle then
+		local real_reload = wezterm.reload_configuration
+		local reloads = 0
+		wezterm.reload_configuration = function() reloads = reloads + 1 end
+		toggle()
+		check("L3 the toggle writes light and reloads", look.mode() == "light" and reloads == 1, look.mode())
+		package.loaded.look = nil
+		local light = require("look")
+		check("L4 a light file gives Latte and a light bar",
+			light.theme.scheme == "Catppuccin Latte" and light.tab_bar.background == "#e6e9ef", light.theme.scheme)
+		toggle()
+		check("L5 a second press goes back to dark", look.mode() == "dark" and reloads == 2, look.mode())
+		wezterm.reload_configuration = real_reload
+		package.loaded.look = look
+	end
+end
+
 io.stderr:write(string.format("LOGIC TEST: %d passed, %d failed\n", passed, #failures))
 for _, f in ipairs(failures) do io.stderr:write("  FAIL " .. f .. "\n") end
 return wezterm.config_builder()

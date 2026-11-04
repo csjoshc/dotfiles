@@ -22,9 +22,32 @@
     "mantle": "#181825",
     "crust": "#11111b"
   },
+  "catppuccin_latte": {
+    "_readme": "Light mode (Cmd+Shift+T). Test roles carry a latte. prefix.",
+    "rosewater": "#dc8a78",
+    "pink": "#ea76cb",
+    "red": "#d20f39",
+    "yellow": "#df8e1d",
+    "green": "#40a02b",
+    "teal": "#179299",
+    "sky": "#04a5e5",
+    "blue": "#1e66f5",
+    "text": "#4c4f69",
+    "subtext1": "#5c5f77",
+    "subtext0": "#6c6f85",
+    "overlay1": "#8c8fa1",
+    "overlay0": "#9ca0b0",
+    "surface2": "#acb0be",
+    "surface1": "#bcc0cc",
+    "surface0": "#ccd0da",
+    "base": "#eff1f5",
+    "mantle": "#e6e9ef",
+    "crust": "#dce0e8"
+  },
   "agent_status": {
-    "_readme": "Orange needs you, red failed, green finished (PARITY.md). Tab and badge fill, then the dark pane tint; processing is WSL tmux only.",
+    "_readme": "Orange needs you, red failed, green finished (PARITY.md). Tab and badge fill, then the dark and light pane tints; processing is WSL tmux only.",
     "tab": {"waiting": "#f5a142", "error": "#f38ba8", "done": "#a6e3a1", "processing": "#89b4fa"},
-    "tint": {"waiting": "#4a3524", "error": "#4a2430", "done": "#24392a"}
+    "tint": {"waiting": "#4a3524", "error": "#4a2430", "done": "#24392a"},
+    "tint_light": {"waiting": "#f8e0c8", "error": "#f6d3dc", "done": "#d6eed3"}
   }
 }

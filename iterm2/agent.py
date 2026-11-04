@@ -51,6 +51,9 @@ except ImportError:  # pure-helper tests run without the API
 
 SUPPORT = os.path.join(os.environ.get("HOME", ""), "Library", "Application Support", "iTerm2")
 LOCK_PATH = os.path.join(SUPPORT, "bootstrap-daemon.lock")
+PROFILE_PATH = os.path.join(SUPPORT, "DynamicProfiles", "bootstrap.json")
+# install.sh stages here too: iTerm2 loads every file in DynamicProfiles, half-written ones included.
+STAGING = os.path.join(os.environ.get("HOME", ""), "Library", "Application Support", "bootstrap", ".staging")
 CLONE_PREFIX = "bootstrap-clone-"
 
 
@@ -129,8 +132,11 @@ class Daemon:
         self.announced = {}
         self.tab_kind = {}
         self.dimming = P.PANE_DIMMING  # apply_preferences sets this at startup
+        self.mode = P.appearance()
         self.lease_timeout = 20.0
         self.script_dir = tempfile.gettempdir()
+        self.profile_path = PROFILE_PATH
+        self.staging = STAGING
 
     # -- plumbing ---------------------------------------------------------------------------
 
@@ -190,6 +196,10 @@ class Daemon:
         async def bootstrap_shortcut_help(session_id=iterm2.Reference("id?")):
             d.spawn(d.shortcut_help(session_id), "shortcut_help")
 
+        @iterm2.RPC
+        async def bootstrap_toggle_appearance(session_id=iterm2.Reference("id?")):
+            d.spawn(d.toggle_appearance(), "toggle_appearance")
+
         for rpc in (
             bootstrap_clone_right,
             bootstrap_clone_down,
@@ -197,11 +207,12 @@ class Daemon:
             bootstrap_jump_agent,
             bootstrap_save_scrollback,
             bootstrap_shortcut_help,
+            bootstrap_toggle_appearance,
         ):
             await rpc.async_register(self.connection)
 
     async def apply_preferences(self):
-        for key, value in P.PREFERENCES:
+        for key, value in P.preferences(self.mode):
             try:
                 await iterm2.async_set_preference(self.connection, key, value)
             except Exception as err:
@@ -223,7 +234,7 @@ class Daemon:
     async def _paint(self, session, kind):
         # kind is "waiting", "error", "done" or None (clear) for this session's own tint and status pill.
         if kind:
-            await session.async_inject((tint_osc(kind) + status_osc(kind)).encode())
+            await session.async_inject((tint_osc(kind, self.mode) + status_osc(kind)).encode())
         else:
             await session.async_inject((tint_osc("clear") + status_osc("clear") + attention_osc("clear")).encode())
 
@@ -306,6 +317,7 @@ class Daemon:
 
     async def safe_focus(self):
         try:
+            await self.sync_appearance()
             await self.on_focus()
         except Exception:
             log(f"focus update failed:\n{traceback.format_exc()}")
@@ -397,6 +409,44 @@ class Daemon:
                     log(f"event {event} failed:\n{traceback.format_exc()}")
         finally:
             sock.close()
+
+    # -- appearance -------------------------------------------------------------------------
+
+    def write_profile(self):
+        # iTerm2 re-reads the Dynamic Profile on change and recolors every pane using it.
+        # install.sh creates the file; without it there is nothing of ours to recolor.
+        text = P.dynamic_profiles_json(self.mode)
+        try:
+            with open(self.profile_path, encoding="utf-8") as f:
+                if f.read() == text:
+                    return
+        except FileNotFoundError:
+            return
+        os.makedirs(self.staging, exist_ok=True)
+        fd, tmp = tempfile.mkstemp(dir=self.staging)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(text)
+        os.replace(tmp, self.profile_path)
+
+    async def set_appearance(self, mode):
+        self.mode = mode
+        self.write_profile()
+        await iterm2.async_set_preference(self.connection, "TabStyleWithAutomaticOption", P.TAB_STYLE[mode])
+        await self.reconcile()  # flagged panes take this mode's tint
+
+    async def sync_appearance(self):
+        # WezTerm's Cmd+Shift+T writes the same file; catch up when iTerm2 gains focus.
+        mode = P.appearance()
+        if mode != self.mode:
+            await self.set_appearance(mode)
+
+    async def toggle_appearance(self):
+        mode = "dark" if P.appearance() == "light" else "light"
+        path = P.appearance_path()
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(mode + "\n")
+        await self.set_appearance(mode)
 
     # -- panes ------------------------------------------------------------------------------
 
@@ -595,6 +645,7 @@ async def main(connection):
     await d.register()  # first, so shortcuts work while the rest starts
     await d.apply_preferences()
     await d.make_default_profile()
+    d.write_profile()  # the mode may have changed while iTerm2 was closed
     await d.reconcile()
     await d.safe_focus()
     d.spawn(d.listen(), "listener")

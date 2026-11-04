@@ -9,6 +9,7 @@ import sys
 # (tab fills) and wezterm/notify.sh (pane tints).
 KIND_BG = {"waiting": "#f5a142", "error": "#f38ba8", "done": "#a6e3a1"}
 KIND_TINT = {"waiting": "#4a3524", "error": "#4a2430", "done": "#24392a"}
+KIND_TINT_LIGHT = {"waiting": "#f8e0c8", "error": "#f6d3dc", "done": "#d6eed3"}
 KIND_LABEL = {"waiting": "Waiting", "error": "Failed", "done": "Done"}
 # Most urgent first: jump order and the tab-wide summary follow it.
 KINDS = ("waiting", "error", "done")
@@ -101,9 +102,10 @@ def status_osc(kind):
     return "\033]21337;status=;indicator=;status-color=\a"
 
 
-def tint_osc(kind):
-    if kind in KIND_TINT:
-        return f"\033]11;{KIND_TINT[kind]}\a"
+def tint_osc(kind, mode="dark"):
+    tints = KIND_TINT_LIGHT if mode == "light" else KIND_TINT
+    if kind in tints:
+        return f"\033]11;{tints[kind]}\a"
     return "\033]111\a"
 
 
