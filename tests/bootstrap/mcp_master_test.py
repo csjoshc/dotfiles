@@ -1,0 +1,142 @@
+"""The private MCP master: lib/mcp_seed.py in-process, then two bootstrap.sh runs for its wiring.
+
+In the sandbox copy, sync.py and mcp_sync.py are stubs that record their argv. Nothing real is touched.
+"""
+
+import importlib.util
+import json
+import os
+import stat
+import sys
+from pathlib import Path
+
+import pytest
+
+REPO = Path(__file__).resolve().parents[2]
+SPEC = importlib.util.spec_from_file_location("mcp_seed", REPO / "lib/mcp_seed.py")
+assert SPEC is not None and SPEC.loader is not None
+mcp_seed = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(mcp_seed)
+
+darwin = pytest.mark.skipif(sys.platform != "darwin", reason="bootstrap.sh is macOS only")
+
+TEMPLATE = (
+    '{"_readme":"Starter example", "mcpServers":{"example":{"command":"example", "enabled":true},'
+    '"disabled":{"command":"other", "enabled":false}}}\n'
+)
+# The starter for TEMPLATE, less its _readme: every example kept but disabled, and no live server.
+STARTER = {
+    "_exampleServers": {"example": {"command": "example", "enabled": False},
+                        "disabled": {"command": "other", "enabled": False}},
+    "mcpServers": {},
+}
+SYNC = """import os, sys
+from pathlib import Path
+Path(os.environ['HOME'], 'skills-call').write_text(' '.join(sys.argv[1:]))
+"""
+MCP = """import json, os, sys
+from pathlib import Path
+home = Path(os.environ['HOME'])
+json.loads((home / '.secrets/mcp.json').read_text())
+(home / 'mcp-call').write_text(' '.join(sys.argv[1:]))
+"""
+
+
+def mode(path: Path) -> str:
+    return oct(stat.S_IMODE(path.stat().st_mode))
+
+
+def starter(master: Path) -> dict:
+    data = json.loads(master.read_text())
+    assert data.pop("_readme").startswith("Starter example"), data
+    return data
+
+
+@pytest.fixture(autouse=True)
+def umask():
+    """seed() sets the process umask for good, so each test starts at 022 and puts the old one back."""
+    old = os.umask(0o022)
+    yield
+    os.umask(old)
+
+
+@pytest.fixture
+def template(tmp_path: Path) -> Path:
+    path = tmp_path / "mcp.example.json"
+    path.write_text(TEMPLATE)
+    return path
+
+
+@pytest.mark.pure
+def test_a_dry_run_previews_the_starter_and_writes_nothing(tmp_path, template):
+    master = tmp_path / "home/.secrets/mcp.json"
+    message = mcp_seed.seed(template, master, dry_run=True)
+    assert message == f"[dry-run] create {master} (700 directory, 600 file) from {template}"
+    assert not (tmp_path / "home").exists()
+
+
+@pytest.mark.pure
+def test_the_starter_keeps_the_examples_disabled_and_serves_nothing(tmp_path, template):
+    master = tmp_path / ".secrets/mcp.json"
+    message = mcp_seed.seed(template, master)
+    assert message == f"create   {master} from {template} (empty server list; examples saved separately)"
+    assert starter(master) == STARTER
+
+
+@pytest.mark.pure
+def test_the_starter_and_its_directory_are_private(tmp_path, template):
+    master = tmp_path / ".secrets/mcp.json"
+    mcp_seed.seed(template, master)
+    assert (mode(master.parent), mode(master)) == ("0o700", "0o600")
+
+
+@pytest.mark.pure
+def test_an_existing_config_keeps_its_bytes_and_mode(tmp_path, template):
+    master = tmp_path / ".secrets/mcp.json"
+    master.parent.mkdir()
+    body = '{"mcpServers":{"mine":{"command":"mine","enabled":true}}}\n'
+    master.write_text(body)
+    master.chmod(0o640)
+    assert mcp_seed.seed(template, master) == ""
+    assert (master.read_text(), mode(master)) == (body, "0o640")
+
+
+@pytest.mark.pure
+def test_a_dangling_config_link_is_kept_and_reported(tmp_path, template, capsys):
+    # main() is what bootstrap.sh runs; its exit status is what marks the run incomplete.
+    master = tmp_path / ".secrets/mcp.json"
+    master.parent.mkdir()
+    master.symlink_to(tmp_path / "missing-config")
+    assert mcp_seed.main([str(template), str(master)]) == 1
+    assert capsys.readouterr() == ("", f"{master} is not a regular config file; left untouched\n")
+    assert master.is_symlink()
+    assert not (tmp_path / "missing-config").exists()
+
+
+def stub_sync(sandbox) -> None:
+    sandbox.commit({"skills/sync/references/mcp.example.json": TEMPLATE,
+                    "skills/sync/sync.py": SYNC, "skills/sync/mcp_sync.py": MCP})
+
+
+@darwin
+def test_a_run_seeds_the_master_from_the_template_and_installs_skills(sandbox):
+    stub_sync(sandbox)
+    home = sandbox.home("fresh")
+    out = sandbox.run(home)
+    master = home / ".secrets/mcp.json"
+    assert f"create   {master} from {sandbox.repo / 'skills/sync/references/mcp.example.json'} " in out, out
+    assert starter(master) == STARTER
+    # An empty argv is an install; native MCP bindings are left to reconciliation.
+    assert (home / "skills-call").read_text() == ""
+    assert not (home / "mcp-call").exists()
+
+
+@darwin
+def test_a_dry_run_previews_the_master_and_only_audits_skills(sandbox):
+    stub_sync(sandbox)
+    home = sandbox.home("dry")
+    out = sandbox.run(home, "--dry-run")
+    assert f"[dry-run] create {home / '.secrets/mcp.json'} " in out, out
+    assert not (home / ".secrets").exists()
+    assert (home / "skills-call").read_text() == "--audit"
+    assert not (home / "mcp-call").exists()
