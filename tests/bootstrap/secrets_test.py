@@ -5,8 +5,10 @@ stubs. The tracked templates declare no names; overlays supply them.
 """
 
 import hashlib
+import os
 import re
 import stat
+import subprocess
 import sys
 from pathlib import Path
 
@@ -42,6 +44,13 @@ def personal_overlay(home: Path) -> None:
     dest = sec(home) / "templates.d"
     dest.mkdir(parents=True, exist_ok=True)
     (dest / "20-test-personal.env.example").write_text(PERSONAL_OVERLAY)
+
+
+def secrets_setup(box, home: Path) -> None:
+    """What --secrets runs, under bootstrap.sh's shell options."""
+    script = 'set -euo pipefail; DRY=0; . "$REPO/lib/common.sh"; . "$REPO/lib/secrets.sh"; secrets_setup'
+    subprocess.run(["bash", "-c", script], env={**os.environ, "HOME": str(home), "REPO": str(box.repo)},
+                   capture_output=True, timeout=60, check=True)
 
 
 def test_a_dry_run_creates_nothing_while_no_name_is_declared(sandbox):
@@ -124,37 +133,38 @@ def test_existing_values_are_kept_and_a_second_run_changes_nothing(sandbox):
     assert mode(work) == "644"
 
 
-def test_status_hints_follow_what_is_declared_and_never_print_a_value(sandbox):
+def test_the_secrets_hint_follows_what_is_declared_and_never_prints_a_value(sandbox_base, tmp_path):
     # red-first: exempt characterization of the shell suite this file replaced
-    home = sandbox.home("home")
+    clone = sandbox_base.clone(tmp_path)  # not sandbox, which marks a test e2e: this runs no bootstrap.sh
+    home = clone.home("home")
     work_overlay(home)
-    out = sandbox.check(home, "secrets").stdout
+    out = clone.check(home, "secrets").stdout
     assert re.search(r"^secrets: .*missing; run \./bootstrap\.sh --secrets", out, re.M), out
     assert "personal.env" not in out, out
-    sandbox.run(home, "--secrets")
-    out = sandbox.check(home, "secrets").stdout
+    secrets_setup(clone, home)
+    out = clone.check(home, "secrets").stdout
     assert re.search(
         r"^secrets: empty in work\.env: JIRA_API_TOKEN, CONFLUENCE_API_TOKEN, CONFLUENCE_URL, CONFLUENCE_USERNAME;",
         out, re.M,
     ), out
     assert len(re.findall(r"^secrets:", out, re.M)) == 1
     personal_overlay(home)
-    out = sandbox.check(home, "secrets").stdout
+    out = clone.check(home, "secrets").stdout
     assert re.search(r"^secrets: .*personal\.env is missing", out, re.M), out
-    sandbox.run(home, "--secrets")
+    secrets_setup(clone, home)
     work = sec(home) / "work.env"
     work.write_text(
         f"JIRA_API_TOKEN={FAKE}\nCONFLUENCE_API_TOKEN={FAKE}\nCONFLUENCE_URL={FAKE}\nCONFLUENCE_USERNAME={FAKE}\n"
     )
-    out = sandbox.check(home, "secrets").stdout
+    out = clone.check(home, "secrets").stdout
     assert re.search(r"^secrets: empty in personal\.env: PERSONAL_ONE;", out, re.M), out
     assert re.search(r"^secrets: empty in work\.env:", out, re.M) is None
     (sec(home) / "personal.env").write_text(f"PERSONAL_ONE={FAKE}\n")
-    out = sandbox.check(home, "secrets").stdout
+    out = clone.check(home, "secrets").stdout
     assert re.search(r"^secrets:", out, re.M) is None, out
     assert FAKE not in out
-    other = sandbox.home("empty")
-    assert re.search(r"^secrets:", sandbox.check(other, "secrets").stdout, re.M) is None
+    other = clone.home("empty")
+    assert re.search(r"^secrets:", clone.check(other, "secrets").stdout, re.M) is None
 
 
 def test_a_private_overlay_adds_names_and_a_derived_value_is_not_empty(sandbox):
