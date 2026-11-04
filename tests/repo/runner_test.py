@@ -44,7 +44,7 @@ def test_a_missing_app_is_a_skip_that_only_strict_fails():
 
 def test_bootstrap_without_uv_is_a_missing_skip(tmp_path):
     # Only what run.sh needs before its uv check. If the check regresses, the shell suites still find no
-    # mktemp or rm: tidy_test.sh with a failed mktemp takes the cwd as its temp dir and rm -rf's it.
+    # mktemp or rm: a shell suite whose mktemp fails can take the cwd as its temp dir and rm -rf it.
     for tool in ("bash", "dirname"):
         found = shutil.which(tool)
         assert found, f"no {tool} on PATH"

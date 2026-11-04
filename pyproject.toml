@@ -22,10 +22,14 @@ python_files = ["*_test.py", "test_*.py"]
 testpaths = ["tests", "harness/tests"]
 # A failed test keeps its throwaway HOME under pytest's basetemp for inspection.
 tmp_path_retention_policy = "failed"
+# A pure test runs in-process and starts no process, so `-m pure` is cheap enough for every edit.
+markers = ["pure: in-process only, starts no process"]
 
 [tool.ruff]
 line-length = 120
 target-version = "py312"
+# git tidy runs on whichever python3 is on PATH, which can be macOS's 3.9.
+per-file-target-version = { "git/tidy.py" = "py39" }
 
 [tool.ruff.lint]
 # E7 (one statement per line) is off: the WezTerm harness scripts use compact one-liners on purpose.
@@ -43,4 +47,4 @@ select = ["E4", "E9", "F", "I", "B"]
 # iterm2/agent.py and iterm2/lib/agent.py share a basename; package bases keep them apart.
 explicit_package_bases = true
 ignore_missing_imports = true
-files = ["harness", "iterm2", "tests", "warp", "wezterm", "wsl", "windows", "tools"]
+files = ["git", "harness", "iterm2", "tests", "warp", "wezterm", "wsl", "windows", "tools"]

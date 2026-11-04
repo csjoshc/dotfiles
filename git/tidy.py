@@ -1,0 +1,412 @@
+#!/usr/bin/env python3
+"""git tidy: remove worktrees and branches whose work already reached origin's default branch,
+and list what needs a person (uncommitted work, unmerged branches, stashes). Drops nothing else.
+
+Usage: git tidy [-n]   (-n shows what would be removed)
+
+gather() reads the repo with a few batched git calls, plan() decides without touching anything,
+and act() removes, re-checking each worktree first. tests/git/tidy_test.py drives plan() and act()
+in-process; tests/git/tidy_git_test.py runs the rest against real git. Keeps to Python 3.9: macOS's
+/usr/bin/python3 may be the one on PATH (ruff checks it, see pyproject.toml).
+"""
+
+from __future__ import annotations
+
+import fnmatch
+import os
+import shutil
+import subprocess
+import sys
+import time
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, field
+from typing import Callable, Iterable, TypeVar, Union
+
+K = TypeVar("K")
+R = TypeVar("R")
+
+# .agent-local entries that outlive the branch belong in the primary; scratch beside them may go.
+# notes/ counts only as a real directory, a second copy the vault never got; the link is skipped.
+DURABLE = ("handoff/", "memory.md", "notes/", "plan/", "tickets/")
+BRANCH_FORMAT = "%00".join(("%(refname:lstrip=2)", "%(objectname)", "%(upstream:short)", "%(upstream:track)",
+                            "%(committerdate:unix)", "%(worktreepath)"))
+
+
+@dataclass(frozen=True)
+class Worktree:
+    path: str
+    branch: str = ""  # '' when detached
+
+
+@dataclass(frozen=True)
+class Branch:
+    name: str
+    head: str = ""
+    upstream: str = ""  # '' when none
+    gone: bool = False  # the upstream was deleted on the remote, as a merged PR's branch is
+    committed: int = 0  # the tip's committer date
+    worktree: str = ""  # where it is checked out; '' when nowhere
+    remote: bool = False  # branch.<name>.remote is set
+    ancestor: bool = False  # every commit is in base
+
+
+@dataclass(frozen=True)
+class Evidence:
+    """What a pushed branch that is not an ancestor of base has to show it merged."""
+
+    patches_in_base: bool = False  # git cherry: base has an equivalent patch for every commit
+    pr_heads: frozenset[str] = frozenset()  # heads of this branch's merged PRs, from gh
+
+
+@dataclass(frozen=True)
+class Facts:
+    primary: str
+    base: str
+    base_exists: bool
+    now: int
+    fresh: int  # a commit this recent may belong to a live session
+    cwds: tuple[str, ...] = ()
+    worktrees: tuple[Worktree, ...] = ()
+    branches: dict[str, Branch] = field(default_factory=dict)
+    dirty: frozenset[str] = frozenset()  # worktree paths with uncommitted work
+    durable: dict[str, tuple[str, ...]] = field(default_factory=dict)  # worktree path: DURABLE entries it holds
+    stashes: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class Keep:
+    line: str
+
+
+@dataclass(frozen=True)
+class Drop:
+    worktree: str  # '' for a branch checked out nowhere
+    branch: str
+    head: str = ""  # the commit plan() saw; act() keeps the worktree if the branch has moved
+
+
+Step = Union[Keep, Drop]
+
+
+# Decide: pure functions of what gather() read.
+
+def pushed(b: Branch, base: str) -> bool:
+    """Only pushed branches count: a never-pushed branch with no commits is a new session, and a
+    branch cut from base tracks it, which is not a push of its own."""
+    return b.remote and b.upstream != base
+
+
+def merged(b: Branch, facts: Facts, evidence: dict[str, Evidence]) -> bool:
+    """Every commit is in base, or has an equivalent patch there (squash of one commit), or GitHub
+    merged a PR whose head is this exact commit (squash of several)."""
+    if not facts.base_exists or not pushed(b, facts.base):
+        return False
+    e = evidence.get(b.name, Evidence())
+    return b.ancestor or e.patches_in_base or b.head in e.pr_heads
+
+
+def linked(facts: Facts) -> list[Worktree]:
+    return [w for w in facts.worktrees if w.path != facts.primary]
+
+
+def loose(facts: Facts) -> list[Branch]:
+    """Branches checked out nowhere, except base's own."""
+    default = facts.base.split("/", 1)[-1]
+    return [b for b in facts.branches.values() if not b.worktree and b.name != default]
+
+
+def held_back(w: Worktree, facts: Facts) -> str | None:
+    """Why a linked worktree stays whatever its merge state, or None when the merge check decides."""
+    if any(d == w.path or d.startswith(w.path + "/") for d in facts.cwds):
+        return "you are in it (this shell or a parent process)"
+    # git worktree remove deletes an ignored .worktrees/ inside it, and the worktrees there with it.
+    inner = next((o.path for o in facts.worktrees if o.path.startswith(w.path + "/")), None)
+    if inner:
+        return f"worktree {inner} is inside it"
+    if fnmatch.fnmatchcase(w.path, "*/.treehouse/*"):
+        return "treehouse worktree, use treehouse prune"
+    if not w.branch:
+        return "detached HEAD, check by hand"
+    if w.path in facts.dirty:
+        return "uncommitted work"
+    b = facts.branches.get(w.branch)
+    if b is None:
+        return f"{w.branch} has no commits yet, check by hand"
+    if not b.gone and facts.now - b.committed < facts.fresh:
+        return f"committed in the last {facts.fresh // 60} min"
+    held = facts.durable.get(w.path)
+    if held:
+        return f".agent-local has {', '.join(held)}; move them to {facts.primary}/.agent-local or delete them"
+    return None
+
+
+def merge_candidates(facts: Facts) -> list[str]:
+    """The branches plan() asks merged() about whose answer needs git cherry or gh."""
+    if not facts.base_exists:
+        return []
+    names = [w.branch for w in linked(facts) if held_back(w, facts) is None] + [b.name for b in loose(facts)]
+    return [n for n in names if pushed(facts.branches[n], facts.base) and not facts.branches[n].ancestor]
+
+
+def plan(facts: Facts, evidence: dict[str, Evidence]) -> list[Step]:
+    steps: list[Step] = []
+    for w in linked(facts):
+        reason = held_back(w, facts)
+        if reason is not None:
+            steps.append(Keep(f"keep {w.path}: {reason}"))
+            continue
+        b = facts.branches[w.branch]
+        if merged(b, facts, evidence):
+            steps.append(Drop(w.path, b.name, b.head))
+        elif not pushed(b, facts.base):
+            steps.append(Keep(f"keep {w.path}: never pushed"))
+        else:
+            steps.append(Keep(f"keep {w.path}: {b.name} not merged into {facts.base}"))
+    for b in loose(facts):
+        if merged(b, facts, evidence):
+            steps.append(Drop("", b.name, b.head))
+        elif not pushed(b, facts.base):
+            steps.append(Keep(f"keep branch {b.name}: never pushed"))
+        else:
+            steps.append(Keep(f"keep branch {b.name}: not merged into {facts.base}"))
+    return steps + [Keep(f"keep {s}") for s in facts.stashes]
+
+
+def ancestors(pid: int, parent: Callable[[int], int]) -> list[int]:
+    """pid and its parents, up to but not including init."""
+    chain = [pid]
+    while (pid := parent(pid)) > 1:
+        chain.append(pid)
+    return chain
+
+
+# Parse: pure functions of git's output.
+
+def parse_worktrees(porcelain: str) -> tuple[Worktree, ...]:
+    found = []
+    for record in porcelain.split("\n\n"):
+        path = branch = ""
+        for line in record.splitlines():
+            if line.startswith("worktree "):
+                path = line[len("worktree "):]
+            elif line.startswith("branch refs/heads/"):
+                branch = line[len("branch refs/heads/"):]
+        if path:
+            found.append(Worktree(path, branch))
+    return tuple(found)
+
+
+def parse_remotes(config_z: str) -> set[str]:
+    """Branch names from `git config -z --get-regexp '^branch\\..*\\.remote$'`."""
+    keys = (entry.split("\n", 1)[0] for entry in config_z.split("\0") if entry)
+    return {k[len("branch."):-len(".remote")] for k in keys}
+
+
+def parse_branches(refs: str, remotes: set[str], in_base: set[str]) -> dict[str, Branch]:
+    branches = {}
+    for line in refs.splitlines():
+        name, head, upstream, track, committed, worktree = line.split("\0")
+        branches[name] = Branch(name, head, upstream, track == "[gone]", int(committed or 0), worktree,
+                                name in remotes, name in in_base)
+    return branches
+
+
+def parse_cherry(out: str) -> bool:
+    """True when `git cherry` marks no commit '+': base has an equivalent of each."""
+    return not any(line.startswith("+") for line in out.splitlines())
+
+
+def parse_lsof_cwds(out: str) -> list[str]:
+    return [line[1:] for line in out.splitlines() if line.startswith("n")]
+
+
+# Gather: the only reads.
+
+def git(*args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
+    """stdout captured; stderr left to the terminal, so git says why it failed."""
+    return subprocess.run(["git", *args], stdout=subprocess.PIPE, text=True, check=check)
+
+
+def at_once(fn: Callable[[K], R], keys: Iterable[K]) -> dict[K, R]:
+    """fn of each key. Each call is one subprocess that mostly waits; running them together hides
+    the spawn cost."""
+    keys = list(keys)
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        return dict(zip(keys, pool.map(fn, keys)))
+
+
+def warn(message: str) -> None:
+    print(message, file=sys.stderr, flush=True)
+
+
+def caller_cwds() -> tuple[str, ...]:
+    """Where this process and its parents run: after `git -C <primary> tidy` or `cd <primary>`, the
+    caller's shell or agent harness is still in its worktree, and removing it would end that session."""
+    cwds = [os.getcwd()]
+    if os.path.isdir("/proc/self"):
+        for pid in ancestors(os.getppid(), proc_parent):
+            try:
+                cwds.append(os.readlink(f"/proc/{pid}/cwd"))
+            except OSError:
+                pass
+        return tuple(cwds)
+    table = subprocess.run(["ps", "-A", "-o", "pid=,ppid="], stdout=subprocess.PIPE, text=True).stdout
+    parents = {int(pid): int(ppid) for pid, ppid in (line.split() for line in table.splitlines() if line.strip())}
+    pids = ancestors(os.getppid(), lambda p: parents.get(p, 0))
+    # One lsof for all of them: each call takes about 0.1 s on macOS.
+    out = subprocess.run(["lsof", "-a", "-d", "cwd", "-Fn", "-p", ",".join(map(str, pids))],
+                         stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True).stdout
+    return tuple(cwds + parse_lsof_cwds(out))
+
+
+def proc_parent(pid: int) -> int:
+    try:
+        with open(f"/proc/{pid}/stat") as f:
+            return int(f.read().rsplit(")", 1)[1].split()[1])  # the command name may hold spaces or ')'
+    except (OSError, IndexError, ValueError):
+        return 0
+
+
+def resolve_base() -> tuple[str, bool]:
+    """origin's default branch, and whether it exists."""
+    head = subprocess.run(["git", "symbolic-ref", "-q", "--short", "refs/remotes/origin/HEAD"],
+                          stdout=subprocess.PIPE, text=True)
+    base = head.stdout.strip() if head.returncode == 0 else "origin/main"
+
+    def exists(ref: str) -> bool:
+        return subprocess.run(["git", "rev-parse", "-q", "--verify", ref], stdout=subprocess.DEVNULL).returncode == 0
+
+    if exists(base):
+        return base, True
+    # origin/HEAD outlives a deleted default branch; a dangling base would fail every merged check.
+    if base != "origin/main":
+        warn(f"tidy: {base} no longer exists, using origin/main (repair: git remote set-head origin -a)")
+        base = "origin/main"
+        if exists(base):
+            return base, True
+    # tidy.sh read a failed git cherry against a missing base as merged and force-deleted the branch.
+    warn(f"tidy: {base} does not exist; nothing counts as merged (repair: git remote set-head origin -a)")
+    return base, False
+
+
+def holds_file(path: str) -> bool:
+    """A regular file at or under path. Links are skipped, not followed: removing one loses nothing.
+    What cannot be read counts as held, since git worktree remove would delete it unseen."""
+    if os.path.islink(path):
+        return False
+    try:
+        with os.scandir(path) as entries:
+            return any(e.is_file(follow_symlinks=False) or (e.is_dir(follow_symlinks=False) and holds_file(e.path))
+                       for e in entries)
+    except NotADirectoryError:
+        return os.path.isfile(path)
+    except FileNotFoundError:
+        return False
+    except OSError:
+        return True
+
+
+def durable_entries(worktree: str) -> tuple[str, ...]:
+    return tuple(e for e in DURABLE if holds_file(os.path.join(worktree, ".agent-local", e.rstrip("/"))))
+
+
+def is_dirty(path: str) -> bool:
+    return bool(subprocess.run(["git", "-C", path, "status", "--porcelain"], stdout=subprocess.PIPE, text=True).stdout)
+
+
+def gather(dry: bool, fresh: int) -> Facts:
+    primary = os.path.dirname(git("rev-parse", "--path-format=absolute", "--git-common-dir").stdout.strip())
+    with ThreadPoolExecutor(max_workers=2) as pool:  # ps and lsof take ~0.2 s on macOS; overlap the fetch
+        callers = pool.submit(caller_cwds)
+        stash_list = pool.submit(git, "stash", "list", "--format=stash %gd (%cr): %gs")
+        if subprocess.run(["git", "fetch", "-q", "--prune", "origin"], stderr=subprocess.DEVNULL).returncode:
+            warn("tidy: fetch failed, using cached remote refs")
+        cwds, stashes = callers.result(), tuple(stash_list.result().stdout.splitlines())
+    if not dry:
+        git("worktree", "prune")
+    base, base_exists = resolve_base()
+    now = int(time.time())
+    worktrees = parse_worktrees(git("worktree", "list", "--porcelain").stdout)
+    remotes = parse_remotes(git("config", "-z", "--get-regexp", r"^branch\..*\.remote$", check=False).stdout)
+    in_base = set(git("for-each-ref", f"--merged={base}", "--format=%(refname:lstrip=2)",
+                      "refs/heads").stdout.splitlines()) if base_exists else set()
+    branches = parse_branches(git("for-each-ref", f"--format={BRANCH_FORMAT}", "refs/heads").stdout, remotes, in_base)
+    others = [w for w in worktrees if w.path != primary]
+    checked = [w.path for w in others if w.branch and not fnmatch.fnmatchcase(w.path, "*/.treehouse/*")]
+    dirty = frozenset(p for p, d in at_once(is_dirty, checked).items() if d)
+    durable = {w.path: held for w in others if (held := durable_entries(w.path))}
+    return Facts(primary, base, base_exists, now, fresh, cwds, worktrees, branches, dirty, durable, stashes)
+
+
+def gather_evidence(facts: Facts) -> dict[str, Evidence]:
+    names = merge_candidates(facts)
+
+    def patches_in_base(name: str) -> bool:
+        r = git("cherry", facts.base, name, check=False)
+        return r.returncode == 0 and parse_cherry(r.stdout)
+
+    local = at_once(patches_in_base, names)
+    heads = at_once(merged_pr_heads, [n for n in names if not local[n]])
+    return {n: Evidence(local[n], heads.get(n, frozenset())) for n in names}
+
+
+def merged_pr_heads(branch: str) -> frozenset[str]:
+    """No gh, no auth or no network reads as no merged PR, so the local checks decide."""
+    gh = shutil.which("gh")
+    if gh is None:
+        return frozenset()
+    r = subprocess.run([gh, "pr", "list", "--head", branch, "--state", "merged", "--json", "headRefOid",
+                        "--jq", ".[].headRefOid"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+    return frozenset(r.stdout.split()) if r.returncode == 0 else frozenset()
+
+
+# Act: the only writes.
+
+def changed_since_plan(s: Drop) -> bool:
+    """A session may have committed or written a handoff while gather() ran the slow calls."""
+    head = git("rev-parse", "-q", "--verify", f"refs/heads/{s.branch}", check=False).stdout.strip()
+    return head != s.head or bool(durable_entries(s.worktree))
+
+
+def act(steps: list[Step], dry: bool) -> bool:
+    """Prints each step as it runs; False when git refused one (it says why)."""
+    ok = True
+    for s in steps:
+        if isinstance(s, Keep):
+            print(s.line)
+            continue
+        if s.worktree:
+            if dry:
+                print(f"would remove worktree {s.worktree}")
+            elif changed_since_plan(s):
+                print(f"keep {s.worktree}: changed while tidy ran; run it again")
+                continue
+            elif git("worktree", "remove", s.worktree, check=False).returncode == 0:
+                print(f"removed worktree {s.worktree}")
+            else:
+                ok = False
+                continue  # the branch stays with its worktree
+        if dry:
+            print(f"would remove branch {s.branch}")
+        elif git("branch", "-q", "-D", s.branch, check=False).returncode == 0:
+            print(f"removed branch {s.branch}")
+        else:
+            ok = False
+    return ok
+
+
+def main(argv: list[str]) -> int:
+    if argv[1:] not in ([], ["-n"]):  # tidy.sh ran for real on --dry-run or -h
+        print("usage: git tidy [-n]", file=sys.stderr)
+        return 2
+    dry = argv[1:] == ["-n"]
+    sys.stdout.reconfigure(line_buffering=True)  # type: ignore[union-attr]  # keeps order with git's stderr
+    try:
+        facts = gather(dry, int(os.environ.get("GIT_TIDY_FRESH_SECS", "600")))
+        return 0 if act(plan(facts, gather_evidence(facts)), dry) else 1
+    except subprocess.CalledProcessError as e:
+        return e.returncode
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

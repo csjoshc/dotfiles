@@ -3,7 +3,7 @@
 Every test drives a real tool against a throwaway bare origin, its primary clone and a notes vault under
 tmp_path, with a private git config whose excludesFile is this repo's git/ignore.
 One test runs this repo's notes-store-check inside a real treehouse slot; its unit tests are in
-notes_store_test.py and git/tidy.sh's in tidy_test.sh.
+notes_store_test.py and git/tidy.py's in tests/git/tidy_test.py.
 The rest pin upstream behavior that skills/onboard/WORKTREES.md relies on: a failure after a tool upgrade
 means revisit that doc, not a regression here.
 Run with -s to see each checkout's state before and after.
