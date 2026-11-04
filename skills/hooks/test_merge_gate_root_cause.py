@@ -1,9 +1,11 @@
-"""Regressions from Codex session cwd and the system Python runtime."""
+"""Regressions from Codex session cwd, the system Python runtime and slow git probes."""
 
 import json
 import os
+import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -23,10 +25,48 @@ def main_and_feature(tmp_path: Path) -> tuple[Path, Path]:
     return main, main / ".worktrees" / "feat"
 
 
-def gate(command: str, session: Path) -> subprocess.CompletedProcess[str]:
+def gate(command: str, session: Path, env: dict[str, str] = ENV) -> subprocess.CompletedProcess[str]:
     payload = {"tool_name": "Bash", "tool_input": {"command": command}, "cwd": str(session)}
     return subprocess.run([sys.executable, str(GATE)], input=json.dumps(payload),
-                          capture_output=True, text=True, check=False, cwd="/", env=ENV)
+                          capture_output=True, text=True, check=False, cwd="/", env=env)
+
+
+def slow_git(tmp_path: Path, delay: str) -> dict[str, str]:
+    """ENV with a git on PATH that runs `delay` first, the way a loaded machine stalls git."""
+    shim = tmp_path / "shim"
+    shim.mkdir()
+    (shim / "git").write_text(f'#!/bin/sh\n{delay}\nexec {shutil.which("git")} "$@"\n')
+    (shim / "git").chmod(0o755)
+    return {**ENV, "PATH": f"{shim}{os.pathsep}{ENV['PATH']}"}
+
+
+# Under load (10-20 agents behind an endpoint scanner) one probe took over the old 1 s limit,
+# and `git checkout -b` in a lease was blocked as if it moved the primary checkout off main.
+def test_slow_git_lets_a_linked_worktree_branch(main_and_feature: tuple[Path, Path],
+                                                tmp_path: Path) -> None:
+    _, feature = main_and_feature
+    result = gate("git checkout -b topic", feature, slow_git(tmp_path, "sleep 1.2"))
+    assert result.returncode == 0, result.stderr
+
+
+def test_slow_git_keeps_primary_on_main(main_and_feature: tuple[Path, Path], tmp_path: Path) -> None:
+    main, _ = main_and_feature
+    result = gate("git checkout -b topic", main, slow_git(tmp_path, "sleep 1.2"))
+    # Two slow probes can outlast the budget on a loaded machine; either way the call is blocked.
+    assert result.returncode == 2, result.stderr
+    assert "BLOCKED [merge-gate]" in result.stderr
+
+
+def test_git_that_never_answers_blocks_with_a_retry_hint(main_and_feature: tuple[Path, Path],
+                                                         tmp_path: Path) -> None:
+    _, feature = main_and_feature
+    started = time.monotonic()
+    # exec, so the probe's timeout kills the sleeper itself and no child holds the pipe open.
+    result = gate("git checkout -b topic", feature, slow_git(tmp_path, "exec sleep 30"))
+    assert result.returncode == 2
+    assert "did not answer" in result.stderr and "retry" in result.stderr
+    assert "moving the primary checkout" not in result.stderr
+    assert time.monotonic() - started < 5  # inside the hook's 5 s timeout
 
 
 def test_git_c_allows_history_change_in_feature_checkout(main_and_feature: tuple[Path, Path]) -> None:

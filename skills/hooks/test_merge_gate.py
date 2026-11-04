@@ -1,7 +1,9 @@
 """merge-gate blocks agent merges, approvals and pushes to protected branches."""
 
+import importlib.util
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -278,6 +280,50 @@ def test_block_message_points_to_staging() -> None:
                                             "tool_input": {"command": "gh pr merge 1"}}),
                           cwd="/", env=ENV)
     assert proc.returncode == 2 and "side-pane.sh stage" in proc.stderr
+
+
+# The shell drops quotes and escapes before it runs a word, so the early exit must look past them.
+@pytest.mark.parametrize("cmd", ["g'i't push origin main", 'gi\\t push origin main',
+                                 '"g"it push origin main', 'g""it push origin main'])
+def test_quote_split_git_still_blocks(cmd: str) -> None:
+    assert shell(cmd, tool="Bash") == 2
+
+
+def load_gate():
+    spec = importlib.util.spec_from_file_location("merge_gate", GATE)
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+ORDINARY = ["ls -la", "rg -n 'TODO' src/", "cat README.md | head -5", "npm test -- --watch=false"]
+
+
+@pytest.mark.pure
+@pytest.mark.parametrize("cmd", ORDINARY)
+def test_ordinary_commands_exit_before_any_rule(cmd: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    gate = load_gate()
+
+    def unreachable(*_args: object) -> None:
+        raise AssertionError("a rule ran for a command no rule can match")
+
+    for name in ("without_data_heredocs", "git_commands", "_git"):
+        monkeypatch.setattr(gate, name, unreachable)
+    assert gate.reason({"tool_name": "Bash", "tool_input": {"command": cmd}}) is None
+
+
+@pytest.mark.parametrize("payload", [
+    *({"tool_name": "Bash", "tool_input": {"command": cmd}} for cmd in ORDINARY),
+    {"tool_name": "Read", "tool_input": {"file_path": "README.md"}},
+    {"tool_name": "mcp__github__get_pull_request", "tool_input": {"pull_number": 1}},
+])
+def test_ordinary_calls_never_load_the_git_probe(payload: dict) -> None:
+    # subprocess is the gate's costliest import, and only a git probe needs it.
+    proc = subprocess.run([sys.executable, "-X", "importtime", str(GATE)], input=json.dumps(payload),
+                          capture_output=True, text=True, check=False, cwd="/", env=ENV)
+    assert proc.returncode == 0
+    assert not re.search(r"\|\s+subprocess$", proc.stderr, re.MULTILINE)
 
 
 def test_unparseable_input_does_not_block() -> None:
