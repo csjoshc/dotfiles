@@ -867,6 +867,9 @@ class TmuxShortcutTests(unittest.TestCase):
             self.assertEqual(json.loads(log.read_text()),
                              ['--remote', 'wsl+' + self.env['WSL_DISTRO_NAME'], *expected])
             self.assertEqual(self.tmux('show-buffer').stdout.strip(), 'keep clipboard')
+            # tmux 3.6 defers a restore redraw for an idle client; ask for the refresh
+            # the server has already computed instead of waiting out its timer.
+            self.tmux('refresh-client')
             self.output = b''
             self.until(lambda token=token: token.encode() in self.output)
             log.unlink()
