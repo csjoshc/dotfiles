@@ -12,9 +12,10 @@
 #   skills     every tracked skills/**/test_*.py (merge gate, skillsmith, sync, tdd, reviews) via uv.
 # windows/tests needs PowerShell and runs from Windows by hand.
 # Usage: tests/run.sh [--strict] [--bootstrap | --iterm2 | --warp | --wezterm | --wsl | --skills]
-# Each suite ends with one line: `pass <suite>`, `fail <suite>` or `skip <suite>: <why>`. A skip is
-# `unsupported` (this OS cannot run it) or `missing: <prerequisite>`; --strict fails on `missing`
-# so CI cannot go green by not running. Each *_test.sh also runs alone.
+# Each suite ends with one line: `pass <suite>`, `fail <suite>` or `skip <suite>: <why>`, then its
+# wall time in whole seconds (`pass bootstrap 312s`). A skip is `unsupported` (this OS cannot run
+# it) or `missing: <prerequisite>`; --strict fails on `missing` so CI cannot go green by not
+# running. Each *_test.sh also runs alone.
 # Installed-agent tests (wsl/tests/*_live.py) are not part of this run; tests/live.sh runs them
 # per module, gated on the agent binaries rather than the OS.
 set -u
@@ -48,11 +49,12 @@ suite() {
   grep -q " 0 failed" <<<"$out" || status=1
 }
 report() { # report <suite> pass|fail|skip [reason]
+  local took=$((SECONDS - started))s
   case $2 in
-    pass) passed=$((passed + 1)); echo "pass $1" ;;
-    fail) failed=$((failed + 1)); echo "fail $1" ;;
+    pass) passed=$((passed + 1)); echo "pass $1 $took" ;;
+    fail) failed=$((failed + 1)); echo "fail $1 $took" ;;
     skip)
-      skipped=$((skipped + 1)) skip=1; echo "skip $1: $3"
+      skipped=$((skipped + 1)) skip=1; echo "skip $1: $3 $took"
       if [[ $strict -eq 1 && $3 == missing* ]]; then echo "strict: $1 skipped ($3)" >&2; failed=$((failed + 1)); fi ;;
   esac
 }
@@ -149,7 +151,7 @@ run_skills() {
 }
 
 for s in "${suites[@]}"; do
-  status=0 skip=0
+  status=0 skip=0 started=$SECONDS
   "run_$s"
   [[ $skip -eq 1 ]] && continue
   if [[ $status -eq 0 ]]; then report "$s" pass; else report "$s" fail; fi
