@@ -49,6 +49,9 @@ jobs:
       - uses: astral-sh/setup-uv@v10.3.3  # no v10 major tag upstream
       - name: Installed commit message guard and executable Git modes
         run: uv run -q -- python -B -m pytest -q -p no:cacheprovider tests/bootstrap/commit_msg_guard_test.py
+      # WSL sources lib/common.sh too, so its link helpers meet bash 5 and GNU readlink here.
+      - name: Link helpers against os.path
+        run: uv run -q -- python -B -m pytest -q -p no:cacheprovider tests/bootstrap/link_helpers_test.py
       # bootstrap-wsl.sh links git-tidy, whose worktree keep check reads /proc on Linux.
       - name: git tidy against a throwaway origin
         run: uv run -q -- python -B -m pytest -q -p no:cacheprovider tests/git

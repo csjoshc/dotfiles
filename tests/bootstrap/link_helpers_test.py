@@ -1,0 +1,257 @@
+"""The link helpers equal the os.path one-liners they replaced, and base-links starts no python3.
+
+The oracle holds those one-liners verbatim. Each corpus case builds a layout under tmp_path; one
+/bin/bash (3.2 on macOS, 5 on Linux) runs every call; a verdict is each call's exit status and stdout.
+"""
+
+import os
+import subprocess
+import sys
+from collections.abc import Callable
+from pathlib import Path
+
+import pytest
+
+REPO = Path(__file__).resolve().parents[2]
+SYSTEM_PATH = "/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+RTP, LTP, LTM = "relative_link_target", "link_target_path", "link_target_matches"
+# NUL-separated <helper> <cwd> <arg> <arg> records in, <status> <stdout> out. The cd is logical,
+# so $PWD keeps the alias spelling while the physical cwd does not.
+DRIVER = r""". lib/common.sh
+while IFS= read -r -d '' fn && IFS= read -r -d '' dir && IFS= read -r -d '' a && IFS= read -r -d '' b; do
+  cd "$dir" || exit
+  out=$("$fn" "$a" "$b"); printf '%s\0%s\0' "$?" "$out"
+done"""
+Call = tuple[str, Path | str, str, str]
+
+
+def oracle(fn: str, a: str, b: str) -> tuple[int, str]:
+    """The helpers' old python3 -c bodies, sys.argv as a and b, behind the bash [[ -L ]] guard."""
+    try:
+        if fn == RTP:
+            source=os.path.abspath(a); parent=os.path.realpath(os.path.dirname(b)); return 0, os.path.relpath(source, parent)  # noqa: E501
+        if not os.path.islink(a):
+            return 1, ""
+        path=os.path.abspath(a); parent=os.path.realpath(os.path.dirname(path)); target=os.readlink(path); target=os.path.abspath(target if os.path.isabs(target) else os.path.join(parent, target))  # noqa: E501
+        if fn == LTP:
+            return 0, target
+        return int(target != os.path.abspath(b)), ""
+    except OSError:
+        return 1, ""
+
+
+def call(fn: str, a: Path | str, b: Path | str = "", cwd: Path | str = "/") -> Call:
+    return fn, cwd, str(a), str(b)
+
+
+def deep_alias(r: Path) -> Path:
+    """r/alias -> deep/er/real, so the physical parent is two levels deeper than the logical one."""
+    (r / "deep/er/real").mkdir(parents=True)
+    (r / "alias").symlink_to("deep/er/real")
+    return r / "alias"
+
+
+def tree(r: Path, *dirs: str) -> None:
+    for d in dirs:
+        (r / d).mkdir(parents=True)
+
+
+def sibling(r: Path) -> list[Call]:
+    tree(r, "repo/nvim", "home/.config")
+    return [call(RTP, r / "repo/nvim", r / "home/.config/nvim"), call(RTP, r / "repo/nvim", r / "home/x")]
+
+
+def absolute_target(r: Path) -> list[Call]:
+    (r / "l").symlink_to(f"{r}/repo/./x/../file")
+    return [call(LTP, r / "l"), call(LTM, r / "l", r / "repo/file"), call(LTM, r / "l", f"{r}/repo/x/../file")]
+
+
+def relative_target(r: Path) -> list[Call]:
+    tree(r, "repo/nvim", "home/.config")
+    (r / "home/.config/nvim").symlink_to("../../repo/nvim")
+    link = r / "home/.config/nvim"
+    return [call(LTP, link), call(LTM, link, r / "repo/nvim"), call(LTM, link, r / "home/repo/nvim")]
+
+
+def chained(r: Path) -> list[Call]:
+    (r / "file").write_text("")
+    (r / "b").symlink_to("file")
+    (r / "a").symlink_to("b")
+    return [call(LTP, r / "a"), call(LTM, r / "a", r / "b"), call(LTM, r / "a", r / "file")]
+
+
+def dangling(r: Path) -> list[Call]:
+    (r / "d").symlink_to(r / "missing/thing")
+    return [call(LTP, r / "d"), call(LTM, r / "d", r / "missing/thing")]
+
+
+def not_a_link(r: Path) -> list[Call]:
+    (r / "file").write_text("")
+    tree(r, "dir")
+    return [c for p in ("file", "dir", "missing") for c in (call(LTP, r / p), call(LTM, r / p, r / p))]
+
+
+def symlinked_parent(r: Path) -> list[Call]:
+    alias = deep_alias(r)
+    (alias / "l").symlink_to("../x")
+    return [call(RTP, r / "src", alias / "new"), call(LTP, alias / "l"),
+            call(LTM, alias / "l", r / "deep/er/x"), call(LTM, alias / "l", r / "x")]
+
+
+def dotdot_in_dst(r: Path) -> list[Call]:
+    alias = deep_alias(r)
+    (r / "deep/er/x").symlink_to("a")
+    (r / "x").symlink_to("b")
+    dst = f"{alias}/../x"
+    return [call(RTP, r / "src", dst), call(LTP, dst), call(LTM, dst, r / "b"), call(LTM, dst, r / "deep/er/a")]
+
+
+def missing_parent(r: Path) -> list[Call]:
+    alias = deep_alias(r)
+    return [call(RTP, r / "src", alias / "new/deeper/x"), call(RTP, r / "src", f"{alias}/new/../x"),
+            call(RTP, r / "src", r / "gone/x")]
+
+
+def spaces(r: Path) -> list[Call]:
+    tree(r, "it's a repo/n vim", "my home/.con fig")
+    (r / "a lias").symlink_to("my home")
+    link = r / "my home/.con fig/n vim"
+    link.symlink_to("../../it's a repo/n vim")
+    src = r / "it's a repo/n vim"
+    return [call(RTP, src, link), call(RTP, src, r / "a lias/.con fig/x"), call(LTP, link), call(LTM, link, src),
+            call(LTP, r / "a lias/.con fig/n vim")]
+
+
+def var_alias(r: Path) -> list[Call]:
+    tree(r, "private/var/repo/nvim", "private/var/home/.config")
+    (r / "var").symlink_to("private/var")
+    (r / "private/var/home/.config/nvim").symlink_to("../../../../var/repo/nvim")
+    calls: list[Call] = []
+    # On macOS, also the /var/folders spelling tempfile.gettempdir() gives for /private/var/folders.
+    for top in [str(r)] + ([str(r).removeprefix("/private")] if str(r).startswith("/private/var/") else []):
+        v = Path(top) / "var"
+        calls += [call(RTP, v / "repo/nvim", v / "home/.config/nvim"), call(LTP, v / "home/.config/nvim"),
+                  call(LTM, v / "home/.config/nvim", v / "repo/nvim"),
+                  call(LTM, v / "home/.config/nvim", r / "private/var/repo/nvim")]
+    return calls
+
+
+def untidy_spelling(r: Path) -> list[Call]:
+    tree(r, "repo/nvim", "home/.config")
+    (r / "home/.config/l").symlink_to("../..//repo/./nvim/")
+    return [call(RTP, f"{r}//repo/./nvim/", f"{r}/home//./.config/nvim"),
+            call(RTP, r / "repo/nvim", f"{r}/home/.config/nvim/"),
+            call(LTP, f"{r}/home//./.config/l"), call(LTM, f"{r}//home/.config/./l", f"{r}/repo//nvim/")]
+
+
+def relative_args(r: Path) -> list[Call]:
+    alias = deep_alias(r)
+    (alias / "l").symlink_to("x")
+    return [call(RTP, "../src", "sub/x", alias), call(RTP, "src", "x", alias), call(LTP, "l", cwd=alias),
+            call(LTM, "l", "x", alias), call(LTM, "l", r / "deep/er/real/x", alias)]
+
+
+def same_dir(r: Path) -> list[Call]:
+    tree(r, "home/.config")
+    return [call(RTP, r / "home/.config", r / "home/.config/x"), call(RTP, "/", "/x")]
+
+
+CASES: dict[str, Callable[[Path], list[Call]]] = {
+    "sibling": sibling,
+    "absolute-target": absolute_target,
+    "relative-target": relative_target,
+    "chained": chained,
+    "dangling": dangling,
+    "not-a-link": not_a_link,
+    "symlinked-parent": symlinked_parent,
+    "dotdot-in-dst": dotdot_in_dst,
+    "missing-parent": missing_parent,
+    "spaces": spaces,
+    "var-alias": var_alias,
+    "untidy-spelling": untidy_spelling,
+    "relative-args": relative_args,
+    "same-dir": same_dir,
+}
+
+
+def bash_env(tmp_path: Path) -> dict[str, str]:
+    # The old helpers run python3; this one, so they and the oracle share one os.path.
+    (tmp_path / "bin").mkdir(exist_ok=True)
+    (tmp_path / "bin/python3").symlink_to(sys.executable)
+    return {"HOME": str(tmp_path), "PATH": f"{tmp_path}/bin:/usr/bin:/bin"}
+
+
+def test_helpers_match_os_path_on_every_case(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # red-first: exempt characterization of the python3 helpers the bash ones replace
+    calls: list[tuple[str, str, Path | str, str, str]] = []
+    for case, build in CASES.items():
+        (tmp_path / case).mkdir()
+        calls += [(case, *c) for c in build(tmp_path / case)]
+    feed = "".join(f"{fn}\0{cwd}\0{a}\0{b}\0" for _, fn, cwd, a, b in calls)
+    run = subprocess.run(["/bin/bash", "-c", DRIVER], cwd=REPO, input=feed, env=bash_env(tmp_path),
+                         capture_output=True, text=True, timeout=600)
+    fields = run.stdout.split("\0")[:-1]
+    assert len(fields) == 2 * len(calls), run.stderr
+    bad, detail = [], []
+    for (case, fn, cwd, a, b), status, out in zip(calls, fields[::2], fields[1::2], strict=True):
+        monkeypatch.chdir(cwd)
+        want = oracle(fn, a, b)
+        if (int(status), out) != want:
+            bad.append(f"{case}/{fn}")
+            detail.append(f"{case}/{fn} {a!r} {b!r} in {cwd}: bash {(int(status), out)}, os.path {want}")
+    assert bad == [], "\n".join(detail)
+
+
+def test_link_to_under_a_dangling_parent_fails_and_creates_nothing(tmp_path: Path) -> None:
+    # red-first: exempt characterization of the python3 helpers the bash ones replace
+    (tmp_path / "repo").mkdir()
+    (tmp_path / "repo/f").write_text("")
+    (tmp_path / "dl").symlink_to(tmp_path / "gone")
+    run = subprocess.run(["/bin/bash", "-c", 'DRY=0 STAMP=t; . lib/common.sh; link_to "$1" "$2" backup', "-",
+                          str(tmp_path / "repo/f"), str(tmp_path / "dl/x")],
+                         cwd=REPO, env=bash_env(tmp_path), capture_output=True, text=True, timeout=120)
+    assert run.returncode != 0, run.stdout + run.stderr
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["bin", "dl", "repo"]
+
+
+class LinkedHome:
+    """Every BASE_LINKS link made absolute, as check_test.py's World does, and a python3 that logs and fails."""
+
+    def __init__(self, root: Path) -> None:
+        self.home, self.log = root / "home", root / "python3.log"
+        (root / "bin").mkdir()
+        (root / "bin/python3").write_text(f'#!/bin/sh\necho python3 >>"{self.log}"\nexit 97\n')
+        (root / "bin/python3").chmod(0o755)
+        self.log.write_text("")
+        self.home.mkdir()
+        self.env = {"HOME": str(self.home), "PATH": f"{root}/bin:{SYSTEM_PATH}"}
+        pairs = subprocess.run(
+            ["/bin/bash", "-c", '. lib/links.sh; for ((i=0; i<${#BASE_LINKS[@]}; i+=2)); do\n'
+                                '  printf "%s\\0%s\\0" "$(abs_src "${BASE_LINKS[i]}")" "${BASE_LINKS[i+1]}"; done'],
+            cwd=REPO, env={**self.env, "REPO": str(REPO)}, capture_output=True, text=True, check=True).stdout
+        fields = pairs.split("\0")[:-1]
+        for src, dst in zip(fields[::2], fields[1::2], strict=True):
+            Path(dst).parent.mkdir(parents=True, exist_ok=True)
+            Path(dst).symlink_to(src)
+
+    def base_links(self) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(["/bin/bash", str(REPO / "lib/check.sh"), "base-links"], env=self.env,
+                              capture_output=True, text=True, timeout=300)
+
+
+def test_base_links_starts_no_python_on_a_linked_home(tmp_path: Path) -> None:
+    home = LinkedHome(tmp_path)
+    result = home.base_links()
+    assert (result.returncode, result.stdout + result.stderr, home.log.read_text()) == (0, "", "")
+
+
+def test_base_links_starts_no_python_on_a_broken_home(tmp_path: Path) -> None:
+    home = LinkedHome(tmp_path)
+    (home.home / "AGENTS.md").unlink()
+    (home.home / ".config/starship.toml").unlink()
+    (home.home / ".config/starship.toml").symlink_to("/nowhere")
+    (home.home / ".config/wezterm/wezterm.lua").unlink()
+    (home.home / ".config/wezterm/wezterm.lua").write_text("return {}\n")
+    result = home.base_links()
+    words = {line.split()[0] for line in result.stdout.splitlines()}
+    assert (result.returncode, words, home.log.read_text()) == (1, {"BROKEN", "MISSING", "WRONG", "REPLACED"}, "")

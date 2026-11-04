@@ -45,9 +45,7 @@ class World:
         self.root, self.home, self.bin, self.check = root, root / "home", root / "bin", CHECK
         self.bin.mkdir()
         self.home.mkdir()
-        # base-links starts about 50 python3; Homebrew's 3.15 took 0.8 s each at load 16, this one 0.5 s.
-        (self.bin / "python3").symlink_to(sys.executable)
-        # link_target_matches reads absolute links as healthy; link_to starts 2-3 python3 per link.
+        # link_target_matches reads absolute links as healthy.
         pairs = subprocess.run(["bash", "-c", LINKED_HOME], cwd=REPO, capture_output=True, text=True, check=True,
                                env={"REPO": str(REPO), "HOME": str(self.home), "PATH": SYSTEM_PATH}).stdout
         fields = pairs.split("\0")[:-1]
