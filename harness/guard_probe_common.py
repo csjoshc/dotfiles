@@ -56,7 +56,8 @@ def run_cli(label: str, cmd: list[str], env: dict[str, str], cwd: Path) -> subpr
 @contextmanager
 def local_server(handler: type[http.server.BaseHTTPRequestHandler]) -> Iterator[http.server.ThreadingHTTPServer]:
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    # shutdown() waits up to one poll; the 0.5 s default added half a second to every probe.
+    thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
     thread.start()
     try:
         yield server

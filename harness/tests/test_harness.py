@@ -1,5 +1,7 @@
 """harness/apply.py owns its keys in each harness config and leaves everything else alone."""
+import contextlib
 import importlib.util
+import io
 import json
 import os
 import re
@@ -17,9 +19,11 @@ APPLY = HARNESS / "apply.py"
 GATE = REPO / "skills/hooks/merge-gate.py"
 ADAPTERS = REPO / "skills/hooks/adapters"
 MATCHER = "^(permission_prompt|elicitation_dialog|elicitation_url_dialog|agent_needs_input)$"
-ROOTS = ("CLAUDE_CONFIG_DIR", "CODEX_HOME", "XDG_CONFIG_HOME", "PI_CODING_AGENT_DIR")
+ROOTS = ("CLAUDE_CONFIG_DIR", "CODEX_HOME", "XDG_CONFIG_HOME", "PI_CODING_AGENT_DIR", "PI_CONFIG_DIR", "OMP_PROFILE",
+         "PI_PROFILE")
 AGENTS = ("claude", "codex", "devin", "opencode", "omp")
 sys.path.insert(0, str(HARNESS))
+import apply  # noqa: E402
 import harnesslib  # noqa: E402
 import omp  # noqa: E402
 
@@ -44,6 +48,15 @@ class HarnessCase(unittest.TestCase):
         exe.chmod(0o755)
 
     def apply(self, *args, profile="mac"):
+        """apply.main in this process; cwd is the home, so a relative-path write lands where a test looks."""
+        argv = ["--profile", profile, "--stamp", "test", *args]
+        out, err = io.StringIO(), io.StringIO()
+        with (mock.patch.dict(os.environ, self.env, clear=True), contextlib.chdir(self.home),
+              contextlib.redirect_stdout(out), contextlib.redirect_stderr(err)):
+            code = apply.main(argv)
+        return subprocess.CompletedProcess(argv, code, out.getvalue(), err.getvalue())
+
+    def script(self, *args, profile="mac"):
         return subprocess.run([sys.executable, "-B", str(APPLY), "--profile", profile, "--stamp", "test", *args],
                               capture_output=True, text=True, env=self.env, check=False, cwd=self.home)
 
@@ -699,6 +712,22 @@ class SafetyTests(HarnessCase):
         result = self.apply("claude.safety")
         self.assertEqual(result.returncode, 1, result.stdout)
         self.assertIn("conflict claude.safety", result.stdout)
+
+
+class CliTests(HarnessCase):
+    def test_the_script_exits_1_on_drift_and_0_once_applied(self):
+        # red-first: exempt pins the script's exit status, which in-process apply calls no longer reach
+        self.settings("{}")
+        check = self.script("--check", "claude.notify")
+        self.assertEqual(check.returncode, 1)
+        self.assertIn("MISSING", check.stdout)
+        self.assertEqual(self.script("claude.notify").returncode, 0)
+
+    def test_a_bad_argument_exits_nonzero_naming_it(self):
+        # red-first: exempt pins the script's SystemExit handling, which in-process calls bypass
+        bad = self.script("nope")
+        self.assertEqual((bad.returncode, bad.stderr), (1, "unknown part: nope\n"))
+        self.assertEqual(self.script("--check", "--dry-run").returncode, 2)
 
 
 if __name__ == "__main__":
