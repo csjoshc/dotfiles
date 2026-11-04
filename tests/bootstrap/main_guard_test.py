@@ -155,6 +155,84 @@ def test_pack_refs_and_gc_pass_but_deleting_main_is_blocked(guard):
     assert rc != 0 and "cannot delete main" in loose_out, loose_out
 
 
+def rev(env: dict[str, str], repo: Path, ref: str) -> str:
+    rc, out = git(env, "rev-parse", ref, cwd=repo)
+    assert rc == 0, out
+    return out.strip()
+
+
+@pytest.fixture
+def leases(guard):
+    """A primary on main and two linked worktrees, each on its own branch, one commit apart."""
+    _home, env, tmp = guard
+    primary = tmp / "primary"
+    new_repo(env, primary, "main")
+    for name in ("one", "two"):
+        rc, out = git(env, "worktree", "add", "-q", "-b", name, str(tmp / name), cwd=primary)
+        assert rc == 0, out
+        rc, out = git(env, "commit", "-q", "--allow-empty", "-m", name, cwd=tmp / name)
+        assert rc == 0, out
+    return env, primary, tmp / "one", tmp / "two"
+
+
+def test_a_branch_checked_out_in_another_worktree_cannot_be_moved_from_here(leases):
+    env, primary, one, two = leases
+    before = rev(env, primary, "refs/heads/one")
+    for args in (("update-ref", "refs/heads/one", "main"), ("update-ref", "-d", "refs/heads/one")):
+        rc, out = git(env, *args, cwd=two)
+        assert rc != 0, out
+        assert f"BLOCKED [ref-guard]: one is checked out in {one}" in out, out
+    rc, out = git(env, "update-ref", "refs/heads/main", "two", cwd=two)
+    assert rc != 0 and f"main is checked out in {primary}" in out, out
+    assert rev(env, primary, "refs/heads/one") == before
+    assert rev(env, primary, "refs/heads/main") == rev(env, primary, "two~1")
+
+
+def test_a_branch_another_worktree_is_rebasing_is_held_until_the_rebase_ends(leases):
+    env, _primary, one, two = leases
+    rc, out = git(env, "rebase", "-x", "false", "HEAD~1", cwd=one)  # stops after the pick, detached
+    assert rc != 0 and git(env, "symbolic-ref", "-q", "HEAD", cwd=one)[0] != 0, out
+    rc, out = git(env, "update-ref", "refs/heads/one", "main", cwd=two)
+    assert rc != 0 and f"one is checked out in {one}" in out, out
+    rc, out = git(env, "rebase", "--continue", cwd=one)  # writes refs/heads/one from its own worktree
+    assert rc == 0, out
+
+
+def test_own_branches_new_branches_and_gc_still_work_from_a_linked_worktree(leases):
+    # red-first: exempt characterization of git's own ref updates the fence must leave alone
+    env, primary, _one, two = leases
+    for args in (("commit", "-q", "--allow-empty", "-m", "more"), ("branch", "free"),
+                 ("branch", "-f", "free", "HEAD~1"), ("branch", "-D", "free"),
+                 ("pack-refs", "--all", "--prune"), ("gc", "-q")):
+        rc, out = git(env, *args, cwd=two)
+        assert rc == 0 and "BLOCKED" not in out, (args, out)
+    rc, out = git(env, "commit", "-q", "--allow-empty", "-m", "on main", cwd=primary)
+    assert rc == 0 and "BLOCKED" not in out, out
+
+
+def commit_in(env: dict[str, str], tree: Path) -> str:
+    rc, out = git(env, "commit", "-q", "--allow-empty", "-m", "work", cwd=tree)
+    assert rc == 0, out
+    return out
+
+
+def test_a_worktree_commit_reports_stray_changes_in_the_primary_checkout(leases):
+    env, primary, _one, two = leases
+    assert "primary-check" not in commit_in(env, two)
+    (primary / "stray.txt").write_text("x\n")
+    out = commit_in(env, two)
+    assert f"WARNING [primary-check]: {primary} has uncommitted changes" in out, out
+    assert "stray.txt" in out, out
+    assert "primary-check" not in commit_in(env, primary)  # the primary is not told about itself
+
+
+def test_a_worktree_commit_reports_the_primary_checkout_off_main(leases):
+    env, primary, _one, two = leases
+    assert git(env, "switch", "-q", "-c", "side", cwd=primary)[0] == 0
+    out = commit_in(env, two)
+    assert f"WARNING [primary-check]: {primary} is on side, not main" in out, out
+
+
 @pytest.mark.skipif(sys.platform != "darwin", reason="bootstrap.sh is macOS only")
 def test_bootstrap_links_the_guards_and_a_new_repo_warns(sandbox):
     # red-first: exempt characterization of tests/main_guard_test.sh
