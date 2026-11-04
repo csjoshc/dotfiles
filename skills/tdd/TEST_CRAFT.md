@@ -24,6 +24,8 @@ Unit tests should be:
 ### Flaky Tests
 
 A test is flaky when it passes sometimes and fails other times without code changes. Common causes: thread races, `sleep`-based waits, real clocks, shared state between tests.
+Under a parallel runner, shared state includes the filesystem and network: a test that writes into the checkout, a cache or the home directory races every other worker that writes there, and passes alone.
+The fix is isolation, not retries: give the test its own copy or temp root, then rerun it in parallel.
 
 **Fix pattern**: if async behavior causes flakiness, extract the synchronous core into a separate function and test that instead.
 

@@ -19,6 +19,18 @@ Examples: [TESTS.md](TESTS.md).
 
 More: [shared/TEST_ANTI_PATTERNS.md](../shared/TEST_ANTI_PATTERNS.md).
 
+## What a good suite is
+
+Three properties, each checkable in any language:
+
+- **Hermetic, so parallel-safe.** A test reads only the fixtures it is given and writes only inside a temp root it created: no network, no shared ports or sockets, no writes into the checkout, the home directory or a global config.
+  Then any order and any degree of parallelism give the same result.
+  Prove it by running the suite in parallel and in random order; a test that passes only serially has a hidden shared resource.
+- **Checked like production code.** Tests live in a language the repo lints and type-checks, under the same gates, with a runner that reports each test by name.
+  A hand-rolled harness that counts exit codes (shell `check` helpers over `grep -q`) turns a typo, an unset variable or a missing tool into a silent pass or one opaque failure.
+- **Selectable.** Each test runs alone by path and name, and its setup lives in fixtures, never in an earlier test, so the loop runs only what a change touches.
+  A changed-files mode maps paths to the tests that cover them and runs everything when a path maps to nothing; the full suite runs once per PR.
+
 ## Rules of the loop
 
 - **Plan evidence first.** Apply the Evidence obligation in the [shared contract](../shared/QUALITY_RUBRIC.md#change-quality-pass) before writing tests; use ticket ACs or the inline brief.
