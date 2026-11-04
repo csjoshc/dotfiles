@@ -109,6 +109,8 @@ Not links, on purpose:
 - Signing defaults precede the `git/gitconfig` include so local per-account settings can disable signing.
 - `~/.gitconfig.local` holds name, email and per-account `includeIf`; template in `git/gitconfig.local.example`. Without it commits fail loudly (`useConfigOnly`), which is intended.
 - `~/.zshrc.d/*.zsh` is the local overlay: work tools, proxies, accounts. Never in this repo.
+- `zsh/zshrc` caches `brew shellenv`, starship, fzf and zoxide init in `${XDG_CACHE_HOME:-~/.cache}/zsh-init/`, rebuilt when a binary moves or changes; delete the folder to force a rebuild.
+  `mise activate` stays uncached because its output embeds the current `PATH`.
 - Windows: `wezterm/install.ps1` junctions `wezterm/` to `%USERPROFILE%\.config\wezterm`; it also finds WinGet's App Execution Alias when WindowsApps is absent from `PATH`.
 - Native PowerShell: the agent adds `agent-memory-context` to the existing all-hosts profile, invoking `agents/memory-context.sh` from the primary checkout through Git Bash.
   The profile also adds `%USERPROFILE%\.local\bin` to its process PATH when missing, so shells launched by an existing app can find the installed tools.
