@@ -22,6 +22,9 @@ for _name, _hex in PALETTE["catppuccin_mocha"].items():
 for _name, _hex in PALETTE["catppuccin_latte"].items():
     if not _name.startswith("_"):
         HEX_ROLES.setdefault(_hex, set()).add(f"latte.{_name}")
+for _name, _hex in PALETTE["latte_ink"].items():
+    if not _name.startswith("_"):
+        HEX_ROLES.setdefault(_hex, set()).add(f"ink.{_name}")
 for _group in ("tab", "tint", "tint_light"):
     for _name, _hex in STATUS[_group].items():
         HEX_ROLES.setdefault(_hex, set()).add(f"{_group}.{_name}")
@@ -30,13 +33,14 @@ ANSI = {"base", "blue", "green", "pink", "red", "rosewater", "subtext0", "subtex
 TAB = {"tab.waiting", "tab.error", "tab.done"}
 TINT = {"tint.waiting", "tint.error", "tint.done"}
 TINT_LIGHT = {"tint_light.waiting", "tint_light.error", "tint_light.done"}
-LATTE_ANSI = {f"latte.{n}" for n in ("base", "blue", "green", "pink", "red", "rosewater", "subtext0", "subtext1",
-                                      "surface1", "surface2", "teal", "text", "yellow")}
+LATTE_ANSI = {f"latte.{n}" for n in ("base", "blue", "mauve", "red", "subtext0", "subtext1", "surface1",
+                                      "surface2", "text")} | {f"ink.{n}" for n in ("green", "teal", "yellow")}
 ROLES = {
-    "iterm2/lib/iterm_profile.py": ANSI | {"sky"} | LATTE_ANSI | {"latte.sky"},
+    "iterm2/lib/iterm_profile.py": ANSI | {"sky"} | LATTE_ANSI | {"ink.sky", "latte.overlay2"},
     "iterm2/lib/agent.py": TAB | TINT | TINT_LIGHT,
     "wezterm/lib/look.lua": {"blue", "crust", "mantle", "overlay0", "subtext0", "surface1", "surface2", "text", "yellow"}
-    | {f"latte.{n}" for n in ("base", "blue", "mantle", "overlay0", "subtext0", "surface1", "surface2", "text", "yellow")},
+    | {f"latte.{n}" for n in ("base", "blue", "mantle", "mauve", "overlay0", "overlay2", "subtext0", "surface1", "surface2", "text")}
+    | {f"ink.{n}" for n in ("green", "teal", "yellow")},
     "wezterm/lib/agent_status.lua": TAB | {"crust", "overlay0"},
     "wezterm/lib/broadcast.lua": {"crust", "red"},
     "wezterm/notify.sh": TAB | TINT | TINT_LIGHT,
@@ -50,7 +54,7 @@ ROLES = {
     "wezterm/tmux/theme-dark.conf": TINT | {"base", "blue", "crust", "mantle", "overlay0", "subtext0", "surface1",
                                             "surface2", "text"},
     "wezterm/tmux/theme-light.conf": TINT_LIGHT | {f"latte.{n}" for n in ("base", "blue", "crust", "mantle", "overlay0",
-                                                                          "overlay1", "subtext0", "surface1", "surface2",
+                                                                          "subtext0", "surface1", "surface2",
                                                                           "text")},
     "wezterm/tmux/bar.py": TAB | {"crust", "overlay0"},
 }

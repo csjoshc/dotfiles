@@ -1532,7 +1532,14 @@ if platform.is_mac and real_getenv("XDG_STATE_HOME") then
 		package.loaded.look = nil
 		local light = require("look")
 		check("L4 a light file gives Latte and a light bar",
-			light.theme.scheme == "Catppuccin Latte" and light.tab_bar.background == "#e6e9ef", light.theme.scheme)
+			light.theme.scheme == "Catppuccin Latte Ink" and light.tab_bar.background == "#e6e9ef", light.theme.scheme)
+		local paper = {}
+		light.apply(paper)
+		local ink = paper.color_schemes and paper.color_schemes["Catppuccin Latte Ink"]
+		check("L6 light mode is opaque with darkened accents in both ANSI rows and a grey cursor",
+			paper.window_background_opacity == 1.0 and ink and ink.background == "#eff1f5"
+			and ink.ansi[4] == "#996114" and ink.brights[6] == "#8839ef" and ink.cursor_bg == "#7c7f93",
+			ink and ink.ansi[4])
 		toggle()
 		check("L5 a second press goes back to dark", look.mode() == "dark" and reloads == 2, look.mode())
 		wezterm.reload_configuration = real_reload

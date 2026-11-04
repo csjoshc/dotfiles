@@ -26,6 +26,7 @@
     "_readme": "Light mode (Cmd+Shift+T). Test roles carry a latte. prefix.",
     "rosewater": "#dc8a78",
     "pink": "#ea76cb",
+    "mauve": "#8839ef",
     "red": "#d20f39",
     "yellow": "#df8e1d",
     "green": "#40a02b",
@@ -35,6 +36,7 @@
     "text": "#4c4f69",
     "subtext1": "#5c5f77",
     "subtext0": "#6c6f85",
+    "overlay2": "#7c7f93",
     "overlay1": "#8c8fa1",
     "overlay0": "#9ca0b0",
     "surface2": "#acb0be",
@@ -43,6 +45,13 @@
     "base": "#eff1f5",
     "mantle": "#e6e9ef",
     "crust": "#dce0e8"
+  },
+  "latte_ink": {
+    "_readme": "Latte hues darkened to 4.5:1 on latte.base so ANSI text reads like Obsidian's paper; Latte's own run 2.3-3.3:1. Test roles carry an ink. prefix.",
+    "green": "#327c21",
+    "yellow": "#996114",
+    "teal": "#13797e",
+    "sky": "#0374a1"
   },
   "agent_status": {
     "_readme": "Orange needs you, red failed, green finished (PARITY.md). Tab and badge fill, then the dark and light pane tints; processing is WSL tmux only.",

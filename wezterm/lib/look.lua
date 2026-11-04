@@ -30,17 +30,25 @@ local THEMES = {
 		quiet = "#6c7086",
 		help = { group = "#6c7086", keys = "#f9e2af", desc = "#cdd6f4" },
 		inactive_pane = { saturation = 0.7, brightness = 0.45 },
+		-- Kun's 0.8 lets the wallpaper wash out the text; 0.95 keeps a hint of translucency.
+		opacity = 0.95,
+		blur = 20,
 	},
 	light = {
-		scheme = "Catppuccin Latte",
+		scheme = "Catppuccin Latte Ink",
+		-- latte_ink in theme/palette.json: Latte's own yellow, pink and sky are under 2.5:1 on base.
+		ink = { green = "#327c21", yellow = "#996114", magenta = "#8839ef", cyan = "#13797e" },
 		bar = "#e6e9ef",
 		active = { "#1e66f5", "#eff1f5" },
 		inactive = { "#bcc0cc", "#6c6f85" },
 		hover = { "#acb0be", "#4c4f69" },
 		quiet = "#9ca0b0",
-		help = { group = "#9ca0b0", keys = "#df8e1d", desc = "#4c4f69" },
+		help = { group = "#9ca0b0", keys = "#996114", desc = "#4c4f69" },
 		-- 0.45 turns Latte's background mid-grey; a light overcast reads as dimmed.
 		inactive_pane = { saturation = 0.7, brightness = 0.85 },
+		-- Opaque paper, as in Obsidian: on a light background any wallpaper shows as grey haze.
+		opacity = 1.0,
+		blur = 0,
 	},
 }
 M.theme = THEMES[M.mode()]
@@ -80,6 +88,15 @@ function M.apply(config)
 		wezterm.add_to_config_reload_watch_list(M.STATE)
 	end
 	config.color_scheme = M.theme.scheme
+	if M.theme.ink then
+		local scheme = wezterm.color.get_builtin_schemes()["Catppuccin Latte"]
+		for _, row in ipairs({ scheme.ansi, scheme.brights }) do
+			row[3], row[4], row[6], row[7] = M.theme.ink.green, M.theme.ink.yellow, M.theme.ink.magenta, M.theme.ink.cyan
+		end
+		-- Overlay2 grey, the light twin of Mocha's pale cursor; Latte's rosewater reads as orange.
+		scheme.cursor_bg, scheme.cursor_border, scheme.cursor_fg = "#7c7f93", "#7c7f93", "#eff1f5"
+		config.color_schemes = { [M.theme.scheme] = scheme }
+	end
 	-- Explicit fallback chain so emoji and icon glyphs do not depend on WezTerm's fallback
 	-- guesses; this is the order `wezterm ls-fonts` resolves on this machine today.
 	config.font = wezterm.font_with_fallback({
@@ -95,9 +112,8 @@ function M.apply(config)
 		-- Metal through wgpu; the OpenGL default is what makes fast scrolling look uneven.
 		config.front_end = "WebGpu"
 		config.webgpu_power_preference = "HighPerformance"
-		-- Kun's 0.8 lets the wallpaper wash out the text; 0.95 keeps a hint of translucency.
-		config.window_background_opacity = 0.95
-		config.macos_window_background_blur = 20
+		config.window_background_opacity = M.theme.opacity
+		config.macos_window_background_blur = M.theme.blur
 	else
 		-- Windows translucency is unverified here, so it stays opaque.
 		config.window_background_opacity = 1.0

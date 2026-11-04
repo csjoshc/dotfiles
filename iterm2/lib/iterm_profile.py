@@ -82,31 +82,32 @@ MOCHA = {
     "Ansi 15 Color": "A6ADC8",
 }
 
-# Catppuccin Latte in the same slots, for light mode (Cmd+Shift+T).
+# Catppuccin Latte in the same slots, for light mode (Cmd+Shift+T). Accents are latte_ink in
+# theme/palette.json: Latte's own yellow, pink and sky are under 2.5:1 on the background.
 LATTE = {
     "Background Color": "EFF1F5",
     "Foreground Color": "4C4F69",
     "Bold Color": "4C4F69",
-    "Cursor Color": "DC8A78",
+    "Cursor Color": "7C7F93",
     "Cursor Text Color": "EFF1F5",
-    "Link Color": "04A5E5",
+    "Link Color": "0374A1",
     "Selected Text Color": "4C4F69",
     "Selection Color": "ACB0BE",
     "Ansi 0 Color": "5C5F77",
     "Ansi 1 Color": "D20F39",
-    "Ansi 2 Color": "40A02B",
-    "Ansi 3 Color": "DF8E1D",
+    "Ansi 2 Color": "327C21",
+    "Ansi 3 Color": "996114",
     "Ansi 4 Color": "1E66F5",
-    "Ansi 5 Color": "EA76CB",
-    "Ansi 6 Color": "179299",
+    "Ansi 5 Color": "8839EF",
+    "Ansi 6 Color": "13797E",
     "Ansi 7 Color": "ACB0BE",
     "Ansi 8 Color": "6C6F85",
     "Ansi 9 Color": "D20F39",
-    "Ansi 10 Color": "40A02B",
-    "Ansi 11 Color": "DF8E1D",
+    "Ansi 10 Color": "327C21",
+    "Ansi 11 Color": "996114",
     "Ansi 12 Color": "1E66F5",
-    "Ansi 13 Color": "EA76CB",
-    "Ansi 14 Color": "179299",
+    "Ansi 13 Color": "8839EF",
+    "Ansi 14 Color": "13797E",
     "Ansi 15 Color": "BCC0CC",
 }
 COLORS = {"dark": MOCHA, "light": LATTE}
