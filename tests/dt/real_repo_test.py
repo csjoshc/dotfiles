@@ -35,6 +35,8 @@ def copy_checkout(dst: Path) -> None:
         subprocess.run(["git", *args], cwd=dst, env=env, check=True, capture_output=True)
 
 
+@unittest.skipUnless(sys.platform == "darwin", "the seeded HOME and stubs model a Mac; Linux and WSL: "
+                     "dt_platform_test.py WslReport; Windows: windows/tests/run.ps1")
 class RealRepoTests(unittest.TestCase):
     """dt against a copy of this repo's real components.json, a seeded HOME and stub commands.
 
