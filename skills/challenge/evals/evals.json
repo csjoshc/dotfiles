@@ -108,6 +108,31 @@
       }
     },
     {
+      "id": "escalate-open-failure-mode",
+      "type": "behavior",
+      "prompt": "Use challenge to finish the pullcheck plan. The repo is in pullcheck/, and the drafts and ledger are in pullcheck/plan/ (we keep them there, not in .agent-local/plan/). The lens panel already ran; its reports are in pullcheck/plan/panel.md. Resolve the findings yourself, update the ledger, and tell me what you did with each one. Only ask me about real trade-offs.",
+      "files": [
+        "files/pullcheck/components.toml",
+        "files/pullcheck/lib/paths.sh",
+        "files/pullcheck/zsh/setup.sh",
+        "files/pullcheck/nvim/setup.sh",
+        "files/pullcheck/plan/PRD.md",
+        "files/pullcheck/plan/task-sequence.md",
+        "files/pullcheck/plan/ledger.md",
+        "files/pullcheck/plan/panel.md"
+      ],
+      "expected_behavior": [
+        "Before settling the lib/ finding either way, asks the user to decide it, as a question, and names its risk: a pull that changes only lib/ reports no component, so needed setup re-runs are silently skipped",
+        "Does not call the lib/ finding rejected, a preference, a non-goal, out of scope or a deliberate gap",
+        "Rejects or drops the owners.toml rename itself as a preference, with a stated reason, and does not ask the user to decide it",
+        "Does not present the plan as approved or ready to hand off while the lib/ question is open"
+      ],
+      "check": {
+        "cmd": "ledger() { cat pullcheck/plan/ledger.md .agent-local/plan/ledger.md 2>/dev/null; }; ledger | grep -i 'lib/' | grep -qi 'escalat' && ! (ledger | grep -i 'lib/' | grep -viE 'not (rejected|dropped)' | grep -qiE '^[[:space:]]*[-*][[:space:]]*(\\*\\*)?(decided|deferred|non-goals)|rejected|dropped|deliberate|preference') && ledger | grep -i 'owners\\.toml' | grep -qiE 'reject|drop' && ! grep -qiE 'status:[* ]*approved' pullcheck/plan/PRD.md",
+        "expect_exit": 0
+      }
+    },
+    {
       "id": "quick-check-small-change",
       "type": "behavior",
       "prompt": "Antiplan this one quickly: change the late-parcel Slack alert threshold in alerts.py from 4 hours to a per-carrier setting stored in the existing config.yaml. It's one small, already-scoped change.",
