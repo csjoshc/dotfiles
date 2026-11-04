@@ -6,7 +6,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 socket=$1 pane=$2
 t() { "${WEZTERM_TMUX_BIN:-tmux}" -S "$socket" "$@"; }
 
-gui=$(t show-options -qv -t "$pane" @wezterm_gui_sock)
+gui=$(t show-options -Aqv -t "$pane" @wezterm_gui_sock)  # -A: fall back to the global copy
 if [[ -z $gui ]]; then
   t display-message 'move to window: WezTerm GUI socket unknown; reopen the window'
   exit 0

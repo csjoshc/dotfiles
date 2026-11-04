@@ -113,8 +113,8 @@ git worktree prune                       # if directory was deleted out-of-band
 ## Local state and build output
 
 A worktree checks out tracked files only; everything ignored is per checkout, and each worktree tool treats it differently.
-`tests/bootstrap/worktree_state_test.py` pins the git, treehouse, uv, node and pytest behavior below; rerun it after upgrading one of them.
-Lines marked observed come from one-off runs on 2026-11-03.
+The tool behavior below comes from one-off runs on 2026-11-03 (git, treehouse, uv, node, pytest, Claude Code 2.1.318); recheck it after upgrading one of them.
+`tests/bootstrap/worktree_state_test.py` checks `notes-store-check` inside a real treehouse slot.
 
 | State | Examples | Home |
 |---|---|---|

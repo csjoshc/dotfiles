@@ -7,7 +7,6 @@ records install requests; one bootstrap.sh run checks that bootstrap.sh calls it
 import json
 import os
 import subprocess
-import sys
 from pathlib import Path
 
 import pytest
@@ -148,12 +147,15 @@ def test_the_extension_list_covers_shell_toml_and_editorconfig_without_format_co
     assert "rohit-gohri.format-code-action" not in want
 
 
-@pytest.mark.skipif(sys.platform != "darwin", reason="bootstrap.sh is macOS only")
 def test_bootstrap_copies_the_defaults_and_installs_the_extensions(sandbox):
     installed = sandbox.root / "installed"
     sandbox.stub("code", code_stub(installed, sandbox.root / "have"))
     user = sandbox.root / "vs"
-    sandbox.run(sandbox.home("fresh"), "--no-sync", env={"BOOTSTRAP_VSCODE_USER_DIR": str(user)})
+    home = sandbox.home("fresh")
+    out = sandbox.run(home, "--no-sync", env={"BOOTSTRAP_VSCODE_USER_DIR": str(user)})
+    # --no-sync returns before the skills call-out and the MCP starter.
+    assert "sync: skipped (--no-sync)" in out, out
+    assert not (home / ".secrets").exists()
     for name in ("settings.json", "keybindings.json"):
         assert (user / name).read_bytes() == (REPO / "vscode" / name).read_bytes(), name
     assert sorted(installed.read_text().splitlines()) == listed_extensions()

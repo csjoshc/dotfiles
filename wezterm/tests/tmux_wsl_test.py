@@ -33,7 +33,8 @@ class TmuxFrontendTests(unittest.TestCase):
         self.assertNotIn("M-w", keys)
 
     def test_windows_terminal_keeps_alt_macros(self):
-        self.tmux("set-environment", "-g", "BOOTSTRAP_TMUX_FRONTEND", "windows-terminal")
+        self.tmux("set-environment", "-gu", "BOOTSTRAP_TMUX_FRONTEND")
+        self.tmux("set-environment", "-g", "WT_SESSION", "test")
         self.tmux("source-file", str(ROOT / "wsl/tmux.conf"))
         self.assertIn("M-e", self.tmux("list-keys", "-T", "root").stdout)
 

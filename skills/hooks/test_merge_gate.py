@@ -60,6 +60,7 @@ def test_blocks(cmd: str) -> None:
     "echo 'never run gh pr merge yourself'",
     "rg 'gh pr merge' docs/",
     "git push origin maintenance",
+    'git commit -m "note: gh pr merge stays manual, see tools/gh"',
 ])
 def test_allows(cmd: str) -> None:
     assert shell(cmd) == 0
@@ -78,6 +79,10 @@ GH_SPELLINGS = [
     '"/opt/homebrew/bin/gh"',
     "'/opt/homebrew/bin/gh'",
     '"$HOME/.local/bin/gh"',
+    "\\gh",
+    '"/opt/my tools/gh"',
+    "gh.exe",
+    '"/mnt/c/Program Files/GitHub CLI/gh.exe"',
 ]
 GH_MERGING_ARGS = [
     "pr merge 5 --squash",

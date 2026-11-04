@@ -22,13 +22,6 @@ def named(word: str, out: str) -> list[str]:
     return sorted(re.findall(rf"^{word} +(\S+)", out, re.MULTILINE))
 
 
-def points_at(link: Path) -> str | None:
-    """Where `link` points, one hop and absolute; None when it is not a link."""
-    if not link.is_symlink():
-        return None
-    return os.path.abspath(os.path.join(os.path.realpath(link.parent), os.readlink(link)))
-
-
 @pytest.fixture
 def master(sandbox) -> Path:
     return sandbox.repo / "agents/AGENTS.md"
@@ -57,8 +50,8 @@ def test_a_dry_run_creates_no_agent_files_and_names_the_links(sandbox, master):
 def test_a_fresh_home_links_agents_md_to_the_repo_and_every_harness_through_it(sandbox, master):
     h = new_home(sandbox, "fresh")
     sandbox.run(h)
-    assert points_at(h / "AGENTS.md") == str(master)
-    assert {p: points_at(h / p) for p in POINTERS} == dict.fromkeys(POINTERS, str(h / "AGENTS.md"))
+    assert sandbox.points_at(h / "AGENTS.md") == str(master)
+    assert {p: sandbox.points_at(h / p) for p in POINTERS} == dict.fromkeys(POINTERS, str(h / "AGENTS.md"))
     assert {p: (h / p).read_text() for p in POINTERS} == dict.fromkeys(POINTERS, master.read_text())
     assert (h / ".claude/CLAUDE.md").read_text() == f"@{h}/AGENTS.md\n"
     assert filecmp.cmp(h / "AGENTS.md", master, shallow=False)
@@ -81,7 +74,7 @@ def test_a_real_agents_md_is_backed_up_and_an_own_claude_md_is_left_alone(sandbo
     (h / ".claude/CLAUDE.md").write_text("my own claude file\n")
     sandbox.run(h)
     assert [p.read_text() for p in h.glob("AGENTS.md.pre-bootstrap.*")] == ["my old notes\n"]
-    assert points_at(h / "AGENTS.md") == str(master)
+    assert sandbox.points_at(h / "AGENTS.md") == str(master)
     assert (h / ".claude/CLAUDE.md").read_text() == "my own claude file\n"
 
 

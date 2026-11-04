@@ -21,7 +21,6 @@ everything = [
 # No test reads these. tests/repo still checks their line endings, since it runs on any change.
 untested = [
   ".cursorignore",
-  ".cursorrules",
   ".gitleaks.toml",
   "AGENTS.md",
   "GEMINI.md",
@@ -126,6 +125,7 @@ covers = [
   "tests/dt/*",
   "tools/*",
   "vscode/*",
+  "warp/*",
   "wezterm/*",
   "wsl/*",
   "zsh/*",
@@ -147,6 +147,7 @@ tests = ["tests/skills_shared"]
 covers = [
   "skills/shared/*",
   "tests/skills_shared/*",
+  "work_template/*",
 ]
 
 [terminal]

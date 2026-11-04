@@ -175,6 +175,11 @@ class TabFormatTests(unittest.TestCase):
         return subprocess.run([TMUX, "-L", self.server, *args], env=self.env, capture_output=True,
                               text=True, timeout=10).stdout
 
+    def test_no_tab_format_runs_a_job(self):
+        # A #() job on the tab path put 100-300 ms on every tab open, close and switch.
+        options = self.tmux("show-options", "-g").splitlines()
+        self.assertEqual([o for o in options if o.startswith(("status-left", "@bar_")) and "#(" in o], [])
+
     def program(self, name, title):
         """The first tab runs a program called `name` (tmux names a pane by its executable)."""
         path = self.root / name
@@ -403,6 +408,23 @@ class SessionTests(unittest.TestCase):
         self.window(3)
         self.wait(lambda: self.sessions() and self.sessions()[0][1] == "1", "reopen did not attach")
         self.assertEqual([s[0] for s in self.sessions()], [session])
+
+    def test_move_to_window_works_from_a_session_the_workspace_picker_made(self):
+        self.env["WEZTERM_UNIX_SOCKET"] = "/gui.sock"
+        self.window(5)
+        self.wait(lambda: any(s[1] == "1" for s in self.sessions()), "no attach")
+        # wsl/workspace.py makes its sessions with new-session -d, never through attach.sh.
+        pane = self.tmux("new-session", "-d", "-P", "-F", "#{pane_id}", "-s", "picked", "sleep 300").strip()
+        socket = self.tmux("display-message", "-p", "#{socket_path}").strip()
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp) / "wezterm.log"
+            fake = Path(tmp) / "wezterm"
+            fake.write_text(f'#!/bin/sh\necho "$WEZTERM_UNIX_SOCKET $*" >> {shlex.quote(str(log))}\n')
+            fake.chmod(0o755)
+            env = dict(self.env, PATH=f"{tmp}{os.pathsep}{self.env['PATH']}")
+            subprocess.run(["bash", str(TMUX_DIR / "move-to-window.sh"), socket, pane], env=env, check=True, timeout=10)
+            self.assertIn("/gui.sock cli spawn --new-window", log.read_text() if log.exists() else "")
+        self.assertNotIn(pane, self.tmux("list-panes", "-t", "picked", "-F", "#{pane_id}"))
 
     def test_idle_home_tabs_are_pruned_and_busy_ones_kept(self):
         self.tmux("-f", str(TMUX_DIR / "tmux.conf"), "new-session", "-d", "-s", "old", "-c", os.environ["HOME"])

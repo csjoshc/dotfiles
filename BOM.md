@@ -148,13 +148,13 @@ Not links, on purpose:
   It cannot block, and it is silent in linked worktrees, during a rebase or bisect, and when its guard is missing.
 - The `commit-msg` stub (same install rules as `pre-push`) runs `reject-agent-trailer` on every message.
   It blocks a co-author line naming a known agent (`Co-Authored-By: Claude <...>`, `Co-authored with Claude`) and a signature line ("Generated with", "Written by", `Assisted-by:` an agent); a human co-author passes.
-  `gh-guard.sh` runs the same script on the text of `gh pr create|edit|comment|review`, `gh issue create|edit|comment` and `gh release create|edit` (`--body`, `--notes`, `-F` files, `-F -`), and on every `gh api` field (`-f`, `-F`, `-F key=@file`) and `--input`, so a commit `message=` or a GraphQL mutation is read too.
+  `gh-guard.sh` runs the same script on the text of `gh pr create|edit|comment|review|merge|close`, `gh issue create|edit|comment|close` and `gh release create|edit` (`--body`, `--notes`, `--comment`, `--subject`, `-F` files, `-F -`), and on every field (`-f`, `-F`, `-F key=@file`) and `--input` of a `gh api` call that is not a GET, so a squash body, a commit `message=` or a GraphQL mutation is read too.
   The pattern lives in one place.
   A body file the wrapper cannot read blocks, because the text cannot be checked.
   Text that is not in the arguments is not read: base64 `content=`, `\u` escapes, a script that calls the API itself.
   The wrapper only runs where `gh` resolves to `~/.local/bin/gh` first on PATH.
-  The real gh by absolute path (`/opt/homebrew/bin/gh`), or from a harness whose PATH lacks `~/.local/bin`, skips the signature check and the non-interactive merge block, so for a merge only `merge-gate.py` still applies.
-  There is no robust fix inside the repo: a path check in a hook is bypassed by `env`, `command` or a PATH prefix, and the real fix is outside it (a server-side check).
+  The real gh by absolute path (`/opt/homebrew/bin/gh`), or from a harness whose PATH lacks `~/.local/bin`, skips the signature check and the non-interactive merge block.
+  A merge is still stopped by `merge-gate.py` and the cc-safety-net `gh-gate` rulebook; the signature check has no second layer, and its real fix is server-side.
   The rule against agent attribution is in `~/AGENTS.md`, so the guard makes it hold without that context.
   It fails open with a warning when its guard is missing (the commit-msg stub and `gh-guard.sh` alike), because a style rule must not block every commit on a machine that has not run `bootstrap.sh`.
   `git commit --no-verify` bypasses it like any other hook; `merge-gate` blocks that, `commit -n` and pre-commit's `SKIP=` in agent tool calls.
@@ -181,7 +181,7 @@ Apps read these at launch; press-and-hold needs a logout.
 - `~/.config/wezterm/local.lua` is the per-machine override and must `return function(config) ... end`.
 - On Mac and Windows, WezTerm runs tmux by default (`wezterm/lib/tmux_frontend.lua`, `wezterm/tmux/`). Each WezTerm window attaches to a session on the `wezterm` server. On Windows that server runs in WSL.
   An empty `~/.config/wezterm/native` file switches back to the native mux setup; `WEZTERM_FRONTEND=native|tmux` overrides both for a shell launch or a test.
-  Either switch, and the link `bootstrap.sh` adds, takes effect when WezTerm restarts (Cmd+Q), not on a config reload.
+  Either switch takes effect when WezTerm restarts (quit the app), not on a config reload; on Mac the `tmux` link `bootstrap.sh` adds does too.
   Panes open in the native mux server stay there after the switch; finish them first, or switch back to reach them.
   Requires Homebrew `tmux` on Mac and Ubuntu `tmux` in WSL (`wsl/packages.apt`).
 - The tab bar layout was checked on nightly `20261010-083911-e2a98e1b`; after an upgrade look at the tab bar once.
@@ -214,8 +214,9 @@ Apps read these at launch; press-and-hold needs a logout.
   The `safety` parts write a hook running `~/.local/bin/cc-safety-net hook --<agent>` for Claude, Codex and Devin, and link its package entry into the OpenCode plugins and OMP extensions folders; its own installer and `doctor` are not used.
   `agents/cc-safety-net/policy.json` links to `~/.cc-safety-net/policy.json` and adds `~/.config/secrets` and `~/.secrets` to its built-in `.env`, SSH and cloud-credential rules.
   `agents/cc-safety-net/rules/` holds the `gh-gate` rulebook: `gh pr merge` and `gh pr review --approve|-a` are blocked, a second layer behind `skills/hooks/merge-gate.py`, which stays the policy authority.
-  Its shell tokenizer also catches what the gate's regex does not (`\gh`, `gh.exe`, quote-split names, a path-qualified `gh`).
-  `guard_rules_sync` in `lib/common.sh` copies it to `~/.cc-safety-net/rules/` on each bootstrap; it is a copy, never a link, because cc-safety-net ignores a symlinked rule file without a word.
+  Its shell tokenizer also catches what the gate's regex does not (`gh.exe`, quote-split names); the gate alone covers the REST and GraphQL merge routes and `-R` before `pr`.
+  `guard_rules_sync` in `lib/common.sh` copies it to `~/.cc-safety-net/rules/` on each bootstrap and `--fix-links` run; it is a copy, never a link, because cc-safety-net ignores a symlinked rule file without a word.
+  It turns a linked rule file back into a real one, and `--status` reports a rulebook copy that differs from the repo's.
   `gh-gate/rulebook.json` is refreshed on every run; an existing `rule.json` is the user's and is kept, so it must list `gh-gate` (the status probe reports it when it does not).
   Gaps, by design of its exact-token rules: `gh -R o/r pr merge` is missed (an unknown option does not consume its value, so the rule fails open), and REST `gh api .../pulls/N/merge`, GraphQL merge mutations and `git push` to a protected branch cannot be expressed.
   Those stay with the merge gate, and an invalid `rule.json` silently turns the rules off, which only the status probe notices.

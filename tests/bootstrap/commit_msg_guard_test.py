@@ -1,13 +1,13 @@
 """The agent-signature guard: git/guard/reject-agent-trailer.sh behind the template commit-msg stub and
 git/gh-guard.sh (PR, issue, release and API text).
 
-Each message goes to the guard on stdin; three real commits prove the stub wires it into git, and one
-bootstrap.sh run proves a clean install does. A throwaway HOME keeps the real ~/.config/git out of it.
+Each message goes to the guard on stdin; three real commits prove the stub wires it into git, and
+main_guard_test.py's bootstrap.sh run proves a clean install does. A throwaway HOME keeps the real
+~/.config/git out of it.
 """
 
 import os
 import subprocess
-import sys
 from collections.abc import Callable
 from pathlib import Path
 
@@ -125,6 +125,26 @@ GH_BLOCKED = [
     case("api graphql escaped newline", "api", "graphql", "-f", 'query=mutation { addComment(input: {subjectId: "X", '
          'body: "Done.\\n\\nCo-authored with Claude"}) { clientMutationId } }'),
     case("api --input -", "api", "-X", "PUT", "repos/o/r/contents/f", "--input", "-", stdin=API_JSON),
+    case("pr merge --body-file", "pr", "merge", "5", "--squash", "--body-file", f"{TMP}/body.md"),
+    case("pr merge --subject=", "pr", "merge", "5", "--squash", f"--subject={SIG}"),
+    case("pr close --comment", "pr", "close", "5", "--comment", SIG),
+    case("issue close -c", "issue", "close", "5", "-c", SIG),
+    # On pr review, --comment/-c is the event and takes no value, so -b still carries the body.
+    case("pr review --comment -b", "pr", "review", "5", "--comment", "-b", SIG),
+    case("pr review -c -b", "pr", "review", "5", "-c", "-b", SIG),
+    case("pr merge -t<text>", "pr", "merge", "5", "--squash", f"-t{SIG}"),
+    case("api -X GET inside a field", "api", "-X", "POST", "repos/o/r/issues/1/comments",
+         "-f", f"body=see -X GET . {SIG}"),
+    case("api a later -X POST wins", "api", "-X", "GET", "-X", "POST", "repos/o/r/issues/1/comments",
+         "-f", f"body={SIG}"),
+    case("release create --notes=", "release", "create", "v1", f"--notes={SIG}"),
+    case("release edit --notes-file=", "release", "edit", "v1", f"--notes-file={TMP}/body.md"),
+    case("pr create -b<text>", "pr", "create", f"-b{SIG}"),
+    case("release create -n<text>", "release", "create", "v1", f"-n{SIG}"),
+    case("api --field", "api", "x", "--field", f"body={SIG}"),
+    case("api --field=@file", "api", "x", f"--field=body=@{TMP}/body.md"),
+    case("api --raw-field", "api", "x", "--raw-field", f"body={SIG}"),
+    case("api -Fkey=@file", "api", "x", f"-Fbody=@{TMP}/body.md"),
 ]
 GH_PASSES = [
     case("clean pr body", "pr", "create", "--title", "t", "--body", "## Summary\n\nDocuments the claude config."),
@@ -140,6 +160,7 @@ GH_PASSES = [
          "message=feat: x\n\nCo-Authored-By: Jane Doe <jane@example.com>"),
     case("graphql query", "api", "graphql", "-f", "query=query { viewer { login } }"),
     case("bare api GET", "api", "user"),
+    case("api GET search naming a signature", "api", "-X", "GET", "search/issues", "-f", 'q="Generated with Claude Code"'),
     case("clean api --input -", "api", "-X", "POST", "repos/o/r/issues", "--input", "-", stdin='{"body":"clean"}'),
     case("literal @ in api -f", "api", "repos/o/r/issues/5/comments", "-f", "body=@dependabot rebase"),
 ]
@@ -212,20 +233,6 @@ def gh(home: Path, tmp_path: Path) -> GH:
                               env=env, input=stdin, stdin=subprocess.DEVNULL if stdin is None else None,
                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=30)
     return run
-
-
-# First in the file: xdist hands out tests in this order, so -n auto starts the slow one at once.
-@pytest.mark.skipif(sys.platform != "darwin", reason="bootstrap.sh is macOS only")
-def test_after_a_clean_install_a_new_repo_blocks_an_agent_trailer(sandbox) -> None:
-    sandbox.stub("gh", "exit 0")
-    home = sandbox.home("fresh")
-    # The guard link is not sync work; --no-sync keeps the run short.
-    install = sandbox.result(home, "--no-sync")
-    assert install.returncode == 0, install.stdout
-    assert os.access(home / ".config/git/reject-agent-trailer", os.X_OK)
-    repo = init_repo(home, home / ".config/git/template", sandbox.root / "fresh-repo")
-    result = commit(home, repo, "feat: base\n\nCo-Authored-By: Codebuff <noreply@codebuff.com>")
-    assert result.returncode != 0 and "BLOCKED [commit-msg]" in result.stdout, result.stdout
 
 
 def test_the_guard_and_the_template_stub_have_an_executable_git_mode() -> None:

@@ -28,22 +28,23 @@ set -u
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(dirname "$here")
 suites=(bootstrap iterm2 warp wezterm wsl skills)
-strict=0 changed=""
+strict=0 changed="" picked=0
 usage() { echo "usage: tests/run.sh [--strict] [--changed[=REF] | --bootstrap | --iterm2 | --warp | --wezterm | --wsl | --skills]" >&2; exit 2; }
 for arg in "$@"; do
   case $arg in
     --strict) strict=1 ;;
     --changed) changed=origin/main ;;
     --changed=*) changed=${arg#--changed=}; [[ -n $changed ]] || usage ;;
-    --bootstrap) suites=(bootstrap) ;;
-    --iterm2) suites=(iterm2) ;;
-    --warp) suites=(warp) ;;
-    --wezterm) suites=(wezterm) ;;
-    --wsl) suites=(wsl) ;;
-    --skills) suites=(skills) ;;
+    --bootstrap) suites=(bootstrap) picked=1 ;;
+    --iterm2) suites=(iterm2) picked=1 ;;
+    --warp) suites=(warp) picked=1 ;;
+    --wezterm) suites=(wezterm) picked=1 ;;
+    --wsl) suites=(wsl) picked=1 ;;
+    --skills) suites=(skills) picked=1 ;;
     *) usage ;;
   esac
 done
+[[ -n $changed && $picked == 1 ]] && usage
 # Without --changed: every suite, pytest over all of pyproject's testpaths, every *_test.sh and every tier.
 pytest_paths=() shell=("$here"/*_test.sh) not_e2e=()
 if [[ -n $changed ]]; then
@@ -101,8 +102,13 @@ run_bootstrap() {
   # --changed runs only the unmarked ones, and only when the bootstrap group covers the change.
   if ((${#shell[@]})); then
     shell_out=$(mktemp -d)
-    trap 'rm -rf "$shell_out"' EXIT
+    # A script starts & jobs with SIGINT ignored, so Ctrl-C alone would leave them running. set -m
+    # gives each job its own process group, so the kill also stops the command a suite is in.
+    stop_shell() { local p; for p in $(jobs -p); do kill -- -"$p" 2>/dev/null; done; rm -rf "$shell_out"; }
+    trap stop_shell EXIT
+    set -m
     for f in "${shell[@]}"; do "$f" >"$shell_out/${f##*/}" 2>&1 & done
+    set +m
   fi
   echo "== dt lint"
   # DT_REPO unset: lint this repo, not a fixture.
