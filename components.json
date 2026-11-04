@@ -373,6 +373,16 @@
       "risk": "ask"
     },
     {
+      "id": "codex-hooks",
+      "title": "Codex live command guards",
+      "platforms": ["linux"],
+      "owns": [],
+      "installed": ["codex", "--version"],
+      "check": ["python3", "harness/codex_probe.py"],
+      "activate": {"kind": "none", "safe": true, "hint": "run python3 ~/dotfiles/harness/codex_probe.py --repair to reconcile and verify the managed hooks"},
+      "risk": "safe"
+    },
+    {
       "id": "wsl-harness",
       "title": "WSL agent harness gates and defaults",
       "platforms": ["linux"],

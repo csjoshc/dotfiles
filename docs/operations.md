@@ -44,6 +44,9 @@ Windows and WSL each use a ledger under their own home.
 A missing ledger shows the components as `unknown`.
 The native Windows planner checks host and WSL setup and can apply WezTerm configuration.
 Use WSL `dt` for Linux runtime and agent configuration.
+The `codex-hooks` check starts an offline Codex session with the active profile and checks an allowed shell command and separate merge-gate and cc-safety-net denials in a disposable Git repository.
+If it reports drift, an agent can run `python3 ~/dotfiles/harness/codex_probe.py --repair` to reconcile and trust only the verified repository-managed hooks, then repeat the live probe.
+The check covers the Codex CLI shell tool, not other harnesses or Codex Desktop tool paths.
 Run apply operations from the primary checkout.
 A moved or recloned checkout needs `dt up --adopt-repo` once.
 `./bootstrap.sh --git-hooks` and `./bootstrap-wsl.sh --git-hooks` opt into a read-only `post-merge` and `post-rewrite` report.
