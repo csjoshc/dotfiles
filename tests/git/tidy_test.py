@@ -54,6 +54,8 @@ def test_a_merged_worktree_goes_with_its_branch(branch, evidence):
     pytest.param(pushed("a"), {}, "a not merged into origin/main", id="pushed, not merged"),
     pytest.param(pushed("a"), {"cwds": ("/r/wt-a/sub",)}, "you are in it (this shell or a parent process)",
                  id="a caller is in it"),
+    pytest.param(pushed("a", ancestor=True), {"others": (tidy.Process(7, 1, "claude", "/r/wt-a/sub"),)},
+                 "in use by claude (pid 7)", id="another process is in it"),
     pytest.param(pushed("a", ancestor=True, worktree="/h/.treehouse/1/repo"), {},
                  "treehouse worktree, use treehouse prune", id="treehouse slot"),
     pytest.param(pushed("a", ancestor=True), {"dirty": frozenset({"/r/wt-a"})}, "uncommitted work", id="dirty"),
@@ -92,11 +94,13 @@ def test_a_fresh_commit_whose_remote_branch_is_gone_goes():
 
 
 def test_a_cwd_beside_the_worktree_is_not_in_it():
-    assert lines(facts(pushed("a", ancestor=True), cwds=("/r/wt-ab", "/r"))) == [tidy.Drop("/r/wt-a", "a", "h-a")]
+    f = facts(pushed("a", ancestor=True), cwds=("/r/wt-ab", "/r"), others=(tidy.Process(7, 1, "claude", "/r/wt-ab"),))
+    assert lines(f) == [tidy.Drop("/r/wt-a", "a", "h-a")]
 
 
 def test_the_first_reason_wins():
-    f = facts(pushed("a", ancestor=True, committed=NOW), cwds=("/r/wt-a",), dirty=frozenset({"/r/wt-a"}))
+    f = facts(pushed("a", ancestor=True, committed=NOW), cwds=("/r/wt-a",), dirty=frozenset({"/r/wt-a"}),
+              others=(tidy.Process(7, 1, "claude", "/r/wt-a"),))
     assert lines(f) == ["keep /r/wt-a: you are in it (this shell or a parent process)"]
 
 
@@ -117,6 +121,16 @@ def test_only_branches_the_merge_check_decides_need_cherry_or_gh():
 
 def test_ancestors_stop_before_init():
     assert tidy.ancestors(40, {40: 30, 30: 20, 20: 1}.get) == [40, 30, 20]
+
+
+def test_tidy_and_its_parents_are_the_caller_and_every_other_process_is_another():
+    procs = {p.pid: p for p in (
+        tidy.Process(1, 0, "launchd", "/"), tidy.Process(20, 1, "claude", "/r/wt-a"),
+        tidy.Process(30, 20, "zsh", "/r/wt-a/sub"), tidy.Process(41, 30, "python3", PRIMARY),
+        tidy.Process(50, 1, "claude", "/r/wt-b"), tidy.Process(9, 1, "sshd", ""))}
+    assert tidy.split_cwds(procs, 41, PRIMARY) == ((PRIMARY, PRIMARY, "/r/wt-a/sub", "/r/wt-a"),
+                                                   (procs[1], procs[9], procs[50]))
+    assert tidy.split_cwds({}, 41, PRIMARY) == ((PRIMARY,), ())  # no process table: the cwd still counts
 
 
 # Parsers, on git's real output formats.
@@ -143,8 +157,13 @@ def test_parse_cherry(out, in_base):
     assert tidy.parse_cherry(out) is in_base
 
 
-def test_parse_lsof_cwds_keeps_only_names():
-    assert tidy.parse_lsof_cwds("p1\nfcwd\nn/r/wt-a\np2\nfcwd\nn/\n") == ["/r/wt-a", "/"]
+def test_parse_lsof_reads_each_process():
+    out = "p1\nR0\nclaunchd\nfcwd\nn/\np58402\nR58401\ncclaude\nfcwd\nn/r/wt-a\n"
+    assert tidy.parse_lsof(out) == [tidy.Process(1, 0, "launchd", "/"), tidy.Process(58402, 58401, "claude", "/r/wt-a")]
+
+
+def test_parse_proc_stat_takes_the_command_between_the_outer_parentheses():
+    assert tidy.parse_proc_stat("7 (a b) c) S 3 7 7 0\n", "/r/wt-a") == tidy.Process(7, 3, "a b) c", "/r/wt-a")
 
 
 # The filesystem, act() and main(), with git stubbed.

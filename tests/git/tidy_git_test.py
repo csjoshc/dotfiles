@@ -32,6 +32,7 @@ WORLD = {
     # Fresh, but its remote branch is gone; .agent-local holds only logs and the notes link.
     "scratch": ("merge", 1, True, True, True),
     "mine": ("merge", 1, True, False, True),  # the caller's shell is in it
+    "busy": ("merge", 1, True, False, True),  # another session's process is in it
     "stale": ("merge", 1, True, False, False),
     "squashed": ("squash", 1, True, False, False),  # main has an equivalent patch
     "multi": ("squash", 2, False, False, False),  # two commits squashed: only the merged PR shows it
@@ -185,6 +186,16 @@ def world(built, tools, tmp_path) -> World:
     return copy
 
 
+@pytest.fixture
+def other_session(world):
+    """A process in wt-busy that is no parent of tidy, as another session's harness is between its
+    commands, when no shell of it runs there."""
+    p = subprocess.Popen(["sleep", "60"], cwd=world.wt("busy"))
+    yield p
+    p.kill()
+    p.wait()
+
+
 def git_tidy(world: World, *args: str) -> tuple[int, str, list[str]]:
     """`git -C <primary> tidy` from a shell in wt-mine, the way a session runs it after a merge. The
     shell stays git's parent (no exec of the last command), as an interactive one does."""
@@ -199,12 +210,13 @@ def snapshot(world: World) -> tuple[list[str], str, str]:
     return sorted(p.name for p in world.root.glob("wt-*")), refs, (world.primary / ".git/HEAD").read_text()
 
 
-def test_git_tidy_from_a_worktree_after_a_merge(world):
+def test_git_tidy_from_a_worktree_after_a_merge(world, other_session):
     w = world.root
     removed = [f"removed worktree {w}/wt-scratch", *(f"removed branch {n}" for n in ("scratch", "stale", "squashed",
                                                                                       "multi"))]
     kept = [
         f"keep {w}/wt-mine: you are in it (this shell or a parent process)",
+        f"keep {w}/wt-busy: in use by sleep (pid {other_session.pid})",
         f"keep {w}/wt-dirty: uncommitted work",
         f"keep {w}/wt-recent: committed in the last 10 min",
         f"keep {w}/wt-handoff: .agent-local has handoff/; move them to {w}/repo/.agent-local or delete them",
@@ -220,9 +232,9 @@ def test_git_tidy_from_a_worktree_after_a_merge(world):
     assert snapshot(world) == before
     assert git_tidy(world) == (0, "", sorted(kept + removed))
     worktrees, refs, head = snapshot(world)
-    assert worktrees == [f"wt-{n}" for n in ("dirty", "handoff", "mine", "recent")]
+    assert worktrees == [f"wt-{n}" for n in ("busy", "dirty", "handoff", "mine", "recent")]
     assert sorted(line.split()[0] for line in refs.splitlines()) == [f"refs/heads/{n}" for n in (
-        "base", "cut", "dirty", "fresh", "handoff", "main", "mine", "onward", "open", "recent")] + ["refs/stash"]
+        "base", "busy", "cut", "dirty", "fresh", "handoff", "main", "mine", "onward", "open", "recent")] + ["refs/stash"]
     assert head == "ref: refs/heads/main\n"
     assert (w / "vault/n.md").read_text() == "note\n"
 
