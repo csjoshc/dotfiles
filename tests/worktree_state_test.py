@@ -177,6 +177,24 @@ def test_tidy_keeps_a_merged_worktree_with_durable_state_and_removes_scratch(wor
     assert world.vault_files() == len(VAULT_FILES), world.state(scratch)
 
 
+@pytest.mark.parametrize("where", ["primary/.worktrees/nested", "primary/.claude/worktrees/claude", "sibling"])
+def test_notes_resolve_through_the_primary_from_a_worktree_without_a_link(world: World, where: str) -> None:
+    wt = world.worktree(world.root / where)
+    world.show("check from:", wt)
+    assert kind(wt / ".agent-local/notes") == "absent", world.state(wt)
+    result = world.run("bash", REPO / "agents/notes-store-check.sh", cwd=wt, check=False)
+    assert (result.returncode, result.stdout) == (0, f"{world.vault}\n"), f"{world.state(wt)}\n{result.stderr}"
+
+
+@pytest.mark.skipif(not TREEHOUSE, reason="treehouse is not on PATH")
+def test_notes_treehouse_slot_with_a_seeded_file_resolves_to_the_primary_vault(world: World) -> None:
+    slot = world.lease()
+    world.show("check from:", slot)
+    assert kind(slot / ".agent-local/notes") == "file", world.state(slot)
+    result = world.run("bash", REPO / "agents/notes-store-check.sh", slot, check=False)
+    assert (result.returncode, result.stdout) == (0, f"{world.vault}\n"), f"{world.state(slot)}\n{result.stderr}"
+
+
 @pytest.mark.skipif(not TREEHOUSE, reason="treehouse is not on PATH")
 def test_treehouse_seeds_notes_as_a_file_and_return_keeps_unseeded_files(world: World) -> None:
     slot = world.lease()
