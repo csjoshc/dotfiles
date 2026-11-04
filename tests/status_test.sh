@@ -22,7 +22,8 @@ new_home() {
     . "$REPO/lib/links.sh"
     for ((i=0; i<${#BASE_LINKS[@]}; i+=2)); do
       link_to "$(abs_src "${BASE_LINKS[i]}")" "${BASE_LINKS[i+1]}" backup
-    done' >/dev/null
+    done
+    guard_rules_sync' >/dev/null
   echo "$h"
 }
 cp "$copy/agents/AGENTS.md" "$tmp/AGENTS.orig"
