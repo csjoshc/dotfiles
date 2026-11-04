@@ -96,7 +96,7 @@ class ClaudeInputFixture(unittest.TestCase):
                         XDG_CONFIG_HOME=str(home / '.config'), XDG_DATA_HOME=str(home / '.local/share'),
                         XDG_STATE_HOME=str(home / '.local/state'), XDG_CACHE_HOME=str(home / '.cache'),
                         ANTHROPIC_BASE_URL=f'http://127.0.0.1:{provider.server_port}',
-                        # Split so tests/secrets_test.sh does not flag this fake offline key.
+                        # Split so tests/bootstrap/secrets_test.py does not flag this fake offline key.
                         ANTHROPIC_API_KEY='sk-' + 'ant-offline-fixture-not-a-real-key',
                         CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC='1',
                         GIT_CONFIG_GLOBAL='/dev/null', GIT_CONFIG_NOSYSTEM='1')
