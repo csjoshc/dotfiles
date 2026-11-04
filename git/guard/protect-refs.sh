@@ -2,23 +2,90 @@
 # reference-transaction guard: a protected local branch may only move to a commit its remote
 # already has, so unreviewed local work (merge, commit, reset, update-ref) cannot land on it.
 # A pull after a reviewed merge passes; no remote-tracking ref (new or remote-less repo) passes.
+# A branch another worktree has checked out (or is rebasing) moves only from that worktree;
+# git checks that for checkout and `branch -f`, but not for update-ref, reset or scripts.
 [ "$1" = prepared ] || { cat >/dev/null; exit 0; }
 zero=0000000000000000000000000000000000000000
+tab=$(printf '\t')
+input=$(cat)
 status=0
+
+# "<branch><TAB><worktree>" for each branch a worktree other than this one holds, the way git's
+# own checks read them: HEAD, or the branch a stopped rebase will write back.
+held_elsewhere() {
+  for dir in "$common" "$common"/worktrees/*; do
+    [ -f "$dir/HEAD" ] && [ "$dir" != "$here" ] || continue
+    if [ "$dir" = "$common" ]; then
+      [ "$bare" = false ] || continue
+      wt=${common%/.git}
+    else
+      wt=$(cat "$dir/gitdir" 2>/dev/null) || continue
+      wt=${wt%/.git}
+    fi
+    for f in "$dir/HEAD" "$dir/rebase-merge/head-name" "$dir/rebase-apply/head-name"; do
+      [ -f "$f" ] || continue
+      ref=$(sed 's/^ref: //' "$f")
+      case "$ref" in refs/heads/*) printf '%s\t%s\n' "${ref#refs/heads/}" "$wt" ;; esac
+    done
+  done
+}
+
+# A linked worktree's branch update looks at the primary checkout, where no one should work, so
+# changes there are likely another session's stray writes. It warns and never blocks.
+check_primary() {
+  [ "$here" != "$common" ] && [ "$bare" = false ] || return 0
+  primary=${common%/.git}
+  head=$(cat "$common/HEAD")
+  case "$head" in "ref: refs/heads/"*) on=${head#ref: refs/heads/} ;; *) on="a detached HEAD" ;; esac
+  for want in main master; do
+    git rev-parse -q --verify "refs/heads/$want" >/dev/null || continue
+    case "$on" in main|master) ;; *) echo "WARNING [primary-check]: $primary is on $on, not $want; tell the user." >&2 ;; esac
+    break
+  done
+  # Hook-time GIT_DIR and GIT_INDEX_FILE point at this worktree; no locks, so a user working in
+  # the primary never hits index.lock.
+  changes=$(unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX GIT_COMMON_DIR
+            GIT_OPTIONAL_LOCKS=0 git -C "$primary" status --porcelain 2>/dev/null) || return 0
+  [ -n "$changes" ] || return 0
+  echo "WARNING [primary-check]: $primary has uncommitted changes ($(printf '%s\n' "$changes" | wc -l | tr -d ' ')), maybe another session's stray writes; tell the user, don't clean them up:" >&2
+  printf '%s\n' "$changes" | head -5 | sed 's/^/  /' >&2
+}
+
+held=
+case "$input" in
+  *" refs/heads/"*)
+    if ! common=$(git rev-parse --path-format=absolute --git-common-dir) ||
+       ! here=$(git rev-parse --absolute-git-dir); then
+      echo "BLOCKED [ref-guard]: could not find this repository's git directories." >&2
+      exit 1
+    fi
+    [ "$(git config --bool core.bare)" = true ] && bare=true || bare=false
+    held=$(held_elsewhere)
+    ;;
+esac
+
 while read -r old new ref; do
-  case "$ref" in
-    refs/heads/main|refs/heads/master|refs/heads/dev) ;;
-    *) continue ;;
-  esac
+  case "$ref" in refs/heads/*) ;; *) continue ;; esac
   b=${ref#refs/heads/}
   if [ "$new" = "$zero" ]; then
     # pack-refs --prune (gc, maintenance) removes the loose file of a ref that packed-refs
     # already holds. Git reports that as a delete but never locks packed-refs for it; a real
     # delete always does, so the lock tells them apart.
-    common=$(git rev-parse --git-common-dir)
     if [ ! -e "$common/packed-refs.lock" ] && grep -qx "$old $ref" "$common/packed-refs" 2>/dev/null; then
       continue
     fi
+  fi
+  holder=$(printf '%s\n' "$held" | while IFS="$tab" read -r hb hw; do
+    [ "$hb" = "$b" ] && { printf '%s' "$hw"; break; }
+  done)
+  # pack-refs writes every ref into packed-refs at the value it already has; that moves nothing.
+  if [ -n "$holder" ] && [ "$new" != "$(git rev-parse -q --verify "$ref")" ]; then
+    echo "BLOCKED [ref-guard]: $b is checked out in $holder; change it from that worktree." >&2
+    status=1
+    continue
+  fi
+  case "$b" in main|master|dev) ;; *) continue ;; esac
+  if [ "$new" = "$zero" ]; then
     echo "BLOCKED [ref-guard]: cannot delete $b locally." >&2; status=1; continue
   fi
   remotes=$(git for-each-ref --format='%(objectname)' "refs/remotes/*/$b")
@@ -30,5 +97,8 @@ while read -r old new ref; do
   [ "$ok" = true ] && continue
   echo "BLOCKED [ref-guard]: $b may only move to a commit its remote already has. Open a PR and pull after it merges. If a merge was left half done, run: git merge --abort" >&2
   status=1
-done
+done <<EOF
+$input
+EOF
+[ "$status" = 0 ] && [ -n "${common:-}" ] && check_primary
 exit "$status"
