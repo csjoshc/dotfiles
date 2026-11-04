@@ -9,11 +9,11 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-PRIMARY = Path.home() / 'dotfiles'
+PRIMARY = ROOT
 
 
 class ClaudeGuardLive(unittest.TestCase):
-    def test_dt_repairs_and_proves_default_and_pack_profiles(self):
+    def test_status_repairs_registrations_and_cli_is_verified_in_isolation(self):
         with tempfile.TemporaryDirectory(prefix='dt-claude-live-') as scratch:
             home = Path(scratch)
             (home / 'dotfiles').symlink_to(PRIMARY.resolve())
@@ -42,9 +42,24 @@ class ClaudeGuardLive(unittest.TestCase):
             self.assertEqual(repair.returncode, 0, repair.stdout + repair.stderr)
             self.assertTrue((home / '.claude/settings.json').is_file())
             self.assertTrue((home / '.claude-work/settings.json').is_file())
+            marker = home / 'callback-fired'
+            for config in (home / '.claude', home / '.claude-work'):
+                settings = config / 'settings.json'
+                data = json.loads(settings.read_text())
+                data['hooks']['SessionStart'] = [{'hooks': [{'type': 'command',
+                    'command': 'touch ' + str(marker)}]}]
+                settings.write_text(json.dumps(data))
+            snapshots = {p: p.read_bytes() for p in home.rglob('*') if p.is_file() and not p.is_symlink()}
+            isolated = subprocess.run(['python3', '-B', str(ROOT / 'harness/claude_probe.py'), '--isolated'],
+                                      cwd=ROOT, env=env, text=True, capture_output=True, timeout=60)
+            self.assertEqual(isolated.returncode, 0, isolated.stdout + isolated.stderr)
+            self.assertIn('effective execution unverified', isolated.stdout)
             after = subprocess.run(command, cwd=ROOT, env=env, text=True, capture_output=True, timeout=40)
             self.assertEqual(after.returncode, 0, after.stdout + after.stderr)
             self.assertIn('check passed', after.stdout)
+            self.assertFalse(marker.exists())
+            for path, before_bytes in snapshots.items():
+                self.assertEqual(path.read_bytes(), before_bytes)
 
 
 if __name__ == '__main__':

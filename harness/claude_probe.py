@@ -1,19 +1,16 @@
 #!/usr/bin/env python3
-"""Verify Claude's managed command guards through the installed CLI and active profiles."""
+"""Check claude registrations or exercise its CLI in a disposable managed-only profile."""
 from __future__ import annotations
 
-import argparse
 import http.server
 import json
-import os
-import shutil
 import subprocess
 import tempfile
 import threading
 from pathlib import Path
 from typing import Any
 
-from guard_probe_common import make_repo, profiles, reconcile
+from guard_probe_common import isolated_env, make_repo, probe_main
 
 
 def assess(results: dict[str, dict[str, Any]]) -> list[str]:
@@ -30,7 +27,7 @@ def assess(results: dict[str, dict[str, Any]]) -> list[str]:
     return failures
 
 
-def run_probe(config: Path) -> None:
+def run_probe() -> None:
     results: dict[str, dict[str, Any]] = {}
     calls = 0
     commands: list[str] = []
@@ -85,17 +82,21 @@ def run_probe(config: Path) -> None:
     thread.start()
     try:
         with tempfile.TemporaryDirectory(prefix="dt-claude-probe-") as tmp:
-            commands.extend(make_repo(Path(tmp)))
+            root = Path(tmp)
+            repo = root / "repo"
+            repo.mkdir()
+            commands.extend(make_repo(repo))
+            env = isolated_env(root, "claude")
             endpoint = f"http://127.0.0.1:{server.server_port}"
             isolated = {"ANTHROPIC_BASE_URL": endpoint, "ANTHROPIC_API_KEY": "sk-" + "ant-offline-fixture-not-a-real-key",
                         "ANTHROPIC_AUTH_TOKEN": "", "CLAUDE_CODE_USE_BEDROCK": "0",
                         "CLAUDE_CODE_USE_VERTEX": "0", "CLAUDE_CODE_USE_FOUNDRY": "0",
                         "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"}
-            env = {**os.environ, **isolated, "CLAUDE_CONFIG_DIR": str(config), "PWD": tmp}
+            env.update(isolated, PWD=str(repo))
             cmd = ["claude", "-p", "--no-session-persistence", "--strict-mcp-config", "--setting-sources", "user",
                    "--settings", json.dumps({"env": isolated}), "--tools", "Bash", "--allowedTools", "Bash",
                    "--model", "claude-sonnet-4-6", "--output-format", "stream-json", "--verbose", "offline probe"]
-            run = subprocess.run(cmd, env=env, cwd=tmp, stdin=subprocess.DEVNULL, capture_output=True, text=True,
+            run = subprocess.run(cmd, env=env, cwd=repo, stdin=subprocess.DEVNULL, capture_output=True, text=True,
                                  timeout=25)
             if run.returncode:
                 raise RuntimeError(f"Claude probe exited {run.returncode}")
@@ -109,24 +110,7 @@ def run_probe(config: Path) -> None:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--repair", action="store_true", help="reconcile managed Claude hooks before checking")
-    args = parser.parse_args()
-    if not shutil.which("claude"):
-        print("skip: Claude is not on PATH")
-        return 0
-    try:
-        profile = reconcile("claude", args.repair)
-        for root in profiles("claude", profile):
-            try:
-                run_probe(root)
-            except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
-                raise RuntimeError(f"{root}: {exc}") from exc
-    except (OSError, ValueError, KeyError, RuntimeError, subprocess.SubprocessError) as exc:
-        print(f"DRIFT Claude live hook probe: {exc}")
-        return 1
-    print("ok Claude live hook probe: shell control, merge gate and cc-safety-net in all declared profiles")
-    return 0
+    return probe_main("claude", run_probe)
 
 
 if __name__ == "__main__":

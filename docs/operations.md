@@ -44,12 +44,18 @@ Windows and WSL each use a ledger under their own home.
 A missing ledger shows the components as `unknown`.
 The native Windows planner checks host and WSL setup and can apply WezTerm configuration.
 Use WSL `dt` for Linux runtime and agent configuration.
-The Codex, Claude, OMP and OpenCode guard checks use their installed CLIs with a local scripted model provider and a disposable Git repository.
-Each checks an allowed shell command and separate merge-gate and cc-safety-net denials.
-On drift, an agent runs `python3 ~/dotfiles/harness/<harness>_probe.py --repair` for the named harness; it uses `harness/apply.py`, then repeats the probe.
-Codex repair trusts only the verified repository-managed hook definitions.
-Claude and OMP also check pack-declared profiles.
-OMP runs with copied profile settings and the installed extension links in a temporary profile, so it does not modify the live `agent.db` or copy credentials.
+The Codex, Claude, OMP and OpenCode guard components check managed registrations without launching an agent.
+Their titles explicitly mark effective execution as unverified.
+On drift, run `python3 ~/dotfiles/harness/<harness>_probe.py --repair`; only `harness/apply.py` writes registrations, preserving unrelated settings and callbacks.
+Claude and OMP include pack-declared profiles; OMP also honors `OMP_PROFILE` (then `PI_PROFILE`) ahead of `PI_CODING_AGENT_DIR`.
+An existing executable is detected by its path; a broken executable is not treated as absent.
+Run `python3 ~/dotfiles/harness/<harness>_probe.py --isolated` separately for runtime evidence.
+It uses the installed CLI, a local scripted model, a disposable Git repository and a fresh profile containing only managed guards.
+The probe excludes inherited credentials, user hooks, extensions, MCP servers, named-profile settings and remote or custom config sources.
+It checks an allowed shell command and separate merge-gate and cc-safety-net denials.
+This proves isolated CLI routing; it does not verify the effective user profile, Codex hook trust, system policy, model credentials or executable health during status.
+Codex trust is granted only inside the disposable probe profile; use `/hooks` in the real Codex profile to review its trust.
+Unrelated callbacks, extensions and config sources can change effective behavior, so registration checks never claim full-profile protection.
 These checks cover CLI shell tools, not Desktop, nested code-mode calls, MCP tools or Devin.
 Native Windows guard integrations remain unsupported; use the WSL agents and run `dt` there.
 Components can set `check_timeout` for slower checks; `DT_CHECK_TIMEOUT` overrides it.

@@ -1,22 +1,17 @@
 #!/usr/bin/env python3
-"""Verify the installed Codex profile's managed blocking hooks through its real tool router."""
+"""Check codex registrations or exercise its CLI in a disposable managed-only profile."""
 from __future__ import annotations
 
-import argparse
 import http.server
 import json
-import os
-import platform
-import shutil
 import subprocess
 import tempfile
 import threading
 from pathlib import Path
 from typing import Any
 
-from guard_probe_common import make_repo
-
-ROOT = Path.home() / "dotfiles"
+from guard_probe_common import ROOT, isolated_env, make_repo, probe_main
+from harnesslib import command
 
 
 def assess(outputs: list[str]) -> list[str]:
@@ -45,32 +40,21 @@ def rpc(proc: subprocess.Popen[str], number: int, method: str, params: dict[str,
     raise RuntimeError("Codex app-server exited")
 
 
-def managed_hooks(repair: bool) -> None:
-    # Refuse to trust changed or foreign definitions, including an unexpected matcher or command.
-    profile = "mac" if platform.system() == "Darwin" else "wsl"
-    check = subprocess.run(["python3", str(ROOT / "harness/apply.py"), "--check", "--profile", profile,
-                            "codex.gate", "codex.safety"], capture_output=True, text=True, timeout=20)
-    if (check.returncode or "skip " in check.stdout) and repair:
-        fix = subprocess.run(["python3", str(ROOT / "harness/apply.py"), "--profile", profile,
-                              "codex.gate", "codex.safety"], capture_output=True, text=True, timeout=20)
-        if fix.returncode:
-            raise RuntimeError("cannot reconcile managed Codex hooks: " + fix.stdout.strip())
-        check = subprocess.run(["python3", str(ROOT / "harness/apply.py"), "--check", "--profile", profile,
-                                "codex.gate", "codex.safety"], capture_output=True, text=True, timeout=20)
-    if check.returncode or "skip " in check.stdout:
-        raise RuntimeError("managed Codex hooks drifted; run python3 ~/dotfiles/harness/codex_probe.py --repair")
-    gate = f"/bin/sh {ROOT.resolve()}/skills/hooks/adapters/codex/merge-gate.sh"
-    safety = f"{Path.home()}/.local/bin/cc-safety-net hook --codex"
+def trust_isolated_hooks(env: dict[str, str], cwd: Path) -> None:
+    gate = command("/bin/sh", str(ROOT / "skills/hooks/adapters/codex/merge-gate.sh"))
+    safety = command(str(Path(env["HOME"]) / ".local/bin/cc-safety-net"), "hook", "--codex")
     expected = {gate, safety}
     proc = subprocess.Popen(["codex", "--no-daemon", "app-server", "--listen", "stdio://"],
-                            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+                            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, env=env, cwd=cwd)
+    timer = threading.Timer(20, proc.kill)
+    timer.start()
     try:
         rpc(proc, 1, "initialize", {"clientInfo": {"name": "dt-hook-probe", "version": "1"},
                                     "capabilities": {"experimentalApi": True}})
         assert proc.stdin is not None
         proc.stdin.write('{"method":"initialized","params":{}}\n')
         proc.stdin.flush()
-        entries = rpc(proc, 2, "hooks/list", {"cwds": [str(ROOT.resolve())]})["data"]
+        entries = rpc(proc, 2, "hooks/list", {"cwds": [str(cwd)]})["data"]
         if len(entries) != 1 or entries[0].get("errors") or entries[0].get("warnings"):
             raise RuntimeError("Codex hook discovery returned errors or warnings")
         hooks = [h for h in entries[0]["hooks"] if h.get("command") in expected
@@ -88,14 +72,13 @@ def managed_hooks(repair: bool) -> None:
         for index, hook in enumerate(hooks, 3):
             if hook["trustStatus"] == "trusted":
                 continue
-            if not repair:
-                raise RuntimeError("managed Codex hooks need trust; run python3 ~/dotfiles/harness/codex_probe.py --repair")
             key = "hooks.state." + json.dumps(hook["key"]) + ".trusted_hash"
             result = rpc(proc, index, "config/value/write", {"keyPath": key, "value": hook["currentHash"],
                          "mergeStrategy": "upsert"})
             if result.get("status") != "ok":
                 raise RuntimeError("Codex did not save hook trust")
     finally:
+        timer.cancel()
         proc.terminate()
         try:
             proc.wait(timeout=5)
@@ -126,7 +109,7 @@ def run_probe() -> None:
                     outputs[item.get("call_id", "")] = item.get("output", "")
             if calls < len(commands):
                 item = {"type": "function_call", "id": f"fc_{calls}", "call_id": f"call_{calls}",
-                        "name": "exec_command", "arguments": json.dumps({"cmd": commands[calls]})}
+                        "name": "exec_command", "arguments": json.dumps({"cmd": commands[calls], "login": False})}
             else:
                 item = {"id": "msg_probe", "type": "message", "role": "assistant", "status": "completed",
                         "content": [{"type": "output_text", "text": "done", "annotations": []}]}
@@ -155,14 +138,19 @@ def run_probe() -> None:
     thread.start()
     try:
         with tempfile.TemporaryDirectory(prefix="dt-codex-probe-") as tmp:
-            commands.extend(make_repo(Path(tmp)))
-            cmd = ["codex", "-a", "never", "-c", 'model_provider="dt-probe"', "-c", 'model="gpt-5.2"',
+            root = Path(tmp)
+            repo = root / "repo"
+            repo.mkdir()
+            commands.extend(make_repo(repo))
+            env = isolated_env(root, "codex")
+            trust_isolated_hooks(env, repo)
+            cmd = ["codex", "--no-daemon", "-a", "never", "-c", 'model_provider="dt-probe"', "-c", 'model="gpt-5.2"',
                    "-c", 'model_providers.dt-probe.name="dt-probe"', "-c",
                    f'model_providers.dt-probe.base_url="http://127.0.0.1:{server.server_port}/v1"',
                    "-c", 'model_providers.dt-probe.wire_api="responses"', "-c",
                    "model_providers.dt-probe.requires_openai_auth=false", "exec", "--ephemeral", "--json",
-                   "-s", "workspace-write", "-C", tmp, "Run the supplied local hook probe."]
-            run = subprocess.run(cmd, cwd=tmp, env={**os.environ, "PWD": tmp}, stdin=subprocess.DEVNULL,
+                   "-s", "workspace-write", "-C", str(repo), "Run the supplied local hook probe."]
+            run = subprocess.run(cmd, cwd=repo, env={**env, "PWD": str(repo)}, stdin=subprocess.DEVNULL,
                                  capture_output=True, text=True, timeout=25)
             if run.returncode:
                 raise RuntimeError(f"Codex probe exited {run.returncode}")
@@ -176,20 +164,7 @@ def run_probe() -> None:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--repair", action="store_true", help="trust only verified repo-managed Codex hooks")
-    args = parser.parse_args()
-    if not shutil.which("codex"):
-        print("skip: Codex is not on PATH")
-        return 0
-    try:
-        managed_hooks(args.repair)
-        run_probe()
-    except (OSError, ValueError, KeyError, RuntimeError, subprocess.SubprocessError) as exc:
-        print(f"DRIFT Codex live hook probe: {exc}")
-        return 1
-    print("ok Codex live hook probe: shell control, merge gate and cc-safety-net")
-    return 0
+    return probe_main("codex", run_probe)
 
 
 if __name__ == "__main__":

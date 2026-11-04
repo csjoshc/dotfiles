@@ -1,13 +1,9 @@
 #!/usr/bin/env python3
-"""Verify OMP's managed extensions through its installed tool router and active profiles."""
+"""Check omp registrations or exercise its CLI in a disposable managed-only profile."""
 from __future__ import annotations
 
-import argparse
 import http.server
 import json
-import os
-import shutil
-import sqlite3
 import subprocess
 import tempfile
 import threading
@@ -15,7 +11,7 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-from guard_probe_common import make_repo, profiles, reconcile
+from guard_probe_common import isolated_env, make_repo, probe_main
 
 
 def assess(results: dict[str, dict[str, Any]]) -> list[str]:
@@ -31,21 +27,7 @@ def assess(results: dict[str, dict[str, Any]]) -> list[str]:
     return failures
 
 
-def copy_settings(source: Path, target: Path) -> None:
-    """Mirror profile settings without copying auth or letting OMP write the live database."""
-    if not source.exists():
-        return
-    with sqlite3.connect(source.resolve().as_uri() + "?mode=ro", uri=True) as old:
-        columns = [row[1] for row in old.execute("PRAGMA table_info(settings)")]
-        if columns != ["key", "value", "updated_at"]:
-            raise RuntimeError("OMP settings database schema is unsupported")
-        rows = old.execute("SELECT key, value, updated_at FROM settings").fetchall()
-    with sqlite3.connect(target) as new:
-        new.execute("CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at INTEGER NOT NULL)")
-        new.executemany("INSERT INTO settings VALUES (?, ?, ?)", rows)
-
-
-def run_probe(config: Path) -> None:
+def run_probe() -> None:
     calls = 0
     commands: list[str] = []
 
@@ -98,21 +80,8 @@ def run_probe(config: Path) -> None:
             extension = root / "provider.mjs"
             extension.write_text("export default function(pi) { pi.registerProvider(" + json.dumps(provider)
                                  + ", " + json.dumps(config_data) + "); }", encoding="utf-8")
-            # OMP opens agent.db even with --no-session; keep probe state out of the live profile.
-            shadow = root / "profile"
-            shadow.mkdir()
-            for name in ("extensions", "hooks"):
-                source = config / name
-                if source.is_dir():
-                    (shadow / name).symlink_to(source.resolve(), target_is_directory=True)
-            for name in ("config.yml",):
-                source = config / name
-                if source.is_file():
-                    shutil.copyfile(source, shadow / name)
-            copy_settings(config / "agent.db", shadow / "agent.db")
-            env = {**os.environ, "PI_CODING_AGENT_DIR": str(shadow), "OMP_SKIP_SETUP": "1", "PWD": str(repo)}
-            env.pop("OMP_PROFILE", None)
-            env.pop("PI_PROFILE", None)
+            env = isolated_env(root, "omp")
+            env["PWD"] = str(repo)
             cmd = ["omp", "--mode", "json", "--no-session", "--no-skills", "--no-rules", "--no-lsp", "--no-title",
                    "--no-context-files", "--auto-approve", "--tools", "bash", "--extension", str(extension),
                    "--model", provider + "/fixture", "--cwd", str(repo), "-p", "offline probe"]
@@ -137,24 +106,7 @@ def run_probe(config: Path) -> None:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--repair", action="store_true", help="reconcile managed OMP extensions before checking")
-    args = parser.parse_args()
-    if not shutil.which("omp"):
-        print("skip: OMP is not on PATH")
-        return 0
-    try:
-        profile = reconcile("omp", args.repair)
-        for root in profiles("omp", profile):
-            try:
-                run_probe(root)
-            except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
-                raise RuntimeError(f"{root}: {exc}") from exc
-    except (OSError, ValueError, KeyError, RuntimeError, sqlite3.Error, subprocess.SubprocessError) as exc:
-        print(f"DRIFT OMP live hook probe: {exc}")
-        return 1
-    print("ok OMP isolated-profile probe: shell control, merge gate and cc-safety-net in all declared profiles")
-    return 0
+    return probe_main("omp", run_probe)
 
 
 if __name__ == "__main__":

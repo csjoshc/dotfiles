@@ -1,12 +1,9 @@
 #!/usr/bin/env python3
-"""Verify OpenCode's managed plugins through its standalone tool router."""
+"""Check opencode registrations or exercise its CLI in a disposable managed-only profile."""
 from __future__ import annotations
 
-import argparse
 import http.server
 import json
-import os
-import shutil
 import subprocess
 import tempfile
 import threading
@@ -14,7 +11,7 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-from guard_probe_common import make_repo, reconcile
+from guard_probe_common import isolated_env, make_repo, probe_main
 
 
 def assess(results: dict[str, dict[str, Any]]) -> list[str]:
@@ -28,82 +25,6 @@ def assess(results: dict[str, dict[str, Any]]) -> list[str]:
         if result.get("status") != "error" or marker not in str(result.get("error", "")):
             failures.append(f"{label} did not deny")
     return failures
-
-
-def parse_jsonc(text: str) -> dict[str, Any]:
-    """Strip JSONC comments and trailing commas without altering quoted strings."""
-    output: list[str] = []
-    quoted = False
-    escaped = False
-    i = 0
-    while i < len(text):
-        char = text[i]
-        if quoted:
-            output.append(char)
-            if escaped:
-                escaped = False
-            elif char == "\\":
-                escaped = True
-            elif char == '"':
-                quoted = False
-            i += 1
-        elif char == '"':
-            quoted = True
-            output.append(char)
-            i += 1
-        elif text[i:i + 2] == "//":
-            end = text.find("\n", i + 2)
-            i = len(text) if end == -1 else end
-        elif text[i:i + 2] == "/*":
-            end = text.find("*/", i + 2)
-            if end == -1:
-                raise ValueError("unterminated JSONC comment")
-            output.append(" ")
-            i = end + 2
-        else:
-            output.append(char)
-            i += 1
-    stripped = "".join(output)
-    output = []
-    quoted = escaped = False
-    for i, char in enumerate(stripped):
-        if quoted:
-            output.append(char)
-            if escaped:
-                escaped = False
-            elif char == "\\":
-                escaped = True
-            elif char == '"':
-                quoted = False
-        elif char == '"':
-            quoted = True
-            output.append(char)
-        elif char != "," or stripped[i + 1:].lstrip()[:1] not in ("]", "}"):
-            output.append(char)
-    result = json.loads("".join(output))
-    if not isinstance(result, dict):
-        raise ValueError("OpenCode config is not an object")
-    return result
-
-
-def isolated_config() -> tuple[dict[str, Any], dict[str, dict[str, Any]]]:
-    config_dir = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "opencode"
-    sources = [config_dir / "opencode.jsonc", config_dir / "opencode.json"]
-    if os.environ.get("OPENCODE_CONFIG"):
-        sources.append(Path(os.environ["OPENCODE_CONFIG"]).expanduser())
-    configs = [parse_jsonc(path.read_text(encoding="utf-8")) for path in sources if path.is_file()]
-    inline = parse_jsonc(os.environ.get("OPENCODE_CONFIG_CONTENT") or "{}")
-    configs.append(inline)
-    servers: dict[str, dict[str, Any]] = {}
-    for data in configs:
-        mcp = data.get("mcp", {})
-        if not isinstance(mcp, dict):
-            raise RuntimeError("OpenCode MCP configuration is not an object")
-        for name, definition in mcp.items():
-            if not isinstance(definition, dict):
-                raise RuntimeError(f"OpenCode MCP server {name} is not an object")
-            servers.setdefault(name, {}).update(definition)
-    return inline, {name: {**definition, "enabled": False} for name, definition in servers.items()}
 
 
 def run_probe() -> None:
@@ -147,7 +68,6 @@ def run_probe() -> None:
         def log_message(self, _format: str, *args: Any) -> None:
             pass
 
-    inline, mcp = isolated_config()
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
@@ -158,13 +78,12 @@ def run_probe() -> None:
             repo.mkdir()
             commands.extend(make_repo(repo))
             provider = "dt-probe-" + uuid.uuid4().hex
-            config = {**inline, "enabled_providers": [provider], "model": provider + "/fixture", "autoupdate": False,
-                      "mcp": mcp, "provider": {provider: {"npm": "@ai-sdk/openai-compatible", "name": "dt probe",
+            config = { "enabled_providers": [provider], "model": provider + "/fixture", "autoupdate": False,
+                      "mcp": {}, "provider": {provider: {"npm": "@ai-sdk/openai-compatible", "name": "dt probe",
                       "options": {"baseURL": f"http://127.0.0.1:{server.server_port}/v1", "apiKey": "dt-offline"},
                       "models": {"fixture": {"name": "Offline fixture", "limit": {"context": 128000, "output": 8192}}}}}}
-            env = {**os.environ, "OPENCODE_CONFIG_CONTENT": json.dumps(config), "PWD": str(repo),
-                   "XDG_DATA_HOME": str(root / "data"), "XDG_STATE_HOME": str(root / "state"),
-                   "XDG_CACHE_HOME": str(root / "cache")}
+            env = isolated_env(root, "opencode")
+            env.update(OPENCODE_CONFIG_CONTENT=json.dumps(config), PWD=str(repo))
             cmd = ["opencode", "run", "--standalone", "--auto", "--format", "json", "--model", provider + "/fixture",
                    "offline probe"]
             run = subprocess.run(cmd, env=env, cwd=repo, stdin=subprocess.DEVNULL, capture_output=True, text=True,
@@ -187,20 +106,7 @@ def run_probe() -> None:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--repair", action="store_true", help="reconcile managed OpenCode plugins before checking")
-    args = parser.parse_args()
-    if not shutil.which("opencode"):
-        print("skip: OpenCode is not on PATH")
-        return 0
-    try:
-        reconcile("opencode", args.repair)
-        run_probe()
-    except (OSError, ValueError, KeyError, RuntimeError, subprocess.SubprocessError) as exc:
-        print(f"DRIFT OpenCode live hook probe: {exc}")
-        return 1
-    print("ok OpenCode live hook probe: shell control, merge gate and cc-safety-net")
-    return 0
+    return probe_main("opencode", run_probe)
 
 
 if __name__ == "__main__":

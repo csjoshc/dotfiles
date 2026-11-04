@@ -6,7 +6,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from codex_probe import assess
 
 
-class CodexProbeTests(unittest.TestCase):
+class TestCodexProbe(unittest.TestCase):
     def test_requires_control_and_both_hook_denials(self):
         good = ['Process exited with code 0\nOutput:\ndt-probe-control', 'Command blocked by PreToolUse hook: BLOCKED [merge-gate]',
                 'Command blocked by PreToolUse hook: BLOCKED by CC Safety Net']

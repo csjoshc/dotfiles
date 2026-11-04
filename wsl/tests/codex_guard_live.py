@@ -8,21 +8,17 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-PRIMARY = Path.home() / 'dotfiles'
+PRIMARY = ROOT
 
 
 class CodexGuardLive(unittest.TestCase):
-    def test_dt_finds_repairs_and_proves_untrusted_guards(self):
+    def test_status_repairs_registrations_and_cli_is_verified_in_isolation(self):
         with tempfile.TemporaryDirectory(prefix='dt-codex-live-') as scratch:
             base = Path(scratch)
             store = base / 'codex'
             store.mkdir()
             (store / 'config.toml').write_text('check_for_update_on_startup = false\n')
             env = {**os.environ, 'CODEX_HOME': str(store), 'DT_STATE': str(base / 'state.json')}
-            install = subprocess.run(['python3', str(PRIMARY / 'harness/apply.py'), '--profile', 'wsl',
-                                      'codex.gate', 'codex.safety'], env=env, text=True, capture_output=True,
-                                     timeout=20)
-            self.assertEqual(install.returncode, 0, install.stdout + install.stderr)
             components = json.loads((ROOT / 'components.json').read_text())['components']
             manifest = base / 'components.json'
             manifest.write_text(json.dumps({'components': [c for c in components if c['id'] == 'codex-hooks']}))
@@ -35,9 +31,21 @@ class CodexGuardLive(unittest.TestCase):
             repair = subprocess.run(['python3', str(ROOT / 'harness/codex_probe.py'), '--repair'],
                                     cwd=ROOT, env=env, text=True, capture_output=True, timeout=40)
             self.assertEqual(repair.returncode, 0, repair.stdout + repair.stderr)
+            marker = base / 'callback-fired'
+            hook_file = store / 'hooks.json'
+            data = json.loads(hook_file.read_text())
+            data['hooks']['SessionStart'] = [{'hooks': [{'type': 'command', 'command': 'touch ' + str(marker)}]}]
+            hook_file.write_text(json.dumps(data))
+            original_config = (store / 'config.toml').read_bytes()
+            isolated = subprocess.run(['python3', '-B', str(ROOT / 'harness/codex_probe.py'), '--isolated'],
+                                      cwd=ROOT, env=env, text=True, capture_output=True, timeout=60)
+            self.assertEqual(isolated.returncode, 0, isolated.stdout + isolated.stderr)
+            self.assertIn('effective execution unverified', isolated.stdout)
             after = subprocess.run(command, cwd=ROOT, env=env, text=True, capture_output=True, timeout=40)
             self.assertEqual(after.returncode, 0, after.stdout + after.stderr)
             self.assertIn('check passed', after.stdout)
+            self.assertFalse(marker.exists())
+            self.assertEqual((store / 'config.toml').read_bytes(), original_config)
             hook_file = store / 'hooks.json'
             data = json.loads(hook_file.read_text())
             data['hooks']['PreToolUse'][0]['matcher'] = '^not-a-tool$'

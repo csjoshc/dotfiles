@@ -6,7 +6,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from claude_probe import assess
 
 
-class ClaudeProbeTests(unittest.TestCase):
+class TestClaudeProbe(unittest.TestCase):
     def test_only_hook_denials_count_as_protection(self):
         results = {
             'toolu_probe_0': {'is_error': False, 'content': 'dt-probe-control\n'},
