@@ -21,10 +21,10 @@ Bare `/todo` and `/todo auto` use this loop. `/todo auto <N>` caps tickets;
 | `audit findings` | Fix or **HALT** with the finding |
 | `dag-done` | Invoke spec |
 | `lite-ready` / `ready-for-build` / `partial-build` | Build waves |
-| `slice-gate-pending` | Gate review; use independent review when feasible and record inline review otherwise. With the plan's last gate, start the aggregate review (`pr-create` Phase 0.3, read-only) alongside it; its findings block per that phase's follow-up rule |
+| `slice-gate-pending` | Gate review; use independent review when feasible and record inline review otherwise. With the plan's last gate, first apply the aggregate PR size/scope checkpoint in Build waves step 7, then start the aggregate review (`pr-create` Phase 0.3, read-only) alongside the gate; its findings block per that phase's follow-up rule |
 | `build-unscoped` | Resume the in-flight ticket in a subagent; run `tdd` Phase 0 before continuing |
 | `mid-build-resume` | Resume the in-flight ticket in a subagent |
-| `all-complete` | Apply the aggregate PR size/scope checkpoint in Build waves step 7, then take the requested endpoint: print the delivery handoff, then stop (`build`) or continue into `pr-create` (`through PR`, `through merge-ready`) |
+| `all-complete` | Apply the aggregate PR size/scope checkpoint in Build waves step 7 unless the last gate already did, then take the requested endpoint: print the delivery handoff, then stop (`build`) or continue into `pr-create` (`through PR`, `through merge-ready`) |
 
 ticket-review is optional. Do not wait on a critic report.
 
@@ -35,7 +35,7 @@ ticket-review is optional. Do not wait on a critic report.
    source changes exist, stop and ask. If the plan has a `Lands: alone` ticket
    or a PR endpoint, ask once whether its branches may be pushed and opened as
    PRs as their gates pass; the answer holds for the whole drive. Keep driving
-   meanwhile; until a yes, push nothing. Never merge.
+   meanwhile; until a yes, push nothing.
 2. **Next wave.** From the DAG, take tickets whose `Depends-On` are COMPLETE.
    Lite mode: one ticket at a time unless `Depends-On` is explicit.
    Ask mode: answer this wave's gate questions and record them before any
@@ -51,7 +51,8 @@ ticket-review is optional. Do not wait on a critic report.
    an ETA as a clock time (from `longrun.sh` history, else the tickets' Verify
    duration comments), and what will wake you.
    - *Harness runner:* write one throwaway run covering this wave and its
-     review; the run's phases are the wave then the reviewer.
+     review; the run's phases are the wave, a parallel wave's suite run
+     (step 5), then the reviewer.
    - *Fallback:* one `Agent` call per ticket, same turn, background. If the
      harness's subagents have no skill tool (Devin CLI `run_subagent`), the
      brief inlines the `tdd` and `verify` SKILL.md paths as read-first files
@@ -59,10 +60,13 @@ ticket-review is optional. Do not wait on a critic report.
 5. **Review.** Capture the after-wave snapshot and pass both snapshots,
    ownership, and reports to the reviewer in `~/dotfiles/skills/shared/EVIDENCE_REVIEWER.md`.
    Include uncommitted and untracked source; earlier tickets' work is part of
-   the before-state, not new drift. The reviewer reuses builders' check logs
-   per its step 2; the parent never re-runs a builder's suite on the same
-   `state=`. In a harness run the reviewer is the final phase; its verdict
-   is the run's result.
+   the before-state, not new drift. After a parallel wave, first run the union
+   of its tickets' covering suites once through `longrun.sh`, so its `state=`
+   matches the after-wave tree, and pass that log too; builders still run
+   their own checks for red and green. The reviewer reuses that log, or a solo
+   wave's builder logs, per its step 2; the parent never re-runs a suite on
+   the same `state=`. In a harness run the reviewer is the final phase; its
+   verdict is the run's result.
 6. **Land.** ALL VERIFIED → for each ticket, unless the user said not to commit:
    - `Lands: alone` (`~/dotfiles/skills/shared/TICKET_CONTRACT.md`): commit it
      on the feature branch, cherry-pick that commit onto its own branch off
@@ -74,7 +78,10 @@ ticket-review is optional. Do not wait on a critic report.
    dirs. ANY drift or missing evidence → **HALT**.
 7. **Loop.** At each wave boundary, fetch; if `origin/<default>` moved, rebase
    the feature branch onto it in its worktree, then rerun the project's lint
-   and the suites covering the files the rebase changed.
+   and the suites covering the files the rebase changed. If the user said not
+   to commit, skip that rebase and say so in the next wave's start post
+   (step 4); do it once, with the same reruns, after the final commit and
+   before the PR. Never `git stash`.
    At slice boundaries and before final completion, apply the
    [change-quality pass](../../shared/QUALITY_RUBRIC.md#change-quality-pass)
    review budget to the aggregate proposed PR, not only the latest ticket.
@@ -89,7 +96,7 @@ follow). Use it when present; otherwise use the fallback. The skill owns the
 pipeline, the harness owns execution. Nothing below depends on one vendor.
 
 - The run is a throwaway compiled view of the current wave: ready tickets,
-  `Files:` grouping, then the reviewer phase. Regenerate it on every drive.
+  `Files:` grouping, then the phases after the wave in Build waves step 4. Regenerate it on every drive.
   Never write it under `.agent-local/plan/` or `.agent-local/tickets/`; the tickets are the only
   durable state and the only resume point.
 - Phase prompts are the briefs in execution-templates.md with the ticket path

@@ -31,7 +31,8 @@ You are implementing one ticket. The ticket file is the source of truth.
 4. When ACs are green, run the project's lint + typecheck, the ticket's Verify
    commands, and the suites covering the files you changed. Never run the
    project's full suite; it runs once per PR, at the integration gate or
-   before `pr-create`.
+   before `pr-create`. If Verify runs the full suite, run the covering suites
+   instead and name that deviation in your report.
    Fix issues introduced by this change; report pre-existing failures separately.
    Run and wait on each long check per `~/dotfiles/skills/shared/LONG_RUNNING_CHECKS.md`;
    never end your turn while one runs.

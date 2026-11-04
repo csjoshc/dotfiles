@@ -37,10 +37,13 @@ false completions or scope-creep PRs.
 Checklist:
 - [ ] 0.1 Run `verify` on the current session's claims. Capture feasible
         missing evidence and surface remaining gaps as warnings in the PR.
-- [ ] 0.2 Run the project's full suite at most once per PR (not for a
-        docs-only change), per `../shared/LONG_RUNNING_CHECKS.md`. Reuse
-        the integration gate's log when its `state=` matches the tree, or
-        differs only by review fixes whose covering suites you reran.
+- [ ] 0.2 Run the project's full suite at most once per PR, per
+        `../shared/LONG_RUNNING_CHECKS.md`. A docs-only change (files no
+        suite reads) runs none; a change only to files one suite tests runs
+        that suite instead (skill `.md` files in `~/dotfiles`:
+        `tests/run.sh --skills`). Reuse the integration gate's log when its
+        `state=` matches the tree, or differs only by review fixes whose
+        covering suites you reran.
 - [ ] 0.3 While it runs, self-review the pending diff with the harness's
         built-in code review if it has one; otherwise run `pr-review --local`
         (no posting). Keep it read-only (findings, no fixes) so the tree
