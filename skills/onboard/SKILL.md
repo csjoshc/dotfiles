@@ -141,8 +141,9 @@ notes_folder='/mnt/c/Users/<user>/notes/<repo>'
 Link it from the primary checkout only (the first entry of `git worktree list`):
 
 ```sh
-mkdir -p .agent-local
-ln -s "$notes_folder" .agent-local/notes
+primary=$(git worktree list --porcelain 2>/dev/null | sed -n '1s/^worktree //p')
+mkdir -p "${primary:-.}/.agent-local"
+ln -s "$notes_folder" "${primary:-.}/.agent-local/notes"
 ```
 
 Stop and ask when `.agent-local/notes` is a real directory: replacing it discards notes that never reached the vault.
