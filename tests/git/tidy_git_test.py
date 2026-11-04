@@ -10,7 +10,6 @@ import re
 import subprocess
 import sys
 import time
-from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -42,6 +41,14 @@ WORLD = {
 }
 
 
+def git(cwd: Path, *args: str, env: dict[str, str] | None = None, input: str | None = None) -> str:
+    """git's stdout. A failure raises with git's stderr, which CalledProcessError's message leaves out."""
+    r = subprocess.run(["git", *args], cwd=cwd, env=env, input=input, capture_output=True, text=True)
+    if r.returncode:
+        raise RuntimeError(f"git {' '.join(args)} exited {r.returncode} in {cwd}: {r.stderr.strip()}")
+    return r.stdout
+
+
 @dataclass(frozen=True)
 class World:
     root: Path
@@ -54,7 +61,7 @@ class World:
         return self.root / f"wt-{name}"
 
     def git(self, *args: str) -> str:
-        return subprocess.run(["git", *args], cwd=self.primary, capture_output=True, text=True, check=True).stdout
+        return git(self.primary, *args)
 
 
 def fast_import_stream(now: int) -> str:
@@ -100,8 +107,7 @@ def built(tmp_path_factory) -> World:
     env = git_env(world.root.parent)
 
     def run(*args: str, input: str | None = None) -> str:
-        return subprocess.run(["git", *args], cwd=world.primary, env=env, input=input, check=True,
-                              capture_output=True, text=True).stdout
+        return git(world.primary, *args, env=env, input=input)
 
     origin = world.root / "origin.git"
     world.primary.mkdir()
@@ -121,13 +127,13 @@ def built(tmp_path_factory) -> World:
     # origin holds main and the branches not deleted on merge. A local clone hardlinks, unlike a push.
     run("clone", "-q", "--bare", "--template=", str(world.primary), str(origin))
     gone = [n for n in heads if n not in live and not n.startswith("pr-")] + ["cut", "fresh"]
-    subprocess.run(["git", "update-ref", "--stdin"], cwd=origin, env=env, check=True, text=True,
-                   input="".join(f"delete refs/heads/{n}\n" for n in gone))
+    git(origin, "update-ref", "--stdin", env=env, input="".join(f"delete refs/heads/{n}\n" for n in gone))
     run("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
     run("reset", "-q", "--hard")  # fast-import wrote objects and refs, not the work tree
-    # Each add writes only its own .git/worktrees/<name> and index, so they can run at once.
-    with ThreadPoolExecutor() as pool:
-        list(pool.map(lambda n: run("worktree", "add", "-q", str(world.wt(n)), n), [n for n, s in WORLD.items() if s[4]]))
+    # One at a time: an add lists the other worktrees and dies (128) on a commondir that a
+    # concurrent add has created but not yet written.
+    for name in [n for n, s in WORLD.items() if s[4]]:
+        run("worktree", "add", "-q", str(world.wt(name)), name)
     (world.wt("dirty") / "wip").write_text("wip\n")
     for path in ("handoff/h.md", "logs/run.log"):
         owner = world.wt("handoff" if path.startswith("handoff") else "scratch") / ".agent-local" / path
