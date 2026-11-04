@@ -50,8 +50,7 @@ def test_open_failure_mode_is_escalated_not_deferred():
     hits = [line for line in panel if re.search(r"failure mode", line, re.I)]
     assert len(hits) == 1
     assert re.search(r"escalat", hits[0], re.I)
-    assert re.search(r"reject", hits[0], re.I)
-    assert re.search(r"defer", hits[0], re.I)
+    assert re.search(r"never[^.]*reject[^.]*defer", hits[0], re.I), hits[0]
 
 
 def test_decided_entries_are_user_only():
@@ -59,18 +58,19 @@ def test_decided_entries_are_user_only():
     decided = [line for line in ledger if line.startswith("- **Decided:**")]
     assert len(decided) == 1
     assert re.search(r"only the user|user-only", decided[0], re.I)
-    assert re.search(r"overturn", decided[0], re.I)
+    assert re.search(r"(do not|never) overturn", decided[0], re.I), decided[0]
 
 
 def test_unanswered_escalation_blocks_approval():
     checkpoint = section(SKILL, "5. Checkpoint and handoff")
     assert re.search(r"has not answered|unanswered", checkpoint, re.I)
-    assert re.search(r"do not ask[^\n]{0,120}approv", checkpoint, re.I)
+    assert re.search(r"do not ask (them )?to approve", checkpoint, re.I)
     assert re.search(r"approve the plan", checkpoint, re.I)
 
 
 def test_synthesis_rules_forbid_deferred_and_overturning():
-    synthesis = section(LENSES, "Synthesis")
-    assert re.search(r"escalat", synthesis, re.I)
-    assert re.search(r"defer", synthesis, re.I)
-    assert re.search(r"overturn", synthesis, re.I)
+    record = [line for line in body_lines(section(LENSES, "Synthesis")) if "Panel section" in line]
+    assert len(record) == 1, record
+    assert re.search(r"escalat", record[0], re.I)
+    assert re.search(r"never as deferred", record[0], re.I), record[0]
+    assert re.search(r"never by overturning", record[0], re.I), record[0]
