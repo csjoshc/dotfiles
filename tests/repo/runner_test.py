@@ -12,6 +12,8 @@ from pathlib import Path
 import pytest
 
 RUN = Path(__file__).resolve().parents[1] / "run.sh"
+# A user templateDir would install this repo's hooks into the fixture repo, and its ref guard blocks commits.
+GIT_ENV = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
 
 
 def run(*args: str, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
@@ -70,6 +72,7 @@ def test_a_pass_and_a_fail_end_with_the_seconds_they_ran(tmp_path):
 def test_an_unknown_flag_exits_2():
     assert run("--bogus").returncode == 2
     assert run("--changed=").returncode == 2
+    assert run("--changed", "--wsl").returncode == 2  # the plan would replace the suite list
 
 
 @pytest.fixture
@@ -98,7 +101,7 @@ def scoped(tmp_path):
     (bin_dir / "uv").chmod(0o755)
     for args in (["init", "-q"], ["add", "-A"], ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false",
                                                  "commit", "-qm", "base"]):
-        subprocess.run(["git", "-C", str(repo), *args], capture_output=True, timeout=30, check=True)
+        subprocess.run(["git", "-C", str(repo), *args], capture_output=True, timeout=30, check=True, env=GIT_ENV)
 
     def run_sh(*args: str) -> tuple[subprocess.CompletedProcess[str], dict[str, str]]:
         """run.sh's output and its uv calls, keyed by the suite that made each."""

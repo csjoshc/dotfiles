@@ -28,22 +28,23 @@ set -u
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(dirname "$here")
 suites=(bootstrap iterm2 warp wezterm wsl skills)
-strict=0 changed=""
+strict=0 changed="" picked=0
 usage() { echo "usage: tests/run.sh [--strict] [--changed[=REF] | --bootstrap | --iterm2 | --warp | --wezterm | --wsl | --skills]" >&2; exit 2; }
 for arg in "$@"; do
   case $arg in
     --strict) strict=1 ;;
     --changed) changed=origin/main ;;
     --changed=*) changed=${arg#--changed=}; [[ -n $changed ]] || usage ;;
-    --bootstrap) suites=(bootstrap) ;;
-    --iterm2) suites=(iterm2) ;;
-    --warp) suites=(warp) ;;
-    --wezterm) suites=(wezterm) ;;
-    --wsl) suites=(wsl) ;;
-    --skills) suites=(skills) ;;
+    --bootstrap) suites=(bootstrap) picked=1 ;;
+    --iterm2) suites=(iterm2) picked=1 ;;
+    --warp) suites=(warp) picked=1 ;;
+    --wezterm) suites=(wezterm) picked=1 ;;
+    --wsl) suites=(wsl) picked=1 ;;
+    --skills) suites=(skills) picked=1 ;;
     *) usage ;;
   esac
 done
+[[ -n $changed && $picked == 1 ]] && usage
 # Without --changed: every suite, pytest over all of pyproject's testpaths, every *_test.sh and every tier.
 pytest_paths=() shell=("$here"/*_test.sh) not_e2e=()
 if [[ -n $changed ]]; then

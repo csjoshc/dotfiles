@@ -126,6 +126,7 @@ covers = [
   "tests/dt/*",
   "tools/*",
   "vscode/*",
+  "warp/*",
   "wezterm/*",
   "wsl/*",
   "zsh/*",
@@ -147,6 +148,7 @@ tests = ["tests/skills_shared"]
 covers = [
   "skills/shared/*",
   "tests/skills_shared/*",
+  "work_template/*",
 ]
 
 [terminal]
