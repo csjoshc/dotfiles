@@ -1,18 +1,39 @@
 """dt's process and checkout boundaries, exercised with real native commands."""
 import json
 import os
+import re
+import shlex
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
-import time
 import unittest
 from pathlib import Path
 from unittest import mock
 
-ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "tools"))
-import dt  # noqa: E402
+from dtcase import ROOT, load_dt
+
+dt = load_dt()
+
+
+class ManifestConsistency(unittest.TestCase):
+    def test_wsl_harness_check_and_apply_match_bootstrap_parts(self):
+        registry = json.loads((ROOT / "components.json").read_text(encoding="utf-8"))
+        harness = next(c for c in registry["components"] if c["id"] == "wsl-harness")
+        config = (ROOT / "wsl/lib/config.sh").read_text(encoding="utf-8")
+        command = re.search(r'python3 "\$REPO/harness/apply\.py" "\$\{args\[@\]\}" \\\n(.*?) \|\| return',
+                            config, re.DOTALL)
+        self.assertIsNotNone(command, "WSL bootstrap harness invocation not found")
+        assert command is not None
+        parts = shlex.split(command[1].replace("\\\n", ""))
+        self.assertTrue(parts)
+        self.assertEqual(len(parts), len(set(parts)), "bootstrap repeats a harness part")
+        for action, prefix in (("check", ["python3", "harness/apply.py", "--check", "--profile", "wsl"]),
+                               ("apply", ["python3", "harness/apply.py", "--profile", "wsl"])):
+            with self.subTest(action=action):
+                self.assertEqual(harness[action][:len(prefix)], prefix)
+                self.assertCountEqual(harness[action][len(prefix):], parts)
 
 
 class CheckoutBoundary(unittest.TestCase):
@@ -38,34 +59,37 @@ class CheckoutBoundary(unittest.TestCase):
 
 class ProcessBoundary(unittest.TestCase):
     def test_timeout_terminates_child_and_descendant(self):
-        with tempfile.TemporaryDirectory(prefix="dt tree ", ignore_cleanup_errors=True) as temporary:
-            tree = Path(temporary)
-            started, go, alive = tree / "started", tree / "go", tree / "alive"
-            # alive is written only after go, which the test writes once dt.run has returned.
-            descendant = ("import pathlib,sys,time\nd=pathlib.Path(sys.argv[1]);(d/'started').touch()\n"
-                          "end=time.monotonic()+30\n"
-                          "while not (d/'go').exists() and time.monotonic()<end: time.sleep(0.02)\n"
-                          "(d/'alive').touch()")
+        with tempfile.TemporaryDirectory(prefix="dt tree ") as temporary, socket.socket() as listener:
+            listener.bind(("127.0.0.1", 0))
+            listener.listen()
+            listener.settimeout(10)
+            descendant = ("import socket,sys; "
+                          "s=socket.create_connection(('127.0.0.1',int(sys.argv[1]))); s.settimeout(30); s.recv(1)")
             parent = ("import subprocess,sys,time;subprocess.Popen([sys.executable,'-c',sys.argv[1],sys.argv[2]]);"
                       "time.sleep(30)")
             real_wait = subprocess.Popen.wait
+            connection = None
 
             def wait_after_start(proc, timeout=None):
-                # Start dt.run's timeout once the descendant runs: under the gate's -n auto load,
-                # two interpreter startups outlast any fixed budget.
-                deadline = time.monotonic() + 10
-                while timeout is not None and not started.exists() and time.monotonic() < deadline:
-                    time.sleep(0.01)
+                nonlocal connection
+                # Accept before starting the timeout; EOF later proves the descendant exited.
+                if timeout is not None and connection is None:
+                    connection, _ = listener.accept()
+                    self.addCleanup(connection.close)
                 return real_wait(proc, timeout)
 
             with mock.patch.object(subprocess.Popen, "wait", wait_after_start):
-                result = dt.run([sys.executable, "-c", parent, descendant, temporary], temporary, 0.2)
-            self.assertTrue(started.exists(), "the descendant did not start before the timeout")
+                result = dt.run([sys.executable, "-c", parent, descendant, str(listener.getsockname()[1])],
+                                temporary, 0.2)
+            self.assertIsNotNone(connection, "the descendant did not connect before the timeout")
             self.assertFalse(result["ok"])
             self.assertTrue(result["timed_out"])
-            go.touch()
-            time.sleep(1.5)
-            self.assertFalse(alive.exists(), "the descendant survived the timeout")
+            assert connection is not None
+            connection.settimeout(5)
+            try:
+                self.assertEqual(connection.recv(1), b"", "the descendant survived the timeout")
+            except ConnectionResetError:
+                pass  # Windows taskkill resets the socket instead of sending EOF.
 
 
 @unittest.skipUnless(sys.platform == "linux", "requires Linux; Windows gate uses real wsl.exe")
@@ -106,7 +130,7 @@ class WindowsReport(unittest.TestCase):
             state = Path(temporary) / "applied.json"
             env = {k: v for k, v in os.environ.items() if not k.startswith("DT_")}
             env.update(DT_STATE=str(state), DT_CHECK_TIMEOUT="8")
-            result = subprocess.run(["pwsh", "-NoProfile", "-File", str(ROOT / "tools/dt.ps1"), "--json"],
+            result = subprocess.run([sys.executable, "-B", str(ROOT / "tools/dt.py"), "--json"],
                                     cwd=temporary, env=env, capture_output=True, text=True, timeout=26)
             self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
             components = {c["id"]: c for c in json.loads(result.stdout)["components"]}
@@ -116,7 +140,7 @@ class WindowsReport(unittest.TestCase):
             self.assertEqual(components["windows-wezterm"]["state"], "unknown")
             self.assertEqual(components["windows-wezterm"]["risk"], "ask")
             self.assertIn("wezterm-gui", components["windows-wezterm"]["check_output"])
-            self.assertIn("unsupported", components["cc-safety-net"]["reason"])
+            self.assertIn("platform windows is not in", components["cc-safety-net"]["reason"])
             self.assertFalse(state.exists())
 
 

@@ -85,7 +85,6 @@ Link targets are relative to each destination where the platform supports it.
 | `git/template` | `~/.config/git/template` | `bootstrap.sh` / `bootstrap-wsl.sh` |
 | `git/tidy.sh` | `~/.local/bin/git-tidy` (run as `git tidy`) | `bootstrap.sh` / `bootstrap-wsl.sh` |
 | `tools/dt.py` | `~/.local/bin/dt` | `bootstrap.sh` / `bootstrap-wsl.sh` |
-| `tools/dt.ps1` | Run from the primary Windows checkout with `pwsh -File tools/dt.ps1` | Native PowerShell + Python |
 | `nvim` | `~/.config/nvim` | `bootstrap.sh` |
 | `wezterm/wezterm.lua` | `~/.config/wezterm/wezterm.lua` | `bootstrap.sh` |
 | `wezterm/lib` | `~/.config/wezterm/lib` | `bootstrap.sh` |

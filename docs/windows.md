@@ -16,7 +16,7 @@ The host executes Linux setup before installing desktop applications. Compatible
 
 The host dry-run does not execute Linux setup. Run the Linux preview for its detailed plan. Live setup runs from the primary checkout. Linked worktrees support read-only previews and tests. `-Status` / `--status` return nonzero for missing tools/configuration. `-NoPackages` / `--no-packages` configure already installed tools and initialize the existing Linux Node provider before installing the command guard. `-NoSync` / `--no-sync` skip external agent sync. `-SkipApps` skips the desktop layer on an ordinary host run.
 
-After a pull, use `pwsh -File tools/dt.ps1` to review host and WezTerm drift and `dt` in WSL to review the Linux layers.
+After a pull, use `python -B tools/dt.py` to review host and WezTerm drift and `dt` in WSL to review the Linux layers.
 See [operations](operations.md#after-a-pull-dt) for applying and acknowledging changes.
 
 ## Terminal and development workflow

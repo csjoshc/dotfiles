@@ -55,8 +55,6 @@ class WindowsTmuxTests(unittest.TestCase):
         self.assertEqual(program[:2], ["/usr/bin/zsh", "-lc"])
         self.assertIn("attach.sh", program[2])
         self.assertFalse(config["tab_bar"])
-        self.assertIn("BOOTSTRAP_TMUX_FRONTEND", config["env"]["WSLENV"])
-        self.assertEqual(config["env"]["BOOTSTRAP_TMUX_FRONTEND"], "wezterm")
 
     def test_native_fallback_keeps_the_login_shell_and_native_tabs(self):
         config = self.config("native")

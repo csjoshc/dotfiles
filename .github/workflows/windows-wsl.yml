@@ -47,6 +47,8 @@ jobs:
       - name: WezTerm tmux overlay on Ubuntu's tmux
         run: python3 -B -I wezterm/tests/tmux_wsl_test.py
       - uses: astral-sh/setup-uv@v10.3.3  # no v10 major tag upstream
+      - name: dt platform boundaries and WSL manifest checks
+        run: uv run -q -- python -B tests/dt/dt_platform_test.py -v
       - name: Installed commit message guard and executable Git modes
         run: uv run -q -- python -B -m pytest -q -p no:cacheprovider tests/bootstrap/commit_msg_guard_test.py
       # bootstrap-wsl.sh links git-tidy, whose worktree keep check reads /proc on Linux.

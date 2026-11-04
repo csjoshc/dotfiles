@@ -31,7 +31,7 @@ Per-project agent notes: one vault at `~/notes`, one folder per repo (`~/notes/<
 ## After a pull (dt)
 
 Run `dt` after `git pull` in macOS or WSL.
-In native Windows PowerShell, run `pwsh -File tools/dt.ps1` from the primary checkout.
+In native Windows PowerShell, run `python -B tools/dt.py` from the primary checkout.
 Pass `--json` for machine-readable output.
 It lists each component as `ok`, `changed`, `unknown`, `drift`, `pending-activation` or `skip`, with the reason and how the change becomes live.
 `dt up [<id>...]` applies what changed and records it in `~/.local/state/dotfiles/applied.json` only after the component's own check passes.
