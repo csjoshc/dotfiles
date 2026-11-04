@@ -155,16 +155,65 @@ class KeyMapTests(unittest.TestCase):
 
 
 @unittest.skipUnless(TMUX, "tmux is required")
+class AppearanceTests(unittest.TestCase):
+    """Light mode: tmux.conf picks theme-light.conf from the appearance file at server start, and
+    re-sourcing a theme (what tmux_frontend.lua does on Cmd+Shift+T) switches a live server."""
+
+    THEMED = ("@th_bar", "@th_active", "@th_tint_waiting", "status-style", "window-style", "message-style",
+              "popup-style")
+
+    def start(self, mode):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        if mode:
+            (Path(tmp.name) / "dotfiles").mkdir()
+            (Path(tmp.name) / "dotfiles" / "appearance").write_text(mode + "\n")
+        self.server = f"wezterm-look-{os.getpid()}"
+        self.env = {k: v for k, v in os.environ.items() if k != "TMUX"} | {"XDG_STATE_HOME": tmp.name}
+        self.addCleanup(lambda: self.tmux("kill-server"))
+        self.tmux("-f", str(TMUX_DIR / "tmux.conf"), "new-session", "-d", "-s", "s", "cat")
+
+    def tmux(self, *args):
+        return subprocess.run([TMUX, "-L", self.server, *args], env=self.env, capture_output=True,
+                              text=True, timeout=10).stdout
+
+    def options(self):
+        return {name: self.tmux("show-options", "-gv", name).strip() for name in self.THEMED}
+
+    def test_both_themes_set_the_same_options(self):
+        def names(mode):
+            text = (TMUX_DIR / f"theme-{mode}.conf").read_text()
+            return re.findall(r"^set(?:w)? -g (\S+)", text, re.M)
+        self.assertEqual(sorted(names("dark")), sorted(names("light")))
+
+    def test_a_light_file_starts_the_server_in_latte(self):
+        self.start("light")
+        self.assertEqual(self.tmux("show-options", "-gv", "@th_bar").strip(), "#e6e9ef")
+        pill = self.tmux("display-message", "-p", "-t", "s", "#{E:status-left}")
+        self.assertIn("bg=#1e66f5,fg=#eff1f5]", pill)
+
+    def test_no_file_starts_dark_and_a_round_trip_restores_it(self):
+        self.start(None)
+        dark = self.options()
+        self.assertEqual(dark["@th_bar"], "#181825")
+        self.tmux("source-file", str(TMUX_DIR / "theme-light.conf"))
+        self.assertEqual(self.tmux("show-options", "-gv", "status-style").strip(), "bg=#e6e9ef,fg=#4c4f69")
+        self.tmux("source-file", str(TMUX_DIR / "theme-dark.conf"))
+        self.assertEqual(self.options(), dark)
+
+
+@unittest.skipUnless(TMUX, "tmux is required")
 class TabFormatTests(unittest.TestCase):
     """The tab pills: the @bar_ formats in tmux.conf, which follow agent_status.lua format-tab-title,
     rendered on a private server."""
 
     def setUp(self):
         self.server = f"wezterm-tabs-{os.getpid()}"
-        self.env = {k: v for k, v in os.environ.items() if k != "TMUX"}
-        self.addCleanup(lambda: self.tmux("kill-server"))
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
+        # No appearance file there, so the pills are the dark ones whatever mode you are in.
+        self.env = {k: v for k, v in os.environ.items() if k != "TMUX"} | {"XDG_STATE_HOME": tmp.name}
+        self.addCleanup(lambda: self.tmux("kill-server"))
         # A one-letter folder, so a full label fits in a pill.
         self.root = Path(os.path.realpath(tmp.name)) / "p"
         self.root.mkdir()

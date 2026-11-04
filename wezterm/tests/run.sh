@@ -34,6 +34,8 @@ if (( $# )); then
 fi
 "$here/reap.sh"
 tmp=$(mktemp -d)
+# Dark mode unless a test writes the file: your own Cmd+Shift+T choice must not change results.
+export XDG_STATE_HOME="$tmp/state"
 server=
 cleanup() { [[ -n $server ]] && kill "$server" 2>/dev/null; rm -rf "$tmp"; }
 trap cleanup EXIT
