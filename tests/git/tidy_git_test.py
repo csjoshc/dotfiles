@@ -1,0 +1,251 @@
+"""git/tidy.py against real git: gather, act and the installed `git tidy` entry point.
+
+One origin, clone and set of worktrees is built per session with `git fast-import` and copied per
+test with `cp -c` (an APFS clone), so a test starts few processes beyond what tidy itself starts.
+tidy_test.py holds the decision table, in-process.
+"""
+
+import os
+import re
+import subprocess
+import sys
+import time
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
+from pathlib import Path
+
+import pytest
+
+REPO = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(REPO / "git"))
+import tidy  # noqa: E402
+
+OLD = 7200  # seconds before the build: outside any freshness window
+
+# Branch: (how it reached main, commits, remote branch deleted, tip committed now, worktree).
+# Worktrees carry what only a worktree has (dirt, .agent-local, a caller inside, removal); loose
+# branches carry the merge evidence, which tidy gathers the same way for both.
+WORLD = {
+    "dirty": ("merge", 1, False, False, True),
+    "recent": ("merge", 1, False, True, True),
+    "handoff": ("merge", 1, True, False, True),
+    # Fresh, but its remote branch is gone; .agent-local holds only logs and the notes link.
+    "scratch": ("merge", 1, True, True, True),
+    "mine": ("merge", 1, True, False, True),  # the caller's shell is in it
+    "stale": ("merge", 1, True, False, False),
+    "squashed": ("squash", 1, True, False, False),  # main has an equivalent patch
+    "multi": ("squash", 2, False, False, False),  # two commits squashed: only the merged PR shows it
+    "onward": ("squash", 3, False, False, False),  # its PR merged at commit 2, then commit 3 was pushed
+    "open": ("none", 1, False, False, False),  # open PR
+    "base": ("none", 1, False, False, False),  # named like the primary's file "base", which once made git log fatal
+}
+
+
+@dataclass(frozen=True)
+class World:
+    root: Path
+
+    @property
+    def primary(self) -> Path:
+        return self.root / "repo"
+
+    def wt(self, name: str) -> Path:
+        return self.root / f"wt-{name}"
+
+    def git(self, *args: str) -> str:
+        return subprocess.run(["git", *args], cwd=self.primary, capture_output=True, text=True, check=True).stdout
+
+
+def fast_import_stream(now: int) -> str:
+    """main and every WORLD branch, landed on main as WORLD says, as one git fast-import stream."""
+    out, marks = [], iter(range(1, 1000))
+
+    def commit(ref: str, files: dict[str, str], parents: list[str], when: int) -> str:
+        m = f":{next(marks)}"
+        out.append(f"commit {ref}\nmark {m}\ncommitter t <t@t> {when} +0000\ndata {len(m)}\n{m}\n")
+        out.extend(f"{'merge' if i else 'from'} {p}\n" for i, p in enumerate(parents))
+        out.extend(f"M 100644 inline {path}\ndata {len(body)}\n{body}\n" for path, body in files.items())
+        return m
+
+    main = commit("refs/heads/main", {"base": "base\n"}, [], now - OLD)
+    for name, (how, count, _, recent, _) in WORLD.items():
+        tip, files = main, {}
+        for i in range(1, count + 1):
+            files[f"{name}{i}"] = f"{name}{i}\n"
+            tip = commit(f"refs/heads/{name}", {f"{name}{i}": f"{name}{i}\n"}, [tip], now if recent else now - OLD)
+            if i == 2:
+                out.append(f"reset refs/tags/pr-{name}\nfrom {tip}\n")  # the merged PR's head
+        if how == "merge":
+            main = commit("refs/heads/main", files, [main, tip], now - OLD)
+        elif how == "squash":
+            main = commit("refs/heads/main", {k: v for k, v in files.items() if k != "onward3"}, [main], now - OLD)
+    return "".join(out) + "done\n"
+
+
+def git_env(home: Path) -> dict[str, str]:
+    """Only this repo's git/ignore, so .agent-local/ is ignored as on an installed machine; no hooks.
+    No reflogs and one pack per push keep the world small, and each copy of it cheap."""
+    gitconfig = home / "gitconfig"
+    if not gitconfig.exists():
+        gitconfig.write_text(f"[user]\n\tname = t\n\temail = t@t\n[init]\n\tdefaultBranch = main\n"
+                             f"[core]\n\texcludesFile = {REPO / 'git/ignore'}\n\tlogAllRefUpdates = false\n"
+                             "[transfer]\n\tunpackLimit = 1\n")
+    return {**os.environ, "GIT_CONFIG_GLOBAL": str(gitconfig), "GIT_CONFIG_NOSYSTEM": "1"}
+
+
+@pytest.fixture(scope="session")
+def built(tmp_path_factory) -> World:
+    world = World(Path(os.path.realpath(tmp_path_factory.mktemp("tidy-world"))))
+    env = git_env(world.root.parent)
+
+    def run(*args: str, input: str | None = None) -> str:
+        return subprocess.run(["git", *args], cwd=world.primary, env=env, input=input, check=True,
+                              capture_output=True, text=True).stdout
+
+    origin = world.root / "origin.git"
+    world.primary.mkdir()
+    run("init", "-q", "--template=")
+    run("fast-import", "--quiet", "--done", input=fast_import_stream(int(time.time())))
+    heads = dict(line.split() for line in run("for-each-ref", "--format=%(refname:lstrip=2) %(objectname)").splitlines())
+    live = ["main"] + [n for n, (_, _, gone, _, _) in WORLD.items() if not gone]
+    config = f'[remote "origin"]\n\turl = {origin}\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n'
+    config += "".join(f'[branch "{n}"]\n\tremote = origin\n\tmerge = refs/heads/{n}\n' for n in ["main", *WORLD])
+    # cut tracks origin/main, as `git worktree add -b cut <p> origin/main` does; fresh tracks nothing.
+    config += '[branch "cut"]\n\tremote = origin\n\tmerge = refs/heads/main\n'
+    with open(world.primary / ".git/config", "a") as f:
+        f.write(config)
+    refs = "".join(f"update refs/remotes/origin/{h} {heads[h]}\n" for h in live)
+    refs += f"update refs/heads/cut {heads['main']}\nupdate refs/heads/fresh {heads['main']}\n"
+    run("update-ref", "--stdin", input=refs + "".join(f"delete refs/tags/{t}\n" for t in heads if t.startswith("pr-")))
+    # origin holds main and the branches not deleted on merge. A local clone hardlinks, unlike a push.
+    run("clone", "-q", "--bare", "--template=", str(world.primary), str(origin))
+    gone = [n for n in heads if n not in live and not n.startswith("pr-")] + ["cut", "fresh"]
+    subprocess.run(["git", "update-ref", "--stdin"], cwd=origin, env=env, check=True, text=True,
+                   input="".join(f"delete refs/heads/{n}\n" for n in gone))
+    run("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+    run("reset", "-q", "--hard")  # fast-import wrote objects and refs, not the work tree
+    # Each add writes only its own .git/worktrees/<name> and index, so they can run at once.
+    with ThreadPoolExecutor() as pool:
+        list(pool.map(lambda n: run("worktree", "add", "-q", str(world.wt(n)), n), [n for n, s in WORLD.items() if s[4]]))
+    (world.wt("dirty") / "wip").write_text("wip\n")
+    for path in ("handoff/h.md", "logs/run.log"):
+        owner = world.wt("handoff" if path.startswith("handoff") else "scratch") / ".agent-local" / path
+        owner.parent.mkdir(parents=True)
+        owner.write_text("state\n")
+    (world.root / "vault").mkdir()
+    (world.root / "vault/n.md").write_text("note\n")
+    (world.wt("scratch") / ".agent-local/notes").symlink_to("../../vault")  # relative, so copies keep it
+    (world.primary / "base").write_text("parked\n")
+    run("stash", "push", "-q", "-m", "parked")
+    for state, branch, head in [("merged", "multi", heads["multi"]), ("merged", "onward", heads["pr-onward"]),
+                                ("open", "open", heads["open"])]:
+        (world.root / "prs" / state).mkdir(parents=True, exist_ok=True)
+        (world.root / "prs" / state / branch).write_text(head + "\n")
+    return world
+
+
+@pytest.fixture(scope="session")
+def bin_dir(tmp_path_factory) -> Path:
+    """Stubs written once: a new executable's first run costs ~50 ms on macOS (the exec policy check)."""
+    d = tmp_path_factory.mktemp("bin")
+    # Fake gh: `pr list --head B --state S` prints the heads recorded in $TIDY_PRS/S/B, as --jq would.
+    (d / "gh").write_text('#!/bin/sh\nhead= state=open\n'
+                          'while [ $# -gt 0 ]; do case $1 in --head) head=$2; shift ;; --state) state=$2; shift ;;'
+                          ' esac; shift; done\n'
+                          'while read -r line; do echo "$line"; done <"$TIDY_PRS/$state/$head" 2>/dev/null\n'
+                          'exit 0\n')
+    (d / "git-tidy").symlink_to(REPO / "git/tidy.sh")  # as lib/links.sh installs it
+    (d / "noauth").mkdir()
+    (d / "noauth/gh").write_text('#!/bin/sh\necho "gh auth login" >&2\nexit 4\n')
+    for stub in (d / "gh", d / "noauth/gh"):
+        stub.chmod(0o755)
+    return d
+
+
+@pytest.fixture
+def tools(built, bin_dir, monkeypatch) -> None:
+    """git's config, the stubs, and the PR records, for tidy and for the test's own git calls."""
+    for name, value in git_env(built.root.parent).items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
+    monkeypatch.setenv("TIDY_PRS", str(built.root / "prs"))
+    monkeypatch.setenv("GIT_TIDY_FRESH_SECS", "600")
+
+
+@pytest.fixture
+def world(built, tools, tmp_path) -> World:
+    """A private copy of the built clone and worktrees, rewritten to its new paths. They fetch from
+    the built origin, which nothing writes."""
+    copy = World(Path(os.path.realpath(tmp_path)))
+    reflink = ["-c"] if sys.platform == "darwin" else ["--reflink=auto"]
+    parts = [str(p) for p in built.root.iterdir() if p.name not in ("origin.git", "prs")]
+    subprocess.run(["cp", *reflink, "-R", *parts, str(copy.root)], check=True)
+    for path in [*copy.primary.glob(".git/worktrees/*/gitdir"), *copy.root.glob("wt-*/.git")]:
+        path.write_text(path.read_text().replace(str(built.root), str(copy.root)))
+    return copy
+
+
+def git_tidy(world: World, *args: str) -> tuple[int, str, list[str]]:
+    """`git -C <primary> tidy` from a shell in wt-mine, the way a session runs it after a merge. The
+    shell stays git's parent (no exec of the last command), as an interactive one does."""
+    r = subprocess.run(["sh", "-c", 'p=$1; shift; git -C "$p" tidy "$@"; :', "sh", str(world.primary), *args],
+                       cwd=world.wt("mine"), capture_output=True, text=True, timeout=60)
+    return r.returncode, r.stderr, sorted(re.sub(r"\(.+ ago\)", "(ago)", line) for line in r.stdout.splitlines())
+
+
+def snapshot(world: World) -> tuple[list[str], str, str]:
+    """The worktrees on disk, every branch and the stash with their commits, and the primary's HEAD."""
+    refs = world.git("for-each-ref", "--format=%(refname) %(objectname)", "refs/heads", "refs/stash")
+    return sorted(p.name for p in world.root.glob("wt-*")), refs, (world.primary / ".git/HEAD").read_text()
+
+
+def test_git_tidy_from_a_worktree_after_a_merge(world):
+    w = world.root
+    removed = [f"removed worktree {w}/wt-scratch", *(f"removed branch {n}" for n in ("scratch", "stale", "squashed",
+                                                                                      "multi"))]
+    kept = [
+        f"keep {w}/wt-mine: you are in it (this shell or a parent process)",
+        f"keep {w}/wt-dirty: uncommitted work",
+        f"keep {w}/wt-recent: committed in the last 10 min",
+        f"keep {w}/wt-handoff: .agent-local has handoff/; move them to {w}/repo/.agent-local or delete them",
+        "keep branch onward: not merged into origin/main",
+        "keep branch open: not merged into origin/main",
+        "keep branch base: not merged into origin/main",
+        "keep branch cut: never pushed",
+        "keep branch fresh: never pushed",
+        "keep stash stash@{0} (ago): On main: parked",
+    ]
+    before = snapshot(world)
+    assert git_tidy(world, "-n") == (0, "", sorted(kept + [r.replace("removed", "would remove") for r in removed]))
+    assert snapshot(world) == before
+    assert git_tidy(world) == (0, "", sorted(kept + removed))
+    worktrees, refs, head = snapshot(world)
+    assert worktrees == [f"wt-{n}" for n in ("dirty", "handoff", "mine", "recent")]
+    assert sorted(line.split()[0] for line in refs.splitlines()) == [f"refs/heads/{n}" for n in (
+        "base", "cut", "dirty", "fresh", "handoff", "main", "mine", "onward", "open", "recent")] + ["refs/stash"]
+    assert head == "ref: refs/heads/main\n"
+    assert (w / "vault/n.md").read_text() == "note\n"
+
+
+def test_a_dangling_origin_head_falls_back_to_origin_main_and_no_base_merges_nothing(built, tools, tmp_path,
+                                                                                    monkeypatch, capsys):
+    world = World(tmp_path)
+    world.primary.mkdir()
+    reflink = "-c" if sys.platform == "darwin" else "--reflink=auto"
+    subprocess.run(["cp", reflink, "-R", str(built.primary / ".git"), str(world.primary)], check=True)  # refs only
+    monkeypatch.chdir(world.primary)
+    world.git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/retired")
+    assert tidy.resolve_base() == ("origin/main", True)
+    assert "origin/retired no longer exists, using origin/main" in capsys.readouterr().err
+    world.git("update-ref", "-d", "refs/remotes/origin/main")
+    assert tidy.resolve_base() == ("origin/main", False)
+    assert "origin/main does not exist; nothing counts as merged" in capsys.readouterr().err
+
+
+def test_without_a_working_gh_no_pr_counts_as_merged(built, tools, bin_dir, monkeypatch):
+    head = built.git("rev-parse", "multi").strip()
+    assert tidy.merged_pr_heads("multi") == {head}
+    monkeypatch.setenv("PATH", f"{bin_dir / 'noauth'}{os.pathsep}{os.environ['PATH']}")
+    assert tidy.merged_pr_heads("multi") == frozenset()
+    monkeypatch.setenv("PATH", str(built.root / "prs"))  # no gh anywhere on it
+    assert tidy.merged_pr_heads("multi") == frozenset()

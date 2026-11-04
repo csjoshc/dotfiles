@@ -61,3 +61,9 @@ def test_every_list_is_one_entry_per_line_and_sorted():
         if not one_per_line or entries != sorted(entries):
             bad.append(block.group(1))
     assert bad == []
+
+
+def test_a_tidy_edit_runs_the_git_group_without_the_bootstrap_shell_suites():
+    # bootstrap, dt and skills read other git/ files; pulling them in made a tidy.py edit cost minutes.
+    selection = scope.select(("git/tidy.py",), MAP.groups, MAP.untested, MAP.everything)
+    assert (selection.groups, scope.plan(selection, MAP.groups).shell) == (("git", "repo", "wsl"), False)

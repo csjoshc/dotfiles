@@ -14,14 +14,14 @@ repos:
         entry: ruff check --fix
         language: system
         types: [python]
-        files: ^(harness|iterm2|tests|warp|wezterm|wsl|windows|tools)/
+        files: ^(git|harness|iterm2|tests|warp|wezterm|wsl|windows|tools)/
       - id: mypy
         name: mypy
         entry: mypy
         language: system
         pass_filenames: false
         types: [python]
-        files: ^(harness|iterm2|tests|warp|wezterm|wsl|windows|tools)/
+        files: ^(git|harness|iterm2|tests|warp|wezterm|wsl|windows|tools)/
       - id: shellcheck
         name: shellcheck
         # Errors only: the warning tier flags the tests' `$(cmd; echo $?)` and `VAR= cmd` idioms.

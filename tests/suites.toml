@@ -51,7 +51,12 @@ covers = [
   "bootstrap.sh",
   "claude/*",
   "components.json",
-  "git/*",
+  "git/gh-guard.sh",
+  "git/gitconfig*",
+  "git/guard/*",
+  "git/ignore",
+  "git/template/*",
+  "git/tidy.sh",
   "harness/*",
   "iterm2/*",
   "lib/*",
@@ -80,6 +85,13 @@ covers = [
   "zsh/*",
 ]
 
+[git]
+tests = ["tests/git"]
+covers = [
+  "git/*",
+  "tests/git/*",
+]
+
 # components.json owns files across the repo, so dt reads most top-level trees.
 [dt]
 tests = ["tests/dt"]
@@ -90,7 +102,12 @@ covers = [
   "claude/*",
   "components.json",
   "docs/*",
-  "git/*",
+  "git/gh-guard.sh",
+  "git/gitconfig*",
+  "git/guard/*",
+  "git/ignore",
+  "git/template/*",
+  "git/tidy.sh",
   "harness/*",
   "iterm2/*",
   "lib/*",
@@ -204,7 +221,12 @@ covers = [
   "bootstrap.sh",
   "claude/*",
   "docs/*",
-  "git/*",
+  "git/gh-guard.sh",
+  "git/gitconfig*",
+  "git/guard/*",
+  "git/ignore",
+  "git/template/*",
+  "git/tidy.sh",
   "lib/*",
   "secrets/*",
   "skills/*",
