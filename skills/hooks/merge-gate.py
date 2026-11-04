@@ -26,7 +26,9 @@ Also blocks (own message, not the merge advice):
 - git switch/checkout that moves the primary checkout off main/master (a linked worktree is fine)
 - git add -f/--force of local planning dirs (.agent-local/, .plan/, .tickets/, .handoff/)
 - skipping hooks: --no-verify on any git call, commit -n, and a SKIP=<ids> prefix (pre-commit)
-A git probe that times out blocks (fail closed).
+A git probe that fails or outlasts PROBE_BUDGET blocks (fail closed), saying to retry.
+Calls no rule can match (no git or gh in the command, no gated MCP tool) exit before any parsing;
+adapters/omp and adapters/opencode skip spawning this gate for them with the same test.
 """
 from __future__ import annotations
 
@@ -34,8 +36,8 @@ import json
 import os
 import re
 import shlex
-import subprocess
 import sys
+import time
 
 PROTECTED = {"main", "master", "dev"}
 # A `/` before gh makes it path-qualified (/opt/homebrew/bin/gh, ~/.local/bin/gh, $HOME/bin/gh),
@@ -78,6 +80,10 @@ MCP_BLOCKED = {"merge_pull_request", "enable_auto_merge"}
 # GitHub MCP tools that commit straight to args["branch"], skipping review.
 MCP_BRANCH_WRITERS = {"push_files", "create_or_update_file", "delete_file"}
 MCP_KNOWN = MCP_BLOCKED | MCP_BRANCH_WRITERS | {"pull_request_review_write"}
+# Every shell rule needs a git word or gh text. The shell drops quotes and escapes before it
+# runs a word (g'i't is git), so they are dropped before looking.
+GATED_WORD = re.compile(r"git|gh")
+SHELL_QUOTING = re.compile(r"\\\n|['\"\\]")
 
 
 LINE_END = re.compile(r"<(?:CR|LF)>")
@@ -88,7 +94,10 @@ PRE_COMMIT_SKIP = re.compile(r"SKIP=\S")  # pre-commit's per-hook opt-out; an em
 NO_VERIFY = re.compile(r"--no-veri(?:fy?)?")
 # commit short options that take the rest of their cluster as a value, so `-uno` holds no -n.
 COMMIT_VALUE_SHORTS = set("mFCctSu")
-GIT_TIMEOUT = 1  # seconds per git probe; the hook's own budget is 5s
+# Seconds for all git probes of one call together. Startup plus probes must end inside the 5 s hook
+# timeout: a killed gate explains nothing, and without onFailure: block Claude Code runs the call.
+PROBE_BUDGET = 3.0
+STARTED = time.monotonic()
 # History-moving commands that import other work into the current branch.
 LOCAL_MERGERS = {"merge", "cherry-pick", "rebase", "am", "revert"}
 CONTINUATIONS = {"--abort", "--quit", "--continue", "--skip"}
@@ -145,13 +154,22 @@ def without_data_heredocs(command: str) -> str:
     return command if ROUTES.search("".join(skeleton)) else "".join(kept)
 
 
-def _git(repo: str, *args: str) -> str | None:
-    """Stdout of a git probe, '' when git fails, None on timeout (callers fail closed)."""
+class ProbeFailed(Exception):
+    """A git probe could not answer, so the call is blocked unchecked (fail closed)."""
+
+
+def _git(repo: str, *args: str) -> str:
+    """Stdout of a git probe, '' when git exits non-zero; ProbeFailed when it cannot answer."""
+    import subprocess  # here, not at the top: ~14 ms of startup most calls never need
+
     try:
         proc = subprocess.run(["git", "-C", repo, *args], check=False, capture_output=True,
-                              text=True, timeout=GIT_TIMEOUT)
-    except (OSError, subprocess.TimeoutExpired):
-        return None
+                              text=True, timeout=PROBE_BUDGET - (time.monotonic() - STARTED))
+    except subprocess.TimeoutExpired as exc:
+        raise ProbeFailed(f"git did not answer within {PROBE_BUDGET:g} s "
+                          "(the machine may be busy)") from exc
+    except OSError as exc:
+        raise ProbeFailed(f"git could not run ({exc.strerror})") from exc
     return proc.stdout.strip() if proc.returncode == 0 else ""
 
 
@@ -230,8 +248,8 @@ def _dest(spec: str) -> str:
     return spec.lstrip("+").split(":")[-1].removeprefix("refs/heads/")
 
 
-def _current(repo: str, switched: str | None) -> str | None:
-    """Current branch, or None when it cannot be told (callers fail closed)."""
+def _current(repo: str, switched: str | None) -> str:
+    """Current branch; '' when git cannot tell (no repo, unborn HEAD)."""
     return switched or _git(repo, "rev-parse", "--abbrev-ref", "HEAD")
 
 
@@ -281,11 +299,9 @@ PLANNING_DIR = re.compile(r"(?:^|/)\.(?:agent-local|plan|tickets|handoff)(?:/|$)
 BRANCH_CREATING = {"b", "B", "c", "C", "d"}  # short flags: new branch or detach, both leave
 
 
-def _is_primary(repo: str) -> bool | None:
-    """True for the primary checkout, False for a linked worktree or non-repo, None on timeout."""
+def _is_primary(repo: str) -> bool:
+    """True for the primary checkout, False for a linked worktree or non-repo."""
     out = _git(repo, "rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir")
-    if out is None:
-        return None
     lines = out.splitlines()
     return len(lines) == 2 and lines[0] == lines[1]
 
@@ -309,13 +325,7 @@ def leaves_primary_main(command: str, cwd: str) -> bool:
                                                             "--force-create"})
         if not creating and not (names and names[0] not in HOME_BRANCHES):
             continue
-        primary = _is_primary(repo)
-        if primary is False:
-            continue
-        current = switched or _git(repo, "rev-parse", "--abbrev-ref", "HEAD")
-        if primary is None or current is None:
-            return True
-        if current not in HOME_BRANCHES:
+        if not _is_primary(repo) or _current(repo, switched) not in HOME_BRANCHES:
             continue
         if creating or _names_a_ref(repo, names[0]):
             return True
@@ -341,8 +351,7 @@ def moves_protected(command: str, cwd: str) -> bool:
         if _moves_ref(sub, args):
             return True
         if _imports_history(sub, args):
-            branch = _current(repo, switched)
-            if branch is None or branch in PROTECTED:
+            if _current(repo, switched) in PROTECTED:
                 return True
     return False
 
@@ -395,6 +404,8 @@ def reason(payload: dict) -> str | None:
         command = args.get("command") or args.get("cmd") if isinstance(args, dict) else None
     if not isinstance(command, str) or (tool != "write_to_process" and STAGE_ONLY.match(command)):
         return None
+    if not GATED_WORD.search(SHELL_QUOTING.sub("", command)):
+        return None
     # The GraphQL check reads the original: `gh api graphql -F query=@- <<'EOF'` sends its body.
     full, command = command, without_data_heredocs(command)
     bare = command if SHELL_WRAPPER.search(command) else QUOTED.sub(_blank, command)
@@ -434,7 +445,12 @@ def main() -> int:
         payload = json.load(sys.stdin)
     except (json.JSONDecodeError, ValueError):
         return 0
-    found = reason(payload) if isinstance(payload, dict) else None
+    try:
+        found = reason(payload) if isinstance(payload, dict) else None
+    except ProbeFailed as exc:
+        print(f"BLOCKED [merge-gate]: {exc}, so this call was not checked. Nothing ran; retry the "
+              "same command. If it keeps failing, ask the user.", file=sys.stderr)
+        return 2
     if not found:
         return 0
     if found.startswith(OWN_ADVICE):

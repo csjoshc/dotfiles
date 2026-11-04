@@ -1,4 +1,5 @@
-"""Claude Code: the keys this repo owns in settings.json (notify hooks, merge gate, safety guard, deny rules, retired hooks)."""
+"""Claude Code: the keys this repo owns in settings.json (notify hooks, merge gate, safety guard, deny rules, retired hooks,
+async on iTerm2's per-call status hooks)."""
 from __future__ import annotations
 
 from typing import Any
@@ -63,8 +64,24 @@ def merge_notify(data: dict[str, Any], notify: str, events: dict[str, str]) -> s
 def merge_gate(data: dict[str, Any]) -> str | None:
     gate = SPEC["gate"]
     desired = {"matcher": gate["matcher"],
-               "hooks": [{"type": "command", "command": command("python3", str(GATE)), "timeout": gate["timeout"]}]}
+               "hooks": [{"type": "command", "command": command("python3", str(GATE)), "timeout": gate["timeout"],
+                          "onFailure": gate["onFailure"]}]}
     return replace_group(hook_groups(data, "PreToolUse"), desired, runs_gate)
+
+
+def merge_background(data: dict[str, Any], status: str) -> str | None:
+    """Run iTerm2's status hook in the background on tool events; a no-op when it is not there."""
+    hooks = data.get("hooks")
+    if not isinstance(hooks, dict):
+        return None
+    missing = False
+    for event in SPEC["background"]["events"]:
+        for group in hook_groups(data, event) if event in hooks else []:
+            for hook in group.get("hooks", []):
+                if hook.get("command") == status and hook.get("async") is not True:
+                    hook["async"] = True
+                    missing = True
+    return "MISSING" if missing else None
 
 
 def merge_deny(data: dict[str, Any]) -> str | None:
@@ -79,8 +96,10 @@ def merge_deny(data: dict[str, Any]) -> str | None:
 def run(ctx: Context, parts: set[str]) -> list[Result]:
     notify = SPEC["notify"][ctx.profile]
     guard, results = find_guard(ctx, "claude.safety") if "safety" in parts else (None, [])
+    status = ctx.expand(SPEC["background"]["command"])
     owned = [("claude.notify", lambda d: merge_notify(d, ctx.expand(notify["command"]), notify["events"])),
-             ("claude.gate", merge_gate), ("claude.deny", merge_deny), ("claude.retired", drop_retired)]
+             ("claude.gate", merge_gate), ("claude.deny", merge_deny), ("claude.retired", drop_retired),
+             ("claude.background", lambda d: merge_background(d, status))]
     if guard:
         owned.append(("claude.safety", lambda d: merge_safety(d, guard, SPEC["safety"])))
     chosen = [(name, mutate) for name, mutate in owned if name.split(".")[1] in parts]
@@ -92,5 +111,5 @@ def run(ctx: Context, parts: set[str]) -> list[Result]:
     return results + problems + [r for root in roots for r in merge_json(ctx, root / "settings.json", chosen)]
 
 
-PARTS = ("notify", "gate", "safety", "deny", "retired")
+PARTS = ("notify", "gate", "safety", "deny", "retired", "background")
 PACK_PARTS = PARTS  # every part is written to pack profiles too

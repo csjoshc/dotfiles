@@ -130,6 +130,13 @@ class Sandbox:
                 raise
         return subprocess.CompletedProcess(cmd, proc.returncode, out)
 
+    def check(self, home: Path, name: str, *, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
+        """Run one validator owned by dt without bootstrapping the fixture home."""
+        return subprocess.run(['bash', str(self.repo / 'lib/check.sh'), name],
+                              env={**os.environ, 'HOME': str(home),
+                                   'PATH': f"{self.bin}{os.pathsep}{os.environ['PATH']}", **(env or {})},
+                              capture_output=True, text=True, timeout=TIMEOUT)
+
     def run(self, home: Path, *args: str, env: dict[str, str] | None = None) -> str:
         """Runs bootstrap.sh as `home`'s user and returns stdout and stderr interleaved."""
         return self.result(home, *args, env=env).stdout
@@ -138,3 +145,13 @@ class Sandbox:
 @pytest.fixture
 def sandbox(tmp_path: Path) -> Sandbox:
     return Sandbox(tmp_path)
+
+
+# Every test whose fixture closure holds sandbox runs bootstrap.sh, so it is e2e with no per-file mark,
+# and the in-process tests in the same module stay in the ticket loop. tryfirst: before -m deselects.
+@pytest.hookimpl(tryfirst=True)
+def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
+    here = Path(__file__).parent
+    for item in items:
+        if item.path.is_relative_to(here) and "sandbox" in getattr(item, "fixturenames", ()):
+            item.add_marker(pytest.mark.e2e)

@@ -9,7 +9,11 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import pytest
 from dtcase import ROOT
+
+# The class setup runs bootstrap.sh --fix-links on a copy of this checkout.
+pytestmark = pytest.mark.e2e
 
 STATUS_CLASSES = ROOT / "tests/dt/dt_status_classes.json"
 ANY_STATE = {"ok", "skip"}

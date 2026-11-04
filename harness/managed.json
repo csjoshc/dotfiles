@@ -35,9 +35,19 @@
         }
       }
     },
+    "background": {
+      "_why": "iTerm2's cc-status hook only reports status, so tool calls need not wait for it. iTerm2 writes these entries; this repo owns only their async key.",
+      "command": "~/.config/iterm2/cc-status",
+      "events": [
+        "PostToolUse",
+        "PreToolUse"
+      ]
+    },
     "gate": {
-      "matcher": "^(Bash|mcp__.*)$",
-      "timeout": 5
+      "_matcher": "Bash plus the MCP tools merge-gate.py reads (MCP_KNOWN), so other calls start no Python; harness/tests pins the two together. onFailure block: Claude Code otherwise runs a call whose gate timed out or crashed.",
+      "matcher": "^(Bash|mcp__.*_(create_or_update_file|delete_file|enable_auto_merge|merge_pull_request|pull_request_review_write|push_files))$",
+      "timeout": 5,
+      "onFailure": "block"
     },
     "safety": {
       "flag": "--coding-cli",

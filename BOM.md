@@ -140,6 +140,8 @@ Not links, on purpose:
   A repo with no remote-tracking ref for the branch passes.
   There are no exceptions: `~/dotfiles` is guarded like any other repository.
   A missing guard blocks only protected-branch updates, not every ref update.
+  A branch another worktree has checked out, or is rebasing, moves only from that worktree, so one lease cannot move or delete another's branch.
+  A branch update in a linked worktree warns, without blocking, when the primary checkout has uncommitted changes or is off `main`.
   Setting `core.hooksPath` skips it; `merge-gate` blocks that in agent tool calls, but your own terminal or deleting the hook still bypasses it.
 - The `post-checkout` stub (same install rules as `pre-push`) runs `warn-leave-main` after each branch checkout.
   It warns on stderr when a repo's primary checkout ends up off `main` (or `master`), since every session there shares it.

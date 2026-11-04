@@ -70,9 +70,13 @@ secrets_hint_source() (
     secrets_template_empty || echo "secrets: $SECRETS_FILE is missing; run ./bootstrap.sh --secrets"
     return
   fi
-  local empty
-  empty=$(secrets_empty_names | paste -sd, - | sed 's/,/, /g')
+  local empty unverified states
+  states=$(python3 -B "$REPO/tools/secrets_advice.py" "$SECRETS_FILE" "$SECRETS_TEMPLATE")
+  [[ $states != secrets:* ]] || { echo "$states"; return 0; }
+  empty=$(awk '$1 == "empty" { print $2 }' <<<"$states" | paste -sd, - | sed 's/,/, /g')
+  unverified=$(awk '$1 == "unverified" { print $2 }' <<<"$states" | paste -sd, - | sed 's/,/, /g')
   [[ -z $empty ]] || echo "secrets: empty in $SECRETS_SOURCE.env: $empty; fill them in (./bootstrap.sh --secrets shows how)"
+  [[ -z $unverified ]] || echo "secrets: unverified in $SECRETS_SOURCE.env: $unverified; shell expressions were not executed"
   secrets_migration_hint
 )
 

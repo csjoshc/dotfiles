@@ -1,6 +1,8 @@
 """harness/apply.py owns its keys in each harness config and leaves everything else alone."""
+import importlib.util
 import json
 import os
+import re
 import shlex
 import subprocess
 import sys
@@ -178,6 +180,32 @@ class ClaudeNotifyTests(HarnessCase):
         self.assertEqual(self.commands("PostToolBatch"), [helper + " processing"])
 
 
+class ClaudeBackgroundTests(HarnessCase):
+    def status(self, **extra):
+        return {"type": "command", "command": str(self.home / ".config/iterm2/cc-status"), **extra}
+
+    def test_iterm2_status_runs_in_the_background_on_tool_events_only(self):
+        foreign = {"type": "command", "command": "/bin/true"}
+        path = self.settings({"hooks": {
+            "PreToolUse": [{"hooks": [self.status()]}, {"matcher": "Bash", "hooks": [foreign]}],
+            "PostToolUse": [{"hooks": [self.status(**{"async": False})]}],
+            "Stop": [{"hooks": [self.status()]}]}})
+        self.assertIn("MISSING  claude.background", self.apply("--check", "claude.background").stdout)
+        self.assertEqual(self.apply("claude.background").returncode, 0)
+        hooks = json.loads(path.read_text())["hooks"]
+        self.assertEqual(hooks["PreToolUse"][0]["hooks"], [self.status(**{"async": True})])
+        self.assertEqual(hooks["PostToolUse"][0]["hooks"], [self.status(**{"async": True})])
+        self.assertEqual(hooks["PreToolUse"][1]["hooks"], [foreign])
+        self.assertEqual(hooks["Stop"][0]["hooks"], [self.status()])  # not a per-call event
+        self.assertEqual(self.apply("--check", "claude.background").returncode, 0)
+
+    def test_without_iterm2_hooks_nothing_is_written(self):
+        path = self.settings({"model": "x"})
+        before = path.read_bytes()
+        self.assertIn("ok       claude.background", self.apply("claude.background").stdout)
+        self.assertEqual(path.read_bytes(), before)
+
+
 class ClaudeProfileTests(HarnessCase):
     def test_no_pack_profile_means_only_the_default_root(self):
         self.settings("{}")
@@ -230,9 +258,28 @@ class GateTests(HarnessCase):
         self.settings()
         self.assertEqual(self.apply("claude.gate").returncode, 0)
         group = json.loads(self.settings().read_text())["hooks"]["PreToolUse"][0]
-        self.assertEqual((group["matcher"], group["hooks"][0]["timeout"]), ("^(Bash|mcp__.*)$", 5))
-        self.assertEqual(self.gate_answer(group["hooks"][0]["command"], "gh pr merge 1").returncode, 2)
-        self.assertEqual(self.gate_answer(group["hooks"][0]["command"], "gh pr view 1").returncode, 0)
+        hook = group["hooks"][0]
+        # Claude Code runs a PreToolUse call whose hook timed out or crashed unless this is set.
+        self.assertEqual((hook["timeout"], hook["onFailure"]), (5, "block"))
+        self.assertEqual(self.gate_answer(hook["command"], "gh pr merge 1").returncode, 2)
+        self.assertEqual(self.gate_answer(hook["command"], "gh pr view 1").returncode, 0)
+
+    def test_claude_matcher_runs_the_gate_only_for_calls_it_reads(self):
+        self.settings()
+        self.apply("claude.gate")
+        matcher = re.compile(json.loads(self.settings().read_text())["hooks"]["PreToolUse"][0]["matcher"])
+        spec = importlib.util.spec_from_file_location("merge_gate", GATE)
+        assert spec and spec.loader
+        gate = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(gate)
+        # Claude names MCP tools mcp__<server>__<tool>; plugin servers add a plugin_ prefix.
+        for name in sorted(gate.MCP_KNOWN):
+            for tool in (f"mcp__github__{name}", f"mcp__plugin_gh_github__{name}", f"mcp__gh__github_{name}"):
+                self.assertTrue(matcher.search(tool), tool)
+        self.assertTrue(matcher.search("Bash"))
+        for tool in ("Read", "Edit", "Grep", "mcp__github__get_pull_request", "mcp__memory__read_graph",
+                     "mcp__github__merge_pull_request_status", "BashOutput"):
+            self.assertFalse(matcher.search(tool), tool)
 
     def test_claude_stale_worktree_is_repointed_without_duplicating(self):
         stale = {"matcher": "^(Bash|mcp__.*)$", "hooks": [{

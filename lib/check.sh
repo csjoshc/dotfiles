@@ -16,7 +16,7 @@ fi
 . "$REPO/lib/links.sh"
 . "$REPO/lib/status.sh"
 
-names="base-links wsl-base wsl-packages wezterm-shadow brew-shadow wezterm-build omp guard defaults packs vaults agents-md-length app <bundle> login-home"
+names="base-links wsl-base wsl-packages wezterm-shadow brew-shadow wezterm-build omp guard defaults packs vaults secrets agents-md-length app <bundle> login-home"
 usage() { echo "usage: lib/check.sh <$names>" >&2; exit 2; }
 [[ $# -ge 1 ]] || usage
 
@@ -40,6 +40,7 @@ case $1 in
   guard) guard_status ;;
   defaults) macos_defaults_status ;;
   packs) packs_status ;;
+  secrets) secrets_hint ;;
   # Vault drift is reported as a DRIFT line, missing=N with N above 0, or a MISSING word.
   vaults)
     out=$(vaults_status)

@@ -16,6 +16,24 @@ from dtcase import CORE, DT, ROOT, DtCase, component, sh
 
 
 class StatusTests(DtCase):
+    def test_secrets_advice_is_visible_without_failing_or_changing_component_state(self):
+        message = 'secrets: empty in work.env: EXAMPLE_TOKEN; fill it in'
+        self.set_manifest(component('secrets', owns=[], check=[sys.executable, '-c', f'print({message!r})']))
+        result = self.dt()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn(message, result.stdout)
+        by_id, _ = self.plan()
+        self.assertEqual(by_id['secrets']['state'], 'ok')
+        self.assertIn(message, by_id['secrets']['check_output'])
+
+    def test_nested_secrets_advice_is_visible_in_native_host_check_output(self):
+        message = 'secrets: empty in work.env: EXAMPLE_TOKEN; fill it in'
+        self.set_manifest(component('windows-host', owns=[],
+                                    check=[sys.executable, '-c', f'print({("         " + message)!r})']))
+        result = self.dt()
+        self.assertEqual(result.returncode, 0)
+        self.assertIn(message, result.stdout)
+
     def test_nested_planner_problems_remain_visible_in_text_output(self):
         report = "unknown wsl-base never applied on this machine\npending-activation wsl-harness trust hooks in /hooks"
         check = [sys.executable, '-c', f'print({report!r}); raise SystemExit(1)']

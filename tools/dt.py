@@ -432,6 +432,8 @@ def render_text(result: dict[str, Any]) -> str:
     body = ""
     for c in result["components"]:
         body += f"{c['state']:<19} {c['id']:<18} {' '.join(c['reason'].split())}\n"
+        body += "".join(f"         {line.strip()}\n" for line in c["check_output"].splitlines()
+                        if line.lstrip().startswith("secrets:"))
         if c["state"] in ("ok", "skip"):
             continue
         shown, more = dt_core.problem_lines(c["check_output"], PROBLEM_LINES_SHOWN)

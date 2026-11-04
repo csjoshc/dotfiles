@@ -62,6 +62,8 @@ Run apply operations from the primary checkout.
 A moved or recloned checkout needs `dt up --adopt-repo` once.
 `./bootstrap.sh --git-hooks` and `./bootstrap-wsl.sh --git-hooks` opt into a read-only `post-merge` and `post-rewrite` report.
 Run Git in the environment that installed the shared checkout's pre-commit hook.
+`dt` preserves the non-failing `secrets:` advice for missing or empty declared names; no values are printed.
+Status reads literal assignments without sourcing env files; shell expressions are reported as unverified.
 Bootstrap status flags are retired on all platforms; use `dt` or `pwsh -File tools/dt.ps1`.
 
 ## Terminals

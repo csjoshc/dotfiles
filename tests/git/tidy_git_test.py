@@ -10,7 +10,6 @@ import re
 import subprocess
 import sys
 import time
-from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -32,6 +31,7 @@ WORLD = {
     # Fresh, but its remote branch is gone; .agent-local holds only logs and the notes link.
     "scratch": ("merge", 1, True, True, True),
     "mine": ("merge", 1, True, False, True),  # the caller's shell is in it
+    "busy": ("merge", 1, True, False, True),  # another session's process is in it
     "stale": ("merge", 1, True, False, False),
     "squashed": ("squash", 1, True, False, False),  # main has an equivalent patch
     "multi": ("squash", 2, False, False, False),  # two commits squashed: only the merged PR shows it
@@ -39,6 +39,14 @@ WORLD = {
     "open": ("none", 1, False, False, False),  # open PR
     "base": ("none", 1, False, False, False),  # named like the primary's file "base", which once made git log fatal
 }
+
+
+def git(cwd: Path, *args: str, env: dict[str, str] | None = None, input: str | None = None) -> str:
+    """git's stdout. A failure raises with git's stderr, which CalledProcessError's message leaves out."""
+    r = subprocess.run(["git", *args], cwd=cwd, env=env, input=input, capture_output=True, text=True)
+    if r.returncode:
+        raise RuntimeError(f"git {' '.join(args)} exited {r.returncode} in {cwd}: {r.stderr.strip()}")
+    return r.stdout
 
 
 @dataclass(frozen=True)
@@ -53,7 +61,7 @@ class World:
         return self.root / f"wt-{name}"
 
     def git(self, *args: str) -> str:
-        return subprocess.run(["git", *args], cwd=self.primary, capture_output=True, text=True, check=True).stdout
+        return git(self.primary, *args)
 
 
 def fast_import_stream(now: int) -> str:
@@ -99,8 +107,7 @@ def built(tmp_path_factory) -> World:
     env = git_env(world.root.parent)
 
     def run(*args: str, input: str | None = None) -> str:
-        return subprocess.run(["git", *args], cwd=world.primary, env=env, input=input, check=True,
-                              capture_output=True, text=True).stdout
+        return git(world.primary, *args, env=env, input=input)
 
     origin = world.root / "origin.git"
     world.primary.mkdir()
@@ -120,13 +127,13 @@ def built(tmp_path_factory) -> World:
     # origin holds main and the branches not deleted on merge. A local clone hardlinks, unlike a push.
     run("clone", "-q", "--bare", "--template=", str(world.primary), str(origin))
     gone = [n for n in heads if n not in live and not n.startswith("pr-")] + ["cut", "fresh"]
-    subprocess.run(["git", "update-ref", "--stdin"], cwd=origin, env=env, check=True, text=True,
-                   input="".join(f"delete refs/heads/{n}\n" for n in gone))
+    git(origin, "update-ref", "--stdin", env=env, input="".join(f"delete refs/heads/{n}\n" for n in gone))
     run("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
     run("reset", "-q", "--hard")  # fast-import wrote objects and refs, not the work tree
-    # Each add writes only its own .git/worktrees/<name> and index, so they can run at once.
-    with ThreadPoolExecutor() as pool:
-        list(pool.map(lambda n: run("worktree", "add", "-q", str(world.wt(n)), n), [n for n, s in WORLD.items() if s[4]]))
+    # One at a time: an add lists the other worktrees and dies (128) on a commondir that a
+    # concurrent add has created but not yet written.
+    for name in [n for n, s in WORLD.items() if s[4]]:
+        run("worktree", "add", "-q", str(world.wt(name)), name)
     (world.wt("dirty") / "wip").write_text("wip\n")
     for path in ("handoff/h.md", "logs/run.log"):
         owner = world.wt("handoff" if path.startswith("handoff") else "scratch") / ".agent-local" / path
@@ -185,6 +192,16 @@ def world(built, tools, tmp_path) -> World:
     return copy
 
 
+@pytest.fixture
+def other_session(world):
+    """A process in wt-busy that is no parent of tidy, as another session's harness is between its
+    commands, when no shell of it runs there."""
+    p = subprocess.Popen(["sleep", "60"], cwd=world.wt("busy"))
+    yield p
+    p.kill()
+    p.wait()
+
+
 def git_tidy(world: World, *args: str) -> tuple[int, str, list[str]]:
     """`git -C <primary> tidy` from a shell in wt-mine, the way a session runs it after a merge. The
     shell stays git's parent (no exec of the last command), as an interactive one does."""
@@ -199,12 +216,13 @@ def snapshot(world: World) -> tuple[list[str], str, str]:
     return sorted(p.name for p in world.root.glob("wt-*")), refs, (world.primary / ".git/HEAD").read_text()
 
 
-def test_git_tidy_from_a_worktree_after_a_merge(world):
+def test_git_tidy_from_a_worktree_after_a_merge(world, other_session):
     w = world.root
     removed = [f"removed worktree {w}/wt-scratch", *(f"removed branch {n}" for n in ("scratch", "stale", "squashed",
                                                                                       "multi"))]
     kept = [
         f"keep {w}/wt-mine: you are in it (this shell or a parent process)",
+        f"keep {w}/wt-busy: in use by sleep (pid {other_session.pid})",
         f"keep {w}/wt-dirty: uncommitted work",
         f"keep {w}/wt-recent: committed in the last 10 min",
         f"keep {w}/wt-handoff: .agent-local has handoff/; move them to {w}/repo/.agent-local or delete them",
@@ -220,9 +238,9 @@ def test_git_tidy_from_a_worktree_after_a_merge(world):
     assert snapshot(world) == before
     assert git_tidy(world) == (0, "", sorted(kept + removed))
     worktrees, refs, head = snapshot(world)
-    assert worktrees == [f"wt-{n}" for n in ("dirty", "handoff", "mine", "recent")]
+    assert worktrees == [f"wt-{n}" for n in ("busy", "dirty", "handoff", "mine", "recent")]
     assert sorted(line.split()[0] for line in refs.splitlines()) == [f"refs/heads/{n}" for n in (
-        "base", "cut", "dirty", "fresh", "handoff", "main", "mine", "onward", "open", "recent")] + ["refs/stash"]
+        "base", "busy", "cut", "dirty", "fresh", "handoff", "main", "mine", "onward", "open", "recent")] + ["refs/stash"]
     assert head == "ref: refs/heads/main\n"
     assert (w / "vault/n.md").read_text() == "note\n"
 

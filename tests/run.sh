@@ -14,7 +14,10 @@
 # Usage: tests/run.sh [--strict] [--changed[=REF] | --bootstrap | --iterm2 | --warp | --wezterm | --wsl | --skills]
 # --changed runs only what tests/suites.toml maps the change to: the paths that differ from the
 # merge-base with REF (default origin/main), working tree and untracked files included. tests/scope.py
-# prints why each path runs what it runs; a path the map does not know runs everything. CI runs all.
+# prints why each path runs what it runs; a path the map does not know runs everything. It also leaves
+# out the e2e tier (`-m "not e2e"` on both pytest runs, and the e2e *_test.sh suites) and prints one
+# `changed: left out e2e: ` line naming what it left out. A plain run and CI run every tier.
+# The edit loop is `uv run pytest -q -p no:xdist -m pure <dir>`.
 # Each suite ends with one line: `pass <suite>`, `fail <suite>` or `skip <suite>: <why>`, then its
 # wall time in whole seconds (`pass bootstrap 312s`). A skip is `unsupported` (this OS cannot run
 # it) or `missing: <prerequisite>`; --strict fails on `missing` so CI cannot go green by not
@@ -41,17 +44,26 @@ for arg in "$@"; do
     *) usage ;;
   esac
 done
-# Without --changed: every suite, pytest over all of pyproject's testpaths, and every *_test.sh.
-pytest_paths=() shell_suites=1
+# Without --changed: every suite, pytest over all of pyproject's testpaths, every *_test.sh and every tier.
+pytest_paths=() shell=("$here"/*_test.sh) not_e2e=()
 if [[ -n $changed ]]; then
   plan=$(python3 -B "$here/scope.py" --base "$changed") || exit 2
   read -r -a suites <<<"$(sed -n 's/^suites: //p' <<<"$plan")"
   read -r -a pytest_paths <<<"$(sed -n 's/^pytest: //p' <<<"$plan")"
-  [[ $(sed -n 's/^shell: //p' <<<"$plan") == yes ]] || shell_suites=0
+  read -r -a shell <<<"$(sed -n 's/^shell: //p' <<<"$plan")"
+  read -r -a shell_e2e <<<"$(sed -n 's/^shell e2e: //p' <<<"$plan")"
   if [[ ${#suites[@]} -eq 0 ]]; then
     echo "changed: nothing differs from $changed; nothing to run"
     exit 0
   fi
+  shell=(${shell[@]+"${shell[@]/#/$here/}"})
+  not_e2e=(-m "not e2e")
+  runs=""
+  ((${#pytest_paths[@]})) && runs=bootstrap
+  [[ " ${suites[*]} " == *" skills "* ]] && runs+="${runs:+, }skills"
+  left=${runs:+tests marked e2e ($runs)}
+  for f in ${shell_e2e[@]+"${shell_e2e[@]}"}; do left+="${left:+, }$f"; done
+  [[ -z $left ]] || echo "changed: left out e2e: $left"
 fi
 
 status=0
@@ -86,11 +98,11 @@ run_bootstrap() {
   # Every tests/*_test.sh runs at once, alongside pytest: each makes its own mktemp HOME and dirs and
   # writes nothing into this checkout. Output is buffered per file and printed below in name order.
   # A file ported to pytest drops out with no edit here; the last port deletes these lines.
-  # --changed leaves these out unless the bootstrap group covers the change.
-  if ((shell_suites)); then
+  # --changed runs only the unmarked ones, and only when the bootstrap group covers the change.
+  if ((${#shell[@]})); then
     shell_out=$(mktemp -d)
     trap 'rm -rf "$shell_out"' EXIT
-    for f in "$here"/*_test.sh; do "$f" >"$shell_out/${f##*/}" 2>&1 & done
+    for f in "${shell[@]}"; do "$f" >"$shell_out/${f##*/}" 2>&1 & done
   fi
   echo "== dt lint"
   # DT_REPO unset: lint this repo, not a fixture.
@@ -104,14 +116,14 @@ run_bootstrap() {
   )
   if [[ -n $changed && ${#pytest_paths[@]} -eq 0 ]]; then
     echo "no pytest group covers this change"
-  elif out=$(cd "$repo" && uv run -q -- python -B -m pytest -q -n auto "${ignore[@]}" \
-               ${pytest_paths[@]+"${pytest_paths[@]}"} 2>&1)
+  elif out=$(cd "$repo" && uv run -q -- python -B -m pytest -q -n auto ${not_e2e[@]+"${not_e2e[@]}"} \
+               "${ignore[@]}" ${pytest_paths[@]+"${pytest_paths[@]}"} 2>&1)
   then echo "$out" | tail -1
   else status=1; echo "$out" | tail -25
   fi
-  ((shell_suites)) || return 0
+  ((${#shell[@]})) || return 0
   wait
-  for f in "$here"/*_test.sh; do suite "${f##*/}" cat "$shell_out/${f##*/}"; done
+  for f in "${shell[@]}"; do suite "${f##*/}" cat "$shell_out/${f##*/}"; done
 }
 
 run_iterm2() {
@@ -166,7 +178,7 @@ run_skills() {
   tests=$(git -C "$repo" ls-files 'skills/**/test_*.py')
   # importlib mode: two test files share the basename test_merge_gate.py.
   # shellcheck disable=SC2086 # one path per word; tracked paths have no spaces
-  out=$(cd "$repo" && uv run -q -- python -B -m pytest -q -p no:cacheprovider \
+  out=$(cd "$repo" && uv run -q -- python -B -m pytest -q -p no:cacheprovider ${not_e2e[@]+"${not_e2e[@]}"} \
     --import-mode=importlib $tests 2>&1) || status=1
   echo "$out" | tail -3
 }
