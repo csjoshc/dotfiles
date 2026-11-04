@@ -69,3 +69,54 @@ def test_a_pass_and_a_fail_end_with_the_seconds_they_ran(tmp_path):
 
 def test_an_unknown_flag_exits_2():
     assert run("--bogus").returncode == 2
+    assert run("--changed=").returncode == 2
+
+
+@pytest.fixture
+def scoped(tmp_path):
+    """A repo holding run.sh and scope.py with a two-group map, and a fake uv that logs its arguments."""
+    repo = tmp_path / "repo"
+    (repo / "tests").mkdir(parents=True)
+    for name in ("run.sh", "scope.py"):
+        shutil.copy2(RUN.parent / name, repo / "tests" / name)
+    (repo / "tests/suites.toml").write_text('untested = ["docs/*"]\n\n[repo]\ntests = ["tests/repo"]\nalways = true\n\n'
+                                            '[bootstrap]\ntests = ["tests/bootstrap"]\nshell = true\ncovers = ["lib/*"]\n')
+    (repo / "tools").mkdir()
+    (repo / "tools/dt.py").write_text("")  # dt lint runs first in run_bootstrap
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (bin_dir / "uv").write_text(f'#!/bin/sh\necho "$*" >> "{tmp_path}/uv.log"\necho "1 passed"\n')
+    (bin_dir / "uv").chmod(0o755)
+    for args in (["init", "-q"], ["add", "-A"], ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false",
+                                                 "commit", "-qm", "base"]):
+        subprocess.run(["git", "-C", str(repo), *args], capture_output=True, timeout=30, check=True)
+
+    def run_changed() -> tuple[subprocess.CompletedProcess[str], list[str]]:
+        result = subprocess.run([str(repo / "tests/run.sh"), "--changed=HEAD"],
+                                env={**os.environ, "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}"},
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=120, check=False)
+        log = tmp_path / "uv.log"
+        return result, log.read_text().splitlines() if log.exists() else []
+
+    return repo, run_changed
+
+
+def test_changed_with_nothing_changed_runs_nothing(scoped):
+    _, run_changed = scoped
+    result, uv_calls = run_changed()
+    assert (result.returncode, uv_calls) == (0, [])
+    assert "changed: nothing differs from HEAD; nothing to run" in result.stdout
+
+
+def test_changed_runs_only_the_mapped_pytest_paths_and_shell_suites_only_when_mapped(scoped):
+    repo, run_changed = scoped
+    (repo / "docs").mkdir()
+    (repo / "docs/a.md").write_text("x\n")
+    result, uv_calls = run_changed()
+    assert [c.split()[-1] for c in uv_calls] == ["tests/repo"], result.stdout
+    assert "== git tidy" not in result.stdout and has_line(r"^pass bootstrap", result.stdout), result.stdout
+    (repo / "lib").mkdir()
+    (repo / "lib/a.sh").write_text("x\n")
+    result, uv_calls = run_changed()
+    assert uv_calls[-1].split()[-2:] == ["tests/bootstrap", "tests/repo"], result.stdout
+    assert "== git tidy" in result.stdout, "the bootstrap group brings the shell suites"
