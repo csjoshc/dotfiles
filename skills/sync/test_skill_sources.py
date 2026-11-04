@@ -178,9 +178,13 @@ class SourceTests(unittest.TestCase):
 
     def test_hidden_unicode_audit_is_read_only(self):
         sources.sync_sources(self.master)
-        (self.master / ".vendor/sample/bundle/SKILL.md").write_text("x\u200by\n")
-        git(self.master / ".vendor/sample", "commit", "-qam", "local")
-        self.write_manifest(commit=git(self.master / ".vendor/sample", "rev-parse", "HEAD"))
+        clone = self.master / ".vendor/sample"
+        # CI has no global git identity to fall back on, and the clone does not inherit setUp's.
+        git(clone, "config", "user.name", "Test")
+        git(clone, "config", "user.email", "test@example.invalid")
+        (clone / "bundle/SKILL.md").write_text("x\u200by\n")
+        git(clone, "commit", "-qam", "local")
+        self.write_manifest(commit=git(clone, "rev-parse", "HEAD"))
         with self.assertRaisesRegex(RuntimeError, r"hidden Unicode in SKILL\.md"):
             sources.sync_sources(self.master, audit=True)
         self.assertTrue(sources.is_link(self.master / "sample"))
