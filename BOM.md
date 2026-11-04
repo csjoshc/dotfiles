@@ -150,11 +150,11 @@ Not links, on purpose:
   A body file the wrapper cannot read blocks, because the text cannot be checked.
   Text that is not in the arguments is not read: base64 `content=`, `\u` escapes, a script that calls the API itself.
   The wrapper only runs where `gh` resolves to `~/.local/bin/gh` first on PATH.
-  The real gh by absolute path (`/opt/homebrew/bin/gh`), or from a harness whose PATH lacks `~/.local/bin`, skips the signature check and the non-interactive merge block, and `merge-gate.py` does not match a path-qualified `gh` either.
+  The real gh by absolute path (`/opt/homebrew/bin/gh`), or from a harness whose PATH lacks `~/.local/bin`, skips the signature check and the non-interactive merge block, so for a merge only `merge-gate.py` still applies.
   There is no robust fix inside the repo: a path check in a hook is bypassed by `env`, `command` or a PATH prefix, and the real fix is outside it (a server-side check).
   The rule against agent attribution is in `~/AGENTS.md`, so the guard makes it hold without that context.
   It fails open with a warning when its guard is missing (the commit-msg stub and `gh-guard.sh` alike), because a style rule must not block every commit on a machine that has not run `bootstrap.sh`.
-  `git commit --no-verify` bypasses it like any other hook.
+  `git commit --no-verify` bypasses it like any other hook; `merge-gate` blocks that, `commit -n` and pre-commit's `SKIP=` in agent tool calls.
 - Native agent registration is reconciled through `/sync hooks` in `~/dotfiles`; hook implementations live under `skills/hooks/`.
   Terminal prompts and local hooks prevent accidents; they do not authenticate a human or replace server-side protections.
 - Reconcile with the settings-migration procedure before changing local files.

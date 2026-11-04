@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # Source me: . confluence_env.sh
 # Checks CONFLUENCE_URL (ends in /wiki), CONFLUENCE_USERNAME and CONFLUENCE_API_TOKEN, all from the
 # environment (work.env), or prints what is missing and returns 1.

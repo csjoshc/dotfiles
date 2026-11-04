@@ -8,6 +8,7 @@ that omits any required block, or emits malformed content inside one, fails
 
 - REVIEW-PHASE-0
 - REVIEW-FINDINGS
+- REVIEW-FIXED
 - REVIEW-LEDGER
 - REVIEW-GATE
 - Source tags
@@ -127,6 +128,28 @@ from reproducible evidence.
 
 ---
 
+## REVIEW-FIXED
+
+Used by `pr-review` only, when a disposition fixed findings. One row per fixed finding.
+
+````markdown
+```REVIEW-FIXED
+- id: F-001
+  commit: 4d06a86
+  verification: |
+    example run under zsh, bash and sh reports exit=3; pre-commit and the skills suite exit 0
+```
+````
+
+- `id` names a `REVIEW-FINDINGS` row with `status: VALIDATED`, listed once.
+- `verification` says what was run on the fixed code and what it showed.
+- `commit` is optional: a fix can stay uncommitted under a no-commit instruction.
+
+`fixed_findings_resolve` in `validate.py` rejects a row that breaks any of these.
+A transcript with no fixes has no `REVIEW-FIXED` block.
+
+---
+
 ## REVIEW-LEDGER
 
 YAML block, emitted once at the end of every review response.
@@ -210,7 +233,8 @@ Every review transcript ends with, in order:
 2. `REVIEW-GATE: phase-0 → phase-1` (cleanup only).
 3. One or more `REVIEW-FINDINGS` blocks.
 4. `REVIEW-GATE: phase-1 → report`.
-5. `REVIEW-LEDGER`.
-6. `REVIEW-GATE: report → post` (pr-review PR mode only, immediately before `gh api`).
+5. `REVIEW-FIXED` (pr-review, only when findings were fixed).
+6. `REVIEW-LEDGER`.
+7. `REVIEW-GATE: report → post` (pr-review PR mode only, immediately before `gh api`).
 
 Any deviation trips `reviews/validate.py`.

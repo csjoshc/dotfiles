@@ -43,7 +43,7 @@ Do not restate the plan. Do not praise. Do not suggest work outside the stated g
    If it still ties, the smaller scope wins until a second real consumer exists, unless the failure lens flags irreversible harm, data loss or a security boundary.
    A tie whose smaller scope leaves a known failure mode open is not resolved here; it goes to step 4.
 4. Escalate to the user, as a forced choice with your recommendation, only when the outcome changes scope, cost, or a Decided entry, or leaves a known failure mode open.
-5. Record every finding in the ledger's Panel section as accepted, rejected (reason) or escalated.
+5. Record every finding in the ledger's Panel section as accepted, rejected (reason) or escalated, never as Deferred and never by overturning a Decided entry.
 6. One round. Re-run a lens only if synthesis changed the architecture it reviewed.
 
 An agent told to find problems finds problems.

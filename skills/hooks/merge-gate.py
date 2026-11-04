@@ -22,6 +22,7 @@ Out of scope: programs that call git or the API themselves, and git reset --hard
 Also blocks (own message, not the merge advice):
 - git switch/checkout that moves the primary checkout off main/master (a linked worktree is fine)
 - git add -f/--force of local planning dirs (.agent-local/, .plan/, .tickets/, .handoff/)
+- skipping hooks: --no-verify on any git call, commit -n, and a SKIP=<ids> prefix (pre-commit)
 A git probe that times out blocks (fail closed).
 """
 from __future__ import annotations
@@ -75,6 +76,11 @@ MCP_KNOWN = MCP_BLOCKED | MCP_BRANCH_WRITERS | {"pull_request_review_write"}
 LINE_END = re.compile(r"<(?:CR|LF)>")
 TYPED_KEY = re.compile(r"<[A-Za-z][A-Za-z0-9-]*>")
 GIT_CONFIG_ENV = re.compile(r"GIT_CONFIG_(?:KEY_\d+|PARAMETERS)=")
+PRE_COMMIT_SKIP = re.compile(r"SKIP=\S")  # pre-commit's per-hook opt-out; an empty SKIP= is a no-op
+# git accepts any unambiguous prefix; --no-ver is ambiguous with --no-verbose, so git refuses it.
+NO_VERIFY = re.compile(r"--no-veri(?:fy?)?")
+# commit short options that take the rest of their cluster as a value, so `-uno` holds no -n.
+COMMIT_VALUE_SHORTS = set("mFCctSu")
 GIT_TIMEOUT = 1  # seconds per git probe; the hook's own budget is 5s
 # History-moving commands that import other work into the current branch.
 LOCAL_MERGERS = {"merge", "cherry-pick", "rebase", "am", "revert"}
@@ -165,9 +171,11 @@ def git_commands(command: str, cwd: str):
         if at is None:
             continue
         rest, repo = words[at + 1:], cwd
-        for assignment in words[:at]:  # GIT_CONFIG_KEY_0=core.hooksPath git ...
+        for assignment in words[:at]:  # GIT_CONFIG_KEY_0=core.hooksPath git ..., SKIP=ruff git ...
             if GIT_CONFIG_ENV.match(assignment):
                 yield repo, "-c", [assignment], switched
+            elif PRE_COMMIT_SKIP.match(assignment):
+                yield repo, "SKIP", [assignment], switched
         while rest and rest[0].startswith("-"):  # git -C dir push ...
             if rest[0] == "-C" and len(rest) > 1:
                 repo = os.path.join(cwd, os.path.expanduser(rest[1]))
@@ -190,6 +198,24 @@ def overrides_hooks(command: str, cwd: str) -> bool:
         reading = {"--get", "--get-all", "--get-regexp", "--list", "-l"} & set(args)
         if sub == "config" and not reading and any(a.lower() == "core.hookspath" for a in args):
             return True
+    return False
+
+
+def skips_verify(command: str, cwd: str) -> bool:
+    """--no-verify on any git call, commit -n, or SKIP=<ids>: each runs git without its hooks."""
+    for _, sub, args, _ in git_commands(command, cwd):
+        if sub == "SKIP":
+            return True
+        for word in args:
+            if word == "--":  # pathspecs follow
+                break
+            if NO_VERIFY.fullmatch(word):
+                return True
+            if sub == "commit" and word.startswith("-") and not word.startswith("--"):
+                cluster = next((word[:i] for i, c in enumerate(word) if c in COMMIT_VALUE_SHORTS),
+                               word)
+                if "n" in cluster:
+                    return True
     return False
 
 
@@ -375,6 +401,9 @@ def reason(payload: dict) -> str | None:
         return "git push to a protected branch"
     if overrides_hooks(command, cwd):
         return "overriding core.hooksPath"
+    if skips_verify(command, cwd):
+        return ("skipping git hooks (--no-verify, commit -n or SKIP=); fix what the hook "
+                "reports instead")
     if leaves_primary_main(command, cwd):
         return "moving the primary checkout off main (use `treehouse get` or .worktrees/<slug>)"
     if force_adds_planning(command, cwd):
@@ -384,7 +413,7 @@ def reason(payload: dict) -> str | None:
     return None
 
 
-OWN_ADVICE = ("moving the primary", "force-adding")
+OWN_ADVICE = ("moving the primary", "force-adding", "skipping git hooks")
 
 
 def main() -> int:

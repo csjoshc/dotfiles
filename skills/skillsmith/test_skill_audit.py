@@ -206,6 +206,39 @@ def test_options_between_the_root_and_the_paths(tmp_path):
     assert "packs/" not in result.stdout
 
 
+PIPESTATUS_BLOCK = '```{lang}\n{first}cmd 2>&1 | tee "$log"\necho "exit=${{PIPESTATUS[0]}}"\n```\n'
+
+
+@pytest.mark.parametrize("lang", ["sh", "bash", "shell", "zsh"])
+@pytest.mark.parametrize("kind", ["skill", "pool"])
+def test_bash_only_variable_in_a_shell_example_fails(tmp_path, kind, lang):
+    """A snippet runs in the harness shell, zsh on macOS, where PIPESTATUS reads empty."""
+    if kind == "skill":
+        write(tmp_path / "good" / "SKILL.md", GOOD_SKILL.format(name="good"))
+    notes = write(tmp_path / "good" / "NOTES.md",
+                  "# Notes\n\n" + PIPESTATUS_BLOCK.format(lang=lang, first=""))
+    result = audit(tmp_path)
+    assert result.returncode == 1, result.stdout
+    assert "[FAIL] good/NOTES.md :: shell-portability" in result.stdout
+    assert "line 5" in result.stdout and "PIPESTATUS" in result.stdout
+
+    notes.write_text(notes.read_text().replace("${PIPESTATUS[0]}", "$?"))
+    result = audit(tmp_path)
+    assert result.returncode == 0, result.stdout
+
+
+@pytest.mark.parametrize("text", [
+    "# Notes\n\nZsh has no `PIPESTATUS`; use `$?` after a redirect.\n",
+    "# Notes\n\n" + PIPESTATUS_BLOCK.format(lang="sh", first="#!/usr/bin/env bash\n"),
+    "# Notes\n\n" + PIPESTATUS_BLOCK.format(lang="python", first=""),
+])
+def test_bash_only_variable_outside_a_harness_shell_example_passes(tmp_path, text):
+    write(tmp_path / "good" / "SKILL.md", GOOD_SKILL.format(name="good"))
+    write(tmp_path / "good" / "NOTES.md", text)
+    result = audit(tmp_path)
+    assert result.returncode == 0, result.stdout
+
+
 def test_warnings_do_not_fail_the_gate(tmp_path):
     write(tmp_path / "good" / "SKILL.md", GOOD_SKILL.format(name="good"))
     notes = "\n".join(f"line {n}" for n in range(120)) + "\n"

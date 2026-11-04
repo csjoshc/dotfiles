@@ -104,3 +104,31 @@ def test_registrar_still_lists_all_checks():
     names = [fn.__name__ for fn in validate._CHECKS]
     assert "structural_findings_have_proof" in names
     assert "proof_targets_exist" in names
+    assert "fixed_findings_resolve" in names
+
+
+def fixed_errors(fixed: str, status: str = "VALIDATED"):
+    text = TRANSCRIPT.format(severity="MEDIUM", proof="n/a").replace("VALIDATED", status)
+    t = validate.parse_transcript(text + "\n```REVIEW-FIXED\n" + fixed + "\n```\n", skill="pr-review")
+    return validate.fixed_findings_resolve(t)
+
+
+def test_fixed_row_for_a_validated_finding_passes():
+    assert fixed_errors("- id: F-001\n  commit: 4d06a86\n  verification: |\n    rerun exits 0") == []
+
+
+@pytest.mark.parametrize("fixed,status,needle", [
+    ("- id: F-009\n  verification: rerun exits 0", "VALIDATED", "no REVIEW-FINDINGS row"),
+    ("- id: F-001\n  verification: rerun exits 0", "DISMISSED", "is DISMISSED"),
+    ("- id: F-001\n  commit: 4d06a86", "VALIDATED", "missing verification"),
+    ("- id: F-001\n  verification: a\n- id: F-001\n  verification: b", "VALIDATED", "listed twice"),
+    ("F-001 fixed in 4d06a86", "VALIDATED", "not a list of rows"),
+])
+def test_fixed_row_that_does_not_resolve_fails(fixed, status, needle):
+    errors = fixed_errors(fixed, status)
+    assert any(needle in e for e in errors), errors
+
+
+def test_transcript_without_fixes_needs_no_fixed_block():
+    t = validate.parse_transcript(TRANSCRIPT.format(severity="MEDIUM", proof="n/a"), skill="pr-review")
+    assert validate.fixed_findings_resolve(t) == []

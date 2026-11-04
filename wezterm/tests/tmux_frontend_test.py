@@ -368,9 +368,9 @@ class SessionTests(unittest.TestCase):
     def tmux(self, *args):
         return subprocess.run([TMUX, "-L", self.server, *args], capture_output=True, text=True).stdout
 
-    def window(self, seconds):
+    def window(self, seconds, screen="/dev/null"):
         """A WezTerm window for `seconds`: attach.sh on a pseudo-terminal, then closed."""
-        cmd = ["script", "-q", "/dev/null", "bash", str(TMUX_DIR / "attach.sh")]
+        cmd = ["script", "-q", screen, "bash", str(TMUX_DIR / "attach.sh")]
         proc = subprocess.Popen(["perl", "-e", f"alarm {seconds}; exec @ARGV", *cmd], env=self.env,
                                 stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         self.addCleanup(self.reap, proc)
@@ -469,6 +469,31 @@ class SessionTests(unittest.TestCase):
             time.sleep(0.2)
             return self.tmux("display-message", "-p", "-c", client, "#{window_index}").strip() == "3"
         self.wait(clicked, "clicking the third tab did not select it")
+
+    def test_a_click_in_a_pane_keeps_the_clipboard_and_a_drag_copies(self):
+        # A click with a jitter enters copy mode with nothing selected; copying that sent an empty
+        # OSC 52 and wiped the Mac clipboard after every focus click.
+        self.tmux("-f", str(TMUX_DIR / "tmux.conf"), "new-session", "-d", "-s", "k", "-c", "/tmp",
+                  "printf 'hello world\\n'; exec sleep 300")
+        with tempfile.NamedTemporaryFile() as screen:
+            proc = self.window(30, screen.name)
+            self.wait(lambda: any(s[1] == "1" for s in self.sessions()), "no attach")
+            # pane_top counts from below the top status line, and SGR rows count from 1.
+            row = int(self.tmux("display-message", "-p", "-t", "k", "#{pane_top}")) + 2
+
+            # Press, a drag that stays on the cell, release: a click with a small jitter. Then a
+            # drag over "hello". Each OSC 52 is one clipboard write; only the drag may make one.
+            for code, column, end in [(0, 5, "M"), (32, 5, "M"), (0, 5, "m"),
+                                      (0, 1, "M"), (32, 3, "M"), (32, 6, "M"), (0, 6, "m")]:
+                proc.stdin.write(f"\x1b[<{code};{column};{row}{end}".encode())
+                proc.stdin.flush()
+                time.sleep(0.15)
+            self.wait(lambda: "hello" in self.tmux("show-buffer"), "a drag over 'hello' did not copy it")
+            # script(1) on macOS writes its file only as it exits.
+            self.tmux("kill-server")
+            proc.wait(10)
+            writes = re.findall(rb"\x1b\]52;[^;]*;([^\x07\x1b]*)", Path(screen.name).read_bytes())
+            self.assertEqual(writes, [b"aGVsbG8="], "a click wrote the clipboard")
 
     def test_close_pane_closes_a_plain_program_at_once(self):
         self.tmux("-f", str(TMUX_DIR / "tmux.conf"), "new-session", "-d", "-s", "c")
