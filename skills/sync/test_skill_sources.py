@@ -104,6 +104,32 @@ class SourceTests(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertIn("source checkout missing", result.stderr)
 
+    @unittest.skipIf(os.name == "nt", "the git shim is a POSIX shell script")
+    def test_two_concurrent_installs_both_succeed(self):
+        # The shim holds each clone until both runs reach one, so both passed the missing-checkout check.
+        # Its 120 s cap only keeps a run that died early from stalling the suite.
+        barrier, shim = self.root / "barrier", self.root / "bin"
+        barrier.mkdir()
+        shim.mkdir()
+        (shim / "git").write_text(
+            '#!/bin/sh\n'
+            'case " $* " in *" clone "*) touch "$BARRIER/$$"; n=0\n'
+            '  while [ "$(ls "$BARRIER" | wc -l)" -lt 2 ] && [ $n -lt 2400 ]; do sleep .05; n=$((n + 1)); done ;; esac\n'
+            'exec "$REAL_GIT" "$@"\n')
+        (shim / "git").chmod(0o755)
+        env = {**os.environ, "PATH": f"{shim}{os.pathsep}{os.environ['PATH']}",
+               "BARRIER": str(barrier), "REAL_GIT": shutil.which("git")}
+        command = [sys.executable, "-I", str(Path(__file__).with_name("skill_sources.py")), "--master", str(self.master)]
+        runs = [subprocess.Popen(command, env=env, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                for _ in range(2)]
+        for run in runs:
+            _, stderr = run.communicate(timeout=300)
+            self.assertEqual(run.returncode, 0, stderr)
+        self.assertEqual(len(os.listdir(barrier)), 2, "both runs cloned")
+        self.assertEqual(git(self.master / ".vendor/sample", "rev-parse", "HEAD"), self.pin)
+        self.assertEqual((self.master / "sample/SKILL.md").read_text(), "version one\n")
+        self.assertEqual(os.listdir(self.master / ".vendor"), ["sample"], "no staged clone left behind")
+
     def test_sync_stops_before_platform_repair_on_source_failure(self):
         for name in ("sync.py", "skill_sources.py", "directory_links.py"):
             shutil.copyfile(Path(__file__).with_name(name), self.master / "sync" / name)
