@@ -84,7 +84,8 @@ Link targets are relative to each destination where the platform supports it.
 | `git/guard/reject-agent-trailer.sh` | `~/.config/git/reject-agent-trailer` | `bootstrap.sh` / `bootstrap-wsl.sh` |
 | `git/template` | `~/.config/git/template` | `bootstrap.sh` / `bootstrap-wsl.sh` |
 | `git/tidy.sh` | `~/.local/bin/git-tidy` (run as `git tidy`) | `bootstrap.sh` / `bootstrap-wsl.sh` |
-| `tools/dt.py` | `~/.local/bin/dt` | `bootstrap.sh` |
+| `tools/dt.py` | `~/.local/bin/dt` | `bootstrap.sh` / `bootstrap-wsl.sh` |
+| `tools/dt.ps1` | Run from the primary Windows checkout with `pwsh -File tools/dt.ps1` | Native PowerShell + Python |
 | `nvim` | `~/.config/nvim` | `bootstrap.sh` |
 | `wezterm/wezterm.lua` | `~/.config/wezterm/wezterm.lua` | `bootstrap.sh` |
 | `wezterm/lib` | `~/.config/wezterm/lib` | `bootstrap.sh` |
@@ -176,11 +177,11 @@ Apps read these at launch; press-and-hold needs a logout.
 
 - Config is linked, so edits are live; WezTerm reloads on save.
 - `~/.config/wezterm/local.lua` is the per-machine override and must `return function(config) ... end`.
-- On Mac, WezTerm runs tmux as its backend by default (`wezterm/lib/tmux_frontend.lua`, `wezterm/tmux/`): tmux owns panes, tabs, layout and agent status, and each WezTerm window is one tmux session on the `wezterm` server (`tmux -L wezterm`).
+- On Mac and Windows, WezTerm runs tmux by default (`wezterm/lib/tmux_frontend.lua`, `wezterm/tmux/`). Each WezTerm window attaches to a session on the `wezterm` server. On Windows that server runs in WSL.
   An empty `~/.config/wezterm/native` file switches back to the native mux setup; `WEZTERM_FRONTEND=native|tmux` overrides both for a shell launch or a test.
   Either switch, and the link `bootstrap.sh` adds, takes effect when WezTerm restarts (Cmd+Q), not on a config reload.
   Panes open in the native mux server stay there after the switch; finish them first, or switch back to reach them.
-  Requires Homebrew `tmux` (Brewfile).
+  Requires Homebrew `tmux` on Mac and Ubuntu `tmux` in WSL (`wsl/packages.apt`).
 - The tab bar layout was checked on nightly `20261010-083911-e2a98e1b`; after an upgrade look at the tab bar once.
 - `~/.wezterm.lua` or `WEZTERM_CONFIG_FILE` shadows the linked config; neither should exist.
 - Windows opens `Ubuntu-24.04` WSL login zsh (`WEZTERM_WSL_DISTRO` overrides); PowerShell stays in the launch menu.

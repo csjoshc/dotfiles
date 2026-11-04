@@ -85,7 +85,8 @@ class CombinedRunnerTests(unittest.TestCase):
             script.write_text("""$global:calls=[Collections.Generic.List[string]]::new()
 function python {
     $global:calls.Add($(if ($args[0] -like '*wsl_bridge.py') { 'windows-wsl' }
-        elseif (($args -join ' ') -like '*terminal*unit*') { 'terminal-offline' } else { 'native' }))
+        elseif (($args -join ' ') -like '*terminal*unit*') { 'terminal-offline' }
+        elseif (($args -join ' ') -like '*dt_platform_test.py*') { 'dt-native' } else { 'native' }))
     $global:LASTEXITCODE=0
 }
 function wsl.exe {
@@ -101,5 +102,5 @@ exit $result
             result = subprocess.run(['pwsh', '-NoProfile', '-File', str(script)],
                                     capture_output=True, text=True, timeout=30)
             self.assertEqual(json.loads(result.stdout.strip()),
-                             ['native', 'terminal-offline', 'wezterm', 'windows-wsl', 'wsl'])
+                             ['native', 'terminal-offline', 'dt-native', 'wezterm', 'windows-wsl', 'wsl'])
             self.assertNotEqual(result.returncode, 0, result.stderr)

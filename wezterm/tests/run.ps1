@@ -61,9 +61,15 @@ try {
     if ($LASTEXITCODE -ne 0) { $failures++ }
     & python (Join-Path $PSScriptRoot 'windows_wsl_test.py')
     if ($LASTEXITCODE -ne 0) { $failures++ }
+    & python -B (Join-Path $PSScriptRoot 'windows_tmux_test.py')
+    if ($LASTEXITCODE -ne 0) { $failures++ }
     $linuxTest = (& wsl.exe --distribution $distro --exec wslpath -u "$root/tests/wsl_bridge_test.py").Trim()
     if ($LASTEXITCODE -ne 0) { throw 'Could not resolve Linux test path' }
     & wsl.exe --distribution $distro --exec python3 $linuxTest
+    if ($LASTEXITCODE -ne 0) { $failures++ }
+    $linuxTmuxTest = (& wsl.exe --distribution $distro --exec wslpath -u "$root/tests/tmux_wsl_test.py").Trim()
+    if ($LASTEXITCODE -ne 0) { throw 'Could not resolve WSL tmux test path' }
+    & wsl.exe --distribution $distro --exec python3 -B $linuxTmuxTest
     if ($LASTEXITCODE -ne 0) { $failures++ }
     Write-Output "WINDOWS RUNTIME GATE: $failures failing suites; evidence: $temporary"
 } finally {
