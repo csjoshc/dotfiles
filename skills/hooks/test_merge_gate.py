@@ -81,6 +81,8 @@ GH_SPELLINGS = [
     '"$HOME/.local/bin/gh"',
     "\\gh",
     '"/opt/my tools/gh"',
+    "gh.exe",
+    '"/mnt/c/Program Files/GitHub CLI/gh.exe"',
 ]
 GH_MERGING_ARGS = [
     "pr merge 5 --squash",
