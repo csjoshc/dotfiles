@@ -175,6 +175,11 @@ class TabFormatTests(unittest.TestCase):
         return subprocess.run([TMUX, "-L", self.server, *args], env=self.env, capture_output=True,
                               text=True, timeout=10).stdout
 
+    def test_no_tab_format_runs_a_job(self):
+        # A #() job on the tab path put 100-300 ms on every tab open, close and switch.
+        options = self.tmux("show-options", "-g").splitlines()
+        self.assertEqual([o for o in options if o.startswith(("status-left", "@bar_")) and "#(" in o], [])
+
     def program(self, name, title):
         """The first tab runs a program called `name` (tmux names a pane by its executable)."""
         path = self.root / name
