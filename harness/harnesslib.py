@@ -21,7 +21,7 @@ GATE = REPO / "skills/hooks/merge-gate.py"
 ADAPTERS = REPO / "skills/hooks/adapters"
 GATE_MARK = "merge-gate"
 REPLY_GATE = REPO / "skills/hooks/reply-gate.py"
-REPLY_MARK = "reply-gate"
+REPLY_MARK = "/hooks/reply-gate.py"  # a path component, so a stale checkout's entry still matches
 # Hooks this repo used to register; apply removes them so a deleted script never runs (or fails).
 RETIRED = tuple(MANAGED["retired_hooks"])
 # Drift words shared with bootstrap.sh --status; the rest describe what apply did.
@@ -285,15 +285,26 @@ def runs_gate(group: dict[str, Any]) -> bool:
 
 
 def merge_reply(data: dict[str, Any]) -> str | None:
-    """The Stop hook that sends an over-long reply back once. Claude and Codex share its contract."""
+    """The Stop hook that sends an over-long reply back once. Claude and Codex share its contract.
+
+    Stop exit 2 means "keep going" on both, and python exits 2 for a missing file, so a moved or
+    deleted checkout must exit 0 in the shell before python runs. Only our own entry is swapped:
+    a group may also hold another tool's hook.
+    """
     spec = MANAGED["reply_gate"]
-    desired = {"hooks": [{"type": "command", "timeout": spec["timeout"],
-                          "command": command("python3", str(REPLY_GATE), "--max-words", str(spec["max_words"]))}]}
-    return replace_group(hook_groups(data, "Stop"), desired, runs_reply)
-
-
-def runs_reply(group: dict[str, Any]) -> bool:
-    return any(isinstance(h, dict) and REPLY_MARK in str(h.get("command", "")) for h in group.get("hooks") or [])
+    desired = {"type": "command", "timeout": spec["timeout"],
+               "command": command("/bin/sh", "-c", '[ -f "$1" ] || exit 0; exec python3 "$@"', "reply-gate",
+                                  str(REPLY_GATE), "--max-words", str(spec["max_words"]))}
+    groups = hook_groups(data, "Stop")
+    for group in groups:
+        for i, hook in enumerate(group.get("hooks", [])):
+            if REPLY_MARK in str(hook.get("command", "")):
+                if hook == desired:
+                    return None
+                group["hooks"][i] = desired
+                return "DRIFT"
+    groups.append({"hooks": [desired]})
+    return "MISSING"
 
 
 class Guard:

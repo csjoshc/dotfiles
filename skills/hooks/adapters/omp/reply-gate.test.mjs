@@ -12,10 +12,11 @@ const words = (n) => Array(n).fill("word").join(" ")
 assert.equal(verdict({ last_assistant_message: words(5), stop_hook_active: false }), null)
 assert.match(verdict({ last_assistant_message: words(5000), stop_hook_active: false }), /cap is \d+/)
 
-function session(answers) {
+function session(answers, send = () => {}) {
   const handlers = {}
   const sent = []
-  extension({ on: (name, fn) => (handlers[name] = fn), sendUserMessage: (...a) => sent.push(a) }, { verdict: () => answers.shift() ?? null })
+  const sendUserMessage = (...a) => (sent.push(a), send(...a))
+  extension({ on: (name, fn) => (handlers[name] = fn), sendUserMessage }, { verdict: () => answers.shift() ?? null })
   return { end: (event, ctx = { hasUI: true }) => handlers.agent_end(event, ctx), sent }
 }
 
@@ -40,4 +41,21 @@ s.end(reply("a"))
 s.end(reply("b", "aborted"))
 s.end(reply("c"))
 assert.deepEqual(s.sent.map(([r]) => r), ["first", "second"])
+// The settle fields wezterm-notify.js checks hold a gate back too.
+s = session(["too long", "too long", "too long"])
+s.end({ ...reply("a"), awaitingAsyncWork: true })
+s.end({ ...reply("a"), isTerminal: false })
+s.end({ ...reply("a"), yielded: false })
+assert.equal(s.sent.length, 0)
+
+// A throwing or rejecting follow-up never reaches the agent and leaves the next reply gated.
+s = session(["first", "second"], () => { throw new Error("boom") })
+s.end(reply("a"))
+s.end(reply("b"))
+assert.equal(s.sent.length, 2)
+s = session(["first", "second"], () => Promise.reject(new Error("nope")))
+s.end(reply("a"))
+await new Promise((resolve) => setImmediate(resolve))
+s.end(reply("b"))
+assert.equal(s.sent.length, 2)
 console.log("OMP REPLY-GATE TEST: ok")

@@ -365,6 +365,28 @@ class ReplyGateTests(HarnessCase):
         self.assertEqual(len(groups), 1)
         self.assertIn(str(harnesslib.REPLY_GATE), groups[0]["hooks"][0]["command"])
 
+    def test_a_moved_checkout_exits_zero_not_pythons_two(self):
+        # Stop exit 2 means "keep going", so a missing script must never reach python.
+        self.settings()
+        self.apply("claude.reply")
+        command = self.commands("Stop")[0].replace(str(harnesslib.REPLY_GATE), "/nonexistent/hooks/reply-gate.py")
+        result = subprocess.run(["/bin/sh", "-c", command], input="{}", capture_output=True, text=True,
+                                check=False, cwd="/")
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (0, "", ""))
+
+    def test_only_our_entry_is_replaced_and_lookalike_hooks_are_left_alone(self):
+        lookalike = {"hooks": [{"type": "command", "command": "/bin/my-reply-gate-logger.sh"},
+                               {"type": "command", "command": "/bin/keep-me"}]}
+        stale = {"hooks": [{"type": "command", "command": "/bin/other-tool"},
+                           {"type": "command", "command": "python3 /old/skills/hooks/reply-gate.py --max-words 9"}]}
+        path = self.settings({"hooks": {"Stop": [lookalike, stale]}})
+        self.apply("claude.reply")
+        groups = json.loads(path.read_text())["hooks"]["Stop"]
+        self.assertEqual(groups[0], lookalike)
+        self.assertEqual(groups[1]["hooks"][0]["command"], "/bin/other-tool")
+        self.assertIn(str(harnesslib.REPLY_GATE), groups[1]["hooks"][1]["command"])
+        self.assertEqual(len(groups), 2)
+
     def test_notify_and_reply_share_the_stop_event(self):
         self.settings()
         self.assertEqual(self.apply("claude.notify", "claude.reply").returncode, 0)

@@ -103,7 +103,7 @@ The owner asked for a mechanical backstop to the brevity rule in `~/AGENTS.md`, 
 Its answers to the escalation questions below:
 
 - Failure mode: long, unfocused replies that cost the reader attention, which an instruction alone does not hold.
-- Frequency: the check runs every turn and takes milliseconds; it blocks only a reply over `reply_gate.max_words` in `harness/managed.json`.
+- Frequency: the check runs every turn and adds about 0.2 s, mostly Python startup; it blocks only a reply over `reply_gate.max_words` in `harness/managed.json`.
 - False positives: a long answer the user asked for is sent back once.
   The rewrite turn always passes, and the block text tells the agent to write a requested document to a file.
 - Miss cost: reader time, not data.
@@ -218,7 +218,8 @@ Codex Cloud and OpenCode remote sessions run no local hooks at all; only server-
 ### Reply gate registrations
 
 `hooks/reply-gate.py --max-words N` reads a Stop-style payload and prints `{"decision": "block", "reason": ...}` for a reply over the cap.
-It reads `last_assistant_message` and `stop_hook_active`, passes the rewrite turn, and exits 1 (never 2) on a bad payload, so a fault cannot halt a session.
+It reads `last_assistant_message` and `stop_hook_active`, passes the rewrite turn, and exits 1 (never 2) on a bad payload.
+The registered command is `/bin/sh -c` with a `[ -f script ] || exit 0` guard, because Stop exit 2 means "keep going" and python exits 2 for a missing file; a moved or deleted checkout therefore passes instead of looping.
 The cap is `reply_gate.max_words` in `harness/managed.json`; `apply.py` writes it into each command.
 
 | Harness | Registration | Status |
@@ -230,6 +231,7 @@ The cap is `reply_gate.max_words` in `harness/managed.json`; `apply.py` writes i
 | OpenCode, Cursor, others | none | Not built: no verified way to send a follow-up after a finished turn |
 
 Claude Code, Codex and OMP all send the verdict back as a new turn, so the user sees the first draft and then the rewrite.
+Known gaps, filed as a local follow-up ticket: Claude and Codex also gate headless runs (`claude -p`, `codex exec`) while OMP gates interactive sessions only; the notify hooks flag "done" on the first draft; and WSL applies an explicit part list in `wsl/lib/config.sh` with no `reply`, so the gate is Mac-only until it is added there.
 
 ### Evidence and limits
 

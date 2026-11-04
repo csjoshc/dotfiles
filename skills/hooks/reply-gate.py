@@ -14,8 +14,9 @@ import json
 import re
 import sys
 
-# An unclosed fence runs to the end of the text, as markdown renderers treat it.
-FENCE = re.compile(r"^(```|~~~).*?(?:^\1[^\n]*$|\Z)", re.DOTALL | re.MULTILINE)
+# A fence opens with 3+ backticks or tildes, indented when nested in a list; a backtick fence's
+# info string holds no backtick, so a line like ```foo``` is prose.
+OPEN = re.compile(r"^[ \t]*(`{3,}|~{3,})(.*)$")
 REASON = (
     "Your reply is {words} words; the cap is {cap}. Rewrite it shorter: lead with the answer or the "
     "decision needed, cut process narration and recaps of output the user can see, state a caveat once. "
@@ -24,7 +25,21 @@ REASON = (
 
 
 def prose_words(text: str) -> int:
-    return len(FENCE.sub("", text).split())
+    """Words outside fenced code. A fence closes on a line of only its own character, at least as
+    long as the opener; an unclosed fence runs to the end, as markdown renderers treat it."""
+    count, fence = 0, ""
+    for line in text.splitlines():
+        if fence:
+            bare = line.strip()
+            if len(bare) >= len(fence) and set(bare) == {fence[0]}:
+                fence = ""
+            continue
+        opener = OPEN.match(line)
+        if opener and not (opener.group(1)[0] == "`" and "`" in opener.group(2)):
+            fence = opener.group(1)
+            continue
+        count += len(line.split())
+    return count
 
 
 def max_words(argv: list[str]) -> int:

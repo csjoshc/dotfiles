@@ -45,7 +45,10 @@ export default function replyGate(pi, deps = { verdict }) {
   let rewriting = false // the turn after our follow-up is the rewrite, and it always passes
   pi.on("agent_end", (event, ctx) => {
     // Headless child runners share this extension; their reports are not the user's reply.
-    if (!ctx.hasUI || event.willContinue) return
+    // The settle fields are the ones wezterm-notify.js checks: 18.12.2 sends willContinue,
+    // RPC and newer payloads send the rest.
+    if (!ctx.hasUI || event.willContinue || event.awaitingAsyncWork) return
+    if (event.isTerminal === false || event.yielded === false) return
     if (rewriting) {
       rewriting = false
       return
@@ -53,7 +56,14 @@ export default function replyGate(pi, deps = { verdict }) {
     const text = replyText(event)
     const reason = text === null ? null : deps.verdict({ last_assistant_message: text, stop_hook_active: false })
     if (!reason) return
-    rewriting = true
-    pi.sendUserMessage(reason, { deliverAs: "followUp" })
+    // The flag is set only once the follow-up is accepted, and a failure leaves the reply standing:
+    // an error here must not reach the agent or leave the next long reply waved through.
+    try {
+      const sent = pi.sendUserMessage(reason, { deliverAs: "followUp" })
+      rewriting = true
+      Promise.resolve(sent).catch(() => (rewriting = false))
+    } catch {
+      rewriting = false
+    }
   })
 }

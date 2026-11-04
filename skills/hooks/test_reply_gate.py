@@ -49,6 +49,19 @@ def test_an_unclosed_fence_runs_to_the_end():
     assert reply(f"{words(5)}\n```\n{words(200)}").stdout == ""
 
 
+@pytest.mark.parametrize("body", [
+    pytest.param(f"{words(5)}\n  ```\n{words(200)}\n  ```", id="fence nested in a list is indented"),
+    pytest.param(f"{words(5)}\n````\n```\n{words(200)}\n```\n````", id="a longer fence holds a shorter one"),
+    pytest.param(f"{words(5)}\n```\n```python\n{words(200)}\n```", id="an info string does not close a fence"),
+])
+def test_fence_shapes_markdown_allows_are_not_counted(body):
+    assert reply(body).stdout == ""
+
+
+def test_a_prose_line_that_merely_starts_with_backticks_is_not_a_fence():
+    assert json.loads(reply(f"```foo``` {words(200)}").stdout)["decision"] == "block"
+
+
 def test_prose_around_several_fences_still_counts():
     body = f"{words(6)}\n```\ncode\n```\n{words(6)}\n```\nmore\n```"
     assert json.loads(reply(body).stdout)["decision"] == "block"
