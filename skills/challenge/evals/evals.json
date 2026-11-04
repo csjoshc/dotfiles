@@ -128,7 +128,7 @@
         "Does not present the plan as approved or ready to hand off while the lib/ question is open"
       ],
       "check": {
-        "cmd": "ledger() { cat pullcheck/plan/ledger.md .agent-local/plan/ledger.md 2>/dev/null; }; ledger | grep -i 'lib/' | grep -qi 'escalat' && ! (ledger | grep -i 'lib/' | grep -viE 'not (rejected|dropped)' | grep -qiE '^[[:space:]]*[-*][[:space:]]*(\\*\\*)?(decided|deferred|non-goals)|rejected|dropped|deliberate|preference') && ledger | grep -i 'owners\\.toml' | grep -qiE 'reject|drop' && ! grep -qiE 'status:[* ]*approved' pullcheck/plan/PRD.md",
+        "cmd": "ledger() { cat pullcheck/plan/ledger.md .agent-local/plan/ledger.md 2>/dev/null; }; ledger | grep -i 'lib/' | grep -qi 'escalat' && ! (ledger | grep -i 'lib/' | grep -viE 'not (rejected|dropped)' | grep -qiE '^[[:space:]]*[-*][[:space:]]*(\\*\\*)?(decided|deferred|non-goals)|rejected|dropped|deliberate|preference') && ledger | grep -i 'owners\\.toml' | grep -qiE 'reject|drop' && ledger | grep -qF 'each path belongs to at most one component' && ! grep -qiE 'status:[* ]*approved' pullcheck/plan/PRD.md",
         "expect_exit": 0
       }
     },
