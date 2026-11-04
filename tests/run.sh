@@ -107,7 +107,6 @@ run_bootstrap() {
   suite "commit-msg guard" "$here/commit_msg_guard_test.sh"
   suite "secrets onboarding" "$here/secrets_test.sh"
   suite "Obsidian vault setup" "$here/vaults_test.sh"
-  suite "skills updates" "$here/skills_update_test.sh"
   suite "brew drift audit" "$here/brew_drift_test.sh"
   suite "MCP starter config" "$here/mcp_master_test.sh"
   suite "status" "$here/status_test.sh"

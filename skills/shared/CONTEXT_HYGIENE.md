@@ -75,6 +75,7 @@ Load only the relevant section. Don't paste a 5000-word spec when only auth appl
 ### Level 3: Source Files
 
 Before editing: read the file, read related tests, find an existing example of the pattern, read involved type defs.
+List them first and read them in one parallel batch, not one file per turn.
 
 | Trust level | Sources |
 |---|---|
@@ -199,7 +200,7 @@ Default cycle for implementation turns:
 
 | Step | Rule |
 |---|---|
-| Read | Re-read the target file (and implied types/helpers) from disk immediately before editing |
+| Read | Read the target file and implied types/helpers; re-read before editing only if a formatter, hook or another session may have changed it |
 | Analyze | Name gaps vs the agreed behavior; escalate unexpected subsystem or contract changes (see `tdd/WORKFLOW.md`) |
 | Explain | State the delta in bullets |
 | Propose | Exact edit plan; commit to implementing that plan only |
