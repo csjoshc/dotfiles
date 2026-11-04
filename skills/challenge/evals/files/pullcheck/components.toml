@@ -1,0 +1,9 @@
+# Each component owns the files under its path prefixes.
+[shell]
+prefixes = ["zsh/"]
+
+[editor]
+prefixes = ["nvim/"]
+
+[git]
+prefixes = ["git/"]
