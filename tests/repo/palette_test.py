@@ -57,6 +57,8 @@ ROLES = {
                                                                           "subtext0", "surface1", "surface2",
                                                                           "text")},
     "wezterm/tmux/bar.py": TAB | {"crust", "overlay0"},
+    "zsh/starship.toml": {"blue", "mauve", "overlay0", "red", "yellow"}
+    | {f"latte.{n}" for n in ("blue", "mauve", "red", "subtext0")} | {"ink.yellow"},
 }
 # Not terminal colours: the palette itself, tools that keep their own theme on purpose (AGENTS.md),
 # diagram render themes, and test fixtures, which may use any colour.
