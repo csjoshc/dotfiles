@@ -15,8 +15,8 @@ The same typed into a process (Devin write_to_process; unreadable key mixes bloc
 The same inside sh -c, eval, xargs or `side-pane.sh run` text (matched unblanked), inside
 double-quoted $(...) or backticks, and via a full git path.
 gh matches bare, quoted, or behind any path ending in /gh (/opt/homebrew/bin/gh, ~/.local/bin/gh,
-$HOME/bin/gh). A path-qualified gh skips the git/gh-guard.sh wrapper, so this gate is the only
-guard there. Other words (ghc, gh-foo, a gh/ directory) do not match.
+$HOME/bin/gh). A path-qualified gh skips the git/gh-guard.sh wrapper, so this gate and the
+cc-safety-net gh-gate rulebook are the guards there. Other words (ghc, gh-foo, a gh/ directory) do not match.
 Allowed: a <<'EOF' body that a plain cat or tee copies out, unless a pipe, (...), {...},
 backtick, comment or line continuation could route it to a shell; other bodies are checked.
 Allowed: git pull --ff-only|--rebase, and --abort/--quit/--continue/--skip.

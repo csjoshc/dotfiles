@@ -148,13 +148,13 @@ Not links, on purpose:
   It cannot block, and it is silent in linked worktrees, during a rebase or bisect, and when its guard is missing.
 - The `commit-msg` stub (same install rules as `pre-push`) runs `reject-agent-trailer` on every message.
   It blocks a co-author line naming a known agent (`Co-Authored-By: Claude <...>`, `Co-authored with Claude`) and a signature line ("Generated with", "Written by", `Assisted-by:` an agent); a human co-author passes.
-  `gh-guard.sh` runs the same script on the text of `gh pr create|edit|comment|review`, `gh issue create|edit|comment` and `gh release create|edit` (`--body`, `--notes`, `-F` files, `-F -`), and on every `gh api` field (`-f`, `-F`, `-F key=@file`) and `--input`, so a commit `message=` or a GraphQL mutation is read too.
+  `gh-guard.sh` runs the same script on the text of `gh pr create|edit|comment|review|merge|close`, `gh issue create|edit|comment|close` and `gh release create|edit` (`--body`, `--notes`, `--comment`, `--subject`, `-F` files, `-F -`), and on every field (`-f`, `-F`, `-F key=@file`) and `--input` of a `gh api` call that is not a GET, so a squash body, a commit `message=` or a GraphQL mutation is read too.
   The pattern lives in one place.
   A body file the wrapper cannot read blocks, because the text cannot be checked.
   Text that is not in the arguments is not read: base64 `content=`, `\u` escapes, a script that calls the API itself.
   The wrapper only runs where `gh` resolves to `~/.local/bin/gh` first on PATH.
-  The real gh by absolute path (`/opt/homebrew/bin/gh`), or from a harness whose PATH lacks `~/.local/bin`, skips the signature check and the non-interactive merge block, so for a merge only `merge-gate.py` still applies.
-  There is no robust fix inside the repo: a path check in a hook is bypassed by `env`, `command` or a PATH prefix, and the real fix is outside it (a server-side check).
+  The real gh by absolute path (`/opt/homebrew/bin/gh`), or from a harness whose PATH lacks `~/.local/bin`, skips the signature check and the non-interactive merge block.
+  A merge is still stopped by `merge-gate.py` and the cc-safety-net `gh-gate` rulebook; the signature check has no second layer, and its real fix is server-side.
   The rule against agent attribution is in `~/AGENTS.md`, so the guard makes it hold without that context.
   It fails open with a warning when its guard is missing (the commit-msg stub and `gh-guard.sh` alike), because a style rule must not block every commit on a machine that has not run `bootstrap.sh`.
   `git commit --no-verify` bypasses it like any other hook; `merge-gate` blocks that, `commit -n` and pre-commit's `SKIP=` in agent tool calls.

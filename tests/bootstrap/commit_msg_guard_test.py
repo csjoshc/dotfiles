@@ -125,6 +125,26 @@ GH_BLOCKED = [
     case("api graphql escaped newline", "api", "graphql", "-f", 'query=mutation { addComment(input: {subjectId: "X", '
          'body: "Done.\\n\\nCo-authored with Claude"}) { clientMutationId } }'),
     case("api --input -", "api", "-X", "PUT", "repos/o/r/contents/f", "--input", "-", stdin=API_JSON),
+    case("pr merge --body-file", "pr", "merge", "5", "--squash", "--body-file", f"{TMP}/body.md"),
+    case("pr merge --subject=", "pr", "merge", "5", "--squash", f"--subject={SIG}"),
+    case("pr close --comment", "pr", "close", "5", "--comment", SIG),
+    case("issue close -c", "issue", "close", "5", "-c", SIG),
+    # On pr review, --comment/-c is the event and takes no value, so -b still carries the body.
+    case("pr review --comment -b", "pr", "review", "5", "--comment", "-b", SIG),
+    case("pr review -c -b", "pr", "review", "5", "-c", "-b", SIG),
+    case("pr merge -t<text>", "pr", "merge", "5", "--squash", f"-t{SIG}"),
+    case("api -X GET inside a field", "api", "-X", "POST", "repos/o/r/issues/1/comments",
+         "-f", f"body=see -X GET . {SIG}"),
+    case("api a later -X POST wins", "api", "-X", "GET", "-X", "POST", "repos/o/r/issues/1/comments",
+         "-f", f"body={SIG}"),
+    case("release create --notes=", "release", "create", "v1", f"--notes={SIG}"),
+    case("release edit --notes-file=", "release", "edit", "v1", f"--notes-file={TMP}/body.md"),
+    case("pr create -b<text>", "pr", "create", f"-b{SIG}"),
+    case("release create -n<text>", "release", "create", "v1", f"-n{SIG}"),
+    case("api --field", "api", "x", "--field", f"body={SIG}"),
+    case("api --field=@file", "api", "x", f"--field=body=@{TMP}/body.md"),
+    case("api --raw-field", "api", "x", "--raw-field", f"body={SIG}"),
+    case("api -Fkey=@file", "api", "x", f"-Fbody=@{TMP}/body.md"),
 ]
 GH_PASSES = [
     case("clean pr body", "pr", "create", "--title", "t", "--body", "## Summary\n\nDocuments the claude config."),
@@ -140,6 +160,7 @@ GH_PASSES = [
          "message=feat: x\n\nCo-Authored-By: Jane Doe <jane@example.com>"),
     case("graphql query", "api", "graphql", "-f", "query=query { viewer { login } }"),
     case("bare api GET", "api", "user"),
+    case("api GET search naming a signature", "api", "-X", "GET", "search/issues", "-f", 'q="Generated with Claude Code"'),
     case("clean api --input -", "api", "-X", "POST", "repos/o/r/issues", "--input", "-", stdin='{"body":"clean"}'),
     case("literal @ in api -f", "api", "repos/o/r/issues/5/comments", "-f", "body=@dependabot rebase"),
 ]
