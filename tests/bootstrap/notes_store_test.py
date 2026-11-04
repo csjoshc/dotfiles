@@ -111,6 +111,19 @@ class NotesStoreCheckTests(unittest.TestCase):
         self.assertEqual(result.returncode, 3, result.stderr)
         self.assertIn(str(self.link), result.stderr)
 
+    def test_every_worktree_location_without_a_link_prints_the_primary_vault(self):
+        # Nested in the primary (.worktrees/, Claude Code's .claude/worktrees/) or beside it.
+        worktrees = [self.linked_worktree()]
+        for where in (".worktrees/nested", ".claude/worktrees/claude"):
+            worktrees.append(self.checkout / where)
+            self.git("-C", self.checkout, "worktree", "add", "-q", worktrees[-1])
+        self.link.symlink_to(self.vault)
+        for worktree in worktrees:
+            with self.subTest(worktree=worktree.relative_to(self.base)):
+                result = self.run_check(cwd=worktree)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout, f"{self.vault}\n")
+
     def test_a_linked_worktree_with_a_seeded_file_prints_the_primary_vault(self):
         # treehouse seeds .agent-local/notes as a text file holding the link target.
         worktree = self.linked_worktree()

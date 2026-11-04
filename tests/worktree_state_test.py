@@ -2,7 +2,8 @@
 
 Every test drives a real tool against a throwaway bare origin, its primary clone and a notes vault under
 tmp_path, with a private git config whose excludesFile is this repo's git/ignore.
-The tidy test guards this repo's git/tidy.sh.
+One test runs this repo's notes-store-check inside a real treehouse slot; its unit tests are in
+notes_store_test.py and git/tidy.sh's in tidy_test.sh.
 The rest pin upstream behavior that skills/onboard/WORKTREES.md relies on: a failure after a tool upgrade
 means revisit that doc, not a regression here.
 Run with -s to see each checkout's state before and after.
@@ -145,45 +146,6 @@ def test_git_worktree_remove_and_clean_delete_agent_local_but_keep_the_vault(wor
     assert kind(wt) == "absent", world.state(wt)
     assert world.vault_files() == len(VAULT_FILES), world.state(wt)
     assert world.state(world.primary) == primary_before
-
-
-def test_tidy_keeps_a_merged_worktree_with_durable_state_and_removes_scratch(world: World) -> None:
-    fake = world.root / "bin"
-    fake.mkdir()
-    # No merged PRs and no network, so tidy's local merge checks decide.
-    (fake / "gh").write_text("#!/bin/sh\n")
-    (fake / "gh").chmod(0o755)
-    durable = world.worktree(world.primary / ".worktrees/durable")
-    scratch = world.worktree(world.primary / ".worktrees/scratch")
-    world.write_state(durable)
-    (scratch / ".agent-local/logs").mkdir(parents=True)
-    (scratch / ".agent-local/logs/run.log").write_text("log\n")
-    (scratch / ".agent-local/notes").symlink_to(world.vault)
-    for wt in (durable, scratch):
-        world.run(GIT, "-C", wt, "commit", "-q", "--allow-empty", "-m", wt.name)
-        world.run(GIT, "-C", wt, "push", "-q", "-u", "origin", wt.name)
-        world.run(GIT, "-C", world.primary, "merge", "-q", "--no-ff", "-m", f"merge {wt.name}", wt.name)
-    world.run(GIT, "-C", world.primary, "push", "-q", "origin", "main")
-    world.show("before tidy:", durable, scratch)
-    result = world.run(REPO / "git/tidy.sh", cwd=world.primary,
-                       env={"PATH": f"{fake}:{world.env['PATH']}", "GIT_TIDY_FRESH_SECS": "0"})
-    world.show("after tidy:", durable, scratch)
-    keep = (f"keep {durable}: .agent-local has handoff/, memory.md; "
-            f"move them to {world.primary}/.agent-local or delete them")
-    assert keep in result.stdout.splitlines(), result.stdout
-    assert (durable / ".agent-local/memory.md").read_text() == "memory.md in durable\n", world.state(durable)
-    assert (durable / ".agent-local/handoff/h.md").read_text() == "handoff/h.md in durable\n", world.state(durable)
-    assert kind(scratch) == "absent", f"{world.state(scratch)}\n{result.stdout}"
-    assert world.vault_files() == len(VAULT_FILES), world.state(scratch)
-
-
-@pytest.mark.parametrize("where", ["primary/.worktrees/nested", "primary/.claude/worktrees/claude", "sibling"])
-def test_notes_resolve_through_the_primary_from_a_worktree_without_a_link(world: World, where: str) -> None:
-    wt = world.worktree(world.root / where)
-    world.show("check from:", wt)
-    assert kind(wt / ".agent-local/notes") == "absent", world.state(wt)
-    result = world.run("bash", REPO / "agents/notes-store-check.sh", cwd=wt, check=False)
-    assert (result.returncode, result.stdout) == (0, f"{world.vault}\n"), f"{world.state(wt)}\n{result.stderr}"
 
 
 @pytest.mark.skipif(not TREEHOUSE, reason="treehouse is not on PATH")

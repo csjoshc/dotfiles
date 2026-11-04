@@ -117,16 +117,18 @@ out=$(cd "$tmp/repo" && "$tidy" 2>&1)
 check "caller's worktree removed by a later run from elsewhere" "$([[ ! -d $tmp/wt-mine ]]; echo $?)"
 
 # .agent-local/ state that outlives a branch keeps a merged worktree, even dry; scratch beside it
-# (logs, PR-body drafts, the notes link) and empty directories go with the worktree.
+# (logs, PR-body drafts, the notes link) and empty directories go with the worktree; a real notes
+# directory is a copy the vault never got, so it stays.
 landed() { # landed <name>: worktree wt-<name> whose branch was pushed, merged, and deleted on origin
   g worktree add -b "$1" "$tmp/wt-$1" && commit "$tmp/wt-$1" "$1" && g -C "$tmp/wt-$1" push -u origin "$1"
   g merge --no-ff -m "merge $1" "$1" && g push origin main && g push origin --delete "$1"
 }
 put() { mkdir -p "$(dirname "$1")" && echo state >"$1"; }
 held() { echo "keep $tmp/wt-$1: .agent-local has $2; move them to $tmp/repo/.agent-local or delete them"; }
-for name in handoff memory plan tickets scratch empty; do landed "$name"; done
+for name in handoff memory notes plan tickets scratch empty; do landed "$name"; done
 put "$tmp/wt-handoff/.agent-local/handoff/h.md"
 put "$tmp/wt-memory/.agent-local/memory.md"
+put "$tmp/wt-notes/.agent-local/notes/n.md"
 put "$tmp/wt-plan/.agent-local/plan/topic/PLAN.md"
 put "$tmp/wt-tickets/.agent-local/tickets/001-x.md"
 put "$tmp/wt-scratch/.agent-local/logs/run.log" && put "$tmp/wt-scratch/.agent-local/pr-body.md"
@@ -136,7 +138,7 @@ out=$(cd "$tmp/repo" && "$tidy" -n 2>&1)
 check "dry run reports the keep for durable state" "$(grep -qxF "$(held handoff handoff/)" <<<"$out" \
   && ! grep -q "would remove worktree $tmp/wt-handoff" <<<"$out"; echo $?)"
 out=$(cd "$tmp/repo" && "$tidy" 2>&1)
-for entry in handoff/ memory.md plan/ tickets/; do
+for entry in handoff/ memory.md notes/ plan/ tickets/; do
   name=${entry%/} && name=${name%.md}
   check "merged worktree kept for .agent-local/$entry" "$([[ -d $tmp/wt-$name ]] \
     && grep -qxF "$(held "$name" "$entry")" <<<"$out"; echo $?)"

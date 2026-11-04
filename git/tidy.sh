@@ -59,7 +59,8 @@ in_use() { # in_use <worktree path>
 # .agent-local entries that outlive the branch belong in the primary; scratch beside them may go.
 durable() { # durable <worktree path>: prints those entries that hold a file, or fails
   local entry names=''
-  for entry in handoff/ memory.md plan/ tickets/; do
+  # notes/ counts only as a real directory, a second copy the vault never got; the link is skipped.
+  for entry in handoff/ memory.md notes/ plan/ tickets/; do
     # -type f skips links: removing one (notes, a linked entry) loses nothing.
     [[ -n $(find "$1/.agent-local/${entry%/}" -type f -print -quit 2>/dev/null) ]] && names+="${names:+, }$entry"
   done

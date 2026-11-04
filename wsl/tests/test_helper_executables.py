@@ -21,7 +21,8 @@ class HelperExecutableTests(unittest.TestCase):
                                cwd=ROOT, check=True, capture_output=True)
                 env = dict(os.environ, HOME=temp, TMUX='', TMUX_PANE='')
                 try:
-                    result = subprocess.run([str(Path(temp) / source)], env=env,
+                    # cwd outside any repo: notes-store-check resolves the cwd repo's primary checkout.
+                    result = subprocess.run([str(Path(temp) / source)], env=env, cwd=temp,
                                             capture_output=True, text=True, timeout=5)
                 except PermissionError:
                     self.fail(f'{source} is not executable in a Git checkout')
