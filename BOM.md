@@ -205,7 +205,13 @@ Apps read these at launch; press-and-hold needs a logout.
   It is one npm install under `~/.local` (`guard_install` in `lib/common.sh`, run by `bootstrap.sh` and the WSL setup); it updates only when you run `npm update -g --prefix ~/.local cc-safety-net`.
   The `safety` parts write a hook running `~/.local/bin/cc-safety-net hook --<agent>` for Claude, Codex and Devin, and link its package entry into the OpenCode plugins and OMP extensions folders; its own installer and `doctor` are not used.
   `agents/cc-safety-net/policy.json` links to `~/.cc-safety-net/policy.json` and adds `~/.config/secrets` and `~/.secrets` to its built-in `.env`, SSH and cloud-credential rules.
-  `bootstrap.sh --status` checks that it blocks a probe, because a missing guard lets every command through silently.
+  `agents/cc-safety-net/rules/` holds the `gh-gate` rulebook: `gh pr merge` and `gh pr review --approve|-a` are blocked, a second layer behind `skills/hooks/merge-gate.py`, which stays the policy authority.
+  Its shell tokenizer also catches what the gate's regex does not (`\gh`, `gh.exe`, quote-split names, a path-qualified `gh`).
+  `guard_rules_sync` in `lib/common.sh` copies it to `~/.cc-safety-net/rules/` on each bootstrap; it is a copy, never a link, because cc-safety-net ignores a symlinked rule file without a word.
+  `gh-gate/rulebook.json` is refreshed on every run; an existing `rule.json` is the user's and is kept, so it must list `gh-gate` (the status probe reports it when it does not).
+  Gaps, by design of its exact-token rules: `gh -R o/r pr merge` is missed (an unknown option does not consume its value, so the rule fails open), and REST `gh api .../pulls/N/merge`, GraphQL merge mutations and `git push` to a protected branch cannot be expressed.
+  Those stay with the merge gate, and an invalid `rule.json` silently turns the rules off, which only the status probe notices.
+  `bootstrap.sh --status` checks that it blocks a probe (`git reset --hard`, then `gh pr merge 1`), because a missing guard lets every command through silently.
   `python3 harness/apply.py --check` reports drift, `--dry-run` previews and no argument applies; `bootstrap.sh` applies every part on each run; WSL applies `omp.defaults` on every run and the notify parts with `--agent-hooks`.
   Codex `config.toml` `notify` is checked, never written.
   `wezterm/install.ps1 -AgentHooks` reads the Windows entry of the same file.
