@@ -37,7 +37,6 @@ class TmuxShortcutTests(unittest.TestCase):
             (bindir / f'bootstrap-{name}').symlink_to(ROOT / f'wsl/{name}.sh')
         (bindir / 'bootstrap-save-scrollback').symlink_to(ROOT / 'wsl/scrollback.py')
         (bindir / 'bootstrap-jump-agent').symlink_to(ROOT / 'wsl/jump-agent.py')
-        (bindir / 'bootstrap-agent-summary').symlink_to(ROOT / 'wsl/agent-summary.py')
         (bindir / 'bootstrap-select-pane').symlink_to(ROOT / 'wsl/select-pane.py')
         (bindir / 'bootstrap-quick-select').symlink_to(ROOT / 'wsl/quick-select.py')
         (bindir / 'bootstrap-open-file').symlink_to(ROOT / 'wsl/open-file.py')
@@ -632,7 +631,7 @@ class TmuxShortcutTests(unittest.TestCase):
         self.assertEqual(self.tmux('show-options', '-pv', '-t', target,
                                   '@bootstrap_agent').stdout.strip(), 'processing')
 
-    def test_status_bar_executes_the_live_agent_summary(self):
+    def test_status_bar_shows_live_agent_counts(self):
         self.tmux('set-option', '-p', '-t', self.pane, '@bootstrap_agent', 'waiting')
         self.until(lambda: b'1 waiting' in self.output)
         self.output = b''

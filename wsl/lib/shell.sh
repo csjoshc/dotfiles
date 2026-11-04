@@ -47,7 +47,6 @@ wsl_base_links() {
     "$REPO/wsl/fanout.sh" "$HOME/.local/bin/bootstrap-fanout"
     "$REPO/wsl/scrollback.py" "$HOME/.local/bin/bootstrap-save-scrollback"
     "$REPO/wsl/jump-agent.py" "$HOME/.local/bin/bootstrap-jump-agent"
-    "$REPO/wsl/agent-summary.py" "$HOME/.local/bin/bootstrap-agent-summary"
     "$REPO/wsl/select-pane.py" "$HOME/.local/bin/bootstrap-select-pane"
     "$REPO/wsl/quick-select.py" "$HOME/.local/bin/bootstrap-quick-select"
     "$REPO/wsl/open-file.py" "$HOME/.local/bin/bootstrap-open-file"

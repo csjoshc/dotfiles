@@ -6,6 +6,8 @@ it must go through #{q:NAME}; #{q:#{a}#{b}} quotes nothing. In a #{P:a,b} or #{W
 active item's format, so a trailing comma silently drops the active pane or window.
 #{E:NAME} and #{T:NAME} expand a value as a format, so a #(cmd) in it would run: only a format these
 configs set may be expanded.
+A #{?} needs an odd number of parts: an unescaped comma in a #[style] inside one shifts every
+branch after it, and tmux then draws nothing for the else branch, with no error.
 """
 import os
 import re
@@ -39,11 +41,11 @@ def spans(text):
 
 
 def split_top(body):
-    """body split at the commas outside any nested format."""
+    """body split at the commas outside any nested format; #, is an escaped comma."""
     parts, depth, start = [], 0, 0
     for k, ch in enumerate(body):
         depth += {"{": 1, "}": -1}.get(ch, 0)
-        if ch == "," and depth == 0:
+        if ch == "," and depth == 0 and body[k - 1:k] != "#":
             parts.append(body[start:k])
             start = k + 1
     return parts + [body[start:]]
@@ -110,6 +112,8 @@ def lint(conf, defined=()):
         for body in walk(line):
             if body.startswith(LOOPS) and len(split_top(body[2:])) > 1 and split_top(body[2:])[-1] == "":
                 problems.append(f"{n}: #{{{body}}}: the empty part after the comma is the active item's format")
+            if body.startswith("?") and len(split_top(body[1:])) % 2 == 0:
+                problems.append(f"{n}: #{{{body}}}: a condition without a branch; escape a style's commas as #,")
             mods, _, name = body.partition(":")
             if {"E", "T"} & set(mods.split(";")) and name not in defined:
                 problems.append(f"{n}: #{{{body}}}: expands {name} as a format; only a format set here may be")
@@ -125,7 +129,8 @@ class LintSelfTests(unittest.TestCase):
                     "setw -g window-status-format '#(bar.py #{P:#{@bootstrap_agent},})'",
                     "set -g status-right '#(bar.py #{b:pane_current_path})'",
                     "set -g status-left '#{W:#{E:pane_title}}'",
-                    "set -g status-left '#{T:@from_a_program}'"):
+                    "set -g status-left '#{T:@from_a_program}'",
+                    "set -g pane-border-format '#{?pane_active,#[fg=red#,bg=default,bold]x,y}'"):
             with self.subTest(bad=bad):
                 self.assertTrue(lint(bad), bad)
 
@@ -134,7 +139,9 @@ class LintSelfTests(unittest.TestCase):
                      "run-shell -C '#{S:#{?#{==:#{session_name},x},y,}}'",
                      "set -g status-right '#(bar.py #{s/^(\\\\ |[^!-~])+//;q:pane_title} #{P:#{q:@a}.})'",
                      "split-window -h -c '#{pane_current_path}'",
-                     "set -g @pill '#{pane_title}'\nset -g status-left '#{W:#{E:@pill}}'"):
+                     "set -g @pill '#{pane_title}'\nset -g status-left '#{W:#{E:@pill}}'",
+                     "set -g pane-border-format '#{?pane_active,#[fg=red#,bg=default#,bold]x,y}'",
+                     "set -g status-right '#{?c1,a,c2,b,c}'"):
             with self.subTest(good=good):
                 self.assertEqual(lint(good), [])
 
@@ -146,6 +153,15 @@ class ConfTests(unittest.TestCase):
         for conf in CONFS:
             with self.subTest(conf=conf.relative_to(ROOT)):
                 self.assertEqual(lint(conf.read_text(), defined), [])
+
+    def test_the_macro_menu_offers_every_prefix_macro(self):
+        # P is the only discoverable list of the macros; a new prefix key that misses it is hidden.
+        conf = CONFS[0].read_text()
+        macros = set(re.findall(r"^bind-key (\S) (?:run-shell .*bootstrap-|set-window-option synchronize-panes|list-keys)",
+                                conf, re.M))
+        menu = set(re.findall(r'"#\{prefix\}" (\S)\'', conf))
+        self.assertTrue(macros)
+        self.assertEqual(macros - menu, set())
 
     @unittest.skipUnless(TMUX, "tmux is required")
     def test_every_config_parses(self):
