@@ -3,11 +3,14 @@
 #
 # A group runs when a changed path matches one of its `covers`. `tests` are pytest paths, all in
 # run_bootstrap's one pytest run; `suite` is a run.sh suite; `shell` adds run_bootstrap's *_test.sh suites.
+# --changed leaves out the e2e tier: `-m "not e2e"` on both pytest runs and the shell suites in shell_e2e.
+# A plain run and CI run every tier; `uv run pytest -q -p no:xdist -m pure <dir>` is the edit loop.
 # `covers` came from what each group's tests and the code they run reference; when unsure, a path goes
 # to the broader group, since an extra run costs seconds and a skipped test costs a bug.
 
 # A change here runs every group: the runner, the selector, this map and what every pytest run loads.
 everything = [
+  "conftest.py",
   "pyproject.toml",
   "tests/conftest.py",
   "tests/run.sh",
@@ -28,6 +31,12 @@ untested = [
   "WINDOWS_FOOTGUNS.md",
   "bootstrap.ps1",
 ]
+# Every tests/*_test.sh by tier: one that runs bootstrap.sh is e2e. These lists, the `shell` group key and
+# scope.py's shell lines go with the last *_test.sh.
+shell_e2e = [
+  "status_test.sh",
+]
+shell_unmarked = []
 
 # Line endings, the palette, list formats and the runner read every file; they take seconds.
 [repo]

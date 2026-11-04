@@ -74,51 +74,87 @@ def test_an_unknown_flag_exits_2():
 
 @pytest.fixture
 def scoped(tmp_path):
-    """A repo holding run.sh and scope.py with a two-group map, and a fake uv that logs its arguments."""
+    """A repo holding run.sh and scope.py with a three-group map, an unmarked and an e2e shell suite, and a
+    fake uv that logs its arguments. Returns the repo and a function that runs run.sh there."""
     repo = tmp_path / "repo"
     (repo / "tests").mkdir(parents=True)
     for name in ("run.sh", "scope.py"):
         shutil.copy2(RUN.parent / name, repo / "tests" / name)
-    (repo / "tests/suites.toml").write_text('untested = ["docs/*"]\n\n[repo]\ntests = ["tests/repo"]\nalways = true\n\n'
-                                            '[bootstrap]\ntests = ["tests/bootstrap"]\nshell = true\ncovers = ["lib/*"]\n')
+    (repo / "tests/suites.toml").write_text(
+        'untested = ["docs/*"]\nshell_e2e = ["slow_test.sh"]\nshell_unmarked = ["tidy_test.sh"]\n\n'
+        '[repo]\ntests = ["tests/repo"]\nalways = true\n\n'
+        '[bootstrap]\ntests = ["tests/bootstrap"]\nshell = true\ncovers = ["lib/*"]\n\n'
+        '[skills]\nsuite = "skills"\ncovers = ["lib/*"]\n')
     (repo / "tools").mkdir()
     (repo / "tools/dt.py").write_text("")  # dt lint runs first in run_bootstrap
-    (repo / "tests/tidy_test.sh").write_text('#!/bin/sh\necho "TIDY TEST: 1 passed, 0 failed"\n')  # one shell suite
-    (repo / "tests/tidy_test.sh").chmod(0o755)
+    # The e2e suite leaves a mark outside the repo, where it is no change for --changed to see.
+    for name, body in (("tidy_test.sh", ""), ("slow_test.sh", f'touch "{tmp_path}/slow-ran"\n')):
+        (repo / "tests" / name).write_text(f'#!/bin/sh\n{body}echo "{name}: 1 passed, 0 failed"\n')
+        (repo / "tests" / name).chmod(0o755)
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
-    (bin_dir / "uv").write_text(f'#!/bin/sh\necho "$*" >> "{tmp_path}/uv.log"\necho "1 passed"\n')
+    log = tmp_path / "uv.log"
+    (bin_dir / "uv").write_text(f'#!/bin/sh\necho "$*" >> "{log}"\necho "1 passed"\n')
     (bin_dir / "uv").chmod(0o755)
     for args in (["init", "-q"], ["add", "-A"], ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false",
                                                  "commit", "-qm", "base"]):
         subprocess.run(["git", "-C", str(repo), *args], capture_output=True, timeout=30, check=True)
 
-    def run_changed() -> tuple[subprocess.CompletedProcess[str], list[str]]:
-        result = subprocess.run([str(repo / "tests/run.sh"), "--changed=HEAD"],
+    def run_sh(*args: str) -> tuple[subprocess.CompletedProcess[str], dict[str, str]]:
+        """run.sh's output and its uv calls, keyed by the suite that made each."""
+        log.unlink(missing_ok=True)
+        result = subprocess.run([str(repo / "tests/run.sh"), *args],
                                 env={**os.environ, "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}"},
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=120, check=False)
-        log = tmp_path / "uv.log"
-        return result, log.read_text().splitlines() if log.exists() else []
+        calls = log.read_text().splitlines() if log.exists() else []
+        return result, {("skills" if "--import-mode=importlib" in c else "bootstrap"): c for c in calls}
 
-    return repo, run_changed
+    return repo, run_sh
 
 
 def test_changed_with_nothing_changed_runs_nothing(scoped):
-    _, run_changed = scoped
-    result, uv_calls = run_changed()
-    assert (result.returncode, uv_calls) == (0, [])
+    _, run_sh = scoped
+    result, uv_calls = run_sh("--changed=HEAD")
+    assert (result.returncode, uv_calls) == (0, {})
     assert "changed: nothing differs from HEAD; nothing to run" in result.stdout
 
 
 def test_changed_runs_only_the_mapped_pytest_paths_and_shell_suites_only_when_mapped(scoped):
-    repo, run_changed = scoped
+    repo, run_sh = scoped
     (repo / "docs").mkdir()
     (repo / "docs/a.md").write_text("x\n")
-    result, uv_calls = run_changed()
-    assert [c.split()[-1] for c in uv_calls] == ["tests/repo"], result.stdout
+    result, uv_calls = run_sh("--changed=HEAD")
+    assert list(uv_calls) == ["bootstrap"] and uv_calls["bootstrap"].split()[-1] == "tests/repo", result.stdout
     assert "== tidy_test.sh" not in result.stdout and has_line(r"^pass bootstrap", result.stdout), result.stdout
     (repo / "lib").mkdir()
     (repo / "lib/a.sh").write_text("x\n")
-    result, uv_calls = run_changed()
-    assert uv_calls[-1].split()[-2:] == ["tests/bootstrap", "tests/repo"], result.stdout
+    result, uv_calls = run_sh("--changed=HEAD")
+    assert uv_calls["bootstrap"].split()[-2:] == ["tests/bootstrap", "tests/repo"], result.stdout
     assert "== tidy_test.sh" in result.stdout, "the bootstrap group brings the shell suites"
+
+
+def test_changed_leaves_out_e2e_and_a_plain_run_keeps_it(scoped):
+    repo, run_sh = scoped
+    (repo / "lib").mkdir()
+    (repo / "lib/a.sh").write_text("x\n")
+    result, uv_calls = run_sh("--changed=HEAD")
+    assert sorted(uv_calls) == ["bootstrap", "skills"], result.stdout
+    assert all(" -m not e2e " in call for call in uv_calls.values()), uv_calls
+    assert has_line(r"^changed: left out e2e: tests marked e2e \(bootstrap, skills\), slow_test\.sh$",
+                    result.stdout), result.stdout
+    for suite in ("bootstrap", "skills"):
+        result, uv_calls = run_sh(f"--{suite}")
+        assert "e2e" not in uv_calls[suite] and "left out" not in result.stdout, result.stdout
+
+
+def test_changed_runs_only_the_unmarked_shell_suites(scoped):
+    repo, run_sh = scoped
+    slow_ran = repo.parent / "slow-ran"
+    (repo / "lib").mkdir()
+    (repo / "lib/a.sh").write_text("x\n")
+    result, _ = run_sh("--changed=HEAD")
+    assert "== tidy_test.sh" in result.stdout and "== slow_test.sh" not in result.stdout, result.stdout
+    assert not slow_ran.exists(), "--changed started the e2e suite"
+    assert has_line(r"^changed: left out e2e: .*slow_test\.sh$", result.stdout), result.stdout
+    result, _ = run_sh("--bootstrap")
+    assert "== slow_test.sh" in result.stdout and slow_ran.exists(), result.stdout
