@@ -102,8 +102,13 @@ run_bootstrap() {
   # --changed runs only the unmarked ones, and only when the bootstrap group covers the change.
   if ((${#shell[@]})); then
     shell_out=$(mktemp -d)
-    trap 'rm -rf "$shell_out"' EXIT
+    # A script starts & jobs with SIGINT ignored, so Ctrl-C alone would leave them running. set -m
+    # gives each job its own process group, so the kill also stops the command a suite is in.
+    stop_shell() { local p; for p in $(jobs -p); do kill -- -"$p" 2>/dev/null; done; rm -rf "$shell_out"; }
+    trap stop_shell EXIT
+    set -m
     for f in "${shell[@]}"; do "$f" >"$shell_out/${f##*/}" 2>&1 & done
+    set +m
   fi
   echo "== dt lint"
   # DT_REPO unset: lint this repo, not a fixture.
