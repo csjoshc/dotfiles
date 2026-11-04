@@ -1,0 +1,27 @@
+# shellcheck shell=bash disable=SC2154,SC2034 # run.sh defines and reads the shared variables
+# Sourced by tests/run.sh, which defines repo, changed, workers, not_e2e, status, suite and report.
+run_bootstrap() {
+  local out
+  # The suite is pytest; without uv, a pass would come from dt lint alone.
+  if ! command -v uv >/dev/null; then
+    report bootstrap skip "missing: uv (Brewfile)"
+    return
+  fi
+  echo "== dt lint"
+  # DT_REPO unset: lint this repo, not a fixture.
+  env -u DT_REPO -u DT_MANIFEST python3 -B "$repo/tools/dt.py" lint || status=1
+
+  echo "== Python tests (pytest, pyproject testpaths)"
+  # pyproject.toml's testpaths finds every file, so a new one needs no edit here. A file another
+  # suite runs by name is ignored, one per line, or it runs twice.
+  local ignore=(
+    --ignore=tests/terminal_bindings_test.py # wezterm suite
+  )
+  if [[ -n $changed && ${#pytest_paths[@]} -eq 0 ]]; then
+    echo "no pytest group covers this change"
+  elif out=$(cd "$repo" && uv run -q -- python -B -m pytest -q -n "$workers" ${not_e2e[@]+"${not_e2e[@]}"} \
+               "${ignore[@]}" ${pytest_paths[@]+"${pytest_paths[@]}"} 2>&1)
+  then echo "$out" | tail -1
+  else status=1; echo "$out" | tail -25
+  fi
+}

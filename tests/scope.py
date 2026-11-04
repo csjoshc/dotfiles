@@ -36,6 +36,7 @@ class Group:
     name: str
     tests: tuple[str, ...] = ()  # pytest paths, all run in run_bootstrap's one pytest run
     suite: str | None = None  # a run.sh suite this group runs
+    shell: bool = False  # dead since the shell suites were retired; delete with the plan lines
     always: bool = False  # runs on any change; its covers account for a path but select nothing more
     covers: tuple[str, ...] = ()  # fnmatch patterns; `*` crosses `/`
     files: dict[str, tuple[str, ...]] = field(default_factory=dict)  # test file -> the patterns it reads
@@ -129,8 +130,8 @@ def plan(selection: Selection, groups: dict[str, Group]) -> Plan:
     skills = next((selection.files.get(g.name, ("all",)) for g in chosen if g.suite == SKILLS_SUITE), ())
     shell = any(g.shell for g in chosen)
     suites = {g.suite for g in chosen if g.suite} | ({PYTEST_SUITE} if pytest or shell else set())
-    return Plan(tuple(sorted(suites)), tuple(pytest), tuple(sorted(shell_unmarked)) if shell else (),
-                tuple(sorted(shell_e2e)) if shell else (), skills)
+    return Plan(tuple(sorted(suites)), tuple(pytest), (),
+                (), skills)
 
 
 def changed_paths(repo: Path, base: str) -> tuple[str, ...]:

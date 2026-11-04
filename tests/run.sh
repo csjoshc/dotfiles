@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2034 # suite files under tests/suites read and set the shared variables
 # Entry point for every test in this repo. Six suites, in order:
 #   bootstrap  dt lint, then one pytest run (pyproject testpaths): bootstrap.sh,
 #              lib/, harness/ and the shared config, against throwaway homes. No terminal emulator
@@ -30,7 +31,10 @@
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(dirname "$here")
+# Each suite is tests/suites/<name>.sh defining run_<name>; a new file needs no edit here.
 suites=(bootstrap iterm2 warp wezterm wsl skills)
+# shellcheck disable=SC1090 # the suite files, by glob
+for f in "$here"/suites/*.sh; do . "$f"; done
 strict=0 changed="" picked=0
 usage() { echo "usage: tests/run.sh [--strict] [--changed[=REF] | --bootstrap | --iterm2 | --warp | --wezterm | --wsl | --skills]" >&2; exit 2; }
 for arg in "$@"; do
@@ -38,18 +42,14 @@ for arg in "$@"; do
     --strict) strict=1; [[ -n ${CI:-} ]] || export TEST_BUDGETS=enforce ;;  # local runs fail a test over budget
     --changed) changed=origin/main ;;
     --changed=*) changed=${arg#--changed=}; [[ -n $changed ]] || usage ;;
-    --bootstrap) suites=(bootstrap) picked=1 ;;
-    --iterm2) suites=(iterm2) picked=1 ;;
-    --warp) suites=(warp) picked=1 ;;
-    --wezterm) suites=(wezterm) picked=1 ;;
-    --wsl) suites=(wsl) picked=1 ;;
-    --skills) suites=(skills) picked=1 ;;
+    --*) n=${arg#--}; [[ -f $here/suites/$n.sh ]] || usage; suites=("$n") picked=1 ;;
     *) usage ;;
   esac
 done
 [[ -n $changed && $picked == 1 ]] && usage
-# Without --changed: every suite, pytest over all of pyproject's testpaths, every *_test.sh and every tier.
-pytest_paths=() shell=("$here"/*_test.sh) not_e2e=()
+# Without --changed: every suite, pytest over all of pyproject's testpaths and every tier.
+# shellcheck disable=SC2034 # read by the suite files
+pytest_paths=() not_e2e=()
 skills_tests=all workers=auto
 # A --changed selection is mostly small, and auto starts a worker per core; 4 is not yet measured
 # against 8 and auto.
@@ -59,8 +59,6 @@ if [[ -n $changed ]]; then
   read -r -a suites <<<"$(sed -n 's/^suites: //p' <<<"$plan")"
   read -r -a pytest_paths <<<"$(sed -n 's/^pytest: //p' <<<"$plan")"
   skills_tests=$(sed -n 's/^skills: //p' <<<"$plan") workers=$changed_workers
-  read -r -a shell <<<"$(sed -n 's/^shell: //p' <<<"$plan")"
-  read -r -a shell_e2e <<<"$(sed -n 's/^shell e2e: //p' <<<"$plan")"
   if [[ ${#suites[@]} -eq 0 ]]; then
     echo "changed: nothing differs from $changed; nothing to run"
     exit 0
@@ -94,90 +92,7 @@ report() { # report <suite> pass|fail|skip [reason]
   esac
 }
 
-run_bootstrap() {
-  local out
-  # The suite is pytest; without uv, a pass would come from dt lint alone.
-  if ! command -v uv >/dev/null; then
-    report bootstrap skip "missing: uv (Brewfile)"
-    return
-  fi
-  echo "== dt lint"
-  # DT_REPO unset: lint this repo, not a fixture.
-  env -u DT_REPO -u DT_MANIFEST python3 -B "$repo/tools/dt.py" lint || status=1
-
-  echo "== Python tests (pytest, pyproject testpaths)"
-  # pyproject.toml's testpaths finds every file, so a new one needs no edit here. A file another
-  # suite runs by name is ignored, one per line, or it runs twice.
-  local ignore=(
-    --ignore=tests/terminal_bindings_test.py # wezterm suite
-  )
-  if [[ -n $changed && ${#pytest_paths[@]} -eq 0 ]]; then
-    echo "no pytest group covers this change"
-  elif out=$(cd "$repo" && uv run -q -- python -B -m pytest -q -n "$workers" ${not_e2e[@]+"${not_e2e[@]}"} \
-               "${ignore[@]}" ${pytest_paths[@]+"${pytest_paths[@]}"} 2>&1)
-  then echo "$out" | tail -1
-  else status=1; echo "$out" | tail -25
-  fi
-}
-
-run_iterm2() {
-  local out
-  echo "== iTerm2 mapping"
-  out=$(python3 -B -I "$repo/iterm2/tests/logic_test.py" 2>&1) || status=1
-  echo "$out" | tail -6
-  echo "== iTerm2 daemon (fake API)"
-  out=$(python3 -B -I "$repo/iterm2/tests/daemon_test.py" 2>&1) || status=1
-  echo "$out" | tail -6
-  # notify.sh detects the hosting terminal; a WezTerm-launched run must not look like WezTerm.
-  suite "iTerm2 notify dual-mode" env -u WEZTERM_PANE "$repo/iterm2/tests/notify_test.sh"
-  suite "iTerm2 installer" "$repo/iterm2/tests/install_test.sh"
-}
-
-run_warp() {
-  local out
-  echo "== Warp merge rules"
-  out=$(python3 -B -I "$repo/warp/tests/config_test.py" 2>&1) || status=1
-  echo "$out" | tail -3
-  suite "Warp installer" "$repo/warp/tests/install_test.sh"
-  suite "Warp notify" "$repo/warp/tests/notify_test.sh"
-}
-
 # A run_* function either reports its own skip and returns, or lets its tests set `status`.
-run_wezterm() {
-  if [[ ! -x ${WEZTERM_BIN:-/Applications/WezTerm.app/Contents/MacOS/wezterm} ]]; then
-    report wezterm skip "missing: WezTerm.app (./bootstrap.sh --wezterm)"
-    return
-  fi
-  echo "== terminal binding reference"
-  python3 -B -I "$repo/tests/terminal_bindings_test.py" || status=1
-  "$repo/wezterm/tests/run.sh" || status=1
-}
-
-run_wsl() {
-  if [[ $(uname -s) != Linux ]]; then
-    report wsl skip "unsupported (Linux only; run wsl/tests/run.sh in Ubuntu)"
-    return
-  fi
-  local flag=(); [[ $strict -eq 1 ]] && flag=(--strict)
-  "$repo/wsl/tests/run.sh" "${flag[@]}" || status=1
-}
-
-run_skills() {
-  if ! command -v uv >/dev/null; then
-    report skills skip "missing: uv (Brewfile)"
-    return
-  fi
-  local out tests=$skills_tests
-  # Tracked files only: packs link their own skills into skills/, and those are not ours to run.
-  [[ $tests == all ]] && tests=$(git -C "$repo" ls-files 'skills/**/test_*.py')
-  # importlib mode: two test files share the basename test_merge_gate.py. xdist is safe because the
-  # root conftest.py gives each worker a HOME and git config of its own.
-  # shellcheck disable=SC2086 # one path per word; tracked paths have no spaces
-  out=$(cd "$repo" && uv run -q -- python -B -m pytest -q -p no:cacheprovider -n "$workers" ${not_e2e[@]+"${not_e2e[@]}"} \
-    --import-mode=importlib $tests 2>&1) || status=1
-  echo "$out" | tail -3
-}
-
 for s in "${suites[@]}"; do
   status=0 skip=0 started=$SECONDS
   "run_$s"
