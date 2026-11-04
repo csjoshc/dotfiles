@@ -13,9 +13,11 @@ server=${WEZTERM_TMUX_SERVER:-wezterm}  # tests pass their own server name
 t() { "${WEZTERM_TMUX_BIN:-tmux}" -L "$server" -f "$here/tmux.conf" "$@"; }
 
 # The WezTerm GUI's own socket, so a tmux binding can open a new WezTerm window. Sent with the
-# attach itself: a bare start-server exits at once when no session exists yet.
+# attach itself: a bare start-server exits at once when no session exists yet. The global copy
+# serves sessions made without attach.sh, such as the workspace picker's.
 note=()
-[[ -n ${WEZTERM_UNIX_SOCKET:-} ]] && note=(';' set-option @wezterm_gui_sock "$WEZTERM_UNIX_SOCKET")
+[[ -n ${WEZTERM_UNIX_SOCKET:-} ]] && note=(';' set-option @wezterm_gui_sock "$WEZTERM_UNIX_SOCKET"
+  ';' set-option -g @wezterm_gui_sock "$WEZTERM_UNIX_SOCKET")
 
 if (( $# )); then
   exec "${WEZTERM_TMUX_BIN:-tmux}" -L "$server" attach-session -t "$1" ${note[@]+"${note[@]}"}

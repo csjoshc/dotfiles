@@ -37,7 +37,7 @@ The Windows installer links the primary checkout, so the backend becomes availab
 
 Windows Terminal's font installs per-user (HKCU Fonts registry and files under `%LOCALAPPDATA%\Microsoft\Windows\Fonts`), without machine-wide elevation.
 
-In Windows Terminal, use `tmux new-session -A -s main` for persistent sessions. Closing Terminal disconnects; WSL shutdown/reboot ends the processes. Standard tmux navigation remains available, with cwd-aware splits; `tmux select-layout tiled` arranges panes, and zoxide's `z`/`zi` handle directory discovery. Terminal-level shortcut parity with Mac iTerm2 is applied; the deferred Mac-only behaviors are listed under [Windows-only differences](#windows-only-differences).
+In Windows Terminal, use `tmux new-session -A -s main` for persistent sessions. Closing Terminal disconnects; WSL shutdown/reboot ends the processes. Standard tmux navigation remains available, with cwd-aware splits; `tmux select-layout tiled` arranges panes, and zoxide's `z`/`zi` handle directory discovery. Terminal-level shortcut parity with Mac iTerm2 is applied; remaining gaps are in `PARITY.md`.
 
 `bootstrap-clone <program> [arguments...]` leases another worktree through treehouse and starts exact argv in a new tmux pane. A missing/invalid lease, the current checkout, or another repository fails without launching the agent. Return leases with treehouse when finished. `bootstrap-notify waiting|done|clear` sets the calling tmux pane's badge and safely does nothing outside tmux.
 
@@ -115,7 +115,7 @@ These checks do not verify native Windows onboarding or real Obsidian indexing, 
 
 Obsidian plugin selection: `windows/lib/host.ps1` declares Windows-skipped and Windows-removed plugins; the shared vault engine in `lib/vaults.sh` receives those lists through `BOOTSTRAP_SKIP_PLUGINS` and `BOOTSTRAP_REMOVE_PLUGINS`. Skipped ids remain per-vault; removed ids are pruned from the enabled list by the engine. The engine's default skips only `obsidian-excalidraw-plugin`, so Mac behavior is unchanged. Because the Importer plugin is removed from Windows vaults, its `minAppVersion: 1.13.0` does not raise the compatibility floor; Obsidian 1.12.7+ suffices unless another shared plugin demands more.
 
-WSL zsh publishes the current directory with OSC 7 for Windows Terminal's duplicate actions.
+WSL zsh reports the current directory with OSC 9;9 (`wsl/zshrc`), so Windows Terminal's duplicate actions open in it.
 Agent jump and other pane macros run through the shared tmux bindings.
 Distro names with spaces require `--distribution-id` for `wsl.exe` command lines.
 
@@ -142,4 +142,4 @@ The implementation has local contract coverage. A full workstation run still nee
 
 `agent-browser` 0.41.0 is verified on Windows and Ubuntu-24.04: the manifest installer verifies the Linux release digest, Chrome for Testing launches after the declared NSS/audio packages are installed, and the local-page live test checks refs and off-list navigation rejection. Run `python3 -B -m unittest discover -s wsl/tests -p agent_browser_live.py` in WSL, or the same command with native Python on Windows. `--headed` also works through WSLg. SSO uses a separate Linux profile with owner sign-in; Windows Chrome authentication is not imported. The native named-profile timeout remains a recorded gap in `PARITY.md`.
 
-Agent authentication, native Git credentials and real remote vault synchronization require the user's accounts. The Mac-parity gaps in [Windows-only differences](#windows-only-differences) stay deferred. Neovim and OpenCode Desktop are outside this rollout.
+Agent authentication, native Git credentials and real remote vault synchronization require the user's accounts. Neovim and OpenCode Desktop are outside this rollout.

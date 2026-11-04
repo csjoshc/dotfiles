@@ -181,7 +181,7 @@ Apps read these at launch; press-and-hold needs a logout.
 - `~/.config/wezterm/local.lua` is the per-machine override and must `return function(config) ... end`.
 - On Mac and Windows, WezTerm runs tmux by default (`wezterm/lib/tmux_frontend.lua`, `wezterm/tmux/`). Each WezTerm window attaches to a session on the `wezterm` server. On Windows that server runs in WSL.
   An empty `~/.config/wezterm/native` file switches back to the native mux setup; `WEZTERM_FRONTEND=native|tmux` overrides both for a shell launch or a test.
-  Either switch, and the link `bootstrap.sh` adds, takes effect when WezTerm restarts (Cmd+Q), not on a config reload.
+  Either switch takes effect when WezTerm restarts (quit the app), not on a config reload; on Mac the `tmux` link `bootstrap.sh` adds does too.
   Panes open in the native mux server stay there after the switch; finish them first, or switch back to reach them.
   Requires Homebrew `tmux` on Mac and Ubuntu `tmux` in WSL (`wsl/packages.apt`).
 - The tab bar layout was checked on nightly `20261010-083911-e2a98e1b`; after an upgrade look at the tab bar once.
