@@ -211,7 +211,7 @@ def test_a_worktree_commit_reports_the_primary_checkout_off_main(leases):
     assert f"WARNING [primary-check]: {primary} is on side, not main" in out, out
 
 
-def test_bootstrap_links_the_guards_and_a_new_repo_warns(sandbox):
+def test_bootstrap_links_the_guards_and_a_new_repo_runs_them(sandbox):
     # red-first: exempt characterization of the shell suite this file replaced
     sandbox.stub("gh", "exit 0")
     home = sandbox.home("fresh")
@@ -234,3 +234,6 @@ def test_bootstrap_links_the_guards_and_a_new_repo_warns(sandbox):
     new_repo(env, repo, "main")
     _rc, out = git(env, "switch", "-c", "x", cwd=repo)
     assert warned(out), out
+    rc, out = git(env, "commit", "-q", "--allow-empty", "-m",
+                  "feat: base\n\nCo-Authored-By: Codebuff <noreply@codebuff.com>", cwd=repo)
+    assert rc != 0 and "BLOCKED [commit-msg]" in out, out

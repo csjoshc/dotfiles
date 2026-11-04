@@ -1,8 +1,9 @@
 """The agent-signature guard: git/guard/reject-agent-trailer.sh behind the template commit-msg stub and
 git/gh-guard.sh (PR, issue, release and API text).
 
-Each message goes to the guard on stdin; three real commits prove the stub wires it into git, and one
-bootstrap.sh run proves a clean install does. A throwaway HOME keeps the real ~/.config/git out of it.
+Each message goes to the guard on stdin; three real commits prove the stub wires it into git, and
+main_guard_test.py's bootstrap.sh run proves a clean install does. A throwaway HOME keeps the real
+~/.config/git out of it.
 """
 
 import os
@@ -232,19 +233,6 @@ def gh(home: Path, tmp_path: Path) -> GH:
                               env=env, input=stdin, stdin=subprocess.DEVNULL if stdin is None else None,
                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=30)
     return run
-
-
-# First in the file: xdist hands out tests in this order, so -n auto starts the slow one at once.
-def test_after_a_clean_install_a_new_repo_blocks_an_agent_trailer(sandbox) -> None:
-    sandbox.stub("gh", "exit 0")
-    home = sandbox.home("fresh")
-    # The guard link is not sync work; --no-sync keeps the run short.
-    install = sandbox.result(home, "--no-sync")
-    assert install.returncode == 0, install.stdout
-    assert os.access(home / ".config/git/reject-agent-trailer", os.X_OK)
-    repo = init_repo(home, home / ".config/git/template", sandbox.root / "fresh-repo")
-    result = commit(home, repo, "feat: base\n\nCo-Authored-By: Codebuff <noreply@codebuff.com>")
-    assert result.returncode != 0 and "BLOCKED [commit-msg]" in result.stdout, result.stdout
 
 
 def test_the_guard_and_the_template_stub_have_an_executable_git_mode() -> None:
