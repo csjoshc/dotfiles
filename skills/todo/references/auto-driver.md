@@ -41,9 +41,10 @@ ticket-review is optional. Do not wait on a critic report.
    Ask mode: answer this wave's gate questions and record them before any
    subagent starts ([ask-mode.md](ask-mode.md)).
 3. **Parallel-safety.** Group only tickets with disjoint `Files:` and low risk.
-   When tickets overlap only through a test file, make them disjoint: point
-   each ticket's `Files:` at the test file of the script or module it changes,
-   moving existing tests there in a checkpoint commit before the snapshot.
+   When tickets overlap only through a test file, make them disjoint per the
+   [ticket template](../../spec/references/ticket-template.md) test-file rule,
+   moving existing tests there and rerunning their suite before the snapshot;
+   the move is part of the before-state, not a commit.
    `Risk: medium` or higher, mutation hubs, and integration gates run solo.
    Capture a before-wave source snapshot and ownership map as specified in
    `~/dotfiles/skills/shared/EVIDENCE_REVIEWER.md`; retain it for retries and resume.

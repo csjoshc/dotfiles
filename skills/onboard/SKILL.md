@@ -202,7 +202,7 @@ The base comment style (plain English, 1-2 lines, why not what) lives in the glo
 Same style as the global rules. History behind odd code earns a comment too, with an issue or file pointer.
 ```
 
-Cursor and Copilot have no global file. If the user targets those tools, tell them the base style will not reach them.
+Cursor and Copilot have no global file. If the user targets those tools, tell them the base comment and tone rules in `~/AGENTS.md` will not reach them.
 
 ### Verbatim blocks (Engineering principles, Tokenify, MCP Tools)
 
