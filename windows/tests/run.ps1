@@ -15,7 +15,7 @@ python -m unittest discover -s $PSScriptRoot -p 'test_*.py' -v
 $failures = [int]($LASTEXITCODE -ne 0)
 python -m unittest discover -s (Join-Path $PSScriptRoot '../../tests/terminal/unit') -p 'test_*.py' -v
 if ($LASTEXITCODE -ne 0) { $failures++ }
-python -B (Join-Path $PSScriptRoot '../../tests/dt_platform_test.py') -v
+python -B (Join-Path $PSScriptRoot '../../tests/dt/dt_platform_test.py') -v
 if ($LASTEXITCODE -ne 0) { $failures++ }
 if ($AllFrontends) {
     # Shared Linux policy runs once; each native frontend keeps its own transport gate.

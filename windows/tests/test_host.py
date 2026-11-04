@@ -281,6 +281,12 @@ exit $r.ExitCode'''
 
     def test_linux_progress_is_visible_before_child_exits(self):
         with tempfile.TemporaryDirectory(prefix='bootstrap stream ') as tmp:
+            # bootstrap rejects a linked worktree as its repo, so run the copy fixture
+            # the other host tests use instead of pointing at this linked worktree.
+            repo = Path(tmp) / 'primary'
+            (repo / 'windows/lib').mkdir(parents=True)
+            for name in ('bootstrap.ps1', 'windows/lib/host.ps1', 'windows/packages.json'):
+                shutil.copy2(ROOT / name, repo / name)
             child = Path(tmp) / 'progress.py'
             release = Path(tmp) / 'release'
             child.write_text(
@@ -289,7 +295,7 @@ exit $r.ExitCode'''
                 'deadline=time.monotonic()+8\n'
                 'while not pathlib.Path(sys.argv[1]).exists() and time.monotonic()<deadline: time.sleep(.05)\n',
                 encoding='utf-8')
-            env = dict(os.environ, HOST_REPO=str(ROOT), HOST_PYTHON=sys.executable,
+            env = dict(os.environ, HOST_REPO=str(repo), HOST_PYTHON=sys.executable,
                        HOST_PROGRESS=str(child), HOST_RELEASE=str(release))
             runner = r'''
 function global:wsl.exe {
