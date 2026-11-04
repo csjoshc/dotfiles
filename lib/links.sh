@@ -4,7 +4,7 @@
 
 # Every link the base layer owns, as source then target. The install and --status both read this
 # list, so a new link is checked the moment it is added.
-# Sorted by source, then target (tests/registry_format_test.py). Order carries no meaning: link_to
+# Sorted by source, then target (tests/repo/registry_format_test.py). Order carries no meaning: link_to
 # never needs its source to exist, so a link may point at one made later in the loop.
 BASE_LINKS=(
   # The harness pointers go through ~/AGENTS.md, the agents/AGENTS.md link below.

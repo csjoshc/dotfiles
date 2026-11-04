@@ -6,7 +6,7 @@ They are twins until the last *_test.sh is ported; delete this test with fixture
 import re
 from pathlib import Path
 
-FIXTURE = Path(__file__).resolve().parent / "lib/fixture.sh"
+FIXTURE = Path(__file__).resolve().parents[1] / "lib/fixture.sh"
 
 
 def test_sandbox_stubs_what_fixture_init_stubs(sandbox):

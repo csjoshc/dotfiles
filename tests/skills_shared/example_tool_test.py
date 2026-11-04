@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-REPO = Path(__file__).resolve().parents[1]
+REPO = Path(__file__).resolve().parents[2]
 HELPER = Path(os.environ.get(
     "CREDENTIAL_EXEC_HELPER", str(REPO / "skills/shared/credential_exec.py")
 ))

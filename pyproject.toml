@@ -35,7 +35,7 @@ select = ["E4", "E9", "F", "I", "B"]
 # iterm2.Reference(...) in a default is how the iTerm2 API declares RPC argument references.
 "iterm2/agent.py" = ["B008"]
 # The git() closure is called inside the loop iteration that defines it.
-"tests/line_endings_test.py" = ["B023"]
+"tests/repo/line_endings_test.py" = ["B023"]
 # Stress harness: env-driven default and a repeat-count loop are intended.
 "wezterm/tests/lifecycle/stress.py" = ["B007", "B008", "B905"]
 

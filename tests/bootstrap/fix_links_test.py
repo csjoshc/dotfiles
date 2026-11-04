@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pytest
 
-REPO = Path(__file__).resolve().parents[1]
+REPO = Path(__file__).resolve().parents[2]
 # Every link starts healthy; these three are the ones drift leaves behind in practice.
 DRIFTED = {
     ".config/git/warn-leave-main": "git/guard/warn-leave-main.sh",

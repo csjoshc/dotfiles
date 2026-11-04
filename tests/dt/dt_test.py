@@ -20,7 +20,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 DT = ROOT / "tools/dt.py"
 CORE = ROOT / "tools/dt_core.py"
 THIS_PLATFORM = {"darwin": "mac", "linux": "linux"}.get(sys.platform, sys.platform)
@@ -1087,7 +1087,7 @@ class RunTests(unittest.TestCase):
                         pass
 
 
-STATUS_CLASSES = ROOT / "tests/dt_status_classes.json"
+STATUS_CLASSES = ROOT / "tests/dt/dt_status_classes.json"
 ANY_STATE = {"ok", "skip"}
 
 

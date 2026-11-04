@@ -2,7 +2,7 @@
 # Throwaway environment shared by the bootstrap tests. fixture_init makes $tmp (removed on exit) and
 # $tmp/bin with a no-op stub for each external command bootstrap.sh runs, so a new one is one edit
 # here instead of one per test. Needs $repo.
-# Sandbox in tests/conftest.py is the pytest twin: a new stub goes in both until this file goes.
+# Sandbox in tests/bootstrap/conftest.py is the pytest twin: a new stub goes in both until this file goes.
 # fixture_init owns the EXIT trap. A test that needs its own cleanup registers it with
 # fixture_on_exit; a second `trap ... EXIT` would replace this one and leak $tmp.
 

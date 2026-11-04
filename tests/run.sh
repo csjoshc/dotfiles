@@ -11,7 +11,10 @@
 #   wsl        wsl/tests/run.sh: the Ubuntu runtime (zshrc, tmux macros, agent hooks, packages).
 #   skills     every tracked skills/**/test_*.py (merge gate, skillsmith, sync, tdd, reviews) via uv.
 # windows/tests needs PowerShell and runs from Windows by hand.
-# Usage: tests/run.sh [--strict] [--bootstrap | --iterm2 | --warp | --wezterm | --wsl | --skills]
+# Usage: tests/run.sh [--strict] [--changed[=REF] | --bootstrap | --iterm2 | --warp | --wezterm | --wsl | --skills]
+# --changed runs only what tests/suites.toml maps the change to: the paths that differ from the
+# merge-base with REF (default origin/main), working tree and untracked files included. tests/scope.py
+# prints why each path runs what it runs; a path the map does not know runs everything. CI runs all.
 # Each suite ends with one line: `pass <suite>`, `fail <suite>` or `skip <suite>: <why>`, then its
 # wall time in whole seconds (`pass bootstrap 312s`). A skip is `unsupported` (this OS cannot run
 # it) or `missing: <prerequisite>`; --strict fails on `missing` so CI cannot go green by not
@@ -22,11 +25,13 @@ set -u
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(dirname "$here")
 suites=(bootstrap iterm2 warp wezterm wsl skills)
-strict=0
-usage() { echo "usage: tests/run.sh [--strict] [--bootstrap | --iterm2 | --warp | --wezterm | --wsl | --skills]" >&2; exit 2; }
+strict=0 changed=""
+usage() { echo "usage: tests/run.sh [--strict] [--changed[=REF] | --bootstrap | --iterm2 | --warp | --wezterm | --wsl | --skills]" >&2; exit 2; }
 for arg in "$@"; do
   case $arg in
     --strict) strict=1 ;;
+    --changed) changed=origin/main ;;
+    --changed=*) changed=${arg#--changed=}; [[ -n $changed ]] || usage ;;
     --bootstrap) suites=(bootstrap) ;;
     --iterm2) suites=(iterm2) ;;
     --warp) suites=(warp) ;;
@@ -36,6 +41,18 @@ for arg in "$@"; do
     *) usage ;;
   esac
 done
+# Without --changed: every suite, pytest over all of pyproject's testpaths, and every *_test.sh.
+pytest_paths=() shell_suites=1
+if [[ -n $changed ]]; then
+  plan=$(python3 -B "$here/scope.py" --base "$changed") || exit 2
+  read -r -a suites <<<"$(sed -n 's/^suites: //p' <<<"$plan")"
+  read -r -a pytest_paths <<<"$(sed -n 's/^pytest: //p' <<<"$plan")"
+  [[ $(sed -n 's/^shell: //p' <<<"$plan") == yes ]] || shell_suites=0
+  if [[ ${#suites[@]} -eq 0 ]]; then
+    echo "changed: nothing differs from $changed; nothing to run"
+    exit 0
+  fi
+fi
 
 status=0
 passed=0 failed=0 skipped=0
@@ -76,10 +93,15 @@ run_bootstrap() {
   local ignore=(
     --ignore=tests/terminal_bindings_test.py # wezterm suite
   )
-  if out=$(cd "$repo" && uv run -q -- python -B -m pytest -q -n auto "${ignore[@]}" 2>&1)
+  if [[ -n $changed && ${#pytest_paths[@]} -eq 0 ]]; then
+    echo "no pytest group covers this change"
+  elif out=$(cd "$repo" && uv run -q -- python -B -m pytest -q -n auto "${ignore[@]}" \
+               ${pytest_paths[@]+"${pytest_paths[@]}"} 2>&1)
   then echo "$out" | tail -1
   else status=1; echo "$out" | tail -25
   fi
+  # --changed leaves these out unless the bootstrap group covers the change.
+  ((shell_suites)) || return 0
   suite "git tidy" "$here/tidy_test.sh"
   suite "main guard" "$here/main_guard_test.sh"
   suite "commit-msg guard" "$here/commit_msg_guard_test.sh"

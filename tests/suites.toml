@@ -1,0 +1,211 @@
+# What `tests/run.sh --changed` runs for a change; tests/scope.py reads this, tests/repo/suites_map_test.py
+# checks it. Patterns are fnmatch: `*` crosses `/`. One entry per line, sorted.
+#
+# A group runs when a changed path matches one of its `covers`. `tests` are pytest paths, all in
+# run_bootstrap's one pytest run; `suite` is a run.sh suite; `shell` adds run_bootstrap's *_test.sh suites.
+# `covers` came from what each group's tests and the code they run reference; when unsure, a path goes
+# to the broader group, since an extra run costs seconds and a skipped test costs a bug.
+
+# A change here runs every group: the runner, the selector, this map and what every pytest run loads.
+everything = [
+  "pyproject.toml",
+  "tests/conftest.py",
+  "tests/run.sh",
+  "tests/scope.py",
+  "tests/suites.toml",
+  "uv.lock",
+]
+# No test reads these. tests/repo still checks their line endings, since it runs on any change.
+untested = [
+  ".cursorignore",
+  ".cursorrules",
+  ".gitleaks.toml",
+  "AGENTS.md",
+  "GEMINI.md",
+  "PARITY.md",
+  "README.md",
+  "STANDARDS.md",
+  "WINDOWS_FOOTGUNS.md",
+  "bootstrap.ps1",
+]
+
+# Line endings, the palette, list formats and the runner read every file; they take seconds.
+[repo]
+tests = ["tests/repo"]
+always = true
+covers = [
+  ".gitattributes",
+  "tests/repo/*",
+]
+
+[bootstrap]
+tests = ["tests/bootstrap"]
+shell = true
+covers = [
+  ".editorconfig",
+  ".gitignore",
+  "BOM.md",
+  "Brewfile",
+  "agents/*",
+  "bootstrap-wsl.sh",
+  "bootstrap.sh",
+  "claude/*",
+  "components.json",
+  "git/*",
+  "harness/*",
+  "iterm2/*",
+  "lib/*",
+  "nvim/*",
+  "obsidian/*",
+  "secrets/*",
+  "skills/brew-drift/*",
+  "skills/hooks/*",
+  "skills/shared/*",
+  "skills/sync/*",
+  "tests/*_test.sh",
+  "tests/bootstrap/*",
+  "tests/lib/*",
+  "tests/live.sh",
+  "theme/*",
+  "tools/dt.py",
+  "tools/dt_core.py",
+  "vscode/*",
+  "warp/*",
+  "wezterm/codex-notify.sh",
+  "wezterm/notify.sh",
+  "wezterm/omp/*",
+  "wezterm/opencode/*",
+  "wezterm/wezterm.lua",
+  "work_template/*",
+  "zsh/*",
+]
+
+# components.json owns files across the repo, so dt reads most top-level trees.
+[dt]
+tests = ["tests/dt"]
+covers = [
+  ".pre-commit-config.yaml",
+  "agents/*",
+  "bootstrap.sh",
+  "claude/*",
+  "components.json",
+  "docs/*",
+  "git/*",
+  "harness/*",
+  "iterm2/*",
+  "lib/*",
+  "nvim/*",
+  "obsidian/*",
+  "skills/sync/*",
+  "tests/dt/*",
+  "tools/*",
+  "vscode/*",
+  "wezterm/*",
+  "wsl/*",
+  "zsh/*",
+]
+
+[harness]
+tests = ["harness/tests"]
+covers = [
+  "claude/*",
+  "harness/*",
+  "lib/packs.sh",
+  "secrets/*",
+  "skills/hooks/*",
+  "wezterm/omp/*",
+]
+
+[skills_shared]
+tests = ["tests/skills_shared"]
+covers = [
+  "skills/shared/*",
+  "tests/skills_shared/*",
+]
+
+[terminal]
+tests = ["tests/terminal"]
+covers = [
+  "harness/claude.py",
+  "tests/terminal/*",
+  "theme/*",
+  "wezterm/*",
+  "windows/*",
+  "wsl/*",
+]
+
+[iterm2]
+suite = "iterm2"
+covers = [
+  "Brewfile",
+  "iterm2/*",
+  "lib/*",
+  "theme/*",
+  "wezterm/notify.sh",
+]
+
+[warp]
+suite = "warp"
+covers = [
+  "lib/*",
+  "theme/*",
+  "warp/*",
+  "wezterm/notify.sh",
+]
+
+[wezterm]
+suite = "wezterm"
+covers = [
+  "bootstrap.sh",
+  "docs/terminal-bindings.md",
+  "iterm2/*",
+  "lib/*",
+  "tests/terminal_bindings_test.py",
+  "theme/*",
+  "tools/*",
+  "warp/*",
+  "wezterm/*",
+  "windows/*",
+  "wsl/*",
+]
+
+# Linux only; on a Mac run.sh reports it unsupported in no time, so a broad list costs nothing there.
+[wsl]
+suite = "wsl"
+covers = [
+  ".github/*",
+  ".gitignore",
+  ".pre-commit-config.yaml",
+  "Brewfile",
+  "agents/*",
+  "bootstrap-wsl.sh",
+  "claude/*",
+  "docs/*",
+  "git/*",
+  "harness/*",
+  "iterm2/*",
+  "lib/*",
+  "obsidian/*",
+  "secrets/*",
+  "skills/*",
+  "theme/*",
+  "tools/*",
+  "windows/*",
+  "wsl/*",
+  "zsh/*",
+]
+
+[skills]
+suite = "skills"
+covers = [
+  ".cursor/*",
+  ".gitignore",
+  "agents/*",
+  "bootstrap.sh",
+  "claude/*",
+  "docs/*",
+  "git/*",
+  "lib/*",
+  "secrets/*",
+  "skills/*",
+]

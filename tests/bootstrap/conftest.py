@@ -1,0 +1,140 @@
+"""The sandbox fixture for tests that run bootstrap.sh against a throwaway HOME.
+
+Ports fixture_init and fixture_copy_repo from tests/lib/fixture.sh; delete that file with the last
+*_test.sh that sources it.
+"""
+
+import contextlib
+import os
+import shutil
+import signal
+import subprocess
+from pathlib import Path
+
+import pytest
+
+REPO = Path(__file__).resolve().parents[2]
+# A real run takes seconds; this only keeps a hung bootstrap from stalling the suite.
+TIMEOUT = 300
+# sync.py clones the pinned upstream skills into <repo>/skills/.vendor. A copy that lists none keeps
+# every run offline and out of the checkout, where parallel workers raced on the clone's rename.
+NO_SKILL_SOURCES = {"skills/sync/skill-sources.json": "[]\n"}
+
+
+class Sandbox:
+    """A temp dir whose bin/ shadows each external command bootstrap.sh runs, a committed copy of this
+    checkout whose bootstrap.sh runs, and homes to run it in."""
+
+    def __init__(self, root: Path) -> None:
+        self.root = root
+        self.bin = root / "bin"
+        self.apps = root / "apps"
+        self.bin.mkdir()
+        self.apps.mkdir()
+        python = shutil.which("python3.12") or shutil.which("python3")
+        assert python, "no python3 on PATH"
+        (self.bin / "python3").symlink_to(python)
+        self.stub("brew", "exit 0")
+        # The real code CLI writes logs under the throwaway HOME and breaks the idempotence diff.
+        self.stub("code", "exit 0")
+        # Any version passes the status check; config get/set go to a fake that writes config.yml.
+        self.stub("omp", f'[ "$1" = --version ] && {{ echo omp/0.0.0; exit 0; }}\n'
+                         f"exec python3 '{REPO}/harness/tests/fake_omp.py' \"$@\"")
+        # cc-safety-net laid out as npm installs it (harness/ resolves the package from the bin link);
+        # it denies everything, which is all the status probe asks. npm is stubbed so nothing downloads.
+        guard = root / "guard/lib/node_modules/cc-safety-net"
+        (guard / "dist/bin").mkdir(parents=True)
+        (guard / "dist/pi").mkdir()
+        (guard / "package.json").write_text('{"name": "cc-safety-net"}\n')
+        (guard / "dist/index.js").touch()
+        (guard / "dist/pi/index.js").touch()
+        cli = guard / "dist/bin/cc-safety-net.js"
+        cli.write_text("#!/bin/sh\necho '{\"hookSpecificOutput\":{\"permissionDecision\":\"deny\"}}'\n")
+        cli.chmod(0o755)
+        (self.bin / "cc-safety-net").symlink_to(cli)
+        self.stub("npm", "exit 0")
+        self.repo = self._copy_repo()
+
+    def stub(self, name: str, body: str) -> None:
+        """Puts a /bin/sh script called `name` first on bootstrap.sh's PATH."""
+        path = self.bin / name
+        path.write_text(f"#!/bin/sh\n{body}\n")
+        path.chmod(0o755)
+
+    def home(self, name: str) -> Path:
+        """A HOME holding what bootstrap.sh expects to find already: ~/.local/bin and ~/AGENTS.md."""
+        home = self.root / name
+        (home / ".local/bin").mkdir(parents=True)
+        (home / "AGENTS.md").touch()
+        return home
+
+    def _copy_repo(self) -> Path:
+        """A committed copy of this checkout, so a clean-tree check does not depend on your working
+        tree and a stray write lands in the copy.
+
+        The copy holds what `git add -A` would commit: tracked and untracked files, not ignored ones.
+        """
+        copy = self.root / "repo"
+        listed = subprocess.run(["git", "-C", str(REPO), "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
+                                capture_output=True, text=True, timeout=30, check=True).stdout
+        for rel in filter(None, listed.split("\0")):
+            src = REPO / rel
+            # Tracked but deleted in the working tree.
+            if not os.path.lexists(src):
+                continue
+            (copy / rel).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(src, copy / rel, follow_symlinks=False)
+        for rel, text in NO_SKILL_SOURCES.items():
+            (copy / rel).write_text(text)
+        self.git(copy, "init", "-q")
+        self.git(copy, "add", "-A")
+        self.git(copy, "commit", "-qm", "copy")
+        return copy
+
+    def commit(self, files: dict[str, str]) -> None:
+        """Rewrites repo-relative `files` in the copy and commits them, so the copy stays clean.
+
+        Call it before the first run: `add -A` would also commit what a run left in the copy.
+        """
+        for rel, text in files.items():
+            (self.repo / rel).write_text(text)
+        self.git(self.repo, "add", "-A")
+        self.git(self.repo, "commit", "-qm", "override")
+
+    @staticmethod
+    def git(repo: Path, *args: str) -> None:
+        # The caller's git config could add hooks or a template to these commits.
+        subprocess.run(["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t",
+                        "-c", "commit.gpgsign=false", *args],
+                       env={**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"},
+                       timeout=60, check=True)
+
+    def result(self, home: Path, *args: str, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
+        """Runs bootstrap.sh as `home`'s user; stdout holds stdout and stderr interleaved."""
+        cmd = [str(self.repo / "bootstrap.sh"), *args]
+        with subprocess.Popen(
+            cmd,
+            # No installed apps: the iTerm2 and Warp checks would otherwise judge this machine.
+            env={**os.environ, "HOME": str(home), "PATH": f"{self.bin}{os.pathsep}{os.environ['PATH']}",
+                 "BOOTSTRAP_APPS_DIR": str(self.apps), **(env or {})},
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+            # Its own process group, so a timeout also stops what bootstrap.sh started.
+            start_new_session=True,
+        ) as proc:
+            try:
+                out = proc.communicate(timeout=TIMEOUT)[0]
+            except subprocess.TimeoutExpired:
+                # Everything in the group may have exited just as the timeout hit.
+                with contextlib.suppress(ProcessLookupError):
+                    os.killpg(proc.pid, signal.SIGKILL)
+                raise
+        return subprocess.CompletedProcess(cmd, proc.returncode, out)
+
+    def run(self, home: Path, *args: str, env: dict[str, str] | None = None) -> str:
+        """Runs bootstrap.sh as `home`'s user and returns stdout and stderr interleaved."""
+        return self.result(home, *args, env=env).stdout
+
+
+@pytest.fixture
+def sandbox(tmp_path: Path) -> Sandbox:
+    return Sandbox(tmp_path)

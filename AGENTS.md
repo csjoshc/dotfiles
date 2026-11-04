@@ -80,7 +80,7 @@ If requirements are ambiguous or conflict, state your assumption and ask before 
 - Never commit third-party plugin code, themes, plists, sessions, secrets or planning dirs.
   One exception: `obsidian/snippets/AnuPpuccin-extended-colorschemes.css` (upstream copy, see `BOM.md`).
 - Each tool keeps its own theme on purpose (Catppuccin terminals, AnuPpuccin Obsidian, Monokai Dimmed VS Code, Claude orange): the color says which tool is in front.
-  Terminal, tmux and prompt colours come from `theme/palette.json`; `tests/palette_test.py` rejects any other.
+  Terminal, tmux and prompt colours come from `theme/palette.json`; `tests/repo/palette_test.py` rejects any other.
 - An agent config key this repo sets (hook, gate, permission) is a `harness/managed.json` entry applied by `harness/apply.py`; no second writer.
 - Footguns live next to the code they protect; read the doc for an area (table at the end) before editing it.
 - Line endings: `.gitattributes` and `.editorconfig` require LF, except CRLF for `.bat`/`.cmd`.
@@ -100,7 +100,8 @@ Every suite ends `pass`, `fail` or `skip <suite>: <reason>`; `--strict` turns a 
 `tests/live.sh` runs the installed-agent tests (`wsl/tests/*_live.py`) one module at a time, skipping a module when a tool it names is not on PATH; it is the only runner that executes them.
 The WSL suite is Linux only (`wsl/tests/run.sh`, also CI); the skills suite runs in CI too; `windows/tests` needs PowerShell and runs on Windows by hand.
 Pytest and xdist come from the `dev` group in `pyproject.toml` and run on the system `python3`: `uv run pytest` runs the testpaths there (`tests/`, `harness/tests/`), `-n auto` for parallel, `--lf` to rerun failures.
-New bootstrap tests are `tests/*_test.py` files on the `sandbox` fixture in `tests/conftest.py`, not new `*_test.sh`; `run_bootstrap` collects them with no edit.
+New bootstrap tests are `tests/bootstrap/*_test.py` files on the `sandbox` fixture in `tests/bootstrap/conftest.py`, not new `*_test.sh`; `run_bootstrap` collects them with no edit.
+`tests/run.sh --changed[=REF]` runs only what `tests/suites.toml` maps a change to (`tests/scope.py --paths <p>` shows why); a new pytest file goes in its group's directory under `tests/`, and a new top-level path needs a map entry, or `tests/repo/suites_map_test.py` fails.
 Terminal-agnostic tests go in `tests/`, never under a terminal's folder.
 Runtime integration tests need mise and zsh; they use local synthetic Node installs, not downloads.
 From WezTerm, use `env -u WEZTERM_PANE tests/run.sh`; the iTerm2 notification tests inherit that variable.
