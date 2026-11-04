@@ -74,16 +74,17 @@ def test_an_unknown_flag_exits_2():
 
 @pytest.fixture
 def scoped(tmp_path):
-    """A repo holding run.sh and scope.py with a three-group map and a fake uv that logs its arguments.
+    """A repo holding run.sh, scope.py and the suite files with a three-group map and a fake uv that logs its arguments.
     Returns the repo and a function that runs run.sh there."""
     repo = tmp_path / "repo"
     (repo / "tests").mkdir(parents=True)
     for name in ("run.sh", "scope.py"):
         shutil.copy2(RUN.parent / name, repo / "tests" / name)
+    shutil.copytree(RUN.parent / "suites", repo / "tests/suites")
     (repo / "tests/suites.toml").write_text(
         'untested = ["docs/*"]\n\n'
         '[repo]\ntests = ["tests/repo"]\nalways = true\n\n'
-        '[bootstrap]\ntests = ["tests/bootstrap"]\nshell = true\ncovers = ["lib/*"]\n\n'
+        '[bootstrap]\ntests = ["tests/bootstrap"]\ncovers = ["lib/*"]\n\n'
         '[bootstrap.files]\n"tests/bootstrap/a_test.py" = ["tools/a.py"]\n\n'
         '[skills]\nsuite = "skills"\ncovers = ["lib/*"]\n\n'
         '[skills.files]\n"skills/a/test_a.py" = ["skills/a/*"]\n"skills/b/test_b.py" = ["skills/b/*"]\n')
@@ -92,10 +93,6 @@ def scoped(tmp_path):
     for name in ("a", "b"):
         (repo / "skills" / name).mkdir(parents=True)
         (repo / "skills" / name / f"test_{name}.py").write_text("")
-    # The e2e suite leaves a mark outside the repo, where it is no change for --changed to see.
-    for name, body in (("tidy_test.sh", ""), ("slow_test.sh", f'touch "{tmp_path}/slow-ran"\n')):
-        (repo / "tests" / name).write_text(f'#!/bin/sh\n{body}echo "{name}: 1 passed, 0 failed"\n')
-        (repo / "tests" / name).chmod(0o755)
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     log = tmp_path / "uv.log"
@@ -181,15 +178,3 @@ def test_changed_runs_a_fixed_worker_count_and_a_plain_run_runs_auto(scoped):
         result, uv_calls = run_sh(f"--{suite}")
         assert " -n auto " in uv_calls[suite], result.stdout
 
-
-def test_changed_runs_only_the_unmarked_shell_suites(scoped):
-    repo, run_sh = scoped
-    slow_ran = repo.parent / "slow-ran"
-    (repo / "lib").mkdir()
-    (repo / "lib/a.sh").write_text("x\n")
-    result, _ = run_sh("--changed=HEAD")
-    assert "== tidy_test.sh" in result.stdout and "== slow_test.sh" not in result.stdout, result.stdout
-    assert not slow_ran.exists(), "--changed started the e2e suite"
-    assert has_line(r"^changed: left out e2e: .*slow_test\.sh$", result.stdout), result.stdout
-    result, _ = run_sh("--bootstrap")
-    assert "== slow_test.sh" in result.stdout and slow_ran.exists(), result.stdout

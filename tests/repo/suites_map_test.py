@@ -1,8 +1,7 @@
 """tests/suites.toml accounts for the repo, so `run.sh --changed` cannot skip a test by forgetting a path.
 
 Every tracked file is covered by a group, runs everything, or is listed as untested or e2e only; every
-pytest file runs in exactly one group; every test file of a file-level group is listed; every shell suite
-has one tier; every entry still names something; and every list stays one entry per line.
+pytest file runs in exactly one group; every test file of a file-level group is listed; every entry still names something; and every list stays one entry per line.
 """
 
 import fnmatch
@@ -17,7 +16,7 @@ import scope  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[2]
 SUITES = REPO / "tests/suites.toml"
-RUN = (REPO / "tests/run.sh").read_text()
+RUN = "".join(p.read_text() for p in sorted((REPO / "tests").glob("suites/*.sh")))  # the suites own the --ignore lines
 MAP = scope.load(SUITES)
 TRACKED = subprocess.run(["git", "-C", str(REPO), "ls-files"], capture_output=True, text=True, timeout=30,
                          check=True).stdout.splitlines()
@@ -39,7 +38,7 @@ def selected(*paths: str) -> scope.Selection:
 
 
 def planned(*paths: str) -> scope.Plan:
-    return scope.plan(selected(*paths), MAP.groups, MAP.shell_unmarked, MAP.shell_e2e)
+    return scope.plan(selected(*paths), MAP.groups)
 
 
 def test_every_tracked_file_is_covered_runs_everything_or_is_untested():
@@ -76,7 +75,7 @@ def test_e2e_only_entries_are_literal_tracked_paths_no_cover_matches():
 
 
 def test_every_entry_names_something_that_exists():
-    suites = set(re.search(r"^suites=\(([^)]*)\)", RUN, re.MULTILINE).group(1).split())  # type: ignore[union-attr]
+    suites = set(re.search(r"^suites=\(([^)]*)\)", (REPO / "tests/run.sh").read_text(), re.MULTILINE).group(1).split())  # type: ignore[union-attr]
     assert {g.suite for g in MAP.groups.values() if g.suite} <= suites
     assert [t for g in MAP.groups.values() for t in g.tests if not (REPO / t).is_dir()] == []
     assert [p for p in patterns() if not any(fnmatch.fnmatchcase(f, p) for f in TRACKED)] == [], "a stale entry"
@@ -130,22 +129,8 @@ def test_a_skill_reference_edit_runs_only_the_skill_audit():
     assert (result.pytest, result.skills) == (("tests/repo",), ("skills/skillsmith/test_skill_audit.py",))
 
 
-def test_a_tidy_edit_runs_the_git_group_without_the_bootstrap_shell_suites():
+def test_a_tidy_edit_runs_the_git_group_without_the_bootstrap_files():
     # bootstrap, dt and skills read other git/ files; pulling them in made a tidy.py edit cost minutes.
     selection = selected("git/tidy.py")
-    result = scope.plan(selection, MAP.groups, MAP.shell_unmarked, MAP.shell_e2e)
-    assert (selection.groups, result.shell, result.shell_e2e) == (("git", "repo", "wsl"), (), ())
+    assert selection.groups == ("git", "repo", "wsl")
 
-
-SHELL_SUITES = sorted(Path(p).name for p in TRACKED if re.fullmatch(r"tests/[^/]+_test\.sh", p))
-
-
-def test_every_shell_suite_has_exactly_one_tier():
-    tiers = [*MAP.shell_e2e, *MAP.shell_unmarked]
-    assert sorted(tiers) == SHELL_SUITES, "each tests/*_test.sh once, and no entry for a deleted one"
-
-
-def test_a_shell_suite_that_runs_bootstrap_is_e2e():
-    runs_bootstrap = [name for name in SHELL_SUITES if "bootstrap.sh" in (REPO / "tests" / name).read_text()]
-    # Empty once the last *_test.sh is gone: delete these two tests and the tier lists with it.
-    assert runs_bootstrap and set(runs_bootstrap) <= set(MAP.shell_e2e)

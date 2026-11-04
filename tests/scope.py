@@ -9,10 +9,10 @@ does a path no group covers and the map does not list: a gap in the map costs ti
 
   python3 tests/scope.py [--base REF] [--paths PATH ...] [--map FILE]
 
-prints five lines for run.sh (`suites:`, `pytest:`, `skills:`, `shell:`, `shell e2e:`) and, on stderr,
+prints three lines for run.sh (`suites:`, `pytest:`, `skills:`) and, on stderr,
 why each path runs what it runs. `pytest:` names test files for a partly selected group and the dir for
 a whole one; `skills:` names the skills test files to run, `all`, or nothing when that suite does not
-run. `shell:` names the *_test.sh suites to run and `shell e2e:` the ones --changed leaves out.
+run.
 """
 
 import argparse
@@ -36,7 +36,6 @@ class Group:
     name: str
     tests: tuple[str, ...] = ()  # pytest paths, all run in run_bootstrap's one pytest run
     suite: str | None = None  # a run.sh suite this group runs
-    shell: bool = False  # dead since the shell suites were retired; delete with the plan lines
     always: bool = False  # runs on any change; its covers account for a path but select nothing more
     covers: tuple[str, ...] = ()  # fnmatch patterns; `*` crosses `/`
     files: dict[str, tuple[str, ...]] = field(default_factory=dict)  # test file -> the patterns it reads
@@ -54,8 +53,6 @@ class Selection:
 class Plan:
     suites: tuple[str, ...]
     pytest: tuple[str, ...]
-    shell: tuple[str, ...]  # *_test.sh names to run
-    shell_e2e: tuple[str, ...]  # *_test.sh names left out as e2e
     skills: tuple[str, ...] = ()  # skills test files, ("all",) or () when the suite does not run
 
 
@@ -64,24 +61,20 @@ class Map:
     groups: dict[str, Group]
     untested: tuple[str, ...] = ()  # paths no test reads
     everything: tuple[str, ...] = ()  # paths whose change runs every group
-    shell_e2e: tuple[str, ...] = ()  # *_test.sh names by tier
-    shell_unmarked: tuple[str, ...] = ()
     e2e_only: tuple[str, ...] = ()  # literal paths only e2e tests read
 
 
 def load(path: Path) -> Map:
-    """The groups, the untested, everything and e2e-only paths and the shell suite tiers in a suites.toml."""
+    """The groups and the untested, everything and e2e-only paths in a suites.toml."""
     data = tomllib.loads(path.read_text())
     untested = tuple(data.pop("untested", ()))
     everything = tuple(data.pop("everything", ()))
-    shell_e2e = tuple(data.pop("shell_e2e", ()))
-    shell_unmarked = tuple(data.pop("shell_unmarked", ()))
     e2e_only = tuple(data.pop("e2e_only", ()))
-    groups = {name: Group(name, tests=tuple(t.get("tests", ())), suite=t.get("suite"), shell=t.get("shell", False),
+    groups = {name: Group(name, tests=tuple(t.get("tests", ())), suite=t.get("suite"),
                           always=t.get("always", False), covers=tuple(t.get("covers", ())),
                           files={f: tuple(reads) for f, reads in t.get("files", {}).items()})
               for name, t in data.items()}
-    return Map(groups, untested, everything, shell_e2e, shell_unmarked, e2e_only)
+    return Map(groups, untested, everything, e2e_only)
 
 
 def covered(path: str, patterns: Iterable[str]) -> bool:
@@ -128,10 +121,8 @@ def plan(selection: Selection, groups: dict[str, Group]) -> Plan:
     chosen = [groups[name] for name in selection.groups]
     pytest = sorted({t for g in chosen for t in (selection.files.get(g.name, g.tests) if g.tests else ())})
     skills = next((selection.files.get(g.name, ("all",)) for g in chosen if g.suite == SKILLS_SUITE), ())
-    shell = any(g.shell for g in chosen)
-    suites = {g.suite for g in chosen if g.suite} | ({PYTEST_SUITE} if pytest or shell else set())
-    return Plan(tuple(sorted(suites)), tuple(pytest), (),
-                (), skills)
+    suites = {g.suite for g in chosen if g.suite} | ({PYTEST_SUITE} if pytest else set())
+    return Plan(tuple(sorted(suites)), tuple(pytest), skills)
 
 
 def changed_paths(repo: Path, base: str) -> tuple[str, ...]:
@@ -164,8 +155,6 @@ def main(argv: Sequence[str] | None = None) -> int:
     print(f"suites: {' '.join(result.suites)}")
     print(f"pytest: {' '.join(result.pytest)}")
     print(f"skills: {' '.join(result.skills)}")
-    print(f"shell: {' '.join(result.shell)}")
-    print(f"shell e2e: {' '.join(result.shell_e2e)}")
     return 0
 
 
