@@ -201,6 +201,7 @@ class Transcript:
     findings: list[Finding] = field(default_factory=list)
     ledger: dict[str, Any] | None = None
     gate_lines: list[str] = field(default_factory=list)
+    fixed_blocks: list[Any] = field(default_factory=list)  # parsed REVIEW-FIXED blocks, unvalidated
     local: bool = False  # pr-review of an unpushed diff: nothing is posted
     fragment: bool = False  # True when validating an arch-violations catalog
                             # file or other document containing REVIEW-FINDINGS
@@ -213,6 +214,7 @@ class Transcript:
 _PHASE_0_RE = re.compile(r"```REVIEW-PHASE-0\s*\n(.*?)\n```", flags=re.DOTALL)
 _FINDINGS_RE = re.compile(r"```REVIEW-FINDINGS\s*\n(.*?)\n```", flags=re.DOTALL)
 _LEDGER_RE = re.compile(r"```REVIEW-LEDGER\s*\n(.*?)\n```", flags=re.DOTALL)
+_FIXED_RE = re.compile(r"```REVIEW-FIXED\s*\n(.*?)\n```", flags=re.DOTALL)
 _GATE_RE = re.compile(
     r"^REVIEW-GATE:.+Proceeding:\s*(yes|no)\.?\s*$",
     flags=re.MULTILINE | re.IGNORECASE,
@@ -262,6 +264,9 @@ def parse_transcript(
 
     for m in _GATE_RE.finditer(text):
         t.gate_lines.append(m.group(0))
+
+    for m in _FIXED_RE.finditer(text):
+        t.fixed_blocks.append(_yaml_subset_load(m.group(1)))
 
     return t
 
@@ -613,6 +618,30 @@ def ledger_counts_match_findings(t: Transcript) -> list[str]:
             errors.append(
                 f"REVIEW-LEDGER.{key}={val} but parsed {expected} from findings"
             )
+    return errors
+
+
+@check
+def fixed_findings_resolve(t: Transcript) -> list[str]:
+    """A fix closes a finding only if it names a VALIDATED row and says how the fix was verified."""
+    errors: list[str] = []
+    statuses = {str(f.fields.get("id", "")): str(f.fields.get("status", "")).upper() for f in t.findings}
+    seen: set[str] = set()
+    for block in t.fixed_blocks:
+        if not isinstance(block, list) or not all(isinstance(row, dict) for row in block):
+            errors.append("REVIEW-FIXED: not a list of rows with `id` and `verification`")
+            continue
+        for row in block:
+            fid = str(row.get("id", "") or "<no id>")
+            if fid in seen:
+                errors.append(f"REVIEW-FIXED: {fid} listed twice")
+            seen.add(fid)
+            if fid not in statuses:
+                errors.append(f"REVIEW-FIXED: {fid} has no REVIEW-FINDINGS row")
+            elif statuses[fid] != "VALIDATED":
+                errors.append(f"REVIEW-FIXED: {fid} is {statuses[fid]}; only a VALIDATED finding is fixed")
+            if not str(row.get("verification", "") or "").strip():
+                errors.append(f"REVIEW-FIXED: {fid} missing verification")
     return errors
 
 
