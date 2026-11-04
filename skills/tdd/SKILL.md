@@ -23,13 +23,14 @@ More: [shared/TEST_ANTI_PATTERNS.md](../shared/TEST_ANTI_PATTERNS.md).
 
 Three properties, each checkable in any language:
 
-- **Hermetic, so parallel-safe.** A test reads only the fixtures it is given and writes only inside a temp root it created: no network, no shared ports or sockets, no writes into the checkout, the home directory or a global config.
+- **Hermetic, so parallel-safe.** A test writes only inside a temp root it created and reads nothing from the home directory or a global config: no network, no shared ports or sockets, no writes into the checkout.
   Then any order and any degree of parallelism give the same result.
+  A test that needs a real service is an integration test: give each worker its own instance, or keep it in a separately selected suite.
   Prove it by running the suite in parallel and in random order; a test that passes only serially has a hidden shared resource.
 - **Checked like production code.** Tests live in a language the repo lints and type-checks, under the same gates, with a runner that reports each test by name.
   A hand-rolled harness that counts exit codes (shell `check` helpers over `grep -q`) turns a typo, an unset variable or a missing tool into a silent pass or one opaque failure.
 - **Selectable.** Each test runs alone by path and name, and its setup lives in fixtures, never in an earlier test, so the loop runs only what a change touches.
-  A changed-files mode maps paths to the tests that cover them and runs everything when a path maps to nothing; the full suite runs once per PR.
+  A changed-files mode maps paths to the tests that cover them and runs everything when a path maps to nothing.
 
 ## Rules of the loop
 
