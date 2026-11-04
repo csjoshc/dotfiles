@@ -148,6 +148,7 @@ def test_git_worktree_remove_and_clean_delete_agent_local_but_keep_the_vault(wor
     assert world.state(world.primary) == primary_before
 
 
+@pytest.mark.e2e
 @pytest.mark.skipif(not TREEHOUSE, reason="treehouse is not on PATH")
 def test_notes_treehouse_slot_with_a_seeded_file_resolves_to_the_primary_vault(world: World) -> None:
     slot = world.lease()
@@ -157,6 +158,7 @@ def test_notes_treehouse_slot_with_a_seeded_file_resolves_to_the_primary_vault(w
     assert (result.returncode, result.stdout) == (0, f"{world.vault}\n"), f"{world.state(slot)}\n{result.stderr}"
 
 
+@pytest.mark.e2e
 @pytest.mark.skipif(not TREEHOUSE, reason="treehouse is not on PATH")
 def test_treehouse_seeds_notes_as_a_file_and_return_keeps_unseeded_files(world: World) -> None:
     slot = world.lease()
@@ -178,6 +180,7 @@ def test_treehouse_seeds_notes_as_a_file_and_return_keeps_unseeded_files(world: 
     assert world.vault_files() == len(VAULT_FILES), world.state(again)
 
 
+@pytest.mark.e2e
 @pytest.mark.skipif(not UV, reason="uv is not on PATH")
 def test_uv_run_builds_a_venv_in_the_worktree_it_runs_in(world: World) -> None:
     offline = {"UV_OFFLINE": "1", "UV_CACHE_DIR": str(world.root / "uv-cache"), "UV_PYTHON": sys.executable}
@@ -192,6 +195,7 @@ def test_uv_run_builds_a_venv_in_the_worktree_it_runs_in(world: World) -> None:
     assert Path(result.stdout.strip()).resolve() == wt / ".venv", world.state(wt)
 
 
+@pytest.mark.e2e
 @pytest.mark.skipif(not NODE, reason="node is not on PATH")
 def test_node_in_a_nested_worktree_resolves_the_primary_node_modules(world: World) -> None:
     dep = world.primary / "node_modules/probe-dep"

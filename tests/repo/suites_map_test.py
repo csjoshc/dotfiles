@@ -1,7 +1,8 @@
 """tests/suites.toml accounts for the repo, so `run.sh --changed` cannot skip a test by forgetting a path.
 
 Every tracked file is covered by a group, runs everything, or is listed as untested; every pytest file
-runs in exactly one group; every entry still names something; and every list stays one entry per line.
+runs in exactly one group; every shell suite has one tier; every entry still names something; and every
+list stays one entry per line.
 """
 
 import fnmatch
@@ -66,4 +67,19 @@ def test_every_list_is_one_entry_per_line_and_sorted():
 def test_a_tidy_edit_runs_the_git_group_without_the_bootstrap_shell_suites():
     # bootstrap, dt and skills read other git/ files; pulling them in made a tidy.py edit cost minutes.
     selection = scope.select(("git/tidy.py",), MAP.groups, MAP.untested, MAP.everything)
-    assert (selection.groups, scope.plan(selection, MAP.groups).shell) == (("git", "repo", "wsl"), False)
+    result = scope.plan(selection, MAP.groups, MAP.shell_unmarked, MAP.shell_e2e)
+    assert (selection.groups, result.shell, result.shell_e2e) == (("git", "repo", "wsl"), (), ())
+
+
+SHELL_SUITES = sorted(Path(p).name for p in TRACKED if re.fullmatch(r"tests/[^/]+_test\.sh", p))
+
+
+def test_every_shell_suite_has_exactly_one_tier():
+    tiers = [*MAP.shell_e2e, *MAP.shell_unmarked]
+    assert sorted(tiers) == SHELL_SUITES, "each tests/*_test.sh once, and no entry for a deleted one"
+
+
+def test_a_shell_suite_that_runs_bootstrap_is_e2e():
+    runs_bootstrap = [name for name in SHELL_SUITES if "bootstrap.sh" in (REPO / "tests" / name).read_text()]
+    # Empty once the last *_test.sh is gone: delete these two tests and the tier lists with it.
+    assert runs_bootstrap and set(runs_bootstrap) <= set(MAP.shell_e2e)

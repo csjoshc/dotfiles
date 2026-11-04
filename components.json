@@ -7,6 +7,7 @@
     ".github/**",
     "bootstrap-wsl.sh",
     "components.json",
+    "conftest.py",
     "docs/**",
     "lib/check.sh",
     "lib/mcp_seed.py",

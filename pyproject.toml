@@ -22,8 +22,13 @@ python_files = ["*_test.py", "test_*.py"]
 testpaths = ["tests", "harness/tests"]
 # A failed test keeps its throwaway HOME under pytest's basetemp for inspection.
 tmp_path_retention_policy = "failed"
-# A pure test runs in-process and starts no process, so `-m pure` is cheap enough for every edit.
-markers = ["pure: in-process only, starts no process"]
+# A pure test runs in-process and starts no process, so `-m pure` is cheap enough for every edit; the root
+# conftest.py fails one that starts a process. Unmarked is the middle tier. `tests/run.sh --changed` leaves out
+# e2e; a plain run and CI keep it.
+markers = [
+  "e2e: a full bootstrap.sh run or a real external tool; runs per PR, not in the ticket loop",
+  "pure: in-process only, starts no process",
+]
 
 [tool.ruff]
 line-length = 120
