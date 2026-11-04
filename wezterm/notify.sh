@@ -22,34 +22,10 @@ tint() {
   esac
 }
 
-# Inside tmux the pane belongs to tmux; WEZTERM_PANE is whatever the tmux server inherited, so
-# following it would tint some other pane. A clear with an explicit id comes from the GUI instead.
-# tmux stores the status (wsl/notify.sh); here only what the WezTerm Lua did on top of it.
+# tmux owns the inner pane even when a stale outer WezTerm pane id is present.
 if [[ -n ${TMUX:-} && -n ${TMUX_PANE:-} && -z ${2:-} ]]; then
   shared="$(dirname "$(realpath -- "${BASH_SOURCE[0]}")")/../wsl/notify.sh"
-  bash "$shared" "$1" || exit $?
-  [[ $1 == clear ]] && exit 0
-  # Already in front of you (the active pane of a focused client): seen, so no flag at all.
-  if tmux list-clients -F '#{client_flags} #{pane_id}' 2>/dev/null | grep -q "focused.* $TMUX_PANE\$"; then
-    exec bash "$shared" clear
-  fi
-  # The pane-focus-in hook drops this tint again when you look at the pane.
-  dim=$(tmux show-options -gv window-style 2>/dev/null || true)
-  tmux set-option -p -t "$TMUX_PANE" window-style "${dim:+$dim,}bg=$(tint "$1")"
-  tmux set-option -p -t "$TMUX_PANE" window-active-style "bg=$(tint "$1")"
-  # A banner only when no window of this session is in front, like the WezTerm notification pass.
-  # -t: this session's window only; another window must neither hide the banner nor get a copy.
-  if ! tmux list-clients -t "$TMUX_PANE" -F '#{client_flags}' 2>/dev/null | grep -q focused; then
-    case $1 in waiting) title='Agent is waiting' ;; error) title='Agent failed' ;; *) title='Agent finished' ;; esac
-    body=$(tmux display-message -p -t "$TMUX_PANE" '#{?@bootstrap_repo_label,#{@bootstrap_repo_label},#{window_name}}' 2>/dev/null | tr -d ';\000-\037')
-    ttys=$(tmux list-clients -t "$TMUX_PANE" -F '#{client_tty}' 2>/dev/null)
-    # A detached session (its window was closed) still raises one banner, through another window.
-    [[ -n $ttys ]] || ttys=$(tmux list-clients -F '#{client_tty}' 2>/dev/null | head -1)
-    while read -r client_tty; do
-      [[ -w $client_tty ]] && printf '\033]777;notify;%s;%s\033\\' "$title" "$body" > "$client_tty"
-    done <<<"$ttys"
-  fi
-  exit 0
+  BOOTSTRAP_TMUX_FRONTEND=wezterm exec bash "$shared" "$1"
 fi
 
 iterm_session=${ITERM_SESSION_ID:-}

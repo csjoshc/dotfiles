@@ -15,6 +15,21 @@ if [[ -z ${TMUX-} || -z ${TMUX_PANE-} ]]; then
   exec python3 "$script_dir/native-notify.py" "$state"
 fi
 [[ $TMUX_PANE =~ ^%[0-9]+$ ]] || { echo 'notify: invalid TMUX_PANE' >&2; exit 1; }
+frontend=${BOOTSTRAP_TMUX_FRONTEND-}
+tint= title=
+if [[ $frontend == wezterm ]]; then
+  case $state in
+    waiting) tint='#4a3524'; title='Agent is waiting' ;;
+    error) tint='#4a2430'; title='Agent failed' ;;
+    done) tint='#24392a'; title='Agent finished' ;;
+  esac
+  # Focused events are already seen. Keep processing and idle state for the status bar.
+  if [[ -n $tint ]] && tmux list-clients -F '#{client_flags} #{pane_id}' 2>/dev/null |
+      grep -q "focused.* $TMUX_PANE\$"; then
+    state=clear
+    tint=
+  fi
+fi
 if [[ $state == clear ]]; then
   tmux set-option -pu -t "$TMUX_PANE" @bootstrap_agent
   tmux set-option -pu -t "$TMUX_PANE" @bootstrap_agent_since
@@ -33,6 +48,27 @@ fi
 # Status is already published; optional metadata failure must not break a hook.
 script_dir=$(dirname "$(realpath -- "${BASH_SOURCE[0]}")")
 python3 "$script_dir/pane-context.py" "$TMUX_PANE" >/dev/null 2>&1 || true
+if [[ $frontend == wezterm ]]; then
+  if [[ -z $tint ]]; then
+    tmux set-option -pu -t "$TMUX_PANE" window-style
+    tmux set-option -pu -t "$TMUX_PANE" window-active-style
+    exit 0
+  fi
+  dim=$(tmux show-options -gv window-style 2>/dev/null || true)
+  tmux set-option -p -t "$TMUX_PANE" window-style "${dim:+$dim,}bg=$tint"
+  tmux set-option -p -t "$TMUX_PANE" window-active-style "bg=$tint"
+  if ! tmux list-clients -t "$TMUX_PANE" -F '#{client_flags}' 2>/dev/null | grep -q focused; then
+    body=$(tmux display-message -p -t "$TMUX_PANE" '#{?@bootstrap_repo_label,#{@bootstrap_repo_label},#{window_name}}' |
+      tr -d ';\000-\037')
+    ttys=$(tmux list-clients -t "$TMUX_PANE" -F '#{client_tty}' 2>/dev/null)
+    # A detached session can send one banner through another WezTerm client.
+    [[ -n $ttys ]] || ttys=$(tmux list-clients -F '#{client_tty}' 2>/dev/null | sed -n '1p')
+    while read -r client_tty; do
+      [[ -w $client_tty ]] && printf '\033]777;notify;%s;%s\033\\' "$title" "$body" > "$client_tty" || true
+    done <<<"$ttys"
+  fi
+  exit 0
+fi
 # Consume focus/freshness observations now; eligible Windows delivery detaches
 # its pipes and runs separately, so a slow native call cannot stall the agent.
 python3 "$script_dir/toast_agent.py" "$TMUX_PANE" >/dev/null 2>&1 || true
