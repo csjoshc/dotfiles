@@ -23,7 +23,10 @@ def states(env_text: str, template: str) -> dict[str, str]:
         try:
             lexer = shlex.shlex(name + '=' + value, posix=True, punctuation_chars=True)
             lexer.whitespace_split = True
-            tokens = list(lexer)
+            # shlex would start a comment at `A=#x`; Bash keeps `#x` and only a word-initial `#` comments.
+            lexer.commenters = ''
+            words = list(lexer)
+            tokens = words[:next((i for i, word in enumerate(words) if i and word.startswith('#')), len(words))]
         except ValueError:
             tokens = []
         if (len(tokens) != 1 or not tokens[0].startswith(name + '=')

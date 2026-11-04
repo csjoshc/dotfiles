@@ -14,6 +14,8 @@ from secrets_advice import states
     ('export TOKEN=""', 'empty'),
     ("TOKEN='literal value'", 'set'),
     ('TOKEN=literal # comment', 'set'),
+    ('TOKEN=#literal', 'set'),
+    ('TOKEN=#literal # comment', 'set'),
     ('TOKEN="$(touch /unwanted)"', 'unverified'),
     ('TOKEN=`touch /unwanted`', 'unverified'),
     ('TOKEN=${OTHER}', 'unverified'),
