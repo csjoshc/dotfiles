@@ -20,6 +20,7 @@ wsl_configure() {
     return 1
   fi
   guard_install || INCOMPLETE=1
+  guard_rules_sync || INCOMPLETE=1
   python3 "$REPO/harness/apply.py" "${args[@]}" \
     claude.gate claude.deny codex.gate devin.gate opencode.gate opencode.permissions omp.gate omp.defaults \
     claude.safety codex.safety devin.safety opencode.safety omp.safety || return

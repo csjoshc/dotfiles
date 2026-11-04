@@ -76,12 +76,39 @@ guard_install() {
   run npm install -g --prefix "$HOME/.local" --no-fund --no-audit --loglevel=error cc-safety-net
 }
 
+# cc-safety-net reads rule files only as real files: it treats a symlink as an unsafe path and then
+# applies no custom rules, without a word. So agents/cc-safety-net/rules is copied, never linked.
+# gh-gate is this repo's and is refreshed; rule.json also lists the user's own rulebooks, so an
+# existing one is kept and guard_status reports it when it does not list gh-gate.
+guard_rules_sync() {
+  local src=$REPO/agents/cc-safety-net/rules dst=${CC_SAFETY_NET_HOME:-$HOME/.cc-safety-net}/rules file
+  for file in gh-gate/rulebook.json rule.json; do
+    if [[ $file == rule.json && -e $dst/$file ]] || cmp -s "$src/$file" "$dst/$file" 2>/dev/null; then
+      echo "ok       $dst/$file"
+      continue
+    fi
+    echo "copy     $dst/$file"
+    run mkdir -p "$(dirname "$dst/$file")" && run cp "$src/$file" "$dst/$file" || return 1
+  done
+}
+
+# True when the guard denies this Bash command.
+guard_denies() {
+  local probe
+  probe=$(printf '{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"%s"}}' "$1")
+  [[ $(PATH="$HOME/.local/bin:$PATH" cc-safety-net hook --coding-cli <<<"$probe" 2>/dev/null) == *'"deny"'* ]]
+}
+
 # A missing or broken guard lets every command through without a word, so check that it blocks.
-# bootstrap.sh, bootstrap-wsl.sh --status and lib/check.sh call this; $0 would name lib/check.sh.
+# The gh probe catches a rulebook that is missing, invalid or a symlink: cc-safety-net drops its
+# rules silently then. bootstrap.sh, bootstrap-wsl.sh --status and lib/check.sh call this; $0 would
+# name lib/check.sh.
 guard_status() {
-  local probe='{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"git reset --hard"}}'
-  [[ $(PATH="$HOME/.local/bin:$PATH" cc-safety-net hook --coding-cli <<<"$probe" 2>/dev/null) == *'"deny"'* ]] \
-    && return 0
-  echo "DRIFT    cc-safety-net is missing or does not block (rerun bootstrap.sh, or bootstrap-wsl.sh in WSL)"
+  if ! guard_denies "git reset --hard"; then
+    echo "DRIFT    cc-safety-net is missing or does not block (rerun bootstrap.sh, or bootstrap-wsl.sh in WSL)"
+    return 1
+  fi
+  guard_denies "gh pr merge 1" && return 0
+  echo "DRIFT    cc-safety-net does not block gh pr merge (rerun bootstrap.sh, or bootstrap-wsl.sh in WSL; ~/.cc-safety-net/rules/rule.json must list gh-gate, and the rules must be real files, not links)"
   return 1
 }
