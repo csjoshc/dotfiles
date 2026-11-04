@@ -77,3 +77,55 @@ def pytest_runtest_setup(item: pytest.Item) -> Generator[None, object, object]:
 def pytest_runtest_call(item: pytest.Item) -> Generator[None, object, object]:
     with _no_processes(item):
         return (yield)
+
+
+def pytest_addoption(parser: pytest.Parser) -> None:
+    for tier, limit in (("unmarked", 2.0), ("e2e", 30.0)):
+        parser.addini(f"budget_{tier}", f"seconds of setup plus call a {tier} test may take", type="float", default=limit)
+
+
+def pytest_configure(config: pytest.Config) -> None:
+    mode = os.environ.get("TEST_BUDGETS", "")
+    if mode not in ("", "enforce"):
+        raise pytest.UsageError(f"TEST_BUDGETS={mode}: the only value is enforce, which fails a run over budget")
+    if not hasattr(config, "workerinput"):  # the controller sums every worker's reports
+        config.pluginmanager.register(Budgets(config, mode == "enforce"))
+
+
+# Last, after tests/bootstrap's hook marks sandbox tests e2e. user_properties reach the controller under
+# xdist; report.keywords would also match a directory named e2e.
+@pytest.hookimpl(trylast=True)
+def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
+    for item in items:
+        item.user_properties.append(("tier", next((m for m in ("pure", "e2e") if item.get_closest_marker(m)), "unmarked")))
+
+
+class Budgets:
+    """Setup plus call against the tier's limit times the slack; teardown is out, as for the pure guard."""
+
+    def __init__(self, config: pytest.Config, enforce: bool) -> None:
+        # Read before xdist starts workers: the limits come from -n auto runs, so their own load is inside them.
+        self.load, self.cpus, self.enforce = os.getloadavg()[0], os.cpu_count() or 1, enforce
+        self.slack = 1 + self.load / self.cpus
+        self.limits = {t: config.getini(f"budget_{t}") * self.slack for t in ("unmarked", "e2e")}
+        self.took: dict[tuple[str, str], float] = {}
+        self.over: list[str] = []
+
+    def pytest_runtest_logreport(self, report: pytest.TestReport) -> None:
+        key = report.nodeid, dict(report.user_properties).get("tier", "")
+        if report.when != "teardown" and key[1] in self.limits:
+            self.took[key] = self.took.get(key, 0.0) + report.duration
+
+    def pytest_sessionfinish(self, session: pytest.Session) -> None:
+        self.over = [f"{n} {t} {s:.1f}s > {self.limits[t]:.1f}s" for (n, t), s in self.took.items() if s > self.limits[t]]
+        if self.enforce and self.over and session.exitstatus == pytest.ExitCode.OK:
+            session.exitstatus = pytest.ExitCode.TESTS_FAILED
+
+    def pytest_terminal_summary(self, terminalreporter: pytest.TerminalReporter) -> None:
+        if self.over:
+            terminalreporter.write_line(f"over budget: slack x{self.slack:.2f} (load {self.load:.1f}, {self.cpus} cpus)")
+            terminalreporter.write_line("\n".join(self.over))
+            if self.enforce:
+                terminalreporter.write_line("TEST_BUDGETS=enforce fails these: rewrite in-process, build setup once per "
+                                            "worker, or mark e2e if it runs bootstrap.sh or a real external tool")
+            terminalreporter.stats["over budget"] = self.over
