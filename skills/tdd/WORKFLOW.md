@@ -108,7 +108,7 @@ Rules:
 - **Test-run scope**: when you run tests during the cycle, restrict the runner
   to `TOQ[i].target` + its `existing_tests` mapping. Do not run the full suite.
   This is what prevents unrelated tests from firing and polluting context.
-  Run the full suite only at end-of-ticket, before marking Stage COMPLETE.
+  End-of-ticket checks: [SKILL.md](SKILL.md) Workflow step 3.
 
 ## 4. Refactor
 

@@ -31,6 +31,7 @@ An unresolved material scope expansion or an incomplete migration is a gap.
 Separate verified implementation claims from review readiness under the contract's review budget.
 
 Evidence from a long-running command is its log and exit code per [LONG_RUNNING_CHECKS.md](../shared/LONG_RUNNING_CHECKS.md), not the author's summary.
+Reuse or re-run it by the rule in [EVIDENCE_REVIEWER.md](../shared/EVIDENCE_REVIEWER.md#2-ac-by-ac-verification) step 2.
 
 For a bug fix or new behavior, show a check that fails without the change and passes with it; the procedure is in [references/regression-test.md](references/regression-test.md).
 For preservation or refactoring, unchanged outcomes on both versions are expected.
@@ -39,7 +40,7 @@ For preservation or refactoring, unchanged outcomes on both versions are expecte
 |---|---|---|
 | Bug fix | Regression test that fails on `HEAD~1`, passes on `HEAD`; `red_first.py --base HEAD~1` PASS where tests run | `pytest`/`jest` output, both runs, or the red_first JSON verdict |
 | New feature | At least one test per AC, all passing; `red_first.py` PASS or justified WEAK where tests run | Test runner output, AC→test table, red_first JSON verdict |
-| Refactor | Full suite passes; no behavior diff | Test runner output + `git diff --stat` |
+| Refactor | Suites covering the changed files pass; no behavior diff | Test runner output + `git diff --stat` |
 | UI change | Inspected screenshot of the relevant state | Image + URL + viewport size + claim supported |
 | API change | Curl/httpie against running server | Request + full response, incl. status |
 | Infra / config | Command output proving the change works | Shell output |
