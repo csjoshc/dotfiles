@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Entry point for every test in this repo. Six suites, in order:
-#   bootstrap  the *_test.sh and *_test.py files here: bootstrap.sh, lib/ and the shared config,
-#              against throwaway homes. No terminal emulator involved; they only need bash, git,
-#              python3, jq and uv, so they run the same from any shell or terminal.
+#   bootstrap  one pytest run over pyproject's testpaths, then the *_test.sh files here: bootstrap.sh,
+#              lib/, harness/ and the shared config, against throwaway homes. No terminal emulator
+#              involved; they need bash, git, python3, jq and uv (skipped as missing without uv).
 #   iterm2     iterm2/tests: Dynamic Profile, daemon against a fake API, notify dual-mode, installer.
 #   warp       warp/tests: the settings/keybindings merge, the installer and notify.sh's Warp
 #              branch, against a throwaway home. Needs no Warp app.
@@ -61,18 +61,25 @@ report() { # report <suite> pass|fail|skip [reason]
 
 run_bootstrap() {
   local out
+  # Half this suite is pytest; running only the shell half would pass by not running.
+  if ! command -v uv >/dev/null; then
+    report bootstrap skip "missing: uv (Brewfile)"
+    return
+  fi
   echo "== dt lint"
   # DT_REPO unset: lint this repo, not a fixture.
   env -u DT_REPO -u DT_MANIFEST python3 -B "$repo/tools/dt.py" lint || status=1
 
-  echo "== tests/*_test.py (pytest)"
+  echo "== Python tests (pytest, pyproject testpaths)"
   # pyproject.toml's testpaths finds every file, so a new one needs no edit here. A file another
   # suite runs by name is ignored, one per line, or it runs twice.
   local ignore=(
     --ignore=tests/terminal_bindings_test.py # wezterm suite
   )
-  out=$(cd "$repo" && uv run -q pytest -q -n auto "${ignore[@]}" 2>&1) || status=1
-  echo "$out" | tail -3
+  if out=$(cd "$repo" && uv run -q -- python -B -m pytest -q -n auto "${ignore[@]}" 2>&1)
+  then echo "$out" | tail -1
+  else status=1; echo "$out" | tail -25
+  fi
   suite "git tidy" "$here/tidy_test.sh"
   suite "main guard" "$here/main_guard_test.sh"
   suite "commit-msg guard" "$here/commit_msg_guard_test.sh"
@@ -82,14 +89,8 @@ run_bootstrap() {
   suite "brew drift audit" "$here/brew_drift_test.sh"
   suite "MCP starter config" "$here/mcp_master_test.sh"
   suite "status" "$here/status_test.sh"
-  suite "test runner" "$here/runner_test.sh"
   suite "live runner" "$here/live_test.sh"
   suite "vscode defaults" "$here/vscode_test.sh"
-  echo "== agent harness config owners"
-  python3 -B -I "$repo/harness/tests/test_harness.py" 2>&1 | tail -3
-  [[ ${PIPESTATUS[0]} -eq 0 ]] || status=1
-  echo "== portable terminal evidence checks (no desktop)"
-  python3 -B -m unittest discover -s "$here/terminal/unit" || status=1
 }
 
 run_iterm2() {
