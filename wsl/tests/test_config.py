@@ -74,28 +74,33 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(self.run_setup(*args).returncode, 0)
         self.assertEqual((self.home / ".gitconfig").read_bytes(), before)
 
-    def test_fresh_home_gets_merge_gates_without_notification_hooks(self):
+    def test_fresh_home_gets_gates_and_denies_without_notification_hooks(self):
         result = self.run_setup("--no-packages", "--no-sync")
         self.assertEqual(result.returncode, 0, result.stderr)
         checked = subprocess.run(
             ["python3", str(ROOT / "harness/apply.py"), "--profile", "wsl", "--check",
-             "claude.gate", "codex.gate", "devin.gate", "opencode.gate", "omp.gate"],
+             "claude.gate", "claude.deny", "codex.gate", "devin.gate", "opencode.gate",
+             "opencode.permissions", "omp.gate"],
             env=self.env, capture_output=True, text=True)
         self.assertEqual(checked.returncode, 0, checked.stdout + checked.stderr)
         claude = json.loads((self.home / ".claude/settings.json").read_text())
         self.assertIn("PreToolUse", claude["hooks"])
         self.assertNotIn("Stop", claude["hooks"])
 
-    def test_no_packages_initializes_linux_nvm_before_installing_the_guard(self):
+    def isolated_runtime_tools(self):
         tools = self.base / "bin"
         (tools / "cc-safety-net").unlink()
-        # A non-login WSL PATH may contain Windows npm and no Linux Node provider.
         for name in ("bash", "sh", "python3", "git", "uname", "date", "dirname", "basename", "id",
                      "realpath", "readlink", "mkdir", "ln", "cp", "cat", "grep", "sed",
                      "stat", "chmod", "sort", "find", "cmp", "cut", "tr", "head", "tail", "mktemp", "rm", "awk"):
             destination = tools / name
             if not destination.exists():
                 destination.symlink_to(shutil.which(name, path="/usr/bin:/bin"))
+        return tools
+
+    def test_no_packages_initializes_linux_nvm_before_installing_the_guard(self):
+        # A non-login WSL PATH may contain Windows npm and no Linux Node provider.
+        tools = self.isolated_runtime_tools()
         fallback = tools / "npm"
         fallback.write_text('#!/bin/sh\necho windows > "$HOME/npm-provider"\nexit 91\n')
         fallback.chmod(0o755)
@@ -133,14 +138,14 @@ class ConfigTests(unittest.TestCase):
 
     @unittest.skipUnless(str(ROOT).startswith('/mnt/'), 'requires a Windows-mounted checkout')
     def test_no_packages_refuses_windows_npm_without_executing_it(self):
-        (self.base / 'bin/cc-safety-net').unlink()
+        tools = self.isolated_runtime_tools()
         scratch = ROOT / '.agent-local'
         scratch.mkdir(exist_ok=True)
         with tempfile.TemporaryDirectory(prefix='npm boundary ', dir=scratch) as directory:
             npm = Path(directory) / 'npm'
             npm.write_text('#!/bin/sh\ntouch "$HOME/windows-npm-ran"\nexit 0\n')
             npm.chmod(0o755)
-            self.env.update(PATH=f"{directory}:{self.env['PATH']}",
+            self.env.update(PATH=f"{directory}:{tools}",
                             NVM_DIR=str(self.home / 'absent-nvm'))
             result = self.run_setup('--no-packages', '--no-sync')
         self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
