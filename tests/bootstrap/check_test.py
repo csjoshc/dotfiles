@@ -29,6 +29,15 @@ def stub(path: Path, body: str) -> None:
     path.chmod(0o755)
 
 
+def run_check(check: Path, home: Path, *argv: str, path: str = SYSTEM_PATH,
+              env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
+    # Nothing inherited: WezTerm's WEZTERM_CONFIG_FILE and the session HOME stay out. Without
+    # /opt/homebrew/bin, brew-shadow would report every Brewfile command it finds in /usr/bin.
+    base = {"HOME": str(home), "USER": os.environ.get("USER", "t"), "PATH": path}
+    return subprocess.run(["bash", str(check), *argv], env={**base, **(env or {})}, capture_output=True,
+                          text=True, timeout=300)
+
+
 class World:
     """A home linked the way bootstrap.sh links it, with a working omp and guard; a stub dir first on PATH."""
 
@@ -49,11 +58,7 @@ class World:
         stub(self.home / ".local/bin/cc-safety-net", "echo '{\"permissionDecision\":\"deny\"}'")
 
     def run(self, name: str, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
-        # Nothing inherited: WezTerm's WEZTERM_CONFIG_FILE and the session HOME stay out. Without
-        # /opt/homebrew/bin, brew-shadow would report every Brewfile command it finds in /usr/bin.
-        base = {"HOME": str(self.home), "USER": os.environ.get("USER", "t"), "PATH": f"{self.bin}:{SYSTEM_PATH}"}
-        return subprocess.run(["bash", str(self.check), name], env={**base, **(env or {})}, capture_output=True,
-                              text=True, timeout=300)
+        return run_check(self.check, self.home, name, path=f"{self.bin}:{SYSTEM_PATH}", env=env)
 
 
 @pytest.fixture
@@ -162,3 +167,41 @@ def test_every_problem_word_has_a_case() -> None:
     words |= set(re.findall(r'echo "pack [^"]* ([A-Z]{3,}) ', (REPO / "lib/packs.sh").read_text()))
     covered = set(BROKEN_HOME) | {str(case.values[2]).split()[0] for case in CASES}
     assert words and words <= covered, f"problem words with no case: {sorted(words - covered)}"
+
+
+# The cases below need no linked home, so they skip World's build.
+def test_vaults_counts_absent_shared_files_as_missing(tmp_path: Path) -> None:
+    # red-first: exempt characterization of the shell suite this file replaced
+    vault, registry = tmp_path / "vault", tmp_path / "vaults.d"
+    (vault / ".obsidian").mkdir(parents=True)
+    # The shared .gitignore is present, so the absent .obsidian files are the only problem.
+    shutil.copy(REPO / "obsidian/vault.gitignore", vault / ".gitignore")
+    registry.mkdir()
+    (registry / "notes").symlink_to(vault)
+    result = run_check(CHECK, tmp_path, "vaults", env={"BOOTSTRAP_VAULTS_DIR": str(registry)})
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert re.fullmatch(rf"vault  notes  {re.escape(str(vault))}  ok=1 drift=0 missing=[1-9]\d*\n", result.stdout), result.stdout
+
+
+@pytest.mark.parametrize("argv, rc", [(("app", "iTerm.app"), 0), (("app", "Absent.app"), 1), (("app",), 2)],
+                         ids=["present", "absent", "no-name"])
+def test_app_reports_whether_the_bundle_is_installed(tmp_path: Path, argv: tuple[str, ...], rc: int) -> None:
+    # red-first: exempt characterization of the shell suite this file replaced
+    (tmp_path / "apps/iTerm.app").mkdir(parents=True)
+    result = run_check(CHECK, tmp_path, *argv, env={"BOOTSTRAP_APPS_DIR": str(tmp_path / "apps")})
+    assert result.returncode == rc, result.stdout + result.stderr
+
+
+def test_login_home_is_true_only_in_the_users_own_home(tmp_path: Path) -> None:
+    # red-first: exempt characterization of the shell suite this file replaced
+    # nobody's directory-services home is /var/empty, a true case that reads no real home.
+    assert run_check(CHECK, Path("/var/empty"), "login-home", env={"USER": "nobody"}).returncode == 0
+    assert run_check(CHECK, tmp_path, "login-home", env={"USER": "nobody"}).returncode == 1
+
+
+@pytest.mark.parametrize("argv", [("no-such-check",), ()], ids=["unknown", "missing"])
+def test_an_unknown_or_missing_name_is_a_usage_error(tmp_path: Path, argv: tuple[str, ...]) -> None:
+    # red-first: exempt characterization of the shell suite this file replaced
+    # dt reads exit 1 as drift, so a mistyped name must not exit 1.
+    result = run_check(CHECK, tmp_path, *argv)
+    assert result.returncode == 2 and result.stderr.startswith("usage: lib/check.sh <"), result.stderr

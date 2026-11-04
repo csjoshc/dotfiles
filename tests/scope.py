@@ -7,8 +7,7 @@ map costs time, never a skipped test.
 
   python3 tests/scope.py [--base REF] [--paths PATH ...] [--map FILE]
 
-prints four lines for run.sh (`suites:`, `pytest:`, `shell:`, `shell e2e:`) and, on stderr, why each path
-runs what it runs. `shell:` names the *_test.sh suites to run and `shell e2e:` the ones --changed leaves out.
+prints two lines for run.sh (`suites:`, `pytest:`) and, on stderr, why each path runs what it runs.
 """
 
 import argparse
@@ -21,7 +20,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-# The run.sh suite that hosts the one pytest run and the *_test.sh suites.
+# The run.sh suite that hosts the one pytest run.
 PYTEST_SUITE = "bootstrap"
 
 
@@ -30,7 +29,6 @@ class Group:
     name: str
     tests: tuple[str, ...] = ()  # pytest paths, all run in run_bootstrap's one pytest run
     suite: str | None = None  # a run.sh suite this group runs
-    shell: bool = False  # also runs run_bootstrap's unmarked *_test.sh suites
     always: bool = False  # runs on any change; its covers account for a path but select nothing more
     covers: tuple[str, ...] = ()  # fnmatch patterns; `*` crosses `/`
 
@@ -46,8 +44,6 @@ class Selection:
 class Plan:
     suites: tuple[str, ...]
     pytest: tuple[str, ...]
-    shell: tuple[str, ...]  # *_test.sh names to run
-    shell_e2e: tuple[str, ...]  # *_test.sh names left out as e2e
 
 
 @dataclass(frozen=True)
@@ -55,21 +51,17 @@ class Map:
     groups: dict[str, Group]
     untested: tuple[str, ...] = ()  # paths no test reads
     everything: tuple[str, ...] = ()  # paths whose change runs every group
-    shell_e2e: tuple[str, ...] = ()  # *_test.sh names by tier
-    shell_unmarked: tuple[str, ...] = ()
 
 
 def load(path: Path) -> Map:
-    """The groups, the untested and everything patterns and the shell suite tiers in a suites.toml."""
+    """The groups and the untested and everything patterns in a suites.toml."""
     data = tomllib.loads(path.read_text())
     untested = tuple(data.pop("untested", ()))
     everything = tuple(data.pop("everything", ()))
-    shell_e2e = tuple(data.pop("shell_e2e", ()))
-    shell_unmarked = tuple(data.pop("shell_unmarked", ()))
-    groups = {name: Group(name, tests=tuple(t.get("tests", ())), suite=t.get("suite"), shell=t.get("shell", False),
+    groups = {name: Group(name, tests=tuple(t.get("tests", ())), suite=t.get("suite"),
                           always=t.get("always", False), covers=tuple(t.get("covers", ())))
               for name, t in data.items()}
-    return Map(groups, untested, everything, shell_e2e, shell_unmarked)
+    return Map(groups, untested, everything)
 
 
 def covered(path: str, patterns: Iterable[str]) -> bool:
@@ -103,15 +95,12 @@ def select(changed: Iterable[str], groups: dict[str, Group], untested: Sequence[
     return Selection(tuple(sorted(names)), tuple(unmatched), tuple(reasons))
 
 
-def plan(selection: Selection, groups: dict[str, Group], shell_unmarked: Sequence[str],
-         shell_e2e: Sequence[str]) -> Plan:
-    """What --changed runs: a shell group brings the unmarked *_test.sh suites and names the e2e ones."""
+def plan(selection: Selection, groups: dict[str, Group]) -> Plan:
+    """What --changed runs: the chosen groups' run.sh suites, plus bootstrap when any pytest path runs."""
     chosen = [groups[name] for name in selection.groups]
     pytest = sorted({t for g in chosen for t in g.tests})
-    shell = any(g.shell for g in chosen)
-    suites = {g.suite for g in chosen if g.suite} | ({PYTEST_SUITE} if pytest or shell else set())
-    return Plan(tuple(sorted(suites)), tuple(pytest), tuple(sorted(shell_unmarked)) if shell else (),
-                tuple(sorted(shell_e2e)) if shell else ())
+    suites = {g.suite for g in chosen if g.suite} | ({PYTEST_SUITE} if pytest else set())
+    return Plan(tuple(sorted(suites)), tuple(pytest))
 
 
 def changed_paths(repo: Path, base: str) -> tuple[str, ...]:
@@ -140,11 +129,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         why = ", ".join(covering) or ("untested" if path not in selection.unmatched
                                       else "no group covers it; running everything")
         print(f"{path}: {why}", file=sys.stderr)
-    result = plan(selection, groups, suites_map.shell_unmarked, suites_map.shell_e2e)
+    result = plan(selection, groups)
     print(f"suites: {' '.join(result.suites)}")
     print(f"pytest: {' '.join(result.pytest)}")
-    print(f"shell: {' '.join(result.shell)}")
-    print(f"shell e2e: {' '.join(result.shell_e2e)}")
     return 0
 
 

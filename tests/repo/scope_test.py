@@ -14,7 +14,7 @@ import scope  # noqa: E402
 
 GROUPS = {
     "repo": scope.Group("repo", tests=("tests/repo",), always=True, covers=(".gitattributes",)),
-    "bootstrap": scope.Group("bootstrap", tests=("tests/bootstrap",), shell=True, covers=("bootstrap.sh", "lib/*")),
+    "bootstrap": scope.Group("bootstrap", tests=("tests/bootstrap",), covers=("bootstrap.sh", "lib/*")),
     "wsl": scope.Group("wsl", suite="wsl", covers=("wsl/*", "lib/packs.sh")),
     "skills": scope.Group("skills", suite="skills", covers=("skills/*",)),
 }
@@ -59,23 +59,14 @@ def test_no_change_runs_nothing():
     assert selected().groups == ()
 
 
-def plan(*changed: str, unmarked: tuple[str, ...] = ("a_test.sh",), e2e: tuple[str, ...] = ()) -> scope.Plan:
-    return scope.plan(selected(*changed), GROUPS, unmarked, e2e)
+def plan(*changed: str) -> scope.Plan:
+    return scope.plan(selected(*changed), GROUPS)
 
 
-def test_the_plan_merges_pytest_paths_suites_and_the_shell_flag():
-    assert plan("lib/packs.sh") == scope.Plan(suites=("bootstrap", "wsl"), pytest=("tests/bootstrap", "tests/repo"),
-                                              shell=("a_test.sh",), shell_e2e=())
-    assert plan("skills/a.md") == scope.Plan(suites=("bootstrap", "skills"), pytest=("tests/repo",), shell=(),
-                                             shell_e2e=())
-    assert plan() == scope.Plan(suites=(), pytest=(), shell=(), shell_e2e=())
-
-
-def test_the_plan_runs_unmarked_shell_suites_and_names_the_e2e_ones():
-    result = plan("lib/a.sh", unmarked=("fast_test.sh",), e2e=("slow_test.sh",))
-    assert (result.shell, result.shell_e2e) == (("fast_test.sh",), ("slow_test.sh",))
-    # A change no shell group covers neither runs a shell suite nor reports one as left out.
-    assert plan("skills/a.md", unmarked=("fast_test.sh",), e2e=("slow_test.sh",)).shell_e2e == ()
+def test_the_plan_merges_pytest_paths_and_suites():
+    assert plan("lib/packs.sh") == scope.Plan(suites=("bootstrap", "wsl"), pytest=("tests/bootstrap", "tests/repo"))
+    assert plan("skills/a.md") == scope.Plan(suites=("bootstrap", "skills"), pytest=("tests/repo",))
+    assert plan() == scope.Plan(suites=(), pytest=())
 
 
 def git(repo: Path, *args: str) -> str:
@@ -117,7 +108,7 @@ def test_cli_prints_the_plan_and_names_uncovered_paths(tmp_path: Path):
                       '[wsl]\nsuite = "wsl"\ncovers = ["wsl/*"]\n')
     out = subprocess.run([sys.executable, str(Path(scope.__file__)), "--map", str(suites), "--paths", "wsl/x.sh"],
                          capture_output=True, text=True, timeout=30, check=True)
-    assert out.stdout.splitlines() == ["suites: bootstrap wsl", "pytest: tests/repo", "shell: ", "shell e2e: "]
+    assert out.stdout.splitlines() == ["suites: bootstrap wsl", "pytest: tests/repo"]
     assert "wsl/x.sh: wsl" in out.stderr
     out = subprocess.run([sys.executable, str(Path(scope.__file__)), "--map", str(suites), "--paths", "new/y"],
                          capture_output=True, text=True, timeout=30, check=True)

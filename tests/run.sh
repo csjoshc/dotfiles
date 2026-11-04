@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Entry point for every test in this repo. Six suites, in order:
-#   bootstrap  one pytest run (pyproject testpaths) alongside the *_test.sh files here: bootstrap.sh,
+#   bootstrap  dt lint, then one pytest run (pyproject testpaths): bootstrap.sh,
 #              lib/, harness/ and the shared config, against throwaway homes. No terminal emulator
 #              involved; they need bash, git, python3, jq and uv (skipped as missing without uv).
 #   iterm2     iterm2/tests: Dynamic Profile, daemon against a fake API, notify dual-mode, installer.
@@ -16,13 +16,13 @@
 # --changed runs only what tests/suites.toml maps the change to: the paths that differ from the
 # merge-base with REF (default origin/main), working tree and untracked files included. tests/scope.py
 # prints why each path runs what it runs; a path the map does not know runs everything. It also leaves
-# out the e2e tier (`-m "not e2e"` on both pytest runs, and the e2e *_test.sh suites) and prints one
+# out the e2e tier (`-m "not e2e"` on both pytest runs) and prints one
 # `changed: left out e2e: ` line naming what it left out. A plain run and CI run every tier.
 # The edit loop is `uv run pytest -q -p no:xdist -m pure <dir>`.
 # Each suite ends with one line: `pass <suite>`, `fail <suite>` or `skip <suite>: <why>`, then its
 # wall time in whole seconds (`pass bootstrap 312s`). A skip is `unsupported` (this OS cannot run
 # it) or `missing: <prerequisite>`; --strict fails on `missing` so CI cannot go green by not
-# running. Each *_test.sh also runs alone.
+# running.
 # Installed-agent tests (wsl/tests/*_live.py) are not part of this run; tests/live.sh runs them
 # per module, gated on the agent binaries rather than the OS.
 set -u
@@ -46,26 +46,21 @@ for arg in "$@"; do
   esac
 done
 [[ -n $changed && $picked == 1 ]] && usage
-# Without --changed: every suite, pytest over all of pyproject's testpaths, every *_test.sh and every tier.
-pytest_paths=() shell=("$here"/*_test.sh) not_e2e=()
+# Without --changed: every suite, pytest over all of pyproject's testpaths and every tier.
+pytest_paths=() not_e2e=()
 if [[ -n $changed ]]; then
   plan=$(python3 -B "$here/scope.py" --base "$changed") || exit 2
   read -r -a suites <<<"$(sed -n 's/^suites: //p' <<<"$plan")"
   read -r -a pytest_paths <<<"$(sed -n 's/^pytest: //p' <<<"$plan")"
-  read -r -a shell <<<"$(sed -n 's/^shell: //p' <<<"$plan")"
-  read -r -a shell_e2e <<<"$(sed -n 's/^shell e2e: //p' <<<"$plan")"
   if [[ ${#suites[@]} -eq 0 ]]; then
     echo "changed: nothing differs from $changed; nothing to run"
     exit 0
   fi
-  shell=(${shell[@]+"${shell[@]/#/$here/}"})
   not_e2e=(-m "not e2e")
   runs=""
   ((${#pytest_paths[@]})) && runs=bootstrap
   [[ " ${suites[*]} " == *" skills "* ]] && runs+="${runs:+, }skills"
-  left=${runs:+tests marked e2e ($runs)}
-  for f in ${shell_e2e[@]+"${shell_e2e[@]}"}; do left+="${left:+, }$f"; done
-  [[ -z $left ]] || echo "changed: left out e2e: $left"
+  [[ -z $runs ]] || echo "changed: left out e2e: tests marked e2e ($runs)"
 fi
 
 status=0
@@ -91,25 +86,11 @@ report() { # report <suite> pass|fail|skip [reason]
 }
 
 run_bootstrap() {
-  local out f
-  # Half this suite is pytest; running only the shell half would pass by not running.
+  local out
+  # The suite is pytest; without uv, a pass would come from dt lint alone.
   if ! command -v uv >/dev/null; then
     report bootstrap skip "missing: uv (Brewfile)"
     return
-  fi
-  # Every tests/*_test.sh runs at once, alongside pytest: each makes its own mktemp HOME and dirs and
-  # writes nothing into this checkout. Output is buffered per file and printed below in name order.
-  # A file ported to pytest drops out with no edit here; the last port deletes these lines.
-  # --changed runs only the unmarked ones, and only when the bootstrap group covers the change.
-  if ((${#shell[@]})); then
-    shell_out=$(mktemp -d)
-    # A script starts & jobs with SIGINT ignored, so Ctrl-C alone would leave them running. set -m
-    # gives each job its own process group, so the kill also stops the command a suite is in.
-    stop_shell() { local p; for p in $(jobs -p); do kill -- -"$p" 2>/dev/null; done; rm -rf "$shell_out"; }
-    trap stop_shell EXIT
-    set -m
-    for f in "${shell[@]}"; do "$f" >"$shell_out/${f##*/}" 2>&1 & done
-    set +m
   fi
   echo "== dt lint"
   # DT_REPO unset: lint this repo, not a fixture.
@@ -128,9 +109,6 @@ run_bootstrap() {
   then echo "$out" | tail -1
   else status=1; echo "$out" | tail -25
   fi
-  ((${#shell[@]})) || return 0
-  wait
-  for f in "${shell[@]}"; do suite "${f##*/}" cat "$shell_out/${f##*/}"; done
 }
 
 run_iterm2() {

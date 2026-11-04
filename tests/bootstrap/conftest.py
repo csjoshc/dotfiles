@@ -1,8 +1,6 @@
 """The sandbox fixture for tests that run bootstrap.sh against a throwaway HOME.
 
 The tree is built once per pytest process (each xdist worker) and cloned into each test's tmp_path.
-Ports fixture_init and fixture_copy_repo from tests/lib/fixture.sh; delete that file with the last
-*_test.sh that sources it.
 """
 
 import contextlib

@@ -43,8 +43,7 @@ def test_a_missing_app_is_a_skip_that_only_strict_fails():
 
 
 def test_bootstrap_without_uv_is_a_missing_skip(tmp_path):
-    # Only what run.sh needs before its uv check. If the check regresses, the shell suites still find no
-    # mktemp or rm: a shell suite whose mktemp fails can take the cwd as its temp dir and rm -rf it.
+    # Only what run.sh needs before its uv check.
     for tool in ("bash", "dirname"):
         found = shutil.which(tool)
         assert found, f"no {tool} on PATH"
@@ -75,23 +74,19 @@ def test_an_unknown_flag_exits_2():
 
 @pytest.fixture
 def scoped(tmp_path):
-    """A repo holding run.sh and scope.py with a three-group map, an unmarked and an e2e shell suite, and a
-    fake uv that logs its arguments. Returns the repo and a function that runs run.sh there."""
+    """A repo holding run.sh and scope.py with a three-group map and a fake uv that logs its arguments.
+    Returns the repo and a function that runs run.sh there."""
     repo = tmp_path / "repo"
     (repo / "tests").mkdir(parents=True)
     for name in ("run.sh", "scope.py"):
         shutil.copy2(RUN.parent / name, repo / "tests" / name)
     (repo / "tests/suites.toml").write_text(
-        'untested = ["docs/*"]\nshell_e2e = ["slow_test.sh"]\nshell_unmarked = ["tidy_test.sh"]\n\n'
+        'untested = ["docs/*"]\n\n'
         '[repo]\ntests = ["tests/repo"]\nalways = true\n\n'
-        '[bootstrap]\ntests = ["tests/bootstrap"]\nshell = true\ncovers = ["lib/*"]\n\n'
+        '[bootstrap]\ntests = ["tests/bootstrap"]\ncovers = ["lib/*"]\n\n'
         '[skills]\nsuite = "skills"\ncovers = ["lib/*"]\n')
     (repo / "tools").mkdir()
     (repo / "tools/dt.py").write_text("")  # dt lint runs first in run_bootstrap
-    # The e2e suite leaves a mark outside the repo, where it is no change for --changed to see.
-    for name, body in (("tidy_test.sh", ""), ("slow_test.sh", f'touch "{tmp_path}/slow-ran"\n')):
-        (repo / "tests" / name).write_text(f'#!/bin/sh\n{body}echo "{name}: 1 passed, 0 failed"\n')
-        (repo / "tests" / name).chmod(0o755)
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     log = tmp_path / "uv.log"
@@ -120,18 +115,17 @@ def test_changed_with_nothing_changed_runs_nothing(scoped):
     assert "changed: nothing differs from HEAD; nothing to run" in result.stdout
 
 
-def test_changed_runs_only_the_mapped_pytest_paths_and_shell_suites_only_when_mapped(scoped):
+def test_changed_runs_only_the_mapped_pytest_paths(scoped):
     repo, run_sh = scoped
     (repo / "docs").mkdir()
     (repo / "docs/a.md").write_text("x\n")
     result, uv_calls = run_sh("--changed=HEAD")
     assert list(uv_calls) == ["bootstrap"] and uv_calls["bootstrap"].split()[-1] == "tests/repo", result.stdout
-    assert "== tidy_test.sh" not in result.stdout and has_line(r"^pass bootstrap", result.stdout), result.stdout
+    assert has_line(r"^pass bootstrap", result.stdout), result.stdout
     (repo / "lib").mkdir()
     (repo / "lib/a.sh").write_text("x\n")
     result, uv_calls = run_sh("--changed=HEAD")
     assert uv_calls["bootstrap"].split()[-2:] == ["tests/bootstrap", "tests/repo"], result.stdout
-    assert "== tidy_test.sh" in result.stdout, "the bootstrap group brings the shell suites"
 
 
 def test_changed_leaves_out_e2e_and_a_plain_run_keeps_it(scoped):
@@ -141,8 +135,7 @@ def test_changed_leaves_out_e2e_and_a_plain_run_keeps_it(scoped):
     result, uv_calls = run_sh("--changed=HEAD")
     assert sorted(uv_calls) == ["bootstrap", "skills"], result.stdout
     assert all(" -m not e2e " in call for call in uv_calls.values()), uv_calls
-    assert has_line(r"^changed: left out e2e: tests marked e2e \(bootstrap, skills\), slow_test\.sh$",
-                    result.stdout), result.stdout
+    assert has_line(r"^changed: left out e2e: tests marked e2e \(bootstrap, skills\)$", result.stdout), result.stdout
     for suite in ("bootstrap", "skills"):
         result, uv_calls = run_sh(f"--{suite}")
         assert "e2e" not in uv_calls[suite] and "left out" not in result.stdout, result.stdout
@@ -156,16 +149,3 @@ def test_the_skills_run_spreads_over_xdist_workers(scoped):
         result, uv_calls = run_sh(*args)
         assert " -n auto " in uv_calls["skills"], result.stdout
         assert (" -m not e2e " in uv_calls["skills"]) == not_e2e, uv_calls
-
-
-def test_changed_runs_only_the_unmarked_shell_suites(scoped):
-    repo, run_sh = scoped
-    slow_ran = repo.parent / "slow-ran"
-    (repo / "lib").mkdir()
-    (repo / "lib/a.sh").write_text("x\n")
-    result, _ = run_sh("--changed=HEAD")
-    assert "== tidy_test.sh" in result.stdout and "== slow_test.sh" not in result.stdout, result.stdout
-    assert not slow_ran.exists(), "--changed started the e2e suite"
-    assert has_line(r"^changed: left out e2e: .*slow_test\.sh$", result.stdout), result.stdout
-    result, _ = run_sh("--bootstrap")
-    assert "== slow_test.sh" in result.stdout and slow_ran.exists(), result.stdout

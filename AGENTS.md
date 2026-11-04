@@ -96,12 +96,12 @@ When reconciling an existing machine, follow `docs/operations.md#agent-assisted-
 ## Tests
 
 Static analysis: `pre-commit run -a` (gitleaks, ruff, mypy, shellcheck); hooks block commits once `pre-commit install` has run.
-`tests/run.sh` runs everything (bootstrap, iTerm2, Warp, WezTerm, WSL, then skills suites); each `*_test.sh` also runs alone.
+`tests/run.sh` runs everything (bootstrap, iTerm2, Warp, WezTerm, WSL, then skills suites); `tests/run.sh --<suite>` runs one alone.
 Every suite ends `pass`, `fail` or `skip <suite>: <reason>`; `--strict` turns a missing-prerequisite skip into a failure, so CI runs it that way.
 `tests/live.sh` runs the installed-agent tests (`wsl/tests/*_live.py`) one module at a time, skipping a module when a tool it names is not on PATH; it is the only runner that executes them.
 The WSL suite is Linux only (`wsl/tests/run.sh`, also CI); the skills suite runs in CI too; `windows/tests` needs PowerShell and runs on Windows by hand.
 Pytest and xdist come from the `dev` group in `pyproject.toml` and run on the system `python3`: `uv run pytest` runs the testpaths there (`tests/`, `harness/tests/`), `-n auto` for parallel, `--lf` to rerun failures.
-New bootstrap tests are `tests/bootstrap/*_test.py` files on the `sandbox` fixture in `tests/bootstrap/conftest.py`, not new `*_test.sh`; `run_bootstrap` collects them with no edit.
+New bootstrap tests are `tests/bootstrap/*_test.py` files on the `sandbox` fixture in `tests/bootstrap/conftest.py`; `run_bootstrap` collects them with no edit and runs no shell suites.
 `tests/run.sh --changed[=REF]` runs only what `tests/suites.toml` maps a change to (`tests/scope.py --paths <p>` shows why) and leaves out the `e2e` tier (a `bootstrap.sh` run or a real external tool); a new pytest file goes in its group's directory under `tests/`, and a new top-level path needs a map entry, or `tests/repo/suites_map_test.py` fails.
 `uv run pytest -q -p no:xdist -m pure <dir>` is the edit loop; the root `conftest.py` fails a `pure` test that starts a process.
 Terminal-agnostic tests go in `tests/`, never under a terminal's folder.
