@@ -9,19 +9,51 @@ run() {
 # link_to <absolute source> <destination> <backup|skip>
 # backup: this repo owns the destination, so a real file is moved aside.
 # skip:   a pack never replaces what it did not create, so it reports and leaves it.
+# The link helpers below are os.path in bash; tests/bootstrap/link_helpers_test.py holds the Python.
+# Python's abspath: lexical, against the physical cwd (getcwd), never $PWD.
+_abspath() {
+  local rest=$1/ part out=
+  [[ $1 == /* ]] || rest=$(pwd -P)/$rest
+  while [[ $rest ]]; do
+    part=${rest%%/*} rest=${rest#*/}
+    case $part in '' | .) ;; ..) out=${out%/*} ;; *) out=$out/$part ;; esac
+  done
+  printf '%s\n' "${out:-/}"
+}
+
+# Python's realpath of a dir: the longest prefix cd -P enters, the rest lexically; cd in a subshell.
+_realdir() (
+  local dir=$1 rest=
+  [[ $dir == /* ]] || dir=$(pwd -P)/$dir
+  until cd -P "${dir:-/}" 2>/dev/null; do rest=${dir##*/}/$rest dir=${dir%/*}; done
+  _abspath "$(pwd -P)/$rest"
+)
+
 relative_link_target() {
-  python3 -c 'import os, sys; source=os.path.abspath(sys.argv[1]); parent=os.path.realpath(os.path.dirname(sys.argv[2])); print(os.path.relpath(source, parent))' "$1" "$2"
+  local src dir=. up=
+  src=$(_abspath "$1") || return 1
+  [[ $2 != */* ]] || dir=${2%/*}/
+  dir=$(_realdir "$dir") || return 1
+  src=${src%/}/ dir=${dir%/}/
+  while [[ $src != "$dir"* ]]; do dir=${dir%/*/}/ up=../$up; done
+  src=$up${src#"$dir"}
+  src=${src%/}
+  printf '%s\n' "${src:-.}"
 }
 
 link_target_path() {
   [[ -L $1 ]] || return 1
-  python3 -c 'import os, sys; path=os.path.abspath(sys.argv[1]); parent=os.path.realpath(os.path.dirname(path)); target=os.readlink(path); print(os.path.abspath(target if os.path.isabs(target) else os.path.join(parent, target)))' "$1"
+  local path target
+  path=$(_abspath "$1") || return 1
+  target=$(readlink "$path") || return 1
+  [[ $target == /* ]] || target=$(_realdir "${path%/*}/")/$target
+  _abspath "$target"
 }
 
 link_target_matches() {
   local target expected
   target=$(link_target_path "$1") || return 1
-  expected=$(python3 -c 'import os, sys; print(os.path.abspath(sys.argv[1]))' "$2") || return 1
+  expected=$(_abspath "$2") || return 1
   [[ $target == "$expected" ]]
 }
 

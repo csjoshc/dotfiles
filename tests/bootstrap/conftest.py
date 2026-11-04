@@ -1,10 +1,10 @@
 """The sandbox fixture for tests that run bootstrap.sh against a throwaway HOME.
 
-Ports fixture_init and fixture_copy_repo from tests/lib/fixture.sh; delete that file with the last
-*_test.sh that sources it.
+The tree is built once per pytest process (each xdist worker) and cloned into each test's tmp_path.
 """
 
 import contextlib
+import ctypes
 import os
 import shutil
 import signal
@@ -22,14 +22,28 @@ TIMEOUT = 300
 NO_SKILL_SOURCES = {"skills/sync/skill-sources.json": "[]\n"}
 
 
+def clone_tree(src: Path, dst: Path) -> None:
+    libc = ctypes.CDLL(None, use_errno=True)
+    libc.clonefile.argtypes = (ctypes.c_char_p, ctypes.c_char_p, ctypes.c_uint32)
+    # No copy fallback: a failure means another volume or not APFS, and a full copy would hide the cost.
+    if libc.clonefile(os.fsencode(src), os.fsencode(dst), 0) != 0:
+        err = ctypes.get_errno()
+        raise OSError(err, os.strerror(err), str(src), None, str(dst))
+
+
 class Sandbox:
     """A temp dir whose bin/ shadows each external command bootstrap.sh runs, a committed copy of this
-    checkout whose bootstrap.sh runs, and homes to run it in."""
+    checkout whose bootstrap.sh runs, and homes to run it in. Built once per process, cloned per test."""
 
     def __init__(self, root: Path) -> None:
         self.root = root
         self.bin = root / "bin"
         self.apps = root / "apps"
+        self.repo = root / "repo"
+
+    @classmethod
+    def build(cls, root: Path) -> "Sandbox":
+        self = cls(root)
         self.bin.mkdir()
         self.apps.mkdir()
         python = shutil.which("python3.12") or shutil.which("python3")
@@ -52,9 +66,18 @@ class Sandbox:
         cli = guard / "dist/bin/cc-safety-net.js"
         cli.write_text("#!/bin/sh\necho '{\"hookSpecificOutput\":{\"permissionDecision\":\"deny\"}}'\n")
         cli.chmod(0o755)
-        (self.bin / "cc-safety-net").symlink_to(cli)
+        # Relative, so each clone's harness/ resolves its own package, not the base's.
+        (self.bin / "cc-safety-net").symlink_to(os.path.relpath(cli, self.bin))
         self.stub("npm", "exit 0")
         self.repo = self._copy_repo()
+        return self
+
+    def clone(self, root: Path) -> "Sandbox":
+        """A private copy-on-write clone of this tree at `root`, which may already exist."""
+        root.mkdir(exist_ok=True)
+        for entry in self.root.iterdir():
+            clone_tree(entry, root / entry.name)
+        return Sandbox(root)
 
     def stub(self, name: str, body: str) -> None:
         """Puts a /bin/sh script called `name` first on bootstrap.sh's PATH."""
@@ -88,6 +111,9 @@ class Sandbox:
         for rel, text in NO_SKILL_SOURCES.items():
             (copy / rel).write_text(text)
         self.git(copy, "init", "-q")
+        # A clone has new inodes and ctimes; without these its first status re-reads every file.
+        self.git(copy, "config", "core.checkStat", "minimal")
+        self.git(copy, "config", "core.trustCtime", "false")
         self.git(copy, "add", "-A")
         self.git(copy, "commit", "-qm", "copy")
         return copy
@@ -110,12 +136,10 @@ class Sandbox:
         return os.path.abspath(os.path.join(os.path.realpath(link.parent), os.readlink(link)))
 
     @staticmethod
-    def git(repo: Path, *args: str) -> None:
-        # The caller's git config could add hooks or a template to these commits.
-        subprocess.run(["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t",
-                        "-c", "commit.gpgsign=false", *args],
-                       env={**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"},
-                       timeout=60, check=True)
+    def git(repo: Path, *args: str) -> str:
+        return subprocess.run(["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t",
+                               "-c", "commit.gpgsign=false", *args], stdout=subprocess.PIPE, text=True, timeout=60,
+                              check=True).stdout
 
     def result(self, home: Path, *args: str, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
         """Runs bootstrap.sh as `home`'s user; stdout holds stdout and stderr interleaved."""
@@ -150,11 +174,16 @@ class Sandbox:
         return self.result(home, *args, env=env).stdout
 
 
-@pytest.fixture
-def sandbox(tmp_path: Path) -> Sandbox:
+@pytest.fixture(scope="session")
+def sandbox_base(tmp_path_factory: pytest.TempPathFactory) -> Sandbox:
     if sys.platform != "darwin":
         pytest.skip("bootstrap.sh is macOS only")
-    return Sandbox(tmp_path)
+    return Sandbox.build(tmp_path_factory.mktemp("sandbox"))
+
+
+@pytest.fixture
+def sandbox(sandbox_base: Sandbox, tmp_path: Path) -> Sandbox:
+    return sandbox_base.clone(tmp_path)
 
 
 # Every test whose fixture closure holds sandbox runs bootstrap.sh, so it is e2e with no per-file mark,

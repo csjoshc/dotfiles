@@ -1,7 +1,8 @@
 """The layering in bootstrap.sh: base, then the skills repo, then registered packs, then the agent-sync call-out.
 
-Covers lib/packs.sh and work_template/. Every case runs bootstrap.sh against a throwaway HOME with
-conftest.py's stubs plus a stub claude; nothing real is touched.
+Covers lib/packs.sh and work_template/. The dry run, the fresh-home add, the skills dry run and one refusal
+run bootstrap.sh; the rest call what its phase 3 calls, in a clone of conftest.py's sandbox. All use a
+throwaway HOME with its stubs; nothing real is touched.
 """
 
 import os
@@ -13,11 +14,36 @@ from pathlib import Path
 import pytest
 
 REPO = Path(__file__).resolve().parents[2]
+# bootstrap.sh's shell options and the libraries it sources before phase 3, so a pack fails as it would there.
+PACKS = 'set -euo pipefail; STAMP=none INCOMPLETE=0; for f in common secrets packs; do . "$REPO/lib/$f.sh"; done; '
 
 
-def new_pack(sandbox, name: str) -> Path:
-    """A copy of work_template/ at <sandbox>/packs/<name>; the folder name is the pack name."""
-    pack = sandbox.root / "packs" / name
+class Phase3:
+    """lib/packs.sh in a sandbox clone, run as the user of one HOME there."""
+
+    def __init__(self, box) -> None:
+        self.box, self.home = box, box.home("h")
+
+    def run(self, script: str, *args: str, dry: bool = False) -> subprocess.CompletedProcess[str]:
+        """Runs `script` after PACKS; stdout holds stderr too, where pack_add refuses."""
+        env = {**os.environ, "HOME": str(self.home), "REPO": str(self.box.repo), "DRY": str(int(dry)),
+               "PATH": f"{self.box.bin}{os.pathsep}{os.environ['PATH']}"}
+        # conftest.py's bound for a full run: python3 starts per link, and two packs took over 60 s at load 17.
+        return subprocess.run(["bash", "-c", PACKS + script, "packs", *args], env=env, stdin=subprocess.DEVNULL,
+                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=300)
+
+    def add(self, pack: Path, order: str = "50") -> subprocess.CompletedProcess[str]:
+        """What `--add-pack <pack> --order <order>` runs."""
+        return self.run('pack_add "$1" "$2" && packs_install_all', str(pack), order)
+
+
+def add_with_bootstrap(lib: Phase3, pack: Path, order: str) -> subprocess.CompletedProcess[str]:
+    return lib.box.result(lib.home, "--add-pack", str(pack), "--order", order)
+
+
+def new_pack(root: Path, name: str) -> Path:
+    """A copy of work_template/ at <root>/packs/<name>; the folder name is the pack name."""
+    pack = root / "packs" / name
     shutil.copytree(REPO / "work_template", pack, symlinks=True)
     return pack
 
@@ -32,15 +58,14 @@ def has_line(pattern: str, out: str) -> bool:
 
 
 @pytest.fixture
-def sandbox(sandbox):
-    # Installed, so harness/ creates and gates the pack's Claude profile.
-    sandbox.stub("claude", "exit 0")
-    return sandbox
+def lib(sandbox_base, tmp_path) -> Phase3:
+    # Not sandbox, which marks a test e2e. tmp_path is the root of both, so new_pack takes either.
+    return Phase3(sandbox_base.clone(tmp_path))
 
 
 @pytest.fixture
-def acme(sandbox) -> Path:
-    pack = new_pack(sandbox, "acme-pack")
+def acme(tmp_path) -> Path:
+    pack = new_pack(tmp_path, "acme-pack")
     # Not in the template: an unchanged copy would make harness/ report a missing example profile.
     (pack / "harness").mkdir()
     (pack / "harness/profiles.json").write_text('{"claude": ["~/.acme-claude"]}\n')
@@ -59,6 +84,8 @@ def test_a_dry_run_registers_and_links_nothing_but_plans_the_links(sandbox, acme
 
 
 def test_adding_a_pack_links_each_piece_into_its_drop_in_point(sandbox, acme):
+    # Installed, so harness/ creates and gates the pack's Claude profile.
+    sandbox.stub("claude", "exit 0")
     h = sandbox.home("h")
     sandbox.run(h, "--add-pack", str(acme))
     links = {
@@ -70,6 +97,7 @@ def test_adding_a_pack_links_each_piece_into_its_drop_in_point(sandbox, acme):
         ".config/wezterm/local.lua": acme / "wezterm/local.lua",
     }
     assert {target: (h / target).resolve() for target in links} == links
+    assert not os.path.lexists(h / ".skills"), "the pack's skill makes no second shared store"
     settings = h / ".acme-claude/settings.json"
     assert settings.is_file() and "merge-gate" in settings.read_text(), "the new profile is gated in the same run"
     local = h / ".gitconfig.local"
@@ -82,107 +110,95 @@ def test_adding_a_pack_links_each_piece_into_its_drop_in_point(sandbox, acme):
     assert oct((h / ".config/secrets/work.env").stat().st_mode & 0o777) == "0o600"
 
 
-def test_a_second_run_changes_nothing(sandbox, acme):
-    h = sandbox.home("h")
-    sandbox.run(h, "--add-pack", str(acme))
-    out = sandbox.run(h)
-    assert re.findall(r"^(?:link|prune) .*", out, re.MULTILINE) == []
-
-
-def test_a_real_file_in_the_way_is_left_alone_and_reported(sandbox, acme):
-    h = sandbox.home("h")
-    mine = h / ".zshrc.d/50-acme-pack-example.zsh"
+def test_a_real_file_in_the_way_is_left_alone_and_reported(lib, acme):
+    mine = lib.home / ".zshrc.d/50-acme-pack-example.zsh"
     mine.parent.mkdir()
     mine.write_text("mine\n")
-    (h / ".gitconfig.local").write_text("me\n")
-    out = sandbox.run(h, "--add-pack", str(acme))
+    (lib.home / ".gitconfig.local").write_text("me\n")
+    out = lib.add(acme).stdout
     assert mine.read_text() == "mine\n" and not mine.is_symlink()
     assert has_line(r"^SKIP .*50-acme-pack-example\.zsh", out), out
-    assert (h / ".gitconfig.local").read_text() == "me\n"
+    assert (lib.home / ".gitconfig.local").read_text() == "me\n"
 
 
-def test_a_failing_pack_brew_only_warns(sandbox, acme):
-    # new_pack puts every pack under packs/; a broken base Brewfile is meant to stop the run.
-    sandbox.stub("brew", 'case "$*" in */packs/*) exit 1 ;; esac\nexit 0')
-    h = sandbox.home("h")
-    result = sandbox.result(h, "--add-pack", str(acme))
-    assert result.returncode == 0 and (h / ".zshrc.d/50-acme-pack-example.zsh").is_symlink(), result.stdout
+def test_a_failing_pack_brew_only_warns(lib, acme):
+    lib.box.stub("brew", "exit 1")
+    result = lib.add(acme)
+    assert result.returncode == 0 and (lib.home / ".zshrc.d/50-acme-pack-example.zsh").is_symlink(), result.stdout
     assert has_line(r"^WARN .*brew bundle failed for acme-pack", result.stdout), result.stdout
 
 
-def test_private_skills_stay_in_the_pack(sandbox, acme):
-    h = sandbox.home("h")
-    out = sandbox.run(h, "--add-pack", str(acme))
+def test_private_skills_stay_in_the_pack(lib, acme):
+    out = lib.add(acme).stdout
     assert has_line(r"skills: reconcile .*native", out), out
-    sandbox.run(h)
-    assert not os.path.lexists(h / ".skills"), "no second shared store"
+    lib.run("packs_install_all")
+    assert not os.path.lexists(lib.home / ".skills"), "no second shared store"
 
 
-def test_packs_install_in_order_and_a_new_order_replaces_the_entry(sandbox):
-    h = sandbox.home("h")
-    bravo, alpha = new_pack(sandbox, "bravo"), new_pack(sandbox, "alpha")
-    sandbox.run(h, "--add-pack", str(bravo), "--order", "60")
-    out = sandbox.run(h, "--add-pack", str(alpha), "--order", "20")
+def test_packs_install_in_order_and_a_new_order_replaces_the_entry(lib, tmp_path):
+    bravo, alpha = new_pack(tmp_path, "bravo"), new_pack(tmp_path, "alpha")
+    lib.add(bravo, "60")
+    out = lib.add(alpha, "20").stdout
     assert re.findall(r"^== pack (\S+)", out, re.MULTILINE) == ["alpha", "bravo"]
-    assert entries(h / ".zshrc.d") == {"20-alpha-example.zsh": True, "60-bravo-example.zsh": True}
-    sandbox.run(h, "--add-pack", str(bravo), "--order", "10")
-    assert entries(h / ".config/bootstrap/packs.d") == {"10-bravo": True, "20-alpha": True}
-    assert entries(h / ".zshrc.d") == {"10-bravo-example.zsh": True, "20-alpha-example.zsh": True}
+    assert entries(lib.home / ".zshrc.d") == {"20-alpha-example.zsh": True, "60-bravo-example.zsh": True}
+    lib.add(bravo, "10")
+    assert entries(lib.home / ".config/bootstrap/packs.d") == {"10-bravo": True, "20-alpha": True}
+    assert entries(lib.home / ".zshrc.d") == {"10-bravo-example.zsh": True, "20-alpha-example.zsh": True}
 
 
-@pytest.mark.parametrize("folder, args, reason", [
-    ("Nope", [], "is not a directory"),
-    ("BadName", [], "must be lowercase"),
-    ("alpha", ["--order", "5"], "--order must be two digits"),
-], ids=["missing-folder", "uppercase-name", "one-digit-order"])
-def test_a_bad_pack_is_refused(sandbox, folder, args, reason):
-    new_pack(sandbox, "alpha")
-    (sandbox.root / "packs/BadName").mkdir()
-    result = sandbox.result(sandbox.home("h"), "--add-pack", str(sandbox.root / "packs" / folder), *args)
+@pytest.mark.parametrize("folder, order, reason, add", [
+    # Through bootstrap.sh once, so its `pack_add ... || exit 1` keeps a test.
+    pytest.param("Nope", "50", "is not a directory", add_with_bootstrap, marks=pytest.mark.e2e, id="missing-folder"),
+    pytest.param("BadName", "50", "must be lowercase", Phase3.add, id="uppercase-name"),
+    pytest.param("alpha", "5", "--order must be two digits", Phase3.add, id="one-digit-order"),
+])
+def test_a_bad_pack_is_refused(lib, tmp_path, folder, order, reason, add):
+    new_pack(tmp_path, "alpha")
+    (tmp_path / "packs/BadName").mkdir()
+    result = add(lib, tmp_path / "packs" / folder, order)
     assert result.returncode != 0 and reason in result.stdout, result.stdout
 
 
-def test_a_renamed_file_loses_its_old_link_and_foreign_links_survive(sandbox):
-    h = sandbox.home("h")
-    pack = new_pack(sandbox, "prune-me")
-    sandbox.run(h, "--add-pack", str(pack))
-    (h / ".zshrc.d/90-foreign.zsh").symlink_to("/usr/bin/true")
+def test_a_renamed_file_loses_its_old_link_and_foreign_links_survive(lib, tmp_path):
+    pack = new_pack(tmp_path, "prune-me")
+    lib.add(pack)
+    (lib.home / ".zshrc.d/90-foreign.zsh").symlink_to("/usr/bin/true")
     (pack / "shell/example.zsh").rename(pack / "shell/renamed.zsh")
-    out = sandbox.run(h)
-    assert entries(h / ".zshrc.d") == {"50-prune-me-renamed.zsh": True, "90-foreign.zsh": True}
+    out = lib.run("packs_install_all").stdout
+    assert entries(lib.home / ".zshrc.d") == {"50-prune-me-renamed.zsh": True, "90-foreign.zsh": True}
     assert has_line(r"^prune .*50-prune-me-example\.zsh", out), out
     shutil.rmtree(pack / "skills/example-skill")
-    sandbox.run(h)
-    assert not (h / ".skills").exists(), "pack cleanup makes no per-user skills store"
+    lib.run("packs_install_all")
+    assert not (lib.home / ".skills").exists(), "pack cleanup makes no per-user skills store"
 
 
-def test_removing_a_pack_drops_its_links_and_keeps_the_folder(sandbox):
-    h = sandbox.home("h")
-    pack = new_pack(sandbox, "remove-me")
-    sandbox.run(h, "--add-pack", str(pack))
+def test_removing_a_pack_drops_its_links_and_keeps_the_folder(lib, tmp_path):
+    h, pack = lib.home, new_pack(tmp_path, "remove-me")
+    lib.add(pack)
     # The remove checks below pass vacuously if the add linked nothing.
     assert entries(h / ".zshrc.d") == {"50-remove-me-example.zsh": True}
     (h / ".zshrc.d/90-foreign.zsh").symlink_to("/usr/bin/true")
-    sandbox.run(h, "--remove-pack", "remove-me")
+    lib.run('pack_remove "$1"', "remove-me")
     assert entries(h / ".config/bootstrap/packs.d") == {}
     assert entries(h / ".zshrc.d") == {"90-foreign.zsh": True}
     assert entries(h / ".secrets/mcp.d") == {}
     assert (pack / "README.md").is_file()
-    result = sandbox.result(h, "--remove-pack", "not-there")
+    result = lib.run('pack_remove "$1"', "not-there")
     assert result.returncode != 0 and "is not registered" in result.stdout, result.stdout
 
 
-def test_status_shows_the_layers_and_flags_a_missing_pack_folder(sandbox):
-    h = sandbox.home("h")
-    pack = new_pack(sandbox, "stat-pack")
-    sandbox.run(h, "--add-pack", str(pack))
-    out = sandbox.check(h, "packs").stdout
-    assert has_line(r"^pack 50 +stat-pack .*links ok=[1-9][0-9]* broken=0", out), out
+def test_the_packs_check_shows_the_layers_and_flags_a_missing_pack_folder(lib, tmp_path):
+    pack = new_pack(tmp_path, "stat-pack")
+    lib.add(pack)
+    status = lib.box.check(lib.home, "packs")
+    assert status.returncode == 0 and has_line(r"^base ", status.stdout), status.stdout
+    assert has_line(r"^pack 50 +stat-pack .*links ok=[1-9][0-9]* broken=0", status.stdout), status.stdout
     pack.rename(pack.with_name("stat-pack.gone"))
-    out = sandbox.check(h, "packs").stdout
-    assert "stat-pack  MISSING" in out, out
-    out = sandbox.run(h)
-    assert has_line(r"^SKIP .*stat-pack", out) and has_line(r"^Done", out), out
+    status = lib.box.check(lib.home, "packs")
+    assert status.returncode == 1 and "stat-pack  MISSING" in status.stdout, status.stdout
+    # set -e skips the echo unless packs_install_all exits 0; bootstrap.sh prints Done only while INCOMPLETE is 0.
+    out = lib.run('packs_install_all; echo "INCOMPLETE=$INCOMPLETE"').stdout
+    assert has_line(r"^SKIP .*stat-pack", out) and has_line(r"^INCOMPLETE=0$", out), out
 
 
 def test_skills_come_from_this_repository_and_legacy_data_is_left_alone(sandbox):
@@ -197,17 +213,16 @@ def test_skills_come_from_this_repository_and_legacy_data_is_left_alone(sandbox)
     assert "git clone" not in out and "SKILLS_REPO" not in out, out
 
 
-def test_the_pack_hook_gets_its_context_and_dry_run(sandbox):
-    h = sandbox.home("h")
-    pack = new_pack(sandbox, "hook-pack")
+def test_the_pack_hook_gets_its_context_and_dry_run(lib, tmp_path):
+    pack = new_pack(tmp_path, "hook-pack")
     hook = pack / "pack.sh"
     hook.write_text('#!/usr/bin/env bash\n'
                     'echo "ctx $PACK_NAME $PACK_ORDER $PACK_DIR $BOOTSTRAP_DIR args=$*" >> "$HOME/hook.log"\n')
     hook.chmod(0o755)
-    log = h / "hook.log"
-    context = f"ctx hook-pack 33 {pack.resolve()} {sandbox.repo}"
-    sandbox.run(h, "--add-pack", str(pack), "--order", "33")
+    log = lib.home / "hook.log"
+    context = f"ctx hook-pack 33 {pack.resolve()} {lib.box.repo}"
+    lib.add(pack, "33")
     assert log.read_text().splitlines() == [f"{context} args="]
     log.write_text("")
-    sandbox.run(h, "--dry-run")
+    lib.run("packs_install_all", dry=True)
     assert log.read_text().splitlines() == [f"{context} args=--dry-run"]

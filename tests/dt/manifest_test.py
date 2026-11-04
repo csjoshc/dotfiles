@@ -1,0 +1,69 @@
+"""The checkout's components.json: it validates, owns what it runs and ships, and runs every lib/check.sh name."""
+import json
+import os
+import re
+import sys
+
+import pytest
+from dtcase import ROOT
+
+sys.path.insert(0, str(ROOT / "tools"))
+import dt_core  # noqa: E402
+
+pytestmark = pytest.mark.pure
+
+
+def manifest() -> dict:
+    return json.loads((ROOT / "components.json").read_text())
+
+
+def test_real_manifest_validates():
+    assert len(dt_core.validate_manifest(manifest())) >= 20
+
+
+def test_real_manifest_argv_scripts_inside_owns():
+    checked = 0
+    for entry in manifest()["components"]:
+        if not entry["owns"]:
+            continue
+        for key in ("check", "apply"):
+            for arg in entry.get(key) or []:
+                rel = os.path.normpath(arg)
+                # lib/check.sh is the shared dispatcher, owned by no single component (dt lint exempts it).
+                if (ROOT / rel).is_file() and rel != "lib/check.sh":
+                    checked += 1
+                    assert dt_core.owned_files([rel], entry["owns"]), f"{entry['id']} {key} runs {rel} outside owns"
+    assert checked >= 8
+
+
+def test_runtime_files_a_component_ships_or_runs_are_owned_by_it():
+    """A file outside owns never marks its component changed: the gap lint cannot see."""
+    by_id = {e["id"]: e for e in manifest()["components"]}
+
+    def assert_owned(cid, rel):
+        assert (ROOT / rel).exists(), rel
+        assert dt_core.owned_files([rel], by_id[cid]["owns"]), f"{cid} does not own {rel}"
+
+    conf = (ROOT / "wezterm/tmux/tmux.conf").read_text()
+    wsl_run = set(re.findall(r'BOOTSTRAP_WSL/([\w.-]+)', conf))
+    assert len(wsl_run) >= 5
+    for name in wsl_run | {"project_label.py", "tmux.conf"}:  # bar.py imports project_label
+        assert_owned("wezterm-tmux", f"wsl/{name}")
+    for name in re.findall(r'wsl/([\w.-]+\.py)', (ROOT / "wezterm/lib/panes.lua").read_text()):
+        assert_owned("wezterm-lib", f"wsl/{name}")
+    shipped = re.findall(r'\$HERE/\.\./wsl/|lib/([\w]+\.py)', (ROOT / "iterm2/install.sh").read_text())
+    for name in {n for n in shipped if n and (ROOT / "wsl" / n).exists()}:
+        assert_owned("iterm2", f"wsl/{name}")
+
+
+def test_every_check_sh_name_is_run_by_a_component():
+    usage = re.search(r'^names="([^"]*)"', (ROOT / "lib/check.sh").read_text(), re.M)
+    assert usage
+    run = set()
+    for entry in manifest()["components"]:
+        for key in ("check", "installed"):
+            argv = entry.get(key) or []
+            argv = argv[1:] if argv[:1] == ["bash"] else argv
+            if argv[:1] == ["lib/check.sh"]:
+                run.add(argv[1])
+    assert run == set(usage[1].split()) - {"<bundle>"}

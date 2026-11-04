@@ -83,6 +83,7 @@ fi
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 STAMP="$(date +%Y%m%d-%H%M%S)"
 . "$REPO/lib/common.sh"
+. "$REPO/lib/git_setup.sh"
 . "$REPO/lib/secrets.sh"
 . "$REPO/lib/packs.sh"
 . "$REPO/lib/vaults.sh"
@@ -136,54 +137,6 @@ ssh_key_setup() {
   grep -qF "$(cut -d' ' -f2 "$key.pub")" "$signers" 2>/dev/null && return 0
   echo "append   $signers (signing key for $email)"
   (( DRY )) || printf '%s\n' "$line" >>"$signers"
-}
-
-# ~/.gitconfig stays a real local file; only its managed block is regenerated and backed up.
-git_global_block() {
-  local gh key=$HOME/.ssh/id_ed25519.pub url
-  gh=$(type -ap gh | while IFS= read -r candidate; do
-    [[ $candidate -ef "$REPO/git/gh-guard.sh" ]] && continue
-    printf '%s\n' "$candidate"
-    break
-  done)
-  echo "# bootstrap: begin (managed block, rewritten on each run; put your own settings below it)"
-  if [[ -f $key ]]; then
-    printf '[gpg]\n\tformat = ssh\n[gpg "ssh"]\n\tallowedSignersFile = ~/.ssh/allowed_signers\n'
-    printf '[commit]\n\tgpgsign = true\n[user]\n\tsigningkey = %s\n' "$key"
-  fi
-  printf '[include]\n\tpath = %s/git/gitconfig\n' "$REPO"
-  if [[ -n $gh ]]; then
-    # Absolute path: GUI apps start git with a minimal PATH that lacks Homebrew.
-    for url in https://github.com https://gist.github.com; do
-      printf '[credential "%s"]\n\thelper =\n\thelper = !%s auth git-credential\n' "$url" "$gh"
-    done
-  fi
-  echo "# bootstrap: end"
-}
-
-git_global_setup() {
-  local dst=$HOME/.gitconfig new rest
-  # A tracked-file link must become a real file before machine settings are added.
-  if [[ -L $dst && $dst -ef "$REPO/git/gitconfig" ]]; then
-    echo "unlink   $dst (was a link into this repo)"
-    run rm "$dst"
-  elif [[ -L $dst ]]; then
-    echo "SKIP     $dst is a link to somewhere else; writing through it is not safe, fix it by hand"
-    return
-  fi
-  rest=""
-  [[ -f $dst && ! -L $dst ]] && rest=$(sed '/^# bootstrap: begin/,/^# bootstrap: end/d' "$dst")
-  new=$(git_global_block; if [[ -n $rest ]]; then printf '%s\n' "$rest"; fi)
-  if [[ -f $dst && ! -L $dst && "$new" == "$(cat "$dst")" ]]; then
-    echo "ok       $dst"
-    return
-  fi
-  if [[ -f $dst && ! -L $dst ]]; then
-    echo "backup   $dst -> $dst.pre-bootstrap.$STAMP"
-    run cp "$dst" "$dst.pre-bootstrap.$STAMP"
-  fi
-  echo "write    $dst (managed block)"
-  (( DRY )) || printf '%s\n' "$new" > "$dst"
 }
 
 # Modes that run alone, before anything touches the machine.
@@ -283,18 +236,6 @@ if (( WEZTERM )); then
 fi
 
 run mkdir -p "$HOME/.zshrc.d"
-
-# Optional: turn on the gitleaks pre-commit hook in this repo. Opt-in because it writes
-# into each repo's .git/hooks; pre-commit install is safe to repeat.
-git_hooks() {
-  command -v pre-commit >/dev/null || { echo "git-hooks: pre-commit not installed (brew bundle adds it)"; return; }
-  # -e, not -d: in a git worktree .git is a file pointing at the main repo.
-  [[ -f $REPO/.pre-commit-config.yaml && -e $REPO/.git ]] || return 0
-  echo "hook     pre-commit install in $REPO"
-  (( DRY )) || (cd "$REPO" && pre-commit install --hook-type pre-commit --hook-type pre-push \
-    --hook-type post-merge --hook-type post-rewrite >/dev/null)
-}
-
 
 # opencode: the plugin is linked above, but the shared service loads plugins once at start.
 if command -v opencode >/dev/null; then

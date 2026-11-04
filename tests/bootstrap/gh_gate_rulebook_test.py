@@ -13,6 +13,7 @@ from pathlib import Path
 
 import pytest
 
+pytestmark = pytest.mark.e2e
 REPO = Path(__file__).resolve().parents[2]
 RULES = REPO / "agents/cc-safety-net/rules"
 COPIED = ["rule.json", "gh-gate/rulebook.json"]

@@ -14,7 +14,7 @@ Remove dry-run to apply setup. The host requires PowerShell 7.3+, App Installer/
 
 The host executes Linux setup before installing desktop applications. Compatible existing tools are preserved; incompatible versions fail before provisioning. Required versions/providers live in [the Linux manifest](../wsl/packages.tsv), [apt list](../wsl/packages.apt) and [host manifest](../windows/packages.json).
 
-The host dry-run does not execute Linux setup. Run the Linux preview for its detailed plan. Live setup runs from the primary checkout. Linked worktrees support read-only previews and tests. `-Status` / `--status` return nonzero for missing tools/configuration. `-NoPackages` / `--no-packages` configure already installed tools and initialize the existing Linux Node provider before installing the command guard. `-NoSync` / `--no-sync` skip external agent sync. `-SkipApps` skips the desktop layer on an ordinary host run.
+The host dry-run does not execute Linux setup. Run the Linux preview for its detailed plan. Live setup runs from the primary checkout. Linked worktrees support read-only previews and tests. `-NoPackages` / `--no-packages` configure already installed tools and initialize the existing Linux Node provider before installing the command guard. `-NoSync` / `--no-sync` skip external agent sync. `-SkipApps` skips the desktop layer on an ordinary host run.
 
 After a pull, use `pwsh -File tools/dt.ps1` to review host and WezTerm drift and `dt` in WSL to review the Linux layers.
 See [operations](operations.md#after-a-pull-dt) for applying and acknowledging changes.

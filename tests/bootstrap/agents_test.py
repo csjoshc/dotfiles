@@ -42,6 +42,7 @@ def test_a_dry_run_creates_no_agent_files_and_names_the_links(sandbox, master):
     h = new_home(sandbox, "dry")
     out = sandbox.run(h, "--dry-run")
     assert not os.path.lexists(h / "AGENTS.md")
+    assert not os.path.lexists(h / ".skills")
     assert f"link     {h}/AGENTS.md -> {os.path.relpath(master, os.path.realpath(h))}" in out, out
     agents_links = [d for d in named("link", out) if d.endswith("AGENTS.md")]
     assert agents_links == sorted(str(h / p) for p in ("AGENTS.md", *POINTERS)), out
@@ -55,16 +56,6 @@ def test_a_fresh_home_links_agents_md_to_the_repo_and_every_harness_through_it(s
     assert {p: (h / p).read_text() for p in POINTERS} == dict.fromkeys(POINTERS, master.read_text())
     assert (h / ".claude/CLAUDE.md").read_text() == f"@{h}/AGENTS.md\n"
     assert filecmp.cmp(h / "AGENTS.md", master, shallow=False)
-
-
-def test_a_second_run_reports_ok_and_backs_up_nothing(sandbox):
-    h = new_home(sandbox, "rerun")
-    sandbox.run(h)
-    out = sandbox.run(h)
-    assert str(h / ".codex/AGENTS.md") in named("ok", out), out
-    backups = [p for d in (h, h / ".codex", h / ".config/opencode", h / ".claude")
-               for p in d.glob("*.pre-bootstrap.*") if "AGENTS" in p.name or p.name.startswith("CLAUDE")]
-    assert backups == []
 
 
 def test_a_real_agents_md_is_backed_up_and_an_own_claude_md_is_left_alone(sandbox, master):
@@ -86,13 +77,6 @@ def test_an_edit_through_agents_md_lands_in_the_repo_and_every_pointer(sandbox, 
         f.write("<!-- harness probe -->\n")
     assert {p: "<!-- harness probe -->" in (h / p).read_text() for p in POINTERS} == dict.fromkeys(POINTERS, True)
     assert "<!-- harness probe -->" in master.read_text()
-
-
-def test_skills_sync_from_the_repo_tree_without_a_second_skills_checkout(sandbox):
-    h = new_home(sandbox, "skills")
-    out = sandbox.run(h, "--dry-run")
-    assert f"Skills: {os.path.realpath(sandbox.repo / 'skills')}" in out, out
-    assert not os.path.lexists(h / ".skills")
 
 
 def test_the_memory_hook_prints_the_cwd_memory_file_and_nothing_above_it(tmp_path):

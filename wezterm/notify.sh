@@ -66,19 +66,18 @@ iterm_tty() {
 }
 
 iterm_flag() {
-  local sock payload ts tty status delivered
+  local sock ts tty status delivered
   sock=${ITERM2_NOTIFY_SOCK:-$HOME/Library/Application Support/iTerm2/agent-notify.sock}
   ts=$(date +%s)
-  payload=$(python3 -I -c 'import json,sys; print(json.dumps({"verb":sys.argv[1],"session":sys.argv[2],"ts":int(sys.argv[3])}))' "$1" "$2" "$ts")
   # Exit 0 only when the daemon took the datagram; a stale socket file refuses it.
   delivered=0
-  if [[ -S $sock ]] && python3 -I -c 'import socket,sys
+  if [[ -S $sock ]] && python3 -I -c 'import json,socket,sys
 s=socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
 try:
-    s.sendto(sys.argv[1].encode(), sys.argv[2])
+    s.sendto(json.dumps({"verb":sys.argv[1],"session":sys.argv[2],"ts":int(sys.argv[3])}).encode(), sys.argv[4])
 except OSError:
     sys.exit(1)
-' "$payload" "$sock" 2>/dev/null; then
+' "$1" "$2" "$ts" "$sock" 2>/dev/null; then
     delivered=1
   fi
   # Our ancestor's tty is only this pane; an event aimed at another session gets the datagram only.
@@ -160,7 +159,8 @@ case "${WEZTERM_UNIX_SOCKET:-}" in
   "" | */gui-sock-*) [[ -S $mux_sock ]] && export WEZTERM_UNIX_SOCKET=$mux_sock ;;
 esac
 
-tty=$("$wez" cli list --format json 2>/dev/null \
+# Without --no-auto-start a gone mux socket costs ~5 s waiting on a server that never answers.
+tty=$("$wez" cli --no-auto-start list --format json 2>/dev/null \
   | jq -r --argjson p "$wez_pane" '.[] | select(.pane_id == $p) | .tty_name')
 [[ -w $tty ]] || exit 0
 

@@ -3,8 +3,11 @@
 #
 # A group runs when a changed path matches one of its `covers`. `tests` are pytest paths, all in
 # run_bootstrap's one pytest run; `suite` is a run.sh suite; `shell` adds run_bootstrap's *_test.sh suites.
+# A `files` table maps each test file of a group to what its tests and the code they run read; a path
+# only `files` entries match runs those files, and the group's `covers` keep what every file shares.
+# A file with e2e tests also names bootstrap.sh; what only a full bootstrap.sh run reaches is `e2e_only`.
 # --changed leaves out the e2e tier: `-m "not e2e"` on both pytest runs and the shell suites in shell_e2e.
-# A plain run and CI run every tier; `uv run pytest -q -p no:xdist -m pure <dir>` is the edit loop.
+# A plain run and CI run every tier; `uv run pytest -q -p no:xdist <file>` is the edit loop.
 # `covers` came from what each group's tests and the code they run reference; when unsure, a path goes
 # to the broader group, since an extra run costs seconds and a skipped test costs a bug.
 
@@ -20,15 +23,22 @@ everything = [
 ]
 # No test reads these. tests/repo still checks their line endings, since it runs on any change.
 untested = [
+  ".cursor/*",
   ".cursorignore",
   ".gitleaks.toml",
   "AGENTS.md",
+  "BOM.md",
   "GEMINI.md",
   "PARITY.md",
   "README.md",
   "STANDARDS.md",
   "WINDOWS_FOOTGUNS.md",
   "bootstrap.ps1",
+]
+# Literal paths only e2e tests read, through a full bootstrap.sh run; `tests/run.sh --bootstrap` runs them.
+e2e_only = [
+  "nvim/init.lua",
+  "nvim/nvim-pack-lock.json",
 ]
 # Every tests/*_test.sh by tier: one that runs bootstrap.sh is e2e. These lists, the `shell` group key and
 # scope.py's shell lines go with the last *_test.sh.
@@ -42,55 +52,137 @@ shell_unmarked = []
 tests = ["tests/repo"]
 always = true
 covers = [
+  ".editorconfig",
   ".gitattributes",
   "tests/repo/*",
 ]
 
 [bootstrap]
 tests = ["tests/bootstrap"]
-shell = true
 covers = [
-  ".editorconfig",
-  ".gitignore",
-  "BOM.md",
+  "tests/*_test.sh",
+  "tests/bootstrap/conftest.py",
+  "tests/lib/*",
+]
+
+[bootstrap.files]
+"tests/bootstrap/agents_test.py" = [
+  "agents/AGENTS.md",
+  "agents/memory-context.sh",
+  "bootstrap.sh",
+]
+"tests/bootstrap/brew_drift_test.py" = ["skills/brew-drift/*"]
+"tests/bootstrap/check_test.py" = [
   "Brewfile",
-  "agents/*",
+  "agents/AGENTS.md",
+  "agents/cc-safety-net/*",
+  "git/gh-guard.sh",
+  "lib/check.sh",
+  "lib/common.sh",
+  "lib/links.sh",
+  "lib/packs.sh",
+  "lib/secrets.sh",
+  "lib/status.sh",
+  "lib/vaults.sh",
+  "obsidian/*",
+]
+"tests/bootstrap/commit_msg_guard_test.py" = [
+  "git/gh-guard.sh",
+  "git/guard/*",
+  "git/template/*",
+]
+"tests/bootstrap/fix_links_test.py" = [
+  "bootstrap.sh",
+  "lib/check.sh",
+  "lib/common.sh",
+  "lib/links.sh",
+  "lib/packs.sh",
+  "lib/secrets.sh",
+  "lib/status.sh",
+  "lib/vaults.sh",
+]
+"tests/bootstrap/gh_gate_rulebook_test.py" = [
+  "agents/cc-safety-net/*",
+  "bootstrap.sh",
+  "lib/common.sh",
+]
+"tests/bootstrap/git_test.py" = [
+  "bootstrap.sh",
+  "git/gitconfig*",
+  "git/ignore",
+  "lib/common.sh",
+  "lib/git_setup.sh",
+]
+"tests/bootstrap/layers_test.py" = [
+  "bootstrap.sh",
+  "lib/check.sh",
+  "lib/common.sh",
+  "lib/links.sh",
+  "lib/packs.sh",
+  "lib/secrets.sh",
+  "lib/status.sh",
+  "lib/vaults.sh",
+  "work_template/*",
+]
+"tests/bootstrap/live_test.py" = ["tests/live.sh"]
+"tests/bootstrap/main_guard_test.py" = [
+  "bootstrap.sh",
+  "git/guard/*",
+  "git/template/*",
+]
+"tests/bootstrap/mcp_master_test.py" = [
+  "bootstrap.sh",
+  "lib/mcp_seed.py",
+]
+"tests/bootstrap/notes_store_test.py" = ["agents/notes-store-check.sh"]
+"tests/bootstrap/runtime_test.py" = ["zsh/zshrc"]
+"tests/bootstrap/sandbox_clone_test.py" = []
+"tests/bootstrap/sandbox_test.py" = []
+"tests/bootstrap/secrets_test.py" = [
+  "bootstrap.sh",
+  "lib/check.sh",
+  "lib/common.sh",
+  "lib/links.sh",
+  "lib/packs.sh",
+  "lib/secrets.sh",
+  "lib/status.sh",
+  "lib/vaults.sh",
+  "secrets/*",
+  "skills/shared/credential_exec.py",
+  "tools/secrets_advice.py",
+]
+"tests/bootstrap/status_retirement_test.py" = [
   "bootstrap-wsl.sh",
   "bootstrap.sh",
-  "claude/*",
-  "components.json",
-  "git/gh-guard.sh",
-  "git/gitconfig*",
-  "git/guard/*",
-  "git/ignore",
-  "git/template/*",
-  "git/tidy.sh",
-  "harness/*",
-  "iterm2/*",
-  "lib/*",
-  "nvim/*",
+  "lib/check.sh",
+  "lib/common.sh",
+  "lib/links.sh",
+  "lib/packs.sh",
+  "lib/secrets.sh",
+  "lib/status.sh",
+  "lib/vaults.sh",
+  "tools/secrets_advice.py",
+]
+"tests/bootstrap/vaults_test.py" = [
+  "bootstrap.sh",
+  "lib/check.sh",
+  "lib/common.sh",
+  "lib/links.sh",
+  "lib/packs.sh",
+  "lib/secrets.sh",
+  "lib/status.sh",
+  "lib/vaults.sh",
   "obsidian/*",
-  "secrets/*",
-  "skills/brew-drift/*",
-  "skills/hooks/*",
-  "skills/shared/*",
-  "skills/sync/*",
-  "tests/*_test.sh",
-  "tests/bootstrap/*",
-  "tests/lib/*",
-  "tests/live.sh",
-  "theme/*",
-  "tools/dt.py",
-  "tools/dt_core.py",
+]
+"tests/bootstrap/vscode_test.py" = [
+  "bootstrap.sh",
+  "lib/common.sh",
+  "lib/vscode.sh",
   "vscode/*",
-  "warp/*",
-  "wezterm/codex-notify.sh",
-  "wezterm/notify.sh",
-  "wezterm/omp/*",
-  "wezterm/opencode/*",
-  "wezterm/wezterm.lua",
-  "work_template/*",
-  "zsh/*",
+]
+"tests/bootstrap/worktree_state_test.py" = [
+  "agents/notes-store-check.sh",
+  "git/ignore",
 ]
 
 [git]
@@ -100,45 +192,36 @@ covers = [
   "tests/git/*",
 ]
 
-# components.json owns files across the repo, so dt reads most top-level trees.
+# The not-e2e tests run tools/dt.py on fixture repos and read the manifest and the files it names.
+# The last three wsl/ entries are every wsl/ path but wsl/tests/.
 [dt]
 tests = ["tests/dt"]
 covers = [
   ".pre-commit-config.yaml",
-  "agents/*",
-  "bootstrap.sh",
-  "claude/*",
   "components.json",
-  "docs/*",
-  "git/gh-guard.sh",
-  "git/gitconfig*",
-  "git/guard/*",
-  "git/ignore",
-  "git/template/*",
-  "git/tidy.sh",
-  "harness/*",
-  "iterm2/*",
+  "iterm2/install.sh",
   "lib/*",
-  "nvim/*",
-  "obsidian/*",
-  "skills/sync/*",
   "tests/dt/*",
   "tools/*",
-  "vscode/*",
-  "warp/*",
-  "wezterm/*",
-  "wsl/*",
-  "zsh/*",
+  "wezterm/lib/panes.lua",
+  "wezterm/tmux/tmux.conf",
+  "wsl/[!t]*",
+  "wsl/t[!e]*",
+  "wsl/terminal_target.py",
 ]
 
+# harness/tests/test_guard_status.py runs tools/dt.py on the real harness component.
 [harness]
 tests = ["harness/tests"]
 covers = [
   "claude/*",
+  "components.json",
   "harness/*",
   "lib/packs.sh",
   "secrets/*",
   "skills/hooks/*",
+  "tools/dt.py",
+  "tools/dt_core.py",
   "wezterm/omp/*",
 ]
 
@@ -161,39 +244,44 @@ covers = [
   "wsl/*",
 ]
 
+# iterm2/agent.py imports wsl/program_clone_lease.py; iterm2/install.sh snapshots it and the other two.
 [iterm2]
 suite = "iterm2"
 covers = [
   "Brewfile",
   "iterm2/*",
-  "lib/*",
   "theme/*",
   "wezterm/notify.sh",
+  "wsl/opencode_session_owner.py",
+  "wsl/procinfo.py",
+  "wsl/program_clone_lease.py",
 ]
 
 [warp]
 suite = "warp"
 covers = [
-  "lib/*",
   "theme/*",
   "warp/*",
   "wezterm/notify.sh",
 ]
 
+# The tmux tests load wsl/tmux.conf and the helpers it binds, and wezterm/omp/e2e_test.py reads zsh/zshrc.
+# The three wsl/ entries are every wsl/ path but wsl/tests/.
 [wezterm]
 suite = "wezterm"
 covers = [
-  "bootstrap.sh",
   "docs/terminal-bindings.md",
   "iterm2/*",
-  "lib/*",
   "tests/terminal_bindings_test.py",
   "theme/*",
-  "tools/*",
+  "tools/terminal_bindings.py",
   "warp/*",
   "wezterm/*",
   "windows/*",
-  "wsl/*",
+  "wsl/[!t]*",
+  "wsl/t[!e]*",
+  "wsl/terminal_target.py",
+  "zsh/zshrc",
 ]
 
 # Linux only; on a Mac run.sh reports it unsupported in no time, so a broad list costs nothing there.
@@ -222,22 +310,45 @@ covers = [
   "zsh/*",
 ]
 
+# Each skills test reads its own skill's folder; skill_audit.py reads every skill, so a skill's .md runs it.
 [skills]
 suite = "skills"
-covers = [
-  ".cursor/*",
-  ".gitignore",
-  "agents/*",
-  "bootstrap.sh",
-  "claude/*",
-  "docs/*",
-  "git/gh-guard.sh",
-  "git/gitconfig*",
-  "git/guard/*",
-  "git/ignore",
-  "git/template/*",
-  "git/tidy.sh",
-  "lib/*",
-  "secrets/*",
-  "skills/*",
+
+[skills.files]
+"skills/challenge/test_resume_escalation.py" = ["skills/challenge/*"]
+"skills/hooks/adapters/codex/test_merge_gate.py" = ["skills/hooks/*"]
+"skills/hooks/test_merge_gate.py" = [
+  "skills/hooks/*",
+  "skills/shared/scripts/side-pane.sh",
 ]
+"skills/hooks/test_merge_gate_root_cause.py" = ["skills/hooks/*"]
+"skills/reviews/test_validate.py" = ["skills/reviews/*"]
+"skills/shared/scripts/test_longrun.py" = ["skills/shared/scripts/*"]
+"skills/shared/test_credential_exec.py" = ["skills/shared/credential_exec.py"]
+"skills/skillsmith/test_skill_audit.py" = ["skills/*"]
+"skills/sync/test_skill_sources.py" = [
+  "harness/harnesslib.py",
+  "harness/managed.json",
+  "harness/opencode.py",
+  "skills/skillsmith/scripts/skill_audit.py",
+  "skills/sync/*",
+]
+"skills/sync/test_sync_hooks.py" = [
+  "harness/harnesslib.py",
+  "harness/managed.json",
+  "harness/opencode.py",
+  "skills/sync/*",
+]
+"skills/sync/test_sync_permissions.py" = [
+  "harness/harnesslib.py",
+  "harness/managed.json",
+  "harness/opencode.py",
+  "skills/sync/*",
+]
+"skills/sync/test_sync_skill_links.py" = [
+  "harness/harnesslib.py",
+  "harness/managed.json",
+  "harness/opencode.py",
+  "skills/sync/*",
+]
+"skills/tdd/scripts/test_red_first.py" = ["skills/tdd/scripts/*"]

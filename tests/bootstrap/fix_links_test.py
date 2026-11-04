@@ -89,8 +89,6 @@ def sandbox(sandbox, monkeypatch):
     # Homebrew and the system, so no tool from the caller's own bin dirs answers instead.
     monkeypatch.setenv("PATH", os.pathsep.join([str(sandbox.bin), "/opt/homebrew/bin", "/usr/bin", "/bin",
                                                 "/usr/sbin", "/sbin"]))
-    # WezTerm sets it in every pane, and dt then reports the linked config as shadowed.
-    monkeypatch.delenv("WEZTERM_CONFIG_FILE", raising=False)
     sandbox.commit(SYNC_STUB)
     return sandbox
 
@@ -130,7 +128,7 @@ def test_a_dry_run_names_the_missing_links_and_creates_nothing(sandbox, healthy)
     assert [p for p in missing if os.path.lexists(p)] == []
 
 
-def test_missing_links_come_back_relative_and_status_turns_green(sandbox, healthy):
+def test_missing_links_come_back_relative_and_the_base_links_check_passes(sandbox, healthy):
     missing = drift(healthy)
     result = sandbox.result(healthy, "--fix-links")
     assert result.returncode == 0, result.stdout
@@ -213,8 +211,14 @@ def test_links_into_another_checkout_are_foreign_and_left_alone(sandbox):
 
 
 def test_a_second_full_run_on_a_fresh_home_changes_nothing_and_the_install_works(sandbox):
+    # The rerun covers a pack and its Claude profile; without git/ and mcp/ the closing check still holds.
+    pack = sandbox.root / "packs/acme-pack"
+    shutil.copytree(REPO / "work_template", pack, symlinks=True, ignore=shutil.ignore_patterns("git", "mcp"))
+    (pack / "harness").mkdir()
+    (pack / "harness/profiles.json").write_text('{"claude": ["~/.acme-claude"]}\n')
+    sandbox.stub("claude", "exit 0")
     home = new_home(sandbox, "fresh")
-    first = sandbox.result(home, "--no-sync")
+    first = sandbox.result(home, "--no-sync", "--add-pack", str(pack))
     before = snapshot(home)
     time.sleep(1)  # one tick, so a rewrite cannot hide inside the same mtime
     second = sandbox.result(home, "--no-sync")
@@ -222,6 +226,7 @@ def test_a_second_full_run_on_a_fresh_home_changes_nothing_and_the_install_works
     assert len([e for e in before if e[0] == "L"]) >= N, "the install produced links to compare"
     assert snapshot(home) == before
     assert re.findall(r"^(?:link|relink|unlink|backup|prune|write|copy|create|changed|hooks) .*", second.stdout, re.MULTILINE) == []
+    assert str(home / ".codex/AGENTS.md") in named("ok", second.stdout), second.stdout
     assert porcelain(sandbox.repo) == ""
 
     # Behavior of the result, not the installer's own list.

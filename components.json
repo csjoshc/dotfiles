@@ -118,6 +118,7 @@
         "bootstrap.sh",
         "git/**",
         "lib/common.sh",
+        "lib/git_setup.sh",
         "lib/links.sh"
       ],
       "check": ["lib/check.sh", "base-links"],

@@ -4,12 +4,16 @@ git/gh-guard.sh (PR, issue, release and API text).
 Each message goes to the guard on stdin; three real commits prove the stub wires it into git, and
 main_guard_test.py's bootstrap.sh run proves a clean install does. A throwaway HOME keeps the real
 ~/.config/git out of it.
+Each list of cases is one test with a subtest per case, named by its former parametrize id.
 """
 
 import os
+import shutil
 import subprocess
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from typing import NamedTuple
 
 import pytest
 
@@ -92,8 +96,15 @@ HUMAN_LINES = [
 ]
 
 
-def case(name: str, *args: str, stdin: str | None = None):
-    return pytest.param(list(args), stdin, id=name)
+class Case(NamedTuple):
+    id: str
+    args: list[str]
+    stdin: str | None
+    root_skip: str | None
+
+
+def case(name: str, *args: str, stdin: str | None = None, root_skip: str | None = None) -> Case:
+    return Case(name, list(args), stdin, root_skip)
 
 
 GH_BLOCKED = [
@@ -171,10 +182,24 @@ GH_UNREADABLE = [
     case("release create --notes-file missing", "release", "create", "v1", "--notes-file", f"{TMP}/missing.md"),
     case("api --input missing", "api", "-X", "POST", "repos/o/r/issues", "--input", f"{TMP}/missing.json"),
     case("api -F key=@file missing", "api", "-X", "POST", "repos/o/r/issues", "-F", f"body=@{TMP}/missing.md"),
-    pytest.param(["pr", "create", "--body-file", f"{TMP}/locked.md"], None, id="pr create --body-file unreadable",
-                 marks=pytest.mark.skipif(os.geteuid() == 0, reason="root reads a mode 000 file")),
+    case("pr create --body-file unreadable", "pr", "create", "--body-file", f"{TMP}/locked.md",
+         root_skip="root reads a mode 000 file"),
 ]
 GH = Callable[..., subprocess.CompletedProcess[str]]
+# Process starts mostly serialize on this Mac: on 2026-11-04 (load 4, 16 cpus) 54 guard runs took
+# 1.9 s one at a time, 0.74 s four at a time and no less with 8 or 16.
+WORKERS = 4
+
+
+def each[T, R](run: Callable[[T], R], cases: list[T]) -> list[tuple[T, R]]:
+    """`run` over the cases, a few at a time; each case with its result, in case order."""
+    with ThreadPoolExecutor(WORKERS) as pool:
+        return list(zip(cases, pool.map(run, cases), strict=True))
+
+
+def former_id(line: str) -> str:
+    """The id pytest gave the line as a parametrize case, so a failure names the case that broke."""
+    return line.encode("unicode_escape").decode("ascii")
 
 
 def guard(message: str) -> subprocess.CompletedProcess[str]:
@@ -183,17 +208,16 @@ def guard(message: str) -> subprocess.CompletedProcess[str]:
 
 
 def git_env(home: Path) -> dict[str, str]:
-    # A caller's GIT_* (a hook's GIT_INDEX_FILE) or XDG_CONFIG_HOME would point git at config past
-    # this HOME, where a core.hooksPath skips the template's hooks.
-    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_") and k != "XDG_CONFIG_HOME"}
-    return {**env, "HOME": str(home), "GIT_CONFIG_NOSYSTEM": "1"}
+    # The root conftest.py strips the caller's git config and repo pointers and sets GIT_CONFIG_NOSYSTEM.
+    return {**os.environ, "HOME": str(home)}
 
 
 def init_repo(home: Path, template: Path, path: Path) -> Path:
     """A repo made from `template` as `home`'s user, on a feature branch: the ref guard only blocks
     main, master and dev, and --no-verify would skip the hook under test."""
-    subprocess.run(["git", "-c", f"init.templateDir={template}", "init", "-q", "-b", "feat", str(path)],
-                   env=git_env(home), timeout=30, check=True)
+    # The hooks are still copied in; this init only skips running reference-transaction 3 times.
+    subprocess.run(["git", "-c", f"init.templateDir={template}", "-c", "core.hooksPath=/dev/null", "init", "-q",
+                    "-b", "feat", str(path)], env=git_env(home), timeout=30, check=True)
     return path
 
 
@@ -211,9 +235,17 @@ def home(tmp_path: Path) -> Path:
     home = tmp_path / "home"
     (home / ".config/git").mkdir(parents=True)
     (home / ".config/git/reject-agent-trailer").symlink_to(GUARD)
-    # The template also installs the ref guard stub, which needs its guard.
-    (home / ".config/git/protect-refs").symlink_to(REPO / "git/guard/protect-refs.sh")
     return home
+
+
+@pytest.fixture(scope="module")
+def commit_msg_template(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """git/template's commit-msg stub alone: its reference-transaction stub would run 7 times a commit,
+    so the stub tests leave it out; main_guard_test.py's bootstrap test proves the full installed template."""
+    template = tmp_path_factory.mktemp("commit-msg-template")
+    (template / "hooks").mkdir()
+    shutil.copy2(REPO / "git/template/hooks/commit-msg", template / "hooks/commit-msg")
+    return template
 
 
 @pytest.fixture
@@ -243,20 +275,27 @@ def test_the_guard_and_the_template_stub_have_an_executable_git_mode() -> None:
     assert {line.split("\t")[1]: line.split()[0] for line in staged.splitlines()} == dict.fromkeys(paths, "100755")
 
 
-@pytest.mark.parametrize("line", AGENT_LINES)
-def test_the_guard_blocks_an_agent_co_author_or_signature(line: str) -> None:
-    result = guard(SUBJECT + line)
-    assert result.returncode == 1 and "BLOCKED [commit-msg]" in result.stderr, result.stderr
+def test_the_guard_blocks_an_agent_co_author_or_signature(subtests: pytest.Subtests) -> None:
+    # One run per line: the guard blocks a message when any line matches, so a joint run proves only one.
+    for line, result in each(lambda line: guard(SUBJECT + line), AGENT_LINES):
+        with subtests.test(former_id(line)):
+            assert result.returncode == 1 and "BLOCKED [commit-msg]" in result.stderr, result.stderr
 
 
-@pytest.mark.parametrize("line", HUMAN_LINES)
-def test_the_guard_passes_a_human_co_author_or_prose(line: str) -> None:
-    result = guard(SUBJECT + line)
-    assert (result.returncode, result.stderr) == (0, "")
+def test_the_guard_passes_a_human_co_author_or_prose(subtests: pytest.Subtests) -> None:
+    # The guard judges each line alone, so one message holding every line passes only if each does;
+    # on a failure, each line runs alone to name the case.
+    joint = guard(SUBJECT + "\n".join(HUMAN_LINES))
+    if (joint.returncode, joint.stderr) != (0, ""):
+        for line, result in each(lambda line: guard(SUBJECT + line), HUMAN_LINES):
+            with subtests.test(former_id(line)):
+                assert (result.returncode, result.stderr) == (0, "")
+        pytest.fail(f"all lines together: exit {joint.returncode}: {joint.stderr}")
 
 
-def test_the_template_stub_checks_a_commit_and_an_amend(home: Path, tmp_path: Path) -> None:
-    repo = init_repo(home, REPO / "git/template", tmp_path / "repo")
+def test_the_template_stub_checks_a_commit_and_an_amend(home: Path, commit_msg_template: Path,
+                                                        tmp_path: Path) -> None:
+    repo = init_repo(home, commit_msg_template, tmp_path / "repo")
     assert os.access(repo / ".git/hooks/commit-msg", os.X_OK)
     base = commit(home, repo, "feat: base\n\nCo-Authored-By: Jane Doe <jane@example.com>")
     assert base.returncode == 0, base.stdout
@@ -264,34 +303,37 @@ def test_the_template_stub_checks_a_commit_and_an_amend(home: Path, tmp_path: Pa
     assert amend.returncode != 0 and "BLOCKED [commit-msg]" in amend.stdout, amend.stdout
 
 
-def test_a_missing_guard_warns_and_lets_the_commit_through(home: Path, tmp_path: Path) -> None:
-    repo = init_repo(home, REPO / "git/template", tmp_path / "repo")
+def test_a_missing_guard_warns_and_lets_the_commit_through(home: Path, commit_msg_template: Path,
+                                                           tmp_path: Path) -> None:
+    repo = init_repo(home, commit_msg_template, tmp_path / "repo")
     (home / ".config/git/reject-agent-trailer").unlink()
     result = commit(home, repo, SUBJECT + "Co-Authored-By: Codebuff <noreply@codebuff.com>")
     assert result.returncode == 0 and "WARNING [commit-msg]" in result.stdout, result.stdout
 
 
-@pytest.mark.parametrize(("args", "stdin"), GH_BLOCKED)
-def test_gh_text_with_an_agent_signature_never_reaches_gh(gh: GH, args: list[str], stdin: str | None) -> None:
-    result = gh(args, stdin)
-    assert result.returncode != 0 and "BLOCKED [gh-text]" in result.stdout and "REAL-GH" not in result.stdout, \
-        result.stdout
+def test_gh_text_with_an_agent_signature_never_reaches_gh(gh: GH, subtests: pytest.Subtests) -> None:
+    for c, result in each(lambda c: gh(c.args, c.stdin), GH_BLOCKED):
+        with subtests.test(c.id):
+            out = result.stdout
+            assert result.returncode != 0 and "BLOCKED [gh-text]" in out and "REAL-GH" not in out, out
 
 
-@pytest.mark.parametrize(("args", "stdin"), GH_PASSES)
-def test_clean_gh_text_and_other_commands_reach_gh(gh: GH, args: list[str], stdin: str | None) -> None:
-    result = gh(args, stdin)
-    assert result.returncode == 0 and "REAL-GH" in result.stdout, result.stdout
-    # gh-guard reads a stdin body to check it, so it must hand the real gh a copy.
-    if stdin is not None:
-        assert f"STDIN {stdin}\n" in result.stdout, result.stdout
+def test_clean_gh_text_and_other_commands_reach_gh(gh: GH, subtests: pytest.Subtests) -> None:
+    for c, result in each(lambda c: gh(c.args, c.stdin), GH_PASSES):
+        with subtests.test(c.id):
+            assert result.returncode == 0 and "REAL-GH" in result.stdout, result.stdout
+            # gh-guard reads a stdin body to check it, so it must hand the real gh a copy.
+            if c.stdin is not None:
+                assert f"STDIN {c.stdin}\n" in result.stdout, result.stdout
 
 
-@pytest.mark.parametrize(("args", "stdin"), GH_UNREADABLE)
-def test_gh_text_that_cannot_be_read_is_blocked(gh: GH, args: list[str], stdin: str | None) -> None:
-    result = gh(args, stdin)
-    out = result.stdout
-    assert result.returncode != 0 and "BLOCKED [gh-guard]: cannot read" in out and "REAL-GH" not in out, out
+def test_gh_text_that_cannot_be_read_is_blocked(gh: GH, subtests: pytest.Subtests) -> None:
+    for c, result in each(lambda c: gh(c.args, c.stdin), GH_UNREADABLE):
+        with subtests.test(c.id):
+            if c.root_skip and os.geteuid() == 0:
+                pytest.skip(c.root_skip)
+            out = result.stdout
+            assert result.returncode != 0 and "BLOCKED [gh-guard]: cannot read" in out and "REAL-GH" not in out, out
 
 
 def test_an_api_merge_with_stdin_input_still_needs_the_terminal_confirmation(gh: GH) -> None:
@@ -301,12 +343,13 @@ def test_an_api_merge_with_stdin_input_still_needs_the_terminal_confirmation(gh:
     assert result.returncode != 0 and "BLOCKED [gh-guard]: cannot merge" in out and "REAL-GH" not in out, out
 
 
-@pytest.mark.parametrize("args", [
-    pytest.param(["pr", "create", "--body", SIG], id="pr create --body"),
-    pytest.param(["api", "repos/o/r/issues/5/comments", "-f", f"body={SIG}"], id="api -f body="),
-])
-def test_a_missing_guard_warns_and_lets_gh_text_through(home: Path, gh: GH, args: list[str]) -> None:
+def test_a_missing_guard_warns_and_lets_gh_text_through(home: Path, gh: GH, subtests: pytest.Subtests) -> None:
     (home / ".config/git/reject-agent-trailer").unlink()
-    result = gh(args)
-    assert result.returncode == 0 and "WARNING [gh-guard]" in result.stdout and "REAL-GH" in result.stdout, \
-        result.stdout
+    cases = [
+        case("pr create --body", "pr", "create", "--body", SIG),
+        case("api -f body=", "api", "repos/o/r/issues/5/comments", "-f", f"body={SIG}"),
+    ]
+    for c, result in each(lambda c: gh(c.args, c.stdin), cases):
+        with subtests.test(c.id):
+            out = result.stdout
+            assert result.returncode == 0 and "WARNING [gh-guard]" in out and "REAL-GH" in out, out

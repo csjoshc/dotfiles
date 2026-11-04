@@ -26,6 +26,10 @@ function applyDiscount(cart): void {
 }
 ```
 
+A script that branches splits the same way: gather (few, batched reads), plan (pure: state in, actions out) and act (the writes), as `git/tidy.py` does.
+Each gather call states what its failure means: the shell version of `git tidy` read a failed `git cherry` as "merged" and force-deleted unmerged branches (https://github.com/csjoshc/dotfiles/pull/118).
+An irreversible act re-checks what it depends on just before acting, since a plan computed seconds earlier can be stale.
+
 ## 3. Small Surface Area
 
 - Fewer methods = fewer tests needed
