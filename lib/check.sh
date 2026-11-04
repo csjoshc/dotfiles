@@ -8,17 +8,32 @@ REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 STAMP=none DRY=0
 . "$REPO/lib/common.sh"
 . "$REPO/lib/secrets.sh"
-. "$REPO/lib/packs.sh"
+if [[ $(uname -s) == Linux ]]; then
+  . "$REPO/wsl/lib/packs.sh"
+else
+  . "$REPO/lib/packs.sh"
+fi
 . "$REPO/lib/vaults.sh"
 . "$REPO/lib/links.sh"
 . "$REPO/lib/status.sh"
 
-names="base-links wezterm-shadow brew-shadow wezterm-build omp guard defaults packs vaults agents-md-length app <bundle> login-home"
+names="base-links wsl-base wsl-packages wezterm-shadow brew-shadow wezterm-build omp guard defaults packs vaults agents-md-length app <bundle> login-home"
 usage() { echo "usage: lib/check.sh <$names>" >&2; exit 2; }
 [[ $# -ge 1 ]] || usage
 
 case $1 in
   base-links) base_links_status ;;
+  wsl-base)
+    . "$REPO/wsl/lib/shell.sh"
+    failed=0
+    wsl_shell_status || failed=1
+    wsl_default_shell_status || failed=1
+    exit "$failed"
+    ;;
+  wsl-packages)
+    . "$REPO/wsl/lib/packages.sh"
+    wsl_status_packages
+    ;;
   wezterm-shadow) wezterm_shadow_status ;;
   brew-shadow) brew_shadow_status ;;
   wezterm-build) wezterm_build_status ;;

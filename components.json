@@ -136,6 +136,7 @@
         "lib/links.sh",
         "tools/dt.py",
         "tools/dt_core.py",
+        "tools/dt_process.py",
         "wezterm/codex-notify.sh",
         "wezterm/notify.sh"
       ],
@@ -176,7 +177,7 @@
     {
       "id": "skills",
       "title": "agent skill links",
-      "platforms": ["mac"],
+      "platforms": ["mac", "linux"],
       "owns": [
         "skills/**"
       ],
@@ -248,10 +249,10 @@
     {
       "id": "cc-safety-net",
       "title": "agent command guard is installed and blocks",
-      "platforms": ["mac"],
+      "platforms": ["mac", "linux"],
       "owns": [],
       "check": ["lib/check.sh", "guard"],
-      "activate": {"kind": "none", "safe": true, "hint": "rerun ./bootstrap.sh"}
+      "activate": {"kind": "none", "safe": true, "hint": "rerun ./bootstrap.sh on macOS or ./bootstrap-wsl.sh in WSL"}
     },
     {
       "id": "macos-defaults",
@@ -289,30 +290,107 @@
     {
       "id": "packs",
       "title": "registered packs",
-      "platforms": ["mac"],
+      "platforms": ["mac", "linux"],
       "owns": [
-        "lib/packs.sh"
+        "lib/packs.sh",
+        "wsl/lib/packs.sh"
       ],
       "check": ["lib/check.sh", "packs"],
-      "activate": {"kind": "none", "safe": true, "hint": "run ./bootstrap.sh"}
+      "activate": {"kind": "none", "safe": true, "hint": "run ./bootstrap.sh on macOS or ./bootstrap-wsl.sh in WSL"}
     },
     {
       "id": "vaults",
       "title": "registered Obsidian vaults",
-      "platforms": ["mac"],
+      "platforms": ["mac", "linux"],
       "owns": [
         "lib/vaults.sh"
       ],
       "check": ["lib/check.sh", "vaults"],
-      "activate": {"kind": "none", "safe": true, "hint": "run ./bootstrap.sh"}
+      "activate": {"kind": "none", "safe": true, "hint": "run the vault owner for this host (see docs/windows.md for Windows)"}
     },
     {
       "id": "agents-md-length",
       "title": "global agent memory file is under its cap",
-      "platforms": ["mac"],
+      "platforms": ["mac", "linux"],
       "owns": [],
       "check": ["lib/check.sh", "agents-md-length"],
       "activate": {"kind": "none", "safe": true, "hint": "prune agents/AGENTS.md with the memory skill"}
+    },
+    {
+      "id": "windows-host",
+      "title": "Windows host setup and WSL foundation",
+      "platforms": ["windows"],
+      "owns": [],
+      "check": ["pwsh", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", "bootstrap.ps1", "-Status"],
+      "activate": {"kind": "none", "safe": true, "hint": "review drift and reconcile with bootstrap.ps1 from the primary checkout"}
+    },
+    {
+      "id": "windows-wezterm",
+      "title": "native Windows WezTerm",
+      "platforms": ["windows"],
+      "owns": [
+        "harness/managed.json",
+        "theme/palette.json",
+        "wezterm/install.ps1",
+        "wezterm/lib/**",
+        "wezterm/notify.ps1",
+        "wezterm/tmux/**",
+        "wezterm/wezterm.lua",
+        "wezterm/wsl_bridge.py",
+        "windows/lib/host.ps1",
+        "wsl/tmux.conf"
+      ],
+      "check": ["pwsh", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", "wezterm/install.ps1", "-Check"],
+      "apply": ["pwsh", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", "wezterm/install.ps1"],
+      "activate": {"kind": "restart", "safe": false, "hint": "open a fresh WezTerm window; for a running WezTerm tmux server run tmux -L wezterm source-file ~/dotfiles/wezterm/tmux/tmux.conf in WSL"},
+      "risk": "ask"
+    },
+    {
+      "id": "wsl-base",
+      "title": "WSL shell, Git and terminal runtime",
+      "platforms": ["linux"],
+      "owns": [
+        "agents/**",
+        "bootstrap-wsl.sh",
+        "git/**",
+        "lib/common.sh",
+        "tools/dt.py",
+        "tools/dt_core.py",
+        "tools/dt_process.py",
+        "wezterm/tmux/**",
+        "wsl/*.py",
+        "wsl/*.sh",
+        "wsl/lib/**",
+        "wsl/omp/**",
+        "wsl/opencode/**",
+        "wsl/tmux.conf",
+        "wsl/zshrc",
+        "zsh/starship.toml"
+      ],
+      "check": ["bash", "lib/check.sh", "wsl-base"],
+      "apply": ["bash", "bootstrap-wsl.sh", "--no-packages", "--no-sync"],
+      "activate": {"kind": "reload", "safe": false, "hint": "open a fresh WSL shell; for Windows Terminal tmux run tmux source-file ~/.tmux.conf, for WezTerm tmux run tmux -L wezterm source-file ~/dotfiles/wezterm/tmux/tmux.conf"},
+      "risk": "ask"
+    },
+    {
+      "id": "wsl-harness",
+      "title": "WSL agent harness gates and defaults",
+      "platforms": ["linux"],
+      "owns": [
+        "harness/**",
+        "skills/hooks/**"
+      ],
+      "check": ["python3", "harness/apply.py", "--check", "--profile", "wsl", "claude.deny", "claude.gate", "codex.gate", "devin.gate", "opencode.gate", "opencode.permissions", "omp.gate", "omp.defaults", "claude.safety", "codex.safety", "devin.safety", "opencode.safety", "omp.safety"],
+      "apply": ["python3", "harness/apply.py", "--profile", "wsl", "claude.deny", "claude.gate", "codex.gate", "devin.gate", "opencode.gate", "opencode.permissions", "omp.gate", "omp.defaults", "claude.safety", "codex.safety", "devin.safety", "opencode.safety", "omp.safety"],
+      "activate": {"kind": "restart", "safe": false, "hint": "start a fresh agent session; trust new Codex hooks in /hooks"}
+    },
+    {
+      "id": "wsl-packages",
+      "title": "WSL package prerequisites and tools",
+      "platforms": ["linux"],
+      "owns": [],
+      "check": ["bash", "lib/check.sh", "wsl-packages"],
+      "activate": {"kind": "none", "safe": true, "hint": "run ./bootstrap-wsl.sh from the primary checkout to install missing packages"}
     }
   ]
 }

@@ -219,7 +219,7 @@ class HookTests(DtCase):
         self.assertRegex(block, r"stages: \[post-merge, post-rewrite\]")
         self.assertIn("tools/dt.py", block)
         self.assertIn("--hook", block)
-        self.assertRegex(block, r"language: system")
+        self.assertRegex(block, r"language: python")
         self.assertRegex(block, r"pass_filenames: false")
         self.assertRegex(block, r"always_run: true")
         self.assertRegex(block, r"verbose: true")  # pre-commit hides the output of a passing hook otherwise

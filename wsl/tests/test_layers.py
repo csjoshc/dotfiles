@@ -176,7 +176,7 @@ class LayersTests(unittest.TestCase):
         tools.mkdir()
         marker = self.base / "hook-calls"
         precommit = tools / "pre-commit"
-        precommit.write_text('#!/bin/bash\necho installed >> "$HOOK_MARKER"\nexit "${HOOK_FAIL:-0}"\n')
+        precommit.write_text('#!/bin/bash\nprintf "%s\\n" "$@" >> "$HOOK_MARKER"\nexit "${HOOK_FAIL:-0}"\n')
         precommit.chmod(0o755)
         gitleaks = tools / "gitleaks"
         gitleaks.write_text('#!/bin/bash\nexit 127\n')
@@ -187,7 +187,8 @@ class LayersTests(unittest.TestCase):
         gitleaks.write_text('#!/bin/bash\necho 8.30.1\n')
         gitleaks.chmod(0o755)
         self.assertEqual(self.run_layer("GITHOOKS=1; wsl_git_hooks").returncode, 0)
-        self.assertEqual(marker.read_text().splitlines(), ["installed"])
+        self.assertEqual(marker.read_text().splitlines(), ["install", "--hook-type", "pre-commit", "--hook-type",
+                                                           "post-merge", "--hook-type", "post-rewrite"])
         self.env["HOOK_FAIL"] = "9"
         self.assertNotEqual(self.run_layer("GITHOOKS=1; wsl_git_hooks").returncode, 0)
 

@@ -58,5 +58,7 @@ wsl_git_hooks() {
   }
   [[ -e $REPO/.git && -f $REPO/.pre-commit-config.yaml ]] || return 0
   if ((DRY)); then echo "[dry-run] pre-commit install in $REPO";
-  elif ! (cd "$REPO" && pre-commit install); then wsl_layer_failure "pre-commit install failed in $REPO"; return 1; fi
+  elif ! (cd "$REPO" && pre-commit install --hook-type pre-commit --hook-type post-merge --hook-type post-rewrite); then
+    wsl_layer_failure "pre-commit install failed in $REPO"; return 1
+  fi
 }
