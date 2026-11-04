@@ -21,7 +21,6 @@ everything = [
 # No test reads these. tests/repo still checks their line endings, since it runs on any change.
 untested = [
   ".cursorignore",
-  ".cursorrules",
   ".gitleaks.toml",
   "AGENTS.md",
   "GEMINI.md",
