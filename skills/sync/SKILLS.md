@@ -74,11 +74,13 @@ This manifest replaces the former Archify bundle; the upstream Archify source re
 An ordinary run uses the recorded pin, never upstream's latest branch.
 To update, explicitly choose a new upstream commit, change the manifest through a PR, run sync and verify the skill.
 The installer refuses dirty checkouts, conflicting directories, unexpected origins, and attached branches when a pin change would move them.
+It also refuses a package holding zero-width, bidi-control or tag characters, in sync and audit alike, and removes the skill link so no harness loads it until the pin is reviewed.
+The skills tree's own lint skips pinned packages, so this is their only hidden-Unicode scan.
 Resolve local work before retrying; do not reset or delete it to make sync pass.
 Removing a source requires removing its manifest entry, root skill link and corresponding per-skill harness links together.
 Retain its ignored checkout until any local work is saved, then run sync to audit the remaining skills.
 
-Tests: `python3 -I "$REPO/skills/sync/test_skill_sources.py"` uses real local Git repositories to exercise fresh installs, pin changes, read-only audits and protection of local work.
+Tests: `python3 -I "$REPO/skills/sync/test_skill_sources.py"` uses real local Git repositories to exercise fresh installs, pin changes, read-only audits, hidden-Unicode refusal and protection of local work.
 
 ### Step 1: Discovery & Audit
 

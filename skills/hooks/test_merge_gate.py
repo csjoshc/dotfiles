@@ -63,6 +63,107 @@ def test_allows(cmd: str) -> None:
     assert shell(cmd) == 0
 
 
+# Calling the real gh by path skips the git/gh-guard.sh wrapper, so the gate is the only guard.
+GH_SPELLINGS = [
+    "gh",
+    "/opt/homebrew/bin/gh",
+    "~/.local/bin/gh",
+    "$HOME/.local/bin/gh",
+    "./bin/gh",
+    "$(brew --prefix)/bin/gh",
+    '"gh"',
+    "'gh'",
+    '"/opt/homebrew/bin/gh"',
+    "'/opt/homebrew/bin/gh'",
+    '"$HOME/.local/bin/gh"',
+]
+GH_MERGING_ARGS = [
+    "pr merge 5 --squash",
+    "-R o/r pr merge 7",
+    "pr review 5 --approve",
+    "pr review 5 -a -b ok",
+    "api -X PUT repos/o/r/pulls/5/merge",
+    "api repos/o/r/merges -f base=main -f head=feat",
+    "api -X PATCH repos/o/r/git/refs/heads/main -f sha=abc",
+    "api -X PUT repos/o/r/contents/f.txt -f branch=main -f message=m",
+    "api graphql -f query='mutation { mergePullRequest(input: {}) { x } }'",
+    "api graphql -f query='mutation { enablePullRequestAutoMerge(input: {}) { x } }'",
+    "api graphql -f query='mutation { addPullRequestReview(input: {event: APPROVE}) { x } }'",
+]
+GH_READING_ARGS = [
+    "pr view 5 --json state",
+    "pr list --state merged",
+    "pr create --draft --base main --head feat/x",
+    "pr review 5 --comment -b 'looks off'",
+    "api repos/o/r/pulls/5/comments",
+    "api -X PATCH repos/o/r/git/refs/heads/feat -f sha=abc",
+    "api -X PUT repos/o/r/contents/f.txt -f branch=feat -f message=m",
+    "api graphql -f query='query { viewer { login } }'",
+]
+
+
+@pytest.mark.parametrize("args", GH_MERGING_ARGS)
+@pytest.mark.parametrize("gh", GH_SPELLINGS)
+def test_gh_in_any_spelling_is_blocked(gh: str, args: str) -> None:
+    assert shell(f"{gh} {args}") == 2
+    assert shell(f"{gh} {args}", tool="Bash") == 2
+
+
+@pytest.mark.parametrize("cmd", [
+    "cd /repo && /opt/homebrew/bin/gh pr merge 5",
+    "GH_CONFIG_DIR=~/.gh /opt/homebrew/bin/gh pr merge --auto --merge",
+    "GH_TOKEN=$(gh auth token) /opt/homebrew/bin/gh pr merge 5",
+    "sudo /opt/homebrew/bin/gh pr merge 5",
+    "env -i /opt/homebrew/bin/gh pr merge 5",
+    "command ~/.local/bin/gh pr merge 5",
+    "/opt/homebrew/bin/gh --repo o/r pr merge 5",
+    "/opt/homebrew/bin/gh pr view 5 && /opt/homebrew/bin/gh pr merge 5",
+    "/opt/homebrew/bin/gh pr view 5; /opt/homebrew/bin/gh pr merge 5",
+    "echo x | /opt/homebrew/bin/gh pr merge 5",
+    "(/opt/homebrew/bin/gh pr merge 5)",
+    'bash -c "/opt/homebrew/bin/gh pr merge 5"',
+    "sh -c '/opt/homebrew/bin/gh pr merge 5'",
+    "sh -c '\"$HOME/.local/bin/gh\" pr merge 5'",
+    "echo $(/opt/homebrew/bin/gh pr merge 5)",
+    "echo `/opt/homebrew/bin/gh pr merge 5`",
+    'echo "$(/opt/homebrew/bin/gh pr merge 5)"',
+    'echo "`/opt/homebrew/bin/gh pr merge 5`"',
+    "echo 5 | xargs /opt/homebrew/bin/gh pr merge",
+    "side-pane.sh stage 'x' && /opt/homebrew/bin/gh pr merge 5",
+    "/opt/homebrew/bin/gh api graphql -F query=@- <<'EOF'\n"
+    "mutation { mergePullRequest(input: {}) { x } }\nEOF",
+])
+def test_path_qualified_gh_is_blocked_in_any_command_shape(cmd: str) -> None:
+    assert shell(cmd) == 2
+    assert shell(cmd, tool="Bash") == 2
+
+
+@pytest.mark.parametrize("args", GH_READING_ARGS)
+@pytest.mark.parametrize("gh", GH_SPELLINGS)
+def test_gh_reads_pass_in_any_spelling(gh: str, args: str) -> None:
+    assert shell(f"{gh} {args}") == 0
+    assert shell(f"{gh} {args}", tool="Bash") == 0
+
+
+@pytest.mark.parametrize("cmd", [
+    "ghc pr merge 5",
+    "/usr/bin/ghc pr merge 5",
+    "/usr/bin/ghc api graphql -f query='mutation { mergePullRequest(input: {}) { x } }'",
+    "gh-foo pr merge 5",
+    "/usr/local/bin/gh-foo pr merge 5",
+    "/opt/homebrew/bin/gh.sh pr review 5 --approve",
+    "~/gh/tool pr merge 5",
+    "/opt/gh/bin/tool api -X PUT repos/o/r/pulls/5/merge",
+    "echo '/opt/homebrew/bin/gh pr merge 5'",
+    'echo "/opt/homebrew/bin/gh pr merge 5"',
+    "rg '/opt/homebrew/bin/gh pr merge' docs/",
+    "side-pane.sh stage '/opt/homebrew/bin/gh pr merge 5'",
+])
+def test_gh_lookalikes_and_quoted_text_pass(cmd: str) -> None:
+    assert shell(cmd) == 0
+    assert shell(cmd, tool="Bash") == 0
+
+
 def test_skills_repo_is_not_exempt() -> None:
     skills = str(Path.home() / ".skills")
     assert shell("cd ~/.skills && git push origin main") == 2
@@ -211,6 +312,32 @@ def test_linked_worktree_switches_freely(checkout: Path, cmd: str) -> None:
                                  "git add -fA .handoff/x.md", "git add -f sub/.agent-local/m.md"])
 def test_force_adding_planning_files_is_blocked(cmd: str) -> None:
     assert shell(cmd, tool="Bash") == 2
+
+
+# Hooks run gitleaks, ruff, mypy and the agent-trailer guard; agents fix findings, not skip them.
+@pytest.mark.parametrize("cmd", [
+    "git commit --no-verify -m x", "git commit -n -m x", "git commit -nm x", "git commit -anm x",
+    "git commit --no-veri -m x", "git commit --amend --no-edit -n",
+    "git push --no-verify origin feat/x", "git merge --no-verify feat", "git rebase --no-verify main",
+    "SKIP=ruff,mypy git commit -m x", "env SKIP=gitleaks git commit -m x",
+    "git -C /repo commit -n -m x", "bash -c 'git commit --no-verify -m x'",
+])
+def test_skipping_git_hooks_is_blocked(cmd: str) -> None:
+    proc = subprocess.run([sys.executable, str(GATE)], capture_output=True, text=True, check=False,
+                          input=json.dumps({"tool_name": "Bash", "tool_input": {"command": cmd}}),
+                          cwd="/", env=ENV)
+    assert proc.returncode == 2, cmd
+    assert "hook" in proc.stderr
+
+
+@pytest.mark.parametrize("cmd", [
+    "git commit -m 'skip with --no-verify'", "git commit -uno -m x", "git commit -m x -- -n",
+    "git push -n origin feat/x", "git merge -n feat", "git merge --no-verify-signatures feat",
+    "git log -n 5", "SKIP= git commit -m x", "rg -- --no-verify docs/",
+])
+def test_hook_lookalikes_pass(cmd: str) -> None:
+    # red-first: exempt; false-positive guards for the new check, so they pass before it too.
+    assert shell(cmd, tool="Bash") == 0, cmd
 
 
 @pytest.mark.parametrize("cmd", ["git add .agent-local/x.md", "git add -f src/app.py",

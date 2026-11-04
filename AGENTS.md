@@ -58,6 +58,7 @@ If requirements are ambiguous or conflict, state your assumption and ask before 
 - Write subagents must receive an absolute worktree path and must not `checkout` / `switch` in the parent tree. Read-only explore/review may share the parent tree.
 - **No exception for quick, one-off, or corrective tasks.** A single `git checkout`/`git switch`/`git reset --hard` in the shared primary checkout is exactly as disruptive whether the task is large or small. If a task needs a different branch checked out, even briefly, cut a worktree for it.
 - Prefer harness-native isolation when already present; otherwise `git worktree add`. Full playbook: skill companion `onboard/WORKTREES.md` (or repo docs that mirror it).
+- `.agent-local/` is per checkout: handoffs, tickets, plans and `memory.md` belong in the primary checkout, and a worktree's copy dies with it (`git tidy` keeps such a worktree and names the files). The notes vault resolves through the primary's link (`notes-store-check`). Details: `onboard/WORKTREES.md`, "Local state and build output".
 
 ## What lives here
 
@@ -121,7 +122,7 @@ Standing rules; the history behind each is in `docs/decisions.md`.
 - Packs (`lib/packs.sh`, `work_template/`) stay; base is generic and packs graft on.
 - No macOS CI job; the Mac gate is `tests/run.sh --strict` run locally.
 - tmux flake: `test_tmux_exit` fails about 1 run in 5 on tmux 3.4 (a dead pane's process is never reaped, so no exit status); rerun before debugging.
-- Notes store: `.agent-local/notes` links to `~/notes/dotfiles` (WSL: `/mnt/c/Users/<user>/notes/dotfiles`) in every checkout and worktree; recreate the link, never a second copy (`BOM.md`, "Per-project notes store").
+- Notes store: `.agent-local/notes` in the primary checkout links to `~/notes/dotfiles` (WSL: `/mnt/c/Users/<user>/notes/dotfiles`); worktrees reach it through `notes-store-check`; recreate the link, never a second copy (`BOM.md`, "Per-project notes store").
 
 ## When to read what
 

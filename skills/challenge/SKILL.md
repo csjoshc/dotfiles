@@ -68,9 +68,12 @@ When the open list is empty or deferred, write the drafts straight to disk:
 ### 4. Panel
 
 Run the lens panel in `references/lenses.md` against the drafts: parallel read-only subagents, one round.
-Skip it for 3 tasks or fewer in a known brownfield area.
+Skip launching it for 3 tasks or fewer in a known brownfield area.
+When the panel already ran, read the synthesis rules in `references/lenses.md` before you record an outcome.
 Apply what the lenses agree on, drop preferences, and bring only real trade-offs to the user as forced-choice questions.
-Record each finding as accepted, rejected with a reason, or escalated; a finding that leaves a known failure mode open is escalated with the risk named, never rejected by you.
+Record each finding as accepted, rejected with a reason, or escalated.
+A finding that leaves a known failure mode open is escalated with the risk named, never rejected or filed as Deferred by you.
+You do not overturn a Decided entry to settle a finding.
 The user's answer goes under Decided before the plan is approved, so the build does not reopen it.
 
 ### 5. Checkpoint and handoff
@@ -83,7 +86,9 @@ Before showing the user, answer these. A "no" is a blocker: fix the artifacts fi
 - Was every panel finding accepted, rejected with a reason, or escalated and answered by the user?
 - For over 10 tasks: run `references/coverage-auditor.md` once against the transcript.
 
-Then ask one question: approve the plan, and hand off how?
+An escalated finding the user has not answered stays open.
+Ask that question, with the risk named, and do not ask them to approve or hand off the plan in the same turn.
+When every finding is settled, ask one question: approve the plan, and hand off how?
 
 1. **Subagent (recommended):** launch `spec` in a subagent with a clean context, given the two plan files and the ledger path.
 2. **Fresh session:** print the file list to load.
@@ -96,9 +101,9 @@ After handoff, `/todo` drives the tickets, one subagent each, using `tdd` in a w
 
 `.agent-local/plan/ledger.md`, a working file, one line per item:
 
-- **Decided:** decision, why.
+- **Decided:** decision, why. Only the user decides these; record their answer, and do not overturn one.
 - **Open:** question, what closes it.
-- **Deferred:** item, risk, validation task.
+- **Deferred:** item, risk, validation task. A user override only, not a panel outcome.
 - **Non-goals:** item.
 - **Assumptions:** text, tier.
 - **Panel:** lens, finding, outcome.

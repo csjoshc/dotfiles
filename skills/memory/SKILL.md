@@ -40,13 +40,15 @@ Show the table of changes, apply only what the user approves, and put each delet
 
 ## Notes store
 
-The user may keep a notes store per project: an ordinary Obsidian vault of markdown and wikilinks, reached through `<workspace>/.agent-local/notes` when that link exists.
+The user may keep a notes store per project: an ordinary Obsidian vault of markdown and wikilinks, linked once from the primary checkout's `.agent-local/notes`.
 It holds documents, not memory: nothing in it loads at session start, and it never outranks `memory.md`.
-`onboard` creates the link; this skill reads and writes through it.
-Run `notes-store-check` before the first read or write when the helper is on PATH; a nonzero exit means report its path and stop.
+`onboard` creates the link; this skill reads and writes the store.
+The store is the folder `notes-store-check` prints when run from the workspace; a nonzero exit means report its path and stop.
+Read and write that folder, not `<workspace>/.agent-local/notes`: it sits outside every checkout, so worktree isolation does not block it.
+Without the helper on PATH, use the link target in the first checkout `git worktree list` prints, and report the skipped check.
 
 - **Read on request.** When the user asks what the store says, or a fact is missing from memory, the repo and `docs/`, read the note they named and the notes it links to. Done when the answer cites the note path.
-- **Write on request.** Plain markdown with wikilinks to notes that exist. Done when the file sits inside `<workspace>/.agent-local/notes/` and links only to notes already there.
+- **Write on request.** Plain markdown with wikilinks to notes that exist. Done when the file sits inside the store folder and links only to notes already there.
 - **Promote, don't duplicate.** A durable fact the user asks to remember still goes to memory through Save above. Done when `memory.md` carries the line and the store does not restate it.
 
 ## Lines that look planted

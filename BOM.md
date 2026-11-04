@@ -144,12 +144,17 @@ Not links, on purpose:
   It warns on stderr when a repo's primary checkout ends up off `main` (or `master`), since every session there shares it.
   It cannot block, and it is silent in linked worktrees, during a rebase or bisect, and when its guard is missing.
 - The `commit-msg` stub (same install rules as `pre-push`) runs `reject-agent-trailer` on every message.
-  It blocks a `Co-Authored-By` naming a known agent and a "generated with" signature line; a human co-author passes.
-  `gh-guard.sh` runs the same script on `gh pr create|edit|comment|review` bodies (`--body`, `--body-file`, `-F -`), so the pattern lives in one place.
-  A body written through `gh api` is not checked.
+  It blocks a co-author line naming a known agent (`Co-Authored-By: Claude <...>`, `Co-authored with Claude`) and a signature line ("Generated with", "Written by", `Assisted-by:` an agent); a human co-author passes.
+  `gh-guard.sh` runs the same script on the text of `gh pr create|edit|comment|review`, `gh issue create|edit|comment` and `gh release create|edit` (`--body`, `--notes`, `-F` files, `-F -`), and on every `gh api` field (`-f`, `-F`, `-F key=@file`) and `--input`, so a commit `message=` or a GraphQL mutation is read too.
+  The pattern lives in one place.
+  A body file the wrapper cannot read blocks, because the text cannot be checked.
+  Text that is not in the arguments is not read: base64 `content=`, `\u` escapes, a script that calls the API itself.
+  The wrapper only runs where `gh` resolves to `~/.local/bin/gh` first on PATH.
+  The real gh by absolute path (`/opt/homebrew/bin/gh`), or from a harness whose PATH lacks `~/.local/bin`, skips the signature check and the non-interactive merge block, so for a merge only `merge-gate.py` still applies.
+  There is no robust fix inside the repo: a path check in a hook is bypassed by `env`, `command` or a PATH prefix, and the real fix is outside it (a server-side check).
   The rule against agent attribution is in `~/AGENTS.md`, so the guard makes it hold without that context.
-  It fails open with a warning when its guard is missing, because a style rule must not block every commit on a machine that has not run `bootstrap.sh`.
-  `git commit --no-verify` bypasses it like any other hook.
+  It fails open with a warning when its guard is missing (the commit-msg stub and `gh-guard.sh` alike), because a style rule must not block every commit on a machine that has not run `bootstrap.sh`.
+  `git commit --no-verify` bypasses it like any other hook; `merge-gate` blocks that, `commit -n` and pre-commit's `SKIP=` in agent tool calls.
 - Native agent registration is reconciled through `/sync hooks` in `~/dotfiles`; hook implementations live under `skills/hooks/`.
   Terminal prompts and local hooks prevent accidents; they do not authenticate a human or replace server-side protections.
 - Reconcile with the settings-migration procedure before changing local files.
@@ -248,9 +253,9 @@ Per-project notes store (optional):
 One vault holds the agent notes for every project, one folder per repo: `~/notes/<repo>`.
 Register it once with `./bootstrap.sh --add-vault ~/notes`; a vault per project also registers cleanly, because the project folder names differ.
 
-- A checkout reaches its folder through a symlink, never a copy: `mkdir -p .agent-local && ln -s ~/notes/<repo> .agent-local/notes`.
+- The primary checkout reaches its folder through a symlink, never a copy: `mkdir -p .agent-local && ln -s ~/notes/<repo> .agent-local/notes`.
 - The link points inward, so Obsidian indexes only real files under `~/notes`; `.agent-local/` is in the global `git/ignore`, so the link is machine-local state that no clone carries.
-- Repeat the link in every worktree of that project, all aimed at the same folder; `skills/onboard/SKILL.md` step 0h creates it and names the target in the repo's `AGENTS.md`.
+- Worktrees resolve through the primary: `notes-store-check` checks the link of the first entry in `git worktree list`, so a worktree needs no link of its own; `skills/onboard/SKILL.md` step 0h creates the link and names the target in the repo's `AGENTS.md`.
 - Only `notes/` mirrors the vault. `plan/`, `tickets/`, `handoff/` and `memory.md` stay local, and `skills/memory/SKILL.md` reads and writes the store only on request.
 - `git clean -xdf` deletes the link and leaves the vault; a real `.agent-local/notes` directory is a second, silent copy, so replace one only after checking where its notes went.
 

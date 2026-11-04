@@ -2,12 +2,16 @@
 import argparse
 import json
 from pathlib import Path, PurePosixPath
+import re
 import subprocess
 import sys
 import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from directory_links import create_link, is_link
+from directory_links import create_link, is_link, remove_link
+
+# skill_audit.py lints owned skills with the same pattern; test_skill_sources keeps them equal.
+HIDDEN_UNICODE_RE = re.compile("[\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff\U000e0000-\U000e007f]")
 
 
 def git(repo, *args):
@@ -50,6 +54,16 @@ def checkout_pin(clone, entry):
         git(clone, "fetch", "--depth", "1", "origin", pin)
     git(clone, "cat-file", "-e", f"{pin}:{entry['path']}/SKILL.md")
     git(clone, "checkout", "--detach", pin)
+
+
+def hidden_unicode_file(package):
+    """First text file with zero-width, bidi or tag characters, which hide text from review."""
+    for path in sorted(package.rglob("*")):
+        if path.is_file() and not path.is_symlink():
+            data = path.read_bytes()
+            if b"\0" not in data and HIDDEN_UNICODE_RE.search(data.decode("utf-8", "ignore")):
+                return path.relative_to(package)
+    return None
 
 
 def sync_sources(master, audit=False):
@@ -105,6 +119,12 @@ def sync_sources(master, audit=False):
             checkout_pin(clone, entry)
         if not package.resolve().is_relative_to(clone.resolve()) or not (package / "SKILL.md").is_file():
             raise RuntimeError(f"{name}: package missing or escapes checkout")
+        # The skill tree's lint skips pinned skills, so this is their only scan; a link is live.
+        hidden = hidden_unicode_file(package)
+        if hidden:
+            if is_link(link) and not audit:
+                remove_link(link)
+            raise RuntimeError(f"{name}: hidden Unicode in {hidden}; review the pin before linking it")
         if not is_link(link):
             if audit:
                 raise RuntimeError(f"{name}: skill link missing")

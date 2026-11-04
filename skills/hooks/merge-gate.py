@@ -14,6 +14,9 @@ Blocks, for main/master/dev:
 The same typed into a process (Devin write_to_process; unreadable key mixes block).
 The same inside sh -c, eval, xargs or `side-pane.sh run` text (matched unblanked), inside
 double-quoted $(...) or backticks, and via a full git path.
+gh matches bare, quoted, or behind any path ending in /gh (/opt/homebrew/bin/gh, ~/.local/bin/gh,
+$HOME/bin/gh). A path-qualified gh skips the git/gh-guard.sh wrapper, so this gate is the only
+guard there. Other words (ghc, gh-foo, a gh/ directory) do not match.
 Allowed: a <<'EOF' body that a plain cat or tee copies out, unless a pipe, (...), {...},
 backtick, comment or line continuation could route it to a shell; other bodies are checked.
 Allowed: git pull --ff-only|--rebase, and --abort/--quit/--continue/--skip.
@@ -22,6 +25,7 @@ Out of scope: programs that call git or the API themselves, and git reset --hard
 Also blocks (own message, not the merge advice):
 - git switch/checkout that moves the primary checkout off main/master (a linked worktree is fine)
 - git add -f/--force of local planning dirs (.agent-local/, .plan/, .tickets/, .handoff/)
+- skipping hooks: --no-verify on any git call, commit -n, and a SKIP=<ids> prefix (pre-commit)
 A git probe that times out blocks (fail closed).
 """
 from __future__ import annotations
@@ -34,7 +38,11 @@ import subprocess
 import sys
 
 PROTECTED = {"main", "master", "dev"}
-GH = r"(?:^|[;&|(\'\"`]|\s)gh(?:\s+-{1,2}\S+(?:\s+[^-\s]\S*)?)*\s+"
+# A `/` before gh makes it path-qualified (/opt/homebrew/bin/gh, ~/.local/bin/gh, $HOME/bin/gh),
+# and a quote after it closes a quoted path; neither matches ghc, gh-foo or a gh/ directory.
+GH = r"(?:^|[;&|(\'\"`/]|\s)gh[\'\"]?(?:\s+-{1,2}\S+(?:\s+[^-\s]\S*)?)*\s+"
+# A quoted gh word (`'gh'`, `"$HOME/.local/bin/gh"`) is a command, so blanking must keep it.
+QUOTED_GH = re.compile(r"""(['"])(?:[^\s'"]*/)?gh\1""")
 # Matched against the command with quoted text blanked, so `echo 'gh pr merge'` passes.
 PATTERNS = [
     (re.compile(GH + r"pr\s+merge(?:\s|$)"), "gh pr merge"),
@@ -75,6 +83,11 @@ MCP_KNOWN = MCP_BLOCKED | MCP_BRANCH_WRITERS | {"pull_request_review_write"}
 LINE_END = re.compile(r"<(?:CR|LF)>")
 TYPED_KEY = re.compile(r"<[A-Za-z][A-Za-z0-9-]*>")
 GIT_CONFIG_ENV = re.compile(r"GIT_CONFIG_(?:KEY_\d+|PARAMETERS)=")
+PRE_COMMIT_SKIP = re.compile(r"SKIP=\S")  # pre-commit's per-hook opt-out; an empty SKIP= is a no-op
+# git accepts any unambiguous prefix; --no-ver is ambiguous with --no-verbose, so git refuses it.
+NO_VERIFY = re.compile(r"--no-veri(?:fy?)?")
+# commit short options that take the rest of their cluster as a value, so `-uno` holds no -n.
+COMMIT_VALUE_SHORTS = set("mFCctSu")
 GIT_TIMEOUT = 1  # seconds per git probe; the hook's own budget is 5s
 # History-moving commands that import other work into the current branch.
 LOCAL_MERGERS = {"merge", "cherry-pick", "rebase", "am", "revert"}
@@ -165,9 +178,11 @@ def git_commands(command: str, cwd: str):
         if at is None:
             continue
         rest, repo = words[at + 1:], cwd
-        for assignment in words[:at]:  # GIT_CONFIG_KEY_0=core.hooksPath git ...
+        for assignment in words[:at]:  # GIT_CONFIG_KEY_0=core.hooksPath git ..., SKIP=ruff git ...
             if GIT_CONFIG_ENV.match(assignment):
                 yield repo, "-c", [assignment], switched
+            elif PRE_COMMIT_SKIP.match(assignment):
+                yield repo, "SKIP", [assignment], switched
         while rest and rest[0].startswith("-"):  # git -C dir push ...
             if rest[0] == "-C" and len(rest) > 1:
                 repo = os.path.join(cwd, os.path.expanduser(rest[1]))
@@ -190,6 +205,24 @@ def overrides_hooks(command: str, cwd: str) -> bool:
         reading = {"--get", "--get-all", "--get-regexp", "--list", "-l"} & set(args)
         if sub == "config" and not reading and any(a.lower() == "core.hookspath" for a in args):
             return True
+    return False
+
+
+def skips_verify(command: str, cwd: str) -> bool:
+    """--no-verify on any git call, commit -n, or SKIP=<ids>: each runs git without its hooks."""
+    for _, sub, args, _ in git_commands(command, cwd):
+        if sub == "SKIP":
+            return True
+        for word in args:
+            if word == "--":  # pathspecs follow
+                break
+            if NO_VERIFY.fullmatch(word):
+                return True
+            if sub == "commit" and word.startswith("-") and not word.startswith("--"):
+                cluster = next((word[:i] for i, c in enumerate(word) if c in COMMIT_VALUE_SHORTS),
+                               word)
+                if "n" in cluster:
+                    return True
     return False
 
 
@@ -332,6 +365,14 @@ def _mcp_tool(name: str) -> str:
     return next((t for t in MCP_KNOWN if name == t or name.endswith("_" + t)), name)
 
 
+def _blank(quoted: re.Match[str]) -> str:
+    """'' for quoted text, except what still runs: a quoted gh word or a double-quoted $(...)."""
+    text = quoted.group(0)
+    if QUOTED_GH.fullmatch(text) or (text[0] == '"' and SUBSTITUTION.search(text)):
+        return text
+    return "''"
+
+
 def reason(payload: dict) -> str | None:
     tool = str(payload.get("tool_name", ""))
     args = payload.get("tool_input") or {}
@@ -356,9 +397,7 @@ def reason(payload: dict) -> str | None:
         return None
     # The GraphQL check reads the original: `gh api graphql -F query=@- <<'EOF'` sends its body.
     full, command = command, without_data_heredocs(command)
-    bare = command if SHELL_WRAPPER.search(command) else QUOTED.sub(
-        lambda m: m.group(0) if m.group(0)[0] == '"' and SUBSTITUTION.search(m.group(0)) else "''",
-        command)
+    bare = command if SHELL_WRAPPER.search(command) else QUOTED.sub(_blank, command)
     for pattern, label in PATTERNS:
         if pattern.search(bare):
             return label
@@ -375,6 +414,9 @@ def reason(payload: dict) -> str | None:
         return "git push to a protected branch"
     if overrides_hooks(command, cwd):
         return "overriding core.hooksPath"
+    if skips_verify(command, cwd):
+        return ("skipping git hooks (--no-verify, commit -n or SKIP=); fix what the hook "
+                "reports instead")
     if leaves_primary_main(command, cwd):
         return "moving the primary checkout off main (use `treehouse get` or .worktrees/<slug>)"
     if force_adds_planning(command, cwd):
@@ -384,7 +426,7 @@ def reason(payload: dict) -> str | None:
     return None
 
 
-OWN_ADVICE = ("moving the primary", "force-adding")
+OWN_ADVICE = ("moving the primary", "force-adding", "skipping git hooks")
 
 
 def main() -> int:
