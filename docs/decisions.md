@@ -72,5 +72,12 @@ The native setup splits state between the WezTerm GUI and its mux server, and th
 None of these can be fixed from config; WezTerm owns that layout logic.
 Under tmux one process owns panes, tabs, layout and agent status, and WezTerm draws a single pane per window.
 A same-day trial on Mac covered every `PARITY.md` row; the remaining differences are named under Gaps.
-The native setup stays as the opt-out (`~/.config/wezterm/native`) and as the Windows frontend; do not delete it while Windows uses it.
+The native setup stays as the opt-out (`~/.config/wezterm/native`) and as the Windows fallback; do not delete it.
+
+## WezTerm on Windows uses the same tmux backend (2026-11-03)
+
+Windows WezTerm attaches `wezterm/tmux/attach.sh` in the configured WSL distro by default, so one tmux server owns panes, tabs and agent status on both platforms.
+The native WSL bridge stays as the fallback, selected by `~/.config/wezterm/native` or `WEZTERM_FRONTEND=native` at config load and held for the life of the GUI process.
+`wsl/tmux.conf` is also Windows Terminal's config, so its root Alt bindings are now behind `BOOTSTRAP_TMUX_FRONTEND`: Windows Terminal keeps them, while the WezTerm tmux route sends its own user keys.
+Rejected: keeping the native mux as the Windows default, which keeps the GUI/mux size split and a second set of pane semantics on the same machine.
 

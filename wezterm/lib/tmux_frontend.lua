@@ -1,4 +1,4 @@
--- Mac default: WezTerm as a thin frontend over tmux. tmux owns panes, tabs, layout and agent
+-- Mac and Windows default: WezTerm as a thin frontend over tmux. tmux owns panes, tabs and agent
 -- status; WezTerm draws, opens links and turns the shortcuts.lua chords into keys tmux binds
 -- (wezterm/tmux/tmux.conf). One owner for layout is what removes the GUI/mux size desyncs.
 -- ~/.config/wezterm/native, or WEZTERM_FRONTEND=native, keeps the native mux setup instead.
@@ -16,7 +16,7 @@ local function choose()
 	if choice and choice ~= "" then
 		return choice == "tmux"
 	end
-	if not platform.is_mac then
+	if not (platform.is_mac or platform.is_windows) then
 		return false
 	end
 	local flag = io.open(wezterm.config_dir .. "/native", "r")
@@ -128,9 +128,22 @@ function M.apply(config)
 	config.enable_tab_bar = false
 	-- Closing a window detaches its tmux session; attach.sh reattaches it in the next window.
 	config.window_close_confirmation = "NeverPrompt"
-	config.default_prog = { dir .. "/attach.sh" }
-	config.set_environment_variables = config.set_environment_variables or {}
-	config.set_environment_variables.WEZTERM_TMUX_BIN = util.find_bin(platform.bin_candidates("tmux")) or "tmux"
+	if platform.is_windows then
+		local wsl = require("wsl")
+		local attach = wsl.linux_path(dir .. "/attach.sh")
+		-- Login zsh supplies Linux PATH and the same tool setup as the native WSL shell.
+		wsl.configure(config, { "/usr/bin/zsh", "-lc", "exec bash " .. wezterm.shell_join_args({ attach }) })
+		config.default_prog = platform.shell_prog()
+		local env = config.set_environment_variables
+		env.WSLENV = env.WSLENV .. ":BOOTSTRAP_TMUX_FRONTEND:WEZTERM_TMUX_CLI/p:WEZTERM_TMUX_DISTRO:WEZTERM_UNIX_SOCKET"
+		env.WEZTERM_TMUX_CLI = wezterm.executable_dir .. "/wezterm.exe"
+		env.WEZTERM_TMUX_DISTRO = wsl.distribution
+	else
+		config.default_prog = { dir .. "/attach.sh" }
+		config.set_environment_variables = config.set_environment_variables or {}
+		config.set_environment_variables.WEZTERM_TMUX_BIN = util.find_bin(platform.bin_candidates("tmux")) or "tmux"
+	end
+	config.set_environment_variables.BOOTSTRAP_TMUX_FRONTEND = "wezterm"
 	-- Agents raise banners through OSC 777 (notify.sh); WezTerm shows them when not in front.
 	config.notification_handling = "SuppressFromFocusedWindow"
 	-- Explicit backgrounds stay opaque, so an inactive pane's dark background reads as solid
@@ -140,7 +153,23 @@ function M.apply(config)
 	config.keys[#config.keys + 1] = { key = "PageUp", mods = "SHIFT", action = user(34) }
 	config.keys[#config.keys + 1] = { key = "PageDown", mods = "SHIFT", action = user(35) }
 	for _, k in ipairs(M.NATIVE_DEFAULTS) do
-		config.keys[#config.keys + 1] = { mods = k[1], key = k[2], action = user(k[3]) }
+		-- Windows already uses Ctrl+Alt+Shift+arrows for focus.
+		if not (platform.is_windows and k[1] == "SHIFT|ALT|CTRL" and k[3] >= 22 and k[3] <= 25) then
+			config.keys[#config.keys + 1] = { mods = k[1], key = k[2], action = user(k[3]) }
+		end
+	end
+	local function bind(mods, key, action)
+		config.keys[#config.keys + 1] = { mods = mods, key = key, action = action }
+	end
+	bind("CTRL|SHIFT", "phys:Space", user(32))
+	for _, key in ipairs({ "x", "X" }) do bind("CTRL|SHIFT", key, user(31)) end
+	if platform.is_windows then
+		-- The native defaults also spell shifted aliases as CTRL+uppercase.
+		bind("CTRL", "X", user(31))
+		for _, key in ipairs({ "w", "W" }) do bind("CTRL|SHIFT", key, user(38)) end
+		bind("SUPER", "t", user(2))
+		bind("SUPER", "w", user(38))
+		for i = 1, 9 do bind("SUPER", tostring(i), user(2 + i)) end
 	end
 
 	-- Open at the working size and maximize once per window, as session.lua does for the native

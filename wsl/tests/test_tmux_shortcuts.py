@@ -63,7 +63,8 @@ class TmuxShortcutTests(unittest.TestCase):
                              'lease_holder=a[a.index("--lease-holder")+1])) if "--json" in a else lease)\n')
         treehouse.chmod(0o755)
         self.env = dict(os.environ, HOME=str(self.home), PATH=str(bindir) + ':/usr/bin:/bin',
-                        TERM='xterm-256color', TMUX='', LEASE_ROOT=str(self.root))
+                        TERM='xterm-256color', TMUX='', WT_SESSION='test-windows-terminal',
+                        LEASE_ROOT=str(self.root))
         # exec: dash as default-shell keeps `sh -c` in front, so clone sees a shell, not sleep.
         self.tmux('-f', str(ROOT / 'wsl/tmux.conf'), 'new-session', '-d', '-s', 'keys',
                   '-x', '160', '-y', '60', '-c', str(self.repo), 'exec sleep 120')
@@ -326,7 +327,7 @@ class TmuxShortcutTests(unittest.TestCase):
                       if item['id']=='Bootstrap.TmuxMacros')
         self.assertEqual(action['command']['action'],'sendInput')
         payload = action['command']['input'].encode()
-        self.tmux('bind-key','-n','M-G','set-option','-p','-t',self.pane,
+        self.tmux('bind-key','G','set-option','-p','-t',self.pane,
                   '@palette-dispatch','current focused client')
         os.write(self.master,payload)
         self.until(lambda: b'Bootstrap macros' in self.output)
@@ -370,7 +371,7 @@ class TmuxShortcutTests(unittest.TestCase):
         self.until(lambda: self.tmux('show-buffer', check=False).stdout == text)
 
     def test_macro_menu_uses_the_current_binding_instead_of_copying_its_command(self):
-        self.tmux('bind-key', '-n', 'M-G', 'set-option', '-p', '-t', self.pane,
+        self.tmux('bind-key', 'G', 'set-option', '-p', '-t', self.pane,
                   '@menu-dispatch', 'current binding')
         os.write(self.master, b'\x02P')
         self.until(lambda: b'Bootstrap macros' in self.output)
@@ -866,6 +867,9 @@ class TmuxShortcutTests(unittest.TestCase):
             self.assertEqual(json.loads(log.read_text()),
                              ['--remote', 'wsl+' + self.env['WSL_DISTRO_NAME'], *expected])
             self.assertEqual(self.tmux('show-buffer').stdout.strip(), 'keep clipboard')
+            # tmux 3.6 defers a restore redraw for an idle client; ask for the refresh
+            # the server has already computed instead of waiting out its timer.
+            self.tmux('refresh-client')
             self.output = b''
             self.until(lambda token=token: token.encode() in self.output)
             log.unlink()

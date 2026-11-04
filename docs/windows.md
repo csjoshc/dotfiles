@@ -1,6 +1,6 @@
 # Windows and WSL setup
 
-**Summary:** Windows Terminal and native WezTerm run login zsh in Ubuntu WSL2. Linux owns development tools, shell configuration, Git, tmux, private packs and agent configuration; Windows owns desktop applications. Local contract, bridge, workstation status and live compiler/tmux checks pass; this does not establish every fresh-machine download or authenticated service.
+Windows Terminal and WezTerm run login zsh in Ubuntu WSL2. WezTerm uses the shared tmux frontend by default. Linux owns development tools, shell configuration, Git, tmux, private packs and agent configuration; Windows owns desktop applications. Local contract, bridge, workstation status and live compiler/tmux checks pass; this does not establish every fresh-machine download or authenticated service.
 
 ## Entry points
 
@@ -14,7 +14,10 @@ Remove dry-run to apply setup. The host requires PowerShell 7.3+, App Installer/
 
 The host executes Linux setup before installing desktop applications. Compatible existing tools are preserved; incompatible versions fail before provisioning. Required versions/providers live in [the Linux manifest](../wsl/packages.tsv), [apt list](../wsl/packages.apt) and [host manifest](../windows/packages.json).
 
-The host dry-run does not execute Linux setup; run the Linux preview for its detailed plan. `-Status` / `--status` return nonzero for missing tools/configuration. `-NoPackages` / `--no-packages` configure already installed tools; `-NoSync` / `--no-sync` skip external agent sync. `-SkipApps` skips the desktop layer on an ordinary host run.
+The host dry-run does not execute Linux setup. Run the Linux preview for its detailed plan. Live setup runs from the primary checkout. Linked worktrees support read-only previews and tests. `-Status` / `--status` return nonzero for missing tools/configuration. `-NoPackages` / `--no-packages` configure already installed tools and initialize the existing Linux Node provider before installing the command guard. `-NoSync` / `--no-sync` skip external agent sync. `-SkipApps` skips the desktop layer on an ordinary host run.
+
+After a pull, use `pwsh -File tools/dt.ps1` to review host and WezTerm drift and `dt` in WSL to review the Linux layers.
+See [operations](operations.md#after-a-pull-dt) for applying and acknowledging changes.
 
 ## Terminal and development workflow
 
@@ -27,9 +30,14 @@ The WSL home links may cross onto the Windows filesystem, and Git is shared betw
 
 Windows Terminal's managed appearance and positional Alt bindings come from [windows/terminal.json](../windows/terminal.json); its command palette includes the generated shortcut help. Native WezTerm uses [its existing frontend modules](../wezterm/lib/shortcuts.lua) and opens the explicit WSL domain even from a PowerShell maintenance pane. Both preserve plain Ctrl+C/V for shell and CLI behavior. Alt+T opens a tab; Alt+D and Alt+Shift+D split right and below. Frontend rendering, process lifetime and supported actions have separate acceptance evidence; installed settings alone do not prove input dispatch.
 
+WezTerm launches `wezterm/tmux/attach.sh` inside the configured WSL domain.
+Closing the GUI detaches the session. Reopening attaches the most recent detached session with work in it.
+Use the `native` marker in `%USERPROFILE%\.config\wezterm`, or set `WEZTERM_FRONTEND=native` for a shell launch, to use the native fallback. Restart WezTerm after switching.
+The Windows installer links the primary checkout, so the backend becomes available when the source reaches local `main`.
+
 Windows Terminal's font installs per-user (HKCU Fonts registry and files under `%LOCALAPPDATA%\Microsoft\Windows\Fonts`), without machine-wide elevation.
 
-Use `tmux new-session -A -s main` for persistent sessions. Closing Terminal disconnects; WSL shutdown/reboot ends the processes. Standard tmux navigation remains available, with cwd-aware splits; `tmux select-layout tiled` arranges panes, and zoxide's `z`/`zi` handle directory discovery. Terminal-level shortcut parity with Mac iTerm2 is applied; the deferred Mac-only behaviors are listed under [Windows-only differences](#windows-only-differences).
+In Windows Terminal, use `tmux new-session -A -s main` for persistent sessions. Closing Terminal disconnects; WSL shutdown/reboot ends the processes. Standard tmux navigation remains available, with cwd-aware splits; `tmux select-layout tiled` arranges panes, and zoxide's `z`/`zi` handle directory discovery. Terminal-level shortcut parity with Mac iTerm2 is applied; the deferred Mac-only behaviors are listed under [Windows-only differences](#windows-only-differences).
 
 `bootstrap-clone <program> [arguments...]` leases another worktree through treehouse and starts exact argv in a new tmux pane. A missing/invalid lease, the current checkout, or another repository fails without launching the agent. Return leases with treehouse when finished. `bootstrap-notify waiting|done|clear` sets the calling tmux pane's badge and safely does nothing outside tmux.
 
@@ -48,7 +56,7 @@ Use `bash ./bootstrap-wsl.sh --add-pack ~/private-pack --order 35` in Linux, or 
 
 `--secrets` creates/appends names in Linux `~/.config/secrets/work.env`, retaining values and enforcing 700/600 modes. Values are never printed. Source secrets only in the process/launcher that needs them, following the pack template. Native apps do not inherit Linux secrets automatically.
 
-Git configuration stays a physical local file with a shared include. Configure native Windows and Linux identities/credentials separately; no identity/signing key is guessed. Git LFS and ShellCheck are in the Linux package base. `--git-hooks` / `-GitHooks` opt into pre-commit installation with working gitleaks; installation failures fail setup.
+Git configuration stays a physical local file with a shared include. Configure native Windows and Linux identities/credentials separately; no identity/signing key is guessed. Git LFS and ShellCheck are in the Linux package base. `--git-hooks` / `-GitHooks` opt into pre-commit installation with working gitleaks. The WSL installer also enables the read-only `dt` report after merges and rebases. Installation failures fail setup.
 
 `bootstrap-wsl.sh` links the shared Git guards (branch, ref, main-checkout and agent-attribution) and the Git hook template into Linux `~/.config/git/` on every setup, independently of `--git-hooks`.
 It also links `git tidy` as `~/.local/bin/git-tidy`, as on macOS.
@@ -107,7 +115,9 @@ These checks do not verify native Windows onboarding or real Obsidian indexing, 
 
 Obsidian plugin selection: `windows/lib/host.ps1` declares Windows-skipped and Windows-removed plugins; the shared vault engine in `lib/vaults.sh` receives those lists through `BOOTSTRAP_SKIP_PLUGINS` and `BOOTSTRAP_REMOVE_PLUGINS`. Skipped ids remain per-vault; removed ids are pruned from the enabled list by the engine. The engine's default skips only `obsidian-excalidraw-plugin`, so Mac behavior is unchanged. Because the Importer plugin is removed from Windows vaults, its `minAppVersion: 1.13.0` does not raise the compatibility floor; Obsidian 1.12.7+ suffices unless another shared plugin demands more.
 
-Deferred Mac iTerm2 behaviors: new-tab-in-same-directory needs an OSC 7 hook in the WSL zsh config (Mac uses "Custom Directory: Recycle"; not yet done on Windows), agent pane RPC bindings such as `bootstrap_jump_agent` have no Windows Terminal equivalent, and distro names containing spaces cannot be quoted in `wsl.exe` commandlines; use `--distribution-id` if ever needed.
+WSL zsh publishes the current directory with OSC 7 for Windows Terminal's duplicate actions.
+Agent jump and other pane macros run through the shared tmux bindings.
+Distro names with spaces require `--distribution-id` for `wsl.exe` command lines.
 
 ## Verification
 

@@ -446,6 +446,23 @@ class SessionTests(unittest.TestCase):
         self.wait(lambda: self.tmux("display-message", "-p", "-c", client, "#{window_index}").strip() == "3",
                   "Cmd+9 did not select the last tab")
 
+    def test_prefix_aliases_and_quick_select_key_reach_their_helpers(self):
+        # A key binding does not expand formats in send-keys arguments, so a literal
+        # "#{client_name}" or "#{prefix}" there silently matches no client and no key.
+        with tempfile.TemporaryDirectory() as tmp:
+            for name in ("select-pane.py", "quick-select.py"):
+                Path(tmp, name).write_text(f"import pathlib, sys\npathlib.Path({tmp!r}, {name!r} + '.ran').touch()\n")
+            self.tmux("-f", str(TMUX_DIR / "tmux.conf"), "new-session", "-d", "-s", "a", "-c", "/tmp")
+            self.tmux("set-environment", "-g", "BOOTSTRAP_WSL", tmp)
+            self.window(5)
+            self.wait(lambda: any(s[1] == "1" for s in self.sessions()), "no attach")
+            client = self.tmux("list-clients", "-F", "#{client_name}").split()[0]
+            prefix = self.tmux("show-options", "-gv", "prefix").strip()
+            self.tmux("send-keys", "-K", "-c", client, prefix, "j")
+            self.wait(lambda: Path(tmp, "select-pane.py.ran").exists(), "prefix j did not reach select pane")
+            self.tmux("send-keys", "-K", "-c", client, "User32")
+            self.wait(lambda: Path(tmp, "quick-select.py.ran").exists(), "Ctrl+Shift+Space did not reach quick select")
+
     def test_clicking_a_tab_selects_it(self):
         self.tmux("-f", str(TMUX_DIR / "tmux.conf"), "new-session", "-d", "-s", "m", "-c", "/tmp")
         for _ in range(2):

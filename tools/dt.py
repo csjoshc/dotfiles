@@ -15,7 +15,7 @@ Test seams, read only by the adapters:
   DT_NOW            clock for ledger stamps, ISO UTC like 2026-11-03T10:20:30Z (default: the real time)
 
 The header line `dirty: N` counts uncommitted paths in the repo (the old --status DIRTY line).
-The git hooks (post-merge, post-rewrite) run: python3 -B <repo>/tools/dt.py --hook "$@" || echo "dt: hook failed, run dt"
+The pre-commit post-merge and post-rewrite hook runs this script with --hook, printing a notice if it cannot start.
 `dt lint` fails when a tracked file is owned by no component and not in the manifest `unowned` globs,
 when a glob matches nothing, or when a check or apply script lies outside its component's owns,
 or when a file such a script sources (by a text scan) is owned by no component and not in unowned.
@@ -31,7 +31,6 @@ import json
 import os
 import re
 import shutil
-import signal
 import stat
 import subprocess
 import sys
@@ -41,6 +40,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 import dt_core
+from dt_process import run
 
 CHECK_TIMEOUT = 30.0
 HOOK_NAMES = ("post-merge", "post-rewrite")
@@ -52,42 +52,6 @@ def repo_root() -> str:
     if env:
         return os.path.realpath(env)
     return os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
-
-
-def _kill_group(proc: subprocess.Popen[bytes]) -> None:
-    try:
-        os.killpg(proc.pid, signal.SIGKILL)
-    except OSError:  # gone (ESRCH), or only an unreaped zombie left (EPERM on macOS)
-        pass
-
-
-def run(argv: list[str], cwd: str, timeout: float | None) -> dict[str, Any]:
-    """Run argv in its own process group; a timeout or an interrupt kills the whole group.
-
-    Output goes to a temp file, not a pipe: a daemon the command leaves behind keeps a pipe open and
-    would hold dt until it exits. start_new_session also detaches the group from the terminal, so
-    Ctrl-C reaches dt only; the BaseException handler is what stops the child then.
-    """
-    with tempfile.TemporaryFile() as sink:
-        try:
-            proc = subprocess.Popen(argv, cwd=cwd, stdin=subprocess.DEVNULL, stdout=sink,
-                                    stderr=subprocess.STDOUT, start_new_session=True)
-        except OSError as exc:
-            return {"ok": False, "timed_out": False, "output": f"could not run {argv[0]}: {exc}"}
-        try:
-            proc.wait(timeout=timeout)
-            timed_out = False
-        except subprocess.TimeoutExpired:
-            _kill_group(proc)
-            proc.wait()
-            timed_out = True
-        except BaseException:
-            _kill_group(proc)
-            proc.wait()
-            raise
-        sink.seek(0)
-        return {"ok": proc.returncode == 0 and not timed_out, "timed_out": timed_out,
-                "output": sink.read().decode(errors="replace")}
 
 
 def is_primary_checkout(path: str) -> bool:
@@ -190,6 +154,8 @@ def observe_entry(entry: dict[str, Any], repo: str, fast: bool, list_files: Any,
     obs: dict[str, Any] = {}
     if here not in entry["platforms"]:
         obs["skip"] = f"platform {here} is not in {entry['platforms']}"
+        if here == "windows" and entry["id"] == "cc-safety-net":
+            obs["skip"] = "native agent command guard and merge gate are unsupported; use WSL for both"
         return obs
     if entry["installed"] and not run(entry["installed"], repo, timeout)["ok"]:
         obs["skip"] = "not installed on this machine"
@@ -296,8 +262,8 @@ def run_apply(up: Up, entry: dict[str, Any]) -> str | None:
     if entry["apply"]:
         result = run(entry["apply"], up.repo, entry["apply_timeout"])
         if result["timed_out"]:
-            up.fail(cid, f"apply timed out after {entry['apply_timeout']}s, process group killed; "
-                         "the machine may be half-applied, ledger unchanged. Fix it, then run dt up again")
+            up.fail(cid, f"apply timed out after {entry['apply_timeout']}s; the machine may be half-applied, "
+                         f"ledger unchanged. Fix it, then run dt up again\n{result['output'].rstrip()}")
             return None
         if not result["ok"]:
             up.fail(cid, f"apply failed, ledger unchanged\n{result['output'].rstrip()}")
@@ -369,14 +335,11 @@ def up_component(up: Up, entry: dict[str, Any], comp: dict[str, Any]) -> None:
 def check_repo_guard(up: Up, adopt: bool) -> bool:
     """False (after saying why) when this checkout may not write the ledger."""
     known = up.ledger["repo"]
-    if known == up.repo:
-        return True
-    primary = is_primary_checkout(up.repo)
-    if known is None and primary:
-        return True  # no ledger yet: the first up from the primary checkout claims it
-    if not primary:
+    if not is_primary_checkout(up.repo):
         print(f"dt up: {up.repo} is a linked worktree; apply from the primary checkout", file=sys.stderr)
         return False
+    if known is None or known == up.repo:
+        return True
     if not adopt:
         print(f"dt up: ledger is for repo {known}, running from {up.repo}; "
               "--adopt-repo if the checkout moved", file=sys.stderr)

@@ -30,17 +30,24 @@ Per-project agent notes: one vault at `~/notes`, one folder per repo (`~/notes/<
 
 ## After a pull (dt)
 
-Run `dt` after `git pull`; `dt --json` is the form for agents.
+Run `dt` after `git pull` in macOS or WSL.
+In native Windows PowerShell, run `pwsh -File tools/dt.ps1` from the primary checkout.
+Pass `--json` for machine-readable output.
 It lists each component as `ok`, `changed`, `unknown`, `drift`, `pending-activation` or `skip`, with the reason and how the change becomes live.
 `dt up [<id>...]` applies what changed and records it in `~/.local/state/dotfiles/applied.json` only after the component's own check passes.
 Restarting a live service is never automatic: `up` leaves it `pending-activation` with a hint, and `dt up --activate <id>` records that you did it.
-A component with `risk: ask` (brew) needs `--yes <id>`; there is no blanket yes.
+A component with `risk: ask` needs explicit `--yes <id>`.
 `dt lint` fails when a tracked file belongs to no component, which is how a new directory cannot go unnoticed.
 The manifest is `components.json`; one component is one set of owned paths plus the check, apply and activation for them.
 `vscode` and `obsidian` are notify-only: a change shows up as `pending-activation` with the migration hint, and `dt` writes nothing there.
-The ledger is per machine and never committed; a missing ledger shows every component as `unknown`.
+Windows and WSL each use a ledger under their own home.
+A missing ledger shows the components as `unknown`.
+The native Windows planner checks host and WSL setup and can apply WezTerm configuration.
+Use WSL `dt` for Linux runtime and agent configuration.
+Run apply operations from the primary checkout.
 A moved or recloned checkout needs `dt up --adopt-repo` once.
-`./bootstrap.sh --git-hooks` installs a `post-merge` and `post-rewrite` hook that prints one line after a pull or rebase; it never applies anything.
+`./bootstrap.sh --git-hooks` and `./bootstrap-wsl.sh --git-hooks` opt into a read-only `post-merge` and `post-rewrite` report.
+Run Git in the environment that installed the shared checkout's pre-commit hook.
 `bootstrap.sh --status` stays until `dt` has run on this Mac for about a week, then it is removed.
 
 ## Terminals
@@ -131,13 +138,10 @@ Install the frontend alone: clone this repo, then `pwsh -ExecutionPolicy Bypass 
 It installs WezTerm nightly and Git through winget, makes `%USERPROFILE%\.config\wezterm` a directory junction to `wezterm/` (no developer mode needed; a real directory there is moved aside), and creates an empty `local.lua`.
 `install.ps1 -AgentHooks` writes the Windows Claude Code hooks from `harness/managed.json`, and `-Check` reports whether they are in place.
 
-There is no mux server on Windows, so `idle_windows.lua` closes idle windows instead (`PARITY.md` has the rule).
-The wait is 30 minutes (`IDLE_SECONDS` in that file) because a PowerShell or cmd pane counts as bare with no child process, so a long in-process command such as `Start-Sleep` looks idle.
-Agent status reaches WezTerm through per-pane files on Windows; why is in `wezterm/docs/api-gotchas.md#windows`.
-Clone and fan-out relaunch the program with `pwsh -NoExit -Command`; the worktree lease needs `treehouse` on PATH or in the winget, scoop or cargo bin folders, else they open a plain shell and say why.
-
-`install.ps1` and `notify.ps1` were written on a Mac and have not run on Windows yet (2026-10-26).
-The Lua side is covered by `windows_test.lua`; the two scripts need one Windows run before they are trusted.
+WezTerm uses the shared tmux frontend on Windows, with the tmux server in WSL.
+The native fallback uses `idle_windows.lua` and the native WSL bridge status files.
+In fallback mode the 30-minute idle window rule counts PowerShell and cmd panes with no child as idle.
+See `PARITY.md` for the behavior of each backend and `docs/windows-verification.md` for the Windows gates.
 
 ## What is tracked vs. local
 

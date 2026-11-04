@@ -40,7 +40,8 @@ review. The Macros suite also requires real tmux, Treehouse and zoxide in WSL.
 No admin rights or settings writes.
 
 Each single frontend/suite invocation opens one disposable window for that frontend. WezTerm uses
-a private GUI process and socket; Terminal uses its configured Bootstrap profile. Leave the keyboard and mouse alone
+a private GUI process and socket in native fallback mode. Terminal uses its configured Bootstrap profile.
+Leave the keyboard and mouse alone
 until it finishes. Focus loss aborts; do not run from
 a locked desktop, scheduled background job, elevated Terminal or inside WSL. Run it
 from the checkout under test. An agent may execute it only when the operator

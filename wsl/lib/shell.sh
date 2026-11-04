@@ -40,6 +40,7 @@ wsl_base_links() {
     "$REPO/git/template" "$HOME/.config/git/template"
     # The global AGENTS.md tells agents to run `git tidy` after a merge, on every machine.
     "$REPO/git/tidy.sh" "$HOME/.local/bin/git-tidy"
+    "$REPO/tools/dt.py" "$HOME/.local/bin/dt"
     "$REPO/wsl/tmux.conf" "$HOME/.tmux.conf"
     "$REPO/wsl/notify.sh" "$HOME/.local/bin/bootstrap-notify"
     "$REPO/wsl/clone.sh" "$HOME/.local/bin/bootstrap-clone"

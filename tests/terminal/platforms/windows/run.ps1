@@ -235,7 +235,10 @@ $clipboardOwned = $false
 $clipboardSequence = 0
 $savedSocket=$env:WEZTERM_UNIX_SOCKET
 $savedStatus=$env:WEZTERM_AGENT_STATUS_DIR
+$savedFrontend=$env:WEZTERM_FRONTEND
 try {
+    # These desktop scenarios inspect native pane and tab IDs from wezterm cli.
+    if ($Frontend -eq 'WezTerm') { $env:WEZTERM_FRONTEND='native' }
     Get-Command wsl.exe, python -ErrorAction Stop | Out-Null
     $terminal = Join-Path $env:LOCALAPPDATA 'Microsoft/WindowsApps/wt.exe'
     if ($Frontend -eq 'Terminal' -and -not (Test-Path -LiteralPath $terminal)) {
@@ -309,6 +312,7 @@ try {
     }
     $env:WEZTERM_UNIX_SOCKET=$savedSocket
     $env:WEZTERM_AGENT_STATUS_DIR=$savedStatus
+    $env:WEZTERM_FRONTEND=$savedFrontend
     $report.completed_at=[DateTime]::UtcNow.ToString('o')
     Save-UatReport
 }
