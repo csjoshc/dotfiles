@@ -5,6 +5,7 @@
 - Why
 - Onboarding checklist (what to write into the repo)
 - Operator playbook (any coding harness)
+- Local state and build output
 - Subagent rules
 - Harness hooks (optional; prefer native when present)
 - Anti-patterns
@@ -42,6 +43,7 @@ During `/onboard`, ensure:
 - Write subagents must receive an absolute worktree path and must not `checkout` / `switch` in the parent tree. Read-only explore/review may share the parent tree.
 - **No exception for quick, one-off, or corrective tasks.** A single `git checkout`/`git switch`/`git reset --hard` in the shared primary checkout is exactly as disruptive whether the task is large or small. If a task needs a different branch checked out, even briefly, cut a worktree for it.
 - Prefer harness-native isolation when already present; otherwise `git worktree add`. Full playbook: skill companion `onboard/WORKTREES.md` (or repo docs that mirror it).
+- `.agent-local/` is per checkout: handoffs, tickets, plans and `memory.md` belong in the primary checkout, and a worktree's copy dies with it (`git tidy` keeps such a worktree and names the files). The notes vault resolves through the primary's link (`notes-store-check`). Details: `onboard/WORKTREES.md`, "Local state and build output".
 ```
 
 Verify ignore before any later `git worktree add`:
@@ -108,6 +110,41 @@ git worktree prune                       # if directory was deleted out-of-band
 
 ---
 
+## Local state and build output
+
+A worktree checks out tracked files only; everything ignored is per checkout, and each worktree tool treats it differently.
+`tests/worktree_state_test.py` pins the tool behavior below against real git, treehouse, uv, node and pytest; rerun it after upgrading one of them.
+
+| State | Examples | Home |
+|---|---|---|
+| Outlives the branch | `memory.md`, `tickets/`, `plan/`, `handoff/` | the primary checkout's `.agent-local/` |
+| Notes | the vault | one `.agent-local/notes` link in the primary; `notes-store-check` prints the vault from any worktree |
+| Session scratch | `logs/`, `reviews/`, PR-body drafts | the worktree; it goes when the worktree goes |
+| Build output | `.venv`, `node_modules` | the worktree, built there |
+
+### Agent state
+
+- Run `/spec`, `/todo`, `ticket-review` and memory saves from the primary checkout.
+  A worktree session that writes a handoff or ticket moves it to the primary before cleanup; `git tidy` keeps the worktree until then and names the files.
+- `git worktree remove` (without `--force`) and `git clean -xdf` delete ignored files, so nothing under a worktree's `.agent-local/` survives them.
+  Both remove the notes link and leave the vault.
+- Do not list `.agent-local/` entries in `.worktreeinclude`.
+  treehouse seeds a symlink as a text file holding its target; Claude Code skips the symlink and copies `memory.md` into a copy that drifts from the primary's.
+- `treehouse return` removes only the files it seeded: other ignored files stay in the slot for the next lease, and `treehouse prune` does not count them as dirty.
+- Never run `rm -rf .agent-local/notes/` with the trailing slash: on macOS it deletes the vault folder itself and leaves the link dangling (observed 2026-11-03).
+
+### Build output
+
+- Each worktree builds its own: `uv run` creates `.venv` in the worktree it runs in, from uv's shared cache.
+- Node resolves `node_modules` up through parent folders.
+  A worktree under the repo (`.worktrees/`, `.claude/worktrees/`) with no install of its own silently uses the primary's packages, so its tests run against main's lockfile.
+  Install in the worktree, or use an out-of-repo worktree (treehouse), where a missing install fails with `MODULE_NOT_FOUND`.
+- An activated venv from the primary wins over the worktree for bare `python`, and an editable install there imports the primary's source; use `uv run` from the worktree.
+- pytest started in the primary collects no tests inside nested worktrees, because its default `norecursedirs` skips dot-directories.
+  Other tools that glob from the primary may not; check before adding one.
+
+---
+
 ## Subagent rules
 
 | Kind of subagent | Isolation |
@@ -157,6 +194,6 @@ Never invent a second worktree manager when the platform already owns one.
 When a branch is merged or abandoned:
 
 1. Ensure no agent session still has that worktree as cwd.
-2. `git worktree remove .worktrees/<slug>`.
-3. Delete the remote branch if policy says so (`gh` / `git push --delete`).
-)
+2. Move durable `.agent-local/` files (handoff, tickets, plan, `memory.md`) to the primary checkout; `git tidy` will not remove a worktree that still holds them.
+3. `git worktree remove .worktrees/<slug>`, or `treehouse return` for a lease.
+4. Delete the remote branch if policy says so (`gh` / `git push --delete`).
