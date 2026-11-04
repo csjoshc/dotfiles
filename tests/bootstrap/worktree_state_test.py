@@ -18,7 +18,7 @@ from pathlib import Path
 
 import pytest
 
-REPO = Path(__file__).resolve().parents[1]
+REPO = Path(__file__).resolve().parents[2]
 GIT = "git"
 TREEHOUSE = shutil.which("treehouse")
 UV = shutil.which("uv")
