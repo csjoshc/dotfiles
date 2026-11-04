@@ -25,6 +25,18 @@ $target = Join-Path $HOME '.config\wezterm'
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
 $problems = 0
 
+# A feature worktree can disappear; it must never become the owner of live links or hooks.
+if (-not $DryRun -and -not $Check) {
+    $repoRoot = Split-Path -Parent $here
+    $hostModule = Join-Path $repoRoot 'windows/lib/host.ps1'
+    if (Test-Path -LiteralPath $hostModule) {
+        . $hostModule
+        Assert-BootstrapPrimaryCheckout -RepoRoot $repoRoot
+    } elseif (Test-Path -LiteralPath (Join-Path $repoRoot '.git') -PathType Leaf) {
+        throw 'Cannot verify the primary checkout without windows/lib/host.ps1; live configuration is unchanged.'
+    }
+}
+
 function Say($line) { Write-Output $line }
 function Run($what, [scriptblock] $block) {
     if ($DryRun) { Say "[dry-run] $what" } else { Say $what; & $block }

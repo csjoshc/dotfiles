@@ -11,9 +11,14 @@ export PATH="$HOME/.local/bin:$PATH"
 wsl_configure() {
   local args=(--profile wsl --stamp "$STAMP")
   (( ! DRY )) || args+=(--dry-run)
+  wsl_runtime_path || return
   wsl_configure_base || return
   wsl_default_shell || return
   packs_install_all || return
+  if ! wsl_linux_command cc-safety-net && ! wsl_linux_command npm; then
+    echo 'cc-safety-net: Linux npm is required; initialize the existing Linux Node provider' >&2
+    return 1
+  fi
   guard_install || INCOMPLETE=1
   python3 "$REPO/harness/apply.py" "${args[@]}" \
     claude.gate codex.gate devin.gate opencode.gate omp.gate omp.defaults \

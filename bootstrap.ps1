@@ -44,6 +44,7 @@ try {
         throw 'Status, RemovePack, vault actions and Secrets run alone (with Distro and optional DryRun).'
     }
     . (Join-Path $PSScriptRoot 'windows/lib/host.ps1')
+    if (-not $DryRun -and -not $Status) { Assert-BootstrapPrimaryCheckout -RepoRoot $PSScriptRoot }
     $appsModule = Join-Path $PSScriptRoot 'windows/lib/apps.ps1'
     if (Test-Path -LiteralPath $appsModule) {
         . $appsModule

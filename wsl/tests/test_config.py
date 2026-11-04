@@ -86,6 +86,41 @@ class ConfigTests(unittest.TestCase):
         self.assertIn("PreToolUse", claude["hooks"])
         self.assertNotIn("Stop", claude["hooks"])
 
+    def test_no_packages_initializes_linux_nvm_before_installing_the_guard(self):
+        tools = self.base / "bin"
+        (tools / "cc-safety-net").unlink()
+        # A non-login WSL PATH may contain Windows npm and no Linux Node provider.
+        for name in ("bash", "sh", "python3", "git", "uname", "date", "dirname", "basename", "id",
+                     "realpath", "readlink", "mkdir", "ln", "cp", "cat", "grep", "sed",
+                     "stat", "chmod", "sort", "find", "cmp", "cut", "tr", "head", "tail", "mktemp", "rm", "awk"):
+            destination = tools / name
+            if not destination.exists():
+                destination.symlink_to(shutil.which(name, path="/usr/bin:/bin"))
+        fallback = tools / "npm"
+        fallback.write_text('#!/bin/sh\necho windows > "$HOME/npm-provider"\nexit 91\n')
+        fallback.chmod(0o755)
+        runtime = self.home / ".nvm/runtime/bin"
+        runtime.mkdir(parents=True)
+        (runtime / "node").write_text("#!/bin/sh\nexit 0\n")
+        (runtime / "node").chmod(0o755)
+        # Match npm's bin/package layout, which the harness validates before registering hooks.
+        package = self.base / "npm/lib/node_modules/cc-safety-net"
+        (runtime / "npm").write_text(
+            '#!/bin/sh\necho linux > "$HOME/npm-provider"\n'
+            'mkdir -p "$HOME/.local/lib/node_modules" "$HOME/.local/bin"\n'
+            f'cp -R "{package}" "$HOME/.local/lib/node_modules/"\n'
+            'ln -s ../lib/node_modules/cc-safety-net/dist/bin/cc-safety-net.js '
+            '"$HOME/.local/bin/cc-safety-net"\n')
+        (runtime / "npm").chmod(0o755)
+        nvm = self.home / ".nvm/nvm.sh"
+        nvm.write_text('nvm() { if [[ $1 == use ]]; then '
+                       'export PATH="$NVM_DIR/runtime/bin:$PATH"; fi; }\n')
+        self.env.update(PATH=str(tools), NVM_DIR=str(nvm.parent))
+        result = self.run_setup("--no-packages", "--no-sync")
+        self.assertEqual((self.home / "npm-provider").read_text().strip(), "linux")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertTrue((self.home / ".local/bin/cc-safety-net").is_symlink())
+
     def test_status_reports_a_guard_that_does_not_block(self):
         # The agent hooks fail open when cc-safety-net cannot run, so only status can notice.
         guard = self.home / ".local/bin/cc-safety-net"
@@ -95,6 +130,22 @@ class ConfigTests(unittest.TestCase):
         self.assertIn("DRIFT    cc-safety-net ", self.run_setup("--status").stdout)
         guard.write_text("#!/bin/sh\necho '{\"permissionDecision\":\"deny\"}'\n")
         self.assertNotIn("DRIFT    cc-safety-net ", self.run_setup("--status").stdout)
+
+    @unittest.skipUnless(str(ROOT).startswith('/mnt/'), 'requires a Windows-mounted checkout')
+    def test_no_packages_refuses_windows_npm_without_executing_it(self):
+        (self.base / 'bin/cc-safety-net').unlink()
+        scratch = ROOT / '.agent-local'
+        scratch.mkdir(exist_ok=True)
+        with tempfile.TemporaryDirectory(prefix='npm boundary ', dir=scratch) as directory:
+            npm = Path(directory) / 'npm'
+            npm.write_text('#!/bin/sh\ntouch "$HOME/windows-npm-ran"\nexit 0\n')
+            npm.chmod(0o755)
+            self.env.update(PATH=f"{directory}:{self.env['PATH']}",
+                            NVM_DIR=str(self.home / 'absent-nvm'))
+            result = self.run_setup('--no-packages', '--no-sync')
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn('Linux npm is required', result.stderr)
+        self.assertFalse((self.home / 'windows-npm-ran').exists())
 
     def test_fresh_home_installs_a_template_that_blocks_agent_trailers(self):
         result = self.run_setup("--no-packages", "--no-sync")

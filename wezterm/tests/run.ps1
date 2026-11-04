@@ -16,13 +16,15 @@ if (!$WezTerm -or !(Test-Path -LiteralPath $WezTerm)) { throw 'Native nightly We
 $temporary = Join-Path ([IO.Path]::GetTempPath()) ('wezterm-runtime-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $temporary | Out-Null
 $saved = @{}
-foreach ($name in @('WEZ_PROD', 'WEZTERM_TEST_PWSH', 'WEZTERM_TEST_BIN', 'WEZTERM_AGENT_STATUS_DIR')) {
+foreach ($name in @('WEZ_PROD', 'WEZTERM_TEST_PWSH', 'WEZTERM_TEST_BIN', 'WEZTERM_AGENT_STATUS_DIR', 'WEZTERM_FRONTEND')) {
     $saved[$name] = [Environment]::GetEnvironmentVariable($name, 'Process')
 }
 function LuaString([string] $value) { return '"' + $value.Replace('\', '/').Replace('"', '\"') + '"' }
 $failures = 0
 $distro = if ($env:WEZTERM_WSL_DISTRO) { $env:WEZTERM_WSL_DISTRO } else { 'Ubuntu-24.04' }
 try {
+    # Native suites simulate macOS too; do not let its tmux default change their test subject.
+    $env:WEZTERM_FRONTEND = 'native'
     $env:WEZ_PROD = "$root/wezterm.lua"
     $env:WEZTERM_TEST_PWSH = (Get-Command pwsh.exe -ErrorAction Stop).Source
     $env:WEZTERM_TEST_BIN = $WezTerm
@@ -44,7 +46,7 @@ try {
         [IO.File]::WriteAllText($wrapper, $source, [Text.UTF8Encoding]::new($false))
         $output = @(& $WezTerm --config-file $wrapper show-keys 2>&1)
         $exitCode = $LASTEXITCODE
-        $summary = if (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report -Raw } else { '' }
+        [string]$summary = if (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report -Raw } else { '' }
         $expectedSummary = '(?m)^' + $suite.ToUpperInvariant() + ' TEST: [1-9]\d* passed, 0 failed\r?$'
         $configError = ($output -join "`n") -match '\bERROR\b|Error converting|configuration error'
         if ($exitCode -ne 0 -or $configError -or $summary -notmatch $expectedSummary -or $summary -match '(?m)^\s*FAIL|TEST NOTE:.*skipped') {

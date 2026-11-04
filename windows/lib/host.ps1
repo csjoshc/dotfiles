@@ -1,4 +1,17 @@
 # External commands receive argument arrays, never interpolated shell source.
+function Assert-BootstrapPrimaryCheckout {
+    param([string]$RepoRoot)
+    if (-not (Test-Path -LiteralPath (Join-Path $RepoRoot '.git') -PathType Leaf)) { return }
+    if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
+        throw 'Git is required to verify the primary checkout before updating live configuration.'
+    }
+    $directories = @(& git -C $RepoRoot rev-parse --path-format=absolute --git-dir --git-common-dir 2>$null)
+    if ($LASTEXITCODE -ne 0 -or $directories.Count -ne 2 -or
+        -not [string]::Equals($directories[0], $directories[1], [StringComparison]::OrdinalIgnoreCase)) {
+        throw 'Run setup from the primary checkout; a linked worktree must not own live configuration.'
+    }
+}
+
 # Each entry is one guard the Windows Git hooks exec by name from $HOME/.config/git.
 function Get-BootstrapWindowsGitGuardPaths {
     param([string]$RepoRoot)
