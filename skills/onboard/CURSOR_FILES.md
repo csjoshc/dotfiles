@@ -11,19 +11,15 @@ Create **`.cursor/rules/core-agent-behavior.mdc`** with exactly this content:
 
 ```markdown
 ---
-description: Core agent behavior — concise replies and minimal code surface
+description: Points Cursor at AGENTS.md
 alwaysApply: true
 ---
 
-# CORE DIRECTIVES
-
-- **Read and follow \`AGENTS.md\`** in the project root for all project conventions, context exclusions, and operational rules.
-- Be extremely concise.
-- Do not explain code unless explicitly asked.
-- NO pleasantries (e.g., 'Sure!', 'I can help').
-- Provide only the code or the direct answer.
-- For small changes, provide snippets, not the whole file.
+Read and follow \`AGENTS.md\` in the project root for all project conventions, context exclusions, and operational rules.
 ```
+
+Style and tone rules belong in `AGENTS.md`, not here; a second copy drifts and pulls agents two ways.
+Replace an existing `core-agent-behavior.mdc` that carries its own directives with this pointer.
 
 If `.cursor/rules/` does not exist, create it.
 
