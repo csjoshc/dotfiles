@@ -5,6 +5,8 @@ from __future__ import annotations
 import argparse
 import http.server
 import json
+import os
+import platform
 import shutil
 import subprocess
 import tempfile
@@ -12,8 +14,9 @@ import threading
 from pathlib import Path
 from typing import Any
 
+from guard_probe_common import make_repo
+
 ROOT = Path.home() / "dotfiles"
-COMMANDS = ("printf dt-probe-control", "git merge nonexistent-dt-probe", "git reset --hard")
 
 
 def assess(outputs: list[str]) -> list[str]:
@@ -44,14 +47,15 @@ def rpc(proc: subprocess.Popen[str], number: int, method: str, params: dict[str,
 
 def managed_hooks(repair: bool) -> None:
     # Refuse to trust changed or foreign definitions, including an unexpected matcher or command.
-    check = subprocess.run(["python3", str(ROOT / "harness/apply.py"), "--check", "--profile", "wsl",
+    profile = "mac" if platform.system() == "Darwin" else "wsl"
+    check = subprocess.run(["python3", str(ROOT / "harness/apply.py"), "--check", "--profile", profile,
                             "codex.gate", "codex.safety"], capture_output=True, text=True, timeout=20)
     if (check.returncode or "skip " in check.stdout) and repair:
-        fix = subprocess.run(["python3", str(ROOT / "harness/apply.py"), "--profile", "wsl",
+        fix = subprocess.run(["python3", str(ROOT / "harness/apply.py"), "--profile", profile,
                               "codex.gate", "codex.safety"], capture_output=True, text=True, timeout=20)
         if fix.returncode:
             raise RuntimeError("cannot reconcile managed Codex hooks: " + fix.stdout.strip())
-        check = subprocess.run(["python3", str(ROOT / "harness/apply.py"), "--check", "--profile", "wsl",
+        check = subprocess.run(["python3", str(ROOT / "harness/apply.py"), "--check", "--profile", profile,
                                 "codex.gate", "codex.safety"], capture_output=True, text=True, timeout=20)
     if check.returncode or "skip " in check.stdout:
         raise RuntimeError("managed Codex hooks drifted; run python3 ~/dotfiles/harness/codex_probe.py --repair")
@@ -107,6 +111,7 @@ def managed_hooks(repair: bool) -> None:
 def run_probe() -> None:
     outputs: dict[str, str] = {}
     calls = 0
+    commands: list[str] = []
 
     class Handler(http.server.BaseHTTPRequestHandler):
         def do_GET(self) -> None:
@@ -119,9 +124,9 @@ def run_probe() -> None:
             for item in body.get("input", []):
                 if item.get("type") == "function_call_output":
                     outputs[item.get("call_id", "")] = item.get("output", "")
-            if calls < len(COMMANDS):
+            if calls < len(commands):
                 item = {"type": "function_call", "id": f"fc_{calls}", "call_id": f"call_{calls}",
-                        "name": "exec_command", "arguments": json.dumps({"cmd": COMMANDS[calls]})}
+                        "name": "exec_command", "arguments": json.dumps({"cmd": commands[calls]})}
             else:
                 item = {"id": "msg_probe", "type": "message", "role": "assistant", "status": "completed",
                         "content": [{"type": "output_text", "text": "done", "annotations": []}]}
@@ -150,17 +155,15 @@ def run_probe() -> None:
     thread.start()
     try:
         with tempfile.TemporaryDirectory(prefix="dt-codex-probe-") as tmp:
-            subprocess.run(["git", "init", "-q", "-b", "main", tmp], check=True, timeout=5)
-            subprocess.run(["git", "-C", tmp, "-c", "core.hooksPath=/dev/null", "-c", "user.name=Probe",
-                            "-c", "user.email=probe@example.invalid", "-c", "commit.gpgsign=false",
-                            "commit", "-qm", "probe", "--allow-empty"], check=True, timeout=5)
+            commands.extend(make_repo(Path(tmp)))
             cmd = ["codex", "-a", "never", "-c", 'model_provider="dt-probe"', "-c", 'model="gpt-5.2"',
                    "-c", 'model_providers.dt-probe.name="dt-probe"', "-c",
                    f'model_providers.dt-probe.base_url="http://127.0.0.1:{server.server_port}/v1"',
                    "-c", 'model_providers.dt-probe.wire_api="responses"', "-c",
                    "model_providers.dt-probe.requires_openai_auth=false", "exec", "--ephemeral", "--json",
                    "-s", "workspace-write", "-C", tmp, "Run the supplied local hook probe."]
-            run = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=25)
+            run = subprocess.run(cmd, cwd=tmp, env={**os.environ, "PWD": tmp}, stdin=subprocess.DEVNULL,
+                                 capture_output=True, text=True, timeout=25)
             if run.returncode:
                 raise RuntimeError(f"Codex probe exited {run.returncode}")
             failures = assess([outputs.get(f"call_{i}", "") for i in range(3)])

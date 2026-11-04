@@ -44,9 +44,15 @@ Windows and WSL each use a ledger under their own home.
 A missing ledger shows the components as `unknown`.
 The native Windows planner checks host and WSL setup and can apply WezTerm configuration.
 Use WSL `dt` for Linux runtime and agent configuration.
-The `codex-hooks` check starts an offline Codex session with the active profile and checks an allowed shell command and separate merge-gate and cc-safety-net denials in a disposable Git repository.
-If it reports drift, an agent can run `python3 ~/dotfiles/harness/codex_probe.py --repair` to reconcile and trust only the verified repository-managed hooks, then repeat the live probe.
-The check covers the Codex CLI shell tool, not other harnesses or Codex Desktop tool paths.
+The Codex, Claude, OMP and OpenCode guard checks use their installed CLIs with a local scripted model provider and a disposable Git repository.
+Each checks an allowed shell command and separate merge-gate and cc-safety-net denials.
+On drift, an agent runs `python3 ~/dotfiles/harness/<harness>_probe.py --repair` for the named harness; it uses `harness/apply.py`, then repeats the probe.
+Codex repair trusts only the verified repository-managed hook definitions.
+Claude and OMP also check pack-declared profiles.
+OMP runs with copied profile settings and the installed extension links in a temporary profile, so it does not modify the live `agent.db` or copy credentials.
+These checks cover CLI shell tools, not Desktop, nested code-mode calls, MCP tools or Devin.
+Native Windows guard integrations remain unsupported; use the WSL agents and run `dt` there.
+Components can set `check_timeout` for slower checks; `DT_CHECK_TIMEOUT` overrides it.
 Run apply operations from the primary checkout.
 A moved or recloned checkout needs `dt up --adopt-repo` once.
 `./bootstrap.sh --git-hooks` and `./bootstrap-wsl.sh --git-hooks` opt into a read-only `post-merge` and `post-rewrite` report.

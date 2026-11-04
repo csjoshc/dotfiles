@@ -16,6 +16,21 @@ from dtcase import CORE, DT, ROOT, DtCase, component, sh
 
 
 class StatusTests(DtCase):
+    def test_component_check_timeout_is_enforced_and_environment_can_override(self):
+        check = [sys.executable, "-c", "import time; time.sleep(0.3)"]
+        self.set_manifest(component("slow", owns=[], check=check, check_timeout=0.1))
+        self.assertEqual(self.states()["slow"], "drift")
+        self.assertEqual(self.states(DT_CHECK_TIMEOUT="2")["slow"], "ok")
+
+    def test_same_check_with_distinct_timeouts_is_not_shared(self):
+        check = [sys.executable, "-c", "import time; time.sleep(0.3)"]
+        self.set_manifest(component("short", owns=[], check=check, check_timeout=0.1),
+                          component("long", owns=[], check=check, check_timeout=2))
+        self.assertEqual(self.states(), {"short": "drift", "long": "ok"})
+
+    def test_nonpositive_component_check_timeout_is_rejected(self):
+        self.assert_manifest_rejected("check_timeout", component("slow", owns=[], check=["true"], check_timeout=0))
+
     # AC-1
     def test_no_ledger_every_hashable_component_unknown(self):
         self.set_manifest(component("a"), component("b"), component("c", owns=[], check=["true"]))

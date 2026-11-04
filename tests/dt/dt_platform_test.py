@@ -8,6 +8,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
@@ -33,6 +34,16 @@ class CheckoutBoundary(unittest.TestCase):
                                     env=env, capture_output=True, text=True, timeout=15)
             self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
             self.assertIn("linked worktree", result.stderr)
+
+
+class GuardPlatformReport(unittest.TestCase):
+    def test_native_windows_guard_checks_explain_the_wsl_boundary(self):
+        for name in ("codex-hooks", "claude-hooks", "omp-hooks", "opencode-hooks"):
+            with self.subTest(name=name), mock.patch.object(dt.sys, "platform", "win32"):
+                entry = {"id": name, "platforms": ["mac", "linux"]}
+                report = dt.observe_entry(entry, ".", False, lambda: [])
+                self.assertIn("unsupported", report["skip"])
+                self.assertIn("WSL", report["skip"])
 
 
 class ProcessBoundary(unittest.TestCase):

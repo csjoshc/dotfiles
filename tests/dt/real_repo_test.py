@@ -58,6 +58,9 @@ class RealRepoTests(unittest.TestCase):
                                  f"exec python3 '{ROOT}/harness/tests/fake_omp.py' \"$@\"")
         # The skills sync talks to the network; its own suite covers it. A stub that passes stands in.
         (cls.repo / "skills/sync/sync.py").write_text("import sys\nsys.exit(0)\n")
+        # Live guard routing has its own installed-agent tests; this fixture uses fake CLIs.
+        for name in ("codex", "claude", "omp", "opencode"):
+            (cls.repo / "harness" / f"{name}_probe.py").write_text("import sys\nsys.exit(0)\n")
         cls.git("-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "commit", "-qam", "stub sync")
         cls.homes = cls.base / "homes"
         cls.homes.mkdir()
