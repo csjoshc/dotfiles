@@ -78,6 +78,7 @@ general-purpose`) after a BUILD subagent flips a ticket to
 | **Before/after source snapshot paths** | Complete ticket/wave starting and ending content, including uncommitted work |
 | **Wave ownership and starting HEAD** | Declared files per ticket for attribution; commit SHA for history only |
 | **Build subagent's final report** | The claim under review (verbatim, not paraphrased) |
+| **After-wave suite log (parallel waves)** | The parent's run of the wave's covering suites; the evidence per step 2 |
 | **Artifact directory** | Where the subagent claims to have written evidence files |
 | **Optional: recent terminal logs / docker logs** | If the ticket touched runtime infra |
 
@@ -156,7 +157,10 @@ For each AC in the ticket's `## Acceptance Criteria` and
    - **NO-EVIDENCE** — command can't run because the artifact
      doesn't exist OR the env is wrong → **EVIDENCE-INSUFFICIENT**
 
-A builder's log is the evidence for an AC's command when it records that command, its `state=` matches `longrun.sh state` run in the source worktree (not a snapshot), and its `.exit` is 0; read it per [LONG_RUNNING_CHECKS.md](LONG_RUNNING_CHECKS.md).
+A log is the evidence for an AC's command when it records that command, its `state=` matches `longrun.sh state` run in the source worktree (not a snapshot), and its `.exit` is 0; read it per [LONG_RUNNING_CHECKS.md](LONG_RUNNING_CHECKS.md).
+After a solo wave that is the builder's log.
+After a parallel wave it is the parent's one after-wave run of the wave's covering suites ([auto-driver.md](../todo/references/auto-driver.md), Build waves step 5): each builder's `state=` included the other builders' unfinished edits, so no builder log matches.
+For a non-gate ticket whose Verify runs the full suite, its covering suites' log stands in for that command ([execution-templates.md](../todo/references/execution-templates.md), build-ticket step 4).
 Re-run only when that log is missing or stale, or the AC needs a fresh run against real inputs.
 
 For test ACs, verify the test was actually executed (not just
