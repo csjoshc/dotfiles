@@ -184,8 +184,10 @@ def render_tab(info, rows, active, label_of=label):
     if len(title) > room:
         title = title[:max(0, room - 1)] + "\u2026"
     underline = ("#[underscore]", "#[nounderscore]") if active else ("", "")
-    return (f"#[bg={BAR},fg={bg}]{CAP_L}#[bg={bg},fg={fg}] {underline[0]}{index}{underline[1]}"
-            f"{esc(': ' + flag + title + count)} #[bg={BAR},fg={bg}]{CAP_R}#[default]")
+    # The pills ride in status-left, so tmux sees one StatusLeft click target. A window range makes
+    # the stock MouseDown1Status binding select the tab.
+    return (f"#[range=window|{index}]#[bg={BAR},fg={bg}]{CAP_L}#[bg={bg},fg={fg}] {underline[0]}{index}{underline[1]}"
+            f"{esc(': ' + flag + title + count)} #[bg={BAR},fg={bg}]{CAP_R}#[default]#[norange]")
 
 
 def right(socket, session):
