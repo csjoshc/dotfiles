@@ -409,6 +409,14 @@ class DenyTests(HarnessCase):
         self.assertEqual(permissions["deny"], ["Bash(rm:*)", "Read(~/.config/secrets/**)"])
         self.assertEqual(permissions["allow"], ["Bash(ls)"])
 
+    def test_check_reports_a_removed_secret_read_deny(self):
+        path = self.settings({})
+        self.apply("claude.deny")
+        self.settings({**json.loads(path.read_text()), "permissions": {"deny": []}})
+        result = self.apply("--check", "claude.deny")
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("MISSING  claude.deny", result.stdout)
+
     def test_opencode_rules_append_after_user_rules_and_drop_the_legacy_store(self):
         config = self.home / ".config/opencode/opencode.json"
         config.parent.mkdir(parents=True)

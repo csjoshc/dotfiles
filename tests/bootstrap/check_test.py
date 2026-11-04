@@ -1,0 +1,164 @@
+"""lib/check.sh owns status-class detection: each check is silent on a healthy home and names its class
+once one thing breaks. The checkout's check.sh runs against a throwaway HOME and stub commands.
+"""
+
+import os
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+REPO = Path(__file__).resolve().parents[2]
+CHECK = REPO / "lib/check.sh"
+SYSTEM_PATH = "/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+# Each BASE_LINKS pair, source made absolute, then the gh-gate rulebook guard_status compares.
+LINKED_HOME = ('DRY=0 STAMP=test; . lib/common.sh; . lib/links.sh; guard_rules_sync >/dev/null\n'
+               'for ((i=0; i<${#BASE_LINKS[@]}; i+=2)); do\n'
+               '  printf "%s\\0%s\\0" "$(abs_src "${BASE_LINKS[i]}")" "${BASE_LINKS[i+1]}"\n'
+               'done')
+
+pytestmark = pytest.mark.skipif(sys.platform != "darwin", reason="the cases model a Mac: defaults, Homebrew")
+
+
+def stub(path: Path, body: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(f"#!/bin/sh\n{body}\n")
+    path.chmod(0o755)
+
+
+class World:
+    """A home linked the way bootstrap.sh links it, with a working omp and guard; a stub dir first on PATH."""
+
+    def __init__(self, root: Path) -> None:
+        self.root, self.home, self.bin, self.check = root, root / "home", root / "bin", CHECK
+        self.bin.mkdir()
+        self.home.mkdir()
+        # base-links starts about 50 python3; Homebrew's 3.15 took 0.8 s each at load 16, this one 0.5 s.
+        (self.bin / "python3").symlink_to(sys.executable)
+        # link_target_matches reads absolute links as healthy; link_to starts 2-3 python3 per link.
+        pairs = subprocess.run(["bash", "-c", LINKED_HOME], cwd=REPO, capture_output=True, text=True, check=True,
+                               env={"REPO": str(REPO), "HOME": str(self.home), "PATH": SYSTEM_PATH}).stdout
+        fields = pairs.split("\0")[:-1]
+        for src, dst in zip(fields[::2], fields[1::2], strict=True):
+            Path(dst).parent.mkdir(parents=True, exist_ok=True)
+            Path(dst).symlink_to(src)
+        stub(self.home / ".local/bin/omp", "echo omp/0.0.0")
+        stub(self.home / ".local/bin/cc-safety-net", "echo '{\"permissionDecision\":\"deny\"}'")
+
+    def run(self, name: str, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
+        # Nothing inherited: WezTerm's WEZTERM_CONFIG_FILE and the session HOME stay out. Without
+        # /opt/homebrew/bin, brew-shadow would report every Brewfile command it finds in /usr/bin.
+        base = {"HOME": str(self.home), "USER": os.environ.get("USER", "t"), "PATH": f"{self.bin}:{SYSTEM_PATH}"}
+        return subprocess.run(["bash", str(self.check), name], env={**base, **(env or {})}, capture_output=True,
+                              text=True, timeout=300)
+
+
+@pytest.fixture
+def world(tmp_path: Path) -> World:
+    return World(tmp_path)
+
+
+def test_base_links_is_silent_on_a_linked_home(world: World) -> None:
+    result = world.run("base-links")
+    assert (result.returncode, result.stdout + result.stderr) == (0, "")
+
+
+# Three links take ~/AGENTS.md as their source, so removing it breaks them and is itself MISSING.
+BROKEN_HOME = {
+    "BROKEN": [".AGENTS.md", ".codex/AGENTS.md", ".config/opencode/AGENTS.md"],
+    "MISSING": ["AGENTS.md"],
+    "WRONG": [".config/starship.toml"],
+    "REPLACED": [".config/wezterm/wezterm.lua"],
+}
+
+
+def test_base_links_names_each_problem_link_once(world: World) -> None:
+    (world.home / "AGENTS.md").unlink()
+    (world.home / ".config/starship.toml").unlink()
+    (world.home / ".config/starship.toml").symlink_to("/nowhere")
+    (world.home / ".config/wezterm/wezterm.lua").unlink()
+    (world.home / ".config/wezterm/wezterm.lua").write_text("return {}\n")
+    result = world.run("base-links")
+    got = sorted(tuple(line.split()[:2]) for line in result.stdout.splitlines())
+    want = sorted((word, str(world.home / rel)) for word, rels in BROKEN_HOME.items() for rel in rels)
+    assert (result.returncode, got) == (1, want), result.stdout + result.stderr
+
+
+# Each case arranges the healthy world, or the broken one, and returns the env the check runs with.
+def stub_when_broken(where: str, name: str, body: str = "exit 127"):
+    """Healthy is the base world; broken adds one stub under the world's home or bin."""
+    def arrange(w: World, broken: bool) -> dict[str, str]:
+        if broken:
+            stub(getattr(w, where) / name, body)
+        return {}
+    return arrange
+
+
+def gone_entry(var: str, entry: str):
+    """An empty registry folder in var; broken adds an entry linked to a folder that does not exist."""
+    def arrange(w: World, broken: bool) -> dict[str, str]:
+        (w.root / var).mkdir(exist_ok=True)
+        if broken:
+            (w.root / var / entry).symlink_to(w.root / "no-such-folder")
+        return {var: str(w.root / var)}
+    return arrange
+
+
+def agents_md_over_cap(w: World, broken: bool) -> dict[str, str]:
+    # check.sh resolves REPO from its own path, so a copy of lib/ reads the copy's agents/AGENTS.md.
+    shutil.copytree(REPO / "lib", w.root / "repo/lib", dirs_exist_ok=True)
+    (w.root / "repo/agents").mkdir(exist_ok=True)
+    (w.root / "repo/agents/AGENTS.md").write_text("- line\n" * (101 if broken else 100))
+    w.check = w.root / "repo/lib/check.sh"
+    return {}
+
+
+def other_wezterm_build(w: World, broken: bool) -> dict[str, str]:
+    known = re.search(r"^WEZTERM_KNOWN_GOOD=(\S+)", (REPO / "lib/status.sh").read_text(), re.M)
+    assert known
+    stub(w.bin / "wezterm", f"echo 'wezterm {'20990101-000000-deadbeef' if broken else known[1]}'")
+    return {"WEZTERM_APP": str(w.bin / "wezterm")}
+
+
+def defaults_not_false(w: World, broken: bool) -> dict[str, str]:
+    stub(w.bin / "defaults", f"echo {int(broken)}")
+    return {}
+
+
+NO_HOMEBREW_GH = not any(Path(p).is_dir() for p in ("/opt/homebrew/opt/gh/bin", "/usr/local/opt/gh/bin"))
+CASES = [
+    pytest.param(stub_when_broken("home", ".wezterm.lua", "return {}"), "wezterm-shadow",
+                 "SHADOW   {home}/.wezterm.lua", id="home-wezterm-lua"),
+    pytest.param(lambda w, broken: {"WEZTERM_CONFIG_FILE": "/elsewhere.lua"} if broken else {}, "wezterm-shadow",
+                 "SHADOW   WEZTERM_CONFIG_FILE=/elsewhere.lua", id="foreign-config-env"),
+    pytest.param(agents_md_over_cap, "agents-md-length", "LONG     ", id="agents-md-over-cap"),
+    pytest.param(stub_when_broken("bin", "gh", "exit 0"), "brew-shadow", "SHADOW   gh ", id="brew-shadowed-gh",
+                 marks=pytest.mark.skipif(NO_HOMEBREW_GH, reason="brew-shadow needs Homebrew gh")),
+    pytest.param(other_wezterm_build, "wezterm-build", "BUILD    WezTerm is ", id="other-wezterm-build"),
+    pytest.param(gone_entry("BOOTSTRAP_PACKS_DIR", "50-gone"), "packs", "MISSING", id="pack-folder-gone"),
+    pytest.param(gone_entry("BOOTSTRAP_VAULTS_DIR", "gone"), "vaults", "MISSING", id="vault-folder-gone"),
+    pytest.param(stub_when_broken("home", ".local/bin/omp"), "omp", "DRIFT    omp is missing", id="omp-broken"),
+    pytest.param(stub_when_broken("home", ".local/bin/cc-safety-net"), "guard",
+                 "DRIFT    cc-safety-net is missing or does not block", id="guard-broken"),
+    pytest.param(defaults_not_false, "defaults", "DRIFT    defaults -g ", id="defaults-not-false"),
+]
+
+
+@pytest.mark.parametrize("arrange, name, line", CASES)
+def test_a_check_is_silent_when_healthy_and_names_its_class(world: World, arrange, name: str, line: str) -> None:
+    line = line.format(home=world.home)
+    healthy = world.run(name, arrange(world, broken=False))
+    assert healthy.returncode == 0 and line not in healthy.stdout, healthy.stdout + healthy.stderr
+    broken = world.run(name, arrange(world, broken=True))
+    assert broken.returncode == 1 and line in broken.stdout, broken.stdout + broken.stderr
+
+
+@pytest.mark.pure
+def test_every_problem_word_has_a_case() -> None:
+    words = set(re.findall(r'echo "([A-Z]{3,})\s', (REPO / "lib/status.sh").read_text()))
+    words |= set(re.findall(r'echo "pack [^"]* ([A-Z]{3,}) ', (REPO / "lib/packs.sh").read_text()))
+    covered = set(BROKEN_HOME) | {str(case.values[2]).split()[0] for case in CASES}
+    assert words and words <= covered, f"problem words with no case: {sorted(words - covered)}"

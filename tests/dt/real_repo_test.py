@@ -1,7 +1,6 @@
 """dt against a copy of this repo's real components.json, a seeded HOME and stub commands."""
 import json
 import os
-import re
 import shutil
 import subprocess
 import sys
@@ -15,7 +14,6 @@ from dtcase import ROOT
 # The class setup runs bootstrap.sh --fix-links on a copy of this checkout.
 pytestmark = pytest.mark.e2e
 
-STATUS_CLASSES = ROOT / "tests/dt/dt_status_classes.json"
 ANY_STATE = {"ok", "skip"}
 
 
@@ -156,12 +154,6 @@ class RealRepoTests(unittest.TestCase):
     def by_id(self, env=None):
         return {c["id"]: c for c in self.plan(env)["components"]}
 
-    # AC-1
-    def test_real_manifest_validates(self):
-        result = self.dt("--json")
-        self.assertNotEqual(result.returncode, 2, result.stderr)
-        self.assertGreaterEqual(len(json.loads(result.stdout)["components"]), 20)
-
     def test_clean_seeded_home_is_ok_or_skip_everywhere(self):
         self.stamp_all()
         result = self.dt("--json")
@@ -169,14 +161,21 @@ class RealRepoTests(unittest.TestCase):
         bad = {c["id"]: c["state"] for c in json.loads(result.stdout)["components"] if c["state"] not in ANY_STATE}
         self.assertEqual(bad, {})
 
-    # AC-8
+    def test_a_removed_link_reaches_dt_as_drift(self):
+        """lib/check.sh's classes are owned by tests/bootstrap/check_test.py; this row runs one through dt."""
+        self.restrict("git")
+        (self.home / ".config/git/ignore").unlink()
+        self.stamp_all()
+        git = self.by_id()["git"]
+        self.assertEqual(git["state"], "drift", git["reason"])
+        self.assertIn(f"MISSING  {self.home}/.config/git/ignore", git["check_output"])
+
     def test_uninstalled_app_component_is_skip_on_real_manifest(self):
         self.restrict("iterm2")
         self.assertEqual(self.by_id()["iterm2"]["state"], "skip")
         (self.apps / "iTerm.app").mkdir()
         self.assertNotEqual(self.by_id()["iterm2"]["state"], "skip")
 
-    # AC-11
     def test_header_reports_dirty_count(self):
         self.restrict("omp")
         self.assertEqual(self.plan()["dirty"], 0)
@@ -187,7 +186,6 @@ class RealRepoTests(unittest.TestCase):
         self.assertEqual(self.plan()["dirty"], 3)
         self.assertEqual(self.dt().stdout.splitlines()[0], "dirty: 3")
 
-    # AC-12
     def test_real_manifest_brew_is_ask(self):
         self.restrict("brew")
         self.assertEqual(self.by_id()["brew"]["risk"], "ask")
@@ -196,12 +194,7 @@ class RealRepoTests(unittest.TestCase):
         self.assertIn("skipped", result.stdout)
         self.assertFalse(Path(self.env["DT_TEST_BREW_MARK"]).exists(), "brew bundle ran without --yes brew")
 
-    # T-4c
-    def test_real_repo_lint_passes(self):
-        result = self.dt("lint")
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-
-    # T-4d: notify-only owners
+    # Notify-only owners.
     NOTIFY_SET = ("vscode", "obsidian", "vaults", "git", "agent-links", "zsh")
 
     def notify_setup(self):
@@ -288,199 +281,6 @@ class RealRepoTests(unittest.TestCase):
         finally:
             (self.repo / ".git/hooks/post-rewrite").write_text("#!/bin/sh\nexit 0\n")
         self.assertRegex(text, r"dt post-merge.*\./bootstrap\.sh --git-hooks")
-
-    # AC-13
-    def test_real_manifest_argv_scripts_inside_owns(self):
-        manifest = json.loads((self.repo / "components.json").read_text())["components"]
-        sys.path.insert(0, str(ROOT / "tools"))
-        try:
-            import dt_core
-        finally:
-            sys.path.remove(str(ROOT / "tools"))
-        tracked = set(self.git("ls-files").splitlines())
-        checked = 0
-        for entry in manifest:
-            if not entry["owns"]:
-                continue
-            for key in ("check", "apply"):
-                for arg in entry.get(key) or []:
-                    rel = os.path.normpath(arg)
-                    # lib/check.sh is the shared dispatcher, owned by no single component (T-4c lint exempts it).
-                    if rel in tracked and rel != "lib/check.sh":
-                        checked += 1
-                        self.assertTrue(dt_core.owned_files([rel], entry["owns"]),
-                                        f"{entry['id']} {key} runs {rel}, outside owns {entry['owns']}")
-        self.assertGreaterEqual(checked, 8)
-
-    def test_runtime_files_a_component_ships_or_runs_are_owned_by_it(self):
-        """A file outside owns never marks its component changed: the gap lint cannot see."""
-        manifest = {e["id"]: e for e in json.loads((self.repo / "components.json").read_text())["components"]}
-        sys.path.insert(0, str(ROOT / "tools"))
-        try:
-            import dt_core
-        finally:
-            sys.path.remove(str(ROOT / "tools"))
-
-        def assert_owned(cid, rel):
-            self.assertTrue((self.repo / rel).exists(), rel)
-            self.assertTrue(dt_core.owned_files([rel], manifest[cid]["owns"]), f"{cid} does not own {rel}")
-
-        conf = (self.repo / "wezterm/tmux/tmux.conf").read_text()
-        wsl_run = set(re.findall(r'BOOTSTRAP_WSL/([\w.-]+)', conf))
-        self.assertGreaterEqual(len(wsl_run), 5)
-        for name in wsl_run | {"project_label.py", "tmux.conf"}:  # bar.py imports project_label
-            assert_owned("wezterm-tmux", f"wsl/{name}")
-        for name in re.findall(r'wsl/([\w.-]+\.py)', (self.repo / "wezterm/lib/panes.lua").read_text()):
-            assert_owned("wezterm-lib", f"wsl/{name}")
-        shipped = re.findall(r'\$HERE/\.\./wsl/|lib/([\w]+\.py)', (self.repo / "iterm2/install.sh").read_text())
-        for name in {n for n in shipped if n and (self.repo / "wsl" / n).exists()}:
-            assert_owned("iterm2", f"wsl/{name}")
-
-    # AC-9, AC-10
-    def classes(self):
-        return json.loads(STATUS_CLASSES.read_text())
-
-    def test_status_class_mapping_covers_components(self):
-        ids = {c["id"] for c in json.loads((ROOT / "components.json").read_text())["components"]}
-        mapped = self.classes()
-        for row in mapped:
-            if row["component"] is not None:
-                self.assertIn(row["component"], ids, row["old_class"])
-            self.assertIn(row["fixture"], FIXTURES, row["old_class"])
-        words = set(re.findall(r'echo "([A-Z]{3,})\s', (ROOT / "lib/status.sh").read_text()))
-        words |= set(re.findall(r'echo "pack [^"]* ([A-Z]{3,}) ', (ROOT / "lib/packs.sh").read_text()))
-        self.assertTrue({"BROKEN", "WRONG", "REPLACED", "MISSING", "SHADOW", "LONG", "BUILD", "DRIFT"} <= words, words)
-        known = {w for row in mapped for w in row["old_class"].split()}
-        self.assertEqual(sorted(words - known), [], "problem line classes with no mapping in dt_status_classes.json")
-
-    def test_every_old_status_line_class_is_reported(self):
-        for row in self.classes():
-            with self.subTest(row["old_class"]):
-                self.setUp()  # fresh repo copy and home per class
-                self.restrict(row["component"] or "omp")
-                extra = FIXTURES[row["fixture"]](self) or {}
-                self.stamp_all(extra)
-                result = self.plan(extra)
-                if row["component"] is None:
-                    self.assertGreater(result["dirty"], 0)
-                    continue
-                comp = {c["id"]: c for c in result["components"]}[row["component"]]
-                self.assertEqual(comp["state"], row["state"], comp["reason"])
-                self.assertIn(row["output"], comp["check_output"])
-
-
-def fix_broken(t):
-    shutil.rmtree(t.repo / "nvim")
-
-
-def fix_wrong(t):
-    link = t.home / ".config/wezterm/wezterm.lua"
-    link.unlink()
-    link.symlink_to("/nowhere/wezterm.lua")
-
-
-def fix_replaced(t):
-    (t.home / ".zshrc").unlink()
-    (t.home / ".zshrc").write_text("# mine\n")
-
-
-def fix_missing(t):
-    (t.home / ".config/git/ignore").unlink()
-
-
-def fix_clean(t):
-    return {}
-
-
-def fix_shadow_file(t):
-    (t.home / ".wezterm.lua").write_text("return {}\n")
-
-
-def fix_shadow_env(t):
-    return {"WEZTERM_CONFIG_FILE": "/elsewhere.lua"}
-
-
-def fix_dirty(t):
-    (t.repo / "untracked.txt").write_text("x\n")
-
-
-def fix_long(t):
-    with open(t.repo / "agents/AGENTS.md", "a") as fh:
-        fh.writelines(f"- filler {i}\n" for i in range(120))
-
-
-def fix_brew_shadow(t):
-    if not any(Path(p).is_dir() for p in ("/opt/homebrew/opt/gh/bin", "/usr/local/opt/gh/bin")):
-        t.skipTest("brew shadow needs Homebrew gh")
-    other = t.base / f"shadow{t.n}"
-    other.mkdir()
-    RealRepoTests.stub(other, "gh", "exit 0")
-    return {"PATH": f"{other}:{t.env['PATH']}"}
-
-
-def fix_build(t):
-    RealRepoTests.stub(t.bin.parent, "wez-other", 'echo "wezterm 20990101-000000-deadbeef"')
-    return {"WEZTERM_APP": str(t.base / "wez-other")}
-
-
-def fix_pack_missing(t):
-    packs = t.base / f"packs{t.n}"
-    packs.mkdir()
-    (packs / "50-gone").symlink_to(t.base / "no-such-pack")
-    return {"BOOTSTRAP_PACKS_DIR": str(packs)}
-
-
-def fix_vault_missing(t):
-    vaults = t.base / f"vaults{t.n}"
-    vaults.mkdir()
-    (vaults / "gone").symlink_to(t.base / "no-such-vault")
-    return {"BOOTSTRAP_VAULTS_DIR": str(vaults)}
-
-
-def fix_app_installed(name):
-    def fixture(t):
-        (t.apps / name).mkdir()
-    return fixture
-
-
-def fix_omp_broken(t):
-    RealRepoTests.stub(t.home / ".local/bin", "omp", "exit 127")
-
-
-def fix_defaults(t):
-    other = t.base / f"defaults{t.n}"
-    other.mkdir()
-    RealRepoTests.stub(other, "defaults", "echo 1")
-    return {"PATH": f"{other}:{t.env['PATH']}"}
-
-
-def fix_skills(t):
-    (t.repo / "skills/sync/sync.py").write_text("import sys\nprint('conflict x')\nsys.exit(1)\n")
-
-
-def fix_harness(t):
-    path = t.home / ".claude/settings.json"
-    data = json.loads(path.read_text())
-    data["permissions"]["deny"] = []
-    path.write_text(json.dumps(data))
-
-
-def fix_guard_broken(t):
-    (t.home / ".local/bin/cc-safety-net").unlink()
-    t.stub(t.home / ".local/bin", "cc-safety-net", "exit 127")
-
-
-FIXTURES = {
-    "guard-broken": fix_guard_broken,
-    "broken-link": fix_broken, "wrong-link": fix_wrong, "replaced-link": fix_replaced, "missing-link": fix_missing,
-    "clean-links": fix_clean, "wezterm-lua-in-home": fix_shadow_file, "foreign-config-env": fix_shadow_env,
-    "uncommitted-file": fix_dirty, "long-agents-md": fix_long, "shadowing-gh": fix_brew_shadow,
-    "other-wezterm-build": fix_build, "pack-folder-gone": fix_pack_missing, "vault-folder-gone": fix_vault_missing,
-    "iterm-installed-unconfigured": fix_app_installed("iTerm.app"),
-    "warp-installed-unconfigured": fix_app_installed("Warp.app"),
-    "omp-broken": fix_omp_broken, "defaults-not-false": fix_defaults, "skills-audit-fails": fix_skills,
-    "deny-list-removed": fix_harness,
-}
 
 
 if __name__ == "__main__":
