@@ -3,7 +3,6 @@
 A small hand-written map stands in for tests/suites.toml; suites_map_test.py checks the real one.
 """
 
-import os
 import subprocess
 import sys
 from pathlib import Path
@@ -21,8 +20,6 @@ GROUPS = {
 }
 UNTESTED = ("docs/*",)
 EVERYTHING = ("tests/run.sh",)
-# A user templateDir would install this repo's hooks into the fixture repo, and its ref guard blocks commits.
-GIT_ENV = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
 
 
 def selected(*changed: str) -> scope.Selection:
@@ -84,7 +81,7 @@ def test_the_plan_runs_unmarked_shell_suites_and_names_the_e2e_ones():
 def git(repo: Path, *args: str) -> str:
     return subprocess.run(["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t",
                            "-c", "commit.gpgsign=false", *args],
-                          capture_output=True, text=True, timeout=30, check=True, env=GIT_ENV).stdout
+                          capture_output=True, text=True, timeout=30, check=True).stdout
 
 
 @pytest.fixture

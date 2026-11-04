@@ -208,10 +208,8 @@ def guard(message: str) -> subprocess.CompletedProcess[str]:
 
 
 def git_env(home: Path) -> dict[str, str]:
-    # A caller's GIT_* (a hook's GIT_INDEX_FILE) or XDG_CONFIG_HOME would point git at config past
-    # this HOME, where a core.hooksPath skips the template's hooks.
-    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_") and k != "XDG_CONFIG_HOME"}
-    return {**env, "HOME": str(home), "GIT_CONFIG_NOSYSTEM": "1"}
+    # The root conftest.py strips the caller's git config and repo pointers and sets GIT_CONFIG_NOSYSTEM.
+    return {**os.environ, "HOME": str(home)}
 
 
 def init_repo(home: Path, template: Path, path: Path) -> Path:

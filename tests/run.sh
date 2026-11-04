@@ -9,7 +9,8 @@
 #   wezterm    wezterm/tests/run.sh: the Lua config, notify.sh in a private mux, the OMP and opencode
 #              checks. Needs the WezTerm app; skipped with a note when it is not installed.
 #   wsl        wsl/tests/run.sh: the Ubuntu runtime (zshrc, tmux macros, agent hooks, packages).
-#   skills     every tracked skills/**/test_*.py (merge gate, skillsmith, sync, tdd, reviews) via uv.
+#   skills     every tracked skills/**/test_*.py (merge gate, skillsmith, sync, tdd, reviews) via uv,
+#              under xdist, in test repos that read no caller git config (the root conftest.py).
 # windows/tests needs PowerShell and runs from Windows by hand.
 # Usage: tests/run.sh [--strict] [--changed[=REF] | --bootstrap | --iterm2 | --warp | --wezterm | --wsl | --skills]
 # --changed runs only what tests/suites.toml maps the change to: the paths that differ from the
@@ -182,9 +183,10 @@ run_skills() {
   local out tests
   # Tracked files only: packs link their own skills into skills/, and those are not ours to run.
   tests=$(git -C "$repo" ls-files 'skills/**/test_*.py')
-  # importlib mode: two test files share the basename test_merge_gate.py.
+  # importlib mode: two test files share the basename test_merge_gate.py. xdist is safe because the
+  # root conftest.py gives each worker a HOME and git config of its own.
   # shellcheck disable=SC2086 # one path per word; tracked paths have no spaces
-  out=$(cd "$repo" && uv run -q -- python -B -m pytest -q -p no:cacheprovider ${not_e2e[@]+"${not_e2e[@]}"} \
+  out=$(cd "$repo" && uv run -q -- python -B -m pytest -q -p no:cacheprovider -n auto ${not_e2e[@]+"${not_e2e[@]}"} \
     --import-mode=importlib $tests 2>&1) || status=1
   echo "$out" | tail -3
 }

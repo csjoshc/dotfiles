@@ -338,9 +338,8 @@ class UpTests(DtCase):
         dt = load_dt()
         wt = self.base / "wt"
         self.git("worktree", "add", "-q", "-b", "wt", str(wt))
-        with mock.patch.dict(os.environ, {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}):
-            self.assertTrue(dt.is_primary_checkout(str(self.repo)))
-            self.assertTrue(dt.is_primary_checkout(str(self.repo / "a")))
-            self.assertFalse(dt.is_primary_checkout(str(wt)))
-            self.assertFalse(dt.is_primary_checkout(str(wt / "a")))
-            self.assertTrue(dt.is_primary_checkout(str(self.base)), "a path git cannot read counts as primary")
+        self.assertTrue(dt.is_primary_checkout(str(self.repo)))
+        self.assertTrue(dt.is_primary_checkout(str(self.repo / "a")))
+        self.assertFalse(dt.is_primary_checkout(str(wt)))
+        self.assertFalse(dt.is_primary_checkout(str(wt / "a")))
+        self.assertTrue(dt.is_primary_checkout(str(self.base)), "a path git cannot read counts as primary")

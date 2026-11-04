@@ -17,8 +17,8 @@ NO_HOOKS = ("-c", "core.hooksPath=/dev/null")
 
 
 def git_env(home: Path) -> dict[str, str]:
-    # tests/conftest.py already strips GIT_CONFIG_GLOBAL, XDG_CONFIG_HOME and GIT_DIR from the caller.
-    return {**os.environ, "HOME": str(home), "GIT_CONFIG_NOSYSTEM": "1"}
+    # The root conftest.py strips the caller's git config and repo pointers and sets GIT_CONFIG_NOSYSTEM.
+    return {**os.environ, "HOME": str(home)}
 
 
 def git(env: dict[str, str], *args: str, cwd: Path | None = None) -> tuple[int, str]:

@@ -111,11 +111,8 @@ class Sandbox:
 
     @staticmethod
     def git(repo: Path, *args: str) -> None:
-        # The caller's git config could add hooks or a template to these commits.
         subprocess.run(["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t",
-                        "-c", "commit.gpgsign=false", *args],
-                       env={**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"},
-                       timeout=60, check=True)
+                        "-c", "commit.gpgsign=false", *args], timeout=60, check=True)
 
     def result(self, home: Path, *args: str, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
         """Runs bootstrap.sh as `home`'s user; stdout holds stdout and stderr interleaved."""

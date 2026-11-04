@@ -12,8 +12,6 @@ from pathlib import Path
 import pytest
 
 RUN = Path(__file__).resolve().parents[1] / "run.sh"
-# A user templateDir would install this repo's hooks into the fixture repo, and its ref guard blocks commits.
-GIT_ENV = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
 
 
 def run(*args: str, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
@@ -101,7 +99,7 @@ def scoped(tmp_path):
     (bin_dir / "uv").chmod(0o755)
     for args in (["init", "-q"], ["add", "-A"], ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false",
                                                  "commit", "-qm", "base"]):
-        subprocess.run(["git", "-C", str(repo), *args], capture_output=True, timeout=30, check=True, env=GIT_ENV)
+        subprocess.run(["git", "-C", str(repo), *args], capture_output=True, timeout=30, check=True)
 
     def run_sh(*args: str) -> tuple[subprocess.CompletedProcess[str], dict[str, str]]:
         """run.sh's output and its uv calls, keyed by the suite that made each."""
@@ -148,6 +146,16 @@ def test_changed_leaves_out_e2e_and_a_plain_run_keeps_it(scoped):
     for suite in ("bootstrap", "skills"):
         result, uv_calls = run_sh(f"--{suite}")
         assert "e2e" not in uv_calls[suite] and "left out" not in result.stdout, result.stdout
+
+
+def test_the_skills_run_spreads_over_xdist_workers(scoped):
+    repo, run_sh = scoped
+    (repo / "lib").mkdir()
+    (repo / "lib/a.sh").write_text("x\n")
+    for args, not_e2e in ((["--skills"], False), (["--changed=HEAD"], True)):
+        result, uv_calls = run_sh(*args)
+        assert " -n auto " in uv_calls["skills"], result.stdout
+        assert (" -m not e2e " in uv_calls["skills"]) == not_e2e, uv_calls
 
 
 def test_changed_runs_only_the_unmarked_shell_suites(scoped):
