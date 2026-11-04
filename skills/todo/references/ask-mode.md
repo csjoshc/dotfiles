@@ -28,8 +28,10 @@ Follow [grilling](../../shared/GRILLING.md): up to five numbered questions,
 highest impact first, each carrying a recommended answer so a plain "yes"
 accepts it.
 Look facts up in the repo, code, or docs rather than asking for them.
-Wait for the answers before the increment starts; when the user declines to
-choose, continue on the recommended answers and record that they were assumed.
+Wait for the answers before the increment starts: an unanswered gate is a
+`needs-input` halt, never a guess.
+When the user declines to choose, continue on the recommended answers and
+record that they were assumed.
 
 ## Decision record
 

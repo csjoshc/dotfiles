@@ -39,7 +39,7 @@ ticket-review is optional. Do not wait on a critic report.
 2. **Next wave.** From the DAG, take tickets whose `Depends-On` are COMPLETE.
    Lite mode: one ticket at a time unless `Depends-On` is explicit.
    Ask mode: answer this wave's gate questions and record them before any
-   subagent starts.
+   subagent starts ([ask-mode.md](ask-mode.md)).
 3. **Parallel-safety.** Group only tickets with disjoint `Files:` and low risk.
    `Risk: medium` or higher, mutation hubs, and integration gates run solo.
    Capture a before-wave source snapshot and ownership map as specified in
@@ -63,7 +63,8 @@ ticket-review is optional. Do not wait on a critic report.
    per its step 2; the parent never re-runs a builder's suite on the same
    `state=`. In a harness run the reviewer is the final phase; its verdict
    is the run's result.
-6. **Land.** ALL VERIFIED → for each ticket, unless the user said not to commit:
+6. **Land.** ALL VERIFIED → for each ticket, unless the user said not to commit
+   (big mode changes this step and steps 1 and 7: [big-mode.md](big-mode.md)):
    - `Lands: alone` (`~/dotfiles/skills/shared/TICKET_CONTRACT.md`): commit it
      on the feature branch, cherry-pick that commit onto its own branch off
      `origin/<default>` in a new worktree, and rerun its Verify there. If
