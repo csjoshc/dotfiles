@@ -12,6 +12,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import procinfo  # noqa: E402
 
 SLEEPER = [sys.executable, '-c', 'import time; time.sleep(30)']
+# Popen returns at the exec's close-on-exec, before Linux sets the new argv and environment, so
+# /proc reads them back empty until the child runs its own code and writes this byte.
+STARTED = [sys.executable, '-c', 'import os, time; os.write(1, b"."); time.sleep(30)']
 
 
 class ProcInfoTests(unittest.TestCase):
@@ -21,12 +24,18 @@ class ProcInfoTests(unittest.TestCase):
         self.addCleanup(child.kill)
         return child
 
+    def started(self, *args, **kwargs):
+        child = self.spawn([*STARTED, *args], stdout=subprocess.PIPE, **kwargs)
+        self.addCleanup(child.stdout.close)
+        self.assertEqual(child.stdout.read(1), b'.')
+        return child
+
     def test_argv_cwd_environment_and_owner_of_a_child(self):
         with tempfile.TemporaryDirectory() as temporary:
             env = dict(os.environ, HOME='/home with space', XDG_STATE_HOME='/state')
-            child = self.spawn([*SLEEPER, 'two words', '--flag=a b'], cwd=temporary, env=env)
+            child = self.started('two words', '--flag=a b', cwd=temporary, env=env)
             # Whatever path python reports for itself, the kernel argv tail is exact.
-            self.assertEqual(procinfo.argv(child.pid)[1:], SLEEPER[1:] + ['two words', '--flag=a b'])
+            self.assertEqual(procinfo.argv(child.pid)[1:], STARTED[1:] + ['two words', '--flag=a b'])
             self.assertEqual(os.path.realpath(procinfo.cwd(child.pid)), os.path.realpath(temporary))
             self.assertEqual(procinfo.environ(child.pid, {'HOME', 'XDG_STATE_HOME'}),
                              {'HOME': '/home with space', 'XDG_STATE_HOME': '/state'})
