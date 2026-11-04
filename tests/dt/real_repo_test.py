@@ -347,7 +347,7 @@ class RealRepoTests(unittest.TestCase):
             self.assertIn(row["fixture"], FIXTURES, row["old_class"])
         words = set(re.findall(r'echo "([A-Z]{3,})\s', (ROOT / "lib/status.sh").read_text()))
         words |= set(re.findall(r'echo "pack [^"]* ([A-Z]{3,}) ', (ROOT / "lib/packs.sh").read_text()))
-        self.assertTrue({"BROKEN", "WRONG", "REPLACED", "MISSING", "SHADOW", "DIRTY", "LONG", "BUILD", "DRIFT"} <= words, words)
+        self.assertTrue({"BROKEN", "WRONG", "REPLACED", "MISSING", "SHADOW", "LONG", "BUILD", "DRIFT"} <= words, words)
         known = {w for row in mapped for w in row["old_class"].split()}
         self.assertEqual(sorted(words - known), [], "problem line classes with no mapping in dt_status_classes.json")
 

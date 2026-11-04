@@ -67,12 +67,16 @@ class TestGuardStatus(HarnessCase):
                 '#!/bin/sh\ntouch ' + shlex.quote(str(marker)) + '\nexit 7\n')
         self.settings({'hooks': {'SessionStart': [{'hooks': [
             {'type': 'command', 'command': 'touch ' + shlex.quote(str(marker))}]}]}})
+        # dt skips the other platform's component, so status would pass without running a check.
+        here = 'mac' if sys.platform == 'darwin' else 'linux'
+        registry = json.loads((HARNESS.parent / 'components.json').read_text())['components']
+        component = next(c for c in registry
+                         if c['id'] in ('harness', 'wsl-harness') and here in c['platforms'])
+        profile = component['check'][component['check'].index('--profile') + 1]
         install = self.apply(*[f'{name}.{part}' for name in ('claude', 'codex', 'omp', 'opencode')
-                               for part in ('gate', 'safety')], profile='wsl')
+                               for part in ('gate', 'safety')], profile=profile)
         self.assertEqual(install.returncode, 0, install.stdout)
         original = (self.home / '.claude/settings.json').read_bytes()
-        registry = json.loads((HARNESS.parent / 'components.json').read_text())['components']
-        component = next(c for c in registry if c['id'] == 'wsl-harness')
         manifest = self.home / 'components.json'
         manifest.write_text(json.dumps({'components': [component]}))
         env = dict(self.env, DT_MANIFEST=str(manifest), DT_STATE=str(self.home / 'ledger.json'))
@@ -80,7 +84,7 @@ class TestGuardStatus(HarnessCase):
                                 env=env, text=True, capture_output=True, timeout=15)
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         report = json.loads(result.stdout)['components'][0]
-        self.assertEqual(report['id'], 'wsl-harness')
+        self.assertEqual(report['id'], component['id'])
         self.assertIn('execution unverified', report['title'])
         self.assertFalse(marker.exists())
         for name in ('claude', 'codex', 'omp', 'opencode'):
