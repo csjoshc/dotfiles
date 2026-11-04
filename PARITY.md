@@ -79,7 +79,8 @@ Claude's idle notification is not wired: it fires about a minute after the agent
 | Automatic host setup from `dt` | Native Windows | Native `dt` checks host and WSL setup. WezTerm has a separate apply step. Host provisioning still runs explicitly through `bootstrap.ps1`. |
 | Agent merge gate and destructive-command guard | Native Windows agents | The managed guard hooks run in WSL. Native WezTerm setup wires notification hooks only. |
 | Inactive panes dim colored text (`inactive_pane_hsb`) | WezTerm tmux default | WezTerm sees one pane, so its HSB never applies; tmux restyles only default colors, so colored output stays bright in inactive panes |
-| Border along the window edge around the active pane | WezTerm tmux default | tmux draws borders only between panes; the active pane is marked by its lighter background, blue header bar and blue shared edges |
+| Border along the window edge around the active pane | WezTerm tmux default | tmux draws borders only between panes; the active pane is marked by its lighter background, blue label and blue shared edges |
+| Active-pane label as a rounded pill on the bottom pane edge | iTerm2, Warp, Windows Terminal | the WezTerm tmux config draws it with `pane-border-format`; iTerm2 keeps its own pane title placement, and parity is not required for this look |
 | Hover color on tabs | WezTerm tmux default | the tmux status line has no hover state |
 | Light mode (Cmd+Shift+T) | Warp, WezTerm Windows, Windows Terminal | Warp has no built-in action that flips between two themes; on Windows, WSL tmux (`wsl/tmux.conf`), `wsl_bridge.py` tints and `windows/terminal.json` have no Latte theme yet, so the key is Mac-only (`only = "is_mac"` in `shortcuts.lua`) |
 | Live light-mode switch from WezTerm to iTerm2 | iTerm2 | the daemon reads the state file when iTerm2 gains focus, not on every write; an unfocused iTerm2 window keeps the old colors until then |
