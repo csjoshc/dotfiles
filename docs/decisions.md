@@ -31,7 +31,7 @@ Mac only for now; the WSL and Windows gap is in `PARITY.md#gaps`.
 
 ## The suite is budgeted in process starts, with one fast gate (2026-11-04)
 
-A run of `tests/run.sh` took minutes on an M4 Max for under 500 pytest tests of shell and Python scripts.
+A run of `tests/run.sh` took minutes on an M4 Max for about 1,200 pytest tests of shell and Python scripts.
 Measured, not guessed: a process start costs about 7 ms here, spawn throughput stops scaling past 4 to 8 workers, and the suite made about 1,370 starts, from a fresh Python per `dt` call to six `git` calls per fixture.
 The fixes, and the rules they leave:
 
