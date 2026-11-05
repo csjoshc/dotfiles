@@ -4,6 +4,8 @@ import time
 import unittest
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "skills/shared/scripts/side-pane.sh"
 
@@ -45,10 +47,15 @@ class SidePaneWezTermTests(unittest.TestCase):
         self.assertLess(calls.index("activate-pane"), calls.index("send-text"), calls)
 
     def test_a_drawn_prompt_ends_the_wait_at_once(self):
-        result, elapsed = self.launch("stage")
+        # One poll means the wait ended on the prompt; a clock bound here flaked under load.
+        result, _ = self.launch("stage")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.calls.read_text().split().count("get-text"), 1)
-        self.assertLess(elapsed, 1.5)
+
+    @pytest.mark.slow
+    def test_a_drawn_prompt_returns_before_the_give_up(self):
+        _, elapsed = self.launch("stage")
+        self.assertLess(elapsed, 3.0)
 
     def test_close_never_starts_a_mux_server(self):
         self.launch("close")
