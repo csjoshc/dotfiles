@@ -1,7 +1,6 @@
 """dt's process and checkout boundaries, exercised with real native commands."""
 import json
 import os
-import shutil
 import socket
 import subprocess
 import sys
@@ -114,14 +113,14 @@ class WslReport(unittest.TestCase):
             self.assertFalse((home / ".local/state/dotfiles/applied.json").exists())
 
 
-@unittest.skipUnless(os.name == "nt" and shutil.which("pwsh"), "requires native Windows PowerShell")
+@unittest.skipUnless(os.name == "nt", "requires native Windows")
 class WindowsReport(unittest.TestCase):
     def test_entrypoint_runs_native_manifest_checks_without_writing(self):
         with tempfile.TemporaryDirectory(prefix="dt state & $ ") as temporary:
             state = Path(temporary) / "applied.json"
             env = {k: v for k, v in os.environ.items() if not k.startswith("DT_")}
             env.update(DT_STATE=str(state), DT_CHECK_TIMEOUT="8")
-            result = subprocess.run(["pwsh", "-NoProfile", "-File", str(ROOT / "tools/dt.ps1"), "--json"],
+            result = subprocess.run([sys.executable, "-B", str(ROOT / "tools/dt.py"), "--json"],
                                     cwd=temporary, env=env, capture_output=True, text=True, timeout=26)
             self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
             components = {c["id"]: c for c in json.loads(result.stdout)["components"]}
