@@ -72,8 +72,8 @@ Follow [references/auto-driver.md](references/auto-driver.md).
    the wave runs as one throwaway script; tickets stay the only state.
    Each ticket, parallel or solo, builds in its own worktree that the
    orchestrator cuts; when the user says not to commit, tickets build one
-   at a time in the feature worktree instead. Only the orchestrator writes
-   Stage and the other ticket fields.
+   at a time in the feature worktree instead. After spec writes a ticket,
+   only the orchestrator writes Stage and the other ticket fields.
 4. Check returned evidence against ACs
    (`../shared/EVIDENCE_REVIEWER.md`). Drift or missing evidence → halt.
 5. Loop until complete or a load-bearing halt; on completion, run the
@@ -89,7 +89,7 @@ user to commit, stash, or choose a separate worktree.
 
 ## Manual
 
-The session running `/todo manual` is the drive's orchestrator and the only writer of its tickets.
+The session running `/todo manual` is the drive's orchestrator and, once spec has written them, the only writer of its tickets.
 It detects state as a drive does ([references/state-detection.md](references/state-detection.md)), does one step per invocation, and emits the next stage's prompt: a template from [references/prompt-templates.md](references/prompt-templates.md) before the build, else one from [references/execution-templates.md](references/execution-templates.md).
 With each prompt, it tells the user to run it and pass its last line to the next `/todo manual`.
 In the build, each step is the orchestrator's part of the [drive loop](references/auto-driver.md#build-waves); step numbers are its Build waves steps:
@@ -99,6 +99,7 @@ In the build, each step is the orchestrator's part of the [drive loop](reference
 - A passed `RESULT:` line: record `Builder-Result` and `Report` (step 4).
   Then emit the [evidence-review](references/execution-templates.md#evidence-review) brief for `COMPLETE`, or follow the [one-retry rule](references/auto-driver.md#halt-conditions) for `BUILD` or `FAILED`.
 - A passed `VERIFIED` verdict: run the Land step (step 6).
+  For a `Lands: alone` ticket, emit the `pr-create` prompt for its own branch instead of opening the PR.
   DRIFT-DETECTED or EVIDENCE-INSUFFICIENT is the drive loop's halt.
 - A passed `GATE` line: set the gate's Stage by the contract's [integration-gate rule](../shared/TICKET_CONTRACT.md#integration-gates).
   A FAIL is the drive loop's halt.

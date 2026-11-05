@@ -317,14 +317,14 @@ One reviewer may cover a wave: repeat everything above the `---` once per ticket
 ```
 
 The verdict lines are mandatory, one per ticket under review.
-The parent agent reads them mechanically: only `VERIFIED` lets the orchestrator set a ticket `COMPLETE`.
+The parent agent reads them mechanically: only `VERIFIED` lets the orchestrator set a builder's ticket `COMPLETE`.
 
 ---
 
 ## When to invoke this skill
 
 - **Always** for every ticket of a `/todo` drive, after its builder returns and before the orchestrator lands it or sets it COMPLETE
-- **Always** for integration-gate tickets (T09, T12-style gates)
+- **Not** for integration gates: a gate has no builder commit or worktree to review, and its verdict is the `GATE` line from the [slice-gate-review](../todo/references/execution-templates.md#slice-gate-review) brief
 
 ---
 
@@ -346,7 +346,7 @@ direction.
 | Wrapper-target sidestep | Step 5 — re-run the literal wrapper |
 | Phantom artifacts (claimed but missing) | Step 3 — ls + size check |
 | "Tests pass" via `--collect-only` | Step 2 - read the log, look for numeric exit summary |
-| Ticket set COMPLETE before its review | Step 6 - only `VERIFIED` lets the orchestrator set COMPLETE |
+| Ticket set COMPLETE before its review | Step 6 - only `VERIFIED` lets the orchestrator set a builder's ticket COMPLETE |
 | Cumulative drift across multiple tickets | Every ticket reviewed before it lands |
 | Checkbox-as-proof / narrative trust | EO&D re-read from disk ignores status badges |
 
