@@ -31,8 +31,28 @@ This drive's tickets are the ones its DAG lists, matched by the path the DAG giv
 A ticket file outside the DAG belongs to another drive: never resume, build or count it.
 `Worktree`, `Builder-Result` and the other ticket fields the orchestrator writes are defined in [TICKET_CONTRACT.md](../../shared/TICKET_CONTRACT.md#fields-the-orchestrator-writes).
 Every dispatched ticket has a `Worktree`, the feature worktree when the user said not to commit, so its TOQ is always under that worktree, never the primary checkout's.
-Use file-search and read tools for path discovery and the `Stage:`, `Worktree:`, `Builder-Result:` and `Landed:` lines.
+Run `python3 ~/dotfiles/skills/todo/scripts/todo.py status <dag>` for this drive's ticket fields and derived states.
+Give the primary checkout's DAG path; the helper resolves its repository from that path, regardless of the caller's worktree.
+It reads only the DAG's ticket set, prints the feature identity checks, and changes nothing.
 Do not read whole ticket bodies in the orchestrator.
+
+### Drive header
+
+Before using the helper, add these plain lines to the DAG:
+
+```text
+Feature-Worktree: <absolute path to the linked feature worktree>
+Feature-Branch: <branch checked out there>
+Baseline-Log: <absolute path to the feature tip's covering-suite log>
+```
+
+Update `Baseline-Log` after a rebase and its covering-suite run.
+Missing or duplicate header fields refuse with an actionable error, not inferred defaults.
+List tickets in one Markdown table whose first column is `Ticket` or `ID`.
+Use an optional `Path` column with a primary-relative or absolute ticket path, or link the id to its path.
+Without a path, the id must match exactly one ticket under the primary's `.agent-local/tickets/`.
+Paths must remain inside that directory; dependencies must name tickets in the same DAG.
+The helper accepts scalar frontmatter, inline dependency lists and indented lists including `Files` mappings; unsupported YAML forms refuse rather than being guessed.
 
 ## Pipeline modes
 

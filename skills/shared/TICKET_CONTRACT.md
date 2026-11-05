@@ -74,6 +74,8 @@ Right after the feature branch fast-forwards to include the ticket's commit, whi
 
 - `Landed: <sha> on <feature branch>`
 
+`Landed` is written once; a rebase writes no ticket field.
+
 Then copy and check the report in the plan folder, repoint `Report`, and finish cleanup before marking the ticket complete:
 
 - `Report: <absolute path>`: repointed at the plan folder's copy of the report, because landing removes the ticket worktree.

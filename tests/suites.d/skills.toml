@@ -38,3 +38,14 @@
 ]
 "skills/tdd/scripts/test_red_first.py" = ["skills/tdd/scripts/*"]
 "skills/tdd/scripts/test_spawn_profile.py" = ["skills/tdd/scripts/spawn_profile.py"]
+"skills/todo/scripts/test_todo.py" = [
+  "skills/shared/TICKET_CONTRACT.md",
+  "skills/todo/references/auto-driver.md",
+  "skills/todo/references/execution-templates.md",
+  "skills/todo/references/state-detection.md",
+  "skills/todo/scripts/*",
+]
+"skills/todo/scripts/test_todo_git.py" = [
+  "skills/todo/references/execution-templates.md",
+  "skills/todo/scripts/*",
+]

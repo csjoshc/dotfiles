@@ -1,0 +1,260 @@
+import importlib
+import re
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+todo = importlib.import_module("todo")
+
+pytestmark = pytest.mark.pure
+
+
+@pytest.mark.parametrize(
+    ("fields", "expected"),
+    [
+        ({"Stage": "NEW"}, "ready"),
+        ({"Stage": "NEW", "Depends-On": ["B"]}, "waiting"),
+        ({"Stage": "BUILD", "Worktree": "/work"}, "in-flight"),
+        ({"Stage": "BUILD", "Worktree": "/work", "Builder-Result": "BUILD needs work"}, "returned-build"),
+        ({"Stage": "BUILD", "Worktree": "/work", "Builder-Result": "FAILED broken"}, "returned-failed"),
+        ({"Stage": "BUILD", "Worktree": "/work", "Builder-Result": "COMPLETE abc"}, "awaiting-review"),
+        ({"Stage": "BUILD", "Worktree": "/work", "Builder-Result": "COMPLETE abc",
+          "Review": "DRIFT-DETECTED (2026-11-05)"}, "review-failed"),
+        ({"Stage": "BUILD", "Worktree": "/work", "Builder-Result": "COMPLETE abc",
+          "Review": "EVIDENCE-INSUFFICIENT"}, "review-failed"),
+        ({"Stage": "BUILD", "Worktree": "/work", "Builder-Result": "COMPLETE abc",
+          "Review": "VERIFIED (2026-11-05)"}, "verified"),
+        ({"Stage": "BUILD", "Worktree": "/work", "Builder-Result": "COMPLETE abc",
+          "Review": "VERIFIED", "Landed": "def on feature"}, "landing"),
+        ({"Stage": "BUILD", "Worktree": "/work", "Landed": "def on feature"}, "landing"),
+        ({"Stage": "COMPLETE"}, "complete"),
+        ({"Stage": "NEW", "Type": "integration-gate"}, "gate-pending"),
+        ({"Stage": "NEW", "gate": "true", "Review": "FAIL"}, "gate-failed"),
+        ({"Stage": "FAILED"}, "failed"),
+        ({"Stage": "BLOCKED"}, "blocked"),
+        ({"Stage": "BUILD"}, "unknown"),
+        ({"Stage": "OTHER"}, "unknown"),
+        ({}, "unknown"),
+        ({"Stage": "BUILD", "Worktree": "/work", "Builder-Result": "nonsense"}, "unknown"),
+        ({"Stage": "BUILD", "Worktree": "/work", "Review": "VERIFIED"}, "unknown"),
+    ],
+)
+def test_plan_derives_ticket_state(fields, expected):
+    tickets = [
+        todo.Ticket("A", Path("/tickets/a.md"), {"Depends-On": [], **fields}),
+        todo.Ticket("B", Path("/tickets/b.md"), {"Stage": "NEW", "Depends-On": []}),
+    ]
+    rows = todo.plan(todo.Facts(tickets=tickets))
+    assert [(row.id, row.state) for row in rows] == [("A", expected), ("B", "ready")]
+
+
+def test_ready_depends_on_completion_and_legacy_gates():
+    tickets = [
+        todo.Ticket("0G", Path("/tickets/g.md"), {"Stage": "NEW", "Depends-On": ["A"]}),
+        todo.Ticket("A", Path("/tickets/a.md"), {"Stage": "COMPLETE", "Depends-On": []}),
+    ]
+    assert [row.state for row in todo.plan(todo.Facts(tickets=tickets))] == ["gate-pending", "complete"]
+
+
+def test_ticket_subset_parses_quoted_scalars_inline_and_block_lists():
+    fields = todo.parse_ticket(
+        '---\nid: A\ntitle: "A: quoted # title"\nStage: NEW\nDepends-On: [B, \'C\']\n'
+        "Files:\n  - action: MODIFY\n    path: 'some file.py'\n    test: false\n"
+        "Read-First:\n  - one.md\n  - 'two: notes.md'\n---\n## Scope\nbody\n"
+    )
+    assert fields == {
+        "id": "A", "title": "A: quoted # title", "Stage": "NEW", "Depends-On": ["B", "C"],
+        "Files": [{"action": "MODIFY", "path": "some file.py", "test": "false"}],
+        "Read-First": ["one.md", "two: notes.md"],
+    }
+    assert todo.parse_ticket("---\nid: A\nDepends-On:\n  - B\n  - C\n---")["Depends-On"] == ["B", "C"]
+
+
+@pytest.mark.parametrize("body", [
+    "id: A\nid: B", "id: A\nStage: NEW\nStage: BUILD", "id: A\nDepends-On: [B,,C]",
+    "id: A\nDepends-On: B", "id: A\nDepends-On: [B, B]", "id: ../A",
+    "id: A\ntitle: bad: colon", "id: A\ntitle: bad # comment", "id: A\nFiles: &anchor",
+    "id: A\nFiles:\n  - action: MODIFY\n    action: CREATE",
+    "id: A\nFiles:\n  - path: a\n      nested: bad", "id: A\ntitle: |\n  folded",
+    'id: A\ntitle: "unclosed', "id: A\nWorktree: [a]", "id: A\n\tStage: NEW",
+])
+def test_ticket_parser_refuses_ambiguous_input(body):
+    with pytest.raises(todo.TodoError):
+        todo.parse_ticket(f"---\n{body}\n---\n")
+
+
+def test_dag_header_and_explicit_paths():
+    header, entries = todo.parse_dag(
+        '# Tasks\nFeature-Worktree: "/repo/work tree"\nFeature-Branch: feat/example\n'
+        'Baseline-Log: /repo/baseline.log\n\n| Ticket | Path | Intent |\n|---|---|---|\n'
+        '| A | `.agent-local/tickets/a.md` | first |\n| B | - | second |\n\n## A Details\n'
+    )
+    assert header == {
+        "Feature-Worktree": "/repo/work tree", "Feature-Branch": "feat/example",
+        "Baseline-Log": "/repo/baseline.log",
+    }
+    assert entries == [("A", ".agent-local/tickets/a.md"), ("B", None)]
+
+
+@pytest.mark.parametrize(("text", "error"), [
+    ("| Ticket | Intent |\n|---|---|\n| A | one |", "Feature-Worktree"),
+    ("Feature-Worktree: /r\nFeature-Worktree: /s", "duplicate"),
+    ("Feature-Worktree: relative\nFeature-Branch: f\nBaseline-Log: /b", "absolute"),
+    ("Feature-Worktree: /r\nFeature-Branch: --bad\nBaseline-Log: /b", "Feature-Branch"),
+    ("Feature-Worktree: /r\nFeature-Branch: f\nBaseline-Log: /b\n"
+     "| Ticket | Intent |\n|---|---|\n| A | one |\n| A | again |", "duplicate"),
+    ("Feature-Worktree: /r\nFeature-Branch: f\nBaseline-Log: /b\n"
+     "| Ticket | Intent |\n|---|---|\n| ../A | one |", "id"),
+])
+def test_dag_refuses_missing_or_ambiguous_header_and_membership(text, error):
+    with pytest.raises(todo.TodoError, match=error):
+        todo.parse_dag(text)
+
+
+def brief_facts():
+    return todo.Facts(
+        header={"Feature-Worktree": "/repo/feature", "Feature-Branch": "feature", "Baseline-Log": "/repo/base.log"},
+        feature_tip="c" * 40,
+        templates=(Path(__file__).resolve().parents[1] / "references/execution-templates.md").read_text(),
+        tickets=[
+            todo.Ticket(ticket_id, Path(f"/tickets/{ticket_id}.md"), {
+                "Stage": "BUILD", "Depends-On": [], "Worktree": f"/work/{ticket_id}", "Branch": f"feat/{ticket_id}",
+                "Base": "a" * 40, "Builder-Result": f"COMPLETE {'b' * 40} (2026-11-05T12:00:00Z)",
+                "Report": f"/work/{ticket_id}/report.md",
+            })
+            for ticket_id in ("A", "B")
+        ],
+    )
+
+
+def test_review_brief_repeats_inputs_not_instructions_and_preserves_verdict_slot():
+    facts = brief_facts()
+    output = todo.brief(facts, "review", ["B", "A"])
+    assert output.count("You are the evidence reviewer") == 1
+    assert output.index("**Ticket:** /tickets/A.md") < output.index("**Ticket:** /tickets/B.md")
+    for ticket_id in ("A", "B"):
+        assert f"**Worktree:** /work/{ticket_id}" in output
+        assert f"**Base:** {'a' * 40}" in output
+        assert f"**Commit:** {'b' * 40}" in output
+        assert f"**Report:** /work/{ticket_id}/report.md" in output
+        assert f"**Result line:** RESULT: {ticket_id} COMPLETE {'b' * 40}\n" in output
+    assert "**Baseline log:** /repo/base.log" in output
+    assert "**Snapshots" not in output
+    assert set(re.findall(r"<[^>]+>", output)) == {"<Worktree>", "<id>"}
+    assert "# VERDICT <id>: VERIFIED | DRIFT-DETECTED | EVIDENCE-INSUFFICIENT" in output
+
+
+def test_gate_brief_fills_gate_and_dependency_paths_and_drops_absent_prd():
+    facts = brief_facts()
+    for ticket in facts.tickets:
+        ticket.fields["Stage"] = "COMPLETE"
+    facts.tickets.append(todo.Ticket("G", Path("/tickets/g.md"), {
+        "Stage": "NEW", "Type": "integration-gate", "Depends-On": ["A", "B"],
+    }))
+    output = todo.brief(facts, "gate", ["G"])
+    assert "You are reviewing slice G." in output
+    assert "**Gate ticket:** /tickets/g.md" in output
+    assert "**Slice tickets:** /tickets/A.md, /tickets/B.md" in output
+    assert f"**Feature worktree:** /repo/feature at {'c' * 40}" in output
+    assert "**PRD parity / demo policy:**" not in output
+    assert "GATE G: PASS" in output and "GATE G: FAIL" in output
+    assert not re.findall(r"<[^>]+>", output)
+    facts.prd = Path("/plan/PRD.md")
+    assert "**PRD parity / demo policy:** /plan/PRD.md" in todo.brief(facts, "gate", ["G"])
+
+
+@pytest.mark.parametrize("key", ["Worktree", "Branch", "Base", "Builder-Result", "Report"])
+def test_review_brief_refuses_missing_inputs(key):
+    facts = brief_facts()
+    del facts.tickets[0].fields[key]
+    with pytest.raises(todo.TodoError, match=key):
+        todo.brief(facts, "review", ["A"])
+
+
+@pytest.mark.parametrize("ids", [[], ["missing"], ["A", "A"], ["../A"]])
+def test_brief_refuses_ambiguous_or_foreign_selection(ids):
+    with pytest.raises(todo.TodoError):
+        todo.brief(brief_facts(), "review", ids)
+
+
+def test_template_labels_are_exhaustive_and_new_slots_fail_closed():
+    facts = brief_facts()
+    expected = {
+        "review": {"Ticket", "Worktree", "Base", "Commit", "Report", "Result line", "Baseline log",
+                   "Snapshots (when Branch is `none`)"},
+        "gate": {"Gate ticket", "Slice tickets", "Feature worktree", "PRD parity / demo policy"},
+    }
+    for kind, labels in expected.items():
+        template = todo.template(facts.templates, kind)
+        assert set(re.findall(r"^\*\*(.+?):\*\*", template, re.M)) == labels == todo.LABELS[kind]
+    facts.templates = facts.templates.replace("Per ticket:", "Per ticket: <unexpected>")
+    with pytest.raises(todo.TodoError, match="unexpected"):
+        todo.brief(facts, "review", ["A"])
+
+
+def test_inline_quoted_list_spacing_and_file_mapping_validation():
+    fields = todo.parse_ticket('---\nid: A\nDepends-On: [ "B" , \'C\' ]\n---')
+    assert fields["Depends-On"] == ["B", "C"]
+    for raw in ("Files: [a.py]", "Files:\n  - action: MYSTERY\n    path: a.py",
+                "Files:\n  - action: MODIFY", "Files:\n  - action: [MODIFY]\n    path: a.py",
+                "Files:\n  - action: MODIFY\n    path: [a.py]",
+                "Files:\n  - action: MODIFY\n    path: a.py\n    nested: [ambiguous]",
+                "Depends-On: [A]", "Read-First:\n  - [nested]"):
+        with pytest.raises(todo.TodoError):
+            todo.parse_ticket(f"---\nid: A\n{raw}\n---")
+
+
+def test_dag_rejects_case_collisions_and_duplicate_columns():
+    prefix = "Feature-Worktree: /r\nFeature-Branch: feature\nBaseline-Log: /b\n"
+    for table in (
+        "| Ticket | Intent |\n|---|---|\n| A | one |\n| a | two |",
+        "| Ticket | Path | Path |\n|---|---|---|\n| A | a.md | b.md |",
+    ):
+        with pytest.raises(todo.TodoError, match="duplicate"):
+            todo.parse_dag(prefix + table)
+
+
+def test_missing_dependencies_cannot_claim_ready():
+    facts = todo.Facts(tickets=[todo.Ticket("A", Path("/a.md"), {"Stage": "NEW"})])
+    assert todo.plan(facts)[0].state == "unknown"
+
+
+def test_gate_missing_tip_or_unfinished_dependency_and_snapshot_review_refuse():
+    facts = brief_facts()
+    facts.tickets.append(todo.Ticket("G", Path("/g.md"), {
+        "Type": "integration-gate", "Stage": "NEW", "Depends-On": ["A"],
+    }))
+    with pytest.raises(todo.TodoError, match="COMPLETE dependencies"):
+        todo.brief(facts, "gate", ["G"])
+    facts.tickets[0].fields["Stage"] = "COMPLETE"
+    facts.feature_tip = ""
+    with pytest.raises(todo.TodoError, match="Feature tip"):
+        todo.brief(facts, "gate", ["G"])
+    facts.tickets[1].fields["Branch"] = "none"
+    with pytest.raises(todo.TodoError, match="snapshot"):
+        todo.brief(facts, "review", ["B"])
+
+
+def test_skill_text_routes_field_detection_and_review_to_helper():
+    references = Path(__file__).resolve().parents[1] / "references"
+    detection = (references / "state-detection.md").read_text()
+    driver = (references / "auto-driver.md").read_text()
+    contract = (references.parents[1] / "shared/TICKET_CONTRACT.md").read_text()
+    assert "Use file-search and read tools for path discovery" not in detection
+    assert "todo.py status <dag>" in detection
+    assert all(key in detection for key in ("Feature-Worktree:", "Feature-Branch:", "Baseline-Log:"))
+    assert "todo.py brief <dag> review <id>..." in driver
+    assert "todo.py brief <dag> gate <id>" in driver
+    assert "written once" in contract and "a rebase writes no ticket field" in contract
+
+
+def test_id_resolution_uses_frontmatter_lines_not_separator_text_in_titles(tmp_path):
+    tickets = tmp_path / ".agent-local/tickets"
+    tickets.mkdir(parents=True)
+    path = tickets / "007-sample.md"
+    path.write_text('---\ntitle: "before --- after"\nid: A\nStage: NEW\nDepends-On: []\n---\nid: B\n')
+    found = todo.load_tickets(tmp_path, [("A", None)])
+    assert [(ticket.id, ticket.path) for ticket in found] == [("A", path)]
+    assert todo.plan(todo.Facts(tickets=found))[0].state == "ready"
