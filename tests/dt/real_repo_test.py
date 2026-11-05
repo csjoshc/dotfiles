@@ -33,6 +33,29 @@ def copy_checkout(dst: Path) -> None:
         subprocess.run(["git", *args], cwd=dst, env=env, check=True, capture_output=True)
 
 
+def copy_home(src: Path, dst: Path) -> None:
+    """Copy the home at `src` to `dst`, renaming `src`'s path in its links and files to `dst`'s.
+
+    The harness keys hold absolute home paths; renamed, the copy is byte for byte what applying the
+    harness at `dst` writes, without the second of apply.py it costs.
+    """
+    shutil.copytree(src, dst, symlinks=True)
+    old, new = str(src), str(dst)
+    for d, dirs, files in os.walk(dst):
+        for path in (Path(d, name) for name in dirs + files):
+            if path.is_symlink():
+                target = os.readlink(path)
+                if old in target:
+                    path.unlink()
+                    path.symlink_to(target.replace(old, new))
+            elif path.is_file():
+                data = path.read_bytes()
+                if old.encode() in data:
+                    st = path.stat()
+                    path.write_bytes(data.replace(old.encode(), new.encode()))
+                    os.utime(path, ns=(st.st_atime_ns, st.st_mtime_ns))
+
+
 @unittest.skipUnless(sys.platform == "darwin", "the seeded HOME and stubs model a Mac; Linux and WSL: "
                      "dt_platform_test.py WslReport; Windows: windows/tests/run.ps1")
 class RealRepoTests(unittest.TestCase):
@@ -82,6 +105,9 @@ class RealRepoTests(unittest.TestCase):
         build = {**cls.env_for(cls.seed, cls.base / "unused"), "DT_TEST_BREW_MARK": str(cls.base / "brew.mark")}
         subprocess.run(["./bootstrap.sh", "--fix-links"], cwd=cls.repo, env=build, check=True, capture_output=True,
                        stdin=subprocess.DEVNULL)
+        # Once for the seed; each test's home is a copy_home of it (the harness reads no per-test variable).
+        subprocess.run(["python3", "harness/apply.py", "--profile", "mac"], cwd=cls.repo, env=build, check=True,
+                       capture_output=True, stdin=subprocess.DEVNULL)
 
     @classmethod
     def tearDownClass(cls):
@@ -113,15 +139,12 @@ class RealRepoTests(unittest.TestCase):
         type(self)._n = self.n
         # Same depth as the seed home, so its relative links still reach the repo copy.
         self.home = self.homes / f"h{self.n}"
-        shutil.copytree(self.seed, self.home, symlinks=True)
+        copy_home(self.seed, self.home)
         self.apps = self.base / f"apps{self.n}"
         self.apps.mkdir()
         self.state = self.base / f"state{self.n}/applied.json"
         self.env = {**self.env_for(self.home, self.state), "BOOTSTRAP_APPS_DIR": str(self.apps),
                     "DT_TEST_BREW_MARK": str(self.base / f"brew{self.n}.mark")}
-        # The harness keys hold absolute home paths, so they are written per home, not copied.
-        subprocess.run(["python3", "harness/apply.py", "--profile", "mac"], cwd=self.repo, env=self.env, check=True,
-                       capture_output=True, stdin=subprocess.DEVNULL)
 
     def restrict(self, *ids):
         """Plan only these entries of the real manifest: the base-links check alone costs seconds per component."""
