@@ -83,6 +83,8 @@ At load 9-12 on 16 cores one start cost git 20-40 ms, python3 40-90 ms, ps 73 ms
   An alarm that closes a window is the same cost: close it when the test is ready, and keep the alarm only as a bound for a hung client (`test_cold_start_close_and_reopen_keep_one_session`, 3.4 s to 0.4 s).
   Measure before sharing servers: the mux server was already one per run, and a tmux client call costs 19 ms.
 - **Compare speed only against itself, in one window.** Other load swung the `tests/git` suite from 1.7 s to 6.3 s within half an hour; alternate old and new runs, print the load, and report the spread.
+- **Run `main()` in process only when the test reads what Python writes.** `redirect_stdout` catches Python's writes, not a child's on fd 1 and 2, and an `exec` would replace the test runner.
+  `skills/skillsmith/test_skill_audit.py` moved in process (49 processes to 2, which keep the exit code covered); `skills/shared/test_credential_exec.py` execs and checks what reaches the fds, and `sync.py`'s link tests reach a child with inherited fds, so both stay real processes.
 
 ---
 
