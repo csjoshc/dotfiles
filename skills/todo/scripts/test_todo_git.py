@@ -799,6 +799,30 @@ def landing_log(dag, scratch, code=0, name="wave"):
     return log
 
 
+def test_status_ignores_malformed_ids_outside_the_drive(world, capsys):
+    root, dag = world
+    (root / "repo/.agent-local/tickets/foreign.md").write_text("---\nid: [broken\n---\n")
+    assert todo.main(["status", str(dag)]) == 0
+    rows = [line.split("\t")[0] for line in capsys.readouterr().out.splitlines() if "\tStage=" in line]
+    assert rows == ["A", "B"]
+
+
+@pytest.mark.slow
+def test_land_requires_finishing_the_existing_candidate_before_another(world, capsys):
+    root, dag = prepare_dispatch(world)
+    reviewed_worker(world, capsys, "A")
+    reviewed_worker(world, capsys, "B")
+    assert todo.main(["land", str(dag), "A"]) == 0
+    before = todo.run(root / "feature", "rev-parse", "HEAD")
+    assert todo.main(["land", str(dag), "B"]) == 1
+    assert "finish landing A" in capsys.readouterr().err
+    assert todo.run(root / "feature", "rev-parse", "HEAD") == before
+    assert not (root / "repo/.worktrees/example-b-land").exists()
+    scratch = root / "repo/.worktrees/example-a-land"
+    assert todo.main(["land", str(dag), "A", "--log", str(landing_log(dag, scratch))]) == 0
+    assert todo.main(["land", str(dag), "B"]) == 0
+
+
 @pytest.mark.slow
 def test_land_prepares_only_scratch_then_promotes_and_completes(world, capsys):
     root, dag = prepare_dispatch(world)
@@ -809,6 +833,7 @@ def test_land_prepares_only_scratch_then_promotes_and_completes(world, capsys):
     scratch = root / "repo/.worktrees/example-a-land"
     output = capsys.readouterr().out
     assert str(scratch) in output and "external" in output and "--log" in output
+    assert f"Next: python3 {Path(todo.__file__).resolve()} land " in output
     assert todo.run(feature, "rev-parse", "HEAD") == before
     assert (scratch / "a.py").read_text() == "value = 1\n"
     candidate = todo.run(scratch, "rev-parse", "HEAD").strip()
@@ -989,20 +1014,21 @@ def external_wave_check(root, dag, cwd, name):
         result = subprocess.run([sys.executable, "-c", command], cwd=cwd, env=env,
                                 capture_output=True, text=True, timeout=10)
         return None, result.returncode
-    started = subprocess.run([str(longrun), "start", name, "--dir", str(dag.parent / "reports"),
-                              "--", sys.executable, "-c", command],
-                             cwd=cwd, env=env, capture_output=True, text=True, timeout=15)
-    assert started.returncode == 0, started.stderr
-    logs = list((dag.parent / "reports").glob(f"{name}-*.log"))
-    assert len(logs) == 1
-    finished = subprocess.run([str(longrun), "wait", str(logs[0]), "--max", "15"],
-                              cwd=cwd, env=env, capture_output=True, text=True, timeout=20)
-    assert finished.returncode in (0, 1), finished.stdout + finished.stderr
-    return logs[0], finished.returncode
+    state = subprocess.run([str(longrun), "state"], cwd=cwd, env=env,
+                           capture_output=True, text=True, timeout=10)
+    assert state.returncode == 0, state.stderr
+    result = subprocess.run([sys.executable, "-c", command], cwd=cwd, env=env,
+                            capture_output=True, text=True, timeout=10)
+    log = dag.parent / "reports" / f"{name}.log"
+    log.parent.mkdir(exist_ok=True)
+    log.write_text(state.stdout + result.stdout + result.stderr)
+    Path(str(log) + ".exit").write_text(f"{result.returncode}\n")
+    return log, result.returncode
 
 
 @pytest.mark.slow
 def test_two_changes_pass_alone_fail_together_then_correct_without_feature_revert(world, capsys, monkeypatch):
+    monkeypatch.setattr(todo.tidy_safety(), "processes", lambda: {})
     root, dag = prepare_dispatch(world)
     first, _, _ = reviewed_worker(world, capsys, "A")
     second, _, _ = reviewed_worker(world, capsys, "B")
@@ -1039,6 +1065,10 @@ def test_two_changes_pass_alone_fail_together_then_correct_without_feature_rever
     assert "combined changes exceed capacity" in failure_log.read_text()
     assert Path(str(failure_log) + ".exit").read_text() == "1\n"
     assert Path(failed["Report"]).read_text() == "AC evidence\n"
+    before_rebase = ticket.read_bytes()
+    assert todo.main(["dispatch", str(dag), "B", "--gone"]) == 1
+    assert "after-wave rebase" in capsys.readouterr().err
+    assert ticket.read_bytes() == before_rebase
     setup_git(second, "rebase", "feature")
     assert todo.main(["dispatch", str(dag), "B", "--gone"]) == 0
     assert str(failure_log) in capsys.readouterr().out

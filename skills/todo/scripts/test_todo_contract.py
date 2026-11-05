@@ -1,0 +1,118 @@
+import importlib
+import itertools
+import re
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+todo = importlib.import_module("todo")
+SKILLS = Path(__file__).resolve().parents[2]
+pytestmark = pytest.mark.pure
+
+
+def test_manual_mode_uses_the_same_bookkeeping_commands_as_auto():
+    text = (SKILLS / "todo/SKILL.md").read_text()
+    manual = text.split("## Manual\n", 1)[1].split("\n## ", 1)[0]
+    for command in ("status", "dispatch", "record", "brief", "land"):
+        assert f"todo.py {command}" in manual
+    assert "no-commit" in manual
+    assert "Lands: alone" in manual
+    assert "write the dispatch fields" not in manual
+    assert "set the gate's Stage" not in manual
+
+
+def test_ticket_field_contract_matches_the_helpers_owned_fields():
+    text = (SKILLS / "shared/TICKET_CONTRACT.md").read_text()
+    contract = text.split("## Fields the orchestrator writes\n", 1)[1].split("\n## Body", 1)[0]
+    fields = set(re.findall(r"^- `([A-Za-z-]+):", contract, re.M))
+    assert fields == todo.OWNED_KEYS
+
+
+def test_state_detection_uses_status_instead_of_duplicate_field_rules():
+    text = (SKILLS / "todo/references/state-detection.md").read_text()
+    assert "todo.py status <dag>" in text
+    assert "Next:" in text
+    assert "no-commit" in text
+    assert "Infer every stage below from this drive's tickets only." not in text
+    assert "Without a path, the id must match exactly one ticket" in text
+
+
+def test_generated_briefs_have_a_skillless_harness_path():
+    templates = (SKILLS / "todo/references/execution-templates.md").read_text()
+    for name in ("tdd", "verify"):
+        assert f"~/dotfiles/skills/{name}/SKILL.md" in templates
+    assert "If a skill tool is unavailable" in templates
+
+
+def test_skill_has_one_bookkeeping_entry_and_names_the_no_commit_exception():
+    text = (SKILLS / "todo/SKILL.md").read_text()
+    assert "python3 ~/dotfiles/skills/todo/scripts/todo.py status <dag>" in text
+    assert "No-commit helper coverage or retirement" in text
+    assert "The helper never runs agents, suites or waits" in text
+
+
+@pytest.mark.parametrize("kind", ["build", "resume", "review", "gate"])
+def test_generated_brief_reads_the_helpers_own_skill_tree(kind):
+    ticket = todo.Ticket("A", Path("/repo/.agent-local/tickets/a.md"), {
+        "Stage": "BUILD", "Worktree": "/repo/.worktrees/drive-a", "Branch": "feature-a",
+        "Base": "a" * 40, "Builder-Result": "COMPLETE " + "b" * 40,
+        "Report": "/repo/.worktrees/drive-a/.agent-local/reviews/A-report.md",
+    })
+    facts = todo.Facts(
+        tickets=[ticket], feature_tip="b" * 40,
+        header={"Baseline-Log": "/repo/.agent-local/base.log", "Feature-Worktree": "/feature"},
+        templates=(SKILLS / "todo/references/execution-templates.md").read_text(),
+    )
+    if kind in {"build", "resume"}:
+        output = todo.build_brief(facts, ticket, ticket.fields, kind == "resume", False)
+    elif kind == "gate":
+        ticket.fields["Stage"] = "COMPLETE"
+        facts.tickets.append(todo.Ticket("G", Path("/tickets/g.md"), {
+            "Stage": "NEW", "Type": "integration-gate", "Depends-On": ["A"],
+        }))
+        output = todo.brief(facts, kind, ["G"])
+    else:
+        output = todo.brief(facts, kind, ["A"])
+    assert str(SKILLS) in output
+    assert "~/dotfiles/skills/" not in output
+
+
+def test_every_derived_state_has_one_documented_action():
+    states = set()
+    for stage, result, review, gate, landed, scratch, failure, deps in itertools.product(
+        ["", "NEW", "BUILD", "COMPLETE", "FAILED", "BLOCKED"],
+        ["", "COMPLETE abc", "BUILD reason", "FAILED reason"],
+        ["", "VERIFIED", "DRIFT-DETECTED", "FAIL"],
+        [False, True], [False, True], [False, True], [False, True], [[], ["B"]],
+    ):
+        fields = {"Stage": stage, "Worktree": "/work", "Builder-Result": result,
+                  "Review": review, "Depends-On": deps}
+        if gate:
+            fields["Type"] = "integration-gate"
+        if landed:
+            fields["Landed"] = "abc on feature"
+        if failure:
+            fields["Landing-Log"] = "/reports/A-0-failed.log"
+        ticket = todo.Ticket("A", Path("/tickets/a.md"), fields, scratch_present=scratch)
+        states.add(todo.plan(todo.Facts(tickets=[ticket]))[0].state)
+    text = (SKILLS / "todo/references/auto-driver.md").read_text()
+    table = text.split("## State → action\n", 1)[1].split("\n## ", 1)[0]
+    rows = [re.findall(r"`([^`]+)`", line.split("|")[1]) for line in table.splitlines() if line.startswith("|")]
+    assert len(states) >= 17
+    assert {state: sum(state in row for row in rows) for state in states} == dict.fromkeys(states, 1)
+
+
+def test_status_distinguishes_waiting_gates_from_implementation_tickets():
+    facts = todo.Facts(
+        tickets=[
+            todo.Ticket("A", Path("/a.md"), {"Stage": "NEW", "Depends-On": []}),
+            todo.Ticket("B", Path("/b.md"), {"Stage": "NEW", "Depends-On": ["A"], "Type": "integration-gate"}),
+        ],
+        header=dict.fromkeys(todo.HEADER_KEYS, "fixture"),
+    )
+    rows = {line.split("\t")[0]: line for line in todo.status(facts).splitlines() if "\tStage=" in line}
+    assert "\tKind=implementation" in rows["A"]
+    assert "\tKind=gate" in rows["B"]
+    assert "\tstate=waiting" in rows["B"]

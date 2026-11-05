@@ -360,7 +360,7 @@ def template(text: str, kind: str) -> str:
     labels = LABEL.findall(matches[0])
     if set(labels) != LABELS[kind] or len(labels) != len(set(labels)):
         raise TodoError(f"{name} template labels changed; update the fill/drop contract")
-    return matches[0]
+    return matches[0].replace("~/dotfiles/skills/", f"{Path(__file__).resolve().parents[2]}/")
 
 
 def fill_labels(text: str, values: dict[str, str | None]) -> str:
@@ -576,8 +576,14 @@ def load_tickets(primary: Path, entries: list[tuple[str, str | None]]) -> list[T
                 except TodoError:
                     continue
                 ids = re.findall(r"^id: (.+)$", "\n".join(lines), re.M)
-                if any(scalar(raw) == ticket_id for raw in ids):
-                    matches.append(candidate)
+                for raw in ids:
+                    try:
+                        candidate_id = scalar(raw)
+                    except TodoError:
+                        continue
+                    if candidate_id == ticket_id:
+                        matches.append(candidate)
+                        break
             if len(matches) != 1:
                 raise TodoError(f"{ticket_id}: expected one ticket by id, found {len(matches)}; add an explicit Path")
             path = matches[0].resolve()
@@ -932,6 +938,8 @@ def plan_dispatch(facts: Facts, ids: list[str], gone: bool = False) -> list[Chan
             raise TodoError(f"{ticket.id}: Files and Risk are required")
         if worker.errors:
             raise TodoError(f"{ticket.id}: " + "; ".join(worker.errors))
+        if worker.current_failure and worker.base != facts.feature_tip:
+            raise TodoError(f"{ticket.id}: after-wave rebase onto the feature tip is required before dispatch")
         digest = ticket_hash(ticket)
         resume = fields["Stage"] == "BUILD"
         rescope = bool(fields.get("Ticket-Hash") and fields["Ticket-Hash"] != digest)
@@ -1294,6 +1302,10 @@ def finish_landing(facts: Facts, ticket: Ticket, candidate: str, failed: bool) -
 
 def land(facts: Facts, ticket_id: str, log: Path | None) -> str:
     ticket = selected_tickets(facts, [ticket_id])[0]
+    for other in facts.tickets:
+        if (ticket.fields.get("Stage") != "COMPLETE" and other.id != ticket_id
+                and (other.scratch_present or other.fields.get("Landed") and other.fields.get("Stage") != "COMPLETE")):
+            raise TodoError(f"finish landing {other.id} before landing {ticket_id}")
     gather_write(facts, [ticket_id])
     write_guard(facts)
     worker = facts.workers[ticket_id]
@@ -1368,7 +1380,8 @@ def land(facts: Facts, ticket_id: str, log: Path | None) -> str:
             raise TodoError("promoted candidate lacks archived passing evidence")
         else:
             return (f"Scratch: {scratch}\nRun external wave-covering tests through longrun.sh with --dir "
-                    f"{facts.dag.parent / 'reports'}.\nNext: land {shlex.quote(str(facts.dag))} {ticket_id} --log <log>\n")
+                    f"{facts.dag.parent / 'reports'}.\nNext: python3 {shlex.quote(str(Path(__file__).resolve()))} "
+                    f"land {shlex.quote(str(facts.dag))} {ticket_id} --log <log>\n")
     data, exit_data, code = landing_evidence(facts, candidate, log)
     if promoted and (code or not archive.is_file() or archive.read_bytes() != data):
         raise TodoError("promoted candidate requires archived passing evidence")
@@ -1402,9 +1415,9 @@ def next_action(facts: Facts, ticket: Ticket, state: str) -> str:
     actions = {
         "ready": f"{command} dispatch {dag} {ticket.id}",
         "verified": f"{command} land {dag} {ticket.id}",
-        "landing-pending": f"{command} land {dag} {ticket.id}; external tests then land --log <log>",
+        "landing-pending": f"{command} land {dag} {ticket.id}",
         "landing": f"{command} land {dag} {ticket.id}",
-        "landing-failed": f"{command} land {dag} {ticket.id}; after-wave external rebase then dispatch --gone",
+        "landing-failed": f"{command} land {dag} {ticket.id}",
         "awaiting-review": f"{command} brief {dag} review {ticket.id}",
         "gate-pending": f"{command} brief {dag} gate {ticket.id}",
         "in-flight": "HALT: builder outcome unknown; confirm gone before dispatch --gone",
@@ -1431,6 +1444,7 @@ def status(facts: Facts) -> str:
             f"\tWorktree={'yes' if ticket.worktree_present else 'no'}"
             + "".join(f"\t{key}={fields.get(key, '-')}" for key in ("Builder-Result", "Review", "Landed"))
             + f"\tScratch={'yes' if ticket.scratch_present else 'no'}\tLanding-Log={fields.get('Landing-Log', '-')}"
+            + f"\tKind={'gate' if ticket.gate else 'implementation'}"
         )
         lines.append(f"Next: {ticket.id}: {next_action(facts, ticket, state.state)}")
     return "\n".join(lines) + "\n"

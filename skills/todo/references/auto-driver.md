@@ -17,18 +17,24 @@ Bare `/todo` and `/todo auto` use this loop. `/todo auto <N>` caps tickets;
 | Detected state | Action |
 |---|---|
 | `fresh` | If the user named work: write thin DAG + tickets (or skip tickets for a small change) and continue. Small scoped frontend UI → `ui`. If no feature description: **HALT** and ask. |
-| `phase-0-done` / `prd-done-no-dag` / `dag-done-no-audits` | Continue challenge |
+| `planning` / `prd-done-no-dag` | Continue challenge |
 | `audit findings` | Fix or **HALT** with the finding |
 | `dag-done` | Invoke spec |
-| `lite-ready` / `ready-for-build` / `partial-build` | Build waves |
-| `slice-gate-pending` | Generate the gate brief with `python3 ~/dotfiles/skills/todo/scripts/todo.py brief <dag> gate <id>`; use independent review when feasible and record inline review otherwise. Pass the returned GATE line to `python3 ~/dotfiles/skills/todo/scripts/todo.py record <dag> '<line>'`. With the plan's last gate, first apply the aggregate PR size/scope checkpoint in Build waves step 7, then start the aggregate review (`pr-create` Phase 0.3, read-only) alongside the gate; its findings block per that phase's follow-up rule |
-| `build-unscoped` | Resume the in-flight ticket in a subagent; run `tdd` Phase 0 before continuing |
-| `mid-build-resume` | Resume the in-flight ticket in a subagent |
+| `ready` | Select a safe wave, then use the printed dispatch commands |
+| `waiting` | Wait for dependencies; do not dispatch |
+| `gate-pending` | Generate the gate brief with `python3 ~/dotfiles/skills/todo/scripts/todo.py brief <dag> gate <id>`; use independent review when feasible and record inline review otherwise. Pass the returned GATE line to `python3 ~/dotfiles/skills/todo/scripts/todo.py record <dag> '<line>'`. With the plan's last gate, first apply the aggregate PR size/scope checkpoint in Build waves step 7, then start the aggregate review (`pr-create` Phase 0.3, read-only) alongside the gate; its findings block per that phase's follow-up rule |
+| `in-flight` | Await the harness result; use dispatch --gone only after the builder is confirmed gone |
+| `returned-build` | Apply the one-retry rule, then use the generated resume brief |
+| `returned-failed` | Halt and decide whether the builder may resume |
+| `review-failed` / `gate-failed` | Halt with the review evidence; a failed review requires the user's decision |
+| `failed` / `blocked` / `unknown` | Halt with the reason or missing fact; a blocked ticket needs its Unblock-Check satisfied |
 | `awaiting-review` | Review it (Build waves step 5); re-dispatch it only when a failed review halts and the user approves, or when step 6 ejects it |
+| `verified` | Run the printed land command to prepare its candidate |
 | `landing-pending` | Run `todo.py land <dag> <id>` to recover the owned candidate; run the wave-covering tests externally if evidence is missing, then pass the finished log with `land --log <log>` |
 | `landing-failed` | Run `todo.py land <dag> <id>` to finish retaining evidence and disposing of the failed scratch; after the wave, rebase externally and use `dispatch --gone` |
 | `landing` | Run `todo.py land <dag> <id>` to finish report archival and guarded cleanup after the fast-forward; never pick or test it again |
 | `all-complete` | Apply the aggregate PR size/scope checkpoint in Build waves step 7 unless the last gate already did, then take the requested endpoint: print the delivery handoff, then stop (`build`) or continue into `pr-create` (`through PR`, `through merge-ready`) |
+| `complete` | No ticket action; when every ticket and gate is complete, use the all-complete endpoint |
 
 ticket-review is optional. Do not wait on a critic report.
 
@@ -44,6 +50,8 @@ ticket-review is optional. Do not wait on a critic report.
    branch (step 7), run the suites covering every ticket's `Files:` once on
    the feature branch tip through `longrun.sh`. Keep that baseline log: every
    builder and reviewer gets it as the list of known failures.
+   Record `Feature-Worktree`, `Feature-Branch` and `Baseline-Log` in the primary DAG once at drive creation
+   ([header format](state-detection.md#drive-header)); then use `todo.py status <dag>` for current ticket state.
 2. **Next wave.** From the DAG, take tickets whose `Depends-On` are COMPLETE.
    Lite mode: one ticket at a time unless `Depends-On` is explicit.
    Ask mode: answer this wave's gate questions and record them before any
@@ -85,10 +93,9 @@ ticket-review is optional. Do not wait on a critic report.
    - *Harness runner:* write one throwaway run covering this wave's
      builders; record their results as soon as it returns, then review
      (step 5).
-   - *Fallback:* one `Agent` call per ticket, same turn, background. If the
-     harness's subagents have no skill tool (Devin CLI `run_subagent`), the
-     brief inlines the `tdd` and `verify` SKILL.md paths as read-first files
-     instead of asking the subagent to invoke them.
+   - *Fallback:* one `Agent` call per ticket, same turn, background.
+     The generated brief already includes read-first skill paths for harnesses without a skill tool.
+     Those paths resolve to the helper's own skills checkout, including when testing a branch.
 5. **Review.** The reviewer in `~/dotfiles/skills/shared/EVIDENCE_REVIEWER.md`
    checks each ticket on its own worktree's diff from its base; give it the
    [evidence-review](execution-templates.md#evidence-review) brief generated by

@@ -58,11 +58,27 @@ The DAG and tickets on disk are the guardrails against drift.
 ticket-review is optional and never a build gate.
 See [references/state-detection.md](references/state-detection.md).
 
+## Bookkeeping
+
+For a commit-mode drive, start with `python3 ~/dotfiles/skills/todo/scripts/todo.py status <dag>`.
+The DAG lives in the primary checkout and names the feature worktree, branch and baseline log.
+Use the helper's `Next:` commands for the selected tickets; a refusal is a boundary to resolve, not a reason to edit fields or repair Git by hand.
+`dispatch` creates or resumes isolated workers and prints their briefs.
+`record` saves returned results and verdicts; `brief` generates review and gate prompts.
+`land` prepares a scratch candidate, then validates the agent's external test log before advancing the feature branch.
+The helper never runs agents, suites or waits; wave selection, evidence judgment and escalation stay with the orchestrator.
+The [drive loop](references/auto-driver.md) owns the ordering and recovery rules.
+
+The no-commit exception keeps its existing single-worker, snapshot-based prose path.
+Its removal or migration is the local follow-up `No-commit helper coverage or retirement`, named in the delivery PR body.
+The helper does not automate the `Lands: alone` standalone-PR step either.
+
 ## Drive
 
 Follow [references/auto-driver.md](references/auto-driver.md).
 
-1. Detect state from paths and ticket frontmatter. Do not ingest every ticket body.
+1. Detect planning artifacts, then run `todo.py status <dag>` for ticket state.
+   Do not ingest every ticket body or maintain a second progress store.
 2. If fresh and the user named work: write a thin DAG + compact tickets, or skip
    tickets for a small change. Proceed with authorized, evidence-supported assumptions.
 3. Spawn one BUILD subagent per implementation ticket. Parallel only when
@@ -70,10 +86,11 @@ Follow [references/auto-driver.md](references/auto-driver.md).
    Serialize overlapping files, mutation hubs, integration gates, and
    medium-or-higher risk. When the harness has a phased subagent runner,
    the wave runs as one throwaway script; tickets stay the only state.
-   Each ticket, parallel or solo, builds in its own worktree that the
-   orchestrator cuts; when the user says not to commit, tickets build one
+   Each ticket, parallel or solo, builds in its own worktree that
+   `todo.py dispatch` prepares; when the user says not to commit, tickets build one
    at a time in the feature worktree instead. After spec writes a ticket,
-   only the orchestrator writes Stage and the other ticket fields.
+   only the orchestrator writes its bookkeeping fields, through the helper
+   in commit mode.
 4. Check returned evidence against ACs
    (`../shared/EVIDENCE_REVIEWER.md`). Drift or missing evidence → halt.
 5. Loop until complete or a load-bearing halt; on completion, run the
@@ -90,22 +107,25 @@ user to commit, stash, or choose a separate worktree.
 ## Manual
 
 The session running `/todo manual` is the drive's orchestrator and, once spec has written them, the only writer of its tickets.
-It detects state as a drive does ([references/state-detection.md](references/state-detection.md)), does one step per invocation, and emits the next stage's prompt: a template from [references/prompt-templates.md](references/prompt-templates.md) before the build, else one from [references/execution-templates.md](references/execution-templates.md).
+It detects state with `todo.py status <dag>`, does one step per invocation, and emits the next stage's prompt.
+Before the build it uses [references/prompt-templates.md](references/prompt-templates.md); during a commit-mode build it emits the helper's generated brief unchanged.
 With each prompt, it tells the user to run it and pass its last line to the next `/todo manual`.
 In the build, each step is the orchestrator's part of the [drive loop](references/auto-driver.md#build-waves); step numbers are its Build waves steps:
 
 - Before the first build: the baseline run (step 1).
-- A ready ticket: cut its worktree and write the dispatch fields (step 3), then emit build-ticket with its Worktree, Branch, Base, Baseline log and Report filled in.
-- A passed `RESULT:` line: record `Builder-Result` and `Report` (step 4).
-  Then emit the [evidence-review](references/execution-templates.md#evidence-review) brief for `COMPLETE`, or follow the [one-retry rule](references/auto-driver.md#halt-conditions) for `BUILD` or `FAILED`.
-- A passed `VERIFIED` verdict: run the Land step (step 6).
+- A ready ticket: run `todo.py dispatch <dag> <id>` and emit its brief.
+- A returned `RESULT:` line: pass the message to `todo.py record <dag>`.
+  For COMPLETE, emit `todo.py brief <dag> review <id>`; otherwise apply the drive loop's one-retry rule.
+- A returned verdict: pass it to `todo.py record <dag>`.
+  For VERIFIED, run `todo.py land <dag> <id>`, run the covering suites in its candidate worktree, then pass that log to `todo.py land <dag> <id> --log <log>`.
   For a `Lands: alone` ticket, emit the `pr-create` prompt for its own branch instead of opening the PR.
-  For a ticket the Land step ejects, emit build-ticket-resume with its Landing failure filled in instead of re-dispatching it.
+  For an ejected ticket, follow the drive loop's after-wave recovery, then emit the resume brief from `todo.py dispatch`.
   DRIFT-DETECTED or EVIDENCE-INSUFFICIENT is the drive loop's halt.
-- A passed `GATE` line: set the gate's Stage by the contract's [integration-gate rule](../shared/TICKET_CONTRACT.md#integration-gates).
+- A ready gate: emit `todo.py brief <dag> gate <id>`; pass its returned GATE line to `todo.py record <dag>`.
   A FAIL is the drive loop's halt.
 - A ticket whose builder is in flight and has no passed line: report it as in flight and emit nothing new for it until the user passes its line or says the builder is gone; then the [resume rules](references/state-detection.md#stage-inference) apply.
 
+For the no-commit exception, retain the drive loop's manual fields and snapshot briefs instead of helper write commands.
 A `through PR` or `through merge-ready` endpoint adds the `pr-create` prompt after the build stage.
 
 ## Escalation
@@ -119,6 +139,8 @@ See `~/dotfiles/skills/shared/ASSUMPTION_TIERS.md`.
 
 For `/todo status`, list the detected state, present artifacts, ticket stages,
 staleness warnings, and the recommended next skill. Do not execute that skill.
+When a drive DAG exists, use `todo.py status <dag>` as the source for ticket states and `Next:` commands.
+Before a DAG exists, report the pre-drive inventory without creating or editing artifacts.
 
 When tickets exist, show a Markdown table with `Stage` and `Tickets` columns,
 counting implementation tickets by their current `Stage:` values.
@@ -128,7 +150,7 @@ blockers, and the next action.
 Count only `Stage: COMPLETE` as complete.
 Report integration gates separately; exclude them from the implementation total.
 
-Derive progress from `.agent-local/tickets/` and `.agent-local/plan/` on each run.
+Read current progress through the helper on each run, not from a previous response.
 No progress files, history, percentages, graphical bars, or generated diagrams.
 
 Driving: short status, then either the next halt question or the delivery handoff.

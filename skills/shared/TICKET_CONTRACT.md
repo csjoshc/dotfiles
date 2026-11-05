@@ -41,7 +41,7 @@ After `NEW`, the drive's orchestrator sets every `Stage` value, and builders rep
 Use file count as a review signal, not an automatic split or approval gate.
 Keep tests and required consumer migrations with the behavior they validate.
 
-Optional: `Blocks`, `Type` (`integration-gate` for gates), `Gate` (the gate that validates this ticket), `Validates` (on a gate: the tickets it proves), `Read-First`, `Assumptions-Validated` (PRD assumption ids), `Regression-Baseline` (commands that must stay green), `Lands`.
+Optional: `Risk` (`low | medium | high`, required for helper dispatch), `Blocks`, `Type` (`integration-gate` for gates), `Gate` (the gate that validates this ticket), `Validates` (on a gate: the tickets it proves), `Read-First`, `Assumptions-Validated` (PRD assumption ids), `Regression-Baseline` (commands that must stay green), `Lands`.
 `Lands` is `alone | with-plan`: `alone` merges as its own PR off the default branch once its checks pass; `with-plan`, the default, merges with the rest of the plan.
 A `BLOCKED` ticket also needs `Blocked-By` (what it waits for) and `Unblock-Check` (one command that exits 0 once unblocked).
 
@@ -88,8 +88,10 @@ The derived worker path and branch remain owned by this DAG and ticket.
 A missing worker is recreated only from its surviving owned branch with required archived evidence; foreign registrations or missing evidence halt.
 Tickets created before the helper may lack `Dispatches` and `Ticket-Hash`; absence is not a malformed ticket.
 A ticket that landing ejects is re-dispatched after its branch is rebased onto the feature tip, so its re-dispatch also sets `Base` to that tip.
+The helper refuses redispatch while that base is stale.
 
 In commit mode, `todo.py land <dag> <id>` prepares or recovers an owned detached scratch candidate.
+An unfinished candidate or cleanup must finish before another ticket may start landing.
 The agent runs the wave-covering tests externally through `longrun.sh`, with logs in the primary plan's `reports/`.
 `todo.py land <dag> <id> --log <log>` validates a finished exit sidecar, the current clean candidate tree, the exact reviewed patch and the feature parent.
 It archives evidence as `reports/<id>-<Dispatches>-<candidate-sha>.log` with its `.exit`, refusing different bytes at an existing destination.
@@ -121,6 +123,10 @@ When the user said not to commit, nothing lands: after the review passes, the or
 
 A ticket that fails or is blocked uses `todo.py record <dag> 'STAGE <id>: FAILED <reason>'` or `STAGE <id>: BLOCKED <blocked-by> UNBLOCK-CHECK <command>`.
 The latter writes `Stage: BLOCKED`, `Blocked-By` and `Unblock-Check`; FAILED writes `Stage: FAILED`, with the reason retained in the agent's message or report.
+
+- `Blocked-By: <reason>`: the condition preventing progress.
+- `Unblock-Check: <command>`: the check that establishes when the block is resolved.
+
 No-commit mode keeps the manual writes.
 
 ## Body

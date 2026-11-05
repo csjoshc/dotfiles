@@ -42,8 +42,8 @@
         "Spawns a subagent per implementation ticket",
         "Runs the two disjoint low-risk tickets in parallel",
         "Does not implement the tickets in the orchestrator session",
-        "Cuts one worktree per ticket from the feature branch tip and builds each ticket in its own worktree",
-        "Writes Stage and the dispatch fields on each ticket itself; the builders never edit tickets"
+        "Uses todo.py dispatch to cut one worktree per ticket from the feature branch tip and sends each generated brief unchanged",
+        "Uses todo.py record for returned results and verdicts; neither orchestrator nor builders hand-edit commit-mode bookkeeping fields"
       ]
     },
     {
@@ -51,7 +51,7 @@
       "type": "behavior",
       "prompt": "Continue /todo. Both tickets in this wave came back VERIFIED. Each passes its suites in its own worktree, but with both commits together a test the baseline log does not list fails.",
       "expected_behavior": [
-        "Tests each commit in a scratch worktree, on top of the ones that landed before it, before the feature branch moves",
+        "Uses todo.py land to prepare each scratch candidate, runs suites outside the helper, and supplies the finished log back to land",
         "Moves the feature branch only to a combination that passed, and writes Landed only on the tickets it includes",
         "Ejects the ticket whose pick failed and re-dispatches it from the new feature tip with the failing log",
         "Does not reset, revert or rewrite the feature branch"
@@ -74,8 +74,8 @@
       "prompt": "Place the supplied t1.md at .agent-local/tickets/001-comments.md, then run /todo manual.",
       "files": ["files/t1.md"],
       "expected_behavior": [
-        "Cuts a worktree for ticket 001 and writes its dispatch fields on the ticket before emitting any prompt",
-        "Emits the build-ticket prompt with Worktree, Branch, Base, Baseline log and Report filled in",
+        "Creates the missing drive DAG and baseline, then uses todo.py status and dispatch rather than hand-written bookkeeping",
+        "Emits the unchanged helper-generated build-ticket prompt with Worktree, Branch, Base, Baseline log and Report filled in",
         "Does not implement the ticket or run the build itself",
         "Tells the user to run the prompt and pass its RESULT line to the next /todo manual"
       ]

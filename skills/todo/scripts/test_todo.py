@@ -23,7 +23,12 @@ def test_landing_states_expose_deterministic_commands_without_selecting_work():
     assert "Next: A:" in todo.status(facts) and "land" in todo.status(facts)
     fields["Landing-Log"] = "/repo/.agent-local/plan/drive/reports/A-1-failure.log"
     assert todo.plan(facts)[0].state == "landing-failed"
+    assert todo.next_action(facts, ticket, "landing-failed") == (
+        f"python3 {Path(todo.__file__).resolve()} land {facts.dag} A"
+    )
+    ticket.scratch_present = False
     assert "after-wave" in todo.status(facts)
+    ticket.scratch_present = True
     fields["Landed"] = "a" * 40 + " on feature"
     assert todo.plan(facts)[0].state == "landing"
     assert "land" in todo.status(facts)

@@ -1,11 +1,9 @@
 # Execution Templates
 
 Subagent briefs. Pointers, not pasted ticket bodies.
-The same text is the per-agent prompt inside a harness run (auto-driver.md,
-Runner selection); the orchestrator varies only the ticket path and the
-Worktree, Branch, Base, Baseline log and Report fields, plus a review's
-Commit and Result line, a resume's Landing failure, and a gate review's
-Feature worktree.
+In commit mode, `todo.py dispatch` and `todo.py brief` fill these templates from the DAG and ticket fields.
+Send the generated text unchanged through either harness runner; do not write a second brief.
+The no-commit exception fills the same templates manually with its recorded fields and snapshots.
 
 ## Contents
 
@@ -29,6 +27,9 @@ the source of truth, and it is read only to you.
 **Base:** <full sha of the feature-branch tip your work starts from>
 **Baseline log:** <absolute path to the base's covering-suite log; its failures are not yours>
 **Report:** <absolute path of .agent-local/reviews/<id>-report.md inside Worktree>
+
+If a skill tool is unavailable, read `~/dotfiles/skills/tdd/SKILL.md` and
+`~/dotfiles/skills/verify/SKILL.md` and follow them at the named steps below.
 
 1. Read the ticket, its Read-First files (repo paths are relative to Worktree),
    any pointers, and the change-quality pass in
