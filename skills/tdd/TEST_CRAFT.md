@@ -62,8 +62,8 @@ At load 9-12 on 16 cores one start cost git 20-40 ms, python3 40-90 ms, ps 73 ms
   A tree a script ran in names itself in absolute links and config files, so a clone of it must rename those, or the clone points at the base.
   Six `--fix-links` cases now clone one bootstrapped home: the e2e bootstrap tier went from 55 `bootstrap.sh` runs and 114 s to 50 runs and 98 s serial.
 - **Drive a CLI's `main()` in process.** A fresh interpreter per case was most of the time of 477 merge-gate tests: run `main()` with a cleared env, the cwd, stdin and stderr patched (`skills/hooks/test_merge_gate.py`, `DtCase.dt`): 50 s to 6 s.
-- **Start a Python test double without `site`.** A fake that needs only the stdlib runs as `python3 -I -S`: the fake `omp` went from 54 to 29 ms a call, and a first `bootstrap.sh` run makes 16 calls (`tests/bootstrap/conftest.py`).
   Keep a few real-process tests for the entry point, stdin and import cost, and run a mutant of the code under test to prove the in-process path still fails.
+- **Start a Python test double without `site`.** A fake that needs only the stdlib runs as `python3 -I -S`: the fake `omp` went from 54 to 29 ms a call, and a first `bootstrap.sh` run makes 16 calls (`tests/bootstrap/conftest.py`).
 - **Give slow tests a tier, not a deletion.** A test that needs real git hooks, a tmux or mux server, a wall-clock timeout or an installer, and takes over 1 s, is marked `slow` and runs when its group is selected or in a plain run; a `--fast` gate that skips `slow` and `e2e` holds the loop under 30 s.
   Give the tier its own budget so a slow test cannot hide in the cheap one.
 - **A test of a decision must not wait on the clock.** The merge gate fails closed when a git probe passes 3 s; under load that flipped allow cases to block.
