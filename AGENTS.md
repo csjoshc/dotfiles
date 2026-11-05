@@ -101,7 +101,7 @@ Fast gate: `tests/run.sh --fast` runs every suite without the `slow` and `e2e` t
 `slow` marks a test that needs real git hooks, a tmux or mux server, a wall-clock timeout or an installer run; mark one that takes over 1 s that way instead of deleting it.
 `--changed` keeps the slow tests of every group it selects, so a change to a path they cover still runs them; `--fast` is the explicit way to skip them.
 Process starts are the cost here (about 7 ms each, and spawn throughput stops scaling at 4 workers), so drive logic in-process (`DtCase.dt` does) and build fixtures once.
-Ticket loop: `tests/run.sh --changed` (`--changed=HEAD` on a branch that holds a whole plan, so earlier tickets' paths drop out) runs what `tests/suites.toml` maps the change to and leaves out the `e2e` tier (a `bootstrap.sh` run or a real external tool); this is what "the suites covering your files" means here.
+Ticket loop: `tests/run.sh --changed` (`--changed=HEAD` on a branch that holds a whole plan, so earlier tickets' paths drop out) runs what `tests/suites.toml` maps the change to and leaves out the `e2e` tier (a `bootstrap.sh` run or a real external tool; `--e2e` keeps it for the selected files); this is what "the suites covering your files" means here.
 `python3 -B tests/scope.py` prints the plan in under a second.
 A new pytest file goes in its group's directory, a new top-level path needs a map entry, or `tests/repo/suites_map_test.py` fails.
 `tests/run.sh --strict` runs once per PR, at the integration gate or before `pr-create`; never run `tests/run.sh` or `--skills` inside a ticket.

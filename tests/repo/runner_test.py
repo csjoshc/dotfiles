@@ -83,10 +83,10 @@ def scoped(tmp_path):
         shutil.copy2(RUN.parent / name, repo / "tests" / name)
     shutil.copytree(RUN.parent / "suites", repo / "tests/suites")
     (repo / "tests/suites.toml").write_text(
-        'untested = ["docs/*"]\n\n'
+        'untested = ["docs/*"]\ne2e_only = ["nvim/init.lua"]\n\n'
         '[repo]\ntests = ["tests/repo"]\nalways = true\n\n'
         '[bootstrap]\ntests = ["tests/bootstrap"]\ncovers = ["lib/*"]\n\n'
-        '[bootstrap.files]\n"tests/bootstrap/a_test.py" = ["tools/a.py"]\n\n'
+        '[bootstrap.files]\n"tests/bootstrap/a_test.py" = ["bootstrap.sh", "tools/a.py"]\n\n'
         '[skills]\nsuite = "skills"\ncovers = ["lib/*"]\n\n'
         '[skills.files]\n"skills/a/test_a.py" = ["skills/a/*"]\n"skills/b/test_b.py" = ["skills/b/*"]\n')
     (repo / "tools").mkdir()
@@ -148,6 +148,29 @@ def test_changed_leaves_out_e2e_and_a_plain_run_keeps_it(scoped):
     for suite in ("bootstrap", "skills"):
         result, uv_calls = run_sh(f"--{suite}")
         assert "e2e" not in uv_calls[suite] and "left out" not in result.stdout, result.stdout
+
+
+def test_changed_e2e_keeps_the_e2e_tests_of_the_files_it_selects(scoped):
+    repo, run_sh = scoped
+    (repo / "skills/a/SKILL.md").write_text("x\n")
+    (repo / "nvim").mkdir()
+    (repo / "nvim/init.lua").write_text("x\n")  # e2e only: only scope's --e2e runs a_test.py, which reads bootstrap.sh
+    result, uv_calls = run_sh("--e2e", "--changed=HEAD")
+    assert sorted(uv_calls) == ["bootstrap", "skills"], result.stdout
+    assert uv_calls["bootstrap"].split()[-2:] == ["tests/bootstrap/a_test.py", "tests/repo"], result.stdout
+    assert uv_calls["skills"].split()[-1] == "skills/a/test_a.py", result.stdout
+    assert all(" -m not " not in call for call in uv_calls.values()), uv_calls  # no marker filter: e2e and slow run
+    assert has_line(r"^changed: included e2e: tests marked e2e in the selected files \(bootstrap, skills\)$",
+                    result.stdout), result.stdout
+    assert "left out" not in result.stdout, result.stdout
+
+
+def test_e2e_without_changed_or_with_fast_is_a_usage_error_in_any_order(scoped):
+    _, run_sh = scoped
+    for args in (["--e2e"], ["--fast", "--changed=HEAD", "--e2e"], ["--e2e", "--changed=HEAD", "--fast"]):
+        result, uv_calls = run_sh(*args)
+        assert (result.returncode, uv_calls) == (2, {}), args
+        assert has_line(r"^usage: tests/run\.sh .*--e2e", result.stdout), result.stdout
 
 
 def test_changed_runs_only_the_skills_files_scope_names(scoped):

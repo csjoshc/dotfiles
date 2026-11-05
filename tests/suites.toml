@@ -7,7 +7,8 @@
 # edits here) maps each test file of a group to what its tests and the code they run read; a path
 # only `files` entries match runs those files, and the group's `covers` keep what every file shares.
 # A file with e2e tests also names bootstrap.sh; what only a full bootstrap.sh run reaches is `e2e_only`.
-# --changed leaves out the e2e tier: `-m "not e2e"` on both pytest runs.
+# --changed leaves out the e2e tier: `-m "not e2e"` on both pytest runs. --changed --e2e keeps the e2e tests
+# of the files it selects, and an `e2e_only` path then runs what an edit to bootstrap.sh runs.
 # A plain run and CI run every tier; `uv run pytest -q -p no:xdist <file>` is the edit loop.
 # `covers` came from what each group's tests and the code they run reference; when unsure, a path goes
 # to the broader group, since an extra run costs seconds and a skipped test costs a bug.

@@ -4,10 +4,11 @@ tests/suites.toml maps each group to its tests and the paths it covers. A change
 group that covers it plus the `always` groups. A group's `files` table maps each of its test files to
 the paths that file reads: a path only `files` entries match runs those files, and editing a listed
 file runs it. A path in `e2e_only` is read only by e2e tests, which --changed leaves out, so it runs
-just the `always` groups. A path in `everything` (the runner, this map) runs every group whole, and so
+just the `always` groups; with --e2e (`run.sh --changed --e2e` keeps the e2e tests) it runs what an
+edit to bootstrap.sh runs. A path in `everything` (the runner, this map) runs every group whole, and so
 does a path no group covers and the map does not list: a gap in the map costs time, never a skipped test.
 
-  python3 tests/scope.py [--base REF] [--paths PATH ...] [--map FILE]
+  python3 tests/scope.py [--base REF] [--paths PATH ...] [--map FILE] [--e2e]
 
 prints three lines for run.sh (`suites:`, `pytest:`, `skills:`) and, on stderr,
 why each path runs what it runs. `pytest:` names test files for a partly selected group and the dir for
@@ -28,7 +29,8 @@ HERE = Path(__file__).resolve().parent
 # The run.sh suite that hosts the one pytest run.
 PYTEST_SUITE = "bootstrap"
 SKILLS_SUITE = "skills"
-E2E_ONLY = "e2e only; tests/run.sh --bootstrap runs it"
+BOOTSTRAP = "bootstrap.sh"
+E2E_ONLY = "e2e only; tests/run.sh --changed --e2e runs it"
 
 
 @dataclass(frozen=True)
@@ -86,7 +88,7 @@ def covered(path: str, patterns: Iterable[str]) -> bool:
 
 
 def select(changed: Iterable[str], groups: dict[str, Group], untested: Sequence[str] = (),
-           everything: Sequence[str] = (), e2e_only: Sequence[str] = ()) -> Selection:
+           everything: Sequence[str] = (), e2e_only: Sequence[str] = (), *, e2e: bool = False) -> Selection:
     paths = sorted(set(changed))
     reasons: list[tuple[str, tuple[str, ...]]] = []
     unmatched: list[str] = []
@@ -94,13 +96,15 @@ def select(changed: Iterable[str], groups: dict[str, Group], untested: Sequence[
     files: dict[str, set[str]] = {}
     run_all = False
     for path in paths:
-        if covered(path, everything):
+        # Only a full bootstrap.sh run reads an e2e_only path, so with e2e kept it selects what a bootstrap.sh edit does.
+        via = BOOTSTRAP if e2e and path in e2e_only else path
+        if covered(via, everything):
             reasons.append((path, ("everything",)))
             run_all = True
             continue
-        covering = tuple(sorted(g.name for g in groups.values() if not g.always and covered(path, g.covers)))
-        by_always = tuple(sorted(g.name for g in groups.values() if g.always and covered(path, g.covers)))
-        reads = {g.name: sorted(f for f, pats in g.files.items() if path == f or covered(path, pats))
+        covering = tuple(sorted(g.name for g in groups.values() if not g.always and covered(via, g.covers)))
+        by_always = tuple(sorted(g.name for g in groups.values() if g.always and covered(via, g.covers)))
+        reads = {g.name: sorted(f for f, pats in g.files.items() if via == f or covered(via, pats))
                  for g in groups.values() if g.name not in covering}
         reads = {name: fs for name, fs in reads.items() if fs}
         why = covering + tuple(f"{name} ({', '.join(fs)})" for name, fs in sorted(reads.items()))
@@ -146,11 +150,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--base", default="origin/main", help="diff against the merge-base with this ref")
     parser.add_argument("--paths", nargs="*", help="these changed paths instead of asking git")
     parser.add_argument("--map", type=Path, default=HERE / "suites.toml")
+    parser.add_argument("--e2e", action="store_true", help="the run keeps e2e tests (run.sh --changed --e2e)")
     args = parser.parse_args(argv)
     suites_map = load(args.map)
     groups = suites_map.groups
     changed = args.paths if args.paths is not None else changed_paths(HERE.parent, args.base)
-    selection = select(changed, groups, suites_map.untested, suites_map.everything, suites_map.e2e_only)
+    selection = select(changed, groups, suites_map.untested, suites_map.everything, suites_map.e2e_only, e2e=args.e2e)
     for path, covering in selection.reasons:
         why = ", ".join(covering) or ("untested" if path not in selection.unmatched
                                       else "no group covers it; running everything")
