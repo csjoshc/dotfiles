@@ -135,7 +135,7 @@ function M.apply(config)
 		wsl.configure(config, { "/usr/bin/zsh", "-lc", "exec bash " .. wezterm.shell_join_args({ attach }) })
 		config.default_prog = platform.shell_prog()
 		local env = config.set_environment_variables
-		env.WSLENV = env.WSLENV .. ":BOOTSTRAP_TMUX_FRONTEND:WEZTERM_TMUX_CLI/p:WEZTERM_TMUX_DISTRO:WEZTERM_UNIX_SOCKET"
+		env.WSLENV = env.WSLENV .. ":WEZTERM_TMUX_CLI/p:WEZTERM_TMUX_DISTRO:WEZTERM_UNIX_SOCKET"
 		env.WEZTERM_TMUX_CLI = wezterm.executable_dir .. "/wezterm.exe"
 		env.WEZTERM_TMUX_DISTRO = wsl.distribution
 	else
@@ -154,7 +154,6 @@ function M.apply(config)
 			wezterm.background_child_process({ tmux, "-L", server, "source-file", dir .. "/theme-" .. mode .. ".conf" })
 		end)
 	end
-	config.set_environment_variables.BOOTSTRAP_TMUX_FRONTEND = "wezterm"
 	-- Agents raise banners through OSC 777 (notify.sh); WezTerm shows them when not in front.
 	config.notification_handling = "SuppressFromFocusedWindow"
 	-- Explicit backgrounds stay opaque, so an inactive pane's dark background reads as solid
