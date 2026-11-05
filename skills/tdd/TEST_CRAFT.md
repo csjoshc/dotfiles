@@ -73,6 +73,8 @@ At load 9-12 on 16 cores one start cost git 20-40 ms, python3 40-90 ms, ps 73 ms
 - **Make races deterministic.** A fixed short timeout fails under load; start the timer only once the process it bounds has written a file the test watches (`tests/dt/dt_platform_test.py`).
   When two tests own one racy behavior, delete the copy instead of fixing both: `tests/dt/up_test.py` dropped its kill check because `dt_platform_test.py` owns it.
 - **Compare speed only against itself, in one window.** Other load swung the `tests/git` suite from 1.7 s to 6.3 s within half an hour; alternate old and new runs, print the load, and report the spread.
+- **Run `main()` in process only when the test reads what Python writes.** `redirect_stdout` catches Python's writes, not a child's on fd 1 and 2, and an `exec` would replace the test runner.
+  `skills/skillsmith/test_skill_audit.py` moved in process (49 processes to 2, which keep the exit code covered); `skills/shared/test_credential_exec.py` execs and checks what reaches the fds, and `sync.py`'s link tests reach a child with inherited fds, so both stay real processes.
 
 ---
 
