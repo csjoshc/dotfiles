@@ -565,13 +565,14 @@ class SessionTests(unittest.TestCase):
 
     def test_cold_start_close_and_reopen_keep_one_session(self):
         first = self.window(3)
-        self.wait(lambda: self.sessions() and self.sessions()[0][1] == "1", "no session on cold start")
+        # One sessions() per poll: a second call can find the list emptied and raise IndexError.
+        self.wait(lambda: (s := self.sessions()) and s[0][1] == "1", "no session on cold start")
         self.assertEqual(self.tmux("show-options", "-gv", "status-position").strip(), "top")
         session = self.sessions()[0][0]
         first.wait(10)
-        self.wait(lambda: self.sessions() and self.sessions()[0][1] == "0", "closing did not detach")
+        self.wait(lambda: (s := self.sessions()) and s[0][1] == "0", "closing did not detach")
         self.window(3)
-        self.wait(lambda: self.sessions() and self.sessions()[0][1] == "1", "reopen did not attach")
+        self.wait(lambda: (s := self.sessions()) and s[0][1] == "1", "reopen did not attach")
         self.assertEqual([s[0] for s in self.sessions()], [session])
 
     def test_move_to_window_works_from_a_session_the_workspace_picker_made(self):
