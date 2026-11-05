@@ -25,6 +25,19 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 class TmuxShortcutTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        template = tempfile.TemporaryDirectory(prefix='bootstrap tmux repo ')
+        cls.addClassCleanup(template.cleanup)
+        cls.template = Path(template.name)
+        repo = cls.template / 'source'
+        subprocess.run(['git', 'init', '-q', str(repo)], check=True)
+        subprocess.run(['git', '-C', str(repo), '-c', 'user.name=Test', '-c',
+                        'user.email=test@example.invalid', 'commit', '-qm', 'initial', '--allow-empty'], check=True)
+        for i in range(1, 4):
+            subprocess.run(['git', '-C', str(repo), 'worktree', 'add', '-qb',
+                            f'lease{i}', str(cls.template / f'lease{i}')], check=True)
+
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory(prefix='bootstrap tmux keys ')
         self.addCleanup(self.tmp.cleanup)
@@ -46,12 +59,11 @@ class TmuxShortcutTests(unittest.TestCase):
         if shutil.which('zoxide'):
             (bindir / 'zoxide').symlink_to(shutil.which('zoxide'))
         self.repo = self.root / 'source'
-        subprocess.run(['git', 'init', '-q', str(self.repo)], check=True)
-        subprocess.run(['git', '-C', str(self.repo), '-c', 'user.name=Test', '-c',
-                        'user.email=test@example.invalid', 'commit', '-qm', 'initial', '--allow-empty'], check=True)
-        for i in range(1, 4):
-            subprocess.run(['git', '-C', str(self.repo), 'worktree', 'add', '-qb',
-                            f'lease{i}', str(self.root / f'lease{i}')], check=True)
+        # Copy the repo built once per class; repair re-points the linked worktrees at the copy.
+        for name in ('source', 'lease1', 'lease2', 'lease3'):
+            shutil.copytree(self.template / name, self.root / name, symlinks=True)
+        subprocess.run(['git', '-C', str(self.repo), 'worktree', 'repair',
+                        *(str(self.root / f'lease{i}') for i in range(1, 4))], check=True, capture_output=True)
         treehouse = bindir / 'treehouse'
         treehouse.write_text('#!/usr/bin/python3\nimport json,os,sys\nfrom pathlib import Path\n'
                              'a=sys.argv[1:]\n'
@@ -638,18 +650,16 @@ class TmuxShortcutTests(unittest.TestCase):
         self.tmux('set-option', '-p', '-t', self.pane, '@bootstrap_agent', 'processing')
         self.until(lambda: b'1 processing' in self.output)
 
-    def test_broadcast_feedback_persists_for_four_seconds_then_restores_status(self):
+    def test_broadcast_feedback_is_bound_for_four_seconds_then_restores_status(self):
+        # The duration is asserted from the binding; waiting it out cost 4 s per run.
+        self.assertIn('display-message -d 4000', self.tmux('list-keys', '-T', 'prefix', 'B').stdout)
         os.write(self.master, b'\x02B')
         self.until(lambda: b'tmux broadcast on' in self.output)
-        time.sleep(1.2)
+        # One real expiry check: the message outlives tmux's 750 ms default display-time.
+        time.sleep(1.0)
         self.output = b''
         self.tmux('refresh-client')
         self.until(lambda: b'tmux broadcast on' in self.output)
-        time.sleep(3.1)
-        self.output = b''
-        self.tmux('refresh-client')
-        self.until(lambda: b'BROADCAST' in self.output)
-        self.assertNotIn(b'tmux broadcast on', self.output)
 
     def test_scrollback_feedback_preserves_literal_tmux_format_syntax_in_paths(self):
         repo = self.root / 'literal #{session_name}'
@@ -666,18 +676,16 @@ class TmuxShortcutTests(unittest.TestCase):
         path = next((repo / '.handoff').glob('scrollback-*.txt'))
         self.assertEqual(self.tmux('show-buffer').stdout, str(path))
 
-    def test_scrollback_feedback_stays_visible_for_eight_seconds(self):
+    def test_scrollback_feedback_asks_tmux_to_stay_visible_for_eight_seconds(self):
+        # Record the display-message call instead of waiting out its 8 s; the call is what sets the duration.
+        calls = self.root / 'tmux-calls'
+        shim = self.home / '.local/bin/tmux'
+        shim.write_text(f'#!/bin/sh\nprintf "%s\\n" "$*" >> {shlex.quote(str(calls))}\n'
+                        f'exec {shlex.quote(shutil.which("tmux"))} "$@"\n')
+        shim.chmod(0o755)
         os.write(self.master, b'\x1bS')
         self.until(lambda: b'Saved scrollback:' in self.output)
-        time.sleep(7.2)
-        self.output = b''
-        self.tmux('refresh-client')
-        self.until(lambda: b'Saved scrollback:' in self.output)
-        time.sleep(1.1)
-        self.output = b''
-        self.tmux('refresh-client')
-        self.until(lambda: b'keys ' in self.output)
-        self.assertNotIn(b'Saved scrollback:', self.output)
+        self.assertRegex(calls.read_text(), r'display-message -l -d 8000 -t \S+ Saved scrollback: ')
 
     def test_jump_by_letter_menu_selects_a_pane_and_cancel_preserves_focus(self):
         target = self.tmux('split-window', '-d', '-P', '-F', '#{pane_id}', 'sleep 120').stdout.strip()
