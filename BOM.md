@@ -201,6 +201,23 @@ Apps read these at launch; press-and-hold needs a logout.
 - Python 3.11+ (`tomllib`) as `python3`; Homebrew's comes with the Brewfile.
 - Footguns: `warp/README.md`.
 
+## Orca evaluation (macOS)
+
+- Orca is an opt-in capability evaluation, not a replacement for the configured terminals.
+  Install the official cask with `brew install --cask stablyai/orca/orca`; bare `orca` is the unrelated Plotly cask.
+  It is intentionally outside the default Brewfile while the migration is being evaluated.
+- Run `python3 -B tests/terminal/platforms/orca_probe.py --scratch ~/dotfiles/.agent-local` from the checkout under test.
+  The probe uses a fresh HOME and Orca profile, disables status hooks before headless startup, creates and closes one synthetic terminal, and stops its own runtime.
+  Private logs and `report.json` remain in the printed fixture directory.
+- Add `--worktrees` to test a disposable Git repo and externally created worktree, including a path with spaces and Unicode.
+  It verifies terminal cwd, branch and file isolation, rejects a stale split target, and compares the resulting pane's workspace metadata.
+  A nonzero exit with `gaps` records a reproduced parity blocker; an `error` means the probe could not finish.
+  This does not exercise Treehouse leases or approve a workspace-based replacement for the existing fan-out grid.
+- Fast checks: `uv run pytest -q -p no:xdist -m pure tests/terminal/orca_probe_test.py`.
+  These run in-process under the root no-spawn guard; the live probe is explicitly invoked, not collected by pytest or the changed-scope runner.
+- Do not launch agents in the normal Orca profile until managed-hook ownership and effective permissions are reconciled.
+  Desktop UX, worktree leases, guard enforcement, Windows/WSL and Android remain unverified; [PARITY.md](PARITY.md) owns the evaluation status.
+
 ## Agent status and hooks
 
 - `wezterm-notify waiting|error|done` flags the calling pane in either terminal (tint, tab color, badge, notification): orange needs input, red failed, green finished.

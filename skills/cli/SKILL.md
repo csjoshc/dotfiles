@@ -57,6 +57,7 @@ Available CLI tools on this system. Prefer these over manual file manipulation u
 |------|---------|-----------------|
 | `ollama` | Local LLM runtime | `ollama list`, `ollama run` |
 | `hub-tool` | Docker registry | `hub-tool --help` |
+| `orca` | Orca IDE runtime, from `stablyai/orca/orca` | `orca status --json`, `orca --help` |
 
 ## Workflow
 

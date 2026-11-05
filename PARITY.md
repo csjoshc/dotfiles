@@ -6,6 +6,41 @@ The [generated keybinding reference](docs/terminal-bindings.md) maps iTerm2 (Mac
 This table covers behaviors, where each half lives, and the gaps.
 A change to one column is not done until the other columns are updated or a gap row is added.
 
+Orca is an opt-in macOS capability evaluation, not yet a configured parity target.
+Keep-or-remove review: **2026-11-19**.
+The isolated headless probe covers hook disablement, synthetic terminal lifecycle and optional worktree routing; [setup and probe instructions](BOM.md#orca-evaluation-macos) name the remaining acceptance gaps.
+On Orca 1.4.250, `path:` selectors reach an externally created Git worktree and a directly created terminal has the correct workspace context.
+A split can run in that child worktree, but `terminal list` still reports its source `worktreeId`, `worktreePath` and branch.
+The `--worktrees` probe treats this as a parity failure, not successful clone/fan-out support; desktop rendering and Treehouse lease integration remain unverified.
+Hook ownership also needs a supported integration path: the released hook server gates status ingestion on `statusHooksEnabled`, and disabling hooks is not a documented install-only switch.
+No normal-profile hook changes or transfer of managed-key ownership is approved.
+Hook server source: https://github.com/stablyai/orca/blob/v1.4.250/src/main/agent-hooks/server/server-lifecycle.ts
+
+The inspected RPC contracts do not supply a supported mixed-worktree terminal grid.
+`TerminalSplit` inherits the source workspace, while the cross-workspace layout command is documented for restored editor tabs.
+Moving a terminal into a separate workspace would still change the existing clone/fan-out UX.
+Terminal contract: https://github.com/stablyai/orca/blob/v1.4.250/src/shared/rpc-contract/terminal-unary-params.ts
+Layout contract: https://github.com/stablyai/orca/blob/v1.4.250/src/shared/rpc-contract/workspace-layout-params.ts
+
+Required contracts before a full-parity adapter:
+- A pane's execution worktree must be independent of the grid containing it, with consistent branch, files/diffs, agent identity, restore and mobile targeting.
+  A cwd override or cross-workspace tab move alone does not meet this requirement.
+- An externally managed hook mode must keep ingestion and agent launch enabled without installing, updating or removing agent configuration during startup, launch, toggles or upgrades.
+  The inspected per-agent hook gate uses `disabledTuiAgents`, so disabling an agent is not an acceptable install-only control.
+- Treehouse remains the allocation and cleanup owner of leased worktrees; terminal/layout operations must not acquire a competing deletion role.
+  Acceptance must include partial-failure rollback and preservation of unrelated panes and modified leases.
+
+Per-agent hook gate: https://github.com/stablyai/orca/blob/v1.4.250/src/shared/agent-hook-listener/configuration/agent-status-hooks-setting.ts
+Upstream prototyping is limited to per-provider external hook ownership for Claude-family wrappers such as `g-claude`, and Devin.
+The isolated source prototype has in-process configuration-preservation and stopped-runtime CLI checks; it is not installed or approved for cutover.
+Native event delivery, actual wrapper execution, other providers and non-Mac ownership remain unverified.
+External Claude account provisioning is owner-managed in the prototype, not accepted as full account-management UX parity.
+Mixed-worktree grids, private-RPC adapters and relaxed UX contracts remain outside that approval.
+Cutover requires normal desktop-app use after UAT, not continued operation through the capability probe.
+Deliver a verified isolated desktop UAT launch command and a reproducible build/configuration recipe in `BOM.md`, using the existing drift-check and settings-migration workflow.
+The recipe must identify the release or source revision, preserve machine-local credentials and sessions, and support safe reapplication without copying an internal profile database.
+Temporary probe directories and an unpublished, uncommitted checkout do not satisfy that delivery gate.
+
 | Behavior | iTerm2 | WezTerm (Mac and Windows, tmux default) | WezTerm (Mac, native opt-out) | WezTerm (Windows, native fallback) | Warp (Mac) |
 |---|---|---|---|---|---|
 | Theme Catppuccin Mocha, or Latte with its accents darkened to 4.5:1 (`latte_ink`) in light mode (`theme/palette.json`, enforced by `tests/repo/palette_test.py`), JetBrainsMonoNF 14, 160x44, 20k scrollback, opaque | `profile()` in `iterm_profile.py` | `look.lua`; tmux history 100k (`wsl/tmux.conf`) | `look.lua` | same | `PALETTE` and `SETTINGS` in `warp_config.py`; background is Mocha's mantle `#181825` under Warp's block chrome; scrollback is per block at Warp's default |
