@@ -16,6 +16,7 @@
 # A change here runs every group: the runner, the selector, this map and what every pytest run loads.
 everything = [
   "conftest.py",
+  "git/ignore",
   "pyproject.toml",
   "tests/conftest.py",
   "tests/run.sh",
@@ -34,7 +35,6 @@ untested = [
   "BOM.md",
   "GEMINI.md",
   "PARITY.md",
-  "README.md",
   "STANDARDS.md",
   "WINDOWS_FOOTGUNS.md",
   "bootstrap.ps1",
@@ -54,9 +54,14 @@ covers = [
   "tests/repo/*",
 ]
 
+# Every file here loads conftest.py, whose sandbox runs harness/tests/fake_omp.py as omp and lib/check.sh,
+# and empties skills/sync/skill-sources.json in its copy of the checkout.
 [bootstrap]
 tests = ["tests/bootstrap"]
 covers = [
+  "harness/tests/fake_omp.py",
+  "lib/check.sh",
+  "skills/sync/skill-sources.json",
   "tests/bootstrap/conftest.py",
 ]
 
