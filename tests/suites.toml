@@ -21,6 +21,7 @@ everything = [
   "tests/conftest.py",
   "tests/run.sh",
   "tests/scope.py",
+  "tests/shared_tree.py",
   "tests/suites.d/*",
   "tests/suites.toml",
   "tests/suites/*",
