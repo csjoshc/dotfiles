@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 from dtcase import ROOT
+from shared_tree import clone_renamed
 
 # The class setup runs bootstrap.sh --fix-links on a copy of this checkout.
 pytestmark = pytest.mark.e2e
@@ -33,27 +34,71 @@ def copy_checkout(dst: Path) -> None:
         subprocess.run(["git", *args], cwd=dst, env=env, check=True, capture_output=True)
 
 
-def copy_home(src: Path, dst: Path) -> None:
-    """Copy the home at `src` to `dst`, renaming `src`'s path in its links and files to `dst`'s.
+def stub(directory, name, body):
+    path = Path(directory) / name
+    path.write_text(f"#!/bin/sh\n{body}\n")
+    path.chmod(0o755)
 
-    The harness keys hold absolute home paths; renamed, the copy is byte for byte what applying the
-    harness at `dst` writes, without the second of apply.py it costs.
+
+def git(repo, *args):
+    env = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+    return subprocess.run(["git", *args], cwd=repo, env=env, check=True, text=True, capture_output=True).stdout
+
+
+def env_for(base, home, state):
+    # No WEZTERM_CONFIG_FILE: these tests usually run inside WezTerm, which sets it.
+    return {"PATH": f"{base / 'bin'}:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin", "HOME": str(home),
+            "USER": os.environ.get("USER", "t"), "DT_STATE": str(state),
+            "BOOTSTRAP_APPS_DIR": str(base / "apps"), "GIT_CONFIG_GLOBAL": os.devnull,
+            "GIT_CONFIG_NOSYSTEM": "1"}
+
+
+def build_seed(base: Path) -> None:
+    """The checkout copy, stubs and bootstrapped, harness-applied seed home that every worker clones.
+
+    Built once per run (`build_once`); the checkout copy names no path under `base`, so a clone skips it.
     """
-    shutil.copytree(src, dst, symlinks=True)
-    old, new = str(src), str(dst)
-    for d, dirs, files in os.walk(dst):
-        for path in (Path(d, name) for name in dirs + files):
-            if path.is_symlink():
-                target = os.readlink(path)
-                if old in target:
-                    path.unlink()
-                    path.symlink_to(target.replace(old, new))
-            elif path.is_file():
-                data = path.read_bytes()
-                if old.encode() in data:
-                    st = path.stat()
-                    path.write_bytes(data.replace(old.encode(), new.encode()))
-                    os.utime(path, ns=(st.st_atime_ns, st.st_mtime_ns))
+    repo = base / "repo"
+    repo.mkdir()
+    copy_checkout(repo)
+    for name in ("post-merge", "post-rewrite"):  # installed, so the header stays "dirty: N"
+        (repo / ".git/hooks" / name).write_text("#!/bin/sh\nexit 0\n")
+    # A clone has new inodes and ctimes; without these its first status re-reads every file.
+    git(repo, "config", "core.checkStat", "minimal")
+    git(repo, "config", "core.trustCtime", "false")
+    bin_dir = base / "bin"
+    bin_dir.mkdir()
+    (bin_dir / "python3").symlink_to(sys.executable)
+    stub(bin_dir, "brew", 'if [ "$1" = bundle ] && [ "$2" != check ]; then touch "$DT_TEST_BREW_MARK"; fi; exit 0')
+    stub(bin_dir, "code", "exit 0")
+    stub(bin_dir, "defaults", "echo 0")
+    stub(bin_dir, "dscl", 'echo "NFSHomeDirectory: $HOME"')
+    stub(bin_dir, "omp", f'[ "$1" = --version ] && {{ echo omp/0.0.0; exit 0; }}\n'
+                         f"exec python3 '{ROOT}/harness/tests/fake_omp.py' \"$@\"")
+    # The skills sync talks to the network; its own suite covers it. A stub that passes stands in.
+    (repo / "skills/sync/sync.py").write_text("import sys\nsys.exit(0)\n")
+    git(repo, "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "commit", "-qam", "stub sync")
+    homes = base / "homes"
+    seed = homes / "seed"
+    (seed / ".local/bin").mkdir(parents=True)
+    (seed / ".omp/agent").mkdir(parents=True)
+    shutil.copy2(bin_dir / "omp", seed / ".local/bin/omp")
+    # An npm-shaped guard (harness finds it by the package.json two levels above the real file)
+    # that blocks like the real one when the guard check probes `cc-safety-net hook`.
+    package = seed / ".local/lib/node_modules/cc-safety-net"
+    (package / "dist/bin").mkdir(parents=True)
+    (package / "dist/pi").mkdir()
+    (package / "dist/index.js").write_text("\n")  # the opencode and omp plugins link to these
+    (package / "dist/pi/index.js").write_text("\n")
+    (package / "package.json").write_text('{"name": "cc-safety-net"}\n')
+    stub(package / "dist/bin", "cc-safety-net.js", "echo '{\"permissionDecision\":\"deny\"}'")
+    (seed / ".local/bin/cc-safety-net").symlink_to("../lib/node_modules/cc-safety-net/dist/bin/cc-safety-net.js")
+    build = {**env_for(base, seed, base / "unused"), "DT_TEST_BREW_MARK": str(base / "brew.mark")}
+    subprocess.run(["./bootstrap.sh", "--fix-links"], cwd=repo, env=build, check=True, capture_output=True,
+                   stdin=subprocess.DEVNULL)
+    # Once for the seed; each test's home is a clone of it (the harness reads no per-test variable).
+    subprocess.run(["python3", "harness/apply.py", "--profile", "mac"], cwd=repo, env=build, check=True,
+                   capture_output=True, stdin=subprocess.DEVNULL)
 
 
 @unittest.skipUnless(sys.platform == "darwin", "the seeded HOME and stubs model a Mac; Linux and WSL: "
@@ -65,72 +110,26 @@ class RealRepoTests(unittest.TestCase):
     system (brew, defaults, dscl, omp, the skills sync) are throwaway stubs.
     """
 
+    @pytest.fixture(scope="class", autouse=True)
     @classmethod
-    def setUpClass(cls):
-        cls._temp = tempfile.TemporaryDirectory(prefix="dtreal-")
-        cls.base = Path(cls._temp.name).resolve()
-        cls.repo = cls.base / "repo"
-        cls.repo.mkdir()
-        copy_checkout(cls.repo)
-        for name in ("post-merge", "post-rewrite"):  # installed, so the header stays "dirty: N"
-            (cls.repo / ".git/hooks" / name).write_text("#!/bin/sh\nexit 0\n")
-        cls.bin = cls.base / "bin"
-        cls.bin.mkdir()
-        (cls.bin / "python3").symlink_to(sys.executable)
-        cls.stub(cls.bin, "brew", 'if [ "$1" = bundle ] && [ "$2" != check ]; then touch "$DT_TEST_BREW_MARK"; fi; exit 0')
-        cls.stub(cls.bin, "code", "exit 0")
-        cls.stub(cls.bin, "defaults", "echo 0")
-        cls.stub(cls.bin, "dscl", 'echo "NFSHomeDirectory: $HOME"')
-        cls.stub(cls.bin, "omp", f'[ "$1" = --version ] && {{ echo omp/0.0.0; exit 0; }}\n'
-                                 f"exec python3 '{ROOT}/harness/tests/fake_omp.py' \"$@\"")
-        # The skills sync talks to the network; its own suite covers it. A stub that passes stands in.
-        (cls.repo / "skills/sync/sync.py").write_text("import sys\nsys.exit(0)\n")
-        cls.git("-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "commit", "-qam", "stub sync")
-        cls.homes = cls.base / "homes"
-        cls.homes.mkdir()
-        cls.seed = cls.homes / "seed"
-        (cls.seed / ".local/bin").mkdir(parents=True)
-        (cls.seed / ".omp/agent").mkdir(parents=True)
-        shutil.copy2(cls.bin / "omp", cls.seed / ".local/bin/omp")
-        # An npm-shaped guard (harness finds it by the package.json two levels above the real file)
-        # that blocks like the real one when the guard check probes `cc-safety-net hook`.
-        package = cls.seed / ".local/lib/node_modules/cc-safety-net"
-        (package / "dist/bin").mkdir(parents=True)
-        (package / "dist/pi").mkdir()
-        (package / "dist/index.js").write_text("\n")  # the opencode and omp plugins link to these
-        (package / "dist/pi/index.js").write_text("\n")
-        (package / "package.json").write_text('{"name": "cc-safety-net"}\n')
-        cls.stub(package / "dist/bin", "cc-safety-net.js", "echo '{\"permissionDecision\":\"deny\"}'")
-        (cls.seed / ".local/bin/cc-safety-net").symlink_to("../lib/node_modules/cc-safety-net/dist/bin/cc-safety-net.js")
-        build = {**cls.env_for(cls.seed, cls.base / "unused"), "DT_TEST_BREW_MARK": str(cls.base / "brew.mark")}
-        subprocess.run(["./bootstrap.sh", "--fix-links"], cwd=cls.repo, env=build, check=True, capture_output=True,
-                       stdin=subprocess.DEVNULL)
-        # Once for the seed; each test's home is a copy_home of it (the harness reads no per-test variable).
-        subprocess.run(["python3", "harness/apply.py", "--profile", "mac"], cwd=cls.repo, env=build, check=True,
-                       capture_output=True, stdin=subprocess.DEVNULL)
-
-    @classmethod
-    def tearDownClass(cls):
-        cls._temp.cleanup()
-
-    @staticmethod
-    def stub(directory, name, body):
-        path = Path(directory) / name
-        path.write_text(f"#!/bin/sh\n{body}\n")
-        path.chmod(0o755)
+    def _tree(cls, request, build_once):
+        """Each worker's own clone of the seed tree, which is built once per run (a method of the class so
+        the attributes land on it; unittest's setUpClass cannot take build_once)."""
+        seed_root = build_once("real-repo", build_seed)
+        with tempfile.TemporaryDirectory(prefix="dtreal-") as temp:
+            cls.base = Path(temp).resolve()
+            clone_renamed(seed_root, cls.base, skip=("repo",))
+            cls.repo, cls.bin, cls.homes = cls.base / "repo", cls.base / "bin", cls.base / "homes"
+            cls.seed = cls.homes / "seed"
+            yield
 
     @classmethod
     def git(cls, *args):
-        env = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
-        return subprocess.run(["git", *args], cwd=cls.repo, env=env, check=True, text=True, capture_output=True).stdout
+        return git(cls.repo, *args)
 
     @classmethod
     def env_for(cls, home, state):
-        # No WEZTERM_CONFIG_FILE: these tests usually run inside WezTerm, which sets it.
-        return {"PATH": f"{cls.bin}:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin", "HOME": str(home),
-                "USER": os.environ.get("USER", "t"), "DT_STATE": str(state),
-                "BOOTSTRAP_APPS_DIR": str(cls.base / "apps"), "GIT_CONFIG_GLOBAL": os.devnull,
-                "GIT_CONFIG_NOSYSTEM": "1"}
+        return env_for(cls.base, home, state)
 
     def setUp(self):
         self.git("reset", "-q", "--hard")
@@ -139,7 +138,7 @@ class RealRepoTests(unittest.TestCase):
         type(self)._n = self.n
         # Same depth as the seed home, so its relative links still reach the repo copy.
         self.home = self.homes / f"h{self.n}"
-        copy_home(self.seed, self.home)
+        clone_renamed(self.seed, self.home)
         self.apps = self.base / f"apps{self.n}"
         self.apps.mkdir()
         self.state = self.base / f"state{self.n}/applied.json"

@@ -2,9 +2,11 @@
 
 import os
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
+from shared_tree import built_once
 
 
 @pytest.fixture(autouse=True, scope="session")
@@ -16,3 +18,15 @@ def caller_env_scrubbed():
             venv_bin = str(Path(sys.prefix) / "bin")
             patch.setenv("PATH", os.pathsep.join(p for p in os.environ["PATH"].split(os.pathsep) if p != venv_bin))
         yield
+
+
+@pytest.fixture(scope="session")
+def build_once(tmp_path_factory: pytest.TempPathFactory) -> Callable[[str, Callable[[Path], object]], Path]:
+    """build_once(name, build): the path of a tree built once per run, in the temp dir every worker shares.
+
+    Session scope alone builds once per worker, so a costly tree its cases spread over would be built N times.
+    """
+    base = tmp_path_factory.getbasetemp()
+    # Under xdist each worker's basetemp is a child of the run's.
+    shared = base.parent if os.environ.get("PYTEST_XDIST_WORKER") else base
+    return lambda name, build: built_once(shared, name, build)
