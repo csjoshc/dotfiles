@@ -239,7 +239,8 @@ class HookTests(DtCase):
         self.assertRegex(block, r"always_run: true")
         self.assertRegex(block, r"verbose: true")  # pre-commit hides the output of a passing hook otherwise
 
-    @pytest.mark.slow
+    # e2e, not slow: pre-commit builds the hook's virtualenv here, and pip fetches setuptools from PyPI for it.
+    @pytest.mark.e2e
     def test_precommit_post_merge_stage_runs_hook_when_available(self):
         if not shutil.which("pre-commit"):
             self.skipTest("pre-commit not installed")

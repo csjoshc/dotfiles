@@ -26,7 +26,9 @@ def _label(args: object) -> str:
     if not words:
         return "?"
     name = os.path.basename(words[0])
-    rest = [w for w in words[1:] if not w.startswith("-") and "=" not in w]
+    # The word after git's -C is a directory, not the subcommand: `git -C repo status` is `git status`.
+    rest = [w for w, before in zip(words[1:], words)
+            if not w.startswith("-") and "=" not in w and not (name == "git" and before == "-C")]
     # git and the interpreters are named by what they run: `git commit`, `python dt.py`.
     if name == "git" or name.startswith("python") or name in ("bash", "sh", "zsh", "uv"):
         return " ".join([name, *(os.path.basename(w) for w in rest[:1])])
