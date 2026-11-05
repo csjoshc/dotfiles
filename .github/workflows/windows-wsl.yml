@@ -57,6 +57,9 @@ jobs:
         run: uv run -q -- python -B -m pytest -q -p no:cacheprovider tests/git
       - name: Shared notes-store link contracts
         run: python3 -B -I tests/bootstrap/notes_store_test.py
+      # WslReport only runs on Linux; on Windows the bridge skips it for real wsl.exe.
+      - name: dt platform boundaries
+        run: uv run -q -- python -B -m pytest -q -p no:cacheprovider tests/dt/dt_platform_test.py
   # The skills/ tests (merge gate, sync, tdd, reviews) are platform-independent; tests/run.sh owns them.
   skills:
     runs-on: ubuntu-24.04

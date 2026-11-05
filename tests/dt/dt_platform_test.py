@@ -2,19 +2,18 @@
 import json
 import os
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
-import time
 import unittest
 from pathlib import Path
 from unittest import mock
 
 import pytest
+from dtcase import ROOT, load_dt
 
-ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "tools"))
-import dt  # noqa: E402
+dt = load_dt()
 
 
 class CheckoutBoundary(unittest.TestCase):
@@ -50,35 +49,39 @@ class GuardPlatformReport(unittest.TestCase):
 
 class ProcessBoundary(unittest.TestCase):
     @pytest.mark.slow
+    @pytest.mark.slow
     def test_timeout_terminates_child_and_descendant(self):
-        with tempfile.TemporaryDirectory(prefix="dt tree ", ignore_cleanup_errors=True) as temporary:
-            tree = Path(temporary)
-            started, go, alive = tree / "started", tree / "go", tree / "alive"
-            # alive is written only after go, which the test writes once dt.run has returned.
-            descendant = ("import pathlib,sys,time\nd=pathlib.Path(sys.argv[1]);(d/'started').touch()\n"
-                          "end=time.monotonic()+30\n"
-                          "while not (d/'go').exists() and time.monotonic()<end: time.sleep(0.02)\n"
-                          "(d/'alive').touch()")
+        with tempfile.TemporaryDirectory(prefix="dt tree ", ignore_cleanup_errors=True) as temporary, \
+                socket.create_server(("127.0.0.1", 0)) as server:
+            server.settimeout(10)
+            # The kernel closes the descendant's connection only when it dies, so EOF proves the kill.
+            descendant = ("import socket,sys,time;"
+                          "s=socket.create_connection(('127.0.0.1',int(sys.argv[1])));time.sleep(60)")
             parent = ("import subprocess,sys,time;subprocess.Popen([sys.executable,'-c',sys.argv[1],sys.argv[2]]);"
                       "time.sleep(30)")
-            real_wait = subprocess.Popen.wait
+            real_wait, connections = subprocess.Popen.wait, []
 
             def wait_after_start(proc, timeout=None):
                 # Start dt.run's timeout once the descendant runs: under the gate's -n auto load,
                 # two interpreter startups outlast any fixed budget.
-                deadline = time.monotonic() + 10
-                while timeout is not None and not started.exists() and time.monotonic() < deadline:
-                    time.sleep(0.01)
+                if timeout is not None and not connections:
+                    connections.append(server.accept()[0])
                 return real_wait(proc, timeout)
 
             with mock.patch.object(subprocess.Popen, "wait", wait_after_start):
-                result = dt.run([sys.executable, "-c", parent, descendant, temporary], temporary, 0.2)
-            self.assertTrue(started.exists(), "the descendant did not start before the timeout")
+                result = dt.run([sys.executable, "-c", parent, descendant, str(server.getsockname()[1])],
+                                temporary, 0.2)
             self.assertFalse(result["ok"])
             self.assertTrue(result["timed_out"])
-            go.touch()
-            time.sleep(1.5)
-            self.assertFalse(alive.exists(), "the descendant survived the timeout")
+            with connections[0] as connection:
+                connection.settimeout(10)
+                try:
+                    survived = connection.recv(1) != b""
+                except ConnectionResetError:
+                    survived = False
+                except TimeoutError:
+                    survived = True
+            self.assertFalse(survived, "the descendant survived the timeout")
 
 
 @unittest.skipUnless(sys.platform == "linux", "requires Linux; Windows gate uses real wsl.exe")
