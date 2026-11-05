@@ -185,6 +185,20 @@ def test_durable_entries_count_regular_files_only(tmp_path):
     assert tidy.durable_entries(str(tmp_path / "none")) == ()
 
 
+def test_a_toq_alone_is_not_durable(tmp_path):
+    (tmp_path / ".agent-local/tickets/tdd").mkdir(parents=True)
+    (tmp_path / ".agent-local/tickets/tdd/toq-T-1.yaml").write_text("scratch")
+    assert tidy.durable_entries(str(tmp_path)) == ()
+
+
+def test_a_ticket_beside_a_toq_stays_durable(tmp_path):
+    # red-first: exempt preservation; skipping the TOQs must not drop a real ticket beside them
+    (tmp_path / ".agent-local/tickets/tdd").mkdir(parents=True)
+    (tmp_path / ".agent-local/tickets/tdd/toq-T-1.yaml").write_text("scratch")
+    (tmp_path / ".agent-local/tickets/T-1.md").write_text("state")
+    assert tidy.durable_entries(str(tmp_path)) == ("tickets/",)
+
+
 @pytest.mark.skipif(os.geteuid() == 0, reason="root reads a mode-000 directory")
 def test_an_unreadable_durable_entry_counts_as_held(tmp_path):
     locked = tmp_path / ".agent-local/handoff"
