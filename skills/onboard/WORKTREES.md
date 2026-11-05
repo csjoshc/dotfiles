@@ -44,6 +44,7 @@ During `/onboard`, ensure:
 - **No exception for quick, one-off, or corrective tasks.** A single `git checkout`/`git switch`/`git reset --hard` in the shared primary checkout is exactly as disruptive whether the task is large or small. If a task needs a different branch checked out, even briefly, cut a worktree for it.
 - Prefer harness-native isolation when already present; otherwise `git worktree add`. Full playbook: skill companion `onboard/WORKTREES.md` (or repo docs that mirror it).
 - `.agent-local/` is per checkout: handoffs, tickets, plans and `memory.md` belong in the primary checkout, and a worktree's copy dies with it (`git tidy` keeps such a worktree and names the files). The notes vault resolves through the primary's link (`notes-store-check`). Details: `onboard/WORKTREES.md`, "Local state and build output".
+- `/todo` waves give each ticket its own worktree, cut by the orchestrator from the feature branch tip; only the orchestrator writes the plan and tickets in `.agent-local/`, and builders commit on their own branch and report back. Harness subagent isolation is not relied on (`onboard/WORKTREES.md`, Subagent rules).
 ```
 
 Verify ignore before any later `git worktree add`:
@@ -120,7 +121,7 @@ The tool behavior below comes from one-off runs on 2026-11-03 (git, treehouse, u
 |---|---|---|
 | Outlives the branch | `memory.md`, `tickets/`, `plan/`, `handoff/` | the primary checkout's `.agent-local/` |
 | Notes | the vault | one `.agent-local/notes` link in the primary; `notes-store-check` prints the vault from any worktree |
-| Session scratch | `logs/`, `reviews/`, PR-body drafts | the worktree; it goes when the worktree goes |
+| Session scratch | `logs/`, `reviews/`, PR-body drafts; a `/todo` builder's TOQ (`tickets/tdd/`), logs and `reviews/<id>-report.md` | the worktree; it goes when the worktree goes |
 | Build output | `.venv`, `node_modules` | the worktree, built there |
 
 ### Agent state
@@ -128,6 +129,8 @@ The tool behavior below comes from one-off runs on 2026-11-03 (git, treehouse, u
 - Run `/spec`, `/todo`, `ticket-review` and memory saves from the primary checkout.
   A worktree session that writes a handoff or ticket moves it to the primary before cleanup; `git tidy` keeps the worktree until then and names the files.
   It also keeps a worktree whose `.agent-local/notes` is a real directory: merge that copy into the vault.
+- A `/todo` orchestrator copies each builder's report into the drive's plan folder in the primary before it removes the builder's worktree.
+  `git tidy` treats a worktree's `.agent-local/tickets/tdd/` as scratch: TOQ files alone do not make it keep the worktree, while a file anywhere else under `tickets/` still does.
 - `git worktree remove` (without `--force`) and `git clean -xdf` delete ignored files, so nothing under a worktree's `.agent-local/` survives them.
   Both remove the notes link and leave the vault.
 - Do not list `.agent-local/` entries in `.worktreeinclude`.
@@ -152,6 +155,7 @@ The tool behavior below comes from one-off runs on 2026-11-03 (git, treehouse, u
 | Kind of subagent | Isolation |
 |------------------|-----------|
 | **Write / implement / commit** | Own worktree (absolute path in the prompt). Ban `git checkout` / `git switch` / `git worktree add` against the **parent** tree. |
+| **`/todo` builder** | Own worktree, cut by the orchestrator from the feature branch tip with `git worktree add -b <ticket-branch> <path> <feature-tip>`. Commits on its own branch and never edits tickets or the plan; the orchestrator records Stage from its report. |
 | **Read-only explore / review** | Shared tree is fine; no branch changes. |
 | **Harness-native isolated runner** | Prefer it when available (see below); do not also `checkout` in the parent. |
 
@@ -174,6 +178,11 @@ If the harness already provides isolation, **use it instead of nesting another w
 - Claude Code / other: documented worktree or sandbox flags when present.
 
 Never invent a second worktree manager when the platform already owns one.
+
+Harness isolation can fail to isolate, so run the detection check above before a write.
+On 2026-11-04 a Cursor `best-of-n-runner` launched from the Task tool ran in the primary checkout on main; it created no worktree, and its writes into the primary's `.agent-local/` succeeded.
+Claude Code bases a subagent worktree only on the default branch or the session's HEAD: its `worktree.baseRef` setting is `fresh` (`origin/<default-branch>`, the default) or `head` (checked in 2.1.318).
+So `/todo` builders do not rely on harness isolation; the orchestrator cuts each builder's worktree (Subagent rules).
 
 ---
 
