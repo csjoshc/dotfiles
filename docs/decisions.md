@@ -29,6 +29,26 @@ After `git pull` an agent had to scan the commit history to learn what needed tu
 Rejected: extending `bootstrap.sh` with plan flags (a 400-line bash script is the wrong place for hashing and JSON), a catch-all "other files changed" component (noise), and applying vault or VS Code settings from `dt` (it would become a second writer of data the user owns).
 Mac only for now; the WSL and Windows gap is in `PARITY.md#gaps`.
 
+## The suite is budgeted in process starts, with one fast gate (2026-11-04)
+
+A run of `tests/run.sh` took minutes on an M4 Max for under 500 pytest tests of shell and Python scripts.
+Measured, not guessed: a process start costs about 7 ms here, spawn throughput stops scaling past 4 to 8 workers, and the suite made about 1,370 starts, from a fresh Python per `dt` call to six `git` calls per fixture.
+The fixes, and the rules they leave:
+
+- `tests/run.sh --fast` is the edit-loop gate: every suite without the `slow` and `e2e` tiers, under 30 s (about 26 s).
+  A test that needs real git hooks, a tmux or mux server, a wall-clock timeout or an installer, and takes over 1 s, gets `@pytest.mark.slow`.
+  It is never deleted to buy speed.
+  `--changed` keeps the slow tests of every group it selects; a plain run, `--strict` and CI run all tiers.
+- A new test is in-process or shares a fixture built once per worker and copied.
+  A CLI's `main()` runs in process with a patched env and cwd (`DtCase.dt`, the merge-gate `run()`); one or two real-process tests prove the entry point.
+- A test that asserts a decision must not depend on a wall-clock limit; the limit has a test of its own.
+- Each worker count past 8 only slowed each test, so `run.sh` caps `-n auto` at 8.
+- Suites run at the same time; a local `--strict` runs them one at a time, because overlap would make the per-test budgets measure contention.
+- A group's `files` table is `tests/suites.d/<group>.toml`, so adding a test file does not conflict with another group's.
+
+Rejected: deleting most of the tests (the cost was process starts; the pytest fast tier went from about 45 s to 15 s and the gate to about 26 s with no test removed), more workers (no gain past 8), and mocking the scripts away (the scripts are what these tests exist to run).
+The method and the figures are in `skills/tdd/TEST_CRAFT.md#fast-suites`.
+
 ## README stays minimal (2026-10-14)
 
 Touch it only when an existing line becomes wrong.

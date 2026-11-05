@@ -130,6 +130,7 @@ Standing rules; the history behind each is in `docs/decisions.md`.
 - WezTerm stays as the Windows fallback terminal; don't propose retiring it.
 - Packs (`lib/packs.sh`, `work_template/`) stay; base is generic and packs graft on.
 - No macOS CI job; the Mac gate is `tests/run.sh --strict` run locally.
+- Tests are budgeted in process starts: a test is in-process or shares a built-once fixture, and a costly one is marked `slow`, never deleted (2026-11-04); measured history in `docs/decisions.md`, method in `skills/tdd/TEST_CRAFT.md#fast-suites`.
 - tmux flake: `test_tmux_exit` fails about 1 run in 5 on tmux 3.4 (a dead pane's process is never reaped, so no exit status); rerun before debugging.
 - Notes store: `.agent-local/notes` in the primary checkout links to `~/notes/dotfiles` (WSL: `/mnt/c/Users/<user>/notes/dotfiles`); worktrees reach it through `notes-store-check`; recreate the link, never a second copy (`BOM.md`, "Per-project notes store").
 

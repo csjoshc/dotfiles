@@ -37,3 +37,4 @@
   "skills/sync/*",
 ]
 "skills/tdd/scripts/test_red_first.py" = ["skills/tdd/scripts/*"]
+"skills/tdd/scripts/test_spawn_profile.py" = ["skills/tdd/scripts/spawn_profile.py"]
