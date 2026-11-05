@@ -14,7 +14,7 @@ implementation. Bare `/todo` drives. `/todo auto` is an alias.
    and the repo, then run each required stage. Pause only for load-bearing
    decisions in [references/auto-driver.md](references/auto-driver.md).
 - **Manual:** do the orchestrator's bookkeeping, then emit the next stage's prompt instead of running it ([Manual](#manual)).
-   The user runs that prompt and passes its last line (the builder's `RESULT:` line, the reviewer's verdict line, or the gate review's PASS or FAIL) to the next `/todo manual`.
+   The user runs that prompt and passes its last line (the builder's `RESULT:` line, the reviewer's verdict line, or the gate review's `GATE` line) to the next `/todo manual`.
 
 **Drive modes** each change one part of the drive for one invocation, and they
 combine, as in `/todo ask big <work>`. Read a mode's file only when it is named:
@@ -100,7 +100,8 @@ In the build, each step is the orchestrator's part of the [drive loop](reference
   Then emit the [evidence-review](references/execution-templates.md#evidence-review) brief for `COMPLETE`, or follow the [one-retry rule](references/auto-driver.md#halt-conditions) for `BUILD` or `FAILED`.
 - A passed `VERIFIED` verdict: run the Land step (step 6).
   DRIFT-DETECTED or EVIDENCE-INSUFFICIENT is the drive loop's halt.
-- A passed gate PASS or FAIL: set the gate's Stage from it, as the slice-gate-review brief says.
+- A passed `GATE` line: set the gate's Stage by the contract's [integration-gate rule](../shared/TICKET_CONTRACT.md#integration-gates).
+  A FAIL is the drive loop's halt.
 - A ticket whose builder is in flight and has no passed line: report it as in flight and emit nothing new for it until the user passes its line or says the builder is gone; then the [resume rules](references/state-detection.md#stage-inference) apply.
 
 A `through PR` or `through merge-ready` endpoint adds the `pr-create` prompt after the build stage.

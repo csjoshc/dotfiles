@@ -4,7 +4,7 @@ Subagent briefs. Pointers, not pasted ticket bodies.
 The same text is the per-agent prompt inside a harness run (auto-driver.md,
 Runner selection); the orchestrator varies only the ticket path and the
 Worktree, Branch, Base, Baseline log and Report fields, plus a review's
-Commit and Result line.
+Commit and Result line, and a gate review's Feature worktree.
 
 ## Contents
 
@@ -160,16 +160,22 @@ The gate ticket is NEW. Every ticket is read only to you.
 
 **Gate ticket:** <absolute path>
 **Slice tickets:** <absolute paths>
-**PRD parity / demo policy:** .agent-local/plan/PRD.md (if present)
+**Feature worktree:** <absolute path> at <tip sha>
+**PRD parity / demo policy:** <absolute path of PRD.md in the DAG's folder> (if present)
 
 1. Collect the evidence named by the gate, including any required artifacts.
-   Read each gate's log and exit code per `~/dotfiles/skills/shared/LONG_RUNNING_CHECKS.md`; re-run a missing or stale one.
+   Run every gate check, log read and `state=` comparison in Feature worktree; the integrated code is checked out only there.
+   Read each gate's log and exit code per `~/dotfiles/skills/shared/LONG_RUNNING_CHECKS.md`.
+   A log counts only when its `state=` equals what `longrun.sh state` prints in Feature worktree; re-run a missing or stale one.
 2. Independent review (subagent or fresh session; inline only if needed,
    mark run: inline):
    - Every gate AC has named evidence, including any required artifact.
    - The checks exercise real services or inputs when the gate requires them.
    - Relevant failure paths have observable assertions.
-3. Report PASS or FAIL with the evidence for each gate AC; on FAIL, name the
-   missing evidence. The orchestrator sets Stage from your report.
+3. Report PASS or FAIL with the evidence for each gate AC; on FAIL, name the missing evidence.
+   Then end your final message with exactly one of these as its last line:
+   GATE <gate-id>: PASS
+   GATE <gate-id>: FAIL
+   The orchestrator sets Stage from your report.
    Do not start the next slice.
 ```

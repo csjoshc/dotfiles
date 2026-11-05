@@ -165,6 +165,7 @@ or the session's HEAD. Builders work in the worktrees Build waves step 3 cuts.
 - Unresolved consequential question, conflicting tickets, or undefined success
 - A builder that returns without `RESULT: <id> COMPLETE` after one retry
 - Evidence reviewer: DRIFT-DETECTED or EVIDENCE-INSUFFICIENT
+- Gate review: FAIL
 - User stop condition or ticket cap
 - ≥3 consecutive tool failures without progress
 - Operator interrupt
@@ -175,8 +176,8 @@ or the session's HEAD. Builders work in the worktrees Build waves step 3 cuts.
 # /todo halted
 
 **Reason:** <pipeline-complete | needs-input | build-blocker | drift-detected |
-evidence-insufficient | user-condition-met | ticket-cap-hit | error-budget |
-operator-interrupt>
+evidence-insufficient | gate-failed | user-condition-met | ticket-cap-hit |
+error-budget | operator-interrupt>
 
 **Progress this run:**
 - Tickets advanced: <count> (<ids>)

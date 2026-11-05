@@ -156,6 +156,7 @@ Optional sections:
 
 Review the evidence independently when feasible; otherwise record an inline review and its limits.
 The orchestrator sets `Stage: COMPLETE` once the gate's checks pass.
+When the gate review reports FAIL, the gate stays `NEW` and the drive halts.
 
 ## Feature gates
 
