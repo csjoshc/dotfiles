@@ -564,11 +564,13 @@ class SessionTests(unittest.TestCase):
         self.fail(what)
 
     def test_cold_start_close_and_reopen_keep_one_session(self):
-        first = self.window(3)
+        first = self.window(30)
         # One sessions() per poll: a second call can find the list emptied and raise IndexError.
         self.wait(lambda: (s := self.sessions()) and s[0][1] == "1", "no session on cold start")
         self.assertEqual(self.tmux("show-options", "-gv", "status-position").strip(), "top")
         session = self.sessions()[0][0]
+        # Close it now: waiting out the alarm, which only bounds a hung window, cost 3 s a run.
+        first.terminate()
         first.wait(10)
         self.wait(lambda: (s := self.sessions()) and s[0][1] == "0", "closing did not detach")
         self.window(3)
