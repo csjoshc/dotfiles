@@ -71,8 +71,8 @@ If one of this drive's tickets has a missing or unknown stage, or `Stage: BUILD`
   A paused harness run is a hint, not state; the ticket's `Stage:` and `Builder-Result:` lines decide.
 - **build-unscoped** - an in-flight BUILD ticket with no TOQ in its `Worktree` → on resume, tdd Phase 0 in that subagent first
 - **awaiting-review** - a BUILD ticket with `Builder-Result: COMPLETE` and no `Landed` → review it.
-  It is re-dispatched only when a failed review halts and the user approves a re-dispatch.
-- **landing** - a BUILD ticket with `Landed` → its commit is on the feature branch, so finish landing and never cherry-pick it again.
+  It is re-dispatched only when a failed review halts and the user approves a re-dispatch, or when landing ejects it ([drive loop](auto-driver.md#build-waves), Build waves step 6).
+- **landing** - a BUILD ticket with `Landed` → the feature branch moved to its commit only after the wave's tests passed there, so only landing's field writes and cleanup remain: finish them, and never pick or test it again.
 - **all-complete** — every ticket COMPLETE → aggregate PR scope/size checkpoint
   in the drive loop, then the delivery handoff and the requested endpoint
 

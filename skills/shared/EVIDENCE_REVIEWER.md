@@ -179,7 +179,7 @@ For each AC in the ticket's `## Acceptance Criteria` and
 
 The builder's own log in its worktree is the evidence for an AC's command when it records that command and starts with a `state=` equal to `longrun.sh state` run in that worktree (not in a snapshot); read it and its `.exit` per [LONG_RUNNING_CHECKS.md](LONG_RUNNING_CHECKS.md).
 An `.exit` of 0 passes; a nonzero one passes only when every failing test id in the log also fails in the baseline log, so compare the ids yourself and count any other failure against the ticket.
-The orchestrator's covering run on the integrated tree after landing is its own integration evidence, not an input to this review.
+The orchestrator's covering run on the wave's combined commits, before the feature branch moves, is its own integration evidence, not an input to this review.
 For a non-gate ticket whose Verify runs the full suite, its covering suites' log stands in for that command ([execution-templates.md](../todo/references/execution-templates.md), build-ticket step 4).
 Re-run only when that log is missing or stale, or the AC needs a fresh run against real inputs.
 In Cursor, read logs through the shell (`sed -n '1,40p' <log>`, `rg -n 'FAILED|passed|failed' <log>`): its Read tool refuses `*.log` when the repo's `.cursorignore` lists it.

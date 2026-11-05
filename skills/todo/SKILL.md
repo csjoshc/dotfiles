@@ -100,6 +100,7 @@ In the build, each step is the orchestrator's part of the [drive loop](reference
   Then emit the [evidence-review](references/execution-templates.md#evidence-review) brief for `COMPLETE`, or follow the [one-retry rule](references/auto-driver.md#halt-conditions) for `BUILD` or `FAILED`.
 - A passed `VERIFIED` verdict: run the Land step (step 6).
   For a `Lands: alone` ticket, emit the `pr-create` prompt for its own branch instead of opening the PR.
+  For a ticket the Land step ejects, emit build-ticket-resume with its Landing failure filled in instead of re-dispatching it.
   DRIFT-DETECTED or EVIDENCE-INSUFFICIENT is the drive loop's halt.
 - A passed `GATE` line: set the gate's Stage by the contract's [integration-gate rule](../shared/TICKET_CONTRACT.md#integration-gates).
   A FAIL is the drive loop's halt.

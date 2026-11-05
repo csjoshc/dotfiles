@@ -68,16 +68,17 @@ When the builder returns:
 - `Report: <absolute path>`: the full report the builder wrote to `<worktree>/.agent-local/reviews/<id>-report.md`.
 
 A re-dispatch, whether a resume or a retry, rewrites `Dispatched-At` and removes `Builder-Result` and `Report`, so detection reads the ticket as in flight again.
+A ticket that landing ejects is re-dispatched after its branch is rebased onto the feature tip, so its re-dispatch also sets `Base` to that tip.
 
-After the review passes, right after the ticket's commit is cherry-picked onto the feature branch:
+Right after the feature branch fast-forwards to include the ticket's commit, which it does only once the wave's tests pass on that combination:
 
 - `Landed: <sha> on <feature branch>`
 
-After the integrated run on the feature branch passes:
+Then copy and check the report in the plan folder, repoint `Report`, and finish cleanup before marking the ticket complete:
 
+- `Report: <absolute path>`: repointed at the plan folder's copy of the report, because landing removes the ticket worktree.
 - `Stage: COMPLETE`
 - `Completed-At: <date>`
-- `Report: <absolute path>`: repointed at the plan folder's copy of the report, because landing removes the ticket worktree.
 
 When the user said not to commit, nothing lands: after the review passes, the orchestrator sets `Stage: COMPLETE` and `Completed-At`, copies the report into the plan folder and repoints `Report`, and writes no `Landed`.
 

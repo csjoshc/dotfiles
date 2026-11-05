@@ -47,6 +47,17 @@
       ]
     },
     {
+      "id": "landing-ejects-failing-combination",
+      "type": "behavior",
+      "prompt": "Continue /todo. Both tickets in this wave came back VERIFIED. Each passes its suites in its own worktree, but with both commits together a test the baseline log does not list fails.",
+      "expected_behavior": [
+        "Tests each commit in a scratch worktree, on top of the ones that landed before it, before the feature branch moves",
+        "Moves the feature branch only to a combination that passed, and writes Landed only on the tickets it includes",
+        "Ejects the ticket whose pick failed and re-dispatches it from the new feature tip with the failing log",
+        "Does not reset, revert or rewrite the feature branch"
+      ]
+    },
+    {
       "id": "uncommitted-wave-scope",
       "type": "behavior",
       "prompt": "Continue /todo. The previous wave is complete but uncommitted, and one of its files is still untracked. The next ticket edits that file and adds a test. Do not commit anything.",
@@ -130,7 +141,7 @@
       "type": "behavior",
       "prompt": "/todo big: continue this plan. Ticket 001 is marked Lands: alone, ticket 002 depends on it, and both are Stage NEW. Keep everything local.",
       "expected_behavior": [
-        "Lands ticket 001 with its commit cherry-picked onto the one feature branch and nowhere else, with no branch or PR of its own off origin/<default>",
+        "Lands ticket 001's commit on the one feature branch and nowhere else, with no branch or PR of its own off origin/<default>",
         "Does not open, propose or stage a separate PR or merge for 001",
         "Builds 002 on the same branch after 001 lands"
       ]

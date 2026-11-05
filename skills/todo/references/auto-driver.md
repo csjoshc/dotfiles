@@ -24,8 +24,8 @@ Bare `/todo` and `/todo auto` use this loop. `/todo auto <N>` caps tickets;
 | `slice-gate-pending` | Gate review; use independent review when feasible and record inline review otherwise. With the plan's last gate, first apply the aggregate PR size/scope checkpoint in Build waves step 7, then start the aggregate review (`pr-create` Phase 0.3, read-only) alongside the gate; its findings block per that phase's follow-up rule |
 | `build-unscoped` | Resume the in-flight ticket in a subagent; run `tdd` Phase 0 before continuing |
 | `mid-build-resume` | Resume the in-flight ticket in a subagent |
-| `awaiting-review` | Review it (Build waves step 5); re-dispatch it only when a failed review halts and the user approves |
-| `landing` | Finish its Build waves step 6 without cherry-picking it again |
+| `awaiting-review` | Review it (Build waves step 5); re-dispatch it only when a failed review halts and the user approves, or when step 6 ejects it |
+| `landing` | Finish its Build waves step 6 after the fast-forward; never pick or test it again |
 | `all-complete` | Apply the aggregate PR size/scope checkpoint in Build waves step 7 unless the last gate already did, then take the requested endpoint: print the delivery handoff, then stop (`build`) or continue into `pr-create` (`through PR`, `through merge-ready`) |
 
 ticket-review is optional. Do not wait on a critic report.
@@ -93,18 +93,50 @@ ticket-review is optional. Do not wait on a critic report.
    capture it and pass both snapshots and the report instead, including
    uncommitted and untracked source; earlier tickets' work is part of the
    before-state, not new drift.
-6. **Land.** ALL VERIFIED → from inside the feature worktree, cherry-pick the
-   ticket commits onto the feature branch in DAG order, writing
-   [`Landed`](../../shared/TICKET_CONTRACT.md#fields-the-orchestrator-writes)
-   on each ticket right after its cherry-pick, so a halt never leaves a
-   picked commit unrecorded. Then run the union of the wave's covering suites
-   once on the integrated tree through `longrun.sh`; a conflict, or a failure
-   the baseline log does not list, is a halt. Once they pass, per ticket, set
-   `Stage: COMPLETE` and `Completed-At`, copy its builder report into the
-   plan folder and repoint its `Report` at that copy, and remove its worktree
-   by explicit path, then its branch (`git worktree remove <path>`,
-   `git branch -D <ticket-branch>`: a cherry-picked branch never reads as
-   merged). If the user said not to commit, there is nothing to land: set
+6. **Land.** ALL VERIFIED → land the wave the way a merge queue does: the
+   feature branch moves only to a combination whose tests passed, so a
+   failure never breaks it and nothing is reverted. From inside the feature
+   worktree, take the tickets one at a time in DAG order:
+   - On resume, check whether the recorded result's patch is already on the
+     feature branch, comparing patches from the recorded Base, not subjects.
+     If it is, recover `Landed` only with the matching passing candidate log;
+     finish its field writes and cleanup without another pick. Missing or
+     ambiguous evidence is a halt.
+   - Cut a scratch worktree at the feature tip
+     (`git worktree add --detach <scratch> <feature-tip>`).
+     Reuse an earlier candidate only when its base and patch match this
+     ticket; otherwise halt rather than removing it. Cherry-pick the
+     ticket's commit there only if it is not already present,
+     and run the union of the wave's covering suites there through
+     `longrun.sh`, with `--dir` in the primary checkout's plan folder so the
+     log outlives both worktrees. Resume a live check by waiting on its own
+     log, not by starting another run.
+   - They pass: fast-forward the feature branch to that pick
+     (`git merge --ff-only <sha>`) and at once write
+     [`Landed`](../../shared/TICKET_CONTRACT.md#fields-the-orchestrator-writes)
+     on the ticket with that sha.
+   - A failure the baseline log does not list: the ticket is ejected, and
+     the feature branch stays where it was.
+   - Remove the scratch worktree by explicit path only after its check
+     finishes and it has no uncommitted work, live process or durable local
+     state. Otherwise retain it and halt. Then take the next ticket.
+   A conflict anywhere in this step is a halt: abort the pick or rebase
+   first. Once each ticket of the wave has landed or been ejected, rebase
+   each ejected ticket's branch onto the feature tip in its worktree, set
+   its `Base` to that tip, and re-dispatch it with the build-ticket-resume
+   brief, its failing log as the Landing failure
+   ([re-dispatch rule](../../shared/TICKET_CONTRACT.md#fields-the-orchestrator-writes)).
+   If interrupted between rebase and field writes, compare the branch's
+   patch with the recorded result before updating Base; conflicting or
+   ambiguous state is a halt, not a fresh review against the old Base.
+   Then, per landed ticket, copy its builder report into the plan folder,
+   check the copy and repoint its `Report`, and remove its worktree by
+   explicit path, then its branch
+   (`git worktree remove <path>`, `git branch -D <ticket-branch>`: a
+   cherry-picked branch never reads as merged). Retain a worktree with
+   uncommitted work, a live process or durable local state, and halt.
+   Set `Stage: COMPLETE` and `Completed-At` only after cleanup succeeds.
+   If the user said not to commit, there is nothing to land: set
    `Stage: COMPLETE` and `Completed-At` on the VERIFIED ticket, copy its
    report into the plan folder and repoint its `Report`, write no `Landed`,
    and commit nothing. Big mode changes this step and steps 1 and 7

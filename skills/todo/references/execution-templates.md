@@ -4,7 +4,8 @@ Subagent briefs. Pointers, not pasted ticket bodies.
 The same text is the per-agent prompt inside a harness run (auto-driver.md,
 Runner selection); the orchestrator varies only the ticket path and the
 Worktree, Branch, Base, Baseline log and Report fields, plus a review's
-Commit and Result line, and a gate review's Feature worktree.
+Commit and Result line, a resume's Landing failure, and a gate review's
+Feature worktree.
 
 ## Contents
 
@@ -104,6 +105,7 @@ used. The ticket is read only to you.
 **Branch:** <the ticket's recorded Branch, `none` included>
 **Base:** <the ticket's recorded Base>
 **Baseline log:** <absolute path>
+**Landing failure (if landing ejected it):** <absolute path to the failing log>
 **Report:** <absolute path of .agent-local/reviews/<id>-report.md inside Worktree>
 **PRD / DAG (if present):** <absolute paths>
 
@@ -113,7 +115,10 @@ used. The ticket is read only to you.
    `<Worktree>/.agent-local/tickets/tdd/toq-<id>.yaml`. If no TOQ, run tdd
    Phase 0 first.
 2. In Worktree, check `git diff <Base>` and untracked files against the
-   ticket ACs: which are green, which are still red.
+   ticket ACs: which are green, which are still red. A Landing failure's
+   failing tests are red too: your commit fails them together with the
+   tickets now in Base. Fix them within the ticket's Files, and add that
+   log's suites to the runs in build-ticket step 4.
 3. If the TOQ's diff_base is not Base, or the ticket's Scope or ACs changed
    after the TOQ was written, re-scope; the orchestrator's field writes are
    not a change.
