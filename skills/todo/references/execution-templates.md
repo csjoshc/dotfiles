@@ -108,6 +108,7 @@ used. The ticket is read only to you.
 **Landing failure (if landing ejected it):** <absolute path to the failing log>
 **Report:** <absolute path of .agent-local/reviews/<id>-report.md inside Worktree>
 **PRD / DAG (if present):** <absolute paths>
+**Re-scope:** <yes when the ticket work definition changed, otherwise no>
 
 1. Read the build-ticket brief in
    `~/dotfiles/skills/todo/references/execution-templates.md`; its step 2
@@ -119,9 +120,8 @@ used. The ticket is read only to you.
    failing tests are red too: your commit fails them together with the
    tickets now in Base. Fix them within the ticket's Files, and add that
    log's suites to the runs in build-ticket step 4.
-3. If the TOQ's diff_base is not Base, or the ticket's Scope or ACs changed
-   after the TOQ was written, re-scope; the orchestrator's field writes are
-   not a change.
+3. If Re-scope is yes or the TOQ's diff_base is not Base, re-scope.
+   The orchestrator's field writes are not a scope change.
 4. Resume tdd at the first un-green AC, applying the shared change-quality pass.
 5. Then follow build-ticket steps 4-8, ending with its result line. If Branch
    already has a commit past Base, fold any new change into it with

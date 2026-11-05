@@ -75,6 +75,24 @@ def snapshot(root):
     return {str(path.relative_to(root)): path.read_bytes() for path in root.rglob("*") if path.is_file()}
 
 
+def test_named_drive_id_lookup_excludes_scratch_and_symlinks(world, capsys):
+    root, dag = world
+    tickets = root / "repo/.agent-local/tickets"
+    (tickets / "named").mkdir()
+    (tickets / "b.md").rename(tickets / "named/b.md")
+    (tickets / "tdd").mkdir()
+    (tickets / "tdd/duplicate.md").write_bytes((tickets / "named/b.md").read_bytes())
+    (tickets / "escape").symlink_to(root / "other", target_is_directory=True)
+    (tickets / "alias.md").symlink_to(tickets / "named/b.md")
+    assert todo.main(["status", str(dag)]) == 0
+    assert "B\tStage=NEW\tstate=ready" in capsys.readouterr().out
+    (tickets / "named/duplicate.md").write_bytes((tickets / "named/b.md").read_bytes())
+    before = snapshot(root)
+    assert todo.main(["status", str(dag)]) == 1
+    assert "found 2" in capsys.readouterr().err
+    assert snapshot(root) == before
+
+
 @pytest.mark.parametrize("caller", ["feature", "other"])
 def test_status_reads_only_dag_tickets_from_primary_without_writes(world, monkeypatch, capsys, caller):
     root, dag = world
@@ -191,3 +209,259 @@ def test_brief_commands_read_only_git_and_match_ticket_inputs(world, monkeypatch
     assert f"**Slice tickets:** {path}" in output and "GATE B: PASS" in output
     assert calls and {args[0] for args in calls} <= {"worktree", "rev-parse", "symbolic-ref", "status"}
     assert snapshot(root) == before
+
+
+def prepare_dispatch(world):
+    root, dag = world
+    (dag.parent / "base.log").write_text("state=base\n")
+    (dag.parent / "base.log.exit").write_text("0\n")
+    for name in ("a", "b"):
+        path = root / f"repo/.agent-local/tickets/{name}.md"
+        path.write_text(path.read_text().replace("Stage: NEW", "Stage: NEW\nRisk: low")
+                        .replace("source.py", f"{name}.py")
+                        + "\n## Acceptance Criteria → Tests\nWorks\n\n## Verify\ntrue\n")
+    return root, dag
+
+
+def test_dispatch_cuts_from_feature_tip_and_reprints_without_mutation(world, capsys, monkeypatch):
+    root, dag = prepare_dispatch(world)
+    monkeypatch.chdir(root / "feature")
+    before = (root / "repo/.agent-local/tickets/a.md").read_text()
+    tip = todo.run(root / "feature", "rev-parse", "HEAD").strip()
+    calls = []
+    real = todo.run
+
+    def recording(cwd, *args, **kwargs):
+        calls.append((cwd, args))
+        return real(cwd, *args, **kwargs)
+
+    monkeypatch.setattr(todo, "run", recording)
+    assert todo.main(["dispatch", str(dag), "A"]) == 0
+    output = capsys.readouterr().out
+    worker = root / "repo/.worktrees/example-a"
+    assert f"**Worktree:** {worker}" in output
+    assert "**Branch:** feature-a" in output
+    assert f"**Base:** {tip}" in output
+    assert "RESULT: A COMPLETE <full commit sha>" in output
+    assert "<absolute" not in output
+    ticket = root / "repo/.agent-local/tickets/a.md"
+    fields = todo.parse_ticket(ticket.read_text())
+    assert fields["Dispatches"] == "1" and len(fields["Ticket-Hash"]) == 64
+    assert fields["Stage"] == "BUILD" and fields["Base"] == tip
+    assert ticket.read_text().split("---\n", 2)[2] == before.split("---\n", 2)[2]
+    assert todo.run(worker, "rev-parse", "HEAD").strip() == tip
+    saved = snapshot(root)
+    assert todo.main(["dispatch", str(dag), "A"]) == 0
+    assert capsys.readouterr().out == output
+    assert snapshot(root) == saved
+    assert {args[0] for _, args in calls} <= {
+        "worktree", "rev-parse", "symbolic-ref", "status", "check-ignore", "rev-list",
+    }
+    writes = [(cwd, args) for cwd, args in calls if args[:2] == ("worktree", "add")]
+    assert writes == [(root / "repo", ("worktree", "add", "-b", "feature-a", str(worker), tip))]
+
+
+@pytest.mark.parametrize("problem", [
+    "overlap", "parent-path", "case-alias", "medium", "high", "dependency", "gate", "no-commit",
+    "dirty-feature", "wrong-feature", "primary-feature", "not-ignored", "path-collision",
+    "branch-collision", "escape", "symlink", "missing-baseline",
+])
+def test_dispatch_preflights_entire_wave_without_writes(world, capsys, problem):
+    root, dag = prepare_dispatch(world)
+    a = root / "repo/.agent-local/tickets/a.md"
+    b = root / "repo/.agent-local/tickets/b.md"
+    if problem in {"overlap", "parent-path", "case-alias"}:
+        b.write_text(b.read_text().replace("b.py", {"overlap": "a.py", "parent-path": "a.py/child",
+                                                   "case-alias": "A.py"}[problem]))
+    elif problem in {"medium", "high"}:
+        b.write_text(b.read_text().replace("Risk: low", f"Risk: {problem}"))
+    elif problem in {"dependency", "gate", "no-commit"}:
+        b.write_text(b.read_text().replace("Depends-On: []", "Depends-On: [A]") if problem == "dependency"
+                     else b.read_text().replace("Stage: NEW", "Stage: NEW\n" + (
+                         "Type: integration-gate" if problem == "gate" else "Branch: none")))
+    elif problem == "dirty-feature":
+        (root / "feature/dirty").write_text("dirty")
+    elif problem in {"wrong-feature", "primary-feature"}:
+        dag.write_text(dag.read_text().replace("Feature-Branch: feature", "Feature-Branch: other")
+                       if problem == "wrong-feature"
+                       else dag.read_text().replace(f"{root}/feature", f"{root}/repo"))
+    elif problem == "not-ignored":
+        (root / "repo/.git/info/exclude").write_text(".agent-local/\n")
+    elif problem == "path-collision":
+        (root / "repo/.worktrees/example-b").mkdir(parents=True)
+    elif problem == "branch-collision":
+        todo.run(root / "repo", "branch", "feature-b", "feature")
+    elif problem == "escape":
+        b.write_text(b.read_text().replace("b.py", "../outside"))
+    elif problem == "symlink":
+        (root / "feature/escape").symlink_to(root / "other")
+        b.write_text(b.read_text().replace("b.py", "escape/b.py"))
+    else:
+        (dag.parent / "base.log.exit").unlink()
+    before = snapshot(root)
+    assert todo.main(["dispatch", str(dag), "A", "B"]) == 1
+    assert capsys.readouterr().err
+    assert snapshot(root) == before and "Dispatched-At" not in a.read_text()
+
+
+def test_dispatch_reuses_interrupted_creation_and_checks_active_returned_ownership(world, capsys):
+    root, dag = prepare_dispatch(world)
+    worker = root / "repo/.worktrees/example-a"
+    todo.run(root / "repo", "worktree", "add", "-b", "feature-a", str(worker), "feature")
+    assert todo.main(["dispatch", str(dag), "A"]) == 0
+    capsys.readouterr()
+    a = root / "repo/.agent-local/tickets/a.md"
+    b = root / "repo/.agent-local/tickets/b.md"
+    a.write_text(a.read_text().replace('Stage: "BUILD"', 'Stage: "BUILD"\nBuilder-Result: BUILD fix'))
+    b.write_text(b.read_text().replace("b.py", "./a.py"))
+    before = snapshot(root)
+    assert todo.main(["dispatch", str(dag), "B"]) == 1
+    assert "overlapping Files" in capsys.readouterr().err
+    assert snapshot(root) == before
+
+
+@pytest.mark.parametrize("stale_registration", [False, True])
+def test_dispatch_recovers_missing_owned_worker_preserving_commit_and_archive(world, capsys, stale_registration):
+    root, dag = prepare_dispatch(world)
+    assert todo.main(["dispatch", str(dag), "A"]) == 0
+    capsys.readouterr()
+    worker = root / "repo/.worktrees/example-a"
+    todo.run(worker, "commit", "--allow-empty", "-qm", "builder")
+    sha = todo.run(worker, "rev-parse", "HEAD").strip()
+    a = root / "repo/.agent-local/tickets/a.md"
+    archive = dag.parent / "reports/A-1-report.md"
+    archive.parent.mkdir()
+    archive.write_text("kept evidence\n")
+    a.write_text(a.read_text().replace('Stage: "BUILD"', f'Stage: "BUILD"\nBuilder-Result: COMPLETE {sha}\n'
+                                      f'Review: DRIFT-DETECTED\nReport: {worker}/.agent-local/reviews/A-report.md'))
+    if stale_registration:
+        shutil.rmtree(worker)
+    else:
+        todo.run(root / "repo", "worktree", "remove", str(worker))
+    assert todo.main(["dispatch", str(dag), "A", "--gone"]) == 0
+    output = capsys.readouterr().out
+    assert "**Re-scope:** no" in output
+    assert todo.run(worker, "rev-parse", "HEAD").strip() == sha
+    fields = todo.parse_ticket(a.read_text())
+    assert fields["Dispatches"] == "2" and "Builder-Result" not in fields and "Report" not in fields
+    assert archive.read_text() == "kept evidence\n"
+    before = snapshot(root)
+    assert todo.main(["dispatch", str(dag), "A"]) == 0
+    assert capsys.readouterr().out == output and snapshot(root) == before
+
+
+def test_dispatch_gone_rescopes_and_archives_report_without_overwrite(world, capsys, monkeypatch):
+    root, dag = prepare_dispatch(world)
+    assert todo.main(["dispatch", str(dag), "A"]) == 0
+    capsys.readouterr()
+    worker = root / "repo/.worktrees/example-a"
+    a = root / "repo/.agent-local/tickets/a.md"
+    report = worker / ".agent-local/reviews/A-report.md"
+    report.parent.mkdir(parents=True)
+    report.write_text("original report")
+    a.write_text(a.read_text().replace('Stage: "BUILD"', f'Stage: "BUILD"\nBuilder-Result: BUILD fix\n'
+                                      f'Report: {report}').replace("Test\n", "New scope\n"))
+    monkeypatch.chdir(worker)
+    before = snapshot(root)
+    assert todo.main(["dispatch", str(dag), "A", "--gone"]) == 1
+    assert "caller is inside" in capsys.readouterr().err and snapshot(root) == before
+    monkeypatch.chdir(root / "feature")
+    assert todo.main(["dispatch", str(dag), "A", "--gone"]) == 0
+    assert "**Re-scope:** yes" in capsys.readouterr().out
+    assert (dag.parent / "reports/A-1-report.md").read_text() == "original report"
+
+
+def test_inflight_reprint_allows_builder_work_but_redispatch_refuses_dirty_worker(world, capsys):
+    root, dag = prepare_dispatch(world)
+    assert todo.main(["dispatch", str(dag), "A"]) == 0
+    original = capsys.readouterr().out
+    worker = root / "repo/.worktrees/example-a"
+    (worker / "dirty").write_text("builder still running")
+    before = snapshot(root)
+    assert todo.main(["dispatch", str(dag), "A"]) == 0
+    assert capsys.readouterr().out == original and snapshot(root) == before
+    assert todo.main(["dispatch", str(dag), "A", "--gone"]) == 1
+    assert "dirty" in capsys.readouterr().err and snapshot(root) == before
+
+
+@pytest.mark.parametrize("problem", [
+    "locked", "foreign-registration", "missing-branch", "missing-report", "missing-log",
+    "archive-collision", "landed", "foreign-path",
+])
+def test_dispatch_refuses_unsafe_resume_without_mutation(world, capsys, problem):
+    root, dag = prepare_dispatch(world)
+    assert todo.main(["dispatch", str(dag), "A"]) == 0
+    capsys.readouterr()
+    worker = root / "repo/.worktrees/example-a"
+    a = root / "repo/.agent-local/tickets/a.md"
+    report = worker / ".agent-local/reviews/A-report.md"
+    report.parent.mkdir(parents=True)
+    report.write_text("report")
+    a.write_text(a.read_text().replace('Stage: "BUILD"', f'Stage: "BUILD"\nBuilder-Result: BUILD fix\n'
+                                      f'Report: {report}'))
+    if problem == "locked":
+        todo.run(root / "repo", "worktree", "lock", str(worker))
+    elif problem == "foreign-registration":
+        shutil.rmtree(worker)
+        todo.run(root / "repo", "worktree", "remove", str(worker))
+        todo.run(root / "repo", "worktree", "add", str(root / "foreign"), "feature-a")
+    elif problem == "missing-branch":
+        shutil.rmtree(worker)
+        todo.run(root / "repo", "worktree", "remove", str(worker))
+        todo.run(root / "repo", "branch", "-D", "feature-a")
+    elif problem == "missing-report":
+        report.unlink()
+    elif problem == "missing-log":
+        a.write_text(a.read_text().replace('Stage: "BUILD"', f'Stage: "BUILD"\nLanding-Log: {dag.parent}/reports/lost'))
+    elif problem == "archive-collision":
+        archive = dag.parent / "reports/A-1-report.md"
+        archive.parent.mkdir()
+        archive.write_text("different evidence")
+    elif problem == "landed":
+        a.write_text(a.read_text().replace('Stage: "BUILD"', 'Stage: "BUILD"\nLanded: already'))
+    else:
+        a.write_text(a.read_text().replace(str(worker), str(root / "other")))
+    before = snapshot(root)
+    assert todo.main(["dispatch", str(dag), "A", "--gone"]) == 1
+    assert capsys.readouterr().err and snapshot(root) == before
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("changed_patch", [False, True])
+def test_ejected_rebased_worker_resumes_only_with_matching_patch_and_failure_evidence(world, capsys, changed_patch):
+    root, dag = prepare_dispatch(world)
+    assert todo.main(["dispatch", str(dag), "A"]) == 0
+    capsys.readouterr()
+    worker = root / "repo/.worktrees/example-a"
+    (worker / "a.py").write_text("builder change\n")
+    todo.run(worker, "add", "a.py")
+    todo.run(worker, "commit", "-qm", "builder")
+    sha = todo.run(worker, "rev-parse", "HEAD").strip()
+    archive = dag.parent / "reports/A-1-report.md"
+    archive.parent.mkdir()
+    archive.write_text("report")
+    log = archive.parent / "A-1-candidate.log"
+    log.write_text("state=candidate\nfailed\n")
+    Path(str(log) + ".exit").write_text("1\n")
+    a = root / "repo/.agent-local/tickets/a.md"
+    a.write_text(a.read_text().replace('Stage: "BUILD"', f'Stage: "BUILD"\nBuilder-Result: COMPLETE {sha}\n'
+                                      f'Review: VERIFIED\nReport: {archive}\nLanding-Log: {log}'))
+    feature = root / "feature"
+    (feature / "other.py").write_text("previous wave\n")
+    todo.run(feature, "add", "other.py")
+    todo.run(feature, "commit", "-qm", "previous wave")
+    tip = todo.run(feature, "rev-parse", "HEAD").strip()
+    todo.run(worker, "rebase", "feature")
+    if changed_patch:
+        (worker / "a.py").write_text("different patch\n")
+        todo.run(worker, "add", "a.py")
+        todo.run(worker, "commit", "--amend", "--no-edit", "-q")
+        before = snapshot(root)
+        assert todo.main(["dispatch", str(dag), "A", "--gone"]) == 1
+        assert "patch" in capsys.readouterr().err and snapshot(root) == before
+        return
+    assert todo.main(["dispatch", str(dag), "A", "--gone"]) == 0
+    output = capsys.readouterr().out
+    assert f"**Base:** {tip}" in output and f"**Landing failure (if landing ejected it):** {log}" in output
+    assert todo.parse_ticket(a.read_text())["Base"] == tip
+    assert archive.read_text() == "report" and log.read_text().endswith("failed\n")

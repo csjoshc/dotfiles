@@ -60,6 +60,9 @@ At dispatch:
 - `Branch: <name>`: the branch checked out there, or `none` when the user said not to commit, so a resumed builder commits nothing.
 - `Base: <full sha>`: the feature-branch commit the builder starts from.
 - `Dispatched-At: <ISO time>`
+- `Dispatches: <n>`: incremented by `todo.py dispatch`, including resumes.
+- `Ticket-Hash: <sha256>`: the work definition's `Files`, `Depends-On`, Scope, Acceptance Criteria → Tests and Verify.
+  Notes and orchestrator fields do not change this hash.
 
 When the builder returns:
 
@@ -67,7 +70,14 @@ When the builder returns:
   For `COMPLETE`, the sha is the ticket's commit sha or, when the user said not to commit, the tree hash `longrun.sh state` prints for the final tree.
 - `Report: <absolute path>`: the full report the builder wrote to `<worktree>/.agent-local/reviews/<id>-report.md`.
 
-A re-dispatch, whether a resume or a retry, rewrites `Dispatched-At` and removes `Builder-Result` and `Report`, so detection reads the ticket as in flight again.
+A commit-mode dispatch uses `todo.py dispatch <dag> <id>...`, not manual field writes or hand-written briefs.
+It checks the feature identity, dependency and ownership boundaries before any mutation.
+A re-dispatch archives the prior report, rewrites `Dispatched-At`, increments `Dispatches` and removes `Builder-Result`, `Report` and `Review`, so detection reads the ticket as in flight again.
+An in-flight dispatch only reprints its brief unless the orchestrator passes `--gone` after the harness reports the builder gone.
+A changed work-definition hash fills `Re-scope: yes`; a failed review permits resuming without changing the scope.
+The derived worker path and branch remain owned by this DAG and ticket.
+A missing worker is recreated only from its surviving owned branch with required archived evidence; foreign registrations or missing evidence halt.
+Tickets created before the helper may lack `Dispatches` and `Ticket-Hash`; absence is not a malformed ticket.
 A ticket that landing ejects is re-dispatched after its branch is rebased onto the feature tip, so its re-dispatch also sets `Base` to that tip.
 
 Right after the feature branch fast-forwards to include the ticket's commit, which it does only once the wave's tests pass on that combination:

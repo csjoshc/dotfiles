@@ -11,6 +11,66 @@ todo = importlib.import_module("todo")
 pytestmark = pytest.mark.pure
 
 
+def definition_ticket():
+    text = ('---\nid: A\nStage: NEW\nDepends-On: []\nFiles:\n  - action: MODIFY\n'
+            '    path: a.py\n---\n## Scope\none\n## Acceptance Criteria → Tests\n'
+            'two\n## Verify\ntrue\n## Notes\nunchanged\n')
+    return todo.Ticket("A", Path("/tickets/a.md"), todo.parse_ticket(text), text=text)
+
+
+def test_dispatch_hash_tracks_definition_not_orchestrator_notes():
+    ticket = definition_ticket()
+    original = todo.ticket_hash(ticket)
+    assert len(original) == 64
+    for old, new in (("one", "scope changed"), ("two", "AC changed"), ("true", "false"),
+                     ("path: a.py", "path: b.py"), ("Depends-On: []", "Depends-On: [B]")):
+        text = ticket.text.replace(old, new)
+        changed = todo.Ticket("A", ticket.path, todo.parse_ticket(text), text=text)
+        assert todo.ticket_hash(changed) != original
+    text = ticket.text.replace("Stage: NEW", "Stage: BUILD\nDispatches: 1").replace("unchanged", "notes changed")
+    assert todo.ticket_hash(todo.Ticket("A", ticket.path, todo.parse_ticket(text), text=text)) == original
+
+
+def test_field_replacement_preserves_unowned_bytes_and_quotes_values():
+    ticket = definition_ticket()
+    updated = todo.updated_text(ticket, {"Stage": "BUILD", "Review": "bad: value # reason", "Report": None})
+    assert updated == ticket.text.replace("Stage: NEW\n", 'Stage: "BUILD"\n').replace(
+        "\n---\n##", '\nReview: "bad: value # reason"\n---\n##')
+    assert todo.parse_ticket(updated)["Review"] == "bad: value # reason"
+    with pytest.raises(todo.TodoError, match="non-orchestrator"):
+        todo.updated_text(ticket, {"title": "forbidden"})
+
+
+def test_dispatch_plan_is_pure_and_templates_fail_closed():
+    ticket = definition_ticket()
+    ticket.fields["Risk"] = "low"
+    ticket.text = ticket.text.replace("Stage: NEW", "Stage: NEW\nRisk: low")
+    facts = todo.Facts(
+        tickets=[ticket], primary=Path("/repo"), dag=Path("/repo/.agent-local/plan/drive/task-sequence.md"),
+        header={"Feature-Branch": "feature", "Baseline-Log": "/base.log"}, feature_tip="a" * 40,
+        templates=(Path(__file__).resolve().parents[1] / "references/execution-templates.md").read_text(),
+        workers={"A": todo.Worker(Path("/repo/.worktrees/drive-a"), "feature-a")},
+        paths={"A": ("/repo/a.py",)}, now="2026-11-05T12:00:00Z",
+    )
+    changes = todo.plan_dispatch(facts, ["A"])
+    assert len(changes) == 1 and changes[0].operation == "create"
+    assert changes[0].updates["Base"] == "a" * 40
+    assert changes[0].updates["Dispatches"] == "1"
+    assert "**Branch:** feature-a" in changes[0].output
+    assert ticket.fields["Stage"] == "NEW"
+    assert todo.LABELS["build"] == {
+        "Ticket", "PRD (if present)", "DAG (if present)", "Exploration notes (if present)",
+        "Worktree", "Branch", "Base", "Baseline log", "Report",
+    }
+    assert todo.LABELS["resume"] == {
+        "Ticket", "Worktree", "Branch", "Base", "Baseline log", "Landing failure (if landing ejected it)",
+        "Report", "PRD / DAG (if present)", "Re-scope",
+    }
+    facts.templates = facts.templates.replace("**Exploration notes (if present):**", "**Unrecognized:**")
+    with pytest.raises(todo.TodoError, match="labels changed"):
+        todo.plan_dispatch(facts, ["A"])
+
+
 @pytest.mark.parametrize(
     ("fields", "expected"),
     [

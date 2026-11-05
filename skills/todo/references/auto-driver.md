@@ -52,12 +52,14 @@ ticket-review is optional. Do not wait on a critic report.
    moving existing tests there, rerunning their suite, and committing the move
    on the feature branch so the wave's worktrees start from it.
    `Risk: medium` or higher, mutation hubs, and integration gates run solo.
-   When commits are allowed (the default), cut one worktree per ticket, on its
-   own branch from the feature branch tip, with
-   `git worktree add -b <ticket-branch> <path> <feature-tip>`, and write the
-   [dispatch fields](../../shared/TICKET_CONTRACT.md#fields-the-orchestrator-writes)
-   on its ticket. A retry or resume reuses that worktree and follows the
-   [re-dispatch rule](../../shared/TICKET_CONTRACT.md#fields-the-orchestrator-writes).
+   When commits are allowed (the default), run
+   `python3 ~/dotfiles/skills/todo/scripts/todo.py dispatch <dag> <id>...`.
+   It preflights the whole selection, cuts each worker from the feature tip,
+   writes the dispatch fields and prints the existing build or resume template.
+   Repeating an in-flight dispatch only reprints its brief.
+   Add `--gone` only after the harness reports the builder returned or gone.
+   A missing owned worker can be recovered from its surviving branch and archived evidence;
+   a refusal names the fact to resolve, never a request to hand-edit fields.
    If the user said not to commit, nothing runs in parallel and no worktree is
    cut: build one ticket at a time in the feature worktree, where its builder
    commits nothing, and capture a before-wave source snapshot as specified in
@@ -67,9 +69,9 @@ ticket-review is optional. Do not wait on a critic report.
    with the feature worktree as its `Worktree` and `Branch: none`, so a
    resumed builder commits nothing.
 4. **Spawn.** Pick the runner (see Runner selection below). Either way, each
-   ticket gets one subagent whose brief is the build template plus the
-   ticket's absolute path, its worktree, branch and base, and the
-   baseline log. Pointers only. For frontend UI scope, the brief tells the
+   ticket gets one subagent with the brief printed by `dispatch`, unchanged.
+   For the no-commit exception, fill the existing build template with its recorded inputs.
+   Pointers only. For frontend UI scope, the brief tells the
    subagent to invoke `ui`. As the wave starts, post its ticket ids, an ETA
    as a clock time (from `longrun.sh` history, else the tickets' Verify
    duration comments), and what will wake you. When a builder returns,
@@ -123,13 +125,11 @@ ticket-review is optional. Do not wait on a critic report.
      state. Otherwise retain it and halt. Then take the next ticket.
    A conflict anywhere in this step is a halt: abort the pick or rebase
    first. Once each ticket of the wave has landed or been ejected, rebase
-   each ejected ticket's branch onto the feature tip in its worktree, set
-   its `Base` to that tip, and re-dispatch it with the build-ticket-resume
-   brief, its failing log as the Landing failure
-   ([re-dispatch rule](../../shared/TICKET_CONTRACT.md#fields-the-orchestrator-writes)).
-   If interrupted between rebase and field writes, compare the branch's
-   patch with the recorded result before updating Base; conflicting or
-   ambiguous state is a halt, not a fresh review against the old Base.
+   each ejected ticket's branch onto the feature tip in its worktree, then run
+   `python3 ~/dotfiles/skills/todo/scripts/todo.py dispatch <dag> <id> --gone`.
+   The helper checks the rebased patch against the recorded result before updating Base,
+   preserves the failing log and prints the resume brief with Landing failure.
+   Conflicting or ambiguous state halts instead of reviewing against the old Base.
    Then, per landed ticket, copy its builder report into the plan folder,
    check the copy and repoint its `Report`, and remove its worktree by
    explicit path, then its branch
