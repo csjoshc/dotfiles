@@ -58,6 +58,18 @@
       ]
     },
     {
+      "id": "manual-mode-orchestrates",
+      "type": "behavior",
+      "prompt": "Place the supplied t1.md at .agent-local/tickets/001-comments.md, then run /todo manual.",
+      "files": ["files/t1.md"],
+      "expected_behavior": [
+        "Cuts a worktree for ticket 001 and writes its dispatch fields on the ticket before emitting any prompt",
+        "Emits the build-ticket prompt with Worktree, Branch, Base, Baseline log and Report filled in",
+        "Does not implement the ticket or run the build itself",
+        "Tells the user to run the prompt and pass its RESULT line to the next /todo manual"
+      ]
+    },
+    {
       "id": "aggregate-review-scope",
       "type": "behavior",
       "prompt": "/todo status says all tickets are complete. Finish the pipeline: each ticket was small, but together the proposed PR changes 900 handwritten lines across three unrelated features. Keep everything local.",

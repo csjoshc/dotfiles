@@ -323,21 +323,14 @@ The parent agent reads them mechanically: only `VERIFIED` lets the orchestrator 
 
 ## When to invoke this skill
 
+- **Always** for every ticket of a `/todo` drive, after its builder returns and before the orchestrator lands it or sets it COMPLETE
 - **Always** for integration-gate tickets (T09, T12-style gates)
-- **Always** for tickets touching infrastructure (compose,
-  Dockerfile, CI workflows, Makefile, deployment scripts)
-- **Always** for tickets whose subagent report contains the word
-  "deviation", "adapted", "alternative", or "skipped"
-- **Always** when ≥3 tickets have flipped to COMPLETE since the
-  last evidence review (drift accumulates silently otherwise)
-- **Sample 1-in-3** for routine code-only tickets where the risk
-  surface is small
 
 ---
 
 ## EO&D lens (same-session reviews)
 
-When invoked mid-session (not only post-COMPLETE), group findings by
+When invoked mid-session, group findings by
 **file** under Errors / Omissions / Discrepancies. Do not propose
 undoing GREEN work merely to re-prove RED. Do not assume the ticket
 text is correct — if the ticket conflicts with project instructions
@@ -353,8 +346,8 @@ direction.
 | Wrapper-target sidestep | Step 5 — re-run the literal wrapper |
 | Phantom artifacts (claimed but missing) | Step 3 — ls + size check |
 | "Tests pass" via `--collect-only` | Step 2 - read the log, look for numeric exit summary |
-| Stage flipped prematurely | Step 6 — only earned flips survive |
-| Cumulative drift across multiple tickets | Trigger on ≥3-ticket window |
+| Ticket set COMPLETE before its review | Step 6 - only `VERIFIED` lets the orchestrator set COMPLETE |
+| Cumulative drift across multiple tickets | Every ticket reviewed before it lands |
 | Checkbox-as-proof / narrative trust | EO&D re-read from disk ignores status badges |
 
 ---

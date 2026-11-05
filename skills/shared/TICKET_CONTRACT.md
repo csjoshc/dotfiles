@@ -50,14 +50,14 @@ A `MODIFY`, `VERIFY` or `Read-First` path must exist now or be created by a tick
 
 ## Fields the orchestrator writes
 
-The orchestrator is the agent that runs a `/todo` drive and dispatches one builder subagent per ticket.
+The orchestrator is the agent that runs a `/todo` drive and dispatches one builder subagent per ticket, or the session running `/todo manual`, which does the same bookkeeping while the user runs each stage.
 It is the only writer of these fields; builders and reviewers read tickets and never edit them.
 
 At dispatch:
 
 - `Stage: BUILD`
 - `Worktree: <absolute path>`: the worktree the builder works in.
-- `Branch: <name>`: the branch checked out there.
+- `Branch: <name>`: the branch checked out there, or `none` when the user said not to commit, so a resumed builder commits nothing.
 - `Base: <full sha>`: the feature-branch commit the builder starts from.
 - `Dispatched-At: <ISO time>`
 
@@ -67,12 +67,19 @@ When the builder returns:
   For `COMPLETE`, the sha is the ticket's commit sha or, when the user said not to commit, the tree hash `longrun.sh state` prints for the final tree.
 - `Report: <absolute path>`: the full report the builder wrote to `<worktree>/.agent-local/reviews/<id>-report.md`.
 
-After the review passes and the ticket lands on the feature branch:
+A re-dispatch, whether a resume or a retry, rewrites `Dispatched-At` and removes `Builder-Result` and `Report`, so detection reads the ticket as in flight again.
+
+After the review passes, right after the ticket's commit is cherry-picked onto the feature branch:
+
+- `Landed: <sha> on <feature branch>`
+
+After the integrated run on the feature branch passes:
 
 - `Stage: COMPLETE`
 - `Completed-At: <date>`
-- `Landed: <sha> on <feature branch>`
 - `Report: <absolute path>`: repointed at the plan folder's copy of the report, because landing removes the ticket worktree.
+
+When the user said not to commit, nothing lands: after the review passes, the orchestrator sets `Stage: COMPLETE` and `Completed-At`, copies the report into the plan folder and repoints `Report`, and writes no `Landed`.
 
 A ticket that fails or is blocked gets `Stage: FAILED` or `Stage: BLOCKED` from the orchestrator, and a `BLOCKED` one also gets `Blocked-By` and `Unblock-Check`.
 

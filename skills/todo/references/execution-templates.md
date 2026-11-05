@@ -3,12 +3,14 @@
 Subagent briefs. Pointers, not pasted ticket bodies.
 The same text is the per-agent prompt inside a harness run (auto-driver.md,
 Runner selection); the orchestrator varies only the ticket path and the
-Worktree, Branch, Base, Baseline log and Report fields.
+Worktree, Branch, Base, Baseline log and Report fields, plus a review's
+Commit and Result line.
 
 ## Contents
 
 - build-ticket — one ticket, one subagent
 - build-ticket-resume — pick up Stage: BUILD
+- evidence-review - check each ticket's evidence before it lands
 - slice-gate-review — independent gate review
 
 ## build-ticket
@@ -99,7 +101,7 @@ used. The ticket is read only to you.
 
 **Ticket:** <absolute path>
 **Worktree:** <the ticket's recorded Worktree>
-**Branch:** <the ticket's recorded Branch, or `none` if the user said not to commit>
+**Branch:** <the ticket's recorded Branch, `none` included>
 **Base:** <the ticket's recorded Base>
 **Baseline log:** <absolute path>
 **Report:** <absolute path of .agent-local/reviews/<id>-report.md inside Worktree>
@@ -112,13 +114,42 @@ used. The ticket is read only to you.
    Phase 0 first.
 2. In Worktree, check `git diff <Base>` and untracked files against the
    ticket ACs: which are green, which are still red.
-3. If the TOQ's diff_base is not Base, re-scope.
+3. If the TOQ's diff_base is not Base, or the ticket's Scope or ACs changed
+   after the TOQ was written, re-scope; the orchestrator's field writes are
+   not a change.
 4. Resume tdd at the first un-green AC, applying the shared change-quality pass.
 5. Then follow build-ticket steps 4-8, ending with its result line. If Branch
    already has a commit past Base, fold any new change into it with
    `git commit --amend`, so the ticket stays one commit.
 
 Do not re-derive scope or rewrite already-passing code.
+```
+
+## evidence-review
+
+```
+You are the evidence reviewer for the tickets below. Every ticket, worktree
+and file is read only to you.
+
+Per ticket:
+
+**Ticket:** <absolute path>
+**Worktree:** <the ticket's recorded Worktree>
+**Base:** <the ticket's recorded Base>
+**Commit:** <the sha in the ticket's Builder-Result>
+**Report:** <the ticket's recorded Report>
+**Result line:** <the builder's RESULT: line, verbatim>
+**Baseline log:** <absolute path>
+**Snapshots (when Branch is `none`):** <before and after paths, in place of Base and Commit>
+
+1. Read `~/dotfiles/skills/shared/EVIDENCE_REVIEWER.md` and apply it to each
+   ticket. The fields above are the inputs its Invocation contract lists; the
+   builder's logs are under `<Worktree>/.agent-local/logs`.
+2. Run only the read-only commands it allows. Never edit a ticket or plan
+   file: the orchestrator acts on your verdict lines.
+3. End your final message with one verdict line per ticket, all together at
+   the very end:
+   # VERDICT <id>: VERIFIED | DRIFT-DETECTED | EVIDENCE-INSUFFICIENT
 ```
 
 ## slice-gate-review

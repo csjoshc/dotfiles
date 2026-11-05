@@ -24,6 +24,8 @@ Bare `/todo` and `/todo auto` use this loop. `/todo auto <N>` caps tickets;
 | `slice-gate-pending` | Gate review; use independent review when feasible and record inline review otherwise. With the plan's last gate, first apply the aggregate PR size/scope checkpoint in Build waves step 7, then start the aggregate review (`pr-create` Phase 0.3, read-only) alongside the gate; its findings block per that phase's follow-up rule |
 | `build-unscoped` | Resume the in-flight ticket in a subagent; run `tdd` Phase 0 before continuing |
 | `mid-build-resume` | Resume the in-flight ticket in a subagent |
+| `awaiting-review` | Review it (Build waves step 5); re-dispatch it only when a failed review halts and the user approves |
+| `landing` | Finish its Build waves step 6 without cherry-picking it again |
 | `all-complete` | Apply the aggregate PR size/scope checkpoint in Build waves step 7 unless the last gate already did, then take the requested endpoint: print the delivery handoff, then stop (`build`) or continue into `pr-create` (`through PR`, `through merge-ready`) |
 
 ticket-review is optional. Do not wait on a critic report.
@@ -54,14 +56,16 @@ ticket-review is optional. Do not wait on a critic report.
    own branch from the feature branch tip, with
    `git worktree add -b <ticket-branch> <path> <feature-tip>`, and write the
    [dispatch fields](../../shared/TICKET_CONTRACT.md#fields-the-orchestrator-writes)
-   on its ticket. A retry or resume reuses that worktree.
+   on its ticket. A retry or resume reuses that worktree and follows the
+   [re-dispatch rule](../../shared/TICKET_CONTRACT.md#fields-the-orchestrator-writes).
    If the user said not to commit, nothing runs in parallel and no worktree is
    cut: build one ticket at a time in the feature worktree, where its builder
    commits nothing, and capture a before-wave source snapshot as specified in
    `~/dotfiles/skills/shared/EVIDENCE_REVIEWER.md`; retain it for retries and resume.
    Every dispatched ticket has a `Worktree`, because state detection reads its
    TOQ from there, so a ticket built this way still gets the dispatch fields,
-   with the feature worktree as its `Worktree`.
+   with the feature worktree as its `Worktree` and `Branch: none`, so a
+   resumed builder commits nothing.
 4. **Spawn.** Pick the runner (see Runner selection below). Either way, each
    ticket gets one subagent whose brief is the build template plus the
    ticket's absolute path, its worktree, branch and base, and the
@@ -79,27 +83,32 @@ ticket-review is optional. Do not wait on a critic report.
      brief inlines the `tdd` and `verify` SKILL.md paths as read-first files
      instead of asking the subagent to invoke them.
 5. **Review.** The reviewer in `~/dotfiles/skills/shared/EVIDENCE_REVIEWER.md`
-   checks each ticket on its own worktree's diff from its base; pass it the
-   ticket, worktree, base, commit and report, and the baseline log. Each
-   builder's own logs are its evidence, since no other ticket's edits are in
-   its worktree; the parent never re-runs a suite on the same `state=`.
+   checks each ticket on its own worktree's diff from its base; give it the
+   [evidence-review](execution-templates.md#evidence-review) brief, filled in
+   per ticket with the ticket, worktree, base, commit, report, `RESULT:` line
+   verbatim and baseline log. Each builder's own logs are its evidence, since
+   no other ticket's edits are in its worktree; the parent never re-runs a
+   suite on the same `state=`.
    Only when the user said not to commit is there an after-wave snapshot:
    capture it and pass both snapshots and the report instead, including
    uncommitted and untracked source; earlier tickets' work is part of the
    before-state, not new drift.
-6. **Land.** ALL VERIFIED → cherry-pick the ticket commits onto the feature
-   branch in DAG order from inside the feature worktree, then run the union
-   of the wave's covering suites once on the integrated tree through
-   `longrun.sh`; a conflict, or a failure the baseline log does not list, is
-   a halt. Then, per ticket, set `Stage: COMPLETE`, `Completed-At` and
-   `Landed`, copy its builder report into the plan folder and repoint its
-   [`Report`](../../shared/TICKET_CONTRACT.md#fields-the-orchestrator-writes)
-   at that copy, and remove its worktree by explicit path, then its branch
-   (`git worktree remove <path>`, `git branch -D <ticket-branch>`: a
-   cherry-picked branch never reads as merged). If the user said not to
-   commit, there is nothing to land: set `Stage: COMPLETE` and `Completed-At`
-   on the VERIFIED ticket and commit nothing. Big mode changes this step and
-   steps 1 and 7 ([big-mode.md](big-mode.md)).
+6. **Land.** ALL VERIFIED → from inside the feature worktree, cherry-pick the
+   ticket commits onto the feature branch in DAG order, writing
+   [`Landed`](../../shared/TICKET_CONTRACT.md#fields-the-orchestrator-writes)
+   on each ticket right after its cherry-pick, so a halt never leaves a
+   picked commit unrecorded. Then run the union of the wave's covering suites
+   once on the integrated tree through `longrun.sh`; a conflict, or a failure
+   the baseline log does not list, is a halt. Once they pass, per ticket, set
+   `Stage: COMPLETE` and `Completed-At`, copy its builder report into the
+   plan folder and repoint its `Report` at that copy, and remove its worktree
+   by explicit path, then its branch (`git worktree remove <path>`,
+   `git branch -D <ticket-branch>`: a cherry-picked branch never reads as
+   merged). If the user said not to commit, there is nothing to land: set
+   `Stage: COMPLETE` and `Completed-At` on the VERIFIED ticket, copy its
+   report into the plan folder and repoint its `Report`, write no `Landed`,
+   and commit nothing. Big mode changes this step and steps 1 and 7
+   ([big-mode.md](big-mode.md)).
    - `Lands: alone` (`~/dotfiles/skills/shared/TICKET_CONTRACT.md`): also
      cherry-pick its landed commit onto its own branch off `origin/<default>`
      in a new worktree, and rerun its Verify there. If step 1 allowed it,

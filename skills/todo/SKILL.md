@@ -7,14 +7,14 @@ disable-model-invocation: true
 # /todo
 
 `/todo` is the single entry point for work that needs planning, tickets, and
-implementation. Bare `/todo` drives. `/todo auto` is an alias. `/todo manual`
-emits the next-stage prompt without driving.
+implementation. Bare `/todo` drives. `/todo auto` is an alias.
+`/todo manual` runs no stage itself: it does the orchestrator's bookkeeping and emits the next stage's prompt.
 
 - **Drive (default):** detect state, create missing artifacts from the request
    and the repo, then run each required stage. Pause only for load-bearing
    decisions in [references/auto-driver.md](references/auto-driver.md).
-- **Manual:** report the next skill and emit its prompt. The user runs that
-   stage, then invokes `/todo manual` again.
+- **Manual:** do the orchestrator's bookkeeping, then emit the next stage's prompt instead of running it ([Manual](#manual)).
+   The user runs that prompt and passes its last line (the builder's `RESULT:` line, the reviewer's verdict line, or the gate review's PASS or FAIL) to the next `/todo manual`.
 
 **Drive modes** each change one part of the drive for one invocation, and they
 combine, as in `/todo ask big <work>`. Read a mode's file only when it is named:
@@ -89,9 +89,20 @@ user to commit, stash, or choose a separate worktree.
 
 ## Manual
 
-Read paths, ticket frontmatter, and artifact mtimes. Emit the matching template
-from [references/prompt-templates.md](references/prompt-templates.md) or
-[references/execution-templates.md](references/execution-templates.md).
+The session running `/todo manual` is the drive's orchestrator and the only writer of its tickets.
+It detects state as a drive does ([references/state-detection.md](references/state-detection.md)), does one step per invocation, and emits the next stage's prompt: a template from [references/prompt-templates.md](references/prompt-templates.md) before the build, else one from [references/execution-templates.md](references/execution-templates.md).
+With each prompt, it tells the user to run it and pass its last line to the next `/todo manual`.
+In the build, each step is the orchestrator's part of the [drive loop](references/auto-driver.md#build-waves); step numbers are its Build waves steps:
+
+- Before the first build: the baseline run (step 1).
+- A ready ticket: cut its worktree and write the dispatch fields (step 3), then emit build-ticket with its Worktree, Branch, Base, Baseline log and Report filled in.
+- A passed `RESULT:` line: record `Builder-Result` and `Report` (step 4).
+  Then emit the [evidence-review](references/execution-templates.md#evidence-review) brief for `COMPLETE`, or follow the [one-retry rule](references/auto-driver.md#halt-conditions) for `BUILD` or `FAILED`.
+- A passed `VERIFIED` verdict: run the Land step (step 6).
+  DRIFT-DETECTED or EVIDENCE-INSUFFICIENT is the drive loop's halt.
+- A passed gate PASS or FAIL: set the gate's Stage from it, as the slice-gate-review brief says.
+- A ticket whose builder is in flight and has no passed line: report it as in flight and emit nothing new for it until the user passes its line or says the builder is gone; then the [resume rules](references/state-detection.md#stage-inference) apply.
+
 A `through PR` or `through merge-ready` endpoint adds the `pr-create` prompt after the build stage.
 
 ## Escalation
@@ -147,7 +158,7 @@ review comment or rework into a check or standard so it is not repeated.
 
 - [references/state-detection.md](references/state-detection.md): state map
 - [references/prompt-templates.md](references/prompt-templates.md): challenge / spec start prompts
-- [references/execution-templates.md](references/execution-templates.md): BUILD / resume / gate briefs
+- [references/execution-templates.md](references/execution-templates.md): BUILD / resume / review / gate briefs
 - [references/auto-driver.md](references/auto-driver.md): drive loop
 - [references/ask-mode.md](references/ask-mode.md): `ask` decision gate and record
 - [references/big-mode.md](references/big-mode.md): `big` one-branch landing
