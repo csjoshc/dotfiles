@@ -193,17 +193,15 @@ def test_fast_runs_every_suite_without_the_slow_tier_and_says_so(scoped):
     assert "slow" not in uv_calls["bootstrap"] and "left out" not in result.stdout, "a plain suite run keeps every tier"
 
 
-def test_a_change_naming_no_surface_runs_the_fast_tier_and_a_mapped_change_keeps_slow(scoped):
+def test_changed_keeps_the_slow_tier_even_for_a_change_no_group_covers(scoped):
+    # Skipping slow tests for an unmapped path or the runner would skip the tests that cover them.
     repo, run_sh = scoped
-    (repo / "lib").mkdir()
-    (repo / "lib/a.sh").write_text("x\n")
-    result, uv_calls = run_sh("--changed=HEAD")
-    assert all(" -m not e2e " in call and "slow" not in call for call in uv_calls.values()), uv_calls
     (repo / "other").mkdir()
     (repo / "other/x.txt").write_text("x\n")  # no group covers it, so scope runs everything
     result, uv_calls = run_sh("--changed=HEAD")
-    assert all(" -m not e2e and not slow " in call for call in uv_calls.values()), uv_calls
-    assert "left out: e2e and slow tests" in result.stdout, result.stdout
+    assert sorted(uv_calls) == ["bootstrap", "skills"], result.stdout
+    assert all(" -m not e2e " in call and "slow" not in call for call in uv_calls.values()), uv_calls
+    assert "left out: e2e and slow" not in result.stdout, result.stdout
 
 
 def test_suites_run_at_once_and_print_in_order(scoped):
@@ -236,3 +234,15 @@ def test_a_budget_enforcing_run_runs_suites_one_at_a_time(scoped):
     result = subprocess.run([str(runner)], env={**os.environ, "TEST_BUDGETS": "enforce"}, capture_output=True, text=True,
                             timeout=60, check=False)
     assert has_line(r"^fail a1 [0-9]+s$", result.stdout), "a1 ran alone, so b1's marker never appeared"
+
+
+def test_nothing_collected_passes_under_fast_and_fails_otherwise(scoped):
+    # A skills file that is all slow tests collects nothing once --fast filters it: pytest exits 5.
+    repo, run_sh = scoped
+    (repo.parent / "bin/uv").write_text('#!/bin/sh\necho "no tests ran"\nexit 5\n')
+    (repo / "lib").mkdir()
+    (repo / "lib/a.sh").write_text("x\n")
+    result, _ = run_sh("--fast", "--changed=HEAD")
+    assert has_line(r"^pass skills [0-9]+s$", result.stdout) and has_line(r"^pass bootstrap [0-9]+s$", result.stdout), result.stdout
+    result, _ = run_sh("--skills")
+    assert has_line(r"^fail skills [0-9]+s$", result.stdout), result.stdout

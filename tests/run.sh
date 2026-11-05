@@ -23,9 +23,7 @@
 # merge-base with REF (default origin/main), working tree and untracked files included. tests/scope.py
 # prints why each path runs what it runs; a path the map does not know runs everything. It also leaves
 # out the e2e tier (`-m "not e2e"` on both pytest runs) and prints one
-# `changed: left out e2e: ` line naming what it left out. A change scope.py cannot pin to a group (the runner,
-# conftest.py, a path the map does not know) runs every group in the --fast tier, since it names no surface the
-# slow tests cover. A plain run and CI run every tier.
+# `changed: left out e2e: ` line naming what it left out. A plain run and CI run every tier.
 # Under --changed the pytest run takes the test files or dirs scope's `pytest:` line names, the skills
 # run the files its `skills:` line names (`all`: every tracked one), and both run changed_workers
 # xdist workers instead of auto. The edit loop is `uv run pytest -q -p no:xdist <file>`.
@@ -62,9 +60,8 @@ skills_tests=all workers=auto
 # `-n auto` is 16 workers here, and past 8 they only inflate each test's time (skills: 5.1 s at 4 workers, 4.3 s
 # at 8, 4.7 s at 16): process starts, not cores, are the limit. xdist reads this for `auto`.
 export PYTEST_XDIST_AUTO_NUM_WORKERS=${PYTEST_XDIST_AUTO_NUM_WORKERS:-8}
-# The slow tier is skipped by --fast, and by a --changed run that names no surface (see the header).
-no_slow=0
-[[ $fast -eq 1 ]] && no_slow=1
+# --fast skips the slow tier; --changed and a plain run keep it (a slow test runs when its group is selected).
+no_slow=$fast
 # A --changed selection is mostly small, and auto starts a worker per core; 4 is not yet measured
 # against 8 and auto.
 changed_workers=4
@@ -78,14 +75,13 @@ if [[ -n $changed ]]; then
     exit 0
   fi
   not_e2e=(-m "not e2e")
-  [[ $(sed -n 's/^broad: //p' <<<"$plan") == yes ]] && no_slow=1
   runs=""
   ((${#pytest_paths[@]})) && runs=bootstrap
   [[ " ${suites[*]} " == *" skills "* ]] && runs+="${runs:+, }skills"
   [[ -z $runs ]] || echo "changed: left out e2e: tests marked e2e ($runs)"
 fi
 
-# --fast and a broad --changed also leave out the slow tier; the suite files read not_e2e as the pytest -m filter.
+# --fast also leaves out the slow tier; the suite files read not_e2e as the pytest -m filter.
 if ((no_slow)); then
   not_e2e=(-m "not e2e and not slow")
   echo "left out: e2e and slow tests (--fast); tests/run.sh without it runs them"
@@ -117,7 +113,9 @@ report() { # report <suite> pass|fail|skip [reason]
 # A run_* function either reports its own skip and returns, or lets its tests set `status`.
 # Each suite runs in a subshell writing its output and its counts to a file, so the suites overlap.
 results=$(mktemp -d)
-trap 'rm -rf "$results"' EXIT
+# An interrupt stops the suites too; without it they would write into a deleted $results and keep running.
+trap 'kill $(jobs -p) 2>/dev/null; rm -rf "$results"' EXIT
+trap 'exit 130' INT TERM
 run_one() {
   local s=$1
   passed=0 failed=0 skipped=0 status=0 skip=0 started=$SECONDS

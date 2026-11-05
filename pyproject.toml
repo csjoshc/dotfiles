@@ -24,7 +24,7 @@ testpaths = ["tests", "harness/tests"]
 tmp_path_retention_policy = "failed"
 # A pure test runs in-process and starts no process, so `-m pure` is cheap enough for every edit; the root
 # conftest.py fails one that starts a process. Unmarked is the middle tier; slow and e2e follow. `tests/run.sh --fast` runs
-# neither; `--changed` runs slow only for the group a change covers; a plain run and CI keep all.
+# neither; `--changed` keeps slow for the groups it selects; a plain run and CI keep all.
 markers = [
   "e2e: a full bootstrap.sh run or a real external tool; runs per PR, not in the ticket loop",
   "slow: needs real git hooks, a tmux or mux server or a wall-clock timeout; runs when the code it covers changes, not on every edit",

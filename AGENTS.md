@@ -99,7 +99,7 @@ Static analysis: `pre-commit run -a` (gitleaks, ruff, mypy, shellcheck); hooks b
 Edit loop: run the test file you changed, `uv run pytest -q -p no:xdist <file>`; `-m pure` narrows it to in-process tests where the file has them; the root `conftest.py` fails a `pure` test that starts a process.
 Fast gate: `tests/run.sh --fast` runs every suite without the `slow` and `e2e` tiers; suites run at the same time, and its pytest part is about 15 s on an M4 Max.
 `slow` marks a test that needs real git hooks, a tmux or mux server, a wall-clock timeout or an installer run; mark one that takes over 1 s that way instead of deleting it.
-A `--changed` run that names no surface (the runner, `conftest.py`, an unmapped path) also runs only the fast tier; a change a group covers keeps that group's slow tests.
+`--changed` keeps the slow tests of every group it selects, so a change to a path they cover still runs them; `--fast` is the explicit way to skip them.
 Process starts are the cost here (about 7 ms each, and spawn throughput stops scaling at 4 workers), so drive logic in-process (`DtCase.dt` does) and build fixtures once.
 Ticket loop: `tests/run.sh --changed` (`--changed=HEAD` on a branch that holds a whole plan, so earlier tickets' paths drop out) runs what `tests/suites.toml` maps the change to and leaves out the `e2e` tier (a `bootstrap.sh` run or a real external tool); this is what "the suites covering your files" means here.
 `python3 -B tests/scope.py` prints the plan in under a second.

@@ -21,13 +21,18 @@ run_bootstrap() {
     echo "no pytest group covers this change"
   else
     # A basetemp of its own: suites run at the same time, and pytest runs on one basetemp delete each other's dirs.
-    local basetemp
+    local basetemp rc=0
     basetemp=$(mktemp -d)
-    if out=$(cd "$repo" && uv run -q -- python -B -m pytest -q -n "$workers" --basetemp "$basetemp" \
-               ${not_e2e[@]+"${not_e2e[@]}"} "${ignore[@]}" ${pytest_paths[@]+"${pytest_paths[@]}"} 2>&1)
-    then echo "$out" | tail -1
-    else status=1; echo "$out" | tail -25
+    out=$(cd "$repo" && uv run -q -- python -B -m pytest -q -n "$workers" --basetemp "$basetemp" \
+            ${not_e2e[@]+"${not_e2e[@]}"} "${ignore[@]}" ${pytest_paths[@]+"${pytest_paths[@]}"} 2>&1) || rc=$?
+    # Exit 5 is "nothing collected": under --fast a file that is all slow tests names nothing to run.
+    if ((rc == 0 || (rc == 5 && no_slow))); then
+      echo "$out" | tail -1
+      rm -rf "$basetemp"
+    else
+      status=1
+      echo "$out" | tail -25
+      echo "failed tests' temp dirs kept in $basetemp"
     fi
-    rm -rf "$basetemp"
   fi
 }
