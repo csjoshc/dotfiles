@@ -2,13 +2,22 @@
 
 Every tracked file is covered by a group, runs everything, or is listed as untested or e2e only; every
 pytest file runs in exactly one group; every test file of a file-level group is listed; every entry still names something; and every list stays one entry per line.
+
+Editing a tracked path a test file names runs that file. The names come from the strings in the file, its
+same-directory helpers and its conftests, plus what the shell scripts it names source, one level down.
+Not seen: the Python imports of a script a test runs (what tools/dt.py imports), imports from another
+directory, and paths built at run time.
 """
 
+import ast
 import fnmatch
+import functools
+import itertools
 import re
 import subprocess
 import sys
 import tomllib
+from collections.abc import Iterator
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -27,6 +36,8 @@ COLLECTED = [p for p in TRACKED
              if any(p.startswith(root + "/") for root in PYTEST["testpaths"])
              and any(fnmatch.fnmatchcase(Path(p).name, pat) for pat in PYTEST["python_files"])]
 SKILLS_TESTS = {p for p in TRACKED if p.startswith("skills/") and fnmatch.fnmatchcase(Path(p).name, "test_*.py")}
+# run_bootstrap's pytest run ignores a file another suite runs by name.
+BY_NAME = set(re.findall(r"--ignore=(tests/[\w/]+\.py)", RUN))
 
 
 def patterns() -> list[str]:
@@ -48,17 +59,18 @@ def test_every_tracked_file_is_covered_runs_everything_or_is_untested():
 
 
 def test_every_pytest_file_runs_in_exactly_one_group():
-    # run_bootstrap's pytest run ignores a file another suite runs by name.
-    by_name = set(re.findall(r"--ignore=(tests/[\w/]+\.py)", RUN))
     owners = {p: [g.name for g in MAP.groups.values() if any(p.startswith(t.rstrip("/") + "/") for t in g.tests)]
-              for p in COLLECTED if p not in by_name}
+              for p in COLLECTED if p not in BY_NAME}
     assert {p: names for p, names in owners.items() if len(names) != 1} == {}
 
 
 def test_every_test_file_of_a_file_level_group_is_listed():
-    bootstrap = {p for p in COLLECTED if p.startswith("tests/bootstrap/")}
-    assert sorted(set(MAP.groups["bootstrap"].files) ^ bootstrap) == []
-    assert sorted(set(MAP.groups["skills"].files) ^ SKILLS_TESTS) == []
+    level = [g for g in MAP.groups.values() if g.files]
+    assert {"bootstrap", "skills"} <= {g.name for g in level}
+    for group in level:
+        tests = SKILLS_TESTS if group.suite == scope.SKILLS_SUITE else {
+            p for p in COLLECTED if any(p.startswith(t + "/") for t in group.tests)}
+        assert sorted(set(group.files) ^ tests) == [], group.name
 
 
 def test_editing_a_test_path_runs_it():
@@ -117,6 +129,133 @@ def test_the_files_a_suite_loads_select_it():
     for path in ("wsl/program_clone_lease.py", "wsl/procinfo.py", "wsl/opencode_session_owner.py"):
         assert "iterm2" in selected(path).groups, path
     assert "wezterm" in selected("zsh/zshrc").groups  # wezterm/omp/e2e_test.py reads it
+
+
+FILES = set(TRACKED)
+DIRS = {d.as_posix() for p in TRACKED for d in Path(p).parents} - {"."}
+# Leads that start a path at the checkout: `./`, or a shell variable the tests set to it or a dir in it
+# (git_test.py and vscode_test.py set LIB to lib/).
+AT_CHECKOUT = {"./": "", "$REPO/": "", "$repo/": "", "$LIB/": "lib/"}
+PATH_TOKEN = re.compile(r"(\$\w+/|\./|/)?([\w.-]+(?:/[\w.-]+)*)")
+# `. "$REPO/lib/common.sh"`, the way lib/check.sh and the bootstrap scripts load a library.
+SOURCE_LINE = re.compile(r'^\s*(?:\.|source) "?\$(?:REPO|repo)/([\w./-]+)', re.MULTILINE)
+# A tracked path a test names without reading it: a fixture laid out like the checkout, an output needle,
+# a skip reason. One shape each, so a list is simpler than a rule per shape.
+NOT_READS = {
+    ("tests/bootstrap/layers_test.py", "secrets/work.env.example"),
+    ("tests/dt/hook_test.py", "nvim/init.lua"),
+    ("tests/dt/hook_test.py", "zsh/zshrc"),
+    ("tests/dt/real_repo_test.py", "docs/operations.md"),
+    ("tests/dt/real_repo_test.py", "windows/tests/run.ps1"),
+}
+
+
+@functools.cache
+def parsed(path: str) -> ast.Module:
+    return ast.parse((REPO / path).read_text())
+
+
+def at_checkout(node: ast.expr) -> bool:
+    # REPO and ROOT name the checkout; a lowercase name is a home, a tmp_path or a fixture repo.
+    return isinstance(node, ast.Name) and node.id.isupper()
+
+
+def strings(tree: ast.Module) -> Iterator[tuple[str, bool]]:
+    """Each string the code spells, docstrings aside, and whether it starts at the checkout: a pathlib join
+    onto a constant (`REPO / "lib" / "common.sh"` is lib/common.sh), or what follows `{REPO}` in an f-string."""
+    docstrings = set()
+    for node in ast.walk(tree):  # breadth first, so a docstring's owner comes before the docstring
+        if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+            if node.body and isinstance(first := node.body[0], ast.Expr):
+                docstrings.add(id(first.value))
+        elif isinstance(node, ast.Constant) and isinstance(node.value, str) and id(node) not in docstrings:
+            yield node.value, False
+        elif isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div):
+            root: ast.expr = node
+            parts: list[ast.expr] = []
+            while isinstance(root, ast.BinOp) and isinstance(root.op, ast.Div):
+                parts.insert(0, root.right)
+                root = root.left
+            names = []
+            for part in parts:
+                if not (isinstance(part, ast.Constant) and isinstance(part.value, str)):
+                    break
+                names.append(part.value)
+            if names:
+                yield "/".join(names), at_checkout(root)
+        elif isinstance(node, ast.JoinedStr):
+            for before, part in itertools.pairwise(node.values):
+                if isinstance(before, ast.FormattedValue) and at_checkout(before.value) and isinstance(part, ast.Constant):
+                    yield str(part.value), True
+
+
+def paths_in(text: str, at_root: bool) -> Iterator[str]:
+    """The tracked files and dirs `text` names, relative to the checkout."""
+    for match in PATH_TOKEN.finditer(text):
+        lead, path = match.group(1) or "", match.group(2)
+        rooted = lead in AT_CHECKOUT or (at_root and match.start() == 0)
+        path = AT_CHECKOUT.get(lead, "") + path
+        # A one-segment dir (git, lib, zsh) is as often a command or a word, and a root-level file needs a
+        # spelling from the root: a bare README.md or AGENTS.md is as often in a home or a temp repo.
+        if (path in DIRS and "/" in path) or (path in FILES and ("/" in path or rooted)):
+            yield path
+
+
+def sources(test: str) -> tuple[list[str], list[str]]:
+    """The code that runs for `test`: itself and the modules it imports from its own directory (dtcase.py),
+    then the conftest.py of its directory and of each parent, all of which pytest loads for it."""
+    names = []
+    for node in ast.walk(parsed(test)):
+        if isinstance(node, ast.Import):
+            names += [alias.name for alias in node.names]
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            names.append(node.module)
+    helpers = [h for h in (Path(test).with_name(f"{name}.py").as_posix() for name in names) if h in FILES]
+    conftests = [c for c in ((d / "conftest.py").as_posix() for d in Path(test).parents) if c in FILES]
+    return [test, *helpers], conftests
+
+
+@functools.cache
+def named(path: str) -> frozenset[str]:
+    return frozenset(p for text, at_root in strings(parsed(path)) for p in paths_in(text, at_root))
+
+
+@functools.cache
+def sourced(script: str) -> frozenset[str]:
+    if not script.endswith(".sh"):
+        return frozenset()
+    return frozenset(p for p in SOURCE_LINE.findall((REPO / script).read_text()) if p in FILES)
+
+
+def reads(test: str) -> set[str]:
+    own, conftests = sources(test)
+    found = {p for src in own for p in named(src)}
+    # Not bootstrap.sh's: it sources every lib/*.sh, each mapped to the tests that exercise it, and requiring
+    # all of them for every test that runs it would make any lib edit select every e2e test.
+    found |= {p for script in found - {"bootstrap.sh"} for p in sourced(script)}
+    # Nor a conftest's: it loads for every test below it, so the sandbox's lib/check.sh would tie each one to the
+    # nine files that script sources.
+    return found | {p for conftest in conftests for p in named(conftest)}
+
+
+def test_editing_a_path_a_test_file_names_runs_that_file():
+    skills = next(g.name for g in MAP.groups.values() if g.suite == scope.SKILLS_SUITE)
+    owner = {p: g.name for g in MAP.groups.values() for t in g.tests for p in COLLECTED
+             if p.startswith(t + "/") and p not in BY_NAME} | dict.fromkeys(SKILLS_TESTS, skills)
+    pairs = {(test, path) for test in owner for path in reads(test)}
+    selection = functools.cache(selected)
+
+    def runs(test: str, path: str) -> bool:
+        group = owner[test]
+        under = [path] if path in FILES else [f for f in TRACKED if f.startswith(path + "/")]
+        # `untested` means no test reads a path, so a test that names one is a gap too.
+        return all(group in selection(f).groups and test in selection(f).files.get(group, (test,))
+                   and not scope.covered(f, MAP.untested) for f in under)
+
+    misses = sorted(pair for pair in pairs - NOT_READS if not runs(*pair))
+    # The message, since pytest's diff names only the first: one run should show every gap.
+    assert misses == [], "editing these does not run the file that names them:\n" + "\n".join(map(" ".join, misses))
+    assert sorted(NOT_READS - pairs) == [], "a NOT_READS pair its test no longer names"
 
 
 def test_a_path_no_test_of_a_suite_reads_does_not_select_it():
