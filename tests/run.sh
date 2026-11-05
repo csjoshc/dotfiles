@@ -13,7 +13,7 @@
 #   skills     every tracked skills/**/test_*.py (merge gate, skillsmith, sync, tdd, reviews) via uv,
 #              under xdist, in test repos that read no caller git config (the root conftest.py).
 # windows/tests needs PowerShell and runs from Windows by hand.
-# Usage: tests/run.sh [--strict] [--fast] [--changed[=REF] | --bootstrap | --iterm2 | --warp | --wezterm | --wsl | --skills]
+# Usage: tests/run.sh [--strict] [--fast] [--changed[=REF] [--e2e] | --bootstrap | --iterm2 | --warp | --wezterm | --wsl | --skills]
 # Suites run at the same time (one at a time under a local --strict, whose test budgets overlap would distort), each one's output held and printed in the order above, so a run takes as long
 # as its slowest suite instead of the sum. A pytest suite gets a private --basetemp: two pytest runs on one
 # basetemp delete each other's temp dirs.
@@ -24,6 +24,8 @@
 # prints why each path runs what it runs; a path the map does not know runs everything. It also leaves
 # out the e2e tier (`-m "not e2e"` on both pytest runs) and prints one
 # `changed: left out e2e: ` line naming what it left out. A plain run and CI run every tier.
+# --changed --e2e keeps the e2e tests of the files it selects and prints `changed: included e2e: ` instead;
+# an e2e_only path then runs what an edit to bootstrap.sh runs. --e2e needs --changed and contradicts --fast.
 # Under --changed the pytest run takes the test files or dirs scope's `pytest:` line names, the skills
 # run the files its `skills:` line names (`all`: every tracked one), and both run changed_workers
 # xdist workers instead of auto. The edit loop is `uv run pytest -q -p no:xdist <file>`.
@@ -40,19 +42,22 @@ repo=$(dirname "$here")
 suites=(bootstrap iterm2 warp wezterm wsl skills)
 # shellcheck disable=SC1090 # the suite files, by glob
 for f in "$here"/suites/*.sh; do . "$f"; done
-strict=0 changed="" picked=0 fast=0
-usage() { echo "usage: tests/run.sh [--strict] [--fast] [--changed[=REF] | --bootstrap | --iterm2 | --warp | --wezterm | --wsl | --skills]" >&2; exit 2; }
+strict=0 changed="" picked=0 fast=0 e2e=""
+usage() { echo "usage: tests/run.sh [--strict] [--fast] [--changed[=REF] [--e2e] | --bootstrap | --iterm2 | --warp | --wezterm | --wsl | --skills]" >&2; exit 2; }
 for arg in "$@"; do
   case $arg in
     --fast) fast=1 ;;
     --strict) strict=1; [[ -n ${CI:-} ]] || export TEST_BUDGETS=enforce ;;  # local runs fail a test over budget
     --changed) changed=origin/main ;;
     --changed=*) changed=${arg#--changed=}; [[ -n $changed ]] || usage ;;
+    --e2e) e2e=1 ;;
     --*) n=${arg#--}; [[ -f $here/suites/$n.sh ]] || usage; suites=("$n") picked=1 ;;
     *) usage ;;
   esac
 done
 [[ -n $changed && $picked == 1 ]] && usage
+# --e2e keeps the e2e tests of a --changed selection, and --fast is the run that leaves them out.
+[[ -n $e2e && ( -z $changed || $fast == 1 ) ]] && usage
 # Without --changed: every suite, pytest over all of pyproject's testpaths and every tier.
 # shellcheck disable=SC2034 # read by the suite files
 pytest_paths=() not_e2e=()
@@ -66,7 +71,7 @@ no_slow=$fast
 # against 8 and auto.
 changed_workers=4
 if [[ -n $changed ]]; then
-  plan=$(python3 -B "$here/scope.py" --base "$changed") || exit 2
+  plan=$(python3 -B "$here/scope.py" --base "$changed" ${e2e:+--e2e}) || exit 2
   read -r -a suites <<<"$(sed -n 's/^suites: //p' <<<"$plan")"
   read -r -a pytest_paths <<<"$(sed -n 's/^pytest: //p' <<<"$plan")"
   skills_tests=$(sed -n 's/^skills: //p' <<<"$plan") workers=$changed_workers
@@ -74,11 +79,15 @@ if [[ -n $changed ]]; then
     echo "changed: nothing differs from $changed; nothing to run"
     exit 0
   fi
-  not_e2e=(-m "not e2e")
   runs=""
   ((${#pytest_paths[@]})) && runs=bootstrap
   [[ " ${suites[*]} " == *" skills "* ]] && runs+="${runs:+, }skills"
-  [[ -z $runs ]] || echo "changed: left out e2e: tests marked e2e ($runs)"
+  if [[ -n $e2e ]]; then
+    [[ -z $runs ]] || echo "changed: included e2e: tests marked e2e in the selected files ($runs)"
+  else
+    not_e2e=(-m "not e2e")
+    [[ -z $runs ]] || echo "changed: left out e2e: tests marked e2e ($runs)"
+  fi
 fi
 
 # --fast also leaves out the slow tier; the suite files read not_e2e as the pytest -m filter.
