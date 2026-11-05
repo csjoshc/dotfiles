@@ -72,6 +72,9 @@ At load 9-12 on 16 cores one start cost git 20-40 ms, python3 40-90 ms, ps 73 ms
 - **One test per case.** Wall is at least the longest single test, and xdist cannot split one: the status-class loop in `tests/dt/real_repo_test.py` ran 20 rows through `setUp()` in one test and took 324 s under load, longer than the rest of its group.
 - **Make races deterministic.** A fixed short timeout fails under load; start the timer only once the process it bounds has written a file the test watches (`tests/dt/dt_platform_test.py`).
   When two tests own one racy behavior, delete the copy instead of fixing both: `tests/dt/up_test.py` dropped its kill check because `dt_platform_test.py` owns it.
+- **Fence on the channel instead of sleeping.** A fixed `sleep(0.4)` after each of 24 notify calls was most of the mux script test; the probe's colour query goes over the same tty the tint was written to, so its answer already follows the tint (`wezterm/tests/script_test.py`): 13.5 s to 4.8 s, and a stray tint on the other pane still fails 4 checks.
+  An alarm that closes a window is the same cost: close it when the test is ready, and keep the alarm only as a bound for a hung client (`test_cold_start_close_and_reopen_keep_one_session`, 3.4 s to 0.4 s).
+  Measure before sharing servers: the mux server was already one per run, and a tmux client call costs 19 ms.
 - **Compare speed only against itself, in one window.** Other load swung the `tests/git` suite from 1.7 s to 6.3 s within half an hour; alternate old and new runs, print the load, and report the spread.
 
 ---
