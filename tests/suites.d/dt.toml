@@ -16,3 +16,7 @@
 "tests/dt/secrets_advice_test.py" = []
 "tests/dt/status_test.py" = []
 "tests/dt/up_test.py" = []
+"tests/dt/wsl_parts_test.py" = [
+  "components.json",
+  "wsl/lib/config.sh",
+]
