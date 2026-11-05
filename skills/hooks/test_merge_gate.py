@@ -1,12 +1,16 @@
 """merge-gate blocks agent merges, approvals and pushes to protected branches."""
 
+import contextlib
 import importlib.util
+import io
 import json
 import os
 import re
 import subprocess
 import sys
+import time
 from pathlib import Path
+from unittest import mock
 
 import pytest
 
@@ -16,11 +20,27 @@ GATE = Path(__file__).with_name("merge-gate.py")
 ENV = {k: v for k, v in os.environ.items() if k not in {"DEVIN_PROJECT_DIR", "CLAUDE_PROJECT_DIR"}}
 
 
+_GATE_MODULE = None
+
+
 def run(payload: dict) -> int:
-    # Neutral cwd so the repo the tests run from never decides the outcome.
-    proc = subprocess.run([sys.executable, str(GATE)], input=json.dumps(payload),
-                          capture_output=True, text=True, check=False, cwd="/", env=ENV)
-    return proc.returncode
+    """The gate's main() in this process: a fresh interpreter per case was most of these tests' time. The
+    tests below that start merge-gate.py itself cover the entry point, stdin and the import cost."""
+    global _GATE_MODULE
+    if _GATE_MODULE is None:
+        _GATE_MODULE = load_gate()
+    # These cases check the allow or block decision. The 3 s probe budget is a fail-closed limit with tests of
+    # its own (test_gate_timeout_denies, test_merge_gate_root_cause.py), so a slow git here must not flip them.
+    _GATE_MODULE.PROBE_BUDGET = 60.0
+    _GATE_MODULE.STARTED = time.monotonic()
+    here = os.getcwd()
+    with (mock.patch.dict(os.environ, ENV, clear=True), mock.patch.object(sys, "stdin", io.StringIO(json.dumps(payload))),
+          contextlib.redirect_stderr(io.StringIO())):
+        os.chdir("/")  # neutral cwd so the repo the tests run from never decides the outcome
+        try:
+            return _GATE_MODULE.main()
+        finally:
+            os.chdir(here)
 
 
 def shell(cmd: str, tool: str = "exec") -> int:

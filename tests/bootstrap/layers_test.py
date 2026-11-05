@@ -110,6 +110,7 @@ def test_adding_a_pack_links_each_piece_into_its_drop_in_point(sandbox, acme):
     assert oct((h / ".config/secrets/work.env").stat().st_mode & 0o777) == "0o600"
 
 
+@pytest.mark.slow
 def test_a_real_file_in_the_way_is_left_alone_and_reported(lib, acme):
     mine = lib.home / ".zshrc.d/50-acme-pack-example.zsh"
     mine.parent.mkdir()
@@ -121,6 +122,7 @@ def test_a_real_file_in_the_way_is_left_alone_and_reported(lib, acme):
     assert (lib.home / ".gitconfig.local").read_text() == "me\n"
 
 
+@pytest.mark.slow
 def test_a_failing_pack_brew_only_warns(lib, acme):
     lib.box.stub("brew", "exit 1")
     result = lib.add(acme)
@@ -135,6 +137,7 @@ def test_private_skills_stay_in_the_pack(lib, acme):
     assert not os.path.lexists(lib.home / ".skills"), "no second shared store"
 
 
+@pytest.mark.slow
 def test_packs_install_in_order_and_a_new_order_replaces_the_entry(lib, tmp_path):
     bravo, alpha = new_pack(tmp_path, "bravo"), new_pack(tmp_path, "alpha")
     lib.add(bravo, "60")
@@ -159,6 +162,7 @@ def test_a_bad_pack_is_refused(lib, tmp_path, folder, order, reason, add):
     assert result.returncode != 0 and reason in result.stdout, result.stdout
 
 
+@pytest.mark.slow
 def test_a_renamed_file_loses_its_old_link_and_foreign_links_survive(lib, tmp_path):
     pack = new_pack(tmp_path, "prune-me")
     lib.add(pack)
@@ -213,6 +217,7 @@ def test_skills_come_from_this_repository_and_legacy_data_is_left_alone(sandbox)
     assert "git clone" not in out and "SKILLS_REPO" not in out, out
 
 
+@pytest.mark.slow
 def test_the_pack_hook_gets_its_context_and_dry_run(lib, tmp_path):
     pack = new_pack(tmp_path, "hook-pack")
     hook = pack / "pack.sh"

@@ -10,6 +10,9 @@ from pathlib import Path
 
 import pytest
 
+# Real git, pytest and background processes: seconds a test, so --fast leaves them out.
+pytestmark = pytest.mark.slow
+
 GATE = Path(__file__).with_name("merge-gate.py")
 ENV = {key: value for key, value in os.environ.items()
        if key not in {"DEVIN_PROJECT_DIR", "CLAUDE_PROJECT_DIR"}}

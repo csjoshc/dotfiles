@@ -311,6 +311,7 @@ def test_a_missing_guard_warns_and_lets_the_commit_through(home: Path, commit_ms
     assert result.returncode == 0 and "WARNING [commit-msg]" in result.stdout, result.stdout
 
 
+@pytest.mark.slow
 def test_gh_text_with_an_agent_signature_never_reaches_gh(gh: GH, subtests: pytest.Subtests) -> None:
     for c, result in each(lambda c: gh(c.args, c.stdin), GH_BLOCKED):
         with subtests.test(c.id):

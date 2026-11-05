@@ -3,7 +3,7 @@
 ## Contents
 
 - FIRST principles and flaky tests
-- Fast suites: process budgets, long poles, timing
+- Fast suites: process budgets, long poles, timing, the order to fix a slow suite
 - Test smells, asserts per test
 - Coverage and testability
 - Mocks: test double taxonomy and drawbacks
@@ -52,12 +52,24 @@ At load 9-12 on 16 cores one start cost git 20-40 ms, python3 40-90 ms, ps 73 ms
 
 - **Measure.** `/usr/bin/time -l` gives wall against user + sys; a wide gap means waiting on process starts or on one long test.
   A PATH shim per hot command counts its execs, but the counts are floors: they miss absolute paths, `sys.executable` and tests that set PATH themselves.
+- **Count first.** `skills/tdd/scripts/spawn_profile.py` is a pytest plugin that prints the commands and tests that cost the most process time (usage in its docstring).
+  The `dotfiles` suite ran about 1,370 starts at 54 ms each before it was fixed; the table named every fix below.
+- **Know the machine's ceiling.** On an M4 Max a start cost about 7 ms, and spawns per second stopped growing at 4 workers (about 450 for `true`, 300 for `git`).
+  Cap `-n auto` where more workers only slow each test: 8 here, since the skills suite took 5.1 s at 4 workers, 4.3 s at 8 and 4.7 s at 16.
+- **Build a fixture once and copy it.** Six `git` starts per test built the same repo each time; one template per process, copied with `shutil.copytree` (ignore `*.lock`, which background `git maintenance` may hold), took `tests/dt` from 55 s to 33 s serial (`tests/dt/dtcase.py`).
+- **Drive a CLI's `main()` in process.** A fresh interpreter per case was most of the time of 477 merge-gate tests: run `main()` with a cleared env, the cwd, stdin and stderr patched (`skills/hooks/test_merge_gate.py`, `DtCase.dt`): 50 s to 6 s.
+  Keep a few real-process tests for the entry point, stdin and import cost, and run a mutant of the code under test to prove the in-process path still fails.
+- **Give slow tests a tier, not a deletion.** A test that needs real git hooks, a tmux or mux server, a wall-clock timeout or an installer, and takes over 1 s, is marked `slow` and runs when its group is selected or in a plain run; a `--fast` gate that skips `slow` and `e2e` holds the loop under 30 s.
+  Give the tier its own budget so a slow test cannot hide in the cheap one.
+- **A test of a decision must not wait on the clock.** The merge gate fails closed when a git probe passes 3 s; under load that flipped allow cases to block.
+  The decision tests raise the limit and the limit keeps its own test.
+- **Overlap suites, but measure them alone.** Independent suites run at the same time (a run takes as long as its slowest); a mode that enforces per-test budgets runs them one at a time, since overlap makes the budget measure contention.
+- **Keep the test map from being a merge hotspot.** One file of every test's reads conflicts on every PR; one small file per group does not (`tests/suites.d/`).
 - **Skip what the test does not exercise.** A git call no assertion reads runs with `-c core.hooksPath=/dev/null`, and a test of one hook starts its repo from a template holding only that hook (`tests/bootstrap/main_guard_test.py`); one `git switch` runs the `reference-transaction` hook in `git/template` 14 times.
 - **Merge cases one process can judge.** Run them as one call with a subtest per case, so a failure still names the case (`tests/bootstrap/commit_msg_guard_test.py`).
 - **Isolate the caller's config once, at the root.** The code under test starts its own git processes, so a `--template=` on the test's `git init` misses them; the root `conftest.py` gives every run an empty HOME instead.
   Before it, `skills/sync/test_skill_sources.py` took 26-28 s with the user's git config and 7-8 s without, and signed its test commits with the user's SSH key.
 - **One test per case.** Wall is at least the longest single test, and xdist cannot split one: the status-class loop in `tests/dt/real_repo_test.py` ran 20 rows through `setUp()` in one test and took 324 s under load, longer than the rest of its group.
-- **More workers do not fix contention.** On a loaded machine they slow each other: the `tests/bootstrap` run used 2.4 of 16 cores (user + sys over wall).
 - **Make races deterministic.** A fixed short timeout fails under load; start the timer only once the process it bounds has written a file the test watches (`tests/dt/dt_platform_test.py`).
   When two tests own one racy behavior, delete the copy instead of fixing both: `tests/dt/up_test.py` dropped its kill check because `dt_platform_test.py` owns it.
 - **Compare speed only against itself, in one window.** Other load swung the `tests/git` suite from 1.7 s to 6.3 s within half an hour; alternate old and new runs, print the load, and report the spread.

@@ -13,6 +13,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+import pytest
+
 HARNESS = Path(__file__).resolve().parents[1]
 REPO = HARNESS.parent
 APPLY = HARNESS / "apply.py"
@@ -499,6 +501,7 @@ class CodexNotifyTests(HarnessCase):
 
 
 
+@pytest.mark.slow
 class OmpDefaultsTests(HarnessCase):
     def setUp(self):
         super().setUp()

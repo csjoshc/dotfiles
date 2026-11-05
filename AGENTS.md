@@ -97,11 +97,16 @@ When reconciling an existing machine, follow `docs/operations.md#agent-assisted-
 
 Static analysis: `pre-commit run -a` (gitleaks, ruff, mypy, shellcheck); hooks block commits once `pre-commit install` has run.
 Edit loop: run the test file you changed, `uv run pytest -q -p no:xdist <file>`; `-m pure` narrows it to in-process tests where the file has them; the root `conftest.py` fails a `pure` test that starts a process.
+Fast gate: `tests/run.sh --fast` runs every suite without the `slow` and `e2e` tiers; suites run at the same time, and its pytest part is about 15 s on an M4 Max.
+`slow` marks a test that needs real git hooks, a tmux or mux server, a wall-clock timeout or an installer run; mark one that takes over 1 s that way instead of deleting it.
+`--changed` keeps the slow tests of every group it selects, so a change to a path they cover still runs them; `--fast` is the explicit way to skip them.
+Process starts are the cost here (about 7 ms each, and spawn throughput stops scaling at 4 workers), so drive logic in-process (`DtCase.dt` does) and build fixtures once.
 Ticket loop: `tests/run.sh --changed` (`--changed=HEAD` on a branch that holds a whole plan, so earlier tickets' paths drop out) runs what `tests/suites.toml` maps the change to and leaves out the `e2e` tier (a `bootstrap.sh` run or a real external tool); this is what "the suites covering your files" means here.
 `python3 -B tests/scope.py` prints the plan in under a second.
 A new pytest file goes in its group's directory, a new top-level path needs a map entry, or `tests/repo/suites_map_test.py` fails.
 `tests/run.sh --strict` runs once per PR, at the integration gate or before `pr-create`; never run `tests/run.sh` or `--skills` inside a ticket.
-`tests/run.sh` runs everything (bootstrap, iTerm2, Warp, WezTerm, WSL, then skills suites); each `*_test.sh` also runs alone.
+`tests/run.sh` runs everything (bootstrap, iTerm2, Warp, WezTerm, WSL, skills suites), all tiers.
+A group's `files` table lives in `tests/suites.d/<group>.toml`, not `tests/suites.toml`, so new test files do not conflict.
 Every suite ends `pass`, `fail` or `skip <suite>: <reason>`; `--strict` turns a missing-prerequisite skip into a failure, so CI runs it that way.
 `tests/live.sh` runs the installed-agent tests (`wsl/tests/*_live.py`) one module at a time, skipping a module when a tool it names is not on PATH; it is the only runner that executes them.
 The WSL suite is Linux only (`wsl/tests/run.sh`, also CI); the skills suite runs in CI too; `windows/tests` needs PowerShell and runs on Windows by hand.
@@ -125,6 +130,7 @@ Standing rules; the history behind each is in `docs/decisions.md`.
 - WezTerm stays as the Windows fallback terminal; don't propose retiring it.
 - Packs (`lib/packs.sh`, `work_template/`) stay; base is generic and packs graft on.
 - No macOS CI job; the Mac gate is `tests/run.sh --strict` run locally.
+- Tests are budgeted in process starts: a test is in-process or shares a built-once fixture, and a costly one is marked `slow`, never deleted (2026-11-04); measured history in `docs/decisions.md`, method in `skills/tdd/TEST_CRAFT.md#fast-suites`.
 - tmux flake: `test_tmux_exit` fails about 1 run in 5 on tmux 3.4 (a dead pane's process is never reaped, so no exit status); rerun before debugging.
 - Notes store: `.agent-local/notes` in the primary checkout links to `~/notes/dotfiles` (WSL: `/mnt/c/Users/<user>/notes/dotfiles`); worktrees reach it through `notes-store-check`; recreate the link, never a second copy (`BOM.md`, "Per-project notes store").
 

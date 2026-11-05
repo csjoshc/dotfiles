@@ -13,7 +13,12 @@
 #   skills     every tracked skills/**/test_*.py (merge gate, skillsmith, sync, tdd, reviews) via uv,
 #              under xdist, in test repos that read no caller git config (the root conftest.py).
 # windows/tests needs PowerShell and runs from Windows by hand.
-# Usage: tests/run.sh [--strict] [--changed[=REF] | --bootstrap | --iterm2 | --warp | --wezterm | --wsl | --skills]
+# Usage: tests/run.sh [--strict] [--fast] [--changed[=REF] | --bootstrap | --iterm2 | --warp | --wezterm | --wsl | --skills]
+# Suites run at the same time (one at a time under a local --strict, whose test budgets overlap would distort), each one's output held and printed in the order above, so a run takes as long
+# as its slowest suite instead of the sum. A pytest suite gets a private --basetemp: two pytest runs on one
+# basetemp delete each other's temp dirs.
+# --fast is the edit-loop gate: every suite, without the e2e and slow tiers (pytest `-m "not e2e and not slow"`,
+# and the real-mux and real-tmux sections of the wezterm suite). It is the tier that must stay under 30 s.
 # --changed runs only what tests/suites.toml maps the change to: the paths that differ from the
 # merge-base with REF (default origin/main), working tree and untracked files included. tests/scope.py
 # prints why each path runs what it runs; a path the map does not know runs everything. It also leaves
@@ -35,10 +40,11 @@ repo=$(dirname "$here")
 suites=(bootstrap iterm2 warp wezterm wsl skills)
 # shellcheck disable=SC1090 # the suite files, by glob
 for f in "$here"/suites/*.sh; do . "$f"; done
-strict=0 changed="" picked=0
-usage() { echo "usage: tests/run.sh [--strict] [--changed[=REF] | --bootstrap | --iterm2 | --warp | --wezterm | --wsl | --skills]" >&2; exit 2; }
+strict=0 changed="" picked=0 fast=0
+usage() { echo "usage: tests/run.sh [--strict] [--fast] [--changed[=REF] | --bootstrap | --iterm2 | --warp | --wezterm | --wsl | --skills]" >&2; exit 2; }
 for arg in "$@"; do
   case $arg in
+    --fast) fast=1 ;;
     --strict) strict=1; [[ -n ${CI:-} ]] || export TEST_BUDGETS=enforce ;;  # local runs fail a test over budget
     --changed) changed=origin/main ;;
     --changed=*) changed=${arg#--changed=}; [[ -n $changed ]] || usage ;;
@@ -51,6 +57,11 @@ done
 # shellcheck disable=SC2034 # read by the suite files
 pytest_paths=() not_e2e=()
 skills_tests=all workers=auto
+# `-n auto` is 16 workers here, and past 8 they only inflate each test's time (skills: 5.1 s at 4 workers, 4.3 s
+# at 8, 4.7 s at 16): process starts, not cores, are the limit. xdist reads this for `auto`.
+export PYTEST_XDIST_AUTO_NUM_WORKERS=${PYTEST_XDIST_AUTO_NUM_WORKERS:-8}
+# --fast skips the slow tier; --changed and a plain run keep it (a slow test runs when its group is selected).
+no_slow=$fast
 # A --changed selection is mostly small, and auto starts a worker per core; 4 is not yet measured
 # against 8 and auto.
 changed_workers=4
@@ -69,6 +80,13 @@ if [[ -n $changed ]]; then
   [[ " ${suites[*]} " == *" skills "* ]] && runs+="${runs:+, }skills"
   [[ -z $runs ]] || echo "changed: left out e2e: tests marked e2e ($runs)"
 fi
+
+# --fast also leaves out the slow tier; the suite files read not_e2e as the pytest -m filter.
+if ((no_slow)); then
+  not_e2e=(-m "not e2e and not slow")
+  echo "left out: e2e and slow tests (--fast); tests/run.sh without it runs them"
+fi
+export TESTS_FAST=$no_slow  # the shell-driven suites read this
 
 status=0
 passed=0 failed=0 skipped=0
@@ -93,11 +111,30 @@ report() { # report <suite> pass|fail|skip [reason]
 }
 
 # A run_* function either reports its own skip and returns, or lets its tests set `status`.
-for s in "${suites[@]}"; do
-  status=0 skip=0 started=$SECONDS
+# Each suite runs in a subshell writing its output and its counts to a file, so the suites overlap.
+results=$(mktemp -d)
+# An interrupt stops the suites too; without it they would write into a deleted $results and keep running.
+trap 'kill $(jobs -p) 2>/dev/null; rm -rf "$results"' EXIT
+trap 'exit 130' INT TERM
+run_one() {
+  local s=$1
+  passed=0 failed=0 skipped=0 status=0 skip=0 started=$SECONDS
   "run_$s"
-  [[ $skip -eq 1 ]] && continue
-  if [[ $status -eq 0 ]]; then report "$s" pass; else report "$s" fail; fi
+  if [[ $skip -eq 0 ]]; then
+    if [[ $status -eq 0 ]]; then report "$s" pass; else report "$s" fail; fi
+  fi
+  echo "$passed $failed $skipped" >"$results/$s.counts"
+}
+for s in "${suites[@]}"; do
+  run_one "$s" >"$results/$s.out" 2>&1 &
+  # A budget-enforcing run measures each test's own time, which overlapping suites inflate: one at a time.
+  [[ ${TEST_BUDGETS:-} == enforce ]] && wait
+done
+wait
+for s in "${suites[@]}"; do
+  cat "$results/$s.out"
+  read -r p f k <"$results/$s.counts" || { echo "fail $s: the suite ended without a result"; f=1 p=0 k=0; }
+  passed=$((passed + p)) failed=$((failed + f)) skipped=$((skipped + k))
 done
 echo "$passed passed, $failed failed, $skipped skipped"
 [[ $failed -eq 0 ]]

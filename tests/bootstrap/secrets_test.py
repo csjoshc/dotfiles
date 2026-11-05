@@ -133,6 +133,7 @@ def test_existing_values_are_kept_and_a_second_run_changes_nothing(sandbox):
     assert mode(work) == "644"
 
 
+@pytest.mark.slow
 def test_the_secrets_hint_follows_what_is_declared_and_never_prints_a_value(sandbox_base, tmp_path):
     # red-first: exempt characterization of the shell suite this file replaced
     clone = sandbox_base.clone(tmp_path)  # not sandbox, which marks a test e2e: this runs no bootstrap.sh

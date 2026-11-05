@@ -8,6 +8,7 @@ import time
 import unittest
 from pathlib import Path
 
+import pytest
 from dtcase import ROOT, load_dt
 
 
@@ -23,6 +24,7 @@ class RunTests(unittest.TestCase):
         self.assertTrue(result["ok"], result)
         self.assertLess(time.monotonic() - start, 4, "run waited for a detached descendant to close the pipe")
 
+    @pytest.mark.slow
     def test_timeout_with_detached_descendant_returns_and_reports_timeout(self):
         dt = load_dt()
         code = ("import subprocess, sys, time; "

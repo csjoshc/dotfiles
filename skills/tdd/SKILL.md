@@ -1,9 +1,9 @@
 ---
 name: tdd
-description: "Red-green-refactor at agreed seams, including the Prove-It path for bugs. Use when building or fixing something test-first."
+description: "Red-green-refactor at agreed seams, including the Prove-It path for bugs, and the health of the suite it grows: speed, tiers, process budgets. Use when building or fixing something test-first, or when a test suite is slow, sprawling or flaky."
 ---
 
-# Test-Driven Development (TDD)
+# Test-Driven Development (TDD) and suite health
 
 ## What a good test is
 
@@ -34,6 +34,17 @@ Four properties, each checkable in any language:
   Pin the map with a test per hot source path, and time the loop on a source edit, not a test-only edit: a broad `git/*` cover sent a one-file `git/tidy.py` edit to every shell suite and the 166 s skills run (`tests/repo/suites_map_test.py`, https://github.com/csjoshc/dotfiles/pull/118).
 - **Fast, budgeted in the processes a test starts.** In scripts and runners, wall time goes to starting processes, not to CPU work, so a review counts them.
   Figures and how to measure: [TEST_CRAFT.md](TEST_CRAFT.md#fast-suites).
+
+## A slow or sprawling suite
+
+Fix it in this order, and never by deleting tests: coverage is what the suite is for, and the cost is almost never the assertions.
+
+1. **Measure.** `scripts/spawn_profile.py` and `pytest --durations` name the commands and tests that cost the time.
+2. **Cut starts.** Build fixtures once and copy them; run a CLI's `main()` in process; merge cases one process can judge.
+3. **Tier what stays costly.** Mark it `slow` (or `e2e` for a real external tool), give the tier a budget, and keep one fast gate under 30 s.
+4. **Keep it from coming back.** A budget that fails a run, a guard on the cheap tier, a changed-files selector, and a decision record so the next agent does not re-add the cost.
+
+How, with figures: [TEST_CRAFT.md](TEST_CRAFT.md#fast-suites).
 
 ## Rules of the loop
 

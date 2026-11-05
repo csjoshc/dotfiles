@@ -216,6 +216,7 @@ def snapshot(world: World) -> tuple[list[str], str, str]:
     return sorted(p.name for p in world.root.glob("wt-*")), refs, (world.primary / ".git/HEAD").read_text()
 
 
+@pytest.mark.slow
 def test_git_tidy_from_a_worktree_after_a_merge(world, other_session):
     w = world.root
     removed = [f"removed worktree {w}/wt-scratch", *(f"removed branch {n}" for n in ("scratch", "stale", "squashed",

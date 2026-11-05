@@ -8,6 +8,9 @@ import pytest
 sys.path.insert(0, str(Path(__file__).parent))
 import red_first  # noqa: E402
 
+# Real git, pytest and background processes: seconds a test, so --fast leaves them out.
+pytestmark = pytest.mark.slow
+
 GIT = ["git", "-c", "commit.gpgsign=false", "-c", "user.name=rf-test", "-c", "user.email=test@invalid"]
 
 CALC = "def add(a, b):\n    return a + b\n"

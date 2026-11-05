@@ -22,6 +22,7 @@ def test_the_stub_runs_no_command_for_a_phase_it_ignores(tmp_path: Path, phase: 
     assert (result.returncode, result.stderr) == (0, ""), result.stderr
 
 
+@pytest.mark.slow
 def test_git_completes_a_large_transaction_the_stub_does_not_read(tmp_path: Path):
     # red-first: exempt preservation; git must ignore EPIPE on stdin the new stub leaves unread
     home = tmp_path / "home"

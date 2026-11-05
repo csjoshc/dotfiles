@@ -14,7 +14,7 @@ import scope  # noqa: E402
 
 GROUPS = {
     "repo": scope.Group("repo", tests=("tests/repo",), always=True, covers=(".gitattributes",)),
-    "bootstrap": scope.Group("bootstrap", tests=("tests/bootstrap",), shell=True, covers=("bootstrap.sh", "lib/packs.sh"),
+    "bootstrap": scope.Group("bootstrap", tests=("tests/bootstrap",), covers=("bootstrap.sh", "lib/packs.sh"),
                              files={"tests/bootstrap/a_test.py": ("lib/x.sh",), "tests/bootstrap/b_test.py": ("lib/y.sh",)}),
     "wsl": scope.Group("wsl", suite="wsl", covers=("wsl/*", "lib/packs.sh")),
     "skills": scope.Group("skills", suite="skills", covers=("skills/*",)),
@@ -65,12 +65,10 @@ def plan(*changed: str) -> scope.Plan:
     return scope.plan(selected(*changed), GROUPS)
 
 
-def test_the_plan_merges_pytest_paths_suites_and_the_shell_flag():
-    assert plan("lib/packs.sh") == scope.Plan(suites=("bootstrap", "wsl"), pytest=("tests/bootstrap", "tests/repo"),
-                                              shell=("a_test.sh",), shell_e2e=())
-    assert plan("skills/a.md") == scope.Plan(suites=("bootstrap", "skills"), pytest=("tests/repo",), skills=("all",),
-                                             shell=(), shell_e2e=())
-    assert plan() == scope.Plan(suites=(), pytest=(), shell=(), shell_e2e=())
+def test_the_plan_merges_pytest_paths_and_suites():
+    assert plan("lib/packs.sh") == scope.Plan(suites=("bootstrap", "wsl"), pytest=("tests/bootstrap", "tests/repo"))
+    assert plan("skills/a.md") == scope.Plan(suites=("bootstrap", "skills"), pytest=("tests/repo",), skills=("all",))
+    assert plan() == scope.Plan(suites=(), pytest=())
 
 
 def test_a_path_only_file_entries_read_runs_just_those_test_files():
@@ -90,13 +88,6 @@ def test_an_e2e_only_path_runs_only_the_always_groups_and_names_the_e2e_run(tmp_
     result = selected("nvim/init.lua")
     assert (result.groups, result.unmatched) == (("repo",), ())
     assert "nvim/init.lua: e2e only; tests/run.sh --bootstrap runs it" in cli(tmp_path, "nvim/init.lua").stderr
-
-
-def test_the_plan_runs_unmarked_shell_suites_and_names_the_e2e_ones():
-    result = plan("bootstrap.sh", unmarked=("fast_test.sh",), e2e=("slow_test.sh",))
-    assert (result.shell, result.shell_e2e) == (("fast_test.sh",), ("slow_test.sh",))
-    # A change no shell group covers neither runs a shell suite nor reports one as left out.
-    assert plan("skills/a.md", unmarked=("fast_test.sh",), e2e=("slow_test.sh",)).shell_e2e == ()
 
 
 def git(repo: Path, *args: str) -> str:
@@ -147,8 +138,7 @@ def cli(tmp_path: Path, *paths: str) -> subprocess.CompletedProcess[str]:
 
 def test_cli_prints_the_plan_and_names_uncovered_paths(tmp_path: Path):
     out = cli(tmp_path, "wsl/x.sh")
-    assert out.stdout.splitlines() == ["suites: bootstrap wsl", "pytest: tests/repo", "skills: ", "shell: ",
-                                       "shell e2e: "]
+    assert out.stdout.splitlines() == ["suites: bootstrap wsl", "pytest: tests/repo", "skills: "]
     assert "wsl/x.sh: wsl" in out.stderr
     out = cli(tmp_path, "skills/a/SKILL.md", "lib/x.sh")
     assert out.stdout.splitlines()[:3] == ["suites: bootstrap skills", "pytest: tests/bootstrap/a_test.py tests/repo",
@@ -163,3 +153,4 @@ def test_an_uncovered_path_still_runs_every_group_whole(tmp_path: Path):
     assert out.stdout.splitlines()[:3] == ["suites: bootstrap skills wsl", "pytest: tests/bootstrap tests/repo",
                                            "skills: all"]
     assert "new/y: no group covers it; running everything" in out.stderr
+

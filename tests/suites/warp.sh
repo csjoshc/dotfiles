@@ -5,6 +5,8 @@ run_warp() {
   echo "== Warp merge rules"
   out=$(python3 -B -I "$repo/warp/tests/config_test.py" 2>&1) || status=1
   echo "$out" | tail -3
-  suite "Warp installer" "$repo/warp/tests/install_test.sh"
+  # The installer runs against a throwaway home: seconds of process starts, so the slow tier.
+  if [[ ${TESTS_FAST:-0} == 1 ]]; then echo "== Warp installer: skipped (slow tier)"
+  else suite "Warp installer" "$repo/warp/tests/install_test.sh"; fi
   suite "Warp notify" "$repo/warp/tests/notify_test.sh"
 }
