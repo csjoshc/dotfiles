@@ -52,6 +52,8 @@ At load 9-12 on 16 cores one start cost git 20-40 ms, python3 40-90 ms, ps 73 ms
 
 - **Measure.** `/usr/bin/time -l` gives wall against user + sys; a wide gap means waiting on process starts or on one long test.
   A PATH shim per hot command counts its execs, but the counts are floors: they miss absolute paths, `sys.executable` and tests that set PATH themselves.
+  Log one line per start: a shim that writes `$*` splits a multi-line `python3 -c` over many lines, which is how the installer tests read as about 100 Python starts each when they made 27 (iTerm2) and 38 (Warp), most inside the installers.
+  An unset variable can fake a speed-up too: without `USER`, `iterm2/install.sh` died at once under `set -u`, and its test "ran" in 1.6 s instead of 7.4 s.
 - **Count first.** `skills/tdd/scripts/spawn_profile.py` is a pytest plugin that prints the commands and tests that cost the most process time (usage in its docstring).
   The `dotfiles` suite ran about 1,370 starts at 54 ms each before it was fixed; the table named every fix below.
 - **Know the machine's ceiling.** On an M4 Max a start cost about 7 ms, and spawns per second stopped growing at 4 workers (about 450 for `true`, 300 for `git`).
