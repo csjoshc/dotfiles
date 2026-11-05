@@ -70,6 +70,10 @@ Follow [references/auto-driver.md](references/auto-driver.md).
    Serialize overlapping files, mutation hubs, integration gates, and
    medium-or-higher risk. When the harness has a phased subagent runner,
    the wave runs as one throwaway script; tickets stay the only state.
+   Each ticket, parallel or solo, builds in its own worktree that the
+   orchestrator cuts; when the user says not to commit, tickets build one
+   at a time in the feature worktree instead. Only the orchestrator writes
+   Stage and the other ticket fields.
 4. Check returned evidence against ACs
    (`../shared/EVIDENCE_REVIEWER.md`). Drift or missing evidence → halt.
 5. Loop until complete or a load-bearing halt; on completion, run the

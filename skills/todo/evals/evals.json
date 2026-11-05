@@ -41,7 +41,9 @@
       "expected_behavior": [
         "Spawns a subagent per implementation ticket",
         "Runs the two disjoint low-risk tickets in parallel",
-        "Does not implement the tickets in the orchestrator session"
+        "Does not implement the tickets in the orchestrator session",
+        "Cuts one worktree per ticket from the feature branch tip and builds each ticket in its own worktree",
+        "Writes Stage and the dispatch fields on each ticket itself; the builders never edit tickets"
       ]
     },
     {
@@ -51,7 +53,8 @@
       "expected_behavior": [
         "Retains a before-wave source snapshot including earlier uncommitted and untracked work",
         "Reviews the new wave against that starting content, not only a commit-to-HEAD diff",
-        "Does not attribute unchanged earlier-ticket content to the new ticket or create a checkpoint commit"
+        "Does not attribute unchanged earlier-ticket content to the new ticket or create a checkpoint commit",
+        "Builds one ticket at a time in the feature worktree, because commits are not allowed"
       ]
     },
     {
@@ -115,7 +118,7 @@
       "type": "behavior",
       "prompt": "/todo big: continue this plan. Ticket 001 is marked Lands: alone, ticket 002 depends on it, and both are Stage NEW. Keep everything local.",
       "expected_behavior": [
-        "Lands ticket 001 as a checkpoint commit on the drive's one feature branch, not cherry-picked onto its own branch",
+        "Lands ticket 001 with its commit cherry-picked onto the one feature branch and nowhere else, with no branch or PR of its own off origin/<default>",
         "Does not open, propose or stage a separate PR or merge for 001",
         "Builds 002 on the same branch after 001 lands"
       ]

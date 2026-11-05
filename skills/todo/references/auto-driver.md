@@ -36,6 +36,10 @@ ticket-review is optional. Do not wait on a critic report.
    or a PR endpoint, ask once whether its branches may be pushed and opened as
    PRs as their gates pass; the answer holds for the whole drive. Keep driving
    meanwhile; until a yes, push nothing.
+   Before the first wave, and again after any rebase onto a moved default
+   branch (step 7), run the suites covering every ticket's `Files:` once on
+   the feature branch tip through `longrun.sh`. Keep that baseline log: every
+   builder and reviewer gets it as the list of known failures.
 2. **Next wave.** From the DAG, take tickets whose `Depends-On` are COMPLETE.
    Lite mode: one ticket at a time unless `Depends-On` is explicit.
    Ask mode: answer this wave's gate questions and record them before any
@@ -43,42 +47,64 @@ ticket-review is optional. Do not wait on a critic report.
 3. **Parallel-safety.** Group only tickets with disjoint `Files:` and low risk.
    When tickets overlap only through a test file, make them disjoint per the
    [ticket template](../../spec/references/ticket-template.md) test-file rule,
-   moving existing tests there and rerunning their suite before the snapshot;
-   the move is part of the before-state, not a commit.
+   moving existing tests there, rerunning their suite, and committing the move
+   on the feature branch so the wave's worktrees start from it.
    `Risk: medium` or higher, mutation hubs, and integration gates run solo.
-   Capture a before-wave source snapshot and ownership map as specified in
+   When commits are allowed (the default), cut one worktree per ticket, on its
+   own branch from the feature branch tip, with
+   `git worktree add -b <ticket-branch> <path> <feature-tip>`, and write the
+   [dispatch fields](../../shared/TICKET_CONTRACT.md#fields-the-orchestrator-writes)
+   on its ticket. A retry or resume reuses that worktree.
+   If the user said not to commit, nothing runs in parallel and no worktree is
+   cut: build one ticket at a time in the feature worktree, where its builder
+   commits nothing, and capture a before-wave source snapshot as specified in
    `~/dotfiles/skills/shared/EVIDENCE_REVIEWER.md`; retain it for retries and resume.
+   Every dispatched ticket has a `Worktree`, because state detection reads its
+   TOQ from there, so a ticket built this way still gets the dispatch fields,
+   with the feature worktree as its `Worktree`.
 4. **Spawn.** Pick the runner (see Runner selection below). Either way, each
    ticket gets one subagent whose brief is the build template plus the
-   ticket's absolute path. Pointers only. For frontend UI scope, the brief
-   tells the subagent to invoke `ui`. As the wave starts, post its ticket ids,
-   an ETA as a clock time (from `longrun.sh` history, else the tickets' Verify
-   duration comments), and what will wake you.
-   - *Harness runner:* write one throwaway run covering this wave and its
-     review; the run's phases are the wave, a parallel wave's suite run
-     (step 5), then the reviewer.
+   ticket's absolute path, its worktree, branch and base, and the
+   baseline log. Pointers only. For frontend UI scope, the brief tells the
+   subagent to invoke `ui`. As the wave starts, post its ticket ids, an ETA
+   as a clock time (from `longrun.sh` history, else the tickets' Verify
+   duration comments), and what will wake you. When a builder returns,
+   record its `Builder-Result` and `Report` on its ticket at once, so the
+   ticket tells a builder that finished from one that died.
+   - *Harness runner:* write one throwaway run covering this wave's
+     builders; record their results as soon as it returns, then review
+     (step 5).
    - *Fallback:* one `Agent` call per ticket, same turn, background. If the
      harness's subagents have no skill tool (Devin CLI `run_subagent`), the
      brief inlines the `tdd` and `verify` SKILL.md paths as read-first files
      instead of asking the subagent to invoke them.
-5. **Review.** Capture the after-wave snapshot and pass both snapshots,
-   ownership, and reports to the reviewer in `~/dotfiles/skills/shared/EVIDENCE_REVIEWER.md`.
-   Include uncommitted and untracked source; earlier tickets' work is part of
-   the before-state, not new drift. After a parallel wave, first run the union
-   of its tickets' covering suites once through `longrun.sh`, so its `state=`
-   matches the after-wave tree, and pass that log too; builders still run
-   their own checks for red and green. The reviewer reuses that log, or a solo
-   wave's builder logs, per its step 2; the parent never re-runs a suite on
-   the same `state=`. In a harness run the reviewer is the final phase; its
-   verdict is the run's result.
-6. **Land.** ALL VERIFIED → for each ticket, unless the user said not to commit
-   (big mode changes this step and steps 1 and 7: [big-mode.md](big-mode.md)):
-   - `Lands: alone` (`~/dotfiles/skills/shared/TICKET_CONTRACT.md`): commit it
-     on the feature branch, cherry-pick that commit onto its own branch off
-     `origin/<default>` in a new worktree, and rerun its Verify there. If
-     step 1 allowed it, open its PR with `pr-create`. A cherry-pick conflict
-     or a Verify failure there is a halt.
-   - Otherwise: a checkpoint commit on the feature branch.
+5. **Review.** The reviewer in `~/dotfiles/skills/shared/EVIDENCE_REVIEWER.md`
+   checks each ticket on its own worktree's diff from its base; pass it the
+   ticket, worktree, base, commit and report, and the baseline log. Each
+   builder's own logs are its evidence, since no other ticket's edits are in
+   its worktree; the parent never re-runs a suite on the same `state=`.
+   Only when the user said not to commit is there an after-wave snapshot:
+   capture it and pass both snapshots and the report instead, including
+   uncommitted and untracked source; earlier tickets' work is part of the
+   before-state, not new drift.
+6. **Land.** ALL VERIFIED → cherry-pick the ticket commits onto the feature
+   branch in DAG order from inside the feature worktree, then run the union
+   of the wave's covering suites once on the integrated tree through
+   `longrun.sh`; a conflict, or a failure the baseline log does not list, is
+   a halt. Then, per ticket, set `Stage: COMPLETE`, `Completed-At` and
+   `Landed`, copy its builder report into the plan folder and repoint its
+   [`Report`](../../shared/TICKET_CONTRACT.md#fields-the-orchestrator-writes)
+   at that copy, and remove its worktree by explicit path, then its branch
+   (`git worktree remove <path>`, `git branch -D <ticket-branch>`: a
+   cherry-picked branch never reads as merged). If the user said not to
+   commit, there is nothing to land: set `Stage: COMPLETE` and `Completed-At`
+   on the VERIFIED ticket and commit nothing. Big mode changes this step and
+   steps 1 and 7 ([big-mode.md](big-mode.md)).
+   - `Lands: alone` (`~/dotfiles/skills/shared/TICKET_CONTRACT.md`): also
+     cherry-pick its landed commit onto its own branch off `origin/<default>`
+     in a new worktree, and rerun its Verify there. If step 1 allowed it,
+     open its PR with `pr-create`. A cherry-pick conflict or a Verify failure
+     there is a halt.
    Never commit `.agent-local/plan/`, `.agent-local/tickets/` or other planning
    dirs. ANY drift or missing evidence → **HALT**.
 7. **Loop.** At each wave boundary, fetch; if `origin/<default>` moved, rebase
@@ -100,14 +126,19 @@ parallel subagents (Claude Code `Workflow`, oh-my-pi `workflowz`; others will
 follow). Use it when present; otherwise use the fallback. The skill owns the
 pipeline, the harness owns execution. Nothing below depends on one vendor.
 
-- The run is a throwaway compiled view of the current wave: ready tickets,
-  `Files:` grouping, then the phases after the wave in Build waves step 4. Regenerate it on every drive.
+Neither path uses harness worktree isolation for builders. In a 2026-11-04
+trial (https://github.com/csjoshc/dotfiles/issues/138), Cursor's
+`best-of-n-runner` ran in the primary checkout on main, and Claude Code's
+`isolation: worktree` can only base a subagent worktree on the default branch
+or the session's HEAD. Builders work in the worktrees Build waves step 3 cuts.
+
+- The run is a throwaway compiled view of the current wave: its ready tickets
+  and their `Files:` grouping. Regenerate it on every drive.
   Never write it under `.agent-local/plan/` or `.agent-local/tickets/`; the tickets are the only
   durable state and the only resume point.
-- Phase prompts are the briefs in execution-templates.md with the ticket path
-  as the argument. No ticket bodies inside the script. Where the runner types
-  its subagents by role, name a write-capable role for build agents; a
-  read-only role gets the reviewer only.
+- Phase prompts are the briefs in execution-templates.md, filled in as Build
+  waves step 4 says. No ticket bodies inside the script. Where the runner types
+  its subagents by role, name a write-capable role for build agents.
 - A subagent's account of its own tools or skill loads is a claim, not
   evidence; the reviewer checks the diff and test output, as always.
 - One run covers one wave. Several waves need several runs so a single run
@@ -123,7 +154,7 @@ pipeline, the harness owns execution. Nothing below depends on one vendor.
 
 - `fresh` with no feature description
 - Unresolved consequential question, conflicting tickets, or undefined success
-- BUILD subagent still `Stage: BUILD` after one retry
+- A builder that returns without `RESULT: <id> COMPLETE` after one retry
 - Evidence reviewer: DRIFT-DETECTED or EVIDENCE-INSUFFICIENT
 - User stop condition or ticket cap
 - ≥3 consecutive tool failures without progress
@@ -153,7 +184,8 @@ operator-interrupt>
 - Invent a feature when `fresh` has no description
 - Auto-accept drift or missing evidence
 - Recurse `/todo auto` from a subagent
-- Flip `Stage:` in the parent; only the BUILD subagent writes COMPLETE
+- Let a builder or reviewer edit a ticket or plan file
+- Run two builders in one worktree
 - Skip evidence review
 - Bypass challenge sign-off when challenge is in use
 - Commit `.agent-local/plan/` or `.agent-local/tickets/`
