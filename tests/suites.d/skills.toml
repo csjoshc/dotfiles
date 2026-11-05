@@ -46,6 +46,8 @@
   "skills/todo/scripts/*",
 ]
 "skills/todo/scripts/test_todo_git.py" = [
+  "git/tidy.py",
+  "skills/shared/scripts/longrun.sh",
   "skills/todo/references/execution-templates.md",
   "skills/todo/scripts/*",
 ]

@@ -1,14 +1,18 @@
 import argparse
 import hashlib
+import importlib.util
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 import tempfile
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+from functools import cache
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 
@@ -225,6 +229,7 @@ class Ticket:
     fields: dict[str, Any]
     worktree_present: bool = False
     text: str = ""
+    scratch_present: bool = False
 
     @property
     def gate(self) -> bool:
@@ -318,6 +323,12 @@ def plan(facts: Facts) -> list[State]:
                     "DRIFT-DETECTED": "review-failed",
                     "EVIDENCE-INSUFFICIENT": "review-failed",
                 }.get(review, "unknown")
+                if state == "verified":
+                    failure = Path(fields.get("Landing-Log", "")).name
+                    if failure.startswith(f"{ticket.id}-{fields.get('Dispatches', '0')}-"):
+                        state = "landing-failed"
+                    elif ticket.scratch_present:
+                        state = "landing-pending"
             elif not review:
                 state = {"": "in-flight", "BUILD": "returned-build", "FAILED": "returned-failed"}.get(result, "unknown")
         rows.append(State(ticket.id, state))
@@ -441,21 +452,85 @@ def brief(facts: Facts, kind: str, ids: list[str]) -> str:
     return output + "\n"
 
 
-def run(cwd: Path, *args: str, allowed: tuple[int, ...] = (0,), input: str | None = None) -> str:
+def process_run(cwd: Path, argv: list[str], input: str | None = None) -> subprocess.CompletedProcess[str]:
+    git_prefix = ["git", "--no-optional-locks", "-c", "core.fsmonitor=false", "-C", str(cwd)]
+    longrun = str(Path(__file__).resolve().parents[2] / "shared/scripts/longrun.sh")
+    if not cwd.is_absolute() or not cwd.is_dir():
+        raise TodoError(f"invalid command cwd: {cwd}")
+    if argv[:6] == git_prefix:
+        args = argv[6:]
+        read_command = (
+            len(args) in (2, 3) and args[0] == "rev-parse" and not args[-1].startswith("-")
+            and (len(args) == 2 or args[1] == "--verify")
+            or len(args) == 3 and args[:2] in (["rev-list", "--parents"], ["rev-list", "--count"])
+            and not args[2].startswith("-")
+            or len(args) == 5 and args[:4] == ["rev-list", "--parents", "-n", "1"] and SHA.fullmatch(args[4])
+            or args in (["status", "--porcelain"], ["status", "--porcelain=v1", "--untracked-files=all"],
+                        ["patch-id", "--stable"])
+            or len(args) == 3 and args[:2] == ["check-ignore", "--no-index"] and Path(args[2]).is_absolute()
+            or len(args) == 6 and args[:4] == ["diff", "--no-ext-diff", "--no-textconv", "--binary"]
+            and all(SHA.fullmatch(arg) for arg in args[4:])
+            or len(args) == 3 and args[0] == "merge-base" and all(SHA.fullmatch(arg) for arg in args[1:])
+        )
+        worktree_add = (
+            len(args) == 6 and args[:3] == ["worktree", "add", "-b"]
+            and Path(args[4]).parent == cwd / ".worktrees" and SHA.fullmatch(args[5])
+            or len(args) == 5 and args[:3] == ["worktree", "add", "--detach"]
+            and Path(args[3]).parent == cwd / ".worktrees" and SHA.fullmatch(args[4])
+            or len(args) == 4 and args[:2] == ["worktree", "add"]
+            and Path(args[2]).parent == cwd / ".worktrees" and not args[3].startswith("-")
+        )
+        valid = bool(args) and (
+            read_command
+            or args in (["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"],
+                        ["symbolic-ref", "--quiet", "--short", "HEAD"])
+            or args == ["worktree", "list", "--porcelain", "-z"] or worktree_add
+            or len(args) == 3 and args[:2] == ["worktree", "remove"] and Path(args[2]).parent == cwd / ".worktrees"
+            or len(args) == 3 and args[:2] in (["branch", "-D"], ["branch", "--list"]) and not args[2].startswith("-")
+            or len(args) == 3 and args[:2] == ["merge", "--ff-only"] and SHA.fullmatch(args[2])
+            or args[0] == "cherry-pick" and (len(args) == 2 and
+                                            (SHA.fullmatch(args[1]) is not None or args[1] == "--abort"))
+        )
+        if not valid:
+            raise TodoError(f"unlisted git command: {args}")
+    elif argv not in ([longrun, "state"], ["lsof", "-d", "cwd", "-FpRcn"]):
+        raise TodoError(f"unlisted command: {argv}")
     env = {key: item for key, item in os.environ.items() if key not in {
         "GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY",
         "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_PREFIX",
     }}
     try:
-        result = subprocess.run(
-            ["git", "--no-optional-locks", "-c", "core.fsmonitor=false", "-C", str(cwd), *args],
-            capture_output=True, text=True, timeout=10, check=False, env=env, input=input,
+        return subprocess.run(
+            argv, cwd=cwd, capture_output=True, text=True, timeout=10, check=False, env=env, input=input,
         )
     except (OSError, subprocess.TimeoutExpired) as exc:
-        raise TodoError(f"git {args[0]} failed in {cwd}: {exc}") from exc
+        raise TodoError(f"command failed in {cwd}: {exc}") from exc
+
+
+def run(cwd: Path, *args: str, allowed: tuple[int, ...] = (0,), input: str | None = None) -> str:
+    result = process_run(cwd, ["git", "--no-optional-locks", "-c", "core.fsmonitor=false", "-C", str(cwd), *args], input)
     if result.returncode not in allowed:
         raise TodoError(f"git {args[0]} exited {result.returncode} in {cwd}: {result.stderr.strip()}")
     return result.stdout
+
+
+def tidy_process_run(argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+    result = process_run(Path.cwd().resolve(), argv)
+    if result.returncode not in (0, 1) or result.returncode == 1 and not result.stdout:
+        raise TodoError("process probe failed; cleanup refused")
+    return result
+
+
+@cache
+def tidy_safety() -> Any:
+    spec = importlib.util.spec_from_file_location("todo_tidy_safety", Path(__file__).resolve().parents[3] / "git/tidy.py")
+    if spec is None or spec.loader is None:
+        raise TodoError("cannot import git/tidy.py safety guards")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    module.__dict__["subprocess"] = SimpleNamespace(run=tidy_process_run, PIPE=subprocess.PIPE, DEVNULL=subprocess.DEVNULL)
+    return module
 
 
 def contained(path: Path, root: Path, label: str) -> Path:
@@ -573,16 +648,21 @@ def gather(dag: Path) -> Facts:
         if run(feature, "status", "--porcelain=v1", "--untracked-files=all").strip():
             errors.append(f"Feature-Worktree {feature} is not clean")
     prd = dag.parent / "PRD.md"
-    return Facts(
+    facts = Facts(
         tickets=load_tickets(primary, entries), primary=primary, dag=dag, header=header,
         feature_errors=tuple(errors), feature_tip=tip, prd=prd if prd.is_file() else None,
         worktrees=worktrees,
     )
+    for ticket in facts.tickets:
+        path = scratch_path(facts, ticket)
+        ticket.scratch_present = path.exists() or any(item["worktree"] == str(path) for item in worktrees)
+    return facts
 
 
 OWNED_KEYS = {
     "Stage", "Worktree", "Branch", "Base", "Dispatched-At", "Dispatches", "Ticket-Hash",
     "Builder-Result", "Report", "Review", "Completed-At", "Blocked-By", "Unblock-Check",
+    "Landed", "Landing-Log",
 }
 
 
@@ -623,14 +703,17 @@ def updated_text(ticket: Ticket, updates: dict[str, str | None]) -> str:
     return text
 
 
-def atomic_write(path: Path, data: bytes) -> None:
+def atomic_write(path: Path, data: bytes, *, exclusive: bool = False) -> None:
     fd, name = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
     try:
         with os.fdopen(fd, "wb") as stream:
             stream.write(data)
             stream.flush()
             os.fsync(stream.fileno())
-        os.replace(name, path)
+        if exclusive:
+            os.link(name, path)
+        else:
+            os.replace(name, path)
     finally:
         if os.path.exists(name):
             os.unlink(name)
@@ -668,8 +751,8 @@ def rebased_patch_matches(facts: Facts, ticket: Ticket, tip: str) -> bool:
     candidate = run(facts.primary, "rev-list", "--parents", f"{facts.feature_tip}..{tip}").splitlines()
     if original[1:] != [base] or len(candidate) != 1 or candidate[0].split()[1:] != [facts.feature_tip]:
         return False
-    old_patch = run(facts.primary, "diff", "--no-ext-diff", "--binary", base, old)
-    new_patch = run(facts.primary, "diff", "--no-ext-diff", "--binary", facts.feature_tip, tip)
+    old_patch = run(facts.primary, "diff", "--no-ext-diff", "--no-textconv", "--binary", base, old)
+    new_patch = run(facts.primary, "diff", "--no-ext-diff", "--no-textconv", "--binary", facts.feature_tip, tip)
     old_id = run(facts.primary, "patch-id", "--stable", input=old_patch).split()
     new_id = run(facts.primary, "patch-id", "--stable", input=new_patch).split()
     return bool(old_id and new_id and old_id[0] == new_id[0])
@@ -725,7 +808,7 @@ def gather_write(facts: Facts, ids: list[str], records: list[Record] | None = No
             raise TodoError(f"{ticket.id}: invalid Dispatches")
         if fields.get("Landing-Log"):
             log = absolute(fields["Landing-Log"], "Landing-Log")
-            match = re.match(rf"{re.escape(ticket.id)}-([1-9]\d*)-.+\.log\Z", log.name)
+            match = re.match(rf"{re.escape(ticket.id)}-(0|[1-9]\d*)-.+\.log\Z", log.name)
             if not match or int(match[1]) > int(attempt):
                 worker.errors.append(f"foreign Landing-Log attempt: {log}")
             else:
@@ -878,7 +961,11 @@ def plan_dispatch(facts: Facts, ids: list[str], gone: bool = False) -> list[Chan
                 raise TodoError(f"{ticket.id}: path or branch collision: {worker.path} / {worker.branch}")
         else:
             operation = "create"
-        if worker.dirty:
+        if ticket.scratch_present:
+            raise TodoError(f"{ticket.id}: retained scratch candidate; finish land cleanup before dispatch")
+        if worker.dirty and not (resume and gone and not fields.get("Builder-Result", "").startswith("COMPLETE ")
+                                 and worker.base == fields.get("Base")
+                                 and not operation):
             raise TodoError(f"{ticket.id}: worker is dirty: {worker.path}")
         updates: dict[str, str | None] = {
             "Stage": "BUILD", "Worktree": str(worker.path), "Branch": worker.branch,
@@ -906,9 +993,8 @@ def act_dispatch(facts: Facts, changes: list[Change]) -> str:
             raise TodoError(f"{ticket.id}: git facts changed before dispatch")
         if read(ticket.path) != ticket.text:
             raise TodoError(f"{ticket.id}: ticket changed before dispatch")
-        if worker.report is not None and worker.archive is not None and not worker.archive.exists():
-            worker.archive.parent.mkdir(parents=True, exist_ok=True)
-            atomic_write(worker.archive, worker.report)
+        if worker.report is not None and worker.archive is not None:
+            archive_bytes(worker.archive, worker.report, facts.dag.parent / "reports")
         if change.operation == "create":
             run(facts.primary, "worktree", "add", "-b", worker.branch, str(worker.path), facts.feature_tip)
         elif change.operation == "recover":
@@ -1071,6 +1157,270 @@ def act_record(facts: Facts, changes: list[Change], records: list[Record]) -> st
     return "".join(change.output for change in changes)
 
 
+def scratch_path(facts: Facts, ticket: Ticket) -> Path:
+    worker, _ = worker_identity(facts, ticket)
+    return no_symlinks(worker.with_name(worker.name + "-land"), facts.primary)
+
+
+def archive_bytes(path: Path, data: bytes, root: Path) -> None:
+    no_symlinks(path, root)
+    if path.exists():
+        if path.read_bytes() != data:
+            raise TodoError(f"archive collision: {path}")
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        atomic_write(path, data, exclusive=True)
+    except FileExistsError:
+        no_symlinks(path, root)
+        if path.read_bytes() != data:
+            raise TodoError(f"archive collision: {path}") from None
+
+
+def land_fields(ticket: Ticket, updates: dict[str, str | None]) -> None:
+    if read(ticket.path) != ticket.text:
+        raise TodoError(f"{ticket.id}: ticket changed during landing")
+    if all(ticket.fields.get(key) == item for key, item in updates.items()):
+        return
+    text = updated_text(ticket, updates)
+    atomic_write(ticket.path, text.encode())
+    ticket.text, ticket.fields = text, parse_ticket(text)
+
+
+def candidate_patch(facts: Facts, ticket: Ticket, candidate: str) -> str:
+    reviewed = review_values(facts, ticket)["Commit"]
+    assert reviewed is not None
+    original = run(facts.primary, "rev-list", "--parents", "-n", "1", reviewed).split()
+    picked = run(facts.primary, "rev-list", "--parents", "-n", "1", candidate).split()
+    if original[1:] != [ticket.fields["Base"]] or len(picked) != 2:
+        raise TodoError("candidate or reviewed commit is not a single-parent patch")
+    old = run(facts.primary, "diff", "--no-ext-diff", "--no-textconv", "--binary", original[1], reviewed)
+    new = run(facts.primary, "diff", "--no-ext-diff", "--no-textconv", "--binary", picked[1], candidate)
+    if not old or old != new:
+        raise TodoError("candidate does not contain the exact reviewed patch")
+    return picked[1]
+
+
+def scratch_tip(facts: Facts, scratch: Path) -> str:
+    registrations = [item for item in facts.worktrees if Path(item["worktree"]).resolve() == scratch]
+    if not registrations and not scratch.exists():
+        return ""
+    if (len(registrations) != 1 or registrations[0]["worktree"] != str(scratch)
+            or "detached" not in registrations[0] or "locked" in registrations[0]
+            or not (scratch / ".git").is_file()):
+        raise TodoError(f"foreign, missing or locked scratch: {scratch}")
+    if run(scratch, "status", "--porcelain=v1", "--untracked-files=all").strip():
+        raise TodoError(f"dirty scratch: {scratch}")
+    return run(scratch, "rev-parse", "--verify", "HEAD").strip()
+
+
+def landing_evidence(facts: Facts, candidate: str, log: Path) -> tuple[bytes, bytes, int]:
+    root = facts.dag.parent / "reports"
+    no_symlinks(absolute(str(log), "landing log"), root)
+    sidecar = no_symlinks(Path(str(log) + ".exit"), root)
+    data, exit_data = log.read_bytes(), sidecar.read_bytes()
+    tree = run(facts.primary, "rev-parse", f"{candidate}^{{tree}}").strip()
+    if not data.splitlines() or data.splitlines()[0] != f"state={tree}".encode():
+        raise TodoError("stale or unknown landing log state")
+    if not re.fullmatch(rb"(?:0|[1-9]\d*)\n?", exit_data):
+        raise TodoError("landing log needs a finished numeric exit sidecar")
+    return data, exit_data, int(exit_data)
+
+
+def cleanup_guard(facts: Facts, path: Path, expected: str, branch: str = "") -> bool:
+    no_symlinks(path, facts.primary / ".worktrees")
+    safety = tidy_safety()
+    if safety.inside(str(Path.cwd().resolve()), str(path)):
+        raise TodoError(f"caller is inside cleanup path: {path}")
+    registrations = [item for item in facts.worktrees if Path(item["worktree"]).resolve() == path]
+    if any(safety.inside(item["worktree"], str(path)) and Path(item["worktree"]).resolve() != path
+           for item in facts.worktrees):
+        raise TodoError(f"nested worktree under {path}")
+    if registrations:
+        item = registrations[0]
+        if (len(registrations) != 1 or "locked" in item or item["worktree"] != str(path)
+                or (item.get("branch") != f"refs/heads/{branch}" if branch else "detached" not in item)):
+            raise TodoError(f"foreign or locked cleanup registration: {path}")
+    if not path.exists():
+        return bool(registrations)
+    if not registrations or not (path / ".git").is_file():
+        raise TodoError(f"foreign cleanup path: {path}")
+    if run(path, "rev-parse", "HEAD").strip() != expected:
+        raise TodoError(f"unlanded commits at {path}")
+    if run(path, "status", "--porcelain=v1", "--untracked-files=all").strip():
+        raise TodoError(f"dirty cleanup path: {path}")
+    durable = safety.durable_entries(str(path))
+    if durable:
+        raise TodoError(f"durable local state at {path}: {', '.join(durable)}")
+    if any(safety.inside(proc.cwd, str(path)) for proc in safety.processes().values() if proc.cwd):
+        raise TodoError(f"live process under {path}")
+    return True
+
+
+def finish_landing(facts: Facts, ticket: Ticket, candidate: str, failed: bool) -> str:
+    worker = facts.workers[ticket.id]
+    scratch = scratch_path(facts, ticket)
+    fresh = gather(facts.dag)
+    scratch_exists = cleanup_guard(fresh, scratch, candidate)
+    worker_exists = False
+    reviewed = str(review_values(facts, ticket)["Commit"])
+    if not failed:
+        worker_exists = cleanup_guard(fresh, worker.path, reviewed, worker.branch)
+        tip = run(facts.primary, "rev-parse", "--verify", f"refs/heads/{worker.branch}", allowed=(0, 128)).strip()
+        if tip and tip != reviewed:
+            raise TodoError("worker branch has unlanded commits")
+        if any(item.get("branch") == f"refs/heads/{worker.branch}" and item["worktree"] != str(worker.path)
+               for item in fresh.worktrees):
+            raise TodoError("worker branch checked out at foreign path")
+    if worker.report is None or worker.archive is None:
+        raise TodoError("missing builder report and archive")
+    archive_bytes(worker.archive, worker.report, facts.dag.parent / "reports")
+    land_fields(ticket, {"Report": str(worker.archive)})
+    if scratch_exists:
+        run(facts.primary, "worktree", "remove", str(scratch))
+    if failed:
+        return f"{ticket.id}: landing failed; retained {ticket.fields['Landing-Log']}; after-wave rebase then dispatch --gone\n"
+    if worker_exists:
+        cleanup_guard(gather(facts.dag), worker.path, reviewed, worker.branch)
+        run(facts.primary, "worktree", "remove", str(worker.path))
+    tip = run(facts.primary, "rev-parse", "--verify", f"refs/heads/{worker.branch}", allowed=(0, 128)).strip()
+    if tip:
+        if tip != reviewed:
+            raise TodoError("worker branch moved before deletion")
+        run(facts.primary, "branch", "-D", worker.branch)
+    land_fields(ticket, {"Stage": "COMPLETE", "Completed-At": facts.now})
+    return f"{ticket.id}: COMPLETE; {candidate} on {facts.header['Feature-Branch']}\n"
+
+
+def land(facts: Facts, ticket_id: str, log: Path | None) -> str:
+    ticket = selected_tickets(facts, [ticket_id])[0]
+    gather_write(facts, [ticket_id])
+    write_guard(facts)
+    worker = facts.workers[ticket_id]
+    fields = ticket.fields
+    attempt = fields.get("Dispatches", "0")
+    if worker.errors:
+        raise TodoError("; ".join(worker.errors))
+    if (ticket.gate or fields.get("Branch") == "none" or fields.get("Stage") not in {"BUILD", "COMPLETE"}
+            or fields.get("Review", "").split(" ", 1)[0] != "VERIFIED"):
+        raise TodoError("land requires a VERIFIED commit-mode worker")
+    if fields.get("Ticket-Hash") and fields["Ticket-Hash"] != ticket_hash(ticket):
+        raise TodoError("Ticket-Hash changed; review the current scope")
+    reviewed = str(review_values(facts, ticket)["Commit"])
+    if worker.dirty or worker.tip and (worker.tip != reviewed or worker.count != 1):
+        raise TodoError("worker is dirty or its reviewed commit changed")
+    landed = fields.get("Landed", "")
+    if not worker.tip and not landed:
+        raise TodoError("missing owned worker branch before landing")
+    if landed and not re.fullmatch(rf"[0-9a-f]{{40,64}} on {re.escape(facts.header['Feature-Branch'])}", landed):
+        raise TodoError("invalid Landed identity")
+    scratch = scratch_path(facts, ticket)
+    candidate = scratch_tip(facts, scratch)
+    failure = fields.get("Landing-Log") if worker.current_failure else None
+    if not candidate and landed:
+        candidate = landed.split()[0]
+    if not candidate and failure:
+        match = re.fullmatch(rf"{re.escape(ticket_id)}-{attempt}-([0-9a-f]{{40,64}})\.log",
+                             Path(failure).name)
+        if not match:
+            raise TodoError("failed landing has no owned candidate identity")
+        candidate = match[1]
+    if not candidate:
+        if log:
+            raise TodoError("missing scratch candidate; refusing supplied log")
+        if not worker.exists or not worker.tip:
+            raise TodoError("missing worker; dispatch --gone before landing")
+        run(facts.primary, "worktree", "add", "--detach", str(scratch), facts.feature_tip)
+        candidate = facts.feature_tip
+    if candidate == facts.feature_tip and not landed and not failure:
+        promoted_log = facts.dag.parent / "reports" / f"{ticket_id}-{attempt}-{candidate}.log"
+        try:
+            candidate_patch(facts, ticket, candidate)
+            already_picked = True
+        except TodoError:
+            already_picked = False
+        if already_picked and not promoted_log.is_file():
+            raise TodoError("promoted patch lacks archived passing evidence")
+        if not already_picked:
+            if log:
+                raise TodoError("scratch has no picked candidate for supplied log")
+            try:
+                run(scratch, "cherry-pick", reviewed)
+            except TodoError:
+                run(scratch, "cherry-pick", "--abort", allowed=(0, 128))
+                raise
+            candidate = run(scratch, "rev-parse", "HEAD").strip()
+    parent = candidate_patch(facts, ticket, candidate)
+    archive = no_symlinks(facts.dag.parent / "reports" / f"{ticket_id}-{attempt}-{candidate}.log",
+                          facts.primary)
+    promoted = run(facts.primary, "merge-base", candidate, facts.feature_tip, allowed=(0, 1)).strip() == candidate
+    if landed:
+        if landed.split()[0] != candidate or not promoted:
+            raise TodoError("Landed candidate does not match feature")
+    if not promoted and facts.feature_tip != parent and not failure:
+        raise TodoError("feature moved from candidate parent")
+    if log is None:
+        if archive.is_file():
+            log = archive
+        elif failure:
+            log = Path(failure)
+        elif promoted:
+            raise TodoError("promoted candidate lacks archived passing evidence")
+        else:
+            return (f"Scratch: {scratch}\nRun external wave-covering tests through longrun.sh with --dir "
+                    f"{facts.dag.parent / 'reports'}.\nNext: land {shlex.quote(str(facts.dag))} {ticket_id} --log <log>\n")
+    data, exit_data, code = landing_evidence(facts, candidate, log)
+    if promoted and (code or not archive.is_file() or archive.read_bytes() != data):
+        raise TodoError("promoted candidate requires archived passing evidence")
+    archive_bytes(archive, data, facts.dag.parent / "reports")
+    archive_bytes(Path(str(archive) + ".exit"), exit_data, facts.dag.parent / "reports")
+    if code:
+        land_fields(ticket, {"Landing-Log": str(archive)})
+        return finish_landing(facts, ticket, candidate, True)
+    if not promoted:
+        fresh = gather(facts.dag)
+        gather_write(fresh, [ticket_id])
+        write_guard(fresh)
+        if (fresh.feature_tip != parent or fresh.workers[ticket_id] != worker
+                or read(ticket.path) != ticket.text or scratch_tip(fresh, scratch) != candidate):
+            raise TodoError("identities changed before promotion")
+        run(Path(facts.header["Feature-Worktree"]), "merge", "--ff-only", candidate)
+    if not landed:
+        land_fields(ticket, {"Landed": f"{candidate} on {facts.header['Feature-Branch']}"})
+    if fields.get("Stage") == "COMPLETE":
+        return f"{ticket_id}: COMPLETE (unchanged)\n"
+    return finish_landing(facts, ticket, candidate, False)
+
+
+def next_action(facts: Facts, ticket: Ticket, state: str) -> str:
+    command = f"python3 {shlex.quote(str(Path(__file__).resolve()))}"
+    dag = shlex.quote(str(facts.dag))
+    if facts.feature_errors:
+        return "HALT: " + "; ".join(facts.feature_errors)
+    if state == "landing-failed" and not ticket.scratch_present:
+        return f"HALT: after-wave external rebase required, then {command} dispatch {dag} {ticket.id} --gone"
+    actions = {
+        "ready": f"{command} dispatch {dag} {ticket.id}",
+        "verified": f"{command} land {dag} {ticket.id}",
+        "landing-pending": f"{command} land {dag} {ticket.id}; external tests then land --log <log>",
+        "landing": f"{command} land {dag} {ticket.id}",
+        "landing-failed": f"{command} land {dag} {ticket.id}; after-wave external rebase then dispatch --gone",
+        "awaiting-review": f"{command} brief {dag} review {ticket.id}",
+        "gate-pending": f"{command} brief {dag} gate {ticket.id}",
+        "in-flight": "HALT: builder outcome unknown; confirm gone before dispatch --gone",
+        "returned-build": f"{command} dispatch {dag} {ticket.id} --gone",
+        "returned-failed": "HALT: builder failed; agent decides whether to resume",
+        "review-failed": "HALT: review failed; user's decision required",
+        "gate-failed": "HALT: gate failed; agent reviews evidence",
+        "waiting": "HALT: dependencies are not COMPLETE",
+        "complete": "HALT: already COMPLETE; no action",
+        "failed": "HALT: FAILED; user's decision required",
+        "blocked": "HALT: BLOCKED; satisfy Unblock-Check",
+        "unknown": "HALT: unsupported or missing ticket facts",
+    }
+    return actions[state]
+
+
 def status(facts: Facts) -> str:
     lines = [f"Primary: {facts.primary}", *(f"{key}: {facts.header[key]}" for key in HEADER_KEYS)]
     lines.append("Feature identity: " + ("FAIL: " + "; ".join(facts.feature_errors) if facts.feature_errors else "OK"))
@@ -1080,7 +1430,9 @@ def status(facts: Facts) -> str:
             f"{ticket.id}\tStage={fields.get('Stage', '-')}\tstate={state.state}"
             f"\tWorktree={'yes' if ticket.worktree_present else 'no'}"
             + "".join(f"\t{key}={fields.get(key, '-')}" for key in ("Builder-Result", "Review", "Landed"))
+            + f"\tScratch={'yes' if ticket.scratch_present else 'no'}\tLanding-Log={fields.get('Landing-Log', '-')}"
         )
+        lines.append(f"Next: {ticket.id}: {next_action(facts, ticket, state.state)}")
     return "\n".join(lines) + "\n"
 
 
@@ -1099,11 +1451,17 @@ def main(argv: list[str] | None = None) -> int:
     record_parser = commands.add_parser("record")
     record_parser.add_argument("dag", type=Path)
     record_parser.add_argument("lines", nargs="*")
+    land_parser = commands.add_parser("land")
+    land_parser.add_argument("dag", type=Path)
+    land_parser.add_argument("id")
+    land_parser.add_argument("--log", type=Path)
     args = parser.parse_args(argv)
     try:
         facts = gather(args.dag)
         if args.verb == "status":
             output = status(facts)
+        elif args.verb == "land":
+            output = land(facts, args.id, args.log)
         elif args.verb == "record":
             message = "\n".join(args.lines) if args.lines else sys.stdin.read()
             try:

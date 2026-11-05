@@ -82,19 +82,36 @@ A commit-mode dispatch uses `todo.py dispatch <dag> <id>...`, not manual field w
 It checks the feature identity, dependency and ownership boundaries before any mutation.
 A re-dispatch archives the prior report, rewrites `Dispatched-At`, increments `Dispatches` and removes `Builder-Result`, `Report` and `Review`, so detection reads the ticket as in flight again.
 An in-flight dispatch only reprints its brief unless the orchestrator passes `--gone` after the harness reports the builder gone.
+Confirmed-gone in-flight resume preserves tracked and untracked WIP on the same owned branch; create, rebase adoption, COMPLETE recording and cleanup still require clean source.
 A changed work-definition hash fills `Re-scope: yes`; a failed review permits resuming without changing the scope.
 The derived worker path and branch remain owned by this DAG and ticket.
 A missing worker is recreated only from its surviving owned branch with required archived evidence; foreign registrations or missing evidence halt.
 Tickets created before the helper may lack `Dispatches` and `Ticket-Hash`; absence is not a malformed ticket.
 A ticket that landing ejects is re-dispatched after its branch is rebased onto the feature tip, so its re-dispatch also sets `Base` to that tip.
 
-Right after the feature branch fast-forwards to include the ticket's commit, which it does only once the wave's tests pass on that combination:
+In commit mode, `todo.py land <dag> <id>` prepares or recovers an owned detached scratch candidate.
+The agent runs the wave-covering tests externally through `longrun.sh`, with logs in the primary plan's `reports/`.
+`todo.py land <dag> <id> --log <log>` validates a finished exit sidecar, the current clean candidate tree, the exact reviewed patch and the feature parent.
+It archives evidence as `reports/<id>-<Dispatches>-<candidate-sha>.log` with its `.exit`, refusing different bytes at an existing destination.
+A passing archive remains available for recovery without adding ticket fields.
+Legacy tickets without `Dispatches` use the existing report archive's attempt `0`; the first helper dispatch advances to `1`.
+A failed candidate never changes the feature:
+
+- `Landing-Log: <absolute path>`: the archived failed landing log, retained across redispatch and later success.
+  It names the failed attempt; only a failure from the current `Dispatches` permits redispatch of that result.
+
+Right after passing evidence permits an ff-only feature promotion:
 
 - `Landed: <sha> on <feature branch>`
 
 `Landed` is written once; a rebase writes no ticket field.
+After interruption, `land` adopts a promoted candidate only with its exact reviewed patch and archived passing tree-bound evidence, without another pick or test.
 
-Then copy and check the report in the plan folder, repoint `Report`, and finish cleanup before marking the ticket complete:
+The helper copies and checks the report as `reports/<id>-<Dispatches>-report.md`, repoints `Report`, then removes only clean owned landed worktrees and the worker branch.
+Tidy's durable-entry and process guards, plus nested-worktree checks, block unsafe cleanup.
+A missing worker can finish from its surviving owned branch and archive; missing required evidence halts.
+The failed path archives its report and removes only safe scratch, preserving the worker for after-wave external rebase and `dispatch --gone`.
+Completion is written last:
 
 - `Report: <absolute path>`: repointed at the plan folder's copy of the report, because landing removes the ticket worktree.
 - `Stage: COMPLETE`

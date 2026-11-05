@@ -25,7 +25,9 @@ Bare `/todo` and `/todo auto` use this loop. `/todo auto <N>` caps tickets;
 | `build-unscoped` | Resume the in-flight ticket in a subagent; run `tdd` Phase 0 before continuing |
 | `mid-build-resume` | Resume the in-flight ticket in a subagent |
 | `awaiting-review` | Review it (Build waves step 5); re-dispatch it only when a failed review halts and the user approves, or when step 6 ejects it |
-| `landing` | Finish its Build waves step 6 after the fast-forward; never pick or test it again |
+| `landing-pending` | Run `todo.py land <dag> <id>` to recover the owned candidate; run the wave-covering tests externally if evidence is missing, then pass the finished log with `land --log <log>` |
+| `landing-failed` | Run `todo.py land <dag> <id>` to finish retaining evidence and disposing of the failed scratch; after the wave, rebase externally and use `dispatch --gone` |
+| `landing` | Run `todo.py land <dag> <id>` to finish report archival and guarded cleanup after the fast-forward; never pick or test it again |
 | `all-complete` | Apply the aggregate PR size/scope checkpoint in Build waves step 7 unless the last gate already did, then take the requested endpoint: print the delivery handoff, then stop (`build`) or continue into `pr-create` (`through PR`, `through merge-ready`) |
 
 ticket-review is optional. Do not wait on a critic report.
@@ -103,47 +105,28 @@ ticket-review is optional. Do not wait on a critic report.
    capture it and pass both snapshots and the report instead, including
    uncommitted and untracked source; earlier tickets' work is part of the
    before-state, not new drift.
-6. **Land.** ALL VERIFIED → land the wave the way a merge queue does: the
-   feature branch moves only to a combination whose tests passed, so a
-   failure never breaks it and nothing is reverted. From inside the feature
-   worktree, take the tickets one at a time in DAG order:
-   - On resume, check whether the recorded result's patch is already on the
-     feature branch, comparing patches from the recorded Base, not subjects.
-     If it is, recover `Landed` only with the matching passing candidate log;
-     finish its field writes and cleanup without another pick. Missing or
-     ambiguous evidence is a halt.
-   - Cut a scratch worktree at the feature tip
-     (`git worktree add --detach <scratch> <feature-tip>`).
-     Reuse an earlier candidate only when its base and patch match this
-     ticket; otherwise halt rather than removing it. Cherry-pick the
-     ticket's commit there only if it is not already present,
-     and run the union of the wave's covering suites there through
-     `longrun.sh`, with `--dir` in the primary checkout's plan folder so the
-     log outlives both worktrees. Resume a live check by waiting on its own
-     log, not by starting another run.
-   - They pass: fast-forward the feature branch to that pick
-     (`git merge --ff-only <sha>`) and at once write
-     [`Landed`](../../shared/TICKET_CONTRACT.md#fields-the-orchestrator-writes)
-     on the ticket with that sha.
-   - A failure the baseline log does not list: the ticket is ejected, and
-     the feature branch stays where it was.
-   - Remove the scratch worktree by explicit path only after its check
-     finishes and it has no uncommitted work, live process or durable local
-     state. Otherwise retain it and halt. Then take the next ticket.
-   A conflict anywhere in this step is a halt: abort the pick or rebase
-   first. Once each ticket of the wave has landed or been ejected, rebase
-   each ejected ticket's branch onto the feature tip in its worktree, then run
+6. **Land.** ALL VERIFIED → take tickets one at a time in DAG order.
+   The feature moves only to a tested passing combination; failures never need a feature revert.
+   - Run `python3 ~/dotfiles/skills/todo/scripts/todo.py land <dag> <id>`.
+     It prepares or recovers one detached scratch candidate at the current feature tip.
+     Only that scratch receives the reviewed pick; conflicts halt and an in-progress pick is aborted there.
+   - In the printed scratch, run the union of the wave's covering suites externally through `longrun.sh`.
+     Set `--dir` to the primary plan's `reports/` directory so logs outlive both disposable worktrees.
+     Resume a live check by waiting on its own log, not by starting another run.
+   - Pass the finished log to `python3 ~/dotfiles/skills/todo/scripts/todo.py land <dag> <id> --log <log>`.
+     The helper requires current clean-tree evidence and the exact reviewed patch.
+     Exit 0 permits ff-only promotion, immediate `Landed`, report archive/repoint, guarded cleanup and COMPLETE last.
+     A nonzero exit archives failure evidence and the report, removes only safe owned scratch, and leaves the feature unchanged.
+     There is no failed-test override; the agent still interprets the failure against baseline.
+   - After interruption, run the same `land` command without a log.
+     A retained candidate and archived passing evidence recover a fast-forward that preceded the `Landed` write.
+     Completed mutations and tests are not repeated.
+     Missing evidence, foreign paths, dirty source, nested worktrees, live processes or durable local state halt without deletion.
+   Once each ticket of the wave has landed or been ejected, rebase each ejected branch externally onto the feature tip, then run
    `python3 ~/dotfiles/skills/todo/scripts/todo.py dispatch <dag> <id> --gone`.
    The helper checks the rebased patch against the recorded result before updating Base,
    preserves the failing log and prints the resume brief with Landing failure.
    Conflicting or ambiguous state halts instead of reviewing against the old Base.
-   Then, per landed ticket, copy its builder report into the plan folder,
-   check the copy and repoint its `Report`, and remove its worktree by
-   explicit path, then its branch
-   (`git worktree remove <path>`, `git branch -D <ticket-branch>`: a
-   cherry-picked branch never reads as merged). Retain a worktree with
-   uncommitted work, a live process or durable local state, and halt.
-   Set `Stage: COMPLETE` and `Completed-At` only after cleanup succeeds.
    If the user said not to commit, there is nothing to land: set
    `Stage: COMPLETE` and `Completed-At` on the VERIFIED ticket, copy its
    report into the plan folder and repoint its `Report`, write no `Landed`,
