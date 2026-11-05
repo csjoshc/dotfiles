@@ -19,6 +19,9 @@
   "lib/status.sh",
   "lib/vaults.sh",
   "obsidian/*",
+  "wsl/lib/packages.sh",
+  "wsl/lib/packs.sh",
+  "wsl/lib/shell.sh",
 ]
 "tests/bootstrap/commit_msg_guard_test.py" = [
   "git/gh-guard.sh",
@@ -27,6 +30,10 @@
 ]
 "tests/bootstrap/fix_links_test.py" = [
   "bootstrap.sh",
+  "git/gh-guard.sh",
+  "git/gitconfig",
+  "git/guard/warn-leave-main.sh",
+  "git/tidy.sh",
   "lib/check.sh",
   "lib/common.sh",
   "lib/links.sh",
@@ -34,6 +41,9 @@
   "lib/secrets.sh",
   "lib/status.sh",
   "lib/vaults.sh",
+  "skills/sync/sync.py",
+  "wezterm/codex-notify.sh",
+  "zsh/zshrc",
 ]
 "tests/bootstrap/gh_gate_rulebook_test.py" = [
   "agents/cc-safety-net/*",
@@ -62,6 +72,13 @@
   "lib/check.sh",
   "lib/common.sh",
   "lib/links.sh",
+  "lib/packs.sh",
+  "lib/secrets.sh",
+  "lib/status.sh",
+  "lib/vaults.sh",
+  "wsl/lib/packages.sh",
+  "wsl/lib/packs.sh",
+  "wsl/lib/shell.sh",
 ]
 "tests/bootstrap/live_test.py" = ["tests/live.sh"]
 "tests/bootstrap/main_guard_test.py" = [
@@ -72,6 +89,8 @@
 "tests/bootstrap/mcp_master_test.py" = [
   "bootstrap.sh",
   "lib/mcp_seed.py",
+  "skills/sync/references/mcp.example.json",
+  "skills/sync/sync.py",
 ]
 "tests/bootstrap/notes_store_test.py" = ["agents/notes-store-check.sh"]
 "tests/bootstrap/prompt_appearance_test.py" = [
@@ -79,7 +98,7 @@
   "zsh/zshrc",
 ]
 "tests/bootstrap/runtime_test.py" = ["zsh/zshrc"]
-"tests/bootstrap/sandbox_clone_test.py" = []
+"tests/bootstrap/sandbox_clone_test.py" = ["README.md"]
 "tests/bootstrap/secrets_test.py" = [
   "bootstrap.sh",
   "lib/check.sh",
