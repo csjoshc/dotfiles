@@ -1,12 +1,13 @@
 # Ticket contract
 
 The one definition of a `.agent-local/tickets/NNN-slug.md` file.
-spec writes it; `/tdd` and `/todo` read it.
+spec writes it, a `/todo` drive's orchestrator updates it, and `/tdd` and `/todo` read it.
 No other file restates this schema; link here instead.
 
 ## Contents
 
 - Frontmatter
+- Fields the orchestrator writes
 - Body
 - Checks
 - Defaults
@@ -34,8 +35,8 @@ Read-First:
 ```
 
 Required: `id`, `title`, `Stage`, `Depends-On` (may be `[]`), `Files` (at least one entry).
-`Stage` is `NEW` at write, `BUILD` when a subagent starts, `COMPLETE` after
-verified ACs, or `FAILED` / `BLOCKED`.
+`Stage` is `NEW` at write, `BUILD` at dispatch, `COMPLETE` after verified ACs, or `FAILED` / `BLOCKED`.
+After `NEW`, the drive's orchestrator sets every `Stage` value, and builders report a result line instead of editing the ticket ([Fields the orchestrator writes](#fields-the-orchestrator-writes)).
 `Files[].action` is `CREATE | MODIFY | VERIFY | DELETE`; add a `description` only when the path doesn't say enough.
 Use file count as a review signal, not an automatic split or approval gate.
 Keep tests and required consumer migrations with the behavior they validate.
@@ -46,6 +47,34 @@ A `BLOCKED` ticket also needs `Blocked-By` (what it waits for) and `Unblock-Chec
 
 Paths are repo-relative, or absolute for other repos.
 A `MODIFY`, `VERIFY` or `Read-First` path must exist now or be created by a ticket this one depends on, directly or transitively.
+
+## Fields the orchestrator writes
+
+The orchestrator is the agent that runs a `/todo` drive and dispatches one builder subagent per ticket.
+It is the only writer of these fields; builders and reviewers read tickets and never edit them.
+
+At dispatch:
+
+- `Stage: BUILD`
+- `Worktree: <absolute path>`: the worktree the builder works in.
+- `Branch: <name>`: the branch checked out there.
+- `Base: <full sha>`: the feature-branch commit the builder starts from.
+- `Dispatched-At: <ISO time>`
+
+When the builder returns:
+
+- `Builder-Result: <COMPLETE|BUILD|FAILED> <sha or one-line reason> (<ISO time>)`: copied from the `RESULT:` line that ends the builder's final message, with the time it returned.
+  For `COMPLETE`, the sha is the ticket's commit sha or, when the user said not to commit, the tree hash `longrun.sh state` prints for the final tree.
+- `Report: <absolute path>`: the full report the builder wrote to `<worktree>/.agent-local/reviews/<id>-report.md`.
+
+After the review passes and the ticket lands on the feature branch:
+
+- `Stage: COMPLETE`
+- `Completed-At: <date>`
+- `Landed: <sha> on <feature branch>`
+- `Report: <absolute path>`: repointed at the plan folder's copy of the report, because landing removes the ticket worktree.
+
+A ticket that fails or is blocked gets `Stage: FAILED` or `Stage: BLOCKED` from the orchestrator, and a `BLOCKED` one also gets `Blocked-By` and `Unblock-Check`.
 
 ## Body
 
@@ -101,7 +130,8 @@ These apply to every ticket unless its body overrides them.
 - **Test evidence**: record the checks and results required to verify each AC; retain red and green evidence when test-first work requires it.
 - **Mutation**: use a targeted mutation when needed to assess test sensitivity; see `tdd/MUTATION.md`.
 - **Test pattern**: `/tdd` Phase 0 picks it from the tier and the AC (`tdd/SCOPING.md`).
-- **Failure protocol**: when progress stops, leave the ticket `BUILD` or mark it `FAILED` or `BLOCKED` as appropriate, and report the failure and next action.
+- **Failure protocol**: when progress stops, the builder ends with a `BUILD` or `FAILED` result line, and its report names the failure, anything the ticket is blocked on, and the next action.
+  The orchestrator records that result on the ticket and sets `FAILED` or `BLOCKED` when one applies.
   Preserve pre-existing and other work; do not automatically revert files.
 - **Style**: plain English, one sentence per line in prose, no em dashes, no plan labels (ticket or decision ids) in committed code, comments or test names.
 
@@ -118,7 +148,7 @@ Optional sections:
 - `## Proof`: required artifacts and results when the gate needs them.
 
 Review the evidence independently when feasible; otherwise record an inline review and its limits.
-Set `Stage: COMPLETE` only after the required checks pass.
+The orchestrator sets `Stage: COMPLETE` once the gate's checks pass.
 
 ## Feature gates
 
