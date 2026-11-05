@@ -5,11 +5,13 @@ The tree is built once per pytest process (each xdist worker) and cloned into ea
 
 import contextlib
 import ctypes
+import fcntl
 import os
 import shutil
 import signal
 import subprocess
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -53,8 +55,9 @@ class Sandbox:
         # The real code CLI writes logs under the throwaway HOME and breaks the idempotence diff.
         self.stub("code", "exit 0")
         # Any version passes the status check; config get/set go to a fake that writes config.yml.
+        # -S: the fake needs only the stdlib, and a first run makes 16 calls (54 ms each with site, 29 without).
         self.stub("omp", f'[ "$1" = --version ] && {{ echo omp/0.0.0; exit 0; }}\n'
-                         f"exec python3 '{REPO}/harness/tests/fake_omp.py' \"$@\"")
+                         f"exec python3 -I -S '{REPO}/harness/tests/fake_omp.py' \"$@\"")
         # cc-safety-net laid out as npm installs it (harness/ resolves the package from the bin link);
         # it denies everything, which is all the status probe asks. npm is stubbed so nothing downloads.
         guard = root / "guard/lib/node_modules/cc-safety-net"
@@ -73,11 +76,43 @@ class Sandbox:
         return self
 
     def clone(self, root: Path) -> "Sandbox":
-        """A private copy-on-write clone of this tree at `root`, which may already exist."""
+        """A private copy-on-write clone of this tree at `root`, which may already exist.
+
+        A home bootstrap.sh ran in names this tree in absolute links and config files; the clone's
+        copy names the clone instead, as if bootstrap.sh had run there.
+        """
         root.mkdir(exist_ok=True)
         for entry in self.root.iterdir():
             clone_tree(entry, root / entry.name)
-        return Sandbox(root)
+        clone = Sandbox(root)
+        clone._repoint(self.root)
+        return clone
+
+    def _repoint(self, old: Path) -> None:
+        # Realpath first: bootstrap.sh writes /private/var/... as well as /var/..., and the realpath
+        # contains the plain spelling.
+        swaps = [(os.path.realpath(old), os.path.realpath(self.root)), (str(old), str(self.root))]
+        for top in self.root.iterdir():
+            # The checkout copy names no sandbox, and walking it would cost more than the clone.
+            if top.name == "repo":
+                continue
+            for d, dirs, files in os.walk(top):
+                for path in (Path(d, name) for name in dirs + files):
+                    if path.is_symlink():
+                        target = new = os.readlink(path)
+                        for a, b in swaps:
+                            new = new.replace(a, b)
+                        if new != target:
+                            path.unlink()
+                            path.symlink_to(new)
+                    elif path.is_file():
+                        data = new_data = path.read_bytes()
+                        for a, b in swaps:
+                            new_data = new_data.replace(os.fsencode(a), os.fsencode(b))
+                        if new_data != data:
+                            st = path.stat()
+                            path.write_bytes(new_data)
+                            os.utime(path, ns=(st.st_atime_ns, st.st_mtime_ns))
 
     def stub(self, name: str, body: str) -> None:
         """Puts a /bin/sh script called `name` first on bootstrap.sh's PATH."""
@@ -184,6 +219,34 @@ def sandbox_base(tmp_path_factory: pytest.TempPathFactory) -> Sandbox:
 @pytest.fixture
 def sandbox(sandbox_base: Sandbox, tmp_path: Path) -> Sandbox:
     return sandbox_base.clone(tmp_path)
+
+
+def built_once(shared: Path, name: str, build: Callable[[Path], object]) -> Sandbox:
+    """The tree `build` makes at `shared`/`name`, made once however many xdist workers ask for it.
+
+    The first caller builds under a lock and the others wait, then reuse it; a failed build is redone.
+    """
+    root, done = shared / name, shared / f"{name}.done"
+    with open(shared / f"{name}.lock", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if not done.exists():
+            shutil.rmtree(root, ignore_errors=True)
+            root.mkdir()
+            build(root)
+            done.touch()
+    return Sandbox(root)
+
+
+@pytest.fixture(scope="session")
+def build_once(tmp_path_factory: pytest.TempPathFactory) -> Callable[[str, Callable[[Path], object]], Sandbox]:
+    """build_once(name, build): a tree built once per run, in the temp dir every worker shares.
+
+    Session scope alone builds once per worker, so a costly tree its cases spread over would be built N times.
+    """
+    base = tmp_path_factory.getbasetemp()
+    # Under xdist each worker's basetemp is a child of the run's.
+    shared = base.parent if os.environ.get("PYTEST_XDIST_WORKER") else base
+    return lambda name, build: built_once(shared, name, build)
 
 
 # Every test whose fixture closure holds sandbox runs bootstrap.sh, so it is e2e with no per-file mark,

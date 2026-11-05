@@ -83,14 +83,33 @@ def git_global(home: Path, *args: str) -> list[str]:
                           capture_output=True, text=True, timeout=30, check=False).stdout.splitlines()
 
 
+def shell_path(box) -> str:
+    """The shell suite's PATH, for bootstrap.sh and the git and zsh checks alike: the stubs, then
+    Homebrew and the system, so no tool from the caller's own bin dirs answers instead."""
+    return os.pathsep.join([str(box.bin), "/opt/homebrew/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"])
+
+
+@pytest.fixture(scope="session")
+def healthy_base(sandbox_base, build_once):
+    """A home after one full bootstrap, run once per pytest run; each healthy case clones it."""
+    def build(root: Path) -> None:
+        box = sandbox_base.clone(root)
+        box.commit(SYNC_STUB)
+        result = box.result(new_home(box, "h"), "--no-sync", env={"PATH": shell_path(box)})
+        assert result.returncode == 0, result.stdout
+    return build_once("fix-links-healthy", build)
+
+
 @pytest.fixture
-def sandbox(sandbox, monkeypatch):
-    # The shell suite's PATH, for bootstrap.sh and the git and zsh checks alike: the stubs, then
-    # Homebrew and the system, so no tool from the caller's own bin dirs answers instead.
-    monkeypatch.setenv("PATH", os.pathsep.join([str(sandbox.bin), "/opt/homebrew/bin", "/usr/bin", "/bin",
-                                                "/usr/sbin", "/sbin"]))
-    sandbox.commit(SYNC_STUB)
-    return sandbox
+def sandbox(request, sandbox_base, tmp_path, monkeypatch):
+    # A case that asks for a healthy home starts from a clone of healthy_base, already bootstrapped.
+    if "healthy" in request.fixturenames:
+        box = request.getfixturevalue("healthy_base").clone(tmp_path)
+    else:
+        box = sandbox_base.clone(tmp_path)
+        box.commit(SYNC_STUB)
+    monkeypatch.setenv("PATH", shell_path(box))
+    return box
 
 
 def new_home(sandbox, name: str) -> Path:
@@ -107,11 +126,8 @@ def new_home(sandbox, name: str) -> Path:
 
 @pytest.fixture
 def healthy(sandbox) -> Path:
-    """A home after one full bootstrap: every base link starts healthy."""
-    home = new_home(sandbox, "h")
-    result = sandbox.result(home, "--no-sync")
-    assert result.returncode == 0, result.stdout
-    return home
+    """A home after one full bootstrap: every base link starts healthy (the sandbox fixture made it)."""
+    return sandbox.root / "h"
 
 
 def drift(home: Path) -> list[str]:
