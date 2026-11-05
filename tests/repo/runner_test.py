@@ -106,8 +106,10 @@ def scoped(tmp_path):
     def run_sh(*args: str) -> tuple[subprocess.CompletedProcess[str], dict[str, str]]:
         """run.sh's output and its uv calls, keyed by the suite that made each."""
         log.unlink(missing_ok=True)
+        # No TEST_BUDGETS: this suite itself runs under --strict, and that mode runs suites one at a time.
+        env = {k: v for k, v in os.environ.items() if k != "TEST_BUDGETS"}
         result = subprocess.run([str(repo / "tests/run.sh"), *args],
-                                env={**os.environ, "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}"},
+                                env={**env, "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}"},
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=120, check=False)
         calls = log.read_text().splitlines() if log.exists() else []
         return result, {("skills" if "--import-mode=importlib" in c else "bootstrap"): c for c in calls}
@@ -218,3 +220,19 @@ def test_suites_run_at_once_and_print_in_order(scoped):
     result, _ = run_sh()
     assert result.stdout.index("a1-out") < result.stdout.index("b1-out"), "output keeps the suite order"
     assert has_line(r"^pass a1 [0-9]+s$", result.stdout) and has_line(r"^pass b1 [0-9]+s$", result.stdout), result.stdout
+
+
+def test_a_budget_enforcing_run_runs_suites_one_at_a_time(scoped):
+    # The same two fake suites as above: each waits for the other, so run one at a time they cannot pass.
+    repo, _ = scoped
+    marks = repo.parent / "marks2"
+    marks.mkdir()
+    for me, other in (("a1", "b1"), ("b1", "a1")):
+        (repo / f"tests/suites/{me}.sh").write_text(
+            f'run_{me}() {{ touch "{marks}/{me}"; for _ in $(seq 5); do [[ -e "{marks}/{other}" ]] && break; sleep 0.1; done\n'
+            f'  [[ -e "{marks}/{other}" ]] || status=1; }}\n')
+    runner = repo / "tests/run.sh"
+    runner.write_text(runner.read_text().replace("suites=(bootstrap ", "suites=(a1 b1 bootstrap ", 1))
+    result = subprocess.run([str(runner)], env={**os.environ, "TEST_BUDGETS": "enforce"}, capture_output=True, text=True,
+                            timeout=60, check=False)
+    assert has_line(r"^fail a1 [0-9]+s$", result.stdout), "a1 ran alone, so b1's marker never appeared"

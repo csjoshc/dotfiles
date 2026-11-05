@@ -14,7 +14,7 @@
 #              under xdist, in test repos that read no caller git config (the root conftest.py).
 # windows/tests needs PowerShell and runs from Windows by hand.
 # Usage: tests/run.sh [--strict] [--fast] [--changed[=REF] | --bootstrap | --iterm2 | --warp | --wezterm | --wsl | --skills]
-# Suites run at the same time, each one's output held and printed in the order above, so a run takes as long
+# Suites run at the same time (one at a time under a local --strict, whose test budgets overlap would distort), each one's output held and printed in the order above, so a run takes as long
 # as its slowest suite instead of the sum. A pytest suite gets a private --basetemp: two pytest runs on one
 # basetemp delete each other's temp dirs.
 # --fast is the edit-loop gate: every suite, without the e2e and slow tiers (pytest `-m "not e2e and not slow"`,
@@ -59,6 +59,9 @@ done
 # shellcheck disable=SC2034 # read by the suite files
 pytest_paths=() not_e2e=()
 skills_tests=all workers=auto
+# `-n auto` is 16 workers here, and past 8 they only inflate each test's time (skills: 5.1 s at 4 workers, 4.3 s
+# at 8, 4.7 s at 16): process starts, not cores, are the limit. xdist reads this for `auto`.
+export PYTEST_XDIST_AUTO_NUM_WORKERS=${PYTEST_XDIST_AUTO_NUM_WORKERS:-8}
 # The slow tier is skipped by --fast, and by a --changed run that names no surface (see the header).
 no_slow=0
 [[ $fast -eq 1 ]] && no_slow=1
@@ -126,6 +129,8 @@ run_one() {
 }
 for s in "${suites[@]}"; do
   run_one "$s" >"$results/$s.out" 2>&1 &
+  # A budget-enforcing run measures each test's own time, which overlapping suites inflate: one at a time.
+  [[ ${TEST_BUDGETS:-} == enforce ]] && wait
 done
 wait
 for s in "${suites[@]}"; do
