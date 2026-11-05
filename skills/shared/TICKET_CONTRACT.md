@@ -69,6 +69,14 @@ When the builder returns:
 - `Builder-Result: <COMPLETE|BUILD|FAILED> <sha or one-line reason> (<ISO time>)`: copied from the `RESULT:` line that ends the builder's final message, with the time it returned.
   For `COMPLETE`, the sha is the ticket's commit sha or, when the user said not to commit, the tree hash `longrun.sh state` prints for the final tree.
 - `Report: <absolute path>`: the full report the builder wrote to `<worktree>/.agent-local/reviews/<id>-report.md`.
+- `Review: <verdict> (<ISO time>)`: the independent reviewer's VERIFIED, DRIFT-DETECTED or EVIDENCE-INSUFFICIENT.
+
+In commit mode, pass the returned message on stdin to `todo.py record <dag>`, or quote each trailing line as an argument.
+Only trailing RESULT, VERDICT, GATE or STAGE lines count, and roles cannot mix in one call.
+A COMPLETE must match the clean owned worker's one commit past Base and its report; a changed `Ticket-Hash` refuses it.
+For a legacy ticket without `Ticket-Hash`, the helper reports that the comparison was skipped.
+A verdict requires a COMPLETE recorded before that call.
+A repeated line is a no-op; VERIFIED may replace a failed verdict, but cannot be changed away from.
 
 A commit-mode dispatch uses `todo.py dispatch <dag> <id>...`, not manual field writes or hand-written briefs.
 It checks the feature identity, dependency and ownership boundaries before any mutation.
@@ -94,7 +102,9 @@ Then copy and check the report in the plan folder, repoint `Report`, and finish 
 
 When the user said not to commit, nothing lands: after the review passes, the orchestrator sets `Stage: COMPLETE` and `Completed-At`, copies the report into the plan folder and repoints `Report`, and writes no `Landed`.
 
-A ticket that fails or is blocked gets `Stage: FAILED` or `Stage: BLOCKED` from the orchestrator, and a `BLOCKED` one also gets `Blocked-By` and `Unblock-Check`.
+A ticket that fails or is blocked uses `todo.py record <dag> 'STAGE <id>: FAILED <reason>'` or `STAGE <id>: BLOCKED <blocked-by> UNBLOCK-CHECK <command>`.
+The latter writes `Stage: BLOCKED`, `Blocked-By` and `Unblock-Check`; FAILED writes `Stage: FAILED`, with the reason retained in the agent's message or report.
+No-commit mode keeps the manual writes.
 
 ## Body
 
@@ -168,8 +178,12 @@ Optional sections:
 - `## Proof`: required artifacts and results when the gate needs them.
 
 Review the evidence independently when feasible; otherwise record an inline review and its limits.
-The orchestrator sets `Stage: COMPLETE` once the gate's checks pass.
-When the gate review reports FAIL, the gate stays `NEW` and the drive halts.
+The orchestrator passes `GATE <id>: PASS` or `GATE <id>: FAIL` to `todo.py record <dag>`.
+The gate's dependencies must already be COMPLETE.
+PASS writes `Review: PASS`, `Stage: COMPLETE` and `Completed-At`.
+FAIL writes `Review: FAIL`, leaves the gate `NEW` and halts the drive.
+A later PASS replaces FAIL; changing away from PASS refuses.
+No-commit mode retains manual gate bookkeeping.
 
 ## Feature gates
 

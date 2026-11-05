@@ -265,6 +265,8 @@ class Worker:
     archive: Path | None = None
     dirty: bool = False
     base: str = ""
+    current_report: bytes | None = None
+    current_failure: bool = False
 
 
 @dataclass
@@ -273,6 +275,15 @@ class Change:
     updates: dict[str, str | None]
     operation: str = ""
     output: str = ""
+
+
+@dataclass(frozen=True)
+class Record:
+    role: str
+    id: str
+    outcome: str
+    detail: str
+    line: str
 
 
 @dataclass(frozen=True)
@@ -664,8 +675,9 @@ def rebased_patch_matches(facts: Facts, ticket: Ticket, tip: str) -> bool:
     return bool(old_id and new_id and old_id[0] == new_id[0])
 
 
-def gather_write(facts: Facts, ids: list[str]) -> None:
+def gather_write(facts: Facts, ids: list[str], records: list[Record] | None = None) -> None:
     selected = selected_tickets(facts, ids)
+    outcomes = {record.id: record.outcome for record in records or [] if record.role == "RESULT"}
     facts.now = datetime.now(timezone.utc).isoformat(timespec="microseconds")
     caller = Path.cwd().resolve()
     for ticket in facts.tickets:
@@ -682,20 +694,42 @@ def gather_write(facts: Facts, ids: list[str]) -> None:
     elif not re.fullmatch(r"\d+\s*", read(Path(str(baseline) + ".exit"))):
         facts.write_errors.append(f"invalid Baseline-Log exit sidecar: {baseline}")
     feature = absolute(facts.header["Feature-Worktree"], "Feature-Worktree")
-    for ticket in facts.tickets:
+    for ticket in facts.tickets if records is None else []:
         paths = []
         for entry in ticket.fields.get("Files", []):
             raw = Path(entry["path"])
             if raw.is_absolute() or ".." in raw.parts or not raw.parts or any(c in str(raw) for c in "*?[]\\"):
                 raise TodoError(f"{ticket.id}: unsafe Files path: {raw}")
-            path = contained(feature / raw, feature, "Files path")
+            path = no_symlinks(feature / raw, feature)
             paths.append(str(path).casefold())
         facts.paths[ticket.id] = tuple(paths)
     for ticket in selected:
+        if records is not None and ticket.id not in outcomes:
+            continue
         path, branch = worker_identity(facts, ticket)
         worker = Worker(path, branch, exists=path.exists())
         facts.workers[ticket.id] = worker
         fields = ticket.fields
+        if records is not None and outcomes[ticket.id] != "COMPLETE":
+            try:
+                if fields.get("Worktree") != str(path) or fields.get("Branch") != branch:
+                    raise TodoError("worker ownership differs; report not attached")
+                current = no_symlinks(path / ".agent-local/reviews" / f"{ticket.id}-report.md", facts.primary)
+                if current.is_file():
+                    worker.current_report = current.read_bytes()
+            except (TodoError, OSError) as exc:
+                worker.errors.append(str(exc))
+            continue
+        attempt = fields.get("Dispatches", "0")
+        if not re.fullmatch(r"\d+", attempt):
+            raise TodoError(f"{ticket.id}: invalid Dispatches")
+        if fields.get("Landing-Log"):
+            log = absolute(fields["Landing-Log"], "Landing-Log")
+            match = re.match(rf"{re.escape(ticket.id)}-([1-9]\d*)-.+\.log\Z", log.name)
+            if not match or int(match[1]) > int(attempt):
+                worker.errors.append(f"foreign Landing-Log attempt: {log}")
+            else:
+                worker.current_failure = int(match[1]) == int(attempt)
         if fields.get("Stage") != "NEW" or fields.get("Worktree"):
             if fields.get("Worktree") != str(path) or fields.get("Branch") != branch:
                 worker.errors.append(f"worker ownership differs: expected {path} on {branch}")
@@ -723,17 +757,17 @@ def gather_write(facts: Facts, ids: list[str]) -> None:
             commits = run(facts.primary, "rev-list", "--parents", f"{base}..{worker.tip}").splitlines()
             worker.count = len(commits)
             if worker.tip != base and (len(commits) != 1 or commits[0].split()[1:] != [base]):
-                if fields.get("Landing-Log") and rebased_patch_matches(facts, ticket, worker.tip):
+                if worker.current_failure and rebased_patch_matches(facts, ticket, worker.tip):
                     worker.base = facts.feature_tip
                     worker.count = 1
                 else:
                     worker.errors.append(f"branch must be Base or one commit past Base with matching rebased patch: {branch}")
         report_path = fields.get("Report")
+        current = no_symlinks(path / ".agent-local/reviews" / f"{ticket.id}-report.md", facts.primary)
+        if current.is_file():
+            worker.current_report = current.read_bytes()
         if fields.get("Builder-Result", "").startswith("COMPLETE ") and not report_path:
             worker.errors.append("missing required Report for COMPLETE")
-        attempt = fields.get("Dispatches", "0")
-        if not re.fullmatch(r"\d+", attempt):
-            raise TodoError(f"{ticket.id}: invalid Dispatches")
         archive = no_symlinks(facts.dag.parent / "reports" / f"{ticket.id}-{attempt}-report.md", facts.primary)
         worker.archive = archive
         if report_path:
@@ -752,9 +786,10 @@ def gather_write(facts: Facts, ids: list[str]) -> None:
         if fields.get("Landing-Log"):
             log = absolute(fields["Landing-Log"], "Landing-Log")
             no_symlinks(log, facts.dag.parent / "reports")
-            if not log.is_file() or not Path(str(log) + ".exit").is_file():
+            sidecar = no_symlinks(Path(str(log) + ".exit"), facts.dag.parent / "reports")
+            if not log.is_file() or not sidecar.is_file():
                 worker.errors.append(f"missing required Landing-Log: {log}")
-            elif not re.fullmatch(r"[1-9]\d*\s*", read(Path(str(log) + ".exit"))):
+            elif not re.fullmatch(r"[1-9]\d*\s*", read(sidecar)):
                 worker.errors.append(f"Landing-Log is not a finished failure: {log}")
 
 
@@ -831,7 +866,7 @@ def plan_dispatch(facts: Facts, ids: list[str], gone: bool = False) -> list[Chan
             failed_review = fields.get("Review", "").split(" ", 1)[0] in {
                 "DRIFT-DETECTED", "EVIDENCE-INSUFFICIENT",
             }
-            if returned and not (failed_review or rescope or fields.get("Landing-Log")
+            if returned and not (failed_review or rescope or worker.current_failure
                                  or fields["Builder-Result"].split(" ", 1)[0] in {"BUILD", "FAILED"}):
                 raise TodoError(f"{ticket.id}: returned ticket needs failed review, changed hash or landing failure")
             if not worker.exists:
@@ -884,6 +919,158 @@ def act_dispatch(facts: Facts, changes: list[Change]) -> str:
     return "\n".join(change.output for change in changes)
 
 
+def without_time(raw: str) -> str:
+    return re.sub(r" \(\d{4}-\d\d-\d\dT[^()]+\)$", "", raw)
+
+
+def parse_records(message: str) -> list[Record]:
+    records = []
+    patterns = {
+        "RESULT": r"RESULT: ([A-Za-z0-9_-]+) (COMPLETE|BUILD|FAILED) (.+)",
+        "VERDICT": r"# VERDICT ([A-Za-z0-9_-]+): (VERIFIED|DRIFT-DETECTED|EVIDENCE-INSUFFICIENT)",
+        "GATE": r"GATE ([A-Za-z0-9_-]+): (PASS|FAIL)",
+        "STAGE": r"STAGE ([A-Za-z0-9_-]+): (FAILED|BLOCKED) (.+)",
+    }
+    for line in reversed(message.rstrip().splitlines()):
+        found = [(role, match) for role, pattern in patterns.items()
+                 if (match := re.fullmatch(pattern, line))]
+        if not found:
+            if line.startswith(("RESULT:", "# VERDICT ", "GATE ", "STAGE ")):
+                raise TodoError(f"malformed record line: {line}")
+            break
+        role, match = found[0]
+        ticket_id, outcome = match[1], match[2]
+        detail = match[3] if match.lastindex == 3 else ""
+        identifier(ticket_id)
+        if any(ord(char) < 32 for char in detail) or (detail and not detail.strip()):
+            raise TodoError("record detail must be a single line without controls")
+        records.append(Record(role, ticket_id, outcome, detail, line))
+    if not records:
+        raise TodoError("no recognized trailing record line")
+    records.reverse()
+    if len({record.role for record in records}) != 1:
+        raise TodoError("mixed record roles; record builder, reviewer, gate and orchestrator messages separately")
+    unique: dict[str, Record] = {}
+    for record in records:
+        if record.id in unique and unique[record.id] != record:
+            raise TodoError(f"{record.id}: conflicting trailing records")
+        unique[record.id] = record
+    return list(unique.values())
+
+
+def result_updates(facts: Facts, ticket: Ticket, record: Record) -> tuple[dict[str, str | None], str]:
+    fields = ticket.fields
+    worker = facts.workers[record.id]
+    updates: dict[str, str | None] = {}
+    note = ""
+    if ticket.gate or fields.get("Stage") != "BUILD" or fields.get("Branch") == "none":
+        raise TodoError(f"{ticket.id}: RESULT needs a dispatched commit-mode builder")
+    result = f"{record.outcome} {record.detail}"
+    previous = without_time(fields.get("Builder-Result", ""))
+    if previous.startswith("COMPLETE ") and previous != result:
+        raise TodoError(f"{ticket.id}: redispatch before replacing a recorded COMPLETE")
+    if record.outcome == "COMPLETE":
+        errors = list(worker.errors)
+        if not SHA.fullmatch(record.detail) or record.detail != worker.tip:
+            errors.append("COMPLETE sha is not the owned branch tip")
+        if not worker.exists or not worker.registered or worker.count != 1 or worker.base != fields.get("Base"):
+            errors.append("owned Worktree must contain exactly one commit past recorded Base")
+        if worker.dirty:
+            errors.append(f"Worktree is not clean: {worker.path}")
+        if worker.current_report is None:
+            errors.append("builder Report file is missing")
+        digest = fields.get("Ticket-Hash")
+        if digest:
+            if digest != ticket_hash(ticket):
+                errors.append("Ticket-Hash changed since dispatch")
+        else:
+            note = "; Ticket-Hash absent: comparison skipped"
+        if errors:
+            reason = "; ".join(errors)
+            raise TodoError(f"{ticket.id}: {reason}\nRESULT: {ticket.id} BUILD {reason}")
+    elif worker.errors:
+        note = "; " + "; ".join(worker.errors)
+    if previous != result:
+        updates["Builder-Result"] = f"{result} ({facts.now})"
+        if worker.current_report is not None:
+            updates["Report"] = str(worker.path / ".agent-local/reviews" / f"{ticket.id}-report.md")
+    return updates, note
+
+
+def plan_record(facts: Facts, records: list[Record]) -> list[Change]:
+    write_guard(facts)
+    selected_tickets(facts, [record.id for record in records])
+    tickets = {ticket.id: ticket for ticket in facts.tickets}
+    changes = []
+    for record in records:
+        ticket = tickets[record.id]
+        fields = ticket.fields
+        updates: dict[str, str | None] = {}
+        note = ""
+        if fields.get("Branch") == "none":
+            raise TodoError(f"{ticket.id}: Branch: none needs the no-commit prose path")
+        if record.role == "RESULT":
+            updates, note = result_updates(facts, ticket, record)
+        elif record.role in {"VERDICT", "GATE"}:
+            previous = without_time(fields.get("Review", ""))
+            if previous in {"VERIFIED", "PASS"} and previous != record.outcome:
+                raise TodoError(f"{ticket.id}: cannot change away from {previous}")
+            if record.role == "VERDICT":
+                complete = without_time(fields.get("Builder-Result", "")).split()
+                if (ticket.gate or fields.get("Stage") != "BUILD" or len(complete) != 2
+                        or complete[0] != "COMPLETE" or not SHA.fullmatch(complete[1])):
+                    raise TodoError(f"{ticket.id}: verdict needs an earlier COMPLETE")
+            else:
+                if not ticket.gate:
+                    raise TodoError(f"{ticket.id}: GATE needs a gate ticket")
+                deps = fields.get("Depends-On")
+                if not deps or any(tickets[dep].fields.get("Stage") != "COMPLETE" for dep in deps):
+                    raise TodoError(f"{ticket.id}: gate needs COMPLETE dependencies")
+                if fields.get("Stage") not in {"NEW", "COMPLETE"}:
+                    raise TodoError(f"{ticket.id}: gate needs NEW or previously passed COMPLETE")
+                if fields.get("Stage") == "COMPLETE" and previous != "PASS":
+                    raise TodoError(f"{ticket.id}: COMPLETE gate has no recorded PASS")
+                if previous != record.outcome:
+                    updates["Stage"] = "COMPLETE" if record.outcome == "PASS" else "NEW"
+                    if record.outcome == "PASS":
+                        updates["Completed-At"] = facts.now
+            if previous != record.outcome:
+                updates["Review"] = f"{record.outcome} ({facts.now})"
+        elif record.role == "STAGE":
+            if fields.get("Stage") == "COMPLETE" or fields.get("Landed"):
+                raise TodoError(f"{ticket.id}: cannot change a completed or landed ticket")
+            updates["Stage"] = record.outcome
+            if record.outcome == "BLOCKED":
+                parts = record.detail.split(" UNBLOCK-CHECK ")
+                if len(parts) != 2 or not all(part.strip() for part in parts):
+                    raise TodoError(f"{ticket.id}: BLOCKED needs reason UNBLOCK-CHECK command")
+                updates.update({"Blocked-By": parts[0], "Unblock-Check": parts[1]})
+            else:
+                updates.update({"Blocked-By": None, "Unblock-Check": None})
+            updates = {key: item for key, item in updates.items() if fields.get(key) != item}
+        else:
+            raise TodoError(f"unsupported record role: {record.role}")
+        updated_text(ticket, updates)
+        output = f"{record.line}: {'recorded' if updates else 'unchanged'}{note}\n"
+        changes.append(Change(ticket, updates, output=output))
+    return changes
+
+
+def act_record(facts: Facts, changes: list[Change], records: list[Record]) -> str:
+    fresh = gather(facts.dag)
+    gather_write(fresh, [record.id for record in records], records)
+    fresh.now = facts.now
+    confirmed = plan_record(fresh, records)
+    if confirmed != changes or fresh.workers != facts.workers or fresh.feature_tip != facts.feature_tip:
+        raise TodoError("facts changed before recording")
+    for change in changes:
+        if change.updates:
+            if read(change.ticket.path) != change.ticket.text:
+                raise TodoError(f"{change.ticket.id}: ticket changed before recording")
+            atomic_write(change.ticket.path, updated_text(change.ticket, change.updates).encode())
+    return "".join(change.output for change in changes)
+
+
 def status(facts: Facts) -> str:
     lines = [f"Primary: {facts.primary}", *(f"{key}: {facts.header[key]}" for key in HEADER_KEYS)]
     lines.append("Feature identity: " + ("FAIL: " + "; ".join(facts.feature_errors) if facts.feature_errors else "OK"))
@@ -909,11 +1096,30 @@ def main(argv: list[str] | None = None) -> int:
     dispatch_parser.add_argument("dag", type=Path)
     dispatch_parser.add_argument("ids", nargs="+")
     dispatch_parser.add_argument("--gone", action="store_true")
+    record_parser = commands.add_parser("record")
+    record_parser.add_argument("dag", type=Path)
+    record_parser.add_argument("lines", nargs="*")
     args = parser.parse_args(argv)
     try:
         facts = gather(args.dag)
         if args.verb == "status":
             output = status(facts)
+        elif args.verb == "record":
+            message = "\n".join(args.lines) if args.lines else sys.stdin.read()
+            try:
+                records = parse_records(message)
+            except TodoError as exc:
+                hint = "\n".join(f"RESULT: {ticket.id} BUILD {exc}" for ticket in facts.tickets
+                                 if ticket.fields.get("Stage") == "BUILD" and not ticket.gate)
+                raise TodoError(f"{exc}\n{hint}".rstrip()) from exc
+            try:
+                gather_write(facts, [record.id for record in records], records)
+                output = act_record(facts, plan_record(facts, records), records)
+            except TodoError as exc:
+                hint = "\n".join(f"RESULT: {record.id} BUILD {'; '.join(str(exc).splitlines())}"
+                                 for record in records if record.role == "RESULT"
+                                 and record.outcome == "COMPLETE" and f"RESULT: {record.id} BUILD" not in str(exc))
+                raise TodoError(f"{exc}\n{hint}".rstrip()) from exc
         else:
             facts.templates = read(Path(__file__).resolve().parents[1] / "references/execution-templates.md")
             if args.verb == "dispatch":

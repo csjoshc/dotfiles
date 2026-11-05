@@ -71,6 +71,45 @@ def test_dispatch_plan_is_pure_and_templates_fail_closed():
         todo.plan_dispatch(facts, ["A"])
 
 
+def test_record_parser_uses_only_trailing_lines_and_keeps_roles_separate():
+    records = todo.parse_records(
+        "# VERDICT ignored: VERIFIED\nEarlier discussion.\n"
+        "# VERDICT A: VERIFIED\n# VERDICT B: DRIFT-DETECTED\n"
+        "# VERDICT C: EVIDENCE-INSUFFICIENT\n# VERDICT D: VERIFIED\n"
+    )
+    assert [(item.role, item.id, item.outcome) for item in records] == [
+        ("VERDICT", "A", "VERIFIED"), ("VERDICT", "B", "DRIFT-DETECTED"),
+        ("VERDICT", "C", "EVIDENCE-INSUFFICIENT"), ("VERDICT", "D", "VERIFIED"),
+    ]
+    for text in (
+        "RESULT: A BUILD reason\n# VERDICT B: VERIFIED",
+        "# VERDICT A: VERIFIED\nRESULT: B BUILD reason",
+        "GATE G: PASS\nRESULT: A BUILD reason",
+        "STAGE A: FAILED stop\nGATE G: PASS",
+        "# VERDICT A: VERIFIED\n# VERDICT B: MAYBE",
+    ):
+        with pytest.raises(todo.TodoError):
+            todo.parse_records(text)
+    assert [item.outcome for item in todo.parse_records("GATE G: FAIL\nGATE G: FAIL")] == ["FAIL"]
+    with pytest.raises(todo.TodoError, match="conflicting"):
+        todo.parse_records("GATE G: FAIL\nGATE G: PASS")
+
+
+def test_record_planner_writes_quoted_stage_fields_and_preserves_notes():
+    ticket = definition_ticket()
+    facts = todo.Facts(tickets=[ticket], now="2026-11-05T12:00:00Z")
+    message = "STAGE A: BLOCKED upstream: build # failed UNBLOCK-CHECK test -f 'ready: yes # now'"
+    changes = todo.plan_record(facts, todo.parse_records(message))
+    assert changes[0].updates == {
+        "Stage": "BLOCKED", "Blocked-By": "upstream: build # failed",
+        "Unblock-Check": "test -f 'ready: yes # now'",
+    }
+    text = todo.updated_text(ticket, changes[0].updates)
+    assert 'Blocked-By: "upstream: build # failed"' in text
+    assert text.split("---\n", 2)[2] == ticket.text.split("---\n", 2)[2]
+    assert todo.parse_ticket(text)["Unblock-Check"] == "test -f 'ready: yes # now'"
+
+
 @pytest.mark.parametrize(
     ("fields", "expected"),
     [
