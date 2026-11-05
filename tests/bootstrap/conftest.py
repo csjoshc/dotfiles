@@ -1,6 +1,6 @@
 """The sandbox fixture for tests that run bootstrap.sh against a throwaway HOME.
 
-The tree is built once per pytest process (each xdist worker) and cloned into each test's tmp_path.
+The tree is built once per pytest run, shared by every xdist worker, and cloned into each test's tmp_path.
 """
 
 import contextlib
@@ -210,10 +210,10 @@ class Sandbox:
 
 
 @pytest.fixture(scope="session")
-def sandbox_base(tmp_path_factory: pytest.TempPathFactory) -> Sandbox:
+def sandbox_base(build_once: Callable[[str, Callable[[Path], object]], Sandbox]) -> Sandbox:
     if sys.platform != "darwin":
         pytest.skip("bootstrap.sh is macOS only")
-    return Sandbox.build(tmp_path_factory.mktemp("sandbox"))
+    return build_once("sandbox", Sandbox.build)
 
 
 @pytest.fixture
