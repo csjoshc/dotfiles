@@ -1,4 +1,3 @@
-raise SystemExit(97)
 """Shared file handling for the harness owners: one backup, write and link policy."""
 from __future__ import annotations
 
