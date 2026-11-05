@@ -44,8 +44,34 @@ secret_state() { # secret_state <file> <name>
 secret_is_derived() { grep -Eq "^$2=.+" "$1"; }
 
 secrets_hint() {
-  local source
+  local source failed=0
   for source in work personal; do secrets_hint_source "$source"; done
+  mcp_helper_hint || failed=1
+  return "$failed"
+}
+
+# ~/.skills was a whole-store link. sync.py no longer creates it, and shared/ is not a skill,
+# so a consumer still launching that path dies with ENOENT before any network or VPN check.
+mcp_helper_hint() {
+  local f failed=0
+  local -a files=(
+    "$HOME/.cursor/mcp.json"
+    "$HOME/.claude.json"
+    "$HOME/Library/Application Support/Claude/claude_desktop_config.json"
+    "$HOME/Library/Application Support/Code/User/mcp.json"
+    "$HOME/.config/opencode/opencode.json"
+    "$HOME/.omp/agent/mcp.json"
+    "$HOME/.codex/config.toml"
+    "$HOME/.config/devin/mcp_config.json"
+  )
+  for f in "${files[@]}"; do
+    [[ -f $f ]] || continue
+    if grep -q '\.skills/shared/credential_exec\.py' "$f"; then
+      echo "secrets: $f still launches ~/.skills/shared/credential_exec.py; use $REPO/skills/shared/credential_exec.py"
+      failed=1
+    fi
+  done
+  return "$failed"
 }
 
 # A store whose template declares no names has nothing to hold yet, so it is neither created nor
