@@ -36,6 +36,7 @@ jobs:
         run: |
           gh release download --repo junegunn/fzf --pattern 'fzf-*-linux_amd64.tar.gz' --output fzf.tar.gz
           sudo tar -xzf fzf.tar.gz -C /usr/local/bin fzf && rm fzf.tar.gz && fzf --version
+      - uses: astral-sh/setup-uv@v10.3.3  # no v10 major tag upstream
       - name: Linux filesystem, toolchain and terminal contracts
         run: |
           # Hosted runners add writable completions; keep compaudit enabled with distro functions only.
@@ -46,7 +47,6 @@ jobs:
         run: python3 -B -I tests/terminal/tmux_conf_test.py
       - name: WezTerm tmux overlay on Ubuntu's tmux
         run: python3 -B -I wezterm/tests/tmux_wsl_test.py
-      - uses: astral-sh/setup-uv@v10.3.3  # no v10 major tag upstream
       - name: Installed commit message guard and executable Git modes
         run: uv run -q -- python -B -m pytest -q -p no:cacheprovider tests/bootstrap/commit_msg_guard_test.py
       # WSL sources lib/common.sh too, so its link helpers meet bash 5 and GNU readlink here.

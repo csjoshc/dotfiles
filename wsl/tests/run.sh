@@ -13,7 +13,7 @@ esac
 (( $# <= 1 )) || { echo 'too many arguments' >&2; exit 2; }
 # The suite drives procfs, Linux tty ioctls and /etc/os-release; elsewhere it hangs instead of failing.
 [[ $(uname -s) == Linux ]] || { echo 'wsl/tests/run.sh: Linux only' >&2; exit 2; }
-for command in python3 git jq zsh tmux; do
+for command in uv python3 git jq zsh tmux; do
   command -v "$command" >/dev/null || { echo "test prerequisite missing: $command" >&2; exit 1; }
 done
 # Optional: tests that need these skip with a named reason instead of failing.
@@ -29,7 +29,8 @@ shopt -s globstar nullglob
 for script in "$REPO"/*.sh "$REPO"/lib/*.sh "$REPO"/wsl/*.sh "$REPO"/wsl/lib/*.sh "$REPO"/wsl/tests/*.sh "$REPO"/iterm2/**/*.sh; do
   bash -n "$script" || { echo "syntax error: $script" >&2; exit 1; }
 done
-WSL_TEST_STRICT=$STRICT python3 -m unittest discover -s "$REPO/wsl/tests" -p 'test_*.py' -v
+cd "$REPO"
+WSL_TEST_STRICT=$STRICT uv run pytest -n auto --maxprocesses 8 wsl/tests/test_*.py
 [[ ${1:-} == --acceptance ]] || exit 0
 
 DRY=0

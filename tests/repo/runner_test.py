@@ -2,6 +2,7 @@
 duration, and --strict turns a missing-prerequisite skip into a failure so CI cannot pass by not running.
 """
 
+import json
 import os
 import re
 import shutil
@@ -71,6 +72,48 @@ def test_an_unknown_flag_exits_2():
     assert run("--bogus").returncode == 2
     assert run("--changed=").returncode == 2
     assert run("--changed", "--wsl").returncode == 2  # the plan would replace the suite list
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="the WSL runner requires Linux and its Bash")
+def test_wsl_runner_uses_parallel_pytest_for_only_the_unittest_files(tmp_path):
+    repo = tmp_path / "repo"
+    tests = repo / "wsl/tests"
+    tests.mkdir(parents=True)
+    shutil.copy2(RUN.parents[1] / "wsl/tests/run.sh", tests / "run.sh")
+    for name in ("test_first.py", "test_second.py", "agent_live.py", "other_test.py"):
+        (tests / name).touch()
+    tools = tmp_path / "bin"
+    tools.mkdir()
+    log = tmp_path / "calls"
+    recorder = (
+        f"#!{sys.executable}\n"
+        "import json, os, sys\n"
+        f"with open({str(log)!r}, 'a') as out:\n"
+        " out.write(json.dumps([os.path.basename(sys.argv[0]), sys.argv[1:], "
+        "os.getcwd(), os.environ.get('WSL_TEST_STRICT')]) + '\\n')\n"
+    )
+    for name in ("uv", "python3"):
+        tool = tools / name
+        tool.write_text(recorder)
+        tool.chmod(0o755)
+    for name in ("git", "jq", "zsh", "tmux", "node"):
+        (tools / name).symlink_to(shutil.which("true"))
+    result = subprocess.run(
+        ["bash", str(tests / "run.sh"), "--strict"], cwd=tmp_path,
+        env={**os.environ, "PATH": f"{tools}{os.pathsep}{os.environ['PATH']}"},
+        capture_output=True, text=True, timeout=10,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    calls = [json.loads(line) for line in log.read_text().splitlines()]
+    assert len(calls) == 1, calls
+    command, args, cwd, strict = calls[0]
+    assert command == "uv", calls
+    assert args[:5] == ["run", "pytest", "-n", "auto", "--maxprocesses"], calls
+    assert args[5] == "8", calls
+    assert {Path(cwd, arg).resolve() for arg in args[6:]} == {
+        tests / "test_first.py", tests / "test_second.py",
+    }
+    assert (cwd, strict) == (str(repo), "1")
 
 
 @pytest.fixture

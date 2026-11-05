@@ -62,6 +62,8 @@ class TmuxShortcutTests(unittest.TestCase):
         # Copy the repo built once per class; repair re-points the linked worktrees at the copy.
         for name in ('source', 'lease1', 'lease2', 'lease3'):
             shutil.copytree(self.template / name, self.root / name, symlinks=True)
+            if name != 'source':
+                (self.root / name / '.git').write_text(f'gitdir: {self.repo}/.git/worktrees/{name}\n')
         subprocess.run(['git', '-C', str(self.repo), 'worktree', 'repair',
                         *(str(self.root / f'lease{i}') for i in range(1, 4))], check=True, capture_output=True)
         treehouse = bindir / 'treehouse'
@@ -84,8 +86,8 @@ class TmuxShortcutTests(unittest.TestCase):
         # These PTY writes represent key events, however quickly CI schedules them.
         # Keep tmux's timing-based paste guess from swallowing prefix chords;
         # bracketed-paste bytes are exercised explicitly by the broadcast test.
-        self.tmux('set-option', '-g', 'assume-paste-time', '0')
-        self.pane = self.tmux('display-message', '-p', '#{pane_id}').stdout.strip()
+        self.pane = self.tmux('set-option', '-g', 'assume-paste-time', '0', ';',
+                              'display-message', '-p', '#{pane_id}').stdout.strip()
         self.master, slave = pty.openpty()
         self.output = b''
         fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack('HHHH', 60, 160, 1280, 960))
@@ -230,6 +232,8 @@ class TmuxShortcutTests(unittest.TestCase):
         other = self.tmux('new-window', '-d', '-P', '-F', '#{window_id}', 'sleep 120').stdout.strip()
         self.output = b''
         os.write(self.master, b'\x02B')
+        self.until(lambda: b'tmux broadcast on' in self.output)
+        os.write(self.master, b'\x1b')
         self.until(lambda: b'BROADCAST' in self.output)
         self.assertIn('#[bg=#f38ba8]#[fg=#11111b] BROADCAST #[default]',
                       self.tmux('display-message', '-p', '#{E:status-left}').stdout)
@@ -650,7 +654,7 @@ class TmuxShortcutTests(unittest.TestCase):
         self.tmux('set-option', '-p', '-t', self.pane, '@bootstrap_agent', 'processing')
         self.until(lambda: b'1 processing' in self.output)
 
-    def test_broadcast_feedback_is_bound_for_four_seconds_then_restores_status(self):
+    def test_broadcast_duration_and_short_message_expiry_restore_status(self):
         # The duration is asserted from the binding; waiting it out cost 4 s per run.
         self.assertIn('display-message -d 4000', self.tmux('list-keys', '-T', 'prefix', 'B').stdout)
         os.write(self.master, b'\x02B')
@@ -660,6 +664,16 @@ class TmuxShortcutTests(unittest.TestCase):
         self.output = b''
         self.tmux('refresh-client')
         self.until(lambda: b'tmux broadcast on' in self.output)
+        self.output = b''
+        self.tmux('display-message', '-d', '250', 'SHORT_FEEDBACK')
+        self.until(lambda: b'SHORT_FEEDBACK' in self.output)
+        self.output = b''
+        self.until(lambda: b'BROADCAST' in self.output)
+        self.output = b''
+        self.tmux('refresh-client')
+        self.until(lambda: b'BROADCAST' in self.output)
+        self.assertNotIn(b'SHORT_FEEDBACK', self.output)
+        self.assertNotIn(b'tmux broadcast on', self.output)
 
     def test_scrollback_feedback_preserves_literal_tmux_format_syntax_in_paths(self):
         repo = self.root / 'literal #{session_name}'

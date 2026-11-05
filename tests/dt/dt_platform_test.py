@@ -47,7 +47,6 @@ class GuardPlatformReport(unittest.TestCase):
 
 class ProcessBoundary(unittest.TestCase):
     @pytest.mark.slow
-    @pytest.mark.slow
     def test_timeout_terminates_child_and_descendant(self):
         with tempfile.TemporaryDirectory(prefix="dt tree ", ignore_cleanup_errors=True) as temporary, \
                 socket.create_server(("127.0.0.1", 0)) as server:

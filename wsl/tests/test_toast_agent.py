@@ -6,6 +6,7 @@ import time
 import unittest
 from pathlib import Path
 
+import pytest
 import test_toast_policy as support
 
 ROOT = support.ROOT
@@ -56,6 +57,7 @@ def send_toast(title, message, tag):
         self.assertEqual(result.returncode, 0, result.stderr)
         return time.monotonic() - started
 
+    @pytest.mark.slow
     def test_hook_returns_before_slow_delivery_and_repeated_state_does_not_repeat(self):
         self.focus(self.attach(), False)
         elapsed = self.notify()
@@ -74,6 +76,7 @@ def send_toast(title, message, tag):
         self.assertTrue(self.tmux('show-options', '-pv', '-t', self.pane,
                                  '@bootstrap_toast_delivery').stdout.startswith('sent:waiting:'))
 
+    @pytest.mark.slow
     def test_focused_event_then_focus_loss_does_not_deliver_late(self):
         client = self.attach()
         self.notify()

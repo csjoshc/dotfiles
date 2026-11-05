@@ -3,6 +3,7 @@ import subprocess
 import unittest
 
 import node_support
+import pytest
 import test_shell as support
 
 
@@ -10,6 +11,7 @@ class OmpNotifyTests(unittest.TestCase):
     setUp = support.TmuxTests.setUp
     tmux = support.TmuxTests.tmux
 
+    @pytest.mark.slow
     def test_session_transitions_refresh_identity_state_and_pending_prompt_ownership(self):
         node = node_support.require_node(self)
         script = '''
@@ -225,6 +227,7 @@ console.log('OMP real tmux completion regression passed');
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn('regression passed', result.stdout)
 
+    @pytest.mark.slow
     def test_approval_waiting_tracks_every_pending_prompt_without_changing_decisions(self):
         node = node_support.require_node(self)
         script = '''
