@@ -97,7 +97,7 @@ def healthy_base(sandbox_base, build_once):
         box.commit(SYNC_STUB)
         result = box.result(new_home(box, "h"), "--no-sync", env={"PATH": shell_path(box)})
         assert result.returncode == 0, result.stdout
-    return build_once("fix-links-healthy", build)
+    return type(sandbox_base)(build_once("fix-links-healthy", build))
 
 
 @pytest.fixture
