@@ -1,14 +1,17 @@
 """The Mac tmux frontend: which config loads, that its key map and tmux.conf agree, the tab bar
 rules (tmux.conf formats and bar.py), and attach/prune/close against a private tmux server."""
+import fcntl
 import importlib.util
-import inspect
 import os
+import pty
 import re
 import shlex
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
+import termios
 import time
 import unittest
 from pathlib import Path
@@ -17,6 +20,8 @@ WEZ = Path(__file__).resolve().parents[1]
 TMUX_DIR = WEZ / "tmux"
 WEZTERM = os.environ.get("WEZTERM_TEST_BIN") or shutil.which("wezterm") or "/Applications/WezTerm.app/Contents/MacOS/wezterm"
 TMUX = shutil.which("tmux")
+# What tmux draws for the tab list: each tab's format, the current one's for the current tab.
+TABS = "#{W:#{E:window-status-format},#{E:window-status-current-format}}"
 
 spec = importlib.util.spec_from_file_location("bar", TMUX_DIR / "bar.py")
 assert spec and spec.loader
@@ -24,6 +29,7 @@ bar = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(bar)
 sys.path.insert(0, str(WEZ.parent / "wsl"))
 import procinfo  # noqa: E402
+import project_label  # noqa: E402
 
 
 def show_keys(config_dir, frontend):
@@ -155,16 +161,65 @@ class KeyMapTests(unittest.TestCase):
 
 
 @unittest.skipUnless(TMUX, "tmux is required")
+class AppearanceTests(unittest.TestCase):
+    """Light mode: tmux.conf picks theme-light.conf from the appearance file at server start, and
+    re-sourcing a theme (what tmux_frontend.lua does on Cmd+Shift+T) switches a live server."""
+
+    THEMED = ("@th_bar", "@th_active", "@th_tint_waiting", "status-style", "window-style", "message-style",
+              "popup-style")
+
+    def start(self, mode):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        if mode:
+            (Path(tmp.name) / "dotfiles").mkdir()
+            (Path(tmp.name) / "dotfiles" / "appearance").write_text(mode + "\n")
+        self.server = f"wezterm-look-{os.getpid()}"
+        self.env = {k: v for k, v in os.environ.items() if k != "TMUX"} | {"XDG_STATE_HOME": tmp.name}
+        self.addCleanup(lambda: self.tmux("kill-server"))
+        self.tmux("-f", str(TMUX_DIR / "tmux.conf"), "new-session", "-d", "-s", "s", "cat")
+
+    def tmux(self, *args):
+        return subprocess.run([TMUX, "-L", self.server, *args], env=self.env, capture_output=True,
+                              text=True, timeout=10).stdout
+
+    def options(self):
+        return {name: self.tmux("show-options", "-gv", name).strip() for name in self.THEMED}
+
+    def test_both_themes_set_the_same_options(self):
+        def names(mode):
+            text = (TMUX_DIR / f"theme-{mode}.conf").read_text()
+            return re.findall(r"^set(?:w)? -g (\S+)", text, re.M)
+        self.assertEqual(sorted(names("dark")), sorted(names("light")))
+
+    def test_a_light_file_starts_the_server_in_latte(self):
+        self.start("light")
+        self.assertEqual(self.tmux("show-options", "-gv", "@th_bar").strip(), "#e6e9ef")
+        pill = self.tmux("display-message", "-p", "-t", "s", TABS)
+        self.assertIn("fg=#eff1f5,bg=#1e66f5]", pill)
+
+    def test_no_file_starts_dark_and_a_round_trip_restores_it(self):
+        self.start(None)
+        dark = self.options()
+        self.assertEqual(dark["@th_bar"], "#181825")
+        self.tmux("source-file", str(TMUX_DIR / "theme-light.conf"))
+        self.assertEqual(self.tmux("show-options", "-gv", "status-style").strip(), "bg=#e6e9ef,fg=#4c4f69")
+        self.tmux("source-file", str(TMUX_DIR / "theme-dark.conf"))
+        self.assertEqual(self.options(), dark)
+
+
+@unittest.skipUnless(TMUX, "tmux is required")
 class TabFormatTests(unittest.TestCase):
     """The tab pills: the @bar_ formats in tmux.conf, which follow agent_status.lua format-tab-title,
     rendered on a private server."""
 
     def setUp(self):
         self.server = f"wezterm-tabs-{os.getpid()}"
-        self.env = {k: v for k, v in os.environ.items() if k != "TMUX"}
-        self.addCleanup(lambda: self.tmux("kill-server"))
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
+        # No appearance file there, so the pills are the dark ones whatever mode you are in.
+        self.env = {k: v for k, v in os.environ.items() if k != "TMUX"} | {"XDG_STATE_HOME": tmp.name}
+        self.addCleanup(lambda: self.tmux("kill-server"))
         # A one-letter folder, so a full label fits in a pill.
         self.root = Path(os.path.realpath(tmp.name)) / "p"
         self.root.mkdir()
@@ -178,7 +233,7 @@ class TabFormatTests(unittest.TestCase):
     def test_no_tab_format_runs_a_job(self):
         # A #() job on the tab path put 100-300 ms on every tab open, close and switch.
         options = self.tmux("show-options", "-g").splitlines()
-        self.assertEqual([o for o in options if o.startswith(("status-left", "@bar_")) and "#(" in o], [])
+        self.assertEqual([o for o in options if o.startswith(("status-left", "window-status", "@bar_")) and "#(" in o], [])
 
     def program(self, name, title):
         """The first tab runs a program called `name` (tmux names a pane by its executable)."""
@@ -198,7 +253,7 @@ class TabFormatTests(unittest.TestCase):
         self.fail(f"{name} did not start")
 
     def pills(self):
-        return self.tmux("display-message", "-p", "-t", "s", "#{E:status-left}").rstrip("\n").split("#[default]")[:-1]
+        return self.tmux("display-message", "-p", "-t", "s", TABS).rstrip("\n").split("#[default]")[:-1]
 
     @staticmethod
     def text(pill):
@@ -228,8 +283,8 @@ class TabFormatTests(unittest.TestCase):
         self.tmux("new-window", "-d", "-t", "s:", "-n", "b", "cat")
         first, second = self.pills()
         self.assertEqual((self.text(first), self.text(second)), ("\ue0b6 1: a \ue0b4", "\ue0b6 2: b \ue0b4"))
-        self.assertIn("bg=#89b4fa,fg=#11111b] #[underscore]1", first)
-        self.assertIn("bg=#45475a,fg=#a6adc8] 2", second)
+        self.assertIn("fg=#11111b,bg=#89b4fa] #[underscore]1", first)
+        self.assertIn("fg=#a6adc8,bg=#45475a] 2", second)
 
     def test_broadcast_and_pane_count_mark_the_tab(self):
         self.split("")
@@ -276,7 +331,7 @@ class TabFormatTests(unittest.TestCase):
 
 
 class LabelTests(unittest.TestCase):
-    """bar.py right keeps each tab's repo@branch label where the tab formats read it, writing only changes."""
+    """bar.py labels keeps each tab's repo@branch label where the tab formats read it, writing only changes."""
 
     LABELS = {"/a": "a@main", "/b": "b@main"}
 
@@ -317,45 +372,155 @@ class LabelTests(unittest.TestCase):
     def test_a_row_split_by_a_newline_in_its_path_is_skipped(self):
         self.assertEqual(self.updates(bar.SEP.join(["0", "%2", "/x"]), "y" + bar.SEP * 4), [])
 
-    def test_right_side_badges_then_clock(self):
-        self.assertIn("2 waiting", bar.render_right(["waiting", "waiting", ""], False, "12:00"))
-        self.assertNotIn("12:00", bar.render_right(["done"], False, "12:00"))
-        self.assertIn("12:00", bar.render_right(["", "processing"], False, "12:00"))
-        self.assertIn("BROADCAST", bar.render_right([], True, "12:00"))
+    def test_a_path_that_ran_out_of_time_keeps_its_label_and_the_current_tab_goes_first(self):
+        asked = []
+
+        def label_of(path):
+            asked.append(path)
+            return None if path == "/b" else self.LABELS[path]
+        updates = bar.label_updates("\n".join([self.row("0", "%2", "/b", ("/b", "b@old")),
+                                               self.row("1", "%1", "/a")]), label_of)
+        self.assertEqual(asked, ["/a", "/b"])
+        self.assertEqual(updates, [["set-option", "-t", "%1", "@bar_session_label", "a@main"],
+                                   ["set-option", "-t", "%1", "@bar_session_path", "/a"]])
+
+
+class RepoLabelTests(unittest.TestCase):
+    """project_label reads .git itself; git runs only for a layout it cannot read."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(os.path.realpath(tmp.name))
+        self.repo = self.root / "proj"
+        subprocess.run(["git", "init", "-qb", "topic", str(self.repo)], check=True)
+        (self.repo / "sub").mkdir()
+
+    def label(self, path):
+        return project_label.repo_label(path, time.monotonic() + 5)
+
+    def git(self, *args):
+        subprocess.run(["git", "-C", str(self.repo), "-c", "user.name=t", "-c", "user.email=t@example.invalid",
+                        "-c", "commit.gpgsign=false", *args], check=True, capture_output=True)
+
+    def test_branch_from_a_subdirectory_and_the_folder_outside_a_repo(self):
+        self.assertEqual(self.label(self.repo / "sub"), "proj@topic")
+        self.assertEqual(self.label(self.root), self.root.name)
+
+    def test_detached_head_and_a_linked_worktree_match_git(self):
+        self.git("commit", "-q", "--allow-empty", "-m", "x")
+        self.git("worktree", "add", "-qb", "side", str(self.root / "wt"))
+        self.assertEqual(self.label(self.root / "wt"), "wt@side")
+        self.git("checkout", "-q", "--detach")
+        short = subprocess.run(["git", "-C", str(self.repo), "rev-parse", "--short=7", "HEAD"],
+                               capture_output=True, text=True, check=True).stdout.strip()
+        self.assertEqual(self.label(self.repo), f"proj@{short}")
+
+    def test_an_unreadable_head_falls_back_to_git_and_a_spent_budget_raises(self):
+        (self.repo / ".git" / "HEAD").write_text("ref: refs/heads/.invalid\n")
+        self.assertIsNone(project_label.head_label(self.repo))
+        with self.assertRaises(subprocess.TimeoutExpired):
+            project_label.repo_label(self.repo, time.monotonic() - 1)
 
 
 @unittest.skipUnless(TMUX, "tmux is required")
-class StampTests(unittest.TestCase):
-    """status-interval is long, so the bar.py right job's stamp must change whenever its output can."""
+class BarFormatTests(unittest.TestCase):
+    """The right side and the pane label, expanded on a private server; the golden file holds the
+    exact styles, so a change to a segment's shape shows up as a diff (UPDATE_GOLDEN=1 rewrites it)."""
+
+    GOLDEN = WEZ / "tests" / "golden" / "bar.txt"
 
     def setUp(self):
-        self.server = f"wezterm-stamp-{os.getpid()}"
-        self.env = {k: v for k, v in os.environ.items() if k != "TMUX"}
+        self.server = f"wezterm-bar-{os.getpid()}"
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.env = {k: v for k, v in os.environ.items() if k != "TMUX"} | {"XDG_STATE_HOME": tmp.name}
         self.addCleanup(lambda: self.tmux("kill-server"))
-        conf = (TMUX_DIR / "tmux.conf").read_text()
-        found = set(re.findall(r"bar\.py\" right \S+ \S+ (.*)\)'$", conf, re.M))
-        self.assertEqual(len(found), 1)
-        self.stamp_format = found.pop()
         self.pane = self.tmux("-f", str(TMUX_DIR / "tmux.conf"), "new-session", "-d", "-P", "-F", "#{pane_id}",
-                              "-s", "s", "-c", "/tmp", "sleep 300").strip()
+                              "-s", "s", "-c", tmp.name, "cat").strip()
+        self.tmux("rename-window", "-t", self.pane, "one")
+        self.other = self.tmux("split-window", "-d", "-P", "-F", "#{pane_id}", "-t", self.pane, "cat").strip()
+        self.tmux("new-window", "-d", "-t", "s:", "-n", "two", "cat")
 
     def tmux(self, *args):
         return subprocess.run([TMUX, "-L", self.server, *args], env=self.env, capture_output=True,
                               text=True, timeout=10).stdout
 
-    def stamp(self):
-        return self.tmux("display-message", "-p", "-t", self.pane, self.stamp_format)
+    def show(self, fmt, target=None):
+        return self.tmux("display-message", "-p", "-t", target or self.pane, fmt).rstrip("\n")
 
-    def test_the_stamp_names_every_fact_the_badges_read(self):
-        def names(text):
-            return set(re.findall(r"[{:](@?[a-z][\w-]*)\}", text))
-        self.assertLessEqual(names(inspect.getsource(bar.right)), names(self.stamp_format))
-        self.assertIn("%H%M", self.stamp_format, "the clock reruns once a minute")
+    def border(self, pane):
+        return self.show("#{E:pane-border-format}", pane)
 
-    def test_a_status_on_the_active_pane_changes_the_stamp(self):
-        before = self.stamp()
+    def test_the_active_pane_label_is_a_segment_and_the_others_stay_plain(self):
+        self.assertEqual(TabFormatTests.text(self.border(self.pane)), "\ue0b6 1 cat \ue0b4")
+        self.assertEqual(TabFormatTests.text(self.border(self.other)), " 2 cat ")
+
+    def test_badges_count_the_session_and_the_clock_shows_only_when_calm(self):
+        self.assertRegex(self.show("#{E:status-right}"), r"\d\d:\d\d $")
         self.tmux("set-option", "-p", "-t", self.pane, "@bootstrap_agent", "waiting")
-        self.assertNotEqual(self.stamp(), before)
+        self.tmux("set-option", "-p", "-t", self.other, "@bootstrap_agent", "waiting")
+        right = TabFormatTests.text(self.show("#{E:status-right}"))
+        self.assertEqual(right, "\ue0b6 2 waiting \ue0b4 ")
+
+    def test_golden_expansions(self):
+        self.tmux("set-option", "-p", "-t", self.pane, "@bootstrap_agent", "waiting")
+        self.tmux("set-option", "-p", "-t", self.other, "@bootstrap_agent", "done")
+        self.tmux("new-window", "-d", "-t", "s:", "-n", "three", "cat")
+        self.tmux("set-option", "-p", "-t", "s:3", "@bootstrap_agent", "error")
+        self.tmux("set-window-option", "-t", self.pane, "synchronize-panes", "on")
+        lines = []
+        for style in ("rounded", "slanted", "square"):
+            self.tmux("set-option", "-g", "@bar_style", style)
+            lines += [f"[{style}] tabs", *self.show(TABS).split("#[default]")[:-1],
+                      f"[{style}] right", self.show("#{E:status-right}"),
+                      f"[{style}] border active", self.border(self.pane),
+                      f"[{style}] border inactive", self.border(self.other)]
+        got = "\n".join(lines) + "\n"
+        if os.environ.get("UPDATE_GOLDEN"):
+            self.GOLDEN.write_text(got, encoding="utf-8")
+        self.assertEqual(got, self.GOLDEN.read_text(encoding="utf-8"))
+
+
+@unittest.skipUnless(TMUX, "tmux is required")
+class OverflowTests(unittest.TestCase):
+    """More tabs than fit: tmux scrolls the window list to the current tab and marks the rest."""
+
+    def test_the_current_tab_stays_in_view(self):
+        server = f"wezterm-overflow-{os.getpid()}"
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        env = {k: v for k, v in os.environ.items() if k != "TMUX"} | {"XDG_STATE_HOME": tmp.name,
+                                                                     "TERM": "xterm-256color"}
+
+        def tmux(*args):
+            return subprocess.run([TMUX, "-L", server, *args], env=env, capture_output=True, text=True,
+                                  timeout=10).stdout
+        self.addCleanup(lambda: tmux("kill-server"))
+        tmux("-f", str(TMUX_DIR / "tmux.conf"), "new-session", "-d", "-s", "s", "-c", tmp.name, "cat")
+        for _ in range(12):
+            tmux("new-window", "-d", "-t", "s:", "-c", tmp.name, "cat")
+        for index in range(1, 14):
+            tmux("rename-window", "-t", f"s:{index}", f"tab{index:02d}")
+        tmux("select-window", "-t", "s:11")
+        master, slave = pty.openpty()
+        self.addCleanup(os.close, master)
+        fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 20, 100, 0, 0))
+        client = subprocess.Popen([TMUX, "-L", server, "attach", "-t", "s"], env=env, stdin=slave,
+                                  stdout=slave, stderr=slave, start_new_session=True)
+        os.close(slave)
+        self.addCleanup(client.wait, 10)
+        self.addCleanup(client.kill)
+        os.set_blocking(master, False)
+        out, deadline = b"", time.monotonic() + 5
+        while time.monotonic() < deadline and not (b"tab11" in out and b"<" in out):
+            try:
+                out += os.read(master, 65536)
+            except BlockingIOError:
+                time.sleep(0.05)
+        self.assertIn(b"tab11", out, "the current tab scrolled out of view")
+        self.assertNotIn(b"tab01", out)
+        self.assertIn(b"<", out, "no marker for the tabs hidden on the left")
 
 
 @unittest.skipUnless(TMUX and shutil.which("script"), "tmux and script(1) are required")
@@ -399,14 +564,17 @@ class SessionTests(unittest.TestCase):
         self.fail(what)
 
     def test_cold_start_close_and_reopen_keep_one_session(self):
-        first = self.window(3)
-        self.wait(lambda: self.sessions() and self.sessions()[0][1] == "1", "no session on cold start")
+        first = self.window(30)
+        # One sessions() per poll: a second call can find the list emptied and raise IndexError.
+        self.wait(lambda: (s := self.sessions()) and s[0][1] == "1", "no session on cold start")
         self.assertEqual(self.tmux("show-options", "-gv", "status-position").strip(), "top")
         session = self.sessions()[0][0]
+        # Close it now: waiting out the alarm, which only bounds a hung window, cost 3 s a run.
+        first.terminate()
         first.wait(10)
-        self.wait(lambda: self.sessions() and self.sessions()[0][1] == "0", "closing did not detach")
+        self.wait(lambda: (s := self.sessions()) and s[0][1] == "0", "closing did not detach")
         self.window(3)
-        self.wait(lambda: self.sessions() and self.sessions()[0][1] == "1", "reopen did not attach")
+        self.wait(lambda: (s := self.sessions()) and s[0][1] == "1", "reopen did not attach")
         self.assertEqual([s[0] for s in self.sessions()], [session])
 
     def test_move_to_window_works_from_a_session_the_workspace_picker_made(self):
@@ -452,8 +620,8 @@ class SessionTests(unittest.TestCase):
             self.window(10)
             self.wait(lambda: any(s[1] == "1" for s in self.sessions()), "no attach")
             self.wait(lambda: self.tmux("display-message", "-p", "-t", "t", "#{@bar_session_label}").strip()
-                      == "proj@topic", "bar.py right did not label the tab")
-            self.assertIn(": x$(touch", self.tmux("display-message", "-p", "-t", "t", "#{E:status-left}"))
+                      == "proj@topic", "bar.py labels did not label the tab")
+            self.assertIn(": x$(touch", self.tmux("display-message", "-p", "-t", "t", TABS))
             self.assertFalse(marker.exists(), "a pane title ran as a command")
 
     def test_cmd_9_selects_the_last_tab(self):
@@ -496,7 +664,7 @@ class SessionTests(unittest.TestCase):
         self.wait(lambda: any(s[1] == "1" for s in self.sessions()), "no attach")
         client = self.tmux("list-clients", "-F", "#{client_name}").split()[0]
         # The middle of the third pill on row 1, in the columns tmux draws: SGR press then release.
-        first = self.tmux("display-message", "-p", "-t", "m", "#{E:status-left}").split("#[default]")[0]
+        first = self.tmux("display-message", "-p", "-t", "m", TABS).split("#[default]")[0]
         pill = len(re.sub(r"#\[[^\]]*\]", "", first))
         column = 2 * pill + pill // 2
         click = f"\x1b[<0;{column};1M\x1b[<0;{column};1m".encode()

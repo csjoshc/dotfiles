@@ -19,30 +19,44 @@ STATUS = PALETTE["agent_status"]
 HEX_ROLES: dict[str, set[str]] = {}
 for _name, _hex in PALETTE["catppuccin_mocha"].items():
     HEX_ROLES.setdefault(_hex, set()).add(_name)
-for _group in ("tab", "tint"):
+for _name, _hex in PALETTE["catppuccin_latte"].items():
+    if not _name.startswith("_"):
+        HEX_ROLES.setdefault(_hex, set()).add(f"latte.{_name}")
+for _name, _hex in PALETTE["latte_ink"].items():
+    if not _name.startswith("_"):
+        HEX_ROLES.setdefault(_hex, set()).add(f"ink.{_name}")
+for _group in ("tab", "tint", "tint_light"):
     for _name, _hex in STATUS[_group].items():
         HEX_ROLES.setdefault(_hex, set()).add(f"{_group}.{_name}")
 ANSI = {"base", "blue", "green", "pink", "red", "rosewater", "subtext0", "subtext1", "surface1", "surface2",
         "teal", "text", "yellow"}
 TAB = {"tab.waiting", "tab.error", "tab.done"}
 TINT = {"tint.waiting", "tint.error", "tint.done"}
+TINT_LIGHT = {"tint_light.waiting", "tint_light.error", "tint_light.done"}
+LATTE_ANSI = {f"latte.{n}" for n in ("base", "blue", "mauve", "red", "subtext0", "subtext1", "surface1",
+                                      "surface2", "text")} | {f"ink.{n}" for n in ("green", "teal", "yellow")}
 ROLES = {
-    "iterm2/lib/iterm_profile.py": ANSI | {"sky"},
-    "iterm2/lib/agent.py": TAB | TINT,
-    "wezterm/lib/look.lua": {"blue", "crust", "mantle", "overlay0", "subtext0", "surface1", "surface2", "text"},
+    "iterm2/lib/iterm_profile.py": ANSI | {"sky"} | LATTE_ANSI | {"ink.sky", "latte.overlay2"},
+    "iterm2/lib/agent.py": TAB | TINT | TINT_LIGHT,
+    "wezterm/lib/look.lua": {"blue", "crust", "mantle", "overlay0", "subtext0", "surface1", "surface2", "text", "yellow"}
+    | {f"latte.{n}" for n in ("base", "blue", "mantle", "mauve", "overlay0", "overlay2", "subtext0", "surface1", "surface2", "text")}
+    | {f"ink.{n}" for n in ("green", "teal", "yellow")},
     "wezterm/lib/agent_status.lua": TAB | {"crust", "overlay0"},
     "wezterm/lib/broadcast.lua": {"crust", "red"},
-    "wezterm/lib/shortcuts.lua": {"overlay0", "text", "yellow"},
-    "wezterm/notify.sh": TAB | TINT,
+    "wezterm/notify.sh": TAB | TINT | TINT_LIGHT,
     "wezterm/wsl_bridge.py": TINT,
     "warp/lib/warp_config.py": ANSI - {"base"} | {"mantle"},
     "windows/terminal.json": ANSI | {"mantle", "overlay0", "overlay1"},
     "wsl/tmux.conf": TAB | {"base", "blue", "crust", "mantle", "overlay1", "surface1", "surface2", "text"},
-    "wsl/agent-summary.py": TAB | {"tab.processing"},
     "wsl/notify.sh": TINT,
-    "wezterm/tmux/tmux.conf": TAB | {"blue", "crust", "mantle", "overlay0", "subtext0", "surface1", "surface2", "text"},
-    "wezterm/tmux/bar.py": TAB | {"crust", "overlay0"},
-    "zsh/starship.toml": {"blue", "mauve", "overlay0", "red", "yellow"},
+    "wezterm/tmux/tmux.conf": TAB | {"crust"},
+    "wezterm/tmux/theme-dark.conf": TINT | {"base", "blue", "crust", "mantle", "overlay0", "subtext0", "surface1",
+                                            "surface2", "text"},
+    "wezterm/tmux/theme-light.conf": TINT_LIGHT | {f"latte.{n}" for n in ("base", "blue", "crust", "mantle", "overlay0",
+                                                                          "subtext0", "surface1", "surface2",
+                                                                          "text")},
+    "zsh/starship.toml": {"blue", "mauve", "overlay0", "red", "yellow"}
+    | {f"latte.{n}" for n in ("blue", "mauve", "red", "subtext0")} | {"ink.yellow"},
 }
 # Not terminal colours: the palette itself, tools that keep their own theme on purpose (AGENTS.md),
 # diagram render themes, and test fixtures, which may use any colour.
@@ -125,17 +139,23 @@ class PaletteTests(unittest.TestCase):
         agent = read("iterm2/lib/agent.py")
         self.assertEqual(kind_colours(agent, "KIND_BG ="), {k: tab[k] for k in kinds})
         self.assertEqual(kind_colours(agent, "KIND_TINT ="), {k: tint[k] for k in kinds})
-        notify = read("wezterm/notify.sh")
-        self.assertEqual(dict(re.findall(r"(\w+)\) printf '(#[0-9a-f]{6})' ;;", notify)), dict(tint))
+        self.assertEqual(kind_colours(agent, "KIND_TINT_LIGHT ="), STATUS["tint_light"])
+        # notify.sh lists the light tints first, then the dark ones.
+        pairs = re.findall(r"(\w+)\) printf '(#[0-9a-f]{6})' ;;", read("wezterm/notify.sh"))
+        self.assertEqual(pairs, list(STATUS["tint_light"].items()) + list(tint.items()))
+        for mode, want in (("dark", tint), ("light", STATUS["tint_light"])):
+            theme = dict(re.findall(r"@th_tint_(\w+) '(#[0-9a-f]{6})'", read(f"wezterm/tmux/theme-{mode}.conf")))
+            self.assertEqual(theme, dict(want), mode)
         bridge = read("wezterm/wsl_bridge.py")
         self.assertEqual(kind_colours(bridge, "colors ="), dict(tint))
-        summary = kind_colours(read("wsl/agent-summary.py"), "COLORS =")
+        summary = {k: c for c, k in re.findall(r"#\[fg=(#[0-9a-f]{6})\]#\{E:@agents_(\w+)\}", read("wsl/tmux.conf"))}
         self.assertEqual(summary, {k: tab[k] for k in ("waiting", "done", "processing", "error")})
         tmux = dict(re.findall(r"@bootstrap_agent\},(\w+)\},#\[fg=(#[0-9a-f]{6})\]", read("wsl/tmux.conf")))
         self.assertEqual({k: tmux.get(k) for k in kinds}, {k: tab[k] for k in kinds})
         pill = dict(re.findall(r"#\{==:#\{E:@bar_kind\},(\w+)\},(#[0-9a-f]{6})", read("wezterm/tmux/tmux.conf")))
         self.assertEqual(pill, {k: tab[k] for k in kinds})
-        self.assertEqual(kind_colours(read("wezterm/tmux/bar.py"), "KIND_BG ="), {k: tab[k] for k in kinds})
+        badge = dict(re.findall(r"@bar_seg_(\w+) '#\[fg=(#[0-9a-f]{6})", read("wezterm/tmux/tmux.conf")))
+        self.assertEqual({k: badge[k] for k in kinds}, {k: tab[k] for k in kinds})
 
 if __name__ == "__main__":
     unittest.main()

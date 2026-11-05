@@ -1,25 +1,27 @@
 add_newline = false
 # The hostname leads so remote sessions are unmistakable; everything else is two lines: context, prompt.
 format = "$hostname$directory$git_branch$git_status$cmd_duration$line_break$character"
+# Mocha by default; zshrc's precmd swaps this line for "latte" in light mode (Cmd+Shift+T).
+palette = "mocha"
 
 [hostname]
 ssh_only = true
 format = "[$ssh_symbol$hostname]($style) "
-style = "bold #6c7086"
+style = "bold quiet"
 
 [directory]
-style = "#89b4fa"
+style = "path"
 format = "[$path]($style)[$read_only]($read_only_style) "
-read_only_style = "#f38ba8"
+read_only_style = "alert"
 truncation_length = 4
 
 [git_branch]
-style = "#cba6f7"
+style = "branch"
 format = "[$symbol$branch(:$remote_branch)]($style) "
 
 # Counts keep dirty trees legible: ?12 untracked, !3 modified, +2 staged, plus ⇡⇣ ahead/behind.
 [git_status]
-style = "#f9e2af"
+style = "status"
 format = "([$all_status$ahead_behind]($style) )"
 ahead = "⇡${count}"
 behind = "⇣${count}"
@@ -36,8 +38,23 @@ conflicted = "= ${count}"
 [cmd_duration]
 min_time = 2000
 format = "[$duration]($style) "
-style = "#6c7086"
+style = "quiet"
 
 [character]
-success_symbol = "[❯](#cba6f7)"
-error_symbol = "[❯](#f38ba8)"
+success_symbol = "[❯](branch)"
+error_symbol = "[❯](alert)"
+
+[palettes.mocha]
+quiet = "#6c7086"
+path = "#89b4fa"
+branch = "#cba6f7"
+status = "#f9e2af"
+alert = "#f38ba8"
+
+# Latte, with subtext0 and latte_ink yellow where Latte's own overlay0 and yellow wash out on paper.
+[palettes.latte]
+quiet = "#6c6f85"
+path = "#1e66f5"
+branch = "#8839ef"
+status = "#996114"
+alert = "#d20f39"

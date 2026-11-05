@@ -15,6 +15,7 @@ if [[ $1 == list-clients ]]; then
   printf '%s\\n' "$clients" | sed '/^$/d'
 fi
 [[ $1 == show-options && $* == *window-style* ]] && echo 'fg=#7f849c'
+[[ $1 == show-options && $* == *@th_tint_waiting* ]] && echo "${FAKE_THEME_TINT:-}"
 exit 0
 """
 
@@ -57,6 +58,13 @@ class TmuxRouteTests(unittest.TestCase):
         calls = self.calls.read_text().splitlines()
         self.assertIn("tmux set-option -p -t %3 window-style fg=#7f849c,bg=#4a3524", calls)
         self.assertIn("tmux set-option -p -t %3 window-active-style bg=#4a3524", calls)
+
+    def test_the_light_theme_supplies_its_own_tint(self):
+        self.env["FAKE_THEME_TINT"] = "#f8e0c8"  # what theme-light.conf sets @th_tint_waiting to
+        self.assertEqual(self.notify("waiting").returncode, 0)
+        calls = self.calls.read_text().splitlines()
+        self.assertIn("tmux set-option -p -t %3 window-style fg=#7f849c,bg=#f8e0c8", calls)
+        self.assertIn("tmux set-option -p -t %3 window-active-style bg=#f8e0c8", calls)
 
     def test_a_banner_reaches_the_client_only_when_no_window_is_in_front(self):
         banner = self.root / "client-tty"

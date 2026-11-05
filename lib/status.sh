@@ -1,6 +1,6 @@
 # shellcheck shell=bash
 # Shared predicates (MACOS_DEFAULTS, login_home) plus the read-only drift
-# checks for bootstrap.sh --status. Each *_status prints only problem lines and returns 1 on drift.
+# checks dispatched by lib/check.sh for dt. Each *_status prints only problem lines and returns 1 on drift.
 # Needs REPO, BASE_LINKS and abs_src (lib/links.sh) and link_target_matches.
 
 # Reports each base link that is not a live link to its source: one problem line per link, nothing
@@ -41,24 +41,6 @@ agents_md_length_status() {
   (( lines <= 100 )) && return 0
   echo "LONG     $REPO/agents/AGENTS.md has $lines lines (cap 100); prune it with the memory skill"
   return 1
-}
-
-# The base drift report: links, WezTerm shadows and uncommitted edits (live here through the links,
-# absent on other machines), then the memory file length. Only links and shadows fail it; DIRTY
-# and LONG are advice. Returns 1 if any link or shadow problem was found.
-base_status() {
-  local links shadows bad=0 problems=0 total=$(( ${#BASE_LINKS[@]} / 2 )) dirty
-  links=$(base_links_status) || bad=1
-  [[ -z $links ]] || { echo "$links"; problems=$(wc -l <<<"$links" | tr -d ' '); }
-  echo "base links ok=$((total - problems)) problems=$problems"
-  shadows=$(wezterm_shadow_status) || bad=1
-  [[ -z $shadows ]] || echo "$shadows"
-  dirty=$(git -C "$REPO" status --porcelain 2>/dev/null | wc -l | tr -d ' ')
-  if (( dirty )); then
-    echo "DIRTY    $dirty uncommitted path(s) in $REPO; live here, missing on other machines until committed"
-  fi
-  agents_md_length_status || true
-  (( bad == 0 ))
 }
 
 # Reports Brewfile commands that resolve somewhere other than Homebrew's bin: a copy from another
@@ -120,31 +102,4 @@ macos_defaults_status() {
   return "$bad"
 }
 
-# One summary line per component check, with the check's own problem lines under it.
-# A component that is not installed is skipped, not failed.
 APPS_DIR=${BOOTSTRAP_APPS_DIR:-/Applications}
-status_component() { # status_component <name> <command...>
-  local name=$1 out rc=0 shown
-  shift
-  out=$("$@" 2>&1) || rc=$?
-  if (( rc == 0 )); then echo "ok       $name"; return 0; fi
-  shown="$*"
-  echo "DRIFT    $name (check: ${shown//$REPO\//})"
-  # Only problem lines: each checker marks them with a leading word, sync.py with a cross mark.
-  grep -E '^(FAIL|WARN|ERROR|DRIFT|MISSING|BROKEN|WRONG|conflict)[[:space:]]|❌' <<<"$out" | head -15 | sed 's/^/         /'
-  return 1
-}
-components_status() {
-  local rc=0
-  if [[ -d $APPS_DIR/iTerm.app ]]; then status_component iterm2 "$REPO/iterm2/install.sh" --check || rc=1
-  else echo "skip     iterm2 (not installed)"; fi
-  if [[ -d $APPS_DIR/Warp.app ]]; then status_component warp "$REPO/warp/install.sh" --check || rc=1
-  else echo "skip     warp (not installed)"; fi
-  status_component omp omp_status || rc=1
-  status_component cc-safety-net guard_status || rc=1
-  if login_home; then status_component "macos defaults" macos_defaults_status || rc=1
-  else echo "skip     macos defaults (not the login home)"; fi
-  status_component skills python3 "$REPO/skills/sync/sync.py" --audit --quiet || rc=1
-  status_component "agent harnesses" python3 "$REPO/harness/apply.py" --check --profile mac || rc=1
-  return "$rc"
-}

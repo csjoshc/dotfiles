@@ -14,7 +14,7 @@ Remove dry-run to apply setup. The host requires PowerShell 7.3+, App Installer/
 
 The host executes Linux setup before installing desktop applications. Compatible existing tools are preserved; incompatible versions fail before provisioning. Required versions/providers live in [the Linux manifest](../wsl/packages.tsv), [apt list](../wsl/packages.apt) and [host manifest](../windows/packages.json).
 
-The host dry-run does not execute Linux setup. Run the Linux preview for its detailed plan. Live setup runs from the primary checkout. Linked worktrees support read-only previews and tests. `-Status` / `--status` return nonzero for missing tools/configuration. `-NoPackages` / `--no-packages` configure already installed tools and initialize the existing Linux Node provider before installing the command guard. `-NoSync` / `--no-sync` skip external agent sync. `-SkipApps` skips the desktop layer on an ordinary host run.
+The host dry-run does not execute Linux setup. Run the Linux preview for its detailed plan. Live setup runs from the primary checkout. Linked worktrees support read-only previews and tests. `-NoPackages` / `--no-packages` configure already installed tools and initialize the existing Linux Node provider before installing the command guard. `-NoSync` / `--no-sync` skip external agent sync. `-SkipApps` skips the desktop layer on an ordinary host run.
 
 After a pull, use `python -B tools/dt.py` to review host and WezTerm drift and `dt` in WSL to review the Linux layers.
 See [operations](operations.md#after-a-pull-dt) for applying and acknowledging changes.
@@ -109,7 +109,7 @@ A WSL agent links that folder from the Windows mount, `ln -s /mnt/c/Users/<user>
 The shared `notes-store-check` helper validates the link before agents use the store: it rejects missing, real, dangling and non-directory links, and WSL targets outside `/mnt/`.
 `tests/bootstrap/notes_store_test.py` covers those failures, valid links and quiet/explicit-checkout use; its `/mnt/c` acceptance case runs on WSL and skips on hosts without that mount.
 The Linux CI job runs this shared behavior suite separately from `wsl/tests`.
-These checks do not verify native Windows onboarding or real Obsidian indexing, change watching and synchronization for the notes store; `bootstrap.sh --status` does not check its link.
+These checks do not verify native Windows onboarding or real Obsidian indexing, change watching and synchronization for the notes store; `dt` does not check its link.
 
 ## Windows-only differences
 
@@ -138,7 +138,10 @@ See also: [Mac operations](operations.md), [pack template](../work_template/READ
 
 ## Remaining rollout work
 
-The implementation has local contract coverage. A full workstation run still needs successful package/build acceptance and a normal Start menu/taskbar launch check. Run `pwsh -File ./bootstrap.ps1` with Obsidian closed, then `pwsh -File ./bootstrap.ps1 -Status` and `bash wsl/tests/run.sh --acceptance` inside WSL. No manual profile selection or vault copying is part of the intended setup.
+The implementation has local contract coverage.
+A full workstation run still needs successful package/build acceptance and a normal Start menu/taskbar launch check.
+Run `pwsh -File ./bootstrap.ps1` with Obsidian closed, then `pwsh -File tools/dt.ps1` and `bash wsl/tests/run.sh --acceptance` inside WSL.
+No manual profile selection or vault copying is part of the intended setup.
 
 `agent-browser` 0.41.0 is verified on Windows and Ubuntu-24.04: the manifest installer verifies the Linux release digest, Chrome for Testing launches after the declared NSS/audio packages are installed, and the local-page live test checks refs and off-list navigation rejection. Run `python3 -B -m unittest discover -s wsl/tests -p agent_browser_live.py` in WSL, or the same command with native Python on Windows. `--headed` also works through WSLg. SSO uses a separate Linux profile with owner sign-in; Windows Chrome authentication is not imported. The native named-profile timeout remains a recorded gap in `PARITY.md`.
 

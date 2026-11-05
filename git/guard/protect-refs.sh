@@ -7,6 +7,8 @@
 [ "$1" = prepared ] || { cat >/dev/null; exit 0; }
 zero=0000000000000000000000000000000000000000
 tab=$(printf '\t')
+nl='
+'
 input=$(cat)
 status=0
 
@@ -19,12 +21,14 @@ held_elsewhere() {
       [ "$bare" = false ] || continue
       wt=${common%/.git}
     else
-      wt=$(cat "$dir/gitdir" 2>/dev/null) || continue
+      # A last line with no newline makes read fail; skipping it would unfence that worktree.
+      wt=; { read -r wt || [ -n "$wt" ]; } 2>/dev/null <"$dir/gitdir" || continue
       wt=${wt%/.git}
     fi
     for f in "$dir/HEAD" "$dir/rebase-merge/head-name" "$dir/rebase-apply/head-name"; do
       [ -f "$f" ] || continue
-      ref=$(sed 's/^ref: //' "$f")
+      ref=; read -r ref <"$f"
+      ref=${ref#ref: }
       case "$ref" in refs/heads/*) printf '%s\t%s\n' "${ref#refs/heads/}" "$wt" ;; esac
     done
   done
@@ -35,7 +39,7 @@ held_elsewhere() {
 check_primary() {
   [ "$here" != "$common" ] && [ "$bare" = false ] || return 0
   primary=${common%/.git}
-  head=$(cat "$common/HEAD")
+  read -r head <"$common/HEAD"
   case "$head" in "ref: refs/heads/"*) on=${head#ref: refs/heads/} ;; *) on="a detached HEAD" ;; esac
   for want in main master; do
     git rev-parse -q --verify "refs/heads/$want" >/dev/null || continue
@@ -54,12 +58,15 @@ check_primary() {
 held=
 case "$input" in
   *" refs/heads/"*)
-    if ! common=$(git rev-parse --path-format=absolute --git-common-dir) ||
-       ! here=$(git rev-parse --absolute-git-dir); then
+    if ! dirs=$(git rev-parse --path-format=absolute --git-common-dir --absolute-git-dir); then
       echo "BLOCKED [ref-guard]: could not find this repository's git directories." >&2
       exit 1
     fi
-    [ "$(git config --bool core.bare)" = true ] && bare=true || bare=false
+    common=${dirs%"$nl"*}
+    here=${dirs#*"$nl"}
+    # Only from a linked worktree does it matter whether the primary is a checkout.
+    bare=false
+    if [ "$here" != "$common" ] && [ "$(git config --bool core.bare)" = true ]; then bare=true; fi
     held=$(held_elsewhere)
     ;;
 esac
@@ -75,9 +82,11 @@ while read -r old new ref; do
       continue
     fi
   fi
-  holder=$(printf '%s\n' "$held" | while IFS="$tab" read -r hb hw; do
-    [ "$hb" = "$b" ] && { printf '%s' "$hw"; break; }
-  done)
+  holder=$nl$held
+  case "$holder" in
+    *"$nl$b$tab"*) holder=${holder#*"$nl$b$tab"}; holder=${holder%%"$nl"*} ;;
+    *) holder= ;;
+  esac
   # pack-refs writes every ref into packed-refs at the value it already has; that moves nothing.
   if [ -n "$holder" ] && [ "$new" != "$(git rev-parse -q --verify "$ref")" ]; then
     echo "BLOCKED [ref-guard]: $b is checked out in $holder; change it from that worktree." >&2

@@ -4,17 +4,24 @@ Throwaway repos and a throwaway HOME, so the real ~/.config/git is never read.
 """
 
 import os
+import shutil
 import subprocess
 from pathlib import Path
 
 import pytest
 
+# Real git hooks and worktrees: seconds a test, so --fast leaves them out.
+pytestmark = pytest.mark.slow
+
 REPO = Path(__file__).resolve().parents[2]
+# For setup calls no assertion reads: the template's reference-transaction hook runs once per phase
+# of each ref transaction (3 times an init, 12-15 a switch), and those calls test nothing.
+NO_HOOKS = ("-c", "core.hooksPath=/dev/null")
 
 
 def git_env(home: Path) -> dict[str, str]:
-    # tests/conftest.py already strips GIT_CONFIG_GLOBAL, XDG_CONFIG_HOME and GIT_DIR from the caller.
-    return {**os.environ, "HOME": str(home), "GIT_CONFIG_NOSYSTEM": "1"}
+    # The root conftest.py strips the caller's git config and repo pointers and sets GIT_CONFIG_NOSYSTEM.
+    return {**os.environ, "HOME": str(home)}
 
 
 def git(env: dict[str, str], *args: str, cwd: Path | None = None) -> tuple[int, str]:
@@ -26,20 +33,19 @@ def git(env: dict[str, str], *args: str, cwd: Path | None = None) -> tuple[int, 
     return result.returncode, result.stdout + result.stderr
 
 
-def configure(env: dict[str, str], template: Path) -> None:
-    for args in (
-        ("config", "--global", "user.name", "t"),
-        ("config", "--global", "user.email", "t@example.com"),
-        ("config", "--global", "init.templateDir", str(template)),
-    ):
-        rc, out = git(env, *args)
-        assert rc == 0, out
+def configure(home: Path, template: Path) -> None:
+    # Appended, so these win over what bootstrap.sh wrote, as `git config --global` would, without
+    # three git processes a test.
+    quoted = '"' + str(template).replace("\\", "\\\\").replace('"', '\\"') + '"'
+    with (home / ".gitconfig").open("a") as f:
+        f.write(f"[user]\n\tname = t\n\temail = t@example.com\n[init]\n\ttemplateDir = {quoted}\n")
 
 
-def new_repo(env: dict[str, str], path: Path, branch: str) -> None:
-    rc, out = git(env, "init", "-q", "-b", branch, str(path))
+def new_repo(env: dict[str, str], path: Path, branch: str, template: Path | None = None) -> None:
+    rc, out = git(env, *NO_HOOKS, "init", "-q", "-b", branch, *([f"--template={template}"] if template else []),
+                  str(path))
     assert rc == 0, out
-    rc, out = git(env, "commit", "-q", "--allow-empty", "-m", "init", cwd=path)
+    rc, out = git(env, *NO_HOOKS, "commit", "-q", "--allow-empty", "-m", "init", cwd=path)
     assert rc == 0, out
 
 
@@ -54,15 +60,25 @@ def guard(tmp_path: Path):
     (home / ".config/git/warn-leave-main").symlink_to(REPO / "git/guard/warn-leave-main.sh")
     (home / ".config/git/protect-refs").symlink_to(REPO / "git/guard/protect-refs.sh")
     env = git_env(home)
-    configure(env, REPO / "git/template")
+    configure(home, REPO / "git/template")
     return home, env, tmp_path
 
 
-def test_the_primary_checkout_warns_only_when_it_leaves_home(guard):
+@pytest.fixture(scope="module")
+def checkout_template(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """git/template's post-checkout stub alone: the reference-transaction stub would run 12-15 times a
+    switch, so the warning tests leave it out; the e2e test proves the full installed template."""
+    template = tmp_path_factory.mktemp("checkout-template")
+    (template / "hooks").mkdir()
+    shutil.copy2(REPO / "git/template/hooks/post-checkout", template / "hooks/post-checkout")
+    return template
+
+
+def test_the_primary_checkout_warns_only_when_it_leaves_home(guard, checkout_template):
     # red-first: exempt characterization of the shell suite this file replaced
     _home, env, tmp = guard
     repo = tmp / "primary"
-    new_repo(env, repo, "main")
+    new_repo(env, repo, "main", checkout_template)
     rc, out = git(env, "switch", "-c", "feat", cwd=repo)
     assert rc == 0, out
     assert warned(out)
@@ -71,43 +87,43 @@ def test_the_primary_checkout_warns_only_when_it_leaves_home(guard):
     assert not warned(back), back
     _rc, detached = git(env, "checkout", "-q", "--detach", cwd=repo)
     assert warned(detached), detached
-    git(env, "switch", "-q", "main", cwd=repo)
+    git(env, *NO_HOOKS, "switch", "-q", "main", cwd=repo)
     _rc, added = git(env, "worktree", "add", "-q", "-b", "wt", str(tmp / "wt"), cwd=repo)
     assert not warned(added), added
     _rc, inside = git(env, "switch", "-c", "wt2", cwd=tmp / "wt")
     assert not warned(inside), inside
     (repo / "f").write_text("x\n")
     assert git(env, "add", "f", cwd=repo)[0] == 0
-    assert git(env, "commit", "-qm", "f", cwd=repo)[0] == 0
+    assert git(env, *NO_HOOKS, "commit", "-qm", "f", cwd=repo)[0] == 0
     (repo / "f").write_text("y\n")
     _rc, restored = git(env, "checkout", "--", "f", cwd=repo)
     assert not warned(restored), restored
 
 
-def test_master_counts_as_home_when_there_is_no_main(guard):
+def test_master_counts_as_home_when_there_is_no_main(guard, checkout_template):
     # red-first: exempt characterization of the shell suite this file replaced
     _home, env, tmp = guard
     repo = tmp / "master"
-    new_repo(env, repo, "master")
+    new_repo(env, repo, "master", checkout_template)
     _rc, out = git(env, "switch", "-c", "feat", cwd=repo)
     assert warned(out), out
 
 
-def test_a_repo_with_neither_main_nor_master_is_silent(guard):
+def test_a_repo_with_neither_main_nor_master_is_silent(guard, checkout_template):
     # red-first: exempt characterization of the shell suite this file replaced
     _home, env, tmp = guard
     repo = tmp / "trunk"
-    new_repo(env, repo, "trunk")
+    new_repo(env, repo, "trunk", checkout_template)
     _rc, out = git(env, "switch", "-c", "feat", cwd=repo)
     assert not warned(out), out
 
 
-def test_a_missing_guard_lets_the_checkout_through(guard):
+def test_a_missing_guard_lets_the_checkout_through(guard, checkout_template):
     # red-first: exempt characterization of the shell suite this file replaced
     home, env, tmp = guard
     (home / ".config/git/warn-leave-main").unlink()
     repo = tmp / "noguard"
-    new_repo(env, repo, "main")
+    new_repo(env, repo, "main", checkout_template)
     rc, out = git(env, "switch", "-c", "feat", cwd=repo)
     assert rc == 0, out
     assert not warned(out)
@@ -146,9 +162,9 @@ def leases(guard):
     primary = tmp / "primary"
     new_repo(env, primary, "main")
     for name in ("one", "two"):
-        rc, out = git(env, "worktree", "add", "-q", "-b", name, str(tmp / name), cwd=primary)
+        rc, out = git(env, *NO_HOOKS, "worktree", "add", "-q", "-b", name, str(tmp / name), cwd=primary)
         assert rc == 0, out
-        rc, out = git(env, "commit", "-q", "--allow-empty", "-m", name, cwd=tmp / name)
+        rc, out = git(env, *NO_HOOKS, "commit", "-q", "--allow-empty", "-m", name, cwd=tmp / name)
         assert rc == 0, out
     return env, primary, tmp / "one", tmp / "two"
 
@@ -164,6 +180,15 @@ def test_a_branch_checked_out_in_another_worktree_cannot_be_moved_from_here(leas
     assert rc != 0 and f"main is checked out in {primary}" in out, out
     assert rev(env, primary, "refs/heads/one") == before
     assert rev(env, primary, "refs/heads/main") == rev(env, primary, "two~1")
+
+
+def test_a_gitdir_file_without_a_trailing_newline_still_fences_its_branch(leases):
+    # red-first: exempt preservation; the guard once skipped such a worktree and unfenced its branch
+    env, primary, one, two = leases
+    gitdir = primary / ".git/worktrees/one/gitdir"
+    gitdir.write_text(gitdir.read_text().rstrip("\n"))
+    rc, out = git(env, "update-ref", "refs/heads/one", "main", cwd=two)
+    assert rc != 0 and f"one is checked out in {one}" in out, out
 
 
 def test_a_branch_another_worktree_is_rebasing_is_held_until_the_rebase_ends(leases):
@@ -204,9 +229,19 @@ def test_a_worktree_commit_reports_stray_changes_in_the_primary_checkout(leases)
     assert "primary-check" not in commit_in(env, primary)  # the primary is not told about itself
 
 
+def test_any_branch_update_in_a_worktree_reports_stray_changes_in_the_primary(leases):
+    # red-first: exempt preservation; a guard speedup once warned only for held or protected branches
+    env, primary, _one, two = leases
+    (primary / "stray.txt").write_text("x\n")
+    assert git(env, *NO_HOOKS, "branch", "free", cwd=two)[0] == 0
+    for args in (("switch", "-c", "new"), ("branch", "-D", "free")):
+        rc, out = git(env, *args, cwd=two)
+        assert rc == 0 and "WARNING [primary-check]" in out, (args, out)
+
+
 def test_a_worktree_commit_reports_the_primary_checkout_off_main(leases):
     env, primary, _one, two = leases
-    assert git(env, "switch", "-q", "-c", "side", cwd=primary)[0] == 0
+    assert git(env, *NO_HOOKS, "switch", "-q", "-c", "side", cwd=primary)[0] == 0
     out = commit_in(env, two)
     assert f"WARNING [primary-check]: {primary} is on side, not main" in out, out
 
@@ -229,7 +264,7 @@ def test_bootstrap_links_the_guards_and_a_new_repo_runs_them(sandbox):
         assert sandbox.points_at(home / ".config/git" / name) == str(sandbox.repo / "git" / rel), name
     # No rerun here: fix_links_test's rerun fails on any link or backup line, these included.
     env = git_env(home)
-    configure(env, home / ".config/git/template")
+    configure(home, home / ".config/git/template")
     repo = sandbox.root / "fresh-repo"
     new_repo(env, repo, "main")
     _rc, out = git(env, "switch", "-c", "x", cwd=repo)

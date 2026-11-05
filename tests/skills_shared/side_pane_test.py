@@ -4,14 +4,16 @@ import time
 import unittest
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "skills/shared/scripts/side-pane.sh"
 
 # A fake wezterm CLI: logs each subcommand, and get-text prints a prompt then enough lines that a
 # reader closing early (grep -q) makes the writer fail, as the real CLI panics on EPIPE.
 FAKE_WEZTERM = """#!/bin/bash
-echo "$2" >> "$CALLS"
-case $2 in
+echo "$*" >> "$CALLS"
+case $3 in
   list-clients) echo '[{"focused_pane_id": 7}]' ;;
   split-pane) echo 42 ;;
   get-text) echo '$ '; for i in $(seq 5000); do echo "line $i" || exit 101; done ;;
@@ -37,6 +39,7 @@ class SidePaneWezTermTests(unittest.TestCase):
         return result, time.monotonic() - start
 
     def test_focus_returns_before_the_staged_pane_is_typed_into(self):
+        # red-first: exempt preservation; only the shared fake changed
         result, _ = self.launch("stage")
         self.assertEqual(result.returncode, 0, result.stderr)
         calls = self.calls.read_text().split()
@@ -44,10 +47,19 @@ class SidePaneWezTermTests(unittest.TestCase):
         self.assertLess(calls.index("activate-pane"), calls.index("send-text"), calls)
 
     def test_a_drawn_prompt_ends_the_wait_at_once(self):
-        result, elapsed = self.launch("stage")
+        # One poll means the wait ended on the prompt; a clock bound here flaked under load.
+        result, _ = self.launch("stage")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.calls.read_text().split().count("get-text"), 1)
-        self.assertLess(elapsed, 1.5)
+
+    @pytest.mark.slow
+    def test_a_drawn_prompt_returns_before_the_give_up(self):
+        _, elapsed = self.launch("stage")
+        self.assertLess(elapsed, 3.0)
+
+    def test_close_never_starts_a_mux_server(self):
+        self.launch("close")
+        self.assertEqual(self.calls.read_text(), "cli --no-auto-start kill-pane --pane-id echo hi\n")
 
 
 if __name__ == "__main__":

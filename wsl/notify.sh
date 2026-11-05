@@ -23,6 +23,11 @@ if [[ $frontend == wezterm ]]; then
     error) tint='#4a2430'; title='Agent failed' ;;
     done) tint='#24392a'; title='Agent finished' ;;
   esac
+  # The WezTerm theme files carry the light or dark tint; the dark one stays as the fallback.
+  if [[ -n $tint ]]; then
+    themed=$(tmux show-options -gqv "@th_tint_$state" 2>/dev/null || true)
+    tint=${themed:-$tint}
+  fi
   # Focused events are already seen. Keep processing and idle state for the status bar.
   if [[ -n $tint ]] && tmux list-clients -F '#{client_flags} #{pane_id}' 2>/dev/null |
       grep -q "focused.* $TMUX_PANE\$"; then

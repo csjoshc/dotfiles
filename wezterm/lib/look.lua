@@ -4,22 +4,99 @@ local platform = require("platform")
 
 local M = {}
 
+-- Light or dark: one word every frontend reads (iTerm2's daemon, notify.sh, tmux.conf). Missing
+-- or anything else means dark. Cmd+Shift+T flips it.
+M.STATE = (os.getenv("XDG_STATE_HOME") or (wezterm.home_dir .. "/.local/state")) .. "/dotfiles/appearance"
+
+function M.mode()
+	local file = io.open(M.STATE, "r")
+	if not file then
+		return "dark"
+	end
+	local word = file:read("l")
+	file:close()
+	return word == "light" and "light" or "dark"
+end
+
+-- Mocha and Latte in the same roles: bar is mantle, the pills blue / surface1, help text as named.
+local THEMES = {
+	dark = {
+		scheme = "Catppuccin Mocha",
+		bar = "#181825",
+		active = { "#89b4fa", "#11111b" },
+		-- subtext0: dimmer than the terminal text so the blue active pill carries the focus.
+		inactive = { "#45475a", "#a6adc8" },
+		hover = { "#585b70", "#cdd6f4" },
+		quiet = "#6c7086",
+		help = { group = "#6c7086", keys = "#f9e2af", desc = "#cdd6f4" },
+		inactive_pane = { saturation = 0.7, brightness = 0.45 },
+		-- Kun's 0.8 lets the wallpaper wash out the text; 0.95 keeps a hint of translucency.
+		opacity = 0.95,
+		blur = 20,
+	},
+	light = {
+		scheme = "Catppuccin Latte Ink",
+		-- latte_ink in theme/palette.json: Latte's own yellow, pink and sky are under 2.5:1 on base.
+		ink = { green = "#327c21", yellow = "#996114", magenta = "#8839ef", cyan = "#13797e" },
+		bar = "#e6e9ef",
+		active = { "#1e66f5", "#eff1f5" },
+		inactive = { "#bcc0cc", "#6c6f85" },
+		hover = { "#acb0be", "#4c4f69" },
+		quiet = "#9ca0b0",
+		help = { group = "#9ca0b0", keys = "#996114", desc = "#4c4f69" },
+		-- 0.45 turns Latte's background mid-grey; a light overcast reads as dimmed.
+		inactive_pane = { saturation = 0.7, brightness = 0.85 },
+		-- Opaque paper, as in Obsidian: on a light background any wallpaper shows as grey haze.
+		opacity = 1.0,
+		blur = 0,
+	},
+}
+M.theme = THEMES[M.mode()]
+
 -- The renderer shares these colors so the pill caps meet the bar without visible seams.
 M.tab_bar = {
-	background = "#181825",
-	active_tab = { bg_color = "#89b4fa", fg_color = "#11111b" },
-	-- subtext0: dimmer than the terminal text so the blue active pill carries the focus.
-	inactive_tab = { bg_color = "#45475a", fg_color = "#a6adc8" },
-	inactive_tab_hover = { bg_color = "#585b70", fg_color = "#cdd6f4" },
+	background = M.theme.bar,
+	active_tab = { bg_color = M.theme.active[1], fg_color = M.theme.active[2] },
+	inactive_tab = { bg_color = M.theme.inactive[1], fg_color = M.theme.inactive[2] },
+	inactive_tab_hover = { bg_color = M.theme.hover[1], fg_color = M.theme.hover[2] },
 	-- The fancy bar draws a divider between tabs; matching the bar hides it so only pills show.
-	inactive_tab_edge = "#181825",
-	inactive_tab_edge_hover = "#181825",
-	new_tab = { bg_color = "#181825", fg_color = "#6c7086" },
-	new_tab_hover = { bg_color = "#45475a", fg_color = "#cdd6f4" },
+	inactive_tab_edge = M.theme.bar,
+	inactive_tab_edge_hover = M.theme.bar,
+	new_tab = { bg_color = M.theme.bar, fg_color = M.theme.quiet },
+	new_tab_hover = { bg_color = M.theme.inactive[1], fg_color = M.theme.hover[2] },
 }
 
+-- Writes the other mode; the reload re-reads it here and tmux_frontend.lua re-themes tmux.
+M.toggle = wezterm.action_callback(function()
+	local next_mode = M.mode() == "light" and "dark" or "light"
+	wezterm.run_child_process({ "mkdir", "-p", (M.STATE:gsub("/[^/]*$", "")) })
+	local file, err = io.open(M.STATE, "w")
+	if not file then
+		wezterm.log_error("look: cannot write " .. M.STATE .. ": " .. tostring(err))
+		return
+	end
+	file:write(next_mode, "\n")
+	file:close()
+	wezterm.reload_configuration()
+end)
+
 function M.apply(config)
-	config.color_scheme = "Catppuccin Mocha"
+	-- A toggle from iTerm2 writes the same file; watching it keeps this window in step.
+	local watched = io.open(M.STATE, "r")
+	if watched then
+		watched:close()
+		wezterm.add_to_config_reload_watch_list(M.STATE)
+	end
+	config.color_scheme = M.theme.scheme
+	if M.theme.ink then
+		local scheme = wezterm.color.get_builtin_schemes()["Catppuccin Latte"]
+		for _, row in ipairs({ scheme.ansi, scheme.brights }) do
+			row[3], row[4], row[6], row[7] = M.theme.ink.green, M.theme.ink.yellow, M.theme.ink.magenta, M.theme.ink.cyan
+		end
+		-- Overlay2 grey, the light twin of Mocha's pale cursor; Latte's rosewater reads as orange.
+		scheme.cursor_bg, scheme.cursor_border, scheme.cursor_fg = "#7c7f93", "#7c7f93", "#eff1f5"
+		config.color_schemes = { [M.theme.scheme] = scheme }
+	end
 	-- Explicit fallback chain so emoji and icon glyphs do not depend on WezTerm's fallback
 	-- guesses; this is the order `wezterm ls-fonts` resolves on this machine today.
 	config.font = wezterm.font_with_fallback({
@@ -35,9 +112,8 @@ function M.apply(config)
 		-- Metal through wgpu; the OpenGL default is what makes fast scrolling look uneven.
 		config.front_end = "WebGpu"
 		config.webgpu_power_preference = "HighPerformance"
-		-- Kun's 0.8 lets the wallpaper wash out the text; 0.95 keeps a hint of translucency.
-		config.window_background_opacity = 0.95
-		config.macos_window_background_blur = 20
+		config.window_background_opacity = M.theme.opacity
+		config.macos_window_background_blur = M.theme.blur
 	else
 		-- Windows translucency is unverified here, so it stays opaque.
 		config.window_background_opacity = 1.0
@@ -54,8 +130,8 @@ function M.apply(config)
 	config.window_frame = {
 		font = config.font,
 		font_size = 15.0,
-		active_titlebar_bg = "#181825",
-		inactive_titlebar_bg = "#181825",
+		active_titlebar_bg = M.theme.bar,
+		inactive_titlebar_bg = M.theme.bar,
 	}
 	config.tab_max_width = 32
 	config.colors = { tab_bar = M.tab_bar }
@@ -78,7 +154,7 @@ function M.apply(config)
 
 	-- Dim unfocused panes only. Window-level dimming used set_config_overrides, which reloads
 	-- the config mid-drag and stretches the frame.
-	config.inactive_pane_hsb = { saturation = 0.7, brightness = 0.45 }
+	config.inactive_pane_hsb = M.theme.inactive_pane
 end
 
 return M

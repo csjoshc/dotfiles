@@ -23,8 +23,7 @@ def test_a_vault_can_be_registered_updated_captured_and_removed(sandbox):
         return sandbox.result(home, *args, env=env)
 
     def vault_drift(status: str) -> list[str]:
-        # --status also reports the sandbox's own harness drift, which is not this test's business.
-        return [line for line in status.splitlines() if line.startswith("DRIFT") and str(vault) in line]
+        return [line for line in status.splitlines() if line.startswith("DRIFT")]
 
     added = run("--add-vault", str(vault))
     assert added.returncode == 0, added.stdout
@@ -38,8 +37,8 @@ def test_a_vault_can_be_registered_updated_captured_and_removed(sandbox):
     assert ".obsidian/workspace.json" in ignore
     assert "Companies/*" in ignore
 
-    status = run("--status")
-    assert any("appearance.json" in line for line in vault_drift(status.stdout)), status.stdout
+    status = sandbox.check(home, "vaults", env=env)
+    assert status.returncode == 1 and any("appearance.json" in line for line in vault_drift(status.stdout)), status.stdout
     assert any(line.startswith("vault  notes ") and line.endswith("missing=0") for line in status.stdout.splitlines()), status.stdout
 
     updated = run("--add-vault", str(vault), "--update")
@@ -48,11 +47,10 @@ def test_a_vault_can_be_registered_updated_captured_and_removed(sandbox):
     assert "obsidian-excalidraw-plugin" in (vault / ".obsidian/community-plugins.json").read_text()
     css = vault / ".obsidian/snippets/style.css"
     css.write_bytes(css.read_bytes().replace(b"\n", b"\r\n"))
-    quiet = run("--status").stdout
-    # The shell's `! grep ^DRIFT` never gated under set -e; it would have failed on the harness line.
-    assert vault_drift(quiet) == [], quiet
+    quiet = sandbox.check(home, "vaults", env=env)
+    assert quiet.returncode == 0 and vault_drift(quiet.stdout) == [], quiet.stdout
     assert any(line.startswith("vault  notes ") and line.endswith("drift=0 missing=0")
-               for line in quiet.splitlines()), quiet
+               for line in quiet.stdout.splitlines()), quiet.stdout
 
     (vault / ".obsidian/appearance.json").write_text('{"theme":"captured"}\n')
     captured = run("--capture-vault", str(vault))

@@ -132,9 +132,9 @@ class ConfigTests(unittest.TestCase):
         guard.parent.mkdir(parents=True)
         guard.write_text("#!/bin/sh\nexit 127\n")
         guard.chmod(0o755)
-        self.assertIn("DRIFT    cc-safety-net ", self.run_setup("--status").stdout)
+        self.assertIn("DRIFT    cc-safety-net ", subprocess.run(["bash", str(ROOT / "lib/check.sh"), "guard"], env=self.env, capture_output=True, text=True).stdout)
         guard.write_text("#!/bin/sh\necho '{\"permissionDecision\":\"deny\"}'\n")
-        self.assertNotIn("DRIFT    cc-safety-net ", self.run_setup("--status").stdout)
+        self.assertNotIn("DRIFT    cc-safety-net ", subprocess.run(["bash", str(ROOT / "lib/check.sh"), "guard"], env=self.env, capture_output=True, text=True).stdout)
 
     @unittest.skipUnless(str(ROOT).startswith('/mnt/'), 'requires a Windows-mounted checkout')
     def test_no_packages_refuses_windows_npm_without_executing_it(self):

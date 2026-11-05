@@ -7,7 +7,7 @@ Mac unless a line says Windows.
 
 ## Drift
 
-`./bootstrap.sh --status` is the one read-only report for this machine.
+`dt` is the read-only report for this machine (native Windows: `pwsh -File tools/dt.ps1`).
 It checks base links, WezTerm shadows and build, Brewfile shadows, packs and vaults, then one `ok`, `skip` or `DRIFT` line per component: iTerm2 and Warp (`install.sh --check`), OMP (installed or not), the macOS defaults below, skill links (`skills/sync/sync.py --audit`) and agent harness configs (`harness/apply.py --check`).
 It exits 1 on any drift; rerunning `./bootstrap.sh` repairs what it owns, and a second run changes nothing (`tests/bootstrap/fix_links_test.py`).
 
@@ -108,6 +108,8 @@ Not links, on purpose:
 - Signing defaults precede the `git/gitconfig` include so local per-account settings can disable signing.
 - `~/.gitconfig.local` holds name, email and per-account `includeIf`; template in `git/gitconfig.local.example`. Without it commits fail loudly (`useConfigOnly`), which is intended.
 - `~/.zshrc.d/*.zsh` is the local overlay: work tools, proxies, accounts. Never in this repo.
+- `zsh/zshrc` caches `brew shellenv`, starship, fzf and zoxide init in `${XDG_CACHE_HOME:-~/.cache}/zsh-init/`, rebuilt when a binary moves or changes; delete the folder to force a rebuild.
+  `mise activate` stays uncached because its output embeds the current `PATH`.
 - Windows: `wezterm/install.ps1` junctions `wezterm/` to `%USERPROFILE%\.config\wezterm`; it also finds WinGet's App Execution Alias when WindowsApps is absent from `PATH`.
 - Native PowerShell: the agent adds `agent-memory-context` to the existing all-hosts profile, invoking `agents/memory-context.sh` from the primary checkout through Git Bash.
   The profile also adds `%USERPROFILE%\.local\bin` to its process PATH when missing, so shells launched by an existing app can find the installed tools.
@@ -215,11 +217,11 @@ Apps read these at launch; press-and-hold needs a logout.
   `agents/cc-safety-net/rules/` holds the `gh-gate` rulebook: `gh pr merge` and `gh pr review --approve|-a` are blocked, a second layer behind `skills/hooks/merge-gate.py`, which stays the policy authority.
   Its shell tokenizer also catches what the gate's regex does not (`gh.exe`, quote-split names); the gate alone covers the REST and GraphQL merge routes and `-R` before `pr`.
   `guard_rules_sync` in `lib/common.sh` copies it to `~/.cc-safety-net/rules/` on each bootstrap and `--fix-links` run; it is a copy, never a link, because cc-safety-net ignores a symlinked rule file without a word.
-  It turns a linked rule file back into a real one, and `--status` reports a rulebook copy that differs from the repo's.
+  It turns a linked rule file back into a real one, and dt reports a rulebook copy that differs from the repo's.
   `gh-gate/rulebook.json` is refreshed on every run; an existing `rule.json` is the user's and is kept, so it must list `gh-gate` (the status probe reports it when it does not).
   Gaps, by design of its exact-token rules: `gh -R o/r pr merge` is missed (an unknown option does not consume its value, so the rule fails open), and REST `gh api .../pulls/N/merge`, GraphQL merge mutations and `git push` to a protected branch cannot be expressed.
   Those stay with the merge gate, and an invalid `rule.json` silently turns the rules off, which only the status probe notices.
-  `bootstrap.sh --status` checks that it blocks a probe (`git reset --hard`, then `gh pr merge 1`), because a missing guard lets every command through silently.
+  `dt` checks that it blocks a probe (`git reset --hard`, then `gh pr merge 1`), because a missing guard lets every command through silently.
   `python3 harness/apply.py --check` reports drift, `--dry-run` previews and no argument applies; `bootstrap.sh` applies every part on each run; WSL applies `omp.defaults` on every run and the notify parts with `--agent-hooks`.
   Codex `config.toml` `notify` is checked, never written.
   `wezterm/install.ps1 -AgentHooks` reads the Windows entry of the same file.
@@ -248,7 +250,7 @@ Seeding a vault:
 Register and seed a Mac vault with `./bootstrap.sh --add-vault <vault-path>`.
 It fills missing settings and preserves differing files; `--update` explicitly refreshes shared settings.
 Use `--capture-vault <vault-path>` to copy reviewed vault changes back into `obsidian/`, and `--remove-vault <vault-path>` to unregister without deleting the vault.
-`./bootstrap.sh --status` reports registered vault drift and missing shared settings.
+`dt` reports registered vault drift and missing shared settings.
 
 Rules:
 

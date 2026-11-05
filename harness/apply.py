@@ -26,7 +26,7 @@ import codex  # noqa: E402
 import devin  # noqa: E402
 import omp  # noqa: E402
 import opencode  # noqa: E402
-from harnesslib import GATE, PROBLEMS, Context, ensure_roots  # noqa: E402
+from harnesslib import GATE, PROBLEMS, Conflict, Context, Result, ensure_roots  # noqa: E402
 
 import claude  # noqa: E402
 
@@ -63,7 +63,10 @@ def main(argv: list[str] | None = None) -> int:
     for name, parts in chosen.items():
         module = HARNESSES[name]
         packs = bool(parts & set(getattr(module, "PACK_PARTS", ())))
-        results += ensure_roots(ctx, name, packs) + module.run(ctx, parts)
+        try:
+            results += ensure_roots(ctx, name, packs) + module.run(ctx, parts)
+        except Conflict as exc:
+            results.append(Result(f"{name}.root", "conflict", str(exc)))
     for result in results:
         print(result.line())
     if any(r.part.startswith("codex.") and r.action == "changed" for r in results):

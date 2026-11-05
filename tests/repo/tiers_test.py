@@ -9,8 +9,6 @@ import subprocess
 import sys
 from pathlib import Path
 
-import pytest
-
 REPO = Path(__file__).resolve().parents[2]
 # test name: (the call it makes, how the failure names it)
 SPAWNS = {
@@ -33,7 +31,6 @@ def run_pytest(tree: Path, files: dict[str, str]) -> subprocess.CompletedProcess
                           env={**os.environ, "COLUMNS": "300"})
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason="os.fork and os.posix_spawn are POSIX only")
 def test_a_pure_test_that_starts_a_process_fails_naming_the_marker(tmp_path: Path):
     tests = "".join(f"@pytest.mark.pure\ndef test_{name}():\n    {call}\n\n\n" for name, (call, _) in SPAWNS.items())
     result = run_pytest(tmp_path, {"tests/spawn_test.py": tests, "harness/tests/test_spawn.py": tests})

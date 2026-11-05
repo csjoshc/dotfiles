@@ -12,6 +12,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+import pytest
 from dtcase import ROOT, load_dt
 
 dt = load_dt()
@@ -29,7 +30,7 @@ class ManifestConsistency(unittest.TestCase):
         parts = shlex.split(command[1].replace("\\\n", ""))
         self.assertTrue(parts)
         self.assertEqual(len(parts), len(set(parts)), "bootstrap repeats a harness part")
-        for action, prefix in (("check", ["python3", "harness/apply.py", "--check", "--profile", "wsl"]),
+        for action, prefix in (("check", ["python3", "-B", "harness/apply.py", "--check", "--profile", "wsl"]),
                                ("apply", ["python3", "harness/apply.py", "--profile", "wsl"])):
             with self.subTest(action=action):
                 self.assertEqual(harness[action][:len(prefix)], prefix)
@@ -57,7 +58,17 @@ class CheckoutBoundary(unittest.TestCase):
             self.assertIn("linked worktree", result.stderr)
 
 
+class GuardPlatformReport(unittest.TestCase):
+    def test_native_windows_guard_checks_use_the_generic_platform_reason(self):
+        for name in ("cc-safety-net", "harness", "wsl-harness"):
+            with self.subTest(name=name), mock.patch.object(dt.sys, "platform", "win32"):
+                entry = {"id": name, "platforms": ["mac", "linux"]}
+                report = dt.observe_entry(entry, ".", False, lambda: [])
+                self.assertEqual(report["skip"], "platform windows is not in ['mac', 'linux']")
+
+
 class ProcessBoundary(unittest.TestCase):
+    @pytest.mark.slow
     def test_timeout_terminates_child_and_descendant(self):
         with tempfile.TemporaryDirectory(prefix="dt tree ") as temporary, socket.socket() as listener:
             listener.bind(("127.0.0.1", 0))
@@ -94,6 +105,7 @@ class ProcessBoundary(unittest.TestCase):
 
 @unittest.skipUnless(sys.platform == "linux", "requires Linux; Windows gate uses real wsl.exe")
 class WslReport(unittest.TestCase):
+    @pytest.mark.slow
     def test_linked_command_checks_linux_base_and_reports_missing_runtime_link(self):
         with tempfile.TemporaryDirectory(prefix="dt Linux home ") as temporary:
             home = Path(temporary)

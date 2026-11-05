@@ -1,6 +1,6 @@
 #!/bin/sh
 guard="$HOME/.config/git/protect-refs"
-[ "$1" = prepared ] || { cat >/dev/null; exit 0; }
+[ "$1" = prepared ] || exit 0
 if [ ! -x "$guard" ]; then
   # Only a protected branch is blocked, so a missing guard does not stop every ref update.
   if grep -Eq ' refs/heads/(main|master|dev)$'; then

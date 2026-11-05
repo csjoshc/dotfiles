@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Linux-first Windows Terminal + Ubuntu WSL2 setup.
 set -euo pipefail
-DRY=0 HOOKS=0 GITHOOKS=0 SYNC=1 STATUS=0 INCOMPLETE=0
+DRY=0 HOOKS=0 GITHOOKS=0 SYNC=1 INCOMPLETE=0
 NO_PACKAGES=0 ACTION='' VALUE='' ORDER=50 UPDATE=0
 SECRETS=0 ADD_PACK='' ADD_ORDER='' REMOVE_PACK='' ADD_VAULT='' CAPTURE_VAULT='' REMOVE_VAULT=''
-usage() { printf '%s\n' 'usage: bootstrap-wsl.sh [--dry-run] [--no-packages] [--no-sync] [--git-hooks] [--agent-hooks]' '       [--add-pack DIR [--order NN]] | --status | --secrets | --remove-pack NAME' '       --add-vault DIR [--update] | --capture-vault DIR | --remove-vault DIR'; }
+usage() { printf '%s\n' 'usage: bootstrap-wsl.sh [--dry-run] [--no-packages] [--no-sync] [--git-hooks] [--agent-hooks]' '       [--add-pack DIR [--order NN]] | --secrets | --remove-pack NAME' '       --add-vault DIR [--update] | --capture-vault DIR | --remove-vault DIR' 'Status: run dt'; }
 bad() { printf '%s\n' "$*" >&2; usage >&2; exit 2; }
 operations=0 order_set=0 update_set=0
 while (($#)); do
@@ -14,7 +14,7 @@ while (($#)); do
     --no-sync) SYNC=0 ;;
     --git-hooks) GITHOOKS=1 ;;
     --agent-hooks) HOOKS=1 ;;
-    --status|--secrets) ACTION=${1#--}; operations=$((operations+1)) ;;
+    --secrets) ACTION=${1#--}; operations=$((operations+1)) ;;
     --add-pack|--remove-pack|--add-vault|--capture-vault|--remove-vault)
       (($# >= 2)) && [[ -n $2 && $2 != --* ]] || bad "$1 requires a value"
       ACTION=${1#--}; VALUE=$2; operations=$((operations+1)); shift ;;
@@ -36,15 +36,6 @@ REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 STAMP=$(date +%Y%m%d-%H%M%S)
 . "$REPO/wsl/lib/packages.sh"
 wsl_platform
-if [[ $ACTION == status ]]; then
-  STATUS=1
-  package_status=0
-  wsl_status_packages || package_status=1
-  [[ -f $REPO/wsl/lib/config.sh ]] || { echo 'WSL configuration module missing' >&2; exit 1; }
-  . "$REPO/wsl/lib/config.sh"
-  wsl_config_status || package_status=1
-  exit "$package_status"
-fi
 if [[ -z $ACTION || $ACTION == add-pack ]]; then
   ((NO_PACKAGES)) || wsl_install_packages
 fi

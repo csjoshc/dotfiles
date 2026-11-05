@@ -3,6 +3,7 @@
 ## Contents
 
 - FIRST principles and flaky tests
+- Fast suites: process budgets, long poles, timing, the order to fix a slow suite
 - Test smells, asserts per test
 - Coverage and testability
 - Mocks: test double taxonomy and drawbacks
@@ -40,6 +41,53 @@ def test_pi_flaky():
 def test_pi():
     assert math.sync_pi(10) == 3.1415926535
 ```
+
+---
+
+## Fast suites
+
+For scripts and runners, wall time is process starts, not CPU work.
+The old shell suite for `git tidy` ran 30 s wall for 17.6 s of CPU and started 1,200 processes; its replacement in `tests/git/` starts 44 and takes 2.8 s (https://github.com/csjoshc/dotfiles/pull/118).
+At load 9-12 on 16 cores one start cost git 20-40 ms, python3 40-90 ms, ps 73 ms, lsof 100 ms, `bash -c` 22 ms and `sh -c` 30-47 ms.
+
+- **Measure.** `/usr/bin/time -l` gives wall against user + sys; a wide gap means waiting on process starts or on one long test.
+  A PATH shim per hot command counts its execs, but the counts are floors: they miss absolute paths, `sys.executable` and tests that set PATH themselves.
+  Log one line per start: a shim that writes `$*` splits a multi-line `python3 -c` over many lines, which is how the installer tests read as about 100 Python starts each when they made 27 (iTerm2) and 38 (Warp), most inside the installers.
+  An unset variable can fake a speed-up too: without `USER`, `iterm2/install.sh` died at once under `set -u`, and its test "ran" in 1.6 s instead of 7.4 s.
+- **Count first.** `skills/tdd/scripts/spawn_profile.py` is a pytest plugin that prints the commands and tests that cost the most process time (usage in its docstring).
+  The `dotfiles` suite ran about 1,370 starts at 54 ms each before it was fixed; the table named every fix below.
+- **Know the machine's ceiling.** On an M4 Max a start cost about 7 ms, and spawns per second stopped growing at 4 workers (about 450 for `true`, 300 for `git`).
+  Cap `-n auto` where more workers only slow each test: 8 here, since the skills suite took 5.1 s at 4 workers, 4.3 s at 8 and 4.7 s at 16.
+- **Build a fixture once and copy it.** Six `git` starts per test built the same repo each time; one template per process, copied with `shutil.copytree` (ignore `*.lock`, which background `git maintenance` may hold), took `tests/dt` from 55 s to 33 s serial (`tests/dt/dtcase.py`).
+  Session scope means once per xdist worker, so cases spread over 8 workers can build one costly fixture 8 times, and the wall then depends on which workers draw them.
+  Build it under a file lock in the run's shared temp dir instead (`build_once` in `tests/conftest.py`, helpers in `tests/shared_tree.py`): with the sandbox's repo copy built once per run, `tests/bootstrap` on 8 workers went from 48 s to 38 s.
+  A tree a script ran in names itself in absolute links and config files, so a clone of it must rename those, or the clone points at the base.
+  `tests/dt/real_repo_test.py` builds its checkout copy, `bootstrap.sh --fix-links` and `harness/apply.py` seed once per run the same way, and each worker clones it: at `-n 8` it went from 17.6-23.1 s to 10.7-12.3 s and sys CPU from 55 s to 16-19 s, at `-n 4` from 11.7-19.2 s to 10.9-11.5 s; serial it is unchanged (28 s, 63 processes), since one worker already built once.
+  Six `--fix-links` cases now clone one bootstrapped home: the e2e bootstrap tier went from 55 `bootstrap.sh` runs and 114 s to 50 runs and 98 s serial.
+- **Drive a CLI's `main()` in process.** A fresh interpreter per case was most of the time of 477 merge-gate tests: run `main()` with a cleared env, the cwd, stdin and stderr patched (`skills/hooks/test_merge_gate.py`, `DtCase.dt`): 50 s to 6 s.
+  Keep a few real-process tests for the entry point, stdin and import cost, and run a mutant of the code under test to prove the in-process path still fails.
+- **Start a Python test double without `site`.** A fake that needs only the stdlib runs as `python3 -I -S`: the fake `omp` went from 54 to 29 ms a call, and a first `bootstrap.sh` run makes 16 calls (`tests/bootstrap/conftest.py`).
+- **Give slow tests a tier, not a deletion.** A test that needs real git hooks, a tmux or mux server, a wall-clock timeout or an installer, and takes over 1 s, is marked `slow` and runs when its group is selected or in a plain run; a `--fast` gate that skips `slow` and `e2e` holds the loop under 30 s.
+  Give the tier its own budget so a slow test cannot hide in the cheap one.
+- **A test of a decision must not wait on the clock.** The merge gate fails closed when a git probe passes 3 s; under load that flipped allow cases to block.
+  The decision tests raise the limit and the limit keeps its own test.
+- **Overlap suites, but measure them alone.** Independent suites run at the same time (a run takes as long as its slowest); a mode that enforces per-test budgets runs them one at a time, since overlap makes the budget measure contention.
+- **Keep the test map from being a merge hotspot.** One file of every test's reads conflicts on every PR; one small file per group does not (`tests/suites.d/`).
+- **Skip what the test does not exercise.** A git call no assertion reads runs with `-c core.hooksPath=/dev/null`, and a test of one hook starts its repo from a template holding only that hook (`tests/bootstrap/main_guard_test.py`); one `git switch` runs the `reference-transaction` hook in `git/template` 14 times.
+- **Merge cases one process can judge.** Run them as one call with a subtest per case, so a failure still names the case (`tests/bootstrap/commit_msg_guard_test.py`).
+- **Copy a home instead of re-applying to it.** A tool that writes absolute paths into a home need not run per test: apply it to a seed once, copy the seed and rename the seed's path in its links and files (`clone_renamed` in `tests/shared_tree.py`).
+  The renamed copy matched a per-home `harness/apply.py` byte for byte, and `tests/dt/real_repo_test.py` went from 12 `apply.py` runs and 37 s to 1 run and 25 s serial; without the rename its clean-home case fails.
+- **Isolate the caller's config once, at the root.** The code under test starts its own git processes, so a `--template=` on the test's `git init` misses them; the root `conftest.py` gives every run an empty HOME instead.
+  Before it, `skills/sync/test_skill_sources.py` took 26-28 s with the user's git config and 7-8 s without, and signed its test commits with the user's SSH key.
+- **One test per case.** Wall is at least the longest single test, and xdist cannot split one: the status-class loop in `tests/dt/real_repo_test.py` ran 20 rows through `setUp()` in one test and took 324 s under load, longer than the rest of its group.
+- **Make races deterministic.** A fixed short timeout fails under load; start the timer only once the process it bounds has written a file the test watches (`tests/dt/dt_platform_test.py`).
+  When two tests own one racy behavior, delete the copy instead of fixing both: `tests/dt/up_test.py` dropped its kill check because `dt_platform_test.py` owns it.
+- **Fence on the channel instead of sleeping.** A fixed `sleep(0.4)` after each of 24 notify calls was most of the mux script test; the probe's colour query goes over the same tty the tint was written to, so its answer already follows the tint (`wezterm/tests/script_test.py`): 13.5 s to 4.8 s, and a stray tint on the other pane still fails 4 checks.
+  An alarm that closes a window is the same cost: close it when the test is ready, and keep the alarm only as a bound for a hung client (`test_cold_start_close_and_reopen_keep_one_session`, 3.4 s to 0.4 s).
+  Measure before sharing servers: the mux server was already one per run, and a tmux client call costs 19 ms.
+- **Compare speed only against itself, in one window.** Other load swung the `tests/git` suite from 1.7 s to 6.3 s within half an hour; alternate old and new runs, print the load, and report the spread.
+- **Run `main()` in process only when the test reads what Python writes.** `redirect_stdout` catches Python's writes, not a child's on fd 1 and 2, and an `exec` would replace the test runner.
+  `skills/skillsmith/test_skill_audit.py` moved in process (49 processes to 2, which keep the exit code covered); `skills/shared/test_credential_exec.py` execs and checks what reaches the fds, and `sync.py`'s link tests reach a child with inherited fds, so both stay real processes.
 
 ---
 
@@ -91,6 +139,10 @@ Testability is a design property: code that is easy to test tends to be well-str
 1. **Extract domain logic** — if a class depends on hard-to-instantiate types (HTTP request/response, servlet context), pull the pure logic into a separate class that takes only primitives. Test the inner class.
 
 2. **Extract sync core from async** — if a function spawns a thread, extract the computation into a synchronous helper. Test the helper; leave the async wrapper untested or integration-tested.
+
+3. **Split a script that branches** into gather, plan and act ([INTERFACE_DESIGN.md](INTERFACE_DESIGN.md#2-return-results-dont-produce-side-effects)), so the table of cases runs in-process.
+   `tests/git/tidy_test.py` runs 42 `pure` tests of `git/tidy.py` in 0.1-0.2 s, while `uv run pytest -p no:xdist -m pure tests/git` takes 0.5-1.6 s wall at load 11-16: the edit loop's floor is interpreter and plugin start.
+   Keep one end-to-end run through the entry point the user runs, plus parser tests on the tool's real output formats (`tests/git/tidy_git_test.py`).
 
 ```python
 # Hard to test — depends on HTTP context
@@ -159,6 +211,11 @@ Key patterns:
 - Reset state before each test (`@BeforeEach` truncates DB tables, clears queues)
 - Clean up connections after each test (`@AfterEach`)
 - Slower than unit tests — run less frequently, but at minimum in CI
+- Build expensive state once per session (once per xdist worker) and give each test a copy-on-write clone (`cp -c` on APFS, `--reflink=auto` elsewhere), as `tests/git/tidy_git_test.py` does.
+- Build it in one batch process where the tool has one: `git fast-import` writes that fixture in one process, where the old suite built commit by commit and started 647 git processes.
+- A copy costs per file (about 0.5 ms each under load), so keep fixtures small (no reflogs, no hook templates, one pack) and share what no test writes.
+- A tool that stores absolute paths (a git worktree's `.git` file and admin `gitdir`, remote URLs) needs them rewritten in the copy, or the copy points back at the original.
+- Write stub executables once per session, from shell builtins only: a stub that runs `cat` doubles its cost.
 
 ```python
 class ForumIntegrationTest:

@@ -6,7 +6,6 @@ WSL must already be initialized; this script never resets or converts a distro.
 [CmdletBinding()]
 param(
     [switch]$DryRun,
-    [switch]$Status,
     [string]$Distro = 'Ubuntu-24.04',
     [switch]$NoSync,
     [switch]$NoPackages,
@@ -28,10 +27,8 @@ $PSNativeCommandUseErrorActionPreference = $false
 $PSNativeCommandArgumentPassing = 'Standard'
 try {
     if (-not $IsWindows) { throw 'Run bootstrap.ps1 in PowerShell 7.3+ on Windows; use bootstrap-wsl.sh inside WSL.' }
-    # Validate the complete request before any command can mutate this machine.
-    if ([string]::IsNullOrWhiteSpace($Distro) -or $Distro.StartsWith('-') -or $Distro.Contains("`n") -or $Distro.Contains("`r")) {
-        throw 'Distro must be a nonempty WSL distribution name.'
-    }
+    . (Join-Path $PSScriptRoot 'windows/lib/host.ps1')
+    Assert-BootstrapDistro -Distro $Distro
     foreach ($key in 'AddPack', 'RemovePack', 'AddVault', 'CaptureVault', 'RemoveVault', 'Order') {
         if ($PSBoundParameters.ContainsKey($key) -and [string]::IsNullOrWhiteSpace($PSBoundParameters[$key])) {
             throw "$key needs a nonempty value."
@@ -39,12 +36,11 @@ try {
     }
     if ($Order -and (-not $AddPack -or $Order -notmatch '^[0-9]{2}$')) { throw 'Order needs AddPack and exactly two digits.' }
     if ($Update -and -not $AddVault) { throw 'Update only goes with AddVault.' }
-    $standalone = @($Status, [bool]$RemovePack, [bool]$AddVault, [bool]$CaptureVault, [bool]$RemoveVault, $Secrets).Where({ $_ }).Count
+    $standalone = @([bool]$RemovePack, [bool]$AddVault, [bool]$CaptureVault, [bool]$RemoveVault, $Secrets).Where({ $_ }).Count
     if ($standalone -gt 1 -or ($standalone -and ($AddPack -or $NoSync -or $NoPackages -or $SkipApps -or $GitHooks -or $AgentHooks))) {
-        throw 'Status, RemovePack, vault actions and Secrets run alone (with Distro and optional DryRun).'
+        throw 'RemovePack, vault actions and Secrets run alone (with Distro and optional DryRun).'
     }
-    . (Join-Path $PSScriptRoot 'windows/lib/host.ps1')
-    if (-not $DryRun -and -not $Status) { Assert-BootstrapPrimaryCheckout -RepoRoot $PSScriptRoot }
+    if (-not $DryRun) { Assert-BootstrapPrimaryCheckout -RepoRoot $PSScriptRoot }
     $appsModule = Join-Path $PSScriptRoot 'windows/lib/apps.ps1'
     if (Test-Path -LiteralPath $appsModule) {
         . $appsModule
@@ -56,7 +52,6 @@ try {
     $linuxRepo = ConvertTo-BootstrapWslPath -Distro $Distro -Path $PSScriptRoot
     $linuxArgs = @()
     if ($DryRun) { $linuxArgs += '--dry-run' }
-    if ($Status) { $linuxArgs += '--status' }
     if ($NoSync) { $linuxArgs += '--no-sync' }
     if ($NoPackages) { $linuxArgs += '--no-packages' }
     foreach ($pair in @(@('AddPack', '--add-pack'), @('RemovePack', '--remove-pack'), @('Order', '--order'),
@@ -88,8 +83,8 @@ try {
         & wsl.exe @commandArgs
         if ($LASTEXITCODE -ne 0) { throw "WSL bootstrap failed (exit $LASTEXITCODE)." }
     }
-    if (-not $standalone -or $Status) {
-        Ensure-BootstrapWindowsGitGuard -RepoRoot $PSScriptRoot -DryRun:$DryRun -Status:$Status
+    if (-not $standalone) {
+        Ensure-BootstrapWindowsGitGuard -RepoRoot $PSScriptRoot -DryRun:$DryRun
     }
     if ($AddVault -and (Test-Path -LiteralPath $appsModule)) {
         Invoke-BootstrapObsidianVaults -RepoRoot $PSScriptRoot -Distro $Distro -VaultPath $AddVault -RegisterOnly -DryRun:$DryRun
@@ -98,8 +93,8 @@ try {
         Install-BootstrapHostApps -RepoRoot $PSScriptRoot -DryRun:$DryRun
     }
     # App configuration follows the successful Linux foundation.
-    if ((-not $standalone -or $Status) -and -not $SkipApps -and (Test-Path -LiteralPath $appsModule)) {
-        Invoke-BootstrapApps -RepoRoot $PSScriptRoot -Distro $Distro -DryRun:$DryRun -Status:$Status
+    if ((-not $standalone) -and -not $SkipApps -and (Test-Path -LiteralPath $appsModule)) {
+        Invoke-BootstrapApps -RepoRoot $PSScriptRoot -Distro $Distro -DryRun:$DryRun
     }
 } catch {
     Write-Error -Message $_ -ErrorAction Continue

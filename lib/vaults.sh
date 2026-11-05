@@ -124,7 +124,7 @@ vault_abs() { # vault_abs <dir>: absolute path, the folder itself may not exist 
   echo "$parent/$(basename "$1")"
 }
 
-# Prints one summary line; DRIFT detail is left to --status.
+# Prints one summary line; DRIFT detail is left to dt.
 vault_add() { # vault_add <dir> [update]
   local dir name reg rel src dst update=${2:-} existing=0 copied=0 kept=0 updated=0 notes="" gitmode="" ign
   dir=$(vault_abs "$1") || exit 1
@@ -177,7 +177,7 @@ vault_add() { # vault_add <dir> [update]
   if [[ -n $update ]]; then
     counts="copied $copied, updated $updated"; (( DRY )) && counts="would copy $copied, would update $updated"
   else
-    counts="copied $copied, kept $kept that differ (see --status)"; (( DRY )) && counts="would copy $copied, kept $kept that differ"
+    counts="copied $copied, kept $kept that differ (see dt)"; (( DRY )) && counts="would copy $copied, kept $kept that differ"
   fi
   echo "$( (( DRY )) && echo '[dry-run] ')vault  $name  $dir  $counts$notes"
 }
@@ -232,7 +232,7 @@ vault_remove() { # vault_remove <dir>
   local dir reg
   dir=$(cd "$1" 2>/dev/null && pwd) || dir=$1
   reg=$VAULTS_DIR/$(basename "$dir")
-  [[ -L $reg && $(readlink "$reg") == "$dir" ]] || { echo "vault: $1 is not registered (see ./bootstrap.sh --status)"; exit 1; }
+  [[ -L $reg && $(readlink "$reg") == "$dir" ]] || { echo "vault: $1 is not registered (see dt)"; exit 1; }
   echo "unlink   $reg (vault files left as they are)"
   (( DRY )) || rm "$reg"
 }

@@ -83,16 +83,33 @@ def git_global(home: Path, *args: str) -> list[str]:
                           capture_output=True, text=True, timeout=30, check=False).stdout.splitlines()
 
 
+def shell_path(box) -> str:
+    """The shell suite's PATH, for bootstrap.sh and the git and zsh checks alike: the stubs, then
+    Homebrew and the system, so no tool from the caller's own bin dirs answers instead."""
+    return os.pathsep.join([str(box.bin), "/opt/homebrew/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"])
+
+
+@pytest.fixture(scope="session")
+def healthy_base(sandbox_base, build_once):
+    """A home after one full bootstrap, run once per pytest run; each healthy case clones it."""
+    def build(root: Path) -> None:
+        box = sandbox_base.clone(root)
+        box.commit(SYNC_STUB)
+        result = box.result(new_home(box, "h"), "--no-sync", env={"PATH": shell_path(box)})
+        assert result.returncode == 0, result.stdout
+    return type(sandbox_base)(build_once("fix-links-healthy", build))
+
+
 @pytest.fixture
-def sandbox(sandbox, monkeypatch):
-    # The shell suite's PATH, for bootstrap.sh and the git and zsh checks alike: the stubs, then
-    # Homebrew and the system, so no tool from the caller's own bin dirs answers instead.
-    monkeypatch.setenv("PATH", os.pathsep.join([str(sandbox.bin), "/opt/homebrew/bin", "/usr/bin", "/bin",
-                                                "/usr/sbin", "/sbin"]))
-    # WezTerm sets it in every pane, and --status then reports the linked config as shadowed.
-    monkeypatch.delenv("WEZTERM_CONFIG_FILE", raising=False)
-    sandbox.commit(SYNC_STUB)
-    return sandbox
+def sandbox(request, sandbox_base, tmp_path, monkeypatch):
+    # A case that asks for a healthy home starts from a clone of healthy_base, already bootstrapped.
+    if "healthy" in request.fixturenames:
+        box = request.getfixturevalue("healthy_base").clone(tmp_path)
+    else:
+        box = sandbox_base.clone(tmp_path)
+        box.commit(SYNC_STUB)
+    monkeypatch.setenv("PATH", shell_path(box))
+    return box
 
 
 def new_home(sandbox, name: str) -> Path:
@@ -109,11 +126,8 @@ def new_home(sandbox, name: str) -> Path:
 
 @pytest.fixture
 def healthy(sandbox) -> Path:
-    """A home after one full bootstrap: every base link starts healthy."""
-    home = new_home(sandbox, "h")
-    result = sandbox.result(home, "--no-sync")
-    assert result.returncode == 0, result.stdout
-    return home
+    """A home after one full bootstrap: every base link starts healthy (the sandbox fixture made it)."""
+    return sandbox.root / "h"
 
 
 def drift(home: Path) -> list[str]:
@@ -130,7 +144,7 @@ def test_a_dry_run_names_the_missing_links_and_creates_nothing(sandbox, healthy)
     assert [p for p in missing if os.path.lexists(p)] == []
 
 
-def test_missing_links_come_back_relative_and_status_turns_green(sandbox, healthy):
+def test_missing_links_come_back_relative_and_the_base_links_check_passes(sandbox, healthy):
     missing = drift(healthy)
     result = sandbox.result(healthy, "--fix-links")
     assert result.returncode == 0, result.stdout
@@ -139,8 +153,8 @@ def test_missing_links_come_back_relative_and_status_turns_green(sandbox, health
     assert {rel: (healthy / rel).resolve() for rel in DRIFTED} == {
         rel: sandbox.repo / src for rel, src in DRIFTED.items()}
     assert [rel for rel in DRIFTED if not is_relative(healthy / rel)] == []
-    status = sandbox.result(healthy, "--status")
-    assert status.returncode == 0 and has_line(rf"^base links ok={N} problems=0$", status.stdout), status.stdout
+    status = sandbox.check(healthy, "base-links")
+    assert status.returncode == 0 and status.stdout == "", status.stdout
 
 
 def test_an_absolute_managed_link_becomes_relative_without_a_backup(sandbox, healthy):
@@ -151,7 +165,7 @@ def test_an_absolute_managed_link_becomes_relative_without_a_backup(sandbox, hea
     assert result.returncode == 0 and named("relink", result.stdout) == [str(link)], result.stdout
     assert is_relative(link) and link.samefile(sandbox.repo / "git/tidy.sh")
     assert list(link.parent.glob("git-tidy.pre-bootstrap.*")) == []
-    status = sandbox.result(healthy, "--status")
+    status = sandbox.check(healthy, "base-links")
     assert status.returncode == 0, status.stdout
 
 
@@ -213,8 +227,14 @@ def test_links_into_another_checkout_are_foreign_and_left_alone(sandbox):
 
 
 def test_a_second_full_run_on_a_fresh_home_changes_nothing_and_the_install_works(sandbox):
+    # The rerun covers a pack and its Claude profile; without git/ and mcp/ the closing check still holds.
+    pack = sandbox.root / "packs/acme-pack"
+    shutil.copytree(REPO / "work_template", pack, symlinks=True, ignore=shutil.ignore_patterns("git", "mcp"))
+    (pack / "harness").mkdir()
+    (pack / "harness/profiles.json").write_text('{"claude": ["~/.acme-claude"]}\n')
+    sandbox.stub("claude", "exit 0")
     home = new_home(sandbox, "fresh")
-    first = sandbox.result(home, "--no-sync")
+    first = sandbox.result(home, "--no-sync", "--add-pack", str(pack))
     before = snapshot(home)
     time.sleep(1)  # one tick, so a rewrite cannot hide inside the same mtime
     second = sandbox.result(home, "--no-sync")
@@ -222,6 +242,7 @@ def test_a_second_full_run_on_a_fresh_home_changes_nothing_and_the_install_works
     assert len([e for e in before if e[0] == "L"]) >= N, "the install produced links to compare"
     assert snapshot(home) == before
     assert re.findall(r"^(?:link|relink|unlink|backup|prune|write|copy|create|changed|hooks) .*", second.stdout, re.MULTILINE) == []
+    assert str(home / ".codex/AGENTS.md") in named("ok", second.stdout), second.stdout
     assert porcelain(sandbox.repo) == ""
 
     # Behavior of the result, not the installer's own list.

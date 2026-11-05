@@ -32,7 +32,7 @@ WSL_SOURCES = ('wsl/zshrc', 'wsl/notify.sh', 'wsl/native-notify.py', 'wsl/termin
                'wsl/toast_policy.py', 'wsl/toast_agent.py',
                'windows/lib/notifications.ps1', 'windows/lib/toast-shortcut.cs')
 MACRO_SOURCES = ('wsl/tmux.conf', 'wsl/clone.sh', 'wsl/fanout.sh', 'wsl/program_clone_lease.py',
-                 'wsl/agent-summary.py', 'wsl/jump-agent.py', 'wsl/select-pane.py',
+                 'wsl/jump-agent.py', 'wsl/select-pane.py',
                  'wsl/quick-select.py', 'wsl/workspace.py', 'wsl/scrollback.py',
                  'wsl/open-file.py', 'wsl/pane-context.py', 'wsl/pane-command.py',
                  'wsl/opencode_session_owner.py', 'wsl/opencode_session_clone.py', 'wsl/opencode_session_fanout.py',

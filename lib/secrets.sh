@@ -43,20 +43,35 @@ secret_state() { # secret_state <file> <name>
 # A template line with a non-empty value is derived from other variables, not a secret to fill in.
 secret_is_derived() { grep -Eq "^$2=.+" "$1"; }
 
-# Names the user still has to fill in (one per line); empty output means nothing is missing.
-secrets_empty_names() {
-  local n
-  [[ -r $SECRETS_FILE && -r $SECRETS_TEMPLATE_BASE ]] || return 0
-  while IFS= read -r n; do
-    if secret_is_derived "$SECRETS_TEMPLATE" "$n"; then continue; fi
-    if [[ $(secret_state "$SECRETS_FILE" "$n") == empty ]]; then echo "$n"; fi
-  done < <(secret_names "$SECRETS_TEMPLATE")
-  return 0
+secrets_hint() {
+  local source failed=0
+  for source in work personal; do secrets_hint_source "$source"; done
+  mcp_helper_hint || failed=1
+  return "$failed"
 }
 
-secrets_hint() {
-  local source
-  for source in work personal; do secrets_hint_source "$source"; done
+# ~/.skills was a whole-store link. sync.py no longer creates it, and shared/ is not a skill,
+# so a consumer still launching that path dies with ENOENT before any network or VPN check.
+mcp_helper_hint() {
+  local f failed=0
+  local -a files=(
+    "$HOME/.cursor/mcp.json"
+    "$HOME/.claude.json"
+    "$HOME/Library/Application Support/Claude/claude_desktop_config.json"
+    "$HOME/Library/Application Support/Code/User/mcp.json"
+    "$HOME/.config/opencode/opencode.json"
+    "$HOME/.omp/agent/mcp.json"
+    "$HOME/.codex/config.toml"
+    "$HOME/.config/devin/mcp_config.json"
+  )
+  for f in "${files[@]}"; do
+    [[ -f $f ]] || continue
+    if grep -q '\.skills/shared/credential_exec\.py' "$f"; then
+      echo "secrets: $f still launches ~/.skills/shared/credential_exec.py; use $REPO/skills/shared/credential_exec.py"
+      failed=1
+    fi
+  done
+  return "$failed"
 }
 
 # A store whose template declares no names has nothing to hold yet, so it is neither created nor
@@ -70,9 +85,13 @@ secrets_hint_source() (
     secrets_template_empty || echo "secrets: $SECRETS_FILE is missing; run ./bootstrap.sh --secrets"
     return
   fi
-  local empty
-  empty=$(secrets_empty_names | paste -sd, - | sed 's/,/, /g')
+  local empty unverified states
+  states=$(python3 -B "$REPO/tools/secrets_advice.py" "$SECRETS_FILE" "$SECRETS_TEMPLATE")
+  [[ $states != secrets:* ]] || { echo "$states"; return 0; }
+  empty=$(awk '$1 == "empty" { print $2 }' <<<"$states" | paste -sd, - | sed 's/,/, /g')
+  unverified=$(awk '$1 == "unverified" { print $2 }' <<<"$states" | paste -sd, - | sed 's/,/, /g')
   [[ -z $empty ]] || echo "secrets: empty in $SECRETS_SOURCE.env: $empty; fill them in (./bootstrap.sh --secrets shows how)"
+  [[ -z $unverified ]] || echo "secrets: unverified in $SECRETS_SOURCE.env: $unverified; shell expressions were not executed"
   secrets_migration_hint
 )
 

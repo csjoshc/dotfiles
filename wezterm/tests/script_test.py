@@ -54,8 +54,9 @@ def notify(state, pane_id, extra_env=None, minimal=False):
         env = {"HOME": os.environ["HOME"], "PATH": "/usr/bin:/bin", "WEZTERM_UNIX_SOCKET": SOCK}
         if state != "clear": env["WEZTERM_PANE"] = str(pane_id)
     args = [NOTIFY, state] + ([str(pane_id)] if state == "clear" else [])
+    # No settle time: notify.sh writes the tint to the pane's tty before it exits, and bg() asks on that
+    # same tty, so the answer comes after the tint (or after a stray one on the wrong pane).
     r = subprocess.run(args, env=env, capture_output=True, text=True)
-    time.sleep(0.4)
     return r.returncode
 
 ORANGE, RED, GREEN = "#4a3524", "#4a2430", "#24392a"
@@ -110,9 +111,7 @@ def gui_like(state, pane_id):
            "WEZTERM_UNIX_SOCKET": TMP + "/gui-sock-12345", "WEZTERM_NOTIFY_MUX_SOCK": SOCK}
     if state != "clear": env["WEZTERM_PANE"] = str(pane_id)
     args = [NOTIFY, state] + ([str(pane_id)] if state == "clear" else [])
-    rc = subprocess.run(args, env=env, capture_output=True).returncode
-    time.sleep(0.4)
-    return rc
+    return subprocess.run(args, env=env, capture_output=True).returncode
 notify("waiting", A.id)
 check("T8 tint set", A.bg() == ORANGE, A.bg())
 rc = gui_like("clear", A.id)
@@ -121,6 +120,16 @@ gui_like("done", B.id)
 check("T8 done with a GUI socket in the env tints the right pane", B.bg() == GREEN and A.bg() == base_bg, f"{A.bg()} {B.bg()}")
 gui_like("clear", B.id)
 check("T8 and clears it", B.bg() == base_bg, B.bg())
+
+# T9: agent hooks still fire after the mux server is gone; the CLI must fail at once, not start one.
+none = TMP + "/none.sock"
+start = time.monotonic()
+r = subprocess.run([NOTIFY, "waiting"], capture_output=True, text=True,
+                   env=dict(ENV, WEZTERM_PANE=str(A.id), WEZTERM_UNIX_SOCKET=none, WEZTERM_NOTIFY_MUX_SOCK=none))
+took = time.monotonic() - start
+check("T9 a pane id with no mux server returns at once",
+      r.returncode == 0 and not r.stdout and took < 2 and not os.path.exists(none),
+      f"rc={r.returncode} out={r.stdout!r} took={took:.2f}s sock={os.path.exists(none)}")
 
 A.close(); B.close()
 print(f"SCRIPT TEST: {passed} passed, {len(failed)} failed")

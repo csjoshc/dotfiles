@@ -14,8 +14,9 @@ if [ "$mode" = stage ] && [[ $cmd == *$'\n'* || $cmd == *$'\r'* ]]; then
   echo "side-pane: stage takes a single line" >&2; exit 2
 fi
 
+# Every wezterm cli call passes --no-auto-start: with the mux gone, it would wait ~5 s for one.
 if [ "$mode" = close ]; then
-  if [ -n "${WEZTERM_PANE:-}" ]; then wezterm cli kill-pane --pane-id "$cmd"
+  if [ -n "${WEZTERM_PANE:-}" ]; then wezterm cli --no-auto-start kill-pane --pane-id "$cmd"
   elif [ -n "${TMUX:-}" ]; then tmux kill-pane -t "$cmd"
   elif [ -n "${ITERM_SESSION_ID:-}" ]; then
     osascript - "$cmd" <<'EOF'
@@ -56,18 +57,18 @@ wait_for_prompt() {
 if [ -n "${WEZTERM_PANE:-}" ] && command -v wezterm >/dev/null; then
   # The split focuses the new pane and activate-pane also switches tabs, so remember where the
   # user really was (maybe another tab) and go back there, not to the agent's pane.
-  focused=$(wezterm cli list-clients --format json 2>/dev/null | sed -n 's/.*"focused_pane_id": *\([0-9]*\).*/\1/p' | head -1)
-  split=(wezterm cli split-pane --pane-id "$WEZTERM_PANE" --right --percent 50 --cwd "$PWD")
+  focused=$(wezterm cli --no-auto-start list-clients --format json 2>/dev/null | sed -n 's/.*"focused_pane_id": *\([0-9]*\).*/\1/p' | head -1)
+  split=(wezterm cli --no-auto-start split-pane --pane-id "$WEZTERM_PANE" --right --percent 50 --cwd "$PWD")
   if [ "$mode" = run ]; then
     pane=$("${split[@]}" -- "$sh" -lc "$held")
   else
     pane=$("${split[@]}")
   fi
   # Hand focus back before any waiting; typing into a pane does not need it focused.
-  wezterm cli activate-pane --pane-id "${focused:-$WEZTERM_PANE}"
+  wezterm cli --no-auto-start activate-pane --pane-id "${focused:-$WEZTERM_PANE}"
   if [ "$mode" = stage ]; then
-    wait_for_prompt wezterm cli get-text --pane-id "$pane"
-    printf '%s' "$cmd" | wezterm cli send-text --pane-id "$pane" --no-paste
+    wait_for_prompt wezterm cli --no-auto-start get-text --pane-id "$pane"
+    printf '%s' "$cmd" | wezterm cli --no-auto-start send-text --pane-id "$pane" --no-paste
   fi
   echo "side-pane: WezTerm pane $pane ($mode)"
 elif [ -n "${TMUX:-}" ]; then

@@ -97,6 +97,7 @@ def test_silent_crash_denies_with_the_exit_status(tmp_path: Path) -> None:
     assert "exited 3" in decision(proc)["permissionDecisionReason"]
 
 
+@pytest.mark.slow
 def test_gate_timeout_denies(tmp_path: Path) -> None:
     slow = "import time\ntime.sleep(30)\n"
     proc = run(sandbox(tmp_path, gate=slow), shell_cmd("gh pr view 1"), timeout=20)

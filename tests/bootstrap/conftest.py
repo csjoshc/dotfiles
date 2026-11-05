@@ -1,7 +1,6 @@
 """The sandbox fixture for tests that run bootstrap.sh against a throwaway HOME.
 
-Ports fixture_init and fixture_copy_repo from tests/lib/fixture.sh; delete that file with the last
-*_test.sh that sources it.
+The tree is built once per pytest run, shared by every xdist worker, and cloned into each test's tmp_path.
 """
 
 import contextlib
@@ -10,9 +9,11 @@ import shutil
 import signal
 import subprocess
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
+from shared_tree import clone_renamed
 
 REPO = Path(__file__).resolve().parents[2]
 # A real run takes seconds; this only keeps a hung bootstrap from stalling the suite.
@@ -24,12 +25,17 @@ NO_SKILL_SOURCES = {"skills/sync/skill-sources.json": "[]\n"}
 
 class Sandbox:
     """A temp dir whose bin/ shadows each external command bootstrap.sh runs, a committed copy of this
-    checkout whose bootstrap.sh runs, and homes to run it in."""
+    checkout whose bootstrap.sh runs, and homes to run it in. Built once per process, cloned per test."""
 
     def __init__(self, root: Path) -> None:
         self.root = root
         self.bin = root / "bin"
         self.apps = root / "apps"
+        self.repo = root / "repo"
+
+    @classmethod
+    def build(cls, root: Path) -> "Sandbox":
+        self = cls(root)
         self.bin.mkdir()
         self.apps.mkdir()
         python = shutil.which("python3.12") or shutil.which("python3")
@@ -39,8 +45,9 @@ class Sandbox:
         # The real code CLI writes logs under the throwaway HOME and breaks the idempotence diff.
         self.stub("code", "exit 0")
         # Any version passes the status check; config get/set go to a fake that writes config.yml.
+        # -S: the fake needs only the stdlib, and a first run makes 16 calls (54 ms each with site, 29 without).
         self.stub("omp", f'[ "$1" = --version ] && {{ echo omp/0.0.0; exit 0; }}\n'
-                         f"exec python3 '{REPO}/harness/tests/fake_omp.py' \"$@\"")
+                         f"exec python3 -I -S '{REPO}/harness/tests/fake_omp.py' \"$@\"")
         # cc-safety-net laid out as npm installs it (harness/ resolves the package from the bin link);
         # it denies everything, which is all the status probe asks. npm is stubbed so nothing downloads.
         guard = root / "guard/lib/node_modules/cc-safety-net"
@@ -52,9 +59,21 @@ class Sandbox:
         cli = guard / "dist/bin/cc-safety-net.js"
         cli.write_text("#!/bin/sh\necho '{\"hookSpecificOutput\":{\"permissionDecision\":\"deny\"}}'\n")
         cli.chmod(0o755)
-        (self.bin / "cc-safety-net").symlink_to(cli)
+        # Relative, so each clone's harness/ resolves its own package, not the base's.
+        (self.bin / "cc-safety-net").symlink_to(os.path.relpath(cli, self.bin))
         self.stub("npm", "exit 0")
         self.repo = self._copy_repo()
+        return self
+
+    def clone(self, root: Path) -> "Sandbox":
+        """A private copy-on-write clone of this tree at `root`, which may already exist.
+
+        A home bootstrap.sh ran in names this tree in absolute links and config files; the clone's
+        copy names the clone instead, as if bootstrap.sh had run there.
+        """
+        # The checkout copy names no sandbox, and walking it would cost more than the clone.
+        clone_renamed(self.root, root, skip=("repo",))
+        return Sandbox(root)
 
     def stub(self, name: str, body: str) -> None:
         """Puts a /bin/sh script called `name` first on bootstrap.sh's PATH."""
@@ -88,6 +107,9 @@ class Sandbox:
         for rel, text in NO_SKILL_SOURCES.items():
             (copy / rel).write_text(text)
         self.git(copy, "init", "-q")
+        # A clone has new inodes and ctimes; without these its first status re-reads every file.
+        self.git(copy, "config", "core.checkStat", "minimal")
+        self.git(copy, "config", "core.trustCtime", "false")
         self.git(copy, "add", "-A")
         self.git(copy, "commit", "-qm", "copy")
         return copy
@@ -110,12 +132,10 @@ class Sandbox:
         return os.path.abspath(os.path.join(os.path.realpath(link.parent), os.readlink(link)))
 
     @staticmethod
-    def git(repo: Path, *args: str) -> None:
-        # The caller's git config could add hooks or a template to these commits.
-        subprocess.run(["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t",
-                        "-c", "commit.gpgsign=false", *args],
-                       env={**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"},
-                       timeout=60, check=True)
+    def git(repo: Path, *args: str) -> str:
+        return subprocess.run(["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t",
+                               "-c", "commit.gpgsign=false", *args], stdout=subprocess.PIPE, text=True, timeout=60,
+                              check=True).stdout
 
     def result(self, home: Path, *args: str, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
         """Runs bootstrap.sh as `home`'s user; stdout holds stdout and stderr interleaved."""
@@ -138,16 +158,28 @@ class Sandbox:
                 raise
         return subprocess.CompletedProcess(cmd, proc.returncode, out)
 
+    def check(self, home: Path, name: str, *, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
+        """Run one validator owned by dt without bootstrapping the fixture home."""
+        return subprocess.run(['bash', str(self.repo / 'lib/check.sh'), name],
+                              env={**os.environ, 'HOME': str(home),
+                                   'PATH': f"{self.bin}{os.pathsep}{os.environ['PATH']}", **(env or {})},
+                              capture_output=True, text=True, timeout=TIMEOUT)
+
     def run(self, home: Path, *args: str, env: dict[str, str] | None = None) -> str:
         """Runs bootstrap.sh as `home`'s user and returns stdout and stderr interleaved."""
         return self.result(home, *args, env=env).stdout
 
 
-@pytest.fixture
-def sandbox(tmp_path: Path) -> Sandbox:
+@pytest.fixture(scope="session")
+def sandbox_base(build_once: Callable[[str, Callable[[Path], object]], Path]) -> Sandbox:
     if sys.platform != "darwin":
         pytest.skip("bootstrap.sh is macOS only")
-    return Sandbox(tmp_path)
+    return Sandbox(build_once("sandbox", Sandbox.build))
+
+
+@pytest.fixture
+def sandbox(sandbox_base: Sandbox, tmp_path: Path) -> Sandbox:
+    return sandbox_base.clone(tmp_path)
 
 
 # Every test whose fixture closure holds sandbox runs bootstrap.sh, so it is e2e with no per-file mark,

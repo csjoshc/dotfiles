@@ -1,8 +1,12 @@
 """Tests for skill_audit.py, including the gate over this repository's own skills tree."""
+import contextlib
+import importlib.util
+import io
 import os
 import subprocess
 import sys
 from pathlib import Path
+from unittest import mock
 
 import pytest
 
@@ -26,20 +30,41 @@ def write(path, text):
     return path
 
 
+_MODULE = None
+
+
 def audit(root, *flags):
+    """skill_audit.py's main() in this process: a fresh interpreter per case was most of this file's time.
+    The two tests below that use audit_process cover the script's own exit code."""
+    global _MODULE
+    if _MODULE is None:
+        spec = importlib.util.spec_from_file_location("skill_audit", SCRIPT)
+        _MODULE = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(_MODULE)
+    argv = [str(SCRIPT), str(root), *flags]
+    out, err = io.StringIO(), io.StringIO()
+    with mock.patch.object(sys, "argv", argv), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        try:
+            code = _MODULE.main()
+        except SystemExit as exc:  # argparse's usage errors
+            code = exc.code if isinstance(exc.code, int) else 1
+    return subprocess.CompletedProcess(argv, code, out.getvalue(), err.getvalue())
+
+
+def audit_process(root, *flags):
     return subprocess.run([sys.executable, "-B", str(SCRIPT), str(root), *flags],
                           capture_output=True, text=True)
 
 
 def test_repository_skills_tree_passes():
-    result = audit(SKILLS_ROOT, "--ignore", ".vendor", "--ignore", "archify")
+    result = audit_process(SKILLS_ROOT, "--ignore", ".vendor", "--ignore", "archify")
     assert result.returncode == 0, result.stdout + result.stderr
     assert "FAIL: 0" in result.stdout
 
 
 def test_broken_first_party_skill_fails(tmp_path):
     write(tmp_path / "bad" / "SKILL.md", "# no frontmatter\n")
-    result = audit(tmp_path)
+    result = audit_process(tmp_path)
     assert result.returncode == 1
     assert "[FAIL] bad/SKILL.md :: frontmatter" in result.stdout
 

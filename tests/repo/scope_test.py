@@ -3,7 +3,6 @@
 A small hand-written map stands in for tests/suites.toml; suites_map_test.py checks the real one.
 """
 
-import os
 import subprocess
 import sys
 from pathlib import Path
@@ -15,18 +14,18 @@ import scope  # noqa: E402
 
 GROUPS = {
     "repo": scope.Group("repo", tests=("tests/repo",), always=True, covers=(".gitattributes",)),
-    "bootstrap": scope.Group("bootstrap", tests=("tests/bootstrap",), shell=True, covers=("bootstrap.sh", "lib/*")),
+    "bootstrap": scope.Group("bootstrap", tests=("tests/bootstrap",), covers=("bootstrap.sh", "lib/packs.sh"),
+                             files={"tests/bootstrap/a_test.py": ("lib/x.sh",), "tests/bootstrap/b_test.py": ("lib/y.sh",)}),
     "wsl": scope.Group("wsl", suite="wsl", covers=("wsl/*", "lib/packs.sh")),
     "skills": scope.Group("skills", suite="skills", covers=("skills/*",)),
 }
 UNTESTED = ("docs/*",)
 EVERYTHING = ("tests/run.sh",)
-# A user templateDir would install this repo's hooks into the fixture repo, and its ref guard blocks commits.
-GIT_ENV = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+E2E_ONLY = ("nvim/init.lua",)
 
 
 def selected(*changed: str) -> scope.Selection:
-    return scope.select(changed, GROUPS, UNTESTED, EVERYTHING)
+    return scope.select(changed, GROUPS, UNTESTED, EVERYTHING, E2E_ONLY)
 
 
 def test_a_covered_path_runs_its_group_and_the_always_groups():
@@ -62,29 +61,57 @@ def test_no_change_runs_nothing():
     assert selected().groups == ()
 
 
-def plan(*changed: str, unmarked: tuple[str, ...] = ("a_test.sh",), e2e: tuple[str, ...] = ()) -> scope.Plan:
-    return scope.plan(selected(*changed), GROUPS, unmarked, e2e)
+def plan(*changed: str) -> scope.Plan:
+    return scope.plan(selected(*changed), GROUPS)
 
 
-def test_the_plan_merges_pytest_paths_suites_and_the_shell_flag():
-    assert plan("lib/packs.sh") == scope.Plan(suites=("bootstrap", "wsl"), pytest=("tests/bootstrap", "tests/repo"),
-                                              shell=("a_test.sh",), shell_e2e=())
-    assert plan("skills/a.md") == scope.Plan(suites=("bootstrap", "skills"), pytest=("tests/repo",), shell=(),
-                                             shell_e2e=())
-    assert plan() == scope.Plan(suites=(), pytest=(), shell=(), shell_e2e=())
+def test_the_plan_merges_pytest_paths_and_suites():
+    assert plan("lib/packs.sh") == scope.Plan(suites=("bootstrap", "wsl"), pytest=("tests/bootstrap", "tests/repo"))
+    assert plan("skills/a.md") == scope.Plan(suites=("bootstrap", "skills"), pytest=("tests/repo",), skills=("all",))
+    assert plan() == scope.Plan(suites=(), pytest=())
 
 
-def test_the_plan_runs_unmarked_shell_suites_and_names_the_e2e_ones():
-    result = plan("lib/a.sh", unmarked=("fast_test.sh",), e2e=("slow_test.sh",))
-    assert (result.shell, result.shell_e2e) == (("fast_test.sh",), ("slow_test.sh",))
-    # A change no shell group covers neither runs a shell suite nor reports one as left out.
-    assert plan("skills/a.md", unmarked=("fast_test.sh",), e2e=("slow_test.sh",)).shell_e2e == ()
+def test_a_path_only_file_entries_read_runs_just_those_test_files():
+    assert plan("lib/x.sh").pytest == ("tests/bootstrap/a_test.py", "tests/repo")
+    assert plan("lib/x.sh", "lib/y.sh").pytest == ("tests/bootstrap/a_test.py", "tests/bootstrap/b_test.py", "tests/repo")
+
+
+def test_a_group_cover_runs_the_whole_group_beside_a_file_hit():
+    assert plan("lib/x.sh", "bootstrap.sh").pytest == ("tests/bootstrap", "tests/repo")
+
+
+def test_editing_a_listed_test_file_runs_only_that_file():
+    assert plan("tests/bootstrap/b_test.py").pytest == ("tests/bootstrap/b_test.py", "tests/repo")
+
+
+def test_an_e2e_only_path_runs_only_the_always_groups_and_names_the_e2e_run():
+    result = selected("nvim/init.lua")
+    assert (result.groups, result.unmatched) == (("repo",), ())
+    assert result.reasons == (("nvim/init.lua", ("e2e only; tests/run.sh --changed --e2e runs it",)),)
+
+
+def test_with_e2e_an_e2e_only_path_runs_every_test_file_that_reads_bootstrap_sh():
+    # bootstrap covers bootstrap.sh, so it runs whole; a file of another group whose entry names it runs too.
+    skills = scope.Group("skills", suite="skills", covers=("skills/*",),
+                         files={"skills/a/test_a.py": ("bootstrap.sh",), "skills/b/test_b.py": ()})
+    groups = {**GROUPS, "skills": skills}
+    result = scope.select(["nvim/init.lua"], groups, UNTESTED, EVERYTHING, E2E_ONLY, e2e=True)
+    assert result.reasons == (("nvim/init.lua", ("bootstrap", "skills (skills/a/test_a.py)")),)
+    assert scope.plan(result, groups) == scope.Plan(suites=("bootstrap", "skills"),
+                                                    pytest=("tests/bootstrap", "tests/repo"), skills=("skills/a/test_a.py",))
+
+
+def test_the_e2e_flag_reaches_the_selection(tmp_path: Path, capsys: pytest.CaptureFixture[str]):
+    assert scope.main(["--e2e", "--map", str(write_map(tmp_path)), "--paths", "nvim/init.lua"]) == 0
+    out, err = capsys.readouterr()
+    assert out.splitlines() == ["suites: bootstrap", "pytest: tests/bootstrap tests/repo", "skills: "]
+    assert "nvim/init.lua: bootstrap\n" in err
 
 
 def git(repo: Path, *args: str) -> str:
     return subprocess.run(["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t",
                            "-c", "commit.gpgsign=false", *args],
-                          capture_output=True, text=True, timeout=30, check=True, env=GIT_ENV).stdout
+                          capture_output=True, text=True, timeout=30, check=True).stdout
 
 
 @pytest.fixture
@@ -114,14 +141,39 @@ def test_changed_paths_are_everything_since_the_merge_base_including_the_working
     assert scope.changed_paths(repo, "base") == ("a.txt", "b.txt", "gone.txt", "new.txt")
 
 
-def test_cli_prints_the_plan_and_names_uncovered_paths(tmp_path: Path):
+def write_map(tmp_path: Path) -> Path:
     suites = tmp_path / "suites.toml"
-    suites.write_text('everything = ["tests/run.sh"]\nuntested = ["docs/*"]\n\n[repo]\ntests = ["tests/repo"]\nalways = true\n\n'
-                      '[wsl]\nsuite = "wsl"\ncovers = ["wsl/*"]\n')
-    out = subprocess.run([sys.executable, str(Path(scope.__file__)), "--map", str(suites), "--paths", "wsl/x.sh"],
-                         capture_output=True, text=True, timeout=30, check=True)
-    assert out.stdout.splitlines() == ["suites: bootstrap wsl", "pytest: tests/repo", "shell: ", "shell e2e: "]
+    suites.write_text('everything = ["tests/run.sh"]\nuntested = ["docs/*"]\ne2e_only = ["nvim/init.lua"]\n\n'
+                      '[repo]\ntests = ["tests/repo"]\nalways = true\n\n'
+                      '[bootstrap]\ntests = ["tests/bootstrap"]\ncovers = ["bootstrap.sh"]\n\n'
+                      '[bootstrap.files]\n"tests/bootstrap/a_test.py" = ["lib/x.sh"]\n\n'
+                      '[wsl]\nsuite = "wsl"\ncovers = ["wsl/*"]\n\n'
+                      '[skills]\nsuite = "skills"\ncovers = ["skills/conftest.py"]\n\n'
+                      '[skills.files]\n"skills/a/test_a.py" = ["skills/a/*"]\n"skills/b/test_b.py" = ["skills/b/*"]\n')
+    return suites
+
+
+def cli(tmp_path: Path, *paths: str) -> subprocess.CompletedProcess[str]:
+    suites = write_map(tmp_path)
+    return subprocess.run([sys.executable, str(Path(scope.__file__)), "--map", str(suites), "--paths", *paths],
+                          capture_output=True, text=True, timeout=30, check=True)
+
+
+def test_cli_prints_the_plan_and_names_uncovered_paths(tmp_path: Path):
+    out = cli(tmp_path, "wsl/x.sh")
+    assert out.stdout.splitlines() == ["suites: bootstrap wsl", "pytest: tests/repo", "skills: "]
     assert "wsl/x.sh: wsl" in out.stderr
-    out = subprocess.run([sys.executable, str(Path(scope.__file__)), "--map", str(suites), "--paths", "new/y"],
-                         capture_output=True, text=True, timeout=30, check=True)
+    out = cli(tmp_path, "skills/a/SKILL.md", "lib/x.sh")
+    assert out.stdout.splitlines()[:3] == ["suites: bootstrap skills", "pytest: tests/bootstrap/a_test.py tests/repo",
+                                           "skills: skills/a/test_a.py"]
+    assert "lib/x.sh: bootstrap (tests/bootstrap/a_test.py)" in out.stderr
+    assert cli(tmp_path, "skills/a/x.md", "skills/conftest.py").stdout.splitlines()[2] == "skills: all"
+    assert "new/y: no group covers it; running everything" in cli(tmp_path, "new/y").stderr
+
+
+def test_an_uncovered_path_still_runs_every_group_whole(tmp_path: Path):
+    out = cli(tmp_path, "lib/x.sh", "skills/a/x.md", "new/y")
+    assert out.stdout.splitlines()[:3] == ["suites: bootstrap skills wsl", "pytest: tests/bootstrap tests/repo",
+                                           "skills: all"]
     assert "new/y: no group covers it; running everything" in out.stderr
+

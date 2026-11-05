@@ -118,6 +118,7 @@
         "bootstrap.sh",
         "git/**",
         "lib/common.sh",
+        "lib/git_setup.sh",
         "lib/links.sh"
       ],
       "check": ["lib/check.sh", "base-links"],
@@ -189,13 +190,13 @@
     },
     {
       "id": "harness",
-      "title": "agent harness config keys",
+      "title": "agent registrations and defaults (execution unverified)",
       "platforms": ["mac"],
       "owns": [
         "harness/**",
         "wezterm/omp/wezterm-notify.js"
       ],
-      "check": ["python3", "harness/apply.py", "--check", "--profile", "mac"],
+      "check": ["python3", "-B", "harness/apply.py", "--check", "--profile", "mac"],
       "apply": ["python3", "harness/apply.py", "--profile", "mac"],
       "activate": {"kind": "none", "safe": true},
       "risk": "safe"
@@ -310,6 +311,14 @@
       "activate": {"kind": "none", "safe": true, "hint": "run the vault owner for this host (see docs/windows.md for Windows)"}
     },
     {
+      "id": "secrets",
+      "title": "declared secrets (advisory)",
+      "platforms": ["mac", "linux"],
+      "owns": [],
+      "check": ["bash", "lib/check.sh", "secrets"],
+      "activate": {"kind": "none", "safe": true}
+    },
+    {
       "id": "agents-md-length",
       "title": "global agent memory file is under its cap",
       "platforms": ["mac", "linux"],
@@ -322,7 +331,8 @@
       "title": "Windows host setup and WSL foundation",
       "platforms": ["windows"],
       "owns": [],
-      "check": ["pwsh", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", "bootstrap.ps1", "-Status"],
+      "check": ["pwsh", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", "windows/check.ps1"],
+      "check_timeout": 120,
       "activate": {"kind": "none", "safe": true, "hint": "review drift and reconcile with bootstrap.ps1 from the primary checkout"}
     },
     {
@@ -375,13 +385,13 @@
     },
     {
       "id": "wsl-harness",
-      "title": "WSL agent harness gates and defaults",
+      "title": "WSL agent registrations and defaults (execution unverified)",
       "platforms": ["linux"],
       "owns": [
         "harness/**",
         "skills/hooks/**"
       ],
-      "check": ["python3", "harness/apply.py", "--check", "--profile", "wsl", "claude.deny", "claude.gate", "codex.gate", "devin.gate", "opencode.gate", "opencode.permissions", "omp.gate", "omp.defaults", "claude.safety", "codex.safety", "devin.safety", "opencode.safety", "omp.safety"],
+      "check": ["python3", "-B", "harness/apply.py", "--check", "--profile", "wsl", "claude.deny", "claude.gate", "codex.gate", "devin.gate", "opencode.gate", "opencode.permissions", "omp.gate", "omp.defaults", "claude.safety", "codex.safety", "devin.safety", "opencode.safety", "omp.safety"],
       "apply": ["python3", "harness/apply.py", "--profile", "wsl", "claude.deny", "claude.gate", "codex.gate", "devin.gate", "opencode.gate", "opencode.permissions", "omp.gate", "omp.defaults", "claude.safety", "codex.safety", "devin.safety", "opencode.safety", "omp.safety"],
       "activate": {"kind": "restart", "safe": false, "hint": "start a fresh agent session; trust new Codex hooks in /hooks"}
     },

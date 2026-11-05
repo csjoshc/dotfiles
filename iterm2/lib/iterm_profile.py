@@ -1,6 +1,9 @@
 # Dynamic Profile for iTerm2. Source of truth for the bootstrap profile, its keys and the help list.
 # Action ids are from iTerm2's sources/Keyboard/iTermKeyBindingAction.h.
 
+import json
+import os
+
 try:
     from .agent import KIND_BG
 except ImportError:
@@ -43,7 +46,8 @@ PREFERENCES = (
     ("DimOnlyText", False),
     ("DimBackgroundWindows", True),
     ("SplitPaneDimmingAmount", PANE_DIMMING),
-    # Match WezTerm: OSC 52 clipboard, always-dark tab bar, own tabs, no scroll animation.
+    # Match WezTerm: OSC 52 clipboard, dark tab bar (light in light mode, preferences()), own
+    # tabs, no scroll animation.
     ("AllowClipboardAccess", True),
     ("TabStyleWithAutomaticOption", 1),
     ("AppleWindowTabbingMode", "manual"),
@@ -77,6 +81,57 @@ MOCHA = {
     "Ansi 14 Color": "94E2D5",
     "Ansi 15 Color": "A6ADC8",
 }
+
+# Catppuccin Latte in the same slots, for light mode (Cmd+Shift+T). Accents are latte_ink in
+# theme/palette.json: Latte's own yellow, pink and sky are under 2.5:1 on the background.
+LATTE = {
+    "Background Color": "EFF1F5",
+    "Foreground Color": "4C4F69",
+    "Bold Color": "4C4F69",
+    "Cursor Color": "7C7F93",
+    "Cursor Text Color": "EFF1F5",
+    "Link Color": "0374A1",
+    "Selected Text Color": "4C4F69",
+    "Selection Color": "ACB0BE",
+    "Ansi 0 Color": "5C5F77",
+    "Ansi 1 Color": "D20F39",
+    "Ansi 2 Color": "327C21",
+    "Ansi 3 Color": "996114",
+    "Ansi 4 Color": "1E66F5",
+    "Ansi 5 Color": "8839EF",
+    "Ansi 6 Color": "13797E",
+    "Ansi 7 Color": "ACB0BE",
+    "Ansi 8 Color": "6C6F85",
+    "Ansi 9 Color": "D20F39",
+    "Ansi 10 Color": "327C21",
+    "Ansi 11 Color": "996114",
+    "Ansi 12 Color": "1E66F5",
+    "Ansi 13 Color": "8839EF",
+    "Ansi 14 Color": "13797E",
+    "Ansi 15 Color": "BCC0CC",
+}
+COLORS = {"dark": MOCHA, "light": LATTE}
+# TabStyleWithAutomaticOption: 0 light, 1 dark; the tab bar follows the mode like WezTerm's.
+TAB_STYLE = {"dark": 1, "light": 0}
+
+
+def appearance_path():
+    # The one word WezTerm's Cmd+Shift+T writes too (wezterm/lib/look.lua).
+    state = os.environ.get("XDG_STATE_HOME") or os.path.join(os.environ.get("HOME", ""), ".local", "state")
+    return os.path.join(state, "dotfiles", "appearance")
+
+
+def appearance():
+    try:
+        with open(appearance_path(), encoding="utf-8") as f:
+            return "light" if f.readline().strip() == "light" else "dark"
+    except OSError:
+        return "dark"
+
+
+def preferences(mode=None):
+    tab_style = TAB_STYLE[mode or appearance()]
+    return tuple((key, tab_style if key == "TabStyleWithAutomaticOption" else value) for key, value in PREFERENCES)
 
 
 def _menu(title, identifier=None):
@@ -133,6 +188,7 @@ BINDINGS = (
     ("Panes", RETURN, CMD | SHIFT, _menu("Maximize Active Pane"), "Zoom pane (toggle)", "pane.zoom"),
     ("Window", RETURN, CMD, {"Action": TOGGLE_FULLSCREEN, "Text": ""}, "Toggle fullscreen", "window.fullscreen"),
     ("Window", ord("k"), CMD, _menu("Clear Buffer"), "Clear scrollback", "scrollback.clear"),
+    ("Window", ord("T"), CMD | SHIFT, _rpc("bootstrap_toggle_appearance"), "Toggle light and dark mode", "window.appearance"),
     ("Editing", DELETE, CMD, {"Action": SEND_HEX, "Text": "0x15"}, "Delete to line start", "editing.delete_line_start"),
     ("Editing", LEFT, OPT | FN, _escape("b"), "Word back", "editing.word_back"),
     ("Editing", RIGHT, OPT | FN, _escape("f"), "Word forward", "editing.word_forward"),
@@ -236,8 +292,8 @@ def keyboard_map():
     return keys
 
 
-def profile():
-    colors = {name: _color(hex_rgb) for name, hex_rgb in MOCHA.items()}
+def profile(mode=None):
+    colors = {name: _color(hex_rgb) for name, hex_rgb in COLORS[mode or appearance()].items()}
     return {
         "Name": NAME,
         "Guid": GUID,
@@ -273,8 +329,13 @@ def profile():
     }
 
 
-def dynamic_profiles():
-    return {"Profiles": [profile()]}
+def dynamic_profiles(mode=None):
+    return {"Profiles": [profile(mode)]}
+
+
+def dynamic_profiles_json(mode=None):
+    # Byte for byte what install.sh writes and --check compares, so a toggle never reads as stale.
+    return json.dumps(dynamic_profiles(mode), indent=2) + "\n"
 
 
 # Keep a mention of the done color so a theme change has one place to look.

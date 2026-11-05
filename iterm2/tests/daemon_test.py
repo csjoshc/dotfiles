@@ -39,6 +39,8 @@ class Base(unittest.TestCase):
         fake.reset()
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
+        # Dark unless a test writes the appearance file; your own mode must not change results.
+        self.enterContext(patch.dict(os.environ, XDG_STATE_HOME=os.path.join(self.tmp.name, "state")))
         self.app = fake.App()
         self.window = self.app.add_window()
         self.tab = self.window.current_tab
@@ -585,6 +587,46 @@ class StatusTests(Base):
 
         run(go())
         self.assertTrue(self.other.variables["user.agent_status"].startswith("waiting:"))
+
+
+class AppearanceTests(Base):
+    def setUp(self):
+        super().setUp()
+        self.d.profile_path = os.path.join(self.tmp.name, "DynamicProfiles", "bootstrap.json")
+        self.d.staging = os.path.join(self.tmp.name, "staging")
+        os.makedirs(os.path.dirname(self.d.profile_path))
+        Path(self.d.profile_path).write_text(profile.dynamic_profiles_json("dark"))
+
+    def test_toggle_writes_the_mode_recolors_the_profile_and_flips_the_tab_style(self):
+        for mode, tab_style in (("light", 0), ("dark", 1)):
+            with self.subTest(mode=mode):
+                run(self.d.toggle_appearance())
+                self.assertEqual(profile.appearance(), mode)
+                self.assertEqual(Path(self.d.profile_path).read_text(), profile.dynamic_profiles_json(mode))
+                self.assertEqual(fake.PREFERENCES[-1], ("TabStyleWithAutomaticOption", tab_style))
+        self.assertEqual(os.listdir(os.path.dirname(self.d.profile_path)), ["bootstrap.json"])
+
+    def test_a_flagged_pane_takes_the_light_tint(self):
+        other = fake.Session(self.tab)
+        self.tab.sessions.append(other)
+        run(self.d.apply_event({"verb": "waiting", "session": other.session_id, "ts": int(time.time())}))
+        self.assertTrue(any("\033]11;#4a3524" in i for i in other.injected))
+        run(self.d.toggle_appearance())
+        self.assertTrue(any("\033]11;#f8e0c8" in i for i in other.injected))
+
+    def test_focus_catches_up_with_a_toggle_from_wezterm(self):
+        path = Path(profile.appearance_path())
+        path.parent.mkdir(parents=True)
+        path.write_text("light\n")
+        run(self.d.safe_focus())
+        self.assertEqual(self.d.mode, "light")
+        self.assertEqual(Path(self.d.profile_path).read_text(), profile.dynamic_profiles_json("light"))
+
+    def test_without_an_installed_profile_there_is_nothing_to_recolor(self):
+        os.remove(self.d.profile_path)
+        run(self.d.toggle_appearance())
+        self.assertFalse(os.path.exists(self.d.profile_path))
+        self.assertEqual(profile.appearance(), "light")
 
 
 class HelpTests(Base):

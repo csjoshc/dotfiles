@@ -1,8 +1,8 @@
 {
   "definition_sha256": {
-    "iterm2/lib/iterm_profile.py": "b7865917203aaa83798f0966c9915a25561f1afe3eeee5c0c97dffa8ecc28d4f",
-    "warp/lib/warp_config.py": "48e1a5e534c961e67efa4140d1606e199ba3731e7d25ffa2b288251f45d3870c",
-    "wezterm/lib/shortcuts.lua": "8b27eb0cd0794339c8ff81e7310495663e252fb9cb9883107c8fb9991d1a0aba",
+    "iterm2/lib/iterm_profile.py": "b22c109da0e22d68edb50ab9247ee1b4be576dddbc981419200500fc5120b2ea",
+    "warp/lib/warp_config.py": "c095446d20f9e12e9c7547064ccdab99b89f58d501b82f5aca784cf7bfab2c8e",
+    "wezterm/lib/shortcuts.lua": "b795369fe452abaf95e8943ca2c7c2e7c44f994e3b010326a30f332574721f9b",
     "wezterm/lib/platform.lua": "2cae579b5d9485c4607c76337bad6af946c2809da4355779940fbfc4ac8c6a73",
     "wezterm/export_bindings.lua": "be0c5733ffa2b018ce3138c53590ab69bd388addc3d3b3b8c611838167385b67"
   },
@@ -3282,6 +3282,60 @@
             }
           },
           "requires": []
+        }
+      }
+    },
+    {
+      "id": "window.appearance",
+      "targets": {
+        "iterm2-mac": {
+          "id": "window.appearance",
+          "group": "Window",
+          "chord": "⇧⌘T",
+          "description": "Toggle light and dark mode",
+          "status": "configured",
+          "action": {
+            "Action": 60,
+            "Text": "bootstrap_toggle_appearance()"
+          },
+          "requires": [
+            "iTerm2 Python runtime and bootstrap daemon"
+          ]
+        },
+        "wezterm-mac": {
+          "bindings": [
+            {
+              "key": "t",
+              "mods": "CMD|SHIFT"
+            }
+          ],
+          "chord": "⇧⌘T",
+          "description": "Toggle light and dark mode",
+          "group": "Window",
+          "id": "window.appearance",
+          "key": "t",
+          "mods": "CMD|SHIFT",
+          "requires": [],
+          "status": "configured"
+        },
+        "warp-mac": {
+          "id": "window.appearance",
+          "chord": "",
+          "status": "unsupported",
+          "description": "no built-in action flips between two themes; Warp stays on the Mocha theme",
+          "requires": []
+        },
+        "wezterm-windows": {
+          "id": "window.appearance",
+          "chord": "",
+          "status": "unsupported",
+          "description": "Light mode is Mac-only for now; WSL tmux and Windows Terminal have no Latte theme yet."
+        },
+        "windows-terminal": {
+          "id": "window.appearance",
+          "chord": "",
+          "status": "unsupported",
+          "description": "Light mode is Mac-only for now; WSL tmux and Windows Terminal have no Latte theme yet."
         }
       }
     },
