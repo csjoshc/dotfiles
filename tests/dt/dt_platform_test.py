@@ -43,8 +43,7 @@ class GuardPlatformReport(unittest.TestCase):
             with self.subTest(name=name), mock.patch.object(dt.sys, "platform", "win32"):
                 entry = {"id": name, "platforms": ["mac", "linux"]}
                 report = dt.observe_entry(entry, ".", False, lambda: [])
-                self.assertIn("unsupported", report["skip"])
-                self.assertIn("WSL", report["skip"])
+                self.assertIn("platform windows is not in", report["skip"])
 
 
 class ProcessBoundary(unittest.TestCase):
@@ -132,7 +131,7 @@ class WindowsReport(unittest.TestCase):
             self.assertEqual(components["windows-wezterm"]["state"], "unknown")
             self.assertEqual(components["windows-wezterm"]["risk"], "ask")
             self.assertIn("wezterm-gui", components["windows-wezterm"]["check_output"])
-            self.assertIn("unsupported", components["cc-safety-net"]["reason"])
+            self.assertIn("platform windows is not in", components["cc-safety-net"]["reason"])
             self.assertFalse(state.exists())
 
 
