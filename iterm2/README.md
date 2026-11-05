@@ -25,5 +25,4 @@ Read before editing anything here. The WezTerm list is `wezterm/docs/api-gotchas
 
 ## Testing
 
-- `tests/install_test.sh` uses a throwaway `HOME`, `ITERM2_SKIP_DEFAULTS=1` and a recording `ITERM2_OSASCRIPT`, so it never writes real prefs or drives the real app. Keep those guards when adding a check.
 - `tests/daemon_test.py` runs against `tests/fake_iterm2.py`; a new API call needs a fake first.
