@@ -78,6 +78,7 @@ Claude's idle notification is not wired: it fires about a minute after the agent
 |---|---|---|
 | Automatic host setup from `dt` | Native Windows | Native `dt` checks host and WSL setup. WezTerm has a separate apply step. Host provisioning still runs explicitly through `bootstrap.ps1`. |
 | Agent merge gate and destructive-command guard | Native Windows agents | The managed guard hooks run in WSL. Native WezTerm setup wires notification hooks only. |
+| Windows-key tab chords | WezTerm Windows | Windows may intercept Windows+T, Windows+W and Windows+1–9 before WezTerm receives them. Their availability is not a parity requirement; use the working Ctrl and Alt shortcuts for tabs and panes. |
 | Inactive panes dim colored text (`inactive_pane_hsb`) | WezTerm tmux default | WezTerm sees one pane, so its HSB never applies; tmux restyles only default colors, so colored output stays bright in inactive panes |
 | Border along the window edge around the active pane | WezTerm tmux default | tmux draws borders only between panes; the active pane is marked by its lighter background, blue label and blue shared edges |
 | Active-pane label in the tab pill caps on the bottom pane edge | iTerm2, Warp, Windows Terminal | the WezTerm tmux config draws it with `pane-border-format`; iTerm2 keeps its own pane title placement, and parity is not required for this look |

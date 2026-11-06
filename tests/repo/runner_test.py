@@ -108,9 +108,10 @@ def test_wsl_runner_uses_parallel_pytest_for_only_the_unittest_files(tmp_path):
     assert len(calls) == 1, calls
     command, args, cwd, strict = calls[0]
     assert command == "uv", calls
-    assert args[:5] == ["run", "pytest", "-n", "auto", "--maxprocesses"], calls
-    assert args[5] == "8", calls
-    assert {Path(cwd, arg).resolve() for arg in args[6:]} == {
+    assert args[:11] == ["run", "-q", "--", "python", "-B", "-m", "pytest", "-q",
+                         "-p", "no:cacheprovider", "-n"], calls
+    assert args[11:14] == ["auto", "--maxprocesses", "8"], calls
+    assert {Path(cwd, arg).resolve() for arg in args[14:]} == {
         tests / "test_first.py", tests / "test_second.py",
     }
     assert (cwd, strict) == (str(repo), "1")

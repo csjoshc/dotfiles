@@ -56,6 +56,23 @@ def test_runtime_files_a_component_ships_or_runs_are_owned_by_it():
         assert_owned("iterm2", f"wsl/{name}")
 
 
+def test_wsl_harness_parts_match_wsl_config():
+    """The 13 parts dt checks on WSL are the 13 wsl/lib/config.sh applies, or run-down hides one."""
+    part = re.compile(r"\b[a-z]+\.[a-z_]+\b")
+    entry = next(e for e in manifest()["components"] if e["id"] == "wsl-harness")
+    listed = []
+    for cmd in (entry["check"], entry["apply"]):
+        found = part.findall(" ".join(cmd))
+        found.remove("apply.py")
+        listed.append(found)
+    apply_inv = ((ROOT / "wsl/lib/config.sh").read_text()
+                 .split("harness/apply.py", 1)[1].split("|| return", 1)[0])
+    applied = part.findall(apply_inv)
+    assert len(set(applied)) == 13
+    # Order already differs between check and apply inside components.json, so compare sorted.
+    assert [sorted(l) for l in listed] == [sorted(applied)] * 2
+
+
 def test_every_check_sh_name_is_run_by_a_component():
     usage = re.search(r'^names="([^"]*)"', (ROOT / "lib/check.sh").read_text(), re.M)
     assert usage

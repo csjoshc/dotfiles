@@ -36,6 +36,7 @@ jobs:
         run: |
           gh release download --repo junegunn/fzf --pattern 'fzf-*-linux_amd64.tar.gz' --output fzf.tar.gz
           sudo tar -xzf fzf.tar.gz -C /usr/local/bin fzf && rm fzf.tar.gz && fzf --version
+      # wsl/tests/run.sh runs pytest through uv, with the root conftest.py that keeps fixtures off caller git config.
       - uses: astral-sh/setup-uv@v10.3.3  # no v10 major tag upstream
       - name: Linux filesystem, toolchain and terminal contracts
         run: |
@@ -47,6 +48,8 @@ jobs:
         run: python3 -B -I tests/terminal/tmux_conf_test.py
       - name: WezTerm tmux overlay on Ubuntu's tmux
         run: python3 -B -I wezterm/tests/tmux_wsl_test.py
+      - name: dt platform boundaries and WSL manifest checks
+        run: uv run -q -- python -B tests/dt/dt_platform_test.py -v
       - name: Installed commit message guard and executable Git modes
         run: uv run -q -- python -B -m pytest -q -p no:cacheprovider tests/bootstrap/commit_msg_guard_test.py
       # WSL sources lib/common.sh too, so its link helpers meet bash 5 and GNU readlink here.
@@ -57,9 +60,6 @@ jobs:
         run: uv run -q -- python -B -m pytest -q -p no:cacheprovider tests/git
       - name: Shared notes-store link contracts
         run: python3 -B -I tests/bootstrap/notes_store_test.py
-      # WslReport only runs on Linux; on Windows the bridge skips it for real wsl.exe.
-      - name: dt platform boundaries
-        run: uv run -q -- python -B -m pytest -q -p no:cacheprovider tests/dt/dt_platform_test.py
   # The skills/ tests (merge gate, sync, tdd, reviews) are platform-independent; tests/run.sh owns them.
   skills:
     runs-on: ubuntu-24.04

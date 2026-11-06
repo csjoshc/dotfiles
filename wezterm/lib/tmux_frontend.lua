@@ -97,6 +97,7 @@ M.DEFAULT_KEYS = {
 -- WezTerm's own tab and pane chords (not in shortcuts.lua) would do nothing under tmux, or open a
 -- hidden WezTerm tab or split; each goes to the tmux key that does the native thing. {mods, key, n}
 M.NATIVE_DEFAULTS = {
+	{ "SHIFT|CTRL", "phys:Space", 32 }, { "SHIFT|CTRL", "x", 31 }, { "SHIFT|CTRL", "X", 31 },
 	{ "CTRL", "Tab", 13 }, { "SHIFT|CTRL", "Tab", 12 }, { "CTRL", "PageDown", 13 }, { "CTRL", "PageUp", 12 },
 	{ "SUPER", "}", 13 }, { "SUPER", "{", 12 }, { "SHIFT|SUPER", "}", 13 }, { "SHIFT|SUPER", "{", 12 },
 	{ "SHIFT|SUPER", "]", 13 }, { "SHIFT|SUPER", "[", 12 },
@@ -109,21 +110,19 @@ M.NATIVE_DEFAULTS = {
 	{ "ALT|CTRL", '"', 1 }, { "SHIFT|ALT|CTRL", '"', 1 }, { "SHIFT|ALT|CTRL", "'", 1 },
 	{ "CTRL", "T", 2 }, { "SHIFT|CTRL", "t", 2 }, { "SHIFT|CTRL", "T", 2 },
 	{ "CTRL", "Z", 27 }, { "SHIFT|CTRL", "z", 27 }, { "SHIFT|CTRL", "Z", 27 },
-	{ "CTRL|SHIFT", "phys:Space", 32 }, { "CTRL|SHIFT", "x", 31 }, { "CTRL|SHIFT", "X", 31 },
 }
--- Windows only: Ctrl stands in for the Cmd chords, and the native defaults also spell shifted
--- aliases as CTRL+uppercase.
-M.WINDOWS_DEFAULTS = {
-	{ "CTRL", "X", 31 }, { "CTRL|SHIFT", "w", 38 }, { "CTRL|SHIFT", "W", 38 },
-	{ "SUPER", "t", 2 }, { "SUPER", "w", 38 },
-}
-for i = 1, 9 do M.WINDOWS_DEFAULTS[#M.WINDOWS_DEFAULTS + 1] = { "SUPER", tostring(i), 2 + i } end
 -- Ctrl+Shift+1-9 (and the shifted symbols WezTerm also binds) pick a tab; 9 is the last one.
 for i, shifted in ipairs({ "!", "@", "#", "$", "%", "^", "&", "*", "(" }) do
 	for _, k in ipairs({ { "CTRL", shifted }, { "SHIFT|CTRL", shifted }, { "SHIFT|CTRL", tostring(i) } }) do
 		M.NATIVE_DEFAULTS[#M.NATIVE_DEFAULTS + 1] = { k[1], k[2], 2 + i }
 	end
 end
+
+M.WINDOWS_DEFAULTS = {
+	{ "CTRL", "X", 31 }, { "SHIFT|CTRL", "w", 38 }, { "SHIFT|CTRL", "W", 38 },
+	{ "SUPER", "t", 2 }, { "SUPER", "w", 38 },
+}
+for i = 1, 9 do M.WINDOWS_DEFAULTS[#M.WINDOWS_DEFAULTS + 1] = { "SUPER", tostring(i), 2 + i } end
 
 function M.apply(config)
 	local dir = wezterm.config_dir .. "/tmux"
@@ -170,10 +169,8 @@ function M.apply(config)
 	-- Shift+PageUp/Down would scroll WezTerm's own (empty) scrollback; tmux holds the history.
 	config.keys[#config.keys + 1] = { key = "PageUp", mods = "SHIFT", action = user(34) }
 	config.keys[#config.keys + 1] = { key = "PageDown", mods = "SHIFT", action = user(35) }
-	local defaults = { M.NATIVE_DEFAULTS }
-	if platform.is_windows then defaults[2] = M.WINDOWS_DEFAULTS end
-	for _, list in ipairs(defaults) do
-		for _, k in ipairs(list) do
+	for _, defaults in ipairs({ M.NATIVE_DEFAULTS, platform.is_windows and M.WINDOWS_DEFAULTS or {} }) do
+		for _, k in ipairs(defaults) do
 			-- Windows already uses Ctrl+Alt+Shift+arrows for focus.
 			if not (platform.is_windows and k[1] == "SHIFT|ALT|CTRL" and k[3] >= 22 and k[3] <= 25) then
 				config.keys[#config.keys + 1] = { mods = k[1], key = k[2], action = user(k[3]) }

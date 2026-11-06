@@ -130,10 +130,7 @@ Distro names with spaces require `--distribution-id` for `wsl.exe` command lines
 | Live builds | `bash wsl/tests/run.sh --acceptance` | Packages present, real C build and tmux |
 | Native memory callbacks | `python -m unittest discover -s windows/tests -p '*memory_live.py' -v` | Installed PowerShell cwd-only Unicode loading and a real native Codex SessionStart turn; requires signed-in Codex and trusted hooks |
 
-Native tests require Python 3 and PowerShell 7.3+.
-Linux tests require Python 3.12+, uv, Git, jq, zsh and tmux.
-The bridge requires Windows, an initialized distro and Linux jq.
-CI runs native Windows and Ubuntu contracts separately; it does not establish authenticated agent/Obsidian synchronization or GUI acceptance.
+Native tests require Python 3 and PowerShell 7.3+. Linux tests require Python 3, uv, Git, jq, zsh and tmux. The bridge requires Windows, an initialized distro and Linux jq. CI runs native Windows and Ubuntu contracts separately; it does not establish authenticated agent/Obsidian synchronization or GUI acceptance.
 
 Live acceptance builds in a temporary directory and uses a private tmux socket. Missing prerequisites fail it; they are not skipped or counted as successful builds. See [verification](windows-verification.md) for local results. GitHub release metadata now supplies the OMP asset and SHA-256; full package installation and live workstation builds still need workstation acceptance.
 
@@ -143,7 +140,7 @@ See also: [Mac operations](operations.md), [pack template](../work_template/READ
 
 The implementation has local contract coverage.
 A full workstation run still needs successful package/build acceptance and a normal Start menu/taskbar launch check.
-Run `pwsh -File ./bootstrap.ps1` with Obsidian closed, then `python -B tools/dt.py` and `bash wsl/tests/run.sh --acceptance` inside WSL.
+Run `pwsh -File ./bootstrap.ps1` with Obsidian closed, then `pwsh -File tools/dt.ps1` and `bash wsl/tests/run.sh --acceptance` inside WSL.
 No manual profile selection or vault copying is part of the intended setup.
 
 `agent-browser` 0.41.0 is verified on Windows and Ubuntu-24.04: the manifest installer verifies the Linux release digest, Chrome for Testing launches after the declared NSS/audio packages are installed, and the local-page live test checks refs and off-list navigation rejection. Run `python3 -B -m unittest discover -s wsl/tests -p agent_browser_live.py` in WSL, or the same command with native Python on Windows. `--headed` also works through WSLg. SSO uses a separate Linux profile with owner sign-in; Windows Chrome authentication is not imported. The native named-profile timeout remains a recorded gap in `PARITY.md`.

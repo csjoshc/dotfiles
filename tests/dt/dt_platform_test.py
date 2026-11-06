@@ -1,6 +1,9 @@
 """dt's process and checkout boundaries, exercised with real native commands."""
 import json
 import os
+import re
+import shlex
+import shutil
 import socket
 import subprocess
 import sys
@@ -13,6 +16,25 @@ import pytest
 from dtcase import ROOT, load_dt
 
 dt = load_dt()
+
+
+class ManifestConsistency(unittest.TestCase):
+    def test_wsl_harness_check_and_apply_match_bootstrap_parts(self):
+        registry = json.loads((ROOT / "components.json").read_text(encoding="utf-8"))
+        harness = next(c for c in registry["components"] if c["id"] == "wsl-harness")
+        config = (ROOT / "wsl/lib/config.sh").read_text(encoding="utf-8")
+        command = re.search(r'python3 "\$REPO/harness/apply\.py" "\$\{args\[@\]\}" \\\n(.*?) \|\| return',
+                            config, re.DOTALL)
+        self.assertIsNotNone(command, "WSL bootstrap harness invocation not found")
+        assert command is not None
+        parts = shlex.split(command[1].replace("\\\n", ""))
+        self.assertTrue(parts)
+        self.assertEqual(len(parts), len(set(parts)), "bootstrap repeats a harness part")
+        for action, prefix in (("check", ["python3", "-B", "harness/apply.py", "--check", "--profile", "wsl"]),
+                               ("apply", ["python3", "harness/apply.py", "--profile", "wsl"])):
+            with self.subTest(action=action):
+                self.assertEqual(harness[action][:len(prefix)], prefix)
+                self.assertCountEqual(harness[action][len(prefix):], parts)
 
 
 class CheckoutBoundary(unittest.TestCase):
@@ -37,52 +59,55 @@ class CheckoutBoundary(unittest.TestCase):
 
 
 class GuardPlatformReport(unittest.TestCase):
-    def test_native_windows_guard_checks_explain_the_wsl_boundary(self):
+    def test_native_windows_guard_checks_use_the_generic_platform_reason(self):
         for name in ("cc-safety-net", "harness", "wsl-harness"):
             with self.subTest(name=name), mock.patch.object(dt.sys, "platform", "win32"):
                 entry = {"id": name, "platforms": ["mac", "linux"]}
                 report = dt.observe_entry(entry, ".", False, lambda: [])
-                self.assertIn("platform windows is not in", report["skip"])
+                self.assertEqual(report["skip"], "platform windows is not in ['mac', 'linux']")
 
 
 class ProcessBoundary(unittest.TestCase):
     @pytest.mark.slow
     def test_timeout_terminates_child_and_descendant(self):
-        with tempfile.TemporaryDirectory(prefix="dt tree ", ignore_cleanup_errors=True) as temporary, \
-                socket.create_server(("127.0.0.1", 0)) as server:
-            server.settimeout(10)
-            # The kernel closes the descendant's connection only when it dies, so EOF proves the kill.
-            descendant = ("import socket,sys,time;"
-                          "s=socket.create_connection(('127.0.0.1',int(sys.argv[1])));time.sleep(60)")
+        with tempfile.TemporaryDirectory(prefix="dt tree ") as temporary, socket.socket() as listener:
+            listener.bind(("127.0.0.1", 0))
+            listener.listen()
+            listener.settimeout(10)
+            descendant = ("import socket,sys; "
+                          "s=socket.create_connection(('127.0.0.1',int(sys.argv[1]))); s.settimeout(30); s.recv(1)")
+            # The parent exits well before the descendant's own 30 s recv timeout, so a kill that
+            # does nothing leaves the connection open and the assertion below fails.
             parent = ("import subprocess,sys,time;subprocess.Popen([sys.executable,'-c',sys.argv[1],sys.argv[2]]);"
-                      "time.sleep(30)")
-            real_wait, connections = subprocess.Popen.wait, []
+                      "time.sleep(5)")
+            real_wait = subprocess.Popen.wait
+            connection = None
 
             def wait_after_start(proc, timeout=None):
-                # Start dt.run's timeout once the descendant runs: under the gate's -n auto load,
-                # two interpreter startups outlast any fixed budget.
-                if timeout is not None and not connections:
-                    connections.append(server.accept()[0])
+                nonlocal connection
+                # Accept before starting the timeout; EOF later proves the descendant exited.
+                if timeout is not None and connection is None:
+                    connection, _ = listener.accept()
+                    self.addCleanup(connection.close)
                 return real_wait(proc, timeout)
 
             with mock.patch.object(subprocess.Popen, "wait", wait_after_start):
-                result = dt.run([sys.executable, "-c", parent, descendant, str(server.getsockname()[1])],
+                result = dt.run([sys.executable, "-c", parent, descendant, str(listener.getsockname()[1])],
                                 temporary, 0.2)
+            self.assertIsNotNone(connection, "the descendant did not connect before the timeout")
             self.assertFalse(result["ok"])
             self.assertTrue(result["timed_out"])
-            with connections[0] as connection:
-                connection.settimeout(10)
-                try:
-                    survived = connection.recv(1) != b""
-                except ConnectionResetError:
-                    survived = False
-                except TimeoutError:
-                    survived = True
-            self.assertFalse(survived, "the descendant survived the timeout")
+            assert connection is not None
+            connection.settimeout(5)
+            try:
+                self.assertEqual(connection.recv(1), b"", "the descendant survived the timeout")
+            except ConnectionResetError:
+                pass  # Windows taskkill resets the socket instead of sending EOF.
 
 
 @unittest.skipUnless(sys.platform == "linux", "requires Linux; Windows gate uses real wsl.exe")
 class WslReport(unittest.TestCase):
+    @pytest.mark.slow
     def test_linked_command_checks_linux_base_and_reports_missing_runtime_link(self):
         with tempfile.TemporaryDirectory(prefix="dt Linux home ") as temporary:
             home = Path(temporary)
@@ -112,7 +137,7 @@ class WslReport(unittest.TestCase):
             self.assertFalse((home / ".local/state/dotfiles/applied.json").exists())
 
 
-@unittest.skipUnless(os.name == "nt", "requires native Windows")
+@unittest.skipUnless(os.name == "nt" and shutil.which("pwsh"), "requires native Windows PowerShell")
 class WindowsReport(unittest.TestCase):
     def test_entrypoint_runs_native_manifest_checks_without_writing(self):
         with tempfile.TemporaryDirectory(prefix="dt state & $ ") as temporary:

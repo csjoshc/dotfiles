@@ -168,6 +168,22 @@ def test_the_secrets_hint_follows_what_is_declared_and_never_prints_a_value(sand
     assert re.search(r"^secrets:", clone.check(other, "secrets").stdout, re.M) is None
 
 
+def test_secrets_hint_flags_a_consumer_still_using_the_removed_skills_helper(sandbox_base, tmp_path):
+    clone = sandbox_base.clone(tmp_path)
+    home = clone.home("home")
+    mcp = home / ".cursor/mcp.json"
+    mcp.parent.mkdir()
+    mcp.write_text('{"mcpServers":{"c3":{"args":["/Users/x/.skills/shared/credential_exec.py"]}}}\n')
+    result = clone.check(home, "secrets")
+    assert result.returncode == 1, result.stdout
+    assert f"secrets: {mcp} still launches ~/.skills/shared/credential_exec.py" in result.stdout
+    assert "FAKE" not in result.stdout
+    mcp.write_text('{"mcpServers":{"c3":{"args":["/Users/x/dotfiles/skills/shared/credential_exec.py"]}}}\n')
+    result = clone.check(home, "secrets")
+    assert result.returncode == 0, result.stdout
+    assert "credential_exec" not in result.stdout
+
+
 def test_a_private_overlay_adds_names_and_a_derived_value_is_not_empty(sandbox):
     # red-first: exempt characterization of the shell suite this file replaced
     home = sandbox.home("home")

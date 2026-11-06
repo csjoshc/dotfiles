@@ -30,7 +30,8 @@ for script in "$REPO"/*.sh "$REPO"/lib/*.sh "$REPO"/wsl/*.sh "$REPO"/wsl/lib/*.s
   bash -n "$script" || { echo "syntax error: $script" >&2; exit 1; }
 done
 cd "$REPO"
-WSL_TEST_STRICT=$STRICT uv run pytest -n auto --maxprocesses 8 wsl/tests/test_*.py
+# Root conftest isolates fixtures from the caller's Git config and hooks.
+WSL_TEST_STRICT=$STRICT uv run -q -- python -B -m pytest -q -p no:cacheprovider -n auto --maxprocesses 8 wsl/tests/test_*.py
 [[ ${1:-} == --acceptance ]] || exit 0
 
 DRY=0
