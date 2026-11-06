@@ -191,6 +191,7 @@ def test_removing_a_pack_drops_its_links_and_keeps_the_folder(lib, tmp_path):
     assert result.returncode != 0 and "is not registered" in result.stdout, result.stdout
 
 
+@pytest.mark.slow
 def test_the_packs_check_shows_the_layers_and_flags_a_missing_pack_folder(lib, tmp_path):
     pack = new_pack(tmp_path, "stat-pack")
     lib.add(pack)
