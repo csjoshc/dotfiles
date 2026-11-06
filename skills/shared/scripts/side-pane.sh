@@ -54,6 +54,9 @@ wait_for_prompt() {
   done
 }
 
+# Windows panes expose only the interop wezterm.exe, and its cli cannot reach the mux-less GUI
+# (issue #187), so those panes skip this branch and print the command instead. Adding wezterm.exe
+# here would fail the split rather than fall back.
 if [ -n "${WEZTERM_PANE:-}" ] && command -v wezterm >/dev/null; then
   # The split focuses the new pane and activate-pane also switches tabs, so remember where the
   # user really was (maybe another tab) and go back there, not to the agent's pane.
