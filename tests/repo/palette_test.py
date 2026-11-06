@@ -36,6 +36,7 @@ TINT_LIGHT = {"tint_light.waiting", "tint_light.error", "tint_light.done"}
 LATTE_ANSI = {f"latte.{n}" for n in ("base", "blue", "mauve", "red", "subtext0", "subtext1", "surface1",
                                       "surface2", "text")} | {f"ink.{n}" for n in ("green", "teal", "yellow")}
 ROLES = {
+    "orca/settings.json": {"latte.overlay2", "latte.mauve", "ink.green", "ink.yellow", "ink.teal"},
     "iterm2/lib/iterm_profile.py": ANSI | {"sky"} | LATTE_ANSI | {"ink.sky", "latte.overlay2"},
     "iterm2/lib/agent.py": TAB | TINT | TINT_LIGHT,
     "wezterm/lib/look.lua": {"blue", "crust", "mantle", "overlay0", "subtext0", "surface1", "surface2", "text", "yellow"}

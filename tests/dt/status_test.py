@@ -10,6 +10,7 @@ import os
 import shutil
 import subprocess
 import sys
+from unittest import mock
 
 import pytest
 from dtcase import DT, ROOT, DtCase, component, sh
@@ -18,6 +19,32 @@ CORE = ROOT / "tools/dt_core.py"
 
 
 class StatusTests(DtCase):
+    def test_optional_orca_is_discoverable_without_applying(self):
+        registry = json.loads((ROOT / "components.json").read_text())
+        entry = next(c for c in registry["components"] if c["id"] == "orca")
+        self.write("orca/settings.json", "{}\n")
+        self.set_manifest(entry)
+        for platform in ("darwin", "linux", "win32"):
+            with self.subTest(platform=platform), mock.patch.object(sys, "platform", platform):
+                by_id, _ = self.plan()
+                self.assertEqual(by_id["orca"]["state"], "unknown")
+                self.assertEqual(by_id["orca"]["risk"], "ask")
+                self.assertIsNone(by_id["orca"]["apply"])
+                self.assertIn("orca/settings.json", by_id["orca"]["hint"])
+                result = self.up("orca")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn("skipped", result.stdout)
+                self.assertFalse(self.state.exists())
+
+    def test_manual_component_hint_is_visible_in_plain_scan(self):
+        self.set_manifest(component("a", activate={
+            "kind": "reload", "safe": False, "hint": "Optional preset: orca/settings.json",
+        }))
+        result = self.dt()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("Optional preset: orca/settings.json", result.stdout)
+        self.assertFalse(self.state.exists())
+
     def test_secrets_advice_is_visible_without_failing_or_changing_component_state(self):
         message = 'secrets: empty in work.env: EXAMPLE_TOKEN; fill it in'
         self.set_manifest(component('secrets', owns=[], check=[sys.executable, '-c', f'print({message!r})']))
