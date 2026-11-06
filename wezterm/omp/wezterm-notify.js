@@ -16,16 +16,26 @@ export function settledVerb(event) {
 }
 
 // A notifier must never break the agent, so errors and timeouts are dropped.
-const send = (verb) => execFile(NOTIFY, [verb], { timeout: 3000 }, () => {})
+const send = (verb, payload) => {
+  const child = execFile(NOTIFY, [verb], {
+    timeout: 3000, env: { ...process.env, ORCA_STATUS_PROVIDER: "omp" },
+  }, () => {})
+  child.stdin.on("error", () => {})
+  child.stdin.end(JSON.stringify(payload))
+}
 
 export default function weztermNotify(pi, deps = { send }) {
   // Headless child runners share the pane's env, so only an interactive session may flag it.
-  const flag = (verb) => (_event, ctx) => ctx.hasUI && deps.send(verb)
-  pi.on("tool_approval_requested", flag("waiting"))
-  pi.on("plan_review_requested", flag("waiting"))
-  pi.on("tool_execution_start", (e, ctx) => e.toolName === "ask" && flag("waiting")(e, ctx))
+  const flag = (verb, name) => (event, ctx) => ctx.hasUI && deps.send(verb, {
+    ...event, hook_event_name: name, session_id: ctx.sessionManager?.getSessionId?.(),
+    hasUI: ctx.hasUI, ...(event.toolName ? { tool_name: event.toolName } : {}),
+  })
+  pi.on("before_agent_start", flag("lifecycle", "before_agent_start"))
+  pi.on("tool_approval_requested", flag("waiting", "tool_approval_requested"))
+  pi.on("plan_review_requested", flag("waiting", "plan_review_requested"))
+  pi.on("tool_execution_start", (e, ctx) => e.toolName === "ask" && flag("waiting", "tool_execution_start")(e, ctx))
   pi.on("agent_end", (e, ctx) => {
     const verb = settledVerb(e)
-    if (verb) flag(verb)(e, ctx)
+    if (verb) flag(verb, "agent_end")(e, ctx)
   })
 }

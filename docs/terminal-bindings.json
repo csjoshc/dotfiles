@@ -4,7 +4,10 @@
     "warp/lib/warp_config.py": "c095446d20f9e12e9c7547064ccdab99b89f58d501b82f5aca784cf7bfab2c8e",
     "wezterm/lib/shortcuts.lua": "b795369fe452abaf95e8943ca2c7c2e7c44f994e3b010326a30f332574721f9b",
     "wezterm/lib/platform.lua": "2cae579b5d9485c4607c76337bad6af946c2809da4355779940fbfc4ac8c6a73",
-    "wezterm/export_bindings.lua": "be0c5733ffa2b018ce3138c53590ab69bd388addc3d3b3b8c611838167385b67"
+    "wezterm/export_bindings.lua": "be0c5733ffa2b018ce3138c53590ab69bd388addc3d3b3b8c611838167385b67",
+    "orca/settings.json": "965e423a6de7980a59fc867e8da7fa4e1784b61de75e2eb125b18c53963b2689",
+    "orca/keybindings.json": "0304c18c11372f177086bf7029652eeea902f7996b386081c047b45b4337428a",
+    "orca/plugin/orca-plugin.json": "b36864c44d4d00bd07d091f68b069166878633067dbf1ce812e097fd03ee6b6d"
   },
   "schema_version": 1,
   "scope": "Every repo-defined shortcut plus defaults explicitly surfaced by the shortcut helpers; Windows Terminal is a versioned reference, not local effective settings. Modal key tables and mouse bindings are outside this table.",
@@ -17,6 +20,97 @@
     "warp-mac": {
       "path": "warp/lib/warp_config.py",
       "version": "not inspected"
+    },
+    "orca-mac": {
+      "paths": [
+        "orca/settings.json",
+        "orca/keybindings.json",
+        "orca/plugin/orca-plugin.json"
+      ],
+      "version": "not inspected",
+      "engine_requirement": ">=1.4.248",
+      "settings": {
+        "defaultTuiAgent": "blank",
+        "terminalShortcutPolicy": "orca-first",
+        "terminalFontFamily": "JetBrainsMono NF",
+        "terminalFontSize": 14,
+        "terminalFontWeight": 500,
+        "terminalFontWeightBold": 700,
+        "terminalScrollbackRows": 20000,
+        "terminalAllowOsc52Clipboard": true,
+        "terminalThemeDark": "Catppuccin Mocha",
+        "terminalThemeLight": "Catppuccin Latte",
+        "terminalUseSeparateLightTheme": true,
+        "terminalColorOverridesLight": {
+          "cursor": "#7c7f93",
+          "green": "#327c21",
+          "brightGreen": "#327c21",
+          "yellow": "#996114",
+          "brightYellow": "#996114",
+          "magenta": "#8839ef",
+          "brightMagenta": "#8839ef",
+          "cyan": "#13797e",
+          "brightCyan": "#13797e"
+        },
+        "terminalBackgroundOpacity": 1,
+        "terminalActivePaneOpacity": 1,
+        "terminalInactivePaneOpacity": 0.72,
+        "terminalMacOptionAsAlt": "left"
+      },
+      "native_overrides": {
+        "voice.dictation": [],
+        "sidebar.explorer.toggle": [],
+        "sidebar.sourceControl.toggle": [],
+        "editor.addReviewNote": [],
+        "tab.reopenClosed": [],
+        "sidebar.left.toggle": [],
+        "worktree.history.back": [],
+        "worktree.history.forward": [],
+        "tab.newBrowser": [],
+        "worktree.palette": [],
+        "zoom.in": [
+          "Mod+Shift+Plus",
+          "Mod+NumpadAdd"
+        ],
+        "zoom.out": [
+          "Mod+NumpadSubtract"
+        ],
+        "zoom.reset": [],
+        "tab.nextAllTypes": [
+          "Mod+ArrowRight"
+        ],
+        "tab.previousAllTypes": [
+          "Mod+ArrowLeft"
+        ],
+        "tab.rename": [
+          "Mod+Shift+L"
+        ],
+        "tab.close": [
+          "Mod+Shift+W"
+        ],
+        "tab.selectByIndex": [
+          "Mod+1"
+        ],
+        "workspace.selectByIndex": [
+          "Ctrl+1"
+        ]
+      },
+      "unbound_commands": {
+        "refreshAgentLabels": {
+          "status": "unbound",
+          "description": "Agent labels have no shared shortcut behavior ID."
+        },
+        "gracefulClose": {
+          "status": "unbound",
+          "behavior": "pane.close",
+          "description": "Opt-in command, not native Cmd+W; graceful agent exit is limited to Claude/Codex."
+        },
+        "idleCleanup": {
+          "status": "unsupported",
+          "description": "Idle cleanup is unavailable; command only reports the gap."
+        }
+      },
+      "verification": "Authored configuration only; inherited native shortcuts are default-unverified. Plugin wrapper runtime acceptance is ongoing; configured does not mean app-verified."
     },
     "wezterm-mac": {
       "path": "wezterm/lib/shortcuts.lua",
@@ -77,6 +171,32 @@
           },
           "requires": []
         },
+        "orca-mac": {
+          "id": "agent.jump",
+          "chord": "⇧⌘A",
+          "status": "configured",
+          "bindings": [
+            {
+              "mods": "CMD|SHIFT",
+              "key": "A"
+            }
+          ],
+          "actions": [
+            {
+              "command": "jumpAgent",
+              "keys": [
+                "Mod+Shift+A"
+              ],
+              "status": "configured",
+              "when": "workspace"
+            }
+          ],
+          "description": "Jump to an agent needing attention through the plugin wrapper; runtime acceptance ongoing.",
+          "requires": [
+            "Orca >=1.4.248 custom native controls",
+            "Enabled authored dotfiles plugin"
+          ]
+        },
         "wezterm-windows": {
           "bindings": [
             {
@@ -127,6 +247,41 @@
           "chord": "⌘C ⌘V",
           "description": "Copy and paste",
           "status": "default-unverified",
+          "requires": []
+        },
+        "orca-mac": {
+          "id": "clipboard.copy_paste",
+          "chord": "⌘C / ⌘V",
+          "status": "default-unverified",
+          "bindings": [
+            {
+              "mods": "CMD",
+              "key": "C"
+            },
+            {
+              "mods": "CMD",
+              "key": "V"
+            }
+          ],
+          "actions": [
+            {
+              "command": "terminal.copySelection",
+              "keys": [
+                "Mod+C"
+              ],
+              "status": "default-unverified",
+              "when": null
+            },
+            {
+              "command": "terminal.paste",
+              "keys": [
+                "Mod+V"
+              ],
+              "status": "default-unverified",
+              "when": null
+            }
+          ],
+          "description": "Native terminal.copySelection / terminal.paste",
           "requires": []
         },
         "wezterm-windows": {
@@ -209,6 +364,13 @@
           "status": "default-unverified",
           "requires": []
         },
+        "orca-mac": {
+          "id": "editing.delete_line_start",
+          "chord": "",
+          "status": "unverified",
+          "description": "No inspected mapping; terminal input and shell behavior are not established by the preset.",
+          "requires": []
+        },
         "wezterm-windows": {
           "bindings": [
             {
@@ -270,6 +432,13 @@
           "chord": "⌥⌫",
           "description": "Delete previous word; full-screen apps get ESC DEL",
           "status": "default-unverified",
+          "requires": []
+        },
+        "orca-mac": {
+          "id": "editing.delete_word",
+          "chord": "",
+          "status": "unverified",
+          "description": "No inspected mapping; terminal input and shell behavior are not established by the preset.",
           "requires": []
         },
         "wezterm-windows": {
@@ -338,6 +507,13 @@
           "status": "default-unverified",
           "requires": []
         },
+        "orca-mac": {
+          "id": "editing.newline",
+          "chord": "",
+          "status": "unverified",
+          "description": "No inspected mapping; terminal input and shell behavior are not established by the preset.",
+          "requires": []
+        },
         "wezterm-windows": {
           "bindings": [
             {
@@ -404,6 +580,13 @@
           "status": "default-unverified",
           "requires": []
         },
+        "orca-mac": {
+          "id": "editing.word_back",
+          "chord": "",
+          "status": "unverified",
+          "description": "No inspected mapping; terminal input and shell behavior are not established by the preset.",
+          "requires": []
+        },
         "wezterm-windows": {
           "chord": "Ctrl+←",
           "description": "Word back",
@@ -466,6 +649,13 @@
           "status": "default-unverified",
           "requires": []
         },
+        "orca-mac": {
+          "id": "editing.word_forward",
+          "chord": "",
+          "status": "unverified",
+          "description": "No inspected mapping; terminal input and shell behavior are not established by the preset.",
+          "requires": []
+        },
         "wezterm-windows": {
           "chord": "Ctrl+→",
           "description": "Word forward",
@@ -506,6 +696,13 @@
           "chord": "",
           "status": "not-applicable",
           "description": "WezTerm Windows-only override that preserves Ctrl input for WSL zsh."
+        },
+        "orca-mac": {
+          "id": "font.disable_ctrl_equals",
+          "chord": "",
+          "status": "not-applicable",
+          "description": "WezTerm Windows-only override that preserves Ctrl input for WSL zsh.",
+          "requires": []
         },
         "wezterm-windows": {
           "bindings": [
@@ -552,6 +749,13 @@
           "status": "not-applicable",
           "description": "WezTerm Windows-only override that preserves Ctrl input for WSL zsh."
         },
+        "orca-mac": {
+          "id": "font.disable_ctrl_minus",
+          "chord": "",
+          "status": "not-applicable",
+          "description": "WezTerm Windows-only override that preserves Ctrl input for WSL zsh.",
+          "requires": []
+        },
         "wezterm-windows": {
           "bindings": [
             {
@@ -597,6 +801,13 @@
           "status": "not-applicable",
           "description": "WezTerm Windows-only override that preserves Ctrl input for WSL zsh."
         },
+        "orca-mac": {
+          "id": "font.disable_ctrl_plus",
+          "chord": "",
+          "status": "not-applicable",
+          "description": "WezTerm Windows-only override that preserves Ctrl input for WSL zsh.",
+          "requires": []
+        },
         "wezterm-windows": {
           "bindings": [
             {
@@ -641,6 +852,13 @@
           "chord": "",
           "status": "not-applicable",
           "description": "WezTerm Windows-only override that preserves Ctrl input for WSL zsh."
+        },
+        "orca-mac": {
+          "id": "font.disable_ctrl_zero",
+          "chord": "",
+          "status": "not-applicable",
+          "description": "WezTerm Windows-only override that preserves Ctrl input for WSL zsh.",
+          "requires": []
         },
         "wezterm-windows": {
           "bindings": [
@@ -693,6 +911,56 @@
           "description": "Zoom the whole window bigger, smaller, reset",
           "status": "default-unverified",
           "requires": []
+        },
+        "orca-mac": {
+          "id": "font.size",
+          "chord": "⌘= / ⌘- / ⌘0",
+          "status": "configured",
+          "bindings": [
+            {
+              "mods": "CMD",
+              "key": "="
+            },
+            {
+              "mods": "CMD",
+              "key": "-"
+            },
+            {
+              "mods": "CMD",
+              "key": "0"
+            }
+          ],
+          "actions": [
+            {
+              "command": "terminalFontIncrease",
+              "keys": [
+                "Mod+Equal"
+              ],
+              "status": "configured",
+              "when": "workspace"
+            },
+            {
+              "command": "terminalFontDecrease",
+              "keys": [
+                "Mod+Minus"
+              ],
+              "status": "configured",
+              "when": "workspace"
+            },
+            {
+              "command": "terminalFontReset",
+              "keys": [
+                "Mod+0"
+              ],
+              "status": "configured",
+              "when": "workspace"
+            }
+          ],
+          "description": "Terminal font increase, decrease and reset, not UI zoom; authored settings supply the base size.",
+          "requires": [
+            "Orca >=1.4.248 custom native controls",
+            "Enabled authored dotfiles plugin"
+          ]
         },
         "wezterm-windows": {
           "bindings": [
@@ -772,6 +1040,13 @@
           "status": "default-unverified",
           "requires": []
         },
+        "orca-mac": {
+          "id": "help.command_palette",
+          "chord": "",
+          "status": "unverified",
+          "description": "No inspected mapping; terminal input and shell behavior are not established by the preset.",
+          "requires": []
+        },
         "wezterm-windows": {
           "bindings": [],
           "chord": "Ctrl+Shift+P",
@@ -836,6 +1111,32 @@
           "description": "Warp's keyboard shortcuts panel (Warp's action names)",
           "status": "default-unverified",
           "requires": []
+        },
+        "orca-mac": {
+          "id": "help.shortcuts",
+          "chord": "⌘/",
+          "status": "configured",
+          "bindings": [
+            {
+              "mods": "CMD",
+              "key": "/"
+            }
+          ],
+          "actions": [
+            {
+              "command": "help",
+              "keys": [
+                "Mod+Slash"
+              ],
+              "status": "configured",
+              "when": null
+            }
+          ],
+          "description": "Open native effective shortcuts; this generated table does not inspect live effective settings.",
+          "requires": [
+            "Orca >=1.4.248 custom native controls",
+            "Enabled authored dotfiles plugin"
+          ]
         },
         "wezterm-windows": {
           "bindings": [
@@ -902,6 +1203,32 @@
             "workspace:toggle_sync_terminal_inputs_in_tab": "cmd-b"
           },
           "requires": []
+        },
+        "orca-mac": {
+          "id": "pane.broadcast",
+          "chord": "⌘B",
+          "status": "configured",
+          "bindings": [
+            {
+              "mods": "CMD",
+              "key": "B"
+            }
+          ],
+          "actions": [
+            {
+              "command": "broadcast",
+              "keys": [
+                "Mod+B"
+              ],
+              "status": "configured",
+              "when": "workspace"
+            }
+          ],
+          "description": "Toggle input broadcast within the current tab.",
+          "requires": [
+            "Orca >=1.4.248 custom native controls",
+            "Enabled authored dotfiles plugin"
+          ]
         },
         "wezterm-windows": {
           "bindings": [
@@ -972,6 +1299,32 @@
           "description": "no key can run a program in a new pane; warpctrl could from the shell, feature-flagged",
           "requires": []
         },
+        "orca-mac": {
+          "id": "pane.clone_down",
+          "chord": "⇧⌘E",
+          "status": "configured",
+          "bindings": [
+            {
+              "mods": "CMD|SHIFT",
+              "key": "E"
+            }
+          ],
+          "actions": [
+            {
+              "command": "cloneDown",
+              "keys": [
+                "Mod+Shift+E"
+              ],
+              "status": "configured",
+              "when": "workspace"
+            }
+          ],
+          "description": "Dotfiles: Clone pane down; agent clones allocate a lease in a separate workspace. Runtime acceptance ongoing.",
+          "requires": [
+            "Orca >=1.4.248 custom native controls",
+            "Enabled authored dotfiles plugin"
+          ]
+        },
         "wezterm-windows": {
           "bindings": [
             {
@@ -1036,6 +1389,32 @@
           "description": "no key can run a program in a new pane; warpctrl could from the shell, feature-flagged",
           "requires": []
         },
+        "orca-mac": {
+          "id": "pane.clone_right",
+          "chord": "⌘E",
+          "status": "configured",
+          "bindings": [
+            {
+              "mods": "CMD",
+              "key": "E"
+            }
+          ],
+          "actions": [
+            {
+              "command": "cloneRight",
+              "keys": [
+                "Mod+E"
+              ],
+              "status": "configured",
+              "when": "workspace"
+            }
+          ],
+          "description": "Dotfiles: Clone pane right; agent clones allocate a lease in a separate workspace. Runtime acceptance ongoing.",
+          "requires": [
+            "Orca >=1.4.248 custom native controls",
+            "Enabled authored dotfiles plugin"
+          ]
+        },
         "wezterm-windows": {
           "bindings": [
             {
@@ -1093,6 +1472,29 @@
           "chord": "⌘W",
           "description": "Close pane",
           "status": "default-unverified",
+          "requires": []
+        },
+        "orca-mac": {
+          "id": "pane.close",
+          "chord": "⌘W",
+          "status": "default-unverified",
+          "bindings": [
+            {
+              "mods": "CMD",
+              "key": "W"
+            }
+          ],
+          "actions": [
+            {
+              "command": "terminal.closePane",
+              "keys": [
+                "Mod+W"
+              ],
+              "status": "default-unverified",
+              "when": null
+            }
+          ],
+          "description": "Native close remains in place; not the plugin gracefulClose command. No generic graceful-exit guarantee.",
           "requires": []
         },
         "wezterm-windows": {
@@ -1166,6 +1568,32 @@
           "description": "no key splits into a grid; tab configs open fixed layouts only",
           "requires": []
         },
+        "orca-mac": {
+          "id": "pane.fan_out",
+          "chord": "⇧⌘G",
+          "status": "configured",
+          "bindings": [
+            {
+              "mods": "CMD|SHIFT",
+              "key": "G"
+            }
+          ],
+          "actions": [
+            {
+              "command": "fanOut",
+              "keys": [
+                "Mod+Shift+G"
+              ],
+              "status": "configured",
+              "when": "workspace"
+            }
+          ],
+          "description": "Fan-out wrapper; new agent leases use separate workspaces. Runtime acceptance ongoing.",
+          "requires": [
+            "Orca >=1.4.248 custom native controls",
+            "Enabled authored dotfiles plugin"
+          ]
+        },
         "wezterm-windows": {
           "bindings": [
             {
@@ -1228,6 +1656,32 @@
           "description": "Focus pane below",
           "status": "default-unverified",
           "requires": []
+        },
+        "orca-mac": {
+          "id": "pane.focus_down",
+          "chord": "⌥⌘↓",
+          "status": "configured",
+          "bindings": [
+            {
+              "mods": "ALT|CMD",
+              "key": "DownArrow"
+            }
+          ],
+          "actions": [
+            {
+              "command": "focusDown",
+              "keys": [
+                "Mod+Alt+ArrowDown"
+              ],
+              "status": "configured",
+              "when": "workspace"
+            }
+          ],
+          "description": "Dotfiles: Focus pane down",
+          "requires": [
+            "Orca >=1.4.248 custom native controls",
+            "Enabled authored dotfiles plugin"
+          ]
         },
         "wezterm-windows": {
           "bindings": [
@@ -1302,6 +1756,32 @@
           "status": "default-unverified",
           "requires": []
         },
+        "orca-mac": {
+          "id": "pane.focus_left",
+          "chord": "⌥⌘←",
+          "status": "configured",
+          "bindings": [
+            {
+              "mods": "ALT|CMD",
+              "key": "LeftArrow"
+            }
+          ],
+          "actions": [
+            {
+              "command": "focusLeft",
+              "keys": [
+                "Mod+Alt+ArrowLeft"
+              ],
+              "status": "configured",
+              "when": "workspace"
+            }
+          ],
+          "description": "Dotfiles: Focus pane left",
+          "requires": [
+            "Orca >=1.4.248 custom native controls",
+            "Enabled authored dotfiles plugin"
+          ]
+        },
         "wezterm-windows": {
           "bindings": [
             {
@@ -1374,6 +1854,32 @@
           "description": "Focus pane to the right",
           "status": "default-unverified",
           "requires": []
+        },
+        "orca-mac": {
+          "id": "pane.focus_right",
+          "chord": "⌥⌘→",
+          "status": "configured",
+          "bindings": [
+            {
+              "mods": "ALT|CMD",
+              "key": "RightArrow"
+            }
+          ],
+          "actions": [
+            {
+              "command": "focusRight",
+              "keys": [
+                "Mod+Alt+ArrowRight"
+              ],
+              "status": "configured",
+              "when": "workspace"
+            }
+          ],
+          "description": "Dotfiles: Focus pane right",
+          "requires": [
+            "Orca >=1.4.248 custom native controls",
+            "Enabled authored dotfiles plugin"
+          ]
         },
         "wezterm-windows": {
           "bindings": [
@@ -1448,6 +1954,32 @@
           "status": "default-unverified",
           "requires": []
         },
+        "orca-mac": {
+          "id": "pane.focus_up",
+          "chord": "⌥⌘↑",
+          "status": "configured",
+          "bindings": [
+            {
+              "mods": "ALT|CMD",
+              "key": "UpArrow"
+            }
+          ],
+          "actions": [
+            {
+              "command": "focusUp",
+              "keys": [
+                "Mod+Alt+ArrowUp"
+              ],
+              "status": "configured",
+              "when": "workspace"
+            }
+          ],
+          "description": "Dotfiles: Focus pane up",
+          "requires": [
+            "Orca >=1.4.248 custom native controls",
+            "Enabled authored dotfiles plugin"
+          ]
+        },
         "wezterm-windows": {
           "bindings": [
             {
@@ -1521,6 +2053,29 @@
           "status": "default-unverified",
           "requires": []
         },
+        "orca-mac": {
+          "id": "pane.next",
+          "chord": "⌘]",
+          "status": "default-unverified",
+          "bindings": [
+            {
+              "mods": "CMD",
+              "key": "]"
+            }
+          ],
+          "actions": [
+            {
+              "command": "terminal.focusNextPane",
+              "keys": [
+                "Mod+BracketRight"
+              ],
+              "status": "default-unverified",
+              "when": null
+            }
+          ],
+          "description": "Native terminal.focusNextPane",
+          "requires": []
+        },
         "wezterm-windows": {
           "bindings": [
             {
@@ -1586,6 +2141,32 @@
           "description": "no pick-a-pane-by-letter action",
           "requires": []
         },
+        "orca-mac": {
+          "id": "pane.pick",
+          "chord": "⌘J",
+          "status": "configured",
+          "bindings": [
+            {
+              "mods": "CMD",
+              "key": "J"
+            }
+          ],
+          "actions": [
+            {
+              "command": "pickPane",
+              "keys": [
+                "Mod+J"
+              ],
+              "status": "configured",
+              "when": "workspace"
+            }
+          ],
+          "description": "Numbered pane picker through the custom native control.",
+          "requires": [
+            "Orca >=1.4.248 custom native controls",
+            "Enabled authored dotfiles plugin"
+          ]
+        },
         "wezterm-windows": {
           "bindings": [
             {
@@ -1647,6 +2228,29 @@
           "chord": "⌘[",
           "description": "Previous pane",
           "status": "default-unverified",
+          "requires": []
+        },
+        "orca-mac": {
+          "id": "pane.previous",
+          "chord": "⌘[",
+          "status": "default-unverified",
+          "bindings": [
+            {
+              "mods": "CMD",
+              "key": "["
+            }
+          ],
+          "actions": [
+            {
+              "command": "terminal.focusPreviousPane",
+              "keys": [
+                "Mod+BracketLeft"
+              ],
+              "status": "default-unverified",
+              "when": null
+            }
+          ],
+          "description": "Native terminal.focusPreviousPane",
           "requires": []
         },
         "wezterm-windows": {
@@ -1719,6 +2323,32 @@
           "description": "Move pane divider down",
           "status": "default-unverified",
           "requires": []
+        },
+        "orca-mac": {
+          "id": "pane.resize_down",
+          "chord": "⌃⌘↓",
+          "status": "configured",
+          "bindings": [
+            {
+              "mods": "CMD|CTRL",
+              "key": "DownArrow"
+            }
+          ],
+          "actions": [
+            {
+              "command": "resizeDown",
+              "keys": [
+                "Meta+Ctrl+ArrowDown"
+              ],
+              "status": "configured",
+              "when": "workspace"
+            }
+          ],
+          "description": "Dotfiles: Resize pane down",
+          "requires": [
+            "Orca >=1.4.248 custom native controls",
+            "Enabled authored dotfiles plugin"
+          ]
         },
         "wezterm-windows": {
           "bindings": [
@@ -1793,6 +2423,32 @@
           "status": "default-unverified",
           "requires": []
         },
+        "orca-mac": {
+          "id": "pane.resize_left",
+          "chord": "⌃⌘←",
+          "status": "configured",
+          "bindings": [
+            {
+              "mods": "CMD|CTRL",
+              "key": "LeftArrow"
+            }
+          ],
+          "actions": [
+            {
+              "command": "resizeLeft",
+              "keys": [
+                "Meta+Ctrl+ArrowLeft"
+              ],
+              "status": "configured",
+              "when": "workspace"
+            }
+          ],
+          "description": "Dotfiles: Resize pane left",
+          "requires": [
+            "Orca >=1.4.248 custom native controls",
+            "Enabled authored dotfiles plugin"
+          ]
+        },
         "wezterm-windows": {
           "bindings": [
             {
@@ -1865,6 +2521,32 @@
           "description": "Move pane divider right",
           "status": "default-unverified",
           "requires": []
+        },
+        "orca-mac": {
+          "id": "pane.resize_right",
+          "chord": "⌃⌘→",
+          "status": "configured",
+          "bindings": [
+            {
+              "mods": "CMD|CTRL",
+              "key": "RightArrow"
+            }
+          ],
+          "actions": [
+            {
+              "command": "resizeRight",
+              "keys": [
+                "Meta+Ctrl+ArrowRight"
+              ],
+              "status": "configured",
+              "when": "workspace"
+            }
+          ],
+          "description": "Dotfiles: Resize pane right",
+          "requires": [
+            "Orca >=1.4.248 custom native controls",
+            "Enabled authored dotfiles plugin"
+          ]
         },
         "wezterm-windows": {
           "bindings": [
@@ -1939,6 +2621,32 @@
           "status": "default-unverified",
           "requires": []
         },
+        "orca-mac": {
+          "id": "pane.resize_up",
+          "chord": "⌃⌘↑",
+          "status": "configured",
+          "bindings": [
+            {
+              "mods": "CMD|CTRL",
+              "key": "UpArrow"
+            }
+          ],
+          "actions": [
+            {
+              "command": "resizeUp",
+              "keys": [
+                "Meta+Ctrl+ArrowUp"
+              ],
+              "status": "configured",
+              "when": "workspace"
+            }
+          ],
+          "description": "Dotfiles: Resize pane up",
+          "requires": [
+            "Orca >=1.4.248 custom native controls",
+            "Enabled authored dotfiles plugin"
+          ]
+        },
         "wezterm-windows": {
           "bindings": [
             {
@@ -2010,6 +2718,29 @@
           "chord": "⇧⌘D",
           "description": "Split stacked",
           "status": "default-unverified",
+          "requires": []
+        },
+        "orca-mac": {
+          "id": "pane.split_down",
+          "chord": "⇧⌘D",
+          "status": "default-unverified",
+          "bindings": [
+            {
+              "mods": "CMD|SHIFT",
+              "key": "D"
+            }
+          ],
+          "actions": [
+            {
+              "command": "terminal.splitDown",
+              "keys": [
+                "Mod+Shift+D"
+              ],
+              "status": "default-unverified",
+              "when": null
+            }
+          ],
+          "description": "Split down within the tab's worktree; does not allocate an agent lease.",
           "requires": []
         },
         "wezterm-windows": {
@@ -2086,6 +2817,29 @@
           "status": "default-unverified",
           "requires": []
         },
+        "orca-mac": {
+          "id": "pane.split_right",
+          "chord": "⌘D",
+          "status": "default-unverified",
+          "bindings": [
+            {
+              "mods": "CMD",
+              "key": "D"
+            }
+          ],
+          "actions": [
+            {
+              "command": "terminal.splitRight",
+              "keys": [
+                "Mod+D"
+              ],
+              "status": "default-unverified",
+              "when": null
+            }
+          ],
+          "description": "Split right within the tab's worktree; does not allocate an agent lease.",
+          "requires": []
+        },
         "wezterm-windows": {
           "bindings": [
             {
@@ -2154,6 +2908,13 @@
           "description": "no swap-panes action",
           "requires": []
         },
+        "orca-mac": {
+          "id": "pane.swap",
+          "chord": "",
+          "status": "unsupported",
+          "description": "No supported mapping in the selected Orca integration.",
+          "requires": []
+        },
         "wezterm-windows": {
           "bindings": [
             {
@@ -2216,6 +2977,32 @@
           "description": "panes move between tabs only by dragging",
           "requires": []
         },
+        "orca-mac": {
+          "id": "pane.to_tab",
+          "chord": "⇧⌘B",
+          "status": "configured",
+          "bindings": [
+            {
+              "mods": "CMD|SHIFT",
+              "key": "B"
+            }
+          ],
+          "actions": [
+            {
+              "command": "paneToTab",
+              "keys": [
+                "Mod+Shift+B"
+              ],
+              "status": "configured",
+              "when": "workspace"
+            }
+          ],
+          "description": "Move pane to a tab retaining its PTY; requires the custom native control.",
+          "requires": [
+            "Orca >=1.4.248 custom native controls",
+            "Enabled authored dotfiles plugin"
+          ]
+        },
         "wezterm-windows": {
           "bindings": [
             {
@@ -2276,6 +3063,13 @@
           "chord": "",
           "status": "unsupported",
           "description": "panes move to a new window only by dragging",
+          "requires": []
+        },
+        "orca-mac": {
+          "id": "pane.to_window",
+          "chord": "",
+          "status": "unsupported",
+          "description": "No supported mapping in the selected Orca integration.",
           "requires": []
         },
         "wezterm-windows": {
@@ -2349,6 +3143,29 @@
           "status": "default-unverified",
           "requires": []
         },
+        "orca-mac": {
+          "id": "pane.zoom",
+          "chord": "⇧⌘⏎",
+          "status": "default-unverified",
+          "bindings": [
+            {
+              "mods": "CMD|SHIFT",
+              "key": "Enter"
+            }
+          ],
+          "actions": [
+            {
+              "command": "terminal.expandPane",
+              "keys": [
+                "Mod+Shift+Enter"
+              ],
+              "status": "default-unverified",
+              "when": null
+            }
+          ],
+          "description": "Native terminal.expandPane",
+          "requires": []
+        },
         "wezterm-windows": {
           "bindings": [
             {
@@ -2415,6 +3232,29 @@
           "chord": "⌘K",
           "description": "Clear blocks",
           "status": "default-unverified",
+          "requires": []
+        },
+        "orca-mac": {
+          "id": "scrollback.clear",
+          "chord": "⌘K",
+          "status": "default-unverified",
+          "bindings": [
+            {
+              "mods": "CMD",
+              "key": "K"
+            }
+          ],
+          "actions": [
+            {
+              "command": "terminal.clear",
+              "keys": [
+                "Mod+K"
+              ],
+              "status": "default-unverified",
+              "when": null
+            }
+          ],
+          "description": "Native terminal.clear",
           "requires": []
         },
         "wezterm-windows": {
@@ -2491,6 +3331,32 @@
           "description": "no action saves output to a file; Copy Command Output (⌥⇧⌘C) copies one block",
           "requires": []
         },
+        "orca-mac": {
+          "id": "scrollback.save_handoff",
+          "chord": "⇧⌘S",
+          "status": "configured",
+          "bindings": [
+            {
+              "mods": "CMD|SHIFT",
+              "key": "S"
+            }
+          ],
+          "actions": [
+            {
+              "command": "saveHandoff",
+              "keys": [
+                "Mod+Shift+S"
+              ],
+              "status": "configured",
+              "when": "workspace"
+            }
+          ],
+          "description": "Export retained scrollback through the plugin wrapper; runtime acceptance ongoing.",
+          "requires": [
+            "Orca >=1.4.248 custom native controls",
+            "Enabled authored dotfiles plugin"
+          ]
+        },
         "wezterm-windows": {
           "bindings": [
             {
@@ -2541,6 +3407,29 @@
           "chord": "⌘F",
           "description": "Find",
           "status": "default-unverified",
+          "requires": []
+        },
+        "orca-mac": {
+          "id": "scrollback.search",
+          "chord": "⌘F",
+          "status": "default-unverified",
+          "bindings": [
+            {
+              "mods": "CMD",
+              "key": "F"
+            }
+          ],
+          "actions": [
+            {
+              "command": "terminal.search",
+              "keys": [
+                "Mod+F"
+              ],
+              "status": "default-unverified",
+              "when": null
+            }
+          ],
+          "description": "Native terminal.search",
           "requires": []
         },
         "wezterm-windows": {
@@ -2599,6 +3488,13 @@
           "description": "no keyboard selection over output",
           "requires": []
         },
+        "orca-mac": {
+          "id": "selection.copy_mode",
+          "chord": "",
+          "status": "unsupported",
+          "description": "No supported mapping in the selected Orca integration.",
+          "requires": []
+        },
         "wezterm-windows": {
           "bindings": [],
           "chord": "Ctrl+Shift+X",
@@ -2646,6 +3542,13 @@
           "chord": "",
           "status": "unsupported",
           "description": "no hint mode; double-click smart-selects paths and URLs",
+          "requires": []
+        },
+        "orca-mac": {
+          "id": "selection.quick_select",
+          "chord": "",
+          "status": "unsupported",
+          "description": "No supported mapping in the selected Orca integration.",
           "requires": []
         },
         "wezterm-windows": {
@@ -2705,6 +3608,29 @@
           "action": {
             "workspace:close_active_tab": "shift-cmd-W"
           },
+          "requires": []
+        },
+        "orca-mac": {
+          "id": "tab.close",
+          "chord": "⇧⌘W",
+          "status": "configured",
+          "bindings": [
+            {
+              "mods": "CMD|SHIFT",
+              "key": "W"
+            }
+          ],
+          "actions": [
+            {
+              "command": "tab.close",
+              "keys": [
+                "Mod+Shift+W"
+              ],
+              "status": "configured",
+              "when": null
+            }
+          ],
+          "description": "Native tab.close",
           "requires": []
         },
         "wezterm-windows": {
@@ -2772,6 +3698,32 @@
             "workspace:move_tab_left": "shift-cmd-left"
           },
           "requires": []
+        },
+        "orca-mac": {
+          "id": "tab.move_left",
+          "chord": "⇧⌘←",
+          "status": "configured",
+          "bindings": [
+            {
+              "mods": "CMD|SHIFT",
+              "key": "LeftArrow"
+            }
+          ],
+          "actions": [
+            {
+              "command": "tabMoveLeft",
+              "keys": [
+                "Mod+Shift+ArrowLeft"
+              ],
+              "status": "configured",
+              "when": "workspace"
+            }
+          ],
+          "description": "Dotfiles: Move tab left",
+          "requires": [
+            "Orca >=1.4.248 custom native controls",
+            "Enabled authored dotfiles plugin"
+          ]
         },
         "wezterm-windows": {
           "bindings": [
@@ -2847,6 +3799,32 @@
           },
           "requires": []
         },
+        "orca-mac": {
+          "id": "tab.move_right",
+          "chord": "⇧⌘→",
+          "status": "configured",
+          "bindings": [
+            {
+              "mods": "CMD|SHIFT",
+              "key": "RightArrow"
+            }
+          ],
+          "actions": [
+            {
+              "command": "tabMoveRight",
+              "keys": [
+                "Mod+Shift+ArrowRight"
+              ],
+              "status": "configured",
+              "when": "workspace"
+            }
+          ],
+          "description": "Dotfiles: Move tab right",
+          "requires": [
+            "Orca >=1.4.248 custom native controls",
+            "Enabled authored dotfiles plugin"
+          ]
+        },
         "wezterm-windows": {
           "bindings": [
             {
@@ -2905,6 +3883,29 @@
           "chord": "⌘T",
           "description": "New tab, in the same directory",
           "status": "default-unverified",
+          "requires": []
+        },
+        "orca-mac": {
+          "id": "tab.new",
+          "chord": "⌘T",
+          "status": "default-unverified",
+          "bindings": [
+            {
+              "mods": "CMD",
+              "key": "T"
+            }
+          ],
+          "actions": [
+            {
+              "command": "tab.newTerminal",
+              "keys": [
+                "Mod+T"
+              ],
+              "status": "default-unverified",
+              "when": null
+            }
+          ],
+          "description": "Native tab.newTerminal",
           "requires": []
         },
         "wezterm-windows": {
@@ -2976,6 +3977,29 @@
           "action": {
             "workspace:activate_next_tab": "cmd-right"
           },
+          "requires": []
+        },
+        "orca-mac": {
+          "id": "tab.next",
+          "chord": "⌘→",
+          "status": "configured",
+          "bindings": [
+            {
+              "mods": "CMD",
+              "key": "RightArrow"
+            }
+          ],
+          "actions": [
+            {
+              "command": "tab.nextAllTypes",
+              "keys": [
+                "Mod+ArrowRight"
+              ],
+              "status": "configured",
+              "when": null
+            }
+          ],
+          "description": "Native tab.nextAllTypes",
           "requires": []
         },
         "wezterm-windows": {
@@ -3051,6 +4075,29 @@
           },
           "requires": []
         },
+        "orca-mac": {
+          "id": "tab.previous",
+          "chord": "⌘←",
+          "status": "configured",
+          "bindings": [
+            {
+              "mods": "CMD",
+              "key": "LeftArrow"
+            }
+          ],
+          "actions": [
+            {
+              "command": "tab.previousAllTypes",
+              "keys": [
+                "Mod+ArrowLeft"
+              ],
+              "status": "configured",
+              "when": null
+            }
+          ],
+          "description": "Native tab.previousAllTypes",
+          "requires": []
+        },
         "wezterm-windows": {
           "bindings": [
             {
@@ -3124,6 +4171,29 @@
           },
           "requires": []
         },
+        "orca-mac": {
+          "id": "tab.rename",
+          "chord": "⇧⌘L",
+          "status": "configured",
+          "bindings": [
+            {
+              "mods": "CMD|SHIFT",
+              "key": "L"
+            }
+          ],
+          "actions": [
+            {
+              "command": "tab.rename",
+              "keys": [
+                "Mod+Shift+L"
+              ],
+              "status": "configured",
+              "when": null
+            }
+          ],
+          "description": "Native tab.rename",
+          "requires": []
+        },
         "wezterm-windows": {
           "bindings": [
             {
@@ -3179,6 +4249,69 @@
           "chord": "⌘1-9",
           "description": "Jump to tab 1 to 8; ⌘9 is the last tab",
           "status": "default-unverified",
+          "requires": []
+        },
+        "orca-mac": {
+          "id": "tab.select",
+          "chord": "⌘1 / ⌘2 / ⌘3 / ⌘4 / ⌘5 / ⌘6 / ⌘7 / ⌘8 / ⌘9",
+          "status": "configured",
+          "bindings": [
+            {
+              "mods": "CMD",
+              "key": "1"
+            },
+            {
+              "mods": "CMD",
+              "key": "2"
+            },
+            {
+              "mods": "CMD",
+              "key": "3"
+            },
+            {
+              "mods": "CMD",
+              "key": "4"
+            },
+            {
+              "mods": "CMD",
+              "key": "5"
+            },
+            {
+              "mods": "CMD",
+              "key": "6"
+            },
+            {
+              "mods": "CMD",
+              "key": "7"
+            },
+            {
+              "mods": "CMD",
+              "key": "8"
+            },
+            {
+              "mods": "CMD",
+              "key": "9"
+            }
+          ],
+          "actions": [
+            {
+              "command": "tab.selectByIndex",
+              "keys": [
+                "Mod+1",
+                "Mod+2",
+                "Mod+3",
+                "Mod+4",
+                "Mod+5",
+                "Mod+6",
+                "Mod+7",
+                "Mod+8",
+                "Mod+9"
+              ],
+              "status": "configured",
+              "when": null
+            }
+          ],
+          "description": "Native tab.selectByIndex",
           "requires": []
         },
         "wezterm-windows": {
@@ -3325,6 +4458,32 @@
           "description": "no built-in action flips between two themes; Warp stays on the Mocha theme",
           "requires": []
         },
+        "orca-mac": {
+          "id": "window.appearance",
+          "chord": "⇧⌘T",
+          "status": "configured",
+          "bindings": [
+            {
+              "mods": "CMD|SHIFT",
+              "key": "T"
+            }
+          ],
+          "actions": [
+            {
+              "command": "appearance",
+              "keys": [
+                "Mod+Shift+T"
+              ],
+              "status": "configured",
+              "when": null
+            }
+          ],
+          "description": "Toggle shared appearance through the custom native control and authored light/dark settings.",
+          "requires": [
+            "Orca >=1.4.248 custom native controls",
+            "Enabled authored dotfiles plugin"
+          ]
+        },
         "wezterm-windows": {
           "id": "window.appearance",
           "chord": "",
@@ -3377,6 +4536,32 @@
           "description": "Toggle fullscreen (macOS menu key; Warp's input owns ⌘⏎)",
           "status": "default-unverified",
           "requires": []
+        },
+        "orca-mac": {
+          "id": "window.fullscreen",
+          "chord": "⌘⏎",
+          "status": "configured",
+          "bindings": [
+            {
+              "mods": "CMD",
+              "key": "Enter"
+            }
+          ],
+          "actions": [
+            {
+              "command": "fullscreen",
+              "keys": [
+                "Mod+Enter"
+              ],
+              "status": "configured",
+              "when": null
+            }
+          ],
+          "description": "Dotfiles: Toggle fullscreen",
+          "requires": [
+            "Orca >=1.4.248 custom native controls",
+            "Enabled authored dotfiles plugin"
+          ]
         },
         "wezterm-windows": {
           "bindings": [
@@ -3436,6 +4621,13 @@
           "chord": "⌘N",
           "description": "New window",
           "status": "default-unverified",
+          "requires": []
+        },
+        "orca-mac": {
+          "id": "window.new",
+          "chord": "",
+          "status": "unsupported",
+          "description": "No supported mapping in the selected Orca integration.",
           "requires": []
         },
         "wezterm-windows": {

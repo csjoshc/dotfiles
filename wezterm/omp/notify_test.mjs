@@ -22,4 +22,19 @@ handlers.agent_end(msg("stop"), ui)
 handlers.agent_end(msg("error"), ui)
 handlers.agent_end(msg("stop"), { hasUI: false })
 assert.deepEqual(sent, ["waiting", "waiting", "done", "error"])
+const evidence = []
+extension({ on: (name, fn) => (handlers[name] = fn) }, { send: (...args) => evidence.push(args) })
+const session = { hasUI: true, sessionManager: { getSessionId: () => "omp-session" } }
+handlers.agent_end({ ...msg("stop"), isTerminal: true }, session)
+handlers.tool_execution_start({ toolName: "ask", toolCallId: "ask-1" }, session)
+assert.deepEqual(evidence, [
+  ["done", {
+    messages: [{ role: "assistant", stopReason: "stop" }], isTerminal: true,
+    hook_event_name: "agent_end", session_id: "omp-session", hasUI: true,
+  }],
+  ["waiting", {
+    toolName: "ask", toolCallId: "ask-1", tool_name: "ask",
+    hook_event_name: "tool_execution_start", session_id: "omp-session", hasUI: true,
+  }],
+])
 console.log("OMP NOTIFY TEST: ok")

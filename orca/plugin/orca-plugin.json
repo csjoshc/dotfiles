@@ -1,0 +1,88 @@
+{
+  "manifestVersion": 2,
+  "id": "dotfiles",
+  "name": "Dotfiles Terminal",
+  "version": "0.1.0",
+  "description": "Shared appearance, terminal workflows and agent attention for the selected Orca runtime.",
+  "engines": { "orca": ">=1.4.248" },
+  "execution": "trusted-worker",
+  "pluginApi": 1,
+  "main": "main.mjs",
+  "capabilities": [
+    { "kind": "workspace:read" },
+    { "kind": "workspace:write" },
+    { "kind": "terminal:read" },
+    { "kind": "terminal:send" },
+    { "kind": "agent:read" },
+    { "kind": "notifications:show" }
+  ],
+  "contributes": {
+    "commands": [
+      { "id": "cloneRight", "title": "Dotfiles: Clone pane right", "when": "workspace" },
+      { "id": "cloneDown", "title": "Dotfiles: Clone pane down", "when": "workspace" },
+      { "id": "fanOut", "title": "Dotfiles: Fan out terminal", "when": "workspace" },
+      { "id": "jumpAgent", "title": "Dotfiles: Jump to waiting or finished agent", "when": "workspace" },
+      { "id": "saveHandoff", "title": "Dotfiles: Save retained scrollback to handoff", "when": "workspace" },
+      { "id": "appearance", "title": "Dotfiles: Toggle shared appearance" },
+      { "id": "help", "title": "Dotfiles: Open effective shortcuts" },
+      { "id": "broadcast", "title": "Dotfiles: Toggle tab input broadcast", "when": "workspace" },
+      { "id": "focusLeft", "title": "Dotfiles: Focus pane left", "when": "workspace" },
+      { "id": "focusRight", "title": "Dotfiles: Focus pane right", "when": "workspace" },
+      { "id": "focusUp", "title": "Dotfiles: Focus pane up", "when": "workspace" },
+      { "id": "focusDown", "title": "Dotfiles: Focus pane down", "when": "workspace" },
+      { "id": "resizeLeft", "title": "Dotfiles: Resize pane left", "when": "workspace" },
+      { "id": "resizeRight", "title": "Dotfiles: Resize pane right", "when": "workspace" },
+      { "id": "resizeUp", "title": "Dotfiles: Resize pane up", "when": "workspace" },
+      { "id": "resizeDown", "title": "Dotfiles: Resize pane down", "when": "workspace" },
+      { "id": "paneToTab", "title": "Dotfiles: Move pane to tab", "when": "workspace" },
+      { "id": "pickPane", "title": "Dotfiles: Pick pane", "when": "workspace" },
+      { "id": "tabMoveLeft", "title": "Dotfiles: Move tab left", "when": "workspace" },
+      { "id": "tabMoveRight", "title": "Dotfiles: Move tab right", "when": "workspace" },
+      { "id": "terminalFontIncrease", "title": "Dotfiles: Increase terminal font", "when": "workspace" },
+      { "id": "terminalFontDecrease", "title": "Dotfiles: Decrease terminal font", "when": "workspace" },
+      { "id": "terminalFontReset", "title": "Dotfiles: Reset terminal font", "when": "workspace" },
+      { "id": "fullscreen", "title": "Dotfiles: Toggle fullscreen" },
+      { "id": "refreshAgentLabels", "title": "Dotfiles: Refresh agent labels", "when": "workspace" },
+      { "id": "gracefulClose", "title": "Dotfiles: Gracefully close verified shell or agent", "when": "workspace" },
+      { "id": "idleCleanup", "title": "Dotfiles: Check idle cleanup availability" }
+    ],
+    "keybindings": [
+      { "command": "cloneRight", "key": "Mod+E", "when": "workspace" },
+      { "command": "cloneDown", "key": "Mod+Shift+E", "when": "workspace" },
+      { "command": "fanOut", "key": "Mod+Shift+G", "when": "workspace" },
+      { "command": "jumpAgent", "key": "Mod+Shift+A", "when": "workspace" },
+      { "command": "saveHandoff", "key": "Mod+Shift+S", "when": "workspace" },
+      { "command": "appearance", "key": "Mod+Shift+T" },
+      { "command": "help", "key": "Mod+Slash" },
+      { "command": "broadcast", "key": "Mod+B", "when": "workspace" },
+      { "command": "focusLeft", "key": "Mod+Alt+ArrowLeft", "when": "workspace" },
+      { "command": "focusRight", "key": "Mod+Alt+ArrowRight", "when": "workspace" },
+      { "command": "focusUp", "key": "Mod+Alt+ArrowUp", "when": "workspace" },
+      { "command": "focusDown", "key": "Mod+Alt+ArrowDown", "when": "workspace" },
+      { "command": "resizeLeft", "key": "Meta+Ctrl+ArrowLeft", "when": "workspace" },
+      { "command": "resizeRight", "key": "Meta+Ctrl+ArrowRight", "when": "workspace" },
+      { "command": "resizeUp", "key": "Meta+Ctrl+ArrowUp", "when": "workspace" },
+      { "command": "resizeDown", "key": "Meta+Ctrl+ArrowDown", "when": "workspace" },
+      { "command": "paneToTab", "key": "Mod+Shift+B", "when": "workspace" },
+      { "command": "pickPane", "key": "Mod+J", "when": "workspace" },
+      { "command": "tabMoveLeft", "key": "Mod+Shift+ArrowLeft", "when": "workspace" },
+      { "command": "tabMoveRight", "key": "Mod+Shift+ArrowRight", "when": "workspace" },
+      { "command": "terminalFontIncrease", "key": "Mod+Equal", "when": "workspace" },
+      { "command": "terminalFontDecrease", "key": "Mod+Minus", "when": "workspace" },
+      { "command": "terminalFontReset", "key": "Mod+0", "when": "workspace" },
+      { "command": "fullscreen", "key": "Mod+Enter" }
+    ],
+    "events": [
+      { "on": "workspace.changed" },
+      { "on": "agent.status.changed" }
+    ],
+    "statusBarItems": [
+      {
+        "id": "appearance",
+        "text": "Appearance",
+        "tooltip": "Synchronize shared terminal appearance",
+        "command": "appearance"
+      }
+    ]
+  }
+}

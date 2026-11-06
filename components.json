@@ -216,6 +216,19 @@
       "risk": "safe"
     },
     {
+      "id": "orca",
+      "title": "Orca optional desktop and phone setup",
+      "platforms": ["mac", "linux", "windows"],
+      "owns": [
+        "orca/**"
+      ],
+      "check": null,
+      "apply": null,
+      "activate": {"kind": "restart", "safe": false,
+                   "hint": "optional, agent-guided setup: read orca/BOM.md; no automatic installation or profile writes; Windows/WSL macro parity is unverified"},
+      "risk": "ask"
+    },
+    {
       "id": "obsidian",
       "title": "Obsidian vault config",
       "platforms": ["mac"],

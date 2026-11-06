@@ -10,7 +10,18 @@
 set -u
 # wezterm.lua runs this from the GUI, whose PATH is minimal on macOS and lacks jq.
 PATH=$PATH:/opt/homebrew/bin:/usr/local/bin
-case "${1:-}" in waiting | error | done | clear) ;; *) exit 0 ;; esac
+case "${1:-}" in waiting | error | done | clear | lifecycle) ;; *) exit 0 ;; esac
+
+if [[ -n ${ORCA_PANE_KEY:-} ]]; then
+  case "${ORCA_STATUS_PROVIDER:-claude}" in
+    claude|devin|omp) export ORCA_STATUS_PROCESS_PID=$PPID ;;
+  esac
+  orca="$(dirname "$(realpath -- "${BASH_SOURCE[0]}")")/../orca/status.py"
+  python3 -I "$orca" "$@" >/dev/null 2>&1 || true
+  exit 0
+fi
+
+[[ $1 == lifecycle ]] && exit 0
 
 # Pane tints, one per kind and mode; the tab colors they echo live in wezterm/lib/agent_status.lua
 # and iterm2/lib/agent.py. Orange needs you, red failed, green finished. The mode file is the one

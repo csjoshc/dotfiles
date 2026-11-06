@@ -231,6 +231,13 @@ Do not uninstall unlisted extensions or alter workspace settings, Settings Sync,
 Verify a Markdown diff opens as source and a configured TS/TSX project uses its intended formatter.
 For an existing Python workspace, check **Python: Select Interpreter** separately: changing the default does not replace an already-selected interpreter.
 
+### Orca macOS preview
+
+The canonical [Orca BOM and activation procedure](../orca/BOM.md) covers the optional desktop/phone setup and experimental Mac integration.
+Follow its platform boundary, key-level approval, external hook ownership, source-link and plugin-consent steps.
+`dt` provides discovery and source acknowledgement, not live-profile verification or automatic installation.
+The guide records the normal macOS clone/fan-out failure and unverified Windows/WSL integration.
+
 ### Node: migrate before retiring the old runtime
 
 Before opening a shell with the new startup config, record `node --version`, `npm --version`, and `npm ls --global --depth=0` from the old environment.

@@ -19,7 +19,7 @@ python-preference = "only-system"
 # tests/ names files *_test.py; tests/terminal/unit and harness/tests use test_*.py.
 # run.sh passes skills/ by path.
 python_files = ["*_test.py", "test_*.py"]
-testpaths = ["tests", "harness/tests"]
+testpaths = ["tests", "harness/tests", "orca/tests"]
 # A failed test keeps its throwaway HOME under pytest's basetemp for inspection.
 tmp_path_retention_policy = "failed"
 # A pure test runs in-process and starts no process, so `-m pure` is cheap enough for every edit; the root
@@ -53,4 +53,4 @@ select = ["E4", "E9", "F", "I", "B"]
 # iterm2/agent.py and iterm2/lib/agent.py share a basename; package bases keep them apart.
 explicit_package_bases = true
 ignore_missing_imports = true
-files = ["git", "harness", "iterm2", "tests", "warp", "wezterm", "wsl", "windows", "tools"]
+files = ["git", "harness", "iterm2", "orca", "tests", "warp", "wezterm", "wsl", "windows", "tools"]

@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "keybindings": {},
+  "platforms": {
+    "darwin": {
+      "voice.dictation": [],
+      "sidebar.explorer.toggle": [],
+      "sidebar.sourceControl.toggle": [],
+      "editor.addReviewNote": [],
+      "tab.reopenClosed": [],
+      "sidebar.left.toggle": [],
+      "worktree.history.back": [],
+      "worktree.history.forward": [],
+      "tab.newBrowser": [],
+      "worktree.palette": [],
+      "zoom.in": ["Mod+Shift+Plus", "Mod+NumpadAdd"],
+      "zoom.out": ["Mod+NumpadSubtract"],
+      "zoom.reset": [],
+      "tab.nextAllTypes": ["Mod+ArrowRight"],
+      "tab.previousAllTypes": ["Mod+ArrowLeft"],
+      "tab.rename": ["Mod+Shift+L"],
+      "tab.close": ["Mod+Shift+W"],
+      "tab.selectByIndex": ["Mod+1"],
+      "workspace.selectByIndex": ["Ctrl+1"]
+    }
+  }
+}

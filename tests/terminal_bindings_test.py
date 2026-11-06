@@ -1,4 +1,5 @@
 """Contract checks for generated terminal shortcut records."""
+import json
 import os
 import shutil
 import subprocess
@@ -61,6 +62,116 @@ class WezTermExportTests(unittest.TestCase):
         self.assertEqual(win["font.disable_ctrl_equals"]["status"], "disabled")
         self.assertEqual(len(mac), len(data["wezterm-mac"]))
         self.assertEqual(len(win), len(data["wezterm-windows"]))
+
+
+class OrcaExportTests(unittest.TestCase):
+    def setUp(self):
+        sys.path.insert(0, str(ROOT / "tools"))
+        import terminal_bindings
+        self.matrix = terminal_bindings
+        self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
+        self.root = Path(self.directory.name)
+        for relative in ("orca/settings.json", "orca/keybindings.json", "orca/plugin/orca-plugin.json"):
+            destination = self.root / relative
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            destination.write_text((ROOT / relative).read_text(encoding="utf-8"), encoding="utf-8")
+
+    def edit(self, relative, change):
+        path = self.root / relative
+        data = json.loads(path.read_text(encoding="utf-8"))
+        change(data)
+        path.write_text(json.dumps(data), encoding="utf-8")
+
+    def export(self):
+        from terminal_bindings_orca import export
+        records, source = export(self.root)
+        self.matrix.validate_records(records)
+        return {row["id"]: row for row in records}, source
+
+    def test_authored_handlers_and_native_defaults_have_distinct_provenance(self):
+        rows, source = self.export()
+        self.assertEqual(rows["pane.resize_left"]["bindings"], [{"mods": "CMD|CTRL", "key": "LeftArrow"}])
+        self.assertEqual(rows["pane.resize_left"]["actions"][0]["command"], "resizeLeft")
+        self.assertEqual(rows["pane.resize_left"]["status"], "configured")
+        self.assertEqual(rows["pane.close"]["chord"], "⌘W")
+        self.assertEqual(rows["pane.close"]["status"], "default-unverified")
+        self.assertEqual(rows["pane.close"]["actions"][0]["command"], "terminal.closePane")
+        self.assertEqual(rows["pane.to_tab"]["status"], "configured")
+        self.assertEqual(rows["tab.select"]["chord"], " / ".join(f"⌘{i}" for i in range(1, 10)))
+        self.assertEqual(source["native_overrides"]["workspace.selectByIndex"], ["Ctrl+1"])
+        self.assertEqual(source["native_overrides"]["worktree.history.back"], [])
+        self.assertEqual([a["command"] for a in rows["font.size"]["actions"]],
+                         ["terminalFontIncrease", "terminalFontDecrease", "terminalFontReset"])
+        for behavior in ("window.new", "pane.to_window", "pane.swap", "selection.copy_mode",
+                         "selection.quick_select"):
+            self.assertEqual(rows[behavior]["status"], "unsupported")
+        self.assertEqual(source["unbound_commands"]["idleCleanup"]["status"], "unsupported")
+        self.assertEqual(source["unbound_commands"]["gracefulClose"]["behavior"], "pane.close")
+
+    def test_native_platform_overrides_disable_and_replace_inherited_chords(self):
+        def change(data):
+            data["keybindings"]["terminal.splitRight"] = ["Mod+R"]
+            data["platforms"]["darwin"]["terminal.splitRight"] = ["Meta+Y"]
+            data["platforms"]["darwin"]["terminal.closePane"] = []
+        self.edit("orca/keybindings.json", change)
+        rows, _ = self.export()
+        self.assertEqual((rows["pane.split_right"]["chord"], rows["pane.split_right"]["status"]),
+                         ("⌘Y", "configured"))
+        self.assertEqual((rows["pane.close"]["chord"], rows["pane.close"]["status"]), ("", "unbound"))
+
+    def test_manifest_binding_changes_flow_to_the_behavior_not_a_copied_catalog(self):
+        def change(data):
+            bindings = data["contributes"]["keybindings"]
+            bindings[0]["key"] = "Mod+Shift+Y"
+            bindings[:] = [binding for binding in bindings if binding["command"] != "fanOut"]
+        self.edit("orca/plugin/orca-plugin.json", change)
+        rows, _ = self.export()
+        self.assertEqual(rows["pane.clone_right"]["chord"], "⇧⌘Y")
+        self.assertEqual(rows["pane.fan_out"]["status"], "unbound")
+        self.assertEqual(rows["pane.fan_out"]["chord"], "")
+
+    def test_invalid_resize_chord_and_unknown_handlers_fail_closed(self):
+        for binding, error in (({"command": "resizeLeft", "key": "Mod+Ctrl+ArrowLeft"}, "Mod.*Ctrl"),
+                               ({"command": "unknownHandler", "key": "Mod+Y"}, "unknownHandler")):
+            with self.subTest(binding=binding):
+                self.edit("orca/plugin/orca-plugin.json",
+                          lambda data, binding=binding: data["contributes"]["keybindings"].__setitem__(0, binding))
+                with self.assertRaisesRegex(ValueError, error):
+                    self.export()
+
+    def test_native_plugin_collisions_include_expanded_digit_ranges(self):
+        for chord in ("Meta+E", "Mod+9"):
+            with self.subTest(chord=chord):
+                self.edit("orca/keybindings.json",
+                          lambda data, chord=chord: data["platforms"]["darwin"].update({"tab.rename": [chord]}))
+                with self.assertRaisesRegex(ValueError, "collision"):
+                    self.export()
+
+    def test_settings_are_inspected_and_missing_authored_inputs_fail(self):
+        self.edit("orca/settings.json", lambda data: data.update({"terminalFontSize": 17}))
+        _, source = self.export()
+        self.assertEqual(source["settings"]["terminalFontSize"], 17)
+        (self.root / "orca/settings.json").unlink()
+        with self.assertRaises(FileNotFoundError):
+            self.export()
+
+    def test_matrix_and_markdown_include_orca_without_changing_other_targets(self):
+        reference = json.loads((ROOT / "docs/terminal-bindings.json").read_text(encoding="utf-8"))
+        gaps = json.loads(self.matrix.GAPS.read_text(encoding="utf-8"))
+        wezterm = {
+            target: [row["targets"][target] for row in reference["behaviors"] if row["id"] not in gaps[target]]
+            for target in ("wezterm-mac", "wezterm-windows")
+        }
+        with mock.patch.object(self.matrix, "wezterm_records", return_value=wezterm):
+            data = self.matrix.build_matrix()
+        self.assertIn("orca-mac", data["sources"])
+        self.assertIn("orca/plugin/orca-plugin.json", data["definition_sha256"])
+        self.assertIn("| Orca (Mac) |", self.matrix.render_markdown(data))
+        for old, new in zip(reference["behaviors"], data["behaviors"], strict=True):
+            for target in ("iterm2-mac", "wezterm-mac", "warp-mac", "wezterm-windows", "windows-terminal"):
+                self.assertEqual(old["targets"][target], new["targets"][target])
+            self.assertIn("orca-mac", new["targets"])
 
 
 class MatrixTests(unittest.TestCase):

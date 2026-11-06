@@ -116,6 +116,7 @@ Terminal-agnostic tests go in `tests/`, never under a terminal's folder.
 Runtime integration tests need mise and zsh; they use local synthetic Node installs, not downloads.
 From WezTerm, use `env -u WEZTERM_PANE tests/run.sh`; the iTerm2 notification tests inherit that variable.
 Tests cover runtime code; do not add tests for one-time setup steps.
+Orca macOS clone acceptance must cover the normal `/usr/bin/login` parent and user-owned shell; probes with `ORCA_DISABLE_MACOS_LOGIN_SHELL=1` do not cover that ownership boundary.
 Set `WEZTERM_TEST_PWSH` to a PowerShell executable to run the Windows argument and directory integration checks.
 Without it, the Lua parity suite reports that PowerShell execution was skipped.
 A change to Windows or WSL code is not done until `pwsh -File wezterm/tests/run.ps1` passes on Windows; nothing on the Mac can test the `wsl.exe` boundary.

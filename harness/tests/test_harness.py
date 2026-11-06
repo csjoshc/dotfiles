@@ -414,6 +414,110 @@ class RetiredAndDevinTests(HarnessCase):
         self.assertEqual(group["hooks"][0]["command"], str(GATE))
         self.assertTrue(os.access(GATE, os.X_OK))
 
+    @pytest.mark.pure
+    def test_devin_notify_preserves_user_settings_hooks_and_is_idempotent(self):
+        mine = {"matcher": "exec", "hooks": [{"type": "command", "command": "/opt/mine"}], "custom": True}
+        original = {"theme_mode": "dark", "attribution": {"enabled": False}, "unknown": {"keep": True},
+                    "hooks": {"PermissionRequest": [mine], "Stop": [mine],
+                              "PreToolUse": [{"hooks": [{"type": "command",
+                                                        "command": "/opt/cc-safety-net hook --devin"}]}]}}
+        path = self.devin(original)
+        self.assertEqual(self.apply("devin.gate").returncode, 0)
+        before = json.loads(path.read_text())
+        result = self.apply("devin.notify")
+        self.assertEqual(result.returncode, 0, result.stdout)
+        data = json.loads(path.read_text())
+        self.assertEqual({k: v for k, v in data.items() if k != "hooks"},
+                         {k: v for k, v in before.items() if k != "hooks"})
+        self.assertEqual(data["hooks"]["PreToolUse"], before["hooks"]["PreToolUse"])
+        self.assertEqual(set(data["hooks"]), {"PreToolUse", "PermissionRequest", "Stop", "SessionEnd"})
+        for event in ("PermissionRequest", "Stop"):
+            self.assertEqual(data["hooks"][event][0], mine)
+        for event in ("PermissionRequest", "Stop", "SessionEnd"):
+            self.assertEqual(data["hooks"][event][-1]["matcher"], "")
+            self.assertEqual(data["hooks"][event][-1]["hooks"][0]["type"], "command")
+        first, backups = path.read_bytes(), self.backups(path.parent)
+        self.assertEqual(self.apply("devin.notify", "--stamp", "again").returncode, 0)
+        self.assertEqual(path.read_bytes(), first)
+        self.assertEqual(self.backups(path.parent), backups)
+        self.assertEqual(self.apply("--check", "devin.notify").returncode, 0)
+        self.assertFalse((self.home / ".claude").exists())
+
+    def test_devin_notify_is_orca_only_preserves_stdin_and_direct_parent(self):
+        path = self.devin({})
+        self.assertEqual(self.apply("devin.notify").returncode, 0)
+        notify = self.home / ".local/bin/wezterm-notify"
+        notify.parent.mkdir(parents=True)
+        notify.write_text('#!/bin/bash\nprintf "%s\\n" "$ORCA_STATUS_PROVIDER" "$1" "$PPID" > "$HOME/delivery"\n'
+                          'cat >> "$HOME/delivery"\nexit 0\n')
+        notify.chmod(0o755)
+        delivery = self.home / "delivery"
+        env = {"PATH": os.defpath, "HOME": str(self.home), "TERM_PROGRAM": "iTerm.app",
+               "WEZTERM_PANE": "synthetic", "ITERM_SESSION_ID": "synthetic", "TMUX": "synthetic"}
+        payload = '{"session_id":"devin-a","prompt_id":"turn-a","tool_input":{"command":"echo 雪"}}\n'
+        for event, verb in (("PermissionRequest", "waiting"), ("Stop", "done"), ("SessionEnd", "done")):
+            hook = json.loads(path.read_text())["hooks"][event][0]["hooks"][0]["command"]
+            for pane in ("", "synthetic-orca-pane"):
+                with self.subTest(event=event, pane=bool(pane)):
+                    result = subprocess.run(["/bin/sh", "-c", hook], env={**env, "ORCA_PANE_KEY": pane},
+                                            input=payload, text=True, capture_output=True, check=False, timeout=5)
+                    self.assertEqual((result.returncode, result.stdout, result.stderr), (0, "", ""))
+                    if pane:
+                        self.assertEqual(delivery.read_text(), f"devin\n{verb}\n{os.getpid()}\n{payload}")
+                        delivery.unlink()
+                    else:
+                        self.assertFalse(delivery.exists())
+
+    def test_devin_notifier_discards_bridge_failure_and_blocking_output(self):
+        path = self.devin({})
+        self.assertEqual(self.apply("devin.notify").returncode, 0)
+        folder = self.home / ".local/bin"
+        folder.mkdir(parents=True)
+        notify = folder / "wezterm-notify"
+        notify.write_bytes((REPO / "wezterm/notify.sh").read_bytes())
+        notify.chmod(0o755)
+        python = folder / "python3"
+        python.write_text('#!/bin/sh\nprintf \'{"decision":"block"}\\n\'\n'
+                          'printf "private failure\\n" >&2\nexit 2\n')
+        python.chmod(0o755)
+        hook = json.loads(path.read_text())["hooks"]["PermissionRequest"][0]["hooks"][0]["command"]
+        result = subprocess.run(
+            ["/bin/sh", "-c", hook], input="{}", text=True, capture_output=True, check=False, timeout=5,
+            env={"PATH": f"{folder}:{os.defpath}", "HOME": str(self.home), "ORCA_PANE_KEY": "synthetic"},
+        )
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (0, "", ""))
+
+    @pytest.mark.pure
+    def test_devin_notify_replaces_only_the_previous_owned_hook(self):
+        path = self.devin({})
+        notify = str(self.home / ".local/bin/wezterm-notify")
+        old = (f'if [ -n "${{ORCA_PANE_KEY:-}}" ]; then ORCA_STATUS_PROVIDER=devin '
+               f'{harnesslib.command(notify, "waiting")} >/dev/null 2>&1 || true; fi')
+        mine = {"matcher": "", "hooks": [{"type": "command", "command": "echo keep"}]}
+        path.write_text(json.dumps({"hooks": {"PermissionRequest": [
+            mine, {"matcher": "", "hooks": [{"type": "command", "command": old, "timeout": 5}]},
+        ]}}))
+        self.assertEqual(self.apply("devin.notify").returncode, 0)
+        hooks = json.loads(path.read_text())["hooks"]["PermissionRequest"]
+        self.assertEqual(len(hooks), 2)
+        self.assertEqual(hooks[0], mine)
+        self.assertIn("exec ", hooks[1]["hooks"][0]["command"])
+
+    @pytest.mark.pure
+    def test_devin_notify_respects_xdg_root_and_skips_wsl(self):
+        self.env["XDG_CONFIG_HOME"] = str(self.home / "custom")
+        path = self.home / "custom/devin/config.json"
+        path.parent.mkdir(parents=True)
+        path.write_text("{}")
+        result = self.apply("devin.notify", profile="wsl")
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertIn("skip", result.stdout)
+        self.assertEqual(path.read_text(), "{}")
+        self.assertEqual(self.apply("devin.notify").returncode, 0)
+        self.assertIn("PermissionRequest", json.loads(path.read_text())["hooks"])
+        self.assertFalse((self.home / ".config/devin").exists())
+        self.assertFalse((self.home / ".claude").exists())
+
 
 class DenyTests(HarnessCase):
     def test_claude_secret_read_deny_is_added_once_beside_user_rules(self):

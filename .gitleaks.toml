@@ -10,3 +10,27 @@ paths = ['windows/terminal\.json$']
 regexTarget = "secret"
 regexes = ['^ctrl\+shift\+alt\+(left|right|up|down)$']
 targetRules = ["generic-api-key"]
+
+[[allowlists]]
+description = "Generated Orca keybindings file fingerprint"
+condition = "AND"
+paths = ['(^|/)docs/terminal-bindings\.json$']
+regexTarget = "match"
+regexes = ['^keybindings\.json": "[a-f0-9]{64}"$']
+targetRules = ["generic-api-key"]
+
+[[allowlists]]
+description = "Orca tab-move shortcut literal"
+condition = "AND"
+paths = ['(^|/)orca/plugin/orca-plugin\.json$']
+regexTarget = "secret"
+regexes = ['^Mod\+Shift\+ArrowLeft$']
+targetRules = ["generic-api-key"]
+
+[[allowlists]]
+description = "Intentionally invalid Orca shortcut test literal"
+condition = "AND"
+paths = ['(^|/)tests/terminal_bindings_test\.py$']
+regexTarget = "secret"
+regexes = ['^Mod\+Ctrl\+ArrowLeft$']
+targetRules = ["generic-api-key"]

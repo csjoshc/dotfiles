@@ -75,6 +75,7 @@ covers = [
   "components.json",
   "iterm2/install.sh",
   "lib/*",
+  "orca/**",
   "tests/dt/*",
   "tools/*",
   "wezterm/lib/panes.lua",
@@ -131,6 +132,18 @@ covers = [
   "wsl/program_clone_lease.py",
 ]
 
+[orca]
+suite = "orca"
+tests = ["orca/tests"]
+covers = [
+  "iterm2/lib/agent.py",
+  "orca/*",
+  "wezterm/notify.sh",
+  "wsl/opencode_session_owner.py",
+  "wsl/procinfo.py",
+  "wsl/program_clone_lease.py",
+]
+
 [warp]
 suite = "warp"
 covers = [
@@ -146,9 +159,12 @@ suite = "wezterm"
 covers = [
   "docs/terminal-bindings.md",
   "iterm2/*",
+  "orca/keybindings.json",
+  "orca/plugin/orca-plugin.json",
+  "orca/settings.json",
   "tests/terminal_bindings_test.py",
   "theme/*",
-  "tools/terminal_bindings.py",
+  "tools/terminal_bindings*.py",
   "warp/*",
   "wezterm/*",
   "windows/*",

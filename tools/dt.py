@@ -436,6 +436,8 @@ def render_text(result: dict[str, Any]) -> str:
                         if line.lstrip().startswith("secrets:"))
         if c["state"] in ("ok", "skip"):
             continue
+        if c["apply"] is None and c["hint"]:
+            body += f"         {c['hint']}\n"
         shown, more = dt_core.problem_lines(c["check_output"], PROBLEM_LINES_SHOWN)
         body += "".join(f"         {ln}\n" for ln in shown)
         if more:

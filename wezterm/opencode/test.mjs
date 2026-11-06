@@ -92,4 +92,35 @@ assert.deepEqual(r.flagged, [["done", "w0t1p0:ABC"]], "iTerm session ids are acc
 // Outside a terminal nothing subscribes.
 r = await drive([ev("session.execution.succeeded", "top")], { service: false })
 assert.deepEqual(r.flagged, [])
+const native = []
+r = await drive([
+  ev("session.execution.succeeded", "top"),
+  ev("session.execution.succeeded", "child"),
+  ev("permission.asked", "grandchild"),
+  ev("session.execution.failed", "top"),
+], {
+  service: true, panes: { top: "orca" },
+  sessionNotify: async (...args) => native.push(args),
+})
+assert.deepEqual(native, [
+  ["top", "done", {
+    sessionID: "top", hook_event_name: "SessionIdle", parentID: "", root_state: "done",
+  }],
+  ["top", "waiting", {
+    sessionID: "top", hook_event_name: "PermissionRequest", parentID: "",
+  }],
+  ["top", "error", {
+    sessionID: "top", hook_event_name: "SessionIdle", parentID: "", root_state: "done",
+    root_turn_error_name: "ExecutionError",
+  }],
+])
+process.env.ORCA_PANE_KEY = "synthetic-pane"
+const standalone = []
+await drive([ev("session.execution.succeeded", "top")], {
+  service: false, notify: (...args) => standalone.push(args),
+})
+delete process.env.ORCA_PANE_KEY
+assert.deepEqual(standalone, [["done", undefined, {
+  sessionID: "top", hook_event_name: "SessionIdle", parentID: "", root_state: "done",
+}]])
 console.log("OPENCODE PLUGIN TEST: ok")

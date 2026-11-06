@@ -37,11 +37,11 @@ set -u
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(dirname "$here")
 # Each suite is tests/suites/<name>.sh defining run_<name>; a new file needs no edit here.
-suites=(bootstrap iterm2 warp wezterm wsl skills)
+suites=(bootstrap iterm2 warp wezterm wsl skills orca)
 # shellcheck disable=SC1090 # the suite files, by glob
 for f in "$here"/suites/*.sh; do . "$f"; done
 strict=0 changed="" picked=0 fast=0
-usage() { echo "usage: tests/run.sh [--strict] [--fast] [--changed[=REF] | --bootstrap | --iterm2 | --warp | --wezterm | --wsl | --skills]" >&2; exit 2; }
+usage() { echo "usage: tests/run.sh [--strict] [--fast] [--changed[=REF] | --bootstrap | --iterm2 | --warp | --wezterm | --wsl | --skills | --orca]" >&2; exit 2; }
 for arg in "$@"; do
   case $arg in
     --fast) fast=1 ;;

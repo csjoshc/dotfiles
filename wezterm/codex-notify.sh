@@ -19,7 +19,9 @@ try:
     print(json.loads(sys.argv[1]).get("type", ""))
 except Exception:
     pass' "${*: -1}" 2>/dev/null)
-[[ $kind == agent-turn-complete && -x $notify ]] && "$notify" done
+if [[ $kind == agent-turn-complete && -x $notify ]]; then
+  ORCA_STATUS_PROVIDER=codex ORCA_STATUS_PROCESS_PID=$PPID "$notify" done <<<"${*: -1}"
+fi
 if [[ $1 == --then && $# -gt 2 ]]; then
   exec "${@:2}"
 fi

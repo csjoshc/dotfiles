@@ -2,44 +2,70 @@
 
 iTerm2 and WezTerm must behave the same; Warp (opt-in, Mac) matches where it can, and every behavior it cannot express is a Warp row under Gaps.
 WezTerm uses tmux by default on Mac and Windows. On Windows the server runs inside the configured WSL distro. The `native` marker in the WezTerm config directory selects the native fallback after a restart. See [tmux backend](#tmux-backend).
-The [generated keybinding reference](docs/terminal-bindings.md) maps iTerm2 (Mac), WezTerm (Mac/Windows), Warp (Mac) and versioned Windows Terminal defaults. Native definitions in `iterm2/lib/iterm_profile.py`, `wezterm/lib/shortcuts.lua` and `warp/lib/warp_config.py` own configured shortcuts and their stable behavior IDs; `Cmd+/` (Alt+/ on Windows) shows the configured helper. Run `python tools/terminal_bindings.py --check` to reject stale output. Inherited defaults and unverified mappings are labeled explicitly.
+The [generated keybinding reference](docs/terminal-bindings.md) maps iTerm2 (Mac), WezTerm (Mac/Windows), Warp (Mac), Orca (Mac) and versioned Windows Terminal defaults.
+Native definitions and Orca's authored preset/plugin manifest own the configured shortcuts; inherited defaults and unverified mappings are labeled explicitly.
+Run `python tools/terminal_bindings.py --check` to reject stale output.
 This table covers behaviors, where each half lives, and the gaps.
 A change to one column is not done until the other columns are updated or a gap row is added.
 
-Orca is an opt-in macOS capability evaluation, not yet a configured parity target.
+Orca is an opt-in macOS migration under validation, not yet a Dock-accepted replacement.
 Keep-or-remove review: **2026-11-19**.
-The isolated headless probe covers hook disablement, synthetic terminal lifecycle and optional worktree routing; [setup and probe instructions](BOM.md#orca-evaluation-macos) name the remaining acceptance gaps.
-On Orca 1.4.250, `path:` selectors reach an externally created Git worktree and a directly created terminal has the correct workspace context.
-A split can run in that child worktree, but `terminal list` still reports its source `worktreeId`, `worktreePath` and branch.
-The `--worktrees` probe treats this as a parity failure, not successful clone/fan-out support; desktop rendering and Treehouse lease integration remain unverified.
-Hook ownership also needs a supported integration path: the released hook server gates status ingestion on `statusHooksEnabled`, and disabling hooks is not a documented install-only switch.
-No normal-profile hook changes or transfer of managed-key ownership is approved.
-Hook server source: https://github.com/stablyai/orca/blob/v1.4.250/src/main/agent-hooks/server/server-lifecycle.ts
+The accepted layout constraint is one worktree per tab's panes; leased agent clones open in separate Orca workspaces.
+A cwd change does not change a pane's workspace, branch or file context.
+Treehouse remains the lease allocation/cleanup owner; uncertain launches retain their leases for inspection rather than falling back to the source checkout.
 
-The inspected RPC contracts do not supply a supported mixed-worktree terminal grid.
-`TerminalSplit` inherits the source workspace, while the cross-workspace layout command is documented for restored editor tabs.
-Moving a terminal into a separate workspace would still change the existing clone/fan-out UX.
-Terminal contract: https://github.com/stablyai/orca/blob/v1.4.250/src/shared/rpc-contract/terminal-unary-params.ts
-Layout contract: https://github.com/stablyai/orca/blob/v1.4.250/src/shared/rpc-contract/workspace-layout-params.ts
+The first-party plugin requires the patched native host in [the build recipe](orca/BOM.md#experimental-mac-native-build), not the stock cask.
+It uses permission-checked host APIs for terminal ownership, geometry, retained text and desktop controls, and the exact hosting app/profile for CLI operations.
+It refuses unverified or remote process ownership.
+The native patch separates external hook ownership from status ingestion for Claude-family, Devin, Codex, OpenCode variants and OMP; `harness/` still owns agent-config registrations.
 
-Required contracts before a full-parity adapter:
-- A pane's execution worktree must be independent of the grid containing it, with consistent branch, files/diffs, agent identity, restore and mobile targeting.
-  A cwd override or cross-workspace tab move alone does not meet this requirement.
-- An externally managed hook mode must keep ingestion and agent launch enabled without installing, updating or removing agent configuration during startup, launch, toggles or upgrades.
-  The inspected per-agent hook gate uses `disabledTuiAgents`, so disabling an agent is not an acceptable install-only control.
-- Treehouse remains the allocation and cleanup owner of leased worktrees; terminal/layout operations must not acquire a competing deletion role.
-  Acceptance must include partial-failure rollback and preservation of unrelated panes and modified leases.
+Isolated actual-app checks establish plugin loading, directional focus, live broadcast, shared appearance, shell clone cwd preservation, a 2×2 shell grid and a synthetic agent launched in a real distinct Treehouse lease.
+Actual PTY events establish Claude waiting/failure/done and Devin waiting/done, with foreign, stale and unauthenticated events refused.
+These are synthetic fixtures, not authenticated agent permission/session tests.
+Normal-profile source reconciliation, native-focus UAT and Dock-launched acceptance remain required before claiming replacement parity.
 
-Per-agent hook gate: https://github.com/stablyai/orca/blob/v1.4.250/src/shared/agent-hook-listener/configuration/agent-status-hooks-setting.ts
-Upstream prototyping is limited to per-provider external hook ownership for Claude-family wrappers such as `g-claude`, and Devin.
-The isolated source prototype has in-process configuration-preservation and stopped-runtime CLI checks; it is not installed or approved for cutover.
-Native event delivery, actual wrapper execution, other providers and non-Mac ownership remain unverified.
-External Claude account provisioning is owner-managed in the prototype, not accepted as full account-management UX parity.
-Mixed-worktree grids, private-RPC adapters and relaxed UX contracts remain outside that approval.
-Cutover requires normal desktop-app use after UAT, not continued operation through the capability probe.
-Deliver a verified isolated desktop UAT launch command and a reproducible build/configuration recipe in `BOM.md`, using the existing drift-check and settings-migration workflow.
-The recipe must identify the release or source revision, preserve machine-local credentials and sessions, and support safe reapplication without copying an internal profile database.
-Temporary probe directories and an unpublished, uncommitted checkout do not satisfy that delivery gate.
+## Orca preview preferences
+
+`orca/settings.json` and `orca/keybindings.json` describe the supported macOS preference subset.
+They select blank shells for new terminals, but contain no credentials, agent permissions or worktree ownership.
+`orca/plugin/orca-plugin.json` owns the macro bindings and required capabilities.
+Use the key-level migration procedure in [orca/BOM.md](orca/BOM.md), not a profile database copy.
+The existing iTerm2, WezTerm and Warp configurations are unchanged.
+
+| Behaviour | Orca preview |
+|---|---|
+| Terminal appearance | Catppuccin Mocha / Latte, with the same darkened Latte ANSI accents and cursor as iTerm2; JetBrainsMono NF Medium, 14 pt; opaque, 20k rows of scrollback |
+| Inactive panes | Opacity 0.72; comparable to iTerm2's 28% dimming, not equivalent to its background-window overcast or WezTerm's brightness/saturation |
+| Option keys | Left Option is Alt; right Option retains symbol input |
+| Next / previous tab | Cmd+Right / Cmd+Left, across tab types in the active split group |
+| Select tab | Cmd+1-9; workspace selection moves to Ctrl+1-9 so the shortcuts do not collide |
+| Rename / close tab | Cmd+Shift+L / Cmd+Shift+W |
+| Split right / down | Native Cmd+D / Cmd+Shift+D |
+| Next / previous pane | Native Cmd+] / Cmd+[ |
+| Zoom / close pane | Native Cmd+Shift+Return / Cmd+W; Orca's confirmation behaviour is retained |
+| Search / clear / copy / paste | Native Cmd+F / Cmd+K / Cmd+C / Cmd+V |
+
+The plugin adds clone/fan-out, ordered agent jump, retained-scrollback handoff, live broadcast, directional focus/resize, pane-to-tab, pane picker, tab reorder, terminal font controls, fullscreen and native shortcut help.
+The shared appearance command reads/writes the same `XDG_STATE_HOME` state as the other terminals.
+The preset clears conflicting native actions; load both the preset and plugin, not either alone.
+The generated reference owns the exact chord table.
+
+Remaining differences and acceptance gaps:
+- Actual installed Mac use exposed a clone/fan-out failure: the bridge cannot inspect the protected `/usr/bin/login` parent of the user shell.
+  The isolated tests bypassed that launcher; Cmd+E, Cmd+Shift+E and Cmd+Shift+G are not accepted as working.
+  Cmd+Shift+T is user-confirmed working; this does not establish the other commands.
+- Cmd+Shift+N may move the existing pane to a new tab instead of a new window under the accepted adaptation, but it currently still opens native new-worktree creation.
+  The plugin's existing pane-to-tab binding is Cmd+Shift+B.
+- `dt` discovers optional setup on Mac, Windows and WSL/Linux; the custom plugin/native patch is Mac-tested only, not a verified Windows/WSL port.
+- Agent clone starts a verified command in a fresh lease, not a proven fork of an existing conversation; unsupported saved-session forms refuse.
+- Scrollback export captures bounded retained normal-screen display text, including its last unfinished row, not complete process history.
+  Remote, alternate-screen and unverifiable attachments refuse.
+- Pane-to-window, pane swaps, copy mode, quick-select and idle-shell cleanup are unsupported.
+- Native Cmd+W confirmation remains; the unbound graceful-close command only has verified Claude/Codex exit forms.
+- New-window behavior, fixed initial geometry, word-editing encodings, restoration, status tint equivalence and authenticated agent workflows still need acceptance.
+- The local patch must be retained/rebased when upgrading Orca; a stock update does not carry these native APIs or external ownership rules.
+
+## Existing terminal behaviour
 
 | Behavior | iTerm2 | WezTerm (Mac and Windows, tmux default) | WezTerm (Mac, native opt-out) | WezTerm (Windows, native fallback) | Warp (Mac) |
 |---|---|---|---|---|---|

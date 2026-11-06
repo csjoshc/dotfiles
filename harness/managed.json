@@ -111,6 +111,15 @@
     }
   },
   "devin": {
+    "notify": {
+      "command": "~/.local/bin/wezterm-notify",
+      "timeout": 5,
+      "events": {
+        "PermissionRequest": "waiting",
+        "SessionEnd": "done",
+        "Stop": "done"
+      }
+    },
     "gate": {
       "matcher": "^(exec|write_to_process|mcp_call_tool|mcp__.*)$",
       "timeout": 5
