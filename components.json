@@ -99,6 +99,18 @@
       "risk": "safe"
     },
     {
+      "id": "fresh",
+      "title": "Fresh editor config and Catppuccin themes",
+      "platforms": ["mac"],
+      "owns": [
+        "fresh/**"
+      ],
+      "check": ["lib/check.sh", "base-links"],
+      "apply": null,
+      "activate": {"kind": "none", "safe": true},
+      "risk": "safe"
+    },
+    {
       "id": "git",
       "title": "git config, guards and tidy",
       "platforms": ["mac"],

@@ -20,6 +20,8 @@ BASE_LINKS=(
   agents/notes-store-check.sh       "$HOME/.local/bin/notes-store-check"
   # Warm Claude orange, so a Claude pane does not look like the Catppuccin WezTerm around it.
   claude/themes/claude-orange.json  "$HOME/.claude/themes/claude-orange.json"
+  fresh/config.json                 "$HOME/.config/fresh/config.json"
+  fresh/themes                      "$HOME/.config/fresh/themes"
   git/guard/protect-branches.sh     "$HOME/.config/git/protect-branches"
   git/guard/protect-refs.sh         "$HOME/.config/git/protect-refs"
   git/guard/reject-agent-trailer.sh "$HOME/.config/git/reject-agent-trailer"
