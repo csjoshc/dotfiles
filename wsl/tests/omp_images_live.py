@@ -103,13 +103,13 @@ export default function(pi) {
         config.write_text('startup:\n  checkUpdate: false\n  quiet: true\nmarketplace:\n  autoUpdate: off\n')
         # Inherit no provider credentials, user config, extensions or auth stores.
         env = {name: os.environ[name] for name in ('PATH', 'LANG') if name in os.environ}
-        env.update(HOME=str(home), PI_CODING_AGENT_DIR=str(home / '.omp/agent'),
+        env.update(HOME=str(home),
                    XDG_CONFIG_HOME=str(home / '.config'), XDG_DATA_HOME=str(home / '.local/share'),
                    XDG_STATE_HOME=str(home / '.local/state'), XDG_CACHE_HOME=str(home / '.cache'),
                    TERM='xterm-256color', WT_SESSION='bootstrap-offline-probe',
                    TERM_PROGRAM='windows_terminal', TERM_PROGRAM_VERSION='1.24.12741.0', OMP_SKIP_SETUP='1')
         if forced is not None:
-            env['PI_FORCE_IMAGE_PROTOCOL'] = forced
+            (home / '.env').write_text('OMP_FORCE_IMAGE_PROTOCOL=' + forced + '\n')
         env.update(extra_env or {})
         self.master, slave = pty.openpty()
         self.addCleanup(os.close, self.master)

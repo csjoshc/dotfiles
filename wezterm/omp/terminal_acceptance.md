@@ -10,7 +10,7 @@ It also verifies that no binding takes clicks or drags from an app that captures
 This proves callback configuration and invocation in the Lua harness; it does not observe native selection highlighting, a macOS notification, or browser handoff.
 
 `./wezterm/tests/run.sh --omp-tui-e2e` starts installed OMP through production Zsh in a private WezTerm mux using the production config.
-It points `PI_CODING_AGENT_DIR` at a temporary directory and symlinks the existing config, selected theme directory, MCP config, and auth-bearing `agent.db` into that runtime.
+It uses `~/.omp/agent` under a temporary `HOME` and symlinks the existing config, selected theme directory, MCP config, and auth-bearing `agent.db` into that runtime.
 The test checks each shared target resolves to the existing profile and keeps OMP prompt history and session files in the temporary directory.
 It sends Shift+Return and Return through the real OMP PTY, and checks wrapped multiline retention, cwd/context status, response content in scrollback, and non-white terminal background colors. The config contract confirms `tui.mouse=false` and that the production WezTerm mouse table keeps its default wheel actions in the normal screen buffer. This proves configured event routing and scrollback content, not a physical trackpad gesture.
 

@@ -47,7 +47,8 @@ Use WSL `dt` for Linux runtime and agent configuration.
 The `harness` (Mac) and `wsl-harness` components check managed registrations and defaults through `harness/apply.py --check`.
 These checks do not launch agents or verify effective execution.
 On drift, use `dt up harness` or `dt up wsl-harness`; `harness/apply.py` remains the only writer of managed registrations.
-Claude and OMP include pack-declared profiles; OMP honors `OMP_PROFILE` (then `PI_PROFILE`) and `PI_CONFIG_DIR` when selecting its directory.
+Claude and OMP include pack-declared profiles; select an OMP profile with `OMP_PROFILE` or `omp --profile <name>`.
+See [OMP profiles](#omp-profiles) for supported directories and profile selection.
 Run `python3 -B ~/dotfiles/harness/<harness>_probe.py` separately for isolated CLI runtime evidence, where `<harness>` is `codex`, `claude`, `omp` or `opencode`.
 It uses the installed CLI, a local scripted model, a disposable Git repository and a fresh profile containing only managed guards.
 The probe excludes inherited credentials, user hooks, extensions, MCP servers, named-profile settings and remote or custom config sources.
@@ -65,6 +66,19 @@ Run Git in the environment that installed the shared checkout's pre-commit hook.
 `dt` preserves the non-failing `secrets:` advice for missing or empty declared names; no values are printed.
 Status reads literal assignments without sourcing env files; shell expressions are reported as unverified.
 Bootstrap status flags are retired on all platforms; use `dt` or `python -B tools/dt.py`.
+
+## OMP profiles
+
+OMP is the app name used throughout this repository; its executable is `omp`.
+The default profile lives in `~/.omp/agent`; named profiles live in `~/.omp/profiles/<name>/agent`.
+Select a named profile with `OMP_PROFILE=<name>` or `omp --profile <name>`.
+An empty `OMP_PROFILE` or the value `default` selects the default profile; the CLI flag takes precedence.
+
+The harness supports only this directory layout and `OMP_PROFILE`; custom config-root and agent-directory overrides and legacy profile selectors are unsupported.
+Remove old overrides from shell configuration, `.env` files and pack launchers before using this setup, and move custom OMP profiles into the standard layout.
+Update pack declarations in `harness/profiles.json` to those standard profile paths.
+Defaults are applied only to `~/.omp/agent`, even when setup runs from a named session; named and pack-owned profiles keep their own settings.
+Isolated probes use a temporary `HOME` with the same directory layout.
 
 ## Terminals
 

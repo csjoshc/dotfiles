@@ -58,27 +58,12 @@ class Context:
         home = Path(os.environ.get("HOME") or Path.home())
         return cls(home, profile, dry, check, stamp or time.strftime("%Y%m%d-%H%M%S"))
 
-    def omp_base(self) -> Path:
-        """OMP's config home (`PI_CONFIG_DIR`, default ~/.omp); its default profile is `agent/` under it."""
-        return Path(os.path.normpath(self.home / (os.environ.get("PI_CONFIG_DIR") or ".omp").lstrip("/")))
-
     def root(self, name: str) -> Path:
         xdg = Path(os.environ.get("XDG_CONFIG_HOME") or self.home / ".config")
         if name == "omp":
-            base = self.omp_base()
-            selected = omp_profile(os.environ.get("OMP_PROFILE", os.environ.get("PI_PROFILE", "")))
-            if selected:
-                # OMP's named profile takes precedence over PI_CODING_AGENT_DIR.
-                return base / "profiles" / selected / "agent"
-            override = os.environ.get("PI_CODING_AGENT_DIR")
-            try:
-                previous = omp_profile(os.environ.get("PI_PROFILE", ""))
-            except Conflict:
-                previous = None
-            # Switching back to default discards the directory OMP exported for its old profile.
-            if override and previous and Path(override) == base / "profiles" / previous / "agent":
-                override = None
-            return Path(override) if override else base / "agent"
+            base = self.home / ".omp"
+            selected = omp_profile(os.environ.get("OMP_PROFILE", ""))
+            return base / "profiles" / selected / "agent" if selected else base / "agent"
         return {
             "claude": Path(os.environ.get("CLAUDE_CONFIG_DIR") or self.home / ".claude"),
             "codex": Path(os.environ.get("CODEX_HOME") or self.home / ".codex"),
@@ -107,7 +92,15 @@ def pack_profiles(ctx: Context, harness: str) -> tuple[list[Path], list[Result]]
             # A relative entry would resolve against the caller's cwd, often this repo.
             if not all(p.is_absolute() for p in expanded):
                 raise ValueError(f"{harness} lists a path that is neither absolute nor ~/")
-        except (OSError, ValueError, AttributeError) as exc:
+            if harness == "omp":
+                base = ctx.home / ".omp"
+                for root in expanded:
+                    if root == base / "agent":
+                        continue
+                    if (root.name != "agent" or root.parent.parent != base / "profiles"
+                            or omp_profile(root.parent.name) is None):
+                        raise ValueError("use a standard OMP profile: ~/.omp/profiles/<name>/agent")
+        except (OSError, ValueError, AttributeError, Conflict) as exc:
             problems.append(Result(f"{harness}.profiles", "conflict", f"{path}: {exc}; its profiles skipped"))
             continue
         roots += expanded

@@ -38,7 +38,7 @@ class OmpMcp(unittest.TestCase):
             config = root / 'config.yml'
             config.write_text('startup:\n  checkUpdate: false\n  quiet: true\nmarketplace:\n  autoUpdate: off\n')
             env = {key: os.environ[key] for key in ('PATH','LANG') if key in os.environ}
-            env.update(HOME=str(home), PI_CODING_AGENT_DIR=str(home / '.omp/agent'),
+            env.update(HOME=str(home),
                        XDG_CONFIG_HOME=str(home / '.config'), XDG_DATA_HOME=str(home / '.local/share'),
                        XDG_STATE_HOME=str(home / '.local/state'), XDG_CACHE_HOME=str(home / '.cache'),
                        OMP_SKIP_SETUP='1', BOOTSTRAP_UNRELATED_TOKEN='inherited')
