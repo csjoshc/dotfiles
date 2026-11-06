@@ -120,6 +120,8 @@ report() { # report <suite> pass|fail|skip [reason]
 }
 
 # A run_* function either reports its own skip and returns, or lets its tests set `status`.
+# A suite whose file never defined its run_* function fails: nothing ran, so it cannot pass (a bare
+# "command not found" left status at 0 and reported pass).
 # Each suite runs in a subshell writing its output and its counts to a file, so the suites overlap.
 results=$(mktemp -d)
 # An interrupt stops the suites too; without it they would write into a deleted $results and keep running.
@@ -128,9 +130,14 @@ trap 'exit 130' INT TERM
 run_one() {
   local s=$1
   passed=0 failed=0 skipped=0 status=0 skip=0 started=$SECONDS
-  "run_$s"
-  if [[ $skip -eq 0 ]]; then
-    if [[ $status -eq 0 ]]; then report "$s" pass; else report "$s" fail; fi
+  if ! declare -F "run_$s" >/dev/null; then
+    echo "fail $s: tests/suites/$s.sh defines no run_$s"
+    report "$s" fail
+  else
+    "run_$s"
+    if [[ $skip -eq 0 ]]; then
+      if [[ $status -eq 0 ]]; then report "$s" pass; else report "$s" fail; fi
+    fi
   fi
   echo "$passed $failed $skipped" >"$results/$s.counts"
 }
