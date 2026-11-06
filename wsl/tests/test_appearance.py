@@ -43,6 +43,13 @@ class StateTests(unittest.TestCase):
                 self.assertIn(theme, settings.read_text())
                 self.assertEqual((root / 'state/dotfiles/appearance').read_text(), mode + '\n')
             self.assertIn('-L custom-server source-file', (root / 'tmux.log').read_text())
+            env['WEZTERM_AGENT_STATUS_DIR'] = str(root / 'status')
+            bridge = MODULE.parents[1] / 'wezterm/wsl_bridge.py'
+            result = subprocess.run([sys.executable, str(bridge), 'appearance-toggle', 'custom-server'], env=env,
+                                    capture_output=True, text=True, timeout=10, check=True)
+            self.assertEqual(result.stdout.strip(), 'light')
+            self.assertIn('Latte Ink', settings.read_text())
+            self.assertEqual((root / 'state/dotfiles/appearance').read_text(), 'light\n')
 
 
     def test_toggle_round_trip_updates_settings_and_preserves_other_values(self):
@@ -64,8 +71,7 @@ class StateTests(unittest.TestCase):
         command = ['tmux', '-L', server]
         try:
             subprocess.run(command + ['new-session', '-d', '-s', 'test'], check=True)
-            env = dict(os.environ, WEZTERM_TMUX_SERVER=server)
-            subprocess.run([sys.executable, str(MODULE), 'sync', 'light'], env=env, check=True)
+            appearance.sync_wezterm('light', server)
             result = subprocess.run(command + ['show-options', '-gv', '@th_bar'], capture_output=True,
                                     text=True, check=True)
             self.assertEqual(result.stdout.strip(), '#e6e9ef')

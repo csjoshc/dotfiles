@@ -120,7 +120,9 @@ return {
 
         master, slave = pty.openpty()
         owner = None
+        server = f'bridge-appearance-{os.getpid()}'
         try:
+            subprocess.run(['tmux', '-L', server, 'new-session', '-d'], check=True)
             owner = subprocess.Popen(
                 [sys.executable, '-c', 'import time; print("ready",flush=True); time.sleep(30)'],
                 stdin=slave, stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True,
@@ -152,10 +154,14 @@ return {
             self.invoke('notify', 'waiting', '9321')
             while select.select([master], [], [], .1)[0]:
                 os.read(master, 4096)
-            self.invoke('appearance-retint', 'light')
+            appearance.write_text('light\n')
+            self.invoke('appearance-apply', server)
+            bar = subprocess.check_output(['tmux', '-L', server, 'show-options', '-gv', '@th_bar'], text=True)
+            self.assertEqual(bar.strip(), '#e6e9ef')
             self.assertTrue(select.select([master], [], [], 3)[0])
             self.assertIn(b'\x1b]11;#f8e0c8\x1b\\', os.read(master, 4096))
         finally:
+            subprocess.run(['tmux', '-L', server, 'kill-server'], capture_output=True, check=False)
             if owner is not None:
                 owner.terminate()
                 owner.communicate(timeout=5)

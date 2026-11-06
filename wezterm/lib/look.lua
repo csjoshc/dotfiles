@@ -73,10 +73,8 @@ M.tab_bar = {
 M.toggle = wezterm.action_callback(function()
 	if platform.is_windows then
 		local wsl = require("wsl")
-		local ok, out, err = wsl.call("appearance-toggle", os.getenv("WEZTERM_TMUX_SERVER") or "wezterm")
+		local ok, _, err = wsl.call("appearance-toggle", os.getenv("WEZTERM_TMUX_SERVER") or "wezterm")
 		if not ok then wezterm.log_error("look: appearance toggle failed: " .. tostring(err)); return end
-		local mode = out:match("(light)%s*$") or "dark"
-		wezterm.background_child_process(wsl.command("appearance-retint", mode))
 		wezterm.reload_configuration()
 		return
 	end
@@ -107,8 +105,7 @@ function M.apply(config)
 			end
 			if M.mode() ~= (M.theme == THEMES.light and "light" or "dark") then
 				local wsl = require("wsl")
-				wezterm.background_child_process(wsl.command("appearance-sync", M.mode(), os.getenv("WEZTERM_TMUX_SERVER") or "wezterm"))
-				wezterm.background_child_process(wsl.command("appearance-retint", M.mode()))
+				wezterm.background_child_process(wsl.command("appearance-apply", os.getenv("WEZTERM_TMUX_SERVER") or "wezterm"))
 				wezterm.reload_configuration()
 			end
 		end)

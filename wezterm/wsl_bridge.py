@@ -15,6 +15,7 @@ from pathlib import Path
 
 # Both Windows frontends validate Linux process/TTY ownership in the WSL runtime.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "wsl"))
+import appearance  # noqa: E402
 from program_clone_lease import allocate, rewrite, rollback  # noqa: E402
 from project_label import agent_title  # noqa: E402
 from terminal_target import open_shell, shell_identity  # noqa: E402
@@ -158,24 +159,31 @@ def repaint_native_tints(mode):
             continue
 
 
+def apply_appearance(mode, server):
+    try:
+        appearance.sync_wezterm(mode, server)
+    finally:
+        repaint_native_tints(mode)
+
+
 def main():
     operation, *args = sys.argv[1:]
     if operation == "appearance-path":
         print(Path(appearance_state_home()) / "dotfiles/appearance")
         return 0
-    elif operation == "appearance-sync":
-        mode, server = args
-        script = Path(__file__).resolve().parents[1] / "wsl/appearance.py"
-        env = dict(os.environ, WEZTERM_TMUX_SERVER=server)
-        return subprocess.run([sys.executable, str(script), "sync", mode], env=env, timeout=15, check=False).returncode
-    elif operation == "appearance-retint":
-        repaint_native_tints(args[0])
+    elif operation == "appearance-apply":
+        server, = args
+        mode = appearance.read_mode(Path(appearance_state_home()) / "dotfiles/appearance")
+        apply_appearance(mode, server)
         return 0
     elif operation == "appearance-toggle":
-        script = Path(__file__).resolve().parents[1] / "wsl/appearance.py"
-        env = dict(os.environ, XDG_STATE_HOME=appearance_state_home(),
-                   WEZTERM_TMUX_SERVER=args[0] if args else "wezterm")
-        return subprocess.run([sys.executable, str(script), "toggle"], env=env, timeout=15, check=False).returncode
+        server, = args
+        os.environ["XDG_STATE_HOME"] = appearance_state_home()
+        mode = appearance.toggle_system()
+        appearance.apply_wsl_tmux(mode)
+        apply_appearance(mode, server)
+        print(mode)
+        return 0
     elif operation == "run":
         cwd, *argv = args
         if not argv:
@@ -209,9 +217,9 @@ def main():
             colors = {"waiting": "\x1b]11;#4a3524\x1b\\", "error": "\x1b]11;#4a2430\x1b\\",
                       "done": "\x1b]11;#24392a\x1b\\", "clear": "\x1b]111\x1b\\",
                       "processing": "\x1b]111\x1b\\", "idle": "\x1b]111\x1b\\"}
-            appearance = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "dotfiles/appearance"
+            appearance_path = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "dotfiles/appearance"
             try:
-                light = appearance.read_text(encoding="utf-8").strip() == "light"
+                light = appearance_path.read_text(encoding="utf-8").strip() == "light"
             except OSError:
                 light = False
             if light:

@@ -130,26 +130,24 @@ def repaint_tmux(command):
                        capture_output=True, timeout=5, check=True)
 
 
-def sync_wezterm(mode):
+def sync_wezterm(mode, server=None):
     if mode not in THEMES:
         raise ValueError("Invalid appearance")
     root = Path(__file__).resolve().parent
-    wezterm_tmux = ["tmux", "-L", os.environ.get("WEZTERM_TMUX_SERVER") or "wezterm"]
+    wezterm_tmux = ["tmux", "-L", server or os.environ.get("WEZTERM_TMUX_SERVER") or "wezterm"]
     result = subprocess.run(wezterm_tmux + ["source-file", str(root.parent / "wezterm/tmux" / f"theme-{mode}.conf")],
                             capture_output=True, timeout=5, check=False)
     if result.returncode == 0:
         repaint_tmux(wezterm_tmux)
 
 
-def main():
-    if sys.argv[1:] == ["mode"]:
-        print(read_mode(state_path()))
-        return
-    if len(sys.argv) == 3 and sys.argv[1] == "sync":
-        sync_wezterm(sys.argv[2])
-        return
-    if sys.argv[1:] != ["toggle"]:
-        raise ValueError("Expected mode, sync, or toggle")
+def apply_wsl_tmux(mode):
+    root = Path(__file__).resolve().parent
+    subprocess.run(["tmux", "source-file", str(root / f"theme-{mode}.conf")],
+                   capture_output=True, timeout=5, check=False)
+
+
+def toggle_system():
     settings = []
     result = subprocess.run(["cmd.exe", "/c", "echo", "%LOCALAPPDATA%"], capture_output=True, text=True, timeout=5, check=False)
     if result.returncode == 0 and result.stdout.strip():
@@ -158,10 +156,13 @@ def main():
         base = Path(path)
         settings = [p for p in (base / "Packages/Microsoft.WindowsTerminal_8wekyb3d8bbwe/LocalState/settings.json",
                                 base / "Microsoft/Windows Terminal/settings.json") if p.is_file()]
-    mode = toggle(state_path(), settings)
-    root = Path(__file__).resolve().parent
-    subprocess.run(["tmux", "source-file", str(root / f"theme-{mode}.conf")],
-                   capture_output=True, timeout=5, check=False)
+    return toggle(state_path(), settings)
+
+def main():
+    if sys.argv[1:] != ["toggle"]:
+        raise ValueError("Expected toggle")
+    mode = toggle_system()
+    apply_wsl_tmux(mode)
     sync_wezterm(mode)
     print(mode)
 
