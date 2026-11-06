@@ -261,6 +261,20 @@ def test_a_budget_enforcing_run_runs_suites_one_at_a_time(scoped):
     assert has_line(r"^fail a1 [0-9]+s$", result.stdout), "a1 ran alone, so b1's marker never appeared"
 
 
+def test_a_suite_with_no_run_function_fails_instead_of_passing(scoped):
+    # A suite named with no tests/suites/<name>.sh runs nothing, so "pass" would be a green run of no tests.
+    repo, run_sh = scoped
+    runner = repo / "tests/run.sh"
+    text, n = re.subn(r"^suites=\(.*\)$", "suites=(bootstrap gone)", runner.read_text(), count=1, flags=re.M)
+    assert n == 1, "run.sh no longer lists its suites in one suites=(...) line"
+    runner.write_text(text)
+    result, uv_calls = run_sh()
+    assert list(uv_calls) == ["bootstrap"], result.stdout
+    assert has_line(r"^fail gone [0-9]+s$", result.stdout), result.stdout
+    assert "tests/suites/gone.sh defines no run_gone" in result.stdout, result.stdout
+    assert result.returncode == 1, result.stdout
+
+
 def test_nothing_collected_passes_under_fast_and_fails_otherwise(scoped):
     # A skills file that is all slow tests collects nothing once --fast filters it: pytest exits 5.
     repo, run_sh = scoped
