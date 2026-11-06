@@ -91,17 +91,19 @@ WezTerm config is linked even when WezTerm is not installed (`BOM.md#links`), so
 WezTerm watches the module files, so editing one reloads the config.
 Read `wezterm/docs/api-gotchas.md` before changing `lib/`.
 
-On Mac, panes run in a background mux server (`session.lua`), so closing a window detaches and leaves processes such as a Claude session running.
-Reopen WezTerm to reattach.
-Windows opened before the server was enabled are not in it.
-Stopping the server (`pkill wezterm-mux-server`) kills every pane in it.
-After editing `wezterm.lua`, a running server may need a restart to see the change; do that only when no work is running in it.
+WezTerm uses tmux by default on Mac and Windows; the Windows server runs in WSL.
+Closing a window detaches its session; reopening WezTerm reattaches a detached session.
+Backend selection, ownership and limits are in `PARITY.md#tmux-backend` and `BOM.md#wezterm`.
+The native fallback uses `session.lua` and, on Mac, a WezTerm mux server.
+Its pane and server constraints are in `wezterm/docs/api-gotchas.md`; do not restart a server while it holds work.
 
 Warp is opt-in; what the installer owns and when changes apply is in `BOM.md#warp`, footguns and workflow limits in `warp/README.md`, and every missing behavior in `PARITY.md#gaps`.
 
 ## Shortcuts
 
-Every terminal's bindings, per platform, are in the generated `docs/terminal-bindings.md`; `Cmd+/` (`Alt+/` on Windows) lists them in the running terminal.
+The generated `docs/terminal-bindings.md` covers iTerm2, WezTerm and Warp; its Windows Terminal column shows upstream defaults, not this repo's configured bindings.
+For Windows Terminal's managed bindings, see `windows/terminal.json` and `docs/windows.md#terminal-and-development-workflow`.
+`Cmd+/` (`Alt+/` on Windows) opens each terminal's shortcut helper.
 Change a shortcut through `PARITY.md` and the native definitions it names, never here.
 
 ## Agent notifications
@@ -111,11 +113,10 @@ The hook keys bootstrap writes are entries in `harness/managed.json`; `python3 h
 `harness/apply.py` saves a file it changes as `<file>.pre-bootstrap.<timestamp>` first.
 Other agents can call `wezterm-notify waiting`, `error` and `done` from their own hooks the same way.
 
-WezTerm behavior, not stated elsewhere:
-- Waiting outranks error, which outranks done, in the tab color and in the jump key.
-- A flag clears when you focus the pane with WezTerm in front; a pane in an unfocused window stays flagged until you come back to it.
-- A macOS notification fires only for a status that arrives while the window is unfocused, only if it is under 30 seconds old, and once per status.
-- Mute one kind by deleting its key from `NOTIFY` in `wezterm/lib/agent_status.lua`.
+WezTerm's tmux backend routes status through `wsl/notify.sh` and uses OSC 777 for banners.
+`PARITY.md` owns status priority, focus clearing and backend differences.
+Only the native fallback uses `wezterm/lib/agent_status.lua`: it sends each macOS notification once, while the window is unfocused and the status is under 30 seconds old.
+Removing a kind from its `NOTIFY` table mutes that kind in the native fallback, not tmux.
 
 macOS notification permission cannot be scripted, so do it once by hand: allow notifications for WezTerm (System Settings, Notifications), add WezTerm to any active Focus's allowed apps, and promote the provisional grant in Notification Center to get banners.
 Why each step is needed: `wezterm/docs/api-gotchas.md#notifications-on-macos`.
@@ -138,7 +139,7 @@ Known limits in service mode:
 
 ## Agents
 
-OMP config defaults and the pin are in `BOM.md`; they are set only when missing, so profile settings, theme, MCP configuration, credentials, sessions and history stay in place.
+`BOM.md` lists OMP's missing-only defaults; see [OMP profiles](#omp-profiles) for their scope.
 OMP runs with `tui.mouse=false`, so WezTerm handles every click in its pane.
 A click on a link, path or folder copies it and shows a "Copied link" toast; Cmd+click opens a URL in the browser and a file or folder in VS Code.
 Click and drag is WezTerm's native selection, and a double or triple click copies the word or line with a toast.
@@ -375,8 +376,9 @@ The pack layout, registration, ordering, secret precedence and `SKIP` rules are 
 `~/.zshrc.d` bands: 00-49 are your own machine files, 50-89 are packs, 90+ load last.
 `dt` shows the layers and link health, and `--remove-pack <name>` removes a pack's links.
 
-The `~/dotfiles` repo carries a gitleaks pre-commit config.
-Run `./bootstrap.sh --git-hooks` once per machine to enable its hooks; it only runs `pre-commit install`.
+`./bootstrap.sh --git-hooks` runs the full Mac setup and installs this clone's pre-commit, pre-push, post-merge and post-rewrite hooks.
+It is not a hook-only command.
+The hook definitions live in `.pre-commit-config.yaml`; Windows/WSL installation rules are in `docs/windows.md#committing-from-windows-and-wsl`.
 
 ## Deliberately left out
 

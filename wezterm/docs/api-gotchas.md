@@ -2,6 +2,8 @@
 
 Traps found while building this config, all checked against the installed build (20261010).
 Read this before changing `wezterm/lib/`.
+WezTerm uses tmux by default on Mac and Windows; see `PARITY.md#tmux-backend` for ownership.
+The native fallback still uses WezTerm's pane, tab-bar, session and status APIs described below.
 
 ## Calls that fail quietly
 
@@ -27,6 +29,7 @@ Find `lib/` through `wezterm.config_dir`, appended to `package.path`, so a test 
 ## Window decorations and the tab bar
 
 `lib/look.lua` uses native title bars above the terminal tabs: `TITLE|RESIZE|MACOS_USE_BACKGROUND_COLOR_AS_TITLEBAR_COLOR` on macOS and `TITLE|RESIZE` on Windows.
+The tmux backend disables WezTerm's tab bar and draws its own status line; the native tab-bar constraints below apply to the fallback.
 Use the native title bar for window movement and its OS-owned buttons for window management; use the terminal tabs for tab selection and status.
 Windows keeps its native caption and resize border rather than emulating the Mac traffic-light layout.
 Changing `window_decorations` on a live window leaves a stale layout: the tab bar vanishes, or only the title shows.
@@ -38,16 +41,22 @@ WezTerm also has no drag-to-reorder for tabs; use the Move tab left/right shortc
 `lib/status.sh` holds the build this was checked on (`WEZTERM_KNOWN_GOOD`); `dt` and an opted-in install report `BUILD` when it differs, and `dt` reports drift.
 After an upgrade, open a new window, check the tab bar, then move the pin.
 
-## Fancy tab bar
+## Fancy tab bar (native fallback)
 
 `lib/look.lua` uses the fancy bar for hover and spacing, but `lib/agent_status.lua` still draws the pill caps: without them the fancy bar renders flat squares that touch.
 `format-tab-title` Background and Foreground items are honored per tab, so the status fills work unchanged.
 The bar defaults to the system UI font and drops the Nerd Font icons; `window_frame.font` reuses the terminal font chain.
 Per-tab close buttons are off (`show_close_tab_button_in_tabs`) and `inactive_tab_edge` matches the bar so no divider lines show.
-Mac only: `front_end = "WebGpu"`, 0.95 opacity with blur, and 120 fps; Windows keeps the default renderer and an opaque window until checked there.
-Check the bar after a change by running an isolated window: `wezterm --config-file wezterm/wezterm.lua start --always-new-process`.
+Check the native bar on Mac in an isolated window: `WEZTERM_FRONTEND=native wezterm --config-file wezterm/wezterm.lua start --always-new-process`.
+
+## Renderer (both backends)
+
+`lib/look.lua` caps rendering at 120 fps on Mac and Windows, using `WebGpu` on Mac and the default renderer on Windows.
+Fonts and opacity are in `PARITY.md`; Windows translucency remains unverified.
 
 ## Do not fight the window from Lua
+
+These failures concern the native fallback's pane and window callbacks, not tmux layout.
 
 On Windows, `window:perform_action(SplitPane(...), pane)` can start the child before
 rejecting a split with `No space for split!`. The Lua call returns successfully,
@@ -70,11 +79,12 @@ The mux-side panic in `wezterm-client/src/domain.rs` (`process_pane_list`) is We
 
 WezTerm uses `UNUserNotificationCenter` and asks for a provisional grant.
 Notifications therefore arrive quietly in Notification Center, with no banner, until you promote them there.
-WezTerm also deletes each one after its `timeout`, so the config keeps them for ten minutes.
+Native Lua toasts expire after their `timeout`; `agent_status.lua` keeps them for ten minutes.
 When a Focus mode is on, WezTerm must be on that Focus's allowed-apps list or banners are held back.
 `notification_handling = "NeverShow"` only affects alerts raised by programs inside the terminal, not Lua toasts.
+The tmux backend uses OSC 777 and `notification_handling = "SuppressFromFocusedWindow"`, not `agent_status.lua`.
 
-## Panes, sizes and the mux server
+## Panes, sizes and the mux server (native fallback)
 
 `CloseCurrentPane({ confirm = true })` leaves the neighbouring pane taller than its tab.
 The built-in prompt closes through `Tab::kill_pane`, which sizes the survivor from the GUI's stale local layout (50 + 25 + 1 = 76 rows in a 50-row tab), so a Claude prompt ends up below the window.
@@ -109,6 +119,9 @@ Moving or resizing panes through the server socket desyncs the GUI's view.
 Every OS difference goes through `lib/platform.lua` (modifier map, shell, open key, paths); no other module may test `target_triple`.
 With Shift in a chord WezTerm matches the shifted character, so punctuation binds by physical key (`phys:LeftBracket`); letters are case-folded and need nothing.
 WezTerm's Windows defaults use Ctrl+Shift, so `shortcuts.lua` rebinds the Cmd defaults (new tab, copy, font size) to Alt there; the Mac keeps WezTerm's own.
+
+### Native WSL panes
+
 On Windows the GUI only sees `wsl.exe`, never the Linux program in a pane.
 ConPTY reports the host process (`wslhost.exe`) as the pane title, so `agent_status.lua` drops console-host names from the tab label, leaving the folder or `repo@branch` the Mac shows.
 `wsl.zsh` writes the pane's cwd and tty to its status record and `wsl_bridge.py` reads the foreground program from that tty; without a record, clone opens a plain shell rather than relaunching `wsl.exe`.
@@ -119,7 +132,7 @@ ConPTY strips OSC 1337, and a hook has no tty, so user vars cannot carry agent s
 Pane ids restart from zero with the GUI on Windows (no mux server), so the `gui-startup` handler clears stale status files.
 Config loads from the CLI or a reload must not clear them: they belong to live panes.
 
-## Splits and working directories
+## Splits and working directories (native fallback)
 
 A mux split accepted a leased `cwd` but launched in the source checkout until the launch command explicitly changed directory.
 Check each child process's OS cwd in fan-out acceptance, not only the split options.

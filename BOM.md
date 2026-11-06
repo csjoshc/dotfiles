@@ -8,8 +8,8 @@ Mac unless a line says Windows.
 ## Drift
 
 `dt` is the read-only report for this machine (native Windows: `python -B tools/dt.py`).
-It checks base links, WezTerm shadows and build, Brewfile shadows, packs and vaults, then one `ok`, `skip` or `DRIFT` line per component: iTerm2 and Warp (`install.sh --check`), OMP (installed or not), the macOS defaults below, skill links (`skills/sync/sync.py --audit`) and agent harness configs (`harness/apply.py --check`).
-It exits 1 on any drift; rerunning `./bootstrap.sh` repairs what it owns, and a second run changes nothing (`tests/bootstrap/fix_links_test.py`).
+Use `dt up` to apply changes and record them in the machine's ledger; bootstrap alone does not update that ledger.
+States, activation and platform limits: [After a pull](docs/operations.md#after-a-pull-dt).
 
 ## Prerequisites
 
@@ -19,11 +19,13 @@ It exits 1 on any drift; rerunning `./bootstrap.sh` repairs what it owns, and a 
 - Homebrew installs bottles and casks without Xcode or Command Line Tools; a formula built from source needs compatible tools.
   macOS requires admin authorization to install or switch Apple developer tools, so prefer bottles when available.
   The OpenCode CLI uses its upstream per-user installer and does not need Xcode or Homebrew.
-- Windows uses WezTerm as its terminal; see [Windows](#windows) for the WSL and native host requirements.
+- Windows prerequisites and frontends: [Windows](#windows).
 
 ## Tools
 
-- `brew bundle --file=Brewfile`. The Brewfile only adds; a cask for an app that was hand-installed may error, which is fine, skip it.
+- Bootstrap runs `brew bundle --no-upgrade --file=Brewfile`.
+  Resolve bundle failures, including conflicts with hand-installed apps; they leave setup incomplete.
+  See [Setup](docs/operations.md#setup) for upgrade behavior.
 - `mypy` 2.1.0 via `uv tool install mypy==2.1.0`; `~/.local/bin` must be on PATH before enabling the system-language pre-commit hooks.
 - Pins and why:
   - `uv` from Homebrew only. A copy from uv's own installer in `~/.local/bin` shadows it and goes stale.
@@ -38,19 +40,20 @@ It exits 1 on any drift; rerunning `./bootstrap.sh` repairs what it owns, and a 
 | App | How | Note |
 |---|---|---|
 | iTerm2 | cask `iterm2` | default terminal on Mac |
-| WezTerm | cask `wezterm@nightly` | opt-in on Mac, the terminal on Windows; the stable cask is years old |
+| WezTerm | cask `wezterm@nightly` | opt-in on Mac; see [Windows](#windows) for Windows setup; the stable cask is years old |
 | Warp | by hand (`brew install --cask warp` or the download) | opt-in on Mac; `bootstrap.sh` configures it when `/Applications/Warp.app` exists |
 | Obsidian | cask `obsidian` | |
 | VS Code | cask `visual-studio-code` | |
 | Codex CLI | cask `codex` | not `npm i -g @openai/codex`: an npm global lives under one mise Node version |
 | OpenCode desktop | cask `opencode-desktop` | CLI: `curl -fsSL https://opencode.ai/v2/install | bash`; installs a prebuilt binary to `~/.opencode/bin` |
-| Fonts | cask `font-jetbrains-mono-nerd-font` | terminals and editors assume `JetBrainsMonoNF`; Windows install details are owned by `windows/lib/fonts.ps1` |
+| Fonts | cask `font-jetbrains-mono-nerd-font` | terminal font names vary by frontend (`PARITY.md`); `windows/lib/fonts.ps1` owns Windows installation |
 
 ## Windows
 
 - WSL2 with an initialized Ubuntu-24.04 distro; `bootstrap.ps1` configures its Linux environment and native host.
 - PowerShell 7.3+.
-- WezTerm via `winget install wezterm` or the nightly from https://wezfurlong.org/wezterm/install/windows.html; Windows uses WezTerm as its terminal.
+- Windows Terminal and WezTerm both run login zsh in WSL; setup and differences are in `docs/windows.md`.
+- WezTerm via `winget install wezterm` or the nightly from https://wezfurlong.org/wezterm/install/windows.html.
 - Native host apps are declared in `windows/packages.json` and installed by `bootstrap.ps1`.
 - JetBrainsMono Nerd Font is installed per-user; `windows/lib/fonts.ps1` owns its version, files and registration details.
 - Obsidian vault settings are authored in `obsidian/` and shared through `lib/vaults.sh`; first Windows enrollment pauses Git automation before launch.
@@ -279,7 +282,8 @@ Register it once with `./bootstrap.sh --add-vault ~/notes`; a vault per project 
   Skills and terminal config use the same branch and PR workflow; there is no separate skills checkout to update.
 - After skills and private config are in place, reconcile skill links and native MCP bindings using `docs/operations.md#secrets`.
   Bootstrap does not run the legacy MCP generator; do not overwrite scoped native entries with a bulk sync.
-- opencode `2.2.3` or newer (`brew upgrade opencode-v2`); `~/.config/opencode/opencode.json` uses native V2 shapes, and a V1 `provider`/`agent`/`tools` entry is converted only when it has a V2 equivalent:
+- OpenCode CLI `2.2.3` or newer, installed through the upstream per-user installer under [Apps](#apps), not Homebrew.
+  `~/.config/opencode/opencode.json` uses native V2 shapes; convert a V1 `provider`/`agent`/`tools` entry only when it has a V2 equivalent:
   - `mcp.servers.<name>` with `disabled`, never `mcp.<name>` with `enabled`. `opencode mcp list --print-logs` must show the servers and no warnings.
   - Top-level `permissions` rules, in this order, existing rules kept: `external_directory * ask` (V2 allows it by default), the `~/dotfiles/skills/*` `external_directory` and `read` allows, `shell git push * deny` (a deny that saved approvals cannot override), then one `deny` per MCP tool glob that is off by default.
   - No `agent.build` block restating V2's allow-all base policy, and no `tool_output` or `compaction` overrides: no eval backs them (arXiv 2602.11988: extra context files raised cost over 20% without raising success).

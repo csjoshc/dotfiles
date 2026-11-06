@@ -21,7 +21,7 @@ The WSL test suite needs a Git checkout because it exercises repository enrollme
 ## Local results
 
 2026-11-05, WSL2 Ubuntu-24.04 (DESKTOP-8VVG9PU): tmux 3.6a, Git 2.56.0, Node 24.22.0, PowerShell 7.6.9 and WezTerm nightly 20261010.
-`a55cc6d` (#126) is the last tree a green CI run covered; `c4d4ec3` was `origin/main`.
+At the time of this comparison, `a55cc6d` (#126) was the last tree a green CI run covered; `c4d4ec3` was `origin/main`.
 
 | Check | `a55cc6d` | `c4d4ec3` |
 |---|---|---|
@@ -35,7 +35,9 @@ The WSL test suite needs a Git checkout because it exercises repository enrollme
 | `pwsh -File wezterm/tests/run.ps1` | - | pass, 0 failing suites |
 | `pwsh -File windows/tests/run.ps1` | - | pass, 1 skip (Linux-only case) |
 
-The `origin/main` failures in each suite are test-side regressions, filed as #173 (`wsl`) and #174 (`skills`).
+The `origin/main` failures in each suite were test-side regressions, filed as #173 (`wsl`) and #174 (`skills`).
+Commit `ef51b1b` later corrected both regressions.
+The table records the tested revisions, not the current branch's gate status.
 Those runs skip two cases everywhere (macOS `KERN_PROCARGS2`, and the known `test_tmux_exit` flake in #57); the Linux-home run also skips the Windows-mounted-checkout case.
 
 Run these with `BOOTSTRAP_TMUX_FRONTEND` and `TMUX` cleared.

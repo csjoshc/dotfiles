@@ -100,7 +100,13 @@ An ordinary host setup reads `%APPDATA%/obsidian/obsidian.json` and updates the 
 
 Use `./bootstrap.ps1 -AddVault 'C:\Notes\My Vault'` in PowerShell to seed/register a different vault and select it for subsequent normal Start menu/taskbar launches. The host converts its path and calls the portable vault engine in WSL. Native vault copies are real files; bootstrap's registry links stay in Linux home. Git for Windows can use the resulting repository.
 
-Bootstrap enables the native CLI, starts the native app without launch overrides, waits for `Obsidian.com` readiness, disables Restricted mode, and checks the actual loaded plugin IDs against the copied community-plugin list. This runtime check catches files that exist but never load; setup fails on missing plugins or an overridden config folder that would ignore `.obsidian`. It leaves Obsidian open after verification. Normal icons subsequently restore the registered startup vault using these same per-vault settings. `-Status` checks native registration and required files without launching the GUI; it does not replace the runtime gate executed during setup. [Obsidian CLI](https://help.obsidian.md/cli), [configuration folders](https://help.obsidian.md/Files+and+folders/Configuration+folder).
+Bootstrap enables the native CLI, starts Obsidian without launch overrides, waits for `Obsidian.com`, disables Restricted mode, and compares loaded plugin IDs with the copied community-plugin list.
+Setup fails if plugins do not load or an overridden config folder ignores `.obsidian`.
+It leaves Obsidian open; subsequent normal launches restore the registered startup vault with these settings.
+For read-only registration and file checks, run `python -B tools/dt.py` from the primary checkout.
+That check does not launch Obsidian or replace setup's runtime verification.
+CLI: https://help.obsidian.md/cli
+Configuration folders: https://help.obsidian.md/Files+and+folders/Configuration+folder
 
 Explicit add/update/capture/remove use the shared vault engine: missing-only for `-AddVault`, explicit `-Update` to overwrite shared defaults, preserved per-vault Git settings, disabled first-open auto synchronization for existing folders, and disabled push/pull without a remote. `-CaptureVault` writes shared changes back to the winning layer; review its Git diff. `-RemoveVault` unregisters from bootstrap without deleting notes; native Obsidian history remains. A later normal host setup enrolls startup vaults again. Normal application setup updates shared defaults in the startup vaults automatically. Local app/workspace settings remain local. First Windows enrollment pauses inherited Git settings before launch, with prior settings backed up outside the vault; unfinished Git operations block setup. Configure native Git credentials/identity and review the checkout before deliberately re-enabling synchronization.
 
