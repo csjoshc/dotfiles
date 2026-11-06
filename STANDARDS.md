@@ -31,7 +31,8 @@ Global topic files live in `~/dotfiles/skills/standards/`; project decisions are
 
 ### bootstrap - Added 2026-10-22
 
-- **Stack adjustments:** bash, Lua (WezTerm) and Python (iTerm2 daemon, test harnesses) with no package manifest; `pyproject.toml` only configures ruff and mypy.
+- **Stack:** bash, Lua and Python; no distributable Python package.
+  `pyproject.toml` declares project metadata, pytest/xdist development dependencies, uv settings, pytest configuration, ruff and mypy.
   No setup-step tests: tests cover runtime code (`wezterm/lib`, `iterm2/agent.py`, `warp/lib`, `notify.sh`, the opencode plugin). Setup facts live in `BOM.md`.
 - **Architecture decisions:**
   - iTerm2 and WezTerm are interchangeable; a behavior change lands in both halves or is recorded as a gap in `PARITY.md`.
@@ -41,7 +42,7 @@ Global topic files live in `~/dotfiles/skills/standards/`; project decisions are
   - Each tool keeps its own theme on purpose; the color says which tool is in front.
 - **Resolved questions:**
   - Commit signing is off for this repo by design (`commit.gpgsign=false` in the repo and account config); do not propose enabling it.
-  - WezTerm stays as the Windows terminal; do not propose retiring it.
+  - Windows supports Windows Terminal and WezTerm; do not propose retiring WezTerm.
   - No wrapper CLI, no flag per setup step; a new tool is a Brewfile or `BOM.md` line.
 - **Static analysis:** commits are blocked by pre-commit hooks (`gitleaks`, `ruff --fix`, `mypy`, `shellcheck -S error` for bash). Run everything: `pre-commit run -a`. Enable per clone: `pre-commit install` (or `./bootstrap.sh --git-hooks`).
   Mechanical rules become hooks or lint config; judgement calls go here.

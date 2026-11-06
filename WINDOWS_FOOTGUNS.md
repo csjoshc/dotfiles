@@ -50,7 +50,8 @@ shells, or live-machine state — no gate sees them.
 - **Treat "still failing" as machine drift until proven code.** Interruptions
   leave half-states tests never model: fonts extracted without HKCU
   registration, receipts without files, stale in-memory Terminal windows.
-  Run the `-Status` verb of everything you are about to change before changing it.
+  Run `python -B tools/dt.py` from the primary checkout before changing host settings, and `dt` inside WSL for Linux settings.
+  See `docs/operations.md#after-a-pull-dt` for owner checks and activation; bootstrap no longer accepts `-Status`.
 - **Registry distribution GUIDs change on re-registration** (they live under
   `HKCU\Software\Microsoft\Windows\CurrentVersion\Lxss`). Name-based unquoted
   launch survives them; `--distribution-id` fragments do not.
