@@ -99,18 +99,6 @@
       "risk": "safe"
     },
     {
-      "id": "nvim",
-      "title": "Neovim config",
-      "platforms": ["mac"],
-      "owns": [
-        "nvim/**"
-      ],
-      "check": ["lib/check.sh", "base-links"],
-      "apply": null,
-      "activate": {"kind": "none", "safe": true},
-      "risk": "safe"
-    },
-    {
       "id": "git",
       "title": "git config, guards and tidy",
       "platforms": ["mac"],

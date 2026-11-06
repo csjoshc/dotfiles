@@ -170,12 +170,12 @@ def test_an_absolute_managed_link_becomes_relative_without_a_backup(sandbox, hea
 
 
 def test_an_absolute_directory_link_is_relinked_without_writing_into_its_target(sandbox, healthy):
-    link = healthy / ".config/nvim"
+    link = healthy / ".config/wezterm/tmux"
     link.unlink()
-    link.symlink_to(sandbox.repo / "nvim")
+    link.symlink_to(sandbox.repo / "wezterm/tmux")
     result = sandbox.result(healthy, "--fix-links")
     assert result.returncode == 0, result.stdout
-    assert is_relative(link) and link.samefile(sandbox.repo / "nvim")
+    assert is_relative(link) and link.samefile(sandbox.repo / "wezterm/tmux")
     # mv onto a link to a directory moves into that directory, which here is the repo.
     assert porcelain(sandbox.repo) == ""
 

@@ -83,7 +83,6 @@ def test_editing_a_test_path_runs_it():
 
 
 def test_e2e_only_entries_are_literal_tracked_paths_no_cover_matches():
-    assert MAP.e2e_only
     others = [p for p in patterns() if p not in MAP.e2e_only]
     assert [p for p in MAP.e2e_only if re.search(r"[*?\[]", p) or p not in TRACKED or scope.covered(p, others)] == []
 
@@ -142,8 +141,8 @@ SOURCE_LINE = re.compile(r'^\s*(?:\.|source) "?\$(?:REPO|repo)/([\w./-]+)', re.M
 # A tracked path a test names without reading it: a fixture laid out like the checkout, an output needle,
 # a skip reason. One shape each, so a list is simpler than a rule per shape.
 NOT_READS = {
+    ("tests/bootstrap/fix_links_test.py", "wezterm/tmux"),
     ("tests/bootstrap/layers_test.py", "secrets/work.env.example"),
-    ("tests/dt/hook_test.py", "nvim/init.lua"),
     ("tests/dt/hook_test.py", "zsh/zshrc"),
     ("tests/dt/real_repo_test.py", "docs/operations.md"),
     ("tests/dt/real_repo_test.py", "windows/tests/run.ps1"),

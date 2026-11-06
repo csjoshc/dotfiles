@@ -41,10 +41,7 @@ untested = [
   "bootstrap.ps1",
 ]
 # Literal paths only e2e tests read, through a full bootstrap.sh run; `tests/run.sh --changed --e2e` runs them.
-e2e_only = [
-  "nvim/init.lua",
-  "nvim/nvim-pack-lock.json",
-]
+e2e_only = []
 # Line endings, the palette, list formats and the runner read every file; they take seconds.
 [repo]
 tests = ["tests/repo"]

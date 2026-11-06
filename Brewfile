@@ -9,8 +9,6 @@ brew "fzf"
 brew "zoxide"
 brew "zsh-autosuggestions"
 brew "zsh-syntax-highlighting"
-brew "neovim"
-brew "tree-sitter-cli"
 brew "treehouse"
 # The Mac WezTerm backend (wezterm/lib/tmux_frontend.lua): tmux owns panes, tabs and agent status.
 brew "tmux"
