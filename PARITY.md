@@ -37,6 +37,7 @@ iTerm2 and WezTerm are the supported pair and have none; Wave was removed on 202
 
 | Frontend | Review by | Keep only if, at that date | Otherwise |
 |---|---|---|---|
+| Herdr (candidate backend only; not installed or enabled) | 2026-12-06 | the migration gates below establish whether a Herdr-default branch can preserve the supported tmux behaviors; no new default without passing them or explicitly accepting named gaps | keep tmux as the default; do not add an indefinitely half-supported backend |
 | Orca (stock settings only) | 2027-02-01 | desktop/phone use warrants the preference preset; no custom runtime or shortcut parity is promised | remove `orca/`, its `dt` registration and test coverage |
 | Warp (Mac) | 2027-02-01 | it was the daily terminal for at least four of the previous eight weeks; its gap rows above did not grow since 2026-11-02; and its native agent toasts and panel replaced something `wezterm-notify` cannot show | remove `warp/`, its `Brewfile`/`BOM.md` lines, the `warp-mac` binding target and gap records, and its rows here, in one change |
 
@@ -155,6 +156,173 @@ What owns what, so an agent can tell which file to change:
 
 Tests: `wezterm/tests/tmux_frontend_test.py` (switch, key map agreement, tab bar rules, sessions) and `wezterm/tests/tmux_route_test.py` (notify route).
 The native Windows runner also calls `wezterm/tests/windows_tmux_test.py` and `wezterm/tests/tmux_wsl_test.py`. The native mux suites pin `WEZTERM_FRONTEND=native`.
+
+## Herdr replacement feasibility
+
+Assessed 2026-11-06 against release v0.9.5, source commit `2ecf19a92fc3a7fff75b6ce3655ef04f4625ec01`.
+This is a candidate assessment, not an implementation or a change to the defaults documented above.
+The scope is the functionality this repository uses from tmux, not every feature tmux offers.
+
+**Verdict: a Herdr-default experimental branch is feasible; a complete parity-preserving cutover is not yet established.**
+Core navigation and much of the scripting surface exist.
+The difficult work is preserving process/worktree ownership, notification semantics, live-window behavior, terminal protocols and diagnostic retention, not writing TOML.
+Typing broadcast and failed-process retention need upstream support or an explicitly accepted behavioral change.
+Image transport through Windows Terminal and exact presentation remain additional gates.
+Keeping tmux as the user's requested explicit backup is intentional; silently falling back to it would hide defects and route helpers to the wrong server.
+
+### Evidence and limits
+
+The downloaded macOS arm64 v0.9.5 binary matched the release asset's SHA-256:
+`fb77c2232a05a8035421382c894392f4174e4e38a18e48af3dd0290157c3a7e2`.
+The bundled JSON API reports protocol 22.
+Source and schema inspection was pinned to that release, rather than assuming current website documentation describes the installed version.
+No global package, agent integration, terminal configuration or live session was changed.
+
+Disposable headless servers used a private HOME/config/state, `/bin/bash`, disabled update checks, no agent credentials and only synthetic commands.
+All owned probe servers were stopped.
+
+| Probe | Observed result |
+|---|---|
+| Config validation | accepted a direct keybinding, background shell command, popup command with percentage dimensions and Catppuccin theme; actual GUI key delivery was not tested |
+| Split and staging | cwd with spaces/Unicode preserved; `focus=false` retained the original focus; `pane.send_text` did not execute the staged command; a separate Enter did |
+| Process-preserving move | `pane.move` to a new workspace retained terminal ID and shell PID but changed the workspace-qualified pane ID |
+| Exact argv launch | a locally linked plugin split launched a fixed Python entrypoint which exec'd an argv array supplied through request environment; spaces, Unicode, semicolon and literal `$()` survived without shell evaluation or focus theft |
+| Attention metadata | a custom `result=error` token was retained; native `state=error` was rejected |
+| Scrollback | `pane.read` capped a requested 100,000 lines at 1,000; `pane.selection.read` retrieved all 1,500 synthetic output rows from settled history without changing focus |
+| Scrollback revision | `pane.read` returned revision 0; using that as selection `content_revision` returned `stale_content`; an atomic/concurrent-output export is not proven |
+| Failed child retention | `exit 7` in a test shell removed its pane; later `pane.get` returned `pane_not_found`, unlike our tmux `remain-on-exit failed` policy |
+
+These are API/process probes, not acceptance of WezTerm rendering, real agent status, terminal detach/reattach, clipboard, mouse, physical keys or Windows/WSL.
+The plugin experiment proves an exact-argv mechanism, not production lease rollback, agent resume or plugin lifecycle safety.
+No throughput, memory or multi-client performance claim was tested.
+
+### Configuration and extension knobs
+
+| Current mechanism | Herdr surface | Port consequence |
+|---|---|---|
+| `tmux.conf`, themes and `source-file` | TOML config, `HERDR_CONFIG_PATH`, XDG directories, `config check`, `server reload-config`; client-local presentation/key settings versus server-owned runtime settings | generate from existing palette and behavior owners; test client and server reload separately; do not assume unknown settings are rejected |
+| `bind-key`, user keys and help | `[keys]` action fields, multiple bindings, prefix/direct/indexed chords, custom command descriptions | preserve behavior IDs from `shortcuts.lua`; replace the tmux-specific `ESC[9000+n~` transport, including WezTerm inherited shortcuts and WT macros |
+| `run-shell` macros | `[[keys.command]]` with `type="shell"` for detached scripts, `"popup"` for modal commands, `"pane"` for temporary zoomed panes, or `"plugin_action"` | reuse Python/bash helpers rather than inventing a new macro language; scripts get socket, active pane/tab/workspace IDs and cwd |
+| `display-menu` / `display-popup` | popup commands with cell/percentage geometry; plugin actions and help | fzf-backed selectors are portable; a popup has no pane ID, so use `HERDR_ACTIVE_PANE_ID` or plugin invocation context, never the currently focused pane after a delay |
+| `set-hook` | locally linked plugin manifest with startup and lifecycle event commands; socket event APIs | use existing scripts as argv entrypoints; startup hooks are one-shot, not supervised daemons; distinguish plugin lifecycle events from the narrower stream subscriptions |
+| Pane options / status formats | pane/workspace metadata tokens, sidebar token rules, tab renaming, window-title templates and `ui.tab_bar_right` command entries | enough for custom labels and attention metadata; not a general per-pane style API or an exact tmux status-format replacement |
+| `split-window ... argv` | ordinary `pane.split` accepts cwd/env/focus/ratio, not argv; `plugin.pane.open` executes a manifest argv entrypoint with per-request env/cwd and split placement | use one audited launcher with owned launch receipts; `pane run` is text plus Enter into an existing shell and is not an acceptable replacement |
+| `capture-pane`, `send-keys`, pane/process queries | JSON CLI/socket methods for read/selection, send-text/keys/input, layout, process info, focus, resize, move and close | reuse policy above narrow backend operations; explicit server plus terminal identity must survive pane-ID changes |
+| General Lua-like callbacks / arbitrary input filters | no equivalent generic scripting runtime or per-keystroke broadcast hook found in v0.9.5's config, public API or plugin contract | plugins can call exposed operations, not add missing core input/rendering behavior |
+
+A plugin launcher can keep arbitrary arguments out of the shell, but production must validate and consume its own launch receipt, preserve the requested cwd and verify the new process generation.
+The probe's raw environment argv is not a production ownership protocol.
+Plugin split creation currently starts at a half split; apply and validate the requested geometry afterward rather than assuming the normal split ratio parameter exists there.
+
+### Base parity table coverage
+
+The following rows cover the 21 behaviors in the main table, in the same order.
+**Config** means exposed controls exist; **adapter** means repository code must change; **gap** means the current contract lacks an established equivalent; **verify** names a live acceptance gate.
+None means implemented.
+
+| Existing behavior | Candidate Herdr implementation | Assessment |
+|---|---|---|
+| Catppuccin theme, font, initial size and history | host retains font/frame/160x44; Herdr supports Catppuccin/custom colors and a byte-budgeted scrollback buffer | config + verify; the default 10 MB budget is not equivalent to tmux's 100,000-line limit |
+| Inactive-pane dimming | active/inactive borders and theme surfaces exist, but no equivalent whole-pane/default-text dimming setting was found | gap; verify rendered behavior before accepting any substitution |
+| Shared light/dark toggle | existing appearance file remains authoritative; Herdr custom light/dark themes, host appearance signals and reload | adapter + verify; update `wsl/appearance.py` and frontend reload routing without a second appearance store |
+| Tab bar, pills, labels, badges and mouse behavior | top tab bar, rename/move, sidebar tokens and right-side commands | adapter + visual gaps; exact pill shapes, per-tab error fills, counts and stock tmux status mouse actions are not established by those APIs |
+| Native title bar and resizable frame | keep WezTerm/WT host configuration; set a Herdr window-title template | config + verify |
+| Left/right Option distinction | retain host mapping and pass ordinary Meta input through Herdr | host-owned + physical-key verification |
+| OSC 52 clipboard writes | Herdr has clipboard handling; preserve the explicit host permission policy | verify on Mac and both Windows hosts; headless text staging does not prove clipboard delivery |
+| Split, clone, fan-out, zoom and break-out | native split/layout/zoom/move plus the exact-argv plugin launcher; retain treehouse allocation/session-ownership rules | high adapter work; failures must never launch agents in the source checkout or reclaim adopted/dirty worktrees |
+| Move a live pane to a new native window | move within a Herdr server is proven; launch a host window attached to the intended session/workspace | high-risk adapter; independent client focus, new ID resolution, failed host launch and existing-client behavior need proof; moving to another named server is not `pane.move` |
+| Pane/tab close shortcuts | script graceful Claude/Codex exit, bounded wait and explicit close; retain host-specific confirmation policy | adapter + verify; native close alone does not implement the graceful-exit contract |
+| Native window close detaches | Herdr server outlives its client | documented capability + live lifecycle verification |
+| Broadcast typing | no synchronize-panes setting, broadcast method or equivalent raw-input plugin hook found | gap; a script that sends one prompt to multiple agents is not typing broadcast or its tab-switch auto-disable policy |
+| Waiting/error/done tint, tab color, badge and notification | lifecycle reports plus custom error metadata, styling rules and existing notification hooks | high adapter work + presentation gaps; native states are idle/working/blocked/unknown, with done derived from unseen idle; do not mislabel errors as done |
+| Jump waiting, then failed, then done | existing ordering policy over explicit metadata and pane focus APIs; Herdr has agent views and priority sorting | adapter; prove original age, source ownership and focus acknowledgement instead of trusting built-in priority to mean the same thing |
+| Save full scrollback and copy `.handoff/` path | reuse destination/write/clipboard policy; selection API for history rather than capped `pane.read` | adapter + API gap; prove complete concurrent-output capture, final partial line and unchanged viewport/focus; settled-history probe is insufficient |
+| Shortcut help | native help includes configured command descriptions; retain generated binding reference and host palette | config + tooling adapter; account for every existing behavior ID |
+| Persistence and correct session reattach | named sessions/server persistence; repository attach policy picks the correct detached session/window | adapter + verify; process survival on client detach is distinct from layout/conversation restoration after server restart |
+| Prune detached idle home shells | process/cwd queries and explicit close | adapter; must establish client attachment and idle ownership before pruning, not infer safety from a shell process name |
+| Clickable files and URLs | host links, Herdr link activation/handlers, existing safe WSL openers | adapter + verify; resolve the actual inner pane cwd, not the outer shell's inherited cwd |
+| Word-wise editing | retain host escape mappings; Herdr forwards input | physical-key and TUI verification on Mac/WSL |
+| Shift+Enter in OMP | retain CSI-u host mapping and Herdr key decoding | real OMP and Windows host verification |
+
+### Additional tmux contracts not represented by a single base row
+
+| Contract / current owner | Port and acceptance requirement |
+|---|---|
+| All `User0` through `User45` routes in `wezterm/tmux/tmux.conf` | cover new/select/last/previous/next/reorder/rename/close tabs; pane focus/cycle/resize/pick/swap/split/clone/fan-out/zoom/break-out; broadcast; clear/search/page/copy/quick-select/export; agent jump; keep Cmd+9 meaning last tab, not simply ninth |
+| Letter-based pane pick/swap, `wsl/select-pane.py` | native directional swap is insufficient; popup selector must pin originating client/pane and reject stale context; `q` remains cancel |
+| Macro menu, file/URL/image pickers and zoxide workspace picker | port `wsl/quick-select.py` and `wsl/workspace.py` onto popup/context/list/focus APIs; retain candidate validation, safe openers and originating-client checks |
+| Copy mode, search, paging, history clear and mouse selection | Herdr exposes copy/search/scroll/clear primitives; test actual key dispatch, scrollback capacity and the no-empty-selection clipboard regression |
+| Failed command diagnostics, `wsl/tmux.conf` | `remain-on-exit failed` has no equivalent config found and the runtime probe removed the failed pane; upstream retention or a deliberately approved replacement is required |
+| SIXEL preview, `wsl/inline-image.py` | Herdr documents Kitty graphics, including WSL/WezTerm; no supported SIXEL forwarding/rendering path was established; Windows Terminal does not expose that Kitty path; external viewing is not inline-preview parity |
+| `skills/shared/scripts/side-pane.sh` | choose the actual inner backend before inherited WEZTERM/TMUX identity; preserve cwd, no-focus split, no-Enter staging, multiline rejection and safe close; runtime probe validates only the primitive operations |
+| OpenCode resumed clone/fan-out | port `wsl/opencode_session_{owner,clone,fanout}.py` and `program_clone_lease.py` together; retain owner UID, process generation/TTY, service-home, session fork and lease rollback checks |
+| Agent hooks and shared-service routing | update `wezterm/notify.sh`, `wsl/notify.sh`, `wsl/opencode/bootstrap-notify.js`, Codex/OMP routes and shell terminal-target publication; resolve each event's actual server/terminal, never a service's startup pane |
+| Hook/config ownership | `harness/managed.json` and `harness/apply.py` remain the sole writers for owned agent config; Herdr's integration installer must not become a competing writer; distinguish session-resume hooks from status authority |
+| Native WT title/taskbar/toast and focus freshness | reuse `wsl/toast_*`, `native-notify.py` and terminal identity policy where applicable; Herdr's toast alone does not prove host attention/acknowledgement parity |
+| Setup, drift and activation | update Brewfile/WSL package facts, links, frontend selection, Windows profile macros, `components.json`, `dt`, binding generator/gap records and test-scope maps; no bootstrap or live link switch during the assessment |
+
+### Intended branch architecture and lift
+
+Use one selected multiplexer per host window, not nested Herdr/tmux.
+Keep iTerm2 native behavior, Warp's existing scope and WezTerm's native escape hatch unchanged.
+Herdr runs on macOS or inside WSL; a native Windows Herdr/PowerShell port is not needed for this migration.
+Keep tmux installed/configured as an explicit backup with its existing tests.
+
+Policy remains shared: palette, behavior IDs, agent-event meaning, worktree leases, process/session ownership, safe file opening and handoff destination.
+Backend-specific code owns pane IDs, socket context, lifecycle operations, layouts, reads/input and client targeting.
+Extract only those operations the two real backends need; do not create a general terminal framework or duplicate clone/notification implementations.
+Retire the replaced default-selection and direct-call dispatch paths in the same slices that migrate their consumers; retain the tmux adapter, not a hidden fallback chain.
+New skills: zero.
+
+This touches more than 40 existing runtime/config/helper consumers plus installation, generated mappings and tests.
+That is the existing dependency surface, not a claim that all those files need rewriting.
+The 46 user-key routes are mostly mechanical; the ownership and lifecycle slices dominate the work.
+
+| Implementation slice | Relative lift | Required exit evidence |
+|---|---|---|
+| Capability gates | blocking | decide or implement broadcast, failed-pane retention, image transport and exact status/presentation contracts before promising full parity |
+| Backend selector, isolated attach and packaging | medium | explicit `herdr`/`tmux`/`native` selection; migrate persistent selector/legacy marker coherently; no live-session termination or silent backend substitution; missing Herdr leaves an actionable error and explicit backup launch |
+| Keys, basic layout, themes and macro surface | medium | all 46 routes plus WSL prefix/Alt macros mapped; no accidental outer-host panes; generated references agree; popup context and reload tested |
+| Identity, exact-argv launch, clone/fan-out and resumed sessions | high | real process/lease receipts; argv/cwd fidelity; stable terminal identity across moves; no same-checkout fallback; rollback preserves dirty/adopted resources; Mac and Linux process contracts |
+| Hook routing, attention state and presentation | high | waiting/error/done ordering and clearing; stale/shared-service events rejected; managed integrations preserved; real agent approval/interruption/failure cycles |
+| Selection, scrollback, safe openers, preview and side-pane helpers | medium to high | full-history export under output, clipboard only after successful write, literal staging, no focus theft, validated picker targets, image acceptance on both Windows hosts |
+| Native window lifecycle, reattach, prune and multi-client behavior | high | moved pane retains process; windows navigate independently as intended; host launch failure preserves source; detached work survives; pruning never closes work |
+| Cross-platform acceptance and default flip | high | Mac strict gate; WSL contracts; native Windows PowerShell/desktop verification; explicit tmux backup tested; change the branch default only after gaps are resolved or accepted |
+
+Do not estimate this as a settings-only change or promise a calendar duration from the API inventory.
+A basic Herdr-default navigation branch is much smaller than the requested parity-complete branch.
+Keeping the backup does not satisfy missing behavior in the default.
+
+### Verification to carry into implementation
+
+Reuse `wezterm/tests/tmux_frontend_test.py` and `tmux_route_test.py` as contracts, while keeping their tmux coverage.
+Add Herdr cases for the same behaviors rather than mocks which merely accept invented APIs.
+Reuse `wsl/tests/test_program_clone_lease.py`, `test_fanout.py`, the OpenCode clone/session-fanout suites, `test_scrollback.py`, `test_quick_select.py`, `test_tmux_shortcuts.py`, `test_tmux_reattach.py`, `test_tmux_exit.py`, `test_tmux_style.py`, notification and appearance tests at their existing policy seams.
+Carry `tests/skills_shared/side_pane_test.py`, `tests/terminal_bindings_test.py`, palette and suite-map checks through the migration.
+Record new Herdr runtime suites in the scope map.
+
+Use `tests/run.sh --changed` per slice and `tests/run.sh --strict` at integration.
+Windows acceptance still requires `pwsh -File wezterm/tests/run.ps1` and the desktop probes on Windows; Mac tests cannot establish the `wsl.exe` boundary.
+Physical keys, clipboard, mouse, images, theme rendering, independent native windows and real authenticated agent lifecycles remain separate interactive gates.
+
+### Upstream evidence
+
+Release and pinned API/config/plugin contracts:
+
+- https://github.com/herdrdev/herdr/releases/tag/v0.9.5
+- https://github.com/herdrdev/herdr/blob/2ecf19a92fc3a7fff75b6ce3655ef04f4625ec01/src/config/model.rs
+- https://github.com/herdrdev/herdr/blob/2ecf19a92fc3a7fff75b6ce3655ef04f4625ec01/src/api/schema/panes.rs
+- https://github.com/herdrdev/herdr/blob/2ecf19a92fc3a7fff75b6ce3655ef04f4625ec01/src/api/schema/plugins.rs
+- https://github.com/herdrdev/herdr/blob/2ecf19a92fc3a7fff75b6ce3655ef04f4625ec01/src/app/api_helpers.rs
+- https://github.com/herdrdev/herdr/blob/2ecf19a92fc3a7fff75b6ce3655ef04f4625ec01/src/app/api/panes.rs
+- https://github.com/herdrdev/herdr/blob/2ecf19a92fc3a7fff75b6ce3655ef04f4625ec01/src/app/api.rs
+- https://github.com/herdrdev/herdr/blob/2ecf19a92fc3a7fff75b6ce3655ef04f4625ec01/docs/preview/website/src/content/docs/plugins.mdx
+- https://github.com/herdrdev/herdr/blob/2ecf19a92fc3a7fff75b6ce3655ef04f4625ec01/docs/preview/website/src/content/docs/windows-beta.mdx
+
+Open compatibility reports are risk inputs, not locally reproduced failures:
+
+- WezTerm color-response text entering shell input: https://github.com/herdrdev/herdr/issues/5842
+- Current Devin UI missed by stock detection: https://github.com/herdrdev/herdr/issues/5648
 
 ## Checking parity
 
