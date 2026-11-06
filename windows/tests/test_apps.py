@@ -111,7 +111,7 @@ class AppsTests(unittest.TestCase):
     def run_ps(self, body, mock_home=True):
         code = "$ErrorActionPreference='Stop'; . (Join-Path $env:APP_REPO 'windows/lib/host.ps1'); . (Join-Path $env:APP_REPO 'windows/lib/apps.ps1'); "
         if mock_home:
-            code += "function Get-BootstrapTerminalHome { param([string]$Distro); '/home/bootstrap-user' }; "
+            code += "function Get-BootstrapTerminalHome { param([string]$Distro); '/home/bootstrap-user' }; function Get-BootstrapTerminalAppearance { param([string]$Distro, [string]$LinuxHome); 'dark' }; "
         code += body
         return subprocess.run(["pwsh", "-NoProfile", "-NonInteractive", "-Command", code],
                               env=self.env, capture_output=True, text=True)
@@ -184,6 +184,14 @@ class AppsTests(unittest.TestCase):
 
         self.assertNotEqual(self.run_ps("Set-BootstrapTerminalProfile -Distro Ubuntu-24.04 -Status").returncode, 0)
         self.assertEqual(list(self.root.iterdir()), [self.root / "home"])
+
+    def test_terminal_install_honors_existing_light_appearance(self):
+        command = "function Get-BootstrapTerminalAppearance { param([string]$Distro, [string]$LinuxHome); 'light' }; Set-BootstrapTerminalProfile -Distro Ubuntu-24.04"
+        result = self.run_ps(command)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        path = self.root / 'local/Microsoft/Windows Terminal/settings.json'
+        data = json.loads(path.read_text(encoding='utf-8-sig'))
+        self.assertEqual(data['theme'], 'Bootstrap Catppuccin Latte Ink')
 
     def test_terminal_store_settings_and_owned_profile_overrides_are_repaired(self):
         path = self.root / "local/Packages/Microsoft.WindowsTerminal_8wekyb3d8bbwe/LocalState/settings.json"

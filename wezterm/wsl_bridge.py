@@ -120,13 +120,62 @@ def clone(pane):
     print(json.dumps(receipt))
 
 
+def appearance_state_home():
+    if os.environ.get("XDG_STATE_HOME"):
+        return os.environ["XDG_STATE_HOME"]
+    command = 'print -r -- "BOOTSTRAP_STATE=${XDG_STATE_HOME:-$HOME/.local/state}"'
+    result = subprocess.run(["zsh", "-lic", command], capture_output=True, text=True, timeout=10, check=True)
+    values = [line.removeprefix("BOOTSTRAP_STATE=") for line in result.stdout.splitlines()
+              if line.startswith("BOOTSTRAP_STATE=")]
+    if len(values) != 1 or not values[0].startswith("/"):
+        raise ValueError("Cannot resolve WSL appearance directory")
+    return values[0]
+
+
+def repaint_native_tints(mode):
+    shades = {
+        "dark": {"waiting": "#4a3524", "error": "#4a2430", "done": "#24392a"},
+        "light": {"waiting": "#f8e0c8", "error": "#f6d3dc", "done": "#d6eed3"},
+    }
+    if mode not in shades:
+        raise ValueError("Invalid appearance")
+    root = Path(os.environ["WEZTERM_AGENT_STATUS_DIR"])
+    for record in root.glob("pane-*.json"):
+        pane = record.stem.removeprefix("pane-")
+        if not re.fullmatch(r"\d+", pane):
+            continue
+        try:
+            status = pane_path(pane).read_text(encoding="utf-8").split(":", 1)[0]
+            state = read_state(pane)
+            if status not in shades[mode] or not state:
+                continue
+            fd = open_shell(state["pid"], state["start"], state["tty"])
+            try:
+                os.write(fd, ("\x1b]11;" + shades[mode][status] + "\x1b\\").encode())
+            finally:
+                os.close(fd)
+        except (OSError, ValueError, KeyError):
+            continue
+
+
 def main():
     operation, *args = sys.argv[1:]
     if operation == "appearance-path":
-        print(Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "dotfiles/appearance")
+        print(Path(appearance_state_home()) / "dotfiles/appearance")
+        return 0
+    elif operation == "appearance-sync":
+        mode, server = args
+        script = Path(__file__).resolve().parents[1] / "wsl/appearance.py"
+        env = dict(os.environ, WEZTERM_TMUX_SERVER=server)
+        return subprocess.run([sys.executable, str(script), "sync", mode], env=env, timeout=15, check=False).returncode
+    elif operation == "appearance-retint":
+        repaint_native_tints(args[0])
+        return 0
     elif operation == "appearance-toggle":
         script = Path(__file__).resolve().parents[1] / "wsl/appearance.py"
-        return subprocess.run([sys.executable, str(script), "toggle"], timeout=15, check=False).returncode
+        env = dict(os.environ, XDG_STATE_HOME=appearance_state_home(),
+                   WEZTERM_TMUX_SERVER=args[0] if args else "wezterm")
+        return subprocess.run([sys.executable, str(script), "toggle"], env=env, timeout=15, check=False).returncode
     elif operation == "run":
         cwd, *argv = args
         if not argv:

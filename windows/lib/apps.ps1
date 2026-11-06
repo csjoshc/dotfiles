@@ -81,6 +81,18 @@ function Get-BootstrapTerminalHome {
     $linuxHome
 }
 
+function Get-BootstrapTerminalAppearance {
+    param([string]$Distro, [string]$LinuxHome)
+    $query = Invoke-BootstrapCommand -File 'wsl.exe' -Arguments @('--distribution', $Distro, '--exec', '/usr/bin/zsh', '-lic', 'print -r -- BOOTSTRAP_STATE=${XDG_STATE_HOME:-$HOME/.local/state}')
+    $lines = @($query.Output | Where-Object { $_ -like 'BOOTSTRAP_STATE=/*' })
+    if ($query.ExitCode -ne 0 -or $lines.Count -ne 1) { throw "Cannot resolve WSL appearance directory for $Distro" }
+    $state = ([string]$lines[0]).Substring('BOOTSTRAP_STATE='.Length)
+    if ($state -match '[\x00-\x1f\x7f]') { throw "Invalid WSL appearance directory for $Distro" }
+    $path = '\\wsl.localhost\' + $Distro + $state.Replace('/', '\') + '\dotfiles\appearance'
+    if ((Test-Path -LiteralPath $path) -and (Get-Content -Raw -LiteralPath $path).Trim() -ceq 'light') { return 'light' }
+    'dark'
+}
+
 function Set-BootstrapTerminalProfile {
     param([string]$Distro, [switch]$DryRun, [switch]$Status)
     $digest = [Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes("bootstrap:$Distro"))
@@ -96,6 +108,7 @@ function Set-BootstrapTerminalProfile {
     # Keep the home default in startingDirectory so duplicate actions can replace
     # it with the cwd reported by the active pane. --cd ~ would override that cwd.
     $linuxHome = if ($DryRun) { '/<default-user-home>' } else { Get-BootstrapTerminalHome -Distro $Distro }
+    $appearance = if ($DryRun) { 'dark' } else { Get-BootstrapTerminalAppearance -Distro $Distro -LinuxHome $linuxHome }
     $profile['startingDirectory'] = '\\wsl.localhost\' + $Distro + $linuxHome.Replace('/', '\')
     $profile['commandline'] = 'wsl.exe --distribution ' + $Distro + ' --exec zsh -l'
     $profile['hidden'] = $false
@@ -118,9 +131,8 @@ function Set-BootstrapTerminalProfile {
         $settings['defaultProfile'] = $guid
         $settings['firstWindowPreference'] = 'defaultProfile'
         $settings['startupActions'] = ''
-        $selectedTheme = $settings.theme
         foreach ($key in $desired.settings.Keys) { $settings[$key] = $desired.settings[$key] }
-        if ($selectedTheme -eq $desired.uiThemeLight.name) { $settings['theme'] = $selectedTheme }
+        if ($appearance -eq 'light') { $settings['theme'] = $desired.uiThemeLight.name }
         $themeNames = @($desired.uiTheme.name, $desired.uiThemeLight.name)
         $settings['themes'] = @($settings.themes | Where-Object { $_.name -notin $themeNames }) + @($desired.uiTheme, $desired.uiThemeLight)
         if (-not $settings.profiles) { $settings['profiles'] = @{ list = @() } }

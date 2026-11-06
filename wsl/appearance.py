@@ -55,12 +55,13 @@ def set_terminal_theme(path, mode):
             raise ValueError("Terminal theme is not uniquely managed")
     except (IndexError, json.JSONDecodeError) as error:
         raise ValueError("Invalid Terminal settings") from error
-    start, end, _ = spans[0]
+    start, end, original_theme = spans[0]
+    original_mode = next(name for name, theme in THEMES.items() if theme == original_theme)
     result = (text[:start] + json.dumps(THEMES[mode]) + text[end:]).encode("utf-8")
     if bom:
         result = b"\xef\xbb\xbf" + result
     if result == original:
-        return
+        return original_mode
     fd, name = tempfile.mkstemp(prefix=".bootstrap-theme-", dir=path.parent)
     try:
         with os.fdopen(fd, "wb") as output:
@@ -70,6 +71,7 @@ def set_terminal_theme(path, mode):
         os.replace(name, path)
     finally:
         Path(name).unlink(missing_ok=True)
+    return original_mode
 
 
 def state_path():
@@ -84,37 +86,70 @@ def read_mode(path):
 
 
 def toggle(path, settings):
-    if len(settings) > 1:
-        raise ValueError("Multiple Windows Terminal settings files require manual selection")
     path.parent.mkdir(parents=True, exist_ok=True)
     with (path.parent / "appearance.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         previous = read_mode(path)
         mode = "dark" if previous == "light" else "light"
         fd, name = tempfile.mkstemp(prefix=".appearance-", dir=path.parent)
-        changed = False
+        changed = []
         try:
             with os.fdopen(fd, "w", encoding="utf-8") as output:
                 output.write(mode + "\n")
             for settings_path in settings:
-                set_terminal_theme(settings_path, mode)
-                changed = True
+                original_mode = set_terminal_theme(settings_path, mode)
+                changed.append((settings_path, original_mode))
             os.replace(name, path)
         except BaseException:
-            if changed:
-                set_terminal_theme(settings[0], previous)
+            for settings_path, original_mode in reversed(changed):
+                set_terminal_theme(settings_path, original_mode)
             raise
         finally:
             Path(name).unlink(missing_ok=True)
     return mode
 
 
+def repaint_tmux(command):
+    def query(*args):
+        return subprocess.run(command + list(args), capture_output=True, text=True, timeout=5, check=False).stdout.strip()
+
+    for row in set(query("list-panes", "-a", "-F", "#{pane_id} #{@bootstrap_agent}").splitlines()):
+        fields = row.split()
+        if len(fields) != 2 or fields[1] not in ("waiting", "done", "error"):
+            continue
+        pane, kind = fields
+        if not query("show-options", "-pqv", "-t", pane, "window-active-style"):
+            continue
+        tint = query("show-options", "-gqv", "@th_tint_" + kind)
+        if not tint:
+            continue
+        dim = query("show-options", "-gwv", "window-style")
+        subprocess.run(command + ["set-option", "-p", "-t", pane, "window-style", dim + ",bg=" + tint],
+                       capture_output=True, timeout=5, check=True)
+        subprocess.run(command + ["set-option", "-p", "-t", pane, "window-active-style", "bg=" + tint],
+                       capture_output=True, timeout=5, check=True)
+
+
+def sync_wezterm(mode):
+    if mode not in THEMES:
+        raise ValueError("Invalid appearance")
+    root = Path(__file__).resolve().parent
+    wezterm_tmux = ["tmux", "-L", os.environ.get("WEZTERM_TMUX_SERVER") or "wezterm"]
+    result = subprocess.run(wezterm_tmux + ["source-file", str(root.parent / "wezterm/tmux" / f"theme-{mode}.conf")],
+                            capture_output=True, timeout=5, check=False)
+    if result.returncode == 0:
+        repaint_tmux(wezterm_tmux)
+
+
 def main():
     if sys.argv[1:] == ["mode"]:
         print(read_mode(state_path()))
         return
+    if len(sys.argv) == 3 and sys.argv[1] == "sync":
+        sync_wezterm(sys.argv[2])
+        return
     if sys.argv[1:] != ["toggle"]:
-        raise ValueError("Expected mode or toggle")
+        raise ValueError("Expected mode, sync, or toggle")
     settings = []
     result = subprocess.run(["cmd.exe", "/c", "echo", "%LOCALAPPDATA%"], capture_output=True, text=True, timeout=5, check=False)
     if result.returncode == 0 and result.stdout.strip():
@@ -125,12 +160,9 @@ def main():
                                 base / "Microsoft/Windows Terminal/settings.json") if p.is_file()]
     mode = toggle(state_path(), settings)
     root = Path(__file__).resolve().parent
-    tmux = ["tmux"]
-    subprocess.run(tmux + ["source-file", str(root / f"theme-{mode}.conf")],
+    subprocess.run(["tmux", "source-file", str(root / f"theme-{mode}.conf")],
                    capture_output=True, timeout=5, check=False)
-    subprocess.run(["tmux", "-L", "wezterm", "source-file",
-                    str(root.parent / "wezterm/tmux" / f"theme-{mode}.conf")],
-                   capture_output=True, timeout=5, check=False)
+    sync_wezterm(mode)
     print(mode)
 
 

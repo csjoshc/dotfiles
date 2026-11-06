@@ -57,6 +57,19 @@ return {
                 returncode=0, stderr='', stdout=global_capture)):
             self.assertEqual(len(acceptance.ctrl_failures(Path('/wezterm'), Path('/config'), {})), 1)
 
+    def test_appearance_path_uses_wsl_state_directory(self):
+        result = self.invoke('appearance-path')
+        self.assertEqual(result.stdout.strip(), str(self.root / 'state/dotfiles/appearance'))
+
+    def test_appearance_path_honors_shell_configured_state_directory(self):
+        home = self.root / 'home'
+        home.mkdir()
+        (home / '.zshrc').write_text('export XDG_STATE_HOME="$HOME/custom-state"\n')
+        self.env['HOME'] = str(home)
+        self.env.pop('XDG_STATE_HOME', None)
+        result = self.invoke('appearance-path')
+        self.assertEqual(result.stdout.strip(), str(home / 'custom-state/dotfiles/appearance'))
+
     def test_real_child_keeps_arguments_and_working_directory(self):
         cwd = self.root / "project O'Brien [notes]"
         cwd.mkdir()
@@ -136,6 +149,12 @@ return {
                         output += os.read(master, 4096)
                 self.assertTrue(output.startswith(f'\x1b]1;[{state}] UAT '.encode()), output)
                 self.assertIn(color, output)
+            self.invoke('notify', 'waiting', '9321')
+            while select.select([master], [], [], .1)[0]:
+                os.read(master, 4096)
+            self.invoke('appearance-retint', 'light')
+            self.assertTrue(select.select([master], [], [], 3)[0])
+            self.assertIn(b'\x1b]11;#f8e0c8\x1b\\', os.read(master, 4096))
         finally:
             if owner is not None:
                 owner.terminate()
