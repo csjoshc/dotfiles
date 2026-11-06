@@ -82,6 +82,7 @@ covers = [
   "components.json",
   "iterm2/install.sh",
   "lib/*",
+  "orca/**",
   "tests/dt/*",
   "tools/*",
   "wezterm/lib/panes.lua",

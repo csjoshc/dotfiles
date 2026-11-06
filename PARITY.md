@@ -37,6 +37,7 @@ iTerm2 and WezTerm are the supported pair and have none; Wave was removed on 202
 
 | Frontend | Review by | Keep only if, at that date | Otherwise |
 |---|---|---|---|
+| Orca (stock settings only) | 2027-02-01 | desktop/phone use warrants the preference preset; no custom runtime or shortcut parity is promised | remove `orca/`, its `dt` registration and test coverage |
 | Warp (Mac) | 2027-02-01 | it was the daily terminal for at least four of the previous eight weeks; its gap rows above did not grow since 2026-11-02; and its native agent toasts and panel replaced something `wezterm-notify` cannot show | remove `warp/`, its `Brewfile`/`BOM.md` lines, the `warp-mac` binding target and gap records, and its rows here, in one change |
 
 A kept frontend gets the next review date six months later.
