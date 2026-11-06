@@ -109,6 +109,8 @@ M.NATIVE_DEFAULTS = {
 	{ "ALT|CTRL", '"', 1 }, { "SHIFT|ALT|CTRL", '"', 1 }, { "SHIFT|ALT|CTRL", "'", 1 },
 	{ "CTRL", "T", 2 }, { "SHIFT|CTRL", "t", 2 }, { "SHIFT|CTRL", "T", 2 },
 	{ "CTRL", "Z", 27 }, { "SHIFT|CTRL", "z", 27 }, { "SHIFT|CTRL", "Z", 27 },
+	{ "SHIFT|CTRL", "x", 31 }, { "SHIFT|CTRL", "X", 31 },
+	{ "SHIFT|CTRL", "phys:Space", 32 },
 }
 -- Ctrl+Shift+1-9 (and the shifted symbols WezTerm also binds) pick a tab; 9 is the last one.
 for i, shifted in ipairs({ "!", "@", "#", "$", "%", "^", "&", "*", "(" }) do
@@ -116,6 +118,17 @@ for i, shifted in ipairs({ "!", "@", "#", "$", "%", "^", "&", "*", "(" }) do
 		M.NATIVE_DEFAULTS[#M.NATIVE_DEFAULTS + 1] = { k[1], k[2], 2 + i }
 	end
 end
+
+-- Windows-only chords: aliases WezTerm binds only on Windows (the Win-key ones) and the native
+-- default spellings that fold SHIFT into the key; NATIVE_DEFAULTS spells those Ctrl+uppercase.
+-- {mods, key, n} like NATIVE_DEFAULTS.
+M.WINDOWS_DEFAULTS = {
+	{ "CTRL", "X", 31 },
+	{ "SHIFT|CTRL", "w", 38 }, { "SHIFT|CTRL", "W", 38 },
+	{ "SUPER", "t", 2 }, { "SUPER", "w", 38 },
+	{ "SUPER", "1", 3 }, { "SUPER", "2", 4 }, { "SUPER", "3", 5 }, { "SUPER", "4", 6 },
+	{ "SUPER", "5", 7 }, { "SUPER", "6", 8 }, { "SUPER", "7", 9 }, { "SUPER", "8", 10 }, { "SUPER", "9", 11 },
+}
 
 function M.apply(config)
 	local dir = wezterm.config_dir .. "/tmux"
@@ -163,24 +176,15 @@ function M.apply(config)
 	-- Shift+PageUp/Down would scroll WezTerm's own (empty) scrollback; tmux holds the history.
 	config.keys[#config.keys + 1] = { key = "PageUp", mods = "SHIFT", action = user(34) }
 	config.keys[#config.keys + 1] = { key = "PageDown", mods = "SHIFT", action = user(35) }
-	for _, k in ipairs(M.NATIVE_DEFAULTS) do
-		-- Windows already uses Ctrl+Alt+Shift+arrows for focus.
+	-- Windows already uses Ctrl+Alt+Shift+arrows for focus; skip those resize doubles on Windows.
+	local defaults = { table.unpack(M.NATIVE_DEFAULTS) }
+	for _, k in ipairs(platform.is_windows and M.WINDOWS_DEFAULTS or {}) do
+		defaults[#defaults + 1] = k
+	end
+	for _, k in ipairs(defaults) do
 		if not (platform.is_windows and k[1] == "SHIFT|ALT|CTRL" and k[3] >= 22 and k[3] <= 25) then
 			config.keys[#config.keys + 1] = { mods = k[1], key = k[2], action = user(k[3]) }
 		end
-	end
-	local function bind(mods, key, action)
-		config.keys[#config.keys + 1] = { mods = mods, key = key, action = action }
-	end
-	bind("CTRL|SHIFT", "phys:Space", user(32))
-	for _, key in ipairs({ "x", "X" }) do bind("CTRL|SHIFT", key, user(31)) end
-	if platform.is_windows then
-		-- The native defaults also spell shifted aliases as CTRL+uppercase.
-		bind("CTRL", "X", user(31))
-		for _, key in ipairs({ "w", "W" }) do bind("CTRL|SHIFT", key, user(38)) end
-		bind("SUPER", "t", user(2))
-		bind("SUPER", "w", user(38))
-		for i = 1, 9 do bind("SUPER", tostring(i), user(2 + i)) end
 	end
 
 	-- Open at the working size and maximize once per window, as session.lua does for the native
