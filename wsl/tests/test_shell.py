@@ -33,7 +33,7 @@ class BaseTests(unittest.TestCase):
         self.home.mkdir()
         self.repo = Path(self.tmp.name) / "repo with spaces"
         self.repo.mkdir()
-        for name in ["wsl", "lib", "git", "zsh", "nvim", "agents", "tools"]:
+        for name in ["wsl", "lib", "git", "zsh", "agents", "tools"]:
             shutil.copytree(ROOT / name, self.repo / name)
         self.env = dict(os.environ, HOME=str(self.home), GIT_CONFIG_NOSYSTEM="1",
                         GIT_CONFIG_GLOBAL=str(self.home / ".gitconfig"))
@@ -178,7 +178,6 @@ class BaseTests(unittest.TestCase):
         self.assertEqual(self.run_base('wsl_shell_status').returncode, 0)
 
     def test_base_setup_without_neovim_preserves_existing_editor_config(self):
-        shutil.rmtree(self.repo / "nvim")
         editor = self.home / ".config/nvim"
         editor.mkdir(parents=True)
         (editor / "init.lua").write_text("-- my existing editor\n")

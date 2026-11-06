@@ -113,7 +113,7 @@ if repo=='nodejs':
     digest='node-checksums'
 else:
     tag=data['tag_name']
-    asset=pattern.format(tag=tag,version=tag.removeprefix('v'),rust=rust,go=go,node=node,nvim=arch)
+    asset=pattern.format(tag=tag,version=tag.removeprefix('v'),rust=rust,go=go,node=node)
     a=next((a for a in data['assets'] if a['name']==asset),None)
     assert a, f'official release has no {asset}'
     url=a['browser_download_url']; digest=(a.get('digest') or '').removeprefix('sha256:')
