@@ -1,6 +1,7 @@
 """Receipt policy complements installed Treehouse/PTY fan-out acceptance."""
 import importlib.util
 import io
+import os
 import subprocess
 import sys
 import tempfile
@@ -18,6 +19,33 @@ SPEC.loader.exec_module(LEASE)
 
 
 class ProgramLeaseTests(unittest.TestCase):
+    def test_plain_directory_allocation_does_not_create_a_repository_or_hide_git_errors(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            cwd = Path(temporary).resolve()
+            env = dict(os.environ, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM='1')
+            receipt = LEASE.allocate(['codex', '--model', 'test'], env, cwd)
+            self.assertEqual(receipt, {'cwd': str(cwd), 'argv': ['codex', '--model', 'test', '-C', str(cwd)]})
+            self.assertEqual(list(cwd.iterdir()), [])
+            (cwd / '.git').mkdir()
+            with self.assertRaises((ValueError, subprocess.CalledProcessError)):
+                LEASE.allocate(['codex'], env, cwd)
+            (cwd / '.git' / 'HEAD').write_text('invalid git metadata')
+            with self.assertRaises((ValueError, subprocess.CalledProcessError)):
+                LEASE.allocate(['codex'], env, cwd)
+
+    def test_plain_directory_rollback_checks_ownership_and_only_closes_its_new_pane(self):
+        receipt = dict(pane='%2', origin='%1', target='%1', server='server',
+                       proof={'pid': 7}, cwd='/shared directory')
+        for changed in (False, True):
+            with self.subTest(changed=changed), patch.object(LEASE, 'server', return_value='server'), \
+                 patch.object(LEASE, 'snapshot', return_value={'pid': 8 if changed else 7}), \
+                 patch.object(LEASE, 'run') as runner, redirect_stderr(io.StringIO()):
+                self.assertEqual(LEASE.rollback(receipt, {}), not changed)
+                if changed:
+                    runner.assert_not_called()
+                else:
+                    runner.assert_called_once_with(['tmux', 'kill-pane', '-t', '%2'], {}, timeout=4)
+
     def test_codex_resume_refuses_before_snapshot_or_lease_for_native_and_npm_launchers(self):
         env = {'TMUX': 'server', 'TMUX_PANE': '%1'}
         with tempfile.TemporaryDirectory() as temporary:

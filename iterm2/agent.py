@@ -12,6 +12,7 @@ import glob
 import json
 import os
 import socket
+import subprocess
 import sys
 import tempfile
 import time
@@ -42,7 +43,7 @@ from agent import (  # noqa: E402
     tab_summary,
     tint_osc,
 )
-from program_clone_lease import rewrite, validate_session_launch  # noqa: E402
+from program_clone_lease import repository_root, rewrite, validate_session_launch  # noqa: E402
 
 try:
     import iterm2
@@ -451,8 +452,13 @@ class Daemon:
     # -- panes ------------------------------------------------------------------------------
 
     async def _lease(self, cwd):
-        if not cwd or await git(cwd, "rev-parse", "--is-inside-work-tree") is None:
-            return None, "Not a git repo, opened a shell"
+        if not cwd:
+            return None, "Cannot determine the pane directory, opened a shell"
+        try:
+            if await asyncio.to_thread(repository_root, dict(os.environ), cwd) is None:
+                return cwd, None
+        except (OSError, ValueError, subprocess.SubprocessError):
+            return None, "Cannot verify the Git repository, opened a shell"
         branch = await git(cwd, "branch", "--show-current") or ""
         argv = [TREEHOUSE, "get", "--lease", "--no-fetch"]
         if branch:

@@ -261,13 +261,14 @@ class CloneTests(Base):
         self.assertIn("No worktree, opened a shell: pool exhausted", script)
         self.assertNotIn("\nclaude", script)
 
-    def test_outside_a_repo_opens_visible_plain_shell(self):
+    def test_outside_a_repo_clones_the_program_without_a_worktree(self):
         self.fake_treehouse("exit 0")
         self.origin.variables.update({"path": self.tmp.name, "jobPid": 42})
         self.argv = ["claude"]
         run(self.d.clone(None, True))
         script = self.script_of(self.tab.sessions[-1])
-        self.assertIn("Not a git repo, opened a shell", script)
+        self.assertIn("\nclaude\n", script)
+        self.assertEqual(self.tab.sessions[-1].created_with["values"]["custom_directory"], self.tmp.name)
         self.assertEqual(self.leases(), [])
 
     def test_unreadable_program_opens_visible_plain_shell(self):
@@ -406,16 +407,16 @@ class FanOutTests(Base):
             self.assertIn("No worktree, opened a shell: pool exhausted", script)
         self.assertIs(self.tab.current_session, self.origin)
 
-    def test_fan_out_of_an_agent_outside_a_repo_opens_shells_that_say_so(self):
+    def test_fan_out_of_an_agent_outside_a_repo_runs_in_the_source_directory(self):
         self.fake_treehouse("exit 0")
         self.origin.variables.update({"path": self.tmp.name, "jobPid": 42})
-        self.argv = ["claude"]
+        self.argv = ["claude", "--model", "literal value"]
         run(self.d.fan_out(None))
         self.assertEqual(len(self.tab.sessions), 4)
         for cell in self.tab.sessions[1:]:
             script = self.script_of(cell)
-            self.assertIn("Not a git repo, opened a shell", script)
-            self.assertNotIn("\nclaude", script)
+            self.assertIn(shlex.join(self.argv), script)
+            self.assertEqual(cell.created_with["values"]["custom_directory"], self.tmp.name)
         self.assertEqual(self.leases(), [])
 
     def test_failed_fan_out_split_reports_the_retained_lease(self):

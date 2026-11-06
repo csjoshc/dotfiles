@@ -45,7 +45,8 @@ local function split_even(pane, n, direction, spawn)
 				error(tostring(child) .. "; lease retained for review: " .. receipt)
 			elseif receipt then
 				local returned, _, reason = require("wsl").call("return", wezterm.json_encode(receipt))
-				if not returned then wezterm.log_warn("Unspawned lease retained for review: " .. receipt.lease .. " " .. tostring(reason)) end
+				if not returned then wezterm.log_warn("Unspawned allocation retained for review: "
+					.. tostring(receipt.lease or receipt.cwd) .. " " .. tostring(reason)) end
 			end
 			error(child)
 		end
@@ -198,9 +199,13 @@ end
 -- --no-fetch keeps this quick, since it blocks the GUI. The lease lasts until `treehouse return`.
 local function lease_worktree(cwd)
 	-- Checked first so a plain folder gets a short message, not treehouse's raw git error.
-	local in_repo = wezterm.run_child_process({ "git", "-C", cwd, "rev-parse", "--is-inside-work-tree" })
-	if not in_repo then
-		return nil, "Not a git repo, opened a shell"
+	local checked, root = wezterm.run_child_process({ native_python,
+		wezterm.config_dir .. "/lib/../../wsl/program_clone_lease.py", "--repository-root", cwd })
+	if not checked then return nil, "Cannot verify the Git repository, opened a shell" end
+	if (root or ""):gsub("%s+$", "") == "null" then return cwd end
+	local parsed, value = pcall(wezterm.json_parse, root)
+	if not parsed or type(value) ~= "string" or value == "" then
+		return nil, "Cannot verify the Git repository, opened a shell"
 	end
 	local treehouse = util.find_bin(platform.bin_candidates("treehouse"))
 	if not treehouse then
@@ -224,6 +229,16 @@ local function lease_worktree(cwd)
 	return path
 end
 
+local function native_argv(command, destination)
+	if type(command) ~= "table" then return nil, "Cannot verify foreground arguments, opened a shell" end
+	local ok, out, err = wezterm.run_child_process({ native_python, wezterm.config_dir .. "/lib/../../wsl/program_clone_lease.py",
+		"--native-argv", destination, wezterm.json_encode(command) })
+	if not ok then return nil, "Cannot safely clone program: " .. (err or "") end
+	local parsed, value = pcall(wezterm.json_parse, out)
+	if not parsed or type(value) ~= "table" or #value == 0 then return nil, "Invalid clone policy output" end
+	return value
+end
+
 local fan_out = wezterm.action_callback(function(window, pane)
 	local dims = pane:get_dimensions()
 	local cols = math.max(1, math.floor(dims.cols / FAN_MIN_COLS))
@@ -233,15 +248,6 @@ local fan_out = wezterm.action_callback(function(window, pane)
 	local command = foreground_command(pane)
 	local args = launch_args(command, pane)
 	local wsl = require("wsl")
-	local function native_argv(destination)
-		if type(command) ~= "table" then return nil, "Cannot verify foreground arguments, opened a shell" end
-		local ok, out, err = wezterm.run_child_process({ native_python, wezterm.config_dir .. "/lib/../../wsl/program_clone_lease.py",
-			"--native-argv", destination, wezterm.json_encode(command) })
-		if not ok then return nil, "Cannot safely clone program: " .. (err or "") end
-		local parsed, value = pcall(wezterm.json_parse, out)
-		if not parsed or type(value) ~= "table" or #value == 0 then return nil, "Invalid clone policy output" end
-		return value
-	end
 	local no_lease -- first reason a native cell had to open a shell instead of the program
 	local function spawn()
 		if wsl.is_pane(pane) then
@@ -267,18 +273,22 @@ local fan_out = wezterm.action_callback(function(window, pane)
 			return {}
 		end
 		if platform.is_mac then
-			local valid, reason = native_argv(cwd)
+			local valid, reason = native_argv(command, cwd)
 			if not valid then no_lease = no_lease or reason; return { cwd = cwd } end
 		end
 		local path, reason = lease_worktree(cwd)
 		if path then
 			if platform.is_mac then
-				local rewritten, failure = native_argv(path)
+				local rewritten, failure = native_argv(command, path)
 				if not rewritten then error(failure .. "; lease retained for review: " .. path) end
 				args = platform.run_then_shell("cd -- " .. wezterm.shell_quote_arg(path)
 					.. " && " .. wezterm.shell_join_args(rewritten))
+			elseif path == cwd then
+				local rewritten, failure = native_argv(command, cwd)
+				if not rewritten then no_lease = no_lease or failure; return { cwd = cwd } end
+				args = platform.run_then_shell(rewritten)
 			end
-			return { cwd = path, args = args }, path
+			return { cwd = path, args = args }, path ~= cwd and path or nil
 		end
 		no_lease = no_lease or reason
 		return { cwd = cwd }
@@ -329,6 +339,11 @@ local function clone_pane(direction)
 				else reason = err end
 			elseif cwd then
 				path, reason = lease_worktree(cwd)
+				if path == cwd then
+					local rewritten
+					rewritten, reason = native_argv(command, cwd)
+					if rewritten then args = platform.run_then_shell(rewritten) else path = nil end
+				end
 			end
 			if path then
 				if require("wsl").is_pane(pane) then args = launch_args(command, pane, path) end

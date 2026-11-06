@@ -15,6 +15,7 @@ import termios
 import threading
 import time
 import unittest
+from contextlib import ExitStack
 from pathlib import Path
 
 WEZ = Path(__file__).resolve().parents[1]
@@ -626,6 +627,34 @@ class SessionTests(unittest.TestCase):
         self.window(3)
         self.wait(lambda: (s := self.sessions()) and s[0][1] == "1", "reopen did not attach")
         self.assertEqual([s[0] for s in self.sessions()], [session])
+
+    def test_user_programs_are_available_after_cold_start_and_stale_server_reattach(self):
+        with ExitStack() as cleanup:
+            home = Path(cleanup.enter_context(tempfile.TemporaryDirectory()))
+            cleanup.callback(self.tmux, "kill-server")
+            bindir = home / ".local/bin"
+            bindir.mkdir(parents=True)
+            program = bindir / "user-agent"
+            program.write_text('#!/bin/sh\nprintf launched > "$1"\n')
+            program.chmod(0o755)
+            minimal = "/usr/bin:/bin:/usr/sbin:/sbin"
+            self.env.update(HOME=str(home), PATH=minimal, PYTHONDONTWRITEBYTECODE="1")
+            first = self.window(30)
+            self.wait(lambda: (s := self.sessions()) and s[0][1] == "1", "no cold attach")
+            session = self.sessions()[0][0]
+            self.tmux("new-window", "-d", "-t", session, "sleep 60")
+            for phase in ("cold", "reattached"):
+                with self.subTest(phase=phase):
+                    marker = home / phase
+                    self.tmux("run-shell", "user-agent " + shlex.quote(str(marker)))
+                    self.assertTrue(marker.exists(), f"{phase}: tmux cannot launch a user-installed program")
+                if phase == "cold":
+                    first.terminate()
+                    first.wait(10)
+                    self.wait(lambda: self.sessions() == [[session, "0"]], "close did not detach")
+                    self.tmux("set-environment", "-g", "PATH", minimal)
+                    self.window(30)
+                    self.wait(lambda: self.sessions() == [[session, "1"]], "did not reattach the existing server")
 
     def test_move_to_window_works_from_a_session_the_workspace_picker_made(self):
         self.env["WEZTERM_UNIX_SOCKET"] = "/gui.sock"

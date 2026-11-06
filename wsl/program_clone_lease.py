@@ -46,6 +46,19 @@ def run(args, env, cwd=None, timeout=20):
                           capture_output=True, text=True, check=True, timeout=timeout).stdout.strip()
 
 
+def repository_root(env, cwd=None):
+    directory = Path(cwd or os.getcwd()).resolve()
+    try:
+        return Path(run(['git', 'rev-parse', '--show-toplevel'], dict(env, LC_ALL='C'), directory)).resolve()
+    except subprocess.CalledProcessError as error:
+        if (error.returncode != 128 or not (error.stderr or '').startswith(
+                'fatal: not a git repository (or any of the parent directories):')
+                or env.get('GIT_DIR') or env.get('GIT_WORK_TREE')
+                or any(os.path.lexists(parent / '.git') for parent in (directory, *directory.parents))):
+            raise
+        return None
+
+
 def process(pid):
     info = procinfo.stat(pid)
     if info.uid != os.getuid():
@@ -213,6 +226,10 @@ def rollback(receipt, env):
         pane = receipt.get('pane')
         if pane:
             verify_pane(receipt, env)
+        if 'lease' not in receipt:
+            if pane:
+                run(['tmux', 'kill-pane', '-t', pane], env, timeout=4)
+            return True
         git_env = dict(env, GIT_OPTIONAL_LOCKS='0')
         lease = receipt['lease']
         if (run(['git', 'status', '--porcelain=v1', '--untracked-files=normal', '--ignored',
@@ -251,7 +268,10 @@ def allocate(argv, env, cwd=None):
     if not argv:
         raise ValueError('missing clone program')
     validate_session_launch(argv)
-    source = Path(run(['git', 'rev-parse', '--show-toplevel'], env, cwd)).resolve()
+    source = repository_root(env, cwd)
+    if source is None:
+        directory = str(Path(cwd or os.getcwd()).resolve())
+        return dict(cwd=directory, argv=rewrite(argv, directory))
     common = Path(run(['git', 'rev-parse', '--path-format=absolute', '--git-common-dir'], env, cwd)).resolve()
     revision = run(['git', 'rev-parse', 'HEAD'], env, cwd)
     branch = source_branch(env, lambda args, env: run(args, env, cwd))
@@ -293,7 +313,7 @@ def clone(argv, env, *, wait_foreground=True):
     try:
         receipt = allocate(argv, env)
         receipt.update(origin=origin, target=target, server=before['server'])
-        path = Path(receipt['lease'])
+        path = Path(receipt.get('lease', receipt.get('cwd')))
         arguments = receipt.pop('argv')
         if snapshot(target, env) != before:
             raise ValueError('fan-out target changed before splitting')
@@ -331,14 +351,18 @@ def clone(argv, env, *, wait_foreground=True):
     finally:
         if not succeeded and receipt:
             if uncertain:
-                print('fanout: uncertain new pane; lease retained: ' + receipt['lease'], file=sys.stderr)
+                print('fanout: uncertain new pane; allocation retained: ' +
+                      str(receipt.get('lease', receipt.get('cwd'))), file=sys.stderr)
             else:
                 rollback(receipt, env)
 
 
 if __name__ == '__main__':
     try:
-        if sys.argv[1:2] == ['--native-argv']:
+        if sys.argv[1:2] == ['--repository-root']:
+            root = repository_root(dict(os.environ), sys.argv[2])
+            print(json.dumps(str(root) if root else None))
+        elif sys.argv[1:2] == ['--native-argv']:
             argv = json.loads(sys.argv[3])
             if not isinstance(argv, list) or not argv or not all(isinstance(arg, str) for arg in argv):
                 raise ValueError('foreground argv is unavailable')

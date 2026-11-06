@@ -215,6 +215,29 @@ return {
         record = {"cwd": str(self.root), "tty": tty, "pid": pid, "start": start}
         (self.root / "status" / "pane-9321.json").write_text(json.dumps(record))
 
+    def test_clone_outside_git_preserves_the_live_program_directory_without_a_lease(self):
+        import fcntl
+        import pty
+        import termios
+
+        directory = self.root / "plain O'Brien directory"
+        directory.mkdir()
+        master, slave = pty.openpty()
+        self.addCleanup(os.close, master)
+        self.addCleanup(os.close, slave)
+        argv = [sys.executable, '-c', 'import time; time.sleep(30)', "literal Ω O'Brien"]
+        proc = subprocess.Popen(argv, cwd=directory, stdin=slave, stdout=slave, stderr=slave,
+                                start_new_session=True,
+                                preexec_fn=lambda: fcntl.ioctl(0, termios.TIOCSCTTY, 0))
+        self.addCleanup(proc.wait)
+        self.addCleanup(proc.terminate)
+        start = Path(f'/proc/{proc.pid}/stat').read_text().rsplit(')', 1)[1].split()[19]
+        self.write_record(os.ttyname(slave), proc.pid, start)
+        receipt = json.loads(self.invoke('clone', '9321').stdout)
+        self.assertEqual(receipt, {'cwd': str(directory), 'argv': argv})
+        self.assertEqual(list(directory.iterdir()), [])
+        self.assertIsNone(proc.poll())
+
     @unittest.skipUnless(
         shutil.which("treehouse", path=f"{Path.home() / '.local/bin'}{os.pathsep}{os.environ.get('PATH', '')}"),
         "treehouse not installed",

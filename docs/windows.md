@@ -39,7 +39,11 @@ Windows Terminal's font installs per-user (HKCU Fonts registry and files under `
 
 In Windows Terminal, use `tmux new-session -A -s main` for persistent sessions. Closing Terminal disconnects; WSL shutdown/reboot ends the processes. Standard tmux navigation remains available, with cwd-aware splits; `tmux select-layout tiled` arranges panes, and zoxide's `z`/`zi` handle directory discovery. Terminal-level shortcut parity with Mac iTerm2 is applied; remaining gaps are in `PARITY.md`.
 
-`bootstrap-clone <program> [arguments...]` leases another worktree through treehouse and starts exact argv in a new tmux pane. A missing/invalid lease, the current checkout, or another repository fails without launching the agent. Return leases with treehouse when finished. `bootstrap-notify waiting|done|clear` sets the calling tmux pane's badge and safely does nothing outside tmux.
+`bootstrap-clone <program> [arguments...]` leases another worktree through treehouse and starts exact argv in a new tmux pane.
+Outside a Git repository, clone and fan-out launch fresh programs in the same directory without initializing Git or acquiring a lease.
+A Git inspection error or a missing/invalid lease still fails without launching the agent in the source checkout.
+Return leases with treehouse when finished.
+`bootstrap-notify waiting|done|clear` sets the calling tmux pane's badge and safely does nothing outside tmux.
 
 `--agent-hooks` / `-AgentHooks` opt into merging Claude and Codex notification hooks with backups through `harness/apply.py` (WSL) or `wezterm/install.ps1` (native, reading `harness/managed.json`). Native `install.ps1` writes only `~/.claude/settings.json`; pack profiles (`~/.config/bootstrap/harness.d/`) are a macOS and WSL feature, since packs do not install on native Windows. Other clients can call the common notification helper; client-specific event integration and Windows toasts are not claimed. OMP's missing-only profile defaults are retained. Claude/OpenCode CLI authentication and desktop-to-WSL MCP routing remain separate client setup; bootstrap does not invent credentials or point Windows clients at Linux executables. Neovim and OpenCode Desktop are excluded from the Windows scope by request; no editor/parser dependency or native OpenCode Desktop installation is required.
 

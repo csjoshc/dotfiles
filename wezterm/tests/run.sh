@@ -119,7 +119,7 @@ echo "== WSL bridge and zsh hook (Linux container)"
 if docker info >/dev/null 2>&1; then
   docker build -q -t bootstrap-wsl-test - >/dev/null <<'DOCKERFILE' || status=1
 FROM ubuntu:24.04
-RUN apt-get update -qq && apt-get install -y -qq zsh python3 git procps >/dev/null
+RUN apt-get update -qq && apt-get install -y -qq zsh python3 git procps tmux >/dev/null
 DOCKERFILE
   out=$(docker run --rm -v "$here/../..:/bootstrap:ro" bootstrap-wsl-test python3 -B /bootstrap/wezterm/tests/wsl_bridge_test.py 2>&1) || status=1
   echo "$out" | tail -1

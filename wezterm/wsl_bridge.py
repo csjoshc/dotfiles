@@ -16,7 +16,7 @@ from pathlib import Path
 # Both Windows frontends validate Linux process/TTY ownership in the WSL runtime.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "wsl"))
 import appearance  # noqa: E402
-from program_clone_lease import allocate, rewrite, rollback  # noqa: E402
+from program_clone_lease import allocate, repository_root, rewrite, rollback  # noqa: E402
 from project_label import agent_title  # noqa: E402
 from terminal_target import open_shell, shell_identity  # noqa: E402
 
@@ -100,15 +100,13 @@ def clone(pane):
     if not before or not before["argv"]:
         raise ValueError("Cannot identify the source foreground process")
     env = environment()
-    source = run(["git", "rev-parse", "--show-toplevel"], before["directory"], True)
-    if source.returncode:
-        raise ValueError("Not a git repo, opened a shell")
-    relative = Path(before["directory"]).resolve().relative_to(Path(source.stdout.strip()).resolve())
+    source = repository_root(env, before["directory"])
     receipt = allocate(before["argv"], env, before["directory"])
     try:
         if foreground_snapshot(pane) != before:
             raise ValueError("Clone source changed while acquiring its lease")
-        root = Path(receipt["lease"]).resolve()
+        root = Path(receipt.get("lease", receipt.get("cwd"))).resolve()
+        relative = Path(before["directory"]).resolve().relative_to(source) if source else Path()
         destination = (root / relative).resolve()
         if not destination.is_relative_to(root):
             raise ValueError("Working directory escapes the leased worktree")
