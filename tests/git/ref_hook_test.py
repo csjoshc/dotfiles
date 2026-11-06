@@ -13,6 +13,8 @@ REPO = Path(__file__).resolve().parents[2]
 STUB = REPO / "git/template/hooks/reference-transaction"
 
 
+# Git 2.56 sends "preparing" before "prepared"; 2.43 starts at "prepared". The stub only
+# acts on "prepared", so every other phase must exit without starting a command.
 @pytest.mark.parametrize("phase", ["preparing", "committed", "aborted"])
 def test_the_stub_runs_no_command_for_a_phase_it_ignores(tmp_path: Path, phase: str):
     # An empty PATH turns any command the stub starts into "not found" on stderr.
@@ -48,4 +50,6 @@ def test_git_completes_a_large_transaction_the_stub_does_not_read(tmp_path: Path
     git("update-ref", "--stdin", input=tags, env={**env, "GIT_TRACE": str(trace)})
     assert len(git("for-each-ref", "--format=x", "refs/tags").stdout.splitlines()) == 1000
     runs = trace.read_text()
-    assert "reference-transaction preparing" in runs and "reference-transaction committed" in runs, runs
+    # Git 2.56 also traces "preparing"; 2.43 only "prepared". Assert the phase the stub acts on.
+    assert "reference-transaction prepared" in runs, runs
+    assert "reference-transaction committed" in runs, runs
