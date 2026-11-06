@@ -3,6 +3,7 @@ import shutil
 import subprocess
 import unittest
 
+import pytest
 import test_shell as support
 
 
@@ -10,6 +11,7 @@ class OpenCodeNotifyTests(unittest.TestCase):
     setUp = support.TmuxTests.setUp
     tmux = support.TmuxTests.tmux
 
+    @pytest.mark.slow
     def test_session_owned_events_reach_only_their_real_pane(self):
         node = shutil.which('node')
         if not node:

@@ -12,6 +12,7 @@ import time
 import unittest
 from pathlib import Path
 
+import pytest
 import test_terminal_target as support
 
 
@@ -103,6 +104,7 @@ for line in sys.stdin:
             row = connection.execute('SELECT last_result FROM owners WHERE owner=?', (self.owner,)).fetchone()
         return row[0] if row else ''
 
+    @pytest.mark.slow
     def test_native_hook_returns_before_slow_delivery_and_repeated_event_stays_consumed(self):
         event = self.event('waiting')
         report = self.notify(event=event, BOOTSTRAP_TERMINAL_TARGET=self.owner)
@@ -115,6 +117,7 @@ for line in sys.stdin:
         self.until(lambda: self.status() == 'sent:'+event)
         self.assertEqual(len(self.records.read_text().splitlines()), 1)
 
+    @pytest.mark.slow
     def test_unknown_or_focused_first_events_cannot_notify_later_without_a_new_state(self):
         for focus in ('unknown', 'focused'):
             event = self.event('waiting')
@@ -125,6 +128,7 @@ for line in sys.stdin:
         self.until(self.records.exists)
         self.assertEqual(json.loads(self.records.read_text().splitlines()[0])[0], 'Agent finished')
 
+    @pytest.mark.slow
     def test_failed_windows_delivery_is_recorded_without_retry_or_status_failure(self):
         event = self.event('waiting')
         self.notify(event=event, FAIL_NATIVE_TOAST='1')

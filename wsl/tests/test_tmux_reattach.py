@@ -12,6 +12,8 @@ import time
 import unittest
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -67,6 +69,7 @@ class TmuxReattachTests(unittest.TestCase):
     def capture(self):
         return self.tmux('capture-pane', '-p', '-S', '-', '-t', self.pane).stdout
 
+    @pytest.mark.slow
     def test_repeated_attach_preserves_two_home_shells_and_unsubmitted_draft(self):
         self.until(lambda: self.tmux('display-message', '-p', '-t', self.pane,
                                     '#{pane_current_command}').stdout.strip() == 'bash')
