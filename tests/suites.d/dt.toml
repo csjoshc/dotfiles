@@ -16,7 +16,9 @@
   "skills/sync/sync.py",
   "vscode/settings.json",
 ]
-"tests/dt/run_test.py" = []
+"tests/dt/run_test.py" = [
+  "tests/dt/dt_platform_test.py",
+]
 "tests/dt/secrets_advice_test.py" = []
 "tests/dt/status_test.py" = []
 "tests/dt/up_test.py" = []

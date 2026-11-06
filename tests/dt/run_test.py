@@ -15,6 +15,13 @@ from dtcase import ROOT, load_dt
 class RunTests(unittest.TestCase):
     """dt.run: the child's whole process group is the unit, and a straggler never holds dt hostage."""
 
+    def test_native_platform_runner_needs_no_site_packages(self):
+        result = subprocess.run(
+            [sys.executable, "-S", "-B", str(ROOT / "tests/dt/dt_platform_test.py"), "GuardPlatformReport", "-v"],
+            capture_output=True, text=True, timeout=10)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("Ran 1 test", result.stderr)
+
     def test_detached_descendant_holding_stdout_does_not_block_run(self):
         dt = load_dt()
         code = ("import subprocess, sys; "

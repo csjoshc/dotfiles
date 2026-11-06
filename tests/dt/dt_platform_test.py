@@ -12,7 +12,6 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-import pytest
 from dtcase import ROOT, load_dt
 
 dt = load_dt()
@@ -68,7 +67,6 @@ class GuardPlatformReport(unittest.TestCase):
 
 
 class ProcessBoundary(unittest.TestCase):
-    @pytest.mark.slow
     def test_timeout_terminates_child_and_descendant(self):
         with tempfile.TemporaryDirectory(prefix="dt tree ") as temporary, socket.socket() as listener:
             listener.bind(("127.0.0.1", 0))
@@ -107,7 +105,6 @@ class ProcessBoundary(unittest.TestCase):
 
 @unittest.skipUnless(sys.platform == "linux", "requires Linux; Windows gate uses real wsl.exe")
 class WslReport(unittest.TestCase):
-    @pytest.mark.slow
     def test_linked_command_checks_linux_base_and_reports_missing_runtime_link(self):
         with tempfile.TemporaryDirectory(prefix="dt Linux home ") as temporary:
             home = Path(temporary)
