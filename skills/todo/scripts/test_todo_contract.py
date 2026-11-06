@@ -17,7 +17,6 @@ def test_manual_mode_uses_the_same_bookkeeping_commands_as_auto():
     manual = text.split("## Manual\n", 1)[1].split("\n## ", 1)[0]
     for command in ("status", "dispatch", "record", "brief", "land"):
         assert f"todo.py {command}" in manual
-    assert "no-commit" in manual
     assert "Lands: alone" in manual
     assert "write the dispatch fields" not in manual
     assert "set the gate's Stage" not in manual
@@ -34,7 +33,6 @@ def test_state_detection_uses_status_instead_of_duplicate_field_rules():
     text = (SKILLS / "todo/references/state-detection.md").read_text()
     assert "todo.py status <dag>" in text
     assert "Next:" in text
-    assert "no-commit" in text
     assert "Infer every stage below from this drive's tickets only." not in text
     assert "Without a path, the id must match exactly one ticket" in text
 
@@ -46,11 +44,22 @@ def test_generated_briefs_have_a_skillless_harness_path():
     assert "If a skill tool is unavailable" in templates
 
 
-def test_skill_has_one_bookkeeping_entry_and_names_the_no_commit_exception():
+def test_skill_has_one_bookkeeping_entry():
     text = (SKILLS / "todo/SKILL.md").read_text()
     assert "python3 ~/dotfiles/skills/todo/scripts/todo.py status <dag>" in text
-    assert "No-commit helper coverage or retirement" in text
     assert "The helper never runs agents, suites or waits" in text
+
+
+def test_uncommitted_build_mode_is_retired_everywhere():
+    # One build protocol: "don't commit" keeps commits local; no snapshot review or Branch: none.
+    docs = [*sorted((SKILLS / "todo").rglob("*.md")), SKILLS / "shared/EVIDENCE_REVIEWER.md",
+            SKILLS / "shared/TICKET_CONTRACT.md", SKILLS / "onboard/WORKFLOW_GATES.md"]
+    for path in docs:
+        text = path.read_text().lower()
+        for term in ("no-commit", "snapshot", "branch: none", "`none`"):
+            assert term not in text, f"{path}: {term}"
+    driver = (SKILLS / "todo/references/auto-driver.md").read_text()
+    assert "If the user says not to commit, say that every commit stays local" in driver
 
 
 @pytest.mark.parametrize("kind", ["build", "resume", "review", "gate"])
@@ -101,10 +110,12 @@ def test_every_derived_state_has_one_documented_action():
             fields["Landing-Log"] = "/reports/A-0-failed.log"
         ticket = todo.Ticket("A", Path("/tickets/a.md"), fields, scratch_present=scratch)
         states.add(todo.plan(todo.Facts(tickets=[ticket]))[0].state)
+    # Every declared state is reachable, has exactly one action, and has exactly one documented row.
+    assert states == set(todo.TicketState) == set(todo.ACTIONS)
+    assert all(bool(action.command) != bool(action.halt) for action in todo.ACTIONS.values())
     text = (SKILLS / "todo/references/auto-driver.md").read_text()
     table = text.split("## State → action\n", 1)[1].split("\n## ", 1)[0]
     rows = [re.findall(r"`([^`]+)`", line.split("|")[1]) for line in table.splitlines() if line.startswith("|")]
-    assert len(states) >= 17
     assert {state: sum(state in row for row in rows) for state in states} == dict.fromkeys(states, 1)
 
 

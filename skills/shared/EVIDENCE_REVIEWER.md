@@ -83,9 +83,6 @@ For each ticket, the parent's prompt must provide:
 | **Artifact directory** | Where the subagent claims to have written evidence files |
 | **Optional: recent terminal logs / docker logs** | If the ticket touched runtime infra |
 
-When the user said not to commit, the ticket was built alone in the feature worktree and has no commit.
-Its worktree is then the feature worktree, and before/after source snapshot paths (the complete starting and ending content, including uncommitted work) take the place of base and commit.
-
 The reviewer has **read-only** access. It must NOT:
 - Run git commands that mutate state
 - Edit any files
@@ -95,8 +92,6 @@ The reviewer has **read-only** access. It must NOT:
 It MAY:
 - Read any file in the repo
 - Run read-only git (`log`, `diff`, `status`, `rev-parse`) and `longrun.sh state` in a ticket's worktree
-- Run `git diff --no-index` between the supplied snapshots (no-commit case)
-- Inspect staged, unstaged, and untracked changes to verify snapshot completeness
 - Run `docker ps`, `docker logs <container>`, `docker images`
 - Run `cat`, `ls`, `wc -l`, `file` against artifact paths
 - Re-run a ticket's `Verify commands` when step 2's reuse rule calls for it
@@ -110,7 +105,7 @@ write it until every prior item has been answered.
 
 ### 1. Scope check — git diff vs declared Files:
 
-When commits are allowed, the ticket was built in its own worktree, on its own branch cut from the base, and committed there as one commit.
+The ticket was built in its own worktree, on its own branch cut from the base, and committed there as one commit.
 Run these in that worktree:
 
 ```bash
@@ -126,25 +121,7 @@ The ticket's `Files:` list is the ownership map: no other ticket's edits are in 
 If `git log` lists more than one commit, the worktree is not clean, or `HEAD` is not `<commit>`, the claim does not match what is on disk: **DRIFT-DETECTED**.
 A missing worktree, base or commit → **EVIDENCE-INSUFFICIENT**.
 
-When the user said not to commit, there is no commit to compare, so review compares snapshots instead.
-The parent captures snapshots before and after each build wave outside the source worktree.
-Include tracked and nonignored untracked project files, not just declared ticket paths; exclude local planning/proof artifacts and secrets.
-Preserve repo-relative paths, executable bits, and symlinks without following them.
-Record excluded paths and starting HEAD with the snapshots; do not stage, commit, or stash to create a before-snapshot.
-For a resumed wave, use its original before-snapshot rather than treating existing edits as pre-existing work.
-Missing or incomplete snapshots → **EVIDENCE-INSUFFICIENT**, not a fallback to committed-only diffs.
-
-```bash
-git diff --no-index --name-status <BEFORE_SNAPSHOT> <AFTER_SNAPSHOT>
-git diff --no-index <BEFORE_SNAPSHOT> <AFTER_SNAPSHOT>
-```
-
-Exit 1 means differences were found, not a failed check.
-Compare actual file contents, not subtraction of two diffstats.
-Confirm the after-snapshot still matches current source before accepting evidence.
-Changes from earlier tickets present in both snapshots are not new drift.
-
-In both cases, independently assess the builder's account against the [shared authoring contract](QUALITY_RUBRIC.md#change-quality-pass).
+Independently assess the builder's account against the [shared authoring contract](QUALITY_RUBRIC.md#change-quality-pass).
 Use the ticket's existing Scope, Notes, and ACs, not a second set of review requirements.
 
 For every changed project file:
@@ -177,7 +154,7 @@ For each AC in the ticket's `## Acceptance Criteria` and
    - **NO-EVIDENCE** — command can't run because the artifact
      doesn't exist OR the env is wrong → **EVIDENCE-INSUFFICIENT**
 
-The builder's own log in its worktree is the evidence for an AC's command when it records that command and starts with a `state=` equal to `longrun.sh state` run in that worktree (not in a snapshot); read it and its `.exit` per [LONG_RUNNING_CHECKS.md](LONG_RUNNING_CHECKS.md).
+The builder's own log in its worktree is the evidence for an AC's command when it records that command and starts with a `state=` equal to `longrun.sh state` run in that worktree; read it and its `.exit` per [LONG_RUNNING_CHECKS.md](LONG_RUNNING_CHECKS.md).
 An `.exit` of 0 passes; a nonzero one passes only when every failing test id in the log also fails in the baseline log, so compare the ids yourself and count any other failure against the ticket.
 The orchestrator's covering run on the wave's combined commits, before the feature branch moves, is its own integration evidence, not an input to this review.
 For a non-gate ticket whose Verify runs the full suite, its covering suites' log stands in for that command ([execution-templates.md](../todo/references/execution-templates.md), build-ticket step 4).
@@ -241,12 +218,10 @@ the wrapper.
 ```bash
 grep -E '^(Stage|Branch|Builder-Result):' <ticket-file>
 git rev-parse <branch>                               # in the ticket's worktree
-~/dotfiles/skills/shared/scripts/longrun.sh state    # in the feature worktree, no-commit case
 ```
 
 - Is Stage still `BUILD`? The orchestrator sets `COMPLETE` only after your VERIFIED, so an earlier `COMPLETE` is premature.
 - Does `Builder-Result` read `COMPLETE` and name the tip commit of the ticket's branch, the commit step 1 reviewed?
-- When the user said not to commit, check instead that `Builder-Result` carries the hash `longrun.sh state` prints in the feature worktree, and that the `state=` of each builder log you used equals it; step 1's snapshot comparison still applies.
 - Was the `COMPLETE` result premature (any AC FAIL or NO-EVIDENCE above)?
 
 ### 7. Verdict
@@ -256,12 +231,12 @@ Compose the verdict from the above:
 - **VERIFIED** — Scope clean, every AC PASS or justified
   PASS-via-skip, every artifact present and sensible, no
   unexplained deviations, wrapper-target (if any) re-verifies,
-  `Builder-Result` names the reviewed commit or tree.
+  `Builder-Result` names the reviewed commit.
 - **DRIFT-DETECTED** — At least one of: unexplained edits or unapproved material
   scope expansion, an AC was claimed PASS but FAIL on re-run,
   a deviation is convenient rather than necessary, wrapper-target
   sidesteps a real bug.
-- **EVIDENCE-INSUFFICIENT** - Missing or incomplete scope inputs (worktree, base or commit; in the no-commit case, snapshots), or at least one AC's artifact doesn't
+- **EVIDENCE-INSUFFICIENT** - Missing or incomplete scope inputs (worktree, base or commit), or at least one AC's artifact doesn't
   exist OR can't be re-run; environment doesn't support
   reproducing the claim.
 
@@ -275,14 +250,14 @@ One reviewer may cover a wave: repeat everything above the `---` once per ticket
 ```markdown
 # Evidence Review — <ticket-id>
 
-**Reviewed:** <worktree> at <base>..<commit> (no-commit case: <BEFORE_SNAPSHOT> → <AFTER_SNAPSHOT>)
+**Reviewed:** <worktree> at <base>..<commit>
 **Reviewed at:** <ISO-date>
 
 ## Audit checklist
 
 ### 1. Scope (git diff)
 - Declared Files: <count> | Diff Files: <count> | Out-of-scope: <count>
-- Worktree clean, HEAD at <commit>, state= equal to HEAD^{tree}: yes / no / N/A (no-commit case)
+- Worktree clean, HEAD at <commit>, state= equal to HEAD^{tree}: yes / no
 - Out-of-scope paths/hunks (if any): <explanation and prior user approval for material expansion, or unresolved gap>
 
 ### 2. Per-AC verification
@@ -306,7 +281,7 @@ One reviewer may cover a wave: repeat everything above the `---` once per ticket
 ### 6. Stage and result check
 - Stage: <value>
 - Builder-Result: <value>
-- Matches the branch tip (no-commit case: `longrun.sh state` in the feature worktree): yes / no
+- Matches the branch tip: yes / no
 - COMPLETE earned: yes / no
 
 <If not VERIFIED, list remediation actions for the operator>

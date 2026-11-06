@@ -26,7 +26,7 @@ For a named plan, read `ledger.md`, `PRD.md` and `coverage-audit.md` from its DA
 This drive's tickets are the ones its DAG lists, matched by the path the DAG gives, else by ticket id.
 A ticket file outside the DAG belongs to another drive: never resume, build or count it.
 `Worktree`, `Builder-Result` and the other ticket fields the orchestrator writes are defined in [TICKET_CONTRACT.md](../../shared/TICKET_CONTRACT.md#fields-the-orchestrator-writes).
-Every dispatched ticket has a `Worktree`, the feature worktree when the user said not to commit, so its TOQ is always under that worktree, never the primary checkout's.
+Every dispatched ticket has its own `Worktree`, so its TOQ is always under that worktree, never the primary checkout's.
 Run `python3 ~/dotfiles/skills/todo/scripts/todo.py status <dag>` for this drive's ticket fields and derived states.
 Give the primary checkout's DAG path; the helper resolves its repository from that path, regardless of the caller's worktree.
 It reads only the DAG's ticket set, prints the feature identity checks, and changes nothing.
@@ -62,13 +62,12 @@ The helper accepts scalar frontmatter, inline dependency lists and indented list
 
 ## Stage inference
 
-For commit-mode ticket state, run `todo.py status <dag>` and use the [State to action table](auto-driver.md#state--action).
+For ticket state, run `todo.py status <dag>` and use the [State to action table](auto-driver.md#state--action).
 Handle in-flight work, pending landing and ready gates before selecting another implementation wave.
 An in-flight ticket may resume only after the harness reports its builder returned or gone, not because a log is quiet.
 A session that did not dispatch that builder asks whether the earlier session is still running before using `dispatch --gone`.
 A resume brief handles missing or stale TOQs; the orchestrator does not infer their state from file times.
 Unknown stages, missing identity or required evidence halt with the helper's diagnosis.
-The no-commit exception retains the contract's single-worker snapshot workflow and manual fields, not a second commit-mode fallback.
 
 Before the build, the artifact map selects the planning stage:
 

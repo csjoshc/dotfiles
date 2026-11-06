@@ -119,4 +119,7 @@ The agent still selects waves, runs builders and suites, judges evidence and dec
 Tickets and the DAG remain in the primary checkout's `.agent-local/`; a disposable worker never owns the only retained report or landing-failure evidence.
 `Landed` records the promoted commit once, rather than being rewritten whenever the feature branch is rebased.
 Rejected: a general agent runner, retry loop, worktree pool or second progress store; these would duplicate the harness and `/todo` instead of removing bookkeeping.
-The no-commit snapshot path remains an explicit exception until its helper coverage or retirement is decided.
+The uncommitted build mode is retired rather than covered: it was the pre-2026-11-03 default kept as an opt-out, and it
+needed a second protocol (one builder in the feature worktree, before/after snapshots, hand-written fields).
+"Don't commit" now means commits stay local on the drive's branches and nothing is pushed without a yes.
+Rejected: teaching the helper snapshot review, which keeps two landing paths for one request.

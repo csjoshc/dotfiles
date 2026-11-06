@@ -284,10 +284,13 @@ def warn(message: str) -> None:
     print(message, file=sys.stderr, flush=True)
 
 
-def processes() -> dict[int, Process]:
-    """Every process this user can see, by pid. Removing a worktree a process runs in ends that session."""
+def processes(lsof: Callable[[], str] | None = None) -> dict[int, Process]:
+    """Every process this user can see, by pid. Removing a worktree a process runs in ends that session.
+    lsof replaces the lsof call: the /todo helper passes one that refuses instead of seeing no process."""
     if os.path.isdir("/proc/self"):
         return {p.pid: p for p in map(proc_process, filter(str.isdigit, os.listdir("/proc"))) if p}
+    if lsof:
+        return {p.pid: p for p in parse_lsof(lsof())}
     # One lsof for every process: about 0.7 s on a loaded Mac, run beside the fetch.
     out = subprocess.run(["lsof", "-d", "cwd", "-FpRcn"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                          text=True).stdout
