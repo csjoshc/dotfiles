@@ -270,7 +270,7 @@ def test_dispatch_cuts_from_feature_tip_and_reprints_without_mutation(world, cap
 
 
 @pytest.mark.parametrize("problem", [
-    "overlap", "parent-path", "case-alias", "medium", "high", "dependency", "gate", "no-commit",
+    "overlap", "parent-path", "case-alias", "medium", "high", "dependency", "gate", "foreign-branch",
     "dirty-feature", "wrong-feature", "primary-feature", "not-ignored", "path-collision",
     "branch-collision", "escape", "symlink", "missing-baseline",
 ])
@@ -283,10 +283,10 @@ def test_dispatch_preflights_entire_wave_without_writes(world, capsys, problem):
                                                    "case-alias": "A.py"}[problem]))
     elif problem in {"medium", "high"}:
         b.write_text(b.read_text().replace("Risk: low", f"Risk: {problem}"))
-    elif problem in {"dependency", "gate", "no-commit"}:
+    elif problem in {"dependency", "gate", "foreign-branch"}:
         b.write_text(b.read_text().replace("Depends-On: []", "Depends-On: [A]") if problem == "dependency"
                      else b.read_text().replace("Stage: NEW", "Stage: NEW\n" + (
-                         "Type: integration-gate" if problem == "gate" else "Branch: none")))
+                         "Type: integration-gate" if problem == "gate" else "Branch: someone-else")))
     elif problem == "dirty-feature":
         (root / "feature/dirty").write_text("dirty")
     elif problem in {"wrong-feature", "primary-feature"}:
@@ -308,7 +308,8 @@ def test_dispatch_preflights_entire_wave_without_writes(world, capsys, problem):
         (dag.parent / "base.log.exit").unlink()
     before = snapshot(root)
     assert todo.main(["dispatch", str(dag), "A", "B"]) == 1
-    assert capsys.readouterr().err
+    err = capsys.readouterr().err
+    assert err and (problem != "foreign-branch" or "ownership differs" in err)
     assert snapshot(root) == before and "Dispatched-At" not in a.read_text()
 
 
@@ -737,7 +738,10 @@ def test_record_preflights_all_results_and_uses_read_only_git(world, capsys, mon
     }
     assert all(args[:2] == ("worktree", "list") for args in calls if args[0] == "worktree")
     assert todo.main(["record", str(dag), "no builder result"]) == 1
-    assert "RESULT: A BUILD no recognized" in capsys.readouterr().err
+    err = capsys.readouterr().err
+    assert "RESULT: A BUILD no recognized" in err and "RESULT: B BUILD no recognized" in err
+    # Two builders are in flight; recording both lines would mark a live builder as returned.
+    assert "record only the line for the builder that sent this message" in err
     assert snapshot(root) == before
 
 
@@ -987,7 +991,7 @@ def test_landing_cleanup_preserves_unsafe_worker_state(world, capsys, monkeypatc
         sentinel.write_bytes(b"never delete this durable state\n")
     elif guard == "live":
         safety = todo.tidy_safety()
-        monkeypatch.setattr(safety, "processes", lambda: {7: safety.Process(7, 1, "builder", str(worker))})
+        monkeypatch.setattr(safety, "processes", lambda lsof: {7: safety.Process(7, 1, "builder", str(worker))})
     elif guard == "nested":
         setup_git(root / "repo", "worktree", "add", "--detach", str(worker / ".worktrees/inner"), sha)
     elif guard == "dirty":
@@ -1028,7 +1032,7 @@ def external_wave_check(root, dag, cwd, name):
 
 @pytest.mark.slow
 def test_two_changes_pass_alone_fail_together_then_correct_without_feature_revert(world, capsys, monkeypatch):
-    monkeypatch.setattr(todo.tidy_safety(), "processes", lambda: {})
+    monkeypatch.setattr(todo.tidy_safety(), "processes", lambda lsof: {})
     root, dag = prepare_dispatch(world)
     first, _, _ = reviewed_worker(world, capsys, "A")
     second, _, _ = reviewed_worker(world, capsys, "B")
@@ -1117,7 +1121,7 @@ def test_land_missing_worker_recovers_surviving_branch_with_report_archive(world
 
 
 @pytest.mark.slow
-@pytest.mark.parametrize("boundary", ["review", "no-commit", "ownership", "hash", "feature", "caller",
+@pytest.mark.parametrize("boundary", ["review", "foreign-branch", "ownership", "hash", "feature", "caller",
                                      "missing-report", "foreign-scratch"])
 def test_land_refuses_preconditions_before_any_write(world, capsys, monkeypatch, boundary):
     root, dag = prepare_dispatch(world)
@@ -1126,8 +1130,8 @@ def test_land_refuses_preconditions_before_any_write(world, capsys, monkeypatch,
     fields = todo.parse_ticket(ticket.read_text())
     if boundary == "review":
         ticket.write_text(ticket.read_text().replace("VERIFIED", "EVIDENCE-INSUFFICIENT"))
-    elif boundary == "no-commit":
-        ticket.write_text(ticket.read_text().replace('"feature-a"', '"none"'))
+    elif boundary == "foreign-branch":
+        ticket.write_text(ticket.read_text().replace('"feature-a"', '"someone-else"'))
     elif boundary == "ownership":
         ticket.write_text(ticket.read_text().replace(str(worker), str(root / "foreign")))
     elif boundary == "hash":

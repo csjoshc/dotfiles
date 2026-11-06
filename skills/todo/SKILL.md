@@ -60,7 +60,7 @@ See [references/state-detection.md](references/state-detection.md).
 
 ## Bookkeeping
 
-For a commit-mode drive, start with `python3 ~/dotfiles/skills/todo/scripts/todo.py status <dag>`.
+Start every drive with `python3 ~/dotfiles/skills/todo/scripts/todo.py status <dag>`.
 The DAG lives in the primary checkout and names the feature worktree, branch and baseline log.
 Use the helper's `Next:` commands for the selected tickets; a refusal is a boundary to resolve, not a reason to edit fields or repair Git by hand.
 `dispatch` creates or resumes isolated workers and prints their briefs.
@@ -69,9 +69,8 @@ Use the helper's `Next:` commands for the selected tickets; a refusal is a bound
 The helper never runs agents, suites or waits; wave selection, evidence judgment and escalation stay with the orchestrator.
 The [drive loop](references/auto-driver.md) owns the ordering and recovery rules.
 
-The no-commit exception keeps its existing single-worker, snapshot-based prose path.
-Its removal or migration is the local follow-up `No-commit helper coverage or retirement`, named in the delivery PR body.
-The helper does not automate the `Lands: alone` standalone-PR step either.
+Every ticket builds and commits on its own branch; there is no uncommitted build mode.
+The helper does not automate the `Lands: alone` standalone-PR step.
 
 ## Drive
 
@@ -87,10 +86,8 @@ Follow [references/auto-driver.md](references/auto-driver.md).
    medium-or-higher risk. When the harness has a phased subagent runner,
    the wave runs as one throwaway script; tickets stay the only state.
    Each ticket, parallel or solo, builds in its own worktree that
-   `todo.py dispatch` prepares; when the user says not to commit, tickets build one
-   at a time in the feature worktree instead. After spec writes a ticket,
-   only the orchestrator writes its bookkeeping fields, through the helper
-   in commit mode.
+   `todo.py dispatch` prepares. After spec writes a ticket,
+   only the orchestrator writes its bookkeeping fields, through the helper.
 4. Check returned evidence against ACs
    (`../shared/EVIDENCE_REVIEWER.md`). Drift or missing evidence → halt.
 5. Loop until complete or a load-bearing halt; on completion, run the
@@ -108,7 +105,7 @@ user to commit, stash, or choose a separate worktree.
 
 The session running `/todo manual` is the drive's orchestrator and, once spec has written them, the only writer of its tickets.
 It detects state with `todo.py status <dag>`, does one step per invocation, and emits the next stage's prompt.
-Before the build it uses [references/prompt-templates.md](references/prompt-templates.md); during a commit-mode build it emits the helper's generated brief unchanged.
+Before the build it uses [references/prompt-templates.md](references/prompt-templates.md); during the build it emits the helper's generated brief unchanged.
 With each prompt, it tells the user to run it and pass its last line to the next `/todo manual`.
 In the build, each step is the orchestrator's part of the [drive loop](references/auto-driver.md#build-waves); step numbers are its Build waves steps:
 
@@ -125,7 +122,6 @@ In the build, each step is the orchestrator's part of the [drive loop](reference
   A FAIL is the drive loop's halt.
 - A ticket whose builder is in flight and has no passed line: report it as in flight and emit nothing new for it until the user passes its line or says the builder is gone; then the [resume rules](references/state-detection.md#stage-inference) apply.
 
-For the no-commit exception, retain the drive loop's manual fields and snapshot briefs instead of helper write commands.
 A `through PR` or `through merge-ready` endpoint adds the `pr-create` prompt after the build stage.
 
 ## Escalation

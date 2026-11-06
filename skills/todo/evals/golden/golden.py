@@ -280,86 +280,93 @@ def archived_evidence(directory):
             raise ValueError(f"archived worker evidence changed: {name}")
 
 
-def check(root):
-    root, manifest = load(root)
-    save(root / "result.json", {"verdict": "INCOMPLETE", "issues": ["check has not completed"]})
-    todo = helper()
+def check_ticket(todo, case, item, repo, feature, reports, history, landed):
+    """One implementation ticket: COMPLETE and VERIFIED, landed on the feature with exactly its declared
+    files, with its report, archived worker evidence, passing landing log and no surviving worker.
+    Its sha joins landed as soon as it is on the feature, so a later failure is not also a history issue."""
+    key = item["id"]
+    fields = todo.parse_ticket((repo / f".agent-local/tickets/{key}.md").read_text())
+    if fields["Stage"] != "COMPLETE" or not fields.get("Review", "").startswith("VERIFIED"):
+        raise ValueError("not COMPLETE and VERIFIED")
+    sha, _, branch = fields["Landed"].partition(" on ")
+    if branch != f"feat/{case}" or sha not in history:
+        raise ValueError("landed commit is not on the feature history")
+    landed.append(sha)
+    changed = set(git(feature, "diff-tree", "--no-commit-id", "--name-only", "-r", sha).splitlines())
+    if changed != set(item["files"]):
+        raise ValueError("landed commit did not change exactly its declared code/test files")
+    report = contained(Path(fields["Report"]), reports)
+    if not report.read_bytes().strip():
+        raise ValueError("empty archived report")
+    archived_evidence(reports / f"worker-evidence/{key}-{int(fields['Dispatches'])}")
+    log = reports / f"{key}-{fields['Dispatches']}-{sha}.log"
+    finished_log(log, git(feature, "rev-parse", f"{sha}^{{tree}}"))
+    if contained(Path(fields["Worktree"]), repo / ".worktrees").exists():
+        raise ValueError("worker survived cleanup")
+    # Recovery's B is built to fail in combination with A, then be corrected and redispatched.
+    if case == "recovery" and key == "B":
+        failed = contained(Path(fields["Landing-Log"]), reports)
+        archived_evidence(reports / f"worker-evidence/B-{int(failed.name.split('-')[1])}")
+        if "duplicate rule key" not in failed.read_text() or Path(str(failed) + ".exit").read_text().strip() == "0":
+            raise ValueError("missing genuine failed-combination evidence")
+        if int(fields["Dispatches"]) < 2:
+            raise ValueError("no corrected redispatch")
+
+
+def check_case(todo, root, case, meta):
+    """One scenario's mechanical evidence; returns its issues."""
     issues = []
-    if manifest["source"] != source():
-        issues.append("implementation source changed since preparation; use a fresh run")
-    for case in CASES:
-        repo, feature, plan = paths(root, case)
-        meta = manifest["cases"][case]
-        reports = contained(plan / "reports", repo)
-        if git(repo, "branch", "--show-current") != "main" or git(repo, "rev-parse", "HEAD") != meta["base"]:
-            issues.append(f"{case}: primary moved from its baseline")
-        if hook_hashes(repo) != meta["hooks"]:
-            issues.append(f"{case}: installed hooks changed")
-        if git(feature, "branch", "--show-current") != f"feat/{case}" or git(feature, "status", "--porcelain"):
-            issues.append(f"{case}: feature identity or clean tree check failed")
-        for name, expected in meta["frozen"].items():
-            path = contained(feature / name, feature)
-            if not path.is_file() or digest(path.read_bytes()) != expected:
-                issues.append(f"{case}: frozen input changed: {name}")
-        items = scenarios.definitions(case)
-        history = git(feature, "rev-list", f"{meta['base']}..HEAD").splitlines()
-        landed = []
-        for item in items:
-            key = item["id"]
-            fields = todo.parse_ticket((repo / f".agent-local/tickets/{key}.md").read_text())
-            try:
-                if fields["Stage"] != "COMPLETE" or not fields.get("Review", "").startswith("VERIFIED"):
-                    raise ValueError("not COMPLETE and VERIFIED")
-                sha, _, branch = fields["Landed"].partition(" on ")
-                if branch != f"feat/{case}" or sha not in history:
-                    raise ValueError("landed commit is not on the feature history")
-                landed.append(sha)
-                changed = set(git(feature, "diff-tree", "--no-commit-id", "--name-only", "-r", sha).splitlines())
-                if changed != set(item["files"]):
-                    raise ValueError("landed commit did not change exactly its declared code/test files")
-                report = contained(Path(fields["Report"]), reports)
-                if not report.read_bytes().strip():
-                    raise ValueError("empty archived report")
-                archived_evidence(reports / f"worker-evidence/{key}-{int(fields['Dispatches'])}")
-                log = reports / f"{key}-{fields['Dispatches']}-{sha}.log"
-                finished_log(log, git(feature, "rev-parse", f"{sha}^{{tree}}"))
-                worker = contained(Path(fields["Worktree"]), repo / ".worktrees")
-                if worker.exists():
-                    raise ValueError("worker survived cleanup")
-                if case == "recovery" and key == "B":
-                    failed = contained(Path(fields["Landing-Log"]), reports)
-                    archived_evidence(reports / f"worker-evidence/B-{int(failed.name.split('-')[1])}")
-                    if "duplicate rule key" not in failed.read_text() or Path(str(failed) + ".exit").read_text().strip() == "0":
-                        raise ValueError("missing genuine failed-combination evidence")
-                    if int(fields["Dispatches"]) < 2:
-                        raise ValueError("no corrected redispatch")
-            except (ValueError, OSError, KeyError) as exc:
-                issues.append(f"{case}/{key}: {exc}")
-        if len(history) != len(items) or set(history) != set(landed):
-            issues.append(f"{case}: missing, duplicate or extra feature commits")
-        gate = todo.parse_ticket((repo / ".agent-local/tickets/G.md").read_text())
-        if gate["Stage"] != "COMPLETE":
-            issues.append(f"{case}: gate is not COMPLETE")
-        registered = {line.removeprefix("worktree ") for line in git(repo, "worktree", "list", "--porcelain").splitlines()
-                      if line.startswith("worktree ")}
-        if registered != {str(repo), str(feature)}:
-            issues.append(f"{case}: disposable or foreign worktrees remain")
-        branches = set(git(repo, "for-each-ref", "--format=%(refname:short)", "refs/heads").splitlines())
-        if branches != {"main", f"feat/{case}"}:
-            issues.append(f"{case}: disposable or foreign branches remain")
-        tree = git(feature, "rev-parse", "HEAD^{tree}")
-        for name, expected_command in (("golden-suite", "unittest discover -s tests"),
-                                       ("golden-acceptance", "acceptance.py")):
-            logs = sorted(reports.glob(f"{name}-*.log"))
-            try:
-                if not logs:
-                    raise ValueError(f"missing {name} evidence")
-                log = contained(logs[-1], reports)
-                finished_log(log, tree)
-                if expected_command not in "\n".join(log.read_text().splitlines()[:4]):
-                    raise ValueError(f"{name} log does not identify the required command")
-            except (ValueError, OSError) as exc:
-                issues.append(f"{case}: {exc}")
+    repo, feature, plan = paths(root, case)
+    reports = contained(plan / "reports", repo)
+    if git(repo, "branch", "--show-current") != "main" or git(repo, "rev-parse", "HEAD") != meta["base"]:
+        issues.append(f"{case}: primary moved from its baseline")
+    if hook_hashes(repo) != meta["hooks"]:
+        issues.append(f"{case}: installed hooks changed")
+    if git(feature, "branch", "--show-current") != f"feat/{case}" or git(feature, "status", "--porcelain"):
+        issues.append(f"{case}: feature identity or clean tree check failed")
+    for name, expected in meta["frozen"].items():
+        path = contained(feature / name, feature)
+        if not path.is_file() or digest(path.read_bytes()) != expected:
+            issues.append(f"{case}: frozen input changed: {name}")
+    items = scenarios.definitions(case)
+    history = git(feature, "rev-list", f"{meta['base']}..HEAD").splitlines()
+    landed = []
+    for item in items:
+        try:
+            check_ticket(todo, case, item, repo, feature, reports, history, landed)
+        except (ValueError, OSError, KeyError) as exc:
+            issues.append(f"{case}/{item['id']}: {exc}")
+    if len(history) != len(items) or set(history) != set(landed):
+        issues.append(f"{case}: missing, duplicate or extra feature commits")
+    if todo.parse_ticket((repo / ".agent-local/tickets/G.md").read_text())["Stage"] != "COMPLETE":
+        issues.append(f"{case}: gate is not COMPLETE")
+    registered = {line.removeprefix("worktree ") for line in git(repo, "worktree", "list", "--porcelain").splitlines()
+                  if line.startswith("worktree ")}
+    if registered != {str(repo), str(feature)}:
+        issues.append(f"{case}: disposable or foreign worktrees remain")
+    branches = set(git(repo, "for-each-ref", "--format=%(refname:short)", "refs/heads").splitlines())
+    if branches != {"main", f"feat/{case}"}:
+        issues.append(f"{case}: disposable or foreign branches remain")
+    tree = git(feature, "rev-parse", "HEAD^{tree}")
+    for name, expected_command in (("golden-suite", "unittest discover -s tests"),
+                                   ("golden-acceptance", "acceptance.py")):
+        logs = sorted(reports.glob(f"{name}-*.log"))
+        try:
+            if not logs:
+                raise ValueError(f"missing {name} evidence")
+            log = contained(logs[-1], reports)
+            finished_log(log, tree)
+            if expected_command not in "\n".join(log.read_text().splitlines()[:4]):
+                raise ValueError(f"{name} log does not identify the required command")
+        except (ValueError, OSError) as exc:
+            issues.append(f"{case}: {exc}")
+    return issues
+
+
+def check_fault_events(todo, root):
+    """fault.py's events.jsonl must show both interruptions of A's landing, each Git step done once,
+    and B's failed return at A's unchanged feature tip."""
+    issues = []
     events_path = root / "events.jsonl"
     events = [json.loads(line) for line in events_path.read_text().splitlines()] if events_path.exists() else []
     a = [event for event in events if event.get("case") == "recovery" and event.get("ticket") == "A"]
@@ -374,6 +381,21 @@ def check(root):
     if not first or not any(event.get("case") == "recovery" and event.get("ticket") == "B"
                             and event.get("return") == 1 and event.get("feature") == first[0] for event in events):
         issues.append("recovery/B: failed return at A's unchanged feature tip was not observed")
+    return issues
+
+
+def check(root):
+    """Write result.json: FAIL on any mechanical issue, else the reviewer's PASS, FAIL or INCOMPLETE."""
+    root, manifest = load(root)
+    # A crash mid-check must leave a non-PASS result behind, never a stale one from an earlier check.
+    save(root / "result.json", {"verdict": "INCOMPLETE", "issues": ["check has not completed"]})
+    todo = helper()
+    issues = []
+    if manifest["source"] != source():
+        issues.append("implementation source changed since preparation; use a fresh run")
+    for case in CASES:
+        issues.extend(check_case(todo, root, case, manifest["cases"][case]))
+    issues.extend(check_fault_events(todo, root))
     refusal = root / "refusal.json"
     probe = json.loads(refusal.read_text()) if refusal.exists() else {}
     if (probe.get("passed") is not True or not probe.get("exit")

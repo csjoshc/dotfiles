@@ -1,10 +1,9 @@
 # Execution Templates
 
 Subagent briefs. Pointers, not pasted ticket bodies.
-In commit mode, `todo.py dispatch` and `todo.py brief` fill these templates from the DAG and ticket fields.
+`todo.py dispatch` and `todo.py brief` fill these templates from the DAG and ticket fields.
 Each generated brief binds skill references to the helper's skill tree, including references inside linked instructions such as the build steps used by a resume brief.
 Send the generated text unchanged through either harness runner; do not write a second brief.
-The no-commit exception fills the same templates manually with its recorded fields and snapshots.
 
 ## Contents
 
@@ -24,7 +23,7 @@ the source of truth, and it is read only to you.
 **DAG (if present):** <absolute path to .agent-local/plan/task-sequence.md>
 **Exploration notes (if present):** <absolute path outside the repo>
 **Worktree:** <absolute path; every edit, shell command and git command runs here>
-**Branch:** <your ticket branch, checked out in Worktree; `none` if the user said not to commit>
+**Branch:** <your ticket branch, checked out in Worktree>
 **Base:** <full sha of the feature-branch tip your work starts from>
 **Baseline log:** <absolute path to the base's covering-suite log; its failures are not yours>
 **Report:** <absolute path of .agent-local/reviews/<id>-report.md inside Worktree>
@@ -74,8 +73,6 @@ If a skill tool is unavailable, read `~/dotfiles/skills/tdd/SKILL.md` and
 6. Commit the change on Branch as one commit with the message
    `<id>: <ticket title>` and no agent trailers (co-author or "generated with"
    lines). Fix what the commit hooks flag in your own files.
-   When Branch is `none`, the user said not to commit: leave the change
-   uncommitted.
 7. Write the report to Report: the concise account of the change (not the
    ticket repeated or a file inventory), per-AC evidence (command + result),
    the red output, each log's path with its first line (`state=...`),
@@ -85,9 +82,7 @@ If a skill tool is unavailable, read `~/dotfiles/skills/tdd/SKILL.md` and
    RESULT: <id> COMPLETE <full commit sha>
    RESULT: <id> BUILD <one-line reason>
    RESULT: <id> FAILED <one-line reason>
-   Use COMPLETE only when verify passed and the commit is on Branch; when
-   Branch is `none`, COMPLETE carries the hash `longrun.sh state` prints for
-   the final tree instead of a commit sha.
+   Use COMPLETE only when verify passed and the commit is on Branch.
    Do not start another ticket.
 
 If tdd or verify fails, end with the BUILD or FAILED line and name the blocker.
@@ -104,7 +99,7 @@ used. The ticket is read only to you.
 
 **Ticket:** <absolute path>
 **Worktree:** <the ticket's recorded Worktree>
-**Branch:** <the ticket's recorded Branch, `none` included>
+**Branch:** <the ticket's recorded Branch>
 **Base:** <the ticket's recorded Base>
 **Baseline log:** <absolute path>
 **Landing failure (if landing ejected it):** <absolute path to the failing log>
@@ -147,7 +142,6 @@ Per ticket:
 **Report:** <the ticket's recorded Report>
 **Result line:** <the builder's RESULT: line, verbatim>
 **Baseline log:** <absolute path>
-**Snapshots (when Branch is `none`):** <before and after paths, in place of Base and Commit>
 
 1. Read `~/dotfiles/skills/shared/EVIDENCE_REVIEWER.md` and apply it to each
    ticket. The fields above are the inputs its Invocation contract lists; the

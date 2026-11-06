@@ -53,81 +53,43 @@ A `MODIFY`, `VERIFY` or `Read-First` path must exist now or be created by a tick
 The orchestrator is the agent that runs a `/todo` drive and dispatches one builder subagent per ticket, or the session running `/todo manual`, which does the same bookkeeping while the user runs each stage.
 It is the only writer of these fields; builders and reviewers read tickets and never edit them.
 
-At dispatch:
+`todo.py` writes every field below; the orchestrator passes it results and never edits them by hand.
+The checks behind each write live in `todo/scripts/todo.py`, and a refusal names the boundary to resolve.
+
+At dispatch (`todo.py dispatch <dag> <id>...`):
 
 - `Stage: BUILD`
 - `Worktree: <absolute path>`: the worktree the builder works in.
-- `Branch: <name>`: the branch checked out there, or `none` when the user said not to commit, so a resumed builder commits nothing.
+- `Branch: <name>`: the branch checked out there.
 - `Base: <full sha>`: the feature-branch commit the builder starts from.
 - `Dispatched-At: <ISO time>`
-- `Dispatches: <n>`: incremented by `todo.py dispatch`, including resumes.
+- `Dispatches: <n>`: incremented on every dispatch, including resumes.
 - `Ticket-Hash: <sha256>`: the work definition's `Files`, `Depends-On`, Scope, Acceptance Criteria → Tests and Verify.
-  Notes and orchestrator fields do not change this hash.
+  Notes and orchestrator fields do not change this hash; a changed hash makes the next dispatch a re-scope.
 
-When the builder returns:
+A re-dispatch removes `Builder-Result`, `Report` and `Review`, so the ticket reads as in flight again.
+Tickets created before the helper may lack `Dispatches` and `Ticket-Hash`; absence is not a malformed ticket.
 
-- `Builder-Result: <COMPLETE|BUILD|FAILED> <sha or one-line reason> (<ISO time>)`: copied from the `RESULT:` line that ends the builder's final message, with the time it returned.
-  For `COMPLETE`, the sha is the ticket's commit sha or, when the user said not to commit, the tree hash `longrun.sh state` prints for the final tree.
-- `Report: <absolute path>`: the full report the builder wrote to `<worktree>/.agent-local/reviews/<id>-report.md`.
+When a builder or reviewer returns (`todo.py record <dag>`, with the message on stdin):
+
+- `Builder-Result: <COMPLETE|BUILD|FAILED> <sha or one-line reason> (<ISO time>)`: from the `RESULT:` line that ends the builder's final message.
+- `Report: <absolute path>`: the report the builder wrote to `<worktree>/.agent-local/reviews/<id>-report.md`.
 - `Review: <verdict> (<ISO time>)`: the independent reviewer's VERIFIED, DRIFT-DETECTED or EVIDENCE-INSUFFICIENT.
 
-In commit mode, pass the returned message on stdin to `todo.py record <dag>`, or quote each trailing line as an argument.
-Only trailing RESULT, VERDICT, GATE or STAGE lines count, and roles cannot mix in one call.
-A COMPLETE must match the clean owned worker's one commit past Base and its report; a changed `Ticket-Hash` refuses it.
-For a legacy ticket without `Ticket-Hash`, the helper reports that the comparison was skipped.
-A verdict requires a COMPLETE recorded before that call.
-A repeated line is a no-op; VERIFIED may replace a failed verdict, but cannot be changed away from.
+While landing (`todo.py land <dag> <id>`, then again with `--log <log>`):
 
-A commit-mode dispatch uses `todo.py dispatch <dag> <id>...`, not manual field writes or hand-written briefs.
-It checks the feature identity, dependency and ownership boundaries before any mutation.
-A re-dispatch archives the prior report, rewrites `Dispatched-At`, increments `Dispatches` and removes `Builder-Result`, `Report` and `Review`, so detection reads the ticket as in flight again.
-An in-flight dispatch only reprints its brief unless the orchestrator passes `--gone` after the harness reports the builder gone.
-Confirmed-gone in-flight resume preserves tracked and untracked WIP on the same owned branch; create, rebase adoption, COMPLETE recording and cleanup still require clean source.
-A changed work-definition hash fills `Re-scope: yes`; a failed review permits resuming without changing the scope.
-The derived worker path and branch remain owned by this DAG and ticket.
-A missing worker is recreated only from its surviving owned branch with required archived evidence; foreign registrations or missing evidence halt.
-Tickets created before the helper may lack `Dispatches` and `Ticket-Hash`; absence is not a malformed ticket.
-A ticket that landing ejects is re-dispatched after its branch is rebased onto the feature tip, so its re-dispatch also sets `Base` to that tip.
-The helper refuses redispatch while that base is stale.
-
-In commit mode, `todo.py land <dag> <id>` prepares or recovers an owned detached scratch candidate.
-An unfinished candidate or cleanup must finish before another ticket may start landing.
-The agent runs the wave-covering tests externally through `longrun.sh`, with logs in the primary plan's `reports/`.
-`todo.py land <dag> <id> --log <log>` validates a finished exit sidecar, the current clean candidate tree, the exact reviewed patch and the feature parent.
-It archives evidence as `reports/<id>-<Dispatches>-<candidate-sha>.log` with its `.exit`, refusing different bytes at an existing destination.
-A passing archive remains available for recovery without adding ticket fields.
-Legacy tickets without `Dispatches` use the existing report archive's attempt `0`; the first helper dispatch advances to `1`.
-A failed candidate never changes the feature:
-
-- `Landing-Log: <absolute path>`: the archived failed landing log, retained across redispatch and later success.
-  It names the failed attempt; only a failure from the current `Dispatches` permits redispatch of that result.
-
-Right after passing evidence permits an ff-only feature promotion:
-
-- `Landed: <sha> on <feature branch>`
-
-`Landed` is written once; a rebase writes no ticket field.
-After interruption, `land` adopts a promoted candidate only with its exact reviewed patch and archived passing tree-bound evidence, without another pick or test.
-
-The helper copies and checks the report as `reports/<id>-<Dispatches>-report.md`, repoints `Report`, then removes only clean owned landed worktrees and the worker branch.
-Tidy's durable-entry and process guards, plus nested-worktree checks, block unsafe cleanup.
-A missing worker can finish from its surviving owned branch and archive; missing required evidence halts.
-The failed path archives its report and removes only safe scratch, preserving the worker for after-wave external rebase and `dispatch --gone`.
-Completion is written last:
-
-- `Report: <absolute path>`: repointed at the plan folder's copy of the report, because landing removes the ticket worktree.
+- `Landing-Log: <absolute path>`: the archived log of a failed candidate; the feature does not move.
+- `Landed: <sha> on <feature branch>`: written once, right after the feature fast-forwards to a tested candidate; a rebase writes no ticket field.
+- `Report: <absolute path>`: repointed at the plan folder's copy, because landing removes the worker.
 - `Stage: COMPLETE`
 - `Completed-At: <date>`
 
-When the user said not to commit, nothing lands: after the review passes, the orchestrator sets `Stage: COMPLETE` and `Completed-At`, copies the report into the plan folder and repoints `Report`, and writes no `Landed`.
+Completion is written last, so an interrupted landing is finished by rerunning the same command.
 
-A ticket that fails or is blocked uses `todo.py record <dag> 'STAGE <id>: FAILED <reason>'` or `STAGE <id>: BLOCKED <blocked-by> UNBLOCK-CHECK <command>`.
-The latter writes `Stage: BLOCKED`, `Blocked-By` and `Unblock-Check`; FAILED writes `Stage: FAILED`, with the reason retained in the agent's message or report.
+When the orchestrator decides a ticket failed or is blocked (`todo.py record <dag> 'STAGE <id>: FAILED <reason>'` or `'STAGE <id>: BLOCKED <blocked-by> UNBLOCK-CHECK <command>'`):
 
 - `Blocked-By: <reason>`: the condition preventing progress.
 - `Unblock-Check: <command>`: the check that establishes when the block is resolved.
-
-No-commit mode keeps the manual writes.
 
 ## Body
 
@@ -206,7 +168,6 @@ The gate's dependencies must already be COMPLETE.
 PASS writes `Review: PASS`, `Stage: COMPLETE` and `Completed-At`.
 FAIL writes `Review: FAIL`, leaves the gate `NEW` and halts the drive.
 A later PASS replaces FAIL; changing away from PASS refuses.
-No-commit mode retains manual gate bookkeeping.
 
 ## Feature gates
 

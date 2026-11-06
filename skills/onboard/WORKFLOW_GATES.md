@@ -14,7 +14,7 @@ Read linked companions as documents, not as skills.
 | Bug fix / tests / integration | `tdd` | Reproduction or behavioral test fails first, then passes; required consumers updated |
 | Build or change frontend UI | `ui`, preserving a caller's TDD sequence | Requested surface works without unrelated redesign |
 | New interface or boundary mock | `tdd`; read [interface design](../tdd/INTERFACE_DESIGN.md) or [mock contract](../tdd/MOCK_CONTRACT.md) when relevant | Contracts and behavior checked at the boundary |
-| Review a built ticket before it lands | Read [evidence reviewer](../shared/EVIDENCE_REVIEWER.md) | The ticket's one commit from its `Base`, in a clean worktree; with no commits, before/after snapshots that include uncommitted work |
+| Review a built ticket before it lands | Read [evidence reviewer](../shared/EVIDENCE_REVIEWER.md) | The ticket's one commit from its `Base`, in a clean worktree |
 | Review a branch or PR | `pr-review --local` or `pr-review` | Scope and findings backed by the actual diff |
 | "I'm done / complete / fixed X" | `verify` | Evidence and final source scope checked, unresolved gaps reported |
 | "Open / create PR" | `pr-create` | Aggregate scope/size preflight, then one substantive review |
