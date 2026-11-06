@@ -21,23 +21,15 @@ def deny_rules(ctx: Context) -> list[dict[str, str]]:
     return [{"action": "read", "resource": ctx.expand(r), "effect": "deny"} for r in SPEC["deny_read"]]
 
 
-def merge_permissions(data: dict[str, Any], wanted: list[dict[str, str]], legacy_home: Path) -> str | None:
+def merge_permissions(data: dict[str, Any], wanted: list[dict[str, str]]) -> str | None:
     rules = data.get("permissions") or []
     if not isinstance(rules, list):
         raise Conflict("permissions is not a list; left unchanged")
     if not all(isinstance(r, dict) for r in rules):
         raise Conflict("permissions has an entry that is not a rule object; left unchanged")
-    legacy = {"~/.skills/*", str(legacy_home / ".skills" / "*")}
-    kept = [r for r in rules if not (r.get("action") in {"external_directory", "read"}
-                                     and r.get("resource") in legacy and r.get("effect") == "allow")]
     # Appended last, so a later broad rule the user wrote cannot be shadowed by reordering ours.
-    kept += [r for r in wanted if r not in kept]
-    v1 = (data.get("permission") or {}).get("external_directory")
-    stale_v1 = isinstance(v1, dict) and any(p in v1 for p in ("~/.skills/**", str(legacy_home / ".skills" / "**")))
-    if isinstance(v1, dict):
-        for p in ("~/.skills/**", str(legacy_home / ".skills" / "**")):
-            v1.pop(p, None)
-    if kept == rules and not stale_v1:
+    kept = list(rules) + [r for r in wanted if r not in rules]
+    if kept == rules:
         return None
     data["permissions"] = kept
     return "MISSING" if len(kept) > len(rules) else "DRIFT"
@@ -49,7 +41,7 @@ def run(ctx: Context, parts: set[str]) -> list[Result]:
     if "permissions" in parts:
         wanted = skills_rules() + deny_rules(ctx)
         results += merge_json(ctx, root / "opencode.json",
-                              [("opencode.permissions", lambda d: merge_permissions(d, wanted, ctx.home))])
+                              [("opencode.permissions", lambda d: merge_permissions(d, wanted))])
     if "gate" in parts:
         results.append(link(ctx, "opencode.gate", ADAPTERS / "opencode" / "merge-gate.ts",
                             root / "plugins" / "merge-gate.ts", root))

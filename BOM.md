@@ -209,7 +209,9 @@ Apps read these at launch; press-and-hold needs a logout.
 - Which agent raises which flag, per terminal: the matrix in `PARITY.md`.
 - `harness/` is the one writer of the keys this repo owns in agent configs, listed as data in `harness/managed.json`: Claude notify hooks, merge gate and `Read(~/.config/secrets/**)` deny; Codex merge gate and WSL lifecycle hooks; the Devin CLI merge gate; OpenCode skill and secret-store rules and the gate plugin; the OMP gate extension and config defaults; and in every agent, a `safety` part pointing it at cc-safety-net.
   Extra profiles a pack launches (a gateway `CLAUDE_CONFIG_DIR`, a second `PI_CODING_AGENT_DIR`) are listed in the pack's `harness/profiles.json`, linked into `~/.config/bootstrap/harness.d/`; they get the Claude keys and the OMP gate once their directory exists (created up front when the agent is installed), never the OMP defaults.
-  A hook script this repo deletes goes into `retired_hooks` there, so every run removes its stale registrations.
+  A hook script this repo deletes has no removal pass to fall back on: the agent config that still names it is one hook that cannot run, and that cleanup went when every machine's apply check came back clean.
+
+
 - cc-safety-net (https://github.com/kenryu42/cc-safety-net) blocks destructive git and filesystem commands and secret reads in every agent, beside the merge gate.
   It is one npm install under `~/.local` (`guard_install` in `lib/common.sh`, run by `bootstrap.sh` and the WSL setup); it updates only when you run `npm update -g --prefix ~/.local cc-safety-net`.
   The `safety` parts write a hook running `~/.local/bin/cc-safety-net hook --<agent>` for Claude, Codex and Devin, and link its package entry into the OpenCode plugins and OMP extensions folders; its own installer and `doctor` are not used.

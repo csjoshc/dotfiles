@@ -133,7 +133,6 @@ In an app that captures the mouse, such as Claude Code fullscreen, the app owns 
 The OpenCode CLI install and V2 config shape are in `BOM.md#apps` and `BOM.md#agents-and-skills`; the per-user binary means the CLI does not depend on Homebrew's Xcode or Command Line Tools selection.
 After linking, bootstrap checks that `opencode` is installed and reminds you to run `opencode service restart` from a fresh shell.
 Skill sync manages the `~/dotfiles/skills/*` permission rules and the secret-store read deny; `harness/opencode.py` owns that rule set.
-It preserves unrelated rules and removes recognized allow rules for the retired `~/.skills` path.
 Run `python3 ~/dotfiles/skills/sync/sync.py --audit` to check permissions and links without writing; run it without `--audit` to repair them.
 MCP consumers load credentials per `BOM.md#secrets`.
 
