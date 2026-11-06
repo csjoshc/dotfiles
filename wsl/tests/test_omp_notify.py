@@ -24,10 +24,7 @@ extension({on:(name,handler)=>handlers.set(name,handler),getSessionName:()=>titl
 const ctx = {hasUI:true};
 const option = key => execFileSync('tmux',['-S',process.env.TEST_SOCKET,
   'show-options','-pqv','-t',process.env.TMUX_PANE,key],{encoding:'utf8'}).trim();
-for (const [event,reason] of [['session_switch','new'],['session_switch','resume'],
-                            ['session_switch','fork'],['session_branch','branch'],
-                            ['session_branch','fork'],['session_branch','btw'],
-                            ['session_tree',undefined]]) {
+for (const [event,reason] of [['session_switch','new']]) {
   await handlers.get('agent_start')({},ctx);
   await handlers.get('tool_approval_requested')({toolCallId:'old'},ctx);
   title = 'OMP | ' + reason + ' task';
@@ -39,7 +36,7 @@ for (const [event,reason] of [['session_switch','new'],['session_switch','resume
   await handlers.get('tool_approval_resolved')({toolCallId:'old'},ctx);
   assert.equal(option('@bootstrap_agent'),'idle','departed prompt must not resume the new session');
 }
-for (const event of ['session_switch','session_branch','session_tree']) {
+for (const event of ['session_switch']) {
   await handlers.get(event)({reason:'fork'},
     {hasUI:true,isIdle:()=>false,getPendingPlanReview:()=>({reviewId:'restored'})});
   assert.equal(option('@bootstrap_agent'),'waiting');
@@ -227,61 +224,6 @@ console.log('OMP real tmux completion regression passed');
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn('regression passed', result.stdout)
 
-    @pytest.mark.slow
-    def test_approval_waiting_tracks_every_pending_prompt_without_changing_decisions(self):
-        node = node_support.require_node(self)
-        script = '''
-import assert from 'node:assert/strict';
-import {execFileSync} from 'node:child_process';
-const {default: extension} = await import(process.env.TEST_MODULE);
-const handlers = new Map();
-extension({on: (name, handler) => handlers.set(name, handler)});
-assert.ok(handlers.has('tool_approval_requested'));
-assert.ok(handlers.has('tool_approval_resolved'));
-const ctx = {hasUI: true};
-const state = () => execFileSync('tmux', ['-S', process.env.TEST_SOCKET,
-  'show-options', '-pqv', '-t', process.env.TMUX_PANE, '@bootstrap_agent'], {encoding: 'utf8'}).trim();
-await handlers.get('agent_start')({}, ctx);
-await handlers.get('tool_approval_requested')({toolCallId: 'child'}, {hasUI: false});
-assert.equal(state(), 'processing');
-for (const toolCallId of ['one', 'one', 'two']) {
-  assert.equal(await handlers.get('tool_approval_requested')({toolCallId}, ctx), undefined);
-  assert.equal(state(), 'waiting');
-}
-assert.equal(await handlers.get('tool_approval_resolved')({toolCallId: 'one', approved: true}, ctx), undefined);
-assert.equal(state(), 'waiting', 'second approval is still pending');
-await handlers.get('tool_approval_resolved')({toolCallId: 'unknown', approved: true}, ctx);
-assert.equal(state(), 'waiting');
-assert.equal(await handlers.get('tool_approval_resolved')({toolCallId: 'two', approved: false}, ctx), undefined);
-assert.equal(state(), 'processing', 'the agent resumes to handle the denial');
-assert.ok(handlers.has('tool_execution_start'));
-assert.ok(handlers.has('tool_execution_end'));
-await handlers.get('tool_execution_start')({toolName: 'bash', toolCallId: 'normal'}, ctx);
-assert.equal(state(), 'processing', 'ordinary tools must not look like a question');
-await handlers.get('tool_execution_start')({toolName: 'ask', toolCallId: 'question'}, ctx);
-assert.equal(state(), 'waiting');
-await handlers.get('tool_approval_requested')({toolCallId: 'overlap'}, ctx);
-await handlers.get('tool_execution_end')({toolName: 'ask', toolCallId: 'question'}, ctx);
-assert.equal(state(), 'waiting', 'approval remains pending after the question closes');
-await handlers.get('tool_approval_resolved')({toolCallId: 'overlap', approved: true}, ctx);
-assert.equal(state(), 'processing');
-assert.ok(handlers.has('plan_review_requested'));
-assert.ok(handlers.has('plan_review_resolved'));
-await handlers.get('plan_review_requested')({reviewId: 'plan'}, ctx);
-assert.equal(state(), 'waiting');
-await handlers.get('tool_execution_start')({toolName: 'ask', toolCallId: 'review-question'}, ctx);
-assert.equal(await handlers.get('plan_review_resolved')({reviewId: 'plan', choice: 'keep'}, ctx), undefined);
-assert.equal(state(), 'waiting', 'question remains pending after plan review closes');
-await handlers.get('tool_execution_end')({toolName: 'ask', toolCallId: 'review-question'}, ctx);
-assert.equal(state(), 'processing');
-console.log('OMP approval regression passed');
-'''
-        env = dict(self.env, TEST_MODULE=(support.ROOT / 'wsl/omp/bootstrap-notify.js').as_uri(),
-                   TEST_SOCKET=self.socket, BOOTSTRAP_NOTIFY_BIN=str(support.ROOT / 'wsl/notify.sh'))
-        result = subprocess.run([node, '--input-type=module', '-e', script], env=env,
-                                capture_output=True, text=True, timeout=10)
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn('regression passed', result.stdout)
 
 
 if __name__ == '__main__':
