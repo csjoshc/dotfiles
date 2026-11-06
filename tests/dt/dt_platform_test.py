@@ -74,8 +74,10 @@ class ProcessBoundary(unittest.TestCase):
             listener.settimeout(10)
             descendant = ("import socket,sys; "
                           "s=socket.create_connection(('127.0.0.1',int(sys.argv[1]))); s.settimeout(30); s.recv(1)")
+            # The parent exits well before the descendant's own 30 s recv timeout, so a kill that
+            # does nothing leaves the connection open and the assertion below fails.
             parent = ("import subprocess,sys,time;subprocess.Popen([sys.executable,'-c',sys.argv[1],sys.argv[2]]);"
-                      "time.sleep(30)")
+                      "time.sleep(5)")
             real_wait = subprocess.Popen.wait
             connection = None
 

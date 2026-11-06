@@ -20,7 +20,6 @@ class BranchContextTests(unittest.TestCase):
     setUp = shell_support.TerminalCwdTests.setUp
 
     def test_native_prompt_refreshes_branch_and_detached_head_for_repos_and_worktrees(self):
-        # red-first: exempt corrects the bound for the existing direct-HEAD label reader
         original = self.home / 'original repo'
         subprocess.run(['git', 'init', '-qb', 'main', str(original)], check=True)
         subprocess.run(['git', '-C', str(original), '-c', 'user.name=Test', '-c',
@@ -66,8 +65,8 @@ run_hooks; run_hooks
                     for suffix in (branch.encode(), changed.encode(), revision):
                         self.assertIn(b'\x1b]0;' + repo.name.encode() + b'@' + suffix + b'\x1b\\', output)
                     self.assertEqual(output.count(b'\x1b]0;'), 3, 'unchanged prompts must not republish')
-                    self.assertEqual(len(log.read_text().splitlines()), 0,
-                        'repo and worktree HEAD labels must refresh without invoking Git')
+                    self.assertEqual(log.read_text(), '',
+                        'a readable .git needs no Git spawn, so no redraw may pay for one')
                 finally:
                     os.close(master)
                     os.close(slave)
