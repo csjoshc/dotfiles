@@ -2,6 +2,7 @@
 duration, and --strict turns a missing-prerequisite skip into a failure so CI cannot pass by not running.
 """
 
+import json
 import os
 import re
 import shutil
@@ -73,6 +74,49 @@ def test_an_unknown_flag_exits_2():
     assert run("--changed", "--wsl").returncode == 2  # the plan would replace the suite list
 
 
+@pytest.mark.skipif(sys.platform != "linux", reason="the WSL runner requires Linux and its Bash")
+def test_wsl_runner_uses_parallel_pytest_for_only_the_unittest_files(tmp_path):
+    repo = tmp_path / "repo"
+    tests = repo / "wsl/tests"
+    tests.mkdir(parents=True)
+    shutil.copy2(RUN.parents[1] / "wsl/tests/run.sh", tests / "run.sh")
+    for name in ("test_first.py", "test_second.py", "agent_live.py", "other_test.py"):
+        (tests / name).touch()
+    tools = tmp_path / "bin"
+    tools.mkdir()
+    log = tmp_path / "calls"
+    recorder = (
+        f"#!{sys.executable}\n"
+        "import json, os, sys\n"
+        f"with open({str(log)!r}, 'a') as out:\n"
+        " out.write(json.dumps([os.path.basename(sys.argv[0]), sys.argv[1:], "
+        "os.getcwd(), os.environ.get('WSL_TEST_STRICT')]) + '\\n')\n"
+    )
+    for name in ("uv", "python3"):
+        tool = tools / name
+        tool.write_text(recorder)
+        tool.chmod(0o755)
+    for name in ("git", "jq", "zsh", "tmux", "node"):
+        (tools / name).symlink_to(shutil.which("true"))
+    result = subprocess.run(
+        ["bash", str(tests / "run.sh"), "--strict"], cwd=tmp_path,
+        env={**os.environ, "PATH": f"{tools}{os.pathsep}{os.environ['PATH']}"},
+        capture_output=True, text=True, timeout=10,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    calls = [json.loads(line) for line in log.read_text().splitlines()]
+    assert len(calls) == 1, calls
+    command, args, cwd, strict = calls[0]
+    assert command == "uv", calls
+    assert args[:11] == ["run", "-q", "--", "python", "-B", "-m", "pytest", "-q",
+                         "-p", "no:cacheprovider", "-n"], calls
+    assert args[11:14] == ["auto", "--maxprocesses", "8"], calls
+    assert {Path(cwd, arg).resolve() for arg in args[14:]} == {
+        tests / "test_first.py", tests / "test_second.py",
+    }
+    assert (cwd, strict) == (str(repo), "1")
+
+
 @pytest.fixture
 def scoped(tmp_path):
     """A repo holding run.sh, scope.py and the suite files with a three-group map and a fake uv that logs its arguments.
@@ -83,10 +127,10 @@ def scoped(tmp_path):
         shutil.copy2(RUN.parent / name, repo / "tests" / name)
     shutil.copytree(RUN.parent / "suites", repo / "tests/suites")
     (repo / "tests/suites.toml").write_text(
-        'untested = ["docs/*"]\n\n'
+        'untested = ["docs/*"]\ne2e_only = ["nvim/init.lua"]\n\n'
         '[repo]\ntests = ["tests/repo"]\nalways = true\n\n'
         '[bootstrap]\ntests = ["tests/bootstrap"]\ncovers = ["lib/*"]\n\n'
-        '[bootstrap.files]\n"tests/bootstrap/a_test.py" = ["tools/a.py"]\n\n'
+        '[bootstrap.files]\n"tests/bootstrap/a_test.py" = ["bootstrap.sh", "tools/a.py"]\n\n'
         '[skills]\nsuite = "skills"\ncovers = ["lib/*"]\n\n'
         '[skills.files]\n"skills/a/test_a.py" = ["skills/a/*"]\n"skills/b/test_b.py" = ["skills/b/*"]\n')
     (repo / "tools").mkdir()
@@ -148,6 +192,29 @@ def test_changed_leaves_out_e2e_and_a_plain_run_keeps_it(scoped):
     for suite in ("bootstrap", "skills"):
         result, uv_calls = run_sh(f"--{suite}")
         assert "e2e" not in uv_calls[suite] and "left out" not in result.stdout, result.stdout
+
+
+def test_changed_e2e_keeps_the_e2e_tests_of_the_files_it_selects(scoped):
+    repo, run_sh = scoped
+    (repo / "skills/a/SKILL.md").write_text("x\n")
+    (repo / "nvim").mkdir()
+    (repo / "nvim/init.lua").write_text("x\n")  # e2e only: only scope's --e2e runs a_test.py, which reads bootstrap.sh
+    result, uv_calls = run_sh("--e2e", "--changed=HEAD")
+    assert sorted(uv_calls) == ["bootstrap", "skills"], result.stdout
+    assert uv_calls["bootstrap"].split()[-2:] == ["tests/bootstrap/a_test.py", "tests/repo"], result.stdout
+    assert uv_calls["skills"].split()[-1] == "skills/a/test_a.py", result.stdout
+    assert all(" -m not " not in call for call in uv_calls.values()), uv_calls  # no marker filter: e2e and slow run
+    assert has_line(r"^changed: included e2e: tests marked e2e in the selected files \(bootstrap, skills\)$",
+                    result.stdout), result.stdout
+    assert "left out" not in result.stdout, result.stdout
+
+
+def test_e2e_without_changed_or_with_fast_is_a_usage_error_in_any_order(scoped):
+    _, run_sh = scoped
+    for args in (["--e2e"], ["--fast", "--changed=HEAD", "--e2e"], ["--e2e", "--changed=HEAD", "--fast"]):
+        result, uv_calls = run_sh(*args)
+        assert (result.returncode, uv_calls) == (2, {}), args
+        assert has_line(r"^usage: tests/run\.sh .*--e2e", result.stdout), result.stdout
 
 
 def test_changed_runs_only_the_skills_files_scope_names(scoped):
@@ -236,6 +303,20 @@ def test_a_budget_enforcing_run_runs_suites_one_at_a_time(scoped):
     runner.write_text(text)
     result, _ = run_sh(TEST_BUDGETS="enforce")
     assert has_line(r"^fail a1 [0-9]+s$", result.stdout), "a1 ran alone, so b1's marker never appeared"
+
+
+def test_a_suite_with_no_run_function_fails_instead_of_passing(scoped):
+    # A suite named with no tests/suites/<name>.sh runs nothing, so "pass" would be a green run of no tests.
+    repo, run_sh = scoped
+    runner = repo / "tests/run.sh"
+    text, n = re.subn(r"^suites=\(.*\)$", "suites=(bootstrap gone)", runner.read_text(), count=1, flags=re.M)
+    assert n == 1, "run.sh no longer lists its suites in one suites=(...) line"
+    runner.write_text(text)
+    result, uv_calls = run_sh()
+    assert list(uv_calls) == ["bootstrap"], result.stdout
+    assert has_line(r"^fail gone [0-9]+s$", result.stdout), result.stdout
+    assert "tests/suites/gone.sh defines no run_gone" in result.stdout, result.stdout
+    assert result.returncode == 1, result.stdout
 
 
 def test_nothing_collected_passes_under_fast_and_fails_otherwise(scoped):

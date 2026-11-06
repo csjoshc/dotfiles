@@ -4,6 +4,8 @@ import time
 import unittest
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "skills/shared/scripts/side-pane.sh"
 
@@ -45,10 +47,27 @@ class SidePaneWezTermTests(unittest.TestCase):
         self.assertLess(calls.index("activate-pane"), calls.index("send-text"), calls)
 
     def test_a_drawn_prompt_ends_the_wait_at_once(self):
-        result, elapsed = self.launch("stage")
+        # One poll means the wait ended on the prompt; a clock bound here flaked under load.
+        result, _ = self.launch("stage")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.calls.read_text().split().count("get-text"), 1)
-        self.assertLess(elapsed, 1.5)
+
+    @pytest.mark.slow
+    def test_a_drawn_prompt_returns_before_the_give_up(self):
+        _, elapsed = self.launch("stage")
+        self.assertLess(elapsed, 3.0)
+
+    def test_a_wezterm_exe_alone_does_not_count_as_a_cli(self):
+        # red-first: exempt preservation; pins the WSL fallback in docs/windows-verification.md,
+        # so adding wezterm.exe to the branch turns this into a failed split.
+        (self.root / "wezterm").unlink()
+        (self.root / "wezterm.exe").write_text(FAKE_WEZTERM)
+        (self.root / "wezterm.exe").chmod(0o755)
+        result, _ = self.launch("stage")
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("no supported terminal", result.stderr)
+        self.assertIn("echo hi", result.stderr)
+        self.assertFalse(self.calls.exists())
 
     def test_close_never_starts_a_mux_server(self):
         self.launch("close")

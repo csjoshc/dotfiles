@@ -15,6 +15,15 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 class TerminalTargetTests(unittest.TestCase):
+    def read(self, master):
+        result = b''
+        while select.select([master], [], [], .05)[0]:
+            try:
+                result += os.read(master, 65536)
+            except OSError:
+                break
+        return result
+
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory(prefix='bootstrap tty owner ')
         self.addCleanup(self.tmp.cleanup)

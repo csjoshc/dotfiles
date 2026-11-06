@@ -65,8 +65,8 @@ run_hooks; run_hooks
                     for suffix in (branch.encode(), changed.encode(), revision):
                         self.assertIn(b'\x1b]0;' + repo.name.encode() + b'@' + suffix + b'\x1b\\', output)
                     self.assertEqual(output.count(b'\x1b]0;'), 3, 'unchanged prompts must not republish')
-                    self.assertEqual(len(log.read_text().splitlines()), 7,
-                        'only three metadata refreshes may invoke Git; unchanged redraws must not')
+                    self.assertEqual(log.read_text(), '',
+                        'a readable .git needs no Git spawn, so no redraw may pay for one')
                 finally:
                     os.close(master)
                     os.close(slave)

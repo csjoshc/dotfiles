@@ -37,7 +37,14 @@ case $1 in
   brew-shadow) brew_shadow_status ;;
   wezterm-build) wezterm_build_status ;;
   omp) omp_status ;;
-  guard) guard_status ;;
+  guard)
+    # Native Windows checks enter WSL without loading the login shell's Node provider.
+    if [[ $(uname -s) == Linux ]]; then
+      . "$REPO/wsl/lib/packages.sh"
+      wsl_runtime_path
+    fi
+    guard_status
+    ;;
   defaults) macos_defaults_status ;;
   packs) packs_status ;;
   secrets) secrets_hint ;;

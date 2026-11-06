@@ -2,26 +2,18 @@
 import fcntl
 import os
 import pty
-import select
 import subprocess
 import termios
 import unittest
 
+import pytest
 import test_terminal_target as support
 
 
 class NativeTargetTests(unittest.TestCase):
     setUp = support.TerminalTargetTests.setUp
     shell = support.TerminalTargetTests.shell
-
-    def read(self, master):
-        result = b''
-        while select.select([master], [], [], .05)[0]:
-            try:
-                result += os.read(master, 65536)
-            except OSError:
-                break
-        return result
+    read = support.TerminalTargetTests.read
 
     def notify(self, token, session='native-test', caller_tty=False):
         env = dict(os.environ, WT_SESSION=session, TMUX='', BOOTSTRAP_TERMINAL_TARGET=token,
@@ -55,6 +47,7 @@ class NativeTargetTests(unittest.TestCase):
                 self.assertIn(b'\x1b]9;4;4;100\x07', output)
                 self.assertEqual(self.read(self.masters[neighbor.pid]), b'')
 
+    @pytest.mark.slow
     def test_invalid_targets_never_fall_back_to_the_callers_controlling_terminal(self):
         owner, _, token = self.shell()
         neighbor, tty, _ = self.shell()

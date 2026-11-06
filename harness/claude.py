@@ -1,4 +1,4 @@
-"""Claude Code: the keys this repo owns in settings.json (notify hooks, merge gate, safety guard, deny rules, retired hooks,
+"""Claude Code: the keys this repo owns in settings.json (notify hooks, merge gate, safety guard, deny rules,
 async on iTerm2's per-call status hooks)."""
 from __future__ import annotations
 
@@ -11,7 +11,6 @@ from harnesslib import (
     Context,
     Result,
     command,
-    drop_retired,
     find_guard,
     hook_groups,
     merge_json,
@@ -98,7 +97,7 @@ def run(ctx: Context, parts: set[str]) -> list[Result]:
     guard, results = find_guard(ctx, "claude.safety") if "safety" in parts else (None, [])
     status = ctx.expand(SPEC["background"]["command"])
     owned = [("claude.notify", lambda d: merge_notify(d, ctx.expand(notify["command"]), notify["events"])),
-             ("claude.gate", merge_gate), ("claude.deny", merge_deny), ("claude.retired", drop_retired),
+             ("claude.gate", merge_gate), ("claude.deny", merge_deny),
              ("claude.background", lambda d: merge_background(d, status))]
     if guard:
         owned.append(("claude.safety", lambda d: merge_safety(d, guard, SPEC["safety"])))
@@ -111,5 +110,5 @@ def run(ctx: Context, parts: set[str]) -> list[Result]:
     return results + problems + [r for root in roots for r in merge_json(ctx, root / "settings.json", chosen)]
 
 
-PARTS = ("notify", "gate", "safety", "deny", "retired", "background")
+PARTS = ("notify", "gate", "safety", "deny", "background")
 PACK_PARTS = PARTS  # every part is written to pack profiles too

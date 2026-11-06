@@ -6,6 +6,7 @@ The modules are synthetic. The agent CLIs and tmux are absent from PATH on purpo
 import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -104,3 +105,13 @@ def test_an_empty_suite_cannot_report_success(tmp_path: Path, bin_dir: Path):
     empty.mkdir()
     result = run_live(bin_dir, empty)
     assert result.returncode != 0, result.stdout
+
+
+@pytest.mark.skipif(os.name != "posix", reason="the native PTY live test requires POSIX")
+def test_native_live_module_imports_without_pytest():
+    result = subprocess.run(
+        [sys.executable, "-S", "-c", "import opencode_native_live"],
+        cwd=(REPO / "wsl/tests/opencode_native_live.py").parent,
+        capture_output=True, text=True, timeout=10,
+    )
+    assert result.returncode == 0, result.stderr

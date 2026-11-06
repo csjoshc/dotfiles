@@ -1,8 +1,8 @@
 """Directory links shared by the installer and harness sync, using only the stdlib."""
 import os
-from pathlib import Path
 import subprocess
 import uuid
+from pathlib import Path
 
 
 def is_link(path):

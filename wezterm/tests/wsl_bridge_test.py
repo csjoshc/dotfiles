@@ -20,7 +20,8 @@ class WslBridgeTests(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory(prefix="wezterm-wsl-")
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name)
-        self.env = dict(os.environ, WEZTERM_AGENT_STATUS_DIR=str(self.root / "status"), WEZTERM_PANE="9321")
+        self.env = dict(os.environ, WEZTERM_AGENT_STATUS_DIR=str(self.root / "status"), WEZTERM_PANE="9321",
+                        XDG_STATE_HOME=str(self.root / 'state'))
 
     def invoke(self, *args, check=True):
         return subprocess.run(
@@ -55,6 +56,19 @@ return {
         with patch.object(acceptance.subprocess, 'run', return_value=SimpleNamespace(
                 returncode=0, stderr='', stdout=global_capture)):
             self.assertEqual(len(acceptance.ctrl_failures(Path('/wezterm'), Path('/config'), {})), 1)
+
+    def test_appearance_path_uses_wsl_state_directory(self):
+        result = self.invoke('appearance-path')
+        self.assertEqual(result.stdout.strip(), str(self.root / 'state/dotfiles/appearance'))
+
+    def test_appearance_path_honors_shell_configured_state_directory(self):
+        home = self.root / 'home'
+        home.mkdir()
+        (home / '.zshrc').write_text('export XDG_STATE_HOME="$HOME/custom-state"\n')
+        self.env['HOME'] = str(home)
+        self.env.pop('XDG_STATE_HOME', None)
+        result = self.invoke('appearance-path')
+        self.assertEqual(result.stdout.strip(), str(home / 'custom-state/dotfiles/appearance'))
 
     def test_real_child_keeps_arguments_and_working_directory(self):
         cwd = self.root / "project O'Brien [notes]"
@@ -106,7 +120,9 @@ return {
 
         master, slave = pty.openpty()
         owner = None
+        server = f'bridge-appearance-{os.getpid()}'
         try:
+            subprocess.run(['tmux', '-L', server, 'new-session', '-d'], check=True)
             owner = subprocess.Popen(
                 [sys.executable, '-c', 'import time; print("ready",flush=True); time.sleep(30)'],
                 stdin=slave, stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True,
@@ -116,9 +132,16 @@ return {
             start = Path(f'/proc/{owner.pid}/stat').read_text().rpartition(')')[2].split()[19]
             self.write_record(os.ttyname(slave), owner.pid, start)
             self.env['BOOTSTRAP_AGENT_NAME'] = 'UAT'
-            for state, color in [('processing', b'\x1b]111\x1b\\'),
-                                 ('error', b'\x1b]11;#4a2430\x1b\\'),
-                                 ('done', b'\x1b]11;#24392a\x1b\\')]:
+            appearance = self.root / 'state/dotfiles/appearance'
+            appearance.parent.mkdir(parents=True)
+            appearance.write_text('light\n')
+            for mode, state, color in [('light', 'processing', b'\x1b]111\x1b\\'),
+                                       ('light', 'waiting', b'\x1b]11;#f8e0c8\x1b\\'),
+                                       ('light', 'error', b'\x1b]11;#f6d3dc\x1b\\'),
+                                       ('light', 'done', b'\x1b]11;#d6eed3\x1b\\'),
+                                       ('dark', 'error', b'\x1b]11;#4a2430\x1b\\'),
+                                       ('dark', 'done', b'\x1b]11;#24392a\x1b\\')]:
+                appearance.write_text(mode + '\n')
                 result = self.invoke('notify', state, '9321')
                 self.assertEqual(result.stdout, '', 'controls belong on the owned PTY, not hook stdout')
                 output = b''
@@ -128,7 +151,17 @@ return {
                         output += os.read(master, 4096)
                 self.assertTrue(output.startswith(f'\x1b]1;[{state}] UAT '.encode()), output)
                 self.assertIn(color, output)
+            self.invoke('notify', 'waiting', '9321')
+            while select.select([master], [], [], .1)[0]:
+                os.read(master, 4096)
+            appearance.write_text('light\n')
+            self.invoke('appearance-apply', server)
+            bar = subprocess.check_output(['tmux', '-L', server, 'show-options', '-gv', '@th_bar'], text=True)
+            self.assertEqual(bar.strip(), '#e6e9ef')
+            self.assertTrue(select.select([master], [], [], 3)[0])
+            self.assertIn(b'\x1b]11;#f8e0c8\x1b\\', os.read(master, 4096))
         finally:
+            subprocess.run(['tmux', '-L', server, 'kill-server'], capture_output=True, check=False)
             if owner is not None:
                 owner.terminate()
                 owner.communicate(timeout=5)

@@ -26,6 +26,10 @@ local FAN_MAX_PANES = 8
 
 local pane_cwd = util.pane_cwd
 
+-- A missing executable blocks the GUI instead of failing, so never assume the Unix name
+-- (docs/api-gotchas.md#calls-that-fail-quietly).
+local native_python = platform.is_windows and "python" or "python3"
+
 -- Split `pane` into `n` equal parts along `direction`; returns the panes in order.
 local function split_even(pane, n, direction, spawn)
 	local parts = { pane }
@@ -231,7 +235,7 @@ local fan_out = wezterm.action_callback(function(window, pane)
 	local wsl = require("wsl")
 	local function native_argv(destination)
 		if type(command) ~= "table" then return nil, "Cannot verify foreground arguments, opened a shell" end
-		local ok, out, err = wezterm.run_child_process({ "python3", wezterm.config_dir .. "/lib/../../wsl/program_clone_lease.py",
+		local ok, out, err = wezterm.run_child_process({ native_python, wezterm.config_dir .. "/lib/../../wsl/program_clone_lease.py",
 			"--native-argv", destination, wezterm.json_encode(command) })
 		if not ok then return nil, "Cannot safely clone program: " .. (err or "") end
 		local parsed, value = pcall(wezterm.json_parse, out)

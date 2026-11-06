@@ -12,14 +12,13 @@ import termios
 import time
 import unittest
 
-import test_native_target as delivery
 import test_terminal_target as owners
 
 
 class OpenCodeNative(unittest.TestCase):
     setUp = owners.TerminalTargetTests.setUp
     shell = owners.TerminalTargetTests.shell
-    read = delivery.NativeTargetTests.read
+    read = owners.TerminalTargetTests.read
 
     def test_real_form_events_follow_native_session_ownership_after_resume(self):
         self.check_routing()

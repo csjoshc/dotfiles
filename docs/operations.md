@@ -31,7 +31,7 @@ Per-project agent notes: one vault at `~/notes`, one folder per repo (`~/notes/<
 ## After a pull (dt)
 
 Run `dt` after `git pull` in macOS or WSL.
-In native Windows PowerShell, run `pwsh -File tools/dt.ps1` from the primary checkout.
+In native Windows PowerShell, run `python -B tools/dt.py` from the primary checkout.
 Pass `--json` for machine-readable output.
 It lists each component as `ok`, `changed`, `unknown`, `drift`, `pending-activation` or `skip`, with the reason and how the change becomes live.
 `dt up [<id>...]` applies what changed and records it in `~/.local/state/dotfiles/applied.json` only after the component's own check passes.
@@ -64,7 +64,7 @@ A moved or recloned checkout needs `dt up --adopt-repo` once.
 Run Git in the environment that installed the shared checkout's pre-commit hook.
 `dt` preserves the non-failing `secrets:` advice for missing or empty declared names; no values are printed.
 Status reads literal assignments without sourcing env files; shell expressions are reported as unverified.
-Bootstrap status flags are retired on all platforms; use `dt` or `pwsh -File tools/dt.ps1`.
+Bootstrap status flags are retired on all platforms; use `dt` or `python -B tools/dt.py`.
 
 ## Terminals
 
@@ -133,7 +133,6 @@ In an app that captures the mouse, such as Claude Code fullscreen, the app owns 
 The OpenCode CLI install and V2 config shape are in `BOM.md#apps` and `BOM.md#agents-and-skills`; the per-user binary means the CLI does not depend on Homebrew's Xcode or Command Line Tools selection.
 After linking, bootstrap checks that `opencode` is installed and reminds you to run `opencode service restart` from a fresh shell.
 Skill sync manages the `~/dotfiles/skills/*` permission rules and the secret-store read deny; `harness/opencode.py` owns that rule set.
-It preserves unrelated rules and removes recognized allow rules for the retired `~/.skills` path.
 Run `python3 ~/dotfiles/skills/sync/sync.py --audit` to check permissions and links without writing; run it without `--audit` to repair them.
 MCP consumers load credentials per `BOM.md#secrets`.
 

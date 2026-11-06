@@ -22,9 +22,28 @@ from urllib.parse import quote
 from test_inline_image import write_png
 
 ROOT = Path(__file__).resolve().parents[2]
+LEASES = ('lease1', 'lease2', 'lease3')
 
 
 class TmuxShortcutTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        # git init, an empty commit and three worktree adds cost ~0.8 s per test;
+        # building them once and copying the tree (~15 ms) keeps tests isolated.
+        cls.template = tempfile.TemporaryDirectory(prefix='bootstrap tmux keys template ')
+        root = Path(cls.template.name)
+        source = root / 'source'
+        subprocess.run(['git', 'init', '-q', str(source)], check=True)
+        subprocess.run(['git', '-C', str(source), '-c', 'user.name=Test', '-c',
+                        'user.email=test@example.invalid', 'commit', '-qm', 'initial', '--allow-empty'], check=True)
+        for name in LEASES:
+            subprocess.run(['git', '-C', str(source), 'worktree', 'add', '-qb', name,
+                            str(root / name)], check=True)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.template.cleanup()
+
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory(prefix='bootstrap tmux keys ')
         self.addCleanup(self.tmp.cleanup)
@@ -45,13 +64,15 @@ class TmuxShortcutTests(unittest.TestCase):
             (bindir / 'fzf').symlink_to(shutil.which('fzf'))
         if shutil.which('zoxide'):
             (bindir / 'zoxide').symlink_to(shutil.which('zoxide'))
+        template = Path(self.template.name)
         self.repo = self.root / 'source'
-        subprocess.run(['git', 'init', '-q', str(self.repo)], check=True)
-        subprocess.run(['git', '-C', str(self.repo), '-c', 'user.name=Test', '-c',
-                        'user.email=test@example.invalid', 'commit', '-qm', 'initial', '--allow-empty'], check=True)
-        for i in range(1, 4):
-            subprocess.run(['git', '-C', str(self.repo), 'worktree', 'add', '-qb',
-                            f'lease{i}', str(self.root / f'lease{i}')], check=True)
+        shutil.copytree(template / 'source', self.repo)
+        for name in LEASES:
+            lease = self.root / name
+            shutil.copytree(template / name, lease)
+            # The copy still names the template's paths in its worktree metadata.
+            (lease / '.git').write_text(f'gitdir: {self.repo}/.git/worktrees/{name}\n')
+            (self.repo / '.git/worktrees' / name / 'gitdir').write_text(f'{lease}/.git\n')
         treehouse = bindir / 'treehouse'
         treehouse.write_text('#!/usr/bin/python3\nimport json,os,sys\nfrom pathlib import Path\n'
                              'a=sys.argv[1:]\n'
@@ -638,18 +659,30 @@ class TmuxShortcutTests(unittest.TestCase):
         self.tmux('set-option', '-p', '-t', self.pane, '@bootstrap_agent', 'processing')
         self.until(lambda: b'1 processing' in self.output)
 
-    def test_broadcast_feedback_persists_for_four_seconds_then_restores_status(self):
+    def test_broadcast_feedback_requests_a_four_second_display(self):
+        binding = self.tmux('list-keys', '-T', 'prefix', 'B').stdout
+        self.assertIn('display-message -d 4000', binding)
+        self.assertIn('tmux broadcast', binding)
         os.write(self.master, b'\x02B')
         self.until(lambda: b'tmux broadcast on' in self.output)
-        time.sleep(1.2)
-        self.output = b''
-        self.tmux('refresh-client')
+
+    def test_displayed_feedback_expires_and_restores_the_status_line(self):
+        # One real expiry, shortened: tmux's own timer restores the status line.
+        # The 4 s and 8 s displays are asserted as arguments, not waited out.
+        os.write(self.master, b'\x02B')
         self.until(lambda: b'tmux broadcast on' in self.output)
-        time.sleep(3.1)
+        self.tmux('display-message', '-d', '300', 'short feedback')
         self.output = b''
-        self.tmux('refresh-client')
-        self.until(lambda: b'BROADCAST' in self.output)
-        self.assertNotIn(b'tmux broadcast on', self.output)
+        self.until(lambda: b'short feedback' in self.output)
+
+        def expired():
+            self.tmux('refresh-client')
+            self.output = b''
+            self.until(lambda: b'short feedback' in self.output or b'BROADCAST' in self.output)
+            return b'short feedback' not in self.output
+
+        self.until(expired)
+        self.assertIn(b'BROADCAST', self.output)
 
     def test_scrollback_feedback_preserves_literal_tmux_format_syntax_in_paths(self):
         repo = self.root / 'literal #{session_name}'
@@ -666,18 +699,13 @@ class TmuxShortcutTests(unittest.TestCase):
         path = next((repo / '.handoff').glob('scrollback-*.txt'))
         self.assertEqual(self.tmux('show-buffer').stdout, str(path))
 
-    def test_scrollback_feedback_stays_visible_for_eight_seconds(self):
-        os.write(self.master, b'\x1bS')
-        self.until(lambda: b'Saved scrollback:' in self.output)
-        time.sleep(7.2)
-        self.output = b''
-        self.tmux('refresh-client')
-        self.until(lambda: b'Saved scrollback:' in self.output)
-        time.sleep(1.1)
-        self.output = b''
-        self.tmux('refresh-client')
-        self.until(lambda: b'keys ' in self.output)
-        self.assertNotIn(b'Saved scrollback:', self.output)
+    def test_scrollback_feedback_requests_an_eight_second_display(self):
+        # The duration lives in the exporter, not the binding: assert the command
+        # it runs instead of holding the suite open for 8 s.
+        feedback = [line for line in (ROOT / 'wsl/scrollback.py').read_text().splitlines()
+                    if "'display-message', '-l'" in line]
+        self.assertEqual(len(feedback), 1)
+        self.assertIn("'-d', '8000'", feedback[0])
 
     def test_jump_by_letter_menu_selects_a_pane_and_cancel_preserves_focus(self):
         target = self.tmux('split-window', '-d', '-P', '-F', '#{pane_id}', 'sleep 120').stdout.strip()

@@ -20,14 +20,16 @@ import subprocess
 import sys
 import tempfile
 import xml.etree.ElementTree as ET
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any, cast
 
 FLAG_HINT = ("passes without the change: assert on a value only the new code produces; if it pins "
              "existing behavior on purpose, put `# red-first: exempt <reason>` inside the test")
 EXEMPT = re.compile(r"(?:#|//|--|/\*|<!--)\s*red-first:\s*exempt\b\s*(.*?)\s*(?:\*/|-->)?$")
 # Two stubs for names head adds: a test that passes against the raising one never really calls
 # the new code (FAIL); one that passes only against the None one asserts little (WEAK).
-STUBS = {
+STUBS: dict[str, Callable[[], list[ast.stmt]]] = {
     "raise": lambda: [ast.Raise(exc=ast.Call(func=ast.Name(id="NotImplementedError", ctx=ast.Load()),
                                              args=[ast.Constant("red-first stub")], keywords=[]))],
     "none": lambda: [ast.Return(value=ast.Constant(value=None))],
@@ -109,28 +111,47 @@ def read(tree: Path, rel: str) -> str | None:
 
 # --- which tests changed -------------------------------------------------------------------
 
-def test_defs(src: str | None) -> dict[str, ast.AST]:
+def _testcase_classes(tree: ast.Module) -> set[str]:
+    """Names pytest collects as unittest TestCase subclasses, including aliases and local chains."""
+    imported = {alias.asname or alias.name for node in tree.body
+                if isinstance(node, ast.ImportFrom) and node.module == "unittest"
+                for alias in node.names if alias.name.endswith("TestCase")}
+    classes = {node.name: node for node in tree.body if isinstance(node, ast.ClassDef)}
+    cases: set[str] = set()
+    while True:
+        found = {name for name, node in classes.items() if name not in cases and any(
+            (isinstance(base, ast.Name)
+             and (base.id in imported or base.id in cases or base.id.endswith("TestCase")))
+            or (isinstance(base, ast.Attribute) and base.attr.endswith("TestCase"))
+            for base in node.bases)}
+        if not found:
+            return cases
+        cases |= found
+
+
+def test_defs(src: str | None) -> dict[str, ast.FunctionDef | ast.AsyncFunctionDef]:
     if not src:
         return {}
     try:
         tree = ast.parse(src)
     except SyntaxError:
         return {}
-    out: dict[str, ast.AST] = {}
+    out: dict[str, ast.FunctionDef | ast.AsyncFunctionDef] = {}
+    cases = _testcase_classes(tree)
     for node in tree.body:
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name.startswith("test"):
             out[node.name] = node
-        elif isinstance(node, ast.ClassDef) and node.name.startswith("Test"):
+        elif isinstance(node, ast.ClassDef) and (node.name.startswith("Test") or node.name in cases):
             for sub in node.body:
                 if isinstance(sub, (ast.FunctionDef, ast.AsyncFunctionDef)) and sub.name.startswith("test"):
                     out[f"{node.name}::{sub.name}"] = sub
     return out
 
 
-def exemption(src: str, node: ast.AST) -> str | None:
+def exemption(src: str, node: ast.FunctionDef | ast.AsyncFunctionDef) -> str | None:
     lines = src.splitlines()
     start = min([d.lineno for d in node.decorator_list] + [node.lineno]) - 2  # one line above too
-    for line in lines[max(start, 0):node.end_lineno]:
+    for line in lines[max(start, 0):node.end_lineno or node.lineno]:
         m = EXEMPT.search(line)
         if m:
             return m.group(1).strip() or "no reason given"
@@ -157,7 +178,8 @@ def stub_def(node: ast.AST, kind: str) -> ast.AST:
         node.body = STUBS[kind]()
     elif isinstance(node, ast.ClassDef):
         for sub in node.body:
-            stub_def(sub, kind)
+            if isinstance(sub, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                stub_def(sub, kind)
     return node
 
 
@@ -189,10 +211,10 @@ def stubbed_source(base_src: str | None, head_src: str, kind: str) -> str:
         if isinstance(node, ast.ClassDef) and node.name in base_classes:
             bc = base_classes[node.name]
             methods = defined_names(bc.body)
-            bc.body += [stub_def(m, kind) for m in node.body
+            bc.body += [cast(ast.stmt, stub_def(m, kind)) for m in node.body
                         if isinstance(m, (ast.FunctionDef, ast.AsyncFunctionDef)) and m.name not in methods]
         elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and node.name not in have:
-            added.append(stub_def(node, kind))
+            added.append(cast(ast.stmt, stub_def(node, kind)))
         elif isinstance(node, (ast.Assign, ast.AnnAssign)):
             new = defined_names([node]) - have
             added += [ast.Assign(targets=[ast.Name(id=n, ctx=ast.Store())], value=ast.Constant(None))
@@ -206,7 +228,7 @@ def stubbed_source(base_src: str | None, head_src: str, kind: str) -> str:
 
 def build_base(base_tree: Path, head_tree: Path, files: list[tuple[str, str]], kind: str) -> None:
     """Turn the base export into base source + head tests + stubs for head's new names."""
-    for st, rel in files:
+    for _st, rel in files:
         head_src = read(head_tree, rel)
         dest = base_tree / rel
         if is_test_path(rel) or not rel.endswith(".py"):
@@ -247,7 +269,7 @@ def run_pytest(python: str, tree: Path, ids: list[str], timeout: int) -> tuple[d
     try:
         r = subprocess.run(cmd, cwd=tree, env=env, capture_output=True, text=True, timeout=timeout)
     except subprocess.TimeoutExpired:
-        raise GateError(f"pytest timed out after {timeout}s in {tree.name}")
+        raise GateError(f"pytest timed out after {timeout}s in {tree.name}") from None
     log = (r.stdout + r.stderr)[-3000:]
     results: dict[str, list[str]] = {}
     if xml.exists():
@@ -330,7 +352,7 @@ def run_cmd(cmd: str, tree: Path, timeout: int) -> tuple[int, str]:
     try:
         r = subprocess.run(cmd, shell=True, cwd=tree, capture_output=True, text=True, timeout=timeout)
     except subprocess.TimeoutExpired:
-        raise GateError(f"--cmd timed out after {timeout}s in {tree.name}")
+        raise GateError(f"--cmd timed out after {timeout}s in {tree.name}") from None
     return r.returncode, (r.stdout + r.stderr)[-3000:]
 
 
@@ -343,8 +365,8 @@ def junit_cases(path: Path) -> dict[str, str] | None:
         key = f"{case.get('classname', '')}::{re.sub(r'\[.*\]$', '', case.get('name', ''))}"
         bad = case.find("failure") if case.find("failure") is not None else case.find("error")
         if bad is not None or case.get("failure"):
-            msg = (bad.get("message") if bad is not None else None) or (bad.text if bad is not None else "") \
-                or case.get("failure", "")
+            msg = ((bad.get("message") if bad is not None else None) or (bad.text if bad is not None else "")
+                   or case.get("failure", "") or "")
             out[key] = "failed: " + " ".join(msg.split())[:160]
         elif case.find("skipped") is not None:
             out.setdefault(key, "skipped")
@@ -384,7 +406,7 @@ def gate_cmd(repo: Path, base: str, head: str, cmd: str, checks: list[str] | Non
     # A mixed commit (say Python backend plus TS frontend) needs one run per shape.
     checks = checks or [rel for rel in auto if not only or fnmatch.fnmatch(rel, only)]
     others = [rel for _, rel in files if rel not in auto]
-    verdict = {"mode": "cmd", "base": base, "head": head, "cmd": cmd, "checks": checks,
+    verdict: dict[str, Any] = {"mode": "cmd", "base": base, "head": head, "cmd": cmd, "checks": checks,
                "kind": "feature" if others else "tests-only"}
     if not others:
         return {**verdict, "verdict": "PASS", "detail": "only checks changed, so nothing can be red-first"}
@@ -460,7 +482,7 @@ def gate(repo: Path, base_rev: str | None, head_rev: str, python: str | None, ti
     files = changed_files(repo, base, head)
     test_files = [rel for _, rel in files if is_test_path(rel)]
     source_py = [rel for _, rel in files if rel.endswith(".py") and not is_test_path(rel)]
-    verdict = {"mode": "python", "base": base, "head": head,
+    verdict: dict[str, Any] = {"mode": "python", "base": base, "head": head,
                "kind": "feature" if source_py else "tests-only", "tests": []}
     if not source_py:
         verdict.update(verdict="PASS", detail="no source change, so no test can be red-first")

@@ -13,6 +13,7 @@ import unittest
 from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import patch
 
+import pytest
 import test_terminal_target as support
 
 ROOT = support.ROOT
@@ -130,6 +131,7 @@ class NativeToastPolicyTests(unittest.TestCase):
             takes = list(pool.map(lambda _: self.api['take'](self.owner, token), range(12)))
         self.assertEqual(takes.count(True), 1)
 
+    @pytest.mark.slow
     def test_brief_store_contention_waits_then_takes_exactly_once(self):
         token, claimed = self.observe()
         self.assertTrue(claimed)
@@ -149,6 +151,7 @@ class NativeToastPolicyTests(unittest.TestCase):
         finally:
             connection.close()
 
+    @pytest.mark.slow
     def test_store_contention_is_bounded_and_preserves_the_pending_claim(self):
         token,claimed=self.observe()
         self.assertTrue(claimed)

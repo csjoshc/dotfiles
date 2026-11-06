@@ -233,7 +233,7 @@ def parse_phase_0_table(block: str) -> list[dict[str, str]]:
         cells = [c.strip() for c in raw.strip("|").split("|")]
         if len(cells) != len(header):
             continue
-        rows.append(dict(zip(header, cells)))
+        rows.append(dict(zip(header, cells, strict=True)))
     return rows
 
 
@@ -317,7 +317,7 @@ def gate_lines_present(t: Transcript) -> list[str]:
 def phase_0_resolved_before_proceeding(t: Transcript) -> list[str]:
     if t.skill != "cleanup":
         return []
-    errors = []
+    errors: list[str] = []
     # LOW/MEDIUM rows are reported as data; only HIGH/CRITICAL must be closed first.
     open_rows = [
         r for r in t.phase_0_rows
@@ -426,7 +426,7 @@ def structural_findings_have_proof(t: Transcript) -> list[str]:
         if not proof or not str(proof).strip():
             fid = f.fields.get("id", "<?>")
             if sev == "CRITICAL":
-                reason = f"CRITICAL+VALIDATED (severity rule)"
+                reason = "CRITICAL+VALIDATED (severity rule)"
             else:
                 reason = f"Layer+{sev}+VALIDATED (Layer-HIGH rule)"
             errors.append(

@@ -162,18 +162,24 @@ function global:winget.exe {
 }
 $global:hostInstalled = @{}
 & (Join-Path $env:HOST_REPO ''' + repr('windows/check.ps1' if checker else 'bootstrap.ps1') + ''') ''' + args
+
+            def fixture_state():
+                return {p: (p.stat().st_size, p.stat().st_mtime_ns) for p in repo.rglob('*')}
+
+            before = fixture_state() if '-DryRun' in args else None
             result = subprocess.run(["pwsh", "-NoProfile", "-NonInteractive", "-Command", runner],
                                     env=env, text=True, capture_output=True)
+            if before is not None:
+                self.assertEqual(before, fixture_state(), 'dry-run changed its source fixture')
             calls = [json.loads(s) for s in log.read_text(encoding="utf-8-sig").splitlines()] if log.exists() else []
             return result, calls
 
     def test_dry_run_does_not_install_or_execute_linux(self):
-        before = {p: (p.stat().st_size, p.stat().st_mtime_ns) for p in ROOT.rglob('*') if p.is_file() and '.git' not in p.parts}
+        # red-first: exempt preserves dry-run behavior while moving its scan into the fixture
         result, calls = self.run_host('-DryRun')
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertFalse(any('install' in c or 'bash' in c for c in calls), calls)
         self.assertIn('bootstrap-wsl.sh', result.stdout)
-        self.assertEqual(before, {p: (p.stat().st_size, p.stat().st_mtime_ns) for p in before})
 
     def test_add_vault_also_selects_native_startup_after_successful_seed(self):
         result, calls = self.run_host("-AddVault 'C:\\Notes\\My Vault'", apps=True)

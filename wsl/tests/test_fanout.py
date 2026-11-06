@@ -7,6 +7,7 @@ import time
 import unittest
 from pathlib import Path
 
+import pytest
 import test_shell as support
 
 
@@ -50,6 +51,7 @@ class FanoutTests(unittest.TestCase):
         return self.tmux('display-message', '-p', '-t', pane,
                          '#{pane_left},#{pane_top},#{pane_width},#{pane_height}').stdout.strip()
 
+    @pytest.mark.slow
     def test_grid_caps_at_eight_and_every_clone_uses_a_different_worktree(self):
         self.prepare()
         self.tmux('resize-window', '-x', '400', '-y', '100')

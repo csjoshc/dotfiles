@@ -111,7 +111,7 @@ class AppsTests(unittest.TestCase):
     def run_ps(self, body, mock_home=True):
         code = "$ErrorActionPreference='Stop'; . (Join-Path $env:APP_REPO 'windows/lib/host.ps1'); . (Join-Path $env:APP_REPO 'windows/lib/apps.ps1'); "
         if mock_home:
-            code += "function Get-BootstrapTerminalHome { param([string]$Distro); '/home/bootstrap-user' }; "
+            code += "function Get-BootstrapTerminalHome { param([string]$Distro); '/home/bootstrap-user' }; function Get-BootstrapTerminalAppearance { param([string]$Distro, [string]$LinuxHome); 'dark' }; "
         code += body
         return subprocess.run(["pwsh", "-NoProfile", "-NonInteractive", "-Command", code],
                               env=self.env, capture_output=True, text=True)
@@ -184,6 +184,14 @@ class AppsTests(unittest.TestCase):
 
         self.assertNotEqual(self.run_ps("Set-BootstrapTerminalProfile -Distro Ubuntu-24.04 -Status").returncode, 0)
         self.assertEqual(list(self.root.iterdir()), [self.root / "home"])
+
+    def test_terminal_install_honors_existing_light_appearance(self):
+        command = "function Get-BootstrapTerminalAppearance { param([string]$Distro, [string]$LinuxHome); 'light' }; Set-BootstrapTerminalProfile -Distro Ubuntu-24.04"
+        result = self.run_ps(command)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        path = self.root / 'local/Microsoft/Windows Terminal/settings.json'
+        data = json.loads(path.read_text(encoding='utf-8-sig'))
+        self.assertEqual(data['theme'], 'Bootstrap Catppuccin Latte Ink')
 
     def test_terminal_store_settings_and_owned_profile_overrides_are_repaired(self):
         path = self.root / "local/Packages/Microsoft.WindowsTerminal_8wekyb3d8bbwe/LocalState/settings.json"
@@ -283,13 +291,15 @@ class AppsTests(unittest.TestCase):
         profile = next(p for p in actual['profiles']['list'] if p['guid'] == actual['defaultProfile'])
         self.assertEqual(profile['font']['size'], 14)
         self.assertEqual(profile['font']['weight'], 'medium')
-        self.assertEqual(profile['colorScheme'], 'Bootstrap Catppuccin Mocha')
+        self.assertEqual(profile['colorScheme'], {'dark': 'Bootstrap Catppuccin Mocha', 'light': 'Bootstrap Catppuccin Latte Ink'})
         self.assertEqual(actual['theme'], 'Bootstrap Catppuccin Mocha')
         self.assertTrue(actual['alwaysShowTabs'])
-        self.assertEqual(next(s for s in actual['schemes'] if s['name'] == profile['colorScheme'])['background'], '#1E1E2E')
+        self.assertEqual(next(s for s in actual['schemes'] if s['name'] == profile['colorScheme']['dark'])['background'], '#1E1E2E')
+        self.assertEqual(next(s for s in actual['schemes'] if s['name'] == profile['colorScheme']['light'])['background'], '#EFF1F5')
         self.assertIn({'name':'Personal', 'background':'#000000'}, actual['schemes'])
         bindings = {b['keys']: b['id'] for b in actual['keybindings']}
         actions = {a['id']: a['command'] for a in actual['actions'] if 'id' in a}
+        self.assertEqual(actions[bindings['alt+shift+t']], {'action': 'sendInput', 'input': '\x1b[9999~'})
         self.assertIn('alt+d', bindings, 'Mac Cmd+D position maps to Windows Alt+D')
         self.assertEqual(actions[bindings['alt+t']], 'duplicateTab')
         for key, action in [('alt+n','newWindow'), ('ctrl+shift+1','newTab')]:

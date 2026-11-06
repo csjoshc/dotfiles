@@ -7,7 +7,8 @@
 # edits here) maps each test file of a group to what its tests and the code they run read; a path
 # only `files` entries match runs those files, and the group's `covers` keep what every file shares.
 # A file with e2e tests also names bootstrap.sh; what only a full bootstrap.sh run reaches is `e2e_only`.
-# --changed leaves out the e2e tier: `-m "not e2e"` on both pytest runs.
+# --changed leaves out the e2e tier: `-m "not e2e"` on both pytest runs. --changed --e2e keeps the e2e tests
+# of the files it selects, and an `e2e_only` path then runs what an edit to bootstrap.sh runs.
 # A plain run and CI run every tier; `uv run pytest -q -p no:xdist <file>` is the edit loop.
 # `covers` came from what each group's tests and the code they run reference; when unsure, a path goes
 # to the broader group, since an extra run costs seconds and a skipped test costs a bug.
@@ -15,10 +16,12 @@
 # A change here runs every group: the runner, the selector, this map and what every pytest run loads.
 everything = [
   "conftest.py",
+  "git/ignore",
   "pyproject.toml",
   "tests/conftest.py",
   "tests/run.sh",
   "tests/scope.py",
+  "tests/shared_tree.py",
   "tests/suites.d/*",
   "tests/suites.toml",
   "tests/suites/*",
@@ -33,12 +36,11 @@ untested = [
   "BOM.md",
   "GEMINI.md",
   "PARITY.md",
-  "README.md",
   "STANDARDS.md",
   "WINDOWS_FOOTGUNS.md",
   "bootstrap.ps1",
 ]
-# Literal paths only e2e tests read, through a full bootstrap.sh run; `tests/run.sh --bootstrap` runs them.
+# Literal paths only e2e tests read, through a full bootstrap.sh run; `tests/run.sh --changed --e2e` runs them.
 e2e_only = [
   "nvim/init.lua",
   "nvim/nvim-pack-lock.json",
@@ -53,9 +55,14 @@ covers = [
   "tests/repo/*",
 ]
 
+# Every file here loads conftest.py, whose sandbox runs harness/tests/fake_omp.py as omp and lib/check.sh,
+# and empties skills/sync/skill-sources.json in its copy of the checkout.
 [bootstrap]
 tests = ["tests/bootstrap"]
 covers = [
+  "harness/tests/fake_omp.py",
+  "lib/check.sh",
+  "skills/sync/skill-sources.json",
   "tests/bootstrap/conftest.py",
 ]
 
@@ -97,6 +104,7 @@ covers = [
   "skills/hooks/*",
   "tools/dt.py",
   "tools/dt_core.py",
+  "wezterm/notify.sh",
   "wezterm/omp/*",
 ]
 
@@ -136,9 +144,13 @@ covers = [
 suite = "orca"
 tests = ["orca/tests"]
 covers = [
+  "harness/apply.py",
   "iterm2/lib/agent.py",
   "orca/*",
+  "wezterm/codex-notify.sh",
   "wezterm/notify.sh",
+  "wezterm/omp/wezterm-notify.js",
+  "wezterm/opencode/wezterm-notify.js",
   "wsl/opencode_session_owner.py",
   "wsl/procinfo.py",
   "wsl/program_clone_lease.py",

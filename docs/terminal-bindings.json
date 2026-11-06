@@ -2,7 +2,7 @@
   "definition_sha256": {
     "iterm2/lib/iterm_profile.py": "b22c109da0e22d68edb50ab9247ee1b4be576dddbc981419200500fc5120b2ea",
     "warp/lib/warp_config.py": "c095446d20f9e12e9c7547064ccdab99b89f58d501b82f5aca784cf7bfab2c8e",
-    "wezterm/lib/shortcuts.lua": "b795369fe452abaf95e8943ca2c7c2e7c44f994e3b010326a30f332574721f9b",
+    "wezterm/lib/shortcuts.lua": "874a0255a438a905a6f1356b0c26cee92ad8d6aeb3d52f29956167dd899269a2",
     "wezterm/lib/platform.lua": "2cae579b5d9485c4607c76337bad6af946c2809da4355779940fbfc4ac8c6a73",
     "wezterm/export_bindings.lua": "be0c5733ffa2b018ce3138c53590ab69bd388addc3d3b3b8c611838167385b67",
     "orca/settings.json": "965e423a6de7980a59fc867e8da7fa4e1784b61de75e2eb125b18c53963b2689",
@@ -4485,16 +4485,26 @@
           ]
         },
         "wezterm-windows": {
+          "bindings": [
+            {
+              "key": "t",
+              "mods": "ALT|SHIFT"
+            }
+          ],
+          "chord": "Alt+Shift+T",
+          "description": "Toggle light and dark mode",
+          "group": "Window",
           "id": "window.appearance",
-          "chord": "",
-          "status": "unsupported",
-          "description": "Light mode is Mac-only for now; WSL tmux and Windows Terminal have no Latte theme yet."
+          "key": "t",
+          "mods": "ALT|SHIFT",
+          "requires": [],
+          "status": "configured"
         },
         "windows-terminal": {
           "id": "window.appearance",
           "chord": "",
-          "status": "unsupported",
-          "description": "Light mode is Mac-only for now; WSL tmux and Windows Terminal have no Latte theme yet."
+          "status": "unverified",
+          "description": "The configured Windows Terminal shortcut sends the shared tmux toggle; the upstream reference has no default mapping."
         }
       }
     },

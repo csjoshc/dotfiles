@@ -15,6 +15,7 @@ from pathlib import Path
 
 # Both Windows frontends validate Linux process/TTY ownership in the WSL runtime.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "wsl"))
+import appearance  # noqa: E402
 from program_clone_lease import allocate, rewrite, rollback  # noqa: E402
 from project_label import agent_title  # noqa: E402
 from terminal_target import open_shell, shell_identity  # noqa: E402
@@ -120,9 +121,72 @@ def clone(pane):
     print(json.dumps(receipt))
 
 
+def appearance_state_home():
+    if os.environ.get("XDG_STATE_HOME"):
+        return os.environ["XDG_STATE_HOME"]
+    command = 'print -r -- "BOOTSTRAP_STATE=${XDG_STATE_HOME:-$HOME/.local/state}"'
+    result = subprocess.run(["zsh", "-lic", command], capture_output=True, text=True, timeout=10, check=True)
+    values = [line.removeprefix("BOOTSTRAP_STATE=") for line in result.stdout.splitlines()
+              if line.startswith("BOOTSTRAP_STATE=")]
+    if len(values) != 1 or not values[0].startswith("/"):
+        raise ValueError("Cannot resolve WSL appearance directory")
+    return values[0]
+
+
+def repaint_native_tints(mode):
+    shades = {
+        "dark": {"waiting": "#4a3524", "error": "#4a2430", "done": "#24392a"},
+        "light": {"waiting": "#f8e0c8", "error": "#f6d3dc", "done": "#d6eed3"},
+    }
+    if mode not in shades:
+        raise ValueError("Invalid appearance")
+    root = Path(os.environ["WEZTERM_AGENT_STATUS_DIR"])
+    for record in root.glob("pane-*.json"):
+        pane = record.stem.removeprefix("pane-")
+        if not re.fullmatch(r"\d+", pane):
+            continue
+        try:
+            status = pane_path(pane).read_text(encoding="utf-8").split(":", 1)[0]
+            state = read_state(pane)
+            if status not in shades[mode] or not state:
+                continue
+            fd = open_shell(state["pid"], state["start"], state["tty"])
+            try:
+                os.write(fd, ("\x1b]11;" + shades[mode][status] + "\x1b\\").encode())
+            finally:
+                os.close(fd)
+        except (OSError, ValueError, KeyError):
+            continue
+
+
+def apply_appearance(mode, server):
+    try:
+        appearance.sync_wezterm(mode, server)
+    finally:
+        repaint_native_tints(mode)
+
+
 def main():
+    # Native GUI launches omit the user-installed tools that login shells put first.
+    os.environ["PATH"] = environment()["PATH"]
     operation, *args = sys.argv[1:]
-    if operation == "run":
+    if operation == "appearance-path":
+        print(Path(appearance_state_home()) / "dotfiles/appearance")
+        return 0
+    elif operation == "appearance-apply":
+        server, = args
+        mode = appearance.read_mode(Path(appearance_state_home()) / "dotfiles/appearance")
+        apply_appearance(mode, server)
+        return 0
+    elif operation == "appearance-toggle":
+        server, = args
+        os.environ["XDG_STATE_HOME"] = appearance_state_home()
+        mode = appearance.toggle_system()
+        appearance.apply_wsl_tmux(mode)
+        apply_appearance(mode, server)
+        print(mode)
+        return 0
+    elif operation == "run":
         cwd, *argv = args
         if not argv:
             raise ValueError("Missing program")
@@ -155,6 +219,14 @@ def main():
             colors = {"waiting": "\x1b]11;#4a3524\x1b\\", "error": "\x1b]11;#4a2430\x1b\\",
                       "done": "\x1b]11;#24392a\x1b\\", "clear": "\x1b]111\x1b\\",
                       "processing": "\x1b]111\x1b\\", "idle": "\x1b]111\x1b\\"}
+            appearance_path = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "dotfiles/appearance"
+            try:
+                light = appearance_path.read_text(encoding="utf-8").strip() == "light"
+            except OSError:
+                light = False
+            if light:
+                colors.update({"waiting": "\x1b]11;#f8e0c8\x1b\\", "error": "\x1b]11;#f6d3dc\x1b\\",
+                               "done": "\x1b]11;#d6eed3\x1b\\"})
             try:
                 fd = open_shell(state["pid"], state["start"], state["tty"])
                 try:

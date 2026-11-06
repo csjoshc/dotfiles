@@ -17,6 +17,10 @@ Two rules came out of it.
 Mocks must enforce the real signature (see `mock window:toast_notification` in `tests/logic_test.lua`).
 A `pcall` must log what it catches.
 
+`wezterm.run_child_process` blocks the config evaluation forever when the program does not exist on Windows.
+A bare `python3` froze the whole Windows runtime gate; the call never returned and no error was raised, so neither a `pcall` nor the process exit told anyone.
+Name an interpreter per platform (`platform.is_windows and "python" or "python3"`) instead of assuming a Unix name, and give a suite that spawns children a timeout at the gate.
+
 WezTerm's embedded Lua has no `debug` library.
 Find `lib/` through `wezterm.config_dir`, appended to `package.path`, so a test can put another copy first.
 

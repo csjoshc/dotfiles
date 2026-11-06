@@ -87,7 +87,7 @@ def test_a_tree_is_built_once_per_run_however_many_callers_wait_on_it(build_once
         time.sleep(0.2)  # long enough that a second caller arrives mid-build
         (root / "built").write_text("x\n")
 
-    callers = [threading.Thread(target=lambda: trees.append(build_once(name, build).root)) for _ in range(3)]
+    callers = [threading.Thread(target=lambda: trees.append(build_once(name, build))) for _ in range(3)]
     for t in callers:
         t.start()
     for t in callers:
@@ -107,4 +107,4 @@ def test_a_failed_build_is_retried_not_reused(build_once):
     with pytest.raises(RuntimeError):
         build_once(name, broken)
     tree = build_once(name, lambda root: (root / "whole").write_text("x\n"))
-    assert sorted(p.name for p in tree.root.iterdir()) == ["whole"]
+    assert sorted(p.name for p in tree.iterdir()) == ["whole"]

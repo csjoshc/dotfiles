@@ -4,8 +4,6 @@ The tree is built once per pytest run, shared by every xdist worker, and cloned 
 """
 
 import contextlib
-import ctypes
-import fcntl
 import os
 import shutil
 import signal
@@ -15,6 +13,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
+from shared_tree import clone_renamed
 
 REPO = Path(__file__).resolve().parents[2]
 # A real run takes seconds; this only keeps a hung bootstrap from stalling the suite.
@@ -22,15 +21,6 @@ TIMEOUT = 300
 # sync.py clones the pinned upstream skills into <repo>/skills/.vendor. A copy that lists none keeps
 # every run offline and out of the checkout, where parallel workers raced on the clone's rename.
 NO_SKILL_SOURCES = {"skills/sync/skill-sources.json": "[]\n"}
-
-
-def clone_tree(src: Path, dst: Path) -> None:
-    libc = ctypes.CDLL(None, use_errno=True)
-    libc.clonefile.argtypes = (ctypes.c_char_p, ctypes.c_char_p, ctypes.c_uint32)
-    # No copy fallback: a failure means another volume or not APFS, and a full copy would hide the cost.
-    if libc.clonefile(os.fsencode(src), os.fsencode(dst), 0) != 0:
-        err = ctypes.get_errno()
-        raise OSError(err, os.strerror(err), str(src), None, str(dst))
 
 
 class Sandbox:
@@ -81,38 +71,9 @@ class Sandbox:
         A home bootstrap.sh ran in names this tree in absolute links and config files; the clone's
         copy names the clone instead, as if bootstrap.sh had run there.
         """
-        root.mkdir(exist_ok=True)
-        for entry in self.root.iterdir():
-            clone_tree(entry, root / entry.name)
-        clone = Sandbox(root)
-        clone._repoint(self.root)
-        return clone
-
-    def _repoint(self, old: Path) -> None:
-        # Realpath first: bootstrap.sh writes /private/var/... as well as /var/..., and the realpath
-        # contains the plain spelling.
-        swaps = [(os.path.realpath(old), os.path.realpath(self.root)), (str(old), str(self.root))]
-        for top in self.root.iterdir():
-            # The checkout copy names no sandbox, and walking it would cost more than the clone.
-            if top.name == "repo":
-                continue
-            for d, dirs, files in os.walk(top):
-                for path in (Path(d, name) for name in dirs + files):
-                    if path.is_symlink():
-                        target = new = os.readlink(path)
-                        for a, b in swaps:
-                            new = new.replace(a, b)
-                        if new != target:
-                            path.unlink()
-                            path.symlink_to(new)
-                    elif path.is_file():
-                        data = new_data = path.read_bytes()
-                        for a, b in swaps:
-                            new_data = new_data.replace(os.fsencode(a), os.fsencode(b))
-                        if new_data != data:
-                            st = path.stat()
-                            path.write_bytes(new_data)
-                            os.utime(path, ns=(st.st_atime_ns, st.st_mtime_ns))
+        # The checkout copy names no sandbox, and walking it would cost more than the clone.
+        clone_renamed(self.root, root, skip=("repo",))
+        return Sandbox(root)
 
     def stub(self, name: str, body: str) -> None:
         """Puts a /bin/sh script called `name` first on bootstrap.sh's PATH."""
@@ -210,43 +171,15 @@ class Sandbox:
 
 
 @pytest.fixture(scope="session")
-def sandbox_base(build_once: Callable[[str, Callable[[Path], object]], Sandbox]) -> Sandbox:
+def sandbox_base(build_once: Callable[[str, Callable[[Path], object]], Path]) -> Sandbox:
     if sys.platform != "darwin":
         pytest.skip("bootstrap.sh is macOS only")
-    return build_once("sandbox", Sandbox.build)
+    return Sandbox(build_once("sandbox", Sandbox.build))
 
 
 @pytest.fixture
 def sandbox(sandbox_base: Sandbox, tmp_path: Path) -> Sandbox:
     return sandbox_base.clone(tmp_path)
-
-
-def built_once(shared: Path, name: str, build: Callable[[Path], object]) -> Sandbox:
-    """The tree `build` makes at `shared`/`name`, made once however many xdist workers ask for it.
-
-    The first caller builds under a lock and the others wait, then reuse it; a failed build is redone.
-    """
-    root, done = shared / name, shared / f"{name}.done"
-    with open(shared / f"{name}.lock", "w") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
-        if not done.exists():
-            shutil.rmtree(root, ignore_errors=True)
-            root.mkdir()
-            build(root)
-            done.touch()
-    return Sandbox(root)
-
-
-@pytest.fixture(scope="session")
-def build_once(tmp_path_factory: pytest.TempPathFactory) -> Callable[[str, Callable[[Path], object]], Sandbox]:
-    """build_once(name, build): a tree built once per run, in the temp dir every worker shares.
-
-    Session scope alone builds once per worker, so a costly tree its cases spread over would be built N times.
-    """
-    base = tmp_path_factory.getbasetemp()
-    # Under xdist each worker's basetemp is a child of the run's.
-    shared = base.parent if os.environ.get("PYTEST_XDIST_WORKER") else base
-    return lambda name, build: built_once(shared, name, build)
 
 
 # Every test whose fixture closure holds sandbox runs bootstrap.sh, so it is e2e with no per-file mark,

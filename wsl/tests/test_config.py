@@ -126,6 +126,28 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertTrue((self.home / ".local/bin/cc-safety-net").is_symlink())
 
+    def test_guard_check_initializes_existing_nvm_without_a_login_shell(self):
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("requires Linux Node")
+        tools = self.isolated_runtime_tools()
+        runtime = self.home / ".nvm/runtime/bin"
+        runtime.mkdir(parents=True)
+        (runtime / "node").symlink_to(node)
+        (runtime.parent.parent / "nvm.sh").write_text(
+            'nvm() { export PATH="$NVM_DIR/runtime/bin:$PATH"; }\n')
+        guard = self.home / ".local/bin/cc-safety-net"
+        guard.parent.mkdir(parents=True)
+        guard.write_text('#!/usr/bin/env node\nprocess.stdin.resume();\n'
+                         'process.stdin.on("end", () => console.log(\'{"permissionDecision":"deny"}\'));\n')
+        guard.chmod(0o755)
+        shutil.copytree(ROOT / "agents/cc-safety-net/rules", self.home / ".cc-safety-net/rules")
+        result = subprocess.run(
+            [str(tools / "bash"), str(ROOT / "lib/check.sh"), "guard"],
+            env=dict(self.env, PATH=str(tools), NVM_DIR=str(runtime.parent.parent)),
+            capture_output=True, text=True)
+        self.assertEqual((result.returncode, result.stdout + result.stderr), (0, ""))
+
     def test_status_reports_a_guard_that_does_not_block(self):
         # The agent hooks fail open when cc-safety-net cannot run, so only status can notice.
         guard = self.home / ".local/bin/cc-safety-net"

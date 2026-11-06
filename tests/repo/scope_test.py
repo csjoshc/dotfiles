@@ -84,10 +84,28 @@ def test_editing_a_listed_test_file_runs_only_that_file():
     assert plan("tests/bootstrap/b_test.py").pytest == ("tests/bootstrap/b_test.py", "tests/repo")
 
 
-def test_an_e2e_only_path_runs_only_the_always_groups_and_names_the_e2e_run(tmp_path: Path):
+def test_an_e2e_only_path_runs_only_the_always_groups_and_names_the_e2e_run():
     result = selected("nvim/init.lua")
     assert (result.groups, result.unmatched) == (("repo",), ())
-    assert "nvim/init.lua: e2e only; tests/run.sh --bootstrap runs it" in cli(tmp_path, "nvim/init.lua").stderr
+    assert result.reasons == (("nvim/init.lua", ("e2e only; tests/run.sh --changed --e2e runs it",)),)
+
+
+def test_with_e2e_an_e2e_only_path_runs_every_test_file_that_reads_bootstrap_sh():
+    # bootstrap covers bootstrap.sh, so it runs whole; a file of another group whose entry names it runs too.
+    skills = scope.Group("skills", suite="skills", covers=("skills/*",),
+                         files={"skills/a/test_a.py": ("bootstrap.sh",), "skills/b/test_b.py": ()})
+    groups = {**GROUPS, "skills": skills}
+    result = scope.select(["nvim/init.lua"], groups, UNTESTED, EVERYTHING, E2E_ONLY, e2e=True)
+    assert result.reasons == (("nvim/init.lua", ("bootstrap", "skills (skills/a/test_a.py)")),)
+    assert scope.plan(result, groups) == scope.Plan(suites=("bootstrap", "skills"),
+                                                    pytest=("tests/bootstrap", "tests/repo"), skills=("skills/a/test_a.py",))
+
+
+def test_the_e2e_flag_reaches_the_selection(tmp_path: Path, capsys: pytest.CaptureFixture[str]):
+    assert scope.main(["--e2e", "--map", str(write_map(tmp_path)), "--paths", "nvim/init.lua"]) == 0
+    out, err = capsys.readouterr()
+    assert out.splitlines() == ["suites: bootstrap", "pytest: tests/bootstrap tests/repo", "skills: "]
+    assert "nvim/init.lua: bootstrap\n" in err
 
 
 def git(repo: Path, *args: str) -> str:
@@ -123,7 +141,7 @@ def test_changed_paths_are_everything_since_the_merge_base_including_the_working
     assert scope.changed_paths(repo, "base") == ("a.txt", "b.txt", "gone.txt", "new.txt")
 
 
-def cli(tmp_path: Path, *paths: str) -> subprocess.CompletedProcess[str]:
+def write_map(tmp_path: Path) -> Path:
     suites = tmp_path / "suites.toml"
     suites.write_text('everything = ["tests/run.sh"]\nuntested = ["docs/*"]\ne2e_only = ["nvim/init.lua"]\n\n'
                       '[repo]\ntests = ["tests/repo"]\nalways = true\n\n'
@@ -132,6 +150,11 @@ def cli(tmp_path: Path, *paths: str) -> subprocess.CompletedProcess[str]:
                       '[wsl]\nsuite = "wsl"\ncovers = ["wsl/*"]\n\n'
                       '[skills]\nsuite = "skills"\ncovers = ["skills/conftest.py"]\n\n'
                       '[skills.files]\n"skills/a/test_a.py" = ["skills/a/*"]\n"skills/b/test_b.py" = ["skills/b/*"]\n')
+    return suites
+
+
+def cli(tmp_path: Path, *paths: str) -> subprocess.CompletedProcess[str]:
+    suites = write_map(tmp_path)
     return subprocess.run([sys.executable, str(Path(scope.__file__)), "--map", str(suites), "--paths", *paths],
                           capture_output=True, text=True, timeout=30, check=True)
 

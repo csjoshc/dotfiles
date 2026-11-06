@@ -114,7 +114,7 @@ check("Windows uses the same installed Nerd Font family as Terminal", wezterm.to
 
 -- Shortcuts: every Mac binding has a Windows counterpart, except light mode, which has no WSL tmux
 -- or Windows Terminal theme yet (PARITY.md gaps).
-local MAC_ONLY = { ["Toggle light and dark mode"] = true }
+local MAC_ONLY = {}
 local mac_desc, win_desc = described(mac_rows), described(win_rows)
 local missing = {}
 for desc in pairs(mac_desc) do
@@ -163,7 +163,7 @@ end
 local mac_actions = action_signatures(mac, mac_platform, mac_callback_code, false)
 local win_actions = action_signatures(win, win_platform, win_callback_code, true)
 local mac_only_keys = {
-	["OPT+LeftArrow"] = true, ["OPT+RightArrow"] = true, ["CMD|SHIFT+t"] = true,
+	["OPT+LeftArrow"] = true, ["OPT+RightArrow"] = true,
 }
 local action_mismatches, missing_actions, unexpected_mac_only = {}, {}, {}
 for chord, signature in pairs(mac_actions) do
@@ -192,7 +192,7 @@ check("W1g Alt+T and Alt+N open WSL even from a PowerShell pane",
 	and win_actions["CMD+n"] == wezterm.to_string(wezterm.action.SpawnCommandInNewWindow({ domain = wsl_domain })),
 	tostring(win_actions["CMD+t"]))
 check("W1h Mac keeps WezTerm's own Cmd+T and Cmd+C", mac_actions["CMD+t"] == nil and mac_actions["CMD+c"] == nil)
-check("W1f word arrows (zsh) and light mode stay off the Windows bindings", (function()
+check("W1f word arrows (zsh) stay off the Windows bindings", (function()
 	for chord in pairs(mac_only_keys) do
 		if not mac_actions[chord] or win_actions[chord] then return false end
 	end
@@ -535,6 +535,40 @@ check("W14i the Windows load registers it, the Mac load does not", (function()
 	wezterm.on = real_on
 	return not on_mac and registered["update-status"] == true
 end)())
+-- A file-watch reload can read the new mode before the status tick sees a mismatch.
+do
+	local saved_look = package.loaded.look
+	local saved_path = wezterm.GLOBAL.appearance_path
+	local wsl = require("wsl")
+	local saved_call = wsl.call
+	local handlers, calls = {}, {}
+	wezterm.on = function(name, fn) handlers[name] = fn end
+	wezterm.GLOBAL.appearance_path = dir .. "/appearance"
+	local tmux_mode = "dark"
+	wsl.call = function(operation)
+		calls[#calls + 1] = operation
+		if operation == "appearance-apply" then tmux_mode = require("look").mode() end
+		return true, "", ""
+	end
+	for _, mode in ipairs({ "light", "dark" }) do
+		local file = assert(io.open(dir .. "/appearance", "w"))
+		file:write(mode .. "\n")
+		file:close()
+		package.loaded.look = nil
+		handlers = {}
+		local before = #calls
+		require("look").apply({})
+		check("W15 config evaluation does not start appearance helpers (" .. mode .. ")", #calls == before)
+		if handlers["window-config-reloaded"] then handlers["window-config-reloaded"]() end
+		check("W15 reload synchronizes tmux after the GUI already reads " .. mode,
+			#calls == before + 1 and calls[#calls] == "appearance-apply" and tmux_mode == mode)
+	end
+	wsl.call = saved_call
+	wezterm.on = real_on
+	wezterm.GLOBAL.appearance_path = saved_path
+	package.loaded.look = saved_look
+	os.remove(dir .. "/appearance")
+end
 os.getenv = real_getenv
 if sep == "\\" then
 	wezterm.run_child_process({ "cmd.exe", "/c", "rmdir", "/s", "/q", dir })

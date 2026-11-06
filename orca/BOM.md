@@ -62,13 +62,16 @@ Do not commit app bundles, generated profiles, pairing links, credentials or ses
    Check whether a user session is running; do not restart it without approval.
    Ask before installing or replacing an existing app or conflicting configuration.
 2. Reuse the platform foundation from the root BOM.
-   On Windows, inspect `bootstrap.ps1 -DryRun` before any approved reconciliation.
+   On Windows, inspect `./bootstrap.ps1 -DryRun` before any approved reconciliation.
    Native Windows agent command guards are not supported by this repo; use the documented WSL harness setup and checks.
    Do not silently install Mac scripts into Windows locations or treat a WSL HOME as the desktop app's HOME.
 3. Use native settings to apply approved portable appearance values from `settings.json`.
    On Windows, exclude `terminalMacOptionAsAlt`; verify the font name and review shortcut policy rather than translating every Cmd chord to Ctrl.
    Preserve credentials, accounts, projects, sessions and unrelated preferences.
    Never overwrite internal JSON or SQLite persistence.
+   Desktop Terminal mode fits the CLI workflow; the preset selects blank shells but does not override `agentDefaultSurface`.
+   Phone chat view is a separate choice for supported terminal agents, not a requirement to launch desktop Chat UI.
+   The pinned build supports Claude/Codex terminal chat views but not Devin; WSL projects fall back to terminal launches, and phone chat availability must be checked on the actual host.
 4. Inspect the effective agent hooks and guards before launching a real agent.
    Stock builds do not implement this patch's external-ownership controls.
    If the selected build cannot preserve the existing registrations, stop that integration and report the blocker rather than disable guards.

@@ -7,6 +7,9 @@ local M = {}
 -- Light or dark: one word every frontend reads (iTerm2's daemon, notify.sh, tmux.conf). Missing
 -- or anything else means dark. Cmd+Shift+T flips it.
 M.STATE = (os.getenv("XDG_STATE_HOME") or (wezterm.home_dir .. "/.local/state")) .. "/dotfiles/appearance"
+if platform.is_windows and wezterm.GLOBAL.appearance_path then
+	M.STATE = wezterm.GLOBAL.appearance_path
+end
 
 function M.mode()
 	local file = io.open(M.STATE, "r")
@@ -68,6 +71,13 @@ M.tab_bar = {
 
 -- Writes the other mode; the reload re-reads it here and tmux_frontend.lua re-themes tmux.
 M.toggle = wezterm.action_callback(function()
+	if platform.is_windows then
+		local wsl = require("wsl")
+		local ok, _, err = wsl.call("appearance-toggle", os.getenv("WEZTERM_TMUX_SERVER") or "wezterm")
+		if not ok then wezterm.log_error("look: appearance toggle failed: " .. tostring(err)); return end
+		wezterm.reload_configuration()
+		return
+	end
 	local next_mode = M.mode() == "light" and "dark" or "light"
 	wezterm.run_child_process({ "mkdir", "-p", (M.STATE:gsub("/[^/]*$", "")) })
 	local file, err = io.open(M.STATE, "w")
@@ -81,6 +91,29 @@ M.toggle = wezterm.action_callback(function()
 end)
 
 function M.apply(config)
+	if platform.is_windows then
+		-- A file-watch reload already reads the new mode, so the status tick sees no mismatch.
+		wezterm.on("window-config-reloaded", function()
+			local wsl = require("wsl")
+			local ok, _, err = wsl.call("appearance-apply", os.getenv("WEZTERM_TMUX_SERVER") or "wezterm")
+			if not ok then wezterm.log_error("look: appearance apply failed: " .. tostring(err)) end
+		end)
+		wezterm.on("update-status", function()
+			local now = os.time()
+			if now - (wezterm.GLOBAL.appearance_checked or 0) < 5 then return end
+			wezterm.GLOBAL.appearance_checked = now
+			if not wezterm.GLOBAL.appearance_path then
+				local wsl = require("wsl")
+				local ok, path = wsl.call("appearance-path")
+				if not ok or not path or not path:match("^/") then return end
+				wezterm.GLOBAL.appearance_path = wsl.native_path(path:gsub("[%s]+$", ""))
+				M.STATE = wezterm.GLOBAL.appearance_path
+			end
+			if M.mode() ~= (M.theme == THEMES.light and "light" or "dark") then
+				wezterm.reload_configuration()
+			end
+		end)
+	end
 	-- A toggle from iTerm2 writes the same file; watching it keeps this window in step.
 	local watched = io.open(M.STATE, "r")
 	if watched then
