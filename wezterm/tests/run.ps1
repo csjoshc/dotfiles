@@ -30,6 +30,8 @@ try {
     $env:WEZTERM_TEST_BIN = $WezTerm
     $env:WEZTERM_AGENT_STATUS_DIR = Join-Path $temporary 'status'
     New-Item -ItemType Directory -Path $env:WEZTERM_AGENT_STATUS_DIR | Out-Null
+    # A hung suite is a failure, not a gate that never finishes. The slowest suite takes seconds.
+    $suiteTimeoutMs = 180000
     foreach ($suite in @('logic', 'windows', 'workspace', 'palette', 'links', 'prune')) {
         $report = Join-Path $temporary "$suite.txt"
         $wrapper = Join-Path $temporary "$suite.lua"
@@ -44,9 +46,26 @@ try {
             'return result'
         ) -join "`n"
         [IO.File]::WriteAllText($wrapper, $source, [Text.UTF8Encoding]::new($false))
-        $output = @(& $WezTerm --config-file $wrapper show-keys 2>&1)
-        $exitCode = $LASTEXITCODE
-        [string]$summary = if (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report -Raw } else { '' }
+        # A config that blocks its own evaluation never returns, so bound it; redirection to files
+        # keeps a killed child from blocking the reader.
+        $stdout = Join-Path $temporary "$suite.out"
+        $stderr = Join-Path $temporary "$suite.err"
+        $run = Start-Process -FilePath $WezTerm -ArgumentList @('--config-file', $wrapper, 'show-keys') `
+            -NoNewWindow -PassThru -RedirectStandardOutput $stdout -RedirectStandardError $stderr
+        $timedOut = -not $run.WaitForExit($suiteTimeoutMs)
+        if ($timedOut) {
+            # wezterm.exe only launches wezterm-gui.exe, which is what holds the config.
+            & taskkill.exe /T /F /PID $run.Id 2>&1 | Out-Null
+            $run.WaitForExit(5000) | Out-Null
+        }
+        $output = @()
+        foreach ($file in @($stdout, $stderr)) {
+            if (Test-Path -LiteralPath $file) { $output += @(Get-Content -LiteralPath $file -Raw) }
+        }
+        $exitCode = if ($timedOut) { 124 } else { $run.ExitCode }
+        [string]$summary = if ($timedOut) { "timed out after $($suiteTimeoutMs / 1000)s" }
+            elseif (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report -Raw }
+            else { '' }
         $expectedSummary = '(?m)^' + $suite.ToUpperInvariant() + ' TEST: [1-9]\d* passed, 0 failed\r?$'
         $configError = ($output -join "`n") -match '\bERROR\b|Error converting|configuration error'
         if ($exitCode -ne 0 -or $configError -or $summary -notmatch $expectedSummary -or $summary -match '(?m)^\s*FAIL|TEST NOTE:.*skipped') {

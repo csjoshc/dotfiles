@@ -845,6 +845,8 @@ local function mock_lease_pool(cwd, treehouse)
 	wezterm.run_child_process = function(args)
 		local line = table.concat(args, " ")
 		if args[3] == "--native-argv" then
+			-- The GUI hangs on an executable that is missing, so the platform python is load-bearing.
+			check("native argv uses the platform python", args[1] == native_python, args[1])
 			return run({ native_python, args[2], args[3], args[4], args[5] })
 		end
 		if line:find("rev-parse --is-inside-work-tree", 1, true) then
