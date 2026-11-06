@@ -1,4 +1,5 @@
 """wezterm-notify inside tmux publishes to the tmux pane and never touches a WezTerm pane."""
+import re
 import subprocess
 import tempfile
 import unittest
@@ -11,7 +12,10 @@ echo "$(basename "$0") $*" >> "$CALLS"
 # list-clients answers from FAKE_CLIENTS (every client) or, with -t, FAKE_SESSION_CLIENTS (the
 # pane's session): one "<flags> <pane>" or "<tty>" line per client.
 if [[ $1 == list-clients ]]; then
-  [[ " $* " == *" -t "* ]] && clients=${FAKE_SESSION_CLIENTS:-} || clients=${FAKE_CLIENTS:-}
+  clients=${FAKE_CLIENTS:-}
+  [[ " $* " == *" -t "* ]] && clients=${FAKE_SESSION_CLIENTS:-}
+  # FAKE_CLIENTS_LATER answers from the second focus check on: the user switched panes mid-run.
+  [[ -n ${FAKE_CLIENTS_LATER:-} && $* == *client_flags* && $(grep -c client_flags "$CALLS") -ge 2 ]] && clients=$FAKE_CLIENTS_LATER
   printf '%s\\n' "$clients" | sed '/^$/d'
 fi
 [[ $1 == show-options && $* == *window-style* ]] && echo 'fg=#7f849c'
@@ -51,6 +55,15 @@ class TmuxRouteTests(unittest.TestCase):
         calls = self.calls.read_text().splitlines()
         self.assertIn("tmux set-option -pu -t %3 @bootstrap_agent", calls)
         self.assertFalse([c for c in calls if "window-style" in c and "-p -t" in c], calls)
+
+    def test_looking_at_the_pane_while_it_is_flagged_leaves_no_tint(self):
+        # Nobody in front when notify checks, then you switch to the pane before it finishes.
+        self.env["FAKE_CLIENTS_LATER"] = "attached,focused,UTF-8 %3"
+        self.assertEqual(self.notify("waiting").returncode, 0)
+        calls = self.calls.read_text().splitlines()
+        for option in ("@bootstrap_agent", "window-style", "window-active-style"):
+            last = [c for c in calls if re.search(rf"set-option .* {option}( |$)", c)][-1]
+            self.assertIn("-pu -t %3", last, f"{option} left set: {last}")
 
     def test_a_background_status_tints_the_pane(self):
         result = self.notify("waiting")
