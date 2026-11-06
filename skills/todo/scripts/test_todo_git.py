@@ -737,7 +737,10 @@ def test_record_preflights_all_results_and_uses_read_only_git(world, capsys, mon
     }
     assert all(args[:2] == ("worktree", "list") for args in calls if args[0] == "worktree")
     assert todo.main(["record", str(dag), "no builder result"]) == 1
-    assert "RESULT: A BUILD no recognized" in capsys.readouterr().err
+    err = capsys.readouterr().err
+    assert "RESULT: A BUILD no recognized" in err and "RESULT: B BUILD no recognized" in err
+    # Two builders are in flight; recording both lines would mark a live builder as returned.
+    assert "record only the line for the builder that sent this message" in err
     assert snapshot(root) == before
 
 
@@ -987,7 +990,7 @@ def test_landing_cleanup_preserves_unsafe_worker_state(world, capsys, monkeypatc
         sentinel.write_bytes(b"never delete this durable state\n")
     elif guard == "live":
         safety = todo.tidy_safety()
-        monkeypatch.setattr(safety, "processes", lambda: {7: safety.Process(7, 1, "builder", str(worker))})
+        monkeypatch.setattr(safety, "processes", lambda lsof: {7: safety.Process(7, 1, "builder", str(worker))})
     elif guard == "nested":
         setup_git(root / "repo", "worktree", "add", "--detach", str(worker / ".worktrees/inner"), sha)
     elif guard == "dirty":
@@ -1028,7 +1031,7 @@ def external_wave_check(root, dag, cwd, name):
 
 @pytest.mark.slow
 def test_two_changes_pass_alone_fail_together_then_correct_without_feature_revert(world, capsys, monkeypatch):
-    monkeypatch.setattr(todo.tidy_safety(), "processes", lambda: {})
+    monkeypatch.setattr(todo.tidy_safety(), "processes", lambda lsof: {})
     root, dag = prepare_dispatch(world)
     first, _, _ = reviewed_worker(world, capsys, "A")
     second, _, _ = reviewed_worker(world, capsys, "B")

@@ -71,6 +71,7 @@ def test_process_boundary_allows_only_bounded_git_state_and_tidy_probe(tmp_path,
         prefix + ["diff", "--output=unrequested", "HEAD"],
         prefix + ["diff", "--ext-diff", "HEAD"],
         prefix + ["diff", "--no-ext-diff", "--binary", "a" * 40, "b" * 40],
+        prefix + ["status", "--porcelain", "--ignored"],
     ):
         with pytest.raises(todo.TodoError, match="unlisted"):
             todo.process_run(tmp_path, argv)
@@ -425,3 +426,14 @@ def test_id_resolution_uses_frontmatter_lines_not_separator_text_in_titles(tmp_p
     found = todo.load_tickets(tmp_path, [("A", None)])
     assert [(ticket.id, ticket.path) for ticket in found] == [("A", path)]
     assert todo.plan(todo.Facts(tickets=found))[0].state == "ready"
+
+
+@pytest.mark.parametrize(("code", "stdout", "refused"), [(0, "", False), (1, "p1\n", False), (1, "", True), (2, "p1\n", True)])
+def test_process_probe_fails_closed_when_lsof_saw_nothing(monkeypatch, code, stdout, refused):
+    # git tidy reads empty lsof output as "no process", which would let cleanup delete a live worktree.
+    monkeypatch.setattr(todo, "process_run", lambda cwd, argv, input=None: subprocess.CompletedProcess(argv, code, stdout, ""))
+    if refused:
+        with pytest.raises(todo.TodoError, match="process probe failed"):
+            todo.lsof_output()
+    else:
+        assert todo.lsof_output() == stdout
