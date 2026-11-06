@@ -154,8 +154,6 @@ def observe_entry(entry: dict[str, Any], repo: str, fast: bool, list_files: Any,
     obs: dict[str, Any] = {}
     if here not in entry["platforms"]:
         obs["skip"] = f"platform {here} is not in {entry['platforms']}"
-        if here == "windows" and entry["id"] in {"cc-safety-net", "harness", "wsl-harness"}:
-            obs["skip"] = "native agent command guard and merge gate are unsupported; use WSL for both"
         return obs
     if entry["installed"] and not run(entry["installed"], repo, timeout)["ok"]:
         obs["skip"] = "not installed on this machine"

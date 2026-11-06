@@ -48,6 +48,8 @@ jobs:
         run: python3 -B -I tests/terminal/tmux_conf_test.py
       - name: WezTerm tmux overlay on Ubuntu's tmux
         run: python3 -B -I wezterm/tests/tmux_wsl_test.py
+      - name: dt platform boundaries and WSL manifest checks
+        run: uv run -q -- python -B tests/dt/dt_platform_test.py -v
       - name: Installed commit message guard and executable Git modes
         run: uv run -q -- python -B -m pytest -q -p no:cacheprovider tests/bootstrap/commit_msg_guard_test.py
       # WSL sources lib/common.sh too, so its link helpers meet bash 5 and GNU readlink here.
