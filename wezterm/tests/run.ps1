@@ -71,6 +71,11 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Could not resolve WSL tmux test path' }
     & wsl.exe --distribution $distro --exec python3 -B $linuxTmuxTest
     if ($LASTEXITCODE -ne 0) { $failures++ }
+    # Only the click guard: the rest of SessionTests assumes a Mac client and Mac-only Claude argv.
+    $linuxClickTest = (& wsl.exe --distribution $distro --exec wslpath -u "$root/tests/tmux_frontend_test.py").Trim()
+    if ($LASTEXITCODE -ne 0) { throw 'Could not resolve Linux click test path' }
+    & wsl.exe --distribution $distro --exec python3 -B $linuxClickTest SessionTests.test_a_click_in_a_pane_keeps_the_clipboard_and_a_drag_copies
+    if ($LASTEXITCODE -ne 0) { $failures++ }
     Write-Output "WINDOWS RUNTIME GATE: $failures failing suites; evidence: $temporary"
 } finally {
     foreach ($name in $saved.Keys) { [Environment]::SetEnvironmentVariable($name, $saved[$name], 'Process') }

@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import termios
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -523,7 +524,52 @@ class OverflowTests(unittest.TestCase):
         self.assertIn(b"<", out, "no marker for the tabs hidden on the left")
 
 
-@unittest.skipUnless(TMUX and shutil.which("script"), "tmux and script(1) are required")
+class _PtyWindow:
+    """A child on a pty: writes go to the master, output is kept for OSC 52 checks."""
+
+    def __init__(self, proc, master):
+        self.proc = proc
+        self.master = master
+        self.output = bytearray()
+        self.stdin = os.fdopen(os.dup(master), "wb", buffering=0)
+        self.reader = threading.Thread(target=self.drain, daemon=True)
+        self.reader.start()
+
+    def drain(self):
+        while True:
+            try:
+                data = os.read(self.master, 65536)
+            except OSError:
+                return
+            if not data:
+                return
+            self.output += data
+
+    def poll(self):
+        return self.proc.poll()
+
+    def terminate(self):
+        self.proc.terminate()
+
+    def kill(self):
+        self.proc.kill()
+
+    def wait(self, timeout=None):
+        code = self.proc.wait(timeout)
+        self.reader.join(5)
+        return code
+
+    def close(self):
+        if not self.stdin.closed:
+            self.stdin.close()
+        try:
+            os.close(self.master)
+        except OSError:
+            pass
+        self.reader.join(5)
+
+
+@unittest.skipUnless(TMUX, "tmux is required")
 class SessionTests(unittest.TestCase):
     """attach.sh against a private server: cold start, detach on close, reattach, prune."""
 
@@ -538,20 +584,24 @@ class SessionTests(unittest.TestCase):
     def tmux(self, *args):
         return subprocess.run([TMUX, "-L", self.server, *args], capture_output=True, text=True).stdout
 
-    def window(self, seconds, screen="/dev/null"):
-        """A WezTerm window for `seconds`: attach.sh on a pseudo-terminal, then closed."""
-        cmd = ["script", "-q", screen, "bash", str(TMUX_DIR / "attach.sh")]
-        proc = subprocess.Popen(["perl", "-e", f"alarm {seconds}; exec @ARGV", *cmd], env=self.env,
-                                stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        self.addCleanup(self.reap, proc)
-        return proc
+    def window(self, seconds):
+        """A WezTerm window for `seconds`: attach.sh on a pty, output kept for OSC 52."""
+        master, slave = pty.openpty()
+        fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 40, 120, 0, 0))
+        proc = subprocess.Popen(
+            ["perl", "-e", f"alarm {seconds}; exec @ARGV", "bash", str(TMUX_DIR / "attach.sh")],
+            env=self.env, stdin=slave, stdout=slave, stderr=slave)
+        os.close(slave)
+        window = _PtyWindow(proc, master)
+        self.addCleanup(self.reap, window)
+        return window
 
     @staticmethod
-    def reap(proc):
-        proc.stdin.close()
-        if proc.poll() is None:
-            proc.kill()
-        proc.wait(10)
+    def reap(window):
+        if window.poll() is None:
+            window.kill()
+        window.wait(10)
+        window.close()
 
     def sessions(self):
         return [line.split() for line in self.tmux("list-sessions", "-F", "#{session_id} #{session_attached}").splitlines()]
@@ -682,25 +732,23 @@ class SessionTests(unittest.TestCase):
         # OSC 52 and wiped the Mac clipboard after every focus click.
         self.tmux("-f", str(TMUX_DIR / "tmux.conf"), "new-session", "-d", "-s", "k", "-c", "/tmp",
                   "printf 'hello world\\n'; exec sleep 300")
-        with tempfile.NamedTemporaryFile() as screen:
-            proc = self.window(30, screen.name)
-            self.wait(lambda: any(s[1] == "1" for s in self.sessions()), "no attach")
-            # pane_top counts from below the top status line, and SGR rows count from 1.
-            row = int(self.tmux("display-message", "-p", "-t", "k", "#{pane_top}")) + 2
+        proc = self.window(30)
+        self.wait(lambda: any(s[1] == "1" for s in self.sessions()), "no attach")
+        # pane_top counts from below the top status line, and SGR rows count from 1.
+        row = int(self.tmux("display-message", "-p", "-t", "k", "#{pane_top}")) + 2
 
-            # Press, a drag that stays on the cell, release: a click with a small jitter. Then a
-            # drag over "hello". Each OSC 52 is one clipboard write; only the drag may make one.
-            for code, column, end in [(0, 5, "M"), (32, 5, "M"), (0, 5, "m"),
-                                      (0, 1, "M"), (32, 3, "M"), (32, 6, "M"), (0, 6, "m")]:
-                proc.stdin.write(f"\x1b[<{code};{column};{row}{end}".encode())
-                proc.stdin.flush()
-                time.sleep(0.15)
-            self.wait(lambda: "hello" in self.tmux("show-buffer"), "a drag over 'hello' did not copy it")
-            # script(1) on macOS writes its file only as it exits.
-            self.tmux("kill-server")
-            proc.wait(10)
-            writes = re.findall(rb"\x1b\]52;[^;]*;([^\x07\x1b]*)", Path(screen.name).read_bytes())
-            self.assertEqual(writes, [b"aGVsbG8="], "a click wrote the clipboard")
+        # Press, a drag that stays on the cell, release: a click with a small jitter. Then a
+        # drag over "hello". Each OSC 52 is one clipboard write; only the drag may make one.
+        for code, column, end in [(0, 5, "M"), (32, 5, "M"), (0, 5, "m"),
+                                  (0, 1, "M"), (32, 3, "M"), (32, 6, "M"), (0, 6, "m")]:
+            proc.stdin.write(f"\x1b[<{code};{column};{row}{end}".encode())
+            proc.stdin.flush()
+            time.sleep(0.15)
+        self.wait(lambda: "hello" in self.tmux("show-buffer"), "a drag over 'hello' did not copy it")
+        self.tmux("kill-server")
+        proc.wait(10)
+        writes = re.findall(rb"\x1b\]52;[^;]*;([^\x07\x1b]*)", bytes(proc.output))
+        self.assertEqual(writes, [b"aGVsbG8="], "a click wrote the clipboard")
 
     def test_close_pane_closes_a_plain_program_at_once(self):
         self.tmux("-f", str(TMUX_DIR / "tmux.conf"), "new-session", "-d", "-s", "c")
