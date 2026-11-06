@@ -3,7 +3,6 @@ import json
 import os
 import re
 import shlex
-import shutil
 import socket
 import subprocess
 import sys
@@ -134,7 +133,7 @@ class WslReport(unittest.TestCase):
             self.assertFalse((home / ".local/state/dotfiles/applied.json").exists())
 
 
-@unittest.skipUnless(os.name == "nt" and shutil.which("pwsh"), "requires native Windows PowerShell")
+@unittest.skipUnless(os.name == "nt", "requires native Windows")
 class WindowsReport(unittest.TestCase):
     def test_entrypoint_runs_native_manifest_checks_without_writing(self):
         with tempfile.TemporaryDirectory(prefix="dt state & $ ") as temporary:
