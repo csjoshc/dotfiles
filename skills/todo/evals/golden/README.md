@@ -12,12 +12,16 @@ No application packages, network access or model API keys are needed by the fixt
 Agents still need their harness's normal authentication.
 Installed Git hooks are inherited, fingerprinted and left unchanged.
 The installed-guard control cannot pass on a host where that guard is absent.
+Complete environment setup and any regression tests before preparing a frozen trial.
+The live fixture uses standard-library Python; do not run `uv`, install dependencies or run the repository suites during it.
 
 1. Choose a new directory under the primary checkout's ignored `.agent-local/`; its parent must already exist.
 2. Run `python3 skills/todo/evals/golden/golden.py prepare /absolute/new-run`.
 3. Start a fresh orchestrator session with `/absolute/new-run/orchestrator.txt` as its task.
    Bind it to this dotfiles implementation checkout.
-   The prompt includes baseline setup, generated builder briefs, fault controls, required approvals and evidence retention.
+   Complete its capability checks and obtain one scoped approval for the listed commands and paths before baseline or builders.
+   Reuse explicit approval for the same operations; do not ask again at each recovery step.
+   Auto-approval tool modes do not grant consent or bypass helper safety checks.
 4. Give `/absolute/new-run/reviewer.txt` to an independent read-only reviewer after exporting the real tool traces.
 5. Run `python3 skills/todo/evals/golden/golden.py check /absolute/new-run`.
 
@@ -26,6 +30,10 @@ There is no reset or delete command; failures remain available for inspection.
 Use a distinct directory for every trial, keep the implementation frozen within a trial, and compare `run.json` and `result.json` across trials.
 Record harness/model/version and elapsed time in the traces.
 Do not reuse an old COMPLETE drive as a fresh experiment.
+This is attended preflight followed by unattended execution within the approved scope, not a guarantee that unexpected blockers can be recovered without operator input.
+Before waiting for a decision, leave a checkpoint describing completed work, the pending decision and remaining scenarios.
+If blocked, preserve evidence and run the unchanged checker; report the blocking cause separately from its missing-evidence failures.
+Report active elapsed time separately from approval wait, and never count unexecuted controls as passing.
 
 ## What is fixed
 
@@ -70,7 +78,8 @@ Do not commit run directories, machine paths, session databases or credentials.
 
 ## Fast regression layer
 
-Run `uv run pytest -q -p no:xdist skills/todo/evals/golden/test_golden.py` for fixture/checker regressions.
-Run `uv run pytest -q -p no:xdist skills/todo/scripts` for the helper's deterministic tests.
+Run `uv run --locked pytest -q -p no:xdist skills/todo/evals/golden/test_golden.py` for fixture/checker regressions before preparing a live trial.
+Run `uv run --locked pytest -q -p no:xdist skills/todo/scripts` for the helper's deterministic tests.
+`--locked` refuses lockfile changes; resolve environment mismatches outside the frozen trial.
 Those tests cannot establish that native agents followed the protocol.
 A live trial is a separate, deliberately more expensive check for substantial orchestration changes.
