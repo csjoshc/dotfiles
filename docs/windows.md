@@ -140,7 +140,7 @@ See also: [Mac operations](operations.md), [pack template](../work_template/READ
 
 The implementation has local contract coverage.
 A full workstation run still needs successful package/build acceptance and a normal Start menu/taskbar launch check.
-Run `pwsh -File ./bootstrap.ps1` with Obsidian closed, then `pwsh -File tools/dt.ps1` and `bash wsl/tests/run.sh --acceptance` inside WSL.
+Run `pwsh -File ./bootstrap.ps1` with Obsidian closed, then `python -B tools/dt.py` and `bash wsl/tests/run.sh --acceptance` inside WSL.
 No manual profile selection or vault copying is part of the intended setup.
 
 `agent-browser` 0.41.0 is verified on Windows and Ubuntu-24.04: the manifest installer verifies the Linux release digest, Chrome for Testing launches after the declared NSS/audio packages are installed, and the local-page live test checks refs and off-list navigation rejection. Run `python3 -B -m unittest discover -s wsl/tests -p agent_browser_live.py` in WSL, or the same command with native Python on Windows. `--headed` also works through WSLg. SSO uses a separate Linux profile with owner sign-in; Windows Chrome authentication is not imported. The native named-profile timeout remains a recorded gap in `PARITY.md`.
