@@ -559,6 +559,16 @@ class OmpDefaultsTests(HarnessCase):
         self.assertEqual(self.apply("omp.defaults").returncode, 0)
         self.assertFalse((self.home / ".g-omp").exists())
 
+    def test_defaults_run_from_a_wrapper_session_still_target_the_default_profile(self):
+        # A wrapper-launched omp exports PI_CODING_AGENT_DIR, and a bootstrap run from inside it inherits that.
+        wrapper = self.home / ".wrapper-omp"
+        wrapper.mkdir()
+        (wrapper / "config.yml").write_text("modelRoles:\n  default: wrapper/model\n")
+        self.env["PI_CODING_AGENT_DIR"] = str(wrapper)
+        self.assertEqual(self.apply("omp.defaults").returncode, 0)
+        self.assertEqual((wrapper / "config.yml").read_text(), "modelRoles:\n  default: wrapper/model\n")
+        self.assertIn("task.maxRecursionDepth", self.keys())
+
     def test_parser_reads_presence_from_flow_maps_comments_and_lists(self):
         text = "# todo:\nmodelRoles: {default: a, \"smol\": b}\nlist:\n  - name: x\n'task':\n  maxRecursionDepth: 2\n"
         self.assertEqual(omp.present(text), {"modelRoles", "modelRoles.default", "modelRoles.smol", "list", "task",

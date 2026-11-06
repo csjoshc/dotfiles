@@ -41,7 +41,9 @@ def run(ctx: Context, parts: set[str]) -> list[Result]:
         results.append(link(ctx, "omp.notify", REPO / "wezterm/omp/wezterm-notify.js",
                             root / "extensions" / "wezterm-notify.js", root))
     if "defaults" in parts:
-        results += defaults(ctx, root)
+        # Default profile only: a session started by a wrapper exports its own PI_CODING_AGENT_DIR, and
+        # following it would seed this repo's lean tool set (no subagents) into that wrapper's config.
+        results += defaults(ctx, ctx.omp_base() / "agent")
     return results
 
 
