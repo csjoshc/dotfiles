@@ -41,6 +41,18 @@ Those runs skip two cases everywhere (macOS `KERN_PROCARGS2`, and the known `tes
 Run these with `BOOTSTRAP_TMUX_FRONTEND` and `TMUX` cleared.
 In a WezTerm tmux pane the inherited frontend marker suppresses `wsl/tmux.conf`'s root Alt bindings inside the suite's private servers, and 17 tests fail on that alone.
 
-Not covered here: the jittery Windows Terminal click (a person has to click) and `side-pane.sh` from a WezTerm WSL pane (no `wezterm` CLI on this machine's `PATH`).
+Not covered here: the jittery Windows Terminal click (a person has to click).
 Git for Windows has no `init.templateDir`, so its template check does not apply.
 The WSL template blocks `git update-ref -d refs/heads/main`, and a linked-worktree commit warns about a dirty or off-`main` primary checkout.
+
+## side-pane from a WezTerm WSL pane
+
+2026-11-05 on `0d3bcd4`, WSL2 Ubuntu-24.04, WezTerm nightly 20261010, from a pane of the tmux backend.
+This answers issue #187.
+
+- `command -v wezterm` finds nothing; `wezterm.exe` is on the WSL `PATH` through interop.
+- `WEZTERM_PANE` is the GUI-local id `0`, because the Windows GUI has no mux server, and it is not exported into the tmux pane's shell.
+- `skills/shared/scripts/side-pane.sh stage 'echo hi'` printed `side-pane: tmux pane %29 (stage)` and exited 0; `run` printed `side-pane: tmux pane %30 (run)` and exited 0; `close` exited 0 twice, quietly.
+- In a native WezTerm WSL pane (`TMUX` unset, `WEZTERM_PANE=0`) the fallback is what runs: `side-pane: no supported terminal; run this yourself:` plus the command, exit 1.
+  That fallback is the expected result rather than a defect: `wezterm.exe cli --no-auto-start list` fails to reach the GUI socket (`failed to connect to Socket("gui-sock-6860")`) from WSL and from native PowerShell alike, so the WezTerm branch has no CLI to drive a split there.
+  The tmux backend is the frontend that opens the pane, and this test pins `wezterm.exe` out of that branch.
