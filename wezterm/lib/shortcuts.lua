@@ -86,8 +86,7 @@ function M.apply(config, actions)
 
 	bind("window.fullscreen", "Window", "CMD", "Enter", "Toggle fullscreen", act.ToggleFullScreen)
 	bind("scrollback.clear", "Window", "CMD", "k", "Clear scrollback", act.ClearScrollback("ScrollbackAndViewport"))
-	-- Mac only until WSL tmux and Windows Terminal get a light theme (PARITY.md gaps).
-	bind("window.appearance", "Window", "CMD|SHIFT", "t", "Toggle light and dark mode", require("look").toggle, "is_mac")
+	bind("window.appearance", "Window", "CMD|SHIFT", "t", "Toggle light and dark mode", require("look").toggle)
 
 	-- Word and delete keys send the bytes iTerm2's "Natural Text Editing" preset does, which
 	-- zsh's emacs keymap understands. Windows maps word deletion to Ctrl+Backspace; its

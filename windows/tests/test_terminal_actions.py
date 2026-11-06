@@ -170,8 +170,8 @@ class TerminalActionTests(unittest.TestCase):
         actual = json.loads(path.read_text(encoding='utf-8-sig'))
         profile = next(p for p in actual['profiles']['list'] if p['guid'] == actual['defaultProfile'])
         self.assertEqual(profile.get('unfocusedAppearance'), {
-            'foreground': '#7F849C', 'background': '#181825',
-            'cursorColor': '#6C7086', 'selectionBackground': '#45475A'})
+            'colorScheme': {'dark': 'Bootstrap Catppuccin Mocha Dim',
+                            'light': 'Bootstrap Catppuccin Latte Ink Dim'}})
 
     def test_native_window_chrome_uses_mocha_and_preserves_personal_themes(self):
         path = self.root / 'local/Microsoft/Windows Terminal/settings.json'

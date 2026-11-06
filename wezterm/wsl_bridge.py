@@ -122,7 +122,12 @@ def clone(pane):
 
 def main():
     operation, *args = sys.argv[1:]
-    if operation == "run":
+    if operation == "appearance-path":
+        print(Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "dotfiles/appearance")
+    elif operation == "appearance-toggle":
+        script = Path(__file__).resolve().parents[1] / "wsl/appearance.py"
+        return subprocess.run([sys.executable, str(script), "toggle"], timeout=15, check=False).returncode
+    elif operation == "run":
         cwd, *argv = args
         if not argv:
             raise ValueError("Missing program")
@@ -155,6 +160,14 @@ def main():
             colors = {"waiting": "\x1b]11;#4a3524\x1b\\", "error": "\x1b]11;#4a2430\x1b\\",
                       "done": "\x1b]11;#24392a\x1b\\", "clear": "\x1b]111\x1b\\",
                       "processing": "\x1b]111\x1b\\", "idle": "\x1b]111\x1b\\"}
+            appearance = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "dotfiles/appearance"
+            try:
+                light = appearance.read_text(encoding="utf-8").strip() == "light"
+            except OSError:
+                light = False
+            if light:
+                colors.update({"waiting": "\x1b]11;#f8e0c8\x1b\\", "error": "\x1b]11;#f6d3dc\x1b\\",
+                               "done": "\x1b]11;#d6eed3\x1b\\"})
             try:
                 fd = open_shell(state["pid"], state["start"], state["tty"])
                 try:

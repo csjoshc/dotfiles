@@ -20,7 +20,8 @@ class WslBridgeTests(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory(prefix="wezterm-wsl-")
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name)
-        self.env = dict(os.environ, WEZTERM_AGENT_STATUS_DIR=str(self.root / "status"), WEZTERM_PANE="9321")
+        self.env = dict(os.environ, WEZTERM_AGENT_STATUS_DIR=str(self.root / "status"), WEZTERM_PANE="9321",
+                        XDG_STATE_HOME=str(self.root / 'state'))
 
     def invoke(self, *args, check=True):
         return subprocess.run(
@@ -116,9 +117,16 @@ return {
             start = Path(f'/proc/{owner.pid}/stat').read_text().rpartition(')')[2].split()[19]
             self.write_record(os.ttyname(slave), owner.pid, start)
             self.env['BOOTSTRAP_AGENT_NAME'] = 'UAT'
-            for state, color in [('processing', b'\x1b]111\x1b\\'),
-                                 ('error', b'\x1b]11;#4a2430\x1b\\'),
-                                 ('done', b'\x1b]11;#24392a\x1b\\')]:
+            appearance = self.root / 'state/dotfiles/appearance'
+            appearance.parent.mkdir(parents=True)
+            appearance.write_text('light\n')
+            for mode, state, color in [('light', 'processing', b'\x1b]111\x1b\\'),
+                                       ('light', 'waiting', b'\x1b]11;#f8e0c8\x1b\\'),
+                                       ('light', 'error', b'\x1b]11;#f6d3dc\x1b\\'),
+                                       ('light', 'done', b'\x1b]11;#d6eed3\x1b\\'),
+                                       ('dark', 'error', b'\x1b]11;#4a2430\x1b\\'),
+                                       ('dark', 'done', b'\x1b]11;#24392a\x1b\\')]:
+                appearance.write_text(mode + '\n')
                 result = self.invoke('notify', state, '9321')
                 self.assertEqual(result.stdout, '', 'controls belong on the owned PTY, not hook stdout')
                 output = b''

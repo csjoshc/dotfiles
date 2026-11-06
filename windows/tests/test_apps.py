@@ -283,13 +283,15 @@ class AppsTests(unittest.TestCase):
         profile = next(p for p in actual['profiles']['list'] if p['guid'] == actual['defaultProfile'])
         self.assertEqual(profile['font']['size'], 14)
         self.assertEqual(profile['font']['weight'], 'medium')
-        self.assertEqual(profile['colorScheme'], 'Bootstrap Catppuccin Mocha')
+        self.assertEqual(profile['colorScheme'], {'dark': 'Bootstrap Catppuccin Mocha', 'light': 'Bootstrap Catppuccin Latte Ink'})
         self.assertEqual(actual['theme'], 'Bootstrap Catppuccin Mocha')
         self.assertTrue(actual['alwaysShowTabs'])
-        self.assertEqual(next(s for s in actual['schemes'] if s['name'] == profile['colorScheme'])['background'], '#1E1E2E')
+        self.assertEqual(next(s for s in actual['schemes'] if s['name'] == profile['colorScheme']['dark'])['background'], '#1E1E2E')
+        self.assertEqual(next(s for s in actual['schemes'] if s['name'] == profile['colorScheme']['light'])['background'], '#EFF1F5')
         self.assertIn({'name':'Personal', 'background':'#000000'}, actual['schemes'])
         bindings = {b['keys']: b['id'] for b in actual['keybindings']}
         actions = {a['id']: a['command'] for a in actual['actions'] if 'id' in a}
+        self.assertEqual(actions[bindings['alt+shift+t']], {'action': 'sendInput', 'input': '\x1b[9999~'})
         self.assertIn('alt+d', bindings, 'Mac Cmd+D position maps to Windows Alt+D')
         self.assertEqual(actions[bindings['alt+t']], 'duplicateTab')
         for key, action in [('alt+n','newWindow'), ('ctrl+shift+1','newTab')]:

@@ -1,5 +1,8 @@
 """Check styles accepted by the real tmux parser; final appearance is a human gate."""
 import json
+import os
+import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -14,6 +17,40 @@ class TmuxStyleTests(unittest.TestCase):
 
     def check_style(self, scope, option, value):
         self.assertEqual(self.tmux('show-options', '-g' + scope + 'v', option).stdout.strip(), value)
+
+    def test_symlinked_config_starts_in_light_mode(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            config = root / '.tmux.conf'
+            config.symlink_to(Path(__file__).resolve().parents[1] / 'tmux.conf')
+            appearance = root / 'state/dotfiles/appearance'
+            appearance.parent.mkdir(parents=True)
+            appearance.write_text('light\n')
+            env = dict(os.environ, XDG_STATE_HOME=str(root / 'state'))
+            env.pop('TMUX', None)
+            socket = str(root / 'socket')
+            cmd = ['tmux', '-S', socket]
+            try:
+                subprocess.run(cmd + ['-f', str(config), 'new-session', '-d'], env=env, check=True)
+                result = subprocess.run(cmd + ['show-options', '-gv', 'status-style'], env=env,
+                                        capture_output=True, text=True, check=True)
+                self.assertEqual(result.stdout.strip(), 'bg=#e6e9ef,fg=#4c4f69')
+            finally:
+                subprocess.run(cmd + ['kill-server'], env=env, capture_output=True, check=False)
+
+    def test_terminal_appearance_sequence_has_a_tmux_binding(self):
+        result = self.tmux('list-keys', '-T', 'root', 'User99').stdout
+        self.assertIn('appearance.py', result)
+        self.assertIn('toggle', result)
+
+    def test_theme_files_switch_the_live_server_and_restore_dark(self):
+        root = Path(__file__).resolve().parents[1]
+        self.tmux('source-file', str(root / 'theme-light.conf'))
+        self.check_style('', 'status-style', 'bg=#e6e9ef,fg=#4c4f69')
+        self.check_style('w', 'window-status-current-style', 'bg=#1e66f5,fg=#eff1f5,bold')
+        self.tmux('source-file', str(root / 'theme-dark.conf'))
+        self.check_style('', 'status-style', 'bg=#181825,fg=#cdd6f4')
+        self.check_style('w', 'window-status-current-style', 'bg=#89b4fa,fg=#11111b,bold')
 
     def test_status_style(self):
         self.check_style('', 'status-style', 'bg=#181825,fg=#cdd6f4')

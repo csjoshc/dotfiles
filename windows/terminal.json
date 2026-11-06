@@ -16,15 +16,20 @@
     "tabRow": { "background": "#181825", "unfocusedBackground": "#181825" },
     "tab": { "background": "#89B4FA", "unfocusedBackground": "#45475A" }
   },
+  "uiThemeLight": {
+    "name": "Bootstrap Catppuccin Latte Ink",
+    "window": { "applicationTheme": "light" },
+    "tabRow": { "background": "#E6E9EF", "unfocusedBackground": "#E6E9EF" },
+    "tab": { "background": "#1E66F5", "unfocusedBackground": "#BCC0CC" }
+  },
   "profile": {
     "font": { "face": "JetBrainsMono Nerd Font", "size": 14, "weight": "medium" },
-    "colorScheme": "Bootstrap Catppuccin Mocha",
+    "colorScheme": { "dark": "Bootstrap Catppuccin Mocha", "light": "Bootstrap Catppuccin Latte Ink" },
     "padding": "8",
     "opacity": 100,
     "useAcrylic": false,
     "unfocusedAppearance": {
-      "foreground": "#7F849C", "background": "#181825",
-      "cursorColor": "#6C7086", "selectionBackground": "#45475A"
+      "colorScheme": { "dark": "Bootstrap Catppuccin Mocha Dim", "light": "Bootstrap Catppuccin Latte Ink Dim" }
     },
     "historySize": 32767
   },
@@ -37,6 +42,33 @@
     "brightBlack": "#585B70", "brightRed": "#F38BA8", "brightGreen": "#A6E3A1", "brightYellow": "#F9E2AF",
     "brightBlue": "#89B4FA", "brightPurple": "#F5C2E7", "brightCyan": "#94E2D5", "brightWhite": "#A6ADC8"
   },
+  "lightScheme": {
+    "name": "Bootstrap Catppuccin Latte Ink",
+    "background": "#EFF1F5", "foreground": "#4C4F69",
+    "cursorColor": "#7C7F93", "selectionBackground": "#ACB0BE",
+    "black": "#BCC0CC", "red": "#D20F39", "green": "#327C21", "yellow": "#996114",
+    "blue": "#1E66F5", "purple": "#8839EF", "cyan": "#13797E", "white": "#5C5F77",
+    "brightBlack": "#ACB0BE", "brightRed": "#D20F39", "brightGreen": "#327C21", "brightYellow": "#996114",
+    "brightBlue": "#1E66F5", "brightPurple": "#8839EF", "brightCyan": "#13797E", "brightWhite": "#6C6F85"
+  },
+  "dimDarkScheme": {
+    "name": "Bootstrap Catppuccin Mocha Dim",
+    "background": "#181825", "foreground": "#7F849C",
+    "cursorColor": "#6C7086", "selectionBackground": "#45475A",
+    "black": "#45475A", "red": "#F38BA8", "green": "#A6E3A1", "yellow": "#F9E2AF",
+    "blue": "#89B4FA", "purple": "#F5C2E7", "cyan": "#94E2D5", "white": "#BAC2DE",
+    "brightBlack": "#585B70", "brightRed": "#F38BA8", "brightGreen": "#A6E3A1", "brightYellow": "#F9E2AF",
+    "brightBlue": "#89B4FA", "brightPurple": "#F5C2E7", "brightCyan": "#94E2D5", "brightWhite": "#A6ADC8"
+  },
+  "dimLightScheme": {
+    "name": "Bootstrap Catppuccin Latte Ink Dim",
+    "background": "#DCE0E8", "foreground": "#6C6F85",
+    "cursorColor": "#9CA0B0", "selectionBackground": "#BCC0CC",
+    "black": "#BCC0CC", "red": "#D20F39", "green": "#327C21", "yellow": "#996114",
+    "blue": "#1E66F5", "purple": "#8839EF", "cyan": "#13797E", "white": "#5C5F77",
+    "brightBlack": "#ACB0BE", "brightRed": "#D20F39", "brightGreen": "#327C21", "brightYellow": "#996114",
+    "brightBlue": "#1E66F5", "brightPurple": "#8839EF", "brightCyan": "#13797E", "brightWhite": "#6C6F85"
+  },
   "paletteActions": [
     { "id": "Bootstrap.TmuxMacros", "name": "Bootstrap: Macro menu (tmux)", "command": { "action": "sendInput", "input": "\u0002P" } },
     { "id": "Bootstrap.TmuxFanOut", "name": "Bootstrap: Fan out into agent grid (tmux)", "command": { "action": "sendInput", "input": "\u0002G" } },
@@ -46,6 +78,7 @@
     { "id": "Bootstrap.TmuxWorkspace", "name": "Bootstrap: Switch project workspace (tmux)", "command": { "action": "sendInput", "input": "\u0002W" } }
   ],
   "bindings": [
+    { "id": "Bootstrap.Appearance", "keys": "alt+shift+t", "command": { "action": "sendInput", "input": "\u001b[9999~" } },
     { "id": "Bootstrap.NewTab", "keys": "alt+t", "command": "duplicateTab" },
     { "id": "Bootstrap.NewWindow", "keys": "alt+n", "command": { "action": "newWindow", "profile": "__BOOTSTRAP_PROFILE__" } },
     { "id": "Bootstrap.MovePaneToWindow", "keys": "alt+shift+n", "command": { "action": "movePane", "index": 0, "window": "new" } },
