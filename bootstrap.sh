@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Idempotent Mac bootstrap. Phases, in order, each owning one layer:
-#   1 base    brew, iTerm2, zsh, git, links to the global agent memory file
+#   1 base    brew, iTerm2, zsh, git, fresh, links to the global agent memory file
 #   2 skills  use the shared skills/ directory in this repository
 #   3 packs   install every registered pack, in NN order                     (private repos)
 #   4 sync    skill links and MCP definitions; native bindings are agent-reconciled
