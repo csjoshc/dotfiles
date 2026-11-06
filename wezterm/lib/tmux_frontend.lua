@@ -97,6 +97,7 @@ M.DEFAULT_KEYS = {
 -- WezTerm's own tab and pane chords (not in shortcuts.lua) would do nothing under tmux, or open a
 -- hidden WezTerm tab or split; each goes to the tmux key that does the native thing. {mods, key, n}
 M.NATIVE_DEFAULTS = {
+	{ "SHIFT|CTRL", "phys:Space", 32 }, { "SHIFT|CTRL", "x", 31 }, { "SHIFT|CTRL", "X", 31 },
 	{ "CTRL", "Tab", 13 }, { "SHIFT|CTRL", "Tab", 12 }, { "CTRL", "PageDown", 13 }, { "CTRL", "PageUp", 12 },
 	{ "SUPER", "}", 13 }, { "SUPER", "{", 12 }, { "SHIFT|SUPER", "}", 13 }, { "SHIFT|SUPER", "{", 12 },
 	{ "SHIFT|SUPER", "]", 13 }, { "SHIFT|SUPER", "[", 12 },
@@ -117,6 +118,12 @@ for i, shifted in ipairs({ "!", "@", "#", "$", "%", "^", "&", "*", "(" }) do
 	end
 end
 
+M.WINDOWS_DEFAULTS = {
+	{ "CTRL", "X", 31 }, { "SHIFT|CTRL", "w", 38 }, { "SHIFT|CTRL", "W", 38 },
+	{ "SUPER", "t", 2 }, { "SUPER", "w", 38 },
+}
+for i = 1, 9 do M.WINDOWS_DEFAULTS[#M.WINDOWS_DEFAULTS + 1] = { "SUPER", tostring(i), 2 + i } end
+
 function M.apply(config)
 	local dir = wezterm.config_dir .. "/tmux"
 	require("look").apply(config)
@@ -135,7 +142,7 @@ function M.apply(config)
 		wsl.configure(config, { "/usr/bin/zsh", "-lc", "exec bash " .. wezterm.shell_join_args({ attach }) })
 		config.default_prog = platform.shell_prog()
 		local env = config.set_environment_variables
-		env.WSLENV = env.WSLENV .. ":BOOTSTRAP_TMUX_FRONTEND:WEZTERM_TMUX_CLI/p:WEZTERM_TMUX_DISTRO:WEZTERM_UNIX_SOCKET"
+		env.WSLENV = env.WSLENV .. ":WEZTERM_TMUX_CLI/p:WEZTERM_TMUX_DISTRO:WEZTERM_UNIX_SOCKET"
 		env.WEZTERM_TMUX_CLI = wezterm.executable_dir .. "/wezterm.exe"
 		env.WEZTERM_TMUX_DISTRO = wsl.distribution
 	else
@@ -154,7 +161,6 @@ function M.apply(config)
 			wezterm.background_child_process({ tmux, "-L", server, "source-file", dir .. "/theme-" .. mode .. ".conf" })
 		end)
 	end
-	config.set_environment_variables.BOOTSTRAP_TMUX_FRONTEND = "wezterm"
 	-- Agents raise banners through OSC 777 (notify.sh); WezTerm shows them when not in front.
 	config.notification_handling = "SuppressFromFocusedWindow"
 	-- Explicit backgrounds stay opaque, so an inactive pane's dark background reads as solid
@@ -163,24 +169,13 @@ function M.apply(config)
 	-- Shift+PageUp/Down would scroll WezTerm's own (empty) scrollback; tmux holds the history.
 	config.keys[#config.keys + 1] = { key = "PageUp", mods = "SHIFT", action = user(34) }
 	config.keys[#config.keys + 1] = { key = "PageDown", mods = "SHIFT", action = user(35) }
-	for _, k in ipairs(M.NATIVE_DEFAULTS) do
-		-- Windows already uses Ctrl+Alt+Shift+arrows for focus.
-		if not (platform.is_windows and k[1] == "SHIFT|ALT|CTRL" and k[3] >= 22 and k[3] <= 25) then
-			config.keys[#config.keys + 1] = { mods = k[1], key = k[2], action = user(k[3]) }
+	for _, defaults in ipairs({ M.NATIVE_DEFAULTS, platform.is_windows and M.WINDOWS_DEFAULTS or {} }) do
+		for _, k in ipairs(defaults) do
+			-- Windows already uses Ctrl+Alt+Shift+arrows for focus.
+			if not (platform.is_windows and k[1] == "SHIFT|ALT|CTRL" and k[3] >= 22 and k[3] <= 25) then
+				config.keys[#config.keys + 1] = { mods = k[1], key = k[2], action = user(k[3]) }
+			end
 		end
-	end
-	local function bind(mods, key, action)
-		config.keys[#config.keys + 1] = { mods = mods, key = key, action = action }
-	end
-	bind("CTRL|SHIFT", "phys:Space", user(32))
-	for _, key in ipairs({ "x", "X" }) do bind("CTRL|SHIFT", key, user(31)) end
-	if platform.is_windows then
-		-- The native defaults also spell shifted aliases as CTRL+uppercase.
-		bind("CTRL", "X", user(31))
-		for _, key in ipairs({ "w", "W" }) do bind("CTRL|SHIFT", key, user(38)) end
-		bind("SUPER", "t", user(2))
-		bind("SUPER", "w", user(38))
-		for i = 1, 9 do bind("SUPER", tostring(i), user(2 + i)) end
 	end
 
 	-- Open at the working size and maximize once per window, as session.lua does for the native

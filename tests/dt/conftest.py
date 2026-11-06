@@ -5,7 +5,6 @@ import pytest
 
 def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
     for item in items:
-        if item.nodeid.endswith(
-            "dt_platform_test.py::ProcessBoundary::test_timeout_terminates_child_and_descendant"
-        ):
+        if any(f"dt_platform_test.py::{name}::" in item.nodeid
+               for name in ("ProcessBoundary", "WslReport")):
             item.add_marker(pytest.mark.slow)

@@ -1,9 +1,13 @@
 # What each dt test file reads beyond the group's covers; tests/suites.toml holds the group. One file per group: a new test file edits only its group's table.
 [dt.files]
-"tests/dt/dt_platform_test.py" = []
+"tests/dt/dt_platform_test.py" = [
+  "harness/apply.py",
+]
 "tests/dt/hook_test.py" = []
 "tests/dt/lint_test.py" = []
-"tests/dt/manifest_test.py" = []
+"tests/dt/manifest_test.py" = [
+  "harness/apply.py",
+]
 "tests/dt/real_repo_test.py" = [
   "bootstrap.sh",
   "harness/apply.py",

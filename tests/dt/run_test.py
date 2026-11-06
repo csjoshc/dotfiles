@@ -20,7 +20,7 @@ class RunTests(unittest.TestCase):
             [sys.executable, "-S", "-B", str(ROOT / "tests/dt/dt_platform_test.py"), "GuardPlatformReport", "-v"],
             capture_output=True, text=True, timeout=10)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn("test_native_windows_guard_checks_explain_the_wsl_boundary", result.stderr)
+        self.assertIn("Ran 1 test", result.stderr)
 
     def test_detached_descendant_holding_stdout_does_not_block_run(self):
         dt = load_dt()
