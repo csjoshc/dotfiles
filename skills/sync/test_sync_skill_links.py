@@ -1,15 +1,16 @@
 """Tests for per-skill link platforms (Codex and OMP). Run: python3 -I test_sync_skill_links.py"""
 import importlib.util
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
-import shutil
 import unittest
-from unittest import mock
 from pathlib import Path
+from unittest import mock
 
 spec = importlib.util.spec_from_file_location("sync", Path(__file__).with_name("sync.py"))
+assert spec is not None and spec.loader is not None
 sync = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(sync)
 

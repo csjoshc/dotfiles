@@ -12,6 +12,7 @@ import collections
 import os
 import subprocess
 import time
+from typing import Any
 
 import pytest
 
@@ -27,7 +28,7 @@ def _label(args: object) -> str:
         return "?"
     name = os.path.basename(words[0])
     # The word after git's -C is a directory, not the subcommand: `git -C repo status` is `git status`.
-    rest = [w for w, before in zip(words[1:], words)
+    rest = [w for w, before in zip(words[1:], words, strict=False)
             if not w.startswith("-") and "=" not in w and not (name == "git" and before == "-C")]
     # git and the interpreters are named by what they run: `git commit`, `python dt.py`.
     if name == "git" or name.startswith("python") or name in ("bash", "sh", "zsh", "uv"):
@@ -35,18 +36,18 @@ def _label(args: object) -> str:
     return name
 
 
-_init = subprocess.Popen.__init__
-_wait = subprocess.Popen.wait
+_init: Any = subprocess.Popen.__init__
+_wait: Any = subprocess.Popen.wait
 
 
 def _timed_init(self: subprocess.Popen, args: object, *a: object, **kw: object) -> None:
     self._spawn_label = _label(args)  # type: ignore[attr-defined]
     self._spawn_start = time.perf_counter()  # type: ignore[attr-defined]
-    _init(self, args, *a, **kw)  # type: ignore[arg-type]
+    _init(self, args, *a, **kw)
 
 
 def _timed_wait(self: subprocess.Popen, *a: object, **kw: object) -> int:
-    code = _wait(self, *a, **kw)  # type: ignore[arg-type]
+    code = _wait(self, *a, **kw)
     if getattr(self, "_spawn_label", None) and not getattr(self, "_spawn_done", False):
         self._spawn_done = True  # type: ignore[attr-defined]
         took = time.perf_counter() - self._spawn_start  # type: ignore[attr-defined]

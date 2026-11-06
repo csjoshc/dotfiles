@@ -73,7 +73,7 @@ def required_values(path, names, env):
         raise Failure(f"{path}: cannot read credential file") from None
     if result.returncode or len(result.stdout.split(b"\0")) != len(names) + 1:
         raise Failure(f"{path}: cannot source credential file")
-    values = dict(zip(names, (os.fsdecode(v) for v in result.stdout.split(b"\0")[:-1])))
+    values = dict(zip(names, (os.fsdecode(v) for v in result.stdout.split(b"\0")[:-1]), strict=True))
     for name, value in values.items():
         if not value:
             raise Failure(f"{path}: required variable {name} is empty or missing")

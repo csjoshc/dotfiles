@@ -34,6 +34,8 @@ markers = [
 [tool.ruff]
 line-length = 120
 target-version = "py312"
+# Vendored packs are upstream code, symlinked into skills/ and not ours to lint.
+extend-exclude = ["skills/.vendor"]
 # git tidy runs on whichever python3 is on PATH, which can be macOS's 3.9.
 per-file-target-version = { "git/tidy.py" = "py39" }
 
@@ -53,4 +55,6 @@ select = ["E4", "E9", "F", "I", "B"]
 # iterm2/agent.py and iterm2/lib/agent.py share a basename; package bases keep them apart.
 explicit_package_bases = true
 ignore_missing_imports = true
-files = ["git", "harness", "iterm2", "tests", "warp", "wezterm", "wsl", "windows", "tools"]
+files = ["git", "harness", "iterm2", "skills", "tests", "warp", "wezterm", "wsl", "windows", "tools"]
+# Vendored packs are upstream copies, not ours to type.
+exclude = "^skills/\\.vendor/"
