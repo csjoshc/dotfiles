@@ -40,6 +40,7 @@ def audit(root, *flags):
     if _MODULE is None:
         spec = importlib.util.spec_from_file_location("skill_audit", SCRIPT)
         _MODULE = importlib.util.module_from_spec(spec)
+        sys.modules["skill_audit"] = _MODULE  # dataclasses resolves annotations through sys.modules
         spec.loader.exec_module(_MODULE)
     argv = [str(SCRIPT), str(root), *flags]
     out, err = io.StringIO(), io.StringIO()
