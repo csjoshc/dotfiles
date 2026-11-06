@@ -1,13 +1,31 @@
 #!/usr/bin/env bash
 # Open a pane beside the agent's, starting in $PWD.
-#   run   <cmd>  runs cmd there and keeps the pane open afterwards.
-#   stage <cmd>  types cmd without Enter, so the user reviews and runs it (merges, sudo, auth).
-#   close <id>   closes a pane an earlier call opened, in the same terminal; quiet if it is gone.
+#   run   <cmd> [<cmd>...]  runs the commands there and keeps the pane open afterwards.
+#   stage <cmd> [<cmd>...]  types them joined with && without Enter, so the user reviews and
+#                           runs them (merges, sudo, auth): one pane and one shell, so a cd
+#                           or env var in an earlier command still applies.
+#   close <id>              closes a pane an earlier call opened, in the same terminal;
+#                           quiet if it is gone.
 # Prints "side-pane: <terminal> <id> (<mode>)"; exit 1 = nothing opened (the command is printed).
 set -euo pipefail
 
-mode=${1:-} cmd=${2:-}
-case $mode in run|stage|close) ;; *) echo "usage: side-pane.sh run|stage <cmd> | close <id>" >&2; exit 2 ;; esac
+mode=${1:-}
+case $mode in run|stage|close) ;; *) echo "usage: side-pane.sh run|stage <cmd> [<cmd> ...] | close <id>" >&2; exit 2 ;; esac
+shift || true
+if [ "$mode" = close ]; then
+  [ "$#" -eq 1 ] || { echo "side-pane: close takes one pane id" >&2; exit 2; }
+  cmd=$1
+else
+  # Extra arguments join into one && chain: a sequence shares one pane and one shell, so a cd
+  # or env var in one step holds for the next. An arg using &, ; or | gets braces so it stays
+  # a single step of the chain.
+  cmd=
+  for arg in "$@"; do
+    step=$arg
+    if [[ $arg == *['&;|']* ]]; then step="{ $arg; }"; fi
+    cmd=${cmd:+$cmd && }$step
+  done
+fi
 [ -n "$cmd" ] || { echo "side-pane: empty command" >&2; exit 2; }
 # A typed newline is an Enter, so staged text must be one line or it would run unreviewed.
 if [ "$mode" = stage ] && [[ $cmd == *$'\n'* || $cmd == *$'\r'* ]]; then

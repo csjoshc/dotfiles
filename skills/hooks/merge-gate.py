@@ -21,7 +21,7 @@ blocks a plain pr merge, not the API routes. Other words (ghc, gh-foo, a gh/ dir
 Allowed: a <<'EOF' body that a plain cat or tee copies out, unless a pipe, (...), {...},
 backtick, comment or line continuation could route it to a shell; other bodies are checked.
 Allowed: git pull --ff-only|--rebase, and --abort/--quit/--continue/--skip.
-Allowed: a lone `side-pane.sh stage '<cmd>'`, which types cmd unrun for the user to run.
+Allowed: a lone `side-pane.sh stage '<cmd>' ['<cmd>' ...]`; it types the commands unrun.
 Out of scope: programs that call git or the API themselves, and git reset --hard.
 Also blocks (own message, not the merge advice):
 - git switch/checkout that moves the primary checkout off main/master (a linked worktree is fine)
@@ -67,7 +67,8 @@ QUOTED = re.compile(r"'[^']*'|\"(?:\\.|[^\"\\])*\"")
 # Double quotes still run $(...) and backticks, so those strings are never blanked.
 SUBSTITUTION = re.compile(r"\$\(|`")
 # Single quotes only, so nothing expands on the agent's side; side-pane.sh refuses newlines too.
-STAGE_ONLY = re.compile(r"^\s*[\w~./-]*side-pane\.sh\s+stage\s+'[^'\n\r]*'\s*$")
+# One or more quoted args: each is one command, and the script joins them with && into one pane.
+STAGE_ONLY = re.compile(r"^\s*[\w~./-]*side-pane\.sh\s+stage\s+(?:'[^'\n\r]*'\s*)+$")
 STAGE_HINT = "~/dotfiles/skills/shared/scripts/side-pane.sh stage '<cmd>'"
 # A heredoc opener; quoted strings and escapes are skipped whole so an opener inside them is
 # not one. $'...' goes first because its \' does not end the string.
