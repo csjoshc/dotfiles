@@ -58,10 +58,14 @@ class Context:
         home = Path(os.environ.get("HOME") or Path.home())
         return cls(home, profile, dry, check, stamp or time.strftime("%Y%m%d-%H%M%S"))
 
+    def omp_base(self) -> Path:
+        """OMP's config home (`PI_CONFIG_DIR`, default ~/.omp); its default profile is `agent/` under it."""
+        return Path(os.path.normpath(self.home / (os.environ.get("PI_CONFIG_DIR") or ".omp").lstrip("/")))
+
     def root(self, name: str) -> Path:
         xdg = Path(os.environ.get("XDG_CONFIG_HOME") or self.home / ".config")
         if name == "omp":
-            base = Path(os.path.normpath(self.home / (os.environ.get("PI_CONFIG_DIR") or ".omp").lstrip("/")))
+            base = self.omp_base()
             selected = omp_profile(os.environ.get("OMP_PROFILE", os.environ.get("PI_PROFILE", "")))
             if selected:
                 # OMP's named profile takes precedence over PI_CODING_AGENT_DIR.
