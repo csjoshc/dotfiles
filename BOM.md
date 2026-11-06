@@ -7,7 +7,7 @@ Mac unless a line says Windows.
 
 ## Drift
 
-`dt` is the read-only report for this machine (native Windows: `pwsh -File tools/dt.ps1`).
+`dt` is the read-only report for this machine (native Windows: `python -B tools/dt.py`).
 It checks base links, WezTerm shadows and build, Brewfile shadows, packs and vaults, then one `ok`, `skip` or `DRIFT` line per component: iTerm2 and Warp (`install.sh --check`), OMP (installed or not), the macOS defaults below, skill links (`skills/sync/sync.py --audit`) and agent harness configs (`harness/apply.py --check`).
 It exits 1 on any drift; rerunning `./bootstrap.sh` repairs what it owns, and a second run changes nothing (`tests/bootstrap/fix_links_test.py`).
 
