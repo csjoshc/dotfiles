@@ -101,10 +101,12 @@ def test_every_derived_state_has_one_documented_action():
             fields["Landing-Log"] = "/reports/A-0-failed.log"
         ticket = todo.Ticket("A", Path("/tickets/a.md"), fields, scratch_present=scratch)
         states.add(todo.plan(todo.Facts(tickets=[ticket]))[0].state)
+    # Every declared state is reachable, has exactly one action, and has exactly one documented row.
+    assert states == set(todo.TicketState) == set(todo.ACTIONS)
+    assert all(bool(action.command) != bool(action.halt) for action in todo.ACTIONS.values())
     text = (SKILLS / "todo/references/auto-driver.md").read_text()
     table = text.split("## State → action\n", 1)[1].split("\n## ", 1)[0]
     rows = [re.findall(r"`([^`]+)`", line.split("|")[1]) for line in table.splitlines() if line.startswith("|")]
-    assert len(states) >= 17
     assert {state: sum(state in row for row in rows) for state in states} == dict.fromkeys(states, 1)
 
 

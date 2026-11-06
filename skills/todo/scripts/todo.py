@@ -23,6 +23,7 @@ import tempfile
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+from enum import StrEnum
 from functools import cache
 from pathlib import Path
 from typing import Any
@@ -245,6 +246,91 @@ def parse_dag(text: str) -> tuple[dict[str, str], list[tuple[str, str | None]]]:
     return header, entries
 
 
+class Stage(StrEnum):
+    """A ticket's Stage field. Spec writes NEW; only this script moves it on."""
+    NEW = "NEW"
+    BUILD = "BUILD"
+    COMPLETE = "COMPLETE"
+    FAILED = "FAILED"
+    BLOCKED = "BLOCKED"
+
+
+class Result(StrEnum):
+    """A builder's RESULT line outcome, kept in Builder-Result."""
+    COMPLETE = "COMPLETE"
+    BUILD = "BUILD"
+    FAILED = "FAILED"
+
+
+class Verdict(StrEnum):
+    """An evidence reviewer's verdict on a ticket, kept in Review."""
+    VERIFIED = "VERIFIED"
+    DRIFT_DETECTED = "DRIFT-DETECTED"
+    EVIDENCE_INSUFFICIENT = "EVIDENCE-INSUFFICIENT"
+
+
+class Gate(StrEnum):
+    """A gate review's outcome, kept in the gate ticket's Review."""
+    PASS = "PASS"
+    FAIL = "FAIL"
+
+
+FAILED_VERDICTS = frozenset({Verdict.DRIFT_DETECTED, Verdict.EVIDENCE_INSUFFICIENT})
+
+
+class TicketState(StrEnum):
+    """What plan() derives from a ticket's fields and its worker on disk; status prints it."""
+    WAITING = "waiting"
+    READY = "ready"
+    GATE_PENDING = "gate-pending"
+    GATE_FAILED = "gate-failed"
+    IN_FLIGHT = "in-flight"
+    RETURNED_BUILD = "returned-build"
+    RETURNED_FAILED = "returned-failed"
+    AWAITING_REVIEW = "awaiting-review"
+    REVIEW_FAILED = "review-failed"
+    VERIFIED = "verified"
+    LANDING_PENDING = "landing-pending"
+    LANDING_FAILED = "landing-failed"
+    LANDING = "landing"
+    COMPLETE = "complete"
+    FAILED = "failed"
+    BLOCKED = "blocked"
+    UNKNOWN = "unknown"
+
+
+@dataclass(frozen=True)
+class Action:
+    """The next step out of a state: a todo.py command, or a halt for the agent or user to resolve."""
+    command: str = ""
+    halt: str = ""
+
+
+# The one table of what moves each state on. status prints it as Next:, and the contract test
+# requires auto-driver.md's State to action table to list exactly these states.
+ACTIONS: dict[TicketState, Action] = {
+    TicketState.WAITING: Action(halt="dependencies are not COMPLETE"),
+    TicketState.READY: Action("dispatch {dag} {id}"),
+    TicketState.GATE_PENDING: Action("brief {dag} gate {id}"),
+    TicketState.GATE_FAILED: Action(halt="gate failed; agent reviews evidence"),
+    TicketState.IN_FLIGHT: Action(halt="builder outcome unknown; confirm gone before dispatch --gone"),
+    TicketState.RETURNED_BUILD: Action("dispatch {dag} {id} --gone"),
+    TicketState.RETURNED_FAILED: Action(halt="builder failed; agent decides whether to resume"),
+    TicketState.AWAITING_REVIEW: Action("brief {dag} review {id}"),
+    TicketState.REVIEW_FAILED: Action(halt="review failed; user's decision required"),
+    TicketState.VERIFIED: Action("land {dag} {id}"),
+    TicketState.LANDING_PENDING: Action("land {dag} {id}"),
+    TicketState.LANDING_FAILED: Action("land {dag} {id}"),
+    TicketState.LANDING: Action("land {dag} {id}"),
+    TicketState.COMPLETE: Action(halt="already COMPLETE; no action"),
+    TicketState.FAILED: Action(halt="FAILED; user's decision required"),
+    TicketState.BLOCKED: Action(halt="BLOCKED; satisfy Unblock-Check"),
+    TicketState.UNKNOWN: Action(halt="unsupported or missing ticket facts"),
+}
+REVIEWABLE = frozenset({TicketState.AWAITING_REVIEW, TicketState.REVIEW_FAILED, TicketState.VERIFIED})
+GATEABLE = frozenset({TicketState.GATE_PENDING, TicketState.GATE_FAILED})
+
+
 @dataclass
 class Ticket:
     id: str
@@ -317,46 +403,46 @@ class Record:
 @dataclass(frozen=True)
 class State:
     id: str
-    state: str
+    state: TicketState
+
+
+def ticket_state(ticket: Ticket, stages: dict[str, str | None]) -> TicketState:
+    fields = ticket.fields
+    stage = fields.get("Stage")
+    if stage in {Stage.COMPLETE, Stage.FAILED, Stage.BLOCKED}:
+        return TicketState(stage.lower())
+    if stage == Stage.NEW and "Depends-On" in fields:
+        if not all(stages.get(dep) == Stage.COMPLETE for dep in fields["Depends-On"]):
+            return TicketState.WAITING
+        if not ticket.gate:
+            return TicketState.READY
+        return TicketState.GATE_FAILED if outcome(fields.get("Review", "")) == Gate.FAIL else TicketState.GATE_PENDING
+    if stage != Stage.BUILD or not fields.get("Worktree"):
+        return TicketState.UNKNOWN
+    result = outcome(fields.get("Builder-Result", ""))
+    review = outcome(fields.get("Review", ""))
+    if fields.get("Landed"):
+        return TicketState.LANDING
+    if result == Result.COMPLETE:
+        if not review:
+            return TicketState.AWAITING_REVIEW
+        if review in FAILED_VERDICTS:
+            return TicketState.REVIEW_FAILED
+        if review != Verdict.VERIFIED:
+            return TicketState.UNKNOWN
+        # A Landing-Log named for the current attempt means this dispatch's candidate failed.
+        if Path(fields.get("Landing-Log", "")).name.startswith(f"{ticket.id}-{fields.get('Dispatches', '0')}-"):
+            return TicketState.LANDING_FAILED
+        return TicketState.LANDING_PENDING if ticket.scratch_present else TicketState.VERIFIED
+    if review:
+        return TicketState.UNKNOWN
+    return {"": TicketState.IN_FLIGHT, Result.BUILD: TicketState.RETURNED_BUILD,
+            Result.FAILED: TicketState.RETURNED_FAILED}.get(result, TicketState.UNKNOWN)
 
 
 def plan(facts: Facts) -> list[State]:
     stages = {ticket.id: ticket.fields.get("Stage") for ticket in facts.tickets}
-    rows = []
-    for ticket in facts.tickets:
-        fields = ticket.fields
-        stage = fields.get("Stage")
-        state = "unknown"
-        if stage in {"COMPLETE", "FAILED", "BLOCKED"}:
-            state = stage.lower()
-        elif stage == "NEW" and "Depends-On" in fields:
-            ready = all(stages.get(dep) == "COMPLETE" for dep in fields.get("Depends-On", []))
-            state = "ready" if ready else "waiting"
-            if ticket.gate and ready:
-                state = "gate-failed" if outcome(fields.get("Review", "")) == "FAIL" else "gate-pending"
-        elif stage == "BUILD" and fields.get("Worktree"):
-            result = outcome(fields.get("Builder-Result", ""))
-            review = outcome(fields.get("Review", ""))
-            if fields.get("Landed"):
-                state = "landing"
-            elif result == "COMPLETE":
-                state = {
-                    "": "awaiting-review",
-                    "VERIFIED": "verified",
-                    "DRIFT-DETECTED": "review-failed",
-                    "EVIDENCE-INSUFFICIENT": "review-failed",
-                }.get(review, "unknown")
-                if state == "verified":
-                    # A Landing-Log named for the current attempt means this dispatch's candidate failed.
-                    failure = Path(fields.get("Landing-Log", "")).name
-                    if failure.startswith(f"{ticket.id}-{fields.get('Dispatches', '0')}-"):
-                        state = "landing-failed"
-                    elif ticket.scratch_present:
-                        state = "landing-pending"
-            elif not review:
-                state = {"": "in-flight", "BUILD": "returned-build", "FAILED": "returned-failed"}.get(result, "unknown")
-        rows.append(State(ticket.id, state))
-    return rows
+    return [State(ticket.id, ticket_state(ticket, stages)) for ticket in facts.tickets]
 
 
 # The **Label:** lines each brief template in references/execution-templates.md must carry. A template
@@ -417,7 +503,7 @@ def commit_sha(raw: str, label: str) -> str:
 
 def reviewed_commit(ticket: Ticket) -> str:
     """The commit the builder returned, which review checks and land picks."""
-    match = re.fullmatch(r"COMPLETE ([0-9a-f]+)", without_time(required(ticket.fields, "Builder-Result")))
+    match = re.fullmatch(rf"{Result.COMPLETE} ([0-9a-f]+)", without_time(required(ticket.fields, "Builder-Result")))
     if not match:
         raise TodoError(f"{ticket.id}: Builder-Result must be COMPLETE <full sha>")
     return commit_sha(match[1], "Builder-Result")
@@ -461,7 +547,7 @@ def brief(facts: Facts, kind: str, ids: list[str]) -> str:
         blocks = []
         for ticket in selected:
             values = review_values(facts, ticket)
-            if ticket.gate or states[ticket.id] not in {"awaiting-review", "review-failed", "verified"}:
+            if ticket.gate or states[ticket.id] not in REVIEWABLE:
                 raise TodoError(f"{ticket.id}: review requires a returned COMPLETE build")
             blocks.append(fill_labels(inputs, values))
         output = source[:start] + "\n\n".join(blocks) + source[end:]
@@ -471,7 +557,7 @@ def brief(facts: Facts, kind: str, ids: list[str]) -> str:
             raise TodoError("Feature worktree: " + "; ".join(facts.feature_errors))
         blocks = []
         for ticket in selected:
-            if not ticket.gate or states[ticket.id] not in {"gate-pending", "gate-failed"}:
+            if not ticket.gate or states[ticket.id] not in GATEABLE:
                 raise TodoError(f"{ticket.id}: gate needs NEW stage and COMPLETE dependencies")
             dependencies = ticket.fields.get("Depends-On", [])
             if not dependencies:
@@ -833,7 +919,7 @@ def rebased_patch_matches(facts: Facts, ticket: Ticket, tip: str) -> bool:
     """After an ejected landing the agent rebases the worker onto the new feature tip. Accept that
     only when it is still one commit whose patch-id matches the reviewed commit's."""
     result = ticket.fields.get("Builder-Result", "").split()
-    if len(result) < 2 or result[0] != "COMPLETE" or not SHA.fullmatch(result[1]):
+    if len(result) < 2 or result[0] != Result.COMPLETE or not SHA.fullmatch(result[1]):
         return False
     old = result[1]
     base = required(ticket.fields, "Base")
@@ -863,7 +949,7 @@ def gather_write(facts: Facts, ids: list[str], records: list[Record] | None = No
     if records is None:
         facts.paths.update(declared_paths(facts))
     for ticket in selected:
-        if records is None or outcomes.get(ticket.id) == "COMPLETE":
+        if records is None or outcomes.get(ticket.id) == Result.COMPLETE:
             facts.workers[ticket.id] = inspect_worker(facts, ticket)
         elif ticket.id in outcomes:
             facts.workers[ticket.id] = returned_worker(facts, ticket)
@@ -953,7 +1039,7 @@ def check_landing_attempt(ticket: Ticket, worker: Worker, attempt: int) -> None:
 def check_ownership(facts: Facts, ticket: Ticket, worker: Worker) -> None:
     """The recorded Worktree and Branch are this ticket's, and Git registers exactly that pair."""
     fields, path, branch = ticket.fields, worker.path, worker.branch
-    if fields.get("Stage") != "NEW" or fields.get("Worktree"):
+    if fields.get("Stage") != Stage.NEW or fields.get("Worktree"):
         if fields.get("Worktree") != str(path) or fields.get("Branch") != branch:
             worker.errors.append(f"worker ownership differs: expected {path} on {branch}")
     registrations = [item for item in facts.worktrees
@@ -1003,7 +1089,7 @@ def load_reports(facts: Facts, ticket: Ticket, worker: Worker, attempt: str) -> 
     if current.is_file():
         worker.current_report = current.read_bytes()
     report_path = fields.get("Report")
-    if fields.get("Builder-Result", "").startswith("COMPLETE ") and not report_path:
+    if fields.get("Builder-Result", "").startswith(f"{Result.COMPLETE} ") and not report_path:
         worker.errors.append("missing required Report for COMPLETE")
     archive = no_symlinks(facts.dag.parent / "reports" / f"{ticket.id}-{attempt}-report.md", facts.primary)
     worker.archive = archive
@@ -1081,9 +1167,9 @@ def check_dispatchable(facts: Facts, ticket: Ticket, worker: Worker) -> None:
     stages = {item.id: item.fields.get("Stage") for item in facts.tickets}
     if ticket.gate or fields.get("Branch") == "none":
         raise TodoError(f"{ticket.id}: gate or Branch: none; use the gate or no-commit prose path")
-    if fields.get("Landed") or fields.get("Stage") not in {"NEW", "BUILD"}:
+    if fields.get("Landed") or fields.get("Stage") not in {Stage.NEW, Stage.BUILD}:
         raise TodoError(f"{ticket.id}: dispatch requires NEW or unlanded BUILD")
-    if "Depends-On" not in fields or any(stages.get(dep) != "COMPLETE" for dep in fields["Depends-On"]):
+    if "Depends-On" not in fields or any(stages.get(dep) != Stage.COMPLETE for dep in fields["Depends-On"]):
         raise TodoError(f"{ticket.id}: Depends-On must be COMPLETE")
     if not fields.get("Files") or fields.get("Risk", "").lower() not in {"low", "medium", "high"}:
         raise TodoError(f"{ticket.id}: Files and Risk are required")
@@ -1100,9 +1186,9 @@ def resume_operation(ticket: Ticket, worker: Worker, rescope: bool, gone: bool) 
     if not worker.tip:
         raise TodoError(f"{ticket.id}: missing owned branch {worker.branch}")
     returned = bool(fields.get("Builder-Result"))
-    failed_review = outcome(fields.get("Review", "")) in {"DRIFT-DETECTED", "EVIDENCE-INSUFFICIENT"}
+    failed_review = outcome(fields.get("Review", "")) in FAILED_VERDICTS
     if returned and not (failed_review or rescope or worker.current_failure
-                         or outcome(fields["Builder-Result"]) in {"BUILD", "FAILED"}):
+                         or outcome(fields["Builder-Result"]) in {Result.BUILD, Result.FAILED}):
         raise TodoError(f"{ticket.id}: returned ticket needs failed review, changed hash or landing failure")
     if worker.exists:
         return ""
@@ -1123,7 +1209,7 @@ def plan_dispatch(facts: Facts, ids: list[str], gone: bool = False) -> list[Chan
         worker = facts.workers[ticket.id]
         check_dispatchable(facts, ticket, worker)
         digest = ticket_hash(ticket)
-        resume = fields["Stage"] == "BUILD"
+        resume = fields["Stage"] == Stage.BUILD
         rescope = bool(fields.get("Ticket-Hash") and fields["Ticket-Hash"] != digest)
         if resume and not fields.get("Builder-Result") and not gone:
             # The builder may still be running: reprint its brief and change nothing.
@@ -1146,12 +1232,12 @@ def plan_dispatch(facts: Facts, ids: list[str], gone: bool = False) -> list[Chan
         if ticket.scratch_present:
             raise TodoError(f"{ticket.id}: retained scratch candidate; finish land cleanup before dispatch")
         # Only a gone builder's uncommitted work on the same Base may be resumed in place.
-        resumable_wip = (resume and gone and not fields.get("Builder-Result", "").startswith("COMPLETE ")
+        resumable_wip = (resume and gone and not fields.get("Builder-Result", "").startswith(f"{Result.COMPLETE} ")
                          and worker.base == fields.get("Base") and not operation)
         if worker.dirty and not resumable_wip:
             raise TodoError(f"{ticket.id}: worker is dirty: {worker.path}")
         updates: dict[str, str | None] = {
-            "Stage": "BUILD", "Worktree": str(worker.path), "Branch": worker.branch,
+            "Stage": Stage.BUILD, "Worktree": str(worker.path), "Branch": worker.branch,
             "Base": worker.base if resume else facts.feature_tip, "Dispatched-At": facts.now,
             "Dispatches": str(int(fields.get("Dispatches", "0")) + 1), "Ticket-Hash": digest,
         }
@@ -1195,10 +1281,10 @@ def parse_records(message: str) -> list[Record]:
     builder quoting an example RESULT line mid-report cannot record it."""
     records = []
     patterns = {
-        "RESULT": r"RESULT: ([A-Za-z0-9_-]+) (COMPLETE|BUILD|FAILED) (.+)",
-        "VERDICT": r"# VERDICT ([A-Za-z0-9_-]+): (VERIFIED|DRIFT-DETECTED|EVIDENCE-INSUFFICIENT)",
-        "GATE": r"GATE ([A-Za-z0-9_-]+): (PASS|FAIL)",
-        "STAGE": r"STAGE ([A-Za-z0-9_-]+): (FAILED|BLOCKED) (.+)",
+        "RESULT": rf"RESULT: ([A-Za-z0-9_-]+) ({'|'.join(Result)}) (.+)",
+        "VERDICT": rf"# VERDICT ([A-Za-z0-9_-]+): ({'|'.join(Verdict)})",
+        "GATE": rf"GATE ([A-Za-z0-9_-]+): ({'|'.join(Gate)})",
+        "STAGE": rf"STAGE ([A-Za-z0-9_-]+): ({Stage.FAILED}|{Stage.BLOCKED}) (.+)",
     }
     for line in reversed(message.rstrip().splitlines()):
         found = [(role, match) for role, pattern in patterns.items()
@@ -1232,13 +1318,13 @@ def result_updates(facts: Facts, ticket: Ticket, record: Record) -> tuple[dict[s
     worker = facts.workers[record.id]
     updates: dict[str, str | None] = {}
     note = ""
-    if ticket.gate or fields.get("Stage") != "BUILD" or fields.get("Branch") == "none":
+    if ticket.gate or fields.get("Stage") != Stage.BUILD or fields.get("Branch") == "none":
         raise TodoError(f"{ticket.id}: RESULT needs a dispatched commit-mode builder")
     result = f"{record.outcome} {record.detail}"
     previous = without_time(fields.get("Builder-Result", ""))
-    if previous.startswith("COMPLETE ") and previous != result:
+    if previous.startswith(f"{Result.COMPLETE} ") and previous != result:
         raise TodoError(f"{ticket.id}: redispatch before replacing a recorded COMPLETE")
-    if record.outcome == "COMPLETE":
+    if record.outcome == Result.COMPLETE:
         errors = list(worker.errors)
         if not SHA.fullmatch(record.detail) or record.detail != worker.tip:
             errors.append("COMPLETE sha is not the owned branch tip")
@@ -1270,28 +1356,28 @@ def review_updates(facts: Facts, ticket: Ticket, record: Record) -> dict[str, st
     """A reviewer VERDICT or gate GATE line. A pass is final; a gate PASS also completes the gate."""
     fields = ticket.fields
     previous = without_time(fields.get("Review", ""))
-    if previous in {"VERIFIED", "PASS"} and previous != record.outcome:
+    if previous in {Verdict.VERIFIED, Gate.PASS} and previous != record.outcome:
         raise TodoError(f"{ticket.id}: cannot change away from {previous}")
     updates: dict[str, str | None] = {}
     if record.role == "VERDICT":
         complete = without_time(fields.get("Builder-Result", "")).split()
-        if (ticket.gate or fields.get("Stage") != "BUILD" or len(complete) != 2
-                or complete[0] != "COMPLETE" or not SHA.fullmatch(complete[1])):
+        if (ticket.gate or fields.get("Stage") != Stage.BUILD or len(complete) != 2
+                or complete[0] != Result.COMPLETE or not SHA.fullmatch(complete[1])):
             raise TodoError(f"{ticket.id}: verdict needs an earlier COMPLETE")
     else:
         if not ticket.gate:
             raise TodoError(f"{ticket.id}: GATE needs a gate ticket")
         stages = {item.id: item.fields.get("Stage") for item in facts.tickets}
         deps = fields.get("Depends-On")
-        if not deps or any(stages[dep] != "COMPLETE" for dep in deps):
+        if not deps or any(stages[dep] != Stage.COMPLETE for dep in deps):
             raise TodoError(f"{ticket.id}: gate needs COMPLETE dependencies")
-        if fields.get("Stage") not in {"NEW", "COMPLETE"}:
+        if fields.get("Stage") not in {Stage.NEW, Stage.COMPLETE}:
             raise TodoError(f"{ticket.id}: gate needs NEW or previously passed COMPLETE")
-        if fields.get("Stage") == "COMPLETE" and previous != "PASS":
+        if fields.get("Stage") == Stage.COMPLETE and previous != Gate.PASS:
             raise TodoError(f"{ticket.id}: COMPLETE gate has no recorded PASS")
         if previous != record.outcome:
-            updates["Stage"] = "COMPLETE" if record.outcome == "PASS" else "NEW"
-            if record.outcome == "PASS":
+            updates["Stage"] = Stage.COMPLETE if record.outcome == Gate.PASS else Stage.NEW
+            if record.outcome == Gate.PASS:
                 updates["Completed-At"] = facts.now
     if previous != record.outcome:
         updates["Review"] = f"{record.outcome} ({facts.now})"
@@ -1301,10 +1387,10 @@ def review_updates(facts: Facts, ticket: Ticket, record: Record) -> dict[str, st
 def stage_updates(ticket: Ticket, record: Record) -> dict[str, str | None]:
     """The orchestrator's own FAILED or BLOCKED decision; BLOCKED carries the command that unblocks it."""
     fields = ticket.fields
-    if fields.get("Stage") == "COMPLETE" or fields.get("Landed"):
+    if fields.get("Stage") == Stage.COMPLETE or fields.get("Landed"):
         raise TodoError(f"{ticket.id}: cannot change a completed or landed ticket")
     updates: dict[str, str | None] = {"Stage": record.outcome, "Blocked-By": None, "Unblock-Check": None}
-    if record.outcome == "BLOCKED":
+    if record.outcome == Stage.BLOCKED:
         parts = record.detail.split(" UNBLOCK-CHECK ")
         if len(parts) != 2 or not all(part.strip() for part in parts):
             raise TodoError(f"{ticket.id}: BLOCKED needs reason UNBLOCK-CHECK command")
@@ -1492,7 +1578,7 @@ def finish_landing(facts: Facts, ticket: Ticket, candidate: str, failed: bool) -
         if tip != reviewed:
             raise TodoError("worker branch moved before deletion")
         run(facts.primary, "branch", "-D", worker.branch)
-    land_fields(ticket, {"Stage": "COMPLETE", "Completed-At": facts.now})
+    land_fields(ticket, {"Stage": Stage.COMPLETE, "Completed-At": facts.now})
     return f"{ticket.id}: COMPLETE; {candidate} on {facts.header['Feature-Branch']}\n"
 
 
@@ -1502,8 +1588,8 @@ def check_landable(facts: Facts, ticket: Ticket, worker: Worker) -> str:
     fields = ticket.fields
     if worker.errors:
         raise TodoError("; ".join(worker.errors))
-    if (ticket.gate or fields.get("Branch") == "none" or fields.get("Stage") not in {"BUILD", "COMPLETE"}
-            or outcome(fields.get("Review", "")) != "VERIFIED"):
+    if (ticket.gate or fields.get("Branch") == "none" or fields.get("Stage") not in {Stage.BUILD, Stage.COMPLETE}
+            or outcome(fields.get("Review", "")) != Verdict.VERIFIED):
         raise TodoError("land requires a VERIFIED commit-mode worker")
     if fields.get("Ticket-Hash") and fields["Ticket-Hash"] != ticket_hash(ticket):
         raise TodoError("Ticket-Hash changed; review the current scope")
@@ -1579,8 +1665,8 @@ def land(facts: Facts, ticket_id: str, log: Path | None) -> str:
     ticket = selected_tickets(facts, [ticket_id])[0]
     # Landing is serial: another ticket's retained scratch or unfinished landing must finish first.
     for other in facts.tickets:
-        if (ticket.fields.get("Stage") != "COMPLETE" and other.id != ticket_id
-                and (other.scratch_present or other.fields.get("Landed") and other.fields.get("Stage") != "COMPLETE")):
+        if (ticket.fields.get("Stage") != Stage.COMPLETE and other.id != ticket_id
+                and (other.scratch_present or other.fields.get("Landed") and other.fields.get("Stage") != Stage.COMPLETE)):
             raise TodoError(f"finish landing {other.id} before landing {ticket_id}")
     gather_write(facts, [ticket_id])
     write_guard(facts)
@@ -1622,38 +1708,23 @@ def land(facts: Facts, ticket_id: str, log: Path | None) -> str:
         promote(facts, ticket, scratch, candidate, parent)
     if not landed:
         land_fields(ticket, {"Landed": f"{candidate} on {facts.header['Feature-Branch']}"})
-    if ticket.fields.get("Stage") == "COMPLETE":
+    if ticket.fields.get("Stage") == Stage.COMPLETE:
         return f"{ticket_id}: COMPLETE (unchanged)\n"
     return finish_landing(facts, ticket, candidate, False)
 
 
-def next_action(facts: Facts, ticket: Ticket, state: str) -> str:
+def next_action(facts: Facts, ticket: Ticket, state: TicketState) -> str:
     command = f"python3 {shlex.quote(str(Path(__file__).resolve()))}"
     dag = shlex.quote(str(facts.dag))
     if facts.feature_errors:
         return "HALT: " + "; ".join(facts.feature_errors)
-    if state == "landing-failed" and not ticket.scratch_present:
+    # Its scratch is gone, so land has nothing left to do until the agent rebases the worker branch.
+    if state == TicketState.LANDING_FAILED and not ticket.scratch_present:
         return f"HALT: after-wave external rebase required, then {command} dispatch {dag} {ticket.id} --gone"
-    actions = {
-        "ready": f"{command} dispatch {dag} {ticket.id}",
-        "verified": f"{command} land {dag} {ticket.id}",
-        "landing-pending": f"{command} land {dag} {ticket.id}",
-        "landing": f"{command} land {dag} {ticket.id}",
-        "landing-failed": f"{command} land {dag} {ticket.id}",
-        "awaiting-review": f"{command} brief {dag} review {ticket.id}",
-        "gate-pending": f"{command} brief {dag} gate {ticket.id}",
-        "in-flight": "HALT: builder outcome unknown; confirm gone before dispatch --gone",
-        "returned-build": f"{command} dispatch {dag} {ticket.id} --gone",
-        "returned-failed": "HALT: builder failed; agent decides whether to resume",
-        "review-failed": "HALT: review failed; user's decision required",
-        "gate-failed": "HALT: gate failed; agent reviews evidence",
-        "waiting": "HALT: dependencies are not COMPLETE",
-        "complete": "HALT: already COMPLETE; no action",
-        "failed": "HALT: FAILED; user's decision required",
-        "blocked": "HALT: BLOCKED; satisfy Unblock-Check",
-        "unknown": "HALT: unsupported or missing ticket facts",
-    }
-    return actions[state]
+    action = ACTIONS[state]
+    if action.halt:
+        return f"HALT: {action.halt}"
+    return f"{command} {action.command.format(dag=dag, id=ticket.id)}"
 
 
 def status(facts: Facts) -> str:
@@ -1679,7 +1750,7 @@ def record(facts: Facts, message: str) -> str:
         records = parse_records(message)
     except TodoError as exc:
         # The message names no ticket, so the helper cannot tell which builder sent it; the agent can.
-        building = [ticket.id for ticket in facts.tickets if ticket.fields.get("Stage") == "BUILD" and not ticket.gate]
+        building = [ticket.id for ticket in facts.tickets if ticket.fields.get("Stage") == Stage.BUILD and not ticket.gate]
         lines = [f"RESULT: {ticket_id} BUILD {exc}" for ticket_id in building]
         if len(lines) > 1:
             lines.insert(0, "Pick one: record only the line for the builder that sent this message:")
@@ -1690,7 +1761,7 @@ def record(facts: Facts, message: str) -> str:
     except TodoError as exc:
         hint = "\n".join(f"RESULT: {item.id} BUILD {'; '.join(str(exc).splitlines())}"
                          for item in records if item.role == "RESULT"
-                         and item.outcome == "COMPLETE" and f"RESULT: {item.id} BUILD" not in str(exc))
+                         and item.outcome == Result.COMPLETE and f"RESULT: {item.id} BUILD" not in str(exc))
         raise TodoError(f"{exc}\n{hint}".rstrip()) from exc
 
 
