@@ -47,11 +47,9 @@ class PromptAppearanceTests(unittest.TestCase):
         source = (REPO / "zsh/starship.toml").read_text()
         self.assertEqual(self.light.read_text(), source.replace('palette = "mocha"', 'palette = "latte"', 1))
 
-    def test_wsl_prompt_uses_the_shared_appearance(self):
+    def test_wsl_prompt_honors_default_and_local_state_directories(self):
         self.state.write_text("light\n")
         self.assertEqual(self.prompt_config(shell="wsl/zshrc"), str(self.light))
-
-    def test_wsl_prompt_honors_state_directory_from_local_overlay(self):
         overlay = self.home / '.zshrc.d'
         overlay.mkdir()
         (overlay / 'state.zsh').write_text('export XDG_STATE_HOME="$HOME/custom-state"\n')
