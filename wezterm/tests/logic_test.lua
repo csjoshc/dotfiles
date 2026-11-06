@@ -844,6 +844,9 @@ local function mock_lease_pool(cwd, treehouse)
 	end
 	wezterm.run_child_process = function(args)
 		local line = table.concat(args, " ")
+		if args[3] == "--repository-root" then
+			return true, cwd:find("^/work/") and wezterm.json_encode(cwd) or "null", ""
+		end
 		if args[3] == "--native-argv" then
 			-- The GUI hangs on an executable that is missing, so the platform python is load-bearing.
 			check("native argv uses the platform python", args[1] == native_python, args[1])
@@ -867,7 +870,7 @@ end
 local clone_e = key_action("e", platform.mods.CMD)
 check("E0 the platform clone shortcut is bound to a callback", clone_e ~= nil)
 if clone_e then
-	local function run_clone(cwd, treehouse_ok, treehouse_out, treehouse_err, dimensions, action)
+	local function run_clone(cwd, treehouse_ok, treehouse_out, treehouse_err, dimensions, action, argv)
 		local ran_treehouse = false
 		local restore = mock_lease_pool(cwd, function()
 			ran_treehouse = true
@@ -876,7 +879,7 @@ if clone_e then
 		reset()
 		local p = mk_pane(1, {})
 		function p:get_dimensions() return dimensions or { cols = 160, viewport_rows = 44 } end
-		function p:get_foreground_process_info() return { argv = { "claude" } } end
+		function p:get_foreground_process_info() return { argv = argv or { "claude" } } end
 		function p:get_current_working_dir() return { file_path = cwd } end
 		local win = mk_window(0, true, {})
 		win.performed = {}
@@ -889,9 +892,16 @@ if clone_e then
 	local win, ran = run_clone("/tmp/notes", false, "", "not in a git or jj repository: git rev-parse --show-toplevel: fatal: not a git repository")
 	local msg = win.toasts[1] and win.toasts[1].message or ""
 	check("E1 outside a git repo it still splits", #win.performed == 1, #win.performed)
-	check("E1b and toasts a short plain message", #win.toasts == 1 and msg:find("Not a git repo", 1, true) ~= nil, msg)
+	local plain = splits[win.performed[1][1]]
+	check("E1b and relaunches the program in the same directory", plain and plain.command
+		and plain.command.cwd == "/tmp/notes" and plain.command.args ~= nil and #win.toasts == 0)
 	check("E1c without git's raw error text", msg:find("fatal", 1, true) == nil and msg:find("rev-parse", 1, true) == nil, msg)
 	check("E1d and does not ask treehouse for a lease", not ran)
+
+	win = run_clone("/tmp/notes", false, "", "", nil, nil, { "codex", "resume", "source-session" })
+	local resumed = splits[win.performed[1][1]]
+	check("A plain-directory clone still rejects unsafe saved-session replay", resumed and resumed.command
+		and resumed.command.args == nil and #win.toasts == 1)
 
 	win = run_clone("/work/myrepo", false, "", "pool exhausted")
 	msg = win.toasts[1] and win.toasts[1].message or ""
@@ -1062,8 +1072,9 @@ if fan then
 
 	origin, win = run_fan(300, 44, { "claude" }, "/tmp/notes")
 	split_opts = {}; collect(origin)
-	check("F7 an agent outside a repo fans out as shells that say so", lease_calls == 0 and count(runs_claude) == 0 and #split_opts == total
-		and #win.toasts == 1 and win.toasts[1].message:find("Not a git repo", 1, true) ~= nil, count(runs_claude) .. " " .. #win.toasts)
+	check("F7 an agent outside a repo fans out in place without leases", lease_calls == 0
+		and count(function(o) return runs_claude(o) and o.cwd == "/tmp/notes" end) == total
+		and #split_opts == total and #win.toasts == 0, count(runs_claude) .. " " .. #win.toasts)
 	origin, win = run_fan(300, 44, { "claude" }, nil)
 	split_opts = {}; collect(origin)
 	check("F8 unknown cwd never relaunches the agent without a lease", #split_opts == total and count(runs_claude) == 0

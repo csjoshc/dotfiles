@@ -373,7 +373,7 @@ wezterm.action_callback = function(fn) return fn end
 package.loaded.panes = nil
 local panes = require("panes")
 wezterm.action_callback = callback
-local function fan_args(argv)
+local function fan_args(argv, plain)
 	local split
 	local pane = {
 		get_foreground_process_info = function() return { argv = argv } end,
@@ -390,15 +390,20 @@ local function fan_args(argv)
 	util.find_bin = function(candidates) return candidates[1] end
 	wezterm.run_child_process = function(args)
 		local line = table.concat(args, " ")
+		if args[3] == "--repository-root" then return true, plain and "null" or wezterm.json_encode(dir), "" end
+		if args[3] == "--native-argv" then return true, args[5], "" end
 		if line:find("rev-parse --is-inside-work-tree", 1, true) then return true, "true\n", "" end
 		if line:find("branch --show-current", 1, true) then return true, "main\n", "" end
-		if line:find("treehouse", 1, true) then return true, dir .. "/lease\n", "" end
+		if line:find("treehouse", 1, true) then
+			check("Plain Windows directories never request a worktree", not plain)
+			return true, dir .. "/lease\n", ""
+		end
 		return run(args)
 	end
 	local window = { toast_notification = function() end }
 	panes.fan_out(window, pane)
 	wezterm.run_child_process, util.find_bin, platform.bin_candidates = run, find_bin, bin_candidates
-	return split and split.args
+	return split and split.args, split and split.cwd
 end
 local relaunched = fan_args({ [[C:\Program Files\agent's\agent.exe]], "--prompt", [[C:\work\ "quoted" $HOME `literal` O'Brien]], "" })
 check("W10d fan-out quotes Windows argv for PowerShell",
@@ -406,6 +411,9 @@ check("W10d fan-out quotes Windows argv for PowerShell",
 	relaunched and relaunched[#relaunched])
 check("W10e a shell in Program Files opens a plain split",
 	fan_args({ [[C:\Program Files\PowerShell\7\pwsh.exe]], "-NoLogo" }) == nil)
+local plain_args, plain_cwd = fan_args({ [[C:\Program Files\agent's\agent.exe]], "literal value" }, true)
+check("Windows fan-out outside Git relaunches in the source directory", plain_cwd == dir and plain_args
+	and plain_args[#plain_args] == [[& 'C:\Program Files\agent''s\agent.exe' 'literal value']])
 
 local pwsh = os.getenv("WEZTERM_TEST_PWSH")
 if pwsh then

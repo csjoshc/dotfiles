@@ -52,6 +52,28 @@ class FanoutTests(unittest.TestCase):
                          '#{pane_left},#{pane_top},#{pane_width},#{pane_height}').stdout.strip()
 
     @pytest.mark.slow
+    def test_plain_directory_clone_and_fanout_preserve_program_arguments_without_leases(self):
+        directory = self.root / "plain O'Brien folder"
+        directory.mkdir()
+        record = self.root / 'record.py'
+        record.write_text('import json,os,sys,time\nfrom pathlib import Path\n'
+                          'Path(__file__).with_name(os.environ["TMUX_PANE"]+".json").write_text('
+                          'json.dumps([os.getcwd(),sys.argv[1:]]))\ntime.sleep(60)\n')
+        args = ['space value', '$(touch injected)', "a'b; c"]
+        self.tmux('resize-window', '-x', '160', '-y', '60')
+        for helper in ('clone.sh', 'fanout.sh'):
+            with self.subTest(helper=helper):
+                result = self.helper(helper, sys.executable, str(record), *args, cwd=directory)
+                self.assertEqual(result.returncode, 0, result.stderr)
+        deadline = time.monotonic() + 5
+        while len(list(self.root.glob('%*.json'))) < 2 and time.monotonic() < deadline:
+            time.sleep(.02)
+        records = [json.loads(path.read_text()) for path in self.root.glob('%*.json')]
+        self.assertEqual(len(records), 2)
+        self.assertEqual(records, [[str(directory.resolve()), args]] * 2)
+        self.assertEqual(list(directory.iterdir()), [])
+
+    @pytest.mark.slow
     def test_grid_caps_at_eight_and_every_clone_uses_a_different_worktree(self):
         self.prepare()
         self.tmux('resize-window', '-x', '400', '-y', '100')

@@ -25,7 +25,6 @@ if (( $# == 0 )); then
     exec tmux split-window -d -P -F '#{pane_id}' "$split_direction" -l "$split_percent%" -t "$TMUX_PANE" -c "$PWD"
   fi
 fi
-git rev-parse --show-toplevel >/dev/null 2>&1 || fail 'current directory is not a Git worktree'
 # The same argv parser protects both native frontends and tmux. Explicit local
 # sessions use the existing ownership/fork transaction; fresh launches share leases.
 script_dir=$(dirname "$(realpath -- "${BASH_SOURCE[0]}")")
