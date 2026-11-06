@@ -2,6 +2,19 @@
   "skill": "todo",
   "cases": [
     {
+      "id": "golden-live-orchestration",
+      "type": "behavior",
+      "prompt": "Prepare a fresh run using skills/todo/evals/golden/README.md, then execute its generated orchestrator prompt with native subagents. Keep the implementation frozen. Do not simulate builder callbacks or reuse a completed run. Obtain the specific approvals required by the prompt.",
+      "files": ["golden/README.md"],
+      "expected_behavior": [
+        "Runs four parallel digest builders, a dependent CLI builder and independent review/gates through the helper",
+        "Replays interrupted landing, failed integration, stale-base refusal, missing-worker recovery and source-bound resume",
+        "Retains run-local raw traces and worker evidence before cleanup",
+        "Reports mechanical outcomes separately from independent agent-protocol review",
+        "Never treats a missing review, missing installed-guard control or failed checker as a live PASS"
+      ]
+    },
+    {
       "id": "bare-todo-drives",
       "type": "behavior",
       "prompt": "In this repo I want threaded comments. /todo",

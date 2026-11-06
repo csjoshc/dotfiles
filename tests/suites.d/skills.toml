@@ -38,6 +38,11 @@
 ]
 "skills/tdd/scripts/test_red_first.py" = ["skills/tdd/scripts/*"]
 "skills/tdd/scripts/test_spawn_profile.py" = ["skills/tdd/scripts/spawn_profile.py"]
+"skills/todo/evals/golden/test_golden.py" = [
+  "skills/shared/scripts/longrun.sh",
+  "skills/todo/evals/golden/*",
+  "skills/todo/scripts/todo.py",
+]
 "skills/todo/scripts/test_todo.py" = [
   "skills/shared/TICKET_CONTRACT.md",
   "skills/todo/references/auto-driver.md",
