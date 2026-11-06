@@ -5,7 +5,9 @@
 ]
 "tests/dt/hook_test.py" = []
 "tests/dt/lint_test.py" = []
-"tests/dt/manifest_test.py" = []
+"tests/dt/manifest_test.py" = [
+  "harness/apply.py",
+]
 "tests/dt/real_repo_test.py" = [
   "bootstrap.sh",
   "harness/apply.py",
