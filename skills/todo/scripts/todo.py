@@ -452,8 +452,7 @@ LABELS = {
               "Worktree", "Branch", "Base", "Baseline log", "Report"},
     "resume": {"Ticket", "Worktree", "Branch", "Base", "Baseline log",
                "Landing failure (if landing ejected it)", "Report", "PRD / DAG (if present)", "Re-scope"},
-    "review": {"Ticket", "Worktree", "Base", "Commit", "Report", "Result line", "Baseline log",
-               "Snapshots (when Branch is `none`)"},
+    "review": {"Ticket", "Worktree", "Base", "Commit", "Report", "Result line", "Baseline log"},
     "gate": {"Gate ticket", "Slice tickets", "Feature worktree", "PRD parity / demo policy"},
 }
 TEMPLATE_NAMES = {"review": "evidence-review", "gate": "slice-gate-review",
@@ -511,9 +510,7 @@ def reviewed_commit(ticket: Ticket) -> str:
 
 def review_values(facts: Facts, ticket: Ticket) -> dict[str, str | None]:
     fields = ticket.fields
-    branch = required(fields, "Branch")
-    if branch == "none":
-        raise TodoError(f"{ticket.id}: Branch: none needs the manual snapshot review brief")
+    required(fields, "Branch")
     commit = reviewed_commit(ticket)
     return {
         "Ticket": str(ticket.path),
@@ -523,7 +520,6 @@ def review_values(facts: Facts, ticket: Ticket) -> dict[str, str | None]:
         "Report": str(absolute(required(fields, "Report"), "Report")),
         "Result line": f"RESULT: {ticket.id} COMPLETE {commit}",
         "Baseline log": str(absolute(required(facts.header, "Baseline-Log"), "Baseline-Log")),
-        "Snapshots (when Branch is `none`)": None,
     }
 
 
@@ -1037,9 +1033,9 @@ def check_landing_attempt(ticket: Ticket, worker: Worker, attempt: int) -> None:
 
 
 def check_ownership(facts: Facts, ticket: Ticket, worker: Worker) -> None:
-    """The recorded Worktree and Branch are this ticket's, and Git registers exactly that pair."""
+    """Any recorded Worktree or Branch is this ticket's, and Git registers exactly that pair."""
     fields, path, branch = ticket.fields, worker.path, worker.branch
-    if fields.get("Stage") != Stage.NEW or fields.get("Worktree"):
+    if fields.get("Stage") != Stage.NEW or fields.get("Worktree") or fields.get("Branch"):
         if fields.get("Worktree") != str(path) or fields.get("Branch") != branch:
             worker.errors.append(f"worker ownership differs: expected {path} on {branch}")
     registrations = [item for item in facts.worktrees
@@ -1165,8 +1161,8 @@ def check_wave(facts: Facts, ids: list[str], selected: list[Ticket]) -> None:
 def check_dispatchable(facts: Facts, ticket: Ticket, worker: Worker) -> None:
     fields = ticket.fields
     stages = {item.id: item.fields.get("Stage") for item in facts.tickets}
-    if ticket.gate or fields.get("Branch") == "none":
-        raise TodoError(f"{ticket.id}: gate or Branch: none; use the gate or no-commit prose path")
+    if ticket.gate:
+        raise TodoError(f"{ticket.id}: a gate is reviewed with brief gate, not dispatched")
     if fields.get("Landed") or fields.get("Stage") not in {Stage.NEW, Stage.BUILD}:
         raise TodoError(f"{ticket.id}: dispatch requires NEW or unlanded BUILD")
     if "Depends-On" not in fields or any(stages.get(dep) != Stage.COMPLETE for dep in fields["Depends-On"]):
@@ -1318,8 +1314,8 @@ def result_updates(facts: Facts, ticket: Ticket, record: Record) -> tuple[dict[s
     worker = facts.workers[record.id]
     updates: dict[str, str | None] = {}
     note = ""
-    if ticket.gate or fields.get("Stage") != Stage.BUILD or fields.get("Branch") == "none":
-        raise TodoError(f"{ticket.id}: RESULT needs a dispatched commit-mode builder")
+    if ticket.gate or fields.get("Stage") != Stage.BUILD:
+        raise TodoError(f"{ticket.id}: RESULT needs a dispatched builder")
     result = f"{record.outcome} {record.detail}"
     previous = without_time(fields.get("Builder-Result", ""))
     if previous.startswith(f"{Result.COMPLETE} ") and previous != result:
@@ -1406,8 +1402,6 @@ def plan_record(facts: Facts, records: list[Record]) -> list[Change]:
     for record in records:
         ticket = tickets[record.id]
         note = ""
-        if ticket.fields.get("Branch") == "none":
-            raise TodoError(f"{ticket.id}: Branch: none needs the no-commit prose path")
         if record.role == "RESULT":
             updates, note = result_updates(facts, ticket, record)
         elif record.role in {"VERDICT", "GATE"}:
@@ -1583,14 +1577,14 @@ def finish_landing(facts: Facts, ticket: Ticket, candidate: str, failed: bool) -
 
 
 def check_landable(facts: Facts, ticket: Ticket, worker: Worker) -> str:
-    """Refuse anything but one VERIFIED commit-mode ticket whose reviewed commit is still the worker's.
+    """Refuse anything but one VERIFIED ticket whose reviewed commit is still the worker's.
     Returns the recorded Landed value, which is set once the feature has been fast-forwarded."""
     fields = ticket.fields
     if worker.errors:
         raise TodoError("; ".join(worker.errors))
-    if (ticket.gate or fields.get("Branch") == "none" or fields.get("Stage") not in {Stage.BUILD, Stage.COMPLETE}
+    if (ticket.gate or fields.get("Stage") not in {Stage.BUILD, Stage.COMPLETE}
             or outcome(fields.get("Review", "")) != Verdict.VERIFIED):
-        raise TodoError("land requires a VERIFIED commit-mode worker")
+        raise TodoError("land requires a VERIFIED worker")
     if fields.get("Ticket-Hash") and fields["Ticket-Hash"] != ticket_hash(ticket):
         raise TodoError("Ticket-Hash changed; review the current scope")
     review_values(facts, ticket)

@@ -309,7 +309,6 @@ def test_review_brief_repeats_inputs_not_instructions_and_preserves_verdict_slot
         assert f"**Report:** /work/{ticket_id}/report.md" in output
         assert f"**Result line:** RESULT: {ticket_id} COMPLETE {'b' * 40}\n" in output
     assert "**Baseline log:** /repo/base.log" in output
-    assert "**Snapshots" not in output
     assert set(re.findall(r"<[^>]+>", output)) == {"<Worktree>", "<id>"}
     assert "# VERDICT <id>: VERIFIED | DRIFT-DETECTED | EVIDENCE-INSUFFICIENT" in output
 
@@ -350,8 +349,7 @@ def test_brief_refuses_ambiguous_or_foreign_selection(ids):
 def test_template_labels_are_exhaustive_and_new_slots_fail_closed():
     facts = brief_facts()
     expected = {
-        "review": {"Ticket", "Worktree", "Base", "Commit", "Report", "Result line", "Baseline log",
-                   "Snapshots (when Branch is `none`)"},
+        "review": {"Ticket", "Worktree", "Base", "Commit", "Report", "Result line", "Baseline log"},
         "gate": {"Gate ticket", "Slice tickets", "Feature worktree", "PRD parity / demo policy"},
     }
     for kind, labels in expected.items():
@@ -389,7 +387,7 @@ def test_missing_dependencies_cannot_claim_ready():
     assert todo.plan(facts)[0].state == "unknown"
 
 
-def test_gate_missing_tip_or_unfinished_dependency_and_snapshot_review_refuse():
+def test_gate_missing_tip_or_unfinished_dependency_refuse():
     facts = brief_facts()
     facts.tickets.append(todo.Ticket("G", Path("/g.md"), {
         "Type": "integration-gate", "Stage": "NEW", "Depends-On": ["A"],
@@ -400,9 +398,6 @@ def test_gate_missing_tip_or_unfinished_dependency_and_snapshot_review_refuse():
     facts.feature_tip = ""
     with pytest.raises(todo.TodoError, match="Feature tip"):
         todo.brief(facts, "gate", ["G"])
-    facts.tickets[1].fields["Branch"] = "none"
-    with pytest.raises(todo.TodoError, match="snapshot"):
-        todo.brief(facts, "review", ["B"])
 
 
 def test_skill_text_routes_field_detection_and_review_to_helper():
