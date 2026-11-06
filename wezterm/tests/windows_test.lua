@@ -114,7 +114,7 @@ check("Windows uses the same installed Nerd Font family as Terminal", wezterm.to
 
 -- Shortcuts: every Mac binding has a Windows counterpart, except light mode, which has no WSL tmux
 -- or Windows Terminal theme yet (PARITY.md gaps).
-local MAC_ONLY = { ["Toggle light and dark mode"] = true }
+local MAC_ONLY = {}
 local mac_desc, win_desc = described(mac_rows), described(win_rows)
 local missing = {}
 for desc in pairs(mac_desc) do
@@ -163,7 +163,7 @@ end
 local mac_actions = action_signatures(mac, mac_platform, mac_callback_code, false)
 local win_actions = action_signatures(win, win_platform, win_callback_code, true)
 local mac_only_keys = {
-	["OPT+LeftArrow"] = true, ["OPT+RightArrow"] = true, ["CMD|SHIFT+t"] = true,
+	["OPT+LeftArrow"] = true, ["OPT+RightArrow"] = true,
 }
 local action_mismatches, missing_actions, unexpected_mac_only = {}, {}, {}
 for chord, signature in pairs(mac_actions) do
@@ -192,7 +192,7 @@ check("W1g Alt+T and Alt+N open WSL even from a PowerShell pane",
 	and win_actions["CMD+n"] == wezterm.to_string(wezterm.action.SpawnCommandInNewWindow({ domain = wsl_domain })),
 	tostring(win_actions["CMD+t"]))
 check("W1h Mac keeps WezTerm's own Cmd+T and Cmd+C", mac_actions["CMD+t"] == nil and mac_actions["CMD+c"] == nil)
-check("W1f word arrows (zsh) and light mode stay off the Windows bindings", (function()
+check("W1f word arrows (zsh) stay off the Windows bindings", (function()
 	for chord in pairs(mac_only_keys) do
 		if not mac_actions[chord] or win_actions[chord] then return false end
 	end

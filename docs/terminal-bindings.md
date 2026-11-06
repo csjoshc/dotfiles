@@ -61,7 +61,7 @@ Configuration inspection only; no live GUI behavior verified.
 | `tab.previous` | ⌘←<br>configured | ⌘←<br>configured | ⌘←<br>configured | Alt+←<br>configured | ctrl+shift+tab<br>default-reference |
 | `tab.rename` | ⇧⌘L<br>configured | ⇧⌘L<br>configured | ⇧⌘L<br>configured | Alt+Shift+L<br>configured | unbound |
 | `tab.select` | ⌘1-9<br>default-unverified | ⌘1-9<br>default-unverified | ⌘1-9<br>default-unverified | Alt+1 / Alt+2 / Alt+3 / Alt+4 / Alt+5 / Alt+6 / Alt+7 / Alt+8 / Alt+9<br>configured | ctrl+alt+1 / ctrl+alt+2 / ctrl+alt+3 / ctrl+alt+4 / ctrl+alt+5 / ctrl+alt+6 / ctrl+alt+7 / ctrl+alt+8 / ctrl+alt+9<br>default-reference |
-| `window.appearance` | ⇧⌘T<br>configured | ⇧⌘T<br>configured | unsupported | unsupported | unsupported |
+| `window.appearance` | ⇧⌘T<br>configured | ⇧⌘T<br>configured | unsupported | Alt+Shift+T<br>configured | unverified |
 | `window.fullscreen` | ⌘⏎<br>configured | ⌘⏎<br>configured | ⌃⌘F<br>default-unverified | Alt+⏎<br>configured | alt+enter / f11<br>default-reference |
 | `window.new` | ⌘N<br>default-unverified | ⌘N<br>default-unverified | ⌘N<br>default-unverified | Alt+N<br>configured | ctrl+shift+n<br>default-reference |
 
@@ -317,8 +317,8 @@ Configuration inspection only; no live GUI behavior verified.
 | `window.appearance` | iTerm2 (Mac) | Toggle light and dark mode Requires: iTerm2 Python runtime and bootstrap daemon. |
 | `window.appearance` | WezTerm (Mac) | Toggle light and dark mode |
 | `window.appearance` | Warp (Mac) | no built-in action flips between two themes; Warp stays on the Mocha theme |
-| `window.appearance` | WezTerm (Windows) | Light mode is Mac-only for now; WSL tmux and Windows Terminal have no Latte theme yet. |
-| `window.appearance` | Windows Terminal | Light mode is Mac-only for now; WSL tmux and Windows Terminal have no Latte theme yet. |
+| `window.appearance` | WezTerm (Windows) | Toggle light and dark mode |
+| `window.appearance` | Windows Terminal | The configured Windows Terminal shortcut sends the shared tmux toggle; the upstream reference has no default mapping. |
 | `window.fullscreen` | iTerm2 (Mac) | Toggle fullscreen |
 | `window.fullscreen` | WezTerm (Mac) | Toggle fullscreen |
 | `window.fullscreen` | Warp (Mac) | Toggle fullscreen (macOS menu key; Warp's input owns ⌘⏎) |

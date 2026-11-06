@@ -37,12 +37,20 @@ command -v fzf >/dev/null && source <(fzf --zsh)
 command -v zoxide >/dev/null && eval "$(zoxide init zsh)"
 for _f in "$HOME"/.zshrc.d/*.zsh(N); do source "$_f"; done
 unset _f
+. "${${(%):-%x}:A:h}/../zsh/appearance.zsh"
 [[ -r /usr/share/zsh-autosuggestions/zsh-autosuggestions.zsh ]] && {
   source /usr/share/zsh-autosuggestions/zsh-autosuggestions.zsh
   bindkey '^f' autosuggest-accept
 }
 [[ -r /usr/share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh ]] && source /usr/share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh
 # Starting/attaching tmux is explicit: tmux new-session -A -s main.
+_bootstrap_toggle_appearance() {
+  local script="${${(%):-%x}:A:h}/appearance.py"
+  python3 "$script" toggle || zle -M 'Appearance toggle failed'
+  zle redisplay
+}
+zle -N _bootstrap_toggle_appearance
+bindkey '^[[9999~' _bootstrap_toggle_appearance
 
 # Windows Terminal duplicate actions inherit the cwd reported by OSC 9;9.
 # tmux owns its own cwd; do not report a nested pane as the outer WT pane.

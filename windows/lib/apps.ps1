@@ -23,7 +23,7 @@ function ConvertTo-BootstrapTerminalKey {
 }
 
 function ConvertTo-BootstrapTerminalComparison {
-    param($Settings, [string]$FragmentPath, [string]$SchemeName, [string]$ProfileGuid)
+    param($Settings, [string]$FragmentPath, [string[]]$SchemeName, [string]$ProfileGuid)
     # Terminal rewrites equivalent action spellings, modifier order and fragment
     # provenance when saving. Compare effective settings, not its serialization.
     $value = $Settings | ConvertTo-Json -Depth 100 | ConvertFrom-Json -AsHashtable
@@ -31,9 +31,13 @@ function ConvertTo-BootstrapTerminalComparison {
     foreach ($profile in $value.profiles.list) {
         if ($profile.guid -eq $ProfileGuid -and $profile.source -eq 'bootstrap') { $profile.Remove('source') | Out-Null }
     }
-    if (-not @($value.schemes | Where-Object { $_.name -eq $SchemeName }).Count -and (Test-Path -LiteralPath $FragmentPath)) {
+    if (Test-Path -LiteralPath $FragmentPath) {
         $fragment = Get-Content -Raw -LiteralPath $FragmentPath | ConvertFrom-Json -AsHashtable
-        $value['schemes'] = @($value.schemes) + @($fragment.schemes | Where-Object { $_.name -eq $SchemeName })
+        foreach ($name in $SchemeName) {
+            if (-not @($value.schemes | Where-Object { $_.name -eq $name }).Count) {
+                $value['schemes'] = @($value.schemes) + @($fragment.schemes | Where-Object { $_.name -eq $name })
+            }
+        }
     }
     $value['schemes'] = @($value.schemes | Sort-Object name)
     if ($value.Contains('themes')) { $value['themes'] = @($value.themes | Sort-Object name) }
@@ -77,6 +81,18 @@ function Get-BootstrapTerminalHome {
     $linuxHome
 }
 
+function Get-BootstrapTerminalAppearance {
+    param([string]$Distro, [string]$LinuxHome)
+    $query = Invoke-BootstrapCommand -File 'wsl.exe' -Arguments @('--distribution', $Distro, '--exec', '/usr/bin/zsh', '-lic', 'print -r -- BOOTSTRAP_STATE=${XDG_STATE_HOME:-$HOME/.local/state}')
+    $lines = @($query.Output | Where-Object { $_ -like 'BOOTSTRAP_STATE=/*' })
+    if ($query.ExitCode -ne 0 -or $lines.Count -ne 1) { throw "Cannot resolve WSL appearance directory for $Distro" }
+    $state = ([string]$lines[0]).Substring('BOOTSTRAP_STATE='.Length)
+    if ($state -match '[\x00-\x1f\x7f]') { throw "Invalid WSL appearance directory for $Distro" }
+    $path = '\\wsl.localhost\' + $Distro + $state.Replace('/', '\') + '\dotfiles\appearance'
+    if ((Test-Path -LiteralPath $path) -and (Get-Content -Raw -LiteralPath $path).Trim() -ceq 'light') { return 'light' }
+    'dark'
+}
+
 function Set-BootstrapTerminalProfile {
     param([string]$Distro, [switch]$DryRun, [switch]$Status)
     $digest = [Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes("bootstrap:$Distro"))
@@ -92,6 +108,7 @@ function Set-BootstrapTerminalProfile {
     # Keep the home default in startingDirectory so duplicate actions can replace
     # it with the cwd reported by the active pane. --cd ~ would override that cwd.
     $linuxHome = if ($DryRun) { '/<default-user-home>' } else { Get-BootstrapTerminalHome -Distro $Distro }
+    $appearance = if ($DryRun) { 'dark' } else { Get-BootstrapTerminalAppearance -Distro $Distro -LinuxHome $linuxHome }
     $profile['startingDirectory'] = '\\wsl.localhost\' + $Distro + $linuxHome.Replace('/', '\')
     $profile['commandline'] = 'wsl.exe --distribution ' + $Distro + ' --exec zsh -l'
     $profile['hidden'] = $false
@@ -110,12 +127,14 @@ function Set-BootstrapTerminalProfile {
     $plans = foreach ($settingsPath in $settingsPaths) {
         $settings = if (Test-Path -LiteralPath $settingsPath) { Get-Content -Raw -LiteralPath $settingsPath | ConvertFrom-Json -AsHashtable } else { @{} }
         if ($settings -isnot [System.Collections.IDictionary]) { throw "Invalid Terminal settings object: $settingsPath" }
-        $before = ConvertTo-BootstrapTerminalComparison -Settings $settings -FragmentPath $path -SchemeName $desired.scheme.name -ProfileGuid $guid
+        $before = ConvertTo-BootstrapTerminalComparison -Settings $settings -FragmentPath $path -SchemeName @($desired.scheme.name, $desired.lightScheme.name, $desired.dimDarkScheme.name, $desired.dimLightScheme.name) -ProfileGuid $guid
         $settings['defaultProfile'] = $guid
         $settings['firstWindowPreference'] = 'defaultProfile'
         $settings['startupActions'] = ''
         foreach ($key in $desired.settings.Keys) { $settings[$key] = $desired.settings[$key] }
-        $settings['themes'] = @($settings.themes | Where-Object { $_.name -ne $desired.uiTheme.name }) + @($desired.uiTheme)
+        if ($appearance -eq 'light') { $settings['theme'] = $desired.uiThemeLight.name }
+        $themeNames = @($desired.uiTheme.name, $desired.uiThemeLight.name)
+        $settings['themes'] = @($settings.themes | Where-Object { $_.name -notin $themeNames }) + @($desired.uiTheme, $desired.uiThemeLight)
         if (-not $settings.profiles) { $settings['profiles'] = @{ list = @() } }
         if ($settings.profiles -isnot [System.Collections.IDictionary]) { throw "Unsupported Terminal profiles format: $settingsPath" }
         $otherProfiles = @($settings.profiles.list | Where-Object { $_.guid -ne $guid })
@@ -130,7 +149,8 @@ function Set-BootstrapTerminalProfile {
         }
         # Bootstrap is first in the profile menu as well as the default + button target.
         $settings.profiles['list'] = @($merged) + @($otherProfiles)
-        $settings['schemes'] = @($settings.schemes | Where-Object { $_.name -ne $desired.scheme.name }) + @($desired.scheme)
+        $schemeNames = @($desired.scheme.name, $desired.lightScheme.name, $desired.dimDarkScheme.name, $desired.dimLightScheme.name)
+        $settings['schemes'] = @($settings.schemes | Where-Object { $_.name -notin $schemeNames }) + @($desired.scheme, $desired.lightScheme, $desired.dimDarkScheme, $desired.dimLightScheme)
         foreach ($collection in @('actions', 'keybindings')) {
             $preserved = @(foreach ($entry in $settings[$collection]) {
                 if ($entry.id -in $managedIds -and ($collection -eq 'actions' -or $entry.id -in $managedBindingIds)) { continue }
@@ -150,14 +170,14 @@ function Set-BootstrapTerminalProfile {
             [ordered]@{ id = $_.id; command = $_.command; name = "Bootstrap: $label [$($_.keys)]" }
         }) + $paletteActions
         $settings['keybindings'] = @($settings.keybindings) + @($desired.bindings | ForEach-Object { [ordered]@{ keys = $_.keys; id = $(if ($_.command -ceq 'unbound') { 'unbound' } else { $_.id }) } })
-        $after = ConvertTo-BootstrapTerminalComparison -Settings $settings -FragmentPath $path -SchemeName $desired.scheme.name -ProfileGuid $guid
+        $after = ConvertTo-BootstrapTerminalComparison -Settings $settings -FragmentPath $path -SchemeName @($desired.scheme.name, $desired.lightScheme.name, $desired.dimDarkScheme.name, $desired.dimLightScheme.name) -ProfileGuid $guid
         if ($Status -and $before -cne $after) {
             throw "Windows Terminal launch/UI/shortcut defaults have drifted: $settingsPath"
         }
         @{ Path = $settingsPath; Value = $settings; Changed = ($before -cne $after) }
     }
     if ($Status) { Write-Host "OK Windows Terminal launch/UI/shortcut defaults for $Distro"; return }
-    Write-BootstrapJson -Path $path -Value ([ordered]@{ profiles = @($profile); schemes = @($desired.scheme) }) -DryRun:$DryRun
+    Write-BootstrapJson -Path $path -Value ([ordered]@{ profiles = @($profile); schemes = @($desired.scheme, $desired.lightScheme, $desired.dimDarkScheme, $desired.dimLightScheme) }) -DryRun:$DryRun
     foreach ($plan in $plans) { if ($plan.Changed) { Write-BootstrapJson -Path $plan.Path -Value $plan.Value -DryRun:$DryRun } }
 }
 

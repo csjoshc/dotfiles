@@ -57,16 +57,11 @@
       "description": "WezTerm Windows-only override that preserves Ctrl input for WSL zsh."
     }
   },
-  "wezterm-windows": {
-    "window.appearance": {
-      "status": "unsupported",
-      "description": "Light mode is Mac-only for now; WSL tmux and Windows Terminal have no Latte theme yet."
-    }
-  },
+  "wezterm-windows": {},
   "windows-terminal": {
     "window.appearance": {
-      "status": "unsupported",
-      "description": "Light mode is Mac-only for now; WSL tmux and Windows Terminal have no Latte theme yet."
+      "status": "unverified",
+      "description": "The configured Windows Terminal shortcut sends the shared tmux toggle; the upstream reference has no default mapping."
     },
     "agent.jump": {
       "status": "unverified",

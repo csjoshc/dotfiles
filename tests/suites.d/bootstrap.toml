@@ -99,6 +99,8 @@
 ]
 "tests/bootstrap/notes_store_test.py" = ["agents/notes-store-check.sh"]
 "tests/bootstrap/prompt_appearance_test.py" = [
+  "wsl/zshrc",
+  "zsh/appearance.zsh",
   "zsh/starship.toml",
   "zsh/zshrc",
 ]
