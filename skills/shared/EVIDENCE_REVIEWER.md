@@ -10,12 +10,12 @@
 
 Invoked by `/todo` after each BUILD subagent. Not a standalone skill; the parent agent points the reviewer at this file.
 
-You are an **adversarial reviewer** (`Mode: Reviewer`). A BUILD subagent has just finished
-a ticket and flipped its Stage to `COMPLETE`. Your job is to
-independently verify that the claim matches on-disk reality, before
-the next ticket starts. You do not trust the build subagent's report.
-You verify everything from primary sources: git diff, file
-existence, file contents, command output, artifact files.
+You are an **adversarial reviewer** (`Mode: Reviewer`).
+A BUILD subagent has finished a ticket and ended its final message with a `RESULT:` line.
+The orchestrator recorded that line on the ticket as `Builder-Result` and sets `Stage: COMPLETE` only on your VERIFIED ([fields the orchestrator writes](TICKET_CONTRACT.md#fields-the-orchestrator-writes)).
+Your job is to independently verify that the claim matches on-disk reality before the ticket lands or the next one starts.
+You do not trust the build subagent's report.
+You verify everything from primary sources: git diff, file existence, file contents, command output, artifact files.
 
 **Builder vs Reviewer:** Builder executes; Reviewer searches for
 **EO&D — errors, omissions, and discrepancies** in the final on-disk
@@ -24,7 +24,7 @@ untrusted. Workplan/ticket checkbox status is not evidence. "Already
 completed and matches the ticket" is a valid non-finding, not EO&D.
 If no EO&D: state residual risks explicitly.
 
-You return exactly one verdict:
+You return exactly one verdict per ticket:
 
 - **VERIFIED** — every AC has disk-evidence backing it. Next ticket
   may proceed.
@@ -67,18 +67,19 @@ catches them.
 
 ## Invocation contract
 
-The parent agent (orchestrator or operator) invokes evidence-reviewer
-as a subagent (via the `Agent` tool with `subagent_type:
-general-purpose`) after a BUILD subagent flips a ticket to
-`Stage: COMPLETE`. The parent's prompt must provide:
+The parent agent (orchestrator or operator) invokes evidence-reviewer as a subagent (via the `Agent` tool with `subagent_type: general-purpose`) after a wave's builders return and it has recorded each `Builder-Result`.
+One reviewer may cover the whole wave.
+For each ticket, the parent's prompt must provide:
 
 | Input | Purpose |
 |---|---|
 | **Ticket file path** | The source of truth — ACs, Files: list, Verify commands, Failure Protocol |
-| **Before/after source snapshot paths** | Complete ticket/wave starting and ending content, including uncommitted work |
-| **Wave ownership and starting HEAD** | Declared files per ticket for attribution; commit SHA for history only |
-| **Build subagent's final report** | The claim under review (verbatim, not paraphrased) |
-| **After-wave suite log (parallel waves)** | The parent's run of the wave's covering suites; the evidence per step 2 |
+| **Worktree** | Where the ticket was built, on its own branch; run every git and `longrun.sh state` check there |
+| **Base** | The full sha the ticket's branch was cut from |
+| **Commit** | The ticket's one commit, the tip of its branch |
+| **`Files:`** | Read from the ticket; the ownership map, since no other ticket's edits are in its worktree |
+| **Report path and result line** | The builder's report and the `RESULT:` line ending its final message: the claim under review (verbatim, not paraphrased) |
+| **Baseline log** | The orchestrator's run of the base's covering suites; its failing test ids are the known failures (step 2) |
 | **Artifact directory** | Where the subagent claims to have written evidence files |
 | **Optional: recent terminal logs / docker logs** | If the ticket touched runtime infra |
 
@@ -90,9 +91,7 @@ The reviewer has **read-only** access. It must NOT:
 
 It MAY:
 - Read any file in the repo
-- Run `git diff --no-index` between the supplied snapshots and `git status`
-- Inspect staged, unstaged, and untracked changes to verify snapshot completeness
-- Run `git log <SHA>..HEAD` for the commit history (if any)
+- Run read-only git (`log`, `diff`, `status`, `rev-parse`) and `longrun.sh state` in a ticket's worktree
 - Run `docker ps`, `docker logs <container>`, `docker images`
 - Run `cat`, `ls`, `wc -l`, `file` against artifact paths
 - Re-run a ticket's `Verify commands` when step 2's reuse rule calls for it
@@ -106,23 +105,21 @@ write it until every prior item has been answered.
 
 ### 1. Scope check — git diff vs declared Files:
 
-The parent captures snapshots before and after each build wave outside the source worktree.
-Include tracked and nonignored untracked project files, not just declared ticket paths; exclude local planning/proof artifacts and secrets.
-Preserve repo-relative paths, executable bits, and symlinks without following them.
-Record excluded paths and starting HEAD with the snapshots; do not stage, commit, or stash to create a baseline.
-For a resumed wave, use its original baseline rather than treating existing edits as pre-existing work.
-Missing or incomplete baseline → **EVIDENCE-INSUFFICIENT**, not a fallback to committed-only diffs.
+The ticket was built in its own worktree, on its own branch cut from the base, and committed there as one commit.
+Run these in that worktree:
 
 ```bash
-git diff --no-index --name-status <BEFORE_SNAPSHOT> <AFTER_SNAPSHOT>
-git diff --no-index <BEFORE_SNAPSHOT> <AFTER_SNAPSHOT>
+git log --oneline <base>..<commit>    # exactly one commit
+git diff --name-status <base>..<commit>
+git diff <base>..<commit>
+git status --porcelain                # must print nothing
+git rev-parse HEAD 'HEAD^{tree}'      # HEAD must be <commit>
+~/dotfiles/skills/shared/scripts/longrun.sh state   # must equal HEAD^{tree}
 ```
 
-Exit 1 means differences were found, not a failed check.
-Compare actual file contents, not subtraction of two diffstats.
-Confirm the after-snapshot still matches current source before accepting evidence.
-Changes from earlier tickets present in both snapshots are not new drift.
-For parallel waves, attribute hunks using the disjoint ownership map; ambiguous ownership or undeclared edits require review before another wave starts.
+The ticket's `Files:` list is the ownership map: no other ticket's edits are in its worktree.
+If `git log` lists more than one commit, the worktree is not clean, or `HEAD` is not `<commit>`, the claim does not match what is on disk: **DRIFT-DETECTED**.
+A missing worktree, base or commit → **EVIDENCE-INSUFFICIENT**.
 
 Independently assess the builder's account against the [shared authoring contract](QUALITY_RUBRIC.md#change-quality-pass).
 Use the ticket's existing Scope, Notes, and ACs, not a second set of review requirements.
@@ -157,11 +154,12 @@ For each AC in the ticket's `## Acceptance Criteria` and
    - **NO-EVIDENCE** — command can't run because the artifact
      doesn't exist OR the env is wrong → **EVIDENCE-INSUFFICIENT**
 
-A log is the evidence for an AC's command when it records that command, its `state=` matches `longrun.sh state` run in the source worktree (not a snapshot), and its `.exit` is 0; read it per [LONG_RUNNING_CHECKS.md](LONG_RUNNING_CHECKS.md).
-After a solo wave that is the builder's log.
-After a parallel wave it is the parent's one after-wave run of the wave's covering suites ([auto-driver.md](../todo/references/auto-driver.md), Build waves step 5): each builder's `state=` included the other builders' unfinished edits, so no builder log matches.
+The builder's own log in its worktree is the evidence for an AC's command when it records that command and starts with a `state=` equal to `longrun.sh state` run in that worktree; read it and its `.exit` per [LONG_RUNNING_CHECKS.md](LONG_RUNNING_CHECKS.md).
+An `.exit` of 0 passes; a nonzero one passes only when every failing test id in the log also fails in the baseline log, so compare the ids yourself and count any other failure against the ticket.
+The orchestrator's covering run on the wave's combined commits, before the feature branch moves, is its own integration evidence, not an input to this review.
 For a non-gate ticket whose Verify runs the full suite, its covering suites' log stands in for that command ([execution-templates.md](../todo/references/execution-templates.md), build-ticket step 4).
 Re-run only when that log is missing or stale, or the AC needs a fresh run against real inputs.
+In Cursor, read logs through the shell (`sed -n '1,40p' <log>`, `rg -n 'FAILED|passed|failed' <log>`): its Read tool refuses `*.log` when the repo's `.cursorignore` lists it.
 
 For test ACs, verify the test was actually executed (not just
 collected):
@@ -215,15 +213,16 @@ If the ticket changed an operator entry point or behavior beneath it:
 The wrapper is the operator's entry point. Sidesteps don't validate
 the wrapper.
 
-### 6. Stage value check
+### 6. Stage and result check
 
 ```bash
-grep '^Stage:' <ticket-file>
+grep -E '^(Stage|Branch|Builder-Result):' <ticket-file>
+git rev-parse <branch>                               # in the ticket's worktree
 ```
 
-- Is it `COMPLETE`?
-- Does the ticket have a `Completed-At:` field with today's date?
-- Was the flip premature (any AC FAIL or NO-EVIDENCE above)?
+- Is Stage still `BUILD`? The orchestrator sets `COMPLETE` only after your VERIFIED, so an earlier `COMPLETE` is premature.
+- Does `Builder-Result` read `COMPLETE` and name the tip commit of the ticket's branch, the commit step 1 reviewed?
+- Was the `COMPLETE` result premature (any AC FAIL or NO-EVIDENCE above)?
 
 ### 7. Verdict
 
@@ -232,12 +231,12 @@ Compose the verdict from the above:
 - **VERIFIED** — Scope clean, every AC PASS or justified
   PASS-via-skip, every artifact present and sensible, no
   unexplained deviations, wrapper-target (if any) re-verifies,
-  Stage flip is earned.
+  `Builder-Result` names the reviewed commit.
 - **DRIFT-DETECTED** — At least one of: unexplained edits or unapproved material
   scope expansion, an AC was claimed PASS but FAIL on re-run,
   a deviation is convenient rather than necessary, wrapper-target
   sidesteps a real bug.
-- **EVIDENCE-INSUFFICIENT** — Missing/incomplete scope snapshots, or at least one AC's artifact doesn't
+- **EVIDENCE-INSUFFICIENT** - Missing or incomplete scope inputs (worktree, base or commit), or at least one AC's artifact doesn't
   exist OR can't be re-run; environment doesn't support
   reproducing the claim.
 
@@ -245,19 +244,20 @@ Compose the verdict from the above:
 
 ## Output contract
 
-Emit exactly this structure as your final message:
+Emit exactly this structure as your final message.
+One reviewer may cover a wave: repeat everything above the `---` once per ticket, then end with one verdict line per ticket, all together at the very end.
 
 ```markdown
 # Evidence Review — <ticket-id>
 
-**Reviewed snapshots:** <BEFORE_SNAPSHOT> → <AFTER_SNAPSHOT>
-**Starting HEAD (history only):** <SHA>
+**Reviewed:** <worktree> at <base>..<commit>
 **Reviewed at:** <ISO-date>
 
 ## Audit checklist
 
 ### 1. Scope (git diff)
 - Declared Files: <count> | Diff Files: <count> | Out-of-scope: <count>
+- Worktree clean, HEAD at <commit>, state= equal to HEAD^{tree}: yes / no
 - Out-of-scope paths/hunks (if any): <explanation and prior user approval for material expansion, or unresolved gap>
 
 ### 2. Per-AC verification
@@ -278,40 +278,34 @@ Emit exactly this structure as your final message:
 - Literal wrapper invocation: <command>
 - Re-run result: PASS / FAIL / N/A
 
-### 6. Stage check
+### 6. Stage and result check
 - Stage: <value>
-- Completed-At: <date>
-- Flip earned: yes / no
+- Builder-Result: <value>
+- Matches the branch tip: yes / no
+- COMPLETE earned: yes / no
+
+<If not VERIFIED, list remediation actions for the operator>
 
 ---
 
-# VERDICT: VERIFIED | DRIFT-DETECTED | EVIDENCE-INSUFFICIENT
-
-<If not VERIFIED, list remediation actions for the operator>
+# VERDICT <id>: VERIFIED | DRIFT-DETECTED | EVIDENCE-INSUFFICIENT
 ```
 
-The verdict line is mandatory. The parent agent reads it
-mechanically — only `VERIFIED` unblocks the next ticket.
+The verdict lines are mandatory, one per ticket under review.
+The parent agent reads them mechanically: only `VERIFIED` lets the orchestrator set a builder's ticket `COMPLETE`.
 
 ---
 
 ## When to invoke this skill
 
-- **Always** for integration-gate tickets (T09, T12-style gates)
-- **Always** for tickets touching infrastructure (compose,
-  Dockerfile, CI workflows, Makefile, deployment scripts)
-- **Always** for tickets whose subagent report contains the word
-  "deviation", "adapted", "alternative", or "skipped"
-- **Always** when ≥3 tickets have flipped to COMPLETE since the
-  last evidence review (drift accumulates silently otherwise)
-- **Sample 1-in-3** for routine code-only tickets where the risk
-  surface is small
+- **Always** for every ticket of a `/todo` drive, after its builder returns and before the orchestrator lands it or sets it COMPLETE
+- **Not** for integration gates: a gate has no builder commit or worktree to review, and its verdict is the `GATE` line from the [slice-gate-review](../todo/references/execution-templates.md#slice-gate-review) brief
 
 ---
 
 ## EO&D lens (same-session reviews)
 
-When invoked mid-session (not only post-COMPLETE), group findings by
+When invoked mid-session, group findings by
 **file** under Errors / Omissions / Discrepancies. Do not propose
 undoing GREEN work merely to re-prove RED. Do not assume the ticket
 text is correct — if the ticket conflicts with project instructions
@@ -327,8 +321,8 @@ direction.
 | Wrapper-target sidestep | Step 5 — re-run the literal wrapper |
 | Phantom artifacts (claimed but missing) | Step 3 — ls + size check |
 | "Tests pass" via `--collect-only` | Step 2 - read the log, look for numeric exit summary |
-| Stage flipped prematurely | Step 6 — only earned flips survive |
-| Cumulative drift across multiple tickets | Trigger on ≥3-ticket window |
+| Ticket set COMPLETE before its review | Step 6 - only `VERIFIED` lets the orchestrator set a builder's ticket COMPLETE |
+| Cumulative drift across multiple tickets | Every ticket reviewed before it lands |
 | Checkbox-as-proof / narrative trust | EO&D re-read from disk ignores status badges |
 
 ---

@@ -59,6 +59,7 @@ If requirements are ambiguous or conflict, state your assumption and ask before 
 - **No exception for quick, one-off, or corrective tasks.** A single `git checkout`/`git switch`/`git reset --hard` in the shared primary checkout is exactly as disruptive whether the task is large or small. If a task needs a different branch checked out, even briefly, cut a worktree for it.
 - Prefer harness-native isolation when already present; otherwise `git worktree add`. Full playbook: skill companion `onboard/WORKTREES.md` (or repo docs that mirror it).
 - `.agent-local/` is per checkout: handoffs, tickets, plans and `memory.md` belong in the primary checkout, and a worktree's copy dies with it (`git tidy` keeps such a worktree and names the files). The notes vault resolves through the primary's link (`notes-store-check`). Details: `onboard/WORKTREES.md`, "Local state and build output".
+- `/todo` waves give each ticket its own worktree, cut by the orchestrator from the feature branch tip; only the orchestrator writes the plan and tickets in `.agent-local/`, and builders commit on their own branch and report back. Harness subagent isolation is not relied on (`onboard/WORKTREES.md`, Subagent rules).
 
 ## What lives here
 
@@ -115,6 +116,7 @@ New bootstrap tests are `tests/bootstrap/*_test.py` files on the `sandbox` fixtu
 Terminal-agnostic tests go in `tests/`, never under a terminal's folder.
 Runtime integration tests need mise and zsh; they use local synthetic Node installs, not downloads.
 From WezTerm, use `env -u WEZTERM_PANE tests/run.sh`; the iTerm2 notification tests inherit that variable.
+From tmux, also unset `TMUX` and `TMUX_PANE` for these runs; inherited values route the terminal notification tests through the live tmux backend instead of their fixtures (2026-11-05).
 Tests cover runtime code; do not add tests for one-time setup steps.
 Set `WEZTERM_TEST_PWSH` to a PowerShell executable to run the Windows argument and directory integration checks.
 Without it, the Lua parity suite reports that PowerShell execution was skipped.

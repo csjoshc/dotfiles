@@ -284,10 +284,13 @@ def warn(message: str) -> None:
     print(message, file=sys.stderr, flush=True)
 
 
-def processes() -> dict[int, Process]:
-    """Every process this user can see, by pid. Removing a worktree a process runs in ends that session."""
+def processes(lsof: Callable[[], str] | None = None) -> dict[int, Process]:
+    """Every process this user can see, by pid. Removing a worktree a process runs in ends that session.
+    lsof replaces the lsof call: the /todo helper passes one that refuses instead of seeing no process."""
     if os.path.isdir("/proc/self"):
         return {p.pid: p for p in map(proc_process, filter(str.isdigit, os.listdir("/proc"))) if p}
+    if lsof:
+        return {p.pid: p for p in parse_lsof(lsof())}
     # One lsof for every process: about 0.7 s on a loaded Mac, run beside the fetch.
     out = subprocess.run(["lsof", "-d", "cwd", "-FpRcn"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                          text=True).stdout
@@ -329,15 +332,16 @@ def resolve_base() -> tuple[str, bool]:
     return base, False
 
 
-def holds_file(path: str) -> bool:
+def holds_file(path: str, scratch: str) -> bool:
     """A regular file at or under path. Links are skipped, not followed: removing one loses nothing.
-    What cannot be read counts as held, since git worktree remove would delete it unseen."""
-    if os.path.islink(path):
+    What cannot be read counts as held, since git worktree remove would delete it unseen.
+    The folder scratch is never read, so nothing under it counts."""
+    if os.path.islink(path) or path == scratch:
         return False
     try:
         with os.scandir(path) as entries:
-            return any(e.is_file(follow_symlinks=False) or (e.is_dir(follow_symlinks=False) and holds_file(e.path))
-                       for e in entries)
+            return any(e.is_file(follow_symlinks=False)
+                       or (e.is_dir(follow_symlinks=False) and holds_file(e.path, scratch)) for e in entries)
     except NotADirectoryError:
         return os.path.isfile(path)
     except FileNotFoundError:
@@ -347,7 +351,10 @@ def holds_file(path: str) -> bool:
 
 
 def durable_entries(worktree: str) -> tuple[str, ...]:
-    return tuple(e for e in DURABLE if holds_file(os.path.join(worktree, ".agent-local", e.rstrip("/"))))
+    root = os.path.join(worktree, ".agent-local")
+    # tickets/tdd/ holds a ticket build's TOQs (skills/tdd/SCOPING.md), scratch like logs/.
+    toqs = os.path.join(root, "tickets", "tdd")
+    return tuple(e for e in DURABLE if holds_file(os.path.join(root, e.rstrip("/")), toqs))
 
 
 def is_dirty(path: str) -> bool:

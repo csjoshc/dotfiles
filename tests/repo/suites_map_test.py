@@ -273,5 +273,5 @@ def test_a_skill_reference_edit_runs_only_the_skill_audit():
 def test_a_tidy_edit_runs_the_git_group_without_the_bootstrap_files():
     # bootstrap, dt and skills read other git/ files; pulling them in made a tidy.py edit cost minutes.
     selection = selected("git/tidy.py")
-    assert selection.groups == ("git", "repo", "wsl")
-
+    assert selection.groups == ("git", "repo", "skills", "wsl")
+    assert planned("git/tidy.py").skills == ("skills/todo/scripts/test_todo_git.py",)

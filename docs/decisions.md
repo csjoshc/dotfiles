@@ -101,3 +101,26 @@ The native WSL bridge stays as the fallback, selected by `~/.config/wezterm/nati
 `wsl/tmux.conf` is also Windows Terminal's config, so its root Alt bindings are now behind `BOOTSTRAP_TMUX_FRONTEND`: Windows Terminal keeps them, while the WezTerm tmux route sends its own user keys.
 Rejected: keeping the native mux as the Windows default, which keeps the GUI/mux size split and a second set of pane semantics on the same machine.
 
+## /todo builders get their own worktrees; the orchestrator owns ticket state (2026-11-05)
+
+A 2026-11-04 dry run of a four-ticket parallel `/todo` wave (https://github.com/csjoshc/dotfiles/issues/138) reproduced two collisions in one shared working tree on the first try.
+One builder's `pre-commit run -a` reverted a sibling's in-progress edit to a tracked file with no message, and a sibling's red test failed another builder's `tests/run.sh --changed`, which selects tests by every changed file in the tree.
+The old flow also had builders write `Stage` into tickets in the primary checkout, a write Claude Code's worktree isolation refuses.
+So the orchestrator cuts one worktree per ticket from the feature branch tip and is the only writer of the plan and tickets; builders commit on their own branch and report back.
+Rejected: harness isolation for builders, because in the same run Cursor's `best-of-n-runner` ran in the primary checkout on main, and Claude Code bases a subagent worktree only on the default branch or the session's HEAD.
+Landing works like a merge queue (GitHub's merge queue, GitLab merge trains, Zuul): each ticket's commit is tested in a scratch worktree on top of the ones that landed before it, the feature branch fast-forwards only to a combination that passed, and a ticket that fails is ejected and rebuilt on the new tip with the failing log.
+Rejected: picking onto the feature branch and testing afterwards, because a failed run left every ticket stuck with `Landed` and no way out; undoing the picks on failure, the history rewrite merge queues exist to avoid; and testing the whole wave first, splitting it only after a failure, which saves runs on a clean wave but adds a second mode to a step that must resume anywhere.
+
+## /todo bookkeeping uses a deterministic helper (2026-11-05)
+
+The wave protocol still left the orchestrator editing ticket fields, copying reports and filling briefs by hand.
+`skills/todo/scripts/todo.py` owns those mechanical operations and checks the recorded worktree, branch, scope and evidence before changing them.
+The agent still selects waves, runs builders and suites, judges evidence and decides when to stop.
+Tickets and the DAG remain in the primary checkout's `.agent-local/`; a disposable worker never owns the only retained report or landing-failure evidence.
+`Landed` records the promoted commit once, rather than being rewritten whenever the feature branch is rebased.
+Rejected: a general agent runner, retry loop, worktree pool or second progress store; these would duplicate the harness and `/todo` instead of removing bookkeeping.
+The uncommitted build mode is retired rather than covered: it was the pre-2026-11-03 default kept as an opt-out, and it
+needed a second protocol (one builder in the feature worktree, before/after snapshots, hand-written fields).
+The workflow requires local commits; if the user forbids commits, stop and clarify before proceeding.
+Pushing still requires separate authorization.
+Rejected: teaching the helper snapshot review, which keeps two landing paths for one request.

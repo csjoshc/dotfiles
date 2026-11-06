@@ -1,0 +1,8 @@
+{
+  "name": "todo-workflow-animation",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@hpcc-js/wasm-graphviz": "1.30.0"
+  }
+}
