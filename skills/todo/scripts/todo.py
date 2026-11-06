@@ -360,7 +360,13 @@ def template(text: str, kind: str) -> str:
     labels = LABEL.findall(matches[0])
     if set(labels) != LABELS[kind] or len(labels) != len(set(labels)):
         raise TodoError(f"{name} template labels changed; update the fill/drop contract")
-    return matches[0].replace("~/dotfiles/skills/", f"{Path(__file__).resolve().parents[2]}/")
+    skills = Path(__file__).resolve().parents[2]
+    binding = (
+        f"Skills root: `{skills}`.\n"
+        "Use it for all skill documents and skill scripts, including references inside linked instructions.\n"
+        "Do not substitute installed or default-checkout copies.\n\n"
+    )
+    return binding + matches[0].replace("~/dotfiles/skills/", f"{skills}/")
 
 
 def fill_labels(text: str, values: dict[str, str | None]) -> str:

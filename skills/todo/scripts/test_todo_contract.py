@@ -54,7 +54,9 @@ def test_skill_has_one_bookkeeping_entry_and_names_the_no_commit_exception():
 
 
 @pytest.mark.parametrize("kind", ["build", "resume", "review", "gate"])
-def test_generated_brief_reads_the_helpers_own_skill_tree(kind):
+def test_generated_brief_reads_the_helpers_own_skill_tree(kind, monkeypatch, tmp_path):
+    skill_root = tmp_path / "branch/skills"
+    monkeypatch.setattr(todo, "__file__", str(skill_root / "todo/scripts/todo.py"))
     ticket = todo.Ticket("A", Path("/repo/.agent-local/tickets/a.md"), {
         "Stage": "BUILD", "Worktree": "/repo/.worktrees/drive-a", "Branch": "feature-a",
         "Base": "a" * 40, "Builder-Result": "COMPLETE " + "b" * 40,
@@ -75,7 +77,9 @@ def test_generated_brief_reads_the_helpers_own_skill_tree(kind):
         output = todo.brief(facts, kind, ["G"])
     else:
         output = todo.brief(facts, kind, ["A"])
-    assert str(SKILLS) in output
+    assert output.startswith(f"Skills root: `{skill_root}`.\n")
+    assert "including references inside linked instructions" in output
+    assert "Do not substitute installed or default-checkout copies." in output
     assert "~/dotfiles/skills/" not in output
 
 

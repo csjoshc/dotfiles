@@ -2,6 +2,7 @@
 
 Subagent briefs. Pointers, not pasted ticket bodies.
 In commit mode, `todo.py dispatch` and `todo.py brief` fill these templates from the DAG and ticket fields.
+Each generated brief binds skill references to the helper's skill tree, including references inside linked instructions such as the build steps used by a resume brief.
 Send the generated text unchanged through either harness runner; do not write a second brief.
 The no-commit exception fills the same templates manually with its recorded fields and snapshots.
 
