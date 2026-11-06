@@ -20,8 +20,6 @@ MANAGED = json.loads((HARNESS / "managed.json").read_text(encoding="utf-8"))
 GATE = REPO / "skills/hooks/merge-gate.py"
 ADAPTERS = REPO / "skills/hooks/adapters"
 GATE_MARK = "merge-gate"
-# Hooks this repo used to register; apply removes them so a deleted script never runs (or fails).
-RETIRED = tuple(MANAGED["retired_hooks"])
 # Drift words consumed by dt; the rest describe what apply did.
 PROBLEMS = {"MISSING", "DRIFT", "conflict"}
 
@@ -361,33 +359,3 @@ def worst(labels: list[str | None]) -> str | None:
     if not present:
         return None
     return "DRIFT" if "DRIFT" in present else "MISSING"
-
-
-def drop_retired(data: dict[str, Any]) -> str | None:
-    """Remove hook entries that run a retired script; a group they leave empty goes too."""
-    hooks = data.get("hooks")
-    if not isinstance(hooks, dict):
-        return None
-    removed = False
-    for event, groups in list(hooks.items()):
-        if not isinstance(groups, list):
-            continue
-        kept_groups = []
-        for group in groups:
-            entries = group.get("hooks") if isinstance(group, dict) else None
-            if isinstance(entries, list):
-                kept = [h for h in entries
-                        if not (isinstance(h, dict) and any(
-                            r in str(h.get("command", "")).replace("\\", "/") for r in RETIRED
-                        ))]
-                if len(kept) != len(entries):
-                    removed = True
-                    if not kept:
-                        continue
-                    group["hooks"] = kept
-            kept_groups.append(group)
-        if kept_groups:
-            hooks[event] = kept_groups
-        elif groups:
-            del hooks[event]
-    return "DRIFT" if removed else None

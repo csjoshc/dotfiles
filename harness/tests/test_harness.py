@@ -378,33 +378,12 @@ class GateTests(HarnessCase):
         self.assertEqual(link.resolve(), (REPO / "wezterm/omp/wezterm-notify.js").resolve())
 
 
-class RetiredAndDevinTests(HarnessCase):
+class DevinTests(HarnessCase):
     def devin(self, data):
         path = self.home / ".config/devin/config.json"
         path.parent.mkdir(parents=True)
         path.write_text(json.dumps(data))
         return path
-
-    def test_a_retired_hook_is_reported_and_removed_and_its_neighbours_stay(self):
-        # A Stop hook for the deleted diff-pane.sh failed with exit 127 after every Devin turn.
-        stale = {"type": "command", "command": str(REPO / "skills/hooks/diff-pane.sh"), "timeout": 5}
-        mine = {"type": "command", "command": "/opt/mine"}
-        path = self.devin({"theme_mode": "dark", "hooks": {
-            "Stop": [{"matcher": "", "hooks": [stale]}],
-            "Notification": [{"hooks": [stale, mine]}]}})
-        self.assertIn("DRIFT    devin.retired", self.apply("--check", "devin.retired").stdout)
-        self.assertEqual(self.apply("devin.retired").returncode, 0)
-        data = json.loads(path.read_text())
-        self.assertEqual(data["theme_mode"], "dark")
-        self.assertNotIn("Stop", data["hooks"])
-        self.assertEqual(data["hooks"]["Notification"], [{"hooks": [mine]}])
-        self.assertEqual(self.apply("--check", "devin.retired").returncode, 0)
-
-    def test_retired_verify_gate_is_removed(self):
-        stale = {"type": "command", "command": str(REPO / "skills/hooks/verify-gate.sh")}
-        path = self.devin({"hooks": {"PreToolUse": [{"hooks": [stale]}]}})
-        self.assertEqual(self.apply("devin.retired").returncode, 0)
-        self.assertNotIn("PreToolUse", json.loads(path.read_text())["hooks"])
 
     def test_devin_gate_runs_the_script_directly_with_devin_tool_names(self):
         path = self.devin({})
@@ -432,18 +411,22 @@ class DenyTests(HarnessCase):
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertIn("MISSING  claude.deny", result.stdout)
 
-    def test_opencode_rules_append_after_user_rules_and_drop_the_legacy_store(self):
+    def test_opencode_rules_append_after_user_rules_and_rerun_changes_nothing(self):
         config = self.home / ".config/opencode/opencode.json"
         config.parent.mkdir(parents=True)
         user = {"action": "external_directory", "resource": "*", "effect": "ask"}
-        legacy = {"action": "read", "resource": "~/.skills/*", "effect": "allow"}
-        config.write_text(json.dumps({"permissions": [user, legacy]}))
+        config.write_text(json.dumps({"permissions": [user]}))
         self.apply("opencode.permissions")
         rules = json.loads(config.read_text())["permissions"]
         self.assertEqual(rules[0], user)
-        self.assertNotIn(legacy, rules)
         self.assertEqual(rules[-1], {"action": "read", "resource": str(self.home / ".config/secrets/*"), "effect": "deny"})
+        skills = {"action": "external_directory", "resource": str(REPO / "skills/*"), "effect": "allow"}
+        self.assertEqual(rules[1], skills)
+        self.assertEqual(rules[2], {**skills, "action": "read"})
         self.assertEqual(self.apply("--check", "opencode.permissions").returncode, 0)
+        before = config.read_bytes()
+        self.apply("opencode.permissions")
+        self.assertEqual(config.read_bytes(), before)
 
 
 class CodexNotifyTests(HarnessCase):
