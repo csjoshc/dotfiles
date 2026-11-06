@@ -122,6 +122,8 @@ class DigestAcceptance(unittest.TestCase):
 
 
 class RecoveryAcceptance(unittest.TestCase):
+    feature: Path
+
     def test_unique_registration_and_validator_behavior(self):
         from rules import duration, presence
         from rules.registry import registered

@@ -13,6 +13,7 @@ SKILLS = HERE.parents[2]
 HELPER = SKILLS / "todo/scripts/todo.py"
 LONGRUN = SKILLS / "shared/scripts/longrun.sh"
 spec = importlib.util.spec_from_file_location("golden_scenarios", HERE / "scenarios.py")
+assert spec and spec.loader
 scenarios = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(scenarios)
 CASES = ("digest", "recovery")

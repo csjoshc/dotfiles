@@ -9,6 +9,7 @@ import pytest
 
 HERE = Path(__file__).resolve().parent
 spec = importlib.util.spec_from_file_location("golden", HERE / "golden.py")
+assert spec and spec.loader
 golden = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(golden)
 
