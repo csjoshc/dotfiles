@@ -21,8 +21,7 @@ APPLY = HARNESS / "apply.py"
 GATE = REPO / "skills/hooks/merge-gate.py"
 ADAPTERS = REPO / "skills/hooks/adapters"
 MATCHER = "^(permission_prompt|elicitation_dialog|elicitation_url_dialog|agent_needs_input)$"
-ROOTS = ("CLAUDE_CONFIG_DIR", "CODEX_HOME", "XDG_CONFIG_HOME", "PI_CODING_AGENT_DIR", "PI_CONFIG_DIR", "OMP_PROFILE",
-         "PI_PROFILE")
+ROOTS = ("CLAUDE_CONFIG_DIR", "CODEX_HOME", "XDG_CONFIG_HOME", "OMP_PROFILE")
 AGENTS = ("claude", "codex", "devin", "opencode", "omp")
 sys.path.insert(0, str(HARNESS))
 import apply  # noqa: E402
@@ -493,11 +492,10 @@ class OmpDefaultsTests(HarnessCase):
         (bin_dir / "omp").symlink_to(HARNESS / "tests/fake_omp.py")
         self.env["PATH"] = f"{bin_dir}{os.pathsep}{self.env['PATH']}"
         self.log = self.home / "omp.log"
-        self.env["FAKE_OMP_LOG"] = str(self.log)
         self.config = self.home / ".omp/agent/config.yml"
 
-    def omp(self, *args, root=None):
-        env = dict(self.env, PI_CODING_AGENT_DIR=str(root or self.config.parent))
+    def omp(self, *args):
+        env = dict(self.env, OMP_PROFILE="default")
         subprocess.run([str(self.home / "bin/omp"), "config", *args], env=env, check=True, capture_output=True)
 
     def keys(self, path=None):
@@ -544,8 +542,8 @@ class OmpDefaultsTests(HarnessCase):
 
     def test_a_pack_profile_gets_the_gate_but_never_the_defaults(self):
         # The pack owns its profile's provider, model and effort; this repo only adds its guard.
-        gateway = self.home / ".g-omp"
-        self.pack_profiles({"omp": ["~/.g-omp"]})
+        gateway = self.home / ".omp/profiles/work/agent"
+        self.pack_profiles({"omp": ["~/.omp/profiles/work/agent"]})
         # omp is installed (the fake on PATH), so the profile is created and gated on the first run.
         self.assertEqual(self.apply("omp").returncode, 0)
         link = gateway / "extensions/merge-gate.ts"
@@ -555,18 +553,18 @@ class OmpDefaultsTests(HarnessCase):
 
     def test_defaults_alone_never_create_a_pack_profile(self):
         # WSL runs omp.defaults on every run; that part never writes to pack profiles.
-        self.pack_profiles({"omp": ["~/.g-omp"]})
+        self.pack_profiles({"omp": ["~/.omp/profiles/work/agent"]})
         self.assertEqual(self.apply("omp.defaults").returncode, 0)
-        self.assertFalse((self.home / ".g-omp").exists())
+        self.assertFalse((self.home / ".omp/profiles/work/agent").exists())
 
-    def test_defaults_run_from_a_wrapper_session_still_target_the_default_profile(self):
-        # A wrapper-launched omp exports PI_CODING_AGENT_DIR, and a bootstrap run from inside it inherits that.
-        wrapper = self.home / ".wrapper-omp"
-        wrapper.mkdir()
-        (wrapper / "config.yml").write_text("modelRoles:\n  default: wrapper/model\n")
-        self.env["PI_CODING_AGENT_DIR"] = str(wrapper)
+    def test_defaults_run_from_a_named_session_still_target_the_default_profile(self):
+        selected = self.home / ".omp/profiles/work/agent"
+        selected.mkdir(parents=True)
+        config = selected / "config.yml"
+        config.write_text("modelRoles:\n  default: work/model\n")
+        self.env["OMP_PROFILE"] = "work"
         self.assertEqual(self.apply("omp.defaults").returncode, 0)
-        self.assertEqual((wrapper / "config.yml").read_text(), "modelRoles:\n  default: wrapper/model\n")
+        self.assertEqual(config.read_text(), "modelRoles:\n  default: work/model\n")
         self.assertIn("task.maxRecursionDepth", self.keys())
 
     def test_parser_reads_presence_from_flow_maps_comments_and_lists(self):
@@ -691,13 +689,13 @@ class SafetyTests(HarnessCase):
 
     def test_pack_profiles_get_the_guard_too(self):
         _, binary = self.guard()
-        self.pack_profiles({"claude": ["~/.g-claude"], "omp": ["~/.g-omp"]})
+        self.pack_profiles({"claude": ["~/.g-claude"], "omp": ["~/.omp/profiles/work/agent"]})
         (self.home / ".g-claude").mkdir()
-        (self.home / ".g-omp").mkdir()
+        (self.home / ".omp/profiles/work/agent").mkdir(parents=True)
         self.assertEqual(self.apply("claude.safety", "omp.safety").returncode, 0)
         self.assertIn((None, shlex.quote(str(binary)) + " hook --coding-cli"),
                       self.hook_commands(self.home / ".g-claude/settings.json"))
-        self.assertTrue((self.home / ".g-omp/extensions/cc-safety-net.js").is_symlink())
+        self.assertTrue((self.home / ".omp/profiles/work/agent/extensions/cc-safety-net.js").is_symlink())
 
     def test_a_binary_outside_the_package_is_a_conflict(self):
         binary = self.home / ".local/bin/cc-safety-net"

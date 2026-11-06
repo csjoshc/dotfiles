@@ -1,5 +1,5 @@
 // Preview a PNG where the user can see it. Two paths:
-// - inline: the agent harness renders images its read tool returns (oh-my-pi). The script
+// - inline: the agent harness renders images its read tool returns (OMP). The script
 //   only prints the path; the agent reads the file into the transcript.
 // - pane:   the harness captures tool output and repaints (Claude Code), so imgcat only
 //   renders in a session it doesn't own: one reusable iTerm2 split pane, else macOS Preview.
@@ -77,7 +77,7 @@ function showInPane(png) {
   return { pane };
 }
 
-// DIAGRAM_PREVIEW=inline|pane overrides detection. oh-my-pi also sets CLAUDECODE=1 for
+// DIAGRAM_PREVIEW=inline|pane overrides detection. OMP also sets CLAUDECODE=1 for
 // compatibility, so its own marker is checked first.
 export function previewMode(env = process.env) {
   if (env.DIAGRAM_PREVIEW === 'inline' || env.DIAGRAM_PREVIEW === 'pane') return env.DIAGRAM_PREVIEW;

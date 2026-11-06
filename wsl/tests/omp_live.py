@@ -38,7 +38,7 @@ export default function(pi) {
         home.mkdir()
         # Only test routing/runtime variables cross into the private profile.
         env = {name: os.environ[name] for name in ('PATH', 'LANG', 'TERM') if name in os.environ}
-        env.update(HOME=str(home), PI_CODING_AGENT_DIR=str(home / '.omp/agent'),
+        env.update(HOME=str(home),
                    XDG_CONFIG_HOME=str(home / '.config'), XDG_DATA_HOME=str(home / '.local/share'),
                    XDG_STATE_HOME=str(home / '.local/state'), XDG_CACHE_HOME=str(home / '.cache'),
                    TMUX=self.env['TMUX'], TMUX_PANE=self.pane,

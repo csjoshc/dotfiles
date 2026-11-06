@@ -18,7 +18,7 @@ Inspect the effective config root before editing; wrapper profiles can use a dif
 | **Claude Desktop** | `~/Library/Application Support/Claude/claude_desktop_config.json` | `mcpServers` | stdio only (http via `mcp-remote`) | Remove entry |
 | **Cursor** | `~/.cursor/mcp.json` | `mcpServers` | stdio, http, sse | Remove entry or set `"enabled": false` |
 | **VS Code** | `~/Library/Application Support/Code/User/mcp.json` | `servers` | stdio, http | Reconcile the selected user-data directory |
-| **OMP** | `~/.omp/agent/mcp.json`, or the selected `PI_CODING_AGENT_DIR` | `mcpServers` | stdio, http | Reconcile base and wrapper profiles separately |
+| **OMP** | `mcp.json` in the active OMP agent directory (default `~/.omp/agent`) | `mcpServers` | stdio, http | Reconcile base and wrapper profiles separately |
 | **Cline (VS Code)** | `~/Library/Application Support/Code/User/globalStorage/saoudrizwan.claude-dev/settings/cline_mcp_settings.json` | `mcpServers` | stdio, http, sse | `"enabled": false` supported |
 | **Roo Code (VS Code)** | `~/Library/Application Support/Code/User/globalStorage/rooveterinaryinc.roo-cline/settings/cline_mcp_settings.json` | `mcpServers` | stdio, http, sse | `"enabled": false` supported |
 | **Zed Editor** | `~/.config/zed/settings.json` | `context_servers` | stdio | Remove entry |

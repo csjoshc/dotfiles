@@ -19,7 +19,7 @@ async function deliver(state, ctx, agentName, task, focus, observation) {
   } catch {} // execFile can throw before returning a promise as well as reject it.
 }
 
-export default function bootstrapTerminalNotify(pi) {
+export default function bootstrapTerminalNotify(omp) {
   const pending = new Set()
   let lastState, observation, unsubscribe, focusEnabled = false
   let terminalFocus = 'unknown'
@@ -33,7 +33,7 @@ export default function bootstrapTerminalNotify(pi) {
     let task = ''
     if (agentName) {
       try {
-        const name = pi.getSessionName?.()
+        const name = omp.getSessionName?.()
         if (typeof name === 'string') {
           task = Array.from(name.replace(/^OMP \| /, '').replace(/[\x00-\x1f\x7f-\x9f]/g, '')).slice(0, 96).join('')
         }
@@ -71,10 +71,10 @@ export default function bootstrapTerminalNotify(pi) {
     const state = pending.size ? 'waiting' : ctx.isIdle?.() === false ? 'processing' : 'idle'
     return notify(state, ctx)
   }
-  pi.on('session_switch', (_event, ctx) => resetSession(ctx))
-  pi.on('session_branch', (_event, ctx) => resetSession(ctx))
-  pi.on('session_tree', (_event, ctx) => resetSession(ctx))
-  pi.on('session_start', (_event, ctx) => {
+  omp.on('session_switch', (_event, ctx) => resetSession(ctx))
+  omp.on('session_branch', (_event, ctx) => resetSession(ctx))
+  omp.on('session_tree', (_event, ctx) => resetSession(ctx))
+  omp.on('session_start', (_event, ctx) => {
     if (!ctx.hasUI) return
     stopFocus()
     const startup = resetSession(ctx)
@@ -93,7 +93,7 @@ export default function bootstrapTerminalNotify(pi) {
     process.once('exit', stopFocus)
     return startup
   })
-  pi.on('session_shutdown', async (_event, ctx) => {
+  omp.on('session_shutdown', async (_event, ctx) => {
     stopFocus()
     if (ctx?.hasUI) await notify('clear', ctx, '')
   })
@@ -106,30 +106,30 @@ export default function bootstrapTerminalNotify(pi) {
     if (!ctx.hasUI || !pending.delete(key) || pending.size) return
     await notify("processing", ctx)
   }
-  pi.on("agent_start", async (_event, ctx) => {
+  omp.on("agent_start", async (_event, ctx) => {
     if (!ctx.hasUI) return
     pending.clear()
     await notify("processing", ctx)
   })
-  pi.on("tool_approval_requested", async (event, ctx) => {
+  omp.on("tool_approval_requested", async (event, ctx) => {
     await begin(`approval:${event.toolCallId}`, ctx)
   })
-  pi.on("tool_approval_resolved", async (event, ctx) => {
+  omp.on("tool_approval_resolved", async (event, ctx) => {
     await end(`approval:${event.toolCallId}`, ctx)
   })
-  pi.on("tool_execution_start", async (event, ctx) => {
+  omp.on("tool_execution_start", async (event, ctx) => {
     if (event.toolName === "ask") await begin(`ask:${event.toolCallId}`, ctx)
   })
-  pi.on("tool_execution_end", async (event, ctx) => {
+  omp.on("tool_execution_end", async (event, ctx) => {
     if (event.toolName === "ask") await end(`ask:${event.toolCallId}`, ctx)
   })
-  pi.on("plan_review_requested", async (event, ctx) => {
+  omp.on("plan_review_requested", async (event, ctx) => {
     await begin(`plan:${event.reviewId}`, ctx)
   })
-  pi.on("plan_review_resolved", async (event, ctx) => {
+  omp.on("plan_review_resolved", async (event, ctx) => {
     await end(`plan:${event.reviewId}`, ctx)
   })
-  pi.on("agent_end", async (event, ctx) => {
+  omp.on("agent_end", async (event, ctx) => {
     // Extension events in 18.12.2 use willContinue; RPC/newer payloads can
     // describe the same unfinished settle with isTerminal/yielded instead.
     if (event.willContinue || event.awaitingAsyncWork ||

@@ -18,12 +18,11 @@ class OmpGuardLive(unittest.TestCase):
             env = dict(os.environ, HOME=str(home), XDG_CONFIG_HOME=str(home / '.config'),
                        XDG_STATE_HOME=str(home / '.state'), XDG_CACHE_HOME=str(home / '.cache'),
                        XDG_DATA_HOME=str(home / '.data'))
-            env.update(OMP_PROFILE='selected', PI_PROFILE='selected', PI_CONFIG_DIR='.custom-omp',
-                       PI_CODING_AGENT_DIR=str(home / 'ignored'))
+            env['OMP_PROFILE'] = 'selected'
             packs = home / '.config/bootstrap/harness.d'
             packs.mkdir(parents=True)
-            (packs / 'work.json').write_text(json.dumps({'omp': ['~/.omp-work']}))
-            for profile in (home / '.custom-omp/profiles/selected/agent', home / '.omp-work'):
+            (packs / 'work.json').write_text(json.dumps({'omp': ['~/.omp/profiles/work/agent']}))
+            for profile in (home / '.omp/profiles/selected/agent', home / '.omp/profiles/work/agent'):
                 extensions = profile / 'extensions'
                 extensions.mkdir(parents=True)
                 (extensions / 'other.mjs').write_text('import {writeFileSync} from "node:fs"; writeFileSync('

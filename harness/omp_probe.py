@@ -64,7 +64,7 @@ def run_probe() -> None:
                        "reasoning": False, "input": ["text"], "contextWindow": 8192, "maxTokens": 512,
                        "cost": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0}}]}
         extension = root / "provider.mjs"
-        extension.write_text("export default function(pi) { pi.registerProvider(" + json.dumps(provider)
+        extension.write_text("export default function(omp) { omp.registerProvider(" + json.dumps(provider)
                              + ", " + json.dumps(config_data) + "); }", encoding="utf-8")
         env = isolated_env(root, "omp")
         env["PWD"] = str(repo)

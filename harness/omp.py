@@ -41,9 +41,8 @@ def run(ctx: Context, parts: set[str]) -> list[Result]:
         results.append(link(ctx, "omp.notify", REPO / "wezterm/omp/wezterm-notify.js",
                             root / "extensions" / "wezterm-notify.js", root))
     if "defaults" in parts:
-        # Default profile only: a session started by a wrapper exports its own PI_CODING_AGENT_DIR, and
-        # following it would seed this repo's lean tool set (no subagents) into that wrapper's config.
-        results += defaults(ctx, ctx.omp_base() / "agent")
+        # Keep lean defaults out of named sessions and pack-owned profiles.
+        results += defaults(ctx, ctx.home / ".omp/agent")
     return results
 
 
@@ -107,7 +106,9 @@ def profile(ctx: Context, exe: str, root: Path) -> Result:
         return Result("omp.defaults", "MISSING", f"{config} (not set: {names})")
     if ctx.dry:
         return Result("omp.defaults", "would", f"set {names} in {config}")
-    env = dict(os.environ, PI_CODING_AGENT_DIR=str(root))
+    # Config commands must not inherit a session's profile or directory overrides.
+    env = {key: os.environ[key] for key in ("PATH", "LANG", "TMPDIR", "SystemRoot") if key in os.environ}
+    env.update(HOME=str(ctx.home), OMP_PROFILE="default")
     try:
         for setting, value in DEFAULTS.items():
             if isinstance(value, dict):

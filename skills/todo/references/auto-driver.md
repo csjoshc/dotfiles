@@ -130,7 +130,7 @@ The steps below are the orchestrator's part, the judgment and the runs the helpe
 ## Runner selection
 
 Some harnesses expose a tool that runs a model-written script of phased,
-parallel subagents (Claude Code `Workflow`, oh-my-pi `workflowz`; others will
+parallel subagents (Claude Code `Workflow`, OMP `workflowz`; others will
 follow). Use it when present; otherwise use the fallback. The skill owns the
 pipeline, the harness owns execution. Nothing below depends on one vendor.
 

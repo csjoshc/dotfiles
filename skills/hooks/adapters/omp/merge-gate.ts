@@ -1,4 +1,4 @@
-// OMP (oh-my-pi) adapter for hooks/merge-gate.py: the reference for other harnesses.
+// OMP adapter for hooks/merge-gate.py: the reference for other harnesses.
 // All policy lives in the Python gate. This file only translates OMP's tool_call event into
 // the gate's payload and the gate's exit code back into a block. Link it, do not copy:
 //   ln -s ~/dotfiles/skills/hooks/adapters/omp/merge-gate.ts ~/.omp/agent/extensions/merge-gate.ts
@@ -44,8 +44,8 @@ function verdict(payload: object): Promise<string | null> {
   });
 }
 
-export default function mergeGate(pi: ExtensionAPI) {
-  pi.on("tool_call", async (event, ctx) => {
+export default function mergeGate(omp: ExtensionAPI) {
+  omp.on("tool_call", async (event, ctx) => {
     const shell = event.toolName === "bash";
     if (!shell && !event.toolName.startsWith("mcp__")) return; // MCP tools are mcp__<server>_<tool>
     if (!mayBlock(shell, event.toolName, event.input)) return;

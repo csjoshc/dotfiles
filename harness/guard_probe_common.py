@@ -98,10 +98,10 @@ def isolated_env(root: Path, name: str) -> dict[str, str]:
            "XDG_CONFIG_HOME": str(home / ".config"), "XDG_CACHE_HOME": str(root / "cache"),
            "XDG_STATE_HOME": str(root / "state"), "XDG_DATA_HOME": str(root / "data"),
            "CODEX_HOME": str(home / ".codex"), "CLAUDE_CONFIG_DIR": str(home / ".claude"),
-           "PI_CODING_AGENT_DIR": str(home / ".omp/agent"), "OMP_SKIP_SETUP": "1",
+           "OMP_SKIP_SETUP": "1",
            "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
     config = {"claude": Path(env["CLAUDE_CONFIG_DIR"]), "codex": Path(env["CODEX_HOME"]),
-              "omp": Path(env["PI_CODING_AGENT_DIR"]), "opencode": home / ".config/opencode"}[name]
+              "omp": home / ".omp/agent", "opencode": home / ".config/opencode"}[name]
     config.mkdir(parents=True)
     result = subprocess.run([sys.executable, "-B", str(ROOT / "harness/apply.py"), "--profile", "wsl",
                              f"{name}.gate", f"{name}.safety"], env=env, cwd=root, capture_output=True,

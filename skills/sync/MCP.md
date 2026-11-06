@@ -187,9 +187,9 @@ These paths and schema differences inform reconciliation of the installed consum
 ### Cline, Roo
 - Root key `mcpServers`; check the installed schema before reconciliation.
 
-### Oh My Pi (OMP)
+### OMP
 - User config: `~/.omp/agent/mcp.json`, root key `mcpServers`.
-- Reconcile the effective OMP agent directory, including a wrapper-selected `PI_CODING_AGENT_DIR`, without replacing local model/authentication settings.
+- Reconcile the effective OMP agent directory, including named profiles selected with `OMP_PROFILE` (see `docs/operations.md#omp-profiles`), without replacing local model/authentication settings.
 - OMP uses typed `stdio`, `http` and `sse` entries with `command`/`args`/`env` or `url`/`headers`.
 - File-backed stdio credentials enter through the scoped startup helper; native OAuth remains with OMP.
 - Existing OMP-only servers and OMP fields such as `enabled`, `timeout`, `auth`, `oauth`, `instructions` and `requestIdFormat` are preserved when a shared entry is updated.
