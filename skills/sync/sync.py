@@ -20,7 +20,7 @@ import time
 from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional, cast
 
 # Standalone scripts also load through importlib in the isolated regression checks.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -29,7 +29,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "harness"))
 import harnesslib as harness_common
 import opencode as harness_opencode
 from directory_links import create_link, is_link, remove_link
-
 
 # ─── OS Detection ───────────────────────────────────────────────────────────
 
@@ -170,7 +169,7 @@ class Logger:
     def __init__(self, verbose: bool = True, log_file: Optional[Path] = None):
         self.verbose = verbose
         self.log_file = log_file
-        self.messages = []
+        self.messages: list[str] = []
 
     def log(self, level: str, message: str):
         entry = f"[{level}] {message}"
@@ -196,7 +195,7 @@ class Logger:
 
 
 if IS_WINDOWS:
-    sys.stdout.reconfigure(encoding="utf-8")
+    cast(Any, sys.stdout).reconfigure(encoding="utf-8")
 
 
 # ─── Symlink Operations ─────────────────────────────────────────────────────
@@ -514,6 +513,9 @@ def audit_permissions(config: PlatformConfig, logger: Logger) -> AuditResult:
 def repair_permissions(config: PlatformConfig, logger: Logger) -> bool:
     """Allow this checkout's skills tree, deny the secret store, drop obsolete shared-store rules."""
     path = config.config_path
+    if path is None:
+        logger.error("  No config path for permission repair")
+        return False
     try:
         data, before = harness_common.load(path)
         if harness_opencode.merge_permissions(data, opencode_rules(), HOME) is None:
@@ -621,7 +623,7 @@ def full_audit(
 def print_report(results: list[AuditResult]):
     """Print a formatted status report."""
     if IS_WINDOWS:
-        sys.stdout.reconfigure(encoding="utf-8")
+        cast(Any, sys.stdout).reconfigure(encoding="utf-8")
 
     print("\n" + "=" * 70)
     print(f"{'Platform':<20} {'Symlink':<12} {'Permissions':<14} {'Details'}")

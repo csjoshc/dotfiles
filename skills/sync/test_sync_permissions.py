@@ -8,6 +8,7 @@ import unittest
 from pathlib import Path
 
 spec = importlib.util.spec_from_file_location("sync", Path(__file__).with_name("sync.py"))
+assert spec is not None and spec.loader is not None
 sync = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(sync)
 

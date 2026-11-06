@@ -1,11 +1,11 @@
 """Materialize pinned third-party skills before harness discovery."""
 import argparse
 import json
-from pathlib import Path, PurePosixPath
 import re
 import subprocess
 import sys
 import tempfile
+from pathlib import Path, PurePosixPath
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from directory_links import create_link, is_link, remove_link

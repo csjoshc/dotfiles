@@ -15,8 +15,9 @@ import pytest
 pytestmark = pytest.mark.slow
 
 spec = importlib.util.spec_from_file_location("skill_sources", Path(__file__).with_name("skill_sources.py"))
+assert spec is not None and spec.loader is not None and spec.origin is not None
 sources = importlib.util.module_from_spec(spec)
-if spec.loader and Path(spec.origin).exists():
+if Path(spec.origin).exists():
     spec.loader.exec_module(sources)
 
 
@@ -223,6 +224,7 @@ class SourceTests(unittest.TestCase):
     def test_hidden_unicode_matches_skill_audit(self):
         audit_path = Path(__file__).parents[1] / "skillsmith/scripts/skill_audit.py"
         audit_spec = importlib.util.spec_from_file_location("skill_audit", audit_path)
+        assert audit_spec is not None and audit_spec.loader is not None
         audit = importlib.util.module_from_spec(audit_spec)
         sys.modules["skill_audit"] = audit  # its dataclasses look their module up while loading
         self.addCleanup(sys.modules.pop, "skill_audit", None)
