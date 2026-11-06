@@ -121,5 +121,6 @@ Tickets and the DAG remain in the primary checkout's `.agent-local/`; a disposab
 Rejected: a general agent runner, retry loop, worktree pool or second progress store; these would duplicate the harness and `/todo` instead of removing bookkeeping.
 The uncommitted build mode is retired rather than covered: it was the pre-2026-11-03 default kept as an opt-out, and it
 needed a second protocol (one builder in the feature worktree, before/after snapshots, hand-written fields).
-"Don't commit" now means commits stay local on the drive's branches and nothing is pushed without a yes.
+The workflow requires local commits; if the user forbids commits, stop and clarify before proceeding.
+Pushing still requires separate authorization.
 Rejected: teaching the helper snapshot review, which keeps two landing paths for one request.

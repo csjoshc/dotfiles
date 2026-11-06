@@ -49,9 +49,8 @@ The steps below are the orchestrator's part, the judgment and the runs the helpe
    or a PR endpoint, ask once whether its branches may be pushed and opened as
    PRs as their gates pass; the answer holds for the whole drive. Keep driving
    meanwhile; until a yes, push nothing.
-   If the user says not to commit, say that every commit stays local on the drive's own branches,
-   nothing is pushed without their yes, and they can squash or soft-reset the feature branch at the end;
-   then build as usual.
+   This workflow requires local commits.
+   If the user forbids commits, stop and clarify before proceeding.
    Before the first wave, and again after any rebase onto a moved default
    branch (step 7), run the suites covering every ticket's `Files:` once on
    the feature branch tip through `longrun.sh`. Keep that baseline log: every

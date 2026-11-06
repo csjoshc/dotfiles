@@ -51,7 +51,7 @@ def test_skill_has_one_bookkeeping_entry():
 
 
 def test_uncommitted_build_mode_is_retired_everywhere():
-    # One build protocol: "don't commit" keeps commits local; no snapshot review or Branch: none.
+    # One build protocol: forbidden commits halt the drive; no snapshot review or Branch: none.
     docs = [*sorted((SKILLS / "todo").rglob("*.md")), SKILLS / "shared/EVIDENCE_REVIEWER.md",
             SKILLS / "shared/TICKET_CONTRACT.md", SKILLS / "onboard/WORKFLOW_GATES.md"]
     for path in docs:
@@ -59,7 +59,8 @@ def test_uncommitted_build_mode_is_retired_everywhere():
         for term in ("no-commit", "snapshot", "branch: none", "`none`"):
             assert term not in text, f"{path}: {term}"
     driver = (SKILLS / "todo/references/auto-driver.md").read_text()
-    assert "If the user says not to commit, say that every commit stays local" in driver
+    assert "This workflow requires local commits." in driver
+    assert "If the user forbids commits, stop and clarify before proceeding." in driver
 
 
 @pytest.mark.parametrize("kind", ["build", "resume", "review", "gate"])
