@@ -167,6 +167,8 @@ def apply_appearance(mode, server):
 
 
 def main():
+    # Native GUI launches omit the user-installed tools that login shells put first.
+    os.environ["PATH"] = environment()["PATH"]
     operation, *args = sys.argv[1:]
     if operation == "appearance-path":
         print(Path(appearance_state_home()) / "dotfiles/appearance")

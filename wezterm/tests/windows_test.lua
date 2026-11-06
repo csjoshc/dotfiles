@@ -535,6 +535,40 @@ check("W14i the Windows load registers it, the Mac load does not", (function()
 	wezterm.on = real_on
 	return not on_mac and registered["update-status"] == true
 end)())
+-- A file-watch reload can read the new mode before the status tick sees a mismatch.
+do
+	local saved_look = package.loaded.look
+	local saved_path = wezterm.GLOBAL.appearance_path
+	local wsl = require("wsl")
+	local saved_call = wsl.call
+	local handlers, calls = {}, {}
+	wezterm.on = function(name, fn) handlers[name] = fn end
+	wezterm.GLOBAL.appearance_path = dir .. "/appearance"
+	local tmux_mode = "dark"
+	wsl.call = function(operation)
+		calls[#calls + 1] = operation
+		if operation == "appearance-apply" then tmux_mode = require("look").mode() end
+		return true, "", ""
+	end
+	for _, mode in ipairs({ "light", "dark" }) do
+		local file = assert(io.open(dir .. "/appearance", "w"))
+		file:write(mode .. "\n")
+		file:close()
+		package.loaded.look = nil
+		handlers = {}
+		local before = #calls
+		require("look").apply({})
+		check("W15 config evaluation does not start appearance helpers (" .. mode .. ")", #calls == before)
+		if handlers["window-config-reloaded"] then handlers["window-config-reloaded"]() end
+		check("W15 reload synchronizes tmux after the GUI already reads " .. mode,
+			#calls == before + 1 and calls[#calls] == "appearance-apply" and tmux_mode == mode)
+	end
+	wsl.call = saved_call
+	wezterm.on = real_on
+	wezterm.GLOBAL.appearance_path = saved_path
+	package.loaded.look = saved_look
+	os.remove(dir .. "/appearance")
+end
 os.getenv = real_getenv
 if sep == "\\" then
 	wezterm.run_child_process({ "cmd.exe", "/c", "rmdir", "/s", "/q", dir })
