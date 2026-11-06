@@ -130,7 +130,7 @@ Distro names with spaces require `--distribution-id` for `wsl.exe` command lines
 | Live builds | `bash wsl/tests/run.sh --acceptance` | Packages present, real C build and tmux |
 | Native memory callbacks | `python -m unittest discover -s windows/tests -p '*memory_live.py' -v` | Installed PowerShell cwd-only Unicode loading and a real native Codex SessionStart turn; requires signed-in Codex and trusted hooks |
 
-Native tests require Python 3 and PowerShell 7.3+. Linux tests require Python 3, Git, jq, zsh and tmux. The bridge requires Windows, an initialized distro and Linux jq. CI runs native Windows and Ubuntu contracts separately; it does not establish authenticated agent/Obsidian synchronization or GUI acceptance.
+Native tests require Python 3 and PowerShell 7.3+. Linux tests require Python 3, uv, Git, jq, zsh and tmux. The bridge requires Windows, an initialized distro and Linux jq. CI runs native Windows and Ubuntu contracts separately; it does not establish authenticated agent/Obsidian synchronization or GUI acceptance.
 
 Live acceptance builds in a temporary directory and uses a private tmux socket. Missing prerequisites fail it; they are not skipped or counted as successful builds. See [verification](windows-verification.md) for local results. GitHub release metadata now supplies the OMP asset and SHA-256; full package installation and live workstation builds still need workstation acceptance.
 
