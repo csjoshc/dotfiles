@@ -117,7 +117,6 @@ class KeyMapTests(unittest.TestCase):
 
     def setUp(self):
         self.lua = (WEZ / "lib/tmux_frontend.lua").read_text()
-        self.conf = (TMUX_DIR / "tmux.conf").read_text()
         self.shortcuts = (WEZ / "lib/shortcuts.lua").read_text()
 
     def test_every_overridden_behavior_exists_in_shortcuts(self):
@@ -125,31 +124,43 @@ class KeyMapTests(unittest.TestCase):
         overridden = set(re.findall(r'\["([a-z_.]+)"\] =', self.lua))
         self.assertEqual(overridden - bound, set())
 
+    @unittest.skipUnless(TMUX, "tmux is required")
+    @unittest.skipUnless(Path(WEZTERM).exists() or shutil.which("wezterm"), "WezTerm not installed")
     def test_every_user_key_sent_is_declared_and_bound_in_tmux(self):
-        sent = {int(n) for n in re.findall(r"user\((\d+)\)", self.lua)}
-        sent |= {2 + i for i in range(1, 10)}  # Cmd+1..9, built in a loop
-        pairs = re.findall(r'user-keys\[(\d+)\] "\\e\[9(\d{3})~"', self.conf)
-        self.assertTrue(pairs)
-        self.assertEqual([(int(n), int(code)) for n, code in pairs], [(int(n), int(n)) for n, _ in pairs],
+        out = show_keys(WEZ, "tmux")
+        user_key = r'SendString\("\\u\{1b\}\[9(\d{3})~"\)'
+        sent = {int(n) for n in re.findall(user_key, out)}
+        self.assertTrue(sent, "no tmux user keys sent by WezTerm")
+        if sys.platform == "darwin":
+            for key in "123456789":  # Cmd+1..9, built in a loop
+                self.assertRegex(ConfigSelectionTests.default_table(out), rf"(?m)^\s*SUPER +{key} +-> +{user_key}")
+        options, keys = self.tmux_keymap()
+        declared = {int(n): code for n, code in re.findall(r"^user-keys\[(\d+)\] (.+)$", options, re.M)}
+        self.assertEqual(sent - declared.keys(), set(), "sent but not declared in user-keys")
+        self.assertEqual({n: declared[n] for n in sent}, {n: rf"\033[{9000 + n}~" for n in sent},
                          "user-keys[n] must send ESC [ 9000+n ~")
-        declared = {int(n) for n, _ in pairs}
-        bound = {int(n) for n in re.findall(r"bind-key -n User(\d+) ", self.conf)}
-        self.assertEqual(sent - declared, set(), "sent but not declared in user-keys")
+        bound = {int(n) for n in re.findall(r"-T root\s+User(\d+)\s", keys)}
         self.assertEqual(sent - bound, set(), "sent but not bound")
+
+    def tmux_keymap(self):
+        server, env = f"wezterm-keys-{os.getpid()}", {k: v for k, v in os.environ.items() if k != "TMUX"}
+        try:
+            subprocess.run([TMUX, "-L", server, "-f", str(TMUX_DIR / "tmux.conf"), "new-session", "-d"],
+                           env=env, check=True, capture_output=True, timeout=10)
+            options = subprocess.run([TMUX, "-L", server, "show-options", "-s", "user-keys"], env=env,
+                                     check=True, capture_output=True, text=True, timeout=10).stdout
+            keys = subprocess.run([TMUX, "-L", server, "list-keys"], env=env,
+                                  check=True, capture_output=True, text=True, timeout=10).stdout
+            return options, keys
+        finally:
+            subprocess.run([TMUX, "-L", server, "kill-server"], env=env, capture_output=True, timeout=10)
 
     @unittest.skipUnless(TMUX, "tmux is required")
     def test_option_chords_reach_programs(self):
         # WezTerm's left Option sends ESC+key, so a root M- binding (ours, or the Alt-as-Cmd ones
         # wsl/tmux.conf sets for Windows Terminal) would steal Option+key from every program.
         self.assertEqual(set(re.findall(r'\] = (\w+)\(', self.lua)), {"user"})
-        server, env = f"wezterm-keys-{os.getpid()}", {k: v for k, v in os.environ.items() if k != "TMUX"}
-        try:
-            subprocess.run([TMUX, "-L", server, "-f", str(TMUX_DIR / "tmux.conf"), "new-session", "-d"],
-                           env=env, check=True, capture_output=True, timeout=10)
-            keys = subprocess.run([TMUX, "-L", server, "list-keys"], env=env,
-                                  capture_output=True, text=True, timeout=10).stdout
-        finally:
-            subprocess.run([TMUX, "-L", server, "kill-server"], env=env, capture_output=True, timeout=10)
+        _, keys = self.tmux_keymap()
         meta = [k for k in re.findall(r"^bind-key\s+(?:-r\s+)?-T root\s+(M-\S+)", keys, re.M)
                 if not re.search("Mouse|Wheel", k)]
         self.assertTrue(re.search(r"-T root\s+User37\s", keys), "user keys not loaded")

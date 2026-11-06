@@ -24,10 +24,12 @@ type Hook = (event: unknown) => Promise<void>
 async function load(gate: string) {
   const root = mkdtempSync(join(tmpdir(), "merge-gate-"))
   roots.push(root)
-  const holder = join(root, "hooks", "adapters", "opencode")
+  const holder = join(root, "skills", "hooks", "adapters", "opencode")
   mkdirSync(holder, { recursive: true })
   copyFileSync(ADAPTER, join(holder, "merge-gate.ts"))
-  const script = join(root, "hooks", "merge-gate.py")
+  mkdirSync(join(root, "git", "guard"), { recursive: true })
+  copyFileSync(join(import.meta.dir, "../../../../git/guard/branch-policy.sh"), join(root, "git", "guard", "branch-policy.sh"))
+  const script = join(root, "skills", "hooks", "merge-gate.py")
   writeFileSync(script, gate)
   chmodSync(script, 0o755)
   const plugin = (await import(pathToFileURL(join(holder, "merge-gate.ts")).href)).default
@@ -99,6 +101,14 @@ describe("merge gate", () => {
   test("allows a code-mode MCP read through the real gate", async () => {
     const { hook } = await load(readFileSync(GATE, "utf8"))
     await expect(hook({ tool: "ghstub_get_pull_request", input: { pull_number: 1 } })).resolves.toBeUndefined()
+  })
+
+  test("real gate reads its shared policy and fails closed without it", async () => {
+    const { hook, root } = await load(readFileSync(GATE, "utf8"))
+    await expect(hook(shell("git push origin feature"))).resolves.toBeUndefined()
+    await expect(hook(shell("git push origin dev"))).rejects.toThrow("git push to a protected branch")
+    rmSync(join(root, "git", "guard", "branch-policy.sh"))
+    await expect(hook(shell("git push origin feature"))).rejects.toThrow("shared branch policy")
   })
 
   test("does not mistake an ordinary tool for a shell", async () => {

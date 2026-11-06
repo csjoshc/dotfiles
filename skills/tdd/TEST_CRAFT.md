@@ -67,7 +67,7 @@ At load 9-12 on 16 cores one start cost git 20-40 ms, python3 40-90 ms, ps 73 ms
 - **Drive a CLI's `main()` in process.** A fresh interpreter per case was most of the time of 477 merge-gate tests: run `main()` with a cleared env, the cwd, stdin and stderr patched (`skills/hooks/test_merge_gate.py`, `DtCase.dt`): 50 s to 6 s.
   Keep a few real-process tests for the entry point, stdin and import cost, and run a mutant of the code under test to prove the in-process path still fails.
 - **Start a Python test double without `site`.** A fake that needs only the stdlib runs as `python3 -I -S`: the fake `omp` went from 54 to 29 ms a call, and a first `bootstrap.sh` run makes 16 calls (`tests/bootstrap/conftest.py`).
-- **Give slow tests a tier, not a deletion.** A test that needs real git hooks, a tmux or mux server, a wall-clock timeout or an installer, and takes over 1 s, is marked `slow` and runs when its group is selected or in a plain run; a `--fast` gate that skips `slow` and `e2e` holds the loop under 30 s.
+- **Give slow tests a tier.** A test that needs real git hooks, a tmux or mux server, a wall-clock timeout or an installer, and takes over 1 s, is marked `slow` and runs when its group is selected or in a plain run; a `--fast` gate that skips `slow` and `e2e` holds the loop under 30 s.
   Give the tier its own budget so a slow test cannot hide in the cheap one.
 - **A test of a decision must not wait on the clock.** The merge gate fails closed when a git probe passes 3 s; under load that flipped allow cases to block.
   The decision tests raise the limit and the limit keeps its own test.
@@ -81,7 +81,6 @@ At load 9-12 on 16 cores one start cost git 20-40 ms, python3 40-90 ms, ps 73 ms
   Before it, `skills/sync/test_skill_sources.py` took 26-28 s with the user's git config and 7-8 s without, and signed its test commits with the user's SSH key.
 - **One test per case.** Wall is at least the longest single test, and xdist cannot split one: the status-class loop in `tests/dt/real_repo_test.py` ran 20 rows through `setUp()` in one test and took 324 s under load, longer than the rest of its group.
 - **Make races deterministic.** A fixed short timeout fails under load; start the timer only once the process it bounds has written a file the test watches (`tests/dt/dt_platform_test.py`).
-  When two tests own one racy behavior, delete the copy instead of fixing both: `tests/dt/up_test.py` dropped its kill check because `dt_platform_test.py` owns it.
 - **Fence on the channel instead of sleeping.** A fixed `sleep(0.4)` after each of 24 notify calls was most of the mux script test; the probe's colour query goes over the same tty the tint was written to, so its answer already follows the tint (`wezterm/tests/script_test.py`): 13.5 s to 4.8 s, and a stray tint on the other pane still fails 4 checks.
   An alarm that closes a window is the same cost: close it when the test is ready, and keep the alarm only as a bound for a hung client (`test_cold_start_close_and_reopen_keep_one_session`, 3.4 s to 0.4 s).
   Measure before sharing servers: the mux server was already one per run, and a tmux client call costs 19 ms.
@@ -97,7 +96,7 @@ Patterns that make tests harder to maintain — treat as warnings, not absolute 
 
 - **Obscure test** — long, complex test that checks multiple things; a test should ideally verify one behavior
 - **Conditional logic** — `if`/`else` or loops in test code; test logic should be linear
-- **Code duplication** — repeated setup blocks across test methods; extract to `@BeforeEach` / fixtures
+- **Code duplication** - review under the [testing strategy](../standards/ARCHITECTURE.md#testing-strategy).
 
 Like production code, tests should be refactored regularly.
 
@@ -186,7 +185,7 @@ See [MOCK_CONTRACT.md](./MOCK_CONTRACT.md) for rules on when mocks require a rea
 
 ## DAMP over DRY in tests
 
-Production code prefers DRY. Tests prefer **DAMP** (Descriptive And Meaningful Phrases). Each test should read like a self-contained spec — the reader shouldn't have to chase shared helpers to understand what's being verified.
+**DAMP** (Descriptive And Meaningful Phrases) keeps each test readable under the [testing strategy](../standards/ARCHITECTURE.md#testing-strategy).
 
 ```python
 # DAMP — each test stands alone
@@ -198,8 +197,6 @@ def test_trims_whitespace_from_titles():
     task = create_task(title="  Buy groceries  ", assignee="user-1")
     assert task.title == "Buy groceries"
 ```
-
-Duplication in tests is fine when it makes each test independently legible. Extract shared setup only when the duplication actively obscures intent.
 
 ---
 

@@ -127,12 +127,15 @@ Anti-examples (do NOT add these):
 
 `merge-gate` accepts no marker-file bypass and infers no authorization from prompts.
 The owner merges and approves in their own terminal, where the `gh` wrapper asks them to confirm, or in the GitHub UI.
-What it blocks and what stays out of scope is listed in the `merge-gate.py` docstring; the code is the single source.
+The classifier and its scope belong to `skills/hooks/merge-gate.py`; protected names come from `git/guard/branch-policy.sh`.
+The gate queries that helper lazily through `sh`, resolves it from the canonical gate checkout, and caches the result per process.
+Policy query failures return 2 (fail closed).
+The primary-checkout `main`/`master` rule remains separate from the protected-name set.
 Land work by pushing a branch, opening a PR and letting the owner merge it; `~/dotfiles/skills` has no exception.
 On a block the agent stages the command for the owner with `~/dotfiles/skills/shared/scripts/side-pane.sh stage '<cmd>'` and shows it in a code block.
 That call types the commands without Enter, so it is the one sanctioned retry; the gate allows it only as a lone call of single-quoted arguments (one per command, joined with ` && `), and `side-pane.sh` refuses multi-line text.
 Any other attempt to run the command is a workaround.
-Git probes inside the gate time out at 1s (the hook's budget is 5s), and a timeout blocks.
+Git and policy probes share the existing `PROBE_BUDGET` in the gate code, within the harness timeout; probe failure or timeout blocks.
 
 ## Guard sync
 
@@ -140,7 +143,8 @@ Git probes inside the gate time out at 1s (the hook's budget is 5s), and a timeo
 Installing hooks in an individual repository is `/onboard` step 0g; the two skills do not overlap.
 This is an agent procedure, not another installer or a new skill.
 The skill count is unchanged.
-The dotfiles repo owns executable Git guards and machine setup facts; `skills/hooks/merge-gate.py` owns the native agent gate.
+The dotfiles repo owns executable Git guards, their sourced branch policy and machine setup facts; `skills/hooks/merge-gate.py` owns the native agent classifier.
+For policy-link dependencies and copied-stub rollout, follow `BOM.md#git-guards` in the approved primary checkout.
 Retire the older bootstrap repo-crawling installation path in favor of BOM reconciliation; do not reintroduce it under `/sync`.
 
 ### Reconcile

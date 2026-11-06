@@ -5,6 +5,12 @@
 # A branch another worktree has checked out (or is rebasing) moves only from that worktree;
 # git checks that for checkout and `branch -f`, but not for update-ref, reset or scripts.
 [ "$1" = prepared ] || { cat >/dev/null; exit 0; }
+policy="$HOME/.config/git/branch-policy"
+if [ ! -r "$policy" ]; then
+  echo "BLOCKED [ref-guard]: shared branch policy is missing or unreadable. Reconcile bootstrap's Git guards." >&2
+  exit 1
+fi
+. "$policy" && command -v is_protected_branch >/dev/null || exit 1
 zero=0000000000000000000000000000000000000000
 tab=$(printf '\t')
 nl='
@@ -93,7 +99,7 @@ while read -r old new ref; do
     status=1
     continue
   fi
-  case "$b" in main|master|dev) ;; *) continue ;; esac
+  is_protected_branch "$b" || continue
   if [ "$new" = "$zero" ]; then
     echo "BLOCKED [ref-guard]: cannot delete $b locally." >&2; status=1; continue
   fi

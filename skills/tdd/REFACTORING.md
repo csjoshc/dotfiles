@@ -33,14 +33,5 @@ Smell list adapted from mattpocock/skills `code-review` (MIT).
 ## Refactoring Safety
 
 - Tests should pass before and after refactor
-- If tests break during refactor, you changed behavior, not just structure
+- For test duplication, setup and refactor sensitivity, apply the [testing strategy](../standards/ARCHITECTURE.md#testing-strategy).
 - Small, incremental changes with test runs between each
-
-## What to Look For
-
-After each TDD cycle, ask:
-
-- Is there duplication between tests? → Extract fixture
-- Is test setup complex? → Extract helper functions
-- Are tests coupled to implementation? → Rewrite to test behavior
-- Does the change reveal unrelated problems in existing code? → Report them separately; do not expand this task

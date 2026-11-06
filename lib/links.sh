@@ -22,6 +22,7 @@ BASE_LINKS=(
   claude/themes/claude-orange.json  "$HOME/.claude/themes/claude-orange.json"
   fresh/config.json                 "$HOME/.config/fresh/config.json"
   fresh/themes                      "$HOME/.config/fresh/themes"
+  git/guard/branch-policy.sh        "$HOME/.config/git/branch-policy"
   git/guard/protect-branches.sh     "$HOME/.config/git/protect-branches"
   git/guard/protect-refs.sh         "$HOME/.config/git/protect-refs"
   git/guard/reject-agent-trailer.sh "$HOME/.config/git/reject-agent-trailer"

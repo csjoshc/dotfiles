@@ -90,6 +90,7 @@
   "bootstrap.sh",
   "git/guard/*",
   "git/template/*",
+  "lib/links.sh",
 ]
 "tests/bootstrap/mcp_master_test.py" = [
   "bootstrap.sh",

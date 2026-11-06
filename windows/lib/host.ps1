@@ -19,7 +19,7 @@ function Assert-BootstrapPrimaryCheckout {
     }
 }
 
-# Each entry is one guard the Windows Git hooks exec by name from $HOME/.config/git.
+# Windows Git hooks exec the guards and source their shared policy from $HOME/.config/git.
 function Get-BootstrapWindowsGitGuardPaths {
     param([string]$RepoRoot)
     if ([string]::IsNullOrWhiteSpace($env:USERPROFILE)) { throw 'USERPROFILE is missing; cannot locate the Windows Git guard path.' }
@@ -33,6 +33,11 @@ function Get-BootstrapWindowsGitGuardPaths {
             Label = 'ref guard'
             Source = Join-Path $RepoRoot 'git/guard/protect-refs.sh'
             Link = Join-Path $env:USERPROFILE '.config/git/protect-refs'
+        },
+        [pscustomobject]@{
+            Label = 'branch policy'
+            Source = Join-Path $RepoRoot 'git/guard/branch-policy.sh'
+            Link = Join-Path $env:USERPROFILE '.config/git/branch-policy'
         },
         [pscustomobject]@{
             Label = 'agent-trailer guard'

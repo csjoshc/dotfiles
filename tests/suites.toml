@@ -61,6 +61,7 @@ covers = [
 [bootstrap]
 tests = ["tests/bootstrap"]
 covers = [
+  "harness/omp.py",
   "harness/tests/fake_omp.py",
   "lib/check.sh",
   "skills/sync/skill-sources.json",

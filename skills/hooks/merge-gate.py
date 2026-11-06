@@ -4,7 +4,7 @@
 Mode: halt (exit 2; harnesses relay stderr to the agent). Bypass is the user acting
 themselves (GitHub UI or their own terminal); there is deliberately no agent-side switch.
 
-Blocks, for main/master/dev:
+Blocks, with protected names owned by git/guard/branch-policy.sh:
 - gh pr merge/approve, the REST merge, ref and contents routes, GraphQL merge mutations
 - GitHub MCP merge_pull_request, enable_auto_merge, APPROVE reviews, and file writes to them
 - git push to them (bare, HEAD, --all/--mirror, globs, deletes)
@@ -39,8 +39,8 @@ import re
 import shlex
 import sys
 import time
+from functools import cache
 
-PROTECTED = {"main", "master", "dev"}
 # A `/` before gh makes it path-qualified (/opt/homebrew/bin/gh, ~/.local/bin/gh, $HOME/bin/gh),
 # and a quote after it closes a quoted path; neither matches ghc, gh-foo or a gh/ directory.
 GH = r"(?:^|[;&|(\'\"`/\\]|\s)gh(?:\.exe)?[\'\"]?(?:\s+-{1,2}\S+(?:\s+[^-\s]\S*)?)*\s+"
@@ -53,9 +53,6 @@ PATTERNS = [
     (re.compile(GH + r"pr\s+review\b[^;&|]*\s(?:--approve|-a)(?:\s|$)"), "gh pr review --approve"),
     (re.compile(GH + r"api\b[^;&|]*?/pulls/\d+/merge\b"), "REST pull merge"),
     (re.compile(GH + r"api\b[^;&|]*?/merges\b"), "REST branch merge"),
-    (re.compile(GH + r"api\b[^;&|]*?/git/refs/heads/(?:main|master|dev)\b"), "REST ref update"),
-    (re.compile(GH + r"api\b[^;&|]*?/contents/[^;&|]*?(?:branch=|ref=)(?:main|master|dev)\b"),
-     "REST commit to a protected branch"),
 ]
 # Quoted text is blanked so `echo 'gh pr merge'` passes, except when it feeds a shell.
 SHELL_WRAPPER = re.compile(
@@ -158,7 +155,35 @@ def without_data_heredocs(command: str) -> str:
 
 
 class ProbeFailed(Exception):
-    """A git probe could not answer, so the call is blocked unchecked (fail closed)."""
+    """A Git or policy probe could not answer, so the unchecked call fails closed."""
+
+
+@cache
+def protected_branches() -> frozenset[str]:
+    import subprocess
+
+    policy = os.path.join(os.path.dirname(os.path.realpath(__file__)),
+                          "../../git/guard/branch-policy.sh")
+    try:
+        proc = subprocess.run(
+            ["sh", "-c", '. "$1" && protected_branch_list', "branch-policy", policy],
+            check=False, capture_output=True, text=True,
+            timeout=PROBE_BUDGET - (time.monotonic() - STARTED))
+    except (OSError, subprocess.TimeoutExpired, UnicodeError) as exc:
+        raise ProbeFailed("shared branch policy could not be read by sh") from exc
+    if proc.returncode or not proc.stdout.strip():
+        raise ProbeFailed("shared branch policy is missing or broken; reconcile bootstrap's Git guards")
+    return frozenset(proc.stdout.splitlines())
+
+
+@cache
+def protected_rest_patterns() -> list[tuple[re.Pattern[str], str]]:
+    branches = "|".join(re.escape(branch) for branch in sorted(protected_branches()))
+    return [
+        (re.compile(GH + rf"api\b[^;&|]*?/git/refs/heads/(?:{branches})\b"), "REST ref update"),
+        (re.compile(GH + rf"api\b[^;&|]*?/contents/[^;&|]*?(?:branch=|ref=)(?:{branches})\b"),
+         "REST commit to a protected branch"),
+    ]
 
 
 def _git(repo: str, *args: str) -> str:
@@ -265,8 +290,11 @@ def pushes_to_protected(command: str, cwd: str) -> bool:
             return True
         dests = [_dest(w) for w in args if not w.startswith("-")][1:]  # drop the remote
         if not dests or "HEAD" in dests:  # bare push sends the current branch
-            dests.append(_current(repo, switched) or "main")
-        if any(dest in PROTECTED or "*" in dest for dest in dests):
+            current = _current(repo, switched)
+            if not current:
+                return True
+            dests.append(current)
+        if any(dest in protected_branches() or "*" in dest for dest in dests):
             return True
     return False
 
@@ -277,16 +305,16 @@ def _moves_ref(sub: str, args: list[str]) -> bool:
     names = [w.removeprefix("refs/heads/") for w in args if not w.startswith("-")]
     short = {c for w in flags if not w.startswith("--") for c in w[1:]}
     if sub in {"fetch", "pull"}:
-        return any(":" in w and _dest(w) in PROTECTED for w in names)  # fetch origin feat:main
+        return any(":" in w and _dest(w) in protected_branches() for w in names)  # fetch origin feat:main
     if sub == "branch" and names:
         moving = flags & {"--move", "--copy"} or short & {"m", "M", "c", "C"}
         forcing = flags & {"--force"} or short & {"f", "M", "C"}
         target = names[-1] if moving else names[0]  # `branch -f <name> [<start>]`
-        return bool(moving or forcing) and target in PROTECTED
+        return bool(moving or forcing) and target in protected_branches()
     if sub in {"checkout", "switch"}:
         recreating = short & {"B", "C"} or "--force-create" in flags
-        return bool(recreating) and any(n in PROTECTED for n in names)
-    return sub == "update-ref" and any(n in PROTECTED for n in names)
+        return bool(recreating) and any(n in protected_branches() for n in names)
+    return sub == "update-ref" and any(n in protected_branches() for n in names)
 
 
 def _imports_history(sub: str, args: list[str]) -> bool:
@@ -354,7 +382,7 @@ def moves_protected(command: str, cwd: str) -> bool:
         if _moves_ref(sub, args):
             return True
         if _imports_history(sub, args):
-            if _current(repo, switched) in PROTECTED:
+            if _current(repo, switched) in protected_branches():
                 return True
     return False
 
@@ -394,7 +422,7 @@ def reason(payload: dict) -> str | None:
         if name in MCP_BLOCKED:
             return f"MCP {name}"
         inner = args if tool.startswith("mcp__") else args.get("arguments") or {}
-        if name in MCP_BRANCH_WRITERS and str(inner.get("branch", "")) in PROTECTED:
+        if name in MCP_BRANCH_WRITERS and str(inner.get("branch", "")) in protected_branches():
             return f"MCP {name} to a protected branch"
         if name == "pull_request_review_write" and str(inner.get("event", "")).upper() == "APPROVE":
             return "MCP review APPROVE"
@@ -412,7 +440,7 @@ def reason(payload: dict) -> str | None:
     # The GraphQL check reads the original: `gh api graphql -F query=@- <<'EOF'` sends its body.
     full, command = command, without_data_heredocs(command)
     bare = command if SHELL_WRAPPER.search(command) else QUOTED.sub(_blank, command)
-    for pattern, label in PATTERNS:
+    for pattern, label in PATTERNS + protected_rest_patterns():
         if pattern.search(bare):
             return label
     if GH_GRAPHQL.search(bare) and GRAPHQL_MUTATION.search(full):
@@ -461,7 +489,7 @@ def main() -> int:
               file=sys.stderr)
         return 2
     print(f"BLOCKED [merge-gate]: {found}. Agents never merge, approve, or change "
-          f"{'/'.join(sorted(PROTECTED))}. Stage it for the user instead: run `{STAGE_HINT}` "
+          f"protected branches. Stage it for the user instead: run `{STAGE_HINT}` "
           "as the whole command (single quotes, nothing chained, no shell wrapper), and show "
           "the command in a code block. Make no other attempt to run it. "
           "After the user reports success, verify the PR is merged into the repository's current "

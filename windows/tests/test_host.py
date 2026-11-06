@@ -21,7 +21,7 @@ class HostTests(unittest.TestCase):
             root = Path(tmp) / "repo"
             (root / "git/guard").mkdir(parents=True)
             (root / ".git").mkdir()
-            for name in ("protect-branches.sh", "protect-refs.sh", "reject-agent-trailer.sh"):
+            for name in ("branch-policy.sh", "protect-branches.sh", "protect-refs.sh", "reject-agent-trailer.sh"):
                 (root / "git/guard" / name).write_text("#!/bin/sh\n")
             profile = Path(tmp) / "profile"
             env = dict(os.environ, USERPROFILE=str(profile))
@@ -29,7 +29,7 @@ class HostTests(unittest.TestCase):
             result = subprocess.run(["pwsh", "-NoProfile", "-NonInteractive", "-Command", script],
                                     env=env, text=True, capture_output=True)
             self.assertEqual(result.returncode, 0, result.stderr)
-            for name in ("protect-branches", "protect-refs", "reject-agent-trailer"):
+            for name in ("branch-policy", "protect-branches", "protect-refs", "reject-agent-trailer"):
                 link = profile / f".config/git/{name}"
                 target = os.readlink(link)
                 self.assertFalse(Path(target).is_absolute(), target)
@@ -42,7 +42,7 @@ class HostTests(unittest.TestCase):
             root = Path(tmp) / "repo"
             (root / "git/guard").mkdir(parents=True)
             (root / ".git").mkdir()
-            for name in ("protect-branches.sh", "protect-refs.sh", "reject-agent-trailer.sh"):
+            for name in ("branch-policy.sh", "protect-branches.sh", "protect-refs.sh", "reject-agent-trailer.sh"):
                 (root / "git/guard" / name).write_text("#!/bin/sh\n")
             profile = Path(tmp) / "profile"
             link = profile / ".config/git/protect-branches"
@@ -70,7 +70,7 @@ class HostTests(unittest.TestCase):
             root = base / "dotfiles"
             (root / "git/guard").mkdir(parents=True)
             (root / ".git").mkdir()
-            for name in ("protect-branches.sh", "protect-refs.sh", "reject-agent-trailer.sh"):
+            for name in ("branch-policy.sh", "protect-branches.sh", "protect-refs.sh", "reject-agent-trailer.sh"):
                 (root / "git/guard" / name).write_text("#!/bin/sh\n")
             profile = base / "profile"
             old_source = profile / "bootstrap/git/guard/protect-branches.sh"
@@ -95,7 +95,7 @@ class HostTests(unittest.TestCase):
             root = base / "dotfiles"
             (root / "git/guard").mkdir(parents=True)
             (root / ".git").mkdir()
-            for name in ("protect-branches.sh", "protect-refs.sh", "reject-agent-trailer.sh"):
+            for name in ("branch-policy.sh", "protect-branches.sh", "protect-refs.sh", "reject-agent-trailer.sh"):
                 (root / "git/guard" / name).write_text("#!/bin/sh\n")
             profile = base / "profile"
             foreign = profile / "private/guard.sh"
