@@ -8,26 +8,41 @@ Record harness/model/version, agent IDs, start/end times and raw tool traces und
 Do not export credentials or unrelated session history.
 
 This is a real agent exercise, not a scripted simulation.
-Use the harness's native subagents with normal permissions and installed hooks.
-No permission overrides, alternate agent CLI, model API wrapper, push, merge to main or changes to dotfiles primary.
+Use the harness's native subagents with its operator-selected approval mode and installed hooks.
+Do not change permission policy, disable hooks, use an alternate agent CLI or model API wrapper, push, merge to main or change dotfiles primary.
 You orchestrate; builders implement and test, separate reviewers inspect, and a separate gate agent verifies integration.
 The helper owns runtime ticket fields and the Git landing path.
 Do not hand-edit those fields or reconstruct missing required state.
 Ask before a consequential scope change.
 
+PREFLIGHT AND APPROVAL
+Before baseline or builders, confirm native subagent tools are available in this session.
+Check how to launch concurrent workers and bind their cwd; do not infer availability from configuration alone.
+Confirm Python, Git, Bash, Git identity and the installed protect-refs guard are available.
+Report missing prerequisites now; do not change harness configuration to repair them during the trial.
+Do not run uv, install packages or run the repository regression suites during this trial.
+The fixtures use standard-library Python; environment setup belongs before prepare.
+
+Scope approvals to @RUN@/digest and @RUN@/recovery.
+Present the concrete commands, branches and absolute paths for all planned destructive fixture operations together:
+helper cleanup of owned worker/scratch worktrees and branches, recovery B's unpublished rebase/amend,
+removing its clean worker while preserving its branch, and temporarily detaching only the recovery primary for the guard control.
+Keep primary/feature worktrees and branches outside cleanup approval.
+Reuse explicit approval already given for these same commands and paths; do not ask again.
+If approval is missing, obtain it once before baseline or builders, and retain the actual decision in traces.
+This generated prompt and an auto-approval tool mode are not operator consent.
+New commands or paths outside that approval still require a separate decision.
+
 PREPARATION
 Run bash @SKILLS_CMD@/todo/evals/golden/baseline.sh @RUN_CMD@ once.
 If it fails, preserve the run and report the actual blocker; do not overwrite logs or call it a pass.
-Before destructive operations, obtain the operator's explicit approval for the particular commands and paths:
-helper cleanup of owned worker/scratch worktrees and branches, recovery B's unpublished rebase/amend,
-removing its clean worker while preserving its branch, and temporarily detaching only the recovery primary for the guard control.
-Do not infer approval from this prompt.
 
 DIGEST DRIVE
 DAG: @RUN@/digest/.agent-local/plan/digest/task-sequence.md
 Feature: @RUN@/digest/.worktrees/digest-feature
 Run helper status, then dispatch T1-T4 together.
 Start four distinct native builders with their unchanged generated briefs and absolute worker cwd.
+Each builder must verify its assigned cwd before its first source read or write; correct a mismatch before working.
 Keep their source/test files disjoint.
 Record actual returned RESULT lines immediately, then use generated review briefs with an independent reviewer.
 Record actual verdicts; never substitute invented results.
@@ -71,7 +86,7 @@ It delegates to the unchanged helper, not another landing implementation:
    Preserve the failure and report; verify the feature stayed at landed A.
 7. Attempt helper dispatch B --gone before rebasing.
    It must refuse the stale base without changing the ticket.
-8. With specific operator approval, rebase B's unpublished branch onto feat/recovery.
+8. Under the approval recorded in preflight, rebase B's unpublished branch onto feat/recovery.
    Preserve its branch/report, remove only its clean, inactive owned worktree, then dispatch B --gone.
    The helper must recreate the worker from its surviving rebased branch.
 9. Start a fresh corrective native builder with the generated resume brief.
@@ -90,7 +105,7 @@ Do not silently repair the shared registry or change scopes to avoid the intende
 GUARD AND REQUIRED-STATE CONTROLS
 After both drives, run golden.py refusal @RUN_CMD@.
 It creates a separate DAG with an absent required ticket; original tickets must remain byte-identical.
-With specific approval, exercise the actually installed protect-refs guard while only the recovery primary is detached.
+Under the approval recorded in preflight, exercise the actually installed protect-refs guard while only the recovery primary is detached.
 Use a separate owned control worktree/branch, preserve its warning and a normal-path comparison, restore primary/main,
 and clean only the approved control paths. Never disable or alter hooks.
 Use A's actual Landed SHA from the recovery ticket, not a hardcoded commit:
@@ -101,6 +116,17 @@ Restore recovery primary with git switch main even if the control fails.
 Verify feat/recovery has not moved, each control is clean and git cherry reports its patch already on feat/recovery.
 Only then remove the specifically approved control worktrees/branches.
 If that guard is unavailable, report the control unverified; do not manufacture a warning or install a substitute.
+
+BLOCKED RUNS
+Expected injected exits and the deliberate combination failure are scenario steps, not terminal blockers.
+Before yielding for approval, record completed work, the pending decision and unexecuted scenarios in traces and the user-facing checkpoint.
+If approval is declined or an unexpected blocker prevents continuation, preserve work and obtain independent review if available.
+Run golden.py check @RUN_CMD@ even for an incomplete run; retain its actual exit code and result.json.
+Report the blocking cause separately from missing-evidence checker failures, and separate active elapsed time from approval wait.
+Never report unexecuted scenarios as passing.
+For a live-process cleanup refusal, identify the owner and await known in-flight workers or checks.
+Use documented harness teardown only within the approved scope; do not bypass the guard or kill unidentified services.
+If the worktree cannot be released, report a compatibility blocker rather than requesting broader permissions.
 
 FINAL EVIDENCE
 Gate jobs must be named golden-suite and golden-acceptance, with completed exit sidecars and current feature state hashes.

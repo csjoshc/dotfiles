@@ -47,6 +47,15 @@ def test_prepare_produces_two_fresh_isolated_drives_without_overwriting(git_envi
     prompt = (root / "orchestrator.txt").read_text()
     assert str(root) in prompt and "@RUN" not in prompt and "@SKILLS" not in prompt
     assert f"baseline.sh '{root}' once." in prompt
+    preflight = prompt.split("PREFLIGHT AND APPROVAL\n", 1)[1].split("\nPREPARATION", 1)[0]
+    assert "native subagent tools are available in this session" in preflight
+    assert f"Scope approvals to {root}/digest and {root}/recovery." in preflight
+    assert "Reuse explicit approval already given for these same commands and paths; do not ask again." in preflight
+    assert "Do not run uv, install packages or run the repository regression suites during this trial." in preflight
+    blocked = prompt.split("BLOCKED RUNS\n", 1)[1].split("\nFINAL EVIDENCE", 1)[0]
+    assert f"Run golden.py check '{root}'" in blocked
+    assert "approval wait" in blocked
+    assert "Never report unexecuted scenarios as passing." in blocked
     for case, ids in (("digest", {"T1", "T2", "T3", "T4", "T5", "G"}), ("recovery", {"A", "B", "C", "G"})):
         repo = root / case
         feature = repo / f".worktrees/{case}-feature"
