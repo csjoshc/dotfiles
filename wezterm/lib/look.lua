@@ -92,6 +92,12 @@ end)
 
 function M.apply(config)
 	if platform.is_windows then
+		-- A file-watch reload already reads the new mode, so the status tick sees no mismatch.
+		wezterm.on("window-config-reloaded", function()
+			local wsl = require("wsl")
+			local ok, _, err = wsl.call("appearance-apply", os.getenv("WEZTERM_TMUX_SERVER") or "wezterm")
+			if not ok then wezterm.log_error("look: appearance apply failed: " .. tostring(err)) end
+		end)
 		wezterm.on("update-status", function()
 			local now = os.time()
 			if now - (wezterm.GLOBAL.appearance_checked or 0) < 5 then return end
@@ -104,8 +110,6 @@ function M.apply(config)
 				M.STATE = wezterm.GLOBAL.appearance_path
 			end
 			if M.mode() ~= (M.theme == THEMES.light and "light" or "dark") then
-				local wsl = require("wsl")
-				wezterm.background_child_process(wsl.command("appearance-apply", os.getenv("WEZTERM_TMUX_SERVER") or "wezterm"))
 				wezterm.reload_configuration()
 			end
 		end)

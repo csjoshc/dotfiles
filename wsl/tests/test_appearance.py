@@ -15,6 +15,32 @@ spec.loader.exec_module(appearance)
 
 
 class StateTests(unittest.TestCase):
+    def test_gui_bridge_finds_installed_tmux_without_a_login_path(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            installed = root / '.local/bin/tmux'
+            installed.parent.mkdir(parents=True)
+            installed.write_text('#!/bin/sh\nprintf "%s\\n" "$*" >> "$FAKE_TMUX_LOG"\n')
+            installed.chmod(0o755)
+            system = root / 'bin/tmux'
+            system.parent.mkdir()
+            system.write_text('#!/bin/sh\necho "incompatible tmux" >&2\nexit 1\n')
+            system.chmod(0o755)
+            state = root / 'state/dotfiles/appearance'
+            state.parent.mkdir(parents=True)
+            env = dict(os.environ, HOME=tmp, PATH=str(system.parent) + ':/usr/bin:/bin',
+                       XDG_STATE_HOME=str(root / 'state'), WEZTERM_AGENT_STATUS_DIR=str(root / 'status'),
+                       FAKE_TMUX_LOG=str(root / 'tmux.log'))
+            bridge = MODULE.parents[1] / 'wezterm/wsl_bridge.py'
+            for mode in ('dark', 'light'):
+                state.write_text(mode + '\n')
+                result = subprocess.run([sys.executable, str(bridge), 'appearance-apply', 'gui-server'],
+                                        env=env, capture_output=True, text=True, timeout=10, check=False)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertTrue((root / 'tmux.log').exists(), 'installed tmux was not called')
+                self.assertIn(f'-L gui-server source-file {MODULE.parents[1]}/wezterm/tmux/theme-{mode}.conf',
+                              (root / 'tmux.log').read_text())
+
     def test_command_switches_the_managed_terminal_and_state(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
