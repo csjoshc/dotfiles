@@ -74,5 +74,49 @@ class SidePaneWezTermTests(unittest.TestCase):
         self.assertEqual(self.calls.read_text(), "cli --no-auto-start kill-pane --pane-id echo hi\n")
 
 
+FAKE_TMUX = """#!/bin/bash
+echo "$*" >> "$CALLS"
+case $1 in
+  split-window) echo 42 ;;
+  capture-pane) echo '$ ' ;;
+esac
+"""
+
+
+class SidePaneTmuxTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        (self.root / "tmux").write_text(FAKE_TMUX)
+        (self.root / "tmux").chmod(0o755)
+        self.calls = self.root / "calls"
+        self.env = {"PATH": f"{self.root}:/usr/bin:/bin", "SHELL": "/bin/sh",
+                    "TMUX": "/tmp/fake,1,0", "CALLS": str(self.calls), "HOME": str(self.root)}
+
+    def stage(self, *cmds):
+        return subprocess.run(["bash", str(SCRIPT), "stage", *cmds], cwd=self.root, env=self.env,
+                              capture_output=True, text=True, timeout=10)
+
+    def test_multiple_commands_stage_as_one_joined_line_in_one_pane(self):
+        # The whole point: a sequence shares one pane and one shell, so the cd holds.
+        result = self.stage("cd /tmp", "echo hi")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        calls = self.calls.read_text()
+        self.assertEqual(calls.count("split-window"), 1)
+        self.assertIn("send-keys -t 42 -l cd /tmp && echo hi", calls)
+
+    def test_a_command_with_operators_stays_one_step(self):
+        result = self.stage("echo a || echo b", "echo c")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("send-keys -t 42 -l { echo a || echo b; } && echo c",
+                      self.calls.read_text())
+
+    def test_close_still_takes_one_pane_id(self):
+        result = subprocess.run(["bash", str(SCRIPT), "close", "%1", "%2"], cwd=self.root,
+                                env=self.env, capture_output=True, text=True, timeout=10)
+        self.assertEqual(result.returncode, 2)
+
+
 if __name__ == "__main__":
     unittest.main()

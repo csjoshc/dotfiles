@@ -130,7 +130,7 @@ The owner merges and approves in their own terminal, where the `gh` wrapper asks
 What it blocks and what stays out of scope is listed in the `merge-gate.py` docstring; the code is the single source.
 Land work by pushing a branch, opening a PR and letting the owner merge it; `~/dotfiles/skills` has no exception.
 On a block the agent stages the command for the owner with `~/dotfiles/skills/shared/scripts/side-pane.sh stage '<cmd>'` and shows it in a code block.
-That call types the command without Enter, so it is the one sanctioned retry; the gate allows it only as a lone single-quoted call, and `side-pane.sh` refuses multi-line text.
+That call types the commands without Enter, so it is the one sanctioned retry; the gate allows it only as a lone call of single-quoted arguments (one per command, joined with ` && `), and `side-pane.sh` refuses multi-line text.
 Any other attempt to run the command is a workaround.
 Git probes inside the gate time out at 1s (the hook's budget is 5s), and a timeout blocks.
 

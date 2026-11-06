@@ -46,9 +46,12 @@ terminal. Project-level AGENTS.md adds on top.
   another choice (2026-10-22). Staging a merge command needs no "merge #N": stage it and say so,
   without restating the rule (2026-11-03).
 - Commands the user must run (merges, pushes, sudo, auth): also type them, unrun, into a side
-  pane with `~/dotfiles/skills/shared/scripts/side-pane.sh stage '<cmd>'`; keep the code block and
-  quote the `side-pane:` result line (tool output is collapsed). One action per staged line,
-  under 80 chars: a wrapped block pasted into Warp ran as two commands (2026-10-28).
+  pane with `~/dotfiles/skills/shared/scripts/side-pane.sh stage '<cmd>' [<cmd> ...]`; keep the
+  code block and quote the `side-pane:` result line (tool output is collapsed). A sequence that
+  shares state (a cd, an env var) is one call with one argument per command - the script joins
+  them with ` && ` into one pane; staging steps in separate panes loses the state (2026-11-06).
+  One action per argument, under 80 chars: a wrapped block pasted into Warp ran as two
+  commands (2026-10-28).
 - A staged squash merge passes `--body-file` with the branch's commit messages minus agent
   trailers; GitHub's default squash body concatenates them and main can't be force-pushed to
   fix it (2026-10-27).
