@@ -110,10 +110,10 @@ check("W0b a config reload keeps live status files", file_exists(4))
 os.remove(dir .. "/4")
 
 check("W0 the Windows config loads", win ~= nil and win_platform.is_windows)
-check("Windows uses the same installed Nerd Font family as Terminal", wezterm.to_string(win.font):find("JetBrainsMono Nerd Font", 1, true) ~= nil, wezterm.to_string(win.font))
+check("Windows uses the configured Nerd Font family", wezterm.to_string(win.font):find("JetBrainsMono Nerd Font", 1, true) ~= nil, wezterm.to_string(win.font))
 
--- Shortcuts: every Mac binding has a Windows counterpart, except light mode, which has no WSL tmux
--- or Windows Terminal theme yet (PARITY.md gaps).
+-- Shortcuts: every Mac binding has a Windows counterpart; explicit backend
+-- differences are documented in PARITY.md.
 local MAC_ONLY = {}
 local mac_desc, win_desc = described(mac_rows), described(win_rows)
 local missing = {}
