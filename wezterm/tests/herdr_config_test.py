@@ -59,8 +59,8 @@ def test_active_pane_stands_out_against_dimmed_inactive_borders():
     dark, light = (tomllib.loads(module.render(mode)) for mode in ("dark", "light"))
     assert dark["ui"]["accent"] == palette["catppuccin_mocha"]["sky"]
     assert light["ui"]["accent"] == palette["latte_ink"]["sky"]
-    assert dark["theme"]["custom"]["surface1"] == palette["catppuccin_mocha"]["surface0"]
-    assert light["theme"]["custom"]["surface1"] == palette["catppuccin_latte"]["surface0"]
+    assert dark["theme"]["custom"]["surface1"] == palette["catppuccin_mocha"]["mantle"]
+    assert light["theme"]["custom"]["surface1"] == palette["catppuccin_latte"]["mantle"]
     # The current space and focused agent rows in the sidebar need the same visible focus.
     assert dark["theme"]["custom"]["active_row_bg"] == palette["catppuccin_mocha"]["surface1"]
     assert light["theme"]["custom"]["active_row_bg"] == palette["catppuccin_latte"]["surface1"]
