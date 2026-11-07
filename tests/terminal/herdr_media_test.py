@@ -2,7 +2,9 @@
 import base64
 import importlib.util
 import os
+import runpy
 import subprocess
+import termios
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -55,6 +57,8 @@ def renderer(monkeypatch):
     for key in ('HERDR_ENV', 'HERDR_SOCKET_PATH', 'TERM_PROGRAM', 'DOTFILES_HERDR_HOST', 'TMUX', 'TMUX_PANE'):
         monkeypatch.delenv(key, raising=False)
     monkeypatch.setattr(helper.os, 'get_terminal_size', Mock(return_value=os.terminal_size((80, 24))))
+    monkeypatch.setattr('termios.tcgetattr', Mock(return_value=['cooked']))
+    monkeypatch.setattr('termios.tcsetattr', Mock())
     monkeypatch.setattr(helper, 'sys', SimpleNamespace(stdout=Mock(), stdin=Mock()))
     return helper
 
@@ -109,6 +113,25 @@ def test_herdr_unverified_host_fails_with_external_viewer_guidance(
 
     launch.assert_not_called()
     renderer.sys.stdout.write.assert_not_called()
+
+
+def test_ctrl_c_mid_render_exits_130_without_traceback(renderer, monkeypatch, launch, tmp_path, capsys):
+    image = tmp_path / 'image.png'
+    image.write_bytes(b'image fixture')
+    monkeypatch.setattr('sys.argv', ['inline-image', image.name, str(tmp_path)])
+    monkeypatch.setattr('sys.stdout', Mock(fileno=Mock(return_value=7)))
+    launch.side_effect = KeyboardInterrupt
+
+    with pytest.raises(SystemExit) as exited:
+        try:
+            runpy.run_path(str(ROOT / 'wsl/inline-image.py'), run_name='__main__')
+        except KeyboardInterrupt:
+            pytest.fail('Ctrl-C escaped the CLI handler as a traceback')
+
+    assert exited.value.code == 130
+    assert capsys.readouterr().err == ''
+    # Chafa exits on SIGINT mid-probe with the tty still raw, so the renderer restores it.
+    termios.tcsetattr.assert_called_once_with(7, termios.TCSADRAIN, ['cooked'])
 
 
 @pytest.mark.parametrize('passthrough', ['none', 'tmux'])

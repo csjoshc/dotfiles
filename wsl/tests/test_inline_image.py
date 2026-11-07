@@ -216,7 +216,8 @@ class InlineImageTests(unittest.TestCase):
                         if isinstance(exit_input, bytes):
                             self.assertEqual(proc.returncode, 0, error)
                         else:
-                            self.assertNotEqual(proc.returncode, 0)
+                            self.assertEqual(proc.returncode, 130, error)
+                            self.assertNotIn(b'Traceback', error)
                         self.assertEqual(termios.tcgetattr(slave), original)
                         self.assertFalse((Path(temp) / 'BAD').exists())
                     finally:

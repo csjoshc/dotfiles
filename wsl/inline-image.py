@@ -36,7 +36,12 @@ def render_image(target, cwd, watch=False):
             for sig, handler in handlers.items():
                 signal.signal(sig, handler)
     else:
-        encode_image(image)
+        # Chafa 1.18 exits on Ctrl-C during its terminal probe with the tty still raw.
+        original_tty = termios.tcgetattr(sys.stdout.fileno())
+        try:
+            encode_image(image)
+        finally:
+            termios.tcsetattr(sys.stdout.fileno(), termios.TCSADRAIN, original_tty)
 
 
 def image_format():
@@ -153,3 +158,6 @@ if __name__ == '__main__':
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         print(f'inline-image: {error}', file=sys.stderr)
         sys.exit(1)
+    except KeyboardInterrupt:
+        # Ctrl-C is a normal exit; render_image has already restored the terminal.
+        sys.exit(130)
