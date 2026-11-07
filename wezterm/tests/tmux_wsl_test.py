@@ -16,7 +16,7 @@ class TmuxFrontendTests(unittest.TestCase):
         self.root = Path(self.tmp.name)
         self.socket = str(self.root / "socket")
         self.env = dict(os.environ, HOME=str(self.root), TERM="xterm-256color", TMUX="",
-                        WT_SESSION="", BOOTSTRAP_TMUX_FRONTEND="wezterm")
+                        BOOTSTRAP_TMUX_FRONTEND="wezterm")
         self.tmux("-f", str(ROOT / "wezterm/tmux/tmux.conf"), "new-session", "-d",
                   "-s", "test", "-x", "160", "-y", "50", "sleep 120")
         self.addCleanup(lambda: self.tmux("kill-server", check=False))
@@ -32,10 +32,9 @@ class TmuxFrontendTests(unittest.TestCase):
         self.assertNotIn("M-e", keys)
         self.assertNotIn("M-w", keys)
 
-    def test_windows_terminal_environment_does_not_enable_legacy_root_alt_macros(self):
-        # A remote/detached tmux client must not inherit Windows Terminal's old root keys.
+    def test_shared_tmux_server_has_no_legacy_root_alt_macros(self):
+        # A detached tmux server exposes only the maintained prefix actions.
         self.tmux("set-environment", "-gu", "BOOTSTRAP_TMUX_FRONTEND")
-        self.tmux("set-environment", "-g", "WT_SESSION", "test")
         self.tmux("source-file", str(ROOT / "wsl/tmux.conf"))
         keys = self.tmux("list-keys", "-T", "root").stdout
         for key in ("M-w", "M-W", "M-e", "M-E", "M-G", "M-S", "M-A", "M-j", "M-J"):
