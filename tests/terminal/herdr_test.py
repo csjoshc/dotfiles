@@ -655,6 +655,37 @@ def test_real_client_keys_reach_native_splits_and_macros_then_detach_keeps_proce
         api(path, "server.reload_config")
 
 
+def test_linked_worktree_helper_reaches_pane_get_and_its_sidebar_row_passes_config_check(herdr, tmp_path):
+    _, path, env = herdr
+    git_env = dict(env, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1", GIT_AUTHOR_NAME="Test",
+                   GIT_COMMITTER_NAME="Test", GIT_AUTHOR_EMAIL="test@example.invalid",
+                   GIT_COMMITTER_EMAIL="test@example.invalid")
+    repo, tree = tmp_path / "repo", tmp_path / "slot-1"
+    for args in (["init", "-q", "-b", "main", "--template=", str(repo)],
+                 ["-C", str(repo), "commit", "-qm", "initial", "--allow-empty"],
+                 ["-C", str(repo), "worktree", "add", "-q", "-b", "feat/x", str(tree)]):
+        subprocess.run(["git", *args], env=git_env, check=True, capture_output=True, timeout=5)
+    pane = api(path, "workspace.create", {"cwd": str(repo), "focus": False})["root_pane"]["pane_id"]
+    # Run it the way agents do: through a ~/.local/bin style link, with the agent's cwd at the root.
+    (tmp_path / "bin").mkdir()
+    (tmp_path / "bin/herdr-worktree").symlink_to(ROOT / "wsl/herdr_worktree.py")
+    pane_env = dict(git_env, HERDR_SOCKET_PATH=str(path), HERDR_PANE_ID=pane)
+    for args, expected in (([str(tree)], "slot-1@feat/x"), (["--clear"], None)):
+        result = subprocess.run([str(tmp_path / "bin/herdr-worktree"), *args], env=pane_env, cwd=repo,
+                                capture_output=True, text=True, timeout=10)
+        assert result.returncode == 0, result.stderr
+        assert api(path, "pane.get", {"pane_id": pane})["pane"].get("tokens", {}).get("worktree") == expected
+    spec = importlib.util.spec_from_file_location("herdr_config", ROOT / "wezterm/herdr/config.py")
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    config = tmp_path / "config.toml"
+    config.write_text(module.render())
+    checked = subprocess.run([str(BINARY), "config", "check"], env=dict(env, HERDR_CONFIG_PATH=str(config)),
+                             capture_output=True, text=True, timeout=10)
+    assert checked.returncode == 0 and "config: ok" in checked.stdout, checked.stdout + checked.stderr
+
+
 def test_session_owner_snapshot_pins_herdr_terminal_and_process_generations(herdr):
     home, path, env = herdr
     origin = api(path, "workspace.create", {"cwd": str(home), "focus": True})["root_pane"]["pane_id"]

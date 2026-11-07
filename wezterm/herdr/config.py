@@ -57,6 +57,9 @@ def render(mode="dark"):
     lines.extend([
         "[ui]", f"accent = {json.dumps(colors['sky'])}", 'agent_panel_sort = "priority"', 'tab_bar_position = "top"',
         'window_title = "{workspace} - Herdr"', "show_agent_labels_on_pane_borders = true",
+        # $worktree comes from wsl/herdr_worktree.py; Herdr hides the row while it is unset.
+        "[ui.sidebar.agents]", 'rows = [["state_icon", "machine", "workspace", "tab"], ["agent"], '
+        f'[{{ token = "$worktree", fg = {json.dumps(colors["mauve"])} }}]]',
         "[ui.toast]", 'delivery = "terminal"',
         "[advanced]", "scrollback_limit_bytes = 64000000",
         "[theme]", f'name = "{ "catppuccin-latte" if mode == "light" else "catppuccin" }"',

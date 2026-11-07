@@ -94,6 +94,7 @@ Link targets are relative to each destination where the platform supports it.
 | `wezterm/wezterm.lua` | `~/.config/wezterm/wezterm.lua` | `bootstrap.sh` |
 | `wezterm/lib` | `~/.config/wezterm/lib` | `bootstrap.sh` |
 | `wezterm/herdr` | `~/.config/wezterm/herdr` | `bootstrap.sh` |
+| `wsl/herdr_worktree.py` | `~/.local/bin/herdr-worktree` (shows an agent's claimed worktree in Herdr's sidebar) | `bootstrap.sh` / `bootstrap-wsl.sh` |
 | `wezterm/tmux` | `~/.config/wezterm/tmux` | `bootstrap.sh` |
 | `wezterm/notify.sh` | `~/.local/bin/wezterm-notify` | `bootstrap.sh` |
 | `wezterm/codex-notify.sh` | `~/.local/bin/wezterm-notify-codex` | `bootstrap.sh` |

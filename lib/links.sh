@@ -38,6 +38,8 @@ BASE_LINKS=(
   wezterm/opencode/wezterm-notify.js "$HOME/.config/opencode/plugins/wezterm-notify.js"
   wezterm/tmux                      "$HOME/.config/wezterm/tmux"
   wezterm/wezterm.lua               "$HOME/.config/wezterm/wezterm.lua"
+  # Agents run it after claiming a worktree (skills/onboard/WORKTREES.md); a no-op outside Herdr.
+  wsl/herdr_worktree.py             "$HOME/.local/bin/herdr-worktree"
   zsh/starship.toml                 "$HOME/.config/starship.toml"
   zsh/zshrc                         "$HOME/.zshrc"
 )

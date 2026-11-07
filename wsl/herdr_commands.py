@@ -8,6 +8,7 @@ import sys
 import time
 from pathlib import Path
 
+import herdr_worktree
 import program_clone_lease as leases
 from herdr_backend import Client, runtime_directory
 from opencode_session_fanout import grid
@@ -31,7 +32,10 @@ def clone_at(client, target, origin, direction, percent, argv, cwd):
     env = pane_environment(client.env, target, origin)
     env.update(BOOTSTRAP_CLONE_DIRECTION=direction, BOOTSTRAP_CLONE_PERCENT=str(percent))
     if argv:
-        return leases.clone(argv, env, cwd=cwd)
+        receipt = leases.clone(argv, env, cwd=cwd)
+        if "lease" in receipt:
+            herdr_worktree.announce(client, receipt["pane"], receipt["lease"])
+        return receipt
     pane = client.split(target, cwd, direction, percent / 100)
     return dict(pane=pane, origin=origin, target=target, server=client.identity,
                 proof=leases.snapshot(pane, env), cwd=cwd)
