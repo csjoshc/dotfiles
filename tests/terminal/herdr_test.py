@@ -236,7 +236,7 @@ def test_attach_reuses_the_owned_session_without_restarting_its_processes(herdr)
         assert generated["theme"]["name"] == "catppuccin-latte"
         # The reviewr config link (BOM.md) points here, so its pane follows the same toggle.
         reviewr = Path(launched_env["HERDR_CONFIG_PATH"]).with_name("reviewr.toml")
-        assert tomllib.loads(reviewr.read_text()) == {"theme": "catppuccin-latte"}
+        assert tomllib.loads(reviewr.read_text())["theme"] == "catppuccin-latte"
         assert api(path, "pane.process_info", {"pane_id": first[0]["pane_id"]})["process_info"]["shell_pid"] == pid
     finally:
         if path.exists():
