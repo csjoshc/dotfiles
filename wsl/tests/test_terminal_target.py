@@ -4,10 +4,13 @@ import os
 import pty
 import select
 import subprocess
+import sys
 import termios
 import unittest
+from pathlib import Path
 
-from terminal_target import open_shell, shell_identity
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from terminal_target import open_shell, shell_identity  # noqa: E402
 
 
 class TerminalTargetTests(unittest.TestCase):
