@@ -96,7 +96,8 @@ assert.equal(task(process.env.TEST_OTHER), 'Repair parent task');
 await handle(ctx, deps, event('session.execution.succeeded', 'elsewhere'));
 assert.equal(option(process.env.TEST_OTHER), 'waiting');
 for (const invalid of [undefined, {}, {tmux: process.env.TEST_TMUX, pane: '%1;bad'},
-                       {tmux: 'relative,1,0', pane: process.env.TEST_OTHER}]) {
+                       {tmux: 'relative,1,0', pane: process.env.TEST_OTHER},
+                       {native: 'v1:12:1:2:legacy', wtSession: 'legacy'}]) {
   target = invalid;
   await handle(ctx, deps, event('session.execution.succeeded', 'top'));
 }
