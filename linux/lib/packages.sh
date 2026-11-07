@@ -19,7 +19,7 @@ linux_platform() {
   esac
 }
 
-linux_linux_command() {
+linux_command() {
   local path
   path=$(command -v "$1") || return 1
   case $path in /mnt/[a-zA-Z]/*|*.exe|*.cmd|*.bat) return 1 ;; esac
@@ -30,7 +30,7 @@ linux_linux_command() {
 # zshrc. Reuse an existing nvm default rather than installing a second provider.
 linux_runtime_path() {
   export PATH="$HOME/.local/bin:$PATH"
-  if ! linux_linux_command node; then
+  if ! linux_command node; then
     export NVM_DIR="${NVM_DIR:-$HOME/.nvm}"
     if [[ -s $NVM_DIR/nvm.sh ]]; then
       local nounset=0 result=0
@@ -50,7 +50,7 @@ linux_runtime_path() {
 # 0 compatible, 1 missing, 2 incompatible. No installer runs during probes.
 linux_probe() {
   local name=$1 minimum=$2 path=${3:-$1} output version version_arg=--version
-  linux_linux_command "$path" || return 1
+  linux_command "$path" || return 1
   [[ $name != gitleaks ]] || version_arg=version
   if ! output=$("$path" "$version_arg" 2>&1); then
     linux_package_error "$name cannot run; repair or remove $(command -v "$path")"; return 2
@@ -72,7 +72,7 @@ linux_base_ready() {
     arg=--version
     [[ $name != tmux ]] || arg=-V
     [[ $name != unzip ]] || arg=-v
-    if ! linux_linux_command "$name" || ! "$name" "$arg" >/dev/null 2>&1; then
+    if ! linux_command "$name" || ! "$name" "$arg" >/dev/null 2>&1; then
       linux_package_error "Linux base command $name missing/broken; repair its Ubuntu apt package then rerun"; return 1
     fi
   done
@@ -204,7 +204,7 @@ linux_install_packages() {
     else
       local elevate=()
       if ((EUID != 0)); then
-        linux_linux_command sudo || { linux_package_error 'sudo is required to install Ubuntu packages'; return 1; }
+        linux_command sudo || { linux_package_error 'sudo is required to install Ubuntu packages'; return 1; }
         elevate=(sudo)
       fi
       "${elevate[@]}" apt-get update || return
@@ -213,7 +213,7 @@ linux_install_packages() {
   fi
   if (( ! DRY )); then
     linux_base_ready || return
-    if ! linux_linux_command fd; then
+    if ! linux_command fd; then
       [[ ! -e $HOME/.local/bin/fd && ! -L $HOME/.local/bin/fd ]] || { linux_package_error 'fd destination exists; repair it then rerun'; return 1; }
       mkdir -p "$HOME/.local/bin" || return
       ln -s "$(command -v fdfind)" "$HOME/.local/bin/fd" || return
@@ -229,7 +229,7 @@ linux_install_packages() {
     linux_probe "$name" "$minimum" || { linux_package_error "$name installation did not provide a compatible command"; return 1; }
   done < "${LINUX_PACKAGE_DIR:-$REPO/wsl}/packages.tsv"
   if (( ! DRY )); then
-    linux_linux_command npm && npm --version >/dev/null 2>&1 || { linux_package_error 'Linux npm missing/broken; repair your Node installation'; return 1; }
+    linux_command npm && npm --version >/dev/null 2>&1 || { linux_package_error 'Linux npm missing/broken; repair your Node installation'; return 1; }
   fi
 }
 
@@ -244,6 +244,6 @@ linux_status_packages() {
     if linux_probe "$name" "$minimum"; then printf 'ok %s\n' "$name";
     else printf 'missing/incompatible %s (required %s)\n' "$name" "$minimum"; failed=1; fi
   done < "${LINUX_PACKAGE_DIR:-$REPO/wsl}/packages.tsv"
-  linux_linux_command npm && npm --version >/dev/null 2>&1 || { printf 'missing/broken Linux npm\n'; failed=1; }
+  linux_command npm && npm --version >/dev/null 2>&1 || { printf 'missing/broken Linux npm\n'; failed=1; }
   return "$failed"
 }

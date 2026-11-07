@@ -11,7 +11,7 @@ wsl_platform() {
   WSL_NODE=$LINUX_NODE
 }
 wsl_package_error() { linux_package_error "$@"; }
-wsl_linux_command() { linux_linux_command "$@"; }
+wsl_linux_command() { linux_command "$@"; }
 wsl_runtime_path() { linux_runtime_path "$@"; }
 wsl_probe() { linux_probe "$@"; }
 wsl_base_ready() { linux_base_ready "$@"; }
