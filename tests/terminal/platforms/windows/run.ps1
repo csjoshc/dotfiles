@@ -25,36 +25,6 @@ function Wait-Uat([scriptblock]$Condition, [string]$Description) {
     throw "Timed out: $Description"
 }
 
-function Get-TerminalUatState {
-    $root = [Windows.Automation.AutomationElement]::FromHandle($script:windowHandle)
-    $items = $root.FindAll([Windows.Automation.TreeScope]::Descendants,
-        [Windows.Automation.PropertyCondition]::new(
-            [Windows.Automation.AutomationElement]::ClassNameProperty, 'TermControl'))
-    $panes = @(foreach ($item in $items) {
-        if (-not $item.Current.IsOffscreen) {
-            $rect = $item.Current.BoundingRectangle
-            @{ x=$rect.X; y=$rect.Y; w=$rect.Width; h=$rect.Height; focused=$item.Current.HasKeyboardFocus }
-        }
-    })
-    $bounds=$root.Current.BoundingRectangle
-    $window=@{x=$bounds.X;y=$bounds.Y;w=$bounds.Width;h=$bounds.Height}
-    $tabs = $root.FindAll([Windows.Automation.TreeScope]::Descendants,
-        [Windows.Automation.PropertyCondition]::new(
-            [Windows.Automation.AutomationElement]::ControlTypeProperty,
-            [Windows.Automation.ControlType]::TabItem))
-    $selected=@(foreach ($tab in $tabs) {
-        $item=$tab.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern)
-        if ($item.Current.IsSelected) { $tab.GetRuntimeId() -join ':' }
-    })
-    if ($selected.Count -gt 1 -or ($tabs.Count -gt 0 -and $selected.Count -ne 1)) {
-        throw 'Cannot identify the selected Windows Terminal tab'
-    }
-    $selectedTab=if ($selected.Count -eq 1) { $selected[0] } else { $null }
-    @{ tabs=$tabs.Count; panes=$panes; tab_ids=@($tabs | ForEach-Object { $_.GetRuntimeId() -join ":" });
-       tab_names=@($tabs | ForEach-Object { $_.Current.Name }); titles=@($tabs | ForEach-Object { $_.Current.Name });
-       selected_tab=$selectedTab; window=$window }
-}
-
 function Save-UatReport {
     $script:report | ConvertTo-Json -Depth 15 | Set-Content -LiteralPath $script:reportPath -Encoding utf8
 }
@@ -190,7 +160,7 @@ if ($Distro -notmatch '^[A-Za-z0-9_.-]+$') { throw 'Distro must be a WSL distrib
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '../../../..')).Path
 $null=& python (Join-Path $PSScriptRoot '../../catalog.py') --matrix --frontend $Frontend --suite $Suite
 if ($LASTEXITCODE -ne 0) { throw "Unsupported frontend/suite selection: $Frontend/$Suite" }
-if ($Frontend -eq 'Both' -or $Suite -eq 'All') {
+if ($Suite -eq 'All') {
     $group = Invoke-UatGroup -Repo $repo -Driver $PSCommandPath -Distro $Distro -Frontend $Frontend -Suite $Suite
     Write-Host "Group evidence: $($group.directory)"
     if ($group.archive) { Write-Host "Evidence ZIP: $($group.archive)" }
@@ -218,10 +188,7 @@ if ($LASTEXITCODE -ne 0 -or $report.commit -notmatch '^[0-9a-f]{40}$') {
     throw 'Cannot identify the tested Git commit; use a Windows-created worktree for native UAT'
 }
 $report.host_version = [Environment]::OSVersion.VersionString
-$settingsPaths = if ($Frontend -eq 'WezTerm') { @{ 'wezterm-config'=(Join-Path $repo 'wezterm/wezterm.lua'); 'wezterm-local'=(Join-Path $repo 'wezterm/local.lua') } } else { @{
-    'terminal-stable'=(Join-Path $env:LOCALAPPDATA 'Packages/Microsoft.WindowsTerminal_8wekyb3d8bbwe/LocalState/settings.json')
-    'terminal-unpackaged'=(Join-Path $env:LOCALAPPDATA 'Microsoft/Windows Terminal/settings.json')
-} }
+$settingsPaths = @{ 'wezterm-config'=(Join-Path $repo 'wezterm/wezterm.lua'); 'wezterm-local'=(Join-Path $repo 'wezterm/local.lua') }
 $report.settings_hashes = @{}
 foreach ($name in $settingsPaths.Keys) {
     if (Test-Path -LiteralPath $settingsPaths[$name]) {
@@ -238,12 +205,8 @@ $savedStatus=$env:WEZTERM_AGENT_STATUS_DIR
 $savedFrontend=$env:WEZTERM_FRONTEND
 try {
     # These desktop scenarios inspect native pane and tab IDs from wezterm cli.
-    if ($Frontend -eq 'WezTerm') { $env:WEZTERM_FRONTEND='native' }
+    $env:WEZTERM_FRONTEND='native'
     Get-Command wsl.exe, python -ErrorAction Stop | Out-Null
-    $terminal = Join-Path $env:LOCALAPPDATA 'Microsoft/WindowsApps/wt.exe'
-    if ($Frontend -eq 'Terminal' -and -not (Test-Path -LiteralPath $terminal)) {
-        throw 'Windows Terminal stable execution alias is missing'
-    }
     Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Windows.Forms, System.Drawing
     Add-Type -Path (Join-Path $PSScriptRoot 'input.cs')
     # CLI receipts and pane titles are UTF-8; the ambient OEM codepage would
