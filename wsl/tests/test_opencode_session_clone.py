@@ -116,6 +116,8 @@ class OpenCodeSessionCloneTests(unittest.TestCase):
                     directory.mkdir()
                 argv = ['opencode', '--session', 'ses_source']
                 proof = {'argv': argv, 'directory': str(source)}
+                calls: list[list[str]]
+                holders: list[str]
                 calls, holders = [], []
 
                 def run(arguments, env, cwd=None, timeout=20, *, calls=calls, common=common, holders=holders, lease=lease, source=source):

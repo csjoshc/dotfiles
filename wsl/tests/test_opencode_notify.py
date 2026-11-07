@@ -8,6 +8,9 @@ import test_shell as support
 
 
 class OpenCodeNotifyTests(unittest.TestCase):
+    pane: str
+    socket: str
+    env: dict[str, str]
     setUp = support.TmuxTests.setUp
     tmux = support.TmuxTests.tmux
 

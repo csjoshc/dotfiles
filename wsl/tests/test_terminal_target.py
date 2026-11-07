@@ -107,14 +107,14 @@ class TerminalTargetTests(unittest.TestCase):
                        'printf "%s\\n" "$!" > "$HOME/startup-child.pid"\n')
         process, _, _ = self.shell()
         child = int((self.root / 'startup-child.pid').read_text())
-        child_fd = os.pidfd_open(child)
+        child_fd = os.pidfd_open(child)  # type: ignore[attr-defined]  # Linux only
         try:
             self.assertEqual(os.getpgid(child), os.getpgid(process.pid))
-            self.assertTrue(self.doCleanups())
+            self.assertTrue(self.doCleanups())  # type: ignore[func-returns-value]  # returns a bool at runtime
             self.assertTrue(select.select([child_fd], [], [], 2)[0], 'startup child survived shell cleanup')
         finally:
             try:
-                signal.pidfd_send_signal(child_fd, signal.SIGKILL)
+                signal.pidfd_send_signal(child_fd, signal.SIGKILL)  # type: ignore[attr-defined]  # Linux only
             except ProcessLookupError:
                 pass
             os.close(child_fd)

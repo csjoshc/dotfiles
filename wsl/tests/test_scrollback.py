@@ -10,6 +10,9 @@ ROOT = support.ROOT
 
 
 class ScrollbackTests(unittest.TestCase):
+    root: Path
+    pane: str
+    env: dict[str, str]
     setUp = support.TmuxTests.setUp
     tmux = support.TmuxTests.tmux
 

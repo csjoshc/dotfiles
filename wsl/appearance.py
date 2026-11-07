@@ -38,17 +38,17 @@ def set_terminal_theme(path, mode):
         pos = clean.index("{") + 1
         spans = []
         while True:
-            pos = re.compile(r"\s*").match(clean, pos).end()
+            pos = re.compile(r"\s*").match(clean, pos).end()  # type: ignore[union-attr]  # \s* always matches
             if clean[pos] == "}":
                 break
             key, pos = decoder.raw_decode(clean, pos)
-            pos = re.compile(r"\s*").match(clean, pos).end() + 1
-            pos = re.compile(r"\s*").match(clean, pos).end()
+            pos = re.compile(r"\s*").match(clean, pos).end() + 1  # type: ignore[union-attr]  # \s* always matches
+            pos = re.compile(r"\s*").match(clean, pos).end()  # type: ignore[union-attr]  # \s* always matches
             start = pos
             value, pos = decoder.raw_decode(clean, pos)
             if key == "theme":
                 spans.append((start, pos, value))
-            pos = re.compile(r"\s*").match(clean, pos).end()
+            pos = re.compile(r"\s*").match(clean, pos).end()  # type: ignore[union-attr]  # \s* always matches
             if clean[pos] == ",":
                 pos += 1
         if len(spans) != 1 or spans[0][2] not in THEMES.values():

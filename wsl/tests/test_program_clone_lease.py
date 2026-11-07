@@ -85,7 +85,7 @@ class ProgramLeaseTests(unittest.TestCase):
         for current, candidates, expected in [('main', '', 'main'), ('', 'zeta\nalpha', 'alpha'),
                                                 ('', '', None)]:
             with self.subTest(current=current, candidates=candidates):
-                calls = []
+                calls: list[list[str]] = []
 
                 def runner(args, env, *, calls=calls, candidates=candidates, current=current):
                     calls.append(args)
@@ -155,7 +155,7 @@ class ProgramLeaseTests(unittest.TestCase):
                                lease='/lease', revision='allocated', lease_id='identity', holder='holder')
                 if state == 'source':
                     receipt['pane'] = '%1'
-                calls = []
+                calls: list[list[str]] = []
 
                 def run(args, *a, calls=calls, state=state, **kw):
                     calls.append(args)

@@ -8,6 +8,8 @@ import test_shell as support
 
 
 class OmpNotifyTests(unittest.TestCase):
+    socket: str
+    env: dict[str, str]
     setUp = support.TmuxTests.setUp
     tmux = support.TmuxTests.tmux
 

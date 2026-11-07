@@ -170,7 +170,7 @@ class ToastPolicyTests(unittest.TestCase):
         process = subprocess.Popen(['tmux', '-S', self.socket, '-C', 'attach-session', '-t', 'source'],
             env=self.env, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
             start_new_session=True)
-        self.addCleanup(lambda: process.poll() is None and process.kill())
+        self.addCleanup(lambda: process.poll() is None and process.kill())  # type: ignore[func-returns-value]  # `and` only sequences kill
         self.until(lambda: 'control-mode' in self.tmux('list-clients', '-F', '#{client_flags}').stdout)
         self.state()
         self.assertEqual(self.claim(), '')

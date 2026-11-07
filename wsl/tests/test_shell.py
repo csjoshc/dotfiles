@@ -8,6 +8,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from typing import cast
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -549,7 +550,7 @@ class TmuxTests(unittest.TestCase):
                                   'setInterval(()=>{},10000);\n')
             agent.unlink()
             agent.symlink_to(entrypoint)
-            argv = [shutil.which('node'), str(agent)]
+            argv = [cast(str, shutil.which('node')), str(agent)]
         env = dict(self.env, PATH=str(bindir) + ':' + os.environ['PATH'], LEASE=str(lease))
         for option in options:
             if '{}' in option:

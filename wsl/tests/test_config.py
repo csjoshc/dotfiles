@@ -6,6 +6,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from typing import cast
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -99,7 +100,7 @@ class ConfigTests(unittest.TestCase):
                      "stat", "chmod", "sort", "find", "cmp", "cut", "tr", "head", "tail", "mktemp", "rm", "awk"):
             destination = tools / name
             if not destination.exists():
-                destination.symlink_to(shutil.which(name, path="/usr/bin:/bin"))
+                destination.symlink_to(cast(str, shutil.which(name, path="/usr/bin:/bin")))
         return tools
 
     def test_no_packages_initializes_linux_nvm_before_installing_the_guard(self):

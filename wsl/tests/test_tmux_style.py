@@ -12,6 +12,7 @@ TAB = json.loads((Path(__file__).resolve().parents[2] / 'theme/palette.json').re
 
 
 class TmuxStyleTests(unittest.TestCase):
+    pane: str
     setUp = support.TmuxTests.setUp
     tmux = support.TmuxTests.tmux
 

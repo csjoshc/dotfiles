@@ -7,6 +7,7 @@ import subprocess
 import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import cast
 
 root = Path(__file__).resolve().parent
 binary = shutil.which('claude')
@@ -15,7 +16,7 @@ if not binary:
     raise SystemExit(0)
 
 def run(*args):
-    result = subprocess.run([binary, *args], capture_output=True, text=True, timeout=30)
+    result = subprocess.run([cast(str, binary), *args], capture_output=True, text=True, timeout=30)
     if result.returncode:
         raise RuntimeError(result.stderr or result.stdout)
     return result.stdout
