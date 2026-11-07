@@ -1,9 +1,8 @@
 # Windows footguns
 
-Failure modes the test machinery cannot catch. The gates cover: schema enums for
-`windows/terminal.json` actions, `bash -n` / PowerShell AST syntax, and fixture
-assertions. These facts live in newly written code, arguments we pass through
-shells, or live-machine state — no gate sees them.
+Failure modes the test machinery cannot catch. Static gates cover `bash -n`,
+PowerShell AST syntax and fixture assertions; real WSL process boundaries,
+GUI input and live-machine state still require host acceptance.
 
 ## wsl.exe argv handling
 - **Never quote arguments after `--distribution`.** `wsl.exe` does not dequote its
@@ -12,28 +11,9 @@ shells, or live-machine state — no gate sees them.
   distro names contain no spaces; names with spaces (imported distros) cannot be
   passed name-based at all — use `--distribution-id <registry guid>` instead.
 - **Shells disagree on quoting.** `cmd /c` passes embedded quotes through;
-  PowerShell (`PSNativeCommandArgumentPassing`) may escape them; Terminal's own
-  commandline parser preserves them. The only form that works everywhere is a
+  PowerShell (`PSNativeCommandArgumentPassing`) may escape them. The only form that works everywhere is a
   flat, unquoted, no-space token. Prefer `env KEY=csv bash script` over
   `KEY="json" bash script` when values pass through more than one layer.
-- **Measure Terminal identity in the actual WSL launch.** `WT_SESSION` and
-  `WT_PROFILE_ID` reached the Bootstrap profile's WSL shells in a native Terminal
-  desktop run, with distinct sessions for split panes. Do not assume every launch
-  propagates them; use the TTY and process as independent identity evidence.
-
-## Windows Terminal settings
-- **One invalid enum value rejects the entire settings.json.** Terminal shows a
-  GUI dialog and falls back to default settings; profile, keybindings and theme
-  all disappear with no log file. The schema gate (`tests/test_apps.py`) knows
-  the current actions only — when adding a new action, confirm its property
-  values in Terminal's docs first; an unknown action fails the gate, an unknown
-  enum inside a newly mapped action does not if we map it wrong.
-- **settings.json edits hot-reload; fragment files may not.** After changing a
-  fragment, a fresh Terminal window is the only reliable proof the machine
-  picked it up.
-- **Old windows keep stale in-memory profiles.** A repair looks broken until the
-  user closes and reopens the window; ask for close/reopen before concluding.
-
 ## PowerShell
 - **`-ErrorAction SilentlyContinue` is not honored on some provider cmdlets**
   (`Get-ItemPropertyValue`) while `$ErrorActionPreference='Stop'`: one missing
@@ -49,7 +29,7 @@ shells, or live-machine state — no gate sees them.
 ## Live machine drift
 - **Treat "still failing" as machine drift until proven code.** Interruptions
   leave half-states tests never model: fonts extracted without HKCU
-  registration, receipts without files, stale in-memory Terminal windows.
+  registration, receipts without files, stale in-memory WezTerm GUI configuration.
   Run `python -B tools/dt.py` from the primary checkout before changing host settings, and `dt` inside WSL for Linux settings.
   See `docs/operations.md#after-a-pull-dt` for owner checks and activation; bootstrap no longer accepts `-Status`.
 - **Registry distribution GUIDs change on re-registration** (they live under
