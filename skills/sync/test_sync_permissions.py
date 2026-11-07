@@ -55,25 +55,16 @@ class PermissionTests(unittest.TestCase):
         self.cfg.write_text(json.dumps({"permission": {"external_directory": {"~/.skills/**": "allow"}}}))
         self.assertEqual(self.audit(), sync.Status.PERMISSION_MISSING)
 
-    def test_repair_replaces_only_the_legacy_rules(self):
+    def test_repair_appends_rules_after_the_users_own_and_leaves_them_alone(self):
+        # Since #177 a stale ~/.skills rule is the user's to remove; appending last keeps ours unshadowed.
         unrelated = {"action": "bash", "resource": "*", "effect": "ask"}
-        legacy = [
-            {"action": "external_directory", "resource": "~/.skills/*", "effect": "allow"},
-            {"action": "read", "resource": "~/.skills/*", "effect": "allow"},
-        ]
-        self.cfg.write_text(json.dumps({
-            "mcp": {"a": 1},
-            "permissions": [unrelated, *legacy],
-            "permission": {"external_directory": {"~/.skills/**": "allow", "/other/**": "allow"}},
-        }))
+        legacy = {"action": "external_directory", "resource": "~/.skills/*", "effect": "allow"}
+        v1 = {"external_directory": {"~/.skills/**": "allow", "/other/**": "allow"}}
+        self.cfg.write_text(json.dumps({"permissions": [unrelated, legacy], "permission": v1}))
         self.assertTrue(sync.repair_permissions(opencode(self.cfg), Quiet()))
         data = json.loads(self.cfg.read_text())
-        self.assertEqual(data["mcp"], {"a": 1})
-        self.assertIn(unrelated, data["permissions"])
-        self.assertFalse(any(".skills/*" in rule.get("resource", "") for rule in data["permissions"]))
-        self.assertEqual(data["permissions"], [unrelated, *sync.opencode_rules()])
-        self.assertNotIn("~/.skills/**", data["permission"]["external_directory"])
-        self.assertEqual(data["permission"]["external_directory"]["/other/**"], "allow")
+        self.assertEqual(data["permissions"], [unrelated, legacy, *sync.opencode_rules()])
+        self.assertEqual(data["permission"], v1)
         self.assertEqual(self.audit(), sync.Status.PERMISSION_OK)
 
     def test_deny_rule_is_not_ok(self):
