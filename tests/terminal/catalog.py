@@ -5,11 +5,7 @@ from scenarios.macros import MACRO_CASES
 from scenarios.native import CASES
 
 SUITES = {'Native': CASES, 'Macros': MACRO_CASES, 'Appearance': APPEARANCE_CASES}
-SUPPORTED_FRONTENDS = {
-    'Native': frozenset({'Terminal', 'WezTerm'}),
-    'Macros': frozenset({'Terminal', 'WezTerm'}),
-    'Appearance': frozenset({'WezTerm'}),
-}
+SUPPORTED_FRONTENDS = {name: frozenset({'WezTerm'}) for name in SUITES}
 
 # Curated production dependency closure for the workflows observed by this harness.
 # Paths are canonical repository-relative POSIX paths, shared with the driver.
@@ -49,20 +45,20 @@ WEZTERM_SOURCES = ('wezterm/wezterm.lua', 'wezterm/wsl_bridge.py', 'wezterm/wsl.
 
 
 def required_sources(frontend, suite):
-    if frontend not in {'Terminal', 'WezTerm'} or suite not in SUITES:
+    if frontend != 'WezTerm' or suite not in SUITES:
         raise ValueError('Unknown frontend or suite')
     if frontend not in SUPPORTED_FRONTENDS[suite]:
         raise ValueError(f'{suite} is not supported by {frontend}')
-    platform_sources = WEZTERM_SOURCES if frontend == 'WezTerm' else ('windows/terminal.json',)
+    platform_sources = WEZTERM_SOURCES
     runtime_sources = () if suite == 'Appearance' else WSL_SOURCES
     macro_sources = MACRO_SOURCES if suite == 'Macros' else ()
     return tuple(sorted(set(HARNESS_SOURCES + platform_sources + runtime_sources + macro_sources)))
 
 
 def suite_matrix(frontend, suite):
-    if frontend not in {'Terminal', 'WezTerm', 'Both'} or suite not in {*SUITES, 'All'}:
+    if frontend != 'WezTerm' or suite not in {*SUITES, 'All'}:
         raise ValueError('Unknown frontend or registered suite')
-    hosts = ('Terminal', 'WezTerm') if frontend == 'Both' else (frontend,)
+    hosts = ('WezTerm',)
     suites = tuple(SUITES) if suite == 'All' else (suite,)
     unsupported = [(host, name) for host in hosts for name in suites
                    if host not in SUPPORTED_FRONTENDS[name]]
@@ -79,14 +75,14 @@ if __name__ == '__main__':
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument('--sources', action='store_true')
     mode.add_argument('--matrix', action='store_true')
-    parser.add_argument('--frontend', choices=('Terminal', 'WezTerm', 'Both'), required=True)
+    parser.add_argument('--frontend', choices=('WezTerm',), required=True)
     parser.add_argument('--suite', choices=(*SUITES, 'All'), required=True)
     args = parser.parse_args()
     try:
         if args.matrix:
             print(json.dumps(suite_matrix(args.frontend, args.suite)))
         else:
-            if args.frontend == 'Both' or args.suite == 'All':
+            if args.suite == 'All':
                 parser.error('--sources requires a single frontend and suite')
             print('\n'.join(required_sources(args.frontend, args.suite)))
     except ValueError as error:
