@@ -22,7 +22,7 @@ class TerminalCwdTests(unittest.TestCase):
             path.write_text('#!/bin/sh\nexit 0\n')
             path.chmod(0o755)
         self.env = dict(os.environ, HOME=str(self.home), ZDOTDIR=str(self.home),
-                        PATH=str(tools) + ':/usr/bin:/bin', WT_SESSION='test-session', TMUX='')
+                        PATH=str(tools) + ':/usr/bin:/bin', TMUX='')
 
     def test_context_hooks_are_idempotent_and_failures_do_not_break_the_shell(self):
         script = ('source "$1"; source "$1"; '
