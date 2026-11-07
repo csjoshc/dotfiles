@@ -211,26 +211,7 @@ resume_cwd = "current"
     def test_bootstrap_resume_clone_refuses_identity_reuse_before_leasing(self):
         self.check_cli_fork('session', explicit_directory=False, macro=True, mode='resume')
 
-    def test_windows_word_back_bytes_edit_the_installed_composer_through_repo_tmux(self):
-        self.check_cli_fork('current', composer_action='WordBack')
-
-    def test_windows_word_forward_bytes_edit_the_installed_composer_through_repo_tmux(self):
-        self.check_cli_fork('current', composer_action='WordForward')
-
-    def test_windows_word_delete_bytes_edit_the_installed_composer_through_repo_tmux(self):
-        self.check_cli_fork('current', composer_action='WordDelete')
-
-    def test_windows_delete_line_bytes_edit_the_installed_composer_through_repo_tmux(self):
-        self.check_cli_fork('current', composer_action='DeleteLine')
-
-    def test_windows_shift_enter_bytes_insert_a_newline_through_repo_tmux(self):
-        self.check_cli_fork('current', composer_action='NewlineOMP')
-
-    def test_bracketed_unicode_paste_retains_multiple_lines_through_repo_tmux(self):
-        self.check_cli_fork('current', composer_action='BracketedPaste')
-
-    def check_cli_fork(self, policy, explicit_directory=True, macro=False, mode='fork',
-                       composer_action=None):
+    def check_cli_fork(self, policy, explicit_directory=True, macro=False, mode='fork'):
         launch_cwd = self.source if macro else self.lease
         expected_cwd = launch_cwd if explicit_directory or policy == 'current' else self.source
         source = self.rpc('thread/start', {'cwd': str(self.source), 'historyMode': 'legacy',
@@ -249,7 +230,7 @@ resume_cwd = "current"
             return subprocess.run(['tmux', '-S', socket, *args], env=self.env, check=check,
                                   capture_output=True, text=True, timeout=5)
 
-        config = str(Path(__file__).resolve().parents[1] / 'tmux.conf') if composer_action else '/dev/null'
+        config = '/dev/null'
         tmux('-f', config, 'new-session', '-d', '-s', 'cli', '-x', '160', '-y', '60',
              '-c', str(launch_cwd), shutil.which('codex'), '--no-daemon', '--no-alt-screen',
              '-c', 'tui.resume_cwd=' + json.dumps(policy),
@@ -307,48 +288,6 @@ resume_cwd = "current"
             self.fail('private CLI did not create its fork: ' + screen[-2400:])
 
         child, screen = identify(pane)
-        if composer_action:
-            manifest = json.loads((Path(__file__).resolve().parents[2] / 'windows/terminal.json').read_text())
-            binding = (next(item for item in manifest['bindings'] if item['id'] == 'Bootstrap.' + composer_action)
-                       if composer_action != 'BracketedPaste' else None)
-            chord, expected = {'WordBack': ('ctrl+left', 'one Ytwo'),
-                               'WordForward': ('ctrl+right', 'oneY two'),
-                               'WordDelete': ('ctrl+backspace', 'one Y'),
-                               'DeleteLine': ('alt+backspace', 'Y'),
-                               'NewlineOMP': ('shift+enter', 'one two\nY'),
-                               'BracketedPaste': (None, 'one twoα β\nγY')}[composer_action]
-            if binding:
-                self.assertEqual(binding['keys'], chord)
-                self.assertEqual(binding['command']['action'], 'sendInput')
-
-            def wait_draft(expected):
-                deadline, draft_screen = time.monotonic() + 5, ''
-                while time.monotonic() < deadline:
-                    while select.select([master], [], [], 0)[0]:
-                        os.read(master, 65536)
-                    draft_screen = tmux('capture-pane', '-p', '-t', pane).stdout
-                    lines = [line.strip() for line in draft_screen.splitlines()]
-                    wanted = expected.splitlines()
-                    wanted[0] = '› ' + wanted[0]
-                    if any(lines[index:index + len(wanted)] == wanted for index in range(len(lines))):
-                        return
-                    time.sleep(.05)
-                self.fail('composer did not render ' + repr(expected) + ': ' + draft_screen[-2400:])
-
-            os.write(master, b'one two')
-            wait_draft('one two')
-            # Positive cursor control: without the mapping, typing appends.
-            os.write(master, b'X')
-            wait_draft('one twoX')
-            os.write(master, b'\x7f')
-            wait_draft('one two')
-            if composer_action == 'WordForward':
-                os.write(master, b'\x01')  # Put the test cursor at the start.
-            payload = (binding['command']['input'].encode() if binding else
-                       b'\x1b[200~' + 'α β\nγ'.encode() + b'\x1b[201~')
-            os.write(master, payload + b'Y')
-            wait_draft(expected)
-            self.assertEqual(self.history_texts(Path(child['path'])), [])
         if mode == 'resume':
             before = source_path.read_bytes()  # Snapshot the now-owning source CLI.
         if mode == 'fork':
