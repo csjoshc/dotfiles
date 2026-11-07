@@ -207,6 +207,8 @@ BINDINGS = (
 GAPS = {
     "pane.pick": "iTerm2 has no pick-a-pane-by-letter action",
     "pane.swap": "iTerm2 has no swap-with-pane-by-letter action",
+    "space.previous": "iTerm2 has no spaces (workspaces); Cmd+Up stays scroll one line up",
+    "space.next": "iTerm2 has no spaces (workspaces); Cmd+Down stays scroll one line down",
 }
 
 # Stock iTerm2 keys worth listing next to ours.

@@ -67,6 +67,17 @@ class ConfigSelectionTests(unittest.TestCase):
         # Ctrl+Tab is the next tab (user key 13), as it is natively.
         self.assertRegex(tmux, r'CTRL +Tab +-> +SendString\("\\u\{1b\}\[9013~"\)')
 
+    def test_cmd_up_and_down_switch_spaces_only_where_the_backend_has_them(self):
+        # Herdr spaces and native workspaces switch; tmux leaves the keys unbound because cycling
+        # sessions would share one session between windows and orphan the one left behind.
+        herdr, native, tmux = (self.default_table(show_keys(WEZ, f)) for f in ("herdr", "native", "tmux"))
+        for key, herdr_input, step in (("UpArrow", "(", -1), ("DownArrow", ")", 1)):
+            with self.subTest(key=key):
+                self.assertRegex(herdr, rf'\n\s*SUPER +{key} +-> +SendString\("\\u\{{2\}}{re.escape(herdr_input)}"\)')
+                self.assertRegex(native, rf"\n\s*SUPER +{key} +-> +SwitchWorkspaceRelative\({step}\)")
+                self.assertNotRegex(tmux, rf"\n\s*SUPER +{key} ")
+        self.assertNotIn("SwitchWorkspaceRelative", tmux)
+
     def test_native_opt_out_keeps_native_splits(self):
         out = show_keys(WEZ, "native")
         self.assertIn("SplitHorizontal", out)

@@ -53,6 +53,8 @@ Configuration inspection only; no live GUI behavior verified.
 | `scrollback.search` | ⌘F<br>default-unverified | ⌘F<br>configured | ⌘F<br>default-unverified | Alt+F<br>configured | ctrl+shift+f<br>default-reference |
 | `selection.copy_mode` | ⇧⌘C<br>default-unverified | ⌃⇧X<br>default-unverified | unsupported | Ctrl+Shift+X<br>default-unverified | ctrl+shift+m<br>default-reference |
 | `selection.quick_select` | unverified | ⌃⇧Space<br>default-unverified | unsupported | Ctrl+Shift+Space<br>default-unverified | unverified |
+| `space.next` | unsupported | ⌘↓<br>configured | unsupported | Alt+↓<br>configured | unsupported |
+| `space.previous` | unsupported | ⌘↑<br>configured | unsupported | Alt+↑<br>configured | unsupported |
 | `tab.close` | ⇧⌘W<br>configured | ⇧⌘W<br>configured | ⇧⌘W<br>configured | Alt+Shift+W<br>configured | unverified |
 | `tab.move_left` | ⇧⌘←<br>configured | ⇧⌘←<br>configured | ⇧⌘←<br>configured | Alt+Shift+←<br>configured | unbound |
 | `tab.move_right` | ⇧⌘→<br>configured | ⇧⌘→<br>configured | ⇧⌘→<br>configured | Alt+Shift+→<br>configured | unbound |
@@ -274,6 +276,16 @@ Configuration inspection only; no live GUI behavior verified.
 | `selection.quick_select` | Warp (Mac) | no hint mode; double-click smart-selects paths and URLs |
 | `selection.quick_select` | WezTerm (Windows) | Quick select (copy a path, hash or URL) |
 | `selection.quick_select` | Windows Terminal | No verified mapping in the versioned Windows Terminal reference; this is not a claim of unsupported functionality. |
+| `space.next` | iTerm2 (Mac) | iTerm2 has no spaces (workspaces); Cmd+Down stays scroll one line down |
+| `space.next` | WezTerm (Mac) | Next space (workspace) |
+| `space.next` | Warp (Mac) | no spaces (workspaces) inside a window; ⌘↓ keeps Warp's own default |
+| `space.next` | WezTerm (Windows) | Next space (workspace) |
+| `space.next` | Windows Terminal | No space chord for the WSL/tmux session it runs; Windows Terminal's default Alt+Down focuses the pane below. |
+| `space.previous` | iTerm2 (Mac) | iTerm2 has no spaces (workspaces); Cmd+Up stays scroll one line up |
+| `space.previous` | WezTerm (Mac) | Previous space (workspace) |
+| `space.previous` | Warp (Mac) | no spaces (workspaces) inside a window; ⌘↑ keeps Warp's own default |
+| `space.previous` | WezTerm (Windows) | Previous space (workspace) |
+| `space.previous` | Windows Terminal | No space chord for the WSL/tmux session it runs; Windows Terminal's default Alt+Up focuses the pane above. |
 | `tab.close` | iTerm2 (Mac) | Close tab (asks first) |
 | `tab.close` | WezTerm (Mac) | Close tab immediately |
 | `tab.close` | Warp (Mac) | Close tab |
