@@ -20,7 +20,7 @@ THEMES = {"dark": "catppuccin", "light": "catppuccin-latte"}
 def reviewr(mode="dark"):
     if mode not in THEMES:
         raise ValueError("invalid appearance")
-    return f"theme = {json.dumps(THEMES[mode])}\n"
+    return f"theme = {json.dumps(THEMES[mode])}\ndefault_scope = \"branch\"\n"
 
 
 def render(mode="dark"):

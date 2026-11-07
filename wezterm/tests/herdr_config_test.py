@@ -43,7 +43,8 @@ def test_reviewr_theme_is_the_herdr_theme_for_each_appearance():
     spec.loader.exec_module(module)
     for mode in ("dark", "light"):
         herdr = tomllib.loads(module.render(mode))["theme"]["name"]
-        assert tomllib.loads(module.reviewr(mode)) == {"theme": herdr}
+        # Agents commit every turn, so the uncommitted scope is usually empty; branch shows the work.
+        assert tomllib.loads(module.reviewr(mode)) == {"theme": herdr, "default_scope": "branch"}
     with pytest.raises(ValueError):
         module.reviewr("invalid")
 
