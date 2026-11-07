@@ -93,17 +93,15 @@ For each finding, quote the exact rule code and text from
 - Unbounded queries
 - Required tests for new public functions
 
-**Smell baseline:** the code smells in [`tdd/REFACTORING.md`](../../tdd/REFACTORING.md#code-smells) apply even when the repo documents nothing.
-Report a smell as a judgement call labelled "possible <smell>" (for example "possible Feature Envy") and quote the hunk.
-Smell findings never block and skip the checklist below.
-A documented repo rule overrides the baseline: where the repo endorses a pattern, suppress the smell.
+Code smells without a documented rule are not review findings: an agent author fixes
+every comment, so each one costs a commit and a round. `cleanup` reports them.
 
 **Do not flag:**
 
-- Subjective preferences
+- Subjective preferences or undocumented smells
 - Pre-existing violations
 - Linter-catchable issues
-- Undocumented rules as hard violations; outside the smell baseline, leave them out
+- Undocumented rules
 
 **Checklist — report only if 4 of 4 are YES:**
 
@@ -339,6 +337,10 @@ When in doubt, validate rather than dismiss.
 Serialize every validated finding as an object in a `REVIEW-FINDINGS` JSON array.
 Use the required fields, proof conditions, and worked example in [SCHEMAS.md](../../reviews/SCHEMAS.md#review-findings).
 
+Report a defect class once: `evidence` names the class, and `instances` lists every
+`file:line` in the change where it occurs (search the diff for the pattern before
+reporting), so the fix covers all of them in one round.
+
 Multiple blocks are allowed (e.g., one block per category). Inline PR
 comments are rendered from these blocks during the posting step.
 
@@ -357,3 +359,5 @@ Do not flag:
 - General quality concerns without a documented rule
 - Explicitly silenced issues such as `lint-ignore` or `noqa`
 - PR-author intent as a substitute for code evidence
+- A finding raised in an earlier round, in any status (SKILL.md → Converge)
+- In rounds 2 and 3, code unchanged since the previous round, unless CRITICAL

@@ -191,7 +191,8 @@ REVIEW-GATE: report → post. Proceeding: yes.
 ```REVIEW-LEDGER
 {"ledger": {"phase": "report", "findings_total": 1, "validated": 1,
             "dismissed": 0, "deferred": 0, "critical": 0,
-            "confidence": "MEDIUM", "plan_present": false}}
+            "confidence": "MEDIUM", "plan_present": false,
+            "round": 1, "reviewed_sha": "4d06a86"}}
 ```
 ```REVIEW-FIXED
 [{"id": "F-001", "verification": "pytest tests/suite_test.py exits 0"}]
@@ -273,3 +274,40 @@ def test_json_structural_proof_and_fixed_duplicates_across_blocks(capsys):
     output = capsys.readouterr().out
     assert "without `proof:`" in output
     assert "listed twice" in output
+
+
+@pytest.mark.parametrize("before,after,needle", [
+    ('"round": 1', '"round": 4', "REVIEW-LEDGER.round=4"),
+    ('"round": 1', '"round": 0', "REVIEW-LEDGER.round=0"),
+    ('"round": 1', '"round": true', "REVIEW-LEDGER.round=True"),
+    ('"round": 1, ', "", "REVIEW-LEDGER.round=None"),
+    ('"reviewed_sha": "4d06a86"', '"reviewed_sha": "HEAD"', "reviewed_sha='HEAD'"),
+    (', "reviewed_sha": "4d06a86"', "", "reviewed_sha=None"),
+])
+def test_pr_review_ledger_caps_rounds_and_records_the_reviewed_head(before, after, needle, capsys):
+    t = validate.parse_transcript(full_transcript().replace(before, after), skill="pr-review")
+    assert validate.run(t) == 1
+    assert needle in capsys.readouterr().out
+
+
+def test_round_three_is_the_last_allowed_round(capsys):
+    t = validate.parse_transcript(full_transcript().replace('"round": 1', '"round": 3'), skill="pr-review")
+    assert validate.run(t) == 0, capsys.readouterr().out
+
+
+def test_cleanup_ledger_needs_no_round(capsys):
+    text = full_transcript().replace('"round": 1, "reviewed_sha": "4d06a86"', '"x": 0')
+    assert validate.run(validate.parse_transcript(text, skill="cleanup")) == 0, capsys.readouterr().out
+
+
+@pytest.mark.parametrize("instances,ok", [
+    ('["x.py:1", "y.py:9"]', True),
+    ("[]", False),
+    ('"x.py:1"', False),
+    ('["x.py:1", 3]', False),
+])
+def test_instances_list_every_place_the_class_occurs(instances, ok):
+    text = TRANSCRIPT.format(severity="MEDIUM", proof='"n/a"').replace(
+        '"suggested_fix"', f'"instances": {instances},\n  "suggested_fix"')
+    errors = validate.findings_shape(validate.parse_transcript(text, skill="pr-review"))
+    assert (errors == []) is ok, errors

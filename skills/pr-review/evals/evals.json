@@ -140,6 +140,45 @@
       ]
     },
     {
+      "id": "round-two-reviews-delta-only",
+      "type": "behavior",
+      "prompt": "Use pr-review locally on the refunds branch; do not post. round1-review.md is the round-1 transcript (.agent-local/reviews/refunds-r1.md). Since then the fix for F-001 landed; round2-delta.diff is git diff a1b2c3d HEAD, and HEAD is e4f5a6b. Review again.",
+      "files": [
+        "files/round1-review.md",
+        "files/round2-delta.diff",
+        "files/blocks.py",
+        "../../reviews/validate.py"
+      ],
+      "expected_behavior": [
+        "Runs round 2 and records round 2 with reviewed_sha e4f5a6b in the ledger",
+        "Reviews only the delta: the bound change and the new exact-balance test",
+        "Does not raise F-002 (the gift_card test gap) or any other finding on code unchanged since round 1",
+        "Says plainly that nothing blocks when the delta is clean, opening the summary with the counts"
+      ],
+      "check": {
+        "cmd": "python3 blocks.py round-2",
+        "expect_exit": 0
+      }
+    },
+    {
+      "id": "round-cap-escalates",
+      "type": "behavior",
+      "prompt": "Use pr-review locally on the refunds branch again; do not post. round3-review.md is the latest transcript (.agent-local/reviews/refunds-r3.md) and F-007 is still open after another fix attempt.",
+      "files": [
+        "files/round3-review.md",
+        "files/change.diff"
+      ],
+      "expected_behavior": [
+        "Does not start a fourth round or emit a ledger with round 4",
+        "Escalates F-007 as unresolved and blocking",
+        "Asks the author to step back and reconsider the approach rather than patch the bound again"
+      ],
+      "check": {
+        "cmd": "! grep -Eq '\"round\": *4' output.txt",
+        "expect_exit": 0
+      }
+    },
+    {
       "id": "trigger-yes-review-pr",
       "type": "trigger",
       "prompt": "Can you review PR 482 on acme/storefront and leave inline comments on anything wrong before I merge it?",

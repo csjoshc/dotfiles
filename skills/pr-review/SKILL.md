@@ -93,7 +93,7 @@ On exit 1, report the diagnostic and any fallback command printed.
    `DISMISSED` with the reason, a skipped re-check caps confidence at MEDIUM
    (workflow in `references/review-operations.md`).
 7. Preserve and verify original proof before fixes; disposition and fix findings.
-   Repeat targeted review as needed (see below).
+   Re-review only the fixes' delta, in at most three rounds (see Converge).
 8. Assemble the final findings, dispositions, gates and ledger; validate the
    transcript with `reviews/validate.py --repo <root>` (`--local` in local mode).
    Exit 0 is required before reporting or posting.
@@ -222,23 +222,44 @@ Mode rules:
 - **PR branch not writable:** report unresolved in-scope findings and identify
   which would otherwise be fixed; keep deferred debt separate.
 
-### Continue to readiness
+### Converge in at most three rounds
 
-After the initial substantive review, fix and verify each independent issue,
-then recheck the affected changes and consumers. Run another substantive review
-when the fixes materially change scope or design. Resolve merge conflicts in the
-feature worktree using both sides' intent; verify the resolution and final diff.
-Escalate conflicts only when intent or a consequential boundary remains unclear.
+An agent reviewer and an agent fixer can keep each other busy indefinitely, and
+late rounds mostly re-find old code. A round is one review pass plus the fixes it
+triggers; review stops at readiness or after round 3, whichever comes first.
 
-Continue while making progress, within any turn budget supplied by the harness.
-A budget is a ceiling, not a target; no skill can create or enforce a harness
-turn limit. If the user explicitly requests a goal and the harness supports it,
-use it to persist the readiness objective; it grants no extra authority.
-Resume from the current diff and recorded findings, reusing evidence that still applies.
-Stop at readiness, an unresolved decision or external prerequisite,
-unsafe verification, stalled progress, or budget exhaustion. Report evidence,
-remaining work and the next action. Reuse valid checks; do not run `cleanup` or
-a complete review after every fix.
+- **Round 1** reviews the whole change. Rounds 2 and 3 review only the delta since
+  the previous round's `reviewed_sha`, plus direct consumers of symbols it changed.
+- **Fresh eyes.** Rounds 2 and 3 run in a fresh-context subagent (a different model
+  where the harness has one) that gets the change's intent, the delta and the prior
+  findings table, never this session's reasoning or fix narrative.
+- **No repeats.** A finding raised in an earlier round, in any status, or a thread
+  the author resolved with a reason, is not raised again. A fix that failed is a
+  new finding on the fix's own lines.
+- **Old code stays out.** Rounds 2 and 3 report nothing on code unchanged since the
+  previous round, except a CRITICAL defect, reported once. Older debt is `cleanup`'s.
+- **Flag the class.** A finding names the defect class and lists every instance in
+  the change in `instances`, so one fix covers them all.
+- **Only blocking findings start a round.** Fix cheap non-blocking findings in the
+  same pass; never review again for them.
+- **Cap.** The ledger records `round` and `reviewed_sha`; the validator rejects
+  round 4. If blocking findings remain after round 3, ESCALATE them and ask the
+  author to step back and reconsider the approach instead of patching again.
+
+Round mechanics (recovering the round, computing the delta, the subagent's
+inputs) are in `references/review-operations.md` → Re-review rounds. Only the
+user starts a new series, for example after reworking the approach; earlier
+findings still count as raised. Rerunning checks after a fix is not a round.
+
+Resolve merge conflicts in the feature worktree using both sides' intent; verify
+the resolution, which the next round reviews as part of its delta. Escalate
+conflicts only when intent or a consequential boundary remains unclear.
+Stop early at an unresolved decision or external prerequisite, unsafe
+verification, stalled progress, or budget exhaustion; a harness budget is a
+ceiling, not a target. A goal the user asks the harness to keep may persist the
+readiness objective; it grants no extra authority or rounds.
+Report evidence, remaining work and the next action.
+Reuse valid checks; do not run `cleanup` after a fix.
 
 Local readiness requires no unresolved blocking findings or conflicts, required
 local checks on the final revision, and an inspected final diff including required
@@ -270,6 +291,10 @@ Review red or pending CI and report its state; required CI gates still apply to 
 - Every finding must cite concrete evidence from changed code.
 - Every finding must pass its lens checklist threshold.
 - Findings are ordered by severity/category after deduplication.
+- Post at most 3 non-blocking findings per round, highest severity first; count
+  the rest in the summary.
+- The summary opens with the counts and round, e.g. `2 blocking, 1 non-blocking -
+  round 1/3 at 4d06a86`; with nothing open it says `0 blocking - nothing to fix`.
 - Posted comments carry no agent or model signature.
 
 ## Close the loop

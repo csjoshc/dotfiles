@@ -1,0 +1,21 @@
+diff --git a/shop/refunds.py b/shop/refunds.py
+--- a/shop/refunds.py
++++ b/shop/refunds.py
+@@ -14,7 +14,7 @@ def refund_amount(order_total_cents, already_refunded_cents, requested_cents, me
+         raise RefundError("requested amount must be positive")
+     # Reject anything above what is left on the order.
+-    if requested_cents >= remaining:
++    if requested_cents > remaining:
+         raise RefundError("refund exceeds remaining balance")
+     if method == "gift_card":
+         return requested_cents + GIFT_CARD_BONUS_CENTS
+diff --git a/tests/test_refunds.py b/tests/test_refunds.py
+--- a/tests/test_refunds.py
++++ b/tests/test_refunds.py
+@@ -14,3 +14,7 @@ def test_rejects_over_refund():
+     with pytest.raises(RefundError):
+         refund_amount(1000, 0, 1500, "card")
++
++
++def test_refunds_exact_remaining_balance():
++    assert refund_amount(1000, 400, 600, "card") == 600

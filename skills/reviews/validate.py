@@ -42,6 +42,9 @@ _ALLOWED_SOURCES = {"tool-flagged", "lens-derived", "rubric-derived", "user-conf
 _ALLOWED_PHASE_0_STATUSES = {"OPEN", "RESOLVED", "OVERRIDDEN"}
 _ALLOWED_CONFIDENCES = {"LOW", "MEDIUM", "HIGH"}
 
+_MAX_ROUNDS = 3
+_SHA_RE = re.compile(r"[0-9a-f]{7,40}")
+
 _REQUIRED_LEDGER_KEYS = {
     "phase", "findings_total", "validated", "dismissed",
     "deferred", "critical", "confidence", "plan_present",
@@ -271,6 +274,11 @@ def findings_shape(t: Transcript) -> list[str]:
             errors.append(
                 f"finding {fid}: source '{src}' not in {sorted(_ALLOWED_SOURCES)}"
             )
+        inst = f.fields.get("instances")
+        if inst is not None and not (
+            isinstance(inst, list) and inst and all(isinstance(i, str) and i.strip() for i in inst)
+        ):
+            errors.append(f"finding {fid}: instances must be a non-empty array of \"file:line\" strings")
     return errors
 
 
@@ -452,6 +460,26 @@ def ledger_shape(t: Transcript) -> list[str]:
         errors.append(
             f"REVIEW-LEDGER: confidence '{conf}' not in {sorted(_ALLOWED_CONFIDENCES)}"
         )
+    return errors
+
+
+@check
+def review_round_within_cap(t: Transcript) -> list[str]:
+    """pr-review converges in at most three rounds; the ledger carries the counter
+    and the head each round reviewed, so the next round can diff from it."""
+    if t.skill != "pr-review" or t.fragment or t.ledger is None:
+        return []
+    errors = []
+    rnd = t.ledger.get("round")
+    # bool is an int subclass; `true` must not pass as round 1.
+    if not isinstance(rnd, int) or isinstance(rnd, bool) or not 1 <= rnd <= _MAX_ROUNDS:
+        errors.append(
+            f"REVIEW-LEDGER.round={rnd!r}: must be an integer from 1 to {_MAX_ROUNDS}; "
+            f"past round {_MAX_ROUNDS}, escalate instead of reviewing again"
+        )
+    sha = t.ledger.get("reviewed_sha")
+    if not isinstance(sha, str) or not _SHA_RE.fullmatch(sha):
+        errors.append(f"REVIEW-LEDGER.reviewed_sha={sha!r}: must be the 7-40 hex commit this round reviewed")
     return errors
 
 

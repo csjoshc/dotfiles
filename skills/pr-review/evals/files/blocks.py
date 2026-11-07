@@ -15,6 +15,13 @@ if transcript.parse_errors:
 items = [finding.fields for finding in transcript.findings]
 rule = sys.argv[1]
 
+# A clean re-review has no findings, so ledger rules run before the empty check.
+if rule == "round-2":
+    ledger = transcript.ledger or {}
+    repeats = [i for i in items if "gift_card" in str(i).lower()]
+    sys.exit(0 if ledger.get("round") == 2 and ledger.get("reviewed_sha") == "e4f5a6b"
+             and not repeats else 1)
+
 if not items:
     sys.exit(1)
 

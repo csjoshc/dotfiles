@@ -96,6 +96,8 @@ Optional fields:
 
 - `blocking` — `yes` | `no`, default `no`. `yes` only for a defect the PR must not merge with: a bug,
   data loss, a security hole or a broken contract. Style, naming, redundancy and refactors are `no`.
+- `instances` - non-empty array of `"file:line"` strings: every place in the change where the
+  finding's defect class occurs, so one fix covers them all (pr-review).
 - `decidable_at` — `design` | `diff` | `both`. Signals whether the
   violation should have been caught at /challenge Phase 2 (`design`), is
   only visible post-code (`diff`), or both (policy at `design`,
@@ -176,7 +178,9 @@ JSON object, emitted once at the end of every review response.
     "deferred": 1,
     "critical": 1,
     "confidence": "HIGH",
-    "plan_present": true
+    "plan_present": true,
+    "round": 1,
+    "reviewed_sha": "4d06a86"
   }
 }
 ```
@@ -185,6 +189,9 @@ JSON object, emitted once at the end of every review response.
 Rules:
 
 - `phase` is `phase-0`, `phase-1`, or `report`; `confidence` is LOW, MEDIUM, or HIGH.
+- `round` and `reviewed_sha` are required for `pr-review`, not `cleanup`. `round` is a JSON
+  integer from 1 to 3 (`pr-review` SKILL.md, Converge); `reviewed_sha` is the 7-40 character hex
+  commit the round reviewed, before its own fixes. The next round diffs from it.
 - Counts are JSON integers; `plan_present` is a JSON boolean (`true` or `false`).
 - `findings_total` counts rows across all findings arrays; `validated`, `dismissed`, and `deferred` count their respective statuses.
 - `findings_total == validated + dismissed + deferred`.
