@@ -11,6 +11,7 @@ Usage:
     python3 validate.py --transcript <path> --skill cleanup
     python3 validate.py --transcript <path> --skill pr-review
     python3 validate.py --transcript <path> --skill pr-review --local
+    python3 validate.py --transcript <round-2 path> --skill pr-review --prior <round-1 path>
 
 Stdlib-only. REVIEW-FINDINGS, REVIEW-LEDGER and REVIEW-FIXED bodies are JSON.
 """
@@ -42,6 +43,11 @@ _ALLOWED_SOURCES = {"tool-flagged", "lens-derived", "rubric-derived", "user-conf
 _ALLOWED_PHASE_0_STATUSES = {"OPEN", "RESOLVED", "OVERRIDDEN"}
 _ALLOWED_CONFIDENCES = {"LOW", "MEDIUM", "HIGH"}
 
+_ALLOWED_DISPOSITIONS = {"FIX", "ESCALATE", "DEFER"}
+_MAX_ROUNDS = 3
+_SHA_RE = re.compile(r"[0-9a-f]{7,40}")
+_INSTANCE_RE = re.compile(r"\S+:\d+(?:-\d+)?")
+
 _REQUIRED_LEDGER_KEYS = {
     "phase", "findings_total", "validated", "dismissed",
     "deferred", "critical", "confidence", "plan_present",
@@ -69,6 +75,7 @@ class Transcript:
                             # file or other document containing REVIEW-FINDINGS
                             # few-shots but no full transcript envelope.
     repo: Path | None = None  # repo root for on-disk proof verification
+    prior: dict[str, Any] | None = None  # previous round's ledger ({} when it had none)
     parse_errors: list[str] = field(default_factory=list)
 
 
@@ -271,7 +278,33 @@ def findings_shape(t: Transcript) -> list[str]:
             errors.append(
                 f"finding {fid}: source '{src}' not in {sorted(_ALLOWED_SOURCES)}"
             )
+        inst = f.fields.get("instances")
+        if inst is not None and not (
+            isinstance(inst, list) and inst
+            and all(isinstance(i, str) and _INSTANCE_RE.fullmatch(i) for i in inst)
+        ):
+            errors.append(
+                f"finding {fid}: instances must be a non-empty array of "
+                f"\"path:line\" or \"path:start-end\" strings"
+            )
+        disp = f.fields.get("disposition")
+        if disp is not None and disp not in _ALLOWED_DISPOSITIONS:
+            errors.append(f"finding {fid}: disposition '{disp}' not in {sorted(_ALLOWED_DISPOSITIONS)}")
     return errors
+
+
+@check
+def validated_findings_set_blocking(t: Transcript) -> list[str]:
+    """Only blocking findings start another pr-review round, so an omitted field would
+    silently let a real defect skip re-review."""
+    if t.skill != "pr-review" or t.fragment:
+        return []
+    return [
+        f"finding {f.fields.get('id', '<?>')}: VALIDATED pr-review finding needs `blocking: yes|no`"
+        for f in t.findings
+        if str(f.fields.get("status", "")).upper() == "VALIDATED"
+        and f.fields.get("blocking") not in {"yes", "no"}
+    ]
 
 
 def _needs_proof(f: Finding) -> bool:
@@ -456,6 +489,40 @@ def ledger_shape(t: Transcript) -> list[str]:
 
 
 @check
+def review_round_within_cap(t: Transcript) -> list[str]:
+    """pr-review converges in at most three rounds; the ledger carries the counter
+    and the head each round reviewed, so the next round can diff from it."""
+    if t.skill != "pr-review" or t.fragment or t.ledger is None:
+        return []
+    errors = []
+    rnd = t.ledger.get("round")
+    # bool is an int subclass; `true` must not pass as round 1.
+    if not isinstance(rnd, int) or isinstance(rnd, bool) or not 1 <= rnd <= _MAX_ROUNDS:
+        errors.append(
+            f"REVIEW-LEDGER.round={rnd!r}: must be an integer from 1 to {_MAX_ROUNDS}; "
+            f"past round {_MAX_ROUNDS}, escalate instead of reviewing again"
+        )
+    sha = t.ledger.get("reviewed_sha")
+    if not isinstance(sha, str) or not _SHA_RE.fullmatch(sha):
+        errors.append(f"REVIEW-LEDGER.reviewed_sha={sha!r}: must be the 7-40 hex commit this round reviewed")
+    if t.prior is None:
+        return errors
+    if not t.prior:
+        return errors + ["--prior: the previous round's transcript has no REVIEW-LEDGER"]
+    prev_round, prev_sha = t.prior.get("round"), t.prior.get("reviewed_sha")
+    if (not isinstance(prev_round, int) or isinstance(prev_round, bool)
+            or not isinstance(prev_sha, str) or not _SHA_RE.fullmatch(prev_sha)):
+        return errors + [f"--prior: the previous ledger has no valid round/reviewed_sha "
+                         f"({prev_round!r}, {prev_sha!r})"]
+    if rnd != prev_round + 1:
+        errors.append(f"REVIEW-LEDGER.round={rnd!r} but the previous round was {prev_round}")
+    # Either side may be abbreviated, so a prefix match is the same commit.
+    if isinstance(sha, str) and (sha.startswith(prev_sha) or prev_sha.startswith(sha)):
+        errors.append(f"REVIEW-LEDGER.reviewed_sha={sha!r} is the head the previous round already reviewed")
+    return errors
+
+
+@check
 def ledger_counts_match_findings(t: Transcript) -> list[str]:
     if t.ledger is None:
         return []
@@ -557,6 +624,10 @@ def main() -> int:
         help="Repository root for on-disk proof verification (default: none; "
              "pass the reviewed repo to enable path-existence checks).",
     )
+    parser.add_argument(
+        "--prior", default=None,
+        help="pr-review: the previous round's transcript; the round must follow it.",
+    )
     args = parser.parse_args()
 
     transcript_path = Path(args.transcript)
@@ -574,6 +645,13 @@ def main() -> int:
         text, skill=skill, fragment=fragment, local=args.local,
         repo=Path(args.repo).resolve() if args.repo else None,
     )
+    if args.prior:
+        try:
+            prior_text = Path(args.prior).read_text(encoding="utf-8")
+        except OSError as exc:
+            print(f"--prior: cannot read {args.prior}: {exc}")
+            return 1
+        transcript.prior = parse_transcript(prior_text, skill="pr-review").ledger or {}
     return run(transcript)
 
 

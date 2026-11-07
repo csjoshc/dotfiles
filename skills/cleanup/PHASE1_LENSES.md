@@ -16,7 +16,7 @@ and `arch-violations/` files it owns.
 | Lens | Focus | Owns rubric codes | Owns arch-violations |
 | --- | --- | --- | --- |
 | **Layer & Dependency** | Upward/sideways imports, cycles, leaking implementation types, boundary contracts | M-pattern layer violations; Tier A (architectural) | [01-dependency-direction](../reviews/arch-violations/01-dependency-direction.md), [02-boundary-contracts](../reviews/arch-violations/02-boundary-contracts.md) |
-| **Redundancy & Modularity** | Duplicate cross-cutting concerns, parallel implementations, god modules, speculative generality | Tier A (modularity), AI anti-patterns | [08-modularity](../reviews/arch-violations/08-modularity.md), [11-ai-specific](../reviews/arch-violations/11-ai-specific.md) |
+| **Redundancy & Modularity** | Duplicate cross-cutting concerns, parallel implementations, god modules, speculative generality, [code smells](../tdd/REFACTORING.md#code-smells) | Tier A (modularity), AI anti-patterns | [08-modularity](../reviews/arch-violations/08-modularity.md), [11-ai-specific](../reviews/arch-violations/11-ai-specific.md) |
 | **Error Handling & State** | Swallowed errors, over-broad catches, shared mutable state, race conditions, transactional boundaries | M1, M2, M5, M7; Tier G | [03-state-concurrency](../reviews/arch-violations/03-state-concurrency.md), [04-error-handling](../reviews/arch-violations/04-error-handling.md) |
 | **Data & Security** | Unbounded queries, N+1, missing timeouts, auth scattering, trust-boundary confusion | M3, M4; Tier B | [05-data-layer](../reviews/arch-violations/05-data-layer.md), [06-security](../reviews/arch-violations/06-security.md) |
 
@@ -46,6 +46,8 @@ Each lens adopts the N-of-M pattern from `pr-review/references/review-lenses.md`
 | Data & Security | 4 of 5 YES (add severity-escalation criterion) |
 
 A finding that does not meet threshold is dropped, not downgraded.
+Code smells are the exception: report each as "possible <smell>" with the quoted code, at LOW,
+without the checklist; a documented repo rule that endorses the pattern suppresses it.
 
 ### Deduplication and ordering
 

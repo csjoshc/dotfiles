@@ -68,6 +68,7 @@ the block may be split into multiple blocks by category.
     "source": "lens-derived",
     "checklist_score": "4/5",
     "status": "VALIDATED",
+    "blocking": "yes",
     "evidence": "response.json()[\"user\"] dereferenced without checking status_code",
     "proof": "curl -X GET /users/0 returns 404; code path hits line 142 unconditionally",
     "suggested_fix": "guard with `if response.ok:` before `.json()`"
@@ -91,11 +92,15 @@ Required fields:
 - `evidence` — literal code or behavior quote.
 - `proof` — required when `severity: CRITICAL`, `category: Architectural Drift`, **or** (`category: Layer` **and** `severity: HIGH` or `CRITICAL`). See *proof requirement* below.
 - `suggested_fix` — concrete remediation. For `category: Architectural Drift` and `category: Layer`, `suggested_fix` must eliminate the quoted evidence pattern — not rename it, relocate it, or wrap it behind a new parameter. A fix that preserves the violation's shape is the five-example failure mode the validator's `structural_findings_have_proof` check does not catch; reviewers must self-enforce.
+- `blocking` (pr-review, required on every `VALIDATED` finding) — `yes` | `no`. `yes` only for a
+  defect the PR must not merge with: a bug, data loss, a security hole or a broken contract. Style,
+  naming, redundancy and refactors are `no`. Only blocking findings start another round.
 
 Optional fields:
 
-- `blocking` — `yes` | `no`, default `no`. `yes` only for a defect the PR must not merge with: a bug,
-  data loss, a security hole or a broken contract. Style, naming, redundancy and refactors are `no`.
+- `instances` - non-empty array of `"path:line"` or `"path:start-end"` strings: every place in the
+  change where the finding's defect class occurs, so one fix covers them all (pr-review).
+- `disposition` - `FIX` | `ESCALATE` | `DEFER` (pr-review, SKILL.md → Fix-first disposition).
 - `decidable_at` — `design` | `diff` | `both`. Signals whether the
   violation should have been caught at /challenge Phase 2 (`design`), is
   only visible post-code (`diff`), or both (policy at `design`,
@@ -176,7 +181,9 @@ JSON object, emitted once at the end of every review response.
     "deferred": 1,
     "critical": 1,
     "confidence": "HIGH",
-    "plan_present": true
+    "plan_present": true,
+    "round": 1,
+    "reviewed_sha": "4d06a86"
   }
 }
 ```
@@ -185,6 +192,10 @@ JSON object, emitted once at the end of every review response.
 Rules:
 
 - `phase` is `phase-0`, `phase-1`, or `report`; `confidence` is LOW, MEDIUM, or HIGH.
+- `round` and `reviewed_sha` are required for `pr-review`, not `cleanup`. `round` is a JSON
+  integer from 1 to 3 (`pr-review` SKILL.md, Converge); `reviewed_sha` is the 7-40 character hex
+  `HEAD` when the round started, before its own fixes. The next round diffs from it, and
+  `validate.py --prior <previous transcript>` checks that `round` is one more and the sha moved.
 - Counts are JSON integers; `plan_present` is a JSON boolean (`true` or `false`).
 - `findings_total` counts rows across all findings arrays; `validated`, `dismissed`, and `deferred` count their respective statuses.
 - `findings_total == validated + dismissed + deferred`.
