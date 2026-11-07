@@ -24,7 +24,7 @@ See [operations](operations.md#after-a-pull-dt) for applying and acknowledging c
 
 ## Terminal and development workflow
 
-Windows bootstrap now leaves Windows Terminal's existing user settings and profile untouched; WezTerm is the managed frontend. The package declaration and remaining legacy Terminal integrations are retired in subsequent slices under #216. VS Code still gets missing-only Windows defaults and Remote WSL, with login zsh as its Linux terminal profile. Existing settings and keybindings are preserved.
+Windows bootstrap now leaves Windows Terminal's existing user settings and profile untouched; WezTerm is the managed frontend. Windows Terminal is no longer installed by host bootstrap; any existing user installation remains untouched. Remaining legacy integrations are retired in subsequent slices under #216. VS Code still gets missing-only Windows defaults and Remote WSL, with login zsh as its Linux terminal profile. Existing settings and keybindings are preserved.
 
 Keep Linux development checkouts under Linux home, such as `~/Projects`, rather than building through `/mnt/c`.
 The unified dotfiles checkout is the exception: keep one Windows-readable checkout at `%USERPROFILE%\dotfiles`, because `bootstrap.ps1` passes its own checkout path into WSL.
