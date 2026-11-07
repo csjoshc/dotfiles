@@ -37,37 +37,37 @@ function Get-UatState {
 function Start-UatFrontend {
     $script:report.status_prepared=Get-UatPrivateStatus
     Save-UatReport
-        $script:closeKeys=@(0x12,0x57)
-        $script:fullscreenTabs=1
-        $script:wezterm=(Get-ChildItem "$env:LOCALAPPDATA/Programs/WezTerm-nightly-*/*/wezterm.exe" |
-            Sort-Object FullName -Descending | Select-Object -First 1).FullName
-        $script:config=if ($script:Suite -eq 'Appearance') {
-            New-UatAppearanceConfig
-        } else { Join-Path $script:repo 'wezterm/wezterm.lua' }
-        $script:profile=(& wsl.exe -d $script:Distro --exec wslpath -u (Join-Path $script:repo 'wezterm/wsl_bridge.py')).Trim()
-        $script:report.profile=$script:profile
-        $script:report.binary_version=(& $script:wezterm --version)
-        if ($script:Suite -eq 'Appearance') {
-            $script:report.generated_config_path=[IO.Path]::GetRelativePath($script:repo,$script:config).Replace('\','/')
-            $script:report.generated_config_hash=(Get-FileHash -LiteralPath $script:config).Hash
-        }
-        $env:WEZTERM_AGENT_STATUS_DIR=Join-Path $script:run 'status'
-        if (-not (Test-Path -LiteralPath $env:WEZTERM_AGENT_STATUS_DIR)) {
-            $null=New-Item -ItemType Directory $env:WEZTERM_AGENT_STATUS_DIR
-        }
-        # Preserve seeded files: only the production gui-startup hook may clear them.
-        $script:report.status_prepared=Get-UatPrivateStatus
-        Save-UatReport
-        $gui=Join-Path (Split-Path $script:wezterm) 'wezterm-gui.exe'
-        $owned=Start-Process -FilePath $gui -ArgumentList @('--config-file',('"'+$script:config+'"'),
-            'start','--always-new-process','--class',"Bootstrap-UAT-$script:nonce") -PassThru
-        $window=Wait-Uat {
-            @([Windows.Automation.AutomationElement]::RootElement.FindAll(
-                [Windows.Automation.TreeScope]::Children,[Windows.Automation.Condition]::TrueCondition) |
-                Where-Object { $_.Current.ProcessId -eq $owned.Id }) | Select-Object -First 1
-        } 'unique disposable WezTerm process window'
-        $env:WEZTERM_UNIX_SOCKET=Join-Path $env:USERPROFILE ('.local/share/wezterm/gui-sock-'+$owned.Id)
-        $expected='wezterm-gui'
+    $script:closeKeys=@(0x12,0x57)
+    $script:fullscreenTabs=1
+    $script:wezterm=(Get-ChildItem "$env:LOCALAPPDATA/Programs/WezTerm-nightly-*/*/wezterm.exe" |
+        Sort-Object FullName -Descending | Select-Object -First 1).FullName
+    $script:config=if ($script:Suite -eq 'Appearance') {
+        New-UatAppearanceConfig
+    } else { Join-Path $script:repo 'wezterm/wezterm.lua' }
+    $script:profile=(& wsl.exe -d $script:Distro --exec wslpath -u (Join-Path $script:repo 'wezterm/wsl_bridge.py')).Trim()
+    $script:report.profile=$script:profile
+    $script:report.binary_version=(& $script:wezterm --version)
+    if ($script:Suite -eq 'Appearance') {
+        $script:report.generated_config_path=[IO.Path]::GetRelativePath($script:repo,$script:config).Replace('\','/')
+        $script:report.generated_config_hash=(Get-FileHash -LiteralPath $script:config).Hash
+    }
+    $env:WEZTERM_AGENT_STATUS_DIR=Join-Path $script:run 'status'
+    if (-not (Test-Path -LiteralPath $env:WEZTERM_AGENT_STATUS_DIR)) {
+        $null=New-Item -ItemType Directory $env:WEZTERM_AGENT_STATUS_DIR
+    }
+    # Preserve seeded files: only the production gui-startup hook may clear them.
+    $script:report.status_prepared=Get-UatPrivateStatus
+    Save-UatReport
+    $gui=Join-Path (Split-Path $script:wezterm) 'wezterm-gui.exe'
+    $owned=Start-Process -FilePath $gui -ArgumentList @('--config-file',('"'+$script:config+'"'),
+        'start','--always-new-process','--class',"Bootstrap-UAT-$script:nonce") -PassThru
+    $window=Wait-Uat {
+        @([Windows.Automation.AutomationElement]::RootElement.FindAll(
+            [Windows.Automation.TreeScope]::Children,[Windows.Automation.Condition]::TrueCondition) |
+            Where-Object { $_.Current.ProcessId -eq $owned.Id }) | Select-Object -First 1
+    } 'unique disposable WezTerm process window'
+    $env:WEZTERM_UNIX_SOCKET=Join-Path $env:USERPROFILE ('.local/share/wezterm/gui-sock-'+$owned.Id)
+    $expected='wezterm-gui'
     $script:owner=Get-Process -Id $window.Current.ProcessId
     if ($script:owner.ProcessName -ne $expected) { throw 'Disposable window process identity mismatch' }
     $script:report.terminal_process=@{id=$script:owner.Id;path=$script:owner.Path}
