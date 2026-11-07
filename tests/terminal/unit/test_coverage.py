@@ -88,22 +88,24 @@ class EvidenceGateTests(unittest.TestCase):
                 self.assertEqual(next(row for row in review_report(report, directory)['results']
                                       if row['id'] == 'macro-image-redraw')['status'], 'fail')
 
-    def test_background_status_review_requires_each_captured_focus_state(self):
+    def test_wezterm_background_status_requires_each_captured_focus_state(self):
         from unittest.mock import patch
 
         from assertions import review
 
-        receipt = dict(nonce='test', label='moved', profile='profile', pane_session='session',
+        receipt = dict(nonce='test', label='moved', profile='profile', pane_session='12',
                        tty='/dev/pts/1', pid=12, cwd='/home/test',
                        agent_status=dict(state='waiting', returncode=0),
-                       notification_route={'WT_SESSION': 'session', 'TMUX_PANE': None})
+                       notification_route={'WEZTERM_PANE': '12', 'WEZTERM_AGENT_STATUS_DIR': '/tmp/status'})
         clear = dict(receipt, agent_status=dict(state='clear', returncode=0))
-        evidence: dict[str, Any] = dict(receipt=receipt, clear_receipt=clear, target_tab='target',
-                        foreground_tab='other', focused_tab='target',
-                        target_title='[waiting] UAT · repo@branch', clear_title='repo@branch',
-                        status_visible=True, cleared_after_focus=False, cleared_after_signal=True,
+        window = dict(x=0, y=0, w=120, h=90)
+        evidence: dict[str, Any] = dict(receipt=receipt, clear_receipt=clear,
+                        target_tab='target', foreground_tab='other', focused_tab='target',
+                        status_visible=True, cleared_after_focus=True, cleared_after_signal=True,
+                        background_window=window, focused_window=window, clear_window=window,
+                        background_capture=window, focused_capture=window, clear_capture=window,
                         screenshots=['agent-waiting-focused.png', 'agent-waiting-cleared.png'])
-        report = dict(frontend='Terminal', suite='Native', nonce='test', profile='profile',
+        report = dict(frontend='WezTerm', suite='Native', nonce='test', profile='profile',
                       performance=dict(operation='ctrl-c', samples_ms=[10, 20, 30, 40, 50]),
                       cases=[dict(id='agent-waiting', evidence=evidence, screenshot='agent-waiting.png')])
         with tempfile.TemporaryDirectory() as temp, patch.dict(review.SUITES, {'Native': ('agent-waiting',)}, clear=True), \
@@ -132,7 +134,7 @@ class EvidenceGateTests(unittest.TestCase):
                 path.write_text('fixture production source: ' + name, encoding='utf-8')
                 hashes[name] = hashlib.sha256(path.read_bytes()).hexdigest()
             (run / 'case.png').write_bytes(b'visible')
-            settings = {'wezterm-config': 'a' * 64, 'wezterm-local': 'absent'} if frontend == 'WezTerm' else {'terminal-stable': 'a' * 64}
+            settings = {'wezterm-config': 'a' * 64, 'wezterm-local': 'absent'}
             case, evidence = {
                 'Native': ('ctrl-c', dict(hex='03')),
                 'Macros': ('shell-delete-line', dict(actual='')),
