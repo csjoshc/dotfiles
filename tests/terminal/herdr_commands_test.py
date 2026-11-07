@@ -71,20 +71,17 @@ def test_browser_without_terminal_browser_names_the_cask_and_exits_nonzero(monke
     run.assert_not_called()
 
 
-def test_browser_splits_beside_the_invoking_pane_through_terminal_browsers_herdr_adapter(monkeypatch, tmp_path):
+def test_browser_opens_in_its_own_tab_in_the_invoking_panes_space_and_directory(monkeypatch, tmp_path):
     commands, client = browser_client(monkeypatch, tmp_path)
     binary = tmp_path / "terminal-browser"
     binary.write_text("")
     binary.chmod(0o700)
     with patch.object(commands.subprocess, "run") as run:
         commands.run(["browser"], client.env, client)
-    argv, = run.call_args.args
-    options = run.call_args.kwargs
-    assert argv == [str(binary), "open", "--split", "right"]
-    # Its adapter reads the invoking pane from HERDR_PANE_ID/HERDR_TAB_ID, which a key command lacks.
-    assert {key: options["env"][key] for key in ("HERDR_PANE_ID", "HERDR_TAB_ID", "HERDR_WORKSPACE_ID")} == {
-        "HERDR_PANE_ID": "w1:p2", "HERDR_TAB_ID": "w1:t1", "HERDR_WORKSPACE_ID": "w1"}
-    assert options["cwd"] == str(tmp_path) and options["check"] is True
+    client.open_tab.assert_called_once_with("w1", str(tmp_path), [str(binary)])
+    run.assert_not_called()
+
+
 def test_review_toggles_the_installed_plugin_pane(monkeypatch):
     monkeypatch.syspath_prepend(str(ROOT / "wsl"))
     commands = importlib.import_module("herdr_commands")

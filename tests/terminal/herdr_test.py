@@ -207,6 +207,26 @@ def test_exact_argv_launch_preserves_process_identity_and_split_geometry(herdr):
     backend.close(current["pane_id"])
 
 
+def test_exact_argv_launch_into_a_new_tab_of_the_given_space(herdr):
+    home, path, env = herdr
+    created = api(path, "workspace.create", {"cwd": str(home), "focus": True})
+    origin, space = created["root_pane"]["pane_id"], created["workspace"]["workspace_id"]
+    backend = load_backend().Client(dict(env, HERDR_SOCKET_PATH=str(path), HERDR_PANE_ID=origin))
+    api(path, "plugin.link", {"path": str(ROOT / "wezterm/herdr")})
+    receipt = home / "tab-argv.json"
+    script = home / "tab-argv.py"
+    script.write_text("import json,os,pathlib,sys,time\n"
+                      f"pathlib.Path({str(receipt)!r}).write_text(json.dumps([os.getcwd(), *sys.argv[1:]]))\n"
+                      "time.sleep(30)\n")
+    pane = backend.open_tab(space, str(home), [sys.executable, str(script), "two words"])
+    wait_for(receipt.exists)
+    assert json.loads(receipt.read_text()) == [str(home.resolve()), "two words"]
+    opened, source = backend.get(pane), backend.get(origin)
+    assert opened["workspace_id"] == space and opened["tab_id"] != source["tab_id"]
+    assert api(path, "pane.current")["pane"]["pane_id"] == pane
+    backend.close(pane)
+
+
 def test_attach_reuses_the_owned_session_without_restarting_its_processes(herdr):
     home, _, base_env = herdr
     directory = home / "attach"

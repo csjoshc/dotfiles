@@ -2,7 +2,7 @@
   "definition_sha256": {
     "iterm2/lib/iterm_profile.py": "d148c3e94f21cd7681c159abbe2c0822367b9b379b2ee9d8849007b62937c925",
     "warp/lib/warp_config.py": "47393def0b836de76b18051a9a87ee62052923088e726652a81eb233aa521a52",
-    "wezterm/lib/shortcuts.lua": "1bffe6d5e3bbaedf29d9cce660530c30c13faaa7496d4093047163e8e43b3840",
+    "wezterm/lib/shortcuts.lua": "01151de54d2a913d74ff8b48088e0738d8b0bc597ac8ffb8d7d24f1f78e6eaa8",
     "wezterm/lib/platform.lua": "2cae579b5d9485c4607c76337bad6af946c2809da4355779940fbfc4ac8c6a73",
     "wezterm/export_bindings.lua": "2e980e0de47e9956beb757bd6d60eb8e483570082206030bc8e2c526bdd6e536",
     "wezterm/lib/herdr_frontend.lua": "9f814a2dde7240d155698d2502c2c28cfd6a4a2eb1fc5db2f8832553c31bbfc1",
@@ -121,7 +121,7 @@
             }
           ],
           "chord": "⇧⌘O",
-          "description": "Open terminal-browser in a split beside this pane",
+          "description": "Open terminal-browser in its own tab",
           "group": "Panes",
           "id": "browser.open",
           "key": "o",
@@ -144,7 +144,7 @@
             }
           ],
           "chord": "Alt+Shift+O",
-          "description": "Open terminal-browser in a split beside this pane",
+          "description": "Open terminal-browser in its own tab",
           "group": "Panes",
           "id": "browser.open",
           "key": "o",

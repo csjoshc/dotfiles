@@ -213,7 +213,7 @@ Apps read these at launch; press-and-hold needs a logout.
   It installs under `$XDG_CONFIG_HOME/herdr/plugins` (not our private `HERDR_CONFIG_PATH`) and links `herdr-reviewr` into `~/.local/state/herdr/plugins/persiyanov.reviewr/bin` and, when it exists, `~/.local/bin`.
   Then link `~/.config/herdr/plugins/config/persiyanov.reviewr/config.toml` to `~/.local/state/dotfiles/herdr/reviewr.toml`, which `attach.py` keeps on the Herdr theme name; a real file there keeps your own settings but stops the light/dark switch.
   Move-to-window (Cmd+Shift+N) moves the pane into a new Herdr space in the same window; every window attaches to the same server, so no GUI is launched.
-  Cmd+Shift+O runs `terminal-browser open --split right` beside the focused Herdr pane; the Mac cask is in the `Brewfile`.
+  Cmd+Shift+O opens `terminal-browser` in its own tab of the focused Herdr space; the Mac cask is in the `Brewfile`.
   Its upstream Herdr plugin installs through a download script, so it is not used.
   WSL has no declared terminal-browser install, so the chord reports it missing there.
   Its first run and each upgrade link its agent skill into `~/.agents/skills` and the skill directory of each installed Claude, Codex, Cursor or Gemini, and set `terminal.integrated.enableImages` in VS Code-family settings; `no` in `~/.local/state/terminal-browser/skills-choice` skips the skill links.

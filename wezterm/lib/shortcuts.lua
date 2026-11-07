@@ -87,7 +87,7 @@ function M.apply(config, actions)
 	-- Default Cmd+W closes the whole tab; iTerm2 closes just the pane.
 	bind("pane.close", "Panes", "CMD", "w", "Close pane; an agent exits first", actions.close_pane)
 	-- Herdr only (wsl/herdr_commands.py); the backups pass false rather than bind a dead key.
-	bind("browser.open", "Panes", "CMD|SHIFT", "o", "Open terminal-browser in a split beside this pane")
+	bind("browser.open", "Panes", "CMD|SHIFT", "o", "Open terminal-browser in its own tab")
 	-- Herdr's reviewr plugin only. Not R: the NVIDIA overlay owns Alt+Shift+R on Windows (above).
 	bind("review.toggle", "Panes", "CMD|SHIFT", "v", "Toggle the reviewr diff pane (Herdr plugin)", false)
 

@@ -139,16 +139,24 @@ class Client:
                 return text
         raise ValueError("Herdr history changed during export; pause output and retry")
 
-    def spawn(self, target, cwd, direction, argv, ratio=.5):
-        target = self.get(target)["pane_id"]
-        if (direction not in {"right", "down"} or not 0 < ratio < 1 or not Path(cwd).is_absolute()
-                or not argv or not all(isinstance(arg, str) and "\0" not in arg for arg in argv)):
+    def launch(self, cwd, argv, **placement):
+        """Run argv exactly, with no shell, in a pane the runtime plugin opens at placement."""
+        if not Path(cwd).is_absolute() or not argv or not all(isinstance(arg, str) and "\0" not in arg for arg in argv):
             raise ValueError("invalid Herdr process launch")
-        result = self.call("plugin.pane.open", plugin_id="dotfiles.runtime", entrypoint="launch",
-                           placement="split", target_pane_id=target, cwd=cwd, direction=direction,
-                           focus=False, env={"DOTFILES_HERDR_ARGV": json.dumps(argv)})
+        result = self.call("plugin.pane.open", plugin_id="dotfiles.runtime", entrypoint="launch", cwd=cwd,
+                           env={"DOTFILES_HERDR_ARGV": json.dumps(argv)}, **placement)
         pane = result["plugin_pane"]["pane"]["pane_id"]
         self.call("pane.rename", pane_id=pane, label="")
+        return pane
+
+    def open_tab(self, workspace, cwd, argv):
+        return self.launch(cwd, argv, placement="tab", workspace_id=workspace, focus=True)
+
+    def spawn(self, target, cwd, direction, argv, ratio=.5):
+        target = self.get(target)["pane_id"]
+        if direction not in {"right", "down"} or not 0 < ratio < 1:
+            raise ValueError("invalid Herdr process launch")
+        pane = self.launch(cwd, argv, placement="split", target_pane_id=target, direction=direction, focus=False)
         if ratio != .5:
             root = self.call("layout.export", pane_id=pane)["layout"]["root"]
 

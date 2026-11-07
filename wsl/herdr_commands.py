@@ -294,12 +294,8 @@ def browser(client):
         # No fallback download: the Mac cask is the only declared source, and WSL has none yet.
         raise ValueError('terminal-browser is not installed; on macOS install the Brewfile cask "terminal-browser"')
     pane = client.current()
-    # terminal-browser's Herdr adapter splits beside HERDR_PANE_ID; a key command only has HERDR_ACTIVE_*.
-    env = dict(pane_environment(client.env, pane["pane_id"]), HERDR_TAB_ID=pane["tab_id"],
-               HERDR_WORKSPACE_ID=pane["workspace_id"])
     cwd = pane.get("foreground_cwd") or pane.get("cwd")
-    subprocess.run([binary, "open", "--split", "right"], env=env, cwd=cwd if cwd and Path(cwd).is_dir() else None,
-                   stdin=subprocess.DEVNULL, check=True, timeout=60)
+    client.open_tab(pane["workspace_id"], cwd if cwd and Path(cwd).is_dir() else client.env["HOME"], [binary])
 
 
 def review(client):

@@ -79,9 +79,9 @@ Configuration inspection only; no live GUI behavior verified.
 | `agent.jump` | WezTerm (Windows) | Next agent using Herdr native attention ordering |
 | `agent.jump` | Windows Terminal | No verified mapping in the versioned Windows Terminal reference; this is not a claim of unsupported functionality. |
 | `browser.open` | iTerm2 (Mac) | terminal-browser is bound Herdr-first; it runs in iTerm2 by hand (`terminal-browser open --split right`), and ⇧⌘O stays Open Quickly |
-| `browser.open` | WezTerm (Mac) | Open terminal-browser in a split beside this pane |
+| `browser.open` | WezTerm (Mac) | Open terminal-browser in its own tab |
 | `browser.open` | Warp (Mac) | terminal-browser is bound Herdr-first; no key can run a program in a new pane, and it is untried in Warp |
-| `browser.open` | WezTerm (Windows) | Open terminal-browser in a split beside this pane |
+| `browser.open` | WezTerm (Windows) | Open terminal-browser in its own tab |
 | `browser.open` | Windows Terminal | terminal-browser is bound Herdr-first; the WSL/tmux session it runs has no binding, and WSL has no supported terminal-browser install. |
 | `clipboard.copy_paste` | iTerm2 (Mac) | Copy and paste |
 | `clipboard.copy_paste` | WezTerm (Mac) | Copy and paste |
