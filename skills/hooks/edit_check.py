@@ -125,20 +125,36 @@ def locate(path: Path) -> tuple[Path, Path] | None:
     return root, path.relative_to(root)
 
 
+def diff_paths(root: Path, path: str, *refs: str) -> list[str]:
+    """The pathspec for a -U0 diff of path: with its rename or copy source, so git pairs them.
+
+    A pathspec of the new path alone hides the source, and git mv would then mark every line changed.
+    """
+    found = _git(root, "diff", *refs, "-M", "-C", "--name-status", "--diff-filter=RC", "--no-color")
+    for line in found.stdout.splitlines() if found and found.returncode == 0 else []:
+        fields = line.split("\t")
+        if len(fields) == 3 and fields[2] == path:
+            return [fields[1], path]
+    return [path]
+
+
 def lines_changed(root: Path, rel: Path, base: str = "HEAD") -> set[int] | None:
     """Lines changed against base; None means every line (untracked file or no HEAD yet)."""
-    tracked = _git(root, "ls-files", "--error-unmatch", "--", rel.as_posix())
+    path = rel.as_posix()
+    tracked = _git(root, "ls-files", "--error-unmatch", "--", path)
     if not tracked or tracked.returncode != 0:
         return None
     # Without a HEAD this exits 128, so a staged file in an unborn repo counts every line.
-    diff = _git(root, "diff", "-U0", "--no-color", "--no-ext-diff", base, "--", rel.as_posix())
+    diff = _git(root, "diff", "-U0", "-M", "-C", "--no-color", "--no-ext-diff", base, "--",
+                *diff_paths(root, path, base))
     return changed_lines(diff.stdout) if diff and diff.returncode == 0 else None
 
 
 def staged_source(root: Path, rel: Path) -> tuple[str, set[int]] | None:
     """The staged text of rel and its lines changed against HEAD; None when rel has no staged change."""
     path = rel.as_posix()
-    diff = _git(root, "diff", "--cached", "-U0", "--no-color", "--no-ext-diff", "--", path)
+    diff = _git(root, "diff", "--cached", "-U0", "-M", "-C", "--no-color", "--no-ext-diff", "--",
+                *diff_paths(root, path, "--cached"))
     changed = changed_lines(diff.stdout) if diff and diff.returncode == 0 else None
     if changed == set():
         return None

@@ -506,6 +506,28 @@ def test_staged_mode_runs_only_ratchet_rules(ratcheted: Path) -> None:
     assert cli("--staged", path) == (0, "")
 
 
+OLD_FUNCTION = "def old():\n    return 1\n\n\nx = 1\n"
+
+
+def test_staged_rename_keeps_old_lines_unchanged(ratcheted: Path) -> None:
+    """git mv plus a one-line edit: only the edited line is new, so the moved old() passes the ratchet."""
+    committed(ratcheted, "moved_from.py", OLD_FUNCTION)
+    git(ratcheted, "mv", "moved_from.py", "moved_to.py")
+    path = ratcheted / "moved_to.py"
+    path.write_text(OLD_FUNCTION + "y = 2\n")
+    git(ratcheted, "add", "moved_to.py")
+    assert cli("--staged", path) == (0, "")
+
+
+def test_hook_after_rename_lists_only_edited_lines(ratcheted: Path) -> None:
+    committed(ratcheted, "hook_from.py", OLD_FUNCTION)
+    git(ratcheted, "mv", "hook_from.py", "hook_to.py")
+    path = ratcheted / "hook_to.py"
+    path.write_text(OLD_FUNCTION + "\n\ndef public():\n    return 1\n")
+    assert context(edit(path)).splitlines()[1:] == [
+        f"hook_to.py:8: {ANN201}", "hook_to.py: 1 other finding on lines you did not change"]
+
+
 def test_base_mode_diffs_the_working_tree_against_the_ref(ratcheted: Path) -> None:
     committed(ratcheted, "branch.py", "x = 1\n")
     path = committed(ratcheted, "branch.py", NEW_FUNCTION)
