@@ -48,7 +48,7 @@ def image_format():
     if (os.environ.get('HERDR_ENV') == '1' or os.environ.get('HERDR_SOCKET_PATH')
             or os.environ.get('TERM_PROGRAM') == 'herdr'):
         if os.environ.get('DOTFILES_HERDR_HOST') != 'wezterm':
-            raise ValueError('Herdr inline images require a WezTerm host; Windows Terminal is unsupported. '
+            raise ValueError('Herdr inline images require a WezTerm host. '
                              'Use bootstrap-open-image <path> for an external viewer')
         return 'kitty'
     return 'sixels'
