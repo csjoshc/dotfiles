@@ -1,6 +1,5 @@
 # Native frontend observations and startup only. All scenarios and receipt checks are shared.
 function Get-UatState {
-    if ($script:Frontend -eq 'Terminal') { return Get-TerminalUatState }
     $entries=@((& $script:wezterm --config-file $script:config cli --no-auto-start list --format json) |
         ConvertFrom-Json -AsHashtable)
     if ($LASTEXITCODE -ne 0) { throw 'Cannot observe the private WezTerm mux' }
@@ -38,26 +37,6 @@ function Get-UatState {
 function Start-UatFrontend {
     $script:report.status_prepared=Get-UatPrivateStatus
     Save-UatReport
-    if ($script:Frontend -eq 'Terminal') {
-        $script:closeKeys=@(0x11,0x10,0x57)
-        $script:fullscreenTabs=0
-        $existing=@([Windows.Automation.AutomationElement]::RootElement.FindAll(
-            [Windows.Automation.TreeScope]::Children,[Windows.Automation.Condition]::TrueCondition) |
-            ForEach-Object { [long]$_.Current.NativeWindowHandle })
-        # CLI launches only this initial window; all tested actions use native keys.
-        & $script:terminal --maximized -w new new-tab -p $script:profile --title "Bootstrap-UAT-$script:nonce"
-        if ($LASTEXITCODE -ne 0) { throw 'Initial wt.exe launch failed' }
-        $window=Wait-Uat {
-            $candidates=@([Windows.Automation.AutomationElement]::RootElement.FindAll(
-                [Windows.Automation.TreeScope]::Children,[Windows.Automation.Condition]::TrueCondition) |
-                Where-Object {
-                    [long]$_.Current.NativeWindowHandle -notin $existing -and
-                    (Get-Process -Id $_.Current.ProcessId -ErrorAction SilentlyContinue).ProcessName -eq 'WindowsTerminal'
-                })
-            if ($candidates.Count -eq 1) { $candidates[0] }
-        } 'unique new Windows Terminal window'
-        $expected='WindowsTerminal'
-    } else {
         $script:closeKeys=@(0x12,0x57)
         $script:fullscreenTabs=1
         $script:wezterm=(Get-ChildItem "$env:LOCALAPPDATA/Programs/WezTerm-nightly-*/*/wezterm.exe" |
@@ -89,7 +68,6 @@ function Start-UatFrontend {
         } 'unique disposable WezTerm process window'
         $env:WEZTERM_UNIX_SOCKET=Join-Path $env:USERPROFILE ('.local/share/wezterm/gui-sock-'+$owned.Id)
         $expected='wezterm-gui'
-    }
     $script:owner=Get-Process -Id $window.Current.ProcessId
     if ($script:owner.ProcessName -ne $expected) { throw 'Disposable window process identity mismatch' }
     $script:report.terminal_process=@{id=$script:owner.Id;path=$script:owner.Path}
@@ -172,7 +150,7 @@ function Invoke-UatRestart([IntPtr[]]$Handles) {
     $oldStart=$oldOwner.StartTime
     $snapshot=Get-UatRestartSnapshot
     $null=Save-UatScreenshot 'restart-close'
-    # Exact handles captured at pane move, never a process-wide close (Terminal can share a PID).
+    # Exact handles captured at pane move, never a process-wide close.
     foreach ($handle in $Handles) {
         $window=[Windows.Automation.AutomationElement]::FromHandle($handle)
         if ($window.Current.ProcessId -ne $oldOwner.Id) { throw 'Restart window ownership changed' }
@@ -197,7 +175,7 @@ function Invoke-UatRestart([IntPtr[]]$Handles) {
         $null=Wait-Uat { -not (Test-UatWorkerAlive $row.receipt) } 'closed worker exited'
         $row.alive=Test-UatWorkerAlive $row.receipt
     }
-    if ($script:Frontend -eq 'WezTerm' -and (Get-Process -Id $oldOwner.Id -ErrorAction SilentlyContinue)) {
+    if (Get-Process -Id $oldOwner.Id -ErrorAction SilentlyContinue) {
         $windows=@([Windows.Automation.AutomationElement]::RootElement.FindAll(
             [Windows.Automation.TreeScope]::Children,[Windows.Automation.Condition]::TrueCondition) |
             Where-Object { $_.Current.ProcessId -eq $oldOwner.Id })
