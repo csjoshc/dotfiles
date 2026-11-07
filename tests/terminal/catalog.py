@@ -22,18 +22,14 @@ HARNESS_SOURCES = (
     'tests/terminal/platforms/windows/worker.py', 'tests/terminal/platforms/windows/macros.ps1',
     'tests/terminal/platforms/windows/tmux_fixture.py', 'tests/terminal/platforms/windows/group.ps1',
 )
-WSL_SOURCES = ('wsl/zshrc', 'wsl/notify.sh', 'wsl/native-notify.py', 'wsl/terminal_target.py',
-               'wsl/inline-image.py', 'wsl/open-image.py', 'wsl/open-file.py', 'wsl/project_label.py', 'wsl/pane-context.py',
-               'wsl/native_toast.py', 'wsl/native_toast_policy.py', 'wsl/toast.py',
-               'wsl/toast_policy.py', 'wsl/toast_agent.py',
-               'windows/lib/notifications.ps1', 'windows/lib/toast-shortcut.cs')
+WSL_SOURCES = ('wsl/zshrc', 'wsl/notify.sh', 'wsl/terminal_target.py',
+               'wsl/inline-image.py', 'wsl/open-image.py', 'wsl/open-file.py', 'wsl/project_label.py', 'wsl/pane-context.py')
 MACRO_SOURCES = ('wsl/tmux.conf', 'wsl/clone.sh', 'wsl/fanout.sh', 'wsl/program_clone_lease.py',
                  'wsl/jump-agent.py', 'wsl/select-pane.py',
                  'wsl/quick-select.py', 'wsl/workspace.py', 'wsl/scrollback.py',
                  'wsl/open-file.py', 'wsl/pane-context.py', 'wsl/pane-command.py',
                  'wsl/opencode_session_owner.py', 'wsl/opencode_session_clone.py', 'wsl/opencode_session_fanout.py',
-                 'wsl/project_label.py', 'wsl/toast.py', 'wsl/toast_policy.py', 'wsl/toast_agent.py',
-                 'wsl/procinfo.py')
+                 'wsl/project_label.py', 'wsl/procinfo.py')
 WEZTERM_SOURCES = ('wezterm/wezterm.lua', 'wezterm/wsl_bridge.py', 'wezterm/wsl.zsh', 'wezterm/lib/idle_windows.lua',
                    'harness/claude.py', 'wezterm/notify.sh', 'wezterm/notify.ps1',
                    'wezterm/lib/shortcuts.lua', 'wezterm/lib/look.lua', 'wezterm/lib/panes.lua',
