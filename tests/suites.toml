@@ -32,6 +32,7 @@ untested = [
   ".cursor/*",
   ".cursorignore",
   ".gitleaks.toml",
+  ".shellcheckrc",
   "AGENTS.md",
   "BOM.md",
   "GEMINI.md",

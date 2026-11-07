@@ -126,6 +126,7 @@ wsl_configure_base() {
   wsl_git_setup || { INCOMPLETE=1; return 1; }
   for ((i=0; i<${#WSL_BASE_LINKS[@]}; i+=2)); do
     src=${WSL_BASE_LINKS[i]} dst=${WSL_BASE_LINKS[i+1]}
+    # shellcheck disable=SC2034  # read by bootstrap-wsl.sh
     link_to "$src" "$dst" backup || { INCOMPLETE=1; return 1; }
   done
   if [[ ! -e $HOME/.claude/CLAUDE.md && ! -L $HOME/.claude/CLAUDE.md ]]; then

@@ -117,7 +117,7 @@ check "light mode: waiting takes the light tint" "$(grep -q $'\e]11;#f8e0c8' "$t
 rm "$XDG_STATE_HOME/dotfiles/appearance"
 
 : >"$tty"
-out=$(ITERM_SESSION_ID='w0t1p0:ABC' ITERM2_NOTIFY_SOCK=$tmp/missing.sock ITERM2_NOTIFY_TTY=$tty "$notify" done)
+out=$(ITERM_SESSION_ID='w0t1p0:ABC' ITERM2_NOTIFY_SOCK=$tmp/missing.sock ITERM2_NOTIFY_TTY=$tty "$notify" 'done')
 check "done tints the tty green without a daemon" "$(grep -q $'\e]11;#24392a' "$tty"; echo $?)"
 check "done sets green indicator" "$(grep -q '#a6e3a1' "$tty"; echo $?)"
 check "done SetUserVar is done:<ts>" "$([[ $(uservar "$tty") =~ ^done:[0-9]+$ ]]; echo $?)"

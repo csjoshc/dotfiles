@@ -6,6 +6,7 @@
 # list, so a new link is checked the moment it is added.
 # Sorted by source, then target (tests/repo/registry_format_test.py). Order carries no meaning: link_to
 # never needs its source to exist, so a link may point at one made later in the loop.
+# shellcheck disable=SC2034  # read by bootstrap.sh and lib/status.sh
 BASE_LINKS=(
   # The harness pointers go through ~/AGENTS.md, the agents/AGENTS.md link below.
   # Freebuff reads only the home dot-file, so the same file needs a second name for it.

@@ -19,7 +19,7 @@ try:
     print(json.loads(sys.argv[1]).get("type", ""))
 except Exception:
     pass' "${*: -1}" 2>/dev/null)
-[[ $kind == agent-turn-complete && -x $notify ]] && "$notify" done
+[[ $kind == agent-turn-complete && -x $notify ]] && "$notify" 'done'
 if [[ $1 == --then && $# -gt 2 ]]; then
   exec "${@:2}"
 fi

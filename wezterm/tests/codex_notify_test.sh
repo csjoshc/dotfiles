@@ -16,7 +16,7 @@ turn='{"type":"agent-turn-complete","thread-id":"t1","cwd":"/x","last-assistant-
 
 rc=$("$script" "$turn"; echo $?)
 check "turn complete exits 0" "$([[ $rc == 0 ]]; echo $?)"
-check "turn complete flags done" "$([[ $(cat "$tmp/notify.log") == done ]]; echo $?)"
+check "turn complete flags done" "$([[ $(cat "$tmp/notify.log") == 'done' ]]; echo $?)"
 
 : >"$tmp/notify.log"
 "$script" '{"type":"something-else"}'
@@ -27,7 +27,7 @@ check "other events, bad JSON and no args flag nothing" "$([[ ! -s $tmp/notify.l
 : >"$tmp/notify.log"
 "$script" --then "$tmp/client" turn-ended "$turn"; rc=$?
 check "--then runs the client and returns its status" "$([[ $rc == 3 ]]; echo $?)"
-check "--then still flags done" "$([[ $(cat "$tmp/notify.log") == done ]]; echo $?)"
+check "--then still flags done" "$([[ $(cat "$tmp/notify.log") == 'done' ]]; echo $?)"
 check "client gets its own args plus the JSON last" "$([[ $(cat "$tmp/client.log") == $'2\nturn-ended\n'"$turn" ]]; echo $?)"
 
 : >"$tmp/notify.log"

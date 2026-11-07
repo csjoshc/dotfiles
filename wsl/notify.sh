@@ -3,7 +3,7 @@
 set -euo pipefail
 case ${1-} in
   waiting|done|processing|idle|error|clear) state=$1 ;;
-  ready) state=done ;;
+  ready) state='done' ;;
   *) echo 'usage: bootstrap-notify waiting|done|ready|processing|idle|error|clear' >&2; exit 2 ;;
 esac
 if [[ -z ${TMUX-} || -z ${TMUX_PANE-} ]]; then

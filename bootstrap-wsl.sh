@@ -3,7 +3,6 @@
 set -euo pipefail
 DRY=0 HOOKS=0 GITHOOKS=0 SYNC=1 INCOMPLETE=0
 NO_PACKAGES=0 ACTION='' VALUE='' ORDER=50 UPDATE=0
-SECRETS=0 ADD_PACK='' ADD_ORDER='' REMOVE_PACK='' ADD_VAULT='' CAPTURE_VAULT='' REMOVE_VAULT=''
 usage() { printf '%s\n' 'usage: bootstrap-wsl.sh [--dry-run] [--no-packages] [--no-sync] [--git-hooks] [--agent-hooks]' '       [--add-pack DIR [--order NN]] | --secrets | --remove-pack NAME' '       --add-vault DIR [--update] | --capture-vault DIR | --remove-vault DIR' 'Status: run dt'; }
 bad() { printf '%s\n' "$*" >&2; usage >&2; exit 2; }
 operations=0 order_set=0 update_set=0

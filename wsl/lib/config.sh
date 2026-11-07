@@ -19,7 +19,9 @@ wsl_configure() {
     echo 'cc-safety-net: Linux npm is required; initialize the existing Linux Node provider' >&2
     return 1
   fi
+  # shellcheck disable=SC2034  # read by bootstrap-wsl.sh
   guard_install || INCOMPLETE=1
+  # shellcheck disable=SC2034  # read by bootstrap-wsl.sh
   guard_rules_sync || INCOMPLETE=1
   python3 "$REPO/harness/apply.py" "${args[@]}" \
     claude.gate claude.deny codex.gate devin.gate opencode.gate opencode.permissions omp.gate omp.defaults \
