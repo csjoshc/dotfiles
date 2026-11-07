@@ -245,7 +245,7 @@ Exit code `0` is required. If the validator fails:
   by any of: `severity: CRITICAL` (any category), `category: Layer`
   with `severity: HIGH` or `CRITICAL`. (`category: Architectural Drift`
   has its own stricter rule in `architectural_drift_has_plan_reference`.)
-- `findings_shape` / `ledger_shape` — fix the malformed field.
+- `findings_shape` / `ledger_shape` - fix the JSON body or field using [SCHEMAS.md](../../reviews/SCHEMAS.md).
 - `ledger_counts_match_findings` — recompute the ledger counts mechanically
   from the findings block(s).
 

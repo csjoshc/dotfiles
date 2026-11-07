@@ -855,62 +855,61 @@ def test_land_prepares_only_scratch_then_promotes_and_completes(world, capsys):
 
 
 @pytest.mark.slow
-@pytest.mark.parametrize("fault", ["scratch-add", "pick", "log-copy", "exit-copy", "ff", "ff-advanced", "report-copy",
-                                   "report-repoint", "scratch-remove", "worker-remove", "branch-delete"])
-def test_land_recovers_each_interruption_without_duplicate_pick_or_promotion(world, capsys, monkeypatch, fault):
+@pytest.mark.parametrize("fault, boundary, matches", [
+    ("scratch-add", "process_run", lambda root, cwd, argv: argv[6:9] == ["worktree", "add", "--detach"]),
+    ("pick", "process_run", lambda root, cwd, argv: argv[6:7] == ["cherry-pick"] and argv[7] != "--abort"),
+    ("log-copy", "atomic_write", lambda root, path, data: path.name.startswith("A-1-") and path.suffix == ".log"),
+    ("exit-copy", "atomic_write", lambda root, path, data: path.name.startswith("A-1-") and path.suffix == ".exit"),
+    ("ff", "process_run", lambda root, cwd, argv: argv[6:8] == ["merge", "--ff-only"]),
+    ("ff-advanced", "process_run", lambda root, cwd, argv: argv[6:8] == ["merge", "--ff-only"]),
+    ("report-copy", "atomic_write", lambda root, path, data: path.name == "A-1-report.md"),
+    ("report-repoint", "atomic_write",
+     lambda root, path, data: path == root / "repo/.agent-local/tickets/a.md" and b"A-1-report.md" in data),
+    ("scratch-remove", "process_run",
+     lambda root, cwd, argv: argv[6:] == ["worktree", "remove", str(root / "repo/.worktrees/example-a-land")]),
+    ("worker-remove", "process_run",
+     lambda root, cwd, argv: argv[6:] == ["worktree", "remove", str(root / "repo/.worktrees/example-a")]),
+    ("branch-delete", "process_run", lambda root, cwd, argv: argv[6:] == ["branch", "-D", "feature-a"]),
+])
+def test_land_recovers_each_interruption_without_duplicate_pick_or_promotion(
+    world, capsys, monkeypatch, fault, boundary, matches,
+):
     root, dag = prepare_dispatch(world)
     worker, sha, report = reviewed_worker(world, capsys)
     scratch = root / "repo/.worktrees/example-a-land"
     ticket = root / "repo/.agent-local/tickets/a.md"
-    real_run, real_write = getattr(todo, "process_run", None), todo.atomic_write
+    real_run = todo.process_run
     calls = []
     fired = False
 
     def run(cwd, argv, input=None):
-        nonlocal fired
         calls.append((cwd, argv))
-        assert real_run is not None
-        result = real_run(cwd, argv, input)
-        args = argv[6:]
-        match = (
-            fault == "scratch-add" and args[:3] == ["worktree", "add", "--detach"]
-            or fault == "pick" and args[:1] == ["cherry-pick"] and args[1] != "--abort"
-            or fault in {"ff", "ff-advanced"} and args[:2] == ["merge", "--ff-only"]
-            or fault == "scratch-remove" and args == ["worktree", "remove", str(scratch)]
-            or fault == "worker-remove" and args == ["worktree", "remove", str(worker)]
-            or fault == "branch-delete" and args == ["branch", "-D", "feature-a"]
-        )
-        if match and not fired:
+        return real_run(cwd, argv, input)
+
+    monkeypatch.setattr(todo, "process_run", run)
+    real_boundary = getattr(todo, boundary)
+
+    def interrupt(*args, **kwargs):
+        nonlocal fired
+        result = real_boundary(*args, **kwargs)
+        if not fired and matches(root, *args[:2]):
             fired = True
             if fault == "ff-advanced":
                 setup_git(root / "feature", "commit", "--allow-empty", "-qm", "later feature work")
             raise OSError(f"interrupted after {fault}")
         return result
 
-    def write(path, data, **kwargs):
-        nonlocal fired
-        real_write(path, data, **kwargs)
-        match = (
-            fault == "log-copy" and path.name.startswith("A-1-") and path.suffix == ".log"
-            or fault == "exit-copy" and path.name.startswith("A-1-") and path.suffix == ".exit"
-            or fault == "report-copy" and path.name == "A-1-report.md"
-            or fault == "report-repoint" and path == ticket and b'A-1-report.md' in data
-        )
-        if match and not fired:
-            fired = True
-            raise OSError(f"interrupted after {fault}")
-
-    monkeypatch.setattr(todo, "process_run", run, raising=False)
-    monkeypatch.setattr(todo, "atomic_write", write)
+    monkeypatch.setattr(todo, boundary, interrupt)
+    preparation_fault = fault in {"scratch-add", "pick"}
     first = todo.main(["land", str(dag), "A"])
-    if fault in {"scratch-add", "pick"}:
+    if preparation_fault:
         assert first == 1 and fired
         assert todo.main(["land", str(dag), "A"]) == 0
     else:
         assert first == 0
     candidate = todo.run(scratch, "rev-parse", "HEAD").strip()
     log = landing_log(dag, scratch)
-    assert todo.main(["land", str(dag), "A", "--log", str(log)]) == (0 if fault in {"scratch-add", "pick"} else 1)
+    assert todo.main(["land", str(dag), "A", "--log", str(log)]) == (0 if preparation_fault else 1)
     assert fired
     resume = ["land", str(dag), "A"]
     if fault == "log-copy":

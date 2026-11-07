@@ -37,18 +37,12 @@ Four properties, each checkable in any language:
 
 ## A slow or sprawling suite
 
-Fix it in this order, and never by deleting tests: coverage is what the suite is for, and the cost is almost never the assertions.
-
-1. **Measure.** `scripts/spawn_profile.py` and `pytest --durations` name the commands and tests that cost the time.
-2. **Cut starts.** Build fixtures once and copy them; run a CLI's `main()` in process; merge cases one process can judge.
-3. **Tier what stays costly.** Mark it `slow` (or `e2e` for a real external tool), give the tier a budget, and keep one fast gate under 30 s.
-4. **Keep it from coming back.** A budget that fails a run, a guard on the cheap tier, a changed-files selector, and a decision record so the next agent does not re-add the cost.
-
-How, with figures: [TEST_CRAFT.md](TEST_CRAFT.md#fast-suites).
+Apply the [testing strategy](../standards/ARCHITECTURE.md#testing-strategy) before retiring coverage.
+For measurement, process budgets and cost tiers, use [TEST_CRAFT.md](TEST_CRAFT.md#fast-suites).
 
 ## Rules of the loop
 
-- **Plan evidence first.** Apply the Evidence obligation in the [shared contract](../shared/QUALITY_RUBRIC.md#change-quality-pass) before writing tests; use ticket ACs or the inline brief.
+- **Plan evidence first.** Apply the [testing strategy](../standards/ARCHITECTURE.md#testing-strategy) before adding a regression; use ticket ACs or the inline brief.
 - **Red before green.** For changed behavior, write the failing test first, then only enough code to pass it, with no speculative features.
 - **Prove the red.** Before claiming a cycle done, run `python3 ~/dotfiles/skills/tdd/scripts/red_first.py --worktree`.
   It fails any added or changed test that still passes on base code; `--help` has every shape (Python built in;

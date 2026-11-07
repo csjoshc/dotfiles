@@ -111,16 +111,13 @@ class MatrixTests(unittest.TestCase):
         self.assertEqual(wt["status"], "default-reference")
         self.assertEqual(data["sources"]["windows-terminal"]["version"], "v1.24.12741.0")
         self.assertEqual(data["verification"], "Configuration inspection only; no live GUI behavior verified.")
-        warp = {behavior: rows[behavior]["targets"]["warp-mac"] for behavior in ("tab.previous", "pane.clone_right")}
-        self.assertEqual((warp["tab.previous"]["chord"], warp["tab.previous"]["status"]), ("⌘←", "configured"))
-        self.assertEqual(warp["pane.clone_right"]["status"], "unsupported")
         # Only Herdr has spaces; the other targets name the gap instead of reusing Cmd+Up/Down.
-        for target in ("iterm2-mac", "warp-mac", "windows-terminal"):
+        for target in ("iterm2-mac", "windows-terminal"):
             for behavior in ("space.previous", "space.next"):
                 cell = rows[behavior]["targets"][target]
                 self.assertEqual((cell["status"], cell["chord"]), ("unsupported", ""), f"{target}/{behavior}")
                 self.assertIn("space", cell["description"])
-        for target in ("iterm2-mac", "warp-mac", "windows-terminal"):
+        for target in ("iterm2-mac", "windows-terminal"):
             cell = rows["review.toggle"]["targets"][target]
             self.assertEqual((cell["status"], cell["chord"]), ("unsupported", ""), target)
             self.assertIn("reviewr", cell["description"])
@@ -148,8 +145,6 @@ class MatrixTests(unittest.TestCase):
         self.assertEqual(targets["iterm2-mac"]["action"]["Text"], "bootstrap_save_scrollback()")
         self.assertEqual(targets["iterm2-mac"]["requires"], ["iTerm2 Python runtime and bootstrap daemon"])
         self.assertIn(("AllowClipboardAccess", True), profile.PREFERENCES)
-        self.assertEqual(targets["warp-mac"]["status"], "unsupported")
-        self.assertIn("no action saves output to a file", targets["warp-mac"]["description"])
         self.assertEqual(targets["windows-terminal"]["status"], "unverified")
         self.assertIn("versioned Windows Terminal reference", targets["windows-terminal"]["description"])
 

@@ -63,7 +63,7 @@ class SidePaneWezTermTests(unittest.TestCase):
         (self.root / "wezterm").unlink()
         (self.root / "wezterm.exe").write_text(FAKE_WEZTERM)
         (self.root / "wezterm.exe").chmod(0o755)
-        # The fallback under test is WSL's; on macOS the script would reach pbcopy and the real clipboard.
+        # A WSL shell reports Linux; on a Mac host the clipboard fallback would run the real pbcopy.
         (self.root / "uname").write_text("#!/bin/sh\necho Linux\n")
         (self.root / "uname").chmod(0o755)
         result, _ = self.launch("stage")

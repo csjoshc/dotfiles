@@ -30,6 +30,7 @@ States, activation and platform limits: [After a pull](docs/operations.md#after-
 - Pins and why:
   - `uv` from Homebrew only. A copy from uv's own installer in `~/.local/bin` shadows it and goes stale.
   - `fzf` 0.48+ (zshrc uses `fzf --zsh`).
+  - Python 3.11+ (`tomllib`) as `python3`; Homebrew's comes with the Brewfile.
 - Optional reference-workstation CLI tools, not in the Brewfile: install the Homebrew formulae with `brew install actionlint git-filter-repo semgrep trivy grype syft kubernetes-cli helm kind ollama ffmpeg`.
 - Node comes from mise, never Homebrew: `mise use -g node@24` sets the global default in `~/.config/mise/config.toml`.
   Projects pin their own with `.nvmrc` or `mise.toml`; npm globals live per Node version, so reinstall them after an upgrade.
@@ -41,7 +42,6 @@ States, activation and platform limits: [After a pull](docs/operations.md#after-
 |---|---|---|
 | iTerm2 | cask `iterm2` | default terminal on Mac |
 | WezTerm | cask `wezterm@nightly` | opt-in on Mac; see [Windows](#windows) for Windows setup; the stable cask is years old |
-| Warp | by hand (`brew install --cask warp` or the download) | opt-in on Mac; `bootstrap.sh` configures it when `/Applications/Warp.app` exists |
 | Obsidian | cask `obsidian` | |
 | VS Code | cask `visual-studio-code` | |
 | Codex CLI | cask `codex` | not `npm i -g @openai/codex`: an npm global lives under one mise Node version |
@@ -227,13 +227,6 @@ Apps read these at launch; press-and-hold needs a logout.
 - Agent CLIs (Claude via `https://claude.ai/install.sh`, OMP, OpenCode, Codex, gh) install inside WSL; a Windows install does not put them on the Linux PATH.
 - Footguns: `wezterm/docs/api-gotchas.md`.
 
-## Warp
-
-- `warp/install.sh` writes `~/.warp/themes/bootstrap.yaml` and sets only the keys in `warp/lib/warp_config.py`: `SETTINGS` in `~/.warp/settings.toml`, `BINDINGS` and `UNBIND` in `~/.warp/keybindings.yaml`. Everything else in those files is yours. `--check` reports drift; a managed key changed in Warp's Settings is drift.
-- Settings and the theme apply live; quit and reopen Warp after an install that changes the key bindings.
-- Python 3.11+ (`tomllib`) as `python3`; Homebrew's comes with the Brewfile.
-- Footguns: `warp/README.md`.
-
 ## Agent status and hooks
 
 - `wezterm-notify waiting|error|done` flags the calling pane in either terminal (tint, tab color, badge, notification): orange needs input, red failed, green finished.
@@ -262,6 +255,8 @@ Apps read these at launch; press-and-hold needs a logout.
   Codex `config.toml` `notify` is checked, never written.
   `wezterm/install.ps1 -AgentHooks` reads the Windows entry of the same file.
 - OMP config defaults are the `omp.defaults` part of `harness/managed.json`: set with `omp config set` only when missing, existing values win, in `~/.omp/agent` only; a pack's profiles keep the pack's own config.
+  Read-only presence checks require Mike Farah yq >=4.47.1 for spec-correct YAML merge aliases.
+  A missing or incompatible parser, or invalid YAML, reports a conflict without config writes.
   `modelRoles.default` needs the Anthropic `/login`; `browser.enabled` is off because `agent-browser` replaces OMP's Puppeteer tool; `task.maxRecursionDepth` `0` means no subagents.
   - Why the lean tool set: measured on the gateway profile with `tools/harness_probe.py`, about 15% fewer first-turn tokens (1.6k, excluding `~/AGENTS.md`), and the three-task eval still passed 3/3.
     `grep`, `glob`, `fetch`, `web_search`, `ask` and skills stay on; `--no-skills --tools read,bash,edit,write` is the per-session leaner variant (about 27% fewer).

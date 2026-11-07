@@ -29,6 +29,17 @@ jobs:
           node-version: '24'
       - name: Install test prerequisites
         run: sudo apt-get update && sudo apt-get install -y jq zsh tmux zoxide chafa
+      - name: Install yq from the Linux package manifest
+        run: |
+          source wsl/lib/packages.sh
+          wsl_platform
+          export PATH="$HOME/.local/bin:$PATH"
+          while IFS='|' read -r name minimum repository tag asset layout; do
+            [[ $name == yq ]] || continue
+            wsl_release_install "$name" "$minimum" "$repository" "$tag" "$asset" "$layout"
+            wsl_probe "$name" "$minimum"
+          done < wsl/packages.tsv
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       # Ubuntu's apt fzf (0.44) is below the 0.51 floor in wsl/packages.tsv; WSL installs the release too.
       - name: Install fzf from its latest release
         env:

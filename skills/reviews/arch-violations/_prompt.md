@@ -36,7 +36,7 @@ Rules (every rule matters — do not relax any):
      Prose alone is not proof. For CRITICAL findings, proof must be a
      concrete reproduction path.
 
-  3. YAML THAT PASSES THE VALIDATOR. Every few-shot REVIEW-FINDINGS block
+  3. JSON THAT PASSES THE VALIDATOR. Every few-shot REVIEW-FINDINGS block
      must be valid against ~/dotfiles/skills/reviews/SCHEMAS.md and pass
      ~/dotfiles/skills/reviews/validate.py. Include `proof:` when severity is
      CRITICAL. Include `decidable_at:` on every row.
@@ -67,7 +67,7 @@ After writing, verify the embedded REVIEW-FINDINGS block parses:
 
     python3 ~/dotfiles/skills/reviews/validate.py --transcript <target-file>.md
 
-The few-shot YAML inside the file must itself validate. Fix and retry
+The few-shot JSON inside the file must itself validate. Fix and retry
 until it does.
 
 Target stub: <arch-violations/NN-name.md>

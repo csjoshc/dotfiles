@@ -114,35 +114,24 @@ Prose alone never satisfies proof.
 
 ````markdown
 ```REVIEW-FINDINGS
-- id: F-001
-  category: Architectural Drift
-  lens: observability
-  file: src/http/middleware.py
-  line: 1
-  rule_code: ARCH-OBS-NO-TRACE
-  severity: MEDIUM
-  source: lens-derived
-  decidable_at: design
-  checklist_score: 4/5
-  status: VALIDATED
-  evidence: |
-    The inbound HTTP middleware does not extract or generate a
-    correlation ID, and the outbound HTTP client in
-    src/clients/http.py does not propagate one. No log line emitted
-    from the worker service references a request ID. An incident
-    spanning api → worker cannot be stitched together.
-  proof: |
-    Plan ARCHITECTURE-DECISIONS block (.plans/observability.md §2)
-    specifies "every request carries an X-Request-Id; all services
-    log it under `trace_id`; outbound clients forward it." No code
-    in this PR implements any part of that contract.
-    Reproduce: `rg -n "X-Request-Id|trace_id|correlation_id" src/`
-    → zero matches.
-  suggested_fix: |
-    Add middleware that accepts X-Request-Id on inbound, generates one
-    if missing, stores it in request-scoped context, and logs it with
-    every record. Have src/clients/http.py forward it on every
-    outbound call. Assert presence in one end-to-end test.
+[
+  {
+    "id": "F-001",
+    "category": "Architectural Drift",
+    "lens": "observability",
+    "file": "src/http/middleware.py",
+    "line": 1,
+    "rule_code": "ARCH-OBS-NO-TRACE",
+    "severity": "MEDIUM",
+    "source": "lens-derived",
+    "decidable_at": "design",
+    "checklist_score": "4/5",
+    "status": "VALIDATED",
+    "evidence": "The inbound HTTP middleware does not extract or generate a\ncorrelation ID, and the outbound HTTP client in\nsrc/clients/http.py does not propagate one. No log line emitted\nfrom the worker service references a request ID. An incident\nspanning api → worker cannot be stitched together.",
+    "proof": "Plan ARCHITECTURE-DECISIONS block (.plans/observability.md §2)\nspecifies \"every request carries an X-Request-Id; all services\nlog it under `trace_id`; outbound clients forward it.\" No code\nin this PR implements any part of that contract.\nReproduce: `rg -n \"X-Request-Id|trace_id|correlation_id\" src/`\n→ zero matches.",
+    "suggested_fix": "Add middleware that accepts X-Request-Id on inbound, generates one\nif missing, stores it in request-scoped context, and logs it with\nevery record. Have src/clients/http.py forward it on every\noutbound call. Assert presence in one end-to-end test."
+  }
+]
 ```
 ````
 

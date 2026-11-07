@@ -63,8 +63,8 @@ If requirements are ambiguous or conflict, state your assumption and ask before 
 
 ## What lives here
 
-- Authored config, edit these: `wezterm/`, `iterm2/`, `warp/`, `obsidian/`, `zsh/`, `git/`, `fresh/`, `vscode/`, `claude/`.
-- Runtime code, tested: `wezterm/lib/*.lua`, `wezterm/tmux/` (the WezTerm tmux backend, Mac and Windows), `iterm2/agent.py` and `iterm2/lib/`, `warp/lib/`, `wezterm/notify.sh`, `wezterm/opencode/`,
+- Authored config, edit these: `wezterm/`, `iterm2/`, `obsidian/`, `zsh/`, `git/`, `fresh/`, `vscode/`, `claude/`.
+- Runtime code, tested: `wezterm/lib/*.lua`, `wezterm/tmux/` (the WezTerm tmux backend, Mac and Windows), `iterm2/agent.py` and `iterm2/lib/`, `wezterm/notify.sh`, `wezterm/opencode/`,
   `wsl/` (the Ubuntu side every Windows frontend attaches to; `bootstrap-wsl.sh` sets it up), `windows/lib/`,
   `harness/` (the one writer of the keys this repo owns in agent configs) and `lib/packs.sh` (macOS and WSL).
 - Facts, read on setup or when asked what drifted: `BOM.md`, `Brewfile`, `vscode/extensions.txt`.
@@ -75,9 +75,8 @@ If requirements are ambiguous or conflict, state your assumption and ask before 
 - iTerm2 and WezTerm are interchangeable: iTerm2 for maturity, WezTerm because it is native on Windows.
   A shortcut or behavior change lands in `iterm2/lib/iterm_profile.py` and `wezterm/lib/` in the same change, or it is not done.
   A gap one terminal cannot close is named in `PARITY.md`, never left implicit.
-- Warp is opt-in on Mac and best effort: a behavior change updates `warp/lib/warp_config.py` or names the Warp gap in `PARITY.md`.
-  Opt-in frontends carry a keep-or-remove date in `PARITY.md`; a new frontend starts there.
-  `tools/terminal_bindings.py` rejects a shortcut behavior with neither a Warp record nor a Warp gap.
+- Opt-in frontends carry a keep-or-remove date in `PARITY.md`; a new frontend starts there.
+  `tools/terminal_bindings.py` rejects a shortcut behavior with neither a record nor a gap in every target.
 - Windows supports both Windows Terminal with WSL/tmux and native WezTerm with WSL. Frontend adapters own UI behavior; shared Linux process, lease and agent policies live in `wsl/`. Mac-only behavior is marked in `BOM.md`.
 - Never commit third-party plugin code, themes, plists, sessions, secrets or planning dirs.
   One exception: `obsidian/snippets/AnuPpuccin-extended-colorschemes.css` (upstream copy, see `BOM.md`).
@@ -99,14 +98,14 @@ When reconciling an existing machine, follow `docs/operations.md#agent-assisted-
 Static analysis: `pre-commit run -a` (gitleaks, ruff, mypy, shellcheck); hooks block commits once `pre-commit install` has run.
 Edit loop: run the test file you changed, `uv run pytest -q -p no:xdist <file>`; `-m pure` narrows it to in-process tests where the file has them; the root `conftest.py` fails a `pure` test that starts a process.
 Fast gate: `tests/run.sh --fast` runs every suite without the `slow` and `e2e` tiers; suites run at the same time, and its pytest part is about 15 s on an M4 Max.
-`slow` marks a test that needs real git hooks, a tmux or mux server, a wall-clock timeout or an installer run; mark one that takes over 1 s that way instead of deleting it.
+`slow` marks a test that needs real git hooks, a tmux or mux server, a wall-clock timeout or an installer run; mark one that takes over 1 s that way.
 `--changed` keeps the slow tests of every group it selects, so a change to a path they cover still runs them; `--fast` is the explicit way to skip them.
 Process starts are the cost here (about 7 ms each, and spawn throughput stops scaling at 4 workers), so drive logic in-process (`DtCase.dt` does) and build fixtures once.
 Ticket loop: `tests/run.sh --changed` (`--changed=HEAD` on a branch that holds a whole plan, so earlier tickets' paths drop out) runs what `tests/suites.toml` maps the change to and leaves out the `e2e` tier (a `bootstrap.sh` run or a real external tool; `--e2e` keeps it for the selected files); this is what "the suites covering your files" means here.
 `python3 -B tests/scope.py` prints the plan in under a second.
 A new pytest file goes in its group's directory, a new top-level path needs a map entry, or `tests/repo/suites_map_test.py` fails.
 `tests/run.sh --strict` runs once per PR, at the integration gate or before `pr-create`; never run `tests/run.sh` or `--skills` inside a ticket.
-`tests/run.sh` runs everything (bootstrap, iTerm2, Warp, WezTerm, WSL, skills suites), all tiers.
+`tests/run.sh` runs everything (bootstrap, iTerm2, WezTerm, WSL, skills suites), all tiers.
 A group's `files` table lives in `tests/suites.d/<group>.toml`, not `tests/suites.toml`, so new test files do not conflict.
 Every suite ends `pass`, `fail` or `skip <suite>: <reason>`; `--strict` turns a missing-prerequisite skip into a failure, so CI runs it that way.
 `tests/live.sh` runs the installed-agent tests (`wsl/tests/*_live.py`) one module at a time, skipping a module when a tool it names is not on PATH; it is the only runner that executes them.
@@ -132,7 +131,7 @@ Standing rules; the history behind each is in `docs/decisions.md`.
 - WezTerm stays as the Windows fallback terminal; don't propose retiring it.
 - Packs (`lib/packs.sh`, `work_template/`) stay; base is generic and packs graft on.
 - No macOS CI job; the Mac gate is `tests/run.sh --strict` run locally.
-- Tests are budgeted in process starts: a test is in-process or shares a built-once fixture, and a costly one is marked `slow`, never deleted (2026-11-04); measured history in `docs/decisions.md`, method in `skills/tdd/TEST_CRAFT.md#fast-suites`.
+- Test retirement follows [testing strategy](skills/standards/ARCHITECTURE.md#testing-strategy); cost-tiering method is in `skills/tdd/TEST_CRAFT.md#fast-suites`, measured history in `docs/decisions.md`.
 - tmux flake: `test_tmux_exit` fails about 1 run in 5 on tmux 3.4 (a dead pane's process is never reaped, so no exit status); rerun before debugging.
 - Notes store: `.agent-local/notes` in the primary checkout links to `~/notes/dotfiles` (WSL: `/mnt/c/Users/<user>/notes/dotfiles`); worktrees reach it through `notes-store-check`; recreate the link, never a second copy (`BOM.md`, "Per-project notes store").
 
@@ -142,7 +141,6 @@ Standing rules; the history behind each is in `docs/decisions.md`.
 |---|---|
 | Edit `wezterm/` | `wezterm/docs/api-gotchas.md` |
 | Edit `iterm2/` | `iterm2/README.md` |
-| Edit `warp/` | `warp/README.md` |
 | Edit `obsidian/` or `zsh/` | the header of the file you edit (`zsh/zshrc`) |
 | Change a shortcut | `PARITY.md`, `docs/terminal-bindings.md` |
 | Windows or WSL | `WINDOWS_FOOTGUNS.md`, `docs/windows.md` |

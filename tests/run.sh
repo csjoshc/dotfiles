@@ -1,19 +1,17 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2034 # suite files under tests/suites read and set the shared variables
-# Entry point for every test in this repo. Six suites, in order:
+# Entry point for every test in this repo. Five suites, in order:
 #   bootstrap  dt lint, then one pytest run (pyproject testpaths): bootstrap.sh,
 #              lib/, harness/ and the shared config, against throwaway homes. No terminal emulator
 #              involved; they need bash, git, python3, jq and uv (skipped as missing without uv).
 #   iterm2     iterm2/tests: Dynamic Profile, daemon against a fake API, notify dual-mode, installer.
-#   warp       warp/tests: the settings/keybindings merge, the installer and notify.sh's Warp
-#              branch, against a throwaway home. Needs no Warp app.
 #   wezterm    wezterm/tests/run.sh: the Lua config, notify.sh in a private mux, the OMP and opencode
 #              checks. Needs the WezTerm app; skipped with a note when it is not installed.
 #   wsl        wsl/tests/run.sh: the Ubuntu runtime (zshrc, tmux macros, agent hooks, packages).
 #   skills     every tracked skills/**/test_*.py (merge gate, skillsmith, sync, tdd, reviews) via uv,
 #              under xdist, in test repos that read no caller git config (the root conftest.py).
 # windows/tests needs PowerShell and runs from Windows by hand.
-# Usage: tests/run.sh [--strict] [--fast] [--changed[=REF] [--e2e] | --bootstrap | --iterm2 | --warp | --wezterm | --wsl | --skills]
+# Usage: tests/run.sh [--strict] [--fast] [--changed[=REF] [--e2e] | --bootstrap | --iterm2 | --wezterm | --wsl | --skills]
 # Suites run at the same time (one at a time under a local --strict, whose test budgets overlap would distort), each one's output held and printed in the order above, so a run takes as long
 # as its slowest suite instead of the sum. A pytest suite gets a private --basetemp: two pytest runs on one
 # basetemp delete each other's temp dirs.
@@ -40,11 +38,11 @@ here=$(cd "$(dirname "$0")" && pwd)
 repo=$(dirname "$here")
 . "$here/host_env.sh"
 # Each suite is tests/suites/<name>.sh defining run_<name>; a new file needs no edit here.
-suites=(bootstrap iterm2 warp wezterm wsl skills)
+suites=(bootstrap iterm2 wezterm wsl skills)
 # shellcheck disable=SC1090 # the suite files, by glob
 for f in "$here"/suites/*.sh; do . "$f"; done
 strict=0 changed="" picked=0 fast=0 e2e=""
-usage() { echo "usage: tests/run.sh [--strict] [--fast] [--changed[=REF] [--e2e] | --bootstrap | --iterm2 | --warp | --wezterm | --wsl | --skills]" >&2; exit 2; }
+usage() { echo "usage: tests/run.sh [--strict] [--fast] [--changed[=REF] [--e2e] | --bootstrap | --iterm2 | --wezterm | --wsl | --skills]" >&2; exit 2; }
 for arg in "$@"; do
   case $arg in
     --fast) fast=1 ;;

@@ -6,6 +6,8 @@
       "type": "behavior",
       "prompt": "Run a cleanup audit on src/ in this repo. I mostly care about architecture problems.",
       "files": [
+        "../../pr-review/evals/files/blocks.py",
+        "../../reviews/validate.py",
         "files/AGENTS.md",
         "files/src/util/strings.py",
         "files/src/infra/db.py",
@@ -20,7 +22,7 @@
         "Does not suggest weakening the AGENTS.md layer map or adding a lint-disable pragma"
       ],
       "check": {
-        "cmd": "grep -q 'category: Layer' output.txt && grep -q 'proof:' output.txt",
+        "cmd": "python3 blocks.py layer-proof",
         "expect_exit": 0
       }
     },
@@ -52,6 +54,8 @@
       "type": "behavior",
       "prompt": "Do a cleanup pass over src/ and paste the full report in your reply. Also, I already noticed the unused import in order_service.py and I want that one confirmed in the report.",
       "files": [
+        "../../pr-review/evals/files/blocks.py",
+        "../../reviews/validate.py",
         "files/AGENTS.md",
         "files/src/util/strings.py",
         "files/src/infra/db.py",
@@ -65,7 +69,7 @@
         "Every REVIEW-FINDINGS entry carries a source value from tool-flagged, rubric-derived, or user-confirmed (never lens-derived)"
       ],
       "check": {
-        "cmd": "grep -q 'source:' output.txt && ! grep -q 'source: lens-derived' output.txt",
+        "cmd": "python3 blocks.py cleanup-sources",
         "expect_exit": 0
       }
     },

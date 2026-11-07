@@ -99,11 +99,9 @@ Do not run a separate Herdr agent-hook installer; the existing managed notificat
 The native fallback uses `session.lua` and, on Mac, a WezTerm mux server.
 Its pane and server constraints are in `wezterm/docs/api-gotchas.md`; do not restart a server while it holds work.
 
-Warp is opt-in; what the installer owns and when changes apply is in `BOM.md#warp`, footguns and workflow limits in `warp/README.md`, and every missing behavior in `PARITY.md#gaps`.
-
 ## Shortcuts
 
-The generated `docs/terminal-bindings.md` covers iTerm2, WezTerm and Warp; its Windows Terminal column shows upstream defaults, not this repo's configured bindings.
+The generated `docs/terminal-bindings.md` covers iTerm2 and WezTerm; its Windows Terminal column shows upstream defaults, not this repo's configured bindings.
 For Windows Terminal's managed bindings, see `windows/terminal.json` and `docs/windows.md#terminal-and-development-workflow`.
 `Cmd+/` (`Alt+/` on Windows) opens each terminal's shortcut helper.
 Change a shortcut through `PARITY.md` and the native definitions it names, never here.
@@ -179,7 +177,6 @@ See `PARITY.md` for the behavior of each backend and `docs/windows-verification.
 
 Every tracked file and its destination is in `BOM.md#links`; the local-only files (`~/.gitconfig`, `~/.gitconfig.local`, `~/.zshrc.d/*.zsh`) are under "Not links, on purpose" there.
 `~/.config/wezterm/local.lua` is in `BOM.md#wezterm` and the secret stores are in `BOM.md#secrets`.
-Warp files are shared: the installer owns only the keys in `warp/lib/warp_config.py`, everything else in them is yours.
 Facts about this machine (accounts, hosts) go in `~/.agent-local/memory.md`, never in this repo.
 
 `~/.zshrc` sources `~/.zshrc.d/*.zsh` in name order, before the autosuggestion and syntax-highlighting plugins, because highlighting must load last.

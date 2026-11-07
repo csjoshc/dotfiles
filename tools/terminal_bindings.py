@@ -14,8 +14,8 @@ from pathlib import Path
 from windows_terminal_bindings import refresh
 
 ROOT = Path(__file__).resolve().parents[1]
-TARGETS = ("iterm2-mac", "wezterm-mac", "warp-mac", "wezterm-windows", "windows-terminal")
-LABELS = ("iTerm2 (Mac)", "WezTerm (Mac)", "Warp (Mac)", "WezTerm (Windows)", "Windows Terminal")
+TARGETS = ("iterm2-mac", "wezterm-mac", "wezterm-windows", "windows-terminal")
+LABELS = ("iTerm2 (Mac)", "WezTerm (Mac)", "WezTerm (Windows)", "Windows Terminal")
 STATUSES = {"configured", "default-unverified", "default-reference", "unbound", "unsupported", "unverified", "shell-configured", "disabled", "not-applicable"}
 GAPS = ROOT / "tools/terminal-binding-gaps.json"
 WINDOWS = ROOT / "tools/windows-terminal-reference.json"
@@ -84,13 +84,6 @@ def iterm_records():
         sys.path.pop(0)
 
 
-def warp_records():
-    spec = importlib.util.spec_from_file_location("warp_config", ROOT / "warp/lib/warp_config.py")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module.binding_records()
-
-
 def wezterm_records(executable=None):
     executable = executable or os.environ.get("WEZTERM_TEST_BIN") or shutil.which("wezterm")
     wsl = sys.platform == "linux" and bool(os.environ.get("WSL_DISTRO_NAME"))
@@ -114,7 +107,7 @@ def wezterm_records(executable=None):
 
 
 def build_matrix(executable=None):
-    targets = {"iterm2-mac": iterm_records(), "warp-mac": warp_records(), **wezterm_records(executable)}
+    targets = {"iterm2-mac": iterm_records(), **wezterm_records(executable)}
     for records in targets.values():
         for record in records:
             record["requires"] = record.get("requires") or []
@@ -132,9 +125,8 @@ def build_matrix(executable=None):
             cells[target] = indexed[target].get(behavior) or {"id": behavior, "chord": "", **gaps[target][behavior]}
         rows.append({"id": behavior, "targets": cells})
     # Hash normalized text so CRLF checkouts do not create platform-dependent artifacts.
-    definitions = ("iterm2/lib/iterm_profile.py", "warp/lib/warp_config.py", "wezterm/lib/shortcuts.lua",
-                   "wezterm/lib/platform.lua", "wezterm/export_bindings.lua",
-                   "wezterm/lib/herdr_frontend.lua", "wezterm/herdr/bindings.json")
+    definitions = ("iterm2/lib/iterm_profile.py", "wezterm/lib/shortcuts.lua", "wezterm/lib/platform.lua",
+                   "wezterm/export_bindings.lua", "wezterm/lib/herdr_frontend.lua", "wezterm/herdr/bindings.json")
     fingerprints = {path: hashlib.sha256((ROOT / path).read_text(encoding="utf-8").encode("utf-8")).hexdigest()
                     for path in definitions}
     return {
@@ -144,7 +136,6 @@ def build_matrix(executable=None):
         "verification": "Configuration inspection only; no live GUI behavior verified.",
         "sources": {
             "iterm2-mac": {"path": "iterm2/lib/iterm_profile.py", "version": "not inspected"},
-            "warp-mac": {"path": "warp/lib/warp_config.py", "version": "not inspected"},
             "wezterm-mac": {"path": "wezterm/lib/shortcuts.lua", "platform": "aarch64-apple-darwin"},
             "wezterm-windows": {"path": "wezterm/lib/shortcuts.lua", "platform": "x86_64-pc-windows-msvc"},
             "windows-terminal": {k: v for k, v in reference.items() if k != "records"},
@@ -177,7 +168,6 @@ def render_markdown(data):
     lines += ["", "## Behavior differences and prerequisites", "", "| Behavior | Target | Details |", "|---|---|---|", *details,
               "", "## Sources and checks", "",
               "- iTerm2: [native definitions](../iterm2/lib/iterm_profile.py). Inherited helper entries remain unverified.",
-              "- Warp: [native definitions](../warp/lib/warp_config.py), written into `~/.warp/keybindings.yaml` by `warp/install.sh`. Warp defaults were read from Warp's open-source client, not from the installed app.",
               "- WezTerm: `wezterm/lib/shortcuts.lua` and `wezterm/lib/herdr_frontend.lua`, evaluated for both platforms using `wezterm/herdr/bindings.json` without GUI handlers or a running server. Herdr owns attention; broadcast typing is a popup relay (`wsl/herdr_broadcast.py`). Explicit tmux/native backups retain their own semantics in `PARITY.md`.",
               f"- Windows Terminal {data['sources']['windows-terminal']['version']}: [upstream defaults]({data['sources']['windows-terminal']['source']}). The JSON reference retains the source digest. User overrides are not inspected.",
               "- Gap reasons: [coverage exceptions](../tools/terminal-binding-gaps.json). New behaviors require a record or explicit gap in every target.",

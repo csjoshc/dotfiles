@@ -69,20 +69,17 @@ def test_the_rulebook_verifies_and_its_fixtures_hold(tmp_path: Path) -> None:
 
 
 @needs_guard
-@pytest.mark.parametrize("command, expected", [
-    ("gh pr merge 5", "deny"),
-    ("/opt/homebrew/bin/gh pr merge 5", "deny"),
-    ("\\gh pr merge 5", "deny"),
-    ("gh.exe pr merge 5", "deny"),
-    ("sudo ~/.local/bin/gh pr merge 5", "deny"),
-    ("gh pr review 5 --approve", "deny"),
-    ("gh pr view 5", "allow"),
-    ("/opt/homebrew/bin/gh pr view 5", "allow"),
-    ("gh pr review 5 --comment", "allow"),
-])
-def test_the_hook_denies_a_merge_in_any_spelling_of_gh(tmp_path: Path, command: str, expected: str) -> None:
+@pytest.mark.parametrize("case", json.loads((RULES / "gh-gate/rulebook.json").read_text())["tests"],
+                         ids=lambda case: case["command"])
+def test_the_hook_denies_a_merge_in_any_spelling_of_gh(tmp_path: Path, case: dict[str, str]) -> None:
     assert shell(tmp_path, "guard_rules_sync").returncode == 0
-    assert verdict(tmp_path, command) == expected
+    assert verdict(tmp_path, case["command"]) == {"blocked": "deny", "allowed": "allow"}[case["expect"]]
+
+
+@needs_guard
+def test_the_hook_unwraps_sudo_before_applying_the_rulebook(tmp_path: Path) -> None:
+    assert shell(tmp_path, "guard_rules_sync").returncode == 0
+    assert verdict(tmp_path, "sudo ~/.local/bin/gh pr merge 5") == "deny"
 
 
 @needs_guard

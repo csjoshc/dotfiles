@@ -142,7 +142,7 @@ class Sandbox:
         cmd = [str(self.repo / "bootstrap.sh"), *args]
         with subprocess.Popen(
             cmd,
-            # No installed apps: the iTerm2 and Warp checks would otherwise judge this machine.
+            # No installed apps: the iTerm2 check would otherwise judge this machine.
             env={**os.environ, "HOME": str(home), "PATH": f"{self.bin}{os.pathsep}{os.environ['PATH']}",
                  "BOOTSTRAP_APPS_DIR": str(self.apps), **(env or {})},
             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,

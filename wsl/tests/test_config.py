@@ -89,6 +89,10 @@ class ConfigTests(unittest.TestCase):
 
     def isolated_runtime_tools(self):
         tools = self.base / "bin"
+        yq = shutil.which("yq")
+        if not yq:
+            self.fail("Linux integration tests require yq")
+        (tools / "yq").symlink_to(yq)
         (tools / "cc-safety-net").unlink()
         for name in ("bash", "sh", "python3", "git", "uname", "date", "dirname", "basename", "id",
                      "realpath", "readlink", "mkdir", "ln", "cp", "cat", "grep", "sed",

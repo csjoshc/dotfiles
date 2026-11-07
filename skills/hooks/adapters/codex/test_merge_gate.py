@@ -39,44 +39,35 @@ def shell_cmd(command: str) -> dict:
     return {"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": command}}
 
 
-@pytest.mark.parametrize("command", [
-    "gh pr view 55 --json state",
-    "gh pr create --draft --base main",
-    "git push -u origin feat/x",
-])
-def test_allows_and_prints_nothing(tmp_path: Path, command: str) -> None:
-    proc = run(sandbox(tmp_path), shell_cmd(command))
+# Which calls the gate blocks is skills/hooks/test_merge_gate.py's job; these stubs pin the adapter's mapping.
+ALLOW = "import sys\nsys.stdin.read()\n"
+DENY = "import sys\nsys.stdin.read()\nprint('BLOCKED [merge-gate]: stub reason', file=sys.stderr)\nsys.exit(2)\n"
+
+
+def test_an_allowing_gate_prints_nothing(tmp_path: Path) -> None:
+    proc = run(sandbox(tmp_path, gate=ALLOW), shell_cmd("gh pr view 55"))
     assert proc.returncode == 0
     assert proc.stdout == ""
 
 
-@pytest.mark.parametrize("payload", [
-    shell_cmd("gh pr merge 55 --squash"),
-    shell_cmd("gh pr review 55 --approve"),
-    shell_cmd("git push origin HEAD:main"),
-    {"tool_name": "mcp__github__merge_pull_request", "tool_input": {}},
-    {"tool_name": "mcp__github__pull_request_review_write",
-     "tool_input": {"event": "APPROVE"}},
-    # Codex 0.163 namespaces MCP tools as mcp__<server>__<tool>; verified live.
-    {"tool_name": "mcp__ghstub__merge_pull_request", "tool_input": {"pull_number": 1}},
-])
-def test_denies_with_the_gate_reason(tmp_path: Path, payload: dict) -> None:
-    proc = run(sandbox(tmp_path), payload)
+def test_a_blocking_gate_becomes_one_deny_line_with_its_reason(tmp_path: Path) -> None:
+    proc = run(sandbox(tmp_path, gate=DENY), shell_cmd("gh pr view 55"))
     assert proc.returncode == 0  # Codex blocks on the JSON decision, not the exit status
     out = decision(proc)
     assert out["hookEventName"] == "PreToolUse"
     assert out["permissionDecision"] == "deny"
-    assert out["permissionDecisionReason"].startswith("BLOCKED [merge-gate]: ")
+    assert out["permissionDecisionReason"] == "BLOCKED [merge-gate]: stub reason"
     assert len(proc.stdout.strip().splitlines()) == 1
 
 
-@pytest.mark.parametrize("payload", [
-    {"tool_name": "mcp__ghstub__get_pull_request", "tool_input": {"pull_number": 1}},
-    {"tool_name": "Read", "tool_input": {"file_path": "README.md"}},
-])
-def test_allows_other_mcp_and_builtin_tools(tmp_path: Path, payload: dict) -> None:
-    proc = run(sandbox(tmp_path), payload)
-    assert proc.returncode == 0 and proc.stdout == ""
+@pytest.mark.parametrize("command, denied", [("gh pr view 55 --json state", False),
+                                             ("gh pr merge 55 --squash", True)])
+def test_the_real_gate_reads_codex_payloads(tmp_path: Path, command: str, denied: bool) -> None:
+    proc = run(sandbox(tmp_path), shell_cmd(command))
+    assert proc.returncode == 0
+    assert (proc.stdout != "") == denied
+    if denied:
+        assert decision(proc)["permissionDecisionReason"].startswith("BLOCKED [merge-gate]: ")
 
 
 def test_missing_gate_denies(tmp_path: Path) -> None:

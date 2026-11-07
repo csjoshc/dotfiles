@@ -189,8 +189,7 @@ Keep assertions for one behavior together; extract or split only when it improve
 | Question | Action |
 |----------|--------|
 | Test file > 300 lines? | Inspect for unrelated behaviors or difficult navigation |
-| Same test in 2+ places? | Consolidate |
-| Test has no assertions? | Add or delete |
+| Duplicate or assertion-free tests? | Apply the [testing strategy](../standards/ARCHITECTURE.md#testing-strategy) |
 | Mocking internal classes? | Test via public API |
 | Expected value derived the way the code derives it? | Replace with a known literal |
 | Test name has "how"? | Rename to "what" |

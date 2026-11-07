@@ -55,15 +55,16 @@ class PermissionTests(unittest.TestCase):
         self.cfg.write_text(json.dumps({"permission": {"external_directory": {"~/.skills/**": "allow"}}}))
         self.assertEqual(self.audit(), sync.Status.PERMISSION_MISSING)
 
-    def test_repair_appends_rules_after_the_users_own(self):
-        # Old ~/.skills rules stay: nothing re-adds them, so removing them is the user's call.
+    def test_repair_appends_rules_after_the_users_own_and_leaves_them_alone(self):
+        # Since #177 a stale ~/.skills rule is the user's to remove; appending last keeps ours unshadowed.
         unrelated = {"action": "bash", "resource": "*", "effect": "ask"}
-        legacy = {"action": "read", "resource": "~/.skills/*", "effect": "allow"}
-        self.cfg.write_text(json.dumps({"mcp": {"a": 1}, "permissions": [unrelated, legacy]}))
+        legacy = {"action": "external_directory", "resource": "~/.skills/*", "effect": "allow"}
+        v1 = {"external_directory": {"~/.skills/**": "allow", "/other/**": "allow"}}
+        self.cfg.write_text(json.dumps({"permissions": [unrelated, legacy], "permission": v1}))
         self.assertTrue(sync.repair_permissions(opencode(self.cfg), Quiet()))
         data = json.loads(self.cfg.read_text())
-        self.assertEqual(data["mcp"], {"a": 1})
         self.assertEqual(data["permissions"], [unrelated, legacy, *sync.opencode_rules()])
+        self.assertEqual(data["permission"], v1)
         self.assertEqual(self.audit(), sync.Status.PERMISSION_OK)
 
     def test_deny_rule_is_not_ok(self):

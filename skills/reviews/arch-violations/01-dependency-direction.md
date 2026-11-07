@@ -132,28 +132,24 @@ the command and see the same result.
 
 ````markdown
 ```REVIEW-FINDINGS
-- id: F-001
-  category: Layer
-  lens: layer-dependency
-  file: src/data/user_repo.py
-  line: 12
-  rule_code: ARCH-DEP-UP
-  severity: HIGH
-  source: tool-flagged
-  decidable_at: both
-  checklist_score: 4/4
-  status: VALIDATED
-  evidence: |
-    src/data/user_repo.py:12 imports `AuthContext` from src/http/middleware.py.
-    AGENTS.md declares data < domain < http; the data layer must not import
-    from http.
-  proof: |
-    $ madge --circular --extensions py src/
-    → data/user_repo.py -> http/middleware.py -> domain/auth.py -> data/user_repo.py
-    Cycle formed by this edge.
-  suggested_fix: |
-    Move the auth-context type to domain/ (or a shared sublayer) and import
-    from there. The http middleware can still reference the domain type.
+[
+  {
+    "id": "F-001",
+    "category": "Layer",
+    "lens": "layer-dependency",
+    "file": "src/data/user_repo.py",
+    "line": 12,
+    "rule_code": "ARCH-DEP-UP",
+    "severity": "HIGH",
+    "source": "tool-flagged",
+    "decidable_at": "both",
+    "checklist_score": "4/4",
+    "status": "VALIDATED",
+    "evidence": "src/data/user_repo.py:12 imports `AuthContext` from src/http/middleware.py.\nAGENTS.md declares data < domain < http; the data layer must not import\nfrom http.",
+    "proof": "$ madge --circular --extensions py src/\n→ data/user_repo.py -> http/middleware.py -> domain/auth.py -> data/user_repo.py\nCycle formed by this edge.",
+    "suggested_fix": "Move the auth-context type to domain/ (or a shared sublayer) and import\nfrom there. The http middleware can still reference the domain type."
+  }
+]
 ```
 ````
 
@@ -161,32 +157,24 @@ the command and see the same result.
 
 ````markdown
 ```REVIEW-FINDINGS
-- id: F-002
-  category: Layer
-  lens: layer-dependency
-  file: src/domain/stats/aggregator.py
-  line: 34
-  rule_code: ARCH-DEP-IO-IN-PURE
-  severity: HIGH
-  source: lens-derived
-  decidable_at: both
-  checklist_score: 4/5
-  status: VALIDATED
-  evidence: |
-    src/domain/stats/aggregator.py:34 calls `requests.get(url)` directly
-    inside `compute_daily_rollup()`. Top of the module imports `requests`
-    and `datetime`. AGENTS.md designates src/domain/ as the pure layer:
-    "no I/O, no transport, no time — depend on injected ports". No
-    `MetricsPort` / `Clock` argument is threaded through; the function
-    takes only a `date_range` value.
-  proof: |
-    $ rg -n "requests\.|httpx\.|open\(|datetime\.now\(\)|time\.time\(" src/domain/
-    src/domain/stats/aggregator.py:34:    response = requests.get(url)
-    src/domain/stats/aggregator.py:48:    stamp = datetime.now()
-    Both calls cross this project's explicitly pure boundary.
-  suggested_fix: |
-    Fetch the metrics and current time outside the pure calculation and pass
-    their values in. Introduce a port only if the actual boundary needs one.
+[
+  {
+    "id": "F-002",
+    "category": "Layer",
+    "lens": "layer-dependency",
+    "file": "src/domain/stats/aggregator.py",
+    "line": 34,
+    "rule_code": "ARCH-DEP-IO-IN-PURE",
+    "severity": "HIGH",
+    "source": "lens-derived",
+    "decidable_at": "both",
+    "checklist_score": "4/5",
+    "status": "VALIDATED",
+    "evidence": "src/domain/stats/aggregator.py:34 calls `requests.get(url)` directly\ninside `compute_daily_rollup()`. Top of the module imports `requests`\nand `datetime`. AGENTS.md designates src/domain/ as the pure layer:\n\"no I/O, no transport, no time - depend on injected ports\". No\n`MetricsPort` / `Clock` argument is threaded through; the function\ntakes only a `date_range` value.",
+    "proof": "$ rg -n \"requests\\.|httpx\\.|open\\(|datetime\\.now\\(\\)|time\\.time\\(\" src/domain/\nsrc/domain/stats/aggregator.py:34:    response = requests.get(url)\nsrc/domain/stats/aggregator.py:48:    stamp = datetime.now()\nBoth calls cross this project's explicitly pure boundary.",
+    "suggested_fix": "Fetch the metrics and current time outside the pure calculation and pass\ntheir values in. Introduce a port only if the actual boundary needs one."
+  }
+]
 ```
 ````
 

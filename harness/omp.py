@@ -6,7 +6,6 @@ from __future__ import annotations
 
 import json
 import os
-import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -15,7 +14,6 @@ from typing import Any
 from harnesslib import ADAPTERS, MANAGED, REPO, Context, Result, find_guard, link, pack_profiles
 
 DEFAULTS: dict[str, Any] = MANAGED["omp"]["defaults"]
-KEY = re.compile(r"""(["']?)([^"':#{}\[\]]+?)\1\s*:(?:\s|$)""")
 
 
 def run(ctx: Context, parts: set[str]) -> list[Result]:
@@ -63,29 +61,26 @@ def wanted() -> list[str]:
     return keys
 
 
-def present(text: str) -> set[str]:
-    """Dotted mapping keys in OMP's block-style config.yml; presence only, values are never read.
+def present(text: str) -> set[tuple[str, ...]]:
+    """Mapping key paths in OMP's config.yml; yq returns no scalar values.
 
     --check must not run omp: its config get prints the built-in default for an unset key,
     and any omp command creates agent.db in a profile that has none.
     """
-    keys: set[str] = set()
-    stack: list[tuple[int, str]] = []
-    for line in text.splitlines():
-        body = line.lstrip()
-        match = KEY.match(body)
-        if not match or body.startswith(("#", "-")):
-            continue
-        indent = len(line) - len(body)
-        while stack and stack[-1][0] >= indent:
-            stack.pop()
-        path = ".".join([k for _, k in stack] + [match.group(2).strip()])
-        keys.add(path)
-        stack.append((indent, match.group(2).strip()))
-        rest = body[match.end():].strip()
-        if rest.startswith("{"):  # one level of flow mapping, e.g. modelRoles: {default: x}
-            keys.update(f"{path}.{k.strip()}" for k in re.findall(r"""[{,]\s*["']?([^"':,{}]+)["']?\s*:""", rest))
-    return keys
+    output = subprocess.run(
+        ["yq", "eval", "--output-format=json", "--no-colors", "--yaml-fix-merge-anchor-to-spec=true",
+         '{"kind": tag, "paths": (explode(.) | [.. | path])}', "-"],
+        input=text, capture_output=True, text=True, check=True, timeout=5,
+    ).stdout
+    data = json.loads(output)
+    if not isinstance(data, dict) or data.get("kind") not in ("!!map", "!!null"):
+        raise ValueError("expected one YAML mapping")
+    paths = data.get("paths")
+    if not isinstance(paths, list) or not all(
+        isinstance(path, list) and all(type(key) in (str, int) for key in path) for path in paths
+    ):
+        raise ValueError("invalid yq paths")
+    return {tuple(path) for path in paths if path and all(isinstance(key, str) for key in path)}
 
 
 def defaults(ctx: Context, root: Path) -> list[Result]:
@@ -99,10 +94,11 @@ def defaults(ctx: Context, root: Path) -> list[Result]:
 def profile(ctx: Context, exe: str, root: Path) -> Result:
     config = root / "config.yml"
     try:
-        have = present(config.read_text(encoding="utf-8")) if config.exists() else set()
-    except (OSError, UnicodeDecodeError) as exc:
-        return Result("omp.defaults", "conflict", f"{config}: unreadable ({exc}); left unchanged")
-    missing = [k for k in wanted() if k not in have]
+        have = present(config.read_text(encoding="utf-8") if config.exists() else "")
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return Result("omp.defaults", "conflict",
+                      f"{config}: cannot read YAML; requires one mapping and Mike Farah yq >=4.47.1; left unchanged")
+    missing = [k for k in wanted() if tuple(k.split(".")) not in have]
     if not missing:
         return Result("omp.defaults", "ok", str(config))
     names = " ".join(missing)

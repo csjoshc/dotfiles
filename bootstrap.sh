@@ -202,10 +202,6 @@ guard_install || INCOMPLETE=1
 guard_rules_sync || INCOMPLETE=1
 
 if (( DRY )); then "$REPO/iterm2/install.sh" --dry-run; else "$REPO/iterm2/install.sh"; fi
-# Warp is installed by hand and opt-in; configure it only where it is installed.
-if [[ -d /Applications/Warp.app ]]; then
-  if (( DRY )); then "$REPO/warp/install.sh" --dry-run; else "$REPO/warp/install.sh"; fi
-fi
 
 if login_home; then
   for key in "${MACOS_DEFAULTS[@]}"; do run defaults write -g "$key" -bool false; done

@@ -43,6 +43,8 @@ Load on every invocation:
 4. **[`~/dotfiles/skills/reviews/RUNBOOK.md`](../reviews/RUNBOOK.md)** — fixed phase
    sequence shared with `pr-review`.
 
+For test scope, duplication or retirement, apply the [testing strategy](../standards/ARCHITECTURE.md#testing-strategy).
+
 Load on demand:
 
 5. **`REDUNDANCY_WATCHER.md`** — before any `Write` of a new file or export.
@@ -71,7 +73,7 @@ Load on demand:
    triggered by `severity: CRITICAL` (any category), `category:
    Architectural Drift`, or `category: Layer` at `HIGH`/`CRITICAL`.
 6. **Emit** `REVIEW-GATE: phase-1 → report. Criteria: [validation_pass: met]. Proceeding: yes.`
-7. **Emit** `REVIEW-LEDGER` YAML — counts computed from the findings blocks.
+7. **Emit** `REVIEW-LEDGER` JSON per [SCHEMAS.md](../reviews/SCHEMAS.md#review-ledger) - counts computed from the findings blocks.
 8. **Prioritize** — Tier A–C subjective issues and M-patterns affecting
    reliability or security first.
 9. **Validate** — run `python3 ~/dotfiles/skills/reviews/validate.py --transcript <out>`.
@@ -134,7 +136,7 @@ Every cleanup run emits, in order:
 2. `REVIEW-GATE: phase-0 → phase-1`.
 3. One or more `REVIEW-FINDINGS` fenced blocks (findings by dimension).
 4. `REVIEW-GATE: phase-1 → report`.
-5. `REVIEW-LEDGER` YAML.
+5. `REVIEW-LEDGER` JSON per [SCHEMAS.md](../reviews/SCHEMAS.md#review-ledger).
 
 Findings carry a `source` tag from `{tool-flagged, rubric-derived,
 user-confirmed}`. `tool-flagged` entries are promoted from the Phase 0

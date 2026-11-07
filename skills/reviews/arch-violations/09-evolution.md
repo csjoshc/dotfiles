@@ -117,35 +117,24 @@ Prose alone never satisfies proof.
 
 ````markdown
 ```REVIEW-FINDINGS
-- id: F-001
-  category: Architectural Drift
-  lens: evolution-reversibility
-  file: migrations/20260420_drop_legacy_user_name.sql
-  line: 1
-  rule_code: ARCH-EVO-IRREVERSIBLE
-  severity: HIGH
-  source: lens-derived
-  decidable_at: design
-  checklist_score: 4/5
-  status: VALIDATED
-  evidence: |
-    Migration drops the `users.legacy_name` column in a single step.
-    The column is still referenced by src/reports/export_v1.py:88
-    (grep shows 14 call sites). No add-new-column + backfill + dual-read
-    + drop sequence. No down migration.
-  proof: |
-    Plan ARCHITECTURE-DECISIONS block (.plans/user-name-cleanup.md §4)
-    requires "expand-contract migrations: add new, backfill, dual-read
-    for one release, then drop." The current migration compresses that
-    into a single destructive step.
-    Reproduce:
-    $ rg -n "legacy_name" src/   # → 14 live references
-    $ ls migrations/*drop_legacy*down*  # → no down migration present
-  suggested_fix: |
-    Split into: (1) add `name` column, (2) backfill, (3) ship readers
-    reading the new column while still writing both, (4) ship writers
-    writing only the new column, (5) drop `legacy_name`. Include a
-    down migration for each step.
+[
+  {
+    "id": "F-001",
+    "category": "Architectural Drift",
+    "lens": "evolution-reversibility",
+    "file": "migrations/20260420_drop_legacy_user_name.sql",
+    "line": 1,
+    "rule_code": "ARCH-EVO-IRREVERSIBLE",
+    "severity": "HIGH",
+    "source": "lens-derived",
+    "decidable_at": "design",
+    "checklist_score": "4/5",
+    "status": "VALIDATED",
+    "evidence": "Migration drops the `users.legacy_name` column in a single step.\nThe column is still referenced by src/reports/export_v1.py:88\n(grep shows 14 call sites). No add-new-column + backfill + dual-read\n+ drop sequence. No down migration.",
+    "proof": "Plan ARCHITECTURE-DECISIONS block (.plans/user-name-cleanup.md §4)\nrequires \"expand-contract migrations: add new, backfill, dual-read\nfor one release, then drop.\" The current migration compresses that\ninto a single destructive step.\nReproduce:\n$ rg -n \"legacy_name\" src/   # → 14 live references\n$ ls migrations/*drop_legacy*down*  # → no down migration present",
+    "suggested_fix": "Split into: (1) add `name` column, (2) backfill, (3) ship readers\nreading the new column while still writing both, (4) ship writers\nwriting only the new column, (5) drop `legacy_name`. Include a\ndown migration for each step."
+  }
+]
 ```
 ````
 
