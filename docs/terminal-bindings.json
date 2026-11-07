@@ -8,7 +8,7 @@
     "wezterm/herdr/bindings.json": "b4d3dc3a91578f856461b217edb0a7be81877dda850368a15b93a60257dbabf7"
   },
   "schema_version": 1,
-  "scope": "Every repo-defined shortcut plus defaults explicitly surfaced by the shortcut helpers; WezTerm describes the Herdr default, not the tmux/native backups. Windows Terminal is a versioned reference, not local effective settings. Modal key tables and mouse bindings are outside this table.",
+  "scope": "Every repo-defined shortcut plus defaults explicitly surfaced by the shortcut helpers; WezTerm describes the Herdr default, not the tmux/native backups. Modal key tables and mouse bindings are outside this table.",
   "verification": "Configuration inspection only; no live GUI behavior verified.",
   "sources": {
     "iterm2-mac": {
@@ -22,11 +22,6 @@
     "wezterm-windows": {
       "path": "wezterm/lib/shortcuts.lua",
       "platform": "x86_64-pc-windows-msvc"
-    },
-    "windows-terminal": {
-      "version": "v1.24.12741.0",
-      "source": "https://raw.githubusercontent.com/microsoft/terminal/v1.24.12741.0/src/cascadia/TerminalSettingsModel/defaults.json",
-      "sha256": "39d3d978ebd3f3429e7eaf84b1e6020cdbf09bedf4e139751fdf537180475d0a"
     }
   },
   "behaviors": [
@@ -78,12 +73,6 @@
           "mods": "ALT|SHIFT",
           "requires": [],
           "status": "configured"
-        },
-        "windows-terminal": {
-          "id": "agent.jump",
-          "chord": "",
-          "status": "unverified",
-          "description": "No verified mapping in the versioned Windows Terminal reference; this is not a claim of unsupported functionality."
         }
       }
     },
@@ -124,27 +113,6 @@
           "id": "clipboard.copy_paste",
           "requires": [],
           "status": "configured"
-        },
-        "windows-terminal": {
-          "id": "clipboard.copy_paste",
-          "chord": "ctrl+shift+c / ctrl+insert / enter / ctrl+shift+v / shift+insert",
-          "chords": [
-            "ctrl+shift+c",
-            "ctrl+insert",
-            "enter",
-            "ctrl+shift+v",
-            "shift+insert"
-          ],
-          "status": "default-reference",
-          "description": "Copy aliases include Enter, which applies to a selection; paste has separate bindings.",
-          "action": {
-            "Terminal.CopyToClipboard": {
-              "action": "copy",
-              "singleLine": false
-            },
-            "Terminal.PasteFromClipboard": "paste"
-          },
-          "requires": []
         }
       }
     },
@@ -194,12 +162,6 @@
           "mods": "ALT",
           "requires": [],
           "status": "configured"
-        },
-        "windows-terminal": {
-          "id": "editing.delete_line_start",
-          "chord": "",
-          "status": "unverified",
-          "description": "No verified mapping in the versioned Windows Terminal reference; this is not a claim of unsupported functionality."
         }
       }
     },
@@ -249,12 +211,6 @@
           "mods": "CTRL",
           "requires": [],
           "status": "configured"
-        },
-        "windows-terminal": {
-          "id": "editing.delete_word",
-          "chord": "",
-          "status": "unverified",
-          "description": "No verified mapping in the versioned Windows Terminal reference; this is not a claim of unsupported functionality."
         }
       }
     },
@@ -307,12 +263,6 @@
           "mods": "SHIFT",
           "requires": [],
           "status": "configured"
-        },
-        "windows-terminal": {
-          "id": "editing.newline",
-          "chord": "",
-          "status": "unverified",
-          "description": "No verified mapping in the versioned Windows Terminal reference; this is not a claim of unsupported functionality."
         }
       }
     },
@@ -361,12 +311,6 @@
             "WSL zsh hook"
           ],
           "status": "shell-configured"
-        },
-        "windows-terminal": {
-          "id": "editing.word_back",
-          "chord": "",
-          "status": "unverified",
-          "description": "No verified mapping in the versioned Windows Terminal reference; this is not a claim of unsupported functionality."
         }
       }
     },
@@ -415,12 +359,6 @@
             "WSL zsh hook"
           ],
           "status": "shell-configured"
-        },
-        "windows-terminal": {
-          "id": "editing.word_forward",
-          "chord": "",
-          "status": "unverified",
-          "description": "No verified mapping in the versioned Windows Terminal reference; this is not a claim of unsupported functionality."
         }
       }
     },
@@ -454,12 +392,6 @@
           "mods": "CTRL",
           "requires": [],
           "status": "disabled"
-        },
-        "windows-terminal": {
-          "id": "font.disable_ctrl_equals",
-          "chord": "",
-          "status": "not-applicable",
-          "description": "WezTerm Windows-only override that preserves Ctrl input for WSL zsh."
         }
       }
     },
@@ -493,12 +425,6 @@
           "mods": "CTRL",
           "requires": [],
           "status": "disabled"
-        },
-        "windows-terminal": {
-          "id": "font.disable_ctrl_minus",
-          "chord": "",
-          "status": "not-applicable",
-          "description": "WezTerm Windows-only override that preserves Ctrl input for WSL zsh."
         }
       }
     },
@@ -532,12 +458,6 @@
           "mods": "CTRL",
           "requires": [],
           "status": "disabled"
-        },
-        "windows-terminal": {
-          "id": "font.disable_ctrl_plus",
-          "chord": "",
-          "status": "not-applicable",
-          "description": "WezTerm Windows-only override that preserves Ctrl input for WSL zsh."
         }
       }
     },
@@ -571,12 +491,6 @@
           "mods": "CTRL",
           "requires": [],
           "status": "disabled"
-        },
-        "windows-terminal": {
-          "id": "font.disable_ctrl_zero",
-          "chord": "",
-          "status": "not-applicable",
-          "description": "WezTerm Windows-only override that preserves Ctrl input for WSL zsh."
         }
       }
     },
@@ -621,32 +535,6 @@
           "id": "font.size",
           "requires": [],
           "status": "configured"
-        },
-        "windows-terminal": {
-          "id": "font.size",
-          "chord": "ctrl+plus / ctrl+numpad_plus / ctrl+minus / ctrl+numpad_minus / ctrl+0 / ctrl+numpad_0",
-          "chords": [
-            "ctrl+plus",
-            "ctrl+numpad_plus",
-            "ctrl+minus",
-            "ctrl+numpad_minus",
-            "ctrl+0",
-            "ctrl+numpad_0"
-          ],
-          "status": "default-reference",
-          "description": "IncreaseFontSize / DecreaseFontSize / ResetFontSize",
-          "action": {
-            "Terminal.IncreaseFontSize": {
-              "action": "adjustFontSize",
-              "delta": 1
-            },
-            "Terminal.DecreaseFontSize": {
-              "action": "adjustFontSize",
-              "delta": -1
-            },
-            "Terminal.ResetFontSize": "resetFontSize"
-          },
-          "requires": []
         }
       }
     },
@@ -678,19 +566,6 @@
           "id": "help.command_palette",
           "requires": [],
           "status": "default-unverified"
-        },
-        "windows-terminal": {
-          "id": "help.command_palette",
-          "chord": "ctrl+shift+p",
-          "chords": [
-            "ctrl+shift+p"
-          ],
-          "status": "default-reference",
-          "description": "ToggleCommandPalette",
-          "action": {
-            "Terminal.ToggleCommandPalette": "commandPalette"
-          },
-          "requires": []
         }
       }
     },
@@ -742,12 +617,6 @@
           "mods": "ALT",
           "requires": [],
           "status": "configured"
-        },
-        "windows-terminal": {
-          "id": "help.shortcuts",
-          "chord": "",
-          "status": "unverified",
-          "description": "No verified mapping in the versioned Windows Terminal reference; this is not a claim of unsupported functionality."
         }
       }
     },
@@ -797,17 +666,6 @@
           "mods": "ALT",
           "requires": [],
           "status": "configured"
-        },
-        "windows-terminal": {
-          "id": "pane.broadcast",
-          "chord": "",
-          "chords": [],
-          "status": "unbound",
-          "description": "ToggleBroadcastInput",
-          "action": {
-            "Terminal.ToggleBroadcastInput": "toggleBroadcastInput"
-          },
-          "requires": []
         }
       }
     },
@@ -859,12 +717,6 @@
           "mods": "ALT|SHIFT",
           "requires": [],
           "status": "configured"
-        },
-        "windows-terminal": {
-          "id": "pane.clone_down",
-          "chord": "",
-          "status": "unverified",
-          "description": "No verified mapping in the versioned Windows Terminal reference; this is not a claim of unsupported functionality."
         }
       }
     },
@@ -916,12 +768,6 @@
           "mods": "ALT",
           "requires": [],
           "status": "configured"
-        },
-        "windows-terminal": {
-          "id": "pane.clone_right",
-          "chord": "",
-          "status": "unverified",
-          "description": "No verified mapping in the versioned Windows Terminal reference; this is not a claim of unsupported functionality."
         }
       }
     },
@@ -967,19 +813,6 @@
           "mods": "ALT",
           "requires": [],
           "status": "configured"
-        },
-        "windows-terminal": {
-          "id": "pane.close",
-          "chord": "ctrl+shift+w",
-          "chords": [
-            "ctrl+shift+w"
-          ],
-          "status": "default-reference",
-          "description": "Close pane; live close/confirmation behavior has not been verified.",
-          "action": {
-            "Terminal.ClosePane": "closePane"
-          },
-          "requires": []
         }
       }
     },
@@ -1031,12 +864,6 @@
           "mods": "ALT|SHIFT",
           "requires": [],
           "status": "configured"
-        },
-        "windows-terminal": {
-          "id": "pane.fan_out",
-          "chord": "",
-          "status": "unverified",
-          "description": "No verified mapping in the versioned Windows Terminal reference; this is not a claim of unsupported functionality."
         }
       }
     },
@@ -1086,22 +913,6 @@
           "mods": "ALT|CTRL|SHIFT",
           "requires": [],
           "status": "configured"
-        },
-        "windows-terminal": {
-          "id": "pane.focus_down",
-          "chord": "alt+down",
-          "chords": [
-            "alt+down"
-          ],
-          "status": "default-reference",
-          "description": "MoveFocusDown",
-          "action": {
-            "Terminal.MoveFocusDown": {
-              "action": "moveFocus",
-              "direction": "down"
-            }
-          },
-          "requires": []
         }
       }
     },
@@ -1151,22 +962,6 @@
           "mods": "ALT|CTRL|SHIFT",
           "requires": [],
           "status": "configured"
-        },
-        "windows-terminal": {
-          "id": "pane.focus_left",
-          "chord": "alt+left",
-          "chords": [
-            "alt+left"
-          ],
-          "status": "default-reference",
-          "description": "MoveFocusLeft",
-          "action": {
-            "Terminal.MoveFocusLeft": {
-              "action": "moveFocus",
-              "direction": "left"
-            }
-          },
-          "requires": []
         }
       }
     },
@@ -1216,22 +1011,6 @@
           "mods": "ALT|CTRL|SHIFT",
           "requires": [],
           "status": "configured"
-        },
-        "windows-terminal": {
-          "id": "pane.focus_right",
-          "chord": "alt+right",
-          "chords": [
-            "alt+right"
-          ],
-          "status": "default-reference",
-          "description": "MoveFocusRight",
-          "action": {
-            "Terminal.MoveFocusRight": {
-              "action": "moveFocus",
-              "direction": "right"
-            }
-          },
-          "requires": []
         }
       }
     },
@@ -1281,22 +1060,6 @@
           "mods": "ALT|CTRL|SHIFT",
           "requires": [],
           "status": "configured"
-        },
-        "windows-terminal": {
-          "id": "pane.focus_up",
-          "chord": "alt+up",
-          "chords": [
-            "alt+up"
-          ],
-          "status": "default-reference",
-          "description": "MoveFocusUp",
-          "action": {
-            "Terminal.MoveFocusUp": {
-              "action": "moveFocus",
-              "direction": "up"
-            }
-          },
-          "requires": []
         }
       }
     },
@@ -1346,20 +1109,6 @@
           "mods": "ALT",
           "requires": [],
           "status": "configured"
-        },
-        "windows-terminal": {
-          "id": "pane.next",
-          "chord": "",
-          "chords": [],
-          "status": "unbound",
-          "description": "MoveFocusNextInOrder",
-          "action": {
-            "Terminal.MoveFocusNextInOrder": {
-              "action": "moveFocus",
-              "direction": "nextInOrder"
-            }
-          },
-          "requires": []
         }
       }
     },
@@ -1404,12 +1153,6 @@
           "mods": "ALT",
           "requires": [],
           "status": "configured"
-        },
-        "windows-terminal": {
-          "id": "pane.pick",
-          "chord": "",
-          "status": "unverified",
-          "description": "No verified mapping in the versioned Windows Terminal reference; this is not a claim of unsupported functionality."
         }
       }
     },
@@ -1459,20 +1202,6 @@
           "mods": "ALT",
           "requires": [],
           "status": "configured"
-        },
-        "windows-terminal": {
-          "id": "pane.previous",
-          "chord": "",
-          "chords": [],
-          "status": "unbound",
-          "description": "MoveFocusPreviousInOrder",
-          "action": {
-            "Terminal.MoveFocusPreviousInOrder": {
-              "action": "moveFocus",
-              "direction": "previousInOrder"
-            }
-          },
-          "requires": []
         }
       }
     },
@@ -1522,22 +1251,6 @@
           "mods": "ALT|CTRL",
           "requires": [],
           "status": "configured"
-        },
-        "windows-terminal": {
-          "id": "pane.resize_down",
-          "chord": "alt+shift+down",
-          "chords": [
-            "alt+shift+down"
-          ],
-          "status": "default-reference",
-          "description": "ResizePaneDown",
-          "action": {
-            "Terminal.ResizePaneDown": {
-              "action": "resizePane",
-              "direction": "down"
-            }
-          },
-          "requires": []
         }
       }
     },
@@ -1587,22 +1300,6 @@
           "mods": "ALT|CTRL",
           "requires": [],
           "status": "configured"
-        },
-        "windows-terminal": {
-          "id": "pane.resize_left",
-          "chord": "alt+shift+left",
-          "chords": [
-            "alt+shift+left"
-          ],
-          "status": "default-reference",
-          "description": "ResizePaneLeft",
-          "action": {
-            "Terminal.ResizePaneLeft": {
-              "action": "resizePane",
-              "direction": "left"
-            }
-          },
-          "requires": []
         }
       }
     },
@@ -1652,22 +1349,6 @@
           "mods": "ALT|CTRL",
           "requires": [],
           "status": "configured"
-        },
-        "windows-terminal": {
-          "id": "pane.resize_right",
-          "chord": "alt+shift+right",
-          "chords": [
-            "alt+shift+right"
-          ],
-          "status": "default-reference",
-          "description": "ResizePaneRight",
-          "action": {
-            "Terminal.ResizePaneRight": {
-              "action": "resizePane",
-              "direction": "right"
-            }
-          },
-          "requires": []
         }
       }
     },
@@ -1717,22 +1398,6 @@
           "mods": "ALT|CTRL",
           "requires": [],
           "status": "configured"
-        },
-        "windows-terminal": {
-          "id": "pane.resize_up",
-          "chord": "alt+shift+up",
-          "chords": [
-            "alt+shift+up"
-          ],
-          "status": "default-reference",
-          "description": "ResizePaneUp",
-          "action": {
-            "Terminal.ResizePaneUp": {
-              "action": "resizePane",
-              "direction": "up"
-            }
-          },
-          "requires": []
         }
       }
     },
@@ -1782,23 +1447,6 @@
           "mods": "ALT|SHIFT",
           "requires": [],
           "status": "configured"
-        },
-        "windows-terminal": {
-          "id": "pane.split_down",
-          "chord": "alt+shift+-",
-          "chords": [
-            "alt+shift+-"
-          ],
-          "status": "default-reference",
-          "description": "Split down, duplicating the profile; does not clone a running program or create a worktree.",
-          "action": {
-            "Terminal.DuplicatePaneDown": {
-              "action": "splitPane",
-              "splitMode": "duplicate",
-              "split": "down"
-            }
-          },
-          "requires": []
         }
       }
     },
@@ -1848,23 +1496,6 @@
           "mods": "ALT",
           "requires": [],
           "status": "configured"
-        },
-        "windows-terminal": {
-          "id": "pane.split_right",
-          "chord": "alt+shift+plus",
-          "chords": [
-            "alt+shift+plus"
-          ],
-          "status": "default-reference",
-          "description": "Split right, duplicating the profile; does not clone a running program or create a worktree.",
-          "action": {
-            "Terminal.DuplicatePaneRight": {
-              "action": "splitPane",
-              "splitMode": "duplicate",
-              "split": "right"
-            }
-          },
-          "requires": []
         }
       }
     },
@@ -1909,12 +1540,6 @@
           "mods": "ALT|SHIFT",
           "requires": [],
           "status": "configured"
-        },
-        "windows-terminal": {
-          "id": "pane.swap",
-          "chord": "",
-          "status": "unverified",
-          "description": "No verified mapping in the versioned Windows Terminal reference; this is not a claim of unsupported functionality."
         }
       }
     },
@@ -1964,12 +1589,6 @@
           "mods": "ALT|SHIFT",
           "requires": [],
           "status": "configured"
-        },
-        "windows-terminal": {
-          "id": "pane.to_tab",
-          "chord": "",
-          "status": "unverified",
-          "description": "No verified mapping in the versioned Windows Terminal reference; this is not a claim of unsupported functionality."
         }
       }
     },
@@ -2019,20 +1638,6 @@
           "mods": "ALT|SHIFT",
           "requires": [],
           "status": "configured"
-        },
-        "windows-terminal": {
-          "id": "pane.to_window",
-          "chord": "",
-          "chords": [],
-          "status": "unbound",
-          "description": "Move the active pane into a new window; no default shortcut.",
-          "action": {
-            "Terminal.MovePaneToNewWindow": {
-              "action": "movePane",
-              "window": "new"
-            }
-          },
-          "requires": []
         }
       }
     },
@@ -2082,17 +1687,6 @@
           "mods": "ALT|SHIFT",
           "requires": [],
           "status": "configured"
-        },
-        "windows-terminal": {
-          "id": "pane.zoom",
-          "chord": "",
-          "chords": [],
-          "status": "unbound",
-          "description": "TogglePaneZoom",
-          "action": {
-            "Terminal.TogglePaneZoom": "togglePaneZoom"
-          },
-          "requires": []
         }
       }
     },
@@ -2137,12 +1731,6 @@
           "mods": "ALT|SHIFT",
           "requires": [],
           "status": "configured"
-        },
-        "windows-terminal": {
-          "id": "review.toggle",
-          "chord": "",
-          "status": "unsupported",
-          "description": "reviewr is a Herdr plugin; the WSL/tmux session Windows Terminal runs has no review pane."
         }
       }
     },
@@ -2192,22 +1780,6 @@
           "mods": "ALT",
           "requires": [],
           "status": "configured"
-        },
-        "windows-terminal": {
-          "id": "scrollback.clear",
-          "chord": "ctrl+shift+k",
-          "chords": [
-            "ctrl+shift+k"
-          ],
-          "status": "default-reference",
-          "description": "ClearBuffer",
-          "action": {
-            "Terminal.ClearBuffer": {
-              "action": "clearBuffer",
-              "clear": "all"
-            }
-          },
-          "requires": []
         }
       }
     },
@@ -2259,12 +1831,6 @@
           "mods": "ALT|SHIFT",
           "requires": [],
           "status": "configured"
-        },
-        "windows-terminal": {
-          "id": "scrollback.save_handoff",
-          "chord": "",
-          "status": "unverified",
-          "description": "No verified mapping in the versioned Windows Terminal reference; this is not a claim of unsupported functionality."
         }
       }
     },
@@ -2306,19 +1872,6 @@
           "id": "scrollback.search",
           "requires": [],
           "status": "configured"
-        },
-        "windows-terminal": {
-          "id": "scrollback.search",
-          "chord": "ctrl+shift+f",
-          "chords": [
-            "ctrl+shift+f"
-          ],
-          "status": "default-reference",
-          "description": "FindText",
-          "action": {
-            "Terminal.FindText": "find"
-          },
-          "requires": []
         }
       }
     },
@@ -2350,19 +1903,6 @@
           "id": "selection.copy_mode",
           "requires": [],
           "status": "default-unverified"
-        },
-        "windows-terminal": {
-          "id": "selection.copy_mode",
-          "chord": "ctrl+shift+m",
-          "chords": [
-            "ctrl+shift+m"
-          ],
-          "status": "default-reference",
-          "description": "ToggleMarkMode",
-          "action": {
-            "Terminal.ToggleMarkMode": "markMode"
-          },
-          "requires": []
         }
       }
     },
@@ -2392,12 +1932,6 @@
           "id": "selection.quick_select",
           "requires": [],
           "status": "default-unverified"
-        },
-        "windows-terminal": {
-          "id": "selection.quick_select",
-          "chord": "",
-          "status": "unverified",
-          "description": "No verified mapping in the versioned Windows Terminal reference; this is not a claim of unsupported functionality."
         }
       }
     },
@@ -2442,12 +1976,6 @@
           "mods": "ALT",
           "requires": [],
           "status": "configured"
-        },
-        "windows-terminal": {
-          "id": "space.next",
-          "chord": "",
-          "status": "unsupported",
-          "description": "No space chord for the WSL/tmux session it runs; Windows Terminal's default Alt+Down focuses the pane below."
         }
       }
     },
@@ -2492,12 +2020,6 @@
           "mods": "ALT",
           "requires": [],
           "status": "configured"
-        },
-        "windows-terminal": {
-          "id": "space.previous",
-          "chord": "",
-          "status": "unsupported",
-          "description": "No space chord for the WSL/tmux session it runs; Windows Terminal's default Alt+Up focuses the pane above."
         }
       }
     },
@@ -2547,12 +2069,6 @@
           "mods": "ALT|SHIFT",
           "requires": [],
           "status": "configured"
-        },
-        "windows-terminal": {
-          "id": "tab.close",
-          "chord": "",
-          "status": "unverified",
-          "description": "No verified mapping in the versioned Windows Terminal reference; this is not a claim of unsupported functionality."
         }
       }
     },
@@ -2602,20 +2118,6 @@
           "mods": "ALT|SHIFT",
           "requires": [],
           "status": "configured"
-        },
-        "windows-terminal": {
-          "id": "tab.move_left",
-          "chord": "",
-          "chords": [],
-          "status": "unbound",
-          "description": "MoveTabBackward",
-          "action": {
-            "Terminal.MoveTabBackward": {
-              "action": "moveTab",
-              "direction": "backward"
-            }
-          },
-          "requires": []
         }
       }
     },
@@ -2665,20 +2167,6 @@
           "mods": "ALT|SHIFT",
           "requires": [],
           "status": "configured"
-        },
-        "windows-terminal": {
-          "id": "tab.move_right",
-          "chord": "",
-          "chords": [],
-          "status": "unbound",
-          "description": "MoveTabForward",
-          "action": {
-            "Terminal.MoveTabForward": {
-              "action": "moveTab",
-              "direction": "forward"
-            }
-          },
-          "requires": []
         }
       }
     },
@@ -2720,19 +2208,6 @@
           "id": "tab.new",
           "requires": [],
           "status": "configured"
-        },
-        "windows-terminal": {
-          "id": "tab.new",
-          "chord": "ctrl+shift+t",
-          "chords": [
-            "ctrl+shift+t"
-          ],
-          "status": "default-reference",
-          "description": "OpenNewTab",
-          "action": {
-            "Terminal.OpenNewTab": "newTab"
-          },
-          "requires": []
         }
       }
     },
@@ -2782,19 +2257,6 @@
           "mods": "ALT",
           "requires": [],
           "status": "configured"
-        },
-        "windows-terminal": {
-          "id": "tab.next",
-          "chord": "ctrl+tab",
-          "chords": [
-            "ctrl+tab"
-          ],
-          "status": "default-reference",
-          "description": "NextTab",
-          "action": {
-            "Terminal.NextTab": "nextTab"
-          },
-          "requires": []
         }
       }
     },
@@ -2844,19 +2306,6 @@
           "mods": "ALT",
           "requires": [],
           "status": "configured"
-        },
-        "windows-terminal": {
-          "id": "tab.previous",
-          "chord": "ctrl+shift+tab",
-          "chords": [
-            "ctrl+shift+tab"
-          ],
-          "status": "default-reference",
-          "description": "PrevTab",
-          "action": {
-            "Terminal.PrevTab": "prevTab"
-          },
-          "requires": []
         }
       }
     },
@@ -2906,17 +2355,6 @@
           "mods": "ALT|SHIFT",
           "requires": [],
           "status": "configured"
-        },
-        "windows-terminal": {
-          "id": "tab.rename",
-          "chord": "",
-          "chords": [],
-          "status": "unbound",
-          "description": "OpenTabRenamer",
-          "action": {
-            "Terminal.OpenTabRenamer": "openTabRenamer"
-          },
-          "requires": []
         }
       }
     },
@@ -3022,62 +2460,6 @@
           "id": "tab.select",
           "requires": [],
           "status": "configured"
-        },
-        "windows-terminal": {
-          "id": "tab.select",
-          "chord": "ctrl+alt+1 / ctrl+alt+2 / ctrl+alt+3 / ctrl+alt+4 / ctrl+alt+5 / ctrl+alt+6 / ctrl+alt+7 / ctrl+alt+8 / ctrl+alt+9",
-          "chords": [
-            "ctrl+alt+1",
-            "ctrl+alt+2",
-            "ctrl+alt+3",
-            "ctrl+alt+4",
-            "ctrl+alt+5",
-            "ctrl+alt+6",
-            "ctrl+alt+7",
-            "ctrl+alt+8",
-            "ctrl+alt+9"
-          ],
-          "status": "default-reference",
-          "description": "Ctrl+Alt+1–8 selects indexed tabs; Ctrl+Alt+9 selects the last tab.",
-          "action": {
-            "Terminal.SwitchToTab0": {
-              "action": "switchToTab",
-              "index": 0
-            },
-            "Terminal.SwitchToTab1": {
-              "action": "switchToTab",
-              "index": 1
-            },
-            "Terminal.SwitchToTab2": {
-              "action": "switchToTab",
-              "index": 2
-            },
-            "Terminal.SwitchToTab3": {
-              "action": "switchToTab",
-              "index": 3
-            },
-            "Terminal.SwitchToTab4": {
-              "action": "switchToTab",
-              "index": 4
-            },
-            "Terminal.SwitchToTab5": {
-              "action": "switchToTab",
-              "index": 5
-            },
-            "Terminal.SwitchToTab6": {
-              "action": "switchToTab",
-              "index": 6
-            },
-            "Terminal.SwitchToTab7": {
-              "action": "switchToTab",
-              "index": 7
-            },
-            "Terminal.SwitchToLastTab": {
-              "action": "switchToTab",
-              "index": 4294967295
-            }
-          },
-          "requires": []
         }
       }
     },
@@ -3129,12 +2511,6 @@
           "mods": "ALT|SHIFT",
           "requires": [],
           "status": "configured"
-        },
-        "windows-terminal": {
-          "id": "window.appearance",
-          "chord": "",
-          "status": "unverified",
-          "description": "The configured Windows Terminal shortcut sends the shared tmux toggle; the upstream reference has no default mapping."
         }
       }
     },
@@ -3184,20 +2560,6 @@
           "mods": "ALT",
           "requires": [],
           "status": "configured"
-        },
-        "windows-terminal": {
-          "id": "window.fullscreen",
-          "chord": "alt+enter / f11",
-          "chords": [
-            "alt+enter",
-            "f11"
-          ],
-          "status": "default-reference",
-          "description": "ToggleFullscreen",
-          "action": {
-            "Terminal.ToggleFullscreen": "toggleFullscreen"
-          },
-          "requires": []
         }
       }
     },
@@ -3234,19 +2596,6 @@
           "id": "window.new",
           "requires": [],
           "status": "configured"
-        },
-        "windows-terminal": {
-          "id": "window.new",
-          "chord": "ctrl+shift+n",
-          "chords": [
-            "ctrl+shift+n"
-          ],
-          "status": "default-reference",
-          "description": "OpenNewWindow",
-          "action": {
-            "Terminal.OpenNewWindow": "newWindow"
-          },
-          "requires": []
         }
       }
     }
