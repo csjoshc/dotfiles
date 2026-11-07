@@ -27,7 +27,8 @@ States, activation and platform limits: [After a pull](docs/operations.md#after-
   Resolve bundle failures, including conflicts with hand-installed apps; they leave setup incomplete.
   See [Setup](docs/operations.md#setup) for upgrade behavior.
 - `mypy` 2.1.0 via `uv tool install mypy==2.1.0`; `~/.local/bin` must be on PATH before enabling the system-language pre-commit hooks.
-- `selene` and `lua` (Brewfile) are hard dependencies beside mypy: the `selene` pre-commit hook fails without selene, and the post-edit hook and pre-push syntax check parse Lua with lua's `luac`.
+- `selene` (Brewfile) is a hard dependency beside mypy: the `selene` pre-commit hook fails without it.
+  `lua` (Brewfile) is optional: the post-edit hook and the pre-push syntax check use its `luac` when present and skip it otherwise.
 - Pins and why:
   - `uv` from Homebrew only. A copy from uv's own installer in `~/.local/bin` shadows it and goes stale.
   - `fzf` 0.48+ (zshrc uses `fzf --zsh`).
