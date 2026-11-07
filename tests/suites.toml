@@ -19,6 +19,7 @@ everything = [
   "git/ignore",
   "pyproject.toml",
   "tests/conftest.py",
+  "tests/host_env.sh",
   "tests/run.sh",
   "tests/scope.py",
   "tests/shared_tree.py",
