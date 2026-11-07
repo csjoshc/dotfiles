@@ -28,6 +28,7 @@ set -u
 # The suites below test the native mux setup; the tmux_*_test.py files cover the tmux default.
 export WEZTERM_FRONTEND=native
 here=$(cd "$(dirname "$0")" && pwd)
+. "$here/../../tests/host_env.sh"
 bin=/Applications/WezTerm.app/Contents/MacOS
 . "$here/run_dispatch.sh"
 if (( $# )); then

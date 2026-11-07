@@ -38,6 +38,7 @@
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(dirname "$here")
+. "$here/host_env.sh"
 # Each suite is tests/suites/<name>.sh defining run_<name>; a new file needs no edit here.
 suites=(bootstrap iterm2 warp wezterm wsl skills)
 # shellcheck disable=SC1090 # the suite files, by glob
