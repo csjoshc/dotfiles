@@ -1,6 +1,6 @@
 # Windows and WSL setup
 
-Windows Terminal and WezTerm run login zsh in Ubuntu WSL2.
+Native Windows WezTerm launches shells and agent sessions inside Ubuntu WSL2.
 WezTerm defaults to Herdr, with explicit tmux/native backups.
 Linux owns development tools, shell configuration, Git, multiplexers, private packs and agent configuration; Windows owns desktop applications.
 Earlier tmux contract results do not establish Herdr Windows or visual acceptance.
@@ -24,7 +24,7 @@ See [operations](operations.md#after-a-pull-dt) for applying and acknowledging c
 
 ## Terminal and development workflow
 
-Windows bootstrap now leaves Windows Terminal's existing user settings and profile untouched; WezTerm is the managed frontend. Windows Terminal is no longer installed by host bootstrap; any existing user installation remains untouched. Remaining legacy integrations are retired in subsequent slices under #216. VS Code still gets missing-only Windows defaults and Remote WSL, with login zsh as its Linux terminal profile. Existing settings and keybindings are preserved.
+Windows bootstrap installs and links WezTerm as its only managed terminal frontend. It does not install or change Windows Terminal; any pre-existing Terminal installation and personal settings remain untouched. VS Code still gets missing-only Windows defaults and Remote WSL, with login zsh as its Linux terminal profile. Existing VS Code settings and keybindings are preserved.
 
 Keep Linux development checkouts under Linux home, such as `~/Projects`, rather than building through `/mnt/c`.
 The unified dotfiles checkout is the exception: keep one Windows-readable checkout at `%USERPROFILE%\dotfiles`, because `bootstrap.ps1` passes its own checkout path into WSL.
@@ -41,18 +41,18 @@ The old `native` marker still works when no selector file is present.
 Restart WezTerm after switching; do not stop a server that holds work.
 The Windows installer links the primary checkout, so the backend becomes available when the source reaches local `main`.
 
-Windows Terminal's font installs per-user (HKCU Fonts registry and files under `%LOCALAPPDATA%\Microsoft\Windows\Fonts`), without machine-wide elevation.
+The shared Nerd Font installs per-user (HKCU Fonts registry and files under `%LOCALAPPDATA%\Microsoft\Windows\Fonts`), without machine-wide elevation.
 
-In Windows Terminal, use `tmux new-session -A -s main` for persistent sessions. Closing Terminal disconnects; WSL shutdown/reboot ends the processes. Standard tmux navigation remains available, with cwd-aware splits; `tmux select-layout tiled` arranges panes, and zoxide's `z`/`zi` handle directory discovery. Terminal-level shortcut parity with Mac iTerm2 is applied; remaining gaps are in `PARITY.md`.
+In the explicit WezTerm tmux backup, tmux owns the persistent WSL panes and sessions; closing the GUI detaches without ending them, while WSL shutdown/reboot ends those processes. Standard tmux navigation and cwd-aware splits remain available; `tmux select-layout tiled` arranges panes, and zoxide's `z`/`zi` handle directory discovery. WezTerm's shortcut differences from Mac iTerm2 are recorded in `PARITY.md`.
 
 `bootstrap-clone <program> [arguments...]` leases another worktree through treehouse and starts exact argv in a new tmux pane.
 Outside a Git repository, clone and fan-out launch fresh programs in the same directory without initializing Git or acquiring a lease.
 A Git inspection error or a missing/invalid lease still fails without launching the agent in the source checkout.
 Return leases with treehouse when finished.
-`bootstrap-notify waiting|done|clear` uses the calling native/tmux target, but does nothing inside Herdr.
+`bootstrap-notify waiting|done|clear` routes to the calling tmux pane or the native WezTerm WSL bridge when available, but does nothing inside Herdr.
 Herdr owns attention and notifications; OpenCode resolves that ownership from each TUI session, not the shared service's startup environment.
 
-`--agent-hooks` / `-AgentHooks` opt into merging Claude and Codex notification hooks with backups through `harness/apply.py` (WSL) or `wezterm/install.ps1` (native, reading `harness/managed.json`). Native `install.ps1` writes only `~/.claude/settings.json`; pack profiles (`~/.config/bootstrap/harness.d/`) are a macOS and WSL feature, since packs do not install on native Windows. Other clients can call the common notification helper; client-specific event integration and Windows toasts are not claimed. OMP's missing-only profile defaults are retained. Claude/OpenCode CLI authentication and desktop-to-WSL MCP routing remain separate client setup; bootstrap does not invent credentials or point Windows clients at Linux executables. OpenCode Desktop is excluded from the Windows scope by request; no editor dependency or native OpenCode Desktop installation is required.
+`--agent-hooks` / `-AgentHooks` opt into merging Claude and Codex notification hooks with backups through `harness/apply.py` (WSL) or `wezterm/install.ps1` (native, reading `harness/managed.json`). Native `install.ps1` writes only `~/.claude/settings.json`; pack profiles (`~/.config/bootstrap/harness.d/`) are a macOS and WSL feature, since packs do not install on native Windows. Other clients can call the common notification helper; client-specific event integration is separately verified. OMP's missing-only profile defaults are retained. Claude/OpenCode CLI authentication and desktop-to-WSL MCP routing remain separate client setup; bootstrap does not invent credentials or point Windows clients at Linux executables. OpenCode Desktop is excluded from the Windows scope by request; no editor dependency or native OpenCode Desktop installation is required.
 
 ## Packs, secrets and Git
 
@@ -132,8 +132,7 @@ These checks do not verify native Windows onboarding or real Obsidian indexing, 
 
 Obsidian plugin selection: `windows/lib/host.ps1` declares Windows-skipped and Windows-removed plugins; the shared vault engine in `lib/vaults.sh` receives those lists through `BOOTSTRAP_SKIP_PLUGINS` and `BOOTSTRAP_REMOVE_PLUGINS`. Skipped ids remain per-vault; removed ids are pruned from the enabled list by the engine. The engine's default skips only `obsidian-excalidraw-plugin`, so Mac behavior is unchanged. Because the Importer plugin is removed from Windows vaults, its `minAppVersion: 1.13.0` does not raise the compatibility floor; Obsidian 1.12.7+ suffices unless another shared plugin demands more.
 
-WSL zsh reports the current directory with OSC 9;9 (`wsl/zshrc`), so Windows Terminal's duplicate actions open in it.
-Agent jump and other pane macros run through the shared tmux bindings.
+Agent jump and other pane macros run through the shared tmux bindings in the explicit backup.
 Distro names with spaces require `--distribution-id` for `wsl.exe` command lines.
 
 ## Verification
@@ -141,7 +140,7 @@ Distro names with spaces require `--distribution-id` for `wsl.exe` command lines
 | Check | Command | What a pass establishes |
 |---|---|---|
 | Native contracts | `pwsh -File windows/tests/run.ps1` | Real PowerShell, provider fixtures, native app filesystem/config behavior |
-| Both Windows frontends | `pwsh -File windows/tests/run.ps1 -AllFrontends` | Native contracts, native WezTerm transport/runtime, real Windows/WSL bridge acceptance, and shared WSL contracts each run once; requires both frontends and the configured WSL tools |
+| Windows host and WezTerm | `pwsh -File windows/tests/run.ps1 -AllFrontends` | Native contracts, native WezTerm transport/runtime, real Windows/WSL bridge acceptance, and shared WSL contracts each run once; requires WezTerm and the configured WSL tools |
 | Linux contracts | `bash wsl/tests/run.sh` | Real disposable homes/Git/worktrees/tmux, shell/profile and vault behavior; package/network fixtures |
 | Windows/WSL bridge | `python windows/tests/wsl_bridge.py -v` | Real path conversion, WSL vault copy and native Git interoperability |
 | Live builds | `bash wsl/tests/run.sh --acceptance` | Packages present, real C build and tmux |
