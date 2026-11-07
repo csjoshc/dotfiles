@@ -123,11 +123,11 @@ class HostTests(unittest.TestCase):
             # Exercise the host's invocation contract without installing native WezTerm.
             (repo / 'wezterm').mkdir()
             (repo / 'wezterm/install.ps1').write_text(
-                '[CmdletBinding()]\\nparam([switch]$DryRun)\\n'
+                '[CmdletBinding()]\nparam([switch]$DryRun)\n'
                 'Add-Content -LiteralPath $env:HOST_LOG -Value '
-                '(ConvertTo-Json -Compress -InputObject @(\'wezterm-installer\',[bool]$DryRun))\\n'
-                "if ($env:HOST_FAIL -eq 'wezterm') { exit 42 }\\n"
-                'exit 0\\n')
+                '(ConvertTo-Json -Compress -InputObject @(\'wezterm-installer\',[bool]$DryRun))\n'
+                "if ($env:HOST_FAIL -eq 'wezterm') { exit 42 }\n"
+                'exit 0\n')
             if apps:
                 exe = repo / 'local/Programs/Obsidian/Obsidian.exe'
                 exe.parent.mkdir(parents=True)
