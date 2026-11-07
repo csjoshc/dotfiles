@@ -7,6 +7,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -14,6 +15,47 @@ from unittest import mock
 from dtcase import ROOT, load_dt
 
 dt = load_dt()
+
+
+
+class HostIdentity(unittest.TestCase):
+    def test_host_and_runtime_are_separate(self):
+        cases = [
+            ("darwin", "", "mac", "mac"),
+            ("win32", "", "windows-wsl", "windows"),
+            ("linux", "6.6.36.3-microsoft-standard-WSL2", "windows-wsl", "wsl"),
+            ("linux", "5.15.90.1-Microsoft", "windows-wsl", "wsl"),
+            ("linux", "6.8.0-49-generic", "linux", "linux"),
+            ("freebsd14", "", "unsupported", "freebsd14"),
+        ]
+        for runtime, release, host, expected_runtime in cases:
+            with self.subTest(runtime=runtime, release=release):
+                self.assertEqual(dt.host_platform.classify_host(runtime, release),
+                                 {"host": host, "runtime": expected_runtime})
+
+    def test_live_detection_reads_the_linux_kernel(self):
+        with mock.patch.object(dt.host_platform.sys, "platform", "linux"), mock.patch.object(
+            dt.host_platform.os, "uname", return_value=SimpleNamespace(release="6.6.0-microsoft-standard-WSL2")
+        ):
+            self.assertEqual(dt.host_platform.current_host(), {"host": "windows-wsl", "runtime": "wsl"})
+
+    def test_windows_detection_does_not_require_uname(self):
+        with mock.patch.object(dt.host_platform.sys, "platform", "win32"), mock.patch.object(
+            dt.host_platform.os, "uname", side_effect=AssertionError("uname unavailable on Windows")
+        ):
+            self.assertEqual(dt.host_platform.current_host(), {"host": "windows-wsl", "runtime": "windows"})
+
+    def test_plan_reports_host_without_changing_component_selection(self):
+        missing = {"status": "missing", "detail": "no ledger on this machine", "repo": None, "components": {}}
+        identity = {"host": "windows-wsl", "runtime": "wsl"}
+        with mock.patch.object(dt, "repo_root", return_value="/fixture"), mock.patch.object(
+            dt, "load_manifest", return_value=[]
+        ), mock.patch.object(dt, "read_ledger", return_value=missing), mock.patch.object(
+            dt, "observe", return_value={}
+        ), mock.patch.object(dt.host_platform, "current_host", return_value=identity):
+            result = dt.build_plan(fast=True)
+        self.assertEqual(result["host"], identity)
+        self.assertEqual(result["components"], [])
 
 
 class ManifestConsistency(unittest.TestCase):

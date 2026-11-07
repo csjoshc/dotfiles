@@ -166,6 +166,7 @@
         "tools/dt.py",
         "tools/dt_core.py",
         "tools/dt_process.py",
+        "tools/host_platform.py",
         "wezterm/codex-notify.sh",
         "wezterm/notify.sh"
       ],
@@ -388,6 +389,7 @@
         "tools/dt.py",
         "tools/dt_core.py",
         "tools/dt_process.py",
+        "tools/host_platform.py",
         "wezterm/herdr/**",
         "wezterm/tmux/**",
         "wsl/*.py",
