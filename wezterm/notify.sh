@@ -2,7 +2,6 @@
 # Flag a pane as waiting, failed (error) or done.
 # WezTerm: OSC 11 tint + SetUserVar (wezterm.lua colors the tab).
 # iTerm2:  OSC 11 tint + Session Status (tab dot) + a datagram to the AutoLaunch daemon.
-# Warp:    OSC 777 desktop notification only; it has no tint, user var or pane API (PARITY.md).
 # Silent no-op elsewhere, so it is safe to call from hooks in any terminal.
 #
 # Usage: wezterm-notify waiting|error|done   (the pane this process runs in)
@@ -46,7 +45,7 @@ wez_pane=${2:-${WEZTERM_PANE:-}}
 # A numeric pane id is WezTerm even if this process inherited ITERM_SESSION_ID.
 [[ $wez_pane =~ ^[0-9]+$ ]] && iterm_session=
 # Hooks capture stdout and have no tty of their own, so find the pane's tty on an ancestor.
-# ITERM2_NOTIFY_TTY overrides the lookup (tests); set but unwritable means "no tty". Warp uses it too.
+# ITERM2_NOTIFY_TTY overrides the lookup (tests); set but unwritable means "no tty".
 iterm_tty() {
   local pid=$$ line t ppid i
   if [[ -n ${ITERM2_NOTIFY_TTY+x} ]]; then
@@ -122,21 +121,6 @@ if [[ -n $iterm_session ]]; then
   own=${ITERM_SESSION_ID:-}
   [[ -n $explicit && ${explicit#*:} != "${own#*:}" ]] && target=other
   iterm_flag "$1" "$iterm_session" "$target"
-  exit 0
-fi
-
-# Warp parses OSC 777 (rxvt notify) and nothing else this script sends, so there is no tint to
-# clear. Warp's own Notifications setting decides whether it is shown.
-if [[ -z $wez_pane && ${TERM_PROGRAM:-} == WarpTerminal ]]; then
-  [[ $1 == clear ]] && exit 0
-  tty=$(iterm_tty)
-  [[ -n $tty ]] || exit 0
-  case "$1" in
-    waiting) title='Agent waiting' ;;
-    error) title='Agent failed' ;;
-    done) title='Agent done' ;;
-  esac
-  printf '\e]777;notify;%s;%s\a' "$title" "${PWD##*/}" 2>/dev/null >"$tty"
   exit 0
 fi
 

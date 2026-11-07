@@ -73,6 +73,12 @@ Do not propose removing them.
 The Mac and Windows Wave trials were two of seven shortcut targets (five remain), about 2,200 lines and their own reference files, with clone and fan-out still refused upstream.
 Do not re-add a terminal frontend without a written kill-or-keep date and criteria in `PARITY.md`.
 
+## Warp and Orca removed (2026-11-06)
+
+Both were opt-in with a 2027-02-01 review date; the user retired them early.
+Warp was a shortcut target with its own installer, settings merge, notify branch and a long list of parity gaps (no clone, fan-out, tint or scrollback export); Orca was a stock preference preset.
+iTerm2 and WezTerm remain the supported Mac pair.
+
 ## Mac bootstrap applies every agent harness part (2026-11-02)
 
 The Mac `--agent-hooks` flag is gone.
