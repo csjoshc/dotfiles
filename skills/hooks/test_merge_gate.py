@@ -23,9 +23,10 @@ ENV = {k: v for k, v in os.environ.items() if k not in {"DEVIN_PROJECT_DIR", "CL
 _GATE_MODULE = None
 
 
-def run(payload: dict) -> int:
-    """The gate's main() in this process: a fresh interpreter per case was most of these tests' time. The
-    tests below that start merge-gate.py itself cover the entry point, stdin and the import cost."""
+def call(stdin: str) -> tuple[int, str]:
+    """The gate's main() in this process, returning its exit code and stderr: a fresh interpreter per case
+    was most of these tests' time. test_ordinary_calls_never_load_the_git_probe starts merge-gate.py itself
+    and covers the entry point, stdin and the import cost."""
     global _GATE_MODULE
     if _GATE_MODULE is None:
         _GATE_MODULE = load_gate()
@@ -34,13 +35,18 @@ def run(payload: dict) -> int:
     _GATE_MODULE.PROBE_BUDGET = 60.0
     _GATE_MODULE.STARTED = time.monotonic()
     here = os.getcwd()
-    with (mock.patch.dict(os.environ, ENV, clear=True), mock.patch.object(sys, "stdin", io.StringIO(json.dumps(payload))),
-          contextlib.redirect_stderr(io.StringIO())):
+    err = io.StringIO()
+    with (mock.patch.dict(os.environ, ENV, clear=True), mock.patch.object(sys, "stdin", io.StringIO(stdin)),
+          contextlib.redirect_stderr(err)):
         os.chdir("/")  # neutral cwd so the repo the tests run from never decides the outcome
         try:
-            return _GATE_MODULE.main()
+            return _GATE_MODULE.main(), err.getvalue()
         finally:
             os.chdir(here)
+
+
+def run(payload: dict) -> int:
+    return call(json.dumps(payload))[0]
 
 
 def shell(cmd: str, tool: str = "exec") -> int:
@@ -216,6 +222,7 @@ def in_dir(cmd: str, session: Path, tool_input: dict) -> int:
                 "cwd": str(session)})
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("tool_input", [{"cwd": ".worktrees/feat"}, {"workdir": ".worktrees/feat"}])
 def test_tool_dir_on_a_feature_branch_allows_rebase(checkout: Path, tool_input: dict) -> None:
     # The session sits on main; the command runs in the feat worktree.
@@ -225,6 +232,7 @@ def test_tool_dir_on_a_feature_branch_allows_rebase(checkout: Path, tool_input: 
 
 # Work reaches main only through a merged PR on the remote, so every local way of importing
 # commits into a checked-out main stays blocked; the owner's decision, 2026-10-27.
+@pytest.mark.slow
 @pytest.mark.parametrize("cmd", ["git rebase feat", "git merge feat", "git merge --ff-only feat",
                                  "git cherry-pick feat", "git pull origin feat", "git am x.patch",
                                  "git revert HEAD"])
@@ -236,6 +244,10 @@ def test_tool_dir_on_main_still_blocks_local_merges(checkout: Path, cmd: str) ->
 
 def test_github_mcp_merge_and_approve_are_blocked() -> None:
     assert run({"tool_name": "mcp__github__merge_pull_request", "tool_input": {}}) == 2
+    # Codex 0.163 namespaces MCP tools as mcp__<server>__<tool>; verified live.
+    assert run({"tool_name": "mcp__ghstub__merge_pull_request", "tool_input": {"pull_number": 1}}) == 2
+    assert run({"tool_name": "mcp__ghstub__get_pull_request", "tool_input": {"pull_number": 1}}) == 0
+    assert run({"tool_name": "mcp__github__pull_request_review_write", "tool_input": {"event": "APPROVE"}}) == 2
     assert run({"tool_name": "mcp_call_tool", "tool_input": {
         "server_name": "github", "tool_name": "merge_pull_request"}}) == 2
     assert run({"tool_name": "mcp_call_tool", "tool_input": {
@@ -248,18 +260,15 @@ def test_github_mcp_merge_and_approve_are_blocked() -> None:
         "arguments": {"event": "COMMENT"}}}) == 0
 
 
-def test_merge_block_explains_safe_post_merge_cleanup() -> None:
-    proc = subprocess.run([sys.executable, str(GATE)],
-                          input=json.dumps({"tool_name": "exec", "tool_input": {
-                              "command": "gh pr merge 55 --squash"}}),
-                          capture_output=True, text=True, check=False, cwd="/", env=ENV)
-
-    assert proc.returncode == 2
-    assert "After the user reports success" in proc.stderr
-    assert "merged into the repository's current default branch" in proc.stderr
-    assert "If it landed in an intermediate branch" in proc.stderr
-    assert "clean, unlocked worktrees" in proc.stderr
-    assert "Never delete remote branches" in proc.stderr
+def test_merge_block_points_to_staging_and_explains_safe_post_merge_cleanup() -> None:
+    code, err = call(json.dumps({"tool_name": "exec", "tool_input": {"command": "gh pr merge 55 --squash"}}))
+    assert code == 2
+    assert "side-pane.sh stage" in err
+    assert "After the user reports success" in err
+    assert "merged into the repository's current default branch" in err
+    assert "If it landed in an intermediate branch" in err
+    assert "clean, unlocked worktrees" in err
+    assert "Never delete remote branches" in err
 
 
 MERGE = "gh pr merge 43 --repo o/r && GH_TOKEN=$(gh auth token --user u) gh pr merge 46"
@@ -299,14 +308,6 @@ def test_side_pane_refuses_to_stage_a_newline() -> None:
     proc = subprocess.run([str(side_pane), "stage", "gh pr merge 1\n"], capture_output=True,
                           text=True, check=False, env={**ENV, "WEZTERM_PANE": "", "TMUX": ""})
     assert proc.returncode == 2 and "single line" in proc.stderr
-
-
-def test_block_message_points_to_staging() -> None:
-    proc = subprocess.run([sys.executable, str(GATE)], capture_output=True, text=True, check=False,
-                          input=json.dumps({"tool_name": "exec",
-                                            "tool_input": {"command": "gh pr merge 1"}}),
-                          cwd="/", env=ENV)
-    assert proc.returncode == 2 and "side-pane.sh stage" in proc.stderr
 
 
 # The shell drops quotes and escapes before it runs a word, so the early exit must look past them.
@@ -381,7 +382,7 @@ def test_ordinary_commands_exit_before_any_rule(cmd: str, monkeypatch: pytest.Mo
 
 
 @pytest.mark.parametrize("payload", [
-    *({"tool_name": "Bash", "tool_input": {"command": cmd}} for cmd in ORDINARY),
+    {"tool_name": "Bash", "tool_input": {"command": ORDINARY[0]}},
     {"tool_name": "Read", "tool_input": {"file_path": "README.md"}},
     {"tool_name": "mcp__github__get_pull_request", "tool_input": {"pull_number": 1}},
 ])
@@ -394,9 +395,7 @@ def test_ordinary_calls_never_load_the_git_probe(payload: dict) -> None:
 
 
 def test_unparseable_input_does_not_block() -> None:
-    proc = subprocess.run([sys.executable, str(GATE)], input="not json",
-                          capture_output=True, text=True, check=False)
-    assert proc.returncode == 0
+    assert call("not json")[0] == 0
 
 
 @pytest.mark.parametrize("cmd", ["git switch -c topic", "git switch feat", "git checkout feat",

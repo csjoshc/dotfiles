@@ -274,6 +274,13 @@ def findings_shape(t: Transcript) -> list[str]:
     return errors
 
 
+def _needs_proof(f: Finding) -> bool:
+    """A VALIDATED finding that is CRITICAL, or Layer at HIGH or CRITICAL."""
+    sev = str(f.fields.get("severity", "")).upper()
+    return str(f.fields.get("status", "")).upper() == "VALIDATED" and (
+        sev == "CRITICAL" or (f.fields.get("category") == "Layer" and sev == "HIGH"))
+
+
 @check
 def structural_findings_have_proof(t: Transcript) -> list[str]:
     """Proof is required for any finding where the architectural claim
@@ -289,20 +296,12 @@ def structural_findings_have_proof(t: Transcript) -> list[str]:
     See SCHEMAS.md "Proof requirement (structural findings)"."""
     errors = []
     for f in t.findings:
-        sev = str(f.fields.get("severity", "")).upper()
-        st = str(f.fields.get("status", "")).upper()
-        cat = str(f.fields.get("category", ""))
-        if st != "VALIDATED":
-            continue
-        needs_proof = (
-            sev == "CRITICAL"
-            or (cat == "Layer" and sev in {"HIGH", "CRITICAL"})
-        )
-        if not needs_proof:
+        if not _needs_proof(f):
             continue
         proof = f.fields.get("proof")
         if not proof or not str(proof).strip():
             fid = f.fields.get("id", "<?>")
+            sev = str(f.fields.get("severity", "")).upper()
             if sev == "CRITICAL":
                 reason = "CRITICAL+VALIDATED (severity rule)"
             else:
@@ -338,16 +337,7 @@ def proof_targets_exist(t: Transcript) -> list[str]:
     _EXTS = {"py", "sh", "lua", "ts", "tsx", "js", "mjs", "md", "toml"}
     _TOKEN_TAIL = ".,;:'\"()[]{}`"
     for f in t.findings:
-        sev = str(f.fields.get("severity", "")).upper()
-        st = str(f.fields.get("status", "")).upper()
-        cat = str(f.fields.get("category", ""))
-        if st != "VALIDATED":
-            continue
-        needs_proof = (
-            sev == "CRITICAL"
-            or (cat == "Layer" and sev in {"HIGH", "CRITICAL"})
-        )
-        if not needs_proof:
+        if not _needs_proof(f):
             continue
         fid = f.fields.get("id", "<?>")
         proof = str(f.fields.get("proof", ""))

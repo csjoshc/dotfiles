@@ -105,11 +105,21 @@ def test_untouched_without_repo_flag(repo):
     assert run_check("tests/missing_suite_test.py", None) == []
 
 
-def test_registrar_still_lists_all_checks():
-    names = [fn.__name__ for fn in validate._CHECKS]
-    assert "structural_findings_have_proof" in names
-    assert "proof_targets_exist" in names
-    assert "fixed_findings_resolve" in names
+@pytest.mark.parametrize("category,severity,proof,needle", [
+    ("Layer", "HIGH", "", "Layer+HIGH+VALIDATED"),
+    ("Bug", "CRITICAL", "missing/file.py", "missing/file.py"),
+])
+def test_run_applies_the_proof_rules(category, severity, proof, needle, tmp_path, capsys):
+    text = (full_transcript().replace('"category": "Bug"', f'"category": "{category}"')
+            .replace('"severity": "MEDIUM"', f'"severity": "{severity}"')
+            .replace('"proof": "n/a"', f'"proof": "{proof}"'))
+    assert validate.run(validate.parse_transcript(text, skill="pr-review", repo=tmp_path)) == 1
+    assert needle in capsys.readouterr().out
+
+
+def test_layer_medium_needs_no_proof(capsys):
+    text = full_transcript().replace('"category": "Bug"', '"category": "Layer"').replace('"proof": "n/a"', '"proof": ""')
+    assert validate.run(validate.parse_transcript(text, skill="pr-review")) == 0, capsys.readouterr().out
 
 
 def fixed_errors(fixed: str, status: str = "VALIDATED"):

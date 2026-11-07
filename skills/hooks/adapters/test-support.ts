@@ -1,9 +1,10 @@
 // Shared by the OMP and OpenCode adapter tests: gate stubs, the gate's own pytest corpus, and
 // the real gate's verdict, so each adapter's prefilter is checked against what the gate blocks.
 import { spawnSync } from "node:child_process"
-import { mkdtempSync, readFileSync } from "node:fs"
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { pathToFileURL } from "node:url"
 
 const HOOKS = join(import.meta.dir, "..")
 const REPO = join(HOOKS, "..", "..")
@@ -13,6 +14,19 @@ export const ALLOW = "import sys\nsys.stdin.read()\n"
 export const DENY = "import sys\nsys.stdin.read()\nprint('BLOCKED [merge-gate]: gh pr merge.', file=sys.stderr)\nsys.exit(2)\n"
 export const SLOW = "import sys, time\nsys.stdin.read()\ntime.sleep(0.4)\n"
 export const HANG = "import time\ntime.sleep(30)\n"
+
+/** Imports a copy of `adapter` from hooks/adapters/<name>/ in a fresh tree whose ../../merge-gate.py is
+ * `gate`, the layout the adapters resolve the gate by. The caller removes `root`. */
+export async function loadAdapter(adapter: string, name: string, gate: string) {
+  const root = mkdtempSync(join(tmpdir(), `merge-gate-${name}-`))
+  const holder = join(root, "hooks", "adapters", name)
+  mkdirSync(holder, { recursive: true })
+  copyFileSync(adapter, join(holder, "merge-gate.ts"))
+  const script = join(root, "hooks", "merge-gate.py")
+  writeFileSync(script, gate)
+  chmodSync(script, 0o755)
+  return { module: (await import(pathToFileURL(join(holder, "merge-gate.ts")).href)).default, root }
+}
 
 // Every shell command test_merge_gate.py sends, read through pytest's own collection, so a case
 // added there is checked here with no edit.

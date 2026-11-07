@@ -1,12 +1,11 @@
 // The OpenCode adapter maps execute.before to the gate payload and blocks by throwing.
 // Run with the runtime OpenCode itself uses: BUN_BE_BUN=1 opencode test hooks/adapters/opencode
 import { afterEach, describe, expect, test } from "bun:test"
-import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { mkdtempSync, readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { pathToFileURL } from "node:url"
 import {
-  ALLOW, DENY, GATE, HANG, SLOW, corpusCommands, gateStatus, gatedMcpNames, inBatches, primaryCheckout,
+  ALLOW, DENY, GATE, HANG, SLOW, corpusCommands, gateStatus, gatedMcpNames, inBatches, loadAdapter, primaryCheckout,
 } from "../test-support"
 
 const ADAPTER = join(import.meta.dir, "merge-gate.ts")
@@ -22,15 +21,8 @@ type Hook = (event: unknown) => Promise<void>
 
 /** Loads a copy of the adapter whose ../../merge-gate.py is `gate`, and returns its hook. */
 async function load(gate: string) {
-  const root = mkdtempSync(join(tmpdir(), "merge-gate-"))
+  const { module: plugin, root } = await loadAdapter(ADAPTER, "opencode", gate)
   roots.push(root)
-  const holder = join(root, "hooks", "adapters", "opencode")
-  mkdirSync(holder, { recursive: true })
-  copyFileSync(ADAPTER, join(holder, "merge-gate.ts"))
-  const script = join(root, "hooks", "merge-gate.py")
-  writeFileSync(script, gate)
-  chmodSync(script, 0o755)
-  const plugin = (await import(pathToFileURL(join(holder, "merge-gate.ts")).href)).default
   let hook: Hook = async () => {}
   await plugin.setup({
     location: { directory: root },
