@@ -11,14 +11,21 @@ import subprocess
 import termios
 import time
 import unittest
+from typing import TYPE_CHECKING, cast
 
 import test_terminal_target as owners
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 
 class OpenCodeNative(unittest.TestCase):
     setUp = owners.TerminalTargetTests.setUp
     shell = owners.TerminalTargetTests.shell
     read = owners.TerminalTargetTests.read
+    # Set by the borrowed TerminalTargetTests.setUp.
+    root: 'Path'
+    masters: dict[int, int]
 
     def test_real_form_events_follow_native_session_ownership_after_resume(self):
         self.check_routing()
@@ -27,7 +34,7 @@ class OpenCodeNative(unittest.TestCase):
         self.check_routing(interactive=True)
 
     def check_routing(self, interactive=False):
-        binary = shutil.which('opencode')
+        binary = cast(str, shutil.which('opencode'))
         self.assertIsNotNone(binary, 'use the configured WSL zsh environment')
         stale, _, stale_token = self.shell()
         target, _, token = self.shell()

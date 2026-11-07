@@ -110,7 +110,7 @@ def review(monkeypatch):
     """Run the review macro with claims and git top levels faked: pure tests start no git."""
     monkeypatch.syspath_prepend(str(ROOT / "wsl"))
     commands = importlib.import_module("herdr_commands")
-    claims = []
+    claims: list = []
 
     def toplevel(path):
         if not path.startswith(REPO):
@@ -136,7 +136,7 @@ def test_review_opens_the_claimed_worktree_beside_an_agent_at_the_primary_checko
     space = Space(tmp_path)
     calls = []
     original = space.call
-    space.call = lambda method, **params: calls.append((method, params)) or original(method, **params)
+    space.call = lambda method, **params: calls.append((method, params)) or original(method, **params)  # type: ignore[method-assign, func-returns-value]  # record, then delegate
     review(space, TREE)
     assert ("plugin.pane.open", dict(plugin_id="persiyanov.reviewr", entrypoint="pane", placement="split",
                                      target_pane_id="w1:p1", direction="right", cwd=TREE, focus=True)) in calls

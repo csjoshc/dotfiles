@@ -10,6 +10,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from typing import IO, cast
 
 BRIDGE = Path(__file__).resolve().parents[1] / "wsl_bridge.py"
 HOOK = Path(__file__).resolve().parents[1] / "wsl.zsh"
@@ -128,7 +129,7 @@ return {
                 stdin=slave, stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True,
                 preexec_fn=lambda: fcntl.ioctl(0, termios.TIOCSCTTY, 0))
             self.assertTrue(select.select([owner.stdout], [], [], 5)[0], 'PTY owner did not start')
-            self.assertEqual(owner.stdout.readline(), b'ready\n')
+            self.assertEqual(cast(IO[bytes], owner.stdout).readline(), b'ready\n')
             start = Path(f'/proc/{owner.pid}/stat').read_text().rpartition(')')[2].split()[19]
             self.write_record(os.ttyname(slave), owner.pid, start)
             self.env['BOOTSTRAP_AGENT_NAME'] = 'UAT'

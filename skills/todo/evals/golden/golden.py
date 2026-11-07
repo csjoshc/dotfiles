@@ -175,6 +175,7 @@ def load(root):
 
 def helper():
     spec = importlib.util.spec_from_file_location("golden_todo", HELPER)
+    assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = module
     spec.loader.exec_module(module)
@@ -331,7 +332,7 @@ def check_case(todo, root, case, meta):
             issues.append(f"{case}: frozen input changed: {name}")
     items = scenarios.definitions(case)
     history = git(feature, "rev-list", f"{meta['base']}..HEAD").splitlines()
-    landed = []
+    landed: list[str] = []
     for item in items:
         try:
             check_ticket(todo, case, item, repo, feature, reports, history, landed)

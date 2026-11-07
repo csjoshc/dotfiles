@@ -5,11 +5,15 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from typing import cast
 
 import test_shell as support
 
 
 class PaneContextTests(unittest.TestCase):
+    root: Path
+    pane: str
+    env: dict[str, str]
     setUp = support.TmuxTests.setUp
     tmux = support.TmuxTests.tmux
     helper = support.TmuxTests.helper
@@ -44,7 +48,7 @@ class PaneContextTests(unittest.TestCase):
         self.addCleanup(bin_dir.cleanup)
         for name, expected in (('2.1.317', 'claude'), ('sleep', 'sleep')):
             program = Path(bin_dir.name) / name
-            shutil.copy(shutil.which('sleep'), program)
+            shutil.copy(cast(str, shutil.which('sleep')), program)
             self.tmux('respawn-pane', '-k', '-t', self.pane, f'exec {program} 120')
             for _ in range(50):
                 if self.tmux('display-message', '-p', '-t', self.pane, '#{pane_current_command}').stdout.strip() == name:

@@ -16,6 +16,7 @@ import time
 import unittest
 import zlib
 from pathlib import Path
+from typing import cast
 
 
 def red_png():
@@ -114,7 +115,7 @@ export default function(pi) {
         self.master, slave = pty.openpty()
         self.addCleanup(os.close, self.master)
         fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack('HHHH', 60, 160, 1600, 960))
-        args = [binary, '--no-session', '--no-skills', '--no-rules', '--no-lsp',
+        args = [cast(str, binary), '--no-session', '--no-skills', '--no-rules', '--no-lsp',
                                       '--no-title', '--no-extensions', '--extension', str(extension),
                                       '--no-tools', '--config', str(config), '--model', 'openai/gpt-5.2',
                                       '--cwd', str(self.root)]

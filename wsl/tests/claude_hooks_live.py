@@ -10,6 +10,7 @@ import threading
 import time
 import unittest
 from pathlib import Path
+from typing import Any
 
 import claude_input_live as support
 
@@ -54,7 +55,7 @@ class ClaudeHookFixture(support.ClaudeInputFixture):
             return super().write_provider_response(handler, body)
         # Fixed local wire fixture, not generated model output.
         # https://platform.claude.com/docs/en/build-with-claude/streaming
-        events = [
+        events: list[dict[str, Any]] = [
             {'type': 'message_start', 'message': {'id': 'msg_bootstrap_fixture', 'type': 'message',
                 'role': 'assistant', 'content': [], 'model': body['model'], 'stop_reason': None,
                 'stop_sequence': None, 'usage': {'input_tokens': 1, 'output_tokens': 0}}},
@@ -166,7 +167,7 @@ class ClaudePermissionFixture(ClaudeHookFixture):
             return super().write_provider_response(handler, body)
         self.tool_response_sent = True
         command = 'printf private-fixture > ' + shlex.quote(str(self.marker))
-        events = [
+        events: list[dict[str, Any]] = [
             {'type': 'message_start', 'message': {'id': 'msg_permission_fixture', 'type': 'message',
                 'role': 'assistant', 'content': [], 'model': body['model'], 'stop_reason': None,
                 'stop_sequence': None, 'usage': {'input_tokens': 1, 'output_tokens': 0}}},

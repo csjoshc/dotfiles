@@ -8,11 +8,12 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from typing import cast
 
 
 class OpenCodeSkills(unittest.TestCase):
     def test_private_service_discovers_all_linked_master_skills(self):
-        binary = shutil.which('opencode')
+        binary = cast(str, shutil.which('opencode'))
         self.assertIsNotNone(binary, 'use the configured WSL zsh environment')
         store = Path(__file__).resolve().parents[2] / 'skills'
         expected = {path.name for path in store.iterdir() if not path.name.startswith('.') and

@@ -3,6 +3,7 @@
 import asyncio
 import enum
 from types import SimpleNamespace
+from typing import Any
 
 REGISTERED: list = []
 PREFERENCES: list = []
@@ -95,6 +96,7 @@ class _SessionProfile:
 
 class Session:
     _next = 0
+    created_with: dict[str, Any]  # set on sessions made by async_split_pane
 
     def __init__(self, tab, width=160, height=44, variables=None):
         Session._next += 1

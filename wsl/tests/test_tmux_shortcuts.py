@@ -17,6 +17,7 @@ import termios
 import time
 import unittest
 from pathlib import Path
+from typing import cast
 from urllib.parse import quote
 
 from test_inline_image import write_png
@@ -26,6 +27,8 @@ LEASES = ('lease1', 'lease2', 'lease3')
 
 
 class TmuxShortcutTests(unittest.TestCase):
+    template: tempfile.TemporaryDirectory[str]
+
     @classmethod
     def setUpClass(cls):
         # git init, an empty commit and three worktree adds cost ~0.8 s per test;
@@ -61,9 +64,9 @@ class TmuxShortcutTests(unittest.TestCase):
         (bindir / 'bootstrap-open-file').symlink_to(ROOT / 'wsl/open-file.py')
         (bindir / 'bootstrap-workspace').symlink_to(ROOT / 'wsl/workspace.py')
         if shutil.which('fzf'):
-            (bindir / 'fzf').symlink_to(shutil.which('fzf'))
+            (bindir / 'fzf').symlink_to(cast(str, shutil.which('fzf')))
         if shutil.which('zoxide'):
-            (bindir / 'zoxide').symlink_to(shutil.which('zoxide'))
+            (bindir / 'zoxide').symlink_to(cast(str, shutil.which('zoxide')))
         template = Path(self.template.name)
         self.repo = self.root / 'source'
         shutil.copytree(template / 'source', self.repo)
@@ -136,6 +139,7 @@ class TmuxShortcutTests(unittest.TestCase):
 
     def marker_foregrounds(self):
         """Read the actual client's SGR state at each test text marker."""
+        result: dict[bytes, tuple[int, ...] | None]
         foreground, result = None, {}
         for match in re.finditer(rb'\x1b\[([0-9;]*)m|(ACTIVE_TEXT|NEIGHBOR_TEXT|COLORED_TEXT)', self.output):
             if match.group(2):

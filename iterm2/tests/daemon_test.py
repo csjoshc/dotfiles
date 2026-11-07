@@ -15,6 +15,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from typing import Any
 from unittest.mock import patch
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -25,7 +26,7 @@ import fake_iterm2 as fake  # noqa: E402
 sys.modules["iterm2"] = fake
 _spec = importlib.util.spec_from_file_location("bootstrap_daemon", os.path.join(ROOT, "agent.py"))
 assert _spec is not None and _spec.loader is not None
-daemon = importlib.util.module_from_spec(_spec)
+daemon: Any = importlib.util.module_from_spec(_spec)  # tests reassign its module globals
 _spec.loader.exec_module(daemon)
 import iterm_profile as profile  # noqa: E402  (daemon put lib/ on sys.path)
 
@@ -425,7 +426,7 @@ class FanOutTests(Base):
         self.fake_treehouse(f"echo {leased}")
         self.origin.variables.update({"path": repo, "jobPid": 42})
         self.argv = ["claude"]
-        messages = []
+        messages: list[str] = []
         old_log = daemon.log
         daemon.log = messages.append
         self.addCleanup(setattr, daemon, "log", old_log)

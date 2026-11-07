@@ -17,6 +17,7 @@ import test_terminal_target as support
 
 
 class NativeToastTests(unittest.TestCase):
+    root: Path
     shell = support.TerminalTargetTests.shell
 
     def setUp(self):

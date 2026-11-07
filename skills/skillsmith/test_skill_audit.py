@@ -39,6 +39,7 @@ def audit(root, *flags):
     global _MODULE
     if _MODULE is None:
         spec = importlib.util.spec_from_file_location("skill_audit", SCRIPT)
+        assert spec is not None and spec.loader is not None
         _MODULE = importlib.util.module_from_spec(spec)
         sys.modules["skill_audit"] = _MODULE  # dataclasses resolves annotations through sys.modules
         spec.loader.exec_module(_MODULE)

@@ -361,7 +361,7 @@ def test_shared_scrollback_export_writes_the_inner_repository_and_copies_its_pat
 
 
 def test_macro_pickers_stay_inside_the_tab_and_use_native_workspace_focus(herdr):
-    fzf = shutil.which("fzf")
+    fzf = shutil.which("fzf") or ""
     if not fzf:
         pytest.skip("fzf not installed")
     home, path, env = herdr
@@ -385,7 +385,7 @@ def test_macro_pickers_stay_inside_the_tab_and_use_native_workspace_focus(herdr)
 
 
 def test_project_picker_reuses_its_owned_workspace(herdr):
-    fzf = shutil.which("fzf")
+    fzf = shutil.which("fzf") or ""
     if not fzf:
         pytest.skip("fzf not installed")
     home, path, env = herdr
@@ -410,7 +410,7 @@ def test_project_picker_reuses_its_owned_workspace(herdr):
 
 
 def test_quick_select_copies_a_visible_inner_pane_token_without_executing_it(herdr, clipboard_env):
-    fzf = shutil.which("fzf")
+    fzf = shutil.which("fzf") or ""
     if not fzf:
         pytest.skip("fzf not installed")
     home, path, _ = herdr
@@ -477,7 +477,7 @@ def test_close_requests_a_codex_style_process_to_save_before_its_pane_disappears
 
 
 def test_macro_menu_dispatches_the_binding(herdr, clipboard_env):
-    fzf = shutil.which("fzf")
+    fzf = shutil.which("fzf") or ""
     if not fzf:
         pytest.skip("fzf not installed")
     home, path, _ = herdr
@@ -764,7 +764,7 @@ def test_session_owner_snapshot_pins_herdr_terminal_and_process_generations(herd
 
 @pytest.fixture
 def private_git(herdr, tmp_path):
-    treehouse = shutil.which("treehouse")
+    treehouse = shutil.which("treehouse") or ""
     if not treehouse:
         pytest.skip("installed Treehouse required for lease acceptance")
     _, _, env = herdr

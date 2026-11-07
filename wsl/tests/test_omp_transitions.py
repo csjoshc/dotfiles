@@ -4,6 +4,7 @@ import os
 import shutil
 import subprocess
 from pathlib import Path
+from typing import cast
 
 import pytest
 
@@ -54,7 +55,7 @@ assert.equal(rows().at(-1), 'processing|' + reason + ' task');
     env = dict(os.environ, TEST_MODULE=(ROOT / 'wsl/omp/bootstrap-notify.js').as_uri(),
                BOOTSTRAP_NOTIFY_BIN=str(helper), RECEIPT=str(tmp_path / 'receipt'),
                EVENT=event, REASON=json.dumps(reason), TMUX='')
-    result = subprocess.run([node, '--input-type=module', '-e', script], env=env,
+    result = subprocess.run([cast(str, node), '--input-type=module', '-e', script], env=env,
                             capture_output=True, text=True, timeout=10)
     assert result.returncode == 0, result.stdout + result.stderr
 
@@ -114,7 +115,7 @@ console.log('OMP approval regression passed');
 '''
     env = dict(os.environ, TEST_MODULE=(ROOT / 'wsl/omp/bootstrap-notify.js').as_uri(),
                BOOTSTRAP_NOTIFY_BIN=str(helper), RECEIPT=str(tmp_path / 'receipt'), TMUX='')
-    result = subprocess.run([node, '--input-type=module', '-e', script], env=env,
+    result = subprocess.run([cast(str, node), '--input-type=module', '-e', script], env=env,
                             capture_output=True, text=True, timeout=10)
     assert result.returncode == 0, result.stdout + result.stderr
     assert 'regression passed' in result.stdout

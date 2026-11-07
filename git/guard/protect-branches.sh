@@ -1,6 +1,6 @@
 #!/bin/sh
 status=0
-while read -r local_ref local_sha remote_ref remote_sha; do
+while read -r _local_ref _local_sha remote_ref _remote_sha; do
   case "$remote_ref" in
     refs/heads/main|refs/heads/master|refs/heads/dev) ;;
     *) continue ;;

@@ -1,16 +1,24 @@
 """A detached notifier can write only to an explicitly verified live terminal."""
+from __future__ import annotations
+
 import fcntl
 import os
 import pty
 import subprocess
 import termios
 import unittest
+from typing import TYPE_CHECKING, cast
 
 import pytest
 import test_terminal_target as support
 
+if TYPE_CHECKING:
+    from pathlib import Path
+
 
 class NativeTargetTests(unittest.TestCase):
+    root: Path
+    masters: dict[int, int]
     setUp = support.TerminalTargetTests.setUp
     shell = support.TerminalTargetTests.shell
     read = support.TerminalTargetTests.read
@@ -32,7 +40,7 @@ class NativeTargetTests(unittest.TestCase):
         finally:
             if slave is not None:
                 os.close(slave)
-                os.close(master)
+                os.close(cast(int, master))
 
     def test_detached_notifier_reaches_only_the_verified_terminal_not_its_own(self):
         owner, _, token = self.shell()

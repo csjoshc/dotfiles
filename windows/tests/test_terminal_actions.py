@@ -2,11 +2,16 @@
 import json
 import re
 import unittest
+from typing import TYPE_CHECKING
 
 import test_apps as support
 
+if TYPE_CHECKING:
+    from pathlib import Path
+
 
 class TerminalActionTests(unittest.TestCase):
+    root: "Path"  # set by the borrowed AppsTests.setUp; quoted because Path is a TYPE_CHECKING import
     setUp = support.AppsTests.setUp
     run_ps = support.AppsTests.run_ps
 

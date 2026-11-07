@@ -16,6 +16,10 @@ class OmpSession(unittest.TestCase):
     drain_until_exit = support.OmpImages.drain_until_exit
     pump = support.OmpImages.pump
     until = support.OmpImages.until
+    # Set by the borrowed OmpImages.launch.
+    report: Path
+    master: int
+    output: bytes
 
     def test_branch_discards_the_departed_waiting_status(self):
         self.transition_discards_waiting('branch', 'session_branch')

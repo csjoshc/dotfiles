@@ -38,7 +38,7 @@ def module(monkeypatch, tmp_path):
     monkeypatch.syspath_prepend(str(ROOT / "wsl"))
     worktree = importlib.import_module("herdr_worktree")
     # Each path maps to (toplevel, branch); a missing key is a path git rejects.
-    repos = {}
+    repos: dict[str, tuple[str, str]] = {}
 
     def git(path, *args):
         top, branch = repos.get(str(Path(path).resolve()), (None, None))
@@ -47,7 +47,7 @@ def module(monkeypatch, tmp_path):
         return {"--show-toplevel": top, "--show-current": branch, "HEAD": "abc1234"}[args[-1]]
 
     monkeypatch.setattr(worktree, "git", git)
-    worktree.repos = repos
+    worktree.repos = repos  # type: ignore[attr-defined]  # the test hands its fake map to the module
     return worktree
 
 

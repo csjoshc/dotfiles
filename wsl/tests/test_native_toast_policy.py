@@ -1,4 +1,6 @@
 """Native notification claims use real PTY owners and atomic private storage."""
+from __future__ import annotations
+
 import fcntl
 import os
 import pty
@@ -11,15 +13,20 @@ import termios
 import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
+from typing import IO, TYPE_CHECKING, cast
 from unittest.mock import patch
 
 import pytest
 import test_terminal_target as support
 
+if TYPE_CHECKING:
+    from pathlib import Path
+
 ROOT = support.ROOT
 
 
 class NativeToastPolicyTests(unittest.TestCase):
+    root: Path
     shell = support.TerminalTargetTests.shell
 
     def setUp(self):
@@ -113,7 +120,7 @@ class NativeToastPolicyTests(unittest.TestCase):
             os.close(slave)
             try:
                 self.assertTrue(select.select([process.stdout], [], [], 5)[0])
-                value = process.stdout.readline().decode().strip()
+                value = cast(IO[bytes], process.stdout).readline().decode().strip()
                 if explicit:
                     self.assertEqual(value, 'error:ValueError')
                 else:

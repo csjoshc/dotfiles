@@ -17,6 +17,7 @@ pytestmark = pytest.mark.pure
 
 def load_helper(name):
     spec = importlib.util.spec_from_file_location(name.replace('-', '_'), ROOT / 'wsl' / f'{name}.py')
+    assert spec and spec.loader
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -131,7 +132,7 @@ def test_ctrl_c_mid_render_exits_130_without_traceback(renderer, monkeypatch, la
     assert exited.value.code == 130
     assert capsys.readouterr().err == ''
     # Chafa exits on SIGINT mid-probe with the tty still raw, so the renderer restores it.
-    termios.tcsetattr.assert_called_once_with(7, termios.TCSADRAIN, ['cooked'])
+    termios.tcsetattr.assert_called_once_with(7, termios.TCSADRAIN, ['cooked'])  # type: ignore[attr-defined]  # a Mock here
 
 
 @pytest.mark.parametrize('passthrough', ['none', 'tmux'])

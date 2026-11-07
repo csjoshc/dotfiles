@@ -1,6 +1,6 @@
-"""OMP: the merge-gate, safety and Mac Herdr state links in every profile; Mac notify and defaults in the default one.
+"""OMP: the merge-gate, safety, edit-check and Mac Herdr state links in every profile; Mac notify and defaults in the default one.
 
-Pack profiles get the gate, safety and Herdr links only: their config (provider, model, effort) belongs to the pack.
+Pack profiles get the gate, safety, edit-check and Herdr links only: their config (provider, model, effort) belongs to the pack.
 """
 from __future__ import annotations
 
@@ -27,6 +27,10 @@ def run(ctx: Context, parts: set[str]) -> list[Result]:
         for profile_root in profiles:
             results.append(link(ctx, "omp.gate", ADAPTERS / "omp" / "merge-gate.ts",
                                 profile_root / "extensions" / "merge-gate.ts", profile_root))
+    if "lint" in parts:
+        results += [link(ctx, "omp.lint", ADAPTERS / "omp" / "edit-check.ts",
+                         profile_root / "extensions" / "edit-check.ts", profile_root)
+                    for profile_root in profiles]
     if "safety" in parts:
         guard, skipped = find_guard(ctx, "omp.safety")
         results += skipped
@@ -131,5 +135,5 @@ def omp(exe: str, env: dict[str, str], *args: str) -> str:
     return subprocess.run([exe, "config", *args], env=env, capture_output=True, text=True, check=True).stdout
 
 
-PARTS = ("gate", "safety", "notify", "herdr", "defaults")
-PACK_PARTS = ("gate", "safety", "herdr")  # the defaults stay out of pack profiles
+PARTS = ("gate", "safety", "lint", "notify", "herdr", "defaults")
+PACK_PARTS = ("gate", "safety", "lint", "herdr")  # the defaults stay out of pack profiles

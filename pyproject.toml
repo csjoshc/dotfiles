@@ -54,6 +54,14 @@ select = ["E4", "E9", "F", "I", "B"]
 # Stress harness: env-driven default and a repeat-count loop are intended.
 "wezterm/tests/lifecycle/stress.py" = ["B007", "B008", "B905"]
 
+[tool.edit_check]
+# Ratchet: stricter rules only changed lines must pass (skills/hooks/edit_check.py, per edit and at commit).
+# Annotations on new function signatures, modern syntax for target-version, and no stale noqa comments.
+ruff-select = ["ANN001", "ANN201", "ANN202", "UP", "RUF100"]
+# Tests take fixtures and parametrized args whose annotations add noise, not safety; vendored code is upstream's.
+# *_live.py are the installed-agent tests run by tests/live.sh.
+exclude = ["**/test_*.py", "**/*_test.py", "**/*_live.py", "**/conftest.py", "skills/.vendor/**"]
+
 [tool.mypy]
 # iterm2/agent.py and iterm2/lib/agent.py share a basename; package bases keep them apart.
 explicit_package_bases = true
@@ -61,3 +69,11 @@ ignore_missing_imports = true
 files = ["git", "harness", "iterm2", "skills", "tests", "wezterm", "wsl", "windows", "tools"]
 # Vendored packs are upstream copies, not ours to type.
 exclude = "^skills/\\.vendor/"
+# mypy skips unannotated bodies by default, which would leave most tests and scripts unchecked.
+check_untyped_defs = true
+
+# The iTerm2 API's `import iterm2` resolves to this repo's iterm2/ folder under package bases;
+# skipping the bare package makes it Any, while iterm2.lib.* stays checked.
+[[tool.mypy.overrides]]
+module = "iterm2"
+follow_imports = "skip"

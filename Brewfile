@@ -26,6 +26,8 @@ brew "gitleaks"
 # Pre-commit static analysis (language: system hooks). mypy comes from uv (uv tool install mypy).
 brew "ruff"
 brew "shellcheck"
+brew "lua"
+brew "selene"
 brew "starship"
 # Browser automation for agents, a CLI; replaces the chrome-devtools and playwright MCP servers.
 brew "agent-browser"

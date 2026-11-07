@@ -219,7 +219,7 @@ def fake_git(calls, head="h-a", rc=0):
 
 
 def test_act_removes_a_worktree_then_its_branch(monkeypatch, capsys, tmp_path):
-    calls = []
+    calls: list[tuple[str, ...]] = []
     monkeypatch.setattr(tidy, "git", fake_git(calls))
     assert tidy.act([tidy.Drop(str(tmp_path), "a", "h-a"), tidy.Drop("", "b", "h-b")], dry=False) is True
     assert calls == [("rev-parse", "-q", "--verify", "refs/heads/a"), ("worktree", "remove", str(tmp_path)),
@@ -233,7 +233,7 @@ def test_act_keeps_a_worktree_that_changed_after_the_plan(monkeypatch, capsys, t
     if handoff:
         (tmp_path / ".agent-local/handoff").mkdir(parents=True)
         (tmp_path / ".agent-local/handoff/h.md").write_text("state")
-    calls = []
+    calls: list[tuple[str, ...]] = []
     monkeypatch.setattr(tidy, "git", fake_git(calls, head=head))
     assert tidy.act([tidy.Drop(str(tmp_path), "a", "h-a")], dry=False) is True
     assert [c[0] for c in calls] == ["rev-parse"]
@@ -241,7 +241,7 @@ def test_act_keeps_a_worktree_that_changed_after_the_plan(monkeypatch, capsys, t
 
 
 def test_a_worktree_git_will_not_remove_keeps_its_branch_and_fails_the_run(monkeypatch, capsys, tmp_path):
-    calls = []
+    calls: list[tuple[str, ...]] = []
     monkeypatch.setattr(tidy, "git", fake_git(calls, rc=1))
     assert tidy.act([tidy.Drop(str(tmp_path), "a", "h-a")], dry=False) is False
     assert [c[0] for c in calls] == ["rev-parse", "worktree"] and capsys.readouterr().out == ""
@@ -255,7 +255,7 @@ def test_a_dry_run_calls_no_git(monkeypatch, capsys):
 
 
 def test_dash_n_gathers_dry_and_writes_nothing(monkeypatch, capsys):
-    seen = {}
+    seen: dict[str, bool] = {}
     monkeypatch.setattr(tidy, "gather", lambda dry, fresh: seen.update(dry=dry, fresh=fresh) or facts(
         pushed("a", ancestor=True)))
     monkeypatch.setattr(tidy, "gather_evidence", lambda f: {})

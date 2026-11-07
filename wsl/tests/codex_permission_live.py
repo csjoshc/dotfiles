@@ -6,6 +6,7 @@ import shlex
 import threading
 import time
 import unittest
+from typing import Any
 
 import codex_hooks_live as support
 from codex_completion_live import response_events
@@ -38,6 +39,7 @@ def tool_response(model, command):
 class CodexPermissionFixture(support.CodexHookFixture):
     observer_events: tuple[str, ...] = ('UserPromptSubmit', 'PermissionRequest')
     allowed_events = support.CodexHookFixture.allowed_events | {'PermissionRequest'}
+    second_requests: list[dict[str, Any]]
 
     def configure_gateway(self):
         self.marker = self.lease / 'private-permission-marker'
@@ -48,7 +50,7 @@ class CodexPermissionFixture(support.CodexHookFixture):
         self.second_requests = []
         owner, original = self, self.http.RequestHandlerClass
 
-        class FixedTool(original):
+        class FixedTool(original):  # type: ignore[misc, valid-type]  # the base is the fixture's live handler class
             def do_POST(handler):
                 owner.requests.append(('POST', handler.path))
                 body = json.loads(handler.rfile.read(int(handler.headers.get('Content-Length', 0))))

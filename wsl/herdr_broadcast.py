@@ -44,6 +44,7 @@ def token(data, i, final):
 
 def parse(data, final=False):
     """Split tty input into events; the incomplete tail comes back to be read again with more input."""
+    events: list
     events, i = [], 0
 
     def add(kind, value):

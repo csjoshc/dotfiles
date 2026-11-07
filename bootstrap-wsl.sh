@@ -3,11 +3,11 @@
 set -euo pipefail
 DRY=0 HOOKS=0 GITHOOKS=0 SYNC=1 INCOMPLETE=0
 NO_PACKAGES=0 ACTION='' VALUE='' ORDER=50 UPDATE=0
-SECRETS=0 ADD_PACK='' ADD_ORDER='' REMOVE_PACK='' ADD_VAULT='' CAPTURE_VAULT='' REMOVE_VAULT=''
 usage() { printf '%s\n' 'usage: bootstrap-wsl.sh [--dry-run] [--no-packages] [--no-sync] [--git-hooks] [--agent-hooks]' '       [--add-pack DIR [--order NN]] | --secrets | --remove-pack NAME' '       --add-vault DIR [--update] | --capture-vault DIR | --remove-vault DIR' 'Status: run dt'; }
 bad() { printf '%s\n' "$*" >&2; usage >&2; exit 2; }
 operations=0 order_set=0 update_set=0
 while (($#)); do
+  # shellcheck disable=SC2034  # DRY is read by lib/common.sh and wsl/lib/packages.sh
   case $1 in
     --dry-run) DRY=1 ;;
     --no-packages) NO_PACKAGES=1 ;;
@@ -33,6 +33,7 @@ if [[ -n $ACTION && $ACTION != add-pack ]]; then
   (( !HOOKS && !GITHOOKS && SYNC && !NO_PACKAGES )) || bad 'standalone operations cannot be combined with setup flags'
 fi
 REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+# shellcheck disable=SC2034  # read by lib/common.sh
 STAMP=$(date +%Y%m%d-%H%M%S)
 . "$REPO/wsl/lib/packages.sh"
 wsl_platform

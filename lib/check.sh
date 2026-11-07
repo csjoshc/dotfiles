@@ -4,6 +4,7 @@
 # Usage: lib/check.sh <name> [args]. Names are listed in the usage line.
 set -euo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck disable=SC2034  # read by lib/common.sh
 STAMP=none DRY=0
 . "$REPO/lib/common.sh"
 . "$REPO/lib/secrets.sh"

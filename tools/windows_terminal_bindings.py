@@ -47,7 +47,7 @@ def parse_jsonc(text):
 def extract_defaults(payload, version, source):
     data = parse_jsonc(payload.decode("utf-8-sig"))
     actions = {r["id"]: r["command"] for r in data["actions"] if "id" in r and "command" in r}
-    keys = {}
+    keys: dict[str, list[str]] = {}
     for row in data["keybindings"]:
         keys.setdefault(row["id"], []).append(row["keys"])
     records = []

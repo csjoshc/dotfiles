@@ -7,7 +7,12 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from typing import TYPE_CHECKING, cast
 from unittest.mock import patch
+
+if TYPE_CHECKING:
+    from importlib.abc import Loader
+    from importlib.machinery import ModuleSpec
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -16,9 +21,9 @@ ROOT = Path(__file__).resolve().parents[2]
 class OpenImageTests(unittest.TestCase):
     def setUp(self):
         self.assertTrue((ROOT / 'wsl/open-image.py').is_file(), 'missing image opener')
-        spec = importlib.util.spec_from_file_location('open_image', ROOT / 'wsl/open-image.py')
+        spec = cast("ModuleSpec", importlib.util.spec_from_file_location('open_image', ROOT / 'wsl/open-image.py'))
         self.module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(self.module)
+        cast("Loader", spec.loader).exec_module(self.module)
         self.tmp = tempfile.TemporaryDirectory(prefix='bootstrap images ')
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name)

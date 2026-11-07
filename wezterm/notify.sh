@@ -102,7 +102,7 @@ except OSError:
         printf '\e]1337;RequestAttention=once\a'
         ;;
       done)
-        printf '\e]11;%s\e\\' "$(tint done)"
+        printf '\e]11;%s\e\\' "$(tint 'done')"
         printf '\e]21337;status=Done;indicator=#a6e3a1;status-color=#a6e3a1\a'
         ;;
       clear)

@@ -15,6 +15,7 @@ import sys
 import tempfile
 import time
 from pathlib import Path
+from typing import Any
 
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "../.."))
 WEZ = "/Applications/WezTerm.app/Contents/MacOS/wezterm"
@@ -149,7 +150,7 @@ def tui_e2e(omp):
                                   env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         if not until(lambda: os.path.exists(socket_path), 8):
             return int(not check("private production-config WezTerm mux starts", False))
-        listed = None
+        listed: Any = None  # the parsed `cli list` JSON, set by has_initial_window
         def has_initial_window():
             nonlocal listed
             result = cli("list", "--format", "json")
@@ -272,7 +273,7 @@ def tui_e2e(omp):
 def profile_snapshot(root):
     paths = ["config.yml", "themes", "mcp.json", "auth.json", "credentials.json",
              "sessions", "history.db"]
-    snapshot = {}
+    snapshot: dict[str, str | None] = {}
     for rel in paths:
         path = Path(root, rel)
         if path.is_file():

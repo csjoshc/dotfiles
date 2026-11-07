@@ -8,6 +8,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from typing import IO, cast
 
 from mcp_support import scoped_command, write_server
 
@@ -45,19 +46,20 @@ class OmpMcp(unittest.TestCase):
             def discover():
                 report.unlink(missing_ok=True)
                 with (root / 'stderr.log').open('w+') as log:
-                    process = subprocess.Popen([binary,'--mode','rpc','--no-session','--no-skills',
+                    process = subprocess.Popen([cast(str, binary),'--mode','rpc','--no-session','--no-skills',
                         '--no-rules','--no-lsp','--no-title','--no-extensions','--extension',str(extension),
                         '--config',str(config),'--model','openai/gpt-5.2','--cwd',str(root)],
                         env=env,cwd=root,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=log)
                     try:
-                        process.stdin.write(b'{"id":"probe","type":"prompt","message":"/bootstrap-mcp-probe"}\n')
-                        process.stdin.flush()
+                        cast(IO[bytes], process.stdin).write(
+                            b'{"id":"probe","type":"prompt","message":"/bootstrap-mcp-probe"}\n')
+                        cast(IO[bytes], process.stdin).flush()
                         deadline = time.monotonic()+15
                         while time.monotonic()<deadline:
                             self.assertIsNone(process.poll(),'private OMP exited before MCP discovery')
                             if report.exists(): return json.loads(report.read_text())
                             if select.select([process.stdout],[],[],.05)[0]:
-                                os.read(process.stdout.fileno(),65536)
+                                os.read(cast(IO[bytes], process.stdout).fileno(),65536)
                         log.seek(0)
                         self.fail('MCP discovery timed out: '+log.read()[-2000:])
                     finally:

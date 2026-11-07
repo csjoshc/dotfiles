@@ -8,6 +8,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from typing import IO, cast
 
 
 class OmpSkills(unittest.TestCase):
@@ -33,7 +34,7 @@ class OmpSkills(unittest.TestCase):
                        XDG_STATE_HOME=str(home / '.local/state'), XDG_CACHE_HOME=str(home / '.cache'),
                        OMP_SKIP_SETUP='1')
             def commands(disabled=False):
-                args = [binary, '--mode', 'rpc', '--no-session', '--no-rules', '--no-lsp',
+                args = [cast(str, binary), '--mode', 'rpc', '--no-session', '--no-rules', '--no-lsp',
                         '--no-title', '--no-extensions', '--no-tools', '--config', str(config),
                         '--model', 'openai/gpt-5.2', '--cwd', str(root)]
                 if disabled:
@@ -42,15 +43,15 @@ class OmpSkills(unittest.TestCase):
                     process = subprocess.Popen(args, env=env, cwd=root, stdin=subprocess.PIPE,
                                                stdout=subprocess.PIPE, stderr=log)
                     try:
-                        process.stdin.write(b'{"id":"skills-probe","type":"get_available_commands"}\n')
-                        process.stdin.flush()
+                        cast(IO[bytes], process.stdin).write(b'{"id":"skills-probe","type":"get_available_commands"}\n')
+                        cast(IO[bytes], process.stdin).flush()
                         pending = b''
                         deadline = time.monotonic() + 15
                         while time.monotonic() < deadline:
                             self.assertIsNone(process.poll(), 'private OMP exited before discovery')
                             if not select.select([process.stdout], [], [], .1)[0]:
                                 continue
-                            pending += os.read(process.stdout.fileno(), 65536)
+                            pending += os.read(cast(IO[bytes], process.stdout).fileno(), 65536)
                             while b'\n' in pending:
                                 line, pending = pending.split(b'\n', 1)
                                 response = json.loads(line)

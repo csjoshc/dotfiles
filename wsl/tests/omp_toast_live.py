@@ -25,6 +25,11 @@ class OmpToast(unittest.TestCase):
     pump = support.OmpFocus.pump
     until = support.OmpFocus.until
     mark = support.OmpFocus.mark
+    # Set by the borrowed OmpImages.launch.
+    root: Path
+    master: int
+    proc: subprocess.Popen[bytes]
+    output: bytes
 
     def test_installed_omp_unfocused_waiting_reaches_history_and_cleans_only_its_own_tag(self):
         with tempfile.TemporaryDirectory(prefix='bootstrap omp toast receipt ') as scratch:

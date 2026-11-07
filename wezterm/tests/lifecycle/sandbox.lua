@@ -3,7 +3,7 @@
 -- Unlike tests/resize/sandbox.lua it keeps the production startup path (gui-startup), because
 -- that is what the lifecycle tests exercise. Never used outside tests.
 local wezterm = require("wezterm")
-local dir = assert(os.getenv("SANDBOX_DIR"), "SANDBOX_DIR not set")
+assert(os.getenv("SANDBOX_DIR"), "SANDBOX_DIR not set")
 
 local prod = wezterm.config_file:gsub("/tests/lifecycle/[^/]*$", "/wezterm.lua")
 package.path = prod:gsub("/[^/]*$", "") .. "/lib/?.lua;" .. package.path

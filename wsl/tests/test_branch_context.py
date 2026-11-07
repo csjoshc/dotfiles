@@ -9,6 +9,7 @@ import termios
 import time
 import unittest
 from pathlib import Path
+from typing import cast
 
 import test_shell as tmux_support
 import test_terminal_cwd as shell_support
@@ -17,6 +18,8 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 class BranchContextTests(unittest.TestCase):
+    home: Path
+    env: dict[str, str]
     setUp = shell_support.TerminalCwdTests.setUp
 
     def test_native_prompt_refreshes_branch_and_detached_head_for_repos_and_worktrees(self):
@@ -73,6 +76,8 @@ run_hooks; run_hooks
 
 
 class TmuxBranchContextTests(unittest.TestCase):
+    root: Path
+    pane: str
     setUp = tmux_support.TmuxTests.setUp
     tmux = tmux_support.TmuxTests.tmux
 
@@ -85,7 +90,7 @@ class TmuxBranchContextTests(unittest.TestCase):
         tools = self.root / 'bin'
         tools.mkdir()
         # Pane hooks must use the same tmux provider as the private server.
-        (tools / 'tmux').symlink_to(shutil.which('tmux'))
+        (tools / 'tmux').symlink_to(cast(str, shutil.which('tmux')))
         for name in ('starship', 'fzf', 'zoxide'):
             tool = tools / name
             tool.write_text('#!/bin/sh\nexit 0\n')

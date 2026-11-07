@@ -8,6 +8,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from typing import Any
 
 HELPER = Path(__file__).with_name("credential_exec.py")
 
@@ -128,6 +129,7 @@ class CredentialExec(unittest.TestCase):
         self.assertNotIn("OTHER", got["env"])
 
     def test_descriptor_rejects_unsafe_or_incomplete_contract(self):
+        change: dict[str, Any]
         for change in ({"argv": self.command + ["${SHARED}"]},
                        {"vars": []}, {"version": 2}, {"file": None},
                        {"env": {"RENAMED": "${UNDECLARED}"}},

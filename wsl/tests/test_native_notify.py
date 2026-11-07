@@ -30,6 +30,7 @@ class NativeNotifyTests(unittest.TestCase):
                 subprocess.run(['git', 'init', '-qb', 'feature/titles', str(repo)], env=env, check=True)
             nested = second / 'nested'
             nested.mkdir()
+            slave: int | None
             master, slave = pty.openpty()
             try:
                 proc = subprocess.Popen(['zsh', '-dfc',
@@ -77,6 +78,7 @@ class NativeNotifyTests(unittest.TestCase):
                                                                '--short', 'HEAD'], env=git_env).strip()
                 cwd = cwd / 'nested'
                 cwd.mkdir()
+            slave: int | None
             master, slave = pty.openpty()
             try:
                 env = dict(git_env, WT_SESSION=session, TMUX='', TMUX_PANE='', BOOTSTRAP_AGENT_NAME=agent_name,

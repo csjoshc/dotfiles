@@ -118,7 +118,7 @@ def layout_problems(layout, ref):
     out = []
     if len(layout) != len(ref):
         return [f"pane count {len(layout)} vs {len(ref)}"]
-    tabs = {}
+    tabs: dict[int, list[tuple[int, int, int, int]]] = {}
     for tab, left, top, cols, rows in layout:
         tabs.setdefault(tab, []).append((left, top, cols, rows))
         if cols < 20 or rows < 5:

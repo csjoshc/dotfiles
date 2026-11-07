@@ -110,6 +110,13 @@ class RealRepoTests(unittest.TestCase):
     system (brew, defaults, dscl, omp, the skills sync) are throwaway stubs.
     """
 
+    base: Path
+    repo: Path
+    bin: Path
+    homes: Path
+    seed: Path
+    _n: int
+
     @pytest.fixture(scope="class", autouse=True)
     @classmethod
     def _tree(cls, request, build_once):

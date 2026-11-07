@@ -5,6 +5,7 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+from typing import cast
 
 import pytest
 
@@ -837,7 +838,7 @@ def test_land_prepares_only_scratch_then_promotes_and_completes(world, capsys):
     scratch = root / "repo/.worktrees/example-a-land"
     output = capsys.readouterr().out
     assert str(scratch) in output and "external" in output and "--log" in output
-    assert f"Next: python3 {Path(todo.__file__).resolve()} land " in output
+    assert f"Next: python3 {Path(cast(str, todo.__file__)).resolve()} land " in output
     assert todo.run(feature, "rev-parse", "HEAD") == before
     assert (scratch / "a.py").read_text() == "value = 1\n"
     candidate = todo.run(scratch, "rev-parse", "HEAD").strip()

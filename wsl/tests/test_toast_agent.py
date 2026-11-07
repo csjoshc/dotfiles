@@ -1,18 +1,27 @@
 """Real notify/tmux/PTY flow, replacing only the final Windows delivery module."""
+from __future__ import annotations
+
 import json
 import shutil
 import subprocess
 import time
 import unittest
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pytest
 import test_toast_policy as support
+
+if TYPE_CHECKING:
+    import tempfile
 
 ROOT = support.ROOT
 
 
 class AgentToastTests(unittest.TestCase):
+    tmp: tempfile.TemporaryDirectory[str]
+    pane: str
+    env: dict[str, str]
     tmux = support.ToastPolicyTests.tmux
     close_clients = support.ToastPolicyTests.close_clients
     until = support.ToastPolicyTests.until

@@ -1,4 +1,5 @@
 # shellcheck shell=bash
+# shellcheck disable=SC2034  # read by bootstrap-wsl.sh
 wsl_layer_failure() { echo "FAIL     $*" >&2; INCOMPLETE=1; return 1; }
 
 wsl_mcp_seed() {

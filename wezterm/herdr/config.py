@@ -26,7 +26,7 @@ def reviewr(mode="dark"):
 def render(mode="dark"):
     if mode not in THEMES:
         raise ValueError("invalid appearance")
-    keys = dict.fromkeys(KEYS, "")
+    keys: dict[str, str | list[str]] = dict.fromkeys(KEYS, "")
     keys.update(prefix="ctrl+b", help="prefix+?", settings="prefix+s", detach="prefix+q",
                 reload_config="prefix+ctrl+r", open_notification_target="prefix+a",
                 previous_agent="prefix+ctrl+p", focus_agent="prefix+alt+1..9", toggle_sidebar="prefix+space",
@@ -37,9 +37,10 @@ def render(mode="dark"):
         chord = "prefix+" + binding["key"]
         if "native" in binding:
             name = binding["native"]
-            if not isinstance(keys[name], list):
-                keys[name] = [keys[name]] if keys[name] else []
-            keys[name].append(chord)
+            current = keys[name]
+            chords = current if isinstance(current, list) else [current] if current else []
+            chords.append(chord)
+            keys[name] = chords
         else:
             popup = binding.get("popup") and (binding.get("width", "80%"), binding.get("height", "70%"))
             commands.append((chord, binding["macro"], popup))

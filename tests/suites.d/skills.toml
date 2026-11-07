@@ -2,6 +2,7 @@
 [skills.files]
 "skills/challenge/test_resume_escalation.py" = ["skills/challenge/*"]
 "skills/hooks/adapters/codex/test_merge_gate.py" = ["skills/hooks/*"]
+"skills/hooks/test_edit_check.py" = ["skills/hooks/*"]
 "skills/hooks/test_merge_gate.py" = [
   "git/guard/protect-branches.sh",
   "git/guard/protect-refs.sh",

@@ -625,6 +625,7 @@ class Daemon:
     async def shortcut_help(self, session_id):
         session = self.session_for(session_id)
         window_id = session.window.window_id if session is not None and session.window else None
+        lines: list[str]
         lines, group = [], None
         for row_group, keys, desc in P.SHORTCUTS:
             if row_group != group:

@@ -5,6 +5,7 @@ No real model inference, credentials, personal permissions or external servers.
 import json
 import os
 import unittest
+from typing import Any
 
 import claude_mcp_live as support
 
@@ -13,6 +14,8 @@ class ClaudeMcpCallFixture(support.ClaudeMcpFixture):
     tool_name = 'mcp__bootstrap-probe__echo'
     tool_id = 'toolu_private_echo_fixture'
     prompt = 'private MCP invocation proof'
+    received_result: Any
+    tool_response_sent: bool
 
     def launch_options(self, config):
         options = super().launch_options(config)
@@ -35,7 +38,7 @@ class ClaudeMcpCallFixture(support.ClaudeMcpFixture):
                        and part.get('tool_use_id') == self.tool_id), None)
         if result is not None:
             self.received_result = result
-            block = {'type': 'text', 'text': ''}
+            block: dict[str, Any] = {'type': 'text', 'text': ''}
             delta = {'type': 'text_delta', 'text': 'Offline MCP call complete'}
             reason = 'end_turn'
         elif not self.tool_response_sent:
@@ -45,7 +48,7 @@ class ClaudeMcpCallFixture(support.ClaudeMcpFixture):
             reason = 'tool_use'
         else:
             return super().write_provider_response(handler, body)
-        events = [
+        events: list[dict[str, Any]] = [
             {'type': 'message_start', 'message': {'id': 'msg_echo_fixture', 'type': 'message',
                 'role': 'assistant', 'content': [], 'model': body['model'], 'stop_reason': None,
                 'stop_sequence': None, 'usage': {'input_tokens': 1, 'output_tokens': 0}}},

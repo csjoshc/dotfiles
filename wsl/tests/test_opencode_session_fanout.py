@@ -44,6 +44,8 @@ class OpenCodeFanoutTests(unittest.TestCase):
             with self.subTest(fail=fail):
                 argv = ['opencode', '-s', 'ses_original']
                 env = {'TMUX_PANE': '%1'}
+                calls: list[tuple[str, str]]
+                returned: list[str]
                 calls, returned = [], []
 
                 def clone(arguments, child_env, *, target, details, argv=argv, calls=calls, fail=fail):

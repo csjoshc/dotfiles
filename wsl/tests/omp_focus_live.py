@@ -5,6 +5,10 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    import subprocess
 
 import omp_images_live as support
 
@@ -17,6 +21,12 @@ class OmpFocus(unittest.TestCase):
     drain_until_exit = support.OmpImages.drain_until_exit
     pump = support.OmpImages.pump
     until = support.OmpImages.until
+    # Set by the borrowed OmpImages.launch.
+    root: Path
+    report: Path
+    master: int
+    proc: 'subprocess.Popen[bytes]'
+    output: bytes
 
     def test_native_focus_snapshot_is_forwarded_to_hooks_and_inherited_focus_is_ignored(self):
         with tempfile.TemporaryDirectory(prefix='bootstrap omp focus receipt ') as scratch:

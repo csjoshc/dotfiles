@@ -102,4 +102,5 @@ macos_defaults_status() {
   return "$bad"
 }
 
+# shellcheck disable=SC2034  # read by lib/check.sh
 APPS_DIR=${BOOTSTRAP_APPS_DIR:-/Applications}

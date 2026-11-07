@@ -7,6 +7,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from typing import Any
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -136,7 +137,7 @@ class LayersTests(unittest.TestCase):
         settings = self.home / ".claude/settings.json"
         settings.parent.mkdir()
         waiting = shlex.quote(str(self.home / '.local/bin/bootstrap-notify')) + ' waiting'
-        original = {"theme": "keep", "hooks": {
+        original: dict[str, Any] = {"theme": "keep", "hooks": {
             "Stop": [{"hooks": [{"type": "command", "command": "my-hook"}]}],
             "Notification": [
                 {'hooks': [{'type': 'command', 'command': waiting}]},

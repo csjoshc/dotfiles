@@ -20,6 +20,8 @@ MANAGED = json.loads((HARNESS / "managed.json").read_text(encoding="utf-8"))
 GATE = REPO / "skills/hooks/merge-gate.py"
 ADAPTERS = REPO / "skills/hooks/adapters"
 GATE_MARK = "merge-gate"
+EDIT_CHECK = REPO / "skills/hooks/edit_check.py"
+LINT_MARK = "edit_check"
 # Drift words consumed by dt; the rest describe what apply did.
 PROBLEMS = {"MISSING", "DRIFT", "conflict"}
 
@@ -300,6 +302,17 @@ def hook_groups(data: dict[str, Any], event: str) -> list[Any]:
 
 def runs_gate(group: dict[str, Any]) -> bool:
     return any(isinstance(h, dict) and GATE_MARK in str(h.get("command", "")) for h in group.get("hooks") or [])
+
+
+def runs_lint(group: dict[str, Any]) -> bool:
+    return any(isinstance(h, dict) and LINT_MARK in str(h.get("command", "")) for h in group.get("hooks") or [])
+
+
+def merge_lint(data: dict[str, Any], spec: dict[str, Any]) -> str | None:
+    """The PostToolUse group that runs edit_check.py after the harness's file-edit tools."""
+    desired = {"matcher": spec["matcher"],
+               "hooks": [{"type": "command", "command": command("python3", str(EDIT_CHECK)), "timeout": spec["timeout"]}]}
+    return replace_group(hook_groups(data, "PostToolUse"), desired, runs_lint)
 
 
 class Guard:

@@ -4,6 +4,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from typing import Any
 
 SPEC = importlib.util.spec_from_file_location('terminal_acceptance', Path(__file__).resolve().parents[1] / 'coverage.py')
 assert SPEC is not None and SPEC.loader is not None
@@ -96,7 +97,7 @@ class EvidenceGateTests(unittest.TestCase):
                        agent_status=dict(state='waiting', returncode=0),
                        notification_route={'WT_SESSION': 'session', 'TMUX_PANE': None})
         clear = dict(receipt, agent_status=dict(state='clear', returncode=0))
-        evidence = dict(receipt=receipt, clear_receipt=clear, target_tab='target',
+        evidence: dict[str, Any] = dict(receipt=receipt, clear_receipt=clear, target_tab='target',
                         foreground_tab='other', focused_tab='target',
                         target_title='[waiting] UAT · repo@branch', clear_title='repo@branch',
                         status_visible=True, cleared_after_focus=False, cleared_after_signal=True,

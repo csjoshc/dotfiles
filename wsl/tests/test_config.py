@@ -6,6 +6,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from typing import cast
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -80,12 +81,20 @@ class ConfigTests(unittest.TestCase):
         checked = subprocess.run(
             ["python3", str(ROOT / "harness/apply.py"), "--profile", "wsl", "--check",
              "claude.gate", "claude.deny", "codex.gate", "devin.gate", "opencode.gate",
-             "opencode.permissions", "omp.gate"],
+             "opencode.permissions", "omp.gate", "claude.lint", "devin.lint", "omp.lint", "opencode.lint"],
             env=self.env, capture_output=True, text=True)
         self.assertEqual(checked.returncode, 0, checked.stdout + checked.stderr)
+        adapters = ROOT / "skills/hooks/adapters"
+        self.assertEqual((self.home / ".omp/agent/extensions/edit-check.ts").resolve(),
+                         (adapters / "omp/edit-check.ts").resolve())
+        self.assertEqual((self.home / ".config/opencode/plugins/edit-check.ts").resolve(),
+                         (adapters / "opencode/edit-check.ts").resolve())
         claude = json.loads((self.home / ".claude/settings.json").read_text())
         self.assertIn("PreToolUse", claude["hooks"])
         self.assertNotIn("Stop", claude["hooks"])
+        lint = [g for g in claude["hooks"].get("PostToolUse", [])
+                if any("edit_check.py" in h.get("command", "") for h in g["hooks"])]
+        self.assertEqual(len(lint), 1, claude["hooks"])
 
     def isolated_runtime_tools(self):
         tools = self.base / "bin"
@@ -99,7 +108,7 @@ class ConfigTests(unittest.TestCase):
                      "stat", "chmod", "sort", "find", "cmp", "cut", "tr", "head", "tail", "mktemp", "rm", "awk"):
             destination = tools / name
             if not destination.exists():
-                destination.symlink_to(shutil.which(name, path="/usr/bin:/bin"))
+                destination.symlink_to(cast(str, shutil.which(name, path="/usr/bin:/bin")))
         return tools
 
     def test_no_packages_initializes_linux_nvm_before_installing_the_guard(self):

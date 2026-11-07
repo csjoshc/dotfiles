@@ -4,6 +4,7 @@ import json
 import threading
 import time
 import unittest
+from typing import Any
 
 import codex_hooks_live as support
 
@@ -23,7 +24,7 @@ def response_events(model, text):
         'output_tokens': 1, 'total_tokens': 2, 'input_tokens_details': {'cached_tokens': 0},
         'output_tokens_details': {'reasoning_tokens': 0}})
     common = {'output_index': 0, 'content_index': 0, 'item_id': item['id']}
-    events = [
+    events: list[dict[str, Any]] = [
         {'type': 'response.created', 'response': base},
         {'type': 'response.output_item.added', 'output_index': 0,
          'item': dict(item, status='in_progress', content=[])},
@@ -43,6 +44,7 @@ class CodexCompletion(support.CodexHookFixture):
     observer_events = ('UserPromptSubmit', 'Stop')
     allowed_events = support.CodexHookFixture.allowed_events
     answer = 'Private Codex completion fixture'
+    model_requests: list[dict[str, Any]]
 
     def configure_gateway(self):
         self.first_requested, self.first_returned = threading.Event(), threading.Event()
@@ -53,7 +55,7 @@ class CodexCompletion(support.CodexHookFixture):
         self.model_requests = []
         owner, original = self, self.http.RequestHandlerClass
 
-        class FixedResponse(original):
+        class FixedResponse(original):  # type: ignore[misc, valid-type]  # the base is the fixture's live handler class
             def do_POST(handler):
                 owner.requests.append(('POST', handler.path))
                 body = json.loads(handler.rfile.read(int(handler.headers.get('Content-Length', 0))))

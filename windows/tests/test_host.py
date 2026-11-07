@@ -9,6 +9,7 @@ import tempfile
 import threading
 import unittest
 from pathlib import Path
+from typing import IO, cast
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -330,8 +331,9 @@ function global:wsl.exe {
 '''
             proc = subprocess.Popen(['pwsh', '-NoProfile', '-Command', runner], env=env,
                                     stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-            lines = queue.Queue()
-            reader = threading.Thread(target=lambda: lines.put(proc.stdout.readline()), daemon=True)
+            lines: queue.Queue[str] = queue.Queue()
+            # stdout=PIPE above, so it is never None.
+            reader = threading.Thread(target=lambda: lines.put(cast(IO[str], proc.stdout).readline()), daemon=True)
             reader.start()
             progress = None
             running = False

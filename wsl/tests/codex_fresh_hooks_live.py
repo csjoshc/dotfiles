@@ -6,6 +6,7 @@ import re
 import threading
 import time
 import unittest
+from typing import Any
 
 import codex_hooks_live as support
 from codex_completion_live import response_events
@@ -98,6 +99,8 @@ class CodexFreshInterrupt(CodexFreshFixture):
 class CodexFreshCompletion(CodexFreshFixture):
     observer_events = ('UserPromptSubmit', 'Stop')
     answer = 'Private fresh Codex completion fixture'
+    model_requests: list[dict[str, Any]]
+    title_requests: list[dict[str, Any]]
 
     def configure_gateway(self):
         self.response_gate = threading.Event()
@@ -107,7 +110,7 @@ class CodexFreshCompletion(CodexFreshFixture):
         self.title_requests = []
         owner, original = self, self.http.RequestHandlerClass
 
-        class FixedResponse(original):
+        class FixedResponse(original):  # type: ignore[misc, valid-type]  # the base is the fixture's live handler class
             def do_POST(handler):
                 owner.requests.append(('POST', handler.path))
                 body = json.loads(handler.rfile.read(int(handler.headers.get('Content-Length', 0))))

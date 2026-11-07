@@ -3,10 +3,12 @@
 
 Usage: apply.py [--check | --dry-run] [--profile mac|wsl] [--stamp S] [PART ...]
 A PART is a harness (claude, codex, devin, opencode, omp) or one of its parts (claude.notify,
-claude.gate, claude.safety, claude.deny, claude.background, codex.gate, codex.safety, codex.notify,
-devin.gate, devin.safety, opencode.permissions, opencode.gate,
-opencode.safety, omp.gate, omp.safety, omp.notify, omp.herdr, omp.defaults). No PART means every part.
+claude.gate, claude.safety, claude.deny, claude.background, claude.lint, codex.gate, codex.safety,
+codex.notify, devin.gate, devin.safety, devin.lint, opencode.permissions, opencode.gate,
+opencode.safety, opencode.lint, omp.gate, omp.safety, omp.lint, omp.notify, omp.herdr, omp.defaults).
+No PART means every part.
 A safety part points the agent at the global cc-safety-net install and skips when it is absent.
+A lint part runs skills/hooks/edit_check.py from this checkout after the agent's file-edit tools.
 An installed agent gets its config directory (and any pack profile's) created first, so its keys,
 the merge gate above all, are in place before its first launch; an agent that is not installed is
 skipped. omp.defaults also skips when omp is not installed.

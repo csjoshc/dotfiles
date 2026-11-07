@@ -214,6 +214,7 @@ packs_install_all() {
   while read -r order name dir; do
     [[ -n $order ]] || continue
     n=$((n + 1))
+    # shellcheck disable=SC2034  # read by bootstrap.sh
     if ! pack_install "$order" "$name" "$dir"; then INCOMPLETE=1; failed=1; fi
   done < <(packs_list)
   (( n )) || echo "packs: none registered (--add-pack <dir>)"

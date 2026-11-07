@@ -25,6 +25,8 @@ ROOT = Path(__file__).resolve().parents[2]
 class ClaudeInputFixture(unittest.TestCase):
     bare = True
     tool_names = ''
+    requests: list[tuple[str, str]]
+    submitted: list[str]
     tmux = terminal_support.OpenCodeInput.tmux
     close_client = terminal_support.OpenCodeInput.close_client
     pump = terminal_support.OpenCodeInput.pump
@@ -206,7 +208,7 @@ class ClaudeInput(ClaudeInputFixture):
     def test_bracketed_unicode_paste_retains_multiple_lines_through_tmux(self):
         self.check_edit('BracketedPaste')
 
-    def check_edit(self, action):
+    def check_edit(self: ClaudeInputFixture, action):
         manifest = json.loads((ROOT / 'windows/terminal.json').read_text())
         binding = (next(item for item in manifest['bindings'] if item['id'] == 'Bootstrap.' + action)
                    if action != 'BracketedPaste' else None)

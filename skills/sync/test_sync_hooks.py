@@ -7,11 +7,12 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from typing import Any
 from unittest import mock
 
 spec = importlib.util.spec_from_file_location("sync", Path(__file__).with_name("sync.py"))
 assert spec is not None and spec.loader is not None
-sync = importlib.util.module_from_spec(spec)
+sync: Any = importlib.util.module_from_spec(spec)  # tests reassign its module globals
 spec.loader.exec_module(sync)
 
 STUB = b'#!/bin/sh\nexec "$HOME/.config/git/warn-leave-main" "$@"\n'

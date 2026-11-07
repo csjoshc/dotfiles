@@ -12,6 +12,9 @@ import test_shell as support
 
 
 class FanoutTests(unittest.TestCase):
+    root: Path
+    pane: str
+    env: dict[str, str]
     setUp = support.TmuxTests.setUp
     tmux = support.TmuxTests.tmux
     helper = support.TmuxTests.helper

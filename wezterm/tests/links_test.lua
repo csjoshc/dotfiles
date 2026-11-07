@@ -92,7 +92,7 @@ local function click(mods, uri)
 	function win:keyboard_modifiers() return mods end
 	function win:copy_to_clipboard(text) self.copied = text end
 	function win:toast_notification() self.toasts = self.toasts + 1 end
-	function win:perform_action(_, p) self.result = handler(self, p, uri) end
+	function win:perform_action(_, target) self.result = handler(self, target, uri) end
 	click_cb(win, pane)
 	return win
 end

@@ -8,6 +8,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from typing import IO, cast
 
 from mcp_support import scoped_command, write_server
 
@@ -35,7 +36,7 @@ class CodexMcp(unittest.TestCase):
                        XDG_STATE_HOME=str(home/'.local/state'),XDG_CACHE_HOME=str(home/'.cache'),
                        BOOTSTRAP_UNRELATED_TOKEN='inherited')
             with (root/'stderr.log').open('w+') as log:
-                process = subprocess.Popen([binary,'app-server','--listen','stdio://'],cwd=root,env=env,
+                process = subprocess.Popen([cast(str, binary),'app-server','--listen','stdio://'],cwd=root,env=env,
                     stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=log)
                 pending = b''
                 counter = 0
@@ -43,13 +44,14 @@ class CodexMcp(unittest.TestCase):
                     def rpc(method,params):
                         nonlocal pending,counter
                         counter += 1
-                        process.stdin.write(json.dumps({'id':counter,'method':method,'params':params}).encode()+b'\n')
-                        process.stdin.flush()
+                        cast(IO[bytes], process.stdin).write(
+                            json.dumps({'id':counter,'method':method,'params':params}).encode()+b'\n')
+                        cast(IO[bytes], process.stdin).flush()
                         deadline = time.monotonic()+20
                         while time.monotonic()<deadline:
                             self.assertIsNone(process.poll(),'private Codex app-server exited')
                             if not select.select([process.stdout],[],[],.1)[0]: continue
-                            pending += os.read(process.stdout.fileno(),65536)
+                            pending += os.read(cast(IO[bytes], process.stdout).fileno(),65536)
                             while b'\n' in pending:
                                 line,pending = pending.split(b'\n',1)
                                 response = json.loads(line)
@@ -60,8 +62,8 @@ class CodexMcp(unittest.TestCase):
                         self.fail('Codex RPC timeout: '+log.read()[-2000:])
                     rpc('initialize',{'clientInfo':{'name':'bootstrap_mcp_acceptance','version':'1.0.0'},
                                       'capabilities':{'experimentalApi':True}})
-                    process.stdin.write(b'{"method":"initialized","params":{}}\n')
-                    process.stdin.flush()
+                    cast(IO[bytes], process.stdin).write(b'{"method":"initialized","params":{}}\n')
+                    cast(IO[bytes], process.stdin).flush()
                     thread = rpc('thread/start',{'cwd':str(root),'model':'gpt-5.2','ephemeral':True,
                                                 'approvalPolicy':'never','sandbox':'read-only'})['thread']['id']
                     catalog = rpc('mcpServerStatus/list',{'threadId':thread,'serverName':'bootstrap-probe'})

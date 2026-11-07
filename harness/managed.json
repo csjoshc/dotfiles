@@ -49,6 +49,11 @@
       "flag": "--coding-cli",
       "timeout": 30
     },
+    "lint": {
+      "_why": "edit_check.py reports lint and type findings on the lines a file-edit tool just changed. It caps each tool at 5 s; this timeout covers several.",
+      "matcher": "^(Edit|Write|MultiEdit)$",
+      "timeout": 15
+    },
     "deny": [
       "Read(~/.config/secrets/**)"
     ]
@@ -114,6 +119,11 @@
     "safety": {
       "flag": "--devin",
       "timeout": 30
+    },
+    "lint": {
+      "_why": "Devin's own lowercase tool names; it does not fire the Claude-format lint group for them, so neither double-fires.",
+      "matcher": "^(edit|write|apply_patch)$",
+      "timeout": 15
     }
   }
 }
