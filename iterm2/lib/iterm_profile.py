@@ -52,6 +52,9 @@ PREFERENCES = (
     ("TabStyleWithAutomaticOption", 1),
     ("AppleWindowTabbingMode", "manual"),
     ("NSScrollAnimationEnabled", False),
+    # Stock default, managed so a toggled-off install converges. iTerm2 skips it while the app
+    # reports mouse clicks (Herdr, mouse-mode tmux); WezTerm has no equivalent (PARITY.md).
+    ("OptionClickMovesCursor", True),
 )
 
 # Catppuccin Mocha, matching wezterm/lib/look.lua.

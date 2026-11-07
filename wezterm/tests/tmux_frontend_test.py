@@ -784,6 +784,35 @@ class SessionTests(unittest.TestCase):
         writes = re.findall(rb"\x1b\]52;[^;]*;([^\x07\x1b]*)", bytes(proc.output))
         self.assertEqual(writes, [b"aGVsbG8="], "a click wrote the clipboard")
 
+    def test_option_click_on_the_cursor_row_sends_arrows_to_the_clicked_cell(self):
+        # The program never echoes, so its cursor stays on "l" (x=11) and every click measures from it.
+        # It runs in the inactive right pane, so the click must use pane-relative cells and focus it.
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp) / "keys"
+            program = f"printf 'prompt> hello world\\033[8D'; stty raw -echo; exec cat > {shlex.quote(str(log))}"
+            self.tmux("-f", str(TMUX_DIR / "tmux.conf"), "new-session", "-d", "-s", "o", "-c", "/tmp", "sleep 300")
+            pane = self.tmux("split-window", "-h", "-d", "-P", "-F", "#{pane_id}", "-t", "o:", program).strip()
+            proc = self.window(30)
+            self.wait(lambda: any(s[1] == "1" for s in self.sessions()), "no attach")
+            self.wait(lambda: self.tmux("display-message", "-p", "-t", pane, "#{cursor_x}").strip() == "11"
+                      and log.exists(), "the program did not start")
+            left, top = map(int, self.tmux("display-message", "-p", "-t", pane, "#{pane_left} #{pane_top}").split())
+            row = top + 2
+
+            def alt_click(x, y):
+                # SGR button 8 is Meta: the left button with Option (Alt off the Mac) held.
+                for end in "Mm":
+                    proc.stdin.write(f"\x1b[<8;{left + x + 1};{row + y}{end}".encode())
+                    proc.stdin.flush()
+                    time.sleep(0.15)
+
+            alt_click(14, 1)  # another row: refused, so nothing may arrive
+            alt_click(14, 0)
+            alt_click(8, 0)
+            expected = b"\x1b[C" * 3 + b"\x1b[D" * 3
+            self.wait(lambda: len(log.read_bytes()) >= len(expected), "the clicks sent too few arrows")
+            self.assertEqual(log.read_bytes(), expected)
+
     def test_close_pane_closes_a_plain_program_at_once(self):
         self.tmux("-f", str(TMUX_DIR / "tmux.conf"), "new-session", "-d", "-s", "c")
         pane = self.tmux("split-window", "-P", "-F", "#{pane_id}", "-t", "c:", "sleep 300").strip()
