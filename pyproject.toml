@@ -54,6 +54,14 @@ select = ["E4", "E9", "F", "I", "B"]
 # Stress harness: env-driven default and a repeat-count loop are intended.
 "wezterm/tests/lifecycle/stress.py" = ["B007", "B008", "B905"]
 
+[tool.edit_check]
+# Ratchet: stricter rules only changed lines must pass (skills/hooks/edit_check.py, per edit and at commit).
+# Annotations on new function signatures, modern syntax for target-version, and no stale noqa comments.
+ruff-select = ["ANN001", "ANN201", "ANN202", "UP", "RUF100"]
+# Tests take fixtures and parametrized args whose annotations add noise, not safety; vendored code is upstream's.
+# *_live.py are the installed-agent tests run by tests/live.sh.
+exclude = ["**/test_*.py", "**/*_test.py", "**/*_live.py", "**/conftest.py", "skills/.vendor/**"]
+
 [tool.mypy]
 # iterm2/agent.py and iterm2/lib/agent.py share a basename; package bases keep them apart.
 explicit_package_bases = true

@@ -389,6 +389,98 @@ def test_missing_tools_are_silent(tmp_path: Path, git_only_path: Path, missing: 
         code for tool, code in TOOL_CODES.items() if tool != missing}
 
 
+RATCHET_CONFIG = """[tool.ruff.lint]
+select = ["F"]
+
+[tool.edit_check]
+ruff-select = ["ANN201"]
+exclude = ["**/test_*.py"]
+"""
+NEW_FUNCTION = "x = 1\n\n\ndef public():\n    return 1\n"
+ANN201 = "ANN201 Missing return type annotation for public function `public`"
+
+
+@pytest.fixture
+def ratcheted(tmp_path: Path) -> Path:
+    """A repo whose [tool.edit_check] adds ANN201 on changed lines; its own repo, as CLI tests stage files."""
+    root = new_repo(tmp_path / "ratcheted")
+    (root / "pyproject.toml").write_text(RATCHET_CONFIG)
+    git(root, "add", "-A")
+    git(root, "commit", "-q", "-m", "base")
+    return root
+
+
+def test_ratchet_rule_on_changed_line_is_reported_by_hook(ratcheted: Path) -> None:
+    path = committed(ratcheted, "api.py", "x = 1\n")
+    path.write_text(NEW_FUNCTION)
+    assert context(edit(path)).splitlines()[1:] == [f"api.py:4: {ANN201}"]
+
+
+def test_ratchet_ignores_untouched_code(ratcheted: Path) -> None:
+    """The committed function is only counted; the new one proves the ratchet ran on this edit."""
+    path = committed(ratcheted, "old_api.py", "def old():\n    return 1\n")
+    path.write_text("def old():\n    return 1\n\n\ndef public():\n    return 1\n")
+    assert context(edit(path)).splitlines()[1:] == [
+        f"old_api.py:5: {ANN201}", "old_api.py: 1 other finding on lines you did not change"]
+
+
+def test_ratchet_skips_excluded_files(ratcheted: Path) -> None:
+    """One patch over three files: `**/test_*.py` excludes a nested and a root-level test file."""
+    paths = [committed(ratcheted, rel, "x = 1\n") for rel in ("api.py", "pkg/test_api.py", "test_api.py")]
+    for path in paths:
+        path.write_text(NEW_FUNCTION)
+    patch = "".join(f"*** Update File: {path}\n" for path in paths)
+    text = context(hook(json.dumps({"tool_name": "apply_patch", "cwd": "/", "tool_input": {"patch": patch}})))
+    assert text.splitlines()[1:] == [f"api.py:4: {ANN201}"]
+
+
+def test_no_ratchet_without_config(repo: Path) -> None:
+    # red-first: exempt the hook already runs no ratchet; this pins that an absent table keeps it so
+    path = committed(repo, "cfg/no_ratchet.py", "x = 1\n")
+    path.write_text(NEW_FUNCTION)
+    assert edit(path) == ""
+
+
+def cli(*args: str | Path) -> tuple[int, str]:
+    """main(args) in this process: the exit code and stdout."""
+    out = io.StringIO()
+    with pytest.MonkeyPatch.context() as patch, contextlib.redirect_stdout(out):
+        patch.setattr(edit_check, "PROBE_TIMEOUT", 60.0)
+        code = edit_check.main([str(arg) for arg in args])
+    return code, out.getvalue()
+
+
+def test_staged_mode_fails_on_staged_ratchet_finding(ratcheted: Path) -> None:
+    path = committed(ratcheted, "staged.py", "x = 1\n")
+    path.write_text(NEW_FUNCTION)
+    git(ratcheted, "add", "staged.py")
+    assert cli("--staged", path) == (1, f"staged.py:4: {ANN201}\n")
+
+
+def test_staged_mode_reads_the_index_diff(ratcheted: Path) -> None:
+    """Line 2 is staged clean; the working tree puts the function on line 2, so linting the file would fail."""
+    path = committed(ratcheted, "index.py", "x = 1\n")
+    path.write_text("x = 1\ny = 2\n")
+    git(ratcheted, "add", "index.py")
+    path.write_text("x = 1\ndef public():\n    return 1\ny = 2\n")
+    assert cli("--staged", path) == (0, "")
+
+
+def test_staged_mode_runs_only_ratchet_rules(ratcheted: Path) -> None:
+    path = committed(ratcheted, "base_rule.py", "x = 1\n")
+    path.write_text("x = 1\nprint(missing_name)\n")
+    git(ratcheted, "add", "base_rule.py")
+    assert "F821" in context(edit(path))  # the repo's base rules flag it; --staged leaves it to the ruff hook
+    assert cli("--staged", path) == (0, "")
+
+
+def test_base_mode_diffs_the_working_tree_against_the_ref(ratcheted: Path) -> None:
+    committed(ratcheted, "branch.py", "x = 1\n")
+    path = committed(ratcheted, "branch.py", NEW_FUNCTION)
+    assert cli(path) == (0, "")  # nothing changed against HEAD
+    assert cli("--base", "HEAD~1", path) == (1, f"branch.py:4: {ANN201}\n")
+
+
 def test_unexpected_error_still_exits_zero(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     def broken(root: Path, rel: Path) -> list:
         raise RuntimeError("bug in a checker\nsecond line")

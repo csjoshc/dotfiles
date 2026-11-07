@@ -13,9 +13,15 @@ Shell (.sh, .bash, or an sh/bash/dash/ksh shebang; never zsh): shellcheck at war
 Lua: luac -p, and selene when selene.toml is at the repo root.
 Findings are kept for lines changed against HEAD (every line of an untracked file or an unborn repo);
 the file's other findings are counted on one line, only when something is listed.
+Ratchet: a root pyproject [tool.edit_check] adds a second ruff run with its stricter `ruff-select`
+rules, skipping files that match its `exclude` globs.
+CLI mode (any argument): only the ratchet, on the changed lines of the given files, as plain
+`path:line: code message` lines, exit 1 on any. `--staged` lints the index against HEAD (pre-commit);
+otherwise the working tree is diffed against `--base` (default HEAD).
 """
 from __future__ import annotations
 
+import argparse
 import configparser
 import json
 import os
@@ -26,6 +32,7 @@ import tomllib
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
+from fnmatch import fnmatchcase
 from pathlib import Path
 
 TOOL_TIMEOUT = 5.0  # seconds per linter run; the harness kills the whole hook at 15 s
@@ -96,21 +103,36 @@ def locate(path: Path) -> tuple[Path, Path] | None:
     return root, path.relative_to(root)
 
 
-def lines_changed(root: Path, rel: Path) -> set[int] | None:
-    """Lines changed against HEAD; None means every line (untracked file or no HEAD yet)."""
+def lines_changed(root: Path, rel: Path, base: str = "HEAD") -> set[int] | None:
+    """Lines changed against base; None means every line (untracked file or no HEAD yet)."""
     tracked = _git(root, "ls-files", "--error-unmatch", "--", rel.as_posix())
     if not tracked or tracked.returncode != 0:
         return None
     # Without a HEAD this exits 128, so a staged file in an unborn repo counts every line.
-    diff = _git(root, "diff", "-U0", "--no-color", "--no-ext-diff", "HEAD", "--", rel.as_posix())
+    diff = _git(root, "diff", "-U0", "--no-color", "--no-ext-diff", base, "--", rel.as_posix())
     return changed_lines(diff.stdout) if diff and diff.returncode == 0 else None
 
 
-def run_tool(cmd: list[str], root: Path, ok: tuple[int, ...]) -> subprocess.CompletedProcess[str] | None:
+def staged_source(root: Path, rel: Path) -> tuple[str, set[int]] | None:
+    """The staged text of rel and its lines changed against HEAD; None when rel has no staged change."""
+    path = rel.as_posix()
+    diff = _git(root, "diff", "--cached", "-U0", "--no-color", "--no-ext-diff", "--", path)
+    changed = changed_lines(diff.stdout) if diff and diff.returncode == 0 else None
+    if changed == set():
+        return None
+    show = _git(root, "show", f":{path}")
+    if changed is None or show is None or show.returncode != 0:
+        raise ToolFailed(f"edit-check: git could not read the staged {path}")
+    return show.stdout, changed
+
+
+def run_tool(cmd: list[str], root: Path, ok: tuple[int, ...],
+             stdin: str | None = None) -> subprocess.CompletedProcess[str] | None:
     """The tool's result, None when it is not installed, ToolFailed on a crash or timeout."""
     name = cmd[0]
     try:
-        proc = subprocess.run(cmd, cwd=root, capture_output=True, text=True, timeout=TOOL_TIMEOUT, check=False)
+        proc = subprocess.run(cmd, cwd=root, input=stdin, capture_output=True, text=True, timeout=TOOL_TIMEOUT,
+                              check=False)
     except FileNotFoundError:
         return None
     except subprocess.TimeoutExpired:
@@ -148,12 +170,11 @@ def has_config(root: Path, rel: Path, tool: str, files: tuple[str, ...], setup_c
     return False
 
 
-def ruff_findings(root: Path, rel: Path) -> list[Finding]:
-    # --ignore adds to the config's ignores; --extend-ignore is hidden in ruff 0.17 and may go away.
-    cmd = ["ruff", "check", "--output-format", "json", "--no-fix", "--force-exclude", "--ignore", "F401"]
-    if not has_config(root, rel, "ruff", ("ruff.toml", ".ruff.toml")):
-        cmd += ["--isolated", "--select", BUG_CLASS]
-    proc = run_tool([*cmd, rel.as_posix()], root, ok=(0, 1))
+def _ruff(args: list[str], root: Path, rel: Path, source: str | None = None) -> list[Finding]:
+    """ruff check's findings for rel; source, when given, is linted in place of the file on disk."""
+    cmd = ["ruff", "check", "--output-format", "json", "--no-fix", "--force-exclude", *args]
+    cmd += [rel.as_posix()] if source is None else ["--stdin-filename", rel.as_posix(), "-"]
+    proc = run_tool(cmd, root, ok=(0, 1), stdin=source)
     if proc is None:
         return []
     try:
@@ -161,6 +182,45 @@ def ruff_findings(root: Path, rel: Path) -> list[Finding]:
                         str(item["message"])) for item in json.loads(proc.stdout)]
     except (ValueError, KeyError, TypeError):
         raise _failed("ruff", proc) from None
+
+
+def ruff_findings(root: Path, rel: Path) -> list[Finding]:
+    # --ignore adds to the config's ignores; --extend-ignore is hidden in ruff 0.17 and may go away.
+    args = ["--ignore", "F401"]
+    if not has_config(root, rel, "ruff", ("ruff.toml", ".ruff.toml")):
+        args += ["--isolated", "--select", BUG_CLASS]
+    return _ruff(args, root, rel)
+
+
+def ratchet_rules(root: Path, rel: Path) -> list[str]:
+    """[tool.edit_check] ruff-select from the root pyproject; [] without the table or when exclude matches rel."""
+    try:
+        table = tomllib.loads((root / "pyproject.toml").read_text()).get("tool", {}).get("edit_check")
+    except (OSError, ValueError):
+        return []
+    if table is None:
+        return []
+    if not isinstance(table, dict):
+        raise ToolFailed("edit-check: [tool.edit_check] must be a table")
+    select, exclude = table.get("ruff-select", []), table.get("exclude", [])
+    if not all(isinstance(v, list) and all(isinstance(s, str) for s in v) for v in (select, exclude)):
+        raise ToolFailed("edit-check: [tool.edit_check] ruff-select and exclude must be lists of strings")
+    path = rel.as_posix()
+    # fnmatch has no `**`; letting `**/` match zero folders keeps a root conftest.py under `**/conftest.py`.
+    if any(fnmatchcase(path, glob) or (glob.startswith("**/") and fnmatchcase(path, glob[3:]))
+           for glob in exclude):
+        return []
+    return select
+
+
+def ratchet_findings(root: Path, rel: Path, source: str | None = None) -> list[Finding]:
+    """Findings for the repo's ratchet rules only; source as in _ruff."""
+    rules = ratchet_rules(root, rel)
+    if not rules:
+        return []
+    # --extend-select, not --select: under --select, RUF100 flags every noqa for a base rule as non-enabled.
+    found = _ruff(["--extend-select", ",".join(rules)], root, rel, source)
+    return [f for f in found if f.code.startswith(tuple(rules))]
 
 
 def mypy_findings(root: Path, rel: Path) -> list[Finding]:
@@ -222,7 +282,7 @@ def selene_findings(root: Path, rel: Path) -> list[Finding]:
 Checker = Callable[[Path, Path], list[Finding]]
 # One function per tool, keyed by extension, so a new language adds an entry, not a branch.
 CHECKERS: dict[str, tuple[Checker, ...]] = {
-    ".py": (ruff_findings, mypy_findings),
+    ".py": (ruff_findings, ratchet_findings, mypy_findings),
     ".sh": (shellcheck_findings,),
     ".bash": (shellcheck_findings,),
     ".lua": (luac_findings, selene_findings),
@@ -282,7 +342,58 @@ def report(paths: list[Path]) -> str:
     return "\n".join(lines + counts + failures)
 
 
-def main() -> int:
+def ratchet_changes(path: Path, staged: bool, base: str) -> list[Finding]:
+    """Ratchet findings on the changed lines of one file: the index against HEAD, or the file against base."""
+    located = locate(path) if path.suffix == ".py" else None
+    if located is None:
+        return []
+    root, rel = located
+    changed: set[int] | None
+    if staged:
+        staged_file = staged_source(root, rel)
+        if staged_file is None:
+            return []
+        source, changed = staged_file
+        found = ratchet_findings(root, rel, source)
+    else:
+        found = ratchet_findings(root, rel) if path.is_file() else []
+        if not found:
+            return []
+        # lines_changed reads a failed diff as "every line", so a mistyped ref would flag the whole file.
+        known = _git(root, "rev-parse", "--verify", "--quiet", f"{base}^{{commit}}")
+        if known is None or known.returncode != 0:
+            raise ToolFailed(f"edit-check: {base} is not a commit in {root}")
+        changed = lines_changed(root, rel, base)
+    return sorted((f for f in found if changed is None or f.line in changed), key=lambda f: f.line)
+
+
+def cli(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(
+        prog="edit_check.py", description="Ratchet: [tool.edit_check] ruff rules on the changed lines of PATHS.")
+    parser.add_argument("paths", nargs="*", type=Path, metavar="PATHS")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--staged", action="store_true", help="lint the index, diffed against HEAD (pre-commit)")
+    mode.add_argument("--base", default="HEAD", help="ref the working tree is diffed against (default HEAD)")
+    args = parser.parse_args(argv)
+    found: list[Finding] = []
+    failures: list[str] = []
+    for path in args.paths:
+        try:
+            found += ratchet_changes(path.absolute(), args.staged, args.base)
+        except ToolFailed as exc:
+            if str(exc) not in failures:
+                failures.append(str(exc))
+    for finding in found:
+        print(finding.render())
+    for failure in failures:
+        print(failure, file=sys.stderr)
+    return 1 if found or failures else 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Hook mode with no arguments (the harness passes none), else the ratchet CLI."""
+    if argv:
+        return cli(argv)
     try:
         payload = json.load(sys.stdin)
     except ValueError:
@@ -297,4 +408,4 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(main(sys.argv[1:]))
