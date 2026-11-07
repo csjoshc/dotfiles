@@ -560,7 +560,6 @@ class TmuxShortcutTests(unittest.TestCase):
         self.assertEqual(self.tmux('show-buffer').stdout.strip(), 'clipboard stays')
 
     @unittest.skipUnless(shutil.which('fzf') and shutil.which('zoxide'), 'requires Linux fzf and zoxide')
-    @unittest.skipUnless(shutil.which('fzf') and shutil.which('zoxide'), 'requires Linux fzf and zoxide')
     def test_workspace_picker_rejects_foreign_project_session_name(self):
         client = self.tmux('list-clients', '-F', '#{client_name}').stdout.strip()
         project = self.root / 'collision project'
