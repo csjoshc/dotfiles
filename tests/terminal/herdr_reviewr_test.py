@@ -1,6 +1,5 @@
 """The reviewr pin, the config link attach.py makes and the drift lines dt prints, without Herdr."""
 import json
-import subprocess
 import sys
 from pathlib import Path
 
@@ -29,8 +28,8 @@ def install(env, source=GITHUB):
     registry.write_text(json.dumps([{"plugin_id": pin.PLUGIN, "source": source}]))
 
 
-def listed(*plugins):
-    return json.dumps({"id": "cli:plugin", "result": {"plugins": list(plugins), "type": "plugin_list"}})
+def listed(source=GITHUB):
+    return {"plugin_id": pin.PLUGIN, "source": source}
 
 
 def test_config_dir_follows_xdg_config_home_like_herdr(home, tmp_path):
@@ -47,7 +46,7 @@ def test_links_an_absent_config_once_the_plugin_is_installed(home):
     pin.link_config(env, target)
     assert link.is_symlink() and link.resolve() == target.resolve()
     pin.link_config(env, target)
-    assert pin.problems(env, target, listed({"plugin_id": pin.PLUGIN, "source": GITHUB})) == []
+    assert pin.problems(env, target, listed()) == []
 
 
 @pytest.mark.parametrize("existing", ["file", "dangling", "elsewhere"])
@@ -65,7 +64,7 @@ def test_never_replaces_what_is_there_and_dt_reports_it(home, tmp_path, existing
     before = link.read_text() if existing == "file" else str(link.readlink())
     pin.link_config(env, target)
     assert (link.read_text() if existing == "file" else str(link.readlink())) == before
-    [line] = pin.problems(env, target, listed({"plugin_id": pin.PLUGIN, "source": GITHUB}))
+    [line] = pin.problems(env, target, listed())
     assert line.startswith(f"WRONG {link} ")
 
 
@@ -74,12 +73,12 @@ def test_a_dangling_link_to_the_target_is_correct(home):
     target.unlink()
     install(env)
     pin.link_config(env, target)
-    assert pin.problems(env, target, listed({"plugin_id": pin.PLUGIN, "source": GITHUB})) == []
+    assert pin.problems(env, target, listed()) == []
 
 
 def test_missing_plugin_prints_the_pinned_install_command_and_no_link_line(home):
     env, target, _link = home
-    assert pin.problems(env, target, listed()) == [
+    assert pin.problems(env, target, None) == [
         "MISSING reviewr plugin; install it yourself, it runs a networked third-party build: "
         f"herdr plugin install persiyanov/herdr-reviewr --ref {pin.COMMIT}"]
 
@@ -92,32 +91,35 @@ def test_another_commit_is_drift_with_the_reinstall_command(home, source, said):
     env, target, _link = home
     install(env, source)
     pin.link_config(env, target)
-    assert pin.problems(env, target, listed({"plugin_id": pin.PLUGIN, "source": source})) == [
+    assert pin.problems(env, target, listed(source)) == [
         f"DRIFT reviewr plugin is {said}, pinned {pin.COMMIT}; reinstall: {pin.INSTALL}"]
 
 
 def test_installed_without_a_link_says_to_reload(home):
     env, target, link = home
-    [line] = pin.problems(env, target, listed({"plugin_id": pin.PLUGIN, "source": GITHUB}))
+    [line] = pin.problems(env, target, listed())
     assert line == f"MISSING {link}; reload WezTerm and attach.py links it to {target}"
 
 
-@pytest.mark.parametrize(("stdout", "code", "first"), [
-    (listed(), 1, "MISSING reviewr plugin"),
-    ("Error: boom", 1, "ERROR herdr plugin list --json gave no plugin list: Error: boom"),
-])
-def test_check_entry_point_reads_herdr_plugin_list(home, monkeypatch, capsys, stdout, code, first):
+def test_installed_reads_herdrs_registry_without_a_server(home, tmp_path):
+    env, _target, _link = home
+    assert pin.installed(env) is None
+    install(env)
+    assert pin.installed(env) == listed()
+    (Path(env["XDG_CONFIG_HOME"]) / "herdr/plugins.json").write_text("not json")
+    assert pin.installed(env) is None
+
+
+@pytest.mark.parametrize("present", [False, True])
+def test_dt_skips_a_machine_without_the_plugin_and_checks_one_with_it(home, monkeypatch, capsys, present):
     env, _target, _link = home
     for key, value in env.items():
         monkeypatch.setenv(key, value)
     monkeypatch.setenv("XDG_STATE_HOME", env["HOME"] + "/state-home")
-    calls = []
-
-    def run(argv, **kwargs):
-        calls.append(argv)
-        return subprocess.CompletedProcess(argv, 0, stdout, "")
-
-    monkeypatch.setattr(pin.subprocess, "run", run)
-    assert pin.main() == code
-    assert calls == [["herdr", "plugin", "list", "--json"]]
-    assert capsys.readouterr().out.startswith(first)
+    if present:
+        install(env)
+    monkeypatch.setattr(pin.sys, "argv", ["reviewr_plugin.py", "--installed"])
+    assert pin.main() == (0 if present else 1)
+    monkeypatch.setattr(pin.sys, "argv", ["reviewr_plugin.py"])
+    assert pin.main() == 1
+    assert capsys.readouterr().out.startswith("MISSING " + ("" if present else "reviewr plugin"))

@@ -67,7 +67,7 @@
       "id": "herdr-reviewr",
       "title": "Herdr reviewr plugin (manual install)",
       "platforms": ["mac"],
-      "installed": ["herdr", "--version"],
+      "installed": ["python3", "-B", "wezterm/herdr/reviewr_plugin.py", "--installed"],
       "owns": [],
       "check": ["python3", "-B", "wezterm/herdr/reviewr_plugin.py"],
       "apply": null,

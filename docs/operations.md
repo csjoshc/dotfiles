@@ -47,7 +47,7 @@ Use WSL `dt` for Linux runtime and agent configuration.
 The `harness` (Mac) and `wsl-harness` components check managed registrations and defaults through `harness/apply.py --check`.
 These checks do not launch agents or verify effective execution.
 On drift, use `dt up harness` or `dt up wsl-harness`; `harness/apply.py` remains the only writer of managed registrations.
-The `herdr-reviewr` component (Mac) is report only: it prints the pinned install command for a missing or off-pin reviewr plugin, which `dt up` never runs because it is a networked third-party build.
+The `herdr-reviewr` component (Mac) is report only: it skips a machine without the reviewr plugin and prints the pinned reinstall command for an off-pin one, which `dt up` never runs because it is a networked third-party build.
 Claude and OMP include pack-declared profiles; select an OMP profile with `OMP_PROFILE` or `omp --profile <name>`.
 See [OMP profiles](#omp-profiles) for supported directories and profile selection.
 Run `python3 -B ~/dotfiles/harness/<harness>_probe.py` separately for isolated CLI runtime evidence, where `<harness>` is `codex`, `claude`, `omp` or `opencode`.

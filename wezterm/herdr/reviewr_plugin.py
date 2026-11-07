@@ -2,7 +2,6 @@
 import json
 import os
 import shlex
-import subprocess
 import sys
 from pathlib import Path
 
@@ -22,23 +21,31 @@ def config_link(env):
     return herdr_home(env) / "plugins/config" / PLUGIN / "config.toml"
 
 
+def installed(env):
+    """reviewr's entry in Herdr's plugins.json, read without a server; None when absent or unreadable."""
+    try:
+        registry = json.loads((herdr_home(env) / "plugins.json").read_text())
+    except (OSError, ValueError):
+        return None
+    if not isinstance(registry, list):
+        return None
+    return next((item for item in registry if isinstance(item, dict) and item.get("plugin_id") == PLUGIN), None)
+
+
 def link_config(env, target):
     """Link reviewr's config to target once the plugin is installed; whatever is already there stays."""
     link = config_link(env)
-    if os.path.lexists(link):
+    if os.path.lexists(link) or not installed(env):
         return
     try:
-        registry = json.loads((herdr_home(env) / "plugins.json").read_text())
-        if any(isinstance(item, dict) and item.get("plugin_id") == PLUGIN for item in registry):
-            link.parent.mkdir(parents=True, exist_ok=True)
-            link.symlink_to(target)
-    except (OSError, ValueError, TypeError):
+        link.parent.mkdir(parents=True, exist_ok=True)
+        link.symlink_to(target)
+    except OSError:
         pass  # never fails a WezTerm refresh; dt reports a link this could not make
 
 
-def problems(env, target, listed):
-    """dt drift lines from the output of `herdr plugin list --json`."""
-    plugin = next((item for item in json.loads(listed)["result"]["plugins"] if item.get("plugin_id") == PLUGIN), None)
+def problems(env, target, plugin):
+    """dt drift lines for reviewr's registry entry (None when not installed) and its config link."""
     found = []
     if plugin is None:
         found.append(f"MISSING reviewr plugin; install it yourself, it runs a networked third-party build: {INSTALL}")
@@ -59,12 +66,11 @@ def main():
     from herdr_backend import runtime_directory
 
     env = dict(os.environ)
-    target = runtime_directory(env) / "reviewr.toml"
-    listed = subprocess.run(["herdr", "plugin", "list", "--json"], env=env, capture_output=True, text=True, timeout=10)
-    try:
-        found = problems(env, target, listed.stdout)
-    except (ValueError, KeyError, TypeError, AttributeError):
-        found = [f"ERROR herdr plugin list --json gave no plugin list: {(listed.stdout + listed.stderr).strip()}"]
+    plugin = installed(env)
+    # dt's `installed` probe: the plugin is an opt-in manual install, so a machine without it skips.
+    if sys.argv[1:] == ["--installed"]:
+        return 0 if plugin else 1
+    found = problems(env, runtime_directory(env) / "reviewr.toml", plugin)
     for line in found:
         print(line)
     return 1 if found else 0
