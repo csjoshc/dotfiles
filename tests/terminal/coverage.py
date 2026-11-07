@@ -24,6 +24,8 @@ def catalog_errors():
 
 
 def provenance_errors(report, root=ROOT):
+    if report.get('frontend') != 'WezTerm':
+        return ['Only WezTerm desktop evidence is supported']
     errors = []
     if report.get('schema') != 3:
         return ['Current acceptance requires schema 3 source/settings provenance']
@@ -45,15 +47,13 @@ def provenance_errors(report, root=ROOT):
     before, after = report.get('settings_hashes'), report.get('settings_hashes_end')
     if not isinstance(before, dict) or not before or before != after:
         errors.append('Settings start/end hashes missing or changed')
-    elif any(not isinstance(name, str) or name not in {'terminal-stable', 'terminal-unpackaged', 'wezterm-config', 'wezterm-local'}
+    elif any(not isinstance(name, str) or name not in {'wezterm-config', 'wezterm-local'}
              or not isinstance(value, str) or (re.fullmatch(r'[a-fA-F0-9]{64}', value) is None
                                                and not (name == 'wezterm-local' and value == 'absent'))
              for name, value in before.items()):
         errors.append('Settings provenance must contain logical names and SHA-256 hashes')
-    elif report.get('frontend') == 'WezTerm' and set(before) != {'wezterm-config', 'wezterm-local'}:
+    elif set(before) != {'wezterm-config', 'wezterm-local'}:
         errors.append('Missing WezTerm configuration provenance')
-    elif report.get('frontend') == 'Terminal' and not set(before) <= {'terminal-stable', 'terminal-unpackaged'}:
-        errors.append('Missing Terminal settings provenance')
     if report.get('frontend') == 'WezTerm':
         overlay = root / 'wezterm/local.lua'
         resolved = overlay.resolve()
