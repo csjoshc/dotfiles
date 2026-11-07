@@ -50,6 +50,8 @@ M.ACTIONS = {
 	-- detached, where the next window's attach.sh prunes and adopts it.
 	["space.previous"] = false,
 	["space.next"] = false,
+	-- terminal-browser is wired Herdr-first; PARITY.md names this gap.
+	["browser.open"] = false,
 }
 
 -- WezTerm defaults that would act on WezTerm's own single pane; shortcuts.lua binds these keys

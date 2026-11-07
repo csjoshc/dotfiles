@@ -2,6 +2,7 @@ import fcntl
 import json
 import os
 import runpy
+import shutil
 import string
 import subprocess
 import sys
@@ -287,10 +288,24 @@ def toggle_appearance(client):
     print(mode)
 
 
+def browser(client):
+    binary = shutil.which("terminal-browser", path=client.env.get("PATH"))
+    if not binary:
+        # No fallback download: the Mac cask is the only declared source, and WSL has none yet.
+        raise ValueError('terminal-browser is not installed; on macOS install the Brewfile cask "terminal-browser"')
+    pane = client.current()
+    # terminal-browser's Herdr adapter splits beside HERDR_PANE_ID; a key command only has HERDR_ACTIVE_*.
+    env = dict(pane_environment(client.env, pane["pane_id"]), HERDR_TAB_ID=pane["tab_id"],
+               HERDR_WORKSPACE_ID=pane["workspace_id"])
+    cwd = pane.get("foreground_cwd") or pane.get("cwd")
+    subprocess.run([binary, "open", "--split", "right"], env=env, cwd=cwd if cwd and Path(cwd).is_dir() else None,
+                   stdin=subprocess.DEVNULL, check=True, timeout=60)
+
+
 COMMANDS = {
     ("to-tab",): to_tab, ("to-space",): to_space, ("scrollback",): scrollback, ("pick",): pick_pane,
     ("swap",): lambda client: pick_pane(client, swap=True), ("workspace",): workspace, ("close",): close,
-    ("menu",): menu, ("broadcast",): broadcast, ("appearance",): toggle_appearance,
+    ("menu",): menu, ("broadcast",): broadcast, ("appearance",): toggle_appearance, ("browser",): browser,
     ("scroll", "up"): lambda client: scroll(client, 1), ("scroll", "down"): lambda client: scroll(client, -1),
 }
 WITH_ARGUMENT = {"tab-select": tab_select, "quick-select": quick_select}

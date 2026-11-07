@@ -38,3 +38,5 @@ cask "visual-studio-code"
 cask "opencode-desktop"
 # Codex CLI; an npm global under mise is tied to one Node version and vanishes on upgrade.
 cask "codex"
+# Chromium in a terminal pane (Kitty graphics); Herdr's Cmd+Shift+O splits it beside the agent.
+cask "terminal-browser"

@@ -173,7 +173,7 @@ class ProfileTests(unittest.TestCase):
         rows = profile.binding_records()
         self.assertEqual(len(rows), len({r["id"] for r in rows}))
         self.assertEqual({r["id"] for r in rows if r["status"] == "unsupported"},
-                         {"pane.pick", "pane.swap", "space.previous", "space.next"})
+                         {"pane.pick", "pane.swap", "space.previous", "space.next", "browser.open"})
         # No spaces in iTerm2, so Cmd+Up/Down keep its stock scroll-one-line keys.
         self.assertFalse([b for b in profile.BINDINGS if b[1] in (profile.UP, profile.DOWN) and b[2] == profile.CMD | profile.FN])
         self.assertEqual(next(r["chord"] for r in rows if r["id"] == "tab.rename"), "⇧⌘L")

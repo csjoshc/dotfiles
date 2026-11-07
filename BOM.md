@@ -207,6 +207,10 @@ Apps read these at launch; press-and-hold needs a logout.
   No Herdr hook installer competes with `harness/managed.json`.
   Herdr identifies `omp` but ships no screen manifest for it and loads no local one, so `harness/apply.py omp.herdr` links `wezterm/omp/herdr-state.js`, which reports OMP's state to its Herdr pane; do not also run `herdr integration install omp`.
   Move-to-window (Cmd+Shift+N) moves the pane into a new Herdr space in the same window; every window attaches to the same server, so no GUI is launched.
+  Cmd+Shift+O runs `terminal-browser open --split right` beside the focused Herdr pane; the Mac cask is in the `Brewfile`.
+  Its upstream Herdr plugin installs through a download script, so it is not used.
+  WSL has no declared terminal-browser install, so the chord reports it missing there.
+  Its first run and each upgrade link its agent skill into `~/.agents/skills` and the skill directory of each installed Claude, Codex, Cursor or Gemini, and set `terminal.integrated.enableImages` in VS Code-family settings; `no` in `~/.local/state/terminal-browser/skills-choice` skips the skill links.
   Headless config inspection starts nothing.
   Accepted gaps and outstanding Windows/visual acceptance are recorded in `PARITY.md`.
 - The tab bar layout was checked on nightly `20261010-083911-e2a98e1b`; after an upgrade look at the tab bar once.
