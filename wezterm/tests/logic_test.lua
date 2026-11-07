@@ -471,16 +471,16 @@ if jump then
 	local P2 = mk_pane(2, { agent_status = "done:" .. (os.time() - 50) })
 	local P3 = mk_pane(3, { agent_status = "waiting:" .. (os.time() - 10) })
 	local P4 = mk_pane(4, { agent_status = "waiting:" .. (os.time() - 40) })
-	local tA, tB = mk_tab(10, 0, { A, P2 }), mk_tab(11, 0, { P3, P4 })
-	w = mk_window(0, true, { tA, tB })
+	local tab_a, tab_b = mk_tab(10, 0, { A, P2 }), mk_tab(11, 0, { P3, P4 })
+	w = mk_window(0, true, { tab_a, tab_b })
 	jump(w, A)
 	check("J1 goes to the oldest waiting pane, switching tabs first", activated[1] == "tab11" and activated[2] == "pane4", table.concat(activated, ","))
 
 	reset()
 	A = mk_pane(1, {})
 	P2 = mk_pane(2, { agent_status = "done:" .. (os.time() - 50) })
-	tA = mk_tab(10, 0, { A, P2 })
-	w = mk_window(0, true, { tA })
+	tab_a = mk_tab(10, 0, { A, P2 })
+	w = mk_window(0, true, { tab_a })
 	jump(w, A)
 	check("J2 falls back to a finished pane when nothing is waiting", activated[2] == "pane2", table.concat(activated, ","))
 
@@ -488,8 +488,8 @@ if jump then
 	A = mk_pane(1, {})
 	P2 = mk_pane(2, { agent_status = "done:" .. (os.time() - 50) })
 	P3 = mk_pane(3, { agent_status = "error:" .. (os.time() - 10) })
-	tA = mk_tab(10, 0, { A, P2, P3 })
-	w = mk_window(0, true, { tA })
+	tab_a = mk_tab(10, 0, { A, P2, P3 })
+	w = mk_window(0, true, { tab_a })
 	jump(w, A)
 	check("J2b a failed pane comes before a finished one", activated[2] == "pane3", table.concat(activated, ","))
 
@@ -497,31 +497,31 @@ if jump then
 	A = mk_pane(1, { agent_status = "waiting:" .. os.time() })
 	P2 = mk_pane(2, { agent_status = "waiting:" .. os.time() })
 	globals["seen_2"] = P2.vars.agent_status
-	tA = mk_tab(10, 0, { A, P2 })
-	w = mk_window(0, true, { tA })
+	tab_a = mk_tab(10, 0, { A, P2 })
+	w = mk_window(0, true, { tab_a })
 	jump(w, A)
 	check("J3 skips the focused pane and panes already seen", #activated == 0, table.concat(activated, ","))
 
 	reset()
 	A = mk_pane(1, {})
-	tA = mk_tab(10, 0, { A })
-	w = mk_window(0, true, { tA })
+	tab_a = mk_tab(10, 0, { A })
+	w = mk_window(0, true, { tab_a })
 	check("J4 nothing to jump to is a quiet no-op", pcall(jump, w, A) and #activated == 0, #activated)
 
 	reset()
 	A = mk_pane(1, {})
 	local DEADP = mk_pane(2, {}, { dead = true })
 	P3 = mk_pane(3, { agent_status = "waiting:" .. os.time() })
-	tA = mk_tab(10, 0, { A, DEADP, P3 })
-	w = mk_window(0, true, { tA })
+	tab_a = mk_tab(10, 0, { A, DEADP, P3 })
+	w = mk_window(0, true, { tab_a })
 	pcall(jump, w, A)
 	check("J5 a dead pane in the tab does not stop the jump", activated[2] == "pane3", table.concat(activated, ","))
 
 	reset()
 	A = mk_pane(1, {})
 	P2 = mk_pane(2, { agent_status = "waiting:" .. (os.time() - 5) })
-	tA = mk_tab(10, 0, { A, P2 })
-	w = mk_window(0, true, { tA })
+	tab_a = mk_tab(10, 0, { A, P2 })
+	w = mk_window(0, true, { tab_a })
 	jump(w, A)
 	activated = {}
 	jump(w, P2)
@@ -892,9 +892,9 @@ if clone_e then
 	local win, ran = run_clone("/tmp/notes", false, "", "not in a git or jj repository: git rev-parse --show-toplevel: fatal: not a git repository")
 	local msg = win.toasts[1] and win.toasts[1].message or ""
 	check("E1 outside a git repo it still splits", #win.performed == 1, #win.performed)
-	local plain = splits[win.performed[1][1]]
-	check("E1b and relaunches the program in the same directory", plain and plain.command
-		and plain.command.cwd == "/tmp/notes" and plain.command.args ~= nil and #win.toasts == 0)
+	local plain_split = splits[win.performed[1][1]]
+	check("E1b and relaunches the program in the same directory", plain_split and plain_split.command
+		and plain_split.command.cwd == "/tmp/notes" and plain_split.command.args ~= nil and #win.toasts == 0)
 	check("E1c without git's raw error text", msg:find("fatal", 1, true) == nil and msg:find("rev-parse", 1, true) == nil, msg)
 	check("E1d and does not ask treehouse for a lease", not ran)
 
@@ -1000,7 +1000,7 @@ if fan then
 			local child = mk_pane(next_id, {})
 			child.opts = opts
 			-- A new WSL pane has not published its working directory yet.
-			function child:get_current_working_dir() return nil end
+			child.get_current_working_dir = function() return nil end
 			attach_split(child)
 			self.splits[#self.splits + 1] = child
 			activated[#activated + 1] = "pane" .. child.id
@@ -1194,7 +1194,7 @@ reset()
 A = mk_pane(1, {})
 B = mk_pane(2, {})
 t1 = mk_tab(10, 0, { A, B })
-local txt = title_of(format_tab(tab_info(t1, A, false), {}, { {}, {}, {} }, {}, false, 60))
+txt = title_of(format_tab(tab_info(t1, A, false), {}, { {}, {}, {} }, {}, false, 60))
 check("U6 a background tab counts its own panes, not the active tab's", txt:find("\u{b7}2", 1, true) ~= nil
 	and txt:find("\u{b7}3", 1, true) == nil, txt)
 local solo_tab = mk_tab(11, 0, { A })
@@ -1339,24 +1339,24 @@ if require("platform").is_mac then
 	if click then
 		-- Drives the production open-uri handler the way WezTerm does when the click lands on a link.
 		local function click_link(mods)
-			local w = { toasts = 0 }
-			function w:keyboard_modifiers() return mods end
-			function w:perform_action() self.result = handlers["open-uri"](self, {}, "https://example.com/docs") end
-			function w:copy_to_clipboard(text) self.copied = text end
-			function w:toast_notification() self.toasts = self.toasts + 1 end
+			local link_win = { toasts = 0 }
+			function link_win:keyboard_modifiers() return mods end
+			function link_win:perform_action() self.result = handlers["open-uri"](self, {}, "https://example.com/docs") end
+			function link_win:copy_to_clipboard(text) self.copied = text end
+			function link_win:toast_notification() self.toasts = self.toasts + 1 end
 			selection_action, selection_action_mode = nil, nil
-			local ok, err = pcall(click, w, {})
+			local ok, err = pcall(click, link_win, {})
 			check("V14 plain click callback runs without error (" .. mods .. ")", ok, tostring(err))
-			return w
+			return link_win
 		end
-		local w = click_link("NONE")
+		local clicked = click_link("NONE")
 		check("V15 plain click completes the selection to clipboard and primary",
 			selection_action == "CompleteSelectionOrOpenLinkAtMouseCursor" and selection_action_mode == "ClipboardAndPrimarySelection",
 			tostring(selection_action) .. " " .. tostring(selection_action_mode))
-		check("V16 plain click on a link copies it and opens nothing", w.copied == "https://example.com/docs" and w.result == false and w.toasts == 1,
-			tostring(w.copied))
-		w = click_link("SUPER")
-		check("V17 Cmd+click on a link leaves it to WezTerm's opener", w.copied == nil and w.result == nil)
+		check("V16 plain click on a link copies it and opens nothing", clicked.copied == "https://example.com/docs" and clicked.result == false and clicked.toasts == 1,
+			tostring(clicked.copied))
+		clicked = click_link("SUPER")
+		check("V17 Cmd+click on a link leaves it to WezTerm's opener", clicked.copied == nil and clicked.result == nil)
 	end
 	for _, streak in ipairs({ 2, 3 }) do
 		local copy = multi[streak] and callback_of[multi[streak].action]
@@ -1477,15 +1477,15 @@ end
 
 -- ---- G1..G4: closing an agent pane asks the agent to exit first; other panes close at once
 do
-	local panes = require("panes")
+	local panes_mod = require("panes")
 	check("G1 claude, codex and npm codex are agents",
-		panes.agent_exit_command({ "claude", "--resume" }) == "/exit"
-		and panes.agent_exit_command({ "/opt/homebrew/bin/codex" }) == "/quit"
-		and panes.agent_exit_command({ "node", "/usr/lib/node_modules/@openai/codex/bin/codex.js" }) == "/quit"
-		and panes.agent_exit_command("claude --append-system-prompt be terse") == "/exit")
+		panes_mod.agent_exit_command({ "claude", "--resume" }) == "/exit"
+		and panes_mod.agent_exit_command({ "/opt/homebrew/bin/codex" }) == "/quit"
+		and panes_mod.agent_exit_command({ "node", "/usr/lib/node_modules/@openai/codex/bin/codex.js" }) == "/quit"
+		and panes_mod.agent_exit_command("claude --append-system-prompt be terse") == "/exit")
 	check("G2 shells and other programs are not agents",
-		panes.agent_exit_command({ "zsh" }) == nil and panes.agent_exit_command(nil) == nil
-		and panes.agent_exit_command({ "vim", "claude" }) == nil)
+		panes_mod.agent_exit_command({ "zsh" }) == nil and panes_mod.agent_exit_command(nil) == nil
+		and panes_mod.agent_exit_command({ "vim", "claude" }) == nil)
 	local close = key_action("w", platform.mods.CMD)
 	check("G3 the close shortcut is a callback", close ~= nil)
 	if close then

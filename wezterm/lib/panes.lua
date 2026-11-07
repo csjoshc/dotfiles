@@ -127,9 +127,9 @@ local function foreground_command(pane)
 		if pid and pid == tpgid then
 			-- ps prints argv re-joined with spaces, which loses quoting. procinfo has the exact
 			-- argv; fall back to the ps string only when the process is gone or unreadable.
-			local ok_info, info = pcall(wezterm.procinfo.get_info_for_pid, tonumber(pid))
-			if ok_info and info and info.argv and #info.argv > 0 then
-				return info.argv
+			local ok_info, proc = pcall(wezterm.procinfo.get_info_for_pid, tonumber(pid))
+			if ok_info and proc and proc.argv and #proc.argv > 0 then
+				return proc.argv
 			end
 			return command
 		end

@@ -1,0 +1,52 @@
+---
+# Lua 5.4 on top of selene's lua51 std: only the 5.2-5.4 library this repo's Lua uses.
+base: lua51
+name: lua54
+globals:
+  assert:
+    args:
+      - type: any
+      - required: false
+        type: any
+  # Test files stub these to fake the environment and the filesystem.
+  io.open:
+    any: true
+  os.getenv:
+    any: true
+  io.stderr:
+    struct: File
+  package.config:
+    any: true
+  package.searchpath:
+    args:
+      - type: string
+      - type: string
+      - required: false
+        type: string
+      - required: false
+        type: string
+  table.unpack:
+    args:
+      - type: table
+      - required: false
+        type: number
+      - required: false
+        type: number
+  utf8.len:
+    args:
+      - type: string
+      - required: false
+        type: number
+      - required: false
+        type: number
+      - required: false
+        type: bool
+structs:
+  File:
+    write:
+      method: true
+      args:
+        - type: "..."
+    flush:
+      method: true
+      args: []

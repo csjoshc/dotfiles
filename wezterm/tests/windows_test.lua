@@ -139,12 +139,12 @@ end)())
 
 -- Compare the actual action attached to each logical chord, not only the help description. Callback
 -- event IDs are allocated each time the config loads, so compare their Lua bytecode instead.
-local function action_signatures(config, platform, callback_code, reverse)
+local function action_signatures(config, target_platform, callback_code, reverse)
 	local reverse_mods, reverse_phys = {}, {}
 	if reverse then
-		for logical, translated in pairs(platform.mods) do reverse_mods[translated] = logical end
-		reverse_mods[platform.mods.CMD] = "CMD"
-		for logical, translated in pairs(platform.phys) do reverse_phys[translated] = logical end
+		for logical, translated in pairs(target_platform.mods) do reverse_mods[translated] = logical end
+		reverse_mods[target_platform.mods.CMD] = "CMD"
+		for logical, translated in pairs(target_platform.phys) do reverse_phys[translated] = logical end
 	end
 	local out = {}
 	for _, binding in ipairs(config.keys or {}) do
@@ -167,6 +167,7 @@ local mac_only_keys = {
 }
 local action_mismatches, missing_actions, unexpected_mac_only = {}, {}, {}
 for chord, signature in pairs(mac_actions) do
+	-- selene: allow(empty_if) -- the CMD+/ branch skips that chord on purpose
 	if chord == "OPT+Backspace" then
 		-- Windows ConPTY drops the DEL in ESC+DEL; Ctrl+W is zsh backward-kill-word.
 		check("Windows word delete survives ConPTY and Mac retains its natural editing bytes",
@@ -287,12 +288,12 @@ check("W8d Mac config has no Windows path rule", (function()
 	for _, r in ipairs(mac.hyperlink_rules or {}) do if r.regex:find("[A-Za-z]:", 1, true) then return false end end
 	return true
 end)())
-local function mouse_signatures(config, platform, callback_code)
+local function mouse_signatures(config, target_platform, callback_code)
 	local out = {}
 	for _, binding in ipairs(config.mouse_bindings or {}) do
 		local event = binding.event.Up and "Up" or (binding.event.Down and "Down")
 		local spec = binding.event[event]
-		local mods = binding.mods == platform.open_mod and "OPEN" or binding.mods
+		local mods = binding.mods == target_platform.open_mod and "OPEN" or binding.mods
 		local action = wezterm.to_string(binding.action):gsub("user%-defined%-(%d+)", function(id)
 			return "user-defined-callback:" .. (callback_code[id] or ("unmapped:" .. id))
 		end)
@@ -373,7 +374,7 @@ wezterm.action_callback = function(fn) return fn end
 package.loaded.panes = nil
 local panes = require("panes")
 wezterm.action_callback = callback
-local function fan_args(argv, plain)
+local function fan_args(argv, outside_git)
 	local split
 	local pane = {
 		get_foreground_process_info = function() return { argv = argv } end,
@@ -384,25 +385,25 @@ local function fan_args(argv, plain)
 	function pane:split(opts) split = opts; return self end
 	-- A program only relaunches in a leased worktree; answer git and treehouse so the quoting
 	-- under test is reached, and let anything else (the real pwsh below) through.
-	local util, platform = require("util"), require("platform")
-	local run, find_bin, bin_candidates = wezterm.run_child_process, util.find_bin, platform.bin_candidates
-	platform.bin_candidates = function(name) return { [[C:\tools\]] .. name .. ".exe" } end
+	local util, platform_mod = require("util"), require("platform")
+	local run, orig_find_bin, bin_candidates = wezterm.run_child_process, util.find_bin, platform_mod.bin_candidates
+	platform_mod.bin_candidates = function(name) return { [[C:\tools\]] .. name .. ".exe" } end
 	util.find_bin = function(candidates) return candidates[1] end
 	wezterm.run_child_process = function(args)
 		local line = table.concat(args, " ")
-		if args[3] == "--repository-root" then return true, plain and "null" or wezterm.json_encode(dir), "" end
+		if args[3] == "--repository-root" then return true, outside_git and "null" or wezterm.json_encode(dir), "" end
 		if args[3] == "--native-argv" then return true, args[5], "" end
 		if line:find("rev-parse --is-inside-work-tree", 1, true) then return true, "true\n", "" end
 		if line:find("branch --show-current", 1, true) then return true, "main\n", "" end
 		if line:find("treehouse", 1, true) then
-			check("Plain Windows directories never request a worktree", not plain)
+			check("Plain Windows directories never request a worktree", not outside_git)
 			return true, dir .. "/lease\n", ""
 		end
 		return run(args)
 	end
 	local window = { toast_notification = function() end }
 	panes.fan_out(window, pane)
-	wezterm.run_child_process, util.find_bin, platform.bin_candidates = run, find_bin, bin_candidates
+	wezterm.run_child_process, util.find_bin, platform_mod.bin_candidates = run, orig_find_bin, bin_candidates
 	return split and split.args, split and split.cwd
 end
 local relaunched = fan_args({ [[C:\Program Files\agent's\agent.exe]], "--prompt", [[C:\work\ "quoted" $HOME `literal` O'Brien]], "" })
@@ -445,8 +446,8 @@ if pwsh then
 		return run(actual)
 	end
 	local target = dir .. "/export O'Brien [notes]"
-	local created = win_platform.mkdir_p(target)
-	check("W13 Windows export creates its directory", created)
+	local export_created = win_platform.mkdir_p(target)
+	check("W13 Windows export creates its directory", export_created)
 	local repeated = win_platform.mkdir_p(target)
 	check("W13b Windows export accepts an existing directory", repeated)
 	local blocked = dir .. "/not a directory"
