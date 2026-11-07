@@ -2,7 +2,6 @@ import fcntl
 import json
 import os
 import runpy
-import shutil
 import string
 import subprocess
 import sys
@@ -288,16 +287,6 @@ def toggle_appearance(client):
     print(mode)
 
 
-def browser(client):
-    binary = shutil.which("terminal-browser", path=client.env.get("PATH"))
-    if not binary:
-        # No fallback download: the Mac cask is the only declared source, and WSL has none yet.
-        raise ValueError('terminal-browser is not installed; on macOS install the Brewfile cask "terminal-browser"')
-    pane = client.current()
-    cwd = pane.get("foreground_cwd") or pane.get("cwd")
-    client.open_tab(pane["workspace_id"], cwd if cwd and Path(cwd).is_dir() else client.env["HOME"], [binary])
-
-
 def reviewr_cwd(client, pane):
     """The directory pane's reviewr UI reviews, or None; reviewr's own toggle finds its panes by argv too."""
     try:
@@ -361,7 +350,7 @@ def review(client):
 COMMANDS = {
     ("to-tab",): to_tab, ("to-space",): to_space, ("scrollback",): scrollback, ("pick",): pick_pane,
     ("swap",): lambda client: pick_pane(client, swap=True), ("workspace",): workspace, ("close",): close,
-    ("menu",): menu, ("broadcast",): broadcast, ("appearance",): toggle_appearance, ("browser",): browser,
+    ("menu",): menu, ("broadcast",): broadcast, ("appearance",): toggle_appearance,
     ("review",): review,
     ("scroll", "up"): lambda client: scroll(client, 1), ("scroll", "down"): lambda client: scroll(client, -1),
 }

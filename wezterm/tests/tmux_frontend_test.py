@@ -78,12 +78,6 @@ class ConfigSelectionTests(unittest.TestCase):
                 self.assertNotRegex(tmux, rf"\n\s*SUPER +{key} ")
         self.assertNotIn("SwitchWorkspaceRelative", tmux)
 
-    def test_cmd_shift_o_opens_terminal_browser_only_under_herdr(self):
-        # Herdr-first: the backups leave the chord unbound rather than send a dead key.
-        herdr, native, tmux = (self.default_table(show_keys(WEZ, f)) for f in ("herdr", "native", "tmux"))
-        self.assertRegex(herdr, r'\n\s*SUPER +O +-> +SendString\("\\u\{2\}o"\)')
-        for table in (native, tmux):
-            self.assertNotRegex(table, r"\n\s*SUPER +O ")
     def test_review_chord_exists_only_under_herdr(self):
         # reviewr is a Herdr plugin; the backups have no review pane, so the chord stays free.
         herdr, native, tmux = (self.default_table(show_keys(WEZ, f)) for f in ("herdr", "native", "tmux"))

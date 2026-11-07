@@ -51,37 +51,6 @@ def test_close_requires_original_foreground_or_shell_generation(monkeypatch, cha
         client.close.assert_not_called()
 
 
-def browser_client(monkeypatch, path):
-    monkeypatch.syspath_prepend(str(ROOT / "wsl"))
-    commands = importlib.import_module("herdr_commands")
-    client = Mock(env={"PATH": str(path), "HERDR_SOCKET_PATH": "/tmp/herdr.sock", "HERDR_ACTIVE_PANE_ID": "w1:p2"})
-    client.current.return_value = dict(pane_id="w1:p2", tab_id="w1:t1", workspace_id="w1", foreground_cwd=str(path))
-    return commands, client
-
-
-def test_browser_without_terminal_browser_names_the_cask_and_exits_nonzero(monkeypatch, tmp_path, capsys):
-    commands, client = browser_client(monkeypatch, tmp_path)
-    monkeypatch.setattr(commands, "Client", lambda env: client)
-    monkeypatch.setattr(commands.sys, "argv", ["macros.py", "browser"])
-    with patch.object(commands.subprocess, "run") as run, pytest.raises(SystemExit) as exited:
-        commands.main()
-    assert exited.value.code == 1
-    error = capsys.readouterr().err
-    assert "terminal-browser is not installed" in error and 'Brewfile cask "terminal-browser"' in error
-    run.assert_not_called()
-
-
-def test_browser_opens_in_its_own_tab_in_the_invoking_panes_space_and_directory(monkeypatch, tmp_path):
-    commands, client = browser_client(monkeypatch, tmp_path)
-    binary = tmp_path / "terminal-browser"
-    binary.write_text("")
-    binary.chmod(0o700)
-    with patch.object(commands.subprocess, "run") as run:
-        commands.run(["browser"], client.env, client)
-    client.open_tab.assert_called_once_with("w1", str(tmp_path), [str(binary)])
-    run.assert_not_called()
-
-
 REPO, TREE = "/repo", "/repo/.worktrees/a"
 
 

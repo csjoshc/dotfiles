@@ -149,9 +149,6 @@ class Client:
         self.call("pane.rename", pane_id=pane, label="")
         return pane
 
-    def open_tab(self, workspace, cwd, argv):
-        return self.launch(cwd, argv, placement="tab", workspace_id=workspace, focus=True)
-
     def spawn(self, target, cwd, direction, argv, ratio=.5):
         target = self.get(target)["pane_id"]
         if direction not in {"right", "down"} or not 0 < ratio < 1:

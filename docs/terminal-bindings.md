@@ -13,7 +13,6 @@ Configuration inspection only; no live GUI behavior verified.
 | Behavior | iTerm2 (Mac) | WezTerm (Mac) | Warp (Mac) | WezTerm (Windows) | Windows Terminal |
 |---|---|---|---|---|---|
 | `agent.jump` | ⇧⌘A<br>configured | ⇧⌘A<br>configured | ⇧⌘A<br>configured | Alt+Shift+A<br>configured | unverified |
-| `browser.open` | unsupported | ⇧⌘O<br>configured | unsupported | Alt+Shift+O<br>configured | unsupported |
 | `clipboard.copy_paste` | ⌘C ⌘V<br>default-unverified | ⌘C ⌘V<br>default-unverified | ⌘C ⌘V<br>default-unverified | Alt+C / Alt+V<br>configured | ctrl+shift+c / ctrl+insert / enter / ctrl+shift+v / shift+insert<br>default-reference |
 | `editing.delete_line_start` | ⌘⌫<br>configured | ⌘⌫<br>configured | ⌘⌫<br>default-unverified | Alt+⌫<br>configured | unverified |
 | `editing.delete_word` | ⌥⌫<br>configured | ⌥⌫<br>configured | ⌥⌫<br>default-unverified | Ctrl+⌫<br>configured | unverified |
@@ -78,11 +77,6 @@ Configuration inspection only; no live GUI behavior verified.
 | `agent.jump` | Warp (Mac) | Agent panel: every Claude Code, Codex or Gemini session and whether it is blocked (toggle) |
 | `agent.jump` | WezTerm (Windows) | Next agent using Herdr native attention ordering |
 | `agent.jump` | Windows Terminal | No verified mapping in the versioned Windows Terminal reference; this is not a claim of unsupported functionality. |
-| `browser.open` | iTerm2 (Mac) | terminal-browser is bound Herdr-first; it runs in iTerm2 by hand (`terminal-browser open --split right`), and ⇧⌘O stays Open Quickly |
-| `browser.open` | WezTerm (Mac) | Open terminal-browser in its own tab |
-| `browser.open` | Warp (Mac) | terminal-browser is bound Herdr-first; no key can run a program in a new pane, and it is untried in Warp |
-| `browser.open` | WezTerm (Windows) | Open terminal-browser in its own tab |
-| `browser.open` | Windows Terminal | terminal-browser is bound Herdr-first; the WSL/tmux session it runs has no binding, and WSL has no supported terminal-browser install. |
 | `clipboard.copy_paste` | iTerm2 (Mac) | Copy and paste |
 | `clipboard.copy_paste` | WezTerm (Mac) | Copy and paste |
 | `clipboard.copy_paste` | Warp (Mac) | Copy and paste |

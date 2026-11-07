@@ -85,12 +85,6 @@ manifest_check = false
                 process.wait(timeout=10)
 
 
-def with_fixture_runtime(rendered, original):
-    """The generated config with the fixture's shell and update settings; TOML allows one [terminal]."""
-    shell, rest = original.split("[terminal]\n", 1)[1].split("[session]", 1)
-    return rendered.replace("[terminal]\n", "[terminal]\n" + shell, 1) + "[session]" + rest
-
-
 def load_backend():
     sys.path.insert(0, str(ROOT / "wsl"))
     spec = importlib.util.spec_from_file_location("herdr_backend", ROOT / "wsl/herdr_backend.py")
@@ -205,26 +199,6 @@ def test_exact_argv_launch_preserves_process_identity_and_split_geometry(herdr):
     assert layout["ratio"] == pytest.approx(.35)
     backend.close(sibling)
     backend.close(current["pane_id"])
-
-
-def test_exact_argv_launch_into_a_new_tab_of_the_given_space(herdr):
-    home, path, env = herdr
-    created = api(path, "workspace.create", {"cwd": str(home), "focus": True})
-    origin, space = created["root_pane"]["pane_id"], created["workspace"]["workspace_id"]
-    backend = load_backend().Client(dict(env, HERDR_SOCKET_PATH=str(path), HERDR_PANE_ID=origin))
-    api(path, "plugin.link", {"path": str(ROOT / "wezterm/herdr")})
-    receipt = home / "tab-argv.json"
-    script = home / "tab-argv.py"
-    script.write_text("import json,os,pathlib,sys,time\n"
-                      f"pathlib.Path({str(receipt)!r}).write_text(json.dumps([os.getcwd(), *sys.argv[1:]]))\n"
-                      "time.sleep(30)\n")
-    pane = backend.open_tab(space, str(home), [sys.executable, str(script), "two words"])
-    wait_for(receipt.exists)
-    assert json.loads(receipt.read_text()) == [str(home.resolve()), "two words"]
-    opened, source = backend.get(pane), backend.get(origin)
-    assert opened["workspace_id"] == space and opened["tab_id"] != source["tab_id"]
-    assert api(path, "pane.current")["pane"]["pane_id"] == pane
-    backend.close(pane)
 
 
 def test_attach_reuses_the_owned_session_without_restarting_its_processes(herdr):
@@ -535,7 +509,7 @@ def test_broadcast_chord_relays_typing_to_every_pane_of_its_tab_in_each_panes_mo
     assert spec and spec.loader
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    config.write_text(with_fixture_runtime(module.render(), original))
+    config.write_text(module.render() + original[original.index("[terminal]"):])
     api(path, "server.reload_config")
     recorder = home / "recorder.py"
     recorder.write_text(RECORDER)
@@ -611,7 +585,7 @@ def test_real_client_keys_reach_native_splits_and_macros_then_detach_keeps_proce
     assert spec and spec.loader
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    config.write_text(with_fixture_runtime(module.render(), original))
+    config.write_text(module.render() + original[original.index("[terminal]"):])
     api(path, "server.reload_config")
     origin = api(path, "workspace.create", {"cwd": str(home), "focus": True})["root_pane"]
     backend = load_backend().Client(dict(env, HERDR_SOCKET_PATH=str(path), HERDR_PANE_ID=origin["pane_id"]))

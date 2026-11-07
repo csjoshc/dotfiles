@@ -73,7 +73,6 @@ class WezTermExportTests(unittest.TestCase):
         for behavior, mac_chord, win_chord in (("space.previous", "⌘↑", "Alt+↑"), ("space.next", "⌘↓", "Alt+↓")):
             self.assertEqual((mac[behavior]["chord"], mac[behavior]["status"]), (mac_chord, "configured"))
             self.assertEqual((win[behavior]["chord"], win[behavior]["status"]), (win_chord, "configured"))
-        self.assertEqual((mac["browser.open"]["chord"], win["browser.open"]["chord"]), ("⇧⌘O", "Alt+Shift+O"))
         # Not R: the NVIDIA overlay owns Alt+Shift+R on Windows (see tab.rename).
         self.assertEqual((mac["review.toggle"]["chord"], win["review.toggle"]["chord"]), ("⇧⌘V", "Alt+Shift+V"))
         self.assertEqual(len(mac), len(data["wezterm-mac"]))
@@ -121,11 +120,6 @@ class MatrixTests(unittest.TestCase):
                 cell = rows[behavior]["targets"][target]
                 self.assertEqual((cell["status"], cell["chord"]), ("unsupported", ""), f"{target}/{behavior}")
                 self.assertIn("space", cell["description"])
-        # terminal-browser is bound under Herdr only; every other target names the gap.
-        for target in ("iterm2-mac", "warp-mac", "windows-terminal"):
-            cell = rows["browser.open"]["targets"][target]
-            self.assertEqual((cell["status"], cell["chord"]), ("unsupported", ""), target)
-            self.assertIn("Herdr-first", cell["description"])
         for target in ("iterm2-mac", "warp-mac", "windows-terminal"):
             cell = rows["review.toggle"]["targets"][target]
             self.assertEqual((cell["status"], cell["chord"]), ("unsupported", ""), target)

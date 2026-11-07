@@ -150,7 +150,6 @@ GAPS = {
     "window.appearance": "no built-in action flips between two themes; Warp stays on the Mocha theme",
     "space.previous": "no spaces (workspaces) inside a window; ⌘↑ keeps Warp's own default",
     "space.next": "no spaces (workspaces) inside a window; ⌘↓ keeps Warp's own default",
-    "browser.open": "terminal-browser is bound Herdr-first; no key can run a program in a new pane, and it is untried in Warp",
     "review.toggle": "reviewr is a Herdr plugin; Warp has no Herdr panes to host it",
 }
 

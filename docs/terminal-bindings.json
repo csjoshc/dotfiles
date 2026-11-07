@@ -1,12 +1,12 @@
 {
   "definition_sha256": {
-    "iterm2/lib/iterm_profile.py": "d148c3e94f21cd7681c159abbe2c0822367b9b379b2ee9d8849007b62937c925",
-    "warp/lib/warp_config.py": "47393def0b836de76b18051a9a87ee62052923088e726652a81eb233aa521a52",
-    "wezterm/lib/shortcuts.lua": "01151de54d2a913d74ff8b48088e0738d8b0bc597ac8ffb8d7d24f1f78e6eaa8",
+    "iterm2/lib/iterm_profile.py": "89a4f56323fb98a2baf692d16683c59c07719b84d26c117d1875c08bafd21424",
+    "warp/lib/warp_config.py": "974c87e3549b5f9899fff52f30ac12af38691ec817a195592d8129bff5c81d3e",
+    "wezterm/lib/shortcuts.lua": "0c96e2d1e7bb401d4bffc105cdaddc1ea7645d0a5af2d223c6b424056533b9b7",
     "wezterm/lib/platform.lua": "2cae579b5d9485c4607c76337bad6af946c2809da4355779940fbfc4ac8c6a73",
     "wezterm/export_bindings.lua": "2e980e0de47e9956beb757bd6d60eb8e483570082206030bc8e2c526bdd6e536",
     "wezterm/lib/herdr_frontend.lua": "9f814a2dde7240d155698d2502c2c28cfd6a4a2eb1fc5db2f8832553c31bbfc1",
-    "wezterm/herdr/bindings.json": "42f8e1511bbf9873124dbace24f0d0aac4ee99687dbcf42d87e4057da8e2d5e7"
+    "wezterm/herdr/bindings.json": "b4d3dc3a91578f856461b217edb0a7be81877dda850368a15b93a60257dbabf7"
   },
   "schema_version": 1,
   "scope": "Every repo-defined shortcut plus defaults explicitly surfaced by the shortcut helpers; WezTerm describes the experimental Herdr default, not the tmux/native backups. Windows Terminal is a versioned reference, not local effective settings. Modal key tables and mouse bindings are outside this table.",
@@ -100,63 +100,6 @@
           "chord": "",
           "status": "unverified",
           "description": "No verified mapping in the versioned Windows Terminal reference; this is not a claim of unsupported functionality."
-        }
-      }
-    },
-    {
-      "id": "browser.open",
-      "targets": {
-        "iterm2-mac": {
-          "id": "browser.open",
-          "chord": "",
-          "status": "unsupported",
-          "description": "terminal-browser is bound Herdr-first; it runs in iTerm2 by hand (`terminal-browser open --split right`), and ⇧⌘O stays Open Quickly",
-          "requires": []
-        },
-        "wezterm-mac": {
-          "bindings": [
-            {
-              "key": "o",
-              "mods": "CMD|SHIFT"
-            }
-          ],
-          "chord": "⇧⌘O",
-          "description": "Open terminal-browser in its own tab",
-          "group": "Panes",
-          "id": "browser.open",
-          "key": "o",
-          "mods": "CMD|SHIFT",
-          "requires": [],
-          "status": "configured"
-        },
-        "warp-mac": {
-          "id": "browser.open",
-          "chord": "",
-          "status": "unsupported",
-          "description": "terminal-browser is bound Herdr-first; no key can run a program in a new pane, and it is untried in Warp",
-          "requires": []
-        },
-        "wezterm-windows": {
-          "bindings": [
-            {
-              "key": "o",
-              "mods": "ALT|SHIFT"
-            }
-          ],
-          "chord": "Alt+Shift+O",
-          "description": "Open terminal-browser in its own tab",
-          "group": "Panes",
-          "id": "browser.open",
-          "key": "o",
-          "mods": "ALT|SHIFT",
-          "requires": [],
-          "status": "configured"
-        },
-        "windows-terminal": {
-          "id": "browser.open",
-          "chord": "",
-          "status": "unsupported",
-          "description": "terminal-browser is bound Herdr-first; the WSL/tmux session it runs has no binding, and WSL has no supported terminal-browser install."
         }
       }
     },

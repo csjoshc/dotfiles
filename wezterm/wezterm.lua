@@ -53,8 +53,6 @@ local actions = {
 	move_pane_to_new_window = wezterm.action_callback(function(_, pane)
 		pane:move_to_new_window()
 	end),
-	-- terminal-browser is wired Herdr-first; PARITY.md names this gap.
-	override = { ["browser.open"] = false },
 }
 
 wezterm.on("augment-command-palette", function()
