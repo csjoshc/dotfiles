@@ -10,60 +10,60 @@ Configuration inspection only; no live GUI behavior verified.
 
 ## Rosetta stone
 
-| Behavior | iTerm2 (Mac) | WezTerm (Mac) | Warp (Mac) | WezTerm (Windows) | Windows Terminal |
-|---|---|---|---|---|---|
-| `agent.jump` | ⇧⌘A<br>configured | ⇧⌘A<br>configured | ⇧⌘A<br>configured | Alt+Shift+A<br>configured | unverified |
-| `clipboard.copy_paste` | ⌘C ⌘V<br>default-unverified | ⌘C ⌘V<br>default-unverified | ⌘C ⌘V<br>default-unverified | Alt+C / Alt+V<br>configured | ctrl+shift+c / ctrl+insert / enter / ctrl+shift+v / shift+insert<br>default-reference |
-| `editing.delete_line_start` | ⌘⌫<br>configured | ⌘⌫<br>configured | ⌘⌫<br>default-unverified | Alt+⌫<br>configured | unverified |
-| `editing.delete_word` | ⌥⌫<br>configured | ⌥⌫<br>configured | ⌥⌫<br>default-unverified | Ctrl+⌫<br>configured | unverified |
-| `editing.newline` | ⇧⏎<br>configured | ⇧⏎<br>configured | ⇧⏎<br>default-unverified | Shift+⏎<br>configured | unverified |
-| `editing.word_back` | ⌥←<br>configured | ⌥←<br>configured | ⌥←<br>default-unverified | Ctrl+←<br>shell-configured | unverified |
-| `editing.word_forward` | ⌥→<br>configured | ⌥→<br>configured | ⌥→<br>default-unverified | Ctrl+→<br>shell-configured | unverified |
-| `font.disable_ctrl_equals` | not-applicable | not-applicable | not-applicable | Ctrl+=<br>disabled | not-applicable |
-| `font.disable_ctrl_minus` | not-applicable | not-applicable | not-applicable | Ctrl+-<br>disabled | not-applicable |
-| `font.disable_ctrl_plus` | not-applicable | not-applicable | not-applicable | Ctrl++<br>disabled | not-applicable |
-| `font.disable_ctrl_zero` | not-applicable | not-applicable | not-applicable | Ctrl+0<br>disabled | not-applicable |
-| `font.size` | ⌘= ⌘- ⌘0<br>default-unverified | ⌘= ⌘- ⌘0<br>default-unverified | ⌘= ⌘- ⌘0<br>default-unverified | Alt+= / Alt+- / Alt+0<br>configured | ctrl+plus / ctrl+numpad_plus / ctrl+minus / ctrl+numpad_minus / ctrl+0 / ctrl+numpad_0<br>default-reference |
-| `help.command_palette` | ⇧⌘O<br>default-unverified | ⌃⇧P<br>default-unverified | ⌘P<br>default-unverified | Ctrl+Shift+P<br>default-unverified | ctrl+shift+p<br>default-reference |
-| `help.shortcuts` | ⌘/<br>configured | ⌘/<br>configured | ⌘/<br>default-unverified | Alt+/<br>configured | unverified |
-| `pane.broadcast` | ⌘B<br>configured | ⌘B<br>configured | ⌘B<br>configured | Alt+B<br>configured | unbound |
-| `pane.clone_down` | ⇧⌘E<br>configured | ⇧⌘E<br>configured | unsupported | Alt+Shift+E<br>configured | unverified |
-| `pane.clone_right` | ⌘E<br>configured | ⌘E<br>configured | unsupported | Alt+E<br>configured | unverified |
-| `pane.close` | ⌘W<br>default-unverified | ⌘W<br>configured | ⌘W<br>default-unverified | Alt+W<br>configured | ctrl+shift+w<br>default-reference |
-| `pane.fan_out` | ⇧⌘G<br>configured | ⇧⌘G<br>configured | unsupported | Alt+Shift+G<br>configured | unverified |
-| `pane.focus_down` | ⌥⌘↓<br>configured | ⌥⌘↓<br>configured | ⌥⌘↓<br>default-unverified | Ctrl+Alt+Shift+↓<br>configured | alt+down<br>default-reference |
-| `pane.focus_left` | ⌥⌘←<br>configured | ⌥⌘←<br>configured | ⌥⌘←<br>default-unverified | Ctrl+Alt+Shift+←<br>configured | alt+left<br>default-reference |
-| `pane.focus_right` | ⌥⌘→<br>configured | ⌥⌘→<br>configured | ⌥⌘→<br>default-unverified | Ctrl+Alt+Shift+→<br>configured | alt+right<br>default-reference |
-| `pane.focus_up` | ⌥⌘↑<br>configured | ⌥⌘↑<br>configured | ⌥⌘↑<br>default-unverified | Ctrl+Alt+Shift+↑<br>configured | alt+up<br>default-reference |
-| `pane.next` | ⌘]<br>configured | ⌘]<br>configured | ⌘]<br>default-unverified | Alt+]<br>configured | unbound |
-| `pane.pick` | unsupported | ⌘J<br>configured | unsupported | Alt+J<br>configured | unverified |
-| `pane.previous` | ⌘[<br>configured | ⌘[<br>configured | ⌘[<br>default-unverified | Alt+[<br>configured | unbound |
-| `pane.resize_down` | ⌃⌘↓<br>configured | ⌃⌘↓<br>configured | ⌃⌘↓<br>default-unverified | Ctrl+Alt+↓<br>configured | alt+shift+down<br>default-reference |
-| `pane.resize_left` | ⌃⌘←<br>configured | ⌃⌘←<br>configured | ⌃⌘←<br>default-unverified | Ctrl+Alt+←<br>configured | alt+shift+left<br>default-reference |
-| `pane.resize_right` | ⌃⌘→<br>configured | ⌃⌘→<br>configured | ⌃⌘→<br>default-unverified | Ctrl+Alt+→<br>configured | alt+shift+right<br>default-reference |
-| `pane.resize_up` | ⌃⌘↑<br>configured | ⌃⌘↑<br>configured | ⌃⌘↑<br>default-unverified | Ctrl+Alt+↑<br>configured | alt+shift+up<br>default-reference |
-| `pane.split_down` | ⇧⌘D<br>configured | ⇧⌘D<br>configured | ⇧⌘D<br>default-unverified | Alt+Shift+D<br>configured | alt+shift+-<br>default-reference |
-| `pane.split_right` | ⌘D<br>configured | ⌘D<br>configured | ⌘D<br>default-unverified | Alt+D<br>configured | alt+shift+plus<br>default-reference |
-| `pane.swap` | unsupported | ⇧⌘J<br>configured | unsupported | Alt+Shift+J<br>configured | unverified |
-| `pane.to_tab` | ⇧⌘B<br>configured | ⇧⌘B<br>configured | unsupported | Alt+Shift+B<br>configured | unverified |
-| `pane.to_window` | ⇧⌘N<br>configured | ⇧⌘N<br>configured | unsupported | Alt+Shift+N<br>configured | unbound |
-| `pane.zoom` | ⇧⌘⏎<br>configured | ⇧⌘⏎<br>configured | ⇧⌘⏎<br>default-unverified | Alt+Shift+⏎<br>configured | unbound |
-| `scrollback.clear` | ⌘K<br>configured | ⌘K<br>configured | ⌘K<br>default-unverified | Alt+K<br>configured | ctrl+shift+k<br>default-reference |
-| `scrollback.save_handoff` | ⇧⌘S<br>configured | ⇧⌘S<br>configured | unsupported | Alt+Shift+S<br>configured | unverified |
-| `scrollback.search` | ⌘F<br>default-unverified | ⌘F<br>default-unverified | ⌘F<br>default-unverified | Alt+F<br>configured | ctrl+shift+f<br>default-reference |
-| `selection.copy_mode` | ⇧⌘C<br>default-unverified | ⌃⇧X<br>default-unverified | unsupported | Ctrl+Shift+X<br>default-unverified | ctrl+shift+m<br>default-reference |
-| `selection.quick_select` | unverified | ⌃⇧Space<br>default-unverified | unsupported | Ctrl+Shift+Space<br>default-unverified | unverified |
-| `tab.close` | ⇧⌘W<br>configured | ⇧⌘W<br>configured | ⇧⌘W<br>configured | Alt+Shift+W<br>configured | unverified |
-| `tab.move_left` | ⇧⌘←<br>configured | ⇧⌘←<br>configured | ⇧⌘←<br>configured | Alt+Shift+←<br>configured | unbound |
-| `tab.move_right` | ⇧⌘→<br>configured | ⇧⌘→<br>configured | ⇧⌘→<br>configured | Alt+Shift+→<br>configured | unbound |
-| `tab.new` | ⌘T<br>default-unverified | ⌘T<br>default-unverified | ⌘T<br>default-unverified | Alt+T<br>configured | ctrl+shift+t<br>default-reference |
-| `tab.next` | ⌘→<br>configured | ⌘→<br>configured | ⌘→<br>configured | Alt+→<br>configured | ctrl+tab<br>default-reference |
-| `tab.previous` | ⌘←<br>configured | ⌘←<br>configured | ⌘←<br>configured | Alt+←<br>configured | ctrl+shift+tab<br>default-reference |
-| `tab.rename` | ⇧⌘L<br>configured | ⇧⌘L<br>configured | ⇧⌘L<br>configured | Alt+Shift+L<br>configured | unbound |
-| `tab.select` | ⌘1-9<br>default-unverified | ⌘1-9<br>default-unverified | ⌘1-9<br>default-unverified | Alt+1 / Alt+2 / Alt+3 / Alt+4 / Alt+5 / Alt+6 / Alt+7 / Alt+8 / Alt+9<br>configured | ctrl+alt+1 / ctrl+alt+2 / ctrl+alt+3 / ctrl+alt+4 / ctrl+alt+5 / ctrl+alt+6 / ctrl+alt+7 / ctrl+alt+8 / ctrl+alt+9<br>default-reference |
-| `window.appearance` | ⇧⌘T<br>configured | ⇧⌘T<br>configured | unsupported | Alt+Shift+T<br>configured | unverified |
-| `window.fullscreen` | ⌘⏎<br>configured | ⌘⏎<br>configured | ⌃⌘F<br>default-unverified | Alt+⏎<br>configured | alt+enter / f11<br>default-reference |
-| `window.new` | ⌘N<br>default-unverified | ⌘N<br>default-unverified | ⌘N<br>default-unverified | Alt+N<br>configured | ctrl+shift+n<br>default-reference |
+| Behavior | iTerm2 (Mac) | WezTerm (Mac) | WezTerm (Windows) | Windows Terminal |
+|---|---|---|---|---|
+| `agent.jump` | ⇧⌘A<br>configured | ⇧⌘A<br>configured | Alt+Shift+A<br>configured | unverified |
+| `clipboard.copy_paste` | ⌘C ⌘V<br>default-unverified | ⌘C ⌘V<br>default-unverified | Alt+C / Alt+V<br>configured | ctrl+shift+c / ctrl+insert / enter / ctrl+shift+v / shift+insert<br>default-reference |
+| `editing.delete_line_start` | ⌘⌫<br>configured | ⌘⌫<br>configured | Alt+⌫<br>configured | unverified |
+| `editing.delete_word` | ⌥⌫<br>configured | ⌥⌫<br>configured | Ctrl+⌫<br>configured | unverified |
+| `editing.newline` | ⇧⏎<br>configured | ⇧⏎<br>configured | Shift+⏎<br>configured | unverified |
+| `editing.word_back` | ⌥←<br>configured | ⌥←<br>configured | Ctrl+←<br>shell-configured | unverified |
+| `editing.word_forward` | ⌥→<br>configured | ⌥→<br>configured | Ctrl+→<br>shell-configured | unverified |
+| `font.disable_ctrl_equals` | not-applicable | not-applicable | Ctrl+=<br>disabled | not-applicable |
+| `font.disable_ctrl_minus` | not-applicable | not-applicable | Ctrl+-<br>disabled | not-applicable |
+| `font.disable_ctrl_plus` | not-applicable | not-applicable | Ctrl++<br>disabled | not-applicable |
+| `font.disable_ctrl_zero` | not-applicable | not-applicable | Ctrl+0<br>disabled | not-applicable |
+| `font.size` | ⌘= ⌘- ⌘0<br>default-unverified | ⌘= ⌘- ⌘0<br>default-unverified | Alt+= / Alt+- / Alt+0<br>configured | ctrl+plus / ctrl+numpad_plus / ctrl+minus / ctrl+numpad_minus / ctrl+0 / ctrl+numpad_0<br>default-reference |
+| `help.command_palette` | ⇧⌘O<br>default-unverified | ⌃⇧P<br>default-unverified | Ctrl+Shift+P<br>default-unverified | ctrl+shift+p<br>default-reference |
+| `help.shortcuts` | ⌘/<br>configured | ⌘/<br>configured | Alt+/<br>configured | unverified |
+| `pane.broadcast` | ⌘B<br>configured | ⌘B<br>configured | Alt+B<br>configured | unbound |
+| `pane.clone_down` | ⇧⌘E<br>configured | ⇧⌘E<br>configured | Alt+Shift+E<br>configured | unverified |
+| `pane.clone_right` | ⌘E<br>configured | ⌘E<br>configured | Alt+E<br>configured | unverified |
+| `pane.close` | ⌘W<br>default-unverified | ⌘W<br>configured | Alt+W<br>configured | ctrl+shift+w<br>default-reference |
+| `pane.fan_out` | ⇧⌘G<br>configured | ⇧⌘G<br>configured | Alt+Shift+G<br>configured | unverified |
+| `pane.focus_down` | ⌥⌘↓<br>configured | ⌥⌘↓<br>configured | Ctrl+Alt+Shift+↓<br>configured | alt+down<br>default-reference |
+| `pane.focus_left` | ⌥⌘←<br>configured | ⌥⌘←<br>configured | Ctrl+Alt+Shift+←<br>configured | alt+left<br>default-reference |
+| `pane.focus_right` | ⌥⌘→<br>configured | ⌥⌘→<br>configured | Ctrl+Alt+Shift+→<br>configured | alt+right<br>default-reference |
+| `pane.focus_up` | ⌥⌘↑<br>configured | ⌥⌘↑<br>configured | Ctrl+Alt+Shift+↑<br>configured | alt+up<br>default-reference |
+| `pane.next` | ⌘]<br>configured | ⌘]<br>configured | Alt+]<br>configured | unbound |
+| `pane.pick` | unsupported | ⌘J<br>configured | Alt+J<br>configured | unverified |
+| `pane.previous` | ⌘[<br>configured | ⌘[<br>configured | Alt+[<br>configured | unbound |
+| `pane.resize_down` | ⌃⌘↓<br>configured | ⌃⌘↓<br>configured | Ctrl+Alt+↓<br>configured | alt+shift+down<br>default-reference |
+| `pane.resize_left` | ⌃⌘←<br>configured | ⌃⌘←<br>configured | Ctrl+Alt+←<br>configured | alt+shift+left<br>default-reference |
+| `pane.resize_right` | ⌃⌘→<br>configured | ⌃⌘→<br>configured | Ctrl+Alt+→<br>configured | alt+shift+right<br>default-reference |
+| `pane.resize_up` | ⌃⌘↑<br>configured | ⌃⌘↑<br>configured | Ctrl+Alt+↑<br>configured | alt+shift+up<br>default-reference |
+| `pane.split_down` | ⇧⌘D<br>configured | ⇧⌘D<br>configured | Alt+Shift+D<br>configured | alt+shift+-<br>default-reference |
+| `pane.split_right` | ⌘D<br>configured | ⌘D<br>configured | Alt+D<br>configured | alt+shift+plus<br>default-reference |
+| `pane.swap` | unsupported | ⇧⌘J<br>configured | Alt+Shift+J<br>configured | unverified |
+| `pane.to_tab` | ⇧⌘B<br>configured | ⇧⌘B<br>configured | Alt+Shift+B<br>configured | unverified |
+| `pane.to_window` | ⇧⌘N<br>configured | ⇧⌘N<br>configured | Alt+Shift+N<br>configured | unbound |
+| `pane.zoom` | ⇧⌘⏎<br>configured | ⇧⌘⏎<br>configured | Alt+Shift+⏎<br>configured | unbound |
+| `scrollback.clear` | ⌘K<br>configured | ⌘K<br>configured | Alt+K<br>configured | ctrl+shift+k<br>default-reference |
+| `scrollback.save_handoff` | ⇧⌘S<br>configured | ⇧⌘S<br>configured | Alt+Shift+S<br>configured | unverified |
+| `scrollback.search` | ⌘F<br>default-unverified | ⌘F<br>default-unverified | Alt+F<br>configured | ctrl+shift+f<br>default-reference |
+| `selection.copy_mode` | ⇧⌘C<br>default-unverified | ⌃⇧X<br>default-unverified | Ctrl+Shift+X<br>default-unverified | ctrl+shift+m<br>default-reference |
+| `selection.quick_select` | unverified | ⌃⇧Space<br>default-unverified | Ctrl+Shift+Space<br>default-unverified | unverified |
+| `tab.close` | ⇧⌘W<br>configured | ⇧⌘W<br>configured | Alt+Shift+W<br>configured | unverified |
+| `tab.move_left` | ⇧⌘←<br>configured | ⇧⌘←<br>configured | Alt+Shift+←<br>configured | unbound |
+| `tab.move_right` | ⇧⌘→<br>configured | ⇧⌘→<br>configured | Alt+Shift+→<br>configured | unbound |
+| `tab.new` | ⌘T<br>default-unverified | ⌘T<br>default-unverified | Alt+T<br>configured | ctrl+shift+t<br>default-reference |
+| `tab.next` | ⌘→<br>configured | ⌘→<br>configured | Alt+→<br>configured | ctrl+tab<br>default-reference |
+| `tab.previous` | ⌘←<br>configured | ⌘←<br>configured | Alt+←<br>configured | ctrl+shift+tab<br>default-reference |
+| `tab.rename` | ⇧⌘L<br>configured | ⇧⌘L<br>configured | Alt+Shift+L<br>configured | unbound |
+| `tab.select` | ⌘1-9<br>default-unverified | ⌘1-9<br>default-unverified | Alt+1 / Alt+2 / Alt+3 / Alt+4 / Alt+5 / Alt+6 / Alt+7 / Alt+8 / Alt+9<br>configured | ctrl+alt+1 / ctrl+alt+2 / ctrl+alt+3 / ctrl+alt+4 / ctrl+alt+5 / ctrl+alt+6 / ctrl+alt+7 / ctrl+alt+8 / ctrl+alt+9<br>default-reference |
+| `window.appearance` | ⇧⌘T<br>configured | ⇧⌘T<br>configured | Alt+Shift+T<br>configured | unverified |
+| `window.fullscreen` | ⌘⏎<br>configured | ⌘⏎<br>configured | Alt+⏎<br>configured | alt+enter / f11<br>default-reference |
+| `window.new` | ⌘N<br>default-unverified | ⌘N<br>default-unverified | Alt+N<br>configured | ctrl+shift+n<br>default-reference |
 
 ## Behavior differences and prerequisites
 
@@ -71,269 +71,216 @@ Configuration inspection only; no live GUI behavior verified.
 |---|---|---|
 | `agent.jump` | iTerm2 (Mac) | Jump to the next agent that needs you (waiting, failed, then done) Requires: iTerm2 Python runtime and bootstrap daemon. |
 | `agent.jump` | WezTerm (Mac) | Jump to the next agent that needs you (waiting, failed, then done) |
-| `agent.jump` | Warp (Mac) | Agent panel: every Claude Code, Codex or Gemini session and whether it is blocked (toggle) |
 | `agent.jump` | WezTerm (Windows) | Jump to the next agent that needs you (waiting, failed, then done) |
 | `agent.jump` | Windows Terminal | No verified mapping in the versioned Windows Terminal reference; this is not a claim of unsupported functionality. |
 | `clipboard.copy_paste` | iTerm2 (Mac) | Copy and paste |
 | `clipboard.copy_paste` | WezTerm (Mac) | Copy and paste |
-| `clipboard.copy_paste` | Warp (Mac) | Copy and paste |
 | `clipboard.copy_paste` | WezTerm (Windows) | Copy and paste |
 | `clipboard.copy_paste` | Windows Terminal | Copy aliases include Enter, which applies to a selection; paste has separate bindings. |
 | `editing.delete_line_start` | iTerm2 (Mac) | Delete to line start |
 | `editing.delete_line_start` | WezTerm (Mac) | Delete to line start |
-| `editing.delete_line_start` | Warp (Mac) | Delete to line start in Warp's input; full-screen apps get no ^U |
 | `editing.delete_line_start` | WezTerm (Windows) | Delete to line start |
 | `editing.delete_line_start` | Windows Terminal | No verified mapping in the versioned Windows Terminal reference; this is not a claim of unsupported functionality. |
 | `editing.delete_word` | iTerm2 (Mac) | Delete previous word |
 | `editing.delete_word` | WezTerm (Mac) | Delete previous word |
-| `editing.delete_word` | Warp (Mac) | Delete previous word; full-screen apps get ESC DEL |
 | `editing.delete_word` | WezTerm (Windows) | Delete previous word |
 | `editing.delete_word` | Windows Terminal | No verified mapping in the versioned Windows Terminal reference; this is not a claim of unsupported functionality. |
 | `editing.newline` | iTerm2 (Mac) | Insert newline in OMP |
 | `editing.newline` | WezTerm (Mac) | Insert newline in OMP |
-| `editing.newline` | Warp (Mac) | Newline in Warp's input; full-screen apps get CSI 13;2u only once they enable the kitty keyboard protocol |
 | `editing.newline` | WezTerm (Windows) | Insert newline in OMP |
 | `editing.newline` | Windows Terminal | No verified mapping in the versioned Windows Terminal reference; this is not a claim of unsupported functionality. |
 | `editing.word_back` | iTerm2 (Mac) | Word back |
 | `editing.word_back` | WezTerm (Mac) | Word back |
-| `editing.word_back` | Warp (Mac) | Word back in Warp's input; full-screen apps get CSI 1;3D, not ESC b |
 | `editing.word_back` | WezTerm (Windows) | Word back Requires: WSL zsh hook. |
 | `editing.word_back` | Windows Terminal | No verified mapping in the versioned Windows Terminal reference; this is not a claim of unsupported functionality. |
 | `editing.word_forward` | iTerm2 (Mac) | Word forward |
 | `editing.word_forward` | WezTerm (Mac) | Word forward |
-| `editing.word_forward` | Warp (Mac) | Word forward in Warp's input; full-screen apps get CSI 1;3C, not ESC f |
 | `editing.word_forward` | WezTerm (Windows) | Word forward Requires: WSL zsh hook. |
 | `editing.word_forward` | Windows Terminal | No verified mapping in the versioned Windows Terminal reference; this is not a claim of unsupported functionality. |
 | `font.disable_ctrl_equals` | iTerm2 (Mac) | WezTerm Windows-only override that preserves Ctrl input for WSL zsh. |
 | `font.disable_ctrl_equals` | WezTerm (Mac) | WezTerm Windows-only override that preserves Ctrl input for WSL zsh. |
-| `font.disable_ctrl_equals` | Warp (Mac) | WezTerm Windows-only override that preserves Ctrl input for WSL zsh. |
 | `font.disable_ctrl_equals` | WezTerm (Windows) | Disable native font alias; leave Ctrl input for zsh |
 | `font.disable_ctrl_equals` | Windows Terminal | WezTerm Windows-only override that preserves Ctrl input for WSL zsh. |
 | `font.disable_ctrl_minus` | iTerm2 (Mac) | WezTerm Windows-only override that preserves Ctrl input for WSL zsh. |
 | `font.disable_ctrl_minus` | WezTerm (Mac) | WezTerm Windows-only override that preserves Ctrl input for WSL zsh. |
-| `font.disable_ctrl_minus` | Warp (Mac) | WezTerm Windows-only override that preserves Ctrl input for WSL zsh. |
 | `font.disable_ctrl_minus` | WezTerm (Windows) | Disable native font alias; leave Ctrl input for zsh |
 | `font.disable_ctrl_minus` | Windows Terminal | WezTerm Windows-only override that preserves Ctrl input for WSL zsh. |
 | `font.disable_ctrl_plus` | iTerm2 (Mac) | WezTerm Windows-only override that preserves Ctrl input for WSL zsh. |
 | `font.disable_ctrl_plus` | WezTerm (Mac) | WezTerm Windows-only override that preserves Ctrl input for WSL zsh. |
-| `font.disable_ctrl_plus` | Warp (Mac) | WezTerm Windows-only override that preserves Ctrl input for WSL zsh. |
 | `font.disable_ctrl_plus` | WezTerm (Windows) | Disable native font alias; leave Ctrl input for zsh |
 | `font.disable_ctrl_plus` | Windows Terminal | WezTerm Windows-only override that preserves Ctrl input for WSL zsh. |
 | `font.disable_ctrl_zero` | iTerm2 (Mac) | WezTerm Windows-only override that preserves Ctrl input for WSL zsh. |
 | `font.disable_ctrl_zero` | WezTerm (Mac) | WezTerm Windows-only override that preserves Ctrl input for WSL zsh. |
-| `font.disable_ctrl_zero` | Warp (Mac) | WezTerm Windows-only override that preserves Ctrl input for WSL zsh. |
 | `font.disable_ctrl_zero` | WezTerm (Windows) | Disable native font alias; leave Ctrl input for zsh |
 | `font.disable_ctrl_zero` | Windows Terminal | WezTerm Windows-only override that preserves Ctrl input for WSL zsh. |
 | `font.size` | iTerm2 (Mac) | Font size bigger, smaller, reset |
 | `font.size` | WezTerm (Mac) | Font size bigger, smaller, reset |
-| `font.size` | Warp (Mac) | Zoom the whole window bigger, smaller, reset |
 | `font.size` | WezTerm (Windows) | Font size bigger, smaller, reset |
 | `font.size` | Windows Terminal | IncreaseFontSize / DecreaseFontSize / ResetFontSize |
 | `help.command_palette` | iTerm2 (Mac) | Open Quickly (every session and action) |
 | `help.command_palette` | WezTerm (Mac) | Command palette (every action) |
-| `help.command_palette` | Warp (Mac) | Command palette (every action) |
 | `help.command_palette` | WezTerm (Windows) | Command palette (every action) |
 | `help.command_palette` | Windows Terminal | ToggleCommandPalette |
 | `help.shortcuts` | iTerm2 (Mac) | Show this shortcut list Requires: iTerm2 Python runtime and bootstrap daemon. |
 | `help.shortcuts` | WezTerm (Mac) | Show this shortcut list |
-| `help.shortcuts` | Warp (Mac) | Warp's keyboard shortcuts panel (Warp's action names) |
 | `help.shortcuts` | WezTerm (Windows) | Show this shortcut list |
 | `help.shortcuts` | Windows Terminal | No verified mapping in the versioned Windows Terminal reference; this is not a claim of unsupported functionality. |
 | `pane.broadcast` | iTerm2 (Mac) | Broadcast typing to every pane in the tab (toggle) |
 | `pane.broadcast` | WezTerm (Mac) | Broadcast typing to every pane in the tab (toggle) |
-| `pane.broadcast` | Warp (Mac) | Broadcast typing to every pane in the tab (toggle) |
 | `pane.broadcast` | WezTerm (Windows) | Broadcast typing to every pane in the tab (toggle) |
 | `pane.broadcast` | Windows Terminal | ToggleBroadcastInput |
 | `pane.clone_down` | iTerm2 (Mac) | Split stacked, same program in a new git worktree Requires: iTerm2 Python runtime and bootstrap daemon. |
 | `pane.clone_down` | WezTerm (Mac) | Split stacked, same program in a new git worktree |
-| `pane.clone_down` | Warp (Mac) | no key can run a program in a new pane; warpctrl could from the shell, feature-flagged |
 | `pane.clone_down` | WezTerm (Windows) | Split stacked, same program in a new git worktree |
 | `pane.clone_down` | Windows Terminal | No verified mapping in the versioned Windows Terminal reference; this is not a claim of unsupported functionality. |
 | `pane.clone_right` | iTerm2 (Mac) | Split side by side, same program in a new git worktree Requires: iTerm2 Python runtime and bootstrap daemon. |
 | `pane.clone_right` | WezTerm (Mac) | Split side by side, same program in a new git worktree |
-| `pane.clone_right` | Warp (Mac) | no key can run a program in a new pane; warpctrl could from the shell, feature-flagged |
 | `pane.clone_right` | WezTerm (Windows) | Split side by side, same program in a new git worktree |
 | `pane.clone_right` | Windows Terminal | No verified mapping in the versioned Windows Terminal reference; this is not a claim of unsupported functionality. |
 | `pane.close` | iTerm2 (Mac) | Close pane (asks first) |
 | `pane.close` | WezTerm (Mac) | Close pane; an agent exits first |
-| `pane.close` | Warp (Mac) | Close pane |
 | `pane.close` | WezTerm (Windows) | Close pane; an agent exits first |
 | `pane.close` | Windows Terminal | Close pane; live close/confirmation behavior has not been verified. |
 | `pane.fan_out` | iTerm2 (Mac) | Fan out into an even grid Requires: iTerm2 Python runtime and bootstrap daemon. |
 | `pane.fan_out` | WezTerm (Mac) | Fan out into an even grid |
-| `pane.fan_out` | Warp (Mac) | no key splits into a grid; tab configs open fixed layouts only |
 | `pane.fan_out` | WezTerm (Windows) | Fan out into an even grid |
 | `pane.fan_out` | Windows Terminal | No verified mapping in the versioned Windows Terminal reference; this is not a claim of unsupported functionality. |
 | `pane.focus_down` | iTerm2 (Mac) | Focus pane below |
 | `pane.focus_down` | WezTerm (Mac) | Focus pane below |
-| `pane.focus_down` | Warp (Mac) | Focus pane below |
 | `pane.focus_down` | WezTerm (Windows) | Focus pane below |
 | `pane.focus_down` | Windows Terminal | MoveFocusDown |
 | `pane.focus_left` | iTerm2 (Mac) | Focus pane to the left |
 | `pane.focus_left` | WezTerm (Mac) | Focus pane to the left |
-| `pane.focus_left` | Warp (Mac) | Focus pane to the left |
 | `pane.focus_left` | WezTerm (Windows) | Focus pane to the left |
 | `pane.focus_left` | Windows Terminal | MoveFocusLeft |
 | `pane.focus_right` | iTerm2 (Mac) | Focus pane to the right |
 | `pane.focus_right` | WezTerm (Mac) | Focus pane to the right |
-| `pane.focus_right` | Warp (Mac) | Focus pane to the right |
 | `pane.focus_right` | WezTerm (Windows) | Focus pane to the right |
 | `pane.focus_right` | Windows Terminal | MoveFocusRight |
 | `pane.focus_up` | iTerm2 (Mac) | Focus pane above |
 | `pane.focus_up` | WezTerm (Mac) | Focus pane above |
-| `pane.focus_up` | Warp (Mac) | Focus pane above |
 | `pane.focus_up` | WezTerm (Windows) | Focus pane above |
 | `pane.focus_up` | Windows Terminal | MoveFocusUp |
 | `pane.next` | iTerm2 (Mac) | Next pane |
 | `pane.next` | WezTerm (Mac) | Next pane |
-| `pane.next` | Warp (Mac) | Next pane |
 | `pane.next` | WezTerm (Windows) | Next pane |
 | `pane.next` | Windows Terminal | MoveFocusNextInOrder |
 | `pane.pick` | iTerm2 (Mac) | iTerm2 has no pick-a-pane-by-letter action |
 | `pane.pick` | WezTerm (Mac) | Jump to a pane by letter |
-| `pane.pick` | Warp (Mac) | no pick-a-pane-by-letter action |
 | `pane.pick` | WezTerm (Windows) | Jump to a pane by letter |
 | `pane.pick` | Windows Terminal | No verified mapping in the versioned Windows Terminal reference; this is not a claim of unsupported functionality. |
 | `pane.previous` | iTerm2 (Mac) | Previous pane |
 | `pane.previous` | WezTerm (Mac) | Previous pane |
-| `pane.previous` | Warp (Mac) | Previous pane |
 | `pane.previous` | WezTerm (Windows) | Previous pane |
 | `pane.previous` | Windows Terminal | MoveFocusPreviousInOrder |
 | `pane.resize_down` | iTerm2 (Mac) | Move pane divider down |
 | `pane.resize_down` | WezTerm (Mac) | Resize pane downwards |
-| `pane.resize_down` | Warp (Mac) | Move pane divider down |
 | `pane.resize_down` | WezTerm (Windows) | Resize pane downwards |
 | `pane.resize_down` | Windows Terminal | ResizePaneDown |
 | `pane.resize_left` | iTerm2 (Mac) | Move pane divider left |
 | `pane.resize_left` | WezTerm (Mac) | Resize pane leftwards |
-| `pane.resize_left` | Warp (Mac) | Move pane divider left |
 | `pane.resize_left` | WezTerm (Windows) | Resize pane leftwards |
 | `pane.resize_left` | Windows Terminal | ResizePaneLeft |
 | `pane.resize_right` | iTerm2 (Mac) | Move pane divider right |
 | `pane.resize_right` | WezTerm (Mac) | Resize pane rightwards |
-| `pane.resize_right` | Warp (Mac) | Move pane divider right |
 | `pane.resize_right` | WezTerm (Windows) | Resize pane rightwards |
 | `pane.resize_right` | Windows Terminal | ResizePaneRight |
 | `pane.resize_up` | iTerm2 (Mac) | Move pane divider up |
 | `pane.resize_up` | WezTerm (Mac) | Resize pane upwards |
-| `pane.resize_up` | Warp (Mac) | Move pane divider up |
 | `pane.resize_up` | WezTerm (Windows) | Resize pane upwards |
 | `pane.resize_up` | Windows Terminal | ResizePaneUp |
 | `pane.split_down` | iTerm2 (Mac) | Split stacked |
 | `pane.split_down` | WezTerm (Mac) | Split stacked |
-| `pane.split_down` | Warp (Mac) | Split stacked |
 | `pane.split_down` | WezTerm (Windows) | Split stacked |
 | `pane.split_down` | Windows Terminal | Split down, duplicating the profile; does not clone a running program or create a worktree. |
 | `pane.split_right` | iTerm2 (Mac) | Split side by side |
 | `pane.split_right` | WezTerm (Mac) | Split side by side |
-| `pane.split_right` | Warp (Mac) | Split side by side |
 | `pane.split_right` | WezTerm (Windows) | Split side by side |
 | `pane.split_right` | Windows Terminal | Split right, duplicating the profile; does not clone a running program or create a worktree. |
 | `pane.swap` | iTerm2 (Mac) | iTerm2 has no swap-with-pane-by-letter action |
 | `pane.swap` | WezTerm (Mac) | Swap with a pane by letter |
-| `pane.swap` | Warp (Mac) | no swap-panes action |
 | `pane.swap` | WezTerm (Windows) | Swap with a pane by letter |
 | `pane.swap` | Windows Terminal | No verified mapping in the versioned Windows Terminal reference; this is not a claim of unsupported functionality. |
 | `pane.to_tab` | iTerm2 (Mac) | Break pane out into its own tab |
 | `pane.to_tab` | WezTerm (Mac) | Break pane out into its own tab |
-| `pane.to_tab` | Warp (Mac) | panes move between tabs only by dragging |
 | `pane.to_tab` | WezTerm (Windows) | Break pane out into its own tab |
 | `pane.to_tab` | Windows Terminal | No verified mapping in the versioned Windows Terminal reference; this is not a claim of unsupported functionality. |
 | `pane.to_window` | iTerm2 (Mac) | Move pane to new window |
 | `pane.to_window` | WezTerm (Mac) | Move pane to new window |
-| `pane.to_window` | Warp (Mac) | panes move to a new window only by dragging |
 | `pane.to_window` | WezTerm (Windows) | Move pane to new window |
 | `pane.to_window` | Windows Terminal | Move the active pane into a new window; no default shortcut. |
 | `pane.zoom` | iTerm2 (Mac) | Zoom pane (toggle) |
 | `pane.zoom` | WezTerm (Mac) | Zoom pane (toggle) |
-| `pane.zoom` | Warp (Mac) | Maximize pane (toggle) |
 | `pane.zoom` | WezTerm (Windows) | Zoom pane (toggle) |
 | `pane.zoom` | Windows Terminal | TogglePaneZoom |
 | `scrollback.clear` | iTerm2 (Mac) | Clear scrollback |
 | `scrollback.clear` | WezTerm (Mac) | Clear scrollback |
-| `scrollback.clear` | Warp (Mac) | Clear blocks |
 | `scrollback.clear` | WezTerm (Windows) | Clear scrollback |
 | `scrollback.clear` | Windows Terminal | ClearBuffer |
 | `scrollback.save_handoff` | iTerm2 (Mac) | Save scrollback to .handoff/ and copy absolute path Requires: iTerm2 Python runtime and bootstrap daemon. |
 | `scrollback.save_handoff` | WezTerm (Mac) | Save scrollback to .handoff/ and copy absolute path |
-| `scrollback.save_handoff` | Warp (Mac) | no action saves output to a file; Copy Command Output (⌥⇧⌘C) copies one block |
 | `scrollback.save_handoff` | WezTerm (Windows) | Save scrollback to .handoff/ and copy absolute path |
 | `scrollback.save_handoff` | Windows Terminal | No verified mapping in the versioned Windows Terminal reference; this is not a claim of unsupported functionality. |
 | `scrollback.search` | iTerm2 (Mac) | Search the scrollback |
 | `scrollback.search` | WezTerm (Mac) | Search the scrollback |
-| `scrollback.search` | Warp (Mac) | Find |
 | `scrollback.search` | WezTerm (Windows) | Search the scrollback |
 | `scrollback.search` | Windows Terminal | FindText |
 | `selection.copy_mode` | iTerm2 (Mac) | Copy mode (select text with the keyboard) |
 | `selection.copy_mode` | WezTerm (Mac) | Copy mode (select text with the keyboard) |
-| `selection.copy_mode` | Warp (Mac) | no keyboard selection over output |
 | `selection.copy_mode` | WezTerm (Windows) | Copy mode (select text with the keyboard) |
 | `selection.copy_mode` | Windows Terminal | ToggleMarkMode |
 | `selection.quick_select` | iTerm2 (Mac) | No verified equivalent of WezTerm Quick Select in the managed iTerm2 profile. |
 | `selection.quick_select` | WezTerm (Mac) | Quick select (copy a path, hash or URL) |
-| `selection.quick_select` | Warp (Mac) | no hint mode; double-click smart-selects paths and URLs |
 | `selection.quick_select` | WezTerm (Windows) | Quick select (copy a path, hash or URL) |
 | `selection.quick_select` | Windows Terminal | No verified mapping in the versioned Windows Terminal reference; this is not a claim of unsupported functionality. |
 | `tab.close` | iTerm2 (Mac) | Close tab (asks first) |
 | `tab.close` | WezTerm (Mac) | Close tab immediately |
-| `tab.close` | Warp (Mac) | Close tab |
 | `tab.close` | WezTerm (Windows) | Close tab immediately |
 | `tab.close` | Windows Terminal | No verified mapping in the versioned Windows Terminal reference; this is not a claim of unsupported functionality. |
 | `tab.move_left` | iTerm2 (Mac) | Move tab left |
 | `tab.move_left` | WezTerm (Mac) | Move tab left |
-| `tab.move_left` | Warp (Mac) | Move tab left |
 | `tab.move_left` | WezTerm (Windows) | Move tab left |
 | `tab.move_left` | Windows Terminal | MoveTabBackward |
 | `tab.move_right` | iTerm2 (Mac) | Move tab right |
 | `tab.move_right` | WezTerm (Mac) | Move tab right |
-| `tab.move_right` | Warp (Mac) | Move tab right |
 | `tab.move_right` | WezTerm (Windows) | Move tab right |
 | `tab.move_right` | Windows Terminal | MoveTabForward |
 | `tab.new` | iTerm2 (Mac) | New tab, in the same directory |
 | `tab.new` | WezTerm (Mac) | New tab, in the same directory |
-| `tab.new` | Warp (Mac) | New tab, in the same directory |
 | `tab.new` | WezTerm (Windows) | New tab, in the same directory |
 | `tab.new` | Windows Terminal | OpenNewTab |
 | `tab.next` | iTerm2 (Mac) | Next tab |
 | `tab.next` | WezTerm (Mac) | Next tab |
-| `tab.next` | Warp (Mac) | Next tab |
 | `tab.next` | WezTerm (Windows) | Next tab |
 | `tab.next` | Windows Terminal | NextTab |
 | `tab.previous` | iTerm2 (Mac) | Previous tab |
 | `tab.previous` | WezTerm (Mac) | Previous tab |
-| `tab.previous` | Warp (Mac) | Previous tab |
 | `tab.previous` | WezTerm (Windows) | Previous tab |
 | `tab.previous` | Windows Terminal | PrevTab |
 | `tab.rename` | iTerm2 (Mac) | Rename tab (empty to reset) |
 | `tab.rename` | WezTerm (Mac) | Rename tab |
-| `tab.rename` | Warp (Mac) | Rename tab |
 | `tab.rename` | WezTerm (Windows) | Rename tab |
 | `tab.rename` | Windows Terminal | OpenTabRenamer |
 | `tab.select` | iTerm2 (Mac) | Jump to tab 1 to 9 |
 | `tab.select` | WezTerm (Mac) | Jump to tab 1 to 9 |
-| `tab.select` | Warp (Mac) | Jump to tab 1 to 8; ⌘9 is the last tab |
 | `tab.select` | WezTerm (Windows) | Jump to tab 1 to 9 |
 | `tab.select` | Windows Terminal | Ctrl+Alt+1–8 selects indexed tabs; Ctrl+Alt+9 selects the last tab. |
 | `window.appearance` | iTerm2 (Mac) | Toggle light and dark mode Requires: iTerm2 Python runtime and bootstrap daemon. |
 | `window.appearance` | WezTerm (Mac) | Toggle light and dark mode |
-| `window.appearance` | Warp (Mac) | no built-in action flips between two themes; Warp stays on the Mocha theme |
 | `window.appearance` | WezTerm (Windows) | Toggle light and dark mode |
 | `window.appearance` | Windows Terminal | The configured Windows Terminal shortcut sends the shared tmux toggle; the upstream reference has no default mapping. |
 | `window.fullscreen` | iTerm2 (Mac) | Toggle fullscreen |
 | `window.fullscreen` | WezTerm (Mac) | Toggle fullscreen |
-| `window.fullscreen` | Warp (Mac) | Toggle fullscreen (macOS menu key; Warp's input owns ⌘⏎) |
 | `window.fullscreen` | WezTerm (Windows) | Toggle fullscreen |
 | `window.fullscreen` | Windows Terminal | ToggleFullscreen |
 | `window.new` | iTerm2 (Mac) | New window |
 | `window.new` | WezTerm (Mac) | New window |
-| `window.new` | Warp (Mac) | New window |
 | `window.new` | WezTerm (Windows) | New window |
 | `window.new` | Windows Terminal | OpenNewWindow |
 
 ## Sources and checks
 
 - iTerm2: [native definitions](../iterm2/lib/iterm_profile.py). Inherited helper entries remain unverified.
-- Warp: [native definitions](../warp/lib/warp_config.py), written into `~/.warp/keybindings.yaml` by `warp/install.sh`. Warp defaults were read from Warp's open-source client, not from the installed app.
 - WezTerm: [native definitions](../wezterm/lib/shortcuts.lua), evaluated for both platforms with custom callbacks replaced by no-ops during inspection. The native suites test callback behavior separately.
 - Windows Terminal v1.24.12741.0: [upstream defaults](https://raw.githubusercontent.com/microsoft/terminal/v1.24.12741.0/src/cascadia/TerminalSettingsModel/defaults.json). The JSON reference retains the source digest. User overrides are not inspected.
 - Gap reasons: [coverage exceptions](../tools/terminal-binding-gaps.json). New behaviors require a record or explicit gap in every target.

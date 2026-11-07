@@ -9,10 +9,9 @@ The project decisions below override shared standards.
 
 - **Stack:** bash, Lua and Python; no distributable Python package.
   `pyproject.toml` declares project metadata, pytest/xdist development dependencies, uv settings, pytest configuration, ruff and mypy.
-  No setup-step tests: tests cover runtime code (`wezterm/lib`, `iterm2/agent.py`, `warp/lib`, `notify.sh`, the opencode plugin). Setup facts live in `BOM.md`.
+  No setup-step tests: tests cover runtime code (`wezterm/lib`, `iterm2/agent.py`, `notify.sh`, the opencode plugin). Setup facts live in `BOM.md`.
 - **Architecture decisions:**
   - iTerm2 and WezTerm are interchangeable; a behavior change lands in both halves or is recorded as a gap in `PARITY.md`.
-  - Warp is opt-in on Mac and best effort: a behavior change updates `warp/lib/warp_config.py` or names the Warp gap; the binding reference rejects a behavior with neither.
   - Packs (`lib/packs.sh`, `work_template/`) are the integration point for work-specific layering; base stays generic.
   - Third-party payload (plugin code, themes, plists) is never committed; Obsidian installs plugins by id.
   - Each tool keeps its own theme on purpose; the color says which tool is in front.

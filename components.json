@@ -164,32 +164,6 @@
       "risk": "safe"
     },
     {
-      "id": "warp",
-      "title": "Warp settings and keybindings",
-      "platforms": ["mac"],
-      "installed": ["lib/check.sh", "app", "Warp.app"],
-      "owns": [
-        "warp/**"
-      ],
-      "check": ["warp/install.sh", "--check"],
-      "apply": ["warp/install.sh"],
-      "activate": {"kind": "rerun", "safe": true},
-      "risk": "safe"
-    },
-    {
-      "id": "orca",
-      "title": "Orca terminal preferences (optional)",
-      "platforms": ["mac", "linux", "windows"],
-      "owns": [
-        "orca/**"
-      ],
-      "check": null,
-      "apply": null,
-      "activate": {"kind": "reload", "safe": false,
-                   "hint": "optional: compare orca/settings.json with Orca Settings; dt does not install Orca, write profiles or verify live preferences"},
-      "risk": "ask"
-    },
-    {
       "id": "skills",
       "title": "agent skill links",
       "platforms": ["mac", "linux"],

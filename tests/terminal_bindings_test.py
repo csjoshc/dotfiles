@@ -95,9 +95,6 @@ class MatrixTests(unittest.TestCase):
         self.assertEqual(wt["status"], "default-reference")
         self.assertEqual(data["sources"]["windows-terminal"]["version"], "v1.24.12741.0")
         self.assertEqual(data["verification"], "Configuration inspection only; no live GUI behavior verified.")
-        warp = {behavior: rows[behavior]["targets"]["warp-mac"] for behavior in ("tab.previous", "pane.clone_right")}
-        self.assertEqual((warp["tab.previous"]["chord"], warp["tab.previous"]["status"]), ("⌘←", "configured"))
-        self.assertEqual(warp["pane.clone_right"]["status"], "unsupported")
 
     def test_generated_artifacts_are_current_and_stale_output_is_rejected(self):
         result = subprocess.run([sys.executable, "-B", str(ROOT / "tools/terminal_bindings.py"), "--check"],
@@ -122,8 +119,6 @@ class MatrixTests(unittest.TestCase):
         self.assertEqual(targets["iterm2-mac"]["action"]["Text"], "bootstrap_save_scrollback()")
         self.assertEqual(targets["iterm2-mac"]["requires"], ["iTerm2 Python runtime and bootstrap daemon"])
         self.assertIn(("AllowClipboardAccess", True), profile.PREFERENCES)
-        self.assertEqual(targets["warp-mac"]["status"], "unsupported")
-        self.assertIn("no action saves output to a file", targets["warp-mac"]["description"])
         self.assertEqual(targets["windows-terminal"]["status"], "unverified")
         self.assertIn("versioned Windows Terminal reference", targets["windows-terminal"]["description"])
 

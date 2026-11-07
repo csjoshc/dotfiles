@@ -84,7 +84,6 @@ covers = [
   "components.json",
   "iterm2/install.sh",
   "lib/*",
-  "orca/**",
   "tests/dt/*",
   "tools/*",
   "wezterm/lib/panes.lua",
@@ -141,14 +140,6 @@ covers = [
   "wsl/program_clone_lease.py",
 ]
 
-[warp]
-suite = "warp"
-covers = [
-  "theme/*",
-  "warp/*",
-  "wezterm/notify.sh",
-]
-
 # The tmux tests load wsl/tmux.conf and the helpers it binds, and wezterm/omp/e2e_test.py reads zsh/zshrc.
 # The three wsl/ entries are every wsl/ path but wsl/tests/.
 [wezterm]
@@ -159,7 +150,6 @@ covers = [
   "tests/terminal_bindings_test.py",
   "theme/*",
   "tools/terminal_bindings.py",
-  "warp/*",
   "wezterm/*",
   "windows/*",
   "wsl/[!t]*",

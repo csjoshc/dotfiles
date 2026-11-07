@@ -39,24 +39,6 @@
       "description": "WezTerm Windows-only override that preserves Ctrl input for WSL zsh."
     }
   },
-  "warp-mac": {
-    "font.disable_ctrl_equals": {
-      "status": "not-applicable",
-      "description": "WezTerm Windows-only override that preserves Ctrl input for WSL zsh."
-    },
-    "font.disable_ctrl_minus": {
-      "status": "not-applicable",
-      "description": "WezTerm Windows-only override that preserves Ctrl input for WSL zsh."
-    },
-    "font.disable_ctrl_zero": {
-      "status": "not-applicable",
-      "description": "WezTerm Windows-only override that preserves Ctrl input for WSL zsh."
-    },
-    "font.disable_ctrl_plus": {
-      "status": "not-applicable",
-      "description": "WezTerm Windows-only override that preserves Ctrl input for WSL zsh."
-    }
-  },
   "wezterm-windows": {},
   "windows-terminal": {
     "window.appearance": {

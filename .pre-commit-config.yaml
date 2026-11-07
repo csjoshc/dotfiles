@@ -14,7 +14,7 @@ repos:
         entry: ruff check --fix
         language: system
         types: [python]
-        files: ^(git|harness|iterm2|skills|tests|warp|wezterm|wsl|windows|tools)/
+        files: ^(git|harness|iterm2|skills|tests|wezterm|wsl|windows|tools)/
         exclude: ^skills/\.vendor/
       - id: mypy
         name: mypy
@@ -22,7 +22,7 @@ repos:
         language: system
         pass_filenames: false
         types: [python]
-        files: ^(git|harness|iterm2|skills|tests|warp|wezterm|wsl|windows|tools)/
+        files: ^(git|harness|iterm2|skills|tests|wezterm|wsl|windows|tools)/
         exclude: ^skills/\.vendor/
       - id: shellcheck
         name: shellcheck
@@ -37,7 +37,7 @@ repos:
         entry: python -B tools/terminal_bindings.py --check
         language: python
         pass_filenames: false
-        files: ^(iterm2/lib/iterm_profile\.py|warp/lib/warp_config\.py|wezterm/(lib/(shortcuts|platform)\.lua|export_bindings\.lua)|tools/.*|tests/terminal_bindings_test\.py|docs/terminal-bindings\.(md|json))$
+        files: ^(iterm2/lib/iterm_profile\.py|wezterm/(lib/(shortcuts|platform)\.lua|export_bindings\.lua)|tools/.*|tests/terminal_bindings_test\.py|docs/terminal-bindings\.(md|json))$
       - id: skill-audit
         name: skills compliance
         # The skills tree's own lint: frontmatter, names, refs, hidden unicode, line budget.

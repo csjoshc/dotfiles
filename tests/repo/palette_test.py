@@ -36,7 +36,6 @@ TINT_LIGHT = {"tint_light.waiting", "tint_light.error", "tint_light.done"}
 LATTE_ANSI = {f"latte.{n}" for n in ("base", "blue", "mauve", "red", "subtext0", "subtext1", "surface1",
                                       "surface2", "text")} | {f"ink.{n}" for n in ("green", "teal", "yellow")}
 ROLES = {
-    "orca/settings.json": {"latte.overlay2", "latte.mauve", "ink.green", "ink.yellow", "ink.teal"},
     "iterm2/lib/iterm_profile.py": ANSI | {"sky"} | LATTE_ANSI | {"ink.sky", "latte.overlay2"},
     "iterm2/lib/agent.py": TAB | TINT | TINT_LIGHT,
     "wezterm/lib/look.lua": {"blue", "crust", "mantle", "overlay0", "subtext0", "surface1", "surface2", "text", "yellow"}
@@ -46,7 +45,6 @@ ROLES = {
     "wezterm/lib/broadcast.lua": {"crust", "red"},
     "wezterm/notify.sh": TAB | TINT | TINT_LIGHT,
     "wezterm/wsl_bridge.py": TINT | TINT_LIGHT,
-    "warp/lib/warp_config.py": ANSI - {"base"} | {"mantle"},
     "windows/terminal.json": ANSI | {"mantle", "overlay0", "overlay1"} | LATTE_ANSI | {"latte.mantle", "latte.crust", "latte.overlay0", "latte.overlay2"},
     "wsl/theme-dark.conf": TAB | {"base", "blue", "crust", "mantle", "overlay1", "surface1", "surface2", "text"},
     "wsl/theme-light.conf": {f"latte.{n}" for n in ("base", "blue", "mantle", "red", "subtext0", "surface1", "surface2", "text")} | {"ink.green", "ink.yellow"},
