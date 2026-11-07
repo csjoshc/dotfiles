@@ -51,16 +51,6 @@ autoload -Uz add-zsh-hook
 # Resolve through the live zshrc symlink once, rather than spawning readlink
 # for every prompt. The metadata helper already bounds Git/tmux operations.
 _bootstrap_pane_context_script="${${(%):-%x}:A:h}/pane-context.py"
-# A new shell must not inherit another shell's native notification identity.
-unset BOOTSTRAP_TERMINAL_TARGET
-_bootstrap_terminal_target() {
-  unset BOOTSTRAP_TERMINAL_TARGET
-  [[ -n ${WT_SESSION-} && -z ${TMUX-} && ${HERDR_ENV-} != 1 ]] || return 0
-  local target
-  target=$(command python3 "${_bootstrap_pane_context_script:h}/terminal_target.py" "$$" 2>/dev/null) || return 0
-  [[ -z $target ]] || export BOOTSTRAP_TERMINAL_TARGET=$target
-  return 0
-}
 # Read only Git's small HEAD file at prompts; metadata subprocesses run only
 # when its path/content changes. Linked worktrees and submodules use a gitdir file.
 _bootstrap_git_context_key() {
@@ -86,21 +76,15 @@ _bootstrap_git_context_key() {
   return 0
 }
 _bootstrap_pane_context() {
-  [[ ( -n ${TMUX-} && ${TMUX_PANE-} == %<-> ) ||
-     ( -z ${TMUX-} && -n ${WT_SESSION-} ) ]] || return 0
+  [[ -n ${TMUX-} && ${TMUX_PANE-} == %<-> ]] || return 0
   local REPLY
   _bootstrap_git_context_key
   _bootstrap_context_key=$REPLY
-  if [[ -n ${TMUX-} && ${TMUX_PANE-} == %<-> ]]; then
-    command python3 "$_bootstrap_pane_context_script" "$TMUX_PANE" >/dev/null 2>&1 || true
-  elif [[ -z ${TMUX-} && -n ${WT_SESSION-} ]]; then
-    command python3 "${_bootstrap_pane_context_script:h}/native-notify.py" clear >/dev/null 2>&1 || true
-  fi
+  command python3 "$_bootstrap_pane_context_script" "$TMUX_PANE" >/dev/null 2>&1 || true
   return 0
 }
 _bootstrap_refresh_pane_context() {
-  [[ ( -n ${TMUX-} && ${TMUX_PANE-} == %<-> ) ||
-     ( -z ${TMUX-} && -n ${WT_SESSION-} ) ]] || return 0
+  [[ -n ${TMUX-} && ${TMUX_PANE-} == %<-> ]] || return 0
   local REPLY
   _bootstrap_git_context_key
   [[ ${_bootstrap_context_key-} == $REPLY ]] || _bootstrap_pane_context
@@ -108,7 +92,6 @@ _bootstrap_refresh_pane_context() {
 }
 _bootstrap_initial_pane_context() {
   add-zsh-hook -d precmd _bootstrap_initial_pane_context
-  _bootstrap_terminal_target
   _bootstrap_pane_context
 }
 add-zsh-hook chpwd _bootstrap_pane_context
