@@ -4,7 +4,7 @@
    Run: pwsh -NoProfile -STA -File tests/terminal/platforms/windows/run.ps1
 #>
 param([string]$Distro = 'Ubuntu-24.04',
-      [ValidateSet('Terminal','WezTerm','Both')][string]$Frontend = 'Terminal',
+      [ValidateSet('WezTerm')][string]$Frontend = 'WezTerm',
       [ValidateSet('Native','Macros','Appearance','All')][string]$Suite = 'Native')
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
