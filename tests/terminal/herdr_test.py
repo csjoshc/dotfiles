@@ -721,6 +721,43 @@ def test_linked_worktree_helper_reaches_pane_get_and_its_sidebar_row_passes_conf
     assert checked.returncode == 0 and "config: ok" in checked.stdout, checked.stdout + checked.stderr
 
 
+@pytest.mark.slow
+@pytest.mark.skipif(not os.environ.get("REVIEWR_HERDR_TEST_PLUGIN"),
+                    reason="opt-in: REVIEWR_HERDR_TEST_PLUGIN names an installed reviewr plugin checkout")
+def test_review_opens_the_claimed_worktree_not_the_agents_checkout_and_toggles_it_off(herdr, tmp_path):
+    _, path, env = herdr
+    git_env = dict(env, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1", GIT_AUTHOR_NAME="Test",
+                   GIT_COMMITTER_NAME="Test", GIT_AUTHOR_EMAIL="test@example.invalid",
+                   GIT_COMMITTER_EMAIL="test@example.invalid")
+    repo = tmp_path / "repo"
+    tree = repo / ".worktrees/feature"
+    for args in (["init", "-q", "-b", "main", "--template=", str(repo)],
+                 ["-C", str(repo), "commit", "-qm", "initial", "--allow-empty"],
+                 ["-C", str(repo), "worktree", "add", "-q", "-b", "feature", str(tree)]):
+        subprocess.run(["git", *args], env=git_env, check=True, capture_output=True, timeout=5)
+    # Linking a built checkout skips the plugin's networked build step.
+    api(path, "plugin.link", {"path": os.environ["REVIEWR_HERDR_TEST_PLUGIN"]})
+    workspace = api(path, "workspace.create", {"cwd": str(repo), "focus": True})["workspace"]["workspace_id"]
+    agent = api(path, "pane.list", {"workspace_id": workspace})["panes"][0]["pane_id"]
+    pane_env = dict(git_env, HERDR_SOCKET_PATH=str(path), HERDR_PANE_ID=agent)
+    claim = subprocess.run([sys.executable, str(ROOT / "wsl/herdr_worktree.py"), str(tree)], env=pane_env,
+                           cwd=repo, capture_output=True, text=True, timeout=10)
+    assert claim.returncode == 0, claim.stderr
+
+    def reviewing():
+        return [Path(item["cwd"]).resolve() for pane in api(path, "pane.list", {"workspace_id": workspace})["panes"]
+                for item in api(path, "pane.process_info", {"pane_id": pane["pane_id"]})["process_info"].get(
+                    "foreground_processes", [])
+                if Path((item.get("argv") or [""])[0]).name == "herdr-reviewr"]
+
+    # The agent pane sits at the primary checkout; the first press reviews its claim, the second closes it.
+    for expected in ([tree.resolve()], []):
+        result = subprocess.run([sys.executable, str(ROOT / "wezterm/herdr/macros.py"), "review"], env=pane_env,
+                                capture_output=True, text=True, timeout=30)
+        assert result.returncode == 0, result.stderr
+        wait_for(lambda expected=expected: reviewing() == expected)
+
+
 def test_session_owner_snapshot_pins_herdr_terminal_and_process_generations(herdr):
     home, path, env = herdr
     origin = api(path, "workspace.create", {"cwd": str(home), "focus": True})["root_pane"]["pane_id"]

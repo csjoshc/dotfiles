@@ -132,6 +132,19 @@ def test_a_reissued_pane_id_on_another_terminal_starts_without_the_old_claims(mo
     assert new.shown() == "b@b"
 
 
+def test_claimed_reads_the_live_claims_in_label_order_without_reporting(module, env, tmp_path):
+    client = FakeClient(env)
+    gone, kept = tree(module, tmp_path, "gone", "g"), tree(module, tmp_path, "kept", "k")
+    module.main(["--extra", kept], env, client)
+    module.main([gone], env, client)
+    calls = len(client.calls)
+    assert module.claimed(client, client.current()) == [gone, kept]
+    del module.repos[gone]
+    assert module.claimed(client, client.current()) == [kept]
+    assert module.claimed(client, {"pane_id": "w1:p1", "terminal_id": "terminal-2"}) == []
+    assert len(client.calls) == calls
+
+
 def test_a_long_label_keeps_its_extra_count_inside_herdrs_80_character_limit(module, env, tmp_path):
     client = FakeClient(env)
     module.main([tree(module, tmp_path, "x" * 60, "y" * 40)], env, client)
