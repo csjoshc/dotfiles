@@ -298,16 +298,64 @@ def browser(client):
     client.open_tab(pane["workspace_id"], cwd if cwd and Path(cwd).is_dir() else client.env["HOME"], [binary])
 
 
-def review(client):
-    # Herdr's own plugin_action key does nothing at all when the plugin is missing; this says so.
+def reviewr_cwd(client, pane):
+    """The directory pane's reviewr UI reviews, or None; reviewr's own toggle finds its panes by argv too."""
     try:
-        client.call("plugin.action.invoke", plugin_id="persiyanov.reviewr", action_id="toggle")
+        info = client.call("pane.process_info", pane_id=pane)["process_info"]
     except HerdrError as error:
-        if error.code != "plugin_not_found":
+        if error.code != "pane_not_found":
             raise
-        hint = "install it with the command in BOM.md (WezTerm section)"
-        client.call("notification.show", title="reviewr is not installed", body=hint)
-        raise ValueError("reviewr is not installed; " + hint) from None
+        return None
+    for process in info.get("foreground_processes", []):
+        argv = process.get("argv") or [""]
+        if Path(process.get("argv0") or argv[0]).stem == "herdr-reviewr" and "--action" not in argv:
+            return process.get("cwd") or ""
+    return None
+
+
+def worktree_of(path):
+    try:
+        return herdr_worktree.toplevel(path) if path else None
+    except ValueError:
+        return None
+
+
+def review(client):
+    # reviewr's toggle reviews the focused pane's cwd, the primary checkout for an agent that only
+    # claimed a worktree, so the claim picks the repo and the plugin's pane entrypoint opens it.
+    pane = client.current()
+    fd = os.open(runtime_directory(client.env) / "review.lock", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        listed = client.call("pane.list", workspace_id=pane["workspace_id"])["panes"]
+        open_panes = {item["pane_id"]: cwd for item in listed if (cwd := reviewr_cwd(client, item["pane_id"])) is not None}
+        target = None
+        if pane["pane_id"] not in open_panes:
+            claims = herdr_worktree.claimed(client, pane)
+            target = claims[0] if claims else worktree_of(pane.get("foreground_cwd") or pane.get("cwd"))
+        for item in open_panes:
+            try:
+                client.close(item)
+            except HerdrError as error:
+                if error.code != "pane_not_found":
+                    raise
+        if open_panes and (target is None or target in map(worktree_of, open_panes.values())):
+            return
+        if target is None:
+            raise ValueError("nothing to review: the focused pane is not in a git worktree")
+        try:
+            opened = client.call("plugin.pane.open", plugin_id="persiyanov.reviewr", entrypoint="pane", placement="split",
+                                 target_pane_id=pane["pane_id"], direction="right", cwd=target, focus=True)
+        except HerdrError as error:
+            if error.code != "plugin_not_found":
+                raise
+            hint = "install it with the command in BOM.md (WezTerm section)"
+            client.call("notification.show", title="reviewr is not installed", body=hint)
+            raise ValueError("reviewr is not installed; " + hint) from None
+        # Held until the pane reads as reviewr, so a quick second press closes it instead of opening another.
+        deadline = time.monotonic() + 5
+        while reviewr_cwd(client, opened["plugin_pane"]["pane"]["pane_id"]) is None and time.monotonic() < deadline:
+            time.sleep(.05)
 
 
 COMMANDS = {

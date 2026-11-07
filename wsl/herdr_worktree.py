@@ -57,19 +57,31 @@ def change(claims, mode, path):
     return dict(claims, primary=path)
 
 
+def state_file(client, pane):
+    # The server identity and terminal id keep a reissued pane id from inheriting old claims.
+    key = hashlib.sha256(f"{client.identity}|{pane['pane_id']}|{pane['terminal_id']}".encode()).hexdigest()[:32]
+    return runtime_directory(client.env) / "worktrees" / f"{key}.json"
+
+
+def load(state):
+    return json.loads(state.read_text()) if state.exists() else {"primary": None, "extras": []}
+
+
+def claimed(client, pane):
+    """The pane's live claims, the one its $worktree label names first; reads only."""
+    claims = load(state_file(client, pane))
+    return [item for item in (claims["primary"], *claims["extras"]) if item and alive(item)]
+
+
 def update(client, pane, mode, path=None):
     """Apply one claim change to the pane, drop dead worktrees and report what is left."""
     pane = client.get(pane)
-    # The server identity and terminal id keep a reissued pane id from inheriting old claims.
-    key = hashlib.sha256(f"{client.identity}|{pane['pane_id']}|{pane['terminal_id']}".encode()).hexdigest()[:32]
-    directory = runtime_directory(client.env)
-    (directory / "worktrees").mkdir(mode=0o700, exist_ok=True)
-    state = directory / "worktrees" / f"{key}.json"
-    lock = os.open(directory / "worktrees.lock", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+    state = state_file(client, pane)
+    state.parent.mkdir(mode=0o700, exist_ok=True)
+    lock = os.open(state.parent.parent / "worktrees.lock", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
     with os.fdopen(lock, "a") as handle:
         fcntl.flock(handle, fcntl.LOCK_EX)
-        claims = json.loads(state.read_text()) if state.exists() else {"primary": None, "extras": []}
-        claims = change(claims, mode, path)
+        claims = change(load(state), mode, path)
         claims["primary"] = claims["primary"] if claims["primary"] and alive(claims["primary"]) else None
         claims["extras"] = [item for item in dict.fromkeys(claims["extras"])
                             if item != claims["primary"] and alive(item)]

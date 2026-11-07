@@ -82,31 +82,140 @@ def test_browser_opens_in_its_own_tab_in_the_invoking_panes_space_and_directory(
     run.assert_not_called()
 
 
-def test_review_toggles_the_installed_plugin_pane(monkeypatch):
-    monkeypatch.syspath_prepend(str(ROOT / "wsl"))
-    commands = importlib.import_module("herdr_commands")
-    client = Mock(env={})
-    commands.run(["review"], {}, client)
-    client.call.assert_called_once_with("plugin.action.invoke", plugin_id="persiyanov.reviewr", action_id="toggle")
+REPO, TREE = "/repo", "/repo/.worktrees/a"
 
 
-def test_review_without_the_plugin_says_how_to_install_it(monkeypatch):
+def HerdrError(method, code):
+    return importlib.import_module("herdr_backend").HerdrError(method, code)
+
+
+class Space:
+    """One Herdr space: a focused pane at the primary checkout and any reviewr panes, by process."""
+
+    def __init__(self, tmp_path, reviewers=(), focused="w1:p1", open_error=None, slow=0):
+        self.env = {"XDG_STATE_HOME": str(tmp_path)}
+        self.panes = {"w1:p1": REPO, **dict(reviewers)}
+        self.reviewers, self.focused, self.open_error, self.slow = dict(reviewers), focused, open_error, slow
+        self.closed, self.opened, self.notified = [], [], []
+
+    def get(self, pane):
+        if pane not in self.panes:
+            raise HerdrError("pane.get", "pane_not_found")
+        return {"pane_id": pane, "terminal_id": "t-" + pane, "workspace_id": "w1", "foreground_cwd": self.panes[pane]}
+
+    def current(self):
+        return self.get(self.focused)
+
+    def close(self, pane):
+        self.get(pane)
+        self.closed.append(pane)
+        del self.panes[pane]
+
+    def call(self, method, **params):
+        if method == "pane.list":
+            assert params == {"workspace_id": "w1"}
+            return {"panes": [self.get(pane) for pane in self.panes]}
+        if method == "pane.process_info":
+            pane = params["pane_id"]
+            if self.slow and pane in self.opened:
+                self.slow -= 1
+                return {"process_info": {}}
+            argv = ["/plugins/reviewr/bin/herdr-reviewr"] if pane in self.reviewers else ["bash"]
+            return {"process_info": {"foreground_processes": [{"argv": argv, "cwd": self.panes.get(pane)}]}}
+        if method == "plugin.pane.open":
+            if self.open_error:
+                raise HerdrError(method, self.open_error)
+            pane = f"w1:p{len(self.panes) + 5}"
+            self.panes[pane] = self.reviewers[pane] = params["cwd"]
+            self.opened.append(pane)
+            return {"plugin_pane": {"pane": {"pane_id": pane}}}
+        if method == "notification.show":
+            self.notified.append(params)
+            return {}
+        raise AssertionError(method)
+
+
+@pytest.fixture
+def review(monkeypatch):
+    """Run the review macro with claims and git top levels faked: pure tests start no git."""
     monkeypatch.syspath_prepend(str(ROOT / "wsl"))
     commands = importlib.import_module("herdr_commands")
-    client = Mock(env={})
-    client.call.side_effect = [importlib.import_module("herdr_backend").HerdrError("plugin.action.invoke", "plugin_not_found"),
-                               {"shown": True}]
+    claims = []
+
+    def toplevel(path):
+        if not path.startswith(REPO):
+            raise ValueError(f"not a git worktree: {path}")
+        return TREE if path.startswith(TREE) else REPO
+
+    monkeypatch.setattr(commands.herdr_worktree, "claimed", lambda client, pane: list(claims))
+    monkeypatch.setattr(commands.herdr_worktree, "toplevel", toplevel)
+
+    def run(space, claim=None):
+        claims[:] = [claim] if claim else []
+        commands.run(["review"], space.env, space)
+        return space
+
+    return run
+
+
+def opened_on(space):
+    return [space.reviewers[pane] for pane in space.opened]
+
+
+def test_review_opens_the_claimed_worktree_beside_an_agent_at_the_primary_checkout(review, tmp_path):
+    space = Space(tmp_path)
+    calls = []
+    original = space.call
+    space.call = lambda method, **params: calls.append((method, params)) or original(method, **params)
+    review(space, TREE)
+    assert ("plugin.pane.open", dict(plugin_id="persiyanov.reviewr", entrypoint="pane", placement="split",
+                                     target_pane_id="w1:p1", direction="right", cwd=TREE, focus=True)) in calls
+    assert space.closed == []
+
+
+def test_review_without_a_claim_reviews_the_focused_panes_live_worktree(review, tmp_path):
+    space = Space(tmp_path)
+    space.panes["w1:p1"] = REPO + "/src"
+    assert opened_on(review(space)) == [REPO]
+
+
+def test_review_closes_the_pane_already_reviewing_the_target(review, tmp_path):
+    space = review(Space(tmp_path, {"w1:p2": TREE}), TREE)
+    assert space.closed == ["w1:p2"] and space.opened == []
+
+
+def test_review_replaces_a_pane_reviewing_another_worktree(review, tmp_path):
+    space = review(Space(tmp_path, {"w1:p2": REPO}), TREE)
+    assert space.closed == ["w1:p2"] and opened_on(space) == [TREE]
+
+
+def test_review_from_inside_the_review_pane_closes_it(review, tmp_path):
+    space = review(Space(tmp_path, {"w1:p2": REPO}, focused="w1:p2"), TREE)
+    assert space.closed == ["w1:p2"] and space.opened == []
+
+
+def test_review_outside_git_with_nothing_open_says_so_and_opens_nothing(review, tmp_path):
+    space = Space(tmp_path)
+    space.panes["w1:p1"] = "/tmp/plain"
+    with pytest.raises(ValueError, match="nothing to review"):
+        review(space)
+    assert space.opened == []
+
+
+def test_review_waits_until_its_new_pane_reads_as_reviewr(review, tmp_path):
+    space = review(Space(tmp_path, slow=2), TREE)
+    assert space.slow == 0 and opened_on(space) == [TREE]
+
+
+def test_review_without_the_plugin_says_how_to_install_it(review, tmp_path):
+    space = Space(tmp_path, open_error="plugin_not_found")
     with pytest.raises(ValueError, match="BOM.md"):
-        commands.run(["review"], {}, client)
-    method, params = client.call.call_args.args[0], client.call.call_args.kwargs
-    assert method == "notification.show" and "BOM.md" in params["body"]
+        review(space, TREE)
+    assert "BOM.md" in space.notified[0]["body"]
 
 
-def test_review_keeps_other_herdr_errors(monkeypatch):
-    monkeypatch.syspath_prepend(str(ROOT / "wsl"))
-    commands = importlib.import_module("herdr_commands")
-    client = Mock(env={})
-    client.call.side_effect = importlib.import_module("herdr_backend").HerdrError("plugin.action.invoke", "plugin_disabled")
+def test_review_keeps_other_herdr_errors(review, tmp_path):
+    space = Space(tmp_path, open_error="plugin_disabled")
     with pytest.raises(ValueError, match="plugin_disabled"):
-        commands.run(["review"], {}, client)
-    assert client.call.call_count == 1
+        review(space, TREE)
+    assert space.notified == []
