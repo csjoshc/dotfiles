@@ -14,6 +14,20 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 import procinfo
+from herdr_backend import Client as HerdrClient
+from herdr_backend import active as in_herdr
+
+
+def source_pane(env):
+    if in_herdr(env):
+        return env.get('HERDR_ACTIVE_PANE_ID') or env['HERDR_PANE_ID']
+    return env.get('TMUX_PANE', '')
+
+
+def pane_environment(env, pane):
+    if in_herdr(env):
+        return dict(env, HERDR_ACTIVE_PANE_ID=pane, HERDR_PANE_ID=pane)
+    return dict(env, TMUX_PANE=pane)
 
 
 def process(pid):
@@ -90,10 +104,21 @@ def explicit_session(argv, *, required=True):
 
 
 def snapshot(binary, pane, env):
-    if not re.fullmatch(r'%\d+', pane) or env.get('TMUX_PANE') != pane or not env.get('TMUX'):
-        raise ValueError('OpenCode source pane does not match the caller')
-    pane_pid = int(subprocess.check_output(
-        ['tmux', 'display-message', '-p', '-t', pane, '#{pane_pid}'], env=env, text=True, timeout=3))
+    client, identity = None, {}
+    if in_herdr(env):
+        client = HerdrClient(env)
+        current = client.get(pane)
+        caller = client.get(source_pane(env))
+        if (current['pane_id'], current['terminal_id']) != (caller['pane_id'], caller['terminal_id']):
+            raise ValueError('OpenCode source pane does not match the caller')
+        identity = dict(server=client.identity, terminal_id=current['terminal_id'])
+        pane = current['pane_id']
+        pane_pid = client.process_id(pane)
+    else:
+        if not re.fullmatch(r'%\d+', pane) or env.get('TMUX_PANE') != pane or not env.get('TMUX'):
+            raise ValueError('OpenCode source pane does not match the caller')
+        pane_pid = int(subprocess.check_output(
+            ['tmux', 'display-message', '-p', '-t', pane, '#{pane_pid}'], env=env, text=True, timeout=3))
     shell = process(pane_pid)
     pid = shell.tpgid  # Controlling terminal foreground process group.
     if pid <= 0:
@@ -109,7 +134,12 @@ def snapshot(binary, pane, env):
     for key in ('HOME', 'XDG_STATE_HOME'):
         if selected.get(key, '') != env.get(key, ''):
             raise ValueError('OpenCode source uses a different service home')
-    return {'pid': pid, 'start': fields.start, 'tty': fields.tty,
+    if client:
+        after = client.get(pane)
+        if (after['pane_id'] != pane or after['terminal_id'] != identity['terminal_id']
+                or client.process_id(pane) != pane_pid):
+            raise ValueError('OpenCode pane changed during snapshot')
+    return {**identity, 'pid': pid, 'start': fields.start, 'tty': fields.tty,
             'directory': os.path.realpath(procinfo.cwd(pid)), 'argv': argv, 'pane': pane}
 
 
@@ -167,8 +197,10 @@ def verify(binary, session, pane, env):
     if session in service.api('session.active'):
         raise ValueError('OpenCode source session is processing')
     params = {'location[directory]': before['directory']}
+    command = ('printf "%s\\n" "$HERDR_SOCKET_PATH" "$HERDR_PANE_ID"' if in_herdr(env)
+               else 'printf "%s\\n" "$TMUX" "$TMUX_PANE"')
     receipt = service.api('shell.create', {
-        'command': 'printf "%s\\n" "$TMUX" "$TMUX_PANE"', 'metadata': {'sessionID': session}}, **params)
+        'command': command, 'metadata': {'sessionID': session}}, **params)
     shell = receipt['id']
     try:
         deadline = time.monotonic() + 3
@@ -179,7 +211,18 @@ def verify(binary, session, pane, env):
             time.sleep(.05)
         else:
             raise ValueError('OpenCode source environment receipt timed out')
-        if output.replace('\r\n', '\n').splitlines() != [env['TMUX'], pane]:
+        values = output.replace('\r\n', '\n').splitlines()
+        if in_herdr(env):
+            if len(values) != 2 or values[0] != env['HERDR_SOCKET_PATH']:
+                raise ValueError('OpenCode session environment belongs to another terminal')
+            client = HerdrClient(env)
+            receipt_pane = client.get(values[1])
+            matches = (client.identity == before['server']
+                       and receipt_pane['terminal_id'] == before['terminal_id']
+                       and receipt_pane['pane_id'] == before['pane'])
+        else:
+            matches = values == [env['TMUX'], pane]
+        if not matches:
             raise ValueError('OpenCode session environment belongs to another terminal')
     finally:
         service.api('shell.remove', id=shell, **params)

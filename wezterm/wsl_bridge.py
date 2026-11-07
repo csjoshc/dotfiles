@@ -171,6 +171,12 @@ def main():
     if operation == "appearance-path":
         print(Path(appearance_state_home()) / "dotfiles/appearance")
         return 0
+    elif operation == "herdr-refresh":
+        if args:
+            raise ValueError("Herdr refresh takes no arguments")
+        os.environ["XDG_STATE_HOME"] = appearance_state_home()
+        return subprocess.run([sys.executable, str(Path(__file__).resolve().parent / "herdr/attach.py"),
+                               "--refresh"], check=False, timeout=20).returncode
     elif operation == "appearance-apply":
         server, = args
         mode = appearance.read_mode(Path(appearance_state_home()) / "dotfiles/appearance")

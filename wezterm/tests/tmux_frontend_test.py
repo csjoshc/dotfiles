@@ -67,6 +67,25 @@ class ConfigSelectionTests(unittest.TestCase):
         # Ctrl+Tab is the next tab (user key 13), as it is natively.
         self.assertRegex(tmux, r'CTRL +Tab +-> +SendString\("\\u\{1b\}\[9013~"\)')
 
+    def test_cmd_up_and_down_switch_spaces_only_where_the_backend_has_them(self):
+        # Herdr spaces and native workspaces switch; tmux leaves the keys unbound because cycling
+        # sessions would share one session between windows and orphan the one left behind.
+        herdr, native, tmux = (self.default_table(show_keys(WEZ, f)) for f in ("herdr", "native", "tmux"))
+        for key, herdr_input, step in (("UpArrow", "(", -1), ("DownArrow", ")", 1)):
+            with self.subTest(key=key):
+                self.assertRegex(herdr, rf'\n\s*SUPER +{key} +-> +SendString\("\\u\{{2\}}{re.escape(herdr_input)}"\)')
+                self.assertRegex(native, rf"\n\s*SUPER +{key} +-> +SwitchWorkspaceRelative\({step}\)")
+                self.assertNotRegex(tmux, rf"\n\s*SUPER +{key} ")
+        self.assertNotIn("SwitchWorkspaceRelative", tmux)
+
+    def test_review_chord_exists_only_under_herdr(self):
+        # reviewr is a Herdr plugin; the backups have no review pane, so the chord stays free.
+        herdr, native, tmux = (self.default_table(show_keys(WEZ, f)) for f in ("herdr", "native", "tmux"))
+        # WezTerm folds Shift into the key: Cmd+Shift+V shows as SUPER V.
+        self.assertRegex(herdr, r'\n\s*SUPER +V +-> +SendString\("\\u\{2\}r"\)')
+        for table in (native, tmux):
+            self.assertNotRegex(table, r"\n\s*(SUPER +V|SHIFT \| SUPER +[vV]) ")
+
     def test_native_opt_out_keeps_native_splits(self):
         out = show_keys(WEZ, "native")
         self.assertIn("SplitHorizontal", out)
@@ -76,9 +95,9 @@ class ConfigSelectionTests(unittest.TestCase):
     def test_native_file_switches_the_mac_default(self):
         with tempfile.TemporaryDirectory() as tmp:
             config = Path(tmp)
-            for name in ("wezterm.lua", "lib", "tmux"):
+            for name in ("wezterm.lua", "lib", "tmux", "herdr"):
                 (config / name).symlink_to(WEZ / name)
-            self.assertRegex(show_keys(config, None), self.TMUX_SPLIT)
+            self.assertIn(r'SendString("\u{2}v")', show_keys(config, None))
             (config / "native").touch()
             self.assertIn("SplitHorizontal", show_keys(config, None))
 
@@ -93,23 +112,28 @@ class ConfigSelectionTests(unittest.TestCase):
 local wezterm = require("wezterm")
 package.path = package.path .. ";{WEZ}/lib/?.lua"
 wezterm.config_dir = {str(config)!r}
-local first = require("tmux_frontend").enabled()
+local first = require("frontend").selected()
 io.open(wezterm.config_dir .. "/native", "w"):close()
-package.loaded.tmux_frontend = nil -- a reload loads the module afresh
-wezterm.log_error("FRONTEND " .. tostring(first) .. " " .. tostring(require("tmux_frontend").enabled()))
+package.loaded.frontend = nil -- a reload loads the module afresh
+wezterm.log_error("FRONTEND " .. tostring(first) .. " " .. tostring(require("frontend").selected()))
 return {{}}
 """)
-            self.assertIn("FRONTEND true true", show_keys(config, None))
+            self.assertIn("FRONTEND herdr herdr", show_keys(config, None))
 
     @unittest.skipUnless(sys.platform == "darwin", "the fallback guards the Mac default")
-    def test_missing_tmux_link_falls_back_to_native(self):
+    def test_missing_herdr_link_fails_without_silently_changing_backend(self):
         with tempfile.TemporaryDirectory() as tmp:
             config = Path(tmp)
-            for name in ("wezterm.lua", "lib"):
-                (config / name).symlink_to(WEZ / name)
+            (config / "lib").symlink_to(WEZ / "lib")
+            (config / "wezterm.lua").write_text(f"""
+local ok, result = pcall(dofile, "{WEZ}/wezterm.lua")
+print("CONFIG:" .. tostring(ok) .. ":" .. tostring(result))
+return {{}}
+""")
             out = show_keys(config, None)
-            self.assertIn("SplitHorizontal", out)
-            self.assertIn("run bootstrap.sh", out)
+            self.assertIn("CONFIG:false:", out)
+            self.assertIn("Herdr configuration missing", out)
+            self.assertNotIn("Using the native setup", out)
 
 
 class KeyMapTests(unittest.TestCase):
@@ -789,6 +813,35 @@ class SessionTests(unittest.TestCase):
         proc.wait(10)
         writes = re.findall(rb"\x1b\]52;[^;]*;([^\x07\x1b]*)", bytes(proc.output))
         self.assertEqual(writes, [b"aGVsbG8="], "a click wrote the clipboard")
+
+    def test_option_click_on_the_cursor_row_sends_arrows_to_the_clicked_cell(self):
+        # The program never echoes, so its cursor stays on "l" (x=11) and every click measures from it.
+        # It runs in the inactive right pane, so the click must use pane-relative cells and focus it.
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp) / "keys"
+            program = f"printf 'prompt> hello world\\033[8D'; stty raw -echo; exec cat > {shlex.quote(str(log))}"
+            self.tmux("-f", str(TMUX_DIR / "tmux.conf"), "new-session", "-d", "-s", "o", "-c", "/tmp", "sleep 300")
+            pane = self.tmux("split-window", "-h", "-d", "-P", "-F", "#{pane_id}", "-t", "o:", program).strip()
+            proc = self.window(30)
+            self.wait(lambda: any(s[1] == "1" for s in self.sessions()), "no attach")
+            self.wait(lambda: self.tmux("display-message", "-p", "-t", pane, "#{cursor_x}").strip() == "11"
+                      and log.exists(), "the program did not start")
+            left, top = map(int, self.tmux("display-message", "-p", "-t", pane, "#{pane_left} #{pane_top}").split())
+            row = top + 2
+
+            def alt_click(x, y):
+                # SGR button 8 is Meta: the left button with Option (Alt off the Mac) held.
+                for end in "Mm":
+                    proc.stdin.write(f"\x1b[<8;{left + x + 1};{row + y}{end}".encode())
+                    proc.stdin.flush()
+                    time.sleep(0.15)
+
+            alt_click(14, 1)  # another row: refused, so nothing may arrive
+            alt_click(14, 0)
+            alt_click(8, 0)
+            expected = b"\x1b[C" * 3 + b"\x1b[D" * 3
+            self.wait(lambda: len(log.read_bytes()) >= len(expected), "the clicks sent too few arrows")
+            self.assertEqual(log.read_bytes(), expected)
 
     def test_close_pane_closes_a_plain_program_at_once(self):
         self.tmux("-f", str(TMUX_DIR / "tmux.conf"), "new-session", "-d", "-s", "c")

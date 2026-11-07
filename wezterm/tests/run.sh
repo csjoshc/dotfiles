@@ -28,6 +28,7 @@ set -u
 # The suites below test the native mux setup; the tmux_*_test.py files cover the tmux default.
 export WEZTERM_FRONTEND=native
 here=$(cd "$(dirname "$0")" && pwd)
+. "$here/../../tests/host_env.sh"
 bin=/Applications/WezTerm.app/Contents/MacOS
 . "$here/run_dispatch.sh"
 if (( $# )); then
@@ -43,6 +44,10 @@ cleanup() { [[ -n $server ]] && kill "$server" 2>/dev/null; rm -rf "$tmp"; }
 trap cleanup EXIT
 
 status=0
+echo "== Herdr frontend and generated config (headless)"
+uv run --frozen --project "$here/../.." pytest -q -p no:xdist \
+  "$here/herdr_frontend_test.py" "$here/herdr_config_test.py" || status=1
+
 echo "== logic"
 out=$("$bin/wezterm" --config-file "$here/logic_test.lua" show-keys 2>&1 | grep -E "LOGIC TEST|FAIL")
 echo "$out"

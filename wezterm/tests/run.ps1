@@ -76,6 +76,9 @@ try {
     }
     & python -X utf8 -B -I (Join-Path (Split-Path -Parent $root) 'tests/terminal_bindings_test.py')
     if ($LASTEXITCODE -ne 0) { $failures++ }
+    & uv run --frozen --project (Split-Path -Parent $root) pytest -q -p no:xdist `
+        (Join-Path $PSScriptRoot 'herdr_frontend_test.py') (Join-Path $PSScriptRoot 'herdr_config_test.py')
+    if ($LASTEXITCODE -ne 0) { $failures++ }
     & python (Join-Path $PSScriptRoot 'test_install.py')
     if ($LASTEXITCODE -ne 0) { $failures++ }
     & python (Join-Path $PSScriptRoot 'windows_wsl_test.py')

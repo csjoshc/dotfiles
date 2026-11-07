@@ -31,6 +31,10 @@ fi
 if [ "$mode" = stage ] && [[ $cmd == *$'\n'* || $cmd == *$'\r'* ]]; then
   echo "side-pane: stage takes a single line" >&2; exit 2
 fi
+if [[ -n ${HERDR_SOCKET_PATH:-} && -n ${HERDR_ACTIVE_PANE_ID:-${HERDR_PANE_ID:-}} ]]; then
+  root=$(dirname "$(realpath -- "${BASH_SOURCE[0]}")")/../../..
+  exec python3 "$root/wsl/herdr_backend.py" side-pane "$mode" "$cmd"
+fi
 
 # Every wezterm cli call passes --no-auto-start: with the mux gone, it would wait ~5 s for one.
 if [ "$mode" = close ]; then

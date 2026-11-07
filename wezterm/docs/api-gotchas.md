@@ -2,7 +2,8 @@
 
 Traps found while building this config, all checked against the installed build (20261010).
 Read this before changing `wezterm/lib/`.
-WezTerm uses tmux by default on Mac and Windows; see `PARITY.md#tmux-backend` for ownership.
+WezTerm defaults to Herdr on Mac and Windows; tmux and native remain explicit backups.
+See `PARITY.md` for ownership, accepted gaps and incomplete Windows/visual acceptance.
 The native fallback still uses WezTerm's pane, tab-bar, session and status APIs described below.
 
 ## Calls that fail quietly
@@ -109,9 +110,18 @@ Run it as `env -u WEZTERM_UNIX_SOCKET wezterm cli --prefer-mux list` to reach th
 Use the GUI socket for `wezterm cli` operations on a live session.
 Moving or resizing panes through the server socket desyncs the GUI's view.
 
+Herdr's outer local PTY does not reliably receive `WEZTERM_UNIX_SOCKET`.
+Herdr custom commands execute server-side, so even a captured startup GUI socket cannot identify a later invoking client.
+That is why Herdr move-to-window moves the pane to a new space instead of launching a GUI; headless configuration evaluation launches nothing.
+Failed or uncertain launches never trigger a source move; their private logs remain available, and a window may have opened.
+
 ## Mouse clicks in capturing TUIs
 
 `lib/links.lua` Nops Cmd+click Down so the press pairs with the Cmd+click Up binding, and sets `swallow_mouse_click_on_pane_focus` so focusing a pane does not forward the click. Plain clicks remain available to mouse-capturing TUIs.
+
+No Lua API returns the cell a click landed on, so Option+click-to-move-cursor cannot be built in WezTerm.
+`window:current_event()` in a mouse binding returns only `{ Up = { streak, button } }`; the coordinates stay in the GUI's private pane state, read only by selection actions, whose result Lua sees as text.
+`pane:get_cursor_position()` alone is not enough. The tmux backup does it in tmux instead (`wsl/tmux.conf`, `M-MouseUp1Pane`), because tmux receives the Option+click with cell coordinates.
 
 ## Windows
 

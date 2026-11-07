@@ -7,6 +7,7 @@
 "tests/dt/lint_test.py" = []
 "tests/dt/manifest_test.py" = [
   "harness/apply.py",
+  "wezterm/herdr/*",
 ]
 "tests/dt/real_repo_test.py" = [
   "bootstrap.sh",

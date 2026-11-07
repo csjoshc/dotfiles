@@ -48,8 +48,14 @@ class WindowsTmuxTests(unittest.TestCase):
             config["keys"] = result.stdout.split("key_tables =", 1)[0]
             return config
 
-    def test_windows_default_attaches_tmux_in_the_wsl_domain(self):
+    def test_windows_default_herdr_keeps_explicit_host(self):
         config = self.config()
+        self.assertEqual(config["env"]["DOTFILES_HERDR_HOST"], "wezterm")
+        self.assertIn("/herdr/attach.sh", config["domains"][0]["default_prog"][2])
+        self.assertFalse(config["tab_bar"])
+
+    def test_explicit_tmux_attaches_in_the_wsl_domain(self):
+        config = self.config("tmux")
         self.assertEqual(config["domain"], "WSL:" + DISTRO)
         program = config["domains"][0]["default_prog"]
         self.assertEqual(program[:2], ["/usr/bin/zsh", "-lc"])
@@ -62,7 +68,7 @@ class WindowsTmuxTests(unittest.TestCase):
         self.assertNotEqual(config.get("tab_bar"), False)
 
     def test_tmux_keys_keep_windows_focus_distinct_from_resize(self):
-        keys = self.config()["keys"]
+        keys = self.config("tmux")["keys"]
         self.assertIn(r"key = 'LeftArrow', mods = 'SHIFT|ALT|CTRL', action = act.SendString '\u{1b}[9018~'", keys)
         self.assertIn(r"key = 'LeftArrow', mods = 'ALT|CTRL', action = act.SendString '\u{1b}[9022~'", keys)
         self.assertIn(r"key = 'X', mods = 'CTRL', action = act.SendString '\u{1b}[9031~'", keys)
@@ -70,7 +76,7 @@ class WindowsTmuxTests(unittest.TestCase):
         self.assertNotRegex(keys, r"act\.(SpawnTab|ActivateTab|CloseCurrentTab|ActivateCopyMode|QuickSelect)\b")
 
     def test_configured_argv_starts_a_real_tmux_client_through_wsl(self):
-        config = self.config()
+        config = self.config("tmux")
         name = "wezterm-test-" + uuid.uuid4().hex
         command = shlex.join(config["domains"][0]["default_prog"])
         proc = subprocess.Popen([*WSL, "env", "TERM=xterm-256color",

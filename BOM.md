@@ -89,14 +89,18 @@ Link targets are relative to each destination where the platform supports it.
 | `git/tidy.sh` | `~/.local/bin/git-tidy` (run as `git tidy`) | `bootstrap.sh` / `bootstrap-wsl.sh` |
 | `tools/dt.py` | `~/.local/bin/dt` | `bootstrap.sh` / `bootstrap-wsl.sh` |
 | `fresh/config.json` | `~/.config/fresh/config.json` | `bootstrap.sh` |
+| `fresh/init.ts` | `~/.config/fresh/init.ts` (follows the shared light/dark state with the Catppuccin themes) | `bootstrap.sh` |
 | `fresh/themes` | `~/.config/fresh/themes` | `bootstrap.sh` |
 | `wezterm/wezterm.lua` | `~/.config/wezterm/wezterm.lua` | `bootstrap.sh` |
 | `wezterm/lib` | `~/.config/wezterm/lib` | `bootstrap.sh` |
+| `wezterm/herdr` | `~/.config/wezterm/herdr` | `bootstrap.sh` |
+| `wsl/herdr_worktree.py` | `~/.local/bin/herdr-worktree` (shows an agent's claimed worktree in Herdr's sidebar) | `bootstrap.sh` / `bootstrap-wsl.sh` |
 | `wezterm/tmux` | `~/.config/wezterm/tmux` | `bootstrap.sh` |
 | `wezterm/notify.sh` | `~/.local/bin/wezterm-notify` | `bootstrap.sh` |
 | `wezterm/codex-notify.sh` | `~/.local/bin/wezterm-notify-codex` | `bootstrap.sh` |
 | `wezterm/opencode/wezterm-notify.js` | `~/.config/opencode/plugins/wezterm-notify.js` | `bootstrap.sh` |
 | `wezterm/omp/wezterm-notify.js` | `~/.omp/agent/extensions/wezterm-notify.js` | `harness/apply.py omp.notify` (Mac) |
+| `wezterm/omp/herdr-state.js` | `extensions/herdr-state.js` in `~/.omp/agent` and each pack OMP profile | `harness/apply.py omp.herdr` (Mac) |
 | `claude/themes/claude-orange.json` | `~/.claude/themes/claude-orange.json` | `bootstrap.sh` |
 | `agents/memory-context.sh` | `~/.local/bin/agent-memory-context` | `bootstrap.sh` |
 | `agents/notes-store-check.sh` | `~/.local/bin/notes-store-check` | `bootstrap.sh` |
@@ -184,11 +188,39 @@ Apps read these at launch; press-and-hold needs a logout.
 
 - Config is linked, so edits are live; WezTerm reloads on save.
 - `~/.config/wezterm/local.lua` is the per-machine override and must `return function(config) ... end`.
-- On Mac and Windows, WezTerm runs tmux by default (`wezterm/lib/tmux_frontend.lua`, `wezterm/tmux/`). Each WezTerm window attaches to a session on the `wezterm` server. On Windows that server runs in WSL.
-  An empty `~/.config/wezterm/native` file switches back to the native mux setup; `WEZTERM_FRONTEND=native|tmux` overrides both for a shell launch or a test.
-  Either switch takes effect when WezTerm restarts (quit the app), not on a config reload; on Mac the `tmux` link `bootstrap.sh` adds does too.
-  Panes open in the native mux server stay there after the switch; finish them first, or switch back to reach them.
-  Requires Homebrew `tmux` on Mac and Ubuntu `tmux` in WSL (`wsl/packages.apt`).
+- WezTerm defaults to Herdr on Mac and Windows; Windows runs Herdr inside WSL.
+  Homebrew supplies `herdr` on Mac (`Brewfile`), without a version pin or a second installer.
+  Homebrew `chafa` supplies the Mac media adapter; WSL already declares it in its package inventory.
+  Install the Linux binary inside WSL using the upstream instructions: https://herdr.dev/docs/install/
+  WSL bootstrap does not download Herdr; `dt` checks the Linux `herdr --version` prerequisite.
+  The Windows executable is not a substitute for the Linux runtime.
+  `WEZTERM_FRONTEND=herdr|tmux|native` takes precedence over the `frontend` file in the WezTerm config directory.
+  The file contains one of those words; without it, the old empty `native` marker still selects the native backup.
+  Restart WezTerm after changing selection; existing servers and panes are never migrated or terminated.
+  Missing Herdr fails visibly instead of silently starting tmux.
+  Keep Homebrew `tmux` on Mac and Ubuntu `tmux` in WSL (`wsl/packages.apt`) for the explicit backup.
+  Mac setup links the entire `wezterm/herdr/` directory; Windows setup junctions the entire `wezterm/` directory.
+  Python entry points resolve those links back to the checkout to load `wsl/` helpers and `theme/palette.json`; do not copy just the launch script.
+  The iTerm2 daemon snapshot includes `herdr_backend.py` because its shared lease helper imports it, even in native mode.
+  Herdr config is generated privately under `~/.local/state/dotfiles/herdr` (`XDG_STATE_HOME`) and shares the manual appearance state.
+  Herdr owns detection, attention and notifications; existing managed hooks no-op there and remain available for backups.
+  No Herdr hook installer competes with `harness/managed.json`.
+  Herdr identifies `omp` but ships no screen manifest for it and loads no local one, so `harness/apply.py omp.herdr` links `wezterm/omp/herdr-state.js`, which reports OMP's state to its Herdr pane; do not also run `herdr integration install omp`.
+  The reviewr plugin (https://github.com/persiyanov/herdr-reviewr, Cmd+Shift+V) is not in Homebrew; install it once on Mac and inside WSL with the command the missing-plugin notification shows (`INSTALL` in `wezterm/herdr/reviewr_plugin.py`), `herdr plugin install persiyanov/herdr-reviewr --ref <COMMIT>`.
+  `wezterm/herdr/reviewr_plugin.py` holds the pinned commit and why it was chosen; it builds that command for both, so the pin lives only there.
+  Check the preview shows that commit before confirming: its build step downloads the release binary and checks it only against a checksum from the same release.
+  Neither bootstrap nor `dt up` runs it, because it runs third-party build code from the network; to upgrade, change the pin and rerun the command (it replaces the old install), not `herdr plugin update`.
+  It installs under `$XDG_CONFIG_HOME/herdr/plugins` (not our private `HERDR_CONFIG_PATH`) and links `herdr-reviewr` into `~/.local/state/herdr/plugins/persiyanov.reviewr/bin` and, when it exists, `~/.local/bin`.
+  Once it is installed, the next WezTerm reload links `~/.config/herdr/plugins/config/persiyanov.reviewr/config.toml` to `~/.local/state/dotfiles/herdr/reviewr.toml`, which `attach.py` keeps on the Herdr theme name.
+  An existing file or other link there is never replaced: a real file keeps your own settings but stops the light/dark switch, and `dt` reports it.
+  On Mac the `herdr-reviewr` component of `dt` skips a machine without the plugin (an opt-in install, read from Herdr's `plugins.json`) and reports another commit or a missing or foreign config link; WSL has no such check yet.
+  The chord opens reviewr's pane itself, split right on the focused pane's claimed worktree (`PARITY.md`, Diff review), so reviewr's `toggle_placement` and `toggle_direction` settings do not apply to it.
+  reviewr knows only literal forge hosts, so an `origin` on an SSH alias (`github-second`) reads as an unsupported host.
+  An `upstream` remote with the github.com URL (`git config remote.upstream.skipFetchAll true`) clears that error, but the PR tab still finds no PR: it matches the branch's head through its tracking remote, whose push and fetch URLs are the alias (`Remotes::resolve` in reviewr's `src/git.rs`). Matching needs `origin` itself on github.com, or reviewr resolving SSH aliases.
+  To run the opt-in acceptance test, set `REVIEWR_HERDR_TEST_PLUGIN` to the install's `checkout` directory (`herdr plugin list --json`, `source.managed_path`); the test links it into a private server without the networked build.
+  Move-to-window (Cmd+Shift+N) moves the pane into a new Herdr space in the same window; every window attaches to the same server, so no GUI is launched.
+  Headless config inspection starts nothing.
+  Accepted gaps and outstanding Windows/visual acceptance are recorded in `PARITY.md`.
 - The tab bar layout was checked on nightly `20261010-083911-e2a98e1b`; after an upgrade look at the tab bar once.
 - `~/.wezterm.lua` or `WEZTERM_CONFIG_FILE` shadows the linked config; neither should exist.
 - Windows opens `Ubuntu-24.04` WSL login zsh (`WEZTERM_WSL_DISTRO` overrides); PowerShell stays in the launch menu.
@@ -204,8 +236,8 @@ Apps read these at launch; press-and-hold needs a logout.
 - Codex: `notify` in `~/.codex/config.toml` runs `~/.local/bin/wezterm-notify-codex` (done only; Codex has no approval or failure event). An existing `notify` command keeps working chained after `--then`; the header of `wezterm/codex-notify.sh` shows both forms. Ask before replacing a `notify` that is already set.
 - opencode loads the plugin from the link above once at service start: `opencode service restart` after linking.
 - Which agent raises which flag, per terminal: the matrix in `PARITY.md`.
-- `harness/` is the one writer of the keys this repo owns in agent configs, listed as data in `harness/managed.json`: Claude notify hooks, merge gate and `Read(~/.config/secrets/**)` deny; Codex merge gate and WSL lifecycle hooks; the Devin CLI merge gate; OpenCode skill and secret-store rules and the gate plugin; the OMP gate extension and config defaults; and in every agent, a `safety` part pointing it at cc-safety-net.
-  Extra profiles a pack launches (a gateway `CLAUDE_CONFIG_DIR`, a separate OMP agent directory) are listed in the pack's `harness/profiles.json`, linked into `~/.config/bootstrap/harness.d/`; they get the Claude keys and the OMP gate once their directory exists (created up front when the agent is installed), never the OMP defaults.
+- `harness/` is the one writer of the keys this repo owns in agent configs, listed as data in `harness/managed.json`: Claude notify hooks, merge gate and `Read(~/.config/secrets/**)` deny; Codex merge gate and WSL lifecycle hooks; the Devin CLI merge gate; OpenCode skill and secret-store rules and the gate plugin; the OMP gate and Herdr state extensions and config defaults; and in every agent, a `safety` part pointing it at cc-safety-net.
+  Extra profiles a pack launches (a gateway `CLAUDE_CONFIG_DIR`, a separate OMP agent directory) are listed in the pack's `harness/profiles.json`, linked into `~/.config/bootstrap/harness.d/`; they get the Claude keys and the OMP gate and Herdr links once their directory exists (created up front when the agent is installed), never the OMP defaults.
   A hook script this repo deletes has no removal pass to fall back on: the agent config that still names it is one hook that cannot run, and that cleanup went when every machine's apply check came back clean.
 
 

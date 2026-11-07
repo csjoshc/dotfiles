@@ -20,6 +20,7 @@ async function deliver(state, ctx, agentName, task, focus, observation) {
 }
 
 export default function bootstrapTerminalNotify(omp) {
+  if (process.env.HERDR_ENV === "1") return
   const pending = new Set()
   let lastState, observation, unsubscribe, focusEnabled = false
   let terminalFocus = 'unknown'

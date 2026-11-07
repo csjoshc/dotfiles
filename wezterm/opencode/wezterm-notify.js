@@ -51,7 +51,7 @@ export async function handle(ctx, deps, event) {
   if (paneId(pane)) await deps.notify(verb, pane)
 }
 
-// Runs `echo $WEZTERM_PANE` as a shell owned by the session, which gets the env its TUI sent.
+// Resolve routing in the TUI's environment, not the shared service's startup terminal.
 async function sessionPane(ctx, sessionID) {
   const api = async (op, params, body) => {
     const args = ["api", op, "--param", `location[directory]=${ctx.location.directory}`]
@@ -59,7 +59,7 @@ async function sessionPane(ctx, sessionID) {
     if (body) args.push("-d", JSON.stringify(body))
     return JSON.parse((await run(process.execPath, args)).stdout).data
   }
-  const command = 'echo "${WEZTERM_PANE:-$ITERM_SESSION_ID}"'
+  const command = 'if [ "${HERDR_ENV-}" = 1 ]; then printf "\\n"; else printf "%s\\n" "${WEZTERM_PANE:-$ITERM_SESSION_ID}"; fi'
   const shell = await api("shell.create", [], { command, metadata: { sessionID } })
   for (let i = 0; i < 20; i++) {
     await new Promise((resolve) => setTimeout(resolve, 100))
@@ -85,7 +85,11 @@ export default {
     if (deps.service) {
       delete process.env.WEZTERM_PANE
       delete process.env.ITERM_SESSION_ID
-    } else if (!process.env.WEZTERM_PANE && !process.env.ITERM_SESSION_ID) return
+      for (const name of Object.keys(process.env)) {
+        if (name.startsWith("HERDR_")) delete process.env[name]
+      }
+    } else if (process.env.HERDR_ENV === "1" ||
+      (!process.env.WEZTERM_PANE && !process.env.ITERM_SESSION_ID)) return
     const stop = new AbortController()
     void (async () => {
       for await (const event of ctx.event.subscribe({ signal: stop.signal })) {

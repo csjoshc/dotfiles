@@ -1,0 +1,11 @@
+id = "dotfiles.runtime"
+name = "Dotfiles process launcher"
+version = "0.1.0"
+min_herdr_version = "0.9.5"
+platforms = ["linux", "macos"]
+
+[[panes]]
+id = "launch"
+title = "Program"
+placement = "split"
+command = ["python3", "-c", "import os,runpy; runpy.run_path(os.path.join(os.environ['HERDR_PLUGIN_ROOT'],'launch.py'),run_name='__main__')"]

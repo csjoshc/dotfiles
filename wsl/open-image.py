@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Open an existing raster image with the registered Windows viewer."""
+"""Open an existing raster image with the registered Mac or Windows viewer."""
 import base64
 import os
 import runpy
@@ -28,6 +28,9 @@ def resolve_image(target, cwd):
 
 def open_image(target, cwd):
     path = resolve_image(target, cwd)
+    if sys.platform == 'darwin':
+        subprocess.run(['/usr/bin/open', str(path)], check=True, timeout=15)
+        return
     base = Path(__file__).resolve().parent
     native_path = subprocess.check_output(['wslpath', '-w', str(path)], text=True).rstrip('\n')
     helper = subprocess.check_output(['wslpath', '-w', str(base.parent / 'windows/lib/media.ps1')],

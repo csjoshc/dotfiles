@@ -6,6 +6,7 @@ bindkey '\e[1;5C' forward-word
 # Alt+C is the terminal's Cmd+C equivalent. Keep fzf's directory picker on
 # Ctrl+Alt+C instead; plain Ctrl+C keeps interrupting the foreground program.
 (( ${+widgets[fzf-cd-widget]} )) && bindkey '\e^C' fzf-cd-widget
+[[ ${HERDR_ENV-} == 1 ]] && return 0
 zmodload -F zsh/files b:zf_mkdir b:zf_mv b:zf_rm
 autoload -Uz add-zsh-hook
 

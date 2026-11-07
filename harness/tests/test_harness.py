@@ -377,6 +377,17 @@ class GateTests(HarnessCase):
         self.assertEqual(self.apply("omp.notify").returncode, 0)
         self.assertEqual(link.resolve(), (REPO / "wezterm/omp/wezterm-notify.js").resolve())
 
+    def test_omp_herdr_link_reaches_every_profile_on_mac_only(self):
+        # Herdr has no OMP screen manifest, so every OMP profile in a Herdr pane needs the reporter.
+        self.install("omp")
+        self.pack_profiles({"omp": ["~/.omp/profiles/work/agent"]})
+        links = [self.home / p / "extensions/herdr-state.js" for p in (".omp/agent", ".omp/profiles/work/agent")]
+        self.assertEqual(self.apply("omp.herdr", profile="wsl").returncode, 0)
+        self.assertFalse(any(link.exists() for link in links))
+        self.assertEqual(self.apply("omp.herdr").returncode, 0)
+        self.assertEqual({link.resolve() for link in links}, {(REPO / "wezterm/omp/herdr-state.js").resolve()})
+        self.assertEqual(self.apply("--check", "omp.herdr").returncode, 0)
+
 
 class DevinTests(HarnessCase):
     def devin(self, data):

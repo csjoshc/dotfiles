@@ -9,6 +9,9 @@ import uuid
 from pathlib import Path
 
 import procinfo
+from herdr_backend import Client as HerdrClient
+from herdr_backend import active as in_herdr
+from herdr_backend import valid_pane as valid_herdr_pane
 from opencode_session_owner import explicit_session
 
 CODEX_VALUE_OPTIONS = {'-c', '--config', '--enable', '--disable', '--remote', '--remote-auth-token-env',
@@ -67,11 +70,30 @@ def process(pid):
 
 
 def server(env):
+    if in_herdr(env):
+        return HerdrClient(env).identity
     return run(['tmux', 'display-message', '-p', '#{socket_path}:#{pid}'], env)
 
 
+def pane_pid(pane, env):
+    if in_herdr(env):
+        return HerdrClient(env).process_id(pane)
+    return int(run(['tmux', 'display-message', '-p', '-t', pane, '#{pane_pid}'], env))
+
+
+def close_pane(pane, env):
+    if in_herdr(env):
+        HerdrClient(env).close(pane)
+    else:
+        run(['tmux', 'kill-pane', '-t', pane], env, timeout=4)
+
+
+def valid_pane(pane, env):
+    return valid_herdr_pane(pane) if in_herdr(env) else bool(re.fullmatch(r'%\d+', pane))
+
+
 def snapshot(pane, env):
-    pid = int(run(['tmux', 'display-message', '-p', '-t', pane, '#{pane_pid}'], env))
+    pid = pane_pid(pane, env)
     root = process(pid)
     front = root.tpgid
     fields = process(front)
@@ -80,9 +102,13 @@ def snapshot(pane, env):
     argv = procinfo.argv(front)
     if not argv:
         raise ValueError('foreground argv is unavailable')
-    return dict(pane=pane, root_pid=pid, root_start=root.start, pid=front, start=fields.start,
-                tty=fields.tty, argv=argv, directory=procinfo.cwd(front),
-                executable=procinfo.executable(front), server=server(env))
+    proof = dict(pane=pane, root_pid=pid, root_start=root.start, pid=front, start=fields.start,
+                 tty=fields.tty, argv=argv, directory=procinfo.cwd(front),
+                 executable=procinfo.executable(front), server=server(env))
+    if in_herdr(env):
+        current = HerdrClient(env).get(pane)
+        proof.update(pane=current['pane_id'], terminal_id=current['terminal_id'])
+    return proof
 
 
 def rewrite(argv, lease):
@@ -210,6 +236,10 @@ def verify_pane(receipt, env):
     if 'proof' in receipt:
         if snapshot(pane, env) != receipt['proof']:
             raise ValueError('new pane process changed')
+    elif in_herdr(env):
+        pid = pane_pid(pane, env)
+        if pid != receipt['pane_pid'] or process(pid).start != receipt.get('pane_start'):
+            raise ValueError('new Herdr pane process generation changed')
     else:
         pid, dead = run(['tmux', 'display-message', '-p', '-t', pane,
                          '#{pane_pid} #{pane_dead}'], env).split()
@@ -220,6 +250,18 @@ def verify_pane(receipt, env):
                 raise ValueError('new pane process generation changed')
 
 
+def verify_lease(receipt, env, runner=None):
+    runner = runner or run
+    entries = json.loads(runner(['treehouse', 'status', '--json'], env, receipt['lease']))
+    if not isinstance(entries, list) or not all(
+            isinstance(entry, dict) and isinstance(entry.get('path'), str) for entry in entries):
+        raise ValueError('worktree lease listing is invalid')
+    matches = [entry for entry in entries if os.path.realpath(entry['path']) == receipt['lease']]
+    if (len(matches) != 1 or matches[0]['lease_id'] != receipt['lease_id']
+            or matches[0]['lease_holder'] != receipt['holder']):
+        raise ValueError('new worktree lease ownership changed')
+
+
 def rollback(receipt, env):
     """Reclaim only unchanged new resources; never force dirty/adopted work away."""
     try:
@@ -228,7 +270,7 @@ def rollback(receipt, env):
             verify_pane(receipt, env)
         if 'lease' not in receipt:
             if pane:
-                run(['tmux', 'kill-pane', '-t', pane], env, timeout=4)
+                close_pane(pane, env)
             return True
         git_env = dict(env, GIT_OPTIONAL_LOCKS='0')
         lease = receipt['lease']
@@ -238,7 +280,8 @@ def rollback(receipt, env):
             raise ValueError('new worktree changed')
         if pane:
             verify_pane(receipt, env)
-            run(['tmux', 'kill-pane', '-t', pane], env, timeout=4)
+            verify_lease(receipt, env)
+            close_pane(pane, env)
         run(['treehouse', 'return', lease, '--if-lease-id=' + receipt['lease_id'],
              '--if-lease-holder=' + receipt['holder']], env)
         return True
@@ -299,29 +342,34 @@ def allocate(argv, env, cwd=None):
         raise
 
 
-def clone(argv, env, *, wait_foreground=True):
-    target = env.get('TMUX_PANE', '')
+def clone(argv, env, *, wait_foreground=True, cwd=None):
+    target = ((env.get('HERDR_ACTIVE_PANE_ID') or env.get('HERDR_PANE_ID', ''))
+              if in_herdr(env) else env.get('TMUX_PANE', ''))
     origin = env.get('BOOTSTRAP_FANOUT_SOURCE_PANE', target)
     direction = env.get('BOOTSTRAP_CLONE_DIRECTION', 'down')
     percent = env.get('BOOTSTRAP_CLONE_PERCENT', '50')
-    if (not argv or not env.get('TMUX') or not re.fullmatch(r'%\d+', target) or not re.fullmatch(r'%\d+', origin)
+    if (not argv or not (in_herdr(env) or env.get('TMUX')) or not valid_pane(target, env) or not valid_pane(origin, env)
             or direction not in {'right', 'down'} or not re.fullmatch(r'[1-9][0-9]?', percent)):
         raise ValueError('invalid fan-out source/layout')
     validate_session_launch(argv)
     before = snapshot(target, env)
     receipt, succeeded, uncertain = None, False, False
     try:
-        receipt = allocate(argv, env)
+        receipt = allocate(argv, env, cwd)
         receipt.update(origin=origin, target=target, server=before['server'])
         path = Path(receipt.get('lease', receipt.get('cwd')))
         arguments = receipt.pop('argv')
         if snapshot(target, env) != before:
             raise ValueError('fan-out target changed before splitting')
-        pane = run(['tmux', 'split-window', '-d', '-P', '-F', '#{pane_id}',
-                    '-h' if direction == 'right' else '-v', '-l', percent + '%',
-                    '-t', target, '-c', str(path), '/usr/bin/env', '--', *arguments], env)
+        if in_herdr(env):
+            uncertain = True
+            pane = HerdrClient(env).spawn(target, str(path), direction, arguments, int(percent) / 100)
+        else:
+            pane = run(['tmux', 'split-window', '-d', '-P', '-F', '#{pane_id}',
+                        '-h' if direction == 'right' else '-v', '-l', percent + '%',
+                        '-t', target, '-c', str(path), '/usr/bin/env', '--', *arguments], env)
         uncertain = True
-        if not re.fullmatch(r'%\d+', pane) or pane in {origin, target}:
+        if not valid_pane(pane, env) or pane in {origin, target}:
             raise ValueError('invalid new pane identity; lease retained for review')
         receipt['pane'] = pane
         if not wait_foreground:
@@ -329,7 +377,7 @@ def clone(argv, env, *, wait_foreground=True):
             # a successful tmux split returns its ID even if the command exits.
             succeeded = True
             return receipt
-        receipt['pane_pid'] = int(run(['tmux', 'display-message', '-p', '-t', pane, '#{pane_pid}'], env))
+        receipt['pane_pid'] = pane_pid(pane, env)
         try:
             receipt['pane_start'] = process(receipt['pane_pid']).start
         except FileNotFoundError:
@@ -372,7 +420,7 @@ if __name__ == '__main__':
             sys.exit(0 if rollback(json.load(sys.stdin), dict(os.environ)) else 1)
         elif sys.argv[1:2] == ['--pane']:
             pane = json.load(sys.stdin)['pane']
-            if not re.fullmatch(r'%\d+', pane):
+            if not valid_pane(pane, os.environ):
                 raise ValueError('invalid receipt pane')
             print(pane)
         elif sys.argv[1:2] == ['--single']:

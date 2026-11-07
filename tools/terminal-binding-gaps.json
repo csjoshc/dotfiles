@@ -124,6 +124,18 @@
     "font.disable_ctrl_plus": {
       "status": "not-applicable",
       "description": "WezTerm Windows-only override that preserves Ctrl input for WSL zsh."
+    },
+    "space.previous": {
+      "status": "unsupported",
+      "description": "No space chord for the WSL/tmux session it runs; Windows Terminal's default Alt+Up focuses the pane above."
+    },
+    "space.next": {
+      "status": "unsupported",
+      "description": "No space chord for the WSL/tmux session it runs; Windows Terminal's default Alt+Down focuses the pane below."
+    },
+    "review.toggle": {
+      "status": "unsupported",
+      "description": "reviewr is a Herdr plugin; the WSL/tmux session Windows Terminal runs has no review pane."
     }
   }
 }
