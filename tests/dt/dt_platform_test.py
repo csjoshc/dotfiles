@@ -41,7 +41,7 @@ class HostIdentity(unittest.TestCase):
 
     def test_windows_detection_does_not_require_uname(self):
         with mock.patch.object(dt.host_platform.sys, "platform", "win32"), mock.patch.object(
-            dt.host_platform.os, "uname", side_effect=AssertionError("uname unavailable on Windows")
+            dt.host_platform.os, "uname", side_effect=AssertionError("uname unavailable on Windows"), create=True
         ):
             self.assertEqual(dt.host_platform.current_host(), {"host": "windows-wsl", "runtime": "windows"})
 

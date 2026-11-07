@@ -1,6 +1,6 @@
 # Native Linux developer host
 
-Status: migration plan. The first landed slice reports host identity in `dt --json`; it does not provision Linux.
+Status: migration plan. The first committed slice reports host identity in `dt --json`; it does not provision Linux.
 This plan describes the target and the checks required before making the new machine an everyday agent host.
 
 ## Decision and boundaries
