@@ -1,6 +1,6 @@
 # dotfiles
 
-Mac terminal configuration and native Windows Terminal/WezTerm frontends over WSL.
+Mac terminal configuration and the native Windows WezTerm frontend over WSL.
 An agent sets up a machine by reading `BOM.md` and reconciling it against what is installed.
 There is no installer to run; `bootstrap.sh` is a convenience for the deterministic parts.
 This file adds repo rules on top of the inherited global `~/AGENTS.md`.
@@ -77,7 +77,7 @@ If requirements are ambiguous or conflict, state your assumption and ask before 
   A gap one terminal cannot close is named in `PARITY.md`, never left implicit.
 - Opt-in frontends carry a keep-or-remove date in `PARITY.md`; a new frontend starts there.
   `tools/terminal_bindings.py` rejects a shortcut behavior with neither a record nor a gap in every target.
-- Windows supports both Windows Terminal with WSL/tmux and native WezTerm with WSL. Frontend adapters own UI behavior; shared Linux process, lease and agent policies live in `wsl/`. Mac-only behavior is marked in `BOM.md`.
+- Windows uses native WezTerm over WSL (Herdr default, explicit tmux/native backups). Frontend adapters own UI behavior; shared Linux process, lease and agent policies live in `wsl/`. Mac-only behavior is marked in `BOM.md`.
 - Never commit third-party plugin code, themes, plists, sessions, secrets or planning dirs.
   One exception: `obsidian/snippets/AnuPpuccin-extended-colorschemes.css` (upstream copy, see `BOM.md`).
 - Each tool keeps its own theme on purpose (Catppuccin terminals, AnuPpuccin Obsidian, Monokai Dimmed VS Code, Claude orange): the color says which tool is in front.
