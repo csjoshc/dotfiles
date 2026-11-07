@@ -511,14 +511,14 @@ def audit_permissions(config: PlatformConfig, logger: Logger) -> AuditResult:
 
 
 def repair_permissions(config: PlatformConfig, logger: Logger) -> bool:
-    """Allow this checkout's skills tree, deny the secret store, drop obsolete shared-store rules."""
+    """Allow this checkout's skills tree and deny the secret store."""
     path = config.config_path
     if path is None:
         logger.error("  No config path for permission repair")
         return False
     try:
         data, before = harness_common.load(path)
-        if harness_opencode.merge_permissions(data, opencode_rules(), HOME) is None:
+        if harness_opencode.merge_permissions(data, opencode_rules()) is None:
             return True
         path.parent.mkdir(parents=True, exist_ok=True)
         harness_common.save(path, data, before, time.strftime("%Y%m%d-%H%M%S"))

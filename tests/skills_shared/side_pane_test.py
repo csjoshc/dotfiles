@@ -63,6 +63,9 @@ class SidePaneWezTermTests(unittest.TestCase):
         (self.root / "wezterm").unlink()
         (self.root / "wezterm.exe").write_text(FAKE_WEZTERM)
         (self.root / "wezterm.exe").chmod(0o755)
+        # The fallback under test is WSL's; on macOS the script would reach pbcopy and the real clipboard.
+        (self.root / "uname").write_text("#!/bin/sh\necho Linux\n")
+        (self.root / "uname").chmod(0o755)
         result, _ = self.launch("stage")
         self.assertEqual(result.returncode, 1, result.stderr)
         self.assertIn("no supported terminal", result.stderr)
