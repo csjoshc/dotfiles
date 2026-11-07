@@ -117,7 +117,7 @@ Terminal-agnostic tests go in `tests/`, never under a terminal's folder.
 Runtime integration tests need mise and zsh; they use local synthetic Node installs, not downloads.
 From WezTerm, use `env -u WEZTERM_PANE tests/run.sh`; the iTerm2 notification tests inherit that variable.
 From tmux, also unset `TMUX` and `TMUX_PANE` for these runs; inherited values route the terminal notification tests through the live tmux backend instead of their fixtures (2026-11-05).
-From Herdr, unset every `HERDR_*` variable too: the notify helpers no-op inside Herdr, so the iTerm2, Warp and WezTerm notify suites fail (2026-11-06).
+From Herdr, unset every `HERDR_*` variable, `TERM_PROGRAM` and `DOTFILES_HERDR_HOST` too: the notify helpers no-op inside Herdr and the image tests switch to Kitty, so those suites fail (2026-11-06).
 Those suites also read the live appearance file; run them in dark mode (2026-11-06).
 Tests cover runtime code; do not add tests for one-time setup steps.
 Set `WEZTERM_TEST_PWSH` to a PowerShell executable to run the Windows argument and directory integration checks.
