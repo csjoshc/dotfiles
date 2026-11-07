@@ -53,6 +53,9 @@ class ProfileTests(unittest.TestCase):
         self.assertEqual(self.p["Option Key Sends"], 2)
         self.assertEqual(self.p["Right Option Key Sends"], 0)
 
+    def test_option_click_moves_the_cursor(self):
+        self.assertIs(dict(profile.PREFERENCES)["OptionClickMovesCursor"], True)
+
     def test_invoke_action_id(self):
         self.assertEqual(profile.INVOKE, 60)
         chord = profile._chord(0x41, profile.CMD | profile.SHIFT)

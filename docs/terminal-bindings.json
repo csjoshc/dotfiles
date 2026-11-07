@@ -1,6 +1,6 @@
 {
   "definition_sha256": {
-    "iterm2/lib/iterm_profile.py": "b22c109da0e22d68edb50ab9247ee1b4be576dddbc981419200500fc5120b2ea",
+    "iterm2/lib/iterm_profile.py": "b7ba0d5286ed7062bed4f119576a5917947549fa238d15bf732059a21ecabc54",
     "warp/lib/warp_config.py": "c095446d20f9e12e9c7547064ccdab99b89f58d501b82f5aca784cf7bfab2c8e",
     "wezterm/lib/shortcuts.lua": "f4199e2603a3629fc7ebdfda75eefe9324b6c57928b0f8b13d9c22332e202982",
     "wezterm/lib/platform.lua": "2cae579b5d9485c4607c76337bad6af946c2809da4355779940fbfc4ac8c6a73",
