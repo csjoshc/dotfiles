@@ -73,6 +73,7 @@ class WezTermExportTests(unittest.TestCase):
         for behavior, mac_chord, win_chord in (("space.previous", "⌘↑", "Alt+↑"), ("space.next", "⌘↓", "Alt+↓")):
             self.assertEqual((mac[behavior]["chord"], mac[behavior]["status"]), (mac_chord, "configured"))
             self.assertEqual((win[behavior]["chord"], win[behavior]["status"]), (win_chord, "configured"))
+        self.assertEqual((mac["browser.open"]["chord"], win["browser.open"]["chord"]), ("⇧⌘O", "Alt+Shift+O"))
         self.assertEqual(len(mac), len(data["wezterm-mac"]))
         self.assertEqual(len(win), len(data["wezterm-windows"]))
 
@@ -118,6 +119,11 @@ class MatrixTests(unittest.TestCase):
                 cell = rows[behavior]["targets"][target]
                 self.assertEqual((cell["status"], cell["chord"]), ("unsupported", ""), f"{target}/{behavior}")
                 self.assertIn("space", cell["description"])
+        # terminal-browser is bound under Herdr only; every other target names the gap.
+        for target in ("iterm2-mac", "warp-mac", "windows-terminal"):
+            cell = rows["browser.open"]["targets"][target]
+            self.assertEqual((cell["status"], cell["chord"]), ("unsupported", ""), target)
+            self.assertIn("Herdr-first", cell["description"])
 
     def test_generated_artifacts_are_current_and_stale_output_is_rejected(self):
         result = subprocess.run([sys.executable, "-B", str(ROOT / "tools/terminal_bindings.py"), "--check"],

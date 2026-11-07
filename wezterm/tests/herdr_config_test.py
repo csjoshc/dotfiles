@@ -31,6 +31,9 @@ def test_generated_configuration_keeps_native_attention_and_all_macro_bindings()
     assert config["keys"]["next_workspace"] == ["prefix+ctrl+]", "prefix+)"]
     assert config["keys"]["switch_tab"] == ""
     assert config["keys"]["detach"] == "prefix+q"
+    assert commands["prefix+o"]["type"] == "shell" and commands["prefix+o"]["command"].endswith(" browser")
+    # terminal-browser rewrites a Herdr config that does not say this, then reloads it.
+    assert config["terminal"]["kitty_graphics"] is True
 
 
 @pytest.mark.pure

@@ -85,6 +85,12 @@ manifest_check = false
                 process.wait(timeout=10)
 
 
+def with_fixture_runtime(rendered, original):
+    """The generated config with the fixture's shell and update settings; TOML allows one [terminal]."""
+    shell, rest = original.split("[terminal]\n", 1)[1].split("[session]", 1)
+    return rendered.replace("[terminal]\n", "[terminal]\n" + shell, 1) + "[session]" + rest
+
+
 def load_backend():
     sys.path.insert(0, str(ROOT / "wsl"))
     spec = importlib.util.spec_from_file_location("herdr_backend", ROOT / "wsl/herdr_backend.py")
@@ -500,7 +506,7 @@ def test_broadcast_chord_relays_typing_to_every_pane_of_its_tab_in_each_panes_mo
     assert spec and spec.loader
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    config.write_text(module.render() + original[original.index("[terminal]"):])
+    config.write_text(with_fixture_runtime(module.render(), original))
     api(path, "server.reload_config")
     recorder = home / "recorder.py"
     recorder.write_text(RECORDER)
@@ -576,7 +582,7 @@ def test_real_client_keys_reach_native_splits_and_macros_then_detach_keeps_proce
     assert spec and spec.loader
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    config.write_text(module.render() + original[original.index("[terminal]"):])
+    config.write_text(with_fixture_runtime(module.render(), original))
     api(path, "server.reload_config")
     origin = api(path, "workspace.create", {"cwd": str(home), "focus": True})["root_pane"]
     backend = load_backend().Client(dict(env, HERDR_SOCKET_PATH=str(path), HERDR_PANE_ID=origin["pane_id"]))

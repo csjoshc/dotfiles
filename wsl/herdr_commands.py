@@ -2,6 +2,7 @@ import fcntl
 import json
 import os
 import runpy
+import shutil
 import string
 import subprocess
 import sys
@@ -222,6 +223,20 @@ def close(client):
             raise
 
 
+def browser(client):
+    binary = shutil.which("terminal-browser", path=client.env.get("PATH"))
+    if not binary:
+        # No fallback download: the Mac cask is the only declared source, and WSL has none yet.
+        raise ValueError('terminal-browser is not installed; on macOS install the Brewfile cask "terminal-browser"')
+    pane = client.current()
+    # terminal-browser's Herdr adapter splits beside HERDR_PANE_ID; a key command only has HERDR_ACTIVE_*.
+    env = dict(pane_environment(client.env, pane["pane_id"]), HERDR_TAB_ID=pane["tab_id"],
+               HERDR_WORKSPACE_ID=pane["workspace_id"])
+    cwd = pane.get("foreground_cwd") or pane.get("cwd")
+    subprocess.run([binary, "open", "--split", "right"], env=env, cwd=cwd if cwd and Path(cwd).is_dir() else None,
+                   stdin=subprocess.DEVNULL, check=True, timeout=60)
+
+
 def run(args, env, client=None):
     client = client or Client(env)
     if args and args[0] == "clone" and len(args) >= 2:
@@ -271,6 +286,8 @@ def run(args, env, client=None):
         selected = choose(choices, "Herdr macro> ", env=client.env)
         if selected:
             run(selected, client.env, client)
+    elif args == ["browser"]:
+        browser(client)
     elif args == ["broadcast"]:
         import herdr_broadcast
 

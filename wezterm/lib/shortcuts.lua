@@ -85,6 +85,8 @@ function M.apply(config, actions)
 	bind("pane.zoom", "Panes", "CMD|SHIFT", "Enter", "Zoom pane (toggle)", act.TogglePaneZoomState)
 	-- Default Cmd+W closes the whole tab; iTerm2 closes just the pane.
 	bind("pane.close", "Panes", "CMD", "w", "Close pane; an agent exits first", actions.close_pane)
+	-- Herdr only (wsl/herdr_commands.py); the backups pass false rather than bind a dead key.
+	bind("browser.open", "Panes", "CMD|SHIFT", "o", "Open terminal-browser in a split beside this pane")
 
 	-- Herdr spaces and native workspaces; Cmd+Left/Right already walk tabs.
 	bind("space.previous", "Window", "CMD", "UpArrow", "Previous space (workspace)", act.SwitchWorkspaceRelative(-1))

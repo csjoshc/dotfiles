@@ -61,6 +61,8 @@ def render(mode="dark"):
         "[ui.sidebar.agents]", 'rows = [["state_icon", "machine", "workspace", "tab"], ["agent"], '
         f'[{{ token = "$worktree", fg = {json.dumps(colors["mauve"])} }}]]',
         "[ui.toast]", 'delivery = "terminal"',
+        # Herdr's default too; without the line terminal-browser rewrites this generated file and reloads.
+        "[terminal]", "kitty_graphics = true",
         "[advanced]", "scrollback_limit_bytes = 64000000",
         "[theme]", f'name = "{ "catppuccin-latte" if mode == "light" else "catppuccin" }"',
         "auto_switch = false",

@@ -78,6 +78,13 @@ class ConfigSelectionTests(unittest.TestCase):
                 self.assertNotRegex(tmux, rf"\n\s*SUPER +{key} ")
         self.assertNotIn("SwitchWorkspaceRelative", tmux)
 
+    def test_cmd_shift_o_opens_terminal_browser_only_under_herdr(self):
+        # Herdr-first: the backups leave the chord unbound rather than send a dead key.
+        herdr, native, tmux = (self.default_table(show_keys(WEZ, f)) for f in ("herdr", "native", "tmux"))
+        self.assertRegex(herdr, r'\n\s*SUPER +O +-> +SendString\("\\u\{2\}o"\)')
+        for table in (native, tmux):
+            self.assertNotRegex(table, r"\n\s*SUPER +O ")
+
     def test_native_opt_out_keeps_native_splits(self):
         out = show_keys(WEZ, "native")
         self.assertIn("SplitHorizontal", out)
