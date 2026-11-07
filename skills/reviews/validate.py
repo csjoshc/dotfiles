@@ -12,23 +12,17 @@ Usage:
     python3 validate.py --transcript <path> --skill pr-review
     python3 validate.py --transcript <path> --skill pr-review --local
 
-Stdlib-only. Uses a minimal YAML subset parser for REVIEW-LEDGER and
-REVIEW-FINDINGS blocks (flat dicts, lists of dicts with literal-block
-strings). If pyyaml is installed it will be used instead.
+Stdlib-only. REVIEW-FINDINGS, REVIEW-LEDGER and REVIEW-FIXED bodies are JSON.
 """
 from __future__ import annotations
 
 import argparse
+import json
 import re
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
-
-try:
-    import yaml as _yaml  # type: ignore[import-not-found]
-except ImportError:
-    _yaml = None
 
 # ── Check registry ───────────────────────────────────────────────────────────
 
@@ -54,138 +48,6 @@ _REQUIRED_LEDGER_KEYS = {
 }
 
 
-# ── Minimal YAML subset parser ──────────────────────────────────────────────
-
-def _parse_scalar(s: str) -> Any:
-    s = s.strip()
-    if s == "":
-        return ""
-    if s.lower() in ("true", "false"):
-        return s.lower() == "true"
-    if s.lower() in ("null", "~"):
-        return None
-    try:
-        return int(s)
-    except ValueError:
-        pass
-    try:
-        return float(s)
-    except ValueError:
-        pass
-    if len(s) >= 2 and s[0] == s[-1] and s[0] in ('"', "'"):
-        return s[1:-1]
-    return s
-
-
-def _yaml_subset_load(text: str) -> Any:
-    """Parse the YAML subset we emit: flat dicts + lists-of-dicts with
-    literal-block (`|`) strings. Not a general YAML parser."""
-    if _yaml is not None:
-        return _yaml.safe_load(text)
-
-    lines = text.splitlines()
-    i = 0
-
-    def skip_blank(idx: int) -> int:
-        while idx < len(lines) and lines[idx].strip() == "":
-            idx += 1
-        return idx
-
-    def indent_of(line: str) -> int:
-        return len(line) - len(line.lstrip(" "))
-
-    def parse_block(indent: int, idx: int) -> tuple[Any, int]:
-        idx = skip_blank(idx)
-        if idx >= len(lines):
-            return None, idx
-
-        line = lines[idx]
-        cur_indent = indent_of(line)
-        if cur_indent < indent:
-            return None, idx
-
-        stripped = line.strip()
-        if stripped.startswith("- "):
-            return parse_list(indent, idx)
-        else:
-            return parse_dict(indent, idx)
-
-    def parse_list(indent: int, idx: int) -> tuple[list[Any], int]:
-        out: list[Any] = []
-        while idx < len(lines):
-            idx = skip_blank(idx)
-            if idx >= len(lines):
-                break
-            line = lines[idx]
-            cur_indent = indent_of(line)
-            stripped = line.strip()
-            if cur_indent < indent or not stripped.startswith("- "):
-                break
-            # Treat the rest of the line as the first key of a dict item
-            rest = stripped[2:]
-            pseudo_line = (" " * (cur_indent + 2)) + rest
-            replaced = lines[:idx] + [pseudo_line] + lines[idx + 1:]
-            lines[:] = replaced
-            item, idx = parse_dict(cur_indent + 2, idx)
-            out.append(item)
-        return out, idx
-
-    def parse_dict(indent: int, idx: int) -> tuple[dict[str, Any], int]:
-        out: dict[str, Any] = {}
-        while idx < len(lines):
-            idx = skip_blank(idx)
-            if idx >= len(lines):
-                break
-            line = lines[idx]
-            cur_indent = indent_of(line)
-            if cur_indent < indent:
-                break
-            if cur_indent > indent:
-                break
-            stripped = line.strip()
-            if stripped.startswith("- "):
-                break
-            if ":" not in stripped:
-                idx += 1
-                continue
-            key, _, rest = stripped.partition(":")
-            key = key.strip()
-            rest = rest.rstrip()
-            if rest.lstrip().startswith("|"):
-                idx += 1
-                block_lines: list[str] = []
-                block_indent: int | None = None
-                while idx < len(lines):
-                    l2 = lines[idx]
-                    if l2.strip() == "":
-                        block_lines.append("")
-                        idx += 1
-                        continue
-                    ind2 = indent_of(l2)
-                    if ind2 <= cur_indent:
-                        break
-                    if block_indent is None:
-                        block_indent = ind2
-                    block_lines.append(l2[block_indent:])
-                    idx += 1
-                while block_lines and block_lines[-1] == "":
-                    block_lines.pop()
-                out[key] = "\n".join(block_lines)
-                continue
-            value = rest.strip()
-            if value == "":
-                idx += 1
-                child, idx = parse_block(cur_indent + 2, idx)
-                out[key] = child if child is not None else {}
-            else:
-                out[key] = _parse_scalar(value)
-                idx += 1
-        return out, idx
-
-    result, _ = parse_block(0, i)
-    return result
-
-
 # ── Data model ───────────────────────────────────────────────────────────────
 
 @dataclass
@@ -207,6 +69,7 @@ class Transcript:
                             # file or other document containing REVIEW-FINDINGS
                             # few-shots but no full transcript envelope.
     repo: Path | None = None  # repo root for on-disk proof verification
+    parse_errors: list[str] = field(default_factory=list)
 
 
 # ── Parsing ──────────────────────────────────────────────────────────────────
@@ -238,10 +101,10 @@ def parse_phase_0_table(block: str) -> list[dict[str, str]]:
 
 
 def parse_findings_block(block: str) -> list[Finding]:
-    parsed = _yaml_subset_load(block)
-    if not isinstance(parsed, list):
-        return []
-    return [Finding(fields=item) for item in parsed if isinstance(item, dict)]
+    parsed = json.loads(block)
+    if not isinstance(parsed, list) or not all(isinstance(item, dict) for item in parsed):
+        raise ValueError("expected a JSON array of objects")
+    return [Finding(fields=item) for item in parsed]
 
 
 def parse_transcript(
@@ -253,25 +116,40 @@ def parse_transcript(
     for m in _PHASE_0_RE.finditer(text):
         t.phase_0_rows.extend(parse_phase_0_table(m.group(1)))
 
-    for m in _FINDINGS_RE.finditer(text):
-        t.findings.extend(parse_findings_block(m.group(1)))
+    for i, m in enumerate(_FINDINGS_RE.finditer(text), 1):
+        try:
+            t.findings.extend(parse_findings_block(m.group(1)))
+        except ValueError as exc:
+            t.parse_errors.append(f"REVIEW-FINDINGS block {i}: {exc}")
 
     ledger_m = _LEDGER_RE.search(text)
     if ledger_m:
-        parsed = _yaml_subset_load(ledger_m.group(1))
-        if isinstance(parsed, dict) and isinstance(parsed.get("ledger"), dict):
+        try:
+            parsed = json.loads(ledger_m.group(1))
+            if not isinstance(parsed, dict) or not isinstance(parsed.get("ledger"), dict):
+                raise ValueError('expected a JSON object containing a "ledger" object')
             t.ledger = parsed["ledger"]
+        except ValueError as exc:
+            t.parse_errors.append(f"REVIEW-LEDGER: {exc}")
 
     for m in _GATE_RE.finditer(text):
         t.gate_lines.append(m.group(0))
 
-    for m in _FIXED_RE.finditer(text):
-        t.fixed_blocks.append(_yaml_subset_load(m.group(1)))
+    for i, m in enumerate(_FIXED_RE.finditer(text), 1):
+        try:
+            t.fixed_blocks.append(json.loads(m.group(1)))
+        except json.JSONDecodeError as exc:
+            t.parse_errors.append(f"REVIEW-FIXED block {i}: {exc}")
 
     return t
 
 
 # ── Checks ───────────────────────────────────────────────────────────────────
+
+@check
+def machine_blocks_parse(t: Transcript) -> list[str]:
+    return t.parse_errors
+
 
 @check
 def required_blocks_present(t: Transcript) -> list[str]:
@@ -396,6 +274,13 @@ def findings_shape(t: Transcript) -> list[str]:
     return errors
 
 
+def _needs_proof(f: Finding) -> bool:
+    """A VALIDATED finding that is CRITICAL, or Layer at HIGH or CRITICAL."""
+    sev = str(f.fields.get("severity", "")).upper()
+    return str(f.fields.get("status", "")).upper() == "VALIDATED" and (
+        sev == "CRITICAL" or (f.fields.get("category") == "Layer" and sev == "HIGH"))
+
+
 @check
 def structural_findings_have_proof(t: Transcript) -> list[str]:
     """Proof is required for any finding where the architectural claim
@@ -411,20 +296,12 @@ def structural_findings_have_proof(t: Transcript) -> list[str]:
     See SCHEMAS.md "Proof requirement (structural findings)"."""
     errors = []
     for f in t.findings:
-        sev = str(f.fields.get("severity", "")).upper()
-        st = str(f.fields.get("status", "")).upper()
-        cat = str(f.fields.get("category", ""))
-        if st != "VALIDATED":
-            continue
-        needs_proof = (
-            sev == "CRITICAL"
-            or (cat == "Layer" and sev in {"HIGH", "CRITICAL"})
-        )
-        if not needs_proof:
+        if not _needs_proof(f):
             continue
         proof = f.fields.get("proof")
         if not proof or not str(proof).strip():
             fid = f.fields.get("id", "<?>")
+            sev = str(f.fields.get("severity", "")).upper()
             if sev == "CRITICAL":
                 reason = "CRITICAL+VALIDATED (severity rule)"
             else:
@@ -460,16 +337,7 @@ def proof_targets_exist(t: Transcript) -> list[str]:
     _EXTS = {"py", "sh", "lua", "ts", "tsx", "js", "mjs", "md", "toml"}
     _TOKEN_TAIL = ".,;:'\"()[]{}`"
     for f in t.findings:
-        sev = str(f.fields.get("severity", "")).upper()
-        st = str(f.fields.get("status", "")).upper()
-        cat = str(f.fields.get("category", ""))
-        if st != "VALIDATED":
-            continue
-        needs_proof = (
-            sev == "CRITICAL"
-            or (cat == "Layer" and sev in {"HIGH", "CRITICAL"})
-        )
-        if not needs_proof:
+        if not _needs_proof(f):
             continue
         fid = f.fields.get("id", "<?>")
         proof = str(f.fields.get("proof", ""))
@@ -699,9 +567,8 @@ def main() -> int:
     if skill is None:
         skill = "cleanup" if "REVIEW-PHASE-0" in text else "pr-review"
 
-    backend = "pyyaml" if _yaml is not None else "stdlib-subset"
     mode = "fragment" if fragment else "transcript"
-    print(f"reviews validator (mode: {mode}, skill: {skill}, yaml backend: {backend})")
+    print(f"reviews validator (mode: {mode}, skill: {skill})")
     print("=" * 40)
     transcript = parse_transcript(
         text, skill=skill, fragment=fragment, local=args.local,

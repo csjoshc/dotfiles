@@ -232,6 +232,8 @@ Apps read these at launch; press-and-hold needs a logout.
   Codex `config.toml` `notify` is checked, never written.
   `wezterm/install.ps1 -AgentHooks` reads the Windows entry of the same file.
 - OMP config defaults are the `omp.defaults` part of `harness/managed.json`: set with `omp config set` only when missing, existing values win, in `~/.omp/agent` only; a pack's profiles keep the pack's own config.
+  Read-only presence checks require Mike Farah yq >=4.47.1 for spec-correct YAML merge aliases.
+  A missing or incompatible parser, or invalid YAML, reports a conflict without config writes.
   `modelRoles.default` needs the Anthropic `/login`; `browser.enabled` is off because `agent-browser` replaces OMP's Puppeteer tool; `task.maxRecursionDepth` `0` means no subagents.
   - Why the lean tool set: measured on the gateway profile with `tools/harness_probe.py`, about 15% fewer first-turn tokens (1.6k, excluding `~/AGENTS.md`), and the three-task eval still passed 3/3.
     `grep`, `glob`, `fetch`, `web_search`, `ask` and skills stay on; `--no-skills --tools read,bash,edit,write` is the per-session leaner variant (about 27% fewer).

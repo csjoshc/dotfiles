@@ -24,6 +24,17 @@
 - **Coverage targets:** 80% line coverage for new code, 70% for refactors
 - **Test structure:** Co-develop tests with implementation (TDD where specified)
 
+Before another edge-case regression, name the owning responsibility and supported input space.
+Check whether boundary validation or an existing repo, stdlib, platform or upstream implementation removes the special case without dropping supported behavior.
+Test observable contracts, not internal structure.
+Repeated setup may keep tests readable; duplicated behavior, policy and coverage still need review.
+
+Retire code or tests only when a replacement covers each removed obligation and every consumer has migrated.
+Prove preservation and failure detection with independent evidence: expected results from requirements, public contracts, worked examples or established behavior, not the implementation's own calculation.
+Reuse effective checks; for consequential behavior, show that a representative scenario or targeted mutation detects a plausible failure.
+Preservation checks may pass on both versions; test count and mutant kill rate are not substitutes for this evidence.
+Keep unique coverage; expensive tests get a cost tier, not deletion merely for speed.
+
 ## Code Organization
 
 **Example backend structure:** Adapt to the project; no layout or pure layer is required by default.

@@ -4,6 +4,12 @@ Fenced-block contracts shared by `pr-review` and `cleanup`. A review transcript
 that omits any required block, or emits malformed content inside one, fails
 `reviews/validate.py`.
 
+`REVIEW-FINDINGS`, `REVIEW-FIXED`, and `REVIEW-LEDGER` bodies are JSON only.
+Use arrays for findings and fixes, and an object containing `ledger` for the ledger.
+Quote string keys and values, escape embedded quotes and backslashes, and encode newlines inside strings as `\n`.
+Comments and trailing commas are invalid; YAML bodies are not accepted.
+`REVIEW-PHASE-0` stays a Markdown table and `REVIEW-GATE` stays a single line.
+
 ## Contents
 
 - REVIEW-PHASE-0
@@ -50,31 +56,33 @@ the block may be split into multiple blocks by category.
 
 ````markdown
 ```REVIEW-FINDINGS
-- id: F-001
-  category: Bug
-  lens: bug-hunter
-  file: src/api/user.py
-  line: 142
-  rule_code: N/A
-  severity: CRITICAL
-  source: lens-derived
-  checklist_score: 4/5
-  status: VALIDATED
-  evidence: |
-    response.json()["user"] dereferenced without checking status_code
-  proof: |
-    curl -X GET /users/0 returns 404; code path hits line 142 unconditionally
-  suggested_fix: |
-    guard with `if response.ok:` before `.json()`
+[
+  {
+    "id": "F-001",
+    "category": "Bug",
+    "lens": "bug-hunter",
+    "file": "src/api/user.py",
+    "line": 142,
+    "rule_code": "N/A",
+    "severity": "CRITICAL",
+    "source": "lens-derived",
+    "checklist_score": "4/5",
+    "status": "VALIDATED",
+    "evidence": "response.json()[\"user\"] dereferenced without checking status_code",
+    "proof": "curl -X GET /users/0 returns 404; code path hits line 142 unconditionally",
+    "suggested_fix": "guard with `if response.ok:` before `.json()`"
+  }
+]
 ```
 ````
 
+Use `[]` when there are no findings.
 Required fields:
 
 - `id` — stable per run (`F-001`, `F-002`, ...).
 - `category` — Bug | Error Handling | Standards | Test Gap | Scope | Layer | Redundancy | Modularity | **Architectural Drift**.
 - `lens` or `rubric_code` — the specialist or rubric dimension that produced the finding.
-- `file`, `line` — concrete location in changed code (pr-review) or codebase (cleanup).
+- `file`, `line` - concrete location in changed code (pr-review) or codebase (cleanup); `line` is a JSON integer.
 - `rule_code` — for Standards lens, the quoted rule code; `N/A` otherwise.
 - `severity` — LOW | MEDIUM | HIGH | CRITICAL.
 - `source` — tool-flagged | lens-derived | rubric-derived | user-confirmed. See *Source tags*.
@@ -134,10 +142,13 @@ Used by `pr-review` only, when a disposition fixed findings. One row per fixed f
 
 ````markdown
 ```REVIEW-FIXED
-- id: F-001
-  commit: 4d06a86
-  verification: |
-    example run under zsh, bash and sh reports exit=3; pre-commit and the skills suite exit 0
+[
+  {
+    "id": "F-001",
+    "commit": "4d06a86",
+    "verification": "example run under zsh, bash and sh reports exit=3; pre-commit and the skills suite exit 0"
+  }
+]
 ```
 ````
 
@@ -152,28 +163,35 @@ A transcript with no fixes has no `REVIEW-FIXED` block.
 
 ## REVIEW-LEDGER
 
-YAML block, emitted once at the end of every review response.
+JSON object, emitted once at the end of every review response.
 
 ````markdown
 ```REVIEW-LEDGER
-ledger:
-  phase: phase-0 | phase-1 | report
-  findings_total: 12
-  validated: 9
-  dismissed: 2
-  deferred: 1
-  critical: 1
-  confidence: LOW | MEDIUM | HIGH
-  plan_present: true | false
+{
+  "ledger": {
+    "phase": "report",
+    "findings_total": 12,
+    "validated": 9,
+    "dismissed": 2,
+    "deferred": 1,
+    "critical": 1,
+    "confidence": "HIGH",
+    "plan_present": true
+  }
+}
 ```
 ````
 
 Rules:
 
+- `phase` is `phase-0`, `phase-1`, or `report`; `confidence` is LOW, MEDIUM, or HIGH.
+- Counts are JSON integers; `plan_present` is a JSON boolean (`true` or `false`).
+- `findings_total` counts rows across all findings arrays; `validated`, `dismissed`, and `deferred` count their respective statuses.
 - `findings_total == validated + dismissed + deferred`.
 - `confidence: HIGH` only if `phase == report`, validator exits 0, **and**
   `plan_present: true`. Without a linked plan, confidence ceiling is MEDIUM
   because architectural-drift findings cannot be fully assessed.
+- Use MEDIUM when the validator passes with warnings; LOW when it fails.
 - `critical` counts CRITICAL-severity validated findings; all must carry
   `proof:`.
 - `plan_present: true` means the PR body, linked tickets, or branch

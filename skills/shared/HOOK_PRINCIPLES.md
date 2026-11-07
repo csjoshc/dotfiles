@@ -132,7 +132,7 @@ Land work by pushing a branch, opening a PR and letting the owner merge it; `~/d
 On a block the agent stages the command for the owner with `~/dotfiles/skills/shared/scripts/side-pane.sh stage '<cmd>'` and shows it in a code block.
 That call types the commands without Enter, so it is the one sanctioned retry; the gate allows it only as a lone call of single-quoted arguments (one per command, joined with ` && `), and `side-pane.sh` refuses multi-line text.
 Any other attempt to run the command is a workaround.
-Git probes inside the gate time out at 1s (the hook's budget is 5s), and a timeout blocks.
+Git probes share the gate's `PROBE_BUDGET` (3 s, inside the hook's 5 s timeout); a timeout blocks.
 
 ## Guard sync
 

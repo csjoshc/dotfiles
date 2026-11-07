@@ -6,6 +6,7 @@ import json
 import os
 import re
 import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -490,6 +491,9 @@ class OmpDefaultsTests(HarnessCase):
         bin_dir = self.home / "bin"
         bin_dir.mkdir()
         (bin_dir / "omp").symlink_to(HARNESS / "tests/fake_omp.py")
+        yq = shutil.which("yq")
+        self.assertIsNotNone(yq, "Mike Farah yq >=4.47.1 is required")
+        (bin_dir / "yq").symlink_to(yq)
         self.env["PATH"] = f"{bin_dir}{os.pathsep}{self.env['PATH']}"
         self.log = self.home / "omp.log"
         self.config = self.home / ".omp/agent/config.yml"
@@ -499,7 +503,7 @@ class OmpDefaultsTests(HarnessCase):
         subprocess.run([str(self.home / "bin/omp"), "config", *args], env=env, check=True, capture_output=True)
 
     def keys(self, path=None):
-        return omp.present((path or self.config).read_text())
+        return {".".join(path) for path in omp.present((path or self.config).read_text())}
 
     def test_missing_keys_are_set_on_a_fresh_profile_and_rerun_writes_nothing(self):
         result = self.apply("omp.defaults")
@@ -531,6 +535,61 @@ class OmpDefaultsTests(HarnessCase):
         self.assertNotIn("startup.quiet", check.stdout)
         self.assertIn("would    omp.defaults", self.apply("--dry-run", "omp.defaults").stdout)
         self.assertEqual(self.config.read_text(), "startup:\n  quiet: false\n")
+        self.assertFalse(self.log.exists())
+
+    def test_aliases_and_merge_keys_follow_yaml_precedence(self):
+        # Explicit keys win over a merge key; that row pins BOM.md's yq >=4.47.1 floor.
+        self.config.parent.mkdir(parents=True)
+        for text, missing in (
+            ("base: &base {quiet: false}\nstartup: *base\n", False),
+            ("base: &base {startup: {other: true}}\nstartup: {quiet: false}\n<<: *base\n", False),
+            ("base: &base {startup: {quiet: false}}\nstartup: {other: true}\n<<: *base\n", True),
+        ):
+            with self.subTest(text=text):
+                self.config.write_text(text)
+                result = self.apply("--check", "omp.defaults")
+                self.assertIn("MISSING  omp.defaults", result.stdout)
+                self.assertEqual("startup.quiet" in result.stdout, missing)
+                self.assertEqual(self.config.read_text(), text)
+        self.assertFalse(self.log.exists())
+
+    def test_quoted_and_explicit_values_are_present_but_dotted_literals_are_not(self):
+        self.config.parent.mkdir(parents=True)
+        text = ('"start\\u0075p": {quiet: false}\n\'modelRoles\': {default: null}\n'
+                'task: {maxRecursionDepth: 0}\ndefaultThinkingLevel: ""\n"tools.approvalMode": yolo\n')
+        self.config.write_text(text)
+        result = self.apply("--check", "omp.defaults")
+        for key in ("startup.quiet", "modelRoles.default", "task.maxRecursionDepth", "defaultThinkingLevel"):
+            self.assertNotIn(key, result.stdout)
+        self.assertIn("tools.approvalMode", result.stdout)
+        self.assertEqual(self.config.read_text(), text)
+        self.assertFalse(self.log.exists())
+
+    def test_invalid_yaml_conflicts_without_writes_in_every_mode(self):
+        self.config.parent.mkdir(parents=True)
+        for text in ('startup: [fixture-secret\n', '"fixture-secret"\n', "[]\n",
+                     "startup: *missing\n", "startup: {}\n---\ntask: {}\n"):
+            self.config.write_text(text)
+            for mode in ((), ("--check",), ("--dry-run",)):
+                with self.subTest(text=text, mode=mode):
+                    result = self.apply(*mode, "omp.defaults")
+                    self.assertEqual(result.returncode, 1)
+                    self.assertIn("conflict omp.defaults", result.stdout)
+                    self.assertNotIn("fixture-secret", result.stdout + result.stderr)
+                    self.assertEqual(self.config.read_text(), text)
+        self.assertFalse(self.log.exists())
+
+    def test_unavailable_or_broken_yq_conflicts_before_any_omp_command(self):
+        for failure in (FileNotFoundError("fixture-secret"),
+                        subprocess.CalledProcessError(2, ["yq"], stderr="fixture-secret")):
+            with self.subTest(failure=failure), mock.patch("omp.subprocess.run", side_effect=failure) as parser:
+                result = self.apply("omp.defaults")
+                self.assertEqual(result.returncode, 1)
+                self.assertIn("conflict omp.defaults", result.stdout)
+                self.assertNotIn("fixture-secret", result.stdout + result.stderr)
+                parser.assert_called_once()
+                self.assertEqual(parser.call_args.args[0][0], "yq")
+                self.assertFalse(self.config.exists())
         self.assertFalse(self.log.exists())
 
     def test_absent_omp_is_skip(self):
@@ -568,9 +627,10 @@ class OmpDefaultsTests(HarnessCase):
         self.assertIn("task.maxRecursionDepth", self.keys())
 
     def test_parser_reads_presence_from_flow_maps_comments_and_lists(self):
+        # one level of flow mapping, e.g. modelRoles: {default: x}
         text = "# todo:\nmodelRoles: {default: a, \"smol\": b}\nlist:\n  - name: x\n'task':\n  maxRecursionDepth: 2\n"
-        self.assertEqual(omp.present(text), {"modelRoles", "modelRoles.default", "modelRoles.smol", "list", "task",
-                                             "task.maxRecursionDepth"})
+        self.assertEqual(omp.present(text), {("modelRoles",), ("modelRoles", "default"), ("modelRoles", "smol"),
+                                            ("list",), ("task",), ("task", "maxRecursionDepth")})
 
 
 class MalformedConfigTests(HarnessCase):

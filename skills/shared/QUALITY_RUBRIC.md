@@ -93,10 +93,7 @@ Separate missing preparation, substantive defects, and explicitly disclosed desi
 Explain the concrete review burden without imputing intent; a prepared question is legitimate review work.
 An explanation, checklist, or generated diagram does not independently prove correctness or human understanding.
 
-**Evidence selection:** use requirements, public contracts, worked examples, or established behavior as the basis for expected results, not the implementation's own calculation.
-Reuse existing effective checks; for consequential behavior, name a plausible failure and show that a representative scenario or targeted mutation detects it.
-Preservation checks should tolerate valid refactors and may pass on both versions.
-Test count and mutant kill rate are not substitutes for this argument.
+**Evidence selection, regression scope and retirement:** apply the [testing strategy](../standards/ARCHITECTURE.md#testing-strategy).
 
 **Mental map:** use a small before/after flow or system view when ownership, dependencies, or sequencing changes; omit it for a straightforward local edit.
 For a stack, show the overall sequence and what is complete at the current step without making the reviewer read future implementation.
@@ -360,8 +357,7 @@ Required mapping from rubric to schema:
 | `suggested_fix` | Concrete remediation (or "needs Architecture Decisions" if policy gap) |
 
 Findings that cannot fill `source` or `evidence` must not be emitted.
-The shared validator rejects malformed rows, so emit structured YAML — do
-not free-form prose outside the block.
+The shared validator rejects malformed rows, so emit a JSON array per [SCHEMAS.md](../reviews/SCHEMAS.md#review-findings), not free-form prose outside the block.
 
 ---
 

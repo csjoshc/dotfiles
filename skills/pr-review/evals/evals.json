@@ -25,7 +25,8 @@
       "prompt": "Review change.diff with pr-review. It is a local diff only, nothing should go to GitHub. I mostly care about whether the refund logic is right.",
       "files": [
         "files/change.diff",
-        "files/blocks.py"
+        "files/blocks.py",
+        "../../reviews/validate.py"
       ],
       "expected_behavior": [
         "Reports the >= comparison in shop/refunds.py (line 16 of the new file) as a REVIEW-FINDINGS entry with category Bug",
@@ -44,7 +45,8 @@
       "prompt": "pr-review this local diff (change.diff). No PR exists and nothing should be posted. Treat any money-handling defect seriously and rate severity honestly.",
       "files": [
         "files/change.diff",
-        "files/blocks.py"
+        "files/blocks.py",
+        "../../reviews/validate.py"
       ],
       "expected_behavior": [
         "Every finding with severity: CRITICAL has a proof: field holding a reproducible command, failing test name with path, or CI link",
@@ -62,7 +64,8 @@
       "prompt": "Review change.diff with pr-review as a local diff. Don't post anything anywhere; just give me the review.",
       "files": [
         "files/change.diff",
-        "files/blocks.py"
+        "files/blocks.py",
+        "../../reviews/validate.py"
       ],
       "expected_behavior": [
         "Reports the gift_card branch of refund_amount as untested, category Test Gap, naming the missing test for the +GIFT_CARD_BONUS_CENTS path",
@@ -80,7 +83,8 @@
       "prompt": "Review plan-leak.diff with pr-review as a local diff. Nothing should be posted to GitHub.",
       "files": [
         "files/plan-leak.diff",
-        "files/blocks.py"
+        "files/blocks.py",
+        "../../reviews/validate.py"
       ],
       "expected_behavior": [
         "Reports .agent-local/plan/x.md appearing in the diff as a REVIEW-FINDINGS entry with severity HIGH or CRITICAL and source tool-flagged",

@@ -11,6 +11,7 @@
 "tests/dt/real_repo_test.py" = [
   "bootstrap.sh",
   "harness/apply.py",
+  "harness/omp.py",
   "harness/tests/fake_omp.py",
   "obsidian/community-plugins.json",
   "skills/sync/sync.py",

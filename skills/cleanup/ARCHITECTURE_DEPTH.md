@@ -25,27 +25,14 @@ Source: [codebase-design](https://github.com/mattpocock/skills) by Matt Pocock (
 
 ## Vocabulary
 
-Module, interface, implementation, depth, seam, adapter, leverage and locality
-are defined once in [`../standards/MODULARITY.md`](../standards/MODULARITY.md).
-Use those terms exactly; `pr-review` cites the same file. Depth is measured as
-leverage, not as a ratio of implementation lines to interface lines, which
-would reward padding.
+Use the shared [modularity vocabulary](../standards/MODULARITY.md).
 
 ---
 
 ## Principles
 
-- **Depth is a property of the interface, not the implementation.**
-  A deep module can be built from small swappable parts, as long as they stay out of the interface.
-- **The deletion test.**
-  Imagine deleting the module.
-  If complexity vanishes, it was a pass-through.
-  If complexity reappears across N callers, it was earning its keep.
-- **The interface is the test surface.**
-  Callers and tests cross the same seam.
-  Wanting to test past the interface means the module is the wrong shape.
-- **One adapter means a hypothetical seam, two adapters means a real one.**
-  Introduce a seam only when something actually varies across it, typically production plus test.
+Apply the [core principles](../standards/MODULARITY.md#core-principles).
+
 - **Internal vs external seams.**
   A deep module can have internal seams used by its own tests.
   Keep them private rather than exposing them through the interface.
@@ -69,10 +56,7 @@ Classify a candidate's dependencies first; the category decides how the deepened
 
 ## Replace, don't layer
 
-- Once tests exist at the deepened module's interface, delete the old unit tests on the shallow modules it replaced.
-- Assert on observable outcomes through the interface, not internal state.
-- Tests should survive internal refactors.
-  A test that must change when the implementation changes is testing past the interface.
+Use the [testing strategy](../standards/ARCHITECTURE.md#testing-strategy) to decide which old tests the deepened module replaces.
 
 ---
 

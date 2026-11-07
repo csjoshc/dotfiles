@@ -336,34 +336,8 @@ When in doubt, validate rather than dismiss.
 
 ## Issue Output Format
 
-Every validated finding is serialized into a `REVIEW-FINDINGS` fenced
-block (schema in `~/dotfiles/skills/reviews/SCHEMAS.md` (`../../reviews/SCHEMAS.md`)):
-
-````markdown
-```REVIEW-FINDINGS
-- id: F-001
-  category: Bug
-  lens: bug-hunter
-  file: src/api/user.py
-  line: 142
-  rule_code: N/A
-  severity: CRITICAL
-  source: lens-derived
-  checklist_score: 4/5
-  status: VALIDATED
-  evidence: |
-    response.json()["user"] dereferenced without checking status_code
-  proof: |
-    curl -X GET /users/0 returns 404; code path at line 142 runs unconditionally
-  suggested_fix: |
-    guard with `if response.ok:` before `.json()`
-```
-````
-
-Required fields per row: `id`, `category`, `lens`, `file`, `line`,
-`rule_code`, `severity`, `source`, `status`, `evidence`, `suggested_fix`.
-CRITICAL + VALIDATED findings additionally require `proof:` — the
-validator rejects the transcript without it.
+Serialize every validated finding as an object in a `REVIEW-FINDINGS` JSON array.
+Use the required fields, proof conditions, and worked example in [SCHEMAS.md](../../reviews/SCHEMAS.md#review-findings).
 
 Multiple blocks are allowed (e.g., one block per category). Inline PR
 comments are rendered from these blocks during the posting step.

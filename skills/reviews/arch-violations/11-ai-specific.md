@@ -126,32 +126,24 @@ Prose alone never satisfies proof.
 
 ````markdown
 ```REVIEW-FINDINGS
-- id: F-001
-  category: Redundancy
-  lens: redundancy-watcher
-  file: src/lib/time_utils.py
-  line: 3
-  rule_code: ARCH-AI-PARALLEL
-  severity: MEDIUM
-  source: lens-derived
-  decidable_at: diff
-  checklist_score: 4/5
-  status: VALIDATED
-  evidence: |
-    New helper `format_iso_timestamp` in src/lib/time_utils.py duplicates
-    `to_iso8601` in src/common/dates.py, which has been the canonical
-    timestamp formatter in this repo for 14 months (26 call sites).
-  proof: |
-    $ rg -n "to_iso8601|format_iso_timestamp" src/
-    src/common/dates.py:41:def to_iso8601(dt):
-    src/lib/time_utils.py:3:def format_iso_timestamp(dt):
-    [26 call sites of to_iso8601, 0 of format_iso_timestamp]
-    $ jscpd --min-lines 5 src/common/dates.py src/lib/time_utils.py
-    → 100% overlap on the formatter body.
-  suggested_fix: |
-    Delete src/lib/time_utils.py. If the name is preferable, rename
-    `to_iso8601` in common/dates.py and update the 26 call sites in one
-    pass.
+[
+  {
+    "id": "F-001",
+    "category": "Redundancy",
+    "lens": "redundancy-watcher",
+    "file": "src/lib/time_utils.py",
+    "line": 3,
+    "rule_code": "ARCH-AI-PARALLEL",
+    "severity": "MEDIUM",
+    "source": "lens-derived",
+    "decidable_at": "diff",
+    "checklist_score": "4/5",
+    "status": "VALIDATED",
+    "evidence": "New helper `format_iso_timestamp` in src/lib/time_utils.py duplicates\n`to_iso8601` in src/common/dates.py, which has been the canonical\ntimestamp formatter in this repo for 14 months (26 call sites).",
+    "proof": "$ rg -n \"to_iso8601|format_iso_timestamp\" src/\nsrc/common/dates.py:41:def to_iso8601(dt):\nsrc/lib/time_utils.py:3:def format_iso_timestamp(dt):\n[26 call sites of to_iso8601, 0 of format_iso_timestamp]\n$ jscpd --min-lines 5 src/common/dates.py src/lib/time_utils.py\n→ 100% overlap on the formatter body.",
+    "suggested_fix": "Delete src/lib/time_utils.py. If the name is preferable, rename\n`to_iso8601` in common/dates.py and update the 26 call sites in one\npass."
+  }
+]
 ```
 ````
 

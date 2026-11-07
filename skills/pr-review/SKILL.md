@@ -113,7 +113,7 @@ Every `/pr-review` session emits, in order:
 1. One or more `REVIEW-FINDINGS` fenced blocks (schema in
    [`~/dotfiles/skills/reviews/SCHEMAS.md`](../reviews/SCHEMAS.md)).
 2. `REVIEW-GATE: phase-1 → report. Criteria: [...]. Proceeding: yes.`
-3. `REVIEW-LEDGER` YAML summarizing counts and confidence.
+3. `REVIEW-LEDGER` JSON summarizing counts and confidence, per [SCHEMAS.md](../reviews/SCHEMAS.md#review-ledger).
 4. `REVIEW-GATE: report → post. Criteria: [validator exit 0: met]. Proceeding: yes.`
    Local mode omits this gate.
 

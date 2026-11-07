@@ -149,6 +149,24 @@ def test_pack_refs_and_gc_pass_but_deleting_main_is_blocked(guard):
     assert rc != 0 and "cannot delete main" in loose_out, loose_out
 
 
+def test_protected_refs_allow_remote_history_and_remoteless_commits(guard):
+    branch = "main"
+    _home, env, tmp = guard
+    repo = tmp / "protected"
+    new_repo(env, repo, branch)
+    first = rev(env, repo, "HEAD")
+    rc, out = git(env, "commit", "-q", "--allow-empty", "-m", "remoteless", cwd=repo)
+    assert rc == 0, out
+    second = rev(env, repo, "HEAD")
+    rc, out = git(env, "update-ref", f"refs/remotes/origin/{branch}", second, cwd=repo)
+    assert rc == 0, out
+    rc, out = git(env, "commit", "-q", "--allow-empty", "-m", "unreviewed", cwd=repo)
+    assert rc != 0 and "remote already has" in out, out
+    for revision in (first, second):
+        rc, out = git(env, "update-ref", f"refs/heads/{branch}", revision, cwd=repo)
+        assert rc == 0, out
+
+
 def rev(env: dict[str, str], repo: Path, ref: str) -> str:
     rc, out = git(env, "rev-parse", ref, cwd=repo)
     assert rc == 0, out

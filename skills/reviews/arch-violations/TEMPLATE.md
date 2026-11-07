@@ -51,30 +51,8 @@ Rules:
 
 ## Few-shot: good finding
 
-A populated `REVIEW-FINDINGS` block that would pass `reviews/validate.py`.
-Every required field present; `proof:` populated; realistic content.
-
-````markdown
-```REVIEW-FINDINGS
-- id: F-001
-  category: <category>
-  lens: <lens-name>
-  file: <realistic/path.ext>
-  line: <integer>
-  rule_code: <stable-identifier>
-  severity: <severity>
-  source: <source-tag>
-  decidable_at: <design|diff|both>
-  checklist_score: 4/5
-  status: VALIDATED
-  evidence: |
-    <quoted code or concrete relationship>
-  proof: |
-    <reproducible command / test / log excerpt>
-  suggested_fix: |
-    <concrete remediation>
-```
-````
+A populated `REVIEW-FINDINGS` JSON array following [SCHEMAS.md](../SCHEMAS.md#review-findings).
+Use the [dependency-direction exemplar](01-dependency-direction.md#few-shot-good-finding) for realistic content, with every required field, `proof`, and `decidable_at` populated.
 
 ---
 
