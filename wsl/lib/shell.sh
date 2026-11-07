@@ -1,31 +1,9 @@
 # shellcheck shell=bash
 # Caller provides REPO, DRY, STAMP, INCOMPLETE and lib/common.sh.
-wsl_default_shell_status() {
-  local user entry
-  user=$(id -un) || return
-  entry=$(getent passwd "$user") || return
-  [[ ${entry##*:} == /usr/bin/zsh ]] || {
-    echo "DRIFT    $user login shell is ${entry##*:}; expected /usr/bin/zsh"
-    return 1
-  }
-}
-
-wsl_default_shell() {
-  local user entry account_home elevate=()
-  user=$(id -un) || return
-  entry=$(getent passwd "$user") || return
-  account_home=${entry%:*}; account_home=${account_home##*:}
-  [[ $account_home == "$HOME" ]] || {
-    echo 'shell: HOME does not match the login account; refusing to change another account' >&2
-    return 1
-  }
-  [[ ${entry##*:} != /usr/bin/zsh ]] || return 0
-  ((DRY)) || [[ -x /usr/bin/zsh ]] || { echo 'shell: install Linux zsh before configuring the default' >&2; return 1; }
-  ((EUID == 0)) || elevate=(sudo)
-  run "${elevate[@]}" chsh -s /usr/bin/zsh "$user" || return
-  ((DRY)) || wsl_default_shell_status
-}
-
+. "$REPO/linux/lib/shell.sh"
+wsl_default_shell_status() { linux_default_shell_status "$@"; }
+wsl_default_shell() { linux_default_shell "$@"; }
+wsl_git_setup() { linux_git_setup "$@"; }
 wsl_base_links() {
   WSL_BASE_LINKS=()
   WSL_BASE_LINKS+=(
@@ -91,27 +69,6 @@ wsl_dotfiles_alias_status() {
   if [[ -L $alias ]] && link_target_matches "$alias" "$REPO" && [[ -e $alias ]]; then return 0; fi
   echo "DRIFT    $alias (expected a link to the Windows checkout $REPO)"
   return 1
-}
-
-wsl_git_setup() {
-  local dst=$HOME/.gitconfig src=$REPO/git/gitconfig existing
-  if [[ -L $dst ]]; then
-    if link_target_matches "$dst" "$src"; then
-      run unlink "$dst" || return
-    else
-      echo "git: $dst is a foreign symlink; restore a physical local file first" >&2
-      return 1
-    fi
-  fi
-  [[ -f $src ]] || { echo "git: missing $src; restore the checkout" >&2; return 1; }
-  # Include only once. Existing local credentials, identity and signing are untouched.
-  existing=$(git config --file "$dst" --get-all include.path 2>/dev/null) || {
-    [[ ! -e $dst ]] || git config --file "$dst" --list >/dev/null || return
-  }
-  if ! printf '%s\n' "$existing" | grep -Fxq -- "$src"; then
-    run git config --file "$dst" --add include.path "$src" || return
-  fi
-  [[ -e $HOME/.gitconfig.local ]] || echo 'git: set your name/email in ~/.gitconfig.local (see git/gitconfig.local.example)'
 }
 
 wsl_configure_base() {
