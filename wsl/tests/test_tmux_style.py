@@ -39,10 +39,11 @@ class TmuxStyleTests(unittest.TestCase):
             finally:
                 subprocess.run(cmd + ['kill-server'], env=env, capture_output=True, check=False)
 
-    def test_terminal_appearance_sequence_has_a_tmux_binding(self):
-        result = self.tmux('list-keys', '-T', 'root', 'User99').stdout
+    def test_appearance_toggle_remains_accessible_through_tmux_prefix(self):
+        result = self.tmux('list-keys', '-T', 'prefix', 'T').stdout
         self.assertIn('appearance.py', result)
         self.assertIn('toggle', result)
+        self.assertNotIn('User99', self.tmux('list-keys', '-T', 'root').stdout)
 
     def test_theme_files_switch_the_live_server_and_restore_dark(self):
         root = Path(__file__).resolve().parents[1]
