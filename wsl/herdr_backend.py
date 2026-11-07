@@ -29,6 +29,16 @@ def runtime_directory(env):
     return directory
 
 
+def identity(pane):
+    return pane["pane_id"], pane["terminal_id"], pane["tab_id"]
+
+
+class HerdrError(ValueError):
+    def __init__(self, method, code):
+        super().__init__(f"Herdr {method}: {code}")
+        self.code = code
+
+
 def copy_text(text):
     if sys.platform == "darwin":
         command = ["pbcopy"]
@@ -71,7 +81,7 @@ class Client:
         if self.socket_identity() != self.identity or response.get("id") != request_id:
             raise ValueError("Herdr response identity changed")
         if "error" in response:
-            raise ValueError(f"Herdr {method}: {response['error'].get('code', 'request_failed')}")
+            raise HerdrError(method, response["error"].get("code", "request_failed"))
         return response["result"]
 
     def current(self):
@@ -102,12 +112,6 @@ class Client:
         self.get(pane)
         return self.call("pane.process_info", pane_id=pane)["process_info"]["shell_pid"]
 
-    def resolve(self, terminal_id):
-        matches = [pane for pane in self.call("pane.list")["panes"] if pane["terminal_id"] == terminal_id]
-        if len(matches) != 1:
-            raise ValueError("Herdr terminal is missing or ambiguous")
-        return matches[0]
-
     def dimensions(self, pane):
         current = self.get(pane)
         layout = self.call("pane.layout", pane_id=current["pane_id"])["layout"]
@@ -125,9 +129,8 @@ class Client:
                                  content_revision=first["content_revision"])
                 text = self.call("pane.selection.read", pane_id=pane, anchor={"row": 0, "col": 0},
                                  cursor=last["cursor"], content_revision=last["content_revision"])["text"]
-            except ValueError as error:
-                if not any(code in str(error) for code in ("stale_content", "copy_motion_unavailable",
-                                                           "selection_unavailable")):
+            except HerdrError as error:
+                if error.code not in {"stale_content", "copy_motion_unavailable", "selection_unavailable"}:
                     raise
                 continue
             after = self.get(pane)
@@ -169,8 +172,8 @@ def side_pane(mode, command, env):
     if mode == "close":
         try:
             client.close(command)
-        except ValueError as error:
-            if "pane_not_found" not in str(error):
+        except HerdrError as error:
+            if error.code != "pane_not_found":
                 raise
         return
     origin = client.current()["pane_id"]

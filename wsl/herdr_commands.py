@@ -10,7 +10,7 @@ from pathlib import Path
 
 import herdr_worktree
 import program_clone_lease as leases
-from herdr_backend import Client, runtime_directory
+from herdr_backend import Client, HerdrError, identity, runtime_directory
 from opencode_session_fanout import grid
 from opencode_session_owner import explicit_session
 
@@ -120,10 +120,6 @@ def label(value):
     return "".join(char for char in value if char.isprintable())[:90]
 
 
-def identity(pane):
-    return pane["pane_id"], pane["terminal_id"], pane["tab_id"]
-
-
 def pick_pane(client, swap=False):
     origin = client.current()
     panes = [pane for pane in client.call("pane.list")["panes"] if pane["tab_id"] == origin["tab_id"]]
@@ -217,74 +213,101 @@ def close(client):
         except FileNotFoundError:
             pass
         client.close(pane["pane_id"])
-    except ValueError as error:
-        if "pane_not_found" not in str(error):
+    except HerdrError as error:
+        if error.code != "pane_not_found":
             raise
+
+
+def tab_select(client, which):
+    pane = client.current()
+    tabs = client.call("tab.list", workspace_id=pane["workspace_id"])["tabs"]
+    if tabs:
+        index = len(tabs) - 1 if which == "last" else int(which) - 1
+        if 0 <= index < len(tabs):
+            client.call("tab.focus", tab_id=tabs[index]["tab_id"])
+
+
+def to_tab(client):
+    pane = client.current()
+    client.call("pane.move", pane_id=pane["pane_id"],
+                destination={"type": "new_tab", "workspace_id": pane["workspace_id"]}, focus=True)
+
+
+def to_space(client):
+    # Every window shows the same server, so a new space replaces tmux's move-to-new-window.
+    client.call("pane.move", pane_id=client.current()["pane_id"], destination={"type": "new_workspace"},
+                focus=True)
+
+
+def scrollback(client):
+    print(runpy.run_path(str(ROOT / "scrollback.py"))["save"]())
+
+
+def quick_select(client, kind):
+    mode = "open" if kind == "file" else kind
+    runpy.run_path(str(ROOT / "quick-select.py"))["choose"](client.current()["pane_id"], mode)
+
+
+def scroll(client, direction):
+    pane = client.current()
+    position = pane["scroll"]
+    amount = position["viewport_rows"] * direction
+    offset = min(position["max_offset_from_bottom"], max(0, position["offset_from_bottom"] + amount))
+    client.call("pane.scroll", pane_id=pane["pane_id"], offset_from_bottom=offset)
+
+
+def menu(client):
+    bindings = json.loads((ROOT.parent / "wezterm/herdr/bindings.json").read_text())
+    choices = {}
+    for binding in bindings:
+        macro = binding.get("macro")
+        if macro and macro[0] not in {"menu", "tab-select", "scroll"}:
+            title = binding.get("label") or binding["behavior"].replace(".", " ").replace("_", " ")
+            choices[title] = macro
+    selected = choose(choices, "Herdr macro> ", env=client.env)
+    if selected:
+        run(selected, client.env, client)
+
+
+def broadcast(client):
+    import herdr_broadcast
+
+    herdr_broadcast.broadcast(client)
+
+
+def toggle_appearance(client):
+    import appearance
+
+    if sys.platform == "darwin":
+        mode = appearance.toggle(appearance.state_path(), [])
+    else:
+        mode = appearance.toggle_system()
+    subprocess.run([sys.executable, str(ROOT.parent / "wezterm/herdr/attach.py"), "--refresh"],
+                   env=client.env, check=True, timeout=15)
+    print(mode)
+
+
+COMMANDS = {
+    ("to-tab",): to_tab, ("to-space",): to_space, ("scrollback",): scrollback, ("pick",): pick_pane,
+    ("swap",): lambda client: pick_pane(client, swap=True), ("workspace",): workspace, ("close",): close,
+    ("menu",): menu, ("broadcast",): broadcast, ("appearance",): toggle_appearance,
+    ("scroll", "up"): lambda client: scroll(client, 1), ("scroll", "down"): lambda client: scroll(client, -1),
+}
+WITH_ARGUMENT = {"tab-select": tab_select, "quick-select": quick_select}
 
 
 def run(args, env, client=None):
     client = client or Client(env)
-    if args and args[0] == "clone" and len(args) >= 2:
-        print(clone(client, args[1], args[2:]))
-    elif args and args[0] == "fanout":
-        fanout(client, args[1:])
-    elif len(args) == 2 and args[0] == "tab-select":
-        pane = client.current()
-        tabs = client.call("tab.list", workspace_id=pane["workspace_id"])["tabs"]
-        if tabs:
-            index = len(tabs) - 1 if args[1] == "last" else int(args[1]) - 1
-            if 0 <= index < len(tabs):
-                client.call("tab.focus", tab_id=tabs[index]["tab_id"])
-    elif args == ["to-tab"]:
-        pane = client.current()
-        client.call("pane.move", pane_id=pane["pane_id"],
-                    destination={"type": "new_tab", "workspace_id": pane["workspace_id"]}, focus=True)
-    elif args == ["to-space"]:
-        # Every window shows the same server, so a new space replaces tmux's move-to-new-window.
-        client.call("pane.move", pane_id=client.current()["pane_id"], destination={"type": "new_workspace"},
-                    focus=True)
-    elif args == ["scrollback"]:
-        print(runpy.run_path(str(ROOT / "scrollback.py"))["save"]())
-    elif args in (["pick"], ["swap"]):
-        pick_pane(client, swap=args[0] == "swap")
-    elif args == ["workspace"]:
-        workspace(client)
-    elif len(args) == 2 and args[0] == "quick-select":
-        mode = "open" if args[1] == "file" else args[1]
-        runpy.run_path(str(ROOT / "quick-select.py"))["choose"](client.current()["pane_id"], mode)
-    elif len(args) == 2 and args[0] == "scroll" and args[1] in {"up", "down"}:
-        pane = client.current()
-        scroll = pane["scroll"]
-        amount = scroll["viewport_rows"] * (1 if args[1] == "up" else -1)
-        offset = min(scroll["max_offset_from_bottom"], max(0, scroll["offset_from_bottom"] + amount))
-        client.call("pane.scroll", pane_id=pane["pane_id"], offset_from_bottom=offset)
-    elif args == ["close"]:
-        close(client)
-    elif args == ["menu"]:
-        bindings = json.loads((ROOT.parent / "wezterm/herdr/bindings.json").read_text())
-        choices = {}
-        for binding in bindings:
-            macro = binding.get("macro")
-            if macro and macro[0] not in {"menu", "tab-select", "scroll"}:
-                title = binding.get("label") or binding["behavior"].replace(".", " ").replace("_", " ")
-                choices[title] = macro
-        selected = choose(choices, "Herdr macro> ", env=client.env)
-        if selected:
-            run(selected, client.env, client)
-    elif args == ["broadcast"]:
-        import herdr_broadcast
-
-        herdr_broadcast.broadcast(client)
-    elif args == ["appearance"]:
-        import appearance
-
-        if sys.platform == "darwin":
-            mode = appearance.toggle(appearance.state_path(), [])
-        else:
-            mode = appearance.toggle_system()
-        subprocess.run([sys.executable, str(ROOT.parent / "wezterm/herdr/attach.py"), "--refresh"],
-                       env=client.env, check=True, timeout=15)
-        print(mode)
+    name, rest = (args[0], args[1:]) if args else (None, [])
+    command = COMMANDS.get(tuple(args))
+    if command:
+        command(client)
+    elif name == "clone" and rest:
+        print(clone(client, rest[0], rest[1:]))
+    elif name == "fanout":
+        fanout(client, rest)
+    elif name in WITH_ARGUMENT and len(rest) == 1:
+        WITH_ARGUMENT[name](client, rest[0])
     else:
         raise ValueError("unknown Herdr command")
 

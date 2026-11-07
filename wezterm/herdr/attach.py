@@ -10,12 +10,49 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 
 
+def write_config(config, content):
+    if config.exists() and config.read_text() == content:
+        return
+    fd, name = tempfile.mkstemp(dir=config.parent, prefix=".config-")
+    try:
+        with os.fdopen(fd, "w") as stream:
+            stream.write(content)
+        os.replace(name, config)
+    finally:
+        Path(name).unlink(missing_ok=True)
+
+
+def connect(env):
+    from herdr_backend import Client
+
+    client = Client(env)
+    client.call("ping")
+    return client
+
+
+def start_server(command, env, cwd, log_path):
+    log_fd = os.open(log_path, os.O_CREAT | os.O_WRONLY | os.O_APPEND | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(log_fd, "a") as log:
+        process = subprocess.Popen([*command, "server"], env=env, cwd=cwd, start_new_session=True,
+                                   stdin=subprocess.DEVNULL, stdout=log, stderr=log)
+    deadline = time.monotonic() + 10
+    while True:
+        if process.poll() is not None:
+            raise ValueError("Herdr server exited; inspect " + str(log_path)) from None
+        try:
+            return connect(env)
+        except (FileNotFoundError, ConnectionRefusedError):
+            if time.monotonic() >= deadline:
+                raise ValueError("Herdr server did not become ready; inspect " + str(log_path)) from None
+            time.sleep(.05)
+
+
 def prepare(environment, *, start=True):
     from config import render
 
     sys.path.insert(0, str(ROOT.parents[1] / "wsl"))
     from appearance import read_mode
-    from herdr_backend import Client, runtime_directory
+    from herdr_backend import runtime_directory
 
     env = dict(environment)
     binary = shutil.which("herdr", path=env.get("PATH"))
@@ -45,42 +82,17 @@ def prepare(environment, *, start=True):
         else:
             with os.fdopen(fd, "w") as stream:
                 stream.write("dark\n")
-        content = render(read_mode(appearance))
-        if not config.exists() or config.read_text() != content:
-            fd, name = tempfile.mkstemp(dir=directory, prefix=".config-")
-            try:
-                with os.fdopen(fd, "w") as stream:
-                    stream.write(content)
-                os.replace(name, config)
-            finally:
-                Path(name).unlink(missing_ok=True)
+        write_config(config, render(read_mode(appearance)))
         checked = subprocess.run([*command, "config", "check"], env=env, capture_output=True,
                                  text=True, timeout=10)
         if checked.returncode:
             raise ValueError("Herdr config validation failed: " + (checked.stdout + checked.stderr).strip())
         try:
-            client = Client(env)
-            client.call("ping")
+            client = connect(env)
         except (FileNotFoundError, ConnectionRefusedError):
             if not start:
                 return command, env
-            log_path = directory / "server.log"
-            log_fd = os.open(log_path, os.O_CREAT | os.O_WRONLY | os.O_APPEND | os.O_NOFOLLOW, 0o600)
-            with os.fdopen(log_fd, "a") as log:
-                process = subprocess.Popen([*command, "server"], env=env, cwd=home, start_new_session=True,
-                                           stdin=subprocess.DEVNULL, stdout=log, stderr=log)
-            deadline = time.monotonic() + 10
-            while True:
-                if process.poll() is not None:
-                    raise ValueError("Herdr server exited; inspect " + str(log_path)) from None
-                try:
-                    client = Client(env)
-                    client.call("ping")
-                    break
-                except (FileNotFoundError, ConnectionRefusedError):
-                    if time.monotonic() >= deadline:
-                        raise ValueError("Herdr server did not become ready; inspect " + str(log_path)) from None
-                    time.sleep(.05)
+            client = start_server(command, env, home, directory / "server.log")
         client.call("plugin.link", path=str(ROOT))
         client.call("server.reload_config")
         if start and not client.call("workspace.list")["workspaces"]:

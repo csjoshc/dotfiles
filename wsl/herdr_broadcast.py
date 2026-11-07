@@ -10,6 +10,8 @@ import select
 import termios
 import tty
 
+from herdr_backend import HerdrError, identity
+
 PASTE, PASTE_END = "\x1b[200~", "\x1b[201~"
 PREFIX, QUIT = "\x02", "\x1d"
 KEYS = {"\r": "Enter", "\t": "Tab", "\x7f": "Backspace", "\x00": "ctrl+space", "\x1b[Z": "shift+Tab",
@@ -87,10 +89,6 @@ def parse(data, final=False):
     return events, data[i:]
 
 
-def identity(pane):
-    return pane["pane_id"], pane["terminal_id"], pane["tab_id"]
-
-
 def pin(client):
     origin = client.current()
     tab = client.env.get("HERDR_ACTIVE_TAB_ID") or origin["tab_id"]
@@ -114,10 +112,10 @@ def forward(client, pinned, events):
         for pane in list(pinned):
             try:
                 client.call(method, pane_id=pane, **{field: value})
-            except ValueError as error:
-                if "pane_not_found" in str(error):
+            except HerdrError as error:
+                if error.code == "pane_not_found":
                     del pinned[pane]
-                elif "pane_send_failed" in str(error):
+                elif error.code == "pane_send_failed":
                     rejected.append(pane)
                 else:
                     raise
