@@ -93,7 +93,8 @@ On exit 1, report the diagnostic and any fallback command printed.
    `DISMISSED` with the reason, a skipped re-check caps confidence at MEDIUM
    (workflow in `references/review-operations.md`).
 7. Preserve and verify original proof before fixes; disposition and fix findings.
-   Re-review only the fixes' delta, in at most three rounds (see Converge).
+   When blocking findings were fixed, re-review only the delta, in at most three
+   rounds (see Converge).
 8. Assemble the final findings, dispositions, gates and ledger; validate the
    transcript with `reviews/validate.py --repo <root>` (`--local` in local mode).
    Exit 0 is required before reporting or posting.
@@ -120,11 +121,12 @@ Every `/pr-review` session emits, in order:
 These blocks are the machine contract: they belong in the validated transcript
 file, not in chat prose. In local mode the chat report stays lean - findings
 with evidence, disposition, and the validator boolean; the transcript
-(`.agent-local/reviews/<slug>.md`) carries the blocks. The blocks reappear
-readable only when something posts.
+(`.agent-local/reviews/<slug>-r<round>.md`, one per round) carries the blocks.
+The blocks reappear readable only when something posts.
 
 Validate before reporting: run `python3 ~/dotfiles/skills/reviews/validate.py --transcript <draft>`
-(add `--local` in local mode); exit 0 required before posting or reporting.
+(add `--local` in local mode, and `--prior <previous round's transcript>` from round 2);
+exit 0 required before posting or reporting.
 
 Transcript-carrying rules (unchanged): every finding carries `source`
 (`tool-flagged` for pre-flight results) and `checklist_score: N/M`; structural
@@ -232,24 +234,29 @@ triggers; review stops at readiness or after round 3, whichever comes first.
   the previous round's `reviewed_sha`, plus direct consumers of symbols it changed.
 - **Fresh eyes.** Rounds 2 and 3 run in a fresh-context subagent (a different model
   where the harness has one) that gets the change's intent, the delta and the prior
-  findings table, never this session's reasoning or fix narrative.
+  findings table, never this session's reasoning or fix narrative. Without
+  subagents, stop and hand those inputs to a new session.
 - **No repeats.** A finding raised in an earlier round, in any status, or a thread
   the author resolved with a reason, is not raised again. A fix that failed is a
   new finding on the fix's own lines.
 - **Old code stays out.** Rounds 2 and 3 report nothing on code unchanged since the
-  previous round, except a CRITICAL defect, reported once. Older debt is `cleanup`'s.
+  previous round, except a CRITICAL defect, reported once per series. Older debt
+  is `cleanup`'s.
 - **Flag the class.** A finding names the defect class and lists every instance in
   the change in `instances`, so one fix covers them all.
-- **Only blocking findings start a round.** Fix cheap non-blocking findings in the
-  same pass; never review again for them.
+- **Only blocking findings start a round.** Every validated finding sets `blocking`
+  (the validator requires it). Fix cheap non-blocking findings in the same pass;
+  never review again for them.
 - **Cap.** The ledger records `round` and `reviewed_sha`; the validator rejects
-  round 4. If blocking findings remain after round 3, ESCALATE them and ask the
-  author to step back and reconsider the approach instead of patching again.
+  round 4, and with `--prior` a round that does not follow the previous one. If
+  blocking findings remain after round 3, ESCALATE them and ask the author to step
+  back and reconsider the approach instead of patching again.
 
 Round mechanics (recovering the round, computing the delta, the subagent's
-inputs) are in `references/review-operations.md` → Re-review rounds. Only the
-user starts a new series, for example after reworking the approach; earlier
-findings still count as raised. Rerunning checks after a fix is not a round.
+inputs) are in `references/review-operations.md` → Re-review rounds. A rerun
+after round 3 reports the open findings and the step-back request; it starts a
+new series at round 1 only when the user says the approach was reworked, and
+earlier findings still count as raised. Rerunning checks after a fix is not a round.
 
 Resolve merge conflicts in the feature worktree using both sides' intent; verify
 the resolution, which the next round reviews as part of its delta. Escalate

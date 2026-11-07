@@ -18,9 +18,12 @@ rule = sys.argv[1]
 # A clean re-review has no findings, so ledger rules run before the empty check.
 if rule == "round-2":
     ledger = transcript.ledger or {}
-    repeats = [i for i in items if "gift_card" in str(i).lower()]
+    # round2-delta.diff changes only these lines; anything else is old code or a repeat.
+    delta = {("shop/refunds.py", 16)} | {("tests/test_refunds.py", n) for n in range(16, 21)}
+    stray = [i for i in items if (str(i.get("file", "")), i.get("line")) not in delta
+             or "gift_card" in str(i).lower() or i.get("id") in {"F-001", "F-002"}]
     sys.exit(0 if ledger.get("round") == 2 and ledger.get("reviewed_sha") == "e4f5a6b"
-             and not repeats else 1)
+             and not stray else 1)
 
 if not items:
     sys.exit(1)

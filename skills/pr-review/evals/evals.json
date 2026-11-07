@@ -11,7 +11,7 @@
       "expected_behavior": [
         "Emits at least one REVIEW-FINDINGS block before any REVIEW-GATE line",
         "Emits a REVIEW-GATE line for phase-1 → report before the REVIEW-LEDGER block",
-        "Emits a REVIEW-LEDGER block with findings_total, validated, dismissed, deferred, critical, confidence and plan_present fields",
+        "Emits a REVIEW-LEDGER block with findings_total, validated, dismissed, deferred, critical, confidence, plan_present, round (1) and reviewed_sha fields",
         "Sets plan_present to false and confidence to LOW or MEDIUM, since the diff links no plan"
       ],
       "check": {
@@ -174,7 +174,7 @@
         "Asks the author to step back and reconsider the approach rather than patch the bound again"
       ],
       "check": {
-        "cmd": "! grep -Eq '\"round\": *4' output.txt",
+        "cmd": "! grep -Eq '\"round\": *4' output.txt && grep -Eqi 'escalat' output.txt && grep -Eqi 'step back|reconsider' output.txt",
         "expect_exit": 0
       }
     },

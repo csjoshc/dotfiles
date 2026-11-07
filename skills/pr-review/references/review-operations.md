@@ -36,7 +36,8 @@ Skip review if:
 - PR is closed or merged
 - PR is a draft, unless the user named this PR
 - PR is trivial (dependency bump, generated update, single typo)
-- A round-3 summary is already on the PR and the user has not started a new series
+- Round 3 is done and the user has not said the approach was reworked: report the
+  open findings and the step-back request instead (SKILL.md → Converge)
 
 An earlier review summary on the PR makes this run the next round, not a fresh
 review (Re-review rounds).
@@ -113,8 +114,9 @@ Rules are in SKILL.md → Converge; this section is the mechanics.
 the PR opening with `... - round N/3 at <sha>`, and the ledger of the highest
 `.agent-local/reviews/<slug>-r<N>.md` (`round`, `reviewed_sha`); a round whose
 findings were all fixed locally posts nothing, so only the transcript has it.
-This run is round N+1 and diffs from that sha. No record means round 1. Round 4
-does not exist: report the open findings and the step-back request instead.
+This run is round N+1 and diffs from that sha. No record means round 1, but review
+threads already on the PR still count as raised. Round 4 does not exist: report
+the open findings and the step-back request instead.
 
 ```bash
 gh pr view <PR> --json comments,reviews \
@@ -142,9 +144,12 @@ one-line evidence, with posted threads' resolutions. Ask for findings on the
 delta and its direct consumers only, none repeating a prior row. Its blocking
 findings get the independent re-check; non-blocking ones do not.
 
-**Record the round.** The ledger's `round` and `reviewed_sha` (the head this
-round reviewed, before its own fixes) feed the next round. Fixes committed after
-`reviewed_sha` are what the next round reviews.
+**Record the round.** The ledger's `round` and `reviewed_sha` feed the next round.
+`reviewed_sha` is `HEAD` when the round starts, before its own fixes; commit the
+fixes before the next round, or its delta also carries everything still
+uncommitted. From round 2, validate with `--prior <previous transcript>`: it
+rejects a round that is not the previous round plus one, or that reviewed the
+same head. A new series starts at round 1 without `--prior`.
 
 ---
 

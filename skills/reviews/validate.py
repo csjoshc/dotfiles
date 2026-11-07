@@ -11,6 +11,7 @@ Usage:
     python3 validate.py --transcript <path> --skill cleanup
     python3 validate.py --transcript <path> --skill pr-review
     python3 validate.py --transcript <path> --skill pr-review --local
+    python3 validate.py --transcript <round-2 path> --skill pr-review --prior <round-1 path>
 
 Stdlib-only. REVIEW-FINDINGS, REVIEW-LEDGER and REVIEW-FIXED bodies are JSON.
 """
@@ -42,8 +43,10 @@ _ALLOWED_SOURCES = {"tool-flagged", "lens-derived", "rubric-derived", "user-conf
 _ALLOWED_PHASE_0_STATUSES = {"OPEN", "RESOLVED", "OVERRIDDEN"}
 _ALLOWED_CONFIDENCES = {"LOW", "MEDIUM", "HIGH"}
 
+_ALLOWED_DISPOSITIONS = {"FIX", "ESCALATE", "DEFER"}
 _MAX_ROUNDS = 3
 _SHA_RE = re.compile(r"[0-9a-f]{7,40}")
+_INSTANCE_RE = re.compile(r"\S+:\d+(?:-\d+)?")
 
 _REQUIRED_LEDGER_KEYS = {
     "phase", "findings_total", "validated", "dismissed",
@@ -72,6 +75,7 @@ class Transcript:
                             # file or other document containing REVIEW-FINDINGS
                             # few-shots but no full transcript envelope.
     repo: Path | None = None  # repo root for on-disk proof verification
+    prior: dict[str, Any] | None = None  # previous round's ledger ({} when it had none)
     parse_errors: list[str] = field(default_factory=list)
 
 
@@ -276,10 +280,31 @@ def findings_shape(t: Transcript) -> list[str]:
             )
         inst = f.fields.get("instances")
         if inst is not None and not (
-            isinstance(inst, list) and inst and all(isinstance(i, str) and i.strip() for i in inst)
+            isinstance(inst, list) and inst
+            and all(isinstance(i, str) and _INSTANCE_RE.fullmatch(i) for i in inst)
         ):
-            errors.append(f"finding {fid}: instances must be a non-empty array of \"file:line\" strings")
+            errors.append(
+                f"finding {fid}: instances must be a non-empty array of "
+                f"\"path:line\" or \"path:start-end\" strings"
+            )
+        disp = f.fields.get("disposition")
+        if disp is not None and disp not in _ALLOWED_DISPOSITIONS:
+            errors.append(f"finding {fid}: disposition '{disp}' not in {sorted(_ALLOWED_DISPOSITIONS)}")
     return errors
+
+
+@check
+def validated_findings_set_blocking(t: Transcript) -> list[str]:
+    """Only blocking findings start another pr-review round, so an omitted field would
+    silently let a real defect skip re-review."""
+    if t.skill != "pr-review" or t.fragment:
+        return []
+    return [
+        f"finding {f.fields.get('id', '<?>')}: VALIDATED pr-review finding needs `blocking: yes|no`"
+        for f in t.findings
+        if str(f.fields.get("status", "")).upper() == "VALIDATED"
+        and f.fields.get("blocking") not in {"yes", "no"}
+    ]
 
 
 def _needs_proof(f: Finding) -> bool:
@@ -480,6 +505,15 @@ def review_round_within_cap(t: Transcript) -> list[str]:
     sha = t.ledger.get("reviewed_sha")
     if not isinstance(sha, str) or not _SHA_RE.fullmatch(sha):
         errors.append(f"REVIEW-LEDGER.reviewed_sha={sha!r}: must be the 7-40 hex commit this round reviewed")
+    if t.prior is None:
+        return errors
+    if not t.prior:
+        return errors + ["--prior: the previous round's transcript has no REVIEW-LEDGER"]
+    prev_round, prev_sha = t.prior.get("round"), str(t.prior.get("reviewed_sha", ""))
+    if isinstance(prev_round, int) and rnd != prev_round + 1:
+        errors.append(f"REVIEW-LEDGER.round={rnd!r} but the previous round was {prev_round}")
+    if isinstance(sha, str) and prev_sha and (sha.startswith(prev_sha) or prev_sha.startswith(sha)):
+        errors.append(f"REVIEW-LEDGER.reviewed_sha={sha!r} is the head the previous round already reviewed")
     return errors
 
 
@@ -585,6 +619,10 @@ def main() -> int:
         help="Repository root for on-disk proof verification (default: none; "
              "pass the reviewed repo to enable path-existence checks).",
     )
+    parser.add_argument(
+        "--prior", default=None,
+        help="pr-review: the previous round's transcript; the round must follow it.",
+    )
     args = parser.parse_args()
 
     transcript_path = Path(args.transcript)
@@ -602,6 +640,9 @@ def main() -> int:
         text, skill=skill, fragment=fragment, local=args.local,
         repo=Path(args.repo).resolve() if args.repo else None,
     )
+    if args.prior:
+        prior = parse_transcript(Path(args.prior).read_text(encoding="utf-8"), skill="pr-review")
+        transcript.prior = prior.ledger or {}
     return run(transcript)
 
 

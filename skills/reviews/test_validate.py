@@ -25,6 +25,7 @@ TRANSCRIPT = """```REVIEW-FINDINGS
   "source": "lens-derived",
   "checklist_score": "4/5",
   "status": "VALIDATED",
+  "blocking": "no",
   "evidence": "response.json() without checking state",
   "proof": {proof},
   "suggested_fix": "guard it"
@@ -301,13 +302,65 @@ def test_cleanup_ledger_needs_no_round(capsys):
 
 
 @pytest.mark.parametrize("instances,ok", [
-    ('["x.py:1", "y.py:9"]', True),
+    ('["x.py:1", "y.py:9-12"]', True),
     ("[]", False),
     ('"x.py:1"', False),
     ('["x.py:1", 3]', False),
+    ('["x.py"]', False),
 ])
 def test_instances_list_every_place_the_class_occurs(instances, ok):
     text = TRANSCRIPT.format(severity="MEDIUM", proof='"n/a"').replace(
         '"suggested_fix"', f'"instances": {instances},\n  "suggested_fix"')
     errors = validate.findings_shape(validate.parse_transcript(text, skill="pr-review"))
     assert (errors == []) is ok, errors
+
+
+@pytest.mark.parametrize("skill,status,blocking,ok", [
+    ("pr-review", "VALIDATED", '"blocking": "no",', True),
+    ("pr-review", "VALIDATED", "", False),
+    ("pr-review", "VALIDATED", '"blocking": true,', False),
+    ("pr-review", "DISMISSED", "", True),
+    ("cleanup", "VALIDATED", "", True),
+])
+def test_validated_pr_review_findings_say_whether_they_block(skill, status, blocking, ok):
+    text = TRANSCRIPT.format(severity="HIGH", proof='"n/a"').replace(
+        '"blocking": "no",', blocking).replace('"status": "VALIDATED"', f'"status": "{status}"')
+    errors = validate.validated_findings_set_blocking(validate.parse_transcript(text, skill=skill))
+    assert (errors == []) is ok, errors
+
+
+def test_disposition_is_fix_escalate_or_defer():
+    text = TRANSCRIPT.format(severity="MEDIUM", proof='"n/a"').replace(
+        '"suggested_fix"', '"disposition": "COMMENT",\n  "suggested_fix"')
+    errors = validate.findings_shape(validate.parse_transcript(text, skill="pr-review"))
+    assert any("disposition 'COMMENT'" in e for e in errors), errors
+
+
+@pytest.mark.parametrize("prior_ledger,round_,sha,needle", [
+    ('"round": 1, "reviewed_sha": "1111111"', 2, "2222222", None),
+    ('"round": 1, "reviewed_sha": "1111111"', 3, "2222222", "previous round was 1"),
+    ('"round": 2, "reviewed_sha": "1111111"', 2, "2222222", "previous round was 2"),
+    ('"round": 1, "reviewed_sha": "1111111"', 2, "1111111abc", "already reviewed"),
+])
+def test_prior_round_must_be_the_one_before(prior_ledger, round_, sha, needle, tmp_path, monkeypatch, capsys):
+    prior = tmp_path / "r1.md"
+    prior.write_text(full_transcript().replace('"round": 1, "reviewed_sha": "4d06a86"', prior_ledger))
+    current = tmp_path / "r2.md"
+    current.write_text(full_transcript().replace('"round": 1, "reviewed_sha": "4d06a86"',
+                                                 f'"round": {round_}, "reviewed_sha": "{sha}"'))
+    monkeypatch.setattr(sys, "argv", ["validate.py", "--transcript", str(current),
+                                      "--skill", "pr-review", "--prior", str(prior)])
+    assert validate.main() == (0 if needle is None else 1)
+    if needle:
+        assert needle in capsys.readouterr().out
+
+
+def test_prior_without_a_ledger_fails(tmp_path, monkeypatch, capsys):
+    prior = tmp_path / "r1.md"
+    prior.write_text("```REVIEW-FINDINGS\n[]\n```\n")
+    current = tmp_path / "r2.md"
+    current.write_text(full_transcript().replace('"round": 1', '"round": 2'))
+    monkeypatch.setattr(sys, "argv", ["validate.py", "--transcript", str(current),
+                                      "--skill", "pr-review", "--prior", str(prior)])
+    assert validate.main() == 1
+    assert "no REVIEW-LEDGER" in capsys.readouterr().out
