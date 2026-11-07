@@ -24,7 +24,7 @@ wsl_configure() {
   # shellcheck disable=SC2034  # read by bootstrap-wsl.sh
   guard_rules_sync || INCOMPLETE=1
   python3 "$REPO/harness/apply.py" "${args[@]}" \
-    claude.gate claude.deny codex.gate devin.gate opencode.gate opencode.permissions omp.gate omp.defaults \
+    claude.gate claude.deny codex.gate devin.gate opencode.gate opencode.permissions omp.gate omp.defaults omp.herdr \
     claude.safety codex.safety devin.safety opencode.safety omp.safety claude.lint devin.lint omp.lint opencode.lint || return
   wsl_agent_sync || return
   wsl_agent_hooks || return
