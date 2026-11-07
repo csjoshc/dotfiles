@@ -32,7 +32,7 @@ class FakeClient:
             return {"panes": [dict(pane) for pane in self.panes]}
         pane = params["pane_id"]
         if pane in self.fail:
-            raise ValueError(f"Herdr {method}: {self.fail[pane]}")
+            raise importlib.import_module("herdr_backend").HerdrError(method, self.fail[pane])
         self.sent.append((pane, method, params.get("text", params.get("keys"))))
         return {}
 

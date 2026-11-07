@@ -94,6 +94,12 @@ def load_backend():
     return module
 
 
+def resolve(backend, terminal_id):
+    matches = [pane for pane in backend.call("pane.list")["panes"] if pane["terminal_id"] == terminal_id]
+    assert len(matches) == 1, matches
+    return matches[0]
+
+
 @contextmanager
 def sized_client(env, width, height):
     pid, fd = pty.fork()
@@ -183,7 +189,7 @@ def test_exact_argv_launch_preserves_process_identity_and_split_geometry(herdr):
     process = backend.process_id(pane)
     moved = api(path, "pane.move", {"pane_id": pane, "destination": {"type": "new_workspace"}, "focus": False})
     assert moved
-    current = backend.resolve(before["terminal_id"])
+    current = resolve(backend, before["terminal_id"])
     assert current["pane_id"] != pane
     assert backend.process_id(current["pane_id"]) == process
     sibling = backend.spawn(pane, str(home), "right", ["/bin/sleep", "30"], .65)
@@ -273,7 +279,7 @@ def test_shared_clone_receipts_protect_herdr_process_and_terminal_ownership(herd
     terminal = backend.get(second["pane"])["terminal_id"]
     api(path, "pane.move", {"pane_id": second["pane"], "destination": {"type": "new_workspace"}, "focus": False})
     assert not lease.rollback(second, backend.env)
-    assert backend.resolve(terminal)["terminal_id"] == terminal
+    assert resolve(backend, terminal)["terminal_id"] == terminal
     assert backend.get(origin)["pane_id"] == origin
 
 
@@ -325,7 +331,7 @@ def test_macro_entrypoint_selects_inner_tabs_and_moves_the_original_process(herd
         assert result.returncode == 0, result.stderr
         if args[0] == "tab-select":
             assert api(path, "pane.current")["pane"]["tab_id"] == second["tab_id"]
-    moved = backend.resolve(first["terminal_id"])
+    moved = resolve(backend, first["terminal_id"])
     assert moved["tab_id"] not in {first["tab_id"], second["tab_id"]}
     assert backend.get(sibling)["tab_id"] == first["tab_id"]
 
