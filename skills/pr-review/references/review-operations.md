@@ -83,7 +83,8 @@ git ls-files --others --exclude-standard   # untracked files are part of the cha
 
 Quiet reporting: write the assembled transcript (findings, gates, ledger) to
 `.agent-local/reviews/<slug>-r<round>.md`, validate it there
-(`python3 ~/dotfiles/skills/reviews/validate.py --transcript <file> --skill pr-review --local --repo <root>`),
+(`python3 ~/dotfiles/skills/reviews/validate.py --transcript <file> --skill pr-review --local --repo <root>`,
+plus `--prior <previous round's transcript>` from round 2),
 and keep chat lean: the findings with evidence, the FIX/COMMENT disposition,
 test or gate results, and the one-line validator boolean. Chat never reprints
 the fenced blocks; the transcript is the artifact, and it is what a later
@@ -124,14 +125,23 @@ gh pr view <PR> --json comments,reviews \
 ```
 
 **Compute the delta.** Fetch first; `reviewed_sha` is the head the previous round
-reviewed. If the base was merged in since, keep the delta to files in the PR diff
-so base changes stay out:
+reviewed. Without a base merge since, the delta is `git diff <reviewed_sha> HEAD`.
+After a base merge that plain diff also carries the base's own changes, so compare
+the PR's diff then and now instead, file by file. A file that left the PR's diff
+is a conflict resolution that took the base's side; check it did not drop the
+PR's intent:
 
 ```bash
 git fetch -q origin
-git diff <reviewed_sha> HEAD -- $(git diff --name-only "<base>...HEAD")
+old_mb=$(git merge-base <reviewed_sha> origin/<base>); new_mb=$(git merge-base HEAD origin/<base>)
+pr_diff() { git diff -U0 "$1" "$2" -- "$3" | sed '/^@@/d; /^index /d'; }  # no context or offsets
+for f in $( { git diff --name-only "$old_mb" <reviewed_sha>; git diff --name-only "$new_mb" HEAD; } | sort -u); do
+  cmp -s <(pr_diff "$old_mb" <reviewed_sha> "$f") <(pr_diff "$new_mb" HEAD "$f") || echo "$f"
+done
 ```
 
+Review each listed file by comparing `git diff $old_mb <reviewed_sha> -- <file>`
+with `git diff $new_mb HEAD -- <file>`.
 Local mode diffs the working tree (`git diff <reviewed_sha>`) and adds untracked files.
 If `reviewed_sha` is gone (a rebase or force-push), use
 `git range-diff <old_base>..<reviewed_sha> <base>..HEAD` and review only the
@@ -142,7 +152,9 @@ the PR intent (body or commit messages), the delta, the repo standards, and the
 prior findings as a table of `id`, `file`, `line`, `category`, `status` and the
 one-line evidence, with posted threads' resolutions. Ask for findings on the
 delta and its direct consumers only, none repeating a prior row. Its blocking
-findings get the independent re-check; non-blocking ones do not.
+findings get the independent re-check; non-blocking ones do not. A round
+subagent that cannot spawn the re-check records `recheck: skipped` on them,
+which caps confidence at MEDIUM.
 
 **Record the round.** The ledger's `round` and `reviewed_sha` feed the next round.
 `reviewed_sha` is `HEAD` when the round starts, before its own fixes; commit the

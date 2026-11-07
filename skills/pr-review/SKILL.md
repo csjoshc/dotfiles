@@ -300,8 +300,9 @@ Review red or pending CI and report its state; required CI gates still apply to 
 - Findings are ordered by severity/category after deduplication.
 - Post at most 3 non-blocking findings per round, highest severity first; count
   the rest in the summary.
-- The summary opens with the counts and round, e.g. `2 blocking, 1 non-blocking -
-  round 1/3 at 4d06a86`; with nothing open it says `0 blocking - nothing to fix`.
+- The summary opens with the open counts across all rounds, the new ones, and the
+  round: `2 blocking (1 new), 1 non-blocking - round 2/3 at 4d06a86`; round 1 drops
+  the `(N new)`. With nothing open it says `0 blocking - nothing to fix`.
 - Posted comments carry no agent or model signature.
 
 ## Close the loop

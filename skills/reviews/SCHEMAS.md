@@ -91,12 +91,12 @@ Required fields:
 - `evidence` — literal code or behavior quote.
 - `proof` — required when `severity: CRITICAL`, `category: Architectural Drift`, **or** (`category: Layer` **and** `severity: HIGH` or `CRITICAL`). See *proof requirement* below.
 - `suggested_fix` — concrete remediation. For `category: Architectural Drift` and `category: Layer`, `suggested_fix` must eliminate the quoted evidence pattern — not rename it, relocate it, or wrap it behind a new parameter. A fix that preserves the violation's shape is the five-example failure mode the validator's `structural_findings_have_proof` check does not catch; reviewers must self-enforce.
+- `blocking` (pr-review, required on every `VALIDATED` finding) — `yes` | `no`. `yes` only for a
+  defect the PR must not merge with: a bug, data loss, a security hole or a broken contract. Style,
+  naming, redundancy and refactors are `no`. Only blocking findings start another round.
 
 Optional fields:
 
-- `blocking` — `yes` | `no`, default `no`. `yes` only for a defect the PR must not merge with: a bug,
-  data loss, a security hole or a broken contract. Style, naming, redundancy and refactors are `no`.
-  Required on every `VALIDATED` pr-review finding, since only blocking findings start another round.
 - `instances` - non-empty array of `"path:line"` or `"path:start-end"` strings: every place in the
   change where the finding's defect class occurs, so one fix covers them all (pr-review).
 - `disposition` - `FIX` | `ESCALATE` | `DEFER` (pr-review, SKILL.md → Fix-first disposition).
