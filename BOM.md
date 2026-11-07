@@ -216,6 +216,8 @@ Apps read these at launch; press-and-hold needs a logout.
   Cmd+Shift+O opens `terminal-browser` in its own tab of the focused Herdr space; the Mac cask is in the `Brewfile`.
   Its upstream Herdr plugin installs through a download script, so it is not used.
   WSL has no declared terminal-browser install, so the chord reports it missing there.
+  Under Herdr in WezTerm it shows about 4 frames/s whatever its render settings, against about 90-108 outside Herdr (`PARITY.md`, "Embedded browser frame rate").
+  `terminal-browser config set render.fps 30` keeps those 4 frames/s and cuts its CPU from about 145% to 38%, but also caps it at 30 outside Herdr; nothing here owns `~/.config/terminal-browser/settings.json`, so run it by hand if you want it.
   Its first run and each upgrade link its agent skill into `~/.agents/skills` and the skill directory of each installed Claude, Codex, Cursor or Gemini, and set `terminal.integrated.enableImages` in VS Code-family settings; `no` in `~/.local/state/terminal-browser/skills-choice` skips the skill links.
   Headless config inspection starts nothing.
   Accepted gaps and outstanding Windows/visual acceptance are recorded in `PARITY.md`.
