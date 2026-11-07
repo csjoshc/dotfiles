@@ -479,6 +479,57 @@ class LintTests(HarnessCase):
         self.assertEqual(self.apply("claude.lint").returncode, 0)
         self.assertEqual(self.post_tool_use(self.home / ".g-claude/settings.json"), [self.lint_group(self.CLAUDE)])
 
+    def adapters(self):
+        """Stand-in adapter files, so the link resolves whether or not the repo adapters exist yet."""
+        root = self.home / "adapters"
+        for name in ("omp", "opencode"):
+            (root / name).mkdir(parents=True)
+            (root / name / "edit-check.ts").write_text("export default () => {};\n")
+        for module in ("omp", "opencode"):
+            patcher = mock.patch(f"{module}.ADAPTERS", root)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        return root
+
+    def test_omp_lint_links_the_extension_in_every_profile(self):
+        adapters = self.adapters()
+        (self.home / ".omp/agent").mkdir(parents=True)
+        work = self.home / ".omp/profiles/work/agent"
+        work.mkdir(parents=True)
+        self.pack_profiles({"omp": ["~/.omp/profiles/work/agent"]})
+        self.assertEqual(self.apply("omp.lint").returncode, 0)
+        for profile in (self.home / ".omp/agent", work):
+            link = profile / "extensions/edit-check.ts"
+            self.assertEqual(os.readlink(link), str(adapters / "omp/edit-check.ts"))
+        again = self.apply("omp.lint", "--stamp", "again")
+        self.assertEqual(again.stdout.count("ok       omp.lint"), 2, again.stdout)
+
+    def test_opencode_lint_links_the_plugin(self):
+        adapters = self.adapters()
+        root = self.home / ".config/opencode"
+        root.mkdir(parents=True)
+        self.assertIn("MISSING  opencode.lint", self.apply("--check", "opencode.lint").stdout)
+        self.assertEqual(self.apply("opencode.lint").returncode, 0)
+        self.assertEqual(os.readlink(root / "plugins/edit-check.ts"), str(adapters / "opencode/edit-check.ts"))
+        check = self.apply("--check", "opencode.lint")
+        self.assertEqual(check.returncode, 0, check.stdout)
+        self.assertIn("ok       opencode.lint", check.stdout)
+
+    def test_lint_link_never_replaces_a_real_file(self):
+        self.adapters()
+        mine = [self.home / ".omp/agent/extensions/edit-check.ts",
+                self.home / ".config/opencode/plugins/edit-check.ts"]
+        for path in mine:
+            path.parent.mkdir(parents=True)
+            path.write_text("// mine\n")
+        result = self.apply("omp.lint", "opencode.lint")
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("conflict omp.lint", result.stdout)
+        self.assertIn("conflict opencode.lint", result.stdout)
+        for path in mine:
+            self.assertFalse(path.is_symlink())
+            self.assertEqual(path.read_text(), "// mine\n")
+
 
 class DenyTests(HarnessCase):
     def test_claude_secret_read_deny_is_added_once_beside_user_rules(self):

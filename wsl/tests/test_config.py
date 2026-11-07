@@ -81,9 +81,14 @@ class ConfigTests(unittest.TestCase):
         checked = subprocess.run(
             ["python3", str(ROOT / "harness/apply.py"), "--profile", "wsl", "--check",
              "claude.gate", "claude.deny", "codex.gate", "devin.gate", "opencode.gate",
-             "opencode.permissions", "omp.gate", "claude.lint", "devin.lint"],
+             "opencode.permissions", "omp.gate", "claude.lint", "devin.lint", "omp.lint", "opencode.lint"],
             env=self.env, capture_output=True, text=True)
         self.assertEqual(checked.returncode, 0, checked.stdout + checked.stderr)
+        adapters = ROOT / "skills/hooks/adapters"
+        self.assertEqual((self.home / ".omp/agent/extensions/edit-check.ts").resolve(),
+                         (adapters / "omp/edit-check.ts").resolve())
+        self.assertEqual((self.home / ".config/opencode/plugins/edit-check.ts").resolve(),
+                         (adapters / "opencode/edit-check.ts").resolve())
         claude = json.loads((self.home / ".claude/settings.json").read_text())
         self.assertIn("PreToolUse", claude["hooks"])
         self.assertNotIn("Stop", claude["hooks"])

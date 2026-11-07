@@ -1,4 +1,4 @@
-"""OpenCode: the keys this repo owns in opencode.json (skill and secret rules), the gate and safety plugins."""
+"""OpenCode: the keys this repo owns in opencode.json (skill and secret rules), the gate, safety and edit-check plugins."""
 from __future__ import annotations
 
 from pathlib import Path
@@ -45,6 +45,9 @@ def run(ctx: Context, parts: set[str]) -> list[Result]:
     if "gate" in parts:
         results.append(link(ctx, "opencode.gate", ADAPTERS / "opencode" / "merge-gate.ts",
                             root / "plugins" / "merge-gate.ts", root))
+    if "lint" in parts:
+        results.append(link(ctx, "opencode.lint", ADAPTERS / "opencode" / "edit-check.ts",
+                            root / "plugins" / "edit-check.ts", root))
     if "safety" in parts:
         guard, skipped = find_guard(ctx, "opencode.safety")
         results += skipped
@@ -54,4 +57,4 @@ def run(ctx: Context, parts: set[str]) -> list[Result]:
     return results
 
 
-PARTS = ("permissions", "gate", "safety")
+PARTS = ("permissions", "gate", "safety", "lint")
