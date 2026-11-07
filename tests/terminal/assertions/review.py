@@ -75,7 +75,7 @@ def check_macro(case, evidence, nonce, profile, frontend):
     return False
 
 
-def valid_receipt(value, nonce, profile, frontend="Terminal"):
+def valid_receipt(value, nonce, profile, frontend="synthetic"):
     return (isinstance(value, dict) and isinstance(value.get('profile'), str)
             and isinstance(value.get('tty'), str) and isinstance(value.get('cwd'), str)
             and value.get('nonce') == nonce and value['profile'].lower() == profile.lower()
@@ -86,7 +86,7 @@ def valid_receipt(value, nonce, profile, frontend="Terminal"):
             and value.get('cwd', '').startswith('/'))
 
 
-def check(case, evidence, nonce, profile, frontend="Terminal"):
+def check(case, evidence, nonce, profile, frontend="synthetic"):
     """Reject missing, contradictory or wrong-layer evidence; never trust 'sent'."""
     try:
         if case.startswith('restart-'):
@@ -108,17 +108,12 @@ def check(case, evidence, nonce, profile, frontend="Terminal"):
                      and before['cwd'] == after['cwd'] and after['label'] == 'source'
                      and evidence['new_handle'] not in evidence['old_handles']
                      and type(evidence['old_process']) is int and type(evidence['new_process']) is int
-                     and (frontend != 'WezTerm' or evidence['old_process'] != evidence['new_process'])
-                     and (frontend != 'Terminal' or before['pane_session'] != after['pane_session'])
+                     and evidence['old_process'] != evidence['new_process']
                      and snapshots[0] == snapshots[1] and bool(snapshots[0]['sources'])
                      and bool(snapshots[0]['settings']))
             if case == 'restart-reopen':
                 return fresh
             if case == 'restart-clean-state':
-                if frontend == 'Terminal':
-                    return (fresh and bool(evidence['initial_titles'])
-                            and all(title and not title.startswith(('[processing]', '[waiting]', '[done]', '[failed]'))
-                                    for title in evidence['initial_titles']))
                 old_shell, new_shell = evidence['old_shell'], evidence['new_shell']
                 fields = {'pid', 'start', 'tty', 'cwd', 'busy'}
                 if any(set(shell) != fields | {'worker_pid'} or type(shell['pid']) is not int
@@ -166,8 +161,7 @@ def check(case, evidence, nonce, profile, frontend="Terminal"):
                     and evidence['focused_tab'] == evidence['target_tab']
                     and evidence['status_visible'] is True):
                 return False
-            if frontend == 'WezTerm':
-                return (route['WEZTERM_PANE'] == receipt['pane_session']
+            return (route['WEZTERM_PANE'] == receipt['pane_session']
                         and bool(route['WEZTERM_AGENT_STATUS_DIR'])
                         and evidence['cleared_after_focus'] is True
                         and evidence['cleared_after_signal'] is True
@@ -176,13 +170,6 @@ def check(case, evidence, nonce, profile, frontend="Terminal"):
                             'background_capture', 'focused_capture', 'clear_capture'))
                         and evidence['screenshots'] == ['agent-waiting-focused.png',
                                                         'agent-waiting-cleared.png'])
-            return (bool(route['WT_SESSION']) and not route['TMUX_PANE']
-                    and evidence['target_title'].startswith('[waiting] UAT · ')
-                    and not evidence['clear_title'].startswith('[waiting] UAT · ')
-                    and evidence['cleared_after_focus'] is False
-                    and evidence['cleared_after_signal'] is True
-                    and evidence['screenshots'] == ['agent-waiting-focused.png',
-                                                    'agent-waiting-cleared.png'])
         if case == 'font-fallback':
             expected = 'Ag\u03b1\u2713\u26a0\uf0fc'
             requested = evidence['requested_family']
@@ -303,7 +290,7 @@ def check_image_pixels(path):
 
 
 def evaluate(report):
-    if report.get('frontend', 'Terminal') not in {'Terminal', 'WezTerm'}:
+    if report.get('frontend', 'WezTerm') != 'WezTerm':
         raise ValueError('Unknown frontend')
     if report.get('suite', 'Native') not in SUITES:
         raise ValueError('Unknown desktop suite')
@@ -315,7 +302,7 @@ def evaluate(report):
     by_id = {row['id']: row for row in rows}
     return [dict(id=case, status=('not_run' if case not in by_id else
                  'pass' if check(case, by_id[case].get('evidence', {}),
-                                 report['nonce'], report['profile'], report.get('frontend', 'Terminal')) else 'fail')) for case in cases]
+                                 report['nonce'], report['profile'], report.get('frontend', 'WezTerm')) else 'fail')) for case in cases]
 
 
 def check_performance(evidence):
