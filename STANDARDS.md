@@ -17,7 +17,7 @@ The project decisions below override shared standards.
   - Each tool keeps its own theme on purpose; the color says which tool is in front.
 - **Resolved questions:**
   - Commit signing is off for this repo by design (`commit.gpgsign=false` in the repo and account config); do not propose enabling it.
-  - Windows supports Windows Terminal and WezTerm; do not propose retiring WezTerm.
+  - Windows manages WezTerm as its only terminal frontend (Herdr default, tmux/native backups); do not re-add Windows Terminal without an explicit decision.
   - No wrapper CLI, no flag per setup step; a new tool is a Brewfile or `BOM.md` line.
 - **Static analysis:** commits are blocked by pre-commit hooks (`gitleaks`, `ruff --fix`, `mypy`, `edit-check`, `shellcheck -S warning` for bash, `selene` for Lua). Run everything: `pre-commit run -a`. Enable per clone: `pre-commit install` (or `./bootstrap.sh --git-hooks`).
   Mechanical rules become hooks or lint config; judgement calls go here.
