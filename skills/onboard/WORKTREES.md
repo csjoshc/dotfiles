@@ -131,8 +131,8 @@ The tool behavior below comes from one-off runs on 2026-11-03 (git, treehouse, u
 
 - Run `/spec`, `/todo`, `ticket-review` and memory saves from the primary checkout.
   `agent-memory-context` prints only the cwd's `memory.md`, so a session started inside a worktree starts without the primary's memory (checked 2026-11-07); start at the primary and claim the worktree, or read `<primary>/.agent-local/memory.md`.
-  A worktree session that writes a handoff or ticket moves it to the primary before cleanup; `git tidy` keeps the worktree until then and names the files.
-  It also keeps a worktree whose `.agent-local/notes` is a real directory: merge that copy into the vault.
+  The `handoff` skill writes to the primary from a worktree and moves the session's tickets and plan files there; for anything left behind, `git tidy` keeps the worktree and names the files.
+  `git tidy` also keeps a worktree whose `.agent-local/notes` is a real directory: merge that copy into the vault.
 - A `/todo` orchestrator copies each builder's report into the drive's plan folder in the primary before it removes the builder's worktree.
   `git tidy` treats a worktree's `.agent-local/tickets/tdd/` as scratch: TOQ files alone do not make it keep the worktree, while a file anywhere else under `tickets/` still does.
 - `git worktree remove` (without `--force`) and `git clean -xdf` delete ignored files, so nothing under a worktree's `.agent-local/` survives them.

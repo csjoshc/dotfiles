@@ -18,7 +18,7 @@ from pathlib import Path
 
 SKILLS_ROOT = Path(__file__).resolve().parents[2]
 SUPPORT_DIRS = ("shared", "reviews", "standards")
-TOOLS = "Read,Write,Edit,Glob,Grep,Skill,Bash(git:*),Bash(python3:*),Bash(ls:*),Bash(cat:*),Bash(grep:*)"
+TOOLS = "Read,Write,Edit,Glob,Grep,Skill,Bash(git:*),Bash(python3:*),Bash(ls:*),Bash(cat:*),Bash(grep:*),Bash(mkdir:*),Bash(mv:*)"
 
 
 def claude(prompt: str, cwd: Path, model: str | None, *, stream: bool, tools: str | None) -> subprocess.CompletedProcess:
@@ -101,7 +101,9 @@ def run_case(skill: str, case: dict, with_skill: bool, evals_dir: Path, runs_dir
             shutil.copytree(SKILLS_ROOT / skill, dest, ignore=shutil.ignore_patterns("evals", "__pycache__"))
             install_support_dirs(run_dir / ".claude" / "skills")
         init_git(run_dir)
-        proc = claude(case["prompt"], run_dir, model, stream=True, tools=TOOLS)
+        if "setup" in case:
+            subprocess.run(case["setup"], shell=True, cwd=run_dir, check=True)
+        proc = claude(case["prompt"], run_dir / case.get("cwd", ""), model, stream=True, tools=TOOLS)
         output, invoked = parse_stream(proc.stdout)
         (run_dir / "output.txt").write_text(output)
         (runs_dir / f"{case['id']}-{variant}.jsonl").write_text(proc.stdout)

@@ -53,6 +53,8 @@ Fields:
 - `type`: `behavior` (judge the output) or `trigger` (did the skill load?).
 - `prompt`: what the user types. Realistic, not a restatement of the skill's own text.
 - `files`: fixtures copied into the run directory, paths relative to the `evals/` folder.
+- `setup` (optional): shell command run in the run directory after the fixtures are committed, such as `git worktree add`.
+- `cwd` (optional): subdirectory of the run directory the model starts in; `check` still runs in the run directory.
 - `expected_behavior`: 2 to 4 observable, checkable statements. No vague quality words.
 - `check` (optional): shell command run in the run directory after the model finishes. The model's final text is saved as `output.txt`. Exit code equal to `expect_exit` passes. Use it whenever a rule can be checked mechanically.
 - `should_trigger`: trigger cases only.
