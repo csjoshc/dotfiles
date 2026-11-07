@@ -81,12 +81,15 @@ class ConfigTests(unittest.TestCase):
         checked = subprocess.run(
             ["python3", str(ROOT / "harness/apply.py"), "--profile", "wsl", "--check",
              "claude.gate", "claude.deny", "codex.gate", "devin.gate", "opencode.gate",
-             "opencode.permissions", "omp.gate"],
+             "opencode.permissions", "omp.gate", "claude.lint", "devin.lint"],
             env=self.env, capture_output=True, text=True)
         self.assertEqual(checked.returncode, 0, checked.stdout + checked.stderr)
         claude = json.loads((self.home / ".claude/settings.json").read_text())
         self.assertIn("PreToolUse", claude["hooks"])
         self.assertNotIn("Stop", claude["hooks"])
+        lint = [g for g in claude["hooks"].get("PostToolUse", [])
+                if any("edit_check.py" in h.get("command", "") for h in g["hooks"])]
+        self.assertEqual(len(lint), 1, claude["hooks"])
 
     def isolated_runtime_tools(self):
         tools = self.base / "bin"

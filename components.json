@@ -380,8 +380,8 @@
         "harness/**",
         "skills/hooks/**"
       ],
-      "check": ["python3", "-B", "harness/apply.py", "--check", "--profile", "wsl", "claude.deny", "claude.gate", "codex.gate", "devin.gate", "opencode.gate", "opencode.permissions", "omp.gate", "omp.defaults", "claude.safety", "codex.safety", "devin.safety", "opencode.safety", "omp.safety"],
-      "apply": ["python3", "harness/apply.py", "--profile", "wsl", "claude.deny", "claude.gate", "codex.gate", "devin.gate", "opencode.gate", "opencode.permissions", "omp.gate", "omp.defaults", "claude.safety", "codex.safety", "devin.safety", "opencode.safety", "omp.safety"],
+      "check": ["python3", "-B", "harness/apply.py", "--check", "--profile", "wsl", "claude.deny", "claude.gate", "codex.gate", "devin.gate", "opencode.gate", "opencode.permissions", "omp.gate", "omp.defaults", "claude.safety", "codex.safety", "devin.safety", "opencode.safety", "omp.safety", "claude.lint", "devin.lint"],
+      "apply": ["python3", "harness/apply.py", "--profile", "wsl", "claude.deny", "claude.gate", "codex.gate", "devin.gate", "opencode.gate", "opencode.permissions", "omp.gate", "omp.defaults", "claude.safety", "codex.safety", "devin.safety", "opencode.safety", "omp.safety", "claude.lint", "devin.lint"],
       "activate": {"kind": "restart", "safe": false, "hint": "start a fresh agent session; trust new Codex hooks in /hooks"}
     },
     {

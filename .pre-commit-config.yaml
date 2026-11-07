@@ -24,14 +24,28 @@ repos:
         types: [python]
         files: ^(git|harness|iterm2|skills|tests|wezterm|wsl|windows|tools)/
         exclude: ^skills/\.vendor/
+      - id: edit-check
+        name: edit-check (ratchet on changed lines)
+        # Holds staged changed lines to the stricter ruff rules in pyproject's [tool.edit_check].
+        entry: python -B skills/hooks/edit_check.py --staged
+        language: python
+        types: [python]
+        files: ^(git|harness|iterm2|skills|tests|wezterm|wsl|windows|tools)/
+        exclude: ^skills/\.vendor/
       - id: shellcheck
         name: shellcheck
-        # Errors only: the warning tier flags the tests' `$(cmd; echo $?)` and `VAR= cmd` idioms.
-        entry: shellcheck -S error
+        # Warning tier; .shellcheckrc disables the two test idioms it would otherwise flag.
+        entry: shellcheck -S warning
         language: system
         types: [shell]
         # Vendored packs are upstream code; first-party skill scripts get linted like the rest.
         exclude: \.zsh$|^zsh/zshrc$|^skills/\.vendor/
+      - id: selene
+        name: selene
+        # Lua lint configured by selene.toml (Lua 5.4 std in lua54.yml).
+        entry: selene
+        language: system
+        types: [lua]
       - id: terminal-bindings
         name: terminal binding reference
         entry: python -B tools/terminal_bindings.py --check

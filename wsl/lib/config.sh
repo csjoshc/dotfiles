@@ -25,7 +25,7 @@ wsl_configure() {
   guard_rules_sync || INCOMPLETE=1
   python3 "$REPO/harness/apply.py" "${args[@]}" \
     claude.gate claude.deny codex.gate devin.gate opencode.gate opencode.permissions omp.gate omp.defaults \
-    claude.safety codex.safety devin.safety opencode.safety omp.safety || return
+    claude.safety codex.safety devin.safety opencode.safety omp.safety claude.lint devin.lint || return
   wsl_agent_sync || return
   wsl_agent_hooks || return
   wsl_git_hooks || return

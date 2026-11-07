@@ -69,6 +69,8 @@ ignore_missing_imports = true
 files = ["git", "harness", "iterm2", "skills", "tests", "wezterm", "wsl", "windows", "tools"]
 # Vendored packs are upstream copies, not ours to type.
 exclude = "^skills/\\.vendor/"
+# mypy skips unannotated bodies by default, which would leave most tests and scripts unchecked.
+check_untyped_defs = true
 
 # The iTerm2 API's `import iterm2` resolves to this repo's iterm2/ folder under package bases;
 # skipping the bare package makes it Any, while iterm2.lib.* stays checked.

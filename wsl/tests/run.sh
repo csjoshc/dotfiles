@@ -34,6 +34,7 @@ cd "$REPO"
 WSL_TEST_STRICT=$STRICT uv run -q -- python -B -m pytest -q -p no:cacheprovider -n auto --maxprocesses 8 wsl/tests/test_*.py
 [[ ${1:-} == --acceptance ]] || exit 0
 
+# shellcheck disable=SC2034  # read by wsl/lib/packages.sh
 DRY=0
 . "$REPO/wsl/lib/packages.sh"
 wsl_status_packages
