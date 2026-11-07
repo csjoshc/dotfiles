@@ -338,7 +338,8 @@ def review(client):
         except HerdrError as error:
             if error.code != "plugin_not_found":
                 raise
-            hint = "install it with the command in BOM.md (WezTerm section)"
+            pin = runpy.run_path(str(ROOT.parent / "wezterm/herdr/reviewr_plugin.py"))
+            hint = f"install it with: {pin['INSTALL']} (BOM.md, WezTerm section)"
             client.call("notification.show", title="reviewr is not installed", body=hint)
             raise ValueError("reviewr is not installed; " + hint) from None
         # Held until the pane reads as reviewr, so a quick second press closes it instead of opening another.

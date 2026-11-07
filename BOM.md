@@ -206,12 +206,14 @@ Apps read these at launch; press-and-hold needs a logout.
   Herdr owns detection, attention and notifications; existing managed hooks no-op there and remain available for backups.
   No Herdr hook installer competes with `harness/managed.json`.
   Herdr identifies `omp` but ships no screen manifest for it and loads no local one, so `harness/apply.py omp.herdr` links `wezterm/omp/herdr-state.js`, which reports OMP's state to its Herdr pane; do not also run `herdr integration install omp`.
-  The reviewr plugin (https://github.com/persiyanov/herdr-reviewr, Cmd+Shift+V) is not in Homebrew; install it once on Mac and inside WSL with `herdr plugin install persiyanov/herdr-reviewr --ref 1760576166ac0e76e80a70ed76a31cae3f75a6a3`.
-  That commit is v0.49.0 (2026-10-29), the newest release at least 7 days old on 2026-11-07; a commit, because a tag can move.
+  The reviewr plugin (https://github.com/persiyanov/herdr-reviewr, Cmd+Shift+V) is not in Homebrew; install it once on Mac and inside WSL with the command `dt` prints (Mac) or the missing-plugin notification shows, `herdr plugin install persiyanov/herdr-reviewr --ref <COMMIT>`.
+  `wezterm/herdr/reviewr_plugin.py` holds the pinned commit and why it was chosen; it builds that command for both, so the pin lives only there.
   Check the preview shows that commit before confirming: its build step downloads the release binary and checks it only against a checksum from the same release.
-  Bootstrap does not run it, because it runs third-party build code from the network; to upgrade, change the pin here and rerun the command (it replaces the old install), not `herdr plugin update`.
+  Neither bootstrap nor `dt up` runs it, because it runs third-party build code from the network; to upgrade, change the pin and rerun the command (it replaces the old install), not `herdr plugin update`.
   It installs under `$XDG_CONFIG_HOME/herdr/plugins` (not our private `HERDR_CONFIG_PATH`) and links `herdr-reviewr` into `~/.local/state/herdr/plugins/persiyanov.reviewr/bin` and, when it exists, `~/.local/bin`.
-  Then link `~/.config/herdr/plugins/config/persiyanov.reviewr/config.toml` to `~/.local/state/dotfiles/herdr/reviewr.toml`, which `attach.py` keeps on the Herdr theme name; a real file there keeps your own settings but stops the light/dark switch.
+  Once it is installed, the next WezTerm reload links `~/.config/herdr/plugins/config/persiyanov.reviewr/config.toml` to `~/.local/state/dotfiles/herdr/reviewr.toml`, which `attach.py` keeps on the Herdr theme name.
+  An existing file or other link there is never replaced: a real file keeps your own settings but stops the light/dark switch, and `dt` reports it.
+  On Mac the `herdr-reviewr` component of `dt` reports a missing plugin, another commit and a missing or foreign config link; WSL has no such check yet.
   The chord opens reviewr's pane itself, split right on the focused pane's claimed worktree (`PARITY.md`, Diff review), so reviewr's `toggle_placement` and `toggle_direction` settings do not apply to it.
   reviewr finds the PR from `git remote get-url` and knows only literal forge hosts, so with `origin` on an SSH alias (`github-second`) add `git remote add upstream https://github.com/<owner>/<repo>.git` and `git config remote.upstream.skipFetchAll true`; reviewr reads `upstream` first, and fetch, push and identity stay on `origin`.
   To run the opt-in acceptance test, set `REVIEWR_HERDR_TEST_PLUGIN` to the install's `checkout` directory (`herdr plugin list --json`, `source.managed_path`); the test links it into a private server without the networked build.
