@@ -211,6 +211,7 @@ GAPS = {
     "space.next": "iTerm2 has no spaces (workspaces); Cmd+Down stays scroll one line down",
     "browser.open": "terminal-browser is bound Herdr-first; it runs in iTerm2 by hand "
                     "(`terminal-browser open --split right`), and ⇧⌘O stays Open Quickly",
+    "review.toggle": "reviewr is a Herdr plugin; iTerm2 has no Herdr panes to host it",
 }
 
 # Stock iTerm2 keys worth listing next to ours.

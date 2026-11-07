@@ -302,10 +302,23 @@ def browser(client):
                    stdin=subprocess.DEVNULL, check=True, timeout=60)
 
 
+def review(client):
+    # Herdr's own plugin_action key does nothing at all when the plugin is missing; this says so.
+    try:
+        client.call("plugin.action.invoke", plugin_id="persiyanov.reviewr", action_id="toggle")
+    except HerdrError as error:
+        if error.code != "plugin_not_found":
+            raise
+        hint = "install it with the command in BOM.md (WezTerm section)"
+        client.call("notification.show", title="reviewr is not installed", body=hint)
+        raise ValueError("reviewr is not installed; " + hint) from None
+
+
 COMMANDS = {
     ("to-tab",): to_tab, ("to-space",): to_space, ("scrollback",): scrollback, ("pick",): pick_pane,
     ("swap",): lambda client: pick_pane(client, swap=True), ("workspace",): workspace, ("close",): close,
     ("menu",): menu, ("broadcast",): broadcast, ("appearance",): toggle_appearance, ("browser",): browser,
+    ("review",): review,
     ("scroll", "up"): lambda client: scroll(client, 1), ("scroll", "down"): lambda client: scroll(client, -1),
 }
 WITH_ARGUMENT = {"tab-select": tab_select, "quick-select": quick_select}

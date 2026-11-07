@@ -52,6 +52,8 @@ M.ACTIONS = {
 	["space.next"] = false,
 	-- terminal-browser is wired Herdr-first; PARITY.md names this gap.
 	["browser.open"] = false,
+	-- reviewr is a Herdr plugin; not ported to tmux by request.
+	["review.toggle"] = false,
 }
 
 -- WezTerm defaults that would act on WezTerm's own single pane; shortcuts.lua binds these keys

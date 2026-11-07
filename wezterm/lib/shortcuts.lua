@@ -23,9 +23,10 @@ function M.apply(config, actions)
 
 	-- `mac_mods` is a Mac chord (CMD, CMD|SHIFT, CMD|OPT, CMD|CTRL, OPT, SHIFT); the bound chord is
 	-- its platform translation. `only` restricts a binding to one OS (a value in platform).
-	-- An override of `false` leaves the chord unbound for a frontend with no such concept.
+	-- An override of `false` leaves the chord unbound for a frontend with no such concept; a native
+	-- action of `false` binds it only where a frontend supplies one.
 	local function bind(behavior, group, mac_mods, key, desc, action, only)
-		if (only and not platform[only]) or override[behavior] == false then
+		if (only and not platform[only]) or override[behavior] == false or (action == false and not override[behavior]) then
 			return
 		end
 		action = override[behavior] or action
@@ -87,6 +88,8 @@ function M.apply(config, actions)
 	bind("pane.close", "Panes", "CMD", "w", "Close pane; an agent exits first", actions.close_pane)
 	-- Herdr only (wsl/herdr_commands.py); the backups pass false rather than bind a dead key.
 	bind("browser.open", "Panes", "CMD|SHIFT", "o", "Open terminal-browser in a split beside this pane")
+	-- Herdr's reviewr plugin only. Not R: the NVIDIA overlay owns Alt+Shift+R on Windows (above).
+	bind("review.toggle", "Panes", "CMD|SHIFT", "v", "Toggle the reviewr diff pane (Herdr plugin)", false)
 
 	-- Herdr spaces and native workspaces; Cmd+Left/Right already walk tabs.
 	bind("space.previous", "Window", "CMD", "UpArrow", "Previous space (workspace)", act.SwitchWorkspaceRelative(-1))

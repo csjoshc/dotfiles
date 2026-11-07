@@ -13,10 +13,18 @@ focus_pane_up focus_pane_right swap_pane_left swap_pane_down swap_pane_up swap_p
 cycle_pane_previous last_pane split_vertical split_horizontal close_pane zoom resize_mode resize_pane_left
 resize_pane_down resize_pane_up resize_pane_right toggle_sidebar
 """.split()
+# reviewr ships the same names, so its pane and Herdr share one palette per appearance.
+THEMES = {"dark": "catppuccin", "light": "catppuccin-latte"}
+
+
+def reviewr(mode="dark"):
+    if mode not in THEMES:
+        raise ValueError("invalid appearance")
+    return f"theme = {json.dumps(THEMES[mode])}\n"
 
 
 def render(mode="dark"):
-    if mode not in {"dark", "light"}:
+    if mode not in THEMES:
         raise ValueError("invalid appearance")
     keys = dict.fromkeys(KEYS, "")
     keys.update(prefix="ctrl+b", help="prefix+?", settings="prefix+s", detach="prefix+q",
@@ -64,7 +72,7 @@ def render(mode="dark"):
         # Herdr's default too; without the line terminal-browser rewrites this generated file and reloads.
         "[terminal]", "kitty_graphics = true",
         "[advanced]", "scrollback_limit_bytes = 64000000",
-        "[theme]", f'name = "{ "catppuccin-latte" if mode == "light" else "catppuccin" }"',
+        "[theme]", f"name = {json.dumps(THEMES[mode])}",
         "auto_switch = false",
     ])
     tokens = ("active_row_bg", "blue", "green", "mauve", "overlay0", "overlay1", "peach", "red", "subtext0",

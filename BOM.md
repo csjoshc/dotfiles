@@ -206,6 +206,12 @@ Apps read these at launch; press-and-hold needs a logout.
   Herdr owns detection, attention and notifications; existing managed hooks no-op there and remain available for backups.
   No Herdr hook installer competes with `harness/managed.json`.
   Herdr identifies `omp` but ships no screen manifest for it and loads no local one, so `harness/apply.py omp.herdr` links `wezterm/omp/herdr-state.js`, which reports OMP's state to its Herdr pane; do not also run `herdr integration install omp`.
+  The reviewr plugin (https://github.com/persiyanov/herdr-reviewr, Cmd+Shift+V) is not in Homebrew; install it once on Mac and inside WSL with `herdr plugin install persiyanov/herdr-reviewr --ref 1760576166ac0e76e80a70ed76a31cae3f75a6a3`.
+  That commit is v0.49.0 (2026-10-29), the newest release at least 7 days old on 2026-11-07; a commit, because a tag can move.
+  Check the preview shows that commit before confirming: its build step downloads the release binary and checks it only against a checksum from the same release.
+  Bootstrap does not run it, because it runs third-party build code from the network; to upgrade, change the pin here and rerun the command (it replaces the old install), not `herdr plugin update`.
+  It installs under `$XDG_CONFIG_HOME/herdr/plugins` (not our private `HERDR_CONFIG_PATH`) and links `herdr-reviewr` into `~/.local/state/herdr/plugins/persiyanov.reviewr/bin` and, when it exists, `~/.local/bin`.
+  Then link `~/.config/herdr/plugins/config/persiyanov.reviewr/config.toml` to `~/.local/state/dotfiles/herdr/reviewr.toml`, which `attach.py` keeps on the Herdr theme name; a real file there keeps your own settings but stops the light/dark switch.
   Move-to-window (Cmd+Shift+N) moves the pane into a new Herdr space in the same window; every window attaches to the same server, so no GUI is launched.
   Cmd+Shift+O runs `terminal-browser open --split right` beside the focused Herdr pane; the Mac cask is in the `Brewfile`.
   Its upstream Herdr plugin installs through a download script, so it is not used.

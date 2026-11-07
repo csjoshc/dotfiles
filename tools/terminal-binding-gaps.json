@@ -154,6 +154,10 @@
     "browser.open": {
       "status": "unsupported",
       "description": "terminal-browser is bound Herdr-first; the WSL/tmux session it runs has no binding, and WSL has no supported terminal-browser install."
+    },
+    "review.toggle": {
+      "status": "unsupported",
+      "description": "reviewr is a Herdr plugin; the WSL/tmux session Windows Terminal runs has no review pane."
     }
   }
 }

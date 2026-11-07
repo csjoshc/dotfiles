@@ -1,12 +1,12 @@
 {
   "definition_sha256": {
-    "iterm2/lib/iterm_profile.py": "4bcf71ca5ccad0b5fb8e952a0ae24a4445a05f38062bd6babfbb8b324981b222",
-    "warp/lib/warp_config.py": "ebf321b3b84d70a1c62f0aefbbda88c5cc708f94062034f8f61c6658a2c850e7",
-    "wezterm/lib/shortcuts.lua": "9887d94723984d4babba5175dcb6fca923146e8fa68d879caa86010af490eca2",
+    "iterm2/lib/iterm_profile.py": "d148c3e94f21cd7681c159abbe2c0822367b9b379b2ee9d8849007b62937c925",
+    "warp/lib/warp_config.py": "47393def0b836de76b18051a9a87ee62052923088e726652a81eb233aa521a52",
+    "wezterm/lib/shortcuts.lua": "1bffe6d5e3bbaedf29d9cce660530c30c13faaa7496d4093047163e8e43b3840",
     "wezterm/lib/platform.lua": "2cae579b5d9485c4607c76337bad6af946c2809da4355779940fbfc4ac8c6a73",
     "wezterm/export_bindings.lua": "2e980e0de47e9956beb757bd6d60eb8e483570082206030bc8e2c526bdd6e536",
     "wezterm/lib/herdr_frontend.lua": "9f814a2dde7240d155698d2502c2c28cfd6a4a2eb1fc5db2f8832553c31bbfc1",
-    "wezterm/herdr/bindings.json": "ebbf950aa7fb18199ba6f225559d30c4c6ff9bf767919a5dcc608516abe6a300"
+    "wezterm/herdr/bindings.json": "42f8e1511bbf9873124dbace24f0d0aac4ee99687dbcf42d87e4057da8e2d5e7"
   },
   "schema_version": 1,
   "scope": "Every repo-defined shortcut plus defaults explicitly surfaced by the shortcut helpers; WezTerm describes the experimental Herdr default, not the tmux/native backups. Windows Terminal is a versioned reference, not local effective settings. Modal key tables and mouse bindings are outside this table.",
@@ -2434,6 +2434,63 @@
             "Terminal.TogglePaneZoom": "togglePaneZoom"
           },
           "requires": []
+        }
+      }
+    },
+    {
+      "id": "review.toggle",
+      "targets": {
+        "iterm2-mac": {
+          "id": "review.toggle",
+          "chord": "",
+          "status": "unsupported",
+          "description": "reviewr is a Herdr plugin; iTerm2 has no Herdr panes to host it",
+          "requires": []
+        },
+        "wezterm-mac": {
+          "bindings": [
+            {
+              "key": "v",
+              "mods": "CMD|SHIFT"
+            }
+          ],
+          "chord": "⇧⌘V",
+          "description": "Toggle the reviewr diff pane (Herdr plugin)",
+          "group": "Panes",
+          "id": "review.toggle",
+          "key": "v",
+          "mods": "CMD|SHIFT",
+          "requires": [],
+          "status": "configured"
+        },
+        "warp-mac": {
+          "id": "review.toggle",
+          "chord": "",
+          "status": "unsupported",
+          "description": "reviewr is a Herdr plugin; Warp has no Herdr panes to host it",
+          "requires": []
+        },
+        "wezterm-windows": {
+          "bindings": [
+            {
+              "key": "v",
+              "mods": "ALT|SHIFT"
+            }
+          ],
+          "chord": "Alt+Shift+V",
+          "description": "Toggle the reviewr diff pane (Herdr plugin)",
+          "group": "Panes",
+          "id": "review.toggle",
+          "key": "v",
+          "mods": "ALT|SHIFT",
+          "requires": [],
+          "status": "configured"
+        },
+        "windows-terminal": {
+          "id": "review.toggle",
+          "chord": "",
+          "status": "unsupported",
+          "description": "reviewr is a Herdr plugin; the WSL/tmux session Windows Terminal runs has no review pane."
         }
       }
     },

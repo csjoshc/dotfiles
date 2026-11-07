@@ -85,3 +85,31 @@ def test_browser_splits_beside_the_invoking_pane_through_terminal_browsers_herdr
     assert {key: options["env"][key] for key in ("HERDR_PANE_ID", "HERDR_TAB_ID", "HERDR_WORKSPACE_ID")} == {
         "HERDR_PANE_ID": "w1:p2", "HERDR_TAB_ID": "w1:t1", "HERDR_WORKSPACE_ID": "w1"}
     assert options["cwd"] == str(tmp_path) and options["check"] is True
+def test_review_toggles_the_installed_plugin_pane(monkeypatch):
+    monkeypatch.syspath_prepend(str(ROOT / "wsl"))
+    commands = importlib.import_module("herdr_commands")
+    client = Mock(env={})
+    commands.run(["review"], {}, client)
+    client.call.assert_called_once_with("plugin.action.invoke", plugin_id="persiyanov.reviewr", action_id="toggle")
+
+
+def test_review_without_the_plugin_says_how_to_install_it(monkeypatch):
+    monkeypatch.syspath_prepend(str(ROOT / "wsl"))
+    commands = importlib.import_module("herdr_commands")
+    client = Mock(env={})
+    client.call.side_effect = [importlib.import_module("herdr_backend").HerdrError("plugin.action.invoke", "plugin_not_found"),
+                               {"shown": True}]
+    with pytest.raises(ValueError, match="BOM.md"):
+        commands.run(["review"], {}, client)
+    method, params = client.call.call_args.args[0], client.call.call_args.kwargs
+    assert method == "notification.show" and "BOM.md" in params["body"]
+
+
+def test_review_keeps_other_herdr_errors(monkeypatch):
+    monkeypatch.syspath_prepend(str(ROOT / "wsl"))
+    commands = importlib.import_module("herdr_commands")
+    client = Mock(env={})
+    client.call.side_effect = importlib.import_module("herdr_backend").HerdrError("plugin.action.invoke", "plugin_disabled")
+    with pytest.raises(ValueError, match="plugin_disabled"):
+        commands.run(["review"], {}, client)
+    assert client.call.call_count == 1
