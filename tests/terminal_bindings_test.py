@@ -44,6 +44,17 @@ class NativeExportTests(unittest.TestCase):
 
 
 class WezTermExportTests(unittest.TestCase):
+    def test_herdr_default_records_name_attention_and_broadcast_differences(self):
+        sys.path.insert(0, str(ROOT / "tools"))
+        import terminal_bindings
+        for records in terminal_bindings.wezterm_records().values():
+            rows = {row["id"]: row for row in records}
+            self.assertEqual(rows["pane.broadcast"]["status"], "unsupported")
+            self.assertIn("Herdr", rows["pane.broadcast"]["description"])
+            self.assertIn("Herdr", rows["agent.jump"]["description"])
+            self.assertNotIn("waiting, then failed", rows["agent.jump"]["description"])
+            self.assertEqual(rows["tab.new"]["status"], "configured")
+
     def test_platform_exports_use_real_binding_chords_and_ids(self):
         sys.path.insert(0, str(ROOT / "tools"))
         import terminal_bindings

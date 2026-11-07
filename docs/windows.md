@@ -1,6 +1,9 @@
 # Windows and WSL setup
 
-Windows Terminal and WezTerm run login zsh in Ubuntu WSL2. WezTerm uses the shared tmux frontend by default. Linux owns development tools, shell configuration, Git, tmux, private packs and agent configuration; Windows owns desktop applications. Local contract, bridge, workstation status and live compiler/tmux checks pass; this does not establish every fresh-machine download or authenticated service.
+Windows Terminal and WezTerm run login zsh in Ubuntu WSL2.
+On this experimental branch WezTerm defaults to Herdr, with explicit tmux/native backups.
+Linux owns development tools, shell configuration, Git, multiplexers, private packs and agent configuration; Windows owns desktop applications.
+Earlier tmux contract results do not establish Herdr Windows or visual acceptance.
 
 ## Entry points
 
@@ -30,9 +33,12 @@ The WSL home links may cross onto the Windows filesystem, and Git is shared betw
 
 Windows Terminal's managed appearance and positional Alt bindings come from [windows/terminal.json](../windows/terminal.json); its command palette includes the generated shortcut help. Native WezTerm uses [its existing frontend modules](../wezterm/lib/shortcuts.lua) and opens the explicit WSL domain even from a PowerShell maintenance pane. Both preserve plain Ctrl+C/V for shell and CLI behavior. Alt+T opens a tab; Alt+D and Alt+Shift+D split right and below. Frontend rendering, process lifetime and supported actions have separate acceptance evidence; installed settings alone do not prove input dispatch.
 
-WezTerm launches `wezterm/tmux/attach.sh` inside the configured WSL domain.
-Closing the GUI detaches the session. Reopening attaches the most recent detached session with work in it.
-Use the `native` marker in `%USERPROFILE%\.config\wezterm`, or set `WEZTERM_FRONTEND=native` for a shell launch, to use the native fallback. Restart WezTerm after switching.
+WezTerm launches `wezterm/herdr/attach.sh` inside the configured WSL domain.
+Herdr must be installed inside Linux first; see `BOM.md` for the manual prerequisite and drift check.
+Closing the GUI detaches its client; the server keeps its work.
+Set `WEZTERM_FRONTEND=tmux|native` for an explicit backup, or put the selected word in `%USERPROFILE%\.config\wezterm\frontend`.
+The old `native` marker still works when no selector file is present.
+Restart WezTerm after switching; do not stop a server that holds work.
 The Windows installer links the primary checkout, so the backend becomes available when the source reaches local `main`.
 
 Windows Terminal's font installs per-user (HKCU Fonts registry and files under `%LOCALAPPDATA%\Microsoft\Windows\Fonts`), without machine-wide elevation.
@@ -43,7 +49,8 @@ In Windows Terminal, use `tmux new-session -A -s main` for persistent sessions. 
 Outside a Git repository, clone and fan-out launch fresh programs in the same directory without initializing Git or acquiring a lease.
 A Git inspection error or a missing/invalid lease still fails without launching the agent in the source checkout.
 Return leases with treehouse when finished.
-`bootstrap-notify waiting|done|clear` sets the calling tmux pane's badge and safely does nothing outside tmux.
+`bootstrap-notify waiting|done|clear` uses the calling native/tmux target, but does nothing inside Herdr.
+Herdr owns attention and notifications; OpenCode resolves that ownership from each TUI session, not the shared service's startup environment.
 
 `--agent-hooks` / `-AgentHooks` opt into merging Claude and Codex notification hooks with backups through `harness/apply.py` (WSL) or `wezterm/install.ps1` (native, reading `harness/managed.json`). Native `install.ps1` writes only `~/.claude/settings.json`; pack profiles (`~/.config/bootstrap/harness.d/`) are a macOS and WSL feature, since packs do not install on native Windows. Other clients can call the common notification helper; client-specific event integration and Windows toasts are not claimed. OMP's missing-only profile defaults are retained. Claude/OpenCode CLI authentication and desktop-to-WSL MCP routing remain separate client setup; bootstrap does not invent credentials or point Windows clients at Linux executables. OpenCode Desktop is excluded from the Windows scope by request; no editor dependency or native OpenCode Desktop installation is required.
 

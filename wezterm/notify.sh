@@ -11,6 +11,7 @@ set -u
 # wezterm.lua runs this from the GUI, whose PATH is minimal on macOS and lacks jq.
 PATH=$PATH:/opt/homebrew/bin:/usr/local/bin
 case "${1:-}" in waiting | error | done | clear) ;; *) exit 0 ;; esac
+[[ ${HERDR_ENV:-} == 1 ]] && exit 0
 
 # Pane tints, one per kind and mode; the tab colors they echo live in wezterm/lib/agent_status.lua
 # and iterm2/lib/agent.py. Orange needs you, red failed, green finished. The mode file is the one

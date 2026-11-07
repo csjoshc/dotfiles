@@ -2,7 +2,8 @@
 
 Traps found while building this config, all checked against the installed build (20261010).
 Read this before changing `wezterm/lib/`.
-WezTerm uses tmux by default on Mac and Windows; see `PARITY.md#tmux-backend` for ownership.
+This experimental branch defaults to Herdr on Mac and Windows; tmux and native remain explicit backups.
+See `PARITY.md` for ownership, accepted gaps and incomplete Windows/visual acceptance.
 The native fallback still uses WezTerm's pane, tab-bar, session and status APIs described below.
 
 ## Calls that fail quietly
@@ -108,6 +109,11 @@ Run it as `env -u WEZTERM_UNIX_SOCKET wezterm cli --prefer-mux list` to reach th
 
 Use the GUI socket for `wezterm cli` operations on a live session.
 Moving or resizing panes through the server socket desyncs the GUI's view.
+
+Herdr's outer local PTY does not reliably receive `WEZTERM_UNIX_SOCKET`.
+Herdr custom commands execute server-side, so even a captured startup GUI socket cannot identify a later invoking client.
+That is why Herdr move-to-window moves the pane to a new space instead of launching a GUI; headless configuration evaluation launches nothing.
+Failed or uncertain launches never trigger a source move; their private logs remain available, and a window may have opened.
 
 ## Mouse clicks in capturing TUIs
 

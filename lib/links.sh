@@ -31,6 +31,7 @@ BASE_LINKS=(
   git/tidy.sh                       "$HOME/.local/bin/git-tidy"
   tools/dt.py                       "$HOME/.local/bin/dt"
   wezterm/codex-notify.sh           "$HOME/.local/bin/wezterm-notify-codex"
+  wezterm/herdr                     "$HOME/.config/wezterm/herdr"
   wezterm/lib                       "$HOME/.config/wezterm/lib"
   wezterm/notify.sh                 "$HOME/.local/bin/wezterm-notify"
   wezterm/opencode/wezterm-notify.js "$HOME/.config/opencode/plugins/wezterm-notify.js"

@@ -43,6 +43,10 @@ cleanup() { [[ -n $server ]] && kill "$server" 2>/dev/null; rm -rf "$tmp"; }
 trap cleanup EXIT
 
 status=0
+echo "== Herdr frontend and generated config (headless)"
+uv run --frozen --project "$here/../.." pytest -q -p no:xdist \
+  "$here/herdr_frontend_test.py" "$here/herdr_config_test.py" || status=1
+
 echo "== logic"
 out=$("$bin/wezterm" --config-file "$here/logic_test.lua" show-keys 2>&1 | grep -E "LOGIC TEST|FAIL")
 echo "$out"

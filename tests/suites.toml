@@ -120,6 +120,7 @@ covers = [
 tests = ["tests/terminal"]
 covers = [
   "harness/claude.py",
+  "skills/shared/scripts/side-pane.sh",
   "tests/terminal/*",
   "theme/*",
   "wezterm/*",
@@ -135,6 +136,7 @@ covers = [
   "iterm2/*",
   "theme/*",
   "wezterm/notify.sh",
+  "wsl/herdr_backend.py",
   "wsl/opencode_session_owner.py",
   "wsl/procinfo.py",
   "wsl/program_clone_lease.py",

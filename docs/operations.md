@@ -91,9 +91,11 @@ WezTerm config is linked even when WezTerm is not installed (`BOM.md#links`), so
 WezTerm watches the module files, so editing one reloads the config.
 Read `wezterm/docs/api-gotchas.md` before changing `lib/`.
 
-WezTerm uses tmux by default on Mac and Windows; the Windows server runs in WSL.
-Closing a window detaches its session; reopening WezTerm reattaches a detached session.
-Backend selection, ownership and limits are in `PARITY.md#tmux-backend` and `BOM.md#wezterm`.
+This experimental branch defaults to Herdr on Mac and Windows; the Windows server runs in WSL.
+Closing a window detaches its client without stopping the Herdr server.
+Explicit tmux/native backups, backend selection and accepted gaps are in `PARITY.md` and `BOM.md#wezterm`.
+Herdr config reloads refresh the generated palette without starting an absent server.
+Do not run a separate Herdr agent-hook installer; the existing managed notification hooks yield to Herdr.
 The native fallback uses `session.lua` and, on Mac, a WezTerm mux server.
 Its pane and server constraints are in `wezterm/docs/api-gotchas.md`; do not restart a server while it holds work.
 

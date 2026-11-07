@@ -38,6 +38,7 @@
       "platforms": ["mac"],
       "owns": [
         "wezterm/lib/**",
+        "wsl/herdr_backend.py",
         "wsl/opencode_session_owner.py",
         "wsl/procinfo.py",
         "wsl/program_clone_lease.py"
@@ -45,6 +46,21 @@
       "check": ["lib/check.sh", "base-links"],
       "apply": null,
       "activate": {"kind": "reload", "safe": true},
+      "risk": "safe"
+    },
+    {
+      "id": "wezterm-herdr",
+      "title": "WezTerm Herdr backend",
+      "platforms": ["mac"],
+      "owns": [
+        "theme/palette.json",
+        "wezterm/herdr/**",
+        "wsl/*.py",
+        "wsl/*.sh"
+      ],
+      "check": ["lib/check.sh", "base-links"],
+      "apply": null,
+      "activate": {"kind": "restart", "safe": false, "hint": "open a fresh WezTerm window; existing sessions stay on their selected backend"},
       "risk": "safe"
     },
     {
@@ -71,7 +87,7 @@
       ],
       "check": ["lib/check.sh", "base-links"],
       "apply": null,
-      "activate": {"kind": "restart", "safe": false, "hint": "restart the WezTerm mux server"},
+      "activate": {"kind": "restart", "safe": false, "hint": "restart WezTerm to select a backend; do not stop servers holding work"},
       "risk": "safe"
     },
     {
@@ -154,6 +170,7 @@
       "installed": ["lib/check.sh", "app", "iTerm.app"],
       "owns": [
         "iterm2/**",
+        "wsl/herdr_backend.py",
         "wsl/opencode_session_owner.py",
         "wsl/procinfo.py",
         "wsl/program_clone_lease.py"
@@ -355,6 +372,7 @@
       "owns": [
         "harness/managed.json",
         "theme/palette.json",
+        "wezterm/herdr/**",
         "wezterm/install.ps1",
         "wezterm/lib/**",
         "wezterm/notify.ps1",
@@ -362,6 +380,8 @@
         "wezterm/wezterm.lua",
         "wezterm/wsl_bridge.py",
         "windows/lib/host.ps1",
+        "wsl/*.py",
+        "wsl/*.sh",
         "wsl/tmux.conf"
       ],
       "check": ["pwsh", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", "wezterm/install.ps1", "-Check"],
@@ -378,9 +398,11 @@
         "bootstrap-wsl.sh",
         "git/**",
         "lib/common.sh",
+        "theme/palette.json",
         "tools/dt.py",
         "tools/dt_core.py",
         "tools/dt_process.py",
+        "wezterm/herdr/**",
         "wezterm/tmux/**",
         "wsl/*.py",
         "wsl/*.sh",
@@ -407,6 +429,15 @@
       "check": ["python3", "-B", "harness/apply.py", "--check", "--profile", "wsl", "claude.deny", "claude.gate", "codex.gate", "devin.gate", "opencode.gate", "opencode.permissions", "omp.gate", "omp.defaults", "claude.safety", "codex.safety", "devin.safety", "opencode.safety", "omp.safety"],
       "apply": ["python3", "harness/apply.py", "--profile", "wsl", "claude.deny", "claude.gate", "codex.gate", "devin.gate", "opencode.gate", "opencode.permissions", "omp.gate", "omp.defaults", "claude.safety", "codex.safety", "devin.safety", "opencode.safety", "omp.safety"],
       "activate": {"kind": "restart", "safe": false, "hint": "start a fresh agent session; trust new Codex hooks in /hooks"}
+    },
+    {
+      "id": "herdr-runtime",
+      "title": "Herdr Linux runtime (manual prerequisite)",
+      "platforms": ["linux"],
+      "owns": [],
+      "check": ["herdr", "--version"],
+      "apply": null,
+      "activate": {"kind": "none", "safe": true, "hint": "install Herdr inside WSL using its upstream instructions in BOM.md; no Windows executable or automatic fallback"}
     },
     {
       "id": "wsl-packages",

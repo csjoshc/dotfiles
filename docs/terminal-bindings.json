@@ -2,12 +2,14 @@
   "definition_sha256": {
     "iterm2/lib/iterm_profile.py": "b22c109da0e22d68edb50ab9247ee1b4be576dddbc981419200500fc5120b2ea",
     "warp/lib/warp_config.py": "c095446d20f9e12e9c7547064ccdab99b89f58d501b82f5aca784cf7bfab2c8e",
-    "wezterm/lib/shortcuts.lua": "874a0255a438a905a6f1356b0c26cee92ad8d6aeb3d52f29956167dd899269a2",
+    "wezterm/lib/shortcuts.lua": "f4199e2603a3629fc7ebdfda75eefe9324b6c57928b0f8b13d9c22332e202982",
     "wezterm/lib/platform.lua": "2cae579b5d9485c4607c76337bad6af946c2809da4355779940fbfc4ac8c6a73",
-    "wezterm/export_bindings.lua": "be0c5733ffa2b018ce3138c53590ab69bd388addc3d3b3b8c611838167385b67"
+    "wezterm/export_bindings.lua": "2e980e0de47e9956beb757bd6d60eb8e483570082206030bc8e2c526bdd6e536",
+    "wezterm/lib/herdr_frontend.lua": "ef486badd11f9d2b8c46b8b37ac4165bebb8c5fb63bf72bade8b394785db3fa7",
+    "wezterm/herdr/bindings.json": "89cca24c7096b5d9458e3fb49b2113a3445f3c11dc4334101939671f6d3f98de"
   },
   "schema_version": 1,
-  "scope": "Every repo-defined shortcut plus defaults explicitly surfaced by the shortcut helpers; Windows Terminal is a versioned reference, not local effective settings. Modal key tables and mouse bindings are outside this table.",
+  "scope": "Every repo-defined shortcut plus defaults explicitly surfaced by the shortcut helpers; WezTerm describes the experimental Herdr default, not the tmux/native backups. Windows Terminal is a versioned reference, not local effective settings. Modal key tables and mouse bindings are outside this table.",
   "verification": "Configuration inspection only; no live GUI behavior verified.",
   "sources": {
     "iterm2-mac": {
@@ -58,7 +60,7 @@
             }
           ],
           "chord": "⇧⌘A",
-          "description": "Jump to the next agent that needs you (waiting, failed, then done)",
+          "description": "Next agent using Herdr native attention ordering",
           "group": "Agents",
           "id": "agent.jump",
           "key": "a",
@@ -85,7 +87,7 @@
             }
           ],
           "chord": "Alt+Shift+A",
-          "description": "Jump to the next agent that needs you (waiting, failed, then done)",
+          "description": "Next agent using Herdr native attention ordering",
           "group": "Agents",
           "id": "agent.jump",
           "key": "a",
@@ -884,13 +886,13 @@
             }
           ],
           "chord": "⌘B",
-          "description": "Broadcast typing to every pane in the tab (toggle)",
+          "description": "Typing broadcast unsupported in Herdr; use explicit tmux/native backup",
           "group": "Agents",
           "id": "pane.broadcast",
           "key": "b",
           "mods": "CMD",
           "requires": [],
-          "status": "configured"
+          "status": "unsupported"
         },
         "warp-mac": {
           "id": "pane.broadcast",
@@ -911,13 +913,13 @@
             }
           ],
           "chord": "Alt+B",
-          "description": "Broadcast typing to every pane in the tab (toggle)",
+          "description": "Typing broadcast unsupported in Herdr; use explicit tmux/native backup",
           "group": "Agents",
           "id": "pane.broadcast",
           "key": "b",
           "mods": "ALT",
           "requires": [],
-          "status": "configured"
+          "status": "unsupported"
         },
         "windows-terminal": {
           "id": "pane.broadcast",
@@ -2263,7 +2265,7 @@
             }
           ],
           "chord": "⇧⌘N",
-          "description": "Move pane to new window",
+          "description": "Move pane to a new Herdr space",
           "group": "Panes",
           "id": "pane.to_window",
           "key": "n",
@@ -2286,7 +2288,7 @@
             }
           ],
           "chord": "Alt+Shift+N",
-          "description": "Move pane to new window",
+          "description": "Move pane to a new Herdr space",
           "group": "Panes",
           "id": "pane.to_window",
           "key": "n",
@@ -2527,13 +2529,18 @@
           "requires": []
         },
         "wezterm-mac": {
-          "bindings": [],
+          "bindings": [
+            {
+              "key": "f",
+              "mods": "CMD"
+            }
+          ],
           "chord": "⌘F",
           "description": "Search the scrollback",
           "group": "WezTerm",
           "id": "scrollback.search",
           "requires": [],
-          "status": "default-unverified"
+          "status": "configured"
         },
         "warp-mac": {
           "id": "scrollback.search",
@@ -2891,13 +2898,18 @@
           "requires": []
         },
         "wezterm-mac": {
-          "bindings": [],
+          "bindings": [
+            {
+              "key": "t",
+              "mods": "CMD"
+            }
+          ],
           "chord": "⌘T",
           "description": "New tab, in the same directory",
           "group": "WezTerm",
           "id": "tab.new",
           "requires": [],
-          "status": "default-unverified"
+          "status": "configured"
         },
         "warp-mac": {
           "id": "tab.new",
@@ -3165,13 +3177,50 @@
           "requires": []
         },
         "wezterm-mac": {
-          "bindings": [],
-          "chord": "⌘1-9",
+          "bindings": [
+            {
+              "key": "1",
+              "mods": "CMD"
+            },
+            {
+              "key": "2",
+              "mods": "CMD"
+            },
+            {
+              "key": "3",
+              "mods": "CMD"
+            },
+            {
+              "key": "4",
+              "mods": "CMD"
+            },
+            {
+              "key": "5",
+              "mods": "CMD"
+            },
+            {
+              "key": "6",
+              "mods": "CMD"
+            },
+            {
+              "key": "7",
+              "mods": "CMD"
+            },
+            {
+              "key": "8",
+              "mods": "CMD"
+            },
+            {
+              "key": "9",
+              "mods": "CMD"
+            }
+          ],
+          "chord": "⌘1 / ⌘2 / ⌘3 / ⌘4 / ⌘5 / ⌘6 / ⌘7 / ⌘8 / ⌘9",
           "description": "Jump to tab 1 to 9",
           "group": "WezTerm",
           "id": "tab.select",
           "requires": [],
-          "status": "default-unverified"
+          "status": "configured"
         },
         "warp-mac": {
           "id": "tab.select",

@@ -76,9 +76,9 @@ class ConfigSelectionTests(unittest.TestCase):
     def test_native_file_switches_the_mac_default(self):
         with tempfile.TemporaryDirectory() as tmp:
             config = Path(tmp)
-            for name in ("wezterm.lua", "lib", "tmux"):
+            for name in ("wezterm.lua", "lib", "tmux", "herdr"):
                 (config / name).symlink_to(WEZ / name)
-            self.assertRegex(show_keys(config, None), self.TMUX_SPLIT)
+            self.assertIn(r'SendString("\u{2}v")', show_keys(config, None))
             (config / "native").touch()
             self.assertIn("SplitHorizontal", show_keys(config, None))
 
@@ -93,23 +93,28 @@ class ConfigSelectionTests(unittest.TestCase):
 local wezterm = require("wezterm")
 package.path = package.path .. ";{WEZ}/lib/?.lua"
 wezterm.config_dir = {str(config)!r}
-local first = require("tmux_frontend").enabled()
+local first = require("frontend").selected()
 io.open(wezterm.config_dir .. "/native", "w"):close()
-package.loaded.tmux_frontend = nil -- a reload loads the module afresh
-wezterm.log_error("FRONTEND " .. tostring(first) .. " " .. tostring(require("tmux_frontend").enabled()))
+package.loaded.frontend = nil -- a reload loads the module afresh
+wezterm.log_error("FRONTEND " .. tostring(first) .. " " .. tostring(require("frontend").selected()))
 return {{}}
 """)
-            self.assertIn("FRONTEND true true", show_keys(config, None))
+            self.assertIn("FRONTEND herdr herdr", show_keys(config, None))
 
     @unittest.skipUnless(sys.platform == "darwin", "the fallback guards the Mac default")
-    def test_missing_tmux_link_falls_back_to_native(self):
+    def test_missing_herdr_link_fails_without_silently_changing_backend(self):
         with tempfile.TemporaryDirectory() as tmp:
             config = Path(tmp)
-            for name in ("wezterm.lua", "lib"):
-                (config / name).symlink_to(WEZ / name)
+            (config / "lib").symlink_to(WEZ / "lib")
+            (config / "wezterm.lua").write_text(f"""
+local ok, result = pcall(dofile, "{WEZ}/wezterm.lua")
+print("CONFIG:" .. tostring(ok) .. ":" .. tostring(result))
+return {{}}
+""")
             out = show_keys(config, None)
-            self.assertIn("SplitHorizontal", out)
-            self.assertIn("run bootstrap.sh", out)
+            self.assertIn("CONFIG:false:", out)
+            self.assertIn("Herdr configuration missing", out)
+            self.assertNotIn("Using the native setup", out)
 
 
 class KeyMapTests(unittest.TestCase):

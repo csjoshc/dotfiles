@@ -28,10 +28,11 @@ function M.apply(config, actions)
 			return
 		end
 		action = override[behavior] or action
+		desc = (actions.descriptions or {})[behavior] or desc
 		assert(action, "missing native action for " .. behavior)
 		local mods = assert(platform.mods[mac_mods], "no platform mapping for " .. mac_mods)
 		keys[#keys + 1] = { key = platform.phys[key] or key, mods = mods, action = action }
-		records[#records + 1] = { id = behavior, group = group, mods = mods, key = platform.phys[key] or key, desc = desc, status = "configured",
+		records[#records + 1] = { id = behavior, group = group, mods = mods, key = platform.phys[key] or key, desc = desc, status = (actions.statuses or {})[behavior] or "configured",
 			bindings = { { key = platform.phys[key] or key, mods = mods } } }
 		help[#help + 1] = { id = "bound:" .. behavior, group = group, mods = mods, key = key, desc = desc }
 	end
