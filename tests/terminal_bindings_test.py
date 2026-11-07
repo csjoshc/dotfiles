@@ -109,18 +109,16 @@ class MatrixTests(unittest.TestCase):
         self.assertEqual(rows["pane.pick"]["targets"]["iterm2-mac"]["status"], "unsupported")
         self.assertIn("asks first", rows["pane.close"]["targets"]["iterm2-mac"]["description"])
         self.assertIn("agent exits first", rows["pane.close"]["targets"]["wezterm-windows"]["description"])
-        wt = rows["pane.split_right"]["targets"]["windows-terminal"]
-        self.assertEqual(wt["chord"], "alt+shift+plus")
-        self.assertEqual(wt["status"], "default-reference")
-        self.assertEqual(data["sources"]["windows-terminal"]["version"], "v1.24.12741.0")
+        self.assertEqual(set(data["sources"]), set(self.matrix.TARGETS))
+        self.assertNotIn("windows-terminal", data["sources"])
         self.assertEqual(data["verification"], "Configuration inspection only; no live GUI behavior verified.")
         # Only Herdr has spaces; the other targets name the gap instead of reusing Cmd+Up/Down.
-        for target in ("iterm2-mac", "windows-terminal"):
+        for target in ("iterm2-mac",):
             for behavior in ("space.previous", "space.next"):
                 cell = rows[behavior]["targets"][target]
                 self.assertEqual((cell["status"], cell["chord"]), ("unsupported", ""), f"{target}/{behavior}")
                 self.assertIn("space", cell["description"])
-        for target in ("iterm2-mac", "windows-terminal"):
+        for target in ("iterm2-mac",):
             cell = rows["review.toggle"]["targets"][target]
             self.assertEqual((cell["status"], cell["chord"]), ("unsupported", ""), target)
             self.assertIn("reviewr", cell["description"])
@@ -148,15 +146,6 @@ class MatrixTests(unittest.TestCase):
         self.assertEqual(targets["iterm2-mac"]["action"]["Text"], "bootstrap_save_scrollback()")
         self.assertEqual(targets["iterm2-mac"]["requires"], ["iTerm2 Python runtime and bootstrap daemon"])
         self.assertIn(("AllowClipboardAccess", True), profile.PREFERENCES)
-        self.assertEqual(targets["windows-terminal"]["status"], "unverified")
-        self.assertIn("versioned Windows Terminal reference", targets["windows-terminal"]["description"])
-
-    def test_jsonc_preserves_urls_comments_and_trailing_comma_text_in_strings(self):
-        from windows_terminal_bindings import parse_jsonc, refresh
-        self.assertEqual(parse_jsonc('{"url":"https://example.test",/* note */"text":",}",}'),
-                         {"url": "https://example.test", "text": ",}"})
-        with self.assertRaisesRegex(ValueError, "release tag"):
-            refresh("../../main")
 
 
 if __name__ == "__main__":
