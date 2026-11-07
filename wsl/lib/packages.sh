@@ -3,6 +3,7 @@
 # Retire this adapter only when all WSL callers use the common Linux names.
 . "$REPO/linux/lib/packages.sh"
 
+# shellcheck disable=SC2034  # WSL_ARCH and peers are read by sourced callers.
 wsl_platform() {
   linux_platform "$@" || return
   WSL_ARCH=$LINUX_ARCH
