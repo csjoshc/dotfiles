@@ -28,19 +28,17 @@ checks without invoking desktop input. Install screenshot review support with
 Run this yourself from native Windows PowerShell 7 in the dotfiles checkout:
 
 ```powershell
-pwsh -NoProfile -STA -File .\tests\terminal\platforms\windows\run.ps1 -Frontend Terminal
 pwsh -NoProfile -STA -File .\tests\terminal\platforms\windows\run.ps1 -Frontend WezTerm
 pwsh -NoProfile -STA -File .\tests\terminal\platforms\windows\run.ps1 -Frontend WezTerm -Suite Appearance
 ```
 
 Use `-Distro NAME` if the configured Bootstrap profile uses another WSL distribution.
-Requires the configured Bootstrap profile, Windows Terminal stable, WSL Python 3,
+Requires native Windows WezTerm (run in native fallback mode), WSL Python 3,
 Chafa in WSL, and native Windows Python with Pillow for independent screenshot
 review. The Macros suite also requires real tmux, Treehouse and zoxide in WSL.
 No admin rights or settings writes.
 
-Each single frontend/suite invocation opens one disposable window for that frontend. WezTerm uses
-a private GUI process and socket in native fallback mode. Terminal uses its configured Bootstrap profile.
+Each invocation opens one disposable WezTerm window with a private GUI process and socket in native fallback mode.
 Leave the keyboard and mouse alone
 until it finishes. Focus loss aborts; do not run from
 a locked desktop, scheduled background job, elevated Terminal or inside WSL. Run it
