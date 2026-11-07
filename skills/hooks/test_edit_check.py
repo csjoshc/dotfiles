@@ -187,6 +187,38 @@ def test_paths_from_each_tool_payload(tool_input: dict, expected: list[str]) -> 
 
 
 @pytest.mark.pure
+def test_paths_nested_in_lists_and_objects() -> None:
+    tool_input = {"entries": [{"path": "a.py", "edits": []}, {"path": "b.py"}, {"path": "a.py"}]}  # OMP edit
+    assert edit_check.edited_paths({"cwd": "/w", "tool_input": tool_input}) == [Path("/w/a.py"), Path("/w/b.py")]
+
+
+@pytest.mark.pure
+def test_paths_list_and_absolute_path() -> None:
+    assert edit_check.edited_paths({"cwd": "/w", "tool_input": {"paths": ["a.py", "b.py"]}}) == [
+        Path("/w/a.py"), Path("/w/b.py")]
+    opencode = {"path": "/abs/a.py", "oldString": "x", "newString": "y"}
+    assert edit_check.edited_paths({"cwd": "/w", "tool_input": opencode}) == [Path("/abs/a.py")]
+    assert edit_check.edited_paths({"cwd": "/w", "tool_input": {"filePath": "/abs/b.py"}}) == [Path("/abs/b.py")]
+
+
+@pytest.mark.pure
+def test_unrelated_strings_are_not_paths() -> None:
+    tool_input = {"content": "path: x.py", "entries": [{"path": "a.py", "old_string": "file_path", "new_string": "c.py"}]}
+    assert edit_check.edited_paths({"cwd": "/w", "tool_input": tool_input}) == [Path("/w/a.py")]
+
+
+@pytest.mark.pure
+def test_nested_walk_is_bounded() -> None:
+    def nest(inner: dict, levels: int) -> dict:
+        for _ in range(levels):
+            inner = {"next": [inner]}
+        return inner
+    # Counting tool_input as level 0, near.py's object is at level 4 (the limit) and far.py's at 6.
+    tool_input = {"entries": [nest({"path": "near.py"}, 1), nest({"path": "far.py"}, 2)]}
+    assert edit_check.edited_paths({"cwd": "/w", "tool_input": tool_input}) == [Path("/w/near.py")]
+
+
+@pytest.mark.pure
 def test_paths_without_cwd_resolve_against_process_cwd(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.chdir(tmp_path)
     assert edit_check.edited_paths({"tool_input": {"file_path": "a.py"}}) == [Path.cwd() / "a.py"]

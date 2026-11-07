@@ -3,7 +3,8 @@
 
 Mode: report only. It never fixes or formats, always exits 0, and prints nothing for a clean edit;
 otherwise one JSON object whose hookSpecificOutput.additionalContext the harness hands the agent.
-Reads Claude Edit/Write/MultiEdit and Devin edit/write/apply_patch payloads on stdin.
+Reads Claude Edit/Write/MultiEdit and Devin edit/write/apply_patch payloads on stdin, plus OMP and
+OpenCode file-tool inputs, whose paths may sit in nested lists and objects.
 Each tool runs only when installed, with cwd = the file's git toplevel; files outside git are skipped.
 A file's tools run concurrently, so a Python edit costs max(ruff, mypy).
 Python: ruff uses the repo's config when there is one, else only bug-class rules; F401 is always
@@ -29,7 +30,7 @@ import re
 import subprocess
 import sys
 import tomllib
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from fnmatch import fnmatchcase
@@ -42,6 +43,9 @@ HEADER = "edit-check found issues on lines you changed:"
 BUG_CLASS = "E9,F63,F7,F82"  # syntax errors, broken comparisons, misplaced statements, undefined names
 # Devin apply_patch names its files in the patch text, relative to the session cwd.
 PATCH_PATH = re.compile(r"^\*\*\* (?:Add File|Update File|Move to): (.+?)\s*$", re.M)
+# OMP edit names several files as entries[].path or paths[]; OpenCode uses an absolute path or filePath.
+PATH_KEYS = ("file_path", "path", "filePath")
+MAX_PATH_DEPTH = 4  # lists and objects count a level each; deeper JSON is never walked
 HUNK = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@", re.M)
 SHELL_SHEBANG = re.compile(r"#!\s*(?:\S*/)?(?:env\s+(?:-\S+\s+)*)?(?:sh|bash|dash|ksh)(?:\s|$)")
 MYPY_LINE = re.compile(r"(.+?):(\d+):(?:\d+:)? error: (.*?)(?:  \[([\w-]+)\])?")
@@ -63,13 +67,31 @@ class ToolFailed(Exception):
     """A tool crashed, timed out or printed nonsense; the message is the one line the agent sees."""
 
 
+def _named_paths(value: object, depth: int = 0) -> Iterator[str]:
+    """Strings under a path key and items of a `paths` list, in order, searched MAX_PATH_DEPTH levels deep."""
+    if depth > MAX_PATH_DEPTH:
+        return
+    if isinstance(value, list):
+        for item in value:
+            yield from _named_paths(item, depth + 1)
+        return
+    if not isinstance(value, dict):
+        return
+    for key, item in value.items():
+        if key in PATH_KEYS and isinstance(item, str):
+            yield item
+        elif key == "paths" and isinstance(item, list):
+            yield from (name for name in item if isinstance(name, str))
+        yield from _named_paths(item, depth + 1)
+
+
 def edited_paths(payload: dict) -> list[Path]:
     """Every file the tool call names, resolved against the payload cwd, in order, once each."""
     args = payload.get("tool_input")
     if not isinstance(args, dict):
         return []
     base = Path(str(payload.get("cwd") or os.getcwd()))
-    names = [args[key] for key in ("file_path", "path") if isinstance(args.get(key), str) and args[key]]
+    names = [name for name in _named_paths(args) if name]
     for value in args.values():
         if isinstance(value, str):
             names += PATCH_PATH.findall(value)
