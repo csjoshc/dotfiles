@@ -2,7 +2,6 @@
 // terminal environment, so they must not overwrite the owning pane's state.
 import { execFile } from "node:child_process"
 import { promisify } from "node:util"
-import { openSync, writeSync, closeSync, constants } from "node:fs"
 import { randomBytes } from "node:crypto"
 
 const run = promisify(execFile)
@@ -22,8 +21,7 @@ async function deliver(state, ctx, agentName, task, focus, observation) {
 export default function bootstrapTerminalNotify(omp) {
   if (process.env.HERDR_ENV === "1") return
   const pending = new Set()
-  let lastState, observation, unsubscribe, focusEnabled = false
-  let terminalFocus = 'unknown'
+  let lastState, observation
   let delivery = Promise.resolve()
   function notify(state, ctx, agentName = 'OMP') {
     if (!ctx.hasUI) return Promise.resolve()
@@ -40,28 +38,10 @@ export default function bootstrapTerminalNotify(omp) {
         }
       } catch {} // Optional title metadata cannot interrupt a lifecycle hook.
     }
-    // Focus input and lifecycle callbacks can overlap. Preserve event order.
-    const focus = focusEnabled ? terminalFocus : 'unknown'
+    // Preserve lifecycle notification ordering across callbacks.
     const eventObservation = observation
-    delivery = delivery.then(() => deliver(state, ctx, agentName, task, focus, eventObservation))
+    delivery = delivery.then(() => deliver(state, ctx, agentName, task, 'unknown', eventObservation))
     return delivery
-  }
-  function focusMode(enabled) {
-    let fd
-    try {
-      fd = openSync('/dev/tty', constants.O_WRONLY | constants.O_NOCTTY)
-      writeSync(fd, enabled ? '\x1b[?1004h' : '\x1b[?1004l')
-      return true
-    } catch { return false }
-    finally { if (fd !== undefined) closeSync(fd) }
-  }
-  function stopFocus() {
-    unsubscribe?.()
-    unsubscribe = undefined
-    if (focusEnabled) focusMode(false)
-    focusEnabled = false
-    terminalFocus = 'unknown'
-    process.removeListener('exit', stopFocus)
   }
   function resetSession(ctx) {
     if (!ctx.hasUI) return
@@ -75,27 +55,8 @@ export default function bootstrapTerminalNotify(omp) {
   omp.on('session_switch', (_event, ctx) => resetSession(ctx))
   omp.on('session_branch', (_event, ctx) => resetSession(ctx))
   omp.on('session_tree', (_event, ctx) => resetSession(ctx))
-  omp.on('session_start', (_event, ctx) => {
-    if (!ctx.hasUI) return
-    stopFocus()
-    const startup = resetSession(ctx)
-    if (!process.env.WT_SESSION || process.env.TMUX ||
-        typeof ctx.ui?.onTerminalInput !== 'function') return startup
-    if (!focusMode(true)) return startup
-    focusEnabled = true
-    unsubscribe = ctx.ui.onTerminalInput(data => {
-      if (data !== '\x1b[I' && data !== '\x1b[O') return
-      terminalFocus = data === '\x1b[I' ? 'focused' : 'unfocused'
-      if (data === '\x1b[I' && ['waiting', 'done', 'error'].includes(lastState)) {
-        void notify('clear', ctx)
-      }
-      return { consume: true }
-    })
-    process.once('exit', stopFocus)
-    return startup
-  })
+  omp.on('session_start', (_event, ctx) => resetSession(ctx))
   omp.on('session_shutdown', async (_event, ctx) => {
-    stopFocus()
     if (ctx?.hasUI) await notify('clear', ctx, '')
   })
   async function begin(key, ctx) {
