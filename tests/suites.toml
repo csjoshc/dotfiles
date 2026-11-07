@@ -33,7 +33,6 @@ untested = [
   ".cursorignore",
   ".gitleaks.toml",
   "AGENTS.md",
-  "BOM.md",
   "GEMINI.md",
   "PARITY.md",
   "STANDARDS.md",
@@ -53,6 +52,8 @@ always = true
 covers = [
   ".editorconfig",
   ".gitattributes",
+  "BOM.md",
+  "fresh/init.ts",
   "tests/repo/*",
 ]
 

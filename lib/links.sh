@@ -21,6 +21,7 @@ BASE_LINKS=(
   # Warm Claude orange, so a Claude pane does not look like the Catppuccin WezTerm around it.
   claude/themes/claude-orange.json  "$HOME/.claude/themes/claude-orange.json"
   fresh/config.json                 "$HOME/.config/fresh/config.json"
+  fresh/init.ts                     "$HOME/.config/fresh/init.ts"
   fresh/themes                      "$HOME/.config/fresh/themes"
   git/guard/protect-branches.sh     "$HOME/.config/git/protect-branches"
   git/guard/protect-refs.sh         "$HOME/.config/git/protect-refs"
