@@ -73,7 +73,9 @@ def test_wait_returns_the_commands_result_and_the_log_records_it(jobs, tmp_path)
     subprocess.run([*GIT, "-C", str(repo), "init", "-q"], check=True)
     r = longrun("start", "fails", "--dir", str(tmp_path / "logs"), "--", "sh", "-c", "echo boom; exit 3", cwd=repo)
     assert r.returncode == 0, r.stderr
-    log = re.search(r"log=(\S+)", r.stdout).group(1)
+    found = re.search(r"log=(\S+)", r.stdout)
+    assert found, r.stdout
+    log = found.group(1)
     assert re.match(r"longrun: started fails pid=\d+ log=\S+ eta=unknown; next: \S*/longrun.sh wait \S+$", r.stdout)
 
     w = longrun("wait", log, "--max", "0")

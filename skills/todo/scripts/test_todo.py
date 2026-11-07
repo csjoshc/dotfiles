@@ -3,6 +3,7 @@ import re
 import subprocess
 import sys
 from pathlib import Path
+from typing import cast
 
 import pytest
 
@@ -24,7 +25,7 @@ def test_landing_states_expose_deterministic_commands_without_selecting_work():
     fields["Landing-Log"] = "/repo/.agent-local/plan/drive/reports/A-1-failure.log"
     assert todo.plan(facts)[0].state == "landing-failed"
     assert todo.next_action(facts, ticket, "landing-failed") == (
-        f"python3 {Path(todo.__file__).resolve()} land {facts.dag} A"
+        f"python3 {Path(cast(str, todo.__file__)).resolve()} land {facts.dag} A"
     )
     ticket.scratch_present = False
     assert "after-wave" in todo.status(facts)
@@ -48,7 +49,7 @@ def test_process_boundary_allows_only_bounded_git_state_and_tidy_probe(tmp_path,
 
     monkeypatch.setattr(todo.subprocess, "run", run)
     prefix = ["git", "--no-optional-locks", "-c", "core.fsmonitor=false", "-C", str(tmp_path)]
-    longrun = str(Path(todo.__file__).resolve().parents[2] / "shared/scripts/longrun.sh")
+    longrun = str(Path(cast(str, todo.__file__)).resolve().parents[2] / "shared/scripts/longrun.sh")
     for argv in (
         [longrun, "state"], ["lsof", "-d", "cwd", "-FpRcn"],
         prefix + ["worktree", "add", "--detach", str(tmp_path / ".worktrees/candidate"), "a" * 40],

@@ -225,7 +225,7 @@ class HookTests(DtCase):
     def dt_hook_block(self):
         text = (ROOT / ".pre-commit-config.yaml").read_text()
         match = re.search(r"^      - id: dt\n(?:        .*\n)+", text, re.M)
-        self.assertIsNotNone(match, "no dt hook in .pre-commit-config.yaml")
+        assert match, "no dt hook in .pre-commit-config.yaml"
         return match.group(0)
 
     @pytest.mark.slow

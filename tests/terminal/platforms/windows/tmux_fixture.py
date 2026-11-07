@@ -13,6 +13,7 @@ import sys
 import tempfile
 import time
 from pathlib import Path
+from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from fixtures.image import create_image
@@ -83,7 +84,7 @@ def tmux(fixture, *argv):
 
 
 def observe(directory, fixture):
-    empty = dict(panes=[], all_panes=[], workers=[], exports=[], active=None)
+    empty: dict[str, Any] = dict(panes=[], all_panes=[], workers=[], exports=[], active=None)
     if not Path(fixture['socket']).exists():
         return empty  # A real typed launch may not have created its server yet.
     clients = tmux(fixture, 'list-clients', '-F', '#{client_name}\t#{session_name}\t#{window_id}\t#{pane_id}').splitlines()

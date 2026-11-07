@@ -17,11 +17,12 @@ import time
 import unittest
 from contextlib import ExitStack
 from pathlib import Path
+from typing import cast
 
 WEZ = Path(__file__).resolve().parents[1]
 TMUX_DIR = WEZ / "tmux"
 WEZTERM = os.environ.get("WEZTERM_TEST_BIN") or shutil.which("wezterm") or "/Applications/WezTerm.app/Contents/MacOS/wezterm"
-TMUX = shutil.which("tmux")
+TMUX = shutil.which("tmux") or ""  # "" keeps skipUnless falsy and the type str
 # What tmux draws for the tab list: each tab's format, the current one's for the current tab.
 TABS = "#{W:#{E:window-status-format},#{E:window-status-current-format}}"
 
@@ -167,7 +168,7 @@ class KeyMapTests(unittest.TestCase):
         self.assertEqual(meta, [])
         # The P menu dispatches keys; one that sends a dropped M- key types ESC+key into the pane.
         menu = re.search(r"-T prefix\s+P\s+display-menu (.*)", keys)
-        self.assertTrue(menu, "no P menu")
+        assert menu, "no P menu"
         self.assertNotRegex(menu.group(1), r"send-keys -K \S+ \S+ M-")
         bound = set(re.findall(r"-T root\s+(User\d+)\s", keys))
         self.assertLessEqual(set(re.findall(r"(User\d+)", menu.group(1))), bound)
@@ -251,7 +252,7 @@ class TabFormatTests(unittest.TestCase):
     def program(self, name, title):
         """The first tab runs a program called `name` (tmux names a pane by its executable)."""
         path = self.root / name
-        shutil.copy(shutil.which("sleep"), path)
+        shutil.copy(cast(str, shutil.which("sleep")), path)  # sleep is always on PATH
         if sys.platform == "darwin":
             # A copy keeps Apple's platform signature, and tmux then cannot read its directory.
             subprocess.run(["codesign", "-s", "-", "-f", str(path)], check=True, capture_output=True)

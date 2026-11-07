@@ -5,6 +5,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from typing import Any
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -217,7 +218,7 @@ class AppsTests(unittest.TestCase):
         # schema only accepts forward|backward. One invalid enum value makes the
         # whole settings.json fail to load and the terminal starts with defaults,
         # so every action property here is checked against the real schema enums.
-        allowed = {
+        allowed: dict[str, dict[str, Any]] = {
             'movePane': {'index': int, 'window': str},
             'switchToTab': {'index': int},
             'adjustFontSize': {'delta': int},

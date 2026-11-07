@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 REPO = Path(__file__).resolve().parents[2]
-STARSHIP = shutil.which("starship")
+STARSHIP = shutil.which("starship") or ""  # "" keeps skipUnless falsy and the type str
 
 
 class PromptAppearanceTests(unittest.TestCase):

@@ -4,6 +4,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from typing import cast
 
 ROWS = (
     '{"name":" lint ","status":" PASS ","duration_ms":12}\n'
@@ -142,7 +143,7 @@ class RecoveryAcceptance(unittest.TestCase):
         ):
             for expected, records in ((True, good), (False, bad)):
                 for record in records:
-                    original = dict(record)
+                    original = dict(cast(dict[str, object], record))  # mixed rows infer as object
                     self.assertIs(rule.check(record), expected)
                     self.assertEqual(record, original)
 

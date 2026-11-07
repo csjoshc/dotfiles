@@ -77,6 +77,7 @@ def iterm_records():
     sys.path.insert(0, str(lib))
     try:
         spec = importlib.util.spec_from_file_location("binding_profile", lib / "iterm_profile.py")
+        assert spec is not None and spec.loader is not None
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
         return module.binding_records()

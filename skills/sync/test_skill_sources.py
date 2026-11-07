@@ -8,6 +8,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from typing import cast
 
 import pytest
 
@@ -124,7 +125,7 @@ class SourceTests(unittest.TestCase):
             'exec "$REAL_GIT" "$@"\n')
         (shim / "git").chmod(0o755)
         env = {**os.environ, "PATH": f"{shim}{os.pathsep}{os.environ['PATH']}",
-               "BARRIER": str(barrier), "REAL_GIT": shutil.which("git")}
+               "BARRIER": str(barrier), "REAL_GIT": cast(str, shutil.which("git"))}
         command = [sys.executable, "-I", str(Path(__file__).with_name("skill_sources.py")), "--master", str(self.master)]
         runs = [subprocess.Popen(command, env=env, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
                 for _ in range(2)]

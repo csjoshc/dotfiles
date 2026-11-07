@@ -6,6 +6,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from types import ModuleType
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -64,6 +65,8 @@ class WezTermExportTests(unittest.TestCase):
 
 
 class MatrixTests(unittest.TestCase):
+    matrix: ModuleType
+
     @classmethod
     def setUpClass(cls):
         sys.path.insert(0, str(ROOT / "tools"))

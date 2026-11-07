@@ -15,6 +15,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from typing import Any
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 WEZ = "/Applications/WezTerm.app/Contents/MacOS"
@@ -98,6 +99,7 @@ class Sandbox:
 
     # -- operations (all via the GUI socket) --
     def cli(self, *args):
+        assert self.sock, "start() first"
         r = subprocess.run([WEZ + "/wezterm", "cli", *args], env=dict(ENV, WEZTERM_UNIX_SOCKET=self.sock),
                            capture_output=True, text=True)
         if r.returncode:
@@ -135,7 +137,7 @@ class Sandbox:
 
 def check_columns(panes, tab_id, tab_rows):
     """Panes in one column (same left_col) of the tab must stack from row 0 and add up to its height."""
-    columns = {}
+    columns: dict[int, list[dict[str, Any]]] = {}
     for p in panes:
         if p["tab_id"] == tab_id:
             columns.setdefault(p["left_col"], []).append(p)

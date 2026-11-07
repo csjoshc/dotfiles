@@ -7,6 +7,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -179,7 +180,7 @@ class UatEvidenceTests(unittest.TestCase):
 
     def test_font_fallback_requires_a_real_fallback_glyph(self):
         text = 'Ag\u03b1\u2713\u26a0\uf0fc'
-        evidence = dict(requested_family='JetBrains Mono', text=text,
+        evidence: dict[str, Any] = dict(requested_family='JetBrains Mono', text=text,
                         resolved=[dict(char=char, glyph=index + 1,
                                       family='Symbols Nerd Font Mono' if index == len(text) - 1 else 'JetBrains Mono')
                                   for index, char in enumerate(text)],
@@ -256,7 +257,7 @@ class UatEvidenceTests(unittest.TestCase):
         self.assertFalse(uat.check('paste', dict(hex=uat.PASTE.encode().hex()), 'test', '{profile}'))
 
     def test_incomplete_unknown_or_duplicate_cases_cannot_report_success(self):
-        report = dict(nonce='test', profile='{profile}', cases=[])
+        report: dict[str, Any] = dict(nonce='test', profile='{profile}', cases=[])
         results = uat.evaluate(report)
         self.assertEqual(len(results), len(uat.SUITES['Native']))
         self.assertTrue(all(row['status'] == 'not_run' for row in results))
