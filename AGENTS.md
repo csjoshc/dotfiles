@@ -115,8 +115,8 @@ Pytest and xdist come from the `dev` group in `pyproject.toml` and run on the sy
 New bootstrap tests are `tests/bootstrap/*_test.py` files on the `sandbox` fixture in `tests/bootstrap/conftest.py`, not new `*_test.sh`; `run_bootstrap` collects them with no edit.
 Terminal-agnostic tests go in `tests/`, never under a terminal's folder.
 Runtime integration tests need mise and zsh; they use local synthetic Node installs, not downloads.
-From WezTerm, use `env -u WEZTERM_PANE tests/run.sh`; the iTerm2 notification tests inherit that variable.
-From tmux, also unset `TMUX` and `TMUX_PANE` for these runs; inherited values route the terminal notification tests through the live tmux backend instead of their fixtures (2026-11-05).
+The test runners drop the calling pane's tmux, WezTerm and Herdr variables and `TERM_PROGRAM` (`tests/host_env.sh`), so they run the same from any terminal; a new runner sources it too (2026-11-06).
+The notify suites also read the live appearance file; run them in dark mode (2026-11-06).
 Tests cover runtime code; do not add tests for one-time setup steps.
 Set `WEZTERM_TEST_PWSH` to a PowerShell executable to run the Windows argument and directory integration checks.
 Without it, the Lua parity suite reports that PowerShell execution was skipped.

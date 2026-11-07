@@ -8,6 +8,8 @@ import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 
+from herdr_backend import Client, active, copy_text
+
 
 def git(cwd, *args):
     return subprocess.check_output(['git', '-C', str(cwd), *args], stderr=subprocess.DEVNULL,
@@ -16,11 +18,18 @@ def git(cwd, *args):
 
 def save():
     pane = os.environ.get('TMUX_PANE', '')
-    if not os.environ.get('TMUX') or not re.fullmatch(r'%\d+', pane):
-        raise ValueError('run inside a tmux pane')
-    cwd = subprocess.check_output(['tmux', 'display-message', '-p', '-t', pane,
-                                    '#{pane_current_path}'], text=True).strip()
-    history = subprocess.check_output(['tmux', 'capture-pane', '-p', '-S', '-', '-t', pane])
+    herdr = active(os.environ)
+    if herdr:
+        client = Client()
+        current = client.current()
+        cwd = current.get('foreground_cwd') or current['cwd']
+        history = client.history(current['pane_id']).encode('utf-8')
+    else:
+        if not os.environ.get('TMUX') or not re.fullmatch(r'%\d+', pane):
+            raise ValueError('run inside a tmux or Herdr pane')
+        cwd = subprocess.check_output(['tmux', 'display-message', '-p', '-t', pane,
+                                        '#{pane_current_path}'], text=True).strip()
+        history = subprocess.check_output(['tmux', 'capture-pane', '-p', '-S', '-', '-t', pane])
     try:
         root = Path(git(cwd, 'rev-parse', '--show-toplevel'))
     except subprocess.CalledProcessError:
@@ -43,9 +52,15 @@ def save():
     with os.fdopen(fd, 'wb') as stream:
         stream.write(history.rstrip(b'\r\n') + b'\n')
     # Update tmux's buffer and request OSC 52 clipboard delivery to an attached client.
-    subprocess.run(['tmux', 'set-buffer', '-w', name], check=False, capture_output=True)
-    subprocess.run(['tmux', 'display-message', '-l', '-d', '8000', '-t', pane, 'Saved scrollback: ' + name],
-                   check=False, capture_output=True)
+    if herdr:
+        try:
+            copy_text(name)
+        except (OSError, ValueError, subprocess.SubprocessError):
+            print('scrollback saved at ' + name + '; clipboard delivery failed', file=sys.stderr)
+    else:
+        subprocess.run(['tmux', 'set-buffer', '-w', name], check=False, capture_output=True)
+        subprocess.run(['tmux', 'display-message', '-l', '-d', '8000', '-t', pane, 'Saved scrollback: ' + name],
+                       check=False, capture_output=True)
     return name
 
 

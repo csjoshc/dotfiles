@@ -9,40 +9,6 @@ local act = wezterm.action
 
 local M = {}
 
--- WEZTERM_FRONTEND wins (tests, shell launches); the Dock passes no shell environment, so a
--- file is the switch that works there.
-local function choose()
-	local choice = os.getenv("WEZTERM_FRONTEND")
-	if choice and choice ~= "" then
-		return choice == "tmux"
-	end
-	if not (platform.is_mac or platform.is_windows) then
-		return false
-	end
-	local flag = io.open(wezterm.config_dir .. "/native", "r")
-	if flag then
-		flag:close()
-		return false
-	end
-	-- Without the tmux link (bootstrap.sh adds it) every window would fail to start; stay native.
-	local attach = io.open(wezterm.config_dir .. "/tmux/attach.sh", "r")
-	if not attach then
-		wezterm.log_warn("tmux_frontend: " .. wezterm.config_dir .. "/tmux is missing; run bootstrap.sh. Using the native setup.")
-		return false
-	end
-	attach:close()
-	return true
-end
-
--- Once per GUI process: a reload after bootstrap.sh adds the link mid-session must not give open
--- native windows tmux keys (Cmd+D would type ESC[9000~ into a shell). A switch needs a restart.
-function M.enabled()
-	if wezterm.GLOBAL.tmux_frontend == nil then
-		wezterm.GLOBAL.tmux_frontend = choose()
-	end
-	return wezterm.GLOBAL.tmux_frontend
-end
-
 -- user-keys[n] in tmux.conf; keep the numbers in step with that file.
 local function user(n) return act.SendString(string.format("\x1b[%d~", 9000 + n)) end
 
@@ -80,6 +46,12 @@ M.ACTIONS = {
 	["scrollback.clear"] = user(28),
 	["agent.jump"] = user(40),
 	["pane.broadcast"] = user(30),
+	-- Unbound: switch-client -p/-n would put two windows on one session and leave the old one
+	-- detached, where the next window's attach.sh prunes and adopts it.
+	["space.previous"] = false,
+	["space.next"] = false,
+	-- reviewr is a Herdr plugin; not ported to tmux by request.
+	["review.toggle"] = false,
 }
 
 -- WezTerm defaults that would act on WezTerm's own single pane; shortcuts.lua binds these keys

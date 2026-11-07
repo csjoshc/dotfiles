@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Render one raster image as SIXEL in Windows Terminal or its tmux pane."""
+"""Render a raster image with SIXEL, or Kitty graphics in Herdr on WezTerm."""
 import os
 import re
 import runpy
@@ -36,22 +36,40 @@ def render_image(target, cwd, watch=False):
             for sig, handler in handlers.items():
                 signal.signal(sig, handler)
     else:
-        encode_image(image)
+        # Chafa 1.18 exits on Ctrl-C during its terminal probe with the tty still raw.
+        original_tty = termios.tcgetattr(sys.stdout.fileno())
+        try:
+            encode_image(image)
+        finally:
+            termios.tcsetattr(sys.stdout.fileno(), termios.TCSADRAIN, original_tty)
+
+
+def image_format():
+    if (os.environ.get('HERDR_ENV') == '1' or os.environ.get('HERDR_SOCKET_PATH')
+            or os.environ.get('TERM_PROGRAM') == 'herdr'):
+        if os.environ.get('DOTFILES_HERDR_HOST') != 'wezterm':
+            raise ValueError('Herdr inline images require a WezTerm host; Windows Terminal is unsupported. '
+                             'Use bootstrap-open-image <path> for an external viewer')
+        return 'kitty'
+    return 'sixels'
 
 
 def encode_image(image, passthrough='none'):
+    format_name = image_format()
+    if format_name == 'kitty':
+        passthrough = 'none'
     columns, rows = os.get_terminal_size(sys.stdout.fileno())
     size = f'{max(1, columns)}x{max(1, rows - 2)}'
     # The foreground viewer resends after resize. Its tmux transport also avoids
     # tmux 3.4's placeholder when ConPTY reports zero pixel/cell geometry.
-    subprocess.run(['chafa', '--format=sixels', f'--passthrough={passthrough}', '--animate=off',
+    subprocess.run(['chafa', f'--format={format_name}', f'--passthrough={passthrough}', '--animate=off',
                     '--scale=max', '--size', size, '--', str(image)], check=True, timeout=15)
 
 
 @contextmanager
 def image_transport():
     """Temporarily allow viewer passthrough in the verified calling pane only."""
-    if not os.environ.get('TMUX'):
+    if image_format() == 'kitty' or not os.environ.get('TMUX'):
         yield 'none'
         return
     pane = os.environ.get('TMUX_PANE', '')
@@ -140,3 +158,6 @@ if __name__ == '__main__':
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         print(f'inline-image: {error}', file=sys.stderr)
         sys.exit(1)
+    except KeyboardInterrupt:
+        # Ctrl-C is a normal exit; render_image has already restored the terminal.
+        sys.exit(130)

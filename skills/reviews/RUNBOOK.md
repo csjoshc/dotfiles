@@ -71,6 +71,9 @@ Record fixed findings in `REVIEW-FIXED`; retain their VALIDATED status as
 historical evidence. Mark deferred debt DEFERRED. Only unresolved findings are
 open; a fixed VALIDATED row is not a blocking finding for the final artifact.
 `cleanup` reports findings without applying dispositions.
+`pr-review` re-reviews fixes in at most three rounds, each after the first on the
+delta only; the ledger records `round` and `reviewed_sha` (`pr-review` SKILL.md,
+Converge).
 
 ### Report — ledger emission
 

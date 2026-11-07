@@ -22,6 +22,7 @@ BASE_LINKS=(
   # Warm Claude orange, so a Claude pane does not look like the Catppuccin WezTerm around it.
   claude/themes/claude-orange.json  "$HOME/.claude/themes/claude-orange.json"
   fresh/config.json                 "$HOME/.config/fresh/config.json"
+  fresh/init.ts                     "$HOME/.config/fresh/init.ts"
   fresh/themes                      "$HOME/.config/fresh/themes"
   git/guard/protect-branches.sh     "$HOME/.config/git/protect-branches"
   git/guard/protect-refs.sh         "$HOME/.config/git/protect-refs"
@@ -32,11 +33,14 @@ BASE_LINKS=(
   git/tidy.sh                       "$HOME/.local/bin/git-tidy"
   tools/dt.py                       "$HOME/.local/bin/dt"
   wezterm/codex-notify.sh           "$HOME/.local/bin/wezterm-notify-codex"
+  wezterm/herdr                     "$HOME/.config/wezterm/herdr"
   wezterm/lib                       "$HOME/.config/wezterm/lib"
   wezterm/notify.sh                 "$HOME/.local/bin/wezterm-notify"
   wezterm/opencode/wezterm-notify.js "$HOME/.config/opencode/plugins/wezterm-notify.js"
   wezterm/tmux                      "$HOME/.config/wezterm/tmux"
   wezterm/wezterm.lua               "$HOME/.config/wezterm/wezterm.lua"
+  # Agents run it after claiming a worktree (skills/onboard/WORKTREES.md); a no-op outside Herdr.
+  wsl/herdr_worktree.py             "$HOME/.local/bin/herdr-worktree"
   zsh/starship.toml                 "$HOME/.config/starship.toml"
   zsh/zshrc                         "$HOME/.zshrc"
 )

@@ -10,7 +10,10 @@ brew "zoxide"
 brew "zsh-autosuggestions"
 brew "zsh-syntax-highlighting"
 brew "treehouse"
-# The Mac WezTerm backend (wezterm/lib/tmux_frontend.lua): tmux owns panes, tabs and agent status.
+# Mac WezTerm backends (wezterm/lib/frontend.lua): Herdr is the default, tmux the explicit backup.
+# Chafa encodes Kitty graphics for inline images under Herdr.
+brew "herdr"
+brew "chafa"
 brew "tmux"
 brew "git-lfs"
 brew "just"

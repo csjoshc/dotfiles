@@ -1,6 +1,7 @@
 """Receipt policy complements installed Treehouse/PTY fan-out acceptance."""
 import importlib.util
 import io
+import json
 import os
 import subprocess
 import sys
@@ -149,7 +150,7 @@ class ProgramLeaseTests(unittest.TestCase):
             self.assertEqual(LEASE.rewrite(argv, lease), ['node', str(wrapper), '-C' + lease])
 
     def test_changed_owner_server_git_or_source_prevents_destructive_cleanup(self):
-        for state in ('owner', 'server', 'source', 'dirty', 'head', 'return-failure', 'clean'):
+        for state in ('owner', 'server', 'source', 'dirty', 'head', 'lease', 'holder', 'return-failure', 'clean'):
             with self.subTest(state=state):
                 receipt = dict(pane='%2', origin='%1', target='%1', server='server', proof={'pid': 7},
                                lease='/lease', revision='allocated', lease_id='identity', holder='holder')
@@ -167,13 +168,16 @@ class ProgramLeaseTests(unittest.TestCase):
                         return 'new-commit' if state == 'head' else 'allocated'
                     if args[:2] == ['treehouse', 'return'] and state == 'return-failure':
                         raise subprocess.SubprocessError('controlled conditional return failure')
+                    if args[:2] == ['treehouse', 'status']:
+                        return json.dumps([dict(path='/lease', lease_id='changed' if state == 'lease' else 'identity',
+                                                lease_holder='adopted' if state == 'holder' else 'holder')])
                     return ''
 
                 with patch.object(LEASE, 'server', return_value='new-server' if state == 'server' else 'server'), \
                      patch.object(LEASE, 'snapshot', return_value={'pid': 8 if state == 'owner' else 7}), \
                      patch.object(LEASE, 'run', run), redirect_stderr(io.StringIO()):
                     self.assertEqual(LEASE.rollback(receipt, {}), state == 'clean')
-                mutations = [call for call in calls if call[0] != 'git']
+                mutations = [call for call in calls if call[0] != 'git' and call[:2] != ['treehouse', 'status']]
                 if state in {'clean', 'return-failure'}:
                     self.assertEqual(mutations, [['tmux', 'kill-pane', '-t', '%2'],
                                                 ['treehouse', 'return', '/lease', '--if-lease-id=identity',

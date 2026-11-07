@@ -3,6 +3,7 @@
 # --strict fails (instead of skipping) when node is missing; CI passes it.
 set -euo pipefail
 REPO=$(cd "$(dirname "$0")/../.." && pwd)
+. "$REPO/tests/host_env.sh"
 STRICT=0
 if [[ ${1:-} == --strict ]]; then STRICT=1; shift; fi
 case ${1:-} in

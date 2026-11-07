@@ -56,6 +56,17 @@ def test_bootstrap_without_uv_is_a_missing_skip(tmp_path):
     assert run("--strict", "--bootstrap", env=env).returncode == 1
 
 
+def test_suites_do_not_inherit_the_calling_pane(tmp_path):
+    # A fake uv stands in for the skills suite's pytest run and records the environment it got.
+    (tmp_path / "uv").write_text(f'#!/bin/sh\nenv > "{tmp_path}/env"\n')
+    (tmp_path / "uv").chmod(0o755)
+    pane = {"HERDR_ENV": "1", "HERDR_PANE_ID": "w1:p1", "DOTFILES_HERDR_HOST": "wezterm",
+            "TERM_PROGRAM": "herdr", "TMUX": "/tmp/t,1,0", "TMUX_PANE": "%1", "WEZTERM_PANE": "7"}
+    run("--skills", env={**pane, "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}"})
+    names = {line.split("=", 1)[0] for line in (tmp_path / "env").read_text().splitlines()}
+    assert names.isdisjoint(pane), sorted(names & pane.keys())
+
+
 @pytest.mark.slow
 def test_a_pass_and_a_fail_end_with_the_seconds_they_ran(tmp_path):
     # A fake uv stands in for the skills suite's pytest run, so pass and fail cost no real tests.

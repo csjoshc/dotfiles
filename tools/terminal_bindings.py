@@ -127,13 +127,13 @@ def build_matrix(executable=None):
         rows.append({"id": behavior, "targets": cells})
     # Hash normalized text so CRLF checkouts do not create platform-dependent artifacts.
     definitions = ("iterm2/lib/iterm_profile.py", "wezterm/lib/shortcuts.lua", "wezterm/lib/platform.lua",
-                   "wezterm/export_bindings.lua")
+                   "wezterm/export_bindings.lua", "wezterm/lib/herdr_frontend.lua", "wezterm/herdr/bindings.json")
     fingerprints = {path: hashlib.sha256((ROOT / path).read_text(encoding="utf-8").encode("utf-8")).hexdigest()
                     for path in definitions}
     return {
         "definition_sha256": fingerprints,
         "schema_version": 1,
-        "scope": "Every repo-defined shortcut plus defaults explicitly surfaced by the shortcut helpers; Windows Terminal is a versioned reference, not local effective settings. Modal key tables and mouse bindings are outside this table.",
+        "scope": "Every repo-defined shortcut plus defaults explicitly surfaced by the shortcut helpers; WezTerm describes the Herdr default, not the tmux/native backups. Windows Terminal is a versioned reference, not local effective settings. Modal key tables and mouse bindings are outside this table.",
         "verification": "Configuration inspection only; no live GUI behavior verified.",
         "sources": {
             "iterm2-mac": {"path": "iterm2/lib/iterm_profile.py", "version": "not inspected"},
@@ -169,7 +169,7 @@ def render_markdown(data):
     lines += ["", "## Behavior differences and prerequisites", "", "| Behavior | Target | Details |", "|---|---|---|", *details,
               "", "## Sources and checks", "",
               "- iTerm2: [native definitions](../iterm2/lib/iterm_profile.py). Inherited helper entries remain unverified.",
-              "- WezTerm: [native definitions](../wezterm/lib/shortcuts.lua), evaluated for both platforms with custom callbacks replaced by no-ops during inspection. The native suites test callback behavior separately.",
+              "- WezTerm: `wezterm/lib/shortcuts.lua` and `wezterm/lib/herdr_frontend.lua`, evaluated for both platforms using `wezterm/herdr/bindings.json` without GUI handlers or a running server. Herdr owns attention; broadcast typing is a popup relay (`wsl/herdr_broadcast.py`). Explicit tmux/native backups retain their own semantics in `PARITY.md`.",
               f"- Windows Terminal {data['sources']['windows-terminal']['version']}: [upstream defaults]({data['sources']['windows-terminal']['source']}). The JSON reference retains the source digest. User overrides are not inspected.",
               "- Gap reasons: [coverage exceptions](../tools/terminal-binding-gaps.json). New behaviors require a record or explicit gap in every target.",
               "- Machine-readable records: [terminal-bindings.json](terminal-bindings.json). Stable behavior IDs can select records for tests and lookups; expected behavior still needs independent assertions.",

@@ -1,12 +1,14 @@
 {
   "definition_sha256": {
-    "iterm2/lib/iterm_profile.py": "b22c109da0e22d68edb50ab9247ee1b4be576dddbc981419200500fc5120b2ea",
-    "wezterm/lib/shortcuts.lua": "874a0255a438a905a6f1356b0c26cee92ad8d6aeb3d52f29956167dd899269a2",
+    "iterm2/lib/iterm_profile.py": "89a4f56323fb98a2baf692d16683c59c07719b84d26c117d1875c08bafd21424",
+    "wezterm/lib/shortcuts.lua": "0c96e2d1e7bb401d4bffc105cdaddc1ea7645d0a5af2d223c6b424056533b9b7",
     "wezterm/lib/platform.lua": "2cae579b5d9485c4607c76337bad6af946c2809da4355779940fbfc4ac8c6a73",
-    "wezterm/export_bindings.lua": "be0c5733ffa2b018ce3138c53590ab69bd388addc3d3b3b8c611838167385b67"
+    "wezterm/export_bindings.lua": "2e980e0de47e9956beb757bd6d60eb8e483570082206030bc8e2c526bdd6e536",
+    "wezterm/lib/herdr_frontend.lua": "9f814a2dde7240d155698d2502c2c28cfd6a4a2eb1fc5db2f8832553c31bbfc1",
+    "wezterm/herdr/bindings.json": "b4d3dc3a91578f856461b217edb0a7be81877dda850368a15b93a60257dbabf7"
   },
   "schema_version": 1,
-  "scope": "Every repo-defined shortcut plus defaults explicitly surfaced by the shortcut helpers; Windows Terminal is a versioned reference, not local effective settings. Modal key tables and mouse bindings are outside this table.",
+  "scope": "Every repo-defined shortcut plus defaults explicitly surfaced by the shortcut helpers; WezTerm describes the Herdr default, not the tmux/native backups. Windows Terminal is a versioned reference, not local effective settings. Modal key tables and mouse bindings are outside this table.",
   "verification": "Configuration inspection only; no live GUI behavior verified.",
   "sources": {
     "iterm2-mac": {
@@ -53,7 +55,7 @@
             }
           ],
           "chord": "⇧⌘A",
-          "description": "Jump to the next agent that needs you (waiting, failed, then done)",
+          "description": "Next agent using Herdr native attention ordering",
           "group": "Agents",
           "id": "agent.jump",
           "key": "a",
@@ -69,7 +71,7 @@
             }
           ],
           "chord": "Alt+Shift+A",
-          "description": "Jump to the next agent that needs you (waiting, failed, then done)",
+          "description": "Next agent using Herdr native attention ordering",
           "group": "Agents",
           "id": "agent.jump",
           "key": "a",
@@ -772,7 +774,7 @@
             }
           ],
           "chord": "⌘B",
-          "description": "Broadcast typing to every pane in the tab (toggle)",
+          "description": "Broadcast typing to the tab's panes through a Herdr popup; the chord or Ctrl-] ends it",
           "group": "Agents",
           "id": "pane.broadcast",
           "key": "b",
@@ -788,7 +790,7 @@
             }
           ],
           "chord": "Alt+B",
-          "description": "Broadcast typing to every pane in the tab (toggle)",
+          "description": "Broadcast typing to the tab's panes through a Herdr popup; the chord or Ctrl-] ends it",
           "group": "Agents",
           "id": "pane.broadcast",
           "key": "b",
@@ -1994,7 +1996,7 @@
             }
           ],
           "chord": "⇧⌘N",
-          "description": "Move pane to new window",
+          "description": "Move pane to a new Herdr space",
           "group": "Panes",
           "id": "pane.to_window",
           "key": "n",
@@ -2010,7 +2012,7 @@
             }
           ],
           "chord": "Alt+Shift+N",
-          "description": "Move pane to new window",
+          "description": "Move pane to a new Herdr space",
           "group": "Panes",
           "id": "pane.to_window",
           "key": "n",
@@ -2091,6 +2093,56 @@
             "Terminal.TogglePaneZoom": "togglePaneZoom"
           },
           "requires": []
+        }
+      }
+    },
+    {
+      "id": "review.toggle",
+      "targets": {
+        "iterm2-mac": {
+          "id": "review.toggle",
+          "chord": "",
+          "status": "unsupported",
+          "description": "reviewr is a Herdr plugin; iTerm2 has no Herdr panes to host it",
+          "requires": []
+        },
+        "wezterm-mac": {
+          "bindings": [
+            {
+              "key": "v",
+              "mods": "CMD|SHIFT"
+            }
+          ],
+          "chord": "⇧⌘V",
+          "description": "Toggle the reviewr diff pane (Herdr plugin)",
+          "group": "Panes",
+          "id": "review.toggle",
+          "key": "v",
+          "mods": "CMD|SHIFT",
+          "requires": [],
+          "status": "configured"
+        },
+        "wezterm-windows": {
+          "bindings": [
+            {
+              "key": "v",
+              "mods": "ALT|SHIFT"
+            }
+          ],
+          "chord": "Alt+Shift+V",
+          "description": "Toggle the reviewr diff pane (Herdr plugin)",
+          "group": "Panes",
+          "id": "review.toggle",
+          "key": "v",
+          "mods": "ALT|SHIFT",
+          "requires": [],
+          "status": "configured"
+        },
+        "windows-terminal": {
+          "id": "review.toggle",
+          "chord": "",
+          "status": "unsupported",
+          "description": "reviewr is a Herdr plugin; the WSL/tmux session Windows Terminal runs has no review pane."
         }
       }
     },
@@ -2228,13 +2280,18 @@
           "requires": []
         },
         "wezterm-mac": {
-          "bindings": [],
+          "bindings": [
+            {
+              "key": "f",
+              "mods": "CMD"
+            }
+          ],
           "chord": "⌘F",
           "description": "Search the scrollback",
           "group": "WezTerm",
           "id": "scrollback.search",
           "requires": [],
-          "status": "default-unverified"
+          "status": "configured"
         },
         "wezterm-windows": {
           "bindings": [
@@ -2341,6 +2398,106 @@
           "chord": "",
           "status": "unverified",
           "description": "No verified mapping in the versioned Windows Terminal reference; this is not a claim of unsupported functionality."
+        }
+      }
+    },
+    {
+      "id": "space.next",
+      "targets": {
+        "iterm2-mac": {
+          "id": "space.next",
+          "chord": "",
+          "status": "unsupported",
+          "description": "iTerm2 has no spaces (workspaces); Cmd+Down stays scroll one line down",
+          "requires": []
+        },
+        "wezterm-mac": {
+          "bindings": [
+            {
+              "key": "DownArrow",
+              "mods": "CMD"
+            }
+          ],
+          "chord": "⌘↓",
+          "description": "Next space (workspace)",
+          "group": "Window",
+          "id": "space.next",
+          "key": "DownArrow",
+          "mods": "CMD",
+          "requires": [],
+          "status": "configured"
+        },
+        "wezterm-windows": {
+          "bindings": [
+            {
+              "key": "DownArrow",
+              "mods": "ALT"
+            }
+          ],
+          "chord": "Alt+↓",
+          "description": "Next space (workspace)",
+          "group": "Window",
+          "id": "space.next",
+          "key": "DownArrow",
+          "mods": "ALT",
+          "requires": [],
+          "status": "configured"
+        },
+        "windows-terminal": {
+          "id": "space.next",
+          "chord": "",
+          "status": "unsupported",
+          "description": "No space chord for the WSL/tmux session it runs; Windows Terminal's default Alt+Down focuses the pane below."
+        }
+      }
+    },
+    {
+      "id": "space.previous",
+      "targets": {
+        "iterm2-mac": {
+          "id": "space.previous",
+          "chord": "",
+          "status": "unsupported",
+          "description": "iTerm2 has no spaces (workspaces); Cmd+Up stays scroll one line up",
+          "requires": []
+        },
+        "wezterm-mac": {
+          "bindings": [
+            {
+              "key": "UpArrow",
+              "mods": "CMD"
+            }
+          ],
+          "chord": "⌘↑",
+          "description": "Previous space (workspace)",
+          "group": "Window",
+          "id": "space.previous",
+          "key": "UpArrow",
+          "mods": "CMD",
+          "requires": [],
+          "status": "configured"
+        },
+        "wezterm-windows": {
+          "bindings": [
+            {
+              "key": "UpArrow",
+              "mods": "ALT"
+            }
+          ],
+          "chord": "Alt+↑",
+          "description": "Previous space (workspace)",
+          "group": "Window",
+          "id": "space.previous",
+          "key": "UpArrow",
+          "mods": "ALT",
+          "requires": [],
+          "status": "configured"
+        },
+        "windows-terminal": {
+          "id": "space.previous",
+          "chord": "",
+          "status": "unsupported",
+          "description": "No space chord for the WSL/tmux session it runs; Windows Terminal's default Alt+Up focuses the pane above."
         }
       }
     },
@@ -2537,13 +2694,18 @@
           "requires": []
         },
         "wezterm-mac": {
-          "bindings": [],
+          "bindings": [
+            {
+              "key": "t",
+              "mods": "CMD"
+            }
+          ],
           "chord": "⌘T",
           "description": "New tab, in the same directory",
           "group": "WezTerm",
           "id": "tab.new",
           "requires": [],
-          "status": "default-unverified"
+          "status": "configured"
         },
         "wezterm-windows": {
           "bindings": [
@@ -2770,13 +2932,50 @@
           "requires": []
         },
         "wezterm-mac": {
-          "bindings": [],
-          "chord": "⌘1-9",
+          "bindings": [
+            {
+              "key": "1",
+              "mods": "CMD"
+            },
+            {
+              "key": "2",
+              "mods": "CMD"
+            },
+            {
+              "key": "3",
+              "mods": "CMD"
+            },
+            {
+              "key": "4",
+              "mods": "CMD"
+            },
+            {
+              "key": "5",
+              "mods": "CMD"
+            },
+            {
+              "key": "6",
+              "mods": "CMD"
+            },
+            {
+              "key": "7",
+              "mods": "CMD"
+            },
+            {
+              "key": "8",
+              "mods": "CMD"
+            },
+            {
+              "key": "9",
+              "mods": "CMD"
+            }
+          ],
+          "chord": "⌘1 / ⌘2 / ⌘3 / ⌘4 / ⌘5 / ⌘6 / ⌘7 / ⌘8 / ⌘9",
           "description": "Jump to tab 1 to 9",
           "group": "WezTerm",
           "id": "tab.select",
           "requires": [],
-          "status": "default-unverified"
+          "status": "configured"
         },
         "wezterm-windows": {
           "bindings": [

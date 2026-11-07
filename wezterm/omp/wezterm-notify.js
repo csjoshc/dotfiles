@@ -19,6 +19,7 @@ export function settledVerb(event) {
 const send = (verb) => execFile(NOTIFY, [verb], { timeout: 3000 }, () => {})
 
 export default function weztermNotify(omp, deps = { send }) {
+  if (process.env.HERDR_ENV === "1") return
   // Headless child runners share the pane's env, so only an interactive session may flag it.
   const flag = (verb) => (_event, ctx) => ctx.hasUI && deps.send(verb)
   omp.on("tool_approval_requested", flag("waiting"))

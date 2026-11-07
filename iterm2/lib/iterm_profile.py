@@ -52,6 +52,9 @@ PREFERENCES = (
     ("TabStyleWithAutomaticOption", 1),
     ("AppleWindowTabbingMode", "manual"),
     ("NSScrollAnimationEnabled", False),
+    # Stock default, managed so a toggled-off install converges. iTerm2 skips it while the app
+    # reports mouse clicks (Herdr, mouse-mode tmux); WezTerm has no equivalent (PARITY.md).
+    ("OptionClickMovesCursor", True),
 )
 
 # Catppuccin Mocha, matching wezterm/lib/look.lua.
@@ -204,6 +207,9 @@ BINDINGS = (
 GAPS = {
     "pane.pick": "iTerm2 has no pick-a-pane-by-letter action",
     "pane.swap": "iTerm2 has no swap-with-pane-by-letter action",
+    "space.previous": "iTerm2 has no spaces (workspaces); Cmd+Up stays scroll one line up",
+    "space.next": "iTerm2 has no spaces (workspaces); Cmd+Down stays scroll one line down",
+    "review.toggle": "reviewr is a Herdr plugin; iTerm2 has no Herdr panes to host it",
 }
 
 # Stock iTerm2 keys worth listing next to ours.

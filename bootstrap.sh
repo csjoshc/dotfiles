@@ -228,7 +228,7 @@ fi
 # wezterm.lua runs panes in the app's own mux server so closing a window keeps them alive.
 if (( WEZTERM )); then
   [[ -x /Applications/WezTerm.app/Contents/MacOS/wezterm-mux-server ]] \
-    || echo "warning: wezterm-mux-server not found; reattach-after-close will not work"
+    || echo "warning: wezterm-mux-server not found; native backup persistence will not work"
 fi
 
 run mkdir -p "$HOME/.zshrc.d"

@@ -45,6 +45,17 @@ class NativeExportTests(unittest.TestCase):
 
 
 class WezTermExportTests(unittest.TestCase):
+    def test_herdr_default_records_name_attention_and_broadcast_differences(self):
+        sys.path.insert(0, str(ROOT / "tools"))
+        import terminal_bindings
+        for records in terminal_bindings.wezterm_records().values():
+            rows = {row["id"]: row for row in records}
+            self.assertEqual(rows["pane.broadcast"]["status"], "configured")
+            self.assertIn("Herdr popup", rows["pane.broadcast"]["description"])
+            self.assertIn("Herdr", rows["agent.jump"]["description"])
+            self.assertNotIn("waiting, then failed", rows["agent.jump"]["description"])
+            self.assertEqual(rows["tab.new"]["status"], "configured")
+
     def test_platform_exports_use_real_binding_chords_and_ids(self):
         sys.path.insert(0, str(ROOT / "tools"))
         import terminal_bindings
@@ -60,6 +71,11 @@ class WezTermExportTests(unittest.TestCase):
         self.assertEqual(win["tab.new"]["chord"], "Alt+T")
         self.assertEqual(win["clipboard.copy_paste"]["chord"], "Alt+C / Alt+V")
         self.assertEqual(win["font.disable_ctrl_equals"]["status"], "disabled")
+        for behavior, mac_chord, win_chord in (("space.previous", "⌘↑", "Alt+↑"), ("space.next", "⌘↓", "Alt+↓")):
+            self.assertEqual((mac[behavior]["chord"], mac[behavior]["status"]), (mac_chord, "configured"))
+            self.assertEqual((win[behavior]["chord"], win[behavior]["status"]), (win_chord, "configured"))
+        # Not R: the NVIDIA overlay owns Alt+Shift+R on Windows (see tab.rename).
+        self.assertEqual((mac["review.toggle"]["chord"], win["review.toggle"]["chord"]), ("⇧⌘V", "Alt+Shift+V"))
         self.assertEqual(len(mac), len(data["wezterm-mac"]))
         self.assertEqual(len(win), len(data["wezterm-windows"]))
 
@@ -98,6 +114,16 @@ class MatrixTests(unittest.TestCase):
         self.assertEqual(wt["status"], "default-reference")
         self.assertEqual(data["sources"]["windows-terminal"]["version"], "v1.24.12741.0")
         self.assertEqual(data["verification"], "Configuration inspection only; no live GUI behavior verified.")
+        # Only Herdr has spaces; the other targets name the gap instead of reusing Cmd+Up/Down.
+        for target in ("iterm2-mac", "windows-terminal"):
+            for behavior in ("space.previous", "space.next"):
+                cell = rows[behavior]["targets"][target]
+                self.assertEqual((cell["status"], cell["chord"]), ("unsupported", ""), f"{target}/{behavior}")
+                self.assertIn("space", cell["description"])
+        for target in ("iterm2-mac", "windows-terminal"):
+            cell = rows["review.toggle"]["targets"][target]
+            self.assertEqual((cell["status"], cell["chord"]), ("unsupported", ""), target)
+            self.assertIn("reviewr", cell["description"])
 
     def test_generated_artifacts_are_current_and_stale_output_is_rejected(self):
         result = subprocess.run([sys.executable, "-B", str(ROOT / "tools/terminal_bindings.py"), "--check"],

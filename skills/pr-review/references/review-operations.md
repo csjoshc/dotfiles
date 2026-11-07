@@ -7,6 +7,7 @@ checks, standards gathering, traceability execution, and GitHub posting.
 
 - Pre-flight checks
 - Local mode
+- Re-review rounds
 - Diff sizing gate
 - Plan-present pre-flight
 - Standards gathering
@@ -33,9 +34,13 @@ gh pr diff <PR>
 Skip review if:
 
 - PR is closed or merged
-- PR is a draft
+- PR is a draft, unless the user named this PR
 - PR is trivial (dependency bump, generated update, single typo)
-- This skill already commented on the PR
+- Round 3 is done and the user has not said the approach was reworked: report the
+  open findings and the step-back request instead (SKILL.md → Converge)
+
+An earlier review summary on the PR makes this run the next round, not a fresh
+review (Re-review rounds).
 
 Red or pending CI is not a reason to skip.
 
@@ -72,13 +77,14 @@ git ls-files --others --exclude-standard   # untracked files are part of the cha
 ```
 
 - Commit messages stand in for the PR body. If they don't explain intent, ask before reviewing.
-- The PR skip rules (closed, draft, already commented) don't apply.
+- The PR skip rules (closed, draft) don't apply; the round cap does.
 - Run the tracked-but-ignored check on `git diff --name-only "$base"` plus the untracked list.
 - Plan lookup uses only the local plan step.
 
 Quiet reporting: write the assembled transcript (findings, gates, ledger) to
-`.agent-local/reviews/<slug>.md`, validate it there
-(`python3 ~/dotfiles/skills/reviews/validate.py --transcript <file> --skill pr-review --local --repo <root>`),
+`.agent-local/reviews/<slug>-r<round>.md`, validate it there
+(`python3 ~/dotfiles/skills/reviews/validate.py --transcript <file> --skill pr-review --local --repo <root>`,
+plus `--prior <previous round's transcript>` from round 2),
 and keep chat lean: the findings with evidence, the FIX/COMMENT disposition,
 test or gate results, and the one-line validator boolean. Chat never reprints
 the fenced blocks; the transcript is the artifact, and it is what a later
@@ -98,6 +104,66 @@ has no subagent mechanism, and record `recheck: skipped` per finding; a
 skipped re-check caps ledger confidence at MEDIUM.
 - Validate with `--local`, end at `REVIEW-GATE: phase-1 → report`, and print findings in chat.
 - If the user then opens a PR, rerun in PR mode rather than posting the local transcript.
+
+---
+
+## Re-review Rounds
+
+Rules are in SKILL.md → Converge; this section is the mechanics.
+
+**Recover the round.** Two records, take the higher round: a review summary on
+the PR opening with `... - round N/3 at <sha>`, and the ledger of the highest
+`.agent-local/reviews/<slug>-r<N>.md` (`round`, `reviewed_sha`); a round whose
+findings were all fixed locally posts nothing, so only the transcript has it.
+This run is round N+1 and diffs from that sha. No record means round 1, but review
+threads already on the PR still count as raised. Round 4 does not exist: report
+the open findings and the step-back request instead.
+
+```bash
+gh pr view <PR> --json comments,reviews \
+  -q '[.comments[].body, .reviews[].body] | map(select(test("round [0-9]/3 at")))'
+```
+
+**Compute the delta.** Fetch first; `reviewed_sha` is the head the previous round
+reviewed. Without a base merge since, the delta is `git diff <reviewed_sha> HEAD`.
+After a base merge that plain diff also carries the base's own changes, so compare
+the PR's diff then and now instead, file by file. A file that left the PR's diff
+is a conflict resolution that took the base's side; check it did not drop the
+PR's intent:
+
+```bash
+# bash or zsh (process substitution)
+git fetch -q origin
+old_mb=$(git merge-base <reviewed_sha> origin/<base>); new_mb=$(git merge-base HEAD origin/<base>)
+pr_diff() { git diff -U0 "$1" "$2" -- "$3" | sed '/^@@/d; /^index /d'; }  # no context or offsets
+{ git diff --name-only "$old_mb" <reviewed_sha>; git diff --name-only "$new_mb" HEAD; } | sort -u |
+while IFS= read -r f; do
+  cmp -s <(pr_diff "$old_mb" <reviewed_sha> "$f") <(pr_diff "$new_mb" HEAD "$f") || printf '%s\n' "$f"
+done
+```
+
+Review each listed file by comparing `git diff $old_mb <reviewed_sha> -- <file>`
+with `git diff $new_mb HEAD -- <file>`.
+Local mode diffs the working tree (`git diff <reviewed_sha>`) and adds untracked files.
+If `reviewed_sha` is gone (a rebase or force-push), use
+`git range-diff <old_base>..<reviewed_sha> <base>..HEAD` and review only the
+changed patches; say so in the summary.
+
+**Hand off to the round subagent.** Give it, and nothing else from this session:
+the PR intent (body or commit messages), the delta, the repo standards, and the
+prior findings as a table of `id`, `file`, `line`, `category`, `status` and the
+one-line evidence, with posted threads' resolutions. Ask for findings on the
+delta and its direct consumers only, none repeating a prior row. Its blocking
+findings get the independent re-check; non-blocking ones do not. A round
+subagent that cannot spawn the re-check records `recheck: skipped` on them,
+which caps confidence at MEDIUM.
+
+**Record the round.** The ledger's `round` and `reviewed_sha` feed the next round.
+`reviewed_sha` is `HEAD` when the round starts, before its own fixes; commit the
+fixes before the next round, or its delta also carries everything still
+uncommitted. From round 2, validate with `--prior <previous transcript>`: it
+rejects a round that is not the previous round plus one, or that reviewed the
+same head. A new series starts at round 1 without `--prior`.
 
 ---
 
@@ -288,8 +354,10 @@ issue with X". If you cannot name the action, it is a `question:`, not a finding
 Use GitHub suggestion blocks only for small, self-contained fixes. For larger
 fixes, describe the remediation without a suggestion block.
 
-After inline comments, post one summary comment: readiness, failing CI checks,
-and deferred debt or follow-ups, if any.
+After inline comments, post one summary comment. Its first line is the counts and
+round from SKILL.md → Output rules (`2 blocking, 1 non-blocking - round 1/3 at
+4d06a86`); the next round reads it back. Then readiness, failing CI checks,
+non-blocking findings past the cap as a count, and deferred debt or follow-ups.
 
 ---
 
@@ -298,7 +366,7 @@ and deferred debt or follow-ups, if any.
 If no issues were found and posting is authorized, post:
 
 ```bash
-gh pr comment <PR> --body "## Code Review — No Issues Found
+gh pr comment <PR> --body "0 blocking - nothing to fix - round <N>/3 at <sha7>
 
 Checked for bugs, standards compliance, error handling, tests, and scope integrity."
 ```

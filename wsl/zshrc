@@ -55,7 +55,7 @@ bindkey '^[[9999~' _bootstrap_toggle_appearance
 # Windows Terminal duplicate actions inherit the cwd reported by OSC 9;9.
 # tmux owns its own cwd; do not report a nested pane as the outer WT pane.
 _bootstrap_terminal_cwd() {
-  [[ -n ${WT_SESSION-} && -z ${TMUX-} ]] || return 0
+  [[ -n ${WT_SESSION-} && -z ${TMUX-} && ${HERDR_ENV-} != 1 ]] || return 0
   [[ $PWD != *[$'\e\a\r\n']* ]] || return 0
   command -v wslpath >/dev/null || return 0
   local windows_cwd
@@ -75,7 +75,7 @@ _bootstrap_pane_context_script="${${(%):-%x}:A:h}/pane-context.py"
 unset BOOTSTRAP_TERMINAL_TARGET
 _bootstrap_terminal_target() {
   unset BOOTSTRAP_TERMINAL_TARGET
-  [[ -n ${WT_SESSION-} && -z ${TMUX-} ]] || return 0
+  [[ -n ${WT_SESSION-} && -z ${TMUX-} && ${HERDR_ENV-} != 1 ]] || return 0
   local target
   target=$(command python3 "${_bootstrap_pane_context_script:h}/terminal_target.py" "$$" 2>/dev/null) || return 0
   [[ -z $target ]] || export BOOTSTRAP_TERMINAL_TARGET=$target

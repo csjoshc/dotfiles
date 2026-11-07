@@ -47,6 +47,7 @@ Use WSL `dt` for Linux runtime and agent configuration.
 The `harness` (Mac) and `wsl-harness` components check managed registrations and defaults through `harness/apply.py --check`.
 These checks do not launch agents or verify effective execution.
 On drift, use `dt up harness` or `dt up wsl-harness`; `harness/apply.py` remains the only writer of managed registrations.
+The `herdr-reviewr` component (Mac) is report only: it skips a machine without the reviewr plugin and prints the pinned reinstall command for an off-pin one, which `dt up` never runs because it is a networked third-party build.
 Claude and OMP include pack-declared profiles; select an OMP profile with `OMP_PROFILE` or `omp --profile <name>`.
 See [OMP profiles](#omp-profiles) for supported directories and profile selection.
 Run `python3 -B ~/dotfiles/harness/<harness>_probe.py` separately for isolated CLI runtime evidence, where `<harness>` is `codex`, `claude`, `omp` or `opencode`.
@@ -91,9 +92,11 @@ WezTerm config is linked even when WezTerm is not installed (`BOM.md#links`), so
 WezTerm watches the module files, so editing one reloads the config.
 Read `wezterm/docs/api-gotchas.md` before changing `lib/`.
 
-WezTerm uses tmux by default on Mac and Windows; the Windows server runs in WSL.
-Closing a window detaches its session; reopening WezTerm reattaches a detached session.
-Backend selection, ownership and limits are in `PARITY.md#tmux-backend` and `BOM.md#wezterm`.
+WezTerm defaults to Herdr on Mac and Windows; the Windows server runs in WSL.
+Closing a window detaches its client without stopping the Herdr server.
+Explicit tmux/native backups, backend selection and accepted gaps are in `PARITY.md` and `BOM.md#wezterm`.
+Herdr config reloads refresh the generated palette without starting an absent server.
+Do not run a separate Herdr agent-hook installer; the existing managed notification hooks yield to Herdr.
 The native fallback uses `session.lua` and, on Mac, a WezTerm mux server.
 Its pane and server constraints are in `wezterm/docs/api-gotchas.md`; do not restart a server while it holds work.
 

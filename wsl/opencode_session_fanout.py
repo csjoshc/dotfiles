@@ -4,6 +4,8 @@ import subprocess
 import sys
 
 import opencode_session_clone as factory
+from herdr_backend import Client as HerdrClient
+from herdr_backend import active as in_herdr
 
 
 def grid(width, height):
@@ -13,9 +15,12 @@ def grid(width, height):
 
 
 def fanout(argv, env):
-    source = env['TMUX_PANE']
-    width, height = map(int, factory.run(['tmux', 'display-message', '-p', '-t', source,
-                                         '#{pane_width} #{pane_height}'], env).split())
+    source = factory.ownership.source_pane(env)
+    if in_herdr(env):
+        width, height = HerdrClient(env).dimensions(source)
+    else:
+        width, height = map(int, factory.run(['tmux', 'display-message', '-p', '-t', source,
+                                             '#{pane_width} #{pane_height}'], env).split())
     cols, rows = grid(width, height)
     if cols * rows <= 1:
         print('fanout: pane is already at the minimum readable size')

@@ -19,6 +19,7 @@ everything = [
   "git/ignore",
   "pyproject.toml",
   "tests/conftest.py",
+  "tests/host_env.sh",
   "tests/run.sh",
   "tests/scope.py",
   "tests/shared_tree.py",
@@ -34,7 +35,6 @@ untested = [
   ".gitleaks.toml",
   ".shellcheckrc",
   "AGENTS.md",
-  "BOM.md",
   "GEMINI.md",
   "PARITY.md",
   "STANDARDS.md",
@@ -56,6 +56,8 @@ always = true
 covers = [
   ".editorconfig",
   ".gitattributes",
+  "BOM.md",
+  "fresh/init.ts",
   "tests/repo/*",
 ]
 
@@ -123,6 +125,7 @@ covers = [
 tests = ["tests/terminal"]
 covers = [
   "harness/claude.py",
+  "skills/shared/scripts/side-pane.sh",
   "tests/terminal/*",
   "theme/*",
   "wezterm/*",
@@ -138,6 +141,7 @@ covers = [
   "iterm2/*",
   "theme/*",
   "wezterm/notify.sh",
+  "wsl/herdr_backend.py",
   "wsl/opencode_session_owner.py",
   "wsl/procinfo.py",
   "wsl/program_clone_lease.py",

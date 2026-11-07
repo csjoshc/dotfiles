@@ -53,6 +53,7 @@ wsl_base_links() {
     "$REPO/wsl/open-image.py" "$HOME/.local/bin/bootstrap-open-image"
     "$REPO/wsl/inline-image.py" "$HOME/.local/bin/bootstrap-inline-image"
     "$REPO/wsl/workspace.py" "$HOME/.local/bin/bootstrap-workspace"
+    "$REPO/wsl/herdr_worktree.py" "$HOME/.local/bin/herdr-worktree"
     "$REPO/wsl/opencode/bootstrap-notify.js" "$HOME/.config/opencode/plugins/bootstrap-notify.js"
     "$REPO/wsl/omp/bootstrap-notify.js" "$HOME/.omp/agent/extensions/bootstrap-notify.js"
     "$REPO/agents/memory-context.sh" "$HOME/.local/bin/agent-memory-context"

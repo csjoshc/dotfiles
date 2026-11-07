@@ -95,6 +95,9 @@ Point **that** agent session’s working directory / workspace root at the workt
 
 Two write sessions both rooted at `<repo>/` will still collide even if worktrees exist unused.
 
+Where `herdr-worktree` is on PATH, run `herdr-worktree <path>` after claiming a worktree so Herdr's sidebar shows it; a subagent, or an orchestrator cutting one for a builder, adds `--extra`, and `--release <path>` or `--clear` drops it (a no-op outside Herdr).
+The claim also picks what the review chord (Cmd+Shift+V) opens reviewr on: the pane's first claim, else its cwd, which for a session bound only by `cd` is the primary on `main`.
+
 ### Keep primary clean
 
 - Primary checkout stays on `main` (or one declared integration branch); never switch, checkout or `gh pr checkout` it off that branch without the user's approval.
@@ -127,6 +130,7 @@ The tool behavior below comes from one-off runs on 2026-11-03 (git, treehouse, u
 ### Agent state
 
 - Run `/spec`, `/todo`, `ticket-review` and memory saves from the primary checkout.
+  `agent-memory-context` prints only the cwd's `memory.md`, so a session started inside a worktree starts without the primary's memory (checked 2026-11-07); start at the primary and claim the worktree, or read `<primary>/.agent-local/memory.md`.
   A worktree session that writes a handoff or ticket moves it to the primary before cleanup; `git tidy` keeps the worktree until then and names the files.
   It also keeps a worktree whose `.agent-local/notes` is a real directory: merge that copy into the vault.
 - A `/todo` orchestrator copies each builder's report into the drive's plan folder in the primary before it removes the builder's worktree.

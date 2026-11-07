@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
 """Copy a path, URL, identifier or hash from the visible tmux pane using fzf."""
+import os
 import re
 import runpy
 import shlex
 import subprocess
 import sys
 from pathlib import Path
+
+from herdr_backend import Client, active, copy_text
 
 PATTERNS = [
     r'''["']((?:[A-Za-z]:[\\/]|~?/|\./|\.\./)[^"'\r\n]+|[^"'\r\n]*\.[A-Za-z0-9]{1,8}(?::\d+(?::\d+)?)?)["']''',
@@ -47,9 +50,14 @@ def candidates(text, *, files=False):
 def choose(pane, mode='copy'):
     if mode not in {'copy', 'open', 'image', 'url'}:
         raise ValueError('unknown picker action')
-    if not re.fullmatch(r'%\d+', pane):
-        raise ValueError('invalid originating pane')
-    screen = subprocess.check_output(['tmux', 'capture-pane', '-p', '-t', pane], text=True)
+    client = Client() if active(os.environ) else None
+    if client:
+        current = client.get(pane)
+        screen = client.call("pane.read", pane_id=pane, source="visible")["read"]["text"]
+    else:
+        if not re.fullmatch(r'%\d+', pane):
+            raise ValueError('invalid originating pane')
+        screen = subprocess.check_output(['tmux', 'capture-pane', '-p', '-t', pane], text=True)
     tokens = candidates(screen, files=mode in {'open', 'image'})
     if mode == 'url':
         opener = runpy.run_path(str(Path(__file__).resolve().with_name('open-url.py')))
@@ -65,8 +73,9 @@ def choose(pane, mode='copy'):
         helper = 'open-image.py' if mode == 'image' else 'open-file.py'
         opener = runpy.run_path(str(Path(__file__).resolve().with_name(helper)))
         resolve = opener['resolve_image' if mode == 'image' else 'resolve_target']
-        cwd = subprocess.check_output(['tmux', 'display-message', '-p', '-t', pane,
-                                       '#{pane_current_path}'], text=True).rstrip('\n')
+        cwd = ((current.get('foreground_cwd') or current['cwd']) if client else
+               subprocess.check_output(['tmux', 'display-message', '-p', '-t', pane,
+                                        '#{pane_current_path}'], text=True).rstrip('\n'))
         existing = []
         for token in tokens:
             try:
@@ -86,6 +95,8 @@ def choose(pane, mode='copy'):
     selected = result.stdout.removesuffix('\n')
     if selected not in tokens:
         raise ValueError('picker returned an unknown token')
+    if client and client.get(pane)["terminal_id"] != current["terminal_id"]:
+        raise ValueError('Herdr terminal changed while choosing')
     if mode == 'url':
         opener['open_url'](selected)
         return
@@ -94,7 +105,10 @@ def choose(pane, mode='copy'):
         return
     # Ask tmux to copy using OSC 52 as well as keeping its own paste buffer.
     # The selected text is a literal argv value, never a command to execute.
-    subprocess.run(['tmux', 'set-buffer', '-w', '--', selected], check=True)
+    if client:
+        copy_text(selected)
+    else:
+        subprocess.run(['tmux', 'set-buffer', '-w', '--', selected], check=True)
 
 
 if __name__ == '__main__':

@@ -125,7 +125,8 @@ def test_the_files_a_suite_loads_select_it():
     for path in ("harness/harnesslib.py", "harness/managed.json", "harness/opencode.py"):
         assert set(sync_tests) <= set(planned(path).skills), path
     # iterm2/agent.py imports the first; iterm2/install.sh snapshots all three.
-    for path in ("wsl/program_clone_lease.py", "wsl/procinfo.py", "wsl/opencode_session_owner.py"):
+    for path in ("wsl/program_clone_lease.py", "wsl/procinfo.py", "wsl/opencode_session_owner.py",
+                 "wsl/herdr_backend.py"):
         assert "iterm2" in selected(path).groups, path
     assert "wezterm" in selected("zsh/zshrc").groups  # wezterm/omp/e2e_test.py reads it
 

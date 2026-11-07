@@ -25,6 +25,7 @@ TRANSCRIPT = """```REVIEW-FINDINGS
   "source": "lens-derived",
   "checklist_score": "4/5",
   "status": "VALIDATED",
+  "blocking": "no",
   "evidence": "response.json() without checking state",
   "proof": {proof},
   "suggested_fix": "guard it"
@@ -191,7 +192,8 @@ REVIEW-GATE: report → post. Proceeding: yes.
 ```REVIEW-LEDGER
 {"ledger": {"phase": "report", "findings_total": 1, "validated": 1,
             "dismissed": 0, "deferred": 0, "critical": 0,
-            "confidence": "MEDIUM", "plan_present": false}}
+            "confidence": "MEDIUM", "plan_present": false,
+            "round": 1, "reviewed_sha": "4d06a86"}}
 ```
 ```REVIEW-FIXED
 [{"id": "F-001", "verification": "pytest tests/suite_test.py exits 0"}]
@@ -273,3 +275,122 @@ def test_json_structural_proof_and_fixed_duplicates_across_blocks(capsys):
     output = capsys.readouterr().out
     assert "without `proof:`" in output
     assert "listed twice" in output
+
+
+@pytest.mark.parametrize("before,after,needle", [
+    ('"round": 1', '"round": 4', "REVIEW-LEDGER.round=4"),
+    ('"round": 1', '"round": 0', "REVIEW-LEDGER.round=0"),
+    ('"round": 1', '"round": true', "REVIEW-LEDGER.round=True"),
+    ('"round": 1, ', "", "REVIEW-LEDGER.round=None"),
+    ('"reviewed_sha": "4d06a86"', '"reviewed_sha": "HEAD"', "reviewed_sha='HEAD'"),
+    (', "reviewed_sha": "4d06a86"', "", "reviewed_sha=None"),
+])
+def test_pr_review_ledger_caps_rounds_and_records_the_reviewed_head(before, after, needle, capsys):
+    t = validate.parse_transcript(full_transcript().replace(before, after), skill="pr-review")
+    assert validate.run(t) == 1
+    assert needle in capsys.readouterr().out
+
+
+def test_round_three_is_the_last_allowed_round(capsys):
+    t = validate.parse_transcript(full_transcript().replace('"round": 1', '"round": 3'), skill="pr-review")
+    assert validate.run(t) == 0, capsys.readouterr().out
+
+
+def test_cleanup_ledger_needs_no_round(capsys):
+    text = full_transcript().replace('"round": 1, "reviewed_sha": "4d06a86"', '"x": 0')
+    assert validate.run(validate.parse_transcript(text, skill="cleanup")) == 0, capsys.readouterr().out
+
+
+@pytest.mark.parametrize("instances,ok", [
+    ('["x.py:1", "y.py:9-12"]', True),
+    ("[]", False),
+    ('"x.py:1"', False),
+    ('["x.py:1", 3]', False),
+    ('["x.py"]', False),
+])
+def test_instances_list_every_place_the_class_occurs(instances, ok):
+    text = TRANSCRIPT.format(severity="MEDIUM", proof='"n/a"').replace(
+        '"suggested_fix"', f'"instances": {instances},\n  "suggested_fix"')
+    errors = validate.findings_shape(validate.parse_transcript(text, skill="pr-review"))
+    assert (errors == []) is ok, errors
+
+
+@pytest.mark.parametrize("skill,status,blocking,ok", [
+    ("pr-review", "VALIDATED", '"blocking": "no",', True),
+    ("pr-review", "VALIDATED", "", False),
+    ("pr-review", "VALIDATED", '"blocking": true,', False),
+    ("pr-review", "DISMISSED", "", True),
+    ("cleanup", "VALIDATED", "", True),
+])
+def test_validated_pr_review_findings_say_whether_they_block(skill, status, blocking, ok):
+    text = TRANSCRIPT.format(severity="HIGH", proof='"n/a"').replace(
+        '"blocking": "no",', blocking).replace('"status": "VALIDATED"', f'"status": "{status}"')
+    errors = validate.validated_findings_set_blocking(validate.parse_transcript(text, skill=skill))
+    assert (errors == []) is ok, errors
+
+
+def test_disposition_is_fix_escalate_or_defer():
+    text = TRANSCRIPT.format(severity="MEDIUM", proof='"n/a"').replace(
+        '"suggested_fix"', '"disposition": "COMMENT",\n  "suggested_fix"')
+    errors = validate.findings_shape(validate.parse_transcript(text, skill="pr-review"))
+    assert any("disposition 'COMMENT'" in e for e in errors), errors
+
+
+@pytest.mark.parametrize("prior_ledger,round_,sha,needle", [
+    ('"round": 1, "reviewed_sha": "1111111"', 2, "2222222", None),
+    ('"round": 1, "reviewed_sha": "1111111"', 3, "2222222", "previous round was 1"),
+    ('"round": 2, "reviewed_sha": "1111111"', 2, "2222222", "previous round was 2"),
+    ('"round": 1, "reviewed_sha": "1111111"', 2, "1111111abc", "already reviewed"),
+])
+def test_prior_round_must_be_the_one_before(prior_ledger, round_, sha, needle, tmp_path, monkeypatch, capsys):
+    prior = tmp_path / "r1.md"
+    prior.write_text(full_transcript().replace('"round": 1, "reviewed_sha": "4d06a86"', prior_ledger))
+    current = tmp_path / "r2.md"
+    current.write_text(full_transcript().replace('"round": 1, "reviewed_sha": "4d06a86"',
+                                                 f'"round": {round_}, "reviewed_sha": "{sha}"'))
+    monkeypatch.setattr(sys, "argv", ["validate.py", "--transcript", str(current),
+                                      "--skill", "pr-review", "--prior", str(prior)])
+    assert validate.main() == (0 if needle is None else 1)
+    if needle:
+        assert needle in capsys.readouterr().out
+
+
+def test_prior_without_a_ledger_fails(tmp_path, monkeypatch, capsys):
+    prior = tmp_path / "r1.md"
+    prior.write_text("```REVIEW-FINDINGS\n[]\n```\n")
+    current = tmp_path / "r2.md"
+    current.write_text(full_transcript().replace('"round": 1', '"round": 2'))
+    monkeypatch.setattr(sys, "argv", ["validate.py", "--transcript", str(current),
+                                      "--skill", "pr-review", "--prior", str(prior)])
+    assert validate.main() == 1
+    assert "no REVIEW-LEDGER" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("disposition", ["FIX", "ESCALATE", "DEFER"])
+def test_each_documented_disposition_passes(disposition):
+    text = TRANSCRIPT.format(severity="MEDIUM", proof='"n/a"').replace(
+        '"suggested_fix"', f'"disposition": "{disposition}",\n  "suggested_fix"')
+    assert validate.findings_shape(validate.parse_transcript(text, skill="pr-review")) == []
+
+
+@pytest.mark.parametrize("prior_ledger", ['"x": 0', '"round": "1", "reviewed_sha": "1111111"',
+                                          '"round": 1, "reviewed_sha": "HEAD"'])
+def test_prior_ledger_without_a_valid_round_fails(prior_ledger, tmp_path, monkeypatch, capsys):
+    prior = tmp_path / "r1.md"
+    prior.write_text(full_transcript().replace('"round": 1, "reviewed_sha": "4d06a86"', prior_ledger))
+    current = tmp_path / "r2.md"
+    current.write_text(full_transcript().replace('"round": 1', '"round": 2'))
+    monkeypatch.setattr(sys, "argv", ["validate.py", "--transcript", str(current),
+                                      "--skill", "pr-review", "--prior", str(prior)])
+    assert validate.main() == 1
+    assert "no valid round/reviewed_sha" in capsys.readouterr().out
+
+
+def test_unreadable_prior_is_a_clean_error(tmp_path, monkeypatch, capsys):
+    current = tmp_path / "r2.md"
+    current.write_text(full_transcript().replace('"round": 1', '"round": 2'))
+    monkeypatch.setattr(sys, "argv", ["validate.py", "--transcript", str(current),
+                                      "--skill", "pr-review", "--prior", str(tmp_path / "missing.md")])
+    assert validate.main() == 1
+    output = capsys.readouterr().out
+    assert "cannot read" in output and "Traceback" not in output

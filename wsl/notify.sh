@@ -6,6 +6,7 @@ case ${1-} in
   ready) state='done' ;;
   *) echo 'usage: bootstrap-notify waiting|done|ready|processing|idle|error|clear' >&2; exit 2 ;;
 esac
+[[ ${HERDR_ENV:-} == 1 ]] && exit 0
 if [[ -z ${TMUX-} || -z ${TMUX_PANE-} ]]; then
   script_dir=$(dirname "$(realpath -- "${BASH_SOURCE[0]}")")
   if [[ ${WEZTERM_PANE-} =~ ^[0-9]+$ && -n ${WEZTERM_WSL_BRIDGE-} && -n ${WEZTERM_AGENT_STATUS_DIR-} ]]; then

@@ -29,7 +29,8 @@ def shell_identity(pid):
 
 def publish(pid):
     session = os.environ.get('WT_SESSION', '')
-    if os.environ.get('TMUX') or not re.fullmatch(r'[A-Za-z0-9{}_\-]{1,128}', session):
+    if (os.environ.get('TMUX') or os.environ.get('HERDR_ENV') == '1'
+            or not re.fullmatch(r'[A-Za-z0-9{}_\-]{1,128}', session)):
         raise ValueError('expected a native Windows Terminal shell')
     start, tty = shell_identity(pid)
     return f'v1:{pid}:{start}:{tty.rsplit("/", 1)[1]}:{session}'

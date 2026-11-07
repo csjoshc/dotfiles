@@ -32,6 +32,7 @@ function validTarget(target) {
 }
 
 function environmentTarget() {
+  if (process.env.HERDR_ENV === "1") return null
   return { tmux: process.env.TMUX, pane: process.env.TMUX_PANE,
     native: process.env.BOOTSTRAP_TERMINAL_TARGET, wtSession: process.env.WT_SESSION }
 }
@@ -81,7 +82,8 @@ async function sessionTarget(ctx, sessionID) {
     return JSON.parse((await run(process.execPath, args, { timeout: 3000 })).stdout).data
   }
   const shell = await api("shell.create", [], {
-    command: 'printf "%s\\n" "$TMUX" "$TMUX_PANE" "$BOOTSTRAP_TERMINAL_TARGET" "$WT_SESSION"', metadata: { sessionID },
+    command: 'if [ "${HERDR_ENV-}" = 1 ]; then printf "\\n"; else printf "%s\\n" "$TMUX" "$TMUX_PANE" "$BOOTSTRAP_TERMINAL_TARGET" "$WT_SESSION"; fi',
+    metadata: { sessionID },
   })
   for (let attempt = 0; attempt < 20; attempt++) {
     await new Promise(resolve => setTimeout(resolve, 100))
@@ -105,6 +107,9 @@ export default {
       delete process.env.TMUX_PANE
       delete process.env.BOOTSTRAP_TERMINAL_TARGET
       delete process.env.WT_SESSION
+      for (const name of Object.keys(process.env)) {
+        if (name.startsWith("HERDR_")) delete process.env[name]
+      }
     } else if (!validTarget(environmentTarget())) return
     const stop = new AbortController()
     const task = (async () => {
