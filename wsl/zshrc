@@ -44,27 +44,7 @@ unset _f
 }
 [[ -r /usr/share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh ]] && source /usr/share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh
 # Starting/attaching tmux is explicit: tmux new-session -A -s main.
-_bootstrap_toggle_appearance() {
-  local script="${${(%):-%x}:A:h}/appearance.py"
-  python3 "$script" toggle || zle -M 'Appearance toggle failed'
-  zle redisplay
-}
-zle -N _bootstrap_toggle_appearance
-bindkey '^[[9999~' _bootstrap_toggle_appearance
-
-# Windows Terminal duplicate actions inherit the cwd reported by OSC 9;9.
-# tmux owns its own cwd; do not report a nested pane as the outer WT pane.
-_bootstrap_terminal_cwd() {
-  [[ -n ${WT_SESSION-} && -z ${TMUX-} && ${HERDR_ENV-} != 1 ]] || return 0
-  [[ $PWD != *[$'\e\a\r\n']* ]] || return 0
-  command -v wslpath >/dev/null || return 0
-  local windows_cwd
-  windows_cwd=$(wslpath -w "$PWD" 2>/dev/null) || return 0
-  [[ -n $windows_cwd && $windows_cwd != *[$'\e\a\r\n']* ]] || return 0
-  printf '\e]9;9;%s\e\\' "$windows_cwd"
-}
 autoload -Uz add-zsh-hook
-add-zsh-hook precmd _bootstrap_terminal_cwd
 
 # Refresh context on the first prompt/cd and after HEAD changes; unchanged
 # prompt redraws never launch the metadata helpers.
