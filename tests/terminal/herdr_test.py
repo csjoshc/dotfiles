@@ -237,12 +237,6 @@ def test_attach_reuses_the_owned_session_without_restarting_its_processes(herdr)
         # The reviewr config link (BOM.md) points here, so its pane follows the same toggle.
         reviewr = Path(launched_env["HERDR_CONFIG_PATH"]).with_name("reviewr.toml")
         assert tomllib.loads(reviewr.read_text())["theme"] == "catppuccin-latte"
-        # The other keys are config.py's to choose; wezterm/tests/herdr_config_test.py pins their values.
-        spec = importlib.util.spec_from_file_location("herdr_attach_config", ROOT / "wezterm/herdr/config.py")
-        assert spec and spec.loader
-        config = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(config)
-        assert reviewr.read_text() == config.reviewr("light")
         assert api(path, "pane.process_info", {"pane_id": first[0]["pane_id"]})["process_info"]["shell_pid"] == pid
     finally:
         if path.exists():

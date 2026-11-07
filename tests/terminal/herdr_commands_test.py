@@ -1,5 +1,6 @@
 """Close policy at the process snapshot boundary, without relying on PID reuse."""
 import importlib
+import runpy
 from pathlib import Path
 from unittest.mock import Mock, patch
 
@@ -180,7 +181,9 @@ def test_review_without_the_plugin_says_how_to_install_it(review, tmp_path):
     space = Space(tmp_path, open_error="plugin_not_found")
     with pytest.raises(ValueError, match="BOM.md"):
         review(space, TREE)
-    assert "BOM.md" in space.notified[0]["body"]
+    pin = runpy.run_path(str(ROOT / "wezterm/herdr/reviewr_plugin.py"))
+    assert pin["INSTALL"] == f"herdr plugin install persiyanov/herdr-reviewr --ref {pin['COMMIT']}"
+    assert pin["INSTALL"] in space.notified[0]["body"]
 
 
 def test_review_keeps_other_herdr_errors(review, tmp_path):
