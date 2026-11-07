@@ -5,13 +5,18 @@ Mode: report only. It never fixes or formats, always exits 0, and prints nothing
 otherwise one JSON object whose hookSpecificOutput.additionalContext the harness hands the agent.
 Reads Claude Edit/Write/MultiEdit and Devin edit/write/apply_patch payloads on stdin.
 Each tool runs only when installed, with cwd = the file's git toplevel; files outside git are skipped.
-ruff uses the repo's config when there is one, else only bug-class rules; F401 is always ignored,
-since it fires between the edit that adds an import and the one that uses it.
+A file's tools run concurrently, so a Python edit costs max(ruff, mypy).
+Python: ruff uses the repo's config when there is one, else only bug-class rules; F401 is always
+ignored, since it fires between the edit that adds an import and the one that uses it.
+mypy runs only when the repo configures it.
+Shell (.sh, .bash, or an sh/bash/dash/ksh shebang; never zsh): shellcheck at warning level.
+Lua: luac -p, and selene when selene.toml is at the repo root.
 Findings are kept for lines changed against HEAD (every line of an untracked file or an unborn repo);
 the file's other findings are counted on one line, only when something is listed.
 """
 from __future__ import annotations
 
+import configparser
 import json
 import os
 import re
@@ -19,6 +24,7 @@ import subprocess
 import sys
 import tomllib
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -30,6 +36,9 @@ BUG_CLASS = "E9,F63,F7,F82"  # syntax errors, broken comparisons, misplaced stat
 # Devin apply_patch names its files in the patch text, relative to the session cwd.
 PATCH_PATH = re.compile(r"^\*\*\* (?:Add File|Update File|Move to): (.+?)\s*$", re.M)
 HUNK = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@", re.M)
+SHELL_SHEBANG = re.compile(r"#!\s*(?:\S*/)?(?:env\s+(?:-\S+\s+)*)?(?:sh|bash|dash|ksh)(?:\s|$)")
+MYPY_LINE = re.compile(r"(.+?):(\d+):(?:\d+:)? error: (.*?)(?:  \[([\w-]+)\])?")
+LUAC_LINE = re.compile(r"luac: .+?:(\d+): (.*)")
 
 
 @dataclass(frozen=True)
@@ -109,27 +118,40 @@ def run_tool(cmd: list[str], root: Path, ok: tuple[int, ...]) -> subprocess.Comp
     except OSError as exc:
         raise ToolFailed(f"edit-check: {name} failed ({exc.strerror})") from None
     if proc.returncode not in ok:
-        raise ToolFailed(f"edit-check: {name} failed (exit {proc.returncode})")
+        raise _failed(name, proc)
     return proc
 
 
-def has_ruff_config(root: Path, rel: Path) -> bool:
-    """A ruff.toml, .ruff.toml or pyproject [tool.ruff] between the file and the repo root."""
+def _failed(name: str, proc: subprocess.CompletedProcess[str]) -> ToolFailed:
+    return ToolFailed(f"edit-check: {name} failed (exit {proc.returncode})")
+
+
+def has_config(root: Path, rel: Path, tool: str, files: tuple[str, ...], setup_cfg: bool = False) -> bool:
+    """One of files, pyproject [tool.<tool>] or (setup_cfg) setup.cfg [<tool>], between file and root."""
     for folder in (root / rel.parent, *(root / p for p in rel.parent.parents)):
-        if (folder / "ruff.toml").is_file() or (folder / ".ruff.toml").is_file():
+        if any((folder / name).is_file() for name in files):
             return True
         try:
-            tool = tomllib.loads((folder / "pyproject.toml").read_text()).get("tool")
-        except (OSError, ValueError):  # missing, unreadable or not TOML: ruff would skip it too
-            continue
-        if isinstance(tool, dict) and "ruff" in tool:
+            section = tomllib.loads((folder / "pyproject.toml").read_text()).get("tool")
+        except (OSError, ValueError):  # missing, unreadable or not TOML: the tool would skip it too
+            section = None
+        if isinstance(section, dict) and tool in section:
             return True
+        if setup_cfg and (folder / "setup.cfg").is_file():
+            parser = configparser.ConfigParser(interpolation=None)
+            try:
+                parser.read(folder / "setup.cfg")
+            except (UnicodeDecodeError, configparser.Error):  # read() itself skips unreadable files
+                continue
+            if parser.has_section(tool):
+                return True
     return False
 
 
 def ruff_findings(root: Path, rel: Path) -> list[Finding]:
-    cmd = ["ruff", "check", "--output-format", "json", "--no-fix", "--force-exclude", "--extend-ignore", "F401"]
-    if not has_ruff_config(root, rel):
+    # --ignore adds to the config's ignores; --extend-ignore is hidden in ruff 0.17 and may go away.
+    cmd = ["ruff", "check", "--output-format", "json", "--no-fix", "--force-exclude", "--ignore", "F401"]
+    if not has_config(root, rel, "ruff", ("ruff.toml", ".ruff.toml")):
         cmd += ["--isolated", "--select", BUG_CLASS]
     proc = run_tool([*cmd, rel.as_posix()], root, ok=(0, 1))
     if proc is None:
@@ -138,13 +160,85 @@ def ruff_findings(root: Path, rel: Path) -> list[Finding]:
         return [Finding(rel.as_posix(), int(item["location"]["row"]), str(item.get("code") or ""),
                         str(item["message"])) for item in json.loads(proc.stdout)]
     except (ValueError, KeyError, TypeError):
-        raise ToolFailed(f"edit-check: ruff failed (exit {proc.returncode})") from None
+        raise _failed("ruff", proc) from None
 
 
+def mypy_findings(root: Path, rel: Path) -> list[Finding]:
+    if not has_config(root, rel, "mypy", ("mypy.ini", ".mypy.ini"), setup_cfg=True):
+        return []
+    # --no-pretty: a repo's `pretty = true` wraps messages across lines the parser reads one at a time.
+    cmd = ["mypy", "--follow-imports=silent", "--no-error-summary", "--show-column-numbers", "--no-pretty",
+           rel.as_posix()]
+    proc = run_tool(cmd, root, ok=(0, 1))  # 2 is a crash or a bad config
+    if proc is None:
+        return []
+    found = []
+    for line in proc.stdout.splitlines():
+        match = MYPY_LINE.fullmatch(line)
+        if match and Path(match[1]) == rel:  # notes and other modules' errors are not this edit's
+            found.append(Finding(rel.as_posix(), int(match[2]), match[4] or "mypy", match[3]))
+    return found
+
+
+def shellcheck_findings(root: Path, rel: Path) -> list[Finding]:
+    # shellcheck finds the repo's .shellcheckrc itself, walking up from the file.
+    proc = run_tool(["shellcheck", "-S", "warning", "-f", "json1", rel.as_posix()], root, ok=(0, 1))
+    if proc is None:
+        return []
+    try:
+        return [Finding(rel.as_posix(), int(item["line"]), f"SC{item['code']}", str(item["message"]))
+                for item in json.loads(proc.stdout)["comments"]]
+    except (ValueError, KeyError, TypeError):
+        raise _failed("shellcheck", proc) from None
+
+
+def luac_findings(root: Path, rel: Path) -> list[Finding]:
+    proc = run_tool(["luac", "-p", rel.as_posix()], root, ok=(0, 1))
+    if proc is None or proc.returncode == 0:
+        return []
+    match = LUAC_LINE.fullmatch(proc.stderr.strip())  # luac stops at the first syntax error
+    if not match:
+        raise _failed("luac", proc)
+    return [Finding(rel.as_posix(), int(match[1]), "luac", match[2])]
+
+
+def selene_findings(root: Path, rel: Path) -> list[Finding]:
+    if not (root / "selene.toml").is_file():
+        return []
+    proc = run_tool(["selene", "--display-style", "json2", rel.as_posix()], root, ok=(0, 1))
+    if proc is None:
+        return []
+    try:
+        items = [json.loads(line) for line in proc.stdout.splitlines()]
+        # A bad selene.toml exits 1 with only prose on stderr, so no Summary means it failed.
+        if not any(item["type"] == "Summary" for item in items):
+            raise ValueError
+        return [Finding(rel.as_posix(), int(item["primary_label"]["span"]["start_line"]) + 1,  # 0-based
+                        str(item["code"]), str(item["message"])) for item in items if item["type"] == "Diagnostic"]
+    except (ValueError, KeyError, TypeError):
+        raise _failed("selene", proc) from None
+
+
+Checker = Callable[[Path, Path], list[Finding]]
 # One function per tool, keyed by extension, so a new language adds an entry, not a branch.
-CHECKERS: dict[str, tuple[Callable[[Path, Path], list[Finding]], ...]] = {
-    ".py": (ruff_findings,),
+CHECKERS: dict[str, tuple[Checker, ...]] = {
+    ".py": (ruff_findings, mypy_findings),
+    ".sh": (shellcheck_findings,),
+    ".bash": (shellcheck_findings,),
+    ".lua": (luac_findings, selene_findings),
 }
+
+
+def checkers_for(path: Path) -> tuple[Checker, ...]:
+    """The checkers for path by extension; an extensionless file goes by an sh-family shebang."""
+    if path.suffix:
+        return CHECKERS.get(path.suffix, ())
+    try:
+        with path.open("rb") as f:
+            first = f.readline(256).decode(errors="replace")
+    except OSError:
+        return ()
+    return CHECKERS[".sh"] if SHELL_SHEBANG.match(first) else ()
 
 
 def _count(n: int, noun: str) -> str:
@@ -158,15 +252,17 @@ def report(paths: list[Path]) -> str:
     counts: list[str] = []
     failures: list[str] = []
     for path in paths:
-        checkers = CHECKERS.get(path.suffix)
-        located = locate(path) if checkers and path.is_file() else None
-        if not checkers or located is None:
+        checkers = checkers_for(path) if path.is_file() else ()
+        located = locate(path) if checkers else None
+        if located is None:
             continue
         root, rel = located
         findings: list[Finding] = []
-        for checker in checkers:
+        with ThreadPoolExecutor(max_workers=len(checkers)) as pool:
+            futures = [pool.submit(checker, root, rel) for checker in checkers]
+        for future in futures:
             try:
-                findings += checker(root, rel)
+                findings += future.result()
             except ToolFailed as exc:
                 if str(exc) not in failures:  # one line per broken tool, however many files
                     failures.append(str(exc))
@@ -191,7 +287,10 @@ def main() -> int:
         payload = json.load(sys.stdin)
     except ValueError:
         return 0
-    text = report(edited_paths(payload)) if isinstance(payload, dict) else ""
+    try:
+        text = report(edited_paths(payload)) if isinstance(payload, dict) else ""
+    except Exception as exc:  # the hook must never fail the agent's tool call, whatever the bug
+        text = f"edit-check: internal error ({type(exc).__name__})"
     if text:
         print(json.dumps({"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": text}}))
     return 0

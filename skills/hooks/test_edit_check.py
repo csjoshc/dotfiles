@@ -1,4 +1,4 @@
-"""edit_check.py hook mode: ruff findings on the lines an agent just changed."""
+"""edit_check.py hook mode: lint findings on the lines an agent just changed."""
 
 import contextlib
 import io
@@ -42,8 +42,27 @@ def repo(tmp_path_factory: pytest.TempPathFactory) -> Path:
     return root
 
 
+@pytest.fixture(scope="module")
+def configured(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """A repo that turns on mypy and selene, and whose .shellcheckrc disables SC2034."""
+    root = new_repo(tmp_path_factory.mktemp("edit-check") / "configured")
+    # pretty wraps mypy's messages over lines; the hook must still read them whole.
+    (root / "pyproject.toml").write_text("[tool.mypy]\npretty = true\n")
+    (root / "selene.toml").write_text("")
+    (root / ".shellcheckrc").write_text("disable=SC2034\n")
+    git(root, "add", "-A")
+    git(root, "commit", "-q", "-m", "base")
+    return root
+
+
+def needs(*tools: str) -> pytest.MarkDecorator:
+    missing = [tool for tool in tools if not shutil.which(tool)]
+    return pytest.mark.skipif(bool(missing), reason=f"not installed: {', '.join(missing)}")
+
+
 def committed(repo: Path, rel: str, text: str) -> Path:
     path = repo / rel
+    path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text)
     git(repo, "add", rel)
     git(repo, "commit", "-q", "-m", rel)
@@ -264,3 +283,117 @@ def test_script_entry_point_reads_stdin(repo: Path) -> None:
                           text=True, check=False, cwd="/", env=os.environ, timeout=30)
     assert proc.returncode == 0, proc.stderr
     assert context(proc.stdout).splitlines()[1:] == ["entry.py:2: F821 Undefined name `missing_name`"]
+
+
+TYPE_ERROR = 'x: int = 1\ny: int = "s"\n'
+MYPY_LINE = 'assignment Incompatible types in assignment (expression has type "str", variable has type "int")'
+
+
+@needs("mypy")
+def test_mypy_error_on_changed_line_is_reported(configured: Path) -> None:
+    path = committed(configured, "typed.py", "x: int = 1\n")
+    path.write_text(TYPE_ERROR)
+    assert context(edit(path)).splitlines()[1:] == [f"typed.py:2: {MYPY_LINE}"]
+
+
+@needs("mypy")
+def test_mypy_runs_only_with_repo_config(repo: Path, configured: Path) -> None:
+    for root in (configured, repo):
+        committed(root, "optin.py", "x: int = 1\n").write_text(TYPE_ERROR)
+    assert context(edit(configured / "optin.py")).splitlines()[1:] == [f"optin.py:2: {MYPY_LINE}"]
+    assert edit(repo / "optin.py") == ""
+
+
+@needs("mypy")
+def test_mypy_run_leaves_status_unchanged(configured: Path) -> None:
+    path = committed(configured, "status.py", "x: int = 1\n")
+    path.write_text(TYPE_ERROR)
+    before = path.read_bytes(), git(configured, "status", "--porcelain")
+    assert context(edit(path))
+    assert (path.read_bytes(), git(configured, "status", "--porcelain")) == before
+
+
+SC2034 = "SC2034 x appears unused. Verify use (or export if used externally)."
+
+
+@needs("shellcheck")
+def test_shell_warning_on_changed_line_is_reported(repo: Path) -> None:
+    path = committed(repo, "unused.sh", "#!/bin/sh\necho hi\n")
+    path.write_text("#!/bin/sh\necho hi\nx=1\n")
+    assert context(edit(path)).splitlines()[1:] == [f"unused.sh:3: {SC2034}"]
+
+
+@needs("shellcheck")
+def test_repo_shellcheckrc_is_respected(repo: Path, configured: Path) -> None:
+    for root in (repo, configured):
+        committed(root, "rc.sh", "#!/bin/sh\necho hi\n").write_text("#!/bin/sh\necho hi\nx=1\n")
+    assert context(edit(repo / "rc.sh")).splitlines()[1:] == [f"rc.sh:3: {SC2034}"]
+    assert edit(configured / "rc.sh") == ""
+
+
+@needs("shellcheck")
+@pytest.mark.parametrize(("rel", "shebang", "checked"), [
+    ("bin/tool", "#!/usr/bin/env bash", True),
+    ("bin/posix", "#!/bin/sh -e", True),
+    ("lib.bash", "#!/bin/bash", True),
+    ("bin/ztool", "#!/usr/bin/env zsh", False),
+    ("rc.zsh", "#!/bin/zsh", False),
+    ("plain.zsh", "", False),
+], ids=["env-bash", "sh-with-flag", "bash-ext", "zsh-shebang", "zsh-ext", "zsh-no-shebang"])
+def test_shell_detection_by_extension_and_shebang(repo: Path, rel: str, shebang: str, checked: bool) -> None:
+    path = committed(repo, rel, f"{shebang}\necho hi\n")
+    path.write_text(f"{shebang}\necho hi\nx=1\n")
+    out = edit(path)
+    assert (context(out).splitlines()[1:] if checked else out) == ([f"{rel}:3: {SC2034}"] if checked else "")
+
+
+@needs("luac")
+def test_lua_syntax_error_is_reported(repo: Path) -> None:
+    path = committed(repo, "syntax.lua", "local x = 1\nreturn x\n")
+    path.write_text("local x = 1\nlocal y = = 2\nreturn x\n")
+    assert context(edit(path)).splitlines()[1:] == ["syntax.lua:2: luac unexpected symbol near '='"]
+
+
+UNUSED_LUA = "local function f()\n  local unused = 1\n  return 1\nend\nreturn f\n"
+
+
+@needs("selene")
+def test_selene_runs_only_with_repo_config(repo: Path, configured: Path) -> None:
+    for root in (configured, repo):
+        committed(root, "unused.lua", "local function f()\n  return 1\nend\nreturn f\n").write_text(UNUSED_LUA)
+    lines = context(edit(configured / "unused.lua")).splitlines()
+    assert lines[1:] == ["unused.lua:2: unused_variable unused is assigned a value, but never used"]
+    assert edit(repo / "unused.lua") == ""
+
+
+TOOL_CODES = {"mypy": "assignment", "shellcheck": "SC2034", "luac": "luac", "selene": "unused_variable"}
+TOOL_PATHS = {tool: shutil.which(tool) for tool in TOOL_CODES}  # read before git_only_path narrows PATH
+
+
+@needs(*TOOL_CODES)
+@pytest.mark.parametrize("missing", list(TOOL_CODES))
+def test_missing_tools_are_silent(tmp_path: Path, git_only_path: Path, missing: str) -> None:
+    """One edit across four files with one tool gone: only that tool's finding disappears."""
+    for tool in TOOL_CODES.keys() - {missing}:
+        (git_only_path / tool).symlink_to(str(TOOL_PATHS[tool]))
+    plain, opted = new_repo(tmp_path / "plain"), new_repo(tmp_path / "opted")
+    (opted / "pyproject.toml").write_text("[tool.mypy]\n")
+    (opted / "selene.toml").write_text("")
+    files = {opted / "typed.py": TYPE_ERROR, plain / "unused.sh": "#!/bin/sh\nx=1\n",
+             plain / "syntax.lua": "local y = = 2\n", opted / "unused.lua": UNUSED_LUA}
+    for path, text in files.items():
+        path.write_text(text)
+    patch = "".join(f"*** Update File: {path}\n" for path in files)
+    text = context(hook(json.dumps({"tool_name": "apply_patch", "cwd": "/", "tool_input": {"patch": patch}})))
+    assert {line.split(" ")[1] for line in text.splitlines()[1:]} == {
+        code for tool, code in TOOL_CODES.items() if tool != missing}
+
+
+def test_unexpected_error_still_exits_zero(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def broken(root: Path, rel: Path) -> list:
+        raise RuntimeError("bug in a checker\nsecond line")
+
+    monkeypatch.setitem(edit_check.CHECKERS, ".py", (broken,))
+    path = committed(repo, "broken.py", "x = 1\n")
+    path.write_text("x = 2\n")
+    assert context(edit(path)) == "edit-check: internal error (RuntimeError)"
