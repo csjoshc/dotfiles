@@ -15,11 +15,8 @@ GATE = Path(__file__).resolve().parents[2] / "merge-gate.py"
 
 def sandbox(tmp_path: Path, gate: str | None = None, gate_exists: bool = True) -> Path:
     """A hooks/ tree shaped like ~/.skills, so the adapter resolves the gate the same way."""
-    hooks = tmp_path / "skills/hooks"
+    hooks = tmp_path / "hooks"
     (hooks / "adapters" / "codex").mkdir(parents=True)
-    policy = tmp_path / "git/guard/branch-policy.sh"
-    policy.parent.mkdir(parents=True)
-    shutil.copy2(GATE.parents[2] / "git/guard/branch-policy.sh", policy)
     shutil.copy2(ADAPTER, hooks / "adapters" / "codex" / "merge-gate.py")
     shutil.copy2(WRAPPER, hooks / "adapters" / "codex" / "merge-gate.sh")
     if gate_exists:

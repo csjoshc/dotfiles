@@ -316,26 +316,12 @@ def test_quote_split_git_still_blocks(cmd: str) -> None:
     assert shell(cmd, tool="Bash") == 2
 
 
-def load_gate(path: Path = GATE):
-    spec = importlib.util.spec_from_file_location("merge_gate", path)
+def load_gate():
+    spec = importlib.util.spec_from_file_location("merge_gate", GATE)
     assert spec and spec.loader
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
-
-
-@pytest.fixture
-def policy_gate(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-    root = tmp_path / "copied checkout"
-    script = root / "skills/hooks/merge-gate.py"
-    policy = root / "git/guard/branch-policy.sh"
-    script.parent.mkdir(parents=True)
-    policy.parent.mkdir(parents=True)
-    script.write_text(GATE.read_text())
-    policy.write_text((GATE.parents[2] / "git/guard/branch-policy.sh").read_text())
-    gate = load_gate(script)
-    monkeypatch.setattr(gate, "_git", lambda *_args: "")
-    return gate, policy
 
 
 def branch_payloads(branch: str):
@@ -348,84 +334,34 @@ def branch_payloads(branch: str):
         yield {"tool_name": f"mcp__github__{name}", "tool_input": {"branch": branch}}
 
 
-def test_configured_branches_across_gate_entrypoints(policy_gate):
-    gate, _ = policy_gate
+@pytest.mark.pure
+def test_protected_branches_across_gate_entrypoints(monkeypatch):
+    gate = load_gate()
+    monkeypatch.setattr(gate, "_git", lambda *_args: "")
     for branch in ("main", "master", "dev", "trunk", "mainly", "feature"):
         for payload in branch_payloads(branch):
             assert bool(gate.reason(payload)) == (branch in {"main", "master", "dev"}), payload
 
 
-def test_policy_extension_flows_to_shell_mcp_and_both_rest_routes(policy_gate):
-    gate, policy = policy_gate
-    policy.write_text(policy.read_text().replace("dev\n", "dev\nrelease/v1.2\n"))
-    for payload in branch_payloads("release/v1.2"):
-        assert gate.reason(payload), payload
-    for payload in branch_payloads("release/v1X2"):
-        assert gate.reason(payload) is None, payload
-
-
-@pytest.mark.parametrize("contents", [None, "if then\n", ""])
-@pytest.mark.parametrize("payload", [
-    {"tool_name": "Bash", "tool_input": {"command": "git push origin feature"}},
-    {"tool_name": "mcp__github__push_files", "tool_input": {"branch": "feature"}},
-])
-def test_policy_failure_denies_without_traceback(policy_gate, contents, payload, monkeypatch, capsys):
-    gate, policy = policy_gate
-    if contents is None:
-        policy.unlink()
-    else:
-        policy.write_text(contents)
-    monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps(payload)))
-    assert gate.main() == 2
-    error = capsys.readouterr().err
-    assert "BLOCKED [merge-gate]" in error and "shared branch policy" in error
-    assert "Traceback" not in error
-
-
-@pytest.mark.parametrize("failure", [FileNotFoundError(), subprocess.TimeoutExpired("sh", 3)])
-def test_policy_query_failure_denies(policy_gate, failure, monkeypatch, capsys):
-    gate, _ = policy_gate
-    monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps(next(branch_payloads("main")))))
-    with mock.patch.object(subprocess, "run", side_effect=failure):
-        assert gate.main() == 2
-    assert "shared branch policy could not be read by sh" in capsys.readouterr().err
-
-
-def test_policy_is_queried_once_and_ignores_environment_overrides(policy_gate, monkeypatch):
-    gate, _ = policy_gate
-    monkeypatch.setenv("protected_branches", "trunk")
-    with mock.patch.object(subprocess, "run", wraps=subprocess.run) as query:
-        for branch in ("main", "master", "dev"):
-            for payload in branch_payloads(branch):
-                assert gate.reason(payload), payload
-    assert query.call_count == 1
-
-
-def test_unknown_push_destination_is_blocked_without_main_in_policy(policy_gate):
-    gate, policy = policy_gate
-    policy.write_text(policy.read_text().replace("main\nmaster", "release"))
-    assert gate.reason({"tool_name": "Bash", "tool_input": {"command": "git push"}})
-
-
-def test_symlinked_gate_resolves_policy_from_its_checkout(policy_gate, tmp_path):
-    gate, _ = policy_gate
-    link = tmp_path / "linked gate.py"
-    link.symlink_to(gate.__file__)
-    linked = load_gate(link)
-    assert linked.reason(next(branch_payloads("main"))) == "git push to a protected branch"
-
-
 @pytest.mark.pure
-def test_import_and_irrelevant_calls_never_query_policy():
-    with mock.patch.object(subprocess, "run", side_effect=AssertionError("unexpected process")):
-        gate = load_gate()
-        for payload in [
-            {"tool_name": "Read", "tool_input": {"file_path": "README.md"}},
-            {"tool_name": "Bash", "tool_input": {"command": "ls -la"}},
-            {"tool_name": "Bash", "tool_input": {"command": "side-pane.sh stage 'git push origin main'"}},
-            {"tool_name": "mcp__github__get_pull_request", "tool_input": {"pull_number": 1}},
-        ]:
-            assert gate.reason(payload) is None
+def test_every_guard_protects_the_same_branches():
+    # Each guard spells the set out so one pull updates them together; this keeps the copies equal.
+    root = GATE.parents[2]
+    spellings = {
+        "git/guard/protect-branches.sh": r"^\s*(refs/heads/\S+)\) ;;$",
+        "git/guard/protect-refs.sh": r'case "\$b" in ([\w|]+)\)',
+        "git/template/hooks/reference-transaction": r"refs/heads/\(([\w|]+)\)\$",
+        "skills/hooks/merge-gate.py": r"^PROTECTED = \{(.+)\}$",
+    }
+    sets = {}
+    for path, pattern in spellings.items():
+        found = re.search(pattern, (root / path).read_text(), re.M)
+        assert found, f"{path}: protected-branch set not found"
+        sets[path] = set(re.findall(r"\w+", found.group(1))) - {"refs", "heads"}
+    rest = re.findall(r"\(\?:(main\|[\w|]+)\)", GATE.read_text())
+    assert len(rest) == 2, rest
+    sets.update({f"merge-gate.py REST route {i}": set(names.split("|")) for i, names in enumerate(rest)})
+    assert all(names == {"main", "master", "dev"} for names in sets.values()), sets
 
 
 ORDINARY = ["ls -la", "rg -n 'TODO' src/", "cat README.md | head -5", "npm test -- --watch=false"]
@@ -450,7 +386,7 @@ def test_ordinary_commands_exit_before_any_rule(cmd: str, monkeypatch: pytest.Mo
     {"tool_name": "mcp__github__get_pull_request", "tool_input": {"pull_number": 1}},
 ])
 def test_ordinary_calls_never_load_the_git_probe(payload: dict) -> None:
-    # subprocess is the gate's costliest import; only Git and policy probes need it.
+    # subprocess is the gate's costliest import, and only a git probe needs it.
     proc = subprocess.run([sys.executable, "-X", "importtime", str(GATE)], input=json.dumps(payload),
                           capture_output=True, text=True, check=False, cwd="/", env=ENV)
     assert proc.returncode == 0

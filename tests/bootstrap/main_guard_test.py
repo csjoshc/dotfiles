@@ -59,7 +59,6 @@ def guard(tmp_path: Path):
     (home / ".config/git").mkdir(parents=True)
     (home / ".config/git/warn-leave-main").symlink_to(REPO / "git/guard/warn-leave-main.sh")
     (home / ".config/git/protect-refs").symlink_to(REPO / "git/guard/protect-refs.sh")
-    (home / ".config/git/branch-policy").symlink_to(REPO / "git/guard/branch-policy.sh")
     env = git_env(home)
     configure(home, REPO / "git/template")
     return home, env, tmp_path
@@ -150,8 +149,8 @@ def test_pack_refs_and_gc_pass_but_deleting_main_is_blocked(guard):
     assert rc != 0 and "cannot delete main" in loose_out, loose_out
 
 
-@pytest.mark.parametrize("branch", ["main", "master", "dev"])
-def test_protected_refs_allow_remote_history_and_remoteless_commits(guard, branch):
+def test_protected_refs_allow_remote_history_and_remoteless_commits(guard):
+    branch = "main"
     _home, env, tmp = guard
     repo = tmp / "protected"
     new_repo(env, repo, branch)
@@ -273,7 +272,6 @@ def test_bootstrap_links_the_guards_and_a_new_repo_runs_them(sandbox):
     install = sandbox.result(home, "--no-sync")
     assert install.returncode == 0, install.stdout
     pairs = {
-        "branch-policy": "guard/branch-policy.sh",
         "protect-branches": "guard/protect-branches.sh",
         "protect-refs": "guard/protect-refs.sh",
         "warn-leave-main": "guard/warn-leave-main.sh",

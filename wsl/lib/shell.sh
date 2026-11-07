@@ -32,8 +32,7 @@ wsl_base_links() {
     "$REPO/wsl/zshrc" "$HOME/.zshrc"
     "$REPO/zsh/starship.toml" "$HOME/.config/starship.toml"
     "$REPO/git/ignore" "$HOME/.config/git/ignore"
-    # Hooks exec these guards and source their policy; a missing pre-push guard blocks every push.
-    "$REPO/git/guard/branch-policy.sh" "$HOME/.config/git/branch-policy"
+    # Every guard the template's hooks exec by name; a missing pre-push guard blocks every push.
     "$REPO/git/guard/protect-branches.sh" "$HOME/.config/git/protect-branches"
     "$REPO/git/guard/protect-refs.sh" "$HOME/.config/git/protect-refs"
     "$REPO/git/guard/reject-agent-trailer.sh" "$HOME/.config/git/reject-agent-trailer"

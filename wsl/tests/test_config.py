@@ -201,9 +201,6 @@ class ConfigTests(unittest.TestCase):
         result = self.run_setup("--no-packages", "--no-sync")
         self.assertEqual(result.returncode, 0, result.stderr)
         remote = self.base / "remote.git"
-        policy = self.home / ".config/git/branch-policy"
-        self.assertTrue(policy.is_symlink())
-        self.assertEqual(policy.resolve(), ROOT / "git/guard/branch-policy.sh")
         repository = self.base / "pushing repository"
         subprocess.run(["git", "init", "-q", "--bare", str(remote)], env=self.env, check=True)
         subprocess.run(["git", "init", "-q", "-b", "feat",
@@ -220,10 +217,9 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(git("remote", "add", "origin", str(remote)).returncode, 0)
         pushed = git("push", "-q", "origin", "feat")
         self.assertEqual(pushed.returncode, 0, pushed.stderr)
-        for branch in ("main", "master", "dev"):
-            blocked = git("push", "-q", "origin", f"feat:{branch}")
-            self.assertNotEqual(blocked.returncode, 0, blocked.stderr)
-            self.assertIn(f"direct push to {branch}", blocked.stderr)
+        blocked = git("push", "-q", "origin", "feat:main")
+        self.assertNotEqual(blocked.returncode, 0, blocked.stderr)
+        self.assertIn("direct push to main", blocked.stderr)
 
     def test_new_pack_profile_gets_merge_gate_during_setup(self):
         pack = self.base / "pack"

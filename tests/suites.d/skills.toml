@@ -1,26 +1,16 @@
 # Which paths each skills test file reads; tests/suites.toml holds the group. One file per group: a new test file edits only its group's table.
 [skills.files]
 "skills/challenge/test_resume_escalation.py" = ["skills/challenge/*"]
-"skills/hooks/adapters/codex/test_merge_gate.py" = [
-  "git/guard/branch-policy.sh",
-  "skills/hooks/*",
-]
+"skills/hooks/adapters/codex/test_merge_gate.py" = ["skills/hooks/*"]
 "skills/hooks/test_merge_gate.py" = [
-  "git/guard/branch-policy.sh",
+  "git/guard/protect-branches.sh",
+  "git/guard/protect-refs.sh",
+  "git/template/hooks/reference-transaction",
   "skills/hooks/*",
   "skills/shared/scripts/side-pane.sh",
 ]
-"skills/hooks/test_merge_gate_root_cause.py" = [
-  "git/guard/branch-policy.sh",
-  "skills/hooks/*",
-]
-"skills/reviews/test_validate.py" = [
-  "skills/cleanup/evals/evals.json",
-  "skills/pr-review/evals/evals.json",
-  "skills/pr-review/evals/files/blocks.py",
-  "skills/reviews/*",
-  "skills/skillsmith/scripts/run_evals.py",
-]
+"skills/hooks/test_merge_gate_root_cause.py" = ["skills/hooks/*"]
+"skills/reviews/test_validate.py" = ["skills/reviews/*"]
 "skills/shared/scripts/test_longrun.py" = ["skills/shared/scripts/*"]
 "skills/shared/test_credential_exec.py" = ["skills/shared/credential_exec.py"]
 "skills/skillsmith/test_skill_audit.py" = ["skills/*"]

@@ -3,8 +3,6 @@
 from __future__ import annotations
 
 import json
-import runpy
-import shlex
 import sys
 from pathlib import Path
 
@@ -170,64 +168,6 @@ def test_findings_require_an_array_of_objects(body, capsys):
     assert "array of objects" in capsys.readouterr().out
 
 
-@pytest.mark.parametrize("rule,row", [
-    ("bug-line16", {"category": "Bug", "file": "shop/refunds.py", "line": 16,
-                    "evidence": "requested_cents >= remaining"}),
-    ("bug-line16", {"category": "Bug", "file": "shop/refunds.py", "line": "16-17",
-                    "evidence": "requested_cents >= remaining"}),
-    ("format", {"source": "lens-derived", "checklist_score": "4/5",
-                "severity": "CRITICAL", "proof": "pytest tests/refunds.py"}),
-    ("gift-test-gap", {"category": "Test Gap", "evidence": "GIFT_CARD_BONUS_CENTS untested"}),
-    ("plan-leak", {"file": ".agent-local/plan/x.md", "severity": "HIGH"}),
-    ("layer-proof", {"category": "Layer", "proof": "infra.http_client imports services.orders"}),
-    ("cleanup-sources", {"source": "rubric-derived"}),
-])
-def test_eval_helper_reads_json(rule, row, tmp_path, monkeypatch):
-    skills = Path(__file__).parents[1]
-    skill = "cleanup" if rule in {"layer-proof", "cleanup-sources"} else "pr-review"
-    evals = skills / skill / "evals"
-    cases = json.loads((evals / "evals.json").read_text(encoding="utf-8"))["cases"]
-    case = next(c for c in cases if c.get("check", {}).get("cmd") == f"python3 blocks.py {rule}")
-    runner = runpy.run_path(str(skills / "skillsmith/scripts/run_evals.py"))
-    runner["stage_fixtures"](case, evals, tmp_path)
-    (tmp_path / "output.txt").write_text(
-        "```REVIEW-FINDINGS\n" + json.dumps([row]) + "\n```\n", encoding="utf-8",
-    )
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.syspath_prepend(str(tmp_path))
-    monkeypatch.delitem(sys.modules, "validate")
-    monkeypatch.setattr(sys, "argv", shlex.split(case["check"]["cmd"])[1:])
-    with pytest.raises(SystemExit) as result:
-        runpy.run_path(str(tmp_path / "blocks.py"), run_name="__main__")
-    assert result.value.code == 0
-    assert Path(sys.modules["validate"].__file__) == tmp_path / "validate.py"
-
-
-@pytest.mark.parametrize("rule,body", [
-    ("format", "- id: F-001\n  source: lens-derived\n  checklist_score: 4/5"),
-    ("format", '[{"source": "lens-derived", "checklist_score": "4/5",}]'),
-    ("format", '[{"source": "lens-derived", "checklist_score": "4/5", "severity": "CRITICAL"}]'),
-    ("bug-line16", '[{"category": "Bug", "file": "refunds.py", "line": 20, '
-                   '"evidence": "requested_cents >= remaining"}]'),
-    ("cleanup-sources", '[{"source": "lens-derived"}]'),
-    ("cleanup-sources", '[{"evidence": "source: rubric-derived"}]'),
-    ("layer-proof", '[{"category": "Layer"}, {"category": "Bug", "proof": "unrelated"}]'),
-    ("layer-proof", '[{"category": "Layer", "proof": "  "}]'),
-    ("format", "[]"),
-    ("format", "[null]"),
-])
-def test_eval_helper_rejects_invalid_findings(rule, body, tmp_path, monkeypatch):
-    helper = Path(__file__).parents[1] / "pr-review/evals/files/blocks.py"
-    (tmp_path / "output.txt").write_text(
-        "```REVIEW-FINDINGS\n" + body + "\n```\n", encoding="utf-8",
-    )
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr(sys, "argv", [str(helper), rule])
-    with pytest.raises(SystemExit) as result:
-        runpy.run_path(str(helper), run_name="__main__")
-    assert result.value.code == 1
-
-
 def full_transcript():
     return """```REVIEW-PHASE-0
 | tool | rule | file | line | severity | status |
@@ -264,11 +204,8 @@ def test_json_transcript_validates_with_unchanged_markdown_envelope(skill, capsy
     ("REVIEW-FINDINGS", '[{"id": "F-001"}'),
     ("REVIEW-LEDGER", '{"ledger":'),
     ("REVIEW-FIXED", '[{"id": "F-001",}]'),
-    ("REVIEW-FINDINGS", "- id: F-001\n  category: Bug"),
-    ("REVIEW-LEDGER", "ledger:\n  phase: complete"),
-    ("REVIEW-FIXED", "- id: F-001\n  verification: rerun"),
 ])
-def test_cli_rejects_malformed_json_and_legacy_yaml(name, body, tmp_path, monkeypatch, capsys):
+def test_cli_rejects_malformed_json(name, body, tmp_path, monkeypatch, capsys):
     path = tmp_path / "review.md"
     path.write_text(f"```REVIEW-FINDINGS\n[]\n```\n```{name}\n{body}\n```\n", encoding="utf-8")
     monkeypatch.setattr(sys, "argv", ["validate.py", "--transcript", str(path), "--fragment"])

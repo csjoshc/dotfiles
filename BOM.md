@@ -74,7 +74,6 @@ Link targets are relative to each destination where the platform supports it.
 
 | Source | Destination | Created by |
 |---|---|---|
-| `git/guard/branch-policy.sh` | Windows: `%USERPROFILE%\.config\git\branch-policy` | `bootstrap.ps1` |
 | `git/guard/protect-branches.sh` | Windows: `%USERPROFILE%\.config\git\protect-branches` | `bootstrap.ps1` |
 | `git/guard/protect-refs.sh` | Windows: `%USERPROFILE%\.config\git\protect-refs` | `bootstrap.ps1` |
 | `git/guard/reject-agent-trailer.sh` | Windows: `%USERPROFILE%\.config\git\reject-agent-trailer` | `bootstrap.ps1` |
@@ -82,7 +81,6 @@ Link targets are relative to each destination where the platform supports it.
 | `zsh/starship.toml` | `~/.config/starship.toml` | `bootstrap.sh` |
 | `git/ignore` | `~/.config/git/ignore` | `bootstrap.sh` |
 | `git/gh-guard.sh` | `~/.local/bin/gh` | agent |
-| `git/guard/branch-policy.sh` | `~/.config/git/branch-policy` | `bootstrap.sh` / `bootstrap-wsl.sh` |
 | `git/guard/protect-branches.sh` | `~/.config/git/protect-branches` | `bootstrap.sh` / `bootstrap-wsl.sh` |
 | `git/guard/protect-refs.sh` | `~/.config/git/protect-refs` | `bootstrap.sh` / `bootstrap-wsl.sh` |
 | `git/guard/warn-leave-main.sh` | `~/.config/git/warn-leave-main` | `bootstrap.sh` / `bootstrap-wsl.sh` |
@@ -125,16 +123,14 @@ Not links, on purpose:
 
 ## Git guards
 
-- `bootstrap.sh` creates the six `~/.config/git/` guard and policy links above (no flag needed).
+- `bootstrap.sh` creates the five `~/.config/git/` guard links above (no flag needed).
   The agent reconciles the parts that need judgment: the `gh` guard link, `init.templateDir` and each repo's stubs.
-- `bootstrap.ps1` links the shared branch policy and the branch, ref and agent-trailer guards into `%USERPROFILE%\.config\git\` so the Git for Windows hooks Codex pushes through, and the commit-msg stub, resolve the canonical sources.
+- `bootstrap.ps1` links the branch, ref and agent-trailer guards into `%USERPROFILE%\.config\git\` so the Git for Windows hooks Codex pushes through, and the commit-msg stub, resolve the canonical guards.
   A link to the right guard with an absolute target reports as `absolute` and is relinked relative without a backup, matching the Mac conversion; a checkout on another drive has no relative path, so its absolute link counts as ready.
   Any other existing destination is preserved and reported.
-- `bootstrap-wsl.sh` creates the same six links under Linux `~/.config/git/`.
+- `bootstrap-wsl.sh` creates the same five links under Linux `~/.config/git/`.
   WSL template selection and per-repository hook integration remain manual; see `docs/windows.md#packs-secrets-and-git`.
 - Clean install, in order: run `bootstrap.sh` for the links, set `init.templateDir`, then add the per-repo stubs through `/onboard` step 0g.
-  On an existing machine, reconcile guard and policy links from the approved primary checkout before using updated guards; never install from a feature worktree.
-  Copied `reference-transaction` stubs also need reconciliation through `/onboard` step 0g, or `/sync hooks` for `~/dotfiles`, preserving custom hooks and `core.hooksPath`.
 - `~/.local/bin/gh` resolves before the real `gh` in each harness's shell environment.
   Recognized merge, auto-merge and approval commands require terminal input and output plus typed confirmation.
 - `init.templateDir` points at `~/.config/git/template`; preserve a different existing template and integrate the guard only after approval.
@@ -142,18 +138,13 @@ Not links, on purpose:
   Existing repositories need them in their effective hooks directory, resolving `core.hooksPath` and worktrees first; `/onboard` step 0g installs them per repo, and `/sync hooks` covers the single `~/dotfiles` repository.
   Preserve existing hooks, including pre-commit; integrate the guard before any existing terminal `exec` or `exit`, with approval.
   Missing shared guard code blocks pushes rather than silently allowing them.
-- Protected names come from the POSIX helper `git/guard/branch-policy.sh`, sourced by the shell guards and queried by the agent gate.
-  The runtime set is unchanged: `main`, `master` and `dev`; `trunk` is not currently enforced despite the broader workflow instruction.
-  The separate primary-checkout rule still uses `main`/`master`.
-  The pre-push guard blocks updates and deletions of protected branches.
+- The pre-push guard blocks updates and deletions of `main`, `master` and `dev`.
 - The `reference-transaction` stub (same install rules as `pre-push`) runs `protect-refs` on every local ref update.
   A local `main`, `master` or `dev` may only move to a commit its remote-tracking ref already has, or delete nothing.
   Local merges, commits, `update-ref` and `branch -f` onto it fail; a pull after a reviewed merge passes.
   A repo with no remote-tracking ref for the branch passes.
   There are no exceptions: `~/dotfiles` is guarded like any other repository.
-  With a valid shared policy, a missing or non-executable guard blocks only protected-branch updates, not every ref update.
-  A missing, unreadable or broken policy fails closed; the selective missing-executable fallback requires the policy too.
-  Ignored ref phases (`preparing`, `committed`, `aborted`) remain unaffected.
+  A missing guard blocks only protected-branch updates, not every ref update.
   A branch another worktree has checked out, or is rebasing, moves only from that worktree, so one lease cannot move or delete another's branch.
   A branch update in a linked worktree warns, without blocking, when the primary checkout has uncommitted changes or is off `main`.
   Setting `core.hooksPath` skips it; `merge-gate` blocks that in agent tool calls, but your own terminal or deleting the hook still bypasses it.
