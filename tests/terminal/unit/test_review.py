@@ -122,26 +122,7 @@ class UatEvidenceTests(unittest.TestCase):
         self.assertFalse(uat.check('agent-processing', dict(evidence, titles=['bootstrap@branch']),
                                    'test', '{profile}'))
 
-    def test_background_waiting_requires_real_hook_and_unfocused_target(self):
-        receipt = self.receipt('moved', 'one', '/dev/pts/1')
-        receipt['agent_status'] = dict(state='waiting', returncode=0)
-        receipt['notification_route'] = {'WT_SESSION': 'session', 'TMUX_PANE': None}
-        clear = dict(receipt, agent_status=dict(state='clear', returncode=0))
-        evidence = dict(receipt=receipt, clear_receipt=clear, target_tab='target',
-                        foreground_tab='other', focused_tab='target',
-                        target_title='[waiting] UAT · bootstrap@branch', status_visible=True,
-                        clear_title='UAT · bootstrap@branch', cleared_after_focus=False,
-                        cleared_after_signal=True,
-                        screenshots=['agent-waiting-focused.png','agent-waiting-cleared.png'])
-        self.assertTrue(uat.check('agent-waiting', evidence, 'test', '{profile}'))
-        self.assertFalse(uat.check('agent-waiting', dict(evidence, foreground_tab='target'),
-                                   'test', '{profile}'))
-        self.assertFalse(uat.check('agent-waiting', dict(evidence, status_visible=False),
-                                   'test', '{profile}'))
-        self.assertFalse(uat.check('agent-waiting', dict(evidence, receipt=dict(
-            receipt, notification_route={'WT_SESSION': None, 'TMUX_PANE': '%1'})),
-            'test', '{profile}'))
-
+    def test_background_waiting_requires_real_wezterm_hook_and_unfocused_target(self):
         wez_receipt = self.receipt('moved', '12', '/dev/pts/1')
         wez_receipt['agent_status'] = dict(state='waiting', returncode=0)
         wez_receipt['notification_route'] = {
@@ -160,6 +141,11 @@ class UatEvidenceTests(unittest.TestCase):
                             screenshots=['agent-waiting-focused.png','agent-waiting-cleared.png'])
         self.assertTrue(uat.check('agent-waiting', wez_evidence, 'test', '{profile}', 'WezTerm'))
         self.assertFalse(uat.check('agent-waiting', dict(wez_evidence, cleared_after_focus=False),
+                                   'test', '{profile}', 'WezTerm'))
+        self.assertFalse(uat.check('agent-waiting', dict(wez_evidence, foreground_tab='10'),
+                                   'test', '{profile}', 'WezTerm'))
+        self.assertFalse(uat.check('agent-waiting', dict(wez_evidence, receipt=dict(
+            wez_receipt, notification_route={'WEZTERM_PANE': '99', 'WEZTERM_AGENT_STATUS_DIR': '/tmp/status'})),
                                    'test', '{profile}', 'WezTerm'))
 
     @unittest.skipUnless(importlib.util.find_spec('PIL'), 'requires Pillow (tests/terminal/requirements.txt)')
@@ -278,6 +264,11 @@ class UatEvidenceTests(unittest.TestCase):
         report['cases'] = [dict(id='made-up', evidence={})]
         with self.assertRaises(ValueError):
             uat.evaluate(report)
+
+    def test_retired_terminal_evidence_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, 'Unknown frontend'):
+            uat.evaluate(dict(frontend='Terminal', suite='Native', nonce='x',
+                              profile='p', cases=[]))
 
     def test_performance_requires_five_bounded_observed_roundtrips(self):
         self.assertTrue(uat.check_performance(dict(operation='ctrl-c', samples_ms=[10,20,30,40,50])))
