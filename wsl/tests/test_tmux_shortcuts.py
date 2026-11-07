@@ -86,7 +86,7 @@ class TmuxShortcutTests(unittest.TestCase):
                              'lease_holder=a[a.index("--lease-holder")+1])) if "--json" in a else lease)\n')
         treehouse.chmod(0o755)
         self.env = dict(os.environ, HOME=str(self.home), PATH=str(bindir) + ':/usr/bin:/bin',
-                        TERM='xterm-256color', TMUX='', WT_SESSION='test-windows-terminal',
+                        TERM='xterm-256color', TMUX='',
                         LEASE_ROOT=str(self.root))
         # exec: dash as default-shell keeps `sh -c` in front, so clone sees a shell, not sleep.
         self.tmux('-f', str(ROOT / 'wsl/tmux.conf'), 'new-session', '-d', '-s', 'keys',
@@ -179,52 +179,6 @@ class TmuxShortcutTests(unittest.TestCase):
         self.assertEqual(self.marker_foregrounds()[b'ACTIVE_TEXT'], (127, 132, 156))
         self.assertEqual(self.marker_foregrounds()[b'NEIGHBOR_TEXT'], (205, 214, 244))
         self.assertEqual(self.marker_foregrounds()[b'COLORED_TEXT'], (32,))
-
-    def palette_payload(self, identifier):
-        desired=json.loads((ROOT/'windows/terminal.json').read_text())
-        action=next(item for item in desired.get('paletteActions',[]) if item['id']==identifier)
-        self.assertEqual(action['command']['action'],'sendInput')
-        return action['command']['input'].encode()
-
-    def test_native_palette_broadcast_duplicates_input_only_in_its_tmux_window(self):
-        payload = self.palette_payload('Bootstrap.TmuxBroadcast')
-        recorder = self.root / 'input.py'
-        recorder.write_text('import os,pathlib,sys,tty\n'
-                            'tty.setraw(0)\n'
-                            'os.write(1,b"\\x1b[?2004h__INPUT_READY__")\n'
-                            'with pathlib.Path(sys.argv[1]).open("ab", buffering=0) as out:\n'
-                            ' while True:\n'
-                            '  data=os.read(0,4096)\n'
-                            '  if not data: break\n'
-                            '  out.write(data)\n')
-        first, second, outside = [self.root / name for name in ('first.input', 'second.input', 'outside.input')]
-        self.tmux('respawn-pane', '-k', '-t', self.pane, 'python3', str(recorder), str(first))
-        neighbor = self.tmux('split-window', '-d', '-P', '-F', '#{pane_id}',
-                             'python3', str(recorder), str(second)).stdout.strip()
-        other = self.tmux('new-window', '-d', '-P', '-F', '#{pane_id}',
-                          'python3', str(recorder), str(outside)).stdout.strip()
-        for pane, record in ((self.pane, first), (neighbor, second), (other, outside)):
-            self.until(lambda pane=pane, record=record: record.exists() and '__INPUT_READY__' in
-                       self.tmux('capture-pane', '-p', '-t', pane).stdout)
-        os.write(self.master, b'focused-only')
-        self.until(lambda: first.exists() and first.read_bytes() == b'focused-only')
-        self.assertEqual(second.read_bytes(), b'')
-        os.write(self.master, payload)
-        self.until(lambda: self.tmux('show-options', '-wv', '-t', self.pane,
-                                     'synchronize-panes').stdout.strip() == 'on')
-        typed = ' café\t\r'.encode()
-        pasted = b'\x1b[200~' + 'paste λ\nsecond line'.encode() + b'\x1b[201~'
-        os.write(self.master, typed + pasted)
-        self.until(lambda: second.read_bytes() == typed + pasted)
-        self.assertEqual(first.read_bytes(), b'focused-only' + typed + pasted)
-        self.assertEqual(outside.read_bytes(), b'')
-        os.write(self.master, payload)
-        self.until(lambda: self.tmux('show-options', '-wv', '-t', self.pane,
-                                     'synchronize-panes').stdout.strip() == 'off')
-        os.write(self.master, b'after-off')
-        self.until(lambda: first.read_bytes().endswith(b'after-off'))
-        self.assertEqual(second.read_bytes(), typed + pasted)
-        self.assertEqual(outside.read_bytes(), b'')
 
     def test_broadcast_status_badge_tracks_the_active_window_and_toggle(self):
         self.tmux('split-window', '-d', 'sleep 120')
@@ -333,43 +287,6 @@ class TmuxShortcutTests(unittest.TestCase):
                          {str(self.repo), *(str(self.root / f'lease{i}') for i in range(1, 4))})
         self.assertEqual(self.tmux('display-message', '-p', '-t', self.pane, '#{pane_pid}').stdout.strip(), original_pid)
 
-    def test_native_palette_payload_opens_tmux_menu_and_dispatches_current_binding(self):
-        desired = json.loads((ROOT/'windows/terminal.json').read_text())
-        action = next(item for item in desired.get('paletteActions',[])
-                      if item['id']=='Bootstrap.TmuxMacros')
-        self.assertEqual(action['command']['action'],'sendInput')
-        payload = action['command']['input'].encode()
-        self.tmux('bind-key','G','set-option','-p','-t',self.pane,
-                  '@palette-dispatch','current focused client')
-        os.write(self.master,payload)
-        self.until(lambda: b'Bootstrap macros' in self.output)
-        os.write(self.master,b'\x1b')
-        time.sleep(.1)
-        self.assertEqual(self.panes(),[self.pane])
-        self.output=b''
-        os.write(self.master,payload)
-        self.until(lambda: b'Bootstrap macros' in self.output)
-        os.write(self.master,b'g')
-        self.until(lambda: self.tmux('show-options','-pqv','-t',self.pane,
-                                    '@palette-dispatch').stdout.strip()=='current focused client')
-        self.assertEqual(self.panes(),[self.pane])
-        self.assertFalse((self.root / 'count').exists())
-
-    def test_native_palette_fanout_payload_creates_distinct_leases_and_keeps_source(self):
-        desired=json.loads((ROOT/'windows/terminal.json').read_text())
-        action=next(item for item in desired.get('paletteActions',[]) if item['id']=='Bootstrap.TmuxFanOut')
-        self.assertEqual(action['command']['action'],'sendInput')
-        original_pid=self.tmux('display-message','-p','-t',self.pane,'#{pane_pid}').stdout.strip()
-        os.write(self.master,action['command']['input'].encode())
-        self.until(lambda: len(self.panes())==4)
-        self.assertEqual(set(self.tmux('list-panes','-F','#{pane_current_path}').stdout.splitlines()),
-                         {str(self.repo),*(str(self.root/f'lease{i}') for i in range(1,4))})
-        self.assertEqual(self.tmux('display-message','-p','-t',self.pane,'#{pane_pid}').stdout.strip(),original_pid)
-        positions=self.tmux('list-panes','-F','#{pane_left}:#{pane_top}').stdout.splitlines()
-        self.assertEqual(len({position.split(':')[0] for position in positions}),2)
-        self.assertEqual(len({position.split(':')[1] for position in positions}),2)
-        self.until(lambda: self.tmux('display-message','-p','-t',self.pane,'#{pane_in_mode}').stdout.strip()=='0')
-
     @unittest.skipUnless(shutil.which('fzf'), 'requires the real Linux fzf')
     def test_macro_menu_dispatches_the_existing_prefix_token_picker(self):
         text = 'src/menu.py:42:7'
@@ -418,38 +335,6 @@ class TmuxShortcutTests(unittest.TestCase):
                                   '@bootstrap_repo_label').stdout.strip(), 'keep neighbor')
         self.assertEqual(self.tmux('show-options', '-pqv', '-t', self.pane,
                                   '@bootstrap_agent').stdout.strip(), 'processing')
-
-    def test_native_palette_scrollback_exports_history_and_copies_the_exact_path(self):
-        payload=self.palette_payload('Bootstrap.TmuxScrollback')
-        self.tmux('respawn-pane','-k','-t',self.pane,'-c',str(self.repo),
-                  'sh','-c','echo __PALETTE_SCROLL_MARK__; sleep 120')
-        self.until(lambda: '__PALETTE_SCROLL_MARK__' in self.tmux('capture-pane','-p','-t',self.pane).stdout)
-        os.write(self.master,payload)
-        self.until(lambda: bool(list((self.repo/'.handoff').glob('*.txt'))))
-        paths=list((self.repo/'.handoff').glob('*.txt'))
-        self.assertEqual(len(paths),1)
-        self.assertIn('__PALETTE_SCROLL_MARK__',paths[0].read_text())
-        self.assertEqual(paths[0].stat().st_mode & 0o777,0o600)
-        self.until(lambda: self.tmux('save-buffer','-').stdout==str(paths[0]))
-        ignored=subprocess.run(['git','-C',str(self.repo),'check-ignore','-q',str(paths[0])])
-        self.assertEqual(ignored.returncode,0,'handoff must remain locally ignored')
-
-    def test_native_palette_agent_jump_prioritizes_waiting_and_acknowledges_each_target(self):
-        payload = self.palette_payload('Bootstrap.TmuxNextAgent')
-        done = self.tmux('new-window', '-d', '-P', '-F', '#{pane_id}', 'sleep 120').stdout.strip()
-        older = self.tmux('new-window', '-d', '-P', '-F', '#{pane_id}', 'sleep 120').stdout.strip()
-        newer = self.tmux('new-window', '-d', '-P', '-F', '#{pane_id}', 'sleep 120').stdout.strip()
-        for pane, state, age in ((done, 'done', '1'), (older, 'waiting', '10'), (newer, 'waiting', '20')):
-            self.tmux('set-option', '-p', '-t', pane, '@bootstrap_agent', state)
-            self.tmux('set-option', '-p', '-t', pane, '@bootstrap_agent_since', age)
-        client = self.tmux('list-clients', '-F', '#{client_name}').stdout.strip()
-        for target in (older, newer, done):
-            os.write(self.master, payload)
-            self.until(lambda target=target: self.tmux('display-message', '-p', '-c', client, '#{pane_id}').stdout.strip() == target)
-            self.until(lambda target=target: not self.tmux('show-options', '-pv', '-t', target,
-                                            '@bootstrap_agent', check=False).stdout.strip())
-            self.assertEqual(self.tmux('show-options', '-pv', '-t', target,
-                                      '@bootstrap_agent_since', check=False).stdout.strip(), '')
 
     def test_focusing_a_pane_acknowledges_only_that_pane(self):
         target = self.tmux('split-window', '-d', '-P', '-F', '#{pane_id}', 'sleep 120').stdout.strip()
@@ -675,49 +560,6 @@ class TmuxShortcutTests(unittest.TestCase):
         self.assertEqual(self.tmux('show-buffer').stdout.strip(), 'clipboard stays')
 
     @unittest.skipUnless(shutil.which('fzf') and shutil.which('zoxide'), 'requires Linux fzf and zoxide')
-    def test_native_palette_workspace_switches_creates_reuses_and_cancels(self):
-        payload = self.palette_payload('Bootstrap.TmuxWorkspace')
-        existing = self.tmux('new-session', '-d', '-s', 'targetworkspace', '-P', '-F',
-                             '#{session_id}', 'sleep 120').stdout.strip()
-        project = self.root / 'project with spaces $(touch BAD)'
-        project.mkdir()
-        subprocess.run(['zoxide', 'add', str(project)], env=self.env, check=True)
-        def session():
-            return self.tmux('list-clients', '-F', '#{session_id}').stdout.strip()
-        def pick(query):
-            self.output = b''
-            os.write(self.master, payload)
-            self.until(lambda: b'Workspace>' in self.output)
-            os.write(self.master, query.encode())
-            # fzf filters asynchronously; allow the query to select its match.
-            time.sleep(.15)
-            os.write(self.master, b'\r')
-        pick('targetworkspace')
-        try:
-            self.until(lambda: session() == existing)
-        except AssertionError:
-            self.fail('workspace switch failed: ' + repr(self.output[-4000:]))
-        pick('project with spaces')
-        self.until(lambda: session() != existing)
-        created = session()
-        self.assertEqual(self.tmux('list-clients', '-F',
-                                  '#{pane_current_path}').stdout.strip(), str(project))
-        self.assertEqual(self.tmux('show-options', '-qv', '-t', created,
-                                  '@bootstrap_project').stdout.strip(), str(project))
-        before = self.tmux('list-sessions', '-F', '#{session_id}').stdout
-        pick('project with spaces')
-        time.sleep(.15)
-        self.assertEqual(session(), created)
-        self.assertEqual(self.tmux('list-sessions', '-F', '#{session_id}').stdout, before)
-        self.assertFalse((self.root / 'BAD').exists())
-        self.output = b''
-        os.write(self.master, payload)
-        self.until(lambda: b'Workspace>' in self.output)
-        os.write(self.master, b'\x1b')
-        time.sleep(.1)
-        self.assertEqual(session(), created)
-        self.assertEqual(self.tmux('list-sessions', '-F', '#{session_id}').stdout, before)
-
     @unittest.skipUnless(shutil.which('fzf') and shutil.which('zoxide'), 'requires Linux fzf and zoxide')
     def test_workspace_picker_rejects_foreign_project_session_name(self):
         client = self.tmux('list-clients', '-F', '#{client_name}').stdout.strip()
