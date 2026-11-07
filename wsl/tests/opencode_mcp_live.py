@@ -8,13 +8,14 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from typing import Any, cast
 
 from mcp_support import scoped_command, write_server
 
 
 class OpenCodeMcp(unittest.TestCase):
     def test_native_stdio_connection_and_consumer_disable(self):
-        binary = shutil.which('opencode')
+        binary = cast(str, shutil.which('opencode'))
         self.assertIsNotNone(binary, 'use the configured WSL zsh environment')
         with tempfile.TemporaryDirectory(prefix='bootstrap OpenCode MCP runtime ') as scratch:
             root = Path(scratch)
@@ -26,7 +27,7 @@ class OpenCodeMcp(unittest.TestCase):
             command = scoped_command(root, fixture, calls)
             target = home / '.config/opencode/opencode.json'
             target.parent.mkdir(parents=True)
-            local = {'$schema':'https://opencode.ai/config.json','mcp':{
+            local: dict[str, Any] = {'$schema':'https://opencode.ai/config.json','mcp':{
                 'bootstrap-probe':{'type':'local','command':command},
                 'local-only':{'type':'local','command':['/bin/false'],'enabled':False}}}
             target.write_text(json.dumps(local,indent=4)+'\n')

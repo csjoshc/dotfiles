@@ -12,7 +12,12 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from typing import TYPE_CHECKING, cast
 from unittest.mock import patch
+
+if TYPE_CHECKING:
+    from importlib.abc import Loader
+    from importlib.machinery import ModuleSpec
 
 
 class OpenCodeSessionCloneLive(unittest.TestCase):
@@ -47,7 +52,7 @@ class OpenCodeSessionCloneLive(unittest.TestCase):
         self.check_session_capability(owner_check='fanout-mini')
 
     def check_session_capability(self, owner_check):
-        binary = shutil.which('opencode')
+        binary = cast(str, shutil.which('opencode'))
         self.assertIsNotNone(binary, 'use the configured WSL zsh environment')
         with tempfile.TemporaryDirectory(prefix='bootstrap OpenCode fork proof ') as temporary:
             root = Path(temporary)
@@ -160,9 +165,9 @@ class OpenCodeSessionCloneLive(unittest.TestCase):
 
     def check_owner(self, root, repo, env, binary, source, api, clone=False, mini=False, fanout=False):
         path = Path(__file__).resolve().parents[1] / 'opencode_session_owner.py'
-        spec = importlib.util.spec_from_file_location('opencode_session_owner', path)
+        spec = cast('ModuleSpec', importlib.util.spec_from_file_location('opencode_session_owner', path))
         owner = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(owner)
+        cast('Loader', spec.loader).exec_module(owner)
         socket_path = str(root / 'owner-socket')
 
         def tmux(*args, check=True):
@@ -237,7 +242,7 @@ class OpenCodeSessionCloneLive(unittest.TestCase):
             tmux('kill-server', check=False)
 
     def check_macro(self, root, repo, source, pane, env, owner, api, tmux):
-        treehouse = shutil.which('treehouse')
+        treehouse = cast(str, shutil.which('treehouse'))
         self.assertIsNotNone(treehouse)
         env = dict(env, TREEHOUSE_ROOT=str(root / 'pool'))
         helper = Path(__file__).resolve().parents[1] / 'clone.sh'
@@ -282,7 +287,7 @@ class OpenCodeSessionCloneLive(unittest.TestCase):
         shim = root / 'failing-tools'
         shim.mkdir()
         script = shim / 'tmux'
-        tmux_binary = shutil.which('tmux', path=env['PATH'])
+        tmux_binary = cast(str, shutil.which('tmux', path=env['PATH']))
         self.assertIsNotNone(tmux_binary)
         panes = tmux('list-panes', '-a', '-F', '#{pane_id}').stdout
         for failure in ('split', 'startup'):
@@ -307,7 +312,7 @@ class OpenCodeSessionCloneLive(unittest.TestCase):
                 self.assertNotIn('"leased"', pool)
 
     def check_fanout(self, root, repo, source, pane, env, owner, api, tmux):
-        binary, treehouse = shutil.which('opencode'), shutil.which('treehouse')
+        binary, treehouse = cast(str, shutil.which('opencode')), cast(str, shutil.which('treehouse'))
         env = dict(env, TREEHOUSE_ROOT=str(root / 'fanout-pool'))
         helper = Path(__file__).resolve().parents[1] / 'fanout.sh'
         tmux('resize-window', '-t', pane, '-x', '180', '-y', '60')

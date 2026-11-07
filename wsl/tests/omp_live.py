@@ -6,6 +6,10 @@ import shutil
 import subprocess
 import time
 import unittest
+from typing import IO, TYPE_CHECKING, cast
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 import test_shell as support
 
@@ -13,6 +17,10 @@ import test_shell as support
 class OmpLoader(unittest.TestCase):
     setUp = support.TmuxTests.setUp
     tmux = support.TmuxTests.tmux
+    # Set by the borrowed TmuxTests.setUp.
+    root: 'Path'
+    env: dict[str, str]
+    pane: str
 
     def test_installed_extension_factory_and_context_can_publish_status(self):
         binary = shutil.which('omp')
@@ -44,15 +52,15 @@ export default function(pi) {
                    TMUX=self.env['TMUX'], TMUX_PANE=self.pane,
                    BOOTSTRAP_NOTIFY_BIN=str(support.ROOT / 'wsl/notify.sh'))
         with (self.root / 'omp-stderr.log').open('w+') as stderr:
-            proc = subprocess.Popen([binary, '--mode', 'rpc', '--no-session', '--no-skills', '--no-rules',
+            proc = subprocess.Popen([cast(str, binary), '--mode', 'rpc', '--no-session', '--no-skills', '--no-rules',
                                      '--no-lsp', '--no-title', '--no-extensions', '--extension', str(wrapper),
                                      '--model', 'openai/gpt-5.2',
                                      '--cwd', str(self.root)], cwd=self.root, env=env, text=True,
                                     stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=stderr)
             try:
-                proc.stdin.write(json.dumps({'id': 'offline-probe', 'type': 'prompt',
+                cast(IO[str], proc.stdin).write(json.dumps({'id': 'offline-probe', 'type': 'prompt',
                                             'message': '/bootstrap-status-probe'}) + '\n')
-                proc.stdin.flush()
+                cast(IO[str], proc.stdin).flush()
                 deadline = time.monotonic() + 15
                 while time.monotonic() < deadline:
                     if proc.poll() is not None:
@@ -63,7 +71,7 @@ export default function(pi) {
                         break
                     # Drain stdout so startup RPC frames cannot fill its pipe.
                     if select.select([proc.stdout], [], [], .05)[0]:
-                        proc.stdout.readline()
+                        cast(IO[str], proc.stdout).readline()
                 else:
                     stderr.seek(0)
                     self.fail('installed OMP did not execute the loaded offline probe: ' + stderr.read()[-2000:])
@@ -74,8 +82,8 @@ export default function(pi) {
                 except subprocess.TimeoutExpired:
                     proc.kill()
                     proc.wait(timeout=5)
-                proc.stdin.close()
-                proc.stdout.close()
+                cast(IO[str], proc.stdin).close()
+                cast(IO[str], proc.stdout).close()
 
 
 if __name__ == '__main__':

@@ -25,6 +25,9 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 class OpenCodeInput(unittest.TestCase):
+    requests: list[tuple[str, str]]
+    submitted: list[str]
+
     def launch_arguments(self):
         return ['--standalone', str(self.root)]
 

@@ -32,6 +32,15 @@ class CodexHookFixture(unittest.TestCase):
     shared = False
     observer_events: tuple[str, ...] = ('UserPromptSubmit',)
     allowed_events = {'UserPromptSubmit', 'Interrupt', 'Stop', 'PermissionRequest'}
+    # Set by the borrowed CodexFork.setUp.
+    root: Path
+    home: Path
+    store: Path
+    source: Path
+    lease: Path
+    binary: str
+    env: dict[str, str]
+    requests: list[tuple[str, str]]
 
     def setUp(self):
         support.CodexFork.setUp(self)
@@ -117,12 +126,12 @@ class CodexHookFixture(unittest.TestCase):
                     continue
                 descriptor = None
                 try:
-                    descriptor = os.pidfd_open(int(entry.name))
+                    descriptor = os.pidfd_open(int(entry.name))  # type: ignore[attr-defined]  # Linux only
                     values = (entry / 'environ').read_bytes().split(b'\0')
                     if (('CODEX_HOME=' + str(self.store)).encode() in values
                             and ('HOME=' + str(self.home)).encode() in values):
                         found = True
-                        signal.pidfd_send_signal(descriptor, signal.SIGTERM)
+                        signal.pidfd_send_signal(descriptor, signal.SIGTERM)  # type: ignore[attr-defined]  # Linux only
                 except (OSError, PermissionError):
                     pass
                 finally:

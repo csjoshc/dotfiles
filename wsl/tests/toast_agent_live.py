@@ -19,6 +19,9 @@ class AgentToastLive(unittest.TestCase):
     until = support.ToastPolicyTests.until
     attach = support.ToastPolicyTests.attach
     focus = support.ToastPolicyTests.focus
+    # Set by the borrowed ToastPolicyTests.setUp.
+    env: dict[str, str]
+    pane: str
 
     def test_real_hook_delivers_one_fresh_unfocused_event_and_removes_own_tag(self):
         self.focus(self.attach(), False)

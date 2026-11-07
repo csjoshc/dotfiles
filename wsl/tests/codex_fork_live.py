@@ -21,13 +21,18 @@ import threading
 import time
 import unittest
 from pathlib import Path
+from typing import Any, cast
 
 
 class CodexFork(unittest.TestCase):
+    requests: list[tuple[str, str]]
+    # A Popen while the app-server runs, None once stopped.
+    proc: Any
+
     def setUp(self):
         binary = shutil.which('codex')
         self.assertIsNotNone(binary, 'run through configured Linux zsh')
-        self.binary = binary
+        self.binary = cast(str, binary)
         tmp = tempfile.TemporaryDirectory(prefix='bootstrap codex fork ')
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
@@ -183,7 +188,7 @@ resume_cwd = "current"
 
     @staticmethod
     def history_texts(path):
-        result = []
+        result: list[str] = []
         for line in path.read_text().splitlines():
             record = json.loads(line)
             if record.get('type') == 'response_item':
@@ -292,7 +297,7 @@ resume_cwd = "current"
                     status_sent = True
                     typed_at = time.monotonic()
                 if (status_sent and not submitted and '/status' in screen
-                        and time.monotonic() - typed_at >= .3):
+                        and time.monotonic() - cast(float, typed_at) >= .3):
                     os.write(master, b'\r')
                     submitted = True
                 match = re.search(r'Session(?: ID)?:\s*([0-9a-f-]{36})', screen)
@@ -382,7 +387,7 @@ resume_cwd = "current"
             self.assertEqual(result.returncode, 0, result.stderr)
             clone_pane = result.stdout.strip()
             self.assertRegex(clone_pane, r'^%\d+$')
-            pool = json.loads(subprocess.check_output([treehouse, 'status', '--json'],
+            pool = json.loads(subprocess.check_output([cast(str, treehouse), 'status', '--json'],
                                                      cwd=self.source, env=macro_env, text=True))
             leased = [entry for entry in pool if entry['status'] == 'leased']
             self.assertEqual(len(leased), 1)
