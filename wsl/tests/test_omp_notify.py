@@ -145,7 +145,7 @@ extension({on: (name, handler) => handlers.set(name, handler), getSessionName: (
 assert.ok(handlers.has('agent_start'));
 assert.ok(handlers.has('session_start'));
 assert.ok(handlers.has('session_shutdown'));
-const noNativeListener = {onTerminalInput: () => assert.fail('tmux/headless sessions must not install native focus reporting')};
+const noNativeListener = {onTerminalInput: () => assert.fail('no host terminal focus listener should be installed')};
 process.env.WT_SESSION = 'bootstrap-unit-focus';
 await handlers.get('session_start')({}, {hasUI:false, ui:noNativeListener});
 await handlers.get('session_start')({}, {hasUI:true, ui:noNativeListener});
