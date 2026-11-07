@@ -178,7 +178,7 @@ def render_markdown(data):
               "", "## Sources and checks", "",
               "- iTerm2: [native definitions](../iterm2/lib/iterm_profile.py). Inherited helper entries remain unverified.",
               "- Warp: [native definitions](../warp/lib/warp_config.py), written into `~/.warp/keybindings.yaml` by `warp/install.sh`. Warp defaults were read from Warp's open-source client, not from the installed app.",
-              "- WezTerm: `wezterm/lib/shortcuts.lua` and `wezterm/lib/herdr_frontend.lua`, evaluated for both platforms using `wezterm/herdr/bindings.json` without GUI handlers or a running server. Herdr owns attention; broadcast typing is unsupported. Explicit tmux/native backups retain their own semantics in `PARITY.md`.",
+              "- WezTerm: `wezterm/lib/shortcuts.lua` and `wezterm/lib/herdr_frontend.lua`, evaluated for both platforms using `wezterm/herdr/bindings.json` without GUI handlers or a running server. Herdr owns attention; broadcast typing is a popup relay (`wsl/herdr_broadcast.py`). Explicit tmux/native backups retain their own semantics in `PARITY.md`.",
               f"- Windows Terminal {data['sources']['windows-terminal']['version']}: [upstream defaults]({data['sources']['windows-terminal']['source']}). The JSON reference retains the source digest. User overrides are not inspected.",
               "- Gap reasons: [coverage exceptions](../tools/terminal-binding-gaps.json). New behaviors require a record or explicit gap in every target.",
               "- Machine-readable records: [terminal-bindings.json](terminal-bindings.json). Stable behavior IDs can select records for tests and lookups; expected behavior still needs independent assertions.",

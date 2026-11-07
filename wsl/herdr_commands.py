@@ -267,10 +267,10 @@ def run(args, env, client=None):
         selected = choose(choices, "Herdr macro> ", env=client.env)
         if selected:
             run(selected, client.env, client)
-    elif args == ["unsupported", "broadcast"]:
-        print("Herdr 0.9.5 has no typing-broadcast API. Use a tmux backup window for broadcast typing.")
-        if sys.stdin.isatty():
-            input("Press Enter to close.")
+    elif args == ["broadcast"]:
+        import herdr_broadcast
+
+        herdr_broadcast.broadcast(client)
     elif args == ["appearance"]:
         import appearance
 

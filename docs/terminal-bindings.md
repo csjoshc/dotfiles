@@ -26,7 +26,7 @@ Configuration inspection only; no live GUI behavior verified.
 | `font.size` | ⌘= ⌘- ⌘0<br>default-unverified | ⌘= ⌘- ⌘0<br>default-unverified | ⌘= ⌘- ⌘0<br>default-unverified | Alt+= / Alt+- / Alt+0<br>configured | ctrl+plus / ctrl+numpad_plus / ctrl+minus / ctrl+numpad_minus / ctrl+0 / ctrl+numpad_0<br>default-reference |
 | `help.command_palette` | ⇧⌘O<br>default-unverified | ⌃⇧P<br>default-unverified | ⌘P<br>default-unverified | Ctrl+Shift+P<br>default-unverified | ctrl+shift+p<br>default-reference |
 | `help.shortcuts` | ⌘/<br>configured | ⌘/<br>configured | ⌘/<br>default-unverified | Alt+/<br>configured | unverified |
-| `pane.broadcast` | ⌘B<br>configured | ⌘B<br>unsupported | ⌘B<br>configured | Alt+B<br>unsupported | unbound |
+| `pane.broadcast` | ⌘B<br>configured | ⌘B<br>configured | ⌘B<br>configured | Alt+B<br>configured | unbound |
 | `pane.clone_down` | ⇧⌘E<br>configured | ⇧⌘E<br>configured | unsupported | Alt+Shift+E<br>configured | unverified |
 | `pane.clone_right` | ⌘E<br>configured | ⌘E<br>configured | unsupported | Alt+E<br>configured | unverified |
 | `pane.close` | ⌘W<br>default-unverified | ⌘W<br>configured | ⌘W<br>default-unverified | Alt+W<br>configured | ctrl+shift+w<br>default-reference |
@@ -140,9 +140,9 @@ Configuration inspection only; no live GUI behavior verified.
 | `help.shortcuts` | WezTerm (Windows) | Show this shortcut list |
 | `help.shortcuts` | Windows Terminal | No verified mapping in the versioned Windows Terminal reference; this is not a claim of unsupported functionality. |
 | `pane.broadcast` | iTerm2 (Mac) | Broadcast typing to every pane in the tab (toggle) |
-| `pane.broadcast` | WezTerm (Mac) | Typing broadcast unsupported in Herdr; use explicit tmux/native backup |
+| `pane.broadcast` | WezTerm (Mac) | Broadcast typing to the tab's panes through a Herdr popup; the chord or Ctrl-] ends it |
 | `pane.broadcast` | Warp (Mac) | Broadcast typing to every pane in the tab (toggle) |
-| `pane.broadcast` | WezTerm (Windows) | Typing broadcast unsupported in Herdr; use explicit tmux/native backup |
+| `pane.broadcast` | WezTerm (Windows) | Broadcast typing to the tab's panes through a Herdr popup; the chord or Ctrl-] ends it |
 | `pane.broadcast` | Windows Terminal | ToggleBroadcastInput |
 | `pane.clone_down` | iTerm2 (Mac) | Split stacked, same program in a new git worktree Requires: iTerm2 Python runtime and bootstrap daemon. |
 | `pane.clone_down` | WezTerm (Mac) | Split stacked, same program in a new git worktree |
@@ -334,7 +334,7 @@ Configuration inspection only; no live GUI behavior verified.
 
 - iTerm2: [native definitions](../iterm2/lib/iterm_profile.py). Inherited helper entries remain unverified.
 - Warp: [native definitions](../warp/lib/warp_config.py), written into `~/.warp/keybindings.yaml` by `warp/install.sh`. Warp defaults were read from Warp's open-source client, not from the installed app.
-- WezTerm: `wezterm/lib/shortcuts.lua` and `wezterm/lib/herdr_frontend.lua`, evaluated for both platforms using `wezterm/herdr/bindings.json` without GUI handlers or a running server. Herdr owns attention; broadcast typing is unsupported. Explicit tmux/native backups retain their own semantics in `PARITY.md`.
+- WezTerm: `wezterm/lib/shortcuts.lua` and `wezterm/lib/herdr_frontend.lua`, evaluated for both platforms using `wezterm/herdr/bindings.json` without GUI handlers or a running server. Herdr owns attention; broadcast typing is a popup relay (`wsl/herdr_broadcast.py`). Explicit tmux/native backups retain their own semantics in `PARITY.md`.
 - Windows Terminal v1.24.12741.0: [upstream defaults](https://raw.githubusercontent.com/microsoft/terminal/v1.24.12741.0/src/cascadia/TerminalSettingsModel/defaults.json). The JSON reference retains the source digest. User overrides are not inspected.
 - Gap reasons: [coverage exceptions](../tools/terminal-binding-gaps.json). New behaviors require a record or explicit gap in every target.
 - Machine-readable records: [terminal-bindings.json](terminal-bindings.json). Stable behavior IDs can select records for tests and lookups; expected behavior still needs independent assertions.

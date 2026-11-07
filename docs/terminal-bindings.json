@@ -5,8 +5,8 @@
     "wezterm/lib/shortcuts.lua": "f4199e2603a3629fc7ebdfda75eefe9324b6c57928b0f8b13d9c22332e202982",
     "wezterm/lib/platform.lua": "2cae579b5d9485c4607c76337bad6af946c2809da4355779940fbfc4ac8c6a73",
     "wezterm/export_bindings.lua": "2e980e0de47e9956beb757bd6d60eb8e483570082206030bc8e2c526bdd6e536",
-    "wezterm/lib/herdr_frontend.lua": "ef486badd11f9d2b8c46b8b37ac4165bebb8c5fb63bf72bade8b394785db3fa7",
-    "wezterm/herdr/bindings.json": "89cca24c7096b5d9458e3fb49b2113a3445f3c11dc4334101939671f6d3f98de"
+    "wezterm/lib/herdr_frontend.lua": "9f814a2dde7240d155698d2502c2c28cfd6a4a2eb1fc5db2f8832553c31bbfc1",
+    "wezterm/herdr/bindings.json": "1b0e2c83f2bb6c9c52a9dbab43a05411a377967753e45c1a5de37d3c5b76665c"
   },
   "schema_version": 1,
   "scope": "Every repo-defined shortcut plus defaults explicitly surfaced by the shortcut helpers; WezTerm describes the experimental Herdr default, not the tmux/native backups. Windows Terminal is a versioned reference, not local effective settings. Modal key tables and mouse bindings are outside this table.",
@@ -886,13 +886,13 @@
             }
           ],
           "chord": "⌘B",
-          "description": "Typing broadcast unsupported in Herdr; use explicit tmux/native backup",
+          "description": "Broadcast typing to the tab's panes through a Herdr popup; the chord or Ctrl-] ends it",
           "group": "Agents",
           "id": "pane.broadcast",
           "key": "b",
           "mods": "CMD",
           "requires": [],
-          "status": "unsupported"
+          "status": "configured"
         },
         "warp-mac": {
           "id": "pane.broadcast",
@@ -913,13 +913,13 @@
             }
           ],
           "chord": "Alt+B",
-          "description": "Typing broadcast unsupported in Herdr; use explicit tmux/native backup",
+          "description": "Broadcast typing to the tab's panes through a Herdr popup; the chord or Ctrl-] ends it",
           "group": "Agents",
           "id": "pane.broadcast",
           "key": "b",
           "mods": "ALT",
           "requires": [],
-          "status": "unsupported"
+          "status": "configured"
         },
         "windows-terminal": {
           "id": "pane.broadcast",
