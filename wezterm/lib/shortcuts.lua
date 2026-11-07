@@ -23,8 +23,9 @@ function M.apply(config, actions)
 
 	-- `mac_mods` is a Mac chord (CMD, CMD|SHIFT, CMD|OPT, CMD|CTRL, OPT, SHIFT); the bound chord is
 	-- its platform translation. `only` restricts a binding to one OS (a value in platform).
+	-- An override of `false` leaves the chord unbound for a frontend with no such concept.
 	local function bind(behavior, group, mac_mods, key, desc, action, only)
-		if only and not platform[only] then
+		if (only and not platform[only]) or override[behavior] == false then
 			return
 		end
 		action = override[behavior] or action
@@ -85,6 +86,9 @@ function M.apply(config, actions)
 	-- Default Cmd+W closes the whole tab; iTerm2 closes just the pane.
 	bind("pane.close", "Panes", "CMD", "w", "Close pane; an agent exits first", actions.close_pane)
 
+	-- Herdr spaces and native workspaces; Cmd+Left/Right already walk tabs.
+	bind("space.previous", "Window", "CMD", "UpArrow", "Previous space (workspace)", act.SwitchWorkspaceRelative(-1))
+	bind("space.next", "Window", "CMD", "DownArrow", "Next space (workspace)", act.SwitchWorkspaceRelative(1))
 	bind("window.fullscreen", "Window", "CMD", "Enter", "Toggle fullscreen", act.ToggleFullScreen)
 	bind("scrollback.clear", "Window", "CMD", "k", "Clear scrollback", act.ClearScrollback("ScrollbackAndViewport"))
 	bind("window.appearance", "Window", "CMD|SHIFT", "t", "Toggle light and dark mode", require("look").toggle)

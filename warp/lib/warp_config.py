@@ -148,6 +148,8 @@ GAPS = {
     "selection.copy_mode": "no keyboard selection over output",
     "selection.quick_select": "no hint mode; double-click smart-selects paths and URLs",
     "window.appearance": "no built-in action flips between two themes; Warp stays on the Mocha theme",
+    "space.previous": "no spaces (workspaces) inside a window; ⌘↑ keeps Warp's own default",
+    "space.next": "no spaces (workspaces) inside a window; ⌘↓ keeps Warp's own default",
 }
 
 _GLYPHS = {"ctrl": "⌃", "alt": "⌥", "shift": "⇧", "cmd": "⌘"}

@@ -29,8 +29,8 @@ def render(mode="dark"):
         chord = "prefix+" + binding["key"]
         if "native" in binding:
             name = binding["native"]
-            if not keys[name]:
-                keys[name] = []
+            if not isinstance(keys[name], list):
+                keys[name] = [keys[name]] if keys[name] else []
             keys[name].append(chord)
         else:
             commands.append((chord, binding["macro"], binding.get("popup", False)))

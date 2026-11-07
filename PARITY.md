@@ -99,6 +99,7 @@ Claude's idle notification is not wired: it fires about a minute after the agent
 | WezTerm tmux presentation | iTerm2, Warp, Windows Terminal | WezTerm translates its shortcuts to tmux user keys and renders the shared tmux status line. Windows Terminal has its own native presentation and uses the shared WSL macros. |
 | Background windows dim | WezTerm tmux backup | same as the native WezTerm gap above |
 | Pick a pane by letter (Cmd+J), swap with a pane by letter (Cmd+Shift+J) | iTerm2 | no such action in iTerm2; `GAPS` in `iterm_profile.py` |
+| Previous/next space (Cmd+Up/Down, Alt+Up/Down on Windows) | iTerm2, Warp, WezTerm tmux backup, Windows Terminal | only Herdr spaces (prefix+( and )) and native WezTerm workspaces (`SwitchWorkspaceRelative`) exist; iTerm2 keeps its stock scroll-one-line keys; tmux leaves the chord unbound because `switch-client -p/-n` would put two windows on one session and leave the old one detached for `attach.sh` to prune |
 | Clone, fan-out, jump, save scrollback, help | iTerm2 until the Python runtime is installed | the daemon provides them; one-time GUI install |
 | Background windows dim, and dimming deepens while another app is in front | WezTerm | window-level dimming needed `set_config_overrides`, which reloads the config and stalled the GUI (see `look.lua`) |
 | Window movement only from the native title bar | WezTerm | blank/status areas of its tab strip still start a window drag upstream, even with `TITLE`; no config switch disables that path |

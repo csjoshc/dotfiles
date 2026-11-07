@@ -1,12 +1,12 @@
 {
   "definition_sha256": {
-    "iterm2/lib/iterm_profile.py": "b22c109da0e22d68edb50ab9247ee1b4be576dddbc981419200500fc5120b2ea",
-    "warp/lib/warp_config.py": "c095446d20f9e12e9c7547064ccdab99b89f58d501b82f5aca784cf7bfab2c8e",
-    "wezterm/lib/shortcuts.lua": "f4199e2603a3629fc7ebdfda75eefe9324b6c57928b0f8b13d9c22332e202982",
+    "iterm2/lib/iterm_profile.py": "855d3b0806adb0e6ef86542756b7fc15ba89687cedaedf2317704c2698d29d4f",
+    "warp/lib/warp_config.py": "34758353c4ef2b9abd3e1fccfc1db14a30bdab8a9e16600f1b5943801c3c6846",
+    "wezterm/lib/shortcuts.lua": "552bffc91d3ada79c435868d0e654aba91b83a53266ac66033605e5c6d8783da",
     "wezterm/lib/platform.lua": "2cae579b5d9485c4607c76337bad6af946c2809da4355779940fbfc4ac8c6a73",
     "wezterm/export_bindings.lua": "2e980e0de47e9956beb757bd6d60eb8e483570082206030bc8e2c526bdd6e536",
     "wezterm/lib/herdr_frontend.lua": "ef486badd11f9d2b8c46b8b37ac4165bebb8c5fb63bf72bade8b394785db3fa7",
-    "wezterm/herdr/bindings.json": "89cca24c7096b5d9458e3fb49b2113a3445f3c11dc4334101939671f6d3f98de"
+    "wezterm/herdr/bindings.json": "ae9a89986ae8c33ca0eca4ee2cb9e5a413a429041e49115b06e543484fa0fe0c"
   },
   "schema_version": 1,
   "scope": "Every repo-defined shortcut plus defaults explicitly surfaced by the shortcut helpers; WezTerm describes the experimental Herdr default, not the tmux/native backups. Windows Terminal is a versioned reference, not local effective settings. Modal key tables and mouse bindings are outside this table.",
@@ -2669,6 +2669,120 @@
           "chord": "",
           "status": "unverified",
           "description": "No verified mapping in the versioned Windows Terminal reference; this is not a claim of unsupported functionality."
+        }
+      }
+    },
+    {
+      "id": "space.next",
+      "targets": {
+        "iterm2-mac": {
+          "id": "space.next",
+          "chord": "",
+          "status": "unsupported",
+          "description": "iTerm2 has no spaces (workspaces); Cmd+Down stays scroll one line down",
+          "requires": []
+        },
+        "wezterm-mac": {
+          "bindings": [
+            {
+              "key": "DownArrow",
+              "mods": "CMD"
+            }
+          ],
+          "chord": "⌘↓",
+          "description": "Next space (workspace)",
+          "group": "Window",
+          "id": "space.next",
+          "key": "DownArrow",
+          "mods": "CMD",
+          "requires": [],
+          "status": "configured"
+        },
+        "warp-mac": {
+          "id": "space.next",
+          "chord": "",
+          "status": "unsupported",
+          "description": "no spaces (workspaces) inside a window; ⌘↓ keeps Warp's own default",
+          "requires": []
+        },
+        "wezterm-windows": {
+          "bindings": [
+            {
+              "key": "DownArrow",
+              "mods": "ALT"
+            }
+          ],
+          "chord": "Alt+↓",
+          "description": "Next space (workspace)",
+          "group": "Window",
+          "id": "space.next",
+          "key": "DownArrow",
+          "mods": "ALT",
+          "requires": [],
+          "status": "configured"
+        },
+        "windows-terminal": {
+          "id": "space.next",
+          "chord": "",
+          "status": "unsupported",
+          "description": "No space chord for the WSL/tmux session it runs; Windows Terminal's default Alt+Down focuses the pane below."
+        }
+      }
+    },
+    {
+      "id": "space.previous",
+      "targets": {
+        "iterm2-mac": {
+          "id": "space.previous",
+          "chord": "",
+          "status": "unsupported",
+          "description": "iTerm2 has no spaces (workspaces); Cmd+Up stays scroll one line up",
+          "requires": []
+        },
+        "wezterm-mac": {
+          "bindings": [
+            {
+              "key": "UpArrow",
+              "mods": "CMD"
+            }
+          ],
+          "chord": "⌘↑",
+          "description": "Previous space (workspace)",
+          "group": "Window",
+          "id": "space.previous",
+          "key": "UpArrow",
+          "mods": "CMD",
+          "requires": [],
+          "status": "configured"
+        },
+        "warp-mac": {
+          "id": "space.previous",
+          "chord": "",
+          "status": "unsupported",
+          "description": "no spaces (workspaces) inside a window; ⌘↑ keeps Warp's own default",
+          "requires": []
+        },
+        "wezterm-windows": {
+          "bindings": [
+            {
+              "key": "UpArrow",
+              "mods": "ALT"
+            }
+          ],
+          "chord": "Alt+↑",
+          "description": "Previous space (workspace)",
+          "group": "Window",
+          "id": "space.previous",
+          "key": "UpArrow",
+          "mods": "ALT",
+          "requires": [],
+          "status": "configured"
+        },
+        "windows-terminal": {
+          "id": "space.previous",
+          "chord": "",
+          "status": "unsupported",
+          "description": "No space chord for the WSL/tmux session it runs; Windows Terminal's default Alt+Up focuses the pane above."
         }
       }
     },

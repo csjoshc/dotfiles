@@ -70,6 +70,9 @@ class WezTermExportTests(unittest.TestCase):
         self.assertEqual(win["tab.new"]["chord"], "Alt+T")
         self.assertEqual(win["clipboard.copy_paste"]["chord"], "Alt+C / Alt+V")
         self.assertEqual(win["font.disable_ctrl_equals"]["status"], "disabled")
+        for behavior, mac_chord, win_chord in (("space.previous", "⌘↑", "Alt+↑"), ("space.next", "⌘↓", "Alt+↓")):
+            self.assertEqual((mac[behavior]["chord"], mac[behavior]["status"]), (mac_chord, "configured"))
+            self.assertEqual((win[behavior]["chord"], win[behavior]["status"]), (win_chord, "configured"))
         self.assertEqual(len(mac), len(data["wezterm-mac"]))
         self.assertEqual(len(win), len(data["wezterm-windows"]))
 
@@ -109,6 +112,12 @@ class MatrixTests(unittest.TestCase):
         warp = {behavior: rows[behavior]["targets"]["warp-mac"] for behavior in ("tab.previous", "pane.clone_right")}
         self.assertEqual((warp["tab.previous"]["chord"], warp["tab.previous"]["status"]), ("⌘←", "configured"))
         self.assertEqual(warp["pane.clone_right"]["status"], "unsupported")
+        # Only Herdr has spaces; the other targets name the gap instead of reusing Cmd+Up/Down.
+        for target in ("iterm2-mac", "warp-mac", "windows-terminal"):
+            for behavior in ("space.previous", "space.next"):
+                cell = rows[behavior]["targets"][target]
+                self.assertEqual((cell["status"], cell["chord"]), ("unsupported", ""), f"{target}/{behavior}")
+                self.assertIn("space", cell["description"])
 
     def test_generated_artifacts_are_current_and_stale_output_is_rejected(self):
         result = subprocess.run([sys.executable, "-B", str(ROOT / "tools/terminal_bindings.py"), "--check"],

@@ -24,6 +24,9 @@ def test_generated_configuration_keeps_native_attention_and_all_macro_bindings()
             command = commands["prefix+" + binding["key"]]
             assert command["type"] == ("popup" if binding.get("popup") else "shell")
             assert binding["macro"][0] in command["command"]
+    # Cmd+Up/Down arrive as prefix+( and ); the original ctrl chords stay for typed use.
+    assert config["keys"]["previous_workspace"] == ["prefix+ctrl+[", "prefix+("]
+    assert config["keys"]["next_workspace"] == ["prefix+ctrl+]", "prefix+)"]
     assert config["keys"]["switch_tab"] == ""
     assert config["keys"]["detach"] == "prefix+q"
 
