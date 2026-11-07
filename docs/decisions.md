@@ -110,6 +110,8 @@ The native WSL bridge stays as the fallback, selected by `~/.config/wezterm/nati
 `wsl/tmux.conf` is also Windows Terminal's config, so its root Alt bindings are now behind `BOOTSTRAP_TMUX_FRONTEND`: Windows Terminal keeps them, while the WezTerm tmux route sends its own user keys.
 Rejected: keeping the native mux as the Windows default, which keeps the GUI/mux size split and a second set of pane semantics on the same machine.
 
+Amended 2026-11-07: PR #212 made Herdr the WezTerm default on Mac and Windows, with explicit tmux/native backups. The earlier Windows Terminal comparison and root Alt binding decision are historical; #216 replaces the Windows managed frontend with WezTerm-only setup, without uninstalling existing personal Terminal installations.
+
 ## /todo builders get their own worktrees; the orchestrator owns ticket state (2026-11-05)
 
 A 2026-11-04 dry run of a four-ticket parallel `/todo` wave (https://github.com/csjoshc/dotfiles/issues/138) reproduced two collisions in one shared working tree on the first try.
