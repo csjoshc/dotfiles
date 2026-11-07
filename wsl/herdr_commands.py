@@ -222,6 +222,18 @@ def close(client):
             raise
 
 
+def review(client):
+    # Herdr's own plugin_action key does nothing at all when the plugin is missing; this says so.
+    try:
+        client.call("plugin.action.invoke", plugin_id="persiyanov.reviewr", action_id="toggle")
+    except ValueError as error:
+        if not str(error).endswith(": plugin_not_found"):
+            raise
+        hint = "install it with the command in BOM.md (WezTerm section)"
+        client.call("notification.show", title="reviewr is not installed", body=hint)
+        raise ValueError("reviewr is not installed; " + hint) from None
+
+
 def run(args, env, client=None):
     client = client or Client(env)
     if args and args[0] == "clone" and len(args) >= 2:
@@ -260,6 +272,8 @@ def run(args, env, client=None):
         client.call("pane.scroll", pane_id=pane["pane_id"], offset_from_bottom=offset)
     elif args == ["close"]:
         close(client)
+    elif args == ["review"]:
+        review(client)
     elif args == ["menu"]:
         bindings = json.loads((ROOT.parent / "wezterm/herdr/bindings.json").read_text())
         choices = {}

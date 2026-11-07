@@ -209,6 +209,7 @@ GAPS = {
     "pane.swap": "iTerm2 has no swap-with-pane-by-letter action",
     "space.previous": "iTerm2 has no spaces (workspaces); Cmd+Up stays scroll one line up",
     "space.next": "iTerm2 has no spaces (workspaces); Cmd+Down stays scroll one line down",
+    "review.toggle": "reviewr is a Herdr plugin; iTerm2 has no Herdr panes to host it",
 }
 
 # Stock iTerm2 keys worth listing next to ours.

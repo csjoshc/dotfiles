@@ -48,6 +48,7 @@ Configuration inspection only; no live GUI behavior verified.
 | `pane.to_tab` | ⇧⌘B<br>configured | ⇧⌘B<br>configured | unsupported | Alt+Shift+B<br>configured | unverified |
 | `pane.to_window` | ⇧⌘N<br>configured | ⇧⌘N<br>configured | unsupported | Alt+Shift+N<br>configured | unbound |
 | `pane.zoom` | ⇧⌘⏎<br>configured | ⇧⌘⏎<br>configured | ⇧⌘⏎<br>default-unverified | Alt+Shift+⏎<br>configured | unbound |
+| `review.toggle` | unsupported | ⇧⌘V<br>configured | unsupported | Alt+Shift+V<br>configured | unsupported |
 | `scrollback.clear` | ⌘K<br>configured | ⌘K<br>configured | ⌘K<br>default-unverified | Alt+K<br>configured | ctrl+shift+k<br>default-reference |
 | `scrollback.save_handoff` | ⇧⌘S<br>configured | ⇧⌘S<br>configured | unsupported | Alt+Shift+S<br>configured | unverified |
 | `scrollback.search` | ⌘F<br>default-unverified | ⌘F<br>configured | ⌘F<br>default-unverified | Alt+F<br>configured | ctrl+shift+f<br>default-reference |
@@ -251,6 +252,11 @@ Configuration inspection only; no live GUI behavior verified.
 | `pane.zoom` | Warp (Mac) | Maximize pane (toggle) |
 | `pane.zoom` | WezTerm (Windows) | Zoom pane (toggle) |
 | `pane.zoom` | Windows Terminal | TogglePaneZoom |
+| `review.toggle` | iTerm2 (Mac) | reviewr is a Herdr plugin; iTerm2 has no Herdr panes to host it |
+| `review.toggle` | WezTerm (Mac) | Toggle the reviewr diff pane (Herdr plugin) |
+| `review.toggle` | Warp (Mac) | reviewr is a Herdr plugin; Warp has no Herdr panes to host it |
+| `review.toggle` | WezTerm (Windows) | Toggle the reviewr diff pane (Herdr plugin) |
+| `review.toggle` | Windows Terminal | reviewr is a Herdr plugin; the WSL/tmux session Windows Terminal runs has no review pane. |
 | `scrollback.clear` | iTerm2 (Mac) | Clear scrollback |
 | `scrollback.clear` | WezTerm (Mac) | Clear scrollback |
 | `scrollback.clear` | Warp (Mac) | Clear blocks |

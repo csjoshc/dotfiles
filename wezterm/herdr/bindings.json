@@ -47,6 +47,7 @@
   {"code": 45, "behavior": "pane.fan_out", "key": "G", "input": "G", "macro": ["fanout"]},
   {"code": 46, "behavior": "space.previous", "key": "(", "input": "(", "native": "previous_workspace"},
   {"code": 47, "behavior": "space.next", "key": ")", "input": ")", "native": "next_workspace"},
+  {"code": 48, "behavior": "review.toggle", "key": "r", "input": "r", "macro": ["review"]},
   {"key": "P", "label": "Macros", "macro": ["menu"], "popup": true},
   {"key": "W", "label": "Workspaces", "macro": ["workspace"], "popup": true},
   {"key": "O", "label": "Open file", "macro": ["quick-select", "file"], "popup": true},

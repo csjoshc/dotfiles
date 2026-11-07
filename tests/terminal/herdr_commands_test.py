@@ -49,3 +49,32 @@ def test_close_requires_original_foreground_or_shell_generation(monkeypatch, cha
         client.close.assert_called_once_with("w1:p1")
     else:
         client.close.assert_not_called()
+
+
+def test_review_toggles_the_installed_plugin_pane(monkeypatch):
+    monkeypatch.syspath_prepend(str(ROOT / "wsl"))
+    commands = importlib.import_module("herdr_commands")
+    client = Mock(env={})
+    commands.run(["review"], {}, client)
+    client.call.assert_called_once_with("plugin.action.invoke", plugin_id="persiyanov.reviewr", action_id="toggle")
+
+
+def test_review_without_the_plugin_says_how_to_install_it(monkeypatch):
+    monkeypatch.syspath_prepend(str(ROOT / "wsl"))
+    commands = importlib.import_module("herdr_commands")
+    client = Mock(env={})
+    client.call.side_effect = [ValueError("Herdr plugin.action.invoke: plugin_not_found"), {"shown": True}]
+    with pytest.raises(ValueError, match="BOM.md"):
+        commands.run(["review"], {}, client)
+    method, params = client.call.call_args.args[0], client.call.call_args.kwargs
+    assert method == "notification.show" and "BOM.md" in params["body"]
+
+
+def test_review_keeps_other_herdr_errors(monkeypatch):
+    monkeypatch.syspath_prepend(str(ROOT / "wsl"))
+    commands = importlib.import_module("herdr_commands")
+    client = Mock(env={})
+    client.call.side_effect = ValueError("Herdr plugin.action.invoke: plugin_disabled")
+    with pytest.raises(ValueError, match="plugin_disabled"):
+        commands.run(["review"], {}, client)
+    assert client.call.call_count == 1

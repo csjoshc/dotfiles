@@ -150,6 +150,7 @@ GAPS = {
     "window.appearance": "no built-in action flips between two themes; Warp stays on the Mocha theme",
     "space.previous": "no spaces (workspaces) inside a window; ⌘↑ keeps Warp's own default",
     "space.next": "no spaces (workspaces) inside a window; ⌘↓ keeps Warp's own default",
+    "review.toggle": "reviewr is a Herdr plugin; Warp has no Herdr panes to host it",
 }
 
 _GLYPHS = {"ctrl": "⌃", "alt": "⌥", "shift": "⇧", "cmd": "⌘"}

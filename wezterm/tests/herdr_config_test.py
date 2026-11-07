@@ -31,6 +31,21 @@ def test_generated_configuration_keeps_native_attention_and_all_macro_bindings()
     assert config["keys"]["next_workspace"] == ["prefix+ctrl+]", "prefix+)"]
     assert config["keys"]["switch_tab"] == ""
     assert config["keys"]["detach"] == "prefix+q"
+    # A macro, not type = "plugin_action": Herdr ignores that key silently when the plugin is missing.
+    assert commands["prefix+r"]["type"] == "shell" and commands["prefix+r"]["command"].endswith(" review")
+
+
+@pytest.mark.pure
+def test_reviewr_theme_is_the_herdr_theme_for_each_appearance():
+    spec = importlib.util.spec_from_file_location("herdr_config", ROOT / "herdr/config.py")
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    for mode in ("dark", "light"):
+        herdr = tomllib.loads(module.render(mode))["theme"]["name"]
+        assert tomllib.loads(module.reviewr(mode)) == {"theme": herdr}
+    with pytest.raises(ValueError):
+        module.reviewr("invalid")
 
 
 @pytest.mark.pure
