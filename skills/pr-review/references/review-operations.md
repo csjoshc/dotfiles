@@ -132,11 +132,13 @@ is a conflict resolution that took the base's side; check it did not drop the
 PR's intent:
 
 ```bash
+# bash or zsh (process substitution)
 git fetch -q origin
 old_mb=$(git merge-base <reviewed_sha> origin/<base>); new_mb=$(git merge-base HEAD origin/<base>)
 pr_diff() { git diff -U0 "$1" "$2" -- "$3" | sed '/^@@/d; /^index /d'; }  # no context or offsets
-for f in $( { git diff --name-only "$old_mb" <reviewed_sha>; git diff --name-only "$new_mb" HEAD; } | sort -u); do
-  cmp -s <(pr_diff "$old_mb" <reviewed_sha> "$f") <(pr_diff "$new_mb" HEAD "$f") || echo "$f"
+{ git diff --name-only "$old_mb" <reviewed_sha>; git diff --name-only "$new_mb" HEAD; } | sort -u |
+while IFS= read -r f; do
+  cmp -s <(pr_diff "$old_mb" <reviewed_sha> "$f") <(pr_diff "$new_mb" HEAD "$f") || printf '%s\n' "$f"
 done
 ```
 
@@ -364,7 +366,7 @@ non-blocking findings past the cap as a count, and deferred debt or follow-ups.
 If no issues were found and posting is authorized, post:
 
 ```bash
-gh pr comment <PR> --body "0 blocking - nothing to fix - round 1/3 at <sha7>
+gh pr comment <PR> --body "0 blocking - nothing to fix - round <N>/3 at <sha7>
 
 Checked for bugs, standards compliance, error handling, tests, and scope integrity."
 ```

@@ -302,7 +302,8 @@ Review red or pending CI and report its state; required CI gates still apply to 
   the rest in the summary.
 - The summary opens with the open counts across all rounds, the new ones, and the
   round: `2 blocking (1 new), 1 non-blocking - round 2/3 at 4d06a86`; round 1 drops
-  the `(N new)`. With nothing open it says `0 blocking - nothing to fix`.
+  the `(N new)`. With nothing open it says `0 blocking - nothing to fix - round 1/3
+  at 4d06a86`; the round marker always stays, since the next round reads it back.
 - Posted comments carry no agent or model signature.
 
 ## Close the loop

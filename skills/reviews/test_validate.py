@@ -364,3 +364,33 @@ def test_prior_without_a_ledger_fails(tmp_path, monkeypatch, capsys):
                                       "--skill", "pr-review", "--prior", str(prior)])
     assert validate.main() == 1
     assert "no REVIEW-LEDGER" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("disposition", ["FIX", "ESCALATE", "DEFER"])
+def test_each_documented_disposition_passes(disposition):
+    text = TRANSCRIPT.format(severity="MEDIUM", proof='"n/a"').replace(
+        '"suggested_fix"', f'"disposition": "{disposition}",\n  "suggested_fix"')
+    assert validate.findings_shape(validate.parse_transcript(text, skill="pr-review")) == []
+
+
+@pytest.mark.parametrize("prior_ledger", ['"x": 0', '"round": "1", "reviewed_sha": "1111111"',
+                                          '"round": 1, "reviewed_sha": "HEAD"'])
+def test_prior_ledger_without_a_valid_round_fails(prior_ledger, tmp_path, monkeypatch, capsys):
+    prior = tmp_path / "r1.md"
+    prior.write_text(full_transcript().replace('"round": 1, "reviewed_sha": "4d06a86"', prior_ledger))
+    current = tmp_path / "r2.md"
+    current.write_text(full_transcript().replace('"round": 1', '"round": 2'))
+    monkeypatch.setattr(sys, "argv", ["validate.py", "--transcript", str(current),
+                                      "--skill", "pr-review", "--prior", str(prior)])
+    assert validate.main() == 1
+    assert "no valid round/reviewed_sha" in capsys.readouterr().out
+
+
+def test_unreadable_prior_is_a_clean_error(tmp_path, monkeypatch, capsys):
+    current = tmp_path / "r2.md"
+    current.write_text(full_transcript().replace('"round": 1', '"round": 2'))
+    monkeypatch.setattr(sys, "argv", ["validate.py", "--transcript", str(current),
+                                      "--skill", "pr-review", "--prior", str(tmp_path / "missing.md")])
+    assert validate.main() == 1
+    output = capsys.readouterr().out
+    assert "cannot read" in output and "Traceback" not in output

@@ -68,6 +68,7 @@ the block may be split into multiple blocks by category.
     "source": "lens-derived",
     "checklist_score": "4/5",
     "status": "VALIDATED",
+    "blocking": "yes",
     "evidence": "response.json()[\"user\"] dereferenced without checking status_code",
     "proof": "curl -X GET /users/0 returns 404; code path hits line 142 unconditionally",
     "suggested_fix": "guard with `if response.ok:` before `.json()`"

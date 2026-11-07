@@ -509,10 +509,15 @@ def review_round_within_cap(t: Transcript) -> list[str]:
         return errors
     if not t.prior:
         return errors + ["--prior: the previous round's transcript has no REVIEW-LEDGER"]
-    prev_round, prev_sha = t.prior.get("round"), str(t.prior.get("reviewed_sha", ""))
-    if isinstance(prev_round, int) and rnd != prev_round + 1:
+    prev_round, prev_sha = t.prior.get("round"), t.prior.get("reviewed_sha")
+    if (not isinstance(prev_round, int) or isinstance(prev_round, bool)
+            or not isinstance(prev_sha, str) or not _SHA_RE.fullmatch(prev_sha)):
+        return errors + [f"--prior: the previous ledger has no valid round/reviewed_sha "
+                         f"({prev_round!r}, {prev_sha!r})"]
+    if rnd != prev_round + 1:
         errors.append(f"REVIEW-LEDGER.round={rnd!r} but the previous round was {prev_round}")
-    if isinstance(sha, str) and prev_sha and (sha.startswith(prev_sha) or prev_sha.startswith(sha)):
+    # Either side may be abbreviated, so a prefix match is the same commit.
+    if isinstance(sha, str) and (sha.startswith(prev_sha) or prev_sha.startswith(sha)):
         errors.append(f"REVIEW-LEDGER.reviewed_sha={sha!r} is the head the previous round already reviewed")
     return errors
 
@@ -641,8 +646,12 @@ def main() -> int:
         repo=Path(args.repo).resolve() if args.repo else None,
     )
     if args.prior:
-        prior = parse_transcript(Path(args.prior).read_text(encoding="utf-8"), skill="pr-review")
-        transcript.prior = prior.ledger or {}
+        try:
+            prior_text = Path(args.prior).read_text(encoding="utf-8")
+        except OSError as exc:
+            print(f"--prior: cannot read {args.prior}: {exc}")
+            return 1
+        transcript.prior = parse_transcript(prior_text, skill="pr-review").ledger or {}
     return run(transcript)
 
 
