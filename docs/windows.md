@@ -15,7 +15,8 @@ Earlier tmux contract results do not establish Herdr Windows or visual acceptanc
 
 Remove dry-run to apply setup. The host requires PowerShell 7.3+, App Installer/WinGet, and initialized WSL2 Ubuntu 24.04+. For a missing distro, run `wsl --install -d Ubuntu-24.04`, reboot if requested, and launch Ubuntu once to create its Linux user. Bootstrap never resets, converts or deletes distributions. Select another supported distro with `-Distro`.
 
-The host executes Linux setup before installing desktop applications. Compatible existing tools are preserved; incompatible versions fail before provisioning. Required versions/providers live in [the Linux manifest](../wsl/packages.tsv), [apt list](../wsl/packages.apt) and [host manifest](../windows/packages.json).
+The host executes Linux setup before installing desktop applications. Compatible existing tools are preserved; incompatible versions fail before provisioning.
+On a normal host run, `bootstrap.ps1` invokes the existing `wezterm/install.ps1` after the WinGet app list, before native app configuration. That installer owns WezTerm nightly and its config junction; `-SkipApps` skips it and `-DryRun` only reports the planned call. Windows Terminal remains in the host app manifest until the rest of #216 has been retired and verified. Required versions/providers live in [the Linux manifest](../wsl/packages.tsv), [apt list](../wsl/packages.apt) and [host manifest](../windows/packages.json).
 
 The host dry-run does not execute Linux setup. Run the Linux preview for its detailed plan. Live setup runs from the primary checkout. Linked worktrees support read-only previews and tests. `-NoPackages` / `--no-packages` configure already installed tools and initialize the existing Linux Node provider before installing the command guard. `-NoSync` / `--no-sync` skip external agent sync. `-SkipApps` skips the desktop layer on an ordinary host run.
 
