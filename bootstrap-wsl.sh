@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Linux-first Windows Terminal + Ubuntu WSL2 setup.
+# Linux-first WezTerm + Ubuntu WSL2 setup.
 set -euo pipefail
 DRY=0 HOOKS=0 GITHOOKS=0 SYNC=1 INCOMPLETE=0
 NO_PACKAGES=0 ACTION='' VALUE='' ORDER=50 UPDATE=0
