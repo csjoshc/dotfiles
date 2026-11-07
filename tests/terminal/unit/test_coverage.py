@@ -13,7 +13,7 @@ SPEC.loader.exec_module(coverage)
 
 
 class CoverageTests(unittest.TestCase):
-    def test_desktop_suite_matrix_rejects_frontend_pairs_without_an_adapter(self):
+    def test_desktop_suite_matrix_accepts_wezterm_only(self):
         import subprocess
         import sys
 
@@ -21,18 +21,19 @@ class CoverageTests(unittest.TestCase):
 
         self.assertEqual(suite_matrix('WezTerm', 'Appearance'),
                          [dict(frontend='WezTerm', suite='Appearance')])
-        with self.assertRaisesRegex(ValueError, 'Unsupported'):
-            suite_matrix('Terminal', 'Appearance')
-        with self.assertRaisesRegex(ValueError, 'Unsupported'):
-            suite_matrix('Both', 'Appearance')
-        with self.assertRaisesRegex(ValueError, 'not supported'):
-            coverage.required_sources('Terminal', 'Appearance')
+        self.assertEqual(len(suite_matrix('WezTerm', 'All')), 3)
+        for frontend in ('Terminal', 'Both'):
+            with self.subTest(frontend=frontend), self.assertRaisesRegex(ValueError, 'Unknown'):
+                suite_matrix(frontend, 'Native')
+        with self.assertRaisesRegex(ValueError, 'Unknown'):
+            coverage.required_sources('Terminal', 'Native')
         result = subprocess.run(
             [sys.executable, str(Path(__file__).resolve().parents[1] / 'catalog.py'),
-             '--matrix', '--frontend', 'Terminal', '--suite', 'Appearance'],
+             '--matrix', '--frontend', 'Terminal', '--suite', 'Native'],
             capture_output=True, text=True, timeout=10)
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn('Unsupported frontend/suite combination: Terminal/Appearance', result.stderr)
+        self.assertIn('invalid choice', result.stderr)
+
 
 class EvidenceGateTests(unittest.TestCase):
     def setUp(self):
@@ -49,7 +50,7 @@ class EvidenceGateTests(unittest.TestCase):
         self.assertIn('wsl/clone.sh', sources)
         self.assertIn('wsl/notify.sh', sources)
         self.assertIn('wsl/inline-image.py', sources)
-        native = coverage.required_sources('Terminal', 'Native')
+        native = coverage.required_sources('WezTerm', 'Native')
         self.assertIn('wsl/open-image.py', native)
         self.assertIn('wsl/open-file.py', native)
         self.assertIn('wezterm/lib/look.lua', coverage.required_sources('WezTerm', 'Appearance'))
@@ -66,7 +67,7 @@ class EvidenceGateTests(unittest.TestCase):
         from unittest.mock import patch
 
         from assertions.review import review_report
-        report = dict(frontend='Terminal', suite='Macros', nonce='test', profile='p',
+        report = dict(frontend='WezTerm', suite='Macros', nonce='test', profile='p',
                       cases=[dict(id='macro-image-redraw', evidence=dict(image=dict(returncode=0), same_worker=True),
                                   screenshot='macro-image-redraw.png')])
         with tempfile.TemporaryDirectory() as temp:
@@ -213,7 +214,7 @@ class EvidenceGateTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as temp:
             root, runs = self.make_reports(Path(temp))
-            run = next(run for run in runs if run.name == 'TerminalNative')
+            run = next(run for run in runs if run.name == 'WezTermNative')
             report = json.loads((run / 'report.json').read_text(encoding='utf-8'))
             with patch.dict(coverage.SUITES, {'Native': ('ctrl-c',), 'Macros': ('shell-delete-line',),
                                                'Appearance': ('font-fallback',)}, clear=True):
@@ -223,7 +224,7 @@ class EvidenceGateTests(unittest.TestCase):
                                      ('performance', dict(operation='ctrl-c', samples_ms=[1001] * 5))):
                     with self.subTest(field=field):
                         self.assertFalse(coverage.review_report(dict(report, **{field: value}), run)['complete'])
-                macro_run = next(candidate for candidate in runs if candidate.name == 'TerminalMacros')
+                macro_run = next(candidate for candidate in runs if candidate.name == 'WezTermMacros')
                 macro_report = json.loads((macro_run / 'report.json').read_text(encoding='utf-8'))
                 macro_report['performance'] = dict(operation='ctrl-c', samples_ms=[1001] * 5)
                 self.assertFalse(coverage.review_report(macro_report, macro_run)['complete'])
