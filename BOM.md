@@ -98,6 +98,7 @@ Link targets are relative to each destination where the platform supports it.
 | `wezterm/codex-notify.sh` | `~/.local/bin/wezterm-notify-codex` | `bootstrap.sh` |
 | `wezterm/opencode/wezterm-notify.js` | `~/.config/opencode/plugins/wezterm-notify.js` | `bootstrap.sh` |
 | `wezterm/omp/wezterm-notify.js` | `~/.omp/agent/extensions/wezterm-notify.js` | `harness/apply.py omp.notify` (Mac) |
+| `wezterm/omp/herdr-state.js` | `extensions/herdr-state.js` in `~/.omp/agent` and each pack OMP profile | `harness/apply.py omp.herdr` (Mac) |
 | `claude/themes/claude-orange.json` | `~/.claude/themes/claude-orange.json` | `bootstrap.sh` |
 | `agents/memory-context.sh` | `~/.local/bin/agent-memory-context` | `bootstrap.sh` |
 | `agents/notes-store-check.sh` | `~/.local/bin/notes-store-check` | `bootstrap.sh` |
@@ -202,6 +203,7 @@ Apps read these at launch; press-and-hold needs a logout.
   Herdr config is generated privately under `~/.local/state/dotfiles/herdr` (`XDG_STATE_HOME`) and shares the manual appearance state.
   Herdr owns detection, attention and notifications; existing managed hooks no-op there and remain available for backups.
   No Herdr hook installer competes with `harness/managed.json`.
+  Herdr identifies `omp` but ships no screen manifest for it and loads no local one, so `harness/apply.py omp.herdr` links `wezterm/omp/herdr-state.js`, which reports OMP's state to its Herdr pane; do not also run `herdr integration install omp`.
   Move-to-window (Cmd+Shift+N) moves the pane into a new Herdr space in the same window; every window attaches to the same server, so no GUI is launched.
   Headless config inspection starts nothing.
   Accepted gaps and outstanding Windows/visual acceptance are recorded in `PARITY.md`.
@@ -227,8 +229,8 @@ Apps read these at launch; press-and-hold needs a logout.
 - Codex: `notify` in `~/.codex/config.toml` runs `~/.local/bin/wezterm-notify-codex` (done only; Codex has no approval or failure event). An existing `notify` command keeps working chained after `--then`; the header of `wezterm/codex-notify.sh` shows both forms. Ask before replacing a `notify` that is already set.
 - opencode loads the plugin from the link above once at service start: `opencode service restart` after linking.
 - Which agent raises which flag, per terminal: the matrix in `PARITY.md`.
-- `harness/` is the one writer of the keys this repo owns in agent configs, listed as data in `harness/managed.json`: Claude notify hooks, merge gate and `Read(~/.config/secrets/**)` deny; Codex merge gate and WSL lifecycle hooks; the Devin CLI merge gate; OpenCode skill and secret-store rules and the gate plugin; the OMP gate extension and config defaults; and in every agent, a `safety` part pointing it at cc-safety-net.
-  Extra profiles a pack launches (a gateway `CLAUDE_CONFIG_DIR`, a separate OMP agent directory) are listed in the pack's `harness/profiles.json`, linked into `~/.config/bootstrap/harness.d/`; they get the Claude keys and the OMP gate once their directory exists (created up front when the agent is installed), never the OMP defaults.
+- `harness/` is the one writer of the keys this repo owns in agent configs, listed as data in `harness/managed.json`: Claude notify hooks, merge gate and `Read(~/.config/secrets/**)` deny; Codex merge gate and WSL lifecycle hooks; the Devin CLI merge gate; OpenCode skill and secret-store rules and the gate plugin; the OMP gate and Herdr state extensions and config defaults; and in every agent, a `safety` part pointing it at cc-safety-net.
+  Extra profiles a pack launches (a gateway `CLAUDE_CONFIG_DIR`, a separate OMP agent directory) are listed in the pack's `harness/profiles.json`, linked into `~/.config/bootstrap/harness.d/`; they get the Claude keys and the OMP gate and Herdr links once their directory exists (created up front when the agent is installed), never the OMP defaults.
   A hook script this repo deletes has no removal pass to fall back on: the agent config that still names it is one hook that cannot run, and that cleanup went when every machine's apply check came back clean.
 
 

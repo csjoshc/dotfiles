@@ -224,6 +224,7 @@
       "platforms": ["mac"],
       "owns": [
         "harness/**",
+        "wezterm/omp/herdr-state.js",
         "wezterm/omp/wezterm-notify.js"
       ],
       "check": ["python3", "-B", "harness/apply.py", "--check", "--profile", "mac"],

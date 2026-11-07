@@ -1,6 +1,7 @@
 import importlib.util
 import os
 import subprocess
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -114,6 +115,65 @@ plugin({on() { throw Error("Herdr must own lifecycle and focus") }})
         capture_output=True, text=True, timeout=5,
     )
     assert result.returncode == 0, result.stderr
+
+
+def test_omp_reports_its_lifecycle_to_herdr_in_seq_order():
+    # Herdr 0.9.5 identifies omp but ships no screen manifest for it; without reports it stays idle.
+    script = r"""
+import assert from "node:assert/strict"
+import net from "node:net"
+const requests = []
+const server = net.createServer(socket => socket.on("data", data => {
+  requests.push(JSON.parse(data.toString()))
+  socket.end('{"result":{}}\n')
+}))
+await new Promise(resolve => server.listen(process.env.HERDR_SOCKET_PATH, resolve))
+const {default: plugin} = await import(process.env.TEST_MODULE)
+const handlers = {}
+plugin({on: (name, fn) => { handlers[name] = fn }})
+const ui = {hasUI: true, isIdle: () => true}
+const end = stopReason => ({messages: [{role: "assistant", stopReason}]})
+handlers.session_start({}, ui)
+handlers.agent_start({}, ui)
+handlers.tool_approval_requested({toolCallId: "a"}, ui)
+handlers.tool_execution_start({toolName: "ask", toolCallId: "q"}, ui)
+handlers.tool_approval_resolved({toolCallId: "a"}, ui)
+handlers.tool_execution_end({toolName: "ask", toolCallId: "q"}, ui)
+handlers.plan_review_requested({reviewId: "p"}, ui)
+handlers.plan_review_resolved({reviewId: "p"}, ui)
+handlers.agent_start({}, {hasUI: false})
+handlers.agent_end({...end("stop"), willContinue: true}, ui)
+handlers.agent_end(end("error"), ui)
+const deadline = Date.now() + 3000
+while (requests.length < 7 && Date.now() < deadline) await new Promise(r => setTimeout(r, 20))
+await new Promise(r => setTimeout(r, 100))
+server.close()
+// Each report is its own connection, so Herdr orders them by seq, not by arrival.
+requests.sort((a, b) => a.params.seq - b.params.seq)
+assert.deepEqual(requests.map(r => r.params.state),
+  ["idle", "working", "blocked", "working", "blocked", "working", "idle"])
+for (const r of requests) {
+  assert.equal(r.method, "pane.report_agent")
+  assert.deepEqual({...r.params, state: 0, seq: 0},
+    {pane_id: "w1:p1", source: "dotfiles:omp", agent: "omp", state: 0, seq: 0})
+}
+assert.ok(requests[0].params.seq > Date.now(), "seq must outrank an earlier omp in the same pane")
+"""
+    # A Unix socket path is capped near 104 bytes on macOS, which pytest's tmp_path can exceed.
+    short = tempfile.TemporaryDirectory(dir="/tmp")
+    module = (ROOT / "wezterm/omp/herdr-state.js").as_uri()
+    env = {**os.environ, "HERDR_ENV": "1", "HERDR_SOCKET_PATH": f"{short.name}/s.sock",
+           "HERDR_PANE_ID": "w1:p1", "TEST_MODULE": module}
+    env.pop("OMPCODE", None)
+    with short:
+        result = subprocess.run(["node", "--input-type=module", "-e", script], env=env,
+                                capture_output=True, text=True, timeout=10)
+    assert result.returncode == 0, result.stderr
+    silent = "const {default: p} = await import(process.env.TEST_MODULE); p({on() { throw Error('hooked') }})"
+    for extra in ({"HERDR_ENV": ""}, {"OMPCODE": "1"}):
+        result = subprocess.run(["node", "--input-type=module", "-e", silent], env={**env, **extra},
+                                capture_output=True, text=True, timeout=5)
+        assert result.returncode == 0, f"{extra}: {result.stderr}"
 
 
 @pytest.mark.parametrize("script", ["wezterm/notify.sh", "wsl/notify.sh"])
