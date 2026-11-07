@@ -49,8 +49,8 @@ class WezTermExportTests(unittest.TestCase):
         import terminal_bindings
         for records in terminal_bindings.wezterm_records().values():
             rows = {row["id"]: row for row in records}
-            self.assertEqual(rows["pane.broadcast"]["status"], "unsupported")
-            self.assertIn("Herdr", rows["pane.broadcast"]["description"])
+            self.assertEqual(rows["pane.broadcast"]["status"], "configured")
+            self.assertIn("Herdr popup", rows["pane.broadcast"]["description"])
             self.assertIn("Herdr", rows["agent.jump"]["description"])
             self.assertNotIn("waiting, then failed", rows["agent.jump"]["description"])
             self.assertEqual(rows["tab.new"]["status"], "configured")

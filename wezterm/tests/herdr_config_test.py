@@ -24,6 +24,8 @@ def test_generated_configuration_keeps_native_attention_and_all_macro_bindings()
             command = commands["prefix+" + binding["key"]]
             assert command["type"] == ("popup" if binding.get("popup") else "shell")
             assert binding["macro"][0] in command["command"]
+    assert (commands["prefix+B"]["width"], commands["prefix+B"]["height"]) == ("100%", 8)
+    assert (commands["prefix+P"]["width"], commands["prefix+P"]["height"]) == ("80%", "70%")
     assert config["keys"]["switch_tab"] == ""
     assert config["keys"]["detach"] == "prefix+q"
 

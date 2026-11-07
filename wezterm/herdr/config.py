@@ -33,7 +33,8 @@ def render(mode="dark"):
                 keys[name] = []
             keys[name].append(chord)
         else:
-            commands.append((chord, binding["macro"], binding.get("popup", False)))
+            popup = binding.get("popup") and (binding.get("width", "80%"), binding.get("height", "70%"))
+            commands.append((chord, binding["macro"], popup))
     lines = [
         "onboarding = false", "[keys]",
         *(f"{key} = {json.dumps(value)}" for key, value in keys.items()),
@@ -45,7 +46,7 @@ def render(mode="dark"):
                       f"command = {json.dumps(command)}",
                       f"description = {json.dumps('Dotfiles: ' + ' '.join(args))}"])
         if popup:
-            lines.extend(['width = "80%"', 'height = "70%"'])
+            lines.extend([f"width = {json.dumps(popup[0])}", f"height = {json.dumps(popup[1])}"])
     palette = json.loads((ROOT.parents[1] / "theme/palette.json").read_text())
     colors = dict(palette["catppuccin_latte" if mode == "light" else "catppuccin_mocha"])
     if mode == "light":

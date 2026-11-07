@@ -29,7 +29,7 @@
   {"code": 27, "behavior": "pane.zoom", "key": "z", "input": "z", "native": "zoom"},
   {"code": 28, "behavior": "scrollback.clear", "key": "ctrl+l", "input": "\u000c", "native": "clear_pane"},
   {"code": 29, "behavior": "tab.rename", "key": "R", "input": "R", "native": "rename_tab"},
-  {"code": 30, "behavior": "pane.broadcast", "key": "B", "input": "B", "macro": ["unsupported", "broadcast"], "popup": true},
+  {"code": 30, "behavior": "pane.broadcast", "key": "B", "input": "B", "macro": ["broadcast"], "popup": true, "width": "100%", "height": 8},
   {"code": 31, "behavior": "selection.copy_mode", "key": "[", "input": "[", "native": "copy_mode"},
   {"code": 32, "behavior": "selection.quick_select", "key": "Q", "input": "Q", "macro": ["quick-select", "copy"], "popup": true},
   {"code": 33, "behavior": "scrollback.search", "key": "/", "input": "[/", "native": "copy_mode"},

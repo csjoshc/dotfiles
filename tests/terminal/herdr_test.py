@@ -467,7 +467,7 @@ def test_close_requests_a_codex_style_process_to_save_before_its_pane_disappears
     assert backend.get(origin)["pane_id"] == origin
 
 
-def test_macro_menu_dispatches_the_binding_and_broadcast_reports_its_gap(herdr, clipboard_env):
+def test_macro_menu_dispatches_the_binding(herdr, clipboard_env):
     fzf = shutil.which("fzf")
     if not fzf:
         pytest.skip("fzf not installed")
@@ -476,15 +476,96 @@ def test_macro_menu_dispatches_the_binding_and_broadcast_reports_its_gap(herdr, 
     environment = dict(clipboard_env, HERDR_SOCKET_PATH=str(path), HERDR_ACTIVE_PANE_ID=pane,
                        PATH=clipboard_env["PATH"] + ":" + str(Path(fzf).parent),
                        FZF_DEFAULT_OPTS=shlex.join(["--exact", "--filter=scrollback save handoff"]))
-    for args in (["menu"], ["unsupported", "broadcast"]):
-        result = subprocess.run([sys.executable, str(ROOT / "wezterm/herdr/macros.py"), *args],
-                                env=environment, cwd=home, input="", capture_output=True, text=True, timeout=8)
-        assert result.returncode == 0, result.stderr
-        if args == ["menu"]:
-            assert Path(Path(environment["COPY_PATH"]).read_text()).is_file()
-        else:
-            assert "tmux" in result.stdout and "broadcast" in result.stdout
+    result = subprocess.run([sys.executable, str(ROOT / "wezterm/herdr/macros.py"), "menu"],
+                            env=environment, cwd=home, input="", capture_output=True, text=True, timeout=8)
+    assert result.returncode == 0, result.stderr
+    assert Path(Path(environment["COPY_PATH"]).read_text()).is_file()
     assert api(path, "pane.current")["pane"]["pane_id"] == pane
+
+
+RECORDER = """import os, sys, tty
+tty.setraw(0)
+os.write(1, b"\\x1b[?1h\\x1b[?2004h" if sys.argv[2] == "moded" else b"")
+with open(sys.argv[1], "ab", buffering=0) as record:
+    while data := os.read(0, 4096):
+        record.write(data)
+"""
+
+
+def test_broadcast_chord_relays_typing_to_every_pane_of_its_tab_in_each_panes_modes(herdr, request):
+    home, path, env = herdr
+    config = home / ".config/herdr/config.toml"
+    original = config.read_text()
+    spec = importlib.util.spec_from_file_location("herdr_broadcast_config", ROOT / "wezterm/herdr/config.py")
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    config.write_text(module.render() + original[original.index("[terminal]"):])
+    api(path, "server.reload_config")
+    recorder = home / "recorder.py"
+    recorder.write_text(RECORDER)
+    origin = api(path, "workspace.create", {"cwd": str(home), "focus": True})["root_pane"]
+    backend = load_backend().Client(dict(env, HERDR_SOCKET_PATH=str(path), HERDR_PANE_ID=origin["pane_id"]))
+    moded = backend.split(origin["pane_id"], str(home), "right")
+    tab = api(path, "tab.create", {"workspace_id": origin["workspace_id"], "cwd": str(home), "focus": False})["tab"]
+    other = next(pane["pane_id"] for pane in api(path, "pane.list")["panes"] if pane["tab_id"] == tab["tab_id"])
+    records = {}
+    # The split pane asks for application cursor keys and bracketed paste, as vim or an agent would.
+    for pane, name in ((origin["pane_id"], "plain"), (moded, "moded"), (other, "other")):
+        records[name] = home / f"broadcast-{name}"
+        command = shlex.join(["exec", sys.executable, str(recorder), str(records[name]), name])
+        api(path, "pane.send_input", {"pane_id": pane, "text": command, "keys": ["Enter"]})
+        wait_for(records[name].exists)
+    api(path, "pane.focus", {"pane_id": origin["pane_id"]})
+    pid, fd = pty.fork()
+    if pid == 0:
+        try:
+            os.execvpe(str(BINARY), [str(BINARY)], env)
+        finally:
+            os._exit(127)
+    output = bytearray()
+    os.set_blocking(fd, False)
+    fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", 50, 200, 0, 0))
+
+    def drain(seconds=.3):
+        deadline = time.monotonic() + seconds
+        while time.monotonic() < deadline:
+            if select.select([fd], [], [], .05)[0]:
+                try:
+                    output.extend(os.read(fd, 65536))
+                except (OSError, BlockingIOError):
+                    return
+
+    def popup_open():
+        with socket.socket(socket.AF_UNIX) as client:
+            client.connect(str(path))
+            client.sendall(b'{"id":"probe","method":"popup.close","params":{}}\n')
+            with client.makefile("rb") as stream:
+                return "error" not in json.loads(stream.readline())
+
+    try:
+        wait_for(lambda: drain(.1) or b"\x1b[?2026l" in output)
+        os.write(fd, b"\x02B")
+        wait_for(lambda: drain(.1) or b"Broadcasting" in output)
+        for keys in (b"ab", b"\r", b"\x7f", b"\x03", b"\x1b[A", b"\t", b"\x1b", "é".encode(),
+                     b"\x1b[200~p\x1bq\r\nz\x1b[201~", b"\x1b[H", b"\x02c", b"\x02B"):
+            os.write(fd, keys)
+            drain()
+        typed = b"ab\r\x7f\x03%s\t\x1b\xc3\xa9%s\x1b[H"
+        paste = b"p\x1bq\r\nz"
+        wait_for(lambda: records["moded"].read_bytes().endswith(b"\x1b[H"))
+        assert records["plain"].read_bytes() == typed % (b"\x1b[A", paste)
+        assert records["moded"].read_bytes() == typed % (b"\x1bOA", b"\x1b[200~" + paste + b"\x1b[201~")
+        assert records["other"].read_bytes() == b""
+        assert not popup_open()
+    finally:
+        if sys.exc_info()[0]:
+            request.node.add_report_section("call", "Herdr client", repr(output[-1200:]))
+        os.close(fd)
+        os.kill(pid, signal.SIGKILL)
+        wait_for(lambda: os.waitpid(pid, os.WNOHANG)[0], timeout=5)
+        config.write_text(original)
+        api(path, "server.reload_config")
 
 
 def test_real_client_keys_reach_native_splits_and_macros_then_detach_keeps_processes(herdr, request):

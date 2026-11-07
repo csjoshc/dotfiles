@@ -25,11 +25,10 @@ function M.shortcut_options(dir)
 		override = actions,
 		default_keys = defaults,
 		descriptions = {
-			["pane.broadcast"] = "Typing broadcast unsupported in Herdr; use explicit tmux/native backup",
+			["pane.broadcast"] = "Broadcast typing to the tab's panes through a Herdr popup; the chord or Ctrl-] ends it",
 			["agent.jump"] = "Next agent using Herdr native attention ordering",
 			["pane.to_window"] = "Move pane to a new Herdr space",
 		},
-		statuses = { ["pane.broadcast"] = "unsupported" },
 	}, codes
 end
 
