@@ -132,7 +132,7 @@ def build_matrix(executable=None):
     return {
         "definition_sha256": fingerprints,
         "schema_version": 1,
-        "scope": "Every repo-defined shortcut plus defaults explicitly surfaced by the shortcut helpers; WezTerm describes the experimental Herdr default, not the tmux/native backups. Windows Terminal is a versioned reference, not local effective settings. Modal key tables and mouse bindings are outside this table.",
+        "scope": "Every repo-defined shortcut plus defaults explicitly surfaced by the shortcut helpers; WezTerm describes the Herdr default, not the tmux/native backups. Windows Terminal is a versioned reference, not local effective settings. Modal key tables and mouse bindings are outside this table.",
         "verification": "Configuration inspection only; no live GUI behavior verified.",
         "sources": {
             "iterm2-mac": {"path": "iterm2/lib/iterm_profile.py", "version": "not inspected"},

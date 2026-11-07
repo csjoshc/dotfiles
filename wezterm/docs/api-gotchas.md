@@ -2,7 +2,7 @@
 
 Traps found while building this config, all checked against the installed build (20261010).
 Read this before changing `wezterm/lib/`.
-This experimental branch defaults to Herdr on Mac and Windows; tmux and native remain explicit backups.
+WezTerm defaults to Herdr on Mac and Windows; tmux and native remain explicit backups.
 See `PARITY.md` for ownership, accepted gaps and incomplete Windows/visual acceptance.
 The native fallback still uses WezTerm's pane, tab-bar, session and status APIs described below.
 

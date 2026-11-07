@@ -188,7 +188,7 @@ Apps read these at launch; press-and-hold needs a logout.
 
 - Config is linked, so edits are live; WezTerm reloads on save.
 - `~/.config/wezterm/local.lua` is the per-machine override and must `return function(config) ... end`.
-- On this experimental branch, WezTerm defaults to Herdr on Mac and Windows; Windows runs Herdr inside WSL.
+- WezTerm defaults to Herdr on Mac and Windows; Windows runs Herdr inside WSL.
   Homebrew supplies `herdr` on Mac (`Brewfile`), without a version pin or a second installer.
   Homebrew `chafa` supplies the Mac media adapter; WSL already declares it in its package inventory.
   Install the Linux binary inside WSL using the upstream instructions: https://herdr.dev/docs/install/
@@ -216,7 +216,6 @@ Apps read these at launch; press-and-hold needs a logout.
   reviewr finds the PR from `git remote get-url` and knows only literal forge hosts, so with `origin` on an SSH alias (`github-second`) add `git remote add upstream https://github.com/<owner>/<repo>.git` and `git config remote.upstream.skipFetchAll true`; reviewr reads `upstream` first, and fetch, push and identity stay on `origin`.
   To run the opt-in acceptance test, set `REVIEWR_HERDR_TEST_PLUGIN` to the install's `checkout` directory (`herdr plugin list --json`, `source.managed_path`); the test links it into a private server without the networked build.
   Move-to-window (Cmd+Shift+N) moves the pane into a new Herdr space in the same window; every window attaches to the same server, so no GUI is launched.
-  Under Herdr in WezTerm it shows about 4 frames/s whatever its render settings, against about 90-108 outside Herdr (`PARITY.md`, "Embedded browser frame rate").
   Headless config inspection starts nothing.
   Accepted gaps and outstanding Windows/visual acceptance are recorded in `PARITY.md`.
 - The tab bar layout was checked on nightly `20261010-083911-e2a98e1b`; after an upgrade look at the tab bar once.

@@ -8,7 +8,7 @@
     "wezterm/herdr/bindings.json": "b4d3dc3a91578f856461b217edb0a7be81877dda850368a15b93a60257dbabf7"
   },
   "schema_version": 1,
-  "scope": "Every repo-defined shortcut plus defaults explicitly surfaced by the shortcut helpers; WezTerm describes the experimental Herdr default, not the tmux/native backups. Windows Terminal is a versioned reference, not local effective settings. Modal key tables and mouse bindings are outside this table.",
+  "scope": "Every repo-defined shortcut plus defaults explicitly surfaced by the shortcut helpers; WezTerm describes the Herdr default, not the tmux/native backups. Windows Terminal is a versioned reference, not local effective settings. Modal key tables and mouse bindings are outside this table.",
   "verification": "Configuration inspection only; no live GUI behavior verified.",
   "sources": {
     "iterm2-mac": {

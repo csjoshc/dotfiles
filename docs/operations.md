@@ -91,7 +91,7 @@ WezTerm config is linked even when WezTerm is not installed (`BOM.md#links`), so
 WezTerm watches the module files, so editing one reloads the config.
 Read `wezterm/docs/api-gotchas.md` before changing `lib/`.
 
-This experimental branch defaults to Herdr on Mac and Windows; the Windows server runs in WSL.
+WezTerm defaults to Herdr on Mac and Windows; the Windows server runs in WSL.
 Closing a window detaches its client without stopping the Herdr server.
 Explicit tmux/native backups, backend selection and accepted gaps are in `PARITY.md` and `BOM.md#wezterm`.
 Herdr config reloads refresh the generated palette without starting an absent server.

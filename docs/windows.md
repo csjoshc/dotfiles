@@ -1,7 +1,7 @@
 # Windows and WSL setup
 
 Windows Terminal and WezTerm run login zsh in Ubuntu WSL2.
-On this experimental branch WezTerm defaults to Herdr, with explicit tmux/native backups.
+WezTerm defaults to Herdr, with explicit tmux/native backups.
 Linux owns development tools, shell configuration, Git, multiplexers, private packs and agent configuration; Windows owns desktop applications.
 Earlier tmux contract results do not establish Herdr Windows or visual acceptance.
 

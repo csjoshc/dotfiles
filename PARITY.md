@@ -1,7 +1,7 @@
 # Terminal parity
 
 iTerm2 and WezTerm must behave the same.
-This experimental branch defaults WezTerm to Herdr on Mac and Windows; Windows runs the server inside WSL.
+WezTerm defaults to Herdr on Mac and Windows; Windows runs the server inside WSL.
 Explicit `WEZTERM_FRONTEND=tmux|native` backups and the persistent `frontend` file remain available; the old `native` marker is honored when no selector file exists.
 Restart WezTerm after switching; never terminate servers holding work.
 Herdr owns detection, attention ordering and notifications, not the custom tint/error/age policy of the backups.
@@ -43,7 +43,7 @@ iTerm2 and WezTerm are the supported pair and have none; Wave was removed on 202
 
 | Frontend | Review by | Keep only if, at that date | Otherwise |
 |---|---|---|---|
-| Herdr (experimental branch default; Mac normal launch verified) | 2026-12-06 | finish the remaining Windows and visual gates with the accepted differences below | review the experiment; retain explicit tmux/native backups rather than silently substituting one |
+| Herdr (WezTerm default; Mac normal launch verified) | 2026-12-06 | finish the remaining Windows and visual gates with the accepted differences below | review the Herdr default; retain explicit tmux/native backups rather than silently substituting one |
 
 A kept frontend gets the next review date six months later.
 A new frontend starts with a row in this table, not in the parity table above.
@@ -119,7 +119,7 @@ Claude's idle notification is not wired: it fires about a minute after the agent
 ## Windows frontend acceptance
 
 Windows Terminal uses `windows/terminal.json` with WSL/tmux macros.
-This branch uses `wezterm/herdr/` in WezTerm's WSL domain by default, with explicit tmux and native backups.
+WezTerm uses `wezterm/herdr/` in its WSL domain by default, with explicit tmux and native backups.
 The existing Windows acceptance evidence below predates Herdr and does not verify the new default.
 Both use `wsl/` for Linux process identity, leases and session guards.
 
@@ -160,7 +160,7 @@ The native Windows runner also calls `wezterm/tests/windows_tmux_test.py` and `w
 
 ### Accepted implementation decisions
 
-The experimental branch uses Herdr as the default and retains explicit tmux/native selection.
+WezTerm uses Herdr as the default and retains explicit tmux/native selection.
 Herdr owns agent detection, attention ordering, blocked/done state and notifications; the custom tmux error/tint/age policy will not be recreated there.
 The user accepted documented gaps for failed-pane retention and Windows Terminal inline images; typing broadcast is a popup relay.
 The user also selected native Herdr multi-window semantics: native navigation is client-local, but public API focus operations can redirect all attached clients.
@@ -170,7 +170,7 @@ For live migration, a pre-Herdr GUI's cached tmux/native choice is promoted once
 Fresh GUI processes default to Herdr.
 Remove this legacy-cache promotion and its migration-only test after every pre-Herdr GUI has restarted.
 
-| Concern | Experimental implementation / accepted difference |
+| Concern | Implementation / accepted difference |
 |---|---|
 | Selection and setup | `wezterm/lib/frontend.lua`; `WEZTERM_FRONTEND` overrides the `frontend` file, then the legacy `native` marker, then the platform default; no missing-binary fallback |
 | Runtime and appearance | `wezterm/herdr/attach.py` and `config.py`; private generated config, shared manual palette, refresh without starting an absent server |
@@ -193,7 +193,7 @@ Remove this legacy-cache promotion and its migration-only test after every pre-H
 ### Original audit
 
 Assessed 2026-11-06 against release v0.9.5, source commit `2ecf19a92fc3a7fff75b6ce3655ef04f4625ec01`.
-This historical assessment predates the accepted experimental default above; its gate list is not a claim of completed verification.
+This historical assessment predates the accepted Herdr default above; its gate list is not a claim of completed verification.
 The scope is the functionality this repository uses from tmux, not every feature tmux offers.
 
 **Verdict: a Herdr-default experimental branch is feasible; a complete parity-preserving cutover is not yet established.**
