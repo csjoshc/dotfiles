@@ -10,6 +10,7 @@ ROOT = Path(__file__).resolve().parents[2]
 POWERSHELL = Path(os.environ.get('WINDIR', 'C:/Windows')) / 'System32/WindowsPowerShell/v1.0/powershell.exe'
 
 
+@unittest.skipUnless(os.name == 'nt', 'runs Windows PowerShell 5.1 (powershell.exe): native Windows only')
 class MediaTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory(prefix='bootstrap images ')

@@ -1,13 +1,16 @@
 """tests/run.sh's result reporting: every suite ends as pass, fail or skip with a reason, then its
-duration, and --strict turns a missing-prerequisite skip into a failure so CI cannot pass by not running.
+duration, and --strict turns a missing-prerequisite skip into a failure so a run cannot pass by not running.
 """
 
+import contextlib
 import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -24,7 +27,7 @@ def has_line(pattern: str, out: str) -> bool:
     return re.search(pattern, out, re.MULTILINE) is not None
 
 
-off_linux = pytest.mark.skipif(sys.platform == "linux", reason="the wsl suite runs natively on Linux")
+off_linux = pytest.mark.skipif(sys.platform == "linux", reason="the wsl and windows suites run natively on Linux")
 
 
 @pytest.fixture
@@ -41,6 +44,7 @@ def test_the_wsl_suite_off_linux_without_an_engine_is_a_missing_skip(no_engine):
     env, log = no_engine
     result = run("--wsl", env=env)
     assert has_line(r"^skip wsl: missing: docker \(.+\) [0-9]+s$", result.stdout), result.stdout
+    assert result.stdout.count("missing: docker") == 1, "the skip line only, not the helper's own line too"
     assert result.returncode == 0
     assert "info" in log.read_text()  # the engine probe ran, not a bypass of the container path
 
@@ -60,6 +64,81 @@ def test_fast_leaves_the_wsl_container_suite_out(no_engine):
     assert has_line(r"^skip wsl: .*--fast.* [0-9]+s$", result.stdout), result.stdout
     assert result.returncode == 0
     assert not log.exists(), "--fast must not touch docker"
+
+
+@off_linux
+def test_the_windows_suite_off_linux_without_an_engine_is_a_missing_skip(no_engine):
+    env, log = no_engine
+    result = run("--windows", env=env)
+    assert has_line(r"^skip windows: missing: docker \(.+\) [0-9]+s$", result.stdout), result.stdout
+    assert result.stdout.count("missing: docker") == 1, "the skip line only, not the helper's own line too"
+    assert result.returncode == 0
+    assert "info" in log.read_text()
+
+
+@off_linux
+def test_strict_fails_the_windows_suite_without_an_engine(no_engine):
+    env, _ = no_engine
+    result = run("--strict", "--windows", env=env)
+    assert result.returncode == 1, result.stdout
+    assert "strict: windows skipped (missing: docker" in result.stdout
+
+
+@off_linux
+def test_fast_leaves_the_windows_container_suite_out(no_engine):
+    env, log = no_engine
+    result = run("--fast", "--windows", env=env)
+    assert has_line(r"^skip windows: .*--fast.* [0-9]+s$", result.stdout), result.stdout
+    assert result.returncode == 0
+    assert not log.exists(), "--fast must not touch docker"
+
+
+def fake_tools(bin_dir: Path, docker_run: str) -> Path:
+    """A docker that logs each call and runs `docker_run` for `run`, and a uv whose pytest runs pass."""
+    bin_dir.mkdir()
+    log = bin_dir / "docker.log"
+    (bin_dir / "docker").write_text(f'#!/bin/sh\necho "$*" >> "{log}"\n'
+                                    f'case $1 in run) cat >/dev/null; {docker_run} ;; build) cat >/dev/null ;; esac\n')
+    (bin_dir / "uv").write_text("#!/bin/sh\necho '1 passed, 0 failed'\n")
+    for tool in ("docker", "uv"):
+        (bin_dir / tool).chmod(0o755)
+    return log
+
+
+@off_linux
+@pytest.mark.slow
+def test_terminating_the_runner_stops_container_suites(tmp_path):
+    # The fake container runs until killed; only the helper's own trap removes it (`docker rm -f`).
+    log = fake_tools(tmp_path / "bin", f'echo $$ > "{tmp_path}/run.pid"; exec sleep 60')
+    env = {**os.environ, "PATH": f"{tmp_path / 'bin'}{os.pathsep}{os.environ['PATH']}", "TMPDIR": str(tmp_path)}
+    proc = subprocess.Popen([str(RUN), "--windows"], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                            start_new_session=True)
+    try:
+        deadline = time.monotonic() + 60
+        while not (log.exists() and has_line(r"^run ", log.read_text())):
+            assert time.monotonic() < deadline and proc.poll() is None, "the container never started"
+            time.sleep(0.1)
+        proc.terminate()
+        deadline = time.monotonic() + 10
+        while not has_line(r"^rm -f dotfiles-test-", log.read_text()):
+            assert time.monotonic() < deadline, "SIGTERM to run.sh left the container running"
+            time.sleep(0.1)
+        proc.wait(timeout=10)
+    finally:
+        with contextlib.suppress(ProcessLookupError):
+            os.killpg(proc.pid, signal.SIGKILL)  # a red run leaves the helper and its fake container behind
+
+
+@off_linux
+@pytest.mark.e2e  # about 12 s: the wezterm suite drives the real WezTerm app
+def test_fast_starts_no_container(tmp_path):
+    # Every suite, the wezterm one's WSL bridge section included: --fast must stay off the container.
+    log = fake_tools(tmp_path / "bin", "exit 0")
+    result = run("--fast", env={"PATH": f"{tmp_path / 'bin'}{os.pathsep}{os.environ['PATH']}", "TMPDIR": str(tmp_path)})
+    calls = log.read_text().splitlines() if log.exists() else []
+    assert not [c for c in calls if c.startswith("run ")], result.stdout
+    if not has_line(r"^skip wezterm:", result.stdout):  # no WezTerm app: the suite never reaches the section
+        assert "WSL bridge and zsh hook: left out under --fast" in result.stdout, result.stdout
 
 
 def test_a_missing_app_is_a_skip_that_only_strict_fails():

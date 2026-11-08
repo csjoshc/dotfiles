@@ -11,6 +11,7 @@ ROOT = Path(__file__).resolve().parents[2]
 LEGACY = Path(os.environ.get('WINDIR', 'C:/Windows'))/'System32/WindowsPowerShell/v1.0/powershell.exe'
 
 
+@unittest.skipUnless(os.name == 'nt', 'needs Windows PowerShell 5.1, $env:WINDIR and COM shortcuts: native Windows only')
 class NotificationTests(unittest.TestCase):
     def test_first_delivery_initializes_missing_channel_but_preserves_disabled_settings(self):
         script = r'''

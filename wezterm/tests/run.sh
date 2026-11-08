@@ -21,6 +21,7 @@
 #   omp/notify_test.mjs  the OMP notify extension's verb mapping (needs node)
 # TESTS_FAST=1 (tests/run.sh --fast) skips the slow tier: script_test.py, tmux_route_test.py and the two tmux
 # frontend files, which start a real mux server or tmux servers and take about half a minute together.
+# It also leaves out wsl_bridge_test.py, so --fast starts no container.
 # Needs the WezTerm app, python3, jq, node and omp on PATH. Never touches your running
 # WezTerm: the mux server gets its own socket and runtime dir under a temp directory.
 # One selector runs a single OMP check instead (see run_dispatch.sh): --omp-ux-contract,
@@ -120,16 +121,20 @@ out=$("$here/codex_notify_test.sh" 2>&1)
 echo "$out" | tail -4
 grep -q " 0 failed" <<<"$out" || status=1
 
-echo "== WSL bridge and zsh hook (Linux container)"
-# The Windows half's Linux side needs /proc and a pty, so it runs in Ubuntu like WSL does.
-out=$("$here/../../tests/container/run.sh" python3 -B wezterm/tests/wsl_bridge_test.py 2>&1)
-case $? in
-  0) echo "$out" | tail -1 ;;
-  # Exit 3 is no engine; the helper's last line names what is missing. Only --strict fails on it.
-  3) echo "WSL BRIDGE: $(tail -1 <<<"$out")"
-     [[ ${WEZTERM_TEST_STRICT:-0} == 1 ]] && status=1 ;;
-  *) echo "$out"; status=1 ;;
-esac
+if [[ ${TESTS_FAST:-0} == 1 ]]; then
+  echo "== WSL bridge and zsh hook: left out under --fast (container); tests/run.sh without it runs it"
+else
+  echo "== WSL bridge and zsh hook (Linux container)"
+  # The Windows half's Linux side needs /proc and a pty, so it runs in Ubuntu like WSL does.
+  out=$("$here/../../tests/container/run.sh" python3 -B wezterm/tests/wsl_bridge_test.py 2>&1)
+  case $? in
+    0) echo "$out" | tail -1 ;;
+    # Exit 3 is no engine; the helper's last line names what is missing. Only --strict fails on it.
+    3) echo "WSL BRIDGE: $(tail -1 <<<"$out")"
+       [[ ${WEZTERM_TEST_STRICT:-0} == 1 ]] && status=1 ;;
+    *) echo "$out"; status=1 ;;
+  esac
+fi
 
 echo "== OMP production config and zsh launch"
 out=$(python3 -B -I "$here/../omp/e2e_test.py" 2>&1) || status=1

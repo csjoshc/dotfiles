@@ -9,7 +9,7 @@
 # A file with e2e tests also names bootstrap.sh; what only a full bootstrap.sh run reaches is `e2e_only`.
 # --changed leaves out the e2e tier: `-m "not e2e"` on both pytest runs. --changed --e2e keeps the e2e tests
 # of the files it selects, and an `e2e_only` path then runs what an edit to bootstrap.sh runs.
-# A plain run and CI run every tier; `uv run pytest -q -p no:xdist <file>` is the edit loop.
+# A plain run runs every tier; `uv run pytest -q -p no:xdist <file>` is the edit loop.
 # `covers` came from what each group's tests and the code they run reference; when unsure, a path goes
 # to the broader group, since an extra run costs seconds and a skipped test costs a bug.
 
@@ -39,7 +39,6 @@ untested = [
   "PARITY.md",
   "STANDARDS.md",
   "WINDOWS_FOOTGUNS.md",
-  "bootstrap.ps1",
   "lua54.yml",
   "selene.toml",
 ]
@@ -161,6 +160,7 @@ suite = "wezterm"
 covers = [
   "docs/terminal-bindings.md",
   "iterm2/*",
+  "tests/container/*",
   "tests/terminal_bindings_test.py",
   "theme/*",
   "tools/terminal_bindings.py",
@@ -172,11 +172,10 @@ covers = [
   "zsh/zshrc",
 ]
 
-# Linux only; on a Mac run.sh reports it unsupported in no time, so a broad list costs nothing there.
+# Native on Linux, in the container elsewhere: a broad list costs a container pass.
 [wsl]
 suite = "wsl"
 covers = [
-  ".github/*",
   ".gitignore",
   ".pre-commit-config.yaml",
   "Brewfile",
@@ -191,11 +190,28 @@ covers = [
   "obsidian/*",
   "secrets/*",
   "skills/*",
+  "tests/container/*",
   "theme/*",
   "tools/*",
   "windows/*",
   "wsl/*",
   "zsh/*",
+]
+
+# run.ps1 parses every .ps1 under windows/ and tests/terminal, then runs windows/tests, tests/terminal/unit
+# and dt_platform_test.py. The host and checkout tests run bootstrap.ps1 and wezterm/install.ps1, and the
+# unit tests' catalog names wezterm/notify.ps1.
+[windows]
+suite = "windows"
+covers = [
+  "bootstrap.ps1",
+  "tests/container/*",
+  "tests/dt/dt_platform_test.py",
+  "tests/terminal/platforms/windows/*",
+  "tests/terminal/unit/*",
+  "wezterm/install.ps1",
+  "wezterm/notify.ps1",
+  "windows/*",
 ]
 
 # Each skills test reads its own skill's folder; skill_audit.py reads every skill, so a skill's .md runs it.

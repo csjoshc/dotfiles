@@ -7,16 +7,5 @@ run_wsl() {
     "$repo/wsl/tests/run.sh" "${flag[@]}" || status=1
     return
   fi
-  # The container pass alone is past the 30 s --fast budget.
-  if [[ $TESTS_FAST == 1 ]]; then
-    report wsl skip "left out under --fast (container suite)"
-    return
-  fi
-  local rc=0
-  "$repo/tests/container/run.sh" bash wsl/tests/run.sh ${flag[@]+"${flag[@]}"} || rc=$?
-  case $rc in
-    0) ;;
-    3) report wsl skip "missing: docker (start Docker Desktop or colima start)" ;;
-    *) status=1 ;;
-  esac
+  container_suite wsl bash wsl/tests/run.sh ${flag[@]+"${flag[@]}"}
 }
