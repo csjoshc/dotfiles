@@ -3,6 +3,7 @@ import contextlib
 import importlib.util
 import io
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -264,6 +265,55 @@ def test_bash_only_variable_outside_a_harness_shell_example_passes(tmp_path, tex
     write(tmp_path / "good" / "NOTES.md", text)
     result = audit(tmp_path)
     assert result.returncode == 0, result.stdout
+
+
+def test_context_budget_fails_a_role_over_its_word_cap(tmp_path):
+    """A role's required reading is capped; the failure names the largest file so the fix has a target."""
+    write(tmp_path / "good" / "SKILL.md", GOOD_SKILL.format(name="good"))
+    budgets = {"builder": (30, ("good/SKILL.md", "shared/RULES.md"))}
+    audit(tmp_path)  # loads the module
+    module = _MODULE
+    assert module is not None
+    with mock.patch.dict(module.CONTEXT_BUDGETS, budgets, clear=True):
+        rules = write(tmp_path / "shared" / "RULES.md", "# Rules\n\n" + "word " * 40 + "\n")
+        result = audit(tmp_path)
+        assert result.returncode == 1, result.stdout
+        assert "[FAIL] shared/RULES.md :: context-budget" in result.stdout
+        assert "builder loads" in result.stdout and "cap 30" in result.stdout
+        rules.write_text("# Rules\n\nfew words\n")
+        result = audit(tmp_path)
+        assert result.returncode == 0, result.stdout
+        assert "budget builder:" in result.stdout and "(cap 30)" in result.stdout
+        # A role list naming a file that is gone is stale, not a smaller load.
+        rules.unlink()
+        result = audit(tmp_path)
+        assert result.returncode == 1, result.stdout
+        assert ":: context-budget" in result.stdout and "listed file missing: shared/RULES.md" in result.stdout
+        # A tree with none of a role's files is not this pipeline's tree.
+        (tmp_path / "good" / "SKILL.md").unlink()
+        write(tmp_path / "other" / "SKILL.md", GOOD_SKILL.format(name="other"))
+        result = audit(tmp_path)
+        assert result.returncode == 0, result.stdout
+        assert "context-budget" not in result.stdout
+
+
+def test_context_budget_roles_cover_every_file_the_briefs_require():
+    """Each brief in execution-templates.md names the files its reader must load; the matching role
+    list must carry them all, or the budget undercounts what that role really reads."""
+    audit(SKILLS_ROOT / "skillsmith")  # loads the module
+    module = _MODULE
+    assert module is not None
+    templates = (SKILLS_ROOT / "todo/references/execution-templates.md").read_text(encoding="utf-8")
+    briefs = dict(re.findall(r"^## ([a-z-]+)\n\n```\n(.*?)\n```", templates, re.M | re.S))
+    assert set(briefs) == set(module.BRIEF_ROLES)
+    for brief, role in module.BRIEF_ROLES.items():
+        required = set(re.findall(r"~/dotfiles/skills/([\w./-]+\.md)", briefs[brief]))
+        listed = set(module.CONTEXT_BUDGETS[role][1])
+        assert required <= listed, f"{brief}: {required - listed} missing from the {role} budget"
+        assert "todo/references/execution-templates.md" in listed
+    for role, (_, files) in module.CONTEXT_BUDGETS.items():
+        assert list(files) == sorted(files), f"{role}: keep the list sorted"
+        assert all((SKILLS_ROOT / rel).is_file() for rel in files), role
 
 
 def test_warnings_do_not_fail_the_gate(tmp_path):
