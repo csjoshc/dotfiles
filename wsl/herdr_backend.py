@@ -203,9 +203,13 @@ def side_pane(mode, command, env):
 
 if __name__ == "__main__":
     try:
-        if len(sys.argv) != 4 or sys.argv[1] != "side-pane":
-            raise ValueError("usage: herdr_backend.py side-pane run|stage|close COMMAND")
-        side_pane(sys.argv[2], sys.argv[3], dict(os.environ))
+        if len(sys.argv) == 4 and sys.argv[1] == "side-pane":
+            side_pane(sys.argv[2], sys.argv[3], dict(os.environ))
+        elif len(sys.argv) == 4 and sys.argv[1] == "send-text":
+            # pane-notify.sh: keystrokes into an existing pane, a trailing \r included when the caller wants Enter.
+            Client(dict(os.environ)).send_text(sys.argv[2], sys.argv[3])
+        else:
+            raise ValueError("usage: herdr_backend.py side-pane run|stage|close COMMAND | send-text PANE TEXT")
     except (OSError, ValueError, KeyError) as error:
-        print("side-pane: Herdr: " + str(error), file=sys.stderr)
+        print(f"{sys.argv[1] if len(sys.argv) > 1 else 'herdr_backend'}: Herdr: {error}", file=sys.stderr)
         sys.exit(1)

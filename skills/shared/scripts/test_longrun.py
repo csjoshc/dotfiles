@@ -1,9 +1,11 @@
 import os
 import re
 import shlex
+import shutil
 import signal
 import subprocess
 import time
+import uuid
 from pathlib import Path
 
 import pytest
@@ -50,8 +52,8 @@ def jobs(tmp_path, monkeypatch):
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
     logs = []
 
-    def start(name, cmd, logdir, **env):
-        r = longrun("start", name, "--dir", str(logdir), "--", *cmd, env={**os.environ, **env}, cwd=tmp_path)
+    def start(name, cmd, logdir, *flags, **env):
+        r = longrun("start", name, "--dir", str(logdir), *flags, "--", *cmd, env={**os.environ, **env}, cwd=tmp_path)
         assert r.returncode == 0, r.stderr
         m = re.search(r"log=(\S+)", r.stdout)
         assert m, r.stdout
@@ -276,3 +278,98 @@ def test_a_relative_dir_ignores_cdpath(jobs, tmp_path):
 
     assert r.returncode == 0, r.stderr
     assert list((here / "logs").glob("rel-*.log")) and not list((tmp_path / "elsewhere" / "logs").iterdir())
+
+
+@pytest.fixture
+def queue_class():
+    """A serial class of this test's own, so its lock never meets a real run's; the lock file is removed after."""
+    name = f"test-{uuid.uuid4().hex[:12]}"
+    yield name
+    Path(f"/tmp/longrun-{name}-{os.getuid()}.lock").unlink(missing_ok=True)
+
+
+def wait_until(condition, seconds=5):
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        if condition():
+            return True
+        time.sleep(0.05)
+    return False
+
+
+def ran(log):
+    """HOLD prints `held` on a line of its own once it runs; the log's command line also spells the word."""
+    return re.search(r"^held$", Path(log).read_text(), re.M) is not None
+
+
+def test_serial_jobs_of_one_class_run_one_at_a_time_and_say_whom_they_wait_for(jobs, tmp_path, queue_class):
+    rel_a, rel_b = tmp_path / "release-a", tmp_path / "release-b"
+    log_a, out_a = jobs("strict", HOLD, tmp_path / "logs", "--serial", queue_class, RELEASE=str(rel_a))
+    assert "in the " + queue_class + " queue" in out_a
+    assert wait_until(lambda: ran(log_a))
+    log_b, _ = jobs("strict", HOLD, tmp_path / "logs", "--serial", queue_class, RELEASE=str(rel_b))
+
+    # The second job waits for the first and names it by its log, so a waiter can go and read it.
+    assert wait_until(lambda: "waiting for the " + queue_class + " queue (held by strict in " in Path(log_b).read_text())
+    assert f"log {log_a})" in Path(log_b).read_text()
+    time.sleep(0.3)
+    assert not ran(log_b), "the second job ran while the first held the queue"
+    status = longrun("status", "--dir", str(tmp_path / "logs")).stdout
+    assert f"queue {queue_class}: held by strict in " in status, status
+    assert re.search(r"strict queued \S+ for the " + queue_class + " queue: strict in ", status), status
+
+    rel_a.touch()
+    assert longrun("wait", log_a, "--max", "0").returncode == 0
+    assert wait_until(lambda: ran(log_b))
+    rel_b.touch()
+    w = longrun("wait", log_b, "--max", "0")
+    assert w.returncode == 0
+    assert re.search(r"^waited \d+s for the " + queue_class + " queue$", Path(log_b).read_text(), re.M)
+    assert re.search(r"longrun: exit=0 after \S+ \(\S+ of it queued\)", Path(log_b).read_text())
+    assert f"queue {queue_class}: free" in longrun("status", "--dir", str(tmp_path / "logs")).stdout
+
+
+def test_the_eta_history_counts_the_run_and_not_the_queue_wait(jobs, tmp_path, queue_class):
+    rel_a = tmp_path / "release-a"
+    log_a, _ = jobs("gated", HOLD, tmp_path / "logs", "--serial", queue_class, RELEASE=str(rel_a))
+    assert wait_until(lambda: ran(log_a))
+    log_b, _ = jobs("gated", ["sh", "-c", "sleep 0.2"], tmp_path / "logs", "--serial", queue_class)
+    assert wait_until(lambda: "waiting for the" in Path(log_b).read_text())
+    time.sleep(2.5)
+    rel_a.touch()
+    assert longrun("wait", log_a, "--max", "0").returncode == 0
+    assert longrun("wait", log_b, "--max", "0").returncode == 0
+    history = (tmp_path / "state/longrun/gated.tsv").read_text().splitlines()
+    assert [int(line.split("\t")[1]) for line in history][-1] <= 1, history
+
+
+def test_notify_types_the_result_line_into_the_starting_pane(jobs, tmp_path):
+    if not shutil.which("tmux"):
+        pytest.skip("tmux is the pane this test can observe")
+    # A private tmux server (-L: a socket path short enough for a unix socket) whose only pane runs cat
+    # into a file: what the pane receives, the file holds.
+    server, typed = f"lr-{uuid.uuid4().hex[:8]}", tmp_path / "typed"
+    subprocess.run(["tmux", "-L", server, "new-session", "-d", "-x", "200", "-y", "20", f"cat > {shlex.quote(str(typed))}"],
+                   check=True, timeout=10)
+    try:
+        pane, sock = subprocess.run(["tmux", "-L", server, "display-message", "-p", "#{pane_id} #{socket_path}"],
+                                    capture_output=True, text=True, check=True, timeout=10).stdout.split()
+        env = {"TMUX": f"{sock},0,0", "TMUX_PANE": pane, "HERDR_SOCKET_PATH": "", "WEZTERM_PANE": "", "ITERM_SESSION_ID": ""}
+        log, out = jobs("notified", ["sh", "-c", "exit 3"], tmp_path / "logs", "--notify", **env)
+        assert "notifies this pane" in out
+        assert longrun("wait", log, "--max", "0").returncode == 1
+        assert wait_until(lambda: typed.exists() and typed.read_text().endswith("\n"))
+        line = typed.read_text()
+        assert line.startswith("longrun: notified exit=3 after ") and f"log={shlex.quote(log)}" in line, line
+        assert line.rstrip("\n").endswith(f"wait {shlex.quote(log)}"), line
+        assert "notify failed" not in Path(log).read_text()
+    finally:
+        subprocess.run(["tmux", "-L", server, "kill-server"], capture_output=True, timeout=10)
+
+
+def test_notify_without_a_pane_is_recorded_in_the_log_and_the_job_still_ends(jobs, tmp_path):
+    env = {"HERDR_SOCKET_PATH": "", "TMUX": "", "TMUX_PANE": "", "WEZTERM_PANE": "", "ITERM_SESSION_ID": ""}
+    log, _ = jobs("lonely", ["true"], tmp_path / "logs", "--notify", **env)
+    assert longrun("wait", log, "--max", "0").returncode == 0
+    text = Path(log).read_text()
+    assert "pane-notify: no pane to type into; longrun: lonely exit=0" in text and "notify failed" in text, text

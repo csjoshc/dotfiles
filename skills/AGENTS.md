@@ -28,7 +28,8 @@ When evaluating user ideas or generating recommendations:
   archived - it shipped nothing in a day (2026-10-15).
 - Skill scripts never import anthropic; the invoking agent does the LLM step.
   Python gates, verifies, or performs deterministic bookkeeping named by the skill.
-  It never runs models, agents, suites, waits, retries, scheduling or judgment (2026-11-05).
+  It never runs models or agents, retries, schedules agent work or judges (2026-11-05); queueing and
+  waiting on CI jobs (`longrun.sh --serial`) is bookkeeping, and fine (2026-11-08).
 - Plans for this repo state the net skill count and what gets deprecated, show the workflow change
   on a real past project, and prefer editing existing files or `shared/` over new skills - a
   four-new-skill plan was rejected because it didn't map to real use (2026-10-14).

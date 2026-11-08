@@ -11,17 +11,32 @@ Run it through [`longrun.sh`](scripts/longrun.sh); its header documents every su
 lr=~/dotfiles/skills/shared/scripts/longrun.sh
 "$lr" start changed --dir <scratchpad dir> -- tests/run.sh --changed   # prints the log path and an ETA
 "$lr" wait <log> --max 0                                                # 0 pass, 1 fail, 75 still running
+"$lr" start strict --serial strict --notify -- tests/run.sh --strict    # queued host-wide, result typed into this pane
 ```
 
 - Claude Code: run `longrun.sh wait <log> --max 0` with `run_in_background`; its completion notice wakes you.
 - A harness without completion notices: loop `longrun.sh wait <log> --max 300`, posting one status line between calls.
   Set the tool timeout above `--max` (Claude Code's foreground default is 120 s), or pass a smaller `--max`.
 - Never end the turn while the command is still running; an interim report is not a result.
+  The one exception is a job started with `--notify` (below): hand it off.
 - Reuse the same name for the same command: it keys the ETA, the median of that name's last 5 runs.
 - `wait` watches only its job's `.pid` and `.exit`, and `stop <log>` kills only its job's process group.
 - Never find, wait on, or kill a process by name (`pgrep -f`, `pkill -f`, `ps | grep`): another session may be running the same command.
 - Never write to a fixed `/tmp` path; two sessions would share it.
-- Before blaming load, read `longrun.sh status`: the load average against the CPU count.
+- Before blaming load, read `longrun.sh status`: the load average against the CPU count, each queue's holder, then the jobs.
+
+## Queue and hand-off
+
+Several agents share this machine, and full suites overlapping is what makes timing tests flake and budgets overrun.
+
+- A full-suite run goes through a class queue: `--serial strict` holds `/tmp/longrun-strict-<uid>.lock` (the container gate's `gate_lock.py`) for the run, one job of the class per host at a time.
+  The log says whom it waits for (`waiting for the strict queue (held by <name> in <dir>, log <path>)`), and the ETA history counts the run, not the wait.
+  `--fast` and the edit loop stay unqueued; `--changed` is unqueued unless it runs most suites.
+- `--notify` types the job's result line into the pane you started it from, with Enter, so it arrives as your next message (`pane-notify.sh`; Herdr, tmux, WezTerm and iTerm2).
+  Hand the job off: end the turn with what runs, the log path and `longrun.sh status`'s queue line, and nothing else pending on it.
+  When the line arrives, run `longrun.sh wait <log>`; it returns at once with the summary, and the log is the evidence as before.
+  A job started without `--notify` is still waited on in the turn.
+- Push-gated repos name the command (in `~/dotfiles`, `tools/push_gate.py` prints it); use it as printed so every agent's run lands in the same queue.
 
 ## Logs
 

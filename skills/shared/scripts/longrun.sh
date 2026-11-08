@@ -1,11 +1,18 @@
 #!/usr/bin/env bash
 # Run a long command detached and wait on it through its own files, never by process name.
-#   start <name> [--dir D] -- <cmd...>  runs cmd in its own process group; prints the log path
+#   start <name> [--dir D] [--serial CLASS] [--notify] -- <cmd...>
+#                                       runs cmd in its own process group; prints the log path
 #   wait <log> [--max S]                exit 0 pass, 1 fail, 75 still running after S seconds
 #                                       (default 300; 0 waits until the job ends)
-#   status [--dir D]                    load average against CPU count, then each running job
+#   status [--dir D]                    load against CPU count, each queue's holder, each running job
 #   stop <log>                          kills that job's process group and nothing else
 #   state                               prints state=<hash> of this tree, to compare with a log
+# --serial CLASS: one job of that class per host at a time (/tmp/longrun-CLASS-<uid>.lock through
+# gate_lock.py), so agents' full-suite runs queue instead of inflating each other's timings; the log
+# says whom it waits for, and the ETA history counts the run, not the wait. `strict` is the class
+# for tests/run.sh --strict; --fast and edit-loop runs stay unqueued.
+# --notify: when the job ends, type its result line into the pane this was started from
+# (pane-notify.sh), so an agent can hand the job off, end its turn, and resume on that line.
 # Log dir: --dir, else $LONGRUN_DIR, else <git toplevel>/.agent-local/logs.
 # <dir>/<name>-<yyyymmdd-hhmmss>.log starts with state=; <log>.pid holds "<pid> <start epoch>
 # <name> <ps lstart>"; <log>.exit holds the exit code once the job ends.
@@ -16,11 +23,12 @@ set -u
 unset CDPATH # an exported CDPATH makes cd print the dir, which corrupts $(cd ... && pwd)
 
 self=$(cd "$(dirname "$0")" && pwd)/$(basename "$0")
+here=$(dirname "$self")
 # Lines worth showing first from a failed log: run.sh suites, shell tests, pytest, TAP.
 fail_re='^fail |^[[:space:]]*(FAIL|FAILED|ERROR)([: ]|$)|^E  |^Traceback|^not ok'
 
 usage() {
-  echo "usage: longrun.sh start <name> [--dir D] -- <cmd...> | wait <log> [--max S] | status [--dir D] | stop <log> | state" >&2
+  echo "usage: longrun.sh start <name> [--dir D] [--serial CLASS] [--notify] -- <cmd...> | wait <log> [--max S] | status [--dir D] | stop <log> | state" >&2
   exit 2
 }
 die() { echo "longrun: $*" >&2; exit 2; }
@@ -104,18 +112,50 @@ started() { ps -o lstart= -p "$1" 2>/dev/null | awk '{ $1 = $1; print }'; }
 alive() { kill -0 "$pid" 2>/dev/null && { [ -z "$lstart" ] || [ "$(started "$pid")" = "$lstart" ]; }; }
 running() { alive && [ ! -s "$1.exit" ]; }
 
+queued_behind() { # queued_behind <log>: the holder a --serial job still waits for, else empty
+  local waiting waited
+  waiting=$(grep -c '^waiting for the .* queue (held by ' "$1")
+  waited=$(grep -c '^waited [0-9]*s for the .* queue$' "$1")
+  [ "$waiting" -gt "$waited" ] && grep '^waiting for the .* queue (held by ' "$1" | tail -n 1 | sed 's/^waiting for the \(.*\) queue (held by \(.*\))$/\1 queue: \2/'
+}
+
 running_line() { # running_line <log>
-  local el=$(($(date +%s) - t0))
-  echo "longrun: $name running $(dur "$el"), eta $(eta "$name" "$el"), log=$(q "$1")"
+  local el=$(($(date +%s) - t0)) behind
+  behind=$(queued_behind "$1")
+  if [ -n "$behind" ]; then
+    echo "longrun: $name queued $(dur "$el") for the $behind, log=$(q "$1")"
+  else
+    echo "longrun: $name running $(dur "$el"), eta $(eta "$name" "$el"), log=$(q "$1")"
+  fi
+}
+
+lock_path() { echo "/tmp/longrun-$1-$(id -u).lock"; }
+
+queue_lines() { # each class with a lock file on this host: free, or held by whom
+  local f class holder
+  for f in /tmp/longrun-*-"$(id -u)".lock; do
+    [ -e "$f" ] || continue
+    class=${f#/tmp/longrun-}; class=${class%-"$(id -u)".lock}
+    # A non-blocking flock probe; the holder's label is the file's content.
+    if python3 -c 'import fcntl, sys; fcntl.flock(open(sys.argv[1], "r+"), fcntl.LOCK_EX | fcntl.LOCK_NB)' "$f" 2>/dev/null; then
+      echo "queue $class: free"
+    else
+      holder=$(head -c 4096 "$f" 2>/dev/null)
+      echo "queue $class: held by ${holder:-an unknown run}"
+    fi
+  done
 }
 
 cmd_start() {
-  local name=${1:-} dir='' stamp log n=1 t0 pid eta_now
+  local name=${1:-} dir='' serial='' notify=0 stamp log n=1 t0 pid eta_now extra
   [ $# -gt 0 ] && shift
   case $name in '' | [-.]* | *[!A-Za-z0-9._-]*) usage ;; esac
   while [ $# -gt 0 ]; do
     case $1 in
       --dir) [ $# -ge 2 ] || usage; dir=$2; shift 2 ;;
+      --serial) [ $# -ge 2 ] || usage; serial=$2; shift 2
+                case $serial in '' | [-.]* | *[!A-Za-z0-9._-]*) usage ;; esac ;;
+      --notify) notify=1; shift ;;
       --) shift; break ;;
       *) usage ;;
     esac
@@ -131,6 +171,9 @@ cmd_start() {
     n=$((n + 1)) log=$dir/$name-$stamp-$n.log
   done
   { echo "state=$(tree_state)"; echo "longrun: $name in $PWD: $(printf '%q ' "$@")"; } >>"$log"
+  # The queue holds the job's own command line, so a waiter sees what runs ahead of it, not a pid.
+  [ -z "$serial" ] || set -- python3 -B -I "$here/gate_lock.py" --report "$(lock_path "$serial")" "$serial queue" \
+    "$name in $PWD, log $log" "$@"
   # Before the fork: a quick job can record its own run before this line would read the history.
   eta_now=$(eta "$name" 0)
   # Job control puts the job in its own process group, which stop kills; macOS has no setsid.
@@ -139,17 +182,26 @@ cmd_start() {
     "$@"
     rc=$?
     el=$(($(date +%s) - t0))
-    echo "longrun: exit=$rc after $(dur "$el")"
+    # gate_lock --report says how long the turn took to come; the history keeps the run alone.
+    waited=$(sed -n 's/^waited \([0-9]*\)s for the .* queue$/\1/p' "$log" | tail -n 1)
+    echo "longrun: exit=$rc after $(dur "$el")${waited:+ ($(dur "$waited") of it queued)}"
     f=$(history_file "$name")
-    mkdir -p "$(dirname "$f")" && printf '%s\t%s\t%s\n' "$(date +%s)" "$el" "$rc" >>"$f"
+    mkdir -p "$(dirname "$f")" && printf '%s\t%s\t%s\n' "$(date +%s)" "$((el - ${waited:-0}))" "$rc" >>"$f"
     # Last, so a reader that sees .exit also sees the history entry.
     echo "$rc" >"$log.exit"
+    if [ "$notify" = 1 ]; then
+      "$here/pane-notify.sh" "longrun: $name exit=$rc after $(dur "$el"), log=$(q "$log"); next: $(q "$self") wait $(q "$log")" ||
+        echo "longrun: notify failed; the result is above and in $log.exit"
+    fi
   ) </dev/null >>"$log" 2>&1 &
   pid=$!
   set +m
   # Written whole and renamed, so status never reads a half-written file.
   echo "$pid $t0 $name $(started "$pid")" >"$log.pid.tmp" && mv "$log.pid.tmp" "$log.pid"
-  echo "longrun: started $name pid=$pid log=$(q "$log") eta=$eta_now; next: $(q "$self") wait $(q "$log")"
+  extra=''
+  [ -z "$serial" ] || extra=" in the $serial queue"
+  [ "$notify" = 0 ] || extra="$extra, notifies this pane"
+  echo "longrun: started $name pid=$pid log=$(q "$log") eta=$eta_now$extra; next: $(q "$self") wait $(q "$log")"
 }
 
 cmd_wait() {
@@ -170,7 +222,7 @@ cmd_wait() {
     rc=''
     alive || rc=died
     [ -s "$log.exit" ] && rc=$(cat "$log.exit")
-    new=$(grep -E '^(pass|fail|skip) [^ ]' "$log" | tail -n +$((seen + 1)))
+    new=$(grep -E '^(pass|fail|skip) [^ ]|^(waiting for|waited [0-9]+s for) the .* queue' "$log" | tail -n +$((seen + 1)))
     if [ -n "$new" ]; then
       echo "$new"
       seen=$((seen + $(echo "$new" | wc -l)))
@@ -208,6 +260,7 @@ cmd_status() {
   if [ -r /proc/loadavg ]; then load=$(cut -d' ' -f1 /proc/loadavg)
   else load=$(sysctl -n vm.loadavg | awk '{ print $2 }'); fi
   echo "load $load on $(getconf _NPROCESSORS_ONLN) cpus"
+  queue_lines
   for p in "$dir"/*.log.pid; do
     # Skip rather than die: one bad file must not hide the jobs after it.
     if read_job "${p%.pid}" && running "${p%.pid}"; then
