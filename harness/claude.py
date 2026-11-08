@@ -46,10 +46,21 @@ def merge_notification(groups: list[Any], hook: str) -> str | None:
 
 
 def merge_notify(data: dict[str, Any], notify: str, events: dict[str, str]) -> str | None:
-    labels = []
+    prefix = command(notify) + " "
+    labels: list[str | None] = []
     for event, state in events.items():
-        hook = command(notify) + " " + state
+        hook = prefix + state
         groups = hook_groups(data, event)
+        # A state changed in managed.json replaces the old command; leaving both runs both states.
+        stale = False
+        for group in groups:
+            kept = [h for h in group.get("hooks", [])
+                    if not (str(h.get("command", "")).startswith(prefix) and h.get("command") != hook)]
+            stale = stale or len(kept) != len(group.get("hooks", []))
+            group["hooks"] = kept
+        groups[:] = [g for g in groups if g.get("hooks")]
+        if stale:
+            labels.append("DRIFT")
         if event == "Notification":
             labels.append(merge_notification(groups, hook))
             continue

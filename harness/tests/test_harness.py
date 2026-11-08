@@ -193,8 +193,22 @@ class ClaudeNotifyTests(HarnessCase):
         self.apply("claude.notify", profile="wsl")
         helper = shlex.quote(str(self.home / ".local/bin/bootstrap-notify"))
         self.assertEqual(self.commands("UserPromptSubmit"), [helper + " processing"])
-        self.assertEqual(self.commands("StopFailure"), [helper + " waiting"])
+        self.assertEqual(self.commands("StopFailure"), [helper + " error"])
         self.assertEqual(self.commands("PostToolBatch"), [helper + " processing"])
+
+    def test_a_changed_state_replaces_the_old_helper_command(self):
+        helper = shlex.quote(str(self.home / ".local/bin/bootstrap-notify"))
+        path = self.settings({"hooks": {"StopFailure": [{"hooks": [
+            {"type": "command", "command": helper + " waiting"},
+            {"type": "command", "command": "/opt/keep"}]}]}})
+        check = self.apply("--check", "claude.notify", profile="wsl")
+        self.assertEqual(check.returncode, 1)
+        self.assertIn("DRIFT", check.stdout)
+        self.apply("claude.notify", profile="wsl")
+        self.assertEqual(self.commands("StopFailure"), ["/opt/keep", helper + " error"])
+        before = path.read_bytes()
+        self.apply("claude.notify", "--stamp", "again", profile="wsl")
+        self.assertEqual(path.read_bytes(), before)
 
 
 class ClaudeBackgroundTests(HarnessCase):

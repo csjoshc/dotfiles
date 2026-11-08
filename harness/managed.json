@@ -18,7 +18,7 @@
           "PermissionRequest": "waiting",
           "Notification": "waiting",
           "Stop": "done",
-          "StopFailure": "waiting",
+          "StopFailure": "error",
           "PostToolBatch": "processing"
         }
       },
