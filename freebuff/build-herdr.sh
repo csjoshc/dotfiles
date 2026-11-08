@@ -1,0 +1,124 @@
+#!/usr/bin/env bash
+# Builds Freebuff with the Herdr reporter and installs it at the npm launcher's binary path,
+# so plain `freebuff` reports. A Freebuff release replaces it; rerun this (BOM.md, WezTerm).
+set -euo pipefail
+
+# Public mirror snapshot and npm release this patch was written for. A newer release needs a
+# new snapshot, a rebased patch, and both values bumped together.
+RELEASE=0.2.36
+BASE=5d8bd24
+MIRROR=https://github.com/CodebuffAI/freebuff
+BUN_VERSION=1.3.14
+
+HERE=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+REPO=$(cd -- "$HERE/.." && pwd)
+SRC=${FREEBUFF_SRC:-$HOME/src/freebuff}
+CONFIG_DIR=${XDG_CONFIG_HOME:-$HOME/.config}/manicode
+BINARY=$CONFIG_DIR/freebuff
+METADATA=$CONFIG_DIR/freebuff-metadata.json
+STAMP=$CONFIG_DIR/freebuff-herdr.stamp
+PATCH=$REPO/freebuff/patches/herdr-agent-state.patch
+case $(uname -m) in
+  x86_64) TARGET=linux-x64 ;;
+  aarch64|arm64) TARGET=linux-arm64 ;;
+  *) echo "error: unsupported architecture $(uname -m); this build targets Linux" >&2; exit 1 ;;
+esac
+PATCH_SHA=$(python3 -c 'import hashlib,sys;print(hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest())' "$PATCH")
+
+# The launcher spawns $BINARY and trusts $METADATA. The stamp catches a changed patch or release,
+# which the installed binary alone cannot show.
+installed() {
+  [[ -x $BINARY ]] && grep -qa report-agent "$BINARY" || return 1
+  grep -q "\"version\": \"$RELEASE\"" "$METADATA" 2>/dev/null || return 1
+  [[ $(cat "$STAMP" 2>/dev/null) == "$RELEASE $TARGET $PATCH_SHA" ]]
+}
+if [[ ${1:-} == --installed ]]; then
+  if installed; then echo "installed: $BINARY reports to Herdr ($RELEASE)"; exit 0; fi
+  echo "missing: no Freebuff $RELEASE build with the Herdr reporter at $BINARY"
+  exit 1
+fi
+# The launcher and the binary must be the same release: the launcher supplies env the build
+# reads, and a newer launcher would replace this binary on its next run.
+launcher_version=''
+if command -v npm >/dev/null 2>&1; then
+  launcher_root=$(npm root -g 2>/dev/null)/freebuff
+  launcher_version=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["version"])' "$launcher_root/package.json" 2>/dev/null || true)
+fi
+if [[ $launcher_version != "$RELEASE" ]]; then
+  command -v npm >/dev/null 2>&1 || { echo "error: npm is required to install freebuff@$RELEASE" >&2; exit 1; }
+  echo "installing the Freebuff $RELEASE launcher"
+  npm install --global "freebuff@$RELEASE"
+fi
+
+if installed; then
+  echo "ok: $BINARY already reports to Herdr ($RELEASE)"
+  exit 0
+fi
+
+bun_bin=$(command -v bun || true)
+if [[ -z $bun_bin && -x $HOME/.bun/bin/bun ]]; then bun_bin=$HOME/.bun/bin/bun; fi
+if [[ -z $bun_bin ]]; then
+  echo "installing bun $BUN_VERSION to $HOME/.bun"
+  # The installer appends PATH lines to the shell rc it finds; a throwaway HOME keeps a
+  # dotfiles-managed rc untouched, while BUN_INSTALL still points at the real ~/.bun.
+  tmp_home=$(mktemp -d)
+  bun_install=$HOME/.bun
+  env HOME="$tmp_home" BUN_INSTALL="$bun_install" bash -c "set -o pipefail; curl -fsSL https://bun.sh/install | bash -s -- bun-v$BUN_VERSION"
+  rm -rf -- "$tmp_home"
+  bun_bin=$bun_install/bin/bun
+fi
+# build.ts spawns `bun` by name, so its directory has to be on PATH for the child.
+bun_dir=$(dirname -- "$bun_bin")
+export PATH="$bun_dir:$PATH"
+
+if ! git -C "$SRC" rev-parse --git-dir >/dev/null 2>&1; then
+  # GitHub refuses a commit id as a ref, and a shallow clone of main loses the snapshot once
+  # main moves, so this takes the whole public history once and then pins the snapshot.
+  echo "cloning $MIRROR into $SRC"
+  mkdir -p "$(dirname -- "$SRC")"
+  git clone --quiet "$MIRROR" "$SRC"
+  git -C "$SRC" checkout -q --detach "$BASE"
+fi
+head=$(git -C "$SRC" rev-parse HEAD)
+[[ $head == "$BASE"* ]] || {
+  echo "error: $SRC is at $head, not the $BASE snapshot; check that commit out or set FREEBUFF_SRC" >&2
+  exit 1
+}
+
+if git -C "$SRC" apply --reverse --check "$PATCH" 2>/dev/null; then
+  echo "patch already applied in $SRC"
+elif git -C "$SRC" apply --check "$PATCH" 2>/dev/null; then
+  git -C "$SRC" apply "$PATCH"
+  echo "applied $PATCH"
+else
+  echo "error: the patch does not apply to $SRC; rebase freebuff/patches/herdr-agent-state.patch, written against $BASE" >&2
+  exit 1
+fi
+
+# The binary reads these as build-time constants (common/src/env-schema.ts), so without them it
+# dies on startup. Values follow freebuff/e2e/README.md, with analytics on a dead port.
+export NEXT_PUBLIC_CB_ENVIRONMENT=prod
+export NEXT_PUBLIC_CODEBUFF_APP_URL=https://www.codebuff.com
+export NEXT_PUBLIC_FREEBUFF_APP_URL=https://freebuff.com
+export NEXT_PUBLIC_SUPPORT_EMAIL=support@freebuff.com
+export NEXT_PUBLIC_POSTHOG_API_KEY=test
+export NEXT_PUBLIC_POSTHOG_HOST_URL=http://127.0.0.1:9
+export NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY=test
+export NEXT_PUBLIC_STRIPE_CUSTOMER_PORTAL=http://127.0.0.1:9
+export NEXT_PUBLIC_WEB_PORT=3000
+
+# A fresh clone has no node_modules; the frozen lockfile keeps the build reproducible.
+(cd "$SRC" && "$bun_bin" install --frozen-lockfile && "$bun_bin" freebuff/cli/build.ts "$RELEASE")
+grep -qa report-agent "$SRC/cli/bin/freebuff" || {
+  echo "error: the build does not contain the Herdr reporter" >&2
+  exit 1
+}
+
+install -d "$CONFIG_DIR"
+install -m 0755 "$SRC/cli/bin/freebuff" "$BINARY"
+if [[ -f $SRC/cli/bin/tree-sitter.wasm ]]; then
+  install -m 0644 "$SRC/cli/bin/tree-sitter.wasm" "$CONFIG_DIR/tree-sitter.wasm"
+fi
+printf '{\n  "version": "%s",\n  "target": "%s"\n}\n' "$RELEASE" "$TARGET" > "$METADATA"
+printf '%s %s %s\n' "$RELEASE" "$TARGET" "$PATCH_SHA" > "$STAMP"
+echo "installed $BINARY ($RELEASE, $TARGET); a Freebuff release replaces it, so rerun this after one"

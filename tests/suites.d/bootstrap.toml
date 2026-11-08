@@ -66,6 +66,10 @@
   "zsh/starship.toml",
   "zsh/zshrc",
 ]
+"tests/bootstrap/freebuff_herdr_test.py" = [
+  "freebuff/build-herdr.sh",
+  "freebuff/patches/herdr-agent-state.patch",
+]
 "tests/bootstrap/gh_gate_rulebook_test.py" = [
   "agents/cc-safety-net/*",
   "bootstrap.sh",
