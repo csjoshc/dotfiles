@@ -6,7 +6,7 @@ Explicit `WEZTERM_FRONTEND=tmux|native` backups and the persistent `frontend` fi
 Restart WezTerm after switching; never terminate servers holding work.
 Herdr owns detection, attention ordering and notifications, not the custom tint/error/age policy of the backups.
 The accepted differences and incomplete cross-platform acceptance are recorded below.
-The [generated keybinding reference](docs/terminal-bindings.md) maps iTerm2 (Mac), WezTerm (Mac/Windows) and versioned Windows Terminal defaults. Native definitions in `iterm2/lib/iterm_profile.py` and `wezterm/lib/shortcuts.lua` own configured shortcuts and their stable behavior IDs; `Cmd+/` (Alt+/ on Windows) shows the configured helper. Run `python tools/terminal_bindings.py --check` to reject stale output. Inherited defaults and unverified mappings are labeled explicitly.
+The [generated keybinding reference](docs/terminal-bindings.md) maps iTerm2 (Mac) and WezTerm (Mac/Windows). Native definitions in `iterm2/lib/iterm_profile.py` and `wezterm/lib/shortcuts.lua` own configured shortcuts and their stable behavior IDs; `Cmd+/` (Alt+/ on Windows) shows the configured helper. Run `python tools/terminal_bindings.py --check` to reject stale output. Inherited defaults and unverified mappings are labeled explicitly.
 This table records the retained tmux/native backups, not claims about Herdr's presentation.
 The Herdr implementation and accepted gaps are tracked in the Herdr section below.
 A change to one column is not done until the other columns are updated or a gap row is added.
@@ -58,7 +58,7 @@ Exports go to the Git root's `.handoff/`, or the home directory's `.handoff/` ou
 | iTerm2 daemon and shortcut help | `iterm2/tests/daemon_test.py` `ScrollbackTests`: repository/nested cwd and home fallback, history plus visible lines, spaces/Unicode, decoded OSC 52 path, no copy after write failure | Run the updated daemon and press Cmd+Shift+S; paste the path and open the transcript. The installer snapshots the daemon, so editing the checkout alone does not update the running copy. |
 | WezTerm Mac and Windows shortcuts | `wezterm/tests/logic_test.lua`: invoke the bound save callback, read the file at clipboard publication, check the notification and write-failure behavior; `windows_test.lua` checks platform shortcut parity | Verify the real GUI clipboard on each OS; the Windows WSL crossing still requires `wezterm/tests/run.ps1` on Windows. |
 | Generated mapping and help descriptions | `tests/terminal_bindings_test.py`: `scrollback.save_handoff` descriptions/chords, iTerm2 RPC and clipboard preference, every target and its gaps | Mapping status is configuration evidence, not GUI acceptance. |
-| Windows Terminal | The generated map describes upstream defaults only and remains unverified; configured WSL/tmux export is covered separately by `wsl/tests/test_tmux_shortcuts.py` | Verify native clipboard delivery through the configured WSL/tmux session on Windows. |
+| Windows Terminal | Not in the generated map, since its settings belong to the user; configured WSL/tmux export is covered separately by `wsl/tests/test_tmux_shortcuts.py` | Verify native clipboard delivery through the configured WSL/tmux session on Windows. |
 
 ## Which agents flag in tmux/native backups
 
