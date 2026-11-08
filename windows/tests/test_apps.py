@@ -432,6 +432,7 @@ class AppsTests(unittest.TestCase):
         self.assertNotEqual(self.run_ps(cmd).returncode, 0)
         self.assertEqual(path.read_text(), collision)
 
+    @unittest.skipUnless(os.name == 'nt', 'Linux pwsh treats dotfiles as hidden: Get-Item without -Force misses home/.gitconfig')
     def test_native_git_include_keeps_identity_credentials_and_shared_file(self):
         path = self.root / "home/.gitconfig"
         path.write_text('[user]\n name = Native Person\n email = native@example.invalid\n[credential]\n helper = keep\n')

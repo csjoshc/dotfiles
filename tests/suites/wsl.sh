@@ -1,10 +1,11 @@
 # shellcheck shell=bash disable=SC2154,SC2034 # run.sh defines and reads the shared variables
 # Sourced by tests/run.sh, which defines repo, changed, workers, not_e2e, status, suite and report.
+# Native on Linux; elsewhere in the Ubuntu container (tests/container/run.sh).
 run_wsl() {
-  if [[ $(uname -s) != Linux ]]; then
-    report wsl skip "unsupported (Linux only; run wsl/tests/run.sh in Ubuntu)"
+  local flag=(); [[ $strict -eq 1 ]] && flag=(--strict)
+  if [[ $(uname -s) == Linux ]]; then
+    "$repo/wsl/tests/run.sh" "${flag[@]}" || status=1
     return
   fi
-  local flag=(); [[ $strict -eq 1 ]] && flag=(--strict)
-  "$repo/wsl/tests/run.sh" "${flag[@]}" || status=1
+  container_suite wsl bash wsl/tests/run.sh ${flag[@]+"${flag[@]}"}
 }
