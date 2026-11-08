@@ -33,12 +33,18 @@ class FanoutTests(unittest.TestCase):
                              'if a[0]=="return":\n'
                              ' with open(os.environ["COUNTER"]+".returns","a") as f: f.write(json.dumps(a)+"\\n")\n'
                              ' sys.exit(0)\n'
+                             # Rollback re-reads the pool to prove it still owns a lease before returning it.
+                             'leases=Path(os.environ["COUNTER"]+".leases")\n'
+                             'if a[0]=="status":\n'
+                             ' rows=leases.read_text().splitlines() if leases.exists() else []\n'
+                             ' print(json.dumps([json.loads(r) for r in rows])); sys.exit(0)\n'
                              'p=Path(os.environ["COUNTER"])\nn=int(p.read_text())+1 if p.exists() else 1\n'
                              'p.write_text(str(n))\n'
                              'if str(n)==os.environ.get("FAIL_LEASE_AT"): sys.exit(2)\n'
                              'lease=str(Path(os.environ["LEASE_ROOT"])/("lease"+str(n)))\n'
-                             'print(json.dumps(dict(path=lease,lease_id="lease-"+str(n),'
-                             'lease_holder=a[a.index("--lease-holder")+1])) if "--json" in a else lease)\n')
+                             'row=dict(path=lease,lease_id="lease-"+str(n),lease_holder=a[a.index("--lease-holder")+1])\n'
+                             'with open(leases,"a") as f: f.write(json.dumps(row)+"\\n")\n'
+                             'print(json.dumps(row) if "--json" in a else lease)\n')
         treehouse.chmod(0o755)
         self.records = self.root / 'records'
         self.records.mkdir()

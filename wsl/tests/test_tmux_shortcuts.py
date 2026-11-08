@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import cast
 from urllib.parse import quote
 
+import pytest
 from test_inline_image import write_png
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -219,6 +220,7 @@ class TmuxShortcutTests(unittest.TestCase):
         self.assertEqual(second.read_bytes(), typed + pasted)
         self.assertEqual(outside.read_bytes(), b'')
 
+    @pytest.mark.slow
     def test_broadcast_status_badge_tracks_the_active_window_and_toggle(self):
         self.tmux('split-window', '-d', 'sleep 120')
         other = self.tmux('new-window', '-d', '-P', '-F', '#{window_id}', 'sleep 120').stdout.strip()
@@ -710,6 +712,7 @@ class TmuxShortcutTests(unittest.TestCase):
         self.assertFalse(log.exists())
         self.assertEqual(self.tmux('show-buffer').stdout.strip(), 'clipboard stays')
 
+    @pytest.mark.slow
     @unittest.skipUnless(shutil.which('fzf') and shutil.which('zoxide'), 'requires Linux fzf and zoxide')
     def test_prefix_shift_w_workspace_switches_creates_reuses_and_cancels(self):
         payload = b'\x02W'

@@ -11,12 +11,16 @@ ROOT = Path(__file__).resolve().parents[2]
 class HelperExecutableTests(unittest.TestCase):
     def test_public_helpers_execute_from_the_git_index(self):
         expected = [('wsl/fanout.sh', 'run inside tmux', 1),
-                    ('wsl/scrollback.py', 'run inside a tmux pane', 1),
+                    ('wsl/scrollback.py', 'run inside a tmux or Herdr pane', 1),
                     ('wsl/jump-agent.py', 'usage:', 1),
                     ('agents/notes-store-check.sh', 'is missing', 1)]
         for source, diagnostic, code in expected:
             with self.subTest(source=source), tempfile.TemporaryDirectory(prefix='bootstrap executable ') as temp:
-                subprocess.run(['git', 'checkout-index', '--prefix=' + temp + '/', '--', source],
+                # Installed helpers link into the checkout, so sibling modules (herdr_backend) are present.
+                siblings = subprocess.run(['git', 'ls-files', '--', f':(glob){Path(source).parent}/*.py'],
+                                          cwd=ROOT, check=True, capture_output=True, text=True).stdout.split()
+                paths = [source, *(path for path in siblings if path != source)]
+                subprocess.run(['git', 'checkout-index', '--prefix=' + temp + '/', '--', *paths],
                                cwd=ROOT, check=True, capture_output=True)
                 env = dict(os.environ, HOME=temp, TMUX='', TMUX_PANE='')
                 try:
