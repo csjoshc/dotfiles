@@ -1,6 +1,7 @@
 -- Clickable output: file paths (with :line:col) open in the editor, owner/repo#123 opens the PR,
 -- and Jira keys open the ticket. WezTerm's own URL rules stay first so they win on overlaps.
--- A plain click copies the link text; Cmd+click (Ctrl+click off the Mac) opens it.
+-- A plain click copies the link text; Cmd+click (Ctrl+click off the Mac) opens it; Cmd+Shift+click
+-- hands a file to the frontend's `side_open` (fresh in a pane beside the clicked one) where it has one.
 local wezterm = require("wezterm")
 local platform = require("platform")
 local util = require("util")
@@ -71,7 +72,10 @@ local WIN_PATH = [[\b[A-Za-z]:[\\/](?:[\w.@+ -]+[\\/])*[\w.@+-]+(?:\.[A-Za-z0-9]
 -- Also matches look-alikes such as UTF-8 and SHA-256; a rule cannot tell them from tickets.
 local JIRA_KEY = [[\b[A-Z][A-Z0-9]{1,9}-\d+\b]]
 
-function M.apply(config)
+-- options.side_open(window, pane, editor, target) opens the clicked text in `editor` beside the pane;
+-- a frontend that cannot leaves it nil and Cmd+Shift+click opens like Cmd+click.
+function M.apply(config, options)
+	local side_open = options and options.side_open
 	local rules = wezterm.default_hyperlink_rules()
 	table.insert(rules, { regex = PATH_WITH_DIR, format = "fileline:$0" })
 	table.insert(rules, { regex = PATH_WITH_LINE, format = "fileline:$0" })
@@ -97,9 +101,15 @@ function M.apply(config)
 		[[\b[\w.-]+/[\w.-]+#\d+\b]],
 	}
 
-	-- The open-uri event is the only place a click exposes the link under the cursor, so the plain
-	-- click sets this flag and the handler copies instead of opening.
-	local copy_only = false
+	-- The open-uri event is the only place a click exposes the link under the cursor, so the click
+	-- bindings set these flags and the handler copies, or opens beside the pane, instead of opening.
+	local copy_only, to_side = false, false
+	local function complete(window, pane)
+		window:perform_action(act.CompleteSelectionOrOpenLinkAtMouseCursor("ClipboardAndPrimarySelection"), pane)
+	end
+	local function holds_open_mod(window)
+		return window:keyboard_modifiers():find(platform.open_mod) ~= nil
+	end
 	-- TUIs cannot report the open key, so it bypasses mouse reporting and the NONE binding checks
 	-- for it. Pair its Down with its Up binding; swallow focus clicks rather than forwarding them.
 	config.swallow_mouse_click_on_pane_focus = true
@@ -108,8 +118,8 @@ function M.apply(config)
 			event = { Up = { streak = 1, button = "Left" } },
 			mods = "NONE",
 			action = wezterm.action_callback(function(window, pane)
-				copy_only = not window:keyboard_modifiers():find(platform.open_mod)
-				window:perform_action(act.CompleteSelectionOrOpenLinkAtMouseCursor("ClipboardAndPrimarySelection"), pane)
+				copy_only = not holds_open_mod(window)
+				complete(window, pane)
 				copy_only = false
 			end),
 		},
@@ -123,6 +133,41 @@ function M.apply(config)
 			mods = platform.open_mod,
 			action = act.Nop,
 		},
+		{
+			event = { Up = { streak = 1, button = "Left" } },
+			mods = platform.open_mod .. "|SHIFT",
+			action = wezterm.action_callback(function(window, pane)
+				to_side = true
+				complete(window, pane)
+				to_side = false
+			end),
+		},
+		{
+			event = { Down = { streak = 1, button = "Left" } },
+			mods = platform.open_mod .. "|SHIFT",
+			action = act.Nop,
+		},
+		-- Over a mouse-capturing TUI (Herdr) WezTerm strips the open key before matching, so the
+		-- side-pane chord arrives as a bare Shift click; without the key held these keep WezTerm's
+		-- own Shift+click, which extends the selection and then completes or opens it.
+		{
+			event = { Up = { streak = 1, button = "Left" } },
+			mods = "SHIFT",
+			action = wezterm.action_callback(function(window, pane)
+				to_side = holds_open_mod(window)
+				complete(window, pane)
+				to_side = false
+			end),
+		},
+		{
+			event = { Down = { streak = 1, button = "Left" } },
+			mods = "SHIFT",
+			action = wezterm.action_callback(function(window, pane)
+				if not holds_open_mod(window) then
+					window:perform_action(act.ExtendSelectionToMouseCursor("Cell"), pane)
+				end
+			end),
+		},
 	}
 
 	wezterm.on("open-uri", function(window, pane, uri)
@@ -134,6 +179,16 @@ function M.apply(config)
 		local target = uri:match("^fileline:(.*)$")
 		if not target then
 			return nil -- not ours: let WezTerm open it
+		end
+		if to_side then
+			-- The raw text goes across: under Herdr this pane's cwd is the client's, not the clicked
+			-- pane's, so the frontend resolves relative paths against the pane it knows.
+			local editor = util.find_bin(platform.bin_candidates("fresh"))
+			if side_open and editor then
+				side_open(window, pane, editor, target)
+				return false
+			end
+			wezterm.log_info("links: no side pane here (" .. (editor and "frontend" or "fresh missing") .. "); opening normally")
 		end
 		local path, line, col = M.parse_target(target)
 		path = absolute(path, util.pane_cwd(pane))

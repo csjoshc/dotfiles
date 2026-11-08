@@ -238,3 +238,93 @@ def test_review_keeps_other_herdr_errors(review, tmp_path):
     with pytest.raises(ValueError, match="plugin_disabled"):
         review(space, TREE)
     assert space.notified == []
+
+
+@pytest.mark.parametrize(("root", "cwd", "expected"), [
+    (TREE, REPO, [TREE, REPO]),  # an agent at the primary checkout that claimed a worktree: the claim's version
+    (REPO, REPO + "/src", [REPO + "/src", REPO]),  # a shell in a subdirectory: its own paths, then root-relative ones
+    (TREE, TREE, [TREE]),
+    (None, "/tmp/plain", ["/tmp/plain"]),
+])
+def test_relative_paths_try_the_cwd_first_unless_the_pane_sits_outside_its_claimed_worktree(monkeypatch, root, cwd, expected):
+    monkeypatch.syspath_prepend(str(ROOT / "wsl"))
+    commands = importlib.import_module("herdr_commands")
+    assert commands.search_bases(root, cwd) == expected
+
+
+class Editor:
+    """A focused pane whose cwd and claim the edit macro resolves against, recording the launch."""
+
+    def __init__(self, cwd, claim=None):
+        self.env, self.pane = {}, {"pane_id": "w1:p1", "terminal_id": "t1", "cwd": cwd}
+        self.claim, self.launched, self.notified = claim, [], []
+
+    def current(self):
+        return self.pane
+
+    def call(self, method, **params):
+        assert method == "notification.show", method
+        self.notified.append(params)
+        return {}
+
+    def launch(self, cwd, argv, **placement):
+        self.launched.append((cwd, argv, placement))
+        return "w1:p9"
+
+
+@pytest.fixture
+def edit(monkeypatch, tmp_path):
+    """The edit macro over a real primary checkout and worktree layout, with git top levels faked."""
+    monkeypatch.syspath_prepend(str(ROOT / "wsl"))
+    commands = importlib.import_module("herdr_commands")
+    repo, tree = tmp_path / "repo", tmp_path / "repo/.worktrees/a"
+    for base in (repo, tree):
+        (base / "wsl").mkdir(parents=True)
+        (base / "wsl/foo.py").write_text(base.name)
+    monkeypatch.setattr(commands.herdr_worktree, "claimed", lambda client, pane: [client.claim] if client.claim else [])
+    monkeypatch.setattr(commands.herdr_worktree, "toplevel",
+                        lambda path: str(tree) if path.startswith(str(tree)) else str(repo))
+
+    def run(target, cwd=repo, claim=None):
+        client = Editor(str(cwd), claim and str(claim))
+        commands.run(["edit", "/opt/homebrew/bin/fresh", target], client.env, client)
+        return client
+
+    run.repo, run.tree, run.commands = repo, tree, commands  # type: ignore[attr-defined]  # the fixture hands its layout to the tests
+    return run
+
+
+def test_edit_opens_the_claimed_worktrees_file_beside_the_pane_in_that_worktree(edit, capsys):
+    client = edit("wsl/foo.py:12:3", claim=edit.tree)
+    assert client.launched == [(str(edit.tree), ["/opt/homebrew/bin/fresh", f"{edit.tree}/wsl/foo.py:12:3"],
+                                dict(placement="split", target_pane_id="w1:p1", direction="right", focus=True))]
+    assert capsys.readouterr().out == "w1:p9\n"
+
+
+def test_edit_without_a_claim_resolves_against_the_pane_and_starts_at_its_worktree_root(edit):
+    client = edit("foo.py", cwd=edit.repo / "wsl")
+    assert client.launched[0][:2] == (str(edit.repo), ["/opt/homebrew/bin/fresh", f"{edit.repo}/wsl/foo.py"])
+
+
+def test_edit_keeps_an_absolute_path_and_a_root_relative_one_from_a_subdirectory(edit):
+    assert edit(f"{edit.tree}/wsl/foo.py", cwd=edit.repo / "wsl").launched[0][1][1] == f"{edit.tree}/wsl/foo.py"
+    assert edit("wsl/foo.py", cwd=edit.repo / "wsl").launched[0][1][1] == f"{edit.repo}/wsl/foo.py"
+
+
+def test_edit_reports_a_missing_file_as_a_herdr_notification_and_opens_nothing(edit):
+    client = Editor(str(edit.repo))
+    with pytest.raises(ValueError, match="no such file: example.com:8080"):
+        edit.commands.run(["edit", "/opt/homebrew/bin/fresh", "example.com:8080"], client.env, client)
+    assert client.notified == [{"title": "No such file", "body": "example.com:8080"}] and client.launched == []
+
+
+def test_edit_macro_outside_a_pane_uses_the_dotfiles_session_socket(monkeypatch, tmp_path):
+    monkeypatch.syspath_prepend(str(ROOT / "wsl"))
+    commands = importlib.import_module("herdr_commands")
+    seen: list[tuple[list[str], dict[str, str]]] = []
+    monkeypatch.setattr(commands, "run", lambda args, env, client=None: seen.append((args, env)))
+    monkeypatch.setattr(commands.sys, "argv", ["macros.py", "edit", "/bin/fresh", "a.py"])
+    monkeypatch.setattr(commands.os, "environ", {"HOME": str(tmp_path), "XDG_CONFIG_HOME": str(tmp_path / "cfg")})
+    commands.main()
+    assert seen == [(["edit", "/bin/fresh", "a.py"], {"HOME": str(tmp_path), "XDG_CONFIG_HOME": str(tmp_path / "cfg"),
+                                                      "HERDR_SOCKET_PATH": str(tmp_path / "cfg/herdr/sessions/dotfiles/herdr.sock")})]

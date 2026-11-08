@@ -53,7 +53,7 @@ def prepare(environment, *, start=True):
 
     sys.path.insert(0, str(ROOT.parents[1] / "wsl"))
     from appearance import read_mode
-    from herdr_backend import runtime_directory
+    from herdr_backend import runtime_directory, session_socket
 
     env = dict(environment)
     binary = shutil.which("herdr", path=env.get("PATH"))
@@ -62,7 +62,7 @@ def prepare(environment, *, start=True):
     home = Path(env["HOME"])
     directory = runtime_directory(env)
     config = directory / "config.toml"
-    socket_path = Path(env.get("XDG_CONFIG_HOME") or home / ".config") / "herdr/sessions/dotfiles/herdr.sock"
+    socket_path = session_socket(env)
     for key in ("HERDR_SOCKET_PATH", "HERDR_CLIENT_SOCKET_PATH", "HERDR_PANE_ID", "HERDR_ACTIVE_PANE_ID",
                 "HERDR_TAB_ID", "HERDR_WORKSPACE_ID", "HERDR_ACTIVE_TAB_ID", "HERDR_ACTIVE_WORKSPACE_ID",
                 "HERDR_ACTIVE_PANE_CWD", "HERDR_ENV", "TMUX", "TMUX_PANE"):
