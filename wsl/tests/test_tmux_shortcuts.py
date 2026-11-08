@@ -419,6 +419,56 @@ class TmuxShortcutTests(unittest.TestCase):
         self.assertEqual(self.tmux('show-options', '-pqv', '-t', self.pane,
                                   '@bootstrap_agent').stdout.strip(), 'processing')
 
+    def test_prefix_e_clones_right_into_a_new_lease(self):
+        os.write(self.master, b'\x02e')
+        self.until(lambda: len(self.panes()) == 2)
+        self.assertIn(str(self.root / 'lease1'),
+                      self.tmux('list-panes', '-F', '#{pane_current_path}').stdout.splitlines())
+        heights = self.tmux('list-panes', '-F', '#{pane_height}').stdout.splitlines()
+        self.assertEqual(heights[0], heights[1])
+        self.assertEqual(self.tmux('display-message', '-p', '-t', self.pane,
+                                  '#{pane_in_mode}').stdout.strip(), '0')
+
+    def test_prefix_shift_e_clones_down_into_a_new_lease(self):
+        os.write(self.master, b'\x02E')
+        self.until(lambda: len(self.panes()) == 2)
+        self.assertIn(str(self.root / 'lease1'),
+                      self.tmux('list-panes', '-F', '#{pane_current_path}').stdout.splitlines())
+        widths = self.tmux('list-panes', '-F', '#{pane_width}').stdout.splitlines()
+        self.assertEqual(widths[0], widths[1])
+        self.assertEqual(self.tmux('display-message', '-p', '-t', self.pane,
+                                  '#{pane_in_mode}').stdout.strip(), '0')
+
+    def test_prefix_j_selects_a_pane_by_letter_and_q_cancels(self):
+        target = self.tmux('split-window', '-d', '-P', '-F', '#{pane_id}', 'sleep 120').stdout.strip()
+        client = self.tmux('list-clients', '-F', '#{client_name}').stdout.strip()
+        os.write(self.master, b'\x02j')
+        self.until(lambda: b'Jump to pane' in self.output)
+        os.write(self.master, b'b')
+        self.until(lambda: self.tmux('display-message', '-p', '-c', client, '#{pane_id}').stdout.strip() == target)
+        self.assertEqual(self.tmux('display-message', '-p', '-t', target, '#{pane_in_mode}').stdout.strip(), '0')
+        self.output = b''
+        os.write(self.master, b'\x02j')
+        self.until(lambda: b'Jump to pane' in self.output)
+        os.write(self.master, b'q')
+        time.sleep(.05)
+        self.assertEqual(self.tmux('display-message', '-p', '-c', client, '#{pane_id}').stdout.strip(), target)
+
+    def test_prefix_shift_j_swaps_panes_and_keeps_focus(self):
+        target = self.tmux('split-window', '-d', '-P', '-F', '#{pane_id}', 'sleep 120').stdout.strip()
+        def positions():
+            return dict(line.split(':', 1) for line in self.tmux(
+                'list-panes', '-F', '#{pane_id}:#{pane_left},#{pane_top}').stdout.splitlines())
+        before = positions()
+        os.write(self.master, b'\x02J')
+        self.until(lambda: b'Swap panes' in self.output)
+        os.write(self.master, b'b')
+        self.until(lambda: positions().get(self.pane) == before[target])
+        self.assertEqual(positions()[target], before[self.pane])
+        self.assertEqual(set(positions()), set(before))
+        self.assertEqual(self.tmux('display-message', '-p', '#{pane_id}').stdout.strip(), self.pane)
+        self.assertEqual(self.tmux('display-message', '-p', '#{pane_in_mode}').stdout.strip(), '0')
+
     def test_native_palette_scrollback_exports_history_and_copies_the_exact_path(self):
         payload=self.palette_payload('Bootstrap.TmuxScrollback')
         self.tmux('respawn-pane','-k','-t',self.pane,'-c',str(self.repo),

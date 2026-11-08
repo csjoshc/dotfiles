@@ -278,10 +278,7 @@ def broadcast(client):
 def toggle_appearance(client):
     import appearance
 
-    if sys.platform == "darwin":
-        mode = appearance.toggle(appearance.state_path(), [])
-    else:
-        mode = appearance.toggle_system()
+    mode = appearance.toggle_system()
     subprocess.run([sys.executable, str(ROOT.parent / "wezterm/herdr/attach.py"), "--refresh"],
                    env=client.env, check=True, timeout=15)
     print(mode)

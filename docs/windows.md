@@ -24,7 +24,7 @@ See [operations](operations.md#after-a-pull-dt) for applying and acknowledging c
 
 ## Terminal and development workflow
 
-Windows bootstrap now leaves Windows Terminal's existing user settings and profile untouched; WezTerm is the managed frontend. Windows Terminal is no longer installed by host bootstrap; any existing user installation remains untouched. Remaining legacy integrations are retired in subsequent slices under #216. VS Code still gets missing-only Windows defaults and Remote WSL, with login zsh as its Linux terminal profile. Existing settings and keybindings are preserved.
+Windows bootstrap neither installs Windows Terminal nor touches its user settings, profiles and shortcuts; WezTerm is the managed frontend. An existing Windows Terminal installation, and anything an earlier bootstrap run wrote there (profile, fragment, bindings), stays until you remove it. VS Code still gets missing-only Windows defaults and Remote WSL, with login zsh as its Linux terminal profile. Existing settings and keybindings are preserved.
 
 Keep Linux development checkouts under Linux home, such as `~/Projects`, rather than building through `/mnt/c`.
 The unified dotfiles checkout is the exception: keep one Windows-readable checkout at `%USERPROFILE%\dotfiles`, because `bootstrap.ps1` passes its own checkout path into WSL.
@@ -43,7 +43,7 @@ The Windows installer links the primary checkout, so the backend becomes availab
 
 Windows Terminal's font installs per-user (HKCU Fonts registry and files under `%LOCALAPPDATA%\Microsoft\Windows\Fonts`), without machine-wide elevation.
 
-In Windows Terminal, use `tmux new-session -A -s main` for persistent sessions. Closing Terminal disconnects; WSL shutdown/reboot ends the processes. Standard tmux navigation remains available, with cwd-aware splits; `tmux select-layout tiled` arranges panes, and zoxide's `z`/`zi` handle directory discovery. Terminal-level shortcut parity with Mac iTerm2 is applied; remaining gaps are in `PARITY.md`.
+In Windows Terminal, use `tmux new-session -A -s main` for persistent sessions. Closing Terminal disconnects; WSL shutdown/reboot ends the processes. Standard tmux navigation remains available, with cwd-aware splits; `tmux select-layout tiled` arranges panes, and zoxide's `z`/`zi` handle directory discovery. Bootstrap applies no Terminal shortcuts; WezTerm carries the Mac shortcut parity described in `PARITY.md`.
 
 `bootstrap-clone <program> [arguments...]` leases another worktree through treehouse and starts exact argv in a new tmux pane.
 Outside a Git repository, clone and fan-out launch fresh programs in the same directory without initializing Git or acquiring a lease.
@@ -132,7 +132,7 @@ These checks do not verify native Windows onboarding or real Obsidian indexing, 
 
 Obsidian plugin selection: `windows/lib/host.ps1` declares Windows-skipped and Windows-removed plugins; the shared vault engine in `lib/vaults.sh` receives those lists through `BOOTSTRAP_SKIP_PLUGINS` and `BOOTSTRAP_REMOVE_PLUGINS`. Skipped ids remain per-vault; removed ids are pruned from the enabled list by the engine. The engine's default skips only `obsidian-excalidraw-plugin`, so Mac behavior is unchanged. Because the Importer plugin is removed from Windows vaults, its `minAppVersion: 1.13.0` does not raise the compatibility floor; Obsidian 1.12.7+ suffices unless another shared plugin demands more.
 
-WSL zsh reports the current directory with OSC 9;9 (`wsl/zshrc`), so Windows Terminal's duplicate actions open in it.
+WSL zsh does not report its directory to Windows Terminal, so duplicate actions there open in the profile's starting directory.
 Agent jump and other pane macros run through the shared tmux bindings.
 Distro names with spaces require `--distribution-id` for `wsl.exe` command lines.
 

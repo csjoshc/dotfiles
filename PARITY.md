@@ -88,7 +88,7 @@ Claude's idle notification is not wired: it fires about a minute after the agent
 | Border along the window edge around the active pane | WezTerm tmux backup | tmux draws borders only between panes; the active pane is marked by its lighter background, blue label and blue shared edges |
 | Active-pane label in the tab pill caps on the bottom pane edge | iTerm2, Windows Terminal | the WezTerm tmux config draws it with `pane-border-format`; iTerm2 keeps its own pane title placement, and parity is not required for this look |
 | Hover color on tabs | WezTerm tmux backup | the tmux status line has no hover state |
-| Light mode (Cmd+Shift+T) | Windows Terminal full-screen apps | Windows Terminal sends Alt+Shift+T to the WSL shell or tmux; a full-screen app receives it instead. |
+| Light mode (Cmd+Shift+T) | Windows Terminal | WSL zsh and tmux leave the sequence its Alt+Shift+T sends unbound; use tmux prefix T. |
 | Live light-mode switch from WezTerm to iTerm2 | iTerm2 | the daemon reads the state file when iTerm2 gains focus, not on every write; an unfocused iTerm2 window keeps the old colors until then |
 | Relative Cmd/Alt+click paths after `cd` without refocusing | WezTerm tmux backup | tmux does not pass a pane's own OSC 7 through; the frontend sends the pane directory on focus only |
 | OpenCode resumed-session clone and fan-out | WezTerm Mac tmux backup (unverified) | ported through `wsl/procinfo.py` but not run live on Mac; macOS hides the environment of Apple platform binaries, so the service-home check fails closed there |
@@ -118,7 +118,7 @@ Claude's idle notification is not wired: it fires about a minute after the agent
 
 ## Windows frontend acceptance
 
-Windows Terminal uses `windows/terminal.json` with WSL/tmux macros.
+Windows Terminal keeps the user's own settings; bootstrap no longer installs a profile or bindings for it.
 WezTerm uses `wezterm/herdr/` in its WSL domain by default, with explicit tmux and native backups.
 The existing Windows acceptance evidence below predates Herdr and does not verify the new default.
 Both use `wsl/` for Linux process identity, leases and session guards.
@@ -148,7 +148,7 @@ What owns what, so an agent can tell which file to change:
 |---|---|
 | Panes, tabs, layout, sizes | the tmux server `-L wezterm`; WezTerm draws one pane per window, so the GUI/mux size desyncs of the native setup cannot happen |
 | Agent status | `wsl/notify.sh` owns tmux pane state. The WezTerm server projects tint and badges, clears them on focus and uses OSC 777 for banners. |
-| Keys | `wezterm/lib/shortcuts.lua` chords and behavior ids; `tmux_frontend.lua` maps each to a tmux user key (`ESC [ 9000+n ~`) bound in `wezterm/tmux/tmux.conf`; WezTerm keeps unclaimed Meta input available to programs, while Windows Terminal keeps its root Alt macros; WezTerm's own tab and pane chords (Ctrl+Tab, Cmd+Shift+[ ], Ctrl+Shift+T, Ctrl+Alt+" and %) go to the same user keys (`tmux_frontend.lua` `NATIVE_DEFAULTS`, plus `WINDOWS_DEFAULTS` on Windows) |
+| Keys | `wezterm/lib/shortcuts.lua` chords and behavior ids; `tmux_frontend.lua` maps each to a tmux user key (`ESC [ 9000+n ~`) bound in `wezterm/tmux/tmux.conf`; unclaimed Meta input reaches programs, since `wsl/tmux.conf` binds no root Alt+letter macros; WezTerm's own tab and pane chords (Ctrl+Tab, Cmd+Shift+[ ], Ctrl+Shift+T, Ctrl+Alt+" and %) go to the same user keys (`tmux_frontend.lua` `NATIVE_DEFAULTS`, plus `WINDOWS_DEFAULTS` on Windows) |
 | Tab bar and badges | tab pills: the `@bar_` formats in `wezterm/tmux/tmux.conf`, so a tab open, close or switch never waits on a job; `repo@branch` labels and the right-side badges: `wezterm/tmux/bar.py`; both ported from `agent_status.lua`, and a tab rule change lands in both |
 | Sessions | `wezterm/tmux/attach.sh`: one session per window, reattach on reopen, idle pruning |
 | Switch | `frontend` file in the WezTerm config directory or `WEZTERM_FRONTEND=tmux`; `frontend.lua` owns selection, including the legacy `native` marker. Restart WezTerm to switch. |
