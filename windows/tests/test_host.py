@@ -234,14 +234,21 @@ $global:hostInstalled = @{}
             self.assertIn('--no-upgrade', call)
             self.assertEqual(call[call.index('--source') + 1], 'winget')
 
-    def test_host_invokes_existing_wezterm_installer_after_packages_before_app_config(self):
+    def test_host_invokes_existing_wezterm_installer_after_packages_and_app_config(self):
         result, calls = self.run_host(apps=True)
         self.assertEqual(result.returncode, 0, result.stderr)
         wezterm = calls.index(['wezterm-installer', False])
         winget = [i for i, call in enumerate(calls) if call[:2] == ['winget', 'install']]
         self.assertTrue(winget)
         self.assertLess(max(winget), wezterm)
-        self.assertLess(wezterm, calls.index(['apps', False]))
+        self.assertLess(calls.index(['apps', False]), wezterm)
+
+    def test_wezterm_failure_fails_the_run_after_app_config(self):
+        # The installer exits 1 on a shadow ~/.wezterm.lua; that must not skip Obsidian, VS Code or Git.
+        result, calls = self.run_host(apps=True, fail='wezterm')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('WezTerm installation failed (exit 42)', result.stderr)
+        self.assertLess(calls.index(['apps', False]), calls.index(['wezterm-installer', False]))
 
     def test_skip_apps_preserves_wezterm_and_host_app_state(self):
         result, calls = self.run_host('-SkipApps')
