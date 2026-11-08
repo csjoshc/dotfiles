@@ -1,7 +1,6 @@
 import os
 import re
 import shlex
-import shutil
 import signal
 import subprocess
 import time
@@ -362,74 +361,3 @@ def test_the_eta_history_counts_the_run_and_not_the_queue_wait(jobs, tmp_path, q
     history = (tmp_path / "state/longrun/gated.tsv").read_text().splitlines()
     assert [int(line.split("\t")[1]) for line in history][-1] <= 1, history
 
-
-def test_notify_types_the_result_line_into_the_starting_pane(jobs, tmp_path):
-    if not shutil.which("tmux"):
-        pytest.skip("tmux is the pane this test can observe")
-    # A private tmux server (-L: a socket path short enough for a unix socket) whose only pane runs cat
-    # into a file: what the pane receives, the file holds.
-    server, typed = f"lr-{uuid.uuid4().hex[:8]}", tmp_path / "typed"
-    subprocess.run(["tmux", "-L", server, "new-session", "-d", "-x", "200", "-y", "20", f"cat > {shlex.quote(str(typed))}"],
-                   check=True, timeout=10)
-    try:
-        pane, sock = subprocess.run(["tmux", "-L", server, "display-message", "-p", "#{pane_id} #{socket_path}"],
-                                    capture_output=True, text=True, check=True, timeout=10).stdout.split()
-        env = {"TMUX": f"{sock},0,0", "TMUX_PANE": pane, "HERDR_SOCKET_PATH": "", "WEZTERM_PANE": "", "ITERM_SESSION_ID": ""}
-        log, out = jobs("notified", ["sh", "-c", "exit 3"], tmp_path / "logs", "--notify", **env)
-        assert "notifies this pane" in out
-        assert longrun("wait", log, "--max", "0").returncode == 1
-        assert wait_until(lambda: typed.exists() and typed.read_text().endswith("\n"))
-        line = typed.read_text()
-        assert line.startswith("longrun: notified exit=3 after ") and f"log={shlex.quote(log)}" in line, line
-        assert line.rstrip("\n").endswith(f"wait {shlex.quote(log)}"), line
-        assert "notify failed" not in Path(log).read_text()
-    finally:
-        subprocess.run(["tmux", "-L", server, "kill-server"], capture_output=True, timeout=10)
-
-
-def test_notify_without_a_pane_is_recorded_in_the_log_and_the_job_still_ends(jobs, tmp_path):
-    env = {"HERDR_SOCKET_PATH": "", "TMUX": "", "TMUX_PANE": "", "WEZTERM_PANE": "", "ITERM_SESSION_ID": ""}
-    log, _ = jobs("lonely", ["true"], tmp_path / "logs", "--notify", **env)
-    assert longrun("wait", log, "--max", "0").returncode == 0
-    text = Path(log).read_text()
-    assert "pane-notify: no pane to type into; longrun: lonely exit=0" in text and "notify failed" in text, text
-
-
-NOTIFY = SCRIPT.with_name("pane-notify.sh")
-
-
-def tmux_pane(server, command):
-    """A private tmux server whose only pane runs `command`; returns (pane id, TMUX env value)."""
-    subprocess.run(["tmux", "-L", server, "new-session", "-d", "-x", "200", "-y", "20", command], check=True, timeout=10)
-    pane, sock = subprocess.run(["tmux", "-L", server, "display-message", "-p", "#{pane_id} #{socket_path}"],
-                                capture_output=True, text=True, check=True, timeout=10).stdout.split()
-    return pane, f"{sock},0,0"
-
-
-@pytest.mark.parametrize("screen,typed_expected", [
-    ("", True),                                     # a program with no prompt line: free
-    ("❭ Guide Devin while it works", True),         # the harness's idle placeholder: free
-    ("> ", True),                                   # an empty prompt: free
-    ("❭ we want things to be", False),              # a draft: never submitted
-    ("› half typed", False),
-], ids=["no-prompt", "placeholder", "empty-prompt", "devin-draft", "codex-draft"])
-def test_notify_types_only_when_the_input_line_holds_no_draft(tmp_path, screen, typed_expected):
-    if not shutil.which("tmux"):
-        pytest.skip("tmux is the pane this test can observe")
-    server, typed = f"lr-{uuid.uuid4().hex[:8]}", tmp_path / "typed"
-    # The pane shows `screen` as what a harness would draw, then reads what gets typed into a file.
-    pane, tmux_env = tmux_pane(server, f"printf %s {shlex.quote(screen)}; cat > {shlex.quote(str(typed))}")
-    try:
-        time.sleep(0.3)
-        env = {**os.environ, "TMUX": tmux_env, "TMUX_PANE": pane, "HERDR_SOCKET_PATH": "", "WEZTERM_PANE": "",
-               "ITERM_SESSION_ID": "", "PANE_NOTIFY_WAIT": "1", "LANG": "C", "LC_ALL": "C"}
-        r = subprocess.run([BASH, str(NOTIFY), "longrun: x exit=0"], env=env, capture_output=True, text=True, timeout=30)
-        subprocess.run(["tmux", "-L", server, "send-keys", "-t", pane, "C-d"], timeout=10)  # ends cat, flushing the file
-        time.sleep(0.3)
-        got = typed.read_text() if typed.exists() else ""
-        if typed_expected:
-            assert (r.returncode, got) == (0, "longrun: x exit=0\n"), (r.stdout, r.stderr, got)
-        else:
-            assert r.returncode == 1 and got == "" and "held a draft" in r.stderr, (r.stdout, r.stderr, got)
-    finally:
-        subprocess.run(["tmux", "-L", server, "kill-server"], capture_output=True, timeout=10)

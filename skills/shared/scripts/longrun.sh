@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Run a long command detached and wait on it through its own files, never by process name.
-#   start <name> [--dir D] [--serial CLASS[:N]] [--notify] -- <cmd...>
+#   start <name> [--dir D] [--serial CLASS[:N]] -- <cmd...>
 #                                       runs cmd in its own process group; prints the log path
 #   wait <log> [--max S]                exit 0 pass, 1 fail, 75 still running after S seconds
 #                                       (default 300; 0 waits until the job ends)
@@ -13,8 +13,6 @@
 # counts the run, not the wait. `strict:2` is the class for tests/run.sh --strict (two fit on 16
 # cores once the suites are on their diet; drop to 1 if the timing tests start failing in queued
 # runs); --fast and edit-loop runs stay unqueued.
-# --notify: when the job ends, type its result line into the pane this was started from
-# (pane-notify.sh), so an agent can hand the job off, end its turn, and resume on that line.
 # Log dir: --dir, else $LONGRUN_DIR, else <git toplevel>/.agent-local/logs.
 # <dir>/<name>-<yyyymmdd-hhmmss>.log starts with state=; <log>.pid holds "<pid> <start epoch>
 # <name> <ps lstart>"; <log>.exit holds the exit code once the job ends.
@@ -30,7 +28,7 @@ here=$(dirname "$self")
 fail_re='^fail |^[[:space:]]*(FAIL|FAILED|ERROR)([: ]|$)|^E  |^Traceback|^not ok'
 
 usage() {
-  echo "usage: longrun.sh start <name> [--dir D] [--serial CLASS[:N]] [--notify] -- <cmd...> | wait <log> [--max S] | status [--dir D] | stop <log> | state" >&2
+  echo "usage: longrun.sh start <name> [--dir D] [--serial CLASS[:N]] -- <cmd...> | wait <log> [--max S] | status [--dir D] | stop <log> | state" >&2
   exit 2
 }
 die() { echo "longrun: $*" >&2; exit 2; }
@@ -149,7 +147,7 @@ queue_lines() { # each class slot with a lock file on this host: free, or held b
 }
 
 cmd_start() {
-  local name=${1:-} dir='' serial='' slots=1 notify=0 stamp log n=1 t0 pid eta_now extra
+  local name=${1:-} dir='' serial='' slots=1 stamp log n=1 t0 pid eta_now extra
   [ $# -gt 0 ] && shift
   case $name in '' | [-.]* | *[!A-Za-z0-9._-]*) usage ;; esac
   while [ $# -gt 0 ]; do
@@ -159,7 +157,6 @@ cmd_start() {
                 case $serial in *:*) slots=${serial##*:}; serial=${serial%%:*} ;; esac
                 case $serial in '' | [-.]* | *[!A-Za-z0-9._-]*) usage ;; esac
                 case $slots in '' | *[!0-9]* | 0) usage ;; esac ;;
-      --notify) notify=1; shift ;;
       --) shift; break ;;
       *) usage ;;
     esac
@@ -193,10 +190,6 @@ cmd_start() {
     mkdir -p "$(dirname "$f")" && printf '%s\t%s\t%s\n' "$(date +%s)" "$((el - ${waited:-0}))" "$rc" >>"$f"
     # Last, so a reader that sees .exit also sees the history entry.
     echo "$rc" >"$log.exit"
-    if [ "$notify" = 1 ]; then
-      "$here/pane-notify.sh" "longrun: $name exit=$rc after $(dur "$el"), log=$(q "$log"); next: $(q "$self") wait $(q "$log")" ||
-        echo "longrun: notify failed; the result is above and in $log.exit"
-    fi
   ) </dev/null >>"$log" 2>&1 &
   pid=$!
   set +m
@@ -204,7 +197,6 @@ cmd_start() {
   echo "$pid $t0 $name $(started "$pid")" >"$log.pid.tmp" && mv "$log.pid.tmp" "$log.pid"
   extra=''
   [ -z "$serial" ] || extra=" in the $serial queue ($slots wide)"
-  [ "$notify" = 0 ] || extra="$extra, notifies this pane"
   echo "longrun: started $name pid=$pid log=$(q "$log") eta=$eta_now$extra; next: $(q "$self") wait $(q "$log")"
 }
 

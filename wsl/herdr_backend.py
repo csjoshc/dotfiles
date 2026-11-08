@@ -203,16 +203,9 @@ def side_pane(mode, command, env):
 
 if __name__ == "__main__":
     try:
-        if len(sys.argv) == 4 and sys.argv[1] == "side-pane":
-            side_pane(sys.argv[2], sys.argv[3], dict(os.environ))
-        elif len(sys.argv) == 4 and sys.argv[1] == "send-text":
-            # pane-notify.sh: keystrokes into an existing pane, a trailing \r included when the caller wants Enter.
-            Client(dict(os.environ)).send_text(sys.argv[2], sys.argv[3])
-        elif len(sys.argv) == 3 and sys.argv[1] == "read-visible":
-            # pane-notify.sh reads the screen to see whether the input line holds a draft before it types.
-            print(Client(dict(os.environ)).call("pane.read", pane_id=sys.argv[2], source="visible")["read"]["text"])
-        else:
-            raise ValueError("usage: herdr_backend.py side-pane run|stage|close COMMAND | send-text PANE TEXT | read-visible PANE")
+        if len(sys.argv) != 4 or sys.argv[1] != "side-pane":
+            raise ValueError("usage: herdr_backend.py side-pane run|stage|close COMMAND")
+        side_pane(sys.argv[2], sys.argv[3], dict(os.environ))
     except (OSError, ValueError, KeyError) as error:
-        print(f"{sys.argv[1] if len(sys.argv) > 1 else 'herdr_backend'}: Herdr: {error}", file=sys.stderr)
+        print("side-pane: Herdr: " + str(error), file=sys.stderr)
         sys.exit(1)
