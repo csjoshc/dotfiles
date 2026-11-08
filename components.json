@@ -382,6 +382,7 @@
       "owns": [
         "agents/**",
         "bootstrap-wsl.sh",
+        "fresh/**",
         "git/**",
         "lib/common.sh",
         "theme/palette.json",

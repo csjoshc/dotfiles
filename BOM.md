@@ -59,6 +59,7 @@ States, activation and platform limits: [After a pull](docs/operations.md#after-
 - WSL2 with an initialized Ubuntu-24.04 distro; `bootstrap.ps1` configures its Linux environment and native host.
 - PowerShell 7.3+.
 - WezTerm runs login zsh in WSL; setup and differences are in `docs/windows.md`.
+- Fresh is installed **inside WSL**, not as a native Windows editor: `wsl/packages.tsv` declares the SHA256-checked Linux musl archive (`fresh` >= 0.5.8). `bootstrap-wsl.sh` installs it into `~/.local/bin` when missing; `fresh --version` reports the installed version.
 - WezTerm via `winget install wezterm` or the nightly from https://wezfurlong.org/wezterm/install/windows.html.
 - Native host apps are declared in `windows/packages.json` and installed by `bootstrap.ps1`.
 - JetBrainsMono Nerd Font is installed per-user; `windows/lib/fonts.ps1` owns its version, files and registration details.
@@ -94,9 +95,9 @@ Link targets are relative to each destination where the platform supports it.
 | `git/template` | `~/.config/git/template` | `bootstrap.sh` / `bootstrap-wsl.sh` |
 | `git/tidy.sh` | `~/.local/bin/git-tidy` (run as `git tidy`) | `bootstrap.sh` / `bootstrap-wsl.sh` |
 | `tools/dt.py` | `~/.local/bin/dt` | `bootstrap.sh` / `bootstrap-wsl.sh` |
-| `fresh/config.json` | `~/.config/fresh/config.json` | `bootstrap.sh` |
-| `fresh/init.ts` | `~/.config/fresh/init.ts` (follows the shared light/dark state with the Catppuccin themes) | `bootstrap.sh` |
-| `fresh/themes` | `~/.config/fresh/themes` | `bootstrap.sh` |
+| `fresh/config.json` | `~/.config/fresh/config.json` | `bootstrap.sh` / `bootstrap-wsl.sh` |
+| `fresh/init.ts` | `~/.config/fresh/init.ts` (follows the shared light/dark state with the Catppuccin themes) | `bootstrap.sh` / `bootstrap-wsl.sh` |
+| `fresh/themes` | `~/.config/fresh/themes` | `bootstrap.sh` / `bootstrap-wsl.sh` |
 | `wezterm/wezterm.lua` | `~/.config/wezterm/wezterm.lua` | `bootstrap.sh` |
 | `wezterm/lib` | `~/.config/wezterm/lib` | `bootstrap.sh` |
 | `wezterm/herdr` | `~/.config/wezterm/herdr` | `bootstrap.sh` |
