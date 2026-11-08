@@ -8,7 +8,8 @@
 base_links_status() {
   local i src dst bad=0
   for (( i = 0; i < ${#BASE_LINKS[@]}; i += 2 )); do
-    src=$(abs_src "${BASE_LINKS[i]}") dst=${BASE_LINKS[i + 1]}
+    abs_src "${BASE_LINKS[i]}"
+    src=$REPLY dst=${BASE_LINKS[i + 1]}
     if [[ -L $dst ]] && link_target_matches "$dst" "$src" && [[ -e $dst ]]; then continue; fi
     bad=$((bad + 1))
     if [[ -L $dst ]] && link_target_matches "$dst" "$src"; then echo "BROKEN   $dst -> $src (source missing)"

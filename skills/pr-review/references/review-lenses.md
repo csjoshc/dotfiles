@@ -1,7 +1,7 @@
 # review-lenses
 
-Specialist review lenses for the `pr-review` skill. Each lens has a narrow
-domain, explicit checklist threshold, and evidence requirements.
+Specialist review lenses for `pr-review`.
+Each lens has one domain, an explicit checklist threshold, and evidence requirements.
 
 ## Contents
 
@@ -22,16 +22,16 @@ domain, explicit checklist threshold, and evidence requirements.
 
 ## Lens Design Rules
 
-Use specialist review, not a single-pass generalist review.
+Specialist review, not one generalist pass.
 
-- Scope each lens to one domain
-- Use concise, real reviewer roles
-- Run deterministic checks first when available
-- Reject findings without file/line/code-path evidence
-- Separate generation and review roles
+- One domain per lens
+- Concise, real reviewer roles
+- Deterministic checks first when available
+- No finding without file/line/code-path evidence
+- Generation and review are separate roles
 
-Independently challenge the [shared authoring contract](../../shared/QUALITY_RUBRIC.md#change-quality-pass); do not introduce a second preparation rubric.
-Tie preparation findings to its unmet obligation and concrete reviewer burden, distinguishing them from defects or disclosed design questions.
+Challenge the [shared authoring contract](../../shared/CHANGE_QUALITY_PASS.md) independently; add no second preparation rubric.
+Tie a preparation finding to its unmet obligation and the concrete reviewer burden, distinct from defects or disclosed design questions.
 
 ---
 
@@ -80,8 +80,7 @@ Tie preparation findings to its unmet obligation and concrete reviewer burden, d
 
 **Focus:** Violations of documented coding standards only
 
-For each finding, quote the exact rule code and text from
-`review-standards.md` or repo-local standards.
+Per finding, quote the exact rule code and text from `review-standards.md` or repo-local standards.
 
 **Check for:**
 
@@ -93,8 +92,8 @@ For each finding, quote the exact rule code and text from
 - Unbounded queries
 - Required tests for new public functions
 
-Code smells without a documented rule are not review findings: an agent author fixes
-every comment, so each one costs a commit and a round. `cleanup` reports them.
+Code smells without a documented rule are not review findings: an agent author fixes every comment, so each one costs a commit and a round.
+`cleanup` reports them.
 
 **Do not flag:**
 
@@ -202,9 +201,9 @@ every comment, so each one costs a commit and a round. `cleanup` reports them.
 - Acceptance criteria with no hunk
 - Scope creep outside ticket intent
 - Missing claim verification
-- The shared contract's Intent, Structure, and Delivery obligations, checked against the actual diff
+- The shared contract's Intent, Structure, and Delivery obligations, against the actual diff
 - Any layer BLOCK finding
-- Requirements that look implemented but where the implementation is wrong; quote the spec line
+- Requirements that look implemented but are implemented wrong; quote the spec line
 
 **Do not flag:**
 
@@ -227,25 +226,21 @@ every comment, so each one costs a commit and a round. `cleanup` reports them.
 
 **Role:** Staff engineer enforcing the project's declared architecture
 
-**Focus:** Diff-level issues that *should* have been decided at PRD/plan
-stage. A finding here means the diff contradicts (or exposes a gap in)
-the linked plan's `ARCHITECTURE-DECISIONS` block.
+**Focus:** Diff-level issues that *should* have been decided at PRD/plan stage.
+A finding means the diff contradicts, or exposes a gap in, the linked plan's `ARCHITECTURE-DECISIONS` block.
 
 **Inputs:**
 
 - PR diff
 - Linked plan/PRD if `plan_present: true` (from the pre-flight)
-- `~/dotfiles/skills/reviews/arch-violations/README.md` (`../../reviews/arch-violations/README.md`)
-  and the specific catalog file relevant to the detected smell (e.g.,
-  01-dependency-direction (`../../reviews/arch-violations/01-dependency-direction.md`))
-- `~/dotfiles/skills/standards/MODULARITY.md` (`../../standards/MODULARITY.md`) — shared
-  module/interface/seam/depth/leverage/locality vocabulary. Use these terms
-  exactly for `category: Modularity` findings so review and `cleanup` agree.
+- `~/dotfiles/skills/reviews/arch-violations/README.md` (`../../reviews/arch-violations/README.md`) and the catalog file for the detected smell (e.g., 01-dependency-direction (`../../reviews/arch-violations/01-dependency-direction.md`))
+- `~/dotfiles/skills/standards/MODULARITY.md` (`../../standards/MODULARITY.md`): shared module/interface/seam/depth/leverage/locality vocabulary.
+  Use these terms exactly for `category: Modularity` findings so review and `cleanup` agree.
 
 **Check for:**
 
 - Upward/sideways imports or cycles contradicting a declared layer topology
-- Public APIs leaking implementation types when domain types were specified
+- Public APIs leaking implementation types where domain types were specified
 - Authorization logic scattered despite a "single policy layer" decision
 - Validation at the wrong boundary relative to the plan
 - Any diff choice that made a decision the plan reserved for later review
@@ -253,11 +248,9 @@ the linked plan's `ARCHITECTURE-DECISIONS` block.
 **Do not flag:**
 
 - Decisions the plan explicitly delegated to the implementing engineer
-- Violations already caught by another lens (dedup in report phase)
-- Issues when `plan_present: false` — instead emit a note in the summary
-  that architectural drift cannot be assessed without a linked plan
-- Code shapes that *look* architectural but are actually style (handled
-  by Standards lens)
+- Violations another lens already caught (dedup in the report phase)
+- Anything when `plan_present: false`; instead note in the summary that architectural drift cannot be assessed without a linked plan
+- Code shapes that *look* architectural but are style (Standards lens)
 
 **Checklist — report only if 4 of 5 are YES:**
 
@@ -269,50 +262,43 @@ the linked plan's `ARCHITECTURE-DECISIONS` block.
 | 4   | Fixing at code-only is incomplete — the plan or policy must update                                                                        |
 | 5   | `suggested_fix` eliminates the quoted evidence pattern — it does not rename it, relocate it, inject it, or wrap it behind a new parameter |
 
-Criterion #5 closes the *fix-preserves-the-bug* pathology: a reviewer
-names the violation but proposes a rewrite that keeps the same shape.
-Canonical failure mode — `cart.total_cents -= discount` "fixed" by
-changing the discount parameter type, or `order.user.address.get_zip()`
-"fixed" by injecting the validator while keeping the attribute chain.
-If the fix requires the reader to trace identifiers to confirm the
-violation is gone, the criterion is NO.
+Criterion #5 closes the *fix-preserves-the-bug* pathology: the reviewer names the violation but proposes a rewrite with the same shape.
+Canonical cases: `cart.total_cents -= discount` "fixed" by changing the discount parameter type; `order.user.address.get_zip()` "fixed" by injecting the validator while keeping the attribute chain.
+If the reader must trace identifiers to confirm the violation is gone, the criterion is NO.
 
-**Finding shape:** always `category: Architectural Drift` with
-`decidable_at` set (typically `design` or `both`). `proof:` must cite the
-plan artifact (`.agent-local/tickets/PRD.md §ARCHITECTURE-DECISIONS`, PR body link,
-or similar) or contain `no-plan-available` verbatim.
+**Finding shape:** always `category: Architectural Drift` with `decidable_at` set (typically `design` or `both`).
+`proof:` cites the plan artifact (`.agent-local/tickets/PRD.md §ARCHITECTURE-DECISIONS`, PR body link, or similar) or contains `no-plan-available` verbatim.
 
 ---
 
 ## Lens 7 — Dead-weight & Workaround Apology
 
-**Focus:** Changed configuration or runtime behavior misrepresents a supported operator flow, or retains an obsolete path without a real consumer.
+**Focus:** Changed configuration or runtime behavior misrepresents a supported operator flow, or keeps an obsolete path with no real consumer.
 
-Trace the affected flow and identify the concrete mismatch or unused component.
-Check supported optional, standby, migration, and CI paths before calling anything dead.
-Report a finding only when the mismatch causes a practical risk; cite the changed artifact and evidence.
-Use `category: Operational Hygiene` and set severity from the demonstrated impact.
+Trace the affected flow; name the concrete mismatch or unused component.
+Check supported optional, standby, migration and CI paths before calling anything dead.
+Report only when the mismatch causes a practical risk; cite the changed artifact and evidence.
+Use `category: Operational Hygiene`; severity from demonstrated impact.
 
 ---
 
 ## Validation Pass
 
-Every issue that passed a lens check gets a second validation pass.
+Every issue that passed a lens check gets a second pass.
 
 1. Re-check the evidence independently.
-2. Re-check any lens threshold where one applies.
-3. Keep only findings supported by the evidence.
+2. Re-check any lens threshold that applies.
+3. Keep only findings the evidence supports.
 
-When in doubt, validate rather than dismiss.
+In doubt, validate rather than dismiss.
 
 ---
 
 ## Deduplication Rules
 
 1. Remove issues that failed validation.
-2. Merge duplicates across lenses. If the Architectural-Drift lens and
-   another lens both flagged the same hunk, prefer the Drift finding
-   when `plan_present: true` (higher signal for challenge feedback).
+2. Merge duplicates across lenses.
+   Architectural-Drift and another lens on the same hunk: prefer Drift when `plan_present: true` (higher signal for challenge feedback).
 3. Sort by category:
    - Bug
    - Error Handling
@@ -322,27 +308,20 @@ When in doubt, validate rather than dismiss.
    - Test Gap
    - Scope/Traceability
 
-   When Lens 7 (Operational Hygiene) and Lens 6 (Architectural Drift)
-   flag the same artifact, prefer Drift if a plan link is present and
-   the plan made a topology decision; prefer Operational Hygiene if
-   the divergence is between the base config and an override file
-   with no plan involvement.
-4. Resolve findings with contradictory fixes by
-   [`standards/FACETS.md#conflicting-advice`](../../standards/FACETS.md#conflicting-advice).
+   Lens 7 (Operational Hygiene) and Lens 6 (Architectural Drift) on the same artifact: prefer Drift if a plan link is present and the plan made a topology decision; prefer Operational Hygiene if the divergence is between the base config and an override file with no plan involved.
+4. Findings with contradictory fixes: [`standards/FACETS.md#conflicting-advice`](../../standards/FACETS.md#conflicting-advice).
 
 ---
 
 ## Issue Output Format
 
 Serialize every validated finding as an object in a `REVIEW-FINDINGS` JSON array.
-Use the required fields, proof conditions, and worked example in [SCHEMAS.md](../../reviews/SCHEMAS.md#review-findings).
+Required fields, proof conditions and a worked example: [SCHEMAS.md](../../reviews/SCHEMAS.md#review-findings).
 
-Report a defect class once: `evidence` names the class, and `instances` lists every
-`file:line` in the change where it occurs (search the diff for the pattern before
-reporting), so the fix covers all of them in one round.
+Report a defect class once: `evidence` names the class, `instances` lists every `file:line` in the change where it occurs (search the diff for the pattern before reporting), so one round fixes all of them.
 
-Multiple blocks are allowed (e.g., one block per category). Inline PR
-comments are rendered from these blocks during the posting step.
+Multiple blocks allowed (one per category, say).
+Inline PR comments are rendered from these blocks at posting.
 
 Posted PR comments carry no agent or model signature.
 
@@ -353,7 +332,7 @@ Posted PR comments carry no agent or model signature.
 Do not flag:
 
 - Pre-existing issues not introduced by this PR
-- Code that appears odd but is correct
+- Code that looks odd but is correct
 - Pedantic nitpicks
 - Linter-only issues
 - General quality concerns without a documented rule

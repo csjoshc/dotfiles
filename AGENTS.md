@@ -83,6 +83,7 @@ If requirements are ambiguous or conflict, state your assumption and ask before 
 - Each tool keeps its own theme on purpose (Catppuccin terminals, AnuPpuccin Obsidian, Monokai Dimmed VS Code, Claude orange): the color says which tool is in front.
   Terminal, tmux and prompt colours come from `theme/palette.json`; `tests/repo/palette_test.py` rejects any other.
 - An agent config key this repo sets (hook, gate, permission) is a `harness/managed.json` entry applied by `harness/apply.py`; no second writer.
+- Herdr runs its macros through a macOS login shell, whose `python3` is Apple's 3.9, so `wsl/*.py` reachable from `wezterm/herdr/macros.py` stays 3.9-compatible (`wsl/tests/test_program_clone_lease.py` imports it that way); the 3.12 floor in `pyproject.toml` is for the test tooling (2026-11-08).
 - Footguns live next to the code they protect; read the doc for an area (table at the end) before editing it.
 - Line endings: `.gitattributes` and `.editorconfig` require LF, except CRLF for `.bat`/`.cmd`.
 
@@ -106,6 +107,7 @@ Ticket loop: `tests/run.sh --changed` (`--changed=HEAD` on a branch that holds a
 `python3 -B tests/scope.py` prints the plan in under a second.
 A new pytest file goes in its group's directory, a new top-level path needs a map entry, or `tests/repo/suites_map_test.py` fails.
 `tests/run.sh --strict` runs once per PR, before `pr-create`, as `longrun.sh start strict --serial strict:2 --notify -- tests/run.sh --strict`: the `strict` queue runs two such jobs per host at a time (three or more full suites overlapping is what makes the tmux and lease tests flake; drop to `strict:1` if they start failing in queued runs), and `--notify` types the result into your pane once its input line is free, so hand the job off and end the turn with its log path; never run `tests/run.sh` or `--skills` inside a ticket.
+Its suites overlap, so it takes as long as the slowest (about 2.5 min); `tests/run.sh --budgets` is the separate run that enforces per-test time budgets, one suite at a time since overlap inflates them (about 6 min): run it when a change touches tests or a suite feels slow, not per push, and through the same queue (2026-11-08).
 Push gate: a pre-push hook (`tools/push_gate.py`) refuses a non-main branch push until this checkout's `.agent-local/logs` holds a finished `tests/run.sh --strict` longrun log for the pushed tree; a failing log counts only when every test failure is listed, with a reason and follow-up, in `tests/known-failures.toml`; a suite `tests/run.sh` marks `(over budget only)` (pytest exit 7, its budget check the sole failure) never blocks a push.
 `tests/run.sh` runs everything (bootstrap, iTerm2, WezTerm, WSL, Windows, skills suites), all tiers.
 A group's `files` table lives in `tests/suites.d/<group>.toml`, not `tests/suites.toml`, so new test files do not conflict.

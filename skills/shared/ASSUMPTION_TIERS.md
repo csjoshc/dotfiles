@@ -22,4 +22,4 @@ When deferring an unresolved assumption, name its risk and the check or decision
 Use a register only when the work needs one; do not label observed facts as assumptions.
 File count and the number of affected layers are not approval gates.
 
-For source-change boundaries and prior approvals, follow [the change-quality pass](QUALITY_RUBRIC.md#change-quality-pass).
+For source-change boundaries and prior approvals, follow [the change-quality pass](CHANGE_QUALITY_PASS.md).

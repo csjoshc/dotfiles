@@ -62,6 +62,50 @@ class ConfigTests(unittest.TestCase):
         return subprocess.run(["bash", str(ROOT / "bootstrap-wsl.sh"), *map(str, args)],
                               env=self.env, capture_output=True, text=True)
 
+    def test_shared_linux_agent_sync_preserves_wsl_dry_run_and_failure_contract(self):
+        # Stub only the Python boundary: this asserts shared orchestration, not sync.py itself.
+        python = self.base / "bin/python3"
+        python.write_text(
+            '#!/bin/sh\n'
+            'printf "%s\\n" "$*" >> "$HOME/python-calls"\n'
+            'if [ "${FAIL_SYNC:-0}" = 1 ]; then\n'
+            '  case "$1" in */skills/sync/sync.py) exit 19;; esac\n'
+            'fi\n')
+        python.chmod(0o755)
+        script = (
+            'set -euo pipefail; REPO=$1; DRY=$2; SYNC=$3; INCOMPLETE=0; '
+            'source "$REPO/$4"; '
+            'if "$5"; then printf "complete=%s\\n" "$INCOMPLETE"; '
+            'else [[ $INCOMPLETE == 1 ]] || exit 90; exit 1; fi'
+        )
+
+        def invoke(source, action, dry=1, sync=1, fail=False):
+            return subprocess.run(
+                ["bash", "-c", script, "test", str(ROOT), str(dry), str(sync), source, action],
+                env=dict(self.env, FAIL_SYNC="1" if fail else "0"),
+                capture_output=True, text=True)
+
+        linux = invoke("linux/lib/agents.sh", "linux_agent_sync")
+        self.assertEqual(linux.returncode, 0, linux.stdout + linux.stderr)
+        calls = (self.home / "python-calls").read_text().splitlines()
+        self.assertEqual(len(calls), 2, calls)
+        self.assertTrue(calls[0].endswith("/skills/sync/sync.py --audit"), calls)
+        self.assertIn("/lib/mcp_seed.py --dry-run ", calls[1])
+        self.assertFalse((self.home / ".secrets/mcp.json").exists())
+
+        skipped = invoke("wsl/lib/agents.sh", "wsl_agent_sync", sync=0)
+        self.assertEqual(skipped.returncode, 0, skipped.stderr)
+        self.assertIn("sync: skipped", skipped.stdout)
+        self.assertEqual((self.home / "python-calls").read_text().splitlines(), calls)
+
+        wsl = invoke("wsl/lib/agents.sh", "wsl_agent_sync")
+        self.assertEqual(wsl.returncode, 0, wsl.stdout + wsl.stderr)
+        self.assertEqual((self.home / "python-calls").read_text().splitlines(), calls + calls)
+
+        failed = invoke("linux/lib/agents.sh", "linux_agent_sync", dry=0, fail=True)
+        self.assertEqual(failed.returncode, 1, failed.stdout + failed.stderr)
+        self.assertIn("FAIL     sync.py failed", failed.stderr)
+
     def test_full_config_rerun_and_no_write_dry_run(self):
         args = ("--no-packages", "--no-sync")
         dry = self.run_setup(*args, "--dry-run")

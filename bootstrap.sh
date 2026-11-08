@@ -104,7 +104,8 @@ STAMP="$(date +%Y%m%d-%H%M%S)"
 fix_links() {
   local i src dst ok=0 skip=0
   for (( i = 0; i < ${#BASE_LINKS[@]}; i += 2 )); do
-    src=$(abs_src "${BASE_LINKS[i]}") dst=${BASE_LINKS[i + 1]}
+    abs_src "${BASE_LINKS[i]}"
+    src=$REPLY dst=${BASE_LINKS[i + 1]}
     if [[ -L $dst ]] && link_target_matches "$dst" "$src"; then
       link_to "$src" "$dst" backup
       ok=$((ok + 1)); continue
@@ -223,7 +224,8 @@ git_global_setup
 # Without the local file commits have no author; the tracked config holds no identity.
 [[ -e $HOME/.gitconfig.local ]] || echo "git: no ~/.gitconfig.local; copy git/gitconfig.local.example there and set your name and email"
 for (( i = 0; i < ${#BASE_LINKS[@]}; i += 2 )); do
-  link_to "$(abs_src "${BASE_LINKS[i]}")" "${BASE_LINKS[i + 1]}" backup
+  abs_src "${BASE_LINKS[i]}"
+  link_to "$REPLY" "${BASE_LINKS[i + 1]}" backup
 done
 
 # Claude Code gets an @import line instead of a link, and an existing CLAUDE.md is left alone.

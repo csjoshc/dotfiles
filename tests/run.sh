@@ -6,7 +6,7 @@
 #              involved; they need bash, git, python3, jq and uv (skipped as missing without uv).
 #   iterm2     iterm2/tests: Dynamic Profile, daemon against a fake API, notify dual-mode, installer.
 #   wezterm    wezterm/tests/run.sh: the Lua config, notify.sh in a private mux, the OMP and opencode
-#              checks. Needs the WezTerm app; skipped with a note when it is not installed.
+#              checks. The app sections need the WezTerm app (macOS); the tmux, Herdr and node checks run anywhere.
 #   wsl        wsl/tests/run.sh: the Ubuntu runtime (zshrc, tmux macros, agent hooks, packages).
 #   windows    windows/tests/run.ps1: the PowerShell contracts that do not need native Windows.
 #   skills     every tracked skills/**/test_*.py (merge gate, skillsmith, sync, tdd, reviews) via uv,
@@ -14,8 +14,8 @@
 # wsl and windows run natively on Linux and elsewhere in a throwaway Ubuntu container
 # (tests/container/run.sh), which needs a running Docker engine. The native-only Windows tests
 # (skipped off Windows with a reason) run on Windows by hand.
-# Usage: tests/run.sh [--strict] [--fast] [--changed[=REF] [--e2e] | --bootstrap | --iterm2 | --wezterm | --wsl | --windows | --skills]
-# Suites run at the same time (one at a time under a local --strict, whose test budgets overlap would distort), each one's output held and printed in the order above, so a run takes as long
+# Usage: tests/run.sh [--strict] [--budgets] [--fast] [--changed[=REF] [--e2e] | --bootstrap | --iterm2 | --wezterm | --wsl | --windows | --skills]
+# Suites run at the same time, each one's output held and printed in the order above, so a run takes as long
 # as its slowest suite instead of the sum. A pytest suite gets a private --basetemp: two pytest runs on one
 # basetemp delete each other's temp dirs.
 # --fast is the edit-loop gate: every suite, without the e2e and slow tiers (pytest `-m "not e2e and not slow"`,
@@ -37,8 +37,11 @@
 # it), `left out under --fast` (the wsl and windows suites) or `missing: <prerequisite>`; --strict fails on
 # `missing` so a run cannot go green by not running, which makes a Docker engine a --strict
 # prerequisite off Linux.
-# A suite whose only failure is tests over their time budget (pytest exit 7 under TEST_BUDGETS=enforce)
-# ends `fail <suite> <took> (over budget only)`; the push gate (tools/push_gate.py) excuses only that.
+# --budgets enforces each test's time budget (TEST_BUDGETS=enforce, the root conftest.py) and runs the
+# suites one at a time, since overlap inflates what it measures; a run then takes the sum, about 6 min
+# against 2.5 min for the slowest suite. It is its own run, not part of --strict: the push gate reads a
+# plain --strict log, and a suite whose only failure is the budget check (pytest exit 7) ends
+# `fail <suite> <took> (over budget only)`, which the gate (tools/push_gate.py) excuses.
 # Installed-agent tests (wsl/tests/*_live.py) are not part of this run; tests/live.sh runs them
 # per module, gated on the agent binaries rather than the OS.
 set -u
@@ -50,11 +53,12 @@ suites=(bootstrap iterm2 wezterm wsl windows skills)
 # shellcheck disable=SC1090 # the suite files, by glob
 for f in "$here"/suites/*.sh; do . "$f"; done
 strict=0 changed="" picked=0 fast=0 e2e=""
-usage() { echo "usage: tests/run.sh [--strict] [--fast] [--changed[=REF] [--e2e] | --bootstrap | --iterm2 | --wezterm | --wsl | --windows | --skills]" >&2; exit 2; }
+usage() { echo "usage: tests/run.sh [--strict] [--budgets] [--fast] [--changed[=REF] [--e2e] | --bootstrap | --iterm2 | --wezterm | --wsl | --windows | --skills]" >&2; exit 2; }
 for arg in "$@"; do
   case $arg in
     --fast) fast=1 ;;
-    --strict) strict=1; export TEST_BUDGETS=enforce ;;  # a test over its budget fails
+    --strict) strict=1 ;;
+    --budgets) export TEST_BUDGETS=enforce ;;  # a test over its budget fails; suites then run one at a time
     --changed) changed=origin/main ;;
     --changed=*) changed=${arg#--changed=}; [[ -n $changed ]] || usage ;;
     --e2e) e2e=1 ;;

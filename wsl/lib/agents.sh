@@ -1,30 +1,9 @@
 # shellcheck shell=bash
-# shellcheck disable=SC2034  # read by bootstrap-wsl.sh
-wsl_layer_failure() { echo "FAIL     $*" >&2; INCOMPLETE=1; return 1; }
-
-wsl_mcp_seed() {
-  local out flag master=$HOME/.secrets/mcp.json template=$REPO/skills/sync/references/mcp.example.json
-  if [[ ! -e $master && ! -L $master ]]; then
-    [[ -f $template ]] || { echo 'sync: MCP master and template missing; skipped'; return 0; }
-  fi
-  ((DRY)) && flag=(--dry-run) || flag=()
-  out=$(python3 "$REPO/lib/mcp_seed.py" ${flag[@]+"${flag[@]}"} "$template" "$master" 2>&1) ||
-    { wsl_layer_failure "cannot create private MCP starter: $out"; return 1; }
-  [[ -z $out ]] || echo "$out"
-}
-
-wsl_agent_sync() {
-  local sync=$REPO/skills/sync
-  local args=()
-  ((SYNC)) || { echo 'sync: skipped (--no-sync)'; return 0; }
-  if [[ ! -f $sync/sync.py ]]; then
-    wsl_layer_failure 'sync.py missing'; return 1
-  fi
-  ((!DRY)) || args=(--audit)
-  python3 "$sync/sync.py" ${args[@]+"${args[@]}"} || { wsl_layer_failure 'sync.py failed'; return 1; }
-  wsl_mcp_seed || return 1
-  echo "MCP bindings: reconcile native entries using docs/operations.md#secrets; no automatic rewrite"
-}
+# Keep WSL entry points while native Linux shares skill sync and MCP seeding.
+. "$REPO/linux/lib/agents.sh"
+wsl_layer_failure() { linux_layer_failure "$@"; }
+wsl_mcp_seed() { linux_mcp_seed "$@"; }
+wsl_agent_sync() { linux_agent_sync "$@"; }
 
 # The shared helper uses BSD stat. Scope the compatibility function to a subshell.
 wsl_secrets_setup() (

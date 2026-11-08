@@ -8,6 +8,7 @@ import sys
 import tempfile
 import unittest
 from contextlib import redirect_stderr
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest.mock import patch
 
@@ -219,6 +220,152 @@ class ProgramLeaseTests(unittest.TestCase):
             with self.subTest(env=env), patch.object(LEASE, 'run') as run, self.assertRaises(ValueError):
                 LEASE.clone(argv, env)
             run.assert_not_called()
+
+
+SYSTEM_PYTHON = '/usr/bin/python3'
+
+
+@unittest.skipUnless(sys.platform == 'darwin' and os.access(SYSTEM_PYTHON, os.X_OK), 'needs Apple python3')
+class LoginShellPythonTests(unittest.TestCase):
+    def test_herdr_macro_modules_import_under_the_login_shell_python(self):
+        # Herdr runs macros through a login shell, where `python3` is Apple's 3.9, not the project's 3.12.
+        result = subprocess.run([SYSTEM_PYTHON, '-c', 'import program_clone_lease, herdr_commands'],
+                                cwd=Path(__file__).resolve().parents[1], capture_output=True, text=True, timeout=30)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+
+class SweepTests(unittest.TestCase):
+    """Idle clone leases go back to the pool; anything that could lose work or a live program stays."""
+
+    def test_sweep_returns_only_idle_clean_branch_backed_clone_leases(self):
+        expired = datetime.now(UTC) - LEASE.SWEEP_GRACE - timedelta(seconds=1)
+        old, young = expired.isoformat(), (datetime.now(UTC) - timedelta(seconds=30)).isoformat()
+        # Go writes a shorter fraction when the nanoseconds end in zeros.
+        short_fraction = expired.strftime('%Y-%m-%dT%H:%M:%S.%f')[:-1] + '+00:00'
+        leased = dict(status='leased', lease_holder='bootstrap-fanout-a', lease_id='id-a', leased_at=old, processes=[])
+        listing = [
+            dict(leased, path='/pool/available', status='available'),
+            dict(leased, path='/pool/manual', lease_holder=''),
+            dict(leased, path='/pool/foreign', lease_holder='someone-else'),
+            dict(leased, path='/pool/busy', processes=[dict(pid=4, command='claude')]),
+            dict(leased, path='/pool/young', leased_at=young),
+            dict(leased, path='/pool/no-timestamp', leased_at=None),
+            dict(leased, path='/pool/bad-timestamp', leased_at='yesterday'),
+            dict(leased, path='/pool/naive-timestamp', leased_at=old[:19]),
+            dict(leased, path='/pool/gone'),
+            dict(leased, path='/pool/dirty'),
+            dict(leased, path='/pool/unbranched'),
+            dict(leased, path='/pool/done', lease_id='id-done', lease_holder='bootstrap-fanout-done'),
+            dict(leased, path='/pool/done-short-fraction', leased_at=short_fraction),
+        ]
+        calls: list[tuple[list[str], str | None]] = []
+
+        def runner(args, env, cwd=None, **kw):
+            calls.append((args, cwd))
+            if args[:2] == ['treehouse', 'status']:
+                return json.dumps(listing)
+            if args[:2] == ['git', 'status']:
+                self.assertEqual(env['GIT_OPTIONAL_LOCKS'], '0')
+                self.assertNotIn('--ignored', args, 'ignored build output never blocks a return')
+                if cwd == '/pool/gone':
+                    raise FileNotFoundError(cwd)
+                return ' M edited' if cwd == '/pool/dirty' else ''
+            if args[:2] == ['git', 'for-each-ref']:
+                return '' if cwd == '/pool/unbranched' else 'refs/heads/main'
+            self.assertEqual(args[:2], ['treehouse', 'return'])
+            return ''
+
+        returned = LEASE.sweep({'PATH': '/bin'}, '/repo', runner)
+        self.assertEqual(returned, ['/pool/done', '/pool/done-short-fraction'])
+        inspected = {cwd for args, cwd in calls if args[0] == 'git'}
+        self.assertEqual(inspected, {'/pool/gone', '/pool/dirty', '/pool/unbranched', '/pool/done',
+                                     '/pool/done-short-fraction'})
+        self.assertEqual([args for args, _ in calls if args[:2] == ['treehouse', 'return']], [
+            ['treehouse', 'return', '/pool/done', '--if-lease-id=id-done', '--if-lease-holder=bootstrap-fanout-done'],
+            ['treehouse', 'return', '/pool/done-short-fraction', '--if-lease-id=id-a',
+             '--if-lease-holder=bootstrap-fanout-a'],
+        ])
+        self.assertTrue(all(cwd == '/repo' for args, cwd in calls if args[0] == 'treehouse'),
+                        'treehouse resolves the pool from the source repository')
+
+    def test_sweep_rejects_an_invalid_listing_and_survives_a_contested_return(self):
+        with self.assertRaisesRegex(ValueError, 'listing is invalid'):
+            LEASE.sweep({}, '/repo', lambda *a, **kw: json.dumps([dict(no_path=True)]))
+        old = (datetime.now(UTC) - LEASE.SWEEP_GRACE).isoformat()
+        listing = [dict(status='leased', lease_holder='bootstrap-fanout-' + name, lease_id=name, leased_at=old,
+                        processes=[], path='/pool/' + name) for name in ('taken', 'free')]
+
+        def runner(args, env, cwd=None, **kw):
+            if args[:2] == ['treehouse', 'status']:
+                return json.dumps(listing)
+            if args[:2] == ['git', 'for-each-ref']:
+                return 'refs/heads/main'
+            if args[:3] == ['treehouse', 'return', '/pool/taken']:
+                raise subprocess.CalledProcessError(1, args, stderr='lease holder does not match')
+            return ''
+
+        self.assertEqual(LEASE.sweep({}, '/repo', runner), ['/pool/free'])
+
+    def test_sweep_later_detaches_a_background_sweep_only_inside_a_repository(self):
+        with patch.object(LEASE, 'repository_root', return_value=None), patch.object(LEASE.subprocess, 'Popen') as popen:
+            LEASE.sweep_later({'PATH': '/bin'}, '/notes')
+        popen.assert_not_called()
+        with patch.object(LEASE, 'repository_root', return_value=Path('/repo')), \
+             patch.object(LEASE.subprocess, 'Popen') as popen:
+            LEASE.sweep_later({'PATH': '/bin'}, '/repo/src')
+        popen.assert_called_once()
+        args, kwargs = popen.call_args
+        self.assertEqual(args[0], [sys.executable, LEASE.__file__, '--sweep', '/repo/src'])
+        self.assertTrue(kwargs['start_new_session'], 'the launch that triggered it may exit first')
+        self.assertEqual({kwargs['stdin'], kwargs['stdout'], kwargs['stderr']}, {subprocess.DEVNULL})
+        with patch.object(LEASE, 'repository_root', side_effect=subprocess.CalledProcessError(128, 'git')), \
+             patch.object(LEASE.subprocess, 'Popen') as popen:
+            LEASE.sweep_later({'PATH': '/bin'}, '/broken')
+        popen.assert_not_called()
+
+    def test_sweep_command_reclaims_a_real_idle_slot_but_keeps_dirty_or_unbranched_work(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            env = dict(os.environ, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM='1',
+                       GIT_AUTHOR_NAME='t', GIT_AUTHOR_EMAIL='t@example.invalid',
+                       GIT_COMMITTER_NAME='t', GIT_COMMITTER_EMAIL='t@example.invalid')
+            repo = root / 'repo'
+
+            def git(*args, cwd=repo):
+                return subprocess.run(['git', *args], cwd=cwd, env=env, check=True, capture_output=True,
+                                      text=True).stdout.strip()
+
+            git('init', '-q', '-b', 'main', str(repo), cwd=root)
+            git('commit', '-q', '--allow-empty', '-m', 'initial')
+            slots = {}
+            for name in ('done', 'dirty', 'unbranched'):
+                slots[name] = root / 'pool' / name / 'repo'
+                git('worktree', 'add', '-q', '--detach', str(slots[name]))
+            (slots['dirty'] / 'draft.txt').write_text('unsaved\n')
+            git('commit', '-q', '--allow-empty', '-m', 'only here', cwd=slots['unbranched'])
+            old = (datetime.now(UTC) - LEASE.SWEEP_GRACE).isoformat()
+            listing = [dict(name=name, path=str(path), status='leased', lease_id='id-' + name,
+                            lease_holder='bootstrap-fanout-' + name, leased_at=old, processes=[])
+                       for name, path in slots.items()]
+            (root / 'status.json').write_text(json.dumps(listing))
+            fake = root / 'bin' / 'treehouse'
+            fake.parent.mkdir()
+            fake.write_text('#!/bin/sh\nprintf "%s\\n" "$*" >> "$TREEHOUSE_LOG"\n'
+                            'case "$1" in status) cat "$TREEHOUSE_STATUS";; esac\n')
+            fake.chmod(0o755)
+            log = root / 'treehouse.log'
+            env.update(PATH=f"{fake.parent}{os.pathsep}{env['PATH']}", TREEHOUSE_LOG=str(log),
+                       TREEHOUSE_STATUS=str(root / 'status.json'))
+            result = subprocess.run([sys.executable, str(LEASE.__file__), '--sweep', str(repo)], env=env,
+                                    capture_output=True, text=True, timeout=30)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.stdout.split(), [str(slots['done'])])
+            self.assertEqual(log.read_text().splitlines(), [
+                'status --json',
+                f"return {slots['done']} --if-lease-id=id-done --if-lease-holder=bootstrap-fanout-done",
+            ])
+            self.assertTrue((repo / '.git' / 'bootstrap-lease-sweep.lock').is_file())
+            self.assertTrue((slots['dirty'] / 'draft.txt').exists())
 
 
 if __name__ == '__main__':

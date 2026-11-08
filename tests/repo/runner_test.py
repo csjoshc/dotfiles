@@ -163,15 +163,26 @@ def test_fast_starts_no_container(tmp_path):
         assert "WSL bridge and zsh hook: left out under --fast" in result.stdout, result.stdout
 
 
+@pytest.mark.skipif(sys.platform != "darwin", reason="only macOS has the app sections to skip")
 def test_a_missing_app_is_a_skip_that_only_strict_fails():
     env = {"WEZTERM_BIN": "/nonexistent/wezterm"}
-    result = run("--wezterm", env=env)
+    result = run("--fast", "--wezterm", env=env)
     assert has_line(r"^skip wezterm: missing: .+\) [0-9]+s$", result.stdout), "the reason, then the duration"
     assert result.returncode == 0
     assert "0 passed, 0 failed, 1 skipped" in result.stdout
-    strict = run("--strict", "--wezterm", env=env)
+    strict = run("--strict", "--fast", "--wezterm", env=env)
     assert strict.returncode == 1
     assert "strict: wezterm skipped" in strict.stdout
+
+
+@pytest.mark.skipif(sys.platform == "darwin", reason="macOS runs the app sections")
+@pytest.mark.slow
+def test_wezterm_off_macos_runs_its_app_free_sections():
+    # No app here, so the suite runs the tmux, Herdr, notify and node checks instead of skipping.
+    result = run("--fast", "--wezterm", env={"WEZTERM_BIN": "/nonexistent/wezterm"})
+    assert not has_line(r"^skip wezterm:", result.stdout), result.stdout
+    assert has_line(r"^(pass|fail) wezterm [0-9]+s$", result.stdout), result.stdout
+    assert "no WezTerm app" in result.stdout, result.stdout
 
 
 def test_bootstrap_without_uv_is_a_missing_skip(tmp_path):
@@ -330,7 +341,7 @@ def scoped(tmp_path):
     def run_sh(*args: str, **extra_env: str) -> tuple[subprocess.CompletedProcess[str], dict[str, str]]:
         """run.sh's output and its uv calls, keyed by the suite that made each."""
         log.unlink(missing_ok=True)
-        # No inherited TEST_BUDGETS: this suite itself runs under --strict, and that mode runs suites one at a time.
+        # No inherited TEST_BUDGETS: under tests/run.sh --budgets it is set, and that mode runs suites one at a time.
         env = {k: v for k, v in os.environ.items() if k != "TEST_BUDGETS"}
         result = subprocess.run([str(repo / "tests/run.sh"), *args],
                                 env={**env, "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}", **extra_env},
@@ -451,7 +462,8 @@ def test_changed_keeps_the_slow_tier_even_for_a_change_no_group_covers(scoped):
     assert "left out: e2e and slow" not in result.stdout, result.stdout
 
 
-def test_suites_run_at_once_and_print_in_order(scoped):
+@pytest.mark.parametrize("args", [(), ("--strict",)], ids=["plain", "strict"])
+def test_suites_run_at_once_and_print_in_order(scoped, args):
     # Each fake suite waits for the other's marker, so both only pass when they overlap.
     repo, run_sh = scoped
     marks = repo.parent / "marks"
@@ -462,12 +474,13 @@ def test_suites_run_at_once_and_print_in_order(scoped):
             f'  echo {me}-out; [[ -e "{marks}/{other}" ]] || status=1; }}\n')
     runner = repo / "tests/run.sh"
     runner.write_text(runner.read_text().replace("suites=(bootstrap ", "suites=(a1 b1 bootstrap ", 1))
-    result, _ = run_sh()
+    result, _ = run_sh(*args)
     assert result.stdout.index("a1-out") < result.stdout.index("b1-out"), "output keeps the suite order"
     assert has_line(r"^pass a1 [0-9]+s$", result.stdout) and has_line(r"^pass b1 [0-9]+s$", result.stdout), result.stdout
 
 
-def test_a_budget_enforcing_run_runs_suites_one_at_a_time(scoped):
+@pytest.mark.parametrize("args, env", [(("--budgets",), {}), ((), {"TEST_BUDGETS": "enforce"})], ids=["flag", "env"])
+def test_a_budget_enforcing_run_runs_suites_one_at_a_time(scoped, args, env):
     # The same two fake suites as above: each waits for the other, so run one at a time they cannot pass.
     repo, run_sh = scoped
     marks = repo.parent / "marks2"
@@ -481,7 +494,7 @@ def test_a_budget_enforcing_run_runs_suites_one_at_a_time(scoped):
     text, n = re.subn(r"^suites=\(.*\)$", "suites=(a1 b1)", runner.read_text(), count=1, flags=re.M)
     assert n == 1, "run.sh no longer lists its suites in one suites=(...) line"
     runner.write_text(text)
-    result, _ = run_sh(TEST_BUDGETS="enforce")
+    result, _ = run_sh(*args, **env)
     assert has_line(r"^fail a1 [0-9]+s$", result.stdout), "a1 ran alone, so b1's marker never appeared"
 
 

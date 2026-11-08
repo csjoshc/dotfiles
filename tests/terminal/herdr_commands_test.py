@@ -69,6 +69,36 @@ def test_appearance_flips_the_shared_state_and_refreshes_herdr(monkeypatch, tmp_
                                     env=client.env, check=True, timeout=15)
 
 
+def test_clone_and_fanout_sweep_idle_leases_once_after_their_own(monkeypatch, capsys):
+    monkeypatch.syspath_prepend(str(ROOT / "wsl"))
+    commands = importlib.import_module("herdr_commands")
+    client = Mock(env={"PATH": "/bin"})
+    client.current.return_value = dict(pane_id="w1:p1", terminal_id="t1")
+    client.dimensions.return_value = (160, 44)  # a 2x2 grid: three new cells
+    program = ["claude"]
+    order: list[object] = []
+
+    def clone_at(*args, **kwargs):
+        order.append("lease")
+        return dict(pane="w1:p2")
+
+    monkeypatch.setattr(commands, "foreground", lambda client, pane: ("/repo", program))
+    monkeypatch.setattr(commands, "clone_at", clone_at)
+    monkeypatch.setattr(commands.leases, "snapshot", lambda pane, env: "unchanged")
+    monkeypatch.setattr(commands.leases, "sweep_later", lambda env, cwd: order.append(("sweep", cwd)))
+    assert commands.clone(client, "down", []) == "w1:p2"
+    assert order == ["lease", ("sweep", "/repo")]
+    order.clear()
+    commands.fanout(client, [])
+    assert order == ["lease"] * 3 + [("sweep", "/repo")], "a sweep during the grid would contend for the pool"
+    order.clear()
+    program = []  # a bare shell takes no lease, so there is nothing to sweep for
+    commands.clone(client, "down", [])
+    commands.fanout(client, [])
+    assert order == ["lease"] * 4
+    capsys.readouterr()
+
+
 REPO, TREE = "/repo", "/repo/.worktrees/a"
 
 

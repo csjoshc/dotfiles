@@ -48,6 +48,8 @@ The description sits in every session's context, so every word costs on every tu
 - Inline what every branch needs; put what only some branches reach in a companion file linked directly from SKILL.md.
 - References one level deep: no SKILL.md -> A -> B chains for required instructions.
 - Companion files over 100 lines start with `## Contents`.
+- A pipeline role's required reading (builder, reviewer, gate reviewer, orchestrator, pr-reviewer) has a word cap in `skillsmith/scripts/skill_audit.py` `CONTEXT_BUDGETS`; the audit prints each load and fails over cap.
+  Lower a cap after compressing; a file a brief newly names joins its role's list in the same change.
 
 ## File names
 

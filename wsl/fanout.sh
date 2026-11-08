@@ -43,7 +43,9 @@ rollback() {
     echo 'fanout: failed; new-resource cleanup attempted; retained allocations are reported above' >&2
   fi
 }
-trap rollback EXIT
+# Once per grid, not per cell: a sweep during the grid's own leases would contend for the pool.
+sweep() { python3 "$script_dir/program_clone_lease.py" --sweep-later "$PWD" || true; }
+trap 'rollback; sweep' EXIT
 clone_to() {
   local target=$1 direction=$2 percent=$3
   shift 3

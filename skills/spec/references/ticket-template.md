@@ -19,7 +19,7 @@ Split work by coherent behavior, not by layer or file count.
 Each slice should be independently verifiable and leave the system in its intended working state.
 Keep tests, support changes, and required consumer migrations with the behavior they protect.
 Order slices by real dependencies and declare those dependencies for parallel work.
-Copy `Lands: alone | with-plan` from the task sequence; when spec slices the work itself, a slice that moves or reshapes a list or hub file other slices also edit is `alone` and goes first.
+A slice that moves or reshapes a list or hub file other slices also edit goes first, and those slices depend on it, so they build on the landed shape.
 
 For a change that cannot migrate all consumers in one safe slice, use expand, migrate, then contract.
 Name the removal step and verify the intermediate states are safe.

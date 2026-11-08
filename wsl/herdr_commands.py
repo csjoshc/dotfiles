@@ -45,13 +45,17 @@ def clone(client, direction, argv):
     origin = client.current()["pane_id"]
     cwd, detected = foreground(client, origin)
     argv = list(argv or detected)
-    if argv and Path(argv[0]).name == "opencode" and explicit_session(argv, required=False):
-        result = subprocess.run([sys.executable, str(ROOT / "opencode_session_clone.py"), *argv],
-                                env=dict(pane_environment(client.env, origin), BOOTSTRAP_CLONE_DIRECTION=direction),
-                                cwd=cwd, capture_output=True, text=True, check=True, timeout=30)
-        return result.stdout.strip()
-    return clone_at(client, origin, origin, direction,
-                    int(client.env.get("BOOTSTRAP_CLONE_PERCENT", "50")), argv, cwd)["pane"]
+    try:
+        if argv and Path(argv[0]).name == "opencode" and explicit_session(argv, required=False):
+            result = subprocess.run([sys.executable, str(ROOT / "opencode_session_clone.py"), *argv],
+                                    env=dict(pane_environment(client.env, origin), BOOTSTRAP_CLONE_DIRECTION=direction),
+                                    cwd=cwd, capture_output=True, text=True, check=True, timeout=30)
+            return result.stdout.strip()
+        return clone_at(client, origin, origin, direction,
+                        int(client.env.get("BOOTSTRAP_CLONE_PERCENT", "50")), argv, cwd)["pane"]
+    finally:
+        if argv and cwd:
+            leases.sweep_later(client.env, cwd)
 
 
 def fanout(client, argv):
@@ -61,6 +65,7 @@ def fanout(client, argv):
     if argv and Path(argv[0]).name == "opencode" and explicit_session(argv, required=False):
         subprocess.run([sys.executable, str(ROOT / "opencode_session_fanout.py"), *argv], check=True,
                        cwd=cwd, env=pane_environment(client.env, origin), timeout=180)
+        leases.sweep_later(client.env, cwd)
         return
     cols, rows = grid(*client.dimensions(origin))
     if cols * rows <= 1:
@@ -88,6 +93,10 @@ def fanout(client, argv):
         for receipt in reversed(created):
             leases.rollback(receipt, client.env)
         raise
+    finally:
+        # Once the grid's own leases are done, so the sweep never contends with them for the pool.
+        if argv and cwd:
+            leases.sweep_later(client.env, cwd)
     print(f"fanout: created {len(created)} panes in a {cols}x{rows} grid")
 
 

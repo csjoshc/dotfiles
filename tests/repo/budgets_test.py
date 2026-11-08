@@ -25,7 +25,7 @@ def run_pytest(tree: Path, budgets: str, load_per_cpu: float, *args: str) -> sub
     (tree / "tests").mkdir(exist_ok=True)
     (tree / "tests/conftest.py").write_text(CONFTEST.format(load_per_cpu))
     (tree / "tests/sleep_test.py").write_text(f"import time\n\nimport pytest\n\n\n{SLEEPS}")
-    # Removed or set either way, since this suite itself runs under tests/run.sh --strict.
+    # Removed or set either way, since this suite itself runs under tests/run.sh --budgets.
     env = {k: v for k, v in os.environ.items() if k != "TEST_BUDGETS"} | ({"TEST_BUDGETS": budgets} if budgets else {})
     return subprocess.run([sys.executable, "-B", "-m", "pytest", "-q", "-p", "no:cacheprovider", "-o", "budget_unmarked=0.2",
                            "-o", "budget_e2e=5", *args], cwd=tree, capture_output=True, text=True, timeout=120,
