@@ -133,7 +133,7 @@ These checks do not verify native Windows onboarding or real Obsidian indexing, 
 
 Obsidian plugin selection: `windows/lib/host.ps1` declares Windows-skipped and Windows-removed plugins; the shared vault engine in `lib/vaults.sh` receives those lists through `BOOTSTRAP_SKIP_PLUGINS` and `BOOTSTRAP_REMOVE_PLUGINS`. Skipped ids remain per-vault; removed ids are pruned from the enabled list by the engine. The engine's default skips only `obsidian-excalidraw-plugin`, so Mac behavior is unchanged. Because the Importer plugin is removed from Windows vaults, its `minAppVersion: 1.13.0` does not raise the compatibility floor; Obsidian 1.12.7+ suffices unless another shared plugin demands more.
 
-WSL zsh reports the current directory with OSC 9;9 (`wsl/zshrc`), so Windows Terminal's duplicate actions open in it.
+WSL zsh does not report its directory to Windows Terminal, so duplicate actions there open in the profile's starting directory.
 Agent jump and other pane macros run through the shared tmux bindings.
 Distro names with spaces require `--distribution-id` for `wsl.exe` command lines.
 

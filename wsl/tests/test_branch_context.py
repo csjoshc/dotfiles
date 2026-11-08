@@ -11,8 +11,8 @@ import unittest
 from pathlib import Path
 from typing import cast
 
+import test_prompt_context as shell_support
 import test_shell as tmux_support
-import test_terminal_cwd as shell_support
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -20,7 +20,7 @@ ROOT = Path(__file__).resolve().parents[2]
 class BranchContextTests(unittest.TestCase):
     home: Path
     env: dict[str, str]
-    setUp = shell_support.TerminalCwdTests.setUp
+    setUp = shell_support.PromptContextTests.setUp
 
     def test_native_prompt_refreshes_branch_and_detached_head_for_repos_and_worktrees(self):
         original = self.home / 'original repo'
@@ -39,7 +39,6 @@ class BranchContextTests(unittest.TestCase):
         wrapper.chmod(0o755)
         script = '''
 source "$1"
-precmd_functions=(${precmd_functions:#_bootstrap_terminal_cwd})
 run_hooks() { local hook; for hook in $precmd_functions; do "$hook"; done }
 run_hooks; run_hooks; run_hooks
 /usr/bin/git switch -qc "$2"

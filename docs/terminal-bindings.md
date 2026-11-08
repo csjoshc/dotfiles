@@ -283,7 +283,7 @@ Configuration inspection only; no live GUI behavior verified.
 | `window.appearance` | iTerm2 (Mac) | Toggle light and dark mode Requires: iTerm2 Python runtime and bootstrap daemon. |
 | `window.appearance` | WezTerm (Mac) | Toggle light and dark mode |
 | `window.appearance` | WezTerm (Windows) | Toggle light and dark mode |
-| `window.appearance` | Windows Terminal | The configured Windows Terminal shortcut sends the shared tmux toggle; the upstream reference has no default mapping. |
+| `window.appearance` | Windows Terminal | No WSL handler receives the configured shortcut's sequence; tmux prefix T toggles instead. The upstream reference has no default mapping. |
 | `window.fullscreen` | iTerm2 (Mac) | Toggle fullscreen |
 | `window.fullscreen` | WezTerm (Mac) | Toggle fullscreen |
 | `window.fullscreen` | WezTerm (Windows) | Toggle fullscreen |
