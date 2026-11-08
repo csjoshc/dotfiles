@@ -44,4 +44,5 @@ BASE_LINKS=(
   zsh/starship.toml                 "$HOME/.config/starship.toml"
   zsh/zshrc                         "$HOME/.zshrc"
 )
-abs_src() { if [[ $1 == /* ]]; then echo "$1"; else echo "$REPO/$1"; fi; }
+# Answers in REPLY, like the helpers in lib/common.sh: a $(...) per link forked 33 times in base-links.
+abs_src() { if [[ $1 == /* ]]; then REPLY=$1; else REPLY=$REPO/$1; fi; }
