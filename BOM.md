@@ -216,6 +216,8 @@ Apps read these at launch; press-and-hold needs a logout.
   Herdr owns detection, attention and notifications; existing managed hooks no-op there and remain available for backups.
   No Herdr hook installer competes with `harness/managed.json`.
   Herdr identifies `omp` but ships no screen manifest for it and loads no local one, so `harness/apply.py omp.herdr` links `wezterm/omp/herdr-state.js`, which reports OMP's state to its Herdr pane; do not also run `herdr integration install omp`.
+- Freebuff reports its own pane state to Herdr (idle, working, blocked, released on exit); it needs no link, because the reporter is compiled into the CLI and the `~/.agents` files only add agents.
+  The sidebar entry, notifications and alt+arrow switching appear once the installed Freebuff binary includes the reporter; the npm package is only a launcher that downloads a checksummed build.
   The reviewr plugin (https://github.com/persiyanov/herdr-reviewr, Cmd+Shift+V) is not in Homebrew; install it once on Mac and inside WSL with the command the missing-plugin notification shows (`INSTALL` in `wezterm/herdr/reviewr_plugin.py`), `herdr plugin install persiyanov/herdr-reviewr --ref <COMMIT>`.
   `wezterm/herdr/reviewr_plugin.py` holds the pinned commit and why it was chosen; it builds that command for both, so the pin lives only there.
   Check the preview shows that commit before confirming: its build step downloads the release binary and checks it only against a checksum from the same release.
