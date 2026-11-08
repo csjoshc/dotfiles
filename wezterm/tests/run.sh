@@ -12,7 +12,7 @@
 #   script_test.py   notify.sh against real panes in an isolated headless mux server
 #   tmux_route_test.py  notify.sh inside tmux publishes to the tmux pane
 #   tmux_frontend_test.py  the tmux default: config switch, key map, tab bar, sessions
-#   tmux_wsl_test.py  the overlay over wsl/tmux.conf: Meta keys, Windows Terminal Alt gate
+#   tmux_wsl_test.py  the overlay over wsl/tmux.conf: Meta keys reach programs, no root Alt macros
 #   codex_notify_test.sh  codex-notify.sh against a fake wezterm-notify and chained client
 #   wsl_bridge_test.py  wsl_bridge.py and wsl.zsh in an Ubuntu container (skipped without Docker)
 #   omp/e2e_test.py  production WezTerm config, zsh launcher and the live OMP profile contract

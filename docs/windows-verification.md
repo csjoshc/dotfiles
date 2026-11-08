@@ -8,7 +8,7 @@ Run these checks from the repository root after changing Windows or WSL code:
 - `bash wsl/tests/run.sh` — Linux runtime contracts, run inside WSL.
 - `bash wsl/tests/run.sh --acceptance` — WSL live compiler and tmux acceptance, run inside WSL.
 - `python windows/tests/wsl_bridge.py -v` — native bridge, WSL path and startup-vault checks.
-- `python -B tools/dt.py` - read-only status for the configured host, Windows Terminal and WSL environment.
+- `python -B tools/dt.py` - read-only status for the configured host and WSL environment.
 
 ## Interactive checks
 
@@ -41,7 +41,6 @@ The table records the tested revisions, not the current branch's gate status.
 Those runs skip two cases everywhere (macOS `KERN_PROCARGS2`, and the known `test_tmux_exit` flake in #57); the Linux-home run also skips the Windows-mounted-checkout case.
 
 Run these with `BOOTSTRAP_TMUX_FRONTEND` and `TMUX` cleared.
-In a WezTerm tmux pane the inherited frontend marker suppresses `wsl/tmux.conf`'s root Alt bindings inside the suite's private servers, and 17 tests fail on that alone.
 
 Not covered here: the jittery Windows Terminal click (a person has to click).
 Git for Windows has no `init.templateDir`, so its template check does not apply.
