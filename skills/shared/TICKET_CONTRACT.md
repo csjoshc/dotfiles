@@ -104,7 +104,7 @@ Required sections, in this order:
 Optional, only when they have content: `## Not Doing`, `## Docs to Update`, `## Assumptions`, `## Failure Protocol` (only to override the default).
 Name documentation updates when existing documentation would become inaccurate; record them in Scope or Notes, or use `## Docs to Update` when a separate list helps.
 
-Establish the [authoring contract](QUALITY_RUBRIC.md#change-quality-pass) in these existing sections before delegation.
+Establish the [authoring contract](CHANGE_QUALITY_PASS.md) in these existing sections before delegation.
 Scope holds intent and delivery; Notes holds structure, consumers, and approved decisions; ACs/Verify hold the evidence obligations.
 No extra table columns or contract document are required.
 

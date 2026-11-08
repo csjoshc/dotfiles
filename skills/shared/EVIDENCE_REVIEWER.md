@@ -99,7 +99,7 @@ git rev-parse HEAD 'HEAD^{tree}'      # HEAD must be <commit>
 More than one commit, a dirty worktree, or `HEAD` not at `<commit>`: claim and disk disagree, **DRIFT-DETECTED**.
 Missing worktree, base or commit: **EVIDENCE-INSUFFICIENT**.
 
-Judge the builder's account against the [shared authoring contract](QUALITY_RUBRIC.md#change-quality-pass) yourself, using the ticket's Scope, Notes and ACs, not a second rule set.
+Judge the builder's account against the [shared authoring contract](CHANGE_QUALITY_PASS.md) yourself, using the ticket's Scope, Notes and ACs, not a second rule set.
 
 Per changed project file:
 
