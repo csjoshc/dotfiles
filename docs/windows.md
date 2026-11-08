@@ -25,14 +25,14 @@ See [operations](operations.md#after-a-pull-dt) for applying and acknowledging c
 
 ## Terminal and development workflow
 
-Bootstrap makes `Bootstrap Ubuntu-24.04` the default in Windows Terminal stable's actual user settings (Store and unpackaged locations), launching `zsh -l` in Linux home. The profile commandline passes the distro name unquoted: Store wsl.exe does not dequote its arguments, so a quoted `--distribution "Ubuntu-24.04"` fails with `Wsl/Service/WSL_E_DISTRO_NOT_FOUND` even though the distro exists. Store distro names contain no spaces, but never quote the distro name in wsl.exe commandlines. It clears startup actions and selects `firstWindowPreference: defaultProfile`, so a normal Start menu/taskbar launch opens this shell instead of a saved layout or another profile. Other profiles/settings remain; existing JSONC comments/formatting are retained in a timestamped backup, while the rewritten file uses JSON. Existing tabs keep their running processes; open a new tab or window after setup. A custom shortcut that explicitly passes a different profile/command still overrides app defaults; ordinary application icons need no replacement. This configures Terminal's profile, not Windows' separate OS-wide console-host selection. [Startup settings](https://learn.microsoft.com/en-us/windows/terminal/customize-settings/startup). VS Code gets missing-only Windows defaults and Remote WSL, with login zsh as its Linux terminal profile. Existing settings/keybindings are preserved.
+Windows bootstrap leaves Windows Terminal's user settings, profiles and shortcuts untouched; WezTerm is the managed frontend. Anything an earlier bootstrap run wrote there (profile, fragment, bindings) stays until you remove it. VS Code still gets missing-only Windows defaults and Remote WSL, with login zsh as its Linux terminal profile. Existing settings and keybindings are preserved.
 
 Keep Linux development checkouts under Linux home, such as `~/Projects`, rather than building through `/mnt/c`.
 The unified dotfiles checkout is the exception: keep one Windows-readable checkout at `%USERPROFILE%\dotfiles`, because `bootstrap.ps1` passes its own checkout path into WSL.
 When the source is under `/mnt/`, WSL setup creates `~/dotfiles` as a relative alias to that same checkout so existing skills and agent instructions resolve consistently; do not clone a second copy in Linux home.
 The WSL home links may cross onto the Windows filesystem, and Git is shared between native Windows and WSL, so do not run concurrent Git operations against this checkout.
 
-Windows Terminal's managed appearance and positional Alt bindings come from [windows/terminal.json](../windows/terminal.json); its command palette includes the generated shortcut help. Native WezTerm uses [its existing frontend modules](../wezterm/lib/shortcuts.lua) and opens the explicit WSL domain even from a PowerShell maintenance pane. Both preserve plain Ctrl+C/V for shell and CLI behavior. Alt+T opens a tab; Alt+D and Alt+Shift+D split right and below. Frontend rendering, process lifetime and supported actions have separate acceptance evidence; installed settings alone do not prove input dispatch.
+Native WezTerm uses [its existing frontend modules](../wezterm/lib/shortcuts.lua) and opens the explicit WSL domain even from a PowerShell maintenance pane. It retains Ctrl+C/V for shell and CLI behavior. Frontend rendering, process lifetime, and supported actions require native acceptance; installed settings alone do not prove input dispatch.
 
 WezTerm launches `wezterm/herdr/attach.sh` inside the configured WSL domain.
 Herdr must be installed inside Linux first; see `BOM.md` for the manual prerequisite and drift check.
@@ -44,7 +44,7 @@ The Windows installer links the primary checkout, so the backend becomes availab
 
 Windows Terminal's font installs per-user (HKCU Fonts registry and files under `%LOCALAPPDATA%\Microsoft\Windows\Fonts`), without machine-wide elevation.
 
-In Windows Terminal, use `tmux new-session -A -s main` for persistent sessions. Closing Terminal disconnects; WSL shutdown/reboot ends the processes. Standard tmux navigation remains available, with cwd-aware splits; `tmux select-layout tiled` arranges panes, and zoxide's `z`/`zi` handle directory discovery. Terminal-level shortcut parity with Mac iTerm2 is applied; remaining gaps are in `PARITY.md`.
+In Windows Terminal, use `tmux new-session -A -s main` for persistent sessions. Closing Terminal disconnects; WSL shutdown/reboot ends the processes. Standard tmux navigation remains available, with cwd-aware splits; `tmux select-layout tiled` arranges panes, and zoxide's `z`/`zi` handle directory discovery. Bootstrap applies no Terminal shortcuts; WezTerm carries the Mac shortcut parity described in `PARITY.md`.
 
 `bootstrap-clone <program> [arguments...]` leases another worktree through treehouse and starts exact argv in a new tmux pane.
 Outside a Git repository, clone and fan-out launch fresh programs in the same directory without initializing Git or acquiring a lease.
