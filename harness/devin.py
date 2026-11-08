@@ -7,6 +7,7 @@ from typing import Any
 from harnesslib import (
     GATE,
     MANAGED,
+    WORKTREE_GUARD,
     Context,
     Result,
     find_guard,
@@ -16,6 +17,8 @@ from harnesslib import (
     merge_safety,
     replace_group,
     runs_gate,
+    runs_guard,
+    worst,
 )
 
 SPEC = MANAGED["devin"]
@@ -26,7 +29,12 @@ def merge_gate(data: dict[str, Any]) -> str | None:
     # Devin runs the gate directly; merge-gate.py is executable with a python3 shebang.
     desired = {"matcher": gate["matcher"],
                "hooks": [{"type": "command", "command": str(GATE), "timeout": gate["timeout"]}]}
-    return replace_group(hook_groups(data, "PreToolUse"), desired, runs_gate)
+    guard = {"matcher": gate["worktree"]["matcher"],
+             "hooks": [{"type": "command", "command": str(WORKTREE_GUARD),
+                        "timeout": gate["worktree"]["timeout"]}]}
+    groups = hook_groups(data, "PreToolUse")
+    return worst([replace_group(groups, desired, runs_gate),
+                  replace_group(groups, guard, runs_guard)])
 
 
 def run(ctx: Context, parts: set[str]) -> list[Result]:

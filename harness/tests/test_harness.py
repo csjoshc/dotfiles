@@ -193,8 +193,22 @@ class ClaudeNotifyTests(HarnessCase):
         self.apply("claude.notify", profile="wsl")
         helper = shlex.quote(str(self.home / ".local/bin/bootstrap-notify"))
         self.assertEqual(self.commands("UserPromptSubmit"), [helper + " processing"])
-        self.assertEqual(self.commands("StopFailure"), [helper + " waiting"])
+        self.assertEqual(self.commands("StopFailure"), [helper + " error"])
         self.assertEqual(self.commands("PostToolBatch"), [helper + " processing"])
+
+    def test_a_changed_state_replaces_the_old_helper_command(self):
+        helper = shlex.quote(str(self.home / ".local/bin/bootstrap-notify"))
+        path = self.settings({"hooks": {"StopFailure": [{"hooks": [
+            {"type": "command", "command": helper + " waiting"},
+            {"type": "command", "command": "/opt/keep"}]}]}})
+        check = self.apply("--check", "claude.notify", profile="wsl")
+        self.assertEqual(check.returncode, 1)
+        self.assertIn("DRIFT", check.stdout)
+        self.apply("claude.notify", profile="wsl")
+        self.assertEqual(self.commands("StopFailure"), ["/opt/keep", helper + " error"])
+        before = path.read_bytes()
+        self.apply("claude.notify", "--stamp", "again", profile="wsl")
+        self.assertEqual(path.read_bytes(), before)
 
 
 class ClaudeBackgroundTests(HarnessCase):
@@ -306,9 +320,22 @@ class GateTests(HarnessCase):
         self.assertIn("DRIFT", self.apply("--check", "claude.gate").stdout)
         self.apply("claude.gate")
         groups = json.loads(path.read_text())["hooks"]["PreToolUse"]
-        self.assertEqual(len(groups), 2)
+        self.assertEqual(len(groups), 3)
         self.assertEqual(groups[0], foreign)
         self.assertIn(str(GATE), groups[1]["hooks"][0]["command"])
+        self.assertIn("worktree-guard", groups[2]["hooks"][0]["command"])
+        self.assertEqual(self.apply("--check", "claude.gate").returncode, 0)
+
+    def test_the_edit_guard_sits_beside_the_gate_and_is_idempotent(self):
+        self.settings()
+        self.assertEqual(self.apply("claude.gate").returncode, 0)
+        groups = json.loads(self.settings().read_text())["hooks"]["PreToolUse"]
+        guard = next(g for g in groups if "worktree-guard" in g["hooks"][0]["command"])
+        self.assertEqual(guard["matcher"], "^(Edit|Write|MultiEdit)$")
+        self.assertEqual((guard["hooks"][0]["timeout"], guard["hooks"][0]["onFailure"]), (5, "block"))
+        before = self.settings().read_bytes()
+        self.apply("claude.gate", "--stamp", "again")
+        self.assertEqual(self.settings().read_bytes(), before)
         self.assertEqual(self.apply("--check", "claude.gate").returncode, 0)
 
     def test_codex_registration_answers_deny_and_allow_and_is_idempotent(self):
@@ -323,6 +350,9 @@ class GateTests(HarnessCase):
         denied = self.gate_answer(command, "gh pr merge 1")
         self.assertEqual(json.loads(denied.stdout)["hookSpecificOutput"]["permissionDecision"], "deny")
         self.assertEqual(self.gate_answer(command, "gh pr view 1").stdout.strip(), "")
+        guard = data["hooks"]["PreToolUse"][1]
+        self.assertEqual(guard["matcher"], "^(apply_patch|Edit|Write|MultiEdit)$")
+        self.assertIn("worktree-guard", guard["hooks"][0]["command"])
         before = (codex / "hooks.json").read_bytes()
         self.apply("codex.gate", "--stamp", "again")
         self.assertEqual((codex / "hooks.json").read_bytes(), before)
@@ -407,6 +437,10 @@ class DevinTests(HarnessCase):
         self.assertEqual(group["matcher"], "^(exec|write_to_process|mcp_call_tool|mcp__.*)$")
         self.assertEqual(group["hooks"][0]["command"], str(GATE))
         self.assertTrue(os.access(GATE, os.X_OK))
+        guard = json.loads(path.read_text())["hooks"]["PreToolUse"][1]
+        self.assertEqual(guard["matcher"], "^(edit|write|apply_patch)$")
+        self.assertEqual(guard["hooks"][0]["command"], str(REPO / "skills/hooks/worktree-guard.py"))
+        self.assertTrue(os.access(REPO / "skills/hooks/worktree-guard.py", os.X_OK))
 
 
 class LintTests(HarnessCase):

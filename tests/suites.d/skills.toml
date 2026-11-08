@@ -11,6 +11,7 @@
   "skills/shared/scripts/side-pane.sh",
 ]
 "skills/hooks/test_merge_gate_root_cause.py" = ["skills/hooks/*"]
+"skills/hooks/test_worktree_guard.py" = ["skills/hooks/*"]
 "skills/reviews/test_validate.py" = ["skills/reviews/*"]
 "skills/shared/scripts/test_longrun.py" = ["skills/shared/scripts/*"]
 "skills/shared/test_credential_exec.py" = ["skills/shared/credential_exec.py"]

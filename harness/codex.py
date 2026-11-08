@@ -9,6 +9,7 @@ from harnesslib import (
     ADAPTERS,
     MANAGED,
     REPO,
+    WORKTREE_GUARD,
     Conflict,
     Context,
     Result,
@@ -19,6 +20,7 @@ from harnesslib import (
     merge_safety,
     replace_group,
     runs_gate,
+    runs_guard,
     worst,
 )
 
@@ -34,7 +36,15 @@ def merge_gate(data: dict[str, Any]) -> str | None:
         "timeout": gate["timeout"],
         "statusMessage": "merge-gate",
     }]}
-    return replace_group(hook_groups(data, "PreToolUse"), desired, runs_gate)
+    guard = {"matcher": gate["worktree"]["matcher"], "hooks": [{
+        "type": "command",
+        "command": command("python3", str(WORKTREE_GUARD)),
+        "timeout": gate["worktree"]["timeout"],
+        "statusMessage": "worktree-guard",
+    }]}
+    groups = hook_groups(data, "PreToolUse")
+    return worst([replace_group(groups, desired, runs_gate),
+                  replace_group(groups, guard, runs_guard)])
 
 
 def merge_notify(data: dict[str, Any], events: dict[str, int]) -> str | None:
