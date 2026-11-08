@@ -88,7 +88,7 @@ Claude's idle notification is not wired: it fires about a minute after the agent
 | Border along the window edge around the active pane | WezTerm tmux backup | tmux draws borders only between panes; the active pane is marked by its lighter background, blue label and blue shared edges |
 | Active-pane label in the tab pill caps on the bottom pane edge | iTerm2, Windows Terminal | the WezTerm tmux config draws it with `pane-border-format`; iTerm2 keeps its own pane title placement, and parity is not required for this look |
 | Hover color on tabs | WezTerm tmux backup | the tmux status line has no hover state |
-| Light mode (Cmd+Shift+T) | Windows Terminal full-screen apps | Windows Terminal sends Alt+Shift+T to the WSL shell or tmux; a full-screen app receives it instead. |
+| Light mode (Cmd+Shift+T) | Windows Terminal | WSL zsh and tmux leave the sequence its Alt+Shift+T sends unbound; use tmux prefix T. |
 | Live light-mode switch from WezTerm to iTerm2 | iTerm2 | the daemon reads the state file when iTerm2 gains focus, not on every write; an unfocused iTerm2 window keeps the old colors until then |
 | Relative Cmd/Alt+click paths after `cd` without refocusing | WezTerm tmux backup | tmux does not pass a pane's own OSC 7 through; the frontend sends the pane directory on focus only |
 | OpenCode resumed-session clone and fan-out | WezTerm Mac tmux backup (unverified) | ported through `wsl/procinfo.py` but not run live on Mac; macOS hides the environment of Apple platform binaries, so the service-home check fails closed there |
