@@ -4,7 +4,8 @@
 pre-commit runs this at the pre-push stage. It reads git's ref list itself and hands the hook only the
 first pushed ref, as PRE_COMMIT_* variables; run as a plain git pre-push hook, it reads every ref on stdin.
 Logs are longrun.sh logs in this checkout's .agent-local/logs. A failing log still counts when every
-failure it shows is listed in the pushed tree's tests/known-failures.toml. It never runs the suite.
+failure it shows is listed in the pushed tree's tests/known-failures.toml; time-budget overruns never
+block. It never runs the suite.
 """
 
 import fnmatch
@@ -22,7 +23,7 @@ ZERO = "0" * 40
 OPEN = ("refs/heads/main", "refs/heads/master")
 RUN = "~/dotfiles/skills/shared/scripts/longrun.sh start strict -- tests/run.sh --strict"
 ALLOWLIST = "tests/known-failures.toml"
-KINDS = ("test", "budget")
+KINDS = ("test",)
 
 SUITE = re.compile(r"^(pass|fail|skip) ([a-z0-9_]+)\b")
 PYTEST = re.compile(r"^(?:FAILED|ERROR|SUBFAILED\([^)]*\)) (\S+::\S+)")
@@ -73,20 +74,22 @@ def strict_logs(logs: Path, tree: str) -> Iterator[tuple[Path, int | None]]:
 
 def failures(text: str, code: int) -> list[tuple[str, str]]:
     """(kind, id) of each failure inside a failing suite's output; a failing suite with none it can
-    name, or a nonzero exit with no failing suite, is a failure of its own that no entry matches."""
+    name, or a nonzero exit with no failing suite, is a failure of its own that no entry matches.
+    Time-budget overruns never block: host load moves them, and only --strict enforces them."""
     found: list[tuple[str, str]] = []
     block: list[tuple[str, str]] = []
-    failed_suite = False
+    over_budget = failed_suite = False
     for line in text.splitlines():
         if match := SUITE.match(line):
             if match[1] == "fail":
                 failed_suite = True
-                found += block or [("suite", f"suite {match[2]} failed with no test id it names")]
-            block = []
+                if block or not over_budget:
+                    found += block or [("suite", f"suite {match[2]} failed with no test id it names")]
+            block, over_budget = [], False
         elif match := PYTEST.match(line) or UNITTEST.match(line):
             block.append(("test", match[1]))
-        elif match := BUDGET.match(line):
-            block.append(("budget", match[1]))
+        elif BUDGET.match(line):
+            over_budget = True
     if code and not failed_suite:
         found.append(("run", f"exit {code} with no failing suite"))
     return found

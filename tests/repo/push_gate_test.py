@@ -18,12 +18,6 @@ ZERO = "0" * 40
 BRANCH = [("refs/heads/feature", SHA)]
 LISTED = """
 [[failure]]
-kind = "budget"
-match = "wsl/tests/test_slow.py::*"
-why = "load-sensitive"
-follow_up = "make it in-process"
-
-[[failure]]
 kind = "test"
 match = "wsl/tests/test_flaky.py::FlakyTests::test_flake"
 why = "known flake"
@@ -106,13 +100,28 @@ def test_only_allowlisted_failures_pass(tmp_path):
     assert "wsl/tests/test_new.py::NewTests::test_new" in message
     assert "test_flake" not in message
 
-    # A budget entry does not forgive a real failure of the same test, nor a suite that failed unparsed.
+    # An overrun does not excuse a real failure of the same test, nor a suite that failed unparsed.
     write_log(logs, "listed", code=1, body="FAILED wsl/tests/test_slow.py::SlowTests::test_a - boom\nfail wsl 20s\n")
     assert "wsl/tests/test_slow.py::SlowTests::test_a" in gate(logs)
     write_log(logs, "listed", code=1, body="LOGIC TEST: 520 passed, 1 failed\nfail wezterm 40s\n")
     assert "suite wezterm" in gate(logs)
     write_log(logs, "listed", code=1, body="pass wsl 20s\n")
     assert "exit 1" in gate(logs)
+
+
+@pytest.mark.pure
+def test_budget_overruns_never_block_a_push(tmp_path):
+    logs = tmp_path / "logs"
+    # Only --strict enforces budgets, and host load moves them; a suite failing on them alone still pushes.
+    over = ("tests/bootstrap/check_test.py::test_base_links unmarked 3.4s > 2.5s\nfail bootstrap 141s\n"
+            "skills/todo/scripts/test_todo_git.py::test_landing slow 29.0s > 13.7s\nfail skills 107s\n")
+    write_log(logs, "loaded", code=1, body=over)
+    assert gate(logs, allowlist="") == ""
+
+    # An overrun does not hide a real failure in the same suite.
+    write_log(logs, "loaded", code=1,
+              body=over.replace("fail skills", "FAILED skills/x/test_y.py::test_z - boom\nfail skills"))
+    assert "skills/x/test_y.py::test_z" in gate(logs, allowlist="")
 
 
 @pytest.mark.pure
@@ -131,6 +140,5 @@ def test_main_deletes_and_tags_pass_through(tmp_path):
 
 @pytest.mark.pure
 def test_the_repo_allowlist_names_a_reason_and_follow_up_for_each_entry():
-    entries = tomllib.loads((ROOT / "tests/known-failures.toml").read_text())["failure"]
-    assert entries
+    entries = tomllib.loads((ROOT / "tests/known-failures.toml").read_text()).get("failure", [])
     assert push_gate.entries((ROOT / "tests/known-failures.toml").read_text()) == entries

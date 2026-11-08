@@ -1,10 +1,4 @@
-# Failures a `tests/run.sh --strict` log may show and still unblock a branch push (tools/push_gate.py).
-# kind: "test" (a failing test id) or "budget" (a test over its time budget, which only --strict enforces).
-# match: fnmatch pattern on the id; `*` crosses `::`. Every entry names why and its follow-up.
+# Test failures a `tests/run.sh --strict` log may show and still unblock a branch push (tools/push_gate.py).
+# Time-budget overruns never block a push, so they are not listed here.
+# Each entry: kind = "test", match = an fnmatch pattern on the failing test id (`*` crosses `::`), why, follow_up.
 # Remove an entry in the change that fixes it; the gate reads the list from the pushed tree.
-
-[[failure]]
-kind = "budget"
-match = "skills/todo/scripts/test_todo_git.py::*"
-why = "These tests drive real git landings within a few seconds of their slow budget; which one goes over depends on load."
-follow_up = "Build the landing fixture once per worker or raise the case's budget (skills/tdd/TEST_CRAFT.md#fast-suites)."
