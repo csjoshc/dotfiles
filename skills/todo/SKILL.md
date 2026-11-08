@@ -66,6 +66,8 @@ Use the helper's `Next:` commands for the selected tickets; a refusal is a bound
 `land` prepares a scratch candidate, then validates the agent's external test log before advancing the feature branch.
 The helper never runs agents, suites or waits; wave selection, evidence judgment and escalation stay with the orchestrator.
 The [drive loop](references/auto-driver.md) owns the ordering and recovery rules.
+`stats <dag>|<plan-dir>... [--json]` reads every plan's tickets and landing logs without Git: tickets complete, dispatches, re-dispatched tickets, landing attempts and failures, current verdicts, median attempt time and wall time, one row per plan plus a total.
+Run it in `/retro` to judge a change to the pipeline by its rework and landing-failure rates, not by anecdote.
 
 Every ticket builds and commits on its own branch; there is no uncommitted build mode.
 The helper does not automate the `Lands: alone` standalone-PR step.

@@ -1,4 +1,5 @@
 import importlib
+import json
 import re
 import subprocess
 import sys
@@ -422,6 +423,73 @@ def test_id_resolution_uses_frontmatter_lines_not_separator_text_in_titles(tmp_p
     found = todo.load_tickets(tmp_path, [("A", None)])
     assert [(ticket.id, ticket.path) for ticket in found] == [("A", path)]
     assert todo.plan(todo.Facts(tickets=found))[0].state == "ready"
+
+
+def write_plan(primary: Path, slug: str, tickets: dict[str, str], header: bool = True) -> Path:
+    plan = primary / ".agent-local/plan" / slug
+    folder = primary / ".agent-local/tickets" / slug
+    plan.mkdir(parents=True)
+    folder.mkdir(parents=True)
+    rows = []
+    for number, (ticket_id, fields) in enumerate(tickets.items(), 1):
+        path = folder / f"{number:03d}-{ticket_id.lower()}.md"
+        path.write_text(f"---\nid: {ticket_id}\n{fields}\n---\n## Scope\n")
+        rows.append(f"| {ticket_id} | {path.relative_to(primary)} |")
+    lines = [f"Feature-Worktree: {primary}/.worktrees/{slug}", f"Feature-Branch: feat/{slug}",
+             f"Baseline-Log: {plan}/reports/base.log"] if header else []
+    dag = plan / "task-sequence.md"
+    dag.write_text("\n".join([f"# {slug}", *lines, "", "| Ticket | Path |", "|---|---|", *rows, ""]))
+    return dag
+
+
+def test_stats_counts_each_plan_from_its_tickets_and_landing_logs(tmp_path, capsys):
+    primary = tmp_path / "repo"
+    sha = "c" * 40
+    dag = write_plan(primary, "alpha", {
+        "T1": 'Stage: COMPLETE\nDepends-On: []\nDispatches: "1"\nDispatched-At: "2026-11-07T06:00:00+00:00"\n'
+              'Builder-Result: "COMPLETE ' + sha + ' (2026-11-07T06:30:00+00:00)"\n'
+              'Review: "VERIFIED (2026-11-07T06:40:00+00:00)"\nCompleted-At: "2026-11-07T07:00:00+00:00"',
+        "T2": 'Stage: COMPLETE\nDepends-On: []\nDispatches: "2"\nDispatched-At: "2026-11-07T07:30:00+00:00"\n'
+              'Review: "VERIFIED (2026-11-07T07:50:00+00:00)"\nCompleted-At: "2026-11-07T08:00:00+00:00"',
+        "T3": 'Stage: BUILD\nDepends-On: [T1]\nWorktree: /w\nDispatches: "1"\nDispatched-At: "2026-11-07T08:10:00+00:00"\n'
+              'Builder-Result: "COMPLETE ' + sha + ' (2026-11-07T08:20:00+00:00)"\n'
+              'Review: "DRIFT-DETECTED (2026-11-07T08:30:00+00:00)"',
+        "T4": "Stage: FAILED\nDepends-On: []\nDispatches: \"1\"",
+        "IG-1": 'Stage: COMPLETE\nType: integration-gate\nDepends-On: [T1, T2]\nReview: "PASS (2026-11-07T09:00:00+00:00)"\n'
+                'Completed-At: "2026-11-07T09:00:00+00:00"',
+    })
+    reports = dag.parent / "reports"
+    reports.mkdir()
+    for name, code in ((f"T1-1-{sha}", "0"), (f"T2-1-{sha}", "1"), (f"T2-2-{sha}", "0"), ("baseline-fast-1", "0")):
+        (reports / f"{name}.log").write_text("state=x\n")
+        (reports / f"{name}.log.exit").write_text(f"{code}\n")
+    # Bare ids with no Path column and no matching file: this plan is skipped, not fatal.
+    broken = primary / ".agent-local/plan/beta"
+    broken.mkdir()
+    (broken / "task-sequence.md").write_text("| Ticket | Depends-On |\n|---|---|\n| X1 | [] |\n")
+
+    stats = todo.plan_stats(dag)
+    assert stats["plan"] == "alpha"
+    assert (stats["implementation"], stats["complete"], stats["gates"], stats["gates_complete"]) == (4, 2, 1, 1)
+    assert (stats["failed"], stats["blocked"]) == (1, 0)
+    assert (stats["dispatches"], stats["redispatched"]) == (5, 1)
+    assert (stats["landings"], stats["landing_failures"]) == (3, 1)
+    assert stats["verdicts"] == {"VERIFIED": 2, "DRIFT-DETECTED": 1, "PASS": 1}
+    assert stats["attempt_seconds"] == [3600.0, 1800.0]
+    assert stats["wall_seconds"] == 3 * 3600.0
+
+    assert todo.main(["stats", str(primary / ".agent-local/plan")]) == 0
+    out = capsys.readouterr().out
+    rows = {line.split("\t")[0]: line for line in out.splitlines()}
+    assert "\timpl=2/4\tgates=1/1\tdispatches=5\trework=1\tlandings=3\tlanding-failures=1\t" in rows["alpha"]
+    assert "\tverdicts=VERIFIED:2,DRIFT-DETECTED:1,PASS:1\tattempt-median=0:45:00\twall=3:00:00" in rows["alpha"]
+    assert rows["total"].startswith("total\timpl=2/4\tgates=1/1\tdispatches=5\trework=1\tlandings=3\tlanding-failures=1")
+    assert "skipped beta: X1: expected one ticket by id" in out
+    assert todo.main(["stats", "--json", str(dag)]) == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert [plan["plan"] for plan in payload["plans"]] == ["alpha"] and payload["skipped"] == []
+    with pytest.raises(todo.TodoError, match="under a primary checkout"):
+        todo.plan_primary(tmp_path / "elsewhere/task-sequence.md")
 
 
 @pytest.mark.parametrize(("code", "stdout", "refused"), [(0, "", False), (1, "p1\n", False), (1, "", True), (2, "p1\n", True)])
