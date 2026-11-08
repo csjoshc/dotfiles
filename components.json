@@ -387,6 +387,7 @@
         "git/**",
         "lib/common.sh",
         "linux/lib/packages.sh",
+        "linux/lib/shell.sh",
         "theme/palette.json",
         "tools/dt.py",
         "tools/dt_core.py",

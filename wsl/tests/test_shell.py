@@ -34,7 +34,7 @@ class BaseTests(unittest.TestCase):
         self.home.mkdir()
         self.repo = Path(self.tmp.name) / "repo with spaces"
         self.repo.mkdir()
-        for name in ["wsl", "lib", "git", "zsh", "agents", "tools", "fresh"]:
+        for name in ["wsl", "linux", "lib", "git", "zsh", "agents", "tools", "fresh"]:
             shutil.copytree(ROOT / name, self.repo / name)
         self.env = dict(os.environ, HOME=str(self.home), GIT_CONFIG_NOSYSTEM="1",
                         GIT_CONFIG_GLOBAL=str(self.home / ".gitconfig"))
@@ -42,6 +42,20 @@ class BaseTests(unittest.TestCase):
     def run_base(self, action="wsl_configure_base", dry=0):
         script = 'set -euo pipefail; REPO=$1; DRY=$2; STAMP=test; INCOMPLETE=0; source "$REPO/lib/common.sh"; source "$REPO/wsl/lib/shell.sh"; ' + action
         return subprocess.run(["bash", "-c", script, "test", str(self.repo), str(dry)], env=self.env, text=True, capture_output=True)
+
+    def test_shared_git_setup_does_not_replace_local_identity(self):
+        subprocess.run(["git", "config", "--global", "user.email", "local@example.invalid"],
+                       env=self.env, check=True)
+        result = self.run_base("linux_git_setup")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        configured = subprocess.run(["git", "config", "--global", "--get", "user.email"],
+                                    env=self.env, capture_output=True, text=True, check=True)
+        self.assertEqual(configured.stdout.strip(), "local@example.invalid")
+        includes = subprocess.run(
+            ["git", "config", "--file", str(self.home / ".gitconfig"), "--get-all", "include.path"],
+            env=self.env, capture_output=True, text=True, check=True)
+        self.assertEqual(includes.stdout.strip(), str(self.repo / "git/gitconfig"))
+        self.assertEqual(self.run_base("linux_git_setup").returncode, 0)
 
     def test_base_links_backups_rerun_and_real_git_identity(self):
         (self.home / ".zshrc").write_text("old shell\n")
