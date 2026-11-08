@@ -58,7 +58,7 @@ class OmpMcp(unittest.TestCase):
                         while time.monotonic()<deadline:
                             self.assertIsNone(process.poll(),'private OMP exited before MCP discovery')
                             if report.exists(): return json.loads(report.read_text())
-                            if select.select([process.stdout],[],[],.05)[0]:
+                            if select.select([cast(IO[bytes], process.stdout)],[],[],.05)[0]:
                                 os.read(cast(IO[bytes], process.stdout).fileno(),65536)
                         log.seek(0)
                         self.fail('MCP discovery timed out: '+log.read()[-2000:])

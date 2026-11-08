@@ -50,7 +50,15 @@ try {
         # keeps a killed child from blocking the reader.
         $stdout = Join-Path $temporary "$suite.out"
         $stderr = Join-Path $temporary "$suite.err"
-        $run = Start-Process -FilePath $WezTerm -ArgumentList @('--config-file', $wrapper, 'show-keys') `
+        # A .ps1 fixture (windows/tests/test_runner.py) is not a Win32 executable; PowerShell only
+        # starts it through its own binary. Real WezTerm is always an .exe.
+        $binary = $WezTerm
+        $arguments = @('--config-file', $wrapper, 'show-keys')
+        if ($WezTerm -notmatch '\.exe$') {
+            $binary = (Get-Command pwsh.exe -ErrorAction Stop).Source
+            $arguments = @('-NoProfile', '-File', $WezTerm) + $arguments
+        }
+        $run = Start-Process -FilePath $binary -ArgumentList $arguments `
             -NoNewWindow -PassThru -RedirectStandardOutput $stdout -RedirectStandardError $stderr
         $timedOut = -not $run.WaitForExit($suiteTimeoutMs)
         if ($timedOut) {
@@ -76,7 +84,9 @@ try {
     }
     & python -X utf8 -B -I (Join-Path (Split-Path -Parent $root) 'tests/terminal_bindings_test.py')
     if ($LASTEXITCODE -ne 0) { $failures++ }
-    & uv run --frozen --project (Split-Path -Parent $root) pytest -q -p no:xdist `
+    # The native prerequisites are Python 3 and PowerShell, not uv; the root conftest runs on
+    # the system pytest as well as the pinned dev version.
+    & python -m pytest -q -p no:xdist `
         (Join-Path $PSScriptRoot 'herdr_frontend_test.py') (Join-Path $PSScriptRoot 'herdr_config_test.py')
     if ($LASTEXITCODE -ne 0) { $failures++ }
     & python (Join-Path $PSScriptRoot 'test_install.py')

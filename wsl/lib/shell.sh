@@ -31,6 +31,9 @@ wsl_base_links() {
   WSL_BASE_LINKS+=(
     "$REPO/wsl/zshrc" "$HOME/.zshrc"
     "$REPO/zsh/starship.toml" "$HOME/.config/starship.toml"
+    "$REPO/fresh/config.json" "$HOME/.config/fresh/config.json"
+    "$REPO/fresh/init.ts" "$HOME/.config/fresh/init.ts"
+    "$REPO/fresh/themes" "$HOME/.config/fresh/themes"
     "$REPO/git/ignore" "$HOME/.config/git/ignore"
     # Every guard the template's hooks exec by name; a missing pre-push guard blocks every push.
     "$REPO/git/guard/protect-branches.sh" "$HOME/.config/git/protect-branches"

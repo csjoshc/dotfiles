@@ -59,6 +59,7 @@ States, activation and platform limits: [After a pull](docs/operations.md#after-
 - WSL2 with an initialized Ubuntu-24.04 distro; `bootstrap.ps1` configures its Linux environment and native host.
 - PowerShell 7.3+.
 - WezTerm runs login zsh in WSL; setup and differences are in `docs/windows.md`.
+- Fresh is installed **inside WSL**, not as a native Windows editor: `wsl/packages.tsv` declares the SHA256-checked Linux musl archive (`fresh` >= 0.5.8). `bootstrap-wsl.sh` installs it into `~/.local/bin` when missing; `fresh --version` reports the installed version.
 - WezTerm via `winget install wezterm` or the nightly from https://wezfurlong.org/wezterm/install/windows.html.
 - Native host apps are declared in `windows/packages.json` and installed by `bootstrap.ps1`.
 - JetBrainsMono Nerd Font is installed per-user; `windows/lib/fonts.ps1` owns its version, files and registration details.
@@ -94,9 +95,9 @@ Link targets are relative to each destination where the platform supports it.
 | `git/template` | `~/.config/git/template` | `bootstrap.sh` / `bootstrap-wsl.sh` |
 | `git/tidy.sh` | `~/.local/bin/git-tidy` (run as `git tidy`) | `bootstrap.sh` / `bootstrap-wsl.sh` |
 | `tools/dt.py` | `~/.local/bin/dt` | `bootstrap.sh` / `bootstrap-wsl.sh` |
-| `fresh/config.json` | `~/.config/fresh/config.json` | `bootstrap.sh` |
-| `fresh/init.ts` | `~/.config/fresh/init.ts` (follows the shared light/dark state with the Catppuccin themes) | `bootstrap.sh` |
-| `fresh/themes` | `~/.config/fresh/themes` | `bootstrap.sh` |
+| `fresh/config.json` | `~/.config/fresh/config.json` | `bootstrap.sh` / `bootstrap-wsl.sh` |
+| `fresh/init.ts` | `~/.config/fresh/init.ts` (follows the shared light/dark state with the Catppuccin themes) | `bootstrap.sh` / `bootstrap-wsl.sh` |
+| `fresh/themes` | `~/.config/fresh/themes` | `bootstrap.sh` / `bootstrap-wsl.sh` |
 | `wezterm/wezterm.lua` | `~/.config/wezterm/wezterm.lua` | `bootstrap.sh` |
 | `wezterm/lib` | `~/.config/wezterm/lib` | `bootstrap.sh` |
 | `wezterm/herdr` | `~/.config/wezterm/herdr` | `bootstrap.sh` |
@@ -106,7 +107,7 @@ Link targets are relative to each destination where the platform supports it.
 | `wezterm/codex-notify.sh` | `~/.local/bin/wezterm-notify-codex` | `bootstrap.sh` |
 | `wezterm/opencode/wezterm-notify.js` | `~/.config/opencode/plugins/wezterm-notify.js` | `bootstrap.sh` |
 | `wezterm/omp/wezterm-notify.js` | `~/.omp/agent/extensions/wezterm-notify.js` | `harness/apply.py omp.notify` (Mac) |
-| `wezterm/omp/herdr-state.js` | `extensions/herdr-state.js` in `~/.omp/agent` and each pack OMP profile | `harness/apply.py omp.herdr` (Mac) |
+| `wezterm/omp/herdr-state.js` | `extensions/herdr-state.js` in `~/.omp/agent` and each pack OMP profile | `harness/apply.py omp.herdr` (Mac and WSL) |
 | `claude/themes/claude-orange.json` | `~/.claude/themes/claude-orange.json` | `bootstrap.sh` |
 | `agents/memory-context.sh` | `~/.local/bin/agent-memory-context` | `bootstrap.sh` |
 | `agents/notes-store-check.sh` | `~/.local/bin/notes-store-check` | `bootstrap.sh` |
@@ -219,7 +220,7 @@ Apps read these at launch; press-and-hold needs a logout.
   It installs under `$XDG_CONFIG_HOME/herdr/plugins` (not our private `HERDR_CONFIG_PATH`) and links `herdr-reviewr` into `~/.local/state/herdr/plugins/persiyanov.reviewr/bin` and, when it exists, `~/.local/bin`.
   Once it is installed, the next WezTerm reload links `~/.config/herdr/plugins/config/persiyanov.reviewr/config.toml` to `~/.local/state/dotfiles/herdr/reviewr.toml`, which `attach.py` keeps on the Herdr theme name.
   An existing file or other link there is never replaced: a real file keeps your own settings but stops the light/dark switch, and `dt` reports it.
-  On Mac the `herdr-reviewr` component of `dt` skips a machine without the plugin (an opt-in install, read from Herdr's `plugins.json`) and reports another commit or a missing or foreign config link; WSL has no such check yet.
+  On Mac and WSL the `herdr-reviewr` component of `dt` skips a machine without the plugin (an opt-in install, read from Herdr's `plugins.json`) and reports another commit or a missing or foreign config link.
   The chord opens reviewr's pane itself, split right on the focused pane's claimed worktree (`PARITY.md`, Diff review), so reviewr's `toggle_placement` and `toggle_direction` settings do not apply to it.
   reviewr knows only literal forge hosts, so an `origin` on an SSH alias (`github-second`) reads as an unsupported host.
   An `upstream` remote with the github.com URL (`git config remote.upstream.skipFetchAll true`) clears that error, but the PR tab still finds no PR: it matches the branch's head through its tracking remote, whose push and fetch URLs are the alias (`Remotes::resolve` in reviewr's `src/git.rs`). Matching needs `origin` itself on github.com, or reviewr resolving SSH aliases.

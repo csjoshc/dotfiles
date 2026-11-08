@@ -1,4 +1,4 @@
-"""OMP: the merge-gate, safety, edit-check and Mac Herdr state links in every profile; Mac notify and defaults in the default one.
+"""OMP: the merge-gate, safety, edit-check and Herdr state links in every profile; Mac notify and defaults in the default one.
 
 Pack profiles get the gate, safety, edit-check and Herdr links only: their config (provider, model, effort) belongs to the pack.
 """
@@ -42,8 +42,8 @@ def run(ctx: Context, parts: set[str]) -> list[Result]:
     if "notify" in parts and ctx.profile == "mac":
         results.append(link(ctx, "omp.notify", REPO / "wezterm/omp/wezterm-notify.js",
                             root / "extensions" / "wezterm-notify.js", root))
-    # Every profile, since Herdr sees any omp; WSL is unwired until Windows Herdr is verified (PARITY.md).
-    if "herdr" in parts and ctx.profile == "mac":
+    # Every profile on Mac and WSL: Herdr sees omp but has no screen-detection rules for it.
+    if "herdr" in parts and ctx.profile in {"mac", "wsl"}:
         results += [link(ctx, "omp.herdr", REPO / "wezterm/omp/herdr-state.js",
                          profile_root / "extensions" / "herdr-state.js", profile_root) for profile_root in profiles]
     if "defaults" in parts:

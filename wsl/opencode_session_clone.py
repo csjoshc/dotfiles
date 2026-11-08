@@ -8,6 +8,7 @@ import time
 import uuid
 from pathlib import Path
 
+import herdr_worktree
 import opencode_session_owner as ownership
 from herdr_backend import Client as HerdrClient
 from herdr_backend import active as in_herdr
@@ -189,6 +190,9 @@ def clone(argv, env, *, target=None, details=False):
             time.sleep(.1)
         else:
             raise ValueError('OpenCode cloned TUI did not establish ownership of its lease')
+        if in_herdr(env):
+            # Fan-out also comes through this path; report each new pane only after ownership is proven.
+            herdr_worktree.announce(HerdrClient(env), created, lease)
         if details:
             context = service.api('session.context', sessionID=child)
             info = service.api('session.get', sessionID=child)
