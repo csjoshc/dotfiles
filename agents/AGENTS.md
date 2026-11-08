@@ -37,15 +37,17 @@ terminal. Project-level AGENTS.md adds on top.
 - When the user merges your PR, in the same turn: `git -C <primary> pull`, then `git tidy` from
   your own directory, not after `cd <primary>`; it keeps the worktree you are in, since removing
   your cwd ends the session. Commit WIP on a branch, not `git stash` (2026-11-03).
-- Push only when the user says push. `~/dotfiles` is the only repository, so all config and skills
-  changes use the same branch and PR workflow.
+- Push feature branches, pull, and open the PR a task implies without asking, so pre-push hooks
+  report to you, not the user; rewrite your own pushed branch with `--force-with-lease`, never bare
+  `--force`. Merging into main is the user's alone (2026-11-08). `~/dotfiles` is the only
+  repository, so all config and skills changes use the same branch and PR workflow.
 - Missing GitHub SSH alias: verify account and destination, not alias availability.
   Recovery and privacy checks: `~/dotfiles/skills/pr-create/GIT_PREP.md#portable-github-authentication`.
 - Never merge, approve or enable auto-merge on a PR unless the user says "merge #N" in that turn;
   an option the agent wrote doesn't count, and questions never bundle an irreversible step with
   another choice (2026-10-22). Staging a merge command needs no "merge #N": stage it and say so,
   without restating the rule (2026-11-03).
-- Commands the user must run (merges, pushes, sudo, auth): also type them, unrun, into a side
+- Commands the user must run (merges, sudo, auth): also type them, unrun, into a side
   pane with `~/dotfiles/skills/shared/scripts/side-pane.sh stage '<cmd>' [<cmd> ...]`; keep the
   code block and quote the `side-pane:` result line (tool output is collapsed). A sequence that
   shares state (a cd, an env var) is one call with one argument per command - the script joins

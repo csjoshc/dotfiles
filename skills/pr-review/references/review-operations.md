@@ -375,7 +375,7 @@ If findings were fixed locally, report their verification and whether those fixe
 are present on the remote revision; do not describe that revision as issue-free
 until it contains the fixes.
 When every finding is fixed in commits not yet pushed, nothing is left to post:
-validate with `--local`, post nothing, and stage the push for the user.
+validate with `--local`, post nothing, and push.
 
 ---
 
