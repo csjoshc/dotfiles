@@ -55,6 +55,7 @@
       "platforms": ["mac"],
       "owns": [
         "theme/palette.json",
+        "tools/python_runtime.py",
         "wezterm/herdr/**",
         "wsl/*.py",
         "wsl/*.sh"
@@ -210,6 +211,7 @@
       "platforms": ["mac"],
       "owns": [
         "harness/**",
+        "tools/python_runtime.py",
         "wezterm/omp/herdr-state.js",
         "wezterm/omp/wezterm-notify.js"
       ],
@@ -254,6 +256,18 @@
       ],
       "check": ["brew", "bundle", "check", "--file=Brewfile"],
       "apply": ["brew", "bundle", "--no-upgrade", "--file=Brewfile"],
+      "activate": {"kind": "none", "safe": true},
+      "risk": "ask"
+    },
+    {
+      "id": "python-tooling",
+      "title": "Python for tooling that starts outside a configured shell (Herdr macros, the WezTerm GUI, agent hooks)",
+      "platforms": ["mac"],
+      "owns": [
+        "tools/python_runtime.py"
+      ],
+      "check": ["python3", "tools/python_runtime.py", "--check"],
+      "apply": ["python3", "tools/python_runtime.py", "--install"],
       "activate": {"kind": "none", "safe": true},
       "risk": "ask"
     },
@@ -359,6 +373,7 @@
       "owns": [
         "harness/managed.json",
         "theme/palette.json",
+        "tools/python_runtime.py",
         "wezterm/herdr/**",
         "wezterm/install.ps1",
         "wezterm/lib/**",
@@ -394,6 +409,7 @@
         "tools/dt_core.py",
         "tools/dt_process.py",
         "tools/host_platform.py",
+        "tools/python_runtime.py",
         "wezterm/herdr/**",
         "wezterm/tmux/**",
         "wsl/*.py",
@@ -417,6 +433,7 @@
       "owns": [
         "harness/**",
         "skills/hooks/**",
+        "tools/python_runtime.py",
         "wezterm/omp/herdr-state.js"
       ],
       "check": ["python3", "-B", "harness/apply.py", "--check", "--profile", "wsl", "claude.deny", "claude.gate", "codex.gate", "devin.gate", "opencode.gate", "opencode.permissions", "omp.gate", "omp.defaults", "omp.herdr", "claude.safety", "codex.safety", "devin.safety", "opencode.safety", "omp.safety", "claude.lint", "devin.lint", "omp.lint", "opencode.lint"],

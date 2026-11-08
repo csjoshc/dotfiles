@@ -18,6 +18,7 @@ from harnesslib import (
     merge_lint,
     merge_safety,
     pack_profiles,
+    python_command,
     replace_group,
     runs_gate,
     runs_guard,
@@ -77,10 +78,10 @@ def merge_notify(data: dict[str, Any], notify: str, events: dict[str, str]) -> s
 def merge_gate(data: dict[str, Any]) -> str | None:
     gate = SPEC["gate"]
     desired = {"matcher": gate["matcher"],
-               "hooks": [{"type": "command", "command": command("python3", str(GATE)), "timeout": gate["timeout"],
+               "hooks": [{"type": "command", "command": python_command(str(GATE)), "timeout": gate["timeout"],
                           "onFailure": gate["onFailure"]}]}
     guard = {"matcher": gate["worktree"]["matcher"],
-             "hooks": [{"type": "command", "command": command("python3", str(WORKTREE_GUARD)),
+             "hooks": [{"type": "command", "command": python_command(str(WORKTREE_GUARD)),
                         "timeout": gate["worktree"]["timeout"],
                         "onFailure": gate["worktree"]["onFailure"]}]}
     groups = hook_groups(data, "PreToolUse")

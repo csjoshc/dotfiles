@@ -29,6 +29,7 @@ sys.path.insert(0, str(HARNESS))
 import apply  # noqa: E402
 import harnesslib  # noqa: E402
 import omp  # noqa: E402
+import python_runtime  # noqa: E402  (harnesslib put tools/ on sys.path)
 
 
 class HarnessCase(unittest.TestCase):
@@ -42,6 +43,11 @@ class HarnessCase(unittest.TestCase):
         path = self.env.get("PATH", "").split(os.pathsep)
         hidden = (*AGENTS, "cc-safety-net")  # a real global guard would be found instead of the test's
         self.env["PATH"] = os.pathsep.join(d for d in path if not any((Path(d) / a).exists() for a in hidden))
+        # Hooks render the tooling interpreter under HOME (tools/python_runtime.py); the tests run them.
+        self.python = Path(python_runtime.tooling_python(home=self.home))
+        if self.python.is_relative_to(self.home):
+            self.python.parent.mkdir(parents=True, exist_ok=True)
+            self.python.symlink_to(sys.executable)
 
     def install(self, agent):
         """A stand-in CLI where the agent's own installer would put it."""
@@ -450,7 +456,7 @@ class LintTests(HarnessCase):
     DEVIN = "^(edit|write|apply_patch)$"
 
     def lint_group(self, matcher):
-        command = "python3 " + shlex.quote(str(REPO / "skills/hooks/edit_check.py"))
+        command = shlex.quote(str(self.python)) + " " + shlex.quote(str(REPO / "skills/hooks/edit_check.py"))
         return {"matcher": matcher, "hooks": [{"type": "command", "command": command, "timeout": 15}]}
 
     def post_tool_use(self, path):
@@ -944,7 +950,7 @@ class SafetyTests(HarnessCase):
 
     def test_a_binary_outside_the_package_is_a_conflict(self):
         binary = self.home / ".local/bin/cc-safety-net"
-        binary.parent.mkdir(parents=True)
+        binary.parent.mkdir(parents=True, exist_ok=True)
         binary.write_text("#!/bin/sh\n")
         binary.chmod(0o755)
         self.settings({})

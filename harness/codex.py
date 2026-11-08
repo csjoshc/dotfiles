@@ -18,6 +18,7 @@ from harnesslib import (
     hook_groups,
     merge_json,
     merge_safety,
+    python_command,
     replace_group,
     runs_gate,
     runs_guard,
@@ -38,7 +39,7 @@ def merge_gate(data: dict[str, Any]) -> str | None:
     }]}
     guard = {"matcher": gate["worktree"]["matcher"], "hooks": [{
         "type": "command",
-        "command": command("python3", str(WORKTREE_GUARD)),
+        "command": python_command(str(WORKTREE_GUARD)),
         "timeout": gate["worktree"]["timeout"],
         "statusMessage": "worktree-guard",
     }]}
@@ -48,7 +49,7 @@ def merge_gate(data: dict[str, Any]) -> str | None:
 
 
 def merge_notify(data: dict[str, Any], events: dict[str, int]) -> str | None:
-    hook = command("python3", str(NOTIFY_CALLBACK))
+    hook = python_command(str(NOTIFY_CALLBACK))
     labels = []
     for event, timeout in events.items():
         groups = hook_groups(data, event)

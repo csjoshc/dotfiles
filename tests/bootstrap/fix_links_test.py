@@ -121,6 +121,7 @@ def new_home(sandbox, name: str) -> Path:
     (home / ".local/bin").mkdir(parents=True)
     shutil.copy2(sandbox.bin / "omp", home / ".local/bin/omp")
     (home / ".omp/agent").mkdir(parents=True)
+    sandbox.tooling_python(home)
     return home
 
 

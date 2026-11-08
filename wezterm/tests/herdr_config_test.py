@@ -1,5 +1,6 @@
 import importlib.util
 import json
+import shlex
 import tomllib
 from pathlib import Path
 
@@ -21,11 +22,15 @@ def test_generated_configuration_keeps_native_attention_and_all_macro_bindings()
     assert config["keys"]["copy_mode"] == ["prefix+[", "prefix+/"]
     assert config["ui"]["agent_panel_sort"] == "priority"
     commands = {entry["key"]: entry for entry in config["keys"]["command"]}
+    # Herdr runs these through a login shell, so the interpreter is the tooling one, never PATH's python3.
+    interpreter = shlex.quote(module.tooling_python())
     for binding in json.loads((ROOT / "herdr/bindings.json").read_text()):
         if "macro" in binding:
             command = commands["prefix+" + binding["key"]]
             assert command["type"] == ("popup" if binding.get("popup") else "shell")
             assert binding["macro"][0] in command["command"]
+            assert command["command"].startswith(interpreter + " "), command["command"]
+            assert "python3 " not in command["command"].replace(interpreter, "")
     assert (commands["prefix+B"]["width"], commands["prefix+B"]["height"]) == ("100%", 8)
     assert (commands["prefix+P"]["width"], commands["prefix+P"]["height"]) == ("80%", "70%")
     # Cmd+Shift+Up/Down arrive as prefix+( and ); the original ctrl chords stay for typed use.

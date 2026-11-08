@@ -16,6 +16,9 @@ from typing import Any
 
 HARNESS = Path(__file__).resolve().parent
 REPO = HARNESS.parent
+sys.path.insert(0, str(REPO / "tools"))
+from python_runtime import tooling_python  # noqa: E402
+
 MANAGED = json.loads((HARNESS / "managed.json").read_text(encoding="utf-8"))
 GATE = REPO / "skills/hooks/merge-gate.py"
 ADAPTERS = REPO / "skills/hooks/adapters"
@@ -143,6 +146,12 @@ def ensure_roots(ctx: Context, harness: str, packs: bool) -> list[Result]:
 
 def command(*words: str) -> str:
     return " ".join(shlex.quote(w) for w in words)
+
+
+def python_command(*words: str) -> str:
+    """A hook on the tooling interpreter: hooks start inside the agent's process, whose PATH is
+    whatever launched it (BOM.md, Python). Resolved per call, so HOME decides at apply time."""
+    return command(tooling_python(), *words)
 
 
 class Conflict(Exception):
@@ -317,7 +326,7 @@ def runs_lint(group: dict[str, Any]) -> bool:
 def merge_lint(data: dict[str, Any], spec: dict[str, Any]) -> str | None:
     """The PostToolUse group that runs edit_check.py after the harness's file-edit tools."""
     desired = {"matcher": spec["matcher"],
-               "hooks": [{"type": "command", "command": command("python3", str(EDIT_CHECK)), "timeout": spec["timeout"]}]}
+               "hooks": [{"type": "command", "command": python_command(str(EDIT_CHECK)), "timeout": spec["timeout"]}]}
     return replace_group(hook_groups(data, "PostToolUse"), desired, runs_lint)
 
 

@@ -83,7 +83,6 @@ If requirements are ambiguous or conflict, state your assumption and ask before 
 - Each tool keeps its own theme on purpose (Catppuccin terminals, AnuPpuccin Obsidian, Monokai Dimmed VS Code, Claude orange): the color says which tool is in front.
   Terminal, tmux and prompt colours come from `theme/palette.json`; `tests/repo/palette_test.py` rejects any other.
 - An agent config key this repo sets (hook, gate, permission) is a `harness/managed.json` entry applied by `harness/apply.py`; no second writer.
-- Herdr runs its macros through a macOS login shell, whose `python3` is Apple's 3.9, so `wsl/*.py` reachable from `wezterm/herdr/macros.py` stays 3.9-compatible (`wsl/tests/test_program_clone_lease.py` imports it that way); the 3.12 floor in `pyproject.toml` is for the test tooling (2026-11-08).
 - Footguns live next to the code they protect; read the doc for an area (table at the end) before editing it.
 - Line endings: `.gitattributes` and `.editorconfig` require LF, except CRLF for `.bat`/`.cmd`.
 

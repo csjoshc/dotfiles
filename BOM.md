@@ -36,7 +36,10 @@ States, activation and platform limits: [After a pull](docs/operations.md#after-
 - Pins and why:
   - `uv` from Homebrew only. A copy from uv's own installer in `~/.local/bin` shadows it and goes stale.
   - `fzf` 0.48+ (zshrc uses `fzf --zsh`).
-  - Python 3.11+ (`tomllib`) as `python3`; Homebrew's comes with the Brewfile.
+  - Python 3.11+ (`tomllib`) as `python3` in your shell; Homebrew's comes with the Brewfile.
+  - Python 3.12 for tooling that starts outside your shell: `uv python install 3.12` puts `~/.local/bin/python3.12` there (`dt up python-tooling`; `tools/python_runtime.py` is the one place that names it).
+    Herdr runs its macros through a login shell, the WezTerm GUI starts with `/usr/bin:/bin`, and agent apps launched from Finder do too, where `python3` is Apple's 3.9; rendered commands name the uv interpreter instead.
+    Versioned name only: `python3` stays Homebrew's. In WSL the distro's `/usr/bin/python3` (3.12) plays this role.
 - Optional reference-workstation CLI tools, not in the Brewfile: install the Homebrew formulae with `brew install actionlint git-filter-repo semgrep trivy grype syft kubernetes-cli helm kind ollama ffmpeg`.
 - Node comes from mise, never Homebrew: `mise use -g node@24` sets the global default in `~/.config/mise/config.toml`.
   Projects pin their own with `.nvmrc` or `mise.toml`; npm globals live per Node version, so reinstall them after an upgrade.
@@ -85,6 +88,7 @@ Link targets are relative to each destination where the platform supports it.
 | `git/guard/protect-refs.sh` | Windows: `%USERPROFILE%\.config\git\protect-refs` | `bootstrap.ps1` |
 | `git/guard/reject-agent-trailer.sh` | Windows: `%USERPROFILE%\.config\git\reject-agent-trailer` | `bootstrap.ps1` |
 | `zsh/zshrc` | `~/.zshrc` | `bootstrap.sh` |
+| `zsh/zprofile` | `~/.zprofile` | `bootstrap.sh` (login shells get Homebrew and `~/.local/bin` on PATH; see Python above) |
 | `zsh/starship.toml` | `~/.config/starship.toml` | `bootstrap.sh` |
 | `git/ignore` | `~/.config/git/ignore` | `bootstrap.sh` |
 | `git/gh-guard.sh` | `~/.local/bin/gh` | agent |

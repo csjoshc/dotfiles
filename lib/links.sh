@@ -42,6 +42,7 @@ BASE_LINKS=(
   # Agents run it after claiming a worktree (skills/onboard/WORKTREES.md); a no-op outside Herdr.
   wsl/herdr_worktree.py             "$HOME/.local/bin/herdr-worktree"
   zsh/starship.toml                 "$HOME/.config/starship.toml"
+  zsh/zprofile                      "$HOME/.zprofile"
   zsh/zshrc                         "$HOME/.zshrc"
 )
 abs_src() { if [[ $1 == /* ]]; then echo "$1"; else echo "$REPO/$1"; fi; }

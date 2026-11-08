@@ -1,8 +1,12 @@
 import json
 import shlex
+import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
+sys.path.insert(0, str(ROOT.parents[1] / "tools"))
+from python_runtime import tooling_python  # noqa: E402
+
 KEYS = """
 prefix help settings new_workspace new_worktree open_worktree remove_worktree rename_workspace close_workspace
 workspace_picker goto navigate_workspace_up navigate_workspace_down navigate_pane_left navigate_pane_down
@@ -23,7 +27,8 @@ def reviewr(mode="dark"):
     return f"theme = {json.dumps(THEMES[mode])}\ndefault_scope = \"branch\"\n"
 
 
-def render(mode="dark"):
+def render(mode="dark", home=None):
+    """The config for `home`, the account Herdr runs as; its tooling interpreter lives there."""
     if mode not in THEMES:
         raise ValueError("invalid appearance")
     keys: dict[str, str | list[str]] = dict.fromkeys(KEYS, "")
@@ -49,7 +54,8 @@ def render(mode="dark"):
         *(f"{key} = {json.dumps(value)}" for key, value in keys.items()),
     ]
     for chord, args, popup in commands:
-        command = shlex.join(["python3", str(ROOT / "macros.py"), *args])
+        # Herdr runs this through a login shell, whose python3 is Apple's 3.9 (BOM.md, Python).
+        command = shlex.join([tooling_python(home=home), str(ROOT / "macros.py"), *args])
         lines.extend(["[[keys.command]]", f"key = {json.dumps(chord)}",
                       f'type = "{ "popup" if popup else "shell" }"',
                       f"command = {json.dumps(command)}",

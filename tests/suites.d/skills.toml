@@ -22,6 +22,7 @@
   "harness/opencode.py",
   "skills/skillsmith/scripts/skill_audit.py",
   "skills/sync/*",
+  "tools/python_runtime.py",
 ]
 "skills/sync/test_sync_hooks.py" = [
   "harness/harnesslib.py",
@@ -40,6 +41,7 @@
   "harness/managed.json",
   "harness/opencode.py",
   "skills/sync/*",
+  "tools/python_runtime.py",
 ]
 "skills/tdd/scripts/test_red_first.py" = ["skills/tdd/scripts/*"]
 "skills/tdd/scripts/test_spawn_profile.py" = ["skills/tdd/scripts/spawn_profile.py"]

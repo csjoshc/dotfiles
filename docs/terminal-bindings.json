@@ -2,7 +2,7 @@
   "definition_sha256": {
     "iterm2/lib/iterm_profile.py": "8b8553181bbe25bb4b6e67080fdf7b6ed547286e30e8f9d650241d7c5131cb14",
     "wezterm/lib/shortcuts.lua": "f72ee15dee8f5539f61b7fa88a22ee2b21985dc58819282ee1591006abdd1524",
-    "wezterm/lib/platform.lua": "2cae579b5d9485c4607c76337bad6af946c2809da4355779940fbfc4ac8c6a73",
+    "wezterm/lib/platform.lua": "3b61569472e6cbfeb2c963dcacea988bf6e15a8d5eb74422df1ce96704b481fd",
     "wezterm/export_bindings.lua": "2e980e0de47e9956beb757bd6d60eb8e483570082206030bc8e2c526bdd6e536",
     "wezterm/lib/herdr_frontend.lua": "bfd9c54ae3fd2e04a53f01ab4c452ccaf3307b4ee735edcdd5f3f7ffbfb71347",
     "wezterm/herdr/bindings.json": "05db6449d19dc5a59c46a8192e0fa1fccf5fe390dfe9a5108bcafa174f7fc8d1"

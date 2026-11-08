@@ -84,7 +84,7 @@ def prepare(environment, *, start=True):
             with os.fdopen(fd, "w") as stream:
                 stream.write("dark\n")
         mode = read_mode(appearance)
-        write_config(config, render(mode))
+        write_config(config, render(mode, home))
         # reviewr's config link points here. Its macOS watcher misses an atomic replace
         # behind the link, so write in place; a torn read lasts only until the write's own event.
         theme, content = directory / "reviewr.toml", reviewr(mode)

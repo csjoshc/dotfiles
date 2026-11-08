@@ -140,9 +140,13 @@ class SourceTests(unittest.TestCase):
     def test_sync_stops_before_platform_repair_on_source_failure(self):
         for name in ("sync.py", "skill_sources.py", "directory_links.py"):
             shutil.copyfile(Path(__file__).with_name(name), self.master / "sync" / name)
-        # sync.py imports the harness owners from <repo>/harness, so the copy needs them too.
-        shutil.copytree(Path(__file__).resolve().parents[2] / "harness", self.root / "harness",
+        # sync.py imports the harness owners from <repo>/harness, so the copy needs them too, and
+        # harnesslib names the tooling interpreter through <repo>/tools/python_runtime.py.
+        checkout = Path(__file__).resolve().parents[2]
+        shutil.copytree(checkout / "harness", self.root / "harness",
                         ignore=shutil.ignore_patterns("tests", "__pycache__"))
+        (self.root / "tools").mkdir(exist_ok=True)
+        shutil.copyfile(checkout / "tools/python_runtime.py", self.root / "tools/python_runtime.py")
         result = subprocess.run(
             [sys.executable, "-I", str(self.master / "sync/sync.py"), "--audit"],
             env={**os.environ, "HOME": str(self.root), "USERPROFILE": str(self.root)}, text=True, capture_output=True,

@@ -64,6 +64,12 @@ version_check = false
 manifest_check = false
 """)
         path = config / "herdr.sock"
+        # The rendered macros name the tooling interpreter under HOME (tools/python_runtime.py).
+        sys.path.insert(0, str(ROOT / "tools"))
+        interpreter = Path(importlib.import_module("python_runtime").tooling_python(home=home))
+        if interpreter.is_relative_to(home):
+            interpreter.parent.mkdir(parents=True)
+            interpreter.symlink_to(sys.executable)
         env = {"HOME": directory, "XDG_CONFIG_HOME": str(home / ".config"),
                "XDG_STATE_HOME": str(home / ".local/state"), "SHELL": "/bin/bash",
                "PATH": str(Path(sys.executable).parent) + ":/usr/bin:/bin",
@@ -509,7 +515,7 @@ def test_broadcast_chord_relays_typing_to_every_pane_of_its_tab_in_each_panes_mo
     assert spec and spec.loader
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    config.write_text(module.render() + original[original.index("[terminal]"):])
+    config.write_text(module.render(home=home) + original[original.index("[terminal]"):])
     api(path, "server.reload_config")
     recorder = home / "recorder.py"
     recorder.write_text(RECORDER)
@@ -585,7 +591,7 @@ def test_real_client_keys_reach_native_splits_and_macros_then_detach_keeps_proce
     assert spec and spec.loader
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    config.write_text(module.render() + original[original.index("[terminal]"):])
+    config.write_text(module.render(home=home) + original[original.index("[terminal]"):])
     api(path, "server.reload_config")
     origin = api(path, "workspace.create", {"cwd": str(home), "focus": True})["root_pane"]
     backend = load_backend().Client(dict(env, HERDR_SOCKET_PATH=str(path), HERDR_PANE_ID=origin["pane_id"]))
@@ -665,7 +671,7 @@ def test_real_client_keys_reach_native_splits_and_macros_then_detach_keeps_proce
 
 
 def test_linked_worktree_helper_reaches_pane_get_and_its_sidebar_row_passes_config_check(herdr, tmp_path):
-    _, path, env = herdr
+    home, path, env = herdr
     git_env = dict(env, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1", GIT_AUTHOR_NAME="Test",
                    GIT_COMMITTER_NAME="Test", GIT_AUTHOR_EMAIL="test@example.invalid",
                    GIT_COMMITTER_EMAIL="test@example.invalid")
@@ -689,7 +695,7 @@ def test_linked_worktree_helper_reaches_pane_get_and_its_sidebar_row_passes_conf
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     config = tmp_path / "config.toml"
-    config.write_text(module.render())
+    config.write_text(module.render(home=home))
     checked = subprocess.run([str(BINARY), "config", "check"], env=dict(env, HERDR_CONFIG_PATH=str(config)),
                              capture_output=True, text=True, timeout=10)
     assert checked.returncode == 0 and "config: ok" in checked.stdout, checked.stdout + checked.stderr
