@@ -91,7 +91,35 @@ class RepoMcpCase(unittest.TestCase):
         self.assertEqual(desc["argv"][1:], ["https://mcp.example.test/mcp"])
         self.assertTrue(desc["argv"][0].endswith("/mcp-remote"))
         self.assertEqual(desc["headers"], {"Authorization": "Bearer ${EXAMPLE_TOKEN}"})
+        self.assertEqual(desc["path_prepend"], str(self.root / "bin"))
         self.assertNotIn("Bearer", json.dumps(json.loads((repo / ".mcp.json").read_text())))
+
+    def test_a_mise_shim_resolves_to_the_newest_node_install_that_has_mcp_remote(self):
+        # The shim needs mise's environment, which credential_exec strips; the real binary does not.
+        bin_dir = self.root / "bin"
+        (bin_dir / "mcp-remote").unlink()
+        (bin_dir / "mise").write_text(f"#!/bin/sh\ncat '{self.root / 'mise-ls.json'}'\n")
+        (bin_dir / "mise").chmod(0o755)
+        (bin_dir / "mcp-remote").symlink_to(bin_dir / "mise")
+        installs = []
+        for version, has_bridge in (("20.19.0", True), ("24.22.2", False), ("9.0.0", True)):
+            node_bin = self.root / "installs/node" / version / "bin"
+            node_bin.mkdir(parents=True)
+            if has_bridge:
+                (node_bin / "mcp-remote").write_text("#!/usr/bin/env node\n")
+            installs.append({"version": version, "install_path": str(node_bin.parent)})
+        (self.root / "mise-ls.json").write_text(json.dumps(installs))
+        self.define({"remote": HTTP})
+        repo = self.repo()
+        code, out = self.run_mcp()
+        self.assertEqual(code, 0, out)
+        desc = self.descriptor(json.loads((repo / ".mcp.json").read_text())["mcpServers"]["remote"])
+        self.assertEqual(desc["argv"][0], str(self.root / "installs/node/20.19.0/bin/mcp-remote"))
+        self.assertEqual(desc["path_prepend"], str(self.root / "installs/node/20.19.0/bin"))
+        (self.root / "mise-ls.json").write_text("[]")
+        code, out = self.run_mcp()
+        self.assertEqual(code, 1)
+        self.assertIn("conflict repo-mcp: remote: mcp-remote is a mise shim", out)
 
     def test_foreign_servers_and_other_keys_survive_and_a_dropped_scope_is_pruned(self):
         self.define({"example": STDIO})

@@ -67,20 +67,43 @@ def refs(value: object) -> set[str]:
     return set()
 
 
+def bridge() -> tuple[str, str]:
+    """The real mcp-remote binary and the bin dir its `env node` shebang needs on PATH.
+
+    A mise shim fails under credential_exec's clean environment ("No version is set for shim"), so
+    resolve it to the node install that has the package; the newest such install wins.
+    """
+    found = shutil.which("mcp-remote")
+    if not found:
+        raise Conflict("mcp-remote is not on PATH")
+    if Path(os.path.realpath(found)).name != "mise":
+        return found, str(Path(found).parent)
+    listing = subprocess.run(["mise", "ls", "node", "--json"], capture_output=True, text=True, check=False)
+    installs = json.loads(listing.stdout or "[]") if listing.returncode == 0 else []
+    candidates = sorted((Path(i["install_path"]) / "bin" for i in installs
+                         if (Path(i["install_path"]) / "bin/mcp-remote").is_file()),
+                        key=lambda p: [int(x) if x.isdigit() else x for x in re.split(r"[.-]", p.parent.name)])
+    if not candidates:
+        raise Conflict("mcp-remote is a mise shim with no node install that has it (npm install -g mcp-remote)")
+    return str(candidates[-1] / "mcp-remote"), str(candidates[-1])
+
+
 def descriptor(name: str, server: dict, home: Path) -> dict:
     """The credential_exec descriptor for one definition: stdio runs as is, http/sse through mcp-remote."""
     kind = server.get("type") or ("stdio" if "command" in server else "http")
     env = dict(server.get("env") or {})
     headers = dict(server.get("headers") or {})
+    prepend = ""
     if kind == "stdio":
         argv = [server["command"], *server.get("args", [])]
         if refs(argv):
             raise Conflict(f"{name}: a credential reference in command or args would show in the process list")
     elif kind in ("http", "sse"):
-        bridge = shutil.which("mcp-remote")
-        if not bridge:
-            raise Conflict(f"{name}: mcp-remote is not on PATH, needed to bridge a {kind} server to stdio")
-        argv = [bridge, server["url"]] + (["--transport", "sse-only"] if kind == "sse" else [])
+        try:
+            proxy, prepend = bridge()
+        except Conflict as exc:
+            raise Conflict(f"{name}: {exc}, needed to bridge a {kind} server to stdio") from None
+        argv = [proxy, server["url"]] + (["--transport", "sse-only"] if kind == "sse" else [])
     else:
         raise Conflict(f"{name}: unknown server type {kind!r}")
     names = sorted(refs(env) | refs(headers))
@@ -91,6 +114,8 @@ def descriptor(name: str, server: dict, home: Path) -> dict:
     data = {"version": 1, "file": file, "vars": names, "env": env, "argv": argv}
     if headers:
         data["headers"] = headers
+    if prepend:
+        data["path_prepend"] = prepend
     return data
 
 
