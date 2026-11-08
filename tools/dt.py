@@ -35,15 +35,21 @@ import stat
 import subprocess
 import sys
 import tempfile
+import threading
+from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any
 
 import dt_core
+import dt_process
 import host_platform
 from dt_process import run
 
 CHECK_TIMEOUT = 30.0
+# Checks are what dt waits on: 19 processes, over 4 s one after another on an idle M4 Max, under 2 s
+# overlapped. Spawn throughput here stops scaling past 8 workers (docs/decisions.md, 2026-11-04).
+CHECK_WORKERS = 8
 HOOK_NAMES = ("post-merge", "post-rewrite")
 PLATFORMS = {"darwin": "mac", "linux": "linux", "win32": "windows"}
 
@@ -147,16 +153,18 @@ def load_manifest(repo: str) -> list[dict[str, Any]]:
     return dt_core.validate_manifest(load_manifest_data(repo))
 
 
-def observe_entry(entry: dict[str, Any], repo: str, fast: bool, list_files: Any,
-                  shared: dict[tuple[tuple[str, ...], float], dict[str, Any]] | None = None) -> dict[str, Any]:
-    """shared, when given, holds each distinct check argv's result so components that share one run it once."""
-    timeout = float(os.environ.get("DT_CHECK_TIMEOUT") or entry.get("check_timeout") or CHECK_TIMEOUT)
+def check_timeout(entry: dict[str, Any]) -> float:
+    return float(os.environ.get("DT_CHECK_TIMEOUT") or entry.get("check_timeout") or CHECK_TIMEOUT)
+
+
+def observe_entry(entry: dict[str, Any], repo: str, fast: bool, list_files: Any) -> dict[str, Any]:
+    """Platform, installed probe, owned-file hash and, unless fast, this entry's check run on its own."""
     here = PLATFORMS.get(sys.platform, sys.platform)
     obs: dict[str, Any] = {}
     if here not in entry["platforms"]:
         obs["skip"] = f"platform {here} is not in {entry['platforms']}"
         return obs
-    if entry["installed"] and not run(entry["installed"], repo, timeout)["ok"]:
+    if entry["installed"] and not run(entry["installed"], repo, check_timeout(entry))["ok"]:
         obs["skip"] = "not installed on this machine"
         return obs
     if entry["owns"]:
@@ -165,26 +173,42 @@ def observe_entry(entry: dict[str, Any], repo: str, fast: bool, list_files: Any,
         except (OSError, subprocess.CalledProcessError) as exc:
             obs["error"] = f"cannot hash owned files: {exc}"
     if entry["check"] and not fast:
-        key = (tuple(entry["check"]), timeout)
-        if shared is not None and key in shared:
-            obs["check"] = shared[key]
-        else:
-            obs["check"] = run(entry["check"], repo, timeout)
-            if shared is not None:
-                shared[key] = obs["check"]
+        obs["check"] = run(entry["check"], repo, check_timeout(entry))
     return obs
 
 
 def observe(manifest: list[dict[str, Any]], repo: str, fast: bool) -> dict[str, dict[str, Any]]:
+    """Two passes over a pool of CHECK_WORKERS: every entry hash-only, then each distinct check argv and
+    timeout once. A component sharing a check never holds a worker waiting for another one's run."""
+    lock = threading.Lock()
     cache: list[list[str]] = []
 
     def list_files() -> list[str]:
-        if not cache:
-            cache.append(repo_files(repo))
-        return cache[0]
+        with lock:
+            if not cache:
+                cache.append(repo_files(repo))
+            return cache[0]
 
-    shared: dict[tuple[tuple[str, ...], float], dict[str, Any]] = {}
-    return {entry["id"]: observe_entry(entry, repo, fast, list_files, shared) for entry in manifest}
+    pool = ThreadPoolExecutor(max_workers=CHECK_WORKERS)
+    pending: list[Future[Any]] = []
+    try:
+        pending = [pool.submit(observe_entry, entry, repo, True, list_files) for entry in manifest]
+        observed = {entry["id"]: future.result() for entry, future in zip(manifest, pending, strict=True)}
+        wanted = {entry["id"]: (tuple(entry["check"]), check_timeout(entry)) for entry in manifest
+                  if entry["check"] and not fast and "skip" not in observed[entry["id"]]}
+        runs = {key: pool.submit(run, list(key[0]), repo, key[1]) for key in set(wanted.values())}
+        pending = list(runs.values())
+        for cid, key in wanted.items():
+            observed[cid]["check"] = runs[key].result()
+        return observed
+    except BaseException:
+        # Ctrl-C lands here, in the main thread; the workers' children would otherwise run to their timeout.
+        for future in pending:
+            future.cancel()
+        dt_process.terminate_all()
+        raise
+    finally:
+        pool.shutdown(wait=False)
 
 
 def build_plan(fast: bool, ledger: dict[str, Any] | None = None) -> dict[str, Any]:
