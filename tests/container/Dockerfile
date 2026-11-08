@@ -28,10 +28,10 @@ USER tester
 WORKDIR /home/tester
 ENV PATH=/home/tester/.local/bin:$PATH
 # node, fzf and yq from wsl/packages.tsv through the repo's own installer, so WSL and this image read one list.
-COPY --chown=tester wsl/lib/packages.sh wsl/packages.tsv /home/tester/pk/
-RUN bash -c 'source pk/packages.sh; wsl_platform; \
+COPY --chown=tester linux/lib/packages.sh wsl/packages.tsv /home/tester/pk/
+RUN bash -c 'source pk/packages.sh; linux_platform; \
       while IFS="|" read -r name minimum repository tag asset layout; do \
-        case $name in node|fzf|yq) wsl_release_install "$name" "$minimum" "$repository" "$tag" "$asset" "$layout" && wsl_probe "$name" "$minimum" || exit 1;; esac; \
+        case $name in node|fzf|yq) linux_release_install "$name" "$minimum" "$repository" "$tag" "$asset" "$layout" && linux_probe "$name" "$minimum" || exit 1;; esac; \
       done < pk/packages.tsv' \
  && rm -rf pk
 # skills/hooks/edit_check.py runs these; the cooldown matches zsh/zshrc's UV_EXCLUDE_NEWER.
