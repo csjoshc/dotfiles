@@ -88,12 +88,13 @@ repo_add() { # repo_add <dir>: register a repo for the packs' repo-scoped MCP se
 }
 
 repo_remove() { # repo_remove <dir>: forget its rendered files, then the registration
-  local dir=$1 e found=0
+  local dir=$1 e found=0 args=()
+  (( ! DRY )) || args=(--dry-run)
   [[ -d $dir ]] && dir=$(cd "$dir" && pwd -P)
   for e in "$REPOS_DIR"/*; do
     [[ -L $e ]] && link_target_matches "$e" "$dir" || continue
     found=1
-    run python3 "$REPO/harness/repo_mcp.py" --forget "$dir" || return
+    python3 "$REPO/harness/repo_mcp.py" --forget "$dir" ${args[@]+"${args[@]}"} || return
     echo "unlink   $e"
     run rm -- "$e" || return
   done
