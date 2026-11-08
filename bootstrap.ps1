@@ -96,6 +96,21 @@ try {
     if ((-not $standalone) -and -not $SkipApps -and (Test-Path -LiteralPath $appsModule)) {
         Invoke-BootstrapApps -RepoRoot $PSScriptRoot -Distro $Distro -DryRun:$DryRun
     }
+    # WezTerm's installer owns its package, config junction and local.lua. It runs last because
+    # it exits 1 on a shadow ~/.wezterm.lua, which must not skip the app configuration above.
+    if (-not $standalone -and -not $SkipApps) {
+        $weztermInstaller = Join-Path $PSScriptRoot 'wezterm/install.ps1'
+        if ($DryRun) {
+            Write-Host "DRY RUN configure native WezTerm via $weztermInstaller"
+        } else {
+            if (-not (Test-Path -LiteralPath $weztermInstaller -PathType Leaf)) {
+                throw "WezTerm installer missing: $weztermInstaller"
+            }
+            $global:LASTEXITCODE = 0
+            & $weztermInstaller
+            if ($LASTEXITCODE -ne 0) { throw "WezTerm installation failed (exit $LASTEXITCODE)." }
+        }
+    }
 } catch {
     Write-Error -Message $_ -ErrorAction Continue
     exit 1

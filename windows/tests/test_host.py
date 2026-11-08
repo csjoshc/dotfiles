@@ -123,6 +123,14 @@ class HostTests(unittest.TestCase):
             (repo / 'windows/lib').mkdir(parents=True)
             for name in ['bootstrap.ps1', 'windows/check.ps1', 'windows/lib/host.ps1', 'windows/packages.json']:
                 shutil.copy2(ROOT / name, repo / name)
+            # Exercise the host's invocation contract without installing native WezTerm.
+            (repo / 'wezterm').mkdir()
+            (repo / 'wezterm/install.ps1').write_text(
+                '[CmdletBinding()]\nparam([switch]$DryRun)\n'
+                'Add-Content -LiteralPath $env:HOST_LOG -Value '
+                '(ConvertTo-Json -Compress -InputObject @(\'wezterm-installer\',[bool]$DryRun))\n'
+                "if ($env:HOST_FAIL -eq 'wezterm') { exit 42 }\n"
+                'exit 0\n')
             if apps:
                 exe = repo / 'local/Programs/Obsidian/Obsidian.exe'
                 exe.parent.mkdir(parents=True)
@@ -185,6 +193,8 @@ $global:hostInstalled = @{}
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertFalse(any('install' in c or 'bash' in c for c in calls), calls)
         self.assertIn('bootstrap-wsl.sh', result.stdout)
+        self.assertIn('DRY RUN configure native WezTerm', result.stdout)
+        self.assertFalse(any(c[0] == 'wezterm-installer' for c in calls))
 
     @native_bootstrap
     def test_add_vault_also_selects_native_startup_after_successful_seed(self):
@@ -231,6 +241,30 @@ $global:hostInstalled = @{}
             self.assertIn('--exact', call)
             self.assertIn('--no-upgrade', call)
             self.assertEqual(call[call.index('--source') + 1], 'winget')
+
+    @native_bootstrap
+    def test_host_invokes_existing_wezterm_installer_after_packages_and_app_config(self):
+        result, calls = self.run_host(apps=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        wezterm = calls.index(['wezterm-installer', False])
+        winget = [i for i, call in enumerate(calls) if call[:2] == ['winget', 'install']]
+        self.assertTrue(winget)
+        self.assertLess(max(winget), wezterm)
+        self.assertLess(calls.index(['apps', False]), wezterm)
+
+    @native_bootstrap
+    def test_wezterm_failure_fails_the_run_after_app_config(self):
+        # The installer exits 1 on a shadow ~/.wezterm.lua; that must not skip Obsidian, VS Code or Git.
+        result, calls = self.run_host(apps=True, fail='wezterm')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('WezTerm installation failed (exit 42)', result.stderr)
+        self.assertLess(calls.index(['apps', False]), calls.index(['wezterm-installer', False]))
+
+    @native_bootstrap
+    def test_skip_apps_preserves_wezterm_and_host_app_state(self):
+        result, calls = self.run_host('-SkipApps')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(any(call[0] in ('winget', 'wezterm-installer') for call in calls))
 
     @native_bootstrap
     def test_existing_installs_are_preserved(self):
@@ -301,7 +335,7 @@ exit $r.ExitCode'''
 
     @native_bootstrap
     def test_command_failures_propagate(self):
-        for failure in ['winget', 'wsl']:
+        for failure in ['winget', 'wsl', 'wezterm']:
             with self.subTest(failure=failure):
                 result, calls = self.run_host(fail=failure)
                 self.assertNotEqual(result.returncode, 0)
@@ -311,6 +345,7 @@ exit $r.ExitCode'''
         result, calls = self.run_host(fail='wsl')
         self.assertNotEqual(result.returncode, 0)
         self.assertFalse(any(c[0] == 'winget' for c in calls))
+        self.assertFalse(any(c[0] == 'wezterm-installer' for c in calls))
 
     @native_bootstrap
     def test_successful_install_must_pass_post_install_detection(self):
