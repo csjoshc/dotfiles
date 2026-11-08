@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2034 # suite files under tests/suites read and set the shared variables
-# Entry point for every test in this repo. Five suites, in order:
+# Entry point for every test in this repo. Six suites, in order:
 #   bootstrap  dt lint, then one pytest run (pyproject testpaths): bootstrap.sh,
 #              lib/, harness/ and the shared config, against throwaway homes. No terminal emulator
 #              involved; they need bash, git, python3, jq and uv (skipped as missing without uv).
@@ -8,20 +8,24 @@
 #   wezterm    wezterm/tests/run.sh: the Lua config, notify.sh in a private mux, the OMP and opencode
 #              checks. Needs the WezTerm app; skipped with a note when it is not installed.
 #   wsl        wsl/tests/run.sh: the Ubuntu runtime (zshrc, tmux macros, agent hooks, packages).
+#   windows    windows/tests/run.ps1: the PowerShell contracts that do not need native Windows.
 #   skills     every tracked skills/**/test_*.py (merge gate, skillsmith, sync, tdd, reviews) via uv,
 #              under xdist, in test repos that read no caller git config (the root conftest.py).
-# windows/tests needs PowerShell and runs from Windows by hand.
-# Usage: tests/run.sh [--strict] [--fast] [--changed[=REF] [--e2e] | --bootstrap | --iterm2 | --wezterm | --wsl | --skills]
+# wsl and windows run natively on Linux and elsewhere in a throwaway Ubuntu container
+# (tests/container/run.sh), which needs a running Docker engine. The native-only Windows tests
+# (skipped off Windows with a reason) run on Windows by hand.
+# Usage: tests/run.sh [--strict] [--fast] [--changed[=REF] [--e2e] | --bootstrap | --iterm2 | --wezterm | --wsl | --windows | --skills]
 # Suites run at the same time (one at a time under a local --strict, whose test budgets overlap would distort), each one's output held and printed in the order above, so a run takes as long
 # as its slowest suite instead of the sum. A pytest suite gets a private --basetemp: two pytest runs on one
 # basetemp delete each other's temp dirs.
 # --fast is the edit-loop gate: every suite, without the e2e and slow tiers (pytest `-m "not e2e and not slow"`,
-# and the real-mux and real-tmux sections of the wezterm suite). It is the tier that must stay under 30 s.
+# and the real-mux and real-tmux sections of the wezterm suite), and without a container: off Linux it
+# leaves out the wsl and windows suites and wezterm's WSL bridge section. It must stay under 30 s.
 # --changed runs only what tests/suites.toml maps the change to: the paths that differ from the
 # merge-base with REF (default origin/main), working tree and untracked files included. tests/scope.py
 # prints why each path runs what it runs; a path the map does not know runs everything. It also leaves
 # out the e2e tier (`-m "not e2e"` on both pytest runs) and prints one
-# `changed: left out e2e: ` line naming what it left out. A plain run and CI run every tier.
+# `changed: left out e2e: ` line naming what it left out. A plain run runs every tier.
 # --changed --e2e keeps the e2e tests of the files it selects and prints `changed: included e2e: ` instead;
 # an e2e_only path then runs what an edit to bootstrap.sh runs. --e2e needs --changed and contradicts --fast.
 # Under --changed the pytest run takes the test files or dirs scope's `pytest:` line names, the skills
@@ -29,8 +33,9 @@
 # xdist workers instead of auto. The edit loop is `uv run pytest -q -p no:xdist <file>`.
 # Each suite ends with one line: `pass <suite>`, `fail <suite>` or `skip <suite>: <why>`, then its
 # wall time in whole seconds (`pass bootstrap 312s`). A skip is `unsupported` (this OS cannot run
-# it) or `missing: <prerequisite>`; --strict fails on `missing` so CI cannot go green by not
-# running.
+# it), `left out under --fast` (a container suite) or `missing: <prerequisite>`; --strict fails on
+# `missing` so a run cannot go green by not running, which makes a Docker engine a --strict
+# prerequisite off Linux.
 # Installed-agent tests (wsl/tests/*_live.py) are not part of this run; tests/live.sh runs them
 # per module, gated on the agent binaries rather than the OS.
 set -u
@@ -38,15 +43,15 @@ here=$(cd "$(dirname "$0")" && pwd)
 repo=$(dirname "$here")
 . "$here/host_env.sh"
 # Each suite is tests/suites/<name>.sh defining run_<name>; a new file needs no edit here.
-suites=(bootstrap iterm2 wezterm wsl skills)
+suites=(bootstrap iterm2 wezterm wsl windows skills)
 # shellcheck disable=SC1090 # the suite files, by glob
 for f in "$here"/suites/*.sh; do . "$f"; done
 strict=0 changed="" picked=0 fast=0 e2e=""
-usage() { echo "usage: tests/run.sh [--strict] [--fast] [--changed[=REF] [--e2e] | --bootstrap | --iterm2 | --wezterm | --wsl | --skills]" >&2; exit 2; }
+usage() { echo "usage: tests/run.sh [--strict] [--fast] [--changed[=REF] [--e2e] | --bootstrap | --iterm2 | --wezterm | --wsl | --windows | --skills]" >&2; exit 2; }
 for arg in "$@"; do
   case $arg in
     --fast) fast=1 ;;
-    --strict) strict=1; [[ -n ${CI:-} ]] || export TEST_BUDGETS=enforce ;;  # local runs fail a test over budget
+    --strict) strict=1; export TEST_BUDGETS=enforce ;;  # a test over its budget fails
     --changed) changed=origin/main ;;
     --changed=*) changed=${arg#--changed=}; [[ -n $changed ]] || usage ;;
     --e2e) e2e=1 ;;
@@ -92,7 +97,7 @@ fi
 # --fast also leaves out the slow tier; the suite files read not_e2e as the pytest -m filter.
 if ((no_slow)); then
   not_e2e=(-m "not e2e and not slow")
-  echo "left out: e2e and slow tests (--fast); tests/run.sh without it runs them"
+  echo "left out: e2e and slow tests (--fast), and off Linux the wsl and windows container suites; tests/run.sh without it runs them"
 fi
 export TESTS_FAST=$no_slow  # the shell-driven suites read this
 
@@ -117,6 +122,23 @@ report() { # report <suite> pass|fail|skip [reason]
       if [[ $strict -eq 1 && $3 == missing* ]]; then echo "strict: $1 skipped ($3)" >&2; failed=$((failed + 1)); fi ;;
   esac
 }
+# The wsl and windows suites off Linux run <command...> in tests/container/run.sh. --fast leaves them out:
+# a container pass alone is past its 30 s. Exit 3 is no engine; the helper's own line saying so is
+# dropped, so the skip line is the one place it shows.
+container_suite() { # container_suite <suite> <command...>
+  local name=$1
+  shift
+  if [[ $TESTS_FAST == 1 ]]; then
+    report "$name" skip "left out under --fast (container suite)"
+    return
+  fi
+  "$repo/tests/container/run.sh" "$@" 2>&1 | grep -v '^missing: docker ('
+  case ${PIPESTATUS[0]} in
+    0) ;;
+    3) report "$name" skip "missing: docker (start Docker Desktop or colima start)" ;;
+    *) status=1 ;;
+  esac
+}
 
 # A run_* function either reports its own skip and returns, or lets its tests set `status`.
 # A suite whose file never defined its run_* function fails: nothing ran, so it cannot pass (a bare
@@ -124,7 +146,18 @@ report() { # report <suite> pass|fail|skip [reason]
 # Each suite runs in a subshell writing its output and its counts to a file, so the suites overlap.
 results=$(mktemp -d)
 # An interrupt stops the suites too; without it they would write into a deleted $results and keep running.
-trap 'kill $(jobs -p) 2>/dev/null; rm -rf "$results"' EXIT
+# It stops each suite's whole process tree: killing only the suite subshells left their children running,
+# a container helper among them, so its container outlived the run.
+# shellcheck disable=SC2046 # one pid per word
+process_tree() { local p; for p in "$@"; do echo "$p"; process_tree $(pgrep -P "$p"); done; }
+stop_suites() {
+  local pids
+  # shellcheck disable=SC2046 # one pid per word
+  pids=$(process_tree $(jobs -p))
+  # shellcheck disable=SC2086 # one pid per word
+  [[ -z $pids ]] || kill $pids 2>/dev/null
+}
+trap 'stop_suites; rm -rf "$results"' EXIT
 trap 'exit 130' INT TERM
 run_one() {
   local s=$1

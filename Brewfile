@@ -29,6 +29,8 @@ brew "shellcheck"
 brew "lua"
 brew "selene"
 brew "starship"
+# Terminal editor (binary `fresh`); config and themes are linked from fresh/.
+brew "fresh-editor"
 # Browser automation for agents, a CLI; replaces the chrome-devtools and playwright MCP servers.
 brew "agent-browser"
 

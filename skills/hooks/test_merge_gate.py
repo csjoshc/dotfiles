@@ -452,6 +452,43 @@ def test_hook_lookalikes_pass(cmd: str) -> None:
     assert shell(cmd, tool="Bash") == 0, cmd
 
 
+# Devin's exec takes an env map beside the command, so the same opt-outs can arrive there.
+@pytest.mark.parametrize("env", [
+    {"SKIP": "ruff,mypy"},
+    {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "core.hooksPath", "GIT_CONFIG_VALUE_0": "/dev/null"},
+    {"GIT_CONFIG_PARAMETERS": "'core.hooksPath'='/dev/null'"},
+])
+def test_hook_opt_outs_in_exec_env_are_blocked(env: dict) -> None:
+    assert run({"tool_name": "exec", "tool_input": {"command": "git commit -m x", "env": env}}) == 2
+
+
+@pytest.mark.parametrize("command,env", [
+    ("git commit -m x", {"SKIP": ""}),
+    ("git commit -m x", {"NODE_ENV": "test"}),
+    ("git commit -m x", {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "core.excludesFile",
+                         "GIT_CONFIG_VALUE_0": "/tmp/x"}),
+    ("npm test", {"SKIP": "ruff"}),
+])
+def test_harmless_exec_env_passes(command: str, env: dict) -> None:
+    # red-first: exempt; false-positive guards for the env check, so they pass before it too.
+    assert run({"tool_name": "exec", "tool_input": {"command": command, "env": env}}) == 0
+
+
+@pytest.mark.pure
+def test_a_gate_bug_blocks_instead_of_allowing(monkeypatch: pytest.MonkeyPatch,
+                                               capsys: pytest.CaptureFixture[str]) -> None:
+    gate = load_gate()
+
+    def broken(_payload: dict) -> None:
+        raise TypeError("boom")
+
+    monkeypatch.setattr(gate, "reason", broken)
+    monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps({"tool_name": "Bash",
+                                                               "tool_input": {"command": "git status"}})))
+    assert gate.main() == 2
+    assert "BLOCKED [merge-gate]" in capsys.readouterr().err
+
+
 @pytest.mark.parametrize("cmd", ["git add .agent-local/x.md", "git add -f src/app.py",
                                  "git add -A", "git add -f docs/agent-local-notes.md",
                                  "git add -f planning.md", "git status --ignored"])
