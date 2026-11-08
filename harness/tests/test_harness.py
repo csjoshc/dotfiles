@@ -658,7 +658,8 @@ class OmpDefaultsTests(HarnessCase):
         self.assertEqual(result.returncode, 0, result.stdout)
         self.assertIn("changed  omp.defaults", result.stdout)
         self.assertEqual(self.keys(), set(omp.wanted()) | {"modelRoles", "tools", "startup", "todo", "plan", "goal",
-                                                           "astEdit", "debug", "launch", "archive", "lsp", "browser", "task"})
+                                                           "astEdit", "debug", "launch", "archive", "lsp", "browser", "task",
+                                                           "eval", "eval.tools"})
         self.assertIn("approvalMode: yolo", self.config.read_text())
         self.log.unlink()
         again = self.apply("omp.defaults")
