@@ -19,6 +19,8 @@ BASE_LINKS=(
   agents/cc-safety-net/policy.json  "$HOME/.cc-safety-net/policy.json"
   agents/memory-context.sh          "$HOME/.local/bin/agent-memory-context"
   agents/notes-store-check.sh       "$HOME/.local/bin/notes-store-check"
+  # skillshare's global config; the file says why it is hand-written and never `skillshare init`.
+  agents/skillshare.yaml            "$HOME/.config/skillshare/config.yaml"
   # Warm Claude orange, so a Claude pane does not look like the Catppuccin WezTerm around it.
   claude/themes/claude-orange.json  "$HOME/.claude/themes/claude-orange.json"
   # Freebuff reads agent definitions from ~/.agents; the root file there adds spawn_agents.
@@ -35,8 +37,6 @@ BASE_LINKS=(
   git/ignore                        "$HOME/.config/git/ignore"
   git/template                      "$HOME/.config/git/template"
   git/tidy.sh                       "$HOME/.local/bin/git-tidy"
-  # skillshare's global config; the file says why it is hand-written and never `skillshare init`.
-  skillshare/config.yaml            "$HOME/.config/skillshare/config.yaml"
   tools/dt.py                       "$HOME/.local/bin/dt"
   wezterm/codex-notify.sh           "$HOME/.local/bin/wezterm-notify-codex"
   wezterm/herdr                     "$HOME/.config/wezterm/herdr"

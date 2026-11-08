@@ -53,11 +53,11 @@ covers = [
   ".editorconfig",
   ".gitattributes",
   "BOM.md",
+  "agents/skillshare.yaml",
   "docs/*",
   "fresh/config.json",
   "fresh/init.ts",
   "fresh/themes/*",
-  "skillshare/*",
   "tests/known-failures.toml",
   "tests/repo/*",
   "tools/push_gate.py",
@@ -68,12 +68,12 @@ covers = [
 [bootstrap]
 tests = ["tests/bootstrap"]
 covers = [
+  "agents/skillshare.yaml",
   "freebuff/*",
   "harness/omp.py",
   "harness/tests/fake_omp.py",
   "lib/check.sh",
   "skills/sync/skill-sources.json",
-  "skillshare/*",
   "tests/bootstrap/conftest.py",
 ]
 

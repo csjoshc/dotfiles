@@ -2,8 +2,7 @@
 # Hand-written. Never run `skillshare init` against this tree: it syncs into every tool it detects
 # and points sources.agents at ~/dotfiles/agents.
 # `~` on purpose: skillshare expands it with $HOME, so one file serves Mac, WSL and Windows.
-# Pass -g when running skillshare from the repo root: it reads <cwd>/skillshare/config.yaml as a
-# project config (a different schema) and fails to parse this one.
+# Not under skillshare/: skillshare treats a <cwd>/skillshare/ dir as its project config (another schema).
 sources:
   skills: ~/dotfiles/skills
 # One symlink per skill; entries the tool itself installs (Codex .system/) stay.
