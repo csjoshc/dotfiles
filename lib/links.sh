@@ -46,6 +46,7 @@ BASE_LINKS=(
   # Agents run it after claiming a worktree (skills/onboard/WORKTREES.md); a no-op outside Herdr.
   wsl/herdr_worktree.py             "$HOME/.local/bin/herdr-worktree"
   zsh/starship.toml                 "$HOME/.config/starship.toml"
+  zsh/zprofile                      "$HOME/.zprofile"
   zsh/zshrc                         "$HOME/.zshrc"
 )
 # Answers in REPLY, like the helpers in lib/common.sh: a $(...) per link forked 33 times in base-links.

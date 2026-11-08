@@ -26,10 +26,18 @@ local FAN_MAX_PANES = 8
 
 local pane_cwd = util.pane_cwd
 
--- A missing executable blocks the GUI instead of failing, so never assume the Unix name
--- (docs/api-gotchas.md#calls-that-fail-quietly).
-local native_python = platform.is_windows and "python" or "python3"
+-- The tooling interpreter platform.lua names (BOM.md, Python); never a bare Unix name, which the GUI's
+-- PATH resolves to Apple's 3.9 and Windows hangs on (docs/api-gotchas.md#calls-that-fail-quietly).
+local native_python = platform.python
 local lease_script = wezterm.config_dir .. "/lib/../../wsl/program_clone_lease.py"
+
+-- The reason a clone cannot use the tooling interpreter yet, or nil. Mac only: Windows names a
+-- launcher, not a path, and Linux's is the distro's.
+local function python_missing()
+	if platform.is_mac and not util.exists(native_python) then
+		return "Python runtime missing (dt up python-tooling), opened a shell"
+	end
+end
 -- Same label prefix as program_clone_lease.py HOLDER_PREFIX: the sweep only returns leases it recognises.
 local function lease_holder()
 	return string.format("bootstrap-fanout-%x%06x", os.time(), math.random(0, 0xffffff))
@@ -219,6 +227,7 @@ end
 -- --no-fetch keeps this quick, since it blocks the GUI. The lease lasts until the program exits
 -- and a later clone's sweep returns it (sweep_idle_leases), or someone runs `treehouse return`.
 local function lease_worktree(cwd)
+	if python_missing() then return nil, python_missing() end
 	-- Checked first so a plain folder gets a short message, not treehouse's raw git error.
 	local checked, root = wezterm.run_child_process({ native_python, lease_script, "--repository-root", cwd })
 	if not checked then return nil, "Cannot verify the Git repository, opened a shell" end
@@ -252,6 +261,7 @@ end
 
 local function native_argv(command, destination)
 	if type(command) ~= "table" then return nil, "Cannot verify foreground arguments, opened a shell" end
+	if python_missing() then return nil, python_missing() end
 	local ok, out, err = wezterm.run_child_process({ native_python, lease_script,
 		"--native-argv", destination, wezterm.json_encode(command) })
 	if not ok then return nil, "Cannot safely clone program: " .. (err or "") end

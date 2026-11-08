@@ -62,6 +62,8 @@ class Sandbox:
         # Relative, so each clone's harness/ resolves its own package, not the base's.
         (self.bin / "cc-safety-net").symlink_to(os.path.relpath(cli, self.bin))
         self.stub("npm", "exit 0")
+        # home() answers the python-tooling check, so this is only a guard against a download.
+        self.stub("uv", "exit 0")
         self.repo = self._copy_repo()
         return self
 
@@ -81,11 +83,21 @@ class Sandbox:
         path.write_text(f"#!/bin/sh\n{body}\n")
         path.chmod(0o755)
 
+    @staticmethod
+    def tooling_python(home: Path) -> None:
+        """The uv-managed tooling interpreter (tools/python_runtime.py) as its version probe sees it, so
+        bootstrap.sh's python-tooling step passes without uv downloading anything."""
+        runtime = home / ".local/bin/python3.12"
+        runtime.parent.mkdir(parents=True, exist_ok=True)
+        runtime.write_text('#!/bin/sh\n[ "$1" = -c ] && { echo 3.12; exit 0; }\nexec python3 "$@"\n')
+        runtime.chmod(0o755)
+
     def home(self, name: str) -> Path:
         """A HOME holding what bootstrap.sh expects to find already: ~/.local/bin and ~/AGENTS.md."""
         home = self.root / name
         (home / ".local/bin").mkdir(parents=True)
         (home / "AGENTS.md").touch()
+        self.tooling_python(home)
         return home
 
     def _copy_repo(self) -> Path:

@@ -83,6 +83,8 @@ def build_seed(base: Path) -> None:
     (seed / ".local/bin").mkdir(parents=True)
     (seed / ".omp/agent").mkdir(parents=True)
     shutil.copy2(bin_dir / "omp", seed / ".local/bin/omp")
+    # The python-tooling check probes this interpreter's version (tools/python_runtime.py).
+    stub(seed / ".local/bin", "python3.12", '[ "$1" = -c ] && { echo 3.12; exit 0; }\nexec python3 "$@"')
     # An npm-shaped guard (harness finds it by the package.json two levels above the real file)
     # that blocks like the real one when the guard check probes `cc-safety-net hook`.
     package = seed / ".local/lib/node_modules/cc-safety-net"

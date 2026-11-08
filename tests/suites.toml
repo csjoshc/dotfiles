@@ -237,6 +237,7 @@ covers = [
   "wsl/*",
   "zsh/appearance.zsh",
   "zsh/starship.toml",
+  "zsh/zprofile",
   "zsh/zshrc",
 ]
 

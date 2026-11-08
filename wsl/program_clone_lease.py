@@ -1,10 +1,4 @@
-"""Owned single-clone allocations and private fan-out process/lease receipts.
-
-Herdr macros run this through a macOS login shell, where `python3` is Apple's 3.9, so nothing here may
-need a newer interpreter (postponed annotations, no datetime.UTC, no variable-width fromisoformat).
-"""
-from __future__ import annotations
-
+"""Owned single-clone allocations and private fan-out process/lease receipts."""
 import json
 import os
 import re
@@ -13,7 +7,7 @@ import sys
 import time
 import uuid
 from collections.abc import Callable, Iterator, Mapping
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -374,10 +368,8 @@ def idle_clone_leases(entries: object, now: datetime) -> Iterator[dict[str, Any]
         if (entry.get('status') != 'leased' or not holder.startswith(HOLDER_PREFIX)
                 or entry.get('processes') or not isinstance(entry.get('leased_at'), str)):
             continue
-        # Go writes as many fraction digits as it needs; 3.9's fromisoformat accepts three or six.
-        stamp = re.sub(r'\.(\d{1,6})\d*', lambda match: '.' + match.group(1).ljust(6, '0'), entry['leased_at'])
         try:
-            age = now - datetime.fromisoformat(stamp)
+            age = now - datetime.fromisoformat(entry['leased_at'])
         except (TypeError, ValueError):
             continue  # An unreadable or naive timestamp cannot prove the grace period has passed.
         if age >= SWEEP_GRACE:
@@ -403,7 +395,7 @@ def sweep(env: Env, cwd: str, runner: Runner | None = None) -> list[str]:
     runner = runner or run
     entries = json.loads(runner(['treehouse', 'status', '--json'], env, cwd))
     returned = []
-    for entry in idle_clone_leases(entries, datetime.now(timezone.utc)):  # noqa: UP017 (3.9 has no datetime.UTC)
+    for entry in idle_clone_leases(entries, datetime.now(UTC)):
         if not reclaimable(entry['path'], env, runner):
             continue
         try:

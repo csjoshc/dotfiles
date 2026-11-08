@@ -222,18 +222,6 @@ class ProgramLeaseTests(unittest.TestCase):
             run.assert_not_called()
 
 
-SYSTEM_PYTHON = '/usr/bin/python3'
-
-
-@unittest.skipUnless(sys.platform == 'darwin' and os.access(SYSTEM_PYTHON, os.X_OK), 'needs Apple python3')
-class LoginShellPythonTests(unittest.TestCase):
-    def test_herdr_macro_modules_import_under_the_login_shell_python(self):
-        # Herdr runs macros through a login shell, where `python3` is Apple's 3.9, not the project's 3.12.
-        result = subprocess.run([SYSTEM_PYTHON, '-c', 'import program_clone_lease, herdr_commands'],
-                                cwd=Path(__file__).resolve().parents[1], capture_output=True, text=True, timeout=30)
-        self.assertEqual(result.returncode, 0, result.stderr)
-
-
 class SweepTests(unittest.TestCase):
     """Idle clone leases go back to the pool; anything that could lose work or a live program stays."""
 

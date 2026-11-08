@@ -835,14 +835,21 @@ end
 -- Paths under /work/ are git repos; `treehouse` answers each lease request. Discovery is forced
 -- too: on Windows the Mac candidate paths cannot exist, which would tie the test to a local install.
 -- Returns the function that restores the real process runner and discovery.
-local native_python = platform.is_windows and "python" or "python3"
+-- The interpreter the config names (platform.lua) and the one this host can actually run the policy
+-- with: dt up installs the former, so the suite treats it as present unless a case says otherwise.
+local native_python, host_python = platform.python, platform.is_windows and "python" or "python3"
+local runtime_missing = false
 local function mock_lease_pool(cwd, treehouse)
 	local run = wezterm.run_child_process
 	local util = require("util")
-	local find_bin = util.find_bin
+	local find_bin, exists = util.find_bin, util.exists
 	util.find_bin = function(candidates)
 		if candidates[1] and candidates[1]:find("treehouse", 1, true) then return candidates[1] end
 		return find_bin(candidates)
+	end
+	util.exists = function(path)
+		if path == native_python then return not runtime_missing end
+		return exists(path)
 	end
 	wezterm.run_child_process = function(args)
 		local line = table.concat(args, " ")
@@ -852,7 +859,7 @@ local function mock_lease_pool(cwd, treehouse)
 		if args[3] == "--native-argv" then
 			-- The GUI hangs on an executable that is missing, so the platform python is load-bearing.
 			check("native argv uses the platform python", args[1] == native_python, args[1])
-			return run({ native_python, args[2], args[3], args[4], args[5] })
+			return run({ host_python, args[2], args[3], args[4], args[5] })
 		end
 		if line:find("rev-parse --is-inside-work-tree", 1, true) then
 			if cwd:find("^/work/") then return true, "true\n", "" end
@@ -864,7 +871,7 @@ local function mock_lease_pool(cwd, treehouse)
 	end
 	return function()
 		wezterm.run_child_process = run
-		util.find_bin = find_bin
+		util.find_bin, util.exists = find_bin, exists
 	end
 end
 
@@ -942,6 +949,18 @@ if clone_e then
 	check("E3d and one background sweep follows the split", sweeps("/work/myrepo") == 1 and #clears == 1, #clears)
 	check("E3e the sweep runs the platform python on the lease policy", clears[1] and clears[1][1] == native_python
 		and clears[1][2]:find("program_clone_lease.py", 1, true) ~= nil, clears[1] and table.concat(clears[1], " "))
+
+	if platform.is_mac then
+		runtime_missing = true
+		win, ran = run_clone("/work/myrepo", true, "/work/pool/wt1\n", "")
+		runtime_missing = false
+		msg = win.toasts[1] and win.toasts[1].message or ""
+		check("E3f without the tooling interpreter a clone opens a shell and says how to install it",
+			#win.performed == 1 and not ran and msg:find("dt up python%-tooling") ~= nil, msg)
+		local shell_split = splits[win.performed[1][1]]
+		check("E3g and never relaunches the agent in the checkout", shell_split and shell_split.command
+			and shell_split.command.args == nil and shell_split.command.cwd == "/work/myrepo")
+	end
 
 	for _, case in ipairs({
 		{ name = "narrow", dims = { cols = 2, viewport_rows = 44 }, action = clone_e },

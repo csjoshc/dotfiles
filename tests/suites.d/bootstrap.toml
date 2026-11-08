@@ -64,6 +64,7 @@
   "wezterm/wezterm.lua",
   "wsl/herdr_worktree.py",
   "zsh/starship.toml",
+  "zsh/zprofile",
   "zsh/zshrc",
 ]
 "tests/bootstrap/freebuff_herdr_test.py" = [
@@ -126,6 +127,7 @@
   "wsl/lib/packs.sh",
   "wsl/lib/shell.sh",
   "zsh/starship.toml",
+  "zsh/zprofile",
   "zsh/zshrc",
 ]
 "tests/bootstrap/live_test.py" = ["tests/live.sh"]
