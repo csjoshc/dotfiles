@@ -330,7 +330,7 @@ def scoped(tmp_path):
     def run_sh(*args: str, **extra_env: str) -> tuple[subprocess.CompletedProcess[str], dict[str, str]]:
         """run.sh's output and its uv calls, keyed by the suite that made each."""
         log.unlink(missing_ok=True)
-        # No inherited TEST_BUDGETS: this suite itself runs under --strict, and that mode runs suites one at a time.
+        # No inherited TEST_BUDGETS: under tests/run.sh --budgets it is set, and that mode runs suites one at a time.
         env = {k: v for k, v in os.environ.items() if k != "TEST_BUDGETS"}
         result = subprocess.run([str(repo / "tests/run.sh"), *args],
                                 env={**env, "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}", **extra_env},
@@ -451,7 +451,8 @@ def test_changed_keeps_the_slow_tier_even_for_a_change_no_group_covers(scoped):
     assert "left out: e2e and slow" not in result.stdout, result.stdout
 
 
-def test_suites_run_at_once_and_print_in_order(scoped):
+@pytest.mark.parametrize("args", [(), ("--strict",)], ids=["plain", "strict"])
+def test_suites_run_at_once_and_print_in_order(scoped, args):
     # Each fake suite waits for the other's marker, so both only pass when they overlap.
     repo, run_sh = scoped
     marks = repo.parent / "marks"
@@ -462,12 +463,13 @@ def test_suites_run_at_once_and_print_in_order(scoped):
             f'  echo {me}-out; [[ -e "{marks}/{other}" ]] || status=1; }}\n')
     runner = repo / "tests/run.sh"
     runner.write_text(runner.read_text().replace("suites=(bootstrap ", "suites=(a1 b1 bootstrap ", 1))
-    result, _ = run_sh()
+    result, _ = run_sh(*args)
     assert result.stdout.index("a1-out") < result.stdout.index("b1-out"), "output keeps the suite order"
     assert has_line(r"^pass a1 [0-9]+s$", result.stdout) and has_line(r"^pass b1 [0-9]+s$", result.stdout), result.stdout
 
 
-def test_a_budget_enforcing_run_runs_suites_one_at_a_time(scoped):
+@pytest.mark.parametrize("args, env", [(("--budgets",), {}), ((), {"TEST_BUDGETS": "enforce"})], ids=["flag", "env"])
+def test_a_budget_enforcing_run_runs_suites_one_at_a_time(scoped, args, env):
     # The same two fake suites as above: each waits for the other, so run one at a time they cannot pass.
     repo, run_sh = scoped
     marks = repo.parent / "marks2"
@@ -481,7 +483,7 @@ def test_a_budget_enforcing_run_runs_suites_one_at_a_time(scoped):
     text, n = re.subn(r"^suites=\(.*\)$", "suites=(a1 b1)", runner.read_text(), count=1, flags=re.M)
     assert n == 1, "run.sh no longer lists its suites in one suites=(...) line"
     runner.write_text(text)
-    result, _ = run_sh(TEST_BUDGETS="enforce")
+    result, _ = run_sh(*args, **env)
     assert has_line(r"^fail a1 [0-9]+s$", result.stdout), "a1 ran alone, so b1's marker never appeared"
 
 
