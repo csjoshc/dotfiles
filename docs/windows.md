@@ -25,7 +25,7 @@ See [operations](operations.md#after-a-pull-dt) for applying and acknowledging c
 
 ## Terminal and development workflow
 
-Windows bootstrap leaves Windows Terminal's user settings, profiles and shortcuts untouched; WezTerm is the managed frontend. Anything an earlier bootstrap run wrote there (profile, fragment, bindings) stays until you remove it. VS Code still gets missing-only Windows defaults and Remote WSL, with login zsh as its Linux terminal profile. Existing settings and keybindings are preserved.
+Windows bootstrap neither installs Windows Terminal nor touches its user settings, profiles and shortcuts; WezTerm is the managed frontend. An existing Windows Terminal installation, and anything an earlier bootstrap run wrote there (profile, fragment, bindings), stays until you remove it. VS Code still gets missing-only Windows defaults and Remote WSL, with login zsh as its Linux terminal profile. Existing settings and keybindings are preserved.
 
 Keep Linux development checkouts under Linux home, such as `~/Projects`, rather than building through `/mnt/c`.
 The unified dotfiles checkout is the exception: keep one Windows-readable checkout at `%USERPROFILE%\dotfiles`, because `bootstrap.ps1` passes its own checkout path into WSL.
@@ -42,7 +42,7 @@ The old `native` marker still works when no selector file is present.
 Restart WezTerm after switching; do not stop a server that holds work.
 The Windows installer links the primary checkout, so the backend becomes available when the source reaches local `main`.
 
-Windows Terminal's font installs per-user (HKCU Fonts registry and files under `%LOCALAPPDATA%\Microsoft\Windows\Fonts`), without machine-wide elevation.
+WezTerm's JetBrainsMono Nerd Font installs per-user (HKCU Fonts registry and files under `%LOCALAPPDATA%\Microsoft\Windows\Fonts`), without machine-wide elevation.
 
 In Windows Terminal, use `tmux new-session -A -s main` for persistent sessions. Closing Terminal disconnects; WSL shutdown/reboot ends the processes. Standard tmux navigation remains available, with cwd-aware splits; `tmux select-layout tiled` arranges panes, and zoxide's `z`/`zi` handle directory discovery. Bootstrap applies no Terminal shortcuts; WezTerm carries the Mac shortcut parity described in `PARITY.md`.
 

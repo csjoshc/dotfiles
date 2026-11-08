@@ -236,7 +236,7 @@ $global:hostInstalled = @{}
         self.assertEqual(result.returncode, 0, result.stderr)
         installs = [c for c in calls if c[0:2] == ['winget', 'install']]
         self.assertEqual({c[c.index('--id') + 1] for c in installs},
-                         {'Microsoft.WindowsTerminal', 'Obsidian.Obsidian', 'Microsoft.VisualStudioCode', 'Git.Git'})
+                         {'Obsidian.Obsidian', 'Microsoft.VisualStudioCode', 'Git.Git'})
         for call in installs:
             self.assertIn('--exact', call)
             self.assertIn('--no-upgrade', call)
