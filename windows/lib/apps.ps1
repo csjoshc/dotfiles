@@ -1,6 +1,5 @@
 # Desktop apps stay native; Linux owns the development environment.
 . (Join-Path $PSScriptRoot 'obsidian.ps1')
-. (Join-Path $PSScriptRoot 'notifications.ps1')
 
 function Write-BootstrapJson {
     param([string]$Path, $Value, [switch]$DryRun)
@@ -130,7 +129,6 @@ function Invoke-BootstrapApps {
         if (-not $obsidian) { throw 'Obsidian executable missing after app installation' }
         Assert-BootstrapObsidianVersion -RepoRoot $RepoRoot -InstalledVersion (Get-Item -LiteralPath $obsidian).VersionInfo.ProductVersion
     }
-    Set-BootstrapNotificationIdentity -DryRun:$DryRun -Status:$Status
     Set-BootstrapNativeGit -RepoRoot $RepoRoot -DryRun:$DryRun -Status:$Status
     Set-BootstrapVSCodeDefaults -RepoRoot $RepoRoot -DryRun:$DryRun -Status:$Status
     Set-BootstrapVSCodeKeybindings -RepoRoot $RepoRoot -DryRun:$DryRun -Status:$Status

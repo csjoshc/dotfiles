@@ -27,8 +27,7 @@ HARNESS_SOURCES = (
     'tests/terminal/platforms/windows/tmux_fixture.py', 'tests/terminal/platforms/windows/group.ps1',
 )
 WSL_SOURCES = ('wsl/zshrc', 'wsl/notify.sh', 'wsl/terminal_target.py',
-               'wsl/inline-image.py', 'wsl/open-image.py', 'wsl/open-file.py', 'wsl/project_label.py', 'wsl/pane-context.py',
-               'windows/lib/notifications.ps1', 'windows/lib/toast-shortcut.cs')
+               'wsl/inline-image.py', 'wsl/open-image.py', 'wsl/open-file.py', 'wsl/project_label.py', 'wsl/pane-context.py')
 MACRO_SOURCES = ('wsl/tmux.conf', 'wsl/clone.sh', 'wsl/fanout.sh', 'wsl/program_clone_lease.py',
                  'wsl/jump-agent.py', 'wsl/select-pane.py',
                  'wsl/quick-select.py', 'wsl/workspace.py', 'wsl/scrollback.py',
