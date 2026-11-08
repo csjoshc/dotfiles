@@ -8,11 +8,20 @@ RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends \
       ca-certificates chafa curl git gzip jq less libicu74 locales procps python-is-python3 python3 \
       shellcheck tar tmux xz-utils zoxide zsh >/dev/null \
  && rm -rf /var/lib/apt/lists/*
-COPY --from=ghcr.io/astral-sh/uv:0.13.1 /uv /uvx /usr/local/bin/
+# The digest pins the tag's multi-arch index; bump both together.
+COPY --from=ghcr.io/astral-sh/uv:0.13.1@sha256:4a1f3666816dafadd20ceb71eac9a7d56d7ef30279f7d64048519ab901ada336 /uv /uvx /usr/local/bin/
+# Hashes from the release's hashes.sha256; bump them with the version.
 ARG PWSH=7.6.9
-RUN arch=$(dpkg --print-architecture | sed 's/amd64/x64/') \
- && mkdir -p /opt/pwsh \
- && curl -fsSL "https://github.com/PowerShell/PowerShell/releases/download/v${PWSH}/powershell-${PWSH}-linux-${arch}.tar.gz" | tar -xz -C /opt/pwsh \
+ARG PWSH_SHA256_ARM64=02eb9991af447c7e7fe881acde195961afd397c40b8eb1c2b3856b84ec2d85f2
+ARG PWSH_SHA256_X64=1da6d6d6035d651f20e70ddee7c4c15ac6ab8b9fb40ee92240d91263f28a884b
+RUN case $(dpkg --print-architecture) in \
+      arm64) arch=arm64 sum=$PWSH_SHA256_ARM64 ;; \
+      amd64) arch=x64 sum=$PWSH_SHA256_X64 ;; \
+      *) echo "no pwsh build for $(dpkg --print-architecture)" >&2; exit 1 ;; \
+    esac \
+ && curl -fsSLo /tmp/pwsh.tar.gz "https://github.com/PowerShell/PowerShell/releases/download/v${PWSH}/powershell-${PWSH}-linux-${arch}.tar.gz" \
+ && echo "$sum  /tmp/pwsh.tar.gz" | sha256sum -c --quiet - \
+ && mkdir -p /opt/pwsh && tar -xzf /tmp/pwsh.tar.gz -C /opt/pwsh && rm /tmp/pwsh.tar.gz \
  && chmod +x /opt/pwsh/pwsh && ln -s /opt/pwsh/pwsh /usr/local/bin/pwsh
 RUN useradd -m -s /bin/bash tester && install -d -o tester /opt/venv
 USER tester

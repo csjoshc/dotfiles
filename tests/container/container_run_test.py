@@ -6,6 +6,7 @@ import signal
 import subprocess
 import tarfile
 import time
+import uuid
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
@@ -29,21 +30,31 @@ def copied() -> list[str]:
 BUILD_CONTEXT = sorted([DOCKERFILE, *copied()])
 
 # Records argv per call, and stdin for build and run. `run` blocks until release-<name> exists;
-# `rm -f <name>` creates it, as removing a real container ends its `docker run`.
+# `rm -f <name>` creates it, as removing a real container ends its `docker run`. `ps` lists the
+# ids in the ps file; `build` runs an on-build script if a test wrote one.
 FAKE_DOCKER = r"""#!/usr/bin/env bash
 log=$FAKE_DOCKER_DIR
 printf '%s\n' "$*" >> "$log/calls"
 case $1 in
   info) exit "${FAKE_DOCKER_INFO:-0}" ;;
-  build) cat > "$log/build.tar"; echo sha256:fake ;;
+  ps) cat "$log/ps" 2>/dev/null ;;
+  build) cat > "$log/build.tar"; [[ ! -e $log/on-build ]] || bash "$log/on-build"; echo sha256:fake ;;
   run)
     name=$(printf '%s\n' "$@" | sed -n '/^--name$/{n;p;}')
     cat > "$log/run-$name.tar"
     echo "run-start $name" >> "$log/events"
     until [[ -e $log/release-$name ]]; do sleep 0.05; done
-    echo "run-end $name" >> "$log/events" ;;
+    echo "run-end $name" >> "$log/events"
+    exit "${FAKE_DOCKER_RUN_EXIT:-0}" ;;
   rm) touch "$log/release-${*: -1}" ;;
 esac
+"""
+
+# run.sh names the gate after `id -u`; a per-test answer keeps its lock away from real runs and
+# other workers, which a TMPDIR no longer does.
+FAKE_ID = r"""#!/usr/bin/env bash
+[[ $1 == -u ]] && { echo "$FAKE_ID_UID"; exit; }
+exec /usr/bin/id "$@"
 """
 
 
@@ -68,15 +79,17 @@ def repo(tmp_path: Path) -> Path:
 
 
 @pytest.fixture
-def env(tmp_path: Path) -> dict[str, str]:
+def env(tmp_path: Path) -> Iterator[dict[str, str]]:
     bin_dir, log = tmp_path / "bin", tmp_path / "docker"
     bin_dir.mkdir()
     log.mkdir()
-    (bin_dir / "docker").write_text(FAKE_DOCKER)
-    (bin_dir / "docker").chmod(0o755)
-    # A TMPDIR per test keeps its gate lock away from real runs and other workers.
-    return {**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}", "FAKE_DOCKER_DIR": str(log),
-            "TMPDIR": str(tmp_path)}
+    for name, script in (("docker", FAKE_DOCKER), ("id", FAKE_ID)):
+        (bin_dir / name).write_text(script)
+        (bin_dir / name).chmod(0o755)
+    uid = f"test-{uuid.uuid4().hex}"
+    yield {**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}", "FAKE_DOCKER_DIR": str(log),
+           "FAKE_ID_UID": uid, "TMPDIR": str(tmp_path)}
+    Path(f"/tmp/dotfiles-container-gate-{uid}.lock").unlink(missing_ok=True)
 
 
 def test_no_engine_reports_missing_docker(repo: Path, env: dict[str, str]):
@@ -122,6 +135,37 @@ def test_budget_mode_reaches_container(repo: Path, env: dict[str, str]):
     assert result.returncode == 0, result.stderr
     [run] = [c.split() for c in calls if c.startswith("run ")]
     assert ["-e", "TEST_BUDGETS"] in [run[i:i + 2] for i in range(len(run))]
+
+
+def test_orphaned_containers_are_removed_under_the_gate(repo: Path, env: dict[str, str]):
+    (Path(env["FAKE_DOCKER_DIR"]) / "ps").write_text("0123abcd\n4567ef01\n")
+    result, calls = run_once(repo, env)
+    assert result.returncode == 0, result.stderr
+    build = next(i for i, c in enumerate(calls) if c.startswith("build "))
+    assert calls[:build][-2:] == ["ps -aq --filter name=^dotfiles-test-", "rm -f 0123abcd 4567ef01"]
+
+
+def test_inner_exit_three_is_not_no_engine(repo: Path, env: dict[str, str]):
+    # 3 is the no-engine exit the suites read; any other status passes through.
+    statuses = [run_once(repo, {**env, "FAKE_DOCKER_RUN_EXIT": str(code)})[0].returncode for code in (3, 5)]
+    assert statuses == [1, 5]
+
+
+def commit_of(tar: Path) -> str:
+    with tarfile.open(tar) as archive:
+        return archive.pax_headers["comment"]  # git archive records the commit it read here
+
+
+def test_clean_tree_resolves_head_once(repo: Path, env: dict[str, str]):
+    head = subprocess.run(["git", "-C", str(repo), "rev-parse", "HEAD"], capture_output=True, text=True,
+                          check=True, timeout=10).stdout.strip()
+    log = Path(env["FAKE_DOCKER_DIR"])
+    # HEAD moves while the image builds, as a commit in another shell would.
+    (log / "on-build").write_text(f"git -C '{repo}' -c user.name=t -c user.email=t@t commit -q --allow-empty -m moved\n")
+    result, _ = run_once(repo, env)
+    assert result.returncode == 0, result.stderr
+    [run_tar] = log.glob("run-*.tar")
+    assert (commit_of(log / "build.tar"), commit_of(run_tar)) == (head, head)
 
 
 def start(repo: Path, env: dict[str, str], tmp_path: Path, tag: str,
@@ -186,6 +230,22 @@ def test_killed_holder_releases_gate(repo: Path, env: dict[str, str], tmp_path: 
     os.killpg(first.pid, signal.SIGKILL)
     assert second.wait(timeout=5) == 0
     assert f"run-end dotfiles-test-{second.pid}" in events(env)
+
+
+# Harness sandboxes give a caller its own TMPDIR; the gate must still be the one host-wide lock.
+@pytest.mark.slow
+def test_gate_ignores_tmpdir(repo: Path, env: dict[str, str], tmp_path: Path, runs: list):
+    first = start(repo, env, tmp_path, "first")
+    runs.append(first)
+    wait_for(lambda: f"run-start dotfiles-test-{first.pid}" in events(env), "the first run's container")
+    (tmp_path / "other").mkdir()
+    second = start(repo, {**env, "TMPDIR": str(tmp_path / "other")}, tmp_path, "second")
+    runs.append(second)
+    (Path(env["FAKE_DOCKER_DIR"]) / f"release-dotfiles-test-{second.pid}").touch()
+    wait_for(lambda: "waiting for the container gate" in (tmp_path / "second.err").read_text(), "the waiting line")
+    (Path(env["FAKE_DOCKER_DIR"]) / f"release-dotfiles-test-{first.pid}").touch()
+    assert (first.wait(timeout=5), second.wait(timeout=5)) == (0, 0)
+    assert events(env) == [f"run-{e} dotfiles-test-{p}" for p in (first.pid, second.pid) for e in ("start", "end")]
 
 
 # SIG_IGN: how a `&` job of a non-interactive shell starts, as each suite of tests/run.sh does.

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Runs <command...> in a throwaway Ubuntu container on this checkout's tracked tree, tracked edits
 # included. Untracked and ignored files never go in, and nothing is mounted.
-# Usage: tests/container/run.sh <command...>. Exit 3: no docker engine; suites report it as a skip.
+# Usage: tests/container/run.sh <command...>. Exit 3: no docker engine, and only that; suites report
+# it as a skip. Otherwise the command's status, with its own 3 mapped to 1.
 set -uo pipefail
 (($#)) || { echo "usage: tests/container/run.sh <command...>" >&2; exit 2; }
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -15,8 +16,9 @@ if [[ -z ${_DOTFILES_CONTAINER_GATE-} ]]; then
   fi
   # One run per host across worktrees and agents: concurrent runs slow every test past its budget.
   # gate_lock.py execs this script again with the lock held; exec keeps $$, so the label stays true.
+  # A fixed path, not $TMPDIR: harness sandboxes set their own, which would make a second gate.
   _DOTFILES_CONTAINER_GATE=1 exec python3 -B -I "$here/gate_lock.py" \
-    "${TMPDIR:-/tmp}/dotfiles-container-gate.lock" "$repo pid $$" "$here/run.sh" "$@"
+    "/tmp/dotfiles-container-gate-$(id -u).lock" "$repo pid $$" "$here/run.sh" "$@"
 fi
 unset _DOTFILES_CONTAINER_GATE
 
@@ -25,9 +27,15 @@ trap 'docker rm -f "$name" >/dev/null 2>&1' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
+# A SIGKILLed run leaves its --rm container running. Holding the gate means no live run owns one.
+orphans=$(docker ps -aq --filter name=^dotfiles-test-)
+# shellcheck disable=SC2086 # hex ids, one per line; macOS bash 3.2 has no mapfile
+[[ -z $orphans ]] || docker rm -f $orphans >/dev/null 2>&1
+
 # A throwaway identity: stash create makes a commit even where the caller has none configured.
+# A sha, not HEAD, so the build and the run read one commit even if HEAD moves in between.
 tree=$(git -C "$repo" -c user.name=container-gate -c user.email=container-gate@localhost stash create) || exit
-tree=${tree:-HEAD}
+[[ -n $tree ]] || tree=$(git -C "$repo" rev-parse --verify HEAD) || exit
 
 # The build context is only what the Dockerfile copies, not the repo.
 git -C "$repo" archive "$tree" -- tests/container/Dockerfile pyproject.toml uv.lock wsl/lib/packages.sh wsl/packages.tsv |
@@ -41,3 +49,7 @@ inner='mkdir ~/work && tar -x -C ~/work && cd ~/work && git init -q && git add -
 git -C "$repo" archive "$tree" |
   docker run --rm -i --init --name "$name" -e TEST_BUDGETS -e TESTS_FAST dotfiles-test bash -c "$inner" bash "$@" &
 wait $!
+status=$?
+# 3 means no engine to the suites; pytest exits 3 on an internal error, so it reads as a failure.
+((status == 3)) && status=1
+exit "$status"

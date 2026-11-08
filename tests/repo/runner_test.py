@@ -11,6 +11,7 @@ import signal
 import subprocess
 import sys
 import time
+import uuid
 from pathlib import Path
 
 import pytest
@@ -110,6 +111,11 @@ def fake_tools(bin_dir: Path, docker_run: str) -> Path:
 def test_terminating_the_runner_stops_container_suites(tmp_path):
     # The fake container runs until killed; only the helper's own trap removes it (`docker rm -f`).
     log = fake_tools(tmp_path / "bin", f'echo $$ > "{tmp_path}/run.pid"; exec sleep 60')
+    # The helper names its host-wide gate after `id -u`; a per-test answer keeps this run off a real
+    # container run's gate, which TMPDIR does not.
+    uid = f"test-{uuid.uuid4().hex}"
+    (tmp_path / "bin" / "id").write_text(f'#!/bin/sh\n[ "$1" = -u ] && {{ echo {uid}; exit; }}\nexec /usr/bin/id "$@"\n')
+    (tmp_path / "bin" / "id").chmod(0o755)
     env = {**os.environ, "PATH": f"{tmp_path / 'bin'}{os.pathsep}{os.environ['PATH']}", "TMPDIR": str(tmp_path)}
     proc = subprocess.Popen([str(RUN), "--windows"], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                             start_new_session=True)
@@ -127,6 +133,7 @@ def test_terminating_the_runner_stops_container_suites(tmp_path):
     finally:
         with contextlib.suppress(ProcessLookupError):
             os.killpg(proc.pid, signal.SIGKILL)  # a red run leaves the helper and its fake container behind
+        Path(f"/tmp/dotfiles-container-gate-{uid}.lock").unlink(missing_ok=True)
 
 
 @off_linux

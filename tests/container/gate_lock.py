@@ -2,7 +2,8 @@
 
 Usage: gate_lock.py <lock file> <holder label> <command...>
 The kernel drops an fcntl lock when the last process holding its fd exits, so a killed run leaves
-no stale lock; the command's children (docker CLIs) keep it until the container they drive ends.
+no stale lock. Its container can outlive it: killing the run kills the docker CLI, not the
+container, so run.sh removes leftover containers once it holds the lock.
 """
 
 import fcntl
