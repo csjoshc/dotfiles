@@ -161,6 +161,7 @@
         "agents/**",
         "bootstrap.sh",
         "claude/themes/**",
+        "freebuff/**",
         "lib/common.sh",
         "lib/links.sh",
         "tools/dt.py",
@@ -383,6 +384,7 @@
       "owns": [
         "agents/**",
         "bootstrap-wsl.sh",
+        "freebuff/**",
         "fresh/**",
         "git/**",
         "lib/common.sh",

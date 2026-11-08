@@ -21,6 +21,10 @@ BASE_LINKS=(
   agents/notes-store-check.sh       "$HOME/.local/bin/notes-store-check"
   # Warm Claude orange, so a Claude pane does not look like the Catppuccin WezTerm around it.
   claude/themes/claude-orange.json  "$HOME/.claude/themes/claude-orange.json"
+  # Freebuff reads agent definitions from ~/.agents; the root file there adds spawn_agents.
+  freebuff/agents/buffy-subagents.ts "$HOME/.agents/buffy-subagents.ts"
+  freebuff/agents/explorer.ts       "$HOME/.agents/explorer.ts"
+  freebuff/agents/verifier.ts       "$HOME/.agents/verifier.ts"
   fresh/config.json                 "$HOME/.config/fresh/config.json"
   fresh/init.ts                     "$HOME/.config/fresh/init.ts"
   fresh/themes                      "$HOME/.config/fresh/themes"
