@@ -7,9 +7,9 @@ import socket
 import subprocess
 import sys
 import tempfile
-from types import SimpleNamespace
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 from dtcase import ROOT, load_dt
@@ -46,7 +46,7 @@ class HostIdentity(unittest.TestCase):
             self.assertEqual(dt.host_platform.current_host(), {"host": "windows-wsl", "runtime": "windows"})
 
     def test_plan_reports_host_without_changing_component_selection(self):
-        missing = {"status": "missing", "detail": "no ledger on this machine", "repo": None, "components": {}}
+        missing: dict[str, object] = {"status": "missing", "detail": "no ledger on this machine", "repo": None, "components": {}}
         identity = {"host": "windows-wsl", "runtime": "wsl"}
         with mock.patch.object(dt, "repo_root", return_value="/fixture"), mock.patch.object(
             dt, "load_manifest", return_value=[]
