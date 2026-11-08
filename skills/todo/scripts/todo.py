@@ -371,6 +371,7 @@ class Facts:
     workers: dict[str, "Worker"] = field(default_factory=dict)
     write_errors: list[str] = field(default_factory=list)
     paths: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    covering_gaps: dict[str, list[str]] = field(default_factory=dict)
     now: str = ""
 
 
@@ -645,6 +646,8 @@ def process_run(cwd: Path, argv: list[str], input: str | None = None) -> subproc
     if argv[:6] == [*GIT_PREFIX, str(cwd)]:
         if not git_allowed(argv[6:], cwd):
             raise TodoError(f"unlisted git command: {argv[6:]}")
+    elif argv[:4] == [sys.executable, "-B", str(cwd / "tests/scope.py"), "--paths"]:
+        pass
     elif argv not in ([longrun, "state"], LSOF):
         raise TodoError(f"unlisted command: {argv}")
     # An inherited GIT_DIR (set inside hooks) would point every -C call at the wrong repository.
@@ -952,6 +955,8 @@ def gather_write(facts: Facts, ids: list[str], records: list[Record] | None = No
     facts.write_errors.extend(drive_write_errors(facts))
     if records is None:
         facts.paths.update(declared_paths(facts))
+        facts.covering_gaps.update({t.id: covering_gaps(facts, t) for t in selected
+                                    if not t.gate and t.fields.get("Files") and not t.fields.get("Landed")})
     for ticket in selected:
         if records is None or outcomes.get(ticket.id) == Result.COMPLETE:
             facts.workers[ticket.id] = inspect_worker(facts, ticket)
@@ -1183,6 +1188,25 @@ def check_dispatchable(facts: Facts, ticket: Ticket, worker: Worker) -> None:
         raise TodoError(f"{ticket.id}: after-wave rebase onto the feature tip is required before dispatch")
 
 
+def covering_gaps(facts: Facts, ticket: Ticket) -> list[str]:
+    """Test paths the feature worktree's tests/scope.py selects for the ticket's Files that Files omits.
+    It only reads a path-to-test map, so it is a selector, not a suite; no scope.py means no check."""
+    feature = Path(facts.header["Feature-Worktree"]).resolve()
+    paths = [entry["path"] for entry in ticket.fields["Files"]]
+    if not (feature / "tests/scope.py").is_file():
+        return []
+    result = process_run(feature, [sys.executable, "-B", str(feature / "tests/scope.py"), "--paths", *paths])
+    if result.returncode != 0:
+        raise TodoError(f"{ticket.id}: tests/scope.py exited {result.returncode}: {result.stderr.strip()}")
+    # A path no group covers selects every group: nothing specific to demand of Files.
+    if "running everything" in result.stderr:
+        return []
+    tokens = [token for line in result.stdout.splitlines() if line.split(":", 1)[0] in {"pytest", "skills"}
+              for token in line.split(":", 1)[1].split() if token != "all"]
+    return [token for token in tokens
+            if not any(path == token or path.startswith(token.rstrip("/") + "/") for path in paths)]
+
+
 def resume_operation(ticket: Ticket, worker: Worker, rescope: bool, gone: bool) -> str:
     """For a BUILD ticket being dispatched again: "recover" to recut a missing worker from its branch,
     or "" to reuse the worker as it is. --gone is the agent's word that no builder still runs there."""
@@ -1212,6 +1236,8 @@ def plan_dispatch(facts: Facts, ids: list[str], gone: bool = False) -> list[Chan
         fields = ticket.fields
         worker = facts.workers[ticket.id]
         check_dispatchable(facts, ticket, worker)
+        if gaps := facts.covering_gaps.get(ticket.id):
+            raise TodoError(f"{ticket.id}: Files omits the tests covering its paths: {', '.join(gaps)}; add them as VERIFY or MODIFY")
         digest = ticket_hash(ticket)
         resume = fields["Stage"] == Stage.BUILD
         rescope = bool(fields.get("Ticket-Hash") and fields["Ticket-Hash"] != digest)
