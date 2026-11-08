@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Offline contracts by default; --acceptance additionally builds against real tools.
-# --strict fails (instead of skipping) when node is missing; CI passes it.
+# --strict fails (instead of skipping) when node is missing; tests/run.sh --strict passes it.
 set -euo pipefail
 REPO=$(cd "$(dirname "$0")/../.." && pwd)
 . "$REPO/tests/host_env.sh"
@@ -31,8 +31,19 @@ for script in "$REPO"/*.sh "$REPO"/lib/*.sh "$REPO"/wsl/*.sh "$REPO"/wsl/lib/*.s
   bash -n "$script" || { echo "syntax error: $script" >&2; exit 1; }
 done
 cd "$REPO"
+# Every check runs even after one fails, so one run reports all of them.
+failed=0
 # Root conftest isolates fixtures from the caller's Git config and hooks.
-WSL_TEST_STRICT=$STRICT uv run -q -- python -B -m pytest -q -p no:cacheprovider -n auto --maxprocesses 8 wsl/tests/test_*.py
+WSL_TEST_STRICT=$STRICT uv run -q -- python -B -m pytest -q -p no:cacheprovider -n auto --maxprocesses 8 wsl/tests/test_*.py || failed=1
+# Ubuntu-only checks: Ubuntu's tmux is older than the Mac's, WSL sources lib/common.sh
+# (bash 5, GNU readlink), and git-tidy reads /proc on Linux.
+python3 -B -I tests/terminal/tmux_conf_test.py || failed=1
+python3 -B -I wezterm/tests/tmux_wsl_test.py || failed=1
+uv run -q -- python -B tests/dt/dt_platform_test.py -v || failed=1
+uv run -q -- python -B -m pytest -q -p no:cacheprovider \
+  tests/bootstrap/commit_msg_guard_test.py tests/bootstrap/link_helpers_test.py tests/git || failed=1
+python3 -B -I tests/bootstrap/notes_store_test.py || failed=1
+((failed == 0)) || exit 1
 [[ ${1:-} == --acceptance ]] || exit 0
 
 # shellcheck disable=SC2034  # read by wsl/lib/packages.sh

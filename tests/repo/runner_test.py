@@ -24,12 +24,42 @@ def has_line(pattern: str, out: str) -> bool:
     return re.search(pattern, out, re.MULTILINE) is not None
 
 
-@pytest.mark.skipif(sys.platform == "linux", reason="the wsl suite runs for real on Linux")
-def test_the_wsl_suite_off_linux_is_an_unsupported_skip_even_under_strict():
-    result = run("--wsl")
-    assert has_line(r"^skip wsl: unsupported \(.+\) [0-9]+s$", result.stdout), "the reason, then the duration"
+off_linux = pytest.mark.skipif(sys.platform == "linux", reason="the wsl suite runs natively on Linux")
+
+
+@pytest.fixture
+def no_engine(tmp_path):
+    """PATH with a docker whose every call fails, as with the engine stopped; the log records its calls."""
+    log = tmp_path / "docker.log"
+    (tmp_path / "docker").write_text(f'#!/bin/sh\necho "$*" >> "{log}"\nexit 1\n')
+    (tmp_path / "docker").chmod(0o755)
+    return {"PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}"}, log
+
+
+@off_linux
+def test_the_wsl_suite_off_linux_without_an_engine_is_a_missing_skip(no_engine):
+    env, log = no_engine
+    result = run("--wsl", env=env)
+    assert has_line(r"^skip wsl: missing: docker \(.+\) [0-9]+s$", result.stdout), result.stdout
     assert result.returncode == 0
-    assert run("--strict", "--wsl").returncode == 0
+    assert "info" in log.read_text()  # the engine probe ran, not a bypass of the container path
+
+
+@off_linux
+def test_strict_fails_the_wsl_suite_without_an_engine(no_engine):
+    env, _ = no_engine
+    result = run("--strict", "--wsl", env=env)
+    assert result.returncode == 1, result.stdout
+    assert "strict: wsl skipped (missing: docker" in result.stdout
+
+
+@off_linux
+def test_fast_leaves_the_wsl_container_suite_out(no_engine):
+    env, log = no_engine
+    result = run("--fast", "--wsl", env=env)
+    assert has_line(r"^skip wsl: .*--fast.* [0-9]+s$", result.stdout), result.stdout
+    assert result.returncode == 0
+    assert not log.exists(), "--fast must not touch docker"
 
 
 def test_a_missing_app_is_a_skip_that_only_strict_fails():
@@ -86,11 +116,14 @@ def test_an_unknown_flag_exits_2():
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="the WSL runner requires Linux and its Bash")
-def test_wsl_runner_uses_parallel_pytest_for_only_the_unittest_files(tmp_path):
+@pytest.mark.parametrize("check_status", [0, 1], ids=["all-pass", "all-fail"])
+def test_wsl_runner_runs_parallel_pytest_then_every_ubuntu_check(tmp_path, check_status):
     repo = tmp_path / "repo"
     tests = repo / "wsl/tests"
     tests.mkdir(parents=True)
     shutil.copy2(RUN.parents[1] / "wsl/tests/run.sh", tests / "run.sh")
+    (repo / "tests").mkdir()
+    shutil.copy2(RUN.parent / "host_env.sh", repo / "tests/host_env.sh")  # run.sh sources it
     for name in ("test_first.py", "test_second.py", "agent_live.py", "other_test.py"):
         (tests / name).touch()
     tools = tmp_path / "bin"
@@ -102,6 +135,7 @@ def test_wsl_runner_uses_parallel_pytest_for_only_the_unittest_files(tmp_path):
         f"with open({str(log)!r}, 'a') as out:\n"
         " out.write(json.dumps([os.path.basename(sys.argv[0]), sys.argv[1:], "
         "os.getcwd(), os.environ.get('WSL_TEST_STRICT')]) + '\\n')\n"
+        f"sys.exit({check_status})\n"
     )
     for name in ("uv", "python3"):
         tool = tools / name
@@ -114,9 +148,17 @@ def test_wsl_runner_uses_parallel_pytest_for_only_the_unittest_files(tmp_path):
         env={**os.environ, "PATH": f"{tools}{os.pathsep}{os.environ['PATH']}"},
         capture_output=True, text=True, timeout=10,
     )
-    assert result.returncode == 0, result.stdout + result.stderr
+    assert result.returncode == check_status, result.stdout + result.stderr
     calls = [json.loads(line) for line in log.read_text().splitlines()]
-    assert len(calls) == 1, calls
+    # After the wsl tests, the Ubuntu-only checks the retired hosted linux job ran, even past a failure.
+    assert [[c[0], c[1]] for c in calls[1:]] == [
+        ["python3", ["-B", "-I", "tests/terminal/tmux_conf_test.py"]],
+        ["python3", ["-B", "-I", "wezterm/tests/tmux_wsl_test.py"]],
+        ["uv", ["run", "-q", "--", "python", "-B", "tests/dt/dt_platform_test.py", "-v"]],
+        ["uv", ["run", "-q", "--", "python", "-B", "-m", "pytest", "-q", "-p", "no:cacheprovider",
+                "tests/bootstrap/commit_msg_guard_test.py", "tests/bootstrap/link_helpers_test.py", "tests/git"]],
+        ["python3", ["-B", "-I", "tests/bootstrap/notes_store_test.py"]],
+    ], calls
     command, args, cwd, strict = calls[0]
     assert command == "uv", calls
     assert args[:11] == ["run", "-q", "--", "python", "-B", "-m", "pytest", "-q",
