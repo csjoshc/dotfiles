@@ -36,6 +36,8 @@
 # it), `left out under --fast` (a container suite) or `missing: <prerequisite>`; --strict fails on
 # `missing` so a run cannot go green by not running, which makes a Docker engine a --strict
 # prerequisite off Linux.
+# A suite whose only failure is tests over their time budget (pytest exit 7 under TEST_BUDGETS=enforce)
+# ends `fail <suite> <took> (over budget only)`; the push gate (tools/push_gate.py) excuses only that.
 # Installed-agent tests (wsl/tests/*_live.py) are not part of this run; tests/live.sh runs them
 # per module, gated on the agent binaries rather than the OS.
 set -u
@@ -117,6 +119,7 @@ report() { # report <suite> pass|fail|skip [reason]
   case $2 in
     pass) passed=$((passed + 1)); echo "pass $1 $took" ;;
     fail) failed=$((failed + 1)); echo "fail $1 $took" ;;
+    budget) failed=$((failed + 1)); echo "fail $1 $took (over budget only)" ;;
     skip)
       skipped=$((skipped + 1)) skip=1; echo "skip $1: $3 $took"
       if [[ $strict -eq 1 && $3 == missing* ]]; then echo "strict: $1 skipped ($3)" >&2; failed=$((failed + 1)); fi ;;
@@ -136,6 +139,7 @@ container_suite() { # container_suite <suite> <command...>
   case ${PIPESTATUS[0]} in
     0) ;;
     3) report "$name" skip "missing: docker (start Docker Desktop or colima start)" ;;
+    7) budget=1 ;;
     *) status=1 ;;
   esac
 }
@@ -161,14 +165,15 @@ trap 'stop_suites; rm -rf "$results"' EXIT
 trap 'exit 130' INT TERM
 run_one() {
   local s=$1
-  passed=0 failed=0 skipped=0 status=0 skip=0 started=$SECONDS
+  passed=0 failed=0 skipped=0 status=0 skip=0 budget=0 started=$SECONDS
   if ! declare -F "run_$s" >/dev/null; then
     echo "fail $s: tests/suites/$s.sh defines no run_$s"
     report "$s" fail
   else
     "run_$s"
     if [[ $skip -eq 0 ]]; then
-      if [[ $status -eq 0 ]]; then report "$s" pass; else report "$s" fail; fi
+      # budget=1: the suite's only failure was pytest's budget check (exit 7); any other failure sets status.
+      if [[ $status -ne 0 ]]; then report "$s" fail; elif [[ $budget -eq 1 ]]; then report "$s" budget; else report "$s" pass; fi
     fi
   fi
   echo "$passed $failed $skipped" >"$results/$s.counts"

@@ -100,6 +100,10 @@ def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
         item.user_properties.append(("tier", next((m for m in ("pure", "e2e", "slow") if item.get_closest_marker(m)), "unmarked")))
 
 
+# pytest exits with this when the budget check is the run's only failure; tests/run.sh reads it.
+BUDGET_ONLY = 7
+
+
 class Budgets:
     """Setup plus call against the tier's limit times the slack; teardown is out, as for the pure guard."""
 
@@ -119,7 +123,8 @@ class Budgets:
     def pytest_sessionfinish(self, session: pytest.Session) -> None:
         self.over = [f"{n} {t} {s:.1f}s > {self.limits[t]:.1f}s" for (n, t), s in self.took.items() if s > self.limits[t]]
         if self.enforce and self.over and session.exitstatus == pytest.ExitCode.OK:
-            session.exitstatus = pytest.ExitCode.TESTS_FAILED
+            # Its own exit code, so tests/run.sh can mark a suite that failed on budgets alone (the push gate excuses only that).
+            session.exitstatus = BUDGET_ONLY
 
     def pytest_terminal_summary(self, terminalreporter: pytest.TerminalReporter) -> None:
         if self.over:

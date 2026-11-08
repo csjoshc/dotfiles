@@ -71,6 +71,14 @@ repos:
         language: python
         stages: [pre-push]
         types_or: [lua, powershell, zsh, shell, json, toml, plist, yaml]
+      - id: push-gate
+        name: push gate (a finished tests/run.sh --strict log for the pushed tree)
+        # Never runs the suite; it names the longrun command to start. No skip switch by design.
+        entry: python -B tools/push_gate.py
+        language: python
+        stages: [pre-push]
+        always_run: true
+        pass_filenames: false
       - id: dt
         name: dt (what changed since the last apply)
         # Post-merge and post-rewrite only; opt in with the platform's Git hooks setup. The wrapper

@@ -55,7 +55,9 @@ covers = [
   "BOM.md",
   "docs/*",
   "fresh/init.ts",
+  "tests/known-failures.toml",
   "tests/repo/*",
+  "tools/push_gate.py",
 ]
 
 # Every file here loads conftest.py, whose sandbox runs harness/tests/fake_omp.py as omp and lib/check.sh,

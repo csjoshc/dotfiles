@@ -43,7 +43,8 @@ def test_an_unmarked_test_over_budget_is_listed_and_the_run_passes(tmp_path: Pat
 @pytest.mark.slow
 def test_enforce_fails_the_run_naming_the_test_under_xdist(tmp_path: Path):
     result = run_pytest(tmp_path, "enforce", 0, "-n", "2")
-    assert result.returncode == 1 and re.search(r"cpus\)\ntests/sleep_test\.py::test_unmarked unmarked .*\n"
+    # 7, not 1: tests/run.sh marks a suite that failed on budgets alone (conftest.py BUDGET_ONLY).
+    assert result.returncode == 7 and re.search(r"cpus\)\ntests/sleep_test\.py::test_unmarked unmarked .*\n"
                                                 r"TEST_BUDGETS=enforce .*\n3 passed, 1 over budget in ", result.stdout), result.stdout
 
 

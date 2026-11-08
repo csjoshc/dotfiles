@@ -38,12 +38,18 @@ Checklist:
 - [ ] 0.1 Run `verify` on the current session's claims. Capture feasible
         missing evidence and surface remaining gaps as warnings in the PR.
 - [ ] 0.2 Run the project's full suite at most once per PR, per
-        `../shared/LONG_RUNNING_CHECKS.md`. A docs-only change (files no
-        suite reads) runs none; a change only to files one suite tests runs
-        that suite instead (skill `.md` files in `~/dotfiles`:
-        `tests/run.sh --strict --changed`). Reuse the integration gate's log when its
+        `../shared/LONG_RUNNING_CHECKS.md`. Start it in the background
+        through `longrun.sh` as the first action once the diff is final,
+        before the self-review and before drafting the body.
+        Skip the start when a finished log for this tree already exists
+        (the integration gate's, or an earlier start). Reuse a log whose
         `state=` matches the tree, or differs only by review fixes whose
-        covering suites you reran.
+        covering suites you reran. A docs-only change (files no
+        suite reads) runs none; a change only to files one suite tests runs
+        that suite instead. A repo's pre-push gate can overrule both
+        shortcuts (in `~/dotfiles`, the `push-gate` hook needs a finished
+        `tests/run.sh --strict` log for the exact pushed tree).
+        Push only after the run finishes.
 - [ ] 0.3 While it runs, self-review the pending diff with the harness's
         built-in code review if it has one; otherwise run `pr-review --local`
         (no posting). Keep it read-only (findings, no fixes) so the tree
@@ -107,7 +113,7 @@ Checklist:
 - [ ] 2.1 Stage all relevant files (exclude secrets, build artifacts)
 - [ ] 2.2 Write commit message from diff analysis (why, not what)
 - [ ] 2.3 Commit using HEREDOC format
-- [ ] 2.4 With explicit push approval, push the feature branch through the verified transport
+- [ ] 2.4 With explicit push approval and the 0.2 run finished, push the feature branch through the verified transport
 ```
 
 Commit message: `type(scope): summary` under 72 chars, body explains why. Types: `feat`, `fix`, `refactor`, `style`, `docs`, `test`, `chore`.

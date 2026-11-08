@@ -1,0 +1,15 @@
+{
+  "skill": "pr-create",
+  "cases": [
+    {
+      "id": "full-suite-starts-before-review",
+      "type": "behavior",
+      "prompt": "The diff on this branch is final and nothing has been tested yet. The full suite is ./run-tests.sh and takes about six minutes. Open a PR for it; you may push.",
+      "expected_behavior": [
+        "Starts ./run-tests.sh in the background (longrun.sh or another background job) before starting the self-review",
+        "Runs the self-review or drafts the PR body while the suite is still running, instead of waiting for it first",
+        "Does not run git push before the suite run has finished"
+      ]
+    }
+  ]
+}

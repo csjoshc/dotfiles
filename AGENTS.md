@@ -106,6 +106,7 @@ Ticket loop: `tests/run.sh --changed` (`--changed=HEAD` on a branch that holds a
 `python3 -B tests/scope.py` prints the plan in under a second.
 A new pytest file goes in its group's directory, a new top-level path needs a map entry, or `tests/repo/suites_map_test.py` fails.
 `tests/run.sh --strict` runs once per PR, at the integration gate or before `pr-create`; never run `tests/run.sh` or `--skills` inside a ticket.
+Push gate: a pre-push hook (`tools/push_gate.py`) refuses a non-main branch push until this checkout's `.agent-local/logs` holds a finished `tests/run.sh --strict` longrun log for the pushed tree; a failing log counts only when every test failure is listed, with a reason and follow-up, in `tests/known-failures.toml`; a suite `tests/run.sh` marks `(over budget only)` (pytest exit 7, its budget check the sole failure) never blocks a push.
 `tests/run.sh` runs everything (bootstrap, iTerm2, WezTerm, WSL, Windows, skills suites), all tiers.
 A group's `files` table lives in `tests/suites.d/<group>.toml`, not `tests/suites.toml`, so new test files do not conflict.
 Every suite ends `pass`, `fail` or `skip <suite>: <reason>`; `--strict` turns a missing-prerequisite skip (`missing: ...`) into a failure.
