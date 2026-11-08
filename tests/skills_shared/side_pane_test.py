@@ -115,6 +115,32 @@ class SidePaneTmuxTests(unittest.TestCase):
         self.assertIn("send-keys -t 42 -l { echo a || echo b; } && echo c",
                       self.calls.read_text())
 
+    def stage_merge(self, state):
+        gh = self.root / "gh"
+        gh.write_text(f'#!/bin/bash\necho "$*" >> "$CALLS"\necho {state}\n')
+        gh.chmod(0o755)
+        self.env["SIDE_PANE_MERGEABLE_WAIT"] = "0"
+        return self.stage("gh pr merge 12 --squash --body-file b")
+
+    def test_a_mergeable_pr_is_staged(self):
+        result = self.stage_merge("MERGEABLE")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        calls = self.calls.read_text()
+        self.assertIn("pr view 12 --json mergeable", calls)
+        self.assertIn("send-keys -t 42 -l gh pr merge 12", calls)
+
+    def test_a_conflicting_pr_is_never_staged(self):
+        result = self.stage_merge("CONFLICTING")
+        self.assertEqual(result.returncode, 3)
+        self.assertIn("merge conflicts", result.stderr)
+        self.assertNotIn("split-window", self.calls.read_text())
+
+    def test_an_unproven_pr_is_never_staged(self):
+        result = self.stage_merge("UNKNOWN")
+        self.assertEqual(result.returncode, 3)
+        self.assertIn("could not prove", result.stderr)
+        self.assertNotIn("split-window", self.calls.read_text())
+
     def test_close_still_takes_one_pane_id(self):
         result = subprocess.run(["bash", str(SCRIPT), "close", "%1", "%2"], cwd=self.root,
                                 env=self.env, capture_output=True, text=True, timeout=10)

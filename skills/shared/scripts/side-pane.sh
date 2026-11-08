@@ -31,6 +31,35 @@ fi
 if [ "$mode" = stage ] && [[ $cmd == *$'\n'* || $cmd == *$'\r'* ]]; then
   echo "side-pane: stage takes a single line" >&2; exit 2
 fi
+# A staged `gh pr merge` must be proven conflict-free first, so the user never gets a merge that
+# GitHub would refuse. UNKNOWN means GitHub is still computing it; retry, then refuse (fail closed).
+check_mergeable() {
+  local -a words sel=()
+  local i state picked=
+  read -ra words <<<"${1#*gh pr merge}"
+  for ((i = 0; i < ${#words[@]}; i++)); do
+    case ${words[i]} in
+      -R|--repo) sel+=(-R "${words[++i]:-}") ;;
+      -*) ;;
+      *) [ -n "$picked" ] || { sel+=("${words[i]}"); picked=1; } ;;
+    esac
+  done
+  for _ in 1 2 3 4 5; do
+    state=$(gh pr view "${sel[@]}" --json mergeable --jq .mergeable 2>&1) || break
+    case $state in
+      MERGEABLE) return 0 ;;
+      CONFLICTING) echo "side-pane: PR has merge conflicts; resolve them, then stage the merge" >&2; return 1 ;;
+    esac
+    sleep "${SIDE_PANE_MERGEABLE_WAIT:-2}"
+  done
+  echo "side-pane: could not prove the PR is conflict-free (${state:-no answer}); not staged" >&2
+  return 1
+}
+if [ "$mode" = stage ]; then
+  for arg in "$@"; do
+    if [[ $arg == *"gh pr merge"* ]]; then check_mergeable "$arg" || exit 3; fi
+  done
+fi
 if [[ -n ${HERDR_SOCKET_PATH:-} && -n ${HERDR_ACTIVE_PANE_ID:-${HERDR_PANE_ID:-}} ]]; then
   root=$(dirname "$(realpath -- "${BASH_SOURCE[0]}")")/../../..
   exec python3 "$root/wsl/herdr_backend.py" side-pane "$mode" "$cmd"
