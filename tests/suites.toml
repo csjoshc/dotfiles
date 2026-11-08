@@ -228,29 +228,26 @@ covers = [
   "zsh/zshrc",
 ]
 
-# run.ps1 parses every .ps1 under windows/ and tests/terminal, then runs windows/tests, tests/terminal/unit
-# and dt_platform_test.py. The host and checkout tests run bootstrap.ps1 and wezterm/install.ps1, whose
-# windows/lib scripts link git, obsidian and vscode files and read harness/managed.json. The unit tests
-# load tests/terminal's catalog and check that every source it names exists. On Linux dt_platform_test.py
-# also runs wsl_configure_base and tools/dt.py, so the windows suite reads what that links and checks.
+# run.ps1 parses every .ps1 under windows/ and tests/terminal, then runs windows/tests and tests/terminal/unit;
+# dt_platform_test.py runs there only on Windows, so off Windows its inputs belong to the wsl group alone.
+# The host and checkout tests run bootstrap.ps1 and wezterm/install.ps1, whose windows/lib scripts link git,
+# obsidian and vscode files, source lib/common.sh, lib/vaults.sh and lib/packs.sh (via wsl/lib/packs.sh),
+# and read harness/managed.json. The unit tests load tests/terminal's catalog and check that every
+# source it names exists (harness/claude.py).
 # The three wsl/ entries are every wsl/ path but wsl/tests/.
 [windows]
 suite = "windows"
 covers = [
-  "agents/*",
   "bootstrap.ps1",
-  "components.json",
   "git/gitconfig",
   "git/guard/*",
-  "git/template/*",
-  "git/tidy.sh",
-  "harness/[!t]*",
-  "lib/*",
+  "harness/claude.py",
+  "harness/managed.json",
+  "lib/common.sh",
+  "lib/packs.sh",
+  "lib/vaults.sh",
   "obsidian/*",
-  "skills/hooks/*",
   "tests/container/*",
-  "tests/dt/dt_platform_test.py",
-  "tests/dt/dtcase.py",
   "tests/terminal/assertions/*",
   "tests/terminal/catalog.py",
   "tests/terminal/coverage.py",
@@ -259,8 +256,6 @@ covers = [
   "tests/terminal/requirements.txt",
   "tests/terminal/scenarios/*",
   "tests/terminal/unit/*",
-  "tools/dt*",
-  "tools/secrets_advice.py",
   "vscode/*",
   "wezterm/install.ps1",
   "wezterm/lib/*",
@@ -274,7 +269,6 @@ covers = [
   "wsl/[!t]*",
   "wsl/t[!e]*",
   "wsl/terminal_target.py",
-  "zsh/starship.toml",
 ]
 
 # Each skills test reads its own skill's folder; skill_audit.py reads every skill, so a skill's .md runs it.
