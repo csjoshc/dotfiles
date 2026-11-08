@@ -42,13 +42,15 @@ Checklist:
         through `longrun.sh` as the first action once the diff is final,
         before the self-review and before drafting the body.
         Skip the start when a finished log for this tree already exists
-        (the integration gate's, or an earlier start). Reuse a log whose
-        `state=` matches the tree, or differs only by review fixes whose
-        covering suites you reran. A docs-only change (files no
-        suite reads) runs none; a change only to files one suite tests runs
-        that suite instead. A repo's pre-push gate can overrule both
-        shortcuts (in `~/dotfiles`, the `push-gate` hook needs a finished
-        `tests/run.sh --strict` log for the exact pushed tree).
+        (the integration gate's, or an earlier start).
+        In a repo with a pre-push gate that is the whole rule: the pushed
+        tree needs its own finished log (in `~/dotfiles`, the `push-gate`
+        hook wants `tests/run.sh --strict` for the exact tree), so a review
+        fix after the start means a new run, and a docs-only diff runs too.
+        Without a gate, three shortcuts apply: reuse a log that differs
+        only by review fixes whose covering suites you reran; a docs-only
+        change (files no suite reads) runs none; a change only to files one
+        suite tests runs that suite instead.
         Push only after the run finishes.
 - [ ] 0.3 While it runs, self-review the pending diff with the harness's
         built-in code review if it has one; otherwise run `pr-review --local`

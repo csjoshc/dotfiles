@@ -4,8 +4,8 @@
 pre-commit runs this at the pre-push stage. It reads git's ref list itself and hands the hook only the
 first pushed ref, as PRE_COMMIT_* variables; run as a plain git pre-push hook, it reads every ref on stdin.
 Logs are longrun.sh logs in this checkout's .agent-local/logs. A failing log still counts when every
-failure it shows is listed in the pushed tree's tests/known-failures.toml; a suite tests/run.sh marks
-as failing over budget only never blocks. It never runs the suite.
+failure it shows is listed in the pushed tree's tests/known-failures.toml and it shows as many as pytest
+counted; a suite tests/run.sh marks as failing over budget only never blocks. It never runs the suite.
 """
 
 import fnmatch
@@ -24,6 +24,10 @@ OPEN = ("refs/heads/main", "refs/heads/master")
 RUN = "~/dotfiles/skills/shared/scripts/longrun.sh start strict -- tests/run.sh --strict"
 ALLOWLIST = "tests/known-failures.toml"
 KINDS = ("test",)
+KEYS = {"kind", "match", "why", "follow_up"}
+# A match names a file or module (a `/` or `.`) before its first wildcard, so no entry excuses everything.
+NAMED = re.compile(r"[^*?\[]*[/.]")
+RUNNING, DIED = "running", "died"
 
 SUITE = re.compile(r"^(pass|fail|skip) ([a-z0-9_]+)\b")
 STRICT_SKIP = re.compile(r"^strict: ([a-z0-9_]+) skipped")
@@ -32,6 +36,10 @@ LONGRUN = re.compile(r"^longrun: \S+ in (.+?): (.*)$")
 BUDGET_ONLY = "(over budget only)"
 PYTEST = re.compile(r"^(?:FAILED|ERROR|SUBFAILED\([^)]*\)) (\S+::\S+)")
 UNITTEST = re.compile(r"^(?:FAIL|ERROR): \S+ \(([^)]+)\)")
+# pytest's last line (`2 failed, 9 passed, 1 error in 4.2s`); a suite naming fewer ids than it counts
+# cut its output short, and the ids it dropped could be anything.
+STATS = re.compile(r"^=*\s*((?:\d+ \w+(?:, )?)+) in \d+\.\d+s")
+COUNTED = re.compile(r"(\d+) (?:failed|errors?)\b")
 
 
 def git(cwd: Path, *args: str) -> str:
@@ -51,20 +59,44 @@ def pushed(env: dict[str, str], stdin: str, cwd: Path = Path()) -> list[tuple[st
 
 
 def entries(text: str) -> list[dict[str, str]]:
-    """The allowlist, refusing an entry without a kind, pattern, reason and follow-up."""
+    """The allowlist: [[failure]] tables with exactly a kind, a match naming a file or module, a reason
+    and a follow-up. Anything else is refused, since a lax entry could excuse a failure nobody reviewed."""
     listed = tomllib.loads(text).get("failure", [])
+    if not isinstance(listed, list) or not all(isinstance(entry, dict) for entry in listed):
+        raise ValueError(f"{ALLOWLIST}: failures are [[failure]] tables, one per entry")
     for entry in listed:
-        if (entry.get("kind") not in KINDS
-                or not all(isinstance(entry.get(key), str) and entry[key].strip()
-                           for key in ("match", "why", "follow_up"))):
-            raise ValueError(f"{ALLOWLIST}: each entry needs kind ({' or '.join(KINDS)}), match, why and "
-                             f"follow_up: {entry}")
+        if (set(entry) != KEYS or entry["kind"] not in KINDS
+                or not all(isinstance(entry[key], str) and entry[key].strip() for key in KEYS - {"kind"})):
+            raise ValueError(f"{ALLOWLIST}: each entry has exactly kind ({' or '.join(KINDS)}), match, why and "
+                             f"follow_up, none blank: {entry}")
+        if not NAMED.match(entry["match"]):
+            raise ValueError(f"{ALLOWLIST}: match names a test file or module before any wildcard: {entry['match']!r}")
     return listed
 
 
-def strict_logs(root: Path, tree: str) -> Iterator[tuple[Path, int | None]]:
+def job_alive(log: Path) -> bool:
+    """longrun.sh's own test, so a job it would report dead is dead here too: <log>.pid holds the pid and
+    the start time ps gave it; a killed job never writes .exit, and its pid may be reused since."""
+    pid_file = log.with_name(log.name + ".pid")
+    fields = pid_file.read_text(errors="replace").split(maxsplit=3) if pid_file.is_file() else []
+    if len(fields) < 3 or not fields[0].isdigit():
+        return False
+    try:
+        os.kill(int(fields[0]), 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        pass
+    if len(fields) < 4:
+        return True
+    started = subprocess.run(["ps", "-o", "lstart=", "-p", fields[0]], capture_output=True, text=True).stdout
+    return started.split() == fields[3].split()
+
+
+def strict_logs(root: Path, tree: str) -> Iterator[tuple[Path, int | str]]:
     """Newest first: each log of `tests/run.sh --strict` run from this checkout on this tree, with its
-    exit code once finished. A log from another checkout's run.sh vouches for that checkout, not this tree."""
+    exit code once finished, else RUNNING or DIED. A log from another checkout's run.sh vouches for that
+    checkout, not this tree."""
     logs = root / ".agent-local/logs"
     if not logs.is_dir():
         return
@@ -84,28 +116,39 @@ def strict_logs(root: Path, tree: str) -> Iterator[tuple[Path, int | None]]:
             continue
         sidecar = log.with_name(log.name + ".exit")
         code = sidecar.read_text().strip() if sidecar.is_file() else ""
-        yield log, int(code) if re.fullmatch(r"-?\d+", code) else None
+        if re.fullmatch(r"-?\d+", code):
+            yield log, int(code)
+        else:
+            yield log, RUNNING if job_alive(log) else DIED
 
 
 def failures(text: str, code: int) -> list[tuple[str, str]]:
     """(kind, id) of each failure inside a failing suite's output; a failing suite with none it can
-    name, a suite --strict failed for being skipped, or a nonzero exit with no failing suite is a failure
-    of its own that no entry matches. A suite tests/run.sh marks over budget only never blocks."""
+    name, one naming fewer than pytest counted, a suite --strict failed for being skipped, or a nonzero
+    exit with no failing suite is a failure of its own that no entry matches. A suite tests/run.sh marks
+    over budget only never blocks."""
     found: list[tuple[str, str]] = []
     block: list[tuple[str, str]] = []
+    counted = 0
     failed_suite = False
     for line in text.splitlines():
         if match := SUITE.match(line):
             if match[1] == "fail":
                 failed_suite = True
-                if block or not line.rstrip().endswith(BUDGET_ONLY):
-                    found += block or [("suite", f"suite {match[2]} failed with no test id it names")]
-            block = []
+                if not block and not line.rstrip().endswith(BUDGET_ONLY):
+                    found.append(("suite", f"suite {match[2]} failed with no test id it names"))
+                elif len(block) < counted:
+                    found.append(("suite", f"suite {match[2]} names {len(block)} of {counted} failed tests: "
+                                  "its log cut the output short"))
+                found += block
+            block, counted = [], 0
         elif match := STRICT_SKIP.match(line):
             failed_suite = True
             found.append(("suite", f"suite {match[1]} skipped under --strict"))
         elif match := PYTEST.match(line) or UNITTEST.match(line):
             block.append(("test", match[1]))
+        elif match := STATS.match(line):
+            counted += sum(int(n) for n in COUNTED.findall(match[1]))
     if code and not failed_suite:
         found.append(("run", f"exit {code} with no failing suite"))
     return found
@@ -122,10 +165,11 @@ def check(refs: list[tuple[str, str]], root: Path, tree_of: Callable[[str], str]
     problems = []
     for ref, sha in dict.fromkeys(refs):
         tree, allowed = tree_of(sha), entries(allowlist_of(sha))
-        running, unexplained = None, None
+        unfinished: dict[str, Path] = {}
+        unexplained = None
         for log, code in strict_logs(root, tree):
-            if code is None:
-                running = running or log
+            if isinstance(code, str):
+                unfinished.setdefault(code, log)
                 continue
             missing = [failure[1] for failure in failures(log.read_text(errors="replace"), code)
                        if not listed(failure, allowed)]
@@ -139,7 +183,9 @@ def check(refs: list[tuple[str, str]], root: Path, tree_of: Callable[[str], str]
                                 f"{ALLOWLIST}:\n  " + "\n  ".join(missing) + f"\n  ({log})\n"
                                 "Fix them, or list each with a reason and follow-up, then run:\n  " + RUN)
             else:
-                waiting = f"One is still running: {running}; wait for it.\n" if running else ""
+                waiting = (f"One is still running: {unfinished[RUNNING]}; wait for it.\n" if RUNNING in unfinished
+                           else f"One died without finishing: {unfinished[DIED]}; start a new run.\n" if DIED in unfinished
+                           else "")
                 problems.append(f"push-gate: {ref}: no finished `tests/run.sh --strict` log for tree {tree} "
                                 f"in {root / '.agent-local/logs'}.\n{waiting}Run:\n  {RUN}\nA passing log for this tree unblocks the push.")
     return "\n".join(problems)

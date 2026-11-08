@@ -1,5 +1,6 @@
 """A branch push needs a finished `tests/run.sh --strict` log for the pushed tree (tools/push_gate.py)."""
 
+import os
 import subprocess
 import sys
 import tomllib
@@ -26,14 +27,18 @@ follow_up = "fix the race"
 
 
 def write_log(root: Path, name: str, tree: str = TREE, command: str = "tests/run.sh --strict",
-              code: int | None = 0, body: str = "pass wsl 20s\n", ran_in: Path | None = None) -> Path:
-    """A longrun.sh log in root's .agent-local/logs, of `command` started in `ran_in` (default: root)."""
+              code: int | None = 0, body: str = "pass wsl 20s\n", ran_in: Path | None = None,
+              pid: str = "") -> Path:
+    """A longrun.sh log in root's .agent-local/logs, of `command` started in `ran_in` (default: root).
+    An unfinished one (code None) is this process's own job unless `pid` names another .pid line."""
     logs = root / ".agent-local/logs"
     logs.mkdir(parents=True, exist_ok=True)
     log = logs / f"{name}.log"
     log.write_text(f"state={tree}\nlongrun: {name} in {ran_in or root}: {command} \n{body}")
     if code is not None:
         (logs / f"{name}.log.exit").write_text(f"{code}\n")
+    else:
+        (logs / f"{name}.log.pid").write_text((pid or f"{os.getpid()} 0 {name}") + "\n")
     return log
 
 
@@ -84,6 +89,43 @@ def test_stale_running_or_non_strict_logs_do_not_count(tmp_path):
     assert "no finished `tests/run.sh --strict` log" in message
     assert "still running" in message and "running.log" in message
     write_log(root, "now-finished", code=0)
+    assert gate(root) == ""
+
+
+def test_a_run_that_died_without_finishing_is_not_still_running(tmp_path):
+    root = tmp_path / "checkout"
+    gone = subprocess.Popen(["sleep", "0"])
+    gone.wait()
+    # A killed job never writes .exit: its pid is gone, or reused by a process started at another time.
+    write_log(root, "killed", code=None, pid=f"{gone.pid} 0 killed")
+    message = gate(root)
+    assert "still running" not in message
+    assert "died without finishing" in message and "killed.log" in message
+    write_log(root, "killed", code=None, pid=f"{os.getpid()} 0 killed Mon Jan  1 00:00:00 2001")
+    assert "died without finishing" in gate(root)
+    # No .pid at all is a job nobody can wait on, not a running one.
+    (root / ".agent-local/logs/killed.log.pid").unlink()
+    assert "died without finishing" in gate(root)
+
+
+@pytest.mark.pure
+def test_a_suite_that_names_fewer_failures_than_it_counted_blocks(tmp_path):
+    # tests/suites/skills.sh once kept only the last lines of pytest's output: with three failures the
+    # log showed two FAILED ids and `3 failed`, and listing those two would have passed the third.
+    root = tmp_path / "checkout"
+    cut = ("FAILED wsl/tests/test_flaky.py::FlakyTests::test_flake - AssertionError\n"
+           "3 failed, 40 passed in 9.1s\nfail wsl 20s\n")
+    write_log(root, "cut", code=1, body=cut)
+    message = gate(root)
+    assert "names 1 of 3" in message and "suite wsl" in message
+    whole = ("FAILED wsl/tests/test_flaky.py::FlakyTests::test_flake - AssertionError\n"
+             "1 failed, 40 passed in 9.1s\nfail wsl 20s\n")
+    write_log(root, "cut", code=1, body=whole)
+    assert gate(root) == ""
+    # Two pytest runs in one suite (wsl/tests/run.sh) add up; errors count too.
+    two = ("ERROR wsl/tests/test_flaky.py::FlakyTests::test_flake - setup\n1 error in 2.0s\n"
+           "FAILED wsl/tests/test_flaky.py::FlakyTests::test_flake - boom\n1 failed in 3.0s\nfail wsl 20s\n")
+    write_log(root, "cut", code=1, body=two)
     assert gate(root) == ""
 
 
@@ -179,3 +221,28 @@ def test_main_deletes_and_tags_pass_through(tmp_path):
 def test_the_repo_allowlist_names_a_reason_and_follow_up_for_each_entry():
     entries = tomllib.loads((ROOT / "tests/known-failures.toml").read_text()).get("failure", [])
     assert push_gate.entries((ROOT / "tests/known-failures.toml").read_text()) == entries
+
+
+@pytest.mark.pure
+@pytest.mark.parametrize("bad", [
+    pytest.param(LISTED.replace("[[failure]]", "[failure]"), id="a-table-not-an-array"),
+    pytest.param(LISTED + 'expires = "2027-01-01"\n', id="an-unknown-key"),
+    pytest.param(LISTED.replace('kind = "test"', 'kind = "budget"'), id="an-unknown-kind"),
+    pytest.param(LISTED.replace('why = "known flake"', 'why = " "'), id="a-blank-reason"),
+    pytest.param(LISTED.replace("wsl/tests/test_flaky.py::FlakyTests::test_flake", "*"), id="every-failure"),
+    pytest.param(LISTED.replace("wsl/tests/test_flaky.py::FlakyTests::test_flake", "*::test_flake"), id="any-file"),
+    pytest.param(LISTED.replace("wsl/tests/test_flaky.py::FlakyTests::test_flake", "wsl*"), id="no-file-before-the-wildcard"),
+])
+def test_the_allowlist_refuses_shapes_that_excuse_too_much_or_nothing(tmp_path, bad):
+    # A refused list is a refused push with the reason, not a traceback and not a pass.
+    root = tmp_path / "checkout"
+    write_log(root, "failing", code=1, body="FAILED wsl/tests/test_flaky.py::FlakyTests::test_flake - boom\nfail wsl 20s\n")
+    with pytest.raises(ValueError, match="known-failures.toml"):
+        gate(root, allowlist=bad)
+
+
+@pytest.mark.pure
+def test_an_allowlist_entry_names_a_file_or_module_then_may_wildcard():
+    for match in ("skills/todo/scripts/test_todo_git.py::*", "wsl/tests/test_*.py::*::test_flake",
+                  "logic_test.LogicTests.test_*"):
+        assert push_gate.entries(LISTED.replace("wsl/tests/test_flaky.py::FlakyTests::test_flake", match))

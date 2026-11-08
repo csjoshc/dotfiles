@@ -214,6 +214,27 @@ def test_a_pass_and_a_fail_end_with_the_seconds_they_ran(tmp_path):
     assert result.returncode == 1
 
 
+@pytest.mark.slow
+def test_a_failing_pytest_suite_prints_its_whole_summary(tmp_path):
+    # The push gate reads every FAILED/ERROR id from the log; `tail -3` kept two of three and the count.
+    uv = tmp_path / "uv"
+    env = {"PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}"}
+    summary = ("over budget: slack x1.00 (load 2.0, 16 cpus)\nskills/a/test_a.py::test_slow slow 3.0s > 2.0s\n"
+               "=========================== short test summary info ============================\n"
+               "FAILED skills/a/test_a.py::test_one - boom\nFAILED skills/a/test_a.py::test_two - boom\n"
+               "ERROR skills/b/test_b.py::test_three - setup\n2 failed, 9 passed, 1 error in 4.2s\n")
+    uv.write_text("#!/bin/sh\n" + "".join(f"echo 'traceback line {n}'\n" for n in range(30)) + f"printf '%s' '{summary}'\nexit 1\n")
+    uv.chmod(0o755)
+    out = run("--skills", env=env).stdout
+    for line in summary.splitlines():
+        assert has_line("^" + re.escape(line) + "$", out), out
+    assert "traceback line 29" not in out
+    # A run with no summary (a crash) still shows its last lines.
+    uv.write_text("#!/bin/sh\n" + "".join(f"echo 'crash line {n}'\n" for n in range(5)) + "exit 2\n")
+    out = run("--skills", env=env).stdout
+    assert "crash line 4" in out and "crash line 2" in out
+
+
 def test_an_unknown_flag_exits_2():
     assert run("--bogus").returncode == 2
     assert run("--changed=").returncode == 2
