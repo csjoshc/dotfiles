@@ -281,9 +281,11 @@ $global:hostInstalled = @{}
     def test_dt_windows_check_uses_linux_dt_without_setup_or_installation(self):
         result, calls = self.run_host(checker=True, apps=True)
         self.assertEqual(result.returncode, 0, result.stderr)
-        linux = next(c for c in calls if 'python3' in c)
-        self.assertEqual(linux[-3:], ['python3', '-B', '/mnt/c/repo space & dollar$/dotfiles/tools/dt.py'])
-        self.assertIn('DT_MANIFEST', linux)
+        linux = next(c for c in calls if any('tools/dt.py' in str(argument) for argument in c))
+        self.assertEqual(linux[:6], ['wsl', '--distribution', 'Ubuntu-24.04', '--exec', 'bash', '-lc'])
+        self.assertIn("python3 -B '/mnt/c/repo space & dollar$/dotfiles/tools/dt.py'", linux[6])
+        self.assertIn('DT_MANIFEST', linux[6])
+        self.assertTrue(linux[6].startswith('exec env -u DT_REPO'), linux[6])
         self.assertFalse(any('install' in c or 'bootstrap-wsl.sh' in str(c) for c in calls), calls)
         self.assertEqual(calls[-1], ['apps', True])
 
