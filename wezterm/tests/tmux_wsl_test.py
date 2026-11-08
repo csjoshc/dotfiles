@@ -32,11 +32,15 @@ class TmuxFrontendTests(unittest.TestCase):
         self.assertNotIn("M-e", keys)
         self.assertNotIn("M-w", keys)
 
-    def test_windows_terminal_keeps_alt_macros(self):
+    def test_windows_terminal_environment_does_not_enable_legacy_root_alt_macros(self):
+        # A remote/detached tmux client must not inherit Windows Terminal's old root keys.
         self.tmux("set-environment", "-gu", "BOOTSTRAP_TMUX_FRONTEND")
         self.tmux("set-environment", "-g", "WT_SESSION", "test")
         self.tmux("source-file", str(ROOT / "wsl/tmux.conf"))
-        self.assertIn("M-e", self.tmux("list-keys", "-T", "root").stdout)
+        keys = self.tmux("list-keys", "-T", "root").stdout
+        for key in ("M-w", "M-W", "M-e", "M-E", "M-G", "M-S", "M-A", "M-j", "M-J"):
+            self.assertNotIn(key, keys)
+        self.assertIn("run-shell", self.tmux("list-keys", "-T", "prefix", "e").stdout)
 
     def test_shared_menu_dispatches_prefix_bindings(self):
         menu = self.tmux("list-keys", "-T", "prefix", "P").stdout
