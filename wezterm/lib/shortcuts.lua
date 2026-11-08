@@ -89,9 +89,9 @@ function M.apply(config, actions)
 	-- Herdr's reviewr plugin only. Not R: the NVIDIA overlay owns Alt+Shift+R on Windows (above).
 	bind("review.toggle", "Panes", "CMD|SHIFT", "v", "Toggle the reviewr diff pane (Herdr plugin)", false)
 
-	-- Herdr spaces and native workspaces; Cmd+Left/Right already walk tabs.
-	bind("space.previous", "Window", "CMD", "UpArrow", "Previous space (workspace)", act.SwitchWorkspaceRelative(-1))
-	bind("space.next", "Window", "CMD", "DownArrow", "Next space (workspace)", act.SwitchWorkspaceRelative(1))
+	-- Herdr spaces and native workspaces; Cmd+Left/Right walk tabs, Cmd+Up/Down walk agents.
+	bind("space.previous", "Window", "CMD|SHIFT", "UpArrow", "Previous space (workspace)", act.SwitchWorkspaceRelative(-1))
+	bind("space.next", "Window", "CMD|SHIFT", "DownArrow", "Next space (workspace)", act.SwitchWorkspaceRelative(1))
 	bind("window.fullscreen", "Window", "CMD", "Enter", "Toggle fullscreen", act.ToggleFullScreen)
 	bind("scrollback.clear", "Window", "CMD", "k", "Clear scrollback", act.ClearScrollback("ScrollbackAndViewport"))
 	bind("window.appearance", "Window", "CMD|SHIFT", "t", "Toggle light and dark mode", require("look").toggle)
@@ -114,7 +114,10 @@ function M.apply(config, actions)
 	-- CSI-u preserves Shift+Enter for OMP's multiline composer; plain Return stays untouched.
 	bind("editing.newline", "Editing", "SHIFT", "Enter", "Insert newline in OMP", act.SendString("\x1b[13;2u"))
 
-	bind("agent.jump", "Agents", "CMD|SHIFT", "a", "Jump to the next agent that needs you (waiting, failed, then done)", actions.jump_to_next_agent)
+	-- Herdr walks its agent sidebar, every space included; the other frontends have no agent order,
+	-- so Down jumps by attention and Up stays unbound there.
+	bind("agent.previous", "Agents", "CMD", "UpArrow", "Previous agent in the sidebar", false)
+	bind("agent.jump", "Agents", "CMD", "DownArrow", "Jump to the next agent that needs you (waiting, failed, then done)", actions.jump_to_next_agent)
 	bind("pane.broadcast", "Agents", BROADCAST.mac_mods, BROADCAST.key, "Broadcast typing to every pane in the tab (toggle)", actions.toggle_broadcast)
 
 	-- A WezTerm default you rely on, listed in the helper. { mac, linux, windows } spellings.

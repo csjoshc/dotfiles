@@ -1,11 +1,11 @@
 {
   "definition_sha256": {
-    "iterm2/lib/iterm_profile.py": "89a4f56323fb98a2baf692d16683c59c07719b84d26c117d1875c08bafd21424",
-    "wezterm/lib/shortcuts.lua": "0c96e2d1e7bb401d4bffc105cdaddc1ea7645d0a5af2d223c6b424056533b9b7",
+    "iterm2/lib/iterm_profile.py": "8b8553181bbe25bb4b6e67080fdf7b6ed547286e30e8f9d650241d7c5131cb14",
+    "wezterm/lib/shortcuts.lua": "f72ee15dee8f5539f61b7fa88a22ee2b21985dc58819282ee1591006abdd1524",
     "wezterm/lib/platform.lua": "2cae579b5d9485c4607c76337bad6af946c2809da4355779940fbfc4ac8c6a73",
     "wezterm/export_bindings.lua": "2e980e0de47e9956beb757bd6d60eb8e483570082206030bc8e2c526bdd6e536",
-    "wezterm/lib/herdr_frontend.lua": "9f814a2dde7240d155698d2502c2c28cfd6a4a2eb1fc5db2f8832553c31bbfc1",
-    "wezterm/herdr/bindings.json": "b4d3dc3a91578f856461b217edb0a7be81877dda850368a15b93a60257dbabf7"
+    "wezterm/lib/herdr_frontend.lua": "bfd9c54ae3fd2e04a53f01ab4c452ccaf3307b4ee735edcdd5f3f7ffbfb71347",
+    "wezterm/herdr/bindings.json": "05db6449d19dc5a59c46a8192e0fa1fccf5fe390dfe9a5108bcafa174f7fc8d1"
   },
   "schema_version": 1,
   "scope": "Every repo-defined shortcut plus defaults explicitly surfaced by the shortcut helpers; WezTerm describes the Herdr default, not the tmux/native backups. Modal key tables and mouse bindings are outside this table.",
@@ -31,7 +31,7 @@
         "iterm2-mac": {
           "id": "agent.jump",
           "group": "Agents",
-          "chord": "⇧⌘A",
+          "chord": "⌘↓",
           "description": "Jump to the next agent that needs you (waiting, failed, then done)",
           "status": "configured",
           "action": {
@@ -45,32 +45,76 @@
         "wezterm-mac": {
           "bindings": [
             {
-              "key": "a",
-              "mods": "CMD|SHIFT"
+              "key": "DownArrow",
+              "mods": "CMD"
             }
           ],
-          "chord": "⇧⌘A",
-          "description": "Next agent using Herdr native attention ordering",
+          "chord": "⌘↓",
+          "description": "Next agent in the Herdr sidebar, across spaces (sidebar priority order)",
           "group": "Agents",
           "id": "agent.jump",
-          "key": "a",
-          "mods": "CMD|SHIFT",
+          "key": "DownArrow",
+          "mods": "CMD",
           "requires": [],
           "status": "configured"
         },
         "wezterm-windows": {
           "bindings": [
             {
-              "key": "a",
-              "mods": "ALT|SHIFT"
+              "key": "DownArrow",
+              "mods": "ALT"
             }
           ],
-          "chord": "Alt+Shift+A",
-          "description": "Next agent using Herdr native attention ordering",
+          "chord": "Alt+↓",
+          "description": "Next agent in the Herdr sidebar, across spaces (sidebar priority order)",
           "group": "Agents",
           "id": "agent.jump",
-          "key": "a",
-          "mods": "ALT|SHIFT",
+          "key": "DownArrow",
+          "mods": "ALT",
+          "requires": [],
+          "status": "configured"
+        }
+      }
+    },
+    {
+      "id": "agent.previous",
+      "targets": {
+        "iterm2-mac": {
+          "id": "agent.previous",
+          "chord": "",
+          "status": "unsupported",
+          "description": "the daemon jumps by attention, not position, so there is no previous agent; Cmd+Up stays scroll one line up",
+          "requires": []
+        },
+        "wezterm-mac": {
+          "bindings": [
+            {
+              "key": "UpArrow",
+              "mods": "CMD"
+            }
+          ],
+          "chord": "⌘↑",
+          "description": "Previous agent in the Herdr sidebar, across spaces",
+          "group": "Agents",
+          "id": "agent.previous",
+          "key": "UpArrow",
+          "mods": "CMD",
+          "requires": [],
+          "status": "configured"
+        },
+        "wezterm-windows": {
+          "bindings": [
+            {
+              "key": "UpArrow",
+              "mods": "ALT"
+            }
+          ],
+          "chord": "Alt+↑",
+          "description": "Previous agent in the Herdr sidebar, across spaces",
+          "group": "Agents",
+          "id": "agent.previous",
+          "key": "UpArrow",
+          "mods": "ALT",
           "requires": [],
           "status": "configured"
         }
@@ -1942,22 +1986,22 @@
           "id": "space.next",
           "chord": "",
           "status": "unsupported",
-          "description": "iTerm2 has no spaces (workspaces); Cmd+Down stays scroll one line down",
+          "description": "iTerm2 has no spaces (workspaces); Cmd+Shift+Down keeps its stock behavior",
           "requires": []
         },
         "wezterm-mac": {
           "bindings": [
             {
               "key": "DownArrow",
-              "mods": "CMD"
+              "mods": "CMD|SHIFT"
             }
           ],
-          "chord": "⌘↓",
+          "chord": "⇧⌘↓",
           "description": "Next space (workspace)",
           "group": "Window",
           "id": "space.next",
           "key": "DownArrow",
-          "mods": "CMD",
+          "mods": "CMD|SHIFT",
           "requires": [],
           "status": "configured"
         },
@@ -1965,15 +2009,15 @@
           "bindings": [
             {
               "key": "DownArrow",
-              "mods": "ALT"
+              "mods": "ALT|SHIFT"
             }
           ],
-          "chord": "Alt+↓",
+          "chord": "Alt+Shift+↓",
           "description": "Next space (workspace)",
           "group": "Window",
           "id": "space.next",
           "key": "DownArrow",
-          "mods": "ALT",
+          "mods": "ALT|SHIFT",
           "requires": [],
           "status": "configured"
         }
@@ -1986,22 +2030,22 @@
           "id": "space.previous",
           "chord": "",
           "status": "unsupported",
-          "description": "iTerm2 has no spaces (workspaces); Cmd+Up stays scroll one line up",
+          "description": "iTerm2 has no spaces (workspaces); Cmd+Shift+Up keeps its stock behavior",
           "requires": []
         },
         "wezterm-mac": {
           "bindings": [
             {
               "key": "UpArrow",
-              "mods": "CMD"
+              "mods": "CMD|SHIFT"
             }
           ],
-          "chord": "⌘↑",
+          "chord": "⇧⌘↑",
           "description": "Previous space (workspace)",
           "group": "Window",
           "id": "space.previous",
           "key": "UpArrow",
-          "mods": "CMD",
+          "mods": "CMD|SHIFT",
           "requires": [],
           "status": "configured"
         },
@@ -2009,15 +2053,15 @@
           "bindings": [
             {
               "key": "UpArrow",
-              "mods": "ALT"
+              "mods": "ALT|SHIFT"
             }
           ],
-          "chord": "Alt+↑",
+          "chord": "Alt+Shift+↑",
           "description": "Previous space (workspace)",
           "group": "Window",
           "id": "space.previous",
           "key": "UpArrow",
-          "mods": "ALT",
+          "mods": "ALT|SHIFT",
           "requires": [],
           "status": "configured"
         }

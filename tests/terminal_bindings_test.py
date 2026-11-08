@@ -71,7 +71,8 @@ class WezTermExportTests(unittest.TestCase):
         self.assertEqual(win["tab.new"]["chord"], "Alt+T")
         self.assertEqual(win["clipboard.copy_paste"]["chord"], "Alt+C / Alt+V")
         self.assertEqual(win["font.disable_ctrl_equals"]["status"], "disabled")
-        for behavior, mac_chord, win_chord in (("space.previous", "⌘↑", "Alt+↑"), ("space.next", "⌘↓", "Alt+↓")):
+        for behavior, mac_chord, win_chord in (("agent.previous", "⌘↑", "Alt+↑"), ("agent.jump", "⌘↓", "Alt+↓"),
+                                               ("space.previous", "⇧⌘↑", "Alt+Shift+↑"), ("space.next", "⇧⌘↓", "Alt+Shift+↓")):
             self.assertEqual((mac[behavior]["chord"], mac[behavior]["status"]), (mac_chord, "configured"))
             self.assertEqual((win[behavior]["chord"], win[behavior]["status"]), (win_chord, "configured"))
         # Not R: the NVIDIA overlay owns Alt+Shift+R on Windows (see tab.rename).
@@ -121,11 +122,12 @@ class MatrixTests(unittest.TestCase):
         # Every allowed status is in use, so a retired target cannot leave an orphan in the legend.
         used = {cell["status"] for row in data["behaviors"] for cell in row["targets"].values()}
         self.assertEqual(used, self.matrix.STATUSES)
-        # Only Herdr has spaces; iTerm2 names the gap instead of reusing Cmd+Up/Down.
-        for behavior in ("space.previous", "space.next"):
+        # Only Herdr has spaces and an agent order; iTerm2 names each gap instead of reusing the chord.
+        for behavior, word in (("space.previous", "space"), ("space.next", "space"), ("agent.previous", "attention")):
             cell = rows[behavior]["targets"]["iterm2-mac"]
             self.assertEqual((cell["status"], cell["chord"]), ("unsupported", ""), behavior)
-            self.assertIn("space", cell["description"])
+            self.assertIn(word, cell["description"])
+        self.assertEqual(rows["agent.jump"]["targets"]["iterm2-mac"]["chord"], "⌘↓")
         cell = rows["review.toggle"]["targets"]["iterm2-mac"]
         self.assertEqual((cell["status"], cell["chord"]), ("unsupported", ""))
         self.assertIn("reviewr", cell["description"])

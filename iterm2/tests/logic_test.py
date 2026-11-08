@@ -58,15 +58,16 @@ class ProfileTests(unittest.TestCase):
 
     def test_invoke_action_id(self):
         self.assertEqual(profile.INVOKE, 60)
-        chord = profile._chord(0x41, profile.CMD | profile.SHIFT)
+        chord = profile._chord(profile.DOWN, profile.CMD | profile.FN)
         self.assertEqual(self.keys[chord]["Action"], 60)
         self.assertEqual(self.keys[chord]["Text"], "bootstrap_jump_agent()")
+        # Cmd+Shift+A retired in favour of Cmd+Down.
+        self.assertNotIn(profile._chord(0x41, profile.CMD | profile.SHIFT), self.keys)
 
     def test_shifted_rpc_letters_use_uppercase_character_codes(self):
         entries = (
             ("E", "bootstrap_clone_down()"),
             ("G", "bootstrap_fan_out()"),
-            ("A", "bootstrap_jump_agent()"),
             ("S", "bootstrap_save_scrollback()"),
         )
         for letter, rpc in entries:
@@ -173,9 +174,10 @@ class ProfileTests(unittest.TestCase):
         rows = profile.binding_records()
         self.assertEqual(len(rows), len({r["id"] for r in rows}))
         self.assertEqual({r["id"] for r in rows if r["status"] == "unsupported"},
-                         {"pane.pick", "pane.swap", "space.previous", "space.next", "review.toggle"})
-        # No spaces in iTerm2, so Cmd+Up/Down keep its stock scroll-one-line keys.
-        self.assertFalse([b for b in profile.BINDINGS if b[1] in (profile.UP, profile.DOWN) and b[2] == profile.CMD | profile.FN])
+                         {"pane.pick", "pane.swap", "agent.previous", "space.previous", "space.next", "review.toggle"})
+        # No agent order in iTerm2, so Cmd+Up keeps its stock scroll-one-line key; no spaces either.
+        self.assertFalse([b for b in profile.BINDINGS if b[1] == profile.UP and b[2] == profile.CMD | profile.FN])
+        self.assertFalse([b for b in profile.BINDINGS if b[1] in (profile.UP, profile.DOWN) and b[2] == profile.CMD | profile.SHIFT | profile.FN])
         self.assertEqual(next(r["chord"] for r in rows if r["id"] == "tab.rename"), "⇧⌘L")
 
     def test_dynamic_profiles_shape(self):
