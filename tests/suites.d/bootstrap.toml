@@ -80,12 +80,7 @@
   "wsl/lib/packs.sh",
   "wsl/lib/shell.sh",
 ]
-"tests/bootstrap/live_test.py" = [
-  "tests/live.sh",
-  "wsl/tests/opencode_native_live.py",
-  "wsl/tests/test_native_target.py",
-  "wsl/tests/test_terminal_target.py",
-]
+"tests/bootstrap/live_test.py" = ["tests/live.sh"]
 "tests/bootstrap/main_guard_test.py" = [
   "bootstrap.sh",
   "git/guard/*",

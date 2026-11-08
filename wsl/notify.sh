@@ -12,8 +12,7 @@ if [[ -z ${TMUX-} || -z ${TMUX_PANE-} ]]; then
   if [[ ${WEZTERM_PANE-} =~ ^[0-9]+$ && -n ${WEZTERM_WSL_BRIDGE-} && -n ${WEZTERM_AGENT_STATUS_DIR-} ]]; then
     exec python3 "$script_dir/../wezterm/wsl_bridge.py" notify "$state" "$WEZTERM_PANE"
   fi
-  [[ -n ${WT_SESSION-} ]] || exit 0
-  exec python3 "$script_dir/native-notify.py" "$state"
+  exit 0
 fi
 [[ $TMUX_PANE =~ ^%[0-9]+$ ]] || { echo 'notify: invalid TMUX_PANE' >&2; exit 1; }
 frontend=${BOOTSTRAP_TMUX_FRONTEND-}
@@ -88,6 +87,3 @@ if [[ $frontend == wezterm ]]; then
   fi
   exit 0
 fi
-# Consume focus/freshness observations now; eligible Windows delivery detaches
-# its pipes and runs separately, so a slow native call cannot stall the agent.
-python3 "$script_dir/toast_agent.py" "$TMUX_PANE" >/dev/null 2>&1 || true
