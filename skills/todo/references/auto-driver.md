@@ -186,7 +186,7 @@ error-budget | operator-interrupt>
 
 ## Forbidden
 
-- Push a branch other than a `Lands: alone` branch or the endpoint's PR branch; merge, approve or enable auto-merge without the user's word in this turn
+- Push a branch other than the endpoint's PR branch; merge, approve or enable auto-merge without the user's word in this turn
 - Invent a feature when `fresh` has no description
 - Auto-accept drift or missing evidence
 - Recurse `/todo auto` from a subagent
