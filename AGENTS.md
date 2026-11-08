@@ -106,11 +106,13 @@ Ticket loop: `tests/run.sh --changed` (`--changed=HEAD` on a branch that holds a
 `python3 -B tests/scope.py` prints the plan in under a second.
 A new pytest file goes in its group's directory, a new top-level path needs a map entry, or `tests/repo/suites_map_test.py` fails.
 `tests/run.sh --strict` runs once per PR, at the integration gate or before `pr-create`; never run `tests/run.sh` or `--skills` inside a ticket.
-`tests/run.sh` runs everything (bootstrap, iTerm2, WezTerm, WSL, skills suites), all tiers.
+`tests/run.sh` runs everything (bootstrap, iTerm2, WezTerm, WSL, Windows, skills suites), all tiers.
 A group's `files` table lives in `tests/suites.d/<group>.toml`, not `tests/suites.toml`, so new test files do not conflict.
-Every suite ends `pass`, `fail` or `skip <suite>: <reason>`; `--strict` turns a missing-prerequisite skip into a failure, so CI runs it that way.
+Every suite ends `pass`, `fail` or `skip <suite>: <reason>`; `--strict` turns a missing-prerequisite skip (`missing: ...`) into a failure.
 `tests/live.sh` runs the installed-agent tests (`wsl/tests/*_live.py`) one module at a time, skipping a module when a tool it names is not on PATH; it is the only runner that executes them.
-The WSL suite is Linux only (`wsl/tests/run.sh`, also CI); the skills suite runs in CI too; `windows/tests` needs PowerShell and runs on Windows by hand.
+The `wsl` (`wsl/tests/run.sh`) and `windows` (`windows/tests/run.ps1`) suites run natively on Linux; elsewhere they run in a throwaway Ubuntu container (`tests/container/run.sh`), one at a time across agents through a host-wide lock.
+The container needs a running Docker engine, which `--strict` requires; `--fast` leaves both container suites out.
+Native-only Windows tests and the `wsl.exe` boundary still run by hand on Windows.
 Pytest and xdist come from the `dev` group in `pyproject.toml` and run on the system `python3`: `uv run pytest` runs the testpaths there (`tests/`, `harness/tests/`), `-n auto` for parallel, `--lf` to rerun failures.
 New bootstrap tests are `tests/bootstrap/*_test.py` files on the `sandbox` fixture in `tests/bootstrap/conftest.py`, not new `*_test.sh`; `run_bootstrap` collects them with no edit.
 Terminal-agnostic tests go in `tests/`, never under a terminal's folder.
@@ -131,7 +133,7 @@ Standing rules; the history behind each is in `docs/decisions.md`.
 - No version pins or download scripts for tools Homebrew ships; declare them in the Brewfile.
 - WezTerm is the only terminal on Windows; don't propose retiring it.
 - Packs (`lib/packs.sh`, `work_template/`) stay; base is generic and packs graft on.
-- No macOS CI job; the Mac gate is `tests/run.sh --strict` run locally.
+- No hosted CI; the gate is `tests/run.sh --strict` run locally, Linux and PowerShell parts in the container.
 - Test retirement follows [testing strategy](skills/standards/ARCHITECTURE.md#testing-strategy); cost-tiering method is in `skills/tdd/TEST_CRAFT.md#fast-suites`, measured history in `docs/decisions.md`.
 - tmux flake: `test_tmux_exit` fails about 1 run in 5 on tmux 3.4 (a dead pane's process is never reaped, so no exit status); rerun before debugging.
 - Notes store: `.agent-local/notes` in the primary checkout links to `~/notes/dotfiles` (WSL: `/mnt/c/Users/<user>/notes/dotfiles`); worktrees reach it through `notes-store-check`; recreate the link, never a second copy (`BOM.md`, "Per-project notes store").

@@ -4,7 +4,6 @@
     "*.ps1",
     ".*",
     ".cursor/**",
-    ".github/**",
     "bootstrap-wsl.sh",
     "components.json",
     "conftest.py",

@@ -29,6 +29,10 @@ States, activation and platform limits: [After a pull](docs/operations.md#after-
 - `mypy` 2.1.0 via `uv tool install mypy==2.1.0`; `~/.local/bin` must be on PATH before enabling the system-language pre-commit hooks.
 - `selene` (Brewfile) is a hard dependency beside mypy: the `selene` pre-commit hook fails without it.
   `lua` (Brewfile) is optional: the post-edit hook and the pre-push syntax check use its `luac` when present and skip it otherwise.
+- Tests need a `docker` CLI with a running engine: off Linux, the `wsl` and `windows` suites run in an Ubuntu container (`tests/container/run.sh`), and `tests/run.sh --strict` fails without one.
+  On a Mac with no engine, `brew install colima docker` and `colima start`; use Docker Desktop instead where the employer licenses it, never both.
+  Neither is in the Brewfile: which engine a machine may run depends on its license.
+- On a Linux host the `windows` suite runs natively, so it needs PowerShell 7 (`pwsh`) on PATH; without it `tests/run.sh --strict` fails with `missing: pwsh`.
 - Pins and why:
   - `uv` from Homebrew only. A copy from uv's own installer in `~/.local/bin` shadows it and goes stale.
   - `fzf` 0.48+ (zshrc uses `fzf --zsh`).

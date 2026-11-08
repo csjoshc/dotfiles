@@ -3,12 +3,15 @@
 Why the standing rules in `AGENTS.md` exist.
 Each entry is a rule an agent should not re-propose changing, with the history that earned it.
 
-## No macOS CI job (2026-10-28)
+## No hosted CI (2026-11-07)
 
-Hosted macOS runners sat queued 15 minutes and were cancelled twice.
-The Mac gate is `tests/run.sh --strict` run locally.
-Amended 2026-11-06: CI also runs the skills suite and shared Linux checks.
-`.github/workflows/windows-wsl.yml` owns the current job list; the no-macOS-runner decision stands.
+GitHub Actions stopped running on 2026-11-04 over account billing and will not be paid for, so the workflow is deleted.
+The gate is `tests/run.sh --strict` run locally.
+Off Linux, its `wsl` and `windows` suites run in a throwaway Ubuntu container (`tests/container/run.sh`, image `tests/container/Dockerfile`), which replaces the hosted `linux`, `windows` and `skills` jobs.
+`--strict` requires a running Docker engine; a missing one is a `missing: docker` skip, which `--strict` fails.
+Linux pwsh does not verify Windows behavior: native-only tests, `windows/tests/wsl_bridge.py`, `wezterm/tests/run.ps1` and desktop acceptance run by hand on Windows.
+Rejected: `act`, and a Canonical WSL rootfs (plain `ubuntu:24.04` ran everything the spike tried).
+Earlier (2026-10-28), hosted macOS runners sat queued 15 minutes and were cancelled twice, so the Mac gate was already local.
 
 ## No version pins or download scripts for Homebrew tools (2026-11-01)
 
@@ -41,7 +44,7 @@ The fixes, and the rules they leave:
 - `tests/run.sh --fast` is the edit-loop gate: every suite without the `slow` and `e2e` tiers, under 30 s (about 26 s).
   A test that needs real git hooks, a tmux or mux server, a wall-clock timeout or an installer, and takes over 1 s, gets `@pytest.mark.slow`.
   It is never deleted to buy speed.
-  `--changed` keeps the slow tests of every group it selects; a plain run, `--strict` and CI run all tiers.
+  `--changed` keeps the slow tests of every group it selects; a plain run and `--strict` run all tiers.
 - A new test is in-process or shares a fixture built once per worker and copied.
   A CLI's `main()` runs in process with a patched env and cwd (`DtCase.dt`, the merge-gate `run()`); one or two real-process tests prove the entry point.
 - A test that asserts a decision must not depend on a wall-clock limit; the limit has a test of its own.
