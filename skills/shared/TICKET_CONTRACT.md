@@ -156,7 +156,8 @@ A ticket with `Type: integration-gate` changes no code and verifies the integrat
 Create a gate when separate integration evidence is needed; a slice does not need one by default.
 Use real services or inputs when they are necessary to prove the behavior.
 State the gate's checks and required evidence in its existing AC and Verify sections.
-A gate's Verify runs the project's full suite (for example `tests/run.sh --strict`).
+Plan a gate as targeted checks at the seams its tickets meet, plus one smoke run through the assembled path: one AC row per seam (two callers on one lock, a killed holder, the engine stopped), each with a check that can fail.
+The project's full suite runs once per PR before `pr-create`; a gate repeats it only when the suite is itself the integration under test, since a gate whose only check is the full suite proves nothing that PR run would not.
 Optional sections:
 
 - `## Silent Failure Detection`: a relevant check for a plausible silent failure.

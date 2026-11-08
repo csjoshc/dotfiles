@@ -86,6 +86,7 @@ def test_missing_tools_skip_a_plain_module_passes_and_a_failure_fails_the_run(tm
     assert result.returncode == 1
 
 
+@pytest.mark.slow
 def test_skips_alone_exit_0_and_strict_fails_them(tmp_path: Path, bin_dir: Path):
     # red-first: exempt characterization of the shell suite this file replaced
     suite = write_suite(

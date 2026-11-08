@@ -14,8 +14,8 @@
 #   tmux_frontend_test.py  the tmux default: config switch, key map, tab bar, sessions
 #   tmux_wsl_test.py  the overlay over wsl/tmux.conf: Meta keys reach programs, no root Alt macros
 #   codex_notify_test.sh  codex-notify.sh against a fake wezterm-notify and chained client
-#   wsl_bridge_test.py  wsl_bridge.py and wsl.zsh in tests/container/run.sh's Ubuntu image
-#                       (no engine: a note, a failure when WEZTERM_TEST_STRICT=1)
+#   wsl_bridge.sh  runs wsl_bridge_test.py (wsl_bridge.py and wsl.zsh) in tests/container/run.sh's Ubuntu
+#                  image; no engine is a note, a failure when WEZTERM_TEST_STRICT=1
 #   omp/e2e_test.py  production WezTerm config, zsh launcher and the live OMP profile contract
 #   opencode/test.mjs  the opencode plugin against a fake opencode (needs node)
 #   omp/notify_test.mjs  the OMP notify extension's verb mapping (needs node)
@@ -121,20 +121,8 @@ out=$("$here/codex_notify_test.sh" 2>&1)
 echo "$out" | tail -4
 grep -q " 0 failed" <<<"$out" || status=1
 
-if [[ ${TESTS_FAST:-0} == 1 ]]; then
-  echo "== WSL bridge and zsh hook: left out under --fast (container); tests/run.sh without it runs it"
-else
-  echo "== WSL bridge and zsh hook (Linux container)"
-  # The Windows half's Linux side needs /proc and a pty, so it runs in Ubuntu like WSL does.
-  out=$("$here/../../tests/container/run.sh" python3 -B wezterm/tests/wsl_bridge_test.py 2>&1)
-  case $? in
-    0) echo "$out" | tail -1 ;;
-    # Exit 3 is no engine; the helper's last line names what is missing. Only --strict fails on it.
-    3) echo "WSL BRIDGE: $(tail -1 <<<"$out")"
-       [[ ${WEZTERM_TEST_STRICT:-0} == 1 ]] && status=1 ;;
-    *) echo "$out"; status=1 ;;
-  esac
-fi
+# Its own script, so tests/repo/runner_test.py can drive its no-engine, strict and --fast paths alone.
+"$here/wsl_bridge.sh" || status=1
 
 echo "== OMP production config and zsh launch"
 out=$(python3 -B -I "$here/../omp/e2e_test.py" 2>&1) || status=1

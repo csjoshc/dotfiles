@@ -27,9 +27,14 @@ trap 'docker rm -f "$name" >/dev/null 2>&1' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-# A SIGKILLed run leaves its --rm container running. Holding the gate means no live run owns one.
-orphans=$(docker ps -aq --filter name=^dotfiles-test-)
-# shellcheck disable=SC2086 # hex ids, one per line; macOS bash 3.2 has no mapfile
+# A SIGKILLed run leaves its --rm container running. An orphan is a container whose owner, the pid in its
+# name, is gone; one with a live owner belongs to a run that does not take this gate (a worktree on an
+# older helper) and is left alone. A reused pid only defers that sweep to the next run.
+orphans=""
+for name in $(docker ps -a --filter name=^dotfiles-test- --format '{{.Names}}'); do
+  kill -0 "${name#dotfiles-test-}" 2>/dev/null || orphans+=" $name"
+done
+# shellcheck disable=SC2086 # names, one per word; macOS bash 3.2 has no mapfile
 [[ -z $orphans ]] || docker rm -f $orphans >/dev/null 2>&1
 
 # A throwaway identity: stash create makes a commit even where the caller has none configured.

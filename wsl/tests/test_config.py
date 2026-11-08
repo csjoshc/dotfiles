@@ -8,6 +8,8 @@ import unittest
 from pathlib import Path
 from typing import cast
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -62,6 +64,7 @@ class ConfigTests(unittest.TestCase):
         return subprocess.run(["bash", str(ROOT / "bootstrap-wsl.sh"), *map(str, args)],
                               env=self.env, capture_output=True, text=True)
 
+    @pytest.mark.slow
     def test_full_config_rerun_and_no_write_dry_run(self):
         args = ("--no-packages", "--no-sync")
         dry = self.run_setup(*args, "--dry-run")

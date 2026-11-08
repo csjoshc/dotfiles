@@ -21,7 +21,8 @@
 # --fast is the edit-loop gate: every suite, without the e2e and slow tiers (pytest `-m "not e2e and not slow"`,
 # and the real-mux and real-tmux sections of the wezterm suite), and without the wsl and windows suites
 # (neither has a fast tier, on Linux too) or wezterm's WSL bridge section, so it starts no container.
-# It must stay under 30 s.
+# The target is 30 s on a quiet machine; nothing enforces it. When it drifts, `--durations=30` on the
+# pytest runs names the tests to tier: one over 1 s that starts processes is `slow`.
 # --changed runs only what tests/suites.toml maps the change to: the paths that differ from the
 # merge-base with REF (default origin/main), working tree and untracked files included. tests/scope.py
 # prints why each path runs what it runs; a path the map does not know runs everything. It also leaves
