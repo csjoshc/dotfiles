@@ -11,7 +11,6 @@ import subprocess
 import sys
 from pathlib import Path
 
-
 ROOT = Path(__file__).resolve().parents[1]
 TARGETS = ("iterm2-mac", "wezterm-mac", "wezterm-windows")
 LABELS = ("iTerm2 (Mac)", "WezTerm (Mac)", "WezTerm (Windows)")
