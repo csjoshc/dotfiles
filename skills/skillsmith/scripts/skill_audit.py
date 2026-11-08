@@ -42,7 +42,7 @@ SUBDIR_NAME_RE = re.compile(r"^[a-z0-9_][a-z0-9-]*\.md$")
 # compression pass, and raise one only after showing the role really needs the words. Each list is
 # sorted, one entry per line; the test checks the briefs name nothing outside their role's list.
 CONTEXT_BUDGETS: dict[str, tuple[int, tuple[str, ...]]] = {
-    "builder": (10000, (
+    "builder": (9900, (
         "shared/LONG_RUNNING_CHECKS.md",
         "shared/QUALITY_RUBRIC.md",
         "shared/TICKET_CONTRACT.md",
@@ -51,7 +51,7 @@ CONTEXT_BUDGETS: dict[str, tuple[int, tuple[str, ...]]] = {
         "todo/references/execution-templates.md",
         "verify/SKILL.md",
     )),
-    "reviewer": (9000, (
+    "reviewer": (8500, (
         "shared/EVIDENCE_REVIEWER.md",
         "shared/LONG_RUNNING_CHECKS.md",
         "shared/QUALITY_RUBRIC.md",
@@ -62,7 +62,7 @@ CONTEXT_BUDGETS: dict[str, tuple[int, tuple[str, ...]]] = {
         "shared/LONG_RUNNING_CHECKS.md",
         "todo/references/execution-templates.md",
     )),
-    "orchestrator": (12000, (
+    "orchestrator": (11400, (
         "shared/ASSUMPTION_TIERS.md",
         "shared/EVIDENCE_REVIEWER.md",
         "shared/QUALITY_RUBRIC.md",
@@ -72,7 +72,7 @@ CONTEXT_BUDGETS: dict[str, tuple[int, tuple[str, ...]]] = {
         "todo/references/prompt-templates.md",
         "todo/references/state-detection.md",
     )),
-    "pr-reviewer": (8200, (
+    "pr-reviewer": (7850, (
         "pr-review/SKILL.md",
         "pr-review/references/review-lenses.md",
         "pr-review/references/review-operations.md",
