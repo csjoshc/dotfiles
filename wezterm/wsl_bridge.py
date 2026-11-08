@@ -16,7 +16,7 @@ from pathlib import Path
 # Linux process/TTY ownership is validated by the shared WSL runtime, not here.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "wsl"))
 import appearance  # noqa: E402
-from program_clone_lease import allocate, repository_root, rewrite, rollback  # noqa: E402
+from program_clone_lease import allocate, repository_root, rewrite, rollback, sweep_later
 from project_label import agent_title  # noqa: E402
 from terminal_target import open_shell, shell_identity  # noqa: E402
 
@@ -199,6 +199,11 @@ def main():
         print(json.dumps(foreground(args[0])))
     elif operation == "clone":
         clone(args[0])
+    elif operation == "sweep":
+        # The GUI asks once per clone or fan-out, after its own leases; the pool is the source pane's.
+        snapshot = foreground_snapshot(args[0])
+        if snapshot:
+            sweep_later(environment(), snapshot["directory"])
     elif operation == "return":
         receipt = json.loads(args[0])
         if "pane" in receipt:

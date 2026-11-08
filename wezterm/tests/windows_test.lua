@@ -386,6 +386,7 @@ local function fan_args(argv, outside_git)
 	-- under test is reached, and let anything else (the real pwsh below) through.
 	local util, platform_mod = require("util"), require("platform")
 	local run, orig_find_bin, bin_candidates = wezterm.run_child_process, util.find_bin, platform_mod.bin_candidates
+	local real_spawn, sweeps = wezterm.background_child_process, {}
 	platform_mod.bin_candidates = function(name) return { [[C:\tools\]] .. name .. ".exe" } end
 	util.find_bin = function(candidates) return candidates[1] end
 	wezterm.run_child_process = function(args)
@@ -400,9 +401,18 @@ local function fan_args(argv, outside_git)
 		end
 		return run(args)
 	end
+	-- The idle-lease sweep is a detached process; record the request instead of spawning `python`.
+	wezterm.background_child_process = function(args) sweeps[#sweeps + 1] = args end
 	local window = { toast_notification = function() end }
 	panes.fan_out(window, pane)
 	wezterm.run_child_process, util.find_bin, platform_mod.bin_candidates = run, orig_find_bin, bin_candidates
+	wezterm.background_child_process = real_spawn
+	if split and split.args and not outside_git then
+		check("Windows fan-out sweeps idle leases once with the Windows python", #sweeps == 1
+			and sweeps[1][1] == "python" and sweeps[1][3] == "--sweep" and sweeps[1][4] == dir, #sweeps)
+	else
+		check("Windows fan-out without a lease sweeps nothing", #sweeps == 0, #sweeps)
+	end
 	return split and split.args, split and split.cwd
 end
 local relaunched = fan_args({ [[C:\Program Files\agent's\agent.exe]], "--prompt", [[C:\work\ "quoted" $HOME `literal` O'Brien]], "" })

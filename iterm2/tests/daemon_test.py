@@ -6,6 +6,7 @@ import glob
 import importlib.util
 import json
 import os
+import re
 import shlex
 import shutil
 import socket
@@ -61,6 +62,9 @@ class Base(unittest.TestCase):
         self.lease_log = os.path.join(self.tmp.name, "lease.log")
         self.real_treehouse = daemon.TREEHOUSE
         self.addCleanup(setattr, daemon, "TREEHOUSE", self.real_treehouse)
+        # The pool sweep is a detached process; record where it was asked for instead of running it.
+        self.sweeps: list[str] = []
+        self.enterContext(patch.object(daemon, "sweep_later", lambda env, cwd: self.sweeps.append(cwd)))
 
     def fake_treehouse(self, body):
         path = os.path.join(self.tmp.name, "treehouse")
@@ -70,10 +74,15 @@ class Base(unittest.TestCase):
         daemon.TREEHOUSE = path
 
     def leases(self):
+        # Every lease carries the clone label the sweep recognises; callers compare the rest.
         if not os.path.exists(self.lease_log):
             return []
         with open(self.lease_log) as f:
-            return f.read().splitlines()
+            lines = f.read().splitlines()
+        label = r" --lease-holder bootstrap-fanout-[0-9a-f]{32}(?= |$)"
+        for line in lines:
+            self.assertRegex(line, label)
+        return [re.sub(label, "", line) for line in lines]
 
     def repo(self):
         path = os.path.realpath(os.path.join(self.tmp.name, "repo"))
@@ -201,6 +210,7 @@ class CloneTests(Base):
         self.assertNotIn("bootstrap:", script)
         self.assertEqual(self.leases(), [f"{repo} get --lease --no-fetch --base feat/x"])
         self.assertEqual(self.origin.injected, [])
+        self.assertEqual(self.sweeps, [repo], "idle leases are swept once the clone is placed")
 
     def test_split_command_really_runs_the_program_and_removes_its_script(self):
         # Run the Command string the way iTerm2 would, with an empty zsh config and no tty.
@@ -249,6 +259,7 @@ class CloneTests(Base):
         self.assertEqual(values["custom_directory"], self.tmp.name)
         self.assertNotIn("command", values)
         self.assertEqual(self.leases(), [])
+        self.assertEqual(self.sweeps, [])
 
     def test_failed_lease_opens_visible_plain_shell_in_source_folder(self):
         repo = self.repo()
@@ -350,6 +361,7 @@ class FanOutTests(Base):
             self.assertIn("\nclaude\n", self.script_of(cell))
         self.assertEqual(sorted(cwds), [f"{self.tmp.name}/wt-{n}" for n in (1, 2, 3)])
         self.assertEqual(self.leases(), [f"{repo} get --lease --no-fetch --base feat/x"] * 3)
+        self.assertEqual(self.sweeps, [repo], "one sweep after the grid, never one per cell")
         verticals = [c.created_with["vertical"] for c in self.tab.sessions[1:]]
         self.assertEqual(sorted(verticals), [False, False, True])
         layout = self.tab.layouts[-1]
@@ -390,6 +402,7 @@ class FanOutTests(Base):
             self.assertEqual(cell.created_with["values"]["custom_directory"], self.tmp.name)
             self.assertNotIn("command", cell.created_with["values"])
         self.assertEqual(self.leases(), [])
+        self.assertEqual(self.sweeps, [])
 
     def test_fan_out_keeps_the_grid_but_opens_shells_where_a_lease_fails(self):
         repo = self.repo()

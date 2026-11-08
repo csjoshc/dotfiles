@@ -215,17 +215,15 @@ return {
         record = {"cwd": str(self.root), "tty": tty, "pid": pid, "start": start}
         (self.root / "status" / "pane-9321.json").write_text(json.dumps(record))
 
-    def test_clone_outside_git_preserves_the_live_program_directory_without_a_lease(self):
+    def live_program(self, directory, argv):
+        """Start argv as pane 9321's foreground program on its own tty and record it for the bridge."""
         import fcntl
         import pty
         import termios
 
-        directory = self.root / "plain O'Brien directory"
-        directory.mkdir()
         master, slave = pty.openpty()
         self.addCleanup(os.close, master)
         self.addCleanup(os.close, slave)
-        argv = [sys.executable, '-c', 'import time; time.sleep(30)', "literal Ω O'Brien"]
         proc = subprocess.Popen(argv, cwd=directory, stdin=slave, stdout=slave, stderr=slave,
                                 start_new_session=True,
                                 preexec_fn=lambda: fcntl.ioctl(0, termios.TIOCSCTTY, 0))
@@ -233,10 +231,33 @@ return {
         self.addCleanup(proc.terminate)
         start = Path(f'/proc/{proc.pid}/stat').read_text().rsplit(')', 1)[1].split()[19]
         self.write_record(os.ttyname(slave), proc.pid, start)
+        return proc
+
+    def test_clone_outside_git_preserves_the_live_program_directory_without_a_lease(self):
+        directory = self.root / "plain O'Brien directory"
+        directory.mkdir()
+        argv = [sys.executable, '-c', 'import time; time.sleep(30)', "literal Ω O'Brien"]
+        proc = self.live_program(directory, argv)
         receipt = json.loads(self.invoke('clone', '9321').stdout)
         self.assertEqual(receipt, {'cwd': str(directory), 'argv': argv})
         self.assertEqual(list(directory.iterdir()), [])
         self.assertIsNone(proc.poll())
+
+    def test_sweep_starts_one_detached_pool_sweep_from_the_source_pane_repository(self):
+        repo = self.root / "repo O'Brien"
+        repo.mkdir()
+        subprocess.run(['git', 'init', '-q', str(repo)], check=True, env=self.env)
+        proc = self.live_program(repo, [sys.executable, '-c', 'import time; time.sleep(30)'])
+        self.assertEqual(self.invoke('sweep', '9321').stdout, '')
+        # The sweep is detached; its lock file in the repository is the first thing it creates.
+        lock = repo / '.git' / 'bootstrap-lease-sweep.lock'
+        deadline = time.monotonic() + 10
+        while not lock.exists() and time.monotonic() < deadline:
+            time.sleep(.05)
+        self.assertTrue(lock.exists(), 'the detached sweep never reached the repository')
+        self.assertIsNone(proc.poll())
+        self.write_record("/dev/pts/0", 999999999, "1")
+        self.assertEqual(self.invoke('sweep', '9321').stdout, '', 'a dead source pane sweeps nothing')
 
     @unittest.skipUnless(
         shutil.which("treehouse", path=f"{Path.home() / '.local/bin'}{os.pathsep}{os.environ.get('PATH', '')}"),
