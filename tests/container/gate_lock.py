@@ -9,6 +9,7 @@ container, so run.sh removes leftover containers once it holds the lock.
 import fcntl
 import os
 import signal
+import stat
 import sys
 import time
 
@@ -18,7 +19,15 @@ def main() -> None:
     # bash cannot trap a signal ignored at entry: reset it so Ctrl-C still removes the container.
     signal.signal(signal.SIGINT, signal.SIG_DFL)
     path, label, *command = sys.argv[1:]
-    fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
+    # The path is in shared /tmp and gets truncated below: refuse a link another user planted there.
+    try:
+        fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+        st = os.fstat(fd)
+        private = stat.S_ISREG(st.st_mode) and st.st_uid == os.getuid() and st.st_nlink == 1
+    except OSError:
+        private = False
+    if not private:
+        sys.exit(f"container gate: {path} is not a private lock file; remove it and rerun")
     try:
         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:

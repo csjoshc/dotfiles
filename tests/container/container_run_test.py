@@ -108,6 +108,19 @@ def run_once(repo: Path, env: dict[str, str]) -> tuple[subprocess.CompletedProce
     return subprocess.CompletedProcess(proc.args, proc.returncode, out, err), calls
 
 
+@pytest.mark.parametrize("plant", ["symlink", "hardlink"])
+def test_planted_lock_file_is_refused_not_truncated(repo: Path, env: dict[str, str], tmp_path: Path, plant: str):
+    # /tmp is shared: another user can plant the gate's fixed path as a link to a file of ours.
+    victim = tmp_path / "victim"
+    victim.write_text("keep me\n")
+    lock = Path(f"/tmp/dotfiles-container-gate-{env['FAKE_ID_UID']}.lock")
+    lock.symlink_to(victim) if plant == "symlink" else lock.hardlink_to(victim)
+    result, calls = run_once(repo, env)
+    assert (result.returncode, victim.read_text()) == (1, "keep me\n"), result.stderr
+    assert "is not a private lock file" in result.stderr
+    assert calls == ["info"]
+
+
 def members(tar: Path) -> dict[str, bytes]:
     with tarfile.open(tar) as archive:
         return {m.name: archive.extractfile(m).read() for m in archive if m.isfile()}  # type: ignore[union-attr]
