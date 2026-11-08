@@ -61,7 +61,7 @@ When the open list is empty or deferred, write the drafts straight to disk:
 
 - `.agent-local/plan/PRD.md` using the concise template in `../shared/PRD_TEMPLATES.md#prd-template-concise`. Drop sections that have nothing to say.
 - `.agent-local/plan/task-sequence.md`: ordered stubs with scope, dependencies, and the criteria each slice needs.
-  A refactor that moves or reshapes a list or hub file other tasks also edit goes first, marked `Lands: alone`, so it merges before they build on that file.
+  A refactor that moves or reshapes a list or hub file other tasks also edit goes first, as their dependency, so they build on the landed shape.
   `spec` expands them into tickets; do not write ticket bodies.
   Add an integration gate when separate evidence is needed; follow `../shared/TICKET_CONTRACT.md`.
 

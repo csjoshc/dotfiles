@@ -3,6 +3,15 @@
 Why the standing rules in `AGENTS.md` exist.
 Each entry is a rule an agent should not re-propose changing, with the history that earned it.
 
+## A /todo plan lands as one branch and one PR (2026-11-08)
+
+Big mode (every ticket a commit on one feature branch, one PR, one merge) was an opt-in beside a default that cherry-picked `Lands: alone` tickets onto their own branches off the default branch and opened a PR each.
+Every plan since the helper landed was run in big mode, so the per-ticket PR path had no caller, and it is retired rather than kept as a `split` mode: `Lands` leaves the ticket contract, and a ticket that must ship before its plan is its own plan.
+The reasons, by lens: the gate is a local `tests/run.sh --strict`, so each extra PR costs a multi-minute run; defects are caught at `land` and the integration gate, so merging per ticket moves no detection earlier; the human left-shift per-ticket PRs would buy is what `ask` mode does at wave boundaries for free; and `Depends-On` chains across PRs off main need stacked-PR tooling the helper does not have.
+The aggregate review budget stays advisory: step 7 and `pr-create` report the PR's size and recommend coherent splits, and the plan still lands as one PR unless the user splits it.
+Known cost: the human sees code only at the end, so a plan heading in the wrong direction burns tickets before anyone notices; `challenge`, `ask` and an integration gate after the first wave are the mitigations.
+Rejected: keeping the per-ticket path as an opt-in mode (a permanent fallback with no user), and stacked per-ticket PRs (the right upgrade once a team or hosted CI exists, not before).
+
 ## Work MCP servers are repo-scoped, rendered by one writer (2026-11-08)
 
 Work MCP servers sat in every user-scope config (OMP default profile, Claude user scope, Devin, OpenCode), so a personal repo loaded work tools and paid their schema on each turn (about 2.5k tokens of MCP route index in OMP).
