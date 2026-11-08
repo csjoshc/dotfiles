@@ -57,6 +57,7 @@ covers = [
   "fresh/config.json",
   "fresh/init.ts",
   "fresh/themes/*",
+  "skillshare/*",
   "tests/known-failures.toml",
   "tests/repo/*",
   "tools/push_gate.py",
@@ -72,6 +73,7 @@ covers = [
   "harness/tests/fake_omp.py",
   "lib/check.sh",
   "skills/sync/skill-sources.json",
+  "skillshare/*",
   "tests/bootstrap/conftest.py",
 ]
 

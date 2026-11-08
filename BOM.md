@@ -100,6 +100,7 @@ Link targets are relative to each destination where the platform supports it.
 | `git/template` | `~/.config/git/template` | `bootstrap.sh` / `bootstrap-wsl.sh` |
 | `git/tidy.sh` | `~/.local/bin/git-tidy` (run as `git tidy`) | `bootstrap.sh` / `bootstrap-wsl.sh` |
 | `tools/dt.py` | `~/.local/bin/dt` | `bootstrap.sh` / `bootstrap-wsl.sh` |
+| `skillshare/config.yaml` | `~/.config/skillshare/config.yaml` (hand-written; never `skillshare init`) | `bootstrap.sh` / `bootstrap-wsl.sh` |
 | `fresh/config.json` | `~/.config/fresh/config.json` | `bootstrap.sh` / `bootstrap-wsl.sh` |
 | `fresh/init.ts` | `~/.config/fresh/init.ts` (follows the shared light/dark state with the Catppuccin themes) | `bootstrap.sh` / `bootstrap-wsl.sh` |
 | `fresh/themes` | `~/.config/fresh/themes` | `bootstrap.sh` / `bootstrap-wsl.sh` |

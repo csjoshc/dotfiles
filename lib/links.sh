@@ -35,6 +35,8 @@ BASE_LINKS=(
   git/ignore                        "$HOME/.config/git/ignore"
   git/template                      "$HOME/.config/git/template"
   git/tidy.sh                       "$HOME/.local/bin/git-tidy"
+  # skillshare's global config; the file says why it is hand-written and never `skillshare init`.
+  skillshare/config.yaml            "$HOME/.config/skillshare/config.yaml"
   tools/dt.py                       "$HOME/.local/bin/dt"
   wezterm/codex-notify.sh           "$HOME/.local/bin/wezterm-notify-codex"
   wezterm/herdr                     "$HOME/.config/wezterm/herdr"

@@ -13,3 +13,4 @@ delta|0.18.0|dandavison/delta|latest|delta-{version}-{rust}-unknown-linux-gnu.ta
 treehouse|3.0.0|kunchenguid/treehouse|latest|treehouse-{tag}-linux-{go}.tar.gz|binary
 omp|18.12.2|can1357/oh-my-pi|latest|omp-linux-{node}|raw
 agent-browser|0.41.0|vercel-labs/agent-browser|latest|agent-browser-linux-{node}|raw
+skillshare|0.28.2|runkids/skillshare|latest|skillshare_{version}_linux_{go}.tar.gz|binary
