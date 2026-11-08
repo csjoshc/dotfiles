@@ -163,15 +163,26 @@ def test_fast_starts_no_container(tmp_path):
         assert "WSL bridge and zsh hook: left out under --fast" in result.stdout, result.stdout
 
 
+@pytest.mark.skipif(sys.platform != "darwin", reason="only macOS has the app sections to skip")
 def test_a_missing_app_is_a_skip_that_only_strict_fails():
     env = {"WEZTERM_BIN": "/nonexistent/wezterm"}
-    result = run("--wezterm", env=env)
+    result = run("--fast", "--wezterm", env=env)
     assert has_line(r"^skip wezterm: missing: .+\) [0-9]+s$", result.stdout), "the reason, then the duration"
     assert result.returncode == 0
     assert "0 passed, 0 failed, 1 skipped" in result.stdout
-    strict = run("--strict", "--wezterm", env=env)
+    strict = run("--strict", "--fast", "--wezterm", env=env)
     assert strict.returncode == 1
     assert "strict: wezterm skipped" in strict.stdout
+
+
+@pytest.mark.skipif(sys.platform == "darwin", reason="macOS runs the app sections")
+@pytest.mark.slow
+def test_wezterm_off_macos_runs_its_app_free_sections():
+    # No app here, so the suite runs the tmux, Herdr, notify and node checks instead of skipping.
+    result = run("--fast", "--wezterm", env={"WEZTERM_BIN": "/nonexistent/wezterm"})
+    assert not has_line(r"^skip wezterm:", result.stdout), result.stdout
+    assert has_line(r"^(pass|fail) wezterm [0-9]+s$", result.stdout), result.stdout
+    assert "no WezTerm app" in result.stdout, result.stdout
 
 
 def test_bootstrap_without_uv_is_a_missing_skip(tmp_path):
