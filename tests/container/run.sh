@@ -38,9 +38,13 @@ tree=$(git -C "$repo" -c user.name=container-gate -c user.email=container-gate@l
 [[ -n $tree ]] || tree=$(git -C "$repo" rev-parse --verify HEAD) || exit
 
 # The build context is only what the Dockerfile copies, not the repo.
-git -C "$repo" archive "$tree" -- tests/container/Dockerfile pyproject.toml uv.lock wsl/lib/packages.sh wsl/packages.tsv |
-  docker build -q -t dotfiles-test -f tests/container/Dockerfile - >/dev/null ||
-  { echo "container image build failed" >&2; exit 1; }
+# Held, not -q: -q drops the failing step's output, which is what names the cause.
+if ! build_log=$(git -C "$repo" archive "$tree" -- tests/container/Dockerfile pyproject.toml uv.lock \
+    wsl/lib/packages.sh wsl/packages.tsv | docker build -t dotfiles-test -f tests/container/Dockerfile - 2>&1); then
+  printf '%s\n' "$build_log" >&2
+  echo "container image build failed" >&2
+  exit 1
+fi
 
 # -f: a tracked file that matches .gitignore is still part of the tree.
 inner='mkdir ~/work && tar -x -C ~/work && cd ~/work && git init -q && git add -Af &&

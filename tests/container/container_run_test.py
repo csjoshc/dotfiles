@@ -31,14 +31,20 @@ BUILD_CONTEXT = sorted([DOCKERFILE, *copied()])
 
 # Records argv per call, and stdin for build and run. `run` blocks until release-<name> exists;
 # `rm -f <name>` creates it, as removing a real container ends its `docker run`. `ps` lists the
-# ids in the ps file; `build` runs an on-build script if a test wrote one.
+# ids in the ps file; `build` runs an on-build script if a test wrote one, its status the build's.
 FAKE_DOCKER = r"""#!/usr/bin/env bash
 log=$FAKE_DOCKER_DIR
 printf '%s\n' "$*" >> "$log/calls"
 case $1 in
   info) exit "${FAKE_DOCKER_INFO:-0}" ;;
   ps) cat "$log/ps" 2>/dev/null ;;
-  build) cat > "$log/build.tar"; [[ ! -e $log/on-build ]] || bash "$log/on-build"; echo sha256:fake ;;
+  build)
+    cat > "$log/build.tar"
+    # As with BuildKit, -q drops the steps' output, a failing one's too.
+    if [[ -e $log/on-build ]]; then
+      if [[ " $* " == *" -q "* ]]; then bash "$log/on-build" >/dev/null 2>&1; else bash "$log/on-build"; fi || exit
+    fi
+    echo sha256:fake ;;
   run)
     name=$(printf '%s\n' "$@" | sed -n '/^--name$/{n;p;}')
     cat > "$log/run-$name.tar"
@@ -162,6 +168,15 @@ def test_inner_exit_three_is_not_no_engine(repo: Path, env: dict[str, str]):
     # 3 is the no-engine exit the suites read; any other status passes through.
     statuses = [run_once(repo, {**env, "FAKE_DOCKER_RUN_EXIT": str(code)})[0].returncode for code in (3, 5)]
     assert statuses == [1, 5]
+
+
+def test_failed_build_shows_its_log(repo: Path, env: dict[str, str]):
+    # The failing step's own output is what names the cause (a checksum mismatch, a 404).
+    (Path(env["FAKE_DOCKER_DIR"]) / "on-build").write_text("echo '#7 0.1 sha256sum: FAILED' >&2; exit 1\n")
+    result, calls = run_once(repo, env)
+    assert result.returncode == 1
+    assert result.stderr.splitlines()[-2:] == ["#7 0.1 sha256sum: FAILED", "container image build failed"]
+    assert not [c for c in calls if c.startswith("run ")]
 
 
 def commit_of(tar: Path) -> str:
