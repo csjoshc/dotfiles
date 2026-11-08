@@ -6,7 +6,25 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 from typing import Any
+
+# Commands still running, from every thread; terminate_all kills them when dt is interrupted while
+# its checks overlap, since a KeyboardInterrupt reaches only the main thread's wait. The stop flag
+# stays set: dt exits after an interrupt, and a check starting in that window must not outlive it.
+_live: set[subprocess.Popen[bytes]] = set()
+_live_lock = threading.Lock()
+_stopping = False
+
+
+def terminate_all() -> None:
+    """Kill every running command tree; a command started after this call is killed as it starts."""
+    global _stopping
+    with _live_lock:
+        _stopping = True
+        procs = list(_live)
+    for proc in procs:
+        _kill_tree(proc)
 
 
 def _kill_tree(proc: subprocess.Popen[bytes]) -> str | None:
@@ -52,6 +70,10 @@ def run(argv: list[str], cwd: str, timeout: float | None) -> dict[str, Any]:
                                     creationflags=creationflags)
         except OSError as exc:
             return {"ok": False, "timed_out": False, "output": f"could not run {argv[0]}: {exc}"}
+        with _live_lock:
+            _live.add(proc)
+            if _stopping:
+                _kill_tree(proc)
         try:
             proc.wait(timeout=timeout)
             timed_out = False
@@ -65,6 +87,9 @@ def run(argv: list[str], cwd: str, timeout: float | None) -> dict[str, Any]:
             if cleanup_warning:
                 exc.add_note(cleanup_warning)
             raise
+        finally:
+            with _live_lock:
+                _live.discard(proc)
         sink.seek(0)
         output = sink.read().decode(errors="replace")
         if cleanup_warning:

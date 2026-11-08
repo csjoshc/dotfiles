@@ -10,9 +10,11 @@ import os
 import shutil
 import subprocess
 import sys
+import threading
+from unittest import mock
 
 import pytest
-from dtcase import DT, ROOT, DtCase, component, sh
+from dtcase import DT, ROOT, DtCase, component, load_dt, sh
 
 CORE = ROOT / "tools/dt_core.py"
 
@@ -302,3 +304,27 @@ class StatusTests(DtCase):
         self.set_manifest(component("a", check=sh(f"echo a >> '{marker}'")), component("b", check=sh(f"echo b >> '{marker}'")))
         self.dt()
         self.assertEqual(sorted(marker.read_text().split()), ["a", "b"])
+
+    # Checks overlap, and a component reaching an argv another one is still running waits for that run.
+    @pytest.mark.pure
+    def test_shared_check_runs_once_while_checks_overlap(self):
+        dt = load_dt()
+        other_started = threading.Event()
+        calls: list[tuple[str, ...]] = []
+
+        def fake_run(argv, cwd, timeout):
+            calls.append(tuple(argv))
+            if argv == ["shared"]:
+                # Returns only once the other check has started: a serial observe would hang here.
+                self.assertTrue(other_started.wait(5), "the checks did not overlap")
+            else:
+                other_started.set()
+            return {"ok": True, "timed_out": False, "output": ""}
+
+        manifest = dt.dt_core.validate_manifest({"components": [
+            component("a", owns=[], check=["shared"]), component("b", owns=[], check=["shared"]),
+            component("c", owns=[], check=["other"])]})
+        with mock.patch.object(dt, "run", fake_run):
+            observed = dt.observe(manifest, str(self.repo), False)
+        self.assertEqual(sorted(calls), [("other",), ("shared",)])
+        self.assertTrue(all(observed[cid]["check"]["ok"] for cid in "abc"))
