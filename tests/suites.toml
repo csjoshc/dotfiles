@@ -140,6 +140,7 @@ covers = [
 [container]
 tests = ["tests/container"]
 covers = [
+  "skills/shared/scripts/gate_lock.py",
   "tests/container/*",
 ]
 
@@ -165,8 +166,8 @@ covers = [
   "docs/terminal-bindings.json",
   "docs/terminal-bindings.md",
   "iterm2/*",
+  "skills/shared/scripts/gate_lock.py",
   "tests/container/Dockerfile",
-  "tests/container/gate_lock.py",
   "tests/container/run.sh",
   "tests/terminal_bindings_test.py",
   "theme/*",
@@ -206,6 +207,7 @@ covers = [
   "secrets/*",
   "skills/hooks/*",
   "skills/shared/credential_exec.py",
+  "skills/shared/scripts/gate_lock.py",
   "skills/sync/references/mcp.example.json",
   "skills/sync/skill-sources.json",
   "skills/sync/sync.py",
@@ -214,7 +216,6 @@ covers = [
   "tests/bootstrap/link_helpers_test.py",
   "tests/bootstrap/notes_store_test.py",
   "tests/container/Dockerfile",
-  "tests/container/gate_lock.py",
   "tests/container/run.sh",
   "tests/dt/dt_platform_test.py",
   "tests/dt/dtcase.py",
@@ -258,8 +259,8 @@ covers = [
   "lib/packs.sh",
   "lib/vaults.sh",
   "obsidian/*",
+  "skills/shared/scripts/gate_lock.py",
   "tests/container/Dockerfile",
-  "tests/container/gate_lock.py",
   "tests/container/run.sh",
   "tests/terminal/assertions/*",
   "tests/terminal/catalog.py",

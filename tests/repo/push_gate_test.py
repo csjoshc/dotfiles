@@ -64,7 +64,7 @@ def test_push_without_a_log_is_refused_with_the_command(repo, capsys):
     code = push_gate.main({}, f"refs/heads/feature {sha} refs/heads/feature {ZERO}\n", root)
     err = capsys.readouterr().err
     assert code == 1
-    assert "~/dotfiles/skills/shared/scripts/longrun.sh start strict -- tests/run.sh --strict" in err
+    assert "~/dotfiles/skills/shared/scripts/longrun.sh start strict --serial strict:2 -- tests/run.sh --strict" in err
     assert "A passing log for this tree unblocks the push." in err
 
 
