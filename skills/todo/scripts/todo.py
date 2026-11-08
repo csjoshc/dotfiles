@@ -1746,8 +1746,11 @@ def status(facts: Facts) -> str:
 
 
 LANDING_LOG = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*-\d+-[0-9a-f]{40}\.log\Z")
+ATTEMPT_REPORT = re.compile(r"([A-Za-z0-9][A-Za-z0-9_-]*-\d+)-report\.md\Z")
+# The build brief's stop rule, as builders write it: "the change needs a file outside the ticket's Files".
+FILES_HALT = re.compile(r"\boutside\b[^\n.]{0,40}\bFiles\b")
 STAT_KEYS = ("implementation", "complete", "gates", "gates_complete", "failed", "blocked",
-             "dispatches", "redispatched", "landings", "landing_failures")
+             "dispatches", "retries", "halts", "files_halts", "landings", "landing_failures")
 
 
 def plan_primary(dag: Path) -> Path:
@@ -1767,9 +1770,10 @@ def recorded_time(raw: str) -> datetime | None:
 
 
 def plan_stats(dag: Path) -> dict[str, Any]:
-    """What one plan's tickets and landing logs say about the drive: counts, rework, landing failures,
-    current verdicts and times. Fields hold only the latest attempt, so a re-dispatched ticket's earlier
-    verdict is gone; Dispatches and the per-attempt landing logs still count the rework."""
+    """What one plan's tickets and archived attempts say about the drive: counts, retries, halts, landing
+    failures, current verdicts and times. Fields hold only the latest attempt, so an earlier verdict is
+    gone, but every attempt left a report, and one with no landing log beside it returned without
+    landing: a halt, split out when its report says the change needed a file outside Files."""
     primary = plan_primary(dag)
     _, entries = scan_dag(read(dag))
     if not entries:
@@ -1788,7 +1792,7 @@ def plan_stats(dag: Path) -> dict[str, Any]:
             stats[stage.lower()] += 1
         dispatches = int(fields.get("Dispatches", "0")) if fields.get("Dispatches", "0").isdigit() else 0
         stats["dispatches"] += dispatches
-        stats["redispatched"] += dispatches > 1
+        stats["retries"] += max(dispatches - 1, 0)
         verdict = outcome(fields.get("Review", ""))
         if verdict:
             stats["verdicts"][verdict] = stats["verdicts"].get(verdict, 0) + 1
@@ -1797,11 +1801,19 @@ def plan_stats(dag: Path) -> dict[str, Any]:
         finished.extend([end] if end else [])
         if start and end and end >= start and not ticket.gate:
             stats["attempt_seconds"].append((end - start).total_seconds())
-    for log in sorted((dag.parent / "reports").glob("*.log")):
+    reports = dag.parent / "reports"
+    landed_attempts = set()
+    for log in sorted(reports.glob("*.log")):
         if LANDING_LOG.fullmatch(log.name):
             stats["landings"] += 1
+            landed_attempts.add(log.name.rsplit("-", 1)[0])
             sidecar = Path(str(log) + ".exit")
             stats["landing_failures"] += sidecar.is_file() and sidecar.read_text().strip() != "0"
+    for report in sorted(reports.glob("*-report.md")):
+        match = ATTEMPT_REPORT.fullmatch(report.name)
+        if match and match[1] not in landed_attempts:
+            stats["halts"] += 1
+            stats["files_halts"] += bool(FILES_HALT.search(report.read_text(errors="ignore")))
     if started and finished:
         stats["wall_seconds"] = max(0.0, (max(finished) - min(started)).total_seconds())
     return stats
@@ -1811,14 +1823,14 @@ def duration(seconds: float | None) -> str:
     return str(timedelta(seconds=int(seconds))) if seconds is not None else "-"
 
 
-def stats_row(label: str, stats: dict[str, Any]) -> str:
+def stats_row(label: str, stats: dict[str, Any], wall: str = "wall") -> str:
     median = statistics.median(stats["attempt_seconds"]) if stats["attempt_seconds"] else None
     verdicts = ",".join(f"{key}:{count}" for key, count in stats["verdicts"].items()) or "-"
     return (f"{label}\timpl={stats['complete']}/{stats['implementation']}"
             f"\tgates={stats['gates_complete']}/{stats['gates']}\tdispatches={stats['dispatches']}"
-            f"\trework={stats['redispatched']}\tlandings={stats['landings']}"
-            f"\tlanding-failures={stats['landing_failures']}\tverdicts={verdicts}"
-            f"\tattempt-median={duration(median)}\twall={duration(stats['wall_seconds'])}")
+            f"\tretries={stats['retries']}\thalts={stats['halts']}\tfiles-halts={stats['files_halts']}"
+            f"\tlandings={stats['landings']}\tlanding-failures={stats['landing_failures']}"
+            f"\tverdicts={verdicts}\tattempt-median={duration(median)}\t{wall}={duration(stats['wall_seconds'])}")
 
 
 def stats(paths: list[Path], as_json: bool) -> str:
@@ -1850,7 +1862,7 @@ def stats(paths: list[Path], as_json: bool) -> str:
             total["wall_seconds"] = (total["wall_seconds"] or 0.0) + item["wall_seconds"]
     lines = [stats_row(item["plan"], item) for item in plans]
     if len(dags) > 1:
-        lines.append(stats_row("total", total))
+        lines.append(stats_row("total", total, wall="wall-sum"))
     lines.extend(f"skipped {item['plan']}: {item['reason']}" for item in skipped)
     return "\n".join(lines) + "\n"
 

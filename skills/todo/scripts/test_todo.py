@@ -463,6 +463,11 @@ def test_stats_counts_each_plan_from_its_tickets_and_landing_logs(tmp_path, caps
     for name, code in ((f"T1-1-{sha}", "0"), (f"T2-1-{sha}", "1"), (f"T2-2-{sha}", "0"), ("baseline-fast-1", "0")):
         (reports / f"{name}.log").write_text("state=x\n")
         (reports / f"{name}.log.exit").write_text(f"{code}\n")
+    # An attempt's report with no landing log beside it returned without landing: a halt. T2-1 reached
+    # landing (and failed there), so its report is not one; T3-1 stopped on Files, T4-1 for another reason.
+    (reports / "T2-1-report.md").write_text("# T2 attempt 1\nlanded then failed the suites\n")
+    (reports / "T3-1-report.md").write_text("Status: BUILD, stopped: the change needs a file outside the ticket's Files.\n")
+    (reports / "T4-1-report.md").write_text("Status: FAILED, the fixture never starts.\n")
     # Bare ids with no Path column and no matching file: this plan is skipped, not fatal.
     broken = primary / ".agent-local/plan/beta"
     broken.mkdir()
@@ -472,8 +477,9 @@ def test_stats_counts_each_plan_from_its_tickets_and_landing_logs(tmp_path, caps
     assert stats["plan"] == "alpha"
     assert (stats["implementation"], stats["complete"], stats["gates"], stats["gates_complete"]) == (4, 2, 1, 1)
     assert (stats["failed"], stats["blocked"]) == (1, 0)
-    assert (stats["dispatches"], stats["redispatched"]) == (5, 1)
+    assert (stats["dispatches"], stats["retries"]) == (5, 1)
     assert (stats["landings"], stats["landing_failures"]) == (3, 1)
+    assert (stats["halts"], stats["files_halts"]) == (2, 1)
     assert stats["verdicts"] == {"VERIFIED": 2, "DRIFT-DETECTED": 1, "PASS": 1}
     assert stats["attempt_seconds"] == [3600.0, 1800.0]
     assert stats["wall_seconds"] == 3 * 3600.0
@@ -481,9 +487,10 @@ def test_stats_counts_each_plan_from_its_tickets_and_landing_logs(tmp_path, caps
     assert todo.main(["stats", str(primary / ".agent-local/plan")]) == 0
     out = capsys.readouterr().out
     rows = {line.split("\t")[0]: line for line in out.splitlines()}
-    assert "\timpl=2/4\tgates=1/1\tdispatches=5\trework=1\tlandings=3\tlanding-failures=1\t" in rows["alpha"]
+    assert "\timpl=2/4\tgates=1/1\tdispatches=5\tretries=1\thalts=2\tfiles-halts=1\tlandings=3\tlanding-failures=1\t" in rows["alpha"]
     assert "\tverdicts=VERIFIED:2,DRIFT-DETECTED:1,PASS:1\tattempt-median=0:45:00\twall=3:00:00" in rows["alpha"]
-    assert rows["total"].startswith("total\timpl=2/4\tgates=1/1\tdispatches=5\trework=1\tlandings=3\tlanding-failures=1")
+    assert rows["total"].startswith("total\timpl=2/4\tgates=1/1\tdispatches=5\tretries=1\thalts=2\tfiles-halts=1\tlandings=3")
+    assert rows["total"].endswith("\twall-sum=3:00:00")
     assert "skipped beta: X1: expected one ticket by id" in out
     assert todo.main(["stats", "--json", str(dag)]) == 0
     payload = json.loads(capsys.readouterr().out)
