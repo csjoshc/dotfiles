@@ -1,0 +1,169 @@
+"""harness/repo_mcp.py renders scope: repo definitions into registered repos and nothing else."""
+import base64
+import contextlib
+import io
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+HARNESS = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(HARNESS))
+import repo_mcp  # noqa: E402
+
+STDIO = {"type": "stdio", "command": "example-mcp", "args": ["--serve"],
+         "env": {"EXAMPLE_TOKEN": "${EXAMPLE_TOKEN}"}, "credentialSource": "work", "scope": "repo"}
+HTTP = {"type": "http", "url": "https://mcp.example.test/mcp",
+        "headers": {"Authorization": "Bearer ${EXAMPLE_TOKEN}"}, "credentialSource": "work", "scope": "repo"}
+
+
+class RepoMcpCase(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory(prefix="repo-mcp ")
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.home = self.root / "home"
+        self.store = self.root / "store"
+        self.repos = self.root / "repos.d"
+        (self.store / "mcp.d").mkdir(parents=True)
+        self.repos.mkdir()
+        # mcp-remote stand-in, so http definitions render without the real bridge installed.
+        bin_dir = self.root / "bin"
+        bin_dir.mkdir()
+        (bin_dir / "mcp-remote").write_text("#!/bin/sh\nexit 0\n")
+        (bin_dir / "mcp-remote").chmod(0o755)
+        self.env = {"HOME": str(self.home), "PATH": f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}"}
+
+    def define(self, servers, name="mcp.json"):
+        path = self.store / name if name == "mcp.json" else self.store / "mcp.d" / name
+        path.write_text(json.dumps({"mcpServers": servers}))
+
+    def repo(self, name="work-repo"):
+        path = self.root / name
+        path.mkdir()
+        subprocess.run(["git", "init", "-q", str(path)], check=True)
+        os.symlink(path, self.repos / name)
+        return path
+
+    def run_mcp(self, *args):
+        out = io.StringIO()
+        argv = ["--store", str(self.store), "--repos-dir", str(self.repos), *args]
+        with mock.patch.dict(os.environ, self.env, clear=True), contextlib.redirect_stdout(out):
+            code = repo_mcp.main(argv)
+        return code, out.getvalue()
+
+    @staticmethod
+    def descriptor(entry):
+        args = entry["args"] if "args" in entry else entry["command"]
+        return json.loads(base64.b64decode(args[args.index("--descriptor") + 1]))
+
+    def test_repo_scoped_servers_land_in_every_project_file_and_the_git_exclude(self):
+        self.define({"example": STDIO, "user-only": {**STDIO, "scope": None}})
+        repo = self.repo()
+        code, out = self.run_mcp()
+        self.assertEqual(code, 0, out)
+        for rel in repo_mcp.FILES:
+            data = json.loads((repo / rel).read_text())
+            servers = data["mcp"]["servers"] if rel == "opencode.json" else data["mcpServers"]
+            self.assertEqual(list(servers), ["example"], rel)
+            desc = self.descriptor(servers["example"])
+            self.assertEqual(desc["argv"], ["example-mcp", "--serve"])
+            self.assertEqual(desc["vars"], ["EXAMPLE_TOKEN"])
+            self.assertEqual(desc["file"], str(self.home / ".config/secrets/work.env"))
+        self.assertEqual(json.loads((repo / "opencode.json").read_text())["$schema"], "https://opencode.ai/config.json")
+        self.assertEqual(json.loads((repo / ".devin/mcp_config.local.json").read_text())["mcpServers"]["example"]["env"],
+                         {"HOME": str(self.home)})
+        exclude = (repo / ".git/info/exclude").read_text().splitlines()
+        self.assertTrue({"/.mcp.json", "/.devin/mcp_config.local.json", "/opencode.json"} <= set(exclude))
+        code, out = self.run_mcp("--check")
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("DRIFT", out)
+
+    def test_http_definitions_bridge_through_mcp_remote_with_headers_in_the_descriptor(self):
+        self.define({"remote": HTTP})
+        repo = self.repo()
+        self.run_mcp()
+        desc = self.descriptor(json.loads((repo / ".mcp.json").read_text())["mcpServers"]["remote"])
+        self.assertEqual(desc["argv"][1:], ["https://mcp.example.test/mcp"])
+        self.assertTrue(desc["argv"][0].endswith("/mcp-remote"))
+        self.assertEqual(desc["headers"], {"Authorization": "Bearer ${EXAMPLE_TOKEN}"})
+        self.assertNotIn("Bearer", json.dumps(json.loads((repo / ".mcp.json").read_text())))
+
+    def test_foreign_servers_and_other_keys_survive_and_a_dropped_scope_is_pruned(self):
+        self.define({"example": STDIO})
+        repo = self.repo()
+        (repo / ".mcp.json").write_text(json.dumps({"mcpServers": {"team": {"type": "http", "url": "https://t"}}}))
+        (repo / "opencode.json").write_text(json.dumps({"theme": "dark"}))
+        self.run_mcp()
+        self.assertEqual(sorted(json.loads((repo / ".mcp.json").read_text())["mcpServers"]), ["example", "team"])
+        self.assertEqual(json.loads((repo / "opencode.json").read_text())["theme"], "dark")
+        self.define({"example": {**STDIO, "scope": None}})
+        code, out = self.run_mcp("--check")
+        self.assertEqual(code, 1)
+        self.assertIn("DRIFT", out)
+        self.run_mcp()
+        self.assertEqual(list(json.loads((repo / ".mcp.json").read_text())["mcpServers"]), ["team"])
+        self.assertFalse((repo / ".devin/mcp_config.local.json").exists())
+        self.assertEqual(json.loads((repo / "opencode.json").read_text()), {"theme": "dark"})
+
+    def test_a_tracked_project_file_is_never_written(self):
+        self.define({"example": STDIO})
+        repo = self.repo()
+        (repo / ".mcp.json").write_text("{}")
+        subprocess.run(["git", "-C", str(repo), "add", ".mcp.json"], check=True)
+        code, out = self.run_mcp()
+        self.assertEqual(code, 0, out)
+        self.assertIn("skip     repo-mcp", out)
+        self.assertEqual((repo / ".mcp.json").read_text(), "{}")
+        self.assertTrue((repo / "opencode.json").exists())
+
+    def test_dry_run_and_forget(self):
+        self.define({"example": STDIO})
+        repo = self.repo()
+        code, out = self.run_mcp("--dry-run")
+        self.assertEqual(code, 0)
+        self.assertIn("would", out)
+        self.assertFalse((repo / ".mcp.json").exists())
+        # A dry run's pending --add-repo has no registry link yet; --repo still previews it.
+        pending = self.root / "pending"
+        pending.mkdir()
+        subprocess.run(["git", "init", "-q", str(pending)], check=True)
+        code, out = self.run_mcp("--dry-run", "--repo", str(pending))
+        self.assertIn(f"write {pending.resolve() / '.mcp.json'}", out)
+        self.assertFalse((pending / ".mcp.json").exists())
+        self.run_mcp()
+        code, out = self.run_mcp("--forget", str(repo))
+        self.assertEqual(code, 0, out)
+        self.assertFalse(any((repo / rel).exists() for rel in repo_mcp.FILES))
+
+    def test_definition_problems_are_conflicts_not_crashes(self):
+        self.define({"leaky": {**STDIO, "args": ["--token", "${EXAMPLE_TOKEN}"]},
+                     "ownerless": {**STDIO, "credentialSource": None},
+                     "fine": STDIO})
+        repo = self.repo()
+        code, out = self.run_mcp()
+        self.assertEqual(code, 1)
+        self.assertIn("conflict repo-mcp: leaky:", out)
+        self.assertIn("conflict repo-mcp: ownerless:", out)
+        self.assertEqual(list(json.loads((repo / ".mcp.json").read_text())["mcpServers"]), ["fine"])
+
+    def test_dropins_override_the_master_and_a_disabled_server_is_skipped(self):
+        self.define({"example": {**STDIO, "scope": None}})
+        self.define({"example": STDIO, "off": {**STDIO, "enabled": False}}, name="50-pack-work.json")
+        repo = self.repo()
+        self.run_mcp()
+        self.assertEqual(list(json.loads((repo / ".mcp.json").read_text())["mcpServers"]), ["example"])
+
+    def test_no_repos_is_a_note_and_a_missing_repo_a_conflict(self):
+        self.define({"example": STDIO})
+        code, out = self.run_mcp()
+        self.assertEqual(code, 0)
+        self.assertIn("no repos registered", out)
+        os.symlink(self.root / "gone", self.repos / "gone")
+        code, out = self.run_mcp()
+        self.assertEqual(code, 1)
+        self.assertIn("registered repo is missing", out)

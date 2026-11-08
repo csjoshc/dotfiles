@@ -13,7 +13,8 @@
 #   skills/<name>/SKILL.md        definitions for approved native consumers, never shared imports
 #   shell/*.zsh                   ~/.zshrc.d/NN-<pack>-<file>
 #   secrets/*.example             ~/.config/secrets/templates.d/NN-<pack>-<file> (names only)
-#   mcp/*.json                    ~/.secrets/mcp.d/NN-<pack>-<file>
+#   mcp/*.json                    ~/.secrets/mcp.d/NN-<pack>-<file>; an entry with "scope": "repo"
+#                                 loads only in repos registered with --add-repo (harness/repo_mcp.py)
 #   harness/*.json                ~/.config/bootstrap/harness.d/NN-<pack>-<file>: extra agent
 #                                 profiles, e.g. {"claude": ["~/.g-claude"]}, that harness/ adds its keys to
 #   git/gitconfig.local.example   copied to ~/.gitconfig.local when missing (first pack wins)
@@ -23,6 +24,8 @@
 
 PACK_PLATFORM=${PACK_PLATFORM:-mac}
 PACKS_DIR="${BOOTSTRAP_PACKS_DIR:-$HOME/.config/bootstrap/packs.d}"
+# Repos that load the packs' "scope": "repo" MCP servers: links <name> -> dir, machine-local.
+REPOS_DIR="${BOOTSTRAP_REPOS_DIR:-$HOME/.config/bootstrap/repos.d}"
 # shellcheck disable=SC2034 # read by bootstrap.sh
 PACK_DEFAULT_ORDER=50
 # Registrations a dry run could not write, as "NN name dir" lines.
@@ -73,6 +76,38 @@ pack_add() { # pack_add <dir> <order>
   link_to "$dir" "$PACKS_DIR/$order-$name" skip || return
   if ((DRY)) && [[ ! -L $PACKS_DIR/$order-$name ]]; then PACKS_PENDING+=("$order $name $dir"); fi
   return 0
+}
+
+repo_add() { # repo_add <dir>: register a repo for the packs' repo-scoped MCP servers
+  local dir
+  [[ -d $1 ]] || { echo "repo: $1 is not a directory" >&2; return 1; }
+  dir=$(cd "$1" && pwd -P) || return
+  git -C "$dir" rev-parse --git-dir >/dev/null 2>&1 || { echo "repo: $dir is not a git repository" >&2; return 1; }
+  run mkdir -p "$REPOS_DIR" || return
+  link_to "$dir" "$REPOS_DIR/${dir##*/}" skip
+}
+
+repo_remove() { # repo_remove <dir>: forget its rendered files, then the registration
+  local dir=$1 e found=0 args=()
+  (( ! DRY )) || args=(--dry-run)
+  [[ -d $dir ]] && dir=$(cd "$dir" && pwd -P)
+  for e in "$REPOS_DIR"/*; do
+    [[ -L $e ]] && link_target_matches "$e" "$dir" || continue
+    found=1
+    python3 "$REPO/harness/repo_mcp.py" --forget "$dir" ${args[@]+"${args[@]}"} || return
+    echo "unlink   $e"
+    run rm -- "$e" || return
+  done
+  ((found)) || { echo "repo: '$1' is not registered (see $REPOS_DIR)" >&2; return 1; }
+}
+
+# Renders repo-scoped MCP definitions into every registered repo; a dry run only reports, and
+# includes a repo whose registration the dry run could not write.
+repos_render() { # repos_render [<pending repo>]
+  local args=()
+  (( ! DRY )) || args=(--dry-run)
+  [[ -z ${1:-} ]] || args+=(--repo "$1")
+  python3 "$REPO/harness/repo_mcp.py" --repos-dir "$REPOS_DIR" ${args[@]+"${args[@]}"}
 }
 
 pack_remove() { # pack_remove <name>

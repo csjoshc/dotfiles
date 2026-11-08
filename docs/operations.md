@@ -371,6 +371,7 @@ Rotate at the owning store, relaunch only affected consumers with approval, veri
 One `~/dotfiles` repo holds bootstrap and shared skills; registered private packs plug into its setup.
 `./bootstrap.sh` runs four phases in order: base (brew, shell, git, terminal), shared skills (use the checked-out `skills/` tree), packs (every registered pack, in `NN` order), then sync (skill links and a missing local MCP definition file).
 Native MCP bindings are agent-reconciled using the credential contract above; bootstrap never invokes the legacy MCP generator.
+The one automated writer is `harness/repo_mcp.py` for `"scope": "repo"` definitions: it writes project MCP files inside repos registered with `--add-repo`, never a native consumer config (`BOM.md`, "Agent CLIs"; `docs/decisions.md`).
 The pack layout, registration, ordering, secret precedence and `SKIP` rules are the contract in `work_template/README.md`.
 `~/.zshrc.d` bands: 00-49 are your own machine files, 50-89 are packs, 90+ load last.
 `dt` shows the layers and link health, and `--remove-pack <name>` removes a pack's links.

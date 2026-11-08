@@ -105,7 +105,8 @@
       "archive.enabled": false,
       "lsp.enabled": false,
       "browser.enabled": false,
-      "task.maxRecursionDepth": 0
+      "task.maxRecursionDepth": 0,
+      "eval.tools.enabled": false
     },
     "safety": {
       "entry": "dist/pi/index.js"

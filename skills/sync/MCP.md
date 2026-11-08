@@ -45,13 +45,15 @@ That keeps one auth path per account (`GH_CONFIG_DIR`), skips a ~25k-token tool 
       "allowedTools": [ ... ],    // sync MCP extension — NOT synced to targets
       "personal": true,           // sync MCP extension: opts the server in to Codex (personal only)
       "credentialSource": "work",
-      "names": { "<target>": "<name>" }  // sync MCP extension: name this tool already uses for the server
+      "names": { "<target>": "<name>" },  // sync MCP extension: name this tool already uses for the server
+      "scope": "repo"             // sync MCP extension: render into registered repos only, never a user-scope config
     }
   }
 }
 ```
 
-`enabled`, `allowedTools`, `personal`, `credentialSource` and `names` are definition metadata, not native MCP fields.
+`enabled`, `allowedTools`, `personal`, `credentialSource`, `names` and `scope` are definition metadata, not native MCP fields.
+`scope: "repo"` hands the server to `~/dotfiles/harness/repo_mcp.py`, which renders it into the project MCP files of repos registered with `bootstrap.sh --add-repo`; such a server is removed from, and never reconciled into, a user-scope config.
 `credentialSource` selects work or personal ownership; it never selects an inherited environment fallback.
 Omit it only for credential-free or native-authentication bindings.
 

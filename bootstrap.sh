@@ -12,6 +12,9 @@
 #   --add-pack     register a pack (a folder laid out as in lib/packs.sh), then run as usual.
 #                  --order NN (two digits, default 50) sets install order and file-name order.
 #   --remove-pack  unregister a pack and remove the links it made; its folder is left alone.
+#   --add-repo     register a git repo that loads the packs' "scope": "repo" MCP servers
+#                  (harness/repo_mcp.py renders them into its project MCP files), then run as usual.
+#   --remove-repo  remove those files from a repo and unregister it.
 #   --add-vault    seed a vault from obsidian/ and register it; existing settings are kept.
 #   --update       with --add-vault, refresh differing shared settings in that vault.
 #   --capture-vault copy vault changes back into obsidian/; review the diff before committing.
@@ -42,11 +45,13 @@ INCOMPLETE=0
 ADD_PACK=""
 ADD_ORDER=""
 REMOVE_PACK=""
+ADD_REPO=""
+REMOVE_REPO=""
 ADD_VAULT=""
 CAPTURE_VAULT=""
 REMOVE_VAULT=""
 UPDATE=0
-usage="use dt for status; setup accepts --dry-run, --add-pack <dir> [--order NN], --remove-pack <name>, --add-vault <dir> [--update], --capture-vault <dir>, --remove-vault <dir>, --fix-links, --secrets, --no-sync, --wezterm and/or --git-hooks"
+usage="use dt for status; setup accepts --dry-run, --add-pack <dir> [--order NN], --remove-pack <name>, --add-repo <dir>, --remove-repo <dir>, --add-vault <dir> [--update], --capture-vault <dir>, --remove-vault <dir>, --fix-links, --secrets, --no-sync, --wezterm and/or --git-hooks"
 while (( $# )); do
   case $1 in
     --dry-run) DRY=1 ;;
@@ -58,6 +63,8 @@ while (( $# )); do
     --add-pack) [[ $# -ge 2 ]] || { echo "--add-pack needs a folder"; exit 2; }; ADD_PACK=$2; shift ;;
     --order) [[ $# -ge 2 ]] || { echo "--order needs two digits"; exit 2; }; ADD_ORDER=$2; shift ;;
     --remove-pack) [[ $# -ge 2 ]] || { echo "--remove-pack needs a name"; exit 2; }; REMOVE_PACK=$2; shift ;;
+    --add-repo) [[ $# -ge 2 ]] || { echo "--add-repo needs a folder"; exit 2; }; ADD_REPO=$2; shift ;;
+    --remove-repo) [[ $# -ge 2 ]] || { echo "--remove-repo needs a folder"; exit 2; }; REMOVE_REPO=$2; shift ;;
     --add-vault) [[ $# -ge 2 ]] || { echo "--add-vault needs a folder"; exit 2; }; ADD_VAULT=$2; shift ;;
     --capture-vault) [[ $# -ge 2 ]] || { echo "--capture-vault needs a folder"; exit 2; }; CAPTURE_VAULT=$2; shift ;;
     --remove-vault) [[ $# -ge 2 ]] || { echo "--remove-vault needs a folder"; exit 2; }; REMOVE_VAULT=$2; shift ;;
@@ -156,6 +163,7 @@ fi
 if [[ -n $CAPTURE_VAULT ]]; then vault_capture "$CAPTURE_VAULT"; exit; fi
 if [[ -n $REMOVE_VAULT ]]; then vault_remove "$REMOVE_VAULT"; exit; fi
 [[ -z $REMOVE_PACK ]] || { pack_remove "$REMOVE_PACK" || exit 1; exit 0; }
+[[ -z $REMOVE_REPO ]] || { repo_remove "$REMOVE_REPO" || exit 1; exit 0; }
 if (( SECRETS )); then
   secrets_setup
   exit 0
@@ -248,6 +256,9 @@ fi
 [[ -z $ADD_PACK ]] || pack_add "$ADD_PACK" "${ADD_ORDER:-$PACK_DEFAULT_ORDER}" || exit 1
 # A failed pack sets INCOMPLETE; the remaining phases still run.
 packs_install_all || true
+# Repo-scoped MCP servers from the packs' definitions, after their mcp.d links exist.
+[[ -z $ADD_REPO ]] || repo_add "$ADD_REPO" || exit 1
+repos_render "$ADD_REPO" || INCOMPLETE=1
 
 # harness/ owns the keys this repo sets in agent configs (harness/managed.json): notify hooks, the
 # merge gate, the cc-safety-net guard, the secret-store read deny and OMP defaults. JSON edits are

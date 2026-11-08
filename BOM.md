@@ -266,7 +266,7 @@ Apps read these at launch; press-and-hold needs a logout.
 - OMP config defaults are the `omp.defaults` part of `harness/managed.json`: set with `omp config set` only when missing, existing values win, in `~/.omp/agent` only; a pack's profiles keep the pack's own config.
   Read-only presence checks require Mike Farah yq >=4.47.1 for spec-correct YAML merge aliases.
   A missing or incompatible parser, or invalid YAML, reports a conflict without config writes.
-  `modelRoles.default` needs the Anthropic `/login`; `browser.enabled` is off because `agent-browser` replaces OMP's Puppeteer tool; `task.maxRecursionDepth` `0` means no subagents.
+  `modelRoles.default` needs the Anthropic `/login`; `browser.enabled` is off because `agent-browser` replaces OMP's Puppeteer tool; `task.maxRecursionDepth` `0` means no subagents; `eval.tools.enabled` is off because `bash` and `python3` cover scripted work without OMP's persistent kernel (about 560 tokens of tool schema per turn).
   - Why the lean tool set: measured on the gateway profile with `tools/harness_probe.py`, about 15% fewer first-turn tokens (1.6k, excluding `~/AGENTS.md`), and the three-task eval still passed 3/3.
     `grep`, `glob`, `fetch`, `web_search`, `ask` and skills stay on; `--no-skills --tools read,bash,edit,write` is the per-session leaner variant (about 27% fewer).
   - Dropping the gateway profile's `chrome-devtools` MCP entry and `browser.enabled` cut its first turn from 10.7k to 9.4k tokens (about 12%); the MCP entry is not managed.
@@ -317,6 +317,8 @@ Register it once with `./bootstrap.sh --add-vault ~/notes`; a vault per project 
   Skills and terminal config use the same branch and PR workflow; there is no separate skills checkout to update.
 - After skills and private config are in place, reconcile skill links and native MCP bindings using `docs/operations.md#secrets`.
   Bootstrap does not run the legacy MCP generator; do not overwrite scoped native entries with a bulk sync.
+  A definition with `"scope": "repo"` is the exception: `harness/repo_mcp.py` renders it into the project MCP files (`.mcp.json` for Claude and OMP, `.devin/mcp_config.local.json`, `opencode.json`) of every repo registered with `./bootstrap.sh --add-repo <dir>` (links in `~/.config/bootstrap/repos.d/`), adds those paths to the repo's git exclude file, and touches only the store's server names; a file the repo tracks is skipped.
+  Such a server belongs in no user-scope config, so a personal repo never loads it; `--remove-repo <dir>` takes the files back out.
 - OpenCode CLI `2.2.3` or newer, installed through the upstream per-user installer under [Apps](#apps), not Homebrew.
   `~/.config/opencode/opencode.json` uses native V2 shapes; convert a V1 `provider`/`agent`/`tools` entry only when it has a V2 equivalent:
   - `mcp.servers.<name>` with `disabled`, never `mcp.<name>` with `enabled`. `opencode mcp list --print-logs` must show the servers and no warnings.
