@@ -1,0 +1,257 @@
+#!/usr/bin/env python3
+"""Repo-scoped MCP: render `scope: repo` definitions into each registered repo's project MCP files.
+
+A definition in the MCP store (`~/.secrets/mcp.json` plus `mcp.d/*.json` drop-ins, the pack
+contract in lib/packs.sh) with `"scope": "repo"` loads only inside repos registered with
+`bootstrap.sh --add-repo <dir>` (links in ~/.config/bootstrap/repos.d), never from a user-scope
+config. One definition renders to the project files each harness reads:
+
+  .mcp.json                      Claude Code and OMP
+  .devin/mcp_config.local.json   Devin CLI
+  opencode.json                  OpenCode (`mcp` key)
+
+Only the store's server names are touched in those files; a file the repo tracks in git is never
+written. The paths are added to the repo's git exclude file, so a team repo stays clean.
+
+Usage: repo_mcp.py [--check | --dry-run] [--store DIR] [--repos-dir DIR] [--forget REPO]
+"""
+from __future__ import annotations
+
+import argparse
+import base64
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+from harnesslib import PROBLEMS, REPO, Result
+
+HELPER = REPO / "skills/shared/credential_exec.py"
+STORES = {"work": "~/.config/secrets/work.env", "personal": "~/.config/secrets/personal.env"}
+REF = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}")
+# Definition metadata the sync skill owns (skills/sync/MCP.md); never part of a rendered entry.
+META = {"enabled", "allowedTools", "personal", "credentialSource", "names", "scope"}
+FILES = (".mcp.json", ".devin/mcp_config.local.json", "opencode.json")
+
+
+class Conflict(Exception):
+    pass
+
+
+def load_store(store: Path) -> dict[str, dict]:
+    """Master then drop-ins in name order; a later file replaces a same-named server."""
+    servers: dict[str, dict] = {}
+    files = [store / "mcp.json"] if (store / "mcp.json").is_file() else []
+    files += sorted((store / "mcp.d").glob("*.json")) if (store / "mcp.d").is_dir() else []
+    for path in files:
+        try:
+            listed = json.loads(path.read_text(encoding="utf-8")).get("mcpServers", {})
+        except (OSError, ValueError) as exc:
+            raise Conflict(f"{path}: {exc}") from None
+        if not isinstance(listed, dict):
+            raise Conflict(f"{path}: mcpServers is not an object")
+        servers.update(listed)
+    return servers
+
+
+def refs(value: object) -> set[str]:
+    if isinstance(value, str):
+        return set(REF.findall(value))
+    if isinstance(value, dict):
+        return set().union(*(refs(v) for v in value.values())) if value else set()
+    if isinstance(value, list):
+        return set().union(*(refs(v) for v in value)) if value else set()
+    return set()
+
+
+def descriptor(name: str, server: dict, home: Path) -> dict:
+    """The credential_exec descriptor for one definition: stdio runs as is, http/sse through mcp-remote."""
+    kind = server.get("type") or ("stdio" if "command" in server else "http")
+    env = dict(server.get("env") or {})
+    headers = dict(server.get("headers") or {})
+    if kind == "stdio":
+        argv = [server["command"], *server.get("args", [])]
+        if refs(argv):
+            raise Conflict(f"{name}: a credential reference in command or args would show in the process list")
+    elif kind in ("http", "sse"):
+        bridge = shutil.which("mcp-remote")
+        if not bridge:
+            raise Conflict(f"{name}: mcp-remote is not on PATH, needed to bridge a {kind} server to stdio")
+        argv = [bridge, server["url"]] + (["--transport", "sse-only"] if kind == "sse" else [])
+    else:
+        raise Conflict(f"{name}: unknown server type {kind!r}")
+    names = sorted(refs(env) | refs(headers))
+    source = str(server.get("credentialSource") or "")
+    if names and source not in STORES:
+        raise Conflict(f"{name}: credentialSource must be work or personal when the entry names a credential")
+    file = str(home / STORES[source][2:]) if names else None
+    data = {"version": 1, "file": file, "vars": names, "env": env, "argv": argv}
+    if headers:
+        data["headers"] = headers
+    return data
+
+
+def entries(name: str, server: dict, home: Path) -> dict[str, dict]:
+    """One rendered server per target file."""
+    encoded = base64.b64encode(json.dumps(descriptor(name, server, home)).encode()).decode()
+    command, args = sys.executable, ["-I", str(HELPER), "--descriptor", encoded]
+    stdio = {"type": "stdio", "command": command, "args": args}
+    return {
+        ".mcp.json": stdio,
+        # Devin starts servers with a minimal environment; the helper and mcp-remote need HOME.
+        ".devin/mcp_config.local.json": {**stdio, "env": {"HOME": str(home)}},
+        "opencode.json": {"type": "local", "command": [command, *args]},
+    }
+
+
+def tracked(repo: Path, rel: str) -> bool:
+    probe = subprocess.run(["git", "-C", str(repo), "ls-files", "--error-unmatch", rel],
+                           capture_output=True, text=True, check=False)
+    return probe.returncode == 0
+
+
+def exclude_file(repo: Path) -> Path | None:
+    probe = subprocess.run(["git", "-C", str(repo), "rev-parse", "--git-path", "info/exclude"],
+                           capture_output=True, text=True, check=False)
+    if probe.returncode:
+        return None
+    path = Path(probe.stdout.strip())
+    return path if path.is_absolute() else repo / path
+
+
+def render_file(repo: Path, rel: str, wanted: dict[str, dict], managed: set[str],
+                mode: str) -> Result:
+    """Merge the wanted servers into one project file; other keys and foreign servers stay."""
+    part, path = "repo-mcp", repo / rel
+    # OpenCode V2 keeps servers under mcp.servers (BOM.md); the others use the MCP-standard root key.
+    keys = ("mcp", "servers") if rel == "opencode.json" else ("mcpServers",)
+    if tracked(repo, rel):
+        return Result(part, "skip", f"{path}: tracked by git, not written")
+    current: dict = {}
+    node: dict = {}
+    if path.exists():
+        try:
+            current = json.loads(path.read_text(encoding="utf-8"))
+            node = current
+            for key in keys:
+                node = node.get(key, {}) if isinstance(node, dict) else None
+            if not isinstance(current, dict) or not isinstance(node, dict):
+                raise ValueError(f"{'.'.join(keys)} is not an object")
+        except (OSError, ValueError) as exc:
+            return Result(part, "conflict", f"{path}: {exc}; not written")
+    servers = {n: s for n, s in node.items() if n not in managed}
+    servers.update(wanted)
+    desired = json.loads(json.dumps(current))
+    parent = desired
+    for key in keys[:-1]:
+        parent = parent.setdefault(key, {})
+    if servers:
+        parent[keys[-1]] = servers
+        if rel == "opencode.json" and not current:
+            desired["$schema"] = "https://opencode.ai/config.json"
+    else:
+        parent.pop(keys[-1], None)
+        if not parent and len(keys) > 1:
+            desired.pop(keys[0], None)
+    if desired == current:
+        return Result(part, "ok", f"{path}")
+    if not desired or desired == {"$schema": "https://opencode.ai/config.json"}:
+        if mode == "check":
+            return Result(part, "DRIFT", f"{path}: stale, would be removed")
+        if mode == "dry":
+            return Result(part, "would", f"remove {path}")
+        path.unlink(missing_ok=True)
+        return Result(part, "changed", f"removed {path}")
+    if mode == "check":
+        return Result(part, "DRIFT", f"{path}: {', '.join(sorted(wanted)) or 'no servers'}")
+    if mode == "dry":
+        return Result(part, "would", f"write {path}: {', '.join(sorted(wanted)) or 'no servers'}")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps(desired, indent=2) + "\n", encoding="utf-8")
+    os.replace(tmp, path)
+    return Result(part, "changed", f"wrote {path}: {', '.join(sorted(wanted)) or 'no servers'}")
+
+
+def render_exclude(repo: Path, mode: str) -> Result | None:
+    path = exclude_file(repo)
+    if path is None:
+        return Result("repo-mcp", "conflict", f"{repo}: not a git repository")
+    lines = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
+    missing = [f"/{rel}" for rel in FILES if f"/{rel}" not in lines]
+    if not missing:
+        return None
+    if mode == "check":
+        return Result("repo-mcp", "DRIFT", f"{path}: {' '.join(missing)} not excluded")
+    if mode == "dry":
+        return Result("repo-mcp", "would", f"exclude {' '.join(missing)} in {path}")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a", encoding="utf-8") as stream:
+        if lines and lines[-1] != "":
+            stream.write("\n")
+        stream.write("\n".join(missing) + "\n")
+    return Result("repo-mcp", "changed", f"excluded {' '.join(missing)} in {path}")
+
+
+def registered(repos_dir: Path) -> list[Path]:
+    return sorted({Path(os.path.realpath(p)) for p in repos_dir.iterdir() if p.is_symlink()}) \
+        if repos_dir.is_dir() else []
+
+
+def run(home: Path, store: Path, repos_dir: Path, mode: str, forget: Path | None) -> list[Result]:
+    try:
+        servers = load_store(store)
+    except Conflict as exc:
+        return [Result("repo-mcp", "conflict", f"store: {exc}")]
+    managed = set(servers)
+    wanted: dict[str, dict[str, dict]] = {rel: {} for rel in FILES}
+    results: list[Result] = []
+    for name, server in servers.items():
+        if server.get("scope") != "repo" or server.get("enabled") is False:
+            continue
+        try:
+            for rel, entry in entries(name, server, home).items():
+                wanted[rel][name] = entry
+        except (Conflict, KeyError) as exc:
+            results.append(Result("repo-mcp", "conflict", f"{exc}; {name} skipped"))
+    if forget:
+        return results + [render_file(forget, rel, {}, managed, mode) for rel in FILES]
+    repos = registered(repos_dir)
+    if not repos:
+        return results + [Result("repo-mcp", "note", "no repos registered (bootstrap.sh --add-repo <dir>)")]
+    for repo in repos:
+        if not repo.is_dir():
+            results.append(Result("repo-mcp", "conflict", f"{repo}: registered repo is missing"))
+            continue
+        exclude = render_exclude(repo, mode)
+        if exclude:
+            results.append(exclude)
+            if exclude.action == "conflict":
+                continue
+        results += [render_file(repo, rel, wanted[rel], managed, mode) for rel in FILES]
+    return results
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--check", action="store_true", help="report drift without writing")
+    ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--store", help="definition store directory (default ~/.secrets)")
+    ap.add_argument("--repos-dir", help="registry of repo links (default ~/.config/bootstrap/repos.d)")
+    ap.add_argument("--forget", help="remove the store's servers from this repo's files instead")
+    args = ap.parse_args(argv)
+    home = Path(os.environ.get("HOME") or Path.home())
+    store = Path(args.store) if args.store else home / ".secrets"
+    repos_dir = Path(args.repos_dir) if args.repos_dir else home / ".config/bootstrap/repos.d"
+    mode = "check" if args.check else "dry" if args.dry_run else "apply"
+    results = run(home, store, repos_dir, mode, Path(args.forget).resolve() if args.forget else None)
+    for result in results:
+        print(result.line())
+    return 1 if any(r.action in PROBLEMS for r in results) else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

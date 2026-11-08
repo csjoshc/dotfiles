@@ -3,6 +3,14 @@
 Why the standing rules in `AGENTS.md` exist.
 Each entry is a rule an agent should not re-propose changing, with the history that earned it.
 
+## Work MCP servers are repo-scoped, rendered by one writer (2026-11-08)
+
+Work MCP servers sat in every user-scope config (OMP default profile, Claude user scope, Devin, OpenCode), so a personal repo loaded work tools and paid their schema on each turn (about 2.5k tokens of MCP route index in OMP).
+The condition that matters is "is this a work repo", not "which launcher started the agent", so a pack marks a definition `"scope": "repo"` and `harness/repo_mcp.py` renders it into the project MCP files of repos registered with `bootstrap.sh --add-repo`.
+This is the one automated MCP writer: it writes repo-local, git-excluded files from one definition, never a native consumer config, so the "no bulk MCP writer" rule for native bindings stands.
+A registry of repos (`~/.config/bootstrap/repos.d/`, the `packs.d` idiom) exists because the need recurs: every registered repo re-renders when a helper path, bridge or definition changes.
+Rejected: a launcher per harness (Devin has no config-dir override, and a launcher cannot tell a work repo from a personal one), committed project MCP files (team repos, machine paths), and per-repo hand edits (stale on the first path change).
+
 ## No hosted CI (2026-11-07)
 
 GitHub Actions stopped running on 2026-11-04 over account billing and will not be paid for, so the workflow is deleted.
