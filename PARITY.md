@@ -118,7 +118,7 @@ Claude's idle notification is not wired: it fires about a minute after the agent
 
 ## Windows frontend acceptance
 
-Windows Terminal uses `windows/terminal.json` with WSL/tmux macros.
+Windows Terminal keeps the user's own settings; bootstrap no longer installs a profile or bindings for it.
 WezTerm uses `wezterm/herdr/` in its WSL domain by default, with explicit tmux and native backups.
 The existing Windows acceptance evidence below predates Herdr and does not verify the new default.
 Both use `wsl/` for Linux process identity, leases and session guards.

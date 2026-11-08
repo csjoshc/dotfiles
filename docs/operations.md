@@ -103,7 +103,7 @@ Its pane and server constraints are in `wezterm/docs/api-gotchas.md`; do not res
 ## Shortcuts
 
 The generated `docs/terminal-bindings.md` covers iTerm2 and WezTerm; its Windows Terminal column shows upstream defaults, not this repo's configured bindings.
-For Windows Terminal's managed bindings, see `windows/terminal.json` and `docs/windows.md#terminal-and-development-workflow`.
+Bootstrap no longer manages Windows Terminal bindings; see `docs/windows.md#terminal-and-development-workflow`.
 `Cmd+/` (`Alt+/` on Windows) opens each terminal's shortcut helper.
 Change a shortcut through `PARITY.md` and the native definitions it names, never here.
 

@@ -8,7 +8,7 @@ Run these checks from the repository root after changing Windows or WSL code:
 - `bash wsl/tests/run.sh` — Linux runtime contracts, run inside WSL.
 - `bash wsl/tests/run.sh --acceptance` — WSL live compiler and tmux acceptance, run inside WSL.
 - `python windows/tests/wsl_bridge.py -v` — native bridge, WSL path and startup-vault checks.
-- `python -B tools/dt.py` - read-only status for the configured host, Windows Terminal and WSL environment.
+- `python -B tools/dt.py` - read-only status for the configured host and WSL environment.
 
 ## Interactive checks
 
