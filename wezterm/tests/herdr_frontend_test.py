@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from tmux_frontend_test import WEZ, WEZTERM, show_keys
+from wezterm_support import WEZ, WEZTERM, show_keys
 
 
 @unittest.skipUnless(Path(WEZTERM).exists() or shutil.which("wezterm"), "WezTerm not installed")
@@ -26,7 +26,7 @@ return {{}}
                        XDG_STATE_HOME=str(config / "state"), WEZTERM_FRONTEND="herdr")
             result = subprocess.run(
                 [WEZTERM, "--config-file", str(config / "wezterm.lua"), "show-keys"],
-                env=env, capture_output=True, text=True, timeout=15,
+                env=env, capture_output=True, encoding="utf-8", errors="replace", timeout=15,
             )
             return result.stdout + result.stderr
 
@@ -80,7 +80,7 @@ return {{}}
                    "XDG_CONFIG_HOME": str(config / "config"), "XDG_STATE_HOME": str(config / "state")}
             result = subprocess.run(
                 [WEZTERM, "--config-file", str(config / "wezterm.lua"), "show-keys"],
-                env=env, capture_output=True, text=True, timeout=15,
+                env=env, capture_output=True, encoding="utf-8", errors="replace", timeout=15,
             )
             self.assertIn("SELECTED:herdr", result.stdout + result.stderr)
 
@@ -147,7 +147,7 @@ print("HEADLESS-HERDR:ok")
         with tempfile.TemporaryDirectory() as directory:
             config = Path(directory)
             (config / "wezterm.lua").write_text(f"""
-package.path = package.path .. ";{WEZ}/lib/?.lua"
+package.path = package.path .. ";{WEZ.as_posix()}/lib/?.lua"
 local ok, result = pcall(function() return require("frontend").selected() end)
 print("SELECTION:" .. tostring(ok) .. ":" .. tostring(result))
 return {{}}
