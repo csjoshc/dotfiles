@@ -11,7 +11,7 @@ Run it through [`longrun.sh`](scripts/longrun.sh); its header documents every su
 lr=~/dotfiles/skills/shared/scripts/longrun.sh
 "$lr" start changed --dir <scratchpad dir> -- tests/run.sh --changed   # prints the log path and an ETA
 "$lr" wait <log> --max 0                                                # 0 pass, 1 fail, 75 still running
-"$lr" start strict --serial strict --notify -- tests/run.sh --strict    # queued host-wide, result typed into this pane
+"$lr" start strict --serial strict:2 --notify -- tests/run.sh --strict  # queued host-wide, result typed into this pane
 ```
 
 - Claude Code: run `longrun.sh wait <log> --max 0` with `run_in_background`; its completion notice wakes you.
@@ -29,10 +29,11 @@ lr=~/dotfiles/skills/shared/scripts/longrun.sh
 
 Several agents share this machine, and full suites overlapping is what makes timing tests flake and budgets overrun.
 
-- A full-suite run goes through a class queue: `--serial strict` holds `/tmp/longrun-strict-<uid>.lock` (the container gate's `gate_lock.py`) for the run, one job of the class per host at a time.
+- A full-suite run goes through a class queue: `--serial strict:2` holds one of `/tmp/longrun-strict-<uid>.lock.{1,2}` (the container gate's `gate_lock.py`) for the run, so at most two jobs of the class run per host; `CLASS` alone means one.
   The log says whom it waits for (`waiting for the strict queue (held by <name> in <dir>, log <path>)`), and the ETA history counts the run, not the wait.
   `--fast` and the edit loop stay unqueued; `--changed` is unqueued unless it runs most suites.
 - `--notify` types the job's result line into the pane you started it from, with Enter, so it arrives as your next message (`pane-notify.sh`; Herdr, tmux, WezTerm and iTerm2).
+  It types only when that pane's input line is empty or shows the harness's placeholder; a draft in progress makes it wait (up to 10 min, then it gives up and the log says so), because an Enter into a half-typed message sends it.
   Hand the job off: end the turn with what runs, the log path and `longrun.sh status`'s queue line, and nothing else pending on it.
   When the line arrives, run `longrun.sh wait <log>`; it returns at once with the summary, and the log is the evidence as before.
   A job started without `--notify` is still waited on in the turn.

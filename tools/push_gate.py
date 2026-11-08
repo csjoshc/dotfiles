@@ -21,7 +21,7 @@ from pathlib import Path
 ZERO = "0" * 40
 # The merge gate and branch protection own these.
 OPEN = ("refs/heads/main", "refs/heads/master")
-RUN = "~/dotfiles/skills/shared/scripts/longrun.sh start strict --serial strict --notify -- tests/run.sh --strict"
+RUN = "~/dotfiles/skills/shared/scripts/longrun.sh start strict --serial strict:2 --notify -- tests/run.sh --strict"
 ALLOWLIST = "tests/known-failures.toml"
 KINDS = ("test",)
 KEYS = {"kind", "match", "why", "follow_up"}

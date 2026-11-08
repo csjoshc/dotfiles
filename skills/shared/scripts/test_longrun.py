@@ -285,7 +285,8 @@ def queue_class():
     """A serial class of this test's own, so its lock never meets a real run's; the lock file is removed after."""
     name = f"test-{uuid.uuid4().hex[:12]}"
     yield name
-    Path(f"/tmp/longrun-{name}-{os.getuid()}.lock").unlink(missing_ok=True)
+    for slot in Path("/tmp").glob(f"longrun-{name}-{os.getuid()}.lock.*"):
+        slot.unlink(missing_ok=True)
 
 
 def wait_until(condition, seconds=5):
@@ -315,7 +316,7 @@ def test_serial_jobs_of_one_class_run_one_at_a_time_and_say_whom_they_wait_for(j
     time.sleep(0.3)
     assert not ran(log_b), "the second job ran while the first held the queue"
     status = longrun("status", "--dir", str(tmp_path / "logs")).stdout
-    assert f"queue {queue_class}: held by strict in " in status, status
+    assert f"queue {queue_class} slot 1: held by strict in " in status, status
     assert re.search(r"strict queued \S+ for the " + queue_class + " queue: strict in ", status), status
 
     rel_a.touch()
@@ -326,7 +327,26 @@ def test_serial_jobs_of_one_class_run_one_at_a_time_and_say_whom_they_wait_for(j
     assert w.returncode == 0
     assert re.search(r"^waited \d+s for the " + queue_class + " queue$", Path(log_b).read_text(), re.M)
     assert re.search(r"longrun: exit=0 after \S+ \(\S+ of it queued\)", Path(log_b).read_text())
-    assert f"queue {queue_class}: free" in longrun("status", "--dir", str(tmp_path / "logs")).stdout
+    assert f"queue {queue_class} slot 1: free" in longrun("status", "--dir", str(tmp_path / "logs")).stdout
+
+
+def test_a_class_two_wide_runs_two_jobs_and_queues_the_third(jobs, tmp_path, queue_class):
+    rels = [tmp_path / f"release-{i}" for i in range(3)]
+    logs = [jobs("strict", HOLD, tmp_path / "logs", "--serial", f"{queue_class}:2", RELEASE=str(rel))[0] for rel in rels]
+    assert wait_until(lambda: ran(logs[0]) and ran(logs[1]))
+    assert wait_until(lambda: "waiting for the " + queue_class + " queue (held by " in Path(logs[2]).read_text())
+    time.sleep(0.3)
+    assert not ran(logs[2])
+    status = longrun("status", "--dir", str(tmp_path / "logs")).stdout
+    assert status.count(f"queue {queue_class} slot ") == 2 and f"queue {queue_class} slot 2: held by" in status, status
+    # Both holders are named, so the waiter knows what it is behind.
+    assert Path(logs[2]).read_text().count(f"log {tmp_path}") == 2
+    rels[1].touch()
+    assert longrun("wait", logs[1], "--max", "0").returncode == 0
+    assert wait_until(lambda: ran(logs[2]))
+    for rel in (rels[0], rels[2]):
+        rel.touch()
+    assert all(longrun("wait", log, "--max", "0").returncode == 0 for log in logs)
 
 
 def test_the_eta_history_counts_the_run_and_not_the_queue_wait(jobs, tmp_path, queue_class):
@@ -373,3 +393,43 @@ def test_notify_without_a_pane_is_recorded_in_the_log_and_the_job_still_ends(job
     assert longrun("wait", log, "--max", "0").returncode == 0
     text = Path(log).read_text()
     assert "pane-notify: no pane to type into; longrun: lonely exit=0" in text and "notify failed" in text, text
+
+
+NOTIFY = SCRIPT.with_name("pane-notify.sh")
+
+
+def tmux_pane(server, command):
+    """A private tmux server whose only pane runs `command`; returns (pane id, TMUX env value)."""
+    subprocess.run(["tmux", "-L", server, "new-session", "-d", "-x", "200", "-y", "20", command], check=True, timeout=10)
+    pane, sock = subprocess.run(["tmux", "-L", server, "display-message", "-p", "#{pane_id} #{socket_path}"],
+                                capture_output=True, text=True, check=True, timeout=10).stdout.split()
+    return pane, f"{sock},0,0"
+
+
+@pytest.mark.parametrize("screen,typed_expected", [
+    ("", True),                                     # a program with no prompt line: free
+    ("❭ Guide Devin while it works", True),         # the harness's idle placeholder: free
+    ("> ", True),                                   # an empty prompt: free
+    ("❭ we want things to be", False),              # a draft: never submitted
+    ("› half typed", False),
+], ids=["no-prompt", "placeholder", "empty-prompt", "devin-draft", "codex-draft"])
+def test_notify_types_only_when_the_input_line_holds_no_draft(tmp_path, screen, typed_expected):
+    if not shutil.which("tmux"):
+        pytest.skip("tmux is the pane this test can observe")
+    server, typed = f"lr-{uuid.uuid4().hex[:8]}", tmp_path / "typed"
+    # The pane shows `screen` as what a harness would draw, then reads what gets typed into a file.
+    pane, tmux_env = tmux_pane(server, f"printf %s {shlex.quote(screen)}; cat > {shlex.quote(str(typed))}")
+    try:
+        time.sleep(0.3)
+        env = {**os.environ, "TMUX": tmux_env, "TMUX_PANE": pane, "HERDR_SOCKET_PATH": "", "WEZTERM_PANE": "",
+               "ITERM_SESSION_ID": "", "PANE_NOTIFY_WAIT": "1", "LANG": "C", "LC_ALL": "C"}
+        r = subprocess.run([BASH, str(NOTIFY), "longrun: x exit=0"], env=env, capture_output=True, text=True, timeout=30)
+        subprocess.run(["tmux", "-L", server, "send-keys", "-t", pane, "C-d"], timeout=10)  # ends cat, flushing the file
+        time.sleep(0.3)
+        got = typed.read_text() if typed.exists() else ""
+        if typed_expected:
+            assert (r.returncode, got) == (0, "longrun: x exit=0\n"), (r.stdout, r.stderr, got)
+        else:
+            assert r.returncode == 1 and got == "" and "held a draft" in r.stderr, (r.stdout, r.stderr, got)
+    finally:
+        subprocess.run(["tmux", "-L", server, "kill-server"], capture_output=True, timeout=10)
