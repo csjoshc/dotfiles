@@ -16,13 +16,13 @@ implementation. Bare `/todo` drives. `/todo auto` is an alias.
 - **Manual:** do the orchestrator's bookkeeping, then emit the next stage's prompt instead of running it ([Manual](#manual)).
    The user runs that prompt and passes its last line (the builder's `RESULT:` line, the reviewer's verdict line, or the gate review's `GATE` line) to the next `/todo manual`.
 
-**Drive modes** each change one part of the drive for one invocation, and they
-combine, as in `/todo ask big <work>`. Read a mode's file only when it is named:
+A drive lands every ticket as a commit on one feature branch, for one PR and
+one merge at the end; a ticket that must ship on its own is its own plan.
 
-- **`ask`:** hold each increment until its open decisions are answered and
-  recorded. See [references/ask-mode.md](references/ask-mode.md).
-- **`big`:** land every ticket as a commit on one branch, for one PR and one
-  merge at the end. See [references/big-mode.md](references/big-mode.md).
+**Drive mode** `ask` changes one part of the drive for one invocation, as in
+`/todo ask <work>`: hold each increment until its open decisions are answered
+and recorded. Read [references/ask-mode.md](references/ask-mode.md) only when
+it is named.
 
 **Endpoints** set where the run stops. Say one after the request, as in
 `/todo <work> through PR`:
@@ -48,6 +48,7 @@ the relevant skill directly. For frontend UI work, that entry is `/ui`.
 Full: challenge → spec → build
 Lite: spec → build
 Build: subagent per ticket; /tdd + /verify; Stage NEW → BUILD → COMPLETE
+Land: each ticket's commit onto the one feature branch
 Endpoint: build (default) → PR → merge-ready
 ```
 
@@ -70,7 +71,6 @@ The [drive loop](references/auto-driver.md) owns the ordering and recovery rules
 Run it in `/retro` to judge a change to the pipeline by its rework and landing-failure rates, not by anecdote.
 
 Every ticket builds and commits on its own branch; there is no uncommitted build mode.
-The helper does not automate the `Lands: alone` standalone-PR step.
 
 ## Drive
 
@@ -96,8 +96,8 @@ Follow [references/auto-driver.md](references/auto-driver.md).
 For a ticket whose scope changes frontend UI, the BUILD subagent calls the
 Skill tool with `ui` while preserving ticket ACs, `/tdd`, and `/verify`.
 
-Never commit `.agent-local/plan/` or `.agent-local/tickets/`. Push only a
-`Lands: alone` branch or the endpoint's PR branch (auto-driver.md, Build waves). Require a
+Never commit `.agent-local/plan/` or `.agent-local/tickets/`. Push only the
+endpoint's PR branch (auto-driver.md, Build waves). Require a
 clean working tree before the first source change; if it is dirty, ask the
 user to commit, stash, or choose a separate worktree.
 
@@ -115,7 +115,6 @@ In the build, each step is the orchestrator's part of the [drive loop](reference
   For COMPLETE, emit `todo.py brief <dag> review <id>`; otherwise apply the drive loop's one-retry rule.
 - A returned verdict: pass it to `todo.py record <dag>`.
   For VERIFIED, run `todo.py land <dag> <id>`, run the covering suites in its candidate worktree, then pass that log to `todo.py land <dag> <id> --log <log>`.
-  For a `Lands: alone` ticket, emit the `pr-create` prompt for its own branch instead of opening the PR.
   For an ejected ticket, follow the drive loop's after-wave recovery, then emit the resume brief from `todo.py dispatch`.
   DRIFT-DETECTED or EVIDENCE-INSUFFICIENT is the drive loop's halt.
 - A ready gate: emit `todo.py brief <dag> gate <id>`; pass its returned GATE line to `todo.py record <dag>`.
@@ -182,5 +181,4 @@ review comment or rework into a check or standard so it is not repeated.
 - [references/execution-templates.md](references/execution-templates.md): BUILD / resume / review / gate briefs
 - [references/auto-driver.md](references/auto-driver.md): drive loop
 - [references/ask-mode.md](references/ask-mode.md): `ask` decision gate and record
-- [references/big-mode.md](references/big-mode.md): `big` one-branch landing
 - [../shared/EVIDENCE_REVIEWER.md](../shared/EVIDENCE_REVIEWER.md): BUILD evidence review
