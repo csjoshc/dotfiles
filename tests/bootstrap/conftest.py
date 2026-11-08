@@ -64,6 +64,11 @@ class Sandbox:
         self.stub("npm", "exit 0")
         # home() answers the python-tooling check, so this is only a guard against a download.
         self.stub("uv", "exit 0")
+        # lib/skills.sh drives skillshare; without this stub a run would call the real binary against
+        # the throwaway HOME, which has no config. It records each call's argv to $HOME/skillshare-calls
+        # and answers `diff --json` with no targets, so `status` parses it as in sync.
+        self.stub("skillshare", 'echo "$*" >> "$HOME/skillshare-calls"\n'
+                                '[ "$1" = diff ] && echo \'{"targets":[]}\'\nexit 0')
         self.repo = self._copy_repo()
         return self
 

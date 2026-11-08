@@ -75,9 +75,10 @@ def build_seed(base: Path) -> None:
     stub(bin_dir, "dscl", 'echo "NFSHomeDirectory: $HOME"')
     stub(bin_dir, "omp", f'[ "$1" = --version ] && {{ echo omp/0.0.0; exit 0; }}\n'
                          f"exec python3 '{ROOT}/harness/tests/fake_omp.py' \"$@\"")
-    # The skills sync talks to the network; its own suite covers it. A stub that passes stands in.
-    (repo / "skills/sync/sync.py").write_text("import sys\nsys.exit(0)\n")
-    git(repo, "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "commit", "-qam", "stub sync")
+    # lib/skills.sh drives skillshare, which would link the seed home's roots; the stub reports every
+    # target in sync and records its argv when a test asks for it.
+    stub(bin_dir, "skillshare", '[ -n "$DT_TEST_SKILLSHARE_CALLS" ] && echo "$*" >> "$DT_TEST_SKILLSHARE_CALLS"\n'
+                                '[ "$1" = diff ] && echo \'{"targets":[]}\'; exit 0')
     homes = base / "homes"
     seed = homes / "seed"
     (seed / ".local/bin").mkdir(parents=True)
@@ -109,7 +110,7 @@ class RealRepoTests(unittest.TestCase):
     """dt against a copy of this repo's real components.json, a seeded HOME and stub commands.
 
     Nothing here touches the real machine: HOME, state, apps dir and every command that talks to the
-    system (brew, defaults, dscl, omp, the skills sync) are throwaway stubs.
+    system (brew, defaults, dscl, omp, skillshare) are throwaway stubs.
     """
 
     base: Path
@@ -185,12 +186,23 @@ class RealRepoTests(unittest.TestCase):
     def by_id(self, env=None):
         return {c["id"]: c for c in self.plan(env)["components"]}
 
+    def manifest_ids(self):
+        return [e["id"] for e in json.loads((self.repo / "components.json").read_text())["components"]]
+
     def test_clean_seeded_home_is_ok_or_skip_everywhere(self):
+        # Every row but brew-shadow: bin/ shadows Homebrew's skillshare on purpose, so on a machine that has
+        # the formula that check reports the stub; the test below keeps it to the stubs.
+        self.restrict(*(cid for cid in self.manifest_ids() if cid != "brew-shadow"))
         self.stamp_all()
         result = self.dt("--json")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         bad = {c["id"]: c["state"] for c in json.loads(result.stdout)["components"] if c["state"] not in ANY_STATE}
         self.assertEqual(bad, {})
+
+    def test_brew_shadow_names_only_the_fixture_stubs(self):
+        self.restrict("brew-shadow")
+        out = self.by_id()["brew-shadow"]["check_output"]
+        self.assertEqual([line for line in out.splitlines() if str(self.bin) not in line], [], out)
 
     def test_a_removed_link_reaches_dt_as_drift(self):
         """lib/check.sh's classes are owned by tests/bootstrap/check_test.py; this row runs one through dt."""
@@ -224,6 +236,18 @@ class RealRepoTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("skipped", result.stdout)
         self.assertFalse(Path(self.env["DT_TEST_BREW_MARK"]).exists(), "brew bundle ran without --yes brew")
+
+    def test_skills_component_checks_and_applies_through_skillshare(self):
+        """The real manifest's skills row: lib/check.sh skills and lib/skills.sh apply, both through skillshare."""
+        self.restrict("skills")
+        calls = self.base / f"skillshare{self.n}.calls"
+        env = {"DT_TEST_SKILLSHARE_CALLS": str(calls)}
+        result = self.dt("up", "skills", env=env)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("up skills: applied", result.stdout)
+        # The plan's check, the apply, then the check dt re-observes with before it stamps the ledger.
+        self.assertEqual(calls.read_text().splitlines(), ["diff -g --json", "sync -g", "diff -g --json"])
+        self.assertEqual(self.by_id(env)["skills"]["state"], "ok")
 
     # Notify-only owners.
     NOTIFY_SET = ("vscode", "obsidian", "vaults", "git", "agent-links", "zsh")

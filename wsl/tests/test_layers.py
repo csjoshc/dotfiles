@@ -23,9 +23,12 @@ class LayersTests(unittest.TestCase):
         self.env['CODEX_HOME'] = str(self.home / '.codex')
         tools = self.base / 'tools/bin'
         tools.mkdir(parents=True)
-        python = tools / 'python3'
-        python.write_text(f'''#!/bin/bash\nif [[ $1 == */skills/sync/sync.py ]]; then\n  echo \"$*\" >> \"$HOME/sync-order\"\n  exit \"${{SYNC_FAIL:-0}}\"\nfi\nexec {shlex.quote(sys.executable)} \"$@\"\n''')
-        python.chmod(0o755)
+        (tools / 'python3').symlink_to(sys.executable)
+        # lib/skills.sh's one external boundary: each call lands in $HOME/sync-order, in order.
+        skillshare = tools / 'skillshare'
+        skillshare.write_text('#!/bin/bash\necho "$*" >> "$HOME/sync-order"\n'
+                              '[[ $1 == diff ]] && echo \'{"targets":[]}\'\nexit "${SYNC_FAIL:-0}"\n')
+        skillshare.chmod(0o755)
         self.env['PATH'] = str(tools) + ':' + self.env.get('PATH', '/usr/bin:/bin')
 
     def run_layer(self, action, dry=0):
@@ -91,7 +94,7 @@ class LayersTests(unittest.TestCase):
     def git(self, *args):
         return subprocess.check_output(["git", *map(str, args)], env=self.env, text=True).strip()
 
-    def test_sync_uses_repository_script_and_private_starter(self):
+    def test_sync_runs_skillshare_and_seeds_private_starter(self):
         r = self.run_layer("wsl_agent_sync")
         self.assertEqual(r.returncode, 0, r.stderr)
         master = self.home / ".secrets/mcp.json"
@@ -99,8 +102,11 @@ class LayersTests(unittest.TestCase):
         self.assertEqual(data["mcpServers"], {})
         self.assertFalse(data["_exampleServers"]["example-http"]["enabled"])
         self.assertEqual(master.stat().st_mode & 0o777, 0o600)
-        self.assertIn(str(ROOT / "skills/sync/sync.py"), (self.home / "sync-order").read_text())
+        # The sync is the last skillshare call; pins, when the checkout has any, come before it.
+        self.assertEqual((self.home / "sync-order").read_text().splitlines()[-1], "sync -g")
         self.assertFalse((self.home / ".skills").exists())
+        self.assertEqual(self.run_layer("wsl_agent_sync", dry=1).returncode, 0)
+        self.assertEqual((self.home / "sync-order").read_text().splitlines()[-1], "sync -g --dry-run")
         master.write_text('{"mcpServers":{"mine":{"command":"keep"}}}')
         before = master.read_bytes()
         self.assertEqual(self.run_layer("wsl_agent_sync").returncode, 0)
