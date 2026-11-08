@@ -8,9 +8,3 @@ kind = "budget"
 match = "skills/todo/scripts/test_todo_git.py::*"
 why = "These tests drive real git landings within a few seconds of their slow budget; which one goes over depends on load."
 follow_up = "Build the landing fixture once per worker or raise the case's budget (skills/tdd/TEST_CRAFT.md#fast-suites)."
-
-[[failure]]
-kind = "budget"
-match = "wsl/tests/test_tmux_shortcuts.py::TmuxShortcutTests::*"
-why = "Unmarked tests drive a real tmux server in the container; two of them take about 4 s against 2.2 s each run."
-follow_up = "Mark the tmux-driving tests slow or move their setup in-process (skills/tdd/TEST_CRAFT.md#fast-suites)."
