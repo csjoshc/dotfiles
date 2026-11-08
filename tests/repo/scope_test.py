@@ -204,6 +204,14 @@ def test_ubuntu_check_inputs_select_the_wsl_suite():
         assert "wsl" in real_groups(path), path
 
 
+def test_only_the_helper_selects_the_container_suites():
+    for path in ("tests/container/run.sh", "tests/container/gate_lock.py", "tests/container/Dockerfile"):
+        assert {"wsl", "windows", "wezterm"} <= set(real_groups(path)), path
+    # Its own test runs against a fake docker; editing it must not cost three container passes.
+    groups = real_groups("tests/container/container_run_test.py")
+    assert "container" in groups and {"wsl", "windows", "wezterm"} & set(groups) == set(), groups
+
+
 def test_a_skill_doc_does_not_select_the_wsl_suite():
     assert "wsl" not in real_groups("skills/pr-review/SKILL.md")
 
