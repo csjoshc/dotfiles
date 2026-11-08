@@ -25,7 +25,7 @@ A change to one column is not done until the other columns are updated or a gap 
 | Pane/tab close shortcuts | stock iTerm2 confirmation behavior | `wezterm/tmux/close-pane.sh`: immediate; Claude gets Ctrl+C then `/exit`, Codex `/quit`, up to 5 s | `panes.lua`, `shortcuts.lua`: immediate, including the last pane/tab; a Claude or Codex pane gets Ctrl+C, `/exit` or `/quit` and up to 5 s to exit first | same, translated shortcuts |
 | Native window close confirmation | stock iTerm2 behavior | no prompt: closing a window detaches its tmux session | `session.lua`: prompts for live local panes; mux windows safely detach without prompting | `session.lua`: prompts, including idle shells |
 | Broadcast typing to every pane in the tab | native menu action | tmux `synchronize-panes`; BROADCAST badge from `@bar_seg_broadcast`, tab signal icon from `@bar_flag` (`wezterm/tmux/tmux.conf`) | `broadcast.lua` | same |
-| Agent waiting (orange) / failed (red) / done (green): pane tint, tab color, badge, notification | `notify.sh` OSC 11 + Session Status + datagram to daemon | `notify.sh` tmux route over `wsl/notify.sh` pane options: pane tint (`window-style`), tab pill and right badges (`@bar_` formats), cleared on pane focus, OSC 777 banner only when no window is in front | `notify.sh` OSC 11 + SetUserVar; `agent_status.lua` | WezTerm WSL panes: `notify.sh` hands off to `wsl_bridge.py` (status file + tint); PowerShell panes: `notify.ps1` status files, no tint. Windows Terminal WSL panes: native title + OSC 9;4 taskbar progress; no dynamic tab tint/color or badge |
+| Agent waiting (orange) / failed (red) / done (green): pane tint, tab color, badge, notification | `notify.sh` OSC 11 + Session Status + datagram to daemon | `notify.sh` tmux route over `wsl/notify.sh` pane options: pane tint (`window-style`), tab pill and right badges (`@bar_` formats), cleared on pane focus, OSC 777 banner only when no window is in front | `notify.sh` OSC 11 + SetUserVar; `agent_status.lua` | WezTerm WSL panes: `notify.sh` hands off to `wsl_bridge.py` (status file + tint); PowerShell panes: `notify.ps1` status files, no tint |
 | Jump to the next agent that needs you: waiting, then failed, then done | daemon RPC `bootstrap_jump_agent` | `wsl/jump-agent.py` | `agent_status.lua` | Alt+Shift+A |
 | Save pane scrollback to `.handoff/` and copy its absolute path | `bootstrap_save_scrollback` on Cmd+Shift+S sends OSC 52; managed `AllowClipboardAccess` must be enabled | `wsl/scrollback.py` | `export.lua` on Cmd+Shift+S uses the GUI clipboard API | Alt+Shift+S; clipboard contains the pane filesystem's path, including Linux paths for WSL |
 | Shortcut help | daemon RPC `bootstrap_shortcut_help` on Cmd+/ | `shortcuts.lua` palette on Cmd+/ (same list) | `shortcuts.lua` palette on Cmd+/ | Alt+/ |
@@ -58,7 +58,6 @@ Exports go to the Git root's `.handoff/`, or the home directory's `.handoff/` ou
 | iTerm2 daemon and shortcut help | `iterm2/tests/daemon_test.py` `ScrollbackTests`: repository/nested cwd and home fallback, history plus visible lines, spaces/Unicode, decoded OSC 52 path, no copy after write failure | Run the updated daemon and press Cmd+Shift+S; paste the path and open the transcript. The installer snapshots the daemon, so editing the checkout alone does not update the running copy. |
 | WezTerm Mac and Windows shortcuts | `wezterm/tests/logic_test.lua`: invoke the bound save callback, read the file at clipboard publication, check the notification and write-failure behavior; `windows_test.lua` checks platform shortcut parity | Verify the real GUI clipboard on each OS; the Windows WSL crossing still requires `wezterm/tests/run.ps1` on Windows. |
 | Generated mapping and help descriptions | `tests/terminal_bindings_test.py`: `scrollback.save_handoff` descriptions/chords, iTerm2 RPC and clipboard preference, every target and its gaps | Mapping status is configuration evidence, not GUI acceptance. |
-| Windows Terminal | Not in the generated map, since its settings belong to the user; configured WSL/tmux export is covered separately by `wsl/tests/test_tmux_shortcuts.py` | Verify native clipboard delivery through the configured WSL/tmux session on Windows. |
 
 ## Which agents flag in tmux/native backups
 
@@ -86,17 +85,16 @@ Claude's idle notification is not wired: it fires about a minute after the agent
 | Windows-key tab chords | WezTerm Windows | Windows may intercept Windows+T, Windows+W and Windows+1–9 before WezTerm receives them. Their availability is not a parity requirement; use the working Ctrl and Alt shortcuts for tabs and panes. |
 | Inactive panes dim colored text (`inactive_pane_hsb`) | WezTerm tmux backup | WezTerm sees one pane, so its HSB never applies; tmux restyles only default colors, so colored output stays bright in inactive panes |
 | Border along the window edge around the active pane | WezTerm tmux backup | tmux draws borders only between panes; the active pane is marked by its lighter background, blue label and blue shared edges |
-| Active-pane label in the tab pill caps on the bottom pane edge | iTerm2, Windows Terminal | the WezTerm tmux config draws it with `pane-border-format`; iTerm2 keeps its own pane title placement, and parity is not required for this look |
+| Active-pane label in the tab pill caps on the bottom pane edge | iTerm2 | the WezTerm tmux config draws it with `pane-border-format`; iTerm2 keeps its own pane title placement, and parity is not required for this look |
 | Hover color on tabs | WezTerm tmux backup | the tmux status line has no hover state |
-| Light mode (Cmd+Shift+T) | Windows Terminal | WSL zsh and tmux leave the sequence its Alt+Shift+T sends unbound; use tmux prefix T. |
 | Live light-mode switch from WezTerm to iTerm2 | iTerm2 | the daemon reads the state file when iTerm2 gains focus, not on every write; an unfocused iTerm2 window keeps the old colors until then |
 | Relative Cmd/Alt+click paths after `cd` without refocusing | WezTerm tmux backup | tmux does not pass a pane's own OSC 7 through; the frontend sends the pane directory on focus only |
 | OpenCode resumed-session clone and fan-out | WezTerm Mac tmux backup (unverified) | ported through `wsl/procinfo.py` but not run live on Mac; macOS hides the environment of Apple platform binaries, so the service-home check fails closed there |
-| WezTerm tmux presentation | iTerm2, Windows Terminal | WezTerm translates its shortcuts to tmux user keys and renders the shared tmux status line. Windows Terminal has its own native presentation and uses the shared WSL macros. |
+| WezTerm tmux presentation | iTerm2 | WezTerm translates its shortcuts to tmux user keys and renders the shared tmux status line. |
 | Background windows dim | WezTerm tmux backup | same as the native WezTerm gap above |
 | Pick a pane by letter (Cmd+J), swap with a pane by letter (Cmd+Shift+J) | iTerm2 | no such action in iTerm2; `GAPS` in `iterm_profile.py` |
-| Previous/next space (Cmd+Up/Down, Alt+Up/Down on Windows) | iTerm2, WezTerm tmux backup, Windows Terminal | only Herdr spaces (prefix+( and )) and native WezTerm workspaces (`SwitchWorkspaceRelative`) exist; iTerm2 keeps its stock scroll-one-line keys; tmux leaves the chord unbound because `switch-client -p/-n` would put two windows on one session and leave the old one detached for `attach.sh` to prune |
-| Diff review pane, reviewr (Cmd+Shift+V, Alt+Shift+V on Windows) | iTerm2, WezTerm tmux and native backups, Windows Terminal | reviewr (https://github.com/persiyanov/herdr-reviewr) is a Herdr plugin, so only Herdr can host it; by request it is not ported to tmux, whose frontend leaves the chord unbound (`review.toggle = false` in `tmux_frontend.lua`), as does the native backup |
+| Previous/next space (Cmd+Up/Down, Alt+Up/Down on Windows) | iTerm2, WezTerm tmux backup | only Herdr spaces (prefix+( and )) and native WezTerm workspaces (`SwitchWorkspaceRelative`) exist; iTerm2 keeps its stock scroll-one-line keys; tmux leaves the chord unbound because `switch-client -p/-n` would put two windows on one session and leave the old one detached for `attach.sh` to prune |
+| Diff review pane, reviewr (Cmd+Shift+V, Alt+Shift+V on Windows) | iTerm2, WezTerm tmux and native backups | reviewr (https://github.com/persiyanov/herdr-reviewr) is a Herdr plugin, so only Herdr can host it; by request it is not ported to tmux, whose frontend leaves the chord unbound (`review.toggle = false` in `tmux_frontend.lua`), as does the native backup |
 | Clone, fan-out, jump, save scrollback, help | iTerm2 until the Python runtime is installed | the daemon provides them; one-time GUI install |
 | Background windows dim, and dimming deepens while another app is in front | WezTerm | window-level dimming needed `set_config_overrides`, which reloads the config and stalled the GUI (see `look.lua`) |
 | Window movement only from the native title bar | WezTerm | blank/status areas of its tab strip still start a window drag upstream, even with `TITLE`; no config switch disables that path |
@@ -106,8 +104,7 @@ Claude's idle notification is not wired: it fires about a minute after the agent
 | Tab label `<agent> · repo@branch · task`, or `<agent> · <folder> · task` outside a repo | iTerm2 | iTerm2 shows its own session title; the label is built in `agent_status.lua` from the pane's process, cwd and Git |
 | Agent exits before its pane closes | iTerm2, WezTerm tab and window close | iTerm2 would need Cmd+W bound to a daemon RPC, and a stopped daemon (the RPC keys do nothing until it starts) would leave Cmd+W dead; its native close still asks first when a job runs. WezTerm covers the pane shortcut only |
 | Immediate tab close through mouse/context menus | WezTerm | built-in paths still request confirmation upstream; use the configured close shortcuts |
-| Option+click moves the cursor | WezTerm Herdr default, native backups, Windows tmux backup | WezTerm's Lua API exposes no clicked cell (`wezterm/docs/api-gotchas.md`, https://github.com/wezterm/wezterm/issues/1175). Herdr 0.9.5 takes the click as its own and has no click-to-move or mouse bindings. On Windows, Alt+click is WezTerm's open and bypass chord, so tmux never sees it. Windows Terminal with WSL tmux has the binding but is unverified. Wide characters between cursor and click make the tmux arrow count overshoot |
-| Dynamic per-tab agent tint, tab color and badge | Windows Terminal | A native `setTabColor` action and color picker can change a tab, but applications cannot set its color through escape sequences. Agent status uses native title and OSC 9;4 progress instead; there is no per-agent tab color, pane tint or badge ([actions](https://learn.microsoft.com/en-us/windows/terminal/customize-settings/actions), [Terminal tips](https://learn.microsoft.com/en-us/windows/terminal/tips-and-tricks)) |
+| Option+click moves the cursor | WezTerm Herdr default, native backups, Windows tmux backup | WezTerm's Lua API exposes no clicked cell (`wezterm/docs/api-gotchas.md`, https://github.com/wezterm/wezterm/issues/1175). Herdr 0.9.5 takes the click as its own and has no click-to-move or mouse bindings. On Windows, Alt+click is WezTerm's open and bypass chord, so tmux never sees it. Wide characters between cursor and click make the tmux arrow count overshoot |
 | Cmd+Option arrow pane focus as one modifier swap | Windows | Alt+Ctrl+Shift, because Alt+Ctrl is resize (Cmd+Ctrl) |
 | Left/right Option distinction and Option text symbols | Windows | Alt does Cmd's job; Ctrl does word editing |
 | zsh and TUI Meta keys Alt+F/D/T/W/C (word forward, kill word, transpose, copy, fzf cd) | Windows | Alt+letter runs the Cmd action; use Ctrl+arrows, Ctrl+Backspace, and Ctrl+Alt+C for fzf cd |
@@ -118,14 +115,14 @@ Claude's idle notification is not wired: it fires about a minute after the agent
 
 ## Windows frontend acceptance
 
-Windows Terminal keeps the user's own settings; bootstrap no longer installs a profile or bindings for it.
+Native WezTerm is the only Windows frontend; bootstrap leaves an existing Windows Terminal installation and its settings untouched.
 WezTerm uses `wezterm/herdr/` in its WSL domain by default, with explicit tmux and native backups.
 The existing Windows acceptance evidence below predates Herdr and does not verify the new default.
-Both use `wsl/` for Linux process identity, leases and session guards.
+Every backend uses `wsl/` for Linux process identity, leases and session guards.
 
 Run `pwsh -File windows/tests/run.ps1 -AllFrontends` for the combined offline
-gate. Shared Linux contracts run once; native transport contracts run for each
-frontend. The opt-in [desktop probe](tests/terminal/README.md) runs the same scenarios with independent PTY receipts and owned-window screenshots for Windows Terminal and native WezTerm.
+gate. Shared Linux contracts and the native WezTerm transport contracts each run once.
+The opt-in [desktop probe](tests/terminal/README.md) runs the same scenarios with independent PTY receipts and owned-window screenshots for native WezTerm.
 The opt-in tmux GUI test exercises a real WezTerm window moving a live WSL pane into a new window, with the same pane ID and shell PID.
 Physical keyboard and clipboard delivery and an authenticated agent's full approval lifecycle still need interactive verification.
 
@@ -134,11 +131,11 @@ Physical keyboard and clipboard delivery and an authenticated agent's full appro
 | Resumed OpenCode clone/fan-out | WSL/tmux has the owned session-fork transaction. Native WezTerm rejects direct resumed-session replay; its fresh-program leases do not establish resumed-session parity. |
 | Fan-out worktree ownership | In a Git repository, every supported frontend leases one worktree per program cell. Outside Git, clone and fan-out launch fresh programs in the source directory without creating a repository or lease. Git inspection and lease failures still refuse same-checkout program launches. iTerm2 `FanOutTests`, WezTerm `logic_test.lua` F1..F7 and shared tmux tests cover the contract. |
 | Later fan-out allocation failure | Mac (both frontends) keeps the grid: a cell the pool cannot serve opens a plain shell in the source folder and the reason is shown once; no cell ever relaunches the agent in the checkout. Native Windows WezTerm retains already launched children and returns the unspawned owned allocation. tmux attempts rollback of its owned transaction. |
-| Processing status | The shared hook's observed processing title passes in both native desktop sequences. WezTerm uses OSC 1 tab titles to survive ConPTY's synthetic process-title updates, but a native console title command can replace the title until the bridge republishes it. This verifies hook projection; real-agent lifecycle acceptance remains separate. |
-| Background waiting attention | Focused WezTerm panes acknowledge waiting immediately. The Windows desktop probe exercises a background waiting hook on both frontends and captures the app/taskbar. Windows Terminal exposes title/progress and has no dynamic tint/badge; inspect screenshots for native appearance. |
+| Processing status | The shared hook's observed processing title passes in the native WezTerm desktop sequence. WezTerm uses OSC 1 tab titles to survive ConPTY's synthetic process-title updates, but a native console title command can replace the title until the bridge republishes it. This verifies hook projection; real-agent lifecycle acceptance remains separate. |
+| Background waiting attention | Focused WezTerm panes acknowledge waiting immediately. The Windows desktop probe exercises a background waiting hook on native WezTerm and captures the app/taskbar; inspect screenshots for native appearance. |
 | Rename chord | Solved on 2026-10-27: the tab rename chord moved to Cmd/Alt+Shift+L because the NVIDIA overlay registers Alt+R and Alt+Shift+R globally (RegisterHotKey wins before WezTerm; the identical binding opens the renamer on every unclaimed key). Rename on WezTerm stays chord-only: the native tab bar dispatches no mouse events, so iTerm2's double-click rename has no equivalent (upstream wezterm#4795); the tmux bar could bind `DoubleClick1Status` but does not. |
-| Diagram preview | Production SIXEL image transport reaches both native renderers. The installed `/diagram` skill's side-pane preview remains macOS-specific. |
-| Image appearance | Balanced-quadrant screenshot checks reject clipped output. Resizable tmux preview is verified with Windows Terminal plus tmux 3.6a and with WezTerm; direct native image presentation and `/diagram` integration need separate acceptance. |
+| Diagram preview | Production SIXEL image transport reaches the native WezTerm renderer. The installed `/diagram` skill's side-pane preview remains macOS-specific. |
+| Image appearance | Balanced-quadrant screenshot checks reject clipped output. Resizable tmux preview is verified with WezTerm; direct native image presentation and `/diagram` integration need separate acceptance. |
 
 ## tmux backend
 
@@ -162,7 +159,7 @@ The native Windows runner also calls `wezterm/tests/windows_tmux_test.py` and `w
 
 WezTerm uses Herdr as the default and retains explicit tmux/native selection.
 Herdr owns agent detection, attention ordering, blocked/done state and notifications; the custom tmux error/tint/age policy will not be recreated there.
-The user accepted documented gaps for failed-pane retention and Windows Terminal inline images; typing broadcast is a popup relay.
+The user accepted documented gaps for failed-pane retention; typing broadcast is a popup relay.
 The user also selected native Herdr multi-window semantics: native navigation is client-local, but public API focus operations can redirect all attached clients.
 Do not replace these decisions with a parallel custom attention system or an upstream fork.
 The implementation is integrated and focused Mac/runtime checks pass; cross-platform acceptance is incomplete.
@@ -185,7 +182,6 @@ Remove this legacy-cache promotion and its migration-only test after every pre-H
 | Failed-pane retention | Unsupported and accepted; exited panes disappear, including nonzero exits. Native attention is not durable failed-process diagnostics; no retention wrapper is added |
 | Image transport | Kitty adapter requests transport only for an explicit WezTerm host. Installed Herdr 0.9.5 and Chafa 1.18.3 rendered actual Mac one-shot/watch images and redrew after split/resize. Capability negotiation across mixed-host attachments remains unverified |
 | Image acceptance caveats | One-shot was initially blank and displayed in a later capture after a pane snapshot read and another three-second wait; unproved under Herdr, but Chafa 1.18.3 writes nothing until its terminal probe gets a DA1 reply or times out after 5 s, so an unanswered probe would explain it. Ctrl-C in one-shot or watch exits 130 without a traceback and restores the tty, including when Chafa is interrupted mid-probe |
-| Windows Terminal inline images | Unsupported and accepted; an external viewer is not inline-image parity |
 | Multi-client focus | Native navigation is client-local; public API focus can redirect every attached client, accepted without a custom focus layer |
 | Move-to-window | Cmd+Shift+N moves the pane into a new Herdr space in the same window, not a new GUI window: every window attaches to the same server and native navigation is per window, so open another window (Cmd+N) and switch to the space to see it separately. Cmd+Shift+B still breaks a pane out into a tab. Accepted difference from iTerm2 and the tmux/native backups |
 | Acceptance | Normal Mac app launch with the approved live links starts themed Herdr. Restarting the old GUI preserved all three tmux pane PIDs and process generations. Isolated dark/light rendering passed. Native Windows/WSL remains unverified |
@@ -200,7 +196,7 @@ The scope is the functionality this repository uses from tmux, not every feature
 Core navigation and much of the scripting surface exist.
 The difficult work is preserving process/worktree ownership, notification semantics, live-window behavior, terminal protocols and diagnostic retention, not writing TOML.
 Typing broadcast and failed-process retention need upstream support or an explicitly accepted behavioral change.
-Image transport through Windows Terminal and exact presentation remain additional gates.
+Exact image presentation remains an additional gate.
 Keeping tmux as the user's requested explicit backup is intentional; silently falling back to it would hide defects and route helpers to the wrong server.
 
 ### Evidence and limits
@@ -234,7 +230,7 @@ No throughput, memory or multi-client performance claim was tested.
 | Current mechanism | Herdr surface | Port consequence |
 |---|---|---|
 | `tmux.conf`, themes and `source-file` | TOML config, `HERDR_CONFIG_PATH`, XDG directories, `config check`, `server reload-config`; client-local presentation/key settings versus server-owned runtime settings | generate from existing palette and behavior owners; test client and server reload separately; do not assume unknown settings are rejected |
-| `bind-key`, user keys and help | `[keys]` action fields, multiple bindings, prefix/direct/indexed chords, custom command descriptions | preserve behavior IDs from `shortcuts.lua`; replace the tmux-specific `ESC[9000+n~` transport, including WezTerm inherited shortcuts and WT macros |
+| `bind-key`, user keys and help | `[keys]` action fields, multiple bindings, prefix/direct/indexed chords, custom command descriptions | preserve behavior IDs from `shortcuts.lua`; replace the tmux-specific `ESC[9000+n~` transport, including WezTerm inherited shortcuts |
 | `run-shell` macros | `[[keys.command]]` with `type="shell"` for detached scripts, `"popup"` for modal commands, `"pane"` for temporary zoomed panes, or `"plugin_action"` | reuse Python/bash helpers rather than inventing a new macro language; scripts get socket, active pane/tab/workspace IDs and cwd |
 | `display-menu` / `display-popup` | popup commands with cell/percentage geometry; plugin actions and help | fzf-backed selectors are portable; a popup has no pane ID, so use `HERDR_ACTIVE_PANE_ID` or plugin invocation context, never the currently focused pane after a delay |
 | `set-hook` | locally linked plugin manifest with startup and lifecycle event commands; socket event APIs | use existing scripts as argv entrypoints; startup hooks are one-shot, not supervised daemons; distinguish plugin lifecycle events from the narrower stream subscriptions |
@@ -259,9 +255,9 @@ None means implemented.
 | Inactive-pane dimming | active/inactive borders and theme surfaces exist, but no equivalent whole-pane/default-text dimming setting was found | gap; verify rendered behavior before accepting any substitution |
 | Shared light/dark toggle | existing appearance file remains authoritative; Herdr custom light/dark themes, host appearance signals and reload | adapter + verify; update `wsl/appearance.py` and frontend reload routing without a second appearance store |
 | Tab bar, pills, labels, badges and mouse behavior | top tab bar, rename/move, sidebar tokens and right-side commands | adapter + visual gaps; exact pill shapes, per-tab error fills, counts and stock tmux status mouse actions are not established by those APIs |
-| Native title bar and resizable frame | keep WezTerm/WT host configuration; set a Herdr window-title template | config + verify |
+| Native title bar and resizable frame | keep WezTerm host configuration; set a Herdr window-title template | config + verify |
 | Left/right Option distinction | retain host mapping and pass ordinary Meta input through Herdr | host-owned + physical-key verification |
-| OSC 52 clipboard writes | Herdr has clipboard handling; preserve the explicit host permission policy | verify on Mac and both Windows hosts; headless text staging does not prove clipboard delivery |
+| OSC 52 clipboard writes | Herdr has clipboard handling; preserve the explicit host permission policy | verify on Mac and Windows; headless text staging does not prove clipboard delivery |
 | Split, clone, fan-out, zoom and break-out | native split/layout/zoom/move plus the exact-argv plugin launcher; retain treehouse allocation/session-ownership rules | high adapter work; failures must never launch agents in the source checkout or reclaim adopted/dirty worktrees |
 | Move a live pane to a new native window | move within a Herdr server is proven; launch a host window attached to the intended session/workspace | high-risk adapter; independent client focus, new ID resolution, failed host launch and existing-client behavior need proof; moving to another named server is not `pane.move` |
 | Pane/tab close shortcuts | script graceful Claude/Codex exit, bounded wait and explicit close; retain host-specific confirmation policy | adapter + verify; native close alone does not implement the graceful-exit contract |
@@ -286,13 +282,12 @@ None means implemented.
 | Macro menu, file/URL/image pickers and zoxide workspace picker | port `wsl/quick-select.py` and `wsl/workspace.py` onto popup/context/list/focus APIs; retain candidate validation, safe openers and originating-client checks |
 | Copy mode, search, paging, history clear and mouse selection | Herdr exposes copy/search/scroll/clear primitives; test actual key dispatch, scrollback capacity and the no-empty-selection clipboard regression |
 | Failed command diagnostics, `wsl/tmux.conf` | `remain-on-exit failed` has no equivalent config found and the runtime probe removed the failed pane; upstream retention or a deliberately approved replacement is required |
-| SIXEL preview, `wsl/inline-image.py` | Herdr documents Kitty graphics, including WSL/WezTerm; no supported SIXEL forwarding/rendering path was established; Windows Terminal does not expose that Kitty path; external viewing is not inline-preview parity |
+| SIXEL preview, `wsl/inline-image.py` | Herdr documents Kitty graphics, including WSL/WezTerm; no supported SIXEL forwarding/rendering path was established; external viewing is not inline-preview parity |
 | `skills/shared/scripts/side-pane.sh` | choose the actual inner backend before inherited WEZTERM/TMUX identity; preserve cwd, no-focus split, no-Enter staging, multiline rejection and safe close; runtime probe validates only the primitive operations |
 | OpenCode resumed clone/fan-out | port `wsl/opencode_session_{owner,clone,fanout}.py` and `program_clone_lease.py` together; retain owner UID, process generation/TTY, service-home, session fork and lease rollback checks |
 | Agent hooks and shared-service routing | update `wezterm/notify.sh`, `wsl/notify.sh`, `wsl/opencode/bootstrap-notify.js`, Codex/OMP routes and shell terminal-target publication; resolve each event's actual server/terminal, never a service's startup pane |
 | Hook/config ownership | `harness/managed.json` and `harness/apply.py` remain the sole writers for owned agent config; Herdr's integration installer must not become a competing writer; distinguish session-resume hooks from status authority |
-| Native WT title/taskbar/toast and focus freshness | reuse `wsl/toast_*`, `native-notify.py` and terminal identity policy where applicable; Herdr's toast alone does not prove host attention/acknowledgement parity |
-| Setup, drift and activation | update Brewfile/WSL package facts, links, frontend selection, Windows profile macros, `components.json`, `dt`, binding generator/gap records and test-scope maps; no bootstrap or live link switch during the assessment |
+| Setup, drift and activation | update Brewfile/WSL package facts, links, frontend selection, `components.json`, `dt`, binding generator/gap records and test-scope maps; no bootstrap or live link switch during the assessment |
 
 ### Intended branch architecture and lift
 
@@ -315,10 +310,10 @@ The 46 user-key routes are mostly mechanical; the ownership and lifecycle slices
 |---|---|---|
 | Capability gates | blocking | decide or implement broadcast, failed-pane retention, image transport and exact status/presentation contracts before promising full parity |
 | Backend selector, isolated attach and packaging | medium | explicit `herdr`/`tmux`/`native` selection; migrate persistent selector/legacy marker coherently; no live-session termination or silent backend substitution; missing Herdr leaves an actionable error and explicit backup launch |
-| Keys, basic layout, themes and macro surface | medium | all 46 routes plus WSL prefix/Alt macros mapped; no accidental outer-host panes; generated references agree; popup context and reload tested |
+| Keys, basic layout, themes and macro surface | medium | all 46 routes plus WSL prefix macros mapped; no accidental outer-host panes; generated references agree; popup context and reload tested |
 | Identity, exact-argv launch, clone/fan-out and resumed sessions | high | real process/lease receipts; argv/cwd fidelity; stable terminal identity across moves; no same-checkout fallback; rollback preserves dirty/adopted resources; Mac and Linux process contracts |
 | Hook routing, attention state and presentation | high | waiting/error/done ordering and clearing; stale/shared-service events rejected; managed integrations preserved; real agent approval/interruption/failure cycles |
-| Selection, scrollback, safe openers, preview and side-pane helpers | medium to high | full-history export under output, clipboard only after successful write, literal staging, no focus theft, validated picker targets, image acceptance on both Windows hosts |
+| Selection, scrollback, safe openers, preview and side-pane helpers | medium to high | full-history export under output, clipboard only after successful write, literal staging, no focus theft, validated picker targets, image acceptance on Windows |
 | Native window lifecycle, reattach, prune and multi-client behavior | high | moved pane retains process; windows navigate independently as intended; host launch failure preserves source; detached work survives; pruning never closes work |
 | Cross-platform acceptance and default flip | high | Mac strict gate; WSL contracts; native Windows PowerShell/desktop verification; explicit tmux backup tested; change the branch default only after gaps are resolved or accepted |
 
@@ -363,7 +358,7 @@ Open compatibility reports are risk inputs, not locally reproduced failures:
 2. `iterm2/install.sh --check` for the iTerm2 half; WezTerm reloads on save and `wezterm/tests/run.sh` covers the Lua.
 3. In iTerm2 and the explicit WezTerm tmux/native backups, `wezterm-notify waiting`, `error` and `done` should tint, color the tab and badge orange, red, green.
    In Herdr these helpers must do nothing; exercise real agent prompts and completions to check Herdr's native detection, attention and notifications instead.
-   On Windows, use the desktop probe for the native backup and Windows Terminal notification paths.
+   On Windows, use the desktop probe for the native backup notification path.
    Existing WSL tint tests cover the explicit tmux backup, not Herdr.
 4. On Windows, `pwsh -File wezterm/tests/run.ps1` covers the Windows-to-WSL crossing: argument quoting through `wsl.exe`, UNC files, Git, scrollback export, status files and the zsh hook.
    It cannot see key presses, rendering or toasts; check those by hand.

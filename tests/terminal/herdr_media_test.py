@@ -94,7 +94,7 @@ def test_herdr_one_shot_does_not_emit_sixel_or_tmux_wrapping(renderer, monkeypat
     assert launch.call_args.args[0][1:3] == ['--format=kitty', '--passthrough=none']
 
 
-@pytest.mark.parametrize('host', ['', 'windows-terminal'])
+@pytest.mark.parametrize('host', ['', 'unverified'])
 @pytest.mark.parametrize('watch', [False, True])
 def test_herdr_unverified_host_fails_with_external_viewer_guidance(
         renderer, monkeypatch, launch, host, watch, tmp_path):
@@ -102,7 +102,6 @@ def test_herdr_unverified_host_fails_with_external_viewer_guidance(
     monkeypatch.setenv('DOTFILES_HERDR_HOST', host)
     monkeypatch.setenv('TMUX', '/outer/tmux,123,0')
     monkeypatch.setenv('TMUX_PANE', '%42')
-    monkeypatch.setenv('WT_SESSION', 'windows-terminal-session')
     monkeypatch.setenv('WEZTERM_PANE', '0')
     monkeypatch.setattr(renderer.sys, 'stdin', Mock())
     monkeypatch.setattr(renderer.os, 'ttyname', Mock(return_value='/dev/fixture'))

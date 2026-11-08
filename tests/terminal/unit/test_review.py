@@ -1,4 +1,4 @@
-"""Offline UAT evidence checks only; never opens Terminal or injects input."""
+"""Offline UAT evidence checks only; never opens a frontend or injects input."""
 import importlib.util
 import json
 import shutil
@@ -52,18 +52,14 @@ class UatEvidenceTests(unittest.TestCase):
         self.assertTrue(uat.check('restart-input', data, 'test', '{profile}'))
         self.assertFalse(uat.check('restart-input', dict(data, hex=''), 'test', '{profile}'))
         self.assertFalse(uat.check('restart-reopen', dict(data, after_snapshot={}), 'test', '{profile}'))
-        self.assertFalse(uat.check('restart-reopen', dict(data, new_process=50), 'test', '{profile}', 'WezTerm'))
+        self.assertFalse(uat.check('restart-reopen', dict(data, new_process=50), 'test', '{profile}'))
 
     def test_restart_rejects_stale_status_and_missing_evidence(self):
         data = self.restart_evidence()
-        self.assertTrue(uat.check('restart-clean-state', data, 'test', '{profile}', 'WezTerm'))
+        self.assertTrue(uat.check('restart-clean-state', data, 'test', '{profile}'))
         for key, value in [('stale_after', {'0': 'waiting:1'}), ('stale_prepared', {}),
                            ('stale_before', {}), ('workers', []), ('old_handles', [])]:
-            self.assertFalse(uat.check('restart-clean-state', dict(data, **{key: value}), 'test', '{profile}', 'WezTerm'))
-        self.assertTrue(uat.check('restart-clean-state', data, 'test', '{profile}'))
-        self.assertTrue(uat.check('restart-clean-state', dict(data, initial_titles=['me']), 'test', '{profile}'))
-        self.assertFalse(uat.check('restart-clean-state', dict(data, initial_titles=[]), 'test', '{profile}'))
-        self.assertFalse(uat.check('restart-clean-state', dict(data, initial_titles=['[processing] UAT']), 'test', '{profile}'))
+            self.assertFalse(uat.check('restart-clean-state', dict(data, **{key: value}), 'test', '{profile}'))
         self.assertFalse(uat.check('restart-clean-state', dict(data, after=dict(data['after'], pane_session='1')), 'test', '{profile}'))
         for key in data:
             broken = dict(data)
@@ -78,7 +74,7 @@ class UatEvidenceTests(unittest.TestCase):
         seed = dict(data['stale_before'], **{'2147483647': 'done:1', 'pane-1.json': json.dumps(old)})
         data.update(stale_before=seed, stale_prepared=dict(seed), stale_after={'pane-2.json': json.dumps(new)},
                     old_shell=dict(old, worker_pid=12), new_shell=dict(new, worker_pid=13))
-        self.assertTrue(uat.check('restart-clean-state', data, 'test', '{profile}', 'WezTerm'))
+        self.assertTrue(uat.check('restart-clean-state', data, 'test', '{profile}'))
         for files in ({}, {'0': 'waiting:1'}, {'pane-2.json': json.dumps(old)},
                       {'pane-2.json': json.dumps(dict(new, start='100'))},
                       {'pane-2.json': json.dumps(dict(new, pid=99))},
@@ -87,11 +83,11 @@ class UatEvidenceTests(unittest.TestCase):
                       {'pane-2.json': json.dumps(dict(new, busy=1))},
                       {'pane-2.json': json.dumps(new), 'pane-99.json': json.dumps(new)},
                       {'pane-2.json': json.dumps(new), 'unexpected': 'anything'}):
-            self.assertFalse(uat.check('restart-clean-state', dict(data, stale_after=files), 'test', '{profile}', 'WezTerm'))
+            self.assertFalse(uat.check('restart-clean-state', dict(data, stale_after=files), 'test', '{profile}'))
         for observation in ({}, dict(new, worker_pid=99), dict(new, worker_pid=13, tty='/dev/pts/9'),
                             dict(new, worker_pid=13, busy=False),
                             dict(old, worker_pid=13)):
-            self.assertFalse(uat.check('restart-clean-state', dict(data, new_shell=observation), 'test', '{profile}', 'WezTerm'))
+            self.assertFalse(uat.check('restart-clean-state', dict(data, new_shell=observation), 'test', '{profile}'))
 
     def test_image_pixels_reject_blank_successful_transport(self):
         self.assertFalse(uat.fixture_colors_visible([(2500, (239,68,68)), (500, (34,197,94)),
@@ -103,7 +99,7 @@ class UatEvidenceTests(unittest.TestCase):
     def test_macro_clones_require_real_isolated_worktrees_and_distinct_processes(self):
         source = dict(pid=10, tty='/dev/pts/1', cwd='/tmp/source', pane='%0', argv=['worker'],
                       nonce='test', head='abc', common='/tmp/source/.git', private_uncommitted=True,
-                      profile='{profile}', pane_session='one')
+                      profile='{profile}', pane_session='1')
         child = dict(source, pid=11, tty='/dev/pts/2', cwd='/tmp/pool/one', pane='%1', private_uncommitted=False)
         fixture = dict(repo=source['cwd'], pool='/tmp/pool', head='abc', common=source['common'])
         evidence = dict(source=source, child=child, fixture=fixture,
@@ -114,7 +110,7 @@ class UatEvidenceTests(unittest.TestCase):
         self.assertFalse(uat.check('macro-clone-right', dict(evidence, child=dict(child, argv=['other'])), 'test', '{profile}'))
 
     def test_agent_status_requires_observed_native_title_after_the_hook(self):
-        receipt = self.receipt('moved', 'one', '/dev/pts/1')
+        receipt = self.receipt('moved', '1', '/dev/pts/1')
         receipt['agent_status'] = dict(state='processing', returncode=0)
         evidence = dict(receipt=receipt, titles=['[processing] UAT · bootstrap@branch'])
         self.assertTrue(uat.check('agent-processing', evidence, 'test', '{profile}'))
@@ -123,44 +119,30 @@ class UatEvidenceTests(unittest.TestCase):
                                    'test', '{profile}'))
 
     def test_background_waiting_requires_real_hook_and_unfocused_target(self):
-        receipt = self.receipt('moved', 'one', '/dev/pts/1')
+        receipt = self.receipt('moved', '12', '/dev/pts/1')
         receipt['agent_status'] = dict(state='waiting', returncode=0)
-        receipt['notification_route'] = {'WT_SESSION': 'session', 'TMUX_PANE': None}
+        receipt['notification_route'] = {
+            'WEZTERM_PANE': '12', 'WEZTERM_AGENT_STATUS_DIR': '/tmp/status'}
         clear = dict(receipt, agent_status=dict(state='clear', returncode=0))
-        evidence = dict(receipt=receipt, clear_receipt=clear, target_tab='target',
-                        foreground_tab='other', focused_tab='target',
-                        target_title='[waiting] UAT · bootstrap@branch', status_visible=True,
-                        clear_title='UAT · bootstrap@branch', cleared_after_focus=False,
-                        cleared_after_signal=True,
+        evidence = dict(receipt=receipt, clear_receipt=clear,
+                        target_tab='10', foreground_tab='11', focused_tab='10',
+                        target_title='worker', clear_title='worker', status_visible=True,
+                        cleared_after_focus=True, cleared_after_signal=True,
+                        background_window=dict(x=0,y=0,w=100,h=100),
+                        focused_window=dict(x=0,y=0,w=100,h=100),
+                        clear_window=dict(x=0,y=0,w=100,h=100),
+                        background_capture=dict(x=0,y=0,w=100,h=100),
+                        focused_capture=dict(x=0,y=0,w=100,h=100),
+                        clear_capture=dict(x=0,y=0,w=100,h=100),
                         screenshots=['agent-waiting-focused.png','agent-waiting-cleared.png'])
         self.assertTrue(uat.check('agent-waiting', evidence, 'test', '{profile}'))
-        self.assertFalse(uat.check('agent-waiting', dict(evidence, foreground_tab='target'),
+        self.assertFalse(uat.check('agent-waiting', dict(evidence, cleared_after_focus=False),
                                    'test', '{profile}'))
-        self.assertFalse(uat.check('agent-waiting', dict(evidence, status_visible=False),
-                                   'test', '{profile}'))
+        self.assertFalse(uat.check('agent-waiting', dict(evidence, foreground_tab='10'), 'test', '{profile}'))
+        self.assertFalse(uat.check('agent-waiting', dict(evidence, status_visible=False), 'test', '{profile}'))
         self.assertFalse(uat.check('agent-waiting', dict(evidence, receipt=dict(
-            receipt, notification_route={'WT_SESSION': None, 'TMUX_PANE': '%1'})),
+            receipt, notification_route={'WEZTERM_PANE': '13', 'WEZTERM_AGENT_STATUS_DIR': '/tmp/status'})),
             'test', '{profile}'))
-
-        wez_receipt = self.receipt('moved', '12', '/dev/pts/1')
-        wez_receipt['agent_status'] = dict(state='waiting', returncode=0)
-        wez_receipt['notification_route'] = {
-            'WEZTERM_PANE': '12', 'WEZTERM_AGENT_STATUS_DIR': '/tmp/status'}
-        wez_clear = dict(wez_receipt, agent_status=dict(state='clear', returncode=0))
-        wez_evidence = dict(receipt=wez_receipt, clear_receipt=wez_clear,
-                            target_tab='10', foreground_tab='11', focused_tab='10',
-                            target_title='worker', clear_title='worker', status_visible=True,
-                            cleared_after_focus=True, cleared_after_signal=True,
-                            background_window=dict(x=0,y=0,w=100,h=100),
-                            focused_window=dict(x=0,y=0,w=100,h=100),
-                            clear_window=dict(x=0,y=0,w=100,h=100),
-                            background_capture=dict(x=0,y=0,w=100,h=100),
-                            focused_capture=dict(x=0,y=0,w=100,h=100),
-                            clear_capture=dict(x=0,y=0,w=100,h=100),
-                            screenshots=['agent-waiting-focused.png','agent-waiting-cleared.png'])
-        self.assertTrue(uat.check('agent-waiting', wez_evidence, 'test', '{profile}', 'WezTerm'))
-        self.assertFalse(uat.check('agent-waiting', dict(wez_evidence, cleared_after_focus=False),
-                                   'test', '{profile}', 'WezTerm'))
 
     @unittest.skipUnless(importlib.util.find_spec('PIL'), 'requires Pillow (tests/terminal/requirements.txt)')
     def test_wezterm_waiting_visual_review_detects_orange_tab_fill(self):
@@ -185,19 +167,19 @@ class UatEvidenceTests(unittest.TestCase):
                                       family='Symbols Nerd Font Mono' if index == len(text) - 1 else 'JetBrains Mono')
                                   for index, char in enumerate(text)],
                         rendered_text=text, config_hash='a' * 64)
-        self.assertTrue(uat.check('font-fallback', evidence, 'test', 'font-fallback', 'WezTerm'))
+        self.assertTrue(uat.check('font-fallback', evidence, 'test', 'font-fallback'))
         self.assertFalse(uat.check('font-fallback', dict(evidence, resolved=evidence['resolved'][:-1]),
-                                   'test', 'font-fallback', 'WezTerm'))
+                                   'test', 'font-fallback'))
         broken = [dict(row) for row in evidence['resolved']]
         broken[-1]['glyph'] = 0
         self.assertFalse(uat.check('font-fallback', dict(evidence, resolved=broken),
-                                   'test', 'font-fallback', 'WezTerm'))
+                                   'test', 'font-fallback'))
         broken[-1]['family'] = evidence['requested_family']
         self.assertFalse(uat.check('font-fallback', dict(evidence, resolved=broken),
-                                   'test', 'font-fallback', 'WezTerm'))
+                                   'test', 'font-fallback'))
 
     def test_image_transport_requires_same_live_worker_and_successful_encoder(self):
-        before = self.receipt('moved', 'one', '/dev/pts/1')
+        before = self.receipt('moved', '1', '/dev/pts/1')
         after = dict(before, image=dict(returncode=0, sha256='a' * 64))
         evidence = dict(before=before, after=after)
         self.assertTrue(uat.check('image-transport', evidence, 'test', '{profile}'))
@@ -214,18 +196,18 @@ class UatEvidenceTests(unittest.TestCase):
     def test_wezterm_receipts_and_native_word_sequences_share_the_contract(self):
         receipt = self.receipt('source', '12', '/dev/pts/1')
         receipt['profile'] = '/mnt/c/checkout/wezterm/wsl_bridge.py'
-        self.assertTrue(uat.valid_receipt(receipt, 'test', receipt['profile'], 'WezTerm'))
+        self.assertTrue(uat.valid_receipt(receipt, 'test', receipt['profile']))
         self.assertFalse(uat.valid_receipt(dict(receipt, pane_session='not-a-pane'),
-                                         'test', receipt['profile'], 'WezTerm'))
+                                         'test', receipt['profile']))
         self.assertTrue(uat.check('word-left', dict(hex='1b5b313b3544'), 'test',
-                                  receipt['profile'], 'WezTerm'))
+                                  receipt['profile']))
         self.assertFalse(uat.check('word-left', dict(hex='1b5b313b3543'), 'test',
-                                   receipt['profile'], 'WezTerm'))
-        self.assertFalse(uat.check('word-left', dict(hex='1b5b313b3544'), 'test', '{profile}'))
+                                   receipt['profile']))
+        self.assertFalse(uat.check('word-left', dict(hex='1b62'), 'test', receipt['profile']))
 
     def test_layout_requires_real_shape_and_distinct_matching_receipts(self):
-        source = self.receipt('source', 'one', '/dev/pts/1')
-        child = self.receipt('right', 'two', '/dev/pts/2')
+        source = self.receipt('source', '1', '/dev/pts/1')
+        child = self.receipt('right', '2', '/dev/pts/2')
         child['pid'] = 13
         evidence = dict(source=source, child=child, tabs=1,
                         panes=[dict(x=0,y=0,w=80,h=40,focused=False),
@@ -257,7 +239,10 @@ class UatEvidenceTests(unittest.TestCase):
         self.assertFalse(uat.check('paste', dict(hex=uat.PASTE.encode().hex()), 'test', '{profile}'))
 
     def test_incomplete_unknown_or_duplicate_cases_cannot_report_success(self):
-        report: dict[str, Any] = dict(nonce='test', profile='{profile}', cases=[])
+        for frontend in (None, 'Terminal'):
+            with self.subTest(frontend=frontend), self.assertRaisesRegex(ValueError, 'Unknown frontend'):
+                uat.evaluate(dict(frontend=frontend, nonce='test', profile='{profile}', cases=[]))
+        report: dict[str, Any] = dict(frontend='WezTerm', nonce='test', profile='{profile}', cases=[])
         results = uat.evaluate(report)
         self.assertEqual(len(results), len(uat.SUITES['Native']))
         self.assertTrue(all(row['status'] == 'not_run' for row in results))
@@ -290,14 +275,14 @@ class UatEvidenceTests(unittest.TestCase):
     def test_receipt_writes_are_atomic_and_nonce_scoped(self):
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp)/'source.json'
-            value = self.receipt('source', 'one', '/dev/pts/1')
+            value = self.receipt('source', '1', '/dev/pts/1')
             uat.write_receipt(path, value)
             import json
             self.assertEqual(json.loads(path.read_text()), value)
             self.assertEqual(list(Path(temp).glob('*.tmp')), [])
 
-    def test_font_and_fullscreen_need_observed_changes_not_dispatch(self):
-        before = dict(self.receipt('source', 'one', '/dev/pts/1'), columns=100, rows=40)
+    def test_font_needs_observed_changes_not_dispatch(self):
+        before = dict(self.receipt('source', '1', '/dev/pts/1'), columns=100, rows=40)
         after = dict(before, columns=90, rows=35)
         data = dict(before=before, after=after)
         self.assertTrue(uat.check('font-larger', data, 'test', '{profile}'))
@@ -306,23 +291,19 @@ class UatEvidenceTests(unittest.TestCase):
         reset = dict(before=after, after=before, default=[100,40])
         self.assertTrue(uat.check('font-reset', reset, 'test', '{profile}'))
         self.assertFalse(uat.check('font-reset', dict(reset, default=[90,35]), 'test', '{profile}'))
-        normal = dict(panes=[dict(x=0,y=60,w=100,h=100)])
-        full = dict(panes=[dict(x=0,y=0,w=100,h=160)])
-        self.assertTrue(uat.check('fullscreen', dict(before=normal,after=full), 'test', '{profile}'))
-        self.assertFalse(uat.check('fullscreen', dict(before=normal,after=normal), 'test', '{profile}'))
 
     def test_wezterm_fullscreen_uses_window_and_viewport_not_hidden_resize_borders(self):
         normal = dict(window=dict(x=-11, y=-11, w=1942, h=1030), panes=[dict(h=24)])
         full = dict(window=dict(x=0, y=0, w=1920, h=1080), panes=[dict(h=27)])
-        self.assertTrue(uat.check('fullscreen', dict(before=normal, after=full), 'test', '/bridge', 'WezTerm'))
-        self.assertFalse(uat.check('fullscreen', dict(before=normal, after=normal), 'test', '/bridge', 'WezTerm'))
+        self.assertTrue(uat.check('fullscreen', dict(before=normal, after=full), 'test', '/bridge'))
+        self.assertFalse(uat.check('fullscreen', dict(before=normal, after=normal), 'test', '/bridge'))
 
     def test_broadcast_and_pane_move_require_downstream_evidence(self):
         self.assertTrue(uat.check('broadcast-on', dict(source='42',child='42'), 'test','{profile}'))
         self.assertFalse(uat.check('broadcast-on', dict(source='',child='42'), 'test','{profile}'))
         self.assertTrue(uat.check('broadcast-off', dict(source='',child='53'), 'test','{profile}'))
         self.assertFalse(uat.check('broadcast-off', dict(source='53',child='53'), 'test','{profile}'))
-        before=self.receipt('moved','one','/dev/pts/1')
+        before=self.receipt('moved','1','/dev/pts/1')
         data=dict(before=before,after=before,hex='4d',old_handle=1,new_handle=2,
                   old=dict(tabs=1,panes=[{}]),new=dict(tabs=1,panes=[{}]))
         self.assertTrue(uat.check('move-pane-window',data,'test','{profile}'))

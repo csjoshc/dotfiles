@@ -86,8 +86,7 @@ class TmuxShortcutTests(unittest.TestCase):
                              'lease_holder=a[a.index("--lease-holder")+1])) if "--json" in a else lease)\n')
         treehouse.chmod(0o755)
         self.env = dict(os.environ, HOME=str(self.home), PATH=str(bindir) + ':/usr/bin:/bin',
-                        TERM='xterm-256color', TMUX='', WT_SESSION='test-windows-terminal',
-                        LEASE_ROOT=str(self.root))
+                        TERM='xterm-256color', TMUX='', LEASE_ROOT=str(self.root))
         # exec: dash as default-shell keeps `sh -c` in front, so clone sees a shell, not sleep.
         self.tmux('-f', str(ROOT / 'wsl/tmux.conf'), 'new-session', '-d', '-s', 'keys',
                   '-x', '160', '-y', '60', '-c', str(self.repo), 'exec sleep 120')
@@ -180,14 +179,8 @@ class TmuxShortcutTests(unittest.TestCase):
         self.assertEqual(self.marker_foregrounds()[b'NEIGHBOR_TEXT'], (205, 214, 244))
         self.assertEqual(self.marker_foregrounds()[b'COLORED_TEXT'], (32,))
 
-    def palette_payload(self, identifier):
-        desired=json.loads((ROOT/'windows/terminal.json').read_text())
-        action=next(item for item in desired.get('paletteActions',[]) if item['id']==identifier)
-        self.assertEqual(action['command']['action'],'sendInput')
-        return action['command']['input'].encode()
-
-    def test_native_palette_broadcast_duplicates_input_only_in_its_tmux_window(self):
-        payload = self.palette_payload('Bootstrap.TmuxBroadcast')
+    def test_prefix_shift_b_broadcast_duplicates_input_only_in_its_tmux_window(self):
+        payload = b'\x02B'
         recorder = self.root / 'input.py'
         recorder.write_text('import os,pathlib,sys,tty\n'
                             'tty.setraw(0)\n'
@@ -333,12 +326,8 @@ class TmuxShortcutTests(unittest.TestCase):
                          {str(self.repo), *(str(self.root / f'lease{i}') for i in range(1, 4))})
         self.assertEqual(self.tmux('display-message', '-p', '-t', self.pane, '#{pane_pid}').stdout.strip(), original_pid)
 
-    def test_native_palette_payload_opens_tmux_menu_and_dispatches_current_binding(self):
-        desired = json.loads((ROOT/'windows/terminal.json').read_text())
-        action = next(item for item in desired.get('paletteActions',[])
-                      if item['id']=='Bootstrap.TmuxMacros')
-        self.assertEqual(action['command']['action'],'sendInput')
-        payload = action['command']['input'].encode()
+    def test_prefix_shift_p_menu_dispatches_the_current_g_binding(self):
+        payload = b'\x02P'
         self.tmux('bind-key','G','set-option','-p','-t',self.pane,
                   '@palette-dispatch','current focused client')
         os.write(self.master,payload)
@@ -355,12 +344,9 @@ class TmuxShortcutTests(unittest.TestCase):
         self.assertEqual(self.panes(),[self.pane])
         self.assertFalse((self.root / 'count').exists())
 
-    def test_native_palette_fanout_payload_creates_distinct_leases_and_keeps_source(self):
-        desired=json.loads((ROOT/'windows/terminal.json').read_text())
-        action=next(item for item in desired.get('paletteActions',[]) if item['id']=='Bootstrap.TmuxFanOut')
-        self.assertEqual(action['command']['action'],'sendInput')
+    def test_prefix_shift_g_fans_out_into_distinct_leases_and_keeps_source(self):
         original_pid=self.tmux('display-message','-p','-t',self.pane,'#{pane_pid}').stdout.strip()
-        os.write(self.master,action['command']['input'].encode())
+        os.write(self.master,b'\x02G')
         self.until(lambda: len(self.panes())==4)
         self.assertEqual(set(self.tmux('list-panes','-F','#{pane_current_path}').stdout.splitlines()),
                          {str(self.repo),*(str(self.root/f'lease{i}') for i in range(1,4))})
@@ -469,8 +455,8 @@ class TmuxShortcutTests(unittest.TestCase):
         self.assertEqual(self.tmux('display-message', '-p', '#{pane_id}').stdout.strip(), self.pane)
         self.assertEqual(self.tmux('display-message', '-p', '#{pane_in_mode}').stdout.strip(), '0')
 
-    def test_native_palette_scrollback_exports_history_and_copies_the_exact_path(self):
-        payload=self.palette_payload('Bootstrap.TmuxScrollback')
+    def test_prefix_shift_s_exports_history_and_copies_the_exact_path(self):
+        payload=b'\x02S'
         self.tmux('respawn-pane','-k','-t',self.pane,'-c',str(self.repo),
                   'sh','-c','echo __PALETTE_SCROLL_MARK__; sleep 120')
         self.until(lambda: '__PALETTE_SCROLL_MARK__' in self.tmux('capture-pane','-p','-t',self.pane).stdout)
@@ -484,8 +470,8 @@ class TmuxShortcutTests(unittest.TestCase):
         ignored=subprocess.run(['git','-C',str(self.repo),'check-ignore','-q',str(paths[0])])
         self.assertEqual(ignored.returncode,0,'handoff must remain locally ignored')
 
-    def test_native_palette_agent_jump_prioritizes_waiting_and_acknowledges_each_target(self):
-        payload = self.palette_payload('Bootstrap.TmuxNextAgent')
+    def test_prefix_shift_n_jumps_to_waiting_agents_first_and_acknowledges_each_target(self):
+        payload = b'\x02N'
         done = self.tmux('new-window', '-d', '-P', '-F', '#{pane_id}', 'sleep 120').stdout.strip()
         older = self.tmux('new-window', '-d', '-P', '-F', '#{pane_id}', 'sleep 120').stdout.strip()
         newer = self.tmux('new-window', '-d', '-P', '-F', '#{pane_id}', 'sleep 120').stdout.strip()
@@ -725,8 +711,8 @@ class TmuxShortcutTests(unittest.TestCase):
         self.assertEqual(self.tmux('show-buffer').stdout.strip(), 'clipboard stays')
 
     @unittest.skipUnless(shutil.which('fzf') and shutil.which('zoxide'), 'requires Linux fzf and zoxide')
-    def test_native_palette_workspace_switches_creates_reuses_and_cancels(self):
-        payload = self.palette_payload('Bootstrap.TmuxWorkspace')
+    def test_prefix_shift_w_workspace_switches_creates_reuses_and_cancels(self):
+        payload = b'\x02W'
         existing = self.tmux('new-session', '-d', '-s', 'targetworkspace', '-P', '-F',
                              '#{session_id}', 'sleep 120').stdout.strip()
         project = self.root / 'project with spaces $(touch BAD)'
@@ -802,7 +788,7 @@ class TmuxShortcutTests(unittest.TestCase):
 
     def test_sixel_negotiation_redraw_and_clear_through_tmux(self):
         # Simulate a SIXEL-capable terminal's primary device-attributes reply.
-        # This tests tmux's wire protocol, not Windows Terminal's renderer.
+        # This tests tmux's wire protocol, not a terminal's renderer.
         self.assertNotIn('sixel', self.tmux('list-clients', '-F', '#{client_termfeatures}').stdout)
         os.write(self.master, b'\x1b[?64;4c')
         self.until(lambda: 'sixel' in self.tmux('list-clients', '-F', '#{client_termfeatures}').stdout)

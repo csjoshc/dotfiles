@@ -41,43 +41,29 @@ class StateTests(unittest.TestCase):
                 self.assertIn(f'-L gui-server source-file {MODULE.parents[1]}/wezterm/tmux/theme-{mode}.conf',
                               (root / 'tmux.log').read_text())
 
-    def test_command_updates_shared_state_without_editing_terminal_settings(self):
+    def test_command_updates_shared_state_and_syncs_tmux(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             binary = root / 'bin'
             binary.mkdir()
-            appdata = root / 'local'
-            settings = appdata / 'Microsoft/Windows Terminal/settings.json'
-            settings.parent.mkdir(parents=True)
-            settings.write_text('{"theme":"Bootstrap Catppuccin Mocha","keep":1}')
-            original = settings.read_bytes()
-            probe = root / 'windows_terminal_probe'
-            for name, body in {
-                'cmd.exe': '#!/bin/sh\ntouch "$FAKE_TERMINAL_PROBE"\nexit 1\n',
-                'wslpath': '#!/bin/sh\ntouch "$FAKE_TERMINAL_PROBE"\nexit 1\n',
-                'tmux': '#!/bin/sh\nprintf "%s\\n" "$*" >> "$FAKE_TMUX_LOG"\nexit 0\n',
-            }.items():
-                script = binary / name
-                script.write_text(body)
-                script.chmod(0o755)
+            tmux = binary / 'tmux'
+            tmux.write_text('#!/bin/sh\nprintf "%s\\n" "$*" >> "$FAKE_TMUX_LOG"\nexit 0\n')
+            tmux.chmod(0o755)
             env = dict(os.environ, PATH=str(binary) + os.pathsep + os.environ['PATH'],
-                       XDG_STATE_HOME=str(root / 'state'), FAKE_TERMINAL_PROBE=str(probe),
-                       FAKE_TMUX_LOG=str(root / 'tmux.log'), WEZTERM_TMUX_SERVER='custom-server')
+                       XDG_STATE_HOME=str(root / 'state'), FAKE_TMUX_LOG=str(root / 'tmux.log'),
+                       WEZTERM_TMUX_SERVER='custom-server')
             env.pop('TMUX', None)
             for mode in ('light', 'dark'):
                 result = subprocess.run([sys.executable, str(MODULE), 'toggle'], env=env,
                                         capture_output=True, text=True, timeout=10, check=True)
                 self.assertEqual(result.stdout.strip(), mode)
-                self.assertEqual(settings.read_bytes(), original)
                 self.assertEqual((root / 'state/dotfiles/appearance').read_text(), mode + '\n')
-            self.assertFalse(probe.exists(), 'Windows Terminal must not be queried on a theme toggle')
             self.assertIn('-L custom-server source-file', (root / 'tmux.log').read_text())
             env['WEZTERM_AGENT_STATUS_DIR'] = str(root / 'status')
             bridge = MODULE.parents[1] / 'wezterm/wsl_bridge.py'
             result = subprocess.run([sys.executable, str(bridge), 'appearance-toggle', 'custom-server'], env=env,
                                     capture_output=True, text=True, timeout=10, check=True)
             self.assertEqual(result.stdout.strip(), 'light')
-            self.assertEqual(settings.read_bytes(), original)
             self.assertEqual((root / 'state/dotfiles/appearance').read_text(), 'light\n')
 
     def test_toggle_is_atomic_and_cycles_modes(self):

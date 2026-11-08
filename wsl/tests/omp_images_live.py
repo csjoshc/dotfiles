@@ -103,12 +103,12 @@ export default function(pi) {
         config = self.root / 'config.yml'
         config.write_text('startup:\n  checkUpdate: false\n  quiet: true\nmarketplace:\n  autoUpdate: off\n')
         # Inherit no provider credentials, user config, extensions or auth stores.
+        # No TERM_PROGRAM: a named host (WezTerm picks Kitty) skips the DA1 SIXEL probe under test.
         env = {name: os.environ[name] for name in ('PATH', 'LANG') if name in os.environ}
         env.update(HOME=str(home),
                    XDG_CONFIG_HOME=str(home / '.config'), XDG_DATA_HOME=str(home / '.local/share'),
                    XDG_STATE_HOME=str(home / '.local/state'), XDG_CACHE_HOME=str(home / '.cache'),
-                   TERM='xterm-256color', WT_SESSION='bootstrap-offline-probe',
-                   TERM_PROGRAM='windows_terminal', TERM_PROGRAM_VERSION='1.24.12741.0', OMP_SKIP_SETUP='1')
+                   TERM='xterm-256color', OMP_SKIP_SETUP='1')
         if forced is not None:
             (home / '.env').write_text('OMP_FORCE_IMAGE_PROTOCOL=' + forced + '\n')
         env.update(extra_env or {})

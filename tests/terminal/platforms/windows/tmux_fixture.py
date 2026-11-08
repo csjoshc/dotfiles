@@ -145,11 +145,8 @@ def worker(directory, fixture):
     import tty
     if not os.environ.get('TMUX') or not os.isatty(0):
         raise ValueError('Macro recorder requires its real tmux PTY')
-    request = json.loads((directory / 'request.json').read_text(encoding='utf-8-sig'))
-    wezterm = request['frontend'] == 'WezTerm'
     value = dict(nonce=fixture['nonce'], pid=os.getpid(), tty=os.ttyname(0), cwd=os.getcwd(),
-                 profile=os.environ.get('WEZTERM_WSL_BRIDGE' if wezterm else 'WT_PROFILE_ID'),
-                 pane_session=os.environ.get('WEZTERM_PANE' if wezterm else 'WT_SESSION'),
+                 profile=os.environ.get('WEZTERM_WSL_BRIDGE'), pane_session=os.environ.get('WEZTERM_PANE'),
                  pane=os.environ['TMUX_PANE'], argv=sys.argv, data_hex='',
                  head=command(['git', 'rev-parse', 'HEAD']),
                  common=command(['git', 'rev-parse', '--path-format=absolute', '--git-common-dir']),

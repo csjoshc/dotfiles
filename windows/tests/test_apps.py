@@ -163,6 +163,22 @@ class AppsTests(unittest.TestCase):
         result = self.run_ps("Assert-BootstrapObsidianVersion -RepoRoot $env:MINIMUM_REPO -InstalledVersion '1.12.7'")
         self.assertNotEqual(result.returncode, 0)
 
+    def test_apps_owner_runs_each_native_owner_once_in_dry_run_and_status(self):
+        # Stubs keep the run off real apps; each owner has its own tests above.
+        owners = ["Set-BootstrapNativeGit", "Set-BootstrapVSCodeDefaults", "Set-BootstrapVSCodeKeybindings",
+                  "Install-BootstrapVSCodeExtensions", "Invoke-BootstrapObsidianVaults"]
+        stubs = "".join(f"function {name} {{ param($RepoRoot, $Distro, [switch]$DryRun, [switch]$Status) "
+                        f"'{name} dry=' + $DryRun + ' status=' + $Status }}; " for name in owners)
+        stubs += ("function Get-BootstrapObsidianExecutable { (Get-Process -Id $PID).Path }; "
+                  "function Assert-BootstrapObsidianVersion { param($RepoRoot, $InstalledVersion) }; ")
+        for mode, dry, status in (("-DryRun", "True", "False"), ("-Status", "False", "True")):
+            with self.subTest(mode=mode):
+                result = self.run_ps(stubs + f"Invoke-BootstrapApps -RepoRoot $env:APP_REPO -Distro Test {mode}")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout.splitlines(),
+                                 [f"{name} dry={dry} status={status}" for name in owners])
+                self.assertEqual(list(self.root.iterdir()), [self.root / "home"])
+
     def test_extension_installer_false_success_is_detected(self):
         stub = "function global:code { if ($args[0] -eq '--list-extensions') { 'ms-vscode-remote.remote-wsl' }; $global:LASTEXITCODE=0 }; "
         result = self.run_ps(stub + "Install-BootstrapVSCodeExtensions -RepoRoot $env:APP_REPO")

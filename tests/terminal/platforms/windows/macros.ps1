@@ -77,12 +77,12 @@ function Invoke-UatMacros {
     $source=Get-MacroWorker $s $origin
     Add-UatCase 'macro-source' @{source=$source;fixture=$script:macroFixture}
     foreach($palette in @(@{id='macro-command-palette';keys=@(0x11,0x10,0x50);label='Increase font size'},
-                          @{id='macro-shortcut-help';keys=@(0x12,0xBF);label=$(if($script:Frontend -eq 'WezTerm'){'Font size bigger'}else{'Increase font size'})})) {
+                          @{id='macro-shortcut-help';keys=@(0x12,0xBF);label='Font size bigger'})) {
         $script:report.current_case=$palette.id
         $before=(Get-MacroState).panes[0].w
         Send-UatChord $palette.keys; Start-Sleep -Seconds 1
         [BootstrapUatInput]::Text($palette.label); Start-Sleep -Seconds 1
-        if($script:Frontend -eq 'WezTerm' -and $palette.id -eq 'macro-shortcut-help') {
+        if($palette.id -eq 'macro-shortcut-help') {
             # This frontend's help list documents chords; selecting a row only closes it.
             Add-UatCase $palette.id @{help_filter=$palette.label}
             Send-UatChord @(0x0D);Start-Sleep -Seconds 1

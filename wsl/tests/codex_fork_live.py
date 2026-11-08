@@ -308,18 +308,14 @@ resume_cwd = "current"
 
         child, screen = identify(pane)
         if composer_action:
-            manifest = json.loads((Path(__file__).resolve().parents[2] / 'windows/terminal.json').read_text())
-            binding = (next(item for item in manifest['bindings'] if item['id'] == 'Bootstrap.' + composer_action)
-                       if composer_action != 'BracketedPaste' else None)
-            chord, expected = {'WordBack': ('ctrl+left', 'one Ytwo'),
-                               'WordForward': ('ctrl+right', 'oneY two'),
-                               'WordDelete': ('ctrl+backspace', 'one Y'),
-                               'DeleteLine': ('alt+backspace', 'Y'),
-                               'NewlineOMP': ('shift+enter', 'one two\nY'),
-                               'BracketedPaste': (None, 'one twoα β\nγY')}[composer_action]
-            if binding:
-                self.assertEqual(binding['keys'], chord)
-                self.assertEqual(binding['command']['action'], 'sendInput')
+            # The editing bytes wezterm/lib/shortcuts.lua sends, plus a bracketed paste.
+            payload, expected = {'WordBack': (b'\x1bb', 'one Ytwo'),
+                                 'WordForward': (b'\x1bf', 'oneY two'),
+                                 'WordDelete': (b'\x17', 'one Y'),
+                                 'DeleteLine': (b'\x15', 'Y'),
+                                 'NewlineOMP': (b'\x1b[13;2u', 'one two\nY'),
+                                 'BracketedPaste': (b'\x1b[200~' + 'α β\nγ'.encode() + b'\x1b[201~',
+                                                    'one twoα β\nγY')}[composer_action]
 
             def wait_draft(expected):
                 deadline, draft_screen = time.monotonic() + 5, ''
@@ -344,8 +340,6 @@ resume_cwd = "current"
             wait_draft('one two')
             if composer_action == 'WordForward':
                 os.write(master, b'\x01')  # Put the test cursor at the start.
-            payload = (binding['command']['input'].encode() if binding else
-                       b'\x1b[200~' + 'α β\nγ'.encode() + b'\x1b[201~')
             os.write(master, payload + b'Y')
             wait_draft(expected)
             self.assertEqual(self.history_texts(Path(child['path'])), [])

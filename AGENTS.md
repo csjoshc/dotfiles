@@ -1,6 +1,6 @@
 # dotfiles
 
-Mac terminal configuration and native Windows Terminal/WezTerm frontends over WSL.
+Mac terminal configuration and a native WezTerm frontend over WSL on Windows.
 An agent sets up a machine by reading `BOM.md` and reconciling it against what is installed.
 There is no installer to run; `bootstrap.sh` is a convenience for the deterministic parts.
 This file adds repo rules on top of the inherited global `~/AGENTS.md`.
@@ -77,7 +77,7 @@ If requirements are ambiguous or conflict, state your assumption and ask before 
   A gap one terminal cannot close is named in `PARITY.md`, never left implicit.
 - Opt-in frontends carry a keep-or-remove date in `PARITY.md`; a new frontend starts there.
   `tools/terminal_bindings.py` rejects a shortcut behavior with neither a record nor a gap in every target.
-- Windows supports both Windows Terminal with WSL/tmux and native WezTerm with WSL. Frontend adapters own UI behavior; shared Linux process, lease and agent policies live in `wsl/`. Mac-only behavior is marked in `BOM.md`.
+- Windows supports native WezTerm with WSL (Herdr default, tmux and native backups). Frontend adapters own UI behavior; shared Linux process, lease and agent policies live in `wsl/`. Mac-only behavior is marked in `BOM.md`.
 - Never commit third-party plugin code, themes, plists, sessions, secrets or planning dirs.
   One exception: `obsidian/snippets/AnuPpuccin-extended-colorschemes.css` (upstream copy, see `BOM.md`).
 - Each tool keeps its own theme on purpose (Catppuccin terminals, AnuPpuccin Obsidian, Monokai Dimmed VS Code, Claude orange): the color says which tool is in front.
@@ -131,7 +131,7 @@ Standing rules; the history behind each is in `docs/decisions.md`.
 - README: touch it only when an existing line becomes wrong.
 - One-time machine setup gets no second wrapper CLI or one-off knobs; facts go in `BOM.md`.
 - No version pins or download scripts for tools Homebrew ships; declare them in the Brewfile.
-- WezTerm stays as the Windows fallback terminal; don't propose retiring it.
+- WezTerm is the only terminal on Windows; don't propose retiring it.
 - Packs (`lib/packs.sh`, `work_template/`) stay; base is generic and packs graft on.
 - No hosted CI; the gate is `tests/run.sh --strict` run locally, Linux and PowerShell parts in the container.
 - Test retirement follows [testing strategy](skills/standards/ARCHITECTURE.md#testing-strategy); cost-tiering method is in `skills/tdd/TEST_CRAFT.md#fast-suites`, measured history in `docs/decisions.md`.

@@ -29,7 +29,7 @@ if (( $# == 0 )); then
     exec tmux split-window -d -P -F '#{pane_id}' "$split_direction" -l "$split_percent%" -t "$TMUX_PANE" -c "$PWD"
   fi
 fi
-# The same argv parser protects both native frontends and tmux. Explicit local
+# The same argv parser protects native WezTerm and tmux. Explicit local
 # sessions use the existing ownership/fork transaction; fresh launches share leases.
 script_dir=$(dirname "$(realpath -- "${BASH_SOURCE[0]}")")
 if [[ ${1##*/} == opencode ]]; then

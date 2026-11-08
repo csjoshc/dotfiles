@@ -23,7 +23,7 @@ Run `dt` to inspect links and registered packs.
 
 `bootstrap.sh` sets up macOS; `bootstrap.ps1` sets up Windows and runs `bootstrap-wsl.sh` inside WSL.
 iTerm2 is the default Mac terminal; pass `--wezterm` to also install WezTerm.
-Windows supports both Windows Terminal and WezTerm over WSL; WezTerm translates the Mac shortcuts for Windows.
+Windows uses WezTerm over WSL; WezTerm translates the Mac shortcuts for Windows.
 
 ## More detail
 

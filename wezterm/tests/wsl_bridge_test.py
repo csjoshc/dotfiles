@@ -93,7 +93,6 @@ return {
 
     def test_shared_agent_hook_reaches_the_wezterm_frontend(self):
         env = dict(self.env, WEZTERM_WSL_BRIDGE=str(BRIDGE), TMUX='', TMUX_PANE='')
-        env.pop('WT_SESSION', None)
         hook = BRIDGE.parents[1] / 'wsl/notify.sh'
         for state, attention in [('waiting', 'waiting'), ('processing', None), ('done', 'done'),
                                  ('error', 'error'), ('idle', None)]:

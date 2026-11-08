@@ -21,7 +21,7 @@ if ($IsWindows) {
     if ($LASTEXITCODE -ne 0) { $failures++ }
 }
 if ($AllFrontends) {
-    # Shared Linux policy runs once; each native frontend keeps its own transport gate.
+    # WezTerm keeps its own transport gate; shared Linux policy runs once after it.
     # Desktop UAT remains a separate explicit operator action.
     $root = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
     $savedDistro = $env:WEZTERM_WSL_DISTRO

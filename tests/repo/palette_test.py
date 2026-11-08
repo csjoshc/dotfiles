@@ -45,7 +45,6 @@ ROLES = {
     "wezterm/lib/broadcast.lua": {"crust", "red"},
     "wezterm/notify.sh": TAB | TINT | TINT_LIGHT,
     "wezterm/wsl_bridge.py": TINT | TINT_LIGHT,
-    "windows/terminal.json": ANSI | {"mantle", "overlay0", "overlay1"} | LATTE_ANSI | {"latte.mantle", "latte.crust", "latte.overlay0", "latte.overlay2"},
     "wsl/theme-dark.conf": TAB | {"base", "blue", "crust", "mantle", "overlay1", "surface1", "surface2", "text"},
     "wsl/theme-light.conf": {f"latte.{n}" for n in ("base", "blue", "mantle", "red", "subtext0", "surface1", "surface2", "text")} | {"ink.green", "ink.yellow"},
     "wsl/notify.sh": TINT,
@@ -130,7 +129,6 @@ class PaletteTests(unittest.TestCase):
     def test_scan_catches_every_native_format(self):
         self.assertIn("#1e1e2e", colours("iterm2/lib/iterm_profile.py"))
         self.assertIn("#89b4fa", colours("wsl/theme-dark.conf"))
-        self.assertIn("#f38ba8", colours("windows/terminal.json"))
 
     def test_agent_status_colours_match_on_every_frontend(self):
         tab, tint = STATUS["tab"], STATUS["tint"]

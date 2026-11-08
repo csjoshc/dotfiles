@@ -13,7 +13,7 @@ import sys
 import time
 from pathlib import Path
 
-# Both Windows frontends validate Linux process/TTY ownership in the WSL runtime.
+# Linux process/TTY ownership is validated by the shared WSL runtime, not here.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "wsl"))
 import appearance  # noqa: E402
 from program_clone_lease import allocate, repository_root, rewrite, rollback  # noqa: E402

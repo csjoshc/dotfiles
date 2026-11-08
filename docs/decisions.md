@@ -82,6 +82,14 @@ Both were opt-in with a 2027-02-01 review date; the user retired them early.
 Warp was a shortcut target with its own installer, settings merge, notify branch and a long list of parity gaps (no clone, fan-out, tint or scrollback export); Orca was a stock preference preset.
 iTerm2 and WezTerm remain the supported Mac pair.
 
+## Windows Terminal retired (2026-11-07)
+
+Native WezTerm over WSL (Herdr default, tmux and native backups) is the only Windows frontend, no longer a fallback.
+WezTerm already carried the Mac shortcut parity on Windows.
+Windows Terminal needed its own profile, bindings, root Alt tmux macros, WinRT toast stack and notification identity, and still could not take a tab color, pane tint or badge from an escape sequence or show inline images.
+Bootstrap neither installs nor configures it; an existing installation, and anything an earlier bootstrap wrote there, is left untouched.
+This supersedes the `wsl/tmux.conf` line in "WezTerm on Windows uses the same tmux backend": the root Alt bindings Windows Terminal kept are gone.
+
 ## Mac bootstrap applies every agent harness part (2026-11-02)
 
 The Mac `--agent-hooks` flag is gone.

@@ -5,11 +5,8 @@ from scenarios.macros import MACRO_CASES
 from scenarios.native import CASES
 
 SUITES = {'Native': CASES, 'Macros': MACRO_CASES, 'Appearance': APPEARANCE_CASES}
-SUPPORTED_FRONTENDS = {
-    'Native': frozenset({'Terminal', 'WezTerm'}),
-    'Macros': frozenset({'Terminal', 'WezTerm'}),
-    'Appearance': frozenset({'WezTerm'}),
-}
+# Reports and group manifests record the frontend so evidence names the adapter it came from.
+FRONTENDS = ('WezTerm',)
 
 # Curated production dependency closure for the workflows observed by this harness.
 # Paths are canonical repository-relative POSIX paths, shared with the driver.
@@ -26,17 +23,14 @@ HARNESS_SOURCES = (
     'tests/terminal/platforms/windows/worker.py', 'tests/terminal/platforms/windows/macros.ps1',
     'tests/terminal/platforms/windows/tmux_fixture.py', 'tests/terminal/platforms/windows/group.ps1',
 )
-WSL_SOURCES = ('wsl/zshrc', 'wsl/notify.sh', 'wsl/native-notify.py', 'wsl/terminal_target.py',
-               'wsl/inline-image.py', 'wsl/open-image.py', 'wsl/open-file.py', 'wsl/project_label.py', 'wsl/pane-context.py',
-               'wsl/native_toast.py', 'wsl/native_toast_policy.py', 'wsl/toast.py',
-               'wsl/toast_policy.py', 'wsl/toast_agent.py',
-               'windows/lib/notifications.ps1', 'windows/lib/toast-shortcut.cs')
+WSL_SOURCES = ('wsl/zshrc', 'wsl/notify.sh', 'wsl/terminal_target.py',
+               'wsl/inline-image.py', 'wsl/open-image.py', 'wsl/open-file.py', 'wsl/project_label.py', 'wsl/pane-context.py')
 MACRO_SOURCES = ('wsl/tmux.conf', 'wsl/clone.sh', 'wsl/fanout.sh', 'wsl/program_clone_lease.py',
                  'wsl/jump-agent.py', 'wsl/select-pane.py',
                  'wsl/quick-select.py', 'wsl/workspace.py', 'wsl/scrollback.py',
                  'wsl/open-file.py', 'wsl/pane-context.py', 'wsl/pane-command.py',
                  'wsl/opencode_session_owner.py', 'wsl/opencode_session_clone.py', 'wsl/opencode_session_fanout.py',
-                 'wsl/project_label.py', 'wsl/toast.py', 'wsl/toast_policy.py', 'wsl/toast_agent.py',
+                 'wsl/project_label.py',
                  'wsl/procinfo.py')
 WEZTERM_SOURCES = ('wezterm/wezterm.lua', 'wezterm/wsl_bridge.py', 'wezterm/wsl.zsh', 'wezterm/lib/idle_windows.lua',
                    'harness/claude.py', 'wezterm/notify.sh', 'wezterm/notify.ps1',
@@ -49,27 +43,18 @@ WEZTERM_SOURCES = ('wezterm/wezterm.lua', 'wezterm/wsl_bridge.py', 'wezterm/wsl.
 
 
 def required_sources(frontend, suite):
-    if frontend not in {'Terminal', 'WezTerm'} or suite not in SUITES:
+    if frontend not in FRONTENDS or suite not in SUITES:
         raise ValueError('Unknown frontend or suite')
-    if frontend not in SUPPORTED_FRONTENDS[suite]:
-        raise ValueError(f'{suite} is not supported by {frontend}')
-    platform_sources = WEZTERM_SOURCES if frontend == 'WezTerm' else ('windows/terminal.json',)
     runtime_sources = () if suite == 'Appearance' else WSL_SOURCES
     macro_sources = MACRO_SOURCES if suite == 'Macros' else ()
-    return tuple(sorted(set(HARNESS_SOURCES + platform_sources + runtime_sources + macro_sources)))
+    return tuple(sorted(set(HARNESS_SOURCES + WEZTERM_SOURCES + runtime_sources + macro_sources)))
 
 
 def suite_matrix(frontend, suite):
-    if frontend not in {'Terminal', 'WezTerm', 'Both'} or suite not in {*SUITES, 'All'}:
+    if frontend not in FRONTENDS or suite not in {*SUITES, 'All'}:
         raise ValueError('Unknown frontend or registered suite')
-    hosts = ('Terminal', 'WezTerm') if frontend == 'Both' else (frontend,)
     suites = tuple(SUITES) if suite == 'All' else (suite,)
-    unsupported = [(host, name) for host in hosts for name in suites
-                   if host not in SUPPORTED_FRONTENDS[name]]
-    if unsupported:
-        pairs = ', '.join(f'{host}/{name}' for host, name in unsupported)
-        raise ValueError(f'Unsupported frontend/suite combination: {pairs}')
-    return [dict(frontend=host, suite=name) for host in hosts for name in suites]
+    return [dict(frontend=frontend, suite=name) for name in suites]
 
 
 if __name__ == '__main__':
@@ -79,15 +64,15 @@ if __name__ == '__main__':
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument('--sources', action='store_true')
     mode.add_argument('--matrix', action='store_true')
-    parser.add_argument('--frontend', choices=('Terminal', 'WezTerm', 'Both'), required=True)
+    parser.add_argument('--frontend', choices=FRONTENDS, required=True)
     parser.add_argument('--suite', choices=(*SUITES, 'All'), required=True)
     args = parser.parse_args()
     try:
         if args.matrix:
             print(json.dumps(suite_matrix(args.frontend, args.suite)))
         else:
-            if args.frontend == 'Both' or args.suite == 'All':
-                parser.error('--sources requires a single frontend and suite')
+            if args.suite == 'All':
+                parser.error('--sources requires a single suite')
             print('\n'.join(required_sources(args.frontend, args.suite)))
     except ValueError as error:
         parser.error(str(error))

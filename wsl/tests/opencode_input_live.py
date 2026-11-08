@@ -164,26 +164,20 @@ class OpenCodeInput(unittest.TestCase):
         self.check_edit('BracketedPaste')
 
     def check_edit(self, action):
-        manifest = json.loads((ROOT / 'windows/terminal.json').read_text())
-        binding = (next(item for item in manifest['bindings'] if item['id'] == 'Bootstrap.' + action)
-                   if action != 'BracketedPaste' else None)
-        chord, expected = {'WordBack': ('ctrl+left', 'one Ytwo'),
-                           # OpenCode's native forward action stops at the next
-                           # word start, unlike Codex's end-of-word boundary.
-                           'WordForward': ('ctrl+right', 'one Ytwo'),
-                           'WordDelete': ('ctrl+backspace', 'one Y'),
-                           'DeleteLine': ('alt+backspace', 'Y'),
-                           'NewlineOMP': ('shift+enter', 'one two\nY'),
-                           'BracketedPaste': (None, 'one twoα β\nγY')}[action]
-        if binding:
-            self.assertEqual(binding['keys'], chord)
-            self.assertEqual(binding['command']['action'], 'sendInput')
+        # The editing bytes wezterm/lib/shortcuts.lua sends, plus a bracketed paste.
+        payload, expected = {'WordBack': (b'\x1bb', 'one Ytwo'),
+                             # OpenCode's native forward action stops at the next
+                             # word start, unlike Codex's end-of-word boundary.
+                             'WordForward': (b'\x1bf', 'one Ytwo'),
+                             'WordDelete': (b'\x17', 'one Y'),
+                             'DeleteLine': (b'\x15', 'Y'),
+                             'NewlineOMP': (b'\x1b[13;2u', 'one two\nY'),
+                             'BracketedPaste': (b'\x1b[200~' + 'α β\nγ'.encode() + b'\x1b[201~',
+                                                'one twoα β\nγY')}[action]
         os.write(self.master, b'one two')
         self.wait(lambda screen: 'one two' in screen, 'initial draft')
         if action == 'WordForward':
             os.write(self.master, b'\x01')  # Fixture setup: cursor to line start.
-        payload = (binding['command']['input'].encode() if binding else
-                   b'\x1b[200~' + 'α β\nγ'.encode() + b'\x1b[201~')
         if action == 'BracketedPaste':
             os.write(self.master, payload)
             # OpenCode inserts paste asynchronously. Retention acceptance waits

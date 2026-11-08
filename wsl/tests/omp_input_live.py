@@ -71,8 +71,8 @@ class OmpInput(unittest.TestCase):
 
     def delete_line_probe(self, multiplexed=False):
         self.input_probe(multiplexed=multiplexed)
-        # WT's Alt+Backspace action sends Ctrl+U. Test the actual downstream
-        # composer, without treating injected bytes as physical WT delivery.
+        # WezTerm's delete-to-line-start binding sends Ctrl+U. Test the actual downstream
+        # composer, without treating injected bytes as physical key delivery.
         os.write(self.master, b'old draft\x15replacement')
         self.assertEqual(self.capture(),
                          {'kind': 'capture', 'text': 'replacement', 'submissions': []})
