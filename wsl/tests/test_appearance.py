@@ -1,4 +1,4 @@
-"""Appearance edits preserve Windows Terminal's JSONC settings."""
+"""Shared WSL appearance state and tmux synchronization contracts."""
 import importlib.util
 import os
 import subprocess
@@ -41,7 +41,7 @@ class StateTests(unittest.TestCase):
                 self.assertIn(f'-L gui-server source-file {MODULE.parents[1]}/wezterm/tmux/theme-{mode}.conf',
                               (root / 'tmux.log').read_text())
 
-    def test_command_switches_the_managed_terminal_and_state(self):
+    def test_command_updates_shared_state_without_editing_terminal_settings(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             binary = root / 'bin'
@@ -50,33 +50,44 @@ class StateTests(unittest.TestCase):
             settings = appdata / 'Microsoft/Windows Terminal/settings.json'
             settings.parent.mkdir(parents=True)
             settings.write_text('{"theme":"Bootstrap Catppuccin Mocha","keep":1}')
+            original = settings.read_bytes()
+            probe = root / 'windows_terminal_probe'
             for name, body in {
-                'cmd.exe': '#!/bin/sh\nprintf "C:\\\\Users\\\\Test\\\\AppData\\\\Local\\n"\n',
-                'wslpath': '#!/bin/sh\nprintf "%s\\n" "$FAKE_APPDATA"\n',
+                'cmd.exe': '#!/bin/sh\ntouch "$FAKE_TERMINAL_PROBE"\nexit 1\n',
+                'wslpath': '#!/bin/sh\ntouch "$FAKE_TERMINAL_PROBE"\nexit 1\n',
                 'tmux': '#!/bin/sh\nprintf "%s\\n" "$*" >> "$FAKE_TMUX_LOG"\nexit 0\n',
             }.items():
                 script = binary / name
                 script.write_text(body)
                 script.chmod(0o755)
             env = dict(os.environ, PATH=str(binary) + os.pathsep + os.environ['PATH'],
-                       XDG_STATE_HOME=str(root / 'state'), FAKE_APPDATA=str(appdata),
+                       XDG_STATE_HOME=str(root / 'state'), FAKE_TERMINAL_PROBE=str(probe),
                        FAKE_TMUX_LOG=str(root / 'tmux.log'), WEZTERM_TMUX_SERVER='custom-server')
             env.pop('TMUX', None)
-            for mode, theme in [('light', 'Latte Ink'), ('dark', 'Mocha')]:
+            for mode in ('light', 'dark'):
                 result = subprocess.run([sys.executable, str(MODULE), 'toggle'], env=env,
                                         capture_output=True, text=True, timeout=10, check=True)
                 self.assertEqual(result.stdout.strip(), mode)
-                self.assertEqual(settings.read_text(), '{"theme":"Bootstrap Catppuccin ' + theme + '","keep":1}')
+                self.assertEqual(settings.read_bytes(), original)
                 self.assertEqual((root / 'state/dotfiles/appearance').read_text(), mode + '\n')
+            self.assertFalse(probe.exists(), 'Windows Terminal must not be queried on a theme toggle')
             self.assertIn('-L custom-server source-file', (root / 'tmux.log').read_text())
             env['WEZTERM_AGENT_STATUS_DIR'] = str(root / 'status')
             bridge = MODULE.parents[1] / 'wezterm/wsl_bridge.py'
             result = subprocess.run([sys.executable, str(bridge), 'appearance-toggle', 'custom-server'], env=env,
                                     capture_output=True, text=True, timeout=10, check=True)
             self.assertEqual(result.stdout.strip(), 'light')
-            self.assertIn('Latte Ink', settings.read_text())
+            self.assertEqual(settings.read_bytes(), original)
             self.assertEqual((root / 'state/dotfiles/appearance').read_text(), 'light\n')
 
+    def test_toggle_is_atomic_and_cycles_modes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'state/dotfiles/appearance'
+            self.assertEqual(appearance.read_mode(path), 'dark')
+            self.assertEqual(appearance.toggle(path), 'light')
+            self.assertEqual(path.read_bytes(), b'light\n')
+            self.assertEqual(appearance.toggle(path), 'dark')
+            self.assertEqual(path.read_bytes(), b'dark\n')
 
     def test_existing_tmux_attention_repaints_without_new_notification(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -96,51 +107,6 @@ class StateTests(unittest.TestCase):
             finally:
                 subprocess.run(tmux + ['kill-server'], capture_output=True, check=False)
 
-    def test_both_terminal_installations_change_together(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            files = [root / 'packaged.json', root / 'unpackaged.json']
-            for path in files:
-                path.write_text('{"theme":"Bootstrap Catppuccin Mocha"}')
-            self.assertEqual(appearance.toggle(root / 'appearance', files), 'light')
-            for path in files:
-                self.assertIn('Latte Ink', path.read_text())
 
-    def test_second_unmanaged_install_restores_first_exact_theme(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            first, second = root / 'first', root / 'second'
-            first.write_text('{"theme":"Bootstrap Catppuccin Latte Ink"}')
-            second.write_text('{"theme":"personal"}')
-            state = root / 'appearance'
-            state.write_text('dark\n')
-            with self.assertRaises(ValueError):
-                appearance.toggle(state, [first, second])
-            self.assertIn('Latte Ink', first.read_text())
-            self.assertEqual(state.read_text(), 'dark\n')
-
-
-
-class TerminalSettingsTests(unittest.TestCase):
-    def test_switch_preserves_comments_nested_values_and_other_bytes(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "settings.json"
-            original = ('// retain header\n{\n  "profiles": {"theme": "personal"},\n'
-                        '  "theme": /* retain comment */ "Bootstrap Catppuccin Mocha",\n'
-                        '  "other": "// retain literal",\n}\n')
-            path.write_text(original, encoding="utf-8")
-            appearance.set_terminal_theme(path, "light")
-            expected = original.replace("Bootstrap Catppuccin Mocha", "Bootstrap Catppuccin Latte Ink")
-            self.assertEqual(path.read_text(encoding="utf-8"), expected)
-            appearance.set_terminal_theme(path, "dark")
-            self.assertEqual(path.read_text(encoding="utf-8"), original)
-
-    def test_unmanaged_or_ambiguous_theme_is_not_overwritten(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "settings.json"
-            for data in ('{"theme":"personal"}', '{"theme":"Bootstrap Catppuccin Mocha", "theme":"other"}',
-                         '{"profiles": {"theme":"Bootstrap Catppuccin Mocha"}}', '{"theme":'):
-                path.write_text(data, encoding="utf-8")
-                with self.assertRaises(ValueError):
-                    appearance.set_terminal_theme(path, "light")
-                self.assertEqual(path.read_text(encoding="utf-8"), data)
+if __name__ == '__main__':
+    unittest.main()

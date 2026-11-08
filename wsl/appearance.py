@@ -1,77 +1,13 @@
 """Shared appearance operations for WSL terminals."""
 
 import fcntl
-import json
 import os
-import re
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
 
-THEMES = {"dark": "Bootstrap Catppuccin Mocha", "light": "Bootstrap Catppuccin Latte Ink"}
-
-
-def _jsonc_without_comments(text):
-    string = r'"(?:[^"\\]|\\.)*"'
-    comments = string + r"|//[^\n]*|/\*.*?\*/"
-    def mask(match):
-        value = match.group()
-        return value if value.startswith('"') else re.sub(r"[^\r\n]", " ", value)
-    result = re.sub(comments, mask, text, flags=re.S)
-    return re.sub(string + r"|,(?=\s*[}\]])",
-                  lambda match: match.group() if match.group().startswith('"') else " ", result)
-
-
-def set_terminal_theme(path, mode):
-    """Change only our root theme value; leave comments and user settings byte-for-byte intact."""
-    if mode not in THEMES or path.is_symlink():
-        raise ValueError("Invalid appearance or linked Terminal settings")
-    original = path.read_bytes()
-    bom = original.startswith(b"\xef\xbb\xbf")
-    text = original.decode("utf-8-sig")
-    clean = _jsonc_without_comments(text)
-    try:
-        if not isinstance(json.loads(clean), dict):
-            raise ValueError("Terminal settings must be an object")
-        decoder = json.JSONDecoder()
-        pos = clean.index("{") + 1
-        spans = []
-        while True:
-            pos = re.compile(r"\s*").match(clean, pos).end()  # type: ignore[union-attr]  # \s* always matches
-            if clean[pos] == "}":
-                break
-            key, pos = decoder.raw_decode(clean, pos)
-            pos = re.compile(r"\s*").match(clean, pos).end() + 1  # type: ignore[union-attr]  # \s* always matches
-            pos = re.compile(r"\s*").match(clean, pos).end()  # type: ignore[union-attr]  # \s* always matches
-            start = pos
-            value, pos = decoder.raw_decode(clean, pos)
-            if key == "theme":
-                spans.append((start, pos, value))
-            pos = re.compile(r"\s*").match(clean, pos).end()  # type: ignore[union-attr]  # \s* always matches
-            if clean[pos] == ",":
-                pos += 1
-        if len(spans) != 1 or spans[0][2] not in THEMES.values():
-            raise ValueError("Terminal theme is not uniquely managed")
-    except (IndexError, json.JSONDecodeError) as error:
-        raise ValueError("Invalid Terminal settings") from error
-    start, end, original_theme = spans[0]
-    original_mode = next(name for name, theme in THEMES.items() if theme == original_theme)
-    result = (text[:start] + json.dumps(THEMES[mode]) + text[end:]).encode("utf-8")
-    if bom:
-        result = b"\xef\xbb\xbf" + result
-    if result == original:
-        return original_mode
-    fd, name = tempfile.mkstemp(prefix=".bootstrap-theme-", dir=path.parent)
-    try:
-        with os.fdopen(fd, "wb") as output:
-            output.write(result)
-        if path.read_bytes() != original:
-            raise ValueError("Terminal settings changed during appearance update")
-        os.replace(name, path)
-    finally:
-        Path(name).unlink(missing_ok=True)
-    return original_mode
+MODES = frozenset(("dark", "light"))
 
 
 def state_path():
@@ -85,25 +21,17 @@ def read_mode(path):
         return "dark"
 
 
-def toggle(path, settings):
+def toggle(path):
     path.parent.mkdir(parents=True, exist_ok=True)
     with (path.parent / "appearance.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         previous = read_mode(path)
         mode = "dark" if previous == "light" else "light"
         fd, name = tempfile.mkstemp(prefix=".appearance-", dir=path.parent)
-        changed = []
         try:
             with os.fdopen(fd, "w", encoding="utf-8") as output:
                 output.write(mode + "\n")
-            for settings_path in settings:
-                original_mode = set_terminal_theme(settings_path, mode)
-                changed.append((settings_path, original_mode))
             os.replace(name, path)
-        except BaseException:
-            for settings_path, original_mode in reversed(changed):
-                set_terminal_theme(settings_path, original_mode)
-            raise
         finally:
             Path(name).unlink(missing_ok=True)
     return mode
@@ -131,7 +59,7 @@ def repaint_tmux(command):
 
 
 def sync_wezterm(mode, server=None):
-    if mode not in THEMES:
+    if mode not in MODES:
         raise ValueError("Invalid appearance")
     root = Path(__file__).resolve().parent
     wezterm_tmux = ["tmux", "-L", server or os.environ.get("WEZTERM_TMUX_SERVER") or "wezterm"]
@@ -148,15 +76,8 @@ def apply_wsl_tmux(mode):
 
 
 def toggle_system():
-    settings = []
-    result = subprocess.run(["cmd.exe", "/c", "echo", "%LOCALAPPDATA%"], capture_output=True, text=True, timeout=5, check=False)
-    if result.returncode == 0 and result.stdout.strip():
-        path = subprocess.run(["wslpath", "-u", result.stdout.strip()], capture_output=True, text=True,
-                              timeout=5, check=True).stdout.strip()
-        base = Path(path)
-        settings = [p for p in (base / "Packages/Microsoft.WindowsTerminal_8wekyb3d8bbwe/LocalState/settings.json",
-                                base / "Microsoft/Windows Terminal/settings.json") if p.is_file()]
-    return toggle(state_path(), settings)
+    return toggle(state_path())
+
 
 def main():
     if sys.argv[1:] != ["toggle"]:
