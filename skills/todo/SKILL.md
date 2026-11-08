@@ -28,14 +28,12 @@ combine, as in `/todo ask big <work>`. Read a mode's file only when it is named:
 `/todo <work> through PR`:
 
 - **build (default):** build, then the delivery handoff.
-- **`through PR`:** also run `pr-create` up to its push gate, then push if you
-  allowed it when the drive started; otherwise stop and ask.
+- **`through PR`:** also run `pr-create` through its push and the PR.
 - **`through merge-ready`:** also report CI and review state, stage the
   merge command, and stop.
 
-Each phase stays owned by the skill that documents it. Push and merge
-authorization stay with the user
-([Forbidden](references/auto-driver.md#forbidden)).
+Each phase stays owned by the skill that documents it. Merge authorization
+stays with the user ([Forbidden](references/auto-driver.md#forbidden)).
 
 `/todo status` prints state without driving. `/todo handoff` writes
 `.agent-local/handoff/<slug>.md` via the handoff skill and replies with its path plus a
@@ -96,8 +94,8 @@ Follow [references/auto-driver.md](references/auto-driver.md).
 For a ticket whose scope changes frontend UI, the BUILD subagent calls the
 Skill tool with `ui` while preserving ticket ACs, `/tdd`, and `/verify`.
 
-Never commit `.agent-local/plan/` or `.agent-local/tickets/`. Push only as the
-drive-start answer allows (auto-driver.md, Build waves). Require a
+Never commit `.agent-local/plan/` or `.agent-local/tickets/`. Push only a
+`Lands: alone` branch or the endpoint's PR branch (auto-driver.md, Build waves). Require a
 clean working tree before the first source change; if it is dirty, ask the
 user to commit, stash, or choose a separate worktree.
 

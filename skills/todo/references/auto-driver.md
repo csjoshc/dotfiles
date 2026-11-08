@@ -45,10 +45,9 @@ The steps below are the orchestrator's part, the judgment and the runs the helpe
 
 1. Confirm the source worktree is clean before the first source change. Ignore
    `.agent-local/plan/`, `.agent-local/tickets/`, and other local planning artifacts. If unrelated
-   source changes exist, stop and ask. If the plan has a `Lands: alone` ticket
-   or a PR endpoint, ask once whether its branches may be pushed and opened as
-   PRs as their gates pass; the answer holds for the whole drive. Keep driving
-   meanwhile; until a yes, push nothing.
+   source changes exist, stop and ask. A `Lands: alone` ticket or a PR endpoint
+   pushes its branch and opens its PR as its gates pass, without asking; every
+   other branch stays local.
    This workflow requires local commits.
    If the user forbids commits, stop and clarify before proceeding.
    Before the first wave, and again after any rebase onto a moved default
@@ -108,9 +107,8 @@ The steps below are the orchestrator's part, the judgment and the runs the helpe
    Big mode changes this step and steps 1 and 7 ([big-mode.md](big-mode.md)).
    - `Lands: alone` (`~/dotfiles/skills/shared/TICKET_CONTRACT.md`): also
      cherry-pick its landed commit onto its own branch off `origin/<default>`
-     in a new worktree, and rerun its Verify there. If step 1 allowed it,
-     open its PR with `pr-create`. A cherry-pick conflict or a Verify failure
-     there is a halt.
+     in a new worktree, and rerun its Verify there, then open its PR with
+     `pr-create`. A cherry-pick conflict or a Verify failure there is a halt.
    Never commit `.agent-local/plan/`, `.agent-local/tickets/` or other planning
    dirs. ANY drift or missing evidence → **HALT**.
 7. **Loop.** At each wave boundary, fetch; if `origin/<default>` moved, rebase
@@ -189,7 +187,7 @@ error-budget | operator-interrupt>
 
 ## Forbidden
 
-- Push without the user's yes (the Build waves step 1 answer counts), or merge, approve or enable auto-merge without the user's word in this turn
+- Push a branch other than a `Lands: alone` branch or the endpoint's PR branch; merge, approve or enable auto-merge without the user's word in this turn
 - Invent a feature when `fresh` has no description
 - Auto-accept drift or missing evidence
 - Recurse `/todo auto` from a subagent

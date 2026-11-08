@@ -22,4 +22,4 @@ If a claimed test is stale, strengthen it or add a meaningful test within scope;
 Apply the [change-quality pass](../shared/QUALITY_RUBRIC.md#change-quality-pass) before verification.
 
 Commit local fixes when authorized by the task, respecting explicit no-commit instructions.
-Push only when the user says push; merge or approve only under the user's explicit merge instruction.
+Push the fixes to the PR branch; merge or approve only under the user's explicit merge instruction.
