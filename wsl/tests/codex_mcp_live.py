@@ -50,7 +50,7 @@ class CodexMcp(unittest.TestCase):
                         deadline = time.monotonic()+20
                         while time.monotonic()<deadline:
                             self.assertIsNone(process.poll(),'private Codex app-server exited')
-                            if not select.select([process.stdout],[],[],.1)[0]: continue
+                            if not select.select([cast(IO[bytes], process.stdout)],[],[],.1)[0]: continue
                             pending += os.read(cast(IO[bytes], process.stdout).fileno(),65536)
                             while b'\n' in pending:
                                 line,pending = pending.split(b'\n',1)

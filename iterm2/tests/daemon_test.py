@@ -124,6 +124,7 @@ class RegistrationTests(Base):
         self.assertIsNotNone(again)
         again.close()
 
+    @unittest.skipUnless(sys.platform == "darwin", "procargs reads sysctl KERN_PROCARGS2, macOS only")
     def test_procargs_reads_this_process(self):
         argv = self.real_procargs(os.getpid())
         self.assertEqual(argv[-len(sys.argv):], sys.argv)

@@ -11,8 +11,12 @@ import os
 import subprocess
 from collections.abc import Callable, Generator, Iterator
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pytest
+
+if TYPE_CHECKING:
+    from _pytest.terminal import TerminalReporter
 
 # Every GIT_CONFIG_* name too. A caller in a git hook exports GIT_DIR, GIT_WORK_TREE and GIT_INDEX_FILE.
 CALLER_GIT = ("GIT_TEMPLATE_DIR", "XDG_CONFIG_HOME", "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE")
@@ -61,7 +65,8 @@ def _no_processes(item: pytest.Item) -> Iterator[None]:
         return
     with pytest.MonkeyPatch.context() as patch:
         for owner, name, how in SPAWNERS:
-            patch.setattr(owner, name, _refuse(how))
+            if hasattr(owner, name):  # fork, forkpty and posix_spawn do not exist on Windows
+                patch.setattr(owner, name, _refuse(how))
         yield
 
 
@@ -80,8 +85,9 @@ def pytest_runtest_call(item: pytest.Item) -> Generator[None, object, object]:
 
 
 def pytest_addoption(parser: pytest.Parser) -> None:
+    # A string, because pytest 8 has no float ini type; Budgets parses it, and -o still overrides it.
     for tier, limit in (("unmarked", 2.0), ("slow", 10.0), ("e2e", 30.0)):
-        parser.addini(f"budget_{tier}", f"seconds of setup plus call a {tier} test may take", type="float", default=limit)
+        parser.addini(f"budget_{tier}", f"seconds of setup plus call a {tier} test may take", type="string", default=str(limit))
 
 
 def pytest_configure(config: pytest.Config) -> None:
@@ -109,9 +115,11 @@ class Budgets:
 
     def __init__(self, config: pytest.Config, enforce: bool) -> None:
         # Read before xdist starts workers: the limits come from -n auto runs, so their own load is inside them.
-        self.load, self.cpus, self.enforce = os.getloadavg()[0], os.cpu_count() or 1, enforce
+        # Windows has no load average; 0 keeps the slack at 1 instead of failing to import pytest at all.
+        load = os.getloadavg()[0] if hasattr(os, "getloadavg") else 0.0
+        self.load, self.cpus, self.enforce = load, os.cpu_count() or 1, enforce
         self.slack = 1 + self.load / self.cpus
-        self.limits = {t: config.getini(f"budget_{t}") * self.slack for t in ("unmarked", "slow", "e2e")}
+        self.limits = {t: float(config.getini(f"budget_{t}")) * self.slack for t in ("unmarked", "slow", "e2e")}
         self.took: dict[tuple[str, str], float] = {}
         self.over: list[str] = []
 
@@ -126,7 +134,7 @@ class Budgets:
             # Its own exit code, so tests/run.sh can mark a suite that failed on budgets alone (the push gate excuses only that).
             session.exitstatus = BUDGET_ONLY
 
-    def pytest_terminal_summary(self, terminalreporter: pytest.TerminalReporter) -> None:
+    def pytest_terminal_summary(self, terminalreporter: "TerminalReporter") -> None:
         if self.over:
             terminalreporter.write_line(f"over budget: slack x{self.slack:.2f} (load {self.load:.1f}, {self.cpus} cpus)")
             terminalreporter.write_line("\n".join(self.over))

@@ -65,12 +65,12 @@ def test_runtime_files_a_component_ships_or_runs_are_owned_by_it():
 def test_reviewr_install_stays_a_reported_manual_step():
     """The install runs a networked third-party build, so dt up must never run it."""
     entry = next(e for e in manifest()["components"] if e["id"] == "herdr-reviewr")
-    assert (entry["owns"], entry["apply"], entry["platforms"]) == ([], None, ["mac"])
+    assert (entry["owns"], entry["apply"], entry["platforms"]) == ([], None, ["mac", "linux"])
     assert entry["check"] == ["python3", "-B", "wezterm/herdr/reviewr_plugin.py"]
 
 
 def test_wsl_harness_parts_match_wsl_config():
-    """The 17 parts dt checks on WSL are the 17 wsl/lib/config.sh applies, or run-down hides one."""
+    """The 18 parts dt checks on WSL are the 18 wsl/lib/config.sh applies, or run-down hides one."""
     part = re.compile(r"\b[a-z]+\.[a-z_]+\b")
     entry = next(e for e in manifest()["components"] if e["id"] == "wsl-harness")
     listed = []
@@ -81,7 +81,7 @@ def test_wsl_harness_parts_match_wsl_config():
     apply_inv = ((ROOT / "wsl/lib/config.sh").read_text()
                  .split("harness/apply.py", 1)[1].split("|| return", 1)[0])
     applied = part.findall(apply_inv)
-    assert len(set(applied)) == 17
+    assert len(set(applied)) == 18
     # Order already differs between check and apply inside components.json, so compare sorted.
     assert [sorted(l) for l in listed] == [sorted(applied)] * 2
 

@@ -19,9 +19,9 @@ from contextlib import ExitStack
 from pathlib import Path
 from typing import cast
 
-WEZ = Path(__file__).resolve().parents[1]
+from wezterm_support import WEZ, WEZTERM, show_keys  # noqa: E402  (needs the sys.path above)
+
 TMUX_DIR = WEZ / "tmux"
-WEZTERM = os.environ.get("WEZTERM_TEST_BIN") or shutil.which("wezterm") or "/Applications/WezTerm.app/Contents/MacOS/wezterm"
 TMUX = shutil.which("tmux") or ""  # "" keeps skipUnless falsy and the type str
 # What tmux draws for the tab list: each tab's format, the current one's for the current tab.
 TABS = "#{W:#{E:window-status-format},#{E:window-status-current-format}}"
@@ -33,15 +33,6 @@ spec.loader.exec_module(bar)
 sys.path.insert(0, str(WEZ.parent / "wsl"))
 import procinfo  # noqa: E402
 import project_label  # noqa: E402
-
-
-def show_keys(config_dir, frontend):
-    env = {k: v for k, v in os.environ.items() if not k.startswith("WEZTERM_")}
-    if frontend:
-        env["WEZTERM_FRONTEND"] = frontend
-    run = subprocess.run([WEZTERM, "--config-file", str(config_dir / "wezterm.lua"), "show-keys"],
-                         env=env, capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL)
-    return run.stdout + run.stderr
 
 
 @unittest.skipUnless(Path(WEZTERM).exists() or shutil.which("wezterm"), "WezTerm not installed")

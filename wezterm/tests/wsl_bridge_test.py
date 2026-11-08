@@ -127,7 +127,7 @@ return {
                 [sys.executable, '-c', 'import time; print("ready",flush=True); time.sleep(30)'],
                 stdin=slave, stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True,
                 preexec_fn=lambda: fcntl.ioctl(0, termios.TIOCSCTTY, 0))
-            self.assertTrue(select.select([owner.stdout], [], [], 5)[0], 'PTY owner did not start')
+            self.assertTrue(select.select([cast(IO[bytes], owner.stdout)], [], [], 5)[0], 'PTY owner did not start')
             self.assertEqual(cast(IO[bytes], owner.stdout).readline(), b'ready\n')
             start = Path(f'/proc/{owner.pid}/stat').read_text().rpartition(')')[2].split()[19]
             self.write_record(os.ttyname(slave), owner.pid, start)

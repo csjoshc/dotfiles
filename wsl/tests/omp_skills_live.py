@@ -49,7 +49,7 @@ class OmpSkills(unittest.TestCase):
                         deadline = time.monotonic() + 15
                         while time.monotonic() < deadline:
                             self.assertIsNone(process.poll(), 'private OMP exited before discovery')
-                            if not select.select([process.stdout], [], [], .1)[0]:
+                            if not select.select([cast(IO[bytes], process.stdout)], [], [], .1)[0]:
                                 continue
                             pending += os.read(cast(IO[bytes], process.stdout).fileno(), 65536)
                             while b'\n' in pending:

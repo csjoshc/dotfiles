@@ -112,13 +112,17 @@ class OpenCodeSessionCloneTests(unittest.TestCase):
                          patch.object(CLONE, 'HerdrClient', return_value=client), \
                          patch.object(CLONE.os, 'getcwd', return_value=str(source)), \
                          patch.object(CLONE.time, 'monotonic', side_effect=[0, 20 if outcome == 'startup' else 1]), \
-                         patch.object(CLONE, 'run', side_effect=run), redirect_stderr(error):
+                         patch.object(CLONE, 'run', side_effect=run), \
+                         patch.object(CLONE.herdr_worktree, 'announce') as announce, redirect_stderr(error):
                         if outcome == 'success':
                             self.assertEqual(CLONE.clone(argv, env), 'wC:pD')
+                            # The new pane shows its lease only after ownership is proven.
+                            announce.assert_called_once_with(client, 'wC:pD', str(lease))
                         else:
                             with self.assertRaises((ValueError, TimeoutError)):
                                 CLONE.clone(argv, env)
                             self.assertIn('retained', error.getvalue())
+                            announce.assert_not_called()
                     client.spawn.assert_called_once_with(
                         'wA:pB', str(lease), 'right',
                         ['opencode', '--session', 'ses_child', '--log-level', 'literal $(text)', str(lease)], .67)

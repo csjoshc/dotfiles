@@ -70,7 +70,7 @@ export default function(pi) {
                                  '@bootstrap_agent').stdout.strip() == 'processing':
                         break
                     # Drain stdout so startup RPC frames cannot fill its pipe.
-                    if select.select([proc.stdout], [], [], .05)[0]:
+                    if select.select([cast(IO[str], proc.stdout)], [], [], .05)[0]:
                         cast(IO[str], proc.stdout).readline()
                 else:
                     stderr.seek(0)
