@@ -33,8 +33,9 @@
 # xdist workers instead of auto. The edit loop is `uv run pytest -q -p no:xdist <file>`.
 # Each suite ends with one line: `pass <suite>`, `fail <suite>` or `skip <suite>: <why>`, then its
 # wall time in whole seconds (`pass bootstrap 312s`). A skip is `unsupported` (this OS cannot run
-# it) or `missing: <prerequisite>`; --strict fails on `missing` so a run cannot go green by not
-# running, which makes a Docker engine a --strict prerequisite off Linux.
+# it), `left out under --fast` (a container suite) or `missing: <prerequisite>`; --strict fails on
+# `missing` so a run cannot go green by not running, which makes a Docker engine a --strict
+# prerequisite off Linux.
 # Installed-agent tests (wsl/tests/*_live.py) are not part of this run; tests/live.sh runs them
 # per module, gated on the agent binaries rather than the OS.
 set -u
@@ -50,7 +51,7 @@ usage() { echo "usage: tests/run.sh [--strict] [--fast] [--changed[=REF] [--e2e]
 for arg in "$@"; do
   case $arg in
     --fast) fast=1 ;;
-    --strict) strict=1; [[ -n ${CI:-} ]] || export TEST_BUDGETS=enforce ;;  # local runs fail a test over budget
+    --strict) strict=1; export TEST_BUDGETS=enforce ;;  # a test over its budget fails
     --changed) changed=origin/main ;;
     --changed=*) changed=${arg#--changed=}; [[ -n $changed ]] || usage ;;
     --e2e) e2e=1 ;;

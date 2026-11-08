@@ -32,6 +32,7 @@ everything = [
 untested = [
   ".cursor/*",
   ".cursorignore",
+  ".gitignore",
   ".gitleaks.toml",
   ".shellcheckrc",
   "AGENTS.md",
@@ -43,11 +44,7 @@ untested = [
   "selene.toml",
 ]
 # Literal paths only e2e tests read, through a full bootstrap.sh run; `tests/run.sh --changed --e2e` runs them.
-e2e_only = [
-  "fresh/config.json",
-  "fresh/themes/catppuccin-latte.json",
-  "fresh/themes/catppuccin-mocha.json",
-]
+e2e_only = []
 # Line endings, the palette, list formats and the runner read every file; they take seconds.
 [repo]
 tests = ["tests/repo"]
@@ -56,6 +53,7 @@ covers = [
   ".editorconfig",
   ".gitattributes",
   "BOM.md",
+  "docs/*",
   "fresh/init.ts",
   "tests/repo/*",
 ]
@@ -158,6 +156,7 @@ covers = [
 [wezterm]
 suite = "wezterm"
 covers = [
+  "docs/terminal-bindings.json",
   "docs/terminal-bindings.md",
   "iterm2/*",
   "tests/container/*",
@@ -172,46 +171,110 @@ covers = [
   "zsh/zshrc",
 ]
 
-# Native on Linux, in the container elsewhere: a broad list costs a container pass.
+# Native on Linux, in the container elsewhere: a path here costs a container pass, so the list is what
+# wsl/tests and the Ubuntu checks after them read. tools/dt.py and dt_platform_test.py (wsl_configure_base,
+# lib/check.sh, harness/apply.py --check) read the harness, lib, tools and agents entries; test_config and
+# test_layers read obsidian, secrets and the skills entries; the syntax gate reads iterm2's scripts.
+# link_helpers_test.py links every BASE_LINKS source in lib/links.sh and fails on a missing one, so
+# those sources (fresh, wezterm, zshrc) stay here even though only their existence is read.
 [wsl]
 suite = "wsl"
 covers = [
-  ".gitignore",
   ".pre-commit-config.yaml",
-  "Brewfile",
   "agents/*",
   "bootstrap-wsl.sh",
   "claude/*",
-  "docs/*",
+  "components.json",
+  "fresh/config.json",
+  "fresh/init.ts",
+  "fresh/themes/*",
   "git/*",
-  "harness/*",
-  "iterm2/*",
+  "harness/[!t]*",
+  "harness/tests/fake_omp.py",
+  "iterm2/*.sh",
   "lib/*",
   "obsidian/*",
   "secrets/*",
-  "skills/*",
+  "skills/hooks/*",
+  "skills/shared/credential_exec.py",
+  "skills/sync/references/mcp.example.json",
+  "skills/sync/skill-sources.json",
+  "skills/sync/sync.py",
+  "tests/bootstrap/commit_msg_guard_test.py",
+  "tests/bootstrap/conftest.py",
+  "tests/bootstrap/link_helpers_test.py",
+  "tests/bootstrap/notes_store_test.py",
   "tests/container/*",
+  "tests/dt/dt_platform_test.py",
+  "tests/dt/dtcase.py",
+  "tests/git/*",
+  "tests/terminal/tmux_conf_test.py",
   "theme/*",
-  "tools/*",
+  "tools/dt*",
+  "tools/secrets_advice.py",
+  "wezterm/codex-notify.sh",
+  "wezterm/herdr/*",
+  "wezterm/lib/*",
+  "wezterm/notify.sh",
+  "wezterm/opencode/wezterm-notify.js",
+  "wezterm/tests/tmux_wsl_test.py",
+  "wezterm/tmux/*",
+  "wezterm/wezterm.lua",
+  "wezterm/wsl_bridge.py",
   "windows/*",
   "wsl/*",
-  "zsh/*",
+  "zsh/appearance.zsh",
+  "zsh/starship.toml",
+  "zsh/zshrc",
 ]
 
 # run.ps1 parses every .ps1 under windows/ and tests/terminal, then runs windows/tests, tests/terminal/unit
-# and dt_platform_test.py. The host and checkout tests run bootstrap.ps1 and wezterm/install.ps1, and the
-# unit tests' catalog names wezterm/notify.ps1.
+# and dt_platform_test.py. The host and checkout tests run bootstrap.ps1 and wezterm/install.ps1, whose
+# windows/lib scripts link git, obsidian and vscode files and read harness/managed.json. The unit tests
+# load tests/terminal's catalog and check that every source it names exists. On Linux dt_platform_test.py
+# also runs wsl_configure_base and tools/dt.py, so the windows suite reads what that links and checks.
+# The three wsl/ entries are every wsl/ path but wsl/tests/.
 [windows]
 suite = "windows"
 covers = [
+  "agents/*",
   "bootstrap.ps1",
+  "components.json",
+  "git/gitconfig",
+  "git/guard/*",
+  "git/template/*",
+  "git/tidy.sh",
+  "harness/[!t]*",
+  "lib/*",
+  "obsidian/*",
+  "skills/hooks/*",
   "tests/container/*",
   "tests/dt/dt_platform_test.py",
+  "tests/dt/dtcase.py",
+  "tests/terminal/assertions/*",
+  "tests/terminal/catalog.py",
+  "tests/terminal/coverage.py",
+  "tests/terminal/fixtures/*",
   "tests/terminal/platforms/windows/*",
+  "tests/terminal/requirements.txt",
+  "tests/terminal/scenarios/*",
   "tests/terminal/unit/*",
+  "tools/dt*",
+  "tools/secrets_advice.py",
+  "vscode/*",
   "wezterm/install.ps1",
+  "wezterm/lib/*",
   "wezterm/notify.ps1",
+  "wezterm/notify.sh",
+  "wezterm/tests/run.ps1",
+  "wezterm/wezterm.lua",
+  "wezterm/wsl.zsh",
+  "wezterm/wsl_bridge.py",
   "windows/*",
+  "wsl/[!t]*",
+  "wsl/t[!e]*",
+  "wsl/terminal_target.py",
+  "zsh/starship.toml",
 ]
 
 # Each skills test reads its own skill's folder; skill_audit.py reads every skill, so a skill's .md runs it.
