@@ -74,10 +74,21 @@ class ConfigSelectionTests(unittest.TestCase):
         herdr, native, tmux = (self.default_table(show_keys(WEZ, f)) for f in ("herdr", "native", "tmux"))
         for key, herdr_input, step in (("UpArrow", "(", -1), ("DownArrow", ")", 1)):
             with self.subTest(key=key):
-                self.assertRegex(herdr, rf'\n\s*SUPER +{key} +-> +SendString\("\\u\{{2\}}{re.escape(herdr_input)}"\)')
-                self.assertRegex(native, rf"\n\s*SUPER +{key} +-> +SwitchWorkspaceRelative\({step}\)")
-                self.assertNotRegex(tmux, rf"\n\s*SUPER +{key} ")
+                self.assertRegex(herdr, rf'\n\s*SHIFT \| SUPER +{key} +-> +SendString\("\\u\{{2\}}{re.escape(herdr_input)}"\)')
+                self.assertRegex(native, rf"\n\s*SHIFT \| SUPER +{key} +-> +SwitchWorkspaceRelative\({step}\)")
+                self.assertNotRegex(tmux, rf"\n\s*SHIFT \| SUPER +{key} ")
         self.assertNotIn("SwitchWorkspaceRelative", tmux)
+
+    def test_cmd_up_and_down_walk_agents_only_where_the_backend_orders_them(self):
+        # Herdr's sidebar orders agents across spaces; the backups jump by attention, so only Down exists.
+        herdr, native, tmux = (self.default_table(show_keys(WEZ, f)) for f in ("herdr", "native", "tmux"))
+        self.assertRegex(herdr, r'\n\s*SUPER +UpArrow +-> +SendString\("\\u\{2\}\\u\{10\}"\)')
+        self.assertRegex(herdr, r'\n\s*SUPER +DownArrow +-> +SendString\("\\u\{2\}N"\)')
+        self.assertRegex(native, r'\n\s*SUPER +DownArrow +-> +EmitEvent\("user-defined-\d+"\)')
+        self.assertRegex(tmux, r'\n\s*SUPER +DownArrow +-> +SendString\("\\u\{1b\}\[9040~"\)')
+        for table in (native, tmux):
+            self.assertNotRegex(table, r"\n\s*SUPER +UpArrow ")
+            self.assertNotRegex(table, r"\n\s*(SUPER +A|SHIFT \| SUPER +[aA]) ")
 
     def test_review_chord_exists_only_under_herdr(self):
         # reviewr is a Herdr plugin; the backups have no review pane, so the chord stays free.

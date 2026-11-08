@@ -29,7 +29,7 @@ def render(mode="dark"):
     keys: dict[str, str | list[str]] = dict.fromkeys(KEYS, "")
     keys.update(prefix="ctrl+b", help="prefix+?", settings="prefix+s", detach="prefix+q",
                 reload_config="prefix+ctrl+r", open_notification_target="prefix+a",
-                previous_agent="prefix+ctrl+p", focus_agent="prefix+alt+1..9", toggle_sidebar="prefix+space",
+                focus_agent="prefix+alt+1..9", toggle_sidebar="prefix+space",
                 new_workspace="prefix+w", previous_workspace="prefix+ctrl+[", next_workspace="prefix+ctrl+]")
     bindings = json.loads((ROOT / "bindings.json").read_text())
     commands = []

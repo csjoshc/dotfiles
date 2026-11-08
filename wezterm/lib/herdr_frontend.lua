@@ -26,7 +26,8 @@ function M.shortcut_options(dir)
 		default_keys = defaults,
 		descriptions = {
 			["pane.broadcast"] = "Broadcast typing to the tab's panes through a Herdr popup; the chord or Ctrl-] ends it",
-			["agent.jump"] = "Next agent using Herdr native attention ordering",
+			["agent.previous"] = "Previous agent in the Herdr sidebar, across spaces",
+			["agent.jump"] = "Next agent in the Herdr sidebar, across spaces (sidebar priority order)",
 			["pane.to_window"] = "Move pane to a new Herdr space",
 		},
 	}, codes

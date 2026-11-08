@@ -45,6 +45,8 @@ M.ACTIONS = {
 	["pane.close"] = user(37),
 	["scrollback.clear"] = user(28),
 	["agent.jump"] = user(40),
+	-- jump-agent.py picks by attention, not position, so there is no previous.
+	["agent.previous"] = false,
 	["pane.broadcast"] = user(30),
 	-- Unbound: switch-client -p/-n would put two windows on one session and leave the old one
 	-- detached, where the next window's attach.sh prunes and adopts it.

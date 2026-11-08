@@ -445,7 +445,7 @@ w = mk_window(0, false, { mk_tab(10, 0, { DEAD }) })
 check("S14 a dead pane never breaks the notification pass", pcall(update_status, w, DEAD))
 
 
--- ---- J1..J6: jump to the next agent that needs you (Cmd+Shift+A), across tabs
+-- ---- J1..J6: jump to the next agent that needs you (Cmd+Down), across tabs
 local function key_action(key, mods)
 	for _, k in ipairs(config.keys) do
 		if k.key == key and k.mods == mods then return callback_of[k.action] end
@@ -462,8 +462,10 @@ do
 	local ok = detach and pcall(detach, {}, pane)
 	check("Cmd+Shift+N moves only the supplied pane into a new window", ok and moved == pane and calls == 1)
 end
-local jump = key_action("a", platform.mods["CMD|SHIFT"])
-check("J0 Cmd+Shift+A is bound to a callback", jump ~= nil)
+local jump = key_action("DownArrow", platform.mods["CMD"])
+check("J0 Cmd+Down is bound to a callback", jump ~= nil)
+check("J0b Cmd+Shift+A is retired and Cmd+Up stays unbound without an agent order",
+	key_action("a", platform.mods["CMD|SHIFT"]) == nil and key_action("UpArrow", platform.mods["CMD"]) == nil)
 
 if jump then
 	reset()
@@ -571,7 +573,7 @@ if help then
 	check("H5 WezTerm defaults include new-tab and copy-mode actions", has("New tab, in the same directory") and has("Copy mode"), #lines)
 	if platform.is_mac then
 		-- macOS modifier order: control, option, shift, command.
-		check("H6m Mac rows use glyphs in macOS order", has("⇧⌘D", "Split stacked") and has("⇧⌘A", "waiting")
+		check("H6m Mac rows use glyphs in macOS order", has("⇧⌘D", "Split stacked") and has("⌘↓", "waiting")
 			and has("⌥⌘←") and has("⇧⌘⏎") and has("⌘T") and has("⌃⇧X"), #lines)
 	end
 	-- every binding in config.keys must be explained: same count of non-default rows. Windows

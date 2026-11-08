@@ -15,7 +15,9 @@ def test_generated_configuration_keeps_native_attention_and_all_macro_bindings()
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     config = tomllib.loads(module.render())
+    # Cmd+Down and Cmd+Up walk the agent sidebar across spaces.
     assert config["keys"]["next_agent"] == ["prefix+N"]
+    assert config["keys"]["previous_agent"] == ["prefix+ctrl+p"]
     assert config["keys"]["copy_mode"] == ["prefix+[", "prefix+/"]
     assert config["ui"]["agent_panel_sort"] == "priority"
     commands = {entry["key"]: entry for entry in config["keys"]["command"]}
@@ -26,7 +28,7 @@ def test_generated_configuration_keeps_native_attention_and_all_macro_bindings()
             assert binding["macro"][0] in command["command"]
     assert (commands["prefix+B"]["width"], commands["prefix+B"]["height"]) == ("100%", 8)
     assert (commands["prefix+P"]["width"], commands["prefix+P"]["height"]) == ("80%", "70%")
-    # Cmd+Up/Down arrive as prefix+( and ); the original ctrl chords stay for typed use.
+    # Cmd+Shift+Up/Down arrive as prefix+( and ); the original ctrl chords stay for typed use.
     assert config["keys"]["previous_workspace"] == ["prefix+ctrl+[", "prefix+("]
     assert config["keys"]["next_workspace"] == ["prefix+ctrl+]", "prefix+)"]
     assert config["keys"]["switch_tab"] == ""

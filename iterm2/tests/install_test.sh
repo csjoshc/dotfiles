@@ -51,10 +51,10 @@ echo '{"Profiles": []}' >"$profile"
 out=$(bash "$script")
 check "profile is valid JSON" "$(python3 -c 'import json,sys; json.load(open(sys.argv[1]))' "$profile"; echo $?)"
 check "profile name is bootstrap" "$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["Profiles"][0]["Name"]=="bootstrap"' "$profile"; echo $?)"
-check "Cmd+Shift+A invokes jump" "$(python3 -c 'import json,sys
+check "Cmd+Down invokes jump" "$(python3 -c 'import json,sys
 d=json.load(open(sys.argv[1]))
 keys=d["Profiles"][0]["Keyboard Map"]
-assert keys.get("0x41-0x120000")=={"Action":60,"Text":"bootstrap_jump_agent()"}
+assert keys.get("0xf701-0x300000")=={"Action":60,"Text":"bootstrap_jump_agent()"}
 ' "$profile"; echo $?)"
 check "replaced profile is backed up outside DynamicProfiles" "$(grep -q '"Profiles": \[\]' "$backups/bootstrap.json.test"; echo $?)"
 check "DynamicProfiles holds only the profile" "$([[ $(ls -A "$support/DynamicProfiles") == bootstrap.json ]]; echo $?)"

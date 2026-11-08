@@ -198,7 +198,7 @@ BINDINGS = (
     ("Editing", DELETE, OPT, {"Action": SEND_HEX, "Text": "0x1b 0x7f"}, "Delete previous word", "editing.delete_word"),
     # CSI-u keeps Shift+Enter distinct for OMP's multiline composer; plain Return is untouched.
     ("Editing", RETURN, SHIFT, _escape("[13;2u"), "Insert newline in OMP", "editing.newline"),
-    ("Agents", ord("A"), CMD | SHIFT, _rpc("bootstrap_jump_agent"), "Jump to the next agent that needs you (waiting, failed, then done)", "agent.jump"),
+    ("Agents", DOWN, CMD | FN, _rpc("bootstrap_jump_agent"), "Jump to the next agent that needs you (waiting, failed, then done)", "agent.jump"),
     ("Agents", ord("b"), CMD, BROADCAST, "Broadcast typing to every pane in the tab (toggle)", "pane.broadcast"),
     ("Help", ord("/"), CMD, _rpc("bootstrap_shortcut_help"), "Show this shortcut list", "help.shortcuts"),
 )
@@ -207,8 +207,9 @@ BINDINGS = (
 GAPS = {
     "pane.pick": "iTerm2 has no pick-a-pane-by-letter action",
     "pane.swap": "iTerm2 has no swap-with-pane-by-letter action",
-    "space.previous": "iTerm2 has no spaces (workspaces); Cmd+Up stays scroll one line up",
-    "space.next": "iTerm2 has no spaces (workspaces); Cmd+Down stays scroll one line down",
+    "agent.previous": "the daemon jumps by attention, not position, so there is no previous agent; Cmd+Up stays scroll one line up",
+    "space.previous": "iTerm2 has no spaces (workspaces); Cmd+Shift+Up keeps its stock behavior",
+    "space.next": "iTerm2 has no spaces (workspaces); Cmd+Shift+Down keeps its stock behavior",
     "review.toggle": "reviewr is a Herdr plugin; iTerm2 has no Herdr panes to host it",
 }
 

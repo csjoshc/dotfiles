@@ -12,7 +12,8 @@ Configuration inspection only; no live GUI behavior verified.
 
 | Behavior | iTerm2 (Mac) | WezTerm (Mac) | WezTerm (Windows) |
 |---|---|---|---|
-| `agent.jump` | ⇧⌘A<br>configured | ⇧⌘A<br>configured | Alt+Shift+A<br>configured |
+| `agent.jump` | ⌘↓<br>configured | ⌘↓<br>configured | Alt+↓<br>configured |
+| `agent.previous` | unsupported | ⌘↑<br>configured | Alt+↑<br>configured |
 | `clipboard.copy_paste` | ⌘C ⌘V<br>default-unverified | ⌘C ⌘V<br>default-unverified | Alt+C / Alt+V<br>configured |
 | `editing.delete_line_start` | ⌘⌫<br>configured | ⌘⌫<br>configured | Alt+⌫<br>configured |
 | `editing.delete_word` | ⌥⌫<br>configured | ⌥⌫<br>configured | Ctrl+⌫<br>configured |
@@ -54,8 +55,8 @@ Configuration inspection only; no live GUI behavior verified.
 | `scrollback.search` | ⌘F<br>default-unverified | ⌘F<br>configured | Alt+F<br>configured |
 | `selection.copy_mode` | ⇧⌘C<br>default-unverified | ⌃⇧X<br>default-unverified | Ctrl+Shift+X<br>default-unverified |
 | `selection.quick_select` | unverified | ⌃⇧Space<br>default-unverified | Ctrl+Shift+Space<br>default-unverified |
-| `space.next` | unsupported | ⌘↓<br>configured | Alt+↓<br>configured |
-| `space.previous` | unsupported | ⌘↑<br>configured | Alt+↑<br>configured |
+| `space.next` | unsupported | ⇧⌘↓<br>configured | Alt+Shift+↓<br>configured |
+| `space.previous` | unsupported | ⇧⌘↑<br>configured | Alt+Shift+↑<br>configured |
 | `tab.close` | ⇧⌘W<br>configured | ⇧⌘W<br>configured | Alt+Shift+W<br>configured |
 | `tab.move_left` | ⇧⌘←<br>configured | ⇧⌘←<br>configured | Alt+Shift+←<br>configured |
 | `tab.move_right` | ⇧⌘→<br>configured | ⇧⌘→<br>configured | Alt+Shift+→<br>configured |
@@ -73,8 +74,11 @@ Configuration inspection only; no live GUI behavior verified.
 | Behavior | Target | Details |
 |---|---|---|
 | `agent.jump` | iTerm2 (Mac) | Jump to the next agent that needs you (waiting, failed, then done) Requires: iTerm2 Python runtime and bootstrap daemon. |
-| `agent.jump` | WezTerm (Mac) | Next agent using Herdr native attention ordering |
-| `agent.jump` | WezTerm (Windows) | Next agent using Herdr native attention ordering |
+| `agent.jump` | WezTerm (Mac) | Next agent in the Herdr sidebar, across spaces (sidebar priority order) |
+| `agent.jump` | WezTerm (Windows) | Next agent in the Herdr sidebar, across spaces (sidebar priority order) |
+| `agent.previous` | iTerm2 (Mac) | the daemon jumps by attention, not position, so there is no previous agent; Cmd+Up stays scroll one line up |
+| `agent.previous` | WezTerm (Mac) | Previous agent in the Herdr sidebar, across spaces |
+| `agent.previous` | WezTerm (Windows) | Previous agent in the Herdr sidebar, across spaces |
 | `clipboard.copy_paste` | iTerm2 (Mac) | Copy and paste |
 | `clipboard.copy_paste` | WezTerm (Mac) | Copy and paste |
 | `clipboard.copy_paste` | WezTerm (Windows) | Copy and paste |
@@ -198,10 +202,10 @@ Configuration inspection only; no live GUI behavior verified.
 | `selection.quick_select` | iTerm2 (Mac) | No verified equivalent of WezTerm Quick Select in the managed iTerm2 profile. |
 | `selection.quick_select` | WezTerm (Mac) | Quick select (copy a path, hash or URL) |
 | `selection.quick_select` | WezTerm (Windows) | Quick select (copy a path, hash or URL) |
-| `space.next` | iTerm2 (Mac) | iTerm2 has no spaces (workspaces); Cmd+Down stays scroll one line down |
+| `space.next` | iTerm2 (Mac) | iTerm2 has no spaces (workspaces); Cmd+Shift+Down keeps its stock behavior |
 | `space.next` | WezTerm (Mac) | Next space (workspace) |
 | `space.next` | WezTerm (Windows) | Next space (workspace) |
-| `space.previous` | iTerm2 (Mac) | iTerm2 has no spaces (workspaces); Cmd+Up stays scroll one line up |
+| `space.previous` | iTerm2 (Mac) | iTerm2 has no spaces (workspaces); Cmd+Shift+Up keeps its stock behavior |
 | `space.previous` | WezTerm (Mac) | Previous space (workspace) |
 | `space.previous` | WezTerm (Windows) | Previous space (workspace) |
 | `tab.close` | iTerm2 (Mac) | Close tab (asks first) |
