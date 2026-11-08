@@ -40,7 +40,7 @@ tree=$(git -C "$repo" -c user.name=container-gate -c user.email=container-gate@l
 # The build context is only what the Dockerfile copies, not the repo.
 # Held, not -q: -q drops the failing step's output, which is what names the cause.
 if ! build_log=$(git -C "$repo" archive "$tree" -- tests/container/Dockerfile pyproject.toml uv.lock \
-    wsl/lib/packages.sh wsl/packages.tsv | docker build -t dotfiles-test -f tests/container/Dockerfile - 2>&1); then
+    linux/lib/packages.sh wsl/packages.tsv | docker build -t dotfiles-test -f tests/container/Dockerfile - 2>&1); then
   printf '%s\n' "$build_log" >&2
   echo "container image build failed" >&2
   exit 1

@@ -385,6 +385,7 @@
         "bootstrap-wsl.sh",
         "git/**",
         "lib/common.sh",
+        "linux/lib/packages.sh",
         "theme/palette.json",
         "tools/dt.py",
         "tools/dt_core.py",

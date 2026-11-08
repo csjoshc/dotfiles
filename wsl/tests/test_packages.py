@@ -53,6 +53,28 @@ class Packages(unittest.TestCase):
         return subprocess.run(["bash", "-c", 'set -euo pipefail; REPO=$1; DRY=0; source "$REPO/wsl/lib/packages.sh"; ' + code, "test", str(REPO)],
                               env=dict(self.env, **env), capture_output=True, text=True)
 
+    def test_shared_linux_package_entry_matches_wsl_policy(self):
+        result = subprocess.run(
+            ["bash", "-c", 'set -euo pipefail; REPO=$1; DRY=0; source "$REPO/linux/lib/packages.sh"; '
+             'linux_install_packages; linux_status_packages', "test", str(REPO)],
+            env=self.env, capture_output=True, text=True,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(self.log.exists(), self.log.read_text() if self.log.exists() else "")
+
+    def test_shared_linux_dry_run_keeps_home_and_network_untouched(self):
+        (self.bin / "uv").unlink()
+        self.exe("dpkg-query", "exit 1")
+        result = subprocess.run(
+            ["bash", "-c", 'set -euo pipefail; REPO=$1; DRY=1; source "$REPO/linux/lib/packages.sh"; '
+             'linux_install_packages', "test", str(REPO)],
+            env=self.env, capture_output=True, text=True,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("would apt install:", result.stdout)
+        self.assertFalse(list(self.home.iterdir()))
+        self.assertFalse(self.log.exists())
+
     def test_compatible_existing_is_idempotent(self):
         result = self.run_module("wsl_install_packages")
         self.assertEqual(result.returncode, 0, result.stderr)
