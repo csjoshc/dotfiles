@@ -182,8 +182,8 @@ class KeyMapTests(unittest.TestCase):
 
     @unittest.skipUnless(TMUX, "tmux is required")
     def test_option_chords_reach_programs(self):
-        # WezTerm's left Option sends ESC+key, so a root M- binding (ours, or the Alt-as-Cmd ones
-        # wsl/tmux.conf sets for Windows Terminal) would steal Option+key from every program.
+        # WezTerm's left Option sends ESC+key, so any root M- binding would steal Option+key
+        # from every program.
         self.assertEqual(set(re.findall(r'\] = (\w+)\(', self.lua)), {"user"})
         _, keys = self.tmux_keymap()
         meta = [k for k in re.findall(r"^bind-key\s+(?:-r\s+)?-T root\s+(M-\S+)", keys, re.M)

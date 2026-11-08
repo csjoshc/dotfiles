@@ -34,8 +34,8 @@ def test_wezterm_wsl_pane_reaches_the_bridge(hook, tmp_path):
     assert calls == [f'{bridge} notify waiting 42']
 
 
-def test_windows_terminal_shell_without_tmux_runs_nothing(hook):
+def test_shell_without_tmux_or_wezterm_bridge_runs_nothing(hook):
     for state in ('waiting', 'done', 'clear'):
-        result, calls = hook(state, WT_SESSION='00000000-0000-0000-0000-000000000000')
+        result, calls = hook(state)
         assert (result.returncode, result.stdout, result.stderr) == (0, '', '')
         assert calls == []

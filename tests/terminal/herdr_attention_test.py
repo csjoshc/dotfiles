@@ -187,7 +187,7 @@ def test_herdr_attention_never_tints_or_notifies_an_inherited_outer_terminal(tmp
     env = {"HOME": str(tmp_path), "PATH": f"{tools}:/usr/bin:/bin", "UNEXPECTED_CALLS": str(called),
            "HERDR_ENV": "1", "HERDR_SOCKET_PATH": str(tmp_path / "herdr.sock"), "HERDR_PANE_ID": "w1:p1",
            "TMUX": "/not-a-real-tmux-server,1,0", "TMUX_PANE": "%999",
-           "WEZTERM_PANE": "999", "WT_SESSION": "00000000-0000-0000-0000-000000000000"}
+           "WEZTERM_PANE": "999"}
     for state in ("waiting", "error", "done", "clear"):
         result = subprocess.run(["bash", str(ROOT / script), state], env=env, capture_output=True,
                                 text=True, timeout=5)

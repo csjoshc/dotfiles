@@ -788,7 +788,7 @@ class TmuxShortcutTests(unittest.TestCase):
 
     def test_sixel_negotiation_redraw_and_clear_through_tmux(self):
         # Simulate a SIXEL-capable terminal's primary device-attributes reply.
-        # This tests tmux's wire protocol, not Windows Terminal's renderer.
+        # This tests tmux's wire protocol, not a terminal's renderer.
         self.assertNotIn('sixel', self.tmux('list-clients', '-F', '#{client_termfeatures}').stdout)
         os.write(self.master, b'\x1b[?64;4c')
         self.until(lambda: 'sixel' in self.tmux('list-clients', '-F', '#{client_termfeatures}').stdout)
