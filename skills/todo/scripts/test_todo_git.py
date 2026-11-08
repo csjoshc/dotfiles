@@ -1,3 +1,4 @@
+import contextlib
 import importlib
 import io
 import os
@@ -50,20 +51,44 @@ def built(tmp_path_factory):
     return root, env
 
 
-@pytest.fixture
-def world(built, tmp_path, monkeypatch):
-    source, env = built
-    root = tmp_path / "world"
-    shutil.copytree(source, root)
+def enter_world(source, env, monkeypatch):
+    """The process state a test world needs: no caller git config, the built env, and no lsof over the
+    whole machine (1.5 s a call, three a landing); the live-process guard test injects its own list."""
     for key in list(os.environ):
         if key.startswith("GIT_"):
             monkeypatch.delenv(key)
     for key, item in env.items():
         monkeypatch.setenv(key, item)
+    monkeypatch.setattr(todo, "lsof_output", lambda: "")
+
+
+def relocate(source, root, worktrees):
+    """A copy of a built world at a new root: git's worktree pointers and every absolute path the plan,
+    tickets and reports hold move with it, so two copies never share a worker."""
+    shutil.copytree(source, root)
     primary = root / "repo"
-    for name in ("feature", "other"):
-        (root / name / ".git").write_text(f"gitdir: {primary}/.git/worktrees/{name}\n")
-        (primary / f".git/worktrees/{name}/gitdir").write_text(f"{root}/{name}/.git\n")
+    for name in worktrees:
+        (root / name / ".git").write_text(f"gitdir: {primary}/.git/worktrees/{Path(name).name}\n")
+        (primary / f".git/worktrees/{Path(name).name}/gitdir").write_text(f"{root}/{name}/.git\n")
+    for path in (primary / ".agent-local").rglob("*"):
+        if path.is_file() and not path.is_symlink():
+            text = path.read_bytes()
+            if str(source).encode() in text:
+                path.write_bytes(text.replace(str(source).encode(), str(root).encode()))
+
+
+@pytest.fixture
+def world(built, tmp_path, monkeypatch):
+    source, env = built
+    root = tmp_path / "world"
+    enter_world(source, env, monkeypatch)
+    relocate(source, root, ("feature", "other"))
+    return root, _plan_files(root)
+
+
+def _plan_files(root):
+    """The example plan and tickets A, B, C under the copied primary; returns the dag path."""
+    primary = root / "repo"
     plan = primary / ".agent-local/plan/example"
     tickets = primary / ".agent-local/tickets"
     plan.mkdir(parents=True)
@@ -77,7 +102,7 @@ def world(built, tmp_path, monkeypatch):
             f"---\nid: {ticket_id}\ntitle: {ticket_id}\nStage: NEW\nDepends-On: []\n"
             "Files:\n  - action: MODIFY\n    path: source.py\n---\n## Scope\nTest\n"
         )
-    return root, plan / "task-sequence.md"
+    return plan / "task-sequence.md"
 
 
 def snapshot(root):
@@ -802,6 +827,40 @@ def reviewed_worker(world, capsys, ticket_id="A", content="value = 1\n"):
     return worker, sha, report
 
 
+@pytest.fixture(scope="module")
+def reviewed_source(built, tmp_path_factory):
+    """A world with ticket A dispatched, built, recorded COMPLETE and VERIFIED, made once: the 150 git
+    calls that take are the same for every landing test, so each copies this instead of repeating them."""
+    source, env = built
+    root = tmp_path_factory.mktemp("reviewed").resolve() / "world"
+    with pytest.MonkeyPatch.context() as patch:
+        enter_world(source, env, patch)
+        relocate(source, root, ("feature", "other"))
+        world_dag = _plan_files(root)
+        prepare_dispatch((root, world_dag))
+        with contextlib.redirect_stdout(io.StringIO()):
+            assert todo.main(["dispatch", str(world_dag), "A"]) == 0
+            worker = root / "repo/.worktrees/example-a"
+            (worker / "a.py").write_text("value = 1\n")
+            setup_git(worker, "add", ".")
+            _, sha, _ = complete_worker(root, "A")
+            assert todo.main(["record", str(world_dag), f"RESULT: A COMPLETE {sha}"]) == 0
+            assert todo.main(["record", str(world_dag), "# VERDICT A: VERIFIED"]) == 0
+    return root, env
+
+
+@pytest.fixture
+def reviewed(reviewed_source, tmp_path, monkeypatch):
+    """(root, dag, worker, sha, report) for a landing test: ticket A reviewed, as reviewed_worker leaves it."""
+    source, env = reviewed_source
+    root = tmp_path / "world"
+    enter_world(source, env, monkeypatch)
+    relocate(source, root, ("feature", "other", "repo/.worktrees/example-a"))
+    worker = root / "repo/.worktrees/example-a"
+    sha = todo.run(worker, "rev-parse", "HEAD").strip()
+    return root, root / "repo/.agent-local/plan/example/task-sequence.md", worker, sha, worker / ".agent-local/reviews/A-report.md"
+
+
 def landing_log(dag, scratch, code=0, name="wave"):
     archive = dag.parent / "reports"
     archive.mkdir(exist_ok=True)
@@ -836,9 +895,8 @@ def test_land_requires_finishing_the_existing_candidate_before_another(world, ca
 
 
 @pytest.mark.slow
-def test_land_prepares_only_scratch_then_promotes_and_completes(world, capsys):
-    root, dag = prepare_dispatch(world)
-    worker, sha, report = reviewed_worker(world, capsys)
+def test_land_prepares_only_scratch_then_promotes_and_completes(reviewed, capsys):
+    root, dag, worker, sha, report = reviewed
     feature = root / "feature"
     before = todo.run(feature, "rev-parse", "HEAD")
     assert todo.main(["land", str(dag), "A"]) == 0
@@ -880,10 +938,9 @@ def test_land_prepares_only_scratch_then_promotes_and_completes(world, capsys):
     ("branch-delete", "process_run", lambda root, cwd, argv: argv[6:] == ["branch", "-D", "feature-a"]),
 ])
 def test_land_recovers_each_interruption_without_duplicate_pick_or_promotion(
-    world, capsys, monkeypatch, fault, boundary, matches,
+    reviewed, capsys, monkeypatch, fault, boundary, matches,
 ):
-    root, dag = prepare_dispatch(world)
-    worker, sha, report = reviewed_worker(world, capsys)
+    root, dag, worker, sha, report = reviewed
     scratch = root / "repo/.worktrees/example-a-land"
     ticket = root / "repo/.agent-local/tickets/a.md"
     real_run = todo.process_run
@@ -950,9 +1007,8 @@ def test_land_recovers_each_interruption_without_duplicate_pick_or_promotion(
 @pytest.mark.slow
 @pytest.mark.parametrize("bad", ["missing-log", "missing-exit", "unknown", "stale", "dirty", "moved-feature",
                                 "changed-patch", "foreign-log", "archive-collision"])
-def test_land_rejects_untrusted_evidence_without_feature_mutation(world, capsys, bad):
-    root, dag = prepare_dispatch(world)
-    reviewed_worker(world, capsys)
+def test_land_rejects_untrusted_evidence_without_feature_mutation(reviewed, capsys, bad):
+    root, dag, *_ = reviewed
     assert todo.main(["land", str(dag), "A"]) == 0
     scratch = root / "repo/.worktrees/example-a-land"
     log = landing_log(dag, scratch)
@@ -987,9 +1043,8 @@ def test_land_rejects_untrusted_evidence_without_feature_mutation(world, capsys,
 
 @pytest.mark.slow
 @pytest.mark.parametrize("guard", ["durable", "live", "nested", "dirty", "foreign", "unlanded"])
-def test_landing_cleanup_preserves_unsafe_worker_state(world, capsys, monkeypatch, guard):
-    root, dag = prepare_dispatch(world)
-    worker, sha, report = reviewed_worker(world, capsys)
+def test_landing_cleanup_preserves_unsafe_worker_state(reviewed, capsys, monkeypatch, guard):
+    root, dag, worker, sha, report = reviewed
     assert todo.main(["land", str(dag), "A"]) == 0
     scratch = root / "repo/.worktrees/example-a-land"
     log = landing_log(dag, scratch)
@@ -1103,9 +1158,8 @@ def test_two_changes_pass_alone_fail_together_then_correct_without_feature_rever
 
 
 @pytest.mark.slow
-def test_land_missing_worker_recovers_surviving_branch_with_report_archive(world, capsys, monkeypatch):
-    root, dag = prepare_dispatch(world)
-    worker, sha, report = reviewed_worker(world, capsys)
+def test_land_missing_worker_recovers_surviving_branch_with_report_archive(reviewed, capsys, monkeypatch):
+    root, dag, worker, sha, report = reviewed
     assert todo.main(["land", str(dag), "A"]) == 0
     scratch = root / "repo/.worktrees/example-a-land"
     log = landing_log(dag, scratch)
@@ -1130,9 +1184,8 @@ def test_land_missing_worker_recovers_surviving_branch_with_report_archive(world
 @pytest.mark.slow
 @pytest.mark.parametrize("boundary", ["review", "foreign-branch", "ownership", "hash", "feature", "caller",
                                      "missing-report", "foreign-scratch"])
-def test_land_refuses_preconditions_before_any_write(world, capsys, monkeypatch, boundary):
-    root, dag = prepare_dispatch(world)
-    worker, sha, report = reviewed_worker(world, capsys)
+def test_land_refuses_preconditions_before_any_write(reviewed, capsys, monkeypatch, boundary):
+    root, dag, worker, sha, report = reviewed
     ticket = root / "repo/.agent-local/tickets/a.md"
     fields = todo.parse_ticket(ticket.read_text())
     if boundary == "review":
@@ -1159,9 +1212,8 @@ def test_land_refuses_preconditions_before_any_write(world, capsys, monkeypatch,
 
 
 @pytest.mark.slow
-def test_conflicting_pick_aborts_only_scratch_and_keeps_feature_clean(world, capsys):
-    root, dag = prepare_dispatch(world)
-    reviewed_worker(world, capsys)
+def test_conflicting_pick_aborts_only_scratch_and_keeps_feature_clean(reviewed, capsys):
+    root, dag, *_ = reviewed
     feature = root / "feature"
     (feature / "a.py").write_text("conflicting feature change\n")
     setup_git(feature, "add", ".")
@@ -1175,9 +1227,8 @@ def test_conflicting_pick_aborts_only_scratch_and_keeps_feature_clean(world, cap
 
 
 @pytest.mark.slow
-def test_post_ff_missing_evidence_halts_without_another_pick(world, capsys, monkeypatch):
-    root, dag = prepare_dispatch(world)
-    reviewed_worker(world, capsys)
+def test_post_ff_missing_evidence_halts_without_another_pick(reviewed, capsys, monkeypatch):
+    root, dag, *_ = reviewed
     assert todo.main(["land", str(dag), "A"]) == 0
     scratch = root / "repo/.worktrees/example-a-land"
     candidate = todo.run(scratch, "rev-parse", "HEAD").strip()
@@ -1202,9 +1253,8 @@ def test_post_ff_missing_evidence_halts_without_another_pick(world, capsys, monk
 
 
 @pytest.mark.slow
-def test_failed_scratch_with_durable_state_is_retained_with_failure_evidence(world, capsys):
-    root, dag = prepare_dispatch(world)
-    reviewed_worker(world, capsys)
+def test_failed_scratch_with_durable_state_is_retained_with_failure_evidence(reviewed, capsys):
+    root, dag, *_ = reviewed
     before = todo.run(root / "feature", "rev-parse", "HEAD")
     assert todo.main(["land", str(dag), "A"]) == 0
     scratch = root / "repo/.worktrees/example-a-land"
@@ -1224,9 +1274,8 @@ def test_failed_scratch_with_durable_state_is_retained_with_failure_evidence(wor
 
 
 @pytest.mark.slow
-def test_report_archive_race_never_overwrites_different_bytes(world, capsys, monkeypatch):
-    root, dag = prepare_dispatch(world)
-    worker, _, _ = reviewed_worker(world, capsys)
+def test_report_archive_race_never_overwrites_different_bytes(reviewed, capsys, monkeypatch):
+    root, dag, worker, _, _ = reviewed
     assert todo.main(["land", str(dag), "A"]) == 0
     scratch = root / "repo/.worktrees/example-a-land"
     log = landing_log(dag, scratch)
@@ -1267,9 +1316,8 @@ def test_landing_never_executes_textconv_and_compares_the_raw_reviewed_patch(wor
 
 
 @pytest.mark.slow
-def test_legacy_landing_failure_uses_existing_zero_attempt_archive_and_can_resume(world, capsys):
-    root, dag = prepare_dispatch(world)
-    reviewed_worker(world, capsys)
+def test_legacy_landing_failure_uses_existing_zero_attempt_archive_and_can_resume(reviewed, capsys):
+    root, dag, *_ = reviewed
     ticket = root / "repo/.agent-local/tickets/a.md"
     fields = todo.parse_ticket(ticket.read_text())
     ticket.write_text(ticket.read_text().replace('Dispatches: "1"\n', "")
