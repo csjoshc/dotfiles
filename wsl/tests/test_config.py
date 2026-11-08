@@ -106,6 +106,68 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(failed.returncode, 1, failed.stdout + failed.stderr)
         self.assertIn("FAIL     sync.py failed", failed.stderr)
 
+    def test_shared_config_is_wsl_independent_and_wsl_keeps_operation_order(self):
+        # The Linux import must not pull in WSL's aliases, terminal hooks or shell setup.
+        script = r'''
+set -euo pipefail
+REPO=$1; DRY=1; STAMP=test; SYNC=0; HOOKS=0; GITHOOKS=0; INCOMPLETE=0
+source "$REPO/$2"
+if [[ $2 == linux/lib/config.sh ]]; then
+  ! declare -F wsl_configure >/dev/null
+  ! declare -F wsl_agent_hooks >/dev/null
+  ! declare -F wsl_configure_base >/dev/null
+fi
+wsl_runtime_path() { echo runtime; }
+wsl_configure_base() { echo base-links; }
+wsl_default_shell() { echo login-shell; }
+packs_install_all() { echo packs; }
+linux_command() { [[ $1 == cc-safety-net ]]; }
+guard_install() { echo guard-install; }
+guard_rules_sync() { echo guard-rules; }
+python3() {
+  [[ $* == *"--profile wsl --stamp test --dry-run"* ]] || return 88
+  echo harness
+}
+linux_agent_sync() { echo skill-sync; }
+wsl_agent_hooks() { echo wsl-notifications; }
+wsl_git_hooks() { echo git-hooks; }
+secrets_hint() { echo secrets-hint; }
+if [[ $2 == linux/lib/config.sh ]]; then
+  linux_configure_shared wsl
+else
+  wsl_configure
+fi
+'''
+        def run(source):
+            return subprocess.run(
+                ["bash", "-c", script, "test", str(ROOT), source],
+                env=self.env, capture_output=True, text=True)
+
+        linux = run("linux/lib/config.sh")
+        self.assertEqual(linux.returncode, 0, linux.stdout + linux.stderr)
+        shared = ["packs", "guard-install", "guard-rules", "harness", "skill-sync"]
+        self.assertEqual(linux.stdout.splitlines(), shared)
+
+        wsl = run("wsl/lib/config.sh")
+        self.assertEqual(wsl.returncode, 0, wsl.stdout + wsl.stderr)
+        self.assertEqual(wsl.stdout.splitlines(), [
+            "runtime", "base-links", "login-shell", *shared,
+            "wsl-notifications", "git-hooks", "secrets-hint",
+            "Linux setup applied. Start login zsh; attach sessions with: tmux new-session -A -s main",
+        ])
+
+    def test_shared_config_action_rejects_foreign_pack_name(self):
+        script = (
+            'set -euo pipefail; REPO=$1; DRY=1; STAMP=test; INCOMPLETE=0; '
+            'source "$REPO/linux/lib/config.sh"; '
+            'linux_config_action remove-pack ../foreign 50 0'
+        )
+        result = subprocess.run(
+            ["bash", "-c", script, "test", str(ROOT)],
+            env=self.env, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn("pack: invalid name", result.stderr)
+
     def test_full_config_rerun_and_no_write_dry_run(self):
         args = ("--no-packages", "--no-sync")
         dry = self.run_setup(*args, "--dry-run")

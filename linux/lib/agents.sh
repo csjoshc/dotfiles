@@ -27,3 +27,25 @@ linux_agent_sync() {
   linux_mcp_seed || return 1
   echo "MCP bindings: reconcile native entries using docs/operations.md#secrets; no automatic rewrite"
 }
+
+# The shared helper uses BSD stat. Scope the compatibility function to a subshell.
+linux_secrets_setup() (
+  stat() {
+    if [[ ${1:-} == -f && ${2:-} == %Lp ]]; then shift 2; command stat -c %a -- "$@";
+    else command stat "$@"; fi
+  }
+  secrets_setup
+)
+
+linux_git_hooks() {
+  ((GITHOOKS)) || return 0
+  command -v pre-commit >/dev/null || { linux_layer_failure 'pre-commit is required for --git-hooks'; return 1; }
+  command -v gitleaks >/dev/null && gitleaks version >/dev/null || {
+    linux_layer_failure 'working Linux gitleaks is required for --git-hooks'; return 1;
+  }
+  [[ -e $REPO/.git && -f $REPO/.pre-commit-config.yaml ]] || return 0
+  if ((DRY)); then echo "[dry-run] pre-commit install in $REPO";
+  elif ! (cd "$REPO" && pre-commit install --hook-type pre-commit --hook-type post-merge --hook-type post-rewrite); then
+    linux_layer_failure "pre-commit install failed in $REPO"; return 1
+  fi
+}
