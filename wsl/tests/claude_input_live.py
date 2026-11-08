@@ -1,6 +1,7 @@
 """Installed Claude private composer acceptance; no real credentials/inference.
 
-Private config and rejecting localhost gateway. Physical WT input remains pending.
+Private config and rejecting localhost gateway. Bytes go straight to a pty, so physical
+key delivery stays untested.
 """
 import fcntl
 import http.server
