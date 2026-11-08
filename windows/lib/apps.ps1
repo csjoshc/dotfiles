@@ -72,7 +72,8 @@ function Set-BootstrapNativeGit {
         elseif ($DryRun) { Write-Host 'DRY RUN configure native Git after installation'; return }
         else { throw 'Native Git missing; Obsidian Git requires Git for Windows' }
     }
-    if ((Test-Path -LiteralPath $path) -and (Get-Item -LiteralPath $path).LinkType) { throw "Native .gitconfig must be a physical file: $path" }
+    # -Force: pwsh on Linux treats a dotfile as hidden and Get-Item misses it without it (the tests run there).
+    if ((Test-Path -LiteralPath $path) -and (Get-Item -LiteralPath $path -Force).LinkType) { throw "Native .gitconfig must be a physical file: $path" }
     $file = if ($git.Path) { $git.Path } else { $git.FullName }
     $query = Invoke-BootstrapCommand -File $file -Arguments @('config', '--file', $path, '--get-all', 'include.path')
     if ($query.ExitCode -notin @(0, 1)) { throw 'Cannot read native Git configuration' }
