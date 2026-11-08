@@ -52,6 +52,23 @@ def test_close_requires_original_foreground_or_shell_generation(monkeypatch, cha
         client.close.assert_not_called()
 
 
+@pytest.mark.parametrize("platform", ["darwin", "linux"])
+def test_appearance_flips_the_shared_state_and_refreshes_herdr(monkeypatch, tmp_path, capsys, platform):
+    monkeypatch.syspath_prepend(str(ROOT / "wsl"))
+    commands = importlib.import_module("herdr_commands")
+    monkeypatch.setattr(commands.sys, "platform", platform)
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    refresh = Mock()
+    monkeypatch.setattr(commands.subprocess, "run", refresh)
+    client = Mock(env={"XDG_STATE_HOME": str(tmp_path)})
+    commands.run(["appearance"], client.env, client)
+    assert (tmp_path / "dotfiles/appearance").read_text() == "light\n"
+    assert capsys.readouterr().out == "light\n"
+    attach = ROOT / "wezterm/herdr/attach.py"
+    refresh.assert_called_once_with([commands.sys.executable, str(attach), "--refresh"],
+                                    env=client.env, check=True, timeout=15)
+
+
 REPO, TREE = "/repo", "/repo/.worktrees/a"
 
 

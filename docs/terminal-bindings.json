@@ -3134,7 +3134,7 @@
           "id": "window.appearance",
           "chord": "",
           "status": "unverified",
-          "description": "The configured Windows Terminal shortcut sends the shared tmux toggle; the upstream reference has no default mapping."
+          "description": "No WSL handler receives the configured shortcut's sequence; tmux prefix T toggles instead. The upstream reference has no default mapping."
         }
       }
     },

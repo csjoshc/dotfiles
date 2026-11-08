@@ -10,9 +10,9 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 @unittest.skipUnless(shutil.which('zsh'), 'requires zsh')
-class TerminalCwdTests(unittest.TestCase):
+class PromptContextTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory(prefix='bootstrap cwd ')
+        self.tmp = tempfile.TemporaryDirectory(prefix='bootstrap prompt ')
         self.addCleanup(self.tmp.cleanup)
         self.home = Path(self.tmp.name)
         tools = self.home / 'bin'
@@ -21,6 +21,7 @@ class TerminalCwdTests(unittest.TestCase):
             path = tools / name
             path.write_text('#!/bin/sh\nexit 0\n')
             path.chmod(0o755)
+        # WT_SESSION without TMUX selects the native-notify branch of the context hooks.
         self.env = dict(os.environ, HOME=str(self.home), ZDOTDIR=str(self.home),
                         PATH=str(tools) + ':/usr/bin:/bin', WT_SESSION='test-session', TMUX='')
 
