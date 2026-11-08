@@ -39,7 +39,13 @@ function M.apply(config)
 	wezterm.add_to_config_reload_watch_list(dir .. "/bindings.json")
 	wezterm.add_to_config_reload_watch_list(dir .. "/config.py")
 	require("look").apply(config)
-	require("links").apply(config)
+	-- Cmd+Shift+click: the `edit` macro splits fresh beside Herdr's focused pane, in that pane's
+	-- worktree. The Windows GUI only reaches WSL through wsl_bridge.py, which has no such operation yet.
+	require("links").apply(config, {
+		side_open = not platform.is_windows and function(_, _, editor, target)
+			wezterm.background_child_process({ "python3", dir .. "/macros.py", "edit", editor, target })
+		end or nil,
+	})
 	require("shortcuts").apply(config, shortcuts)
 	require("mouse").apply(config)
 	config.enable_tab_bar = false

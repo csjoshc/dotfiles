@@ -119,6 +119,10 @@ Failed or uncertain launches never trigger a source move; their private logs rem
 
 `lib/links.lua` Nops Cmd+click Down so the press pairs with the Cmd+click Up binding, and sets `swallow_mouse_click_on_pane_focus` so focusing a pane does not forward the click. Plain clicks remain available to mouse-capturing TUIs.
 
+Over a capturing pane WezTerm removes the bypass key from the modifiers before it looks up a mouse binding (`mouseevent.rs`, `bypass_mouse_reporting_modifiers`), so Cmd+click matches the `NONE` binding and Cmd+Shift+click the `SHIFT` one.
+A chord built on the bypass key therefore needs both bindings, and the stripped one reads `window:keyboard_modifiers()` to tell the chord from the bare click.
+Herdr's pane under the pointer stays unknown either way: the bypassed click never reaches Herdr, so a Herdr-side action can only use the focused pane.
+
 No Lua API returns the cell a click landed on, so Option+click-to-move-cursor cannot be built in WezTerm.
 `window:current_event()` in a mouse binding returns only `{ Up = { streak, button } }`; the coordinates stay in the GUI's private pane state, read only by selection actions, whose result Lua sees as text.
 `pane:get_cursor_position()` alone is not enough. The tmux backup does it in tmux instead (`wsl/tmux.conf`, `M-MouseUp1Pane`), because tmux receives the Option+click with cell coordinates.

@@ -292,7 +292,7 @@ local function mouse_signatures(config, target_platform, callback_code)
 	for _, binding in ipairs(config.mouse_bindings or {}) do
 		local event = binding.event.Up and "Up" or (binding.event.Down and "Down")
 		local spec = binding.event[event]
-		local mods = binding.mods == target_platform.open_mod and "OPEN" or binding.mods
+		local mods = binding.mods:gsub(target_platform.open_mod, "OPEN")
 		local action = wezterm.to_string(binding.action):gsub("user%-defined%-(%d+)", function(id)
 			return "user-defined-callback:" .. (callback_code[id] or ("unmapped:" .. id))
 		end)

@@ -142,6 +142,7 @@ Known limits in service mode:
 `BOM.md` lists OMP's missing-only defaults; see [OMP profiles](#omp-profiles) for their scope.
 OMP runs with `tui.mouse=false`, so WezTerm handles every click in its pane.
 A click on a link, path or folder copies it and shows a "Copied link" toast; Cmd+click opens a URL in the browser and a file or folder in VS Code.
+Under Herdr, Cmd+Shift+click on a file opens it in fresh in a pane beside the focused one, started in that pane's worktree (`PARITY.md`, Side-pane file open).
 Click and drag is WezTerm's native selection, and a double or triple click copies the word or line with a toast.
 In an app that captures the mouse, such as Claude Code fullscreen, the app owns click and drag; Cmd is the bypass key, so Cmd+click still reaches WezTerm, and Shift does not bypass.
 

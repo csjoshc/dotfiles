@@ -695,6 +695,44 @@ def test_linked_worktree_helper_reaches_pane_get_and_its_sidebar_row_passes_conf
     assert checked.returncode == 0 and "config: ok" in checked.stdout, checked.stdout + checked.stderr
 
 
+def test_gui_edit_macro_opens_the_claimed_worktrees_file_beside_the_focused_pane(herdr, tmp_path):
+    home, path, env = herdr
+    git_env = dict(env, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1", GIT_AUTHOR_NAME="Test",
+                   GIT_COMMITTER_NAME="Test", GIT_AUTHOR_EMAIL="test@example.invalid",
+                   GIT_COMMITTER_EMAIL="test@example.invalid")
+    repo, tree = tmp_path.resolve() / "repo", tmp_path.resolve() / "slot-1"
+    for args in (["init", "-q", "-b", "main", "--template=", str(repo)],
+                 ["-C", str(repo), "commit", "-qm", "initial", "--allow-empty"],
+                 ["-C", str(repo), "worktree", "add", "-q", "-b", "feat/x", str(tree)]):
+        subprocess.run(["git", *args], env=git_env, check=True, capture_output=True, timeout=5)
+    for base in (repo, tree):
+        (base / "notes.md").write_text(base.name + "\n")
+    api(path, "plugin.link", {"path": str(ROOT / "wezterm/herdr")})
+    origin = api(path, "workspace.create", {"cwd": str(repo), "focus": True})["root_pane"]["pane_id"]
+    claim = subprocess.run([sys.executable, str(ROOT / "wsl/herdr_worktree.py"), str(tree)], cwd=repo,
+                           env=dict(git_env, HERDR_SOCKET_PATH=str(path), HERDR_PANE_ID=origin),
+                           capture_output=True, text=True, timeout=10)
+    assert claim.returncode == 0, claim.stderr
+    editor, receipt = home / "editor", home / "edit.json"
+    editor.write_text(f"#!{sys.executable}\nimport json,os,pathlib,sys,time\n"
+                      f"pathlib.Path({str(receipt)!r}).write_text(json.dumps([sys.argv[1:], os.getcwd()]))\n"
+                      "time.sleep(30)\n")
+    editor.chmod(0o700)
+    # The WezTerm GUI runs the macro from outside any pane: the session socket only, no pane id.
+    result = subprocess.run([sys.executable, str(ROOT / "wezterm/herdr/macros.py"), "edit", str(editor), "notes.md:2"],
+                            cwd=home, env=dict(git_env, HERDR_SOCKET_PATH=str(path)), capture_output=True, text=True,
+                            timeout=30)
+    assert result.returncode == 0, result.stderr
+    pane = result.stdout.strip()
+    wait_for(receipt.exists)
+    # The agent pane sits at the primary checkout; the relative path resolves in its claim and the editor starts there.
+    assert json.loads(receipt.read_text()) == [[f"{tree}/notes.md:2"], str(tree)]
+    layout = api(path, "layout.export", {"pane_id": origin})["layout"]["root"]
+    assert (layout["first"]["pane_id"], layout["second"]["pane_id"]) == (origin, pane)
+    assert api(path, "pane.current")["pane"]["pane_id"] == pane, "the editor pane takes focus"
+    load_backend().Client(dict(env, HERDR_SOCKET_PATH=str(path), HERDR_PANE_ID=origin)).close(pane)
+
+
 @pytest.mark.slow
 @pytest.mark.skipif(not os.environ.get("REVIEWR_HERDR_TEST_PLUGIN"),
                     reason="opt-in: REVIEWR_HERDR_TEST_PLUGIN names an installed reviewr plugin checkout")

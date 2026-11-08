@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import fcntl
 import json
 import os
@@ -10,7 +12,7 @@ from pathlib import Path
 
 import herdr_worktree
 import program_clone_lease as leases
-from herdr_backend import Client, HerdrError, identity, runtime_directory
+from herdr_backend import Client, HerdrError, identity, runtime_directory, session_socket
 from opencode_session_fanout import grid
 from opencode_session_owner import explicit_session
 
@@ -315,6 +317,42 @@ def worktree_of(path):
         return None
 
 
+def pane_cwd(pane: dict) -> str:
+    return pane.get("foreground_cwd") or pane["cwd"]
+
+
+def worktree_root(client: Client, pane: dict) -> str | None:
+    """The pane's first herdr-worktree claim (what $worktree names), else its live cwd's worktree."""
+    claims = herdr_worktree.claimed(client, pane)
+    return claims[0] if claims else worktree_of(pane_cwd(pane))
+
+
+def search_bases(root: str | None, cwd: str) -> list[str]:
+    """Where a relative path is tried: the cwd, then the worktree root for root-relative output such as
+    `git diff --stat`. A claimed worktree the cwd sits outside of goes first, so the claim's version opens."""
+    inside = root is not None and (cwd == root or cwd.startswith(root + os.sep))
+    order = [cwd, root] if inside or root is None else [root, cwd]
+    return list(dict.fromkeys(base for base in order if base))
+
+
+def edit(client: Client, editor: str, target: str) -> str:
+    """Open the clicked text in editor, split right of the current pane and started in its worktree."""
+    pane = client.current()
+    cwd, root = pane_cwd(pane), worktree_root(client, pane)
+    resolve = runpy.run_path(str(ROOT / "open-file.py"))["resolve_target"]
+    for base in search_bases(root, cwd):
+        try:
+            path, location = resolve(target, base)
+            break
+        except ValueError:
+            continue
+    else:
+        client.call("notification.show", title="No such file", body=target)
+        raise ValueError("no such file: " + target)
+    return client.launch(root or cwd, [editor, str(path) + location], placement="split",
+                         target_pane_id=pane["pane_id"], direction="right", focus=True)
+
+
 def review(client):
     # reviewr's toggle reviews the focused pane's cwd, the primary checkout for an agent that only
     # claimed a worktree, so the claim picks the repo and the plugin's pane entrypoint opens it.
@@ -326,8 +364,7 @@ def review(client):
         open_panes = {item["pane_id"]: cwd for item in listed if (cwd := reviewr_cwd(client, item["pane_id"])) is not None}
         target = None
         if pane["pane_id"] not in open_panes:
-            claims = herdr_worktree.claimed(client, pane)
-            target = claims[0] if claims else worktree_of(pane.get("foreground_cwd") or pane.get("cwd"))
+            target = worktree_root(client, pane)
         for item in open_panes:
             try:
                 client.close(item)
@@ -374,6 +411,8 @@ def run(args, env, client=None):
         print(clone(client, rest[0], rest[1:]))
     elif name == "fanout":
         fanout(client, rest)
+    elif name == "edit" and len(rest) == 2:
+        print(edit(client, rest[0], rest[1]))
     elif name in WITH_ARGUMENT and len(rest) == 1:
         WITH_ARGUMENT[name](client, rest[0])
     else:
@@ -382,7 +421,10 @@ def run(args, env, client=None):
 
 def main():
     try:
-        run(sys.argv[1:], dict(os.environ))
+        env = dict(os.environ)
+        # The WezTerm GUI runs macros from outside any pane; the dotfiles session and its focused pane stand in.
+        env.setdefault("HERDR_SOCKET_PATH", str(session_socket(env)))
+        run(sys.argv[1:], env)
     except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
         detail = str(error) if isinstance(error, ValueError) else type(error).__name__
         print("Herdr: " + detail, file=sys.stderr)

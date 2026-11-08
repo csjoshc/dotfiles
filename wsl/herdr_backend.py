@@ -20,6 +20,11 @@ def valid_pane(value):
     return bool(re.fullmatch(r"w[0-9A-Z]+:p[0-9A-Z]+", value))
 
 
+def session_socket(env: dict) -> Path:
+    """The dotfiles session's socket, for callers outside any Herdr pane (attach, the WezTerm GUI)."""
+    return Path(env.get("XDG_CONFIG_HOME") or Path(env["HOME"]) / ".config") / "herdr/sessions/dotfiles/herdr.sock"
+
+
 def runtime_directory(env):
     directory = Path(env.get("XDG_STATE_HOME") or Path(env["HOME"]) / ".local/state") / "dotfiles/herdr"
     directory.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -85,8 +90,9 @@ class Client:
         return response["result"]
 
     def current(self):
-        pane = self.env.get("HERDR_ACTIVE_PANE_ID") or self.env.get("HERDR_PANE_ID", "")
-        return self.get(pane)
+        pane = self.env.get("HERDR_ACTIVE_PANE_ID") or self.env.get("HERDR_PANE_ID")
+        # Outside any pane (the WezTerm GUI's link clicks) the server's focused pane stands in.
+        return self.get(pane) if pane else self.call("pane.current")["pane"]
 
     def get(self, pane):
         if not valid_pane(pane):
