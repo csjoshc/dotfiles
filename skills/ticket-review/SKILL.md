@@ -23,6 +23,7 @@ These need a reader, not a script:
 - **Load-bearing checks:** does each AC's check prove its Then clause, or could it pass while the behaviour is broken (a grep that matches the prompt, a test that asserts only the return value, a preservation check standing in for a behaviour)?
 - **Test names:** a test id names the behaviour (`test_rejects_expired_token`), never `works`, `handles` or `should`.
 - **Facts:** claims about other code (a function exists, a branch contains a commit, a tool takes a flag) are checked against the code or the tool, not taken on trust.
+- **Files coverage:** the tests that read the ticket's changed paths are in `Files` (in `~/dotfiles`, `python3 -B tests/scope.py --paths <paths>` names them); a missing one is a BLOCKER, since the builder will stop on it and the ticket comes back for a re-scope.
 - **Design:** can the change be bypassed by the thing it guards against, does it widen blast radius, does it leak data across a boundary, does it conflict with a settled PRD decision?
 - **Tiers:** each AC's tier matches the PRD risk surface.
 
