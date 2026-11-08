@@ -163,6 +163,7 @@ def test_fast_starts_no_container(tmp_path):
         assert "WSL bridge and zsh hook: left out under --fast" in result.stdout, result.stdout
 
 
+@pytest.mark.skipif(sys.platform != "darwin", reason="the wezterm suite runs only where the app lives")
 def test_a_missing_app_is_a_skip_that_only_strict_fails():
     env = {"WEZTERM_BIN": "/nonexistent/wezterm"}
     result = run("--wezterm", env=env)
@@ -172,6 +173,15 @@ def test_a_missing_app_is_a_skip_that_only_strict_fails():
     strict = run("--strict", "--wezterm", env=env)
     assert strict.returncode == 1
     assert "strict: wezterm skipped" in strict.stdout
+
+
+@pytest.mark.skipif(sys.platform == "darwin", reason="macOS can run the wezterm suite")
+def test_wezterm_is_unsupported_off_macos_and_strict_accepts_it():
+    # The suite drives the macOS app; a Linux host cannot run it, and that is not a missing prerequisite.
+    result = run("--wezterm")
+    assert has_line(r"^skip wezterm: unsupported: .+ [0-9]+s$", result.stdout), result.stdout
+    assert result.returncode == 0
+    assert run("--strict", "--wezterm").returncode == 0
 
 
 def test_bootstrap_without_uv_is_a_missing_skip(tmp_path):

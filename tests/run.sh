@@ -6,7 +6,7 @@
 #              involved; they need bash, git, python3, jq and uv (skipped as missing without uv).
 #   iterm2     iterm2/tests: Dynamic Profile, daemon against a fake API, notify dual-mode, installer.
 #   wezterm    wezterm/tests/run.sh: the Lua config, notify.sh in a private mux, the OMP and opencode
-#              checks. Needs the WezTerm app; skipped with a note when it is not installed.
+#              checks. Drives the WezTerm app, so it runs on macOS only; other hosts report it unsupported.
 #   wsl        wsl/tests/run.sh: the Ubuntu runtime (zshrc, tmux macros, agent hooks, packages).
 #   windows    windows/tests/run.ps1: the PowerShell contracts that do not need native Windows.
 #   skills     every tracked skills/**/test_*.py (merge gate, skillsmith, sync, tdd, reviews) via uv,
