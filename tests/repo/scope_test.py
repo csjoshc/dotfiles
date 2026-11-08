@@ -1,6 +1,7 @@
 """tests/scope.py: which test groups a set of changed paths runs, and which paths changed.
 
 A small hand-written map stands in for tests/suites.toml; suites_map_test.py checks the real one.
+The REAL tests pin what the container suites select, since each selection costs a container pass.
 """
 
 import subprocess
@@ -169,6 +170,50 @@ def test_cli_prints_the_plan_and_names_uncovered_paths(tmp_path: Path):
     assert "lib/x.sh: bootstrap (tests/bootstrap/a_test.py)" in out.stderr
     assert cli(tmp_path, "skills/a/x.md", "skills/conftest.py").stdout.splitlines()[2] == "skills: all"
     assert "new/y: no group covers it; running everything" in cli(tmp_path, "new/y").stderr
+
+
+REAL = scope.load(Path(scope.__file__).with_name("suites.toml"))
+
+
+def real_groups(path: str) -> tuple[str, ...]:
+    return scope.select([path], REAL.groups, REAL.untested, REAL.everything, REAL.e2e_only).groups
+
+
+def test_windows_inputs_select_the_windows_suite():
+    # windows/tests/test_obsidian.py and the windows/lib/*.ps1 that test_apps and test_host run read these.
+    for path in ("obsidian/community-plugins.json", "git/guard/protect-branches.sh", "vscode/settings.json",
+                 "windows/lib/apps.ps1", "lib/common.sh", "lib/vaults.sh", "lib/packs.sh", "harness/managed.json"):
+        assert "windows" in real_groups(path), path
+
+
+def test_a_dt_change_selects_wsl_not_windows():
+    # Off Windows only the wsl suite runs dt_platform_test.py, so what it alone reads skips the windows container.
+    for path in ("tools/dt.py", "lib/check.sh", "harness/apply.py", "agents/AGENTS.md"):
+        groups = real_groups(path)
+        assert "wsl" in groups and "windows" not in groups, (path, groups)
+
+
+def test_ubuntu_check_inputs_select_the_wsl_suite():
+    # The checks wsl/tests/run.sh runs after its pytest pass, and what they read.
+    for path in ("wezterm/tmux/tmux.conf", "tests/terminal/tmux_conf_test.py", "wezterm/tests/tmux_wsl_test.py",
+                 "tests/git/tidy_git_test.py", "tests/bootstrap/commit_msg_guard_test.py",
+                 "tests/bootstrap/link_helpers_test.py", "tests/bootstrap/notes_store_test.py",
+                 "tests/dt/dt_platform_test.py",
+                 # link_helpers_test.py links every BASE_LINKS source in lib/links.sh and expects it to exist.
+                 "zsh/zshrc", "fresh/themes/x.json", "wezterm/wezterm.lua"):
+        assert "wsl" in real_groups(path), path
+
+
+def test_only_the_helper_selects_the_container_suites():
+    for path in ("tests/container/run.sh", "tests/container/gate_lock.py", "tests/container/Dockerfile"):
+        assert {"wsl", "windows", "wezterm"} <= set(real_groups(path)), path
+    # Its own test runs against a fake docker; editing it must not cost three container passes.
+    groups = real_groups("tests/container/container_run_test.py")
+    assert "container" in groups and {"wsl", "windows", "wezterm"} & set(groups) == set(), groups
+
+
+def test_a_skill_doc_does_not_select_the_wsl_suite():
+    assert "wsl" not in real_groups("skills/pr-review/SKILL.md")
 
 
 def test_an_uncovered_path_still_runs_every_group_whole(tmp_path: Path):
