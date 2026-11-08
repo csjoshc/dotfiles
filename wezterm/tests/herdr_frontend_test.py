@@ -6,6 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import pytest
 from wezterm_support import WEZ, WEZTERM, show_keys
 
 
@@ -131,6 +132,7 @@ print("HEADLESS-HERDR:ok")
         self.assertNotIn("SplitHorizontal", output)
         self.assertNotIn("SplitVertical", output)
 
+    @pytest.mark.slow
     def test_default_and_persistent_backup_selection(self):
         with tempfile.TemporaryDirectory() as directory:
             config = Path(directory)

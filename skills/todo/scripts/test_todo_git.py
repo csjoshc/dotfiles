@@ -232,6 +232,7 @@ def prepare_dispatch(world):
     return root, dag
 
 
+@pytest.mark.slow
 def test_dispatch_cuts_from_feature_tip_and_reprints_without_mutation(world, capsys, monkeypatch):
     root, dag = prepare_dispatch(world)
     monkeypatch.chdir(root / "feature")
@@ -314,6 +315,7 @@ def test_dispatch_preflights_entire_wave_without_writes(world, capsys, problem):
     assert snapshot(root) == before and "Dispatched-At" not in a.read_text()
 
 
+@pytest.mark.slow
 def test_dispatch_reuses_interrupted_creation_and_checks_active_returned_ownership(world, capsys):
     root, dag = prepare_dispatch(world)
     worker = root / "repo/.worktrees/example-a"
@@ -368,6 +370,7 @@ def test_dispatch_recovers_missing_owned_worker_preserving_commit_and_archive(wo
     assert archive.read_text() == "kept evidence\n"
 
 
+@pytest.mark.slow
 def test_dispatch_gone_rescopes_and_archives_report_without_overwrite(world, capsys, monkeypatch):
     root, dag = prepare_dispatch(world)
     assert todo.main(["dispatch", str(dag), "A"]) == 0
@@ -389,6 +392,7 @@ def test_dispatch_gone_rescopes_and_archives_report_without_overwrite(world, cap
     assert (dag.parent / "reports/A-1-report.md").read_text() == "original report"
 
 
+@pytest.mark.slow
 def test_confirmed_gone_resume_preserves_dirty_builder_bytes(world, capsys):
     root, dag = prepare_dispatch(world)
     assert todo.main(["dispatch", str(dag), "A"]) == 0
@@ -411,6 +415,7 @@ def test_confirmed_gone_resume_preserves_dirty_builder_bytes(world, capsys):
     assert todo.parse_ticket((root / "repo/.agent-local/tickets/a.md").read_text())["Dispatches"] == "2"
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("problem", [
     "locked", "foreign-registration", "missing-branch", "missing-report", "missing-log",
     "archive-collision", "landed", "foreign-path",
@@ -522,6 +527,7 @@ def test_record_complete_validates_disk_and_is_idempotent(world, capsys):
     assert "unchanged" in capsys.readouterr().out and snapshot(root) == before
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("problem", [
     "sha", "zero", "two", "dirty", "branch", "base", "invalid-base", "report", "hash", "ownership",
     "foreign-log", "symlink-exit",
@@ -716,6 +722,7 @@ def test_record_stage_transitions_and_atomic_replace_failure_preserve_ticket(wor
     assert fields["Stage"] == "FAILED" and "Blocked-By" not in fields and "Unblock-Check" not in fields
 
 
+@pytest.mark.slow
 def test_record_preflights_all_results_and_uses_read_only_git(world, capsys, monkeypatch):
     root, dag = prepare_dispatch(world)
     assert todo.main(["dispatch", str(dag), "A", "B"]) == 0

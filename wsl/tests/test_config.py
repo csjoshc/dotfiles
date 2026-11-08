@@ -8,6 +8,8 @@ import unittest
 from pathlib import Path
 from typing import cast
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -168,6 +170,7 @@ fi
         self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
         self.assertIn("pack: invalid name", result.stderr)
 
+    @pytest.mark.slow
     def test_full_config_rerun_and_no_write_dry_run(self):
         args = ("--no-packages", "--no-sync")
         dry = self.run_setup(*args, "--dry-run")

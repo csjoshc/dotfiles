@@ -246,6 +246,7 @@ def test_git_tidy_from_a_worktree_after_a_merge(world, other_session):
     assert (w / "vault/n.md").read_text() == "note\n"
 
 
+@pytest.mark.slow
 def test_a_dangling_origin_head_falls_back_to_origin_main_and_no_base_merges_nothing(built, tools, tmp_path,
                                                                                     monkeypatch, capsys):
     world = World(tmp_path)

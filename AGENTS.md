@@ -99,7 +99,7 @@ When reconciling an existing machine, follow `docs/operations.md#agent-assisted-
 Static analysis: `pre-commit run -a` (gitleaks, ruff, mypy, the `edit-check` ratchet, shellcheck, selene); hooks block commits once `pre-commit install` has run.
 Edit loop: the post-edit hook reports lint and type findings on the lines you just changed; fix them from that output instead of rerunning the linters.
 Edit loop: run the test file you changed, `uv run pytest -q -p no:xdist <file>`; `-m pure` narrows it to in-process tests where the file has them; the root `conftest.py` fails a `pure` test that starts a process.
-Fast gate: `tests/run.sh --fast` runs every suite without the `slow` and `e2e` tiers; suites run at the same time, and its pytest part is about 15 s on an M4 Max.
+Fast gate: `tests/run.sh --fast` runs every suite without the `slow` and `e2e` tiers and without the wsl and windows suites; suites run at the same time, and the target is 30 s on a quiet M4 Max (not enforced; `--durations=30` on the pytest runs names what to tier when it drifts).
 `slow` marks a test that needs real git hooks, a tmux or mux server, a wall-clock timeout or an installer run; mark one that takes over 1 s that way.
 `--changed` keeps the slow tests of every group it selects, so a change to a path they cover still runs them; `--fast` is the explicit way to skip them.
 Process starts are the cost here (about 7 ms each, and spawn throughput stops scaling at 4 workers), so drive logic in-process (`DtCase.dt` does) and build fixtures once.

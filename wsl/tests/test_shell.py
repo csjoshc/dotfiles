@@ -10,6 +10,8 @@ import unittest
 from pathlib import Path
 from typing import cast
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[2]
 
 # The installed Treehouse contract exposes identity/holder JSON. Keep boundary
@@ -57,6 +59,7 @@ class BaseTests(unittest.TestCase):
         self.assertEqual(includes.stdout.strip(), str(self.repo / "git/gitconfig"))
         self.assertEqual(self.run_base("linux_git_setup").returncode, 0)
 
+    @pytest.mark.slow
     def test_base_links_backups_rerun_and_real_git_identity(self):
         (self.home / ".zshrc").write_text("old shell\n")
         subprocess.run(["git", "config", "--global", "user.name", "Actual User"], env=self.env, check=True)
@@ -92,6 +95,7 @@ class BaseTests(unittest.TestCase):
         self.assertEqual(self.run_base().returncode, 0)
         self.assertEqual(self.run_base('wsl_shell_status').returncode, 0)
 
+    @pytest.mark.slow
     def test_base_setup_does_not_create_a_checkout_alias(self):
         shortcut = self.home / 'bootstrap'
         shortcut.mkdir()
@@ -156,6 +160,7 @@ class BaseTests(unittest.TestCase):
         self.assertEqual(self.run_base().returncode, 0)
         self.assertEqual(self.run_base('wsl_shell_status').returncode, 0)
 
+    @pytest.mark.slow
     def test_file_opener_is_linked_with_backup_and_rerun(self):
         helper = self.home / '.local/bin/bootstrap-open-file'
         helper.parent.mkdir(parents=True)

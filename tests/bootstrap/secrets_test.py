@@ -168,6 +168,7 @@ def test_the_secrets_hint_follows_what_is_declared_and_never_prints_a_value(sand
     assert re.search(r"^secrets:", clone.check(other, "secrets").stdout, re.M) is None
 
 
+@pytest.mark.slow
 def test_secrets_hint_flags_a_consumer_still_using_the_removed_skills_helper(sandbox_base, tmp_path):
     clone = sandbox_base.clone(tmp_path)
     home = clone.home("home")
