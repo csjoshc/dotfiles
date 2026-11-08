@@ -161,3 +161,13 @@ needed a second protocol (one builder in the feature worktree, before/after snap
 The workflow requires local commits; if the user forbids commits, stop and clarify before proceeding.
 Pushing still requires separate authorization.
 Rejected: teaching the helper snapshot review, which keeps two landing paths for one request.
+
+## The push gate overlaps its suites; budgets are their own run (2026-11-08)
+
+`tests/run.sh --strict` used to set `TEST_BUDGETS=enforce` and run its six suites one at a time, so per-test time budgets would not measure contention between suites.
+Measured over 10 gate runs in one day: 5.5 to 6.7 min each against 1.5 to 2.7 min for the slowest suite, 8 of 10 ended `(over budget only)`, which the push gate excuses by rule, and 3 flaked on Herdr or tmux fixture timeouts anyway because the machine's load came from Chrome and the Docker VM, not from suite overlap.
+A check the gate ignores in the common case while costing four minutes per push pays for nothing.
+`--strict` now runs the suites at once like every other mode, and `--budgets` is the separate serialized run that enforces budgets, for a change that touches tests or a suite that feels slow.
+The push gate still reads a plain `--strict` log and still excuses `(over budget only)`, which a `--strict --budgets` log would show.
+Rejected: budgets on CPU time or per suite, so they could run inside an overlapping gate; more work with a less certain payoff than taking them off the push path.
+Rejected: running pre-commit hooks concurrently; the pre-push lint pass takes about 6 s and the slowest hook bounds the saving at 3 s.
