@@ -58,8 +58,8 @@ def test_strict_fails_the_wsl_suite_without_an_engine(no_engine):
     assert "strict: wsl skipped (missing: docker" in result.stdout
 
 
-@off_linux
-def test_fast_leaves_the_wsl_container_suite_out(no_engine):
+def test_fast_leaves_the_wsl_suite_out_on_every_os(no_engine):
+    # On Linux too: wsl/tests/run.sh has no fast tier, so a native run would put --fast past its 30 s.
     env, log = no_engine
     result = run("--fast", "--wsl", env=env)
     assert has_line(r"^skip wsl: .*--fast.* [0-9]+s$", result.stdout), result.stdout
@@ -85,13 +85,14 @@ def test_strict_fails_the_windows_suite_without_an_engine(no_engine):
     assert "strict: windows skipped (missing: docker" in result.stdout
 
 
-@off_linux
-def test_fast_leaves_the_windows_container_suite_out(no_engine):
+def test_fast_leaves_the_windows_suite_out_on_every_os(no_engine):
+    # On Linux too: the native pwsh run is the container's 86 s of work without the container.
     env, log = no_engine
     result = run("--fast", "--windows", env=env)
     assert has_line(r"^skip windows: .*--fast.* [0-9]+s$", result.stdout), result.stdout
     assert result.returncode == 0
     assert not log.exists(), "--fast must not touch docker"
+    assert "pwsh" not in result.stdout, "no native run either"
 
 
 def fake_tools(bin_dir: Path, docker_run: str) -> Path:

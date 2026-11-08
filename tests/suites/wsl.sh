@@ -1,7 +1,8 @@
 # shellcheck shell=bash disable=SC2154,SC2034 # run.sh defines and reads the shared variables
 # Sourced by tests/run.sh, which defines repo, changed, workers, not_e2e, status, suite and report.
-# Native on Linux; elsewhere in the Ubuntu container (tests/container/run.sh).
+# Native on Linux; elsewhere in the Ubuntu container (tests/container/run.sh). --fast leaves it out on both.
 run_wsl() {
+  fast_skip wsl && return
   local flag=(); [[ $strict -eq 1 ]] && flag=(--strict)
   if [[ $(uname -s) == Linux ]]; then
     local rc=0

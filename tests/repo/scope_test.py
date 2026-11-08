@@ -204,6 +204,16 @@ def test_ubuntu_check_inputs_select_the_wsl_suite():
         assert "wsl" in real_groups(path), path
 
 
+def test_a_base_links_source_runs_the_link_tests_natively():
+    # link_helpers_test.py links every BASE_LINKS source in lib/links.sh, and fix_links_test.py's full bootstrap.sh
+    # runs (e2e) do too; a container pass must not be the only place a renamed source fails.
+    for path in ("fresh/config.json", "fresh/themes/catppuccin-mocha.json", "wezterm/lib/util.lua",
+                 "git/template/hooks/commit-msg", "zsh/starship.toml"):
+        selection = scope.select([path], REAL.groups, REAL.untested, REAL.everything, REAL.e2e_only)
+        files = set(scope.plan(selection, REAL.groups).pytest)
+        assert {"tests/bootstrap/fix_links_test.py", "tests/bootstrap/link_helpers_test.py"} <= files, (path, files)
+
+
 def test_only_the_helper_selects_the_container_suites():
     for path in ("tests/container/run.sh", "tests/container/gate_lock.py", "tests/container/Dockerfile"):
         assert {"wsl", "windows", "wezterm"} <= set(real_groups(path)), path

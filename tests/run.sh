@@ -19,8 +19,9 @@
 # as its slowest suite instead of the sum. A pytest suite gets a private --basetemp: two pytest runs on one
 # basetemp delete each other's temp dirs.
 # --fast is the edit-loop gate: every suite, without the e2e and slow tiers (pytest `-m "not e2e and not slow"`,
-# and the real-mux and real-tmux sections of the wezterm suite), and without a container: off Linux it
-# leaves out the wsl and windows suites and wezterm's WSL bridge section. It must stay under 30 s.
+# and the real-mux and real-tmux sections of the wezterm suite), and without the wsl and windows suites
+# (neither has a fast tier, on Linux too) or wezterm's WSL bridge section, so it starts no container.
+# It must stay under 30 s.
 # --changed runs only what tests/suites.toml maps the change to: the paths that differ from the
 # merge-base with REF (default origin/main), working tree and untracked files included. tests/scope.py
 # prints why each path runs what it runs; a path the map does not know runs everything. It also leaves
@@ -33,7 +34,7 @@
 # xdist workers instead of auto. The edit loop is `uv run pytest -q -p no:xdist <file>`.
 # Each suite ends with one line: `pass <suite>`, `fail <suite>` or `skip <suite>: <why>`, then its
 # wall time in whole seconds (`pass bootstrap 312s`). A skip is `unsupported` (this OS cannot run
-# it), `left out under --fast` (a container suite) or `missing: <prerequisite>`; --strict fails on
+# it), `left out under --fast` (the wsl and windows suites) or `missing: <prerequisite>`; --strict fails on
 # `missing` so a run cannot go green by not running, which makes a Docker engine a --strict
 # prerequisite off Linux.
 # A suite whose only failure is tests over their time budget (pytest exit 7 under TEST_BUDGETS=enforce)
@@ -99,7 +100,7 @@ fi
 # --fast also leaves out the slow tier; the suite files read not_e2e as the pytest -m filter.
 if ((no_slow)); then
   not_e2e=(-m "not e2e and not slow")
-  echo "left out: e2e and slow tests (--fast), and off Linux the wsl and windows container suites; tests/run.sh without it runs them"
+  echo "left out: e2e and slow tests (--fast), and the wsl and windows suites; tests/run.sh without it runs them"
 fi
 export TESTS_FAST=$no_slow  # the shell-driven suites read this
 
@@ -133,16 +134,18 @@ report() { # report <suite> pass|fail|skip [reason]
       if [[ $strict -eq 1 && $3 == missing* ]]; then echo "strict: $1 skipped ($3)" >&2; failed=$((failed + 1)); fi ;;
   esac
 }
-# The wsl and windows suites off Linux run <command...> in tests/container/run.sh. --fast leaves them out:
-# a container pass alone is past its 30 s. Exit 3 is no engine; the helper's own line saying so is
-# dropped, so the skip line is the one place it shows.
+# --fast leaves the wsl and windows suites out on every OS: neither wsl/tests/run.sh nor windows/tests/run.ps1
+# has a fast tier, and each alone is past the 30 s (a container pass off Linux, the same work natively).
+# A suite file starts with `fast_skip <suite> && return`: it reports the skip and succeeds only under --fast.
+fast_skip() {
+  [[ $TESTS_FAST == 1 ]] || return 1
+  report "$1" skip "left out under --fast (no fast tier)"
+}
+# The wsl and windows suites off Linux run <command...> in tests/container/run.sh. Exit 3 is no engine;
+# the helper's own line saying so is dropped, so the skip line is the one place it shows.
 container_suite() { # container_suite <suite> <command...>
   local name=$1
   shift
-  if [[ $TESTS_FAST == 1 ]]; then
-    report "$name" skip "left out under --fast (container suite)"
-    return
-  fi
   "$repo/tests/container/run.sh" "$@" 2>&1 | grep -v '^missing: docker ('
   case ${PIPESTATUS[0]} in
     0) ;;
