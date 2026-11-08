@@ -100,10 +100,12 @@ repo_remove() { # repo_remove <dir>: forget its rendered files, then the registr
   ((found)) || { echo "repo: '$1' is not registered (see $REPOS_DIR)" >&2; return 1; }
 }
 
-# Renders repo-scoped MCP definitions into every registered repo; a dry run only reports.
-repos_render() {
+# Renders repo-scoped MCP definitions into every registered repo; a dry run only reports, and
+# includes a repo whose registration the dry run could not write.
+repos_render() { # repos_render [<pending repo>]
   local args=()
   (( ! DRY )) || args=(--dry-run)
+  [[ -z ${1:-} ]] || args+=(--repo "$1")
   python3 "$REPO/harness/repo_mcp.py" --repos-dir "$REPOS_DIR" ${args[@]+"${args[@]}"}
 }
 

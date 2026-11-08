@@ -13,7 +13,7 @@ config. One definition renders to the project files each harness reads:
 Only the store's server names are touched in those files; a file the repo tracks in git is never
 written. The paths are added to the repo's git exclude file, so a team repo stays clean.
 
-Usage: repo_mcp.py [--check | --dry-run] [--store DIR] [--repos-dir DIR] [--forget REPO]
+Usage: repo_mcp.py [--check | --dry-run] [--store DIR] [--repos-dir DIR] [--repo DIR]... [--forget REPO]
 """
 from __future__ import annotations
 
@@ -201,7 +201,8 @@ def registered(repos_dir: Path) -> list[Path]:
         if repos_dir.is_dir() else []
 
 
-def run(home: Path, store: Path, repos_dir: Path, mode: str, forget: Path | None) -> list[Result]:
+def run(home: Path, store: Path, repos_dir: Path, mode: str, forget: Path | None,
+        extra: list[Path] | None = None) -> list[Result]:
     try:
         servers = load_store(store)
     except Conflict as exc:
@@ -219,7 +220,7 @@ def run(home: Path, store: Path, repos_dir: Path, mode: str, forget: Path | None
             results.append(Result("repo-mcp", "conflict", f"{exc}; {name} skipped"))
     if forget:
         return results + [render_file(forget, rel, {}, managed, mode) for rel in FILES]
-    repos = registered(repos_dir)
+    repos = sorted(set(registered(repos_dir)) | {Path(os.path.realpath(p)) for p in extra or []})
     if not repos:
         return results + [Result("repo-mcp", "note", "no repos registered (bootstrap.sh --add-repo <dir>)")]
     for repo in repos:
@@ -242,12 +243,14 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--store", help="definition store directory (default ~/.secrets)")
     ap.add_argument("--repos-dir", help="registry of repo links (default ~/.config/bootstrap/repos.d)")
     ap.add_argument("--forget", help="remove the store's servers from this repo's files instead")
+    ap.add_argument("--repo", action="append", default=[], help="also render this repo (a dry run's pending --add-repo)")
     args = ap.parse_args(argv)
     home = Path(os.environ.get("HOME") or Path.home())
     store = Path(args.store) if args.store else home / ".secrets"
     repos_dir = Path(args.repos_dir) if args.repos_dir else home / ".config/bootstrap/repos.d"
     mode = "check" if args.check else "dry" if args.dry_run else "apply"
-    results = run(home, store, repos_dir, mode, Path(args.forget).resolve() if args.forget else None)
+    results = run(home, store, repos_dir, mode, Path(args.forget).resolve() if args.forget else None,
+                  [Path(r) for r in args.repo])
     for result in results:
         print(result.line())
     return 1 if any(r.action in PROBLEMS for r in results) else 0

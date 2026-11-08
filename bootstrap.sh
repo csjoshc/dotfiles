@@ -258,7 +258,7 @@ fi
 packs_install_all || true
 # Repo-scoped MCP servers from the packs' definitions, after their mcp.d links exist.
 [[ -z $ADD_REPO ]] || repo_add "$ADD_REPO" || exit 1
-repos_render || INCOMPLETE=1
+repos_render "$ADD_REPO" || INCOMPLETE=1
 
 # harness/ owns the keys this repo sets in agent configs (harness/managed.json): notify hooks, the
 # merge gate, the cc-safety-net guard, the secret-store read deny and OMP defaults. JSON edits are
