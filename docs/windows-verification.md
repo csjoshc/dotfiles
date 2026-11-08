@@ -41,7 +41,6 @@ The table records the tested revisions, not the current branch's gate status.
 Those runs skip two cases everywhere (macOS `KERN_PROCARGS2`, and the known `test_tmux_exit` flake in #57); the Linux-home run also skips the Windows-mounted-checkout case.
 
 Run these with `BOOTSTRAP_TMUX_FRONTEND` and `TMUX` cleared.
-In a WezTerm tmux pane the inherited frontend marker suppresses `wsl/tmux.conf`'s root Alt bindings inside the suite's private servers, and 17 tests fail on that alone.
 
 Not covered here: the jittery Windows Terminal click (a person has to click).
 Git for Windows has no `init.templateDir`, so its template check does not apply.
