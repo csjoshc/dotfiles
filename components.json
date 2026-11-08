@@ -386,6 +386,7 @@
         "fresh/**",
         "git/**",
         "lib/common.sh",
+        "linux/lib/agents.sh",
         "linux/lib/packages.sh",
         "linux/lib/shell.sh",
         "theme/palette.json",
