@@ -32,7 +32,7 @@ run_bootstrap() {
     else
       # Exit 7: tests passed but some ran over budget (conftest.py BUDGET_ONLY).
       if ((rc == 7)); then budget=1; else status=1; fi
-      echo "$out" | tail -25
+      pytest_summary "$out" 25
       echo "failed tests' temp dirs kept in $basetemp"
     fi
   fi

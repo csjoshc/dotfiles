@@ -114,6 +114,14 @@ suite() {
   echo "$out" | tail -4
   grep -q " 0 failed" <<<"$out" || status=1
 }
+# A failing pytest run prints its summary whole, from the budget report or the short test summary to the
+# end: the push gate reads every FAILED/ERROR id from the log, and a tail cut the first ones off. A run
+# with neither (a crash) prints its last <lines>.
+pytest_summary() { # pytest_summary <output> <lines>
+  local start
+  start=$(grep -nE '^(over budget: |=+ short test summary info)' <<<"$1" | head -1 | cut -d: -f1)
+  if [[ -n $start ]]; then tail -n "+$start" <<<"$1"; else tail -n "$2" <<<"$1"; fi
+}
 report() { # report <suite> pass|fail|skip [reason]
   local took=$((SECONDS - started))s
   case $2 in

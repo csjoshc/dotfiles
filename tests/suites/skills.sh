@@ -16,11 +16,13 @@ run_skills() {
   out=$(cd "$repo" && uv run -q -- python -B -m pytest -q -p no:cacheprovider -n "$workers" --basetemp "$basetemp" ${not_e2e[@]+"${not_e2e[@]}"} \
     --import-mode=importlib $tests 2>&1) || rc=$?
   # Exit 5 is "nothing collected": under --fast a file that is all slow tests names nothing to run.
-  if ((rc == 0 || (rc == 5 && no_slow))); then rm -rf "$basetemp"
+  if ((rc == 0 || (rc == 5 && no_slow))); then
+    echo "$out" | tail -3
+    rm -rf "$basetemp"
   else
     # Exit 7: tests passed but some ran over budget (conftest.py BUDGET_ONLY).
     if ((rc == 7)); then budget=1; else status=1; fi
+    pytest_summary "$out" 3
     echo "failed tests' temp dirs kept in $basetemp"
   fi
-  echo "$out" | tail -3
 }
