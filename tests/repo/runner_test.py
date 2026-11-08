@@ -1,13 +1,17 @@
 """tests/run.sh's result reporting: every suite ends as pass, fail or skip with a reason, then its
-duration, and --strict turns a missing-prerequisite skip into a failure so CI cannot pass by not running.
+duration, and --strict turns a missing-prerequisite skip into a failure so a run cannot pass by not running.
 """
 
+import contextlib
 import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
+import time
+import uuid
 from pathlib import Path
 
 import pytest
@@ -24,12 +28,124 @@ def has_line(pattern: str, out: str) -> bool:
     return re.search(pattern, out, re.MULTILINE) is not None
 
 
-@pytest.mark.skipif(sys.platform == "linux", reason="the wsl suite runs for real on Linux")
-def test_the_wsl_suite_off_linux_is_an_unsupported_skip_even_under_strict():
-    result = run("--wsl")
-    assert has_line(r"^skip wsl: unsupported \(.+\) [0-9]+s$", result.stdout), "the reason, then the duration"
+off_linux = pytest.mark.skipif(sys.platform == "linux", reason="the wsl and windows suites run natively on Linux")
+
+
+@pytest.fixture
+def no_engine(tmp_path):
+    """PATH with a docker whose every call fails, as with the engine stopped; the log records its calls."""
+    log = tmp_path / "docker.log"
+    (tmp_path / "docker").write_text(f'#!/bin/sh\necho "$*" >> "{log}"\nexit 1\n')
+    (tmp_path / "docker").chmod(0o755)
+    return {"PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}"}, log
+
+
+@off_linux
+def test_the_wsl_suite_off_linux_without_an_engine_is_a_missing_skip(no_engine):
+    env, log = no_engine
+    result = run("--wsl", env=env)
+    assert has_line(r"^skip wsl: missing: docker \(.+\) [0-9]+s$", result.stdout), result.stdout
+    assert result.stdout.count("missing: docker") == 1, "the skip line only, not the helper's own line too"
     assert result.returncode == 0
-    assert run("--strict", "--wsl").returncode == 0
+    assert "info" in log.read_text()  # the engine probe ran, not a bypass of the container path
+
+
+@off_linux
+def test_strict_fails_the_wsl_suite_without_an_engine(no_engine):
+    env, _ = no_engine
+    result = run("--strict", "--wsl", env=env)
+    assert result.returncode == 1, result.stdout
+    assert "strict: wsl skipped (missing: docker" in result.stdout
+
+
+@off_linux
+def test_fast_leaves_the_wsl_container_suite_out(no_engine):
+    env, log = no_engine
+    result = run("--fast", "--wsl", env=env)
+    assert has_line(r"^skip wsl: .*--fast.* [0-9]+s$", result.stdout), result.stdout
+    assert result.returncode == 0
+    assert not log.exists(), "--fast must not touch docker"
+
+
+@off_linux
+def test_the_windows_suite_off_linux_without_an_engine_is_a_missing_skip(no_engine):
+    env, log = no_engine
+    result = run("--windows", env=env)
+    assert has_line(r"^skip windows: missing: docker \(.+\) [0-9]+s$", result.stdout), result.stdout
+    assert result.stdout.count("missing: docker") == 1, "the skip line only, not the helper's own line too"
+    assert result.returncode == 0
+    assert "info" in log.read_text()
+
+
+@off_linux
+def test_strict_fails_the_windows_suite_without_an_engine(no_engine):
+    env, _ = no_engine
+    result = run("--strict", "--windows", env=env)
+    assert result.returncode == 1, result.stdout
+    assert "strict: windows skipped (missing: docker" in result.stdout
+
+
+@off_linux
+def test_fast_leaves_the_windows_container_suite_out(no_engine):
+    env, log = no_engine
+    result = run("--fast", "--windows", env=env)
+    assert has_line(r"^skip windows: .*--fast.* [0-9]+s$", result.stdout), result.stdout
+    assert result.returncode == 0
+    assert not log.exists(), "--fast must not touch docker"
+
+
+def fake_tools(bin_dir: Path, docker_run: str) -> Path:
+    """A docker that logs each call and runs `docker_run` for `run`, and a uv whose pytest runs pass."""
+    bin_dir.mkdir()
+    log = bin_dir / "docker.log"
+    (bin_dir / "docker").write_text(f'#!/bin/sh\necho "$*" >> "{log}"\n'
+                                    f'case $1 in run) cat >/dev/null; {docker_run} ;; build) cat >/dev/null ;; esac\n')
+    (bin_dir / "uv").write_text("#!/bin/sh\necho '1 passed, 0 failed'\n")
+    for tool in ("docker", "uv"):
+        (bin_dir / tool).chmod(0o755)
+    return log
+
+
+@off_linux
+@pytest.mark.slow
+def test_terminating_the_runner_stops_container_suites(tmp_path):
+    # The fake container runs until killed; only the helper's own trap removes it (`docker rm -f`).
+    log = fake_tools(tmp_path / "bin", f'echo $$ > "{tmp_path}/run.pid"; exec sleep 60')
+    # The helper names its host-wide gate after `id -u`; a per-test answer keeps this run off a real
+    # container run's gate, which TMPDIR does not.
+    uid = f"test-{uuid.uuid4().hex}"
+    (tmp_path / "bin" / "id").write_text(f'#!/bin/sh\n[ "$1" = -u ] && {{ echo {uid}; exit; }}\nexec /usr/bin/id "$@"\n')
+    (tmp_path / "bin" / "id").chmod(0o755)
+    env = {**os.environ, "PATH": f"{tmp_path / 'bin'}{os.pathsep}{os.environ['PATH']}", "TMPDIR": str(tmp_path)}
+    proc = subprocess.Popen([str(RUN), "--windows"], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                            start_new_session=True)
+    try:
+        deadline = time.monotonic() + 60
+        while not (log.exists() and has_line(r"^run ", log.read_text())):
+            assert time.monotonic() < deadline and proc.poll() is None, "the container never started"
+            time.sleep(0.1)
+        proc.terminate()
+        deadline = time.monotonic() + 10
+        while not has_line(r"^rm -f dotfiles-test-", log.read_text()):
+            assert time.monotonic() < deadline, "SIGTERM to run.sh left the container running"
+            time.sleep(0.1)
+        proc.wait(timeout=10)
+    finally:
+        with contextlib.suppress(ProcessLookupError):
+            os.killpg(proc.pid, signal.SIGKILL)  # a red run leaves the helper and its fake container behind
+        Path(f"/tmp/dotfiles-container-gate-{uid}.lock").unlink(missing_ok=True)
+
+
+@off_linux
+@pytest.mark.e2e  # about 12 s: the wezterm suite drives the real WezTerm app
+def test_fast_starts_no_container(tmp_path):
+    # Every suite, the wezterm one's WSL bridge section included: --fast must stay off the container.
+    log = fake_tools(tmp_path / "bin", "exit 0")
+    result = run("--fast", env={"PATH": f"{tmp_path / 'bin'}{os.pathsep}{os.environ['PATH']}", "TMPDIR": str(tmp_path)})
+    calls = log.read_text().splitlines() if log.exists() else []
+    assert not [c for c in calls if c.startswith("run ")], result.stdout
+    if not has_line(r"^skip wezterm:", result.stdout):  # no WezTerm app: the suite never reaches the section
+        assert "WSL bridge and zsh hook: left out under --fast" in result.stdout, result.stdout
 
 
 def test_a_missing_app_is_a_skip_that_only_strict_fails():
@@ -86,11 +202,14 @@ def test_an_unknown_flag_exits_2():
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="the WSL runner requires Linux and its Bash")
-def test_wsl_runner_uses_parallel_pytest_for_only_the_unittest_files(tmp_path):
+@pytest.mark.parametrize("check_status", [0, 1], ids=["all-pass", "all-fail"])
+def test_wsl_runner_runs_parallel_pytest_then_every_ubuntu_check(tmp_path, check_status):
     repo = tmp_path / "repo"
     tests = repo / "wsl/tests"
     tests.mkdir(parents=True)
     shutil.copy2(RUN.parents[1] / "wsl/tests/run.sh", tests / "run.sh")
+    (repo / "tests").mkdir()
+    shutil.copy2(RUN.parent / "host_env.sh", repo / "tests/host_env.sh")  # run.sh sources it
     for name in ("test_first.py", "test_second.py", "agent_live.py", "other_test.py"):
         (tests / name).touch()
     tools = tmp_path / "bin"
@@ -102,6 +221,7 @@ def test_wsl_runner_uses_parallel_pytest_for_only_the_unittest_files(tmp_path):
         f"with open({str(log)!r}, 'a') as out:\n"
         " out.write(json.dumps([os.path.basename(sys.argv[0]), sys.argv[1:], "
         "os.getcwd(), os.environ.get('WSL_TEST_STRICT')]) + '\\n')\n"
+        f"sys.exit({check_status})\n"
     )
     for name in ("uv", "python3"):
         tool = tools / name
@@ -114,9 +234,17 @@ def test_wsl_runner_uses_parallel_pytest_for_only_the_unittest_files(tmp_path):
         env={**os.environ, "PATH": f"{tools}{os.pathsep}{os.environ['PATH']}"},
         capture_output=True, text=True, timeout=10,
     )
-    assert result.returncode == 0, result.stdout + result.stderr
+    assert result.returncode == check_status, result.stdout + result.stderr
     calls = [json.loads(line) for line in log.read_text().splitlines()]
-    assert len(calls) == 1, calls
+    # After the wsl tests, the Ubuntu-only checks the retired hosted linux job ran, even past a failure.
+    assert [[c[0], c[1]] for c in calls[1:]] == [
+        ["python3", ["-B", "-I", "tests/terminal/tmux_conf_test.py"]],
+        ["python3", ["-B", "-I", "wezterm/tests/tmux_wsl_test.py"]],
+        ["uv", ["run", "-q", "--", "python", "-B", "tests/dt/dt_platform_test.py", "-v"]],
+        ["uv", ["run", "-q", "--", "python", "-B", "-m", "pytest", "-q", "-p", "no:cacheprovider",
+                "tests/bootstrap/commit_msg_guard_test.py", "tests/bootstrap/link_helpers_test.py", "tests/git"]],
+        ["python3", ["-B", "-I", "tests/bootstrap/notes_store_test.py"]],
+    ], calls
     command, args, cwd, strict = calls[0]
     assert command == "uv", calls
     assert args[:11] == ["run", "-q", "--", "python", "-B", "-m", "pytest", "-q",

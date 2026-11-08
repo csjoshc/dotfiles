@@ -11,6 +11,7 @@ Blocks, for main/master/dev:
 - on them: merge, cherry-pick, rebase, am, revert, and a pull that can merge
 - elsewhere: branch -f/-M/-C, checkout -B, switch -C, update-ref, fetch|pull x:main
 - setting core.hooksPath (git -c, GIT_CONFIG_* env, git config), which skips the local hooks
+  (env includes the map Devin's exec passes beside the command; so does SKIP= below)
 The same typed into a process (Devin write_to_process; unreadable key mixes block).
 The same inside sh -c, eval, xargs or `side-pane.sh run` text (matched unblanked), inside
 double-quoted $(...) or backticks, and via a full git path.
@@ -39,6 +40,7 @@ import re
 import shlex
 import sys
 import time
+from collections.abc import Iterator
 
 PROTECTED = {"main", "master", "dev"}
 # A `/` before gh makes it path-qualified (/opt/homebrew/bin/gh, ~/.local/bin/gh, $HOME/bin/gh),
@@ -176,16 +178,18 @@ def _git(repo: str, *args: str) -> str:
     return proc.stdout.strip() if proc.returncode == 0 else ""
 
 
-def git_commands(command: str, cwd: str):
+def git_commands(command: str, cwd: str,
+                 env: tuple[str, ...] = ()) -> Iterator[tuple[str, str, list[str], str | None]]:
     """Yield (repo, subcommand, args, switched_to) for each git call in a shell command line.
 
-    Quoted text handed to a shell (`bash -c "git merge x"`) is parsed recursively.
+    Quoted text handed to a shell (`bash -c "git merge x"`) is parsed recursively. `env` holds
+    KEY=value words the tool sets for the whole command, checked like a prefix on every git call.
     """
     switched = None  # branch a prior `git checkout|switch` in this command moved to
     if SHELL_WRAPPER.search(command):
         for quoted in QUOTED.findall(command):
             if "git" in quoted:
-                yield from git_commands(quoted[1:-1], cwd)
+                yield from git_commands(quoted[1:-1], cwd, env)
     # Substitutions, subshells and backticks run their own commands, so their edges split too.
     for segment in re.split(r"&&|\|\||[;|\n`()]|[$<>]\(", command):
         try:
@@ -199,7 +203,7 @@ def git_commands(command: str, cwd: str):
         if at is None:
             continue
         rest, repo = words[at + 1:], cwd
-        for assignment in words[:at]:  # GIT_CONFIG_KEY_0=core.hooksPath git ..., SKIP=ruff git ...
+        for assignment in (*env, *words[:at]):  # GIT_CONFIG_KEY_0=core.hooksPath git ..., SKIP=ruff git ...
             if GIT_CONFIG_ENV.match(assignment):
                 yield repo, "-c", [assignment], switched
             elif PRE_COMMIT_SKIP.match(assignment):
@@ -218,9 +222,9 @@ def git_commands(command: str, cwd: str):
             switched = names[0] if names else switched
 
 
-def overrides_hooks(command: str, cwd: str) -> bool:
+def overrides_hooks(command: str, cwd: str, env: tuple[str, ...] = ()) -> bool:
     """Setting core.hooksPath (-c, env or git config) points git at a hook-less directory."""
-    for _, sub, args, _ in git_commands(command, cwd):
+    for _, sub, args, _ in git_commands(command, cwd, env):
         if sub == "-c" and "core.hookspath" in args[0].lower():
             return True
         reading = {"--get", "--get-all", "--get-regexp", "--list", "-l"} & set(args)
@@ -229,9 +233,9 @@ def overrides_hooks(command: str, cwd: str) -> bool:
     return False
 
 
-def skips_verify(command: str, cwd: str) -> bool:
+def skips_verify(command: str, cwd: str, env: tuple[str, ...] = ()) -> bool:
     """--no-verify on any git call, commit -n, or SKIP=<ids>: each runs git without its hooks."""
-    for _, sub, args, _ in git_commands(command, cwd):
+    for _, sub, args, _ in git_commands(command, cwd, env):
         if sub == "SKIP":
             return True
         for word in args:
@@ -424,11 +428,14 @@ def reason(payload: dict) -> str | None:
                   or os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd())
     tool_dir = args.get("workdir") or args.get("cwd")
     cwd = os.path.join(session, os.path.expanduser(str(tool_dir))) if tool_dir else session
+    # Devin's exec sets env beside the command, where SKIP= or GIT_CONFIG_* never shows in its text.
+    tool_env = args.get("env")
+    env = tuple(f"{k}={v}" for k, v in tool_env.items()) if isinstance(tool_env, dict) else ()
     if pushes_to_protected(command, cwd):
         return "git push to a protected branch"
-    if overrides_hooks(command, cwd):
+    if overrides_hooks(command, cwd, env):
         return "overriding core.hooksPath"
-    if skips_verify(command, cwd):
+    if skips_verify(command, cwd, env):
         return ("skipping git hooks (--no-verify, commit -n or SKIP=); fix what the hook "
                 "reports instead")
     if leaves_primary_main(command, cwd):
@@ -453,6 +460,11 @@ def main() -> int:
     except ProbeFailed as exc:
         print(f"BLOCKED [merge-gate]: {exc}, so this call was not checked. Nothing ran; retry the "
               "same command. If it keeps failing, ask the user.", file=sys.stderr)
+        return 2
+    except Exception as exc:
+        # Devin runs a call whose hook exits with anything but 2, so a gate bug must block here.
+        print(f"BLOCKED [merge-gate]: the gate failed ({type(exc).__name__}: {exc}), so this call was "
+              "not checked. Nothing ran; tell the user.", file=sys.stderr)
         return 2
     if not found:
         return 0
