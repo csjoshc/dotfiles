@@ -1,0 +1,39 @@
+"""Hold the host-wide container gate, then exec a command with the lock fd inherited.
+
+Usage: gate_lock.py <lock file> <holder label> <command...>
+The kernel drops an fcntl lock when the last process holding its fd exits, so a killed run leaves
+no stale lock; the command's children (docker CLIs) keep it until the container they drive ends.
+"""
+
+import fcntl
+import os
+import signal
+import sys
+import time
+
+
+def main() -> None:
+    # A `&` job of a non-interactive shell (tests/run.sh runs suites so) starts with SIGINT ignored, and
+    # bash cannot trap a signal ignored at entry: reset it so Ctrl-C still removes the container.
+    signal.signal(signal.SIGINT, signal.SIG_DFL)
+    path, label, *command = sys.argv[1:]
+    fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        holder = ""
+        for _ in range(20):  # the holder writes its label just after it locks
+            holder = os.pread(fd, 4096, 0).decode(errors="replace").strip()
+            if holder:
+                break
+            time.sleep(0.05)
+        print(f"waiting for the container gate (held by {holder or 'an unknown run'})", file=sys.stderr, flush=True)
+        fcntl.flock(fd, fcntl.LOCK_EX)
+    os.ftruncate(fd, 0)
+    os.pwrite(fd, label.encode(), 0)
+    os.set_inheritable(fd, True)
+    os.execvp(command[0], command)
+
+
+if __name__ == "__main__":
+    main()

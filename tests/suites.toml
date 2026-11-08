@@ -133,6 +133,13 @@ covers = [
   "wsl/*",
 ]
 
+# The container helper against a fake docker; the suites that run through it select it themselves.
+[container]
+tests = ["tests/container"]
+covers = [
+  "tests/container/*",
+]
+
 # iterm2/agent.py imports wsl/program_clone_lease.py; iterm2/install.sh snapshots it and the other two.
 [iterm2]
 suite = "iterm2"
