@@ -126,7 +126,7 @@ Per-project agent notes stay on the Windows filesystem: Obsidian can open a `\\w
 A WSL agent links that folder from the Windows mount, `ln -s /mnt/c/Users/<user>/notes/<repo> .agent-local/notes`, instead of the `~/notes/<repo>` that `BOM.md#obsidian` describes for Mac and Linux; line endings, permissions and Git behavior follow the `/mnt/c` filesystem, and obsidian-git commits from the native side.
 The shared `notes-store-check` helper validates the link before agents use the store: it rejects missing, real, dangling and non-directory links, and WSL targets outside `/mnt/`.
 `tests/bootstrap/notes_store_test.py` covers those failures, valid links and quiet/explicit-checkout use; its `/mnt/c` acceptance case runs on WSL and skips on hosts without that mount.
-The Linux CI job runs this shared behavior suite separately from `wsl/tests`.
+The `wsl` suite runs this shared behavior suite natively on Linux and WSL, and elsewhere in the gate's Ubuntu container (`tests/container/run.sh`).
 These checks do not verify native Windows onboarding or real Obsidian indexing, change watching and synchronization for the notes store; `dt` does not check its link.
 
 ## Windows-only differences
@@ -148,7 +148,10 @@ Distro names with spaces require `--distribution-id` for `wsl.exe` command lines
 | Live builds | `bash wsl/tests/run.sh --acceptance` | Packages present, real C build and tmux |
 | Native memory callbacks | `python -m unittest discover -s windows/tests -p '*memory_live.py' -v` | Installed PowerShell cwd-only Unicode loading and a real native Codex SessionStart turn; requires signed-in Codex and trusted hooks |
 
-Native tests require Python 3 and PowerShell 7.3+. Linux tests require Python 3, uv, Git, jq, zsh and tmux. The bridge requires Windows, an initialized distro and Linux jq. CI runs native Windows and Ubuntu contracts separately; it does not establish authenticated agent/Obsidian synchronization or GUI acceptance.
+Native tests require Python 3 and PowerShell 7.3+. Linux tests require Python 3, uv, Git, jq, zsh and tmux. The bridge requires Windows, an initialized distro and Linux jq.
+Off Linux, `tests/run.sh` runs the shared Linux suite and the PowerShell contracts (under Linux pwsh) in a throwaway Ubuntu container (`tests/container/run.sh`); Linux pwsh results do not verify Windows behavior.
+Native-only tests, `windows/tests/wsl_bridge.py`, `pwsh -File wezterm/tests/run.ps1` and desktop acceptance run by hand on Windows.
+None of these checks establishes authenticated agent/Obsidian synchronization or GUI acceptance.
 
 Live acceptance builds in a temporary directory and uses a private tmux socket. Missing prerequisites fail it; they are not skipped or counted as successful builds. See [verification](windows-verification.md) for local results. GitHub release metadata now supplies the OMP asset and SHA-256; full package installation and live workstation builds still need workstation acceptance.
 

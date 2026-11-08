@@ -12,6 +12,9 @@ from pathlib import Path
 from typing import IO, cast
 
 ROOT = Path(__file__).resolve().parents[2]
+# Off Windows both entry points throw at their $IsWindows guard before any behavior under test.
+native_bootstrap = unittest.skipUnless(os.name == 'nt', 'bootstrap.ps1 refuses non-Windows hosts')
+native_check = unittest.skipUnless(os.name == 'nt', 'windows/check.ps1 refuses non-Windows hosts')
 
 
 class HostTests(unittest.TestCase):
@@ -183,6 +186,7 @@ $global:hostInstalled = @{}
             calls = [json.loads(s) for s in log.read_text(encoding="utf-8-sig").splitlines()] if log.exists() else []
             return result, calls
 
+    @native_bootstrap
     def test_dry_run_does_not_install_or_execute_linux(self):
         # red-first: exempt preserves dry-run behavior while moving its scan into the fixture
         result, calls = self.run_host('-DryRun')
@@ -192,6 +196,7 @@ $global:hostInstalled = @{}
         self.assertIn('DRY RUN configure native WezTerm', result.stdout)
         self.assertFalse(any(c[0] == 'wezterm-installer' for c in calls))
 
+    @native_bootstrap
     def test_add_vault_also_selects_native_startup_after_successful_seed(self):
         result, calls = self.run_host("-AddVault 'C:\\Notes\\My Vault'", apps=True)
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -211,18 +216,21 @@ $global:hostInstalled = @{}
                 self.assertNotEqual(result.returncode, 0)
                 self.assertEqual(calls, [])
 
+    @native_bootstrap
     def test_missing_distro_is_actionable_and_never_installs(self):
         result, calls = self.run_host(missing=True)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('wsl --install -d Ubuntu-24.04', result.stderr)
         self.assertFalse(any('install' in c for c in calls))
 
+    @native_bootstrap
     def test_wsl1_is_rejected(self):
         result, calls = self.run_host(version=1)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('WSL2', result.stderr)
         self.assertFalse(any('install' in c for c in calls))
 
+    @native_bootstrap
     def test_installs_only_declared_host_apps(self):
         result, calls = self.run_host()
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -234,6 +242,7 @@ $global:hostInstalled = @{}
             self.assertIn('--no-upgrade', call)
             self.assertEqual(call[call.index('--source') + 1], 'winget')
 
+    @native_bootstrap
     def test_host_invokes_existing_wezterm_installer_after_packages_and_app_config(self):
         result, calls = self.run_host(apps=True)
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -243,6 +252,7 @@ $global:hostInstalled = @{}
         self.assertLess(max(winget), wezterm)
         self.assertLess(calls.index(['apps', False]), wezterm)
 
+    @native_bootstrap
     def test_wezterm_failure_fails_the_run_after_app_config(self):
         # The installer exits 1 on a shadow ~/.wezterm.lua; that must not skip Obsidian, VS Code or Git.
         result, calls = self.run_host(apps=True, fail='wezterm')
@@ -250,11 +260,13 @@ $global:hostInstalled = @{}
         self.assertIn('WezTerm installation failed (exit 42)', result.stderr)
         self.assertLess(calls.index(['apps', False]), calls.index(['wezterm-installer', False]))
 
+    @native_bootstrap
     def test_skip_apps_preserves_wezterm_and_host_app_state(self):
         result, calls = self.run_host('-SkipApps')
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertFalse(any(call[0] in ('winget', 'wezterm-installer') for call in calls))
 
+    @native_bootstrap
     def test_existing_installs_are_preserved(self):
         result, calls = self.run_host(installed=True)
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -265,6 +277,7 @@ $global:hostInstalled = @{}
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(calls, [])
 
+    @native_check
     def test_dt_windows_check_uses_linux_dt_without_setup_or_installation(self):
         result, calls = self.run_host(checker=True, apps=True)
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -274,6 +287,7 @@ $global:hostInstalled = @{}
         self.assertFalse(any('install' in c or 'bootstrap-wsl.sh' in str(c) for c in calls), calls)
         self.assertEqual(calls[-1], ['apps', True])
 
+    @native_check
     def test_dt_windows_check_reports_linux_failure_and_still_checks_native_owners(self):
         result, calls = self.run_host(checker=True, apps=True, fail='wsl')
         self.assertNotEqual(result.returncode, 0)
@@ -281,6 +295,7 @@ $global:hostInstalled = @{}
         self.assertIn('exit 37', result.stdout)
         self.assertIn(['apps', True], calls)
 
+    @native_bootstrap
     def test_arguments_and_repository_path_are_preserved(self):
         result, calls = self.run_host("-RemovePack 'name & $x; literal'")
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -291,12 +306,14 @@ $global:hostInstalled = @{}
                                     '--remove-pack', 'name & $x; literal'])
         self.assertFalse(any('install' in c for c in calls))
 
+    @native_bootstrap
     def test_windows_action_path_is_converted(self):
         result, calls = self.run_host("-AddVault 'C:\\vault space & $x' -Update")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertTrue(any(c[-1] == 'C:\\vault space & $x' and 'wslpath' in c for c in calls))
         self.assertEqual(calls[-1][-3:], ['--add-vault', '/mnt/c/repo space & dollar$/dotfiles', '--update'])
 
+    @native_bootstrap
     def test_distro_spaces_and_metacharacters_are_literal_arguments(self):
         distro = 'Ubuntu space & $x; literal'
         result, calls = self.run_host("-SkipApps -Distro 'Ubuntu space & $x; literal'", distro=distro)
@@ -316,6 +333,7 @@ exit $r.ExitCode'''
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(json.loads(result.stdout), ['', 'a b', 'literal "quotes"', 'x & $y; `z'])
 
+    @native_bootstrap
     def test_command_failures_propagate(self):
         for failure in ['winget', 'wsl', 'wezterm']:
             with self.subTest(failure=failure):
@@ -329,11 +347,13 @@ exit $r.ExitCode'''
         self.assertFalse(any(c[0] == 'winget' for c in calls))
         self.assertFalse(any(c[0] == 'wezterm-installer' for c in calls))
 
+    @native_bootstrap
     def test_successful_install_must_pass_post_install_detection(self):
         result, calls = self.run_host(fail='false-success')
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('verification failed', result.stderr)
 
+    @native_bootstrap
     def test_linux_progress_is_visible_before_child_exits(self):
         with tempfile.TemporaryDirectory(prefix='bootstrap stream ') as tmp:
             # bootstrap rejects a linked worktree as its repo, so run the copy fixture
