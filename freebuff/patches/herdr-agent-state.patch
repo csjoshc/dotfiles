@@ -1,0 +1,468 @@
+diff --git a/cli/src/app.tsx b/cli/src/app.tsx
+index e95986f..629c79d 100644
+--- a/cli/src/app.tsx
++++ b/cli/src/app.tsx
+@@ -20,6 +20,7 @@ import type { TopBannerType } from './types/store'
+ import { IS_FREEBUFF } from './utils/constants'
+ import { useByokSelectionStore } from './utils/byok'
+ import { findGitRoot } from './utils/git'
++import { reportHerdrAgentState } from './utils/herdr-agent-state'
+ 
+ import type { MultilineInputHandle } from './components/multiline-input'
+ import type { AgentMode } from './utils/constants'
+@@ -127,6 +128,13 @@ export const App = ({
+     setGitRootBannerDismissed(false)
+   }, [projectRoot])
+ 
++  // Claim this Herdr pane at launch so the agent is in the sidebar, and so
++  // alt+arrow can reach it, before the first turn reports anything. Inert
++  // outside Herdr.
++  useEffect(() => {
++    reportHerdrAgentState('idle')
++  }, [])
++
+   useEffect(() => {
+     const prevBanner = prevTopBannerRef.current
+     if (
+diff --git a/cli/src/hooks/use-ask-user-bridge.ts b/cli/src/hooks/use-ask-user-bridge.ts
+index 15ddac2..8aa2053 100644
+--- a/cli/src/hooks/use-ask-user-bridge.ts
++++ b/cli/src/hooks/use-ask-user-bridge.ts
+@@ -1,7 +1,8 @@
+ import { AskUserBridge } from '@codebuff/common/utils/ask-user-bridge'
+-import { useEffect } from 'react'
++import { useEffect, useRef } from 'react'
+ 
+ import { useChatStore } from '../state/chat-store'
++import { reportHerdrAgentState } from '../utils/herdr-agent-state'
+ 
+ import type { AskUserQuestion } from '../types/store'
+ 
+@@ -51,10 +52,15 @@ function filterRedundantOptions(questions: AskUserQuestion[]): AskUserQuestion[]
+ 
+ export function useAskUserBridge() {
+   const setAskUserState = useChatStore((state) => state.setAskUserState)
++  const promptOpenRef = useRef(false)
+ 
+   useEffect(() => {
+     const unsubscribe = AskUserBridge.subscribe((request) => {
+       if (request) {
++        // A pending question is the only thing in Freebuff that waits on a
++        // human, and it is exactly the state Herdr calls blocked.
++        promptOpenRef.current = true
++        reportHerdrAgentState('blocked')
+         // Filter out redundant "Custom"/"Other" options since UI provides its own
+         const filteredQuestions = filterRedundantOptions(request.questions)
+         setAskUserState({
+@@ -65,6 +71,12 @@ export function useAskUserBridge() {
+           otherTexts: new Array(filteredQuestions.length).fill(''),
+         })
+       } else {
++        // Answers go back to a running turn, so work resumes; the next
++        // stream-idle report still settles it when the turn ends.
++        if (promptOpenRef.current) {
++          promptOpenRef.current = false
++          reportHerdrAgentState('working')
++        }
+         setAskUserState(null)
+       }
+     })
+diff --git a/cli/src/hooks/use-message-queue.ts b/cli/src/hooks/use-message-queue.ts
+index f3f9307..0f59b9a 100644
+--- a/cli/src/hooks/use-message-queue.ts
++++ b/cli/src/hooks/use-message-queue.ts
+@@ -1,6 +1,7 @@
+ import { useCallback, useEffect, useRef, useState } from 'react'
+ 
+ import { noteAdQueuedCount } from '../ads/ad-signals'
++import { reportHerdrAgentState } from '../utils/herdr-agent-state'
+ import { logger } from '../utils/logger'
+ 
+ import type { PendingAttachment } from '../types/store'
+@@ -36,7 +37,13 @@ export const useMessageQueue = (
+   const sendBlocked = opts.sendBlocked ?? false
+   const watchdogTimeoutMs = opts.watchdogTimeoutMs ?? QUEUE_WATCHDOG_TIMEOUT_MS
+   const [queuedMessages, setQueuedMessages] = useState<QueuedMessage[]>([])
+-  const [streamStatus, setStreamStatus] = useState<StreamStatus>('idle')
++  const [streamStatus, setStreamStatusState] = useState<StreamStatus>('idle')
++  // Herdr reads the same status the UI draws: a submitted turn is working, a
++  // settled one is idle. Inert outside a Herdr pane.
++  const setStreamStatus = useCallback((status: StreamStatus) => {
++    setStreamStatusState(status)
++    reportHerdrAgentState(status === 'idle' ? 'idle' : 'working')
++  }, [])
+   const [canProcessQueue, setCanProcessQueue] = useState<boolean>(true)
+   // Separate state for user-initiated pause to ensure re-renders when pause status changes
+   const [queuePausedState, setQueuePausedState] = useState<boolean>(false)
+@@ -80,7 +87,7 @@ export const useMessageQueue = (
+     streamMessageIdRef.current = null
+     activeAgentStreamsRef.current = 0
+     setStreamStatus('idle')
+-  }, [activeAgentStreamsRef])
++  }, [activeAgentStreamsRef, setStreamStatus])
+ 
+   useEffect(() => {
+     return () => {
+@@ -382,7 +389,7 @@ export const useMessageQueue = (
+   const startStreaming = useCallback(() => {
+     setStreamStatus('streaming')
+     setCanProcessQueue(false)
+-  }, [])
++  }, [setStreamStatus])
+ 
+   return {
+     queuedMessages,
+diff --git a/cli/src/utils/__tests__/herdr-agent-state.test.ts b/cli/src/utils/__tests__/herdr-agent-state.test.ts
+new file mode 100644
+index 0000000..eb12532
+--- /dev/null
++++ b/cli/src/utils/__tests__/herdr-agent-state.test.ts
+@@ -0,0 +1,160 @@
++import { describe, expect, test } from 'bun:test'
++
++import {
++  HERDR_SOURCE,
++  createHerdrAgentReporter,
++  herdrPaneFromEnv,
++} from '../herdr-agent-state'
++
++import type { HerdrCommand } from '../herdr-agent-state'
++
++const pane = { binPath: '/usr/local/bin/herdr', paneId: 'w1:p1' }
++
++const recorder = () => {
++  const calls: HerdrCommand[] = []
++  return {
++    calls,
++    spawnProcess: (command: HerdrCommand) => {
++      calls.push(command)
++      return { kill() {}, on() {}, unref() {} }
++    },
++  }
++}
++
++const reportArgs = (state: string) => [
++  'pane',
++  'report-agent',
++  'w1:p1',
++  '--source',
++  HERDR_SOURCE,
++  '--agent',
++  HERDR_SOURCE,
++  '--state',
++  state,
++]
++
++const seqOf = (command: HerdrCommand) =>
++  Number(command.args[command.args.indexOf('--seq') + 1])
++
++describe('herdrPaneFromEnv', () => {
++  test('is inert without Herdr variables', () => {
++    expect(herdrPaneFromEnv({})).toBeNull()
++    expect(herdrPaneFromEnv({ HERDR_ENV: '0' })).toBeNull()
++    expect(herdrPaneFromEnv({ HERDR_ENV: '1' })).toBeNull()
++    expect(
++      herdrPaneFromEnv({ HERDR_ENV: '1', HERDR_PANE_ID: 'w1:p1' }),
++    ).toBeNull()
++  })
++
++  test('reads the Herdr binary and the pane', () => {
++    expect(
++      herdrPaneFromEnv({
++        HERDR_ENV: '1',
++        HERDR_BIN_PATH: '/usr/local/bin/herdr',
++        HERDR_PANE_ID: 'w1:p1',
++      }),
++    ).toEqual(pane)
++  })
++
++  test('trims what the shell handed over', () => {
++    expect(
++      herdrPaneFromEnv({
++        HERDR_ENV: '1',
++        HERDR_BIN_PATH: ' /usr/local/bin/herdr ',
++        HERDR_PANE_ID: ' w1:p1 ',
++      }),
++    ).toEqual(pane)
++  })
++})
++
++describe('the Herdr reporter', () => {
++  test('reports a turn as working and settles it as idle', () => {
++    const { calls, spawnProcess } = recorder()
++    const reporter = createHerdrAgentReporter({ pane, spawnProcess })
++
++    reporter.report('working')
++    reporter.report('idle')
++
++    expect(calls.map((call) => call.args.slice(0, 9))).toEqual([
++      reportArgs('working'),
++      reportArgs('idle'),
++    ])
++    expect(calls.every((call) => call.binPath === pane.binPath)).toBe(true)
++    expect(seqOf(calls[1])).toBeGreaterThan(seqOf(calls[0]))
++  })
++
++  test('sends one report per state, not one per redraw', () => {
++    const { calls, spawnProcess } = recorder()
++    const reporter = createHerdrAgentReporter({ pane, spawnProcess })
++
++    reporter.report('working')
++    reporter.report('working')
++    reporter.report('idle')
++    reporter.report('idle')
++
++    expect(calls).toHaveLength(2)
++  })
++
++  test('a prompt reports blocked between two working states', () => {
++    const { calls, spawnProcess } = recorder()
++    const reporter = createHerdrAgentReporter({ pane, spawnProcess })
++
++    reporter.report('working')
++    reporter.report('blocked')
++    reporter.report('working')
++
++    expect(calls.map((call) => call.args[8])).toEqual([
++      'working',
++      'blocked',
++      'working',
++    ])
++  })
++
++  test('releases only a pane this process claimed', () => {
++    const unclaimed = recorder()
++    createHerdrAgentReporter({
++      pane,
++      spawnProcess: unclaimed.spawnProcess,
++    }).release()
++    expect(unclaimed.calls).toHaveLength(0)
++
++    const { calls, spawnProcess } = recorder()
++    const reporter = createHerdrAgentReporter({ pane, spawnProcess })
++    reporter.report('idle')
++    reporter.release()
++    reporter.release()
++
++    expect(calls[1].args.slice(0, 6)).toEqual([
++      'pane',
++      'release-agent',
++      'w1:p1',
++      '--source',
++      HERDR_SOURCE,
++      '--agent',
++    ])
++    expect(calls).toHaveLength(2)
++    expect(seqOf(calls[1])).toBeGreaterThan(seqOf(calls[0]))
++  })
++
++  test('a failed spawn never reaches the agent', () => {
++    const reporter = createHerdrAgentReporter({
++      pane,
++      spawnProcess: () => {
++        throw new Error('herdr is gone')
++      },
++    })
++
++    expect(() => reporter.report('working')).not.toThrow()
++    expect(() => reporter.release()).not.toThrow()
++  })
++
++  test('does nothing outside a Herdr pane', () => {
++    const { calls, spawnProcess } = recorder()
++    const reporter = createHerdrAgentReporter({ pane: null, spawnProcess })
++
++    reporter.report('working')
++    reporter.release()
++
++    expect(calls).toHaveLength(0)
++  })
++})
+diff --git a/cli/src/utils/exit-cleanly.ts b/cli/src/utils/exit-cleanly.ts
+index d6a9485..e546a58 100644
+--- a/cli/src/utils/exit-cleanly.ts
++++ b/cli/src/utils/exit-cleanly.ts
+@@ -3,6 +3,7 @@ import { flushAdEngagementOnExit } from '../ads/use-ad-engagement'
+ import { flushAnalytics } from './analytics'
+ import { IS_FREEBUFF } from './constants'
+ import { stopEngagementTracking } from './engagement'
++import { releaseHerdrAgent } from './herdr-agent-state'
+ import { useFreebuffSessionStore } from '../state/freebuff-session-store'
+ import { drainClientLogs } from './log-shipper'
+ import { settleInterruptedSponsoredRun } from './sponsored-run-exit'
+@@ -24,6 +25,8 @@ type ExitCliDependencies = {
+   flushAdEngagement: () => Promise<void>
+   /** Survey funnel pings (COD-837): an open survey reports `abandoned`. */
+   flushSurveyEvents?: () => Promise<void>
++  /** Let Herdr drop this pane's agent; a quit must not leave it listed. */
++  releaseHerdrAgent?: () => void
+   endFreebuffSession: () => Promise<void>
+   /**
+    * Bring a sponsored run to a TERMINAL state, and say what it left behind.
+@@ -83,6 +86,10 @@ export function createExitCliCleanly(deps: ExitCliDependencies) {
+       } catch {
+         adEngagement = Promise.resolve()
+       }
++      try {
++        // Before the teardown, so the pane is free even if cleanup throws.
++        deps.releaseHerdrAgent?.()
++      } catch {}
+       try {
+         deps.cleanupLocal()
+       } catch {
+@@ -123,6 +130,7 @@ export function createExitCliCleanly(deps: ExitCliDependencies) {
+ export const exitCliCleanly = createExitCliCleanly({
+   isFreebuff: IS_FREEBUFF,
+   cleanupLocal: () => localExitCleanup?.(),
++  releaseHerdrAgent,
+   stopEngagementTracking,
+   flushAnalytics,
+   drainClientLogs,
+diff --git a/cli/src/utils/herdr-agent-state.ts b/cli/src/utils/herdr-agent-state.ts
+new file mode 100644
+index 0000000..e9dbea0
+--- /dev/null
++++ b/cli/src/utils/herdr-agent-state.ts
+@@ -0,0 +1,142 @@
++import { spawn } from 'node:child_process'
++
++import { IS_FREEBUFF } from './constants'
++
++/**
++ * Freebuff's Herdr integration (https://herdr.dev/docs/add-herdr-support/).
++ *
++ * Herdr 0.9.5 has no Freebuff process detection, and a local detection manifest
++ * cannot add an agent its binary does not know, so a Herdr pane would stay a
++ * plain terminal forever. Reporting the lifecycle itself is the documented way
++ * a coding agent becomes a first-class Herdr agent: sidebar entry, alt+arrow
++ * agent navigation, blocked/finished notifications and rollups all follow from
++ * these reports. Every call is inert outside a Herdr pane.
++ */
++
++export type HerdrAgentState = 'idle' | 'working' | 'blocked'
++
++export type HerdrPane = { binPath: string; paneId: string }
++
++/** A report that hangs must not outlive the turn that raised it. */
++const REPORT_TIMEOUT_MS = 2000
++
++/**
++ * Herdr keys this integration by source and agent, and its own integrations use
++ * the `herdr:` prefix, so this name stays free of it. It names the product the
++ * CLI was built as, which is also the label Herdr shows for the pane.
++ */
++export const HERDR_SOURCE = IS_FREEBUFF ? 'freebuff' : 'codebuff'
++
++/** Herdr's pane variables, or null when this process is not inside Herdr. */
++export function herdrPaneFromEnv(
++  env: NodeJS.ProcessEnv = process.env,
++): HerdrPane | null {
++  if (env.HERDR_ENV !== '1') return null
++  const binPath = env.HERDR_BIN_PATH?.trim()
++  const paneId = env.HERDR_PANE_ID?.trim()
++  if (!binPath || !paneId) return null
++  return { binPath, paneId }
++}
++
++export type HerdrCommand = { binPath: string; args: string[] }
++
++/** The part of a child process a report uses; a test seam. */
++export type HerdrChild = {
++  kill?: () => void
++  on?: (event: string, listener: () => void) => void
++  unref?: () => void
++}
++
++export type HerdrReporterOptions = {
++  pane: HerdrPane | null
++  /** Defaults to HERDR_SOURCE; injected by tests to pin the label. */
++  agent?: string
++  spawnProcess: (command: HerdrCommand) => HerdrChild
++  now?: () => number
++}
++
++/**
++ * Report one pane's lifecycle. Each report is its own process, ordered by
++ * `seq`, so a repeated state is dropped here and a later Freebuff in the same
++ * pane outranks this one's last report.
++ */
++export function createHerdrAgentReporter({
++  pane,
++  agent = HERDR_SOURCE,
++  spawnProcess,
++  now = Date.now,
++}: HerdrReporterOptions) {
++  let lastState: HerdrAgentState | undefined
++  let seq = 0
++  const nextSeq = () => (seq = Math.max(seq + 1, now() * 1000))
++
++  const send = (args: string[]) => {
++    if (!pane) return
++    // The pane's own TUI must never notice a report: no stdio, no wait, no throw.
++    try {
++      const child = spawnProcess({ binPath: pane.binPath, args })
++      child.on?.('error', () => {})
++      const timeout = setTimeout(() => {
++        try {
++          child.kill?.()
++        } catch {}
++      }, REPORT_TIMEOUT_MS)
++      timeout.unref?.()
++      child.unref?.()
++    } catch {}
++  }
++
++  return {
++    /** Report a state change; a repeat of the state already sent is a no-op. */
++    report(state: HerdrAgentState): void {
++      if (!pane || state === lastState) return
++      lastState = state
++      send([
++        'pane',
++        'report-agent',
++        pane.paneId,
++        '--source',
++        HERDR_SOURCE,
++        '--agent',
++        agent,
++        '--state',
++        state,
++        '--seq',
++        String(nextSeq()),
++      ])
++    },
++    /** Drop the pane's agent; Herdr also clears it when the pane returns to a prompt. */
++    release(): void {
++      // Nothing to release until this process has claimed the pane itself.
++      if (!pane || lastState === undefined) return
++      lastState = undefined
++      send([
++        'pane',
++        'release-agent',
++        pane.paneId,
++        '--source',
++        HERDR_SOURCE,
++        '--agent',
++        agent,
++        '--seq',
++        String(nextSeq()),
++      ])
++    },
++  }
++}
++
++const reporter = createHerdrAgentReporter({
++  pane: herdrPaneFromEnv(),
++  spawnProcess: ({ binPath, args }) =>
++    spawn(binPath, args, { stdio: 'ignore' }),
++})
++
++/** Tell Herdr what this pane's agent is doing. Inert outside a Herdr pane. */
++export const reportHerdrAgentState = (state: HerdrAgentState): void => {
++  reporter.report(state)
++}
++
++/** Clear this pane's agent on the way out. Inert outside a Herdr pane. */
++export const releaseHerdrAgent = (): void => {
++  reporter.release()
++}

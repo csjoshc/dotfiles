@@ -70,7 +70,7 @@ def test_reviewr_install_stays_a_reported_manual_step():
 
 
 def test_wsl_harness_parts_match_wsl_config():
-    """The 18 parts dt checks on WSL are the 18 wsl/lib/config.sh applies, or run-down hides one."""
+    """The 18 parts dt checks on WSL are the 18 linux/lib/config.sh applies, or run-down hides one."""
     part = re.compile(r"\b[a-z]+\.[a-z_]+\b")
     entry = next(e for e in manifest()["components"] if e["id"] == "wsl-harness")
     listed = []
@@ -78,7 +78,7 @@ def test_wsl_harness_parts_match_wsl_config():
         found = part.findall(" ".join(cmd))
         found.remove("apply.py")
         listed.append(found)
-    apply_inv = ((ROOT / "wsl/lib/config.sh").read_text()
+    apply_inv = ((ROOT / "linux/lib/config.sh").read_text()
                  .split("harness/apply.py", 1)[1].split("|| return", 1)[0])
     applied = part.findall(apply_inv)
     assert len(set(applied)) == 18

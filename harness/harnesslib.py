@@ -20,6 +20,8 @@ MANAGED = json.loads((HARNESS / "managed.json").read_text(encoding="utf-8"))
 GATE = REPO / "skills/hooks/merge-gate.py"
 ADAPTERS = REPO / "skills/hooks/adapters"
 GATE_MARK = "merge-gate"
+WORKTREE_GUARD = REPO / "skills/hooks/worktree-guard.py"
+GUARD_MARK = "worktree-guard"
 EDIT_CHECK = REPO / "skills/hooks/edit_check.py"
 LINT_MARK = "edit_check"
 # Drift words consumed by dt; the rest describe what apply did.
@@ -302,6 +304,10 @@ def hook_groups(data: dict[str, Any], event: str) -> list[Any]:
 
 def runs_gate(group: dict[str, Any]) -> bool:
     return any(isinstance(h, dict) and GATE_MARK in str(h.get("command", "")) for h in group.get("hooks") or [])
+
+
+def runs_guard(group: dict[str, Any]) -> bool:
+    return any(isinstance(h, dict) and GUARD_MARK in str(h.get("command", "")) for h in group.get("hooks") or [])
 
 
 def runs_lint(group: dict[str, Any]) -> bool:

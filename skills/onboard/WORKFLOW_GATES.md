@@ -10,7 +10,7 @@ Read linked companions as documents, not as skills.
 | Phase trigger (user or agent intent) | Required skill(s) | Gate |
 |---|---|---|
 | "Create ticket / spec / plan for X" | `spec`; `challenge` when contested or risky | Coherent behavior per ticket, declared files, AC→test table |
-| Small source change | [Change-quality pass](../shared/QUALITY_RUBRIC.md#change-quality-pass); implement directly, `tdd` for test-first work | Scope stated before editing, checked at first working slice |
+| Small source change | [Change-quality pass](../shared/CHANGE_QUALITY_PASS.md); implement directly, `tdd` for test-first work | Scope stated before editing, checked at first working slice |
 | Bug fix / tests / integration | `tdd` | Reproduction or behavioral test fails first, then passes; required consumers updated |
 | Build or change frontend UI | `ui`, preserving a caller's TDD sequence | Requested surface works without unrelated redesign |
 | New interface or boundary mock | `tdd`; read [interface design](../tdd/INTERFACE_DESIGN.md) or [mock contract](../tdd/MOCK_CONTRACT.md) when relevant | Contracts and behavior checked at the boundary |

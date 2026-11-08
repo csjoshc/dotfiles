@@ -161,7 +161,7 @@ class LayersTests(unittest.TestCase):
         self.assertEqual(data['hooks'].get('PermissionRequest'), [{'hooks': [{
             'type': 'command', 'command': shlex.quote(str(self.home / '.local/bin/bootstrap-notify')) + ' waiting'}]}])
         self.assertEqual(data['hooks'].get('StopFailure'), [{'hooks': [{
-            'type': 'command', 'command': shlex.quote(str(self.home / '.local/bin/bootstrap-notify')) + ' waiting'}]}])
+            'type': 'command', 'command': shlex.quote(str(self.home / '.local/bin/bootstrap-notify')) + ' error'}]}])
         self.assertEqual(data['hooks'].get('PostToolBatch'), [{'hooks': [{
             'type': 'command', 'command': shlex.quote(str(self.home / '.local/bin/bootstrap-notify')) + ' processing'}]}])
         self.assertEqual((settings.parent / "settings.json.pre-bootstrap.test").read_bytes(), before)

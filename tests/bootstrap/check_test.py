@@ -17,7 +17,7 @@ SYSTEM_PATH = "/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 # Each BASE_LINKS pair, source made absolute, then the gh-gate rulebook guard_status compares.
 LINKED_HOME = ('DRY=0 STAMP=test; . lib/common.sh; . lib/links.sh; guard_rules_sync >/dev/null\n'
                'for ((i=0; i<${#BASE_LINKS[@]}; i+=2)); do\n'
-               '  printf "%s\\0%s\\0" "$(abs_src "${BASE_LINKS[i]}")" "${BASE_LINKS[i+1]}"\n'
+               '  abs_src "${BASE_LINKS[i]}"; printf "%s\\0%s\\0" "$REPLY" "${BASE_LINKS[i+1]}"\n'
                'done')
 
 pytestmark = pytest.mark.skipif(sys.platform != "darwin", reason="the cases model a Mac: defaults, Homebrew")

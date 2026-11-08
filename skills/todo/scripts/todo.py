@@ -1,7 +1,8 @@
 """/todo bookkeeping: the one writer of a drive's ticket fields and the owner of its worker Git state.
 
 Verbs: status (read only), brief (review and gate prompts), dispatch (cut or resume ticket worktrees),
-record (save builder, reviewer, gate and orchestrator lines) and land (test-before-promote landing).
+record (save builder, reviewer, gate and orchestrator lines), land (test-before-promote landing) and
+stats (read only gauges across plans: rework, landing failures, verdicts, times).
 The DAG and tickets in the primary checkout's .agent-local/ are the only state; every verb re-derives
 it from disk and Git, so an interrupted drive resumes by rerunning the same command.
 
@@ -17,12 +18,13 @@ import json
 import os
 import re
 import shlex
+import statistics
 import subprocess
 import sys
 import tempfile
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from enum import StrEnum
 from functools import cache
 from pathlib import Path
@@ -190,7 +192,8 @@ def branch_name(raw: str) -> str:
     return raw
 
 
-def parse_dag(text: str) -> tuple[dict[str, str], list[tuple[str, str | None]]]:
+def scan_dag(text: str) -> tuple[dict[str, str], list[tuple[str, str | None]]]:
+    """The DAG's header lines and ticket rows as written; parse_dag adds the drive's validation."""
     header: dict[str, str] = {}
     entries: list[tuple[str, str | None]] = []
     columns: list[str] = []
@@ -233,6 +236,11 @@ def parse_dag(text: str) -> tuple[dict[str, str], list[tuple[str, str | None]]]:
         if any(ticket_id.lower() == token.lower() for ticket_id, _ in entries):
             raise TodoError(f"duplicate DAG ticket id: {token}")
         entries.append((token, path))
+    return header, entries
+
+
+def parse_dag(text: str) -> tuple[dict[str, str], list[tuple[str, str | None]]]:
+    header, entries = scan_dag(text)
     missing = [key for key in HEADER_KEYS if key not in header]
     if missing:
         raise TodoError("DAG header missing; add lines:\n" + "\n".join(
@@ -1737,6 +1745,116 @@ def status(facts: Facts) -> str:
     return "\n".join(lines) + "\n"
 
 
+LANDING_LOG = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*-\d+-[0-9a-f]{40}\.log\Z")
+STAT_KEYS = ("implementation", "complete", "gates", "gates_complete", "failed", "blocked",
+             "dispatches", "redispatched", "landings", "landing_failures")
+
+
+def plan_primary(dag: Path) -> Path:
+    """The primary checkout a DAG belongs to, from its path alone: stats reads old plans without Git."""
+    for parent in dag.parents:
+        if parent.name == "plan" and parent.parent.name == ".agent-local":
+            return parent.parent.parent
+    raise TodoError(f"DAG is not under a primary checkout's .agent-local/plan: {dag}")
+
+
+def recorded_time(raw: str) -> datetime | None:
+    match = re.search(r"\d{4}-\d\d-\d\dT[0-9:.+\-]+(?:Z|[+-]\d\d:\d\d)?", raw)
+    try:
+        return datetime.fromisoformat(match[0]) if match else None
+    except ValueError:
+        return None
+
+
+def plan_stats(dag: Path) -> dict[str, Any]:
+    """What one plan's tickets and landing logs say about the drive: counts, rework, landing failures,
+    current verdicts and times. Fields hold only the latest attempt, so a re-dispatched ticket's earlier
+    verdict is gone; Dispatches and the per-attempt landing logs still count the rework."""
+    primary = plan_primary(dag)
+    _, entries = scan_dag(read(dag))
+    if not entries:
+        raise TodoError("DAG has no ticket table")
+    stats: dict[str, Any] = {"plan": dag.parent.name, **dict.fromkeys(STAT_KEYS, 0),
+                             "verdicts": {}, "attempt_seconds": [], "wall_seconds": None}
+    started: list[datetime] = []
+    finished: list[datetime] = []
+    for ticket in load_tickets(primary, entries):
+        fields = ticket.fields
+        stats["gates" if ticket.gate else "implementation"] += 1
+        stage = fields.get("Stage")
+        if stage == Stage.COMPLETE:
+            stats["gates_complete" if ticket.gate else "complete"] += 1
+        elif stage in {Stage.FAILED, Stage.BLOCKED}:
+            stats[stage.lower()] += 1
+        dispatches = int(fields.get("Dispatches", "0")) if fields.get("Dispatches", "0").isdigit() else 0
+        stats["dispatches"] += dispatches
+        stats["redispatched"] += dispatches > 1
+        verdict = outcome(fields.get("Review", ""))
+        if verdict:
+            stats["verdicts"][verdict] = stats["verdicts"].get(verdict, 0) + 1
+        start, end = recorded_time(fields.get("Dispatched-At", "")), recorded_time(fields.get("Completed-At", ""))
+        started.extend([start] if start else [])
+        finished.extend([end] if end else [])
+        if start and end and end >= start and not ticket.gate:
+            stats["attempt_seconds"].append((end - start).total_seconds())
+    for log in sorted((dag.parent / "reports").glob("*.log")):
+        if LANDING_LOG.fullmatch(log.name):
+            stats["landings"] += 1
+            sidecar = Path(str(log) + ".exit")
+            stats["landing_failures"] += sidecar.is_file() and sidecar.read_text().strip() != "0"
+    if started and finished:
+        stats["wall_seconds"] = max(0.0, (max(finished) - min(started)).total_seconds())
+    return stats
+
+
+def duration(seconds: float | None) -> str:
+    return str(timedelta(seconds=int(seconds))) if seconds is not None else "-"
+
+
+def stats_row(label: str, stats: dict[str, Any]) -> str:
+    median = statistics.median(stats["attempt_seconds"]) if stats["attempt_seconds"] else None
+    verdicts = ",".join(f"{key}:{count}" for key, count in stats["verdicts"].items()) or "-"
+    return (f"{label}\timpl={stats['complete']}/{stats['implementation']}"
+            f"\tgates={stats['gates_complete']}/{stats['gates']}\tdispatches={stats['dispatches']}"
+            f"\trework={stats['redispatched']}\tlandings={stats['landings']}"
+            f"\tlanding-failures={stats['landing_failures']}\tverdicts={verdicts}"
+            f"\tattempt-median={duration(median)}\twall={duration(stats['wall_seconds'])}")
+
+
+def stats(paths: list[Path], as_json: bool) -> str:
+    """Gauges across plans: each path is a DAG or a folder of plan folders. A plan the helper cannot
+    read is reported as skipped, so one stale plan never hides the others."""
+    dags: list[Path] = []
+    for path in paths:
+        if path.is_dir():
+            dags.extend(sorted(dag for dag in (path / "task-sequence.md", *path.glob("*/task-sequence.md")) if dag.is_file()))
+        else:
+            dags.append(path)
+    plans: list[dict[str, Any]] = []
+    skipped: list[dict[str, str]] = []
+    for dag in dags:
+        try:
+            plans.append(plan_stats(dag.resolve()))
+        except (TodoError, OSError) as exc:
+            skipped.append({"plan": dag.parent.name, "reason": str(exc).splitlines()[0]})
+    if as_json:
+        return json.dumps({"plans": plans, "skipped": skipped}, indent=2) + "\n"
+    total: dict[str, Any] = {**dict.fromkeys(STAT_KEYS, 0), "verdicts": {}, "attempt_seconds": [], "wall_seconds": None}
+    for item in plans:
+        for key in STAT_KEYS:
+            total[key] += item[key]
+        for key, count in item["verdicts"].items():
+            total["verdicts"][key] = total["verdicts"].get(key, 0) + count
+        total["attempt_seconds"].extend(item["attempt_seconds"])
+        if item["wall_seconds"] is not None:
+            total["wall_seconds"] = (total["wall_seconds"] or 0.0) + item["wall_seconds"]
+    lines = [stats_row(item["plan"], item) for item in plans]
+    if len(dags) > 1:
+        lines.append(stats_row("total", total))
+    lines.extend(f"skipped {item['plan']}: {item['reason']}" for item in skipped)
+    return "\n".join(lines) + "\n"
+
+
 def record(facts: Facts, message: str) -> str:
     """Record a returned message's trailing lines. A refusal prints the BUILD line to record instead, so
     a builder whose result cannot be accepted still leaves the ticket looking returned, not lost."""
@@ -1778,8 +1896,14 @@ def main(argv: list[str] | None = None) -> int:
     land_parser.add_argument("dag", type=Path)
     land_parser.add_argument("id")
     land_parser.add_argument("--log", type=Path)
+    stats_parser = commands.add_parser("stats")
+    stats_parser.add_argument("paths", nargs="+", type=Path, metavar="DAG|PLAN-DIR")
+    stats_parser.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
     try:
+        if args.verb == "stats":
+            print(stats(args.paths, args.json), end="")
+            return 0
         facts = gather(args.dag)
         if args.verb == "status":
             output = status(facts)

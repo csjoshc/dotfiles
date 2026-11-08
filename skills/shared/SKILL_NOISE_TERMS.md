@@ -98,6 +98,7 @@ the long-lived tree.
 | `E2E validation gap` | Ticket-critic gap label |
 | `Stage gate` (as a noun phrase) | Ticket-critic gate reference |
 | `QUALITY_RUBRIC.md` | Shared-file name in prose |
+| `CHANGE_QUALITY_PASS.md` | Shared-file name in prose |
 
 ---
 

@@ -3,6 +3,15 @@
 Why the standing rules in `AGENTS.md` exist.
 Each entry is a rule an agent should not re-propose changing, with the history that earned it.
 
+## A /todo plan lands as one branch and one PR (2026-11-08)
+
+Big mode (every ticket a commit on one feature branch, one PR, one merge) was an opt-in beside a default that cherry-picked `Lands: alone` tickets onto their own branches off the default branch and opened a PR each.
+Every plan since the helper landed was run in big mode, so the per-ticket PR path had no caller, and it is retired rather than kept as a `split` mode: `Lands` leaves the ticket contract, and a ticket that must ship before its plan is its own plan.
+The reasons, by lens: the gate is a local `tests/run.sh --strict`, so each extra PR costs a multi-minute run; defects are caught at `land` and the integration gate, so merging per ticket moves no detection earlier; the human left-shift per-ticket PRs would buy is what `ask` mode does at wave boundaries for free; and `Depends-On` chains across PRs off main need stacked-PR tooling the helper does not have.
+The aggregate review budget stays advisory: step 7 and `pr-create` report the PR's size and recommend coherent splits, and the plan still lands as one PR unless the user splits it.
+Known cost: the human sees code only at the end, so a plan heading in the wrong direction burns tickets before anyone notices; `challenge`, `ask` and an integration gate after the first wave are the mitigations.
+Rejected: keeping the per-ticket path as an opt-in mode (a permanent fallback with no user), and stacked per-ticket PRs (the right upgrade once a team or hosted CI exists, not before).
+
 ## Work MCP servers are repo-scoped, rendered by one writer (2026-11-08)
 
 Work MCP servers sat in every user-scope config (OMP default profile, Claude user scope, Devin, OpenCode), so a personal repo loaded work tools and paid their schema on each turn (about 2.5k tokens of MCP route index in OMP).
@@ -58,6 +67,7 @@ The fixes, and the rules they leave:
 - A test that asserts a decision must not depend on a wall-clock limit; the limit has a test of its own.
 - Each worker count past 8 only slowed each test, so `run.sh` caps `-n auto` at 8.
 - Suites run at the same time; a local `--strict` runs them one at a time, because overlap would make the per-test budgets measure contention.
+- Across agents, `--strict` runs go through `longrun.sh --serial strict:2`, two per host at a time (2026-11-08; one slot until the suites' diet landed, then two, since RAM is not the limit and two at 8 workers fit 16 cores once a run is under 15 CPU-minutes; back to one if the tmux and Herdr timing tests fail in queued runs): with three sessions running full suites the load reached 28 on 16 cores and the real-tmux and Herdr lease tests failed on timing in two runs out of two. The queue is the container gate's lock, not a daemon: a dead holder releases it and there is no process to keep up. Rejected: typing the result into the agent's pane so it could end its turn and resume later; the pane's input box is the only channel into a CLI agent, a line typed there reads as the user's, and the first try sent a half-typed message. Agents wait in the turn; a strict run is minutes since #273.
 - A group's `files` table is `tests/suites.d/<group>.toml`, so adding a test file does not conflict with another group's.
 
 Rejected: deleting most of the tests (the cost was process starts; the pytest fast tier went from about 45 s to 15 s and the gate to about 26 s with no test removed), more workers (no gain past 8), and mocking the scripts away (the scripts are what these tests exist to run).
@@ -152,3 +162,13 @@ needed a second protocol (one builder in the feature worktree, before/after snap
 The workflow requires local commits; if the user forbids commits, stop and clarify before proceeding.
 Pushing still requires separate authorization.
 Rejected: teaching the helper snapshot review, which keeps two landing paths for one request.
+
+## The push gate overlaps its suites; budgets are their own run (2026-11-08)
+
+`tests/run.sh --strict` used to set `TEST_BUDGETS=enforce` and run its six suites one at a time, so per-test time budgets would not measure contention between suites.
+Measured over 10 gate runs in one day: 5.5 to 6.7 min each against 1.5 to 2.7 min for the slowest suite, 8 of 10 ended `(over budget only)`, which the push gate excuses by rule, and 3 flaked on Herdr or tmux fixture timeouts anyway because the machine's load came from Chrome and the Docker VM, not from suite overlap.
+A check the gate ignores in the common case while costing four minutes per push pays for nothing.
+`--strict` now runs the suites at once like every other mode, and `--budgets` is the separate serialized run that enforces budgets, for a change that touches tests or a suite that feels slow.
+The push gate still reads a plain `--strict` log and still excuses `(over budget only)`, which a `--strict --budgets` log would show.
+Rejected: budgets on CPU time or per suite, so they could run inside an overlapping gate; more work with a less certain payoff than taking them off the push path.
+Rejected: running pre-commit hooks concurrently; the pre-push lint pass takes about 6 s and the slowest hook bounds the saving at 3 s.

@@ -17,7 +17,6 @@ def test_manual_mode_uses_the_same_bookkeeping_commands_as_auto():
     manual = text.split("## Manual\n", 1)[1].split("\n## ", 1)[0]
     for command in ("status", "dispatch", "record", "brief", "land"):
         assert f"todo.py {command}" in manual
-    assert "Lands: alone" in manual
     assert "write the dispatch fields" not in manual
     assert "set the gate's Stage" not in manual
 
@@ -61,6 +60,24 @@ def test_uncommitted_build_mode_is_retired_everywhere():
     driver = (SKILLS / "todo/references/auto-driver.md").read_text()
     assert "This workflow requires local commits." in driver
     assert "If the user forbids commits, stop and clarify before proceeding." in driver
+
+
+def test_one_branch_per_plan_is_the_only_landing_everywhere():
+    # Big mode became the drive; the per-ticket PR path (Lands: alone) has no caller left.
+    docs = [*sorted((SKILLS / "todo").rglob("*.md")), SKILLS / "shared/TICKET_CONTRACT.md",
+            SKILLS / "spec/references/ticket-template.md", SKILLS / "challenge/SKILL.md",
+            SKILLS / "onboard/WORKFLOW_GATES.md", SKILLS / "PLAYBOOK.md"]
+    for path in docs:
+        text = path.read_text().lower()
+        for term in ("lands: alone", "lands:", "big mode", "big-mode", "`big`", "with-plan"):
+            assert term not in text, f"{path}: {term}"
+    assert not (SKILLS / "todo/references/big-mode.md").exists()
+    driver = (SKILLS / "todo/references/auto-driver.md").read_text()
+    assert "lands on the one feature branch and nowhere else" in driver
+    assert "recommend coherent splits as advice" in driver
+    skill = (SKILLS / "todo/SKILL.md").read_text()
+    assert "one feature branch, for one PR" in skill and "`/todo ask <work>`" in skill
+    assert "Lands:" not in (SKILLS / "todo/evals/evals.json").read_text()
 
 
 @pytest.mark.parametrize("kind", ["build", "resume", "review", "gate"])

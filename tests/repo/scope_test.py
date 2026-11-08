@@ -215,7 +215,7 @@ def test_a_base_links_source_runs_the_link_tests_natively():
 
 
 def test_only_the_helper_selects_the_container_suites():
-    for path in ("tests/container/run.sh", "tests/container/gate_lock.py", "tests/container/Dockerfile"):
+    for path in ("tests/container/run.sh", "skills/shared/scripts/gate_lock.py", "tests/container/Dockerfile"):
         assert {"wsl", "windows", "wezterm"} <= set(real_groups(path)), path
     # Its own test runs against a fake docker; editing it must not cost three container passes.
     groups = real_groups("tests/container/container_run_test.py")

@@ -17,8 +17,8 @@ if [[ -z ${_DOTFILES_CONTAINER_GATE-} ]]; then
   # One run per host across worktrees and agents: concurrent runs slow every test past its budget.
   # gate_lock.py execs this script again with the lock held; exec keeps $$, so the label stays true.
   # A fixed path, not $TMPDIR: harness sandboxes set their own, which would make a second gate.
-  _DOTFILES_CONTAINER_GATE=1 exec python3 -B -I "$here/gate_lock.py" \
-    "/tmp/dotfiles-container-gate-$(id -u).lock" "$repo pid $$" "$here/run.sh" "$@"
+  _DOTFILES_CONTAINER_GATE=1 exec python3 -B -I "$repo/skills/shared/scripts/gate_lock.py" \
+    "/tmp/dotfiles-container-gate-$(id -u).lock" "container gate" "$repo pid $$" "$here/run.sh" "$@"
 fi
 unset _DOTFILES_CONTAINER_GATE
 

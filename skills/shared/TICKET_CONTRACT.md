@@ -41,8 +41,8 @@ After `NEW`, the drive's orchestrator sets every `Stage` value, and builders rep
 Use file count as a review signal, not an automatic split or approval gate.
 Keep tests and required consumer migrations with the behavior they validate.
 
-Optional: `Risk` (`low | medium | high`, required for helper dispatch), `Blocks`, `Type` (`integration-gate` for gates), `Gate` (the gate that validates this ticket), `Validates` (on a gate: the tickets it proves), `Read-First`, `Assumptions-Validated` (PRD assumption ids), `Regression-Baseline` (commands that must stay green), `Lands`.
-`Lands` is `alone | with-plan`: `alone` merges as its own PR off the default branch once its checks pass; `with-plan`, the default, merges with the rest of the plan.
+Optional: `Risk` (`low | medium | high`, required for helper dispatch), `Blocks`, `Type` (`integration-gate` for gates), `Gate` (the gate that validates this ticket), `Validates` (on a gate: the tickets it proves), `Read-First`, `Assumptions-Validated` (PRD assumption ids), `Regression-Baseline` (commands that must stay green).
+Every ticket lands on the plan's one feature branch; work that must ship on its own is its own plan, not a ticket field.
 A `BLOCKED` ticket also needs `Blocked-By` (what it waits for) and `Unblock-Check` (one command that exits 0 once unblocked).
 
 Paths are repo-relative, or absolute for other repos.
@@ -104,7 +104,7 @@ Required sections, in this order:
 Optional, only when they have content: `## Not Doing`, `## Docs to Update`, `## Assumptions`, `## Failure Protocol` (only to override the default).
 Name documentation updates when existing documentation would become inaccurate; record them in Scope or Notes, or use `## Docs to Update` when a separate list helps.
 
-Establish the [authoring contract](QUALITY_RUBRIC.md#change-quality-pass) in these existing sections before delegation.
+Establish the [authoring contract](CHANGE_QUALITY_PASS.md) in these existing sections before delegation.
 Scope holds intent and delivery; Notes holds structure, consumers, and approved decisions; ACs/Verify hold the evidence obligations.
 No extra table columns or contract document are required.
 
@@ -156,8 +156,8 @@ A ticket with `Type: integration-gate` changes no code and verifies the integrat
 Create a gate when separate integration evidence is needed; a slice does not need one by default.
 Use real services or inputs when they are necessary to prove the behavior.
 State the gate's checks and required evidence in its existing AC and Verify sections.
-Plan a gate as targeted checks at the seams its tickets meet, plus one smoke run through the assembled path: one AC row per seam (two callers on one lock, a killed holder, the engine stopped), each with a check that can fail.
-The project's full suite runs once per PR before `pr-create`; a gate repeats it only when the suite is itself the integration under test, since a gate whose only check is the full suite proves nothing that PR run would not.
+Plan a gate as checks at the seams its tickets meet plus one smoke run through the assembled path: one AC row per seam (two callers on one lock, a killed holder, the engine stopped), each able to fail.
+The full suite runs once per PR before `pr-create`; a gate repeats it only when the suite is itself the integration under test.
 Optional sections:
 
 - `## Silent Failure Detection`: a relevant check for a plausible silent failure.

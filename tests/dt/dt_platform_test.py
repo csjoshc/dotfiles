@@ -62,7 +62,7 @@ class ManifestConsistency(unittest.TestCase):
     def test_wsl_harness_check_and_apply_match_bootstrap_parts(self):
         registry = json.loads((ROOT / "components.json").read_text(encoding="utf-8"))
         harness = next(c for c in registry["components"] if c["id"] == "wsl-harness")
-        config = (ROOT / "wsl/lib/config.sh").read_text(encoding="utf-8")
+        config = (ROOT / "linux/lib/config.sh").read_text(encoding="utf-8")
         command = re.search(r'python3 "\$REPO/harness/apply\.py" "\$\{args\[@\]\}" \\\n(.*?) \|\| return',
                             config, re.DOTALL)
         self.assertIsNotNone(command, "WSL bootstrap harness invocation not found")

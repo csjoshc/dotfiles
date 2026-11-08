@@ -52,7 +52,7 @@ For measurement, process budgets and cost tiers, use [TEST_CRAFT.md](TEST_CRAFT.
   For changed behavior, fix the assertion rather than exempting it; `WEAK` must be tightened or justified in the PR.
 - **One slice at a time.** One seam, one test, one minimal implementation per cycle.
 - **Run the cheap tier on every edit.** Mark the tests that start no process (`pure` here), not the costly ones, and keep a guard that fails a marked test when it starts one ([CI_CD.md](CI_CD.md#the-cheap-tier)).
-- **Check local code quality.** Apply the [change-quality pass](../shared/QUALITY_RUBRIC.md#change-quality-pass) before implementation, at the first green slice, and on the final diff; these are scope checkpoints, not full audits.
+- **Check local code quality.** Apply the [change-quality pass](../shared/CHANGE_QUALITY_PASS.md) before implementation, at the first green slice, and on the final diff; these are scope checkpoints, not full audits.
 - **Refactor only on green**, as its own phase after the slices pass, running tests after each step.
 
 ## Test paths, dry-run, commits

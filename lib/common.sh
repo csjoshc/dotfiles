@@ -10,6 +10,8 @@ run() {
 # backup: this repo owns the destination, so a real file is moved aside.
 # skip:   a pack never replaces what it did not create, so it reports and leaves it.
 # The link helpers below are os.path in bash; tests/bootstrap/link_helpers_test.py holds the Python.
+# The _ helpers answer in REPLY, not on stdout: every $(...) forks, and the base-links check made
+# eight per link, most of its time. Read REPLY before the next helper call. The public ones print.
 # Python's abspath: lexical, against the physical cwd (getcwd), never $PWD.
 _abspath() {
   local rest=$1/ part out=
@@ -18,43 +20,54 @@ _abspath() {
     part=${rest%%/*} rest=${rest#*/}
     case $part in '' | .) ;; ..) out=${out%/*} ;; *) out=$out/$part ;; esac
   done
-  printf '%s\n' "${out:-/}"
+  REPLY=${out:-/}
 }
 
-# Python's realpath of a dir: the longest prefix cd -P enters, the rest lexically; cd in a subshell.
-_realdir() (
-  local dir=$1 rest=
+# Python's realpath of a dir: the longest prefix cd -P enters, the rest lexically. It moves the shell
+# there and back rather than forking a subshell; cd -P leaves the physical path in PWD.
+_realdir() {
+  local dir=$1 rest= here=$PWD old=${OLDPWD-}
   [[ $dir == /* ]] || dir=$(pwd -P)/$dir
-  until cd -P "${dir:-/}" 2>/dev/null; do rest=${dir##*/}/$rest dir=${dir%/*}; done
-  _abspath "$(pwd -P)/$rest"
-)
+  until cd -P -- "${dir:-/}" 2>/dev/null; do rest=${dir##*/}/$rest dir=${dir%/*}; done
+  _abspath "$PWD/$rest"
+  cd -- "$here" || return 1
+  OLDPWD=$old
+}
 
 relative_link_target() {
   local src dir=. up=
-  src=$(_abspath "$1") || return 1
+  _abspath "$1" || return 1
+  src=$REPLY
   [[ $2 != */* ]] || dir=${2%/*}/
-  dir=$(_realdir "$dir") || return 1
-  src=${src%/}/ dir=${dir%/}/
+  _realdir "$dir" || return 1
+  src=${src%/}/ dir=${REPLY%/}/
   while [[ $src != "$dir"* ]]; do dir=${dir%/*/}/ up=../$up; done
   src=$up${src#"$dir"}
   src=${src%/}
   printf '%s\n' "${src:-.}"
 }
 
-link_target_path() {
+_link_target_path() {
   [[ -L $1 ]] || return 1
   local path target
-  path=$(_abspath "$1") || return 1
+  _abspath "$1" || return 1
+  path=$REPLY
   target=$(readlink "$path") || return 1
-  [[ $target == /* ]] || target=$(_realdir "${path%/*}/")/$target
+  if [[ $target != /* ]]; then
+    _realdir "${path%/*}/" || return 1
+    target=$REPLY/$target
+  fi
   _abspath "$target"
 }
 
+link_target_path() { _link_target_path "$1" && printf '%s\n' "$REPLY"; }
+
 link_target_matches() {
-  local target expected
-  target=$(link_target_path "$1") || return 1
-  expected=$(_abspath "$2") || return 1
-  [[ $target == "$expected" ]]
+  local target
+  _link_target_path "$1" || return 1
+  target=$REPLY
+  _abspath "$2" || return 1
+  [[ $target == "$REPLY" ]]
 }
 
 link_to() {

@@ -157,7 +157,7 @@ Runners and suite order: the Tests section of `AGENTS.md`.
 `tests/skills_shared/example_tool_test.py` copies the canonical `~/dotfiles/skills/shared/credential_exec.py` into a synthetic HOME; set `CREDENTIAL_EXEC_HELPER` to an actual helper path when testing a skills worktree.
 A missing helper fails the test rather than skipping it.
 `wezterm/tests/mutants.sh` checks that the WezTerm tests can fail by breaking one behavior at a time in a temp copy.
-The WezTerm suite drives `notify.sh` against real panes in a throwaway mux server, so your running WezTerm is untouched; run it after changing `wezterm.lua` or `notify.sh`.
+The WezTerm suite drives `notify.sh` against real panes in a throwaway mux server, so your running WezTerm is untouched; that section needs the macOS app, while its tmux, Herdr and node checks run on any host.
 
 ## WezTerm on Windows
 

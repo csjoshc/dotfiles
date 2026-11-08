@@ -32,8 +32,8 @@ If a skill tool is unavailable, read `~/dotfiles/skills/tdd/SKILL.md` and
 `~/dotfiles/skills/verify/SKILL.md` and follow them at the named steps below.
 
 1. Read the ticket, its Read-First files (repo paths are relative to Worktree),
-   any pointers, and the change-quality pass in
-   `~/dotfiles/skills/shared/QUALITY_RUBRIC.md`.
+   any pointers, and the change-quality pass,
+   `~/dotfiles/skills/shared/CHANGE_QUALITY_PASS.md`.
    Carry its authoring contract from the ticket into implementation and the report.
 2. Create and edit files only inside Worktree: nothing else in the primary
    checkout and nothing in a sibling worktree. Never edit a ticket or plan
