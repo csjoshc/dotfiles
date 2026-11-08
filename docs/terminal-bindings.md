@@ -6,7 +6,7 @@ Every repo-defined shortcut plus defaults explicitly surfaced by the shortcut he
 
 Configuration inspection only; no live GUI behavior verified.
 
-`configured` = native binding; `default-unverified` = inherited key declared by the helper, not inspected; `unbound` = action exists without a default key; `shell-configured` = provided by the WSL shell hook; `disabled` = native default explicitly disabled; `not-applicable` = platform-only override; `unsupported` = known gap; `unverified` = no verified mapping. None of these statuses proves GUI functionality.
+`configured` = native binding; `default-unverified` = inherited key declared by the helper, not inspected; `shell-configured` = provided by the WSL shell hook; `disabled` = native default explicitly disabled; `not-applicable` = platform-only override; `unsupported` = known gap; `unverified` = no verified mapping. None of these statuses proves GUI functionality.
 
 ## Rosetta stone
 
