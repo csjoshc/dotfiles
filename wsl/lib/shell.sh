@@ -3,7 +3,7 @@
 . "$REPO/linux/lib/shell.sh"
 wsl_default_shell_status() { linux_default_shell_status "$@"; }
 wsl_default_shell() { linux_default_shell "$@"; }
-wsl_git_setup() { linux_git_setup "$@"; }
+wsl_git_setup() { linux_git_setup; }
 wsl_base_links() {
   WSL_BASE_LINKS=()
   WSL_BASE_LINKS+=(
