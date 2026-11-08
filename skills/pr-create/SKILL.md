@@ -65,7 +65,7 @@ Checklist:
         `tdd/MOCK_CONTRACT.md`. Report missing contract evidence.
 ```
 
-Before choosing the reviewer in 0.3, apply the completion and review-budget checks in the [change-quality pass](../shared/QUALITY_RUBRIC.md#change-quality-pass) to the aggregate proposed PR.
+Before choosing the reviewer in 0.3, apply the completion and review-budget checks in the [change-quality pass](../shared/CHANGE_QUALITY_PASS.md) to the aggregate proposed PR.
 Reuse current scope evidence from `verify`, but include earlier commits and all pending files against the intended PR target.
 Run one substantive review, not both built-in review and `pr-review`.
 After fixes, recheck affected changes and rerun the suites covering them; a

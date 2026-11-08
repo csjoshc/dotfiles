@@ -25,7 +25,7 @@ Rename-only diffs may skip behavior tests but still need the source-scope check 
 ## Evidence requirements
 
 Determine the change type by reading the diff, then apply the matching row.
-For source changes, also check the author's final account and evidence against the [shared contract](../shared/QUALITY_RUBRIC.md#change-quality-pass), using the full pending diff including untracked source.
+For source changes, also check the author's final account and evidence against the [shared contract](../shared/CHANGE_QUALITY_PASS.md), using the full pending diff including untracked source.
 Reuse a current pass for the same diff and scope; this is not a second full code review.
 An unresolved material scope expansion or an incomplete migration is a gap.
 Separate verified implementation claims from review readiness under the contract's review budget.

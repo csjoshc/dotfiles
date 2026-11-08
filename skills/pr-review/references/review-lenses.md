@@ -30,7 +30,7 @@ Specialist review, not one generalist pass.
 - No finding without file/line/code-path evidence
 - Generation and review are separate roles
 
-Challenge the [shared authoring contract](../../shared/QUALITY_RUBRIC.md#change-quality-pass) independently; add no second preparation rubric.
+Challenge the [shared authoring contract](../../shared/CHANGE_QUALITY_PASS.md) independently; add no second preparation rubric.
 Tie a preparation finding to its unmet obligation and the concrete reviewer burden, distinct from defects or disclosed design questions.
 
 ---

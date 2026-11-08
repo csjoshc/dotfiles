@@ -316,6 +316,24 @@ def test_context_budget_roles_cover_every_file_the_briefs_require():
         assert all((SKILLS_ROOT / rel).is_file() for rel in files), role
 
 
+def test_change_quality_pass_is_its_own_file():
+    """Every builder, reviewer and orchestrator reads the pass; only cleanup and the review lenses
+    reach the rest of the rubric, so the pass lives alone and the pipeline roles never load the rubric."""
+    audit(SKILLS_ROOT / "skillsmith")  # loads the module
+    module = _MODULE
+    assert module is not None
+    pass_file = SKILLS_ROOT / "shared/CHANGE_QUALITY_PASS.md"
+    assert pass_file.read_text(encoding="utf-8").startswith("# Change-quality pass\n")
+    rubric = (SKILLS_ROOT / "shared/QUALITY_RUBRIC.md").read_text(encoding="utf-8")
+    assert "(CHANGE_QUALITY_PASS.md)" in rubric and "### Change-quality pass" not in rubric
+    stale = [path for path in SKILLS_ROOT.rglob("*.md")
+             if ".vendor" not in path.parts and "QUALITY_RUBRIC.md#change-quality-pass" in path.read_text(encoding="utf-8", errors="ignore")]
+    assert stale == []
+    for role in ("builder", "reviewer", "orchestrator"):
+        files = module.CONTEXT_BUDGETS[role][1]
+        assert "shared/CHANGE_QUALITY_PASS.md" in files and "shared/QUALITY_RUBRIC.md" not in files, role
+
+
 def test_warnings_do_not_fail_the_gate(tmp_path):
     write(tmp_path / "good" / "SKILL.md", GOOD_SKILL.format(name="good"))
     notes = "\n".join(f"line {n}" for n in range(120)) + "\n"

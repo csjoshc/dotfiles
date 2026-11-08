@@ -138,7 +138,7 @@ A new series starts at round 1 without `--prior`.
 
 ## Diff Sizing Gate
 
-Apply the review-budget and diff-coverage guidance in the [change-quality pass](../../shared/QUALITY_RUBRIC.md#change-quality-pass) before deep review.
+Apply the review-budget and diff-coverage guidance in the [change-quality pass](../../shared/CHANGE_QUALITY_PASS.md) before deep review.
 Standalone local reviews too; reuse a current preflight from `pr-create` rather than repeating it.
 
 ---
