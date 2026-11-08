@@ -1,0 +1,150 @@
+#!/usr/bin/env python3
+"""Pre-push gate: a pushed branch needs a finished `tests/run.sh --strict` log for its exact tree.
+
+pre-commit runs this at the pre-push stage. It reads git's ref list itself and hands the hook only the
+first pushed ref, as PRE_COMMIT_* variables; run as a plain git pre-push hook, it reads every ref on stdin.
+Logs are longrun.sh logs in this checkout's .agent-local/logs. A failing log still counts when every
+failure it shows is listed in the pushed tree's tests/known-failures.toml. It never runs the suite.
+"""
+
+import fnmatch
+import os
+import re
+import shlex
+import subprocess
+import sys
+import tomllib
+from collections.abc import Callable, Iterator
+from pathlib import Path
+
+ZERO = "0" * 40
+# The merge gate and branch protection own these.
+OPEN = ("refs/heads/main", "refs/heads/master")
+RUN = "~/dotfiles/skills/shared/scripts/longrun.sh start strict -- tests/run.sh --strict"
+ALLOWLIST = "tests/known-failures.toml"
+KINDS = ("test", "budget")
+
+SUITE = re.compile(r"^(pass|fail|skip) ([a-z0-9_]+)\b")
+PYTEST = re.compile(r"^(?:FAILED|ERROR|SUBFAILED\([^)]*\)) (\S+::\S+)")
+UNITTEST = re.compile(r"^(?:FAIL|ERROR): \S+ \(([^)]+)\)")
+BUDGET = re.compile(r"^(\S+::\S+) [a-z0-9]+ [0-9.]+s > [0-9.]+s$")
+
+
+def git(cwd: Path, *args: str) -> str:
+    return subprocess.run(["git", "-C", str(cwd), *args], check=True, capture_output=True, text=True).stdout.strip()
+
+
+def pushed(env: dict[str, str], stdin: str, cwd: Path = Path()) -> list[tuple[str, str]]:
+    """(remote ref, local sha) of each pushed ref that needs a log."""
+    if "PRE_COMMIT_REMOTE_BRANCH" in env:
+        # A push that starts at a root commit gets no TO_REF from pre-commit.
+        sha = env.get("PRE_COMMIT_TO_REF") or git(cwd, "rev-parse", env["PRE_COMMIT_LOCAL_BRANCH"])
+        refs = [(env["PRE_COMMIT_REMOTE_BRANCH"], sha)]
+    else:
+        refs = [(parts[2], parts[1]) for line in stdin.splitlines() if len(parts := line.split()) == 4]
+    return [(ref, sha) for ref, sha in refs
+            if sha != ZERO and ref not in OPEN and not ref.startswith("refs/tags/")]
+
+
+def entries(text: str) -> list[dict[str, str]]:
+    """The allowlist, refusing an entry without a kind, pattern, reason and follow-up."""
+    listed = tomllib.loads(text).get("failure", [])
+    for entry in listed:
+        if (entry.get("kind") not in KINDS
+                or not all(isinstance(entry.get(key), str) and entry[key].strip()
+                           for key in ("match", "why", "follow_up"))):
+            raise ValueError(f"{ALLOWLIST}: each entry needs kind ({' or '.join(KINDS)}), match, why and "
+                             f"follow_up: {entry}")
+    return listed
+
+
+def strict_logs(logs: Path, tree: str) -> Iterator[tuple[Path, int | None]]:
+    """Newest first: each `tests/run.sh --strict` log of this tree, with its exit code once finished."""
+    for log in sorted(logs.glob("*.log"), key=lambda path: path.stat().st_mtime, reverse=True):
+        with log.open(errors="replace") as stream:
+            state, command = stream.readline().strip(), stream.readline()
+        argv = shlex.split(command.rsplit(": ", 1)[-1]) if command.startswith("longrun: ") else []
+        if state != f"state={tree}" or argv[1:] != ["--strict"] or not argv[0].endswith("tests/run.sh"):
+            continue
+        sidecar = log.with_name(log.name + ".exit")
+        code = sidecar.read_text().strip() if sidecar.is_file() else ""
+        yield log, int(code) if re.fullmatch(r"-?\d+", code) else None
+
+
+def failures(text: str, code: int) -> list[tuple[str, str]]:
+    """(kind, id) of each failure inside a failing suite's output; a failing suite with none it can
+    name, or a nonzero exit with no failing suite, is a failure of its own that no entry matches."""
+    found: list[tuple[str, str]] = []
+    block: list[tuple[str, str]] = []
+    failed_suite = False
+    for line in text.splitlines():
+        if match := SUITE.match(line):
+            if match[1] == "fail":
+                failed_suite = True
+                found += block or [("suite", f"suite {match[2]} failed with no test id it names")]
+            block = []
+        elif match := PYTEST.match(line) or UNITTEST.match(line):
+            block.append(("test", match[1]))
+        elif match := BUDGET.match(line):
+            block.append(("budget", match[1]))
+    if code and not failed_suite:
+        found.append(("run", f"exit {code} with no failing suite"))
+    return found
+
+
+def listed(failure: tuple[str, str], allowed: list[dict[str, str]]) -> bool:
+    kind, name = failure
+    return any(entry["kind"] == kind and fnmatch.fnmatchcase(name, entry["match"]) for entry in allowed)
+
+
+def check(refs: list[tuple[str, str]], logs: Path, tree_of: Callable[[str], str],
+          allowlist_of: Callable[[str], str]) -> str:
+    """Empty when every ref may be pushed, else why not and what to run."""
+    problems = []
+    for ref, sha in dict.fromkeys(refs):
+        tree, allowed = tree_of(sha), entries(allowlist_of(sha))
+        running, unexplained = None, None
+        for log, code in strict_logs(logs, tree) if logs.is_dir() else ():
+            if code is None:
+                running = running or log
+                continue
+            missing = [failure[1] for failure in failures(log.read_text(errors="replace"), code)
+                       if not listed(failure, allowed)]
+            if not missing:
+                break
+            unexplained = unexplained or (log, missing)
+        else:
+            if unexplained:
+                log, missing = unexplained
+                problems.append(f"push-gate: {ref}: the --strict log for this tree fails on entries not in "
+                                f"{ALLOWLIST}:\n  " + "\n  ".join(missing) + f"\n  ({log})\n"
+                                "Fix them, or list each with a reason and follow-up, then run:\n  " + RUN)
+            else:
+                waiting = f"One is still running: {running}; wait for it.\n" if running else ""
+                problems.append(f"push-gate: {ref}: no finished `tests/run.sh --strict` log for tree {tree} "
+                                f"in {logs}.\n{waiting}Run:\n  {RUN}\nA passing log for this tree unblocks the push.")
+    return "\n".join(problems)
+
+
+def main(env: dict[str, str], stdin: str, cwd: Path) -> int:
+    root = Path(git(cwd, "rev-parse", "--show-toplevel"))
+
+    def allowlist_of(sha: str) -> str:
+        # The pushed tree's own list, so an uncommitted edit cannot excuse a failure.
+        shown = subprocess.run(["git", "-C", str(root), "show", f"{sha}:{ALLOWLIST}"], capture_output=True, text=True)
+        return shown.stdout if shown.returncode == 0 else ""
+
+    try:
+        message = check(pushed(env, stdin, root), root / ".agent-local/logs",
+                        lambda sha: git(root, "rev-parse", f"{sha}^{{tree}}"), allowlist_of)
+    except (OSError, ValueError, subprocess.CalledProcessError) as error:
+        message = f"push-gate: cannot check this push: {error}"
+    if message:
+        print(message, file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    # A terminal stdin means `pre-commit run` by hand, which has no refs to hand over.
+    sys.exit(main(dict(os.environ), "" if sys.stdin.isatty() else sys.stdin.read(), Path.cwd()))

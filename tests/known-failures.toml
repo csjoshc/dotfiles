@@ -1,0 +1,16 @@
+# Failures a `tests/run.sh --strict` log may show and still unblock a branch push (tools/push_gate.py).
+# kind: "test" (a failing test id) or "budget" (a test over its time budget, which only --strict enforces).
+# match: fnmatch pattern on the id; `*` crosses `::`. Every entry names why and its follow-up.
+# Remove an entry in the change that fixes it; the gate reads the list from the pushed tree.
+
+[[failure]]
+kind = "budget"
+match = "skills/todo/scripts/test_todo_git.py::test_land_recovers_each_interruption_without_duplicate_pick_or_promotion*"
+why = "Each case drives real git landings; it lands within 1 s of its slow budget and goes over under load."
+follow_up = "Build the landing fixture once per worker or raise the case's budget (skills/tdd/TEST_CRAFT.md#fast-suites)."
+
+[[failure]]
+kind = "budget"
+match = "wsl/tests/test_tmux_shortcuts.py::TmuxShortcutTests::*"
+why = "Unmarked tests drive a real tmux server in the container; two of them take about 4 s against 2.2 s each run."
+follow_up = "Mark the tmux-driving tests slow or move their setup in-process (skills/tdd/TEST_CRAFT.md#fast-suites)."
