@@ -50,8 +50,9 @@ secrets_hint() {
   return "$failed"
 }
 
-# ~/.skills was a whole-store link. sync.py no longer creates it, and shared/ is not a skill,
-# so a consumer still launching that path dies with ENOENT before any network or VPN check.
+# ~/.skills was a whole-store link. skillshare links one skill at a time into each agent's root
+# (agents/skillshare.yaml) and shared/ is not a skill, so a consumer still launching that path
+# dies with ENOENT before any network or VPN check.
 mcp_helper_hint() {
   local f failed=0
   local -a files=(

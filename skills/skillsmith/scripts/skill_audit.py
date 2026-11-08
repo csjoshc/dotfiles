@@ -407,11 +407,12 @@ def audit_budgets(root: Path) -> tuple[list[Issue], list[str]]:
 
 
 def owned(path: Path, root: Path, ignores: tuple[str, ...] = ()) -> bool:
-    """Vendored and pack-linked trees are not ours, so they are not audited.
+    """Upstream and pack-linked trees are not ours, so they are not audited.
 
-    Dot directories and symlinked skill roots are always skipped: `skills/archify` links into the
-    gitignored `.vendor/`, and auditing it reported 43 FAILs no change here could fix.
-    `--ignore` names the rest, matching a top-level name or a root-relative path.
+    Dot directories and symlinked skill roots are always skipped. `--ignore` names the rest,
+    matching a top-level name or a root-relative path: `skills/archify` is the gitignored install
+    skillshare makes from `skills/.metadata.json`, and auditing it reported 43 FAILs no change here
+    could fix.
     """
     rel = path.relative_to(root)
     if not rel.parts:
@@ -428,7 +429,8 @@ def owned_files(directory: Path, ignores: tuple[str, ...] = (), *, root: Path | 
     """Every owned file under directory, with exclusions relative to the audit root.
 
     Nested skills sit below their pack's directory, so discovery has to descend; it must not
-    descend into `.vendor` (thousands of files) or a linked pack, which would be walked twice.
+    descend into an ignored install like `archify` (hundreds of files) or a linked pack, which
+    would be walked twice.
     """
     root = root if root is not None else directory
     if not owned(directory, root, ignores):

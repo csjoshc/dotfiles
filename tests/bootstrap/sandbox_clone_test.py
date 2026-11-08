@@ -46,7 +46,6 @@ def test_a_clone_holds_what_git_add_would_commit_and_reads_clean(sandbox_base, t
         rel for rel in listed if rel and os.path.lexists(REPO / rel))
     assert git(clone.repo, "status", "--porcelain") == ""
     assert git(clone.repo, "rev-list", "--count", "HEAD") == "1\n"
-    assert (clone.repo / "skills/sync/skill-sources.json").read_text() == "[]\n"
 
 
 @pytest.mark.slow

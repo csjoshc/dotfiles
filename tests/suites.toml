@@ -64,7 +64,7 @@ covers = [
 ]
 
 # Every file here loads conftest.py, whose sandbox runs harness/tests/fake_omp.py as omp and lib/check.sh,
-# and empties skills/sync/skill-sources.json in its copy of the checkout.
+# and pins skills/.metadata.json's entries to a stub in its copy of the checkout.
 [bootstrap]
 tests = ["tests/bootstrap"]
 covers = [
@@ -73,7 +73,7 @@ covers = [
   "harness/omp.py",
   "harness/tests/fake_omp.py",
   "lib/check.sh",
-  "skills/sync/skill-sources.json",
+  "skills/.metadata.json",
   "tests/bootstrap/conftest.py",
 ]
 
@@ -207,12 +207,11 @@ covers = [
   "linux/*",
   "obsidian/*",
   "secrets/*",
+  "skills/.metadata.json",
   "skills/hooks/*",
   "skills/shared/credential_exec.py",
   "skills/shared/scripts/gate_lock.py",
   "skills/sync/references/mcp.example.json",
-  "skills/sync/skill-sources.json",
-  "skills/sync/sync.py",
   "tests/bootstrap/commit_msg_guard_test.py",
   "tests/bootstrap/conftest.py",
   "tests/bootstrap/link_helpers_test.py",

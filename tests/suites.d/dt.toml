@@ -15,7 +15,7 @@
   "harness/omp.py",
   "harness/tests/fake_omp.py",
   "obsidian/community-plugins.json",
-  "skills/sync/sync.py",
+  "skills/.metadata.json",
   "vscode/settings.json",
 ]
 "tests/dt/run_test.py" = [

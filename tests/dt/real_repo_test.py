@@ -1,4 +1,5 @@
 """dt against a copy of this repo's real components.json, a seeded HOME and stub commands."""
+import hashlib
 import json
 import os
 import shutil
@@ -16,10 +17,21 @@ from shared_tree import clone_renamed
 pytestmark = pytest.mark.e2e
 
 ANY_STATE = {"ok", "skip"}
+# skills/.metadata.json pins each upstream skill by the hashes of its gitignored install, which the copy
+# does not hold and the stub cannot fetch. The copy pins the same names to this one file: the seed holds
+# it as a bootstrapped machine would, and the stub's `install` writes it back when a test removes it.
+STUB_SKILL = "# stub of the install skillshare makes from skills/.metadata.json\n"
+
+
+def pinned(repo: Path) -> list[str]:
+    """The entry names of repo's skills/.metadata.json; none without the file."""
+    meta = repo / "skills/.metadata.json"
+    return sorted(json.loads(meta.read_text())["entries"]) if meta.exists() else []
 
 
 def copy_checkout(dst: Path) -> None:
-    """Copy what git would see of this checkout (tracked and untracked, not ignored), then commit it."""
+    """Copy what git would see of this checkout (tracked and untracked, not ignored), pin the stub skill
+    in place of the real install, then commit it."""
     listing = subprocess.run(["git", "ls-files", "-co", "--exclude-standard", "-z"], cwd=ROOT, check=True,
                              capture_output=True).stdout
     for rel in filter(None, listing.decode().split("\0")):
@@ -28,6 +40,12 @@ def copy_checkout(dst: Path) -> None:
             continue  # deleted but still in the index
         (dst / rel).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(src, dst / rel, follow_symlinks=False)
+    meta = dst / "skills/.metadata.json"
+    if meta.exists():
+        data = json.loads(meta.read_text())
+        for entry in data["entries"].values():
+            entry["file_hashes"] = {"SKILL.md": "sha256:" + hashlib.sha256(STUB_SKILL.encode()).hexdigest()}
+        meta.write_text(json.dumps(data, indent=2) + "\n")
     env = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
     for args in (["init", "-q", "-b", "main"], ["add", "-A"],
                  ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "commit", "-qm", "copy"]):
@@ -61,6 +79,9 @@ def build_seed(base: Path) -> None:
     repo = base / "repo"
     repo.mkdir()
     copy_checkout(repo)
+    for name in pinned(repo):  # installed, as lib/skills.sh apply leaves a machine
+        (repo / "skills" / name).mkdir()
+        (repo / "skills" / name / "SKILL.md").write_text(STUB_SKILL)
     for name in ("post-merge", "post-rewrite"):  # installed, so the header stays "dirty: N"
         (repo / ".git/hooks" / name).write_text("#!/bin/sh\nexit 0\n")
     # A clone has new inodes and ctimes; without these its first status re-reads every file.
@@ -76,9 +97,14 @@ def build_seed(base: Path) -> None:
     stub(bin_dir, "omp", f'[ "$1" = --version ] && {{ echo omp/0.0.0; exit 0; }}\n'
                          f"exec python3 '{ROOT}/harness/tests/fake_omp.py' \"$@\"")
     # lib/skills.sh drives skillshare, which would link the seed home's roots; the stub reports every
-    # target in sync and records its argv when a test asks for it.
+    # target in sync, writes the stub skill on `install` (bin/ and repo/ are siblings in every clone of
+    # the seed) and records its argv when a test asks for it.
+    names = " ".join(pinned(repo))
     stub(bin_dir, "skillshare", '[ -n "$DT_TEST_SKILLSHARE_CALLS" ] && echo "$*" >> "$DT_TEST_SKILLSHARE_CALLS"\n'
-                                '[ "$1" = diff ] && echo \'{"targets":[]}\'; exit 0')
+                                '[ "$1" = diff ] && echo \'{"targets":[]}\'\n'
+                                f'if [ "$1" = install ]; then for n in {names}; do\n'
+                                f'  d="$(dirname "$0")/../repo/skills/$n" && mkdir -p "$d" && printf \'%s\\n\' \'{STUB_SKILL.rstrip()}\' > "$d/SKILL.md"\n'
+                                'done; fi\nexit 0')
     homes = base / "homes"
     seed = homes / "seed"
     (seed / ".local/bin").mkdir(parents=True)
@@ -238,16 +264,24 @@ class RealRepoTests(unittest.TestCase):
         self.assertFalse(Path(self.env["DT_TEST_BREW_MARK"]).exists(), "brew bundle ran without --yes brew")
 
     def test_skills_component_checks_and_applies_through_skillshare(self):
-        """The real manifest's skills row: lib/check.sh skills and lib/skills.sh apply, both through skillshare."""
+        """The real manifest's skills row: lib/check.sh skills and lib/skills.sh apply, both through skillshare.
+
+        The pinned install is removed first, as a fresh clone lacks it, so the apply installs it before the sync.
+        """
         self.restrict("skills")
+        names = pinned(self.repo)
+        self.assertTrue(names, "skills/.metadata.json pins nothing")
+        for name in names:
+            shutil.rmtree(self.repo / "skills" / name)
         calls = self.base / f"skillshare{self.n}.calls"
         env = {"DT_TEST_SKILLSHARE_CALLS": str(calls)}
         result = self.dt("up", "skills", env=env)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("up skills: applied", result.stdout)
         # The plan's check, the apply, then the check dt re-observes with before it stamps the ledger.
-        self.assertEqual(calls.read_text().splitlines(), ["diff -g --json", "sync -g", "diff -g --json"])
+        self.assertEqual(calls.read_text().splitlines(), ["diff -g --json", "install -g", "sync -g", "diff -g --json"])
         self.assertEqual(self.by_id(env)["skills"]["state"], "ok")
+        self.assertEqual((self.repo / "skills" / names[0] / "SKILL.md").read_text(), STUB_SKILL)
 
     # Notify-only owners.
     NOTIFY_SET = ("vscode", "obsidian", "vaults", "git", "agent-links", "zsh")

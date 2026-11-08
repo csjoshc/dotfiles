@@ -124,8 +124,9 @@ def test_a_run_seeds_the_master_from_the_template_and_installs_skills(sandbox):
     master = home / ".secrets/mcp.json"
     assert f"create   {master} from {sandbox.repo / 'skills/sync/references/mcp.example.json'} " in out, out
     assert starter(master) == STARTER
-    # The skills go through skillshare sync alone (no pins yet); native MCP bindings are left to reconciliation.
-    assert skillshare_calls(home) == ["sync -g"]
+    # A fresh machine: the pinned skill is installed, then the roots are synced; native MCP bindings are
+    # left to reconciliation.
+    assert skillshare_calls(home) == ["install -g", "sync -g"]
     assert not (home / "mcp-call").exists()
 
 

@@ -5,12 +5,12 @@
 #           problem: a target `skillshare diff` reports unsynced, or an entry of
 #           skills/.metadata.json whose directory is missing, is a symlink, or whose files differ
 #           from its hashes.
-#   apply   removes a pinned entry's stale copy (the link itself, or the directory when its files
-#           differ from the pin), then one `skillshare install` with no argument rehydrates every
-#           missing entry at its pinned commit through the audit, then `skillshare sync`. There is
-#           no `update` and no `--force`: `update <name>` refuses a changed copy and `--force`
-#           would also skip the audit block. --dry-run prints the remove and install lines and
-#           syncs with --dry-run.
+#   apply   prints `Skills: <repo>/skills`, removes a pinned entry's stale copy (the link itself, or
+#           the directory when its files differ from the pin, never one git tracks), then one
+#           `skillshare install` with no argument rehydrates every missing entry at its pinned
+#           commit through the audit, then `skillshare sync`. There is no `update` and no
+#           `--force`: `update <name>` refuses a changed copy and `--force` would also skip the
+#           audit block. --dry-run prints the remove and install lines and syncs with --dry-run.
 # The config is the ~/.config/skillshare/config.yaml link to agents/skillshare.yaml (lib/links.sh,
 # wsl/lib/shell.sh); nothing here sets SKILLSHARE_CONFIG. -g follows every subcommand (before it,
 # skillshare prints its help and exits 1) so a project config in the caller's cwd never redirects a
@@ -68,9 +68,10 @@ skills_status() {
   local out drift pins name detail state bad=0
   skills_tools || return 1
   # stdout only: a warning on stderr would break jq. The exit code is ignored on purpose: output that is
-  # not the JSON (no config, a help page) is the drift.
+  # not the JSON (no config, a help page) is the drift. So is no output: jq reads empty input as
+  # nothing to report, which would pass a skillshare that crashed onto stderr.
   out=$(skillshare diff -g --json) || true
-  if ! drift=$(jq -r '.targets[] | select(.synced | not)
+  if [[ $out != *[![:space:]]* ]] || ! drift=$(jq -r '.targets[] | select(.synced | not)
       | "\(.name)\t\(.error // "\([.items[] | select(.is_sync)] | length) to sync")"' <<<"$out" 2>/dev/null); then
     detail=$(printf '%s\n' "$out" | sed -n '/[[:alnum:]]/{s/^[^[:alnum:]]*//;p;q;}')
     echo "DRIFT    skillshare diff failed: ${detail:-no output} (link the config with ./bootstrap.sh, or bootstrap-wsl.sh in WSL; not skillshare init)"
@@ -93,10 +94,14 @@ skills_status() {
 }
 
 # Removes a pinned entry's stale copy so `install` rehydrates it: the link itself, or the directory
-# (gitignored, no .git, so nothing is lost). The name is a JSON key, so it is checked before rm -rf.
+# (gitignored, no .git, so nothing is lost). The name is a JSON key, so it is checked before rm -rf,
+# and a path git tracks is a first-party skill under a wrong key, never removed.
 skills_remove() {
-  local name=$1 path=$REPO/skills/$1
+  local name=$1 path=$REPO/skills/$1 tracked
   [[ $name =~ ^[a-z0-9][a-z0-9-]*$ ]] || { echo "FAIL     skills/.metadata.json key '$name' is not a skill name; nothing removed"; return 1; }
+  tracked=$(git -C "$REPO" ls-files -- "skills/$name" 2>&1) ||
+    { echo "FAIL     git ls-files failed in $REPO ($tracked); nothing removed"; return 1; }
+  [[ -z $tracked ]] || { echo "FAIL     skills/$name is tracked by git, so skills/.metadata.json key '$name' is not a pinned install; nothing removed"; return 1; }
   if [[ -L $path ]]; then rm "$path"
   elif [[ -d $path ]]; then rm -rf "$path"
   else echo "FAIL     skills/$name is neither a link nor a directory"; return 1
@@ -106,6 +111,7 @@ skills_remove() {
 skills_apply() {
   local dry=0 prefix= pins name state missing=0 rc=0
   [[ ${1:-} != --dry-run ]] || { dry=1; prefix='[dry-run] '; }
+  echo "Skills: $REPO/skills"
   skills_tools || return 1
   pins=$(skills_pins) || { echo "FAIL     skills/.metadata.json cannot be read"; return 1; }
   while IFS=$'\t' read -r name state; do

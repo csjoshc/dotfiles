@@ -119,11 +119,6 @@ def test_every_files_table_is_sorted_one_entry_per_line():
 
 
 def test_the_files_a_suite_loads_select_it():
-    # skills/sync/sync.py imports harnesslib and opencode from harness/, and harnesslib reads managed.json.
-    sync_tests = sorted(p for p in SKILLS_TESTS if p.startswith("skills/sync/") and '"sync.py"' in (REPO / p).read_text())
-    assert sync_tests
-    for path in ("harness/harnesslib.py", "harness/managed.json", "harness/opencode.py"):
-        assert set(sync_tests) <= set(planned(path).skills), path
     # iterm2/agent.py imports the first; iterm2/install.sh snapshots all three.
     for path in ("wsl/program_clone_lease.py", "wsl/procinfo.py", "wsl/opencode_session_owner.py",
                  "wsl/herdr_backend.py"):

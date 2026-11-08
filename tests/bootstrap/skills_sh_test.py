@@ -1,10 +1,10 @@
 """lib/skills.sh against a fake skillshare first on PATH and a repo copy holding one pinned skill.
 
-status exits 1 on a target skillshare reports unsynced and on a pin whose files are missing, changed
-or behind a symlink; apply removes a stale pin, lets `install -g` rehydrate it, then syncs; --dry-run
-only previews. The fake installs like the real binary: only entries whose directory is missing, from
-a pristine copy. One e2e test runs the real binary against a local bare repo in a temp HOME. Neither
-the real config nor the real home is reached.
+status exits 1 on a target skillshare reports unsynced, on an empty diff, and on a pin whose files are
+missing, changed or behind a symlink; apply names the skills root, removes a stale pin unless git tracks
+it, lets `install -g` rehydrate it, then syncs; --dry-run only previews. The fake installs like the real
+binary: only entries whose directory is missing, from a pristine copy. One e2e test runs the real binary
+against a local bare repo in a temp HOME. Neither the real config nor the real home is reached.
 """
 
 import hashlib
@@ -50,8 +50,8 @@ def sha256(text: str) -> str:
 
 
 class Box:
-    """A copy of lib/skills.sh in a repo of its own with one pinned skill, and a bin/ holding the fake
-    skillshare plus the python3, jq and git the script needs, so nothing else on PATH answers."""
+    """A copy of lib/skills.sh in a git repo of its own with one pinned, untracked skill, and a bin/ holding
+    the fake skillshare plus the python3, jq and git the script needs, so nothing else on PATH answers."""
 
     def __init__(self, root: Path) -> None:
         self.root, self.repo, self.bin = root, root / "repo", root / "bin"
@@ -67,8 +67,13 @@ class Box:
             found = shutil.which(tool)
             assert found, f"{tool} is a Brewfile prerequisite"
             (self.bin / tool).symlink_to(found)
+        # A repo, as the checkout is: skills_remove asks git what it tracks before any rm -rf.
+        self.git("init", "-q")
         self.pin("alpha", FILES)
         self.answer(SYNCED)
+
+    def git(self, *args: str) -> None:
+        subprocess.run(["git", "-C", str(self.repo), *args], env=self.env(), check=True, capture_output=True, timeout=60)
 
     def pin(self, name: str, files: dict[str, str]) -> None:
         """Writes the skill's files (and the fake's pristine copy) and a skills/.metadata.json entry shaped
@@ -200,6 +205,46 @@ def test_unreadable_metadata_is_one_line(box: Box) -> None:
     assert result.returncode == 1, result.stdout + result.stderr
     assert re.search(r"^DRIFT .*skills/\.metadata\.json", result.stdout, re.M), result.stdout
     assert len(result.stderr.splitlines()) == 1 and "Traceback" not in result.stderr, result.stderr
+
+
+def test_empty_diff_output_is_drift(box: Box) -> None:
+    """jq reads empty input as nothing to report; a skillshare that crashed onto stderr must not pass."""
+    box.diff.write_text("")
+    result = box.run("status")
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert re.search(r"^DRIFT .*skillshare diff failed: no output", result.stdout, re.M), result.stdout
+
+
+def test_apply_names_the_skills_root_first(box: Box) -> None:
+    for args in (("apply", "--dry-run"), ("apply",)):
+        result = box.run(*args)
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert result.stdout.splitlines()[0] == f"Skills: {box.repo}/skills", result.stdout
+
+
+def test_tracked_directory_is_never_removed(box: Box) -> None:
+    """A metadata key that names a first-party skill: git tracks its files, so nothing is removed."""
+    box.git("add", "skills/alpha")
+    edited = box.repo / "skills/alpha/scripts/run.sh"
+    edited.write_text("echo edited\n")
+    result = box.run("apply")
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert re.search(r"^FAIL .*skills/alpha\b.*'alpha'", result.stdout, re.M), result.stdout
+    assert edited.read_text() == "echo edited\n"
+    assert (box.repo / "skills/alpha/SKILL.md").exists()
+    assert box.took() == []
+
+
+@pytest.mark.skipif(not (REPO / "skills/archify").is_dir(),
+                    reason="missing: skillshare install of skills/archify (lib/skills.sh apply)")
+def test_status_passes_against_the_committed_metadata(box: Box) -> None:
+    """The committed pin matches the install skillshare made from it, hash for hash."""
+    shutil.rmtree(box.repo / "skills")
+    (box.repo / "skills").mkdir()
+    shutil.copy2(REPO / "skills/.metadata.json", box.repo / "skills/.metadata.json")
+    shutil.copytree(REPO / "skills/archify", box.repo / "skills/archify", symlinks=False)
+    result = box.run("status")
+    assert (result.returncode, result.stdout, result.stderr) == (0, "", "")
 
 
 def skill_md(version: str) -> str:
