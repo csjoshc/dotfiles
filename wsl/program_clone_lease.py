@@ -1,4 +1,10 @@
-"""Owned single-clone allocations and private fan-out process/lease receipts."""
+"""Owned single-clone allocations and private fan-out process/lease receipts.
+
+Herdr macros run this through a macOS login shell, where `python3` is Apple's 3.9, so nothing here may
+need a newer interpreter (postponed annotations, no datetime.UTC, no variable-width fromisoformat).
+"""
+from __future__ import annotations
+
 import json
 import os
 import re
@@ -6,13 +12,24 @@ import subprocess
 import sys
 import time
 import uuid
+from collections.abc import Callable, Iterator, Mapping
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from typing import Any
 
 import procinfo
 from herdr_backend import Client as HerdrClient
 from herdr_backend import active as in_herdr
 from herdr_backend import valid_pane as valid_herdr_pane
 from opencode_session_owner import explicit_session
+
+Env = Mapping[str, str]
+Runner = Callable[..., str]
+HOLDER_PREFIX = 'bootstrap-fanout-'
+# Treehouse lists no process for a lease whose program is still starting; leave young leases alone.
+SWEEP_GRACE = timedelta(minutes=10)
+# GUI-spawned processes inherit a minimal PATH; these are where treehouse and git get installed.
+TOOL_DIRS = ('/opt/homebrew/bin', '/usr/local/bin', str(Path.home() / '.local/bin'), str(Path.home() / '.cargo/bin'))
 
 CODEX_VALUE_OPTIONS = {'-c', '--config', '--enable', '--disable', '--remote', '--remote-auth-token-env',
                        '-i', '--image', '-m', '--model', '--local-provider', '-p', '--profile',
@@ -318,7 +335,7 @@ def allocate(argv, env, cwd=None):
     common = Path(run(['git', 'rev-parse', '--path-format=absolute', '--git-common-dir'], env, cwd)).resolve()
     revision = run(['git', 'rev-parse', 'HEAD'], env, cwd)
     branch = source_branch(env, lambda args, env: run(args, env, cwd))
-    holder = 'bootstrap-fanout-' + uuid.uuid4().hex
+    holder = new_holder()
     receipt = None
     try:
         allocation = json.loads(run(['treehouse', 'get', '--lease', '--json', '--lease-holder', holder,
@@ -340,6 +357,91 @@ def allocate(argv, env, cwd=None):
         if receipt:
             rollback(receipt, env)
         raise
+
+
+def new_holder() -> str:
+    """Every frontend labels its leases this way, so the sweep knows which ones it may return."""
+    return HOLDER_PREFIX + uuid.uuid4().hex
+
+
+def idle_clone_leases(entries: object, now: datetime) -> Iterator[dict[str, Any]]:
+    """Pool slots a clone leased, that nothing runs in any more, past the launch grace period."""
+    if not isinstance(entries, list) or not all(
+            isinstance(entry, dict) and isinstance(entry.get('path'), str) for entry in entries):
+        raise ValueError('worktree lease listing is invalid')
+    for entry in entries:
+        holder = str(entry.get('lease_holder') or '')
+        if (entry.get('status') != 'leased' or not holder.startswith(HOLDER_PREFIX)
+                or entry.get('processes') or not isinstance(entry.get('leased_at'), str)):
+            continue
+        # Go writes as many fraction digits as it needs; 3.9's fromisoformat accepts three or six.
+        stamp = re.sub(r'\.(\d{1,6})\d*', lambda match: '.' + match.group(1).ljust(6, '0'), entry['leased_at'])
+        try:
+            age = now - datetime.fromisoformat(stamp)
+        except (TypeError, ValueError):
+            continue  # An unreadable or naive timestamp cannot prove the grace period has passed.
+        if age >= SWEEP_GRACE:
+            yield entry
+
+
+def reclaimable(path: str, env: Env, runner: Runner) -> bool:
+    """A return resets the slot, so only a clean tree whose HEAD a local branch holds loses nothing.
+
+    A slot git cannot read (gone from disk, locked) is kept; treehouse keeps listing it for review.
+    """
+    git_env = dict(env, GIT_OPTIONAL_LOCKS='0')
+    try:
+        return (not runner(['git', 'status', '--porcelain=v1', '--untracked-files=normal'], git_env, path)
+                and bool(runner(['git', 'for-each-ref', '--format=%(refname)', '--contains', 'HEAD', 'refs/heads/'],
+                                git_env, path)))
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def sweep(env: Env, cwd: str, runner: Runner | None = None) -> list[str]:
+    """Return the clone leases nothing uses; the paths returned."""
+    runner = runner or run
+    entries = json.loads(runner(['treehouse', 'status', '--json'], env, cwd))
+    returned = []
+    for entry in idle_clone_leases(entries, datetime.now(timezone.utc)):  # noqa: UP017 (3.9 has no datetime.UTC)
+        if not reclaimable(entry['path'], env, runner):
+            continue
+        try:
+            runner(['treehouse', 'return', entry['path'], '--if-lease-id=' + str(entry.get('lease_id')),
+                    '--if-lease-holder=' + entry['lease_holder']], env, cwd)
+        except subprocess.CalledProcessError:
+            continue  # Taken or changed since the listing; the next sweep sees the current state.
+        returned.append(entry['path'])
+    return returned
+
+
+def sweep_once(env: Env, cwd: str) -> list[str]:
+    """One sweep per repository at a time: a second caller leaves at once."""
+    env = dict(env, PATH=os.pathsep.join([env.get('PATH', ''), *(d for d in TOOL_DIRS if os.path.isdir(d))]))
+    common = Path(run(['git', 'rev-parse', '--path-format=absolute', '--git-common-dir'], env, cwd))
+    with open(common / 'bootstrap-lease-sweep.lock', 'w') as lock:
+        if os.name == 'posix':
+            import fcntl
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except OSError:
+                return []
+        return sweep(env, cwd)
+
+
+def sweep_later(env: Env, cwd: str) -> None:
+    """Sweep in the background once this launch is out of the way; nothing outside a repository.
+
+    Best effort: the launch it follows has already succeeded, so a sweep that cannot start is not an error.
+    """
+    try:
+        if repository_root(env, cwd) is None:
+            return
+        subprocess.Popen([sys.executable, __file__, '--sweep', str(cwd)], env=env, cwd=cwd,
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                         start_new_session=True)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        pass
 
 
 def clone(argv, env, *, wait_foreground=True, cwd=None):
@@ -423,11 +525,18 @@ if __name__ == '__main__':
             if not valid_pane(pane, os.environ):
                 raise ValueError('invalid receipt pane')
             print(pane)
+        elif sys.argv[1:2] == ['--sweep']:
+            print('\n'.join(sweep_once(dict(os.environ), sys.argv[2])))
+        elif sys.argv[1:2] == ['--sweep-later']:
+            sweep_later(dict(os.environ), sys.argv[2])
         elif sys.argv[1:2] == ['--single']:
             print(clone(sys.argv[2:], dict(os.environ), wait_foreground=False)['pane'])
+            sweep_later(dict(os.environ), os.getcwd())
         else:
+            # A fan-out cell; fanout.sh sweeps once after the whole grid.
             print(json.dumps(clone(sys.argv[1:], dict(os.environ))))
     except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
         detail = str(error) if isinstance(error, ValueError) else type(error).__name__
-        print(('clone: ' if sys.argv[1:2] == ['--single'] else 'fanout: ') + detail, file=sys.stderr)
+        prefix = {'--single': 'clone: ', '--sweep': 'sweep: '}.get(sys.argv[1] if sys.argv[1:] else '', 'fanout: ')
+        print(prefix + detail, file=sys.stderr)
         sys.exit(1)

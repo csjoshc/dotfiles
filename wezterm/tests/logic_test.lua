@@ -859,7 +859,7 @@ local function mock_lease_pool(cwd, treehouse)
 			return false, "", "fatal: not a git repository (or any of the parent directories): .git"
 		end
 		if line:find("branch --show-current", 1, true) then return true, "main\n", "" end
-		if line:find("treehouse", 1, true) then return treehouse() end
+		if line:find("treehouse", 1, true) then return treehouse(args) end
 		return false, "", "unexpected: " .. line
 	end
 	return function()
@@ -868,14 +868,35 @@ local function mock_lease_pool(cwd, treehouse)
 	end
 end
 
+-- Background sweeps of idle pool leases started for `cwd` (wezterm.background_child_process is
+-- recorded in `clears`).
+local function sweeps(cwd)
+	local n = 0
+	for _, args in ipairs(clears) do
+		if args[3] == "--sweep" and args[4] == cwd then n = n + 1 end
+	end
+	return n
+end
+
+-- The lease label every frontend uses; the sweep returns only leases carrying it.
+local function labelled(args)
+	for i, arg in ipairs(args) do
+		if arg == "--lease-holder" then return (args[i + 1] or ""):find("^bootstrap%-fanout%-%x+$") ~= nil end
+	end
+	return false
+end
+
 -- ---- E1..E3: the clone shortcut starts a worktree; outside a git repo it clones in place and says so
 local clone_e = key_action("e", platform.mods.CMD)
 check("E0 the platform clone shortcut is bound to a callback", clone_e ~= nil)
 if clone_e then
+	local lease_args
 	local function run_clone(cwd, treehouse_ok, treehouse_out, treehouse_err, dimensions, action, argv)
 		local ran_treehouse = false
-		local restore = mock_lease_pool(cwd, function()
+		lease_args = nil
+		local restore = mock_lease_pool(cwd, function(args)
 			ran_treehouse = true
+			lease_args = args
 			return treehouse_ok, treehouse_out, treehouse_err
 		end)
 		reset()
@@ -899,6 +920,7 @@ if clone_e then
 		and plain_split.command.cwd == "/tmp/notes" and plain_split.command.args ~= nil and #win.toasts == 0)
 	check("E1c without git's raw error text", msg:find("fatal", 1, true) == nil and msg:find("rev-parse", 1, true) == nil, msg)
 	check("E1d and does not ask treehouse for a lease", not ran)
+	check("E1e and sweeps no pool", #clears == 0, #clears)
 
 	win = run_clone("/tmp/notes", false, "", "", nil, nil, { "codex", "resume", "source-session" })
 	local resumed = splits[win.performed[1][1]]
@@ -910,11 +932,16 @@ if clone_e then
 	check("E2 a real lease failure inside a repo keeps its reason", msg:find("pool exhausted", 1, true) ~= nil, msg)
 	local failed = splits[win.performed[1][1]]
 	check("E2b and does not relaunch the agent in the same checkout", failed and failed.command and failed.command.args == nil, failed and failed.command and tostring(failed.command.args))
+	check("E2c and still sweeps idle leases, which is what frees an exhausted pool", sweeps("/work/myrepo") == 1, #clears)
 
 	win = run_clone("/work/myrepo", true, "/work/pool/wt1\n", "")
 	check("E3 a successful lease splits without a toast", #win.performed == 1 and #win.toasts == 0, #win.toasts)
 	local ok_split = splits[win.performed[1][1]]
 	check("E3b and relaunches the program in the leased worktree", ok_split and ok_split.command and ok_split.command.args ~= nil and ok_split.command.cwd == "/work/pool/wt1", ok_split and ok_split.command and tostring(ok_split.command.cwd))
+	check("E3c the lease carries the clone label the sweep recognises", lease_args and labelled(lease_args), lease_args and table.concat(lease_args, " "))
+	check("E3d and one background sweep follows the split", sweeps("/work/myrepo") == 1 and #clears == 1, #clears)
+	check("E3e the sweep runs the platform python on the lease policy", clears[1] and clears[1][1] == native_python
+		and clears[1][2]:find("program_clone_lease.py", 1, true) ~= nil, clears[1] and table.concat(clears[1], " "))
 
 	for _, case in ipairs({
 		{ name = "narrow", dims = { cols = 2, viewport_rows = 44 }, action = clone_e },
@@ -932,10 +959,12 @@ if clone_e then
 	wsl.is_pane = function() return true end
 	wsl.foreground = function() return { "omp" } end
 	wsl.state = function() return nil end
-	wsl.call = function(operation)
+	local bridge_sweeps = {}
+	wsl.call = function(operation, ...)
 		if operation == "clone" then
 			return true, wezterm.json_encode({ lease = "/work/pool/wt1", cwd = "/work/pool/wt1/src", argv = { "omp" } }), ""
 		end
+		if operation == "sweep" then bridge_sweeps[#bridge_sweeps + 1] = { ... }; return true, "", "" end
 		return false, "", "unexpected"
 	end
 	win = run_clone("/work/myrepo/src", true, "", "")
@@ -943,6 +972,8 @@ if clone_e then
 	local script = ok_split and ok_split.command and ok_split.command.args and ok_split.command.args[3]
 	check("WSL clone pins the leased subdirectory before starting the app",
 		script and script:find("cd -- " .. wezterm.shell_quote_arg("/work/pool/wt1/src") .. " && ", 1, true) == 1, script)
+	check("WSL clone sweeps its Linux pool through the bridge, once, by source pane, never a native python",
+		#bridge_sweeps == 1 and bridge_sweeps[1][1] == 1 and #clears == 0, #bridge_sweeps .. " " .. #clears)
 	wsl.is_pane, wsl.foreground, wsl.call, wsl.state = old_is_pane, old_foreground, old_call, old_state
 
 	-- E4: On Mac, a mux-server pane reports no process, so recover its program from the tty's
@@ -1058,11 +1089,13 @@ if fan then
 	check("F4 each agent cell gets its own leased worktree", distinct_n == #split_opts and not distinct["/work/myrepo"], distinct_n .. "/" .. #split_opts)
 	check("F4b one lease per new program", lease_calls == #split_opts, lease_calls)
 	check("F4c a fully leased fan-out does not toast", #win.toasts == 0, #win.toasts)
+	check("F4d one sweep after the whole grid, never one per cell", sweeps("/work/myrepo") == 1 and #clears == 1, #clears)
 	check("F3 focus returns to the original pane after the splits", activated[#activated] == "pane1", activated[#activated])
 
 	origin = run_fan(300, 44, { "-zsh" }, "/work/myrepo")
 	split_opts = {}; collect(origin)
 	check("F5 a bare shell fans out in place without leases", lease_calls == 0 and count(function(o) return o.cwd == "/work/myrepo" and o.args == nil end) == #split_opts, lease_calls)
+	check("F5b and without a sweep", #clears == 0, #clears)
 
 	local total = #split_opts
 	origin, win = run_fan(300, 44, { "claude" }, "/work/myrepo", 1)
@@ -1071,12 +1104,14 @@ if fan then
 	check("F6b only the leased cell runs the agent", count(runs_claude) == 1 and count(function(o) return o.cwd == "/work/pool/wt1" end) == 1, count(runs_claude))
 	check("F6c the rest are plain shells in the source folder", count(function(o) return o.cwd == "/work/myrepo" and o.args == nil end) == total - 1)
 	check("F6d and the reason is toasted once", #win.toasts == 1 and win.toasts[1].message:find("pool exhausted", 1, true) ~= nil, #win.toasts)
+	check("F6e and the exhausted pool gets one sweep", sweeps("/work/myrepo") == 1 and #clears == 1, #clears)
 
 	origin, win = run_fan(300, 44, { "claude" }, "/tmp/notes")
 	split_opts = {}; collect(origin)
 	check("F7 an agent outside a repo fans out in place without leases", lease_calls == 0
 		and count(function(o) return runs_claude(o) and o.cwd == "/tmp/notes" end) == total
 		and #split_opts == total and #win.toasts == 0, count(runs_claude) .. " " .. #win.toasts)
+	check("F7b and without a sweep", #clears == 0, #clears)
 	origin, win = run_fan(300, 44, { "claude" }, nil)
 	split_opts = {}; collect(origin)
 	check("F8 unknown cwd never relaunches the agent without a lease", #split_opts == total and count(runs_claude) == 0
@@ -1126,11 +1161,17 @@ if fan then
 	-- Every WSL program subdivision uses the shared owned-lease transaction.
 	local wsl = require("wsl")
 	local old_is_pane, old_foreground, old_call = wsl.is_pane, wsl.foreground, wsl.call
-	local allocations = 0
+	local allocations, bridge_sweeps = 0, 0
 	wsl.is_pane = function() return true end
 	wsl.foreground = function() return { "claude" } end
 	wsl.call = function(operation, source)
-		assert(operation == "clone" and source == 1, "each lease must come from the original source")
+		assert(source == 1, "each bridge call names the original source pane")
+		if operation == "sweep" then
+			assert(allocations == 7, "the sweep follows the grid's own leases")
+			bridge_sweeps = bridge_sweeps + 1
+			return true, "", ""
+		end
+		assert(operation == "clone", "each lease must come from the original source")
 		allocations = allocations + 1
 		return true, wezterm.json_encode({ lease = "/work/lease" .. allocations, cwd = "/work/lease" .. allocations .. "/src", argv = { "claude" } })
 	end
@@ -1144,6 +1185,7 @@ if fan then
 		leases[opts.cwd] = true
 	end
 	check("WSL fan-out allocates once per new program", allocations == #split_opts and allocations == 7, allocations)
+	check("WSL fan-out sweeps its Linux pool once through the bridge, never a native python", bridge_sweeps == 1 and #clears == 0, bridge_sweeps .. " " .. #clears)
 	local returned
 	wsl.call = function(operation, payload)
 		if operation == "return" then returned = wezterm.json_parse(payload); return true end

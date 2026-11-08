@@ -29,6 +29,26 @@ local pane_cwd = util.pane_cwd
 -- A missing executable blocks the GUI instead of failing, so never assume the Unix name
 -- (docs/api-gotchas.md#calls-that-fail-quietly).
 local native_python = platform.is_windows and "python" or "python3"
+local lease_script = wezterm.config_dir .. "/lib/../../wsl/program_clone_lease.py"
+-- Same label prefix as program_clone_lease.py HOLDER_PREFIX: the sweep only returns leases it recognises.
+local function lease_holder()
+	return string.format("bootstrap-fanout-%x%06x", os.time(), math.random(0, 0xffffff))
+end
+
+-- Return the pool leases of clones whose program has exited, in the background, after the
+-- launch that triggered it. A lease otherwise lasts until someone runs `treehouse return`.
+-- A WSL pane's pool lives in Linux, so the bridge starts that sweep from the pane's own directory.
+-- Best effort: a spawn failure (background_child_process raises on a missing python) must not
+-- undo the split that already happened.
+local function sweep_idle_leases(pane, cwd)
+	local ok, err
+	if require("wsl").is_pane(pane) then
+		ok, _, err = require("wsl").call("sweep", pane:pane_id())
+	else
+		ok, err = pcall(wezterm.background_child_process, { native_python, lease_script, "--sweep", cwd })
+	end
+	if not ok then wezterm.log_warn("lease sweep not started: " .. tostring(err)) end
+end
 
 -- Split `pane` into `n` equal parts along `direction`; returns the panes in order.
 local function split_even(pane, n, direction, spawn)
@@ -196,11 +216,11 @@ end
 
 -- Lease a pool worktree (treehouse) for the repo at `cwd`, cut from the branch checked out there.
 -- Returns its path, or nil plus a reason. Committed work carries over; uncommitted edits do not.
--- --no-fetch keeps this quick, since it blocks the GUI. The lease lasts until `treehouse return`.
+-- --no-fetch keeps this quick, since it blocks the GUI. The lease lasts until the program exits
+-- and a later clone's sweep returns it (sweep_idle_leases), or someone runs `treehouse return`.
 local function lease_worktree(cwd)
 	-- Checked first so a plain folder gets a short message, not treehouse's raw git error.
-	local checked, root = wezterm.run_child_process({ native_python,
-		wezterm.config_dir .. "/lib/../../wsl/program_clone_lease.py", "--repository-root", cwd })
+	local checked, root = wezterm.run_child_process({ native_python, lease_script, "--repository-root", cwd })
 	if not checked then return nil, "Cannot verify the Git repository, opened a shell" end
 	if (root or ""):gsub("%s+$", "") == "null" then return cwd end
 	local parsed, value = pcall(wezterm.json_parse, root)
@@ -214,9 +234,10 @@ local function lease_worktree(cwd)
 	local _, branch = wezterm.run_child_process({ "git", "-C", cwd, "branch", "--show-current" })
 	branch = (branch or ""):gsub("%s+$", "")
 	-- treehouse reads the repo from its working directory; git -C has no equivalent here.
+	local lease = { treehouse, "get", "--lease", "--no-fetch", "--lease-holder", lease_holder() }
 	local cmd = platform.is_windows
-		and { "cmd.exe", "/c", "cd", "/d", cwd, "&&", treehouse, "get", "--lease", "--no-fetch" }
-		or { "sh", "-c", 'cd "$1" && shift && exec "$@"', "sh", cwd, treehouse, "get", "--lease", "--no-fetch" }
+		and { "cmd.exe", "/c", "cd", "/d", cwd, "&&", table.unpack(lease) }
+		or { "sh", "-c", 'cd "$1" && shift && exec "$@"', "sh", cwd, table.unpack(lease) }
 	if branch ~= "" then
 		table.insert(cmd, "--base")
 		table.insert(cmd, branch)
@@ -231,7 +252,7 @@ end
 
 local function native_argv(command, destination)
 	if type(command) ~= "table" then return nil, "Cannot verify foreground arguments, opened a shell" end
-	local ok, out, err = wezterm.run_child_process({ native_python, wezterm.config_dir .. "/lib/../../wsl/program_clone_lease.py",
+	local ok, out, err = wezterm.run_child_process({ native_python, lease_script,
 		"--native-argv", destination, wezterm.json_encode(command) })
 	if not ok then return nil, "Cannot safely clone program: " .. (err or "") end
 	local parsed, value = pcall(wezterm.json_parse, out)
@@ -249,9 +270,11 @@ local fan_out = wezterm.action_callback(function(window, pane)
 	local args = launch_args(command, pane)
 	local wsl = require("wsl")
 	local no_lease -- first reason a native cell had to open a shell instead of the program
+	local pooled = false -- a cell asked treehouse for a lease, so the pool is worth sweeping afterwards
 	local function spawn()
 		if wsl.is_pane(pane) then
 			if args then
+				pooled = true
 				local ok, out, err = wsl.call("clone", pane:pane_id())
 				if not ok then error(err or "Cannot acquire an isolated worktree") end
 				local receipt = wezterm.json_parse(out)
@@ -277,6 +300,7 @@ local fan_out = wezterm.action_callback(function(window, pane)
 			if not valid then no_lease = no_lease or reason; return { cwd = cwd } end
 		end
 		local path, reason = lease_worktree(cwd)
+		pooled = pooled or path ~= cwd
 		if path then
 			if platform.is_mac then
 				local rewritten, failure = native_argv(command, path)
@@ -299,6 +323,8 @@ local fan_out = wezterm.action_callback(function(window, pane)
 		end
 	end)
 	pane:activate()
+	-- After the grid's own leases, so the sweep never contends with them for the pool.
+	if pooled then sweep_idle_leases(pane, cwd) end
 	if not ok then
 		-- Do not tear down a successfully launched program or a lease the user may have adopted.
 		window:toast_notification("WezTerm", "Fan-out stopped; created panes retained: " .. tostring(err), nil, 5000)
@@ -327,10 +353,12 @@ local function clone_pane(direction)
 		local args = launch_args(command, pane)
 		wezterm.log_info("clone_pane: args = " .. tostring(args and args[3]))
 		-- A bare shell has nothing worth isolating, so it gets a plain split with no lease.
+		local cwd = args and pane_cwd(pane)
+		local pooled = false -- this clone asked a pool for a lease, so it is worth sweeping afterwards
 		if args then
-			local cwd = pane_cwd(pane)
 			local path, reason
 			if require("wsl").is_pane(pane) then
+				pooled = true
 				local ok, out, err = require("wsl").call("clone", pane:pane_id())
 				if ok then
 					local receipt = wezterm.json_parse(out)
@@ -339,6 +367,7 @@ local function clone_pane(direction)
 				else reason = err end
 			elseif cwd then
 				path, reason = lease_worktree(cwd)
+				pooled = path ~= cwd
 				if path == cwd then
 					local rewritten
 					rewritten, reason = native_argv(command, cwd)
@@ -357,6 +386,7 @@ local function clone_pane(direction)
 			end
 		end
 		window:perform_action(act.SplitPane(split), pane)
+		if pooled then sweep_idle_leases(pane, cwd) end
 	end)
 end
 
