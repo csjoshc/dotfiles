@@ -101,6 +101,13 @@ class MatrixTests(unittest.TestCase):
             self.matrix.validate_records([alias, copy])
         with self.assertRaisesRegex(ValueError, "missing"):
             self.matrix.validate_targets({"iterm2-mac": [row]}, {})
+        # Windows Terminal was retired as a target; neither records nor gaps may bring it back.
+        targets = {target: [row] for target in self.matrix.TARGETS}
+        gaps: dict[str, dict] = {target: {} for target in self.matrix.TARGETS}
+        with self.assertRaisesRegex(ValueError, "unexpected terminal targets"):
+            self.matrix.validate_targets({**targets, "windows-terminal": [row]}, gaps)
+        with self.assertRaisesRegex(ValueError, "unexpected gap targets"):
+            self.matrix.validate_targets(targets, {**gaps, "windows-terminal": {}})
 
     def test_matrix_includes_explicit_gaps_and_preserves_close_difference(self):
         data = self.matrix.build_matrix()
@@ -110,18 +117,18 @@ class MatrixTests(unittest.TestCase):
         self.assertIn("asks first", rows["pane.close"]["targets"]["iterm2-mac"]["description"])
         self.assertIn("agent exits first", rows["pane.close"]["targets"]["wezterm-windows"]["description"])
         self.assertEqual(set(data["sources"]), set(self.matrix.TARGETS))
-        self.assertNotIn("windows-terminal", data["sources"])
         self.assertEqual(data["verification"], "Configuration inspection only; no live GUI behavior verified.")
-        # Only Herdr has spaces; the other targets name the gap instead of reusing Cmd+Up/Down.
-        for target in ("iterm2-mac",):
-            for behavior in ("space.previous", "space.next"):
-                cell = rows[behavior]["targets"][target]
-                self.assertEqual((cell["status"], cell["chord"]), ("unsupported", ""), f"{target}/{behavior}")
-                self.assertIn("space", cell["description"])
-        for target in ("iterm2-mac",):
-            cell = rows["review.toggle"]["targets"][target]
-            self.assertEqual((cell["status"], cell["chord"]), ("unsupported", ""), target)
-            self.assertIn("reviewr", cell["description"])
+        # Every allowed status is in use, so a retired target cannot leave an orphan in the legend.
+        used = {cell["status"] for row in data["behaviors"] for cell in row["targets"].values()}
+        self.assertEqual(used, self.matrix.STATUSES)
+        # Only Herdr has spaces; iTerm2 names the gap instead of reusing Cmd+Up/Down.
+        for behavior in ("space.previous", "space.next"):
+            cell = rows[behavior]["targets"]["iterm2-mac"]
+            self.assertEqual((cell["status"], cell["chord"]), ("unsupported", ""), behavior)
+            self.assertIn("space", cell["description"])
+        cell = rows["review.toggle"]["targets"]["iterm2-mac"]
+        self.assertEqual((cell["status"], cell["chord"]), ("unsupported", ""))
+        self.assertIn("reviewr", cell["description"])
 
     def test_generated_artifacts_are_current_and_stale_output_is_rejected(self):
         result = subprocess.run([sys.executable, "-B", str(ROOT / "tools/terminal_bindings.py"), "--check"],
