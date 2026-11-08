@@ -7,6 +7,7 @@ from typing import Any
 from harnesslib import (
     GATE,
     MANAGED,
+    WORKTREE_GUARD,
     Conflict,
     Context,
     Result,
@@ -19,6 +20,7 @@ from harnesslib import (
     pack_profiles,
     replace_group,
     runs_gate,
+    runs_guard,
     worst,
 )
 
@@ -77,7 +79,13 @@ def merge_gate(data: dict[str, Any]) -> str | None:
     desired = {"matcher": gate["matcher"],
                "hooks": [{"type": "command", "command": command("python3", str(GATE)), "timeout": gate["timeout"],
                           "onFailure": gate["onFailure"]}]}
-    return replace_group(hook_groups(data, "PreToolUse"), desired, runs_gate)
+    guard = {"matcher": gate["worktree"]["matcher"],
+             "hooks": [{"type": "command", "command": command("python3", str(WORKTREE_GUARD)),
+                        "timeout": gate["worktree"]["timeout"],
+                        "onFailure": gate["worktree"]["onFailure"]}]}
+    groups = hook_groups(data, "PreToolUse")
+    return worst([replace_group(groups, desired, runs_gate),
+                  replace_group(groups, guard, runs_guard)])
 
 
 def merge_background(data: dict[str, Any], status: str) -> str | None:

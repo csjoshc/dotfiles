@@ -43,7 +43,12 @@
       "_matcher": "Bash plus the MCP tools merge-gate.py reads (MCP_KNOWN), so other calls start no Python; harness/tests pins the two together. onFailure block: Claude Code otherwise runs a call whose gate timed out or crashed.",
       "matcher": "^(Bash|mcp__.*_(create_or_update_file|delete_file|enable_auto_merge|merge_pull_request|pull_request_review_write|push_files))$",
       "timeout": 5,
-      "onFailure": "block"
+      "onFailure": "block",
+      "worktree": {
+        "matcher": "^(Edit|Write|MultiEdit)$",
+        "timeout": 5,
+        "onFailure": "block"
+      }
     },
     "safety": {
       "flag": "--coding-cli",
@@ -61,7 +66,11 @@
   "codex": {
     "gate": {
       "matcher": "^(Bash|mcp__.*)$",
-      "timeout": 5
+      "timeout": 5,
+      "worktree": {
+        "matcher": "^(apply_patch|Edit|Write|MultiEdit)$",
+        "timeout": 5
+      }
     },
     "safety": {
       "flag": "--codex",
@@ -115,7 +124,11 @@
   "devin": {
     "gate": {
       "matcher": "^(exec|write_to_process|mcp_call_tool|mcp__.*)$",
-      "timeout": 5
+      "timeout": 5,
+      "worktree": {
+        "matcher": "^(edit|write|apply_patch)$",
+        "timeout": 5
+      }
     },
     "safety": {
       "flag": "--devin",
