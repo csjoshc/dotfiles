@@ -30,4 +30,4 @@ If a PR comment is the evidence location, create the PR as a draft, attach and l
 Use a small visual only when it clarifies the change.
 Include a reviewer test plan or intentional exclusions when they add useful context.
 For production-bound changes include the pre-launch checklist and rollback plan from [PRODUCTION_CHECKLIST.md](PRODUCTION_CHECKLIST.md), with consequential risk and rollback visible in the body.
-Retain the evidence and review obligations in the [shared contract](../shared/QUALITY_RUBRIC.md#change-quality-pass).
+Retain the evidence and review obligations in the [shared contract](../shared/CHANGE_QUALITY_PASS.md).

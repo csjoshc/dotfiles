@@ -9,7 +9,7 @@ evidenced by the increment's tests and review, never by a quiz.
 
 An increment is one build wave, or one ticket in Lite mode.
 Before it starts, list the decisions it settles that cross the
-[decision boundary](../../shared/QUALITY_RUBRIC.md#change-quality-pass): a new
+[decision boundary](../../shared/CHANGE_QUALITY_PASS.md): a new
 dependency, persistence mechanism, shared mutable state, public contract, or
 responsibility transfer.
 

@@ -714,6 +714,7 @@ class TmuxShortcutTests(unittest.TestCase):
 
     @pytest.mark.slow
     @unittest.skipUnless(shutil.which('fzf') and shutil.which('zoxide'), 'requires Linux fzf and zoxide')
+    @pytest.mark.slow
     def test_prefix_shift_w_workspace_switches_creates_reuses_and_cancels(self):
         payload = b'\x02W'
         existing = self.tmux('new-session', '-d', '-s', 'targetworkspace', '-P', '-F',

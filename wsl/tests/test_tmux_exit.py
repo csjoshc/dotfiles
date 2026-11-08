@@ -8,9 +8,12 @@ import unittest
 import uuid
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[2]
 
 
+@pytest.mark.slow  # every case drives a real tmux server for about 4 s
 @unittest.skipUnless(shutil.which('tmux'), 'requires Linux tmux')
 class TmuxExitTests(unittest.TestCase):
     def setUp(self):

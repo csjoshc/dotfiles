@@ -32,8 +32,8 @@ If a skill tool is unavailable, read `~/dotfiles/skills/tdd/SKILL.md` and
 `~/dotfiles/skills/verify/SKILL.md` and follow them at the named steps below.
 
 1. Read the ticket, its Read-First files (repo paths are relative to Worktree),
-   any pointers, and the change-quality pass in
-   `~/dotfiles/skills/shared/QUALITY_RUBRIC.md`.
+   any pointers, and the change-quality pass,
+   `~/dotfiles/skills/shared/CHANGE_QUALITY_PASS.md`.
    Carry its authoring contract from the ticket into implementation and the report.
 2. Create and edit files only inside Worktree: nothing else in the primary
    checkout and nothing in a sibling worktree. Never edit a ticket or plan
@@ -61,9 +61,9 @@ If a skill tool is unavailable, read `~/dotfiles/skills/tdd/SKILL.md` and
    `--dir <Worktree>/.agent-local/logs`, so each log starts with the `state=`
    of the tree it tested; wait on each per
    `~/dotfiles/skills/shared/LONG_RUNNING_CHECKS.md` and never end your turn
-   while one runs. Never run the project's full suite; it runs once per PR, at
-   the integration gate or before `pr-create`. If Verify runs the full suite,
-   run the covering suites instead and name that deviation in your report.
+   while one runs. Never run the project's full suite; it runs once per PR,
+   before `pr-create`. If Verify runs the full suite, run the covering suites
+   instead and name that deviation in your report.
    Compare failing test ids with Baseline log: an id it lists is pre-existing,
    so report it separately; every other failure is yours.
    In Cursor, read logs through the shell; its Read tool refuses `*.log` when

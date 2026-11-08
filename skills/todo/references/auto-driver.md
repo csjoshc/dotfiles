@@ -113,7 +113,7 @@ The steps below are the orchestrator's part, the judgment and the runs the helpe
    the feature branch onto it in its worktree, then rerun the project's lint
    and the suites covering the files the rebase changed. Never `git stash`.
    At slice boundaries and before final completion, apply the
-   [change-quality pass](../../shared/QUALITY_RUBRIC.md#change-quality-pass)
+   [change-quality pass](../../shared/CHANGE_QUALITY_PASS.md)
    review budget to the aggregate proposed PR, not only the latest ticket:
    report its size, and recommend coherent splits as advice, creating no
    branches for them; the plan still lands as one PR unless the user splits it.

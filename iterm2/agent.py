@@ -43,7 +43,13 @@ from agent import (  # noqa: E402
     tab_summary,
     tint_osc,
 )
-from program_clone_lease import repository_root, rewrite, validate_session_launch  # noqa: E402
+from program_clone_lease import (  # noqa: E402
+    new_holder,
+    repository_root,
+    rewrite,
+    sweep_later,
+    validate_session_launch,
+)
 
 try:
     import iterm2
@@ -460,7 +466,7 @@ class Daemon:
         except (OSError, ValueError, subprocess.SubprocessError):
             return None, "Cannot verify the Git repository, opened a shell"
         branch = await git(cwd, "branch", "--show-current") or ""
-        argv = [TREEHOUSE, "get", "--lease", "--no-fetch"]
+        argv = [TREEHOUSE, "get", "--lease", "--no-fetch", "--lease-holder", new_holder()]
         if branch:
             argv += ["--base", branch]
         code, out, err = await run(*argv, cwd=cwd, timeout=self.lease_timeout)
@@ -468,6 +474,10 @@ class Daemon:
         if code != 0 or not path:
             return None, "No worktree, opened a shell: " + (err.strip() or out.strip() or f"exit {code}")
         return path, None
+
+    async def _sweep(self, cwd: str) -> None:
+        # Idle clone leases go back to the pool after this action, never during its own leases.
+        await asyncio.to_thread(sweep_later, dict(os.environ), cwd)
 
     async def _program(self, session):
         # (argv to relaunch or None for a bare shell, notice when the program could not be read)
@@ -528,6 +538,8 @@ class Daemon:
             cwd = await session.async_get_variable("path") or os.environ.get("HOME", "/")
             argv, notice = await self._program(session)
             await self._split(session, vertical, *await self._destination(cwd, argv, notice))
+            if argv:
+                await self._sweep(cwd)
 
         await self._exclusive(session, work)
 
@@ -573,14 +585,18 @@ class Daemon:
 
             columns = [session]
             grid = [session]
-            for _ in range(cols - 1):
-                columns.append(await cell_split(columns[-1], True))
-                grid.append(columns[-1])
-            for column in columns:
-                cell = column
-                for _ in range(rows - 1):
-                    cell = await cell_split(cell, False)
-                    grid.append(cell)
+            try:
+                for _ in range(cols - 1):
+                    columns.append(await cell_split(columns[-1], True))
+                    grid.append(columns[-1])
+                for column in columns:
+                    cell = column
+                    for _ in range(rows - 1):
+                        cell = await cell_split(cell, False)
+                        grid.append(cell)
+            finally:
+                if argv:
+                    await self._sweep(cwd)
             await self._even_out(session, grid, width // cols, height // rows)
             await session.async_activate()
 

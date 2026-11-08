@@ -161,6 +161,7 @@
         "agents/**",
         "bootstrap.sh",
         "claude/themes/**",
+        "freebuff/**",
         "lib/common.sh",
         "lib/links.sh",
         "tools/dt.py",
@@ -383,10 +384,14 @@
       "owns": [
         "agents/**",
         "bootstrap-wsl.sh",
+        "freebuff/**",
         "fresh/**",
         "git/**",
         "lib/common.sh",
+        "linux/lib/agents.sh",
+        "linux/lib/config.sh",
         "linux/lib/packages.sh",
+        "linux/lib/packs.sh",
         "linux/lib/shell.sh",
         "theme/palette.json",
         "tools/dt.py",
@@ -421,6 +426,17 @@
       "check": ["python3", "-B", "harness/apply.py", "--check", "--profile", "wsl", "claude.deny", "claude.gate", "codex.gate", "devin.gate", "opencode.gate", "opencode.permissions", "omp.gate", "omp.defaults", "omp.herdr", "claude.safety", "codex.safety", "devin.safety", "opencode.safety", "omp.safety", "claude.lint", "devin.lint", "omp.lint", "opencode.lint"],
       "apply": ["python3", "harness/apply.py", "--profile", "wsl", "claude.deny", "claude.gate", "codex.gate", "devin.gate", "opencode.gate", "opencode.permissions", "omp.gate", "omp.defaults", "omp.herdr", "claude.safety", "codex.safety", "devin.safety", "opencode.safety", "omp.safety", "claude.lint", "devin.lint", "omp.lint", "opencode.lint"],
       "activate": {"kind": "restart", "safe": false, "hint": "start a fresh agent session; trust new Codex hooks in /hooks"}
+    },
+    {
+      "id": "freebuff-herdr",
+      "title": "Freebuff build reports to Herdr (local patch)",
+      "platforms": ["linux"],
+      "owns": [
+        "freebuff/build-herdr.sh",
+        "freebuff/patches/**"
+      ],
+      "check": ["bash", "freebuff/build-herdr.sh", "--installed"],
+      "activate": {"kind": "none", "safe": true, "hint": "run ./bootstrap-wsl.sh; it rebuilds the pinned Freebuff release"}
     },
     {
       "id": "herdr-runtime",

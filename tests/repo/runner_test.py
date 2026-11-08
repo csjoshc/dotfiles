@@ -138,6 +138,7 @@ def test_terminating_the_runner_stops_container_suites(tmp_path):
 
 
 @off_linux
+@pytest.mark.slow
 def test_a_container_suite_over_budget_only_is_marked(tmp_path):
     fake_tools(tmp_path / "bin", "exit 7")
     uid = f"test-{uuid.uuid4().hex}"  # a private gate, as in the SIGTERM test
@@ -163,15 +164,60 @@ def test_fast_starts_no_container(tmp_path):
         assert "WSL bridge and zsh hook: left out under --fast" in result.stdout, result.stdout
 
 
+@pytest.mark.skipif(sys.platform != "darwin", reason="only macOS has the app sections to skip")
 def test_a_missing_app_is_a_skip_that_only_strict_fails():
     env = {"WEZTERM_BIN": "/nonexistent/wezterm"}
-    result = run("--wezterm", env=env)
+    result = run("--fast", "--wezterm", env=env)
     assert has_line(r"^skip wezterm: missing: .+\) [0-9]+s$", result.stdout), "the reason, then the duration"
     assert result.returncode == 0
     assert "0 passed, 0 failed, 1 skipped" in result.stdout
-    strict = run("--strict", "--wezterm", env=env)
+    strict = run("--strict", "--fast", "--wezterm", env=env)
     assert strict.returncode == 1
     assert "strict: wezterm skipped" in strict.stdout
+
+
+BRIDGE = RUN.parents[1] / "wezterm/tests/wsl_bridge.sh"
+
+
+def test_the_wsl_bridge_check_without_an_engine_is_a_note_that_only_strict_fails(no_engine):
+    path, log = no_engine
+    # Both flags set explicitly: this test itself runs under tests/run.sh --fast, which exports TESTS_FAST=1.
+    env = {**os.environ, **path, "TESTS_FAST": "0", "WEZTERM_TEST_STRICT": "0"}
+    plain = subprocess.run([BRIDGE], env=env, capture_output=True, text=True, timeout=30)
+    assert (plain.returncode, plain.stdout.count("missing: docker")) == (0, 1), plain.stdout + plain.stderr
+    assert has_line(r"^WSL BRIDGE: missing: docker \(", plain.stdout), plain.stdout
+    assert "info" in log.read_text()  # the engine probe ran, not a bypass of the container path
+    strict = subprocess.run([BRIDGE], env={**env, "WEZTERM_TEST_STRICT": "1"}, capture_output=True, text=True, timeout=30)
+    assert (strict.returncode, "WSL BRIDGE: missing: docker" in strict.stdout) == (1, True), strict.stdout
+    log.unlink()
+    fast = subprocess.run([BRIDGE], env={**env, "TESTS_FAST": "1"}, capture_output=True, text=True, timeout=30)
+    assert (fast.returncode, log.exists()) == (0, False), fast.stdout
+    assert "WSL bridge and zsh hook: left out under --fast" in fast.stdout
+
+
+def test_strict_reaches_the_wezterm_suite_as_wezterm_test_strict(scoped, tmp_path):
+    # tests/suites/wezterm.sh hands --strict on; the bridge check reads it to fail on a missing engine.
+    repo, run_sh = scoped
+    (repo / "wezterm/tests").mkdir(parents=True)
+    suite = repo / "wezterm/tests/run.sh"
+    suite.write_text('#!/bin/sh\necho "bridge strict=${WEZTERM_TEST_STRICT-unset}"\n')
+    suite.chmod(0o755)
+    (repo / "tests/terminal_bindings_test.py").write_text("")  # run_wezterm runs it first
+    app = tmp_path / "wezterm"
+    app.write_text("#!/bin/sh\n")
+    app.chmod(0o755)
+    result, _ = run_sh("--strict", "--wezterm", WEZTERM_BIN=str(app))
+    assert "bridge strict=1" in result.stdout, result.stdout
+    result, _ = run_sh("--wezterm", WEZTERM_BIN=str(app))
+    assert "bridge strict=0" in result.stdout, result.stdout
+@pytest.mark.skipif(sys.platform == "darwin", reason="macOS runs the app sections")
+@pytest.mark.slow
+def test_wezterm_off_macos_runs_its_app_free_sections():
+    # No app here, so the suite runs the tmux, Herdr, notify and node checks instead of skipping.
+    result = run("--fast", "--wezterm", env={"WEZTERM_BIN": "/nonexistent/wezterm"})
+    assert not has_line(r"^skip wezterm:", result.stdout), result.stdout
+    assert has_line(r"^(pass|fail) wezterm [0-9]+s$", result.stdout), result.stdout
+    assert "no WezTerm app" in result.stdout, result.stdout
 
 
 def test_bootstrap_without_uv_is_a_missing_skip(tmp_path):
@@ -244,7 +290,8 @@ def test_an_unknown_flag_exits_2():
 
 @pytest.mark.skipif(sys.platform != "linux", reason="the WSL runner requires Linux and its Bash")
 @pytest.mark.parametrize("check_status", [0, 1], ids=["all-pass", "all-fail"])
-def test_wsl_runner_runs_parallel_pytest_then_every_ubuntu_check(tmp_path, check_status):
+@pytest.mark.parametrize("shared", [True, False], ids=["shared", "no-shared"])
+def test_wsl_runner_runs_parallel_pytest_then_every_ubuntu_check(tmp_path, check_status, shared):
     repo = tmp_path / "repo"
     tests = repo / "wsl/tests"
     tests.mkdir(parents=True)
@@ -271,21 +318,24 @@ def test_wsl_runner_runs_parallel_pytest_then_every_ubuntu_check(tmp_path, check
     for name in ("git", "jq", "zsh", "tmux", "node"):
         (tools / name).symlink_to(shutil.which("true"))
     result = subprocess.run(
-        ["bash", str(tests / "run.sh"), "--strict"], cwd=tmp_path,
+        ["bash", str(tests / "run.sh"), "--strict", *([] if shared else ["--no-shared"])], cwd=tmp_path,
         env={**os.environ, "PATH": f"{tools}{os.pathsep}{os.environ['PATH']}"},
         capture_output=True, text=True, timeout=10,
     )
     assert result.returncode == check_status, result.stdout + result.stderr
     calls = [json.loads(line) for line in log.read_text().splitlines()]
     # After the wsl tests, the Ubuntu-only checks the retired hosted linux job ran, even past a failure.
-    assert [[c[0], c[1]] for c in calls[1:]] == [
+    # --no-shared (tests/run.sh on native Linux, whose bootstrap suite runs those files) keeps only the
+    # wezterm suite's tmux overlay test, which never runs on Linux otherwise.
+    ubuntu_checks = [
         ["python3", ["-B", "-I", "tests/terminal/tmux_conf_test.py"]],
-        ["python3", ["-B", "-I", "wezterm/tests/tmux_wsl_test.py"]],
         ["uv", ["run", "-q", "--", "python", "-B", "tests/dt/dt_platform_test.py", "-v"]],
         ["uv", ["run", "-q", "--", "python", "-B", "-m", "pytest", "-q", "-p", "no:cacheprovider",
                 "tests/bootstrap/commit_msg_guard_test.py", "tests/bootstrap/link_helpers_test.py", "tests/git"]],
         ["python3", ["-B", "-I", "tests/bootstrap/notes_store_test.py"]],
-    ], calls
+    ] if shared else []
+    assert [[c[0], c[1]] for c in calls[1:]] == [
+        ["python3", ["-B", "-I", "wezterm/tests/tmux_wsl_test.py"]], *ubuntu_checks], calls
     command, args, cwd, strict = calls[0]
     assert command == "uv", calls
     assert args[:11] == ["run", "-q", "--", "python", "-B", "-m", "pytest", "-q",
@@ -348,6 +398,7 @@ def test_changed_with_nothing_changed_runs_nothing(scoped):
     assert "changed: nothing differs from HEAD; nothing to run" in result.stdout
 
 
+@pytest.mark.slow
 def test_changed_runs_only_the_mapped_pytest_paths(scoped):
     repo, run_sh = scoped
     (repo / "docs").mkdir()
@@ -361,6 +412,7 @@ def test_changed_runs_only_the_mapped_pytest_paths(scoped):
     assert uv_calls["bootstrap"].split()[-2:] == ["tests/bootstrap", "tests/repo"], result.stdout
 
 
+@pytest.mark.slow
 def test_changed_leaves_out_e2e_and_a_plain_run_keeps_it(scoped):
     repo, run_sh = scoped
     (repo / "lib").mkdir()
@@ -397,6 +449,7 @@ def test_e2e_without_changed_or_with_fast_is_a_usage_error_in_any_order(scoped):
         assert has_line(r"^usage: tests/run\.sh .*--e2e", result.stdout), result.stdout
 
 
+@pytest.mark.slow
 def test_changed_runs_only_the_skills_files_scope_names(scoped):
     repo, run_sh = scoped
     (repo / "skills/a/SKILL.md").write_text("x\n")
@@ -415,6 +468,7 @@ def test_changed_runs_only_the_bootstrap_files_scope_names(scoped):
     assert uv_calls["bootstrap"].split()[-2:] == ["tests/bootstrap/a_test.py", "tests/repo"], result.stdout
 
 
+@pytest.mark.slow
 def test_changed_runs_a_fixed_worker_count_and_a_plain_run_runs_auto(scoped):
     repo, run_sh = scoped
     workers = re.search(r"^\s*changed_workers=(\S+)$", RUN.read_text(), re.MULTILINE)
@@ -430,6 +484,7 @@ def test_changed_runs_a_fixed_worker_count_and_a_plain_run_runs_auto(scoped):
 
 
 
+@pytest.mark.slow
 def test_fast_runs_every_suite_without_the_slow_tier_and_says_so(scoped):
     _, run_sh = scoped
     result, uv_calls = run_sh("--fast")
@@ -440,6 +495,7 @@ def test_fast_runs_every_suite_without_the_slow_tier_and_says_so(scoped):
     assert "slow" not in uv_calls["bootstrap"] and "left out" not in result.stdout, "a plain suite run keeps every tier"
 
 
+@pytest.mark.slow
 def test_changed_keeps_the_slow_tier_even_for_a_change_no_group_covers(scoped):
     # Skipping slow tests for an unmapped path or the runner would skip the tests that cover them.
     repo, run_sh = scoped
@@ -501,6 +557,7 @@ def test_a_suite_with_no_run_function_fails_instead_of_passing(scoped):
     assert result.returncode == 1, result.stdout
 
 
+@pytest.mark.slow
 def test_nothing_collected_passes_under_fast_and_fails_otherwise(scoped):
     # A skills file that is all slow tests collects nothing once --fast filters it: pytest exits 5.
     repo, run_sh = scoped

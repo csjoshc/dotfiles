@@ -1,6 +1,7 @@
 # Blocks commits with secrets, static-analysis failures or stale terminal references.
 # Static tools are local; the stdlib-only reference hook uses pre-commit's Python environment.
 # Enable: pre-commit install. Run all: pre-commit run -a. Windows/WSL: see docs/windows.md.
+default_stages: [pre-commit]
 repos:
   - repo: local
     hooks:

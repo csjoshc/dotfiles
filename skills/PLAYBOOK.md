@@ -31,7 +31,7 @@ Before stating what a skill does or advising that a step be skipped, read that s
 
 ### Authoring and review workflow map
 
-The [shared change-quality contract](shared/QUALITY_RUBRIC.md#change-quality-pass) owns the rubric.
+The [shared change-quality contract](shared/CHANGE_QUALITY_PASS.md) owns the rubric.
 This map owns navigation; skills own execution and evals check behavior.
 Carry the same claims forward in the existing ticket, chat brief, or PR body, not a new document per stage.
 

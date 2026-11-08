@@ -36,11 +36,13 @@ class PromptAppearanceTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         return result.stdout.strip().splitlines()[-1].removeprefix("CONFIG=")
 
+    @pytest.mark.slow
     def test_dark_or_missing_file_uses_the_default_config(self):
         self.assertEqual(self.prompt_config(), "unset")
         self.state.write_text("dark\n")
         self.assertEqual(self.prompt_config(), "unset")
 
+    @pytest.mark.slow
     def test_light_uses_a_latte_copy_of_the_config(self):
         self.state.write_text("light\n")
         self.assertEqual(self.prompt_config(), str(self.light))
@@ -58,6 +60,7 @@ class PromptAppearanceTests(unittest.TestCase):
         state.write_text('light\n')
         self.assertEqual(self.prompt_config(shell="wsl/zshrc"), str(self.light))
 
+    @pytest.mark.slow
     def test_the_copy_follows_edits_to_the_config(self):
         self.state.write_text("light\n")
         self.prompt_config()
@@ -72,6 +75,7 @@ class PromptAppearanceTests(unittest.TestCase):
         self.assertEqual(self.prompt_config("/elsewhere.toml"), "/elsewhere.toml")
 
     @unittest.skipUnless(STARSHIP, "starship is not installed")
+    @pytest.mark.slow
     def test_the_latte_palette_renders_latte_mauve(self):
         self.state.write_text("light\n")
         config = self.prompt_config()

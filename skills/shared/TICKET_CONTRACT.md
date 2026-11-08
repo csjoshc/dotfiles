@@ -104,7 +104,7 @@ Required sections, in this order:
 Optional, only when they have content: `## Not Doing`, `## Docs to Update`, `## Assumptions`, `## Failure Protocol` (only to override the default).
 Name documentation updates when existing documentation would become inaccurate; record them in Scope or Notes, or use `## Docs to Update` when a separate list helps.
 
-Establish the [authoring contract](QUALITY_RUBRIC.md#change-quality-pass) in these existing sections before delegation.
+Establish the [authoring contract](CHANGE_QUALITY_PASS.md) in these existing sections before delegation.
 Scope holds intent and delivery; Notes holds structure, consumers, and approved decisions; ACs/Verify hold the evidence obligations.
 No extra table columns or contract document are required.
 
@@ -156,7 +156,8 @@ A ticket with `Type: integration-gate` changes no code and verifies the integrat
 Create a gate when separate integration evidence is needed; a slice does not need one by default.
 Use real services or inputs when they are necessary to prove the behavior.
 State the gate's checks and required evidence in its existing AC and Verify sections.
-A gate's Verify runs the project's full suite (for example `tests/run.sh --strict`).
+Plan a gate as checks at the seams its tickets meet plus one smoke run through the assembled path: one AC row per seam (two callers on one lock, a killed holder, the engine stopped), each able to fail.
+The full suite runs once per PR before `pr-create`; a gate repeats it only when the suite is itself the integration under test.
 Optional sections:
 
 - `## Silent Failure Detection`: a relevant check for a plausible silent failure.

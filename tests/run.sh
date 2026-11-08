@@ -6,7 +6,7 @@
 #              involved; they need bash, git, python3, jq and uv (skipped as missing without uv).
 #   iterm2     iterm2/tests: Dynamic Profile, daemon against a fake API, notify dual-mode, installer.
 #   wezterm    wezterm/tests/run.sh: the Lua config, notify.sh in a private mux, the OMP and opencode
-#              checks. Needs the WezTerm app; skipped with a note when it is not installed.
+#              checks. The app sections need the WezTerm app (macOS); the tmux, Herdr and node checks run anywhere.
 #   wsl        wsl/tests/run.sh: the Ubuntu runtime (zshrc, tmux macros, agent hooks, packages).
 #   windows    windows/tests/run.ps1: the PowerShell contracts that do not need native Windows.
 #   skills     every tracked skills/**/test_*.py (merge gate, skillsmith, sync, tdd, reviews) via uv,
@@ -21,7 +21,8 @@
 # --fast is the edit-loop gate: every suite, without the e2e and slow tiers (pytest `-m "not e2e and not slow"`,
 # and the real-mux and real-tmux sections of the wezterm suite), and without the wsl and windows suites
 # (neither has a fast tier, on Linux too) or wezterm's WSL bridge section, so it starts no container.
-# It must stay under 30 s.
+# The target is 30 s on a quiet machine; nothing enforces it. When it drifts, `--durations=30` on the
+# pytest runs names the tests to tier: one over 1 s that starts processes is `slow`.
 # --changed runs only what tests/suites.toml maps the change to: the paths that differ from the
 # merge-base with REF (default origin/main), working tree and untracked files included. tests/scope.py
 # prints why each path runs what it runs; a path the map does not know runs everything. It also leaves

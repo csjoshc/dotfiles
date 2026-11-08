@@ -130,6 +130,7 @@ def test_a_failing_pack_brew_only_warns(lib, acme):
     assert has_line(r"^WARN .*brew bundle failed for acme-pack", result.stdout), result.stdout
 
 
+@pytest.mark.slow
 def test_private_skills_stay_in_the_pack(lib, acme):
     out = lib.add(acme).stdout
     assert has_line(r"skills: reconcile .*native", out), out

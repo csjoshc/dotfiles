@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 
 REPO = Path(__file__).resolve().parents[2]
-HELPER = ("tests/container/run.sh", "tests/container/gate_lock.py", "tests/host_env.sh")
+HELPER = ("tests/container/run.sh", "skills/shared/scripts/gate_lock.py", "tests/host_env.sh")
 DOCKERFILE = "tests/container/Dockerfile"
 
 
@@ -157,11 +157,14 @@ def test_budget_mode_reaches_container(repo: Path, env: dict[str, str]):
 
 
 def test_orphaned_containers_are_removed_under_the_gate(repo: Path, env: dict[str, str]):
-    (Path(env["FAKE_DOCKER_DIR"]) / "ps").write_text("0123abcd\n4567ef01\n")
+    # The name carries the owning pid: a dead owner's container goes, a live owner's (a run on an older
+    # helper that never took this gate) stays. This test's own pid is the live one; Linux pids stay below 4194304.
+    (Path(env["FAKE_DOCKER_DIR"]) / "ps").write_text(f"dotfiles-test-4194304\ndotfiles-test-{os.getpid()}\ndotfiles-test-4194305\n")
     result, calls = run_once(repo, env)
     assert result.returncode == 0, result.stderr
     build = next(i for i, c in enumerate(calls) if c.startswith("build "))
-    assert calls[:build][-2:] == ["ps -aq --filter name=^dotfiles-test-", "rm -f 0123abcd 4567ef01"]
+    assert calls[:build][-2:] == ["ps -a --filter name=^dotfiles-test- --format {{.Names}}",
+                                  "rm -f dotfiles-test-4194304 dotfiles-test-4194305"]
 
 
 def test_inner_exit_three_is_not_no_engine(repo: Path, env: dict[str, str]):
