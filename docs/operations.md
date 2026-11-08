@@ -103,7 +103,6 @@ Its pane and server constraints are in `wezterm/docs/api-gotchas.md`; do not res
 ## Shortcuts
 
 The generated `docs/terminal-bindings.md` covers iTerm2 (Mac) and WezTerm (Mac and Windows).
-Bootstrap no longer manages Windows Terminal bindings; see `docs/windows.md#terminal-and-development-workflow`.
 `Cmd+/` (`Alt+/` on Windows) opens each terminal's shortcut helper.
 Change a shortcut through `PARITY.md` and the native definitions it names, never here.
 
@@ -162,7 +161,7 @@ The WezTerm suite drives `notify.sh` against real panes in a throwaway mux serve
 
 ## WezTerm on Windows
 
-Windows host setup, WSL and both frontends: `docs/windows.md`; host requirements: `BOM.md#windows` and `BOM.md#wezterm`.
+Windows host setup, WSL and WezTerm: `docs/windows.md`; host requirements: `BOM.md#windows` and `BOM.md#wezterm`.
 The Windows modifier map lives in `wezterm/lib/platform.lua` and the resulting chords in `docs/terminal-bindings.md`; `wezterm/tests/windows_test.lua` loads the config as Windows on a Mac and fails when a Mac shortcut has no Windows counterpart.
 
 Install the frontend alone: clone this repo, then `pwsh -ExecutionPolicy Bypass -File wezterm\install.ps1` (add `-DryRun` to preview, `-Check` for a health report).

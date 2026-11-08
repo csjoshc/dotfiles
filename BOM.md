@@ -19,7 +19,7 @@ States, activation and platform limits: [After a pull](docs/operations.md#after-
 - Homebrew installs bottles and casks without Xcode or Command Line Tools; a formula built from source needs compatible tools.
   macOS requires admin authorization to install or switch Apple developer tools, so prefer bottles when available.
   The OpenCode CLI uses its upstream per-user installer and does not need Xcode or Homebrew.
-- Windows prerequisites and frontends: [Windows](#windows).
+- Windows prerequisites and frontend: [Windows](#windows).
 
 ## Tools
 
@@ -54,7 +54,7 @@ States, activation and platform limits: [After a pull](docs/operations.md#after-
 
 - WSL2 with an initialized Ubuntu-24.04 distro; `bootstrap.ps1` configures its Linux environment and native host.
 - PowerShell 7.3+.
-- Windows Terminal and WezTerm both run login zsh in WSL; setup and differences are in `docs/windows.md`.
+- WezTerm runs login zsh in WSL; setup and differences are in `docs/windows.md`.
 - WezTerm via `winget install wezterm` or the nightly from https://wezfurlong.org/wezterm/install/windows.html.
 - Native host apps are declared in `windows/packages.json` and installed by `bootstrap.ps1`.
 - JetBrainsMono Nerd Font is installed per-user; `windows/lib/fonts.ps1` owns its version, files and registration details.

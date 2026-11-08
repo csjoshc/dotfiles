@@ -11,14 +11,10 @@ code, arguments we pass through shells, or live-machine state - no gate sees the
   distro names contain no spaces; names with spaces (imported distros) cannot be
   passed name-based at all — use `--distribution-id <registry guid>` instead.
 - **Shells disagree on quoting.** `cmd /c` passes embedded quotes through;
-  PowerShell (`PSNativeCommandArgumentPassing`) may escape them; Terminal's own
-  commandline parser preserves them. The only form that works everywhere is a
-  flat, unquoted, no-space token. Prefer `env KEY=csv bash script` over
-  `KEY="json" bash script` when values pass through more than one layer.
-- **Measure Terminal identity in the actual WSL launch.** `WT_SESSION` and
-  `WT_PROFILE_ID` reached the Bootstrap profile's WSL shells in a native Terminal
-  desktop run, with distinct sessions for split panes. Do not assume every launch
-  propagates them; use the TTY and process as independent identity evidence.
+  PowerShell (`PSNativeCommandArgumentPassing`) may escape them. The only form
+  that works everywhere is a flat, unquoted, no-space token. Prefer
+  `env KEY=csv bash script` over `KEY="json" bash script` when values pass
+  through more than one layer.
 
 ## PowerShell
 - **`-ErrorAction SilentlyContinue` is not honored on some provider cmdlets**
@@ -35,7 +31,7 @@ code, arguments we pass through shells, or live-machine state - no gate sees the
 ## Live machine drift
 - **Treat "still failing" as machine drift until proven code.** Interruptions
   leave half-states tests never model: fonts extracted without HKCU
-  registration, receipts without files, stale in-memory Terminal windows.
+  registration, receipts without files.
   Run `python -B tools/dt.py` from the primary checkout before changing host settings, and `dt` inside WSL for Linux settings.
   See `docs/operations.md#after-a-pull-dt` for owner checks and activation; bootstrap no longer accepts `-Status`.
 - **Registry distribution GUIDs change on re-registration** (they live under

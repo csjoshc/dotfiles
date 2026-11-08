@@ -14,7 +14,6 @@ Run these checks from the repository root after changing Windows or WSL code:
 
 - `pwsh -File windows/tests/obsidian_acceptance.ps1` checks the Obsidian renderer and registered startup vaults. Launch Obsidian normally before running it.
 - Set `WEZTERM_TEST_TMUX_GUI=1` and run `python -X utf8 -B wezterm/tests/windows_tmux_test.py -v` from a Windows desktop to test moving a live WSL pane into another window. The test owns its WezTerm process and tmux socket.
-- `python windows/tests/notifications_live.py -v` sends real WinRT notifications. Run it only on an interactive Windows desktop; it removes only its own test toast.
 
 The WSL test suite needs a Git checkout because it exercises repository enrollment. Offline contracts do not establish authenticated agent workflows, native keyboard or mouse input, or real remote vault synchronization. See [the Windows guide](windows.md) for setup behavior and platform differences.
 
@@ -42,7 +41,6 @@ Those runs skip two cases everywhere (macOS `KERN_PROCARGS2`, and the known `tes
 
 Run these with `BOOTSTRAP_TMUX_FRONTEND` and `TMUX` cleared.
 
-Not covered here: the jittery Windows Terminal click (a person has to click).
 Git for Windows has no `init.templateDir`, so its template check does not apply.
 The WSL template blocks `git update-ref -d refs/heads/main`, and a linked-worktree commit warns about a dirty or off-`main` primary checkout.
 
