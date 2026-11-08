@@ -9,7 +9,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from assertions.review import review_report  # noqa: E402
-from catalog import SUITES, SUPPORTED_FRONTENDS, required_sources  # noqa: E402
+from catalog import FRONTENDS, SUITES, required_sources  # noqa: E402
 
 
 def catalog_errors():
@@ -45,34 +45,30 @@ def provenance_errors(report, root=ROOT):
     before, after = report.get('settings_hashes'), report.get('settings_hashes_end')
     if not isinstance(before, dict) or not before or before != after:
         errors.append('Settings start/end hashes missing or changed')
-    elif any(not isinstance(name, str) or name not in {'terminal-stable', 'terminal-unpackaged', 'wezterm-config', 'wezterm-local'}
+    elif any(not isinstance(name, str) or name not in {'wezterm-config', 'wezterm-local'}
              or not isinstance(value, str) or (re.fullmatch(r'[a-fA-F0-9]{64}', value) is None
                                                and not (name == 'wezterm-local' and value == 'absent'))
              for name, value in before.items()):
         errors.append('Settings provenance must contain logical names and SHA-256 hashes')
-    elif report.get('frontend') == 'WezTerm' and set(before) != {'wezterm-config', 'wezterm-local'}:
+    elif set(before) != {'wezterm-config', 'wezterm-local'}:
         errors.append('Missing WezTerm configuration provenance')
-    elif report.get('frontend') == 'Terminal' and not set(before) <= {'terminal-stable', 'terminal-unpackaged'}:
-        errors.append('Missing Terminal settings provenance')
-    if report.get('frontend') == 'WezTerm':
-        overlay = root / 'wezterm/local.lua'
-        resolved = overlay.resolve()
-        if not resolved.is_relative_to(root.resolve()):
-            errors.append('WezTerm optional overlay escapes repository')
-        elif (overlay.exists() or overlay.is_symlink()) and not overlay.is_file():
-            errors.append('WezTerm optional overlay is present but is not a readable configuration file')
-        else:
-            current = hashlib.sha256(overlay.read_bytes()).hexdigest() if overlay.is_file() else 'absent'
-            observed = before.get('wezterm-local') if isinstance(before, dict) else None
-            if not isinstance(observed, str) or observed.lower() != current:
-                errors.append('WezTerm optional overlay presence/content changed or unrecorded')
+    overlay = root / 'wezterm/local.lua'
+    resolved = overlay.resolve()
+    if not resolved.is_relative_to(root.resolve()):
+        errors.append('WezTerm optional overlay escapes repository')
+    elif (overlay.exists() or overlay.is_symlink()) and not overlay.is_file():
+        errors.append('WezTerm optional overlay is present but is not a readable configuration file')
+    else:
+        current = hashlib.sha256(overlay.read_bytes()).hexdigest() if overlay.is_file() else 'absent'
+        observed = before.get('wezterm-local') if isinstance(before, dict) else None
+        if not isinstance(observed, str) or observed.lower() != current:
+            errors.append('WezTerm optional overlay presence/content changed or unrecorded')
     if not report.get('started_at') or not report.get('completed_at'):
         errors.append('Missing run start/completion timestamps')
     return errors
 
 
-MATRIX = frozenset((frontend, suite) for suite, frontends in SUPPORTED_FRONTENDS.items()
-                   for frontend in frontends)
+MATRIX = frozenset((frontend, suite) for frontend in FRONTENDS for suite in SUITES)
 
 
 def acceptance_errors(run_dirs, root=ROOT, *, require_matrix=True):

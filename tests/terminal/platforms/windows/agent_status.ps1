@@ -57,14 +57,9 @@ function Invoke-UatBackgroundWaitingStatus {
     $observation=Wait-Uat {
         $state=Get-UatState
         $title=Get-UatTabTitle $state $targetTab
-        $visible=$false
-        if ($script:Frontend -eq 'WezTerm') {
-            $pending=Get-UatPrivateStatus
-            $visible=$pending.ContainsKey([string]$waiting.pane_session) -and
-                $pending[[string]$waiting.pane_session].StartsWith('waiting:')
-        } else {
-            $visible=$title.StartsWith('[waiting] UAT · ')
-        }
+        $pending=Get-UatPrivateStatus
+        $visible=$pending.ContainsKey([string]$waiting.pane_session) -and
+            $pending[[string]$waiting.pane_session].StartsWith('waiting:')
         if ($visible -and "$($state.selected_tab)" -cne $targetTab) {
             @{state=$state;title=$title;visible=$visible}
         }
@@ -79,14 +74,11 @@ function Invoke-UatBackgroundWaitingStatus {
         $state=Get-UatState
         if ($state -and "$($state.selected_tab)" -ceq $targetTab) { $state }
     } 'worker tab focused to acknowledge waiting status'
-    $clearedAfterFocus=$false
-    if ($script:Frontend -eq 'WezTerm') {
-        $null=Wait-Uat {
-            $status=Get-UatPrivateStatus
-            -not $status.ContainsKey([string]$waiting.pane_session)
-        } 'WezTerm clears the background status after the pane is focused'
-        $clearedAfterFocus=$true
-    }
+    $null=Wait-Uat {
+        $status=Get-UatPrivateStatus
+        -not $status.ContainsKey([string]$waiting.pane_session)
+    } 'WezTerm clears the background status after the pane is focused'
+    $clearedAfterFocus=$true
     $focusedScreenshot=Save-UatDesktopScreenshot 'agent-waiting-focused'
     $focusedCapture=$script:lastDesktopCaptureBounds
 
@@ -95,12 +87,7 @@ function Invoke-UatBackgroundWaitingStatus {
         $row=Get-UatReceipt 'moved'
         if ($row.ContainsKey('agent_status') -and $row.agent_status.state -eq 'clear') { $row }
     } 'production clear hook receipt'
-    $clearState=Wait-Uat {
-        $state=Get-UatState
-        if ($script:Frontend -eq 'WezTerm') { $state }
-        elseif (-not (Get-UatTabTitle $state $targetTab).StartsWith('[waiting] UAT · ')) { $state }
-    } 'native title or status cleared'
-    if ($script:Frontend -eq 'Terminal') { $clearedAfterFocus=$false }
+    $clearState=Wait-Uat { Get-UatState } 'native state after the clear hook'
     Start-Sleep -Seconds 2
     $clearScreenshot=Save-UatDesktopScreenshot 'agent-waiting-cleared'
     $clearCapture=$script:lastDesktopCaptureBounds

@@ -13,7 +13,7 @@ SPEC.loader.exec_module(coverage)
 
 
 class CoverageTests(unittest.TestCase):
-    def test_desktop_suite_matrix_rejects_frontend_pairs_without_an_adapter(self):
+    def test_desktop_suite_matrix_accepts_only_the_wezterm_frontend(self):
         import subprocess
         import sys
 
@@ -21,18 +21,19 @@ class CoverageTests(unittest.TestCase):
 
         self.assertEqual(suite_matrix('WezTerm', 'Appearance'),
                          [dict(frontend='WezTerm', suite='Appearance')])
-        with self.assertRaisesRegex(ValueError, 'Unsupported'):
-            suite_matrix('Terminal', 'Appearance')
-        with self.assertRaisesRegex(ValueError, 'Unsupported'):
-            suite_matrix('Both', 'Appearance')
-        with self.assertRaisesRegex(ValueError, 'not supported'):
-            coverage.required_sources('Terminal', 'Appearance')
+        self.assertEqual(suite_matrix('WezTerm', 'All'),
+                         [dict(frontend='WezTerm', suite=suite) for suite in ('Native', 'Macros', 'Appearance')])
+        for frontend in ('Terminal', 'Both'):
+            with self.subTest(frontend=frontend), self.assertRaisesRegex(ValueError, 'Unknown frontend'):
+                suite_matrix(frontend, 'Native')
+        with self.assertRaisesRegex(ValueError, 'Unknown frontend'):
+            coverage.required_sources('Terminal', 'Native')
         result = subprocess.run(
             [sys.executable, str(Path(__file__).resolve().parents[1] / 'catalog.py'),
-             '--matrix', '--frontend', 'Terminal', '--suite', 'Appearance'],
+             '--matrix', '--frontend', 'Terminal', '--suite', 'Native'],
             capture_output=True, text=True, timeout=10)
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn('Unsupported frontend/suite combination: Terminal/Appearance', result.stderr)
+        self.assertIn("invalid choice: 'Terminal'", result.stderr)
 
 class EvidenceGateTests(unittest.TestCase):
     def setUp(self):
@@ -49,8 +50,9 @@ class EvidenceGateTests(unittest.TestCase):
         self.assertIn('wsl/clone.sh', sources)
         self.assertIn('wsl/notify.sh', sources)
         self.assertIn('wsl/inline-image.py', sources)
-        native = coverage.required_sources('Terminal', 'Native')
+        native = coverage.required_sources('WezTerm', 'Native')
         self.assertIn('wsl/open-image.py', native)
+        self.assertIn('wezterm/wsl_bridge.py', native)
         self.assertIn('wsl/open-file.py', native)
         self.assertIn('wezterm/lib/look.lua', coverage.required_sources('WezTerm', 'Appearance'))
         self.assertTrue(all((coverage.ROOT / name).is_file() for name in sources))
@@ -59,14 +61,13 @@ class EvidenceGateTests(unittest.TestCase):
 
     def test_matrix_needs_explicit_whole_runs(self):
         self.assertTrue(coverage.acceptance_errors([], coverage.ROOT))
-        self.assertIn(('WezTerm', 'Appearance'), coverage.MATRIX)
-        self.assertNotIn(('Terminal', 'Appearance'), coverage.MATRIX)
+        self.assertEqual(coverage.MATRIX, {('WezTerm', suite) for suite in ('Native', 'Macros', 'Appearance')})
 
     def test_fresh_review_checks_three_image_frames_and_driver_failures(self):
         from unittest.mock import patch
 
         from assertions.review import review_report
-        report = dict(frontend='Terminal', suite='Macros', nonce='test', profile='p',
+        report = dict(frontend='WezTerm', suite='Macros', nonce='test', profile='p',
                       cases=[dict(id='macro-image-redraw', evidence=dict(image=dict(returncode=0), same_worker=True),
                                   screenshot='macro-image-redraw.png')])
         with tempfile.TemporaryDirectory() as temp:
@@ -92,21 +93,26 @@ class EvidenceGateTests(unittest.TestCase):
 
         from assertions import review
 
-        receipt = dict(nonce='test', label='moved', profile='profile', pane_session='session',
+        receipt = dict(nonce='test', label='moved', profile='profile', pane_session='12',
                        tty='/dev/pts/1', pid=12, cwd='/home/test',
                        agent_status=dict(state='waiting', returncode=0),
-                       notification_route={'WT_SESSION': 'session', 'TMUX_PANE': None})
+                       notification_route={'WEZTERM_PANE': '12', 'WEZTERM_AGENT_STATUS_DIR': '/tmp/status'})
         clear = dict(receipt, agent_status=dict(state='clear', returncode=0))
-        evidence: dict[str, Any] = dict(receipt=receipt, clear_receipt=clear, target_tab='target',
-                        foreground_tab='other', focused_tab='target',
-                        target_title='[waiting] UAT · repo@branch', clear_title='repo@branch',
-                        status_visible=True, cleared_after_focus=False, cleared_after_signal=True,
+        rectangle = dict(x=0, y=0, w=100, h=100)
+        evidence: dict[str, Any] = dict(receipt=receipt, clear_receipt=clear, target_tab='10',
+                        foreground_tab='11', focused_tab='10', status_visible=True,
+                        cleared_after_focus=True, cleared_after_signal=True,
+                        background_window=rectangle, focused_window=rectangle, clear_window=rectangle,
+                        background_capture=rectangle, focused_capture=rectangle, clear_capture=rectangle,
                         screenshots=['agent-waiting-focused.png', 'agent-waiting-cleared.png'])
-        report = dict(frontend='Terminal', suite='Native', nonce='test', profile='profile',
+        report = dict(frontend='WezTerm', suite='Native', nonce='test', profile='profile',
                       performance=dict(operation='ctrl-c', samples_ms=[10, 20, 30, 40, 50]),
                       cases=[dict(id='agent-waiting', evidence=evidence, screenshot='agent-waiting.png')])
+        # Only the background capture carries the waiting tab color.
+        tab_color = patch('assertions.review.screenshot_color_in_tab_strip',
+                          side_effect=lambda path, window, capture: path.name == 'agent-waiting.png')
         with tempfile.TemporaryDirectory() as temp, patch.dict(review.SUITES, {'Native': ('agent-waiting',)}, clear=True), \
-                patch('assertions.review.screenshot_visible', side_effect=lambda path: path.is_file()):
+                patch('assertions.review.screenshot_visible', side_effect=lambda path: path.is_file()), tab_color:
             directory = Path(temp)
             for name in ('agent-waiting.png', *evidence['screenshots']):
                 (directory / name).write_bytes(b'visible')
@@ -131,7 +137,7 @@ class EvidenceGateTests(unittest.TestCase):
                 path.write_text('fixture production source: ' + name, encoding='utf-8')
                 hashes[name] = hashlib.sha256(path.read_bytes()).hexdigest()
             (run / 'case.png').write_bytes(b'visible')
-            settings = {'wezterm-config': 'a' * 64, 'wezterm-local': 'absent'} if frontend == 'WezTerm' else {'terminal-stable': 'a' * 64}
+            settings = {'wezterm-config': 'a' * 64, 'wezterm-local': 'absent'}
             case, evidence = {
                 'Native': ('ctrl-c', dict(hex='03')),
                 'Macros': ('shell-delete-line', dict(actual='')),
@@ -199,6 +205,9 @@ class EvidenceGateTests(unittest.TestCase):
                                  ('settings_hashes', {'C:/arbitrary/user/file': 'a' * 64})):
                 with self.subTest(field=field):
                     self.assertTrue(coverage.provenance_errors(dict(report, **{field: value}), root))
+            terminal = {'terminal-stable': 'a' * 64}
+            self.assertTrue(coverage.provenance_errors(
+                dict(report, settings_hashes=terminal, settings_hashes_end=terminal), root))
             tampered = copy.deepcopy(report)
             tampered['source_hashes']['../escaped.py'] = 'a' * 64
             self.assertTrue(coverage.provenance_errors(tampered, root))
@@ -213,7 +222,7 @@ class EvidenceGateTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as temp:
             root, runs = self.make_reports(Path(temp))
-            run = next(run for run in runs if run.name == 'TerminalNative')
+            run = next(run for run in runs if run.name == 'WezTermNative')
             report = json.loads((run / 'report.json').read_text(encoding='utf-8'))
             with patch.dict(coverage.SUITES, {'Native': ('ctrl-c',), 'Macros': ('shell-delete-line',),
                                                'Appearance': ('font-fallback',)}, clear=True):
@@ -223,7 +232,7 @@ class EvidenceGateTests(unittest.TestCase):
                                      ('performance', dict(operation='ctrl-c', samples_ms=[1001] * 5))):
                     with self.subTest(field=field):
                         self.assertFalse(coverage.review_report(dict(report, **{field: value}), run)['complete'])
-                macro_run = next(candidate for candidate in runs if candidate.name == 'TerminalMacros')
+                macro_run = next(candidate for candidate in runs if candidate.name == 'WezTermMacros')
                 macro_report = json.loads((macro_run / 'report.json').read_text(encoding='utf-8'))
                 macro_report['performance'] = dict(operation='ctrl-c', samples_ms=[1001] * 5)
                 self.assertFalse(coverage.review_report(macro_report, macro_run)['complete'])
