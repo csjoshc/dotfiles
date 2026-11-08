@@ -137,6 +137,20 @@ def test_terminating_the_runner_stops_container_suites(tmp_path):
 
 
 @off_linux
+def test_a_container_suite_over_budget_only_is_marked(tmp_path):
+    fake_tools(tmp_path / "bin", "exit 7")
+    uid = f"test-{uuid.uuid4().hex}"  # a private gate, as in the SIGTERM test
+    (tmp_path / "bin" / "id").write_text(f'#!/bin/sh\n[ "$1" = -u ] && {{ echo {uid}; exit; }}\nexec /usr/bin/id "$@"\n')
+    (tmp_path / "bin" / "id").chmod(0o755)
+    try:
+        result = run("--wsl", env={"PATH": f"{tmp_path / 'bin'}{os.pathsep}{os.environ['PATH']}", "TMPDIR": str(tmp_path)})
+    finally:
+        Path(f"/tmp/dotfiles-container-gate-{uid}.lock").unlink(missing_ok=True)
+    assert has_line(r"^fail wsl [0-9]+s \(over budget only\)$", result.stdout), result.stdout
+    assert result.returncode == 1
+
+
+@off_linux
 @pytest.mark.e2e  # about 12 s: the wezterm suite drives the real WezTerm app
 def test_fast_starts_no_container(tmp_path):
     # Every suite, the wezterm one's WSL bridge section included: --fast must stay off the container.
@@ -193,6 +207,11 @@ def test_a_pass_and_a_fail_end_with_the_seconds_they_ran(tmp_path):
     assert has_line(r"^pass skills [0-9]+s$", run("--skills", env=env).stdout)
     uv.write_text("#!/bin/sh\nsleep 1\nexit 1\n")
     assert has_line(r"^fail skills [1-9][0-9]*s$", run("--skills", env=env).stdout)
+    # Exit 7 is pytest's budget check as the only failure (conftest.py BUDGET_ONLY): marked for the push gate.
+    uv.write_text("#!/bin/sh\nexit 7\n")
+    result = run("--skills", env=env)
+    assert has_line(r"^fail skills [0-9]+s \(over budget only\)$", result.stdout), result.stdout
+    assert result.returncode == 1
 
 
 def test_an_unknown_flag_exits_2():

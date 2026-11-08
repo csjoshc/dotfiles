@@ -4,7 +4,9 @@
 run_wsl() {
   local flag=(); [[ $strict -eq 1 ]] && flag=(--strict)
   if [[ $(uname -s) == Linux ]]; then
-    "$repo/wsl/tests/run.sh" "${flag[@]}" || status=1
+    local rc=0
+    "$repo/wsl/tests/run.sh" "${flag[@]}" || rc=$?
+    case $rc in 0) ;; 7) budget=1 ;; *) status=1 ;; esac
     return
   fi
   container_suite wsl bash wsl/tests/run.sh ${flag[@]+"${flag[@]}"}

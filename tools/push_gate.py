@@ -4,8 +4,8 @@
 pre-commit runs this at the pre-push stage. It reads git's ref list itself and hands the hook only the
 first pushed ref, as PRE_COMMIT_* variables; run as a plain git pre-push hook, it reads every ref on stdin.
 Logs are longrun.sh logs in this checkout's .agent-local/logs. A failing log still counts when every
-failure it shows is listed in the pushed tree's tests/known-failures.toml; time-budget overruns never
-block. It never runs the suite.
+failure it shows is listed in the pushed tree's tests/known-failures.toml; a suite tests/run.sh marks
+as failing over budget only never blocks. It never runs the suite.
 """
 
 import fnmatch
@@ -26,9 +26,12 @@ ALLOWLIST = "tests/known-failures.toml"
 KINDS = ("test",)
 
 SUITE = re.compile(r"^(pass|fail|skip) ([a-z0-9_]+)\b")
+STRICT_SKIP = re.compile(r"^strict: ([a-z0-9_]+) skipped")
+LONGRUN = re.compile(r"^longrun: \S+ in (.+?): (.*)$")
+# tests/run.sh prints this only when pytest's budget check was a suite's sole failure.
+BUDGET_ONLY = "(over budget only)"
 PYTEST = re.compile(r"^(?:FAILED|ERROR|SUBFAILED\([^)]*\)) (\S+::\S+)")
 UNITTEST = re.compile(r"^(?:FAIL|ERROR): \S+ \(([^)]+)\)")
-BUDGET = re.compile(r"^(\S+::\S+) [a-z0-9]+ [0-9.]+s > [0-9.]+s$")
 
 
 def git(cwd: Path, *args: str) -> str:
@@ -59,13 +62,25 @@ def entries(text: str) -> list[dict[str, str]]:
     return listed
 
 
-def strict_logs(logs: Path, tree: str) -> Iterator[tuple[Path, int | None]]:
-    """Newest first: each `tests/run.sh --strict` log of this tree, with its exit code once finished."""
+def strict_logs(root: Path, tree: str) -> Iterator[tuple[Path, int | None]]:
+    """Newest first: each log of `tests/run.sh --strict` run from this checkout on this tree, with its
+    exit code once finished. A log from another checkout's run.sh vouches for that checkout, not this tree."""
+    logs = root / ".agent-local/logs"
+    if not logs.is_dir():
+        return
     for log in sorted(logs.glob("*.log"), key=lambda path: path.stat().st_mtime, reverse=True):
         with log.open(errors="replace") as stream:
-            state, command = stream.readline().strip(), stream.readline()
-        argv = shlex.split(command.rsplit(": ", 1)[-1]) if command.startswith("longrun: ") else []
-        if state != f"state={tree}" or argv[1:] != ["--strict"] or not argv[0].endswith("tests/run.sh"):
+            state, command = stream.readline().strip(), stream.readline().rstrip("\n")
+        match = LONGRUN.match(command)
+        if state != f"state={tree}" or not match:
+            continue
+        try:
+            argv = shlex.split(match[2])
+        except ValueError:  # an unrelated command line that does not parse is not a strict run
+            continue
+        here = Path(match[1])
+        if (argv[1:] != ["--strict"] or os.path.realpath(here) != os.path.realpath(root)
+                or os.path.realpath(here / os.path.expanduser(argv[0])) != os.path.realpath(root / "tests/run.sh")):
             continue
         sidecar = log.with_name(log.name + ".exit")
         code = sidecar.read_text().strip() if sidecar.is_file() else ""
@@ -74,22 +89,23 @@ def strict_logs(logs: Path, tree: str) -> Iterator[tuple[Path, int | None]]:
 
 def failures(text: str, code: int) -> list[tuple[str, str]]:
     """(kind, id) of each failure inside a failing suite's output; a failing suite with none it can
-    name, or a nonzero exit with no failing suite, is a failure of its own that no entry matches.
-    Time-budget overruns never block: host load moves them, and only --strict enforces them."""
+    name, a suite --strict failed for being skipped, or a nonzero exit with no failing suite is a failure
+    of its own that no entry matches. A suite tests/run.sh marks over budget only never blocks."""
     found: list[tuple[str, str]] = []
     block: list[tuple[str, str]] = []
-    over_budget = failed_suite = False
+    failed_suite = False
     for line in text.splitlines():
         if match := SUITE.match(line):
             if match[1] == "fail":
                 failed_suite = True
-                if block or not over_budget:
+                if block or not line.rstrip().endswith(BUDGET_ONLY):
                     found += block or [("suite", f"suite {match[2]} failed with no test id it names")]
-            block, over_budget = [], False
+            block = []
+        elif match := STRICT_SKIP.match(line):
+            failed_suite = True
+            found.append(("suite", f"suite {match[1]} skipped under --strict"))
         elif match := PYTEST.match(line) or UNITTEST.match(line):
             block.append(("test", match[1]))
-        elif BUDGET.match(line):
-            over_budget = True
     if code and not failed_suite:
         found.append(("run", f"exit {code} with no failing suite"))
     return found
@@ -100,14 +116,14 @@ def listed(failure: tuple[str, str], allowed: list[dict[str, str]]) -> bool:
     return any(entry["kind"] == kind and fnmatch.fnmatchcase(name, entry["match"]) for entry in allowed)
 
 
-def check(refs: list[tuple[str, str]], logs: Path, tree_of: Callable[[str], str],
+def check(refs: list[tuple[str, str]], root: Path, tree_of: Callable[[str], str],
           allowlist_of: Callable[[str], str]) -> str:
     """Empty when every ref may be pushed, else why not and what to run."""
     problems = []
     for ref, sha in dict.fromkeys(refs):
         tree, allowed = tree_of(sha), entries(allowlist_of(sha))
         running, unexplained = None, None
-        for log, code in strict_logs(logs, tree) if logs.is_dir() else ():
+        for log, code in strict_logs(root, tree):
             if code is None:
                 running = running or log
                 continue
@@ -125,7 +141,7 @@ def check(refs: list[tuple[str, str]], logs: Path, tree_of: Callable[[str], str]
             else:
                 waiting = f"One is still running: {running}; wait for it.\n" if running else ""
                 problems.append(f"push-gate: {ref}: no finished `tests/run.sh --strict` log for tree {tree} "
-                                f"in {logs}.\n{waiting}Run:\n  {RUN}\nA passing log for this tree unblocks the push.")
+                                f"in {root / '.agent-local/logs'}.\n{waiting}Run:\n  {RUN}\nA passing log for this tree unblocks the push.")
     return "\n".join(problems)
 
 
@@ -138,7 +154,7 @@ def main(env: dict[str, str], stdin: str, cwd: Path) -> int:
         return shown.stdout if shown.returncode == 0 else ""
 
     try:
-        message = check(pushed(env, stdin, root), root / ".agent-local/logs",
+        message = check(pushed(env, stdin, root), root,
                         lambda sha: git(root, "rev-parse", f"{sha}^{{tree}}"), allowlist_of)
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         message = f"push-gate: cannot check this push: {error}"
