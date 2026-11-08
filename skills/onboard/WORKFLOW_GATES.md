@@ -31,7 +31,7 @@ Read linked companions as documents, not as skills.
   Routine implementation uses the shared pass's reuse and scope checks, not mandatory standalone watcher calls.
 - Escalate unexpected subsystem or contract changes before editing them.
   A second declared implementation/support file is not itself a blocker.
-- Skills do not grant permission to commit, push, merge, or rewrite history.
+- Skills do not grant permission to merge, approve, or touch a protected branch.
   Preserve the user's authorization boundaries.
 
 Installed hook behavior is documented in [Hook principles](../shared/HOOK_PRINCIPLES.md).

@@ -19,8 +19,9 @@ from contextlib import ExitStack
 from pathlib import Path
 from typing import cast
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))  # run.sh runs this with -I, which leaves it off
-from wezterm_support import WEZ, WEZTERM, show_keys  # noqa: E402
+# wezterm/tests/run.sh runs this with -I, which keeps the script directory off sys.path.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from wezterm_support import WEZ, WEZTERM, show_keys  # noqa: E402  (needs the sys.path above)
 
 TMUX_DIR = WEZ / "tmux"
 TMUX = shutil.which("tmux") or ""  # "" keeps skipUnless falsy and the type str

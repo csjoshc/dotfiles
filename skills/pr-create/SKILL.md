@@ -23,8 +23,7 @@ Phase 4: Create PR with rich description
 - NEVER force-push to main/master
 - NEVER commit .env, credentials, or secret files
 - NEVER skip the secrets check (Phase 1.5)
-- NEVER use `git push --force` unless explicitly asked
-- NEVER amend commits that have been pushed to remote
+- NEVER bare `git push --force`; a rewritten pushed branch (amend, rebase) goes up with `--force-with-lease`
 - NEVER leave evidence files (.evidence/) in the final branch HEAD — always remove them after capturing the commit SHA
 - Always verify `git status` shows clean after commit before pushing
 
@@ -71,10 +70,10 @@ Reuse current scope evidence from `verify`, but include earlier commits and all 
 Run one substantive review, not both built-in review and `pr-review`.
 After fixes, recheck affected changes and rerun the suites covering them; a
 material scope or design change can require another substantive review.
-Once the user has approved the push, only a correctness bug or a security
-finding blocks it, overriding `pr-review`'s fix loop; file every other finding
+Once the 0.2 run has finished, only a correctness bug or a security finding
+blocks the push, overriding `pr-review`'s fix loop; file every other finding
 as a local follow-up ticket named in the PR body. Local readiness does not establish remote
-CI or merge readiness until the current revision is pushed with authorization.
+CI or merge readiness until the current revision is pushed.
 
 These gates are cheap relative to opening and re-opening a PR. Skipping
 them costs far more in review cycles than it saves now.
@@ -115,7 +114,8 @@ Checklist:
 - [ ] 2.1 Stage all relevant files (exclude secrets, build artifacts)
 - [ ] 2.2 Write commit message from diff analysis (why, not what)
 - [ ] 2.3 Commit using HEREDOC format
-- [ ] 2.4 With explicit push approval and the 0.2 run finished, push the feature branch through the verified transport
+- [ ] 2.4 Once the 0.2 run has finished, push the feature branch through the verified transport.
+        A pre-push hook failure is yours to fix; the fix changes the tree, so 0.2 runs again before the next push
 ```
 
 Commit message: `type(scope): summary` under 72 chars, body explains why. Types: `feat`, `fix`, `refactor`, `style`, `docs`, `test`, `chore`.

@@ -220,7 +220,7 @@ Mode rules:
 
 - **Writable branch:** apply FIX findings in an isolated worktree. Commit locally
   when authorized by the task; respect any explicit no-commit instruction.
-  Push only when the user says push. Report fixes and unresolved findings.
+  Push the fixes to the PR branch. Report fixes and unresolved findings.
 - **PR branch not writable:** report unresolved in-scope findings and identify
   which would otherwise be fixed; keep deferred debt separate.
 
@@ -272,8 +272,8 @@ Local readiness requires no unresolved blocking findings or conflicts, required
 local checks on the final revision, and an inspected final diff including required
 migrations. PR merge readiness additionally requires the current remote revision,
 applicable CI and human-review gates, and any required review-budget exception.
-Report unrelated pre-existing failures separately. If local changes need an
-unauthorized push, report local readiness only. Never merge, approve, or enable auto-merge without
+Report unrelated pre-existing failures separately. If local fixes are not yet
+on the remote, report local readiness only. Never merge, approve, or enable auto-merge without
 the user's explicit `merge #N` instruction in that turn.
 
 ## Verdict
