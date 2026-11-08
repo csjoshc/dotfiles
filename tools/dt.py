@@ -40,6 +40,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 import dt_core
+import host_platform
 from dt_process import run
 
 CHECK_TIMEOUT = 30.0
@@ -189,7 +190,9 @@ def observe(manifest: list[dict[str, Any]], repo: str, fast: bool) -> dict[str, 
 def build_plan(fast: bool, ledger: dict[str, Any] | None = None) -> dict[str, Any]:
     repo = repo_root()
     manifest = load_manifest(repo)
-    return dt_core.plan(manifest, ledger or read_ledger(), observe(manifest, repo, fast), repo)
+    result = dt_core.plan(manifest, ledger or read_ledger(), observe(manifest, repo, fast), repo)
+    result["host"] = host_platform.current_host()
+    return result
 
 
 def now() -> str:
