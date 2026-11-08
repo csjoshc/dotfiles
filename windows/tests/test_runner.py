@@ -71,7 +71,10 @@ exit $result
 
 @unittest.skipUnless(shutil.which('pwsh'), 'requires PowerShell')
 class CombinedRunnerTests(unittest.TestCase):
-    def test_all_frontends_runs_all_boundaries_and_preserves_failure(self):
+    # The wsl suite runs dt_platform_test.py on Linux, so run.ps1 runs it only on native Windows.
+    DT = ['dt-native'] if os.name == 'nt' else []
+
+    def run_probe(self, *switches):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             native = root / 'windows/tests'
@@ -82,7 +85,8 @@ class CombinedRunnerTests(unittest.TestCase):
             shutil.copyfile(Path(__file__).with_name('run.ps1'), native / 'run.ps1')
             (wezterm / 'run.ps1').write_text("$global:calls.Add('wezterm'); exit 7\n", encoding='utf-8')
             script = root / 'probe.ps1'
-            script.write_text("""$global:calls=[Collections.Generic.List[string]]::new()
+            script.write_text("""param([switch]$AllFrontends)
+$global:calls=[Collections.Generic.List[string]]::new()
 function python {
     $global:calls.Add($(if ($args[0] -like '*wsl_bridge.py') { 'windows-wsl' }
         elseif (($args -join ' ') -like '*terminal*unit*') { 'terminal-offline' }
@@ -94,13 +98,21 @@ function wsl.exe {
     else { $global:calls.Add('wsl'); }
     $global:LASTEXITCODE=0
 }
-& "$PSScriptRoot/windows/tests/run.ps1" -AllFrontends
+& "$PSScriptRoot/windows/tests/run.ps1" -AllFrontends:$AllFrontends
 $result=$LASTEXITCODE
-$global:calls | ConvertTo-Json -Compress
+ConvertTo-Json -Compress -InputObject $global:calls.ToArray()
 exit $result
 """, encoding='utf-8')
-            result = subprocess.run(['pwsh', '-NoProfile', '-File', str(script)],
+            result = subprocess.run(['pwsh', '-NoProfile', '-File', str(script), *switches],
                                     capture_output=True, text=True, timeout=30)
-            self.assertEqual(json.loads(result.stdout.strip()),
-                             ['native', 'terminal-offline', 'dt-native', 'wezterm', 'windows-wsl', 'wsl'])
-            self.assertNotEqual(result.returncode, 0, result.stderr)
+            return result, json.loads(result.stdout.strip())
+
+    def test_all_frontends_runs_all_boundaries_and_preserves_failure(self):
+        result, calls = self.run_probe('-AllFrontends')
+        self.assertEqual(calls, ['native', 'terminal-offline', *self.DT, 'wezterm', 'windows-wsl', 'wsl'])
+        self.assertNotEqual(result.returncode, 0, result.stderr)
+
+    def test_the_default_gate_runs_the_dt_check_only_on_windows(self):
+        result, calls = self.run_probe()
+        self.assertEqual(calls, ['native', 'terminal-offline', *self.DT])
+        self.assertEqual(result.returncode, 0, result.stderr)

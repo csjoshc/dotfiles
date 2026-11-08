@@ -7,5 +7,6 @@ run_wezterm() {
   fi
   echo "== terminal binding reference"
   python3 -B -I "$repo/tests/terminal_bindings_test.py" || status=1
-  "$repo/wezterm/tests/run.sh" || status=1
+  # --strict fails a missing docker engine in the WSL bridge section, as it does for a skipped suite.
+  WEZTERM_TEST_STRICT=$strict "$repo/wezterm/tests/run.sh" || status=1
 }
