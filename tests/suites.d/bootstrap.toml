@@ -70,6 +70,7 @@
   "freebuff/build-herdr.sh",
   "freebuff/patches/herdr-agent-state.patch",
 ]
+"tests/bootstrap/freebuff_launch_test.py" = ["freebuff/*"]
 "tests/bootstrap/gh_gate_rulebook_test.py" = [
   "agents/cc-safety-net/*",
   "bootstrap.sh",

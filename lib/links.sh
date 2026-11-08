@@ -25,6 +25,8 @@ BASE_LINKS=(
   freebuff/agents/buffy-subagents.ts "$HOME/.agents/buffy-subagents.ts"
   freebuff/agents/explorer.ts       "$HOME/.agents/explorer.ts"
   freebuff/agents/verifier.ts       "$HOME/.agents/verifier.ts"
+  # fbs: claim a worktree (treehouse, or .worktrees/ fallback) before Freebuff starts.
+  freebuff/launch.py                "$HOME/.local/bin/freebuff-worktree"
   fresh/config.json                 "$HOME/.config/fresh/config.json"
   fresh/init.ts                     "$HOME/.config/fresh/init.ts"
   fresh/themes                      "$HOME/.config/fresh/themes"

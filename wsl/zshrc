@@ -31,9 +31,9 @@ HISTSIZE=100000
 SAVEHIST=100000
 setopt SHARE_HISTORY HIST_IGNORE_DUPS HIST_IGNORE_SPACE
 alias ..='cd ..'
-# Freebuff with the subagent agent from ~/.agents; --trust-agents also loads this repo's .agents/mcp.json.
-# Plain `freebuff` gets the home agent too, so this alias is for project-level extensions.
-alias fbs='freebuff --trust-agents'
+# Freebuff with the subagent agent from ~/.agents; freebuff-worktree also loads this repo's .agents/mcp.json.
+# On the primary checkout of main it claims a worktree first, so the session starts isolated.
+alias fbs='freebuff-worktree'
 autoload -Uz compinit && compinit
 command -v starship >/dev/null && eval "$(starship init zsh)"
 command -v fzf >/dev/null && source <(fzf --zsh)
