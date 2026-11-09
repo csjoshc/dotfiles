@@ -15,3 +15,27 @@ kind = "test"
 match = "wsl/tests/test_shell.py::TmuxTests::test_codex_npm_clone_compact_cd_flag_keeps_the_leased_checkout"
 why = "fails under suite load beside the fanout clone test (same clone path); cause not separately confirmed"
 follow_up = "re-check after the wsl/program_clone_lease.py race fix; remove this entry in that fix"
+
+[[failure]]
+kind = "test"
+match = "tests/terminal/herdr_test.py::test_existing_clone_entrypoint_replays_the_herdr_foreground_not_outer_tmux"
+why = "flaky under host load (load 51 on 16 CPUs in one strict run); passes alone on main"
+follow_up = "find the timing race in the herdr replay and fix it; remove this entry in that change"
+
+[[failure]]
+kind = "test"
+match = "wsl/tests/test_fanout.py::FanoutTests::test_lease_failure_rolls_back_new_panes_only"
+why = "flaky under host load: the temp dir cleanup in the container races the tmux session (rmtree error)"
+follow_up = "make the test stop its tmux server before cleanup; remove this entry in that change"
+
+[[failure]]
+kind = "test"
+match = "skills/hooks/test_worktree_guard.py::test_apply_patch_reads_the_file_header"
+why = "flaky under host load (9 s against a 3 s budget in one strict run); passes alone in 1 s"
+follow_up = "find why it is slow under load and fix it; remove this entry in that change"
+
+[[failure]]
+kind = "test"
+match = "wsl/tests/test_tmux_shortcuts.py::TmuxShortcutTests::test_prefix_shift_w_workspace_switches_creates_reuses_and_cancels"
+why = "tmux UI flake: the Workspace> prompt does not draw in time under load (see the tmux flake note in AGENTS.md)"
+follow_up = "wait on pane content instead of a fixed state poll; remove this entry in that change"
