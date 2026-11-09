@@ -268,7 +268,7 @@ def test_bootstrap_links_the_guards_and_a_new_repo_runs_them(sandbox):
     # red-first: exempt characterization of the shell suite this file replaced
     sandbox.stub("gh", "exit 0")
     home = sandbox.home("fresh")
-    # The guard links are phase 1; phase 4's skill links are sync.py's own suite.
+    # The guard links are phase 1; phase 4's skill links are skills_sh_test.py's.
     install = sandbox.result(home, "--no-sync")
     assert install.returncode == 0, install.stdout
     pairs = {

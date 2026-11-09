@@ -100,6 +100,7 @@ Link targets are relative to each destination where the platform supports it.
 | `git/template` | `~/.config/git/template` | `bootstrap.sh` / `bootstrap-wsl.sh` |
 | `git/tidy.sh` | `~/.local/bin/git-tidy` (run as `git tidy`) | `bootstrap.sh` / `bootstrap-wsl.sh` |
 | `tools/dt.py` | `~/.local/bin/dt` | `bootstrap.sh` / `bootstrap-wsl.sh` |
+| `agents/skillshare.yaml` | `~/.config/skillshare/config.yaml` (hand-written; never `skillshare init`) | `bootstrap.sh` / `bootstrap-wsl.sh` |
 | `fresh/config.json` | `~/.config/fresh/config.json` | `bootstrap.sh` / `bootstrap-wsl.sh` |
 | `fresh/init.ts` | `~/.config/fresh/init.ts` (follows the shared light/dark state with the Catppuccin themes) | `bootstrap.sh` / `bootstrap-wsl.sh` |
 | `fresh/themes` | `~/.config/fresh/themes` | `bootstrap.sh` / `bootstrap-wsl.sh` |
@@ -328,6 +329,10 @@ Register it once with `./bootstrap.sh --add-vault ~/notes`; a vault per project 
 - `~/dotfiles/skills` is the shared skills tree tracked in this repo.
   Native consumers use per-skill links; private definitions stay in their owning packs and approved native roots.
   Skills and terminal config use the same branch and PR workflow; there is no separate skills checkout to update.
+- skillshare (https://github.com/runkids/skillshare) makes those links: Brewfile on Mac, `wsl/packages.tsv` on WSL (0.28.2 or newer), a GitHub release download on Windows (unverified).
+  Its config is `agents/skillshare.yaml`, linked to `~/.config/skillshare/config.yaml` by bootstrap ([Links](#links)); it is hand-written, and `skillshare init` must never run here: it syncs into every tool it detects and points `sources.agents` at `~/dotfiles/agents`.
+  `skills/.metadata.json` pins the upstream skills; `skills/archify/` is the gitignored install `lib/skills.sh apply` makes from it, and `dt` reports link and pin drift through `lib/skills.sh status`.
+  Audit with `skillshare sync --dry-run`, repair with `skillshare sync`; procedures and the forbidden commands are in `skills/sync/SKILLS.md`.
 - After skills and private config are in place, reconcile skill links and native MCP bindings using `docs/secrets-summary.md`.
   Bootstrap does not run the legacy MCP generator; do not overwrite scoped native entries with a bulk sync.
   A definition with `"scope": "repo"` is the exception: `harness/repo_mcp.py` renders it into the project MCP files (`.mcp.json` for Claude and OMP, `.devin/mcp_config.local.json`, `opencode.json`) of every repo registered with `./bootstrap.sh --add-repo <dir>` (links in `~/.config/bootstrap/repos.d/`), adds those paths to the repo's git exclude file, and touches only the store's server names; a file the repo tracks is skipped.
@@ -339,7 +344,7 @@ Register it once with `./bootstrap.sh --add-vault ~/notes`; a vault per project 
   - No `agent.build` block restating V2's allow-all base policy, and no `tool_output` or `compaction` overrides: no eval backs them (arXiv 2602.11988: extra context files raised cost over 20% without raising success).
   - Tool-managed `provider.ollama` stays in V1 shape; V2 does not accept mixed shapes inside one provider entry.
   - Windows: the same file on the Ubuntu side, or a named gap in `PARITY.md`.
-- Ask the agent to run `/sync hooks` to reconcile Git guards and native hooks for installed harnesses; the Python sync commands do not install hooks.
+- Ask the agent to run `/sync hooks` to reconcile Git guards and native hooks for installed harnesses; skillshare does not install hooks.
 - Browser automation is the `agent-browser` CLI (Brewfile; `wsl/packages.tsv` on Linux), driven through the `browser` skill; no browser MCP server in any coding harness.
   It uses the installed Chrome; run `agent-browser install` only where Chrome is absent. `agent-browser doctor --offline --quick` checks the install.
   opencode gained nothing measurable (`tools/harness_probe.py`: 16.3k to 16.2k first-turn tokens) because its MCP tools were already denied and routed through Code Mode; the win there is no Node MCP process or spare Chrome per session. Harnesses that load MCP schemas directly drop ~17k tokens per turn.

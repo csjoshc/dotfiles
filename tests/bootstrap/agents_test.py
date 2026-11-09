@@ -1,7 +1,7 @@
 """The repo-owned ~/AGENTS.md link, the harness pointers through it, and the memory hook.
 
 Every bootstrap case runs conftest.py's committed repo copy against a throwaway HOME with its stubs
-and the real sync.py; nothing real is touched.
+and the skillshare stub; nothing real is touched.
 """
 
 import filecmp

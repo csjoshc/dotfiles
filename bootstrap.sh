@@ -285,16 +285,12 @@ vscode_setup
 agent_sync() {
   local sync=$REPO/skills/sync master=$HOME/.secrets/mcp.json template
   (( SYNC )) || { echo "sync: skipped (--no-sync)"; return; }
-  if [[ ! -f $sync/sync.py ]]; then
-    echo "sync: $sync/sync.py not found; skills not linked into the agents"
-    INCOMPLETE=1
-    return
-  fi
   echo "== agent-sync: skills into each agent"
+  # A missing skillshare binary is reported inside skills.sh (Brewfile / wsl/packages.tsv).
   if (( DRY )); then
-    python3 "$sync/sync.py" --audit || { echo "WARN     sync.py audit failed"; INCOMPLETE=1; }
+    "$REPO/lib/skills.sh" apply --dry-run || { echo "WARN     skills.sh apply --dry-run failed"; INCOMPLETE=1; }
   else
-    python3 "$sync/sync.py" || { echo "WARN     sync.py failed; re-run it by hand"; INCOMPLETE=1; }
+    "$REPO/lib/skills.sh" apply || { echo "WARN     skills.sh apply failed; re-run it by hand"; INCOMPLETE=1; }
   fi
   template=$sync/references/mcp.example.json
   if [[ ! -e $master && ! -L $master && ! -f $template ]]; then

@@ -53,7 +53,6 @@
   "lib/secrets.sh",
   "lib/status.sh",
   "lib/vaults.sh",
-  "skills/sync/sync.py",
   "tools/dt.py",
   "wezterm/codex-notify.sh",
   "wezterm/herdr/*",
@@ -140,7 +139,6 @@
   "bootstrap.sh",
   "lib/mcp_seed.py",
   "skills/sync/references/mcp.example.json",
-  "skills/sync/sync.py",
 ]
 "tests/bootstrap/notes_store_test.py" = ["agents/notes-store-check.sh"]
 "tests/bootstrap/prompt_appearance_test.py" = [
@@ -163,6 +161,10 @@
   "secrets/*",
   "skills/shared/credential_exec.py",
   "tools/secrets_advice.py",
+]
+"tests/bootstrap/skills_sh_test.py" = [
+  "lib/skills.sh",
+  "wsl/packages.tsv",
 ]
 "tests/bootstrap/status_retirement_test.py" = [
   "bootstrap-wsl.sh",

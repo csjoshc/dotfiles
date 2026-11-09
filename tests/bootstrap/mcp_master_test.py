@@ -1,6 +1,7 @@
 """The private MCP master: lib/mcp_seed.py in-process, then two bootstrap.sh runs for its wiring.
 
-In the sandbox copy, sync.py and mcp_sync.py are stubs that record their argv. Nothing real is touched.
+In the sandbox copy, mcp_sync.py is a stub that records its argv, and conftest.py's skillshare stub
+records what lib/skills.sh asks of it. Nothing real is touched.
 """
 
 import importlib.util
@@ -28,10 +29,6 @@ STARTER = {
                         "disabled": {"command": "other", "enabled": False}},
     "mcpServers": {},
 }
-SYNC = """import os, sys
-from pathlib import Path
-Path(os.environ['HOME'], 'skills-call').write_text(' '.join(sys.argv[1:]))
-"""
 MCP = """import json, os, sys
 from pathlib import Path
 home = Path(os.environ['HOME'])
@@ -112,8 +109,12 @@ def test_a_dangling_config_link_is_kept_and_reported(tmp_path, template, capsys)
 
 
 def stub_sync(sandbox) -> None:
-    sandbox.commit({"skills/sync/references/mcp.example.json": TEMPLATE,
-                    "skills/sync/sync.py": SYNC, "skills/sync/mcp_sync.py": MCP})
+    sandbox.commit({"skills/sync/references/mcp.example.json": TEMPLATE, "skills/sync/mcp_sync.py": MCP})
+
+
+def skillshare_calls(home: Path) -> list[str]:
+    """Each argv the skillshare stub saw, in order."""
+    return (home / "skillshare-calls").read_text().splitlines()
 
 
 def test_a_run_seeds_the_master_from_the_template_and_installs_skills(sandbox):
@@ -123,18 +124,19 @@ def test_a_run_seeds_the_master_from_the_template_and_installs_skills(sandbox):
     master = home / ".secrets/mcp.json"
     assert f"create   {master} from {sandbox.repo / 'skills/sync/references/mcp.example.json'} " in out, out
     assert starter(master) == STARTER
-    # An empty argv is an install; native MCP bindings are left to reconciliation.
-    assert (home / "skills-call").read_text() == ""
+    # A fresh machine: the pinned skill is installed, then the roots are synced; native MCP bindings are
+    # left to reconciliation.
+    assert skillshare_calls(home) == ["install -g", "sync -g"]
     assert not (home / "mcp-call").exists()
 
 
-def test_a_dry_run_previews_the_master_and_only_audits_skills(sandbox):
+def test_a_dry_run_previews_the_master_and_the_skill_sync(sandbox):
     stub_sync(sandbox)
     home = sandbox.home("dry")
     out = sandbox.run(home, "--dry-run")
     assert f"[dry-run] create {home / '.secrets/mcp.json'} " in out, out
     assert not (home / ".secrets").exists()
-    assert (home / "skills-call").read_text() == "--audit"
+    assert skillshare_calls(home) == ["sync -g --dry-run"]
     assert not (home / "mcp-call").exists()
 
 

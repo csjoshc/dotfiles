@@ -26,8 +26,8 @@ Node versions come from mise; choose a default with `mise use --global --pin nod
 ## Skill sync
 
 ```sh
-python3 ~/dotfiles/skills/sync/sync.py --audit  # check permissions and links
-python3 ~/dotfiles/skills/sync/sync.py           # repair them
+skillshare sync --dry-run  # check skill links
+skillshare sync            # repair them; `dt` runs the same check
 ```
 
 Skills live in `skills/` within this repository. The harness writes permission rules into native agent configs via `harness/opencode.py`.

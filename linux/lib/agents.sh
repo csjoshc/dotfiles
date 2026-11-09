@@ -16,14 +16,11 @@ linux_mcp_seed() {
 }
 
 linux_agent_sync() {
-  local sync=$REPO/skills/sync
   local args=()
   ((SYNC)) || { echo 'sync: skipped (--no-sync)'; return 0; }
-  if [[ ! -f $sync/sync.py ]]; then
-    linux_layer_failure 'sync.py missing'; return 1
-  fi
-  ((!DRY)) || args=(--audit)
-  python3 "$sync/sync.py" ${args[@]+"${args[@]}"} || { linux_layer_failure 'sync.py failed'; return 1; }
+  ((!DRY)) || args=(--dry-run)
+  # A missing skillshare binary is reported inside skills.sh (wsl/packages.tsv).
+  "$REPO/lib/skills.sh" apply ${args[@]+"${args[@]}"} || { linux_layer_failure 'skills.sh apply failed'; return 1; }
   linux_mcp_seed || return 1
   echo "MCP bindings: reconcile native entries using docs/secrets-summary.md; no automatic rewrite"
 }

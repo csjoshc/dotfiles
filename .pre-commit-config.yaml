@@ -16,7 +16,6 @@ repos:
         language: system
         types: [python]
         files: ^(git|harness|iterm2|skills|tests|wezterm|wsl|windows|tools)/
-        exclude: ^skills/\.vendor/
       - id: mypy
         name: mypy
         entry: mypy
@@ -24,7 +23,6 @@ repos:
         pass_filenames: false
         types: [python]
         files: ^(git|harness|iterm2|skills|tests|wezterm|wsl|windows|tools)/
-        exclude: ^skills/\.vendor/
       - id: edit-check
         name: edit-check (ratchet on changed lines)
         # Holds staged changed lines to the stricter ruff rules in pyproject's [tool.edit_check].
@@ -32,15 +30,13 @@ repos:
         language: python
         types: [python]
         files: ^(git|harness|iterm2|skills|tests|wezterm|wsl|windows|tools)/
-        exclude: ^skills/\.vendor/
       - id: shellcheck
         name: shellcheck
         # Warning tier; .shellcheckrc disables the two test idioms it would otherwise flag.
         entry: shellcheck -S warning
         language: system
         types: [shell]
-        # Vendored packs are upstream code; first-party skill scripts get linted like the rest.
-        exclude: \.zsh$|^zsh/zshrc$|^skills/\.vendor/
+        exclude: \.zsh$|^zsh/zshrc$
       - id: selene
         name: selene
         # Lua lint configured by selene.toml (Lua 5.4 std in lua54.yml).
@@ -58,10 +54,10 @@ repos:
         # The skills tree's own lint: frontmatter, names, refs, hidden unicode, line budget.
         # Scoped to the staged files, so a commit pays for the skills it touches, not the tree.
         # Non-owned trees stay out: dot dirs and symlinked skills skip themselves, --ignore names
-        # the rest, so a pack copied in rather than linked cannot block a commit here.
+        # the rest, so the gitignored archify install cannot block a commit here.
         entry: >-
           python -B skills/skillsmith/scripts/skill_audit.py skills
-          --ignore .vendor --ignore archify
+          --ignore archify
         language: python
         files: ^skills/.*\.md$
       - id: syntax-check

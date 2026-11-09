@@ -60,7 +60,7 @@ def audit_process(root, *flags):
 
 
 def test_repository_skills_tree_passes():
-    result = audit_process(SKILLS_ROOT, "--ignore", ".vendor", "--ignore", "archify")
+    result = audit_process(SKILLS_ROOT, "--ignore", "archify")
     assert result.returncode == 0, result.stdout + result.stderr
     assert "FAIL: 0" in result.stdout
 
@@ -104,13 +104,14 @@ def test_generated_links_in_fenced_companions_are_not_audited(tmp_path, opening,
     assert result.returncode == 0, result.stdout + result.stderr
 
 
-def test_vendored_tree_is_not_audited(tmp_path):
+def test_dot_directory_is_not_audited(tmp_path):
+    # red-first: exempt preservation check; the fixture was .vendor, a dot directory this repo no longer has
     write(tmp_path / "good" / "SKILL.md", GOOD_SKILL.format(name="good"))
-    write(tmp_path / ".vendor" / "pack" / "SKILL.md", "# upstream skill, no frontmatter\n")
-    write(tmp_path / ".vendor" / "pack" / "CHANGELOG.md", "no heading\n")
+    write(tmp_path / ".trash" / "pack" / "SKILL.md", "# upstream skill, no frontmatter\n")
+    write(tmp_path / ".trash" / "pack" / "CHANGELOG.md", "no heading\n")
     result = audit(tmp_path)
     assert result.returncode == 0, result.stdout
-    assert ".vendor" not in result.stdout
+    assert ".trash" not in result.stdout
 
 
 def test_symlinked_pack_skill_is_not_audited(tmp_path):

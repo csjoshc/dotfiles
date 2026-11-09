@@ -14,12 +14,10 @@ __pycache__/
 wezterm/local.lua
 
 # Skills repo local files
-skills/sync.log
 skills/__pycache__/
 skills/*.pyc
 skills/codex-primary-runtime/
 skills/.system/
-skills/.vendor/
 skills/archify
 skills/*/evals/runs/
 skills/.trash/

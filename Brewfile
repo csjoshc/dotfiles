@@ -33,6 +33,8 @@ brew "starship"
 brew "fresh-editor"
 # Browser automation for agents, a CLI; replaces the chrome-devtools and playwright MCP servers.
 brew "agent-browser"
+# Links ~/dotfiles/skills into every agent's skill root (agents/skillshare.yaml); lib/skills.sh drives it.
+brew "skillshare"
 
 # WezTerm (wezterm@nightly) is opt-in on Mac: ./bootstrap.sh --wezterm. OMP is not a cask; bootstrap.sh installs it.
 cask "font-jetbrains-mono-nerd-font"

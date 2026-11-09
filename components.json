@@ -196,13 +196,14 @@
     },
     {
       "id": "skills",
-      "title": "agent skill links",
+      "title": "agent skill links (skillshare)",
       "platforms": ["mac", "linux"],
       "owns": [
+        "lib/skills.sh",
         "skills/**"
       ],
-      "check": ["python3", "skills/sync/sync.py", "--audit", "--quiet"],
-      "apply": ["python3", "skills/sync/sync.py"],
+      "check": ["lib/check.sh", "skills"],
+      "apply": ["lib/skills.sh", "apply"],
       "activate": {"kind": "none", "safe": true},
       "risk": "safe"
     },
