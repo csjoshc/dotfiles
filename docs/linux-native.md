@@ -35,7 +35,7 @@ The diagram shows planned ownership. `bootstrap-linux.sh` does not exist yet.
 | Mac packages and links | `bootstrap.sh`, `Brewfile`, `lib/links.sh` | No change |
 | Ubuntu package releases | `wsl/lib/packages.sh`, wsl/*.tsv | Share Linux code, not a second downloader |
 | Linux home and packs | `wsl/lib/shell.sh`, config.sh, packs.sh | Extract only paths needed by a second Linux consumer |
-| Agents | `harness/apply.py`, managed.json, sync.py | Reuse owned settings; notification delivery differs by environment |
+| Agents | `harness/apply.py`, managed.json, lib/skills.sh (skillshare) | Reuse owned settings; notification delivery differs by environment |
 | Terminal sessions | `wezterm/lib/`, tmux/, herdr/ | Keep session ownership in tmux or Herdr |
 | File and URL openers | wsl/open-file.py, open-url.py, open-image.py | Linux desktop uses native handlers; remote SSH must not forward to the server's GUI |
 | Drift detection | `tools/dt.py`, components.json | Native Linux checks must not run WSL-only apply commands |

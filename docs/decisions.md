@@ -152,3 +152,21 @@ layering. Base is generic, packs graft on.
 | Warp (terminal) | 2026-11-06 | Opt-in with kill date; parity gaps on clone, fan-out, tint, inline images |
 | Orca (preference preset) | 2026-11-06 | Opt-in; retired early by user |
 | Windows Terminal | 2026-11-07 | Needed own profile, bindings, toast stack; could not take tab color or inline images |
+
+## DRY-016 — skillshare links the skills tree; sync.py is gone (2026-11-08)
+
+`sync.py` and `skill_sources.py` fanned per-skill links into every harness root and kept a
+pinned archify clone: about 900 lines of Python plus 800 of tests.
+skillshare does the same from `agents/skillshare.yaml`: `mode: merge` is one link per skill,
+native entries kept (Codex `.system/`, private links).
+Pins are real copies recorded in `skills/.metadata.json`; `skillshare install` rehydrates one
+through its audit, which blocks hidden-Unicode content.
+`lib/skills.sh` is the one caller for bootstrap, `linux/lib/agents.sh` and `dt`.
+No `--force` anywhere: a pin bump is `uninstall` then the audited `install`, in a PR.
+Not replaced: per-consumer MCP reconciliation, `/sync hooks`, opencode rules (`harness/apply.py`).
+Config lives in `agents/`, not `skillshare/`: skillshare reads `<cwd>/skillshare/config.yaml`
+as a project config and every call from the repo root failed.
+Accepted: a rehydrate rewrites `installed_at` (one-line diff, discarded); `skillshare doctor`
+flags every `../shared/` reference, so nothing runs it.
+Rejected: `skillshare init` (writes into every detected tool), `follow_source_links` for `.vendor`.
+Amends DRY-012: per-skill links still hold; skillshare's merge mode is the same shape.
