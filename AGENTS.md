@@ -91,7 +91,7 @@ If requirements are ambiguous or conflict, state your assumption and ask before 
 Read `BOM.md` top to bottom and reconcile each section.
 Ask before replacing a file that exists and differs; link or install what is missing without asking.
 Say when an edit is already live on this machine through a link.
-When reconciling an existing machine, follow `docs/operations.md#agent-assisted-settings-migration` before editing local settings or switching runtimes.
+When reconciling an existing machine, follow `docs/vscode-setup.md` before editing VS Code settings; for general toolchain migration use `mise` commands directly (see `docs/setup.md`).
 
 ## Tests
 
@@ -149,6 +149,6 @@ Standing rules; the history behind each is in `docs/decisions.md`.
 | Edit `obsidian/` or `zsh/` | the header of the file you edit (`zsh/zshrc`) |
 | Change a shortcut | `PARITY.md`, `docs/terminal-bindings.md` |
 | Windows or WSL | `WINDOWS_FOOTGUNS.md`, `docs/windows.md` |
-| Set up or reconcile a machine | `BOM.md`, then `docs/operations.md` for migration |
-| After a pull, or find drift | `dt` (`dt --json` for agents); `docs/operations.md#after-a-pull-dt` |
+| Set up or reconcile a machine | `BOM.md`, then `docs/setup.md` for bootstrap and drift checks |
+| After a pull, or find drift | `dt` (`dt --json` for agents); `docs/dt.md` for mode details |
 | Run tests | `tests/run.sh --changed`, then the Tests section |

@@ -33,7 +33,7 @@ code, arguments we pass through shells, or live-machine state - no gate sees the
   leave half-states tests never model: fonts extracted without HKCU
   registration, receipts without files.
   Run `python -B tools/dt.py` from the primary checkout before changing host settings, and `dt` inside WSL for Linux settings.
-  See `docs/operations.md#after-a-pull-dt` for owner checks and activation; bootstrap no longer accepts `-Status`.
+  See `docs/dt.md` for owner checks and activation; bootstrap no longer accepts `-Status`.
 - **Registry distribution GUIDs change on re-registration** (they live under
   `HKCU\Software\Microsoft\Windows\CurrentVersion\Lxss`). Name-based unquoted
   launch survives them; `--distribution-id` fragments do not.

@@ -191,7 +191,7 @@ Native registrations resolve the same `hooks/merge-gate.py` policy script by abs
 Adapters translate each harness's event and deny contract instead of maintaining another policy parser.
 Devin may also import Claude hooks; inspect effective registrations before adding a second copy.
 A launcher that selects a config directory or profile has its own settings and extensions.
-OMP's supported profile layout is documented in `docs/operations.md#omp-profiles`.
+OMP's supported profile layout is documented in `docs/dt.md#omp-profiles`; pack-declared profiles use `~/.config/bootstrap/harness.d/` from harness/managed.json.
 Register the gate in every active one, not only the default; the dir comes from the launcher, so read it before assuming a path.
 For another hook-capable harness, adapt only the event payload and deny response; reuse the existing gate rather than maintaining another policy parser.
 `hooks/adapters/omp/merge-gate.ts` is the reference adapter: it pipes the payload to `merge-gate.py`, maps exit 2 to a block, and fails closed on any error.

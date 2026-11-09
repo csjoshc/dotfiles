@@ -9,7 +9,7 @@ Mac unless a line says Windows.
 
 `dt` is the read-only report for this machine (native Windows: `python -B tools/dt.py`).
 Use `dt up` to apply changes and record them in the machine's ledger; bootstrap alone does not update that ledger.
-States, activation and platform limits: [After a pull](docs/operations.md#after-a-pull-dt).
+States, activation and platform limits: [drift detection](docs/dt.md).
 
 ## Prerequisites
 
@@ -25,7 +25,7 @@ States, activation and platform limits: [After a pull](docs/operations.md#after-
 
 - Bootstrap runs `brew bundle --no-upgrade --file=Brewfile`.
   Resolve bundle failures, including conflicts with hand-installed apps; they leave setup incomplete.
-  See [Setup](docs/operations.md#setup) for upgrade behavior.
+  See [bootstrap setup](docs/setup.md) for upgrade behavior.
 - `mypy` 2.1.0 via `uv tool install mypy==2.1.0`; `~/.local/bin` must be on PATH before enabling the system-language pre-commit hooks.
 - `selene` (Brewfile) is a hard dependency beside mypy: the `selene` pre-commit hook fails without it.
   `lua` (Brewfile) is optional: the post-edit hook and the pre-push syntax check use its `luac` when present and skip it otherwise.
@@ -328,7 +328,7 @@ Register it once with `./bootstrap.sh --add-vault ~/notes`; a vault per project 
 - `~/dotfiles/skills` is the shared skills tree tracked in this repo.
   Native consumers use per-skill links; private definitions stay in their owning packs and approved native roots.
   Skills and terminal config use the same branch and PR workflow; there is no separate skills checkout to update.
-- After skills and private config are in place, reconcile skill links and native MCP bindings using `docs/operations.md#secrets`.
+- After skills and private config are in place, reconcile skill links and native MCP bindings using `docs/secrets-summary.md`.
   Bootstrap does not run the legacy MCP generator; do not overwrite scoped native entries with a bulk sync.
   A definition with `"scope": "repo"` is the exception: `harness/repo_mcp.py` renders it into the project MCP files (`.mcp.json` for Claude and OMP, `.devin/mcp_config.local.json`, `opencode.json`) of every repo registered with `./bootstrap.sh --add-repo <dir>` (links in `~/.config/bootstrap/repos.d/`), adds those paths to the repo's git exclude file, and touches only the store's server names; a file the repo tracks is skipped.
   Such a server belongs in no user-scope config, so a personal repo never loads it; `--remove-repo <dir>` takes the files back out.

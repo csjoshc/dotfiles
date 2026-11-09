@@ -17,7 +17,7 @@ Run `dt` to inspect links and registered packs.
 - Personal and employer-specific setup belongs in a private pack, registered with `./bootstrap.sh --add-pack <dir>`. Packs plug into ordered install phases, keeping private names and configuration out of this public repo.
 - Secrets stay in local files with restricted permissions. The repo tracks variable names and examples, never values; initialize them with `./bootstrap.sh --secrets`.
   When native credential lookup is unavailable, the small `~/dotfiles/skills/shared/credential_exec.py` CLI provides one tested launch boundary instead of repeated wrappers that expose the whole store.
-  It handles credential delivery only; setup and permissions remain [consumer-specific reconciliation](docs/operations.md#secrets), not another configuration framework.
+  It handles credential delivery only; setup and permissions remain [consumer-specific reconciliation](docs/secrets-summary.md), not another configuration framework.
 - Setup runs in layers: base tools and links, skills, private packs, then agent sync. Later layers can build on earlier ones without making the shared bootstrap depend on private repositories.
 - OMP is installed when missing (latest release); its config defaults are listed in `BOM.md`. Agent config keys (notify hooks, merge gate, secret-store deny) are applied by `harness/apply.py`; `--git-hooks` separately opts into installing commit hooks.
 
@@ -27,6 +27,6 @@ Windows uses WezTerm over WSL; WezTerm translates the Mac shortcuts for Windows.
 
 ## More detail
 
-[Operations guide](docs/operations.md) covers packs, secrets, agent notifications, WezTerm shortcuts, and troubleshooting.
+[Overview](docs/overview.md) links to all operation guides: bootstrap, agent status, hooks/guards, packs, secrets, VSCode setup, and Windows parity docs.
 [Pack template](work_template/README.md) documents the layout and contract for a private pack.
 [WezTerm API gotchas](wezterm/docs/api-gotchas.md) records constraints to check before changing its Lua config.
