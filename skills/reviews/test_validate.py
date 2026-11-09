@@ -394,3 +394,52 @@ def test_unreadable_prior_is_a_clean_error(tmp_path, monkeypatch, capsys):
     assert validate.main() == 1
     output = capsys.readouterr().out
     assert "cannot read" in output and "Traceback" not in output
+
+
+REVIEW = """# Evidence Review - A
+
+## Audit checklist
+
+### 2. Per-AC verification
+| AC | Verdict | Evidence (quote from disk) |
+|---|---|---|
+| AC-1 | PASS | log opens state=abc123, .exit 0 |
+| AC-2 | PASS-via-skip | no docker; skip protocol quoted |
+
+---
+
+# VERDICT A: VERIFIED
+"""
+
+
+def review_problems(text: str) -> list[str]:
+    return validate.evidence_review_problems(text)
+
+
+def test_complete_evidence_review_passes_and_names_its_verdicts():
+    assert review_problems(REVIEW) == []
+    assert validate.evidence_verdicts(REVIEW) == {"A": "VERIFIED"}
+
+
+@pytest.mark.parametrize(("old", "new", "expect"), [
+    ("# VERDICT A: VERIFIED\n", "", "no `# VERDICT"),
+    ("# Evidence Review - A", "# Evidence Review - B", "no `# Evidence Review"),
+    ("log opens state=abc123, .exit 0", "  ", "empty Evidence"),
+    ("log opens state=abc123, .exit 0", "it passed", "quote a `state=` or exit"),
+    ("| PASS |", "| MAYBE |", "AC verdict"),
+    ("| AC-1 | PASS | log opens state=abc123, .exit 0 |\n| AC-2 | PASS-via-skip | no docker; skip protocol quoted |\n", "", "no per-AC rows"),
+    ("| PASS-via-skip |", "| FAIL |", "VERIFIED with"),
+])
+def test_malformed_evidence_review_is_refused(old, new, expect):
+    problems = review_problems(REVIEW.replace(old, new))
+    assert any(expect in problem for problem in problems), problems
+
+
+def test_evidence_review_skill_is_selectable(tmp_path, monkeypatch, capsys):
+    path = tmp_path / "review.md"
+    path.write_text(REVIEW)
+    monkeypatch.setattr(sys, "argv", ["validate.py", "--transcript", str(path), "--skill", "evidence-review"])
+    assert validate.main() == 0
+    path.write_text(REVIEW.replace("# VERDICT A: VERIFIED\n", ""))
+    assert validate.main() == 1
+    assert "no `# VERDICT" in capsys.readouterr().out

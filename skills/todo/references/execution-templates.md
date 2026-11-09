@@ -148,8 +148,8 @@ Per ticket:
    builder's logs are under `<Worktree>/.agent-local/logs`.
 2. Run only the read-only commands it allows. Never edit a ticket or plan
    file: the orchestrator acts on your verdict lines.
-3. End your final message with one verdict line per ticket, all together at
-   the very end:
+3. Reply in its output contract, ending with one verdict line per ticket,
+   all together:
    # VERDICT <id>: VERIFIED | DRIFT-DETECTED | EVIDENCE-INSUFFICIENT
 ```
 

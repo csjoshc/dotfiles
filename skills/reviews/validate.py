@@ -12,6 +12,7 @@ Usage:
     python3 validate.py --transcript <path> --skill pr-review
     python3 validate.py --transcript <path> --skill pr-review --local
     python3 validate.py --transcript <round-2 path> --skill pr-review --prior <round-1 path>
+    python3 validate.py --transcript <evidence-reviewer message> --skill evidence-review
 
 Stdlib-only. REVIEW-FINDINGS, REVIEW-LEDGER and REVIEW-FIXED bodies are JSON.
 """
@@ -580,6 +581,60 @@ def fixed_findings_resolve(t: Transcript) -> list[str]:
     return errors
 
 
+# ── Evidence review (shared/EVIDENCE_REVIEWER.md output contract) ────────────
+
+_VERDICT_LINE_RE = re.compile(r"^# VERDICT ([A-Za-z0-9_-]+): (VERIFIED|DRIFT-DETECTED|EVIDENCE-INSUFFICIENT)$", re.MULTILINE)
+_REVIEW_HEADING_RE = re.compile(r"^# Evidence Review\s*[-\u2013\u2014]+\s*(\S+)\s*$", re.MULTILINE)
+_AC_VERDICTS = {"PASS", "PASS-via-skip", "FAIL", "NO-EVIDENCE"}
+# A PASS must quote the log's `state=` line or an exit status, not just say it passed.
+_PASS_QUOTE_RE = re.compile(r"state=\S|\bexit(?:ed)?\b\W{0,3}\d|\.exit\b")
+
+
+def evidence_verdicts(text: str) -> dict[str, str]:
+    return {m[1]: m[2] for m in _VERDICT_LINE_RE.finditer(text)}
+
+
+def _ac_rows(section: str) -> list[tuple[str, str, str]]:
+    """(AC, verdict, evidence) per `| AC-n | ... |` line; extra `|` in the evidence stay in it."""
+    rows = []
+    for line in section.splitlines():
+        cells = [c.strip() for c in line.strip().strip("|").split("|")] if line.strip().startswith("|") else []
+        if len(cells) >= 2 and re.fullmatch(r"AC-[\w.]+", cells[0]):
+            rows.append((cells[0], cells[1], " | ".join(cells[2:]).strip()))
+    return rows
+
+
+def evidence_review_problems(text: str) -> list[str]:
+    """What is wrong with an evidence reviewer's message: a verdict line and a section with a filled
+    per-AC table for every ticket, PASS rows quoting the log, and no VERIFIED over a failed AC."""
+    verdicts = evidence_verdicts(text)
+    if not verdicts:
+        return ["no `# VERDICT <id>: <verdict>` line"]
+    problems: list[str] = []
+    if len(_VERDICT_LINE_RE.findall(text)) != len(verdicts):
+        problems.append("a ticket has two `# VERDICT` lines")
+    headings = list(_REVIEW_HEADING_RE.finditer(text))
+    sections = {m[1]: text[m.end():(headings[i + 1].start() if i + 1 < len(headings) else len(text))]
+                for i, m in enumerate(headings)}
+    for ticket_id, verdict in verdicts.items():
+        if ticket_id not in sections:
+            problems.append(f"{ticket_id}: no `# Evidence Review - {ticket_id}` section")
+            continue
+        rows = _ac_rows(sections[ticket_id])
+        if not rows:
+            problems.append(f"{ticket_id}: no per-AC rows (`| AC-n | verdict | evidence |`)")
+        for ac, ac_verdict, evidence in rows:
+            if ac_verdict not in _AC_VERDICTS:
+                problems.append(f"{ticket_id} {ac}: AC verdict {ac_verdict!r} not in {sorted(_AC_VERDICTS)}")
+            elif not evidence:
+                problems.append(f"{ticket_id} {ac}: empty Evidence cell")
+            elif ac_verdict == "PASS" and not _PASS_QUOTE_RE.search(evidence):
+                problems.append(f"{ticket_id} {ac}: PASS evidence must quote a `state=` or exit line")
+            if verdict == "VERIFIED" and ac_verdict in {"FAIL", "NO-EVIDENCE"}:
+                problems.append(f"{ticket_id} {ac}: VERIFIED with a {ac_verdict} row")
+    return problems
+
+
 # ── Runner ───────────────────────────────────────────────────────────────────
 
 def run(t: Transcript) -> int:
@@ -606,7 +661,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Reviews pre-post validator")
     parser.add_argument("--transcript", required=True, help="Path to review transcript or catalog file")
     parser.add_argument(
-        "--skill", choices=["pr-review", "cleanup"], default=None,
+        "--skill", choices=["pr-review", "cleanup", "evidence-review"], default=None,
         help="Which skill produced the transcript (auto-detects if omitted)",
     )
     parser.add_argument(
@@ -637,6 +692,11 @@ def main() -> int:
     skill = args.skill
     if skill is None:
         skill = "cleanup" if "REVIEW-PHASE-0" in text else "pr-review"
+
+    if skill == "evidence-review":
+        problems = evidence_review_problems(text)
+        print("\n".join(problems) or "evidence review is well formed")
+        return 1 if problems else 0
 
     mode = "fragment" if fragment else "transcript"
     print(f"reviews validator (mode: {mode}, skill: {skill})")

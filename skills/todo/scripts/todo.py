@@ -693,6 +693,18 @@ def tidy_safety() -> Any:
     return module
 
 
+@cache
+def review_validator() -> Any:
+    """reviews/validate.py, loaded by path so the helper checks a reviewer's message in-process."""
+    spec = importlib.util.spec_from_file_location("todo_review_validate", Path(__file__).resolve().parents[2] / "reviews/validate.py")
+    if spec is None or spec.loader is None:
+        raise TodoError("cannot import reviews/validate.py")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
 def contained(path: Path, root: Path, label: str) -> Path:
     resolved = path.resolve()
     if not resolved.is_relative_to(root.resolve()):
@@ -1905,6 +1917,10 @@ def record(facts: Facts, message: str) -> str:
         if len(lines) > 1:
             lines.insert(0, "Pick one: record only the line for the builder that sent this message:")
         raise TodoError("\n".join([str(exc), *lines])) from exc
+    if any(item.role == "VERDICT" for item in records):
+        if problems := review_validator().evidence_review_problems(message):
+            raise TodoError("evidence review is malformed (shared/EVIDENCE_REVIEWER.md, Output contract):\n"
+                            + "\n".join(problems))
     try:
         gather_write(facts, [item.id for item in records], records)
         return act_record(facts, plan_record(facts, records), records)
