@@ -89,7 +89,7 @@ The steps below are the orchestrator's part, the judgment and the runs the helpe
 5. **Review.** Give the reviewer in `~/dotfiles/skills/shared/EVIDENCE_REVIEWER.md`
    the brief from `python3 ~/dotfiles/skills/todo/scripts/todo.py brief <dag> review <id>...`;
    it checks each ticket on its own worktree's diff from its base.
-   Pass the reviewer's final message on stdin to `todo.py record <dag>`.
+   Pass the reviewer's final message, whole, on stdin to `todo.py record <dag>`; it refuses one that fails `reviews/validate.py --skill evidence-review`.
    A failed review halts for the user's decision; recording VERIFIED does not land anything.
    Each builder's own logs are its evidence, since no other ticket's edits are in its worktree;
    the parent never re-runs a suite on the same `state=`.
@@ -107,11 +107,9 @@ The steps below are the orchestrator's part, the judgment and the runs the helpe
    then run `todo.py dispatch <dag> <id> --gone`, which prints the resume brief with its landing failure.
    Every ticket's commit lands on the one feature branch and nowhere else; a
    ticket that must ship before the plan is its own plan.
-   Never commit `.agent-local/plan/`, `.agent-local/tickets/` or other planning
-   dirs. ANY drift or missing evidence → **HALT**.
 7. **Loop.** At each wave boundary, fetch; if `origin/<default>` moved, rebase
    the feature branch onto it in its worktree, then rerun the project's lint
-   and the suites covering the files the rebase changed. Never `git stash`.
+   and the suites covering the files the rebase changed.
    At slice boundaries and before final completion, apply the
    [change-quality pass](../../shared/CHANGE_QUALITY_PASS.md)
    review budget to the aggregate proposed PR, not only the latest ticket:
@@ -139,8 +137,7 @@ or the session's HEAD. Builders work in the worktrees Build waves step 3 cuts.
 
 - The run is a throwaway compiled view of the current wave: its ready tickets
   and their `Files:` grouping. Regenerate it on every drive.
-  Never write it under `.agent-local/plan/` or `.agent-local/tickets/`; the tickets are the only
-  durable state and the only resume point.
+  The tickets are the only durable state and the only resume point.
 - Phase prompts are the briefs in execution-templates.md, filled in as Build
   waves step 4 says. No ticket bodies inside the script. Where the runner types
   its subagents by role, name a write-capable role for build agents.
@@ -186,13 +183,9 @@ error-budget | operator-interrupt>
 
 ## Forbidden
 
-- Push a branch other than the endpoint's PR branch; merge, approve or enable auto-merge without the user's word in this turn
-- Invent a feature when `fresh` has no description
-- Auto-accept drift or missing evidence
-- Recurse `/todo auto` from a subagent
-- Let a builder or reviewer edit a ticket or plan file
-- Run two builders in one worktree
-- Skip evidence review
-- Bypass challenge sign-off when challenge is in use
-- Commit `.agent-local/plan/` or `.agent-local/tickets/`
-- Persist a harness run script as a planning artifact, or treat it as state
+Code refuses each of these; this list only names where.
+
+- Merge, approve or enable auto-merge without the user's word: `hooks/merge-gate.py`
+- Land a ticket whose review is not VERIFIED: `todo.py land`
+- Run two builders in one worktree: `todo.py dispatch` collision refusal
+- Commit `.agent-local/plan/` or `.agent-local/tickets/`: `todo.py dispatch` refuses a primary that does not ignore `.agent-local`

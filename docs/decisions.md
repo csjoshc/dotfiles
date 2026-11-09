@@ -3,6 +3,15 @@
 Why the standing rules in `AGENTS.md` exist.
 Each entry is a rule an agent should not re-propose changing, with the history that earned it.
 
+## `dispatch` runs the repo's covering-test selector (2026-11-08)
+
+Eight of nine halts across helper-era plans were a builder stopping on a `Files` list that missed the tests covering its paths; the spec and review prose telling authors to run `tests/scope.py --paths` did not prevent it.
+`dispatch` now runs `python3 -B <Feature-Worktree>/tests/scope.py --paths <Files paths>` and refuses a ticket whose `Files` omits a test file or test directory it names.
+This bends "the helper never runs suites": the selector reads a path-to-test map and starts no test, so it is bookkeeping like `longrun.sh state`.
+The boundary stays closed: `process_run` allows only that one script path in the feature worktree, with `--paths`.
+No `scope.py` in the worktree means no check, so other repos are unaffected, and a `no group covers it; running everything` answer is skipped because every group is not something `Files` can list.
+Rejected: a `Covering-Tests: <command>` DAG header, which lets a plan file choose an arbitrary command for the helper to run.
+
 ## A /todo plan lands as one branch and one PR (2026-11-08)
 
 Big mode (every ticket a commit on one feature branch, one PR, one merge) was an opt-in beside a default that cherry-picked `Lands: alone` tickets onto their own branches off the default branch and opened a PR each.

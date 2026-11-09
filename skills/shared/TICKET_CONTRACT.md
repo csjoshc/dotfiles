@@ -38,6 +38,7 @@ Required: `id`, `title`, `Stage`, `Depends-On` (may be `[]`), `Files` (at least 
 `Stage` is `NEW` at write, `BUILD` at dispatch, `COMPLETE` after verified ACs, or `FAILED` / `BLOCKED`.
 After `NEW`, the drive's orchestrator sets every `Stage` value, and builders report a result line instead of editing the ticket ([Fields the orchestrator writes](#fields-the-orchestrator-writes)).
 `Files[].action` is `CREATE | MODIFY | VERIFY | DELETE`; add a `description` only when the path doesn't say enough.
+`dispatch` refuses a ticket whose `Files` omits a test `tests/scope.py --paths` selects.
 Use file count as a review signal, not an automatic split or approval gate.
 Keep tests and required consumer migrations with the behavior they validate.
 

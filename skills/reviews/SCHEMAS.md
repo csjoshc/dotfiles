@@ -10,6 +10,10 @@ Quote string keys and values, escape embedded quotes and backslashes, and encode
 Comments and trailing commas are invalid; YAML bodies are not accepted.
 `REVIEW-PHASE-0` stays a Markdown table and `REVIEW-GATE` stays a single line.
 
+`--skill evidence-review` checks a `/todo` evidence reviewer's message (the output contract in `shared/EVIDENCE_REVIEWER.md`) instead:
+one `# VERDICT <id>:` line and `# Evidence Review - <id>` section per ticket,
+a per-AC table with no empty Evidence cell, `PASS` rows that quote a `state=` or exit line, and no `VERIFIED` over a `FAIL` or `NO-EVIDENCE` row.
+
 ## Contents
 
 - REVIEW-PHASE-0

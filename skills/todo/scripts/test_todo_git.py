@@ -245,6 +245,15 @@ def test_brief_commands_read_only_git_and_match_ticket_inputs(world, monkeypatch
     assert snapshot(root) == before
 
 
+def review(*pairs):
+    """A well-formed evidence reviewer message for (ticket id, verdict) pairs."""
+    sections = "".join(
+        f"# Evidence Review - {name}\n\n| AC | Verdict | Evidence |\n|---|---|---|\n"
+        f"| AC-1 | {'PASS' if outcome == 'VERIFIED' else 'FAIL'} | state=abc, .exit 0 |\n\n"
+        for name, outcome in pairs)
+    return sections + "".join(f"# VERDICT {name}: {outcome}\n" for name, outcome in pairs)
+
+
 def prepare_dispatch(world):
     root, dag = world
     (dag.parent / "base.log").write_text("state=base\n")
@@ -338,6 +347,39 @@ def test_dispatch_preflights_entire_wave_without_writes(world, capsys, problem):
     err = capsys.readouterr().err
     assert err and (problem != "foreign-branch" or "ownership differs" in err)
     assert snapshot(root) == before and "Dispatched-At" not in a.read_text()
+
+
+def fake_scope(root, pytest_line, skills_line="", note=""):
+    scope = root / "feature/tests/scope.py"
+    scope.parent.mkdir(exist_ok=True)
+    scope.write_text(
+        "import sys\n"
+        f"print({note!r}, file=sys.stderr)\n"
+        f"print('suites: skills')\nprint({'pytest: ' + pytest_line!r})\nprint({'skills: ' + skills_line!r})\n"
+    )
+    exclude = root / "repo/.git/info/exclude"
+    exclude.write_text(exclude.read_text() + "tests/\n")
+
+
+@pytest.mark.parametrize("covered", [False, True])
+def test_dispatch_refuses_files_that_miss_the_covering_tests(world, capsys, covered):
+    root, dag = prepare_dispatch(world)
+    fake_scope(root, "suite/a_test.py", "skills/x/test_a.py skills/y/test_b.py")
+    a = root / "repo/.agent-local/tickets/a.md"
+    if covered:
+        a.write_text(a.read_text().replace(
+            "    path: a.py\n", "    path: a.py\n  - action: VERIFY\n    path: suite/a_test.py\n"
+            "  - action: VERIFY\n    path: skills/x/test_a.py\n  - action: MODIFY\n    path: skills/y/test_b.py\n"))
+    assert todo.main(["dispatch", str(dag), "A"]) == (0 if covered else 1)
+    err = capsys.readouterr().err
+    assert covered or ("suite/a_test.py" in err and "skills/y/test_b.py" in err and "Files" in err)
+    assert covered or "Dispatched-At" not in a.read_text()
+
+
+def test_dispatch_skips_the_covering_check_when_scope_runs_everything(world, capsys):
+    root, dag = prepare_dispatch(world)
+    fake_scope(root, "suite other", "all", note="a.py: no group covers it; running everything")
+    assert todo.main(["dispatch", str(dag), "A"]) == 0
 
 
 @pytest.mark.slow
@@ -623,20 +665,36 @@ def test_record_review_batch_from_stdin_is_atomic_and_requires_earlier_complete(
         _, sha, _ = complete_worker(root, name)
         results.append(f"RESULT: {name} COMPLETE {sha}")
     before = snapshot(root)
-    assert todo.main(["record", str(dag), "# VERDICT A: VERIFIED"]) == 1
+    assert todo.main(["record", str(dag), review(("A", "VERIFIED"))]) == 1
     assert "earlier COMPLETE" in capsys.readouterr().err and snapshot(root) == before
     assert todo.main(["record", str(dag), *results]) == 0
     capsys.readouterr()
-    text = "# VERDICT not-in-dag: VERIFIED\nExplanation.\n" + "\n".join(
-        f"# VERDICT {name}: VERIFIED" for name in ("A", "B", "C", "D"))
+    text = review(("not-in-dag", "VERIFIED")) + "Explanation.\n" + review(*((name, "VERIFIED") for name in "ABCD"))
     monkeypatch.setattr(sys, "stdin", io.StringIO(text))
     assert todo.main(["record", str(dag)]) == 0
     capsys.readouterr()
     assert all(todo.parse_ticket((tickets / f"{name}.md").read_text())["Review"].startswith("VERIFIED (")
                for name in ("a", "b", "c", "d"))
     before = snapshot(root)
-    assert todo.main(["record", str(dag), "# VERDICT A: VERIFIED", "# VERDICT B: DRIFT-DETECTED"]) == 1
+    assert todo.main(["record", str(dag), review(("A", "VERIFIED"), ("B", "DRIFT-DETECTED"))]) == 1
     assert "away from VERIFIED" in capsys.readouterr().err and snapshot(root) == before
+
+
+@pytest.mark.slow
+@pytest.mark.slow
+@pytest.mark.parametrize("message", [
+    "# VERDICT A: VERIFIED",
+    "# Evidence Review - A\n| AC | Verdict | Evidence |\n|---|---|---|\n| AC-1 | PASS | it passed |\n# VERDICT A: VERIFIED",
+])
+def test_record_refuses_a_verdict_without_a_well_formed_review(world, capsys, message):
+    root, dag = prepare_dispatch(world)
+    assert todo.main(["dispatch", str(dag), "A"]) == 0
+    _, sha, _ = complete_worker(root, "A")
+    assert todo.main(["record", str(dag), f"RESULT: A COMPLETE {sha}"]) == 0
+    capsys.readouterr()
+    before = snapshot(root)
+    assert todo.main(["record", str(dag), message]) == 1
+    assert "evidence review" in capsys.readouterr().err and snapshot(root) == before
 
 
 @pytest.mark.slow
@@ -682,10 +740,10 @@ def test_record_quotes_failures_and_supports_legacy_hashless_ticket(world, capsy
     assert todo.main(["record", str(dag), f"RESULT: A COMPLETE {sha}"]) == 0
     assert "Ticket-Hash absent: comparison skipped" in capsys.readouterr().out
     for outcome in ("DRIFT-DETECTED", "EVIDENCE-INSUFFICIENT", "VERIFIED"):
-        assert todo.main(["record", str(dag), f"# VERDICT A: {outcome}"]) == 0
+        assert todo.main(["record", str(dag), review(("A", outcome))]) == 0
         capsys.readouterr()
     before = snapshot(root)
-    assert todo.main(["record", str(dag), "# VERDICT A: VERIFIED"]) == 0
+    assert todo.main(["record", str(dag), review(("A", "VERIFIED"))]) == 0
     assert "unchanged" in capsys.readouterr().out and snapshot(root) == before
 
 
@@ -822,7 +880,7 @@ def reviewed_worker(world, capsys, ticket_id="A", content="value = 1\n"):
     setup_git(worker, "add", ".")
     worker, sha, report = complete_worker(root, ticket_id)
     assert todo.main(["record", str(dag), f"RESULT: {ticket_id} COMPLETE {sha}"]) == 0
-    assert todo.main(["record", str(dag), f"# VERDICT {ticket_id}: VERIFIED"]) == 0
+    assert todo.main(["record", str(dag), review((ticket_id, "VERIFIED"))]) == 0
     capsys.readouterr()
     return worker, sha, report
 
@@ -845,7 +903,7 @@ def reviewed_source(built, tmp_path_factory):
             setup_git(worker, "add", ".")
             _, sha, _ = complete_worker(root, "A")
             assert todo.main(["record", str(world_dag), f"RESULT: A COMPLETE {sha}"]) == 0
-            assert todo.main(["record", str(world_dag), "# VERDICT A: VERIFIED"]) == 0
+            assert todo.main(["record", str(world_dag), review(("A", "VERIFIED"))]) == 0
     return root, env
 
 
@@ -1143,7 +1201,7 @@ def test_two_changes_pass_alone_fail_together_then_correct_without_feature_rever
     setup_git(second, "commit", "--amend", "--no-edit", "-q")
     corrected = todo.run(second, "rev-parse", "HEAD").strip()
     assert todo.main(["record", str(dag), f"RESULT: B COMPLETE {corrected}"]) == 0
-    assert todo.main(["record", str(dag), "# VERDICT B: VERIFIED"]) == 0
+    assert todo.main(["record", str(dag), review(("B", "VERIFIED"))]) == 0
     assert todo.main(["land", str(dag), "B"]) == 0
     log, code = external_wave_check(root, dag, scratch_b, "corrected-b")
     assert code == 0

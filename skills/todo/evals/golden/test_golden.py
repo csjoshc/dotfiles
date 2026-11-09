@@ -177,7 +177,8 @@ def test_fault_wrapper_stops_after_real_pick_and_promotion_without_repeating_pic
     git(worker, "add", "rules/presence.py", "tests/test_presence.py")
     git(worker, "commit", "-qm", "Exercise the fault observer")
     assert todo.main(["record", str(dag), f"RESULT: A COMPLETE {git(worker, 'rev-parse', 'HEAD')}"]) == 0
-    assert todo.main(["record", str(dag), "# VERDICT A: VERIFIED"]) == 0
+    assert todo.main(["record", str(dag), "# Evidence Review - A\n| AC | Verdict | Evidence |\n|---|---|---|\n"
+                                          "| AC-1 | PASS | state=abc, .exit 0 |\n# VERDICT A: VERIFIED"]) == 0
     capsys.readouterr()
     before = git(feature, "rev-parse", "HEAD")
     picked = fault("pick")

@@ -55,14 +55,15 @@ def test_process_boundary_allows_only_bounded_git_state_and_tidy_probe(tmp_path,
         [longrun, "state"], ["lsof", "-d", "cwd", "-FpRcn"],
         prefix + ["worktree", "add", "--detach", str(tmp_path / ".worktrees/candidate"), "a" * 40],
         prefix + ["merge", "--ff-only", "b" * 40],
+        [sys.executable, "-B", str(tmp_path / "tests/scope.py"), "--paths", "a.py"],
     ):
         assert todo.process_run(tmp_path, argv).stdout == "state=proof\n"
-    assert len(calls) == 4
+    assert len(calls) == 5
     assert all(kwargs["timeout"] == 10 and kwargs["cwd"] == tmp_path
                and kwargs.get("shell", False) is False and kwargs["capture_output"]
                for _, kwargs in calls)
     for argv in (
-        ["pytest", "-q"], [sys.executable, "-c", "pass"], [longrun, "start", "suite"],
+        ["pytest", "-q"], [sys.executable, "-c", "pass"], [sys.executable, "-B", "/elsewhere/scope.py", "--paths", "a"], [longrun, "start", "suite"],
         [longrun, "wait", "log"], ["bash", "-c", "true"], prefix + ["rebase", "main"],
         prefix + ["checkout", "main"], prefix + ["switch", "main"], prefix + ["reset", "--hard"],
         prefix + ["update-ref", "refs/heads/main", "a" * 40], prefix + ["branch", "-f", "main"],
@@ -79,7 +80,7 @@ def test_process_boundary_allows_only_bounded_git_state_and_tidy_probe(tmp_path,
             todo.process_run(tmp_path, argv)
     with pytest.raises(todo.TodoError):
         todo.process_run(tmp_path.parent, prefix + ["status", "--porcelain"])
-    assert len(calls) == 4
+    assert len(calls) == 5
 
 
 def definition_ticket():
