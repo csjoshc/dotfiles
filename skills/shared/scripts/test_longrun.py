@@ -352,12 +352,15 @@ def test_the_eta_history_counts_the_run_and_not_the_queue_wait(jobs, tmp_path, q
     rel_a = tmp_path / "release-a"
     log_a, _ = jobs("gated", HOLD, tmp_path / "logs", "--serial", queue_class, RELEASE=str(rel_a))
     assert wait_until(lambda: ran(log_a))
+    started = time.monotonic()
     log_b, _ = jobs("gated", ["sh", "-c", "sleep 0.2"], tmp_path / "logs", "--serial", queue_class)
     assert wait_until(lambda: "waiting for the" in Path(log_b).read_text())
-    time.sleep(2.5)
+    time.sleep(3.5)
     rel_a.touch()
     assert longrun("wait", log_a, "--max", "0").returncode == 0
     assert longrun("wait", log_b, "--max", "0").returncode == 0
+    total = time.monotonic() - started
     history = (tmp_path / "state/longrun/gated.tsv").read_text().splitlines()
-    assert [int(line.split("\t")[1]) for line in history][-1] <= 1, history
+    # Relative, not "<= 1 s": host load stretches the run itself. The queue wait must be missing.
+    assert total - [int(line.split("\t")[1]) for line in history][-1] >= 2, history
 

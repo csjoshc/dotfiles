@@ -53,7 +53,8 @@ terminal. Project-level AGENTS.md adds on top.
   shares state (a cd, an env var) is one call with one argument per command - the script joins
   them with ` && ` into one pane; staging steps in separate panes loses the state (2026-11-06).
   One action per argument, under 80 chars: a wrapped block pasted into Warp ran as two
-  commands (2026-10-28).
+  commands (2026-10-28). `stage` refuses a `gh pr merge` (exit 3) unless GitHub reports the PR
+  MERGEABLE; on conflicts, fix and push them yourself, then stage again (2026-11-08).
 - A staged squash merge passes `--body-file` with the branch's commit messages minus agent
   trailers; GitHub's default squash body concatenates them and main can't be force-pushed to
   fix it (2026-10-27).
