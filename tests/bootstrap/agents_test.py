@@ -24,7 +24,7 @@ def named(word: str, out: str) -> list[str]:
 
 @pytest.fixture
 def master(sandbox) -> Path:
-    return sandbox.repo / "agents/AGENTS.md"
+    return sandbox.repo / "utils/config/global-agent-rules.md"
 
 
 def new_home(sandbox, name: str) -> Path:
@@ -35,7 +35,7 @@ def new_home(sandbox, name: str) -> Path:
 
 
 def test_the_repo_owns_a_non_empty_global_agents_file():
-    assert (REPO / "agents/AGENTS.md").stat().st_size > 0
+    assert (REPO / "utils/config/global-agent-rules.md").stat().st_size > 0
 
 
 def test_a_dry_run_creates_no_agent_files_and_names_the_links(sandbox, master):

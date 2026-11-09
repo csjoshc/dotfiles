@@ -22,7 +22,7 @@ wsl_base_links() {
     # The global AGENTS.md tells agents to run `git tidy` after a merge, on every machine.
     "$REPO/git/tidy.sh" "$HOME/.local/bin/git-tidy"
     # skillshare's global config; the file says why it is hand-written and never `skillshare init`.
-    "$REPO/agents/skillshare.yaml" "$HOME/.config/skillshare/config.yaml"
+    "$REPO/utils/config/skillshare.yaml" "$HOME/.config/skillshare/config.yaml"
     "$REPO/tools/dt.py" "$HOME/.local/bin/dt"
     "$REPO/wsl/tmux.conf" "$HOME/.tmux.conf"
     "$REPO/wsl/notify.sh" "$HOME/.local/bin/bootstrap-notify"
@@ -45,7 +45,7 @@ wsl_base_links() {
     # cc-safety-net's user policy: our secret stores on top of its built-in .env and SSH rules.
     "$REPO/utils/config/cc-safety-net/policy.json" "$HOME/.cc-safety-net/policy.json"
     # The global agent memory file is versioned in the repo; the harness pointers go through ~/AGENTS.md.
-    "$REPO/agents/AGENTS.md" "$HOME/AGENTS.md"
+    "$REPO/utils/config/global-agent-rules.md" "$HOME/AGENTS.md"
     "$HOME/AGENTS.md" "$HOME/.codex/AGENTS.md"
     "$HOME/AGENTS.md" "$HOME/.config/opencode/AGENTS.md"
     # Freebuff reads only the home dot-file, so the same file needs a second name for it.

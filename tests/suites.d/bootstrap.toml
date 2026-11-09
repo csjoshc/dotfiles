@@ -1,14 +1,13 @@
 # Which paths each bootstrap test file reads; tests/suites.toml holds the group. One file per group: a new test file edits only its group's table.
 [bootstrap.files]
 "tests/bootstrap/agents_test.py" = [
-  "agents/AGENTS.md",
   "bootstrap.sh",
   "utils/bin/memory-context.sh",
+  "utils/config/global-agent-rules.md",
 ]
 "tests/bootstrap/brew_drift_test.py" = ["skills/brew-drift/*"]
 "tests/bootstrap/check_test.py" = [
   "Brewfile",
-  "agents/AGENTS.md",
   "git/gh-guard.sh",
   "lib/check.sh",
   "lib/common.sh",
@@ -19,6 +18,7 @@
   "lib/vaults.sh",
   "obsidian/*",
   "utils/config/cc-safety-net/*",
+  "utils/config/global-agent-rules.md",
   "wsl/lib/packages.sh",
   "wsl/lib/packs.sh",
   "wsl/lib/shell.sh",
@@ -31,7 +31,6 @@
 # Its full bootstrap.sh runs link every BASE_LINKS source in lib/links.sh (existence only), as
 # link_helpers_test.py below does; a source that goes missing breaks both.
 "tests/bootstrap/fix_links_test.py" = [
-  "agents/AGENTS.md",
   "bootstrap.sh",
   "claude/themes/claude-orange.json",
   "fresh/config.json",
@@ -54,6 +53,7 @@
   "utils/bin/memory-context.sh",
   "utils/bin/notes-store-check.sh",
   "utils/config/cc-safety-net/policy.json",
+  "utils/config/global-agent-rules.md",
   "wezterm/codex-notify.sh",
   "wezterm/herdr/*",
   "wezterm/lib/*",
@@ -94,7 +94,6 @@
   "work_template/*",
 ]
 "tests/bootstrap/link_helpers_test.py" = [
-  "agents/AGENTS.md",
   "claude/themes/claude-orange.json",
   "fresh/config.json",
   "fresh/init.ts",
@@ -114,6 +113,7 @@
   "utils/bin/memory-context.sh",
   "utils/bin/notes-store-check.sh",
   "utils/config/cc-safety-net/policy.json",
+  "utils/config/global-agent-rules.md",
   "wezterm/codex-notify.sh",
   "wezterm/herdr/*",
   "wezterm/lib/*",

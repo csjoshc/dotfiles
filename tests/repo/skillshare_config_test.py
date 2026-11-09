@@ -1,4 +1,4 @@
-"""agents/skillshare.yaml names the skill roots skillshare links ~/dotfiles/skills into.
+"""utils/config/skillshare.yaml names the skill roots skillshare links ~/dotfiles/skills into.
 
 The file is flat, so a regex reads it (PyYAML is not a dependency). The dry-run test runs the real
 binary against a throwaway HOME when it is on PATH and checks it plans the same roots and writes
@@ -15,7 +15,7 @@ from pathlib import Path
 import pytest
 
 REPO = Path(__file__).resolve().parents[2]
-CONFIG = REPO / "agents/skillshare.yaml"
+CONFIG = REPO / "utils/config/skillshare.yaml"
 SKILLSHARE = shutil.which("skillshare")
 # One root per tool, each the directory its loader reads (skills/shared/SYMLINK_MAP.md).
 ROOTS = {

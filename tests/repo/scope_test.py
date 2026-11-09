@@ -188,7 +188,7 @@ def test_windows_inputs_select_the_windows_suite():
 
 def test_a_dt_change_selects_wsl_not_windows():
     # Off Windows only the wsl suite runs dt_platform_test.py, so what it alone reads skips the windows container.
-    for path in ("tools/dt.py", "lib/check.sh", "harness/apply.py", "agents/AGENTS.md"):
+    for path in ("tools/dt.py", "lib/check.sh", "harness/apply.py", "utils/config/global-agent-rules.md"):
         groups = real_groups(path)
         assert "wsl" in groups and "windows" not in groups, (path, groups)
 

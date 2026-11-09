@@ -53,7 +53,6 @@ covers = [
   ".editorconfig",
   ".gitattributes",
   "BOM.md",
-  "agents/skillshare.yaml",
   "docs/*",
   "fresh/config.json",
   "fresh/init.ts",
@@ -61,6 +60,7 @@ covers = [
   "tests/known-failures.toml",
   "tests/repo/*",
   "tools/push_gate.py",
+  "utils/config/skillshare.yaml",
 ]
 
 # Every file here loads conftest.py, whose sandbox runs harness/tests/fake_omp.py as omp and lib/check.sh,
@@ -68,13 +68,13 @@ covers = [
 [bootstrap]
 tests = ["tests/bootstrap"]
 covers = [
-  "agents/skillshare.yaml",
   "freebuff/*",
   "harness/omp.py",
   "harness/tests/fake_omp.py",
   "lib/check.sh",
   "skills/.metadata.json",
   "tests/bootstrap/conftest.py",
+  "utils/config/skillshare.yaml",
 ]
 
 [git]
@@ -192,7 +192,6 @@ covers = [
 suite = "wsl"
 covers = [
   ".pre-commit-config.yaml",
-  "agents/*",
   "bootstrap-wsl.sh",
   "claude/*",
   "components.json",
