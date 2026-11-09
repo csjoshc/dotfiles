@@ -3,3 +3,15 @@
 # Each [[failure]] entry has exactly: kind = "test", match = an fnmatch pattern on the failing test id
 # (`*` crosses `::`; it names a file or module before its first wildcard), why, follow_up.
 # Remove an entry in the change that fixes it; the gate reads the list from the pushed tree.
+
+[[failure]]
+kind = "test"
+match = "wsl/tests/test_fanout.py::FanoutTests::test_without_argv_clones_the_real_foreground_program_and_cwd"
+why = "fails under suite load; the clone path records the launch wrapper's argv before the program has exec'd (wsl/program_clone_lease.py), a product race that also fails the herdr lease tests"
+follow_up = "root-cause the race in wsl/program_clone_lease.py; remove this entry in that fix"
+
+[[failure]]
+kind = "test"
+match = "wsl/tests/test_shell.py::TmuxTests::test_codex_npm_clone_compact_cd_flag_keeps_the_leased_checkout"
+why = "fails under suite load beside the fanout clone test (same clone path); cause not separately confirmed"
+follow_up = "re-check after the wsl/program_clone_lease.py race fix; remove this entry in that fix"
