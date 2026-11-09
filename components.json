@@ -161,11 +161,11 @@
       "owns": [
         "bin/**",
         "bootstrap.sh",
-        "claude/themes/**",
         "config/**",
         "freebuff/**",
         "lib/common.sh",
         "lib/links.sh",
+        "theme/claude-orange.json",
         "tools/dt.py",
         "tools/dt_core.py",
         "tools/dt_process.py",

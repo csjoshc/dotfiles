@@ -114,7 +114,7 @@ Link targets are relative to each destination where the platform supports it.
 | `wezterm/opencode/wezterm-notify.js` | `~/.config/opencode/plugins/wezterm-notify.js` | `bootstrap.sh` |
 | `wezterm/omp/wezterm-notify.js` | `~/.omp/agent/extensions/wezterm-notify.js` | `harness/apply.py omp.notify` (Mac) |
 | `wezterm/omp/herdr-state.js` | `extensions/herdr-state.js` in `~/.omp/agent` and each pack OMP profile | `harness/apply.py omp.herdr` (Mac and WSL) |
-| `claude/themes/claude-orange.json` | `~/.claude/themes/claude-orange.json` | `bootstrap.sh` |
+| `theme/claude-orange.json` | `~/.claude/themes/claude-orange.json` | `bootstrap.sh` |
 | `freebuff/agents/buffy-subagents.ts` | `~/.agents/buffy-subagents.ts` (overrides the bundled root template, adding `spawn_agents`) | `bootstrap.sh` / `bootstrap-wsl.sh` |
 | `freebuff/agents/explorer.ts` | `~/.agents/explorer.ts` (read-only search subagent) | `bootstrap.sh` / `bootstrap-wsl.sh` |
 | `freebuff/agents/verifier.ts` | `~/.agents/verifier.ts` (runs checks and reports) | `bootstrap.sh` / `bootstrap-wsl.sh` |

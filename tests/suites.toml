@@ -108,7 +108,6 @@ covers = [
 [harness]
 tests = ["harness/tests"]
 covers = [
-  "claude/*",
   "components.json",
   "harness/*",
   "lib/packs.sh",
@@ -195,7 +194,6 @@ covers = [
   ".pre-commit-config.yaml",
   "bin/*",
   "bootstrap-wsl.sh",
-  "claude/*",
   "components.json",
   "config/*",
   "fresh/config.json",

@@ -62,7 +62,7 @@ If requirements are ambiguous or conflict, state your assumption and ask before 
 
 ## What lives here
 
-- Authored config, edit these: `wezterm/`, `iterm2/`, `obsidian/`, `zsh/`, `git/`, `fresh/`, `vscode/`, `claude/`.
+- Authored config, edit these: `wezterm/`, `iterm2/`, `obsidian/`, `zsh/`, `git/`, `fresh/`, `vscode/`; the Claude theme is `theme/claude-orange.json`.
 - Runtime code, tested: `wezterm/lib/*.lua`, `wezterm/tmux/` (the WezTerm tmux backend, Mac and Windows), `iterm2/agent.py` and `iterm2/lib/`, `wezterm/notify.sh`, `wezterm/opencode/`,
   `wsl/` (the Ubuntu side every Windows frontend attaches to; `bootstrap-wsl.sh` sets it up), `windows/lib/`,
   `harness/` (the one writer of the keys this repo owns in agent configs) and `lib/packs.sh` (macOS and WSL).
