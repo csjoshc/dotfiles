@@ -307,7 +307,7 @@ agent_sync() {
   [[ -z $seed_out ]] || echo "$seed_out"
   if (( DRY )) && [[ ! -e $master && ! -L $master ]]; then return; fi
   # The bulk writer can overwrite scoped commands and each consumer's reviewed permission choices.
-  echo "MCP bindings: reconcile native entries using docs/operations.md#secrets; no automatic rewrite"
+  echo "MCP bindings: reconcile native entries using docs/secrets-summary.md; no automatic rewrite"
 }
 agent_sync
 (( GITHOOKS )) && git_hooks

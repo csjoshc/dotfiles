@@ -232,7 +232,7 @@
       "check": null,
       "apply": null,
       "activate": {"kind": "restart", "safe": false,
-                   "hint": "settings are never written by dt; follow docs/operations.md#agent-assisted-settings-migration"},
+                   "hint": "settings are never written by dt; follow docs/vscode-setup.md"},
       "risk": "safe"
     },
     {

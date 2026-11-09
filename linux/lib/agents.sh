@@ -25,7 +25,7 @@ linux_agent_sync() {
   ((!DRY)) || args=(--audit)
   python3 "$sync/sync.py" ${args[@]+"${args[@]}"} || { linux_layer_failure 'sync.py failed'; return 1; }
   linux_mcp_seed || return 1
-  echo "MCP bindings: reconcile native entries using docs/operations.md#secrets; no automatic rewrite"
+  echo "MCP bindings: reconcile native entries using docs/secrets-summary.md; no automatic rewrite"
 }
 
 # The shared helper uses BSD stat. Scope the compatibility function to a subshell.
