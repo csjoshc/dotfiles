@@ -315,10 +315,10 @@ class RealRepoTests(unittest.TestCase):
         (self.repo / "vscode/settings.json").write_text('{"edited": true}\n')
         result = self.dt("up", "vscode")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn("docs/vscode-setup.md", result.stdout)
+        self.assertIn("docs/dt.md#settings-migration", result.stdout)
         comp = self.by_id()["vscode"]
         self.assertEqual(comp["state"], "pending-activation")
-        self.assertIn("docs/vscode-setup.md", comp["hint"])
+        self.assertIn("docs/dt.md#settings-migration", comp["hint"])
 
     def test_activate_records_notify_only_without_writing(self):
         self.notify_setup()

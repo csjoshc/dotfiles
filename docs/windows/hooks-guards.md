@@ -1,15 +1,30 @@
-# Windows hooks and guards (parity doc)
+---
+tags: [windows, hooks, guards, parity]
+---
+# Windows hooks and guards
 
-**Summary:** Native Windows agents receive no cc-safety-net guard and no merge gate. Run agents inside WSL to access safety layers. See [hooks overview](./../hooks-guards.md).
+Native Windows agents get neither the [cc-safety-net guard](../guards.md#cc-safety-net) nor the [merge gate](../hooks.md#merge-gate).
+Run agents inside WSL to get both.
 
 ## Agent hook installation
 
-`wezterm/install.ps1 -AgentHooks` writes notify hooks from `harness/managed.json`. It does not install command guards or the merge gate. To use guards on Windows, run agents inside WSL where hooks apply natively.
+`-AgentHooks` writes notify hooks only, from `harness/managed.json`.
+It installs no command guard and no merge gate.
 
-## Committing from Windows and WSL
+```powershell
+pwsh -File wezterm\install.ps1 -AgentHooks
+```
 
-Full rules at `docs/windows.md#committing-from-windows-and-wsl`. Pre-commit hooks require a Linux-side runtime; WSL provides it via the shared tmux backend. The dotfiles repo enforces LF line endings for `.bat`/`.cmd` exceptions only. Do not mix native Windows and WSL commit paths without resolving line ending drift.
+In WSL, `--agent-hooks` merges Claude and Codex notification hooks through `harness/apply.py`, with backups.
+Native `install.ps1` writes only `~/.claude/settings.json`.
+Pack profiles in `~/.config/bootstrap/harness.d/` are a macOS and WSL feature, because packs do not install on native Windows.
+Other clients can call the common notification helper; client-specific event integration and Windows toasts are not claimed.
+OMP's missing-only profile defaults are retained.
+Claude and OpenCode CLI authentication and desktop-to-WSL MCP routing stay separate client setup.
+OpenCode Desktop is outside the Windows scope.
 
----
+## Commits
 
-*See also: [hooks overview](./../hooks-guards.md) · [bootstrap setup](./../setup.md)*
+Pre-commit hooks need a Linux-side runtime; see [commits](./commits.md).
+
+*See also: [hooks](../hooks.md) · [guards](../guards.md) · [Windows index](../windows.md)*

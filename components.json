@@ -234,7 +234,7 @@
       "check": null,
       "apply": null,
       "activate": {"kind": "restart", "safe": false,
-                   "hint": "settings are never written by dt; follow docs/vscode-setup.md"},
+                   "hint": "settings are never written by dt; follow docs/dt.md#settings-migration"},
       "risk": "safe"
     },
     {

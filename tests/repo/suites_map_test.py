@@ -140,7 +140,7 @@ NOT_READS = {
     ("tests/bootstrap/fix_links_test.py", "wezterm/tmux"),
     ("tests/bootstrap/layers_test.py", "secrets/work.env.example"),
     ("tests/dt/hook_test.py", "zsh/zshrc"),
-    ("tests/dt/real_repo_test.py", "docs/vscode-setup.md"),
+    ("tests/dt/real_repo_test.py", "docs/dt.md"),
     ("tests/dt/real_repo_test.py", "windows/tests/run.ps1"),
 }
 
