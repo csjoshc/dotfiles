@@ -903,7 +903,7 @@ def reviewed_source(built, tmp_path_factory):
             setup_git(worker, "add", ".")
             _, sha, _ = complete_worker(root, "A")
             assert todo.main(["record", str(world_dag), f"RESULT: A COMPLETE {sha}"]) == 0
-            assert todo.main(["record", str(world_dag), "# VERDICT A: VERIFIED"]) == 0
+            assert todo.main(["record", str(world_dag), review(("A", "VERIFIED"))]) == 0
     return root, env
 
 
