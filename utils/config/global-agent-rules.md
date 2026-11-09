@@ -34,9 +34,8 @@ terminal. Project-level AGENTS.md adds on top.
 - In a git repo, never move the primary checkout off main (switch, checkout, `gh pr checkout`)
   without the user's approval; branch work goes in `treehouse get` or `.worktrees/<slug>`, never
   `/tmp` (2026-10-26).
-- When the user merges your PR, in the same turn: `git -C <primary> pull`, then `git tidy` from
-  your own directory, not after `cd <primary>`; it keeps the worktree you are in, since removing
-  your cwd ends the session. Commit WIP on a branch, not `git stash` (2026-11-03).
+- After the user merges your PR, do the cleanup in `~/dotfiles/skills/onboard/WORKTREES.md#cleanup`
+  in the same turn (2026-11-03).
 - Push feature branches, pull, and open the PR a task implies without asking, so pre-push hooks
   report to you, not the user; rewrite your own pushed branch with `--force-with-lease`, never bare
   `--force`. Merging into main is the user's alone (2026-11-08). `~/dotfiles` is the only
@@ -47,17 +46,9 @@ terminal. Project-level AGENTS.md adds on top.
   an option the agent wrote doesn't count, and questions never bundle an irreversible step with
   another choice (2026-10-22). Staging a merge command needs no "merge #N": stage it and say so,
   without restating the rule (2026-11-03).
-- Commands the user must run (merges, sudo, auth): also type them, unrun, into a side
-  pane with `~/dotfiles/skills/shared/scripts/side-pane.sh stage '<cmd>' [<cmd> ...]`; keep the
-  code block and quote the `side-pane:` result line (tool output is collapsed). A sequence that
-  shares state (a cd, an env var) is one call with one argument per command - the script joins
-  them with ` && ` into one pane; staging steps in separate panes loses the state (2026-11-06).
-  One action per argument, under 80 chars: a wrapped block pasted into Warp ran as two
-  commands (2026-10-28). `stage` refuses a `gh pr merge` (exit 3) unless GitHub reports the PR
-  MERGEABLE; on conflicts, fix and push them yourself, then stage again (2026-11-08).
-- A staged squash merge passes `--body-file` with the branch's commit messages minus agent
-  trailers; GitHub's default squash body concatenates them and main can't be force-pushed to
-  fix it (2026-10-27).
+- Commands the user must run (merges, sudo, auth): also type them, unrun, into a side pane with
+  `~/dotfiles/skills/shared/scripts/side-pane.sh stage`; its header has the rules. Keep the code
+  block and quote the `side-pane:` result line (tool output is collapsed) (2026-11-06).
 - A visual bug you can't see: take a screenshot (`screencapture -x`) and ask for Screen Recording
   permission before more blind debugging (2026-10-13).
 - An ambiguous model name: ask for the exact repo and quant tag before multi-GB downloads (2026-05-14).

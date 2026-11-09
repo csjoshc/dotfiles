@@ -55,7 +55,7 @@ The config names `~/.codex/skills` explicitly because skillshare's default root 
 | **Codex** | `~/.codex/AGENTS.md` | Symlink |
 | **OpenCode** | `~/.config/opencode/AGENTS.md` | Symlink |
 | **Freebuff** | `~/.AGENTS.md` | Symlink (Freebuff reads only the home dot-file, never `~/AGENTS.md`; created by bootstrap, not skillshare) |
-| **Devin CLI** | `~/.config/devin/AGENTS.md` | Symlink (Devin does not walk up to `~/AGENTS.md`); created by bootstrap, not skillshare |
+| **Devin CLI** | `~/.claude/CLAUDE.md` | Devin imports the Claude file, so it loads `~/AGENTS.md` through it; no link of its own, because a second one made Devin load the rules twice |
 | **Cursor / Copilot** | (none) | No global file; use project `AGENTS.md` |
 
 Projects inherit `~/AGENTS.md` from the home directory; keep project-specific rules in the repo root `AGENTS.md` without a symlink to the global file.

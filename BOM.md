@@ -127,7 +127,7 @@ Not links, on purpose:
 
 - `~/.claude/CLAUDE.md` holds one line, `@~/AGENTS.md`. Never create `CLAUDE.local.md`; it stops Claude Code reading `AGENTS.md`.
 - `bootstrap.sh` wires Claude Code, Codex and opencode to `~/AGENTS.md`, and Freebuff to the same file through `~/.AGENTS.md`.
-  Cursor loads the workspace `AGENTS.md`, which points at `utils/config/global-agent-rules.md`.
+  Devin loads `~/AGENTS.md` through its import of `~/.claude/CLAUDE.md`, so it has no link of its own; Cursor has no global file.
 - `~/.gitconfig` is a real file. It includes `git/gitconfig` and holds machine parts: the real `gh` binary, not the guard wrapper, as credential helper by absolute path (GUI apps lack Homebrew on PATH), SSH signing only when `~/.ssh/id_ed25519.pub` exists (gpgsign with no key fails every commit).
 - Signing defaults precede the `git/gitconfig` include so local per-account settings can disable signing.
 - `~/.gitconfig.local` holds name, email and per-account `includeIf`; template in `git/gitconfig.local.example`. Without it commits fail loudly (`useConfigOnly`), which is intended.

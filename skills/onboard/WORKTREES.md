@@ -206,6 +206,9 @@ So `/todo` builders do not rely on harness isolation; the orchestrator cuts each
 
 ## Cleanup
 
+When the user merges your PR, in the same turn: `git -C <primary> pull`, then `git tidy` from your own directory, not after `cd <primary>`; it keeps the worktree you are in, since removing your cwd ends the session.
+Commit WIP on a branch, not `git stash`.
+
 When a branch is merged or abandoned:
 
 1. Ensure no agent session still has that worktree as cwd.
