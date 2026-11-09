@@ -265,8 +265,8 @@ Apps read these at launch; press-and-hold needs a logout.
 - cc-safety-net (https://github.com/kenryu42/cc-safety-net) blocks destructive git and filesystem commands and secret reads in every agent, beside the merge gate.
   It is one npm install under `~/.local` (`guard_install` in `lib/common.sh`, run by `bootstrap.sh` and the WSL setup); it updates only when you run `npm update -g --prefix ~/.local cc-safety-net`.
   The `safety` parts write a hook running `~/.local/bin/cc-safety-net hook --<agent>` for Claude, Codex and Devin, and link its package entry into the OpenCode plugins and OMP extensions folders; its own installer and `doctor` are not used.
-  `agents/cc-safety-net/policy.json` links to `~/.cc-safety-net/policy.json` and adds `~/.config/secrets` and `~/.secrets` to its built-in `.env`, SSH and cloud-credential rules.
-  `agents/cc-safety-net/rules/` holds the `gh-gate` rulebook: `gh pr merge` and `gh pr review --approve|-a` are blocked, a second layer behind `skills/hooks/merge-gate.py`, which stays the policy authority.
+  `utils/config/cc-safety-net/policy.json` links to `~/.cc-safety-net/policy.json` and adds `~/.config/secrets` and `~/.secrets` to its built-in `.env`, SSH and cloud-credential rules.
+  `utils/config/cc-safety-net/rules/` holds the `gh-gate` rulebook: `gh pr merge` and `gh pr review --approve|-a` are blocked, a second layer behind `skills/hooks/merge-gate.py`, which stays the policy authority.
   Its shell tokenizer also catches what the gate's regex does not (`gh.exe`, quote-split names); the gate alone covers the REST and GraphQL merge routes and `-R` before `pr`.
   `guard_rules_sync` in `lib/common.sh` copies it to `~/.cc-safety-net/rules/` on each bootstrap and `--fix-links` run; it is a copy, never a link, because cc-safety-net ignores a symlinked rule file without a word.
   It turns a linked rule file back into a real one, and dt reports a rulebook copy that differs from the repo's.

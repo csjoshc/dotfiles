@@ -43,7 +43,7 @@ wsl_base_links() {
     # Agents check the notes-store link before touching the vault (BOM.md#obsidian).
     "$REPO/agents/notes-store-check.sh" "$HOME/.local/bin/notes-store-check"
     # cc-safety-net's user policy: our secret stores on top of its built-in .env and SSH rules.
-    "$REPO/agents/cc-safety-net/policy.json" "$HOME/.cc-safety-net/policy.json"
+    "$REPO/utils/config/cc-safety-net/policy.json" "$HOME/.cc-safety-net/policy.json"
     # The global agent memory file is versioned in the repo; the harness pointers go through ~/AGENTS.md.
     "$REPO/agents/AGENTS.md" "$HOME/AGENTS.md"
     "$HOME/AGENTS.md" "$HOME/.codex/AGENTS.md"

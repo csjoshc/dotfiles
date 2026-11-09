@@ -160,6 +160,7 @@
       "platforms": ["mac"],
       "owns": [
         "agents/**",
+        "utils/**",
         "bootstrap.sh",
         "claude/themes/**",
         "freebuff/**",
@@ -399,6 +400,7 @@
       "platforms": ["linux"],
       "owns": [
         "agents/**",
+        "utils/**",
         "bootstrap-wsl.sh",
         "freebuff/**",
         "fresh/**",

@@ -9,7 +9,6 @@
 "tests/bootstrap/check_test.py" = [
   "Brewfile",
   "agents/AGENTS.md",
-  "agents/cc-safety-net/*",
   "git/gh-guard.sh",
   "lib/check.sh",
   "lib/common.sh",
@@ -19,6 +18,7 @@
   "lib/status.sh",
   "lib/vaults.sh",
   "obsidian/*",
+  "utils/config/cc-safety-net/*",
   "wsl/lib/packages.sh",
   "wsl/lib/packs.sh",
   "wsl/lib/shell.sh",
@@ -32,7 +32,6 @@
 # link_helpers_test.py below does; a source that goes missing breaks both.
 "tests/bootstrap/fix_links_test.py" = [
   "agents/AGENTS.md",
-  "agents/cc-safety-net/policy.json",
   "agents/memory-context.sh",
   "agents/notes-store-check.sh",
   "bootstrap.sh",
@@ -54,6 +53,7 @@
   "lib/status.sh",
   "lib/vaults.sh",
   "tools/dt.py",
+  "utils/config/cc-safety-net/policy.json",
   "wezterm/codex-notify.sh",
   "wezterm/herdr/*",
   "wezterm/lib/*",
@@ -71,9 +71,9 @@
   "freebuff/patches/herdr-agent-state.patch",
 ]
 "tests/bootstrap/gh_gate_rulebook_test.py" = [
-  "agents/cc-safety-net/*",
   "bootstrap.sh",
   "lib/common.sh",
+  "utils/config/cc-safety-net/*",
 ]
 "tests/bootstrap/git_test.py" = [
   "bootstrap.sh",
@@ -95,7 +95,6 @@
 ]
 "tests/bootstrap/link_helpers_test.py" = [
   "agents/AGENTS.md",
-  "agents/cc-safety-net/policy.json",
   "agents/memory-context.sh",
   "agents/notes-store-check.sh",
   "claude/themes/claude-orange.json",
@@ -114,6 +113,7 @@
   "lib/status.sh",
   "lib/vaults.sh",
   "tools/dt.py",
+  "utils/config/cc-safety-net/policy.json",
   "wezterm/codex-notify.sh",
   "wezterm/herdr/*",
   "wezterm/lib/*",

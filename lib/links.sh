@@ -16,7 +16,7 @@ BASE_LINKS=(
   # The one global agent memory file is versioned here so every machine gets the same rules.
   agents/AGENTS.md                  "$HOME/AGENTS.md"
   # cc-safety-net's user policy: our secret stores on top of its built-in .env and SSH rules.
-  agents/cc-safety-net/policy.json  "$HOME/.cc-safety-net/policy.json"
+  utils/config/cc-safety-net/policy.json  "$HOME/.cc-safety-net/policy.json"
   agents/memory-context.sh          "$HOME/.local/bin/agent-memory-context"
   agents/notes-store-check.sh       "$HOME/.local/bin/notes-store-check"
   # skillshare's global config; the file says why it is hand-written and never `skillshare init`.

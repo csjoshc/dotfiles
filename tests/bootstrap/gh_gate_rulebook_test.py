@@ -15,7 +15,7 @@ import pytest
 
 pytestmark = pytest.mark.e2e
 REPO = Path(__file__).resolve().parents[2]
-RULES = REPO / "agents/cc-safety-net/rules"
+RULES = REPO / "utils/config/cc-safety-net/rules"
 COPIED = ["rule.json", "gh-gate/rulebook.json"]
 PATH = f"{Path.home() / '.local/bin'}{os.pathsep}{os.environ['PATH']}"
 REAL = shutil.which("cc-safety-net", path=PATH)

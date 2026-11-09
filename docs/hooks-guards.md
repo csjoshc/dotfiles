@@ -25,7 +25,7 @@ cc-safety-net blocks `rm -rf` on dangerous targets, `git reset --hard`, force pu
 
 It is static command analysis, not a sandbox. Shell globs like `cat ~/.ssh/*` or runtime-built paths bypass it.
 
-A blocked command tells the agent why. When one blocks real work, add a rule to `agents/cc-safety-net/policy.json` or report upstream.
+A blocked command tells the agent why. When one blocks real work, add a rule to `utils/config/cc-safety-net/policy.json` or report upstream.
 
 ### Update and verify
 
