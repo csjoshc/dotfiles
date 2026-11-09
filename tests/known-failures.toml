@@ -3,9 +3,3 @@
 # Each [[failure]] entry has exactly: kind = "test", match = an fnmatch pattern on the failing test id
 # (`*` crosses `::`; it names a file or module before its first wildcard), why, follow_up.
 # Remove an entry in the change that fixes it; the gate reads the list from the pushed tree.
-
-[[failure]]
-kind = "test"
-match = "wsl/tests/test_config.py::ConfigTests::test_shared_config_is_wsl_independent_and_wsl_keeps_operation_order"
-why = "#280 made wsl_freebuff_build read NO_PACKAGES under set -u; #253's test sources wsl/lib/config.sh without setting it, so the container wsl suite is red on main"
-follow_up = "default NO_PACKAGES in wsl/lib/config.sh or set it in the test; remove this entry in that change"

@@ -133,6 +133,7 @@ python3() {
 linux_agent_sync() { echo skill-sync; }
 wsl_agent_hooks() { echo wsl-notifications; }
 wsl_git_hooks() { echo git-hooks; }
+wsl_freebuff_build() { echo freebuff; }
 secrets_hint() { echo secrets-hint; }
 if [[ $2 == linux/lib/config.sh ]]; then
   linux_configure_shared wsl
@@ -154,7 +155,7 @@ fi
         self.assertEqual(wsl.returncode, 0, wsl.stdout + wsl.stderr)
         self.assertEqual(wsl.stdout.splitlines(), [
             "runtime", "base-links", "login-shell", *shared,
-            "wsl-notifications", "git-hooks", "secrets-hint",
+            "wsl-notifications", "git-hooks", "freebuff", "secrets-hint",
             "Linux setup applied. Start login zsh; attach sessions with: tmux new-session -A -s main",
         ])
 
