@@ -28,6 +28,21 @@ sys.exit(int(os.environ.get("LEASE_EXIT","0")))
 '''
 
 
+def remove_tree(tmp):
+    """Clean up a temp dir that a launch may still be writing into.
+
+    clone.sh and fanout.sh start a detached lease sweep that creates .git/bootstrap-lease-sweep.lock
+    in the source repo, and it can land while rmtree walks .git (ENOTEMPTY). Once it has written
+    its one file the next attempt succeeds.
+    """
+    for _ in range(50):
+        try:
+            return tmp.cleanup()
+        except OSError:
+            time.sleep(.1)
+    tmp.cleanup()
+
+
 class BaseTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory(prefix="bootstrap shell ")
@@ -401,7 +416,7 @@ class BaseTests(unittest.TestCase):
 class TmuxTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory(prefix="bootstrap tmux ")
-        self.addCleanup(self.tmp.cleanup)
+        self.addCleanup(remove_tree, self.tmp)
         self.root = Path(self.tmp.name)
         self.socket = str(self.root / "socket")
         self.tmux("-f", str(ROOT / "wsl/tmux.conf"), "new-session", "-d", "-s", "test", "sleep 120")

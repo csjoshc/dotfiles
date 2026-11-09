@@ -1,22 +1,35 @@
 """worktree-guard blocks edits in the primary checkout while it is on a protected branch."""
 
+import contextlib
+import importlib.util
+import io
 import json
 import os
 import subprocess
 import sys
 from pathlib import Path
+from unittest import mock
 
 import pytest
 
 GUARD = Path(__file__).with_name("worktree-guard.py")
 ENV = {k: v for k, v in os.environ.items() if k not in {"DEVIN_PROJECT_DIR", "CLAUDE_PROJECT_DIR"}}
 
+_spec = importlib.util.spec_from_file_location("worktree_guard", GUARD)
+assert _spec and _spec.loader
+guard = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(guard)
+# The guard fails open when git outlasts its 2 s probe budget, so under host load a test that
+# expects a block read exit 0. A long budget keeps these tests about the decision, not the speed.
+setattr(guard, "BUDGET", 60.0)  # noqa: B010 - a loaded module has no declared BUDGET for mypy
+
 
 def run(payload: dict | str, cwd: Path) -> tuple[int, str]:
     stdin = payload if isinstance(payload, str) else json.dumps(payload)
-    result = subprocess.run([sys.executable, str(GUARD)], input=stdin, capture_output=True,
-                            text=True, check=False, cwd=cwd, env=ENV)
-    return result.returncode, result.stderr
+    stderr = io.StringIO()
+    with (mock.patch.object(sys, "stdin", io.StringIO(stdin)), mock.patch.dict(os.environ, ENV, clear=True),
+          contextlib.chdir(cwd), contextlib.redirect_stderr(stderr)):
+        return guard.main(), stderr.getvalue()
 
 
 def git(repo: Path, *args: str) -> None:
