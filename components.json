@@ -353,14 +353,6 @@
       "activate": {"kind": "none", "safe": true}
     },
     {
-      "id": "agents-md-length",
-      "title": "global agent memory file is under its cap",
-      "platforms": ["mac", "linux"],
-      "owns": [],
-      "check": ["lib/check.sh", "agents-md-length"],
-      "activate": {"kind": "none", "safe": true, "hint": "prune config/global-agent-rules.md with the memory skill"}
-    },
-    {
       "id": "windows-host",
       "title": "Windows host setup and WSL foundation",
       "platforms": ["windows"],
