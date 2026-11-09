@@ -225,6 +225,7 @@ covers = [
   "theme/*",
   "tools/dt*",
   "tools/secrets_advice.py",
+  "utils/*",
   "wezterm/codex-notify.sh",
   "wezterm/herdr/*",
   "wezterm/lib/*",

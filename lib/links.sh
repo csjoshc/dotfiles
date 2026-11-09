@@ -17,8 +17,8 @@ BASE_LINKS=(
   agents/AGENTS.md                  "$HOME/AGENTS.md"
   # cc-safety-net's user policy: our secret stores on top of its built-in .env and SSH rules.
   utils/config/cc-safety-net/policy.json  "$HOME/.cc-safety-net/policy.json"
-  agents/memory-context.sh          "$HOME/.local/bin/agent-memory-context"
-  agents/notes-store-check.sh       "$HOME/.local/bin/notes-store-check"
+  utils/bin/memory-context.sh          "$HOME/.local/bin/agent-memory-context"
+  utils/bin/notes-store-check.sh       "$HOME/.local/bin/notes-store-check"
   # skillshare's global config; the file says why it is hand-written and never `skillshare init`.
   agents/skillshare.yaml            "$HOME/.config/skillshare/config.yaml"
   # Warm Claude orange, so a Claude pane does not look like the Catppuccin WezTerm around it.

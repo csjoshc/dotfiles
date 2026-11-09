@@ -80,7 +80,7 @@ def test_an_edit_through_agents_md_lands_in_the_repo_and_every_pointer(sandbox, 
 
 
 def test_the_memory_hook_prints_the_cwd_memory_file_and_nothing_above_it(tmp_path):
-    hook = REPO / "agents/memory-context.sh"
+    hook = REPO / "utils/bin/memory-context.sh"
     sub = tmp_path / "sub"
     (tmp_path / ".agent-local").mkdir()
     (sub / ".agent-local").mkdir(parents=True)

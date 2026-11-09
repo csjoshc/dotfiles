@@ -83,5 +83,5 @@ def test_notes_treehouse_slot_with_a_seeded_file_resolves_to_the_primary_vault(w
     slot = world.lease()
     notes = slot / ".agent-local/notes"
     assert notes.is_file() and not notes.is_symlink(), "treehouse no longer seeds the link as a file"
-    result = world.run("bash", REPO / "agents/notes-store-check.sh", slot, check=False)
+    result = world.run("bash", REPO / "utils/bin/notes-store-check.sh", slot, check=False)
     assert (result.returncode, result.stdout) == (0, f"{world.vault}\n"), result.stderr

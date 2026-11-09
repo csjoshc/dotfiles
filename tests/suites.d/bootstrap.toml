@@ -2,8 +2,8 @@
 [bootstrap.files]
 "tests/bootstrap/agents_test.py" = [
   "agents/AGENTS.md",
-  "agents/memory-context.sh",
   "bootstrap.sh",
+  "utils/bin/memory-context.sh",
 ]
 "tests/bootstrap/brew_drift_test.py" = ["skills/brew-drift/*"]
 "tests/bootstrap/check_test.py" = [
@@ -32,8 +32,6 @@
 # link_helpers_test.py below does; a source that goes missing breaks both.
 "tests/bootstrap/fix_links_test.py" = [
   "agents/AGENTS.md",
-  "agents/memory-context.sh",
-  "agents/notes-store-check.sh",
   "bootstrap.sh",
   "claude/themes/claude-orange.json",
   "fresh/config.json",
@@ -53,6 +51,8 @@
   "lib/status.sh",
   "lib/vaults.sh",
   "tools/dt.py",
+  "utils/bin/memory-context.sh",
+  "utils/bin/notes-store-check.sh",
   "utils/config/cc-safety-net/policy.json",
   "wezterm/codex-notify.sh",
   "wezterm/herdr/*",
@@ -95,8 +95,6 @@
 ]
 "tests/bootstrap/link_helpers_test.py" = [
   "agents/AGENTS.md",
-  "agents/memory-context.sh",
-  "agents/notes-store-check.sh",
   "claude/themes/claude-orange.json",
   "fresh/config.json",
   "fresh/init.ts",
@@ -113,6 +111,8 @@
   "lib/status.sh",
   "lib/vaults.sh",
   "tools/dt.py",
+  "utils/bin/memory-context.sh",
+  "utils/bin/notes-store-check.sh",
   "utils/config/cc-safety-net/policy.json",
   "wezterm/codex-notify.sh",
   "wezterm/herdr/*",
@@ -140,7 +140,7 @@
   "lib/mcp_seed.py",
   "skills/sync/references/mcp.example.json",
 ]
-"tests/bootstrap/notes_store_test.py" = ["agents/notes-store-check.sh"]
+"tests/bootstrap/notes_store_test.py" = ["utils/bin/notes-store-check.sh"]
 "tests/bootstrap/prompt_appearance_test.py" = [
   "wsl/zshrc",
   "zsh/appearance.zsh",
@@ -196,6 +196,6 @@
   "vscode/*",
 ]
 "tests/bootstrap/worktree_state_test.py" = [
-  "agents/notes-store-check.sh",
   "git/ignore",
+  "utils/bin/notes-store-check.sh",
 ]

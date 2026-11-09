@@ -39,9 +39,9 @@ wsl_base_links() {
     "$REPO/wsl/herdr_worktree.py" "$HOME/.local/bin/herdr-worktree"
     "$REPO/wsl/opencode/bootstrap-notify.js" "$HOME/.config/opencode/plugins/bootstrap-notify.js"
     "$REPO/wsl/omp/bootstrap-notify.js" "$HOME/.omp/agent/extensions/bootstrap-notify.js"
-    "$REPO/agents/memory-context.sh" "$HOME/.local/bin/agent-memory-context"
+    "$REPO/utils/bin/memory-context.sh" "$HOME/.local/bin/agent-memory-context"
     # Agents check the notes-store link before touching the vault (BOM.md#obsidian).
-    "$REPO/agents/notes-store-check.sh" "$HOME/.local/bin/notes-store-check"
+    "$REPO/utils/bin/notes-store-check.sh" "$HOME/.local/bin/notes-store-check"
     # cc-safety-net's user policy: our secret stores on top of its built-in .env and SSH rules.
     "$REPO/utils/config/cc-safety-net/policy.json" "$HOME/.cc-safety-net/policy.json"
     # The global agent memory file is versioned in the repo; the harness pointers go through ~/AGENTS.md.
