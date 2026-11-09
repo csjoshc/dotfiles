@@ -25,7 +25,7 @@ It is not under a `skillshare/` directory because skillshare reads `<cwd>/skills
 | Repair | `skillshare sync` |
 
 Bootstrap (phase 4), `bootstrap-wsl.sh` (`linux/lib/agents.sh`) and `dt` run `lib/skills.sh` instead: `status` is the drift check behind `lib/check.sh skills`, and `apply` is the repair behind `dt up`.
-`status` exits 1 when a target is unsynced or a pinned entry is missing, a symlink or changed; `apply` removes a stale pin copy, rehydrates it with `skillshare install`, then runs `skillshare sync`.
+`status` exits 1 when a target is unsynced, a pinned entry is missing, a symlink or changed, or a pinned file holds zero-width, bidi or tag characters (a FAIL line naming the file); `apply` refuses that last case too, removes a stale pin copy, rehydrates it with `skillshare install`, reads the pins again, then runs `skillshare sync`.
 `apply` needs the checkout's git: it refuses to remove a directory git tracks, so a `REPO` that is not a checkout never has a stale pin removed.
 Mode is `merge`: one symlink per skill, absolute path, and entries the tool itself installs stay, so Codex's `.system/` survives every run.
 Mac installs skillshare from the Brewfile, WSL from `wsl/packages.tsv` (0.28.2 or newer).
@@ -63,7 +63,9 @@ Private pack skills stay in the pack and its approved native roots; do not colle
 
 `skills/.metadata.json` is the pin: one entry per upstream skill with its repository, commit and a sha256 per file.
 `skills/archify/` is the install skillshare makes from it, gitignored with no `.git`; `skills/.skillignore` hides a machine's old `.vendor/` clone until it is deleted.
-`skillshare install` with no argument rehydrates every missing entry at its pinned commit through skillshare's audit, which blocks on a CRITICAL finding; that audit is the hidden-Unicode gate for pinned skills, while owned skills keep `skill_audit.py`.
+`skillshare install` with no argument rehydrates every missing entry at its pinned commit.
+skillshare's audit blocks only its CRITICAL class (tag-character payloads): bidi and zero-width characters are HIGH and install, and the no-arg rehydrate prints no audit line at all (reproduced in the aggregate review, 2026-11-08).
+The gate for pinned skills is `lib/skills.sh status|apply`: both refuse a pinned file with zero-width, bidi or tag characters, the same rule `skill_audit.py` applies to owned skills, and `apply` checks again after the rehydrate so a freshly installed pin never reaches `sync`.
 A pin bump is a PR: `skillshare uninstall -g archify`, then `skillshare install -g https://github.com/tt-a1i/archify.git/archify --branch <sha> -y`, then commit the metadata (`-g` is explicit global, so a project config in the cwd cannot redirect the install).
 Never `install --force` or `update --force`: `--force` skips the audit block, and `update <name>` refuses a changed copy anyway.
 A rehydrate rewrites `installed_at` in the metadata; `lib/skills.sh apply` says so when it happens, and that one-line diff is discarded, not committed.
@@ -76,7 +78,8 @@ Add `.agents/skills/` and `.claude/skills/` to the project's `.gitignore` by han
 
 ## Output Format
 
-Report one line per target: in sync, repaired (links added or removed) or skipped (root missing), then the pin state from `lib/skills.sh status`.
+Report one line per target: in sync or repaired (links added or removed), then the pin state from `lib/skills.sh status`.
+A missing root is drift, not a skip: skillshare reports it and `apply` creates it, so a tool not installed on this machine gets an empty link root (a follow-up decides whether to disable targets per machine).
 Name every stale or foreign entry left in place; removing anything outside the managed links needs approval.
 
 ## Forbidden

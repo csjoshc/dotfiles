@@ -159,8 +159,9 @@ layering. Base is generic, packs graft on.
 pinned archify clone: about 900 lines of Python plus 800 of tests.
 skillshare does the same from `agents/skillshare.yaml`: `mode: merge` is one link per skill,
 native entries kept (Codex `.system/`, private links).
-Pins are real copies recorded in `skills/.metadata.json`; `skillshare install` rehydrates one
-through its audit, which blocks hidden-Unicode content.
+Pins are real copies recorded in `skills/.metadata.json`; `skillshare install` rehydrates one.
+Skillshare's audit does not block bidi or zero-width characters (only CRITICAL tag payloads),
+so `lib/skills.sh status` and `apply` refuse a pinned file holding them, before and after the rehydrate.
 `lib/skills.sh` is the one caller for bootstrap, `linux/lib/agents.sh` and `dt`.
 No `--force` anywhere: a pin bump is `uninstall` then the audited `install`, in a PR.
 Not replaced: per-consumer MCP reconciliation, `/sync hooks`, opencode rules (`harness/apply.py`).

@@ -1,10 +1,12 @@
 """lib/skills.sh against a fake skillshare first on PATH and a repo copy holding one pinned skill.
 
-status exits 1 on a target skillshare reports unsynced, on an empty diff, and on a pin whose files are
-missing, changed or behind a symlink; apply names the skills root, removes a stale pin unless git tracks
-it, lets `install -g` rehydrate it, then syncs; --dry-run only previews. The fake installs like the real
-binary: only entries whose directory is missing, from a pristine copy. One e2e test runs the real binary
-against a local bare repo in a temp HOME. Neither the real config nor the real home is reached.
+status exits 1 on a target skillshare reports unsynced, on an empty diff, on a pin whose files are
+missing, changed or behind a symlink, and on a pinned file that holds hidden Unicode; apply names the
+skills root, removes a stale pin unless git tracks it (a dry run refuses the same), lets `install -g`
+rehydrate it, re-reads the pins, then syncs; --dry-run only previews. The fake installs like the real
+binary: only entries whose directory is missing, from a pristine copy, and like the real binary it exits
+0 when SKILLSHARE_INSTALL_FAIL makes it create nothing. One e2e test runs the real binary against a
+local bare repo in a temp HOME. Neither the real config nor the real home is reached.
 """
 
 import hashlib
@@ -33,10 +35,11 @@ FILES = {"SKILL.md": "# alpha\n", "scripts/run.sh": "echo alpha\n"}
 MISSING_BINARY = "skills: skillshare not installed (Brewfile / wsl/packages.tsv)"
 # Records each call's argv, one per line; `diff` answers with the JSON in $SKILLSHARE_DIFF; `install`
 # copies each pristine skill whose directory is missing, and skips the rest, as skillshare does.
+# SKILLSHARE_INSTALL_FAIL=1 makes `install` create nothing and still exit 0, as v0.29.2 does.
 FAKE = """#!/bin/sh
 echo "$*" >> "$SKILLSHARE_CALLS"
 [ "$1" = diff ] && cat "$SKILLSHARE_DIFF"
-if [ "$1" = install ]; then
+if [ "$1" = install ] && [ -z "${SKILLSHARE_INSTALL_FAIL:-}" ]; then
   for d in "$SKILLSHARE_PRISTINE"/*; do
     [ -e "$SKILLSHARE_SKILLS/${d##*/}" ] || cp -R "$d" "$SKILLSHARE_SKILLS/"
   done
@@ -81,7 +84,7 @@ class Box:
         for skill in (self.repo / "skills" / name, self.pristine / name):
             for rel, text in files.items():
                 (skill / rel).parent.mkdir(parents=True, exist_ok=True)
-                (skill / rel).write_text(text)
+                (skill / rel).write_text(text, encoding="utf-8")
         entry = {"source": f"https://example.invalid/skills.git/{name}", "type": "git", "commit": "0" * 40,
                  "installed_at": "2026-11-08T00:00:00Z", "layout": "directory",
                  "file_hashes": {rel: sha256(text) for rel, text in files.items()}}
@@ -233,6 +236,64 @@ def test_tracked_directory_is_never_removed(box: Box) -> None:
     assert edited.read_text() == "echo edited\n"
     assert (box.repo / "skills/alpha/SKILL.md").exists()
     assert box.took() == []
+
+
+def test_dry_run_refuses_what_apply_refuses(box: Box) -> None:
+    """A dry run never promises a removal the real run refuses: same guards, same FAIL line, no sync."""
+    box.git("add", "skills/alpha")
+    edited = box.repo / "skills/alpha/scripts/run.sh"
+    edited.write_text("echo edited\n")
+    before = box.tree()
+    dry = box.run("apply", "--dry-run")
+    assert dry.returncode == 1, dry.stdout + dry.stderr
+    assert re.search(r"^FAIL .*skills/alpha\b.*'alpha'", dry.stdout, re.M), dry.stdout
+    assert not re.search(r"^\[dry-run\] remove", dry.stdout, re.M), dry.stdout
+    assert box.took() == []
+    assert box.tree() == before and edited.read_text() == "echo edited\n"
+    real = box.run("apply")
+    assert real.returncode == 1, real.stdout + real.stderr
+    fails = [[line for line in run.stdout.splitlines() if line.startswith("FAIL")] for run in (dry, real)]
+    assert fails[0] == fails[1] and len(fails[0]) == 1, (dry.stdout, real.stdout)
+
+
+HIDDEN_FILES = {**FILES, "SKILL.md": "# alpha\n\nRun \u200bthe script.\n"}
+HIDDEN_LINE = re.compile(r"^FAIL +skills/alpha/SKILL\.md holds hidden Unicode \(zero-width, bidi or tag characters\)", re.M)
+
+
+def test_hidden_unicode_in_a_pinned_file_fails_status_and_apply(box: Box) -> None:
+    """A pinned SKILL.md that matches its hash but holds U+200B: the pin itself hides text, so nothing links it."""
+    box.pin("alpha", HIDDEN_FILES)
+    result = box.run("status")
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert HIDDEN_LINE.search(result.stdout), result.stdout
+    assert "DRIFT" not in result.stdout and "MISSING" not in result.stdout, result.stdout
+    box.took()
+    result = box.run("apply")
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert HIDDEN_LINE.search(result.stdout), result.stdout
+    assert box.took() == [], "apply reached skillshare with a pin that hides text"
+    assert (box.repo / "skills/alpha/SKILL.md").read_text(encoding="utf-8") == HIDDEN_FILES["SKILL.md"]
+
+
+def test_a_rehydrated_pin_with_hidden_unicode_fails_apply_before_sync(box: Box) -> None:
+    """The post-install re-read: a missing pin whose pinned content holds U+200B installs, then apply stops."""
+    box.pin("alpha", HIDDEN_FILES)
+    shutil.rmtree(box.repo / "skills/alpha")
+    result = box.run("apply")
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert HIDDEN_LINE.search(result.stdout), result.stdout
+    assert box.took() == ["install -g"]
+
+
+def test_apply_fails_when_install_leaves_the_pin_missing(box: Box) -> None:
+    """skillshare install exits 0 with a per-entry failure (v0.29.2); the re-read is what catches it."""
+    # red-first: exempt pins the existing still-missing FAIL path the aggregate review found untested
+    shutil.rmtree(box.repo / "skills/alpha")
+    result = box.run("apply", env={"SKILLSHARE_INSTALL_FAIL": "1"})
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert re.search(r"^FAIL .*skills/alpha is still missing after skillshare install", result.stdout, re.M), result.stdout
+    assert box.took() == ["install -g"]
+    assert not (box.repo / "skills/alpha").exists()
 
 
 @pytest.mark.skipif(not (REPO / "skills/archify").is_dir(),
