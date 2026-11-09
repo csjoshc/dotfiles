@@ -12,7 +12,7 @@ The dependency points one way: the pack plugs into bootstrap, and bootstrap neve
 2. Replace the example files with your own (table below).
 3. From `~/dotfiles` run `./bootstrap.sh --add-pack ~/acme-pack --dry-run`, then without `--dry-run`.
    Add `--order 35` to change where it sorts; the default is 50.
-4. Reconcile one consumer using [the credential contract](../docs/operations.md#secrets).
+4. Reconcile one consumer using [the credential contract](../docs/secrets-summary.md).
    Credential access must work on macOS and WSL without Keychain; `./bootstrap.sh --secrets` maintains private-file fallbacks, not encrypted storage.
 
 Every later `./bootstrap.sh` re-installs the registered shared drop-ins and reports private skill definitions for native reconciliation.

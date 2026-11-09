@@ -59,7 +59,7 @@ After `git pull` an agent had to scan the commit history to learn what needed tu
 Rejected: extending `bootstrap.sh` with plan flags (a 400-line bash script is the wrong place for hashing and JSON), a catch-all "other files changed" component (noise), and applying vault or VS Code settings from `dt` (it would become a second writer of data the user owns).
 Amended 2026-11-06: `dt` now covers Mac, WSL and native Windows.
 Native Windows checks host setup and can apply WezTerm configuration; host provisioning still requires `bootstrap.ps1`.
-Current procedures: `docs/operations.md#after-a-pull-dt`.
+Current procedures: `docs/dt.md`.
 
 ## The suite is budgeted in process starts, with one fast gate (2026-11-04)
 

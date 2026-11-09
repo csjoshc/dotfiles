@@ -21,7 +21,7 @@ On a normal host run, `bootstrap.ps1` invokes the existing `wezterm/install.ps1`
 The host dry-run does not execute Linux setup. Run the Linux preview for its detailed plan. Live setup runs from the primary checkout. Linked worktrees support read-only previews and tests. `-NoPackages` / `--no-packages` configure already installed tools and initialize the existing Linux Node provider before installing the command guard. `-NoSync` / `--no-sync` skip external agent sync. `-SkipApps` skips the desktop layer on an ordinary host run.
 
 After a pull, use `python -B tools/dt.py` to review host and WezTerm drift and `dt` in WSL to review the Linux layers.
-See [operations](operations.md#after-a-pull-dt) for applying and acknowledging changes.
+See [drift detection](./dt.md) for applying and acknowledging changes.
 
 ## Terminal and development workflow
 
@@ -151,7 +151,7 @@ None of these checks establishes authenticated agent/Obsidian synchronization or
 
 Live acceptance builds in a temporary directory and uses a private tmux socket. Missing prerequisites fail it; they are not skipped or counted as successful builds. See [verification](windows-verification.md) for local results. GitHub release metadata now supplies the OMP asset and SHA-256; full package installation and live workstation builds still need workstation acceptance.
 
-See also: [Mac operations](operations.md), [pack template](../work_template/README.md).
+See also: [setup overview](./overview.md), [pack template](../work_template/README.md).
 
 ## Remaining rollout work
 

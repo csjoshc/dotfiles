@@ -67,7 +67,7 @@ The repo tracks a clean copy, [references/mcp.example.json](references/mcp.examp
 3. Declare credential ownership explicitly.
    A private pack registers its variable-name templates through the existing overlay convention; values stay outside repositories.
    `./bootstrap.sh --secrets` preserves values while preparing the owning work/personal stores.
-4. Reconcile one approved consumer using the workflow below and the dotfiles checkout's `docs/operations.md#secrets`.
+4. Reconcile one approved consumer using the workflow below and the dotfiles checkout's `docs/secrets-summary.md`.
 
 Servers that belong to another repo do not go in the shared definition file.
 Put them in `~/.secrets/mcp.d/*.json`, which has the same schema and is read after the master in file-name order.
@@ -191,7 +191,7 @@ These paths and schema differences inform reconciliation of the installed consum
 
 ### OMP
 - User config: `~/.omp/agent/mcp.json`, root key `mcpServers`.
-- Reconcile the effective OMP agent directory, including named profiles selected with `OMP_PROFILE` (see `docs/operations.md#omp-profiles`), without replacing local model/authentication settings.
+- Reconcile the effective OMP agent directory, including named profiles selected with `OMP_PROFILE` (see `docs/dt.md#omp-profiles`), without replacing local model/authentication settings.
 - OMP uses typed `stdio`, `http` and `sse` entries with `command`/`args`/`env` or `url`/`headers`.
 - File-backed stdio credentials enter through the scoped startup helper; native OAuth remains with OMP.
 - Existing OMP-only servers and OMP fields such as `enabled`, `timeout`, `auth`, `oauth`, `instructions` and `requestIdFormat` are preserved when a shared entry is updated.
