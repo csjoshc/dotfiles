@@ -165,7 +165,7 @@ so `lib/skills.sh status` and `apply` refuse a pinned file holding them, before 
 `lib/skills.sh` is the one caller for bootstrap, `linux/lib/agents.sh` and `dt`.
 No `--force` anywhere: a pin bump is `uninstall` then the audited `install`, in a PR.
 Not replaced: per-consumer MCP reconciliation, `/sync hooks`, opencode rules (`harness/apply.py`).
-Config lives in `agents/`, not `skillshare/`: skillshare reads `<cwd>/skillshare/config.yaml`
+Config lives in `utils/config/` (first `agents/`), not `skillshare/`: skillshare reads `<cwd>/skillshare/config.yaml`
 as a project config and every call from the repo root failed.
 Accepted: a rehydrate rewrites `installed_at` (one-line diff, discarded); `skillshare doctor`
 flags every `../shared/` reference, so nothing runs it.

@@ -65,7 +65,7 @@ def test_dry_run_plans_the_eight_targets(tmp_path: Path):
         root.mkdir(parents=True)
     env = {**os.environ, "HOME": str(home), "SKILLSHARE_CONFIG": str(CONFIG), "SKILLSHARE_HEADLESS": "1"}
     # From the repo root, where bootstrap and dt run, and without -g: skillshare treats a <cwd>/skillshare/ dir as
-    # its project config, which is why the file lives under agents/.
+    # its project config, which is why the file lives under utils/config/.
     run = subprocess.run([SKILLSHARE, "sync", "--dry-run", "--json"], cwd=REPO, env=env, capture_output=True,
                          text=True, timeout=60)
     assert run.returncode == 0, run.stderr
