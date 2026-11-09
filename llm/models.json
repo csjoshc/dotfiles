@@ -1,21 +1,79 @@
 {
-  "_readme": "Local model tiers for qwen-38 (llm/local_llm.py). The first tier whose min_gb fits this machine's memory wins. Files are pinned to a revision and a sha256 so a re-uploaded repo never changes what runs; bump both together.",
-  "sampling": {"temp": 0.6, "top_p": 0.95, "top_k": 20, "min_p": 0.05, "repeat_penalty": 1.0},
+  "_readme": "Local model tiers for qwen-38 (llm/local_llm.py). A tier names a model, a host kind (mac: unified memory; cuda: Linux/WSL with an NVIDIA GPU), the least memory it needs and the llama-server flags that place it. The largest tier a machine fits wins. Files are pinned to a revision and a sha256 so a re-uploaded repo never changes what runs; bump both together.",
+  "sampling": {
+    "temp": 0.6,
+    "top_p": 0.95,
+    "top_k": 20,
+    "min_p": 0.05,
+    "repeat_penalty": 1.0
+  },
   "idle_seconds": 900,
-  "tiers": [
-    {
-      "min_gb": 32,
+  "servers": {
+    "cuda": {
+      "_why": "llama.cpp has no Linux package with CUDA, so the release tarball is pinned here; cudart carries the CUDA 12.8 runtime libraries (libcuda itself comes from the Windows driver in WSL).",
+      "tag": "b12233",
+      "assets": {
+        "llama-b12233-bin-ubuntu-cuda-12.8-x64.tar.gz": {
+          "sha256": "92315fbe31bf5d290a27b33d7093661b84221bf132f75dc61a4d928f2e6bcbf9"
+        },
+        "cudart-llama-b12233-bin-ubuntu-cuda-12.8-x64.tar.gz": {
+          "sha256": "ba3a71df281cab80eb8e4e76a5544a83b5d032b5f836729c56d0613dcf3f4015"
+        }
+      }
+    }
+  },
+  "models": {
+    "qwen-38": {
       "name": "Qwen3.8-35B-A3B Distill, APEX-I MiniPlus V2.1, abliterated (IsValorum)",
       "repo": "IsValorum/Qwen3.8-35B-A3B-Distill-MTP-APEX-I-MiniPlus-V2.1-Abliterated-GGUF",
       "revision": "7f0e96dd37314615a443b66fb6a3b9beeb90cbe1",
       "model": "Qwen3.8-35B-A3B-Distill.APEX-I-MiniPlus-V2.1-Abliterated.gguf",
-      "mtp": "mtp-Qwen3.8-35B-A3B-Distill-Q8_0.gguf",
       "template": "chat_template.jinja",
       "files": {
-        "Qwen3.8-35B-A3B-Distill.APEX-I-MiniPlus-V2.1-Abliterated.gguf": {"size": 14658690144, "sha256": "0dae47840f8115d894e74c5cd1a6aca27e01feaa4f07890a50bdcf7db4c56227"},
-        "mtp-Qwen3.8-35B-A3B-Distill-Q8_0.gguf": {"size": 1990650112, "sha256": "6dc07405819c36492fc32ce40a2c709f647e0d2284facbbb6cca72b929e25021"},
-        "chat_template.jinja": {"size": 10475, "sha256": "b134449d7291ad029c7d4d3dfd8a81dfce5ca48489bf5513464a8d969175244e"}
+        "Qwen3.8-35B-A3B-Distill.APEX-I-MiniPlus-V2.1-Abliterated.gguf": {
+          "size": 14658690144,
+          "sha256": "0dae47840f8115d894e74c5cd1a6aca27e01feaa4f07890a50bdcf7db4c56227"
+        },
+        "mtp-Qwen3.8-35B-A3B-Distill-Q8_0.gguf": {
+          "size": 1990650112,
+          "sha256": "6dc07405819c36492fc32ce40a2c709f647e0d2284facbbb6cca72b929e25021"
+        },
+        "chat_template.jinja": {
+          "size": 10475,
+          "sha256": "b134449d7291ad029c7d4d3dfd8a81dfce5ca48489bf5513464a8d969175244e"
+        },
+        "mtp-Qwen3.8-35B-A3B-Distill-Q4_0.gguf": {
+          "size": 1191151872,
+          "sha256": "e7c8e84223da9ff00fcd7e6a09269c48e3de73c3f6d9215382860b213eb400ea"
+        }
       }
+    }
+  },
+  "tiers": [
+    {
+      "use": "qwen-38",
+      "host": "mac",
+      "min_ram_gb": 32,
+      "mtp": "mtp-Qwen3.8-35B-A3B-Distill-Q8_0.gguf",
+      "_args": "Everything on Metal.",
+      "args": [
+        "-ngl",
+        "99"
+      ]
+    },
+    {
+      "use": "qwen-38",
+      "host": "cuda",
+      "min_vram_gb": 12,
+      "min_ram_gb": 24,
+      "mtp": "mtp-Qwen3.8-35B-A3B-Distill-Q4_0.gguf",
+      "_args": "No -ngl: --fit moves just enough expert layers to RAM, keeping 1.5 GB free for the display and compute buffers. The smaller MTP head saves 0.9 GB of VRAM.",
+      "args": [
+        "--fit",
+        "on",
+        "--fit-target",
+        "1536"
+      ]
     }
   ]
 }

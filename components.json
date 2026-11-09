@@ -307,15 +307,15 @@
     },
     {
       "id": "local-llm",
-      "title": "qwen-38 local model (opt-in: ./bootstrap.sh --local-llm)",
-      "platforms": ["mac"],
+      "title": "qwen-38 local model (opt-in: --local-llm on bootstrap.sh or bootstrap-wsl.sh)",
+      "platforms": ["mac", "linux"],
       "installed": ["lib/check.sh", "local-llm-installed"],
       "owns": [
         "llm/**"
       ],
       "check": ["lib/check.sh", "local-llm"],
       "apply": ["python3", "llm/local_llm.py", "pull"],
-      "activate": {"kind": "none", "safe": true, "hint": "a missing llama-server or link: ./bootstrap.sh --local-llm"},
+      "activate": {"kind": "none", "safe": true, "hint": "a missing llama-server or link: rerun bootstrap with --local-llm"},
       "risk": "ask"
     },
     {

@@ -9,9 +9,12 @@
   qwen-38 pull       download and verify the model files for this machine
   qwen-38 plan       print the tier chosen for this machine's memory
   qwen-38 check      print one problem line per missing piece (binary, files); exit 1 if any (dt)
+  qwen-38 install-server  Linux/WSL only: install the pinned llama.cpp CUDA build (Mac uses Homebrew)
 
 The model id, port and context come from the opencode provider entry in harness/managed.json, so the
-server and opencode cannot disagree. Tiers and pins are in llm/models.json.
+server and opencode cannot disagree. Tiers and pins are in llm/models.json: the Mac keeps the whole model
+in unified memory, an NVIDIA box (WSL2 on Windows) lets llama.cpp spill a few expert layers to RAM, and both
+run the same 128k context.
 """
 from __future__ import annotations
 
@@ -19,6 +22,7 @@ import hashlib
 import json
 import os
 import shutil
+import tarfile
 import signal
 import subprocess
 import sys
@@ -41,18 +45,40 @@ PIDFILE = STATE / f"{ALIAS}.pid"
 LOGFILE = STATE / f"{ALIAS}.log"
 
 
-def memory_gb() -> float | None:
-    """Unified memory on Apple silicon; the only platform bootstrap sets this up on."""
-    if sys.platform != "darwin":
-        return None
-    return int(subprocess.check_output(["sysctl", "-n", "hw.memsize"], text=True)) / 2**30
+def nvidia_smi() -> str | None:
+    # WSL puts the Windows driver's tools here, and not always on PATH.
+    return shutil.which("nvidia-smi") or next((p for p in ("/usr/lib/wsl/lib/nvidia-smi",) if Path(p).is_file()), None)
 
 
-def pick_tier(gb: float | None) -> dict | None:
-    if gb is None:
+def host_info() -> dict | None:
+    """Host kind plus RAM and VRAM in GB; None where no tier can run (no unified memory, no NVIDIA GPU)."""
+    if sys.platform == "darwin":
+        return {"host": "mac", "ram": int(subprocess.check_output(["sysctl", "-n", "hw.memsize"], text=True)) / 2**30}
+    smi = nvidia_smi()
+    if sys.platform != "linux" or not smi:
         return None
-    fits = [t for t in CONFIG["tiers"] if gb >= t["min_gb"]]
-    return max(fits, key=lambda t: t["min_gb"], default=None)
+    meminfo = Path("/proc/meminfo").read_text()
+    ram = int(next(line.split()[1] for line in meminfo.splitlines() if line.startswith("MemTotal:"))) / 2**20
+    try:
+        vram = max(int(v) for v in subprocess.check_output(
+            [smi, "--query-gpu=memory.total", "--format=csv,noheader,nounits"], text=True).split()) / 1024
+    except (subprocess.CalledProcessError, ValueError):
+        return None
+    return {"host": "cuda", "ram": ram, "vram": vram}
+
+
+def pick_tier(info: dict | None) -> dict | None:
+    """The largest tier this host fits, merged with its model's files."""
+    if not info:
+        return None
+    fits = [t for t in CONFIG["tiers"] if t["host"] == info["host"] and info["ram"] >= t["min_ram_gb"]
+            and info.get("vram", 0) >= t.get("min_vram_gb", 0)]
+    best = max(fits, key=lambda t: (t.get("min_vram_gb", 0), t["min_ram_gb"]), default=None)
+    return {**CONFIG["models"][best["use"]], **best} if best else None
+
+
+def needed(tier: dict) -> dict:
+    return {n: tier["files"][n] for n in (tier["model"], tier["mtp"], tier["template"])}
 
 
 def tier_dir(tier: dict) -> Path:
@@ -69,7 +95,7 @@ def sha256(path: Path) -> str:
 
 def present(tier: dict) -> bool:
     return all((tier_dir(tier) / n).is_file() and (tier_dir(tier) / n).stat().st_size == m["size"]
-               for n, m in tier["files"].items())
+               for n, m in needed(tier).items())
 
 
 def download(tier: dict, name: str, meta: dict) -> None:
@@ -98,17 +124,29 @@ def healthy() -> bool:
         return False
 
 
+def server_dir() -> Path | None:
+    pin = CONFIG["servers"].get("cuda")
+    return DATA / "llama.cpp" / pin["tag"] / f"llama-{pin['tag']}" if pin and sys.platform == "linux" else None
+
+
+def server_bin() -> str | None:
+    """The pinned CUDA build on Linux, else llama-server from PATH (Homebrew on a Mac)."""
+    pinned = server_dir() and server_dir() / "llama-server"
+    return str(pinned) if pinned and pinned.is_file() else shutil.which("llama-server")
+
+
 def server_cmd(tier: dict) -> list[str]:
     root, sampling = tier_dir(tier), CONFIG["sampling"]
     return [
-        "llama-server", "-m", str(root / tier["model"]),
+        server_bin() or "llama-server", "-m", str(root / tier["model"]),
         # Multi-token-prediction head: speculative decoding without a second full model.
         "--spec-type", "draft-mtp", "--spec-draft-model", str(root / tier["mtp"]),
         # The repo's agentic template; the GGUF's embedded one mangles tool calls and code whitespace.
         "--jinja", "--chat-template-file", str(root / tier["template"]),
         "--alias", ALIAS, "--host", "127.0.0.1", "--port", str(PORT),
-        # One slot gives the whole context to one agent; q8_0 KV halves its memory; every layer on Metal.
-        "-c", str(CONTEXT), "-np", "1", "-ngl", "99", "-fa", "on", "-ctk", "q8_0", "-ctv", "q8_0",
+        # One slot gives the whole context to one agent; q8_0 KV halves its memory (1.6 GiB at 128k, so
+        # keeping it in VRAM is cheap); the tier's args place the weights.
+        "-c", str(CONTEXT), "-np", "1", "-fa", "on", "-ctk", "q8_0", "-ctv", "q8_0", *tier["args"],
         "--temp", str(sampling["temp"]), "--top-p", str(sampling["top_p"]), "--top-k", str(sampling["top_k"]),
         "--min-p", str(sampling["min_p"]), "--repeat-penalty", str(sampling["repeat_penalty"]),
         # Unloads the weights after idle time, so a server left running holds no memory.
@@ -117,10 +155,10 @@ def server_cmd(tier: dict) -> list[str]:
 
 
 def need_tier() -> dict:
-    tier = pick_tier(memory_gb())
+    tier = pick_tier(host_info())
     if not tier:
-        sys.exit(f"no local model tier fits this machine (needs a Mac with at least "
-                 f"{min(t['min_gb'] for t in CONFIG['tiers'])} GB)")
+        sys.exit("no local model tier fits this machine (a Mac with 32 GB, or Linux/WSL with an NVIDIA GPU of "
+                 "12 GB VRAM and 24 GB RAM)")
     return tier
 
 
@@ -131,12 +169,37 @@ def need_files() -> dict:
     return tier
 
 
+def install_server() -> None:
+    pin = CONFIG["servers"]["cuda"]
+    if sys.platform != "linux":
+        sys.exit("install-server is for Linux/WSL; on a Mac: brew install llama.cpp")
+    if not nvidia_smi():
+        sys.exit("no nvidia-smi: in WSL, install the NVIDIA Windows driver; there is no Linux driver to add")
+    root = DATA / "llama.cpp" / pin["tag"]
+    if (root / f"llama-{pin['tag']}" / "llama-server").is_file():
+        return print("ok       llama-server " + pin["tag"])
+    root.mkdir(parents=True, exist_ok=True)
+    for name, meta in pin["assets"].items():
+        archive = root / name
+        url = f"https://github.com/ggml-org/llama.cpp/releases/download/{pin['tag']}/{name}"
+        subprocess.run(["curl", "-fL", "--retry", "5", "-C", "-", "-o", str(archive), url], check=True)
+        if sha256(archive) != meta["sha256"]:
+            archive.unlink()
+            sys.exit(f"{name}: sha256 mismatch; removed it, run install-server again")
+        with tarfile.open(archive) as tar:
+            tar.extractall(root, filter="data")
+    # The CUDA runtime libraries sit beside the binaries, where their $ORIGIN rpath finds them.
+    for lib in root.glob("cudart-*/*"):
+        shutil.copy2(lib, root / f"llama-{pin['tag']}" / lib.name)
+    print("installed llama-server " + pin["tag"])
+
+
 def up() -> None:
     if healthy():
         return
     tier = need_files()
-    if not shutil.which("llama-server"):
-        sys.exit("llama-server not found; brew install llama.cpp")
+    if not server_bin():
+        sys.exit("llama-server not found; run: qwen-38 install-server (Linux) or brew install llama.cpp (Mac)")
     STATE.mkdir(parents=True, exist_ok=True)
     with LOGFILE.open("ab") as log:
         proc = subprocess.Popen(server_cmd(tier), stdout=log, stderr=log, stdin=subprocess.DEVNULL,
@@ -164,24 +227,26 @@ def stop() -> None:
 
 
 def status() -> int:
-    gb, tier = memory_gb(), pick_tier(memory_gb())
-    print(f"memory   {gb:.0f} GB" if gb else "memory   unknown (Mac only)")
+    info = host_info()
+    tier = pick_tier(info)
+    print("host     " + (" ".join(f"{k}={v:.0f}" if k != "host" else v for k, v in info.items())
+                         if info else "unsupported (needs a Mac or Linux with an NVIDIA GPU)"))
     print(f"tier     {tier['name']}" if tier else "tier     none")
     if tier:
         print(f"files    {'present' if present(tier) else 'missing (qwen-38 pull)'}  {tier_dir(tier)}")
-    print(f"binary   {shutil.which('llama-server') or 'missing (brew install llama.cpp)'}")
+    print(f"binary   {server_bin() or 'missing (qwen-38 install-server, or brew install llama.cpp)'}")
     print(f"server   {'up' if healthy() else 'down'}  {URL}  model={ALIAS}  context={CONTEXT}")
     return 0 if healthy() else 1
 
 
 def check() -> int:
-    tier, problems = pick_tier(memory_gb()), []
+    tier, problems = pick_tier(host_info()), []
     if not tier:
         problems.append("DRIFT    no local model tier fits this machine")
     elif not present(tier):
         problems.append("MISSING  model files; run qwen-38 pull")
-    if not shutil.which("llama-server"):
-        problems.append("MISSING  llama-server; brew install llama.cpp")
+    if not server_bin():
+        problems.append("MISSING  llama-server; qwen-38 install-server (Linux) or brew install llama.cpp (Mac)")
     print("\n".join(problems))
     return 1 if problems else 0
 
@@ -193,12 +258,14 @@ def main(argv: list[str]) -> int:
         print(f"{tier['name']}\n{tier['repo']}@{tier['revision']}")
     elif cmd == "pull":
         tier = need_tier()
-        for name, meta in tier["files"].items():
+        for name, meta in needed(tier).items():
             download(tier, name, meta)
     elif cmd == "up":
         up()
     elif cmd == "stop":
         stop()
+    elif cmd == "install-server":
+        install_server()
     elif cmd == "check":
         return check()
     elif cmd == "status":

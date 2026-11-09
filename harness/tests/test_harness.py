@@ -619,7 +619,7 @@ class DenyTests(HarnessCase):
         self.assertEqual(config.read_bytes(), before)
 
 
-    def test_opencode_provider_is_whole_entry_owned_and_mac_only(self):
+    def test_opencode_provider_is_whole_entry_owned_and_follows_the_link(self):
         config = self.home / ".config/opencode/opencode.json"
         config.parent.mkdir(parents=True)
         config.write_text(json.dumps({"providers": {"other": {"name": "kept"}}}))
@@ -628,8 +628,9 @@ class DenyTests(HarnessCase):
         link.parent.mkdir(parents=True, exist_ok=True)
         link.symlink_to(REPO / "llm/local_llm.py")
         self.assertIn("MISSING  opencode.provider", self.apply("--check", "opencode.provider").stdout)
-        self.assertEqual(self.apply("opencode.provider", profile="wsl").returncode, 0)
-        self.assertNotIn("llamacpp", config.read_text())
+        self.apply("opencode.provider", profile="wsl")
+        self.assertIn("llamacpp", config.read_text())
+        config.write_text(json.dumps({"providers": {"other": {"name": "kept"}}}))
         self.apply("opencode.provider")
         providers = json.loads(config.read_text())["providers"]
         self.assertEqual(providers["other"], {"name": "kept"})

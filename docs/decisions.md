@@ -10,7 +10,9 @@ llama.cpp is used directly because it takes the MTP draft head as a speculative-
 Docker Model Runner is rejected: it wraps llama.cpp but adds a Docker Desktop dependency that `BOM.md` keeps off machines by license, for no extra control.
 The download is a pinned, sha256-checked `curl` of three files, not `hf download`: stdlib and curl only, resumable, and a re-uploaded repo cannot change what runs.
 The port, model id and context live once, in the `opencode.provider` entry of `harness/managed.json`, which `harness/apply.py` writes and `llm/local_llm.py` reads.
-Rejected: a tier per memory size with different models before a second Mac needs one; the list in `llm/models.json` takes another entry when it does.
+Windows runs the same model in WSL2, next to opencode, not as a native Windows server: the repo keeps agents and dev tools in Linux, localhost needs no firewall rule or mirrored networking, and one Python launcher serves both hosts.
+The 128k context is kept on every host because the q8_0 KV cache is only about 1.6 GiB there; the weights and compute buffers are what overflow a 16 GB card, so `--fit` spills expert layers to RAM (the model has 3B active parameters) instead of shrinking the context or moving the KV cache off the GPU.
+Rejected: a smaller 27B dense quant for the 16 GB card before the spill is measured; a per-host context limit.
 
 ## `dispatch` runs the repo's covering-test selector (2026-11-08)
 
