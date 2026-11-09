@@ -116,6 +116,15 @@ covers = [
   "wezterm/omp/*",
 ]
 
+# llm/local_llm.py reads harness/managed.json for the port, model id and context.
+[llm]
+tests = ["tests/llm"]
+covers = [
+  "harness/managed.json",
+  "llm/*",
+  "tests/llm/*",
+]
+
 [skills_shared]
 tests = ["tests/skills_shared"]
 covers = [

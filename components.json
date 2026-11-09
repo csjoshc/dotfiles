@@ -165,6 +165,7 @@
         "freebuff/**",
         "lib/common.sh",
         "lib/links.sh",
+        "llm/**",
         "tools/dt.py",
         "tools/dt_core.py",
         "tools/dt_process.py",

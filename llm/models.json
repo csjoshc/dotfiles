@@ -1,0 +1,21 @@
+{
+  "_readme": "Local model tiers for qwen-38 (llm/local_llm.py). The first tier whose min_gb fits this machine's memory wins. Files are pinned to a revision and a sha256 so a re-uploaded repo never changes what runs; bump both together.",
+  "sampling": {"temp": 0.6, "top_p": 0.95, "top_k": 20, "min_p": 0.05, "repeat_penalty": 1.0},
+  "idle_seconds": 900,
+  "tiers": [
+    {
+      "min_gb": 32,
+      "name": "Qwen3.8-35B-A3B Distill, APEX-I MiniPlus V2.1, abliterated (IsValorum)",
+      "repo": "IsValorum/Qwen3.8-35B-A3B-Distill-MTP-APEX-I-MiniPlus-V2.1-Abliterated-GGUF",
+      "revision": "7f0e96dd37314615a443b66fb6a3b9beeb90cbe1",
+      "model": "Qwen3.8-35B-A3B-Distill.APEX-I-MiniPlus-V2.1-Abliterated.gguf",
+      "mtp": "mtp-Qwen3.8-35B-A3B-Distill-Q8_0.gguf",
+      "template": "chat_template.jinja",
+      "files": {
+        "Qwen3.8-35B-A3B-Distill.APEX-I-MiniPlus-V2.1-Abliterated.gguf": {"size": 14658690144, "sha256": "0dae47840f8115d894e74c5cd1a6aca27e01feaa4f07890a50bdcf7db4c56227"},
+        "mtp-Qwen3.8-35B-A3B-Distill-Q8_0.gguf": {"size": 1990650112, "sha256": "6dc07405819c36492fc32ce40a2c709f647e0d2284facbbb6cca72b929e25021"},
+        "chat_template.jinja": {"size": 10475, "sha256": "b134449d7291ad029c7d4d3dfd8a81dfce5ca48489bf5513464a8d969175244e"}
+      }
+    }
+  ]
+}

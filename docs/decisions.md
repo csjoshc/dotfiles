@@ -3,6 +3,15 @@
 Why the standing rules in `AGENTS.md` exist.
 Each entry is a rule an agent should not re-propose changing, with the history that earned it.
 
+## `qwen-38` is llama.cpp behind opencode, not Ollama or Docker Model Runner (2026-11-09)
+
+The model is a Qwen3.8-35B-A3B MoE: 14.7 GB of weights but 3B active parameters, so a 64 GB Mac generates at interactive speed and the dense 27B alternative would not.
+llama.cpp is used directly because it takes the MTP draft head as a speculative-decoding model, the repo's own chat template, q8_0 KV cache and `--sleep-idle-seconds`; Ollama's Modelfile exposes none of those for this GGUF.
+Docker Model Runner is rejected: it wraps llama.cpp but adds a Docker Desktop dependency that `BOM.md` keeps off machines by license, for no extra control.
+The download is a pinned, sha256-checked `curl` of three files, not `hf download`: stdlib and curl only, resumable, and a re-uploaded repo cannot change what runs.
+The port, model id and context live once, in the `opencode.provider` entry of `harness/managed.json`, which `harness/apply.py` writes and `llm/local_llm.py` reads.
+Rejected: a tier per memory size with different models before a second Mac needs one; the list in `llm/models.json` takes another entry when it does.
+
 ## `dispatch` runs the repo's covering-test selector (2026-11-08)
 
 Eight of nine halts across helper-era plans were a builder stopping on a `Files` list that missed the tests covering its paths; the spec and review prose telling authors to run `tests/scope.py --paths` did not prevent it.

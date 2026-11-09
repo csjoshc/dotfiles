@@ -58,6 +58,20 @@ States, activation and platform limits: [After a pull](docs/operations.md#after-
 | OpenCode desktop | cask `opencode-desktop` | CLI: `curl -fsSL https://opencode.ai/v2/install | bash`; installs a prebuilt binary to `~/.opencode/bin` |
 | Fonts | cask `font-jetbrains-mono-nerd-font` | terminal font names vary by frontend (`PARITY.md`); `windows/lib/fonts.ps1` owns Windows installation |
 
+## Local model
+
+Mac only: `brew "llama.cpp"` (Brewfile) is the server, `./bootstrap.sh --local-llm` downloads the weights, `qwen-38` runs them.
+A plain `./bootstrap.sh` never downloads: the files are about 17 GB.
+`llm/models.json` holds the tiers (first one whose `min_gb` fits the machine's unified memory) and pins each file by revision, size and sha256; no tier fits under 32 GB, and `qwen-38 plan` says so.
+Today's tier is the IsValorum abliterated APEX-I MiniPlus V2.1 quant of the Qwen3.8-35B-A3B distill (14.7 GB, 3B active parameters) with its MTP draft head and chat template, stored under `~/.local/share/local-llm/`.
+`harness/managed.json` `opencode.provider` is the one place for the port (8089), model id (`qwen-38`) and context (131072); `opencode.provider` in `harness/apply.py` writes it as `providers.llamacpp` and `llm/local_llm.py` reads it for the server flags.
+`qwen-38` starts `llama-server` in the background (log in `~/.local/state/local-llm/`), waits for `/health`, then runs `opencode mini -m llamacpp/qwen-38`; `qwen-38 up` only starts it, and the opencode TUI picks `llamacpp/qwen-38` from `/models`.
+Memory: all layers on Metal, one slot, q8_0 KV cache, and `--sleep-idle-seconds 900` unloads the weights after idle time, so a server left running holds none.
+Docker Model Runner is not used: on a Mac it wraps the same llama.cpp but needs Docker Desktop, which the Tools section keeps off machines by license.
+Ollama stays for its own models; it has no MTP or per-flag control over this model.
+Not exercised by bootstrap or tests: loading the model and a chat turn.
+Bumping the model means a new revision and hashes in `llm/models.json` and, if the file names change, nothing else.
+
 ## Windows
 
 - WSL2 with an initialized Ubuntu-24.04 distro; `bootstrap.ps1` configures its Linux environment and native host.
@@ -100,6 +114,7 @@ Link targets are relative to each destination where the platform supports it.
 | `git/template` | `~/.config/git/template` | `bootstrap.sh` / `bootstrap-wsl.sh` |
 | `git/tidy.sh` | `~/.local/bin/git-tidy` (run as `git tidy`) | `bootstrap.sh` / `bootstrap-wsl.sh` |
 | `tools/dt.py` | `~/.local/bin/dt` | `bootstrap.sh` / `bootstrap-wsl.sh` |
+| `llm/local_llm.py` | `~/.local/bin/qwen-38` | `bootstrap.sh` (Mac only; see [Local model](#local-model)) |
 | `fresh/config.json` | `~/.config/fresh/config.json` | `bootstrap.sh` / `bootstrap-wsl.sh` |
 | `fresh/init.ts` | `~/.config/fresh/init.ts` (follows the shared light/dark state with the Catppuccin themes) | `bootstrap.sh` / `bootstrap-wsl.sh` |
 | `fresh/themes` | `~/.config/fresh/themes` | `bootstrap.sh` / `bootstrap-wsl.sh` |

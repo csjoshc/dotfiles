@@ -5,7 +5,7 @@
 #   3 packs   install every registered pack, in NN order                     (private repos)
 #   4 sync    skill links and MCP definitions; native bindings are agent-reconciled
 # Usage: ./bootstrap.sh [--dry-run] [--add-pack <dir> [--order NN]]
-#          [--git-hooks] [--no-sync] [--wezterm]
+#          [--git-hooks] [--no-sync] [--wezterm] [--local-llm]
 #        ./bootstrap.sh --secrets | --fix-links | --remove-pack <name>
 #          | --add-vault <dir> [--update] | --capture-vault <dir> | --remove-vault <dir>
 #          (these run alone and exit)
@@ -21,6 +21,8 @@
 #   --remove-vault unregister a vault; its files are left alone.
 #   --no-sync      skip phase 4.
 #   --wezterm      also install WezTerm nightly (iTerm2 is the default terminal).
+#   --local-llm    also download the local model for this machine's memory (llm/models.json, about
+#                  17 GB, resumable and sha256-checked); `qwen-38` runs it. Never started here.
 #   (harness)      on Mac every harness/apply.py part is applied each run, no opt-out; WSL still
 #                  gates its notify parts behind --agent-hooks.
 #   --git-hooks    run `pre-commit install` in this repo, so the gitleaks hook runs on
@@ -39,6 +41,7 @@ DRY=0
 SECRETS=0
 GITHOOKS=0
 WEZTERM=0
+LOCAL_LLM=0
 SYNC=1
 FIXLINKS=0
 INCOMPLETE=0
@@ -51,11 +54,12 @@ ADD_VAULT=""
 CAPTURE_VAULT=""
 REMOVE_VAULT=""
 UPDATE=0
-usage="use dt for status; setup accepts --dry-run, --add-pack <dir> [--order NN], --remove-pack <name>, --add-repo <dir>, --remove-repo <dir>, --add-vault <dir> [--update], --capture-vault <dir>, --remove-vault <dir>, --fix-links, --secrets, --no-sync, --wezterm and/or --git-hooks"
+usage="use dt for status; setup accepts --dry-run, --local-llm, --add-pack <dir> [--order NN], --remove-pack <name>, --add-repo <dir>, --remove-repo <dir>, --add-vault <dir> [--update], --capture-vault <dir>, --remove-vault <dir>, --fix-links, --secrets, --no-sync, --wezterm and/or --git-hooks"
 while (( $# )); do
   case $1 in
     --dry-run) DRY=1 ;;
     --wezterm) WEZTERM=1 ;;
+    --local-llm) LOCAL_LLM=1 ;;
     --secrets) SECRETS=1 ;;
     --git-hooks) GITHOOKS=1 ;;
     --no-sync) SYNC=0 ;;
@@ -260,6 +264,13 @@ elif (( DRY )); then
 else
   echo "opencode: installing CLI to ~/.opencode/bin"
   curl -fsSL https://opencode.ai/v2/install | OPENCODE_INSTALL_DIR="$HOME/.opencode/bin" bash -s -- --no-modify-path
+fi
+
+# Only with --local-llm: the weights are about 17 GB, so a plain run never downloads them.
+if (( LOCAL_LLM )); then
+  if (( DRY )); then echo "[dry-run] python3 llm/local_llm.py pull"
+  else python3 "$REPO/llm/local_llm.py" pull || INCOMPLETE=1
+  fi
 fi
 
 # Phase 3, packs: register (once) and install every pack, in NN order.

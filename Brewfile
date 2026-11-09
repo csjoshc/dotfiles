@@ -34,6 +34,9 @@ brew "fresh-editor"
 # Browser automation for agents, a CLI; replaces the chrome-devtools and playwright MCP servers.
 brew "agent-browser"
 
+# Local model server for qwen-38 (llm/local_llm.py); the weights come from ./bootstrap.sh --local-llm.
+brew "llama.cpp"
+
 # WezTerm (wezterm@nightly) is opt-in on Mac: ./bootstrap.sh --wezterm. OMP is not a cask; bootstrap.sh installs it.
 cask "font-jetbrains-mono-nerd-font"
 cask "iterm2"
