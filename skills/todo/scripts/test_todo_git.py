@@ -364,21 +364,21 @@ def fake_scope(root, pytest_line, skills_line="", note=""):
 @pytest.mark.parametrize("covered", [False, True])
 def test_dispatch_refuses_files_that_miss_the_covering_tests(world, capsys, covered):
     root, dag = prepare_dispatch(world)
-    fake_scope(root, "tests/repo/a_test.py", "skills/x/test_a.py skills/y/test_b.py")
+    fake_scope(root, "suite/a_test.py", "skills/x/test_a.py skills/y/test_b.py")
     a = root / "repo/.agent-local/tickets/a.md"
     if covered:
         a.write_text(a.read_text().replace(
-            "    path: a.py\n", "    path: a.py\n  - action: VERIFY\n    path: tests/repo/a_test.py\n"
+            "    path: a.py\n", "    path: a.py\n  - action: VERIFY\n    path: suite/a_test.py\n"
             "  - action: VERIFY\n    path: skills/x/test_a.py\n  - action: MODIFY\n    path: skills/y/test_b.py\n"))
     assert todo.main(["dispatch", str(dag), "A"]) == (0 if covered else 1)
     err = capsys.readouterr().err
-    assert covered or ("tests/repo/a_test.py" in err and "skills/y/test_b.py" in err and "Files" in err)
+    assert covered or ("suite/a_test.py" in err and "skills/y/test_b.py" in err and "Files" in err)
     assert covered or "Dispatched-At" not in a.read_text()
 
 
 def test_dispatch_skips_the_covering_check_when_scope_runs_everything(world, capsys):
     root, dag = prepare_dispatch(world)
-    fake_scope(root, "tests/repo tests/other", "all", note="a.py: no group covers it; running everything")
+    fake_scope(root, "suite other", "all", note="a.py: no group covers it; running everything")
     assert todo.main(["dispatch", str(dag), "A"]) == 0
 
 
