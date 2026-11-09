@@ -21,8 +21,10 @@
 #   --remove-vault unregister a vault; its files are left alone.
 #   --no-sync      skip phase 4.
 #   --wezterm      also install WezTerm nightly (iTerm2 is the default terminal).
-#   --local-llm    also download the local model for this machine's memory (llm/models.json, about
-#                  17 GB, resumable and sha256-checked); `qwen-38` runs it. Never started here.
+#   --local-llm    a la carte local model: brew install llama.cpp, link `qwen-38`, apply its opencode
+#                  provider and download the weights for this machine's memory (llm/models.json,
+#                  about 17 GB, resumable, sha256-checked). Never started here. The link is the
+#                  opt-in that dt and harness/ look for; a plain run touches none of it.
 #   (harness)      on Mac every harness/apply.py part is applied each run, no opt-out; WSL still
 #                  gates its notify parts behind --agent-hooks.
 #   --git-hooks    run `pre-commit install` in this repo, so the gitleaks hook runs on
@@ -266,8 +268,10 @@ else
   curl -fsSL https://opencode.ai/v2/install | OPENCODE_INSTALL_DIR="$HOME/.opencode/bin" bash -s -- --no-modify-path
 fi
 
-# Only with --local-llm: the weights are about 17 GB, so a plain run never downloads them.
+# Only with --local-llm, and before harness/ below, which writes the provider once the link exists.
 if (( LOCAL_LLM )); then
+  command -v llama-server >/dev/null || run brew install llama.cpp
+  link_to "$REPO/llm/local_llm.py" "$HOME/.local/bin/qwen-38" backup
   if (( DRY )); then echo "[dry-run] python3 llm/local_llm.py pull"
   else python3 "$REPO/llm/local_llm.py" pull || INCOMPLETE=1
   fi

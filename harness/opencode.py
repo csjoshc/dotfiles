@@ -56,7 +56,8 @@ def run(ctx: Context, parts: set[str]) -> list[Result]:
     if "permissions" in parts:
         wanted = skills_rules() + deny_rules(ctx)
         edits.append(("opencode.permissions", lambda d: merge_permissions(d, wanted)))
-    if "provider" in parts and ctx.profile == "mac":
+    # qwen-38 is a la carte: its link, made by `./bootstrap.sh --local-llm`, is the opt-in.
+    if "provider" in parts and ctx.profile == "mac" and (ctx.home / ".local/bin/qwen-38").is_symlink():
         edits.append(("opencode.provider", merge_provider))
     if edits:
         results += merge_json(ctx, root / "opencode.json", edits)

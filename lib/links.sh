@@ -35,7 +35,6 @@ BASE_LINKS=(
   git/ignore                        "$HOME/.config/git/ignore"
   git/template                      "$HOME/.config/git/template"
   git/tidy.sh                       "$HOME/.local/bin/git-tidy"
-  llm/local_llm.py                  "$HOME/.local/bin/qwen-38"
   tools/dt.py                       "$HOME/.local/bin/dt"
   wezterm/codex-notify.sh           "$HOME/.local/bin/wezterm-notify-codex"
   wezterm/herdr                     "$HOME/.config/wezterm/herdr"

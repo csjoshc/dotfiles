@@ -109,6 +109,7 @@ covers = [
   "components.json",
   "harness/*",
   "lib/packs.sh",
+  "llm/local_llm.py",
   "secrets/*",
   "skills/hooks/*",
   "tools/dt.py",

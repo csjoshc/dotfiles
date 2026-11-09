@@ -165,7 +165,6 @@
         "freebuff/**",
         "lib/common.sh",
         "lib/links.sh",
-        "llm/**",
         "tools/dt.py",
         "tools/dt_core.py",
         "tools/dt_process.py",
@@ -305,6 +304,19 @@
       "owns": [],
       "check": ["lib/check.sh", "wezterm-build"],
       "activate": {"kind": "none", "safe": true, "hint": "check the tab bar, then update WEZTERM_KNOWN_GOOD in lib/status.sh"}
+    },
+    {
+      "id": "local-llm",
+      "title": "qwen-38 local model (opt-in: ./bootstrap.sh --local-llm)",
+      "platforms": ["mac"],
+      "installed": ["lib/check.sh", "local-llm-installed"],
+      "owns": [
+        "llm/**"
+      ],
+      "check": ["lib/check.sh", "local-llm"],
+      "apply": ["python3", "llm/local_llm.py", "pull"],
+      "activate": {"kind": "none", "safe": true, "hint": "a missing llama-server or link: ./bootstrap.sh --local-llm"},
+      "risk": "ask"
     },
     {
       "id": "brew-shadow",

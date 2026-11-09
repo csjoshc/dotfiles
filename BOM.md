@@ -60,8 +60,10 @@ States, activation and platform limits: [After a pull](docs/operations.md#after-
 
 ## Local model
 
-Mac only: `brew "llama.cpp"` (Brewfile) is the server, `./bootstrap.sh --local-llm` downloads the weights, `qwen-38` runs them.
-A plain `./bootstrap.sh` never downloads: the files are about 17 GB.
+Optional and Mac only: nothing here is installed by a plain `./bootstrap.sh`.
+`./bootstrap.sh --local-llm` is the opt-in: it runs `brew install llama.cpp` (not in the Brewfile), links `llm/local_llm.py` as `~/.local/bin/qwen-38`, downloads the weights (about 17 GB) and, through `harness/apply.py`, adds the opencode provider.
+The `qwen-38` link is the switch: `dt` skips the `local-llm` component and `harness/` skips `opencode.provider` where it is absent, and `dt` reports a missing binary or weights where it is present.
+To opt out, remove the link and the `providers.llamacpp` entry by hand.
 `llm/models.json` holds the tiers (first one whose `min_gb` fits the machine's unified memory) and pins each file by revision, size and sha256; no tier fits under 32 GB, and `qwen-38 plan` says so.
 Today's tier is the IsValorum abliterated APEX-I MiniPlus V2.1 quant of the Qwen3.8-35B-A3B distill (14.7 GB, 3B active parameters) with its MTP draft head and chat template, stored under `~/.local/share/local-llm/`.
 `harness/managed.json` `opencode.provider` is the one place for the port (8089), model id (`qwen-38`) and context (131072); `opencode.provider` in `harness/apply.py` writes it as `providers.llamacpp` and `llm/local_llm.py` reads it for the server flags.
@@ -114,7 +116,6 @@ Link targets are relative to each destination where the platform supports it.
 | `git/template` | `~/.config/git/template` | `bootstrap.sh` / `bootstrap-wsl.sh` |
 | `git/tidy.sh` | `~/.local/bin/git-tidy` (run as `git tidy`) | `bootstrap.sh` / `bootstrap-wsl.sh` |
 | `tools/dt.py` | `~/.local/bin/dt` | `bootstrap.sh` / `bootstrap-wsl.sh` |
-| `llm/local_llm.py` | `~/.local/bin/qwen-38` | `bootstrap.sh` (Mac only; see [Local model](#local-model)) |
 | `fresh/config.json` | `~/.config/fresh/config.json` | `bootstrap.sh` / `bootstrap-wsl.sh` |
 | `fresh/init.ts` | `~/.config/fresh/init.ts` (follows the shared light/dark state with the Catppuccin themes) | `bootstrap.sh` / `bootstrap-wsl.sh` |
 | `fresh/themes` | `~/.config/fresh/themes` | `bootstrap.sh` / `bootstrap-wsl.sh` |

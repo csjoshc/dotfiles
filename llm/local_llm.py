@@ -8,6 +8,7 @@
   qwen-38 status     tier, files, and whether the server answers
   qwen-38 pull       download and verify the model files for this machine
   qwen-38 plan       print the tier chosen for this machine's memory
+  qwen-38 check      print one problem line per missing piece (binary, files); exit 1 if any (dt)
 
 The model id, port and context come from the opencode provider entry in harness/managed.json, so the
 server and opencode cannot disagree. Tiers and pins are in llm/models.json.
@@ -173,6 +174,18 @@ def status() -> int:
     return 0 if healthy() else 1
 
 
+def check() -> int:
+    tier, problems = pick_tier(memory_gb()), []
+    if not tier:
+        problems.append("DRIFT    no local model tier fits this machine")
+    elif not present(tier):
+        problems.append("MISSING  model files; run qwen-38 pull")
+    if not shutil.which("llama-server"):
+        problems.append("MISSING  llama-server; brew install llama.cpp")
+    print("\n".join(problems))
+    return 1 if problems else 0
+
+
 def main(argv: list[str]) -> int:
     cmd = argv[0] if argv else ""
     if cmd == "plan":
@@ -186,6 +199,8 @@ def main(argv: list[str]) -> int:
         up()
     elif cmd == "stop":
         stop()
+    elif cmd == "check":
+        return check()
     elif cmd == "status":
         return status()
     else:

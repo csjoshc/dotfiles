@@ -92,6 +92,7 @@
   "lib/secrets.sh",
   "lib/status.sh",
   "lib/vaults.sh",
+  "llm/*",
   "work_template/*",
 ]
 "tests/bootstrap/link_helpers_test.py" = [

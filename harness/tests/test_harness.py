@@ -623,6 +623,10 @@ class DenyTests(HarnessCase):
         config = self.home / ".config/opencode/opencode.json"
         config.parent.mkdir(parents=True)
         config.write_text(json.dumps({"providers": {"other": {"name": "kept"}}}))
+        self.assertNotIn("opencode.provider", self.apply("--check", "opencode.provider").stdout)
+        link = self.home / ".local/bin/qwen-38"
+        link.parent.mkdir(parents=True, exist_ok=True)
+        link.symlink_to(REPO / "llm/local_llm.py")
         self.assertIn("MISSING  opencode.provider", self.apply("--check", "opencode.provider").stdout)
         self.assertEqual(self.apply("opencode.provider", profile="wsl").returncode, 0)
         self.assertNotIn("llamacpp", config.read_text())
