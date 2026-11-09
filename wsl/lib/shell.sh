@@ -14,10 +14,10 @@ wsl_base_links() {
     "$REPO/fresh/themes" "$HOME/.config/fresh/themes"
     "$REPO/git/ignore" "$HOME/.config/git/ignore"
     # Every guard the template's hooks exec by name; a missing pre-push guard blocks every push.
-    "$REPO/git/guard/protect-branches.sh" "$HOME/.config/git/protect-branches"
-    "$REPO/git/guard/protect-refs.sh" "$HOME/.config/git/protect-refs"
-    "$REPO/git/guard/reject-agent-trailer.sh" "$HOME/.config/git/reject-agent-trailer"
-    "$REPO/git/guard/warn-leave-main.sh" "$HOME/.config/git/warn-leave-main"
+    "$REPO/utils/bin/guard/protect-branches.sh" "$HOME/.config/git/protect-branches"
+    "$REPO/utils/bin/guard/protect-refs.sh" "$HOME/.config/git/protect-refs"
+    "$REPO/utils/bin/guard/reject-agent-trailer.sh" "$HOME/.config/git/reject-agent-trailer"
+    "$REPO/utils/bin/guard/warn-leave-main.sh" "$HOME/.config/git/warn-leave-main"
     "$REPO/git/template" "$HOME/.config/git/template"
     # The global AGENTS.md tells agents to run `git tidy` after a merge, on every machine.
     "$REPO/git/tidy.sh" "$HOME/.local/bin/git-tidy"

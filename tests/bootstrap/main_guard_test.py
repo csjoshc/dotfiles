@@ -1,4 +1,4 @@
-"""git/guard/warn-leave-main.sh through the template post-checkout hook.
+"""utils/bin/guard/warn-leave-main.sh through the template post-checkout hook.
 
 Throwaway repos and a throwaway HOME, so the real ~/.config/git is never read.
 """
@@ -57,8 +57,8 @@ def warned(text: str) -> bool:
 def guard(tmp_path: Path):
     home = tmp_path / "home"
     (home / ".config/git").mkdir(parents=True)
-    (home / ".config/git/warn-leave-main").symlink_to(REPO / "git/guard/warn-leave-main.sh")
-    (home / ".config/git/protect-refs").symlink_to(REPO / "git/guard/protect-refs.sh")
+    (home / ".config/git/warn-leave-main").symlink_to(REPO / "utils/bin/guard/warn-leave-main.sh")
+    (home / ".config/git/protect-refs").symlink_to(REPO / "utils/bin/guard/protect-refs.sh")
     env = git_env(home)
     configure(home, REPO / "git/template")
     return home, env, tmp_path
@@ -272,14 +272,14 @@ def test_bootstrap_links_the_guards_and_a_new_repo_runs_them(sandbox):
     install = sandbox.result(home, "--no-sync")
     assert install.returncode == 0, install.stdout
     pairs = {
-        "protect-branches": "guard/protect-branches.sh",
-        "protect-refs": "guard/protect-refs.sh",
-        "warn-leave-main": "guard/warn-leave-main.sh",
-        "reject-agent-trailer": "guard/reject-agent-trailer.sh",
-        "template": "template",
+        "protect-branches": "utils/bin/guard/protect-branches.sh",
+        "protect-refs": "utils/bin/guard/protect-refs.sh",
+        "warn-leave-main": "utils/bin/guard/warn-leave-main.sh",
+        "reject-agent-trailer": "utils/bin/guard/reject-agent-trailer.sh",
+        "template": "git/template",
     }
     for name, rel in pairs.items():
-        assert sandbox.points_at(home / ".config/git" / name) == str(sandbox.repo / "git" / rel), name
+        assert sandbox.points_at(home / ".config/git" / name) == str(sandbox.repo / rel), name
     # No rerun here: fix_links_test's rerun fails on any link or backup line, these included.
     env = git_env(home)
     configure(home, home / ".config/git/template")

@@ -349,8 +349,8 @@ def test_every_guard_protects_the_same_branches():
     # Each guard spells the set out so one pull updates them together; this keeps the copies equal.
     root = GATE.parents[2]
     spellings = {
-        "git/guard/protect-branches.sh": r"^\s*(refs/heads/\S+)\) ;;$",
-        "git/guard/protect-refs.sh": r'case "\$b" in ([\w|]+)\)',
+        "utils/bin/guard/protect-branches.sh": r"^\s*(refs/heads/\S+)\) ;;$",
+        "utils/bin/guard/protect-refs.sh": r'case "\$b" in ([\w|]+)\)',
         "git/template/hooks/reference-transaction": r"refs/heads/\(([\w|]+)\)\$",
         "skills/hooks/merge-gate.py": r"^PROTECTED = \{(.+)\}$",
     }

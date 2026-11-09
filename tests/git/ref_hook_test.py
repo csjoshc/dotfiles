@@ -29,7 +29,7 @@ def test_git_completes_a_large_transaction_the_stub_does_not_read(tmp_path: Path
     # red-first: exempt preservation; git must ignore EPIPE on stdin the new stub leaves unread
     home = tmp_path / "home"
     (home / ".config/git").mkdir(parents=True)
-    (home / ".config/git/protect-refs").symlink_to(REPO / "git/guard/protect-refs.sh")
+    (home / ".config/git/protect-refs").symlink_to(REPO / "utils/bin/guard/protect-refs.sh")
     env = {**os.environ, "HOME": str(home), "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.com",
            "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.com"}
     repo = tmp_path / "repo"

@@ -85,18 +85,18 @@ Link targets are relative to each destination where the platform supports it.
 
 | Source | Destination | Created by |
 |---|---|---|
-| `git/guard/protect-branches.sh` | Windows: `%USERPROFILE%\.config\git\protect-branches` | `bootstrap.ps1` |
-| `git/guard/protect-refs.sh` | Windows: `%USERPROFILE%\.config\git\protect-refs` | `bootstrap.ps1` |
-| `git/guard/reject-agent-trailer.sh` | Windows: `%USERPROFILE%\.config\git\reject-agent-trailer` | `bootstrap.ps1` |
+| `utils/bin/guard/protect-branches.sh` | Windows: `%USERPROFILE%\.config\git\protect-branches` | `bootstrap.ps1` |
+| `utils/bin/guard/protect-refs.sh` | Windows: `%USERPROFILE%\.config\git\protect-refs` | `bootstrap.ps1` |
+| `utils/bin/guard/reject-agent-trailer.sh` | Windows: `%USERPROFILE%\.config\git\reject-agent-trailer` | `bootstrap.ps1` |
 | `zsh/zshrc` | `~/.zshrc` | `bootstrap.sh` |
 | `zsh/zprofile` | `~/.zprofile` | `bootstrap.sh` (login shells get Homebrew and `~/.local/bin` on PATH; see Python above) |
 | `zsh/starship.toml` | `~/.config/starship.toml` | `bootstrap.sh` |
 | `git/ignore` | `~/.config/git/ignore` | `bootstrap.sh` |
 | `git/gh-guard.sh` | `~/.local/bin/gh` | agent |
-| `git/guard/protect-branches.sh` | `~/.config/git/protect-branches` | `bootstrap.sh` / `bootstrap-wsl.sh` |
-| `git/guard/protect-refs.sh` | `~/.config/git/protect-refs` | `bootstrap.sh` / `bootstrap-wsl.sh` |
-| `git/guard/warn-leave-main.sh` | `~/.config/git/warn-leave-main` | `bootstrap.sh` / `bootstrap-wsl.sh` |
-| `git/guard/reject-agent-trailer.sh` | `~/.config/git/reject-agent-trailer` | `bootstrap.sh` / `bootstrap-wsl.sh` |
+| `utils/bin/guard/protect-branches.sh` | `~/.config/git/protect-branches` | `bootstrap.sh` / `bootstrap-wsl.sh` |
+| `utils/bin/guard/protect-refs.sh` | `~/.config/git/protect-refs` | `bootstrap.sh` / `bootstrap-wsl.sh` |
+| `utils/bin/guard/warn-leave-main.sh` | `~/.config/git/warn-leave-main` | `bootstrap.sh` / `bootstrap-wsl.sh` |
+| `utils/bin/guard/reject-agent-trailer.sh` | `~/.config/git/reject-agent-trailer` | `bootstrap.sh` / `bootstrap-wsl.sh` |
 | `git/template` | `~/.config/git/template` | `bootstrap.sh` / `bootstrap-wsl.sh` |
 | `git/tidy.sh` | `~/.local/bin/git-tidy` (run as `git tidy`) | `bootstrap.sh` / `bootstrap-wsl.sh` |
 | `tools/dt.py` | `~/.local/bin/dt` | `bootstrap.sh` / `bootstrap-wsl.sh` |

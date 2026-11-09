@@ -82,6 +82,7 @@ tests = ["tests/git"]
 covers = [
   "git/*",
   "tests/git/*",
+  "utils/bin/guard/*",
 ]
 
 # The not-e2e tests run tools/dt.py on fixture repos and read the manifest and the files it names.
@@ -254,7 +255,6 @@ suite = "windows"
 covers = [
   "bootstrap.ps1",
   "git/gitconfig",
-  "git/guard/*",
   "harness/claude.py",
   "harness/managed.json",
   "lib/common.sh",
@@ -272,6 +272,7 @@ covers = [
   "tests/terminal/requirements.txt",
   "tests/terminal/scenarios/*",
   "tests/terminal/unit/*",
+  "utils/bin/guard/*",
   "vscode/*",
   "wezterm/install.ps1",
   "wezterm/lib/*",

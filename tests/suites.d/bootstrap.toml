@@ -25,8 +25,8 @@
 ]
 "tests/bootstrap/commit_msg_guard_test.py" = [
   "git/gh-guard.sh",
-  "git/guard/*",
   "git/template/*",
+  "utils/bin/guard/*",
 ]
 # Its full bootstrap.sh runs link every BASE_LINKS source in lib/links.sh (existence only), as
 # link_helpers_test.py below does; a source that goes missing breaks both.
@@ -38,7 +38,6 @@
   "fresh/themes/*",
   "git/gh-guard.sh",
   "git/gitconfig",
-  "git/guard/*",
   "git/ignore",
   "git/template/*",
   "git/tidy.sh",
@@ -50,6 +49,7 @@
   "lib/status.sh",
   "lib/vaults.sh",
   "tools/dt.py",
+  "utils/bin/guard/*",
   "utils/bin/memory-context.sh",
   "utils/bin/notes-store-check.sh",
   "utils/config/cc-safety-net/policy.json",
@@ -98,7 +98,6 @@
   "fresh/config.json",
   "fresh/init.ts",
   "fresh/themes/*",
-  "git/guard/*",
   "git/ignore",
   "git/template/*",
   "git/tidy.sh",
@@ -110,6 +109,7 @@
   "lib/status.sh",
   "lib/vaults.sh",
   "tools/dt.py",
+  "utils/bin/guard/*",
   "utils/bin/memory-context.sh",
   "utils/bin/notes-store-check.sh",
   "utils/config/cc-safety-net/policy.json",
@@ -132,8 +132,8 @@
 "tests/bootstrap/live_test.py" = ["tests/live.sh"]
 "tests/bootstrap/main_guard_test.py" = [
   "bootstrap.sh",
-  "git/guard/*",
   "git/template/*",
+  "utils/bin/guard/*",
 ]
 "tests/bootstrap/mcp_master_test.py" = [
   "bootstrap.sh",

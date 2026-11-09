@@ -19,7 +19,7 @@ import pytest
 REPO = Path(__file__).resolve().parents[2]
 # Every link starts healthy; these three are the ones drift leaves behind in practice.
 DRIFTED = {
-    ".config/git/warn-leave-main": "git/guard/warn-leave-main.sh",
+    ".config/git/warn-leave-main": "utils/bin/guard/warn-leave-main.sh",
     ".local/bin/git-tidy": "git/tidy.sh",
     ".local/bin/wezterm-notify-codex": "wezterm/codex-notify.sh",
 }
