@@ -80,6 +80,16 @@ def test_one_branch_per_plan_is_the_only_landing_everywhere():
     assert "Lands:" not in (SKILLS / "todo/evals/evals.json").read_text()
 
 
+def test_one_router_names_the_pipeline_phases():
+    # WORKFLOW_GATES owns the phase map; the playbook links to it instead of restating the stages.
+    playbook = (SKILLS / "PLAYBOOK.md").read_text()
+    assert "onboard/WORKFLOW_GATES.md#phase-map" in playbook
+    for stage in ("| Establish |", "| Request review |", "| Examine cumulative debt |"):
+        assert stage not in playbook
+    gates = (SKILLS / "onboard/WORKFLOW_GATES.md").read_text()
+    assert "## Phase map" in gates and "`pr-create`" in gates and "`spec`" in gates
+
+
 @pytest.mark.parametrize("kind", ["build", "resume", "review", "gate"])
 def test_generated_brief_reads_the_helpers_own_skill_tree(kind, monkeypatch, tmp_path):
     skill_root = tmp_path / "branch/skills"
