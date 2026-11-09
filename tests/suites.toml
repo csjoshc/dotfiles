@@ -53,7 +53,6 @@ covers = [
   ".editorconfig",
   ".gitattributes",
   "BOM.md",
-  "agents/skillshare.yaml",
   "docs/*",
   "fresh/config.json",
   "fresh/init.ts",
@@ -61,6 +60,7 @@ covers = [
   "tests/known-failures.toml",
   "tests/repo/*",
   "tools/push_gate.py",
+  "utils/config/skillshare.yaml",
 ]
 
 # Every file here loads conftest.py, whose sandbox runs harness/tests/fake_omp.py as omp and lib/check.sh,
@@ -68,13 +68,13 @@ covers = [
 [bootstrap]
 tests = ["tests/bootstrap"]
 covers = [
-  "agents/skillshare.yaml",
   "freebuff/*",
   "harness/omp.py",
   "harness/tests/fake_omp.py",
   "lib/check.sh",
   "skills/.metadata.json",
   "tests/bootstrap/conftest.py",
+  "utils/config/skillshare.yaml",
 ]
 
 [git]
@@ -82,6 +82,7 @@ tests = ["tests/git"]
 covers = [
   "git/*",
   "tests/git/*",
+  "utils/bin/guard/*",
 ]
 
 # The not-e2e tests run tools/dt.py on fixture repos and read the manifest and the files it names.
@@ -192,7 +193,6 @@ covers = [
 suite = "wsl"
 covers = [
   ".pre-commit-config.yaml",
-  "agents/*",
   "bootstrap-wsl.sh",
   "claude/*",
   "components.json",
@@ -225,6 +225,7 @@ covers = [
   "theme/*",
   "tools/dt*",
   "tools/secrets_advice.py",
+  "utils/*",
   "wezterm/codex-notify.sh",
   "wezterm/herdr/*",
   "wezterm/lib/*",
@@ -254,7 +255,6 @@ suite = "windows"
 covers = [
   "bootstrap.ps1",
   "git/gitconfig",
-  "git/guard/*",
   "harness/claude.py",
   "harness/managed.json",
   "lib/common.sh",
@@ -272,6 +272,7 @@ covers = [
   "tests/terminal/requirements.txt",
   "tests/terminal/scenarios/*",
   "tests/terminal/unit/*",
+  "utils/bin/guard/*",
   "vscode/*",
   "wezterm/install.ps1",
   "wezterm/lib/*",

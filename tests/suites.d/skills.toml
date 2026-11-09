@@ -4,11 +4,11 @@
 "skills/hooks/adapters/codex/test_merge_gate.py" = ["skills/hooks/*"]
 "skills/hooks/test_edit_check.py" = ["skills/hooks/*"]
 "skills/hooks/test_merge_gate.py" = [
-  "git/guard/protect-branches.sh",
-  "git/guard/protect-refs.sh",
   "git/template/hooks/reference-transaction",
   "skills/hooks/*",
   "skills/shared/scripts/side-pane.sh",
+  "utils/bin/guard/protect-branches.sh",
+  "utils/bin/guard/protect-refs.sh",
 ]
 "skills/hooks/test_merge_gate_root_cause.py" = ["skills/hooks/*"]
 "skills/hooks/test_worktree_guard.py" = ["skills/hooks/*"]

@@ -5,7 +5,7 @@ Authoritative symlink mapping for all AI coding agents. Used by `onboard` and `s
 ## Global Symlinks
 
 Native skill roots are real directories containing per-skill links to the versioned skills tree at `~/dotfiles/skills`.
-skillshare writes them from `~/dotfiles/agents/skillshare.yaml`, one target per skill root below; ChatGPT is a manual copy.
+skillshare writes them from `~/dotfiles/utils/config/skillshare.yaml`, one target per skill root below; ChatGPT is a manual copy.
 Private pack skills stay in their owning packs and approved native consumer roots.
 Before any manual link or copy below, run `skillshare sync --dry-run` and read its plan; `skillshare sync` applies it.
 Pinned upstream skills are real copies recorded in `~/dotfiles/skills/.metadata.json`, so they link like any other skill ([sync/SKILLS.md](../sync/SKILLS.md)).
@@ -55,7 +55,7 @@ The config names `~/.codex/skills` explicitly because skillshare's default root 
 | **Codex** | `~/.codex/AGENTS.md` | Symlink |
 | **OpenCode** | `~/.config/opencode/AGENTS.md` | Symlink |
 | **Freebuff** | `~/.AGENTS.md` | Symlink (Freebuff reads only the home dot-file, never `~/AGENTS.md`; created by bootstrap, not skillshare) |
-| **Devin CLI** | `~/.config/devin/AGENTS.md` | Symlink (Devin does not walk up to `~/AGENTS.md`); created by bootstrap, not skillshare |
+| **Devin CLI** | `~/.claude/CLAUDE.md` | Devin imports the Claude file, so it loads `~/AGENTS.md` through it; no link of its own, because a second one made Devin load the rules twice |
 | **Cursor / Copilot** | (none) | No global file; use project `AGENTS.md` |
 
 Projects inherit `~/AGENTS.md` from the home directory; keep project-specific rules in the repo root `AGENTS.md` without a symlink to the global file.
@@ -87,4 +87,4 @@ skillshare sync
 
 Claude Desktop gets its copy the same way, with `--target claude --skills-mode copy`; rerun `skillshare sync` when the shared skills tree changes.
 Do not create a whole-store `.skills` symlink: it hides native entries and cannot be reported as a conflict.
-Windows is unverified; the same commands apply once skillshare reads the checkout's `agents/skillshare.yaml` ([sync/SKILLS.md](../sync/SKILLS.md)).
+Windows is unverified; the same commands apply once skillshare reads the checkout's `utils/config/skillshare.yaml` ([sync/SKILLS.md](../sync/SKILLS.md)).

@@ -16,7 +16,7 @@
 # before anything is linked, before and after the rehydrate. skillshare's audit is not that gate: it
 # blocks only its CRITICAL class (tag payloads), classes bidi and zero-width HIGH, and the no-arg
 # rehydrate runs none (aggregate review, 2026-11-08). The rule is skill_audit.py's for owned skills.
-# The config is the ~/.config/skillshare/config.yaml link to agents/skillshare.yaml (lib/links.sh,
+# The config is the ~/.config/skillshare/config.yaml link to utils/config/skillshare.yaml (lib/links.sh,
 # wsl/lib/shell.sh); nothing here sets SKILLSHARE_CONFIG. -g follows every subcommand (before it,
 # skillshare prints its help and exits 1) so a project config in the caller's cwd never redirects a
 # call. Drift is read from `diff --json`, never from an exit code: `sync --dry-run` exits 0 either way.

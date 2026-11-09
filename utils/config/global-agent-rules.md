@@ -34,9 +34,8 @@ terminal. Project-level AGENTS.md adds on top.
 - In a git repo, never move the primary checkout off main (switch, checkout, `gh pr checkout`)
   without the user's approval; branch work goes in `treehouse get` or `.worktrees/<slug>`, never
   `/tmp` (2026-10-26).
-- When the user merges your PR, in the same turn: `git -C <primary> pull`, then `git tidy` from
-  your own directory, not after `cd <primary>`; it keeps the worktree you are in, since removing
-  your cwd ends the session. Commit WIP on a branch, not `git stash` (2026-11-03).
+- After the user merges your PR, do the cleanup in `~/dotfiles/skills/onboard/WORKTREES.md#cleanup`
+  in the same turn (2026-11-03).
 - Push feature branches, pull, and open the PR a task implies without asking, so pre-push hooks
   report to you, not the user; rewrite your own pushed branch with `--force-with-lease`, never bare
   `--force`. Merging into main is the user's alone (2026-11-08). `~/dotfiles` is the only
@@ -47,17 +46,9 @@ terminal. Project-level AGENTS.md adds on top.
   an option the agent wrote doesn't count, and questions never bundle an irreversible step with
   another choice (2026-10-22). Staging a merge command needs no "merge #N": stage it and say so,
   without restating the rule (2026-11-03).
-- Commands the user must run (merges, sudo, auth): also type them, unrun, into a side
-  pane with `~/dotfiles/skills/shared/scripts/side-pane.sh stage '<cmd>' [<cmd> ...]`; keep the
-  code block and quote the `side-pane:` result line (tool output is collapsed). A sequence that
-  shares state (a cd, an env var) is one call with one argument per command - the script joins
-  them with ` && ` into one pane; staging steps in separate panes loses the state (2026-11-06).
-  One action per argument, under 80 chars: a wrapped block pasted into Warp ran as two
-  commands (2026-10-28). `stage` refuses a `gh pr merge` (exit 3) unless GitHub reports the PR
-  MERGEABLE; on conflicts, fix and push them yourself, then stage again (2026-11-08).
-- A staged squash merge passes `--body-file` with the branch's commit messages minus agent
-  trailers; GitHub's default squash body concatenates them and main can't be force-pushed to
-  fix it (2026-10-27).
+- Commands the user must run (merges, sudo, auth): also type them, unrun, into a side pane with
+  `~/dotfiles/skills/shared/scripts/side-pane.sh stage`; its header has the rules. Keep the code
+  block and quote the `side-pane:` result line (tool output is collapsed) (2026-11-06).
 - A visual bug you can't see: take a screenshot (`screencapture -x`) and ask for Screen Recording
   permission before more blind debugging (2026-10-13).
 - An ambiguous model name: ask for the exact repo and quant tag before multi-GB downloads (2026-05-14).
@@ -71,8 +62,8 @@ Only real footguns earn more.
 
 ## Deliberate decisions (do NOT silently revert)
 - `~/dotfiles/skills` is the shared skills tree in the dotfiles repo. `skillshare sync` (config in
-  `agents/skillshare.yaml`) owns platform links: per-skill links on every harness (Codex keeps `.system/`).
-- `~/AGENTS.md` is the only global memory file, linked from `~/dotfiles/agents/AGENTS.md` so it
+  `utils/config/skillshare.yaml`) owns platform links: per-skill links on every harness (Codex keeps `.system/`).
+- `~/AGENTS.md` is the only global memory file, linked from `~/dotfiles/utils/config/global-agent-rules.md` so it
   syncs across machines; `~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md`, `~/.config/opencode/AGENTS.md`
   and `~/.AGENTS.md` point at it. Don't fork copies; commit edits.
 
@@ -80,18 +71,9 @@ Only real footguns earn more.
 Durable facts go in plain AGENTS.md files every harness already loads; never in harness-private
 memory (Claude auto-memory, Codex memories). Precedence: the user's current request, then the
 repo's AGENTS.md, then the cwd's `.agent-local/memory.md`, then this file.
-`.agent-local/` in the cwd holds local scratch and memory (gitignored globally); memory is one file,
-`.agent-local/memory.md`. Nothing above the cwd is read.
+`.agent-local/memory.md` in the cwd is the one local memory file; nothing above the cwd is read.
 If no SessionStart hook printed it, run `agent-memory-context` once at session start; don't glob
 or walk outside the cwd.
-- Team knowledge for a repo the user owns: that repo's `AGENTS.md`. Decisions with history: an ADR.
-- How the user works, across projects: this file.
-- About a repo the user doesn't own, a folder of repos, or personal to one: `.agent-local/memory.md` in its root.
-- Specific to this machine or employer (accounts, services, hosts): `~/.agent-local/memory.md`; read it only
-  when a task needs those facts.
-- In-flight task state: a local handoff or ticket, not memory. Enforceable rules: a hook or test.
-Format: `- fact - why (YYYY-MM-DD)`. Update or delete an overlapping or contradicted line
-instead of appending. Skip what the code, git history or defaults already tell an agent.
 Never create `CLAUDE.local.md`: it stops Claude Code from reading `AGENTS.md`.
-Caps: this file 100 lines, a repo AGENTS.md 200. Save and prune with the `memory` skill.
-Keep this file to what almost every session needs; point to the authoritative file or command.
+Caps: this file 100 lines, a repo AGENTS.md 200. Where a fact goes, the line format and pruning:
+the `memory` skill. Keep this file to what almost every session needs.

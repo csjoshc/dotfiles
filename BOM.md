@@ -85,22 +85,22 @@ Link targets are relative to each destination where the platform supports it.
 
 | Source | Destination | Created by |
 |---|---|---|
-| `git/guard/protect-branches.sh` | Windows: `%USERPROFILE%\.config\git\protect-branches` | `bootstrap.ps1` |
-| `git/guard/protect-refs.sh` | Windows: `%USERPROFILE%\.config\git\protect-refs` | `bootstrap.ps1` |
-| `git/guard/reject-agent-trailer.sh` | Windows: `%USERPROFILE%\.config\git\reject-agent-trailer` | `bootstrap.ps1` |
+| `utils/bin/guard/protect-branches.sh` | Windows: `%USERPROFILE%\.config\git\protect-branches` | `bootstrap.ps1` |
+| `utils/bin/guard/protect-refs.sh` | Windows: `%USERPROFILE%\.config\git\protect-refs` | `bootstrap.ps1` |
+| `utils/bin/guard/reject-agent-trailer.sh` | Windows: `%USERPROFILE%\.config\git\reject-agent-trailer` | `bootstrap.ps1` |
 | `zsh/zshrc` | `~/.zshrc` | `bootstrap.sh` |
 | `zsh/zprofile` | `~/.zprofile` | `bootstrap.sh` (login shells get Homebrew and `~/.local/bin` on PATH; see Python above) |
 | `zsh/starship.toml` | `~/.config/starship.toml` | `bootstrap.sh` |
 | `git/ignore` | `~/.config/git/ignore` | `bootstrap.sh` |
 | `git/gh-guard.sh` | `~/.local/bin/gh` | agent |
-| `git/guard/protect-branches.sh` | `~/.config/git/protect-branches` | `bootstrap.sh` / `bootstrap-wsl.sh` |
-| `git/guard/protect-refs.sh` | `~/.config/git/protect-refs` | `bootstrap.sh` / `bootstrap-wsl.sh` |
-| `git/guard/warn-leave-main.sh` | `~/.config/git/warn-leave-main` | `bootstrap.sh` / `bootstrap-wsl.sh` |
-| `git/guard/reject-agent-trailer.sh` | `~/.config/git/reject-agent-trailer` | `bootstrap.sh` / `bootstrap-wsl.sh` |
+| `utils/bin/guard/protect-branches.sh` | `~/.config/git/protect-branches` | `bootstrap.sh` / `bootstrap-wsl.sh` |
+| `utils/bin/guard/protect-refs.sh` | `~/.config/git/protect-refs` | `bootstrap.sh` / `bootstrap-wsl.sh` |
+| `utils/bin/guard/warn-leave-main.sh` | `~/.config/git/warn-leave-main` | `bootstrap.sh` / `bootstrap-wsl.sh` |
+| `utils/bin/guard/reject-agent-trailer.sh` | `~/.config/git/reject-agent-trailer` | `bootstrap.sh` / `bootstrap-wsl.sh` |
 | `git/template` | `~/.config/git/template` | `bootstrap.sh` / `bootstrap-wsl.sh` |
 | `git/tidy.sh` | `~/.local/bin/git-tidy` (run as `git tidy`) | `bootstrap.sh` / `bootstrap-wsl.sh` |
 | `tools/dt.py` | `~/.local/bin/dt` | `bootstrap.sh` / `bootstrap-wsl.sh` |
-| `agents/skillshare.yaml` | `~/.config/skillshare/config.yaml` (hand-written; never `skillshare init`) | `bootstrap.sh` / `bootstrap-wsl.sh` |
+| `utils/config/skillshare.yaml` | `~/.config/skillshare/config.yaml` (hand-written; never `skillshare init`) | `bootstrap.sh` / `bootstrap-wsl.sh` |
 | `fresh/config.json` | `~/.config/fresh/config.json` | `bootstrap.sh` / `bootstrap-wsl.sh` |
 | `fresh/init.ts` | `~/.config/fresh/init.ts` (follows the shared light/dark state with the Catppuccin themes) | `bootstrap.sh` / `bootstrap-wsl.sh` |
 | `fresh/themes` | `~/.config/fresh/themes` | `bootstrap.sh` / `bootstrap-wsl.sh` |
@@ -118,16 +118,16 @@ Link targets are relative to each destination where the platform supports it.
 | `freebuff/agents/buffy-subagents.ts` | `~/.agents/buffy-subagents.ts` (overrides the bundled root template, adding `spawn_agents`) | `bootstrap.sh` / `bootstrap-wsl.sh` |
 | `freebuff/agents/explorer.ts` | `~/.agents/explorer.ts` (read-only search subagent) | `bootstrap.sh` / `bootstrap-wsl.sh` |
 | `freebuff/agents/verifier.ts` | `~/.agents/verifier.ts` (runs checks and reports) | `bootstrap.sh` / `bootstrap-wsl.sh` |
-| `agents/memory-context.sh` | `~/.local/bin/agent-memory-context` | `bootstrap.sh` |
-| `agents/notes-store-check.sh` | `~/.local/bin/notes-store-check` | `bootstrap.sh` |
-| `agents/AGENTS.md` | `~/AGENTS.md` (the one global agent memory file; the memory skill edits it through this link) | `bootstrap.sh` |
+| `utils/bin/memory-context.sh` | `~/.local/bin/agent-memory-context` | `bootstrap.sh` |
+| `utils/bin/notes-store-check.sh` | `~/.local/bin/notes-store-check` | `bootstrap.sh` |
+| `utils/config/global-agent-rules.md` | `~/AGENTS.md` (the one global agent memory file; the memory skill edits it through this link) | `bootstrap.sh` |
 | `~/AGENTS.md` | `~/.codex/AGENTS.md`, `~/.config/opencode/AGENTS.md`, `~/.AGENTS.md` | `bootstrap.sh` |
 
 Not links, on purpose:
 
 - `~/.claude/CLAUDE.md` holds one line, `@~/AGENTS.md`. Never create `CLAUDE.local.md`; it stops Claude Code reading `AGENTS.md`.
 - `bootstrap.sh` wires Claude Code, Codex and opencode to `~/AGENTS.md`, and Freebuff to the same file through `~/.AGENTS.md`.
-  Cursor loads the workspace `AGENTS.md`, which points at `agents/AGENTS.md`.
+  Devin loads `~/AGENTS.md` through its import of `~/.claude/CLAUDE.md`, so it has no link of its own; Cursor has no global file.
 - `~/.gitconfig` is a real file. It includes `git/gitconfig` and holds machine parts: the real `gh` binary, not the guard wrapper, as credential helper by absolute path (GUI apps lack Homebrew on PATH), SSH signing only when `~/.ssh/id_ed25519.pub` exists (gpgsign with no key fails every commit).
 - Signing defaults precede the `git/gitconfig` include so local per-account settings can disable signing.
 - `~/.gitconfig.local` holds name, email and per-account `includeIf`; template in `git/gitconfig.local.example`. Without it commits fail loudly (`useConfigOnly`), which is intended.
@@ -135,7 +135,7 @@ Not links, on purpose:
 - `zsh/zshrc` caches `brew shellenv`, starship, fzf and zoxide init in `${XDG_CACHE_HOME:-~/.cache}/zsh-init/`, rebuilt when a binary moves or changes; delete the folder to force a rebuild.
   `mise activate` stays uncached because its output embeds the current `PATH`.
 - Windows: `wezterm/install.ps1` junctions `wezterm/` to `%USERPROFILE%\.config\wezterm`; it also finds WinGet's App Execution Alias when WindowsApps is absent from `PATH`.
-- Native PowerShell: the agent adds `agent-memory-context` to the existing all-hosts profile, invoking `agents/memory-context.sh` from the primary checkout through Git Bash.
+- Native PowerShell: the agent adds `agent-memory-context` to the existing all-hosts profile, invoking `utils/bin/memory-context.sh` from the primary checkout through Git Bash.
   The profile also adds `%USERPROFILE%\.local\bin` to its process PATH when missing, so shells launched by an existing app can find the installed tools.
   Claude and Codex SessionStart callbacks invoke that function; reconcile Codex trust through `/hooks` before claiming it runs.
 - WSL (`Ubuntu-24.04`): `~/.zshrc.d/50-wezterm.zsh` -> `<checkout>/wezterm/wsl.zsh` and `~/.local/bin/wezterm-notify` -> `<checkout>/wezterm/notify.sh`, using the `/mnt/<drive>` path of the Windows checkout.
@@ -265,8 +265,8 @@ Apps read these at launch; press-and-hold needs a logout.
 - cc-safety-net (https://github.com/kenryu42/cc-safety-net) blocks destructive git and filesystem commands and secret reads in every agent, beside the merge gate.
   It is one npm install under `~/.local` (`guard_install` in `lib/common.sh`, run by `bootstrap.sh` and the WSL setup); it updates only when you run `npm update -g --prefix ~/.local cc-safety-net`.
   The `safety` parts write a hook running `~/.local/bin/cc-safety-net hook --<agent>` for Claude, Codex and Devin, and link its package entry into the OpenCode plugins and OMP extensions folders; its own installer and `doctor` are not used.
-  `agents/cc-safety-net/policy.json` links to `~/.cc-safety-net/policy.json` and adds `~/.config/secrets` and `~/.secrets` to its built-in `.env`, SSH and cloud-credential rules.
-  `agents/cc-safety-net/rules/` holds the `gh-gate` rulebook: `gh pr merge` and `gh pr review --approve|-a` are blocked, a second layer behind `skills/hooks/merge-gate.py`, which stays the policy authority.
+  `utils/config/cc-safety-net/policy.json` links to `~/.cc-safety-net/policy.json` and adds `~/.config/secrets` and `~/.secrets` to its built-in `.env`, SSH and cloud-credential rules.
+  `utils/config/cc-safety-net/rules/` holds the `gh-gate` rulebook: `gh pr merge` and `gh pr review --approve|-a` are blocked, a second layer behind `skills/hooks/merge-gate.py`, which stays the policy authority.
   Its shell tokenizer also catches what the gate's regex does not (`gh.exe`, quote-split names); the gate alone covers the REST and GraphQL merge routes and `-R` before `pr`.
   `guard_rules_sync` in `lib/common.sh` copies it to `~/.cc-safety-net/rules/` on each bootstrap and `--fix-links` run; it is a copy, never a link, because cc-safety-net ignores a symlinked rule file without a word.
   It turns a linked rule file back into a real one, and dt reports a rulebook copy that differs from the repo's.
@@ -330,7 +330,7 @@ Register it once with `./bootstrap.sh --add-vault ~/notes`; a vault per project 
   Native consumers use per-skill links; private definitions stay in their owning packs and approved native roots.
   Skills and terminal config use the same branch and PR workflow; there is no separate skills checkout to update.
 - skillshare (https://github.com/runkids/skillshare) makes those links: Brewfile on Mac, `wsl/packages.tsv` on WSL (0.28.2 or newer), a GitHub release download on Windows (unverified).
-  Its config is `agents/skillshare.yaml`, linked to `~/.config/skillshare/config.yaml` by bootstrap ([Links](#links)); it is hand-written, and `skillshare init` must never run here: it syncs into every tool it detects and points `sources.agents` at `~/dotfiles/agents`.
+  Its config is `utils/config/skillshare.yaml`, linked to `~/.config/skillshare/config.yaml` by bootstrap ([Links](#links)); it is hand-written, and `skillshare init` must never run here: it syncs into every tool it detects and points `sources.agents` at `~/dotfiles/agents`.
   `skills/.metadata.json` pins the upstream skills; `skills/archify/` is the gitignored install `lib/skills.sh apply` makes from it, and `dt` reports link and pin drift through `lib/skills.sh status`.
   Audit with `skillshare sync --dry-run`, repair with `skillshare sync`; procedures and the forbidden commands are in `skills/sync/SKILLS.md`.
 - After skills and private config are in place, reconcile skill links and native MCP bindings using `docs/secrets-summary.md`.

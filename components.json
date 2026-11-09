@@ -159,7 +159,6 @@
       "title": "agent memory file and helper links",
       "platforms": ["mac"],
       "owns": [
-        "agents/**",
         "bootstrap.sh",
         "claude/themes/**",
         "freebuff/**",
@@ -169,6 +168,7 @@
         "tools/dt_core.py",
         "tools/dt_process.py",
         "tools/host_platform.py",
+        "utils/**",
         "wezterm/codex-notify.sh",
         "wezterm/notify.sh"
       ],
@@ -357,7 +357,7 @@
       "platforms": ["mac", "linux"],
       "owns": [],
       "check": ["lib/check.sh", "agents-md-length"],
-      "activate": {"kind": "none", "safe": true, "hint": "prune agents/AGENTS.md with the memory skill"}
+      "activate": {"kind": "none", "safe": true, "hint": "prune utils/config/global-agent-rules.md with the memory skill"}
     },
     {
       "id": "windows-host",
@@ -398,7 +398,6 @@
       "title": "WSL shell, Git and terminal runtime",
       "platforms": ["linux"],
       "owns": [
-        "agents/**",
         "bootstrap-wsl.sh",
         "freebuff/**",
         "fresh/**",
@@ -415,6 +414,7 @@
         "tools/dt_process.py",
         "tools/host_platform.py",
         "tools/python_runtime.py",
+        "utils/**",
         "wezterm/herdr/**",
         "wezterm/tmux/**",
         "wsl/*.py",

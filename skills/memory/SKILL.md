@@ -6,12 +6,23 @@ description: "Saves a durable fact to the right AGENTS.md, prunes AGENTS.md memo
 # Memory
 
 Memory is plain lines in AGENTS.md files that every harness already loads.
-The rules (where a fact goes, the line format, the caps) are in the "Memory" section of `~/AGENTS.md`; follow them, don't restate them.
+Load order, precedence and the line caps are in the "Memory" section of `~/AGENTS.md`; where a fact goes and the line format are below.
 Edit only between `<!-- memory:start -->` and `<!-- memory:end -->` when a file has those markers; add the markers under a "Notes" heading when it doesn't.
+
+## Where a fact goes
+
+- Team knowledge for a repo the user owns: that repo's `AGENTS.md`. Decisions with history: an ADR.
+- How the user works, across projects: `~/AGENTS.md`.
+- About a repo the user doesn't own, a folder of repos, or personal to one: `.agent-local/memory.md` in its root.
+- Specific to this machine or employer (accounts, services, hosts): `~/.agent-local/memory.md`; read it only when a task needs those facts.
+- In-flight task state: a local handoff or ticket, not memory. Enforceable rules: a hook or test.
+
+Format: `- fact - why (YYYY-MM-DD)`. Update or delete an overlapping or contradicted line instead of appending.
+Skip what the code, git history or defaults already tell an agent.
 
 ## Save
 
-1. Decide the destination with the rules in `~/AGENTS.md`.
+1. Decide the destination from "Where a fact goes" above.
    Memory is `.agent-local/memory.md` in the cwd, never `.memory.md` and never a path above the cwd.
    It is never committed; create the file with the markers if missing.
 2. Read the destination's memory lines.

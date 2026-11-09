@@ -181,14 +181,14 @@ def real_groups(path: str) -> tuple[str, ...]:
 
 def test_windows_inputs_select_the_windows_suite():
     # windows/tests/test_obsidian.py and the windows/lib/*.ps1 that test_apps and test_host run read these.
-    for path in ("obsidian/community-plugins.json", "git/guard/protect-branches.sh", "vscode/settings.json",
+    for path in ("obsidian/community-plugins.json", "utils/bin/guard/protect-branches.sh", "vscode/settings.json",
                  "windows/lib/apps.ps1", "lib/common.sh", "lib/vaults.sh", "lib/packs.sh", "harness/managed.json"):
         assert "windows" in real_groups(path), path
 
 
 def test_a_dt_change_selects_wsl_not_windows():
     # Off Windows only the wsl suite runs dt_platform_test.py, so what it alone reads skips the windows container.
-    for path in ("tools/dt.py", "lib/check.sh", "harness/apply.py", "agents/AGENTS.md"):
+    for path in ("tools/dt.py", "lib/check.sh", "harness/apply.py", "utils/config/global-agent-rules.md"):
         groups = real_groups(path)
         assert "wsl" in groups and "windows" not in groups, (path, groups)
 
