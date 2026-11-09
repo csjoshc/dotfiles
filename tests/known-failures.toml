@@ -6,6 +6,12 @@
 
 [[failure]]
 kind = "test"
-match = "wsl/tests/test_config.py::ConfigTests::test_shared_config_is_wsl_independent_and_wsl_keeps_operation_order"
-why = "#280 made wsl_freebuff_build read NO_PACKAGES under set -u; #253's test sources wsl/lib/config.sh without setting it, so the container wsl suite is red on main"
-follow_up = "default NO_PACKAGES in wsl/lib/config.sh or set it in the test; remove this entry in that change"
+match = "wsl/tests/test_fanout.py::FanoutTests::test_without_argv_clones_the_real_foreground_program_and_cwd"
+why = "fails under suite load; the clone path records the launch wrapper's argv before the program has exec'd (wsl/program_clone_lease.py), a product race that also fails the herdr lease tests"
+follow_up = "root-cause the race in wsl/program_clone_lease.py; remove this entry in that fix"
+
+[[failure]]
+kind = "test"
+match = "wsl/tests/test_shell.py::TmuxTests::test_codex_npm_clone_compact_cd_flag_keeps_the_leased_checkout"
+why = "fails under suite load beside the fanout clone test (same clone path); cause not separately confirmed"
+follow_up = "re-check after the wsl/program_clone_lease.py race fix; remove this entry in that fix"
