@@ -306,7 +306,7 @@ class StatusTests(DtCase):
         self.assertEqual(sorted(marker.read_text().split()), ["a", "b"])
 
     # Checks overlap, and a component reaching an argv another one is still running waits for that run.
-    @pytest.mark.pure
+    # Not pure: DtCase.setUp builds the fixture repo with git when this is the first test in a process.
     def test_shared_check_runs_once_while_checks_overlap(self):
         dt = load_dt()
         other_started = threading.Event()
