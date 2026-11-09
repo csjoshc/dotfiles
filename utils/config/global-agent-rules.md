@@ -80,18 +80,9 @@ Only real footguns earn more.
 Durable facts go in plain AGENTS.md files every harness already loads; never in harness-private
 memory (Claude auto-memory, Codex memories). Precedence: the user's current request, then the
 repo's AGENTS.md, then the cwd's `.agent-local/memory.md`, then this file.
-`.agent-local/` in the cwd holds local scratch and memory (gitignored globally); memory is one file,
-`.agent-local/memory.md`. Nothing above the cwd is read.
+`.agent-local/memory.md` in the cwd is the one local memory file; nothing above the cwd is read.
 If no SessionStart hook printed it, run `agent-memory-context` once at session start; don't glob
 or walk outside the cwd.
-- Team knowledge for a repo the user owns: that repo's `AGENTS.md`. Decisions with history: an ADR.
-- How the user works, across projects: this file.
-- About a repo the user doesn't own, a folder of repos, or personal to one: `.agent-local/memory.md` in its root.
-- Specific to this machine or employer (accounts, services, hosts): `~/.agent-local/memory.md`; read it only
-  when a task needs those facts.
-- In-flight task state: a local handoff or ticket, not memory. Enforceable rules: a hook or test.
-Format: `- fact - why (YYYY-MM-DD)`. Update or delete an overlapping or contradicted line
-instead of appending. Skip what the code, git history or defaults already tell an agent.
 Never create `CLAUDE.local.md`: it stops Claude Code from reading `AGENTS.md`.
-Caps: this file 100 lines, a repo AGENTS.md 200. Save and prune with the `memory` skill.
-Keep this file to what almost every session needs; point to the authoritative file or command.
+Caps: this file 100 lines, a repo AGENTS.md 200. Where a fact goes, the line format and pruning:
+the `memory` skill. Keep this file to what almost every session needs.
