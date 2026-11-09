@@ -171,3 +171,9 @@ Accepted: a rehydrate rewrites `installed_at` (one-line diff, discarded); `skill
 flags every `../shared/` reference, so nothing runs it.
 Rejected: `skillshare init` (writes into every detected tool), `follow_source_links` for `.vendor`.
 Amends DRY-012: per-skill links still hold; skillshare's merge mode is the same shape.
+
+## DRY-017 — `secrets/` stays beside `work_template/secrets/` (2026-11-09)
+
+`secrets/*.env.example` is the base template that `lib/secrets.sh` reads in place from the repo,
+while `work_template/secrets/*.example` is a pack overlay that `lib/packs.sh` links into
+`~/.config/secrets/templates.d`; they have different owners and consumers, so merging would make the base name a pack.
