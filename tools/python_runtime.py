@@ -3,6 +3,8 @@
 Herdr macros, WezTerm's GUI and agent hooks start with whatever PATH a login shell or Finder gives
 them, where `python3` is Apple's 3.9. Rendered commands name this interpreter instead, so the
 version is chosen here once; `wezterm/lib/platform.lua` names the same path for Lua (see the test).
+On Linux the distro's `/usr/bin/python3` is that interpreter (`wsl/packages.apt`), so `--install`
+downloads nothing there and only reports the check.
 
 Usage: python_runtime.py --path | --check | --install
 """
@@ -23,31 +25,40 @@ def tooling_python(platform: str = sys.platform, home: Path | None = None) -> st
     return "/usr/bin/python3"
 
 
-def check(path: str) -> list[str]:
+def remedy(platform: str = sys.platform) -> str:
+    """What puts the right interpreter at tooling_python()."""
+    if platform == "darwin":
+        return f"uv python install {VERSION}"
+    return "apt owns it (wsl/packages.apt); use the Ubuntu release bootstrap-wsl.sh requires"
+
+
+def check(path: str, platform: str = sys.platform) -> list[str]:
     """Problems with the interpreter at `path`, as dt prints them; empty when it is the right one."""
     if not os.access(path, os.X_OK):
-        return [f"MISSING  {path} (uv python install {VERSION})"]
+        return [f"MISSING  {path} ({remedy(platform)})"]
     probe = subprocess.run([path, "-c", "import sys; print('%d.%d' % sys.version_info[:2])"],
                            capture_output=True, text=True, timeout=20, check=False)
     found = probe.stdout.strip()
     if probe.returncode != 0 or found != VERSION:
-        return [f"DRIFT    {path} is Python {found or 'unknown'}, want {VERSION}"]
+        return [f"DRIFT    {path} is Python {found or 'unknown'}, want {VERSION} ({remedy(platform)})"]
     return []
+
+
+def install(platform: str = sys.platform, home: Path | None = None) -> list[str]:
+    """Problems left once the interpreter is installed; on Linux nothing downloads, apt owns it."""
+    if platform == "darwin":
+        subprocess.run(["uv", "python", "install", VERSION], check=True)
+    return check(tooling_python(platform, home), platform)
 
 
 def main(argv: list[str]) -> int:
     if argv == ["--path"]:
         print(tooling_python())
         return 0
-    if argv == ["--check"]:
-        problems = check(tooling_python())
+    if argv in (["--check"], ["--install"]):
+        problems = check(tooling_python()) if argv == ["--check"] else install()
         print("\n".join(problems))
         return 1 if problems else 0
-    if argv == ["--install"]:
-        if sys.platform != "darwin":
-            return 0  # The distro owns /usr/bin/python3 (wsl-packages).
-        subprocess.run(["uv", "python", "install", VERSION], check=True)
-        return 1 if check(tooling_python()) else 0
     print(__doc__.strip().splitlines()[-1], file=sys.stderr)
     return 2
 

@@ -1,6 +1,7 @@
 """One tooling interpreter: tools/python_runtime.py names it, platform.lua and components.json agree."""
 import json
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -18,6 +19,7 @@ def test_lua_and_manifest_name_the_same_interpreter_as_the_python_helper():
     assert '"/usr/bin/python3"' in lua, "Linux keeps the distro interpreter, as tooling_python does"
     component = next(c for c in json.loads((REPO / "components.json").read_text())["components"]
                      if c["id"] == "python-tooling")
+    assert component["platforms"] == ["mac", "linux"], "dt in WSL checks the distro interpreter the same way"
     assert component["check"] == ["python3", "tools/python_runtime.py", "--check"]
     assert component["apply"] == ["python3", "tools/python_runtime.py", "--install"]
     assert component["risk"] == "ask", "it downloads an interpreter"
@@ -33,13 +35,35 @@ def test_path_is_uv_managed_on_a_mac_and_the_distro_interpreter_on_linux(tmp_pat
 
 
 def test_check_reports_missing_then_wrong_version_then_nothing(tmp_path):  # the probe is a real process, so not pure
-    path = tmp_path / f"python{python_runtime.VERSION}"
-    assert python_runtime.check(str(path)) == [f"MISSING  {path} (uv python install {python_runtime.VERSION})"]
+    path, uv = tmp_path / f"python{python_runtime.VERSION}", f"uv python install {python_runtime.VERSION}"
+    assert python_runtime.check(str(path), "darwin") == [f"MISSING  {path} ({uv})"]
     path.write_text("#!/bin/sh\necho 3.9\n")
     path.chmod(0o755)
-    assert python_runtime.check(str(path)) == [f"DRIFT    {path} is Python 3.9, want {python_runtime.VERSION}"]
+    assert python_runtime.check(str(path), "darwin") == [f"DRIFT    {path} is Python 3.9, want {python_runtime.VERSION} ({uv})"]
+    # A Linux drift names apt, not uv: the distro owns the interpreter and nothing here can change it.
+    assert python_runtime.check(str(path), "linux") == [
+        f"DRIFT    {path} is Python 3.9, want {python_runtime.VERSION} ({python_runtime.remedy('linux')})"]
+    assert "uv" not in python_runtime.remedy("linux") and "wsl/packages.apt" in python_runtime.remedy("linux")
     path.write_text(f"#!/bin/sh\necho {python_runtime.VERSION}\n")
-    assert python_runtime.check(str(path)) == []
+    assert python_runtime.check(str(path), "darwin") == []
+
+
+def test_install_runs_uv_on_a_mac_and_only_checks_on_linux(monkeypatch, tmp_path):
+    """dt up on WSL must not claim success while the check still fails, and must never call uv there."""
+    calls: list[list[str]] = []
+    real_run = subprocess.run
+
+    def run(argv, **kwargs):
+        calls.append(list(argv))
+        return subprocess.CompletedProcess(argv, 0) if argv[0] == "uv" else real_run(argv, **kwargs)
+
+    monkeypatch.setattr(python_runtime.subprocess, "run", run)
+    expected = python_runtime.tooling_python("darwin", tmp_path)
+    assert python_runtime.install("darwin", tmp_path) == [f"MISSING  {expected} ({python_runtime.remedy('darwin')})"]
+    assert calls == [["uv", "python", "install", python_runtime.VERSION]]
+    calls.clear()
+    assert python_runtime.install("linux", tmp_path) == python_runtime.check("/usr/bin/python3", "linux")
+    assert "uv" not in {argv[0] for argv in calls}
 
 
 @pytest.mark.pure
