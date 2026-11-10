@@ -76,6 +76,16 @@ From the project root, `skillshare project add "$PWD" --target universal --machi
 Claude Desktop is sandboxed and cannot follow symlinks out of the workspace, so it gets a copy: `skillshare project add "$PWD" --target claude --skills-mode copy --machine-local`, then `skillshare sync` writes `.claude/skills/`.
 Add `.agents/skills/` and `.claude/skills/` to the project's `.gitignore` by hand; skillshare does not touch it.
 
+## Start modes
+
+`lib/skills.sh` runs every skillshare call with `-g`, so the cwd an agent starts in does not change the result.
+`tests/bootstrap/skills_sh_test.py` runs `status` and `apply --dry-run` against a stub skillshare from six cwds and requires one identical answer: a plain folder, a git repo, a linked worktree, the (sandboxed) home, a folder holding `skillshare/config.yaml`, and one holding `.skillshare/`.
+The stub answers from a project config when `-g` is missing, so a call that loses `-g` fails the tests.
+The skills root is the checkout holding the script, never the cwd.
+
+Covered: the script above, from those six cwds.
+Unverified: what each harness does with the links after sync (they read `~/.claude/skills` and the other roots in `config/skillshare.yaml`, not the cwd), and a bare `skillshare` run by hand, which does read a project config from the cwd.
+
 ## Output Format
 
 Report one line per target: in sync or repaired (links added or removed), then the pin state from `lib/skills.sh status`.
