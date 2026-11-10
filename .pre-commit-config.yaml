@@ -41,7 +41,8 @@ repos:
         name: selene
         # Lua lint configured by selene.toml (Lua 5.4 std in lua54.yml).
         entry: selene
-        language: system
+        language: rust
+        additional_dependencies: [cli:selene]
         types: [lua]
       - id: terminal-bindings
         name: terminal binding reference

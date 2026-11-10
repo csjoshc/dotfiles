@@ -268,6 +268,30 @@ def test_an_unknown_flag_exits_2():
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="the WSL runner requires Linux and its Bash")
+def test_wsl_runner_rejects_invalid_shared_library_before_tests(tmp_path):
+    repo = tmp_path / "repo"
+    tests = repo / "wsl/tests"
+    tests.mkdir(parents=True)
+    shutil.copy2(RUN.parents[1] / "wsl/tests/run.sh", tests / "run.sh")
+    (repo / "tests").mkdir()
+    shutil.copy2(RUN.parent / "host_env.sh", repo / "tests/host_env.sh")
+    library = repo / "utils/lib/broken.sh"
+    library.parent.mkdir(parents=True)
+    library.write_text("if then\n")
+    tools = tmp_path / "bin"
+    tools.mkdir()
+    for name in ("uv", "python3", "git", "jq", "zsh", "tmux", "node"):
+        (tools / name).symlink_to(shutil.which("true"))
+    result = subprocess.run(
+        ["bash", str(tests / "run.sh"), "--strict", "--no-shared"],
+        env={**os.environ, "PATH": f"{tools}{os.pathsep}{os.environ['PATH']}"},
+        capture_output=True, text=True, timeout=10,
+    )
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert f"syntax error: {library}" in result.stderr
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="the WSL runner requires Linux and its Bash")
 @pytest.mark.parametrize("check_status", [0, 1], ids=["all-pass", "all-fail"])
 @pytest.mark.parametrize("shared", [True, False], ids=["shared", "no-shared"])
 def test_wsl_runner_runs_parallel_pytest_then_every_ubuntu_check(tmp_path, check_status, shared):

@@ -68,6 +68,32 @@ class HostTests(unittest.TestCase):
             self.assertFalse(Path(target).is_absolute(), target)
             self.assertEqual((link.parent / target).resolve(), (root / "bin/guard/protect-branches.sh").resolve())
 
+    def test_git_guard_migrates_retired_paths_in_the_same_checkout(self):
+        if not shutil.which("pwsh"):
+            self.skipTest("PowerShell is unavailable")
+        for retired in ("git/guard", "utils/bin/guard"):
+            with self.subTest(retired=retired), tempfile.TemporaryDirectory(prefix="guard retired ") as tmp:
+                root = Path(tmp) / "repo"
+                (root / "bin/guard").mkdir(parents=True)
+                (root / ".git").mkdir()
+                profile = Path(tmp) / "profile"
+                names = ("protect-branches", "protect-refs", "reject-agent-trailer")
+                for name in names:
+                    (root / f"bin/guard/{name}.sh").write_text("#!/bin/sh\n")
+                    link = profile / f".config/git/{name}"
+                    link.parent.mkdir(parents=True, exist_ok=True)
+                    os.symlink(os.path.relpath(root / retired / f"{name}.sh", link.parent), link)
+                env = dict(os.environ, USERPROFILE=str(profile))
+                script = (f". '{ROOT / 'windows/lib/host.ps1'}'; "
+                          f"Ensure-BootstrapWindowsGitGuard -RepoRoot '{root}'")
+                result = subprocess.run(["pwsh", "-NoProfile", "-NonInteractive", "-Command", script],
+                                        env=env, text=True, capture_output=True)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                for name in names:
+                    link = profile / f".config/git/{name}"
+                    self.assertEqual(link.resolve(), root / f"bin/guard/{name}.sh")
+                    self.assertFalse(Path(os.readlink(link)).is_absolute())
+
     def test_git_guard_preserves_old_bootstrap_target(self):
         if not shutil.which("pwsh"):
             self.skipTest("PowerShell is unavailable")

@@ -157,7 +157,7 @@ if saved then
     "acceptance scrollback ‘quote’\nsecond line\n", text)
 end
 ok, out, err = wsl.run({ "git", "check-ignore", ".agent-local/handoff/x" }, cwd)
-check("export adds working local Git exclusion", ok and out:match("%.agent-local/handoff/x"), err)
+check("export adds working local Git exclusion", ok and out:find(".agent-local/handoff/x", 1, true), out .. err)
 ok, out, err = wsl.run({ "git", "status", "--porcelain" }, cwd)
 check("export leaves disposable Git repo clean", ok and out == "", out .. err)
 -- Exercise the actual hook entry point, including its WSL branch selection,

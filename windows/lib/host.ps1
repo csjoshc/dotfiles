@@ -59,7 +59,14 @@ function Get-BootstrapWindowsGitGuardState {
     try { $target = [IO.Path]::GetFullPath($linkTarget) }
     catch { return 'drift' }
     $source = [IO.Path]::GetFullPath($Guard.Source)
-    if (-not [string]::Equals($target, $source, [StringComparison]::OrdinalIgnoreCase)) { return 'drift' }
+    if (-not [string]::Equals($target, $source, [StringComparison]::OrdinalIgnoreCase)) {
+        # The guard moves in PRs 297/298 left dangling links in existing Windows profiles.
+        foreach ($retired in @('git/guard', 'utils/bin/guard')) {
+            $previous = [IO.Path]::GetFullPath((Join-Path $RepoRoot "$retired/$([IO.Path]::GetFileName($source))"))
+            if ([string]::Equals($target, $previous, [StringComparison]::OrdinalIgnoreCase)) { return 'retired' }
+        }
+        return 'drift'
+    }
     if (-not $rooted) { return 'ready' }
     # A checkout on another drive (CI runs the repo from D:, the profile is on C:) has no relative
     # path to the profile, so that absolute link is the only possible one and counts as ready.
@@ -84,15 +91,15 @@ function Ensure-BootstrapWindowsGitGuard {
         # Anything that is not this guard's own link belongs to the owner: report it, never replace it.
         if ($state -eq 'drift') { throw "Windows Git guard destination exists and differs; preserved: $($guard.Link)" }
         $relativeTarget = [IO.Path]::GetRelativePath((Split-Path -Parent $guard.Link), $guard.Source)
-        if ($state -eq 'absolute') { $word = 'relink'; $done = 'RELINKED' } else { $word = 'link'; $done = 'LINKED' }
+        $relink = $state -in @('absolute', 'retired')
+        if ($relink) { $word = 'relink'; $done = 'RELINKED' } else { $word = 'link'; $done = 'LINKED' }
         if ($DryRun) { Write-Host "DRY RUN $word Windows Git $($guard.Label) $($guard.Link) -> $relativeTarget"; continue }
         New-Item -ItemType Directory -Force -Path (Split-Path -Parent $guard.Link) | Out-Null
-        # Stage the link so a failed symlink never leaves a guard missing; the absolute link points at
-        # this same guard, so converting it needs no backup.
+        # Create the replacement before removing this checkout's absolute or retired link.
         $staged = "$($guard.Link).$([guid]::NewGuid().ToString('N')).tmp"
         try {
             New-Item -ItemType SymbolicLink -Path $staged -Target $relativeTarget | Out-Null
-            if ($state -eq 'absolute') { Remove-Item -LiteralPath $guard.Link -Force }
+            if ($relink) { Remove-Item -LiteralPath $guard.Link -Force }
             Move-Item -LiteralPath $staged -Destination $guard.Link
         }
         catch {
