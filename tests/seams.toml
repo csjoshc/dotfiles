@@ -10,19 +10,10 @@
   "bootstrap.sh",
 ]
 bin = [
-  "bin/guard/protect-branches.sh",
-  "bin/guard/protect-refs.sh",
-  "bin/guard/reject-agent-trailer.sh",
-  "bin/guard/warn-leave-main.sh",
-  "bin/memory-context.sh",
-  "bin/notes-store-check.sh",
   "bin/secrets.py",
 ]
 config = [
-  "config/cc-safety-net/policy.json",
   "config/cc-safety-net/rules/*",
-  "config/global-agent-rules.md",
-  "config/skillshare.yaml",
 ]
 docs = [
   "docs/cli/*",
@@ -32,18 +23,11 @@ docs = [
 freebuff = [
   "freebuff/build-herdr.sh",
 ]
-fresh = [
-  "fresh/config.json",
-  "fresh/init.ts",
-  "fresh/themes/*",
-]
 git = [
   "git/gh-guard.sh",
   "git/gitconfig",
   "git/ignore",
-  "git/template/*",
   "git/tidy.py",
-  "git/tidy.sh",
 ]
 harness = [
   "harness/apply.py",
@@ -133,7 +117,4 @@ wsl = [
   "wsl/program_clone_lease.py",
   "wsl/project_label.py",
   "wsl/terminal_target.py",
-]
-zsh = [
-  "zsh/starship.toml",
 ]

@@ -417,6 +417,7 @@
         "linux/lib/shell.sh",
         "theme/palette.json",
         "utils/lib/common.sh",
+        "utils/lib/links.sh",
         "utils/tools/dt.py",
         "utils/tools/dt_core.py",
         "utils/tools/dt_process.py",
