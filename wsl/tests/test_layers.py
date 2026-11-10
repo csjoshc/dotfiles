@@ -1,5 +1,4 @@
 """Private Linux layers: real files/Git on a copy of the checkout; only external sync/hook boundaries stubbed."""
-import hashlib
 import json
 import os
 import shlex
@@ -12,10 +11,8 @@ from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parents[2]
-# skills/.metadata.json pins each upstream skill by the hashes of its gitignored install, which a fresh
-# checkout (the container's tree) does not hold and the stub cannot fetch. The copy pins the same names to
-# this one file, which the stub's `install` writes, so the sync layer runs as on a fresh machine, offline.
-STUB_SKILL = "# stub of the install skillshare makes from skills/.metadata.json\n"
+sys.path.insert(0, str(ROOT / "tests"))
+from skills_stub import install_step, pin_stub_skill  # noqa: E402
 
 
 def copy_checkout(dst: Path) -> list[str]:
@@ -32,14 +29,7 @@ def copy_checkout(dst: Path) -> list[str]:
     # wsl_git_hooks installs only into a checkout, and utils/lib/skills.sh asks git what it tracks.
     subprocess.run(["git", "-C", str(dst), "init", "-q"], check=True, capture_output=True,
                    env=dict(os.environ, GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull))
-    meta = dst / "skills/.metadata.json"
-    if not meta.exists():
-        return []
-    data = json.loads(meta.read_text())
-    for entry in data["entries"].values():
-        entry["file_hashes"] = {"SKILL.md": "sha256:" + hashlib.sha256(STUB_SKILL.encode()).hexdigest()}
-    meta.write_text(json.dumps(data, indent=2) + "\n")
-    return sorted(data["entries"])
+    return pin_stub_skill(dst)
 
 
 class LayersTests(unittest.TestCase):
@@ -71,9 +61,8 @@ class LayersTests(unittest.TestCase):
         skillshare = tools / 'skillshare'
         skillshare.write_text('#!/bin/bash\necho "$*" >> "$HOME/sync-order"\n'
                               '[[ $1 == diff ]] && echo \'{"targets":[]}\'\n'
-                              f'if [[ $1 == install ]]; then for n in {" ".join(self.pinned)}; do\n'
-                              f'  d={shlex.quote(str(self.repo / "skills"))}/$n && mkdir -p "$d" && printf \'%s\\n\' \'{STUB_SKILL.rstrip()}\' > "$d/SKILL.md"\n'
-                              'done; fi\nexit "${SYNC_FAIL:-0}"\n')
+                              + install_step(self.pinned, shlex.quote(str(self.repo / "skills")))
+                              + 'exit "${SYNC_FAIL:-0}"\n')
         skillshare.chmod(0o755)
         self.env['PATH'] = str(tools) + ':' + self.env.get('PATH', '/usr/bin:/bin')
 

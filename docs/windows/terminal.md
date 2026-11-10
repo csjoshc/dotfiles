@@ -54,4 +54,4 @@ Return leases with treehouse when finished.
 `bootstrap-notify waiting|done|clear` uses the calling native/tmux target, but does nothing inside Herdr.
 Herdr owns attention and notifications; OpenCode resolves that ownership from each TUI session, not the shared service's startup environment.
 
-Agent hook installation is in [hooks and guards](./hooks-guards.md#agent-hook-installation).
+Agent hook installation is in [hooks](../hooks.md#harness-hooks).

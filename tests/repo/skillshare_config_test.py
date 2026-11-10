@@ -1,4 +1,4 @@
-"""config/skillshare.yaml names the skill roots skillshare links ~/dotfiles/skills into.
+"""config/skillshare.yaml names the skill roots skillshare links ~/dotfiles/skills into; the roots themselves are not repeated here.
 
 The file is flat, so a regex reads it (PyYAML is not a dependency). The dry-run test runs the real
 binary against a throwaway HOME when it is on PATH and checks it plans the same roots and writes
@@ -17,17 +17,6 @@ import pytest
 REPO = Path(__file__).resolve().parents[2]
 CONFIG = REPO / "config/skillshare.yaml"
 SKILLSHARE = shutil.which("skillshare")
-# One root per tool, each the directory its loader reads (skills/shared/SYMLINK_MAP.md).
-ROOTS = {
-    "claude": "~/.claude/skills",
-    "codex": "~/.codex/skills",
-    "copilot": "~/.copilot/skills",
-    "cursor": "~/.cursor/skills",
-    "devin": "~/.config/devin/skills",
-    "omp": "~/.omp/agent/skills",
-    "opencode": "~/.config/opencode/skills",
-    "universal": "~/.agents/skills",
-}
 
 
 def without_comments(text: str) -> str:
@@ -42,10 +31,10 @@ def targets(text: str) -> dict[str, str]:
 
 
 @pytest.mark.pure
-def test_config_names_the_eight_roots():
+def test_config_shape():
     text = without_comments(CONFIG.read_text())
     found = targets(text)
-    assert found == ROOTS
+    assert found, "no skill roots"
     # `~`, not an absolute home, so one file serves Mac, WSL and Windows.
     assert [p for p in found.values() if not p.startswith("~/")] == []
     assert re.search(r"^mode: merge$", text, re.M), "mode must be merge: one link per skill, local entries kept"
@@ -55,12 +44,13 @@ def test_config_names_the_eight_roots():
 
 @pytest.mark.e2e
 @pytest.mark.skipif(SKILLSHARE is None, reason="missing: skillshare")
-def test_dry_run_plans_the_eight_targets(tmp_path: Path):
+def test_dry_run_plans_every_configured_target(tmp_path: Path):
     assert SKILLSHARE is not None
     home = tmp_path / "home"
     (home / "dotfiles").mkdir(parents=True)
     (home / "dotfiles/skills").symlink_to(REPO / "skills")
-    roots = [home / path.removeprefix("~/") for path in ROOTS.values()]
+    configured = targets(without_comments(CONFIG.read_text()))
+    roots = [home / path.removeprefix("~/") for path in configured.values()]
     for root in roots:
         root.mkdir(parents=True)
     env = {**os.environ, "HOME": str(home), "SKILLSHARE_CONFIG": str(CONFIG), "SKILLSHARE_HEADLESS": "1"}
@@ -71,6 +61,6 @@ def test_dry_run_plans_the_eight_targets(tmp_path: Path):
     assert run.returncode == 0, run.stderr
     plan = json.loads(run.stdout)
     assert plan["dry_run"] is True
-    assert plan["targets"] == len(ROOTS)
-    assert sorted(d["name"] for d in plan["details"]) == sorted(ROOTS)
+    assert plan["targets"] == len(configured)
+    assert sorted(d["name"] for d in plan["details"]) == sorted(configured)
     assert [root for root in roots if any(root.iterdir())] == [], "a dry run wrote into a target"

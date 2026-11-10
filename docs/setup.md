@@ -42,4 +42,4 @@ The harness writes permission rules into native agent configs via `harness/openc
 One Obsidian vault at `~/notes`; one folder per repo (`~/notes/<repo>`), reached from the checkout through a symlink.
 Layout and link rule in `BOM.md#obsidian`; creation happens during skill sync step 0h.
 
-*See also: [drift detection](./dt.md) · [hooks and guards](./hooks-guards.md) · [secrets](./secrets-summary.md) · [layers](./layers.md)*
+*See also: [drift detection](./dt.md) · [hooks](./hooks.md) · [guards](./guards.md) · [secrets](./secrets-summary.md) · [layers](./layers.md)*

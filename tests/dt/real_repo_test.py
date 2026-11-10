@@ -1,5 +1,4 @@
 """dt against a copy of this repo's real components.json, a seeded HOME and stub commands."""
-import hashlib
 import json
 import os
 import shutil
@@ -12,21 +11,12 @@ from pathlib import Path
 import pytest
 from dtcase import ROOT
 from shared_tree import clone_renamed
+from skills_stub import STUB_SKILL, install_step, pin_stub_skill, pinned
 
 # The class setup runs bootstrap.sh --fix-links on a copy of this checkout.
 pytestmark = pytest.mark.e2e
 
 ANY_STATE = {"ok", "skip"}
-# skills/.metadata.json pins each upstream skill by the hashes of its gitignored install, which the copy
-# does not hold and the stub cannot fetch. The copy pins the same names to this one file: the seed holds
-# it as a bootstrapped machine would, and the stub's `install` writes it back when a test removes it.
-STUB_SKILL = "# stub of the install skillshare makes from skills/.metadata.json\n"
-
-
-def pinned(repo: Path) -> list[str]:
-    """The entry names of repo's skills/.metadata.json; none without the file."""
-    meta = repo / "skills/.metadata.json"
-    return sorted(json.loads(meta.read_text())["entries"]) if meta.exists() else []
 
 
 def copy_checkout(dst: Path) -> None:
@@ -40,12 +30,7 @@ def copy_checkout(dst: Path) -> None:
             continue  # deleted but still in the index
         (dst / rel).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(src, dst / rel, follow_symlinks=False)
-    meta = dst / "skills/.metadata.json"
-    if meta.exists():
-        data = json.loads(meta.read_text())
-        for entry in data["entries"].values():
-            entry["file_hashes"] = {"SKILL.md": "sha256:" + hashlib.sha256(STUB_SKILL.encode()).hexdigest()}
-        meta.write_text(json.dumps(data, indent=2) + "\n")
+    pin_stub_skill(dst)
     env = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
     for args in (["init", "-q", "-b", "main"], ["add", "-A"],
                  ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "commit", "-qm", "copy"]):
@@ -99,12 +84,9 @@ def build_seed(base: Path) -> None:
     # utils/lib/skills.sh drives skillshare, which would link the seed home's roots; the stub reports every
     # target in sync, writes the stub skill on `install` (bin/ and repo/ are siblings in every clone of
     # the seed) and records its argv when a test asks for it.
-    names = " ".join(pinned(repo))
     stub(bin_dir, "skillshare", '[ -n "$DT_TEST_SKILLSHARE_CALLS" ] && echo "$*" >> "$DT_TEST_SKILLSHARE_CALLS"\n'
                                 '[ "$1" = diff ] && echo \'{"targets":[]}\'\n'
-                                f'if [ "$1" = install ]; then for n in {names}; do\n'
-                                f'  d="$(dirname "$0")/../repo/skills/$n" && mkdir -p "$d" && printf \'%s\\n\' \'{STUB_SKILL.rstrip()}\' > "$d/SKILL.md"\n'
-                                'done; fi\nexit 0')
+                                + install_step(pinned(repo), '"$(dirname "$0")/../repo/skills"') + 'exit 0')
     homes = base / "homes"
     seed = homes / "seed"
     (seed / ".local/bin").mkdir(parents=True)
