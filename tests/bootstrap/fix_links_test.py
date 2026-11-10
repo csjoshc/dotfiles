@@ -232,6 +232,14 @@ def test_a_second_full_run_on_a_fresh_home_changes_nothing_and_the_install_works
     sandbox.stub("claude", "exit 0")
     home = new_home(sandbox, "fresh")
     first = sandbox.result(home, "--no-sync", "--add-pack", str(pack))
+    assert has_line(r"^git: no ~/\.gitconfig\.local", first.stdout), first.stdout
+    assert not has_line(r"^hook ", first.stdout), "no hooks without --git-hooks"
+    # bootstrap.sh itself must call guard_rules_sync and git_global_setup (the phase tests call them directly).
+    assert (home / ".cc-safety-net/rules/gh-gate/rulebook.json").is_file(), "the rulebook is installed"
+    include = subprocess.run(["git", "config", "--global", "--includes", "--get-all", "include.path"],
+                             env={**os.environ, "HOME": str(home)}, capture_output=True, text=True, check=False).stdout
+    assert str(sandbox.repo / "git/gitconfig") in include.splitlines(), include
+    assert (home / ".config/git/ignore").samefile(sandbox.repo / "git/ignore")
     before = snapshot(home)
     time.sleep(1)  # one tick, so a rewrite cannot hide inside the same mtime
     second = sandbox.result(home, "--no-sync")
@@ -258,3 +266,21 @@ def test_a_second_full_run_on_a_fresh_home_changes_nothing_and_the_install_works
     assert {d: (home / d).is_dir() and not (home / d).is_symlink() for d in parents} == dict.fromkeys(parents, True)
     # Secrets and local identity are created by their own steps, not here.
     assert [f for f in (".secrets", ".gitconfig.local", ".config/secrets/work.env") if os.path.lexists(home / f)] == []
+
+
+def test_base_links_install_makes_every_link_and_the_claude_pointer_and_a_second_run_changes_nothing(phase):
+    # Not a full run: the phase alone, on a REPO that holds no sources (link_to never needs one to exist).
+    box = phase(libs=("utils/lib/common.sh", "utils/lib/links.sh"))
+    table = box.run('printf "%s\\n" "${BASE_LINKS[@]}"').stdout.splitlines()
+    pairs = list(zip(table[::2], table[1::2], strict=True))
+    assert len(pairs) == N
+    first = box.run("base_links_install")
+    assert first.returncode == 0, first.stdout
+    for src, dst in pairs:
+        want = src if src.startswith("/") else str(box.repo / src)
+        assert Path(dst).is_symlink() and os.path.abspath(os.path.join(os.path.dirname(dst), os.readlink(dst))) == want, dst
+    assert (box.home / ".claude/CLAUDE.md").read_text() == f"@{box.home}/AGENTS.md\n"
+    before = snapshot(box.home)
+    second = box.run("base_links_install")
+    assert second.returncode == 0 and not has_line(r"^(link|create|backup|relink)", second.stdout), second.stdout
+    assert snapshot(box.home) == before

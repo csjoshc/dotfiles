@@ -2,8 +2,9 @@
 [bootstrap.files]
 "tests/bootstrap/agents_test.py" = [
   "bin/memory-context.sh",
-  "bootstrap.sh",
   "config/global-agent-rules.md",
+  "utils/lib/common.sh",
+  "utils/lib/links.sh",
 ]
 "tests/bootstrap/brew_drift_test.py" = ["skills/brew-drift/*"]
 "tests/bootstrap/check_test.py" = [
@@ -71,7 +72,6 @@
   "freebuff/patches/herdr-agent-state.patch",
 ]
 "tests/bootstrap/gh_gate_rulebook_test.py" = [
-  "bootstrap.sh",
   "config/cc-safety-net/*",
   "utils/lib/common.sh",
 ]
@@ -81,6 +81,7 @@
   "git/ignore",
   "utils/lib/common.sh",
   "utils/lib/git_setup.sh",
+  "utils/lib/links.sh",
 ]
 "tests/bootstrap/layers_test.py" = [
   "bootstrap.sh",
@@ -133,8 +134,9 @@
 "tests/bootstrap/live_test.py" = ["tests/live.sh"]
 "tests/bootstrap/main_guard_test.py" = [
   "bin/guard/*",
-  "bootstrap.sh",
   "git/template/*",
+  "utils/lib/common.sh",
+  "utils/lib/links.sh",
 ]
 "tests/bootstrap/mcp_master_test.py" = [
   "bootstrap.sh",

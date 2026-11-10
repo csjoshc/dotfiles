@@ -1,6 +1,6 @@
 """The layering in bootstrap.sh: base, then the skills repo, then registered packs, then the agent-sync call-out.
 
-Covers utils/lib/packs.sh and work_template/. The dry run, the fresh-home add, the skills dry run and one refusal
+Covers utils/lib/packs.sh and work_template/. The --wezterm dry run, the fresh-home add, the skills dry run and one refusal
 run bootstrap.sh; the rest call what its phase 3 calls, in a clone of conftest.py's sandbox. All use a
 throwaway HOME with its stubs; nothing real is touched.
 """
@@ -72,15 +72,20 @@ def acme(tmp_path) -> Path:
     return pack
 
 
-def test_a_dry_run_registers_and_links_nothing_but_plans_the_links(sandbox, acme):
-    h = sandbox.home("h")
-    out = sandbox.run(h, "--add-pack", str(acme), "--dry-run")
+def test_a_dry_run_registers_and_links_nothing_but_plans_the_links(lib, acme):
+    h = lib.home
+    out = lib.run('pack_add "$1" "$2" && packs_install_all', str(acme), "50", dry=True).stdout
     assert not (h / ".config/bootstrap").exists(), "no registry entry"
     assert not (h / ".zshrc.d/50-acme-pack-example.zsh").is_symlink()
     assert has_line(r"^link .*50-acme-pack-example\.zsh", out), out
-    assert not has_line(r"wezterm@nightly|WezTerm installed", out), out
-    out = sandbox.run(h, "--add-pack", str(acme), "--wezterm", "--dry-run")
+
+
+def test_the_wezterm_flag_plans_its_install_alongside_a_pack(sandbox, acme):
+    out = sandbox.run(sandbox.home("w"), "--add-pack", str(acme), "--wezterm", "--dry-run")
     assert has_line(r"wezterm@nightly|WezTerm installed", out), out
+    # A whole-installer run: only bootstrap.sh decides whether WezTerm is planned.
+    out = sandbox.run(sandbox.home("n"), "--add-pack", str(acme), "--dry-run")
+    assert not has_line(r"wezterm@nightly|WezTerm installed", out), out
 
 
 def test_adding_a_pack_links_each_piece_into_its_drop_in_point(sandbox, acme):

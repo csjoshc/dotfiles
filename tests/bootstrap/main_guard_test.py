@@ -264,12 +264,12 @@ def test_a_worktree_commit_reports_the_primary_checkout_off_main(leases):
     assert f"WARNING [primary-check]: {primary} is on side, not main" in out, out
 
 
-def test_bootstrap_links_the_guards_and_a_new_repo_runs_them(sandbox):
+def test_bootstrap_links_the_guards_and_a_new_repo_runs_them(phase, tmp_path):
     # red-first: exempt characterization of the shell suite this file replaced
-    sandbox.stub("gh", "exit 0")
-    home = sandbox.home("fresh")
-    # The guard links are phase 1; phase 4's skill links are skills_sh_test.py's.
-    install = sandbox.result(home, "--no-sync")
+    # The guard links come from base_links_install (phase 1); phase 4's skill links are skills_sh_test.py's.
+    box = phase("bin/guard", "git/template", libs=("utils/lib/common.sh", "utils/lib/links.sh"))
+    home = box.home
+    install = box.run("base_links_install")
     assert install.returncode == 0, install.stdout
     pairs = {
         "protect-branches": "bin/guard/protect-branches.sh",
@@ -279,11 +279,11 @@ def test_bootstrap_links_the_guards_and_a_new_repo_runs_them(sandbox):
         "template": "git/template",
     }
     for name, rel in pairs.items():
-        assert sandbox.points_at(home / ".config/git" / name) == str(sandbox.repo / rel), name
+        assert box.points_at(f".config/git/{name}") == str(box.repo / rel), name
     # No rerun here: fix_links_test's rerun fails on any link or backup line, these included.
     env = git_env(home)
     configure(home, home / ".config/git/template")
-    repo = sandbox.root / "fresh-repo"
+    repo = tmp_path / "fresh-repo"
     new_repo(env, repo, "main")
     _rc, out = git(env, "switch", "-c", "x", cwd=repo)
     assert warned(out), out

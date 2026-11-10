@@ -1,7 +1,7 @@
 """The gh-gate rulebook: a second layer behind skills/hooks/merge-gate.py, run by cc-safety-net.
 
 cc-safety-net drops rule files that are symlinks without a word, so bootstrap copies them. The
-first test runs bootstrap.sh against conftest.py's stubs; the rest drive the installed
+first test runs guard_rules_sync, the part of bootstrap.sh that copies them; the rest drive the installed
 cc-safety-net itself, and skip where it is not installed.
 """
 
@@ -39,11 +39,12 @@ def verdict(home: Path, command: str) -> str:
     return "deny" if '"deny"' in run.stdout else "allow"
 
 
-def test_bootstrap_copies_the_rulebook_as_real_files_and_keeps_the_users_rule_json(sandbox) -> None:
-    home = sandbox.home("h")
+def test_bootstrap_copies_the_rulebook_as_real_files_and_keeps_the_users_rule_json(phase) -> None:
+    box = phase("config/cc-safety-net/rules", libs=("utils/lib/common.sh",))
+    home = box.home
     rules = home / ".cc-safety-net/rules"
 
-    first = sandbox.result(home, "--no-sync")
+    first = box.run("guard_rules_sync")
     assert first.returncode == 0, first.stdout
     for rel in COPIED:
         assert not (rules / rel).is_symlink() and (rules / rel).read_text() == (RULES / rel).read_text()
@@ -51,12 +52,12 @@ def test_bootstrap_copies_the_rulebook_as_real_files_and_keeps_the_users_rule_js
 
     (rules / "gh-gate/rulebook.json").write_text("{}\n")
     (rules / "rule.json").write_text('{"version": 1, "rules": ["gh-gate", "mine"]}\n')
-    second = sandbox.result(home, "--no-sync")
+    second = box.run("guard_rules_sync")
     assert second.returncode == 0, second.stdout
     assert (rules / "gh-gate/rulebook.json").read_text() == (RULES / "gh-gate/rulebook.json").read_text()
     assert "mine" in (rules / "rule.json").read_text()
 
-    third = sandbox.result(home, "--no-sync")
+    third = box.run("guard_rules_sync")
     assert [line for line in third.stdout.splitlines() if line.startswith(f"copy     {rules}")] == []
 
 
