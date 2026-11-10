@@ -222,18 +222,25 @@ def test_the_global_ignore_keeps_planning_dirs_out_of_every_repo(tmp_path):
     assert ignored == {**dict.fromkeys(PLANNING_PATHS, True), "src/plan.md": False}
 
 
-def test_a_full_run_writes_the_managed_gitconfig_and_links_the_global_ignore(sandbox):
-    # red-first: exempt characterization of the full run's calls into utils/lib/git_setup.sh.
-    h = sandbox.home("full")
+def test_the_base_phase_writes_the_managed_gitconfig_and_links_the_global_ignore(phase):
+    # red-first: exempt characterization of the install's calls into utils/lib/git_setup.sh and links.sh.
+    # The "no ~/.gitconfig.local" notice and the absence of hooks without the flag are bootstrap.sh's own
+    # lines, asserted on the full run in fix_links_test.py.
+    box = phase("git/gitconfig", "git/ignore", libs=("utils/lib/common.sh", "utils/lib/git_setup.sh", "utils/lib/links.sh"))
+    h = box.home
     ignore = h / ".config/git/ignore"
     ignore.parent.mkdir(parents=True)
     ignore.write_text("old\n")
-    out = sandbox.run(h)
-    assert git_config(h, "--get-all", "include.path").splitlines()[:1] == [str(sandbox.repo / "git/gitconfig")]
-    assert has_line(r"^git: no ~/\.gitconfig\.local", out), out
-    assert ignore.samefile(sandbox.repo / "git/ignore")
+    # Stub gh, so the phase never reaches the real one.
+    stub = box.root / "bin"
+    stub.mkdir()
+    (stub / "gh").write_text("#!/bin/sh\nexit 0\n")
+    (stub / "gh").chmod(0o755)
+    result = box.run("git_global_setup; base_links_install", env={"PATH": f"{stub}{os.pathsep}{os.environ['PATH']}"})
+    assert result.returncode == 0, result.stdout
+    assert git_config(h, "--get-all", "include.path").splitlines()[:1] == [str(box.repo / "git/gitconfig")]
+    assert ignore.samefile(box.repo / "git/ignore")
     assert list(ignore.parent.glob("ignore.pre-bootstrap.*")), "the old ignore file is backed up"
-    assert not (sandbox.root / "hooklog").exists(), "no hooks without the flag"
 
 
 def test_the_identity_is_never_guessed():

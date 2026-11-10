@@ -205,6 +205,52 @@ class Sandbox:
         return self.result(home, *args, env=env).stdout
 
 
+class Phase:
+    """Functions from shell libraries (`libs`, repo-relative .sh paths) run in one bash under a throwaway
+    HOME, for a case that tests one phase of bootstrap.sh without paying for the rest. Its REPO holds copies of only the paths the case names,
+    so a write through a link lands in the copy, and a link source that is not named dangles."""
+
+    def __init__(self, root: Path, libs: tuple[str, ...], paths: tuple[str, ...]) -> None:
+        self.root, self.libs = root, libs
+        self.home, self.repo = root / "home", root / "repo"
+        self.home.mkdir()
+        self.repo.mkdir()
+        for rel in paths:
+            (self.repo / rel).parent.mkdir(parents=True, exist_ok=True)
+            if (REPO / rel).is_dir():
+                shutil.copytree(REPO / rel, self.repo / rel, symlinks=True)
+            else:
+                shutil.copy2(REPO / rel, self.repo / rel)
+
+    def run(self, script: str, *args: str, dry: bool = False,
+            env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
+        """Runs `script` (with `args` as $1...) after bootstrap.sh's shell options and `libs`.
+
+        A failing phase comes back as its returncode and output, never raised; stdout holds stderr too.
+        """
+        sources = "; ".join(f'. "{REPO}/{lib}"' for lib in self.libs)
+        # A host override would send guard_rules_sync to the real rules dir.
+        base = {k: v for k, v in os.environ.items() if k != "CC_SAFETY_NET_HOME"}
+        return subprocess.run(
+            ["bash", "-c", f"set -euo pipefail; {sources}; {script}", "phase", *args], stdin=subprocess.DEVNULL,
+            timeout=TIMEOUT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+            env={**base, "HOME": str(self.home), "REPO": str(self.repo), "DRY": str(int(dry)),
+                 "STAMP": "20261104-000000", **(env or {})})
+
+    def points_at(self, rel: str) -> str | None:
+        return Sandbox.points_at(self.home / rel)
+
+
+@pytest.fixture
+def phase(tmp_path: Path) -> Callable[..., Phase]:
+    """`phase(*paths, libs=...)`: a Phase holding copies of repo-relative `paths`, running with `libs` sourced.
+
+    The test file names its libs (no default here), so the suites map ties each test to the libs it uses."""
+    def make(*paths: str, libs: tuple[str, ...]) -> Phase:
+        return Phase(tmp_path, libs, paths)
+    return make
+
+
 @pytest.fixture(scope="session")
 def sandbox_base(build_once: Callable[[str, Callable[[Path], object]], Path]) -> Sandbox:
     if sys.platform != "darwin":

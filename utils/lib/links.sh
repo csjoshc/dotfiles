@@ -53,3 +53,19 @@ BASE_LINKS=(
 )
 # Answers in REPLY, like the helpers in utils/lib/common.sh: a $(...) per link forked 33 times in base-links.
 abs_src() { if [[ $1 == /* ]]; then REPLY=$1; else REPLY=$REPO/$1; fi; }
+
+# Links every BASE_LINKS entry (a real file there is backed up) and gives Claude Code its @import line.
+# Needs REPO, HOME, DRY and STAMP, and utils/lib/common.sh.
+base_links_install() {
+  local i
+  for (( i = 0; i < ${#BASE_LINKS[@]}; i += 2 )); do
+    abs_src "${BASE_LINKS[i]}"
+    link_to "$REPLY" "${BASE_LINKS[i + 1]}" backup
+  done
+  # Claude Code gets an @import line instead of a link, and an existing CLAUDE.md is left alone.
+  if [[ ! -e $HOME/.claude/CLAUDE.md ]]; then
+    echo "create   $HOME/.claude/CLAUDE.md -> @$HOME/AGENTS.md"
+    run mkdir -p "$HOME/.claude"
+    (( DRY )) || printf '@%s/AGENTS.md\n' "$HOME" > "$HOME/.claude/CLAUDE.md"
+  fi
+}

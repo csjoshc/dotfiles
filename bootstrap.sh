@@ -237,17 +237,7 @@ ssh_key_setup
 git_global_setup
 # Without the local file commits have no author; the tracked config holds no identity.
 [[ -e $HOME/.gitconfig.local ]] || echo "git: no ~/.gitconfig.local; copy git/gitconfig.local.example there and set your name and email"
-for (( i = 0; i < ${#BASE_LINKS[@]}; i += 2 )); do
-  abs_src "${BASE_LINKS[i]}"
-  link_to "$REPLY" "${BASE_LINKS[i + 1]}" backup
-done
-
-# Claude Code gets an @import line instead of a link, and an existing CLAUDE.md is left alone.
-if [[ ! -e $HOME/.claude/CLAUDE.md ]]; then
-  echo "create   $HOME/.claude/CLAUDE.md -> @$HOME/AGENTS.md"
-  run mkdir -p "$HOME/.claude"
-  (( DRY )) || printf '@%s/AGENTS.md\n' "$HOME" > "$HOME/.claude/CLAUDE.md"
-fi
+base_links_install
 
 # wezterm.lua runs panes in the app's own mux server so closing a window keeps them alive.
 if (( WEZTERM )); then
