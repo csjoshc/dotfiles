@@ -188,6 +188,7 @@ For a Git operation targeting another checkout, use `git -C <checkout> <subcomma
 Without an explicit `-C`, a history-changing command is judged against the session `cwd` and remains blocked when that is a protected branch.
 
 Native registrations resolve the same `hooks/merge-gate.py` policy script by absolute path.
+Claude Code and Devin register it behind `hooks/merge-gate.sh`, and Codex behind its adapter; both source `hooks/merge-gate-filter.sh`, which allows a shell call naming neither `git` nor `gh` without starting Python, the gate's own first check, as the OMP and OpenCode adapters do in process.
 Adapters translate each harness's event and deny contract instead of maintaining another policy parser.
 Devin may also import Claude hooks; inspect effective registrations before adding a second copy.
 A launcher that selects a config directory or profile has its own settings and extensions.

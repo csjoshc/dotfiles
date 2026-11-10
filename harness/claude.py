@@ -5,7 +5,6 @@ from __future__ import annotations
 from typing import Any
 
 from harnesslib import (
-    GATE,
     MANAGED,
     WORKTREE_GUARD,
     Conflict,
@@ -13,6 +12,7 @@ from harnesslib import (
     Result,
     command,
     find_guard,
+    gate_command,
     hook_groups,
     merge_json,
     merge_lint,
@@ -78,7 +78,7 @@ def merge_notify(data: dict[str, Any], notify: str, events: dict[str, str]) -> s
 def merge_gate(data: dict[str, Any]) -> str | None:
     gate = SPEC["gate"]
     desired = {"matcher": gate["matcher"],
-               "hooks": [{"type": "command", "command": python_command(str(GATE)), "timeout": gate["timeout"],
+               "hooks": [{"type": "command", "command": gate_command(), "timeout": gate["timeout"],
                           "onFailure": gate["onFailure"]}]}
     guard = {"matcher": gate["worktree"]["matcher"],
              "hooks": [{"type": "command", "command": python_command(str(WORKTREE_GUARD)),
