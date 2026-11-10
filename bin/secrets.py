@@ -16,13 +16,13 @@ from pathlib import Path
 from typing import TypedDict
 
 REPO = Path(__file__).resolve().parents[1]
-sys.path[:0] = [str(REPO / "skills/shared"), str(REPO / "utils/tools")]
+LAUNCHER = REPO / "skills/shared/credential_exec.py"
+sys.path[:0] = [str(LAUNCHER.parent), str(REPO / "utils/tools")]
 import credential_exec  # noqa: E402 - the reader owns where sops and the key are found
 import secrets_advice  # noqa: E402
 
 STORES = ("work", "personal")
 DOTENV = ["--input-type", "dotenv", "--output-type", "dotenv"]
-LAUNCHER = REPO / "skills/shared/credential_exec.py"
 COMMANDS = {"describe": "how a tool gets a credential, and what each store holds",
             "lint": "check the setup; exit 1 and name each problem with its fix",
             "encrypt": "encrypt a plaintext store in place",
