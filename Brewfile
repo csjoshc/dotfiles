@@ -34,6 +34,8 @@ brew "fresh-editor"
 brew "agent-browser"
 # Links ~/dotfiles/skills into every agent's skill root (config/skillshare.yaml); utils/lib/skills.sh drives it.
 brew "skillshare"
+# Builds Freebuff with the Herdr reporter (freebuff/build-herdr.sh); WSL downloads its own.
+brew "bun"
 
 # WezTerm (wezterm@nightly) is opt-in on Mac: ./bootstrap.sh --wezterm. OMP is not a cask; bootstrap.sh installs it.
 cask "font-jetbrains-mono-nerd-font"
