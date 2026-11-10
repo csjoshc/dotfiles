@@ -159,3 +159,10 @@ def test_entry_without_its_filter_blocks(tmp_path: Path) -> None:
     proc = entry(json.dumps(payload("Bash", "ls -la")), python, entry=lone)
     assert proc.returncode == 2 and "BLOCKED [merge-gate]" in proc.stderr
     assert not record.exists()
+
+
+@pytest.mark.parametrize("python", ["/nonexistent/python3", "/usr/bin/false"])
+def test_entry_blocks_when_the_gate_cannot_run(python: str) -> None:
+    # Devin runs a call on any exit but 2, so a missing or crashing interpreter must not pass it on.
+    proc = entry(json.dumps(payload("exec", "gh pr merge 1")), Path(python))
+    assert proc.returncode == 2 and "BLOCKED [merge-gate]" in proc.stderr

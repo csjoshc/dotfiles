@@ -19,3 +19,8 @@ case $? in
      exit 2 ;;
 esac
 gate_run "${1:-python3}" "$here/merge-gate.py"
+status=$?
+case $status in 0|2) exit "$status" ;; esac
+# A missing interpreter (127) or a crash before the gate's main() would let Devin run the call.
+echo "BLOCKED [merge-gate]: the gate could not run (exit $status), so this call was not checked. Nothing ran; tell the user." >&2
+exit 2
