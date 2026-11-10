@@ -226,3 +226,90 @@ def test_an_allowlist_entry_names_a_file_or_module_then_may_wildcard():
     for match in ("skills/todo/scripts/test_todo_git.py::*", "wsl/tests/test_*.py::*::test_flake",
                   "logic_test.LogicTests.test_*"):
         assert push_gate.entries(LISTED.replace("wsl/tests/test_flaky.py::FlakyTests::test_flake", match))
+
+
+CHANGED = "tests/run.sh --changed=origin/main"
+CHANGED_RUN = "~/dotfiles/skills/shared/scripts/longrun.sh start changed --serial strict:1 -- " + CHANGED
+SUBSET = ["tests/bootstrap/main_guard_test.py"]
+
+
+def scoped(root: Path, paths: list[str], allowlist: str = LISTED) -> str:
+    """The gate for a push whose paths changed against origin/main are `paths`."""
+    return push_gate.check(BRANCH, root, {SHA: TREE}.__getitem__, lambda sha: allowlist, lambda sha: paths)
+
+
+@pytest.mark.pure
+def test_changed_scope_allows_a_subset_push_with_a_changed_log(tmp_path):
+    root = tmp_path / "checkout"
+    write_log(root, "changed", command=CHANGED)
+    assert scoped(root, SUBSET) == ""
+    # A bare --changed defaults to origin/main in run.sh.
+    write_log(root, "changed", command="tests/run.sh --changed")
+    assert scoped(root, SUBSET) == ""
+    # A failing --changed log passes on allowlisted failures only.
+    listed = "FAILED wsl/tests/test_flaky.py::FlakyTests::test_flake - boom\n1 failed in 1.0s\nfail wsl 2s\n"
+    write_log(root, "changed", command=CHANGED, code=1, body=listed)
+    assert scoped(root, SUBSET) == ""
+
+
+@pytest.mark.pure
+def test_push_refuses_without_any_log_and_names_the_changed_command(tmp_path):
+    assert CHANGED_RUN in scoped(tmp_path / "checkout", SUBSET)
+
+
+@pytest.mark.pure
+def test_push_refuses_a_changed_log_for_another_tree(tmp_path):
+    root = tmp_path / "checkout"
+    write_log(root, "other", tree=OTHER, command=CHANGED)
+    assert CHANGED_RUN in scoped(root, SUBSET)
+
+
+@pytest.mark.pure
+def test_push_refuses_a_failing_changed_log(tmp_path):
+    root = tmp_path / "checkout"
+    body = "FAILED wsl/tests/test_new.py::NewTests::test_new - boom\n1 failed in 1.0s\nfail wsl 2s\n"
+    write_log(root, "failing", command=CHANGED, code=1, body=body)
+    message = scoped(root, SUBSET)
+    assert "test_new" in message and CHANGED_RUN in message
+
+
+@pytest.mark.pure
+def test_push_refuses_a_running_changed_log(tmp_path):
+    root = tmp_path / "checkout"
+    write_log(root, "running", command=CHANGED, code=None)
+    message = scoped(root, SUBSET)
+    assert "still running" in message and CHANGED_RUN in message
+
+
+@pytest.mark.pure
+@pytest.mark.parametrize("paths", [["tests/run.sh"], ["no/such/dir/new_file.xyz"]])
+def test_push_refuses_a_changed_log_when_the_change_needs_strict(tmp_path, paths):
+    # `everything` paths and paths no group covers need the full run.
+    root = tmp_path / "checkout"
+    write_log(root, "changed", command=CHANGED)
+    message = scoped(root, paths)
+    assert "tests/run.sh --strict" in message and "--changed" not in message
+
+
+@pytest.mark.pure
+def test_push_refuses_a_changed_log_when_the_scope_is_unknown(tmp_path):
+    root = tmp_path / "checkout"
+    write_log(root, "changed", command=CHANGED)
+    message = push_gate.check(BRANCH, root, {SHA: TREE}.__getitem__, lambda sha: LISTED, lambda sha: None)
+    assert "tests/run.sh --strict" in message and "--changed" not in message
+
+
+@pytest.mark.pure
+@pytest.mark.parametrize("paths", [SUBSET, ["tests/run.sh"], ["no/such/dir/new_file.xyz"]])
+def test_a_strict_log_satisfies_any_scope(tmp_path, paths):
+    root = tmp_path / "checkout"
+    write_log(root, "strict")
+    assert scoped(root, paths) == ""
+
+
+@pytest.mark.pure
+def test_subset_reads_the_real_suites_map():
+    assert push_gate.subset(SUBSET) is True
+    assert push_gate.subset(["tests/run.sh"]) is False
+    assert push_gate.subset(["no/such/dir/new_file.xyz"]) is False
+    assert push_gate.subset([]) is True

@@ -3,7 +3,7 @@
 ## Contents
 
 - FIRST principles and flaky tests
-- Fast suites: process budgets, long poles, timing, the order to fix a slow suite
+- Fast suites: process starts, long poles, timing, the order to fix a slow suite
 - Test smells, asserts per test
 - Coverage and testability
 - Mocks: test double taxonomy and drawbacks
@@ -68,11 +68,14 @@ At load 9-12 on 16 cores one start cost git 20-40 ms, python3 40-90 ms, ps 73 ms
   Keep a few real-process tests for the entry point, stdin and import cost, and run a mutant of the code under test to prove the in-process path still fails.
 - **Start a Python test double without `site`.** A fake that needs only the stdlib runs as `python3 -I -S`: the fake `omp` went from 54 to 29 ms a call, and a first `bootstrap.sh` run makes 16 calls (`tests/bootstrap/conftest.py`).
 - **Give slow tests a tier.** A test that needs real git hooks, a tmux or mux server, a wall-clock timeout or an installer, and takes over 1 s, is marked `slow` and runs when its group is selected or in a plain run; a `--fast` gate that skips `slow` and `e2e` holds the loop under 30 s.
-  Give the tier its own budget so a slow test cannot hide in the cheap one.
 - **A test of a decision must not wait on the clock.** The merge gate fails closed when a git probe passes 3 s; under load that flipped allow cases to block.
   The decision tests raise the limit and the limit keeps its own test.
-- **Overlap suites, but measure them alone.** Independent suites run at the same time (a run takes as long as its slowest); a mode that enforces per-test budgets runs them one at a time, since overlap makes the budget measure contention.
-  Keep that mode out of the gate every push waits on: serialized, the gate cost the sum of its suites, and the budget check it paid for was excused by the push hook in 8 of 10 runs.
+- **Overlap suites.** Independent suites run at the same time, so a run takes as long as its slowest.
+  A test that asserts a wall-clock window is marked `timing` and listed in `tests/timing-tests.toml`; the `--changed` loop leaves it out and a plain or `--strict` run keeps it.
+- **Declare the folder seam in the suites map.** The target is deep modules behind simple interfaces, with mocks only at a folder's interface, so a change inside a folder needs only that folder's suites.
+  Today `tests/suites.toml` is the declared seam: it maps paths to the groups that cover them, and the push gate accepts a `--changed` log for a subset push on that basis.
+  Known limits: the gate reads the map from the working tree, not the pushed sha, and a selected suite that skipped for a missing prerequisite passes under `--changed`.
+  Enforcing the folder-level target is not built yet.
 - **Keep the test map from being a merge hotspot.** One file of every test's reads conflicts on every PR; one small file per group does not (`tests/suites.d/`).
 - **Skip what the test does not exercise.** A git call no assertion reads runs with `-c core.hooksPath=/dev/null`, and a test of one hook starts its repo from a template holding only that hook (`tests/bootstrap/main_guard_test.py`); one `git switch` runs the `reference-transaction` hook in `git/template` 14 times.
 - **Merge cases one process can judge.** Run them as one call with a subtest per case, so a failure still names the case (`tests/bootstrap/commit_msg_guard_test.py`).

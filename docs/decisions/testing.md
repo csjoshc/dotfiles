@@ -61,3 +61,15 @@ Reopen if a multi-flag command line such as the `longrun.sh start strict --seria
 Rejected: a thin `justfile` of calls to existing scripts (a second front door, a drift test to maintain); `make` (file-target model does not fit, and a `.PHONY` list is the same menu with worse syntax); status quo plus a `just` list in the docs (same duplication).
 
 *See also: [decisions index](../decisions.md)*
+
+## DRY-023 - Pushes gate on the changed scope, not always the full suite (2026-11-09)
+
+The pre-push hook demanded a finished `tests/run.sh --strict` log for every branch push, however small the change.
+A push whose changed paths `tests/scope.py` maps to a subset of groups now may show a finished `tests/run.sh --changed=origin/main` log instead.
+
+**Decision:** a path in `everything` or one no group covers still needs `--strict`, which runs once per PR.
+A missing, wrong-tree, running or failing log is refused with the exact command to run, and main-branch rules are unchanged.
+Known limits: the gate reads `tests/suites.toml` from the working tree, not the pushed sha, and a selected suite that skipped for a missing prerequisite passes under `--changed`.
+The suites map is the folder seam today (deep modules, simple interfaces, mocks at the folder interface); enforcing it is a follow-up.
+
+Rejected: trusting `--changed` for every push (an unmapped path would ship untested).

@@ -13,6 +13,15 @@ Reference for running tests locally and in CI pipelines.
 
 ---
 
+## Push gate in this repo
+
+Without hosted CI, the pre-push hook is the gate: it wants a finished local log for the pushed tree.
+A push whose changed paths the suites map (`tests/suites.toml`) sends to a subset of groups needs a `tests/run.sh --changed=origin/main` log.
+A path the map lists as `everything`, or one no group covers, needs the full `tests/run.sh --strict` log.
+The suites map is the folder seam; the folder-level target (deep modules, mocks only at the folder interface) is a target, not enforced.
+
+---
+
 ## Running Tests
 
 ### Backend (pytest)
