@@ -221,6 +221,16 @@ if ! omp_status >/dev/null; then
   fi
 fi
 
+# Freebuff has no hook host, so its Herdr reporting lives in a locally built binary (BOM.md).
+# A failed build leaves the launcher's own download in place, which reports nothing.
+if ! bash "$REPO/freebuff/build-herdr.sh" --installed >/dev/null; then
+  if (( DRY )); then echo "[dry-run] build Freebuff with the Herdr reporter"
+  elif ! bash "$REPO/freebuff/build-herdr.sh"; then
+    echo "freebuff: Herdr build failed; see the error above" >&2
+    INCOMPLETE=1
+  fi
+fi
+
 guard_install || INCOMPLETE=1
 guard_rules_sync || INCOMPLETE=1
 

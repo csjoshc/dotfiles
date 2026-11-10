@@ -68,6 +68,7 @@
   "zsh/zshrc",
 ]
 "tests/bootstrap/freebuff_herdr_test.py" = [
+  "bootstrap.sh",
   "freebuff/build-herdr.sh",
   "freebuff/patches/herdr-agent-state.patch",
 ]

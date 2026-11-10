@@ -455,13 +455,13 @@
     {
       "id": "freebuff-herdr",
       "title": "Freebuff build reports to Herdr (local patch)",
-      "platforms": ["linux"],
+      "platforms": ["mac", "linux"],
       "owns": [
         "freebuff/build-herdr.sh",
         "freebuff/patches/**"
       ],
       "check": ["bash", "freebuff/build-herdr.sh", "--installed"],
-      "activate": {"kind": "none", "safe": true, "hint": "run ./bootstrap-wsl.sh; it rebuilds the pinned Freebuff release"}
+      "activate": {"kind": "none", "safe": true, "hint": "run ./bootstrap.sh (./bootstrap-wsl.sh on WSL); it rebuilds the pinned Freebuff release"}
     },
     {
       "id": "herdr-runtime",
