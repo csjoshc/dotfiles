@@ -75,7 +75,8 @@ At load 9-12 on 16 cores one start cost git 20-40 ms, python3 40-90 ms, ps 73 ms
 - **Declare the folder seam in the suites map.** The target is deep modules behind simple interfaces, with mocks only at a folder's interface, so a change inside a folder needs only that folder's suites.
   Today `tests/suites.toml` is the declared seam: it maps paths to the groups that cover them, and the push gate accepts a `--changed` log for a subset push on that basis.
   Known limits: the gate reads the map from the working tree, not the pushed sha, and a selected suite that skipped for a missing prerequisite passes under `--changed`.
-  Enforcing the folder-level target is not built yet.
+  Each folder's interface is declared in `tests/seams.toml`, and `tests/repo/seams_test.py` fails when code in one folder reads an undeclared path of another.
+  It sees Python strings and imports and shell paths spelled from `$REPO` (`tests/repo/reads.py`), not paths built at run time or Lua, PowerShell and JavaScript sources.
 - **Keep the test map from being a merge hotspot.** One file of every test's reads conflicts on every PR; one small file per group does not (`tests/suites.d/`).
 - **Skip what the test does not exercise.** A git call no assertion reads runs with `-c core.hooksPath=/dev/null`, and a test of one hook starts its repo from a template holding only that hook (`tests/bootstrap/main_guard_test.py`); one `git switch` runs the `reference-transaction` hook in `git/template` 14 times.
 - **Merge cases one process can judge.** Run them as one call with a subtest per case, so a failure still names the case (`tests/bootstrap/commit_msg_guard_test.py`).
