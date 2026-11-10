@@ -11,9 +11,15 @@ config. One definition renders to the project files each harness reads:
   opencode.json                  OpenCode (`mcp` key)
 
 Only the store's server names are touched in those files; a file the repo tracks in git is never
-written. The paths are added to the repo's git exclude file, so a team repo stays clean.
+written. The paths are added to the repo's git exclude file, so a team repo stays clean; a registered
+folder that is not a git repo (a parent directory agents start in) gets the files and no exclude.
 
-Usage: repo_mcp.py [--check | --dry-run] [--store DIR] [--repos-dir DIR] [--repo DIR]... [--forget REPO]
+Two things are reported and never repaired here: a repo-scoped server that a `--user-config` file
+still declares (skills/sync/MCP.md removes it from that consumer), and a rendered command that
+cannot start offline.
+
+Usage: repo_mcp.py [--check | --dry-run] [--store DIR] [--repos-dir DIR] [--repo DIR]...
+                   [--user-config FILE]... [--forget REPO]
 """
 from __future__ import annotations
 
@@ -25,6 +31,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 
 from harnesslib import PROBLEMS, REPO, Result
@@ -35,6 +42,10 @@ REF = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}")
 # Definition metadata the sync skill owns (skills/sync/MCP.md); never part of a rendered entry.
 META = {"enabled", "allowedTools", "personal", "credentialSource", "names", "scope"}
 FILES = (".mcp.json", ".devin/mcp_config.local.json", "opencode.json")
+# These fetch the tool into a cache on first use and resolve it from there at every start. A uv
+# upgrade moved its index cache and `uvx` then failed offline in every harness (2026-11-06); a
+# cleared npx cache does the same. docs/decisions/skills-harness.md, DRY-002.
+CACHED_LAUNCHERS = {"npx", "uvx"}
 
 
 class Conflict(Exception):
@@ -119,9 +130,56 @@ def descriptor(name: str, server: dict, home: Path) -> dict:
     return data
 
 
-def entries(name: str, server: dict, home: Path) -> dict[str, dict]:
-    """One rendered server per target file."""
-    encoded = base64.b64encode(json.dumps(descriptor(name, server, home)).encode()).decode()
+def launch_problem(data: dict) -> str | None:
+    """Why a descriptor's command cannot start offline, or None."""
+    program = data["argv"][0]
+    if Path(program).name in CACHED_LAUNCHERS:
+        return f"{Path(program).name} resolves the tool from a cache; install the tool and call its binary"
+    path = os.pathsep.join(p for p in (data.get("path_prepend"), data["env"].get("PATH", os.environ.get("PATH"))) if p)
+    return None if shutil.which(program, path=path or os.defpath) else f"{program} is not installed"
+
+
+def user_scope_servers(path: Path) -> set[str]:
+    """The server names one user-scope config declares, in any consumer's root key (skills/sync/MCP.md).
+
+    A per-project map nested inside the file (`~/.claude.json` projects) is project scope, not read.
+    """
+    text = path.read_text(encoding="utf-8")
+    doc = tomllib.loads(text) if path.suffix == ".toml" else json.loads(text)
+    if not isinstance(doc, dict):
+        raise ValueError("top level is not an object")
+    mcp = doc.get("mcp")
+    if not isinstance(mcp, dict):
+        mcp = {}
+    # mcpServers is the standard key; VS Code uses servers, Codex mcp_servers, OpenCode mcp.servers or mcp.<name>.
+    maps = (doc.get("mcpServers"), doc.get("servers"), doc.get("mcp_servers"), mcp.get("servers"), mcp)
+    return set().union(*(m for m in maps if isinstance(m, dict)))
+
+
+def leaks(servers: dict[str, dict], configs: list[Path]) -> list[Result]:
+    """A DRIFT per repo-scoped server a user-scope config still declares, under any name it maps to."""
+    scoped = set()
+    for name, server in servers.items():
+        if server.get("scope") == "repo":
+            scoped |= {name, *(server.get("names") or {}).values()}
+    results = []
+    for path in configs:
+        if not path.is_file():
+            continue
+        try:
+            found = user_scope_servers(path)
+        except (OSError, ValueError):
+            results.append(Result("repo-mcp", "skip", f"{path}: not readable as JSON or TOML, not checked"))
+            continue
+        results += [Result("repo-mcp", "DRIFT", f"{path}: repo-scoped {name} is in a user-scope config; "
+                                                "remove that entry (skills/sync/MCP.md)")
+                    for name in sorted(found & scoped)]
+    return results
+
+
+def entries(data: dict, home: Path) -> dict[str, dict]:
+    """One rendered server per target file, from its descriptor."""
+    encoded = base64.b64encode(json.dumps(data).encode()).decode()
     command, args = sys.executable, ["-I", str(HELPER), "--descriptor", encoded]
     stdio = {"type": "stdio", "command": command, "args": args}
     return {
@@ -204,7 +262,7 @@ def render_file(repo: Path, rel: str, wanted: dict[str, dict], managed: set[str]
 def render_exclude(repo: Path, mode: str) -> Result | None:
     path = exclude_file(repo)
     if path is None:
-        return Result("repo-mcp", "conflict", f"{repo}: not a git repository")
+        return None  # a plain folder (a parent directory of repos) has no git status to keep clean
     lines = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
     missing = [f"/{rel}" for rel in FILES if f"/{rel}" not in lines]
     if not missing:
@@ -227,7 +285,7 @@ def registered(repos_dir: Path) -> list[Path]:
 
 
 def run(home: Path, store: Path, repos_dir: Path, mode: str, forget: Path | None,
-        extra: list[Path] | None = None) -> list[Result]:
+        extra: list[Path] | None = None, user_configs: list[Path] | None = None) -> list[Result]:
     try:
         servers = load_store(store)
     except Conflict as exc:
@@ -239,12 +297,19 @@ def run(home: Path, store: Path, repos_dir: Path, mode: str, forget: Path | None
         if server.get("scope") != "repo" or server.get("enabled") is False:
             continue
         try:
-            for rel, entry in entries(name, server, home).items():
+            data = descriptor(name, server, home)
+            for rel, entry in entries(data, home).items():
                 wanted[rel][name] = entry
         except (Conflict, KeyError) as exc:
             results.append(Result("repo-mcp", "conflict", f"{exc}; {name} skipped"))
+            continue
+        problem = launch_problem(data)
+        if problem:
+            # A render still writes the entry: only a check fails on it, so bootstrap is not blocked.
+            results.append(Result("repo-mcp", "DRIFT" if mode == "check" else "note", f"{name}: {problem}"))
     if forget:
         return results + [render_file(forget, rel, {}, managed, mode) for rel in FILES]
+    results += leaks(servers, user_configs or [])
     repos = sorted(set(registered(repos_dir)) | {Path(os.path.realpath(p)) for p in extra or []})
     if not repos:
         return results + [Result("repo-mcp", "note", "no repos registered (bootstrap.sh --add-repo <dir>)")]
@@ -255,8 +320,6 @@ def run(home: Path, store: Path, repos_dir: Path, mode: str, forget: Path | None
         exclude = render_exclude(repo, mode)
         if exclude:
             results.append(exclude)
-            if exclude.action == "conflict":
-                continue
         results += [render_file(repo, rel, wanted[rel], managed, mode) for rel in FILES]
     return results
 
@@ -269,13 +332,15 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--repos-dir", help="registry of repo links (default ~/.config/bootstrap/repos.d)")
     ap.add_argument("--forget", help="remove the store's servers from this repo's files instead")
     ap.add_argument("--repo", action="append", default=[], help="also render this repo (a dry run's pending --add-repo)")
+    ap.add_argument("--user-config", action="append", default=[],
+                    help="a user-scope MCP config to report repo-scoped servers in; never written")
     args = ap.parse_args(argv)
     home = Path(os.environ.get("HOME") or Path.home())
     store = Path(args.store) if args.store else home / ".secrets"
     repos_dir = Path(args.repos_dir) if args.repos_dir else home / ".config/bootstrap/repos.d"
     mode = "check" if args.check else "dry" if args.dry_run else "apply"
     results = run(home, store, repos_dir, mode, Path(args.forget).resolve() if args.forget else None,
-                  [Path(r) for r in args.repo])
+                  [Path(r) for r in args.repo], [Path(c) for c in args.user_config])
     for result in results:
         print(result.line())
     return 1 if any(r.action in PROBLEMS for r in results) else 0

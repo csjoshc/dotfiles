@@ -12,7 +12,7 @@
 #   --add-pack     register a pack (a folder laid out as in utils/lib/packs.sh), then run as usual.
 #                  --order NN (two digits, default 50) sets install order and file-name order.
 #   --remove-pack  unregister a pack and remove the links it made; its folder is left alone.
-#   --add-repo     register a git repo that loads the packs' "scope": "repo" MCP servers
+#   --add-repo     register a git repo, or a folder of repos, that loads the packs' "scope": "repo" MCP servers
 #                  (harness/repo_mcp.py renders them into its project MCP files), then run as usual.
 #   --remove-repo  remove those files from a repo and unregister it.
 #   --add-vault    seed a vault from obsidian/ and register it; existing settings are kept.

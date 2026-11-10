@@ -311,6 +311,8 @@ Apps read these at launch; press-and-hold needs a logout.
   This suppresses generated attribution in commits and PRs, matching the repository's commit-message policy.
   To change only this setting, run `python3 harness/apply.py devin.attribution`; add `--check` to report drift without writing.
   Start a new Devin session after changing it so the session loads the updated setting.
+- Devin's user config has `read_config_from.opencode: false`, owned by `devin.imports` (Mac): Devin reads OpenCode's V2 `mcp.servers` map as one server named `servers` that fails on every start.
+  Its own servers come from `~/.config/devin/mcp_config.json` and each registered repo's `.devin/mcp_config.local.json`.
 - OMP config defaults are the `omp.defaults` part of `harness/managed.json`: set with `omp config set` only when missing, existing values win, in `~/.omp/agent` only; a pack's profiles keep the pack's own config.
   Read-only presence checks require Mike Farah yq >=4.47.1 for spec-correct YAML merge aliases.
   A missing or incompatible parser, or invalid YAML, reports a conflict without config writes.
@@ -371,6 +373,7 @@ Register it once with `./bootstrap.sh --add-vault ~/notes`; a vault per project 
   Bootstrap does not run the legacy MCP generator; do not overwrite scoped native entries with a bulk sync.
   A definition with `"scope": "repo"` is the exception: `harness/repo_mcp.py` renders it into the project MCP files (`.mcp.json` for Claude and OMP, `.devin/mcp_config.local.json`, `opencode.json`) of every repo registered with `./bootstrap.sh --add-repo <dir>` (links in `~/.config/bootstrap/repos.d/`), adds those paths to the repo's git exclude file, and touches only the store's server names; a file the repo tracks is skipped.
   Such a server belongs in no user-scope config, so a personal repo never loads it; `--remove-repo <dir>` takes the files back out.
+  `dt` (the `packs` component) reports one that a user-scope config still declares, and a rendered command that is missing or launches through `uvx` or `npx`, which fail offline once their cache is emptied.
 - OpenCode CLI `2.2.3` or newer, installed through the upstream per-user installer under [Apps](#apps), not Homebrew.
   `~/.config/opencode/opencode.json` uses native V2 shapes; convert a V1 `provider`/`agent`/`tools` entry only when it has a V2 equivalent:
   - `mcp.servers.<name>` with `disabled`, never `mcp.<name>` with `enabled`. `opencode mcp list --print-logs` must show the servers and no warnings.

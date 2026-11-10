@@ -4,7 +4,7 @@
 Usage: apply.py [--check | --dry-run] [--profile mac|wsl] [--stamp S] [PART ...]
 A PART is a harness (claude, codex, devin, opencode, omp) or one of its parts (claude.notify,
 claude.gate, claude.safety, claude.deny, claude.background, claude.lint, codex.gate, codex.safety,
-codex.notify, codex.provider, devin.attribution, devin.gate, devin.safety, devin.lint, opencode.permissions, opencode.provider, opencode.gate,
+codex.notify, codex.provider, devin.attribution, devin.imports, devin.gate, devin.safety, devin.lint, opencode.permissions, opencode.provider, opencode.gate,
 opencode.safety, opencode.lint, omp.gate, omp.safety, omp.lint, omp.notify, omp.herdr, omp.defaults).
 No PART means every part.
 A safety part points the agent at the global cc-safety-net install and skips when it is absent.

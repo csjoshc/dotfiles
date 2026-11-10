@@ -31,11 +31,13 @@ class RepoMcpCase(unittest.TestCase):
         self.repos = self.root / "repos.d"
         (self.store / "mcp.d").mkdir(parents=True)
         self.repos.mkdir()
-        # mcp-remote stand-in, so http definitions render without the real bridge installed.
+        # mcp-remote stand-in, so http definitions render without the real bridge installed;
+        # example-mcp is the installed tool the stdio definitions launch.
         bin_dir = self.root / "bin"
         bin_dir.mkdir()
-        (bin_dir / "mcp-remote").write_text("#!/bin/sh\nexit 0\n")
-        (bin_dir / "mcp-remote").chmod(0o755)
+        for tool in ("mcp-remote", "example-mcp"):
+            (bin_dir / tool).write_text("#!/bin/sh\nexit 0\n")
+            (bin_dir / tool).chmod(0o755)
         self.env = {"HOME": str(self.home), "PATH": f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}"}
 
     def define(self, servers, name="mcp.json"):
@@ -185,6 +187,69 @@ class RepoMcpCase(unittest.TestCase):
         repo = self.repo()
         self.run_mcp()
         self.assertEqual(list(json.loads((repo / ".mcp.json").read_text())["mcpServers"]), ["example"])
+
+    def test_check_reports_a_repo_scoped_server_a_user_scope_config_still_declares(self):
+        self.define({"example": STDIO, "user-only": {**STDIO, "scope": None},
+                     "renamed": {**STDIO, "names": {"vscode": "Docs-Server"}}})
+        self.repo()
+        self.run_mcp()
+        configs = {
+            "cursor.json": json.dumps({"mcpServers": {"example": {}, "user-only": {}}}),
+            "vscode.json": json.dumps({"servers": {"Docs-Server": {}}}),
+            "opencode.json": json.dumps({"mcp": {"servers": {"example": {}}}}),
+            "codex.toml": '[mcp_servers.example]\ncommand = "x"\n',
+            # A per-project map inside a user file is project scope, where the server belongs.
+            "claude.json": json.dumps({"mcpServers": {}, "projects": {"/p": {"mcpServers": {"example": {}}}}}),
+            "broken.json": "{not json",
+        }
+        args = []
+        for name, text in configs.items():
+            (self.root / name).write_text(text)
+            args += ["--user-config", str(self.root / name)]
+        code, out = self.run_mcp("--check", *args, "--user-config", str(self.root / "absent.json"))
+        self.assertEqual(code, 1, out)
+        for name, server in (("cursor.json", "example"), ("vscode.json", "Docs-Server"),
+                             ("opencode.json", "example"), ("codex.toml", "example")):
+            self.assertIn(f"DRIFT    repo-mcp: {self.root / name}: repo-scoped {server} ", out)
+        self.assertNotIn("user-only", out)
+        self.assertNotIn("claude.json", out)
+        self.assertNotIn("absent.json", out)
+        self.assertIn(f"skip     repo-mcp: {self.root / 'broken.json'}", out)
+        self.assertEqual({name: (self.root / name).read_text() for name in configs}, configs)
+        (self.root / "cursor.json").write_text(json.dumps({"mcpServers": {"user-only": {}}}))
+        code, out = self.run_mcp("--check", "--user-config", str(self.root / "cursor.json"))
+        self.assertEqual(code, 0, out)
+
+    def test_check_reports_a_rendered_command_that_cannot_start_offline(self):
+        # uvx and npx resolve the tool from a cache, so the server dies once that cache is emptied.
+        self.define({"cached": {**STDIO, "command": "/opt/tools/bin/uvx", "args": ["example-mcp"]},
+                     "gone": {**STDIO, "command": str(self.root / "bin/absent-mcp")},
+                     "example": STDIO})
+        repo = self.repo()
+        code, out = self.run_mcp()
+        self.assertEqual(code, 0, out)
+        self.assertEqual(sorted(json.loads((repo / ".mcp.json").read_text())["mcpServers"]), ["cached", "example", "gone"])
+        self.assertIn("note     repo-mcp: cached: uvx ", out)
+        code, out = self.run_mcp("--check")
+        self.assertEqual(code, 1, out)
+        self.assertIn("DRIFT    repo-mcp: cached: uvx ", out)
+        self.assertIn(f"DRIFT    repo-mcp: gone: {self.root / 'bin/absent-mcp'} is not installed", out)
+        self.assertNotIn("repo-mcp: example:", out)
+
+    def test_a_registered_folder_that_is_not_a_git_repo_gets_the_project_files(self):
+        # A folder of repos (a parent directory agents start in) has no git exclude file to keep clean.
+        self.define({"example": STDIO})
+        folder = self.root / "plain folder"
+        folder.mkdir()
+        os.symlink(folder, self.repos / "plain folder")
+        code, out = self.run_mcp()
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("not a git repository", out)
+        for rel in repo_mcp.FILES:
+            self.assertTrue((folder / rel).is_file(), rel)
+        self.assertFalse((folder / ".git").exists())
+        code, out = self.run_mcp("--check")
+        self.assertEqual(code, 0, out)
 
     def test_no_repos_is_a_note_and_a_missing_repo_a_conflict(self):
         self.define({"example": STDIO})
