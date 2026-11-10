@@ -31,6 +31,7 @@ tmp_path_retention_policy = "failed"
 markers = [
   "e2e: a full bootstrap.sh run or a real external tool; runs per PR, not in the ticket loop",
   "slow: needs real git hooks, a tmux or mux server or a wall-clock timeout; runs when the code it covers changes, not on every edit",
+  "timing: depends on wall-clock load; listed in tests/timing-tests.toml, left out of --changed, run by plain and --strict runs",
   "pure: in-process only, starts no process",
 ]
 

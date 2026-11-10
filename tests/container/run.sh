@@ -14,7 +14,7 @@ if [[ -z ${_DOTFILES_CONTAINER_GATE-} ]]; then
     echo "missing: docker (start Docker Desktop or colima start)" >&2
     exit 3
   fi
-  # One run per host across worktrees and agents: concurrent runs slow every test past its budget.
+  # One run per host across worktrees and agents: concurrent runs slow every test.
   # gate_lock.py execs this script again with the lock held; exec keeps $$, so the label stays true.
   # A fixed path, not $TMPDIR: harness sandboxes set their own, which would make a second gate.
   _DOTFILES_CONTAINER_GATE=1 exec python3 -B -I "$repo/skills/shared/scripts/gate_lock.py" \
@@ -56,7 +56,7 @@ inner='mkdir ~/work && tar -x -C ~/work && cd ~/work && git init -q && git add -
   git -c user.name=t -c user.email=t@localhost commit -qm tree && exec "$@"'
 # In the background so an INT or TERM runs its trap now, not when docker run returns.
 git -C "$repo" archive "$tree" |
-  docker run --rm -i --init --name "$name" -e TEST_BUDGETS -e TESTS_FAST dotfiles-test bash -c "$inner" bash "$@" &
+  docker run --rm -i --init --name "$name" -e TESTS_FAST dotfiles-test bash -c "$inner" bash "$@" &
 wait $!
 status=$?
 # 3 means no engine to the suites; pytest exits 3 on an internal error, so it reads as a failure.

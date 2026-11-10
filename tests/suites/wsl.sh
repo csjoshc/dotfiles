@@ -8,7 +8,7 @@ run_wsl() {
     # Natively the bootstrap suite's pytest run already covers the files the Ubuntu checks repeat.
     local rc=0
     "$repo/wsl/tests/run.sh" "${flag[@]}" --no-shared || rc=$?
-    case $rc in 0) ;; 7) budget=1 ;; *) status=1 ;; esac
+    ((rc == 0)) || status=1
     return
   fi
   container_suite wsl bash wsl/tests/run.sh ${flag[@]+"${flag[@]}"}

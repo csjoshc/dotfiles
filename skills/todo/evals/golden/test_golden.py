@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 HERE = Path(__file__).resolve().parent
+HUNG = 120  # only a bound for a hung child; a loaded host outran the 20 s and 30 s that were here
 spec = importlib.util.spec_from_file_location("golden", HERE / "golden.py")
 assert spec and spec.loader
 golden = importlib.util.module_from_spec(spec)
@@ -157,7 +158,7 @@ def test_fault_wrapper_stops_after_real_pick_and_promotion_without_repeating_pic
 
     def suite(cwd, name):
         result = subprocess.run([sys.executable, "-B", "-m", "unittest", "discover", "-s", "tests", "-v"],
-                                cwd=cwd, capture_output=True, text=True, timeout=20)
+                                cwd=cwd, capture_output=True, text=True, timeout=HUNG)
         assert result.returncode == 0, result.stderr
         log = plan / f"reports/{name}.log"
         log.write_text(f"state={git(cwd, 'rev-parse', 'HEAD^{tree}')}\n{result.stdout}{result.stderr}")
@@ -166,7 +167,7 @@ def test_fault_wrapper_stops_after_real_pick_and_promotion_without_repeating_pic
 
     def fault(phase, *args):
         return subprocess.run([sys.executable, "-B", str(HERE / "fault.py"), str(root), phase, *args],
-                              cwd=repo, capture_output=True, text=True, timeout=30)
+                              cwd=repo, capture_output=True, text=True, timeout=HUNG)
 
     suite(feature, "baseline")
     assert todo.main(["dispatch", str(dag), "A", "B"]) == 0

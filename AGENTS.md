@@ -98,7 +98,7 @@ When reconciling an existing machine, follow `docs/dt.md#settings-migration` bef
 Static analysis: `pre-commit run -a` (gitleaks, ruff, mypy, the `edit-check` ratchet, shellcheck, selene); hooks block commits once `pre-commit install` has run.
 Edit loop: the post-edit hook reports lint and type findings on the lines you just changed; fix them from that output instead of rerunning the linters.
 Edit loop: run the test file you changed, `uv run pytest -q -p no:xdist <file>`; `-m pure` narrows it to in-process tests where the file has them; the root `conftest.py` fails a `pure` test that starts a process.
-Fast gate: `tests/run.sh --fast` runs every suite without the `slow` and `e2e` tiers and without the wsl and windows suites; suites run at the same time, and the target is 30 s on a quiet M4 Max (not enforced; `--durations=30` on the pytest runs names what to tier when it drifts).
+Fast gate: `tests/run.sh --fast` runs every suite without the `slow` and `e2e` tiers and without the wsl and windows suites; suites run at the same time, and the target is 30 s on an M4 Max (not enforced; `--durations=30` on the pytest runs names what to tier when it drifts).
 `slow` marks a test that needs real git hooks, a tmux or mux server, a wall-clock timeout or an installer run; mark one that takes over 1 s that way.
 `--changed` keeps the slow tests of every group it selects, so a change to a path they cover still runs them; `--fast` is the explicit way to skip them.
 Process starts are the cost here (about 7 ms each, and spawn throughput stops scaling at 4 workers), so drive logic in-process (`DtCase.dt` does) and build fixtures once.
@@ -106,8 +106,12 @@ Ticket loop: `tests/run.sh --changed` (`--changed=HEAD` on a branch that holds a
 `python3 -B tests/scope.py` prints the plan in under a second.
 A new pytest file goes in its group's directory, a new top-level path needs a map entry, or `tests/repo/suites_map_test.py` fails.
 `tests/run.sh --strict` runs once per PR, before `pr-create`, as `longrun.sh start strict --serial strict:2 -- tests/run.sh --strict`: the `strict` queue runs two such jobs per host at a time (three or more full suites overlapping is what makes the tmux and lease tests flake; drop to `strict:1` if they start failing in queued runs); never run `tests/run.sh` or `--skills` inside a ticket.
-Its suites overlap, so it takes as long as the slowest (about 2.5 min); `tests/run.sh --budgets` is the separate run that enforces per-test time budgets, one suite at a time since overlap inflates them (about 6 min): run it when a change touches tests or a suite feels slow, not per push, and through the same queue (2026-11-08).
-Push gate: a pre-push hook (`utils/tools/push_gate.py`) refuses a non-main branch push until this checkout's `.agent-local/logs` holds a finished `tests/run.sh --strict` longrun log for the pushed tree; a failing log counts only when every test failure is listed, with a reason and follow-up, in `tests/known-failures.toml`; a suite `tests/run.sh` marks `(over budget only)` (pytest exit 7, its budget check the sole failure) never blocks a push.
+Its suites overlap, so it takes as long as the slowest (about 2.5 min).
+A test that depends on wall-clock load carries `@pytest.mark.timing` and a reason in `tests/timing-tests.toml`; `--changed` leaves it out and plain and `--strict` runs keep it (2026-11-09).
+Push gate: a pre-push hook (`utils/tools/push_gate.py`) refuses a non-main branch push until this checkout's `.agent-local/logs` holds a finished longrun log for the pushed tree.
+A push whose changed paths `tests/scope.py` maps to a subset of groups may show a finished `tests/run.sh --changed=origin/main` log; a path in `everything` or one no group covers needs `tests/run.sh --strict`.
+A failing log counts only when every test failure is listed, with a reason and follow-up, in `tests/known-failures.toml`.
+Known limits: the gate reads `tests/suites.toml` from the working tree, not the pushed sha, and a `--changed` log whose selected suite skipped for a missing prerequisite still passes (`--strict` turns that skip into a failure).
 `tests/run.sh` runs everything (bootstrap, iTerm2, WezTerm, WSL, Windows, skills suites), all tiers.
 A group's `files` table lives in `tests/suites.d/<group>.toml`, not `tests/suites.toml`, so new test files do not conflict.
 Every suite ends `pass`, `fail` or `skip <suite>: <reason>`; `--strict` turns a missing-prerequisite skip (`missing: ...`) into a failure.

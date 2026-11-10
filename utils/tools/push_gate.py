@@ -1,11 +1,15 @@
 #!/usr/bin/env python3
 """Pre-push gate: a pushed branch needs a finished `tests/run.sh --strict` log for its exact tree.
 
+A push whose changed paths tests/scope.py maps to a subset of groups may instead show a finished
+`tests/run.sh --changed=origin/main` log; a path in `everything` or one no group covers needs --strict.
+The map is read from the working tree, not the pushed sha.
+
 pre-commit runs this at the pre-push stage. It reads git's ref list itself and hands the hook only the
 first pushed ref, as PRE_COMMIT_* variables; run as a plain git pre-push hook, it reads every ref on stdin.
 Logs are longrun.sh logs in this checkout's .agent-local/logs. A failing log still counts when every
 failure it shows is listed in the pushed tree's tests/known-failures.toml and it shows as many as pytest
-counted; a suite tests/run.sh marks as failing over budget only never blocks. It never runs the suite.
+counted. It never runs the suite.
 """
 
 import fnmatch
@@ -18,10 +22,16 @@ import tomllib
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tests"))
+import scope
+
 ZERO = "0" * 40
 # The merge gate and branch protection own these.
 OPEN = ("refs/heads/main", "refs/heads/master")
 RUN = "~/dotfiles/skills/shared/scripts/longrun.sh start strict --serial strict:2 -- tests/run.sh --strict"
+RUN_CHANGED = ("~/dotfiles/skills/shared/scripts/longrun.sh start changed --serial strict:1 -- "
+               "tests/run.sh --changed=origin/main")
+STRICT, CHANGED = ["--strict"], [["--changed=origin/main"], ["--changed"]]  # run.sh's bare --changed is origin/main
 ALLOWLIST = "tests/known-failures.toml"
 KINDS = ("test",)
 KEYS = {"kind", "match", "why", "follow_up"}
@@ -32,8 +42,6 @@ RUNNING, DIED = "running", "died"
 SUITE = re.compile(r"^(pass|fail|skip) ([a-z0-9_]+)\b")
 STRICT_SKIP = re.compile(r"^strict: ([a-z0-9_]+) skipped")
 LONGRUN = re.compile(r"^longrun: \S+ in (.+?): (.*)$")
-# tests/run.sh prints this only when pytest's budget check was a suite's sole failure.
-BUDGET_ONLY = "(over budget only)"
 PYTEST = re.compile(r"^(?:FAILED|ERROR|SUBFAILED\([^)]*\)) (\S+::\S+)")
 UNITTEST = re.compile(r"^(?:FAIL|ERROR): \S+ \(([^)]+)\)")
 # pytest's last line (`2 failed, 9 passed, 1 error in 4.2s`); a suite naming fewer ids than it counts
@@ -93,8 +101,15 @@ def job_alive(log: Path) -> bool:
     return started.split() == fields[3].split()
 
 
-def strict_logs(root: Path, tree: str) -> Iterator[tuple[Path, int | str]]:
-    """Newest first: each log of `tests/run.sh --strict` run from this checkout on this tree, with its
+def subset(paths: list[str]) -> bool:
+    """True when scope.py maps these changed paths to some groups, not everything or an unmatched path."""
+    suites_map = scope.load(scope.HERE / "suites.toml")
+    picked = scope.select(paths, suites_map.groups, suites_map.untested, suites_map.everything, suites_map.e2e_only)
+    return not picked.unmatched and all(why != ("everything",) for _, why in picked.reasons)
+
+
+def run_logs(root: Path, tree: str, tails: list[list[str]]) -> Iterator[tuple[Path, int | str]]:
+    """Newest first: each log of `tests/run.sh <tail>` run from this checkout on this tree, with its
     exit code once finished, else RUNNING or DIED. A log from another checkout's run.sh vouches for that
     checkout, not this tree."""
     logs = root / ".agent-local/logs"
@@ -111,7 +126,7 @@ def strict_logs(root: Path, tree: str) -> Iterator[tuple[Path, int | str]]:
         except ValueError:  # an unrelated command line that does not parse is not a strict run
             continue
         here = Path(match[1])
-        if (argv[1:] != ["--strict"] or os.path.realpath(here) != os.path.realpath(root)
+        if (argv[1:] not in tails or os.path.realpath(here) != os.path.realpath(root)
                 or os.path.realpath(here / os.path.expanduser(argv[0])) != os.path.realpath(root / "tests/run.sh")):
             continue
         sidecar = log.with_name(log.name + ".exit")
@@ -125,8 +140,7 @@ def strict_logs(root: Path, tree: str) -> Iterator[tuple[Path, int | str]]:
 def failures(text: str, code: int) -> list[tuple[str, str]]:
     """(kind, id) of each failure inside a failing suite's output; a failing suite with none it can
     name, one naming fewer than pytest counted, a suite --strict failed for being skipped, or a nonzero
-    exit with no failing suite is a failure of its own that no entry matches. A suite tests/run.sh marks
-    over budget only never blocks."""
+    exit with no failing suite is a failure of its own that no entry matches."""
     found: list[tuple[str, str]] = []
     block: list[tuple[str, str]] = []
     counted = 0
@@ -135,7 +149,7 @@ def failures(text: str, code: int) -> list[tuple[str, str]]:
         if match := SUITE.match(line):
             if match[1] == "fail":
                 failed_suite = True
-                if not block and not line.rstrip().endswith(BUDGET_ONLY):
+                if not block:
                     found.append(("suite", f"suite {match[2]} failed with no test id it names"))
                 elif len(block) < counted:
                     found.append(("suite", f"suite {match[2]} names {len(block)} of {counted} failed tests: "
@@ -160,14 +174,18 @@ def listed(failure: tuple[str, str], allowed: list[dict[str, str]]) -> bool:
 
 
 def check(refs: list[tuple[str, str]], root: Path, tree_of: Callable[[str], str],
-          allowlist_of: Callable[[str], str]) -> str:
-    """Empty when every ref may be pushed, else why not and what to run."""
+          allowlist_of: Callable[[str], str], paths_of: Callable[[str], list[str] | None] | None = None) -> str:
+    """Empty when every ref may be pushed, else why not and what to run. `paths_of` gives a pushed
+    sha's paths changed against origin/main, or None when unknown; without them only --strict counts."""
     problems = []
     for ref, sha in dict.fromkeys(refs):
         tree, allowed = tree_of(sha), entries(allowlist_of(sha))
+        paths = paths_of(sha) if paths_of else None
+        scoped = paths is not None and subset(paths)
+        tails, kind, run = ([STRICT, *CHANGED], "--changed", RUN_CHANGED) if scoped else ([STRICT], "--strict", RUN)
         unfinished: dict[str, Path] = {}
         unexplained = None
-        for log, code in strict_logs(root, tree):
+        for log, code in run_logs(root, tree, tails):
             if isinstance(code, str):
                 unfinished.setdefault(code, log)
                 continue
@@ -179,15 +197,15 @@ def check(refs: list[tuple[str, str]], root: Path, tree_of: Callable[[str], str]
         else:
             if unexplained:
                 log, missing = unexplained
-                problems.append(f"push-gate: {ref}: the --strict log for this tree fails on entries not in "
+                problems.append(f"push-gate: {ref}: the {kind} log for this tree fails on entries not in "
                                 f"{ALLOWLIST}:\n  " + "\n  ".join(missing) + f"\n  ({log})\n"
-                                "Fix them, or list each with a reason and follow-up, then run:\n  " + RUN)
+                                "Fix them, or list each with a reason and follow-up, then run:\n  " + run)
             else:
                 waiting = (f"One is still running: {unfinished[RUNNING]}; wait for it.\n" if RUNNING in unfinished
                            else f"One died without finishing: {unfinished[DIED]}; start a new run.\n" if DIED in unfinished
                            else "")
-                problems.append(f"push-gate: {ref}: no finished `tests/run.sh --strict` log for tree {tree} "
-                                f"in {root / '.agent-local/logs'}.\n{waiting}Run:\n  {RUN}\nA passing log for this tree unblocks the push.")
+                problems.append(f"push-gate: {ref}: no finished `tests/run.sh {kind}` log for tree {tree} "
+                                f"in {root / '.agent-local/logs'}.\n{waiting}Run:\n  {run}\nA passing log for this tree unblocks the push.")
     return "\n".join(problems)
 
 
@@ -199,9 +217,16 @@ def main(env: dict[str, str], stdin: str, cwd: Path) -> int:
         shown = subprocess.run(["git", "-C", str(root), "show", f"{sha}:{ALLOWLIST}"], capture_output=True, text=True)
         return shown.stdout if shown.returncode == 0 else ""
 
+    def paths_of(sha: str) -> list[str] | None:
+        try:
+            fork = git(root, "merge-base", "origin/main", sha)
+            return git(root, "diff", "--name-only", "--no-renames", fork, sha).splitlines()
+        except subprocess.CalledProcessError:  # no origin/main to scope against: only --strict counts
+            return None
+
     try:
         message = check(pushed(env, stdin, root), root,
-                        lambda sha: git(root, "rev-parse", f"{sha}^{{tree}}"), allowlist_of)
+                        lambda sha: git(root, "rev-parse", f"{sha}^{{tree}}"), allowlist_of, paths_of)
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         message = f"push-gate: cannot check this push: {error}"
     if message:

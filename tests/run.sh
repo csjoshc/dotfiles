@@ -14,7 +14,7 @@
 # wsl and windows run natively on Linux and elsewhere in a throwaway Ubuntu container
 # (tests/container/run.sh), which needs a running Docker engine. The native-only Windows tests
 # (skipped off Windows with a reason) run on Windows by hand.
-# Usage: tests/run.sh [--strict] [--budgets] [--fast] [--changed[=REF] [--e2e] | --bootstrap | --iterm2 | --wezterm | --wsl | --windows | --skills]
+# Usage: tests/run.sh [--strict] [--fast] [--changed[=REF] [--e2e] | --bootstrap | --iterm2 | --wezterm | --wsl | --windows | --skills]
 # Suites run at the same time, each one's output held and printed in the order above, so a run takes as long
 # as its slowest suite instead of the sum. A pytest suite gets a private --basetemp: two pytest runs on one
 # basetemp delete each other's temp dirs.
@@ -38,11 +38,6 @@
 # it), `left out under --fast` (the wsl and windows suites) or `missing: <prerequisite>`; --strict fails on
 # `missing` so a run cannot go green by not running, which makes a Docker engine a --strict
 # prerequisite off Linux.
-# --budgets enforces each test's time budget (TEST_BUDGETS=enforce, the root conftest.py) and runs the
-# suites one at a time, since overlap inflates what it measures; a run then takes the sum, about 6 min
-# against 2.5 min for the slowest suite. It is its own run, not part of --strict: the push gate reads a
-# plain --strict log, and a suite whose only failure is the budget check (pytest exit 7) ends
-# `fail <suite> <took> (over budget only)`, which the gate (utils/tools/push_gate.py) excuses.
 # Installed-agent tests (wsl/tests/*_live.py) are not part of this run; tests/live.sh runs them
 # per module, gated on the agent binaries rather than the OS.
 set -u
@@ -54,12 +49,11 @@ suites=(bootstrap iterm2 wezterm wsl windows skills)
 # shellcheck disable=SC1090 # the suite files, by glob
 for f in "$here"/suites/*.sh; do . "$f"; done
 strict=0 changed="" picked=0 fast=0 e2e=""
-usage() { echo "usage: tests/run.sh [--strict] [--budgets] [--fast] [--changed[=REF] [--e2e] | --bootstrap | --iterm2 | --wezterm | --wsl | --windows | --skills]" >&2; exit 2; }
+usage() { echo "usage: tests/run.sh [--strict] [--fast] [--changed[=REF] [--e2e] | --bootstrap | --iterm2 | --wezterm | --wsl | --windows | --skills]" >&2; exit 2; }
 for arg in "$@"; do
   case $arg in
     --fast) fast=1 ;;
     --strict) strict=1 ;;
-    --budgets) export TEST_BUDGETS=enforce ;;  # a test over its budget fails; suites then run one at a time
     --changed) changed=origin/main ;;
     --changed=*) changed=${arg#--changed=}; [[ -n $changed ]] || usage ;;
     --e2e) e2e=1 ;;
@@ -102,9 +96,17 @@ if [[ -n $changed ]]; then
   fi
 fi
 
-# --fast also leaves out the slow tier; the suite files read not_e2e as the pytest -m filter.
+# --changed also leaves out `timing` tests (tests/timing-tests.toml): they depend on wall-clock load, so they
+# run in plain and --strict runs only. --fast also leaves out the slow tier; the suite files read not_e2e as
+# the pytest -m filter.
+if [[ -n $changed || $no_slow == 1 ]]; then
+  filter="not e2e"
+  [[ -n $e2e ]] && filter="not timing"
+  [[ -n $changed && -z $e2e ]] && filter+=" and not timing"
+  ((no_slow)) && filter+=" and not slow"
+  not_e2e=(-m "$filter")
+fi
 if ((no_slow)); then
-  not_e2e=(-m "not e2e and not slow")
   echo "left out: e2e and slow tests (--fast), and the wsl and windows suites; tests/run.sh without it runs them"
 fi
 export TESTS_FAST=$no_slow  # the shell-driven suites read this
@@ -120,12 +122,12 @@ suite() {
   echo "$out" | tail -4
   grep -q " 0 failed" <<<"$out" || status=1
 }
-# A failing pytest run prints its summary whole, from the budget report or the short test summary to the
+# A failing pytest run prints its summary whole, from the short test summary to the
 # end: the push gate reads every FAILED/ERROR id from the log, and a tail cut the first ones off. A run
 # with neither (a crash) prints its last <lines>.
 pytest_summary() { # pytest_summary <output> <lines>
   local start
-  start=$(grep -nE '^(over budget: |=+ short test summary info)' <<<"$1" | head -1 | cut -d: -f1)
+  start=$(grep -nE '^=+ short test summary info' <<<"$1" | head -1 | cut -d: -f1)
   if [[ -n $start ]]; then tail -n "+$start" <<<"$1"; else tail -n "$2" <<<"$1"; fi
 }
 report() { # report <suite> pass|fail|skip [reason]
@@ -133,7 +135,6 @@ report() { # report <suite> pass|fail|skip [reason]
   case $2 in
     pass) passed=$((passed + 1)); echo "pass $1 $took" ;;
     fail) failed=$((failed + 1)); echo "fail $1 $took" ;;
-    budget) failed=$((failed + 1)); echo "fail $1 $took (over budget only)" ;;
     skip)
       skipped=$((skipped + 1)) skip=1; echo "skip $1: $3 $took"
       if [[ $strict -eq 1 && $3 == missing* ]]; then echo "strict: $1 skipped ($3)" >&2; failed=$((failed + 1)); fi ;;
@@ -155,7 +156,6 @@ container_suite() { # container_suite <suite> <command...>
   case ${PIPESTATUS[0]} in
     0) ;;
     3) report "$name" skip "missing: docker (start Docker Desktop or colima start)" ;;
-    7) budget=1 ;;
     *) status=1 ;;
   esac
 }
@@ -181,23 +181,20 @@ trap 'stop_suites; rm -rf "$results"' EXIT
 trap 'exit 130' INT TERM
 run_one() {
   local s=$1
-  passed=0 failed=0 skipped=0 status=0 skip=0 budget=0 started=$SECONDS
+  passed=0 failed=0 skipped=0 status=0 skip=0 started=$SECONDS
   if ! declare -F "run_$s" >/dev/null; then
     echo "fail $s: tests/suites/$s.sh defines no run_$s"
     report "$s" fail
   else
     "run_$s"
     if [[ $skip -eq 0 ]]; then
-      # budget=1: the suite's only failure was pytest's budget check (exit 7); any other failure sets status.
-      if [[ $status -ne 0 ]]; then report "$s" fail; elif [[ $budget -eq 1 ]]; then report "$s" budget; else report "$s" pass; fi
+      if [[ $status -ne 0 ]]; then report "$s" fail; else report "$s" pass; fi
     fi
   fi
   echo "$passed $failed $skipped" >"$results/$s.counts"
 }
 for s in "${suites[@]}"; do
   run_one "$s" >"$results/$s.out" 2>&1 &
-  # A budget-enforcing run measures each test's own time, which overlapping suites inflate: one at a time.
-  [[ ${TEST_BUDGETS:-} == enforce ]] && wait
 done
 wait
 for s in "${suites[@]}"; do

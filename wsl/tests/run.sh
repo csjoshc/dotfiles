@@ -35,11 +35,9 @@ for script in "$REPO"/*.sh "$REPO"/lib/*.sh "$REPO"/wsl/*.sh "$REPO"/linux/lib/*
 done
 cd "$REPO"
 # Every check runs even after one fails, so one run reports all of them.
-failed=0 budget=0
-# pytest exits 7 when tests passed but some ran over budget (conftest.py BUDGET_ONLY); that alone exits 7 here.
-pytest_check() { local rc=0; "$@" || rc=$?; case $rc in 0) ;; 7) budget=1 ;; *) failed=1 ;; esac; }
+failed=0
 # Root conftest isolates fixtures from the caller's Git config and hooks.
-WSL_TEST_STRICT=$STRICT pytest_check uv run -q -- python -B -m pytest -q -p no:cacheprovider -n auto --maxprocesses 8 wsl/tests/test_*.py
+WSL_TEST_STRICT=$STRICT uv run -q -- python -B -m pytest -q -p no:cacheprovider -n auto --maxprocesses 8 wsl/tests/test_*.py || failed=1
 # The wezterm suite owns this one, and that suite never runs on Linux, so it stays under --no-shared.
 python3 -B -I wezterm/tests/tmux_wsl_test.py || failed=1
 if ((SHARED)); then
@@ -47,12 +45,12 @@ if ((SHARED)); then
   # (bash 5, GNU readlink), and git-tidy reads /proc on Linux.
   python3 -B -I tests/terminal/tmux_conf_test.py || failed=1
   uv run -q -- python -B tests/dt/dt_platform_test.py -v || failed=1
-  pytest_check uv run -q -- python -B -m pytest -q -p no:cacheprovider \
-    tests/bootstrap/commit_msg_guard_test.py tests/bootstrap/link_helpers_test.py tests/git
+  uv run -q -- python -B -m pytest -q -p no:cacheprovider \
+    tests/bootstrap/commit_msg_guard_test.py tests/bootstrap/link_helpers_test.py tests/git || failed=1
   python3 -B -I tests/bootstrap/notes_store_test.py || failed=1
 fi
 ((failed == 0)) || exit 1
-((ACCEPTANCE)) || exit $((budget ? 7 : 0))
+((ACCEPTANCE)) || exit 0
 
 # shellcheck disable=SC2034  # read by wsl/lib/packages.sh
 DRY=0
@@ -70,4 +68,4 @@ cc "$scratch/check.c" -o "$scratch/check"
 tmux -S "$scratch/tmux.sock" -f "$REPO/wsl/tmux.conf" new-session -d -s acceptance 'sleep 300'
 [[ $(tmux -S "$scratch/tmux.sock" display-message -p '#{session_name}') == acceptance ]]
 echo 'LIVE ACCEPTANCE PASSED: compiler and tmux'
-exit $((budget ? 7 : 0))
+exit 0

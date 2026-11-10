@@ -1,11 +1,11 @@
 """Regressions from Codex session cwd, the system Python runtime and slow git probes."""
 
+import importlib.util
 import json
 import os
 import shutil
 import subprocess
 import sys
-import time
 from pathlib import Path
 
 import pytest
@@ -63,13 +63,20 @@ def test_slow_git_keeps_primary_on_main(main_and_feature: tuple[Path, Path], tmp
 def test_git_that_never_answers_blocks_with_a_retry_hint(main_and_feature: tuple[Path, Path],
                                                          tmp_path: Path) -> None:
     _, feature = main_and_feature
-    started = time.monotonic()
     # exec, so the probe's timeout kills the sleeper itself and no child holds the pipe open.
     result = gate("git checkout -b topic", feature, slow_git(tmp_path, "exec sleep 30"))
     assert result.returncode == 2
     assert "did not answer" in result.stderr and "retry" in result.stderr
     assert "moving the primary checkout" not in result.stderr
-    assert time.monotonic() - started < 5  # inside the hook's 5 s timeout
+
+
+def test_probe_budget_fits_inside_the_hook_timeout() -> None:
+    # Deterministic stand-in for a wall-clock bound: startup plus probes must end inside the 5 s hook timeout.
+    spec = importlib.util.spec_from_file_location("merge_gate", GATE)
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    assert module.PROBE_BUDGET <= 5
 
 
 def test_git_c_allows_history_change_in_feature_checkout(main_and_feature: tuple[Path, Path]) -> None:

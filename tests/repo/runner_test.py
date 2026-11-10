@@ -138,21 +138,6 @@ def test_terminating_the_runner_stops_container_suites(tmp_path):
 
 
 @off_linux
-@pytest.mark.slow
-def test_a_container_suite_over_budget_only_is_marked(tmp_path):
-    fake_tools(tmp_path / "bin", "exit 7")
-    uid = f"test-{uuid.uuid4().hex}"  # a private gate, as in the SIGTERM test
-    (tmp_path / "bin" / "id").write_text(f'#!/bin/sh\n[ "$1" = -u ] && {{ echo {uid}; exit; }}\nexec /usr/bin/id "$@"\n')
-    (tmp_path / "bin" / "id").chmod(0o755)
-    try:
-        result = run("--wsl", env={"PATH": f"{tmp_path / 'bin'}{os.pathsep}{os.environ['PATH']}", "TMPDIR": str(tmp_path)})
-    finally:
-        Path(f"/tmp/dotfiles-container-gate-{uid}.lock").unlink(missing_ok=True)
-    assert has_line(r"^fail wsl [0-9]+s \(over budget only\)$", result.stdout), result.stdout
-    assert result.returncode == 1
-
-
-@off_linux
 @pytest.mark.e2e  # about 12 s: the wezterm suite drives the real WezTerm app
 def test_fast_starts_no_container(tmp_path):
     # Every suite, the wezterm one's WSL bridge section included: --fast must stay off the container.
@@ -254,11 +239,6 @@ def test_a_pass_and_a_fail_end_with_the_seconds_they_ran(tmp_path):
     assert has_line(r"^pass skills [0-9]+s$", run("--skills", env=env).stdout)
     uv.write_text("#!/bin/sh\nsleep 1\nexit 1\n")
     assert has_line(r"^fail skills [1-9][0-9]*s$", run("--skills", env=env).stdout)
-    # Exit 7 is pytest's budget check as the only failure (conftest.py BUDGET_ONLY): marked for the push gate.
-    uv.write_text("#!/bin/sh\nexit 7\n")
-    result = run("--skills", env=env)
-    assert has_line(r"^fail skills [0-9]+s \(over budget only\)$", result.stdout), result.stdout
-    assert result.returncode == 1
 
 
 @pytest.mark.slow
@@ -266,8 +246,7 @@ def test_a_failing_pytest_suite_prints_its_whole_summary(tmp_path):
     # The push gate reads every FAILED/ERROR id from the log; `tail -3` kept two of three and the count.
     uv = tmp_path / "uv"
     env = {"PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}"}
-    summary = ("over budget: slack x1.00 (load 2.0, 16 cpus)\nskills/a/test_a.py::test_slow slow 3.0s > 2.0s\n"
-               "=========================== short test summary info ============================\n"
+    summary = ("=========================== short test summary info ============================\n"
                "FAILED skills/a/test_a.py::test_one - boom\nFAILED skills/a/test_a.py::test_two - boom\n"
                "ERROR skills/b/test_b.py::test_three - setup\n2 failed, 9 passed, 1 error in 4.2s\n")
     uv.write_text("#!/bin/sh\n" + "".join(f"echo 'traceback line {n}'\n" for n in range(30)) + f"printf '%s' '{summary}'\nexit 1\n")
@@ -380,10 +359,8 @@ def scoped(tmp_path):
     def run_sh(*args: str, **extra_env: str) -> tuple[subprocess.CompletedProcess[str], dict[str, str]]:
         """run.sh's output and its uv calls, keyed by the suite that made each."""
         log.unlink(missing_ok=True)
-        # No inherited TEST_BUDGETS: under tests/run.sh --budgets it is set, and that mode runs suites one at a time.
-        env = {k: v for k, v in os.environ.items() if k != "TEST_BUDGETS"}
         result = subprocess.run([str(repo / "tests/run.sh"), *args],
-                                env={**env, "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}", **extra_env},
+                                env={**os.environ, "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}", **extra_env},
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=120, check=False)
         calls = log.read_text().splitlines() if log.exists() else []
         return result, {("skills" if "--import-mode=importlib" in c else "bootstrap"): c for c in calls}
@@ -419,7 +396,7 @@ def test_changed_leaves_out_e2e_and_a_plain_run_keeps_it(scoped):
     (repo / "lib/a.sh").write_text("x\n")
     result, uv_calls = run_sh("--changed=HEAD")
     assert sorted(uv_calls) == ["bootstrap", "skills"], result.stdout
-    assert all(" -m not e2e " in call for call in uv_calls.values()), uv_calls
+    assert all(" -m not e2e and not timing " in call for call in uv_calls.values()), uv_calls
     assert has_line(r"^changed: left out e2e: tests marked e2e \(bootstrap, skills\)$", result.stdout), result.stdout
     for suite in ("bootstrap", "skills"):
         result, uv_calls = run_sh(f"--{suite}")
@@ -435,7 +412,8 @@ def test_changed_e2e_keeps_the_e2e_tests_of_the_files_it_selects(scoped):
     assert sorted(uv_calls) == ["bootstrap", "skills"], result.stdout
     assert uv_calls["bootstrap"].split()[-2:] == ["tests/bootstrap/a_test.py", "tests/repo"], result.stdout
     assert uv_calls["skills"].split()[-1] == "skills/a/test_a.py", result.stdout
-    assert all(" -m not " not in call for call in uv_calls.values()), uv_calls  # no marker filter: e2e and slow run
+    assert all(" -m not timing " in call and "e2e" not in call.split(" -m ")[1] and "slow" not in call
+               for call in uv_calls.values()), uv_calls  # only timing is left out: e2e and slow run
     assert has_line(r"^changed: included e2e: tests marked e2e in the selected files \(bootstrap, skills\)$",
                     result.stdout), result.stdout
     assert "left out" not in result.stdout, result.stdout
@@ -503,7 +481,7 @@ def test_changed_keeps_the_slow_tier_even_for_a_change_no_group_covers(scoped):
     (repo / "other/x.txt").write_text("x\n")  # no group covers it, so scope runs everything
     result, uv_calls = run_sh("--changed=HEAD")
     assert sorted(uv_calls) == ["bootstrap", "skills"], result.stdout
-    assert all(" -m not e2e " in call and "slow" not in call for call in uv_calls.values()), uv_calls
+    assert all(" -m not e2e and not timing " in call and "slow" not in call for call in uv_calls.values()), uv_calls
     assert "left out: e2e and slow" not in result.stdout, result.stdout
 
 
@@ -522,25 +500,6 @@ def test_suites_run_at_once_and_print_in_order(scoped, args):
     result, _ = run_sh(*args)
     assert result.stdout.index("a1-out") < result.stdout.index("b1-out"), "output keeps the suite order"
     assert has_line(r"^pass a1 [0-9]+s$", result.stdout) and has_line(r"^pass b1 [0-9]+s$", result.stdout), result.stdout
-
-
-@pytest.mark.parametrize("args, env", [(("--budgets",), {}), ((), {"TEST_BUDGETS": "enforce"})], ids=["flag", "env"])
-def test_a_budget_enforcing_run_runs_suites_one_at_a_time(scoped, args, env):
-    # The same two fake suites as above: each waits for the other, so run one at a time they cannot pass.
-    repo, run_sh = scoped
-    marks = repo.parent / "marks2"
-    marks.mkdir()
-    for me, other in (("a1", "b1"), ("b1", "a1")):
-        (repo / f"tests/suites/{me}.sh").write_text(
-            f'run_{me}() {{ touch "{marks}/{me}"; for _ in $(seq 5); do [[ -e "{marks}/{other}" ]] && break; sleep 0.1; done\n'
-            f'  [[ -e "{marks}/{other}" ]] || status=1; }}\n')
-    runner = repo / "tests/run.sh"
-    # Only the fake suites: run one at a time, each real suite would add its whole run to this test.
-    text, n = re.subn(r"^suites=\(.*\)$", "suites=(a1 b1)", runner.read_text(), count=1, flags=re.M)
-    assert n == 1, "run.sh no longer lists its suites in one suites=(...) line"
-    runner.write_text(text)
-    result, _ = run_sh(*args, **env)
-    assert has_line(r"^fail a1 [0-9]+s$", result.stdout), "a1 ran alone, so b1's marker never appeared"
 
 
 def test_a_suite_with_no_run_function_fails_instead_of_passing(scoped):
