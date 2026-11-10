@@ -174,6 +174,53 @@ class WslReport(unittest.TestCase):
             self.assertEqual(components["wsl-harness"]["state"], "unknown")
             self.assertFalse((home / ".local/state/dotfiles/applied.json").exists())
 
+    def test_runtime_components_report_against_the_real_distro(self):
+        """#293/#219 on Linux: python-tooling ok after apply, herdr prerequisite and reviewr opt-in named."""
+        with tempfile.TemporaryDirectory(prefix="dt Linux home ") as temporary:
+            home = Path(temporary)
+            manifest = home / "dt-fixture.json"
+            env = {k: v for k, v in os.environ.items() if not k.startswith("DT_")}
+            env.update(HOME=str(home), DT_MANIFEST=str(manifest), GIT_CONFIG_GLOBAL=str(home / ".gitconfig"))
+            registry = json.loads((ROOT / "components.json").read_text(encoding="utf-8"))
+            names = {"python-tooling", "herdr-runtime", "herdr-reviewr"}
+            manifest.write_text(json.dumps({"components": [c for c in registry["components"] if c["id"] in names]}),
+                                encoding="utf-8")
+            install = ('set -euo pipefail; REPO=$1; DRY=0; STAMP=test; INCOMPLETE=0; '
+                       'source "$REPO/utils/lib/common.sh"; source "$REPO/wsl/lib/shell.sh"; wsl_configure_base')
+            subprocess.run(["bash", "-c", install, "dt", str(ROOT)], env=env, check=True, capture_output=True)
+            dt_link = home / ".local/bin/dt"
+            env["PYTHONDONTWRITEBYTECODE"] = "1"
+
+            def plan():
+                result = subprocess.run([str(dt_link), "--json"], env=env, cwd=home,
+                                        capture_output=True, text=True, timeout=30)
+                self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                return {c["id"]: c for c in json.loads(result.stdout)["components"]}
+
+            components = plan()
+            self.assertEqual(components["python-tooling"]["state"], "unknown")
+            # No herdr on PATH: dt names the missing check and the manual remedy (BOM.md).
+            self.assertEqual(components["herdr-runtime"]["state"], "drift")
+            self.assertIn("herdr", components["herdr-runtime"]["check_output"])
+            self.assertIn("upstream instructions", components["herdr-runtime"]["hint"])
+            # reviewr is an opt-in manual install: absent means skip, not drift.
+            self.assertEqual(components["herdr-reviewr"]["state"], "skip")
+
+            # On Linux apply only re-runs the check (issue #293: dt up downloads nothing), then ok.
+            result = subprocess.run([str(dt_link), "up", "python-tooling", "--yes", "python-tooling"],
+                                    env=env, cwd=home, capture_output=True, text=True, timeout=30)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertEqual(plan()["python-tooling"]["state"], "ok")
+
+            # An installed plugin at the wrong commit drifts and names the reinstall command.
+            plugins = home / ".config/herdr/plugins.json"
+            plugins.parent.mkdir(parents=True)
+            plugins.write_text(json.dumps([{"plugin_id": "persiyanov.reviewr",
+                                            "source": {"resolved_commit": "0" * 40}}]))
+            reviewr = plan()["herdr-reviewr"]
+            self.assertEqual(reviewr["state"], "drift")
+            self.assertIn("herdr plugin install", reviewr["check_output"])
+
 
 @unittest.skipUnless(os.name == "nt", "requires native Windows")
 class WindowsReport(unittest.TestCase):
