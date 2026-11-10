@@ -10,7 +10,7 @@ linux_mcp_seed() {
     [[ -f $template ]] || { echo 'sync: MCP master and template missing; skipped'; return 0; }
   fi
   ((DRY)) && flag=(--dry-run) || flag=()
-  out=$(python3 "$REPO/lib/mcp_seed.py" ${flag[@]+"${flag[@]}"} "$template" "$master" 2>&1) ||
+  out=$(python3 "$REPO/utils/lib/mcp_seed.py" ${flag[@]+"${flag[@]}"} "$template" "$master" 2>&1) ||
     { linux_layer_failure "cannot create private MCP starter: $out"; return 1; }
   [[ -z $out ]] || echo "$out"
 }
@@ -20,7 +20,7 @@ linux_agent_sync() {
   ((SYNC)) || { echo 'sync: skipped (--no-sync)'; return 0; }
   ((!DRY)) || args=(--dry-run)
   # A missing skillshare binary is reported inside skills.sh (wsl/packages.tsv).
-  "$REPO/lib/skills.sh" apply ${args[@]+"${args[@]}"} || { linux_layer_failure 'skills.sh apply failed'; return 1; }
+  "$REPO/utils/lib/skills.sh" apply ${args[@]+"${args[@]}"} || { linux_layer_failure 'skills.sh apply failed'; return 1; }
   linux_mcp_seed || return 1
   echo "MCP bindings: reconcile native entries using docs/secrets-summary.md; no automatic rewrite"
 }

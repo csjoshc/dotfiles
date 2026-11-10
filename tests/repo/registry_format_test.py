@@ -33,8 +33,8 @@ def test_components_lists_are_one_entry_per_line_and_sorted():
 
 
 def test_base_links_are_one_pair_per_line_sorted_by_source():
-    block = re.search(r"^BASE_LINKS=\(\n(.*?)^\)$", (REPO / "lib/links.sh").read_text(), re.M | re.S)
-    assert block, "BASE_LINKS=( ... ) not found in lib/links.sh"
+    block = re.search(r"^BASE_LINKS=\(\n(.*?)^\)$", (REPO / "utils/lib/links.sh").read_text(), re.M | re.S)
+    assert block, "BASE_LINKS=( ... ) not found in utils/lib/links.sh"
     pairs = [p for line in block[1].splitlines() if (p := shlex.split(line, comments=True))]
     assert all(len(p) == 2 for p in pairs), "each BASE_LINKS line is one source and one target"
     assert pairs == sorted(pairs), "BASE_LINKS is not sorted by source, then target"

@@ -1,4 +1,4 @@
-# Test failures a `tests/run.sh --strict` log may show and still unblock a branch push (tools/push_gate.py).
+# Test failures a `tests/run.sh --strict` log may show and still unblock a branch push (utils/tools/push_gate.py).
 # Time-budget overruns never block a push, so they are not listed here.
 # Each [[failure]] entry has exactly: kind = "test", match = an fnmatch pattern on the failing test id
 # (`*` crosses `::`; it names a file or module before its first wildcard), why, follow_up.

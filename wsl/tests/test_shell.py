@@ -51,13 +51,13 @@ class BaseTests(unittest.TestCase):
         self.home.mkdir()
         self.repo = Path(self.tmp.name) / "repo with spaces"
         self.repo.mkdir()
-        for name in ["wsl", "linux", "lib", "git", "zsh", "bin", "config", "tools", "fresh"]:
+        for name in ["wsl", "linux", "utils", "git", "zsh", "bin", "config", "fresh"]:
             shutil.copytree(ROOT / name, self.repo / name)
         self.env = dict(os.environ, HOME=str(self.home), GIT_CONFIG_NOSYSTEM="1",
                         GIT_CONFIG_GLOBAL=str(self.home / ".gitconfig"))
 
     def run_base(self, action="wsl_configure_base", dry=0):
-        script = 'set -euo pipefail; REPO=$1; DRY=$2; STAMP=test; INCOMPLETE=0; source "$REPO/lib/common.sh"; source "$REPO/wsl/lib/shell.sh"; ' + action
+        script = 'set -euo pipefail; REPO=$1; DRY=$2; STAMP=test; INCOMPLETE=0; source "$REPO/utils/lib/common.sh"; source "$REPO/wsl/lib/shell.sh"; ' + action
         return subprocess.run(["bash", "-c", script, "test", str(self.repo), str(dry)], env=self.env, text=True, capture_output=True)
 
     def test_shared_git_setup_does_not_replace_local_identity(self):

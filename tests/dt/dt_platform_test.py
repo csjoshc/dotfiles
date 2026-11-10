@@ -92,7 +92,7 @@ class CheckoutBoundary(unittest.TestCase):
                            check=True, env=env)
             manifest.write_text('{"components": []}', encoding="utf-8")
             state.write_text(json.dumps({"schema": 1, "repo": str(linked), "components": {}}), encoding="utf-8")
-            result = subprocess.run([sys.executable, "-B", str(ROOT / "tools/dt.py"), "up"],
+            result = subprocess.run([sys.executable, "-B", str(ROOT / "utils/tools/dt.py"), "up"],
                                     env=env, capture_output=True, text=True, timeout=15)
             self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
             self.assertIn("linked worktree", result.stderr)
@@ -157,7 +157,7 @@ class WslReport(unittest.TestCase):
             manifest.write_text(json.dumps({"components": [c for c in registry["components"] if c["id"] in names]}),
                                 encoding="utf-8")
             install = ('set -euo pipefail; REPO=$1; DRY=0; STAMP=test; INCOMPLETE=0; '
-                       'source "$REPO/lib/common.sh"; source "$REPO/wsl/lib/shell.sh"; wsl_configure_base')
+                       'source "$REPO/utils/lib/common.sh"; source "$REPO/wsl/lib/shell.sh"; wsl_configure_base')
             subprocess.run(["bash", "-c", install, "dt", str(ROOT)], env=env, check=True, capture_output=True)
             dt_link = home / ".local/bin/dt"
             self.assertTrue(dt_link.is_symlink())
@@ -182,7 +182,7 @@ class WindowsReport(unittest.TestCase):
             state = Path(temporary) / "applied.json"
             env = {k: v for k, v in os.environ.items() if not k.startswith("DT_")}
             env.update(DT_STATE=str(state), DT_CHECK_TIMEOUT="8")
-            result = subprocess.run([sys.executable, "-B", str(ROOT / "tools/dt.py"), "--json"],
+            result = subprocess.run([sys.executable, "-B", str(ROOT / "utils/tools/dt.py"), "--json"],
                                     cwd=temporary, env=env, capture_output=True, text=True, timeout=26)
             self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
             components = {c["id"]: c for c in json.loads(result.stdout)["components"]}

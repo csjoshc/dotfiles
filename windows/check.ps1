@@ -19,7 +19,7 @@ try {
     $linuxCommand = 'exec env -u DT_REPO -u DT_STATE -u DT_MANIFEST ' +
         'BOOTSTRAP_SKIP_PLUGINS=' + (Quote-Bash ($script:BootstrapObsidianSkippedPlugins -join ',')) + ' ' +
         'BOOTSTRAP_REMOVE_PLUGINS=' + (Quote-Bash ($script:BootstrapObsidianRemovedPlugins -join ',')) + ' ' +
-        'BOOTSTRAP_WSL_WINDOWS_HOST=1 python3 -B ' + (Quote-Bash "$linuxRepo/tools/dt.py")
+        'BOOTSTRAP_WSL_WINDOWS_HOST=1 python3 -B ' + (Quote-Bash "$linuxRepo/utils/tools/dt.py")
     $commandArgs = @('--distribution', $Distro, '--exec', 'bash', '-lc', $linuxCommand)
     & wsl.exe @commandArgs
     $wslExit = $LASTEXITCODE

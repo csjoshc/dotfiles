@@ -1,6 +1,6 @@
 """`dt up`: apply, the ledger it writes, activation, asking before a risky apply, and adopting a moved repo.
 
-Every test runs tools/dt.py as a subprocess against a fixture git repo, a throwaway HOME and a
+Every test runs utils/tools/dt.py as a subprocess against a fixture git repo, a throwaway HOME and a
 hand-written ledger (dtcase.DtCase), so nothing here touches the real machine.
 """
 import json

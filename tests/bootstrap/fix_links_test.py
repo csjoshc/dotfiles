@@ -27,8 +27,8 @@ DRIFTED = {
 
 def base_link_count() -> int:
     """Entries in BASE_LINKS, so adding a link does not break the counts below."""
-    table = re.search(r"^BASE_LINKS=\(\n(.*?)^\)", (REPO / "lib/links.sh").read_text(), re.MULTILINE | re.DOTALL)
-    assert table, "BASE_LINKS not found in lib/links.sh"
+    table = re.search(r"^BASE_LINKS=\(\n(.*?)^\)", (REPO / "utils/lib/links.sh").read_text(), re.MULTILINE | re.DOTALL)
+    assert table, "BASE_LINKS not found in utils/lib/links.sh"
     return len(re.findall(r"^  [^#]", table.group(1), re.MULTILINE))
 
 

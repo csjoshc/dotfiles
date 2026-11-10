@@ -15,7 +15,7 @@ Run these from the repository root after changing Windows or WSL code.
 | Windows/WSL bridge | `python windows/tests/wsl_bridge.py -v` | Real path conversion, WSL vault copy and native Git interoperability |
 | Live builds | `bash wsl/tests/run.sh --acceptance` | Packages present, real C build and tmux |
 | WezTerm Windows gate | `pwsh -File wezterm/tests/run.ps1` | Native fallback, the Windows tmux default and the real Windows/WSL boundary |
-| Host and WSL status | `python -B tools/dt.py` | Read-only status for the configured host and WSL environment |
+| Host and WSL status | `python -B utils/tools/dt.py` | Read-only status for the configured host and WSL environment |
 | Native memory callbacks | `python -m unittest discover -s windows/tests -p '*memory_live.py' -v` | Installed PowerShell cwd-only Unicode loading and a real native Codex SessionStart turn; requires signed-in Codex and trusted hooks |
 
 ## Interactive checks

@@ -22,7 +22,7 @@ lr=~/dotfiles/skills/shared/scripts/longrun.sh
 - Never find, wait on, or kill a process by name (`pgrep -f`, `pkill -f`, `ps | grep`): another session may be running the same command.
 - Never write to a fixed `/tmp` path; two sessions would share it.
 - Before blaming load, read `longrun.sh status`: the load average against the CPU count.
-- `--serial strict:2` queues a full suite in one of two host-wide slots (`gate_lock.py`); the log names the holder. Use the command `tools/push_gate.py` prints. Nothing types into an agent's pane.
+- `--serial strict:2` queues a full suite in one of two host-wide slots (`gate_lock.py`); the log names the holder. Use the command `utils/tools/push_gate.py` prints. Nothing types into an agent's pane.
 
 ## Logs
 

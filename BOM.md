@@ -7,7 +7,7 @@ Mac unless a line says Windows.
 
 ## Drift
 
-`dt` is the read-only report for this machine (native Windows: `python -B tools/dt.py`).
+`dt` is the read-only report for this machine (native Windows: `python -B utils/tools/dt.py`).
 Use `dt up` to apply changes and record them in the machine's ledger; bootstrap alone does not update that ledger.
 States, activation and platform limits: [drift detection](docs/dt.md).
 
@@ -37,7 +37,7 @@ States, activation and platform limits: [drift detection](docs/dt.md).
   - `uv` from Homebrew only. A copy from uv's own installer in `~/.local/bin` shadows it and goes stale.
   - `fzf` 0.48+ (zshrc uses `fzf --zsh`).
   - Python 3.11+ (`tomllib`) as `python3` in your shell; Homebrew's comes with the Brewfile.
-  - Python 3.12 for tooling that starts outside your shell: `uv python install 3.12` puts `~/.local/bin/python3.12` there (`dt up python-tooling`; `tools/python_runtime.py` is the one place that names it).
+  - Python 3.12 for tooling that starts outside your shell: `uv python install 3.12` puts `~/.local/bin/python3.12` there (`dt up python-tooling`; `utils/tools/python_runtime.py` is the one place that names it).
     Herdr runs its macros through a login shell, the WezTerm GUI starts with `/usr/bin:/bin`, and agent apps launched from Finder do too, where `python3` is Apple's 3.9; rendered commands name the uv interpreter instead.
     Versioned name only: `python3` stays Homebrew's. In WSL the distro's `/usr/bin/python3` (3.12, `wsl/packages.apt`) plays this role; `dt` checks it the same way and downloads nothing there.
     Left on `python3` on purpose: the tmux configs, since every server that loads them starts from a configured shell (`attach.sh` on Mac and Windows, your login zsh in WSL) and the Mac overlay sources `wsl/tmux.conf`; and the iTerm2 daemon, which runs on iTerm2's own runtime (a uv venv, 3.12 on 2026-11-08) and spawns its helpers with `sys.executable`.
@@ -67,7 +67,7 @@ States, activation and platform limits: [drift detection](docs/dt.md).
 - WezTerm via `winget install wezterm` or the nightly from https://wezfurlong.org/wezterm/install/windows.html.
 - Native host apps are declared in `windows/packages.json` and installed by `bootstrap.ps1`.
 - JetBrainsMono Nerd Font is installed per-user; `windows/lib/fonts.ps1` owns its version, files and registration details.
-- Obsidian vault settings are authored in `obsidian/` and shared through `lib/vaults.sh`; first Windows enrollment pauses Git automation before launch.
+- Obsidian vault settings are authored in `obsidian/` and shared through `utils/lib/vaults.sh`; first Windows enrollment pauses Git automation before launch.
 
 Optional reference-workstation apps, not in the Brewfile: `brew install --cask docker-desktop cursor postman google-chrome slack figma github claude iina licecap`.
 These extras are not installed by `brew bundle`; install only the apps needed on the machine.
@@ -99,7 +99,7 @@ Link targets are relative to each destination where the platform supports it.
 | `bin/guard/reject-agent-trailer.sh` | `~/.config/git/reject-agent-trailer` | `bootstrap.sh` / `bootstrap-wsl.sh` |
 | `git/template` | `~/.config/git/template` | `bootstrap.sh` / `bootstrap-wsl.sh` |
 | `git/tidy.sh` | `~/.local/bin/git-tidy` (run as `git tidy`) | `bootstrap.sh` / `bootstrap-wsl.sh` |
-| `tools/dt.py` | `~/.local/bin/dt` | `bootstrap.sh` / `bootstrap-wsl.sh` |
+| `utils/tools/dt.py` | `~/.local/bin/dt` | `bootstrap.sh` / `bootstrap-wsl.sh` |
 | `config/skillshare.yaml` | `~/.config/skillshare/config.yaml` (hand-written; never `skillshare init`) | `bootstrap.sh` / `bootstrap-wsl.sh` |
 | `fresh/config.json` | `~/.config/fresh/config.json` | `bootstrap.sh` / `bootstrap-wsl.sh` |
 | `fresh/init.ts` | `~/.config/fresh/init.ts` (follows the shared light/dark state with the Catppuccin themes) | `bootstrap.sh` / `bootstrap-wsl.sh` |
@@ -263,12 +263,12 @@ Apps read these at launch; press-and-hold needs a logout.
 
 
 - cc-safety-net (https://github.com/kenryu42/cc-safety-net) blocks destructive git and filesystem commands and secret reads in every agent, beside the merge gate.
-  It is one npm install under `~/.local` (`guard_install` in `lib/common.sh`, run by `bootstrap.sh` and the WSL setup); it updates only when you run `npm update -g --prefix ~/.local cc-safety-net`.
+  It is one npm install under `~/.local` (`guard_install` in `utils/lib/common.sh`, run by `bootstrap.sh` and the WSL setup); it updates only when you run `npm update -g --prefix ~/.local cc-safety-net`.
   The `safety` parts write a hook running `~/.local/bin/cc-safety-net hook --<agent>` for Claude, Codex and Devin, and link its package entry into the OpenCode plugins and OMP extensions folders; its own installer and `doctor` are not used.
   `config/cc-safety-net/policy.json` links to `~/.cc-safety-net/policy.json` and adds `~/.config/secrets` and `~/.secrets` to its built-in `.env`, SSH and cloud-credential rules.
   `config/cc-safety-net/rules/` holds the `gh-gate` rulebook: `gh pr merge` and `gh pr review --approve|-a` are blocked, a second layer behind `skills/hooks/merge-gate.py`, which stays the policy authority.
   Its shell tokenizer also catches what the gate's regex does not (`gh.exe`, quote-split names); the gate alone covers the REST and GraphQL merge routes and `-R` before `pr`.
-  `guard_rules_sync` in `lib/common.sh` copies it to `~/.cc-safety-net/rules/` on each bootstrap and `--fix-links` run; it is a copy, never a link, because cc-safety-net ignores a symlinked rule file without a word.
+  `guard_rules_sync` in `utils/lib/common.sh` copies it to `~/.cc-safety-net/rules/` on each bootstrap and `--fix-links` run; it is a copy, never a link, because cc-safety-net ignores a symlinked rule file without a word.
   It turns a linked rule file back into a real one, and dt reports a rulebook copy that differs from the repo's.
   `gh-gate/rulebook.json` is refreshed on every run; an existing `rule.json` is the user's and is kept, so it must list `gh-gate` (the status probe reports it when it does not).
   Gaps, by design of its exact-token rules: `gh -R o/r pr merge` is missed (an unknown option does not consume its value, so the rule fails open), and REST `gh api .../pulls/N/merge`, GraphQL merge mutations and `git push` to a protected branch cannot be expressed.
@@ -281,7 +281,7 @@ Apps read these at launch; press-and-hold needs a logout.
   Read-only presence checks require Mike Farah yq >=4.47.1 for spec-correct YAML merge aliases.
   A missing or incompatible parser, or invalid YAML, reports a conflict without config writes.
   `modelRoles.default` needs the Anthropic `/login`; `browser.enabled` is off because `agent-browser` replaces OMP's Puppeteer tool; `task.maxRecursionDepth` `0` means no subagents; `eval.tools.enabled` is off because `bash` and `python3` cover scripted work without OMP's persistent kernel (about 560 tokens of tool schema per turn).
-  - Why the lean tool set: measured on the gateway profile with `tools/harness_probe.py`, about 15% fewer first-turn tokens (1.6k, excluding `~/AGENTS.md`), and the three-task eval still passed 3/3.
+  - Why the lean tool set: measured on the gateway profile with `utils/tools/harness_probe.py`, about 15% fewer first-turn tokens (1.6k, excluding `~/AGENTS.md`), and the three-task eval still passed 3/3.
     `grep`, `glob`, `fetch`, `web_search`, `ask` and skills stay on; `--no-skills --tools read,bash,edit,write` is the per-session leaner variant (about 27% fewer).
   - Dropping the gateway profile's `chrome-devtools` MCP entry and `browser.enabled` cut its first turn from 10.7k to 9.4k tokens (about 12%); the MCP entry is not managed.
 
@@ -309,7 +309,7 @@ Use `--capture-vault <vault-path>` to copy reviewed vault changes back into `obs
 Rules:
 
 - Files are copied, not linked: a vault must hold real files to work on mobile.
-- Vault-local, never seeded or copied back: `app.json`, `workspace*`, `bookmarks`, and the obsidian-git sync keys listed by `GIT_SYNC_KEYS` in `lib/vaults.sh`.
+- Vault-local, never seeded or copied back: `app.json`, `workspace*`, `bookmarks`, and the obsidian-git sync keys listed by `GIT_SYNC_KEYS` in `utils/lib/vaults.sh`.
 - Pulling a change back from a vault means copying the edited `data.json` or snippet into `obsidian/` and reviewing the diff.
 - `snippets/AnuPpuccin-extended-colorschemes.css` is from the AnuPpuccin repo; snippets have no in-app install, so it stays tracked.
 
@@ -331,7 +331,7 @@ Register it once with `./bootstrap.sh --add-vault ~/notes`; a vault per project 
   Skills and terminal config use the same branch and PR workflow; there is no separate skills checkout to update.
 - skillshare (https://github.com/runkids/skillshare) makes those links: Brewfile on Mac, `wsl/packages.tsv` on WSL (0.28.2 or newer), a GitHub release download on Windows (unverified).
   Its config is `config/skillshare.yaml`, linked to `~/.config/skillshare/config.yaml` by bootstrap ([Links](#links)); it is hand-written, and `skillshare init` must never run here: it syncs into every tool it detects and points `sources.agents` at `~/dotfiles/agents`.
-  `skills/.metadata.json` pins the upstream skills; `skills/archify/` is the gitignored install `lib/skills.sh apply` makes from it, and `dt` reports link and pin drift through `lib/skills.sh status`.
+  `skills/.metadata.json` pins the upstream skills; `skills/archify/` is the gitignored install `utils/lib/skills.sh apply` makes from it, and `dt` reports link and pin drift through `utils/lib/skills.sh status`.
   Audit with `skillshare sync --dry-run`, repair with `skillshare sync`; procedures and the forbidden commands are in `skills/sync/SKILLS.md`.
 - After skills and private config are in place, reconcile skill links and native MCP bindings using `docs/secrets-summary.md`.
   Bootstrap does not run the legacy MCP generator; do not overwrite scoped native entries with a bulk sync.
@@ -347,7 +347,7 @@ Register it once with `./bootstrap.sh --add-vault ~/notes`; a vault per project 
 - Ask the agent to run `/sync hooks` to reconcile Git guards and native hooks for installed harnesses; skillshare does not install hooks.
 - Browser automation is the `agent-browser` CLI (Brewfile; `wsl/packages.tsv` on Linux), driven through the `browser` skill; no browser MCP server in any coding harness.
   It uses the installed Chrome; run `agent-browser install` only where Chrome is absent. `agent-browser doctor --offline --quick` checks the install.
-  opencode gained nothing measurable (`tools/harness_probe.py`: 16.3k to 16.2k first-turn tokens) because its MCP tools were already denied and routed through Code Mode; the win there is no Node MCP process or spare Chrome per session. Harnesses that load MCP schemas directly drop ~17k tokens per turn.
+  opencode gained nothing measurable (`utils/tools/harness_probe.py`: 16.3k to 16.2k first-turn tokens) because its MCP tools were already denied and routed through Code Mode; the win there is no Node MCP process or spare Chrome per session. Harnesses that load MCP schemas directly drop ~17k tokens per turn.
   Claude Desktop has no shell, so it alone binds `agent-browser mcp --tools core`.
   Windows native shells: install the official `agent-browser-win32-x64.exe` release asset as `%USERPROFILE%\.local\bin\agent-browser.exe`, verify its GitHub release SHA-256, and add that directory to user PATH.
   WSL: run `agent-browser install` for Chrome for Testing; its NSS and audio dependencies are in `wsl/packages.apt`. Verify an actual `open` and `snapshot -i`; the quick doctor can miss missing shared libraries.

@@ -87,7 +87,7 @@ secrets_hint_source() (
     return
   fi
   local empty unverified states
-  states=$(python3 -B "$REPO/tools/secrets_advice.py" "$SECRETS_FILE" "$SECRETS_TEMPLATE")
+  states=$(python3 -B "$REPO/utils/tools/secrets_advice.py" "$SECRETS_FILE" "$SECRETS_TEMPLATE")
   [[ $states != secrets:* ]] || { echo "$states"; return 0; }
   empty=$(awk '$1 == "empty" { print $2 }' <<<"$states" | paste -sd, - | sed 's/,/, /g')
   unverified=$(awk '$1 == "unverified" { print $2 }' <<<"$states" | paste -sd, - | sed 's/,/, /g')

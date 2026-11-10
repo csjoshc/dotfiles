@@ -29,7 +29,7 @@ def copy_checkout(dst: Path) -> list[str]:
             continue  # deleted but still in the index
         (dst / rel).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(src, dst / rel, follow_symlinks=False)
-    # wsl_git_hooks installs only into a checkout, and lib/skills.sh asks git what it tracks.
+    # wsl_git_hooks installs only into a checkout, and utils/lib/skills.sh asks git what it tracks.
     subprocess.run(["git", "-C", str(dst), "init", "-q"], check=True, capture_output=True,
                    env=dict(os.environ, GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull))
     meta = dst / "skills/.metadata.json"
@@ -66,7 +66,7 @@ class LayersTests(unittest.TestCase):
         tools = self.base / 'tools/bin'
         tools.mkdir(parents=True)
         (tools / 'python3').symlink_to(sys.executable)
-        # lib/skills.sh's one external boundary: each call lands in $HOME/sync-order, in order, and
+        # utils/lib/skills.sh's one external boundary: each call lands in $HOME/sync-order, in order, and
         # `install` writes the stub skill the copy pins.
         skillshare = tools / 'skillshare'
         skillshare.write_text('#!/bin/bash\necho "$*" >> "$HOME/sync-order"\n'
@@ -78,7 +78,7 @@ class LayersTests(unittest.TestCase):
         self.env['PATH'] = str(tools) + ':' + self.env.get('PATH', '/usr/bin:/bin')
 
     def run_layer(self, action, dry=0):
-        pre = 'set -euo pipefail; REPO=$1; DRY=$2; STAMP=test; INCOMPLETE=0; HOOKS=0; GITHOOKS=0; SYNC=1; source "$REPO/lib/common.sh"; source "$REPO/lib/secrets.sh"; source "$REPO/wsl/lib/packs.sh"; source "$REPO/wsl/lib/agents.sh"; '
+        pre = 'set -euo pipefail; REPO=$1; DRY=$2; STAMP=test; INCOMPLETE=0; HOOKS=0; GITHOOKS=0; SYNC=1; source "$REPO/utils/lib/common.sh"; source "$REPO/utils/lib/secrets.sh"; source "$REPO/wsl/lib/packs.sh"; source "$REPO/wsl/lib/agents.sh"; '
         return subprocess.run(["bash", "-c", pre + action, "test", str(self.repo), str(dry)], env=self.env, capture_output=True, text=True)
 
     def pack(self, name="private", order="50"):

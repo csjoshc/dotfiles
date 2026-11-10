@@ -1,4 +1,4 @@
-"""lib/skills.sh against a fake skillshare first on PATH and a repo copy holding one pinned skill.
+"""utils/lib/skills.sh against a fake skillshare first on PATH and a repo copy holding one pinned skill.
 
 status exits 1 on a target skillshare reports unsynced, on an empty diff, on a pin whose files are
 missing, changed or behind a symlink, and on a pinned file that holds hidden Unicode; apply names the
@@ -46,6 +46,15 @@ if [ "$1" = install ] && [ -z "${SKILLSHARE_INSTALL_FAIL:-}" ]; then
 fi
 exit 0
 """
+# Like skillshare without -g: a project config in the cwd (skillshare/config.yaml or .skillshare/) wins
+# and is answered with drift, so a call that loses -g shows up as a different result.
+FAKE_PROJECT = """#!/bin/sh
+if ! echo " $* " | grep -q ' -g ' && { [ -e skillshare/config.yaml ] || [ -d .skillshare ]; }; then
+  echo "$*" >> "$SKILLSHARE_CALLS"
+  echo '{"targets":[{"name":"project","synced":false,"error":"project config"}]}'
+  exit 0
+fi
+""" + FAKE.split("\n", 1)[1]
 
 
 def sha256(text: str) -> str:
@@ -53,14 +62,14 @@ def sha256(text: str) -> str:
 
 
 class Box:
-    """A copy of lib/skills.sh in a git repo of its own with one pinned, untracked skill, and a bin/ holding
+    """A copy of utils/lib/skills.sh in a git repo of its own with one pinned, untracked skill, and a bin/ holding
     the fake skillshare plus the python3, jq and git the script needs, so nothing else on PATH answers."""
 
     def __init__(self, root: Path) -> None:
         self.root, self.repo, self.bin = root, root / "repo", root / "bin"
         self.calls, self.diff, self.pristine = root / "calls", root / "diff.json", root / "pristine"
-        (self.repo / "lib").mkdir(parents=True)
-        shutil.copy2(REPO / "lib/skills.sh", self.repo / "lib/skills.sh")
+        (self.repo / "utils/lib").mkdir(parents=True)
+        shutil.copy2(REPO / "utils/lib/skills.sh", self.repo / "utils/lib/skills.sh")
         self.bin.mkdir()
         self.pristine.mkdir()
         (self.bin / "skillshare").write_text(FAKE)
@@ -99,9 +108,10 @@ class Box:
                 "SKILLSHARE_CALLS": str(self.calls), "SKILLSHARE_DIFF": str(self.diff),
                 "SKILLSHARE_PRISTINE": str(self.pristine), "SKILLSHARE_SKILLS": str(self.repo / "skills")}
 
-    def run(self, *args: str, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
-        return subprocess.run([str(self.repo / "lib/skills.sh"), *args], env={**self.env(), **(env or {})},
-                              cwd=self.repo, capture_output=True, text=True, timeout=60)
+    def run(self, *args: str, env: dict[str, str] | None = None,
+            cwd: Path | None = None) -> subprocess.CompletedProcess[str]:
+        return subprocess.run([str(self.repo / "utils/lib/skills.sh"), *args], env={**self.env(), **(env or {})},
+                              cwd=cwd or self.repo, capture_output=True, text=True, timeout=60)
 
     def took(self) -> list[str]:
         """The fake's calls since the last read, in order."""
@@ -297,7 +307,7 @@ def test_apply_fails_when_install_leaves_the_pin_missing(box: Box) -> None:
 
 
 @pytest.mark.skipif(not (REPO / "skills/archify").is_dir(),
-                    reason="missing: skillshare install of skills/archify (lib/skills.sh apply)")
+                    reason="missing: skillshare install of skills/archify (utils/lib/skills.sh apply)")
 def test_status_passes_against_the_committed_metadata(box: Box) -> None:
     """The committed pin matches the install skillshare made from it, hash for hash."""
     shutil.rmtree(box.repo / "skills")
@@ -370,3 +380,59 @@ def test_apply_restores_a_bumped_pin_with_the_real_binary(box: Box) -> None:
     assert (box.root / "home/.claude/skills/demo").is_symlink(), "sync -g did not link the target"
     result = box.run("status", env=env)
     assert (result.returncode, result.stdout) == (0, ""), result.stdout + result.stderr
+
+
+# Start modes: how an agent is launched must not change what utils/lib/skills.sh reads or does.
+def start_dirs(box: Box) -> dict[str, Path]:
+    """One cwd per way an agent starts: a plain folder, a git repo, a linked worktree, the (sandboxed)
+    home, and a folder holding a skillshare/ or .skillshare/ directory."""
+    dirs = {"plain": box.root / "plain", "home": box.root / "home", "git": box.root / "other-repo",
+            "worktree": box.root / "linked", "skillshare-dir": box.root / "has-skillshare",
+            "dot-skillshare": box.root / "has-dot-skillshare"}
+    for name in ("plain", "home", "git", "skillshare-dir", "dot-skillshare"):
+        dirs[name].mkdir()
+    subprocess.run(["git", "-C", str(dirs["git"]), "init", "-q"], env=box.env(), check=True, timeout=60)
+    box.git("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "--allow-empty", "-m", "x")
+    box.git("worktree", "add", "-q", str(dirs["worktree"]))
+    (dirs["skillshare-dir"] / "skillshare").mkdir()
+    (dirs["skillshare-dir"] / "skillshare/config.yaml").write_text("targets: []\n")
+    (dirs["dot-skillshare"] / ".skillshare").mkdir()
+    return dirs
+
+
+@pytest.mark.parametrize("args", [("status",), ("apply", "--dry-run")])
+@pytest.mark.parametrize("drift", [SYNCED, UNSYNCED], ids=["synced", "unsynced"])
+def test_every_start_mode_gives_the_same_answer(box: Box, args: tuple[str, ...], drift: dict) -> None:
+    box.answer(drift)
+    dirs = start_dirs(box)
+    answers = {}
+    for name, cwd in dirs.items():
+        done = box.run(*args, cwd=cwd)
+        answers[name] = (done.returncode, done.stdout, done.stderr, box.took())
+    assert len({repr(v) for v in answers.values()}) == 1, answers
+    # The shared answer is the real one for this drift, not an all-modes-fail tie.
+    rc, out, _, calls = answers["plain"]
+    if args[0] == "status":
+        assert rc == (1 if drift is UNSYNCED else 0)
+        assert ("target claude is not in sync" in out) == (drift is UNSYNCED)
+    assert calls and all(" -g" in f" {c}" for c in calls)
+
+
+def test_project_style_config_in_cwd_never_redirects_skillshare(box: Box) -> None:
+    """A skillshare that honors a cwd project config (as the real one does without -g) is not reached."""
+    (box.bin / "skillshare").write_text(FAKE_PROJECT)
+    dirs = start_dirs(box)
+    for name in ("skillshare-dir", "dot-skillshare"):
+        done = box.run("status", cwd=dirs[name])
+        assert (done.returncode, done.stdout) == (0, ""), (name, done.stdout)
+        assert all(" -g" in f" {c}" for c in box.took())
+    # The control: the fake does answer from the project config when -g is missing.
+    bare = subprocess.run(["skillshare", "diff"], env={**box.env(), "PATH": f"{box.bin}:/usr/bin:/bin"},
+                          cwd=dirs["skillshare-dir"], capture_output=True, text=True, timeout=60)
+    assert "project config" in bare.stdout
+
+
+def test_skills_root_follows_the_script_not_the_cwd(box: Box) -> None:
+    dirs = start_dirs(box)
+    out = [box.run("apply", "--dry-run", cwd=dirs[n]).stdout.splitlines()[0] for n in ("plain", "home", "worktree")]
+    assert set(out) == {f"Skills: {box.repo}/skills"}

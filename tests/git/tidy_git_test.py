@@ -161,7 +161,7 @@ def bin_dir(tmp_path_factory) -> Path:
                           ' esac; shift; done\n'
                           'while read -r line; do echo "$line"; done <"$TIDY_PRS/$state/$head" 2>/dev/null\n'
                           'exit 0\n')
-    (d / "git-tidy").symlink_to(REPO / "git/tidy.sh")  # as lib/links.sh installs it
+    (d / "git-tidy").symlink_to(REPO / "git/tidy.sh")  # as utils/lib/links.sh installs it
     (d / "noauth").mkdir()
     (d / "noauth/gh").write_text('#!/bin/sh\necho "gh auth login" >&2\nexit 4\n')
     for stub in (d / "gh", d / "noauth/gh"):

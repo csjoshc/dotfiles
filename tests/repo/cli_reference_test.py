@@ -4,7 +4,7 @@ import shutil
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-_spec = importlib.util.spec_from_file_location("cli_reference", ROOT / "tools/cli_reference.py")
+_spec = importlib.util.spec_from_file_location("cli_reference", ROOT / "utils/tools/cli_reference.py")
 assert _spec and _spec.loader
 cli_reference = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(cli_reference)
@@ -17,7 +17,7 @@ def test_real_pages_are_current(capsys):
 
 def test_pages_stay_short_and_tagged():
     pages = sorted((ROOT / "docs/cli").glob("*.md"))
-    assert {p.name for p in pages} >= {"dt.md", "index.md"}
+    assert {p.name for p in pages} >= {"agent-local-prune.md", "dt.md", "index.md"}
     for page in pages:
         text = page.read_text(encoding="utf-8")
         assert text.startswith("---\ntags: [cli]\n---\n"), page

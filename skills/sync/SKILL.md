@@ -25,5 +25,5 @@ MCP changes use the named-consumer reconciliation workflow, not bulk generation.
 Track wrapper profiles separately from their base agents and retain old dependencies until every reader has moved.
 
 Shared path table: [../shared/SYMLINK_MAP.md](../shared/SYMLINK_MAP.md).
-Pinned upstream skills: `skills/.metadata.json`; `lib/skills.sh apply` installs these before harness link repair.
+Pinned upstream skills: `skills/.metadata.json`; `utils/lib/skills.sh apply` installs these before harness link repair.
 Keep hook implementations in `~/dotfiles/skills/hooks/`; reconcile registrations rather than copying scripts into each harness.

@@ -61,7 +61,7 @@ class RunTests(unittest.TestCase):
             # A background-launched suite inherits SIGINT ignored; restore it so the signal means Ctrl-C.
             driver = ("import signal, sys; signal.signal(signal.SIGINT, signal.default_int_handler); "
                       f"sys.path.insert(0, sys.argv[1]); import dt; {body}")
-            proc = subprocess.Popen([sys.executable, "-c", driver, str(ROOT / "tools"), str(pidfile)],
+            proc = subprocess.Popen([sys.executable, "-c", driver, str(ROOT / "utils" / "tools"), str(pidfile)],
                                     stderr=subprocess.DEVNULL)
             found: list[int] = []
             try:

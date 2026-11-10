@@ -11,7 +11,7 @@ Probes for agent hooks are in [dt probes](./dt-probes.md).
 
 ```sh
 dt                         # macOS or WSL
-python -B tools/dt.py      # native Windows PowerShell, from the primary checkout
+python -B utils/tools/dt.py      # native Windows PowerShell, from the primary checkout
 dt --json                  # machine-readable output
 ```
 

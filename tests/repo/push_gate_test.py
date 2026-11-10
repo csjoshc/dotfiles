@@ -1,4 +1,4 @@
-"""A branch push needs a finished `tests/run.sh --strict` log for the pushed tree (tools/push_gate.py)."""
+"""A branch push needs a finished `tests/run.sh --strict` log for the pushed tree (utils/tools/push_gate.py)."""
 
 import os
 import subprocess
@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "tools"))
+sys.path.insert(0, str(ROOT / "utils" / "tools"))
 import push_gate  # noqa: E402
 
 TREE = "1" * 40

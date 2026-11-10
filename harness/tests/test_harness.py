@@ -29,7 +29,7 @@ sys.path.insert(0, str(HARNESS))
 import apply  # noqa: E402
 import harnesslib  # noqa: E402
 import omp  # noqa: E402
-import python_runtime  # noqa: E402  (harnesslib put tools/ on sys.path)
+import python_runtime  # noqa: E402  (harnesslib put utils/tools/ on sys.path)
 
 
 class HarnessCase(unittest.TestCase):
@@ -43,7 +43,7 @@ class HarnessCase(unittest.TestCase):
         path = self.env.get("PATH", "").split(os.pathsep)
         hidden = (*AGENTS, "cc-safety-net")  # a real global guard would be found instead of the test's
         self.env["PATH"] = os.pathsep.join(d for d in path if not any((Path(d) / a).exists() for a in hidden))
-        # Hooks render the tooling interpreter under HOME (tools/python_runtime.py); the tests run them.
+        # Hooks render the tooling interpreter under HOME (utils/tools/python_runtime.py); the tests run them.
         self.python = Path(python_runtime.tooling_python(home=self.home))
         if self.python.is_relative_to(self.home):
             self.python.parent.mkdir(parents=True, exist_ok=True)
@@ -84,7 +84,7 @@ class HarnessCase(unittest.TestCase):
         return list(directory.glob("*.pre-bootstrap.*"))
 
     def pack_profiles(self, data, name="50-pack-profiles.json"):
-        """Stand in for lib/packs.sh linking a pack's harness/profiles.json into harness.d."""
+        """Stand in for utils/lib/packs.sh linking a pack's harness/profiles.json into harness.d."""
         dropins = self.home / ".config/bootstrap/harness.d"
         dropins.mkdir(parents=True, exist_ok=True)
         (dropins / name).write_text(data if isinstance(data, str) else json.dumps(data))

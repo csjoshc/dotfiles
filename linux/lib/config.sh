@@ -1,11 +1,11 @@
 # shellcheck shell=bash
 # Shared Ubuntu home/agent setup. Does not import WSL links, shell changes or notifications.
 # The native entry point must choose a supported harness profile and call runtime preflight.
-. "$REPO/lib/common.sh"
-. "$REPO/lib/secrets.sh"
+. "$REPO/utils/lib/common.sh"
+. "$REPO/utils/lib/secrets.sh"
 . "$REPO/linux/lib/packages.sh"
 . "$REPO/linux/lib/packs.sh"
-. "$REPO/lib/vaults.sh"
+. "$REPO/utils/lib/vaults.sh"
 . "$REPO/linux/lib/shell.sh"
 . "$REPO/linux/lib/agents.sh"
 export PATH="$HOME/.local/bin:$PATH"

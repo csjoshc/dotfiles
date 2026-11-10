@@ -30,7 +30,7 @@ Git for Windows can use the resulting repository.
 Bootstrap enables the native CLI, starts Obsidian without launch overrides, waits for `Obsidian.com`, disables Restricted mode, and compares loaded plugin IDs with the copied community-plugin list.
 Setup fails if plugins do not load or an overridden config folder ignores `.obsidian`.
 It leaves Obsidian open; subsequent normal launches restore the registered startup vault with these settings.
-For read-only registration and file checks, run `python -B tools/dt.py` from the primary checkout.
+For read-only registration and file checks, run `python -B utils/tools/dt.py` from the primary checkout.
 That check does not launch Obsidian or replace setup's runtime verification.
 - CLI: https://help.obsidian.md/cli
 - Configuration folders: https://help.obsidian.md/Files+and+folders/Configuration+folder

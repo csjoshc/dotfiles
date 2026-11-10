@@ -23,8 +23,8 @@ A whole-store link hides native entries (Codex `.system/`) and cannot report con
 `sync.py` and `skill_sources.py` fanned per-skill links into every harness root and kept a pinned archify clone: about 900 lines of Python plus 800 of tests.
 skillshare does the same from `config/skillshare.yaml`: `mode: merge` is one link per skill, native entries kept (Codex `.system/`, private links).
 Pins are real copies recorded in `skills/.metadata.json`; `skillshare install` rehydrates one.
-Skillshare's audit does not block bidi or zero-width characters (only CRITICAL tag payloads), so `lib/skills.sh status` and `apply` refuse a pinned file holding them, before and after the rehydrate.
-`lib/skills.sh` is the one caller for bootstrap, `linux/lib/agents.sh` and `dt`.
+Skillshare's audit does not block bidi or zero-width characters (only CRITICAL tag payloads), so `utils/lib/skills.sh status` and `apply` refuse a pinned file holding them, before and after the rehydrate.
+`utils/lib/skills.sh` is the one caller for bootstrap, `linux/lib/agents.sh` and `dt`.
 No `--force` anywhere: a pin bump is `uninstall` then the audited `install`, in a PR.
 Not replaced: per-consumer MCP reconciliation, `/sync hooks`, opencode rules (`harness/apply.py`).
 Config is the file `config/skillshare.yaml`, not a `skillshare/` directory: skillshare reads `<cwd>/skillshare/config.yaml` as a project config and every call from the repo root failed.

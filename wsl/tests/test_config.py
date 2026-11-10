@@ -68,7 +68,7 @@ class ConfigTests(unittest.TestCase):
 
     def test_shared_linux_agent_sync_preserves_wsl_dry_run_and_failure_contract(self):
         # Stub the two external boundaries, skillshare (never the real binary) and the MCP seed; the
-        # python3 lib/skills.sh runs for its pins is real. This asserts orchestration only.
+        # python3 utils/lib/skills.sh runs for its pins is real. This asserts orchestration only.
         skillshare = self.base / "bin/skillshare"
         skillshare.write_text(
             '#!/bin/sh\n'
@@ -281,7 +281,7 @@ fi
         guard.chmod(0o755)
         shutil.copytree(ROOT / "config/cc-safety-net/rules", self.home / ".cc-safety-net/rules")
         result = subprocess.run(
-            [str(tools / "bash"), str(ROOT / "lib/check.sh"), "guard"],
+            [str(tools / "bash"), str(ROOT / "utils/lib/check.sh"), "guard"],
             env=dict(self.env, PATH=str(tools), NVM_DIR=str(runtime.parent.parent)),
             capture_output=True, text=True)
         self.assertEqual((result.returncode, result.stdout + result.stderr), (0, ""))
@@ -292,9 +292,9 @@ fi
         guard.parent.mkdir(parents=True)
         guard.write_text("#!/bin/sh\nexit 127\n")
         guard.chmod(0o755)
-        self.assertIn("DRIFT    cc-safety-net ", subprocess.run(["bash", str(ROOT / "lib/check.sh"), "guard"], env=self.env, capture_output=True, text=True).stdout)
+        self.assertIn("DRIFT    cc-safety-net ", subprocess.run(["bash", str(ROOT / "utils/lib/check.sh"), "guard"], env=self.env, capture_output=True, text=True).stdout)
         guard.write_text("#!/bin/sh\necho '{\"permissionDecision\":\"deny\"}'\n")
-        self.assertNotIn("DRIFT    cc-safety-net ", subprocess.run(["bash", str(ROOT / "lib/check.sh"), "guard"], env=self.env, capture_output=True, text=True).stdout)
+        self.assertNotIn("DRIFT    cc-safety-net ", subprocess.run(["bash", str(ROOT / "utils/lib/check.sh"), "guard"], env=self.env, capture_output=True, text=True).stdout)
 
     @unittest.skipUnless(str(ROOT).startswith('/mnt/'), 'requires a Windows-mounted checkout')
     def test_no_packages_refuses_windows_npm_without_executing_it(self):
@@ -487,7 +487,7 @@ fi
         self.assertEqual(json.loads((vault / ".obsidian/plugins/tasknotes/data.json").read_text()),
                          {"editorWidth": 480, "lastNotifiedReleaseVersion": "4.13.10"})
         loop = '''set -euo pipefail
-. "%s/lib/common.sh"; . "%s/wsl/lib/packs.sh"; . "%s/lib/vaults.sh"
+. "%s/utils/lib/common.sh"; . "%s/wsl/lib/packs.sh"; . "%s/utils/lib/vaults.sh"
 VAULT='%s'
 while IFS=$'\\t' read -r rel src; do
   if ! vault_same "$rel" "$src" "$VAULT/.obsidian/$rel"; then

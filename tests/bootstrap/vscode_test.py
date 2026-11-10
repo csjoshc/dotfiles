@@ -1,6 +1,6 @@
 """VS Code defaults: settings and keybindings are copied once, extensions are only added.
 
-vscode_setup runs from lib/vscode.sh in bash, against a throwaway user dir and a stub `code` that
+vscode_setup runs from utils/lib/vscode.sh in bash, against a throwaway user dir and a stub `code` that
 records install requests; one bootstrap.sh run checks that bootstrap.sh calls it with this repo's files.
 """
 
@@ -58,7 +58,7 @@ class VSCode:
     def run(self, dry: bool = False) -> list[str]:
         """Runs vscode_setup and returns its output lines, stdout and stderr interleaved."""
         env = {**os.environ, "HOME": str(self.home), "BOOTSTRAP_VSCODE_USER_DIR": str(self.user),
-               "PATH": f"{self.bin}{os.pathsep}{os.environ['PATH']}", "LIB": str(REPO / "lib"),
+               "PATH": f"{self.bin}{os.pathsep}{os.environ['PATH']}", "LIB": str(REPO / "utils" / "lib"),
                "REPO": str(self.repo), "DRY": str(int(dry))}
         result = subprocess.run(["bash", "-c", SETUP], env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                 stderr=subprocess.STDOUT, text=True, timeout=60)

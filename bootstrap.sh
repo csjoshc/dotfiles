@@ -9,7 +9,7 @@
 #        ./bootstrap.sh --secrets | --fix-links | --remove-pack <name>
 #          | --add-vault <dir> [--update] | --capture-vault <dir> | --remove-vault <dir>
 #          (these run alone and exit)
-#   --add-pack     register a pack (a folder laid out as in lib/packs.sh), then run as usual.
+#   --add-pack     register a pack (a folder laid out as in utils/lib/packs.sh), then run as usual.
 #                  --order NN (two digits, default 50) sets install order and file-name order.
 #   --remove-pack  unregister a pack and remove the links it made; its folder is left alone.
 #   --add-repo     register a git repo that loads the packs' "scope": "repo" MCP servers
@@ -89,14 +89,14 @@ fi
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 STAMP="$(date +%Y%m%d-%H%M%S)"
-. "$REPO/lib/common.sh"
-. "$REPO/lib/git_setup.sh"
-. "$REPO/lib/secrets.sh"
-. "$REPO/lib/packs.sh"
-. "$REPO/lib/vaults.sh"
-. "$REPO/lib/vscode.sh"
-. "$REPO/lib/links.sh"
-. "$REPO/lib/status.sh"
+. "$REPO/utils/lib/common.sh"
+. "$REPO/utils/lib/git_setup.sh"
+. "$REPO/utils/lib/secrets.sh"
+. "$REPO/utils/lib/packs.sh"
+. "$REPO/utils/lib/vaults.sh"
+. "$REPO/utils/lib/vscode.sh"
+. "$REPO/utils/lib/links.sh"
+. "$REPO/utils/lib/status.sh"
 
 
 # Repairs missing base links. A real file or a
@@ -203,9 +203,9 @@ fi
 
 # Commands rendered for Herdr, the WezTerm GUI and agent hooks start outside any configured shell;
 # they name this interpreter (BOM.md, Python) instead of trusting PATH's python3.
-if ! python3 "$REPO/tools/python_runtime.py" --check >/dev/null; then
-  if (( DRY )); then echo "[dry-run] uv python install 3.12 (tools/python_runtime.py --install)"
-  else python3 "$REPO/tools/python_runtime.py" --install || INCOMPLETE=1
+if ! python3 "$REPO/utils/tools/python_runtime.py" --check >/dev/null; then
+  if (( DRY )); then echo "[dry-run] uv python install 3.12 (utils/tools/python_runtime.py --install)"
+  else python3 "$REPO/utils/tools/python_runtime.py" --install || INCOMPLETE=1
   fi
 fi
 
@@ -288,9 +288,9 @@ agent_sync() {
   echo "== agent-sync: skills into each agent"
   # A missing skillshare binary is reported inside skills.sh (Brewfile / wsl/packages.tsv).
   if (( DRY )); then
-    "$REPO/lib/skills.sh" apply --dry-run || { echo "WARN     skills.sh apply --dry-run failed"; INCOMPLETE=1; }
+    "$REPO/utils/lib/skills.sh" apply --dry-run || { echo "WARN     skills.sh apply --dry-run failed"; INCOMPLETE=1; }
   else
-    "$REPO/lib/skills.sh" apply || { echo "WARN     skills.sh apply failed; re-run it by hand"; INCOMPLETE=1; }
+    "$REPO/utils/lib/skills.sh" apply || { echo "WARN     skills.sh apply failed; re-run it by hand"; INCOMPLETE=1; }
   fi
   template=$sync/references/mcp.example.json
   if [[ ! -e $master && ! -L $master && ! -f $template ]]; then
@@ -298,7 +298,7 @@ agent_sync() {
     return
   fi
   (( DRY )) && seed_flag=(--dry-run) || seed_flag=()
-  seed_out=$(python3 "$REPO/lib/mcp_seed.py" ${seed_flag[@]+"${seed_flag[@]}"} "$template" "$master" 2>&1) ||
+  seed_out=$(python3 "$REPO/utils/lib/mcp_seed.py" ${seed_flag[@]+"${seed_flag[@]}"} "$template" "$master" 2>&1) ||
     { echo "WARN     sync: $seed_out" >&2; INCOMPLETE=1; return; }
   [[ -z $seed_out ]] || echo "$seed_out"
   if (( DRY )) && [[ ! -e $master && ! -L $master ]]; then return; fi

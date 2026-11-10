@@ -16,7 +16,7 @@ from typing import Any
 
 HARNESS = Path(__file__).resolve().parent
 REPO = HARNESS.parent
-sys.path.insert(0, str(REPO / "tools"))
+sys.path.insert(0, str(REPO / "utils" / "tools"))
 from python_runtime import tooling_python  # noqa: E402
 
 MANAGED = json.loads((HARNESS / "managed.json").read_text(encoding="utf-8"))
@@ -85,7 +85,7 @@ class Context:
 def pack_profiles(ctx: Context, harness: str) -> tuple[list[Path], list[Result]]:
     """Extra profile roots packs declare for one harness, and a conflict per unreadable drop-in.
 
-    A pack ships harness/profiles.json, e.g. {"claude": ["~/.g-claude"]}; lib/packs.sh links it
+    A pack ships harness/profiles.json, e.g. {"claude": ["~/.g-claude"]}; utils/lib/packs.sh links it
     into ~/.config/bootstrap/harness.d. The pack owns those profiles; this repo only adds its keys.
     """
     roots: list[Path] = []
@@ -331,7 +331,7 @@ def merge_lint(data: dict[str, Any], spec: dict[str, Any]) -> str | None:
 
 
 class Guard:
-    """The one cc-safety-net install (lib/common.sh guard_install) every agent's safety part points at."""
+    """The one cc-safety-net install (utils/lib/common.sh guard_install) every agent's safety part points at."""
 
     def __init__(self, binary: Path, package: Path):
         self.binary = binary  # the PATH entry, so a node upgrade that moves it shows as drift

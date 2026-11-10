@@ -2,7 +2,7 @@
 # WezTerm-specific tests: the Lua config, notify.sh against a private mux, the agent hooks
 # installer, the OMP checks and the opencode plugin. Terminal-agnostic bootstrap tests live in
 # tests/ and tests/run.sh runs every suite, this one included.
-#   links_test.lua   lib/links.lua rules and the open-uri handler
+#   links_test.lua   wezterm/lib/links.lua rules and the open-uri handler
 #   broadcast_ids_test.sh  punctuation key callback ids stay stable across config loads (real WezTerm)
 #   prune_test.lua   lib/prune.lua: which idle mux tabs get killed on attach
 #   logic_test.lua   handlers in wezterm.lua against mocked windows/panes/focus

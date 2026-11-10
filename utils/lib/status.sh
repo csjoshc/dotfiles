@@ -1,7 +1,7 @@
 # shellcheck shell=bash
 # Shared predicates (MACOS_DEFAULTS, login_home) plus the read-only drift
-# checks dispatched by lib/check.sh for dt. Each *_status prints only problem lines and returns 1 on drift.
-# Needs REPO, BASE_LINKS and abs_src (lib/links.sh) and link_target_matches.
+# checks dispatched by utils/lib/check.sh for dt. Each *_status prints only problem lines and returns 1 on drift.
+# Needs REPO, BASE_LINKS and abs_src (utils/lib/links.sh) and link_target_matches.
 
 # Reports each base link that is not a live link to its source: one problem line per link, nothing
 # when all is well. Returns 1 if any problem was found.
@@ -94,5 +94,5 @@ macos_defaults_status() {
   return "$bad"
 }
 
-# shellcheck disable=SC2034  # read by lib/check.sh
+# shellcheck disable=SC2034  # read by utils/lib/check.sh
 APPS_DIR=${BOOTSTRAP_APPS_DIR:-/Applications}

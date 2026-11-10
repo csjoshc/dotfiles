@@ -79,7 +79,7 @@ def build_seed(base: Path) -> None:
     repo = base / "repo"
     repo.mkdir()
     copy_checkout(repo)
-    for name in pinned(repo):  # installed, as lib/skills.sh apply leaves a machine
+    for name in pinned(repo):  # installed, as utils/lib/skills.sh apply leaves a machine
         (repo / "skills" / name).mkdir()
         (repo / "skills" / name / "SKILL.md").write_text(STUB_SKILL)
     for name in ("post-merge", "post-rewrite"):  # installed, so the header stays "dirty: N"
@@ -96,7 +96,7 @@ def build_seed(base: Path) -> None:
     stub(bin_dir, "dscl", 'echo "NFSHomeDirectory: $HOME"')
     stub(bin_dir, "omp", f'[ "$1" = --version ] && {{ echo omp/0.0.0; exit 0; }}\n'
                          f"exec python3 '{ROOT}/harness/tests/fake_omp.py' \"$@\"")
-    # lib/skills.sh drives skillshare, which would link the seed home's roots; the stub reports every
+    # utils/lib/skills.sh drives skillshare, which would link the seed home's roots; the stub reports every
     # target in sync, writes the stub skill on `install` (bin/ and repo/ are siblings in every clone of
     # the seed) and records its argv when a test asks for it.
     names = " ".join(pinned(repo))
@@ -110,7 +110,7 @@ def build_seed(base: Path) -> None:
     (seed / ".local/bin").mkdir(parents=True)
     (seed / ".omp/agent").mkdir(parents=True)
     shutil.copy2(bin_dir / "omp", seed / ".local/bin/omp")
-    # The python-tooling check probes this interpreter's version (tools/python_runtime.py).
+    # The python-tooling check probes this interpreter's version (utils/tools/python_runtime.py).
     stub(seed / ".local/bin", "python3.12", '[ "$1" = -c ] && { echo 3.12; exit 0; }\nexec python3 "$@"')
     # An npm-shaped guard (harness finds it by the package.json two levels above the real file)
     # that blocks like the real one when the guard check probes `cc-safety-net hook`.
@@ -189,7 +189,7 @@ class RealRepoTests(unittest.TestCase):
         self.env["DT_MANIFEST"] = str(path)
 
     def dt(self, *args, env=None):
-        return subprocess.run([sys.executable, "-B", str(self.repo / "tools/dt.py"), *args], cwd=str(self.base),
+        return subprocess.run([sys.executable, "-B", str(self.repo / "utils/tools/dt.py"), *args], cwd=str(self.base),
                               stdin=subprocess.DEVNULL, env={**self.env, **(env or {})}, text=True,
                               capture_output=True)
 
@@ -231,7 +231,7 @@ class RealRepoTests(unittest.TestCase):
         self.assertEqual([line for line in out.splitlines() if str(self.bin) not in line], [], out)
 
     def test_a_removed_link_reaches_dt_as_drift(self):
-        """lib/check.sh's classes are owned by tests/bootstrap/check_test.py; this row runs one through dt."""
+        """utils/lib/check.sh's classes are owned by tests/bootstrap/check_test.py; this row runs one through dt."""
         self.restrict("git")
         (self.home / ".config/git/ignore").unlink()
         self.stamp_all()
@@ -264,7 +264,7 @@ class RealRepoTests(unittest.TestCase):
         self.assertFalse(Path(self.env["DT_TEST_BREW_MARK"]).exists(), "brew bundle ran without --yes brew")
 
     def test_skills_component_checks_and_applies_through_skillshare(self):
-        """The real manifest's skills row: lib/check.sh skills and lib/skills.sh apply, both through skillshare.
+        """The real manifest's skills row: utils/lib/check.sh skills and utils/lib/skills.sh apply, both through skillshare.
 
         The pinned install is removed first, as a fresh clone lacks it, so the apply installs it before the sync.
         """
@@ -342,7 +342,7 @@ class RealRepoTests(unittest.TestCase):
 
     def test_common_sh_edit_marks_link_owners(self):
         self.notify_setup()
-        with open(self.repo / "lib/common.sh", "a") as fh:
+        with open(self.repo / "utils/lib/common.sh", "a") as fh:
             fh.write("# edited\n")
         states = self.states()
         self.assertEqual((states["git"], states["agent-links"], states["vscode"]), ("changed", "changed", "ok"))
@@ -350,7 +350,7 @@ class RealRepoTests(unittest.TestCase):
     def test_dt_link_installed_by_fix_links_resolves_repo(self):
         link = self.home / ".local/bin/dt"
         self.assertTrue(link.is_symlink(), "bootstrap --fix-links did not link dt")
-        self.assertEqual(link.resolve(), (self.repo / "tools/dt.py").resolve())
+        self.assertEqual(link.resolve(), (self.repo / "utils/tools/dt.py").resolve())
         self.restrict("omp")
         env = {k: v for k, v in self.env.items() if k != "DT_REPO"}
         result = subprocess.run([str(link), "--json"], cwd=str(self.base), env=env, stdin=subprocess.DEVNULL,
