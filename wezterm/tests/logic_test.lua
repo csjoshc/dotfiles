@@ -854,7 +854,12 @@ local function mock_lease_pool(cwd, treehouse)
 	wezterm.run_child_process = function(args)
 		local line = table.concat(args, " ")
 		if args[3] == "--repository-root" then
-			return true, cwd:find("^/work/") and wezterm.json_encode(cwd) or "null", ""
+			local root = cwd:find("^/work/") and wezterm.json_encode(cwd) or "null"
+			if args[5] ~= "--holder" then return true, root, "" end
+			-- The lease label comes from the real script, so E3c checks the prefix it owns.
+			local ok, holder, err = run({ host_python, args[2], "--holder" })
+			check("the lease script prints a holder label", ok, err)
+			return true, root .. "\n" .. (holder or ""), ""
 		end
 		if args[3] == "--native-argv" then
 			-- The GUI hangs on an executable that is missing, so the platform python is load-bearing.
