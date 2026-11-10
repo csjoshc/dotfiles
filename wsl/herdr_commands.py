@@ -391,11 +391,17 @@ def review(client):
             time.sleep(.05)
 
 
+def inspector(client):
+    import herdr_agentglass
+
+    herdr_agentglass.toggle(client)
+
+
 COMMANDS = {
     ("to-tab",): to_tab, ("to-space",): to_space, ("scrollback",): scrollback, ("pick",): pick_pane,
     ("swap",): lambda client: pick_pane(client, swap=True), ("workspace",): workspace, ("close",): close,
     ("menu",): menu, ("broadcast",): broadcast, ("appearance",): toggle_appearance,
-    ("review",): review,
+    ("review",): review, ("agentglass",): inspector,
     ("scroll", "up"): lambda client: scroll(client, 1), ("scroll", "down"): lambda client: scroll(client, -1),
 }
 WITH_ARGUMENT = {"tab-select": tab_select, "quick-select": quick_select}
