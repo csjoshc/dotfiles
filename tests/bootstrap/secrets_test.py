@@ -56,10 +56,11 @@ def secrets_setup(box, home: Path) -> None:
 def test_a_dry_run_creates_nothing_while_no_name_is_declared(sandbox):
     # red-first: exempt characterization of the shell suite this file replaced
     home = sandbox.home("home")
+    before = sorted(home.rglob("*"))
     result = sandbox.result(home, "--secrets", "--dry-run")
     out = result.stdout
     assert result.returncode == 0, out
-    assert not (home / ".config").exists()
+    assert sorted(home.rglob("*")) == before
     assert re.search(r"^skip .*work\.env: no work names", out, re.M), out
     assert re.search(r"^create .*work\.env", out, re.M) is None, out
     assert re.search(r"^skip .*personal\.env: no personal names", out, re.M), out

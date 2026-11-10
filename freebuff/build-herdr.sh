@@ -18,10 +18,12 @@ BINARY=$CONFIG_DIR/freebuff
 METADATA=$CONFIG_DIR/freebuff-metadata.json
 STAMP=$CONFIG_DIR/freebuff-herdr.stamp
 PATCH=$REPO/freebuff/patches/herdr-agent-state.patch
-case $(uname -m) in
-  x86_64) TARGET=linux-x64 ;;
-  aarch64|arm64) TARGET=linux-arm64 ;;
-  *) echo "error: unsupported architecture $(uname -m); this build targets Linux" >&2; exit 1 ;;
+case $(uname -s)-$(uname -m) in
+  Linux-x86_64) TARGET=linux-x64 ;;
+  Linux-aarch64|Linux-arm64) TARGET=linux-arm64 ;;
+  Darwin-x86_64) TARGET=darwin-x64 ;;
+  Darwin-arm64) TARGET=darwin-arm64 ;;
+  *) echo "error: unsupported host $(uname -s) $(uname -m); this build targets Linux and macOS on x64 and arm64" >&2; exit 1 ;;
 esac
 PATCH_SHA=$(python3 -c 'import hashlib,sys;print(hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest())' "$PATCH")
 
@@ -58,6 +60,11 @@ fi
 bun_bin=$(command -v bun || true)
 if [[ -z $bun_bin && -x $HOME/.bun/bin/bun ]]; then bun_bin=$HOME/.bun/bin/bun; fi
 if [[ -z $bun_bin ]]; then
+  # Homebrew ships bun, so a Mac takes it from the Brewfile and never from this download.
+  if [[ $TARGET == darwin-* ]]; then
+    echo "error: bun is missing; brew bundle installs it (Brewfile)" >&2
+    exit 1
+  fi
   echo "installing bun $BUN_VERSION to $HOME/.bun"
   # The installer appends PATH lines to the shell rc it finds; a throwaway HOME keeps a
   # dotfiles-managed rc untouched, while BUN_INSTALL still points at the real ~/.bun.
