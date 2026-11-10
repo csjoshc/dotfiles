@@ -191,38 +191,49 @@ def workspace(client):
 
 def close(client):
     pane = client.current()
-    before = leases.snapshot(pane["pane_id"], client.env)
+    try:
+        before = leases.snapshot(pane["pane_id"], client.env)
+    except (FileNotFoundError, ValueError):
+        # A foreground leader can be mid-exec or mid-exit; retry once against a settled read.
+        time.sleep(.1)
+        before = leases.snapshot(pane["pane_id"], client.env)
     argv = before["argv"]
     program = Path(argv[1] if len(argv) > 1 and Path(argv[0]).stem in {"node", "bun"} else argv[0]).stem
-    quit_command = {"claude": "/exit", "codex": "/quit"}.get(program)
-    if quit_command:
-        client.call("pane.send_keys", pane_id=pane["pane_id"], keys=["Ctrl+c"])
-        time.sleep(.3)
-        try:
-            now = leases.snapshot(pane["pane_id"], client.env)
-        except FileNotFoundError:
-            return
-        if (now["pid"], now["start"]) == (before["pid"], before["start"]):
-            client.call("pane.send_input", pane_id=pane["pane_id"], text=quit_command, keys=["Enter"])
-        deadline = time.monotonic() + 5
-        while time.monotonic() < deadline:
-            try:
-                if leases.process(before["pid"]).start != before["start"]:
-                    break
-            except FileNotFoundError:
-                break
-            time.sleep(.1)
+    quit_command = {"claude": "/exit", "codex": "/quit", "devin": "/exit"}.get(program)
+    if quit_command and program == "devin" and "acp" in argv[1:]:
+        # `devin acp` reads JSON-RPC on stdin; text typed into it is protocol garbage.
+        quit_command = None
     try:
-        current = client.get(pane["pane_id"])
-        if current["terminal_id"] != pane["terminal_id"]:
-            raise ValueError("Herdr terminal changed while closing")
-        try:
-            now = leases.snapshot(pane["pane_id"], client.env)
-            allowed = {(before["pid"], before["start"]), (before["root_pid"], before["root_start"])}
-            if now["root_start"] != before["root_start"] or (now["pid"], now["start"]) not in allowed:
-                raise ValueError("Herdr foreground changed while closing")
-        except FileNotFoundError:
-            pass
+        if quit_command:
+            client.call("pane.send_keys", pane_id=pane["pane_id"], keys=["Ctrl+c"])
+            time.sleep(.3)
+            try:
+                now = leases.snapshot(pane["pane_id"], client.env)
+            except FileNotFoundError:
+                return
+            if (now["pid"], now["start"]) == (before["pid"], before["start"]):
+                client.call("pane.send_input", pane_id=pane["pane_id"], text=quit_command, keys=["Enter"])
+            deadline = time.monotonic() + 5
+            while time.monotonic() < deadline:
+                try:
+                    if leases.process(before["pid"]).start != before["start"]:
+                        break
+                except FileNotFoundError:
+                    break
+                time.sleep(.1)
+            # Only the agent wait gives the pane time to change, so only then is its identity
+            # rechecked; an immediate close has nothing to verify, and a churning foreground
+            # (devin's tool calls) must not refuse it.
+            current = client.get(pane["pane_id"])
+            if current["terminal_id"] != pane["terminal_id"]:
+                raise ValueError("Herdr terminal changed while closing")
+            try:
+                now = leases.snapshot(pane["pane_id"], client.env)
+                allowed = {(before["pid"], before["start"]), (before["root_pid"], before["root_start"])}
+                if now["root_start"] != before["root_start"] or (now["pid"], now["start"]) not in allowed:
+                    raise ValueError("Herdr foreground changed while closing")
+            except FileNotFoundError:
+                pass
         client.close(pane["pane_id"])
     except HerdrError as error:
         if error.code != "pane_not_found":

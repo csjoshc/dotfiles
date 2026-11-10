@@ -12,8 +12,8 @@ local M = {}
 local close_now = act.CloseCurrentPane({ confirm = false })
 
 -- Closing a pane kills a coding agent with SIGHUP mid-turn, which can cut off a tool call or a
--- file write. These agents get their own exit command first; only these two are verified.
-local AGENT_EXIT = { claude = "/exit", codex = "/quit" }
+-- file write. These agents get their own exit command first; only these are verified.
+local AGENT_EXIT = { claude = "/exit", codex = "/quit", devin = "/exit" }
 local INTERPRETERS = { node = true, bun = true }
 local EXIT_WAIT_MS, EXIT_POLL_MS = 5000, 250
 
@@ -176,6 +176,12 @@ local function agent_exit_command(command)
 	local function stem(path) return path and (path:gsub("^.*[/\\]", ""):gsub("%.%w+$", "")) end
 	local name = stem(argv[1])
 	if INTERPRETERS[name] then name = stem(argv[2]) end
+	if name == "devin" then
+		-- `devin acp` reads JSON-RPC on stdin; typed text is protocol garbage, so it closes at once.
+		for _, arg in ipairs(argv) do
+			if arg == "acp" then return nil end
+		end
+	end
 	return name and AGENT_EXIT[name]
 end
 
