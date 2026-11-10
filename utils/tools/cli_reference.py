@@ -18,6 +18,9 @@ CLIS = (
     ("dt", "utils/tools/dt.py", [("dt", "main_parser"), ("dt up", "up_parser"), ("dt lint", "lint_parser")]),
     ("harness-apply", "harness/apply.py", [("harness/apply.py", "build_parser")]),
     ("harness-probe", "utils/tools/harness_probe.py", [("utils/tools/harness_probe.py", "build_parser")]),
+    ("secrets", "bin/secrets.py", [("secrets", "build_parser"), ("secrets describe", "describe_parser"),
+                                   ("secrets lint", "lint_parser"), ("secrets encrypt", "encrypt_parser"),
+                                   ("secrets edit", "edit_parser")]),
     ("terminal-bindings", "utils/tools/terminal_bindings.py", [("utils/tools/terminal_bindings.py", "build_parser")]),
 )
 FRONT = "---\ntags: [cli]\n---\n"

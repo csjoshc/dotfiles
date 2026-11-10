@@ -19,6 +19,7 @@ BASE_LINKS=(
   bin/guard/warn-leave-main.sh "$HOME/.config/git/warn-leave-main"
   bin/memory-context.sh       "$HOME/.local/bin/agent-memory-context"
   bin/notes-store-check.sh    "$HOME/.local/bin/notes-store-check"
+  bin/secrets.py              "$HOME/.local/bin/secrets"
   # cc-safety-net's user policy: our secret stores on top of its built-in .env and SSH rules.
   config/cc-safety-net/policy.json "$HOME/.cc-safety-net/policy.json"
   # The one global agent memory file is versioned here so every machine gets the same rules.

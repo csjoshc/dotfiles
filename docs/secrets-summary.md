@@ -30,11 +30,14 @@ Store paths and the blank template are in [secrets reference](./secrets-referenc
 ## Credential access
 
 Access must work on macOS and on Linux under WSL, without depending on macOS Keychain.
-Prefer an existing cross-platform credential manager or native lookup, verified by actual storage and access behavior.
-Where none exists, use an explicitly owned private file as a plaintext fallback.
+A store is a dotenv file encrypted in place with sops, unlocked by an age key that lives on the machine, so a read never prompts.
+`secrets encrypt <work|personal>` seals a store and creates the key on first use; `secrets edit` changes values; `secrets lint` checks the setup and `secrets describe` shows how a tool gets a variable ([CLI reference](./cli/secrets.md)).
+The key file keeps values out of greps, backups, commits and an agent's stray read; it does not stop a process running as you.
+Back the key up: a store cannot be decrypted without it.
+A plaintext store still reads, and `secrets lint` reports it; WSL keeps plaintext until its package list carries sops and age.
 On WSL, the Linux-side consumer and credential path take priority.
 Never export a store globally, print values, copy them into config, or fall back across accounts.
-When native lookup is unavailable, `skills/shared/credential_exec.py` is the one tested launch boundary; it delivers credentials only.
+`skills/shared/credential_exec.py` is the one tested launch boundary: it decrypts in memory and delivers only the variables a consumer names.
 
 ## Per-consumer procedure
 
