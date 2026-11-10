@@ -95,7 +95,7 @@ def test_encrypt_leaves_no_plaintext_and_the_launcher_still_delivers_the_value(h
     assert FAKE not in home.work.read_text() and "sops_version=" in home.work.read_text()
     assert (home.work.stat().st_mode & 0o777, home.key.stat().st_mode & 0o777) == (0o600, 0o600)
     remaining = home.problems()
-    assert len(remaining) == 1 and remaining[0].startswith("empty in work.env: CONFLUENCE_URL -> "), remaining
+    assert remaining == ["empty in work.env: CONFLUENCE_URL -> fill them in with: secrets edit work"]
     work = json.loads(home.run("describe", "--json").stdout)["stores"][0]
     assert (work["backend"], work["names"]) == ("sops", {"JIRA_API_TOKEN": "set", "CONFLUENCE_URL": "empty"})
     child = subprocess.run(
@@ -105,6 +105,8 @@ def test_encrypt_leaves_no_plaintext_and_the_launcher_still_delivers_the_value(h
     assert (child.returncode, child.stdout.strip()) == (0, FAKE), child.stderr
     again = home.run("encrypt", "work")
     assert again.returncode == 0 and "already encrypted" in again.stdout
+    piped = home.run("edit", "work")
+    assert piped.returncode == 1 and "needs a terminal" in piped.stderr, "a script cannot read values through edit"
 
 
 @needs_sops

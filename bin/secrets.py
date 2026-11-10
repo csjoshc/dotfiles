@@ -194,6 +194,10 @@ def edit(argv: list[str]) -> int:
     if backend(path) != "sops":
         print(f"secrets: {path} is not encrypted; run: secrets encrypt {name}", file=sys.stderr)
         return 1
+    # sops shows the values to $EDITOR; without a terminal that is a script reading them, not a person.
+    if not (sys.stdin.isatty() and sys.stdout.isatty()):
+        print("secrets: edit needs a terminal; run it yourself in a shell", file=sys.stderr)
+        return 1
     program = credential_exec.program("sops", env())
     if not program:
         raise SystemExit("secrets: sops is not installed; brew bundle installs it (Brewfile)")

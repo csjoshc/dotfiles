@@ -265,3 +265,4 @@ def test_setup_never_writes_into_an_encrypted_store(phase):
     assert re.search(r"^missing .*work\.env.*CONFLUENCE_API_TOKEN, CONFLUENCE_USERNAME.*secrets edit work", out, re.M), out
     assert re.search(r"^  JIRA_API_TOKEN: set$", out, re.M) and re.search(r"^  CONFLUENCE_URL: empty$", out, re.M), out
     assert "sops_" not in out, out
+    assert re.search(r"^Variables .*secrets edit work, never by hand", out, re.M), out
