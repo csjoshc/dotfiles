@@ -397,7 +397,7 @@ Register it once with `./bootstrap.sh --add-vault ~/notes`; a vault per project 
 
 - Secret names live in templates: the tracked base declares none. A registered pack declares its work or personal names through a `~/.config/secrets/templates.d/NN-<pack>-<file>.example` overlay; without one, `--secrets` prints `skip` for that store and stays silent.
   Values in the corresponding `~/.config/secrets/{work,personal}.env` files (dir 700, files 600).
-  On Mac each file is encrypted in place with sops (`secrets encrypt <work|personal>`) and unlocked by the age key at `~/.config/sops/age/keys.txt`, which never prompts; back that key up.
+  On Mac each file is encrypted in place with sops (`secrets encrypt <work|personal>`) and unlocked by the age key at `~/.config/sops/age/keys.txt`, which never prompts; the key belongs to this machine, and any copy stays under `~/.config/sops/`, where agents cannot read.
   `secrets lint` checks the setup, `secrets describe` shows how a tool gets a variable, and `secrets edit` changes a value; `--secrets` never writes into an encrypted file.
   WSL keeps plaintext files until `wsl/packages.tsv` carries sops and age.
   Never print a value.

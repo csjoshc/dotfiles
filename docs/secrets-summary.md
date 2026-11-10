@@ -33,7 +33,8 @@ Access must work on macOS and on Linux under WSL, without depending on macOS Key
 A store is a dotenv file encrypted in place with sops, unlocked by an age key that lives on the machine, so a read never prompts.
 `secrets encrypt <work|personal>` seals a store and creates the key on first use; `secrets edit` changes values; `secrets lint` checks the setup and `secrets describe` shows how a tool gets a variable ([CLI reference](./cli/secrets.md)).
 The key file keeps values out of greps, backups, commits and an agent's stray read; it does not stop a process running as you.
-Back the key up: a store cannot be decrypted without it.
+Each machine has its own key and its own stores, so the key never leaves the machine: keep any copy under `~/.config/sops/`, where agents cannot read, and not in a cloud password manager.
+Losing the key or the machine means regenerating the tokens and running `secrets encrypt` again.
 A plaintext store still reads, and `secrets lint` reports it; WSL keeps plaintext until its package list carries sops and age.
 On WSL, the Linux-side consumer and credential path take priority.
 Never export a store globally, print values, copy them into config, or fall back across accounts.
