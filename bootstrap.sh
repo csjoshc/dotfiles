@@ -215,6 +215,11 @@ if ! python3 "$REPO/utils/tools/python_runtime.py" --check >/dev/null; then
   fi
 fi
 
+# The inspector's Herdr plugin (docs/agentglass.md); the script holds the pin and skips without Herdr.
+if (( DRY )); then echo "[dry-run] python3 wezterm/herdr/agentglass_plugin.py --install"
+else python3 "$REPO/wezterm/herdr/agentglass_plugin.py" --install || INCOMPLETE=1
+fi
+
 if ! omp_status >/dev/null; then
   if (( DRY )); then echo "[dry-run] install the latest OMP to ~/.local/bin"
   else curl -fsSL https://raw.githubusercontent.com/can1357/oh-my-pi/main/scripts/install.sh | bash -s -- --binary

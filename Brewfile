@@ -13,6 +13,9 @@ brew "treehouse"
 # Mac WezTerm backends (wezterm/lib/frontend.lua): Herdr is the default, tmux the explicit backup.
 # Chafa encodes Kitty graphics for inline images under Herdr.
 brew "herdr"
+# The Herdr inspector split (prefix+i, docs/agentglass.md); not in homebrew-core, so its author's tap.
+tap "bjoernschotte/tap"
+brew "bjoernschotte/tap/agentglass"
 brew "chafa"
 brew "tmux"
 brew "git-lfs"

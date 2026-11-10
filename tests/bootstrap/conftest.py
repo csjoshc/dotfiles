@@ -71,6 +71,8 @@ class Sandbox:
         # Relative, so each clone's harness/ resolves its own package, not the base's.
         (self.bin / "cc-safety-net").symlink_to(os.path.relpath(cli, self.bin))
         self.stub("npm", "exit 0")
+        # bootstrap.sh installs the agentglass plugin through herdr; the real one would fetch it from GitHub.
+        self.stub("herdr", "exit 0")
         # home() answers the python-tooling check, so this is only a guard against a download.
         self.stub("uv", "exit 0")
         # utils/lib/skills.sh drives skillshare; without this stub a run would call the real binary against

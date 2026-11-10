@@ -1,4 +1,6 @@
 """The reviewr plugin pin, the config link attach.py keeps and the drift report dt runs (BOM.md, WezTerm)."""
+from __future__ import annotations
+
 import json
 import os
 import shlex
@@ -21,15 +23,15 @@ def config_link(env):
     return herdr_home(env) / "plugins/config" / PLUGIN / "config.toml"
 
 
-def installed(env):
-    """reviewr's entry in Herdr's plugins.json, read without a server; None when absent or unreadable."""
+def installed(env: dict[str, str], plugin: str = PLUGIN) -> dict | None:
+    """A plugin's entry (reviewr's by default) in Herdr's plugins.json, read without a server; None when absent or unreadable."""
     try:
         registry = json.loads((herdr_home(env) / "plugins.json").read_text())
     except (OSError, ValueError):
         return None
     if not isinstance(registry, list):
         return None
-    return next((item for item in registry if isinstance(item, dict) and item.get("plugin_id") == PLUGIN), None)
+    return next((item for item in registry if isinstance(item, dict) and item.get("plugin_id") == plugin), None)
 
 
 def link_config(env, target):

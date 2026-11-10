@@ -1,7 +1,7 @@
 ---
-tags: [herdr, wezterm, agents, opt-in]
+tags: [herdr, wezterm, agents]
 ---
-# Agentglass inspector (opt-in)
+# Agentglass inspector
 
 Herdr owns the panes. WezTerm is only the terminal frontend. This feature does not
 modify agent TUIs, parse their screen output, or start another multiplexer.
@@ -16,31 +16,33 @@ passed through `AGH_TARGET`: agentglass opens that live agent session when its
 session registry can match the pane, otherwise it displays the session list.
 The underlying agentglass TUI still allows normal navigation.
 
-## Install manually
+## Install
 
-This is opt-in on **macOS and inside WSL** (not Windows PowerShell). After native
-Linux bootstrap exists, install inside native Linux in the same way.
+Both bootstraps install it on **macOS and inside WSL** (not Windows PowerShell).
+Native Linux follows once its bootstrap exists.
 
-1. Install the [agentglass binary](https://github.com/BjoernSchotte/agentglass)
-   using its reviewed release instructions. On macOS, the upstream Homebrew
-   command is `brew install bjoernschotte/tap/agentglass`. On WSL, upstream
-   offers a checksummed Linux release installer; review it and pin a version
-   rather than treating a remote shell script as a bootstrap dependency.
-2. Check `agentglass --version --json` has CLI contract **1 or newer**
-   (agentglass **2026.10.6** or newer).
-3. Install the [agentglass Herdr plugin](https://github.com/BjoernSchotte/agentglass-herdr)
-   at the reviewed commit below, in the **same OS environment as Herdr**:
+- **Binary, Mac:** `Brewfile` declares `bjoernschotte/tap/agentglass`, from the author's tap
+  because it is not in homebrew-core; the formula pins each release archive's SHA256.
+- **Binary, WSL:** `wsl/packages.tsv` declares the Linux release archive, **2026.10.6** or
+  newer (the first with CLI contract 1), checked against the release's SHA256 digest.
+  Only `agentglass` lands in `~/.local/bin`; the archive's `agentglass-mcp` is not installed.
+- **Plugin:** `bootstrap.sh` and `bootstrap-wsl.sh` run
+  `wezterm/herdr/agentglass_plugin.py --install`, which runs the pinned command below with
+  `--yes` when the plugin is missing or at another commit:
 
-   ```sh
-   herdr plugin install BjoernSchotte/agentglass-herdr --ref e6c10faebeef88110258a1f95692fb75dff2d6b5
-   ```
+  ```sh
+  herdr plugin install BjoernSchotte/agentglass-herdr --ref e6c10faebeef88110258a1f95692fb75dff2d6b5
+  ```
 
-4. Reattach or reload Herdr, then press Ctrl+B, I in an agent pane.
-
-No bootstrap, `dt up`, or managed hook installs this third-party plugin automatically.
-Missing or disabled plugins produce a command error with the install hint.
-Agentglass's own binaries and version are kept outside the dotfiles managed BOM
-until live host acceptance establishes the upgrade policy.
+The pin is `COMMIT` in `wsl/herdr_agentglass.py`; that commit is plain shell with no build step.
+To upgrade, change the pin and rerun bootstrap, not `herdr plugin update`.
+A machine without Herdr skips the plugin, so on WSL (where Herdr is a manual install, `BOM.md`)
+rerun `bootstrap-wsl.sh` once Herdr is in; `--no-packages` skips it too.
+`dt` is advisory: the `herdr-agentglass` component reports a missing or off-pin plugin with
+that command, and `dt up` never runs it.
+The binary is covered by the `brew` component on Mac and `wsl-packages` on WSL.
+Then reattach or reload Herdr and press Ctrl+B, I in an agent pane.
+A missing or disabled plugin produces a command error with the install hint.
 
 ## Scope and safeguards
 
@@ -65,7 +67,8 @@ until live host acceptance establishes the upgrade policy.
 Run the headless contract tests:
 
 ```sh
-uv run pytest -q -p no:xdist wezterm/tests/herdr_agentglass_test.py wezterm/tests/herdr_config_test.py
+uv run pytest -q -p no:xdist wezterm/tests/herdr_agentglass_test.py wezterm/tests/herdr_config_test.py \
+  tests/terminal/herdr_agentglass_plugin_test.py
 ```
 
 *See also: [terminal overview](./terminals.md) · [Windows terminal](./windows/terminal.md)*

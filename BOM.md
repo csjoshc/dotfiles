@@ -251,10 +251,11 @@ Apps read these at launch; press-and-hold needs a logout.
   Herdr config is generated privately under `~/.local/state/dotfiles/herdr` (`XDG_STATE_HOME`) and shares the manual appearance state.
   Herdr owns detection, attention and notifications; existing managed hooks no-op there and remain available for backups.
   No Herdr hook installer competes with `harness/managed.json`.
-  Optional agentglass inspection uses Herdr `prefix+i` to toggle one right-hand split per tab.
-  It requires an agentglass binary with CLI contract 1 and the pinned `agentglass-herdr` plugin,
-  installed manually on Mac or in WSL; neither bootstrap nor `dt up` downloads them.
-  Setup, the plugin pin and test limits are in [Agentglass inspector](docs/agentglass.md).
+  Agentglass inspection uses Herdr `prefix+i` to toggle one right-hand split per tab.
+  It needs the agentglass binary (CLI contract 1: `Brewfile` from the `bjoernschotte/tap` tap on Mac, `wsl/packages.tsv` in WSL) and the pinned `agentglass-herdr` plugin.
+  Both bootstraps install the plugin through `wezterm/herdr/agentglass_plugin.py --install`, skipping a machine without Herdr; unlike reviewr it is plain shell with no build step.
+  `dt` reports a missing or off-pin plugin (`herdr-agentglass`) and `dt up` never installs it.
+  The pin, upgrades and test limits are in [Agentglass inspector](docs/agentglass.md).
   Herdr identifies `omp` but ships no screen manifest for it and loads no local one, so `harness/apply.py omp.herdr` links `wezterm/omp/herdr-state.js`, which reports OMP's state to its Herdr pane; do not also run `herdr integration install omp`.
 - Freebuff reports its own pane state to Herdr (idle, working, blocked, released on exit); the `~/.agents` files only add agents, so no link carries this.
   The published binary has no reporter, so `freebuff/build-herdr.sh` builds one: it clones the public mirror at `5d8bd24`, applies `freebuff/patches/herdr-agent-state.patch`, inlines the public client env, and installs the build next to the launcher's metadata, so plain `freebuff` reports with no wrapper or alias. `bootstrap-wsl.sh` runs it, and it installs bun 1.3.14 if missing.

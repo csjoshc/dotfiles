@@ -56,7 +56,7 @@ def test_runtime_files_a_component_ships_or_runs_are_owned_by_it():
         assert_owned("iterm2", f"wsl/{name}")
     for cid in ("wezterm-herdr", "windows-wezterm", "wsl-base"):
         for name in ("attach.py", "config.py", "bindings.json", "macros.py", "launch.py", "herdr-plugin.toml",
-                     "reviewr_plugin.py"):
+                     "reviewr_plugin.py", "agentglass_plugin.py"):
             assert_owned(cid, f"wezterm/herdr/{name}")
     assert_owned("wezterm-herdr", "wsl/herdr_backend.py")
     assert_owned("wezterm-herdr", "wsl/herdr_commands.py")
@@ -67,6 +67,14 @@ def test_reviewr_install_stays_a_reported_manual_step():
     entry = next(e for e in manifest()["components"] if e["id"] == "herdr-reviewr")
     assert (entry["owns"], entry["apply"], entry["platforms"]) == ([], None, ["mac", "linux"])
     assert entry["check"] == ["python3", "-B", "wezterm/herdr/reviewr_plugin.py"]
+
+
+def test_agentglass_plugin_is_reported_and_only_bootstrap_installs_it():
+    """dt is advisory for it: the check prints the pinned command, and dt up has nothing to run."""
+    entry = next(e for e in manifest()["components"] if e["id"] == "herdr-agentglass")
+    assert (entry["owns"], entry["apply"], entry["platforms"]) == ([], None, ["mac", "linux"])
+    assert entry["check"] == ["python3", "-B", "wezterm/herdr/agentglass_plugin.py"]
+    assert entry["installed"] == [*entry["check"], "--installed"]
 
 
 def test_wsl_harness_parts_match_wsl_config():

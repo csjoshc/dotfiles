@@ -13,6 +13,9 @@ from dtcase import ROOT
 from shared_tree import clone_renamed
 from skills_stub import STUB_SKILL, install_step, pin_stub_skill, pinned
 
+sys.path.insert(0, str(ROOT / "wsl"))
+from herdr_agentglass import COMMIT, PLUGIN  # noqa: E402
+
 # The class setup runs bootstrap.sh --fix-links on a copy of this checkout.
 pytestmark = pytest.mark.e2e
 
@@ -104,6 +107,11 @@ def build_seed(base: Path) -> None:
     (package / "package.json").write_text('{"name": "cc-safety-net"}\n')
     stub(package / "dist/bin", "cc-safety-net.js", "echo '{\"permissionDecision\":\"deny\"}'")
     (seed / ".local/bin/cc-safety-net").symlink_to("../lib/node_modules/cc-safety-net/dist/bin/cc-safety-net.js")
+    # Herdr's registry as bootstrap.sh leaves it, the agentglass plugin at its pin: the herdr-agentglass
+    # row reads only this file, and the machine's own herdr on PATH turns the row on.
+    registry = seed / ".config/herdr/plugins.json"
+    registry.parent.mkdir(parents=True)
+    registry.write_text(json.dumps([{"plugin_id": PLUGIN, "source": {"resolved_commit": COMMIT}}]))
     build = {**env_for(base, seed, base / "unused"), "DT_TEST_BREW_MARK": str(base / "brew.mark")}
     subprocess.run(["./bootstrap.sh", "--fix-links"], cwd=repo, env=build, check=True, capture_output=True,
                    stdin=subprocess.DEVNULL)

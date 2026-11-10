@@ -1,4 +1,4 @@
-"""Optional agentglass inspector in a Herdr-owned split; no agent TUI modifications."""
+"""The agentglass inspector in a Herdr-owned split; no agent TUI modifications."""
 import fcntl
 import os
 import shlex
@@ -8,7 +8,8 @@ from herdr_backend import HerdrError, runtime_directory
 PLUGIN = "agentglass"
 SOURCE = "dotfiles:agentglass"
 TOKEN = "dotfiles_inspector"
-# Reviewed upstream agentglass-herdr revision; installation is deliberately manual.
+# Reviewed upstream agentglass-herdr revision (2026-10-07, plain shell, no build step); a commit,
+# because a tag can move. wezterm/herdr/agentglass_plugin.py installs it for both bootstraps.
 COMMIT = "e6c10faebeef88110258a1f95692fb75dff2d6b5"
 INSTALL = shlex.join(["herdr", "plugin", "install", "BjoernSchotte/agentglass-herdr", "--ref", COMMIT])
 
