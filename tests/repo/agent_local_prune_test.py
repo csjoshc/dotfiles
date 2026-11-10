@@ -143,3 +143,21 @@ def test_act_skips_an_entry_touched_after_the_dry_run(tmp_path, capsys):
     assert prune.act(target, [entry], 14) == 1
     assert path.exists()
     assert "changed since the dry run" in capsys.readouterr().out
+
+
+def test_an_unreadable_scratch_dir_is_refused_and_the_run_continues(tmp_path, capsys):
+    target = build(tmp_path)
+    locked = target / "orca-locked"
+    (locked / "inner").mkdir(parents=True)
+    (locked / "inner" / "f").write_text("x")
+    for path in (locked / "inner" / "f", locked / "inner", locked):
+        os.utime(path, (OLD, OLD))
+    locked.chmod(0o500)
+    (locked / "inner").chmod(0o000)
+    try:
+        assert prune.main([str(target), "--apply"]) == 1
+        assert "refused orca-locked" in capsys.readouterr().out
+        assert not (target / "a.log").exists()  # entries after the locked one still ran
+    finally:
+        (locked / "inner").chmod(0o700)
+        locked.chmod(0o700)

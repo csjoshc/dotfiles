@@ -135,10 +135,15 @@ def act(target: Path, entries: list[Entry], days: int, now: float | None = None)
             print(f"refused {rel}: {reason}")
             refused += 1
             continue
-        if entry.path.is_dir():
-            shutil.rmtree(entry.path)
-        else:
-            entry.path.unlink()
+        try:
+            if entry.path.is_dir():
+                shutil.rmtree(entry.path)
+            else:
+                entry.path.unlink()
+        except OSError as error:
+            print(f"refused {rel}: {error.strerror or error}")
+            refused += 1
+            continue
         print(f"removed {rel}")
     return refused
 
