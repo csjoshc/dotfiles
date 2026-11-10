@@ -212,6 +212,19 @@ class BaseTests(unittest.TestCase):
         self.assertEqual(self.run_base().returncode, 0)
         self.assertEqual(self.run_base('wsl_shell_status').returncode, 0)
 
+    def test_fresh_editor_config_and_herdr_worktree_links(self):
+        result = self.run_base()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for target, source in [(self.home / '.config/fresh/config.json', 'fresh/config.json'),
+                               (self.home / '.config/fresh/init.ts', 'fresh/init.ts'),
+                               (self.home / '.config/fresh/themes', 'fresh/themes'),
+                               (self.home / '.local/bin/herdr-worktree', 'wsl/herdr_worktree.py')]:
+            with self.subTest(target=target):
+                self.assertTrue(target.is_symlink())
+                self.assertEqual(target.resolve(), (self.repo / source).resolve())
+        self.assertEqual(self.run_base().returncode, 0)
+        self.assertEqual(self.run_base('wsl_shell_status').returncode, 0)
+
     def test_base_setup_without_neovim_preserves_existing_editor_config(self):
         editor = self.home / ".config/nvim"
         editor.mkdir(parents=True)
