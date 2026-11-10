@@ -27,6 +27,6 @@ Windows uses WezTerm over WSL; WezTerm translates the Mac shortcuts for Windows.
 
 ## More detail
 
-[Overview](docs/overview.md) links to all operation guides: bootstrap, agent status, hooks/guards, packs, secrets, VSCode setup, and Windows parity docs.
+[Docs index](docs/overview.md) links every topic page: setup, `dt`, agents, hooks and guards, terminals, packs, secrets, VS Code, Windows and decisions.
 [Pack template](work_template/README.md) documents the layout and contract for a private pack.
 [WezTerm API gotchas](wezterm/docs/api-gotchas.md) records constraints to check before changing its Lua config.

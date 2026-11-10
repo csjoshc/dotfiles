@@ -159,16 +159,17 @@
       "title": "agent memory file and helper links",
       "platforms": ["mac"],
       "owns": [
+        "bin/**",
         "bootstrap.sh",
-        "claude/themes/**",
+        "config/**",
         "freebuff/**",
         "lib/common.sh",
         "lib/links.sh",
+        "theme/claude-orange.json",
         "tools/dt.py",
         "tools/dt_core.py",
         "tools/dt_process.py",
         "tools/host_platform.py",
-        "utils/**",
         "wezterm/codex-notify.sh",
         "wezterm/notify.sh"
       ],
@@ -233,7 +234,7 @@
       "check": null,
       "apply": null,
       "activate": {"kind": "restart", "safe": false,
-                   "hint": "settings are never written by dt; follow docs/vscode-setup.md"},
+                   "hint": "settings are never written by dt; follow docs/dt.md#settings-migration"},
       "risk": "safe"
     },
     {
@@ -352,14 +353,6 @@
       "activate": {"kind": "none", "safe": true}
     },
     {
-      "id": "agents-md-length",
-      "title": "global agent memory file is under its cap",
-      "platforms": ["mac", "linux"],
-      "owns": [],
-      "check": ["lib/check.sh", "agents-md-length"],
-      "activate": {"kind": "none", "safe": true, "hint": "prune utils/config/global-agent-rules.md with the memory skill"}
-    },
-    {
       "id": "windows-host",
       "title": "Windows host setup and WSL foundation",
       "platforms": ["windows"],
@@ -398,7 +391,9 @@
       "title": "WSL shell, Git and terminal runtime",
       "platforms": ["linux"],
       "owns": [
+        "bin/**",
         "bootstrap-wsl.sh",
+        "config/**",
         "freebuff/**",
         "fresh/**",
         "git/**",
@@ -414,7 +409,6 @@
         "tools/dt_process.py",
         "tools/host_platform.py",
         "tools/python_runtime.py",
-        "utils/**",
         "wezterm/herdr/**",
         "wezterm/tmux/**",
         "wsl/*.py",

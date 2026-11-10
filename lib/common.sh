@@ -122,11 +122,11 @@ guard_install() {
 }
 
 # cc-safety-net reads rule files only as real files: it treats a symlink as an unsafe path and then
-# applies no custom rules, without a word. So utils/config/cc-safety-net/rules is copied, never linked.
+# applies no custom rules, without a word. So config/cc-safety-net/rules is copied, never linked.
 # gh-gate is this repo's and is refreshed; rule.json also lists the user's own rulebooks, so an
 # existing one is kept and guard_status reports it when it does not list gh-gate.
 guard_rules_sync() {
-  local src=$REPO/utils/config/cc-safety-net/rules dst=${CC_SAFETY_NET_HOME:-$HOME/.cc-safety-net}/rules file
+  local src=$REPO/config/cc-safety-net/rules dst=${CC_SAFETY_NET_HOME:-$HOME/.cc-safety-net}/rules file
   for file in gh-gate/rulebook.json rule.json; do
     # A link would also make cp write through it into its target, so make it a file first.
     if [[ -L $dst/$file ]]; then
@@ -167,7 +167,7 @@ guard_status() {
   fi
   # The probe passes on an old copy too, so a rule added after a pull would never go live.
   local installed=${CC_SAFETY_NET_HOME:-$HOME/.cc-safety-net}/rules/gh-gate/rulebook.json
-  cmp -s "$REPO/utils/config/cc-safety-net/rules/gh-gate/rulebook.json" "$installed" && return 0
+  cmp -s "$REPO/config/cc-safety-net/rules/gh-gate/rulebook.json" "$installed" && return 0
   echo "DRIFT    $installed is stale (rerun bootstrap.sh, or bootstrap-wsl.sh in WSL)"
   return 1
 }

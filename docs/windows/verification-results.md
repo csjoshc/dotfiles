@@ -1,25 +1,11 @@
-# Windows port verification
+---
+tags: [windows, tests, results]
+---
+# Windows local results
 
-Run these checks from the repository root after changing Windows or WSL code:
+## WSL2 test run
 
-- `pwsh -File windows/tests/run.ps1` runs native PowerShell, `dt`, terminal evidence and syntax checks.
-- `pwsh -File wezterm/tests/run.ps1` checks native fallback, the Windows tmux default, and the real Windows/WSL boundary.
-- `pwsh -File windows/tests/run.ps1 -AllFrontends` runs those checks with the native bridge and shared WSL suite.
-- `bash wsl/tests/run.sh` — Linux runtime contracts, run inside WSL.
-- `bash wsl/tests/run.sh --acceptance` — WSL live compiler and tmux acceptance, run inside WSL.
-- `python windows/tests/wsl_bridge.py -v` — native bridge, WSL path and startup-vault checks.
-- `python -B tools/dt.py` - read-only status for the configured host and WSL environment.
-
-## Interactive checks
-
-- `pwsh -File windows/tests/obsidian_acceptance.ps1` checks the Obsidian renderer and registered startup vaults. Launch Obsidian normally before running it.
-- Set `WEZTERM_TEST_TMUX_GUI=1` and run `python -X utf8 -B wezterm/tests/windows_tmux_test.py -v` from a Windows desktop to test moving a live WSL pane into another window. The test owns its WezTerm process and tmux socket.
-
-The WSL test suite needs a Git checkout because it exercises repository enrollment. Offline contracts do not establish authenticated agent workflows, native keyboard or mouse input, or real remote vault synchronization. See [the Windows guide](windows.md) for setup behavior and platform differences.
-
-## Local results
-
-2026-11-05, WSL2 Ubuntu-24.04 (DESKTOP-8VVG9PU): tmux 3.6a, Git 2.56.0, Node 24.22.0, PowerShell 7.6.9 and WezTerm nightly 20261010.
+2026-11-05, WSL2 Ubuntu-24.04 : tmux 3.6a, Git 2.56.0, Node 24.22.0, PowerShell 7.6.9 and WezTerm nightly 20261010.
 At the time of this comparison, `a55cc6d` (#126) was the last tree a green CI run covered; `c4d4ec3` was `origin/main`.
 
 | Check | `a55cc6d` | `c4d4ec3` |
@@ -55,3 +41,5 @@ This answers issue #187.
 - In a native WezTerm WSL pane (`TMUX` unset, `WEZTERM_PANE=0`) the fallback is what runs: `side-pane: no supported terminal; run this yourself:` plus the command, exit 1.
   That fallback is the expected result rather than a defect: `wezterm.exe cli --no-auto-start list` fails to reach the GUI socket (`failed to connect to Socket("gui-sock-6860")`) from WSL and from native PowerShell alike, so the WezTerm branch has no CLI to drive a split there.
   The tmux backend is the frontend that opens the pane, and this test pins `wezterm.exe` out of that branch.
+
+*See also: [verification](./verification.md) · [Windows index](../windows.md)*

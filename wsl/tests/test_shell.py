@@ -51,7 +51,7 @@ class BaseTests(unittest.TestCase):
         self.home.mkdir()
         self.repo = Path(self.tmp.name) / "repo with spaces"
         self.repo.mkdir()
-        for name in ["wsl", "linux", "lib", "git", "zsh", "utils", "tools", "fresh"]:
+        for name in ["wsl", "linux", "lib", "git", "zsh", "bin", "config", "tools", "fresh"]:
             shutil.copytree(ROOT / name, self.repo / name)
         self.env = dict(os.environ, HOME=str(self.home), GIT_CONFIG_NOSYSTEM="1",
                         GIT_CONFIG_GLOBAL=str(self.home / ".gitconfig"))
@@ -83,7 +83,7 @@ class BaseTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual((self.home / ".zshrc.pre-bootstrap.test").read_text(), "old shell\n")
         self.assertEqual((self.home / ".zshrc").resolve(), (self.repo / "wsl/zshrc").resolve())
-        self.assertEqual((self.home / "AGENTS.md").resolve(), (self.repo / "utils/config/global-agent-rules.md").resolve())
+        self.assertEqual((self.home / "AGENTS.md").resolve(), (self.repo / "config/global-agent-rules.md").resolve())
         self.assertFalse(os.path.isabs(os.readlink(self.home / ".zshrc")))
         self.assertFalse(os.path.isabs(os.readlink(self.home / ".codex/AGENTS.md")))
         self.assertEqual((self.home / ".AGENTS.md").resolve(), (self.home / "AGENTS.md").resolve())
@@ -307,7 +307,7 @@ class BaseTests(unittest.TestCase):
         result = self.run_base()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual((self.home / "AGENTS.md.pre-bootstrap.test").read_text(), "my memory\n")
-        self.assertEqual(memory.resolve(), (self.repo / "utils/config/global-agent-rules.md").resolve())
+        self.assertEqual(memory.resolve(), (self.repo / "config/global-agent-rules.md").resolve())
         self.assertEqual(subprocess.check_output(["git", "config", "--includes", "--global", "user.email"], env=self.env, text=True).strip(), "local@example.com")
         self.assertEqual(subprocess.check_output(["git", "config", "--includes", "--global", "commit.gpgsign"], env=self.env, text=True).strip(), "false")
 

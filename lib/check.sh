@@ -17,7 +17,7 @@ fi
 . "$REPO/lib/links.sh"
 . "$REPO/lib/status.sh"
 
-names="base-links wsl-base wsl-packages wezterm-shadow brew-shadow wezterm-build omp guard defaults packs vaults secrets skills agents-md-length app <bundle> login-home"
+names="base-links wsl-base wsl-packages wezterm-shadow brew-shadow wezterm-build omp guard defaults packs vaults secrets skills app <bundle> login-home"
 usage() { echo "usage: lib/check.sh <$names>" >&2; exit 2; }
 [[ $# -ge 1 ]] || usage
 
@@ -56,7 +56,6 @@ case $1 in
     [[ -z $out ]] || printf '%s\n' "$out"
     ! [[ $out =~ (^|$'\n')DRIFT[[:space:]] || $out =~ missing=[1-9] || $out =~ [[:space:]]MISSING[[:space:]] ]]
     ;;
-  agents-md-length) agents_md_length_status ;;
   app) [[ $# -eq 2 ]] || usage; [[ -d $APPS_DIR/$2 ]] ;;
   login-home) login_home ;;
   *) usage ;;

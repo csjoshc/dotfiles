@@ -1,10 +1,15 @@
+---
+tags: [secrets, reference, template]
+---
 # Secrets reference
 
-**Summary:** Outline for future consumer reconciliation entries. Fill in concrete steps as new consumers appear. Do not use this file to store any credential values or references.
+Blank template for consumer reconciliation entries, plus the known stores.
+Never store credential values or references here.
+The procedure is in [secrets overview](./secrets-summary.md#per-consumer-procedure).
 
-## Consumer reconciliation template
+## Consumer entry template
 
-### Consumer: <name>
+### Consumer: NAME
 
 - Launcher path:
 - Configuration roots:
@@ -18,29 +23,28 @@
 | Step | Expected outcome | Evidence location |
 |---|---|---|
 | Install link | Consumer reads config without launching | `dt --json` |
-| Read credential | Returns expected value on expected account | `<log or handoff path>` |
+| Read credential | Returns expected value on expected account | log or handoff path |
 | Reconcile twice | No further edits needed | diff output |
 
-## Legacy consumer migration tracker
+## Known stores
 
-Fill in each legacy consumer and mark decommissioned when proven.
+Existing consumers use `skills/shared/credential_exec.py` and the pack's `shell/example.zsh` pattern.
+Reader details for MCP definitions are in `skills/sync/MCP.md`.
 
-| Consumer | Old reader path | Target backend | Status | Proven date |
-|---|---|---|---|---|
-| example.zsh pattern | `skills/shared/credential_exec.py` | <target> | In progress | — |
+| Store | Path | Mode |
+|---|---|---|
+| Personal secrets | `~/.config/secrets/personal.env` | 600 |
+| Work secrets | `~/.config/secrets/work.env` | 600 |
+| MCP definitions | `~/.secrets/mcp.json` | - |
+| Private `mcp.d` | `<private-pack>/mcp.d/` | - |
 
-## Known stores and locations
+## Rotation and retention
 
-| Store | Path | Mode | Purpose |
-|---|---|---|---|
-| Personal secrets | `~/.config/secrets/personal.env` | 600 | Legacy; migrate to native backend |
-| Work secrets | `~/.config/secrets/work.env` | 600 | Legacy; merge into private pack BOM |
-| MCP definitions | `~/.secrets/mcp.json` | — | Per-consumer tool configs |
-| Private `mcp.d` | `<private-pack>/mcp.d/` | — | Employer tool definitions |
-
-## Retention and rotation rules
-
-- Revoke old credential after new path is verified and approved.
+- Rotate credentials at the owning store; relaunch only affected consumers.
+- Revoke old access after the new path is verified and approved.
+- Keep deployed reader paths intact until replacements pass verification.
 - Remove old shared imports before enabling private pack consumption for that consumer.
-- Never retain credentials that failed verification tests; fix or remove them immediately.
-- Record command, outcome, and any unproved boundary in the private BOM or local handoff.
+- Never retain credentials that failed verification; fix or remove them.
+- Record command, outcome and any unproved boundary in the private BOM or local handoff.
+
+*See also: [secrets overview](./secrets-summary.md)*

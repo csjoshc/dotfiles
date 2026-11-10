@@ -16,7 +16,7 @@
 ## Windows and Mac use the same entry point
 
 The shared skills source is the `skills/` subtree of the dotfiles checkout; skillshare (https://github.com/runkids/skillshare) links it into every agent's skill root.
-The config is `utils/config/skillshare.yaml`, linked to `~/.config/skillshare/config.yaml` by `bootstrap.sh` and `bootstrap-wsl.sh`; it is hand-written, never the output of `skillshare init`.
+The config is `config/skillshare.yaml`, linked to `~/.config/skillshare/config.yaml` by `bootstrap.sh` and `bootstrap-wsl.sh`; it is hand-written, never the output of `skillshare init`.
 It is not under a `skillshare/` directory because skillshare reads `<cwd>/skillshare/config.yaml` as a project config, so every command run from the repo root would fail to parse it.
 
 | Action | Command |
@@ -29,7 +29,7 @@ Bootstrap (phase 4), `bootstrap-wsl.sh` (`linux/lib/agents.sh`) and `dt` run `li
 `apply` needs the checkout's git: it refuses to remove a directory git tracks, so a `REPO` that is not a checkout never has a stale pin removed.
 Mode is `merge`: one symlink per skill, absolute path, and entries the tool itself installs stay, so Codex's `.system/` survives every run.
 Mac installs skillshare from the Brewfile, WSL from `wsl/packages.tsv` (0.28.2 or newer).
-Windows: install the binary from a GitHub release (https://github.com/runkids/skillshare/releases) and point `SKILLSHARE_CONFIG` at the checkout's `utils/config/skillshare.yaml`, or copy it to `%AppData%\skillshare\config.yaml`; this path is unverified.
+Windows: install the binary from a GitHub release (https://github.com/runkids/skillshare/releases) and point `SKILLSHARE_CONFIG` at the checkout's `config/skillshare.yaml`, or copy it to `%AppData%\skillshare\config.yaml`; this path is unverified.
 
 ## Context
 
@@ -87,7 +87,7 @@ Name every stale or foreign entry left in place; removing anything outside the m
 Never run or script these; each reason is a trial finding (2026-11-08).
 
 - `skillshare init`: not read-only; it syncs into every tool it detects (gemini, pi and windsurf included) and sets `sources.agents` to `~/dotfiles/agents`. The config is hand-written and linked.
-- `init --all-targets`: adds every detected tool as a target; the eight roots are chosen in `utils/config/skillshare.yaml`.
+- `init --all-targets`: adds every detected tool as a target; the eight roots are chosen in `config/skillshare.yaml`.
 - `skillshare pull`, `push`, `commit`: they run git in the source, which is this checkout; its branch and PR workflow owns every commit.
 - `skillshare sync --all`: also syncs agents, extras, MCP and hooks; MCP bindings are reconciled per consumer ([MCP.md](MCP.md)) and hooks belong to `harness/apply.py`.
 - `skillshare sync agents`: there is no `sources.agents`; `agents/` holds the global notes and this config, not agent definitions.

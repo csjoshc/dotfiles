@@ -62,7 +62,7 @@ If requirements are ambiguous or conflict, state your assumption and ask before 
 
 ## What lives here
 
-- Authored config, edit these: `wezterm/`, `iterm2/`, `obsidian/`, `zsh/`, `git/`, `fresh/`, `vscode/`, `claude/`.
+- Authored config, edit these: `wezterm/`, `iterm2/`, `obsidian/`, `zsh/`, `git/`, `fresh/`, `vscode/`; the Claude theme is `theme/claude-orange.json`.
 - Runtime code, tested: `wezterm/lib/*.lua`, `wezterm/tmux/` (the WezTerm tmux backend, Mac and Windows), `iterm2/agent.py` and `iterm2/lib/`, `wezterm/notify.sh`, `wezterm/opencode/`,
   `wsl/` (the Ubuntu side every Windows frontend attaches to; `bootstrap-wsl.sh` sets it up), `windows/lib/`,
   `harness/` (the one writer of the keys this repo owns in agent configs) and `lib/packs.sh` (macOS and WSL).
@@ -77,6 +77,7 @@ If requirements are ambiguous or conflict, state your assumption and ask before 
 - Opt-in frontends carry a keep-or-remove date in `PARITY.md`; a new frontend starts there.
   `tools/terminal_bindings.py` rejects a shortcut behavior with neither a record nor a gap in every target.
 - Windows supports native WezTerm with WSL (Herdr default, tmux and native backups). Frontend adapters own UI behavior; shared Linux process, lease and agent policies live in `wsl/`. Mac-only behavior is marked in `BOM.md`.
+- `bin/` and `config/` hold what this repo installs for the user (scripts, git guards, rule files); `utils/` is for internal helpers that are never copied out. A new installed file goes in the first two (see `docs/decisions/setup-packs.md`).
 - Never commit third-party plugin code, themes, plists, sessions, secrets or planning dirs.
   One exception: `obsidian/snippets/AnuPpuccin-extended-colorschemes.css` (upstream copy, see `BOM.md`).
 - Each tool keeps its own theme on purpose (Catppuccin terminals, AnuPpuccin Obsidian, Monokai Dimmed VS Code, Claude orange): the color says which tool is in front.
@@ -90,7 +91,7 @@ If requirements are ambiguous or conflict, state your assumption and ask before 
 Read `BOM.md` top to bottom and reconcile each section.
 Ask before replacing a file that exists and differs; link or install what is missing without asking.
 Say when an edit is already live on this machine through a link.
-When reconciling an existing machine, follow `docs/vscode-setup.md` before editing VS Code settings; for general toolchain migration use `mise` commands directly (see `docs/setup.md`).
+When reconciling an existing machine, follow `docs/dt.md#settings-migration` before editing VS Code settings; for general toolchain migration use `mise` commands directly (see `docs/setup.md`).
 
 ## Tests
 

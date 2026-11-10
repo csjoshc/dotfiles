@@ -140,7 +140,7 @@ NOT_READS = {
     ("tests/bootstrap/fix_links_test.py", "wezterm/tmux"),
     ("tests/bootstrap/layers_test.py", "secrets/work.env.example"),
     ("tests/dt/hook_test.py", "zsh/zshrc"),
-    ("tests/dt/real_repo_test.py", "docs/vscode-setup.md"),
+    ("tests/dt/real_repo_test.py", "docs/dt.md"),
     ("tests/dt/real_repo_test.py", "windows/tests/run.ps1"),
 }
 
@@ -256,7 +256,7 @@ def test_editing_a_path_a_test_file_names_runs_that_file():
 def test_a_path_no_test_of_a_suite_reads_does_not_select_it():
     wsl_test = next(p for p in TRACKED if p.startswith("wsl/tests/"))
     for path, not_run in (("lib/common.sh", {"iterm2", "wezterm", "skills"}), (wsl_test, {"wezterm", "dt"}),
-                          ("wezterm/lib/util.lua", {"dt"}), ("utils/config/global-agent-rules.md", {"skills"}), (".gitignore", {"skills"})):
+                          ("wezterm/lib/util.lua", {"dt"}), ("config/global-agent-rules.md", {"skills"}), (".gitignore", {"skills"})):
         assert not_run & set(selected(path).groups) == set(), path
 
 

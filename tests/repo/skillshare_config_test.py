@@ -1,4 +1,4 @@
-"""utils/config/skillshare.yaml names the skill roots skillshare links ~/dotfiles/skills into.
+"""config/skillshare.yaml names the skill roots skillshare links ~/dotfiles/skills into.
 
 The file is flat, so a regex reads it (PyYAML is not a dependency). The dry-run test runs the real
 binary against a throwaway HOME when it is on PATH and checks it plans the same roots and writes
@@ -15,7 +15,7 @@ from pathlib import Path
 import pytest
 
 REPO = Path(__file__).resolve().parents[2]
-CONFIG = REPO / "utils/config/skillshare.yaml"
+CONFIG = REPO / "config/skillshare.yaml"
 SKILLSHARE = shutil.which("skillshare")
 # One root per tool, each the directory its loader reads (skills/shared/SYMLINK_MAP.md).
 ROOTS = {
@@ -65,7 +65,7 @@ def test_dry_run_plans_the_eight_targets(tmp_path: Path):
         root.mkdir(parents=True)
     env = {**os.environ, "HOME": str(home), "SKILLSHARE_CONFIG": str(CONFIG), "SKILLSHARE_HEADLESS": "1"}
     # From the repo root, where bootstrap and dt run, and without -g: skillshare treats a <cwd>/skillshare/ dir as
-    # its project config, which is why the file lives under utils/config/.
+    # its project config, which is why the file lives under config/.
     run = subprocess.run([SKILLSHARE, "sync", "--dry-run", "--json"], cwd=REPO, env=env, capture_output=True,
                          text=True, timeout=60)
     assert run.returncode == 0, run.stderr

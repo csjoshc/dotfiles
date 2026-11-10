@@ -110,15 +110,6 @@ def gone_entry(var: str, entry: str):
     return arrange
 
 
-def agents_md_over_cap(w: World, broken: bool) -> dict[str, str]:
-    # check.sh resolves REPO from its own path, so a copy of lib/ reads the copy's utils/config/global-agent-rules.md.
-    shutil.copytree(REPO / "lib", w.root / "repo/lib", dirs_exist_ok=True)
-    (w.root / "repo/utils/config").mkdir(parents=True, exist_ok=True)
-    (w.root / "repo/utils/config/global-agent-rules.md").write_text("- line\n" * (101 if broken else 100))
-    w.check = w.root / "repo/lib/check.sh"
-    return {}
-
-
 def other_wezterm_build(w: World, broken: bool) -> dict[str, str]:
     known = re.search(r"^WEZTERM_KNOWN_GOOD=(\S+)", (REPO / "lib/status.sh").read_text(), re.M)
     assert known
@@ -137,7 +128,6 @@ CASES = [
                  "SHADOW   {home}/.wezterm.lua", id="home-wezterm-lua"),
     pytest.param(lambda w, broken: {"WEZTERM_CONFIG_FILE": "/elsewhere.lua"} if broken else {}, "wezterm-shadow",
                  "SHADOW   WEZTERM_CONFIG_FILE=/elsewhere.lua", id="foreign-config-env"),
-    pytest.param(agents_md_over_cap, "agents-md-length", "LONG     ", id="agents-md-over-cap"),
     pytest.param(stub_when_broken("bin", "gh", "exit 0"), "brew-shadow", "SHADOW   gh ", id="brew-shadowed-gh",
                  marks=pytest.mark.skipif(NO_HOMEBREW_GH, reason="brew-shadow needs Homebrew gh")),
     pytest.param(other_wezterm_build, "wezterm-build", "BUILD    WezTerm is ", id="other-wezterm-build"),

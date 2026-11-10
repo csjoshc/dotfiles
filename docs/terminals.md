@@ -1,26 +1,34 @@
+---
+tags: [terminals, index]
+---
 # Terminal emulators
 
-**Summary:** WezTerm + Herdr is the default terminal and workspace manager on both Mac and Windows. iTerm2 remains available but legacy-first. Feature parity and gap tracking lives in `PARITY.md`; shortcut reference is auto-generated in `docs/terminal-bindings.md`.
+WezTerm with Herdr is the default terminal and workspace manager on Mac and Windows.
+iTerm2 remains available but legacy-first.
 
-## Defaults
+## Pages
 
-- **Mac:** WezTerm + Herdr (default backend), with explicit tmux/native backup modes per `wezterm/lib/frontend.lua`.
-- **Windows:** WezTerm only, with WSL2 Ubuntu runtime. Herdr is the primary workspace manager; tmux is the fallback (`WEZTERM_FRONTEND=tmux`).
+- [WezTerm](./terminals/wezterm.md): defaults, backends, API caveats.
+- [iTerm2](./terminals/iterm2.md): profile, daemon, footguns.
+- [Keybindings](./terminal-bindings.md): generated shortcut table.
+- [Agent status](./agent-status.md): notifications, click and select.
+- [Windows terminal](./windows/terminal.md): Windows backends and checkout layout.
 
-## Key references
+## References
 
-| Reference | What it covers | Link |
-|---|---|---|
-| Feature parity and gaps | Where Mac/Windows differ, unsupported behaviors | [PARITY.md](../PARITY.md) |
-| Shortcut list | Auto-generated keybindings for both terminals | `docs/terminal-bindings.md` (regenerate: `python tools/terminal_bindings.py`) |
-| Shortcuts shortcut | Open each terminal's built-in helper panel | Cmd+/ (Mac), Alt+/ (Windows) |
-| WezTerm API caveats | macOS notification permissions, service mode limits | [wezterm/docs/api-gotchas.md](../wezterm/docs/api-gotchas.md) |
-| Terminal tests | Acceptance suites for both backends | `docs/terminal-bindings.md#sources-and-checks` |
+| Reference | Covers |
+|---|---|
+| [PARITY.md](../PARITY.md) | Mac and Windows gaps, unsupported behaviors |
+| [Sources and checks](./terminal-bindings.md#sources-and-checks) | Acceptance suites for both backends |
+| [WezTerm API gotchas](../wezterm/docs/api-gotchas.md) | Notification permissions, service-mode limits |
 
-## Backend selection
+## Shortcut helper
 
-Change the running session's backend by setting `%USERPROFILE%\.config\wezterm\frontend` to `tmux`, `native`, or leaving it empty for `herdr`. Restart WezTerm after switching. Native mode does not support Herdr worktree fan-out or sidebar attention; tmux mode requires a WSL-side server.
+Cmd+/ on Mac and Alt+/ on Windows open each terminal's built-in shortcut panel.
+Regenerate the keybinding table with:
 
----
+```sh
+python tools/terminal_bindings.py
+```
 
-*See also: [agent status](./agent-status.md) · [windows setup](./windows/setup.md)*
+*See also: [overview](./overview.md)*
