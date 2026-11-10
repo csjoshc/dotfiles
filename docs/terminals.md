@@ -11,6 +11,7 @@ iTerm2 remains available but legacy-first.
 - [WezTerm](./terminals/wezterm.md): defaults, backends, API caveats.
 - [iTerm2](./terminals/iterm2.md): profile, daemon, footguns.
 - [Keybindings](./terminal-bindings/index.md): generated shortcut table.
+- [fresh](./fresh.md): editor config, daemons, independent instances.
 - [Agent status](./agent-status.md): notifications, click and select.
 - [Windows terminal](./windows/terminal.md): Windows backends and checkout layout.
 

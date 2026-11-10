@@ -38,3 +38,8 @@ A root `config/` shadows `wezterm/herdr/config.py` for mypy, so `pyproject.toml`
 Link names under `$HOME` do not change.
 Rejected: keeping everything under `utils/` (it mixes shipped and internal files).
 
+## DRY-020 - Root bootstrap scripts stay at the root (2026-11-09)
+
+`bootstrap.sh`, `bootstrap-wsl.sh` and `bootstrap.ps1` are the commands typed on a fresh machine, and over 80 files name them.
+Moving them has a wide rename cost and a worse first-run line.
+Rejected: moving them under `bin/` or `scripts/` (the rename touches every doc, test and hook that names them, and the first command gets longer).

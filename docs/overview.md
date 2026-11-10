@@ -23,7 +23,7 @@ Each page covers one topic and links to the sections it depends on.
 
 ## Terminals
 
-- [Terminals index](./terminals.md): [WezTerm](./terminals/wezterm.md), [iTerm2](./terminals/iterm2.md), [keybindings](./terminal-bindings/index.md).
+- [Terminals index](./terminals.md): [WezTerm](./terminals/wezterm.md), [iTerm2](./terminals/iterm2.md), [keybindings](./terminal-bindings/index.md), [fresh editor](./fresh.md).
 
 ## Platforms
 
