@@ -140,6 +140,8 @@ function M.apply(config)
 	config.font_size = 14.0
 	-- The default 60 fps cap shows rapid scrolling at half a 120Hz display's refresh rate.
 	config.max_fps = 120
+	-- Typing a reply must not jump away from the question an inline agent (Devin) just asked.
+	config.scroll_to_bottom_on_input = false
 	config.animation_fps = 60
 	if platform.is_mac then
 		-- Metal through wgpu; the OpenGL default is what makes fast scrolling look uneven.

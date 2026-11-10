@@ -82,7 +82,7 @@ function M.apply(config, actions)
 		tab:activate()
 	end))
 	bind("pane.to_window", "Panes", "CMD|SHIFT", "n", "Move pane to new window", actions.move_pane_to_new_window)
-	bind("scrollback.save_handoff", "Panes", "CMD|SHIFT", "s", "Save scrollback to .handoff/ and copy absolute path", actions.save_scrollback)
+	bind("scrollback.save_handoff", "Panes", "CMD|SHIFT", "s", "Save scrollback to .agent-local/handoff/ and copy absolute path; a full-screen app saves only the visible page", actions.save_scrollback)
 	bind("pane.zoom", "Panes", "CMD|SHIFT", "Enter", "Zoom pane (toggle)", act.TogglePaneZoomState)
 	-- Default Cmd+W closes the whole tab; iTerm2 closes just the pane.
 	bind("pane.close", "Panes", "CMD", "w", "Close pane; an agent exits first", actions.close_pane)

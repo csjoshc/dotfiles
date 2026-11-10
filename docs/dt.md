@@ -19,13 +19,8 @@ Each component is `ok`, `changed`, `unknown`, `drift`, `pending-activation` or `
 
 ## Apply
 
-```sh
-dt up [<id>...]            # apply what changed
-dt up --activate <id>      # record that you restarted a live service
-dt up --yes <id>           # required for a component with risk: ask
-dt up --adopt-repo         # once, after a moved or recloned checkout
-dt lint                    # fail when a tracked file belongs to no component
-```
+`dt up` applies what changed, `dt up <id>...` applies named components, and `dt lint` fails when a tracked file belongs to no component.
+Every flag is listed in [dt flags](./cli/dt.md).
 
 `up` records a component in `~/.local/state/dotfiles/applied.json` only after the component's own check passes.
 Restarting a live service is never automatic: `up` leaves it `pending-activation` with a hint.

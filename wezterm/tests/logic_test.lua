@@ -1482,6 +1482,8 @@ for _, message in ipairs(closed_logs) do
 		message:find("receiving from an empty and closed channel", 1, true) ~= nil, message)
 end
 
+check("typing keeps the scroll position", config.scroll_to_bottom_on_input == false)
+
 do
 	local save = key_action("s", platform.mods["CMD|SHIFT"])
 	check("scrollback shortcut invokes a callback", save ~= nil)
@@ -1507,7 +1509,7 @@ do
 		end
 		local ok, err = pcall(save, window, pane)
 		check("scrollback export runs", ok, err)
-		local prefix = home .. "/.handoff/scrollback-"
+		local prefix = home .. "/.agent-local/handoff/scrollback-"
 		check("scrollback clipboard contains the absolute saved path",
 			window.copied and window.copied:sub(1, #prefix) == prefix
 				and window.copied:match("scrollback%-%d+%-%d+%.txt$") ~= nil, window.copied)
@@ -1526,14 +1528,14 @@ do
 		check("failed scrollback write leaves the clipboard alone", ok and window.copied == nil, err)
 		check("failed scrollback write reports the error",
 			#window.toasts == 1 and window.toasts[1].message:find("disk full", 1, true) ~= nil)
-		local listed, paths = pcall(wezterm.read_dir, home .. "/.handoff")
+		local listed, paths = pcall(wezterm.read_dir, home .. "/.agent-local/handoff")
 		if listed then
 			for _, path in ipairs(paths) do os.remove(path) end
 		end
 		if platform.is_windows then
 			wezterm.run_child_process({ "cmd.exe", "/c", "rmdir", "/s", "/q", home })
 		else
-			wezterm.run_child_process({ "rmdir", home .. "/.handoff", home })
+			wezterm.run_child_process({ "rmdir", home .. "/.agent-local/handoff", home .. "/.agent-local", home })
 		end
 	end
 end

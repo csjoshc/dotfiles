@@ -137,10 +137,19 @@ class MatrixTests(unittest.TestCase):
                                 capture_output=True, text=True, encoding="utf-8", timeout=60)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         with tempfile.TemporaryDirectory() as directory:
-            artifact = Path(directory) / "reference.md"
+            pages, old = Path(directory) / "pages", Path(directory) / "old.md"
+            pages.mkdir()
+            artifact = pages / "index.md"
             artifact.write_text("old", encoding="utf-8")
-            self.assertFalse(self.matrix.artifacts_current({artifact: "new"}))
-            self.assertTrue(self.matrix.artifacts_current({artifact: "old"}))
+            self.assertFalse(self.matrix.artifacts_current({artifact: "new"}, pages, old))
+            self.assertTrue(self.matrix.artifacts_current({artifact: "old"}, pages, old))
+            # A page the generator stopped writing, or the retired single file, is stale output.
+            orphan = pages / "gone.md"
+            orphan.write_text("x", encoding="utf-8")
+            self.assertFalse(self.matrix.artifacts_current({artifact: "old"}, pages, old))
+            orphan.unlink()
+            old.write_text("x", encoding="utf-8")
+            self.assertFalse(self.matrix.artifacts_current({artifact: "old"}, pages, old))
 
     def test_scrollback_path_contract_covers_every_terminal_target(self):
         rows = {row["id"]: row for row in self.matrix.build_matrix()["behaviors"]}
@@ -151,7 +160,8 @@ class MatrixTests(unittest.TestCase):
                 self.assertEqual(targets[target]["status"], "configured")
                 self.assertEqual(targets[target]["chord"], chord)
                 self.assertEqual(targets[target]["description"],
-                                 "Save scrollback to .handoff/ and copy absolute path")
+                                 "Save scrollback to .agent-local/handoff/ and copy absolute path; "
+                                 "a full-screen app saves only the visible page")
         self.assertEqual(targets["iterm2-mac"]["action"]["Text"], "bootstrap_save_scrollback()")
         self.assertEqual(targets["iterm2-mac"]["requires"], ["iTerm2 Python runtime and bootstrap daemon"])
         self.assertIn(("AllowClipboardAccess", True), profile.PREFERENCES)

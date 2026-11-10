@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Export the current tmux pane history into repo/.handoff (or ~/.handoff)."""
+"""Export the current tmux pane history into repo/.agent-local/handoff (or ~/.agent-local/handoff)."""
 import os
 import re
 import subprocess
@@ -35,17 +35,17 @@ def save():
     except subprocess.CalledProcessError:
         root = Path.home()
     else:
-        ignored = subprocess.run(['git', '-C', str(root), 'check-ignore', '-q', '.handoff/probe'],
+        ignored = subprocess.run(['git', '-C', str(root), 'check-ignore', '-q', '.agent-local/handoff/probe'],
                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         if ignored.returncode not in (0, 1):
             raise ValueError('cannot check the local handoff ignore rule')
         exclude = Path(git(cwd, 'rev-parse', '--path-format=absolute', '--git-path', 'info/exclude'))
         local_rules = exclude.read_text().splitlines() if exclude.exists() else []
-        if ignored.returncode == 1 or not any(rule in {'.handoff/', '/.handoff/'} for rule in local_rules):
+        if ignored.returncode == 1 or not any(rule in {'.agent-local/handoff/', '/.agent-local/handoff/'} for rule in local_rules):
             exclude.parent.mkdir(parents=True, exist_ok=True)
             with exclude.open('a') as stream:
-                stream.write('\n.handoff/\n')
-    directory = root / '.handoff'
+                stream.write('\n.agent-local/handoff/\n')
+    directory = root / '.agent-local' / 'handoff'
     directory.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now(timezone.utc).strftime('%Y%m%d-%H%M%SZ-')
     fd, name = tempfile.mkstemp(prefix='scrollback-' + stamp, suffix='.txt', dir=directory)

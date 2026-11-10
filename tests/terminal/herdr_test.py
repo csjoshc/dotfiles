@@ -359,7 +359,7 @@ def test_shared_scrollback_export_writes_the_inner_repository_and_copies_its_pat
                             capture_output=True, text=True, timeout=8)
     assert result.returncode == 0, result.stderr
     saved = Path(result.stdout.strip())
-    assert saved.parent == repo.resolve() / ".handoff"
+    assert saved.parent == repo.resolve() / ".agent-local" / "handoff"
     assert "OWNED_HISTORY" in saved.read_text()
     assert copied.read_text() == str(saved)
     assert subprocess.run(["git", "-C", str(repo), "check-ignore", "-q", str(saved)],

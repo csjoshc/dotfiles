@@ -147,8 +147,8 @@ local state = wsl.state(pane)
 check("native Lua reads bridge metadata", state and state.cwd == cwd and type(state.pid) == "number")
 check("metadata overrides stale OSC 7 cwd", util.pane_cwd(pane) == cwd, util.pane_cwd(pane))
 callback(window, pane)
-check("export reports a real Linux repo file", saved and saved:sub(1, #cwd + 10) ==
-  cwd .. "/.handoff/", toast)
+check("export reports a real Linux repo file", saved and saved:sub(1, #cwd + 22) ==
+  cwd .. "/.agent-local/handoff/", toast)
 if saved then
   local file = io.open(wsl.native_path(saved), "r")
   local text = file and file:read("*a")
@@ -156,8 +156,8 @@ if saved then
   check("export writes exact scrollback through UNC", text ==
     "acceptance scrollback ‘quote’\nsecond line\n", text)
 end
-ok, out, err = wsl.run({ "git", "check-ignore", ".handoff/x" }, cwd)
-check("export adds working local Git exclusion", ok and out:match("%.handoff/x"), err)
+ok, out, err = wsl.run({ "git", "check-ignore", ".agent-local/handoff/x" }, cwd)
+check("export adds working local Git exclusion", ok and out:match("%.agent-local/handoff/x"), err)
 ok, out, err = wsl.run({ "git", "status", "--porcelain" }, cwd)
 check("export leaves disposable Git repo clean", ok and out == "", out .. err)
 -- Exercise the actual hook entry point, including its WSL branch selection,

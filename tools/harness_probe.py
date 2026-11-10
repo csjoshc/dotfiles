@@ -78,13 +78,17 @@ def probe(harness, model, prompt, timeout):
     }
 
 
-def main():
+def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("harness", choices=["omp", "opencode"], nargs="+")
+    ap.add_argument("harness", choices=["omp", "opencode"], nargs="+", help="harnesses to probe")
     ap.add_argument("--model", help="harness-specific model id; default is the harness default")
-    ap.add_argument("--prompt", default=PROMPT)
-    ap.add_argument("--timeout", type=int, default=120)
-    args = ap.parse_args()
+    ap.add_argument("--prompt", default=PROMPT, help="prompt to send (default: ask for a bare ok)")
+    ap.add_argument("--timeout", type=int, default=120, help="seconds to wait for each harness")
+    return ap
+
+
+def main() -> int:
+    args = build_parser().parse_args()
     results = [probe(h, args.model, args.prompt, args.timeout) for h in args.harness]
     for r in results:
         print(json.dumps(r))

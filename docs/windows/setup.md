@@ -71,7 +71,7 @@ See [drift detection](../dt.md) for applying and acknowledging changes.
 ## Windows modifier map
 
 The host modifier mapping lives in `wezterm/lib/platform.lua`.
-The resulting key chords appear in `docs/terminal-bindings.md`.
+The resulting key chords appear in `docs/terminal-bindings/index.md`.
 The test file `wezterm/tests/windows_test.lua` loads the config as Windows on a Mac and asserts that every Mac shortcut has a Windows counterpart.
 
 ## Backends
