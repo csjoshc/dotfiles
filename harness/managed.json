@@ -78,6 +78,9 @@
       "timeout": 30
     },
     "notify_hooks": {
+      "mac": {
+        "PermissionRequest": 5
+      },
       "wsl": {
         "UserPromptSubmit": 5,
         "Interrupt": 3,
@@ -144,6 +147,12 @@
   },
   "devin": {
     "attribution": false,
+    "imports": {
+      "_why": "Devin reads OpenCode's V2 mcp.servers map as one server named `servers` with no command, which fails on every start; its own servers come from its mcp_config files (harness/repo_mcp.py renders the repo-scoped ones).",
+      "read_config_from": {
+        "opencode": false
+      }
+    },
     "gate": {
       "matcher": "^(exec|write_to_process|mcp_call_tool|mcp__.*)$",
       "timeout": 5,

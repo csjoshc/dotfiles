@@ -15,6 +15,7 @@ For a named mode, read its file below.
 | Rotate or add a token or API key | [MCP.md#rotating-a-token](MCP.md#rotating-a-token) | The binding's declared work or personal credential store |
 | Sync or audit guard hooks (`/sync hooks`) | [../shared/HOOK_PRINCIPLES.md#guard-sync](../shared/HOOK_PRINCIPLES.md#guard-sync) | `skills/hooks/` and the dotfiles `BOM.md` |
 
+Run `dt` first (`dt --json` for agents): its `skills`, `harness`, `packs` and `secrets` components name the link, hook and MCP drift this skill repairs.
 With no mode specified, include the guard audit alongside skill-link discovery.
 Hook reconciliation is agent-assisted; skillshare does not install hooks.
 Per-repo Git hooks belong to `/onboard` (step 0g); sync installs them only in the dotfiles repository.

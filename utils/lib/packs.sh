@@ -78,11 +78,12 @@ pack_add() { # pack_add <dir> <order>
   return 0
 }
 
-repo_add() { # repo_add <dir>: register a repo for the packs' repo-scoped MCP servers
+# A folder that is not a git repo counts too: agents started in a parent directory of repos read
+# their project MCP files from there.
+repo_add() { # repo_add <dir>: register a repo or folder for the packs' repo-scoped MCP servers
   local dir
   [[ -d $1 ]] || { echo "repo: $1 is not a directory" >&2; return 1; }
   dir=$(cd "$1" && pwd -P) || return
-  git -C "$dir" rev-parse --git-dir >/dev/null 2>&1 || { echo "repo: $dir is not a git repository" >&2; return 1; }
   run mkdir -p "$REPOS_DIR" || return
   link_to "$dir" "$REPOS_DIR/${dir##*/}" skip
 }

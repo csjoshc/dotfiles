@@ -49,7 +49,7 @@ Every later `./bootstrap.sh` re-installs the registered shared drop-ins and repo
   The base declares no names; a pack's `secrets/*.example` overlay owns its names, `*personal.env.example` targeting personal and everything else work.
 - Identity is first come: the first pack to run writes `~/.gitconfig.local`, and no pack replaces it.
 - Repo-scoped servers: a `"scope": "repo"` definition loads only inside a registered repo, so a personal checkout never sees work tools and no launcher has to carry them.
-  `./bootstrap.sh --add-repo <dir>` registers a git repo (link in `~/.config/bootstrap/repos.d/`); every run then renders the pack's repo-scoped servers into that repo's `.mcp.json` (Claude Code and OMP), `.devin/mcp_config.local.json` and `opencode.json`, and lists those paths in the repo's git exclude file.
+  `./bootstrap.sh --add-repo <dir>` registers a git repo, or a folder agents start in (link in `~/.config/bootstrap/repos.d/`); every run then renders the pack's repo-scoped servers into that repo's `.mcp.json` (Claude Code and OMP), `.devin/mcp_config.local.json` and `opencode.json`, and lists those paths in the repo's git exclude file.
   Only the store's server names are touched, a file the repo tracks is skipped, and `--remove-repo <dir>` takes the entries out again.
   Claude Code asks once per repo to trust its `.mcp.json`.
 - It never prints a secret value.

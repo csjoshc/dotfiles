@@ -14,6 +14,7 @@ import subprocess
 import time
 from pathlib import Path
 
+import freebuff_stub
 import pytest
 
 REPO = Path(__file__).resolve().parents[2]
@@ -118,6 +119,7 @@ def new_home(sandbox, name: str) -> Path:
     shutil.copy2(sandbox.bin / "omp", home / ".local/bin/omp")
     (home / ".omp/agent").mkdir(parents=True)
     sandbox.tooling_python(home)
+    freebuff_stub.install(home)
     return home
 
 

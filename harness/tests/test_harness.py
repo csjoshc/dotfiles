@@ -475,6 +475,28 @@ class DevinTests(HarnessCase):
                 self.assertEqual(path.read_bytes(), before)
                 self.assertEqual(self.backups(path.parent), backups)
 
+    @pytest.mark.pure
+    def test_devin_imports_turn_off_opencode_and_keep_other_providers(self):
+        path = self.devin({})
+        for current, label, after in (
+                ({}, "MISSING", {"opencode": False}),
+                ({"read_config_from": {"cursor": False}}, "MISSING", {"cursor": False, "opencode": False}),
+                ({"read_config_from": {"opencode": True, "zed": True}}, "DRIFT", {"opencode": False, "zed": True})):
+            with self.subTest(current=current):
+                path.write_text(json.dumps({"agent": {"model": "keep"}, **current}))
+                check = self.apply("--check", "devin.imports")
+                self.assertEqual(check.returncode, 1)
+                self.assertIn(f"{label:8} devin.imports", check.stdout)
+                self.assertEqual(self.apply("devin.imports").returncode, 0)
+                self.assertEqual(json.loads(path.read_text()), {"agent": {"model": "keep"}, "read_config_from": after})
+                self.assertEqual(self.apply("--check", "devin.imports").returncode, 0)
+        path.write_text(json.dumps({"read_config_from": "all"}))
+        before = path.read_bytes()
+        result = self.apply("devin.imports")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("conflict devin.imports", result.stdout)
+        self.assertEqual(path.read_bytes(), before)
+
     def test_devin_gate_uses_devin_tool_names_and_blocks_with_exit_2(self):
         # red-first: exempt preservation; Devin's registration must still block with exit 2 behind the filter.
         path = self.devin({})
@@ -711,6 +733,19 @@ class CodexNotifyTests(HarnessCase):
         result = self.apply("codex", profile="wsl")
         self.assertIn("inline hooks", result.stdout)
         self.assertFalse(self.hooks.exists())
+
+    def test_mac_permission_hook_joins_personal_entries(self):
+        personal = {"hooks": [{"type": "command", "command": "personal"}]}
+        self.hooks.write_text(json.dumps({"hooks": {"PermissionRequest": [personal]}}))
+        self.assertIn("MISSING  codex.notify", self.apply("--check", "codex.notify").stdout)
+        self.apply("codex.notify")
+        hooks = json.loads(self.hooks.read_text())["hooks"]
+        self.assertEqual(set(hooks), {"PermissionRequest"})
+        ours = hooks["PermissionRequest"][1]["hooks"][0]
+        self.assertEqual(hooks["PermissionRequest"][0], personal)
+        self.assertTrue(ours["command"].endswith(str(REPO / "wezterm/codex_hook.py")), ours)
+        self.assertEqual(ours["timeout"], 5)
+        self.assertEqual(self.apply("--check", "codex.notify").returncode, 0)
 
     def test_mac_config_notify_is_checked_never_written(self):
         config = self.codex / "config.toml"

@@ -8,6 +8,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import freebuff_stub
 import pytest
 from dtcase import ROOT
 from shared_tree import clone_renamed
@@ -94,6 +95,7 @@ def build_seed(base: Path) -> None:
     shutil.copy2(bin_dir / "omp", seed / ".local/bin/omp")
     # The python-tooling check probes this interpreter's version (utils/tools/python_runtime.py).
     stub(seed / ".local/bin", "python3.12", '[ "$1" = -c ] && { echo 3.12; exit 0; }\nexec python3 "$@"')
+    freebuff_stub.install(seed)
     # An npm-shaped guard (harness finds it by the package.json two levels above the real file)
     # that blocks like the real one when the guard check probes `cc-safety-net hook`.
     package = seed / ".local/lib/node_modules/cc-safety-net"

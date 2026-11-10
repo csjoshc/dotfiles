@@ -14,6 +14,7 @@ import sys
 from collections.abc import Callable
 from pathlib import Path
 
+import freebuff_stub
 import pytest
 from shared_tree import clone_renamed
 
@@ -112,11 +113,13 @@ class Sandbox:
         runtime.chmod(0o755)
 
     def home(self, name: str) -> Path:
-        """A HOME holding what bootstrap.sh expects to find already: ~/.local/bin and ~/AGENTS.md."""
+        """A HOME holding what bootstrap.sh expects to find already: ~/.local/bin, ~/AGENTS.md and the
+        builds it would otherwise fetch."""
         home = self.root / name
         (home / ".local/bin").mkdir(parents=True)
         (home / "AGENTS.md").touch()
         self.tooling_python(home)
+        freebuff_stub.install(home)
         return home
 
     def _copy_repo(self) -> Path:

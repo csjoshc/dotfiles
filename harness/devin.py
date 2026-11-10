@@ -1,4 +1,4 @@
-"""Devin CLI: the keys this repo owns in config.json (attribution, merge gate, safety guard, post-edit lint)."""
+"""Devin CLI: the keys this repo owns in config.json (attribution, imports, merge gate, safety guard, post-edit lint)."""
 from __future__ import annotations
 
 from collections.abc import Callable
@@ -7,6 +7,7 @@ from typing import Any
 from harnesslib import (
     MANAGED,
     WORKTREE_GUARD,
+    Conflict,
     Context,
     Result,
     find_guard,
@@ -33,6 +34,19 @@ def merge_attribution(data: dict[str, Any]) -> str | None:
     return label
 
 
+def merge_imports(data: dict[str, Any]) -> str | None:
+    """The other tools' configs Devin must not import; providers this repo does not list stay as set."""
+    current = data.setdefault("read_config_from", {})
+    if not isinstance(current, dict):
+        raise Conflict("read_config_from is not an object; left unchanged")
+    labels: list[str | None] = []
+    for provider, wanted in SPEC["imports"]["read_config_from"].items():
+        if current.get(provider) is not wanted:
+            labels.append("DRIFT" if provider in current else "MISSING")
+            current[provider] = wanted
+    return worst(labels)
+
+
 def merge_gate(data: dict[str, Any]) -> str | None:
     gate = SPEC["gate"]
     # Devin blocks only on exit 2: merge-gate.sh passes the gate's through and uses it for its own failures.
@@ -49,11 +63,12 @@ def merge_gate(data: dict[str, Any]) -> str | None:
 def run(ctx: Context, parts: set[str]) -> list[Result]:
     guard, results = find_guard(ctx, "devin.safety") if "safety" in parts else (None, [])
     owned: list[tuple[str, Callable[[dict[str, Any]], str | None]]] = [
-        ("devin.attribution", merge_attribution), ("devin.gate", merge_gate), ("devin.lint", lambda d: merge_lint(d, SPEC["lint"]))]
+        ("devin.attribution", merge_attribution), ("devin.imports", merge_imports), ("devin.gate", merge_gate),
+        ("devin.lint", lambda d: merge_lint(d, SPEC["lint"]))]
     if guard:
         owned.append(("devin.safety", lambda d: merge_safety(d, guard, SPEC["safety"])))
     chosen = [(name, mutate) for name, mutate in owned if name.split(".")[1] in parts]
     return results + (merge_json(ctx, ctx.root("devin") / "config.json", chosen) if chosen else [])
 
 
-PARTS = ("attribution", "gate", "safety", "lint")
+PARTS = ("attribution", "imports", "gate", "safety", "lint")

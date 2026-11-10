@@ -2,8 +2,8 @@
 # Codex `notify` hook: flag the calling pane done when a turn ends. Codex runs the configured
 # command with one JSON argument appended ({"type":"agent-turn-complete",...}) and, like Claude
 # Code's hooks, inherits the pane's WEZTERM_PANE / ITERM_SESSION_ID, so wezterm-notify finds it.
-# Codex has no notify event for approvals or failures, so a Codex pane never turns orange or red
-# (PARITY.md). Silent no-op outside both terminals.
+# `notify` has no event for approvals or failures: codex_hook.py flags approvals from a hook, and a
+# Codex pane never turns red (PARITY.md). Silent no-op outside both terminals.
 #
 # ~/.codex/config.toml:
 #   notify = ["/Users/you/.local/bin/wezterm-notify-codex"]

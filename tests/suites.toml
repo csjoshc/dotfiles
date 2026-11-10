@@ -60,6 +60,7 @@ covers = [
   "fresh/themes/*",
   "tests/known-failures.toml",
   "tests/repo/*",
+  "tests/seams.toml",
   "tests/timing-tests.toml",
   "utils/tools/push_gate.py",
 ]
@@ -75,6 +76,7 @@ covers = [
   "harness/tests/fake_omp.py",
   "skills/.metadata.json",
   "tests/bootstrap/conftest.py",
+  "tests/freebuff_stub.py",
   "utils/lib/check.sh",
 ]
 
@@ -96,6 +98,7 @@ covers = [
   "iterm2/install.sh",
   "linux/*",
   "tests/dt/*",
+  "tests/freebuff_stub.py",
   "tests/skills_stub.py",
   "utils/lib/*",
   "utils/tools/*",
@@ -118,6 +121,7 @@ covers = [
   "utils/lib/packs.sh",
   "utils/tools/dt.py",
   "utils/tools/dt_core.py",
+  "wezterm/codex_hook.py",
   "wezterm/omp/*",
 ]
 
@@ -231,6 +235,7 @@ covers = [
   "tests/container/run.sh",
   "tests/dt/dt_platform_test.py",
   "tests/dt/dtcase.py",
+  "tests/freebuff_stub.py",
   "tests/git/*",
   "tests/skills_stub.py",
   "tests/terminal/tmux_conf_test.py",

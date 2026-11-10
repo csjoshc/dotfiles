@@ -63,24 +63,34 @@ secrets_hint() {
 # dies with ENOENT before any network or VPN check.
 mcp_helper_hint() {
   local f failed=0
-  local -a files=(
-    "$HOME/.cursor/mcp.json"
-    "$HOME/.claude.json"
-    "$HOME/Library/Application Support/Claude/claude_desktop_config.json"
-    "$HOME/Library/Application Support/Code/User/mcp.json"
-    "$HOME/.config/opencode/opencode.json"
-    "$HOME/.omp/agent/mcp.json"
-    "$HOME/.codex/config.toml"
-    "$HOME/.config/devin/mcp_config.json"
-  )
-  for f in "${files[@]}"; do
+  while IFS= read -r f; do
     [[ -f $f ]] || continue
     if grep -q '\.skills/shared/credential_exec\.py' "$f"; then
       echo "secrets: $f still launches ~/.skills/shared/credential_exec.py; use $REPO/skills/shared/credential_exec.py"
       failed=1
     fi
-  done
+  done < <(mcp_user_configs)
   return "$failed"
+}
+
+# The user-scope MCP config of each consumer skills/sync/MCP.md reconciles, one path per line.
+mcp_user_configs() {
+  printf '%s\n' \
+    "$HOME/.cursor/mcp.json" \
+    "$HOME/.claude.json" \
+    "$HOME/Library/Application Support/Claude/claude_desktop_config.json" \
+    "$HOME/Library/Application Support/Code/User/mcp.json" \
+    "$HOME/.config/opencode/opencode.json" \
+    "$HOME/.omp/agent/mcp.json" \
+    "$HOME/.codex/config.toml" \
+    "$HOME/.config/devin/mcp_config.json"
+}
+
+# The configs the packs check reads for a repo-scoped server left at user scope (harness/repo_mcp.py).
+# Claude Desktop has no folder scope and VS Code gets no rendered project file, so a server kept
+# in either is the owner's choice (docs/dt.md). Cursor stays: Devin imports its file.
+mcp_scoped_configs() {
+  mcp_user_configs | grep -v -e '/Application Support/Claude/' -e '/Application Support/Code/'
 }
 
 # A store whose template declares no names has nothing to hold yet, so it is neither created nor

@@ -55,7 +55,7 @@ States, activation and platform limits: [drift detection](docs/dt.md).
 | Obsidian | cask `obsidian` | |
 | VS Code | cask `visual-studio-code` | |
 | Codex CLI | cask `codex` | not `npm i -g @openai/codex`: an npm global lives under one mise Node version |
-| OpenCode desktop | cask `opencode-desktop` | CLI: `curl -fsSL https://opencode.ai/v2/install | bash`; installs a prebuilt binary to `~/.opencode/bin` |
+| OpenCode desktop | cask `opencode-desktop` | CLI: formula `anomalyco/tap/opencode-v2` (binary `opencode`), in the Brewfile. The tap is third-party, and Homebrew refuses to load a formula from a tap it does not trust, so run `brew trust anomalyco/tap` once on a new Mac. A leftover `~/.opencode/bin` from the upstream installer is no longer on PATH and can be deleted |
 | Fonts | cask `font-jetbrains-mono-nerd-font` | terminal font names vary by frontend (`PARITY.md`); `windows/lib/fonts.ps1` owns Windows installation |
 
 ## Local model
@@ -254,7 +254,7 @@ Apps read these at launch; press-and-hold needs a logout.
   No Herdr hook installer competes with `harness/managed.json`.
   Herdr identifies `omp` but ships no screen manifest for it and loads no local one, so `harness/apply.py omp.herdr` links `wezterm/omp/herdr-state.js`, which reports OMP's state to its Herdr pane; do not also run `herdr integration install omp`.
 - Freebuff reports its own pane state to Herdr (idle, working, blocked, released on exit); the `~/.agents` files only add agents, so no link carries this.
-  The published binary has no reporter, so `freebuff/build-herdr.sh` builds one: it clones the public mirror at `5d8bd24`, applies `freebuff/patches/herdr-agent-state.patch`, inlines the public client env, and installs the build next to the launcher's metadata, so plain `freebuff` reports with no wrapper or alias. `bootstrap-wsl.sh` runs it, and it installs bun 1.3.14 if missing.
+  The published binary has no reporter, so `freebuff/build-herdr.sh` builds one: it clones the public mirror at `5d8bd24`, applies `freebuff/patches/herdr-agent-state.patch`, inlines the public client env, and installs the build next to the launcher's metadata, so plain `freebuff` reports with no wrapper or alias. `bootstrap.sh` and `bootstrap-wsl.sh` run it; bun comes from the Brewfile on Mac, and on WSL the script installs bun 1.3.14 if missing.
   It pins npm `freebuff@0.2.36`; a newer release needs a new mirror snapshot, a rebased patch and `RELEASE`/`BASE` bumped together, so dt reports the missing build until then.
   The reviewr plugin (https://github.com/persiyanov/herdr-reviewr, Cmd+Shift+V) is not in Homebrew; install it once on Mac and inside WSL with the command the missing-plugin notification shows (`INSTALL` in `wezterm/herdr/reviewr_plugin.py`), `herdr plugin install persiyanov/herdr-reviewr --ref <COMMIT>`.
   `wezterm/herdr/reviewr_plugin.py` holds the pinned commit and why it was chosen; it builds that command for both, so the pin lives only there.
@@ -283,10 +283,10 @@ Apps read these at launch; press-and-hold needs a logout.
 
 - `wezterm-notify waiting|error|done` flags the calling pane in either terminal (tint, tab color, badge, notification): orange needs input, red failed, green finished.
 - Claude Code needs three hooks in `~/.claude/settings.json`: `Notification` runs `wezterm-notify waiting`, `StopFailure` runs `wezterm-notify error`, `Stop` runs `wezterm-notify done`. `harness/apply.py claude.notify` (run by `bootstrap.sh`) adds them without touching anything else.
-- Codex: `notify` in `~/.codex/config.toml` runs `~/.local/bin/wezterm-notify-codex` (done only; Codex has no approval or failure event). An existing `notify` command keeps working chained after `--then`; the header of `wezterm/codex-notify.sh` shows both forms. Ask before replacing a `notify` that is already set.
+- Codex: `notify` in `~/.codex/config.toml` runs `~/.local/bin/wezterm-notify-codex` (done only; `notify` has no approval or failure event). Approvals come from a `PermissionRequest` hook that `harness/apply.py codex.notify` adds to `~/.codex/hooks.json`; it flags only a foreground `codex --no-daemon` TUI, and Codex skips it until `/hooks` trusts it. An existing `notify` command keeps working chained after `--then`; the header of `wezterm/codex-notify.sh` shows both forms. Ask before replacing a `notify` that is already set.
 - opencode loads the plugin from the link above once at service start: `opencode service restart` after linking.
 - Which agent raises which flag, per terminal: the matrix in `PARITY.md`.
-- `harness/` is the one writer of the keys this repo owns in agent configs, listed as data in `harness/managed.json`: Claude notify hooks, merge gate and `Read(~/.config/secrets/**)` deny; Codex merge gate and WSL lifecycle hooks; the Devin CLI merge gate and attribution setting; OpenCode skill and secret-store rules and the gate plugin; the OMP gate and Herdr state extensions and config defaults; and in every agent, a `safety` part pointing it at cc-safety-net.
+- `harness/` is the one writer of the keys this repo owns in agent configs, listed as data in `harness/managed.json`: Claude notify hooks, merge gate and `Read(~/.config/secrets/**)` deny; Codex merge gate, WSL lifecycle hooks and the Mac permission hook; the Devin CLI merge gate and attribution setting; OpenCode skill and secret-store rules and the gate plugin; the OMP gate and Herdr state extensions and config defaults; and in every agent, a `safety` part pointing it at cc-safety-net.
   A `lint` part runs `skills/hooks/edit_check.py` after file edits: a PostToolUse hook in Claude and Devin, an extension link in every OMP profile, and a plugin link in OpenCode (`opencode service restart` after linking); Codex is not wired yet.
   Extra profiles a pack launches (a gateway `CLAUDE_CONFIG_DIR`, a separate OMP agent directory) are listed in the pack's `harness/profiles.json`, linked into `~/.config/bootstrap/harness.d/`; they get the Claude keys and the OMP gate, safety, lint and Herdr links once their directory exists (created up front when the agent is installed), never the OMP defaults.
   Beside every gate runs `skills/hooks/worktree-guard.py` on the file-edit tools: it blocks a write in the primary checkout while it is on main, and exempts `.agent-local/` and `.handoff/` there.
@@ -312,6 +312,8 @@ Apps read these at launch; press-and-hold needs a logout.
   This suppresses generated attribution in commits and PRs, matching the repository's commit-message policy.
   To change only this setting, run `python3 harness/apply.py devin.attribution`; add `--check` to report drift without writing.
   Start a new Devin session after changing it so the session loads the updated setting.
+- Devin's user config has `read_config_from.opencode: false`, owned by `devin.imports` (Mac): Devin reads OpenCode's V2 `mcp.servers` map as one server named `servers` that fails on every start.
+  Its own servers come from `~/.config/devin/mcp_config.json` and each registered repo's `.devin/mcp_config.local.json`.
 - OMP config defaults are the `omp.defaults` part of `harness/managed.json`: set with `omp config set` only when missing, existing values win, in `~/.omp/agent` only; a pack's profiles keep the pack's own config.
   Read-only presence checks require Mike Farah yq >=4.47.1 for spec-correct YAML merge aliases.
   A missing or incompatible parser, or invalid YAML, reports a conflict without config writes.
@@ -372,6 +374,7 @@ Register it once with `./bootstrap.sh --add-vault ~/notes`; a vault per project 
   Bootstrap does not run the legacy MCP generator; do not overwrite scoped native entries with a bulk sync.
   A definition with `"scope": "repo"` is the exception: `harness/repo_mcp.py` renders it into the project MCP files (`.mcp.json` for Claude and OMP, `.devin/mcp_config.local.json`, `opencode.json`) of every repo registered with `./bootstrap.sh --add-repo <dir>` (links in `~/.config/bootstrap/repos.d/`), adds those paths to the repo's git exclude file, and touches only the store's server names; a file the repo tracks is skipped.
   Such a server belongs in no user-scope config, so a personal repo never loads it; `--remove-repo <dir>` takes the files back out.
+  `dt` (the `packs` component) reports one that a user-scope config still declares, and a rendered command that is missing or launches through `uvx` or `npx`, which fail offline once their cache is emptied.
 - OpenCode CLI `2.2.3` or newer, installed through the upstream per-user installer under [Apps](#apps), not Homebrew.
   `~/.config/opencode/opencode.json` uses native V2 shapes; convert a V1 `provider`/`agent`/`tools` entry only when it has a V2 equivalent:
   - `mcp.servers.<name>` with `disabled`, never `mcp.<name>` with `enabled`. `opencode mcp list --print-logs` must show the servers and no warnings.

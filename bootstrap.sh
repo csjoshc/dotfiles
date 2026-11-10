@@ -12,7 +12,7 @@
 #   --add-pack     register a pack (a folder laid out as in utils/lib/packs.sh), then run as usual.
 #                  --order NN (two digits, default 50) sets install order and file-name order.
 #   --remove-pack  unregister a pack and remove the links it made; its folder is left alone.
-#   --add-repo     register a git repo that loads the packs' "scope": "repo" MCP servers
+#   --add-repo     register a git repo, or a folder of repos, that loads the packs' "scope": "repo" MCP servers
 #                  (harness/repo_mcp.py renders them into its project MCP files), then run as usual.
 #   --remove-repo  remove those files from a repo and unregister it.
 #   --add-vault    seed a vault from obsidian/ and register it; existing settings are kept.
@@ -221,6 +221,16 @@ if ! omp_status >/dev/null; then
   fi
 fi
 
+# Freebuff has no hook host, so its Herdr reporting lives in a locally built binary (BOM.md).
+# A failed build leaves the launcher's own download in place, which reports nothing.
+if ! bash "$REPO/freebuff/build-herdr.sh" --installed >/dev/null; then
+  if (( DRY )); then echo "[dry-run] build Freebuff with the Herdr reporter"
+  elif ! bash "$REPO/freebuff/build-herdr.sh"; then
+    echo "freebuff: Herdr build failed; see the error above" >&2
+    INCOMPLETE=1
+  fi
+fi
+
 guard_install || INCOMPLETE=1
 guard_rules_sync || INCOMPLETE=1
 
@@ -251,11 +261,6 @@ run mkdir -p "$HOME/.zshrc.d"
 if command -v opencode >/dev/null; then
   echo "opencode: restart the service from a fresh shell to load the plugin: opencode service restart"
   echo "opencode: MCP consumers load only named variables via $REPO/skills/shared/credential_exec.py; do not source credential files into the global shell"
-elif (( DRY )); then
-  echo "[dry-run] install OpenCode CLI to ~/.opencode/bin"
-else
-  echo "opencode: installing CLI to ~/.opencode/bin"
-  curl -fsSL https://opencode.ai/v2/install | OPENCODE_INSTALL_DIR="$HOME/.opencode/bin" bash -s -- --no-modify-path
 fi
 
 # Only with --local-llm, and before harness/ below, which writes the provider once the link exists.
