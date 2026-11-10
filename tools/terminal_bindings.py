@@ -175,11 +175,15 @@ def artifacts_current(outputs):
     return all(path.is_file() and path.read_text(encoding="utf-8") == content for path, content in outputs.items())
 
 
-def main():
+def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--check", action="store_true")
-    parser.add_argument("--wezterm")
-    args = parser.parse_args()
+    parser.add_argument("--check", action="store_true", help="exit 1 when the generated reference is stale")
+    parser.add_argument("--wezterm", help="wezterm executable that reports the key bindings")
+    return parser
+
+
+def main() -> int:
+    args = build_parser().parse_args()
     try:
         data = build_matrix(args.wezterm)
         outputs = {

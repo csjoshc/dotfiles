@@ -10,6 +10,7 @@ Each page covers one topic and links to the sections it depends on.
 
 - [Bootstrap setup](./setup.md#bootstrap): install and failure handling.
 - [dt](./dt.md): [run](./dt.md#run), [apply](./dt.md#apply), [settings migration](./dt.md#settings-migration), [probes](./dt-probes.md).
+- [CLI reference](./cli/index.md): flags for each command, generated from `--help`.
 - [Layers](./layers.md#bootstrap-phases) and [packs](./packs.md#pack-rules).
 - [Secrets](./secrets-summary.md) and [reference](./secrets-reference.md#known-stores).
 - [VS Code](./vscode-setup.md#settings-locations) and [line endings](./line-endings.md).

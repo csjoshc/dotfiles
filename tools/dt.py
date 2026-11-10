@@ -380,14 +380,18 @@ def check_repo_guard(up: Up, adopt: bool) -> bool:
     return True
 
 
-def up_main(argv: list[str]) -> int:
+def up_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="dt up", description="Apply what changed and record it in the ledger.")
     parser.add_argument("ids", nargs="*", help="components to apply (default: all)")
     parser.add_argument("--dry-run", action="store_true", help="show what would run; run and write nothing")
     parser.add_argument("--yes", action="append", default=[], metavar="ID", help="apply this risk: ask component unprompted")
     parser.add_argument("--activate", action="append", default=[], metavar="ID", help="run this unsafe activation")
     parser.add_argument("--adopt-repo", action="store_true", help="rewrite the ledger repo after a prompt")
-    args = parser.parse_args(argv)
+    return parser
+
+
+def up_main(argv: list[str]) -> int:
+    args = up_parser().parse_args(argv)
     try:
         repo = repo_root()
         manifest = load_manifest(repo)
@@ -429,8 +433,12 @@ def hooks_installed(repo: str) -> bool:
     return all(os.path.isfile(os.path.join(out.stdout.strip(), name)) for name in HOOK_NAMES)
 
 
+def lint_parser() -> argparse.ArgumentParser:
+    return argparse.ArgumentParser(prog="dt lint", description="Check that every tracked file has an owner.")
+
+
 def lint_main(argv: list[str]) -> int:
-    argparse.ArgumentParser(prog="dt lint", description="Check that every tracked file has an owner.").parse_args(argv)
+    lint_parser().parse_args(argv)
     try:
         repo = repo_root()
         data = load_manifest_data(repo)
@@ -470,16 +478,20 @@ def render_text(result: dict[str, Any]) -> str:
     return header + body
 
 
+def main_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="dt", description="Show what changed since the last apply.")
+    parser.add_argument("--json", action="store_true", help="print the plan as JSON")
+    parser.add_argument("--hook", action="store_true", help="one-line summary for a git hook")
+    parser.add_argument("hook_args", nargs="*", help="arguments git passes to the hook (ignored except amend)")
+    return parser
+
+
 def main(argv: list[str]) -> int:
     if argv[:1] == ["up"]:
         return up_main(argv[1:])
     if argv[:1] == ["lint"]:
         return lint_main(argv[1:])
-    parser = argparse.ArgumentParser(prog="dt", description="Show what changed since the last apply.")
-    parser.add_argument("--json", action="store_true", help="print the plan as JSON")
-    parser.add_argument("--hook", action="store_true", help="one-line summary for a git hook")
-    parser.add_argument("hook_args", nargs="*", help="arguments git passes to the hook (ignored except amend)")
-    args = parser.parse_args(argv)
+    args = main_parser().parse_args(argv)
     if args.hook:
         try:
             silent = hook_is_silent(args.hook_args, repo_root())
