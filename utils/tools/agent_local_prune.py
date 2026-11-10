@@ -40,6 +40,7 @@ def _durable() -> frozenset[str]:
     spec = importlib.util.spec_from_file_location("git_tidy_durable", ROOT / "git/tidy.py")
     assert spec and spec.loader
     module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
     spec.loader.exec_module(module)
     return frozenset(name.rstrip("/") for name in module.DURABLE)
 
