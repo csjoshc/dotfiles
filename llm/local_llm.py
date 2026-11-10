@@ -78,7 +78,7 @@ def pick_tier(info: dict | None) -> dict | None:
 
 
 def needed(tier: dict) -> dict:
-    return {n: tier["files"][n] for n in (tier["model"], tier["mtp"], tier["template"])}
+    return {n: tier["files"][n] for n in (tier["model"], tier.get("mtp"), tier["template"]) if n}
 
 
 def tier_dir(tier: dict) -> Path:
@@ -98,6 +98,20 @@ def present(tier: dict) -> bool:
                for n, m in needed(tier).items())
 
 
+def curl_resume(url: str, dest: Path) -> None:
+    """Resumable download that survives what killed the first pull: curl exit 92 (an HTTP/2 stream reset
+    after 38 minutes) and a connection that hangs after a network switch (no speed for 60 s aborts it)."""
+    for attempt in range(1, 9):
+        try:
+            subprocess.run(["curl", "-fL", "-C", "-", "--speed-limit", "10000", "--speed-time", "60",
+                            "-o", str(dest), url], check=True)
+            return
+        except subprocess.CalledProcessError as exc:
+            print(f"curl exit {exc.returncode}; retry {attempt}/8", file=sys.stderr)
+            time.sleep(5)
+    sys.exit(f"download failed after 8 attempts: {url}")
+
+
 def download(tier: dict, name: str, meta: dict) -> None:
     dest = tier_dir(tier) / name
     part = dest.with_name(name + ".part")
@@ -107,8 +121,7 @@ def download(tier: dict, name: str, meta: dict) -> None:
         return
     if not (part.is_file() and part.stat().st_size == meta["size"]):
         url = f"https://huggingface.co/{tier['repo']}/resolve/{tier['revision']}/{name}"
-        # -C - resumes an interrupted download from the .part file.
-        subprocess.run(["curl", "-fL", "--retry", "5", "-C", "-", "-o", str(part), url], check=True)
+        curl_resume(url, part)
     if sha256(part) != meta["sha256"]:
         part.unlink()
         sys.exit(f"{name}: sha256 mismatch; removed the partial file, run pull again")
@@ -116,9 +129,14 @@ def download(tier: dict, name: str, meta: dict) -> None:
     print(f"pulled   {name}")
 
 
+# An http_proxy in the environment would send the loopback probe to the proxy, so up() would start a
+# second server on a port that is already taken.
+OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
 def healthy() -> bool:
     try:
-        with urllib.request.urlopen(f"http://127.0.0.1:{PORT}/health", timeout=2) as response:
+        with OPENER.open(f"http://127.0.0.1:{PORT}/health", timeout=2) as response:
             return response.status == 200
     except (urllib.error.URLError, OSError):
         return False
@@ -139,8 +157,9 @@ def server_cmd(tier: dict) -> list[str]:
     root, sampling = tier_dir(tier), CONFIG["sampling"]
     return [
         server_bin() or "llama-server", "-m", str(root / tier["model"]),
-        # Multi-token-prediction head: speculative decoding without a second full model.
-        "--spec-type", "draft-mtp", "--spec-draft-model", str(root / tier["mtp"]),
+        # Multi-token-prediction head: speculative decoding without a second full model. A tier tight on
+        # memory leaves it out: its extra GB costs more in spilled experts than it gains.
+        *(["--spec-type", "draft-mtp", "--spec-draft-model", str(root / tier["mtp"])] if tier.get("mtp") else []),
         # The repo's agentic template; the GGUF's embedded one mangles tool calls and code whitespace.
         "--jinja", "--chat-template-file", str(root / tier["template"]),
         "--alias", ALIAS, "--host", "127.0.0.1", "--port", str(PORT),
@@ -157,7 +176,7 @@ def server_cmd(tier: dict) -> list[str]:
 def need_tier() -> dict:
     tier = pick_tier(host_info())
     if not tier:
-        sys.exit("no local model tier fits this machine (a Mac with 32 GB, or Linux/WSL with an NVIDIA GPU of "
+        sys.exit("no local model tier fits this machine (a Mac with 24 GB, or Linux/WSL with an NVIDIA GPU of "
                  "12 GB VRAM and 24 GB RAM)")
     return tier
 
@@ -182,7 +201,7 @@ def install_server() -> None:
     for name, meta in pin["assets"].items():
         archive = root / name
         url = f"https://github.com/ggml-org/llama.cpp/releases/download/{pin['tag']}/{name}"
-        subprocess.run(["curl", "-fL", "--retry", "5", "-C", "-", "-o", str(archive), url], check=True)
+        curl_resume(url, archive)
         if sha256(archive) != meta["sha256"]:
             archive.unlink()
             sys.exit(f"{name}: sha256 mismatch; removed it, run install-server again")
@@ -216,9 +235,18 @@ def up() -> None:
     sys.exit(f"llama-server not healthy after 180 s; see {LOGFILE}")
 
 
+def is_ours(pid: int) -> bool:
+    """A pidfile outlives a reboot, and its pid may now be someone else's process."""
+    out = subprocess.run(["ps", "-p", str(pid), "-o", "comm="], capture_output=True, text=True, check=False)
+    return "llama-server" in out.stdout
+
+
 def stop() -> None:
     try:
-        os.kill(int(PIDFILE.read_text()), signal.SIGTERM)
+        pid = int(PIDFILE.read_text())
+        if not is_ours(pid):
+            raise ProcessLookupError
+        os.kill(pid, signal.SIGTERM)
     except (FileNotFoundError, ValueError, ProcessLookupError):
         print("not running (no live pid from this command)")
     else:

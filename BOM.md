@@ -67,9 +67,14 @@ The `qwen-38` link is the switch: `dt` skips the `local-llm` component and `harn
 To opt out, remove the link and the `providers.llamacpp` entry by hand.
 `llm/models.json` holds the tiers and pins each file by revision, size and sha256.
 A tier names a host kind, the least memory it needs and the `llama-server` flags that place the model; the largest tier the host fits wins, and `qwen-38 plan` says when none does.
-- `mac`: 32 GB unified memory or more; `-ngl 99`, the Q8_0 MTP head.
-- `cuda` (Linux or WSL2): an NVIDIA GPU with 12 GB VRAM or more and 24 GB RAM visible to Linux (WSL2 defaults to half the host's RAM, so 64 GB hosts clear it); no `-ngl`, `--fit on --fit-target 1536` so llama.cpp spills only as many expert layers to RAM as the card cannot hold, and the Q4_0 MTP head (0.9 GB less VRAM).
-  Measured nowhere yet: on a 16 GB card the weights (13.7 GiB) plus buffers and the 128k KV cache (about 1.6 GiB) overflow by roughly 2-3 GiB, which is the expected spill.
+- `mac`, 32 GB or more: `-ngl 99` with the Q8_0 MTP head; about 17.8 GB resident, 54-57 tok/s short and about 33 tok/s at 40k tokens of context on an M4 Max.
+- `mac`, 24 GB: no MTP head, `--fit on --fit-target 256`.
+  Model, 128k q8_0 KV cache and compute buffers come to 15.4 GiB on Metal, inside the roughly 16 GiB working set macOS gives a 24 GB Mac (two thirds of RAM).
+  The head would add 1.5-2 GiB, so `--fit` would push expert layers to the CPU, and that measured 3x slower (54 to 13-20 tok/s), so the head is left out; without it everything stays on the GPU at 40-42 tok/s short and 31 tok/s at 30k tokens, 16.6 GB resident.
+  Measured on a 64 GB M4 Max with `llama-fit-params` and `--fit-target` set to leave a 16 GiB budget, not on a 24 GB machine: that leaves the real RAM pressure (macOS plus apps in the other 7 GB) untested.
+  Raising the limit (`sudo sysctl iogpu.wired_limit_mb=...`) is not needed and not set here.
+- `cuda` (Linux or WSL2): an NVIDIA GPU with 12 GB VRAM or more and 24 GB RAM visible to Linux (WSL2 defaults to half the host's RAM, so 64 GB hosts clear it); no `-ngl`, `--fit on --fit-target 512` and no MTP head, for the 24 GB Mac's reason: spilled experts cost more than the head gains.
+  Not measured on a GPU: on Metal the 128k context needs about 15.4 GiB, and a 16 GB card also needs CUDA's own buffers, so expect a spill of at most a few expert layers.
 Both run the same 128k context, so the opencode context limit stays one value.
 The server runs inside WSL, next to opencode, so the provider URL is plain `localhost`; a Windows-side server would need mirrored networking or a firewall rule and a second config.
 Keep the weights on WSL's own disk (the default path does), never under `/mnt/c`.

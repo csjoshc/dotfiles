@@ -41,10 +41,6 @@
         "chat_template.jinja": {
           "size": 10475,
           "sha256": "b134449d7291ad029c7d4d3dfd8a81dfce5ca48489bf5513464a8d969175244e"
-        },
-        "mtp-Qwen3.8-35B-A3B-Distill-Q4_0.gguf": {
-          "size": 1191151872,
-          "sha256": "e7c8e84223da9ff00fcd7e6a09269c48e3de73c3f6d9215382860b213eb400ea"
         }
       }
     }
@@ -55,7 +51,7 @@
       "host": "mac",
       "min_ram_gb": 32,
       "mtp": "mtp-Qwen3.8-35B-A3B-Distill-Q8_0.gguf",
-      "_args": "Everything on Metal.",
+      "_args": "Everything on Metal, with the MTP head: about 17.8 GB resident, 50+ tok/s on an M4 Max.",
       "args": [
         "-ngl",
         "99"
@@ -63,16 +59,27 @@
     },
     {
       "use": "qwen-38",
-      "host": "cuda",
-      "min_vram_gb": 12,
+      "host": "mac",
       "min_ram_gb": 24,
-      "mtp": "mtp-Qwen3.8-35B-A3B-Distill-Q4_0.gguf",
-      "_args": "No -ngl: --fit moves just enough expert layers to RAM, keeping 1.5 GB free for the display and compute buffers. The smaller MTP head saves 0.9 GB of VRAM.",
+      "_args": "No MTP head: model, 128k q8_0 KV and compute buffers are 15.4 GiB on Metal, which fits the ~16 GiB working set macOS gives a 24 GB Mac; the head's extra 1.5-2 GiB would force --fit to push expert layers to the CPU, which measured 3x slower (54 to 13-20 tok/s). A 256 MiB margin keeps everything on the GPU.",
       "args": [
         "--fit",
         "on",
         "--fit-target",
-        "1536"
+        "256"
+      ]
+    },
+    {
+      "use": "qwen-38",
+      "host": "cuda",
+      "min_vram_gb": 12,
+      "min_ram_gb": 24,
+      "_args": "No MTP head, for the same reason as the 24 GB Mac tier. --fit still spills the few expert layers a 16 GB card cannot hold, keeping 512 MiB free.",
+      "args": [
+        "--fit",
+        "on",
+        "--fit-target",
+        "512"
       ]
     }
   ]
