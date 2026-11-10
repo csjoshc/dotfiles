@@ -12,7 +12,7 @@ At the time of this comparison, `a55cc6d` (#126) was the last tree a green CI ru
 |---|---|---|
 | `bash wsl/tests/run.sh --strict`, Linux home | pass, 3 skipped, 317 tests | 2 failures, 3 skipped |
 | `bash wsl/tests/run.sh --strict`, `/mnt/c` checkout | pass, 2 skipped, 317 tests | 2 failures, 2 skipped |
-| `bash lib/check.sh wsl-base` | DRIFT on every link (worktree-relative) | identical after normalizing the path, minus the link #135 removed |
+| `bash utils/lib/check.sh wsl-base` | DRIFT on every link (worktree-relative) | identical after normalizing the path, minus the link #135 removed |
 | `tests/bootstrap/link_helpers_test.py` | file absent | 4 passed |
 | git isolation, `tests/git`, commit-msg guard | - | 67 passed |
 | `bash tests/run.sh --strict --skills` | that file: 37 passed | 35 failed, 634 passed |

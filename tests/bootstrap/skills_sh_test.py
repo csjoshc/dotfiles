@@ -1,4 +1,4 @@
-"""lib/skills.sh against a fake skillshare first on PATH and a repo copy holding one pinned skill.
+"""utils/lib/skills.sh against a fake skillshare first on PATH and a repo copy holding one pinned skill.
 
 status exits 1 on a target skillshare reports unsynced, on an empty diff, on a pin whose files are
 missing, changed or behind a symlink, and on a pinned file that holds hidden Unicode; apply names the
@@ -62,14 +62,14 @@ def sha256(text: str) -> str:
 
 
 class Box:
-    """A copy of lib/skills.sh in a git repo of its own with one pinned, untracked skill, and a bin/ holding
+    """A copy of utils/lib/skills.sh in a git repo of its own with one pinned, untracked skill, and a bin/ holding
     the fake skillshare plus the python3, jq and git the script needs, so nothing else on PATH answers."""
 
     def __init__(self, root: Path) -> None:
         self.root, self.repo, self.bin = root, root / "repo", root / "bin"
         self.calls, self.diff, self.pristine = root / "calls", root / "diff.json", root / "pristine"
-        (self.repo / "lib").mkdir(parents=True)
-        shutil.copy2(REPO / "lib/skills.sh", self.repo / "lib/skills.sh")
+        (self.repo / "utils/lib").mkdir(parents=True)
+        shutil.copy2(REPO / "utils/lib/skills.sh", self.repo / "utils/lib/skills.sh")
         self.bin.mkdir()
         self.pristine.mkdir()
         (self.bin / "skillshare").write_text(FAKE)
@@ -110,7 +110,7 @@ class Box:
 
     def run(self, *args: str, env: dict[str, str] | None = None,
             cwd: Path | None = None) -> subprocess.CompletedProcess[str]:
-        return subprocess.run([str(self.repo / "lib/skills.sh"), *args], env={**self.env(), **(env or {})},
+        return subprocess.run([str(self.repo / "utils/lib/skills.sh"), *args], env={**self.env(), **(env or {})},
                               cwd=cwd or self.repo, capture_output=True, text=True, timeout=60)
 
     def took(self) -> list[str]:
@@ -307,7 +307,7 @@ def test_apply_fails_when_install_leaves_the_pin_missing(box: Box) -> None:
 
 
 @pytest.mark.skipif(not (REPO / "skills/archify").is_dir(),
-                    reason="missing: skillshare install of skills/archify (lib/skills.sh apply)")
+                    reason="missing: skillshare install of skills/archify (utils/lib/skills.sh apply)")
 def test_status_passes_against_the_committed_metadata(box: Box) -> None:
     """The committed pin matches the install skillshare made from it, hash for hash."""
     shutil.rmtree(box.repo / "skills")
@@ -382,7 +382,7 @@ def test_apply_restores_a_bumped_pin_with_the_real_binary(box: Box) -> None:
     assert (result.returncode, result.stdout) == (0, ""), result.stdout + result.stderr
 
 
-# Start modes: how an agent is launched must not change what lib/skills.sh reads or does.
+# Start modes: how an agent is launched must not change what utils/lib/skills.sh reads or does.
 def start_dirs(box: Box) -> dict[str, Path]:
     """One cwd per way an agent starts: a plain folder, a git repo, a linked worktree, the (sandboxed)
     home, and a folder holding a skillshare/ or .skillshare/ directory."""

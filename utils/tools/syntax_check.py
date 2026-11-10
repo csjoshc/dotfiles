@@ -10,7 +10,7 @@ import sys
 import tomllib
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 # Vendored skills carry their own checks; obsidian plugin data is third-party output.
 IGNORED = ("skills/", "obsidian/plugins/")
 PWSH_PARSE = (

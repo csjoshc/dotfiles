@@ -65,7 +65,7 @@ If requirements are ambiguous or conflict, state your assumption and ask before 
 - Authored config, edit these: `wezterm/`, `iterm2/`, `obsidian/`, `zsh/`, `git/`, `fresh/`, `vscode/`; the Claude theme is `theme/claude-orange.json`.
 - Runtime code, tested: `wezterm/lib/*.lua`, `wezterm/tmux/` (the WezTerm tmux backend, Mac and Windows), `iterm2/agent.py` and `iterm2/lib/`, `wezterm/notify.sh`, `wezterm/opencode/`,
   `wsl/` (the Ubuntu side every Windows frontend attaches to; `bootstrap-wsl.sh` sets it up), `windows/lib/`,
-  `harness/` (the one writer of the keys this repo owns in agent configs) and `lib/packs.sh` (macOS and WSL).
+  `harness/` (the one writer of the keys this repo owns in agent configs) and `utils/lib/packs.sh` (macOS and WSL).
 - Facts, read on setup or when asked what drifted: `BOM.md`, `Brewfile`, `vscode/extensions.txt`.
 - Terminal behavior map and known gaps: `PARITY.md`.
 
@@ -75,7 +75,7 @@ If requirements are ambiguous or conflict, state your assumption and ask before 
   A shortcut or behavior change lands in `iterm2/lib/iterm_profile.py` and `wezterm/lib/` in the same change, or it is not done.
   A gap one terminal cannot close is named in `PARITY.md`, never left implicit.
 - Opt-in frontends carry a keep-or-remove date in `PARITY.md`; a new frontend starts there.
-  `tools/terminal_bindings.py` rejects a shortcut behavior with neither a record nor a gap in every target.
+  `utils/tools/terminal_bindings.py` rejects a shortcut behavior with neither a record nor a gap in every target.
 - Windows supports native WezTerm with WSL (Herdr default, tmux and native backups). Frontend adapters own UI behavior; shared Linux process, lease and agent policies live in `wsl/`. Mac-only behavior is marked in `BOM.md`.
 - `bin/` and `config/` hold what this repo installs for the user (scripts, git guards, rule files); `utils/` is for internal helpers that are never copied out. A new installed file goes in the first two (see `docs/decisions/setup-packs.md`).
 - Never commit third-party plugin code, themes, plists, sessions, secrets or planning dirs.
@@ -107,7 +107,7 @@ Ticket loop: `tests/run.sh --changed` (`--changed=HEAD` on a branch that holds a
 A new pytest file goes in its group's directory, a new top-level path needs a map entry, or `tests/repo/suites_map_test.py` fails.
 `tests/run.sh --strict` runs once per PR, before `pr-create`, as `longrun.sh start strict --serial strict:2 -- tests/run.sh --strict`: the `strict` queue runs two such jobs per host at a time (three or more full suites overlapping is what makes the tmux and lease tests flake; drop to `strict:1` if they start failing in queued runs); never run `tests/run.sh` or `--skills` inside a ticket.
 Its suites overlap, so it takes as long as the slowest (about 2.5 min); `tests/run.sh --budgets` is the separate run that enforces per-test time budgets, one suite at a time since overlap inflates them (about 6 min): run it when a change touches tests or a suite feels slow, not per push, and through the same queue (2026-11-08).
-Push gate: a pre-push hook (`tools/push_gate.py`) refuses a non-main branch push until this checkout's `.agent-local/logs` holds a finished `tests/run.sh --strict` longrun log for the pushed tree; a failing log counts only when every test failure is listed, with a reason and follow-up, in `tests/known-failures.toml`; a suite `tests/run.sh` marks `(over budget only)` (pytest exit 7, its budget check the sole failure) never blocks a push.
+Push gate: a pre-push hook (`utils/tools/push_gate.py`) refuses a non-main branch push until this checkout's `.agent-local/logs` holds a finished `tests/run.sh --strict` longrun log for the pushed tree; a failing log counts only when every test failure is listed, with a reason and follow-up, in `tests/known-failures.toml`; a suite `tests/run.sh` marks `(over budget only)` (pytest exit 7, its budget check the sole failure) never blocks a push.
 `tests/run.sh` runs everything (bootstrap, iTerm2, WezTerm, WSL, Windows, skills suites), all tiers.
 A group's `files` table lives in `tests/suites.d/<group>.toml`, not `tests/suites.toml`, so new test files do not conflict.
 Every suite ends `pass`, `fail` or `skip <suite>: <reason>`; `--strict` turns a missing-prerequisite skip (`missing: ...`) into a failure.
@@ -134,7 +134,7 @@ Standing rules; the history behind each is in `docs/decisions.md`.
 - One-time machine setup gets no second wrapper CLI or one-off knobs; facts go in `BOM.md`.
 - No version pins or download scripts for tools Homebrew ships; declare them in the Brewfile.
 - WezTerm is the only terminal on Windows; don't propose retiring it.
-- Packs (`lib/packs.sh`, `work_template/`) stay; base is generic and packs graft on.
+- Packs (`utils/lib/packs.sh`, `work_template/`) stay; base is generic and packs graft on.
 - No hosted CI; the gate is `tests/run.sh --strict` run locally, Linux and PowerShell parts in the container.
 - Test retirement follows [testing strategy](skills/standards/ARCHITECTURE.md#testing-strategy); cost-tiering method is in `skills/tdd/TEST_CRAFT.md#fast-suites`, measured history in `docs/decisions.md`.
 - tmux flake: `test_tmux_exit` fails about 1 run in 5 on tmux 3.4 (a dead pane's process is never reaped, so no exit status); rerun before debugging.

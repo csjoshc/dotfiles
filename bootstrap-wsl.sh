@@ -7,7 +7,7 @@ usage() { printf '%s\n' 'usage: bootstrap-wsl.sh [--dry-run] [--no-packages] [--
 bad() { printf '%s\n' "$*" >&2; usage >&2; exit 2; }
 operations=0 order_set=0 update_set=0
 while (($#)); do
-  # shellcheck disable=SC2034  # DRY is read by lib/common.sh and wsl/lib/packages.sh
+  # shellcheck disable=SC2034  # DRY is read by utils/lib/common.sh and wsl/lib/packages.sh
   case $1 in
     --dry-run) DRY=1 ;;
     --no-packages) NO_PACKAGES=1 ;;
@@ -33,7 +33,7 @@ if [[ -n $ACTION && $ACTION != add-pack ]]; then
   (( !HOOKS && !GITHOOKS && SYNC && !NO_PACKAGES )) || bad 'standalone operations cannot be combined with setup flags'
 fi
 REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-# shellcheck disable=SC2034  # read by lib/common.sh
+# shellcheck disable=SC2034  # read by utils/lib/common.sh
 STAMP=$(date +%Y%m%d-%H%M%S)
 . "$REPO/wsl/lib/packages.sh"
 wsl_platform

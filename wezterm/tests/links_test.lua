@@ -1,4 +1,4 @@
--- Checks lib/links.lua: target parsing, rule table and the open-uri handler. Run via tests/run.sh, or:
+-- Checks wezterm/lib/links.lua: target parsing, rule table and the open-uri handler. Run via tests/run.sh, or:
 --   wezterm --config-file $PWD/tests/links_test.lua show-keys 2>&1 | grep -E "LINKS TEST|FAIL"   (absolute path: lib/ is found from it)
 local wezterm = require("wezterm")
 local here = wezterm.config_file:gsub("\\", "/"):gsub("/tests/[^/]*$", "")

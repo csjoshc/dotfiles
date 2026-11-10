@@ -1,5 +1,5 @@
 # shellcheck shell=bash
-# Caller provides REPO, DRY, STAMP, INCOMPLETE and lib/common.sh.
+# Caller provides REPO, DRY, STAMP, INCOMPLETE and utils/lib/common.sh.
 . "$REPO/linux/lib/shell.sh"
 wsl_default_shell_status() { linux_default_shell_status "$@"; }
 wsl_default_shell() { linux_default_shell "$@"; }
@@ -23,7 +23,7 @@ wsl_base_links() {
     "$REPO/git/tidy.sh" "$HOME/.local/bin/git-tidy"
     # skillshare's global config; the file says why it is hand-written and never `skillshare init`.
     "$REPO/config/skillshare.yaml" "$HOME/.config/skillshare/config.yaml"
-    "$REPO/tools/dt.py" "$HOME/.local/bin/dt"
+    "$REPO/utils/tools/dt.py" "$HOME/.local/bin/dt"
     "$REPO/wsl/tmux.conf" "$HOME/.tmux.conf"
     "$REPO/wsl/notify.sh" "$HOME/.local/bin/bootstrap-notify"
     "$REPO/wsl/clone.sh" "$HOME/.local/bin/bootstrap-clone"

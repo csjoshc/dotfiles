@@ -32,7 +32,7 @@ code, arguments we pass through shells, or live-machine state - no gate sees the
 - **Treat "still failing" as machine drift until proven code.** Interruptions
   leave half-states tests never model: fonts extracted without HKCU
   registration, receipts without files.
-  Run `python -B tools/dt.py` from the primary checkout before changing host settings, and `dt` inside WSL for Linux settings.
+  Run `python -B utils/tools/dt.py` from the primary checkout before changing host settings, and `dt` inside WSL for Linux settings.
   See `docs/dt.md` for owner checks and activation; bootstrap no longer accepts `-Status`.
 - **Registry distribution GUIDs change on re-registration** (they live under
   `HKCU\Software\Microsoft\Windows\CurrentVersion\Lxss`). Name-based unquoted
@@ -44,4 +44,4 @@ code, arguments we pass through shells, or live-machine state - no gate sees the
 - **Plugin runtime writes happen the moment Obsidian opens.** A plugin writing a
   new key into its own `data.json` (e.g. TaskNotes' release marker) is drift
   for status unless the engine lists that key as vault-owned
-  (`lib/vaults.sh`): extension is the fix, overwriting the vault is not.
+  (`utils/lib/vaults.sh`): extension is the fix, overwriting the vault is not.

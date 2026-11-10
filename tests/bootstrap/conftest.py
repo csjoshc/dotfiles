@@ -73,7 +73,7 @@ class Sandbox:
         self.stub("npm", "exit 0")
         # home() answers the python-tooling check, so this is only a guard against a download.
         self.stub("uv", "exit 0")
-        # lib/skills.sh drives skillshare; without this stub a run would call the real binary against
+        # utils/lib/skills.sh drives skillshare; without this stub a run would call the real binary against
         # the throwaway HOME, which has no config. It records each call's argv to $HOME/skillshare-calls,
         # answers `diff --json` with no targets, so `status` parses it as in sync, and on `install` writes
         # the stub skill the copy pins (bin/ and repo/ are siblings in the base and in every clone).
@@ -104,7 +104,7 @@ class Sandbox:
 
     @staticmethod
     def tooling_python(home: Path) -> None:
-        """The uv-managed tooling interpreter (tools/python_runtime.py) as its version probe sees it, so
+        """The uv-managed tooling interpreter (utils/tools/python_runtime.py) as its version probe sees it, so
         bootstrap.sh's python-tooling step passes without uv downloading anything."""
         runtime = home / ".local/bin/python3.12"
         runtime.parent.mkdir(parents=True, exist_ok=True)
@@ -195,7 +195,7 @@ class Sandbox:
 
     def check(self, home: Path, name: str, *, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
         """Run one validator owned by dt without bootstrapping the fixture home."""
-        return subprocess.run(['bash', str(self.repo / 'lib/check.sh'), name],
+        return subprocess.run(['bash', str(self.repo / 'utils/lib/check.sh'), name],
                               env={**os.environ, 'HOME': str(home),
                                    'PATH': f"{self.bin}{os.pathsep}{os.environ['PATH']}", **(env or {})},
                               capture_output=True, text=True, timeout=TIMEOUT)

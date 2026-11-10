@@ -39,7 +39,7 @@ Do not restore the former `0.6cell` left border or `6.5pt` top border: those off
 On the pinned build, `mouse_event_tab_bar` in upstream `wezterm-gui/src/termwindow/mouseevent.rs` still starts window dragging from blank/status areas regardless of `TITLE`.
 There is no config switch for disabling that path, so a native title bar separates the controls visually but does not make the tab strip entirely non-draggable.
 WezTerm also has no drag-to-reorder for tabs; use the Move tab left/right shortcuts.
-`lib/status.sh` holds the build this was checked on (`WEZTERM_KNOWN_GOOD`); `dt` and an opted-in install report `BUILD` when it differs, and `dt` reports drift.
+`utils/lib/status.sh` holds the build this was checked on (`WEZTERM_KNOWN_GOOD`); `dt` and an opted-in install report `BUILD` when it differs, and `dt` reports drift.
 After an upgrade, open a new window, check the tab bar, then move the pin.
 
 ## Fancy tab bar (native fallback)
@@ -117,7 +117,7 @@ Failed or uncertain launches never trigger a source move; their private logs rem
 
 ## Mouse clicks in capturing TUIs
 
-`lib/links.lua` Nops Cmd+click Down so the press pairs with the Cmd+click Up binding, and sets `swallow_mouse_click_on_pane_focus` so focusing a pane does not forward the click. Plain clicks remain available to mouse-capturing TUIs.
+`wezterm/lib/links.lua` Nops Cmd+click Down so the press pairs with the Cmd+click Up binding, and sets `swallow_mouse_click_on_pane_focus` so focusing a pane does not forward the click. Plain clicks remain available to mouse-capturing TUIs.
 
 Over a capturing pane WezTerm removes the bypass key from the modifiers before it looks up a mouse binding (`mouseevent.rs`, `bypass_mouse_reporting_modifiers`), so Cmd+click matches the `NONE` binding and Cmd+Shift+click the `SHIFT` one.
 A chord built on the bypass key therefore needs both bindings, and the stripped one reads `window:keyboard_modifiers()` to tell the chord from the bare click.
@@ -142,7 +142,7 @@ ConPTY reports the host process (`wslhost.exe`) as the pane title, so `agent_sta
 Cloning starts a fresh app session in a leased worktree, preserving the source directory relative to the repository root.
 WSLENV carries `WEZTERM_PANE` and translates the status and bridge paths, which assumes the standard `/mnt/<drive>` automount.
 For native file access, `/mnt/<drive>/...` resolves directly to the Windows drive; the WSL UNC server can deny access to DrvFS mounts.
-ConPTY strips OSC 1337, and a hook has no tty, so user vars cannot carry agent status there; `notify.ps1` writes a file per pane and `lib/status_files.lua` reads it.
+ConPTY strips OSC 1337, and a hook has no tty, so user vars cannot carry agent status there; `notify.ps1` writes a file per pane and `wezterm/lib/status_files.lua` reads it.
 Pane ids restart from zero with the GUI on Windows (no mux server), so the `gui-startup` handler clears stale status files.
 Config loads from the CLI or a reload must not clear them: they belong to live panes.
 

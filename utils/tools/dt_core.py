@@ -12,7 +12,7 @@ from typing import Any
 SCHEMA = 1
 ACTIVATE_KINDS = ("none", "reload", "rerun", "restart", "newshell")
 RISKS = ("safe", "ask")
-SHARED_SCRIPTS = ("lib/check.sh",)  # the check dispatcher belongs to no single component
+SHARED_SCRIPTS = ("utils/lib/check.sh",)  # the check dispatcher belongs to no single component
 OUTPUT_LIMIT = 2048  # bytes of non-problem check output kept in the plan
 # Keep nested WSL planner problems visible in native Windows dt.
 PROBLEM_LINE = re.compile(r"(FAIL|WARN|ERROR|DRIFT|MISSING|BROKEN|WRONG|conflict|SHADOW|REPLACED|BUILD|LONG|"

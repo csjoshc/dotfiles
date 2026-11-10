@@ -64,8 +64,8 @@ version_check = false
 manifest_check = false
 """)
         path = config / "herdr.sock"
-        # The rendered macros name the tooling interpreter under HOME (tools/python_runtime.py).
-        sys.path.insert(0, str(ROOT / "tools"))
+        # The rendered macros name the tooling interpreter under HOME (utils/tools/python_runtime.py).
+        sys.path.insert(0, str(ROOT / "utils" / "tools"))
         interpreter = Path(importlib.import_module("python_runtime").tooling_python(home=home))
         if interpreter.is_relative_to(home):
             interpreter.parent.mkdir(parents=True)

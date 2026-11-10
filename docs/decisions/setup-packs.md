@@ -17,12 +17,12 @@ A platform adapter may mirror bootstrap's flags to bridge OS boundaries; `dt` is
 
 ## DRY-015 - Packs stay permanent (2026-10-22)
 
-`lib/packs.sh` and `work_template/` are Helm-chart-style integration for work-specific layering.
+`utils/lib/packs.sh` and `work_template/` are Helm-chart-style integration for work-specific layering.
 Base is generic, packs graft on.
 
 ## DRY-017 - `secrets/` stays beside `work_template/secrets/` (2026-11-09)
 
-`secrets/*.env.example` is the base template that `lib/secrets.sh` reads in place from the repo, while `work_template/secrets/*.example` is a pack overlay that `lib/packs.sh` links into `~/.config/secrets/templates.d`; they have different owners and consumers, so merging would make the base name a pack.
+`secrets/*.env.example` is the base template that `utils/lib/secrets.sh` reads in place from the repo, while `work_template/secrets/*.example` is a pack overlay that `utils/lib/packs.sh` links into `~/.config/secrets/templates.d`; they have different owners and consumers, so merging would make the base name a pack.
 
 Rejected: one merged folder; base is generic and packs graft on, so a merged folder would make the base name a pack.
 
@@ -33,7 +33,7 @@ Rejected: one merged folder; base is generic and packs graft on, so a merged fol
 
 The `agents/` and `git/guard/` folders mixed internal helpers with files linked into the user's home.
 `bin/` holds scripts linked into `~/.local/bin` or used as git hooks, `config/` holds linked rule and policy files.
-`utils/` is reserved for internal helpers that are never copied out, and does not exist until one does.
+`utils/` holds the internal helpers that are never copied out: `utils/tools/` (Python tools such as `dt`) and `utils/lib/` (the shell libraries `bootstrap.sh` sources).
 A root `config/` shadows `wezterm/herdr/config.py` for mypy, so `pyproject.toml` sets `mypy_path`.
 Link names under `$HOME` do not change.
 Rejected: keeping everything under `utils/` (it mixes shipped and internal files).

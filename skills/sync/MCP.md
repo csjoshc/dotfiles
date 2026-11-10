@@ -237,7 +237,7 @@ For Claude Code:
 | `docker` stdio server fails to connect | Docker daemon off, image unavailable, or missing child credential | Verify the runtime and use scoped startup to supply only the named `-e VAR` credentials |
 | Entry exists in master but doesn't appear | Disabled intent or native binding not reconciled | Review `enabled` and reconcile that consumer |
 | Tool returns stale config after edit | MCP servers only load at session startup | Restart Claude Code (exit + relaunch) |
-| GUI MCP child exits `Errno 2` on `~/.skills/shared/credential_exec.py` | skillshare links skills per directory and does not create `~/.skills`; `shared/` is not a skill | Point that consumer at `~/dotfiles/skills/shared/credential_exec.py`. `lib/check.sh secrets` reports any known config that still has the old path |
+| GUI MCP child exits `Errno 2` on `~/.skills/shared/credential_exec.py` | skillshare links skills per directory and does not create `~/.skills`; `shared/` is not a skill | Point that consumer at `~/dotfiles/skills/shared/credential_exec.py`. `utils/lib/check.sh secrets` reports any known config that still has the old path |
 
 ## Secret hygiene
 

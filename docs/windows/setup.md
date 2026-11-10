@@ -62,7 +62,7 @@ Linked worktrees support read-only previews and tests.
 Review host and WezTerm drift natively, and Linux layers in WSL:
 
 ```sh
-python -B tools/dt.py   # Windows host
+python -B utils/tools/dt.py   # Windows host
 dt                      # inside WSL
 ```
 

@@ -8,7 +8,7 @@ Never run this file with python3 -I: that drops the script directory from sys.pa
 fails to import. A symlink to this file works, python puts the real directory on sys.path.
 
 Test seams, read only by the adapters:
-  DT_REPO           checkout to inspect (default: the real parent of tools/, so a symlink works)
+  DT_REPO           checkout to inspect (default: the real parent of utils/tools/, so a symlink works)
   DT_STATE          ledger path (default: ~/.local/state/dotfiles/applied.json)
   DT_MANIFEST       manifest path (default: <repo>/components.json)
   DT_CHECK_TIMEOUT  overrides the component check timeout (default 30 seconds)
@@ -58,7 +58,7 @@ def repo_root() -> str:
     env = os.environ.get("DT_REPO")
     if env:
         return os.path.realpath(env)
-    return os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+    return os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
 
 
 def is_primary_checkout(path: str) -> bool:

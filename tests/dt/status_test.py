@@ -1,7 +1,7 @@
 """`dt`'s status: how each component is classified from the ledger, its hashes and its check, the
 manifest's validation, and the text and JSON reports.
 
-Every test runs tools/dt.py as a subprocess against a fixture git repo, a throwaway HOME and a
+Every test runs utils/tools/dt.py as a subprocess against a fixture git repo, a throwaway HOME and a
 hand-written ledger (dtcase.DtCase), so nothing here touches the real machine.
 """
 import ast
@@ -16,7 +16,7 @@ from unittest import mock
 import pytest
 from dtcase import DT, ROOT, DtCase, component, load_dt, sh
 
-CORE = ROOT / "tools/dt_core.py"
+CORE = ROOT / "utils/tools/dt_core.py"
 
 
 class StatusTests(DtCase):

@@ -2,7 +2,7 @@
 """Repo-scoped MCP: render `scope: repo` definitions into each registered repo's project MCP files.
 
 A definition in the MCP store (`~/.secrets/mcp.json` plus `mcp.d/*.json` drop-ins, the pack
-contract in lib/packs.sh) with `"scope": "repo"` loads only inside repos registered with
+contract in utils/lib/packs.sh) with `"scope": "repo"` loads only inside repos registered with
 `bootstrap.sh --add-repo <dir>` (links in ~/.config/bootstrap/repos.d), never from a user-scope
 config. One definition renders to the project files each harness reads:
 

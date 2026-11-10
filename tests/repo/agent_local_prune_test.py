@@ -1,4 +1,4 @@
-"""tools/agent_local_prune.py lists old logs and scratch, spares durable paths, and refuses links.
+"""utils/tools/agent_local_prune.py lists old logs and scratch, spares durable paths, and refuses links.
 
 Every test builds its own temp directory; none touches a real .agent-local.
 """
@@ -8,7 +8,7 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-_spec = importlib.util.spec_from_file_location("agent_local_prune", ROOT / "tools/agent_local_prune.py")
+_spec = importlib.util.spec_from_file_location("agent_local_prune", ROOT / "utils/tools/agent_local_prune.py")
 assert _spec and _spec.loader
 prune = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(prune)

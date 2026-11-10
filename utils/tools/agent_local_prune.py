@@ -19,7 +19,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 DAY = 86400
 LOG_SUFFIXES = (".log", ".log.exit", ".log.pid")
 # Directories whose entries are scratch; the directory itself stays.

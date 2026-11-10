@@ -48,7 +48,7 @@ def personal_overlay(home: Path) -> None:
 
 def secrets_setup(box, home: Path) -> None:
     """What --secrets runs, under bootstrap.sh's shell options."""
-    script = 'set -euo pipefail; DRY=0; . "$REPO/lib/common.sh"; . "$REPO/lib/secrets.sh"; secrets_setup'
+    script = 'set -euo pipefail; DRY=0; . "$REPO/utils/lib/common.sh"; . "$REPO/utils/lib/secrets.sh"; secrets_setup'
     subprocess.run(["bash", "-c", script], env={**os.environ, "HOME": str(home), "REPO": str(box.repo)},
                    capture_output=True, timeout=60, check=True)
 

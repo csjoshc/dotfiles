@@ -24,7 +24,7 @@ It is not under a `skillshare/` directory because skillshare reads `<cwd>/skills
 | Audit | `skillshare sync --dry-run` |
 | Repair | `skillshare sync` |
 
-Bootstrap (phase 4), `bootstrap-wsl.sh` (`linux/lib/agents.sh`) and `dt` run `lib/skills.sh` instead: `status` is the drift check behind `lib/check.sh skills`, and `apply` is the repair behind `dt up`.
+Bootstrap (phase 4), `bootstrap-wsl.sh` (`linux/lib/agents.sh`) and `dt` run `utils/lib/skills.sh` instead: `status` is the drift check behind `utils/lib/check.sh skills`, and `apply` is the repair behind `dt up`.
 `status` exits 1 when a target is unsynced, a pinned entry is missing, a symlink or changed, or a pinned file holds zero-width, bidi or tag characters (a FAIL line naming the file); `apply` refuses that last case too, removes a stale pin copy, rehydrates it with `skillshare install`, reads the pins again, then runs `skillshare sync`.
 `apply` needs the checkout's git: it refuses to remove a directory git tracks, so a `REPO` that is not a checkout never has a stale pin removed.
 Mode is `merge`: one symlink per skill, absolute path, and entries the tool itself installs stay, so Codex's `.system/` survives every run.
@@ -47,9 +47,9 @@ Pinned upstream skills sit beside them as real copies that `skills/.metadata.jso
 
 ### Step 1: Audit and repair
 
-Run `skillshare sync --dry-run` and read the per-target plan; `lib/skills.sh status` is the same check with the pins added and an exit code `dt` reads.
+Run `skillshare sync --dry-run` and read the per-target plan; `utils/lib/skills.sh status` is the same check with the pins added and an exit code `dt` reads.
 Exit codes carry no drift: `sync --dry-run` exits 0 either way and `diff` exits 1 even when in sync, so read the output, or the per-target `synced` in `diff --json`.
-Run `skillshare sync` to repair, or `lib/skills.sh apply` when a pin is also missing or stale.
+Run `skillshare sync` to repair, or `utils/lib/skills.sh apply` when a pin is also missing or stale.
 `skillshare doctor` reports every `../shared/` reference as `reference-escapes-root`; that is noise for this tree, and nothing here runs it.
 
 ### Step 2: Ingest a skill from a native root
@@ -65,10 +65,10 @@ Private pack skills stay in the pack and its approved native roots; do not colle
 `skills/archify/` is the install skillshare makes from it, gitignored with no `.git`; `skills/.skillignore` hides a machine's old `.vendor/` clone until it is deleted.
 `skillshare install` with no argument rehydrates every missing entry at its pinned commit.
 skillshare's audit blocks only its CRITICAL class (tag-character payloads): bidi and zero-width characters are HIGH and install, and the no-arg rehydrate prints no audit line at all (reproduced in the aggregate review, 2026-11-08).
-The gate for pinned skills is `lib/skills.sh status|apply`: both refuse a pinned file with zero-width, bidi or tag characters, the same rule `skill_audit.py` applies to owned skills, and `apply` checks again after the rehydrate so a freshly installed pin never reaches `sync`.
+The gate for pinned skills is `utils/lib/skills.sh status|apply`: both refuse a pinned file with zero-width, bidi or tag characters, the same rule `skill_audit.py` applies to owned skills, and `apply` checks again after the rehydrate so a freshly installed pin never reaches `sync`.
 A pin bump is a PR: `skillshare uninstall -g archify`, then `skillshare install -g https://github.com/tt-a1i/archify.git/archify --branch <sha> -y`, then commit the metadata (`-g` is explicit global, so a project config in the cwd cannot redirect the install).
 Never `install --force` or `update --force`: `--force` skips the audit block, and `update <name>` refuses a changed copy anyway.
-A rehydrate rewrites `installed_at` in the metadata; `lib/skills.sh apply` says so when it happens, and that one-line diff is discarded, not committed.
+A rehydrate rewrites `installed_at` in the metadata; `utils/lib/skills.sh apply` says so when it happens, and that one-line diff is discarded, not committed.
 
 ### Step 4: Project links
 
@@ -78,7 +78,7 @@ Add `.agents/skills/` and `.claude/skills/` to the project's `.gitignore` by han
 
 ## Start modes
 
-`lib/skills.sh` runs every skillshare call with `-g`, so the cwd an agent starts in does not change the result.
+`utils/lib/skills.sh` runs every skillshare call with `-g`, so the cwd an agent starts in does not change the result.
 `tests/bootstrap/skills_sh_test.py` runs `status` and `apply --dry-run` against a stub skillshare from six cwds and requires one identical answer: a plain folder, a git repo, a linked worktree, the (sandboxed) home, a folder holding `skillshare/config.yaml`, and one holding `.skillshare/`.
 The stub answers from a project config when `-g` is missing, so a call that loses `-g` fails the tests.
 The skills root is the checkout holding the script, never the cwd.
@@ -88,7 +88,7 @@ Unverified: what each harness does with the links after sync (they read `~/.clau
 
 ## Output Format
 
-Report one line per target: in sync or repaired (links added or removed), then the pin state from `lib/skills.sh status`.
+Report one line per target: in sync or repaired (links added or removed), then the pin state from `utils/lib/skills.sh status`.
 A missing root is drift, not a skip: skillshare reports it and `apply` creates it, so a tool not installed on this machine gets an empty link root (a follow-up decides whether to disable targets per machine).
 Name every stale or foreign entry left in place; removing anything outside the managed links needs approval.
 
@@ -106,5 +106,5 @@ Never run or script these; each reason is a trial finding (2026-11-08).
 ## Quick Reference
 
 - Roots and project paths: [shared/SYMLINK_MAP.md](../shared/SYMLINK_MAP.md)
-- What a machine runs and when: the header of `lib/skills.sh`, and `BOM.md#agents-and-skills`
+- What a machine runs and when: the header of `utils/lib/skills.sh`, and `BOM.md#agents-and-skills`
 - opencode's `~/dotfiles/skills/*` read rules: `harness/apply.py` owns them (`docs/hooks-guards.md`)

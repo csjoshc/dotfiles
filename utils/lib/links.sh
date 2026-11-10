@@ -1,12 +1,12 @@
 # shellcheck shell=bash
 # The base layer's link table and its path helper, shared by bootstrap.sh (install, --fix-links)
-# and lib/status.sh. Needs REPO.
+# and utils/lib/status.sh. Needs REPO.
 
 # Every link the base layer owns, as source then target. The install and dt both read this
 # list, so a new link is checked the moment it is added.
 # Sorted by source, then target (tests/repo/registry_format_test.py). Order carries no meaning: link_to
 # never needs its source to exist, so a link may point at one made later in the loop.
-# shellcheck disable=SC2034  # read by bootstrap.sh and lib/status.sh
+# shellcheck disable=SC2034  # read by bootstrap.sh and utils/lib/status.sh
 BASE_LINKS=(
   # The harness pointers go through ~/AGENTS.md, the global-agent-rules.md link below.
   # Freebuff reads only the home dot-file, so the same file needs a second name for it.
@@ -37,7 +37,7 @@ BASE_LINKS=(
   git/tidy.sh                       "$HOME/.local/bin/git-tidy"
   # Warm Claude orange, so a Claude pane does not look like the Catppuccin WezTerm around it.
   theme/claude-orange.json          "$HOME/.claude/themes/claude-orange.json"
-  tools/dt.py                       "$HOME/.local/bin/dt"
+  utils/tools/dt.py                       "$HOME/.local/bin/dt"
   wezterm/codex-notify.sh           "$HOME/.local/bin/wezterm-notify-codex"
   wezterm/herdr                     "$HOME/.config/wezterm/herdr"
   wezterm/lib                       "$HOME/.config/wezterm/lib"
@@ -51,5 +51,5 @@ BASE_LINKS=(
   zsh/zprofile                      "$HOME/.zprofile"
   zsh/zshrc                         "$HOME/.zshrc"
 )
-# Answers in REPLY, like the helpers in lib/common.sh: a $(...) per link forked 33 times in base-links.
+# Answers in REPLY, like the helpers in utils/lib/common.sh: a $(...) per link forked 33 times in base-links.
 abs_src() { if [[ $1 == /* ]]; then REPLY=$1; else REPLY=$REPO/$1; fi; }

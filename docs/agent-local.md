@@ -30,15 +30,15 @@ Everything below is safe to delete once it is old.
 
 `logs/` is managed by `longrun.sh` and the push gate reads it, so the prune leaves it alone.
 Any other entry is reported as unclassified and never removed.
-Decide those by hand, or add a rule to `tools/agent_local_prune.py`.
+Decide those by hand, or add a rule to `utils/tools/agent_local_prune.py`.
 
 ## Prune
 
 The dry run deletes nothing and defaults to the primary checkout's `.agent-local`.
 
 ```sh
-python3 tools/agent_local_prune.py
-python3 tools/agent_local_prune.py --days 30
+python3 utils/tools/agent_local_prune.py
+python3 utils/tools/agent_local_prune.py --days 30
 ```
 
 It prints each entry it would remove with its age, then the unclassified entries and a summary.

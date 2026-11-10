@@ -4,7 +4,7 @@ import shutil
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-_spec = importlib.util.spec_from_file_location("cli_reference", ROOT / "tools/cli_reference.py")
+_spec = importlib.util.spec_from_file_location("cli_reference", ROOT / "utils/tools/cli_reference.py")
 assert _spec and _spec.loader
 cli_reference = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(cli_reference)

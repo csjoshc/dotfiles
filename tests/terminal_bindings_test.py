@@ -17,7 +17,7 @@ import iterm_profile as profile  # noqa: E402
 class NativeExportTests(unittest.TestCase):
     @unittest.skipUnless(sys.platform == 'win32', 'requires native Windows')
     def test_native_windows_export_ignores_an_inherited_wsl_marker(self):
-        sys.path.insert(0, str(ROOT / 'tools'))
+        sys.path.insert(0, str(ROOT / "utils" / "tools"))
         import terminal_bindings
         with mock.patch.dict(os.environ, WSL_DISTRO_NAME='Ubuntu-24.04'):
             data = terminal_bindings.wezterm_records()
@@ -27,7 +27,7 @@ class NativeExportTests(unittest.TestCase):
     @unittest.skipUnless(sys.platform == 'linux' and os.environ.get('WSL_DISTRO_NAME') and shutil.which('wezterm.exe'),
                          'requires WSL and native Windows WezTerm')
     def test_wsl_inspects_native_windows_wezterm_with_a_windows_config_path(self):
-        sys.path.insert(0, str(ROOT / 'tools'))
+        sys.path.insert(0, str(ROOT / "utils" / "tools"))
         import terminal_bindings
         data = terminal_bindings.wezterm_records(shutil.which('wezterm.exe'))
         rows = {row['id']: row for row in data['wezterm-windows']}
@@ -46,7 +46,7 @@ class NativeExportTests(unittest.TestCase):
 
 class WezTermExportTests(unittest.TestCase):
     def test_herdr_default_records_name_attention_and_broadcast_differences(self):
-        sys.path.insert(0, str(ROOT / "tools"))
+        sys.path.insert(0, str(ROOT / "utils" / "tools"))
         import terminal_bindings
         for records in terminal_bindings.wezterm_records().values():
             rows = {row["id"]: row for row in records}
@@ -57,7 +57,7 @@ class WezTermExportTests(unittest.TestCase):
             self.assertEqual(rows["tab.new"]["status"], "configured")
 
     def test_platform_exports_use_real_binding_chords_and_ids(self):
-        sys.path.insert(0, str(ROOT / "tools"))
+        sys.path.insert(0, str(ROOT / "utils" / "tools"))
         import terminal_bindings
         data = terminal_bindings.wezterm_records()
         mac = {r["id"]: r for r in data["wezterm-mac"]}
@@ -86,7 +86,7 @@ class MatrixTests(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        sys.path.insert(0, str(ROOT / "tools"))
+        sys.path.insert(0, str(ROOT / "utils" / "tools"))
         import terminal_bindings
         cls.matrix = terminal_bindings
 
@@ -133,7 +133,7 @@ class MatrixTests(unittest.TestCase):
         self.assertIn("reviewr", cell["description"])
 
     def test_generated_artifacts_are_current_and_stale_output_is_rejected(self):
-        result = subprocess.run([sys.executable, "-B", str(ROOT / "tools/terminal_bindings.py"), "--check"],
+        result = subprocess.run([sys.executable, "-B", str(ROOT / "utils/tools/terminal_bindings.py"), "--check"],
                                 capture_output=True, text=True, encoding="utf-8", timeout=60)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         with tempfile.TemporaryDirectory() as directory:

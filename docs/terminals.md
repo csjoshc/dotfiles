@@ -29,7 +29,7 @@ Cmd+/ on Mac and Alt+/ on Windows open each terminal's built-in shortcut panel.
 Regenerate the keybinding table with:
 
 ```sh
-python tools/terminal_bindings.py
+python utils/tools/terminal_bindings.py
 ```
 
 *See also: [overview](./overview.md)*
