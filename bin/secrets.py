@@ -169,7 +169,7 @@ def encrypt(argv: list[str]) -> int:
     if not key().is_file():
         key().parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         subprocess.run([keygen, "-o", str(key())], check=True, capture_output=True, timeout=60)
-        print(f"created the age key {key()}; back it up, since no store can be decrypted without it")
+        print(f"created the age key {key()} for this machine; keep any copy under {key().parent}, where agents cannot read")
     recipient = subprocess.run([keygen, "-y", str(key())], check=True, capture_output=True, text=True,
                                timeout=60).stdout.strip()
     plain = path.read_bytes()

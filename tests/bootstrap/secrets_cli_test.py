@@ -90,7 +90,7 @@ def test_edit_refuses_a_plaintext_store(home: Home) -> None:
 def test_encrypt_leaves_no_plaintext_and_the_launcher_still_delivers_the_value(home: Home) -> None:
     result = home.run("encrypt", "work")
     assert result.returncode == 0, result.stdout + result.stderr
-    assert "back it up" in result.stdout, "a new key is named so it can be backed up"
+    assert f"keep any copy under {home.key.parent}" in result.stdout, "a new key says where a copy stays unreadable"
     assert sorted(p.name for p in home.dir.iterdir()) == ["templates.d", "work.env"], "no backup or temp file"
     assert FAKE not in home.work.read_text() and "sops_version=" in home.work.read_text()
     assert (home.work.stat().st_mode & 0o777, home.key.stat().st_mode & 0o777) == (0o600, 0o600)
