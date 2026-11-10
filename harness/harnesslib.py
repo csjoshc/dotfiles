@@ -21,6 +21,7 @@ from python_runtime import tooling_python  # noqa: E402
 
 MANAGED = json.loads((HARNESS / "managed.json").read_text(encoding="utf-8"))
 GATE = REPO / "skills/hooks/merge-gate.py"
+GATE_ENTRY = REPO / "skills/hooks/merge-gate.sh"
 ADAPTERS = REPO / "skills/hooks/adapters"
 GATE_MARK = "merge-gate"
 WORKTREE_GUARD = REPO / "skills/hooks/worktree-guard.py"
@@ -152,6 +153,12 @@ def python_command(*words: str) -> str:
     """A hook on the tooling interpreter: hooks start inside the agent's process, whose PATH is
     whatever launched it (BOM.md, Python). Resolved per call, so HOME decides at apply time."""
     return command(tooling_python(), *words)
+
+
+def gate_command() -> str:
+    """The merge gate behind its shell filter, which answers most shell calls without starting
+    the tooling interpreter (skills/hooks/merge-gate-filter.sh)."""
+    return command("/bin/sh", str(GATE_ENTRY), tooling_python())
 
 
 class Conflict(Exception):

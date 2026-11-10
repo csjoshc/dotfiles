@@ -5,12 +5,12 @@ from collections.abc import Callable
 from typing import Any
 
 from harnesslib import (
-    GATE,
     MANAGED,
     WORKTREE_GUARD,
     Context,
     Result,
     find_guard,
+    gate_command,
     hook_groups,
     merge_json,
     merge_lint,
@@ -35,9 +35,9 @@ def merge_attribution(data: dict[str, Any]) -> str | None:
 
 def merge_gate(data: dict[str, Any]) -> str | None:
     gate = SPEC["gate"]
-    # Devin runs the gate directly; merge-gate.py is executable with a python3 shebang.
+    # Devin blocks only on exit 2: merge-gate.sh passes the gate's through and uses it for its own failures.
     desired = {"matcher": gate["matcher"],
-               "hooks": [{"type": "command", "command": str(GATE), "timeout": gate["timeout"]}]}
+               "hooks": [{"type": "command", "command": gate_command(), "timeout": gate["timeout"]}]}
     guard = {"matcher": gate["worktree"]["matcher"],
              "hooks": [{"type": "command", "command": str(WORKTREE_GUARD),
                         "timeout": gate["worktree"]["timeout"]}]}

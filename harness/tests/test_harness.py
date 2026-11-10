@@ -22,6 +22,7 @@ HARNESS = Path(__file__).resolve().parents[1]
 REPO = HARNESS.parent
 APPLY = HARNESS / "apply.py"
 GATE = REPO / "skills/hooks/merge-gate.py"
+GATE_ENTRY = REPO / "skills/hooks/merge-gate.sh"
 ADAPTERS = REPO / "skills/hooks/adapters"
 MATCHER = "^(permission_prompt|elicitation_dialog|elicitation_url_dialog|agent_needs_input)$"
 ROOTS = ("CLAUDE_CONFIG_DIR", "CODEX_HOME", "XDG_CONFIG_HOME", "OMP_PROFILE")
@@ -329,7 +330,7 @@ class GateTests(HarnessCase):
         groups = json.loads(path.read_text())["hooks"]["PreToolUse"]
         self.assertEqual(len(groups), 3)
         self.assertEqual(groups[0], foreign)
-        self.assertIn(str(GATE), groups[1]["hooks"][0]["command"])
+        self.assertIn(str(GATE_ENTRY), groups[1]["hooks"][0]["command"])
         self.assertIn("worktree-guard", groups[2]["hooks"][0]["command"])
         self.assertEqual(self.apply("--check", "claude.gate").returncode, 0)
 
@@ -370,9 +371,9 @@ class GateTests(HarnessCase):
         self.assertIn("MISSING  claude.root", self.apply("--check").stdout)
         result = self.apply()
         self.assertEqual(result.returncode, 0, result.stdout)
-        self.assertIn(str(GATE), (self.home / ".claude/settings.json").read_text())
+        self.assertIn(str(GATE_ENTRY), (self.home / ".claude/settings.json").read_text())
         self.assertIn("merge-gate", (self.home / ".codex/hooks.json").read_text())  # via its adapter script
-        self.assertIn(str(GATE), (self.home / ".config/devin/config.json").read_text())
+        self.assertIn(str(GATE_ENTRY), (self.home / ".config/devin/config.json").read_text())
         self.assertTrue((self.home / ".config/opencode/plugins/merge-gate.ts").is_symlink())
         self.assertFalse((self.home / ".omp").exists(), "omp is not installed here")
         self.assertEqual(self.apply("--check", "claude", "codex", "devin", "opencode").returncode, 0)
@@ -474,13 +475,15 @@ class DevinTests(HarnessCase):
                 self.assertEqual(path.read_bytes(), before)
                 self.assertEqual(self.backups(path.parent), backups)
 
-    def test_devin_gate_runs_the_script_directly_with_devin_tool_names(self):
+    def test_devin_gate_uses_devin_tool_names_and_blocks_with_exit_2(self):
         path = self.devin({})
         self.apply("devin.gate")
         group = json.loads(path.read_text())["hooks"]["PreToolUse"][0]
         self.assertEqual(group["matcher"], "^(exec|write_to_process|mcp_call_tool|mcp__.*)$")
-        self.assertEqual(group["hooks"][0]["command"], str(GATE))
-        self.assertTrue(os.access(GATE, os.X_OK))
+        payload = json.dumps({"tool_name": "exec", "tool_input": {"command": "gh pr merge 1"}})
+        answer = subprocess.run(["/bin/sh", "-c", group["hooks"][0]["command"]], input=payload,
+                                capture_output=True, text=True, check=False, cwd="/")
+        self.assertEqual(answer.returncode, 2, answer.stderr)
         guard = json.loads(path.read_text())["hooks"]["PreToolUse"][1]
         self.assertEqual(guard["matcher"], "^(edit|write|apply_patch)$")
         self.assertEqual(guard["hooks"][0]["command"], str(REPO / "skills/hooks/worktree-guard.py"))
@@ -1022,7 +1025,7 @@ class SafetyTests(HarnessCase):
         result = self.apply("claude")
         self.assertEqual(result.returncode, 0, result.stdout)
         self.assertIn("skip     claude.safety: cc-safety-net is not installed", result.stdout)
-        self.assertIn(str(GATE), self.settings().read_text())
+        self.assertIn(str(GATE_ENTRY), self.settings().read_text())
 
     def test_claude_hook_sits_beside_the_gate_covers_every_tool_and_is_idempotent(self):
         _, binary = self.guard()
@@ -1030,7 +1033,7 @@ class SafetyTests(HarnessCase):
         self.assertEqual(self.apply("claude.gate", "claude.safety").returncode, 0)
         hooks = self.hook_commands(self.settings())
         self.assertIn((None, shlex.quote(str(binary)) + " hook --coding-cli"), hooks)
-        self.assertTrue(any(str(GATE) in command for _, command in hooks))
+        self.assertTrue(any(str(GATE_ENTRY) in command for _, command in hooks))
         before = self.settings().read_bytes()
         self.assertEqual(self.apply("--check", "claude.safety").returncode, 0)
         self.apply("claude.safety", "--stamp", "again")

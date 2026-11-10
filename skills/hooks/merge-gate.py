@@ -86,7 +86,9 @@ MCP_BLOCKED = {"merge_pull_request", "enable_auto_merge"}
 MCP_BRANCH_WRITERS = {"push_files", "create_or_update_file", "delete_file"}
 MCP_KNOWN = MCP_BLOCKED | MCP_BRANCH_WRITERS | {"pull_request_review_write"}
 # Every shell rule needs a git word or gh text. The shell drops quotes and escapes before it
-# runs a word (g'i't is git), so they are dropped before looking.
+# runs a word (g'i't is git), so they are dropped before looking. merge-gate-filter.sh and the
+# OMP and OpenCode adapters skip the gate on this same test: a rule without either word must
+# change them too.
 GATED_WORD = re.compile(r"git|gh")
 SHELL_QUOTING = re.compile(r"\\\n|['\"\\]")
 

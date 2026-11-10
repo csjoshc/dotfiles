@@ -11,14 +11,18 @@ import pytest
 ADAPTER = Path(__file__).with_name("merge-gate.py")
 WRAPPER = Path(__file__).with_name("merge-gate.sh")
 GATE = Path(__file__).resolve().parents[2] / "merge-gate.py"
+FILTER = GATE.with_name("merge-gate-filter.sh")
 
 
-def sandbox(tmp_path: Path, gate: str | None = None, gate_exists: bool = True) -> Path:
+def sandbox(tmp_path: Path, gate: str | None = None, gate_exists: bool = True,
+            filter_exists: bool = True) -> Path:
     """A hooks/ tree shaped like ~/.skills, so the adapter resolves the gate the same way."""
     hooks = tmp_path / "hooks"
     (hooks / "adapters" / "codex").mkdir(parents=True)
     shutil.copy2(ADAPTER, hooks / "adapters" / "codex" / "merge-gate.py")
     shutil.copy2(WRAPPER, hooks / "adapters" / "codex" / "merge-gate.sh")
+    if filter_exists:
+        shutil.copy2(FILTER, hooks / "merge-gate-filter.sh")
     if gate_exists:
         (hooks / "merge-gate.py").write_text(gate if gate is not None else GATE.read_text())
     return hooks / "adapters" / "codex" / "merge-gate.sh"
@@ -114,3 +118,19 @@ def test_merge_gate_python_override_is_used(tmp_path: Path) -> None:
                env={"MERGE_GATE_PYTHON": str(fake)})
     assert proc.returncode == 0 and proc.stdout == ""
     assert json.loads(record.read_text())["tool_input"]["command"] == "gh pr view 1"
+
+
+def test_a_call_the_gate_allows_unread_starts_no_python(tmp_path: Path) -> None:
+    record = tmp_path / "record.json"
+    fake = tmp_path / "python3"
+    fake.write_text(f"#!/bin/sh\ncat > '{record}'\n")
+    fake.chmod(0o755)
+    proc = run(sandbox(tmp_path), shell_cmd("ls -la"), env={"MERGE_GATE_PYTHON": str(fake)})
+    assert (proc.returncode, proc.stdout) == (0, "")
+    assert not record.exists()
+
+
+def test_missing_filter_denies(tmp_path: Path) -> None:
+    proc = run(sandbox(tmp_path, filter_exists=False), shell_cmd("ls -la"))
+    assert proc.returncode == 0
+    assert decision(proc)["permissionDecisionReason"].startswith("BLOCKED [merge-gate]: ")
