@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Cmd+W: close a pane at once, but ask Claude or Codex to exit first so it can save its session
+# Cmd+W: close a pane at once, but ask a known agent to exit first so it can save its session
 # (panes.lua close_pane). close-pane.sh SOCKET PANE; BOOTSTRAP_WSL comes from tmux.conf.
 set -uo pipefail
 socket=$1 pane=$2
@@ -18,13 +18,16 @@ argv = procinfo.argv(pid)
 stem = lambda path: os.path.splitext(os.path.basename(path))[0]
 # npm's codex runs as `node .../codex.js`, so an interpreter's script name counts.
 name = stem(argv[1]) if len(argv) > 1 and stem(argv[0]) in {'node', 'bun'} else stem(argv[0])
+# `devin acp` reads JSON-RPC on stdin; typed text is protocol garbage.
+if name == 'devin' and 'acp' in argv[1:]:
+    name = ''
 print(pid, name)
 PY
 }
 
 read -r agent command <<<"$(front)"
 case ${command:-} in
-  claude) quit=/exit ;;
+  claude|devin) quit=/exit ;;
   codex) quit=/quit ;;
   *) quit= ;;
 esac

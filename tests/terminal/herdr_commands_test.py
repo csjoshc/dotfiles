@@ -20,10 +20,12 @@ ROOT = Path(__file__).resolve().parents[2]
     ("different_terminal", False),
 ])
 def test_close_requires_original_foreground_or_shell_generation(monkeypatch, change, allowed):
+    """The identity recheck runs only after the up-to-5s agent exit wait gave the pane time to
+    change; the foreground is an agent here so the recheck applies."""
     monkeypatch.syspath_prepend(str(ROOT / "wsl"))
     commands = importlib.import_module("herdr_commands")
     pane = dict(pane_id="w1:p1", terminal_id="terminal-1")
-    before = dict(argv=["worker"], root_pid=100, root_start="shell-generation",
+    before = dict(argv=["claude"], root_pid=100, root_start="shell-generation",
                   pid=200, start="foreground-generation")
     after = dict(before)
     if change == "shell_return":
@@ -40,7 +42,8 @@ def test_close_requires_original_foreground_or_shell_generation(monkeypatch, cha
     client = Mock(env={})
     client.current.return_value = pane
     client.get.return_value = current
-    with patch.object(commands.leases, "snapshot", side_effect=[before, after]):
+    with (patch.object(commands.leases, "snapshot", side_effect=[before, before, after]),
+          patch.object(commands.leases, "process", side_effect=FileNotFoundError)):
         if allowed:
             commands.close(client)
         else:
@@ -50,6 +53,64 @@ def test_close_requires_original_foreground_or_shell_generation(monkeypatch, cha
         client.close.assert_called_once_with("w1:p1")
     else:
         client.close.assert_not_called()
+
+
+@pytest.mark.parametrize("change", ["unchanged", "different_pid", "different_terminal", "reused_root"])
+def test_close_a_non_agent_never_rechecks(monkeypatch, change):
+    """A pane that is not a known agent closes on its first snapshot: nothing waited on it, so
+    there is no stale identity to verify, and a churning foreground must not refuse the close."""
+    monkeypatch.syspath_prepend(str(ROOT / "wsl"))
+    commands = importlib.import_module("herdr_commands")
+    pane = dict(pane_id="w1:p1", terminal_id="terminal-1")
+    before = dict(argv=["worker"], root_pid=100, root_start="shell-generation",
+                  pid=200, start="foreground-generation")
+    client = Mock(env={})
+    client.current.return_value = pane
+    with patch.object(commands.leases, "snapshot", return_value=before) as snapshot:
+        commands.close(client)
+    client.close.assert_called_once_with("w1:p1")
+    snapshot.assert_called_once()
+    client.get.assert_not_called()
+
+
+@pytest.mark.parametrize(("argv", "quit"), [
+    (["claude"], "/exit"),
+    (["codex"], "/quit"),
+    (["devin"], "/exit"),
+    (["devin", "acp"], None),
+    (["worker"], None),
+])
+def test_close_sends_the_agents_own_exit_command(monkeypatch, argv, quit):
+    monkeypatch.syspath_prepend(str(ROOT / "wsl"))
+    commands = importlib.import_module("herdr_commands")
+    pane = dict(pane_id="w1:p1", terminal_id="terminal-1")
+    before = dict(argv=argv, root_pid=100, root_start="shell-generation",
+                  pid=200, start="foreground-generation")
+    client = Mock(env={})
+    client.current.return_value = pane
+    client.get.return_value = pane
+    with (patch.object(commands.leases, "snapshot", return_value=before),
+          patch.object(commands.leases, "process", side_effect=FileNotFoundError)):
+        commands.close(client)
+    if quit:
+        client.call.assert_any_call("pane.send_input", pane_id="w1:p1", text=quit, keys=["Enter"])
+    else:
+        client.call.assert_not_called()
+    client.close.assert_called_once_with("w1:p1")
+
+
+def test_close_retries_a_transient_snapshot_read(monkeypatch):
+    """A foreground leader mid-exit reads invalid once; the retry lands on the settled shell."""
+    monkeypatch.syspath_prepend(str(ROOT / "wsl"))
+    commands = importlib.import_module("herdr_commands")
+    pane = dict(pane_id="w1:p1", terminal_id="terminal-1")
+    before = dict(argv=["worker"], root_pid=100, root_start="shell-generation",
+                  pid=200, start="foreground-generation")
+    client = Mock(env={})
+    client.current.return_value = pane
+    with patch.object(commands.leases, "snapshot", side_effect=[FileNotFoundError, before]):
+        commands.close(client)
+    client.close.assert_called_once_with("w1:p1")
 
 
 @pytest.mark.parametrize("platform", ["darwin", "linux"])

@@ -1543,13 +1543,16 @@ end
 -- ---- G1..G4: closing an agent pane asks the agent to exit first; other panes close at once
 do
 	local panes_mod = require("panes")
-	check("G1 claude, codex and npm codex are agents",
+	check("G1 claude, codex, npm codex and devin are agents",
 		panes_mod.agent_exit_command({ "claude", "--resume" }) == "/exit"
 		and panes_mod.agent_exit_command({ "/opt/homebrew/bin/codex" }) == "/quit"
 		and panes_mod.agent_exit_command({ "node", "/usr/lib/node_modules/@openai/codex/bin/codex.js" }) == "/quit"
+		and panes_mod.agent_exit_command({ "devin" }) == "/exit"
 		and panes_mod.agent_exit_command("claude --append-system-prompt be terse") == "/exit")
-	check("G2 shells and other programs are not agents",
+	check("G2 shells, other programs and devin acp are not agents",
 		panes_mod.agent_exit_command({ "zsh" }) == nil and panes_mod.agent_exit_command(nil) == nil
+		and panes_mod.agent_exit_command({ "devin", "acp" }) == nil
+		and panes_mod.agent_exit_command({ "devin", "acp", "--agent-type", "codemap" }) == nil
 		and panes_mod.agent_exit_command({ "vim", "claude" }) == nil)
 	local close = key_action("w", platform.mods.CMD)
 	check("G3 the close shortcut is a callback", close ~= nil)
