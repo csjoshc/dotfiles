@@ -13,6 +13,7 @@ iTerm2 remains available but legacy-first.
 - [Keybindings](./terminal-bindings/index.md): generated shortcut table.
 - [fresh](./fresh.md): editor config, daemons, independent instances.
 - [Agent status](./agent-status.md): notifications, click and select.
+- [Agentglass inspector](./agentglass.md): opt-in Herdr split beside a focused agent.
 - [Windows terminal](./windows/terminal.md): Windows backends and checkout layout.
 
 ## References
