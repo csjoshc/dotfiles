@@ -51,8 +51,9 @@ A runner would not remove those mentions, and recipes would only add a second li
 A recipe is a command string, so every recipe is a second spelling of an entry point that agents and hooks call by path.
 Those spellings drift unless a test pins them, and then the test is upkeep for a front door nobody needed.
 This repo already refused a wrapper CLI for the same reason (DRY-010).
+The unused `brew "just"` line was removed from the Brewfile with this decision.
 
-Strongest case for: a named recipe like `just strict` would replace the `longrun.sh start strict --serial strict:2 -- tests/run.sh --strict` incantation with one word, `just --list` is one discoverable menu, and `just` is already in the Brewfile and unused.
+Strongest case for: a named recipe like `just strict` would replace the `longrun.sh start strict --serial strict:2 -- tests/run.sh --strict` incantation with one word, `just --list` is one discoverable menu, and `just` was already in the Brewfile and unused.
 It loses because discovery is served by `tests/run.sh --help` and `dt --help`, and agents read `AGENTS.md` first anyway.
 Reopen if a multi-flag command line such as the `longrun.sh start strict --serial strict:2 -- tests/run.sh --strict` incantation is copied verbatim into three docs, or agents repeatedly mistype it.
 

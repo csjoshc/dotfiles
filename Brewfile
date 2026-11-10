@@ -16,7 +16,6 @@ brew "herdr"
 brew "chafa"
 brew "tmux"
 brew "git-lfs"
-brew "just"
 brew "yq"
 # Homebrew is the only uv install; a copy from uv's own installer in ~/.local/bin would shadow it.
 brew "uv"
