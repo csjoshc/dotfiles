@@ -40,6 +40,12 @@ The `harness` (Mac) and `wsl-harness` components check managed registrations and
 These checks do not launch agents or verify effective execution.
 On drift, run `dt up harness` or `dt up wsl-harness`; `harness/apply.py` stays the only writer of managed registrations.
 
+## MCP checks
+
+The `packs` component also runs `harness/repo_mcp.py --check` for the repo-scoped MCP servers.
+It reports a stale rendered project file, a repo-scoped server that a user-scope config still declares, and a rendered command that is missing or launches through `uvx` or `npx`.
+`./bootstrap.sh` re-renders project files; a user-scope entry is removed by hand or with `/sync` (`skills/sync/MCP.md`), never by `dt`.
+
 ## Windows and WSL
 
 Windows and WSL each keep a ledger under their own home; a missing ledger shows components as `unknown`.

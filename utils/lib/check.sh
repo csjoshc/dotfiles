@@ -49,7 +49,16 @@ case $1 in
     guard_status
     ;;
   defaults) macos_defaults_status ;;
-  packs) packs_status ;;
+  packs)
+    failed=0
+    packs_status || failed=1
+    # Repo-scoped MCP servers: a stale rendered file, one left in a user-scope config, or a
+    # command that cannot start offline (harness/repo_mcp.py).
+    configs=()
+    while IFS= read -r f; do configs+=(--user-config "$f"); done < <(mcp_user_configs)
+    python3 -B "$REPO/harness/repo_mcp.py" --check --repos-dir "$REPOS_DIR" "${configs[@]}" || failed=1
+    exit "$failed"
+    ;;
   secrets) secrets_hint ;;
   skills) "$REPO/utils/lib/skills.sh" status ;;
   # Vault drift is reported as a DRIFT line, missing=N with N above 0, or a MISSING word.

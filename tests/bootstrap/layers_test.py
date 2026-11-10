@@ -5,6 +5,7 @@ run bootstrap.sh; the rest call what its phase 3 calls, in a clone of conftest.p
 throwaway HOME with its stubs; nothing real is touched.
 """
 
+import json
 import os
 import re
 import shutil
@@ -198,9 +199,26 @@ def test_removing_a_pack_drops_its_links_and_keeps_the_folder(lib, tmp_path):
 
 
 @pytest.mark.slow
+def test_the_packs_check_flags_a_repo_scoped_server_left_in_a_user_scope_config(lib):
+    store, cursor = lib.home / ".secrets", lib.home / ".cursor/mcp.json"
+    store.mkdir(exist_ok=True)
+    cursor.parent.mkdir()
+    (store / "mcp.json").write_text(json.dumps({"mcpServers": {"example": {"command": "/bin/sh", "scope": "repo"}}}))
+    cursor.write_text(json.dumps({"mcpServers": {"example": {"command": "/bin/sh"}}}))
+    status = lib.box.check(lib.home, "packs")
+    assert status.returncode == 1, status.stdout
+    assert f"DRIFT    repo-mcp: {cursor}: repo-scoped example " in status.stdout, status.stdout
+    cursor.write_text(json.dumps({"mcpServers": {}}))
+    status = lib.box.check(lib.home, "packs")
+    assert status.returncode == 0 and "DRIFT" not in status.stdout, status.stdout
+
+
+@pytest.mark.slow
 def test_the_packs_check_shows_the_layers_and_flags_a_missing_pack_folder(lib, tmp_path):
     pack = new_pack(tmp_path, "stat-pack")
     lib.add(pack)
+    # The template's repo-scoped http example needs its bridge installed, or the check names it.
+    lib.box.stub("mcp-remote", "exit 0")
     status = lib.box.check(lib.home, "packs")
     assert status.returncode == 0 and has_line(r"^base ", status.stdout), status.stdout
     assert has_line(r"^pack 50 +stat-pack .*links ok=[1-9][0-9]* broken=0", status.stdout), status.stdout

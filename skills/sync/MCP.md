@@ -54,6 +54,7 @@ That keeps one auth path per account (`GH_CONFIG_DIR`), skips a ~25k-token tool 
 
 `enabled`, `allowedTools`, `personal`, `credentialSource`, `names` and `scope` are definition metadata, not native MCP fields.
 `scope: "repo"` hands the server to `~/dotfiles/harness/repo_mcp.py`, which renders it into the project MCP files of repos registered with `bootstrap.sh --add-repo`; such a server is removed from, and never reconciled into, a user-scope config.
+`dt` reports one that is still in a user-scope config under its `packs` component; remove that entry with the named-consumer workflow below.
 `credentialSource` selects work or personal ownership; it never selects an inherited environment fallback.
 Omit it only for credential-free or native-authentication bindings.
 
@@ -237,6 +238,7 @@ For Claude Code:
 | `docker` stdio server fails to connect | Docker daemon off, image unavailable, or missing child credential | Verify the runtime and use scoped startup to supply only the named `-e VAR` credentials |
 | Entry exists in master but doesn't appear | Disabled intent or native binding not reconciled | Review `enabled` and reconcile that consumer |
 | Tool returns stale config after edit | MCP servers only load at session startup | Restart Claude Code (exit + relaunch) |
+| Server exits before its handshake in every harness; its stderr says `No solution found when resolving tool dependencies` | The definition launches through `uvx` (or `npx`), which resolves the tool from a cache that a uv upgrade or a cache clean emptied | Install the tool (`uv tool install <name>==<version>`) and point the definition's `command` at the installed binary; `dt` names such a definition |
 | GUI MCP child exits `Errno 2` on `~/.skills/shared/credential_exec.py` | skillshare links skills per directory and does not create `~/.skills`; `shared/` is not a skill | Point that consumer at `~/dotfiles/skills/shared/credential_exec.py`. `utils/lib/check.sh secrets` reports any known config that still has the old path |
 
 ## Secret hygiene
