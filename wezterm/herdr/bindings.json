@@ -54,5 +54,6 @@
   {"key": "O", "label": "Open file", "macro": ["quick-select", "file"], "popup": true},
   {"key": "U", "label": "Open URL", "macro": ["quick-select", "url"], "popup": true},
   {"key": "I", "label": "Open image", "macro": ["quick-select", "image"], "popup": true},
+  {"key": "i", "label": "Toggle agent inspector", "macro": ["agentglass"]},
   {"key": "T", "label": "Toggle appearance", "macro": ["appearance"]}
 ]
