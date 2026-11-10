@@ -11,7 +11,6 @@
   "bootstrap.sh",
 ]
 bin = [
-  "bin/agent-notify.sh",
   "bin/secrets.py",
 ]
 config = [
@@ -131,7 +130,6 @@ two_way = [
   ". skills",
   ". utils",
   "bin utils",
-  "bin wezterm",
   "harness utils",
   "harness wsl",
   "utils wezterm",
