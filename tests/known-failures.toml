@@ -49,3 +49,13 @@ kind = "test"
 match = "skills/hooks/test_edit_check.py::test_missing_tools_are_silent*"
 why = "pre-existing on main on this machine: the hook's parser does not match mypy 2.1.0's output, so every case misses the assignment finding"
 follow_up = "update skills/hooks/edit_check.py for the mypy 2.x output format; remove these mypy entries in that fix"
+[[failure]]
+kind = "test"
+match = "__main__.SessionTests.test_user_programs_are_available_after_cold_start_and_stale_server_reattach"
+why = "load flake: TemporaryDirectory.cleanup() raced the still-shutting-down tmux server writing into the test tempdir (OSError 66 Directory not empty) under concurrent strict runs"
+follow_up = "make the test wait for the server socket/log writes before teardown; remove this entry in that fix"
+[[failure]]
+kind = "test"
+match = "__main__.SessionTests.test_user_programs_are_available_after_cold_start_and_stale_server_reattach"
+why = "load flake: TemporaryDirectory.cleanup() raced the still-shutting-down tmux server writing into the test tempdir (OSError 66 Directory not empty) under concurrent strict runs"
+follow_up = "make the test wait for the server socket/log writes before teardown; remove this entry in that fix"
