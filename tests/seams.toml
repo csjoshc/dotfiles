@@ -4,6 +4,7 @@
 # A folder's list is its interface: adding a line is the decision to let other folders depend on that file.
 # Patterns are fnmatch, `*` crosses `/`, and `dir/*` also covers a read of the directory itself.
 # Key `.` is the checkout root. One entry per line, sorted.
+# The [ratchet] table at the end is not a folder: see there.
 "." = [
   ".pre-commit-config.yaml",
   "Brewfile",
@@ -120,4 +121,33 @@ wsl = [
   "wsl/program_clone_lease.py",
   "wsl/project_label.py",
   "wsl/terminal_target.py",
+]
+
+# Frozen baselines that may only shrink: a wildcard entry above, and a pair of top-level folders that read
+# each other (`a b`, a < b), fail when not listed here, and a listed one that is gone fails too.
+# Before adding a line, prefer a named file over a wildcard and one direction over a two-way pair.
+[ratchet]
+two_way = [
+  ". skills",
+  ". utils",
+  "bin utils",
+  "bin wezterm",
+  "harness utils",
+  "harness wsl",
+  "utils wezterm",
+  "utils wsl",
+  "wezterm wsl",
+]
+wildcards = [
+  "config/cc-safety-net/rules/*",
+  "docs/cli/*",
+  "docs/terminal-bindings/*",
+  "iterm2/lib/*",
+  "iterm2/tests/*",
+  "obsidian/plugins/*",
+  "skills/hooks/adapters/*",
+  "skills/sync/*",
+  "utils/tools/*",
+  "wezterm/tests/*",
+  "wezterm/tmux/*",
 ]
