@@ -63,7 +63,7 @@ def check_macro(case: str, evidence: dict[str, Any], nonce: str, profile: str) -
     if case == 'macro-quick-select':
         return evidence['clipboard'] == 'UI_TOKEN_' + nonce + '.txt'
     if case == 'macro-scrollback':
-        return (evidence['path'].startswith(evidence['repo'] + '/.handoff/')
+        return (evidence['path'].startswith(evidence['repo'] + '/.agent-local/handoff/')
                 and evidence['clipboard'] == evidence['path'] and 'TRACE_' + nonce in evidence['text'])
     if case == 'macro-help':
         return evidence['opened_mode'] == 1 and evidence['closed_mode'] == 0 and evidence['received'] == '48'

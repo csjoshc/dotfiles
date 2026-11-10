@@ -463,8 +463,8 @@ class TmuxShortcutTests(unittest.TestCase):
                   'sh','-c','echo __PALETTE_SCROLL_MARK__; sleep 120')
         self.until(lambda: '__PALETTE_SCROLL_MARK__' in self.tmux('capture-pane','-p','-t',self.pane).stdout)
         os.write(self.master,payload)
-        self.until(lambda: bool(list((self.repo/'.handoff').glob('*.txt'))))
-        paths=list((self.repo/'.handoff').glob('*.txt'))
+        self.until(lambda: bool(list((self.repo/'.agent-local'/'handoff').glob('*.txt'))))
+        paths=list((self.repo/'.agent-local'/'handoff').glob('*.txt'))
         self.assertEqual(len(paths),1)
         self.assertIn('__PALETTE_SCROLL_MARK__',paths[0].read_text())
         self.assertEqual(paths[0].stat().st_mode & 0o777,0o600)
@@ -540,10 +540,10 @@ class TmuxShortcutTests(unittest.TestCase):
                                     '#{pane_current_path}').stdout.strip() == str(repo))
         self.output = b''
         os.write(self.master, b'\x02S')
-        self.until(lambda: bool(list((repo / '.handoff').glob('scrollback-*.txt'))))
+        self.until(lambda: bool(list((repo / '.agent-local' / 'handoff').glob('scrollback-*.txt'))))
         self.until(lambda: b'Saved scrollback:' in self.output)
         self.assertIn(b'literal #{session_name}', self.output)
-        path = next((repo / '.handoff').glob('scrollback-*.txt'))
+        path = next((repo / '.agent-local' / 'handoff').glob('scrollback-*.txt'))
         self.assertEqual(self.tmux('show-buffer').stdout, str(path))
 
     @unittest.skipUnless(shutil.which('fzf'), 'requires the real Linux fzf')

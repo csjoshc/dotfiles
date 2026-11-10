@@ -253,8 +253,8 @@ class AgentLogicTests(unittest.TestCase):
         self.assertIn("status=;", agent.status_osc("clear"))
 
     def test_export_dir(self):
-        self.assertEqual(agent.export_dir("/repo", "/home", "/repo"), "/repo/.handoff")
-        self.assertEqual(agent.export_dir(None, "/home", None), "/home/.handoff")
+        self.assertEqual(agent.export_dir("/repo", "/home", "/repo"), "/repo/.agent-local/handoff")
+        self.assertEqual(agent.export_dir(None, "/home", None), "/home/.agent-local/handoff")
 
     def test_relaunch_argv_skips_only_real_shells(self):
         self.assertIsNone(agent.relaunch_argv(None))

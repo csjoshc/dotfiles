@@ -160,7 +160,8 @@ class MatrixTests(unittest.TestCase):
                 self.assertEqual(targets[target]["status"], "configured")
                 self.assertEqual(targets[target]["chord"], chord)
                 self.assertEqual(targets[target]["description"],
-                                 "Save scrollback to .handoff/ and copy absolute path")
+                                 "Save scrollback to .agent-local/handoff/ and copy absolute path; "
+                                 "a full-screen app saves only the visible page")
         self.assertEqual(targets["iterm2-mac"]["action"]["Text"], "bootstrap_save_scrollback()")
         self.assertEqual(targets["iterm2-mac"]["requires"], ["iTerm2 Python runtime and bootstrap daemon"])
         self.assertIn(("AllowClipboardAccess", True), profile.PREFERENCES)

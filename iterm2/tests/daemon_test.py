@@ -169,9 +169,9 @@ class ScrollbackTests(Base):
         nested.mkdir()
         self.origin.variables["path"] = str(nested)
         run(self.d.save_scrollback(self.origin.session_id))
-        self.assert_saved_scrollback(repo / ".handoff")
-        self.assertFalse((nested / ".handoff").exists())
-        self.assertFalse((self.home / ".handoff").exists())
+        self.assert_saved_scrollback(repo / ".agent-local" / "handoff")
+        self.assertFalse((nested / ".agent-local" / "handoff").exists())
+        self.assertFalse((self.home / ".agent-local" / "handoff").exists())
 
     def test_save_scrollback_copies_home_path_without_repo(self):
         for cwd in (str(self.home), None):
@@ -180,14 +180,14 @@ class ScrollbackTests(Base):
                 self.origin.injected.clear()
                 with patch.object(daemon.time, "strftime", return_value="scrollback-20261029-010203.txt"):
                     run(self.d.save_scrollback(self.origin.session_id))
-                self.assert_saved_scrollback(self.home / ".handoff")
+                self.assert_saved_scrollback(self.home / ".agent-local" / "handoff")
 
     def test_save_scrollback_does_not_copy_after_write_failure(self):
         with patch("builtins.open", side_effect=OSError("disk full")):
             with self.assertRaisesRegex(OSError, "disk full"):
                 run(self.d.save_scrollback(self.origin.session_id))
         self.assertEqual(self.origin.injected, [])
-        self.assertEqual(list((self.home / ".handoff").iterdir()), [])
+        self.assertEqual(list((self.home / ".agent-local" / "handoff").iterdir()), [])
 
 
 class CloneTests(Base):
