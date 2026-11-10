@@ -476,6 +476,7 @@ class DevinTests(HarnessCase):
                 self.assertEqual(self.backups(path.parent), backups)
 
     def test_devin_gate_uses_devin_tool_names_and_blocks_with_exit_2(self):
+        # red-first: exempt preservation; Devin's registration must still block with exit 2 behind the filter.
         path = self.devin({})
         self.apply("devin.gate")
         group = json.loads(path.read_text())["hooks"]["PreToolUse"][0]

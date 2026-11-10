@@ -64,22 +64,18 @@ def payload(tool: str, command: str) -> dict:
             "tool_input": {"command": command}, "cwd": "/repo"}
 
 
-def statuses(tmp_path: Path, payloads: list[str], shells: int = 4) -> list[int]:
-    """gate_filter's answer for each payload, from a few shells at once: each awk start costs ~5 ms."""
-    files = []
-    for i, text in enumerate(payloads):
-        files.append(str(tmp_path / f"{i}.json"))
-        Path(files[-1]).write_text(text)
-    driver = '. "$1"; shift; for f; do gate_filter < "$f"; echo $?; done'
-    size = -(-len(files) // shells)
-    runs = [subprocess.Popen(["/bin/sh", "-c", driver, "sh", str(FILTER), *files[i:i + size]],
-                             stdout=subprocess.PIPE, text=True) for i in range(0, len(files), size)]
-    return [int(s) for run in runs for s in run.communicate()[0].split()]
+def verdicts(payloads: list[str]) -> list[int]:
+    """The filter's answer for each payload from one awk: its line judge, applied as gate_filter does,
+    so a thousand cases cost two process starts, not two each. The entry tests run gate_filter itself.
+    A lone \\x1e line parts the payloads: JSON holds no raw control character."""
+    judge = ('\nBEGIN { n = 1 } $0 == "\\036" { n++; next } { if (gated($0)) hit[n] = 1 } '
+             f'END {{ for (i = 1; i <= n; i++) print (hit[i] ? {GATE} : {SKIP}) }}')
+    run = subprocess.run(["/bin/sh", "-c", '. "$1"; LC_ALL=C exec awk "$GATE_LINE$0"', judge, str(FILTER)],
+                         input="\n\x1e\n".join(payloads), capture_output=True, text=True, check=True)
+    return [int(s) for s in run.stdout.split()]
 
 
-@pytest.mark.slow
-def test_skipped_calls_are_allowed_by_the_gate_before_any_rule(tmp_path: Path,
-                                                               monkeypatch: pytest.MonkeyPatch) -> None:
+def test_skipped_calls_are_allowed_by_the_gate_before_any_rule(monkeypatch: pytest.MonkeyPatch) -> None:
     gate = load("merge_gate", HOOKS / "merge-gate.py")
 
     def unreachable(*_args: object) -> str:
@@ -91,21 +87,22 @@ def test_skipped_calls_are_allowed_by_the_gate_before_any_rule(tmp_path: Path,
     # Bash (Claude, Codex) and exec (Devin) read the same to the filter and to the gate.
     calls = [payload("Bash", c) for c in commands + EDGES]
     texts = [encode(call) for call in calls for encode in ENCODINGS.values()]
-    answers = statuses(tmp_path, texts)
-    assert len(answers) == len(texts) and set(answers) <= {GATE, SKIP}
+    answers = verdicts(texts)
+    assert len(answers) == len(texts)
     skipped = [json.loads(t) for t, a in zip(texts, answers, strict=True) if a == SKIP]
     assert skipped, "the filter skipped nothing"
     assert [s for s in skipped if gate.reason(s) is not None] == []
 
 
-@pytest.mark.parametrize("call", [
-    {"tool_name": "mcp__github__merge_pull_request", "tool_input": {}},
-    {"tool_name": "mcp_call_tool", "tool_input": {"server_name": "s", "tool_name": "push_files"}},
-    {"tool_name": "write_to_process", "tool_input": {"input": "ls<ESC>"}},
-    {"tool_name": "Bash", "tool_input": {"command": "echo \u00e9"}},  # \u00e9 once encoded
-])
-def test_calls_the_gate_reads_apart_from_the_command_always_reach_it(tmp_path: Path, call: dict) -> None:
-    assert statuses(tmp_path, [json.dumps(call)]) == [GATE]
+def test_calls_the_gate_reads_apart_from_the_command_always_reach_it() -> None:
+    calls = [
+        {"tool_name": "mcp__github__merge_pull_request", "tool_input": {}},
+        {"tool_name": "mcp_call_tool", "tool_input": {"server_name": "s", "tool_name": "push_files"}},
+        {"tool_name": "write_to_process", "tool_input": {"input": "ls<ESC>"}},
+        {"tool_name": "Bash", "tool_input": {"command": "echo \u00e9"}},  # json.dumps writes \u00e9
+    ]
+    answers = verdicts([json.dumps(call) for call in calls])
+    assert [c for c, a in zip(calls, answers, strict=True) if a != GATE] == []
 
 
 def fake_python(tmp_path: Path, status: int = 0) -> tuple[Path, Path]:

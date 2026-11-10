@@ -11,16 +11,17 @@
 # JSON escapes are two characters except \uXXXX, so after the escaped backslashes go, each
 # remaining backslash starts one escape: a quote or a slash the gate would see, or a control
 # character. Dropping it whole only joins neighbours, which can add a match but never hide one.
-GATE_FILTER='{
-  print
-  line = $0
-  gsub(/\\\\/, "", line)
-  if (index(line, "\\u")) hit = 1
-  gsub(/\\./, "", line)
-  gsub(/"/, "", line)
-  gsub(/\047/, "", line)
-  if (line ~ /git|gh|mcp|write_to_process/) hit = 1
-}
+# A JSON string holds no raw newline, so each line is judged alone.
+GATE_LINE='function gated(s) {
+  gsub(/\\\\/, "", s)
+  if (index(s, "\\u")) return 1
+  gsub(/\\./, "", s)
+  gsub(/"/, "", s)
+  gsub(/\047/, "", s)
+  return s ~ /git|gh|mcp|write_to_process/
+}'
+GATE_FILTER="$GATE_LINE"'
+{ print; if (gated($0)) hit = 1 }
 END { exit hit ? 0 : 3 }'
 
 # Reads the hook payload on stdin into gate_payload. Returns 0 when the gate must run, 1 when it
