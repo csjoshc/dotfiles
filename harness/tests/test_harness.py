@@ -654,7 +654,7 @@ class DenyTests(HarnessCase):
         self.apply("claude.deny")
         self.apply("claude.deny", "--stamp", "again")
         permissions = json.loads(path.read_text())["permissions"]
-        self.assertEqual(permissions["deny"], ["Bash(rm:*)", "Read(~/.config/secrets/**)"])
+        self.assertEqual(permissions["deny"], ["Bash(rm:*)", "Read(~/.config/secrets/**)", "Read(~/.config/sops/**)"])
         self.assertEqual(permissions["allow"], ["Bash(ls)"])
 
     def test_check_reports_a_removed_secret_read_deny(self):
@@ -673,7 +673,9 @@ class DenyTests(HarnessCase):
         self.apply("opencode.permissions")
         rules = json.loads(config.read_text())["permissions"]
         self.assertEqual(rules[0], user)
-        self.assertEqual(rules[-1], {"action": "read", "resource": str(self.home / ".config/secrets/*"), "effect": "deny"})
+        # The age key unlocks every store, so it is denied beside them.
+        self.assertEqual(rules[-2:], [{"action": "read", "resource": str(self.home / f".config/{name}/*"), "effect": "deny"}
+                                      for name in ("secrets", "sops")])
         skills = {"action": "external_directory", "resource": str(REPO / "skills/*"), "effect": "allow"}
         self.assertEqual(rules[1], skills)
         self.assertEqual(rules[2], {**skills, "action": "read"})

@@ -34,8 +34,16 @@ secrets_load_template() {
 
 secret_names() { sed -n 's/^\([A-Za-z_][A-Za-z0-9_]*\)=.*/\1/p' "$1"; }
 
+# A store `secrets encrypt` sealed with sops: names stay readable, values are ciphertext, and sops
+# signs every line, so a line written by hand breaks each later read (bin/secrets.py).
+secrets_encrypted() { grep -q '^sops_version=' "$1" 2>/dev/null; }
+
 # Prints "set" or "empty" for a variable, by sourcing the file in a subshell.
 secret_state() { # secret_state <file> <name>
+  if secrets_encrypted "$1"; then
+    if grep -Eq "^(export +)?$2=.+" "$1"; then echo set; else echo empty; fi
+    return
+  fi
   # env -i: a variable already exported in the caller's shell must not count as set in the file.
   if env -i /bin/bash -c 'set -a; . "$1" >/dev/null 2>&1; [[ -n ${!2:-} ]]' _ "$1" "$2"; then echo set; else echo empty; fi
 }
@@ -101,7 +109,9 @@ secrets_hint_source() (
   [[ $states != secrets:* ]] || { echo "$states"; return 0; }
   empty=$(awk '$1 == "empty" { print $2 }' <<<"$states" | paste -sd, - | sed 's/,/, /g')
   unverified=$(awk '$1 == "unverified" { print $2 }' <<<"$states" | paste -sd, - | sed 's/,/, /g')
-  [[ -z $empty ]] || echo "secrets: empty in $SECRETS_SOURCE.env: $empty; fill them in (./bootstrap.sh --secrets shows how)"
+  local how="fill them in (./bootstrap.sh --secrets shows how)"
+  ! secrets_encrypted "$SECRETS_FILE" || how="fill them in with: secrets edit $SECRETS_SOURCE"
+  [[ -z $empty ]] || echo "secrets: empty in $SECRETS_SOURCE.env: $empty; $how"
   [[ -z $unverified ]] || echo "secrets: unverified in $SECRETS_SOURCE.env: $unverified; shell expressions were not executed"
   secrets_migration_hint
 )
@@ -127,6 +137,10 @@ secrets_append_missing() {
   local missing n
   missing=$(while IFS= read -r n; do grep -Eq "^$n=" "$SECRETS_FILE" || echo "$n"; done < <(secret_names "$SECRETS_TEMPLATE"))
   [[ -n $missing ]] || return 0
+  if secrets_encrypted "$SECRETS_FILE"; then
+    echo "missing  in $SECRETS_FILE: $(paste -sd, - <<<"$missing" | sed 's/,/, /g'); add them with: secrets edit $SECRETS_SOURCE"
+    return
+  fi
   echo "append   to $SECRETS_FILE: $(paste -sd, - <<<"$missing" | sed 's/,/, /g')"
   (( DRY )) && return
   [[ -z $(tail -c1 "$SECRETS_FILE") ]] || echo >>"$SECRETS_FILE"
@@ -185,7 +199,11 @@ secrets_setup_source() (
     secrets_append_missing
   fi
   echo
-  echo "Variables (names only; fill the values into $SECRETS_FILE by hand):"
+  if secrets_encrypted "$SECRETS_FILE"; then
+    echo "Variables (names only; change values with: secrets edit $SECRETS_SOURCE, never by hand):"
+  else
+    echo "Variables (names only; fill the values into $SECRETS_FILE by hand):"
+  fi
   if [[ ! -e $SECRETS_FILE ]]; then
     while IFS= read -r n; do
       if secret_is_derived "$SECRETS_TEMPLATE" "$n"; then echo "  $n: derived"; else echo "  $n: will start empty"; fi
@@ -196,6 +214,7 @@ secrets_setup_source() (
       echo "  $n: $(secret_state "$SECRETS_FILE" "$n")$derived"
     done < <(secret_names "$SECRETS_TEMPLATE")
     while IFS= read -r n; do
+      [[ $n != sops_* ]] || continue
       grep -Eq "^$n=" "$SECRETS_TEMPLATE" || echo "  $n: not in the template"
     done < <(secret_names "$SECRETS_FILE")
   fi

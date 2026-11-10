@@ -10,4 +10,5 @@ Each page lists a command's usage and flags as its `--help` prints them.
 - [dt](./dt.md)
 - [harness/apply.py](./harness-apply.md)
 - [utils/tools/harness_probe.py](./harness-probe.md)
+- [secrets](./secrets.md)
 - [utils/tools/terminal_bindings.py](./terminal-bindings.md)

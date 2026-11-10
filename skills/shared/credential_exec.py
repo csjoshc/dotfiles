@@ -7,6 +7,7 @@ import binascii
 import json
 import os
 import re
+import shutil
 import stat
 import subprocess
 import sys
@@ -40,6 +41,35 @@ def clean_env():
     return {k: v for k, v in os.environ.items() if k in RUNTIME}
 
 
+def program(name, env):
+    """Where `name` runs from: PATH, then the dirs Homebrew and the WSL package list install into."""
+    # A GUI app launches its MCP servers through this helper with a PATH that lacks Homebrew.
+    return shutil.which(name, path=os.pathsep.join(
+        [env.get("PATH", os.defpath), "/opt/homebrew/bin", "/usr/local/bin",
+         os.path.join(env.get("HOME", ""), ".local/bin")]))
+
+
+def age_key(env):
+    """The age identity sops decrypts with: SOPS_AGE_KEY_FILE, else one path on every platform."""
+    return os.environ.get("SOPS_AGE_KEY_FILE") or os.path.join(
+        os.environ.get("XDG_CONFIG_HOME") or os.path.join(env.get("HOME", ""), ".config"), "sops/age/keys.txt")
+
+
+def decrypted(content, path, env):
+    """The plaintext of a sops dotenv store, from the bytes of the file already validated."""
+    sops = program("sops", env)
+    if not sops:
+        raise Failure(f"{path}: encrypted credential file needs sops")
+    result = subprocess.run(
+        [sops, "decrypt", "--input-type", "dotenv", "--output-type", "dotenv", "/dev/stdin"],
+        check=False, env={**env, "SOPS_AGE_KEY_FILE": age_key(env)}, input=content,
+        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=10,
+    )
+    if result.returncode:
+        raise Failure(f"{path}: cannot decrypt credential file")
+    return result.stdout
+
+
 def required_values(path, names, env):
     if not names:
         return {}
@@ -55,10 +85,14 @@ def required_values(path, names, env):
             if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid()
                     or info.st_mode & 0o077 or not info.st_mode & 0o400):
                 raise Failure(f"{path}: private owner-readable file required")
+            # sops keeps names readable and adds its own keys; sops_version marks an encrypted store.
+            content = source.read()
+            source.seek(0)
+            plain = decrypted(content, path, env) if b"\nsops_version=" in b"\n" + content else None
             # Bash invents defaults such as PATH; those must not satisfy a missing file assignment.
             script = (
                 "builtin unset -v -- " + " ".join(names) + " 2>/dev/null || exit 1\n"
-                f'. /dev/fd/{source.fileno()} >/dev/null 2>&1 || exit 1\n'
+                f'. {"/dev/stdin" if plain is not None else f"/dev/fd/{source.fileno()}"} >/dev/null 2>&1 || exit 1\n'
                 'builtin printf "%s\\0" ' + " ".join('"${' + name + '-}"' for name in names)
             )
             # Trusted files need shell expansion; a clean subprocess contains exports and noise.
@@ -66,7 +100,7 @@ def required_values(path, names, env):
                 ["/bin/bash", "--noprofile", "--norc", "-c", script, "credential-source"],
                 check=False,
                 env={k: v for k, v in env.items() if k not in names},
-                pass_fds=(source.fileno(),), stdin=subprocess.DEVNULL,
+                pass_fds=(source.fileno(),), input=plain, stdin=None if plain is not None else subprocess.DEVNULL,
                 stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=10,
             )
     except (OSError, subprocess.TimeoutExpired):

@@ -150,6 +150,7 @@ Link targets are relative to each destination where the platform supports it.
 | `freebuff/agents/verifier.ts` | `~/.agents/verifier.ts` (runs checks and reports) | `bootstrap.sh` / `bootstrap-wsl.sh` |
 | `bin/memory-context.sh` | `~/.local/bin/agent-memory-context` | `bootstrap.sh` |
 | `bin/notes-store-check.sh` | `~/.local/bin/notes-store-check` | `bootstrap.sh` |
+| `bin/secrets.py` | `~/.local/bin/secrets` (describe, lint, encrypt and edit the credential stores) | `bootstrap.sh` |
 | `config/global-agent-rules.md` | `~/AGENTS.md` (the one global agent memory file; the memory skill edits it through this link) | `bootstrap.sh` |
 | `~/AGENTS.md` | `~/.codex/AGENTS.md`, `~/.config/opencode/AGENTS.md`, `~/.AGENTS.md` | `bootstrap.sh` |
 
@@ -295,7 +296,7 @@ Apps read these at launch; press-and-hold needs a logout.
 - cc-safety-net (https://github.com/kenryu42/cc-safety-net) blocks destructive git and filesystem commands and secret reads in every agent, beside the merge gate.
   It is one npm install under `~/.local` (`guard_install` in `utils/lib/common.sh`, run by `bootstrap.sh` and the WSL setup); it updates only when you run `npm update -g --prefix ~/.local cc-safety-net`.
   The `safety` parts write a hook running `~/.local/bin/cc-safety-net hook --<agent>` for Claude, Codex and Devin, and link its package entry into the OpenCode plugins and OMP extensions folders; its own installer and `doctor` are not used.
-  `config/cc-safety-net/policy.json` links to `~/.cc-safety-net/policy.json` and adds `~/.config/secrets` and `~/.secrets` to its built-in `.env`, SSH and cloud-credential rules.
+  `config/cc-safety-net/policy.json` links to `~/.cc-safety-net/policy.json` and adds `~/.config/secrets`, `~/.config/sops` (the age key that unlocks the stores) and `~/.secrets` to its built-in `.env`, SSH and cloud-credential rules.
   `config/cc-safety-net/rules/` holds the `gh-gate` rulebook: `gh pr merge` and `gh pr review --approve|-a` are blocked, a second layer behind `skills/hooks/merge-gate.py`, which stays the policy authority.
   Its shell tokenizer also catches what the gate's regex does not (`gh.exe`, quote-split names); the gate alone covers the REST and GraphQL merge routes and `-R` before `pr`.
   `guard_rules_sync` in `utils/lib/common.sh` copies it to `~/.cc-safety-net/rules/` on each bootstrap and `--fix-links` run; it is a copy, never a link, because cc-safety-net ignores a symlinked rule file without a word.
@@ -396,6 +397,9 @@ Register it once with `./bootstrap.sh --add-vault ~/notes`; a vault per project 
 
 - Secret names live in templates: the tracked base declares none. A registered pack declares its work or personal names through a `~/.config/secrets/templates.d/NN-<pack>-<file>.example` overlay; without one, `--secrets` prints `skip` for that store and stays silent.
   Values in the corresponding `~/.config/secrets/{work,personal}.env` files (dir 700, files 600).
+  On Mac each file is encrypted in place with sops (`secrets encrypt <work|personal>`) and unlocked by the age key at `~/.config/sops/age/keys.txt`, which never prompts; back that key up.
+  `secrets lint` checks the setup, `secrets describe` shows how a tool gets a variable, and `secrets edit` changes a value; `--secrets` never writes into an encrypted file.
+  WSL keeps plaintext files until `wsl/packages.tsv` carries sops and age.
   Never print a value.
 - MCP server list in `~/.secrets/mcp.json`, private drop-ins in `~/.secrets/mcp.d/*.json`; template at `~/dotfiles/skills/sync/references/mcp.example.json`.
   Servers using `${VAR}` references must declare `credentialSource: "work"` or `"personal"`.

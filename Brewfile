@@ -22,6 +22,9 @@ brew "uv"
 brew "mise"
 brew "pre-commit"
 brew "gitleaks"
+# Credential stores are sops dotenv files unlocked by an age key on this machine (bin/secrets.py).
+brew "sops"
+brew "age"
 # Pre-commit static analysis (language: system hooks). mypy comes from uv (uv tool install mypy).
 brew "ruff"
 brew "shellcheck"

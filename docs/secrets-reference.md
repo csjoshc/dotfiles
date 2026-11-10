@@ -35,6 +35,7 @@ Reader details for MCP definitions are in `skills/sync/MCP.md`.
 |---|---|---|
 | Personal secrets | `~/.config/secrets/personal.env` | 600 |
 | Work secrets | `~/.config/secrets/work.env` | 600 |
+| Age key that unlocks both | `~/.config/sops/age/keys.txt` (or `SOPS_AGE_KEY_FILE`) | 600 |
 | MCP definitions | `~/.secrets/mcp.json` | - |
 | Private `mcp.d` | `<private-pack>/mcp.d/` | - |
 

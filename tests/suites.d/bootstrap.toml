@@ -153,6 +153,14 @@
 ]
 "tests/bootstrap/runtime_test.py" = ["zsh/zshrc"]
 "tests/bootstrap/sandbox_clone_test.py" = ["README.md"]
+"tests/bootstrap/secrets_cli_test.py" = [
+  "bin/secrets.py",
+  "secrets/*",
+  "skills/shared/credential_exec.py",
+  "utils/lib/common.sh",
+  "utils/lib/secrets.sh",
+  "utils/tools/secrets_advice.py",
+]
 "tests/bootstrap/secrets_test.py" = [
   "bootstrap.sh",
   "secrets/*",

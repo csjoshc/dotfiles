@@ -60,7 +60,8 @@
       "timeout": 15
     },
     "deny": [
-      "Read(~/.config/secrets/**)"
+      "Read(~/.config/secrets/**)",
+      "Read(~/.config/sops/**)"
     ]
   },
   "codex": {
@@ -102,7 +103,8 @@
   },
   "opencode": {
     "deny_read": [
-      "~/.config/secrets/*"
+      "~/.config/secrets/*",
+      "~/.config/sops/*"
     ],
     "safety": {
       "entry": "dist/index.js"

@@ -248,3 +248,22 @@ def test_the_same_name_in_two_overlays_is_written_once(sandbox):
     assert sum(line.startswith("DUP_TOKEN=") for line in lines) == 1
     assert "# First pack token." in lines
     assert "OTHER=" in lines
+
+
+def test_setup_never_writes_into_an_encrypted_store(phase):
+    # sops signs every line, so a name appended by hand would break each later read of the store.
+    box = phase("secrets", libs=("utils/lib/common.sh", "utils/lib/secrets.sh"))
+    work_overlay(box.home)
+    store = sec(box.home) / "work.env"
+    sealed = "JIRA_API_TOKEN=ENC[AES256_GCM,data:synthetic]\nCONFLUENCE_URL=\nsops_mac=ENC[synthetic]\nsops_version=3.13.3\n"
+    store.write_text(sealed)
+    store.chmod(0o600)
+    sec(box.home).chmod(0o700)
+    result = box.run("secrets_setup")
+    out = result.stdout
+    assert result.returncode == 0, out
+    assert store.read_text() == sealed
+    assert re.search(r"^missing .*work\.env.*CONFLUENCE_API_TOKEN, CONFLUENCE_USERNAME.*secrets edit work", out, re.M), out
+    assert re.search(r"^  JIRA_API_TOKEN: set$", out, re.M) and re.search(r"^  CONFLUENCE_URL: empty$", out, re.M), out
+    assert "sops_" not in out, out
+    assert re.search(r"^Variables .*secrets edit work, never by hand", out, re.M), out
