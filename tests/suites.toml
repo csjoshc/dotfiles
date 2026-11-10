@@ -53,36 +53,39 @@ covers = [
   ".editorconfig",
   ".gitattributes",
   "BOM.md",
+  "config/skillshare.yaml",
   "docs/*",
   "fresh/config.json",
   "fresh/init.ts",
   "fresh/themes/*",
   "tests/known-failures.toml",
   "tests/repo/*",
-  "tools/push_gate.py",
+  "utils/tools/push_gate.py",
 ]
 
-# Every file here loads conftest.py, whose sandbox runs harness/tests/fake_omp.py as omp and lib/check.sh,
-# and empties skills/sync/skill-sources.json in its copy of the checkout.
+# Every file here loads conftest.py, whose sandbox runs harness/tests/fake_omp.py as omp and utils/lib/check.sh,
+# and pins skills/.metadata.json's entries to a stub in its copy of the checkout.
 [bootstrap]
 tests = ["tests/bootstrap"]
 covers = [
+  "config/skillshare.yaml",
   "freebuff/*",
   "harness/omp.py",
   "harness/tests/fake_omp.py",
-  "lib/check.sh",
-  "skills/sync/skill-sources.json",
+  "skills/.metadata.json",
   "tests/bootstrap/conftest.py",
+  "utils/lib/check.sh",
 ]
 
 [git]
 tests = ["tests/git"]
 covers = [
+  "bin/guard/*",
   "git/*",
   "tests/git/*",
 ]
 
-# The not-e2e tests run tools/dt.py on fixture repos and read the manifest and the files it names.
+# The not-e2e tests run utils/tools/dt.py on fixture repos and read the manifest and the files it names.
 # The last three wsl/ entries are every wsl/ path but wsl/tests/.
 [dt]
 tests = ["tests/dt"]
@@ -90,10 +93,10 @@ covers = [
   ".pre-commit-config.yaml",
   "components.json",
   "iterm2/install.sh",
-  "lib/*",
   "linux/*",
   "tests/dt/*",
-  "tools/*",
+  "utils/lib/*",
+  "utils/tools/*",
   "wezterm/lib/panes.lua",
   "wezterm/tmux/tmux.conf",
   "wsl/[!t]*",
@@ -101,19 +104,18 @@ covers = [
   "wsl/terminal_target.py",
 ]
 
-# harness/tests/test_guard_status.py runs tools/dt.py on the real harness component.
+# harness/tests/test_guard_status.py runs utils/tools/dt.py on the real harness component.
 [harness]
 tests = ["harness/tests"]
 covers = [
-  "claude/*",
   "components.json",
   "harness/*",
-  "lib/packs.sh",
   "llm/local_llm.py",
   "secrets/*",
   "skills/hooks/*",
-  "tools/dt.py",
-  "tools/dt_core.py",
+  "utils/lib/packs.sh",
+  "utils/tools/dt.py",
+  "utils/tools/dt_core.py",
   "wezterm/omp/*",
 ]
 
@@ -174,14 +176,14 @@ covers = [
 suite = "wezterm"
 covers = [
   "docs/terminal-bindings.json",
-  "docs/terminal-bindings.md",
+  "docs/terminal-bindings/*",
   "iterm2/*",
   "skills/shared/scripts/gate_lock.py",
   "tests/container/Dockerfile",
   "tests/container/run.sh",
   "tests/terminal_bindings_test.py",
   "theme/*",
-  "tools/terminal_bindings.py",
+  "utils/tools/terminal_bindings.py",
   "wezterm/*",
   "windows/*",
   "wsl/[!t]*",
@@ -191,19 +193,19 @@ covers = [
 ]
 
 # Native on Linux, in the container elsewhere: a path here costs a container pass, so the list is what
-# wsl/tests and the Ubuntu checks after them read. tools/dt.py and dt_platform_test.py (wsl_configure_base,
-# lib/check.sh, harness/apply.py --check) read the harness, lib, tools and agents entries; test_config and
+# wsl/tests and the Ubuntu checks after them read. utils/tools/dt.py and dt_platform_test.py (wsl_configure_base,
+# utils/lib/check.sh, harness/apply.py --check) read the harness, lib, tools and agents entries; test_config and
 # test_layers read obsidian, secrets and the skills entries; the syntax gate reads iterm2's scripts.
-# link_helpers_test.py links every BASE_LINKS source in lib/links.sh and fails on a missing one, so
+# link_helpers_test.py links every BASE_LINKS source in utils/lib/links.sh and fails on a missing one, so
 # those sources (fresh, wezterm, zshrc) stay here even though only their existence is read.
 [wsl]
 suite = "wsl"
 covers = [
   ".pre-commit-config.yaml",
-  "agents/*",
+  "bin/*",
   "bootstrap-wsl.sh",
-  "claude/*",
   "components.json",
+  "config/*",
   "fresh/config.json",
   "fresh/init.ts",
   "fresh/themes/*",
@@ -211,16 +213,14 @@ covers = [
   "harness/[!t]*",
   "harness/tests/fake_omp.py",
   "iterm2/*.sh",
-  "lib/*",
   "linux/*",
   "obsidian/*",
   "secrets/*",
+  "skills/.metadata.json",
   "skills/hooks/*",
   "skills/shared/credential_exec.py",
   "skills/shared/scripts/gate_lock.py",
   "skills/sync/references/mcp.example.json",
-  "skills/sync/skill-sources.json",
-  "skills/sync/sync.py",
   "tests/bootstrap/commit_msg_guard_test.py",
   "tests/bootstrap/conftest.py",
   "tests/bootstrap/link_helpers_test.py",
@@ -232,8 +232,9 @@ covers = [
   "tests/git/*",
   "tests/terminal/tmux_conf_test.py",
   "theme/*",
-  "tools/dt*",
-  "tools/secrets_advice.py",
+  "utils/lib/*",
+  "utils/tools/dt*",
+  "utils/tools/secrets_advice.py",
   "wezterm/codex-notify.sh",
   "wezterm/herdr/*",
   "wezterm/lib/*",
@@ -254,21 +255,18 @@ covers = [
 # run.ps1 parses every .ps1 under windows/ and tests/terminal, then runs windows/tests and tests/terminal/unit;
 # dt_platform_test.py runs there only on Windows, so off Windows its inputs belong to the wsl group alone.
 # The host and checkout tests run bootstrap.ps1 and wezterm/install.ps1, whose windows/lib scripts link git,
-# obsidian and vscode files, source lib/common.sh, lib/vaults.sh and lib/packs.sh (via wsl/lib/packs.sh),
+# obsidian and vscode files, source utils/lib/common.sh, utils/lib/vaults.sh and utils/lib/packs.sh (via wsl/lib/packs.sh),
 # and read harness/managed.json. The unit tests load tests/terminal's catalog and check that every
 # source it names exists (harness/claude.py).
 # The three wsl/ entries are every wsl/ path but wsl/tests/.
 [windows]
 suite = "windows"
 covers = [
+  "bin/guard/*",
   "bootstrap.ps1",
   "git/gitconfig",
-  "git/guard/*",
   "harness/claude.py",
   "harness/managed.json",
-  "lib/common.sh",
-  "lib/packs.sh",
-  "lib/vaults.sh",
   "obsidian/*",
   "skills/shared/scripts/gate_lock.py",
   "tests/container/Dockerfile",
@@ -281,6 +279,9 @@ covers = [
   "tests/terminal/requirements.txt",
   "tests/terminal/scenarios/*",
   "tests/terminal/unit/*",
+  "utils/lib/common.sh",
+  "utils/lib/packs.sh",
+  "utils/lib/vaults.sh",
   "vscode/*",
   "wezterm/install.ps1",
   "wezterm/lib/*",

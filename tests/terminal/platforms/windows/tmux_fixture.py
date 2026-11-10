@@ -109,7 +109,7 @@ def observe(directory, fixture):
         receipt = json.loads(path.read_text())
         if receipt.get('nonce') == fixture['nonce'] and not receipt.get('stopped_at') and Path('/proc', str(receipt['pid'])).exists():
             receipts.append(receipt)
-    exports = [dict(path=str(path), text=path.read_text()) for path in Path(fixture['repo']).glob('.handoff/*.txt')]
+    exports = [dict(path=str(path), text=path.read_text()) for path in Path(fixture['repo']).glob('.agent-local/handoff/*.txt')]
     sessions = tmux(fixture, 'list-sessions', '-F', '#{session_id}\t#{session_name}').splitlines()
     return dict(client=client, session=session, sessions=sessions, active=active, window=window,
                 panes=[row for row in panes if row['window'] == window], all_panes=panes,

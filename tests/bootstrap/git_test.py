@@ -1,6 +1,6 @@
 """~/.gitconfig and the repo's git hooks: a real local file with a managed block, never a link into the repo.
 
-The cases run lib/git_setup.sh in bash against a throwaway REPO and HOME with a stub gh and pre-commit;
+The cases run utils/lib/git_setup.sh in bash against a throwaway REPO and HOME with a stub gh and pre-commit;
 two bootstrap.sh runs check that the full run and --git-hooks call it.
 """
 
@@ -64,7 +64,7 @@ def has_line(pattern: str, out: str) -> bool:
 
 
 class GitSetup:
-    """lib/git_setup.sh with REPO (a copy of git/gitconfig), HOME and a stub gh and pre-commit under `root`."""
+    """utils/lib/git_setup.sh with REPO (a copy of git/gitconfig), HOME and a stub gh and pre-commit under `root`."""
 
     def __init__(self, root: Path) -> None:
         self.root = root
@@ -85,7 +85,7 @@ class GitSetup:
     def run(self, function: str = "git_global_setup", dry: bool = False) -> str:
         """Runs one function and returns its output, stdout and stderr interleaved."""
         env = {**os.environ, "HOME": str(self.home), "PATH": f"{self.bin}{os.pathsep}{os.environ['PATH']}",
-               "LIB": str(REPO / "lib"), "REPO": str(self.repo), "DRY": str(int(dry)), "STAMP": "20261104-000000"}
+               "LIB": str(REPO / "utils" / "lib"), "REPO": str(self.repo), "DRY": str(int(dry)), "STAMP": "20261104-000000"}
         result = subprocess.run(["bash", "-c", SETUP + function], env=env, stdin=subprocess.DEVNULL,
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=60)
         assert result.returncode == 0, result.stdout
@@ -223,7 +223,7 @@ def test_the_global_ignore_keeps_planning_dirs_out_of_every_repo(tmp_path):
 
 
 def test_a_full_run_writes_the_managed_gitconfig_and_links_the_global_ignore(sandbox):
-    # red-first: exempt characterization of the full run's calls into lib/git_setup.sh.
+    # red-first: exempt characterization of the full run's calls into utils/lib/git_setup.sh.
     h = sandbox.home("full")
     ignore = h / ".config/git/ignore"
     ignore.parent.mkdir(parents=True)

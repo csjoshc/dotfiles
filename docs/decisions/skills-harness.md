@@ -1,0 +1,36 @@
+---
+tags: [decisions, skills, harness]
+---
+# Decisions: skills and harness
+
+## DRY-002 - Work MCP servers repo-scoped, rendered by one writer (2026-11-08)
+
+Work MCP servers lived in every user-scope config, so a personal repo paid ~2.5k tokens of MCP route index on each turn.
+
+**Decision:** packs mark `"scope": "repo"`; `harness/repo_mcp.py` renders it into project-local MCP files for repos registered with `bootstrap.sh --add-repo`.
+A `~/.config/bootstrap/repos.d/` registry drives re-render when paths change.
+
+Rejected: per-harness launcher (Devin has no config-dir override), committed project MCP files (team repos, machine paths), per-repo hand edits (stale after first path change).
+
+## DRY-012 - Skill links are per-skill, not whole-store (2026-11-02)
+
+A harness skill root is real directories of per-skill links to `~/dotfiles/skills/<name>`.
+A whole-store link hides native entries (Codex `.system/`) and cannot report conflicts.
+`shared/` is not a skill; consumers load helpers directly from `~/dotfiles/skills/shared/`.
+
+## DRY-016 - skillshare links the skills tree; sync.py is gone (2026-11-08)
+
+`sync.py` and `skill_sources.py` fanned per-skill links into every harness root and kept a pinned archify clone: about 900 lines of Python plus 800 of tests.
+skillshare does the same from `config/skillshare.yaml`: `mode: merge` is one link per skill, native entries kept (Codex `.system/`, private links).
+Pins are real copies recorded in `skills/.metadata.json`; `skillshare install` rehydrates one.
+Skillshare's audit does not block bidi or zero-width characters (only CRITICAL tag payloads), so `utils/lib/skills.sh status` and `apply` refuse a pinned file holding them, before and after the rehydrate.
+`utils/lib/skills.sh` is the one caller for bootstrap, `linux/lib/agents.sh` and `dt`.
+No `--force` anywhere: a pin bump is `uninstall` then the audited `install`, in a PR.
+Not replaced: per-consumer MCP reconciliation, `/sync hooks`, opencode rules (`harness/apply.py`).
+Config is the file `config/skillshare.yaml`, not a `skillshare/` directory: skillshare reads `<cwd>/skillshare/config.yaml` as a project config and every call from the repo root failed.
+Accepted: a rehydrate rewrites `installed_at` (one-line diff, discarded); `skillshare doctor` flags every `../shared/` reference, so nothing runs it.
+Rejected: `skillshare init` (writes into every detected tool), `follow_source_links` for `.vendor`.
+Amends DRY-012: per-skill links still hold; skillshare's merge mode is the same shape.
+
+
+*See also: [decisions index](../decisions.md)*

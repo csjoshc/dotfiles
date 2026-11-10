@@ -1,4 +1,4 @@
-"""lib/check.sh owns status-class detection: each check is silent on a healthy home and names its class
+"""utils/lib/check.sh owns status-class detection: each check is silent on a healthy home and names its class
 once one thing breaks. The checkout's check.sh runs against a throwaway HOME and stub commands.
 """
 
@@ -12,10 +12,10 @@ from pathlib import Path
 import pytest
 
 REPO = Path(__file__).resolve().parents[2]
-CHECK = REPO / "lib/check.sh"
+CHECK = REPO / "utils/lib/check.sh"
 SYSTEM_PATH = "/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 # Each BASE_LINKS pair, source made absolute, then the gh-gate rulebook guard_status compares.
-LINKED_HOME = ('DRY=0 STAMP=test; . lib/common.sh; . lib/links.sh; guard_rules_sync >/dev/null\n'
+LINKED_HOME = ('DRY=0 STAMP=test; . utils/lib/common.sh; . utils/lib/links.sh; guard_rules_sync >/dev/null\n'
                'for ((i=0; i<${#BASE_LINKS[@]}; i+=2)); do\n'
                '  abs_src "${BASE_LINKS[i]}"; printf "%s\\0%s\\0" "$REPLY" "${BASE_LINKS[i+1]}"\n'
                'done')
@@ -110,17 +110,8 @@ def gone_entry(var: str, entry: str):
     return arrange
 
 
-def agents_md_over_cap(w: World, broken: bool) -> dict[str, str]:
-    # check.sh resolves REPO from its own path, so a copy of lib/ reads the copy's agents/AGENTS.md.
-    shutil.copytree(REPO / "lib", w.root / "repo/lib", dirs_exist_ok=True)
-    (w.root / "repo/agents").mkdir(exist_ok=True)
-    (w.root / "repo/agents/AGENTS.md").write_text("- line\n" * (101 if broken else 100))
-    w.check = w.root / "repo/lib/check.sh"
-    return {}
-
-
 def other_wezterm_build(w: World, broken: bool) -> dict[str, str]:
-    known = re.search(r"^WEZTERM_KNOWN_GOOD=(\S+)", (REPO / "lib/status.sh").read_text(), re.M)
+    known = re.search(r"^WEZTERM_KNOWN_GOOD=(\S+)", (REPO / "utils/lib/status.sh").read_text(), re.M)
     assert known
     stub(w.bin / "wezterm", f"echo 'wezterm {'20990101-000000-deadbeef' if broken else known[1]}'")
     return {"WEZTERM_APP": str(w.bin / "wezterm")}
@@ -137,7 +128,6 @@ CASES = [
                  "SHADOW   {home}/.wezterm.lua", id="home-wezterm-lua"),
     pytest.param(lambda w, broken: {"WEZTERM_CONFIG_FILE": "/elsewhere.lua"} if broken else {}, "wezterm-shadow",
                  "SHADOW   WEZTERM_CONFIG_FILE=/elsewhere.lua", id="foreign-config-env"),
-    pytest.param(agents_md_over_cap, "agents-md-length", "LONG     ", id="agents-md-over-cap"),
     pytest.param(stub_when_broken("bin", "gh", "exit 0"), "brew-shadow", "SHADOW   gh ", id="brew-shadowed-gh",
                  marks=pytest.mark.skipif(NO_HOMEBREW_GH, reason="brew-shadow needs Homebrew gh")),
     pytest.param(other_wezterm_build, "wezterm-build", "BUILD    WezTerm is ", id="other-wezterm-build"),
@@ -161,8 +151,8 @@ def test_a_check_is_silent_when_healthy_and_names_its_class(world: World, arrang
 
 @pytest.mark.pure
 def test_every_problem_word_has_a_case() -> None:
-    words = set(re.findall(r'echo "([A-Z]{3,})\s', (REPO / "lib/status.sh").read_text()))
-    words |= set(re.findall(r'echo "pack [^"]* ([A-Z]{3,}) ', (REPO / "lib/packs.sh").read_text()))
+    words = set(re.findall(r'echo "([A-Z]{3,})\s', (REPO / "utils/lib/status.sh").read_text()))
+    words |= set(re.findall(r'echo "pack [^"]* ([A-Z]{3,}) ', (REPO / "utils/lib/packs.sh").read_text()))
     covered = set(BROKEN_HOME) | {str(case.values[2]).split()[0] for case in CASES}
     assert words and words <= covered, f"problem words with no case: {sorted(words - covered)}"
 
@@ -202,4 +192,4 @@ def test_an_unknown_or_missing_name_is_a_usage_error(tmp_path: Path, argv: tuple
     # red-first: exempt characterization of the shell suite this file replaced
     # dt reads exit 1 as drift, so a mistyped name must not exit 1.
     result = run_check(CHECK, tmp_path, *argv)
-    assert result.returncode == 2 and result.stderr.startswith("usage: lib/check.sh <"), result.stderr
+    assert result.returncode == 2 and result.stderr.startswith("usage: utils/lib/check.sh <"), result.stderr

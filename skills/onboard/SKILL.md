@@ -245,10 +245,11 @@ context exclusions, and operational rules.
 
 The `skills/` subtree of the dotfiles checkout is the shared source; tool-specific paths map to it.
 
-- **Claude Code CLI:** global per-skill links under `~/.claude/skills` are managed by sync. No project-level action.
-- **Claude Desktop:** sandboxed, cannot follow external symlinks. From the dotfiles checkout root, use the filtered `rsync` copy in [sync/SKILLS.md](../sync/SKILLS.md) (about 2 MB; never a plain `cp -r skills`) and re-run it when the shared skills tree changes.
+- **Claude Code CLI:** global per-skill links under `~/.claude/skills` are managed by `skillshare sync`. No project-level action.
+- **Universal project discovery:** `.agents/skills/` holds per-skill links; the `skillshare project add` command is in [sync/SKILLS.md](../sync/SKILLS.md), step 4.
+- **Claude Desktop:** sandboxed, cannot follow external symlinks. The same `project add` with `--target claude --skills-mode copy` writes `.claude/skills/` as a copy; rerun `skillshare sync` when the shared skills tree changes.
 - **Everything else:** audit and establish links per [shared/SYMLINK_MAP.md](../shared/SYMLINK_MAP.md) before completing onboarding. Link, don't copy.
-- Add project-level skill folders (`.skills/`, `.claude/skills/`, etc.) to `.gitignore`.
+- Add project-level skill folders (`.agents/skills/`, `.claude/skills/`) to `.gitignore`; skillshare does not.
 - Use `sync` to audit and fix broken links and stale copies.
 
 ---
@@ -267,7 +268,7 @@ The `skills/` subtree of the dotfiles checkout is the shared source; tool-specif
 - [ ] `.cursorignore` contains Universal + every block for a detected stack; Python-only includes `dist/` and `build/`. If the tool cannot write `.cursorignore`, paste the missing block(s) for the user to add manually.
 - [ ] No `.cursorrules` remains; its rules live in `AGENTS.md`.
 - [ ] Cross-tool shims (`.windsurfrules`, `.clinerules`) exist if multi-tool support was requested or defaulted.
-- [ ] `.claude/skills` is a filtered copy of `~/dotfiles/skills` for Claude Desktop (the `rsync` command in sync/SKILLS.md, run from the project root). Claude Code CLI uses the global symlink.
+- [ ] `.agents/skills/` holds the project's per-skill links, and `.claude/skills/` is skillshare's copy for Claude Desktop (sync/SKILLS.md step 4, run from the project root); both are gitignored. Claude Code CLI uses the global links.
 - [ ] Global and Project symlinks audited against [shared/SYMLINK_MAP.md](../shared/SYMLINK_MAP.md).
 - [ ] The effective hooks directory has the stubs listed in `~/dotfiles/BOM.md#git-guards` (0g).
 - [ ] `.worktrees/` (or existing `worktrees/`) is gitignored; `AGENTS.md` includes the Parallel work (git worktrees) block; [`WORKTREES.md`](WORKTREES.md) is the operator playbook.

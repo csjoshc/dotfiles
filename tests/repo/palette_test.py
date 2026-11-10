@@ -59,7 +59,7 @@ ROLES = {
 }
 # Not terminal colours: the palette itself, tools that keep their own theme on purpose (AGENTS.md),
 # diagram render themes, and test fixtures, which may use any colour.
-EXEMPT = ("theme/palette.json", "claude/themes/", "obsidian/", "skills/diagram/palettes/")
+EXEMPT = ("theme/palette.json", "theme/claude-orange.json", "obsidian/", "skills/diagram/palettes/")
 # Code and config that a terminal, tmux or prompt reads; prose and SVG docs show colours on purpose.
 CODE = (".py", ".lua", ".sh", ".zsh", ".conf", ".toml", ".json", ".yaml", ".yml", ".ps1", ".js", ".mjs", ".ts")
 HEX = re.compile(r"(?<![0-9A-Za-z])#([0-9A-Fa-f]{6})(?![0-9A-Za-z])")

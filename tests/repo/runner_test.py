@@ -360,11 +360,11 @@ def scoped(tmp_path):
         'untested = ["docs/*"]\ne2e_only = ["nvim/init.lua"]\n\n'
         '[repo]\ntests = ["tests/repo"]\nalways = true\n\n'
         '[bootstrap]\ntests = ["tests/bootstrap"]\ncovers = ["lib/*"]\n\n'
-        '[bootstrap.files]\n"tests/bootstrap/a_test.py" = ["bootstrap.sh", "tools/a.py"]\n\n'
+        '[bootstrap.files]\n"tests/bootstrap/a_test.py" = ["bootstrap.sh", "utils/tools/a.py"]\n\n'
         '[skills]\nsuite = "skills"\ncovers = ["lib/*"]\n\n'
         '[skills.files]\n"skills/a/test_a.py" = ["skills/a/*"]\n"skills/b/test_b.py" = ["skills/b/*"]\n')
-    (repo / "tools").mkdir()
-    (repo / "tools/dt.py").write_text("")  # dt lint runs first in run_bootstrap
+    (repo / "utils/tools").mkdir(parents=True)
+    (repo / "utils/tools/dt.py").write_text("")  # dt lint runs first in run_bootstrap
     for name in ("a", "b"):
         (repo / "skills" / name).mkdir(parents=True)
         (repo / "skills" / name / f"test_{name}.py").write_text("")
@@ -463,7 +463,7 @@ def test_changed_runs_only_the_skills_files_scope_names(scoped):
 
 def test_changed_runs_only_the_bootstrap_files_scope_names(scoped):
     repo, run_sh = scoped
-    (repo / "tools/a.py").write_text("x\n")
+    (repo / "utils/tools/a.py").write_text("x\n")
     result, uv_calls = run_sh("--changed=HEAD")
     assert uv_calls["bootstrap"].split()[-2:] == ["tests/bootstrap/a_test.py", "tests/repo"], result.stdout
 

@@ -4,6 +4,8 @@ The tree is built once per pytest run, shared by every xdist worker, and cloned 
 """
 
 import contextlib
+import hashlib
+import json
 import os
 import shutil
 import signal
@@ -18,9 +20,16 @@ from shared_tree import clone_renamed
 REPO = Path(__file__).resolve().parents[2]
 # A real run takes seconds; this only keeps a hung bootstrap from stalling the suite.
 TIMEOUT = 300
-# sync.py clones the pinned upstream skills into <repo>/skills/.vendor. A copy that lists none keeps
-# every run offline and out of the checkout, where parallel workers raced on the clone's rename.
-NO_SKILL_SOURCES = {"skills/sync/skill-sources.json": "[]\n"}
+# skills/.metadata.json pins each upstream skill by the hashes of its gitignored install, which the copy
+# does not hold and the stub cannot fetch. The copy pins the same names to this one file, which the stub's
+# `install` writes, so a run installs then syncs as on a fresh machine and stays offline.
+STUB_SKILL = "# stub of the install skillshare makes from skills/.metadata.json\n"
+
+
+def pinned(repo: Path) -> list[str]:
+    """The entry names of repo's skills/.metadata.json; none without the file."""
+    meta = repo / "skills/.metadata.json"
+    return sorted(json.loads(meta.read_text())["entries"]) if meta.exists() else []
 
 
 class Sandbox:
@@ -64,6 +73,16 @@ class Sandbox:
         self.stub("npm", "exit 0")
         # home() answers the python-tooling check, so this is only a guard against a download.
         self.stub("uv", "exit 0")
+        # utils/lib/skills.sh drives skillshare; without this stub a run would call the real binary against
+        # the throwaway HOME, which has no config. It records each call's argv to $HOME/skillshare-calls,
+        # answers `diff --json` with no targets, so `status` parses it as in sync, and on `install` writes
+        # the stub skill the copy pins (bin/ and repo/ are siblings in the base and in every clone).
+        names = " ".join(pinned(REPO))
+        self.stub("skillshare", 'echo "$*" >> "$HOME/skillshare-calls"\n'
+                                '[ "$1" = diff ] && echo \'{"targets":[]}\'\n'
+                                f'if [ "$1" = install ]; then for n in {names}; do\n'
+                                f'  d="$(dirname "$0")/../repo/skills/$n" && mkdir -p "$d" && printf \'%s\\n\' \'{STUB_SKILL.rstrip()}\' > "$d/SKILL.md"\n'
+                                'done; fi\nexit 0')
         self.repo = self._copy_repo()
         return self
 
@@ -85,7 +104,7 @@ class Sandbox:
 
     @staticmethod
     def tooling_python(home: Path) -> None:
-        """The uv-managed tooling interpreter (tools/python_runtime.py) as its version probe sees it, so
+        """The uv-managed tooling interpreter (utils/tools/python_runtime.py) as its version probe sees it, so
         bootstrap.sh's python-tooling step passes without uv downloading anything."""
         runtime = home / ".local/bin/python3.12"
         runtime.parent.mkdir(parents=True, exist_ok=True)
@@ -116,8 +135,12 @@ class Sandbox:
                 continue
             (copy / rel).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(src, copy / rel, follow_symlinks=False)
-        for rel, text in NO_SKILL_SOURCES.items():
-            (copy / rel).write_text(text)
+        meta = copy / "skills/.metadata.json"
+        if meta.exists():
+            data = json.loads(meta.read_text())
+            for entry in data["entries"].values():
+                entry["file_hashes"] = {"SKILL.md": "sha256:" + hashlib.sha256(STUB_SKILL.encode()).hexdigest()}
+            meta.write_text(json.dumps(data, indent=2) + "\n")
         self.git(copy, "init", "-q")
         # A clone has new inodes and ctimes; without these its first status re-reads every file.
         self.git(copy, "config", "core.checkStat", "minimal")
@@ -172,7 +195,7 @@ class Sandbox:
 
     def check(self, home: Path, name: str, *, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
         """Run one validator owned by dt without bootstrapping the fixture home."""
-        return subprocess.run(['bash', str(self.repo / 'lib/check.sh'), name],
+        return subprocess.run(['bash', str(self.repo / 'utils/lib/check.sh'), name],
                               env={**os.environ, 'HOME': str(home),
                                    'PATH': f"{self.bin}{os.pathsep}{os.environ['PATH']}", **(env or {})},
                               capture_output=True, text=True, timeout=TIMEOUT)

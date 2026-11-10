@@ -1,190 +1,110 @@
 
 # Skills sync
 
-**Version:** 1.1.0
+**Version:** 2.0.0
 
 ## Contents
 
 - Windows and Mac use the same entry point
 - Context
 - Objectives
-- Companion Files
-- Execution Steps (discovery, shared-tree sync, symlink verification, project-level setup)
+- Execution Steps (audit and repair, ingest, pins, project links)
 - Output Format
+- Forbidden
 - Quick Reference
 
 ## Windows and Mac use the same entry point
 
-The shared skills source is the `skills/` subtree of the dotfiles checkout. Set `REPO` to the checkout root; the default layout is `~/dotfiles`. Python and Git are the only sync prerequisites; no harness CLI or account is needed. Use Windows Python 3.12+ for junction detection (the Windows setup installs 3.13); Mac/Linux support Python 3.10+.
-In PowerShell, set it with `$REPO = Join-Path $HOME 'dotfiles'`. In sh or zsh, set it with `REPO="$HOME/dotfiles"`.
+The shared skills source is the `skills/` subtree of the dotfiles checkout; skillshare (https://github.com/runkids/skillshare) links it into every agent's skill root.
+The config is `config/skillshare.yaml`, linked to `~/.config/skillshare/config.yaml` by `bootstrap.sh` and `bootstrap-wsl.sh`; it is hand-written, never the output of `skillshare init`.
+It is not under a `skillshare/` directory because skillshare reads `<cwd>/skillshare/config.yaml` as a project config, so every command run from the repo root would fail to parse it.
 
-| Action | Windows PowerShell | Mac/Linux shell |
-|---|---|---|
-| Audit | `python "$REPO/skills/sync/sync.py" --audit` | `python3 "$REPO/skills/sync/sync.py" --audit` |
-| Repair | `python "$REPO/skills/sync/sync.py"` | `python3 "$REPO/skills/sync/sync.py"` |
+| Action | Command |
+|---|---|
+| Audit | `skillshare sync --dry-run` |
+| Repair | `skillshare sync` |
 
-The audit writes no log or configuration, performs no downloads, and exits nonzero for unresolved source, link or installed-harness permission problems. Repair installs pinned sources, repairs links, then verifies them. Missing harness parent directories are skipped; start/install a harness before syncing it. The `PLATFORMS` table in `sync.py` owns the harness paths.
-
-Windows first tries directory symlinks, then local-volume junctions when symlink privileges are unavailable. Both refer to the same files, so edits are immediately visible through every linked harness. Every native skill root uses individual skill links, preserving physical overrides and private links. A foreign whole-store link requires deliberate reconciliation. Only stale links into the shared store are removed. Codex's existing `.system` remains reachable when converting a whole-store link to the current shared store.
-
-Windows and WSL have separate homes. Run sync with the interpreter for the consuming OS; Windows clients receive Windows paths. Git checkout updates are separate from link repair. Sync provides discovery; sandbox access and each skill's runtime still depend on the consuming harness and machine. Native MCP projection is a separate Windows gap; running the current Mac MCP sync against Windows configs is not part of this skill-link flow.
-
-The dotfiles BOM lists the native prerequisites and the same sync commands; no Windows installer or wrapper is required.
+Bootstrap (phase 4), `bootstrap-wsl.sh` (`linux/lib/agents.sh`) and `dt` run `utils/lib/skills.sh` instead: `status` is the drift check behind `utils/lib/check.sh skills`, and `apply` is the repair behind `dt up`.
+`status` exits 1 when a target is unsynced, a pinned entry is missing, a symlink or changed, or a pinned file holds zero-width, bidi or tag characters (a FAIL line naming the file); `apply` refuses that last case too, removes a stale pin copy, rehydrates it with `skillshare install`, reads the pins again, then runs `skillshare sync`.
+`apply` needs the checkout's git: it refuses to remove a directory git tracks, so a `REPO` that is not a checkout never has a stale pin removed.
+Mode is `merge`: one symlink per skill, absolute path, and entries the tool itself installs stay, so Codex's `.system/` survives every run.
+Mac installs skillshare from the Brewfile, WSL from `wsl/packages.tsv` (0.28.2 or newer).
+Windows: install the binary from a GitHub release (https://github.com/runkids/skillshare/releases) and point `SKILLSHARE_CONFIG` at the checkout's `config/skillshare.yaml`, or copy it to `%AppData%\skillshare\config.yaml`; this path is unverified.
 
 ## Context
 
-The dotfiles repo stores shared skills in its `skills/` subtree. This versioned subtree is the source for reusable agent behavior, tool definitions, and SOPs.
+The dotfiles repo stores shared skills in its `skills/` subtree, the source for reusable agent behavior, tool definitions and SOPs.
+Pinned upstream skills sit beside them as real copies that `skills/.metadata.json` records and git ignores.
 
 ## Objectives
 
-1. **Identify New Skills:** Scan the current working directory and common skill locations for any `.md` files that are NOT yet present in `$REPO/skills`.
-2. **Ingest:** If a new shared skill is found, copy it to `$REPO/skills` after confirming with the user.
-3. **Audit Symlinks:** Verify per-skill links to shared definitions in `$REPO/skills`, preserving native private entries.
-4. **Propagate Removals (Audit Stale):** 
-   - Identify broken symlinks in platform paths (pointing to deleted shared skills).
-   - Identify files in "Local-only" platforms that have been deleted from the checkout's `skills/` tree.
-   - Propose removal to keep all tools in sync with the authoritative state.
-
-## Companion Files
-
-Before running the sync audit, review these companion files for authoritative symlink mappings:
-
-- **[shared/SYMLINK_MAP.md](../shared/SYMLINK_MAP.md)** — Table of global and project-level symlinks for each agent/IDE. Use this to set up or verify syncing.
+1. Audit: `skillshare sync --dry-run` names every target with drift and writes nothing.
+2. Repair: `skillshare sync` adds missing links and removes stale managed ones, keeping native entries.
+3. Ingest: a skill written in a native root moves into `skills/` with `skillshare collect <target>`.
+4. Pins: a pinned skill is at the commit `skills/.metadata.json` names, on every machine.
 
 ## Execution Steps
 
-### Step 0: Pinned upstream skills
+### Step 1: Audit and repair
 
-The shared tree contains reusable definitions, including pinned upstream packages under `skills/.vendor/`.
-Private pack skills stay in the pack and are linked only into approved native consumer roots.
-Before any sync or project-link action, `sync.py` refuses external skill imports still present in the shared store.
-Reconcile their permitted native readers, verify those readers, then obtain approval to remove the old shared imports and any disallowed consumer links.
-Keep Codex personal-only and preserve native private links outside the shared store.
+Run `skillshare sync --dry-run` and read the per-target plan; `utils/lib/skills.sh status` is the same check with the pins added and an exit code `dt` reads.
+Exit codes carry no drift: `sync --dry-run` exits 0 either way and `diff` exits 1 even when in sync, so read the output, or the per-target `synced` in `diff --json`.
+Run `skillshare sync` to repair, or `utils/lib/skills.sh apply` when a pin is also missing or stale.
+`skillshare doctor` reports every `../shared/` reference as `reference-escapes-root`; that is noise for this tree, and nothing here runs it.
 
-Run `python3 "$REPO/skills/sync/sync.py"` to install missing pinned sources before repairing harness links.
-Run it with `--audit` for a read-only check that performs no clone, fetch or checkout.
-Both commands fail with a nonzero exit when a source cannot be verified; platform repair stops until that source is resolved.
+### Step 2: Ingest a skill from a native root
 
-[`skill-sources.json`](skill-sources.json) records each upstream repository, full commit SHA and package path.
-The installer clones into ignored `$REPO/skills/.vendor/<name>/`, checks out the pin detached, and creates an ignored `$REPO/skills/<name>` symlink to the package inside that clone.
-For Archify, the package path is `archify`, so the skill link resolves to `.vendor/archify/archify/`.
-Keep the manifest and installer tracked; keep upstream checkouts and their root skill links ignored.
-This manifest replaces the former Archify bundle; the upstream Archify source replaces the vendored bundle.
+A skill written straight into `~/.claude/skills/<name>` or another root is shared only once it is in `skills/`.
+`skillshare collect <target>` (`claude`, `codex`, ...) copies that root's unmanaged skills into the source and asks before writing; `--dry-run` previews.
+Then lint it (`python3 -B skills/skillsmith/scripts/skill_audit.py skills --ignore archify`), commit on a branch and run `skillshare sync`.
+Private pack skills stay in the pack and its approved native roots; do not collect them.
 
-An ordinary run uses the recorded pin, never upstream's latest branch.
-To update, explicitly choose a new upstream commit, change the manifest through a PR, run sync and verify the skill.
-The installer refuses dirty checkouts, conflicting directories, unexpected origins, and attached branches when a pin change would move them.
-It also refuses a package holding zero-width, bidi-control or tag characters, in sync and audit alike, and removes the skill link so no harness loads it until the pin is reviewed.
-The skills tree's own lint skips pinned packages, so this is their only hidden-Unicode scan.
-Resolve local work before retrying; do not reset or delete it to make sync pass.
-Removing a source requires removing its manifest entry, root skill link and corresponding per-skill harness links together.
-Retain its ignored checkout until any local work is saved, then run sync to audit the remaining skills.
+### Step 3: Pinned upstream skills
 
-Tests: `python3 -I "$REPO/skills/sync/test_skill_sources.py"` uses real local Git repositories to exercise fresh installs, pin changes, read-only audits, hidden-Unicode refusal and protection of local work.
+`skills/.metadata.json` is the pin: one entry per upstream skill with its repository, commit and a sha256 per file.
+`skills/archify/` is the install skillshare makes from it, gitignored with no `.git`; `skills/.skillignore` hides a machine's old `.vendor/` clone until it is deleted.
+`skillshare install` with no argument rehydrates every missing entry at its pinned commit.
+skillshare's audit blocks only its CRITICAL class (tag-character payloads): bidi and zero-width characters are HIGH and install, and the no-arg rehydrate prints no audit line at all (reproduced in the aggregate review, 2026-11-08).
+The gate for pinned skills is `utils/lib/skills.sh status|apply`: both refuse a pinned file with zero-width, bidi or tag characters, the same rule `skill_audit.py` applies to owned skills, and `apply` checks again after the rehydrate so a freshly installed pin never reaches `sync`.
+A pin bump is a PR: `skillshare uninstall -g archify`, then `skillshare install -g https://github.com/tt-a1i/archify.git/archify --branch <sha> -y`, then commit the metadata (`-g` is explicit global, so a project config in the cwd cannot redirect the install).
+Never `install --force` or `update --force`: `--force` skips the audit block, and `update <name>` refuses a changed copy anyway.
+A rehydrate rewrites `installed_at` in the metadata; `utils/lib/skills.sh apply` says so when it happens, and that one-line diff is discarded, not committed.
 
-### Step 1: Discovery & Audit
+### Step 4: Project links
 
-- List all files in the current agent's local skill repository.
-- Compare filenames and checksums against `$REPO/skills`.
-- Report any "untracked" (new) skills or "stale" (removed from the shared tree but still local) skills.
+From the project root, `skillshare project add "$PWD" --target universal --machine-local` registers the project on this machine only (state in `~/.local/state/skillshare/projects/`, the committed config untouched), and `skillshare sync` links the shared skills into `.agents/skills/`.
+Claude Desktop is sandboxed and cannot follow symlinks out of the workspace, so it gets a copy: `skillshare project add "$PWD" --target claude --skills-mode copy --machine-local`, then `skillshare sync` writes `.claude/skills/`.
+Add `.agents/skills/` and `.claude/skills/` to the project's `.gitignore` by hand; skillshare does not touch it.
 
-### Step 2: Sync Shared Skills
+## Start modes
 
-- **New Skills:** Offer to add a missing shared skill to `$REPO/skills`; private definitions remain in their owning pack or native consumer root.
-- **Stale Skills:** If a skill is missing from `$REPO/skills` but still exists in a local-only or non-symlinked folder, offer to `rm` it.
-- **Broken Links:** If a symlink exists but its target in `$REPO/skills` is gone, offer to remove the broken link.
+`utils/lib/skills.sh` runs every skillshare call with `-g`, so the cwd an agent starts in does not change the result.
+`tests/bootstrap/skills_sh_test.py` runs `status` and `apply --dry-run` against a stub skillshare from six cwds and requires one identical answer: a plain folder, a git repo, a linked worktree, the (sandboxed) home, a folder holding `skillshare/config.yaml`, and one holding `.skillshare/`.
+The stub answers from a project config when `-g` is missing, so a call that loses `-g` fails the tests.
+The skills root is the checkout holding the script, never the cwd.
 
-### Step 3: Symlink Verification (The Bridge)
-
-For global symlinks, refer to [shared/SYMLINK_MAP.md](../shared/SYMLINK_MAP.md) for the complete list of paths to audit.
-
-For each path:
-1. Check whether it is a **symlink** (and where it points) or a **regular directory/file**
-2. Expect a real native directory containing per-skill links; a whole-store symlink needs migration.
-3. Reconcile shared definitions from `$REPO/skills`; preserve private definitions in approved native roots rather than moving them into the shared tree.
-
-**Codex exception (per-skill symlinks):** `~/.codex/skills/` is a real directory containing per-skill symlinks because Codex installs system-managed skills under `.system/` (`imagegen`, `openai-docs`, `slides`, `spreadsheets`, etc.). Do NOT replace it with a single symlink to `$REPO/skills` — that shadows `.system` and `sync.py` must never `rmtree` it.
-
-`sync/sync.py` uses per-skill links for every supported consumer.
-Repair converts a whole-tree link only when it points to the checkout's `skills/` subtree, then adds or fixes shared skill links while preserving native entries and Codex's `.system/`.
-A foreign root is a reconciliation blocker, not permission to replace it.
-
-OMP reads skills from `~/.omp/agent/skills`. Shared skills are linked individually from `$REPO/skills`; OMP-local skills remain in place. Run `python3 "$REPO/skills/sync/sync.py" --audit` to inspect the path and `python3 "$REPO/skills/sync/sync.py"` to repair it.
-
-Use the canonical sync command for Codex so the shared-tree ownership check runs before linking:
-
-```bash
-python3 "$REPO/skills/sync/sync.py"
-```
-
-If `.system/` is missing, open Codex Desktop or run the Codex CLI once — it reinstalls embedded system skills automatically.
-
-### Step 4: Project-Level Link Setup
-
-Refer to [shared/SYMLINK_MAP.md](../shared/SYMLINK_MAP.md) to determine:
-- Whether the current project requires project-level symlinks
-- Which symlinks to create (VS Code is recommended; others are optional)
-- How to handle project-specific (non-synced) skills vs. master-synced skills
-
-For universal project discovery, run `sync.py --project` from the project root.
-It creates a real `.skills/` directory with relative links for shared skills, preserving local entries and converting only a whole-store link to the current shared store.
-Do not create a whole-store `.skills` symlink.
-
-**Claude Code (project-level) — copy, not symlink:** Claude Desktop is sandboxed and cannot follow symlinks outside the workspace. Use the filtered copy below instead of a symlink (about 2 MB; a plain `cp -r` drags in `.git`, eval runs and mirrors, over 30 MB).
-
-```bash
-python3 "$REPO/skills/sync/sync.py" --audit &&
-  rsync -aL --exclude='.git' --exclude='.vendor' --exclude='.backup' --exclude='synced' --exclude='.trash' --exclude='__pycache__' --exclude='evals/runs' --exclude='*.log' --exclude='/master' "$REPO/skills/" .claude/skills/
-```
-
-Run it from the project root.
-During sync, compare the managed copies against `$REPO/skills`; remove stale copies only with approval, preserving project-private content.
-Global `~/.claude/skills` remains a separate directory of per-skill links.
-`-L` materializes upstream skill links inside the sandboxed project copy; excluding `.vendor` keeps the upstream repository and Git metadata out.
-
-For VS Code workspaces specifically:
-- Global Copilot skills are available via native `~/.copilot/skills`; `~/.vscode/skills` is not a native personal discovery root.
-- Project-level `.vscode/skills` can provide local overrides or discovery
-- Use `.vscode/settings.json` to prioritize: `"github.copilot.advanced": { "instructionsPath": ".vscode/skills" }`
+Covered: the script above, from those six cwds.
+Unverified: what each harness does with the links after sync (they read `~/.claude/skills` and the other roots in `config/skillshare.yaml`, not the cwd), and a bare `skillshare` run by hand, which does read a project config from the cwd.
 
 ## Output Format
 
-Always provide a **Sync Status Report** table with the following structure:
+Report one line per target: in sync or repaired (links added or removed), then the pin state from `utils/lib/skills.sh status`.
+A missing root is drift, not a skip: skillshare reports it and `apply` creates it, so a tool not installed on this machine gets an empty link root (a follow-up decides whether to disable targets per machine).
+Name every stale or foreign entry left in place; removing anything outside the managed links needs approval.
 
-| Agent / Platform | Global Status | Project Status | Notes |
-| :--- | :--- | :--- | :--- |
-| Cursor | Synced / Out of Sync / Missing | Setup / Missing / N/A | Refer to shared/SYMLINK_MAP.md |
-| Claude Code | Synced / Out of Sync / Missing | Setup / Stale / Missing / N/A | Project-level uses `cp -r` (not symlink) |
-| Codex | Synced / Out of Sync / Missing | N/A | Global `~/.codex/skills` is a real directory with per-skill links and native `.system` content |
-| VS Code | Synced / Out of Sync / Missing | Setup / Missing / N/A | Project-level discovery recommended |
-| *[Others]* | Synced / Out of Sync / Missing | Setup / Missing / N/A | See shared/SYMLINK_MAP.md |
+## Forbidden
 
-Add a **Stale/Broken Links** section below if any removals are required to propagate state from the shared skills tree.
+Never run or script these; each reason is a trial finding (2026-11-08).
 
-## Permissions column
-
-The audit's Permissions column says whether a tool can read the shared skills path without asking.
-
-| Value | Meaning |
-|---|---|
-| OK | Nothing to configure (workspace trust), or the allow rule is present. |
-| Missing | opencode only: no allow rule for `~/dotfiles/skills`. A repair run adds one. |
-| Unmanaged | Codex: no managed config exists. Nothing is written, and it is not a failure. |
-
-opencode v2 takes a `permissions` rule array in `~/.config/opencode/opencode.json`.
-The repair adds two rules and leaves every other key and the file mode alone:
-
-```json
-{ "action": "external_directory", "resource": "~/dotfiles/skills/*", "effect": "allow" }
-{ "action": "read", "resource": "~/dotfiles/skills/*", "effect": "allow" }
-```
-
-`*` also matches `/`, so one rule covers the whole tree.
-The older `permission.external_directory` object is still recognised by the audit.
-Without the rules, an `ask` default rejects the read in a non-interactive `opencode run`, which was seen in a test.
-`test_sync_permissions.py` covers the audit and repair.
+- `skillshare init`: not read-only; it syncs into every tool it detects (gemini, pi and windsurf included) and sets `sources.agents` to `~/dotfiles/agents`. The config is hand-written and linked.
+- `init --all-targets`: adds every detected tool as a target; the eight roots are chosen in `config/skillshare.yaml`.
+- `skillshare pull`, `push`, `commit`: they run git in the source, which is this checkout; its branch and PR workflow owns every commit.
+- `skillshare sync --all`: also syncs agents, extras, MCP and hooks; MCP bindings are reconciled per consumer ([MCP.md](MCP.md)) and hooks belong to `harness/apply.py`.
+- `skillshare sync agents`: there is no `sources.agents`; `agents/` holds the global notes and this config, not agent definitions.
+- `install --force`, `update --force`: `--force` skips the audit block; the pin bump is uninstall then install.
 
 ## Quick Reference
 
-For detailed setup instructions and platform-specific paths:
-- **Setting up symlinks** → See [shared/SYMLINK_MAP.md](../shared/SYMLINK_MAP.md)
+- Roots and project paths: [shared/SYMLINK_MAP.md](../shared/SYMLINK_MAP.md)
+- What a machine runs and when: the header of `utils/lib/skills.sh`, and `BOM.md#agents-and-skills`
+- opencode's `~/dotfiles/skills/*` read rules: `harness/apply.py` owns them (`docs/hooks-guards.md`)

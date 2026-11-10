@@ -120,8 +120,8 @@ def attention_osc(kind):
 
 def export_dir(cwd, home, git_root):
     if git_root:
-        return git_root.rstrip("/") + "/.handoff"
-    return home.rstrip("/") + "/.handoff"
+        return git_root.rstrip("/") + "/.agent-local/handoff"
+    return home.rstrip("/") + "/.agent-local/handoff"
 
 
 SHELLS = {"zsh", "bash", "sh", "fish", "dash", "ksh", "tcsh", "csh", "login"}

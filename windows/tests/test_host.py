@@ -25,10 +25,10 @@ class HostTests(unittest.TestCase):
             self.skipTest("PowerShell is unavailable")
         with tempfile.TemporaryDirectory(prefix="bootstrap guard ") as tmp:
             root = Path(tmp) / "repo"
-            (root / "git/guard").mkdir(parents=True)
+            (root / "bin/guard").mkdir(parents=True)
             (root / ".git").mkdir()
             for name in ("protect-branches.sh", "protect-refs.sh", "reject-agent-trailer.sh"):
-                (root / "git/guard" / name).write_text("#!/bin/sh\n")
+                (root / "bin/guard" / name).write_text("#!/bin/sh\n")
             profile = Path(tmp) / "profile"
             env = dict(os.environ, USERPROFILE=str(profile))
             script = f". '{ROOT / 'windows/lib/host.ps1'}'; Ensure-BootstrapWindowsGitGuard -RepoRoot '{root}'"
@@ -39,21 +39,21 @@ class HostTests(unittest.TestCase):
                 link = profile / f".config/git/{name}"
                 target = os.readlink(link)
                 self.assertFalse(Path(target).is_absolute(), target)
-                self.assertEqual((link.parent / target).resolve(), (root / f"git/guard/{name}.sh").resolve())
+                self.assertEqual((link.parent / target).resolve(), (root / f"bin/guard/{name}.sh").resolve())
 
     def test_git_guard_relinks_an_absolute_target(self):
         if not shutil.which("pwsh"):
             self.skipTest("PowerShell is unavailable")
         with tempfile.TemporaryDirectory(prefix="bootstrap guard absolute ") as tmp:
             root = Path(tmp) / "repo"
-            (root / "git/guard").mkdir(parents=True)
+            (root / "bin/guard").mkdir(parents=True)
             (root / ".git").mkdir()
             for name in ("protect-branches.sh", "protect-refs.sh", "reject-agent-trailer.sh"):
-                (root / "git/guard" / name).write_text("#!/bin/sh\n")
+                (root / "bin/guard" / name).write_text("#!/bin/sh\n")
             profile = Path(tmp) / "profile"
             link = profile / ".config/git/protect-branches"
             link.parent.mkdir(parents=True)
-            os.symlink(root / "git/guard/protect-branches.sh", link)
+            os.symlink(root / "bin/guard/protect-branches.sh", link)
             env = dict(os.environ, USERPROFILE=str(profile))
             script = (f". '{ROOT / 'windows/lib/host.ps1'}'; "
                       f"$g = Get-BootstrapWindowsGitGuardPaths -RepoRoot '{root}' | Select-Object -First 1; "
@@ -66,7 +66,7 @@ class HostTests(unittest.TestCase):
             self.assertIn("RELINKED", result.stdout)
             target = os.readlink(link)
             self.assertFalse(Path(target).is_absolute(), target)
-            self.assertEqual((link.parent / target).resolve(), (root / "git/guard/protect-branches.sh").resolve())
+            self.assertEqual((link.parent / target).resolve(), (root / "bin/guard/protect-branches.sh").resolve())
 
     def test_git_guard_preserves_old_bootstrap_target(self):
         if not shutil.which("pwsh"):
@@ -74,12 +74,12 @@ class HostTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="bootstrap guard migration ") as tmp:
             base = Path(tmp)
             root = base / "dotfiles"
-            (root / "git/guard").mkdir(parents=True)
+            (root / "bin/guard").mkdir(parents=True)
             (root / ".git").mkdir()
             for name in ("protect-branches.sh", "protect-refs.sh", "reject-agent-trailer.sh"):
-                (root / "git/guard" / name).write_text("#!/bin/sh\n")
+                (root / "bin/guard" / name).write_text("#!/bin/sh\n")
             profile = base / "profile"
-            old_source = profile / "bootstrap/git/guard/protect-branches.sh"
+            old_source = profile / "bootstrap/bin/guard/protect-branches.sh"
             old_source.parent.mkdir(parents=True)
             old_source.write_text("#!/bin/sh\n")
             link = profile / ".config/git/protect-branches"
@@ -99,10 +99,10 @@ class HostTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="bootstrap guard foreign ") as tmp:
             base = Path(tmp)
             root = base / "dotfiles"
-            (root / "git/guard").mkdir(parents=True)
+            (root / "bin/guard").mkdir(parents=True)
             (root / ".git").mkdir()
             for name in ("protect-branches.sh", "protect-refs.sh", "reject-agent-trailer.sh"):
-                (root / "git/guard" / name).write_text("#!/bin/sh\n")
+                (root / "bin/guard" / name).write_text("#!/bin/sh\n")
             profile = base / "profile"
             foreign = profile / "private/guard.sh"
             foreign.parent.mkdir(parents=True)
@@ -275,9 +275,9 @@ $global:hostInstalled = @{}
     def test_dt_windows_check_uses_linux_dt_without_setup_or_installation(self):
         result, calls = self.run_host(checker=True, apps=True)
         self.assertEqual(result.returncode, 0, result.stderr)
-        linux = next(c for c in calls if any('tools/dt.py' in str(argument) for argument in c))
+        linux = next(c for c in calls if any('utils/tools/dt.py' in str(argument) for argument in c))
         self.assertEqual(linux[:6], ['wsl', '--distribution', 'Ubuntu-24.04', '--exec', 'bash', '-lc'])
-        self.assertIn("python3 -B '/mnt/c/repo space & dollar$/dotfiles/tools/dt.py'", linux[6])
+        self.assertIn("python3 -B '/mnt/c/repo space & dollar$/dotfiles/utils/tools/dt.py'", linux[6])
         self.assertIn('DT_MANIFEST', linux[6])
         self.assertTrue(linux[6].startswith('exec env -u DT_REPO'), linux[6])
         self.assertFalse(any('install' in c or 'bootstrap-wsl.sh' in str(c) for c in calls), calls)

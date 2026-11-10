@@ -1,6 +1,5 @@
 """The pre-commit ruff/mypy hooks and mypy config must cover first-party skills code.
 
-Vendored skills stay out: those are upstream copies, not ours to lint or type.
 A new first-party tree belongs in the same two places.
 """
 import re
@@ -21,10 +20,8 @@ class StaticAnalysisCoverageTest(unittest.TestCase):
             self.assertIsNotNone(files, name)
             assert files is not None
             self.assertIn("skills", files.group(1), name)
-            self.assertIn(r"exclude: ^skills/\.vendor/", body, name)
 
-    def test_mypy_config_covers_skills_and_skips_vendor(self):
+    def test_mypy_config_covers_skills(self):
+        # red-first: exempt preservation check; the vendor exclude it also asserted went with the vendored tree
         config = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
-        mypy = config["tool"]["mypy"]
-        self.assertIn("skills", mypy["files"])
-        self.assertEqual(mypy["exclude"], r"^skills/\.vendor/")
+        self.assertIn("skills", config["tool"]["mypy"]["files"])

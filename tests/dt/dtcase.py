@@ -1,5 +1,5 @@
 """Shared setup for the dt tests: a fixture git repo, a throwaway HOME, a hand-written ledger, and
-tools/dt.py run as a subprocess against them, so nothing touches the real machine.
+utils/tools/dt.py run as a subprocess against them, so nothing touches the real machine.
 """
 import atexit
 import contextlib
@@ -15,7 +15,7 @@ from pathlib import Path
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
-DT = ROOT / "tools/dt.py"
+DT = ROOT / "utils/tools/dt.py"
 THIS_PLATFORM = {"darwin": "mac", "linux": "linux"}.get(sys.platform, sys.platform)
 
 
@@ -40,11 +40,11 @@ NOW = "2026-11-03T10:20:30Z"
 
 def load_dt():
     """Import the adapter in-process for the checks no subprocess can reach (write failure, predicate)."""
-    sys.path.insert(0, str(ROOT / "tools"))
+    sys.path.insert(0, str(ROOT / "utils" / "tools"))
     try:
         import dt
     finally:
-        sys.path.remove(str(ROOT / "tools"))
+        sys.path.remove(str(ROOT / "utils" / "tools"))
     return dt
 
 
@@ -79,7 +79,7 @@ def fixture_repo() -> Path:
 
 class DtCase(unittest.TestCase):
     def setUp(self):
-        self.assertTrue(DT.exists(), "tools/dt.py not found")
+        self.assertTrue(DT.exists(), "utils/tools/dt.py not found")
         temp = tempfile.TemporaryDirectory(prefix="dt test ")
         self.addCleanup(temp.cleanup)
         self.base = Path(temp.name).resolve()

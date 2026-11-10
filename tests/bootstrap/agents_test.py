@@ -1,7 +1,7 @@
 """The repo-owned ~/AGENTS.md link, the harness pointers through it, and the memory hook.
 
 Every bootstrap case runs conftest.py's committed repo copy against a throwaway HOME with its stubs
-and the real sync.py; nothing real is touched.
+and the skillshare stub; nothing real is touched.
 """
 
 import filecmp
@@ -24,7 +24,7 @@ def named(word: str, out: str) -> list[str]:
 
 @pytest.fixture
 def master(sandbox) -> Path:
-    return sandbox.repo / "agents/AGENTS.md"
+    return sandbox.repo / "config/global-agent-rules.md"
 
 
 def new_home(sandbox, name: str) -> Path:
@@ -35,7 +35,7 @@ def new_home(sandbox, name: str) -> Path:
 
 
 def test_the_repo_owns_a_non_empty_global_agents_file():
-    assert (REPO / "agents/AGENTS.md").stat().st_size > 0
+    assert (REPO / "config/global-agent-rules.md").stat().st_size > 0
 
 
 def test_a_dry_run_creates_no_agent_files_and_names_the_links(sandbox, master):
@@ -80,7 +80,7 @@ def test_an_edit_through_agents_md_lands_in_the_repo_and_every_pointer(sandbox, 
 
 
 def test_the_memory_hook_prints_the_cwd_memory_file_and_nothing_above_it(tmp_path):
-    hook = REPO / "agents/memory-context.sh"
+    hook = REPO / "bin/memory-context.sh"
     sub = tmp_path / "sub"
     (tmp_path / ".agent-local").mkdir()
     (sub / ".agent-local").mkdir(parents=True)

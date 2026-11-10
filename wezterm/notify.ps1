@@ -1,6 +1,6 @@
 # Windows counterpart of notify.sh: flag the calling WezTerm pane as waiting, failed (error) or done.
 # A hook here has no tty to write escapes to and ConPTY strips OSC 1337, so the flag is a file
-# per pane under $env:LOCALAPPDATA\wezterm-agent-status (see lib/status_files.lua), which
+# per pane under $env:LOCALAPPDATA\wezterm-agent-status (see wezterm/lib/status_files.lua), which
 # agent_status.lua reads on every tick. Silent no-op outside WezTerm, so hooks can call it anywhere.
 #
 # Usage: notify.ps1 waiting|error|done  (the pane this process runs in, from $env:WEZTERM_PANE)

@@ -3,7 +3,13 @@
 #   run   <cmd> [<cmd>...]  runs the commands there and keeps the pane open afterwards.
 #   stage <cmd> [<cmd>...]  types them joined with && without Enter, so the user reviews and
 #                           runs them (merges, sudo, auth): one pane and one shell, so a cd
-#                           or env var in an earlier command still applies.
+#                           or env var in an earlier command still applies. One action per
+#                           argument, under 80 chars: a wrapped block pasted into Warp ran as two
+#                           commands. A `gh pr merge` is refused (exit 3) unless GitHub reports the
+#                           PR MERGEABLE; on conflicts fix and push them, then stage again. A staged
+#                           squash merge passes --body-file with the branch's commit messages minus
+#                           agent trailers: GitHub's default squash body concatenates them and main
+#                           can't be force-pushed to fix it.
 #   close <id>              closes a pane an earlier call opened, in the same terminal;
 #                           quiet if it is gone.
 # Prints "side-pane: <terminal> <id> (<mode>)"; exit 1 = nothing opened (the command is printed).

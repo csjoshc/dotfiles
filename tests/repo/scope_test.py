@@ -15,9 +15,9 @@ import scope  # noqa: E402
 
 GROUPS = {
     "repo": scope.Group("repo", tests=("tests/repo",), always=True, covers=(".gitattributes",)),
-    "bootstrap": scope.Group("bootstrap", tests=("tests/bootstrap",), covers=("bootstrap.sh", "lib/packs.sh"),
+    "bootstrap": scope.Group("bootstrap", tests=("tests/bootstrap",), covers=("bootstrap.sh", "utils/lib/packs.sh"),
                              files={"tests/bootstrap/a_test.py": ("lib/x.sh",), "tests/bootstrap/b_test.py": ("lib/y.sh",)}),
-    "wsl": scope.Group("wsl", suite="wsl", covers=("wsl/*", "lib/packs.sh")),
+    "wsl": scope.Group("wsl", suite="wsl", covers=("wsl/*", "utils/lib/packs.sh")),
     "skills": scope.Group("skills", suite="skills", covers=("skills/*",)),
 }
 UNTESTED = ("docs/*",)
@@ -34,7 +34,7 @@ def test_a_covered_path_runs_its_group_and_the_always_groups():
 
 
 def test_a_path_two_groups_cover_runs_both():
-    assert selected("lib/packs.sh").groups == ("bootstrap", "repo", "wsl")
+    assert selected("utils/lib/packs.sh").groups == ("bootstrap", "repo", "wsl")
 
 
 def test_an_uncovered_path_runs_everything_and_is_named():
@@ -67,7 +67,7 @@ def plan(*changed: str) -> scope.Plan:
 
 
 def test_the_plan_merges_pytest_paths_and_suites():
-    assert plan("lib/packs.sh") == scope.Plan(suites=("bootstrap", "wsl"), pytest=("tests/bootstrap", "tests/repo"))
+    assert plan("utils/lib/packs.sh") == scope.Plan(suites=("bootstrap", "wsl"), pytest=("tests/bootstrap", "tests/repo"))
     assert plan("skills/a.md") == scope.Plan(suites=("bootstrap", "skills"), pytest=("tests/repo",), skills=("all",))
     assert plan() == scope.Plan(suites=(), pytest=())
 
@@ -181,14 +181,14 @@ def real_groups(path: str) -> tuple[str, ...]:
 
 def test_windows_inputs_select_the_windows_suite():
     # windows/tests/test_obsidian.py and the windows/lib/*.ps1 that test_apps and test_host run read these.
-    for path in ("obsidian/community-plugins.json", "git/guard/protect-branches.sh", "vscode/settings.json",
-                 "windows/lib/apps.ps1", "lib/common.sh", "lib/vaults.sh", "lib/packs.sh", "harness/managed.json"):
+    for path in ("obsidian/community-plugins.json", "bin/guard/protect-branches.sh", "vscode/settings.json",
+                 "windows/lib/apps.ps1", "utils/lib/common.sh", "utils/lib/vaults.sh", "utils/lib/packs.sh", "harness/managed.json"):
         assert "windows" in real_groups(path), path
 
 
 def test_a_dt_change_selects_wsl_not_windows():
     # Off Windows only the wsl suite runs dt_platform_test.py, so what it alone reads skips the windows container.
-    for path in ("tools/dt.py", "lib/check.sh", "harness/apply.py", "agents/AGENTS.md"):
+    for path in ("utils/tools/dt.py", "utils/lib/check.sh", "harness/apply.py", "config/global-agent-rules.md"):
         groups = real_groups(path)
         assert "wsl" in groups and "windows" not in groups, (path, groups)
 
@@ -199,13 +199,13 @@ def test_ubuntu_check_inputs_select_the_wsl_suite():
                  "tests/git/tidy_git_test.py", "tests/bootstrap/commit_msg_guard_test.py",
                  "tests/bootstrap/link_helpers_test.py", "tests/bootstrap/notes_store_test.py",
                  "tests/dt/dt_platform_test.py",
-                 # link_helpers_test.py links every BASE_LINKS source in lib/links.sh and expects it to exist.
+                 # link_helpers_test.py links every BASE_LINKS source in utils/lib/links.sh and expects it to exist.
                  "zsh/zshrc", "fresh/themes/x.json", "wezterm/wezterm.lua"):
         assert "wsl" in real_groups(path), path
 
 
 def test_a_base_links_source_runs_the_link_tests_natively():
-    # link_helpers_test.py links every BASE_LINKS source in lib/links.sh, and fix_links_test.py's full bootstrap.sh
+    # link_helpers_test.py links every BASE_LINKS source in utils/lib/links.sh, and fix_links_test.py's full bootstrap.sh
     # runs (e2e) do too; a container pass must not be the only place a renamed source fails.
     for path in ("fresh/config.json", "fresh/themes/catppuccin-mocha.json", "wezterm/lib/util.lua",
                  "git/template/hooks/commit-msg", "zsh/starship.toml"):

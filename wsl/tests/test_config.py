@@ -1,8 +1,10 @@
 """Run the actual Linux entry point against disposable homes and vaults."""
 import json
 import os
+import shlex
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -65,14 +67,19 @@ class ConfigTests(unittest.TestCase):
                               env=self.env, capture_output=True, text=True)
 
     def test_shared_linux_agent_sync_preserves_wsl_dry_run_and_failure_contract(self):
-        # Stub only the Python boundary: this asserts shared orchestration, not sync.py itself.
+        # Stub the two external boundaries, skillshare (never the real binary) and the MCP seed; the
+        # python3 utils/lib/skills.sh runs for its pins is real. This asserts orchestration only.
+        skillshare = self.base / "bin/skillshare"
+        skillshare.write_text(
+            '#!/bin/sh\n'
+            'printf "%s\\n" "$*" >> "$HOME/skillshare-calls"\n'
+            'if [ "$1" = sync ] && [ "${FAIL_SYNC:-0}" = 1 ]; then exit 19; fi\n')
+        skillshare.chmod(0o755)
         python = self.base / "bin/python3"
         python.write_text(
             '#!/bin/sh\n'
-            'printf "%s\\n" "$*" >> "$HOME/python-calls"\n'
-            'if [ "${FAIL_SYNC:-0}" = 1 ]; then\n'
-            '  case "$1" in */skills/sync/sync.py) exit 19;; esac\n'
-            'fi\n')
+            'case "$*" in *"/lib/mcp_seed.py "*) printf "%s\\n" "$*" >> "$HOME/python-calls"; exit 0;; esac\n'
+            f'exec {shlex.quote(sys.executable)} "$@"\n')
         python.chmod(0o755)
         script = (
             'set -euo pipefail; REPO=$1; DRY=$2; SYNC=$3; INCOMPLETE=0; '
@@ -87,26 +94,33 @@ class ConfigTests(unittest.TestCase):
                 env=dict(self.env, FAIL_SYNC="1" if fail else "0"),
                 capture_output=True, text=True)
 
+        def calls(tool):
+            return (self.home / f"{tool}-calls").read_text().splitlines()
+
         linux = invoke("linux/lib/agents.sh", "linux_agent_sync")
         self.assertEqual(linux.returncode, 0, linux.stdout + linux.stderr)
-        calls = (self.home / "python-calls").read_text().splitlines()
-        self.assertEqual(len(calls), 2, calls)
-        self.assertTrue(calls[0].endswith("/skills/sync/sync.py --audit"), calls)
-        self.assertIn("/lib/mcp_seed.py --dry-run ", calls[1])
+        synced = ["sync -g --dry-run"]
+        self.assertEqual(calls("skillshare"), synced)
+        seeded = calls("python")
+        self.assertEqual(len(seeded), 1, seeded)
+        self.assertIn("/lib/mcp_seed.py --dry-run ", seeded[0])
         self.assertFalse((self.home / ".secrets/mcp.json").exists())
 
         skipped = invoke("wsl/lib/agents.sh", "wsl_agent_sync", sync=0)
         self.assertEqual(skipped.returncode, 0, skipped.stderr)
         self.assertIn("sync: skipped", skipped.stdout)
-        self.assertEqual((self.home / "python-calls").read_text().splitlines(), calls)
+        self.assertEqual((calls("skillshare"), calls("python")), (synced, seeded))
 
         wsl = invoke("wsl/lib/agents.sh", "wsl_agent_sync")
         self.assertEqual(wsl.returncode, 0, wsl.stdout + wsl.stderr)
-        self.assertEqual((self.home / "python-calls").read_text().splitlines(), calls + calls)
+        self.assertEqual((calls("skillshare"), calls("python")), (synced * 2, seeded * 2))
 
-        failed = invoke("linux/lib/agents.sh", "linux_agent_sync", dry=0, fail=True)
+        # Still a dry run: a real apply reaches `skillshare install` for a missing pin, whose outcome
+        # depends on this checkout's skills/ (wsl/tests/test_layers.py covers that path on a copy).
+        failed = invoke("linux/lib/agents.sh", "linux_agent_sync", fail=True)
         self.assertEqual(failed.returncode, 1, failed.stdout + failed.stderr)
-        self.assertIn("FAIL     sync.py failed", failed.stderr)
+        self.assertIn("FAIL     skills.sh apply failed", failed.stderr)
+        self.assertEqual((calls("skillshare"), calls("python")), (synced * 3, seeded * 2))
 
     def test_shared_config_is_wsl_independent_and_wsl_keeps_operation_order(self):
         # The Linux import must not pull in WSL's aliases, terminal hooks or shell setup.
@@ -153,6 +167,7 @@ fi
 
         wsl = run("wsl/lib/config.sh")
         self.assertEqual(wsl.returncode, 0, wsl.stdout + wsl.stderr)
+        # The Freebuff step runs for real: the script sets no NO_PACKAGES, so this covers its default.
         self.assertEqual(wsl.stdout.splitlines(), [
             "runtime", "base-links", "login-shell", *shared,
             "wsl-notifications", "git-hooks", "freebuff", "secrets-hint",
@@ -264,9 +279,9 @@ fi
         guard.write_text('#!/usr/bin/env node\nprocess.stdin.resume();\n'
                          'process.stdin.on("end", () => console.log(\'{"permissionDecision":"deny"}\'));\n')
         guard.chmod(0o755)
-        shutil.copytree(ROOT / "agents/cc-safety-net/rules", self.home / ".cc-safety-net/rules")
+        shutil.copytree(ROOT / "config/cc-safety-net/rules", self.home / ".cc-safety-net/rules")
         result = subprocess.run(
-            [str(tools / "bash"), str(ROOT / "lib/check.sh"), "guard"],
+            [str(tools / "bash"), str(ROOT / "utils/lib/check.sh"), "guard"],
             env=dict(self.env, PATH=str(tools), NVM_DIR=str(runtime.parent.parent)),
             capture_output=True, text=True)
         self.assertEqual((result.returncode, result.stdout + result.stderr), (0, ""))
@@ -277,9 +292,9 @@ fi
         guard.parent.mkdir(parents=True)
         guard.write_text("#!/bin/sh\nexit 127\n")
         guard.chmod(0o755)
-        self.assertIn("DRIFT    cc-safety-net ", subprocess.run(["bash", str(ROOT / "lib/check.sh"), "guard"], env=self.env, capture_output=True, text=True).stdout)
+        self.assertIn("DRIFT    cc-safety-net ", subprocess.run(["bash", str(ROOT / "utils/lib/check.sh"), "guard"], env=self.env, capture_output=True, text=True).stdout)
         guard.write_text("#!/bin/sh\necho '{\"permissionDecision\":\"deny\"}'\n")
-        self.assertNotIn("DRIFT    cc-safety-net ", subprocess.run(["bash", str(ROOT / "lib/check.sh"), "guard"], env=self.env, capture_output=True, text=True).stdout)
+        self.assertNotIn("DRIFT    cc-safety-net ", subprocess.run(["bash", str(ROOT / "utils/lib/check.sh"), "guard"], env=self.env, capture_output=True, text=True).stdout)
 
     @unittest.skipUnless(str(ROOT).startswith('/mnt/'), 'requires a Windows-mounted checkout')
     def test_no_packages_refuses_windows_npm_without_executing_it(self):
@@ -472,7 +487,7 @@ fi
         self.assertEqual(json.loads((vault / ".obsidian/plugins/tasknotes/data.json").read_text()),
                          {"editorWidth": 480, "lastNotifiedReleaseVersion": "4.13.10"})
         loop = '''set -euo pipefail
-. "%s/lib/common.sh"; . "%s/wsl/lib/packs.sh"; . "%s/lib/vaults.sh"
+. "%s/utils/lib/common.sh"; . "%s/wsl/lib/packs.sh"; . "%s/utils/lib/vaults.sh"
 VAULT='%s'
 while IFS=$'\\t' read -r rel src; do
   if ! vault_same "$rel" "$src" "$VAULT/.obsidian/$rel"; then

@@ -48,8 +48,9 @@ def start_server(command, env, cwd, log_path):
 
 
 def prepare(environment, *, start=True):
-    from config import render, reviewr
     from reviewr_plugin import link_config
+
+    from config import render, reviewr
 
     sys.path.insert(0, str(ROOT.parents[1] / "wsl"))
     from appearance import read_mode

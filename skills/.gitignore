@@ -3,14 +3,12 @@ synced/
 .reports/
 .system/
 .DS_Store
-sync.log
 __pycache__/
 *.pyc
 
-# Third-party bundles and bytecode
+# Third-party bundles and bytecode; archify is the install skillshare makes from .metadata.json
 codex-primary-runtime/
 .system/
-.vendor/
 /archify
 
 # Eval run outputs

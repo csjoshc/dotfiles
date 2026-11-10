@@ -1,6 +1,6 @@
 """The layering in bootstrap.sh: base, then the skills repo, then registered packs, then the agent-sync call-out.
 
-Covers lib/packs.sh and work_template/. The dry run, the fresh-home add, the skills dry run and one refusal
+Covers utils/lib/packs.sh and work_template/. The dry run, the fresh-home add, the skills dry run and one refusal
 run bootstrap.sh; the rest call what its phase 3 calls, in a clone of conftest.py's sandbox. All use a
 throwaway HOME with its stubs; nothing real is touched.
 """
@@ -15,11 +15,11 @@ import pytest
 
 REPO = Path(__file__).resolve().parents[2]
 # bootstrap.sh's shell options and the libraries it sources before phase 3, so a pack fails as it would there.
-PACKS = 'set -euo pipefail; STAMP=none INCOMPLETE=0; for f in common secrets packs; do . "$REPO/lib/$f.sh"; done; '
+PACKS = 'set -euo pipefail; STAMP=none INCOMPLETE=0; for f in common secrets packs; do . "$REPO/utils/lib/$f.sh"; done; '
 
 
 class Phase3:
-    """lib/packs.sh in a sandbox clone, run as the user of one HOME there."""
+    """utils/lib/packs.sh in a sandbox clone, run as the user of one HOME there."""
 
     def __init__(self, box) -> None:
         self.box, self.home = box, box.home("h")

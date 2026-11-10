@@ -8,7 +8,8 @@
 # A failed build leaves the launcher's own download in place, which reports nothing.
 wsl_freebuff_build() {
   # It fetches a checkout, bun and an npm package, so it belongs to the package phase.
-  if ((NO_PACKAGES)); then echo 'freebuff: skipped (--no-packages)'; return 0; fi
+  # Defaulted: bootstrap-wsl.sh sets it, but a test sourcing this library under set -u may not.
+  if ((${NO_PACKAGES:-0})); then echo 'freebuff: skipped (--no-packages)'; return 0; fi
   if ((DRY)); then echo '[dry-run] build Freebuff with the Herdr reporter'; return 0; fi
   bash "$REPO/freebuff/build-herdr.sh" || {
     echo 'freebuff: Herdr build failed; see the error above' >&2

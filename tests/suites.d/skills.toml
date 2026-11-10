@@ -4,8 +4,8 @@
 "skills/hooks/adapters/codex/test_merge_gate.py" = ["skills/hooks/*"]
 "skills/hooks/test_edit_check.py" = ["skills/hooks/*"]
 "skills/hooks/test_merge_gate.py" = [
-  "git/guard/protect-branches.sh",
-  "git/guard/protect-refs.sh",
+  "bin/guard/protect-branches.sh",
+  "bin/guard/protect-refs.sh",
   "git/template/hooks/reference-transaction",
   "skills/hooks/*",
   "skills/shared/scripts/side-pane.sh",
@@ -16,33 +16,6 @@
 "skills/shared/scripts/test_longrun.py" = ["skills/shared/scripts/*"]
 "skills/shared/test_credential_exec.py" = ["skills/shared/credential_exec.py"]
 "skills/skillsmith/test_skill_audit.py" = ["skills/*"]
-"skills/sync/test_skill_sources.py" = [
-  "harness/harnesslib.py",
-  "harness/managed.json",
-  "harness/opencode.py",
-  "skills/skillsmith/scripts/skill_audit.py",
-  "skills/sync/*",
-  "tools/python_runtime.py",
-]
-"skills/sync/test_sync_hooks.py" = [
-  "harness/harnesslib.py",
-  "harness/managed.json",
-  "harness/opencode.py",
-  "skills/sync/*",
-]
-"skills/sync/test_sync_permissions.py" = [
-  "harness/harnesslib.py",
-  "harness/managed.json",
-  "harness/opencode.py",
-  "skills/sync/*",
-]
-"skills/sync/test_sync_skill_links.py" = [
-  "harness/harnesslib.py",
-  "harness/managed.json",
-  "harness/opencode.py",
-  "skills/sync/*",
-  "tools/python_runtime.py",
-]
 "skills/tdd/scripts/test_red_first.py" = ["skills/tdd/scripts/*"]
 "skills/tdd/scripts/test_spawn_profile.py" = ["skills/tdd/scripts/spawn_profile.py"]
 "skills/todo/evals/golden/test_golden.py" = [

@@ -43,7 +43,7 @@ WSL_TEST_STRICT=$STRICT pytest_check uv run -q -- python -B -m pytest -q -p no:c
 # The wezterm suite owns this one, and that suite never runs on Linux, so it stays under --no-shared.
 python3 -B -I wezterm/tests/tmux_wsl_test.py || failed=1
 if ((SHARED)); then
-  # Ubuntu-only checks: Ubuntu's tmux is older than the Mac's, WSL sources lib/common.sh
+  # Ubuntu-only checks: Ubuntu's tmux is older than the Mac's, WSL sources utils/lib/common.sh
   # (bash 5, GNU readlink), and git-tidy reads /proc on Linux.
   python3 -B -I tests/terminal/tmux_conf_test.py || failed=1
   uv run -q -- python -B tests/dt/dt_platform_test.py -v || failed=1

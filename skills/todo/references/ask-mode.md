@@ -41,7 +41,7 @@ order of preference:
 | Repo state | Where the answer goes |
 | --- | --- |
 | An ADR directory (`docs/adr/`, or the path `AGENTS.md` names) | One new numbered file, one paragraph, `Status: accepted` |
-| An existing decision file (`docs/decisions.md`, `DESIGN.md`, `DECISIONS.md`) | A section or row in it, shaped like its neighbours |
+| A single-file decision record (`docs/decisions.md`, `ADR.md`) | One numbered `DRY-NNN` entry (or the repo's chosen numbering), prefixed by date |
 | No record | Create `DECISIONS.md` with one `## <decision> (<date>)` section per decision |
 
 Use a table row only where the file already tables its decisions:

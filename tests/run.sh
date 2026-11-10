@@ -2,7 +2,7 @@
 # shellcheck disable=SC2034 # suite files under tests/suites read and set the shared variables
 # Entry point for every test in this repo. Six suites, in order:
 #   bootstrap  dt lint, then one pytest run (pyproject testpaths): bootstrap.sh,
-#              lib/, harness/ and the shared config, against throwaway homes. No terminal emulator
+#              utils/lib/, harness/ and the shared config, against throwaway homes. No terminal emulator
 #              involved; they need bash, git, python3, jq and uv (skipped as missing without uv).
 #   iterm2     iterm2/tests: Dynamic Profile, daemon against a fake API, notify dual-mode, installer.
 #   wezterm    wezterm/tests/run.sh: the Lua config, notify.sh in a private mux, the OMP and opencode
@@ -42,7 +42,7 @@
 # suites one at a time, since overlap inflates what it measures; a run then takes the sum, about 6 min
 # against 2.5 min for the slowest suite. It is its own run, not part of --strict: the push gate reads a
 # plain --strict log, and a suite whose only failure is the budget check (pytest exit 7) ends
-# `fail <suite> <took> (over budget only)`, which the gate (tools/push_gate.py) excuses.
+# `fail <suite> <took> (over budget only)`, which the gate (utils/tools/push_gate.py) excuses.
 # Installed-agent tests (wsl/tests/*_live.py) are not part of this run; tests/live.sh runs them
 # per module, gated on the agent binaries rather than the OS.
 set -u

@@ -1,4 +1,4 @@
-"""The checkout's components.json: it validates, owns what it runs and ships, and runs every lib/check.sh name."""
+"""The checkout's components.json: it validates, owns what it runs and ships, and runs every utils/lib/check.sh name."""
 import json
 import os
 import re
@@ -7,7 +7,7 @@ import sys
 import pytest
 from dtcase import ROOT
 
-sys.path.insert(0, str(ROOT / "tools"))
+sys.path.insert(0, str(ROOT / "utils" / "tools"))
 import dt_core  # noqa: E402
 
 pytestmark = pytest.mark.pure
@@ -29,8 +29,8 @@ def test_real_manifest_argv_scripts_inside_owns():
         for key in ("check", "apply"):
             for arg in entry.get(key) or []:
                 rel = os.path.normpath(arg)
-                # lib/check.sh is the shared dispatcher, owned by no single component (dt lint exempts it).
-                if (ROOT / rel).is_file() and rel != "lib/check.sh":
+                # utils/lib/check.sh is the shared dispatcher, owned by no single component (dt lint exempts it).
+                if (ROOT / rel).is_file() and rel != "utils/lib/check.sh":
                     checked += 1
                     assert dt_core.owned_files([rel], entry["owns"]), f"{entry['id']} {key} runs {rel} outside owns"
     assert checked >= 8
@@ -87,13 +87,13 @@ def test_wsl_harness_parts_match_wsl_config():
 
 
 def test_every_check_sh_name_is_run_by_a_component():
-    usage = re.search(r'^names="([^"]*)"', (ROOT / "lib/check.sh").read_text(), re.M)
+    usage = re.search(r'^names="([^"]*)"', (ROOT / "utils/lib/check.sh").read_text(), re.M)
     assert usage
     run = set()
     for entry in manifest()["components"]:
         for key in ("check", "installed"):
             argv = entry.get(key) or []
             argv = argv[1:] if argv[:1] == ["bash"] else argv
-            if argv[:1] == ["lib/check.sh"]:
+            if argv[:1] == ["utils/lib/check.sh"]:
                 run.add(argv[1])
     assert run == set(usage[1].split()) - {"<bundle>"}

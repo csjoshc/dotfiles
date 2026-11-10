@@ -5,7 +5,7 @@ pytest file runs in exactly one group; every test file of a file-level group is 
 
 Editing a tracked path a test file names runs that file. The names come from the strings in the file, its
 same-directory helpers and its conftests, plus what the shell scripts it names source, one level down.
-Not seen: the Python imports of a script a test runs (what tools/dt.py imports), imports from another
+Not seen: the Python imports of a script a test runs (what utils/tools/dt.py imports), imports from another
 directory, and paths built at run time.
 """
 
@@ -119,11 +119,6 @@ def test_every_files_table_is_sorted_one_entry_per_line():
 
 
 def test_the_files_a_suite_loads_select_it():
-    # skills/sync/sync.py imports harnesslib and opencode from harness/, and harnesslib reads managed.json.
-    sync_tests = sorted(p for p in SKILLS_TESTS if p.startswith("skills/sync/") and '"sync.py"' in (REPO / p).read_text())
-    assert sync_tests
-    for path in ("harness/harnesslib.py", "harness/managed.json", "harness/opencode.py"):
-        assert set(sync_tests) <= set(planned(path).skills), path
     # iterm2/agent.py imports the first; iterm2/install.sh snapshots all three.
     for path in ("wsl/program_clone_lease.py", "wsl/procinfo.py", "wsl/opencode_session_owner.py",
                  "wsl/herdr_backend.py"):
@@ -134,19 +129,25 @@ def test_the_files_a_suite_loads_select_it():
 FILES = set(TRACKED)
 DIRS = {d.as_posix() for p in TRACKED for d in Path(p).parents} - {"."}
 # Leads that start a path at the checkout: `./`, or a shell variable the tests set to it or a dir in it
-# (git_test.py and vscode_test.py set LIB to lib/).
-AT_CHECKOUT = {"./": "", "$REPO/": "", "$repo/": "", "$LIB/": "lib/"}
+# (git_test.py and vscode_test.py set LIB to utils/lib/).
+AT_CHECKOUT = {"./": "", "$REPO/": "", "$repo/": "", "$LIB/": "utils/lib/"}
 PATH_TOKEN = re.compile(r"(\$\w+/|\./|/)?([\w.-]+(?:/[\w.-]+)*)")
-# `. "$REPO/lib/common.sh"`, the way lib/check.sh and the bootstrap scripts load a library.
+# `. "$REPO/utils/lib/common.sh"`, the way utils/lib/check.sh and the bootstrap scripts load a library.
 SOURCE_LINE = re.compile(r'^\s*(?:\.|source) "?\$(?:REPO|repo)/([\w./-]+)', re.MULTILINE)
 # A tracked path a test names without reading it: a fixture laid out like the checkout, an output needle,
-# a skip reason. One shape each, so a list is simpler than a rule per shape.
+# a skip reason, or a utils/ folder that is only a LIB or sys.path root (each file there is mapped to the
+# tests that read it). One shape each, so a list is simpler than a rule per shape.
 NOT_READS = {
     ("tests/bootstrap/fix_links_test.py", "wezterm/tmux"),
+    ("tests/bootstrap/git_test.py", "utils/lib"),
     ("tests/bootstrap/layers_test.py", "secrets/work.env.example"),
+    ("tests/bootstrap/layers_test.py", "utils/lib"),
     ("tests/dt/hook_test.py", "zsh/zshrc"),
-    ("tests/dt/real_repo_test.py", "docs/operations.md"),
+    ("tests/dt/real_repo_test.py", "docs/dt.md"),
     ("tests/dt/real_repo_test.py", "windows/tests/run.ps1"),
+    ("tests/bootstrap/skills_sh_test.py", "utils/lib"),
+    ("tests/bootstrap/vscode_test.py", "utils/lib"),
+    ("tests/terminal/herdr_test.py", "utils/tools"),
 }
 
 
@@ -162,7 +163,7 @@ def at_checkout(node: ast.expr) -> bool:
 
 def strings(tree: ast.Module) -> Iterator[tuple[str, bool]]:
     """Each string the code spells, docstrings aside, and whether it starts at the checkout: a pathlib join
-    onto a constant (`REPO / "lib" / "common.sh"` is lib/common.sh), or what follows `{REPO}` in an f-string."""
+    onto a constant (`REPO / "utils" / "lib" / "common.sh"` is utils/lib/common.sh), or what follows `{REPO}` in an f-string."""
     docstrings = set()
     for node in ast.walk(tree):  # breadth first, so a docstring's owner comes before the docstring
         if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
@@ -233,7 +234,7 @@ def reads(test: str) -> set[str]:
     # Not bootstrap.sh's: it sources every lib/*.sh, each mapped to the tests that exercise it, and requiring
     # all of them for every test that runs it would make any lib edit select every e2e test.
     found |= {p for script in found - {"bootstrap.sh"} for p in sourced(script)}
-    # Nor a conftest's: it loads for every test below it, so the sandbox's lib/check.sh would tie each one to the
+    # Nor a conftest's: it loads for every test below it, so the sandbox's utils/lib/check.sh would tie each one to the
     # nine files that script sources.
     return found | {p for conftest in conftests for p in named(conftest)}
 
@@ -260,8 +261,8 @@ def test_editing_a_path_a_test_file_names_runs_that_file():
 
 def test_a_path_no_test_of_a_suite_reads_does_not_select_it():
     wsl_test = next(p for p in TRACKED if p.startswith("wsl/tests/"))
-    for path, not_run in (("lib/common.sh", {"iterm2", "wezterm", "skills"}), (wsl_test, {"wezterm", "dt"}),
-                          ("wezterm/lib/util.lua", {"dt"}), ("agents/AGENTS.md", {"skills"}), (".gitignore", {"skills"})):
+    for path, not_run in (("utils/lib/common.sh", {"iterm2", "wezterm", "skills"}), (wsl_test, {"wezterm", "dt"}),
+                          ("wezterm/lib/util.lua", {"dt"}), ("config/global-agent-rules.md", {"skills"}), (".gitignore", {"skills"})):
         assert not_run & set(selected(path).groups) == set(), path
 
 

@@ -1,4 +1,4 @@
-# Test failures a `tests/run.sh --strict` log may show and still unblock a branch push (tools/push_gate.py).
+# Test failures a `tests/run.sh --strict` log may show and still unblock a branch push (utils/tools/push_gate.py).
 # Time-budget overruns never block a push, so they are not listed here.
 # Each [[failure]] entry has exactly: kind = "test", match = an fnmatch pattern on the failing test id
 # (`*` crosses `::`; it names a file or module before its first wildcard), why, follow_up.
@@ -24,3 +24,8 @@ kind = "test"
 match = "wsl/tests/test_tmux_shortcuts.py::TmuxShortcutTests::test_prefix_shift_w_workspace_switches_creates_reuses_and_cancels"
 why = "tmux UI flake seen once under load: the Workspace> prompt did not draw within the test's 5 s poll (until() in the test); cause not diagnosed"
 follow_up = "diagnose under load; remove this entry in that change"
+[[failure]]
+kind = "test"
+match = "skills/skillsmith/test_skill_audit.py::test_repository_skills_tree_passes"
+why = "fails on a machine with skills/diagram/node_modules installed: skill_audit.py walks the gitignored pele package and flags its README; a clean checkout passes"
+follow_up = "make skill_audit.py skip gitignored paths (owned() in skill_audit.py); remove this entry in that fix"

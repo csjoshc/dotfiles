@@ -1,4 +1,4 @@
-"""The agent-signature guard: git/guard/reject-agent-trailer.sh behind the template commit-msg stub and
+"""The agent-signature guard: bin/guard/reject-agent-trailer.sh behind the template commit-msg stub and
 git/gh-guard.sh (PR, issue, release and API text).
 
 Each message goes to the guard on stdin; three real commits prove the stub wires it into git, and
@@ -18,7 +18,7 @@ from typing import NamedTuple
 import pytest
 
 REPO = Path(__file__).resolve().parents[2]
-GUARD = REPO / "git/guard/reject-agent-trailer.sh"
+GUARD = REPO / "bin/guard/reject-agent-trailer.sh"
 SUBJECT = "feat: add a thing\n\n"
 SIG = "## Summary\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)"
 # A commit message as gh api carries it: a message= field, or JSON for --input.
@@ -269,7 +269,7 @@ def gh(home: Path, tmp_path: Path) -> GH:
 
 def test_the_guard_and_the_template_stub_have_an_executable_git_mode() -> None:
     # DrvFS can report executable files even when a fresh POSIX checkout would not.
-    paths = ["git/guard/reject-agent-trailer.sh", "git/template/hooks/commit-msg"]
+    paths = ["bin/guard/reject-agent-trailer.sh", "git/template/hooks/commit-msg"]
     staged = subprocess.run(["git", "-C", str(REPO), "ls-files", "--stage", "--", *paths], env=git_env(Path.home()),
                             capture_output=True, text=True, timeout=30, check=True).stdout
     assert {line.split("\t")[1]: line.split()[0] for line in staged.splitlines()} == dict.fromkeys(paths, "100755")

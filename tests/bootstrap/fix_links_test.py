@@ -1,8 +1,8 @@
 """bootstrap.sh --fix-links, and a full bootstrap's second run on a fresh home.
 
 Missing links are repaired; a real file or a foreign link at a destination is reported and left alone.
-Every case runs conftest.py's committed repo copy, with a stub sync.py, against a throwaway HOME
-and conftest.py's stubs; nothing real is touched.
+Every case runs conftest.py's committed repo copy against a throwaway HOME and conftest.py's stubs;
+nothing real is touched.
 """
 
 import filecmp
@@ -19,18 +19,16 @@ import pytest
 REPO = Path(__file__).resolve().parents[2]
 # Every link starts healthy; these three are the ones drift leaves behind in practice.
 DRIFTED = {
-    ".config/git/warn-leave-main": "git/guard/warn-leave-main.sh",
+    ".config/git/warn-leave-main": "bin/guard/warn-leave-main.sh",
     ".local/bin/git-tidy": "git/tidy.sh",
     ".local/bin/wezterm-notify-codex": "wezterm/codex-notify.sh",
 }
-# Skill links are sync.py's own suite; a fresh --no-sync home has none, so its audit would fail.
-SYNC_STUB = {"skills/sync/sync.py": "import sys\nsys.exit(0)\n"}
 
 
 def base_link_count() -> int:
     """Entries in BASE_LINKS, so adding a link does not break the counts below."""
-    table = re.search(r"^BASE_LINKS=\(\n(.*?)^\)", (REPO / "lib/links.sh").read_text(), re.MULTILINE | re.DOTALL)
-    assert table, "BASE_LINKS not found in lib/links.sh"
+    table = re.search(r"^BASE_LINKS=\(\n(.*?)^\)", (REPO / "utils/lib/links.sh").read_text(), re.MULTILINE | re.DOTALL)
+    assert table, "BASE_LINKS not found in utils/lib/links.sh"
     return len(re.findall(r"^  [^#]", table.group(1), re.MULTILINE))
 
 
@@ -94,7 +92,6 @@ def healthy_base(sandbox_base, build_once):
     """A home after one full bootstrap, run once per pytest run; each healthy case clones it."""
     def build(root: Path) -> None:
         box = sandbox_base.clone(root)
-        box.commit(SYNC_STUB)
         result = box.result(new_home(box, "h"), "--no-sync", env={"PATH": shell_path(box)})
         assert result.returncode == 0, result.stdout
     return type(sandbox_base)(build_once("fix-links-healthy", build))
@@ -107,7 +104,6 @@ def sandbox(request, sandbox_base, tmp_path, monkeypatch):
         box = request.getfixturevalue("healthy_base").clone(tmp_path)
     else:
         box = sandbox_base.clone(tmp_path)
-        box.commit(SYNC_STUB)
     monkeypatch.setenv("PATH", shell_path(box))
     return box
 

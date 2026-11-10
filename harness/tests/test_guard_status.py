@@ -88,7 +88,7 @@ class TestGuardStatus(HarnessCase):
         manifest = self.home / 'components.json'
         manifest.write_text(json.dumps({'components': [component]}))
         env = dict(self.env, DT_MANIFEST=str(manifest), DT_STATE=str(self.home / 'ledger.json'))
-        result = subprocess.run([sys.executable, '-B', str(HARNESS.parent / 'tools/dt.py'), '--json'],
+        result = subprocess.run([sys.executable, '-B', str(HARNESS.parent / 'utils/tools/dt.py'), '--json'],
                                 env=env, text=True, capture_output=True, timeout=15)
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         report = json.loads(result.stdout)['components'][0]

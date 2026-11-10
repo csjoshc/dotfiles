@@ -187,7 +187,7 @@ BINDINGS = (
     ("Panes", DOWN, CMD | CTRL | FN, _divider("Down"), "Move pane divider down", "pane.resize_down"),
     ("Panes", ord("B"), CMD | SHIFT, _menu("Move Session to Tab"), "Break pane out into its own tab", "pane.to_tab"),
     ("Panes", ord("N"), CMD | SHIFT, _menu("Move Session to Window"), "Move pane to new window", "pane.to_window"),
-    ("Panes", ord("S"), CMD | SHIFT, _rpc("bootstrap_save_scrollback"), "Save scrollback to .handoff/ and copy absolute path", "scrollback.save_handoff"),
+    ("Panes", ord("S"), CMD | SHIFT, _rpc("bootstrap_save_scrollback"), "Save scrollback to .agent-local/handoff/ and copy absolute path; a full-screen app saves only the visible page", "scrollback.save_handoff"),
     ("Panes", RETURN, CMD | SHIFT, _menu("Maximize Active Pane"), "Zoom pane (toggle)", "pane.zoom"),
     ("Window", RETURN, CMD, {"Action": TOGGLE_FULLSCREEN, "Text": ""}, "Toggle fullscreen", "window.fullscreen"),
     ("Window", ord("k"), CMD, _menu("Clear Buffer"), "Clear scrollback", "scrollback.clear"),

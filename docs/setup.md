@@ -1,0 +1,45 @@
+---
+tags: [setup, bootstrap]
+---
+# Bootstrap setup
+
+Install dotfiles, check drift with [dt](./dt.md), and sync skills and packs.
+
+## Bootstrap
+
+```sh
+./bootstrap.sh --dry-run   # show what would change
+./bootstrap.sh             # apply changes
+```
+
+Apps and cask pins live in `BOM.md#tools` and `BOM.md#apps`.
+Bootstrap passes `--no-upgrade` to `brew bundle`; Homebrew may still upgrade required dependencies.
+An existing WezTerm app is left alone; upgrade it deliberately:
+
+```sh
+brew upgrade --cask wezterm@nightly --greedy-latest
+```
+
+## Failures and backups
+
+A bundle failure lets remaining setup continue but exits nonzero and marks the run incomplete.
+Resolve reported failures before rerunning.
+First launch may need right-click > Open.
+Existing files are moved to `*.pre-bootstrap.<timestamp>`, never deleted.
+
+## Skill sync
+
+```sh
+skillshare sync --dry-run  # check skill links
+skillshare sync            # repair them; `dt` runs the same check
+```
+
+Skills live in `skills/` within this repository.
+The harness writes permission rules into native agent configs via `harness/opencode.py`.
+
+## Per-project notes
+
+One Obsidian vault at `~/notes`; one folder per repo (`~/notes/<repo>`), reached from the checkout through a symlink.
+Layout and link rule in `BOM.md#obsidian`; creation happens during skill sync step 0h.
+
+*See also: [drift detection](./dt.md) · [hooks and guards](./hooks-guards.md) · [secrets](./secrets-summary.md) · [layers](./layers.md)*

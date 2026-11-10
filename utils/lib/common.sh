@@ -1,0 +1,173 @@
+# shellcheck shell=bash
+# Helpers shared by bootstrap.sh and lib/*.sh. Source it; it only defines functions.
+# The caller sets DRY (0 or 1) and STAMP first.
+
+run() {
+  if (( DRY )); then echo "[dry-run] $*"; else "$@"; fi
+}
+
+# link_to <absolute source> <destination> <backup|skip>
+# backup: this repo owns the destination, so a real file is moved aside.
+# skip:   a pack never replaces what it did not create, so it reports and leaves it.
+# The link helpers below are os.path in bash; tests/bootstrap/link_helpers_test.py holds the Python.
+# The _ helpers answer in REPLY, not on stdout: every $(...) forks, and the base-links check made
+# eight per link, most of its time. Read REPLY before the next helper call. The public ones print.
+# Python's abspath: lexical, against the physical cwd (getcwd), never $PWD.
+_abspath() {
+  local rest=$1/ part out=
+  [[ $1 == /* ]] || rest=$(pwd -P)/$rest
+  while [[ $rest ]]; do
+    part=${rest%%/*} rest=${rest#*/}
+    case $part in '' | .) ;; ..) out=${out%/*} ;; *) out=$out/$part ;; esac
+  done
+  REPLY=${out:-/}
+}
+
+# Python's realpath of a dir: the longest prefix cd -P enters, the rest lexically. It moves the shell
+# there and back rather than forking a subshell; cd -P leaves the physical path in PWD.
+_realdir() {
+  local dir=$1 rest= here=$PWD old=${OLDPWD-}
+  [[ $dir == /* ]] || dir=$(pwd -P)/$dir
+  until cd -P -- "${dir:-/}" 2>/dev/null; do rest=${dir##*/}/$rest dir=${dir%/*}; done
+  _abspath "$PWD/$rest"
+  cd -- "$here" || return 1
+  OLDPWD=$old
+}
+
+relative_link_target() {
+  local src dir=. up=
+  _abspath "$1" || return 1
+  src=$REPLY
+  [[ $2 != */* ]] || dir=${2%/*}/
+  _realdir "$dir" || return 1
+  src=${src%/}/ dir=${REPLY%/}/
+  while [[ $src != "$dir"* ]]; do dir=${dir%/*/}/ up=../$up; done
+  src=$up${src#"$dir"}
+  src=${src%/}
+  printf '%s\n' "${src:-.}"
+}
+
+_link_target_path() {
+  [[ -L $1 ]] || return 1
+  local path target
+  _abspath "$1" || return 1
+  path=$REPLY
+  target=$(readlink "$path") || return 1
+  if [[ $target != /* ]]; then
+    _realdir "${path%/*}/" || return 1
+    target=$REPLY/$target
+  fi
+  _abspath "$target"
+}
+
+link_target_path() { _link_target_path "$1" && printf '%s\n' "$REPLY"; }
+
+link_target_matches() {
+  local target
+  _link_target_path "$1" || return 1
+  target=$REPLY
+  _abspath "$2" || return 1
+  [[ $target == "$REPLY" ]]
+}
+
+link_to() {
+  local src=$1 dst=$2 policy=$3 target tmp old managed=0
+  target=$(relative_link_target "$src" "$dst") || return 1
+  if [[ -L $dst ]] && link_target_matches "$dst" "$src"; then
+    managed=1
+  fi
+  if (( managed )); then
+    if [[ $(readlink "$dst") == "$target" ]]; then
+      echo "ok       $dst"
+      return
+    fi
+    echo "relink   $dst -> $target"
+    tmp="$dst.tmp-link.$$"
+    run ln -s "$target" "$tmp" || return 1
+    old="$dst.old-link.$$"
+    if ! run mv "$dst" "$old"; then
+      run unlink "$tmp"
+      return 1
+    fi
+    if ! run mv "$tmp" "$dst"; then
+      run mv "$old" "$dst" || echo "FAIL     could not restore $dst from $old" >&2
+      return 1
+    fi
+    run unlink "$old"
+    return
+  fi
+  if [[ -e $dst || -L $dst ]]; then
+    if [[ $policy == skip ]]; then
+      echo "SKIP     $dst exists and is not a link to $src; fix it by hand"
+      return
+    fi
+    run mkdir -p "$(dirname "$dst")"
+    echo "backup   $dst -> $dst.pre-bootstrap.$STAMP"
+    run mv "$dst" "$dst.pre-bootstrap.$STAMP"
+  else
+    run mkdir -p "$(dirname "$dst")"
+  fi
+  echo "link     $dst -> $target"
+  run ln -s "$target" "$dst"
+}
+
+# cc-safety-net, the command guard every agent hook points at (harness/ writes the hooks). One
+# npm install under ~/.local, so a Node switch does not lose it; update with
+# `npm update -g --prefix ~/.local cc-safety-net`.
+guard_install() {
+  PATH="$HOME/.local/bin:$PATH" command -v cc-safety-net >/dev/null && return 0
+  command -v npm >/dev/null || { echo "cc-safety-net: npm not found; install Node, then rerun"; return 1; }
+  echo "install  cc-safety-net into $HOME/.local"
+  run npm install -g --prefix "$HOME/.local" --no-fund --no-audit --loglevel=error cc-safety-net
+}
+
+# cc-safety-net reads rule files only as real files: it treats a symlink as an unsafe path and then
+# applies no custom rules, without a word. So config/cc-safety-net/rules is copied, never linked.
+# gh-gate is this repo's and is refreshed; rule.json also lists the user's own rulebooks, so an
+# existing one is kept and guard_status reports it when it does not list gh-gate.
+guard_rules_sync() {
+  local src=$REPO/config/cc-safety-net/rules dst=${CC_SAFETY_NET_HOME:-$HOME/.cc-safety-net}/rules file
+  for file in gh-gate/rulebook.json rule.json; do
+    # A link would also make cp write through it into its target, so make it a file first.
+    if [[ -L $dst/$file ]]; then
+      echo "unlink   $dst/$file"
+      if [[ -e $dst/$file ]]; then
+        run cp "$dst/$file" "$dst/$file.tmp" && run mv -f "$dst/$file.tmp" "$dst/$file" || return 1
+      else
+        run rm "$dst/$file" || return 1
+      fi
+    fi
+    if [[ $file == rule.json && -e $dst/$file ]] || cmp -s "$src/$file" "$dst/$file" 2>/dev/null; then
+      echo "ok       $dst/$file"
+      continue
+    fi
+    echo "copy     $dst/$file"
+    run mkdir -p "$(dirname "$dst/$file")" && run cp "$src/$file" "$dst/$file" || return 1
+  done
+}
+
+# True when the guard denies this Bash command.
+guard_denies() {
+  local probe
+  probe=$(printf '{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"%s"}}' "$1")
+  [[ $(PATH="$HOME/.local/bin:$PATH" cc-safety-net hook --coding-cli <<<"$probe" 2>/dev/null) == *'"deny"'* ]]
+}
+
+# A missing or broken guard lets every command through without a word, so check that it blocks.
+# The gh probe catches a rulebook that is missing, invalid or a symlink: cc-safety-net drops its
+# rules silently then. dt calls this through utils/lib/check.sh; the installer hint names setup commands.
+guard_status() {
+  if ! guard_denies "git reset --hard"; then
+    echo "DRIFT    cc-safety-net is missing or does not block (rerun bootstrap.sh, or bootstrap-wsl.sh in WSL)"
+    return 1
+  fi
+  if ! guard_denies "gh pr merge 1"; then
+    echo "DRIFT    cc-safety-net does not block gh pr merge (rerun bootstrap.sh, or bootstrap-wsl.sh in WSL; ~/.cc-safety-net/rules/rule.json must list gh-gate, and the rules must be real files, not links)"
+    return 1
+  fi
+  # The probe passes on an old copy too, so a rule added after a pull would never go live.
+  local installed=${CC_SAFETY_NET_HOME:-$HOME/.cc-safety-net}/rules/gh-gate/rulebook.json
+  cmp -s "$REPO/config/cc-safety-net/rules/gh-gate/rulebook.json" "$installed" && return 0
+  echo "DRIFT    $installed is stale (rerun bootstrap.sh, or bootstrap-wsl.sh in WSL)"
+  return 1
+}

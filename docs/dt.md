@@ -1,0 +1,77 @@
+---
+tags: [dt, drift, cli]
+---
+# dt
+
+`dt` reports and applies drift between this repo and the machine.
+Run it after `git pull`.
+Probes for agent hooks are in [dt probes](./dt-probes.md).
+
+## Run
+
+```sh
+dt                         # macOS or WSL
+python -B utils/tools/dt.py      # native Windows PowerShell, from the primary checkout
+dt --json                  # machine-readable output
+```
+
+Each component is `ok`, `changed`, `unknown`, `drift`, `pending-activation` or `skip`, with the reason and how the change becomes live.
+
+## Apply
+
+`dt up` applies what changed, `dt up <id>...` applies named components, and `dt lint` fails when a tracked file belongs to no component.
+Every flag is listed in [dt flags](./cli/dt.md).
+
+`up` records a component in `~/.local/state/dotfiles/applied.json` only after the component's own check passes.
+Restarting a live service is never automatic: `up` leaves it `pending-activation` with a hint.
+Run apply operations from the primary checkout.
+
+## Components
+
+The manifest is `components.json`; one component is one set of owned paths plus the check, apply and activation for them.
+`vscode` and `obsidian` are notify-only: `dt` writes nothing there and shows `pending-activation` with a hint.
+The `herdr-reviewr` component (Mac) is report only: it skips a machine without the reviewr plugin and prints the pinned reinstall command for an off-pin one.
+`dt up` never runs that command, because it is a networked third-party build.
+Claude and OMP include pack-declared profiles; select an OMP profile with `OMP_PROFILE` or `omp --profile <name>`.
+
+## Harness checks
+
+The `harness` (Mac) and `wsl-harness` components check managed registrations and defaults through `harness/apply.py --check`.
+These checks do not launch agents or verify effective execution.
+On drift, run `dt up harness` or `dt up wsl-harness`; `harness/apply.py` stays the only writer of managed registrations.
+
+## Windows and WSL
+
+Windows and WSL each keep a ledger under their own home; a missing ledger shows components as `unknown`.
+The native Windows planner checks host and WSL setup and can apply WezTerm configuration.
+Use WSL `dt` for Linux runtime and agent configuration.
+The Windows host adapter runs the WSL planner and native owner checks, and never calls setup scripts.
+Its component permits 120 seconds for nested checks; `DT_CHECK_TIMEOUT` overrides component timeouts.
+Native Windows guard integrations stay unsupported; see [Windows hooks and guards](./windows/hooks-guards.md).
+
+## Git hooks and secrets advice
+
+`./bootstrap.sh --git-hooks` and `./bootstrap-wsl.sh --git-hooks` opt into a read-only `post-merge` and `post-rewrite` report.
+Run Git in the environment that installed the shared checkout's pre-commit hook.
+`dt` prints non-failing `secrets:` advice for missing or empty declared names, never values.
+Status reads literal assignments without sourcing env files; shell expressions are reported as unverified.
+Bootstrap status flags are retired on all platforms.
+
+## Settings migration
+
+`dt` is the only place that surfaces settings drift; it never writes user settings.
+When `vscode` or `obsidian` shows `pending-activation`, patch the target by hand or with an agent, using this procedure.
+Per-app locations and checks: [VS Code](./vscode-setup.md).
+
+1. Identify the application, OS, active profile, and whether the target is local, WSL, SSH or a container.
+2. Resolve symlinks; never write through a managed link into another repo.
+3. Read the current file beside the tracked defaults and show key-level changes.
+4. Ask about conflicting user choices; never expose tokens or account details.
+5. If no approved difference exists, stop; write nothing and create no backup.
+6. Make a timestamped sibling backup that keeps permissions; record encoding, BOM, line endings and final-newline state.
+7. Re-read before writing to catch concurrent edits.
+8. Apply minimal edits with the format's native parser, keeping comments, unrelated keys and byte format.
+9. Validate syntax against the backup.
+10. Rerun `dt` to prove a second run would change nothing; report the backup path and any required reload.
+
+*See also: [setup](./setup.md) · [hooks](./hooks.md) · [Windows setup](./windows/setup.md#drift-after-a-pull)*

@@ -12,7 +12,7 @@ The project decisions below override shared standards.
   No setup-step tests: tests cover runtime code (`wezterm/lib`, `iterm2/agent.py`, `notify.sh`, the opencode plugin). Setup facts live in `BOM.md`.
 - **Architecture decisions:**
   - iTerm2 and WezTerm are interchangeable; a behavior change lands in both halves or is recorded as a gap in `PARITY.md`.
-  - Packs (`lib/packs.sh`, `work_template/`) are the integration point for work-specific layering; base stays generic.
+  - Packs (`utils/lib/packs.sh`, `work_template/`) are the integration point for work-specific layering; base stays generic.
   - Third-party payload (plugin code, themes, plists) is never committed; Obsidian installs plugins by id.
   - Each tool keeps its own theme on purpose; the color says which tool is in front.
 - **Resolved questions:**
