@@ -26,9 +26,10 @@ def toggle(client):
                 client.call("plugin.pane.close", pane_id=pane["pane_id"])
                 return
         try:
+            # No cwd: the plugin's command is `bin/ag-pane.sh`, relative to its checkout, and a
+            # caller cwd makes the pane exit at once. AGH_TARGET alone selects the session.
             opened = client.call("plugin.pane.open", plugin_id=PLUGIN, entrypoint="open", placement="split",
                                  target_pane_id=origin["pane_id"], direction="right", focus=False,
-                                 cwd=origin.get("foreground_cwd") or origin["cwd"],
                                  env={"AGH_TARGET": origin["pane_id"]})
         except HerdrError as error:
             if error.code in {"plugin_not_found", "plugin_disabled", "platform_unsupported"}:

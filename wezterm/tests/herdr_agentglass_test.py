@@ -52,7 +52,7 @@ def test_opens_upstream_entrypoint_as_nonfocused_right_split(run_toggle):
     assert calls[1][1] == {
         "plugin_id": "agentglass", "entrypoint": "open", "placement": "split",
         "target_pane_id": "w1:p1", "direction": "right", "focus": False,
-        "cwd": "/work", "env": {"AGH_TARGET": "w1:p1"},
+        "env": {"AGH_TARGET": "w1:p1"},
     }
     assert calls[2][1]["tokens"] == {"dotfiles_inspector": "w1:p1"}
 
