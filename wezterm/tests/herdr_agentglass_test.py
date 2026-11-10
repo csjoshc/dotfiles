@@ -12,14 +12,14 @@ from herdr_backend import HerdrError  # noqa: E402
 
 
 class FakeClient:
-    def __init__(self, selected="w1:p1", panes=None, error=None):
+    def __init__(self, selected="w1:p1", panes=None, errors=None):
         self.env = {"HOME": "/tmp"}
         self.selected = selected
         self.panes = panes or [
             {"pane_id": "w1:p1", "workspace_id": "w1", "tab_id": "t1", "cwd": "/work"},
             {"pane_id": "w1:p9", "workspace_id": "w1", "tab_id": "t2", "cwd": "/other"},
         ]
-        self.error = error
+        self.errors = errors or {}
         self.calls = []
 
     def current(self):
@@ -27,11 +27,11 @@ class FakeClient:
 
     def call(self, method, **kwargs):
         self.calls.append((method, kwargs))
+        if method in self.errors:
+            raise self.errors[method]
         if method == "pane.list":
             return {"panes": self.panes}
         if method == "plugin.pane.open":
-            if self.error:
-                raise self.error
             return {"plugin_pane": {"pane": {"pane_id": "w1:p3"}}}
         return {}
 
@@ -94,7 +94,7 @@ def test_foreign_agentglass_pane_is_never_closed(run_toggle):
 
 @pytest.mark.pure
 def test_missing_plugin_is_actionable_without_closing_agent(run_toggle):
-    client = FakeClient(error=HerdrError("plugin.pane.open", "plugin_not_found"))
+    client = FakeClient(errors={"plugin.pane.open": HerdrError("plugin.pane.open", "plugin_not_found")})
     with pytest.raises(ValueError, match="herdr plugin install"):
         run_toggle(client)
     assert "plugin.pane.close" not in [method for method, _ in client.calls]
@@ -102,16 +102,7 @@ def test_missing_plugin_is_actionable_without_closing_agent(run_toggle):
 
 @pytest.mark.pure
 def test_marking_failure_rolls_back_new_inspector(run_toggle):
-    client = FakeClient()
-    old = client.call
-
-    def fail(method, **kwargs):
-        if method == "pane.report_metadata":
-            client.calls.append((method, kwargs))
-            raise HerdrError(method, "bad_metadata")
-        return old(method, **kwargs)
-
-    client.call = fail
+    client = FakeClient(errors={"pane.report_metadata": HerdrError("pane.report_metadata", "bad_metadata")})
     with pytest.raises(HerdrError):
         run_toggle(client)
     assert client.calls[-1] == ("plugin.pane.close", {"pane_id": "w1:p3"})
