@@ -710,6 +710,19 @@ class CodexNotifyTests(HarnessCase):
         self.assertIn("inline hooks", result.stdout)
         self.assertFalse(self.hooks.exists())
 
+    def test_mac_permission_hook_joins_personal_entries(self):
+        personal = {"hooks": [{"type": "command", "command": "personal"}]}
+        self.hooks.write_text(json.dumps({"hooks": {"PermissionRequest": [personal]}}))
+        self.assertIn("MISSING  codex.notify", self.apply("--check", "codex.notify").stdout)
+        self.apply("codex.notify")
+        hooks = json.loads(self.hooks.read_text())["hooks"]
+        self.assertEqual(set(hooks), {"PermissionRequest"})
+        ours = hooks["PermissionRequest"][1]["hooks"][0]
+        self.assertEqual(hooks["PermissionRequest"][0], personal)
+        self.assertTrue(ours["command"].endswith(str(REPO / "wezterm/codex_hook.py")), ours)
+        self.assertEqual(ours["timeout"], 5)
+        self.assertEqual(self.apply("--check", "codex.notify").returncode, 0)
+
     def test_mac_config_notify_is_checked_never_written(self):
         config = self.codex / "config.toml"
         config.write_text('notify = ["/other/client", "turn-ended"]\nmodel = "keep"\n')
