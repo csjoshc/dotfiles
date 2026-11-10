@@ -78,6 +78,13 @@ mcp_user_configs() {
     "$HOME/.config/devin/mcp_config.json"
 }
 
+# The configs the packs check reads for a repo-scoped server left at user scope (harness/repo_mcp.py).
+# Claude Desktop has no folder scope and VS Code gets no rendered project file, so a server kept
+# in either is the owner's choice (docs/dt.md). Cursor stays: Devin imports its file.
+mcp_scoped_configs() {
+  mcp_user_configs | grep -v -e '/Application Support/Claude/' -e '/Application Support/Code/'
+}
+
 # A store whose template declares no names has nothing to hold yet, so it is neither created nor
 # nagged about; a file that exists anyway is still checked.
 secrets_template_empty() { [[ -z $(secret_names "$SECRETS_TEMPLATE") ]]; }

@@ -55,6 +55,7 @@ That keeps one auth path per account (`GH_CONFIG_DIR`), skips a ~25k-token tool 
 `enabled`, `allowedTools`, `personal`, `credentialSource`, `names` and `scope` are definition metadata, not native MCP fields.
 `scope: "repo"` hands the server to `~/dotfiles/harness/repo_mcp.py`, which renders it into the project MCP files of repos registered with `bootstrap.sh --add-repo`; such a server is removed from, and never reconciled into, a user-scope config.
 `dt` reports one that is still in a user-scope config under its `packs` component; remove that entry with the named-consumer workflow below.
+Claude Desktop and VS Code are outside that check: neither gets a rendered project file, so a server kept there is the owner's choice.
 `credentialSource` selects work or personal ownership; it never selects an inherited environment fallback.
 Omit it only for credential-free or native-authentication bindings.
 

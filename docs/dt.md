@@ -45,6 +45,8 @@ On drift, run `dt up harness` or `dt up wsl-harness`; `harness/apply.py` stays t
 The `packs` component also runs `harness/repo_mcp.py --check` for the repo-scoped MCP servers.
 It reports a stale rendered project file, a repo-scoped server that a user-scope config still declares, and a rendered command that is missing or launches through `uvx` or `npx`.
 `./bootstrap.sh` re-renders project files; a user-scope entry is removed by hand or with `/sync` (`skills/sync/MCP.md`), never by `dt`.
+Claude Desktop and VS Code are not read: Claude Desktop has no folder scope and VS Code gets no rendered project file, so a server kept in either is the owner's choice.
+Cursor's user config is read even though Cursor gets no project file, because Devin imports it.
 
 ## Windows and WSL
 

@@ -11,7 +11,8 @@ config. One definition renders to the project files each harness reads:
   opencode.json                  OpenCode (`mcp` key)
 
 Only the store's server names are touched in those files; a file the repo tracks in git is never
-written. The paths are added to the repo's git exclude file, so a team repo stays clean.
+written. The paths are added to the repo's git exclude file, so a team repo stays clean; a registered
+folder that is not a git repo (a parent directory agents start in) gets the files and no exclude.
 
 Two things are reported and never repaired here: a repo-scoped server that a `--user-config` file
 still declares (skills/sync/MCP.md removes it from that consumer), and a rendered command that
@@ -261,7 +262,7 @@ def render_file(repo: Path, rel: str, wanted: dict[str, dict], managed: set[str]
 def render_exclude(repo: Path, mode: str) -> Result | None:
     path = exclude_file(repo)
     if path is None:
-        return Result("repo-mcp", "conflict", f"{repo}: not a git repository")
+        return None  # a plain folder (a parent directory of repos) has no git status to keep clean
     lines = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
     missing = [f"/{rel}" for rel in FILES if f"/{rel}" not in lines]
     if not missing:
@@ -319,8 +320,6 @@ def run(home: Path, store: Path, repos_dir: Path, mode: str, forget: Path | None
         exclude = render_exclude(repo, mode)
         if exclude:
             results.append(exclude)
-            if exclude.action == "conflict":
-                continue
         results += [render_file(repo, rel, wanted[rel], managed, mode) for rel in FILES]
     return results
 

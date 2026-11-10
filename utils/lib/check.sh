@@ -55,7 +55,7 @@ case $1 in
     # Repo-scoped MCP servers: a stale rendered file, one left in a user-scope config, or a
     # command that cannot start offline (harness/repo_mcp.py).
     configs=()
-    while IFS= read -r f; do configs+=(--user-config "$f"); done < <(mcp_user_configs)
+    while IFS= read -r f; do configs+=(--user-config "$f"); done < <(mcp_scoped_configs)
     python3 -B "$REPO/harness/repo_mcp.py" --check --repos-dir "$REPOS_DIR" "${configs[@]}" || failed=1
     exit "$failed"
     ;;

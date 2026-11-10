@@ -15,6 +15,8 @@ Rejected: per-harness launcher (Devin has no config-dir override), committed pro
 Amended 2026-11-10: the cutover left both servers in `~/.cursor/mcp.json`, which Devin imports, so every Devin session still loaded them, and nothing reported it.
 The same week a uv upgrade moved its index cache and the `uvx`-launched server failed offline in every harness.
 `dt` now reports both through `repo_mcp.py --check` (the `packs` component): a repo-scoped name in a user-scope config, and a rendered command that is missing or launches through `uvx` or `npx`.
+Claude Desktop and VS Code are left out of the first report: no project file is rendered for them, and the owner rarely uses MCP servers there.
+A registered folder need not be a git repo, so a parent directory of repos that agents start in can be registered too.
 Devin's OpenCode import is off (`devin.imports`): it read the V2 `mcp.servers` map as one server named `servers`.
 Not checked: user-scope configs of pack profiles (a gateway `CLAUDE_CONFIG_DIR`), and `devin.imports` on WSL.
 

@@ -214,6 +214,30 @@ def test_the_packs_check_flags_a_repo_scoped_server_left_in_a_user_scope_config(
 
 
 @pytest.mark.slow
+def test_the_packs_check_leaves_claude_desktop_and_vs_code_to_their_owner(lib):
+    # Neither app gets a rendered project file, so a server kept there is a choice, not a leftover.
+    store, support = lib.home / ".secrets", lib.home / "Library/Application Support"
+    store.mkdir(exist_ok=True)
+    (store / "mcp.json").write_text(json.dumps({"mcpServers": {"example": {"command": "/bin/sh", "scope": "repo"}}}))
+    for rel, key in (("Claude/claude_desktop_config.json", "mcpServers"), ("Code/User/mcp.json", "servers")):
+        (support / rel).parent.mkdir(parents=True)
+        (support / rel).write_text(json.dumps({key: {"example": {"command": "/bin/sh"}}}))
+    status = lib.box.check(lib.home, "packs")
+    assert status.returncode == 0 and "DRIFT" not in status.stdout, status.stdout
+
+
+def test_a_folder_that_is_not_a_git_repo_can_be_registered(lib, tmp_path):
+    folder = tmp_path / "repos parent"
+    folder.mkdir()
+    result = lib.run('repo_add "$1"', str(folder))
+    assert result.returncode == 0, result.stdout
+    link = lib.home / ".config/bootstrap/repos.d/repos parent"
+    assert link.is_symlink() and link.samefile(folder)
+    result = lib.run('repo_add "$1"', str(tmp_path / "absent"))
+    assert result.returncode != 0 and "is not a directory" in result.stdout, result.stdout
+
+
+@pytest.mark.slow
 def test_the_packs_check_shows_the_layers_and_flags_a_missing_pack_folder(lib, tmp_path):
     pack = new_pack(tmp_path, "stat-pack")
     lib.add(pack)

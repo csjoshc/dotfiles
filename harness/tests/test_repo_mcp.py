@@ -236,6 +236,21 @@ class RepoMcpCase(unittest.TestCase):
         self.assertIn(f"DRIFT    repo-mcp: gone: {self.root / 'bin/absent-mcp'} is not installed", out)
         self.assertNotIn("repo-mcp: example:", out)
 
+    def test_a_registered_folder_that_is_not_a_git_repo_gets_the_project_files(self):
+        # A folder of repos (a parent directory agents start in) has no git exclude file to keep clean.
+        self.define({"example": STDIO})
+        folder = self.root / "plain folder"
+        folder.mkdir()
+        os.symlink(folder, self.repos / "plain folder")
+        code, out = self.run_mcp()
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("not a git repository", out)
+        for rel in repo_mcp.FILES:
+            self.assertTrue((folder / rel).is_file(), rel)
+        self.assertFalse((folder / ".git").exists())
+        code, out = self.run_mcp("--check")
+        self.assertEqual(code, 0, out)
+
     def test_no_repos_is_a_note_and_a_missing_repo_a_conflict(self):
         self.define({"example": STDIO})
         code, out = self.run_mcp()
