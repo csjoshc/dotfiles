@@ -15,7 +15,7 @@
 # Hidden Unicode (zero-width, bidi and tag characters) in a pinned text file fails status and apply
 # before anything is linked, before and after the rehydrate. skillshare's audit is not that gate: it
 # blocks only its CRITICAL class (tag payloads), classes bidi and zero-width HIGH, and the no-arg
-# rehydrate runs none (aggregate review, 2026-11-08). The rule is skill_audit.py's for owned skills.
+# rehydrate runs none. The rule is skill_audit.py's for owned skills.
 # The config is the ~/.config/skillshare/config.yaml link to config/skillshare.yaml (utils/lib/links.sh,
 # wsl/lib/shell.sh); nothing here sets SKILLSHARE_CONFIG. -g follows every subcommand (before it,
 # skillshare prints its help and exits 1) so a project config in the caller's cwd never redirects a

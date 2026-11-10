@@ -400,6 +400,7 @@ def start_dirs(box: Box) -> dict[str, Path]:
     return dirs
 
 
+@pytest.mark.slow  # six script runs per case, about 2 s
 @pytest.mark.parametrize("args", [("status",), ("apply", "--dry-run")])
 @pytest.mark.parametrize("drift", [SYNCED, UNSYNCED], ids=["synced", "unsynced"])
 def test_every_start_mode_gives_the_same_answer(box: Box, args: tuple[str, ...], drift: dict) -> None:
@@ -418,6 +419,7 @@ def test_every_start_mode_gives_the_same_answer(box: Box, args: tuple[str, ...],
     assert calls and all(" -g" in f" {c}" for c in calls)
 
 
+@pytest.mark.slow  # about 1.1 s
 def test_project_style_config_in_cwd_never_redirects_skillshare(box: Box) -> None:
     """A skillshare that honors a cwd project config (as the real one does without -g) is not reached."""
     (box.bin / "skillshare").write_text(FAKE_PROJECT)
@@ -432,6 +434,7 @@ def test_project_style_config_in_cwd_never_redirects_skillshare(box: Box) -> Non
     assert "project config" in bare.stdout
 
 
+@pytest.mark.slow  # about 1.3 s
 def test_skills_root_follows_the_script_not_the_cwd(box: Box) -> None:
     dirs = start_dirs(box)
     out = [box.run("apply", "--dry-run", cwd=dirs[n]).stdout.splitlines()[0] for n in ("plain", "home", "worktree")]

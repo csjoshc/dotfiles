@@ -107,4 +107,4 @@ Never run or script these; each reason is a trial finding (2026-11-08).
 
 - Roots and project paths: [shared/SYMLINK_MAP.md](../shared/SYMLINK_MAP.md)
 - What a machine runs and when: the header of `utils/lib/skills.sh`, and `BOM.md#agents-and-skills`
-- opencode's `~/dotfiles/skills/*` read rules: `harness/apply.py` owns them (`docs/hooks-guards.md`)
+- opencode's `~/dotfiles/skills/*` read rules: `harness/apply.py` owns them (`docs/hooks.md`)

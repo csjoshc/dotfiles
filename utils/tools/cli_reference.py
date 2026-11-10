@@ -77,17 +77,10 @@ def page(title: str, source: str, parsers: list[tuple[str, argparse.ArgumentPars
     return FRONT + "\n".join(lines).rstrip("\n") + "\n"
 
 
-def index(pages: list[tuple[str, str]], bare: list[str]) -> str:
+def index(pages: list[tuple[str, str]]) -> str:
     lines = ["# CLI reference", "", GENERATED, "Each page lists a command's usage and flags as its `--help` prints them.", ""]
     lines += [f"- [{title}](./{name}.md)" for name, title in pages]
-    lines += ["", "## No help output yet", "", "These installed scripts print no `--help` text, so they have no page.", ""]
-    lines += [f"- `{name}`" for name in bare]
     return FRONT + "\n".join(lines) + "\n"
-
-
-def bare_scripts() -> list[str]:
-    scripts = sorted(p for p in (ROOT / "bin").rglob("*.sh") if p.is_file())
-    return [str(p.relative_to(ROOT)) for p in scripts if "--help" not in p.read_text(encoding="utf-8")]
 
 
 def render() -> dict[str, str]:
@@ -97,7 +90,7 @@ def render() -> dict[str, str]:
         module = load(source)
         pages[f"{name}.md"] = page(builders[0][0], source, [(h, getattr(module, b)()) for h, b in builders])
     titles = [(name, builders[0][0]) for name, _, builders in CLIS]
-    pages["index.md"] = index(titles, bare_scripts())
+    pages["index.md"] = index(titles)
     return pages
 
 
