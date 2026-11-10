@@ -39,5 +39,23 @@ Ignoring the gate's budget checks paid no ROI.
 
 Rejected: budgets on CPU time / per-suite (less certain payoff than removing from push path); concurrent pre-commit hooks (6 s → 3 s at best, not worth complexity).
 
+## DRY-019 - No task runner (just, make) beside `tests/run.sh` and `dt` (2026-11-09)
+
+The question was whether `just` or `make` would tidy the test, lint and git-script steps.
+The commands in daily use are `tests/run.sh` (its modes), `pre-commit run -a`, `uv run pytest -q -p no:xdist <file>`, `dt`, `git tidy` and `longrun.sh`.
+Each already has one owner and one home: the `AGENTS.md` Tests section, `docs/dt.md`, and the `--help` usage of `tests/run.sh`.
+Commands such as `tests/run.sh --strict` and `git tidy` are repeated as prose mentions across several docs.
+A runner would not remove those mentions, and recipes would only add a second list.
+
+**Decision:** not adopted; no `justfile`.
+A recipe is a command string, so every recipe is a second spelling of an entry point that agents and hooks call by path.
+Those spellings drift unless a test pins them, and then the test is upkeep for a front door nobody needed.
+This repo already refused a wrapper CLI for the same reason (DRY-010).
+
+Strongest case for: a named recipe like `just strict` would replace the `longrun.sh start strict --serial strict:2 -- tests/run.sh --strict` incantation with one word, `just --list` is one discoverable menu, and `just` is already in the Brewfile and unused.
+It loses because discovery is served by `tests/run.sh --help` and `dt --help`, and agents read `AGENTS.md` first anyway.
+Reopen if a multi-flag command line such as the `longrun.sh start strict --serial strict:2 -- tests/run.sh --strict` incantation is copied verbatim into three docs, or agents repeatedly mistype it.
+
+Rejected: a thin `justfile` of calls to existing scripts (a second front door, a drift test to maintain); `make` (file-target model does not fit, and a `.PHONY` list is the same menu with worse syntax); status quo plus a `just` list in the docs (same duplication).
 
 *See also: [decisions index](../decisions.md)*
