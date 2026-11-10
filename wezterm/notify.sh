@@ -2,7 +2,8 @@
 # Flag a pane as waiting, failed (error) or done.
 # WezTerm: OSC 11 tint + SetUserVar (wezterm.lua colors the tab).
 # iTerm2:  OSC 11 tint + Session Status (tab dot) + a datagram to the AutoLaunch daemon.
-# Silent no-op elsewhere, so it is safe to call from hooks in any terminal.
+# Silent no-op elsewhere. wezterm-notify is bin/agent-notify.sh, which hands only iTerm2 and native
+# WezTerm panes here; tmux and WezTerm WSL panes go to their own backends.
 #
 # Usage: wezterm-notify waiting|error|done   (the pane this process runs in)
 #        wezterm-notify clear <id>           (drop the tint; wezterm.lua / the daemon call this)
@@ -31,12 +32,6 @@ tint() {
     done) printf '#24392a' ;;
   esac
 }
-
-# tmux owns the inner pane even when a stale outer WezTerm pane id is present.
-if [[ -n ${TMUX:-} && -n ${TMUX_PANE:-} && -z ${2:-} ]]; then
-  shared="$(dirname "$(realpath -- "${BASH_SOURCE[0]}")")/../wsl/notify.sh"
-  BOOTSTRAP_TMUX_FRONTEND=wezterm exec bash "$shared" "$1"
-fi
 
 iterm_session=${ITERM_SESSION_ID:-}
 wez_pane=${2:-${WEZTERM_PANE:-}}
@@ -126,12 +121,6 @@ if [[ -n $iterm_session ]]; then
 fi
 
 [[ -n $wez_pane ]] || exit 0
-
-# A WSL pane is owned by the native GUI, not a Unix mux server. ConPTY cannot
-# carry SetUserVar reliably; share the same status record as notify.ps1.
-if [[ -n ${WEZTERM_WSL_BRIDGE:-} && -n ${WEZTERM_AGENT_STATUS_DIR:-} ]]; then
-  exec python3 "$WEZTERM_WSL_BRIDGE" notify "$1" "$wez_pane"
-fi
 
 wez=/Applications/WezTerm.app/Contents/MacOS/wezterm
 command -v wezterm >/dev/null && wez=wezterm

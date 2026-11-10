@@ -307,6 +307,7 @@ class BaseTests(unittest.TestCase):
                              capture_output=True, text=True, check=True).stdout.split("\0")[:-1]
         short = [s.replace(f"{self.repo}/", "").replace(f"{self.home}/", "~/") for s in out]
         self.assertEqual(sorted(zip(short[::2], short[1::2], strict=True)), sorted([
+            ("bin/agent-notify.sh", "~/.local/bin/bootstrap-notify"),
             ("bin/guard/protect-branches.sh", "~/.config/git/protect-branches"),
             ("bin/guard/protect-refs.sh", "~/.config/git/protect-refs"),
             ("bin/guard/reject-agent-trailer.sh", "~/.config/git/reject-agent-trailer"),
@@ -328,7 +329,6 @@ class BaseTests(unittest.TestCase):
             ("wsl/herdr_worktree.py", "~/.local/bin/herdr-worktree"),
             ("wsl/inline-image.py", "~/.local/bin/bootstrap-inline-image"),
             ("wsl/jump-agent.py", "~/.local/bin/bootstrap-jump-agent"),
-            ("wsl/notify.sh", "~/.local/bin/bootstrap-notify"),
             ("wsl/omp/bootstrap-notify.js", "~/.omp/agent/extensions/bootstrap-notify.js"),
             ("wsl/open-file.py", "~/.local/bin/bootstrap-open-file"),
             ("wsl/open-image.py", "~/.local/bin/bootstrap-open-image"),

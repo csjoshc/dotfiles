@@ -1,11 +1,11 @@
-"""wezterm-notify inside tmux publishes to the tmux pane and never touches a WezTerm pane."""
+"""wezterm-notify (bin/agent-notify.sh) inside tmux publishes to the tmux pane and never touches a WezTerm pane."""
 import re
 import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 
-NOTIFY = Path(__file__).resolve().parents[1] / "notify.sh"
+NOTIFY = Path(__file__).resolve().parents[2] / "bin/agent-notify.sh"
 
 FAKE = """#!/bin/bash
 echo "$(basename "$0") $*" >> "$CALLS"
@@ -36,7 +36,9 @@ class TmuxRouteTests(unittest.TestCase):
         # WEZTERM_PANE leaks into tmux from the terminal that started the server; it names a
         # WezTerm pane, not this tmux pane, so following it would tint the wrong pane.
         self.env = {"PATH": f"{self.root}:/usr/bin:/bin", "HOME": str(self.root), "CALLS": str(self.calls),
-                    "TMUX": "/tmp/tmux-test/default,1,0", "TMUX_PANE": "%3", "WEZTERM_PANE": "5"}
+                    "TMUX": "/tmp/tmux-test/default,1,0", "TMUX_PANE": "%3", "WEZTERM_PANE": "5",
+                    # What wezterm/tmux/tmux.conf exports to its panes, so the route is the same on any host.
+                    "BOOTSTRAP_TMUX_FRONTEND": "wezterm"}
 
     def notify(self, verb):
         return subprocess.run(["bash", str(NOTIFY), verb], env=self.env, stdin=subprocess.DEVNULL,

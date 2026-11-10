@@ -42,6 +42,8 @@ SHARED_LINKS=(
 )
 # shellcheck disable=SC2034  # read through BASE_LINKS
 MAC_LINKS=(
+  # One notify router for every pane kind (bin/agent-notify.sh); WSL installs it as bootstrap-notify.
+  bin/agent-notify.sh         "$HOME/.local/bin/wezterm-notify"
   bin/secrets.py              "$HOME/.local/bin/secrets"
   # Freebuff reads agent definitions from ~/.agents; the root file there adds spawn_agents.
   freebuff/agents/buffy-subagents.ts "$HOME/.agents/buffy-subagents.ts"
@@ -52,7 +54,6 @@ MAC_LINKS=(
   wezterm/codex-notify.sh           "$HOME/.local/bin/wezterm-notify-codex"
   wezterm/herdr                     "$HOME/.config/wezterm/herdr"
   wezterm/lib                       "$HOME/.config/wezterm/lib"
-  wezterm/notify.sh                 "$HOME/.local/bin/wezterm-notify"
   wezterm/opencode/wezterm-notify.js "$HOME/.config/opencode/plugins/wezterm-notify.js"
   wezterm/tmux                      "$HOME/.config/wezterm/tmux"
   wezterm/wezterm.lua               "$HOME/.config/wezterm/wezterm.lua"
@@ -61,11 +62,11 @@ MAC_LINKS=(
 )
 # shellcheck disable=SC2034  # read by wsl/lib/shell.sh
 WSL_LINKS=(
+  bin/agent-notify.sh               "$HOME/.local/bin/bootstrap-notify"
   wsl/clone.sh                      "$HOME/.local/bin/bootstrap-clone"
   wsl/fanout.sh                     "$HOME/.local/bin/bootstrap-fanout"
   wsl/inline-image.py               "$HOME/.local/bin/bootstrap-inline-image"
   wsl/jump-agent.py                 "$HOME/.local/bin/bootstrap-jump-agent"
-  wsl/notify.sh                     "$HOME/.local/bin/bootstrap-notify"
   wsl/omp/bootstrap-notify.js       "$HOME/.omp/agent/extensions/bootstrap-notify.js"
   wsl/open-file.py                  "$HOME/.local/bin/bootstrap-open-file"
   wsl/open-image.py                 "$HOME/.local/bin/bootstrap-open-image"

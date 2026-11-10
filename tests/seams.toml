@@ -10,6 +10,7 @@
   "bootstrap.sh",
 ]
 bin = [
+  "bin/agent-notify.sh",
   "bin/secrets.py",
 ]
 config = [
@@ -95,6 +96,7 @@ wezterm = [
   "wezterm/lib/herdr_frontend.lua",
   "wezterm/lib/platform.lua",
   "wezterm/lib/shortcuts.lua",
+  "wezterm/notify.sh",
   "wezterm/omp/herdr-state.js",
   "wezterm/omp/wezterm-notify.js",
   "wezterm/tests/*",
@@ -112,6 +114,7 @@ wsl = [
   "wsl/lib/packages.sh",
   "wsl/lib/packs.sh",
   "wsl/lib/shell.sh",
+  "wsl/notify.sh",
   "wsl/packages.apt",
   "wsl/procinfo.py",
   "wsl/program_clone_lease.py",

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Agent hooks publish their own pane's state; repeated events keep its original age.
+# Agent hooks publish their own tmux pane's state; repeated events keep its original age.
+# The tmux backend: bin/agent-notify.sh (bootstrap-notify, wezterm-notify) sends tmux panes here.
 set -euo pipefail
 case ${1-} in
   waiting|done|processing|idle|error|clear) state=$1 ;;
@@ -7,13 +8,7 @@ case ${1-} in
   *) echo 'usage: bootstrap-notify waiting|done|ready|processing|idle|error|clear' >&2; exit 2 ;;
 esac
 [[ ${HERDR_ENV:-} == 1 ]] && exit 0
-if [[ -z ${TMUX-} || -z ${TMUX_PANE-} ]]; then
-  script_dir=$(dirname "$(realpath -- "${BASH_SOURCE[0]}")")
-  if [[ ${WEZTERM_PANE-} =~ ^[0-9]+$ && -n ${WEZTERM_WSL_BRIDGE-} && -n ${WEZTERM_AGENT_STATUS_DIR-} ]]; then
-    exec python3 "$script_dir/../wezterm/wsl_bridge.py" notify "$state" "$WEZTERM_PANE"
-  fi
-  exit 0
-fi
+[[ -n ${TMUX-} && -n ${TMUX_PANE-} ]] || exit 0
 [[ $TMUX_PANE =~ ^%[0-9]+$ ]] || { echo 'notify: invalid TMUX_PANE' >&2; exit 1; }
 frontend=${BOOTSTRAP_TMUX_FRONTEND-}
 tint= title=

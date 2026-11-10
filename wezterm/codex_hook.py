@@ -38,7 +38,8 @@ def handle(payload: bytes) -> None:
     try:
         event = json.loads(payload) if len(payload) <= LIMIT else None
         if isinstance(event, dict) and event.get("hook_event_name") == "PermissionRequest" and owned(os.getpid()):
-            subprocess.run(["bash", str(ROOT / "notify.sh"), "waiting"], stdin=subprocess.DEVNULL,
+            # wezterm-notify's router, so a tmux pane reaches the tmux backend, not the GUI one.
+            subprocess.run(["bash", str(ROOT.parent / "bin/agent-notify.sh"), "waiting"], stdin=subprocess.DEVNULL,
                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False, timeout=3)
     except (OSError, ValueError, KeyError, subprocess.SubprocessError):
         pass  # Optional status must never block a permission request or answer it.
