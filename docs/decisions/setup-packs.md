@@ -43,3 +43,21 @@ Rejected: keeping everything under `utils/` (it mixes shipped and internal files
 `bootstrap.sh`, `bootstrap-wsl.sh` and `bootstrap.ps1` are the commands typed on a fresh machine, and over 80 files name them.
 Moving them has a wide rename cost and a worse first-run line.
 Rejected: moving them under `bin/` or `scripts/` (the rename touches every doc, test and hook that names them, and the first command gets longer).
+
+## DRY-021 - Shell scripts stay shell, not Go or Rust binaries (2026-11-10)
+
+Not now: the command interface stays a shell script, and logic that outgrows shell moves to Python in `utils/tools/`.
+Evidence, all counted at base 521c7182:
+- The repo ships 52 shell scripts outside `skills/` and `tests/`; the largest is `bootstrap.sh` at 321 lines, and none is past 330.
+- 25 of the 108 commits that touched a `*.sh` file have a subject starting with `fix`; `bootstrap.sh` has 3 such fixes in 32 commits.
+- Python has 47 `fix` subjects in 203 commits, so the bug rate per commit is about the same in both languages (23% and 23%).
+- The `fix` counts match commit subjects starting with `fix` only, so they are a rough measure.
+- The shell and Python rates come from code bases of different size and kind (4849 vs 44644 lines), so the comparison is indicative only.
+- 51 of 52 scripts have their file name without `.sh` in a test file under `tests/`, `harness/tests`, `wsl/tests`, `windows/tests`, `wezterm/tests` or `iterm2/tests`; 41 of 52 by full file name under `tests/` only.
+- Shellcheck runs in pre-commit.
+- The repo has no `go.mod`, no `Cargo.toml`, no git tag and no release, so a compiled binary adds a release pipeline, per-target artifacts (Mac arm64, Linux x64 and arm64 for WSL, Windows), signing and a download step in bootstrap that [DRY-009](#dry-009---no-version-pins-or-download-scripts-for-homebrew-tools-2026-11-01) rules out for tools Homebrew ships.
+
+Strongest case for binaries: a typed language removes quoting, unset-variable and word-splitting bugs by construction, and one static binary per target would remove the dependence on the shell and coreutils versions on each OS.
+That case is real for a script with branching logic, but no script here has the fix history to pay for a release model, and an agent edit would need a rebuild before every test.
+Reopen when one shell script passes 400 lines with 5 or more `fix` commits in a year, or when the repo starts cutting releases for another reason; port that script to Python first, then to a binary only if Python startup or distribution is the problem.
+Rejected: a Go or Rust rewrite of the shell scripts (the evidence shows no script that justifies a build, signing and download path).
