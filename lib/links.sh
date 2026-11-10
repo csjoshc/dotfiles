@@ -37,8 +37,6 @@ BASE_LINKS=(
   git/tidy.sh                       "$HOME/.local/bin/git-tidy"
   # Warm Claude orange, so a Claude pane does not look like the Catppuccin WezTerm around it.
   theme/claude-orange.json          "$HOME/.claude/themes/claude-orange.json"
-  # Warm Claude orange, so a Claude pane does not look like the Catppuccin WezTerm around it.
-  theme/claude-orange.json          "$HOME/.claude/themes/claude-orange.json"
   tools/dt.py                       "$HOME/.local/bin/dt"
   wezterm/codex-notify.sh           "$HOME/.local/bin/wezterm-notify-codex"
   wezterm/herdr                     "$HOME/.config/wezterm/herdr"
