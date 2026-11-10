@@ -34,6 +34,7 @@ Run those suites from a worktree created by the Git installation running the tes
 ## Static gate
 
 Run the full Python static gate in WSL: native Windows mypy reports missing POSIX APIs in the Mac test harnesses.
+The Lua hook builds Selene in pre-commit's Rust environment on first use; it needs no system Selene install.
 If a Windows commit fails with `pre-commit not found`, leave the staged changes in place and retry the commit in that worktree from WSL as above.
 Run `pre-commit install` in WSL to select its interpreter before retrying.
 Reinstalling changes the hook for all worktrees sharing that hooks directory; preserve any existing hook integrations when doing so.

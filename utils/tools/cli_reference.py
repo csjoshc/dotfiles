@@ -33,6 +33,7 @@ def load(rel: str) -> ModuleType:
     spec = importlib.util.spec_from_file_location("cli_ref_" + path.stem, path)
     assert spec and spec.loader
     module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
     spec.loader.exec_module(module)
     return module
 

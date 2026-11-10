@@ -4,6 +4,7 @@ Every test builds its own temp directory; none touches a real .agent-local.
 """
 import importlib.util
 import os
+import sys
 import time
 from pathlib import Path
 
@@ -11,6 +12,7 @@ ROOT = Path(__file__).resolve().parents[2]
 _spec = importlib.util.spec_from_file_location("agent_local_prune", ROOT / "utils/tools/agent_local_prune.py")
 assert _spec and _spec.loader
 prune = importlib.util.module_from_spec(_spec)
+sys.modules[_spec.name] = prune
 _spec.loader.exec_module(prune)
 
 OLD = time.time() - 40 * prune.DAY
