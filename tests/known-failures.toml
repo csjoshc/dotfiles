@@ -59,3 +59,8 @@ kind = "test"
 match = "__main__.SessionTests.test_user_programs_are_available_after_cold_start_and_stale_server_reattach"
 why = "load flake: TemporaryDirectory.cleanup() raced the still-shutting-down tmux server writing into the test tempdir (OSError 66 Directory not empty) under concurrent strict runs"
 follow_up = "make the test wait for the server socket/log writes before teardown; remove this entry in that fix"
+[[failure]]
+kind = "test"
+match = "wsl/tests/test_procinfo.py::ProcInfoTests::test_terminal_foreground_group_and_tty_identity"
+why = "load flake in the container suite: the foreground process group read raced and returned -1 vs the pane's pgid under concurrent strict runs; unrelated to the diff (harness-only change)"
+follow_up = "retry the pgid read or extend its window in the test; remove this entry in that fix"
