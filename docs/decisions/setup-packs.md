@@ -28,3 +28,13 @@ Rejected: one merged folder; base is generic and packs graft on, so a merged fol
 
 
 *See also: [decisions index](../decisions.md)*
+
+## DRY-018 - Installed files live in bin/ and config/, not utils/ (2026-11-09)
+
+The `agents/` and `git/guard/` folders mixed internal helpers with files linked into the user's home.
+`bin/` holds scripts linked into `~/.local/bin` or used as git hooks, `config/` holds linked rule and policy files.
+`utils/` is reserved for internal helpers that are never copied out, and does not exist until one does.
+A root `config/` shadows `wezterm/herdr/config.py` for mypy, so `pyproject.toml` sets `mypy_path`.
+Link names under `$HOME` do not change.
+Rejected: keeping everything under `utils/` (it mixes shipped and internal files).
+

@@ -58,7 +58,7 @@ class SidePaneWezTermTests(unittest.TestCase):
         self.assertLess(elapsed, 3.0)
 
     def test_a_wezterm_exe_alone_does_not_count_as_a_cli(self):
-        # red-first: exempt preservation; pins the WSL fallback in docs/windows-verification.md,
+        # red-first: exempt preservation; pins the WSL fallback in docs/windows/verification-results.md,
         # so adding wezterm.exe to the branch turns this into a failed split.
         (self.root / "wezterm").unlink()
         (self.root / "wezterm.exe").write_text(FAKE_WEZTERM)
