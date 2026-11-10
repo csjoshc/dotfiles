@@ -102,6 +102,7 @@ vscode = [
   "vscode/extensions.txt",
 ]
 wezterm = [
+  "wezterm/codex_hook.py",
   "wezterm/export_bindings.lua",
   "wezterm/herdr/attach.py",
   "wezterm/herdr/bindings.json",
@@ -127,6 +128,7 @@ wsl = [
   "wsl/lib/packs.sh",
   "wsl/lib/shell.sh",
   "wsl/packages.apt",
+  "wsl/procinfo.py",
   "wsl/program_clone_lease.py",
   "wsl/project_label.py",
   "wsl/terminal_target.py",

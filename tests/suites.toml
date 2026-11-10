@@ -121,6 +121,7 @@ covers = [
   "utils/lib/packs.sh",
   "utils/tools/dt.py",
   "utils/tools/dt_core.py",
+  "wezterm/codex_hook.py",
   "wezterm/omp/*",
 ]
 
