@@ -38,9 +38,9 @@ wezterm_shadow_status() {
 # Every agent session loads this file, so it is kept short; prune with the memory skill.
 agents_md_length_status() {
   local lines
-  lines=$(wc -l <"$REPO/utils/config/global-agent-rules.md" | tr -d ' ')
+  lines=$(wc -l <"$REPO/config/global-agent-rules.md" | tr -d ' ')
   (( lines <= 100 )) && return 0
-  echo "LONG     $REPO/utils/config/global-agent-rules.md has $lines lines (cap 100); prune it with the memory skill"
+  echo "LONG     $REPO/config/global-agent-rules.md has $lines lines (cap 100); prune it with the memory skill"
   return 1
 }
 

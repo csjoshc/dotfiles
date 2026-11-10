@@ -14,15 +14,15 @@ wsl_base_links() {
     "$REPO/fresh/themes" "$HOME/.config/fresh/themes"
     "$REPO/git/ignore" "$HOME/.config/git/ignore"
     # Every guard the template's hooks exec by name; a missing pre-push guard blocks every push.
-    "$REPO/utils/bin/guard/protect-branches.sh" "$HOME/.config/git/protect-branches"
-    "$REPO/utils/bin/guard/protect-refs.sh" "$HOME/.config/git/protect-refs"
-    "$REPO/utils/bin/guard/reject-agent-trailer.sh" "$HOME/.config/git/reject-agent-trailer"
-    "$REPO/utils/bin/guard/warn-leave-main.sh" "$HOME/.config/git/warn-leave-main"
+    "$REPO/bin/guard/protect-branches.sh" "$HOME/.config/git/protect-branches"
+    "$REPO/bin/guard/protect-refs.sh" "$HOME/.config/git/protect-refs"
+    "$REPO/bin/guard/reject-agent-trailer.sh" "$HOME/.config/git/reject-agent-trailer"
+    "$REPO/bin/guard/warn-leave-main.sh" "$HOME/.config/git/warn-leave-main"
     "$REPO/git/template" "$HOME/.config/git/template"
     # The global AGENTS.md tells agents to run `git tidy` after a merge, on every machine.
     "$REPO/git/tidy.sh" "$HOME/.local/bin/git-tidy"
     # skillshare's global config; the file says why it is hand-written and never `skillshare init`.
-    "$REPO/utils/config/skillshare.yaml" "$HOME/.config/skillshare/config.yaml"
+    "$REPO/config/skillshare.yaml" "$HOME/.config/skillshare/config.yaml"
     "$REPO/tools/dt.py" "$HOME/.local/bin/dt"
     "$REPO/wsl/tmux.conf" "$HOME/.tmux.conf"
     "$REPO/wsl/notify.sh" "$HOME/.local/bin/bootstrap-notify"
@@ -39,13 +39,13 @@ wsl_base_links() {
     "$REPO/wsl/herdr_worktree.py" "$HOME/.local/bin/herdr-worktree"
     "$REPO/wsl/opencode/bootstrap-notify.js" "$HOME/.config/opencode/plugins/bootstrap-notify.js"
     "$REPO/wsl/omp/bootstrap-notify.js" "$HOME/.omp/agent/extensions/bootstrap-notify.js"
-    "$REPO/utils/bin/memory-context.sh" "$HOME/.local/bin/agent-memory-context"
+    "$REPO/bin/memory-context.sh" "$HOME/.local/bin/agent-memory-context"
     # Agents check the notes-store link before touching the vault (BOM.md#obsidian).
-    "$REPO/utils/bin/notes-store-check.sh" "$HOME/.local/bin/notes-store-check"
+    "$REPO/bin/notes-store-check.sh" "$HOME/.local/bin/notes-store-check"
     # cc-safety-net's user policy: our secret stores on top of its built-in .env and SSH rules.
-    "$REPO/utils/config/cc-safety-net/policy.json" "$HOME/.cc-safety-net/policy.json"
+    "$REPO/config/cc-safety-net/policy.json" "$HOME/.cc-safety-net/policy.json"
     # The global agent memory file is versioned in the repo; the harness pointers go through ~/AGENTS.md.
-    "$REPO/utils/config/global-agent-rules.md" "$HOME/AGENTS.md"
+    "$REPO/config/global-agent-rules.md" "$HOME/AGENTS.md"
     "$HOME/AGENTS.md" "$HOME/.codex/AGENTS.md"
     "$HOME/AGENTS.md" "$HOME/.config/opencode/AGENTS.md"
     # Freebuff reads only the home dot-file, so the same file needs a second name for it.

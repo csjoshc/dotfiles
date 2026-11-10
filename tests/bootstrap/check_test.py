@@ -111,10 +111,10 @@ def gone_entry(var: str, entry: str):
 
 
 def agents_md_over_cap(w: World, broken: bool) -> dict[str, str]:
-    # check.sh resolves REPO from its own path, so a copy of lib/ reads the copy's utils/config/global-agent-rules.md.
+    # check.sh resolves REPO from its own path, so a copy of lib/ reads the copy's config/global-agent-rules.md.
     shutil.copytree(REPO / "lib", w.root / "repo/lib", dirs_exist_ok=True)
-    (w.root / "repo/utils/config").mkdir(parents=True, exist_ok=True)
-    (w.root / "repo/utils/config/global-agent-rules.md").write_text("- line\n" * (101 if broken else 100))
+    (w.root / "repo/config").mkdir(parents=True, exist_ok=True)
+    (w.root / "repo/config/global-agent-rules.md").write_text("- line\n" * (101 if broken else 100))
     w.check = w.root / "repo/lib/check.sh"
     return {}
 

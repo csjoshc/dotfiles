@@ -63,6 +63,8 @@ exclude = ["**/test_*.py", "**/*_test.py", "**/*_live.py", "**/conftest.py"]
 [tool.mypy]
 # iterm2/agent.py and iterm2/lib/agent.py share a basename; package bases keep them apart.
 explicit_package_bases = true
+# wezterm/herdr/config.py is imported as `config`; the root config/ folder must not shadow it.
+mypy_path = "wezterm/herdr"
 ignore_missing_imports = true
 files = ["git", "harness", "iterm2", "skills", "tests", "wezterm", "wsl", "windows", "tools"]
 # mypy skips unannotated bodies by default, which would leave most tests and scripts unchecked.

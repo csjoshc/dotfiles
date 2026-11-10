@@ -13,7 +13,7 @@ class HelperExecutableTests(unittest.TestCase):
         expected = [('wsl/fanout.sh', 'run inside tmux', 1),
                     ('wsl/scrollback.py', 'run inside a tmux or Herdr pane', 1),
                     ('wsl/jump-agent.py', 'usage:', 1),
-                    ('utils/bin/notes-store-check.sh', 'is missing', 1)]
+                    ('bin/notes-store-check.sh', 'is missing', 1)]
         for source, diagnostic, code in expected:
             with self.subTest(source=source), tempfile.TemporaryDirectory(prefix='bootstrap executable ') as temp:
                 # Installed helpers link into the checkout, so sibling modules (herdr_backend) are present.

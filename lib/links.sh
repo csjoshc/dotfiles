@@ -13,8 +13,20 @@ BASE_LINKS=(
   "$HOME/AGENTS.md"                 "$HOME/.AGENTS.md"
   "$HOME/AGENTS.md"                 "$HOME/.codex/AGENTS.md"
   "$HOME/AGENTS.md"                 "$HOME/.config/opencode/AGENTS.md"
+  bin/guard/protect-branches.sh "$HOME/.config/git/protect-branches"
+  bin/guard/protect-refs.sh "$HOME/.config/git/protect-refs"
+  bin/guard/reject-agent-trailer.sh "$HOME/.config/git/reject-agent-trailer"
+  bin/guard/warn-leave-main.sh "$HOME/.config/git/warn-leave-main"
+  bin/memory-context.sh       "$HOME/.local/bin/agent-memory-context"
+  bin/notes-store-check.sh    "$HOME/.local/bin/notes-store-check"
   # Warm Claude orange, so a Claude pane does not look like the Catppuccin WezTerm around it.
   claude/themes/claude-orange.json  "$HOME/.claude/themes/claude-orange.json"
+  # cc-safety-net's user policy: our secret stores on top of its built-in .env and SSH rules.
+  config/cc-safety-net/policy.json "$HOME/.cc-safety-net/policy.json"
+  # The one global agent memory file is versioned here so every machine gets the same rules.
+  config/global-agent-rules.md "$HOME/AGENTS.md"
+  # skillshare's global config; the file says why it is hand-written and never `skillshare init`.
+  config/skillshare.yaml      "$HOME/.config/skillshare/config.yaml"
   # Freebuff reads agent definitions from ~/.agents; the root file there adds spawn_agents.
   freebuff/agents/buffy-subagents.ts "$HOME/.agents/buffy-subagents.ts"
   freebuff/agents/explorer.ts       "$HOME/.agents/explorer.ts"
@@ -26,18 +38,6 @@ BASE_LINKS=(
   git/template                      "$HOME/.config/git/template"
   git/tidy.sh                       "$HOME/.local/bin/git-tidy"
   tools/dt.py                       "$HOME/.local/bin/dt"
-  utils/bin/guard/protect-branches.sh "$HOME/.config/git/protect-branches"
-  utils/bin/guard/protect-refs.sh "$HOME/.config/git/protect-refs"
-  utils/bin/guard/reject-agent-trailer.sh "$HOME/.config/git/reject-agent-trailer"
-  utils/bin/guard/warn-leave-main.sh "$HOME/.config/git/warn-leave-main"
-  utils/bin/memory-context.sh       "$HOME/.local/bin/agent-memory-context"
-  utils/bin/notes-store-check.sh    "$HOME/.local/bin/notes-store-check"
-  # cc-safety-net's user policy: our secret stores on top of its built-in .env and SSH rules.
-  utils/config/cc-safety-net/policy.json "$HOME/.cc-safety-net/policy.json"
-  # The one global agent memory file is versioned here so every machine gets the same rules.
-  utils/config/global-agent-rules.md "$HOME/AGENTS.md"
-  # skillshare's global config; the file says why it is hand-written and never `skillshare init`.
-  utils/config/skillshare.yaml      "$HOME/.config/skillshare/config.yaml"
   wezterm/codex-notify.sh           "$HOME/.local/bin/wezterm-notify-codex"
   wezterm/herdr                     "$HOME/.config/wezterm/herdr"
   wezterm/lib                       "$HOME/.config/wezterm/lib"

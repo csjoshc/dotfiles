@@ -279,7 +279,7 @@ fi
         guard.write_text('#!/usr/bin/env node\nprocess.stdin.resume();\n'
                          'process.stdin.on("end", () => console.log(\'{"permissionDecision":"deny"}\'));\n')
         guard.chmod(0o755)
-        shutil.copytree(ROOT / "utils/config/cc-safety-net/rules", self.home / ".cc-safety-net/rules")
+        shutil.copytree(ROOT / "config/cc-safety-net/rules", self.home / ".cc-safety-net/rules")
         result = subprocess.run(
             [str(tools / "bash"), str(ROOT / "lib/check.sh"), "guard"],
             env=dict(self.env, PATH=str(tools), NVM_DIR=str(runtime.parent.parent)),

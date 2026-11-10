@@ -26,17 +26,17 @@ function Get-BootstrapWindowsGitGuardPaths {
     @(
         [pscustomobject]@{
             Label = 'branch guard'
-            Source = Join-Path $RepoRoot 'utils/bin/guard/protect-branches.sh'
+            Source = Join-Path $RepoRoot 'bin/guard/protect-branches.sh'
             Link = Join-Path $env:USERPROFILE '.config/git/protect-branches'
         },
         [pscustomobject]@{
             Label = 'ref guard'
-            Source = Join-Path $RepoRoot 'utils/bin/guard/protect-refs.sh'
+            Source = Join-Path $RepoRoot 'bin/guard/protect-refs.sh'
             Link = Join-Path $env:USERPROFILE '.config/git/protect-refs'
         },
         [pscustomobject]@{
             Label = 'agent-trailer guard'
-            Source = Join-Path $RepoRoot 'utils/bin/guard/reject-agent-trailer.sh'
+            Source = Join-Path $RepoRoot 'bin/guard/reject-agent-trailer.sh'
             Link = Join-Path $env:USERPROFILE '.config/git/reject-agent-trailer'
         }
     )
