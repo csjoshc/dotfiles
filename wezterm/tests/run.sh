@@ -53,7 +53,7 @@ trap cleanup EXIT
 status=0
 echo "== Herdr frontend and generated config (headless)"
 uv run --frozen --project "$here/../.." pytest -q -p no:xdist \
-  "$here/herdr_frontend_test.py" "$here/herdr_config_test.py" || status=1
+  "$here/herdr_frontend_test.py" "$here/herdr_config_test.py" "$here/herdr_agentglass_test.py" || status=1
 
 if ((app)); then
   echo "== logic"
