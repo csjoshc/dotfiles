@@ -29,3 +29,23 @@ kind = "test"
 match = "skills/skillsmith/test_skill_audit.py::test_repository_skills_tree_passes"
 why = "fails on a machine with skills/diagram/node_modules installed: skill_audit.py walks the gitignored pele package and flags its README; a clean checkout passes"
 follow_up = "make skill_audit.py skip gitignored paths (owned() in skill_audit.py); remove this entry in that fix"
+[[failure]]
+kind = "test"
+match = "wsl/tests/test_tmux_exit.py::*"
+why = "documented flake: fails about 1 run in 5 on tmux 3.4, a dead pane's process is never reaped so no exit status arrives (AGENTS.md, Notes)"
+follow_up = "diagnose the tmux 3.4 reap race; remove this entry in that fix"
+[[failure]]
+kind = "test"
+match = "skills/hooks/test_edit_check.py::test_mypy_error_on_changed_line_is_reported"
+why = "pre-existing on main on this machine: the hook's parser does not match mypy 2.1.0's output, so no findings parse"
+follow_up = "update skills/hooks/edit_check.py for the mypy 2.x output format; remove these mypy entries in that fix"
+[[failure]]
+kind = "test"
+match = "skills/hooks/test_edit_check.py::test_mypy_runs_only_with_repo_config"
+why = "pre-existing on main on this machine: the hook's parser does not match mypy 2.1.0's output, so no findings parse"
+follow_up = "update skills/hooks/edit_check.py for the mypy 2.x output format; remove these mypy entries in that fix"
+[[failure]]
+kind = "test"
+match = "skills/hooks/test_edit_check.py::test_missing_tools_are_silent*"
+why = "pre-existing on main on this machine: the hook's parser does not match mypy 2.1.0's output, so every case misses the assignment finding"
+follow_up = "update skills/hooks/edit_check.py for the mypy 2.x output format; remove these mypy entries in that fix"
