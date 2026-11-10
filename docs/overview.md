@@ -20,6 +20,7 @@ Each page covers one topic and links to the sections it depends on.
 - [Agent status](./agent-status.md#pane-notifications): notifications, [click and select](./agent-status.md#agent-click-and-select-behavior).
 - [Hooks](./hooks.md) and [guards](./guards.md#cc-safety-net).
 - [Global agent memory](./agent-memory.md).
+- [.agent-local](./agent-local.md): what each folder holds and the [prune command](./cli/agent-local-prune.md).
 
 ## Terminals
 

@@ -14,6 +14,7 @@ OUT = ROOT / "docs/cli"
 # push_gate.py is a git hook driven by the environment and has no argparse help, so it is not listed.
 # (page, source file, [(heading, parser builder)]); the first builder is the page's main command.
 CLIS = (
+    ("agent-local-prune", "tools/agent_local_prune.py", [("tools/agent_local_prune.py", "build_parser")]),
     ("dt", "tools/dt.py", [("dt", "main_parser"), ("dt up", "up_parser"), ("dt lint", "lint_parser")]),
     ("harness-apply", "harness/apply.py", [("harness/apply.py", "build_parser")]),
     ("harness-probe", "tools/harness_probe.py", [("tools/harness_probe.py", "build_parser")]),

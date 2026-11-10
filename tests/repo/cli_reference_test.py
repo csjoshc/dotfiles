@@ -17,7 +17,7 @@ def test_real_pages_are_current(capsys):
 
 def test_pages_stay_short_and_tagged():
     pages = sorted((ROOT / "docs/cli").glob("*.md"))
-    assert {p.name for p in pages} >= {"dt.md", "index.md"}
+    assert {p.name for p in pages} >= {"agent-local-prune.md", "dt.md", "index.md"}
     for page in pages:
         text = page.read_text(encoding="utf-8")
         assert text.startswith("---\ntags: [cli]\n---\n"), page
