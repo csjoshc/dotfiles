@@ -10,7 +10,7 @@ iTerm2 remains available but legacy-first.
 
 - [WezTerm](./terminals/wezterm.md): defaults, backends, API caveats.
 - [iTerm2](./terminals/iterm2.md): profile, daemon, footguns.
-- [Keybindings](./terminal-bindings.md): generated shortcut table.
+- [Keybindings](./terminal-bindings/index.md): generated shortcut table.
 - [Agent status](./agent-status.md): notifications, click and select.
 - [Windows terminal](./windows/terminal.md): Windows backends and checkout layout.
 
@@ -19,7 +19,7 @@ iTerm2 remains available but legacy-first.
 | Reference | Covers |
 |---|---|
 | [PARITY.md](../PARITY.md) | Mac and Windows gaps, unsupported behaviors |
-| [Sources and checks](./terminal-bindings.md#sources-and-checks) | Acceptance suites for both backends |
+| [Sources and checks](./terminal-bindings/index.md#sources-and-checks) | Acceptance suites for both backends |
 | [WezTerm API gotchas](../wezterm/docs/api-gotchas.md) | Notification permissions, service-mode limits |
 
 ## Shortcut helper

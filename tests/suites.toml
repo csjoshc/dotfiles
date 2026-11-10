@@ -166,7 +166,7 @@ covers = [
 suite = "wezterm"
 covers = [
   "docs/terminal-bindings.json",
-  "docs/terminal-bindings.md",
+  "docs/terminal-bindings/*",
   "iterm2/*",
   "skills/shared/scripts/gate_lock.py",
   "tests/container/Dockerfile",

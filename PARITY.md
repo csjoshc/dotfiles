@@ -6,7 +6,7 @@ Explicit `WEZTERM_FRONTEND=tmux|native` backups and the persistent `frontend` fi
 Restart WezTerm after switching; never terminate servers holding work.
 Herdr owns detection, attention ordering and notifications, not the custom tint/error/age policy of the backups.
 The accepted differences and incomplete cross-platform acceptance are recorded below.
-The [generated keybinding reference](docs/terminal-bindings.md) maps iTerm2 (Mac) and WezTerm (Mac/Windows). Native definitions in `iterm2/lib/iterm_profile.py` and `wezterm/lib/shortcuts.lua` own configured shortcuts and their stable behavior IDs; `Cmd+/` (Alt+/ on Windows) shows the configured helper. Run `python tools/terminal_bindings.py --check` to reject stale output. Inherited defaults and unverified mappings are labeled explicitly.
+The [generated keybinding reference](docs/terminal-bindings/index.md) maps iTerm2 (Mac) and WezTerm (Mac/Windows). Native definitions in `iterm2/lib/iterm_profile.py` and `wezterm/lib/shortcuts.lua` own configured shortcuts and their stable behavior IDs; `Cmd+/` (Alt+/ on Windows) shows the configured helper. Run `python tools/terminal_bindings.py --check` to reject stale output. Inherited defaults and unverified mappings are labeled explicitly.
 This table records the retained tmux/native backups, not claims about Herdr's presentation.
 The Herdr implementation and accepted gaps are tracked in the Herdr section below.
 A change to one column is not done until the other columns are updated or a gap row is added.
