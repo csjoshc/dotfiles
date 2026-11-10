@@ -77,6 +77,7 @@ class WezTermExportTests(unittest.TestCase):
             self.assertEqual((win[behavior]["chord"], win[behavior]["status"]), (win_chord, "configured"))
         # Not R: the NVIDIA overlay owns Alt+Shift+R on Windows (see tab.rename).
         self.assertEqual((mac["review.toggle"]["chord"], win["review.toggle"]["chord"]), ("⇧⌘V", "Alt+Shift+V"))
+        self.assertEqual((mac["pane.inspect"]["chord"], win["pane.inspect"]["chord"]), ("⌘P", "Alt+P"))
         self.assertEqual(len(mac), len(data["wezterm-mac"]))
         self.assertEqual(len(win), len(data["wezterm-windows"]))
 
@@ -131,6 +132,9 @@ class MatrixTests(unittest.TestCase):
         cell = rows["review.toggle"]["targets"]["iterm2-mac"]
         self.assertEqual((cell["status"], cell["chord"]), ("unsupported", ""))
         self.assertIn("reviewr", cell["description"])
+        cell = rows["pane.inspect"]["targets"]["iterm2-mac"]
+        self.assertEqual((cell["status"], cell["chord"]), ("unsupported", ""))
+        self.assertIn("agentglass", cell["description"])
 
     def test_generated_artifacts_are_current_and_stale_output_is_rejected(self):
         result = subprocess.run([sys.executable, "-B", str(ROOT / "utils/tools/terminal_bindings.py"), "--check"],

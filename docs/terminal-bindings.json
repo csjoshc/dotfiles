@@ -1,11 +1,11 @@
 {
   "definition_sha256": {
-    "iterm2/lib/iterm_profile.py": "03f35cd2a5a0052bfc57b0fe4779fab8d89ca57437ad2a2927d515690abc87f4",
-    "wezterm/lib/shortcuts.lua": "4088062137a589075e0e10355c4a5ab51cbe27357c6002736086d968965100d2",
+    "iterm2/lib/iterm_profile.py": "3e2b3a4c79e66caa4abc1c3a5625936bb0a72c1db6b86859b19d0426c32bee40",
+    "wezterm/lib/shortcuts.lua": "dc7df52cc2d73583323a77bf35ba91a84cb62a24a28f492e884a3ac76c95f545",
     "wezterm/lib/platform.lua": "c8fe357fa4a05646ceadc8be6ac2d16771a60ce525b0d682e2dae2e1c81c54d1",
     "wezterm/export_bindings.lua": "2e980e0de47e9956beb757bd6d60eb8e483570082206030bc8e2c526bdd6e536",
     "wezterm/lib/herdr_frontend.lua": "670f974921be2e2e05ef8bc2a1d7f05b67dc48996815501083c0d3a04f428a04",
-    "wezterm/herdr/bindings.json": "56a026a58430ad8fa257f550706a6bc2b36d5c891c07cd005b2130dde1396dc3"
+    "wezterm/herdr/bindings.json": "e94a0a4912a9100f2f09650221b90f66d3c3567b700c950918f0f74162152a23"
   },
   "schema_version": 1,
   "scope": "Every repo-defined shortcut plus defaults explicitly surfaced by the shortcut helpers; WezTerm describes the Herdr default, not the tmux/native backups. Modal key tables and mouse bindings are outside this table.",
@@ -1102,6 +1102,50 @@
           "id": "pane.focus_up",
           "key": "UpArrow",
           "mods": "ALT|CTRL|SHIFT",
+          "requires": [],
+          "status": "configured"
+        }
+      }
+    },
+    {
+      "id": "pane.inspect",
+      "targets": {
+        "iterm2-mac": {
+          "id": "pane.inspect",
+          "chord": "",
+          "status": "unsupported",
+          "description": "the agentglass inspector is a Herdr plugin pane; iTerm2 has no Herdr panes to host it, so Cmd+P stays Print",
+          "requires": []
+        },
+        "wezterm-mac": {
+          "bindings": [
+            {
+              "key": "p",
+              "mods": "CMD"
+            }
+          ],
+          "chord": "⌘P",
+          "description": "Toggle the agentglass inspector split (Herdr plugin)",
+          "group": "Panes",
+          "id": "pane.inspect",
+          "key": "p",
+          "mods": "CMD",
+          "requires": [],
+          "status": "configured"
+        },
+        "wezterm-windows": {
+          "bindings": [
+            {
+              "key": "p",
+              "mods": "ALT"
+            }
+          ],
+          "chord": "Alt+P",
+          "description": "Toggle the agentglass inspector split (Herdr plugin)",
+          "group": "Panes",
+          "id": "pane.inspect",
+          "key": "p",
+          "mods": "ALT",
           "requires": [],
           "status": "configured"
         }

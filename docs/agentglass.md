@@ -6,9 +6,11 @@ tags: [herdr, wezterm, agents]
 Herdr owns the panes. WezTerm is only the terminal frontend. This feature does not
 modify agent TUIs, parse their screen output, or start another multiplexer.
 
-**Toggle:** Herdr `prefix+i` (Ctrl+B then I). One inspector per tab opens to the
-right of the focused pane. A second invocation closes that inspector without
-interrupting the agent. It works from either the source pane or the inspector.
+**Toggle:** Cmd+P (Alt+P on Windows), or Herdr `prefix+i` (Ctrl+B then I). One inspector
+per tab opens to the right of the focused pane. A second invocation closes that inspector
+without interrupting the agent. It works from either the source pane or the inspector.
+The chord exists only on the Herdr backend; the tmux and native backups and iTerm2 leave
+Cmd+P alone (`PARITY.md`).
 
 The inspector uses the upstream `agentglass-herdr` plugin's `open` entrypoint
 with a **split** placement instead of its normal popup. The target pane ID is
@@ -41,7 +43,7 @@ rerun `bootstrap-wsl.sh` once Herdr is in; `--no-packages` skips it too.
 `dt` is advisory: the `herdr-agentglass` component reports a missing or off-pin plugin with
 that command, and `dt up` never runs it.
 The binary is covered by the `brew` component on Mac and `wsl-packages` on WSL.
-Then reattach or reload Herdr and press Ctrl+B, I in an agent pane.
+Then reattach or reload Herdr and press Cmd+P in an agent pane.
 A missing or disabled plugin produces a command error with the install hint.
 
 ## Scope and safeguards

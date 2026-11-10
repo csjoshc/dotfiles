@@ -88,6 +88,8 @@ function M.apply(config, actions)
 	bind("pane.close", "Panes", "CMD", "w", "Close pane; an agent exits first", actions.close_pane)
 	-- Herdr's reviewr plugin only. Not R: the NVIDIA overlay owns Alt+Shift+R on Windows (above).
 	bind("review.toggle", "Panes", "CMD|SHIFT", "v", "Toggle the reviewr diff pane (Herdr plugin)", false)
+	-- Herdr's agentglass plugin only (docs/agentglass.md). P for pane; Herdr's own key is prefix+i.
+	bind("pane.inspect", "Panes", "CMD", "p", "Toggle the agentglass inspector split (Herdr plugin)", false)
 
 	-- Herdr spaces and native workspaces; Cmd+Left/Right walk tabs, Cmd+Up/Down walk agents.
 	bind("space.previous", "Window", "CMD|SHIFT", "UpArrow", "Previous space (workspace)", act.SwitchWorkspaceRelative(-1))

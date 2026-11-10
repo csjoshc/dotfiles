@@ -251,7 +251,7 @@ Apps read these at launch; press-and-hold needs a logout.
   Herdr config is generated privately under `~/.local/state/dotfiles/herdr` (`XDG_STATE_HOME`) and shares the manual appearance state.
   Herdr owns detection, attention and notifications; existing managed hooks no-op there and remain available for backups.
   No Herdr hook installer competes with `harness/managed.json`.
-  Agentglass inspection uses Herdr `prefix+i` to toggle one right-hand split per tab.
+  Agentglass inspection uses Cmd+P (Alt+P on Windows; Herdr `prefix+i`) to toggle one right-hand split per tab.
   It needs the agentglass binary (CLI contract 1: `Brewfile` from the `bjoernschotte/tap` tap on Mac, `wsl/packages.tsv` in WSL) and the pinned `agentglass-herdr` plugin.
   Both bootstraps install the plugin through `wezterm/herdr/agentglass_plugin.py --install`, skipping a machine without Herdr; unlike reviewr it is plain shell with no build step.
   `dt` reports a missing or off-pin plugin (`herdr-agentglass`) and `dt up` never installs it.

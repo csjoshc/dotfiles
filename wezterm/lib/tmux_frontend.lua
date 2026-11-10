@@ -54,6 +54,8 @@ M.ACTIONS = {
 	["space.next"] = false,
 	-- reviewr is a Herdr plugin; not ported to tmux by request.
 	["review.toggle"] = false,
+	-- agentglass-herdr is a Herdr plugin; tmux has no inspector pane.
+	["pane.inspect"] = false,
 }
 
 -- WezTerm defaults that would act on WezTerm's own single pane; shortcuts.lua binds these keys

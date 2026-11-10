@@ -91,6 +91,13 @@ class ConfigSelectionTests(unittest.TestCase):
         for table in (native, tmux):
             self.assertNotRegex(table, r"\n\s*(SUPER +V|SHIFT \| SUPER +[vV]) ")
 
+    def test_inspector_chord_exists_only_under_herdr(self):
+        # agentglass-herdr is a Herdr plugin; the backups have no inspector pane, so Cmd+P stays free.
+        herdr, native, tmux = (self.default_table(show_keys(WEZ, f)) for f in ("herdr", "native", "tmux"))
+        self.assertRegex(herdr, r'\n\s*SUPER +p +-> +SendString\("\\u\{2\}i"\)')
+        for table in (native, tmux):
+            self.assertNotRegex(table, r"\n\s*SUPER +p ")
+
     def test_native_opt_out_keeps_native_splits(self):
         out = show_keys(WEZ, "native")
         self.assertIn("SplitHorizontal", out)

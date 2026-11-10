@@ -211,6 +211,7 @@ GAPS = {
     "space.previous": "iTerm2 has no spaces (workspaces); Cmd+Shift+Up keeps its stock behavior",
     "space.next": "iTerm2 has no spaces (workspaces); Cmd+Shift+Down keeps its stock behavior",
     "review.toggle": "reviewr is a Herdr plugin; iTerm2 has no Herdr panes to host it",
+    "pane.inspect": "the agentglass inspector is a Herdr plugin pane; iTerm2 has no Herdr panes to host it, so Cmd+P stays Print",
 }
 
 # Stock iTerm2 keys worth listing next to ours.

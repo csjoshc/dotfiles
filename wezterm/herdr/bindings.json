@@ -49,11 +49,11 @@
   {"code": 47, "behavior": "space.next", "key": ")", "input": ")", "native": "next_workspace"},
   {"code": 48, "behavior": "agent.previous", "key": "ctrl+p", "input": "\u0010", "native": "previous_agent"},
   {"code": 49, "behavior": "review.toggle", "key": "r", "input": "r", "macro": ["review"]},
+  {"code": 50, "behavior": "pane.inspect", "key": "i", "input": "i", "macro": ["agentglass"]},
   {"key": "P", "label": "Macros", "macro": ["menu"], "popup": true},
   {"key": "W", "label": "Workspaces", "macro": ["workspace"], "popup": true},
   {"key": "O", "label": "Open file", "macro": ["quick-select", "file"], "popup": true},
   {"key": "U", "label": "Open URL", "macro": ["quick-select", "url"], "popup": true},
   {"key": "I", "label": "Open image", "macro": ["quick-select", "image"], "popup": true},
-  {"key": "i", "label": "Toggle agent inspector", "macro": ["agentglass"]},
   {"key": "T", "label": "Toggle appearance", "macro": ["appearance"]}
 ]
