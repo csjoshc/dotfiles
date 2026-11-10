@@ -16,6 +16,7 @@ bin = [
   "bin/guard/warn-leave-main.sh",
   "bin/memory-context.sh",
   "bin/notes-store-check.sh",
+  "bin/secrets.py",
 ]
 config = [
   "config/cc-safety-net/policy.json",
