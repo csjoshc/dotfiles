@@ -261,11 +261,6 @@ run mkdir -p "$HOME/.zshrc.d"
 if command -v opencode >/dev/null; then
   echo "opencode: restart the service from a fresh shell to load the plugin: opencode service restart"
   echo "opencode: MCP consumers load only named variables via $REPO/skills/shared/credential_exec.py; do not source credential files into the global shell"
-elif (( DRY )); then
-  echo "[dry-run] install OpenCode CLI to ~/.opencode/bin"
-else
-  echo "opencode: installing CLI to ~/.opencode/bin"
-  curl -fsSL https://opencode.ai/v2/install | OPENCODE_INSTALL_DIR="$HOME/.opencode/bin" bash -s -- --no-modify-path
 fi
 
 # Only with --local-llm, and before harness/ below, which writes the provider once the link exists.

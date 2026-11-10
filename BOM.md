@@ -55,7 +55,7 @@ States, activation and platform limits: [drift detection](docs/dt.md).
 | Obsidian | cask `obsidian` | |
 | VS Code | cask `visual-studio-code` | |
 | Codex CLI | cask `codex` | not `npm i -g @openai/codex`: an npm global lives under one mise Node version |
-| OpenCode desktop | cask `opencode-desktop` | CLI: `curl -fsSL https://opencode.ai/v2/install | bash`; installs a prebuilt binary to `~/.opencode/bin` |
+| OpenCode desktop | cask `opencode-desktop` | CLI: formula `anomalyco/tap/opencode-v2` (binary `opencode`), in the Brewfile. The tap is third-party, and Homebrew refuses to load a formula from a tap it does not trust, so run `brew trust anomalyco/tap` once on a new Mac. A leftover `~/.opencode/bin` from the upstream installer is no longer on PATH and can be deleted |
 | Fonts | cask `font-jetbrains-mono-nerd-font` | terminal font names vary by frontend (`PARITY.md`); `windows/lib/fonts.ps1` owns Windows installation |
 
 ## Local model

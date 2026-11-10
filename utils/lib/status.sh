@@ -43,8 +43,9 @@ brew_shadow_status() {
   for prefix in /opt/homebrew /usr/local; do [[ -x $prefix/bin/brew ]] && break; done
   [[ -x $prefix/bin/brew ]] || return 0
   while read -r formula; do
-    [[ -d $prefix/opt/$formula/bin ]] || continue
-    for bin in "$prefix/opt/$formula/bin"/*; do
+    # A tapped formula is `tap/name` in the Brewfile and plain `name` under opt.
+    [[ -d $prefix/opt/${formula##*/}/bin ]] || continue
+    for bin in "$prefix/opt/${formula##*/}/bin"/*; do
       name=${bin##*/}
       [[ -e $prefix/bin/$name ]] || continue
       found=$(command -v "$name" || true)

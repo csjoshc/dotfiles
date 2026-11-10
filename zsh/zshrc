@@ -26,7 +26,6 @@ unset _brew
 
 # Toolchains, each guarded so a missing one is silent
 export PATH="$HOME/.local/bin:$PATH"
-export PATH="$HOME/.opencode/bin:$PATH"
 [[ -f $HOME/.cargo/env ]] && . "$HOME/.cargo/env"
 # Retire inherited nvm paths too: existing terminal servers keep their old environment.
 # mise reads project .nvmrc files without loading nvm; uv still owns Python environments.
