@@ -180,7 +180,24 @@ def chmod(stream, mode: int) -> None:
         os.fchmod(stream.fileno(), mode)
 
 
+def load_text(path: Path) -> tuple[str, bytes | None]:
+    """The decoded text and its exact bytes (None when absent); never follows a symlink."""
+    if path.is_symlink():
+        raise Conflict(f"{path} is a symlink; left unchanged")
+    if not path.exists():
+        return "", None
+    raw = path.read_bytes()
+    try:
+        return raw.decode("utf-8"), raw
+    except UnicodeDecodeError as exc:
+        raise Conflict(f"{path}: not UTF-8 ({exc}); left unchanged") from exc
+
+
 def save(path: Path, data: dict[str, Any], before: bytes | None, stamp: str) -> None:
+    save_text(path, json.dumps(data, indent=2) + "\n", before, stamp)
+
+
+def save_text(path: Path, text: str, before: bytes | None, stamp: str) -> None:
     """Back up the exact old bytes once per run, then replace atomically, keeping the file mode."""
     mode = path.stat().st_mode & 0o777 if before is not None else 0o600
     if before is not None:
@@ -193,8 +210,7 @@ def save(path: Path, data: dict[str, Any], before: bytes | None, stamp: str) -> 
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as stream:
             chmod(stream, mode)
-            json.dump(data, stream, indent=2)
-            stream.write("\n")
+            stream.write(text)
         # Another writer (the harness itself) may have saved while we merged.
         now = path.read_bytes() if path.exists() and not path.is_symlink() else None
         if path.is_symlink() or now != before:
@@ -234,6 +250,23 @@ def show_diff(path: Path, data: dict[str, Any], before: bytes | None) -> None:
         return [] if value is None else (json.dumps(masked(value, hide), indent=2) + "\n").splitlines(keepends=True)
 
     sys.stderr.writelines(difflib.unified_diff(render(old), render(data), f"{path} (current)", f"{path} (after apply)"))
+
+
+def show_text_diff(path: Path, old: str, new: str, hide: set[str]) -> None:
+    """A dry-run diff for a text file (TOML); shared strings are masked like show_diff.
+
+    TOML values appear quoted, so `"s"` masks exactly; a bare value shorter than 4 chars would
+    only star out noise (and "" would star every character), so only longer ones mask bare.
+    """
+    def masked(text: str) -> list[str]:
+        for secret in sorted(hide, key=len, reverse=True):
+            text = text.replace(f'"{secret}"', '"***"')
+            if len(secret) >= 4:
+                text = text.replace(secret, "***")
+        return text.splitlines(keepends=True)
+
+    sys.stderr.writelines(difflib.unified_diff(masked(old), masked(new),
+                                               f"{path} (current)", f"{path} (after apply)"))
 
 
 def merge_json(ctx: Context, path: Path, parts: list[tuple[str, Any]]) -> list[Result]:

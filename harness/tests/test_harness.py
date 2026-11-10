@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import tomllib
 import unittest
 from pathlib import Path
 from typing import Any
@@ -733,6 +734,80 @@ class CodexNotifyTests(HarnessCase):
         self.assertEqual(json.loads(self.hooks.read_text()), {"description": "concurrent writer"})
         self.assertEqual(list(self.codex.glob(".hooks.json.*")), [])
 
+
+class CodexProviderTests(HarnessCase):
+    def setUp(self):
+        super().setUp()
+        self.codex = self.home / ".codex"
+        self.codex.mkdir()
+        self.config = self.codex / "config.toml"
+        self.profile = self.codex / "local-qwen.config.toml"
+        self.link = self.home / ".local/bin/qwen-38"
+        self.link.parent.mkdir(parents=True, exist_ok=True)
+
+    def opt_in(self):
+        self.link.symlink_to(REPO / "llm/local_llm.py")
+
+    def test_provider_follows_the_qwen_38_link(self):
+        self.assertNotIn("codex.provider", self.apply("--check", "codex.provider").stdout)
+        self.opt_in()
+        self.assertIn("MISSING  codex.provider", self.apply("--check", "codex.provider").stdout)
+        self.apply("codex.provider")
+        data = tomllib.loads(self.config.read_text())
+        provider = data["model_providers"]["llamacpp"]
+        self.assertEqual(provider["base_url"], "http://127.0.0.1:8089/v1")
+        self.assertEqual(provider["wire_api"], "responses")
+        self.assertFalse(provider["requires_openai_auth"])
+        self.assertNotIn("profiles", data)
+        self.assertEqual(self.profile.read_text(), 'model = "qwen-38"\nmodel_provider = "llamacpp"\n')
+        self.assertEqual(self.apply("--check", "codex.provider").returncode, 0)
+
+    def test_provider_keeps_user_tables_and_reports_drift(self):
+        self.opt_in()
+        self.config.write_text('model = "gpt-5"\n\n[model_providers.mine]\nname = "kept"\n\n[mcp_servers.x]\ncommand = "y"\n')
+        self.apply("codex.provider")
+        data = tomllib.loads(self.config.read_text())
+        self.assertEqual(data["model"], "gpt-5")
+        self.assertEqual(data["model_providers"]["mine"], {"name": "kept"})
+        self.assertEqual(data["mcp_servers"], {"x": {"command": "y"}})
+        self.config.write_text(self.config.read_text().replace("http://127.0.0.1:8089/v1", "http://elsewhere/v1"))
+        self.assertIn("DRIFT    codex.provider", self.apply("--check", "codex.provider").stdout)
+        self.apply("codex.provider")
+        data = tomllib.loads(self.config.read_text())
+        self.assertEqual(data["model_providers"]["llamacpp"]["base_url"], "http://127.0.0.1:8089/v1")
+        self.assertEqual(self.apply("--check", "codex.provider").returncode, 0)
+
+    def test_provider_replaces_its_own_block_without_duplicating(self):
+        self.opt_in()
+        self.config.write_text('[model_providers.llamacpp]\nname = "old"\nbase_url = "http://x/v1"\nextra = 1\n')
+        self.profile.write_text('model = "other"\n')
+        self.apply("codex.provider")
+        text = self.config.read_text()
+        data = tomllib.loads(text)
+        self.assertEqual(data["model_providers"]["llamacpp"]["base_url"], "http://127.0.0.1:8089/v1")
+        self.assertNotIn("extra", data["model_providers"]["llamacpp"])
+        self.assertEqual(text.count("[model_providers.llamacpp]"), 1)
+        self.assertEqual(self.profile.read_text(), 'model = "qwen-38"\nmodel_provider = "llamacpp"\n')
+        self.assertEqual(self.apply("--check", "codex.provider").returncode, 0)
+
+    def test_provider_removes_a_legacy_in_file_profile(self):
+        self.opt_in()
+        self.config.write_text('[profiles.local-qwen]\nmodel = "x"\n\n[profiles.other]\nmodel = "y"\n')
+        self.apply("codex.provider")
+        data = tomllib.loads(self.config.read_text())
+        self.assertNotIn("local-qwen", data["profiles"])
+        self.assertEqual(data["profiles"]["other"], {"model": "y"})
+        self.assertEqual(self.apply("--check", "codex.provider").returncode, 0)
+
+    def test_provider_leaves_an_unwritable_layout_alone(self):
+        self.opt_in()
+        before = 'model_providers = {llamacpp = {name = "inline"}}\n'
+        self.config.write_text(before)
+        result = self.apply("codex.provider")
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("conflict codex.provider", result.stdout)
+        self.assertEqual(self.config.read_text(), before)
+        self.assertFalse(self.profile.exists())
 
 
 @pytest.mark.slow

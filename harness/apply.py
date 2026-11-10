@@ -4,7 +4,7 @@
 Usage: apply.py [--check | --dry-run] [--profile mac|wsl] [--stamp S] [PART ...]
 A PART is a harness (claude, codex, devin, opencode, omp) or one of its parts (claude.notify,
 claude.gate, claude.safety, claude.deny, claude.background, claude.lint, codex.gate, codex.safety,
-codex.notify, devin.attribution, devin.gate, devin.safety, devin.lint, opencode.permissions, opencode.provider, opencode.gate,
+codex.notify, codex.provider, devin.attribution, devin.gate, devin.safety, devin.lint, opencode.permissions, opencode.provider, opencode.gate,
 opencode.safety, opencode.lint, omp.gate, omp.safety, omp.lint, omp.notify, omp.herdr, omp.defaults).
 No PART means every part.
 A safety part points the agent at the global cc-safety-net install and skips when it is absent.
@@ -75,7 +75,8 @@ def main(argv: list[str] | None = None) -> int:
             results.append(Result(f"{name}.root", "conflict", str(exc)))
     for result in results:
         print(result.line())
-    if any(r.part.startswith("codex.") and r.action == "changed" for r in results):
+    hooks = {"codex.gate", "codex.safety", "codex.notify"}
+    if any(r.part in hooks and r.action == "changed" for r in results):
         print("next     run /hooks once in a Codex session; an untrusted hook is skipped silently")
     return int(any(r.action in PROBLEMS for r in results))
 

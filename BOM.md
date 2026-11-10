@@ -62,9 +62,9 @@ States, activation and platform limits: [drift detection](docs/dt.md).
 
 Optional: nothing here is installed by a plain `./bootstrap.sh` or `bootstrap-wsl.sh`.
 `./bootstrap.sh --local-llm` (Mac) or `bash bootstrap-wsl.sh --local-llm` (Windows through WSL2, NVIDIA GPU) is the opt-in.
-It installs the server (`brew install llama.cpp`; in WSL the pinned llama.cpp CUDA 12.8 release from `llm/models.json`, under `~/.local/share/local-llm/llama.cpp/`), links `llm/local_llm.py` as `~/.local/bin/qwen-38`, downloads the weights (about 17 GB) and adds the opencode provider through `harness/apply.py`.
-The `qwen-38` link is the switch: `dt` skips the `local-llm` component and `harness/` skips `opencode.provider` where it is absent, and `dt` reports a missing binary or weights where it is present.
-To opt out, remove the link and the `providers.llamacpp` entry by hand.
+It installs the server (`brew install llama.cpp`; in WSL the pinned llama.cpp CUDA 12.8 release from `llm/models.json`, under `~/.local/share/local-llm/llama.cpp/`), links `llm/local_llm.py` as `~/.local/bin/qwen-38`, downloads the weights (about 17 GB) and adds the opencode and Codex providers through `harness/apply.py`.
+The `qwen-38` link is the switch: `dt` skips the `local-llm` component and `harness/` skips `opencode.provider` and `codex.provider` where it is absent, and `dt` reports a missing binary or weights where it is present.
+To opt out, remove the link, the `providers.llamacpp` and `model_providers.llamacpp` entries, and `~/.codex/local-qwen.config.toml` by hand.
 `llm/models.json` holds the tiers and pins each file by revision, size and sha256.
 A tier names a host kind, the least memory it needs and the `llama-server` flags that place the model; the largest tier the host fits wins, and `qwen-38 plan` says when none does.
 - `mac`, 32 GB or more: `-ngl 99` with the Q8_0 MTP head; about 17.8 GB resident, 54-57 tok/s short and about 33 tok/s at 40k tokens of context on an M4 Max.
@@ -80,6 +80,7 @@ The server runs inside WSL, next to opencode, so the provider URL is plain `loca
 Keep the weights on WSL's own disk (the default path does), never under `/mnt/c`.
 Today's model is the IsValorum abliterated APEX-I MiniPlus V2.1 quant of the Qwen3.8-35B-A3B distill (14.7 GB, 3B active parameters) with its MTP draft head and chat template, under `~/.local/share/local-llm/`.
 `harness/managed.json` `opencode.provider` is the one place for the port (8089), model id (`qwen-38`) and context (131072); `harness/apply.py` writes it as `providers.llamacpp` and `llm/local_llm.py` reads it for the server flags.
+`codex.provider` derives from that same spec: `harness/apply.py` writes `model_providers.llamacpp` into `~/.codex/config.toml` (`wire_api = "responses"`: current Codex rejects `chat`, and llama-server serves `/v1/responses`) and `model`/`model_provider` into `~/.codex/local-qwen.config.toml`, the file `codex --profile local-qwen` layers over the base config.
 `qwen-38` starts `llama-server` in the background (log in `~/.local/state/local-llm/`), waits for `/health`, then runs `opencode mini -m llamacpp/qwen-38`; `qwen-38 up` only starts it, and the opencode TUI picks `llamacpp/qwen-38` from `/models`.
 Memory: one slot, q8_0 KV cache, and `--sleep-idle-seconds 900` unloads the weights after idle time, so a server left running holds none.
 Docker Model Runner is not used: on a Mac it wraps the same llama.cpp but needs Docker Desktop, which the Tools section keeps off machines by license.
