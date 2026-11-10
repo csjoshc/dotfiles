@@ -132,6 +132,7 @@
     }
   },
   "devin": {
+    "attribution": false,
     "gate": {
       "matcher": "^(exec|write_to_process|mcp_call_tool|mcp__.*)$",
       "timeout": 5,

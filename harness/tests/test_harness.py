@@ -436,6 +436,43 @@ class DevinTests(HarnessCase):
         path.write_text(json.dumps(data))
         return path
 
+    @pytest.mark.pure
+    def test_default_apply_disables_devin_attribution(self):
+        self.install("devin")
+        result = self.apply()
+        self.assertEqual(result.returncode, 0, result.stdout)
+        path = self.home / ".config/devin/config.json"
+        self.assertIs(json.loads(path.read_text()).get("attribution"), False)
+        before = path.read_bytes()
+        self.assertEqual(self.apply().returncode, 0)
+        self.assertEqual(path.read_bytes(), before)
+
+    @pytest.mark.pure
+    def test_devin_attribution_drift_and_repair_preserve_other_settings(self):
+        unrelated = {"agent": {"model": "keep"}, "hooks": {"Stop": [
+            {"hooks": [{"type": "command", "command": "/owned/status"}]}]}}
+        path = self.devin(unrelated)
+        for override, label in (({}, "MISSING"), ({"attribution": True}, "DRIFT"),
+                                ({"attribution": 0}, "DRIFT")):
+            with self.subTest(override=override):
+                path.write_text(json.dumps({**unrelated, **override}))
+                before = path.read_bytes()
+                check = self.apply("--check", "devin.attribution")
+                self.assertEqual(check.returncode, 1)
+                self.assertIn(f"{label:8} devin.attribution", check.stdout)
+                self.assertEqual(path.read_bytes(), before)
+                dry = self.apply("--dry-run", "devin.attribution")
+                self.assertEqual(dry.returncode, 0)
+                self.assertIn("would    devin.attribution", dry.stdout)
+                self.assertEqual(path.read_bytes(), before)
+                self.assertEqual(self.apply("devin.attribution").returncode, 0)
+                self.assertEqual(json.loads(path.read_text()), {**unrelated, "attribution": False})
+                self.assertEqual(self.apply("--check", "devin.attribution").returncode, 0)
+                before, backups = path.read_bytes(), self.backups(path.parent)
+                self.assertEqual(self.apply("devin.attribution", "--stamp", "again").returncode, 0)
+                self.assertEqual(path.read_bytes(), before)
+                self.assertEqual(self.backups(path.parent), backups)
+
     def test_devin_gate_runs_the_script_directly_with_devin_tool_names(self):
         path = self.devin({})
         self.apply("devin.gate")
