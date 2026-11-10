@@ -11,7 +11,7 @@ Reopening one needs failure evidence or a changed precondition.
 
 | Topic | Decisions |
 |---|---|
-| [Planning and worktrees](./decisions/workflow.md) | DRY-001, DRY-006, DRY-007, DRY-008 |
+| [Planning and worktrees](./decisions/workflow.md) | DRY-001, DRY-006, DRY-007, DRY-008, DRY-022 |
 | [Tests and CI](./decisions/testing.md) | DRY-003, DRY-004, DRY-005, DRY-019 |
 | [Skills and harness](./decisions/skills-harness.md) | DRY-002, DRY-012, DRY-016 |
 | [Terminals](./decisions/terminals.md) | DRY-013, DRY-014, removed frontends |
