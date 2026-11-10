@@ -233,3 +233,12 @@ def test_the_pack_hook_gets_its_context_and_dry_run(lib, tmp_path):
     log.write_text("")
     lib.run("packs_install_all", dry=True)
     assert log.read_text().splitlines() == [f"{context} args=--dry-run"]
+
+
+def test_the_local_model_is_a_la_carte(sandbox):
+    h = sandbox.home("h")
+    plain = sandbox.run(h, "--dry-run")
+    assert not has_line(r"qwen-38|local_llm", plain), plain
+    out = sandbox.run(h, "--local-llm", "--dry-run")
+    assert has_line(r"qwen-38", out) and has_line(r"local_llm\.py pull", out), out
+    assert not (h / ".local/bin/qwen-38").is_symlink(), "a dry run links nothing"

@@ -308,6 +308,19 @@
       "activate": {"kind": "none", "safe": true, "hint": "check the tab bar, then update WEZTERM_KNOWN_GOOD in utils/lib/status.sh"}
     },
     {
+      "id": "local-llm",
+      "title": "qwen-38 local model (opt-in: --local-llm on bootstrap.sh or bootstrap-wsl.sh)",
+      "platforms": ["mac", "linux"],
+      "installed": ["utils/lib/check.sh", "local-llm-installed"],
+      "owns": [
+        "llm/**"
+      ],
+      "check": ["utils/lib/check.sh", "local-llm"],
+      "apply": ["python3", "llm/local_llm.py", "pull"],
+      "activate": {"kind": "none", "safe": true, "hint": "a missing llama-server or link: rerun bootstrap with --local-llm"},
+      "risk": "ask"
+    },
+    {
       "id": "brew-shadow",
       "title": "no command shadows Homebrew's",
       "platforms": ["mac"],

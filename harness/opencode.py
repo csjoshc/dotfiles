@@ -1,4 +1,4 @@
-"""OpenCode: the keys this repo owns in opencode.json (skill and secret rules), the gate, safety and edit-check plugins."""
+"""OpenCode: the keys this repo owns in opencode.json (skill and secret rules, the local llama.cpp provider), the gate, safety and edit-check plugins."""
 from __future__ import annotations
 
 from pathlib import Path
@@ -35,13 +35,32 @@ def merge_permissions(data: dict[str, Any], wanted: list[dict[str, str]]) -> str
     return "MISSING" if len(kept) > len(rules) else "DRIFT"
 
 
+def merge_provider(data: dict[str, Any]) -> str | None:
+    providers = data.get("providers", {})
+    if not isinstance(providers, dict):
+        raise Conflict("providers is not an object; left unchanged")
+    # Whole-entry ownership: a partly edited entry is drift, and the key is ours alone.
+    wanted = {k: v for k, v in SPEC["provider"].items() if k not in ("id", "_why")}
+    if providers.get(SPEC["provider"]["id"]) == wanted:
+        return None
+    label = "DRIFT" if SPEC["provider"]["id"] in providers else "MISSING"
+    data["providers"] = {**providers, SPEC["provider"]["id"]: wanted}
+    return label
+
+
 def run(ctx: Context, parts: set[str]) -> list[Result]:
     root = ctx.root("opencode")
     results = []
+    # One merge_json call: separate calls on a file the first one creates would back up that new file.
+    edits = []
     if "permissions" in parts:
         wanted = skills_rules() + deny_rules(ctx)
-        results += merge_json(ctx, root / "opencode.json",
-                              [("opencode.permissions", lambda d: merge_permissions(d, wanted))])
+        edits.append(("opencode.permissions", lambda d: merge_permissions(d, wanted)))
+    # qwen-38 is a la carte: its link, made by `./bootstrap.sh --local-llm`, is the opt-in.
+    if "provider" in parts and (ctx.home / ".local/bin/qwen-38").is_symlink():
+        edits.append(("opencode.provider", merge_provider))
+    if edits:
+        results += merge_json(ctx, root / "opencode.json", edits)
     if "gate" in parts:
         results.append(link(ctx, "opencode.gate", ADAPTERS / "opencode" / "merge-gate.ts",
                             root / "plugins" / "merge-gate.ts", root))
@@ -57,4 +76,4 @@ def run(ctx: Context, parts: set[str]) -> list[Result]:
     return results
 
 
-PARTS = ("permissions", "gate", "safety", "lint")
+PARTS = ("permissions", "provider", "gate", "safety", "lint")

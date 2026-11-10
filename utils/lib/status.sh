@@ -71,6 +71,20 @@ wezterm_build_status() {
   return 1
 }
 
+# qwen-38 is a la carte (./bootstrap.sh --local-llm): the link is the opt-in. Once it exists, the
+# server binary and the weights must too.
+LOCAL_LLM_LINK=$HOME/.local/bin/qwen-38
+local_llm_installed() { [[ -L $LOCAL_LLM_LINK ]]; }
+local_llm_status() {
+  local out rc=0
+  local_llm_installed || return 0
+  link_target_matches "$LOCAL_LLM_LINK" "$REPO/llm/local_llm.py" && [[ -e $LOCAL_LLM_LINK ]] \
+    || { echo "WRONG    $LOCAL_LLM_LINK does not link to $REPO/llm/local_llm.py"; rc=1; }
+  out=$(python3 "$REPO/llm/local_llm.py" check) || rc=1
+  [[ -z $out ]] || printf '%s\n' "$out"
+  return "$rc"
+}
+
 # OMP is not a cask, so brew bundle cannot install it. Any version counts: `omp update` moves it,
 # as /update does for the other agents, and the live tests are what catch a breaking release.
 omp_status() {

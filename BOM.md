@@ -58,6 +58,35 @@ States, activation and platform limits: [drift detection](docs/dt.md).
 | OpenCode desktop | cask `opencode-desktop` | CLI: `curl -fsSL https://opencode.ai/v2/install | bash`; installs a prebuilt binary to `~/.opencode/bin` |
 | Fonts | cask `font-jetbrains-mono-nerd-font` | terminal font names vary by frontend (`PARITY.md`); `windows/lib/fonts.ps1` owns Windows installation |
 
+## Local model
+
+Optional: nothing here is installed by a plain `./bootstrap.sh` or `bootstrap-wsl.sh`.
+`./bootstrap.sh --local-llm` (Mac) or `bash bootstrap-wsl.sh --local-llm` (Windows through WSL2, NVIDIA GPU) is the opt-in.
+It installs the server (`brew install llama.cpp`; in WSL the pinned llama.cpp CUDA 12.8 release from `llm/models.json`, under `~/.local/share/local-llm/llama.cpp/`), links `llm/local_llm.py` as `~/.local/bin/qwen-38`, downloads the weights (about 17 GB) and adds the opencode provider through `harness/apply.py`.
+The `qwen-38` link is the switch: `dt` skips the `local-llm` component and `harness/` skips `opencode.provider` where it is absent, and `dt` reports a missing binary or weights where it is present.
+To opt out, remove the link and the `providers.llamacpp` entry by hand.
+`llm/models.json` holds the tiers and pins each file by revision, size and sha256.
+A tier names a host kind, the least memory it needs and the `llama-server` flags that place the model; the largest tier the host fits wins, and `qwen-38 plan` says when none does.
+- `mac`, 32 GB or more: `-ngl 99` with the Q8_0 MTP head; about 17.8 GB resident, 54-57 tok/s short and about 33 tok/s at 40k tokens of context on an M4 Max.
+- `mac`, 24 GB: no MTP head, `--fit on --fit-target 256`.
+  Model, 128k q8_0 KV cache and compute buffers come to 15.4 GiB on Metal, inside the roughly 16 GiB working set macOS gives a 24 GB Mac (two thirds of RAM).
+  The head would add 1.5-2 GiB, so `--fit` would push expert layers to the CPU, and that measured 3x slower (54 to 13-20 tok/s), so the head is left out; without it everything stays on the GPU at 40-42 tok/s short and 31 tok/s at 30k tokens, 16.6 GB resident.
+  Measured on a 64 GB M4 Max with `llama-fit-params` and `--fit-target` set to leave a 16 GiB budget, not on a 24 GB machine: that leaves the real RAM pressure (macOS plus apps in the other 7 GB) untested.
+  Raising the limit (`sudo sysctl iogpu.wired_limit_mb=...`) is not needed and not set here.
+- `cuda` (Linux or WSL2): an NVIDIA GPU with 12 GB VRAM or more and 24 GB RAM visible to Linux (WSL2 defaults to half the host's RAM, so 64 GB hosts clear it); no `-ngl`, `--fit on --fit-target 512` and no MTP head, for the 24 GB Mac's reason: spilled experts cost more than the head gains.
+  Not measured on a GPU: on Metal the 128k context needs about 15.4 GiB, and a 16 GB card also needs CUDA's own buffers, so expect a spill of at most a few expert layers.
+Both run the same 128k context, so the opencode context limit stays one value.
+The server runs inside WSL, next to opencode, so the provider URL is plain `localhost`; a Windows-side server would need mirrored networking or a firewall rule and a second config.
+Keep the weights on WSL's own disk (the default path does), never under `/mnt/c`.
+Today's model is the IsValorum abliterated APEX-I MiniPlus V2.1 quant of the Qwen3.8-35B-A3B distill (14.7 GB, 3B active parameters) with its MTP draft head and chat template, under `~/.local/share/local-llm/`.
+`harness/managed.json` `opencode.provider` is the one place for the port (8089), model id (`qwen-38`) and context (131072); `harness/apply.py` writes it as `providers.llamacpp` and `llm/local_llm.py` reads it for the server flags.
+`qwen-38` starts `llama-server` in the background (log in `~/.local/state/local-llm/`), waits for `/health`, then runs `opencode mini -m llamacpp/qwen-38`; `qwen-38 up` only starts it, and the opencode TUI picks `llamacpp/qwen-38` from `/models`.
+Memory: one slot, q8_0 KV cache, and `--sleep-idle-seconds 900` unloads the weights after idle time, so a server left running holds none.
+Docker Model Runner is not used: on a Mac it wraps the same llama.cpp but needs Docker Desktop, which the Tools section keeps off machines by license.
+Ollama stays for its own models; it has no MTP or per-flag control over this model.
+Not exercised by bootstrap or tests: loading the model and a chat turn, and the whole `cuda` tier (no WSL machine was available when it was written).
+Bumping the model means a new revision and hashes in `llm/models.json`.
+
 ## Windows
 
 - WSL2 with an initialized Ubuntu-24.04 distro; `bootstrap.ps1` configures its Linux environment and native host.

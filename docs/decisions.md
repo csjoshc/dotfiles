@@ -15,7 +15,7 @@ Reopening one needs failure evidence or a changed precondition.
 | [Tests and CI](./decisions/testing.md) | DRY-003, DRY-004, DRY-005, DRY-019 |
 | [Skills and harness](./decisions/skills-harness.md) | DRY-002, DRY-012, DRY-016 |
 | [Terminals](./decisions/terminals.md) | DRY-013, DRY-014, removed frontends |
-| [Setup and packs](./decisions/setup-packs.md) | DRY-009, DRY-010, DRY-015, DRY-017, DRY-018, DRY-020, DRY-021 |
+| [Setup and packs](./decisions/setup-packs.md) | DRY-009, DRY-010, DRY-015, DRY-017, DRY-018, DRY-020, DRY-021, qwen-38 local model |
 
 DRY-011 is folded into [DRY-003](./decisions/testing.md#dry-003---no-hosted-ci-2026-11-02--2026-11-07).
 

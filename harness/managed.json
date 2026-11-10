@@ -94,6 +94,16 @@
     ],
     "safety": {
       "entry": "dist/index.js"
+    },
+    "provider": {
+      "_why": "llm/local_llm.py (qwen-38) reads the port, model id and context from here, so the server and opencode agree. V2 providers shape, unlike the tool-managed V1 provider.ollama. Applied only where `--local-llm` (bootstrap.sh, bootstrap-wsl.sh) linked qwen-38; one context for every host.",
+      "id": "llamacpp",
+      "name": "llama.cpp (local)",
+      "package": "@opencode/ai/providers/openai-compatible",
+      "settings": {"baseURL": "http://127.0.0.1:8089/v1"},
+      "models": {
+        "qwen-38": {"name": "Qwen3.8 35B-A3B (local)", "limit": {"context": 131072, "output": 16384}}
+      }
     }
   },
   "omp": {

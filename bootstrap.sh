@@ -5,7 +5,7 @@
 #   3 packs   install every registered pack, in NN order                     (private repos)
 #   4 sync    skill links and MCP definitions; native bindings are agent-reconciled
 # Usage: ./bootstrap.sh [--dry-run] [--add-pack <dir> [--order NN]]
-#          [--git-hooks] [--no-sync] [--wezterm]
+#          [--git-hooks] [--no-sync] [--wezterm] [--local-llm]
 #        ./bootstrap.sh --secrets | --fix-links | --remove-pack <name>
 #          | --add-vault <dir> [--update] | --capture-vault <dir> | --remove-vault <dir>
 #          (these run alone and exit)
@@ -21,6 +21,10 @@
 #   --remove-vault unregister a vault; its files are left alone.
 #   --no-sync      skip phase 4.
 #   --wezterm      also install WezTerm nightly (iTerm2 is the default terminal).
+#   --local-llm    a la carte local model: brew install llama.cpp, link `qwen-38`, apply its opencode
+#                  provider and download the weights for this machine's memory (llm/models.json,
+#                  about 17 GB, resumable, sha256-checked). Never started here. The link is the
+#                  opt-in that dt and harness/ look for; a plain run touches none of it.
 #   (harness)      on Mac every harness/apply.py part is applied each run, no opt-out; WSL still
 #                  gates its notify parts behind --agent-hooks.
 #   --git-hooks    run `pre-commit install` in this repo, so the gitleaks hook runs on
@@ -39,6 +43,7 @@ DRY=0
 SECRETS=0
 GITHOOKS=0
 WEZTERM=0
+LOCAL_LLM=0
 SYNC=1
 FIXLINKS=0
 INCOMPLETE=0
@@ -51,11 +56,12 @@ ADD_VAULT=""
 CAPTURE_VAULT=""
 REMOVE_VAULT=""
 UPDATE=0
-usage="use dt for status; setup accepts --dry-run, --add-pack <dir> [--order NN], --remove-pack <name>, --add-repo <dir>, --remove-repo <dir>, --add-vault <dir> [--update], --capture-vault <dir>, --remove-vault <dir>, --fix-links, --secrets, --no-sync, --wezterm and/or --git-hooks"
+usage="use dt for status; setup accepts --dry-run, --local-llm, --add-pack <dir> [--order NN], --remove-pack <name>, --add-repo <dir>, --remove-repo <dir>, --add-vault <dir> [--update], --capture-vault <dir>, --remove-vault <dir>, --fix-links, --secrets, --no-sync, --wezterm and/or --git-hooks"
 while (( $# )); do
   case $1 in
     --dry-run) DRY=1 ;;
     --wezterm) WEZTERM=1 ;;
+    --local-llm) LOCAL_LLM=1 ;;
     --secrets) SECRETS=1 ;;
     --git-hooks) GITHOOKS=1 ;;
     --no-sync) SYNC=0 ;;
@@ -260,6 +266,15 @@ elif (( DRY )); then
 else
   echo "opencode: installing CLI to ~/.opencode/bin"
   curl -fsSL https://opencode.ai/v2/install | OPENCODE_INSTALL_DIR="$HOME/.opencode/bin" bash -s -- --no-modify-path
+fi
+
+# Only with --local-llm, and before harness/ below, which writes the provider once the link exists.
+if (( LOCAL_LLM )); then
+  command -v llama-server >/dev/null || run brew install llama.cpp
+  link_to "$REPO/llm/local_llm.py" "$HOME/.local/bin/qwen-38" backup
+  if (( DRY )); then echo "[dry-run] python3 llm/local_llm.py pull"
+  else python3 "$REPO/llm/local_llm.py" pull || INCOMPLETE=1
+  fi
 fi
 
 # Phase 3, packs: register (once) and install every pack, in NN order.

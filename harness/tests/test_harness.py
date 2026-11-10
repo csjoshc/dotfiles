@@ -619,6 +619,30 @@ class DenyTests(HarnessCase):
         self.assertEqual(config.read_bytes(), before)
 
 
+    def test_opencode_provider_is_whole_entry_owned_and_follows_the_link(self):
+        config = self.home / ".config/opencode/opencode.json"
+        config.parent.mkdir(parents=True)
+        config.write_text(json.dumps({"providers": {"other": {"name": "kept"}}}))
+        self.assertNotIn("opencode.provider", self.apply("--check", "opencode.provider").stdout)
+        link = self.home / ".local/bin/qwen-38"
+        link.parent.mkdir(parents=True, exist_ok=True)
+        link.symlink_to(REPO / "llm/local_llm.py")
+        self.assertIn("MISSING  opencode.provider", self.apply("--check", "opencode.provider").stdout)
+        self.apply("opencode.provider", profile="wsl")
+        self.assertIn("llamacpp", config.read_text())
+        config.write_text(json.dumps({"providers": {"other": {"name": "kept"}}}))
+        self.apply("opencode.provider")
+        providers = json.loads(config.read_text())["providers"]
+        self.assertEqual(providers["other"], {"name": "kept"})
+        self.assertEqual(providers["llamacpp"]["models"]["qwen-38"]["limit"]["context"], 131072)
+        self.assertNotIn("id", providers["llamacpp"])
+        providers["llamacpp"]["settings"]["baseURL"] = "http://elsewhere/v1"
+        config.write_text(json.dumps({"providers": providers}))
+        self.assertIn("DRIFT    opencode.provider", self.apply("--check", "opencode.provider").stdout)
+        self.apply("opencode.provider")
+        self.assertEqual(self.apply("--check", "opencode.provider").returncode, 0)
+
+
 class CodexNotifyTests(HarnessCase):
     def setUp(self):
         super().setUp()

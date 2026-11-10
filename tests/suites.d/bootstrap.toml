@@ -84,6 +84,7 @@
 ]
 "tests/bootstrap/layers_test.py" = [
   "bootstrap.sh",
+  "llm/*",
   "utils/lib/check.sh",
   "utils/lib/common.sh",
   "utils/lib/links.sh",

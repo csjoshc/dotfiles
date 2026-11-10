@@ -1,0 +1,132 @@
+"""llm/local_llm.py picks a tier from memory, pins what it downloads and builds the server command."""
+import importlib.util
+import json
+from pathlib import Path
+
+import pytest
+
+REPO = Path(__file__).resolve().parents[2]
+spec = importlib.util.spec_from_file_location("local_llm", REPO / "llm/local_llm.py")
+assert spec and spec.loader
+llm = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(llm)
+
+pytestmark = pytest.mark.pure
+
+
+MAC = {"host": "mac", "ram": 64}
+RTX_4070_TI_SUPER = {"host": "cuda", "ram": 31, "vram": 16}
+
+
+def test_a_host_below_every_floor_gets_no_tier():
+    assert llm.pick_tier({"host": "mac", "ram": 16}) is None
+    assert llm.pick_tier({"host": "mac", "ram": 23}) is None
+    assert llm.pick_tier({"host": "cuda", "ram": 31, "vram": 8}) is None
+    assert llm.pick_tier({"host": "cuda", "ram": 16, "vram": 16}) is None
+    assert llm.pick_tier(None) is None
+
+
+def test_each_host_kind_gets_its_own_placement_and_the_same_model():
+    mac, cuda = llm.pick_tier(MAC), llm.pick_tier(RTX_4070_TI_SUPER)
+    assert mac["model"] == cuda["model"] and mac["revision"] == cuda["revision"]
+    assert mac["args"] == ["-ngl", "99"]
+    assert "-ngl" not in cuda["args"] and cuda["args"][:2] == ["--fit", "on"]
+    assert mac["mtp"] and "mtp" not in cuda, "a tight-memory tier drops the MTP head instead of spilling experts"
+    assert "--spec-type" in llm.server_cmd(mac) and "--spec-type" not in llm.server_cmd(cuda)
+
+
+def test_a_24_gb_mac_gets_the_headless_tier_and_a_larger_mac_keeps_mtp():
+    small, big = llm.pick_tier({"host": "mac", "ram": 24}), llm.pick_tier({"host": "mac", "ram": 32})
+    assert "mtp" not in small and big["mtp"]
+    assert small["args"][:2] == ["--fit", "on"] and big["args"] == ["-ngl", "99"]
+    assert llm.pick_tier({"host": "mac", "ram": 28}) == small
+
+
+
+def test_the_largest_tier_that_fits_wins(monkeypatch):
+    base = {"use": "qwen-38", "host": "cuda", "min_ram_gb": 24, "args": []}
+    small, big = {**base, "min_vram_gb": 12, "args": ["small"]}, {**base, "min_vram_gb": 24, "args": ["big"]}
+    monkeypatch.setitem(llm.CONFIG, "tiers", [small, big])
+    assert llm.pick_tier(RTX_4070_TI_SUPER)["args"] == ["small"]
+    assert llm.pick_tier({"host": "cuda", "ram": 64, "vram": 24})["args"] == ["big"]
+
+
+def test_every_file_a_tier_needs_is_pinned_by_size_and_sha256():
+    for tier in llm.CONFIG["tiers"]:
+        merged = {**llm.CONFIG["models"][tier["use"]], **tier}
+        assert len(merged["revision"]) == 40 and merged["model"] in merged["files"]
+        for meta in llm.needed(merged).values():
+            assert meta["size"] > 0 and len(meta["sha256"]) == 64
+    for meta in llm.CONFIG["servers"]["cuda"]["assets"].values():
+        assert len(meta["sha256"]) == 64
+
+
+def test_the_server_and_opencode_share_one_provider_entry():
+    managed = json.loads((REPO / "harness/managed.json").read_text())["opencode"]["provider"]
+    cmd = llm.server_cmd(llm.pick_tier(RTX_4070_TI_SUPER))
+    assert cmd[cmd.index("--alias") + 1] in managed["models"]
+    assert cmd[cmd.index("--port") + 1] == str(llm.PORT)
+    assert cmd[cmd.index("-c") + 1] == str(managed["models"][llm.ALIAS]["limit"]["context"])
+    assert cmd[cmd.index("--host") + 1] == "127.0.0.1"
+    for tier in (MAC, RTX_4070_TI_SUPER):
+        again = llm.server_cmd(llm.pick_tier(tier))
+        assert again[again.index("-c") + 1] == str(llm.CONTEXT) == "131072", "one context on every host"
+
+
+def test_present_needs_every_file_at_its_pinned_size(tmp_path, monkeypatch):
+    monkeypatch.setattr(llm, "DATA", tmp_path)
+    tier = {"repo": "a/b", "revision": "r" * 40, "model": "x.gguf", "mtp": "x.gguf", "template": "x.gguf",
+            "files": {"x.gguf": {"size": 3, "sha256": ""}}}
+    assert not llm.present(tier)
+    root = llm.tier_dir(tier)
+    root.mkdir(parents=True)
+    (root / "x.gguf").write_bytes(b"12")
+    assert not llm.present(tier)
+    (root / "x.gguf").write_bytes(b"123")
+    assert llm.present(tier)
+
+
+def test_a_corrupt_download_is_removed_and_reported(tmp_path, monkeypatch):
+    monkeypatch.setattr(llm, "DATA", tmp_path)
+    tier = {"repo": "a/b", "revision": "r" * 40}
+    part = llm.tier_dir(tier) / "x.gguf.part"
+    part.parent.mkdir(parents=True)
+    part.write_bytes(b"bad")
+    with pytest.raises(SystemExit, match="sha256 mismatch"):
+        llm.download(tier, "x.gguf", {"size": 3, "sha256": "0" * 64})
+    assert not part.exists()
+
+
+def test_a_failed_curl_is_retried_and_a_hung_one_is_aborted(monkeypatch):
+    calls = []
+
+    def fake_run(cmd, check):
+        calls.append(cmd)
+        if len(calls) < 3:
+            raise llm.subprocess.CalledProcessError(92, cmd)
+
+    monkeypatch.setattr(llm.subprocess, "run", fake_run)
+    monkeypatch.setattr(llm.time, "sleep", lambda _: None)
+    llm.curl_resume("https://example.invalid/x", Path("x.part"))
+    assert len(calls) == 3
+    assert "--speed-time" in calls[0] and "-C" in calls[0]
+
+
+def test_stop_never_signals_a_pid_that_is_not_llama_server(tmp_path, monkeypatch, capsys):
+    pidfile = tmp_path / "qwen-38.pid"
+    pidfile.write_text("4242")
+    monkeypatch.setattr(llm, "PIDFILE", pidfile)
+    monkeypatch.setattr(llm, "is_ours", lambda pid: False)
+    killed = []
+    monkeypatch.setattr(llm.os, "kill", lambda *a: killed.append(a))
+    llm.stop()
+    assert killed == [] and not pidfile.exists()
+    assert "not running" in capsys.readouterr().out
+
+
+def test_the_health_probe_ignores_proxy_environment(monkeypatch):
+    monkeypatch.setenv("http_proxy", "http://127.0.0.1:1")
+    monkeypatch.setenv("HTTP_PROXY", "http://127.0.0.1:1")
+    opener = llm.urllib.request.build_opener(llm.urllib.request.ProxyHandler({}))
+    assert not any(isinstance(h, llm.urllib.request.ProxyHandler) and h.proxies for h in opener.handlers)
+    assert not any(isinstance(h, llm.urllib.request.ProxyHandler) and h.proxies for h in llm.OPENER.handlers)
