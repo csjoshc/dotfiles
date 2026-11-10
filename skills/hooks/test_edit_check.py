@@ -311,8 +311,15 @@ def test_script_entry_point_reads_stdin(repo: Path) -> None:
     path.write_text("x = 1\nprint(missing_name)\n")
     payload = {"tool_name": "edit", "cwd": str(repo),
                "tool_input": {"file_path": "entry.py", "old_string": "a", "new_string": "b"}}
-    proc = subprocess.run([sys.executable, str(SCRIPT)], input=json.dumps(payload), capture_output=True,
-                          text=True, check=False, cwd="/", env=os.environ, timeout=30)
+    # The script's own 2 s probe and 5 s linter limits skip a file silently on a loaded host, so the
+    # child runs it as __main__ with every subprocess limit raised.
+    child = ("import runpy, subprocess, sys\n"
+             "run = subprocess.run\n"
+             "subprocess.run = lambda *a, **k: run(*a, **{**k, 'timeout': 120})\n"
+             "sys.argv = sys.argv[1:]\n"
+             "runpy.run_path(sys.argv[0], run_name='__main__')\n")
+    proc = subprocess.run([sys.executable, "-c", child, str(SCRIPT)], input=json.dumps(payload),
+                          capture_output=True, text=True, check=False, cwd="/", env=os.environ, timeout=120)
     assert proc.returncode == 0, proc.stderr
     assert context(proc.stdout).splitlines()[1:] == ["entry.py:2: F821 Undefined name `missing_name`"]
 
@@ -478,6 +485,7 @@ def cli(*args: str | Path) -> tuple[int, str]:
     out = io.StringIO()
     with pytest.MonkeyPatch.context() as patch, contextlib.redirect_stdout(out):
         patch.setattr(edit_check, "PROBE_TIMEOUT", 60.0)
+        patch.setattr(edit_check, "TOOL_TIMEOUT", 60.0)
         code = edit_check.main([str(arg) for arg in args])
     return code, out.getvalue()
 

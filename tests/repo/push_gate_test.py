@@ -154,31 +154,11 @@ def test_only_allowlisted_failures_pass(tmp_path):
 
 
 @pytest.mark.pure
-def test_only_suites_the_runner_marks_over_budget_only_are_excused(tmp_path):
-    root = tmp_path / "checkout"
-    over = ("tests/bootstrap/check_test.py::test_base_links unmarked 3.4s > 2.5s\n"
-            "fail bootstrap 141s (over budget only)\n"
-            "skills/todo/scripts/test_todo_git.py::test_landing slow 29.0s > 13.7s\n"
-            "fail skills 107s (over budget only)\n")
-    write_log(root, "loaded", code=1, body=over)
-    assert gate(root, allowlist="") == ""
-
-    # Without the marker an overrun is no excuse: the suite may also have failed in dt lint or Lua tests.
-    write_log(root, "loaded", code=1, body=over.replace("fail bootstrap 141s (over budget only)", "fail bootstrap 141s"))
-    assert "suite bootstrap" in gate(root, allowlist="")
-
-    # A marked suite that also names a failing test still blocks on that test.
-    write_log(root, "loaded", code=1,
-              body=over.replace("fail skills", "FAILED skills/x/test_y.py::test_z - boom\nfail skills"))
-    assert "skills/x/test_y.py::test_z" in gate(root, allowlist="")
-
-
-@pytest.mark.pure
-def test_a_suite_strict_failed_for_skipping_blocks_even_beside_a_budget_only_suite(tmp_path):
+def test_a_suite_strict_failed_for_skipping_blocks_even_beside_a_passing_suite(tmp_path):
     root = tmp_path / "checkout"
     body = ("skip wsl: missing: docker (start Docker Desktop or colima start) 1s\n"
             "strict: wsl skipped (missing: docker (start Docker Desktop or colima start))\n"
-            "fail skills 107s (over budget only)\n")
+            "pass skills 107s\n")
     write_log(root, "nodocker", code=1, body=body)
     assert "suite wsl skipped under --strict" in gate(root, allowlist="")
 

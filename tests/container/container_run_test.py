@@ -64,9 +64,13 @@ exec /usr/bin/id "$@"
 """
 
 
+# Only a bound for a hung run.sh: a loaded host took the 10 s one that used to be here.
+HUNG = 120
+
+
 def git(repo: Path, *args: str) -> None:
     subprocess.run(["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t", *args],
-                   check=True, capture_output=True, timeout=10)
+                   check=True, capture_output=True, timeout=HUNG)
 
 
 @pytest.fixture
@@ -100,7 +104,7 @@ def env(tmp_path: Path) -> Iterator[dict[str, str]]:
 
 def test_no_engine_reports_missing_docker(repo: Path, env: dict[str, str]):
     result = subprocess.run([repo / "tests/container/run.sh", "true"], env={**env, "FAKE_DOCKER_INFO": "1"},
-                            capture_output=True, text=True, timeout=10)
+                            capture_output=True, text=True, timeout=HUNG)
     assert (result.returncode, result.stderr) == (3, "missing: docker (start Docker Desktop or colima start)\n")
 
 
@@ -109,7 +113,7 @@ def run_once(repo: Path, env: dict[str, str]) -> tuple[subprocess.CompletedProce
     proc = subprocess.Popen([repo / "tests/container/run.sh", "true"], env=env, text=True,
                             stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     (Path(env["FAKE_DOCKER_DIR"]) / f"release-dotfiles-test-{proc.pid}").touch()
-    out, err = proc.communicate(timeout=10)
+    out, err = proc.communicate(timeout=HUNG)
     calls = (Path(env["FAKE_DOCKER_DIR"]) / "calls").read_text().splitlines()
     return subprocess.CompletedProcess(proc.args, proc.returncode, out, err), calls
 
@@ -149,13 +153,6 @@ def test_tree_has_tracked_edits_but_no_untracked_or_ignored_files(repo: Path, en
     assert sorted(members(Path(env["FAKE_DOCKER_DIR"]) / "build.tar")) == BUILD_CONTEXT
 
 
-def test_budget_mode_reaches_container(repo: Path, env: dict[str, str]):
-    result, calls = run_once(repo, {**env, "TEST_BUDGETS": "enforce"})
-    assert result.returncode == 0, result.stderr
-    [run] = [c.split() for c in calls if c.startswith("run ")]
-    assert ["-e", "TEST_BUDGETS"] in [run[i:i + 2] for i in range(len(run))]
-
-
 def test_orphaned_containers_are_removed_under_the_gate(repo: Path, env: dict[str, str]):
     # The name carries the owning pid: a dead owner's container goes, a live owner's (a run on an older
     # helper that never took this gate) stays. This test's own pid is the live one; Linux pids stay below 4194304.
@@ -189,7 +186,7 @@ def commit_of(tar: Path) -> str:
 
 def test_clean_tree_resolves_head_once(repo: Path, env: dict[str, str]):
     head = subprocess.run(["git", "-C", str(repo), "rev-parse", "HEAD"], capture_output=True, text=True,
-                          check=True, timeout=10).stdout.strip()
+                          check=True, timeout=HUNG).stdout.strip()
     log = Path(env["FAKE_DOCKER_DIR"])
     # HEAD moves while the image builds, as a commit in another shell would.
     (log / "on-build").write_text(f"git -C '{repo}' -c user.name=t -c user.email=t@t commit -q --allow-empty -m moved\n")
@@ -208,7 +205,7 @@ def start(repo: Path, env: dict[str, str], tmp_path: Path, tag: str,
                                 preexec_fn=lambda: signal.signal(signal.SIGINT, sigint))
 
 
-def wait_for(check: Callable[[], bool], what: str, timeout: float = 5) -> None:
+def wait_for(check: Callable[[], bool], what: str, timeout: float = HUNG) -> None:
     deadline = time.monotonic() + timeout
     while not check():
         assert time.monotonic() < deadline, f"timed out waiting for {what}"
@@ -228,7 +225,7 @@ def runs() -> Iterator[list[subprocess.Popen[bytes]]]:
         # macOS answers EPERM, not ESRCH, for a group whose members have all exited.
         with contextlib.suppress(ProcessLookupError, PermissionError):
             os.killpg(proc.pid, signal.SIGKILL)
-        proc.wait(timeout=5)
+        proc.wait(timeout=HUNG)
 
 
 @pytest.mark.slow
@@ -244,7 +241,7 @@ def test_second_run_waits_and_names_holder(repo: Path, env: dict[str, str], tmp_
     time.sleep(0.3)  # long enough for a second run that ignored the gate to reach docker run
     assert events(env) == [f"run-start dotfiles-test-{first.pid}"]
     (Path(env["FAKE_DOCKER_DIR"]) / f"release-dotfiles-test-{first.pid}").touch()
-    assert (first.wait(timeout=5), second.wait(timeout=5)) == (0, 0)
+    assert (first.wait(timeout=HUNG), second.wait(timeout=HUNG)) == (0, 0)
     assert events(env) == [f"run-{e} dotfiles-test-{p}" for p in (first.pid, second.pid) for e in ("start", "end")]
     assert (tmp_path / "second.err").read_text() == line
 
@@ -259,7 +256,7 @@ def test_killed_holder_releases_gate(repo: Path, env: dict[str, str], tmp_path: 
     (Path(env["FAKE_DOCKER_DIR"]) / f"release-dotfiles-test-{second.pid}").touch()
     wait_for(lambda: "waiting for the container gate" in (tmp_path / "second.err").read_text(), "the waiting line")
     os.killpg(first.pid, signal.SIGKILL)
-    assert second.wait(timeout=5) == 0
+    assert second.wait(timeout=HUNG) == 0
     assert f"run-end dotfiles-test-{second.pid}" in events(env)
 
 
@@ -275,7 +272,7 @@ def test_gate_ignores_tmpdir(repo: Path, env: dict[str, str], tmp_path: Path, ru
     (Path(env["FAKE_DOCKER_DIR"]) / f"release-dotfiles-test-{second.pid}").touch()
     wait_for(lambda: "waiting for the container gate" in (tmp_path / "second.err").read_text(), "the waiting line")
     (Path(env["FAKE_DOCKER_DIR"]) / f"release-dotfiles-test-{first.pid}").touch()
-    assert (first.wait(timeout=5), second.wait(timeout=5)) == (0, 0)
+    assert (first.wait(timeout=HUNG), second.wait(timeout=HUNG)) == (0, 0)
     assert events(env) == [f"run-{e} dotfiles-test-{p}" for p in (first.pid, second.pid) for e in ("start", "end")]
 
 
@@ -288,6 +285,6 @@ def test_interrupt_removes_container(repo: Path, env: dict[str, str], tmp_path: 
     runs.append(run)
     wait_for(lambda: f"run-start dotfiles-test-{run.pid}" in events(env), "the container")
     os.kill(run.pid, signal.SIGINT)
-    assert run.wait(timeout=5) == 130
+    assert run.wait(timeout=HUNG) == 130
     calls = (Path(env["FAKE_DOCKER_DIR"]) / "calls").read_text().splitlines()
     assert f"rm -f dotfiles-test-{run.pid}" in calls

@@ -35,7 +35,8 @@ Over 10 runs: 8 of 10 ended `(over budget only)` at a cost of 4 min per push.
 Ignoring the gate's budget checks paid no ROI.
 
 **Decision:** `--strict` runs suites concurrently (like every other mode).
-`--budgets` is the separate serialized run for test changes or slow suites.
+`--budgets` was the separate serialized run for test changes or slow suites.
+Superseded: wall-clock budgets and `--budgets` were deleted, and load-dependent tests carry the `timing` marker instead (2026-11-09).
 
 Rejected: budgets on CPU time / per-suite (less certain payoff than removing from push path); concurrent pre-commit hooks (6 s → 3 s at best, not worth complexity).
 

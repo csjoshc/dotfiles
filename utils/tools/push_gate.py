@@ -5,7 +5,7 @@ pre-commit runs this at the pre-push stage. It reads git's ref list itself and h
 first pushed ref, as PRE_COMMIT_* variables; run as a plain git pre-push hook, it reads every ref on stdin.
 Logs are longrun.sh logs in this checkout's .agent-local/logs. A failing log still counts when every
 failure it shows is listed in the pushed tree's tests/known-failures.toml and it shows as many as pytest
-counted; a suite tests/run.sh marks as failing over budget only never blocks. It never runs the suite.
+counted. It never runs the suite.
 """
 
 import fnmatch
@@ -32,8 +32,6 @@ RUNNING, DIED = "running", "died"
 SUITE = re.compile(r"^(pass|fail|skip) ([a-z0-9_]+)\b")
 STRICT_SKIP = re.compile(r"^strict: ([a-z0-9_]+) skipped")
 LONGRUN = re.compile(r"^longrun: \S+ in (.+?): (.*)$")
-# tests/run.sh prints this only when pytest's budget check was a suite's sole failure.
-BUDGET_ONLY = "(over budget only)"
 PYTEST = re.compile(r"^(?:FAILED|ERROR|SUBFAILED\([^)]*\)) (\S+::\S+)")
 UNITTEST = re.compile(r"^(?:FAIL|ERROR): \S+ \(([^)]+)\)")
 # pytest's last line (`2 failed, 9 passed, 1 error in 4.2s`); a suite naming fewer ids than it counts
@@ -125,8 +123,7 @@ def strict_logs(root: Path, tree: str) -> Iterator[tuple[Path, int | str]]:
 def failures(text: str, code: int) -> list[tuple[str, str]]:
     """(kind, id) of each failure inside a failing suite's output; a failing suite with none it can
     name, one naming fewer than pytest counted, a suite --strict failed for being skipped, or a nonzero
-    exit with no failing suite is a failure of its own that no entry matches. A suite tests/run.sh marks
-    over budget only never blocks."""
+    exit with no failing suite is a failure of its own that no entry matches."""
     found: list[tuple[str, str]] = []
     block: list[tuple[str, str]] = []
     counted = 0
@@ -135,7 +132,7 @@ def failures(text: str, code: int) -> list[tuple[str, str]]:
         if match := SUITE.match(line):
             if match[1] == "fail":
                 failed_suite = True
-                if not block and not line.rstrip().endswith(BUDGET_ONLY):
+                if not block:
                     found.append(("suite", f"suite {match[2]} failed with no test id it names"))
                 elif len(block) < counted:
                     found.append(("suite", f"suite {match[2]} names {len(block)} of {counted} failed tests: "

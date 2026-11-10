@@ -1,0 +1,6 @@
+# Tests marked `timing`: they depend on wall-clock load, so `tests/run.sh --changed` leaves them out
+# and plain and --strict runs keep them. One entry per test, with the reason it cannot be made deterministic:
+#   [[test]]
+#   id = "tests/repo/example_test.py::test_name"
+#   reason = "asserts a 50 ms window"
+# tests/repo/timing_marker_test.py keeps this list and the marker in step.
