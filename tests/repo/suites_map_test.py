@@ -9,19 +9,17 @@ Not seen: the Python imports of a script a test runs (what utils/tools/dt.py imp
 directory, and paths built at run time.
 """
 
-import ast
 import fnmatch
 import functools
-import itertools
 import re
 import subprocess
 import sys
 import tomllib
-from collections.abc import Iterator
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import scope  # noqa: E402
+from reads import FILES, imports, named, sourced  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[2]
 SUITES = REPO / "tests/suites.toml"
@@ -126,14 +124,6 @@ def test_the_files_a_suite_loads_select_it():
     assert "wezterm" in selected("zsh/zshrc").groups  # wezterm/omp/e2e_test.py reads it
 
 
-FILES = set(TRACKED)
-DIRS = {d.as_posix() for p in TRACKED for d in Path(p).parents} - {"."}
-# Leads that start a path at the checkout: `./`, or a shell variable the tests set to it or a dir in it
-# (git_test.py and vscode_test.py set LIB to utils/lib/).
-AT_CHECKOUT = {"./": "", "$REPO/": "", "$repo/": "", "$LIB/": "utils/lib/"}
-PATH_TOKEN = re.compile(r"(\$\w+/|\./|/)?([\w.-]+(?:/[\w.-]+)*)")
-# `. "$REPO/utils/lib/common.sh"`, the way utils/lib/check.sh and the bootstrap scripts load a library.
-SOURCE_LINE = re.compile(r'^\s*(?:\.|source) "?\$(?:REPO|repo)/([\w./-]+)', re.MULTILINE)
 # A tracked path a test names without reading it: a fixture laid out like the checkout, an output needle,
 # a skip reason, or a utils/ folder that is only a LIB or sys.path root (each file there is mapped to the
 # tests that read it). One shape each, so a list is simpler than a rule per shape.
@@ -151,81 +141,12 @@ NOT_READS = {
 }
 
 
-@functools.cache
-def parsed(path: str) -> ast.Module:
-    return ast.parse((REPO / path).read_text())
-
-
-def at_checkout(node: ast.expr) -> bool:
-    # REPO and ROOT name the checkout; a lowercase name is a home, a tmp_path or a fixture repo.
-    return isinstance(node, ast.Name) and node.id.isupper()
-
-
-def strings(tree: ast.Module) -> Iterator[tuple[str, bool]]:
-    """Each string the code spells, docstrings aside, and whether it starts at the checkout: a pathlib join
-    onto a constant (`REPO / "utils" / "lib" / "common.sh"` is utils/lib/common.sh), or what follows `{REPO}` in an f-string."""
-    docstrings = set()
-    for node in ast.walk(tree):  # breadth first, so a docstring's owner comes before the docstring
-        if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
-            if node.body and isinstance(first := node.body[0], ast.Expr):
-                docstrings.add(id(first.value))
-        elif isinstance(node, ast.Constant) and isinstance(node.value, str) and id(node) not in docstrings:
-            yield node.value, False
-        elif isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div):
-            root: ast.expr = node
-            parts: list[ast.expr] = []
-            while isinstance(root, ast.BinOp) and isinstance(root.op, ast.Div):
-                parts.insert(0, root.right)
-                root = root.left
-            names = []
-            for part in parts:
-                if not (isinstance(part, ast.Constant) and isinstance(part.value, str)):
-                    break
-                names.append(part.value)
-            if names:
-                yield "/".join(names), at_checkout(root)
-        elif isinstance(node, ast.JoinedStr):
-            for before, part in itertools.pairwise(node.values):
-                if isinstance(before, ast.FormattedValue) and at_checkout(before.value) and isinstance(part, ast.Constant):
-                    yield str(part.value), True
-
-
-def paths_in(text: str, at_root: bool) -> Iterator[str]:
-    """The tracked files and dirs `text` names, relative to the checkout."""
-    for match in PATH_TOKEN.finditer(text):
-        lead, path = match.group(1) or "", match.group(2)
-        rooted = lead in AT_CHECKOUT or (at_root and match.start() == 0)
-        path = AT_CHECKOUT.get(lead, "") + path
-        # A one-segment dir (git, lib, zsh) is as often a command or a word, and a root-level file needs a
-        # spelling from the root: a bare README.md or AGENTS.md is as often in a home or a temp repo.
-        if (path in DIRS and "/" in path) or (path in FILES and ("/" in path or rooted)):
-            yield path
-
-
 def sources(test: str) -> tuple[list[str], list[str]]:
     """The code that runs for `test`: itself and the modules it imports from its own directory (dtcase.py),
     then the conftest.py of its directory and of each parent, all of which pytest loads for it."""
-    names = []
-    for node in ast.walk(parsed(test)):
-        if isinstance(node, ast.Import):
-            names += [alias.name for alias in node.names]
-        elif isinstance(node, ast.ImportFrom) and node.module:
-            names.append(node.module)
-    helpers = [h for h in (Path(test).with_name(f"{name}.py").as_posix() for name in names) if h in FILES]
+    helpers = [h for h in (Path(test).with_name(f"{name}.py").as_posix() for name in imports(test)) if h in FILES]
     conftests = [c for c in ((d / "conftest.py").as_posix() for d in Path(test).parents) if c in FILES]
     return [test, *helpers], conftests
-
-
-@functools.cache
-def named(path: str) -> frozenset[str]:
-    return frozenset(p for text, at_root in strings(parsed(path)) for p in paths_in(text, at_root))
-
-
-@functools.cache
-def sourced(script: str) -> frozenset[str]:
-    if not script.endswith(".sh"):
-        return frozenset()
-    return frozenset(p for p in SOURCE_LINE.findall((REPO / script).read_text()) if p in FILES)
 
 
 def reads(test: str) -> set[str]:
