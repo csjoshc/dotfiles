@@ -85,6 +85,35 @@ return {{}}
             )
             self.assertIn("SELECTED:herdr", result.stdout + result.stderr)
 
+    def test_titlebar_strip_shows_the_client_pane_title(self):
+        # The drawn titlebar renders no title itself; the bar's left status carries it.
+        for title, expected in (("notes - Herdr", "notes - Herdr"), ("", "default")):
+            with self.subTest(title=title):
+                output = self.inspect(f"""
+local handlers = {{}}
+wezterm.on = function(name, handler)
+  handlers[name] = handlers[name] or {{}}
+  table.insert(handlers[name], handler)
+end
+local platform = require("platform")
+for key, value in pairs(platform.detect("aarch64-apple-darwin")) do platform[key] = value end
+require("herdr_frontend").apply({{ keys = {{}}, set_environment_variables = {{ WSLENV = "" }} }})
+local status
+local tab = {{ get_title = function() return {json.dumps(title)} end }}
+local window = {{
+  active_tab = function() return tab end,
+  active_workspace = function() return "default" end,
+  set_left_status = function(_, text) status = text end,
+  active_pane = function() return {{}} end,
+  perform_action = function() end,
+  window_id = function() return 1 end,
+  maximize = function() end,
+}}
+for _, handler in ipairs(handlers["update-status"]) do pcall(handler, window) end
+print("LEFT-STATUS:" .. tostring(status):gsub("\\27.-\\109", ""))
+""")
+                self.assertIn(f"LEFT-STATUS: {expected} ", output)
+
     def test_windows_herdr_environment_survives_wsl_configuration(self):
         output = self.inspect("""
 local platform = require("platform")
