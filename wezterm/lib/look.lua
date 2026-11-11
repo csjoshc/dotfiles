@@ -43,10 +43,11 @@ local THEMES = {
 		ink = { green = "#327c21", yellow = "#996114", magenta = "#8839ef", cyan = "#13797e" },
 		bar = "#e6e9ef",
 		active = { "#1e66f5", "#eff1f5" },
-		inactive = { "#bcc0cc", "#6c6f85" },
-		hover = { "#acb0be", "#4c4f69" },
-		quiet = "#9ca0b0",
-		help = { group = "#9ca0b0", keys = "#996114", desc = "#4c4f69" },
+		-- surface2: one step darker than surface1 so inactive pills separate from the mantle bar.
+		inactive = { "#acb0be", "#5c5f77" },
+		hover = { "#9ca0b0", "#4c4f69" },
+		quiet = "#8c8fa1",
+		help = { group = "#8c8fa1", keys = "#996114", desc = "#4c4f69" },
 		-- 0.45 turns Latte's background mid-grey; a light overcast reads as dimmed.
 		inactive_pane = { saturation = 0.7, brightness = 0.85 },
 		-- Opaque paper, as in Obsidian: on a light background any wallpaper shows as grey haze.
@@ -175,8 +176,9 @@ function M.apply(config)
 		-- Native window controls sit above the tabs so moving the window has its own drag target.
 		-- Changing this on a live window leaves a stale layout with no tab bar; open a new window.
 		-- Match the terminal background without replacing native title-bar handling with
-		-- integrated buttons and WezTerm's tab-strip drag path.
-		config.window_decorations = "TITLE|RESIZE|MACOS_USE_BACKGROUND_COLOR_AS_TITLEBAR_COLOR"
+		-- integrated buttons and WezTerm's tab-strip drag path. Light mode keeps the native
+		-- titlebar: a flat paper-coloured bar blends into the window and reads washed out.
+		config.window_decorations = "TITLE|RESIZE" .. (M.theme == THEMES.dark and "|MACOS_USE_BACKGROUND_COLOR_AS_TITLEBAR_COLOR" or "")
 		-- The former 0.6cell left border reserved space for traffic lights inside the tab strip.
 		-- The former 6.5pt top border aligned the tabs with those integrated controls.
 		-- Native decorations reserve their own space, so neither offset belongs here now.

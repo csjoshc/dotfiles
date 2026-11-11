@@ -94,7 +94,8 @@ def test_active_pane_stands_out_against_dimmed_inactive_borders():
     assert dark["ui"]["accent"] == palette["catppuccin_mocha"]["sky"]
     assert light["ui"]["accent"] == palette["latte_ink"]["sky"]
     assert dark["theme"]["custom"]["surface1"] == palette["catppuccin_mocha"]["mantle"]
-    assert light["theme"]["custom"]["surface1"] == palette["catppuccin_latte"]["mantle"]
+    # Light keeps Latte's true surface1 so inactive tabs and borders stay readable on the bar.
+    assert light["theme"]["custom"]["surface1"] == palette["catppuccin_latte"]["surface1"]
     # The current space and focused agent rows in the sidebar need the same visible focus.
     assert dark["theme"]["custom"]["active_row_bg"] == palette["catppuccin_mocha"]["surface1"]
     assert light["theme"]["custom"]["active_row_bg"] == palette["catppuccin_latte"]["surface1"]
