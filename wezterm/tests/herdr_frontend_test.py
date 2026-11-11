@@ -110,9 +110,12 @@ local window = {{
   maximize = function() end,
 }}
 for _, handler in ipairs(handlers["update-status"]) do pcall(handler, window) end
+print("STATUS-RAW:" .. tostring(status))
 print("LEFT-STATUS:" .. tostring(status):gsub("\\27.-\\109", ""))
 """)
                 self.assertIn(f"LEFT-STATUS: {expected} ", output)
+                # Mocha sky #89dceb: Herdr's ui.accent, not the pill blue.
+                self.assertIn("38:2::137:220:235", output)
 
     def test_windows_herdr_environment_survives_wsl_configuration(self):
         output = self.inspect("""

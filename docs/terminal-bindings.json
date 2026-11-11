@@ -4,7 +4,7 @@
     "wezterm/lib/shortcuts.lua": "4088062137a589075e0e10355c4a5ab51cbe27357c6002736086d968965100d2",
     "wezterm/lib/platform.lua": "c8fe357fa4a05646ceadc8be6ac2d16771a60ce525b0d682e2dae2e1c81c54d1",
     "wezterm/export_bindings.lua": "2e980e0de47e9956beb757bd6d60eb8e483570082206030bc8e2c526bdd6e536",
-    "wezterm/lib/herdr_frontend.lua": "3de6d77fc9756eb452931ac14b9e2966a6b91e516810044ef073579e1741cb06",
+    "wezterm/lib/herdr_frontend.lua": "7193f5a9aa14255ed11b23d8604a76d022c465677fc3edd0b8892a78fd926b1a",
     "wezterm/herdr/bindings.json": "05db6449d19dc5a59c46a8192e0fa1fccf5fe390dfe9a5108bcafa174f7fc8d1"
   },
   "schema_version": 1,
