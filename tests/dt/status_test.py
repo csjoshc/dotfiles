@@ -39,6 +39,15 @@ class StatusTests(DtCase):
         self.assertEqual(by_id['secrets']['state'], 'ok')
         self.assertIn(message, by_id['secrets']['check_output'])
 
+    def test_outdated_package_advice_is_visible_without_failing(self):
+        message = 'outdated: codex; brew upgrade codex'
+        self.set_manifest(component('brew', owns=[], check=[sys.executable, '-c', f'print({message!r})']))
+        result = self.dt()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn(message, result.stdout)
+        by_id, _ = self.plan()
+        self.assertEqual(by_id['brew']['state'], 'ok')
+
     def test_nested_secrets_advice_is_visible_in_native_host_check_output(self):
         message = 'secrets: empty in work.env: EXAMPLE_TOKEN; fill it in'
         self.set_manifest(component('windows-host', owns=[],

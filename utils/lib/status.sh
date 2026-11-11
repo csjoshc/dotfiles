@@ -58,6 +58,18 @@ brew_shadow_status() {
   (( bad == 0 ))
 }
 
+# Fails only when a Brewfile package is missing. A newer upstream version is advice, printed as one
+# `outdated:` line that dt shows without failing: an upgrade can wait out the 7-day rule.
+brew_bundle_status() {
+  local missing listed outdated
+  missing=$(brew bundle check --no-upgrade --verbose --file="$REPO/Brewfile" 2>&1) || { echo "$missing"; return 1; }
+  # Brewfile names keep their tap (`tap/name`) and brew outdated may not, so compare the last part.
+  listed=$(brew bundle list --formula --cask --file="$REPO/Brewfile" 2>/dev/null | sed 's|.*/||' | sort -u)
+  outdated=$(brew outdated --quiet 2>/dev/null | sed 's|.*/||' | sort -u | comm -12 - <(printf '%s\n' "$listed") |
+    paste -sd' ' -)
+  [[ -z $outdated ]] || echo "outdated: ${outdated// /, }; brew upgrade $outdated"
+}
+
 # The tab bar inset and pill layout were checked on this nightly build; another build can shift
 # them. Prints one line and returns 1 when the installed WezTerm differs; silent when it matches
 # or is not installed. WEZTERM_APP overrides the binary (tests).

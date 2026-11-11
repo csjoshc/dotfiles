@@ -257,7 +257,7 @@
       "owns": [
         "Brewfile"
       ],
-      "check": ["brew", "bundle", "check", "--file=Brewfile"],
+      "check": ["bash", "utils/lib/check.sh", "brew"],
       "apply": ["brew", "bundle", "--no-upgrade", "--file=Brewfile"],
       "activate": {"kind": "none", "safe": true},
       "risk": "ask"

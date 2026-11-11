@@ -76,7 +76,8 @@ def build_seed(base: Path) -> None:
     bin_dir = base / "bin"
     bin_dir.mkdir()
     (bin_dir / "python3").symlink_to(sys.executable)
-    stub(bin_dir, "brew", 'if [ "$1" = bundle ] && [ "$2" != check ]; then touch "$DT_TEST_BREW_MARK"; fi; exit 0')
+    # The check reads (`bundle check`, `bundle list`); any other `bundle` call is the apply.
+    stub(bin_dir, "brew", 'case "$1 $2" in "bundle check"|"bundle list") ;; bundle*) touch "$DT_TEST_BREW_MARK" ;; esac; exit 0')
     stub(bin_dir, "code", "exit 0")
     stub(bin_dir, "defaults", "echo 0")
     stub(bin_dir, "dscl", 'echo "NFSHomeDirectory: $HOME"')
