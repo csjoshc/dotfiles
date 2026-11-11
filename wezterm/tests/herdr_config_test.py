@@ -21,6 +21,12 @@ def test_generated_configuration_keeps_native_attention_and_all_macro_bindings()
     assert config["keys"]["previous_agent"] == ["prefix+ctrl+p"]
     assert config["keys"]["copy_mode"] == ["prefix+[", "prefix+/"]
     assert config["ui"]["agent_panel_sort"] == "priority"
+    # The prompt line is where the eye already sits, so the tab row and its cwd/branch status go bottom.
+    assert config["ui"]["tab_bar_position"] == "bottom"
+    [status] = config["ui"]["tab_bar_right"]
+    assert status["type"] == "command"
+    assert status["command"].endswith("tab_status.sh") and Path(status["command"]).is_file()
+    assert config["ui"]["tab_bar_right_separator"] == " · "
     commands = {entry["key"]: entry for entry in config["keys"]["command"]}
     # Herdr runs these through a login shell, so the interpreter is the tooling one, never PATH's python3.
     interpreter = shlex.quote(module.tooling_python())
