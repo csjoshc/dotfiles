@@ -193,8 +193,10 @@ def close(client):
     pane = client.current()
     try:
         before = leases.snapshot(pane["pane_id"], client.env)
-    except (FileNotFoundError, ValueError):
+    except (OSError, ValueError):
         # A foreground leader can be mid-exec or mid-exit; retry once against a settled read.
+        # macOS reports a zombie (dead, unreaped) leader as ProcessLookupError, not
+        # FileNotFoundError, so the transient class is OSError, not just "missing".
         time.sleep(.1)
         before = leases.snapshot(pane["pane_id"], client.env)
     argv = before["argv"]
@@ -209,16 +211,18 @@ def close(client):
             time.sleep(.3)
             try:
                 now = leases.snapshot(pane["pane_id"], client.env)
-            except FileNotFoundError:
-                return
-            if (now["pid"], now["start"]) == (before["pid"], before["start"]):
+            except (OSError, ValueError):
+                # An agent Ctrl+C killed leaves an unreadable corpse for a moment; there is
+                # no exit text to send, but the pane still closes on the recheck below.
+                now = None
+            if now and (now["pid"], now["start"]) == (before["pid"], before["start"]):
                 client.call("pane.send_input", pane_id=pane["pane_id"], text=quit_command, keys=["Enter"])
             deadline = time.monotonic() + 5
             while time.monotonic() < deadline:
                 try:
                     if leases.process(before["pid"]).start != before["start"]:
                         break
-                except FileNotFoundError:
+                except OSError:
                     break
                 time.sleep(.1)
             # Only the agent wait gives the pane time to change, so only then is its identity
@@ -232,7 +236,7 @@ def close(client):
                 allowed = {(before["pid"], before["start"]), (before["root_pid"], before["root_start"])}
                 if now["root_start"] != before["root_start"] or (now["pid"], now["start"]) not in allowed:
                     raise ValueError("Herdr foreground changed while closing")
-            except FileNotFoundError:
+            except OSError:
                 pass
         client.close(pane["pane_id"])
     except HerdrError as error:
