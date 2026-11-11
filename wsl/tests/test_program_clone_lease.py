@@ -1,8 +1,10 @@
 """Receipt policy complements installed Treehouse/PTY fan-out acceptance."""
+import ast
 import importlib.util
 import io
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -354,6 +356,101 @@ class SweepTests(unittest.TestCase):
             ])
             self.assertTrue((repo / '.git' / 'bootstrap-lease-sweep.lock').is_file())
             self.assertTrue((slots['dirty'] / 'draft.txt').exists())
+
+
+# The lease script's command line and import surface, as the other folders use them.
+REPO = Path(__file__).resolve().parents[2]
+# One valid value list per declared flag; a caller flag missing here is a new contract to declare.
+FLAG_VALUES = {'--holder': [], '--native-argv': ['/lease', '["codex"]'], '--pane': [],
+               '--repository-root': ['/repo'], '--rollback': [], '--single': ['codex', '--model', 'm'],
+               '--sweep': ['/repo'], '--sweep-later': ['/repo']}
+
+
+def lease_command(*args):
+    return subprocess.run([sys.executable, str(LEASE.__file__), *args], capture_output=True, text=True,
+                          timeout=30, env=dict(os.environ, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM='1'))
+
+
+def caller_flags():
+    """Flags each caller passes to the lease script: Lua's `{ ..., lease_script, ... }` tables, shell's lines."""
+    lua = (REPO / 'wezterm/lib/panes.lua').read_text()
+    flags = {'lua': {flag for call in re.findall(r'lease_script,([^}]*)\}', lua)
+                     for flag in re.findall(r'"(--[a-z-]+)"', call)}}
+    for script in ('wsl/fanout.sh', 'wsl/clone.sh'):
+        flags[script] = set(re.findall(r'program_clone_lease\.py"? +(--[a-z-]+)', (REPO / script).read_text()))
+    return flags
+
+
+def test_every_caller_flag_is_declared():
+    flags = caller_flags()
+    assert flags['lua'] >= {'--holder', '--native-argv', '--repository-root', '--sweep'}, flags
+    assert flags['wsl/fanout.sh'] >= {'--pane', '--rollback', '--sweep-later'}, flags
+    assert flags['wsl/clone.sh'] >= {'--single'}, flags
+    parser = LEASE.build_parser()
+    for flag in set().union(*flags.values()):
+        parser.parse_args([flag, *FLAG_VALUES[flag]])
+    # Lua asks for the root and the holder in one start.
+    parser.parse_args(['--repository-root', '/repo', '--holder'])
+    # The argv after --single, or a bare cell, reaches clone() as given: `--` and words that look like flags too.
+    argv = ['opencode', '--', '--cd=keep literal', '--sweep']
+    assert parser.parse_args(['--single', *argv]).program == argv
+    assert parser.parse_args(argv).program == argv
+
+
+def test_holder_label_uses_the_prefix():
+    first, second = lease_command('--holder'), lease_command('--holder')
+    assert (first.returncode, second.returncode) == (0, 0), first.stderr + second.stderr
+    labels = [first.stdout.strip(), second.stdout.strip()]
+    assert all(re.fullmatch(LEASE.HOLDER_PREFIX + '[0-9a-f]+', label) for label in labels), labels
+    assert labels[0] != labels[1]
+    with tempfile.TemporaryDirectory() as plain:
+        both = lease_command('--repository-root', plain, '--holder')
+    assert both.returncode == 0, both.stderr
+    root, holder = both.stdout.splitlines()
+    assert root == 'null' and holder.startswith(LEASE.HOLDER_PREFIX), both.stdout
+
+
+def test_unknown_flag_fails_with_prefix():
+    # The parser refuses before any git, tmux or treehouse call, and names what it refused.
+    for args, prefix, named in ((['--bogus'], 'fanout: ', '--bogus'), (['--sweep', '/repo', '--holder'], 'sweep: ', '--holder'),
+                                (['--repository-root', '/repo', 'codex'], 'fanout: ', 'codex')):
+        result = lease_command(*args)
+        assert result.returncode == 1, (args, result)
+        assert result.stderr.startswith(prefix) and named in result.stderr and result.stdout == '', (args, result.stderr)
+    # A refusal after parsing keeps its mode's prefix.
+    single = lease_command('--single')
+    assert single.returncode == 1 and single.stderr.startswith('clone: '), single.stderr
+
+
+def importers_outside_wsl():
+    """{non-test module outside wsl/: names it takes from program_clone_lease}."""
+    found = {}
+    for directory, subdirectories, files in os.walk(REPO):
+        here = Path(directory)
+        subdirectories[:] = [d for d in subdirectories if not d.startswith(('.', '__'))
+                             and d != 'tests' and (here, d) != (REPO, 'wsl')]
+        for name in files:
+            if not name.endswith('.py') or name.startswith('test_') or name.endswith('_test.py'):
+                continue
+            tree = ast.parse((here / name).read_text())
+            aliases = {alias.asname or alias.name for node in ast.walk(tree) if isinstance(node, ast.Import)
+                       for alias in node.names if alias.name == 'program_clone_lease'}
+            names = {alias.name for node in ast.walk(tree)
+                     if isinstance(node, ast.ImportFrom) and node.module == 'program_clone_lease'
+                     for alias in node.names}
+            names |= {node.attr for node in ast.walk(tree) if isinstance(node, ast.Attribute)
+                      and isinstance(node.value, ast.Name) and node.value.id in aliases}
+            if names or aliases:
+                found[(here / name).relative_to(REPO).as_posix()] = names
+    return found
+
+
+def test_other_folders_import_only_public_names():
+    found = importers_outside_wsl()
+    assert set(found) >= {'iterm2/agent.py', 'wezterm/codex_hook.py', 'wezterm/wsl_bridge.py'}, found
+    private = {path: names - set(LEASE.__all__) for path, names in found.items() if names - set(LEASE.__all__)}
+    assert private == {}, f'add these to __all__ in wsl/program_clone_lease.py, or import them in wsl/ only: {private}'
+    assert sorted(LEASE.__all__) == sorted(set().union(*found.values())), 'an __all__ name no other folder imports'
 
 
 if __name__ == '__main__':

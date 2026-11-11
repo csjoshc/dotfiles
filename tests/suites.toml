@@ -145,6 +145,7 @@ covers = [
 [terminal]
 tests = ["tests/terminal"]
 covers = [
+  "bin/agent-notify.sh",
   "harness/claude.py",
   "skills/shared/scripts/side-pane.sh",
   "tests/terminal/*",
@@ -181,6 +182,7 @@ covers = [
 [wezterm]
 suite = "wezterm"
 covers = [
+  "bin/agent-notify.sh",
   "docs/terminal-bindings.json",
   "docs/terminal-bindings/*",
   "iterm2/*",

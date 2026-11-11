@@ -4,25 +4,17 @@
 # A folder's list is its interface: adding a line is the decision to let other folders depend on that file.
 # Patterns are fnmatch, `*` crosses `/`, and `dir/*` also covers a read of the directory itself.
 # Key `.` is the checkout root. One entry per line, sorted.
+# The [ratchet] table at the end is not a folder: see there.
 "." = [
   ".pre-commit-config.yaml",
   "Brewfile",
   "bootstrap.sh",
 ]
 bin = [
-  "bin/guard/protect-branches.sh",
-  "bin/guard/protect-refs.sh",
-  "bin/guard/reject-agent-trailer.sh",
-  "bin/guard/warn-leave-main.sh",
-  "bin/memory-context.sh",
-  "bin/notes-store-check.sh",
   "bin/secrets.py",
 ]
 config = [
-  "config/cc-safety-net/policy.json",
   "config/cc-safety-net/rules/*",
-  "config/global-agent-rules.md",
-  "config/skillshare.yaml",
 ]
 docs = [
   "docs/cli/*",
@@ -32,18 +24,11 @@ docs = [
 freebuff = [
   "freebuff/build-herdr.sh",
 ]
-fresh = [
-  "fresh/config.json",
-  "fresh/init.ts",
-  "fresh/themes/*",
-]
 git = [
   "git/gh-guard.sh",
   "git/gitconfig",
   "git/ignore",
-  "git/template/*",
   "git/tidy.py",
-  "git/tidy.sh",
 ]
 harness = [
   "harness/apply.py",
@@ -111,6 +96,7 @@ wezterm = [
   "wezterm/lib/herdr_frontend.lua",
   "wezterm/lib/platform.lua",
   "wezterm/lib/shortcuts.lua",
+  "wezterm/notify.sh",
   "wezterm/omp/herdr-state.js",
   "wezterm/omp/wezterm-notify.js",
   "wezterm/tests/*",
@@ -128,12 +114,38 @@ wsl = [
   "wsl/lib/packages.sh",
   "wsl/lib/packs.sh",
   "wsl/lib/shell.sh",
+  "wsl/notify.sh",
   "wsl/packages.apt",
   "wsl/procinfo.py",
   "wsl/program_clone_lease.py",
   "wsl/project_label.py",
   "wsl/terminal_target.py",
 ]
-zsh = [
-  "zsh/starship.toml",
+
+# Frozen baselines that may only shrink: a wildcard entry above, and a pair of top-level folders that read
+# each other (`a b`, a < b), fail when not listed here, and a listed one that is gone fails too.
+# Before adding a line, prefer a named file over a wildcard and one direction over a two-way pair.
+[ratchet]
+two_way = [
+  ". skills",
+  ". utils",
+  "bin utils",
+  "harness utils",
+  "harness wsl",
+  "utils wezterm",
+  "utils wsl",
+  "wezterm wsl",
+]
+wildcards = [
+  "config/cc-safety-net/rules/*",
+  "docs/cli/*",
+  "docs/terminal-bindings/*",
+  "iterm2/lib/*",
+  "iterm2/tests/*",
+  "obsidian/plugins/*",
+  "skills/hooks/adapters/*",
+  "skills/sync/*",
+  "utils/tools/*",
+  "wezterm/tests/*",
+  "wezterm/tmux/*",
 ]

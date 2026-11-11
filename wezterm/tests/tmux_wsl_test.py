@@ -61,7 +61,7 @@ class TmuxFrontendTests(unittest.TestCase):
         identity = self.tmux("display-message", "-p", "#{socket_path},#{pid},0").stdout.strip()
         env = dict(self.env, TMUX=identity, TMUX_PANE=self.pane, WEZTERM_PANE="98765")
         for state in ("waiting", "clear"):
-            result = subprocess.run(["bash", str(ROOT / "wsl/notify.sh"), state], env=env,
+            result = subprocess.run(["bash", str(ROOT / "bin/agent-notify.sh"), state], env=env,
                                     capture_output=True, text=True, timeout=10)
             self.assertEqual(result.returncode, 0, result.stderr)
             if state == "waiting":

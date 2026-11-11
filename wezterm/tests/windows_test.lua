@@ -391,7 +391,10 @@ local function fan_args(argv, outside_git)
 	util.find_bin = function(candidates) return candidates[1] end
 	wezterm.run_child_process = function(args)
 		local line = table.concat(args, " ")
-		if args[3] == "--repository-root" then return true, outside_git and "null" or wezterm.json_encode(dir), "" end
+		if args[3] == "--repository-root" then
+			-- Python's text stdout ends lines with CRLF on Windows.
+			return true, (outside_git and "null" or wezterm.json_encode(dir)) .. "\r\nbootstrap-fanout-0\r\n", ""
+		end
 		if args[3] == "--native-argv" then return true, args[5], "" end
 		if line:find("rev-parse --is-inside-work-tree", 1, true) then return true, "true\n", "" end
 		if line:find("branch --show-current", 1, true) then return true, "main\n", "" end

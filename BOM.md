@@ -139,7 +139,7 @@ Link targets are relative to each destination where the platform supports it.
 | `wezterm/herdr` | `~/.config/wezterm/herdr` | `bootstrap.sh` |
 | `wsl/herdr_worktree.py` | `~/.local/bin/herdr-worktree` (shows an agent's claimed worktree in Herdr's sidebar) | `bootstrap.sh` / `bootstrap-wsl.sh` |
 | `wezterm/tmux` | `~/.config/wezterm/tmux` | `bootstrap.sh` |
-| `wezterm/notify.sh` | `~/.local/bin/wezterm-notify` | `bootstrap.sh` |
+| `bin/agent-notify.sh` | `~/.local/bin/wezterm-notify` (WSL: `~/.local/bin/bootstrap-notify`; picks the tmux, iTerm2, WezTerm or WSL bridge backend per call) | `bootstrap.sh` / `bootstrap-wsl.sh` |
 | `wezterm/codex-notify.sh` | `~/.local/bin/wezterm-notify-codex` | `bootstrap.sh` |
 | `wezterm/opencode/wezterm-notify.js` | `~/.config/opencode/plugins/wezterm-notify.js` | `bootstrap.sh` |
 | `wezterm/omp/wezterm-notify.js` | `~/.omp/agent/extensions/wezterm-notify.js` | `harness/apply.py omp.notify` (Mac) |
@@ -169,7 +169,7 @@ Not links, on purpose:
 - Native PowerShell: the agent adds `agent-memory-context` to the existing all-hosts profile, invoking `bin/memory-context.sh` from the primary checkout through Git Bash.
   The profile also adds `%USERPROFILE%\.local\bin` to its process PATH when missing, so shells launched by an existing app can find the installed tools.
   Claude and Codex SessionStart callbacks invoke that function; reconcile Codex trust through `/hooks` before claiming it runs.
-- WSL (`Ubuntu-24.04`): `~/.zshrc.d/50-wezterm.zsh` -> `<checkout>/wezterm/wsl.zsh` and `~/.local/bin/wezterm-notify` -> `<checkout>/wezterm/notify.sh`, using the `/mnt/<drive>` path of the Windows checkout.
+- WSL (`Ubuntu-24.04`): `~/.zshrc.d/50-wezterm.zsh` -> `<checkout>/wezterm/wsl.zsh` and `~/.local/bin/wezterm-notify` -> `<checkout>/bin/agent-notify.sh`, using the `/mnt/<drive>` path of the Windows checkout.
 - WSL Linux Git diffs use `delta`, installed by `bootstrap-wsl.sh` from the release manifest in `wsl/packages.tsv`.
 
 ## Git guards

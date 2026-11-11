@@ -38,7 +38,9 @@ def handle(payload: bytes) -> None:
     try:
         event = json.loads(payload) if len(payload) <= LIMIT else None
         if isinstance(event, dict) and event.get("hook_event_name") == "PermissionRequest" and owned(os.getpid()):
-            subprocess.run(["bash", str(ROOT / "notify.sh"), "waiting"], stdin=subprocess.DEVNULL,
+            # The installed router, so a tmux pane reaches the tmux backend, not the GUI one. By absolute path:
+            # a Codex hook's PATH may lack ~/.local/bin, and a missing link is the OSError no-op below.
+            subprocess.run([str(Path.home() / ".local/bin/wezterm-notify"), "waiting"], stdin=subprocess.DEVNULL,
                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False, timeout=3)
     except (OSError, ValueError, KeyError, subprocess.SubprocessError):
         pass  # Optional status must never block a permission request or answer it.

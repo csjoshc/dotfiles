@@ -59,7 +59,8 @@ def test_only_a_descendant_of_a_foreground_local_tui_owns_the_pane(hook, table, 
 def test_a_permission_request_from_an_owner_flags_waiting_and_answers_nothing(hook, capsys):
     with patch.object(hook, "owned", return_value=True), patch.object(hook.subprocess, "run") as run:
         hook.handle(json.dumps(EVENT).encode())
-    assert run.call_args.args[0] == ["bash", str(REPO / "wezterm/notify.sh"), "waiting"]
+    # The installed link, by absolute path: a Codex hook's PATH may lack ~/.local/bin.
+    assert run.call_args.args[0] == [str(Path.home() / ".local/bin/wezterm-notify"), "waiting"]
     assert capsys.readouterr().out == ""
 
 

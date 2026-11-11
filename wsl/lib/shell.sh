@@ -1,56 +1,18 @@
 # shellcheck shell=bash
 # Caller provides REPO, DRY, STAMP, INCOMPLETE and utils/lib/common.sh.
 . "$REPO/linux/lib/shell.sh"
+. "$REPO/utils/lib/links.sh"
 wsl_default_shell_status() { linux_default_shell_status "$@"; }
 wsl_default_shell() { linux_default_shell "$@"; }
 wsl_git_setup() { linux_git_setup; }
+# The WSL list: the shared rows and the WSL-only ones from utils/lib/links.sh, sources made absolute.
 wsl_base_links() {
+  local i rows=("${SHARED_LINKS[@]}" "${WSL_LINKS[@]}")
   WSL_BASE_LINKS=()
-  WSL_BASE_LINKS+=(
-    "$REPO/wsl/zshrc" "$HOME/.zshrc"
-    "$REPO/zsh/starship.toml" "$HOME/.config/starship.toml"
-    "$REPO/fresh/config.json" "$HOME/.config/fresh/config.json"
-    "$REPO/fresh/init.ts" "$HOME/.config/fresh/init.ts"
-    "$REPO/fresh/themes" "$HOME/.config/fresh/themes"
-    "$REPO/git/ignore" "$HOME/.config/git/ignore"
-    # Every guard the template's hooks exec by name; a missing pre-push guard blocks every push.
-    "$REPO/bin/guard/protect-branches.sh" "$HOME/.config/git/protect-branches"
-    "$REPO/bin/guard/protect-refs.sh" "$HOME/.config/git/protect-refs"
-    "$REPO/bin/guard/reject-agent-trailer.sh" "$HOME/.config/git/reject-agent-trailer"
-    "$REPO/bin/guard/warn-leave-main.sh" "$HOME/.config/git/warn-leave-main"
-    "$REPO/git/template" "$HOME/.config/git/template"
-    # The global AGENTS.md tells agents to run `git tidy` after a merge, on every machine.
-    "$REPO/git/tidy.sh" "$HOME/.local/bin/git-tidy"
-    # skillshare's global config; the file says why it is hand-written and never `skillshare init`.
-    "$REPO/config/skillshare.yaml" "$HOME/.config/skillshare/config.yaml"
-    "$REPO/utils/tools/dt.py" "$HOME/.local/bin/dt"
-    "$REPO/wsl/tmux.conf" "$HOME/.tmux.conf"
-    "$REPO/wsl/notify.sh" "$HOME/.local/bin/bootstrap-notify"
-    "$REPO/wsl/clone.sh" "$HOME/.local/bin/bootstrap-clone"
-    "$REPO/wsl/fanout.sh" "$HOME/.local/bin/bootstrap-fanout"
-    "$REPO/wsl/scrollback.py" "$HOME/.local/bin/bootstrap-save-scrollback"
-    "$REPO/wsl/jump-agent.py" "$HOME/.local/bin/bootstrap-jump-agent"
-    "$REPO/wsl/select-pane.py" "$HOME/.local/bin/bootstrap-select-pane"
-    "$REPO/wsl/quick-select.py" "$HOME/.local/bin/bootstrap-quick-select"
-    "$REPO/wsl/open-file.py" "$HOME/.local/bin/bootstrap-open-file"
-    "$REPO/wsl/open-image.py" "$HOME/.local/bin/bootstrap-open-image"
-    "$REPO/wsl/inline-image.py" "$HOME/.local/bin/bootstrap-inline-image"
-    "$REPO/wsl/workspace.py" "$HOME/.local/bin/bootstrap-workspace"
-    "$REPO/wsl/herdr_worktree.py" "$HOME/.local/bin/herdr-worktree"
-    "$REPO/wsl/opencode/bootstrap-notify.js" "$HOME/.config/opencode/plugins/bootstrap-notify.js"
-    "$REPO/wsl/omp/bootstrap-notify.js" "$HOME/.omp/agent/extensions/bootstrap-notify.js"
-    "$REPO/bin/memory-context.sh" "$HOME/.local/bin/agent-memory-context"
-    # Agents check the notes-store link before touching the vault (BOM.md#obsidian).
-    "$REPO/bin/notes-store-check.sh" "$HOME/.local/bin/notes-store-check"
-    # cc-safety-net's user policy: our secret stores on top of its built-in .env and SSH rules.
-    "$REPO/config/cc-safety-net/policy.json" "$HOME/.cc-safety-net/policy.json"
-    # The global agent memory file is versioned in the repo; the harness pointers go through ~/AGENTS.md.
-    "$REPO/config/global-agent-rules.md" "$HOME/AGENTS.md"
-    "$HOME/AGENTS.md" "$HOME/.codex/AGENTS.md"
-    "$HOME/AGENTS.md" "$HOME/.config/opencode/AGENTS.md"
-    # Freebuff reads only the home dot-file, so the same file needs a second name for it.
-    "$HOME/AGENTS.md" "$HOME/.AGENTS.md"
-  )
+  for ((i=0; i<${#rows[@]}; i+=2)); do
+    abs_src "${rows[i]}"
+    WSL_BASE_LINKS+=("$REPLY" "${rows[i+1]}")
+  done
 }
 
 wsl_dotfiles_alias_setup() {

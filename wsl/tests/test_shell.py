@@ -300,12 +300,58 @@ class BaseTests(unittest.TestCase):
         self.assertEqual(self.run_base("wsl_default_shell").returncode, 0)
         self.assertEqual((self.home / "changes").read_text(), "changed\n")
 
+    def test_wsl_links_match_the_recorded_list(self):
+        # red-first: exempt characterization; the WSL list from before it was built from utils/lib/links.sh.
+        script = 'REPO=$1; . "$REPO/utils/lib/common.sh"; . "$REPO/wsl/lib/shell.sh"; wsl_base_links; printf "%s\\0" "${WSL_BASE_LINKS[@]}"'
+        out = subprocess.run(["bash", "-c", script, "test", str(self.repo)], env=self.env,
+                             capture_output=True, text=True, check=True).stdout.split("\0")[:-1]
+        short = [s.replace(f"{self.repo}/", "").replace(f"{self.home}/", "~/") for s in out]
+        self.assertEqual(sorted(zip(short[::2], short[1::2], strict=True)), sorted([
+            ("bin/agent-notify.sh", "~/.local/bin/bootstrap-notify"),
+            ("bin/guard/protect-branches.sh", "~/.config/git/protect-branches"),
+            ("bin/guard/protect-refs.sh", "~/.config/git/protect-refs"),
+            ("bin/guard/reject-agent-trailer.sh", "~/.config/git/reject-agent-trailer"),
+            ("bin/guard/warn-leave-main.sh", "~/.config/git/warn-leave-main"),
+            ("bin/memory-context.sh", "~/.local/bin/agent-memory-context"),
+            ("bin/notes-store-check.sh", "~/.local/bin/notes-store-check"),
+            ("config/cc-safety-net/policy.json", "~/.cc-safety-net/policy.json"),
+            ("config/global-agent-rules.md", "~/AGENTS.md"),
+            ("config/skillshare.yaml", "~/.config/skillshare/config.yaml"),
+            ("fresh/config.json", "~/.config/fresh/config.json"),
+            ("fresh/init.ts", "~/.config/fresh/init.ts"),
+            ("fresh/themes", "~/.config/fresh/themes"),
+            ("git/ignore", "~/.config/git/ignore"),
+            ("git/template", "~/.config/git/template"),
+            ("git/tidy.sh", "~/.local/bin/git-tidy"),
+            ("utils/tools/dt.py", "~/.local/bin/dt"),
+            ("wsl/clone.sh", "~/.local/bin/bootstrap-clone"),
+            ("wsl/fanout.sh", "~/.local/bin/bootstrap-fanout"),
+            ("wsl/herdr_worktree.py", "~/.local/bin/herdr-worktree"),
+            ("wsl/inline-image.py", "~/.local/bin/bootstrap-inline-image"),
+            ("wsl/jump-agent.py", "~/.local/bin/bootstrap-jump-agent"),
+            ("wsl/omp/bootstrap-notify.js", "~/.omp/agent/extensions/bootstrap-notify.js"),
+            ("wsl/open-file.py", "~/.local/bin/bootstrap-open-file"),
+            ("wsl/open-image.py", "~/.local/bin/bootstrap-open-image"),
+            ("wsl/opencode/bootstrap-notify.js", "~/.config/opencode/plugins/bootstrap-notify.js"),
+            ("wsl/quick-select.py", "~/.local/bin/bootstrap-quick-select"),
+            ("wsl/scrollback.py", "~/.local/bin/bootstrap-save-scrollback"),
+            ("wsl/select-pane.py", "~/.local/bin/bootstrap-select-pane"),
+            ("wsl/tmux.conf", "~/.tmux.conf"),
+            ("wsl/workspace.py", "~/.local/bin/bootstrap-workspace"),
+            ("wsl/zshrc", "~/.zshrc"),
+            ("zsh/starship.toml", "~/.config/starship.toml"),
+            ("~/AGENTS.md", "~/.AGENTS.md"),
+            ("~/AGENTS.md", "~/.codex/AGENTS.md"),
+            ("~/AGENTS.md", "~/.config/opencode/AGENTS.md"),
+        ]))
+
     def test_missing_source_and_foreign_git_symlink_fail_without_dangling_links(self):
+        # red-first: exempt characterization; validation runs over the whole list before any link.
         (self.repo / "zsh/starship.toml").unlink()
         p = self.run_base()
         self.assertNotEqual(p.returncode, 0)
-        self.assertIn("starship.toml", p.stdout + p.stderr)
-        self.assertFalse((self.home / ".config/starship.toml").is_symlink())
+        self.assertIn(f"base: missing {self.repo}/zsh/starship.toml", p.stderr)
+        self.assertEqual([path for path in self.home.rglob("*") if path.is_symlink()], [])
         other = self.home / "foreign"
         other.write_text("[user]\n name = Keep\n")
         (self.home / ".gitconfig").symlink_to(other)

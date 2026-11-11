@@ -38,11 +38,6 @@ local function python_missing()
 		return "Python runtime missing (dt up python-tooling), opened a shell"
 	end
 end
--- Same label prefix as program_clone_lease.py HOLDER_PREFIX: the sweep only returns leases it recognises.
-local function lease_holder()
-	return string.format("bootstrap-fanout-%x%06x", os.time(), math.random(0, 0xffffff))
-end
-
 -- Return the pool leases of clones whose program has exited, in the background, after the
 -- launch that triggered it. A lease otherwise lasts until someone runs `treehouse return`.
 -- A WSL pane's pool lives in Linux, so the bridge starts that sweep from the pane's own directory.
@@ -235,10 +230,12 @@ end
 local function lease_worktree(cwd)
 	if python_missing() then return nil, python_missing() end
 	-- Checked first so a plain folder gets a short message, not treehouse's raw git error.
-	local checked, root = wezterm.run_child_process({ native_python, lease_script, "--repository-root", cwd })
+	-- The same start labels the lease: the sweep returns only holders the lease script made.
+	local checked, answer = wezterm.run_child_process({ native_python, lease_script, "--repository-root", cwd, "--holder" })
 	if not checked then return nil, "Cannot verify the Git repository, opened a shell" end
-	if (root or ""):gsub("%s+$", "") == "null" then return cwd end
-	local parsed, value = pcall(wezterm.json_parse, root)
+	local root, holder = (answer or ""):match("^([^\r\n]*)\r?\n([^\r\n]+)")
+	if root == "null" then return cwd end
+	local parsed, value = pcall(wezterm.json_parse, root or "")
 	if not parsed or type(value) ~= "string" or value == "" then
 		return nil, "Cannot verify the Git repository, opened a shell"
 	end
@@ -249,7 +246,7 @@ local function lease_worktree(cwd)
 	local _, branch = wezterm.run_child_process({ "git", "-C", cwd, "branch", "--show-current" })
 	branch = (branch or ""):gsub("%s+$", "")
 	-- treehouse reads the repo from its working directory; git -C has no equivalent here.
-	local lease = { treehouse, "get", "--lease", "--no-fetch", "--lease-holder", lease_holder() }
+	local lease = { treehouse, "get", "--lease", "--no-fetch", "--lease-holder", holder }
 	local cmd = platform.is_windows
 		and { "cmd.exe", "/c", "cd", "/d", cwd, "&&", table.unpack(lease) }
 		or { "sh", "-c", 'cd "$1" && shift && exec "$@"', "sh", cwd, table.unpack(lease) }

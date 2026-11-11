@@ -1,4 +1,5 @@
 """Owned single-clone allocations and private fan-out process/lease receipts."""
+import argparse
 import json
 import os
 import re
@@ -9,13 +10,26 @@ import uuid
 from collections.abc import Callable, Iterator, Mapping
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, NoReturn
 
 import procinfo
 from herdr_backend import Client as HerdrClient
 from herdr_backend import active as in_herdr
 from herdr_backend import valid_pane as valid_herdr_pane
 from opencode_session_owner import explicit_session
+
+# What modules outside wsl/ may import (wezterm/wsl_bridge.py, wezterm/codex_hook.py, iterm2/agent.py);
+# wsl/ modules may use the rest. The command line is build_parser().
+__all__ = [
+    'allocate',
+    'new_holder',
+    'process',
+    'repository_root',
+    'rewrite',
+    'rollback',
+    'sweep_later',
+    'validate_session_launch',
+]
 
 Env = Mapping[str, str]
 Runner = Callable[..., str]
@@ -499,34 +513,79 @@ def clone(argv, env, *, wait_foreground=True, cwd=None):
                 rollback(receipt, env)
 
 
+class _Parser(argparse.ArgumentParser):
+    def error(self, message: str) -> NoReturn:
+        # A refusal like any other: exit 1 with one prefixed stderr line, not argparse's usage and exit 2.
+        raise ValueError(message)
+
+
+def build_parser() -> argparse.ArgumentParser:
+    """The command line wezterm/lib/panes.lua, wsl/fanout.sh and wsl/clone.sh call: one mode per call."""
+    parser = _Parser(prog='program_clone_lease.py', allow_abbrev=False,
+                     description='Clone a pane program into a leased worktree, and the steps around it.')
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--repository-root', metavar='DIR', help='print the repository root of DIR as JSON, null outside one')
+    mode.add_argument('--native-argv', nargs=2, metavar=('DESTINATION', 'ARGV_JSON'),
+                      help='print the JSON argv rewritten to run in DESTINATION')
+    mode.add_argument('--rollback', action='store_true', help='reclaim the unchanged allocation of the receipt on stdin')
+    mode.add_argument('--pane', action='store_true', help='print the pane of the receipt on stdin')
+    mode.add_argument('--sweep', metavar='DIR', help="return the idle clone leases of DIR's repository; print their paths")
+    mode.add_argument('--sweep-later', metavar='DIR', help='start that sweep in the background')
+    mode.add_argument('--single', action='store_true', help='clone PROGRAM into a split of this pane; print the new pane')
+    parser.add_argument('--holder', action='store_true',
+                        help='print a new lease holder label; with --repository-root, on the line after the root')
+    # A positional REMAINDER keeps a `--` inside the program argv on Python 3.12 to 3.15;
+    # an option's REMAINDER drops it on 3.12 (Ubuntu 24.04), so --single is a switch, not a list.
+    parser.add_argument('program', nargs=argparse.REMAINDER, metavar='PROGRAM',
+                        help='the argv to clone: with --single, or alone for one fan-out cell (receipt printed as JSON)')
+    return parser
+
+
+def main(arguments: list[str]) -> int:
+    parser = build_parser()
+    args = parser.parse_args(arguments)
+    env = dict(os.environ)
+    modal = any(getattr(args, name) not in (None, False) for name in
+                ('repository_root', 'native_argv', 'rollback', 'pane', 'sweep', 'sweep_later'))
+    if args.program and (modal or args.holder):
+        parser.error('unrecognized arguments: ' + ' '.join(args.program))
+    if args.holder and (modal or args.single) and args.repository_root is None:
+        parser.error('--holder goes alone or with --repository-root')
+    if args.repository_root is not None:
+        root = repository_root(env, args.repository_root)
+        print(json.dumps(str(root) if root else None))
+    elif args.native_argv:
+        destination, encoded = args.native_argv
+        argv = json.loads(encoded)
+        if not isinstance(argv, list) or not argv or not all(isinstance(arg, str) for arg in argv):
+            raise ValueError('foreground argv is unavailable')
+        validate_session_launch(argv)
+        print(json.dumps(rewrite(argv, destination)))
+    elif args.rollback:
+        return 0 if rollback(json.load(sys.stdin), env) else 1
+    elif args.pane:
+        pane = json.load(sys.stdin)['pane']
+        if not valid_pane(pane, env):
+            raise ValueError('invalid receipt pane')
+        print(pane)
+    elif args.sweep is not None:
+        print('\n'.join(sweep_once(env, args.sweep)))
+    elif args.sweep_later is not None:
+        sweep_later(env, args.sweep_later)
+    elif args.single:
+        print(clone(args.program, env, wait_foreground=False)['pane'])
+        sweep_later(env, os.getcwd())
+    elif not args.holder:
+        # A fan-out cell; fanout.sh sweeps once after the whole grid.
+        print(json.dumps(clone(args.program, env)))
+    if args.holder:
+        print(new_holder())
+    return 0
+
+
 if __name__ == '__main__':
     try:
-        if sys.argv[1:2] == ['--repository-root']:
-            root = repository_root(dict(os.environ), sys.argv[2])
-            print(json.dumps(str(root) if root else None))
-        elif sys.argv[1:2] == ['--native-argv']:
-            argv = json.loads(sys.argv[3])
-            if not isinstance(argv, list) or not argv or not all(isinstance(arg, str) for arg in argv):
-                raise ValueError('foreground argv is unavailable')
-            validate_session_launch(argv)
-            print(json.dumps(rewrite(argv, sys.argv[2])))
-        elif sys.argv[1:2] == ['--rollback']:
-            sys.exit(0 if rollback(json.load(sys.stdin), dict(os.environ)) else 1)
-        elif sys.argv[1:2] == ['--pane']:
-            pane = json.load(sys.stdin)['pane']
-            if not valid_pane(pane, os.environ):
-                raise ValueError('invalid receipt pane')
-            print(pane)
-        elif sys.argv[1:2] == ['--sweep']:
-            print('\n'.join(sweep_once(dict(os.environ), sys.argv[2])))
-        elif sys.argv[1:2] == ['--sweep-later']:
-            sweep_later(dict(os.environ), sys.argv[2])
-        elif sys.argv[1:2] == ['--single']:
-            print(clone(sys.argv[2:], dict(os.environ), wait_foreground=False)['pane'])
-            sweep_later(dict(os.environ), os.getcwd())
-        else:
-            # A fan-out cell; fanout.sh sweeps once after the whole grid.
-            print(json.dumps(clone(sys.argv[1:], dict(os.environ))))
+        sys.exit(main(sys.argv[1:]))
     except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
         detail = str(error) if isinstance(error, ValueError) else type(error).__name__
         prefix = {'--single': 'clone: ', '--sweep': 'sweep: '}.get(sys.argv[1] if sys.argv[1:] else '', 'fanout: ')

@@ -70,7 +70,7 @@ def worker(directory, label, nonce):
                     raise ValueError('Unexpected UAT agent status')
                 if value.get('agent_status', {}).get('state') != state:
                     import subprocess
-                    hook = REPO / 'wsl/notify.sh'
+                    hook = REPO / 'bin/agent-notify.sh'
                     result = subprocess.run(['bash', str(hook), state], check=False, timeout=15,
                                             env=dict(os.environ, BOOTSTRAP_AGENT_NAME='UAT'))
                     value['agent_status'] = dict(state=state, returncode=result.returncode)

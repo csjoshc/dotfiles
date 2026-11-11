@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# Agent hooks flag their pane through here: it picks the one backend that owns the pane, first match wins.
+#   tmux pane (no explicit id)        wsl/notify.sh: pane options, tint, banner (Mac and WSL)
+#   iTerm2 session                    wezterm/notify.sh
+#   WezTerm WSL pane                  the bridge the frontend exports as WEZTERM_WSL_BRIDGE (status file)
+#   native WezTerm pane               wezterm/notify.sh
+# Installed as wezterm-notify (Mac) and bootstrap-notify (WSL); a silent no-op anywhere else and in Herdr.
+#
+# Usage: wezterm-notify|bootstrap-notify waiting|done|ready|processing|idle|error|clear [pane id]
+set -u
+case ${1-} in
+  waiting | done | processing | idle | error | clear) state=$1 ;;
+  ready) state='done' ;;
+  *) echo "usage: ${0##*/} waiting|done|ready|processing|idle|error|clear [pane id]" >&2; exit 2 ;;
+esac
+[[ ${HERDR_ENV:-} == 1 ]] && exit 0
+REPO=$(dirname "$(dirname "$(realpath -- "${BASH_SOURCE[0]}")")")
+explicit=${2-}
+
+# tmux owns the inner pane even when a stale outer WezTerm pane id is present.
+if [[ -n ${TMUX-} && -n ${TMUX_PANE-} && -z $explicit ]]; then
+  # wezterm/tmux/tmux.conf exports the frontend; a Mac tmux started some other way still gets the WezTerm tint.
+  [[ $OSTYPE == darwin* ]] && export BOOTSTRAP_TMUX_FRONTEND=${BOOTSTRAP_TMUX_FRONTEND:-wezterm}
+  exec bash "$REPO/wsl/notify.sh" "$state"
+fi
+
+pane=${explicit:-${WEZTERM_PANE-}}
+if [[ $pane =~ ^[0-9]+$ ]]; then
+  # A numeric id is WezTerm even if ITERM_SESSION_ID was inherited. A WSL pane belongs to the native GUI,
+  # not a Unix mux server, and ConPTY cannot carry SetUserVar reliably; the bridge shares notify.ps1's record.
+  if [[ -n ${WEZTERM_WSL_BRIDGE-} && -n ${WEZTERM_AGENT_STATUS_DIR-} ]]; then
+    exec python3 "$WEZTERM_WSL_BRIDGE" notify "$state" "$pane"
+  fi
+  exec bash "$REPO/wezterm/notify.sh" "$state" ${explicit:+"$explicit"}
+fi
+# iTerm2: its own session, or a session id passed as the pane (opencode does).
+if [[ -n ${ITERM_SESSION_ID-} || $pane == *:* ]]; then
+  exec bash "$REPO/wezterm/notify.sh" "$state" ${explicit:+"$explicit"}
+fi
+exit 0
