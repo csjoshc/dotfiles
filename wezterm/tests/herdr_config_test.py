@@ -21,6 +21,12 @@ def test_generated_configuration_keeps_native_attention_and_all_macro_bindings()
     assert config["keys"]["previous_agent"] == ["prefix+ctrl+p"]
     assert config["keys"]["copy_mode"] == ["prefix+[", "prefix+/"]
     assert config["ui"]["agent_panel_sort"] == "priority"
+    # The prompt line is where the eye already sits, so the tab row and its cwd/branch status go bottom.
+    assert config["ui"]["tab_bar_position"] == "bottom"
+    [status] = config["ui"]["tab_bar_right"]
+    assert status["type"] == "command"
+    assert status["command"].endswith("tab_status.sh") and Path(status["command"]).is_file()
+    assert config["ui"]["tab_bar_right_separator"] == " · "
     commands = {entry["key"]: entry for entry in config["keys"]["command"]}
     # Herdr runs these through a login shell, so the interpreter is the tooling one, never PATH's python3.
     interpreter = shlex.quote(module.tooling_python())
@@ -88,7 +94,8 @@ def test_active_pane_stands_out_against_dimmed_inactive_borders():
     assert dark["ui"]["accent"] == palette["catppuccin_mocha"]["sky"]
     assert light["ui"]["accent"] == palette["latte_ink"]["sky"]
     assert dark["theme"]["custom"]["surface1"] == palette["catppuccin_mocha"]["mantle"]
-    assert light["theme"]["custom"]["surface1"] == palette["catppuccin_latte"]["mantle"]
+    # Light keeps Latte's true surface1 so inactive tabs and borders stay readable on the bar.
+    assert light["theme"]["custom"]["surface1"] == palette["catppuccin_latte"]["surface1"]
     # The current space and focused agent rows in the sidebar need the same visible focus.
     assert dark["theme"]["custom"]["active_row_bg"] == palette["catppuccin_mocha"]["surface1"]
     assert light["theme"]["custom"]["active_row_bg"] == palette["catppuccin_latte"]["surface1"]

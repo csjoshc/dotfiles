@@ -68,9 +68,16 @@ def render(mode="dark", home=None):
         colors.update(palette["latte_ink"])
     # Borders are one cell wide with no dim setting: a bright accent against inactive borders in
     # mantle, the palette colour nearest the pane background, is the only way to mark the active pane.
-    colors["active_row_bg"], colors["surface1"] = colors["surface1"], colors["mantle"]
+    # Latte skips the swap: surface1-as-mantle would wash the tab row and borders into the light bar.
+    colors["active_row_bg"] = colors["surface1"]
+    if mode != "light":
+        colors["surface1"] = colors["mantle"]
     lines.extend([
-        "[ui]", f"accent = {json.dumps(colors['sky'])}", 'agent_panel_sort = "priority"', 'tab_bar_position = "top"',
+        "[ui]", f"accent = {json.dumps(colors['sky'])}", 'agent_panel_sort = "priority"', 'tab_bar_position = "bottom"',
+        # Runs on the Herdr server with the focused pane's context; tab_status.sh prints "cwd · branch".
+        'tab_bar_right = [{ type = "command", command = ' + json.dumps(str(ROOT / "tab_status.sh")) +
+        ', interval_seconds = 2, timeout_seconds = 2 }]',
+        'tab_bar_right_separator = " · "',
         'window_title = "{workspace} - Herdr"', "show_agent_labels_on_pane_borders = true",
         # $worktree comes from wsl/herdr_worktree.py; Herdr hides the row while it is unset.
         "[ui.sidebar.agents]", 'rows = [["state_icon", "machine", "workspace", "tab"], ["agent"], '
