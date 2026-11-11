@@ -99,8 +99,10 @@ def test_close_sends_the_agents_own_exit_command(monkeypatch, argv, quit):
     client.close.assert_called_once_with("w1:p1")
 
 
-def test_close_retries_a_transient_snapshot_read(monkeypatch):
-    """A foreground leader mid-exit reads invalid once; the retry lands on the settled shell."""
+@pytest.mark.parametrize("exc", [FileNotFoundError, ProcessLookupError])
+def test_close_retries_a_transient_snapshot_read(monkeypatch, exc):
+    """A foreground leader mid-exit reads invalid once; the retry lands on the settled shell.
+    macOS reports a zombie as ProcessLookupError, which must retry like a missing process."""
     monkeypatch.syspath_prepend(str(ROOT / "wsl"))
     commands = importlib.import_module("herdr_commands")
     pane = dict(pane_id="w1:p1", terminal_id="terminal-1")
@@ -108,8 +110,61 @@ def test_close_retries_a_transient_snapshot_read(monkeypatch):
                   pid=200, start="foreground-generation")
     client = Mock(env={})
     client.current.return_value = pane
-    with patch.object(commands.leases, "snapshot", side_effect=[FileNotFoundError, before]):
+    with patch.object(commands.leases, "snapshot", side_effect=[exc, before]):
         commands.close(client)
+    client.close.assert_called_once_with("w1:p1")
+
+
+def test_close_treats_an_unreaped_agent_as_gone(monkeypatch):
+    """An exiting agent is a zombie until the shell reaps it; macOS reads a zombie as
+    OSError, not FileNotFoundError, so the wait must treat any unreadable read as gone."""
+    monkeypatch.syspath_prepend(str(ROOT / "wsl"))
+    commands = importlib.import_module("herdr_commands")
+    pane = dict(pane_id="w1:p1", terminal_id="terminal-1")
+    before = dict(argv=["devin"], root_pid=100, root_start="shell-generation",
+                  pid=200, start="foreground-generation")
+    after = dict(before, pid=100, start="shell-generation")
+    client = Mock(env={})
+    client.current.return_value = pane
+    client.get.return_value = pane
+    with (patch.object(commands.leases, "snapshot", side_effect=[before, before, after]),
+          patch.object(commands.leases, "process", side_effect=ProcessLookupError)):
+        commands.close(client)
+    client.close.assert_called_once_with("w1:p1")
+
+
+def test_close_ignores_an_unreadable_post_exit_snapshot(monkeypatch):
+    """The identity recheck's unreadable read counts like a missing process: close anyway."""
+    monkeypatch.syspath_prepend(str(ROOT / "wsl"))
+    commands = importlib.import_module("herdr_commands")
+    pane = dict(pane_id="w1:p1", terminal_id="terminal-1")
+    before = dict(argv=["devin"], root_pid=100, root_start="shell-generation",
+                  pid=200, start="foreground-generation")
+    client = Mock(env={})
+    client.current.return_value = pane
+    client.get.return_value = pane
+    with (patch.object(commands.leases, "snapshot", side_effect=[before, before, OSError]),
+          patch.object(commands.leases, "process", side_effect=FileNotFoundError)):
+        commands.close(client)
+    client.close.assert_called_once_with("w1:p1")
+
+
+def test_close_still_closes_when_the_ctrl_c_probe_is_unreadable(monkeypatch):
+    """The post-Ctrl+C probe can land on a dying leader: skip the exit text, still close.
+    An agent Ctrl+C already killed needs no exit command, but the pane must still close."""
+    monkeypatch.syspath_prepend(str(ROOT / "wsl"))
+    commands = importlib.import_module("herdr_commands")
+    pane = dict(pane_id="w1:p1", terminal_id="terminal-1")
+    before = dict(argv=["devin"], root_pid=100, root_start="shell-generation",
+                  pid=200, start="foreground-generation")
+    after = dict(before, pid=100, start="shell-generation")
+    client = Mock(env={})
+    client.current.return_value = pane
+    client.get.return_value = pane
+    with (patch.object(commands.leases, "snapshot", side_effect=[before, ProcessLookupError, after]),
+          patch.object(commands.leases, "process", side_effect=FileNotFoundError)):
+        commands.close(client)
+    assert not any(call.args[0] == "pane.send_input" for call in client.call.call_args_list)
     client.close.assert_called_once_with("w1:p1")
 
 
