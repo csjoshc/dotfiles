@@ -86,7 +86,7 @@ return {{}}
             self.assertIn("SELECTED:herdr", result.stdout + result.stderr)
 
     def test_titlebar_strip_shows_the_client_pane_title(self):
-        # The drawn titlebar renders no title itself; the bar's left status carries it.
+        # The drawn titlebar renders no title itself; the bar's right status carries it.
         for title, expected in (("notes - Herdr", "notes - Herdr"), ("", "default")):
             with self.subTest(title=title):
                 output = self.inspect(f"""
@@ -103,7 +103,7 @@ local tab = {{ get_title = function() return {json.dumps(title)} end }}
 local window = {{
   active_tab = function() return tab end,
   active_workspace = function() return "default" end,
-  set_left_status = function(_, text) status = text end,
+  set_right_status = function(_, text) status = text end,
   active_pane = function() return {{}} end,
   perform_action = function() end,
   window_id = function() return 1 end,
@@ -111,9 +111,9 @@ local window = {{
 }}
 for _, handler in ipairs(handlers["update-status"]) do pcall(handler, window) end
 print("STATUS-RAW:" .. tostring(status))
-print("LEFT-STATUS:" .. tostring(status):gsub("\\27.-\\109", ""))
+print("STATUS:" .. tostring(status):gsub("\\27.-\\109", ""))
 """)
-                self.assertIn(f"LEFT-STATUS: {expected} ", output)
+                self.assertIn(f"STATUS: {expected} ", output)
                 # Mocha sky #89dceb: Herdr's ui.accent, not the pill blue.
                 self.assertIn("38:2::137:220:235", output)
 
