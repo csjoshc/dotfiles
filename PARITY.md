@@ -45,6 +45,7 @@ iTerm2 and WezTerm are the supported pair and have none; Wave was removed on 202
 | Frontend | Review by | Keep only if, at that date | Otherwise |
 |---|---|---|---|
 | Herdr (WezTerm default; Mac normal launch verified) | 2026-12-06 | finish the remaining Windows and visual gates with the accepted differences below | review the Herdr default; retain explicit tmux/native backups rather than silently substituting one |
+| Rex (beta; Mac only; `rex/init.lua` binds the chords that differ from Rex's defaults, no binding-reference target or test suite yet) | 2026-12-11 | it is in daily use, and clone, fan-out, agent jump, broadcast, scrollback save and Shift+Enter (bound to callbacks or byte strings in `shortcuts.lua`) have Rex bindings or gap rows | remove `rex/` and the `~/.config/rex/init.lua` link |
 
 A kept frontend gets the next review date six months later.
 A new frontend starts with a row in this table, not in the parity table above.
