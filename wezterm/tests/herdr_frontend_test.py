@@ -99,12 +99,11 @@ local platform = require("platform")
 for key, value in pairs(platform.detect("aarch64-apple-darwin")) do platform[key] = value end
 require("herdr_frontend").apply({{ keys = {{}}, set_environment_variables = {{ WSLENV = "" }} }})
 local status
-local tab = {{ get_title = function() return {json.dumps(title)} end }}
+local pane = {{ get_title = function() return {json.dumps(title)} end }}
 local window = {{
-  active_tab = function() return tab end,
+  active_pane = function() return pane end,
   active_workspace = function() return "default" end,
   set_right_status = function(_, text) status = text end,
-  active_pane = function() return {{}} end,
   perform_action = function() end,
   window_id = function() return 1 end,
   maximize = function() end,

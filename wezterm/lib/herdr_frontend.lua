@@ -55,8 +55,8 @@ function M.apply(config)
 	config.window_frame.active_titlebar_fg = look.theme.sky
 	config.window_frame.inactive_titlebar_fg = look.theme.sky
 	wezterm.on("update-status", function(window)
-		local tab = window:active_tab()
-		local title = tab and tab:get_title() or ""
+		local pane = window:active_pane()
+		local title = pane and pane:get_title() or ""
 		if title == "" then title = window:active_workspace() end
 		window:set_right_status(wezterm.format({
 			{ Foreground = { Color = look.theme.sky } },
