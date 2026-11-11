@@ -9,6 +9,8 @@ brew "fzf"
 brew "zoxide"
 brew "zsh-autosuggestions"
 brew "zsh-syntax-highlighting"
+# Argument completer; zsh/zshrc sources it after compinit so its compdefs shadow stock ones.
+brew "carapace"
 brew "treehouse"
 # Mac WezTerm backends (wezterm/lib/frontend.lua): Herdr is the default, tmux the explicit backup.
 # Chafa encodes Kitty graphics for inline images under Herdr.

@@ -70,6 +70,9 @@ if [[ -n $HOME/.zcompdump(#qN.mh-24) ]]; then compinit -C; else compinit; fi
 (( $+commands[fzf] )) && _cached_init "$commands[fzf]" --zsh
 # z <part of a dir name> jumps to a visited dir; zi picks from history with fzf.
 (( $+commands[zoxide] )) && _cached_init "$commands[zoxide]" init zsh
+# Argument completer covering commands stock completions miss; where it overlaps, its
+# compdef wins (compinit ran above, so last registration wins - re-pin below to revert one).
+(( $+commands[carapace] )) && _cached_init "$commands[carapace]" _carapace zsh
 
 # Local overlay: sourced before the plugins because syntax-highlighting must load last.
 for _f in "$HOME"/.zshrc.d/*.zsh(N); do . "$_f"; done
