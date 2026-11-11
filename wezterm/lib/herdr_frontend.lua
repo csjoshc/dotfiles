@@ -39,6 +39,16 @@ function M.apply(config)
 	wezterm.add_to_config_reload_watch_list(dir .. "/bindings.json")
 	wezterm.add_to_config_reload_watch_list(dir .. "/config.py")
 	require("look").apply(config)
+	local look = require("look")
+	-- A drawn titlebar: the native one cannot be recoloured (system picks the text colour), so
+	-- Herdr mode trades it for a fancy-bar strip with no tabs — just integrated window buttons and
+	-- the window title in the active-pill blue. The strip stays the drag target for the window.
+	config.window_decorations = "INTEGRATED_BUTTONS|RESIZE"
+	config.enable_tab_bar = true
+	config.show_tabs_in_tab_bar = false
+	config.show_new_tab_button_in_tab_bar = false
+	config.window_frame.active_titlebar_fg = look.theme.active[1]
+	config.window_frame.inactive_titlebar_fg = look.theme.active[1]
 	-- Cmd+Shift+click: the `edit` macro splits fresh beside Herdr's focused pane, in that pane's
 	-- worktree. The Windows GUI only reaches WSL through wsl_bridge.py, which has no such operation yet.
 	require("links").apply(config, {
@@ -48,7 +58,6 @@ function M.apply(config)
 	})
 	require("shortcuts").apply(config, shortcuts)
 	require("mouse").apply(config)
-	config.enable_tab_bar = false
 	config.window_close_confirmation = "NeverPrompt"
 	config.notification_handling = "SuppressFromFocusedWindow"
 	config.initial_cols = 160

@@ -176,9 +176,9 @@ function M.apply(config)
 		-- Native window controls sit above the tabs so moving the window has its own drag target.
 		-- Changing this on a live window leaves a stale layout with no tab bar; open a new window.
 		-- Match the terminal background without replacing native title-bar handling with
-		-- integrated buttons and WezTerm's tab-strip drag path. Light mode keeps the native
-		-- titlebar: a flat paper-coloured bar blends into the window and reads washed out.
-		config.window_decorations = "TITLE|RESIZE" .. (M.theme == THEMES.dark and "|MACOS_USE_BACKGROUND_COLOR_AS_TITLEBAR_COLOR" or "")
+		-- integrated buttons and WezTerm's tab-strip drag path. The native alternative is a
+		-- transparent titlebar whose text colour follows the system, not the scheme.
+		config.window_decorations = "TITLE|RESIZE|MACOS_USE_BACKGROUND_COLOR_AS_TITLEBAR_COLOR"
 		-- The former 0.6cell left border reserved space for traffic lights inside the tab strip.
 		-- The former 6.5pt top border aligned the tabs with those integrated controls.
 		-- Native decorations reserve their own space, so neither offset belongs here now.
