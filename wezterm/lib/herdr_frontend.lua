@@ -43,12 +43,23 @@ function M.apply(config)
 	-- A drawn titlebar: the native one cannot be recoloured (system picks the text colour), so
 	-- Herdr mode trades it for a fancy-bar strip with no tabs — just integrated window buttons and
 	-- the window title in the active-pill blue. The strip stays the drag target for the window.
+	-- The bar renders no title text itself; the left-status slot carries the client pane's OSC
+	-- title ("space - Herdr"), falling back to the workspace name while the pane is still booting.
 	config.window_decorations = "INTEGRATED_BUTTONS|RESIZE"
 	config.enable_tab_bar = true
 	config.show_tabs_in_tab_bar = false
 	config.show_new_tab_button_in_tab_bar = false
 	config.window_frame.active_titlebar_fg = look.theme.active[1]
 	config.window_frame.inactive_titlebar_fg = look.theme.active[1]
+	wezterm.on("update-status", function(window)
+		local tab = window:active_tab()
+		local title = tab and tab:get_title() or ""
+		if title == "" then title = window:active_workspace() end
+		window:set_left_status(wezterm.format({
+			{ Foreground = { Color = look.theme.active[1] } },
+			{ Text = " " .. title .. " " },
+		}))
+	end)
 	-- Cmd+Shift+click: the `edit` macro splits fresh beside Herdr's focused pane, in that pane's
 	-- worktree. The Windows GUI only reaches WSL through wsl_bridge.py, which has no such operation yet.
 	require("links").apply(config, {
