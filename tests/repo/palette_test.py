@@ -38,9 +38,9 @@ LATTE_ANSI = {f"latte.{n}" for n in ("base", "blue", "mauve", "red", "subtext0",
 ROLES = {
     "iterm2/lib/iterm_profile.py": ANSI | {"sky"} | LATTE_ANSI | {"ink.sky", "latte.overlay2"},
     "iterm2/lib/agent.py": TAB | TINT | TINT_LIGHT,
-    "wezterm/lib/look.lua": {"blue", "crust", "mantle", "overlay0", "subtext0", "surface1", "surface2", "text", "yellow"}
+    "wezterm/lib/look.lua": {"blue", "crust", "mantle", "overlay0", "sky", "subtext0", "surface1", "surface2", "text", "yellow"}
     | {f"latte.{n}" for n in ("base", "blue", "mantle", "mauve", "overlay0", "overlay1", "overlay2", "subtext1", "surface2", "text")}
-    | {f"ink.{n}" for n in ("green", "teal", "yellow")},
+    | {f"ink.{n}" for n in ("green", "sky", "teal", "yellow")},
     "wezterm/lib/agent_status.lua": TAB | {"crust", "overlay0"},
     "wezterm/lib/broadcast.lua": {"crust", "red"},
     "wezterm/notify.sh": TAB | TINT | TINT_LIGHT,

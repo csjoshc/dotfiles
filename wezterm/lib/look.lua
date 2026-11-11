@@ -27,6 +27,8 @@ local THEMES = {
 		scheme = "Catppuccin Mocha",
 		bar = "#181825",
 		active = { "#89b4fa", "#11111b" },
+		-- sky: Herdr's ui.accent; its titlebar title matches the active tab, not the pill blue.
+		sky = "#89dceb",
 		-- subtext0: dimmer than the terminal text so the blue active pill carries the focus.
 		inactive = { "#45475a", "#a6adc8" },
 		hover = { "#585b70", "#cdd6f4" },
@@ -43,6 +45,8 @@ local THEMES = {
 		ink = { green = "#327c21", yellow = "#996114", magenta = "#8839ef", cyan = "#13797e" },
 		bar = "#e6e9ef",
 		active = { "#1e66f5", "#eff1f5" },
+		-- ink.sky: the latte_ink override Herdr's accent uses, not plain latte sky.
+		sky = "#0374a1",
 		-- surface2: one step darker than surface1 so inactive pills separate from the mantle bar.
 		inactive = { "#acb0be", "#5c5f77" },
 		hover = { "#9ca0b0", "#4c4f69" },
