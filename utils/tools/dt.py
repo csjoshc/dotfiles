@@ -457,6 +457,7 @@ def lint_main(argv: list[str]) -> int:
 
 
 PROBLEM_LINES_SHOWN = 15  # per component in text mode
+ADVICE = ("secrets:", "outdated:")  # check lines shown even when the component is ok
 
 
 def render_text(result: dict[str, Any]) -> str:
@@ -466,7 +467,7 @@ def render_text(result: dict[str, Any]) -> str:
     for c in result["components"]:
         body += f"{c['state']:<19} {c['id']:<18} {' '.join(c['reason'].split())}\n"
         body += "".join(f"         {line.strip()}\n" for line in c["check_output"].splitlines()
-                        if line.lstrip().startswith("secrets:"))
+                        if line.lstrip().startswith(ADVICE))
         if c["state"] in ("ok", "skip"):
             continue
         if c["apply"] is None and c["hint"]:

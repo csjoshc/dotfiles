@@ -193,6 +193,33 @@ def test_login_home_is_true_only_in_the_users_own_home(tmp_path: Path) -> None:
     assert run_check(CHECK, tmp_path, "login-home", env={"USER": "nobody"}).returncode == 1
 
 
+def brew_world(tmp_path: Path, *, missing: bool, outdated: str) -> subprocess.CompletedProcess[str]:
+    """A stub brew: the Brewfile lists codex, a tap formula and visual-studio-code; `outdated` is what brew reports."""
+    check = "echo '→ Cask codex needs to be installed or updated.'; exit 1" if missing else "exit 0"
+    stub(tmp_path / "bin/brew", f'case "$1 $2" in\n'
+                                f'  "bundle check") {check} ;;\n'
+                                f'  "bundle list") printf "codex\\nanomalyco/tap/opencode-v2\\nvisual-studio-code\\n" ;;\n'
+                                f'  "outdated --quiet") printf "{outdated}" ;;\n'
+                                f'esac')
+    return run_check(CHECK, tmp_path, "brew", path=f"{tmp_path / 'bin'}:{SYSTEM_PATH}")
+
+
+def test_brew_warns_about_outdated_brewfile_packages_without_failing(tmp_path: Path) -> None:
+    result = brew_world(tmp_path, missing=False, outdated="ollama\\ncodex\\nopencode-v2\\n")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert result.stdout == "outdated: codex, opencode-v2; brew upgrade codex opencode-v2\n", result.stdout
+
+
+def test_brew_is_silent_when_nothing_in_the_brewfile_is_outdated(tmp_path: Path) -> None:
+    result = brew_world(tmp_path, missing=False, outdated="ollama\\n")
+    assert (result.returncode, result.stdout) == (0, ""), result.stdout + result.stderr
+
+
+def test_brew_fails_when_a_brewfile_package_is_missing(tmp_path: Path) -> None:
+    result = brew_world(tmp_path, missing=True, outdated="")
+    assert result.returncode == 1 and "codex needs to be installed" in result.stdout, result.stdout + result.stderr
+
+
 @pytest.mark.parametrize("argv", [("no-such-check",), ()], ids=["unknown", "missing"])
 def test_an_unknown_or_missing_name_is_a_usage_error(tmp_path: Path, argv: tuple[str, ...]) -> None:
     # red-first: exempt characterization of the shell suite this file replaced
