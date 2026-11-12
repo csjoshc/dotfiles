@@ -53,7 +53,11 @@ local function helper(arguments, stdin)
 	if not result.ok then
 		error((result.stderr:gsub("%s+$", "")), 0)
 	end
-	return rex.json.decode(result.stdout)
+	local answer = rex.json.decode(result.stdout)
+	if answer == nil then
+		error("rex_commands.py " .. tostring(arguments[1]) .. " printed no JSON", 0)
+	end
+	return answer
 end
 
 local function terminal(block_id, method, arguments)
@@ -179,7 +183,7 @@ rex.action({
 			-- Ctrl+C clears typed input or interrupts a turn.
 			terminal(block, "write", { data = "\3" })
 			-- A second Ctrl+C on an idle Codex composer quits it; the exit text would then land in the shell.
-			if not helper({ "wait-exit", agent.pid, agent.start, 0.3 }).exited then
+			if not helper({ "wait-exit", agent.pid, agent.start, 0.3 }).exited and foreground(block).pid == agent.pid then
 				terminal(block, "write", { data = agent.exit })
 				-- Enter goes separately, or the command arrives as one paste and is not submitted.
 				helper({ "wait-exit", agent.pid, agent.start, 0.2 })
@@ -304,7 +308,7 @@ local function stop_broadcast(ctx)
 	broadcasting[ctx.session_id] = nil
 	-- Whichever tab carries the badge: a config reload forgets which one it was.
 	for _, window in ipairs(rex.session.view({}).windows) do
-		if window.label:sub(1, #BADGE) == BADGE then
+		if (window.label or ""):sub(1, #BADGE) == BADGE then
 			rex.session.set_window_label({ window_id = window.window_id, label = window.label:sub(#BADGE + 1) })
 		end
 	end
@@ -338,7 +342,7 @@ rex.action({
 		end
 		rex.client.queue("client.mode.enter", { name = "broadcast" })
 		broadcasting[ctx.session_id] = window.window_id
-		rex.session.set_window_label({ window_id = window.window_id, label = BADGE .. window.label })
+		rex.session.set_window_label({ window_id = window.window_id, label = BADGE .. (window.label or "") })
 	end,
 })
 rex.bind("cmd+b", "broadcast")

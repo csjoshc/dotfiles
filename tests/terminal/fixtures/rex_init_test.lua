@@ -98,13 +98,13 @@ local fake = {
 	block = {
 		call = function(_, method, args)
 			if method == "process" then
-				return world.process
+				return world.foreground and { foreground = world.foreground() } or world.process
 			elseif method == "size" then
 				return world.size
 			elseif method == "program_status" then
 				return { records = world.status[args.block_id] or {} }
 			elseif method == "format" then
-				return { content = "first,", id = 7 }
+				return world.whole and { content = "whole" } or { content = "first,", id = 7 }
 			elseif method == "blob_read" then
 				return args.offset == 6 and { data = "second", eof = true } or { data = "", eof = true }
 			end
@@ -242,6 +242,18 @@ case("close asks an agent to exit first", function()
 		"write a ^M", "helper wait-exit 42 t0 5 ", "block.close a " })
 end)
 
+case("close types no exit text into a pane the agent no longer holds", function()
+	world.helper.agent = { exit = "/exit", start = "t0" }
+	world.helper["wait-exit"] = { exited = false }
+	local calls = 0
+	world.foreground = function()
+		calls = calls + 1
+		return { pid = calls == 1 and 42 or 99 }
+	end
+	run("close_pane")
+	same({ "helper agent 42 ", "write a ^C", "helper wait-exit 42 t0 0.3 ", "block.close a " })
+end)
+
 case("close sends no exit text once Ctrl+C ended the agent", function()
 	world.helper.agent = { exit = "/quit", start = "t0" }
 	world.helper["wait-exit"] = { exited = true }
@@ -263,6 +275,11 @@ case("scrollback joins a history that arrives in parts", function()
 	world.helper.scrollback = { path = "/work/.agent-local/handoff/x.txt" }
 	run("save_scrollback")
 	same({ "helper scrollback /work first,second" })
+	reset()
+	world.helper.scrollback = { path = "x" }
+	world.whole = true
+	run("save_scrollback")
+	same({ "helper scrollback /work whole" })
 end)
 
 case("appearance follows the shared state", function()

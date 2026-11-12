@@ -93,6 +93,7 @@ def test_no_lease_opens_a_shell_that_says_why_and_never_the_program(commands, mo
     (["devin"], "/exit"),
     (["devin", "acp"], None),
     (["vim", "notes"], None),
+    ([], None),
 ])
 def test_only_a_known_agent_has_an_exit_command(commands, monkeypatch, argv, expected):
     monkeypatch.setattr(commands.procinfo, "argv", lambda pid: argv)

@@ -72,7 +72,8 @@ def plan(pid: int, env: Env) -> dict[str, object]:
 
 def agent(pid: int) -> dict[str, object]:
     """The exit command of the agent running as pid (None for anything else) and its start token."""
-    return dict(exit=agent_quit_command(procinfo.argv(pid)), start=leases.process(pid).start)
+    argv = procinfo.argv(pid)
+    return dict(exit=agent_quit_command(argv) if argv else None, start=leases.process(pid).start)
 
 
 def wait_exit(pid: int, start: str, seconds: float) -> bool:
