@@ -208,8 +208,7 @@ end)
 
 case("fan-out makes an even 4x2 grid and keeps focus", function()
 	world.helper.plan = { cwd = "/work" }
-	local grid = run("fan_out")
-	assert(grid.columns == 4 and grid.rows == 2)
+	assert(run("fan_out") == nil, "a result may open a dialog")
 	local splits = {}
 	for _, call in ipairs(world.calls) do
 		if call:find("^split") then
@@ -220,9 +219,10 @@ case("fan-out makes an even 4x2 grid and keeps focus", function()
 		.. "a vertical 0.5 false|new1 vertical 0.5 false|new2 vertical 0.5 false|new3 vertical 0.5 false", table.concat(splits, "|"))
 end)
 
-case("fan-out refuses a pane with room for one", function()
+-- Rex shows an action's error as a large dialog, so having nothing to do is not one.
+case("fan-out leaves a pane with room for one alone", function()
 	world.size = { columns = 80, rows = 24 }
-	fails("minimum readable size", "fan_out")
+	run("fan_out")
 	same({})
 end)
 
@@ -261,7 +261,7 @@ end)
 
 case("scrollback joins a history that arrives in parts", function()
 	world.helper.scrollback = { path = "/work/.agent-local/handoff/x.txt" }
-	assert(run("save_scrollback").path == "/work/.agent-local/handoff/x.txt")
+	run("save_scrollback")
 	same({ "helper scrollback /work first,second" })
 end)
 
@@ -277,12 +277,14 @@ case("jump prefers waiting over failed over done, in any tab but its own pane", 
 	same({ "focus c" })
 	reset()
 	world.status = { b = { { state = "idle" } } }
-	fails("no agent needs you", "jump_agent", "a")
+	run("jump_agent", "a")
+	same({})
 end)
 
-case("broadcast needs a second pane", function()
-	fails("no other pane", "broadcast", "c")
+case("broadcast in a tab with one pane does nothing", function()
+	run("broadcast", "c")
 	assert(world.windows[2].label == "two")
+	same({})
 end)
 
 case("broadcast mirrors typing to the tab until it is turned off", function()

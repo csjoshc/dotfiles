@@ -129,8 +129,9 @@ rex.action({
 		while cols * rows > FAN_MAX_PANES and cols > 1 do
 			cols = cols - 1
 		end
+		-- Rex shows an action's error as a large dialog, so "nothing to do" returns quietly.
 		if cols * rows <= 1 then
-			error("fan-out: the pane is already at the minimum readable size", 0)
+			return
 		end
 		local pid, leased = foreground(ctx.block_id).pid, nil
 		local function split_even(first, count, direction)
@@ -156,7 +157,6 @@ rex.action({
 		if not ok then
 			error("fan-out stopped; created panes retained: " .. tostring(failure), 0)
 		end
-		return { columns = cols, rows = rows }
 	end,
 })
 -- Rex's defaults here are Go to Directory and, while find is open, Find Previous.
@@ -224,7 +224,7 @@ rex.action({
 			end
 		end
 		local process = terminal(ctx.block_id, "process")
-		return helper({ "scrollback", process.foreground and process.foreground.cwd or process.home }, table.concat(pieces))
+		helper({ "scrollback", process.foreground and process.foreground.cwd or process.home }, table.concat(pieces))
 	end,
 })
 -- Rex's default toggles the toolbar layout here.
@@ -237,7 +237,6 @@ rex.action({
 	run = function()
 		local mode = helper({ "appearance" }).mode
 		rex.client.queue("client.appearance.switch_mode", { mode = mode })
-		return { mode = mode }
 	end,
 })
 rex.bind("shift+cmd+t", "toggle_appearance")
@@ -266,7 +265,7 @@ rex.action({
 			end
 		end
 		if not best then
-			error("no agent needs you", 0)
+			return
 		end
 		local focused, failure = rex.session.focus_block({ block_id = best })
 		if focused == nil then
@@ -330,16 +329,16 @@ rex.action({
 	run = function(ctx)
 		if broadcasting[ctx.session_id] then
 			stop_broadcast(ctx)
-			return { broadcast = false }
+			return
 		end
 		local window, blocks = tab_of(ctx.block_id)
+		-- With no other pane there is nothing to mirror to; the missing badge is the answer.
 		if #blocks < 2 then
-			error("broadcast: no other pane in this tab", 0)
+			return
 		end
 		rex.client.queue("client.mode.enter", { name = "broadcast" })
 		broadcasting[ctx.session_id] = window.window_id
 		rex.session.set_window_label({ window_id = window.window_id, label = BADGE .. window.label })
-		return { broadcast = true }
 	end,
 })
 rex.bind("cmd+b", "broadcast")
