@@ -321,6 +321,21 @@
       "risk": "ask"
     },
     {
+      "id": "rex",
+      "title": "Rex frontend (opt-in: ./bootstrap.sh --rex)",
+      "platforms": ["mac"],
+      "installed": ["utils/lib/check.sh", "rex-installed"],
+      "owns": [
+        "rex/**",
+        "utils/lib/rex.sh",
+        "wsl/rex_commands.py"
+      ],
+      "check": ["utils/lib/check.sh", "rex"],
+      "apply": null,
+      "activate": {"kind": "reload", "safe": true, "command": ["rex/cli.sh", "config", "reload"], "hint": "Rex does not watch its config: rex/cli.sh config reload"},
+      "risk": "safe"
+    },
+    {
       "id": "brew-shadow",
       "title": "no command shadows Homebrew's",
       "platforms": ["mac"],

@@ -70,10 +70,17 @@ if [[ -n ${HERDR_SOCKET_PATH:-} && -n ${HERDR_ACTIVE_PANE_ID:-${HERDR_PANE_ID:-}
   root=$(dirname "$(realpath -- "${BASH_SOURCE[0]}")")/../../..
   exec python3 "$root/wsl/herdr_backend.py" side-pane "$mode" "$cmd"
 fi
+# A tmux (or, above, Herdr) session started inside a Rex pane owns the inner pane, so it wins, as in
+# bin/agent-notify.sh. A bare Rex pane goes before WezTerm and iTerm2: a pane id of theirs in a Rex
+# pane was inherited from wherever Rex was started.
+in_rex=
+if [[ -n ${REX_BLOCK:-} && -n ${REX_SESSION:-} && -z ${TMUX:-} ]] && command -v rex >/dev/null; then in_rex=1; fi
 
 # Every wezterm cli call passes --no-auto-start: with the mux gone, it would wait ~5 s for one.
 if [ "$mode" = close ]; then
-  if [ -n "${WEZTERM_PANE:-}" ]; then wezterm cli --no-auto-start kill-pane --pane-id "$cmd"
+  # rex resolves a block argument as a label too, so anything but an id could close another pane.
+  if [ -n "$in_rex" ]; then [[ $cmd =~ ^block:[0-9a-f-]+$ ]] && rex block close -s "$REX_SESSION" "$cmd"
+  elif [ -n "${WEZTERM_PANE:-}" ]; then wezterm cli --no-auto-start kill-pane --pane-id "$cmd"
   elif [ -n "${TMUX:-}" ]; then tmux kill-pane -t "$cmd"
   elif [ -n "${ITERM_SESSION_ID:-}" ]; then
     osascript - "$cmd" <<'EOF'
@@ -111,10 +118,33 @@ wait_for_prompt() {
   done
 }
 
+if [ -n "$in_rex" ]; then
+  split=(rex split -s "$REX_SESSION" -b "$REX_BLOCK" --split=right --ratio 50 --focus=false --cwd "$PWD" --json)
+  if [ "$mode" = run ]; then split+=(-- "$sh" -lc "$held"); fi
+  if ! reply=$("${split[@]}"); then
+    echo "side-pane: rex split failed; run this yourself:" >&2
+    echo "  $cmd" >&2
+    exit 1
+  fi
+  # The reply names the anchor block too, so take the id from "block_ids" only.
+  new_block='"block_ids":[[:space:]]*\[[[:space:]]*"(block:[0-9a-f-]+)"'
+  if [[ ! $reply =~ $new_block ]]; then
+    echo "side-pane: rex split printed no block id; a pane may have opened" >&2
+    exit 1
+  fi
+  pane=${BASH_REMATCH[1]}
+  if [ "$mode" = stage ]; then
+    # Rex starts the shell through login(1), whose "Last login" line lands before the prompt
+    # draws, so that line alone must not end the wait.
+    rex_screen() { rex capture -s "$REX_SESSION" -b "$pane" --trim | grep -v '^Last login: '; }
+    wait_for_prompt rex_screen
+    rex send -s "$REX_SESSION" -b "$pane" -- "$cmd"
+  fi
+  echo "side-pane: Rex pane $pane ($mode)"
 # Windows panes expose only the interop wezterm.exe, and its cli cannot reach the mux-less GUI
 # (issue #187), so those panes skip this branch and print the command instead. Adding wezterm.exe
 # here would fail the split rather than fall back.
-if [ -n "${WEZTERM_PANE:-}" ] && command -v wezterm >/dev/null; then
+elif [ -n "${WEZTERM_PANE:-}" ] && command -v wezterm >/dev/null; then
   # The split focuses the new pane and activate-pane also switches tabs, so remember where the
   # user really was (maybe another tab) and go back there, not to the agent's pane.
   focused=$(wezterm cli --no-auto-start list-clients --format json 2>/dev/null | sed -n 's/.*"focused_pane_id": *\([0-9]*\).*/\1/p' | head -1)

@@ -147,5 +147,123 @@ class SidePaneTmuxTests(unittest.TestCase):
         self.assertEqual(result.returncode, 2)
 
 
+REX_SESSION = "session:01a1cd2a-0000-7000-8000-000000000001"
+REX_ORIGIN = "block:01a1cd2a-0000-7000-8000-000000000002"
+REX_NEW = "block:01a1cd2a-d6ae-792f-8ea2-a7b1d15b1467"
+
+# A fake rex CLI: logs each call with its arguments split by \x1f, so a test sees the exact argv.
+# The split reply names the anchor before the new block, as the real one does, and the first
+# capture shows only the login(1) line a Rex shell prints before its prompt.
+FAKE_REX = f"""#!/bin/bash
+(IFS=$'\\x1f'; echo "$*") >> "$CALLS"
+case $1 in
+  split)
+    [ -z "${{REX_SPLIT_FAILS:-}}" ] || {{ echo 'Error: block target not found' >&2; exit 3; }}
+    echo "${{REX_REPLY:-{{ \\"anchor_id\\": \\"{REX_ORIGIN}\\", \\"block_ids\\": [
+      \\"{REX_NEW}\\" ], \\"revision\\": 2 }}}}" ;;
+  capture)
+    echo 'Last login: Wed Nov 11 17:44:05 on ttys012'
+    if [ -e "$CALLS.polled" ]; then echo '$ '; fi
+    touch "$CALLS.polled" ;;
+  block) echo "Error: block target \\"$5\\" not found" >&2; exit 3 ;;
+esac
+"""
+
+
+class SidePaneRexTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name).resolve()
+        self.fake("rex", FAKE_REX)
+        # A run that misses the Rex branch must end at "no supported terminal", not at the Mac
+        # fallbacks: a real Terminal.app window, or pbcopy over the clipboard.
+        self.fake("uname", "#!/bin/sh\necho Linux\n")
+        self.calls = self.root / "calls"
+        self.env = {"PATH": f"{self.root}:/usr/bin:/bin", "SHELL": "/bin/sh", "REX_SESSION": REX_SESSION,
+                    "REX_BLOCK": REX_ORIGIN, "CALLS": str(self.calls), "HOME": str(self.root)}
+
+    def fake(self, name, body):
+        (self.root / name).write_text(body)
+        (self.root / name).chmod(0o755)
+
+    def launch(self, *args):
+        return subprocess.run(["bash", str(SCRIPT), *args], cwd=self.root, env=self.env,
+                              capture_output=True, text=True, timeout=10)
+
+    def argvs(self):
+        if not self.calls.exists():
+            return []
+        return [line.split("\x1f") for line in self.calls.read_text().splitlines()]
+
+    def test_run_splits_beside_the_callers_block_without_taking_focus(self):
+        result = self.launch("run", "echo hi")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, f"side-pane: Rex pane {REX_NEW} (run)\n")
+        self.assertEqual(self.argvs(), [[
+            "split", "-s", REX_SESSION, "-b", REX_ORIGIN, "--split=right", "--ratio", "50", "--focus=false",
+            "--cwd", str(self.root), "--json", "--", "/bin/sh", "-lc", "echo hi; exec /bin/sh"]])
+
+    def test_stage_types_one_argument_after_the_prompt_and_presses_nothing(self):
+        result = self.launch("stage", "-n x", "echo 'a  b'")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, f"side-pane: Rex pane {REX_NEW} (stage)\n")
+        split, *polls, send = self.argvs()
+        self.assertEqual(split[-4:], ["--focus=false", "--cwd", str(self.root), "--json"])
+        # Two polls: the login line alone did not count as a prompt.
+        self.assertEqual(polls, [["capture", "-s", REX_SESSION, "-b", REX_NEW, "--trim"]] * 2)
+        self.assertEqual(send, ["send", "-s", REX_SESSION, "-b", REX_NEW, "--", "-n x && echo 'a  b'"])
+
+    def test_close_closes_the_block_and_a_missing_one_is_quiet(self):
+        # The fake answers every close as the real CLI answers a block that is gone: an error, exit 3.
+        result = self.launch("close", REX_NEW)
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (0, "", ""))
+        self.assertEqual(self.argvs(), [["block", "close", "-s", REX_SESSION, REX_NEW]])
+
+    def test_close_passes_only_a_block_id_to_rex(self):
+        # rex takes a label as a block, and every shell block is labelled "shell".
+        for pane in ("shell", "-h", "42", f"{REX_NEW} {REX_ORIGIN}", f"{REX_NEW}\n-h"):
+            with self.subTest(pane=pane):
+                result = self.launch("close", pane)
+                self.assertEqual((result.returncode, result.stdout, result.stderr), (0, "", ""))
+                self.assertEqual(self.argvs(), [])
+
+    def test_a_failed_split_prints_the_command_and_exits_1(self):
+        self.env["REX_SPLIT_FAILS"] = "1"
+        for mode in ("run", "stage"):
+            with self.subTest(mode=mode):
+                result = self.launch(mode, "echo hi")
+                self.assertEqual((result.returncode, result.stdout), (1, ""))
+                self.assertIn("block target not found", result.stderr)
+                self.assertIn("rex split failed; run this yourself:\n  echo hi\n", result.stderr)
+                self.assertEqual({argv[0] for argv in self.argvs()}, {"split"})
+
+    def test_the_anchor_block_is_never_taken_for_the_new_pane(self):
+        self.env["REX_REPLY"] = f'{{"anchor_id": "{REX_ORIGIN}", "block_ids": []}}'
+        result = self.launch("stage", "echo hi")
+        self.assertEqual((result.returncode, result.stdout), (1, ""))
+        self.assertIn("no block id", result.stderr)
+        self.assertEqual([argv[0] for argv in self.argvs()], ["split"])
+
+    def test_tmux_inside_a_rex_pane_gets_the_tmux_pane(self):
+        self.fake("tmux", FAKE_TMUX)
+        self.env["TMUX"] = "/tmp/fake,1,0"
+        result = self.launch("run", "echo hi")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, "side-pane: tmux pane 42 (run)\n")
+        self.launch("close", "42")
+        self.assertEqual([line.split()[0] for line in self.calls.read_text().splitlines()],
+                         ["split-window", "kill-pane"])
+
+    def test_a_rex_pane_wins_over_a_stale_wezterm_pane_id(self):
+        self.fake("wezterm", FAKE_WEZTERM)
+        self.env["WEZTERM_PANE"] = "3"
+        result = self.launch("run", "echo hi")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, f"side-pane: Rex pane {REX_NEW} (run)\n")
+        self.launch("close", REX_NEW)
+        self.assertEqual([argv[0] for argv in self.argvs()], ["split", "block"])
+
+
 if __name__ == "__main__":
     unittest.main()

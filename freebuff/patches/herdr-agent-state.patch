@@ -1,5 +1,5 @@
 diff --git a/cli/src/app.tsx b/cli/src/app.tsx
-index e95986f..629c79d 100644
+index e95986f90..629c79d10 100644
 --- a/cli/src/app.tsx
 +++ b/cli/src/app.tsx
 @@ -20,6 +20,7 @@ import type { TopBannerType } from './types/store'
@@ -25,7 +25,7 @@ index e95986f..629c79d 100644
      const prevBanner = prevTopBannerRef.current
      if (
 diff --git a/cli/src/hooks/use-ask-user-bridge.ts b/cli/src/hooks/use-ask-user-bridge.ts
-index 15ddac2..8aa2053 100644
+index 15ddac2ee..8aa2053d8 100644
 --- a/cli/src/hooks/use-ask-user-bridge.ts
 +++ b/cli/src/hooks/use-ask-user-bridge.ts
 @@ -1,7 +1,8 @@
@@ -68,7 +68,7 @@ index 15ddac2..8aa2053 100644
        }
      })
 diff --git a/cli/src/hooks/use-message-queue.ts b/cli/src/hooks/use-message-queue.ts
-index f3f9307..0f59b9a 100644
+index f3f930746..0f59b9af2 100644
 --- a/cli/src/hooks/use-message-queue.ts
 +++ b/cli/src/hooks/use-message-queue.ts
 @@ -1,6 +1,7 @@
@@ -114,16 +114,18 @@ index f3f9307..0f59b9a 100644
      queuedMessages,
 diff --git a/cli/src/utils/__tests__/herdr-agent-state.test.ts b/cli/src/utils/__tests__/herdr-agent-state.test.ts
 new file mode 100644
-index 0000000..eb12532
+index 000000000..057b13f56
 --- /dev/null
 +++ b/cli/src/utils/__tests__/herdr-agent-state.test.ts
-@@ -0,0 +1,160 @@
+@@ -0,0 +1,259 @@
 +import { describe, expect, test } from 'bun:test'
 +
 +import {
 +  HERDR_SOURCE,
 +  createHerdrAgentReporter,
++  createRexStatusReporter,
 +  herdrPaneFromEnv,
++  inRex,
 +} from '../herdr-agent-state'
 +
 +import type { HerdrCommand } from '../herdr-agent-state'
@@ -278,8 +280,105 @@ index 0000000..eb12532
 +    expect(calls).toHaveLength(0)
 +  })
 +})
++
++describe('Rex status records', () => {
++  const written = () => {
++    const records: string[] = []
++    return { records, write: (sequence: string) => records.push(sequence) }
++  }
++  const record = (fields: string) => `\x1b]7501;${fields}\x1b\\`
++
++  test('a launch is idle, work is working, a settled turn is done', () => {
++    const { records, write } = written()
++    const reporter = createRexStatusReporter({ write })
++
++    reporter.report('idle')
++    reporter.report('working')
++    reporter.report('working')
++    reporter.report('idle')
++
++    expect(records).toEqual([
++      record('state=idle:app=freebuff'),
++      record('state=working:app=freebuff'),
++      record('state=done:app=freebuff'),
++    ])
++  })
++
++  test('a pending question is blocked, and answering it resumes work', () => {
++    const { records, write } = written()
++    const reporter = createRexStatusReporter({ write })
++
++    reporter.report('working')
++    reporter.report('blocked')
++    reporter.report('working')
++
++    expect(records[1]).toBe(record('state=blocked:app=freebuff:kind=question'))
++    expect(records[2]).toBe(record('state=working:app=freebuff'))
++  })
++
++  test('a question that ends the turn without an answer is idle, not done', () => {
++    const { records, write } = written()
++    const reporter = createRexStatusReporter({ write })
++
++    reporter.report('blocked')
++    reporter.report('idle')
++
++    expect(records[1]).toBe(record('state=idle:app=freebuff'))
++  })
++
++  test('release clears the record once, and only after a report', () => {
++    const { records, write } = written()
++    const reporter = createRexStatusReporter({ write })
++
++    reporter.release()
++    reporter.report('working')
++    reporter.release()
++    reporter.release()
++
++    expect(records).toEqual([
++      record('state=working:app=freebuff'),
++      record('state=clear'),
++    ])
++  })
++
++  test('a report after the release does not bring the record back', () => {
++    const { records, write } = written()
++    const reporter = createRexStatusReporter({ write })
++
++    reporter.report('working')
++    reporter.release()
++    reporter.report('idle')
++
++    expect(records).toEqual([
++      record('state=working:app=freebuff'),
++      record('state=clear'),
++    ])
++  })
++
++  test('a terminal that cannot be written never reaches the agent', () => {
++    const reporter = createRexStatusReporter({
++      write: () => {
++        throw new Error('no tty')
++      },
++    })
++
++    expect(() => reporter.report('working')).not.toThrow()
++    expect(() => reporter.release()).not.toThrow()
++  })
++
++  test('does nothing outside Rex', () => {
++    const reporter = createRexStatusReporter({ write: null })
++
++    expect(() => reporter.report('working')).not.toThrow()
++    expect(() => reporter.release()).not.toThrow()
++    expect(inRex({})).toBe(false)
++    expect(inRex({ TERM_PROGRAM: 'WezTerm' })).toBe(false)
++    expect(inRex({ REX_BLOCK: 'block:1' })).toBe(true)
++    expect(inRex({ TERM_PROGRAM: 'rex' })).toBe(true)
++  })
++})
 diff --git a/cli/src/utils/exit-cleanly.ts b/cli/src/utils/exit-cleanly.ts
-index d6a9485..e546a58 100644
+index d6a9485fc..e546a58b4 100644
 --- a/cli/src/utils/exit-cleanly.ts
 +++ b/cli/src/utils/exit-cleanly.ts
 @@ -3,6 +3,7 @@ import { flushAdEngagementOnExit } from '../ads/use-ad-engagement'
@@ -320,11 +419,12 @@ index d6a9485..e546a58 100644
    drainClientLogs,
 diff --git a/cli/src/utils/herdr-agent-state.ts b/cli/src/utils/herdr-agent-state.ts
 new file mode 100644
-index 0000000..e9dbea0
+index 000000000..c98e1148d
 --- /dev/null
 +++ b/cli/src/utils/herdr-agent-state.ts
-@@ -0,0 +1,142 @@
+@@ -0,0 +1,201 @@
 +import { spawn } from 'node:child_process'
++import { closeSync, openSync, writeSync } from 'node:fs'
 +
 +import { IS_FREEBUFF } from './constants'
 +
@@ -451,18 +551,76 @@ index 0000000..e9dbea0
 +  }
 +}
 +
++/** Rex names its pane in REX_BLOCK; a launcher that passes few variables keeps TERM_PROGRAM. */
++export const inRex = (env: NodeJS.ProcessEnv = process.env): boolean =>
++  Boolean(env.REX_BLOCK) || env.TERM_PROGRAM === 'rex'
++
++export type RexStatusWriter = (sequence: string) => void
++
++/**
++ * Rex takes an agent's state from a program status record (OSC 7501) on the
++ * pane's terminal: it draws the tab dot and activity list from it and posts the
++ * notification. A turn that settles after work is `done`, which Herdr has no
++ * name for; a launch is `idle`. Each record is one small write, apart from the
++ * TUI's own output.
++ */
++export function createRexStatusReporter({
++  write,
++}: {
++  write: RexStatusWriter | null
++}) {
++  let last: HerdrAgentState | undefined
++  // The teardown settles the stream to idle after the release; that must not bring the record back.
++  let released = false
++  const send = (fields: string) => {
++    try {
++      write?.(`\x1b]7501;${fields}\x1b\\`)
++    } catch {}
++  }
++
++  return {
++    report(state: HerdrAgentState): void {
++      if (!write || released || state === last) return
++      const sent = state === 'idle' && last === 'working' ? 'done' : state
++      last = state
++      send(`state=${sent}:app=freebuff${state === 'blocked' ? ':kind=question' : ''}`)
++    },
++    /** Drop the pane's record on the way out. */
++    release(): void {
++      if (!write || released || last === undefined) return
++      released = true
++      send('state=clear')
++    },
++  }
++}
++
++/** Each record opens the terminal afresh, so no descriptor outlives a report or is shared with the TUI. */
++const writeToTerminal: RexStatusWriter = (sequence) => {
++  const descriptor = openSync('/dev/tty', 'w')
++  try {
++    writeSync(descriptor, sequence)
++  } finally {
++    closeSync(descriptor)
++  }
++}
++
 +const reporter = createHerdrAgentReporter({
 +  pane: herdrPaneFromEnv(),
 +  spawnProcess: ({ binPath, args }) =>
 +    spawn(binPath, args, { stdio: 'ignore' }),
 +})
++const rexReporter = createRexStatusReporter({
++  write: inRex() ? writeToTerminal : null,
++})
 +
-+/** Tell Herdr what this pane's agent is doing. Inert outside a Herdr pane. */
++/** Tell Herdr and Rex what this pane's agent is doing. Inert outside both. */
 +export const reportHerdrAgentState = (state: HerdrAgentState): void => {
 +  reporter.report(state)
++  rexReporter.report(state)
 +}
 +
-+/** Clear this pane's agent on the way out. Inert outside a Herdr pane. */
++/** Clear this pane's agent on the way out. Inert outside Herdr and Rex. */
 +export const releaseHerdrAgent = (): void => {
 +  reporter.release()
++  rexReporter.release()
 +}

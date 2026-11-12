@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds Freebuff with the Herdr reporter and installs it at the npm launcher's binary path,
+# Builds Freebuff with the Herdr and Rex reporters and installs it at the npm launcher's binary path,
 # so plain `freebuff` reports. A Freebuff release replaces it; rerun this (BOM.md, WezTerm).
 set -euo pipefail
 
@@ -30,7 +30,7 @@ PATCH_SHA=$(python3 -c 'import hashlib,sys;print(hashlib.sha256(open(sys.argv[1]
 # The launcher spawns $BINARY and trusts $METADATA. The stamp catches a changed patch or release,
 # which the installed binary alone cannot show.
 installed() {
-  [[ -x $BINARY ]] && grep -qa report-agent "$BINARY" || return 1
+  [[ -x $BINARY ]] && grep -qa report-agent "$BINARY" && grep -qa "7501;" "$BINARY" || return 1
   grep -q "\"version\": \"$RELEASE\"" "$METADATA" 2>/dev/null || return 1
   [[ $(cat "$STAMP" 2>/dev/null) == "$RELEASE $TARGET $PATCH_SHA" ]]
 }
@@ -116,8 +116,8 @@ export NEXT_PUBLIC_WEB_PORT=3000
 
 # A fresh clone has no node_modules; the frozen lockfile keeps the build reproducible.
 (cd "$SRC" && "$bun_bin" install --frozen-lockfile && "$bun_bin" freebuff/cli/build.ts "$RELEASE")
-grep -qa report-agent "$SRC/cli/bin/freebuff" || {
-  echo "error: the build does not contain the Herdr reporter" >&2
+grep -qa report-agent "$SRC/cli/bin/freebuff" && grep -qa "7501;" "$SRC/cli/bin/freebuff" || {
+  echo "error: the build does not contain the Herdr and Rex reporters" >&2
   exit 1
 }
 

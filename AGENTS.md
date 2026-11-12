@@ -64,6 +64,7 @@ If requirements are ambiguous or conflict, state your assumption and ask before 
 
 - Authored config, edit these: `wezterm/`, `iterm2/`, `obsidian/`, `zsh/`, `git/`, `fresh/`, `vscode/`; the Claude theme is `theme/claude-orange.json`.
 - Runtime code, tested: `wezterm/lib/*.lua`, `wezterm/tmux/` (the WezTerm tmux backend, Mac and Windows), `iterm2/agent.py` and `iterm2/lib/`, `wezterm/notify.sh`, `wezterm/opencode/`,
+  `rex/` (the opt-in Rex frontend, set up by `./bootstrap.sh --rex`; its helper is `wsl/rex_commands.py`),
   `wsl/` (the Ubuntu side every Windows frontend attaches to; `bootstrap-wsl.sh` sets it up), `windows/lib/`,
   `harness/` (the one writer of the keys this repo owns in agent configs) and `utils/lib/packs.sh` (macOS and WSL).
 - Facts, read on setup or when asked what drifted: `BOM.md`, `Brewfile`, `vscode/extensions.txt`.
@@ -150,6 +151,7 @@ Standing rules; the history behind each is in `docs/decisions.md`.
 |---|---|
 | Edit `wezterm/` | `wezterm/docs/api-gotchas.md` |
 | Edit `iterm2/` | `iterm2/README.md` |
+| Edit `rex/` | `PARITY.md`, "Rex (opt-in)", and the header of `rex/init.lua` |
 | Edit `obsidian/` or `zsh/` | the header of the file you edit (`zsh/zshrc`) |
 | Change a shortcut | `PARITY.md`, `docs/terminal-bindings/index.md` |
 | Windows or WSL | `WINDOWS_FOOTGUNS.md`, `docs/windows.md` |

@@ -22,6 +22,7 @@ def tree(tmp_path_factory):
     root = tmp_path_factory.mktemp("router")
     for rel, body in (("checkout/wsl/notify.sh", TMUX_RECORD.format(name="tmux")),
                       ("checkout/wezterm/notify.sh", RECORD.format(name="gui")),
+                      ("checkout/rex/notify.sh", RECORD.format(name="rex")),
                       ("tools/python3", RECORD.format(name="python3"))):
         path = root / rel
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -59,6 +60,13 @@ ROUTES = [
     # A WezTerm pane id leaks into tmux from the terminal that started the server; tmux still owns the pane.
     ("tmux", ["waiting"], {**TMUX, "WEZTERM_PANE": "5", "ITERM_SESSION_ID": "w0t1p0:ABC", **BRIDGE},
      "tmux waiting"),
+    # Rex names its own pane; ids inherited from the terminal that started its server do not win.
+    ("rex", ["waiting"], {"REX_BLOCK": "block:01", "WEZTERM_PANE": "5", "ITERM_SESSION_ID": "w0t1p0:ABC"},
+     "rex waiting"),
+    # A launcher that hands an agent only an approved set of variables keeps TERM_PROGRAM and drops REX_BLOCK.
+    ("rex behind an env allowlist", ["waiting"], {"TERM_PROGRAM": "rex"}, "rex waiting"),
+    ("tmux inside rex", ["done"], {**TMUX, "REX_BLOCK": "block:01"}, "tmux done"),
+    ("explicit id inside rex", ["clear", "7"], {"REX_BLOCK": "block:01"}, "gui clear 7"),
     ("iterm2", ["error"], {"ITERM_SESSION_ID": "w0t1p0:ABC", **BRIDGE}, "gui error"),
     # opencode may pass the iTerm2 session id through WEZTERM_PANE.
     ("iterm2 id as pane", ["done"], {"WEZTERM_PANE": "w0t1p0:ABC"}, "gui done"),

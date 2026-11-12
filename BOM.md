@@ -139,6 +139,7 @@ Link targets are relative to each destination where the platform supports it.
 | `wezterm/herdr` | `~/.config/wezterm/herdr` | `bootstrap.sh` |
 | `wsl/herdr_worktree.py` | `~/.local/bin/herdr-worktree` (shows an agent's claimed worktree in Herdr's sidebar) | `bootstrap.sh` / `bootstrap-wsl.sh` |
 | `wezterm/tmux` | `~/.config/wezterm/tmux` | `bootstrap.sh` |
+| `rex/init.lua` | `~/.config/rex/init.lua` (Mac; Rex key bindings, opt-in frontend in `PARITY.md`) | `bootstrap.sh --rex` |
 | `bin/agent-notify.sh` | `~/.local/bin/wezterm-notify` (WSL: `~/.local/bin/bootstrap-notify`; picks the tmux, iTerm2, WezTerm or WSL bridge backend per call) | `bootstrap.sh` / `bootstrap-wsl.sh` |
 | `wezterm/codex-notify.sh` | `~/.local/bin/wezterm-notify-codex` | `bootstrap.sh` |
 | `wezterm/opencode/wezterm-notify.js` | `~/.config/opencode/plugins/wezterm-notify.js` | `bootstrap.sh` |
@@ -253,7 +254,7 @@ Apps read these at launch; press-and-hold needs a logout.
   Herdr owns detection, attention and notifications; existing managed hooks no-op there and remain available for backups.
   No Herdr hook installer competes with `harness/managed.json`.
   Herdr identifies `omp` but ships no screen manifest for it and loads no local one, so `harness/apply.py omp.herdr` links `wezterm/omp/herdr-state.js`, which reports OMP's state to its Herdr pane; do not also run `herdr integration install omp`.
-- Freebuff reports its own pane state to Herdr (idle, working, blocked, released on exit); the `~/.agents` files only add agents, so no link carries this.
+- Freebuff reports its own pane state to Herdr (idle, working, blocked, released on exit) and, in a Rex pane (`REX_BLOCK` or `TERM_PROGRAM=rex`), as OSC 7501 records written to `/dev/tty` (idle, working, blocked with kind question, done when a turn settles, cleared on exit); the `~/.agents` files only add agents, so no link carries this.
   The published binary has no reporter, so `freebuff/build-herdr.sh` builds one: it clones the public mirror at `5d8bd24`, applies `freebuff/patches/herdr-agent-state.patch`, inlines the public client env, and installs the build next to the launcher's metadata, so plain `freebuff` reports with no wrapper or alias. `bootstrap.sh` and `bootstrap-wsl.sh` run it; bun comes from the Brewfile on Mac, and on WSL the script installs bun 1.3.14 if missing.
   It pins npm `freebuff@0.2.36`; a newer release needs a new mirror snapshot, a rebased patch and `RELEASE`/`BASE` bumped together, so dt reports the missing build until then.
   The reviewr plugin (https://github.com/persiyanov/herdr-reviewr, Cmd+Shift+V) is not in Homebrew; install it once on Mac and inside WSL with the command the missing-plugin notification shows (`INSTALL` in `wezterm/herdr/reviewr_plugin.py`), `herdr plugin install persiyanov/herdr-reviewr --ref <COMMIT>`.
@@ -278,6 +279,37 @@ Apps read these at launch; press-and-hold needs a logout.
 - Windows uses Alt where the Mac uses Cmd, leaving Ctrl to the shell; `Alt+/` lists the map.
 - Agent CLIs (Claude via `https://claude.ai/install.sh`, OMP, OpenCode, Codex, gh) install inside WSL; a Windows install does not put them on the Linux PATH.
 - Footguns: `wezterm/docs/api-gotchas.md`.
+
+## Rex (opt-in, Mac)
+
+Rex is a beta app with its own multiplexer; `PARITY.md` ("Rex (opt-in)") maps every behavior and gap, and what was tried and dropped.
+Do the steps in order. Steps 2 and 6 are the only ones a script does.
+
+1. Base first: a plain `./bootstrap.sh` run. The Rex actions need what it installs: the tooling interpreter (Python above), `treehouse`, `fzf`, `zoxide`, fresh, the JetBrains Mono Nerd Font cask and the `wezterm-notify` link the agent hooks call.
+2. `./bootstrap.sh --rex` (`utils/lib/rex.sh`). It is safe before the app exists and safe to rerun:
+   - links `rex/init.lua` to `~/.config/rex/init.lua`. The link must point into a dotfiles checkout: `init.lua` resolves it to find `wsl/rex_commands.py`. It is also the opt-in `dt` looks for.
+   - writes the app settings (`REX_SETTINGS` in `utils/lib/status.sh`): Copy on selection, font JetBrainsMono Nerd Font at 14, the tabs in a column beside the panes, Remote Control. The app reads them when it starts, Remote Control at once. The font name must be an installed family: plain "JetBrains Mono" exists only inside WezTerm, and Rex falls back to its own font without a word.
+   - with the app's server present: `rex config check`, `rex config reload`, and the theme import when the app has no Catppuccin themes (Rex files Latte as the light theme and Mocha as the dark one; the import step has run only from the palette, not from this script).
+3. Install the app by hand (it is not a Brewfile entry; https://www.superlogical.com/rex/docs) and open it once. It installs its server and CLI under `~/Library/Application Support/com.superlogical.rex/`.
+   The `rex` CLI is on `PATH` only inside a Rex pane; everywhere else use `rex/cli.sh`, which runs the same binary.
+4. Rerun `./bootstrap.sh --rex` when step 2 ran before the app existed: it reloads the config and imports the themes. If it says the themes were not imported, run Import Catppuccin Themes from the palette (Cmd+Shift+P).
+5. By hand, once:
+   - System Settings > Notifications > Script Editor: allow. While Rex is in front the watcher posts a waiting agent through `osascript`; behind another app Rex posts its own (Settings > Notifications > Program Activity > Show system notifications, on by default).
+   - Optional: `rex skill setup` (Install Rex for Agents in the palette) adds Rex's own skill and session-start hook to each agent; those keys are Rex's, not `harness/managed.json` entries.
+   - Nothing to set for pane fading or the Option key: the key test saw Option reach programs as Meta.
+6. Verify:
+   - `rex/cli.sh config check` exits 0, and `dt` shows `rex` as `ok` (the link, the settings and that check).
+   - `python3 tests/terminal/rex_uat.py` presses every chord (about two minutes; it takes the keyboard), `... mouse` takes the pointer, `... leases` and `... agents devin` use neither. Last runs: 51 of 51, 12 of 12, 6 of 6, 9 of 9.
+     The terminal that runs them needs Accessibility (System Settings > Privacy & Security), Screen Recording for the failure screenshots, and `swiftc` (Xcode command line tools) for `mouse`, which finds the pane on screen from a screenshot. `... agents codex` needs Codex to trust the primary checkout already.
+
+Facts that do not fit a step:
+
+- Rex does not watch its config. After an edit run `rex/cli.sh config reload`; after a pull, `dt up rex` does.
+- `rex/init.lua` starts `rex/watch.lua` (notifications for a waiting agent, the shared light/dark state) each time the server loads the config: one per user, nothing to link. `pkill -f ' do /.*/rex/watch\.lua --all'` stops it until the next reload.
+- Remote Control is what lets the watcher follow a light/dark toggle made in another terminal and lets Switch Project Workspace show the chosen session.
+- Open a Path (Cmd+Shift+O) and Switch Project Workspace run in a pane, so they find fresh, fzf and zoxide through the login shell's PATH.
+- The diff review (Cmd+Shift+V) runs the reviewr plugin's `herdr-reviewr` from `~/.local/bin` (WezTerm above installs it); without it the action says how to install it.
+- Agent status needs no setup: the hooks below already call `wezterm-notify`, which hands a Rex pane to `rex/notify.sh`.
 
 ## Agent status and hooks
 

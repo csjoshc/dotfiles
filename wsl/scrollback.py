@@ -30,6 +30,22 @@ def save():
         cwd = subprocess.check_output(['tmux', 'display-message', '-p', '-t', pane,
                                         '#{pane_current_path}'], text=True).strip()
         history = subprocess.check_output(['tmux', 'capture-pane', '-p', '-S', '-', '-t', pane])
+    name = export(cwd, history)
+    # Update tmux's buffer and request OSC 52 clipboard delivery to an attached client.
+    if herdr:
+        try:
+            copy_text(name)
+        except (OSError, ValueError, subprocess.SubprocessError):
+            print('scrollback saved at ' + name + '; clipboard delivery failed', file=sys.stderr)
+    else:
+        subprocess.run(['tmux', 'set-buffer', '-w', name], check=False, capture_output=True)
+        subprocess.run(['tmux', 'display-message', '-l', '-d', '8000', '-t', pane, 'Saved scrollback: ' + name],
+                       check=False, capture_output=True)
+    return name
+
+
+def export(cwd: str, history: bytes) -> str:
+    """Write history into the handoff directory of cwd's repository, or of home outside one; its path."""
     try:
         root = Path(git(cwd, 'rev-parse', '--show-toplevel'))
     except subprocess.CalledProcessError:
@@ -51,16 +67,6 @@ def save():
     fd, name = tempfile.mkstemp(prefix='scrollback-' + stamp, suffix='.txt', dir=directory)
     with os.fdopen(fd, 'wb') as stream:
         stream.write(history.rstrip(b'\r\n') + b'\n')
-    # Update tmux's buffer and request OSC 52 clipboard delivery to an attached client.
-    if herdr:
-        try:
-            copy_text(name)
-        except (OSError, ValueError, subprocess.SubprocessError):
-            print('scrollback saved at ' + name + '; clipboard delivery failed', file=sys.stderr)
-    else:
-        subprocess.run(['tmux', 'set-buffer', '-w', name], check=False, capture_output=True)
-        subprocess.run(['tmux', 'display-message', '-l', '-d', '8000', '-t', pane, 'Saved scrollback: ' + name],
-                       check=False, capture_output=True)
     return name
 
 

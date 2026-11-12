@@ -116,7 +116,8 @@ def choose(choices, prompt, letters=False, env=None):
         return None
     result.check_returncode()
     lines = result.stdout.splitlines()
-    if letters and len(lines) == 2 and lines[0] in alphabet:
+    # Enter prints an empty key line, and "" is in every string: it must reach the highlighted row.
+    if letters and len(lines) == 2 and lines[0] and lines[0] in alphabet:
         selected = list(choices)[alphabet.index(lines[0])]
     elif len(lines) == 1 or letters and len(lines) == 2 and not lines[0]:
         selected = lines[-1]
@@ -150,19 +151,26 @@ def pick_pane(client, swap=False):
         client.call("pane.focus", pane_id=target["pane_id"])
 
 
+def project_directories(env) -> list[str]:
+    """The directories zoxide knows that still exist, resolved; none when zoxide is missing or slow.
+
+    One rule for every workspace picker that imports it (Herdr, Rex); wsl/workspace.py, the tmux
+    script, still spells its own.
+    """
+    try:
+        listed = subprocess.check_output(["zoxide", "query", "-l"], text=True, env=env,
+                                         stderr=subprocess.DEVNULL, timeout=3)
+    except (OSError, subprocess.SubprocessError):
+        return []
+    return [str(Path(value).resolve()) for value in listed.splitlines()
+            if value.isprintable() and Path(value).is_absolute() and Path(value).is_dir()]
+
+
 def workspace(client):
     choices = {f"Workspace: {label(item['label'])} ({item['workspace_id']})": ("workspace", item["workspace_id"])
                for item in client.call("workspace.list")["workspaces"]}
-    try:
-        projects = subprocess.check_output(["zoxide", "query", "-l"], text=True, env=client.env,
-                                           stderr=subprocess.DEVNULL, timeout=3)
-    except (OSError, subprocess.SubprocessError):
-        projects = ""
-    for value in projects.splitlines():
-        path = Path(value)
-        if value.isprintable() and path.is_absolute() and path.is_dir():
-            path = path.resolve()
-            choices[f"Project: {path}"] = ("project", str(path))
+    for path in project_directories(client.env):
+        choices[f"Project: {path}"] = ("project", path)
     selected = choose(choices, "Workspace> ", env=client.env)
     if selected is None:
         return
@@ -189,6 +197,15 @@ def workspace(client):
     client.call("workspace.focus", workspace_id=target)
 
 
+def agent_quit_command(argv: list[str]) -> str | None:
+    """What a known agent's composer takes to exit cleanly, or None for any other program."""
+    program = Path(argv[1] if len(argv) > 1 and Path(argv[0]).stem in {"node", "bun"} else argv[0]).stem
+    if program == "devin" and "acp" in argv[1:]:
+        # `devin acp` reads JSON-RPC on stdin; text typed into it is protocol garbage.
+        return None
+    return {"claude": "/exit", "codex": "/quit", "devin": "/exit"}.get(program)
+
+
 def close(client):
     pane = client.current()
     try:
@@ -199,12 +216,7 @@ def close(client):
         # FileNotFoundError, so the transient class is OSError, not just "missing".
         time.sleep(.1)
         before = leases.snapshot(pane["pane_id"], client.env)
-    argv = before["argv"]
-    program = Path(argv[1] if len(argv) > 1 and Path(argv[0]).stem in {"node", "bun"} else argv[0]).stem
-    quit_command = {"claude": "/exit", "codex": "/quit", "devin": "/exit"}.get(program)
-    if quit_command and program == "devin" and "acp" in argv[1:]:
-        # `devin acp` reads JSON-RPC on stdin; text typed into it is protocol garbage.
-        quit_command = None
+    quit_command = agent_quit_command(before["argv"])
     try:
         if quit_command:
             client.call("pane.send_keys", pane_id=pane["pane_id"], keys=["Ctrl+c"])

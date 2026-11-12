@@ -282,6 +282,15 @@ def test_the_pack_hook_gets_its_context_and_dry_run(lib, tmp_path):
     assert log.read_text().splitlines() == [f"{context} args=--dry-run"]
 
 
+def test_rex_is_a_la_carte(sandbox):
+    h = sandbox.home("h")
+    plain = sandbox.run(h, "--dry-run")
+    assert not has_line(r"\.config/rex/", plain), plain
+    out = sandbox.run(h, "--rex", "--dry-run")
+    assert has_line(r"link .*\.config/rex/init", out), out
+    assert not (h / ".config/rex").exists(), "a dry run links nothing"
+
+
 def test_the_local_model_is_a_la_carte(sandbox):
     h = sandbox.home("h")
     plain = sandbox.run(h, "--dry-run")
