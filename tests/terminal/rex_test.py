@@ -127,6 +127,143 @@ def test_an_unknown_mode_is_a_usage_error(commands):
         commands.run(["bogus"], {})
 
 
+KEYMAP = {
+    "bindings": [
+        {"keys": ["x"], "action": "broadcast_send", "args": {"data": "x"}, "source": "init.lua:400", "mode": "broadcast"},
+        {"keys": ["cmd+d"], "action": "clone", "args": {"direction": "right"}, "source": "init.lua:119"},
+        {"keys": ["ctrl+cmd+k"], "action": "com.superlogical.terminal.clear", "source": "init.lua:40"},
+        {"keys": ["shift+enter"], "action": "com.superlogical.terminal.write", "args": {"data": "\x1b[13;2u"}, "source": "init.lua:31"},
+        {"keys": ["ctrl+b", "c"], "action": "client.tab.new", "source": "init.lua:20"},
+        {"keys": ["ctrl+alt+shift+cmd+left"], "action": "pane.resize", "args": {"amount": 5, "direction": "left"}, "source": "init.lua:9"},
+    ],
+    "actions": [
+        {"name": "clone", "kind": "lua", "title": "Clone Pane"},
+        {"name": "com.superlogical.terminal.clear", "kind": "block", "title": "Clear Terminal"},
+        {"name": "com.superlogical.terminal.write", "kind": "block"},
+    ],
+}
+
+
+@pytest.mark.pure
+def test_the_shortcut_list_is_the_keymap_in_file_order_then_the_defaults_it_leaves_alone(commands):
+    rows = commands.shortcut_rows(KEYMAP, {"pane.resize": "Resize Pane"})
+    assert len({len(row) - len(row.split("  ", 1)[1].lstrip()) for row in rows}) == 1, "one column of keys"
+    listed = [tuple(part.strip() for part in row.split("  ", 1)) for row in rows]
+    assert listed[:5] == [
+        ("⌃⌥⇧⌘←", "Resize Pane: 5 left"),
+        ("⌃B C", "client.tab.new"),
+        ("⇧⏎", "com.superlogical.terminal.write: \\x1b[13;2u"),
+        ("⌃⌘K", "Clear Terminal"),
+        ("⌘D", "Clone Pane: right"),
+    ], "a key mode's bindings are not shortcuts"
+    defaults = listed[5:]
+    assert all(text.endswith(" (Rex default)") for _, text in defaults) and len(defaults) == len(commands.DEFAULTS) - 1
+    assert ("⇧⌘⏎", "Zoom Pane (Rex default)") in defaults and ("⌘1-9", "Go to Tab (Rex default)") in defaults
+    assert "⌘D" not in dict(defaults), "a default the config rebinds is no longer one"
+
+
+class FakeRex:
+    """Stands in for the rex CLI a popup calls: a session with one tab, and the calls made."""
+
+    def __init__(self, panes):
+        self.panes, self.calls = list(panes), []
+
+    def __call__(self, arguments, env):
+        match arguments:
+            case ["session", "inspect", "s", "--json"]:
+                tiled = [dict(block_id=pane, label="shell", creator_name="com.superlogical.terminal") for pane in self.panes]
+                other = [dict(block_id="web", creator_name="com.example.browser")]
+                popup = [dict(block_id="popup", creator_name="com.superlogical.terminal")]
+                return dict(windows=[dict(layers=[dict(blocks=[dict(block_id="elsewhere")])]),
+                                     dict(layers=[dict(blocks=tiled + other), dict(blocks=popup)])])
+            case ["block", "call", "-s", "s", "-b", pane, "process"]:
+                if pane == "p2":
+                    raise subprocess.CalledProcessError(1, arguments)
+                return dict(foreground=dict(name="vim", cwd="/home/me/src/" + pane), home="/home/me")
+            case ["-C", "app", "actions", "--json"]:
+                return dict(actions=[dict(name="pane.resize", title="Resize Pane"), dict(name="untitled")])
+            case ["-C", _, "actions", "--json"]:
+                raise subprocess.CalledProcessError(1, arguments)
+            case ["keymap", "--json"]:
+                return KEYMAP
+        self.calls.append(" ".join(arguments))
+        return None
+
+
+def popup(commands, monkeypatch, panes, fzf):
+    """A FakeRex wired in, with fzf answering fzf(command, rows) -> (status, stdout)."""
+    fake, shown = FakeRex(panes), []
+
+    def run(command, input, **_):
+        assert command[0] == "fzf"
+        shown.append(input.splitlines())
+        status, stdout = fzf(command, shown[-1])
+        return subprocess.CompletedProcess(command, status, stdout)
+    monkeypatch.setattr(commands, "rex", fake)
+    monkeypatch.setattr(commands.subprocess, "run", run)
+    return fake, shown
+
+
+@pytest.mark.pure
+def test_the_pane_list_letters_the_tab_s_terminals_and_a_letter_jumps_there(commands, monkeypatch):
+    panes = [f"p{number}" for number in range(1, 19)]
+    fake, shown = popup(commands, monkeypatch, panes, lambda command, rows: (0, "r\n" + rows[0] + "\n"))
+    assert commands.run(["pick-pane", "s", "p1", "jump"], {"REX_BLOCK": "popup"}) == {"chosen": "p17"}
+    assert shown[0][:2] == ["a: shell  vim  ~/src/p1", "b: shell"], "an unreadable pane still gets a row"
+    assert [row[0] for row in shown[0]] == list("abcdefghijklmnoprs"), "q aborts, so no pane has it; nor has the popup"
+    assert fake.calls == ["focus -s s p17"]
+
+
+@pytest.mark.pure
+def test_swap_exchanges_the_chosen_pane_with_the_origin_and_keeps_focus_on_the_origin(commands, monkeypatch):
+    # Enter on the highlighted row: fzf prints an empty key line before it.
+    fake, _ = popup(commands, monkeypatch, ["p1", "p3", "p4"], lambda command, rows: (0, "\n" + rows[2] + "\n"))
+    assert commands.run(["pick-pane", "s", "p3", "swap"], {"REX_BLOCK": "popup"}) == {"chosen": "p4"}
+    assert fake.calls == ["swap -s s p3 p4", "focus -s s p3"]
+    # The origin's own row moves nothing.
+    fake, _ = popup(commands, monkeypatch, ["p1", "p3"], lambda command, rows: (0, "b\n" + rows[0] + "\n"))
+    commands.run(["pick-pane", "s", "p3", "swap"], {"REX_BLOCK": "popup"})
+    assert fake.calls == ["focus -s s p3"]
+
+
+# Rex focuses a pane of its own choosing when a floating pane closes, so every way out names one.
+@pytest.mark.pure
+@pytest.mark.parametrize("status", [1, 130])
+def test_leaving_the_pane_list_gives_focus_back_to_the_origin(commands, monkeypatch, status):
+    fake, _ = popup(commands, monkeypatch, ["p1", "p3"], lambda command, rows: (status, ""))
+    assert commands.run(["pick-pane", "s", "p3", "jump"], {"REX_BLOCK": "popup"}) == {"chosen": None}
+    assert fake.calls == ["focus -s s p3"]
+
+
+@pytest.mark.pure
+@pytest.mark.parametrize("mode", ["jump", "swap"])
+def test_a_pane_closed_while_the_list_was_open_is_left_alone_quietly(commands, monkeypatch, mode):
+    def close_then_choose(command, rows):
+        fake.panes.remove("p4")
+        return 0, "c\n" + rows[0] + "\n"
+    fake, _ = popup(commands, monkeypatch, ["p1", "p3", "p4"], close_then_choose)
+    assert commands.run(["pick-pane", "s", "p3", mode], {"REX_BLOCK": "popup"}) == {"chosen": None}
+    assert fake.calls == ["focus -s s p3"]
+
+
+@pytest.mark.pure
+def test_the_pane_list_refuses_more_panes_than_letters_and_an_unknown_mode(commands, monkeypatch):
+    popup(commands, monkeypatch, [f"p{number}" for number in range(26)], lambda command, rows: (0, ""))
+    with pytest.raises(ValueError, match="at most 25 panes"):
+        commands.run(["pick-pane", "s", "p1", "jump"], {})
+    with pytest.raises(ValueError, match="usage: rex_commands.py"):
+        commands.run(["pick-pane", "s", "p1", "sideways"], {})
+
+
+@pytest.mark.pure
+@pytest.mark.parametrize(("client", "resize"), [("app", "Resize Pane: 5 left"), ("", "pane.resize: 5 left")])
+def test_the_shortcut_list_names_app_actions_by_title_when_a_client_reports_them(commands, monkeypatch, client, resize):
+    fake, shown = popup(commands, monkeypatch, ["p1"], lambda command, rows: (130, ""))
+    assert commands.run(["shortcuts", "s", "p1", client], {}) == {"rows": 5 + len(commands.DEFAULTS) - 1}
+    assert shown[0][0].split("  ", 1)[1].strip() == resize
+    assert fake.calls == ["focus -s s p1"]
+
+
 @pytest.mark.parametrize(("event", "state"), [("waiting", "blocked"), ("processing", "working"), ("done", "done"),
                                               ("error", "error"), ("idle", "idle"), ("clear", "clear")])
 def test_notify_writes_one_status_record_on_the_pane_tty(tmp_path, event, state):

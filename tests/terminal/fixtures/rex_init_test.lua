@@ -94,6 +94,10 @@ local fake = {
 			record("focus", args.block_id)
 			return {}
 		end,
+		new_layer = function(args)
+			record("layer", tostring(args.window_id), tostring(args.focus), table.concat(args.layout.options.command, " "))
+			return { block_ids = { "popup" } }
+		end,
 	},
 	block = {
 		call = function(_, method, args)
@@ -295,6 +299,32 @@ case("jump prefers waiting over failed over done, in any tab but its own pane", 
 	reset()
 	world.status = { b = { { state = "idle" } } }
 	run("jump_agent", "a")
+	same({})
+end)
+
+case("clear, the shortcut list and the pane pickers have keys", function()
+	assert(binds["ctrl+cmd+k"].action == TERMINAL .. ".clear")
+	assert(binds["cmd+/"].action == "shortcut_help")
+	assert(binds["cmd+j"].action == "pick_pane" and binds["shift+cmd+j"].action == "swap_pane")
+end)
+
+-- What a popup's pane runs: the tooling interpreter by name, since the server's python3 is 3.9.
+local POPUP = os.getenv("HOME") .. "/.local/bin/python3.12 -B /repo/wsl/rex_commands.py "
+
+case("the shortcut list opens in a focused floating pane and is told where focus was", function()
+	assert(run("shortcut_help", "a") == nil, "a result may open a dialog")
+	same({ "layer nil true " .. POPUP .. "shortcuts s a client" })
+end)
+
+case("a pane picker floats over the pane's own tab and names the pane it was opened from", function()
+	run("pick_pane", "b")
+	run("swap_pane", "a")
+	same({ "layer w1 true " .. POPUP .. "pick-pane s b jump", "layer w1 true " .. POPUP .. "pick-pane s a swap" })
+end)
+
+case("a pane picker in a tab with one pane does nothing", function()
+	run("pick_pane", "c")
+	run("swap_pane", "c")
 	same({})
 end)
 

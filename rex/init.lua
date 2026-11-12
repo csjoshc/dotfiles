@@ -280,6 +280,68 @@ rex.action({
 -- Rex's default jumps to the next shell prompt here.
 rex.bind("cmd+down", "jump_agent")
 
+-- Cmd+K, the clear chord everywhere else, stays Rex's session picker; this one has no Rex default.
+rex.bind("ctrl+cmd+k", TERMINAL .. ".clear")
+
+-- Lists: an action cannot wait for a choice (30 s, and Rex has no prompt to ask with), so it opens
+-- a floating pane over the tab that runs fzf (wsl/rex_commands.py, POPUPS). The program acts on
+-- the choice itself with the rex CLI, which a pane has on its PATH and the server does not, and
+-- Rex closes the pane when the program exits. It is told the pane the key was pressed in because
+-- focus does not return there by itself.
+local function popup(window_id, ...)
+	if not REPO then
+		error("init.lua is not linked from a dotfiles checkout", 0)
+	end
+	local created, failure = rex.session.new_layer({
+		window_id = window_id,
+		bounds = { 0.2, 0.15, 0.6, 0.7 },
+		focus = true,
+		-- The default shell option gives the command the login shell's PATH, where fzf is.
+		layout = rex.layout.block({ flavor = TERMINAL .. ".shell", options = { command = { PYTHON, "-B", REPO .. "/wsl/rex_commands.py", ... } } }),
+	})
+	if created == nil then
+		error(failure, 0)
+	end
+end
+
+rex.action({
+	name = "shortcut_help",
+	title = "Show the Shortcut List",
+	description = "A list to filter of every key this config binds and the Rex defaults it leaves alone.",
+	run = function(ctx)
+		-- The app's own actions have titles only in the list the pressing client reports.
+		popup(nil, "shortcuts", ctx.session_id, ctx.block_id or "", ctx.client_id or "")
+	end,
+})
+-- Rex's default toggles the sidebar here; Toggle Sidebar stays in the palette.
+rex.bind("cmd+/", "shortcut_help")
+
+local function pane_picker(mode)
+	return function(ctx)
+		for _, window in ipairs(rex.session.view({}).windows) do
+			local terminals, here = 0, false
+			for _, layer in ipairs(window.layers) do
+				for _, block in ipairs(layer.blocks) do
+					here = here or block.block_id == ctx.block_id
+					terminals = terminals + (block.creator_name == TERMINAL and 1 or 0)
+				end
+			end
+			if here then
+				-- With no other pane there is nothing to choose, and an error would be a dialog.
+				if terminals > 1 then
+					popup(window.window_id, "pick-pane", ctx.session_id, ctx.block_id, mode)
+				end
+				return
+			end
+		end
+	end
+end
+
+rex.action({ name = "pick_pane", title = "Jump to a Pane by Letter", run = pane_picker("jump") })
+rex.action({ name = "swap_pane", title = "Swap with a Pane by Letter", run = pane_picker("swap") })
+rex.bind("cmd+j", "pick_pane")
+rex.bind("shift+cmd+j", "swap_pane")
+
 -- Broadcast (tmux's synchronize-panes): while it is on, what you type also goes to every other pane
 -- of the tab. Rex has no catch-all key handler either, so the mode binds each key to mirror, as
 -- wezterm/lib/broadcast.lua does; keys it does not list reach the focused pane only.

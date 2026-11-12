@@ -2,28 +2,45 @@
 
 Rex runs init.lua inside its server, which makes every Rex call itself and has no rex CLI on its PATH.
 So each mode here answers one question as JSON on stdout and never talks to Rex.
+The two POPUPS are the exception: init.lua starts them in a floating pane, where the rex CLI is on
+PATH, because an action cannot wait for a choice; they show an fzf list and act on the answer.
 """
 from __future__ import annotations
 
 import json
 import os
 import shlex
+import string
 import subprocess
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from typing import Any
 
 import appearance
 import procinfo
 import program_clone_lease as leases
 import scrollback
 from herdr_backend import copy_text
-from herdr_commands import agent_quit_command
+from herdr_commands import agent_quit_command, choose, label
 
 Env = dict[str, str]
 SHELLS = frozenset(("sh", "bash", "zsh", "dash", "fish", "ksh"))
 USAGE = ("usage: rex_commands.py plan PID | agent PID | wait-exit PID START SECONDS | rollback | "
-         "scrollback CWD | appearance")
+         "scrollback CWD | appearance | shortcuts SESSION BLOCK CLIENT | pick-pane SESSION BLOCK jump|swap")
+POPUPS = frozenset(("shortcuts", "pick-pane"))
+TERMINAL = "com.superlogical.terminal"
+# The order and symbols of the WezTerm list (wezterm/lib/shortcuts.lua, MOD_SHOWN and KEY_SHOWN).
+MODS = (("ctrl", "⌃"), ("alt", "⌥"), ("shift", "⇧"), ("cmd", "⌘"))
+KEYS = {"left": "←", "right": "→", "up": "↑", "down": "↓", "enter": "⏎", "backspace": "⌫"}
+# Rex defaults the user relies on that init.lua leaves unbound, so `rex keymap` does not report them.
+DEFAULTS = (
+    ("cmd+d", "Split Right"), ("shift+cmd+d", "Split Down"),
+    ("cmd+]", "Focus Next Pane"), ("cmd+[", "Focus Previous Pane"), ("alt+cmd+←↑↓→", "Focus Pane in a Direction"),
+    ("shift+cmd+enter", "Zoom Pane"), ("cmd+t", "New Tab"), ("cmd+1-9", "Go to Tab"), ("cmd+f", "Find"),
+    ("cmd+k", "Change Session"), ("shift+cmd+p", "Command Palette"),
+)
 
 
 def tool_env(env: Env) -> Env:
@@ -99,6 +116,110 @@ def save_scrollback(cwd: str, history: bytes) -> dict[str, object]:
     return dict(path=name, copied=True)
 
 
+def rex(arguments: list[str], env: Env) -> Any:
+    """What the rex CLI prints as JSON; only a program in a Rex pane has it on PATH."""
+    result = subprocess.run(["rex", *arguments], env=env, check=True, capture_output=True, text=True, timeout=10)
+    return json.loads(result.stdout) if result.stdout.strip() else None
+
+
+def shown(key: str) -> str:
+    *mods, name = key.split("+")
+    return "".join(symbol for mod, symbol in MODS if mod in mods) + KEYS.get(name, name.upper())
+
+
+def shortcut_rows(keymap: dict[str, Any], titles: dict[str, str]) -> list[str]:
+    """A row per key init.lua binds outside key modes, in file order, then the defaults it leaves alone.
+
+    keymap is `rex keymap --json`, so the list cannot drift from the bindings; it also names the
+    config's and the terminal's actions. titles holds the Mac app's actions, which only a client
+    reports. An action with no title in either is shown by name.
+    """
+    titles = {**titles, **{action["name"]: action["title"] for action in keymap.get("actions", []) if action.get("title")}}
+
+    def line(binding: dict[str, Any]) -> int:
+        number = str(binding.get("source", "")).rpartition(":")[2]
+        return int(number) if number.isdigit() else 0
+
+    def described(binding: dict[str, Any]) -> str:
+        values = " ".join(str(value).encode("unicode_escape").decode() for value in (binding.get("args") or {}).values())
+        title = titles.get(binding["action"], binding["action"])
+        return f"{title}: {values}" if values else title
+
+    bound = sorted((binding for binding in keymap["bindings"] if not binding.get("mode")), key=line)
+    rows = [(" ".join(map(shown, binding["keys"])), described(binding)) for binding in bound]
+    taken = {key for binding in bound for key in binding["keys"]}
+    rows += [(shown(key), title + " (Rex default)") for key, title in DEFAULTS if key not in taken]
+    width = max(len(keys) for keys, _ in rows)
+    return [f"{keys:<{width}}  {text}" for keys, text in rows]
+
+
+def focus(session: str, block: str, env: Env) -> None:
+    """Put focus where it belongs before a popup exits.
+
+    When a floating pane closes, Rex focuses a pane of its own choosing, not the one that had focus
+    before; focus set while the floating pane is still open stays.
+    """
+    try:
+        rex(["focus", "-s", session, block], env)
+    except subprocess.SubprocessError:
+        pass  # the pane closed while the list was open
+
+
+def shortcuts(session: str, origin: str, client: str, env: Env) -> dict[str, object]:
+    """The Cmd+/ list; choosing a row only closes it, as in the other terminals."""
+    try:
+        offered = rex(["-C", client, "actions", "--json"], env)["actions"]
+    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
+        # An action run from the CLI has no app behind it; the list is still complete, with names.
+        offered = []
+    rows = shortcut_rows(rex(["keymap", "--json"], env), {action["name"]: action["title"] for action in offered if action.get("title")})
+    choose(dict.fromkeys(rows), "Shortcuts> ", env=env)
+    focus(session, origin, env)
+    return dict(rows=len(rows))
+
+
+def tab_panes(session: str, block: str, env: Env) -> list[dict[str, Any]]:
+    """The terminal panes of the tab that holds block, without the floating pane this runs in."""
+    for window in rex(["session", "inspect", session, "--json"], env)["windows"]:
+        blocks = [found for layer in window["layers"] for found in layer["blocks"]]
+        if any(found["block_id"] == block for found in blocks):
+            return [found for found in blocks if found.get("creator_name") == TERMINAL and found["block_id"] != env.get("REX_BLOCK")]
+    return []
+
+
+def pane_text(session: str, pane: dict[str, Any], env: Env) -> str:
+    try:
+        process = rex(["block", "call", "-s", session, "-b", pane["block_id"], "process"], env) or {}
+    except subprocess.SubprocessError:
+        process = {}
+    running = process.get("foreground") or {}
+    cwd, home = running.get("cwd", ""), process.get("home")
+    if home and (cwd == home or cwd.startswith(home + "/")):
+        cwd = "~" + cwd[len(home):]
+    return label("  ".join(part for part in (pane.get("label"), running.get("name"), cwd) if part))
+
+
+def pick_pane(session: str, origin: str, swap: bool, env: Env) -> dict[str, object]:
+    """Jump to the pane whose letter is pressed, or swap it with origin (herdr_commands.pick_pane)."""
+    panes = tab_panes(session, origin, env)
+    alphabet = string.ascii_lowercase.replace("q", "")
+    if len(panes) > len(alphabet):
+        raise ValueError("pane chooser supports at most 25 panes per tab")
+    # One rex call per pane, 50 ms each; together they cost one.
+    with ThreadPoolExecutor() as pool:
+        texts = list(pool.map(lambda pane: pane_text(session, pane, env), panes))
+    choices = {f"{letter}: {text}": pane["block_id"] for letter, text, pane in zip(alphabet, texts, panes, strict=False)}
+    target = choose(choices, "Swap with pane> " if swap else "Jump to pane> ", letters=True, env=env)
+    # A pane that closed while the list was open is not worth a message.
+    live = {pane["block_id"] for pane in tab_panes(session, target, env)} if target else set()
+    if target not in live:
+        target = None
+    elif swap and target != origin and origin in live:
+        rex(["swap", "-s", session, origin, target], env)
+    focus(session, target if target and not swap else origin, env)
+    return dict(chosen=target)
+
+
 def run(arguments: list[str], env: Env) -> object:
     match arguments:
         case ["plan", pid]:
@@ -114,6 +235,10 @@ def run(arguments: list[str], env: Env) -> object:
             return save_scrollback(cwd, sys.stdin.buffer.read())
         case ["appearance"]:
             return dict(mode=appearance.toggle_system())
+        case ["shortcuts", session, block, client]:
+            return shortcuts(session, block, client, env)
+        case ["pick-pane", session, block, "jump" | "swap" as mode]:
+            return pick_pane(session, block, mode == "swap", env)
     raise ValueError(USAGE)
 
 
@@ -121,5 +246,10 @@ if __name__ == "__main__":
     try:
         print(json.dumps(run(sys.argv[1:], dict(os.environ))))
     except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
+        if POPUPS.intersection(sys.argv[1:2]):
+            # Rex closes a pane with its program, except one that failed within about 0.2 s; hold
+            # it either way so the reason can be read.
+            input(f"rex: {reason(error)}\nEnter closes this pane ")
+            sys.exit(1)
         print("rex: " + (str(error) if isinstance(error, ValueError) else type(error).__name__), file=sys.stderr)
         sys.exit(1)
