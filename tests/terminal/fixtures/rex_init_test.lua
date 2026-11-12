@@ -58,7 +58,7 @@ local fake = {
 	},
 	client = {
 		queue = function(name, args)
-			record("queue", name, args and (args.name or args.mode) or "")
+			record("queue", name, args and (args.name or args.mode or args.path) or "")
 		end,
 	},
 	session = {
@@ -300,6 +300,11 @@ case("appearance follows the shared state", function()
 	world.helper.appearance = { mode = "light" }
 	run("toggle_appearance")
 	same({ "helper appearance ", "queue client.appearance.switch_mode light" })
+end)
+
+case("theme import queues both files from the checkout", function()
+	run("import_themes")
+	same({ "queue client.theme.import /repo/rex/themes/catppuccin-latte", "queue client.theme.import /repo/rex/themes/catppuccin-mocha" })
 end)
 
 case("jump prefers waiting over failed over done, in any tab but its own pane", function()

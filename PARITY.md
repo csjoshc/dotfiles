@@ -45,7 +45,7 @@ iTerm2 and WezTerm are the supported pair and have none; Wave was removed on 202
 | Frontend | Review by | Keep only if, at that date | Otherwise |
 |---|---|---|---|
 | Herdr (WezTerm default; Mac normal launch verified) | 2026-12-06 | finish the remaining Windows and visual gates with the accepted differences below | review the Herdr default; retain explicit tmux/native backups rather than silently substituting one |
-| Rex (beta; Mac only; replaces WezTerm and Herdr together; "Rex (opt-in)" below maps every behavior) | 2026-12-11 | it is in daily use, the key presses and app settings its section marks unverified have been checked by hand, and it is a target in the binding reference | remove `rex/`, `wsl/rex_commands.py`, the Rex route in `bin/agent-notify.sh` and the `~/.config/rex/init.lua` link |
+| Rex (beta; Mac only; replaces WezTerm and Herdr together; "Rex (opt-in)" below maps every behavior) | 2026-12-11 | it is in daily use, the key presses and app settings its section marks unverified have been checked by hand, and it is a target in the binding reference | remove `rex/`, `wsl/rex_commands.py`, the Rex routes in `bin/agent-notify.sh` and `skills/shared/scripts/side-pane.sh`, and the `~/.config/rex/init.lua` link |
 
 A kept frontend gets the next review date six months later.
 A new frontend starts with a row in this table, not in the parity table above.
@@ -374,10 +374,10 @@ Open compatibility reports are risk inputs, not locally reproduced failures:
 ## Rex (opt-in)
 
 Rex (beta, Mac app) is its own multiplexer, so it replaces WezTerm and Herdr together, not one of them.
-`rex/init.lua` binds the chords and defines the actions; `wsl/rex_commands.py` answers what Rex cannot (exact argv, worktree leases, files); `rex/notify.sh` reports agent state.
+`rex/init.lua` binds the chords and defines the actions; `wsl/rex_commands.py` answers what Rex cannot (exact argv, worktree leases, files) and runs the fzf popups; `rex/watch.lua` is the one long-running script, for events and timers; `rex/notify.sh` reports agent state.
 Rex runs `init.lua` inside its server: Lua 5.1, a `PATH` of `/usr/bin:/bin`, no `rex` CLI, and 30 s per action.
 Evidence, 2026-11-11: "live" ran the action with `rex do` against a real server (0.1.0-preview.14); "fake" is `tests/terminal/fixtures/rex_init_test.lua`; no key press, rendering or app setting was seen by the agent that wrote this.
-Rex is not a target in the binding reference and `Cmd+/` shows no list there, so `utils/tools/terminal_bindings.py` does not check it.
+Rex is not a target in the binding reference, so `utils/tools/terminal_bindings.py` does not check it; its `Cmd+/` list is built from `rex keymap`.
 
 | Behavior | Rex | Evidence |
 |---|---|---|
@@ -391,33 +391,38 @@ Rex is not a target in the binding reference and `Cmd+/` shows no list there, so
 | Move the pane into a new window (Cmd+Shift+N) | `pane_to_window` queues `pane.move_to_new_tab`, then `client.tab.move_to_new_window` | not run: needs the app |
 | Close pane; an agent exits first (Cmd+W) | `close_pane`: Claude, Codex and Devin get Ctrl+C, then `/exit` or `/quit` and up to 5 s, then `block.close` | live for a plain program; the agent sequence by fake only |
 | Broadcast typing to the tab (Cmd+B) | key mode `broadcast` mirrors 142 keys and Cmd+V paste to every terminal in the tab; the tab label carries `● BROADCAST`; a key typed in another tab ends it | fake; entering a mode needs the app |
-| Agent waiting / failed / done | `bin/agent-notify.sh` routes a pane with `REX_BLOCK` to `rex/notify.sh`, which writes an OSC 7501 record `agent-hook` (blocked, error, done, working, idle); Rex draws its own tab indicator, activity list, Dock badge and notification from it | live: a hook-style call (no tty of its own) set the record |
+| Agent waiting / failed / done | `bin/agent-notify.sh` routes a pane with `REX_BLOCK` to `rex/notify.sh`, which writes an OSC 7501 record `agent-hook` (blocked, error, done, working, idle); Rex draws its own tab indicator and activity list from it; the notification is `rex/watch.lua`'s (below) | live: a hook-style call (no tty of its own) set the record |
 | Jump to the next agent that needs you (Cmd+Down) | `jump_agent`: waiting, then failed, then done, within the session; Rex's Activity sidebar (Cmd+.) covers every session | live |
 | Save scrollback to `.agent-local/handoff/` and copy the path (Cmd+Shift+S) | `save_scrollback`: Rex's `format`, then `wsl/scrollback.py export`, then the clipboard | live |
 | Light and dark toggle (Cmd+Shift+T) | `toggle_appearance` flips the shared state file and queues `client.appearance.switch_mode` with that mode | fake; not run live (it flips every terminal) |
+| Notification when an agent waits or fails | `rex/watch.lua`, a `rex do --all` script: a status record entering `blocked` or `error` posts a macOS notification with the app, the kind and message, and the session and tab; once per pane per wait, so an agent and its hook do not double up | live: stubbed notifier against a scratch session; fake: `tests/terminal/fixtures/rex_watch_test.lua`; no real notification was posted |
+| A light or dark toggle made in another terminal | `rex/watch.lua` reads the shared appearance word every 2 s and asks the app for `client.appearance.switch_mode`; needs Remote Control (gaps) | fake only |
+| One watcher, restarted on reload | the last block of `rex/init.lua`: a load by a server ends any `rex do …/rex/watch.lua --all` of the user and starts one; `rex config check` and `rex do init.lua --action` leave it alone; it exits when the server goes away | fake; live: the check and a trial run left a running watcher alone, the kill pattern ended it, `rex do` exited on a dropped connection |
+| Clear scrollback (Ctrl+Cmd+K) | `com.superlogical.terminal.clear`; Cmd+K stays Rex's session picker by request, and this chord has no Rex default | live: 205 lines cleared to the prompt line; key not pressed |
+| Shortcut help (Cmd+/) | `shortcut_help` opens a floating pane running fzf over `rex keymap --json` (`wsl/rex_commands.py shortcuts`): every key `init.lua` binds outside key modes, then a fixed list of Rex defaults | live: list, filter, Enter and Esc close, focus returns; fake. App action titles need the pressing client's id, checked by running the program in a pane |
+| Pick a pane by letter (Cmd+J), swap with a pane by letter (Cmd+Shift+J) | `pick_pane`, `swap_pane`: a floating fzf list of the tab's terminals (`wsl/rex_commands.py pick-pane`, Herdr's `choose`); the program runs `rex focus` / `rex swap` itself and restores focus, since Rex does not when a floating pane closes; one pane does nothing | live: jump, swap, Esc, q, Enter, a pane closed mid-list, single pane; fake |
+| A side pane opened by an agent (`skills/shared/scripts/side-pane.sh` `run`, `stage`, `close`; `side-diff.sh` goes through it) | `rex split` right of the caller's block (`REX_BLOCK`) in the caller's directory with `--focus=false`; `rex send` types a staged command without Enter; `rex block close` takes a block id only. tmux or Herdr inside a Rex pane keeps its own branch | live: run, stage, close and `side-diff.sh` from a scratch pane, focus stayed on the caller; fake (`tests/skills_shared/side_pane_test.py`) |
+| Catppuccin Mocha, or Latte with the ink accents | `rex/themes/catppuccin-mocha` and `catppuccin-latte`, Ghostty-format files in WezTerm's slots, pinned to `theme/palette.json` by `tests/repo/palette_test.py`; `import_themes` queues `client.theme.import` for both, then Light theme and Dark theme are set by hand in Settings > Themes (`BOM.md`) | files tested against the palette; import not run |
 | Panes survive closing the window | Rex's server keeps sessions | Rex's design; not exercised |
 
 ### Rex gaps
 
 | Behavior | Why |
 |---|---|
-| Theme, font, 160x44, inactive-pane dimming, Option-as-Meta | App settings (Themes, Terminal > Typography, Interface > Active Pane, Terminal > Keyboard), not `init.lua`; set by hand (`BOM.md`). Whether Catppuccin ships with Rex, and whether Option can differ left and right, is unverified |
+| Choosing the light and dark theme, font, 160x44, inactive-pane dimming, Option-as-Meta | App settings (Themes, Terminal > Typography, Interface > Active Pane, Terminal > Keyboard), not `init.lua`; set by hand (`BOM.md`). Rex Beta ships no Catppuccin; the repo's theme files are imported, and which mode an import selects is unverified, as is whether Option can differ left and right |
 | Pane tint and the orange/red/green tab colors | Rex owns presentation of a status record; the protocol carries state, not color |
-| A light or dark toggle made in another terminal | Rex does not watch `~/.local/state/dotfiles/appearance`; it follows only its own Cmd+Shift+T, or the system appearance when its color scheme is Auto |
-| Shortcut help (Cmd+/) | Rex's Cmd+/ toggles its sidebar; the command palette (Cmd+Shift+P) lists the actions and `rex keymap` the keys |
-| Clear scrollback (Cmd+K) | kept as Rex's session picker by request; `com.superlogical.terminal.clear` is unbound |
-| Pick or swap a pane by letter (Cmd+J, Cmd+Shift+J) | no such picker; Rex has Go to Anything (Cmd+P) and Move Pane (Opt+Shift+Cmd+arrows) |
+| Appearance follow without Remote Control | `rex/watch.lua` can only ask the app to switch when Settings > Server > Client Info > Remote Control is on (off by default) and exactly one app is connected; until then it retries with a doubling wait (up to about 8.5 min) and Rex follows only its own Cmd+Shift+T |
+| Notification attribution | posted with `osascript`, so macOS shows it as Script Editor's and applies Script Editor's notification settings; clicking it does not focus the Rex pane (Cmd+Down does). If Rex also posts its own for the same record, there are two |
 | Previous agent (Cmd+Up) | Herdr's ordered sidebar only; Rex keeps Jump to Previous Prompt there |
 | Diff review, reviewr (Cmd+Shift+V) | a Herdr plugin |
 | Cmd+Shift+click opens the file in fresh beside the pane | not built; what Rex's own click on a path does is unverified |
 | Tab label `<agent> · repo@branch · task` | Rex titles its tabs itself |
 | Idle shells cleaned up | not built; Rex scripts can react to events (`rex do` with `rex.on`) |
-| `side-pane.sh` from an agent | no Rex branch; agents in Rex use the `rex` skill (`rex split`) |
 | Project workspace picker | not built; Rex has the session picker (Cmd+K) |
 | OSC 52, clickable paths and URLs, scroll position while typing, Option+click to move the cursor | unverified in Rex |
 | Windows | no Rex app for Windows |
 
-Rex defaults these bindings replace: New Session (Cmd+Shift+N), Go to Directory and Find Previous (Cmd+Shift+G), toolbar layout (Cmd+Shift+S), next prompt (Cmd+Down), split up and down (Cmd+Shift+Up/Down), split left and right (Cmd+Shift+Left/Right), line start and end (Cmd+Left/Right), close window (Cmd+Shift+W), best-fit split (Cmd+Enter) and its own close (Cmd+W). All stay in the command palette.
+Rex defaults these bindings replace: New Session (Cmd+Shift+N), Go to Directory and Find Previous (Cmd+Shift+G), toolbar layout (Cmd+Shift+S), next prompt (Cmd+Down), toggle sidebar (Cmd+/), split up and down (Cmd+Shift+Up/Down), split left and right (Cmd+Shift+Left/Right), line start and end (Cmd+Left/Right), close window (Cmd+Shift+W), best-fit split (Cmd+Enter) and its own close (Cmd+W). All stay in the command palette.
 
 Against the native-candidate list under "Opt-in frontends": agent state through OSC 7501, an exact-argv launch and a focused-pane process query are met and exercised here; pane and tab styling exist as app settings; a stable release and Windows support reaching `wsl/` are not met.
 

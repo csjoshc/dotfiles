@@ -285,7 +285,11 @@ Apps read these at launch; press-and-hold needs a logout.
 - Rex is a beta app installed by hand, not a Brewfile entry; `PARITY.md` ("Rex (opt-in)") maps every behavior and gap.
 - Link `rex/init.lua` to `~/.config/rex/init.lua` (table above). Rex does not watch the file: run `rex config reload`, or Reload Config from its palette, after an edit.
 - The link must point into a dotfiles checkout: `init.lua` resolves it to find `wsl/rex_commands.py`, and its actions need the tooling interpreter (Python above) and `treehouse`.
-- Theme, font, pane fading and the Option key are app settings, set by hand in Rex's Settings; nothing here writes them.
+- Theme: Rex ships no Catppuccin. Run Import Catppuccin Themes from the palette (Cmd+Shift+P; the `import_themes` action), or Settings > Themes > Import Theme once for each of `rex/themes/catppuccin-latte` and `rex/themes/catppuccin-mocha`; then set Settings > Themes > Light Mode > Light theme to the Latte import and Dark Mode > Dark theme to the Mocha one. An import selects the theme it adds, so check both after importing.
+- Font, pane fading and the Option key are app settings, set by hand in Rex's Settings; nothing here writes them.
+- `rex/init.lua` starts `rex/watch.lua` (notifications for a waiting agent, the shared light/dark state) each time the server loads the config: one per user, nothing to link. `pkill -f ' do /.*/rex/watch\.lua --all'` stops it until the next `rex config reload`.
+- For Rex to follow a light/dark toggle made in another terminal, turn on Settings > Server > Client Info > Remote Control by hand.
+- The watcher's notifications come from `osascript`: allow notifications for Script Editor in System Settings > Notifications.
 - `rex skill setup` (Install Rex for Agents in the palette) adds Rex's own skill and session-start hook to each agent; those keys are Rex's, not `harness/managed.json` entries.
 - Agent status needs no setup: the hooks below already call `wezterm-notify`, which hands a Rex pane to `rex/notify.sh`.
 

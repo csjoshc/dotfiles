@@ -245,6 +245,22 @@ rex.action({
 })
 rex.bind("shift+cmd+t", "toggle_appearance")
 
+-- Rex keeps themes in its settings and ships no Catppuccin; these files hold the palette's colours
+-- in Ghostty's format (tests/repo/palette_test.py pins them). An import also selects the theme, so
+-- Mocha goes last for the dark default; Settings > Themes sets one per mode (BOM.md).
+rex.action({
+	name = "import_themes",
+	title = "Import Catppuccin Themes",
+	description = "Add this repo's Catppuccin Latte and Mocha to Rex's custom themes.",
+	run = function()
+		if not REPO then
+			error("init.lua is not linked from a dotfiles checkout", 0)
+		end
+		rex.client.queue("client.theme.import", { path = REPO .. "/rex/themes/catppuccin-latte" })
+		rex.client.queue("client.theme.import", { path = REPO .. "/rex/themes/catppuccin-mocha" })
+	end,
+})
+
 -- Program status records (OSC 7501), which bin/agent-notify.sh writes for the agent hooks.
 local ATTENTION = { blocked = 1, error = 2, done = 3 }
 
