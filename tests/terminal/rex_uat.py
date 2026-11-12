@@ -13,20 +13,32 @@ With `agents` it instead runs real agents through whole workflows, without the k
 nobody is looking at, driven with the rex CLI, where Claude Code asks for a permission, its hooks set
 the status record, the watcher is handed a notification, the pane is cloned into a leased worktree
 and both are closed; then Devin answers one prompt. It spends a few model calls, posts real
-notifications through the live watcher, and returns the lease it took.
+notifications through the live watcher, and returns the lease it took. The g- names are a work
+pack's launchers, which hand the agent an approved set of variables with no REX_BLOCK in it: Claude
+Code through the same workflow, and OMP and opencode each asking one question.
 
-    python3 tests/terminal/rex_uat.py agents [claude] [devin]
+    python3 tests/terminal/rex_uat.py agents [claude] [devin] [g-claude] [g-omp] [g-opencode]
 
 With `leases` it checks the worktree paths with a plain program, no agent and no keyboard: a fan-out
 whose every cell takes a lease (timed against Rex's 30 s limit), and a clone the pool must refuse.
 
     python3 tests/terminal/rex_uat.py leases
+
+With `mouse` it takes the pointer as well as the keyboard: double click, drag and triple click each
+copy (Copy on selection must be on), Cmd+click on a URL, an OSC 8 link and a path, OSC 52, a click,
+the wheel and Shift+drag in a program that asks for mouse reports, Option+click, a click to focus
+a pane and a drag of the divider. The path opens in the app macOS picks for it; the run ends that
+app only when the click started it.
+
+    python3 tests/terminal/rex_uat.py mouse
 """
 from __future__ import annotations
 
+import http.server
 import json
 import subprocess
 import sys
+import threading
 import time
 import uuid
 from collections.abc import Callable
@@ -429,7 +441,8 @@ def tail(s: Session, block: str) -> str:
         return str(error)
 
 
-def claude_workflow(s: Session, shell: str, scratch: Path, notices: Path) -> None:
+def claude_workflow(s: Session, shell: str, scratch: Path, notices: Path, launcher: str = "claude --model haiku") -> None:
+    name = launcher.split()[0]
     agent = rex("split", "-s", s.id, "-b", shell, "--split=right", "--focus=false", "--json")["block_ids"][0]
     router = REPO / "bin/agent-notify.sh"
     hook = lambda word: [{"type": "command", "command": f"{router} {word}"}]  # noqa: E731
@@ -438,8 +451,8 @@ def claude_workflow(s: Session, shell: str, scratch: Path, notices: Path) -> Non
         "Notification": [{"matcher": "^(permission_prompt|elicitation_dialog|elicitation_url_dialog|agent_needs_input)$",
                           "hooks": hook("waiting")}],
         "Stop": [{"hooks": hook("done")}], "StopFailure": [{"hooks": hook("error")}]}}))
-    command = f"claude --model haiku --permission-mode default --settings {scratch / 'settings.json'}"
-    if not passed("claude starts in a Rex pane", start(s, agent, command, "claude"), tail(s, agent)):
+    command = f"{launcher} --permission-mode default --settings {scratch / 'settings.json'}"
+    if not passed(f"{name} starts in a Rex pane", start(s, agent, command, "claude"), tail(s, agent)):
         return
     marker = scratch / "touched"
     send(s, agent, f"Use the Bash tool to run exactly this command and nothing else: touch {marker}")
@@ -453,9 +466,11 @@ def claude_workflow(s: Session, shell: str, scratch: Path, notices: Path) -> Non
         record = waiting()[0]
         passed("the record names the agent", record.get("app") == "claude", json.dumps(record))
         passed("the record says what it waits for", record.get("kind") == "permission" and record.get("msg"), json.dumps(record))
-        passed("the watcher is handed a notification for it",
-               until(lambda: any(line.startswith("claude is waiting|") for line in notices.read_text().splitlines()), 10),
-               notices.read_text()[:200])
+        # Claude Code's own record (app claude-code) comes seconds before its hook's, and the wait is one notice.
+        def noticed() -> list[str]:
+            return [line for line in notices.read_text().splitlines() if line.startswith(("claude is waiting|", "claude-code is waiting|"))]
+        passed("the watcher is handed one notification for it, not one per record", until(noticed, 10) and len(noticed()) == 1,
+               notices.read_text()[:300])
         act(s, shell, "jump_agent")
         passed("jump to the next agent focuses the waiting pane", until(lambda: s.focused() == agent, 5))
         rex("send-key", "-s", s.id, "-b", agent, "enter", text=True)
@@ -478,6 +493,14 @@ def claude_workflow(s: Session, shell: str, scratch: Path, notices: Path) -> Non
         new = [entry for path, entry in leased().items() if path not in before]
         passed("the worktree is leased under the clone's holder",
                len(new) == 1 and new[0].get("lease_holder", "").startswith(HOLDER_PREFIX), json.dumps(new)[:300])
+        if name != "claude":
+            # A clone replays the command line (wsl/program_clone_lease.py), and what a launcher put in
+            # the environment is not on it.
+            def configured(block: str) -> bool:
+                listed = subprocess.run(["ps", "eww", "-o", "command=", "-p", str(front(s, block)["pid"])], capture_output=True, text=True, timeout=10)
+                return " CLAUDE_CONFIG_DIR=" in listed.stdout
+            if configured(agent):
+                print(f"      the clone {'keeps' if configured(clone) else 'starts plain claude, without'} {name}'s environment", flush=True)
         act(s, shell, "previous_agent")
         passed("previous agent focuses a pane with a status", until(lambda: s.focused() in (agent, clone), 5))
         try:
@@ -529,6 +552,50 @@ def devin_workflow(s: Session, shell: str, notices: Path) -> None:
     passed("devin left on its own exit command, before the 5 s limit", .5 < took < 4.8, f"{took:.1f} s")
 
 
+def question_workflow(s: Session, shell: str, notices: Path, command: str, app: str, tool: str, cwd: Path,
+                      hook: bool = False) -> None:
+    """An agent that reports its own status asks one question; hook says its plugin reports through the router too."""
+    name = command.split()[0]
+    agent = rex("split", "-s", s.id, "-b", shell, "--split=right", "--focus=false", "-c", str(cwd), "--json")["block_ids"][0]
+    if not passed(f"{name} starts in a Rex pane", start(s, agent, command, app), tail(s, agent)):
+        return
+    # A composer that is drawn is not always reading yet (opencode's drops what arrives early), so
+    # the text is sent until it shows.
+    for _ in range(5):
+        send(s, agent, f"Use {tool} to ask me one multiple-choice question: which color, red or blue? Do nothing else.", enter=False)
+        if until(lambda: "color" in s.screen(agent), 3):
+            break
+    time.sleep(1)
+    rex("send-key", "-s", s.id, "-b", agent, "enter", text=True)
+    states: list[str] = []
+
+    def own(state: str) -> list[dict[str, Any]]:
+        found = [r for r in records(s, agent) if r.get("id") != "agent-hook" and r.get("effective_app") == app]
+        states.extend(r["state"] for r in found if r["state"] not in states[-1:])
+        return [r for r in found if r["state"] == state]
+
+    def hooked(state: str) -> list[dict[str, Any]]:
+        return [r for r in records(s, agent) if r.get("id") == "agent-hook" and r.get("state") == state]
+    if passed(f"a question from {name} sets a blocked record", until(lambda: own("blocked"), 90), tail(s, agent)):
+        passed("the record says it is a question", own("blocked")[0].get("kind") == "question", json.dumps(own("blocked")[0]))
+        if hook:
+            passed("its plugin reports through the hook route too, without REX_BLOCK",
+                   until(lambda: any(r.get("app") == app for r in hooked("blocked")), 15), json.dumps(records(s, agent))[:300])
+        passed("the watcher is handed a notification for it",
+               until(lambda: any(line.startswith(f"{app} is waiting|") for line in notices.read_text().splitlines()), 10),
+               notices.read_text()[:200])
+        act(s, shell, "jump_agent")
+        passed("jump to the next agent focuses the asking pane", until(lambda: s.focused() == agent, 5))
+        rex("send-key", "-s", s.id, "-b", agent, "enter", text=True)
+        passed("answering clears the blocked state", until(lambda: not own("blocked"), 60), json.dumps(records(s, agent))[:300])
+        passed("the end of the turn sets a done record", until(lambda: own("done") or hooked("done"), 60),
+               json.dumps(records(s, agent))[:300])
+    own("")
+    print(f"      states {app} reported itself: " + (", ".join(states) or "none"), flush=True)
+    took = act(s, agent, "close_pane")
+    passed(f"closing {name} removes its pane ({took:.1f} s)", until(lambda: agent not in s.panes(), 8))
+
+
 def agents(which: list[str]) -> int:
     scratch = Path(subprocess.run(["mktemp", "-d", "/tmp/rex-e2e.XXXXXX"], capture_output=True, text=True, check=True).stdout.strip())
     notices = scratch / "notices"
@@ -548,9 +615,197 @@ def agents(which: list[str]) -> int:
             claude_workflow(s, shell, scratch, notices)
         if "devin" in which:
             devin_workflow(s, shell, notices)
+        if "g-claude" in which:
+            claude_workflow(s, shell, scratch, notices, "g-claude")
+        project = scratch / "project"
+        subprocess.run(["git", "init", "-q", str(project)], capture_output=True, timeout=30, check=True)
+        if "g-omp" in which:
+            question_workflow(s, shell, notices, "g-omp", "omp", "the ask tool", project)
+        if "g-opencode" in which:
+            # The installed plugin is the primary checkout's, under the same id; this is this checkout's
+            # under another, calling this checkout's router (the launcher drops WEZTERM_NOTIFY_BIN).
+            plugin = project / ".opencode/plugins/rex-notify-under-test.js"
+            plugin.parent.mkdir(parents=True)
+            plugin.write_text(f'process.env.WEZTERM_NOTIFY_BIN = "{REPO}/bin/agent-notify.sh"\n'
+                              f'const plugin = (await import("{REPO}/wezterm/opencode/wezterm-notify.js")).default\n'
+                              'export default { ...plugin, id: "rex-notify-under-test" }\n')
+            question_workflow(s, shell, notices, "g-opencode", "opencode", "your question tool", project, hook=True)
     finally:
         watcher.terminate()
         subprocess.run([str(REX), "kill", s.id], capture_output=True, timeout=15, check=False)
+        subprocess.run(["rm", "-rf", str(scratch)], check=False)
+    failed = [name for name, ok in RESULTS if not ok]
+    print(f"\n{len(RESULTS) - len(failed)} passed, {len(failed)} failed")
+    return 1 if failed or not RESULTS else 0
+
+
+def clipboard(text: str | None = None) -> str:
+    if text is None:
+        return subprocess.run(["pbpaste"], capture_output=True, text=True, timeout=10).stdout
+    subprocess.run(["pbcopy"], input=text, text=True, timeout=10, check=False)
+    return text
+
+
+def front_app() -> str:
+    return osa('tell application "System Events" to get bundle identifier of first process whose frontmost is true')
+
+
+def mouse() -> int:
+    scratch = Path(subprocess.run(["mktemp", "-d", "/tmp/rex-mouse.XXXXXX"], capture_output=True, text=True, check=True).stdout.strip())
+    tool = scratch / "mouse"
+    subprocess.run(["swiftc", "-O", str(Path(__file__).parent / "fixtures/rex_mouse.swift"), "-o", str(tool)],
+                   capture_output=True, timeout=180, check=True)
+    before, kept = sessions(), clipboard()
+    osa(f'tell application id "{BUNDLE}" to activate')
+    time.sleep(1)
+    s = None
+    try:
+        press("shift+cmd+n")
+        if not until(lambda: sessions() - before, 6):
+            raise Abort("Cmd+Shift+N created no session")
+        s = Session((sessions() - before).pop())
+        CURRENT.append(s)
+        pane = s.focused()
+        # A local page, so the test sees the browser ask for it and never has to script the browser.
+        hits: list[str] = []
+
+        class Page(http.server.BaseHTTPRequestHandler):
+            def do_GET(self) -> None:
+                hits.append(self.path)
+                self.send_response(200)
+                self.end_headers()
+                # The page closes its own tab: a key sent to close it would land on whatever app is in front.
+                self.wfile.write(b"<title>rex mouse test</title><script>window.close()</script>")
+
+            def log_message(self, *_: object) -> None:
+                pass
+        server = http.server.HTTPServer(("127.0.0.1", 0), Page)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        base = f"http://127.0.0.1:{server.server_address[1]}"
+        url, first = f"{base}/rexmouse", f"alpha {base}/rexmouse bravo"
+        note = scratch / "note.txt"
+        note.write_text("rex mouse test\n")
+        second = f"{note} charlie"
+        # Files, so the escape sequences are not typed: the screen under test, a program that asks
+        # for mouse reports, and one that sets the clipboard itself (OSC 52).
+        (scratch / "screen").write_text(f"printf '%s\\n' '{first}' '{second}'\nprintf '\\033]8;;{base}/osc8\\033\\\\linked\\033]8;;\\033\\\\\\n'\n")
+        (scratch / "reports").write_text("printf '\\033[?1000h\\033[?1006h'; echo delta echo; cat -v; printf '\\033[?1000l\\033[?1006l'\n")
+        (scratch / "osc52").write_text("printf '\\033]52;c;%s\\a' \"$(printf from-osc52 | base64)\"\n")
+        typed(f"clear; sh {scratch}/screen; cat")
+        until(lambda: "linked" in s.screen(pane) and "screen" not in s.screen(pane).splitlines()[0], 5)
+        size = rex("block", "call", "-s", s.id, "-b", pane, "size")
+        left, top, width, _ = (float(n) for n in osa(
+            f'tell application "System Events" to tell (first process whose bundle identifier is "{BUNDLE}") '
+            "to get {position, size} of front window").replace(" ", "").split(","))
+        # Device pixels per point, from how much of the window the columns fill; then the first cell, as
+        # the app lays it out with the toolbar above and pane headers shown (measured on build 1925).
+        scale = round(size["columns"] * size["cell_width_px"] / (width - 18)) or 1
+        cell_w, cell_h = size["cell_width_px"] / scale, size["cell_height_px"] / scale
+
+        def at(col: float, row: float) -> list[str]:
+            return [str(left + 9 + (col + .5) * cell_w), str(top + 83 + row * cell_h)]
+
+        def pointer(*arguments: str) -> None:
+            guard()
+            subprocess.run([str(tool), *arguments], timeout=15, check=True)
+            time.sleep(.5)
+
+        def click(col: float, row: float, count: int = 1, *modifiers: str) -> None:
+            pointer("click", *at(col, row), str(count), *modifiers)
+
+        def copies(expected: str) -> bool:
+            return until(lambda: clipboard().strip() == expected, 2)
+
+        # Copy on selection (Settings > Terminal > Selection) is what double and triple click do in WezTerm.
+        clipboard("sentinel")
+        click(2, 0, 2)
+        passed("double click copies the word", copies("alpha"), clipboard()[:60])
+        clipboard("sentinel")
+        pointer("drag", *at(first.index("bravo") - .4, 0), *at(len(first) - .6, 0))
+        passed("a drag copies the text under it", copies("bravo"), clipboard()[:60])
+        clipboard("sentinel")
+        click(4, 1, 3)
+        passed("triple click copies the line", copies(second), clipboard()[:60])
+        clipboard("sentinel")
+        click(first.index("http") + 12, 0)
+        print(f"      a plain click on a URL {'copies it' if copies(url) else 'copies nothing'}", flush=True)
+        click(45, 6)
+
+        def opens(path: str, col: float, row: int) -> bool:
+            click(col, row, 1, "cmd")
+            arrived = until(lambda: path in hits, 8)
+            osa(f'tell application id "{BUNDLE}" to activate')
+            time.sleep(1)
+            return arrived
+        passed("cmd+click on a URL opens it in the browser", opens("/rexmouse", first.index("http") + 12, 0))
+        passed("cmd+click on an OSC 8 link opens its target", opens("/osc8", 2, 2))
+
+        def processes() -> dict[str, str]:
+            listed = osa('tell application "System Events" to get {bundle identifier, unix id} of every process').split(", ")
+            return dict(zip(listed[:len(listed) // 2], listed[len(listed) // 2:], strict=False))
+        running = processes()
+        click(8, 1, 1, "cmd")
+        went = until(lambda: front_app() != BUNDLE, 4)
+        opener = front_app() if went else ""
+        passed("cmd+click on a file path opens the file", went, "nothing left Rex")
+        if went:
+            print(f"      the file opened in {opener}", flush=True)
+            # Only an app this click started is ended, and by its pid: a key or a quit sent to an app
+            # that was already running could close the user's own windows.
+            if opener not in running and processes().get(opener, "").isdigit():
+                subprocess.run(["kill", processes()[opener]], check=False)
+            else:
+                print(f"      {opener} was already running; the window showing {note.name} is left open", flush=True)
+        osa(f'tell application id "{BUNDLE}" to activate')
+        time.sleep(1)
+        press("ctrl+c")
+
+        typed(f"clear; sh {scratch}/osc52")
+        passed("a program sets the clipboard with OSC 52", copies("from-osc52"), clipboard()[:60])
+
+        typed(f"clear; sh {scratch}/reports")
+        until(lambda: "delta echo" in s.screen(pane), 5)
+        click(12, 2)
+        passed("a click reaches a program that asks for mouse reports", until(lambda: "[<0;13;3M" in s.screen(pane), 3), s.screen(pane)[-80:])
+        pointer("scroll", *at(12, 2), "3")
+        passed("the wheel reaches it too", until(lambda: "[<64;13;3M" in s.screen(pane), 3), s.screen(pane)[-80:])
+        clipboard("sentinel")
+        pointer("drag", *at(-.4, 0), *at(4.4, 0), "shift")
+        passed("shift+drag selects past the mouse reports, and copies", copies("delta"), clipboard()[:60])
+        press("ctrl+c")
+
+        press("ctrl+cmd+k")
+        time.sleep(.5)
+        typed("abcdefgh", enter=False)
+        until(lambda: "abcdefgh" in s.screen(pane), 3)
+        lines = s.screen(pane).splitlines()
+        row = next(index for index, text in enumerate(lines) if "abcdefgh" in text)
+        click(lines[row].index("abcdefgh") + 4, row, 1, "alt")
+        typed("X", enter=False)
+        moved = until(lambda: "abcdXefgh" in s.screen(pane), 2)
+        print(f"      option+click {'moves the cursor to the click' if moved else 'does not move the cursor'}", flush=True)
+        press("ctrl+u")
+
+        press("cmd+d")
+        until(lambda: len(s.panes()) == 2)
+        other = s.focused()
+        step("a click focuses the pane under it", lambda: click(10, 3), lambda: s.focused() == pane and other != pane)
+
+        def columns() -> int:
+            return int(rex("block", "call", "-s", s.id, "-b", pane, "size")["columns"])
+        wide, edge = columns(), left + 9 + columns() * cell_w
+        # The divider sits just right of the left pane's last column; try the few points it can be on.
+        for nudge in (4, 8, 1, 12):
+            pointer("drag", str(edge + nudge), str(top + 200), str(edge + nudge - 120), str(top + 200))
+            if columns() < wide:
+                break
+        passed("dragging the divider resizes the panes", columns() < wide, f"{wide} -> {columns()} columns")
+    except Abort as stop:
+        print(f"STOP  {stop}", flush=True)
+    finally:
+        clipboard(kept)
+        if s:
+            subprocess.run([str(REX), "kill", s.id], capture_output=True, timeout=15, check=False)
         subprocess.run(["rm", "-rf", str(scratch)], check=False)
     failed = [name for name, ok in RESULTS if not ok]
     print(f"\n{len(RESULTS) - len(failed)} passed, {len(failed)} failed")
@@ -614,6 +869,8 @@ def leases() -> int:
 def main() -> int:
     if sys.argv[1:2] == ["leases"]:
         return leases()
+    if sys.argv[1:2] == ["mouse"]:
+        return mouse()
     if sys.argv[1:2] == ["agents"]:
         return agents(sys.argv[2:] or ["claude", "devin"])
     before = sessions()
