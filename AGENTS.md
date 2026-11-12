@@ -124,7 +124,7 @@ Pytest and xdist come from the `dev` group in `pyproject.toml` and run on the sy
 New bootstrap tests are `tests/bootstrap/*_test.py` files on the `sandbox` fixture in `tests/bootstrap/conftest.py`, not new `*_test.sh`; `run_bootstrap` collects them with no edit.
 Terminal-agnostic tests go in `tests/`, never under a terminal's folder.
 Runtime integration tests need mise and zsh; they use local synthetic Node installs, not downloads.
-The test runners drop the calling pane's tmux, WezTerm and Herdr variables and `TERM_PROGRAM` (`tests/host_env.sh`), so they run the same from any terminal; a new runner sources it too (2026-11-06).
+Tests never inherit the caller's pane variables or locations that win over HOME (`CLAUDE_CONFIG_DIR`, `XDG_*`): `tests/caller_env.txt` lists them, every runner drops them through `tests/host_env.sh` and a bare pytest through the root `conftest.py`; a new runner sources it too (2026-11-12).
 The notify suites also read the live appearance file; run them in dark mode (2026-11-06).
 Tests cover runtime code; do not add tests for one-time setup steps.
 Set `WEZTERM_TEST_PWSH` to a PowerShell executable to run the Windows argument and directory integration checks.

@@ -1,6 +1,7 @@
 """Hooks every pytest run in this repo loads: the testpaths in pyproject.toml and the skills tests run.sh passes.
 
-Git in every test, and in the code under test, reads no config or template from the caller.
+Git in every test, and in the code under test, reads no config or template from the caller, and no
+variable in tests/caller_env.txt reaches them: a bare `pytest` skips tests/host_env.sh.
 
 A `pure` test must start no process, or `-m pure` stops being the sub-second edit loop. Its setup and call
 run with every way of starting one replaced by a failure that names the marker.
@@ -15,7 +16,16 @@ from pathlib import Path
 import pytest
 
 # Every GIT_CONFIG_* name too. A caller in a git hook exports GIT_DIR, GIT_WORK_TREE and GIT_INDEX_FILE.
-CALLER_GIT = ("GIT_TEMPLATE_DIR", "XDG_CONFIG_HOME", "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE")
+CALLER_GIT = ("GIT_TEMPLATE_DIR", "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE")
+
+
+def caller_env(names: list[str]) -> list[str]:
+    """The names in `names` that tests/caller_env.txt drops; NAME_* there matches a prefix."""
+    lines = (Path(__file__).parent / "tests/caller_env.txt").read_text().splitlines()
+    entries = [line.split()[0] for line in lines if line.strip() and not line.startswith("#")]
+    exact = {e for e in entries if not e.endswith("*")}
+    prefixes = tuple(e[:-1] for e in entries if e.endswith("*"))
+    return [n for n in names if n in exact or n.startswith(prefixes)]
 
 # _execute_child is what every Popen runs, so subprocess.run, check_output, os.popen and asyncio's
 # subprocesses fail too, as does Popen imported by name before the patch.
@@ -37,6 +47,8 @@ def git_reads_no_caller_config(tmp_path_factory: pytest.TempPathFactory) -> Iter
         for name in list(os.environ):
             if name.startswith("GIT_CONFIG") or name in CALLER_GIT:
                 patch.delenv(name)
+        for name in caller_env(list(os.environ)):
+            patch.delenv(name)
         patch.setenv("GIT_CONFIG_NOSYSTEM", "1")
         home = tmp_path_factory.mktemp("home")
         patch.setenv("HOME", str(home))

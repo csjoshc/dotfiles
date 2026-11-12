@@ -275,6 +275,7 @@ def test_wsl_runner_rejects_invalid_shared_library_before_tests(tmp_path):
     shutil.copy2(RUN.parents[1] / "wsl/tests/run.sh", tests / "run.sh")
     (repo / "tests").mkdir()
     shutil.copy2(RUN.parent / "host_env.sh", repo / "tests/host_env.sh")
+    shutil.copy2(RUN.parent / "caller_env.txt", repo / "tests/caller_env.txt")
     library = repo / "utils/lib/broken.sh"
     library.parent.mkdir(parents=True)
     library.write_text("if then\n")
@@ -301,6 +302,7 @@ def test_wsl_runner_runs_parallel_pytest_then_every_ubuntu_check(tmp_path, check
     shutil.copy2(RUN.parents[1] / "wsl/tests/run.sh", tests / "run.sh")
     (repo / "tests").mkdir()
     shutil.copy2(RUN.parent / "host_env.sh", repo / "tests/host_env.sh")  # run.sh sources it
+    shutil.copy2(RUN.parent / "caller_env.txt", repo / "tests/caller_env.txt")
     for name in ("test_first.py", "test_second.py", "agent_live.py", "other_test.py"):
         (tests / name).touch()
     tools = tmp_path / "bin"

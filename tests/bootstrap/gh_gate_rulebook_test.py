@@ -25,7 +25,6 @@ needs_guard = pytest.mark.skipif(REAL is None, reason="cc-safety-net is not inst
 def shell(home: Path, script: str) -> subprocess.CompletedProcess[str]:
     """Runs `script` with utils/lib/common.sh sourced, as `home`'s user, against the real cc-safety-net."""
     env = {**os.environ, "HOME": str(home), "PATH": PATH, "REPO": str(REPO), "DRY": "0"}
-    env.pop("CC_SAFETY_NET_HOME", None)
     return subprocess.run(["bash", "-c", f". '{REPO}/utils/lib/common.sh'; {script}"], env=env,
                           capture_output=True, text=True, timeout=60, check=False)
 
