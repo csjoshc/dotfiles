@@ -17,8 +17,6 @@ rex.bind("cmd+down", "client.tab.next")
 rex.bind("shift+cmd+left", "client.tab.move", { direction = "backward" })
 rex.bind("shift+cmd+right", "client.tab.move", { direction = "forward" })
 rex.bind("shift+cmd+l", "client.tab.rename")
--- Rex's default closes the window here.
-rex.bind("shift+cmd+w", "client.tab.close")
 
 rex.bind("ctrl+cmd+left", "pane.resize", { direction = "left", amount = 5 })
 rex.bind("ctrl+cmd+right", "pane.resize", { direction = "right", amount = 5 })
@@ -196,6 +194,48 @@ rex.action({
 -- Rex's defaults here are Go to Directory and, while find is open, Find Previous.
 rex.bind("shift+cmd+g", "fan_out")
 
+-- The tabs of the session, in order.
+local function tab_ids()
+	local ids = {}
+	for _, window in ipairs((rex.session.view({}) or {}).windows or {}) do
+		ids[#ids + 1] = window.window_id
+	end
+	return ids
+end
+
+-- After a close: a session left with no tab shows nothing, so it goes too; a tab that went leaves
+-- the tab that moved into its place active, or the last one, not the first as the app picks.
+local function settle_tabs(session_id, before, window_id)
+	local after = tab_ids()
+	if #after == 0 then
+		-- The sidebar's order is the list's. As for tabs, the session that moves into the gap is shown
+		-- next, or the last one; the app shows the first.
+		local sessions = ((rex.call("session.list", {})) or {}).sessions or {}
+		rex.call("session.destroy", { session_id = session_id })
+		for position, listed in ipairs(sessions) do
+			if listed.session_id == session_id then
+				local target = sessions[position + 1] or sessions[position - 1]
+				if target then
+					rex.client.queue("session.select", { session_id = target.session_id })
+				end
+				break
+			end
+		end
+		return
+	end
+	for _, id in ipairs(after) do
+		if id == window_id then
+			return
+		end
+	end
+	for position, id in ipairs(before) do
+		if id == window_id then
+			rex.call("session.focus_window", { session_id = session_id, window_id = after[math.min(position, #after)] })
+			return
+		end
+	end
+end
+
 rex.action({
 	name = "close_pane",
 	title = "Close Pane, Agent Exits First",
@@ -225,20 +265,36 @@ rex.action({
 				end
 			end)
 		end
+		local here, window = pcall(tab_of, block)
+		local before = tab_ids()
 		local closed, failure = rex.call("block.close", { session_id = ctx.session_id, block_id = block })
 		-- An error is a dialog, so only a pane that is still there is one.
 		if closed == nil and pcall(tab_of, block) then
 			error(failure, 0)
 		end
-		-- The last pane takes its tab with it, and a session left with no tab shows nothing: it goes too.
-		local view = rex.session.view({})
-		if view and #(view.windows or {}) == 0 then
-			rex.call("session.destroy", { session_id = ctx.session_id })
-		end
+		-- The last pane takes its tab with it.
+		settle_tabs(ctx.session_id, before, here and window.window_id)
 	end,
 })
 -- Rex's default closes the pane at once, which ends an agent mid-turn.
 rex.bind("cmd+w", "close_pane")
+
+-- Rex's default for this chord closes the window; this closes the tab the pane is in.
+rex.action({
+	name = "close_tab",
+	title = "Close Tab",
+	description = "Close the tab and everything in it, and keep the tab position.",
+	run = function(ctx)
+		local window = tab_of(ctx.block_id)
+		local before = tab_ids()
+		local closed, failure = rex.call("session.close_window", { session_id = ctx.session_id, window_id = window.window_id })
+		if closed == nil then
+			error(failure, 0)
+		end
+		settle_tabs(ctx.session_id, before, window.window_id)
+	end,
+})
+rex.bind("shift+cmd+w", "close_tab")
 
 rex.action({
 	name = "pane_to_window",
@@ -248,7 +304,9 @@ rex.action({
 		rex.client.queue("client.tab.move_to_new_window")
 	end,
 })
--- Palette only: Cmd+Shift+N, its chord in the other terminals, stays Rex's New Session.
+-- Cmd+N makes a session here, the unit a project lives in; Rex's default for it opens a window.
+rex.bind("cmd+n", "session.new")
+rex.bind("shift+cmd+n", "pane_to_window")
 
 rex.action({
 	name = "save_scrollback",
@@ -302,6 +360,29 @@ rex.action({
 
 -- Program status records (OSC 7501), which bin/agent-notify.sh writes for the agent hooks.
 local ATTENTION = { blocked = 1, error = 2, done = 3 }
+local SHELLS = { zsh = true, bash = true, fish = true, sh = true, dash = true }
+
+-- A pane's status records, or none once its program has gone: Rex keeps a record after the process
+-- that wrote it exits (checked 2026-11-11, 0.1.0-preview.14), so a bare shell at its prompt, the
+-- foreground with no shell above it, holds a leftover. A wrapper script keeps its shell above it.
+local function agent_records(block_id)
+	local status = rex.block.call(TERMINAL, "program_status", { block_id = block_id })
+	local records = status and status.records or {}
+	if #records == 0 then
+		return records
+	end
+	local process = rex.block.call(TERMINAL, "process", { block_id = block_id })
+	local front = process and process.foreground
+	if front and SHELLS[front.name or ""] then
+		for _, ancestor in ipairs(process.ancestors or {}) do
+			if SHELLS[ancestor.name or ""] then
+				return records
+			end
+		end
+		return {}
+	end
+	return records
+end
 
 rex.action({
 	name = "jump_agent",
@@ -312,9 +393,9 @@ rex.action({
 		for _, window in ipairs(rex.session.view({}).windows) do
 			for _, layer in ipairs(window.layers) do
 				for _, block in ipairs(layer.blocks) do
-					local status = block.creator_name == TERMINAL and block.block_id ~= ctx.block_id
-						and rex.block.call(TERMINAL, "program_status", { block_id = block.block_id })
-					for _, record in ipairs(status and status.records or {}) do
+					local records = block.creator_name == TERMINAL and block.block_id ~= ctx.block_id
+						and agent_records(block.block_id)
+					for _, record in ipairs(records or {}) do
 						local found = ATTENTION[record.state]
 						if found and (not rank or found < rank) then
 							best, rank = block.block_id, found
@@ -430,8 +511,7 @@ rex.action({
 					if block.block_id == ctx.block_id then
 						before = #agents
 					elseif block.creator_name == TERMINAL then
-						local status = rex.block.call(TERMINAL, "program_status", { block_id = block.block_id })
-						if #(status and status.records or {}) > 0 then
+						if #agent_records(block.block_id) > 0 then
 							agents[#agents + 1] = block.block_id
 						end
 					end

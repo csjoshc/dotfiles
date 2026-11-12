@@ -58,7 +58,7 @@ local fake = {
 	},
 	client = {
 		queue = function(name, args)
-			record("queue", name, args and (args.name or args.mode or args.path) or "")
+			record("queue", name, args and (args.name or args.mode or args.path or args.session_id) or "")
 		end,
 	},
 	session = {
@@ -105,6 +105,12 @@ local fake = {
 				if world.reviewing and world.reviewing[args.block_id] then
 					return { foreground = { name = "herdr-reviewr", pid = 7 } }
 				end
+				if world.prompt and world.prompt[args.block_id] then
+					return { foreground = { name = "zsh", pid = 8 }, ancestors = { { name = "login" } } }
+				end
+				if world.wrapped and world.wrapped[args.block_id] then
+					return { foreground = { name = "bash", pid = 9 }, ancestors = { { name = "zsh" }, { name = "login" } } }
+				end
 				return world.foreground and { foreground = world.foreground() } or world.process
 			elseif method == "size" then
 				return world.size
@@ -122,7 +128,13 @@ local fake = {
 		end,
 	},
 	call = function(method, args)
-		record(method, args.block_id or args.session_id, args.event and (args.event.type .. ":" .. args.event.payload.text) or "")
+		if method == "session.list" then
+			return { sessions = world.sessions }
+		end
+		record(method, args.block_id or args.session_id, args.event and (args.event.type .. ":" .. args.event.payload.text) or args.window_id or "")
+		if world.on_call then
+			world.on_call(method, args)
+		end
 		if method == "block.close" and world.gone then
 			return nil, "block not found: " .. args.block_id
 		end
@@ -298,6 +310,88 @@ case("closing a session's last pane ends the session", function()
 	same({ "helper agent 42 ", "block.close a ", "session.destroy s " })
 end)
 
+-- Tabs t1..t4 hold one pane each; a close removes the tab that held the pane or the window.
+local function tabs(total)
+	world.windows = {}
+	for i = 1, total do
+		world.windows[i] = { window_id = "t" .. i, blocks = { "p" .. i } }
+	end
+	world.helper.agent = { start = "t0" }
+	world.on_call = function(_, args)
+		for i, window in ipairs(world.windows) do
+			if window.window_id == args.window_id then
+				table.remove(world.windows, i)
+				return
+			end
+			for j, id in ipairs(window.blocks) do
+				if id == args.block_id then
+					table.remove(window.blocks, j)
+					if #window.blocks == 0 then
+						table.remove(world.windows, i)
+					end
+					return
+				end
+			end
+		end
+	end
+end
+
+case("closing a tab's last pane leaves the tab that took its place active, the last one at the end", function()
+	tabs(4)
+	run("close_pane", "p2")
+	same({ "helper agent 42 ", "block.close p2 ", "session.focus_window s t3" })
+	reset()
+	tabs(4)
+	run("close_pane", "p4")
+	same({ "helper agent 42 ", "block.close p4 ", "session.focus_window s t3" })
+	reset()
+	tabs(4)
+	run("close_pane", "p1")
+	same({ "helper agent 42 ", "block.close p1 ", "session.focus_window s t2" })
+	world.on_call = nil
+end)
+
+case("closing a pane that leaves its tab open does not move the active tab", function()
+	tabs(3)
+	world.windows[2].blocks = { "p2", "extra" }
+	run("close_pane", "p2")
+	same({ "helper agent 42 ", "block.close p2 " })
+	world.on_call = nil
+end)
+
+case("close tab closes the window and keeps the position", function()
+	tabs(3)
+	assert(binds["shift+cmd+w"].action == "close_tab")
+	run("close_tab", "p2")
+	same({ "session.close_window s t2", "session.focus_window s t3" })
+	world.on_call = nil
+end)
+
+case("Cmd+N makes a session and Cmd+Shift+N moves the pane to a new window", function()
+	assert(binds["cmd+n"].action == "session.new")
+	assert(binds["shift+cmd+n"].action == "pane_to_window")
+end)
+
+case("closing a session's last pane shows the session that moves into its place, or the last", function()
+	for order, shown in pairs({ ["s,x,y"] = "x", ["x,s,y"] = "y", ["x,y,s"] = "y" }) do
+		reset()
+		world.sessions = {}
+		for id in order:gmatch("[^,]+") do
+			world.sessions[#world.sessions + 1] = { session_id = id }
+		end
+		world.helper.agent = { start = "t0" }
+		world.windows = {}
+		run("close_pane", "a")
+		same({ "helper agent 42 ", "block.close a ", "session.destroy s ", "queue session.select " .. shown })
+	end
+	reset()
+	world.sessions = { { session_id = "s" } }
+	world.helper.agent = { start = "t0" }
+	world.windows = {}
+	run("close_pane", "a")
+	same({ "helper agent 42 ", "block.close a ", "session.destroy s " })
+end)
+
 case("a close Rex refuses for a pane that is still there is an error", function()
 	world.helper.agent = { start = "t0" }
 	world.gone = true
@@ -344,6 +438,17 @@ case("jump prefers waiting over failed over done, in any tab but its own pane", 
 	world.status = { b = { { state = "idle" } } }
 	run("jump_agent", "a")
 	same({})
+end)
+
+case("a record left in a pane that is back at its prompt is no agent, one under a wrapper script is", function()
+	world.windows = { { window_id = "w1", blocks = { "a", "b", "c", "d" } } }
+	world.status = { b = { { state = "blocked" } }, c = { { state = "done" } }, d = { { state = "done" } } }
+	world.prompt = { b = true, c = true }
+	world.wrapped = { d = true }
+	run("jump_agent", "a")
+	run("previous_agent", "a")
+	same({ "focus d", "focus d" })
+	world.prompt, world.wrapped = nil, nil
 end)
 
 case("clear, the shortcut list and the pane pickers have keys", function()
