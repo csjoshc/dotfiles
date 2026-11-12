@@ -15,9 +15,10 @@ the status record, the watcher is handed a notification, the pane is cloned into
 and both are closed; then Devin answers one prompt. It spends a few model calls, posts real
 notifications through the live watcher, and returns the lease it took. The g- names are a work
 pack's launchers, which hand the agent an approved set of variables with no REX_BLOCK in it: Claude
-Code through the same workflow, and OMP and opencode each asking one question.
+Code through the same workflow, and OMP and opencode each asking one question. `codex` asks to run
+one command in the primary checkout, which Codex must already trust.
 
-    python3 tests/terminal/rex_uat.py agents [claude] [devin] [g-claude] [g-omp] [g-opencode]
+    python3 tests/terminal/rex_uat.py agents [claude] [devin] [codex] [g-claude] [g-omp] [g-opencode]
 
 With `leases` it checks the worktree paths with a plain program, no agent and no keyboard: a fan-out
 whose every cell takes a lease (timed against Rex's 30 s limit), and a clone the pool must refuse.
@@ -27,8 +28,9 @@ whose every cell takes a lease (timed against Rex's 30 s limit), and a clone the
 With `mouse` it takes the pointer as well as the keyboard: double click, drag and triple click each
 copy (Copy on selection must be on), Cmd+click on a URL, an OSC 8 link and a path, OSC 52, a click,
 the wheel and Shift+drag in a program that asks for mouse reports, Option+click, a click to focus
-a pane and a drag of the divider. The path opens in the app macOS picks for it; the run ends that
-app only when the click started it.
+a pane and a drag of the divider. It finds the pane on screen from a screenshot, so any toolbar
+layout works and the terminal needs Screen Recording. The path opens in the app macOS picks for it;
+the run ends that app only when the click started it.
 
     python3 tests/terminal/rex_uat.py mouse
 """
@@ -36,6 +38,7 @@ from __future__ import annotations
 
 import http.server
 import json
+import struct
 import subprocess
 import sys
 import threading
@@ -426,6 +429,11 @@ def start(s: Session, block: str, command: str, program: str) -> bool:
             seen.append("trusted")
             rex("send-key", "-s", s.id, "-b", block, "enter", text=True)
             return False
+        # Codex offers its update before anything else; Esc skips it this once.
+        if "Update available" in screen and "esc skip" in screen and "skipped" not in seen:
+            seen.append("skipped")
+            rex("send-key", "-s", s.id, "-b", block, "esc", text=True)
+            return False
         steady, seen[0] = screen == seen[0], screen
         return steady and runs(s, block, program)
     return until(settled, 60)
@@ -555,9 +563,13 @@ def devin_workflow(s: Session, shell: str, notices: Path) -> None:
     passed("devin left on its own exit command, before the 5 s limit", .5 < took < 4.8, f"{took:.1f} s")
 
 
-def question_workflow(s: Session, shell: str, notices: Path, command: str, app: str, tool: str, cwd: Path,
-                      hook: bool = False) -> None:
-    """An agent that reports its own status asks one question; hook says its plugin reports through the router too."""
+QUESTION = "Use {} to ask me one multiple-choice question: which color, red or blue? Do nothing else."
+
+
+def waits_workflow(s: Session, shell: str, notices: Path, command: str, app: str, prompt: str, kind: str, cwd: Path,
+                   hook: bool = False, made: Path | None = None) -> None:
+    """An agent that reports its own status waits once, for `kind`; Enter answers it. hook says its plugin
+    reports through the router too, and made is the file an approved command leaves."""
     name = command.split()[0]
     agent = rex("split", "-s", s.id, "-b", shell, "--split=right", "--focus=false", "-c", str(cwd), "--json")["block_ids"][0]
     if not passed(f"{name} starts in a Rex pane", start(s, agent, command, app), tail(s, agent)):
@@ -565,8 +577,8 @@ def question_workflow(s: Session, shell: str, notices: Path, command: str, app: 
     # A composer that is drawn is not always reading yet (opencode's drops what arrives early), so
     # the text is sent until it shows.
     for _ in range(5):
-        send(s, agent, f"Use {tool} to ask me one multiple-choice question: which color, red or blue? Do nothing else.", enter=False)
-        if until(lambda: "color" in s.screen(agent), 3):
+        send(s, agent, prompt, enter=False)
+        if until(lambda: prompt.split()[-1] in s.screen(agent), 3):
             break
     time.sleep(1)
     rex("send-key", "-s", s.id, "-b", agent, "enter", text=True)
@@ -579,8 +591,8 @@ def question_workflow(s: Session, shell: str, notices: Path, command: str, app: 
 
     def hooked(state: str) -> list[dict[str, Any]]:
         return [r for r in records(s, agent) if r.get("id") == "agent-hook" and r.get("state") == state]
-    if passed(f"a question from {name} sets a blocked record", until(lambda: own("blocked"), 90), tail(s, agent)):
-        passed("the record says it is a question", own("blocked")[0].get("kind") == "question", json.dumps(own("blocked")[0]))
+    if passed(f"{name} waiting sets a blocked record", until(lambda: own("blocked"), 90), tail(s, agent)):
+        passed(f"the record says what it waits for ({kind})", own("blocked")[0].get("kind") == kind, json.dumps(own("blocked")[0]))
         if hook:
             passed("its plugin reports through the hook route too, without REX_BLOCK",
                    until(lambda: any(r.get("app") == app for r in hooked("blocked")), 15), json.dumps(records(s, agent))[:300])
@@ -588,9 +600,11 @@ def question_workflow(s: Session, shell: str, notices: Path, command: str, app: 
                until(lambda: any(line.startswith(f"{app} is waiting|") for line in notices.read_text().splitlines()), 10),
                notices.read_text()[:200])
         act(s, shell, "jump_agent")
-        passed("jump to the next agent focuses the asking pane", until(lambda: s.focused() == agent, 5))
+        passed("jump to the next agent focuses the waiting pane", until(lambda: s.focused() == agent, 5))
         rex("send-key", "-s", s.id, "-b", agent, "enter", text=True)
         passed("answering clears the blocked state", until(lambda: not own("blocked"), 60), json.dumps(records(s, agent))[:300])
+        if made:
+            passed("approving runs the command", until(made.exists, 60), tail(s, agent))
         passed("the end of the turn sets a done record", until(lambda: own("done") or hooked("done"), 60),
                json.dumps(records(s, agent))[:300])
     own("")
@@ -623,7 +637,7 @@ def agents(which: list[str]) -> int:
         project = scratch / "project"
         subprocess.run(["git", "init", "-q", str(project)], capture_output=True, timeout=30, check=True)
         if "g-omp" in which:
-            question_workflow(s, shell, notices, "g-omp", "omp", "the ask tool", project)
+            waits_workflow(s, shell, notices, "g-omp", "omp", QUESTION.format("the ask tool"), "question", project)
         if "g-opencode" in which:
             # The installed plugin is the primary checkout's, under the same id; this is this checkout's
             # under another, calling this checkout's router (the launcher drops WEZTERM_NOTIFY_BIN).
@@ -632,7 +646,20 @@ def agents(which: list[str]) -> int:
             plugin.write_text(f'process.env.WEZTERM_NOTIFY_BIN = "{REPO}/bin/agent-notify.sh"\n'
                               f'const plugin = (await import("{REPO}/wezterm/opencode/wezterm-notify.js")).default\n'
                               'export default { ...plugin, id: "rex-notify-under-test" }\n')
-            question_workflow(s, shell, notices, "g-opencode", "opencode", "your question tool", project, hook=True)
+            waits_workflow(s, shell, notices, "g-opencode", "opencode", QUESTION.format("your question tool"), "question", project,
+                           hook=True)
+        if "codex" in which:
+            # Codex asks before it writes outside its workspace and /tmp, so the command touches a file in
+            # the home directory. It runs in the primary checkout, which Codex must already trust: a
+            # trust question is never answered here, because Codex saves the answer.
+            primary = Path(subprocess.run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"], cwd=REPO,
+                                          capture_output=True, text=True, timeout=30, check=True).stdout.strip()).parent
+            made = Path.home() / f".rex-uat-{uuid.uuid4().hex[:8]}"
+            try:
+                waits_workflow(s, shell, notices, "codex", "codex", f"Run exactly this shell command and nothing else: touch {made}",
+                               "permission", primary, made=made)
+            finally:
+                made.unlink(missing_ok=True)
     finally:
         watcher.terminate()
         subprocess.run([str(REX), "kill", s.id], capture_output=True, timeout=15, check=False)
@@ -653,6 +680,54 @@ def front_app() -> str:
     return osa('tell application "System Events" to get bundle identifier of first process whose frontmost is true')
 
 
+def first_cell(s: Session, pane: str, scratch: Path) -> tuple[float, float, float, float]:
+    """Where the middle of the pane's first cell is on screen, and a cell's width and height, in points.
+
+    Found, not assumed: a magenta bar drawn at the start of row 0 is looked for in a screenshot of the
+    window, so tabs above or beside the panes, a sidebar of any width and any font all work.
+    """
+    cells = 20
+    (scratch / "bar").write_text("printf '\\033[H\\033[2J\\033[38;2;255;0;255m%s\\033[0m\\n' '" + "\u2588" * cells + "'\n")
+    typed(f"sh {scratch}/bar; cat")
+    until(lambda: "\u2588" in s.screen(pane), 5)
+    time.sleep(.5)
+    left, top, width, height = (float(n) for n in osa(
+        f'tell application "System Events" to tell (first process whose bundle identifier is "{BUNDLE}") '
+        "to get {position, size} of front window").replace(" ", "").split(","))
+    guard()
+    subprocess.run(["screencapture", "-x", f"-R{left},{top},{width},{height}", str(scratch / "window.png")], timeout=20, check=True)
+    subprocess.run(["sips", "-s", "format", "bmp", str(scratch / "window.png"), "--out", str(scratch / "window.bmp")],
+                   capture_output=True, timeout=20, check=True)
+    data = (scratch / "window.bmp").read_bytes()
+    start, (wide, tall), bits = struct.unpack_from("<I", data, 10)[0], struct.unpack_from("<ii", data, 18), struct.unpack_from("<H", data, 28)[0]
+    stride = (bits * wide + 31) // 32 * 4
+
+    def magenta(x: int, y: int) -> bool:
+        if not (0 <= x < wide and 0 <= y < abs(tall)):
+            return False
+        # Rows run bottom-up unless the height is negative; a pixel is blue, green, red.
+        at = start + (abs(tall) - 1 - y if tall > 0 else y) * stride + x * bits // 8
+        return data[at + 2] > 170 and data[at] > 170 and data[at + 1] < 110
+    found = next(((x, y) for y in range(0, abs(tall), 4) for x in range(0, wide, 4) if magenta(x, y)), None)
+    if not found:
+        raise Abort("the calibration bar is not in the screenshot (does this terminal have Screen Recording?)")
+    x, y = found
+    x0, x1, y0, y1 = x, x, y, y
+    while magenta(x0 - 1, y):
+        x0 -= 1
+    while magenta(x1 + 1, y):
+        x1 += 1
+    while magenta(x, y0 - 1):
+        y0 -= 1
+    while magenta(x, y1 + 1):
+        y1 += 1
+    scale = wide / width
+    press("ctrl+c")
+    size = rex("block", "call", "-s", s.id, "-b", pane, "size")
+    cell_w, cell_h = (x1 - x0 + 1) / scale / cells, size["cell_height_px"] / scale
+    return left + x0 / scale + cell_w / 2, top + (y0 + y1 + 1) / 2 / scale, cell_w, cell_h
+
+
 def mouse() -> int:
     scratch = Path(subprocess.run(["mktemp", "-d", "/tmp/rex-mouse.XXXXXX"], capture_output=True, text=True, check=True).stdout.strip())
     tool = scratch / "mouse"
@@ -665,7 +740,7 @@ def mouse() -> int:
     try:
         press("shift+cmd+n")
         if not until(lambda: sessions() - before, 6):
-            raise Abort("Cmd+Shift+N created no session")
+            raise Abort("Cmd+Shift+N created no session (a Settings window in front of Rex's takes the key)")
         s = Session((sessions() - before).pop())
         CURRENT.append(s)
         pane = s.focused()
@@ -694,19 +769,12 @@ def mouse() -> int:
         (scratch / "screen").write_text(f"printf '%s\\n' '{first}' '{second}'\nprintf '\\033]8;;{base}/osc8\\033\\\\linked\\033]8;;\\033\\\\\\n'\n")
         (scratch / "reports").write_text("printf '\\033[?1000h\\033[?1006h'; echo delta echo; cat -v; printf '\\033[?1000l\\033[?1006l'\n")
         (scratch / "osc52").write_text("printf '\\033]52;c;%s\\a' \"$(printf from-osc52 | base64)\"\n")
+        origin_x, origin_y, cell_w, cell_h = first_cell(s, pane, scratch)
         typed(f"clear; sh {scratch}/screen; cat")
         until(lambda: "linked" in s.screen(pane) and "screen" not in s.screen(pane).splitlines()[0], 5)
-        size = rex("block", "call", "-s", s.id, "-b", pane, "size")
-        left, top, width, _ = (float(n) for n in osa(
-            f'tell application "System Events" to tell (first process whose bundle identifier is "{BUNDLE}") '
-            "to get {position, size} of front window").replace(" ", "").split(","))
-        # Device pixels per point, from how much of the window the columns fill; then the first cell, as
-        # the app lays it out with the toolbar above and pane headers shown (measured on build 1925).
-        scale = round(size["columns"] * size["cell_width_px"] / (width - 18)) or 1
-        cell_w, cell_h = size["cell_width_px"] / scale, size["cell_height_px"] / scale
 
         def at(col: float, row: float) -> list[str]:
-            return [str(left + 9 + (col + .5) * cell_w), str(top + 83 + row * cell_h)]
+            return [str(origin_x + col * cell_w), str(origin_y + row * cell_h)]
 
         def pointer(*arguments: str) -> None:
             guard()
@@ -796,10 +864,11 @@ def mouse() -> int:
 
         def columns() -> int:
             return int(rex("block", "call", "-s", s.id, "-b", pane, "size")["columns"])
-        wide, edge = columns(), left + 9 + columns() * cell_w
-        # The divider sits just right of the left pane's last column; try the few points it can be on.
-        for nudge in (4, 8, 1, 12):
-            pointer("drag", str(edge + nudge), str(top + 200), str(edge + nudge - 120), str(top + 200))
+        wide, edge, beside = columns(), origin_x + (columns() - .5) * cell_w, at(0, 8)[1]
+        # The divider is right of the left pane's last column by its padding and by what is left of a
+        # width that is no whole number of cells, so it is looked for across two cells' worth of points.
+        for nudge in range(2, int(2 * cell_w) + 14, 3):
+            pointer("drag", str(edge + nudge), beside, str(edge + nudge - 120), beside)
             if columns() < wide:
                 break
         passed("dragging the divider resizes the panes", columns() < wide, f"{wide} -> {columns()} columns")

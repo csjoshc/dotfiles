@@ -108,6 +108,8 @@ REX_SETTINGS=(
   # The Brewfile's family; plain "JetBrains Mono" is only inside WezTerm, and Rex falls back without a word.
   Workspace.terminalFontName string "JetBrainsMono Nerd Font"
   Workspace.terminalFontPointSize float 14
+  # Tabs in a column beside the panes, under their session; rex/init.lua's Cmd+Up/Down walk them.
+  Workspace.tabStyle string vertical
   rex.client.remoteControl bool true
 )
 rex_installed() { [[ -L $REX_LINK ]]; }

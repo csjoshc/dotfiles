@@ -288,7 +288,7 @@ Do the steps in order. Steps 2 and 6 are the only ones a script does.
 1. Base first: a plain `./bootstrap.sh` run. The Rex actions need what it installs: the tooling interpreter (Python above), `treehouse`, `fzf`, `zoxide`, fresh, the JetBrains Mono Nerd Font cask and the `wezterm-notify` link the agent hooks call.
 2. `./bootstrap.sh --rex` (`utils/lib/rex.sh`). It is safe before the app exists and safe to rerun:
    - links `rex/init.lua` to `~/.config/rex/init.lua`. The link must point into a dotfiles checkout: `init.lua` resolves it to find `wsl/rex_commands.py`. It is also the opt-in `dt` looks for.
-   - writes the app settings (`REX_SETTINGS` in `utils/lib/status.sh`): Copy on selection, font JetBrainsMono Nerd Font at 14, Remote Control. The app reads them when it starts, Remote Control at once. The font name must be an installed family: plain "JetBrains Mono" exists only inside WezTerm, and Rex falls back to its own font without a word.
+   - writes the app settings (`REX_SETTINGS` in `utils/lib/status.sh`): Copy on selection, font JetBrainsMono Nerd Font at 14, the tabs in a column beside the panes, Remote Control. The app reads them when it starts, Remote Control at once. The font name must be an installed family: plain "JetBrains Mono" exists only inside WezTerm, and Rex falls back to its own font without a word.
    - with the app's server present: `rex config check`, `rex config reload`, and the theme import when the app has no Catppuccin themes (Rex files Latte as the light theme and Mocha as the dark one; the import step has run only from the palette, not from this script).
 3. Install the app by hand (it is not a Brewfile entry; https://www.superlogical.com/rex/docs) and open it once. It installs its server and CLI under `~/Library/Application Support/com.superlogical.rex/`.
    The `rex` CLI is on `PATH` only inside a Rex pane; everywhere else use `rex/cli.sh`, which runs the same binary.
@@ -300,7 +300,7 @@ Do the steps in order. Steps 2 and 6 are the only ones a script does.
 6. Verify:
    - `rex/cli.sh config check` exits 0, and `dt` shows `rex` as `ok` (the link, the settings and that check).
    - `python3 tests/terminal/rex_uat.py` presses every chord (about two minutes; it takes the keyboard), `... mouse` takes the pointer, `... leases` and `... agents devin` use neither. Last runs: 51 of 51, 12 of 12, 6 of 6, 9 of 9.
-     The terminal that runs them needs Accessibility (System Settings > Privacy & Security), Screen Recording for the failure screenshots, and `swiftc` (Xcode command line tools) for `mouse`, whose click positions assume tabs above the panes and pane headers shown.
+     The terminal that runs them needs Accessibility (System Settings > Privacy & Security), Screen Recording for the failure screenshots, and `swiftc` (Xcode command line tools) for `mouse`, which finds the pane on screen from a screenshot. `... agents codex` needs Codex to trust the primary checkout already.
 
 Facts that do not fit a step:
 

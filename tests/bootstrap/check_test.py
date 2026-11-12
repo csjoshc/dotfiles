@@ -123,7 +123,7 @@ def defaults_not_false(w: World, broken: bool) -> dict[str, str]:
 
 
 REX_CLI = "Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS/rex"
-REX_SETTINGS = 'case $3 in *FontName) echo "JetBrainsMono Nerd Font" ;; *PointSize) echo 14 ;; *) echo {on} ;; esac'
+REX_SETTINGS = 'case $3 in *FontName) echo "JetBrainsMono Nerd Font" ;; *PointSize) echo 14 ;; *tabStyle) echo vertical ;; *) echo {on} ;; esac'
 
 
 def rex(part: str):
