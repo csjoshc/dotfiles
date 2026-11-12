@@ -68,6 +68,7 @@ skills = [
   "skills/sync/*",
 ]
 tests = [
+  "tests/caller_env.txt",
   "tests/known-failures.toml",
   "tests/run.sh",
   "tests/scope.py",
