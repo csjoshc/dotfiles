@@ -8,6 +8,14 @@ landing in that session. What it cannot see from the server (pickers, fullscreen
 session switch) it lists instead of pressing.
 
     python3 tests/terminal/rex_uat.py
+
+With `agents` it instead runs real agents through whole workflows, without the keyboard: a session
+nobody is looking at, driven with the rex CLI, where Claude Code asks for a permission, its hooks set
+the status record, the watcher is handed a notification, the pane is cloned into a leased worktree
+and both are closed; then Devin answers one prompt. It spends a few model calls, posts real
+notifications through the live watcher, and returns the lease it took.
+
+    python3 tests/terminal/rex_uat.py agents [claude] [devin]
 """
 from __future__ import annotations
 
@@ -293,7 +301,202 @@ def scenario(s: Session) -> None:
     step("shift+cmd+w closes the tab", keys("shift+cmd+w"), lambda: len(s.tabs()) == len(tabs) - 1)
 
 
+HOLDER_PREFIX = "bootstrap-fanout-"
+
+
+def send(s: Session, block: str, text: str, enter: bool = True) -> None:
+    rex("send", "-s", s.id, "-b", block, text, text=True)
+    if enter:
+        # An agent's composer takes text and an Enter that arrive together as one paste and does not submit it.
+        time.sleep(1)
+        rex("send-key", "-s", s.id, "-b", block, "enter", text=True)
+
+
+def act(s: Session, block: str, name: str, *arguments: str) -> float:
+    """Run one of init.lua's actions as the server would for a key; the seconds it took."""
+    started = time.monotonic()
+    rex("do", name, "-s", s.id, "-b", block, *arguments, text=True)
+    return time.monotonic() - started
+
+
+def records(s: Session, block: str) -> list[dict[str, Any]]:
+    return rex("block", "call", "-s", s.id, "-b", block, "program_status")["records"]
+
+
+def front(s: Session, block: str) -> dict[str, Any]:
+    return rex("block", "call", "-s", s.id, "-b", block, "process").get("foreground") or {}
+
+
+def runs(s: Session, block: str, program: str) -> bool:
+    process = front(s, block)
+    return program in (process.get("name"), Path(process.get("invoked_path") or process.get("path") or "").name)
+
+
+def leased() -> dict[str, dict[str, Any]]:
+    listed = subprocess.run(["treehouse", "status", "--json"], cwd=REPO, capture_output=True, text=True, timeout=30)
+    return {entry["path"]: entry for entry in json.loads(listed.stdout or "[]") if entry.get("status") == "leased"}
+
+
+def start(s: Session, block: str, command: str, program: str) -> bool:
+    """Start an agent and wait for its screen to settle, accepting a trust-this-folder question."""
+    send(s, block, command)
+    seen = [""]
+
+    def settled() -> bool:
+        screen = s.screen(block)
+        if "trust" in screen.lower() and "yes" in screen.lower() and "trusted" not in seen:
+            seen.append("trusted")
+            rex("send-key", "-s", s.id, "-b", block, "enter", text=True)
+            return False
+        steady, seen[0] = screen == seen[0], screen
+        return steady and runs(s, block, program)
+    return until(settled, 60)
+
+
+def passed(name: str, ok: object, detail: str = "") -> bool:
+    RESULTS.append((name, bool(ok)))
+    print(("ok    " if ok else "FAIL  ") + name + (f"  [{detail}]" if detail and not ok else ""), flush=True)
+    return bool(ok)
+
+
+def tail(s: Session, block: str) -> str:
+    try:
+        return " / ".join(line.strip() for line in s.screen(block).splitlines()[-6:] if line.strip())[:300]
+    except RuntimeError as error:
+        return str(error)
+
+
+def claude_workflow(s: Session, shell: str, scratch: Path, notices: Path) -> None:
+    agent = rex("split", "-s", s.id, "-b", shell, "--split=right", "--focus=false", "--json")["block_ids"][0]
+    router = REPO / "bin/agent-notify.sh"
+    hook = lambda word: [{"type": "command", "command": f"{router} {word}"}]  # noqa: E731
+    # The installed hooks call the primary checkout's router; these call this checkout's, for this session only.
+    (scratch / "settings.json").write_text(json.dumps({"hooks": {
+        "Notification": [{"matcher": "^(permission_prompt|elicitation_dialog|elicitation_url_dialog|agent_needs_input)$",
+                          "hooks": hook("waiting")}],
+        "Stop": [{"hooks": hook("done")}], "StopFailure": [{"hooks": hook("error")}]}}))
+    command = f"claude --model haiku --permission-mode default --settings {scratch / 'settings.json'}"
+    if not passed("claude starts in a Rex pane", start(s, agent, command, "claude"), tail(s, agent)):
+        return
+    marker = scratch / "touched"
+    send(s, agent, f"Use the Bash tool to run exactly this command and nothing else: touch {marker}")
+    own: list[str] = []
+
+    def waiting() -> list[dict[str, Any]]:
+        # Claude Code also reports on the root record itself (app claude-code); note what it says.
+        own.extend(r["state"] for r in records(s, agent) if not r.get("id") and r["state"] not in own[-1:])
+        return [r for r in records(s, agent) if r.get("id") == "agent-hook" and r.get("state") == "blocked"]
+    if passed("a permission prompt sets a blocked record through the hook", until(waiting, 90), tail(s, agent)):
+        record = waiting()[0]
+        passed("the record names the agent", record.get("app") == "claude", json.dumps(record))
+        passed("the record says what it waits for", record.get("kind") == "permission" and record.get("msg"), json.dumps(record))
+        passed("the watcher is handed a notification for it",
+               until(lambda: any(line.startswith("claude is waiting|") for line in notices.read_text().splitlines()), 10),
+               notices.read_text()[:200])
+        act(s, shell, "jump_agent")
+        passed("jump to the next agent focuses the waiting pane", until(lambda: s.focused() == agent, 5))
+        rex("send-key", "-s", s.id, "-b", agent, "enter", text=True)
+        passed("approving runs the tool", until(marker.exists, 60), tail(s, agent))
+
+    def done() -> bool:
+        return any(r.get("id") == "agent-hook" and r.get("state") == "done" for r in records(s, agent))
+    passed("the end of the turn sets a done record", until(done, 90), json.dumps(records(s, agent))[:300])
+    waiting()
+    print("      states claude reported itself: " + (", ".join(own) or "none"), flush=True)
+
+    before, panes = leased(), set(s.panes())
+    took = act(s, agent, "clone", "direction=down")
+    clone = next(iter(set(s.panes()) - panes), None)
+    if passed(f"clone opens a pane ({took:.1f} s)", clone):
+        assert clone is not None
+        in_lease = until(lambda: "/.treehouse/" in (front(s, clone).get("cwd") or "") and runs(s, clone, "claude"), 30)
+        passed("the clone runs the same agent in a treehouse worktree", in_lease,
+               f"{front(s, clone).get('name')} in {front(s, clone).get('cwd')}: {tail(s, clone)}")
+        new = [entry for path, entry in leased().items() if path not in before]
+        passed("the worktree is leased under the clone's holder",
+               len(new) == 1 and new[0].get("lease_holder", "").startswith(HOLDER_PREFIX), json.dumps(new)[:300])
+        act(s, shell, "previous_agent")
+        passed("previous agent focuses a pane with a status", until(lambda: s.focused() in (agent, clone), 5))
+        try:
+            took = act(s, clone, "close_pane")
+            passed(f"closing the clone removes its pane ({took:.1f} s)", until(lambda: clone not in s.panes(), 8))
+        except RuntimeError as error:
+            passed("closing the clone removes its pane", False, str(error))
+    took = act(s, agent, "close_pane")
+    passed(f"closing the agent removes its pane ({took:.1f} s)", until(lambda: agent not in s.panes(), 8))
+    passed("the agent left on its own exit command, before the 5 s limit", .5 < took < 4.8, f"{took:.1f} s")
+    for entry in (entry for path, entry in leased().items() if path not in before):
+        clean = not subprocess.run(["git", "-C", entry["path"], "status", "--porcelain"], capture_output=True, text=True, timeout=30).stdout
+        if clean and entry.get("lease_holder", "").startswith(HOLDER_PREFIX):
+            subprocess.run(["treehouse", "return", entry["path"], "--if-lease-id=" + entry["lease_id"],
+                            "--if-lease-holder=" + entry["lease_holder"]], cwd=REPO, capture_output=True, timeout=60, check=False)
+        passed("the lease taken for the clone is returned", entry["path"] not in leased(), entry["path"])
+
+
+def devin_workflow(s: Session, shell: str, notices: Path) -> None:
+    agent = rex("split", "-s", s.id, "-b", shell, "--split=right", "--focus=false", "--json")["block_ids"][0]
+    if not passed("devin starts in a Rex pane", start(s, agent, "devin", "devin"), tail(s, agent)):
+        return
+    send(s, agent, "Reply with exactly one word and use no tools: pong")
+    states: list[str] = []
+
+    def reported() -> bool:
+        states.extend(r["state"] for r in records(s, agent) if r.get("effective_app") == "devin" and r["state"] not in states)
+        return bool(states)
+    passed("devin reports its own status record", until(reported, 60), tail(s, agent))
+    passed("devin answers", until(lambda: s.screen(agent).lower().count("pong") >= 2, 90), tail(s, agent))
+    until(lambda: reported() and states[-1] != "working", 20)
+    send(s, agent, "Use your question tool to ask me one multiple-choice question: which color, red or blue? Do nothing else.")
+
+    def asking() -> bool:
+        reported()
+        return any(r["state"] == "blocked" for r in records(s, agent))
+    if passed("a question from devin sets a blocked record", until(asking, 90), tail(s, agent)):
+        passed("the watcher is handed a notification for it",
+               until(lambda: any(line.startswith("devin is waiting|") for line in notices.read_text().splitlines()), 10),
+               notices.read_text()[:200])
+        act(s, shell, "jump_agent")
+        passed("jump to the next agent focuses the asking pane", until(lambda: s.focused() == agent, 5))
+        rex("send-key", "-s", s.id, "-b", agent, "enter", text=True)
+        passed("answering clears the blocked state", until(lambda: not asking(), 60), json.dumps(records(s, agent))[:300])
+        until(lambda: reported() and states[-1] not in ("working", "blocked"), 30)
+    print("      states devin reported: " + ", ".join(states), flush=True)
+    took = act(s, agent, "close_pane")
+    passed(f"closing devin removes its pane ({took:.1f} s)", until(lambda: agent not in s.panes(), 8))
+    passed("devin left on its own exit command, before the 5 s limit", .5 < took < 4.8, f"{took:.1f} s")
+
+
+def agents(which: list[str]) -> int:
+    scratch = Path(subprocess.run(["mktemp", "-d", "/tmp/rex-e2e.XXXXXX"], capture_output=True, text=True, check=True).stdout.strip())
+    notices = scratch / "notices"
+    notices.touch()
+    stub = scratch / "notifier"
+    stub.write_text(f'#!/bin/sh\nprintf "%s|%s\\n" "$1" "$2" >> {notices}\n')
+    stub.chmod(0o700)
+    created = rex("new", "rex-e2e", "-c", str(REPO), "--json")
+    s, shell = Session(created["session_id"]), created["initial_windows"][0]["block_ids"][0]
+    # Its own watcher, on this session only, records what the live one posts for real.
+    watcher = subprocess.Popen([str(REX), "do", str(REPO / "rex/watch.lua"), "-s", s.id, "--for", "900s"],
+                               env={"PATH": "/usr/bin:/bin", "HOME": str(Path.home()), "REX_WATCH_NOTIFIER": str(stub),
+                                    "REX_WATCH_APPEARANCE": "off"}, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        time.sleep(1.5)
+        if "claude" in which:
+            claude_workflow(s, shell, scratch, notices)
+        if "devin" in which:
+            devin_workflow(s, shell, notices)
+    finally:
+        watcher.terminate()
+        subprocess.run([str(REX), "kill", s.id], capture_output=True, timeout=15, check=False)
+        subprocess.run(["rm", "-rf", str(scratch)], check=False)
+    failed = [name for name, ok in RESULTS if not ok]
+    print(f"\n{len(RESULTS) - len(failed)} passed, {len(failed)} failed")
+    return 1 if failed or not RESULTS else 0
+
+
 def main() -> int:
+    if sys.argv[1:2] == ["agents"]:
+        return agents(sys.argv[2:] or ["claude", "devin"])
     before = sessions()
     osa(f'tell application id "{BUNDLE}" to activate')
     time.sleep(1)

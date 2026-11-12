@@ -123,6 +123,9 @@ local fake = {
 	},
 	call = function(method, args)
 		record(method, args.block_id, args.event and (args.event.type .. ":" .. args.event.payload.text) or "")
+		if method == "block.close" and world.gone then
+			return nil, "block not found: " .. args.block_id
+		end
 		return {}
 	end,
 }
@@ -276,6 +279,21 @@ case("close sends no exit text once Ctrl+C ended the agent", function()
 	world.helper["wait-exit"] = { exited = true }
 	run("close_pane")
 	same({ "helper agent 42 ", "write a ^C", "helper wait-exit 42 t0 0.3 ", "block.close a " })
+end)
+
+case("a pane that closed itself when its agent went is not an error", function()
+	world.helper.agent = { exit = "/exit", start = "t0" }
+	world.helper["wait-exit"] = { exited = true }
+	world.gone = true
+	world.windows[1].blocks = { "b" }
+	run("close_pane", "a")
+	same({ "helper agent 42 ", "write a ^C", "helper wait-exit 42 t0 0.3 ", "block.close a " })
+end)
+
+case("a close Rex refuses for a pane that is still there is an error", function()
+	world.helper.agent = { start = "t0" }
+	world.gone = true
+	fails("block not found", "close_pane", "a")
 end)
 
 case("close of anything else, or an unreadable pane, is immediate", function()

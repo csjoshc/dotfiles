@@ -201,19 +201,24 @@ rex.action({
 			return found
 		end)
 		if read and agent.exit then
-			-- Ctrl+C clears typed input or interrupts a turn.
-			terminal(block, "write", { data = "\3" })
-			-- A second Ctrl+C on an idle Codex composer quits it; the exit text would then land in the shell.
-			if not helper({ "wait-exit", agent.pid, agent.start, 0.3 }).exited and foreground(block).pid == agent.pid then
-				terminal(block, "write", { data = agent.exit })
-				-- Enter goes separately, or the command arrives as one paste and is not submitted.
-				helper({ "wait-exit", agent.pid, agent.start, 0.2 })
-				terminal(block, "write", { data = "\r" })
-				helper({ "wait-exit", agent.pid, agent.start, 5 })
-			end
+			-- A pane whose command was the agent closes by itself the moment the agent goes (a clone's
+			-- Ctrl+C takes its wrapping shell too), and a write to it then fails: that is the close done.
+			pcall(function()
+				-- Ctrl+C clears typed input or interrupts a turn.
+				terminal(block, "write", { data = "\3" })
+				-- A second Ctrl+C on an idle Codex composer quits it; the exit text would then land in the shell.
+				if not helper({ "wait-exit", agent.pid, agent.start, 0.3 }).exited and foreground(block).pid == agent.pid then
+					terminal(block, "write", { data = agent.exit })
+					-- Enter goes separately, or the command arrives as one paste and is not submitted.
+					helper({ "wait-exit", agent.pid, agent.start, 0.2 })
+					terminal(block, "write", { data = "\r" })
+					helper({ "wait-exit", agent.pid, agent.start, 5 })
+				end
+			end)
 		end
 		local closed, failure = rex.call("block.close", { session_id = ctx.session_id, block_id = block })
-		if closed == nil then
+		-- An error is a dialog, so only a pane that is still there is one.
+		if closed == nil and pcall(tab_of, block) then
 			error(failure, 0)
 		end
 	end,
