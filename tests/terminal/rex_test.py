@@ -1,7 +1,8 @@
-"""The Rex frontend: rex/init.lua's actions, the helper behind them and the agent status route.
+"""The Rex frontend: rex/init.lua's actions, its watcher script, the helper behind them and the agent status route.
 
-init.lua runs under the system lua against a fake `rex` table (fixtures/rex_init_test.lua), so its
-calls are checked without a Rex server; the real `rex config check` runs only where Rex is installed.
+init.lua and watch.lua run under the system lua against a fake `rex` table (fixtures/rex_init_test.lua,
+fixtures/rex_watch_test.lua), so their calls are checked without a Rex server; the real `rex config check`
+runs only where Rex is installed.
 """
 import importlib
 import os
@@ -28,6 +29,15 @@ def commands(monkeypatch):
 @pytest.mark.skipif(not LUA, reason="lua not installed (Brewfile)")
 def test_init_lua_actions_ask_rex_and_the_helper_for_the_right_things():
     result = subprocess.run([str(LUA), str(ROOT / "tests/terminal/fixtures/rex_init_test.lua"), str(INIT)],
+                            capture_output=True, text=True, timeout=30)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.startswith("ok ")
+
+
+@pytest.mark.skipif(not LUA, reason="lua not installed (Brewfile)")
+def test_watch_lua_notifies_once_per_wait_and_follows_the_shared_appearance(tmp_path):
+    (tmp_path / "dotfiles").mkdir()
+    result = subprocess.run([str(LUA), str(ROOT / "tests/terminal/fixtures/rex_watch_test.lua"), str(ROOT / "rex/watch.lua"), str(tmp_path)],
                             capture_output=True, text=True, timeout=30)
     assert result.returncode == 0, result.stderr
     assert result.stdout.startswith("ok ")
