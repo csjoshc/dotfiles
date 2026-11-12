@@ -320,6 +320,28 @@ def screen(root):
 
 
 @pytest.mark.pure
+def test_quick_select_copies_the_choice_or_opens_a_url_and_gives_focus_back(commands, monkeypatch):
+    text = "see https://example.com/a and src/app.py:3\ncommit 0123abcd4567 then https://example.com/b\n"
+    copied: list[str] = []
+    opened: list[str] = []
+    real = commands.runpy.run_path
+    monkeypatch.setattr(commands, "copy_text", copied.append)
+    monkeypatch.setattr(commands.runpy, "run_path",
+                        lambda path: {"open_url": opened.append} if path.endswith("open-url.py") else real(path))
+    fake, shown = popup(commands, monkeypatch, ["p1"], lambda command, rows: (0, rows[0] + "\n"), screen=text)
+    assert commands.run(["quick-select", "s", "p1", "copy"], {}) == {"chosen": "https://example.com/b"}
+    assert copied == ["https://example.com/b"] and not opened, "newest first, and a copy opens nothing"
+    assert "src/app.py:3" in shown[0] and "https://example.com/a" in shown[0]
+    assert commands.run(["quick-select", "s", "p1", "url"], {}) == {"chosen": "https://example.com/b"}
+    assert shown[1] == ["https://example.com/b", "https://example.com/a"], "the URL list holds only URLs"
+    assert opened == ["https://example.com/b"] and len(copied) == 1
+    assert fake.calls == ["focus -s s p1", "focus -s s p1"]
+    # Esc: nothing copied or opened, focus still returned.
+    popup(commands, monkeypatch, ["p1"], lambda command, rows: (130, ""), screen=text)
+    assert commands.run(["quick-select", "s", "p1", "copy"], {}) == {"chosen": None} and len(copied) == 1
+
+
+@pytest.mark.pure
 def test_the_paths_on_screen_are_the_existing_files_newest_first_and_once_each(commands, tree):
     root, cwd = tree
     assert list(commands.screen_paths(screen(root).splitlines(), [str(cwd), str(root)]).items()) == [

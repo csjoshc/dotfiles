@@ -429,6 +429,13 @@ case("review outside a git worktree does nothing", function()
 	same({ "helper review /work " })
 end)
 
+case("quick copy and open URL open the picker on the pressed pane", function()
+	run("quick_copy", "b")
+	run("open_url", "a")
+	assert(binds["ctrl+shift+space"].action == "quick_copy" and binds["shift+pageup"].action == "client.scroll.page_up")
+	assert(#world.calls == 2 and world.calls[1]:find("quick%-select s b copy") and world.calls[2]:find("quick%-select s a url"), world.calls[1])
+end)
+
 case("broadcast in a tab with one pane does nothing", function()
 	run("broadcast", "c")
 	assert(world.windows[2].label == "two")

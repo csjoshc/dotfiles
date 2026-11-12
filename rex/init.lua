@@ -28,6 +28,10 @@ rex.bind("cmd+p", "pane.go_to")
 -- Rex's default splits along the longer side here.
 rex.bind("cmd+enter", "client.window.fullscreen.toggle")
 
+-- The scroll keys the other frontends have; Rex binds none by default.
+rex.bind("shift+pageup", "client.scroll.page_up")
+rex.bind("shift+pagedown", "client.scroll.page_down")
+
 rex.bind("alt+backspace", "pane.send_key", { key = "alt+backspace" })
 -- CSI-u keeps Shift+Enter apart from Return for OMP's multiline composer.
 rex.bind("shift+enter", "com.superlogical.terminal.write", { data = "\27[13;2u" })
@@ -383,6 +387,23 @@ rex.action({
 })
 -- No Rex default on this chord.
 rex.bind("shift+cmd+o", "open_path")
+
+-- Quick select: copy a path, hash or URL off the screen without the mouse. The chord is WezTerm's.
+rex.action({
+	name = "quick_copy",
+	title = "Copy a Path, Hash or URL from the Screen",
+	run = function(ctx)
+		popup(tab_of(ctx.block_id).window_id, "quick-select", ctx.session_id, ctx.block_id, "copy")
+	end,
+})
+rex.bind("ctrl+shift+space", "quick_copy")
+rex.action({
+	name = "open_url",
+	title = "Open a URL from the Screen",
+	run = function(ctx)
+		popup(tab_of(ctx.block_id).window_id, "quick-select", ctx.session_id, ctx.block_id, "url")
+	end,
+})
 
 -- Herdr walks its agent sidebar in order. Rex has no such list to walk, so an agent here is a
 -- pane holding a status record in any state, and the order is the tabs', then the view's.

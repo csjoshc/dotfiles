@@ -31,8 +31,8 @@ Env = dict[str, str]
 SHELLS = frozenset(("sh", "bash", "zsh", "dash", "fish", "ksh"))
 USAGE = ("usage: rex_commands.py plan PID | agent PID | wait-exit PID START SECONDS | rollback | "
          "scrollback CWD | appearance | review CWD | shortcuts SESSION BLOCK CLIENT | pick-pane SESSION BLOCK jump|swap | "
-         "open-path SESSION BLOCK | workspace SESSION BLOCK CLIENT")
-POPUPS = frozenset(("shortcuts", "pick-pane", "open-path", "workspace"))
+         "open-path SESSION BLOCK | quick-select SESSION BLOCK copy|url | workspace SESSION BLOCK CLIENT")
+POPUPS = frozenset(("shortcuts", "pick-pane", "open-path", "quick-select", "workspace"))
 TERMINAL = "com.superlogical.terminal"
 # The newest lines of a pane that open-path reads: the screen and a few screens of history.
 RECENT_LINES = 300
@@ -274,6 +274,22 @@ def open_path(session: str, origin: str, env: Env) -> dict[str, object]:
     return dict(opened=target)
 
 
+def quick_select(session: str, origin: str, kind: str, env: Env) -> dict[str, object]:
+    """Pick a path, hash or URL the origin pane shows: copy it, or for a URL open it (Herdr's quick-select)."""
+    history = rex(["capture", "-s", session, "-b", origin, "--trim", "--unwrap"], env, text=True)
+    tokens = runpy.run_path(str(ROOT / "quick-select.py"))["candidates"]("\n".join(history.splitlines()[-RECENT_LINES:]))
+    if kind == "url":
+        tokens = [token for token in tokens if token.startswith(("http://", "https://"))]
+    # Newest first, as the eye reads up from the prompt.
+    chosen = choose({token: token for token in reversed(tokens)}, "Open URL> " if kind == "url" else "Copy> ", env=env)
+    if chosen and kind == "url":
+        runpy.run_path(str(ROOT / "open-url.py"))["open_url"](chosen)
+    elif chosen:
+        copy_text(chosen)
+    focus(session, origin, env)
+    return dict(chosen=chosen)
+
+
 def workspace_rows(sessions: list[dict[str, Any]], projects: str) -> dict[str, dict[str, Any] | str]:
     """The workspace list: every session, then each directory zoxide knows that still exists."""
     rows: dict[str, dict[str, Any] | str] = {
@@ -360,6 +376,8 @@ def run(arguments: list[str], env: Env) -> object:
             return pick_pane(session, block, mode == "swap", env)
         case ["open-path", session, block]:
             return open_path(session, block, env)
+        case ["quick-select", session, block, "copy" | "url" as kind]:
+            return quick_select(session, block, kind, env)
         case ["workspace", session, block, client]:
             return workspace(session, block, client, env)
     raise ValueError(USAGE)
