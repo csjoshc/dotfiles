@@ -18,7 +18,7 @@ def install(home: Path) -> None:
     patch = hashlib.sha256((REPO / "freebuff/patches/herdr-agent-state.patch").read_bytes()).hexdigest()
     config = home / ".config/manicode"
     config.mkdir(parents=True, exist_ok=True)
-    (config / "freebuff").write_text("#!/bin/sh\n# report-agent\n")
+    (config / "freebuff").write_text("#!/bin/sh\n# report-agent 7501;\n")
     (config / "freebuff").chmod(0o755)
     (config / "freebuff-metadata.json").write_text(f'{{\n  "version": "{release[1]}",\n  "target": "{target}"\n}}\n')
     (config / "freebuff-herdr.stamp").write_text(f"{release[1]} {target} {patch}\n")

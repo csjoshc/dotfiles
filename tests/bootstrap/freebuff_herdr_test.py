@@ -50,7 +50,7 @@ def test_installed_requires_binary_metadata_and_stamp(tmp_path):
 
     binary = config / "freebuff"
     config.mkdir(parents=True)
-    binary.write_text("#!/bin/sh\n# report-agent\nexit 0\n")
+    binary.write_text("#!/bin/sh\n# report-agent 7501;\nexit 0\n")
     binary.chmod(0o755)
     assert installed(env).returncode == 1
 
@@ -64,6 +64,10 @@ def test_installed_requires_binary_metadata_and_stamp(tmp_path):
     assert result.returncode == 0, result.stdout + result.stderr
     assert "reports to Herdr" in result.stdout
 
+    # A build from before the Rex reporter has the Herdr one only, and must be rebuilt.
+    binary.write_text("#!/bin/sh\n# report-agent\nexit 0\n")
+    assert installed(env).returncode == 1
+
 
 @pytest.mark.parametrize(("system", "machine", "target", "other"), [
     ("Linux", "x86_64", "linux-x64", "darwin-x64"),
@@ -74,7 +78,7 @@ def test_installed_requires_binary_metadata_and_stamp(tmp_path):
 def test_a_host_accepts_only_the_build_for_its_own_target(tmp_path, system, machine, target, other):
     env = host(tmp_path, system, machine)
     config = tmp_path / ".config/manicode"
-    stub(config / "freebuff", "# report-agent\nexit 0")
+    stub(config / "freebuff", "# report-agent 7501;\nexit 0")
     (config / "freebuff-metadata.json").write_text(f'{{\n  "version": "{release()}",\n  "target": "{target}"\n}}\n')
 
     stamp(tmp_path, other)
