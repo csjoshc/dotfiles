@@ -366,6 +366,66 @@ rex.action({ name = "swap_pane", title = "Swap with a Pane by Letter", run = pan
 rex.bind("cmd+j", "pick_pane")
 rex.bind("shift+cmd+j", "swap_pane")
 
+-- The keyboard form of the other frontends' Cmd+Shift+click on a path: Rex has no mouse bindings.
+rex.action({
+	name = "open_path",
+	title = "Open a Path from the Screen in the Editor",
+	description = "List the files the pane's recent output names; the chosen one opens in fresh in a split to the right.",
+	run = function(ctx)
+		popup(tab_of(ctx.block_id).window_id, "open-path", ctx.session_id, ctx.block_id)
+	end,
+})
+-- No Rex default on this chord.
+rex.bind("shift+cmd+o", "open_path")
+
+-- Herdr walks its agent sidebar in order. Rex has no such list to walk, so an agent here is a
+-- pane holding a status record in any state, and the order is the tabs', then the view's.
+rex.action({
+	name = "previous_agent",
+	title = "Go to the Previous Agent",
+	description = "Focus the pane with a program status that comes before this one, wrapping around.",
+	run = function(ctx)
+		-- The other agents, and how many of them precede the pane the key was pressed in.
+		local agents, before = {}, 0
+		for _, window in ipairs(rex.session.view({}).windows) do
+			for _, layer in ipairs(window.layers) do
+				for _, block in ipairs(layer.blocks) do
+					if block.block_id == ctx.block_id then
+						before = #agents
+					elseif block.creator_name == TERMINAL then
+						local status = rex.block.call(TERMINAL, "program_status", { block_id = block.block_id })
+						if #(status and status.records or {}) > 0 then
+							agents[#agents + 1] = block.block_id
+						end
+					end
+				end
+			end
+		end
+		local target = agents[before] or agents[#agents]
+		if not target then
+			return
+		end
+		local focused, failure = rex.session.focus_block({ block_id = target })
+		if focused == nil then
+			error(failure, 0)
+		end
+	end,
+})
+-- Rex's default jumps to the previous shell prompt here.
+rex.bind("cmd+up", "previous_agent")
+
+-- A Rex session is what the other frontends call a project workspace; the list adds the
+-- directories zoxide knows, and a chosen directory gets one session (wsl/rex_commands.py workspace).
+rex.action({
+	name = "workspace",
+	title = "Switch Project Workspace",
+	description = "List the sessions and the directories zoxide knows; a directory opens in a session of its own.",
+	run = function(ctx)
+		-- Only the app can show another session, so the program is told which client asked.
+		popup(nil, "workspace", ctx.session_id, ctx.block_id or "", ctx.client_id or "")
+	end,
+})
+
 -- Broadcast (tmux's synchronize-panes): while it is on, what you type also goes to every other pane
 -- of the tab. Rex has no catch-all key handler either, so the mode binds each key to mirror, as
 -- wezterm/lib/broadcast.lua does; keys it does not list reach the focused pane only.

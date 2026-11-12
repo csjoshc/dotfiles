@@ -343,6 +343,53 @@ case("a pane picker in a tab with one pane does nothing", function()
 	same({})
 end)
 
+case("the path list floats over the pane's own tab and names the pane to read", function()
+	assert(binds["shift+cmd+o"].action == "open_path")
+	assert(run("open_path", "c") == nil, "a result may open a dialog")
+	same({ "layer w2 true " .. POPUP .. "open-path s c" })
+end)
+
+-- Panes a..e in two tabs; a, c and d hold a status record, so they are the agents, in that order.
+local function agents()
+	world.windows = { { window_id = "w1", blocks = { "a", "b", "c" } }, { window_id = "w2", blocks = { "d", "e" } } }
+	world.status = { a = { { state = "idle" } }, c = { { state = "working" } }, d = { { state = "blocked" }, { state = "done" } } }
+end
+
+case("previous agent walks the panes with a status record backwards, across tabs, and wraps", function()
+	assert(binds["cmd+up"].action == "previous_agent")
+	agents()
+	run("previous_agent", "d")
+	run("previous_agent", "c")
+	run("previous_agent", "a")
+	same({ "focus c", "focus a", "focus d" })
+end)
+
+case("previous agent from a pane that is no agent goes to the last one before it, else the last of all", function()
+	agents()
+	run("previous_agent", "b")
+	run("previous_agent", "e")
+	world.status.a = nil
+	run("previous_agent", "b")
+	same({ "focus a", "focus d", "focus d" })
+end)
+
+case("previous agent with no other agent does nothing", function()
+	world.status = { a = { { state = "working" } } }
+	assert(run("previous_agent", "a") == nil, "a result may open a dialog")
+	world.status = {}
+	run("previous_agent", "b")
+	same({})
+end)
+
+case("the workspace list is in the palette only and is told which client asked", function()
+	for key, bound in pairs(binds) do
+		assert(bound.action ~= "workspace", key .. " is bound to the workspace list")
+	end
+	assert(actions.workspace.title == "Switch Project Workspace")
+	run("workspace", "b")
+	same({ "layer nil true " .. POPUP .. "workspace s b client" })
+end)
+
 case("broadcast in a tab with one pane does nothing", function()
 	run("broadcast", "c")
 	assert(world.windows[2].label == "two")

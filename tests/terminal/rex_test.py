@@ -175,10 +175,11 @@ def test_the_shortcut_list_is_the_keymap_in_file_order_then_the_defaults_it_leav
 class FakeRex:
     """Stands in for the rex CLI a popup calls: a session with one tab, and the calls made."""
 
-    def __init__(self, panes):
+    def __init__(self, panes, cwd=None, screen="", sessions=(), refuse=False):
         self.panes, self.calls = list(panes), []
+        self.cwd, self.screen, self.sessions, self.refuse = cwd, screen, list(sessions), refuse
 
-    def __call__(self, arguments, env):
+    def __call__(self, arguments, env, text=False):
         match arguments:
             case ["session", "inspect", "s", "--json"]:
                 tiled = [dict(block_id=pane, label="shell", creator_name="com.superlogical.terminal") for pane in self.panes]
@@ -189,7 +190,12 @@ class FakeRex:
             case ["block", "call", "-s", "s", "-b", pane, "process"]:
                 if pane == "p2":
                     raise subprocess.CalledProcessError(1, arguments)
-                return dict(foreground=dict(name="vim", cwd="/home/me/src/" + pane), home="/home/me")
+                return dict(foreground=dict(name="vim", cwd=self.cwd or "/home/me/src/" + pane), home="/home/me")
+            case ["capture", "-s", "s", "-b", _, "--trim", "--unwrap"]:
+                assert text, "capture prints text, not JSON"
+                return self.screen
+            case ["ls", "--json"]:
+                return dict(sessions=self.sessions)
             case ["-C", "app", "actions", "--json"]:
                 return dict(actions=[dict(name="pane.resize", title="Resize Pane"), dict(name="untitled")])
             case ["-C", _, "actions", "--json"]:
@@ -197,14 +203,22 @@ class FakeRex:
             case ["keymap", "--json"]:
                 return KEYMAP
         self.calls.append(" ".join(arguments))
+        if arguments[0] == "new":
+            return dict(session_id="created")
+        if "do" in arguments and self.refuse:
+            raise subprocess.CalledProcessError(1, arguments, stderr="Error: remote control is turned off\n")
         return None
 
 
-def popup(commands, monkeypatch, panes, fzf):
-    """A FakeRex wired in, with fzf answering fzf(command, rows) -> (status, stdout)."""
-    fake, shown = FakeRex(panes), []
+def popup(commands, monkeypatch, panes, fzf, zoxide=None, **world):
+    """A FakeRex wired in, with fzf answering fzf(command, rows) -> (status, stdout); zoxide is what it lists, None for absent."""
+    fake, shown = FakeRex(panes, **world), []
 
-    def run(command, input, **_):
+    def run(command, input=None, **_):
+        if command[0] == "zoxide":
+            if zoxide is None:
+                raise FileNotFoundError(2, "missing", "zoxide")
+            return subprocess.CompletedProcess(command, 0, zoxide)
         assert command[0] == "fzf"
         shown.append(input.splitlines())
         status, stdout = fzf(command, shown[-1])
@@ -272,6 +286,135 @@ def test_the_shortcut_list_names_app_actions_by_title_when_a_client_reports_them
     assert commands.run(["shortcuts", "s", "p1", client], {}) == {"rows": 5 + len(commands.DEFAULTS) - 1}
     assert shown[0][0].split("  ", 1)[1].strip() == resize
     assert fake.calls == ["focus -s s p1"]
+
+
+@pytest.fixture
+def tree(tmp_path):
+    """A checkout with a pane two levels in: root/README.md, root/docs/guide.md, root/src/app.py; returns (root, cwd)."""
+    root = tmp_path.resolve() / "repo"
+    for name in ("README.md", "docs/guide.md", "src/app.py", "src/util.py"):
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
+        (root / name).write_text("x\n")
+    return root, root / "src"
+
+
+def screen(root):
+    return "\n".join(["app.py", "old line names util.py and app.py", "error in app.py:3:7 here", "see docs/guide.md:12 (root-relative)",
+                      f"absolute {root}/README.md", "fake missing/file.py:1 and nothere.txt", "a directory: docs", "❯"]) + "\n"
+
+
+@pytest.mark.pure
+def test_the_paths_on_screen_are_the_existing_files_newest_first_and_once_each(commands, tree):
+    root, cwd = tree
+    assert list(commands.screen_paths(screen(root).splitlines(), [str(cwd), str(root)]).items()) == [
+        (f"{root}/README.md", f"{root}/README.md"),
+        ("docs/guide.md:12", f"{root}/docs/guide.md:12"),
+        ("app.py:3:7", f"{cwd}/app.py:3:7"),
+        ("util.py", f"{cwd}/util.py"),
+        ("app.py", f"{cwd}/app.py"),
+    ], "the cwd is tried before the root; a directory, a missing file and a second mention are left out"
+    assert commands.screen_paths(["docs/guide.md"], [str(cwd)]) == {}, "outside a worktree only the cwd is tried"
+
+
+def path_popup(commands, monkeypatch, tree, fzf, text=None):
+    root, cwd = tree
+    monkeypatch.setattr(commands, "worktree_of", lambda path: str(root))
+    monkeypatch.setattr(commands.shutil, "which", lambda name, path=None: "/bin/" + name)
+    return popup(commands, monkeypatch, ["p1"], fzf, cwd=str(cwd), screen=screen(root) if text is None else text)
+
+
+@pytest.mark.pure
+def test_a_chosen_path_opens_in_fresh_right_of_the_origin_started_in_the_worktree_root(commands, monkeypatch, tree):
+    root, _ = tree
+    fake, shown = path_popup(commands, monkeypatch, tree, lambda command, rows: (0, rows[1] + "\n"))
+    assert commands.run(["open-path", "s", "p1"], {}) == {"opened": f"{root}/docs/guide.md:12"}
+    assert shown[0][:3] == [f"{root}/README.md", "docs/guide.md:12", "app.py:3:7"]
+    # The split's own focus is the editor's: a focus call here would be for some other pane.
+    assert fake.calls == [f"split -s s -b p1 --split=right -c {root} --json -- /bin/fresh {root}/docs/guide.md:12"]
+
+
+@pytest.mark.pure
+def test_only_the_newest_lines_of_a_long_history_are_searched(commands, monkeypatch, tree):
+    old = "app.py\n" + "\n" * commands.RECENT_LINES + "util.py\n"
+    _, shown = path_popup(commands, monkeypatch, tree, lambda command, rows: (130, ""), text=old)
+    commands.run(["open-path", "s", "p1"], {})
+    assert shown == [["util.py"]]
+
+
+@pytest.mark.pure
+def test_leaving_the_path_list_or_a_screen_with_no_paths_returns_to_the_origin_quietly(commands, monkeypatch, tree):
+    fake, shown = path_popup(commands, monkeypatch, tree, lambda command, rows: (130, ""))
+    assert commands.run(["open-path", "s", "p1"], {}) == {"opened": None}
+    assert len(shown) == 1 and fake.calls == ["focus -s s p1"]
+    fake, shown = path_popup(commands, monkeypatch, tree, lambda command, rows: (0, ""), text="nothing here\n")
+    assert commands.run(["open-path", "s", "p1"], {}) == {"opened": None}
+    assert shown == [] and fake.calls == ["focus -s s p1"], "no list is shown for no paths"
+
+
+@pytest.mark.pure
+def test_the_path_list_says_when_fresh_is_missing(commands, monkeypatch, tree):
+    path_popup(commands, monkeypatch, tree, lambda command, rows: (0, ""))
+    monkeypatch.setattr(commands.shutil, "which", lambda name, path=None: None)
+    with pytest.raises(FileNotFoundError) as failure:
+        commands.run(["open-path", "s", "p1"], {})
+    assert commands.reason(failure.value) == "fresh is not installed"
+
+
+SESSIONS = [dict(session_id="session:0000-aaaaaa", label="Onboarding"), dict(session_id="session:0000-bbbbbb", label="~/src/api")]
+
+
+@pytest.fixture
+def home(tmp_path):
+    """A home directory with two projects in it; returns its path."""
+    home = tmp_path.resolve()
+    (home / "src/api").mkdir(parents=True)
+    (home / "src/web").mkdir()
+    return home
+
+
+@pytest.mark.pure
+def test_the_workspace_list_is_the_sessions_then_the_directories_zoxide_knows_that_exist(commands, monkeypatch, home):
+    zoxide = f"{home}/src/web\n{home}/gone\nrelative/path\n{home}/src/api\n"
+    fake, shown = popup(commands, monkeypatch, [], lambda command, rows: (130, ""), zoxide=zoxide, sessions=SESSIONS)
+    assert commands.run(["workspace", "s", "p1", "app"], {"HOME": str(home)}) == {"session": None}
+    assert shown == [["Workspace: Onboarding (aaaaaa)", "Workspace: ~/src/api (bbbbbb)", f"Project: {home}/src/web", f"Project: {home}/src/api"]]
+    assert fake.calls == ["focus -s s p1"]
+    # Without zoxide the sessions are still there to switch between.
+    _, shown = popup(commands, monkeypatch, [], lambda command, rows: (130, ""), sessions=SESSIONS)
+    commands.run(["workspace", "s", "p1", "app"], {"HOME": str(home)})
+    assert shown == [["Workspace: Onboarding (aaaaaa)", "Workspace: ~/src/api (bbbbbb)"]]
+
+
+@pytest.mark.pure
+@pytest.mark.parametrize(("row", "client", "calls"), [
+    (0, "app", ["-C app do session.select session_id=session:0000-aaaaaa"]),
+    # A directory that has a session, found by its label, is shown and not created again.
+    (3, "app", ["-C app do session.select session_id=session:0000-bbbbbb"]),
+    (2, "app", ["new ~/src/web -c {home}/src/web --json", "-C app do session.select session_id=created"]),
+    # Run from the CLI there is no client to name; rex picks the one app.
+    (0, "", ["do session.select session_id=session:0000-aaaaaa"]),
+])
+def test_a_workspace_choice_shows_the_session_and_a_new_project_gets_one_labelled_with_its_directory(commands, monkeypatch, home, row, client, calls):
+    zoxide = f"{home}/src/web\n{home}/src/api\n"
+    fake, _ = popup(commands, monkeypatch, [], lambda command, rows: (0, rows[row] + "\n"), zoxide=zoxide, sessions=SESSIONS)
+    commands.run(["workspace", "s", "p1", client], {"HOME": str(home)})
+    assert fake.calls == [call.format(home=home) for call in calls] + ["focus -s s p1"]
+
+
+@pytest.mark.pure
+def test_a_refused_switch_says_what_to_do_and_waits_before_focus_leaves_the_popup(commands, monkeypatch, home):
+    fake, _ = popup(commands, monkeypatch, [], lambda command, rows: (0, rows[2] + "\n"), zoxide=f"{home}/src/web\n", sessions=SESSIONS, refuse=True)
+    asked = []
+
+    def wait_for_enter(prompt):
+        asked.append((prompt, list(fake.calls)))
+        return ""
+    monkeypatch.setattr("builtins.input", wait_for_enter)
+    assert commands.run(["workspace", "s", "p1", "app"], {"HOME": str(home)}) == {"session": "created"}
+    (prompt, before), = asked
+    assert "\n" not in prompt and "remote control is turned off" in prompt
+    assert "session ~/src/web exists" in prompt and "Cmd+K" in prompt and "Settings > Server > Client Info > Remote Control" in prompt
+    assert "focus -s s p1" not in before and fake.calls[-1] == "focus -s s p1", "Enter is read while the popup still has focus"
 
 
 @pytest.mark.parametrize(("event", "state"), [("waiting", "blocked"), ("processing", "working"), ("done", "done"),

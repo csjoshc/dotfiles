@@ -2,14 +2,16 @@
 
 Rex runs init.lua inside its server, which makes every Rex call itself and has no rex CLI on its PATH.
 So each mode here answers one question as JSON on stdout and never talks to Rex.
-The two POPUPS are the exception: init.lua starts them in a floating pane, where the rex CLI is on
+The POPUPS are the exception: init.lua starts them in a floating pane, where the rex CLI is on
 PATH, because an action cannot wait for a choice; they show an fzf list and act on the answer.
 """
 from __future__ import annotations
 
 import json
 import os
+import runpy
 import shlex
+import shutil
 import string
 import subprocess
 import sys
@@ -23,14 +25,17 @@ import procinfo
 import program_clone_lease as leases
 import scrollback
 from herdr_backend import copy_text
-from herdr_commands import agent_quit_command, choose, label
+from herdr_commands import ROOT, agent_quit_command, choose, label, search_bases, worktree_of
 
 Env = dict[str, str]
 SHELLS = frozenset(("sh", "bash", "zsh", "dash", "fish", "ksh"))
 USAGE = ("usage: rex_commands.py plan PID | agent PID | wait-exit PID START SECONDS | rollback | "
-         "scrollback CWD | appearance | shortcuts SESSION BLOCK CLIENT | pick-pane SESSION BLOCK jump|swap")
-POPUPS = frozenset(("shortcuts", "pick-pane"))
+         "scrollback CWD | appearance | shortcuts SESSION BLOCK CLIENT | pick-pane SESSION BLOCK jump|swap | "
+         "open-path SESSION BLOCK | workspace SESSION BLOCK CLIENT")
+POPUPS = frozenset(("shortcuts", "pick-pane", "open-path", "workspace"))
 TERMINAL = "com.superlogical.terminal"
+# The newest lines of a pane that open-path reads: the screen and a few screens of history.
+RECENT_LINES = 300
 # The order and symbols of the WezTerm list (wezterm/lib/shortcuts.lua, MOD_SHOWN and KEY_SHOWN).
 MODS = (("ctrl", "⌃"), ("alt", "⌥"), ("shift", "⇧"), ("cmd", "⌘"))
 KEYS = {"left": "←", "right": "→", "up": "↑", "down": "↓", "enter": "⏎", "backspace": "⌫"}
@@ -116,9 +121,11 @@ def save_scrollback(cwd: str, history: bytes) -> dict[str, object]:
     return dict(path=name, copied=True)
 
 
-def rex(arguments: list[str], env: Env) -> Any:
-    """What the rex CLI prints as JSON; only a program in a Rex pane has it on PATH."""
+def rex(arguments: list[str], env: Env, text: bool = False) -> Any:
+    """What the rex CLI prints, as JSON unless text; only a program in a Rex pane has it on PATH."""
     result = subprocess.run(["rex", *arguments], env=env, check=True, capture_output=True, text=True, timeout=10)
+    if text:
+        return result.stdout
     return json.loads(result.stdout) if result.stdout.strip() else None
 
 
@@ -187,15 +194,18 @@ def tab_panes(session: str, block: str, env: Env) -> list[dict[str, Any]]:
     return []
 
 
+def short(path: str, home: str | None) -> str:
+    """path with the home directory written ~."""
+    return "~" + path[len(home):] if home and (path == home or path.startswith(home + "/")) else path
+
+
 def pane_text(session: str, pane: dict[str, Any], env: Env) -> str:
     try:
         process = rex(["block", "call", "-s", session, "-b", pane["block_id"], "process"], env) or {}
     except subprocess.SubprocessError:
         process = {}
     running = process.get("foreground") or {}
-    cwd, home = running.get("cwd", ""), process.get("home")
-    if home and (cwd == home or cwd.startswith(home + "/")):
-        cwd = "~" + cwd[len(home):]
+    cwd = short(running.get("cwd", ""), process.get("home"))
     return label("  ".join(part for part in (pane.get("label"), running.get("name"), cwd) if part))
 
 
@@ -220,6 +230,97 @@ def pick_pane(session: str, origin: str, swap: bool, env: Env) -> dict[str, obje
     return dict(chosen=target)
 
 
+def screen_paths(lines: list[str], bases: list[str]) -> dict[str, str]:
+    """The files that lines name, newest line first: the text as printed -> path[:line[:col]] for the editor.
+
+    What counts as a path and how one resolves are the Herdr quick-select's (quick-select.py, open-file.py).
+    A name is tried in each base in turn; a file named more than once is listed where it last appeared.
+    """
+    candidates = runpy.run_path(str(ROOT / "quick-select.py"))["candidates"]
+    resolve = runpy.run_path(str(ROOT / "open-file.py"))["resolve_target"]
+    found: dict[str, str] = {}
+    for line in reversed(lines):
+        for token in candidates(line, files=True):
+            for base in bases:
+                try:
+                    path, location = resolve(token, base)
+                except (OSError, ValueError, subprocess.SubprocessError):
+                    continue
+                if path.is_file():
+                    found.setdefault(str(path) + location, token)
+                    break
+    return {token: target for target, token in found.items()}
+
+
+def open_path(session: str, origin: str, env: Env) -> dict[str, object]:
+    """Open a file the origin pane shows in fresh, in a split to its right (herdr_commands.edit by keyboard).
+
+    The same lookup order, editor argument and starting directory as the click: the worktree root,
+    else the pane's cwd.
+    """
+    editor = shutil.which("fresh", path=env.get("PATH"))
+    if not editor:
+        raise FileNotFoundError(2, "not on PATH", "fresh")
+    process = rex(["block", "call", "-s", session, "-b", origin, "process"], env)
+    cwd = (process.get("foreground") or {}).get("cwd") or process["home"]
+    root = worktree_of(cwd)
+    history = rex(["capture", "-s", session, "-b", origin, "--trim", "--unwrap"], env, text=True)
+    target = choose(screen_paths(history.splitlines()[-RECENT_LINES:], search_bases(root, cwd)), "Open file> ", env=env)
+    if target is None:
+        focus(session, origin, env)
+        return dict(opened=None)
+    # The split takes focus, and focus set while this pane is still open stays when it closes (focus).
+    rex(["split", "-s", session, "-b", origin, "--split=right", "-c", root or cwd, "--json", "--", editor, target], env)
+    return dict(opened=target)
+
+
+def workspace_rows(sessions: list[dict[str, Any]], projects: str) -> dict[str, dict[str, Any] | str]:
+    """The workspace list: every session, then each directory zoxide knows that still exists."""
+    rows: dict[str, dict[str, Any] | str] = {
+        f"Workspace: {label(item.get('label') or '')} ({item['session_id'][-6:]})": item for item in sessions}
+    for value in projects.splitlines():
+        path = Path(value)
+        if value.isprintable() and path.is_absolute() and path.is_dir():
+            rows[f"Project: {path.resolve()}"] = str(path.resolve())
+    return rows
+
+
+def project_session(directory: str, sessions: list[dict[str, Any]], env: Env) -> dict[str, Any]:
+    """The one session of a project directory, created when it has none.
+
+    A Rex session has a label and nothing else to remember its project by, so a project's session
+    is labelled with the directory, home written ~. That is exact where a base name is not, and it
+    survives a cd and a closed pane where a pane's cwd would not; renaming the session lets go of it.
+    """
+    wanted = short(directory, env.get("HOME"))
+    for item in sessions:
+        if item.get("label") == wanted:
+            return item
+    return dict(session_id=rex(["new", wanted, "-c", directory, "--json"], env)["session_id"], label=wanted)
+
+
+def workspace(session: str, origin: str, client: str, env: Env) -> dict[str, object]:
+    """Show a session, or the session of a project directory (herdr_commands.workspace)."""
+    sessions = rex(["ls", "--json"], env)["sessions"]
+    try:
+        projects = subprocess.run(["zoxide", "query", "-l"], env=env, check=True, capture_output=True, text=True, timeout=3).stdout
+    except (OSError, subprocess.SubprocessError):
+        projects = ""
+    chosen = choose(workspace_rows(sessions, projects), "Workspace> ", env=env)
+    shown = None
+    if chosen is not None:
+        found = project_session(chosen, sessions, env) if isinstance(chosen, str) else chosen
+        shown = found["session_id"]
+        try:
+            rex([*(["-C", client] if client else []), "do", "session.select", "session_id=" + shown], env)
+        except subprocess.SubprocessError as error:
+            # The app takes actions from the CLI only with Remote Control on. Held before focus leaves this pane.
+            input(f"rex: the app did not switch ({reason(error)}); session {found.get('label') or shown} exists: press Cmd+K "
+                  "to go to it, or turn on Settings > Server > Client Info > Remote Control. Enter closes this pane ")
+    focus(session, origin, env)
+    return dict(session=shown)
+
+
 def run(arguments: list[str], env: Env) -> object:
     match arguments:
         case ["plan", pid]:
@@ -239,6 +340,10 @@ def run(arguments: list[str], env: Env) -> object:
             return shortcuts(session, block, client, env)
         case ["pick-pane", session, block, "jump" | "swap" as mode]:
             return pick_pane(session, block, mode == "swap", env)
+        case ["open-path", session, block]:
+            return open_path(session, block, env)
+        case ["workspace", session, block, client]:
+            return workspace(session, block, client, env)
     raise ValueError(USAGE)
 
 
