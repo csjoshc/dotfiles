@@ -209,6 +209,16 @@ if ! run brew bundle --no-upgrade --file="$REPO/Brewfile"; then
   INCOMPLETE=1
 fi
 
+# gh-dash is a gh extension, not a formula; its config is linked from config/gh-dash/. Installing needs
+# a logged-in gh, so a new Mac without one skips it until `gh auth login` and a rerun.
+if gh auth status >/dev/null 2>&1; then
+  if ! gh extension list 2>/dev/null | grep -q 'dlvhdr/gh-dash'; then
+    run gh extension install dlvhdr/gh-dash || INCOMPLETE=1
+  fi
+else
+  echo "skip     gh-dash (gh is not logged in; run gh auth login, then ./bootstrap.sh)"
+fi
+
 if (( WEZTERM )); then
   if [[ -d /Applications/WezTerm.app ]]; then echo "ok       WezTerm installed"; else run brew install --cask wezterm@nightly; fi
 fi
