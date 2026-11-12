@@ -474,3 +474,36 @@ for _, key in ipairs({
 }) do
 	mirror(key[1], key[2])
 end
+
+-- Watcher: keep this block last. --------------------------------------------------------------
+-- rex/watch.lua holds what this file cannot, event handlers and a timer: the notification for a
+-- waiting agent and the light/dark state the other terminals share. Each load of this file by a
+-- server replaces the running copy, so an edit to watch.lua takes effect on `rex config reload`.
+local function start_watcher()
+	if not REPO then
+		return
+	end
+	-- What this file runs is a child of whoever loaded it. Only a server may touch the watcher:
+	-- `rex config check` and `rex do init.lua --action` load the file in a CLI process.
+	local parent = rex.exec({ "sh", "-c", 'ps -o comm= -p "$PPID"; ps -o args= -p "$PPID"; id -u' })
+	local binary, command, user = (parent and parent.ok and parent.stdout or ""):match("^([^\n]+)\n([^\n]+)\n(%d+)")
+	if not binary or command:sub(1, #binary + 8) ~= binary .. " server " then
+		return
+	end
+	-- The server's PATH has no `rex`, and its own executable is the CLI. A server started by bare
+	-- name gets the app's copy; when that is absent the start below fails and nothing runs.
+	if binary:sub(1, 1) ~= "/" then
+		binary = os.getenv("HOME") .. "/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS/rex"
+	end
+	-- One watcher per user, found by its command line and not a pid file: there is no state to go
+	-- stale and no recycled pid to end by mistake, and a copy left by another checkout goes too.
+	rex.exec({ "pkill", "-U", user, "-f", " do /.*/rex/watch\\.lua --all" })
+	-- Detached, or the server stops it when this load returns; its output has nowhere bounded to go.
+	-- When the server goes away `rex do` exits by itself ("server went away", status 4, seen on
+	-- 0.1.0-preview.14; the docs promise it only for `rex events`). REX_AUTOSTART=0 keeps a watcher
+	-- that outlives its server from starting a new one.
+	rex.exec.start({ binary, "do", REPO .. "/rex/watch.lua", "--all" },
+		{ detach = true, stdout = false, stderr = false, env = { REX_AUTOSTART = "0" } })
+end
+start_watcher()
+-- End of the watcher block. -------------------------------------------------------------------

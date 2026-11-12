@@ -124,7 +124,11 @@ local fake = {
 	end,
 }
 fake.exec = setmetatable({
-	start = function(argv)
+	start = function(argv, opts)
+		if argv[2] == "do" then
+			record("watch", table.concat(argv, "|"), tostring(opts.detach), tostring(opts.stdout), tostring(opts.stderr), "REX_AUTOSTART=" .. opts.env.REX_AUTOSTART)
+			return {}
+		end
 		record("start", argv[4], argv[5])
 		return {}
 	end,
@@ -134,6 +138,12 @@ fake.exec = setmetatable({
 			return { ok = true, stdout = "/repo/rex/init.lua\n" }
 		elseif argv[1] == "pbpaste" then
 			return { ok = true, stdout = "clip" }
+		elseif argv[1] == "sh" then
+			-- The watcher's starter asks who loaded the file: executable, command line, user id.
+			return { ok = world.loader ~= nil, stdout = world.loader or "" }
+		elseif argv[1] == "pkill" then
+			record(table.concat(argv, " "))
+			return { ok = false, code = 1 }
 		end
 		return run_helper(argv, opts)
 	end,
@@ -352,6 +362,34 @@ case("a key typed in another tab ends the broadcast and stays in its pane", func
 	same({ "queue client.mode.enter broadcast", "queue client.mode.exit ", "write c x" })
 	run("broadcast_send", "a", { data = "y" })
 	assert(world.calls[#world.calls] == "write a y" and world.calls[#world.calls - 1] == "queue client.mode.exit ")
+end)
+
+-- Loading the file again is what `rex config reload` does; `loader` is its parent process.
+local function loaded_by(loader)
+	world.loader = loader
+	dofile(arg[1])
+end
+local REX = "/Apps/Rex Server.app/Contents/MacOS/rex"
+
+case("a server's load replaces the watcher with one of its own", function()
+	loaded_by(REX .. "\n" .. REX .. " server run --listen unix:///run/server.sock\n501\n")
+	same({ "pkill -U 501 -f  do /.*/rex/watch\\.lua --all",
+		"watch " .. REX .. "|do|/repo/rex/watch.lua|--all true false false REX_AUTOSTART=0" })
+end)
+
+case("a server started by bare name runs the app's copy of rex", function()
+	loaded_by("rex\nrex server run\n501\n")
+	assert(#world.calls == 2 and world.calls[2]:find("^watch /.*/Rex Server%.app/Contents/MacOS/rex|do|/repo/rex/watch%.lua|"), world.calls[2])
+end)
+
+case("a check, a trial run or an unreadable parent leaves the watcher alone", function()
+	loaded_by(REX .. "\n" .. REX .. " config check /repo/rex/init.lua\n501\n")
+	loaded_by(REX .. "\n" .. REX .. " -S unix:///run/server.sock do /repo/rex/init.lua --action clone\n501\n")
+	-- A path that merely contains the word.
+	loaded_by("/opt/rex server /rex\n/opt/rex server /rex config check\n501\n")
+	loaded_by("")
+	loaded_by(nil)
+	same({})
 end)
 
 print("ok " .. count)
