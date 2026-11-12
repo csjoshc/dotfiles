@@ -3,9 +3,9 @@
 
 Opt-in and by hand, never from a test runner: it takes the keyboard for a couple of minutes. It sends
 key presses through System Events (the calling terminal needs Accessibility), into a session it has Rex
-create with Cmd+Shift+N, and stops at once when Rex is no longer the front app or the keys are not
-landing in that session. What it cannot see from the server (pickers, fullscreen, appearance, the
-session switch) it lists instead of pressing.
+create with Cmd+N and give a tab with Cmd+T, and stops at once when Rex is no longer the front app or
+the keys are not landing in that session. What it cannot see from the server (pickers, fullscreen,
+appearance, the session switch) it lists instead of pressing.
 
     python3 tests/terminal/rex_uat.py
 
@@ -738,9 +738,10 @@ def mouse() -> int:
     time.sleep(1)
     s = None
     try:
-        press("shift+cmd+n")
+        press("cmd+n")
         if not until(lambda: sessions() - before, 6):
-            raise Abort("Cmd+Shift+N created no session (a Settings window in front of Rex's takes the key)")
+            raise Abort("Cmd+N created no session")
+        press("cmd+t")
         s = Session((sessions() - before).pop())
         CURRENT.append(s)
         pane = s.focused()
@@ -950,13 +951,14 @@ def main() -> int:
     time.sleep(1)
     session = None
     try:
-        press("shift+cmd+n")
+        press("cmd+n")
         if not until(lambda: sessions() - before, 6):
-            raise Abort("Cmd+Shift+N created no session")
+            raise Abort("Cmd+N created no session")
+        press("cmd+t")
         session = Session((sessions() - before).pop())
         CURRENT.append(session)
-        RESULTS.append(("shift+cmd+n creates a session", True))
-        print("ok    shift+cmd+n creates a session", flush=True)
+        RESULTS.append(("cmd+n creates a session, cmd+t its first tab", True))
+        print("ok    cmd+n creates a session, cmd+t its first tab", flush=True)
         mark = ": uat-" + uuid.uuid4().hex[:8]
         typed(mark, enter=False)
         if not until(lambda: mark in session.screen(), 4):
