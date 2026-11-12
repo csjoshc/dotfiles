@@ -333,9 +333,10 @@ def scenario(s: Session) -> None:
     typed("printf '\\e]7501;state=done\\e\\\\'; sleep 40")
     until(lambda: rex("block", "call", "-s", s.id, "-b", agent, "program_status")["records"])
     press("cmd+]")
-    step("cmd+down jumps to the pane that needs you", keys("cmd+down"), lambda: s.focused() == agent)
+    # The agent jumps have no key in Rex (Cmd+Up/Down walk the tabs); the palette runs these actions.
+    step("jump to the next agent focuses the pane that needs you", lambda: act(s, s.focused(), "jump_agent"), lambda: s.focused() == agent)
     press("cmd+]")
-    step("cmd+up goes to the previous agent", keys("cmd+up"), lambda: s.focused() == agent)
+    step("previous agent goes back to it", lambda: act(s, s.focused(), "previous_agent"), lambda: s.focused() == agent)
 
     tabs = s.tabs()
     step("cmd+t opens a tab", keys("cmd+t"), lambda: len(s.tabs()) == len(tabs) + 1)
@@ -349,6 +350,8 @@ def scenario(s: Session) -> None:
     newest = s.tab()["window_id"]
     step("cmd+left shows the previous tab", keys("cmd+left"), lambda: s.tab()["window_id"] != newest)
     step("cmd+right shows the next tab", keys("cmd+right"), lambda: s.tab()["window_id"] == newest)
+    step("cmd+up shows the previous tab", keys("cmd+up"), lambda: s.tab()["window_id"] != newest)
+    step("cmd+down shows the next tab", keys("cmd+down"), lambda: s.tab()["window_id"] == newest)
     tabs = s.tabs()
     step("shift+cmd+left moves the tab left", keys("shift+cmd+left"), lambda: s.tabs() != tabs)
     step("shift+cmd+right moves it back", keys("shift+cmd+right"), lambda: s.tabs() == tabs)

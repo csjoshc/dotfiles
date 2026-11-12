@@ -9,6 +9,11 @@
 -- iTerm2's stock Cmd+arrows switch tabs; Rex's defaults here are line start/end and split left/right.
 rex.bind("cmd+left", "client.tab.previous")
 rex.bind("cmd+right", "client.tab.next")
+-- With the tabs in a column beside the panes (the Left Side toolbar layout), up and down are the
+-- way through them; Cmd+Shift+Up/Down below go through the sessions. Rex's defaults here jump to
+-- the previous and next shell prompt, and the other terminals put the agent jumps on these keys.
+rex.bind("cmd+up", "client.tab.previous")
+rex.bind("cmd+down", "client.tab.next")
 rex.bind("shift+cmd+left", "client.tab.move", { direction = "backward" })
 rex.bind("shift+cmd+right", "client.tab.move", { direction = "forward" })
 rex.bind("shift+cmd+l", "client.tab.rename")
@@ -327,8 +332,8 @@ rex.action({
 		end
 	end,
 })
--- Rex's default jumps to the next shell prompt here.
-rex.bind("cmd+down", "jump_agent")
+-- Palette only: Cmd+Down, its chord in the other terminals, walks the tabs here. Rex's Activity
+-- view (Cmd+.) lists the waiting programs of every session.
 
 -- Cmd+K, the clear chord everywhere else, stays Rex's session picker; this one has no Rex default.
 rex.bind("ctrl+cmd+k", TERMINAL .. ".clear")
@@ -443,8 +448,7 @@ rex.action({
 		end
 	end,
 })
--- Rex's default jumps to the previous shell prompt here.
-rex.bind("cmd+up", "previous_agent")
+-- Palette only, like jump_agent: Cmd+Up walks the tabs here.
 
 -- A Rex session is what the other frontends call a project workspace; the list adds the
 -- directories zoxide knows, and a chosen directory gets one session (wsl/rex_commands.py workspace).

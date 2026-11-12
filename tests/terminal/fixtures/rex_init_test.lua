@@ -385,7 +385,11 @@ local function agents()
 end
 
 case("previous agent walks the panes with a status record backwards, across tabs, and wraps", function()
-	assert(binds["cmd+up"].action == "previous_agent")
+	-- Up and down walk the tabs, which sit in a column beside the panes; the agent jumps have no key.
+	assert(binds["cmd+up"].action == "client.tab.previous" and binds["cmd+down"].action == "client.tab.next")
+	for chord, bound in pairs(binds) do
+		assert(bound.action ~= "previous_agent" and bound.action ~= "jump_agent", chord)
+	end
 	agents()
 	run("previous_agent", "d")
 	run("previous_agent", "c")
