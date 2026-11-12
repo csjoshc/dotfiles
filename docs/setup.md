@@ -14,6 +14,7 @@ Install dotfiles, check drift with [dt](./dt.md), and sync skills and packs.
 
 Apps and cask pins live in `BOM.md#tools` and `BOM.md#apps`.
 Bootstrap passes `--no-upgrade` to `brew bundle`; Homebrew may still upgrade required dependencies.
+`./bootstrap.sh --rex` adds the opt-in Rex frontend: its config link, app settings, a config reload and the themes; the ordered steps around it are in `BOM.md#rex-opt-in-mac`.
 An existing WezTerm app is left alone; upgrade it deliberately:
 
 ```sh

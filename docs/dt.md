@@ -32,6 +32,7 @@ The manifest is `components.json`; one component is one set of owned paths plus 
 `vscode` and `obsidian` are notify-only: `dt` writes nothing there and shows `pending-activation` with a hint.
 The `herdr-reviewr` component (Mac) is report only: it skips a machine without the reviewr plugin and prints the pinned reinstall command for an off-pin one.
 `dt up` never runs that command, because it is a networked third-party build.
+The `rex` component (Mac) is skipped until `./bootstrap.sh --rex` has linked `~/.config/rex/init.lua`; then it checks the link, the app settings and `rex config check`, and `dt up rex` reloads the config after a pull changes `rex/`.
 Claude and OMP include pack-declared profiles; select an OMP profile with `OMP_PROFILE` or `omp --profile <name>`.
 
 ## Harness checks
