@@ -10,6 +10,8 @@ assert.equal(verbFor("session.execution.interrupted"), null)
 assert.equal(verbFor("session.idle"), null)
 assert.equal(verbFor("session.step.ended"), null)
 assert.equal(plugin.id, "wezterm-notify")
+// The terminal this runs in must not pick the route.
+for (const name of ["TERM_PROGRAM", "REX_BLOCK", "ITERM_SESSION_ID", "HERDR_ENV"]) delete process.env[name]
 
 const DIR = "/work/a"
 const sessions = {
@@ -92,4 +94,15 @@ assert.deepEqual(r.flagged, [["done", "w0t1p0:ABC"]], "iTerm session ids are acc
 // Outside a terminal nothing subscribes.
 r = await drive([ev("session.execution.succeeded", "top")], { service: false })
 assert.deepEqual(r.flagged, [])
+
+// A Rex pane has no id to pass; only a private server, which runs inside the pane, flags it.
+process.env.REX_BLOCK = "block:1"
+r = await drive([ev("permission.asked", "top"), ev("session.execution.succeeded", "child")], { service: false })
+assert.deepEqual(r.flagged, [["waiting", undefined]])
+r = await drive([ev("permission.asked", "top")], { service: true, panes: {} })
+assert.deepEqual(r.flagged, [], "the shared service is not inside the Rex pane")
+delete process.env.REX_BLOCK
+process.env.TERM_PROGRAM = "rex"
+r = await drive([ev("session.execution.failed", "top")], { service: false })
+assert.deepEqual(r.flagged, [["error", undefined]], "TERM_PROGRAM names Rex when REX_BLOCK was dropped")
 console.log("OPENCODE PLUGIN TEST: ok")

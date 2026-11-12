@@ -1,9 +1,13 @@
 // opencode (v2) plugin: flag this WezTerm pane the way the Claude Code hooks do.
-// waiting = permission prompt or question; error = failed run; done = turn finished. Silent outside WezTerm.
+// waiting = permission prompt or question; error = failed run; done = turn finished. Silent outside
+// WezTerm, iTerm2 and a Rex pane.
 //
 // The background service is shared by every pane, so its own WEZTERM_PANE is stale. Each TUI hands
 // the service its env per session, so we ask the session's own env which pane it lives in.
 // A private server (`opencode --standalone`) runs inside the pane, so its own env is right.
+// Rex has no pane id to hand over: wezterm-notify writes to the tty it finds above itself, so only
+// a private server, which runs inside the pane, can flag a Rex pane. TERM_PROGRAM names Rex where
+// a launcher that passes only approved variables has dropped REX_BLOCK.
 import { execFile } from "node:child_process"
 import { promisify } from "node:util"
 
@@ -49,6 +53,7 @@ export async function handle(ctx, deps, event) {
     ? await deps.sessionPane(await rootID(ctx, session))
     : process.env.WEZTERM_PANE ?? process.env.ITERM_SESSION_ID
   if (paneId(pane)) await deps.notify(verb, pane)
+  else if (!deps.service && inRex()) await deps.notify(verb)
 }
 
 // Resolve routing in the TUI's environment, not the shared service's startup terminal.
@@ -68,9 +73,11 @@ async function sessionPane(ctx, sessionID) {
   }
 }
 
+const inRex = () => Boolean(process.env.REX_BLOCK) || process.env.TERM_PROGRAM === "rex"
 const paneId = (pane) => /^\d+$/.test(pane ?? "") || (pane ?? "").includes(":")
 
 const notify = (verb, pane) => {
+  if (!pane) return run(NOTIFY, [verb])
   const env = { ...process.env, WEZTERM_PANE: pane }
   if ((pane ?? "").includes(":")) env.ITERM_SESSION_ID = pane
   return run(NOTIFY, [verb], { env })
@@ -89,7 +96,7 @@ export default {
         if (name.startsWith("HERDR_")) delete process.env[name]
       }
     } else if (process.env.HERDR_ENV === "1" ||
-      (!process.env.WEZTERM_PANE && !process.env.ITERM_SESSION_ID)) return
+      (!process.env.WEZTERM_PANE && !process.env.ITERM_SESSION_ID && !inRex())) return
     const stop = new AbortController()
     void (async () => {
       for await (const event of ctx.event.subscribe({ signal: stop.signal })) {

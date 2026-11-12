@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Agent hooks flag their pane through here: it picks the one backend that owns the pane, first match wins.
 #   tmux pane (no explicit id)        wsl/notify.sh: pane options, tint, banner (Mac and WSL)
-#   Rex pane (no explicit id)         rex/notify.sh: a program status record (OSC 7501)
+#   Rex pane (no explicit id)         rex/notify.sh: a program status record (OSC 7501); REX_BLOCK or TERM_PROGRAM=rex
 #   iTerm2 session                    wezterm/notify.sh
 #   WezTerm WSL pane                  the bridge the frontend exports as WEZTERM_WSL_BRIDGE (status file)
 #   native WezTerm pane               wezterm/notify.sh
@@ -26,7 +26,9 @@ if [[ -n ${TMUX-} && -n ${TMUX_PANE-} && -z $explicit ]]; then
 fi
 
 # Rex names its pane in REX_BLOCK; an explicit id is a WezTerm or iTerm2 pane's.
-if [[ -n ${REX_BLOCK-} && -z $explicit ]]; then
+# A launcher that hands the agent only an approved set of variables drops REX_BLOCK and keeps
+# TERM_PROGRAM, and rex/notify.sh needs neither: it writes to the tty it finds above itself.
+if [[ (-n ${REX_BLOCK-} || ${TERM_PROGRAM-} == rex) && -z $explicit ]]; then
   exec bash "$REPO/rex/notify.sh" "$state"
 fi
 

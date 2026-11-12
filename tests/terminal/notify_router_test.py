@@ -63,6 +63,8 @@ ROUTES = [
     # Rex names its own pane; ids inherited from the terminal that started its server do not win.
     ("rex", ["waiting"], {"REX_BLOCK": "block:01", "WEZTERM_PANE": "5", "ITERM_SESSION_ID": "w0t1p0:ABC"},
      "rex waiting"),
+    # A launcher that hands an agent only an approved set of variables keeps TERM_PROGRAM and drops REX_BLOCK.
+    ("rex behind an env allowlist", ["waiting"], {"TERM_PROGRAM": "rex"}, "rex waiting"),
     ("tmux inside rex", ["done"], {**TMUX, "REX_BLOCK": "block:01"}, "tmux done"),
     ("explicit id inside rex", ["clear", "7"], {"REX_BLOCK": "block:01"}, "gui clear 7"),
     ("iterm2", ["error"], {"ITERM_SESSION_ID": "w0t1p0:ABC", **BRIDGE}, "gui error"),
