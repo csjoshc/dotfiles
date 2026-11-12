@@ -106,6 +106,10 @@ const rexPane = "rex\tblock:7\t/opt/rex bin/rex"
 r = await drive([ev("session.execution.succeeded", "top"), ev("permission.asked", "grandchild")], { service: true, panes: { top: rexPane } })
 assert.deepEqual(r.flagged, [["done", rexPane], ["waiting", rexPane]])
 assert.equal(process.env.REX_BLOCK, undefined, "the service drops the REX_BLOCK it started with")
+// A WezTerm pane id inherited from wherever Rex was started does not outrank the Rex pane.
+process.env.REX_BLOCK = "block:1"
+r = await drive([ev("session.execution.succeeded", "top")], { service: false, env: "99" })
+assert.deepEqual(r.flagged, [["done", undefined]])
 delete process.env.REX_BLOCK
 process.env.TERM_PROGRAM = "rex"
 r = await drive([ev("session.execution.failed", "top")], { service: false })

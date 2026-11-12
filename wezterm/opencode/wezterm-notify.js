@@ -52,7 +52,7 @@ export async function handle(ctx, deps, event) {
   // A sub-agent has no env of its own, so ask its top-level session which pane it is in.
   const pane = deps.service
     ? await deps.sessionPane(await rootID(ctx, session))
-    : process.env.WEZTERM_PANE ?? process.env.ITERM_SESSION_ID
+    : inRex() ? undefined : process.env.WEZTERM_PANE ?? process.env.ITERM_SESSION_ID
   if (paneId(pane) || rexBlock(pane)) await deps.notify(verb, pane)
   else if (!deps.service && inRex()) await deps.notify(verb)
 }
@@ -83,7 +83,8 @@ const rexBlock = (pane) => (pane ?? "").startsWith("rex\t")
 async function rexTty(block, bin) {
   const { child } = JSON.parse((await run(bin || "rex", ["block", "call", "-b", block, "process"])).stdout)
   const tty = child?.pid && (await run("ps", ["-o", "tty=", "-p", String(child.pid)])).stdout.trim()
-  return tty ? `/dev/${tty}` : undefined
+  // ps prints ?? for a process with no terminal.
+  return tty && tty !== "??" ? `/dev/${tty}` : undefined
 }
 
 const notify = async (verb, pane) => {

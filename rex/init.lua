@@ -242,6 +242,9 @@ rex.action({
 	description = "Close the pane at once; Claude, Codex and Devin get their exit command and up to 5 s first.",
 	run = function(ctx)
 		local block = ctx.block_id
+		-- Before the agent goes: a pane that closes with it takes its tab along, and the position is lost.
+		local here, window = pcall(tab_of, block)
+		local before = tab_ids()
 		-- A pane whose process cannot be read still closes.
 		local read, agent = pcall(function()
 			local pid = foreground(block).pid
@@ -265,8 +268,6 @@ rex.action({
 				end
 			end)
 		end
-		local here, window = pcall(tab_of, block)
-		local before = tab_ids()
 		local closed, failure = rex.call("block.close", { session_id = ctx.session_id, block_id = block })
 		-- An error is a dialog, so only a pane that is still there is one.
 		if closed == nil and pcall(tab_of, block) then

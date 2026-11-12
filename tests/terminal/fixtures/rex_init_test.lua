@@ -121,6 +121,9 @@ local fake = {
 			elseif method == "blob_read" then
 				return args.offset == 6 and { data = "second", eof = true } or { data = "", eof = true }
 			end
+			if world.on_write then
+				world.on_write(args)
+			end
 			record(method, args.block_id, (args.data:gsub("%c", function(c)
 				return c == "\127" and "^?" or "^" .. string.char(c:byte() + 64)
 			end)))
@@ -349,6 +352,19 @@ case("closing a tab's last pane leaves the tab that took its place active, the l
 	run("close_pane", "p1")
 	same({ "helper agent 42 ", "block.close p1 ", "session.focus_window s t2" })
 	world.on_call = nil
+end)
+
+case("a pane that closes with its agent still leaves the tab in its place active", function()
+	tabs(4)
+	world.helper.agent = { exit = "/exit", start = "t0" }
+	world.helper["wait-exit"] = { exited = true }
+	world.gone = true
+	world.on_write = function()
+		table.remove(world.windows, 2)
+	end
+	run("close_pane", "p2")
+	same({ "helper agent 42 ", "write p2 ^C", "helper wait-exit 42 t0 0.3 ", "block.close p2 ", "session.focus_window s t3" })
+	world.on_call, world.on_write = nil, nil
 end)
 
 case("closing a pane that leaves its tab open does not move the active tab", function()
