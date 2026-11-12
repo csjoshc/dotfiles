@@ -4,8 +4,13 @@ init.lua and watch.lua run under the system lua against a fake `rex` table (fixt
 fixtures/rex_watch_test.lua), so their calls are checked without a Rex server; the real `rex config check`
 runs only where Rex is installed.
 """
+import base64
 import importlib
+import json
 import os
+import pty
+import re
+import shlex
 import shutil
 import subprocess
 from pathlib import Path
@@ -417,22 +422,192 @@ def test_a_refused_switch_says_what_to_do_and_waits_before_focus_leaves_the_popu
     assert "focus -s s p1" not in before and fake.calls[-1] == "focus -s s p1", "Enter is read while the popup still has focus"
 
 
+NOTIFY = ROOT / "rex/notify.sh"
+# The agents whose hooks this repo wires; rex/notify.sh names the same ones in its `case`.
+HARNESSES = sorted(name for name in json.loads((ROOT / "harness/managed.json").read_text()) if not name.startswith("_"))
+# Stands in for ps: line N of $PS_ROWS is the Nth process up from the caller, as "tty command". The pids
+# above the caller are past any real one, so the walk never leaves the tree the test wrote: a real walk
+# would find the agent that runs these tests.
+FAKE_PS = """#!/bin/sh
+for pid; do :; done
+case $pid in 90000??) row=$((pid - 9000000 + 1)) ;; *) row=1 ;; esac
+count=0
+while read -r tty command; do
+  count=$((count + 1))
+  [ "$count" = "$row" ] && printf '%s %s %s\\n' "$tty" "$((9000000 + row))" "$command"
+done < "$PS_ROWS"
+"""
+SHELL, HOOK = "ttys009 -zsh", "ttys009 /bin/sh -c /Users/u/.local/bin/wezterm-notify waiting"
+MESSAGE = "Claude needs your permission to use Bash"
+
+
+def record(pairs):
+    return f"\x1b]7501;{pairs}\x1b\\".encode()
+
+
+def encoded(text):
+    return base64.b64encode(text.encode()).decode()
+
+
+def hook(**fields):
+    return json.dumps({"hook_event_name": "Notification", "session_id": "s", "cwd": "/work", **fields}).encode()
+
+
+@pytest.fixture(scope="module")
+def tools(tmp_path_factory):
+    # Once for the module: macOS checks a new executable the first time it runs, about 0.2 s.
+    directory = tmp_path_factory.mktemp("tools")
+    (directory / "ps").write_text(FAKE_PS)
+    (directory / "ps").chmod(0o755)
+    return directory
+
+
+@pytest.fixture
+def notify(tools, tmp_path):
+    """Run rex/notify.sh under the processes given, nearest first, and return what it wrote on the pane's tty."""
+    tty, rows = tmp_path / "tty", tmp_path / "rows"
+    tty.touch()
+    # The caller's python3: the one in /usr/bin on a Mac is a shim that takes 0.1 s to start.
+    python = Path(shutil.which("python3") or "/usr/bin/python3").parent
+    base = {"PATH": f"{tools}:{python}:/usr/bin:/bin", "PS_ROWS": str(rows), "REX_NOTIFY_TTY": str(tty)}
+
+    def run(event, *above, command=("bash", str(NOTIFY)), env=None, timeout=10, **stdin):
+        own = above[0].split()[0] if above else "??"
+        rows.write_text("".join(f"{row}\n" for row in (f"{own} bash {NOTIFY} {event}", *above)))
+        result = subprocess.run([*command, event], env={**base, **(env or {})}, capture_output=True, timeout=timeout,
+                                **(stdin or {"stdin": subprocess.DEVNULL}))
+        assert (result.returncode, result.stdout, result.stderr) == (0, b"", b"")
+        written = tty.read_bytes()
+        tty.write_bytes(b"")
+        return written
+    return run
+
+
 @pytest.mark.parametrize(("event", "state"), [("waiting", "blocked"), ("processing", "working"), ("done", "done"),
                                               ("error", "error"), ("idle", "idle"), ("clear", "clear")])
-def test_notify_writes_one_status_record_on_the_pane_tty(tmp_path, event, state):
-    tty = tmp_path / "tty"
-    tty.touch()
-    result = subprocess.run(["bash", str(ROOT / "rex/notify.sh"), event], env={"PATH": "/usr/bin:/bin", "REX_NOTIFY_TTY": str(tty)},
-                            capture_output=True, text=True, timeout=10)
-    assert (result.returncode, result.stdout, result.stderr) == (0, "", "")
-    assert tty.read_bytes() == f"\x1b]7501;state={state}:id=agent-hook\x1b\\".encode()
+def test_notify_writes_one_status_record_on_the_pane_tty(notify, event, state):
+    assert notify(event, SHELL) == record(f"state={state}:id=agent-hook")
+    assert notify(event, HOOK, "ttys009 claude --resume") == record(f"state={state}:id=agent-hook:app=claude")
 
 
-def test_notify_ignores_an_unknown_event_and_a_missing_tty(tmp_path):
-    tty = tmp_path / "tty"
-    tty.touch()
-    for event, target in (("bogus", tty), ("waiting", tmp_path / "absent")):
-        result = subprocess.run(["bash", str(ROOT / "rex/notify.sh"), event], env={"PATH": "/usr/bin:/bin", "REX_NOTIFY_TTY": str(target)},
-                                capture_output=True, text=True, timeout=10)
-        assert (result.returncode, result.stdout, result.stderr) == (0, "", "")
-    assert tty.read_bytes() == b"" and not (tmp_path / "absent").exists()
+def test_notify_ignores_an_unknown_event_and_a_missing_tty(notify, tmp_path):
+    assert notify("bogus", HOOK, "ttys009 claude") == b""
+    assert notify("waiting", HOOK, "ttys009 claude", env={"REX_NOTIFY_TTY": str(tmp_path / "absent")}) == b""
+    assert not (tmp_path / "absent").exists()
+    assert notify("waiting", "ttys-absent /bin/sh -c hook", "ttys-absent claude", env={"REX_NOTIFY_TTY": ""}) == b""
+
+
+def test_notify_finds_the_pane_tty_on_an_ancestor(notify):
+    pane, tty = pty.openpty()
+    os.set_blocking(pane, False)
+    try:
+        above = ("?? /bin/sh -c hook", os.ttyname(tty).removeprefix("/dev/") + " claude")
+        assert notify("waiting", *above, env={"REX_NOTIFY_TTY": ""}) == b""
+        assert os.read(pane, 1024) == record("state=blocked:id=agent-hook:app=claude")
+    finally:
+        os.close(pane)
+        os.close(tty)
+
+
+TREES = [
+    *[(agent, (HOOK, f"ttys009 /opt/homebrew/bin/{agent} --resume"), agent) for agent in HARNESSES],
+    ("node launcher", (HOOK, "ttys009 node /opt/homebrew/bin/codex --no-daemon"), "codex"),
+    ("bun launcher", (HOOK, "ttys009 /Users/u/.bun/bin/bun /Users/u/.bun/bin/omp"), "omp"),
+    ("nearest agent", (HOOK, "ttys009 python3 codex_hook.py", "ttys009 codex", SHELL, "ttys009 claude"), "codex"),
+    ("hook with no terminal", ("?? /bin/sh -c hook", "ttys009 devin acp", "ttys009 devin", SHELL), "devin"),
+    ("shell", (SHELL, "ttys009 login -fp u"), None),
+    ("script that is not an agent", (HOOK, "ttys009 node /opt/claude-code/cli.js"), None),
+    ("agent as an argument", (HOOK, "ttys009 python3 claude"), None),
+    ("launcher alone", (HOOK, "ttys009 node"), None),
+    ("longer name", (HOOK, "ttys009 claude-wrapper"), None),
+    ("not a value the record takes", (HOOK, "ttys009 claude:msg=eA", "ttys009 /bin/claude;x", "ttys009 codex!"), None),
+    ("agent that started the server", (SHELL, "?? rex server", "ttys001 claude"), None),
+    ("agent in another terminal", (SHELL, "ttys001 claude"), None),
+]
+
+
+@pytest.mark.parametrize(("above", "app"), [tree[1:] for tree in TREES], ids=[tree[0] for tree in TREES])
+def test_notify_names_the_nearest_agent_above_it_in_the_pane(notify, above, app):
+    assert notify("done", *above) == record("state=done:id=agent-hook" + (f":app={app}" if app else ""))
+
+
+def test_every_wired_harness_is_a_name_the_record_takes():
+    # The protocol's `app` grammar; a value outside it makes Rex treat the key as absent.
+    assert HARNESSES and all(re.fullmatch(r"[A-Za-z0-9_.+-]{1,32}", agent) for agent in HARNESSES)
+
+
+def test_notify_reads_a_real_process_tree(tmp_path):
+    tty, launcher = tmp_path / "tty", tmp_path / "codex"
+    hooked = f"bash {shlex.quote(str(NOTIFY))} processing"
+    launcher.write_text(f"{hooked}\n:\n")
+    # bash under an agent's argv; the trailing `:` keeps it from exec'ing the hook in its own place.
+    for argv, app in ((["claude", "-c", f"{hooked}; :"], "claude"), (["node", str(launcher)], "codex")):
+        tty.write_bytes(b"")
+        subprocess.run(argv, executable="/bin/bash", env={"PATH": "/usr/bin:/bin", "REX_NOTIFY_TTY": str(tty)},
+                       stdin=subprocess.DEVNULL, check=True, timeout=10)
+        assert tty.read_bytes() == record(f"state=working:id=agent-hook:app={app}")
+
+
+EVENTS = [
+    ("permission prompt", hook(notification_type="permission_prompt", message=MESSAGE),
+     f":kind=permission:msg={encoded(MESSAGE)}"),
+    ("mcp form", hook(notification_type="elicitation_dialog", message="Pick a region"),
+     f":kind=question:msg={encoded('Pick a region')}"),
+    ("type with no kind", hook(notification_type="agent_needs_input", message="Input needed"),
+     f":msg={encoded('Input needed')}"),
+    ("no message", hook(notification_type="permission_prompt"), ":kind=permission"),
+    ("message that is not text", hook(notification_type="permission_prompt", message=["x"]), ":kind=permission"),
+    ("control characters", hook(message=" two\r\n\tlines\x1b]0;title\x07 \u0085\u009b31m end\x7f\x00"),
+     f":msg={encoded('two lines ]0;title 31m end')}"),
+    ("cut inside a character", hook(message="a" + "\u00e9" * 3000), f":msg={encoded('a' + chr(0xe9) * 1023)}"),
+    ("lone surrogate", b'{"message": "a\\ud800b"}', f":msg={encoded('ab')}"),
+    ("empty", b"", ""),
+    ("not json", b"waiting\n", ""),
+    ("json that is not an object", b'["message"]', ""),
+    ("not utf-8", b'{"message": "\xff"}', ""),
+    ("past the size cap", hook(pad="x" * 2**20, message=MESSAGE), ""),
+]
+
+
+@pytest.mark.parametrize(("event", "detail"), [case[1:] for case in EVENTS], ids=[case[0] for case in EVENTS])
+def test_notify_adds_what_a_hook_event_on_stdin_says_the_agent_waits_for(notify, event, detail):
+    assert notify("waiting", HOOK, "ttys009 claude", input=event) == record("state=blocked:id=agent-hook:app=claude" + detail)
+
+
+def test_notify_reads_stdin_only_for_a_wait_and_never_a_terminal_or_a_closed_one(notify):
+    event = hook(notification_type="permission_prompt", message=MESSAGE)
+    assert notify("done", HOOK, "ttys009 claude", input=event) == record("state=done:id=agent-hook:app=claude")
+    plain = record("state=blocked:id=agent-hook:app=claude")
+    closed = ("sh", "-c", 'exec "$@" <&-', "sh", "bash", str(NOTIFY))
+    assert notify("waiting", HOOK, "ttys009 claude", command=closed) == plain
+    # The event is typed at a terminal: reading it would take the user's keystrokes.
+    typist, terminal = pty.openpty()
+    try:
+        os.write(typist, event + b"\n")
+        assert notify("waiting", HOOK, "ttys009 claude", stdin=terminal) == plain
+    finally:
+        os.close(typist)
+        os.close(terminal)
+
+
+def held_open(notify, sent, timeout):
+    """What a wait writes when its stdin is a pipe whose other end stays open, as under node's execFile
+    (the OMP and opencode plugins), which holds it until the child exits."""
+    reader, writer = os.pipe()
+    try:
+        os.write(writer, sent)
+        return notify("waiting", HOOK, "ttys009 omp", stdin=reader, timeout=timeout)
+    finally:
+        os.close(reader)
+        os.close(writer)
+
+
+@pytest.mark.parametrize(("sent", "detail"), [(b"", ""), (hook(message=MESSAGE), f":msg={encoded(MESSAGE)}")],
+                         ids=["silent", "event"])
+def test_notify_does_not_wait_for_a_stdin_that_never_closes(notify, sent, detail):
+    assert held_open(notify, sent, 10) == record("state=blocked:id=agent-hook:app=omp" + detail)
+
+
+@pytest.mark.timing
+def test_notify_gives_a_silent_stdin_under_a_second(notify):
+    assert held_open(notify, b"", 1) == record("state=blocked:id=agent-hook:app=omp")

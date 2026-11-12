@@ -147,6 +147,7 @@ tests = ["tests/terminal"]
 covers = [
   "bin/agent-notify.sh",
   "harness/claude.py",
+  "harness/managed.json",
   "rex/*",
   "skills/shared/scripts/side-pane.sh",
   "tests/terminal/*",
