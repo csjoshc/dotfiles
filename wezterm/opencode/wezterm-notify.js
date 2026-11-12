@@ -5,9 +5,10 @@
 // The background service is shared by every pane, so its own WEZTERM_PANE is stale. Each TUI hands
 // the service its env per session, so we ask the session's own env which pane it lives in.
 // A private server (`opencode --standalone`) runs inside the pane, so its own env is right.
-// Rex has no pane id to hand over: wezterm-notify writes to the tty it finds above itself, so only
-// a private server, which runs inside the pane, can flag a Rex pane. TERM_PROGRAM names Rex where
-// a launcher that passes only approved variables has dropped REX_BLOCK.
+// A Rex pane has no number to hand over: wezterm-notify writes to a tty. A private server runs inside
+// the pane and finds it above itself; the shared service gets REX_BLOCK from the session's env, asks
+// Rex for the block's shell and reads that process's tty. TERM_PROGRAM names Rex where a launcher that
+// passes only approved variables has dropped REX_BLOCK, which only a private server can use.
 import { execFile } from "node:child_process"
 import { promisify } from "node:util"
 
@@ -52,7 +53,7 @@ export async function handle(ctx, deps, event) {
   const pane = deps.service
     ? await deps.sessionPane(await rootID(ctx, session))
     : process.env.WEZTERM_PANE ?? process.env.ITERM_SESSION_ID
-  if (paneId(pane)) await deps.notify(verb, pane)
+  if (paneId(pane) || rexBlock(pane)) await deps.notify(verb, pane)
   else if (!deps.service && inRex()) await deps.notify(verb)
 }
 
@@ -64,7 +65,8 @@ async function sessionPane(ctx, sessionID) {
     if (body) args.push("-d", JSON.stringify(body))
     return JSON.parse((await run(process.execPath, args)).stdout).data
   }
-  const command = 'if [ "${HERDR_ENV-}" = 1 ]; then printf "\\n"; else printf "%s\\n" "${WEZTERM_PANE:-$ITERM_SESSION_ID}"; fi'
+  // A Rex pane answers with its block and the rex CLI's path, tab-separated: the path has spaces in it.
+  const command = 'if [ "${HERDR_ENV-}" = 1 ]; then printf "\\n"; elif [ -n "${REX_BLOCK-}" ]; then printf "rex\\t%s\\t%s\\n" "$REX_BLOCK" "$(command -v rex)"; else printf "%s\\n" "${WEZTERM_PANE:-$ITERM_SESSION_ID}"; fi'
   const shell = await api("shell.create", [], { command, metadata: { sessionID } })
   for (let i = 0; i < 20; i++) {
     await new Promise((resolve) => setTimeout(resolve, 100))
@@ -75,9 +77,22 @@ async function sessionPane(ctx, sessionID) {
 
 const inRex = () => Boolean(process.env.REX_BLOCK) || process.env.TERM_PROGRAM === "rex"
 const paneId = (pane) => /^\d+$/.test(pane ?? "") || (pane ?? "").includes(":")
+const rexBlock = (pane) => (pane ?? "").startsWith("rex\t")
 
-const notify = (verb, pane) => {
+// The block's shell is the pane's own process, so its tty is the terminal the record has to reach.
+async function rexTty(block, bin) {
+  const { child } = JSON.parse((await run(bin || "rex", ["block", "call", "-b", block, "process"])).stdout)
+  const tty = child?.pid && (await run("ps", ["-o", "tty=", "-p", String(child.pid)])).stdout.trim()
+  return tty ? `/dev/${tty}` : undefined
+}
+
+const notify = async (verb, pane) => {
   if (!pane) return run(NOTIFY, [verb])
+  if (rexBlock(pane)) {
+    const [, block, bin] = pane.split("\t")
+    const tty = await rexTty(block, bin)
+    return tty && run(NOTIFY, [verb], { env: { ...process.env, REX_BLOCK: block, REX_NOTIFY_TTY: tty } })
+  }
   const env = { ...process.env, WEZTERM_PANE: pane }
   if ((pane ?? "").includes(":")) env.ITERM_SESSION_ID = pane
   return run(NOTIFY, [verb], { env })
@@ -92,6 +107,7 @@ export default {
     if (deps.service) {
       delete process.env.WEZTERM_PANE
       delete process.env.ITERM_SESSION_ID
+      delete process.env.REX_BLOCK
       for (const name of Object.keys(process.env)) {
         if (name.startsWith("HERDR_")) delete process.env[name]
       }

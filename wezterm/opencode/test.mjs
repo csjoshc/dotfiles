@@ -100,7 +100,12 @@ process.env.REX_BLOCK = "block:1"
 r = await drive([ev("permission.asked", "top"), ev("session.execution.succeeded", "child")], { service: false })
 assert.deepEqual(r.flagged, [["waiting", undefined]])
 r = await drive([ev("permission.asked", "top")], { service: true, panes: {} })
-assert.deepEqual(r.flagged, [], "the shared service is not inside the Rex pane")
+assert.deepEqual(r.flagged, [], "a session with no env of its own flags nothing")
+// The shared service learns the block from the session's env, so a sub-agent flags its top-level pane.
+const rexPane = "rex\tblock:7\t/opt/rex bin/rex"
+r = await drive([ev("session.execution.succeeded", "top"), ev("permission.asked", "grandchild")], { service: true, panes: { top: rexPane } })
+assert.deepEqual(r.flagged, [["done", rexPane], ["waiting", rexPane]])
+assert.equal(process.env.REX_BLOCK, undefined, "the service drops the REX_BLOCK it started with")
 delete process.env.REX_BLOCK
 process.env.TERM_PROGRAM = "rex"
 r = await drive([ev("session.execution.failed", "top")], { service: false })
