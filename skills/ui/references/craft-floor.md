@@ -2,7 +2,7 @@
 
 Quality floor and AI-tell bans for UI work.
 Read it before building or restyling UI, and use it as the rubric when an audit has no `DESIGN.md`.
-Distilled from pbakaus/impeccable (Apache 2.0) and Leonxlnx/taste-skill (MIT), plus the addyosmani/agent-skills table.
+Distilled from pbakaus/impeccable (Apache 2.0) and Leonxlnx/taste-skill (MIT), the addyosmani/agent-skills table and vercel-labs/web-interface-guidelines (MIT).
 
 Precedence: the user's brief, the project's `DESIGN.md` and its established patterns override every floor and reflex below.
 Bans override the brief only when marked **Ban**.
@@ -39,6 +39,7 @@ Existing-stack rules in `vibe-mode.md` still win over any library choice implied
 - Declare elevation once, as a border or a shadow. No 1px border under a wide soft shadow.
 - A shadow needs an offset plus blur. A zero-offset colored halo is decoration.
 - One radius scale from tokens, not `rounded-2xl` on everything.
+- Nested radii are concentric: inner radius is the outer radius minus the gap between them.
 
 ## Layout
 
@@ -55,9 +56,10 @@ Existing-stack rules in `vibe-mode.md` still win over any library choice implied
 ## Motion
 
 - One authored moment per view, not the same entrance on every section.
-- Ease-out (exponential) from an already-visible default. Content must never wait on an animation to appear.
+- Animate from an already-visible default. Content must never wait on an animation to appear.
 - No fade-in on scroll for content, scroll-jacking, parallax on text, carousels or timed tabs.
-- Anything moving longer than 5 seconds needs a pause control. Reduced motion leaves everything at rest and visible.
+- Anything moving longer than 5 seconds needs a pause control.
+- Durations, easing, mechanics and reduced motion live in [components-and-motion.md](components-and-motion.md).
 
 ## Generic defaults to reject
 
