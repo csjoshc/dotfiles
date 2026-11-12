@@ -25,7 +25,7 @@ import procinfo
 import program_clone_lease as leases
 import scrollback
 from herdr_backend import copy_text
-from herdr_commands import ROOT, agent_quit_command, choose, label, search_bases, worktree_of
+from herdr_commands import ROOT, agent_quit_command, choose, label, project_directories, search_bases, worktree_of
 
 Env = dict[str, str]
 SHELLS = frozenset(("sh", "bash", "zsh", "dash", "fish", "ksh"))
@@ -290,15 +290,11 @@ def quick_select(session: str, origin: str, kind: str, env: Env) -> dict[str, ob
     return dict(chosen=chosen)
 
 
-def workspace_rows(sessions: list[dict[str, Any]], projects: str) -> dict[str, dict[str, Any] | str]:
+def workspace_rows(sessions: list[dict[str, Any]], projects: list[str]) -> dict[str, dict[str, Any] | str]:
     """The workspace list: every session, then each directory zoxide knows that still exists."""
     rows: dict[str, dict[str, Any] | str] = {
         f"Workspace: {label(item.get('label') or '')} ({item['session_id'][-6:]})": item for item in sessions}
-    for value in projects.splitlines():
-        path = Path(value)
-        if value.isprintable() and path.is_absolute() and path.is_dir():
-            rows[f"Project: {path.resolve()}"] = str(path.resolve())
-    return rows
+    return {**rows, **{f"Project: {path}": path for path in projects}}
 
 
 def project_session(directory: str, sessions: list[dict[str, Any]], env: Env) -> dict[str, Any]:
@@ -318,11 +314,7 @@ def project_session(directory: str, sessions: list[dict[str, Any]], env: Env) ->
 def workspace(session: str, origin: str, client: str, env: Env) -> dict[str, object]:
     """Show a session, or the session of a project directory (herdr_commands.workspace)."""
     sessions = rex(["ls", "--json"], env)["sessions"]
-    try:
-        projects = subprocess.run(["zoxide", "query", "-l"], env=env, check=True, capture_output=True, text=True, timeout=3).stdout
-    except (OSError, subprocess.SubprocessError):
-        projects = ""
-    chosen = choose(workspace_rows(sessions, projects), "Workspace> ", env=env)
+    chosen = choose(workspace_rows(sessions, project_directories(env)), "Workspace> ", env=env)
     shown = None
     if chosen is not None:
         found = project_session(chosen, sessions, env) if isinstance(chosen, str) else chosen

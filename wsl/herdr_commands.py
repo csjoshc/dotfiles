@@ -151,19 +151,26 @@ def pick_pane(client, swap=False):
         client.call("pane.focus", pane_id=target["pane_id"])
 
 
+def project_directories(env) -> list[str]:
+    """The directories zoxide knows that still exist, resolved; none when zoxide is missing or slow.
+
+    One rule for every workspace picker that imports it (Herdr, Rex); wsl/workspace.py, the tmux
+    script, still spells its own.
+    """
+    try:
+        listed = subprocess.check_output(["zoxide", "query", "-l"], text=True, env=env,
+                                         stderr=subprocess.DEVNULL, timeout=3)
+    except (OSError, subprocess.SubprocessError):
+        return []
+    return [str(Path(value).resolve()) for value in listed.splitlines()
+            if value.isprintable() and Path(value).is_absolute() and Path(value).is_dir()]
+
+
 def workspace(client):
     choices = {f"Workspace: {label(item['label'])} ({item['workspace_id']})": ("workspace", item["workspace_id"])
                for item in client.call("workspace.list")["workspaces"]}
-    try:
-        projects = subprocess.check_output(["zoxide", "query", "-l"], text=True, env=client.env,
-                                           stderr=subprocess.DEVNULL, timeout=3)
-    except (OSError, subprocess.SubprocessError):
-        projects = ""
-    for value in projects.splitlines():
-        path = Path(value)
-        if value.isprintable() and path.is_absolute() and path.is_dir():
-            path = path.resolve()
-            choices[f"Project: {path}"] = ("project", str(path))
+    for path in project_directories(client.env):
+        choices[f"Project: {path}"] = ("project", path)
     selected = choose(choices, "Workspace> ", env=client.env)
     if selected is None:
         return
