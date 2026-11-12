@@ -23,6 +23,8 @@ rex.bind("shift+cmd+b", "pane.move_to_new_tab")
 -- A Rex session is what a Herdr space or a WezTerm workspace was; Rex's defaults here split up and down.
 rex.bind("shift+cmd+up", "session.previous")
 rex.bind("shift+cmd+down", "session.next")
+-- Rex documents Cmd+P as its own default for this, but the key did nothing on 0.1.0 (1925).
+rex.bind("cmd+p", "pane.go_to")
 -- Rex's default splits along the longer side here.
 rex.bind("cmd+enter", "client.window.fullscreen.toggle")
 
@@ -227,8 +229,7 @@ rex.action({
 		rex.client.queue("client.tab.move_to_new_window")
 	end,
 })
--- Rex's default creates a session here; New Session stays in the palette and the sidebar.
-rex.bind("shift+cmd+n", "pane_to_window")
+-- Palette only: Cmd+Shift+N, its chord in the other terminals, stays Rex's New Session.
 
 rex.action({
 	name = "save_scrollback",
