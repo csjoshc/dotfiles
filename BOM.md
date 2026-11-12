@@ -33,6 +33,11 @@ States, activation and platform limits: [drift detection](docs/dt.md).
   On a Mac with no engine, `brew install colima docker` and `colima start`; use Docker Desktop instead where the employer licenses it, never both.
   Neither is in the Brewfile: which engine a machine may run depends on its license.
 - On a Linux host the `windows` suite runs natively, so it needs PowerShell 7 (`pwsh`) on PATH; without it `tests/run.sh --strict` fails with `missing: pwsh`.
+- gh-dash (`gh dash`, alias `ghd`) is a gh extension: `bootstrap.sh` runs `gh extension install dlvhdr/gh-dash` once gh is logged in (Homebrew has no formula).
+  Check with `gh extension list`; upgrade with `gh extension upgrade dash`.
+  `c` on a PR checks it out into `.worktrees/pr-N` of the repo in `repoPaths` (add repos there), because the built-in checkout moves the primary clone off main.
+  gh-dash runs `gh pr merge` and `gh pr review --approve` as child processes, which `git/gh-guard.sh` refuses without a terminal, so `m` and `v` are rebound to call the real gh ahead of it on PATH.
+  Your keypress is the only approval, and gh asks its own method question; agents never drive the TUI, and the guard and the gh-gate rulebook still cover their shells.
 - Pins and why:
   - `uv` from Homebrew only. A copy from uv's own installer in `~/.local/bin` shadows it and goes stale.
   - `fzf` 0.48+ (zshrc uses `fzf --zsh`).
@@ -131,6 +136,7 @@ Link targets are relative to each destination where the platform supports it.
 | `git/tidy.sh` | `~/.local/bin/git-tidy` (run as `git tidy`) | `bootstrap.sh` / `bootstrap-wsl.sh` |
 | `utils/tools/dt.py` | `~/.local/bin/dt` | `bootstrap.sh` / `bootstrap-wsl.sh` |
 | `config/skillshare.yaml` | `~/.config/skillshare/config.yaml` (hand-written; never `skillshare init`) | `bootstrap.sh` / `bootstrap-wsl.sh` |
+| `config/gh-dash/config.yml` | `~/.config/gh-dash/config.yml` | `bootstrap.sh` |
 | `fresh/config.json` | `~/.config/fresh/config.json` | `bootstrap.sh` / `bootstrap-wsl.sh` |
 | `fresh/init.ts` | `~/.config/fresh/init.ts` (follows the shared light/dark state with the Catppuccin themes) | `bootstrap.sh` / `bootstrap-wsl.sh` |
 | `fresh/themes` | `~/.config/fresh/themes` | `bootstrap.sh` / `bootstrap-wsl.sh` |
