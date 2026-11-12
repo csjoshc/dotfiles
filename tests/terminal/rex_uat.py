@@ -16,6 +16,11 @@ and both are closed; then Devin answers one prompt. It spends a few model calls,
 notifications through the live watcher, and returns the lease it took.
 
     python3 tests/terminal/rex_uat.py agents [claude] [devin]
+
+With `leases` it checks the worktree paths with a plain program, no agent and no keyboard: a fan-out
+whose every cell takes a lease (timed against Rex's 30 s limit), and a clone the pool must refuse.
+
+    python3 tests/terminal/rex_uat.py leases
 """
 from __future__ import annotations
 
@@ -552,7 +557,63 @@ def agents(which: list[str]) -> int:
     return 1 if failed or not RESULTS else 0
 
 
+def leases() -> int:
+    scratch = Path(subprocess.run(["mktemp", "-d", "/tmp/rex-e2e.XXXXXX"], capture_output=True, text=True, check=True).stdout.strip())
+    created = rex("new", "rex-e2e", "-c", str(REPO), "--json")
+    s = Session(created["session_id"])
+    before = leased()
+    try:
+        # A session's first pane is sized by the client that made it; a later tab's takes a size from anyone.
+        shell = rex("window", "new", "-s", s.id, "Grid", "-c", str(REPO), "--json")["block_ids"][0]
+        time.sleep(1.5)
+        # 160x48 cells is a 2x2 grid: three new cells, three leases.
+        rex("block", "call", "-s", s.id, "-b", shell, "resize", '{"columns":160,"rows":48}', text=True)
+        time.sleep(1)
+        send(s, shell, "sleep 600")
+        until(lambda: runs(s, shell, "sleep"), 10)
+        took = act(s, shell, "fan_out")
+        cells = [block for block in s.panes() if block != shell]
+        passed(f"fan-out of a program makes a 2x2 grid ({took:.1f} s of Rex's 30)", len(cells) == 3 and took < 30, str(len(cells)))
+        homes = {front(s, block).get("cwd") for block in cells} if until(lambda: all(runs(s, b, "sleep") for b in cells), 20) else set()
+        passed("each cell runs the program in a worktree of its own", len(homes) == 3 and all("/.treehouse/" in str(h) for h in homes), str(homes))
+        new = [entry for path, entry in leased().items() if path not in before]
+        passed("each cell holds a lease under a clone holder",
+               len(new) == 3 and all(entry.get("lease_holder", "").startswith(HOLDER_PREFIX) for entry in new), str(len(new)))
+        for block in cells:
+            act(s, block, "close_pane")
+        # A commit no branch holds: the pool cannot name a base, so the clone must not start the program.
+        repo = scratch / "detached"
+        for command in (["git", "init", "-q", str(repo)], ["git", "-C", str(repo), "commit", "-q", "--allow-empty", "-m", "one"],
+                        ["git", "-C", str(repo), "commit", "-q", "--allow-empty", "-m", "two"],
+                        ["git", "-C", str(repo), "checkout", "-q", "--detach", "HEAD~1"]):
+            subprocess.run(command, capture_output=True, timeout=30, check=True)
+        rex("send-key", "-s", s.id, "-b", shell, "ctrl+c", text=True)
+        send(s, shell, f"cd {repo} && sleep 600")
+        until(lambda: runs(s, shell, "sleep") and front(s, shell).get("cwd", "").endswith("detached"), 10)
+        panes = set(s.panes())
+        act(s, shell, "clone", "direction=right")
+        refused = next(iter(set(s.panes()) - panes), None)
+        said = refused and until(lambda: "clone: no worktree, opened a shell" in s.screen(refused), 10)
+        passed("a clone the pool refuses opens a shell that says why", said, tail(s, refused) if refused else "no pane")
+        passed("and never the program again", refused and not runs(s, refused, "sleep"))
+    finally:
+        subprocess.run([str(REX), "kill", s.id], capture_output=True, timeout=15, check=False)
+        time.sleep(1)
+        for path, entry in leased().items():
+            clean = not subprocess.run(["git", "-C", path, "status", "--porcelain"], capture_output=True, text=True, timeout=30).stdout
+            if path not in before and clean and entry.get("lease_holder", "").startswith(HOLDER_PREFIX):
+                subprocess.run(["treehouse", "return", path, "--if-lease-id=" + entry["lease_id"],
+                                "--if-lease-holder=" + entry["lease_holder"]], cwd=REPO, capture_output=True, timeout=60, check=False)
+        subprocess.run(["rm", "-rf", str(scratch)], check=False)
+    passed("every lease the run took is returned", set(leased()) <= set(before))
+    failed = [name for name, ok in RESULTS if not ok]
+    print(f"\n{len(RESULTS) - len(failed)} passed, {len(failed)} failed")
+    return 1 if failed or not RESULTS else 0
+
+
 def main() -> int:
+    if sys.argv[1:2] == ["leases"]:
+        return leases()
     if sys.argv[1:2] == ["agents"]:
         return agents(sys.argv[2:] or ["claude", "devin"])
     before = sessions()
