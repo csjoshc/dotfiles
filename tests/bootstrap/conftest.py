@@ -232,12 +232,10 @@ class Phase:
         A failing phase comes back as its returncode and output, never raised; stdout holds stderr too.
         """
         sources = "; ".join(f'. "{REPO}/{lib}"' for lib in self.libs)
-        # A host override would send guard_rules_sync to the real rules dir.
-        base = {k: v for k, v in os.environ.items() if k != "CC_SAFETY_NET_HOME"}
         return subprocess.run(
             ["bash", "-c", f"set -euo pipefail; {sources}; {script}", "phase", *args], stdin=subprocess.DEVNULL,
             timeout=TIMEOUT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-            env={**base, "HOME": str(self.home), "REPO": str(self.repo), "DRY": str(int(dry)),
+            env={**os.environ, "HOME": str(self.home), "REPO": str(self.repo), "DRY": str(int(dry)),
                  "STAMP": "20261104-000000", **(env or {})})
 
     def points_at(self, rel: str) -> str | None:

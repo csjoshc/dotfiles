@@ -13,7 +13,8 @@ from pathlib import Path
 import pytest
 
 REPO = Path(__file__).resolve().parents[2]
-HELPER = ("tests/container/run.sh", "skills/shared/scripts/gate_lock.py", "tests/host_env.sh")
+HELPER = ("tests/container/run.sh", "skills/shared/scripts/gate_lock.py", "tests/host_env.sh",
+          "tests/caller_env.txt")
 DOCKERFILE = "tests/container/Dockerfile"
 
 

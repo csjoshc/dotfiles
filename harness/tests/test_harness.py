@@ -25,7 +25,6 @@ GATE = REPO / "skills/hooks/merge-gate.py"
 GATE_ENTRY = REPO / "skills/hooks/merge-gate.sh"
 ADAPTERS = REPO / "skills/hooks/adapters"
 MATCHER = "^(permission_prompt|elicitation_dialog|elicitation_url_dialog|agent_needs_input)$"
-ROOTS = ("CLAUDE_CONFIG_DIR", "CODEX_HOME", "XDG_CONFIG_HOME", "OMP_PROFILE")
 AGENTS = ("claude", "codex", "devin", "opencode", "omp")
 sys.path.insert(0, str(HARNESS))
 import apply  # noqa: E402
@@ -39,7 +38,7 @@ class HarnessCase(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory(prefix="harness home ")
         self.addCleanup(tmp.cleanup)
         self.home = Path(tmp.name)
-        self.env = {k: v for k, v in os.environ.items() if k not in ROOTS}
+        self.env = dict(os.environ)  # the root conftest.py already dropped tests/caller_env.txt
         self.env["HOME"] = str(self.home)
         # A real agent CLI on PATH counts as installed and would create its root in the throwaway home.
         path = self.env.get("PATH", "").split(os.pathsep)

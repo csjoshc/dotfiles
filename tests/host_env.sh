@@ -1,5 +1,12 @@
 # shellcheck shell=bash
-# Sourced by every test runner. Tests build their own terminal context; one inherited from the calling
-# pane routes the notify helpers to the live tmux or WezTerm pane, no-ops them inside Herdr, and
-# switches the image tests to Kitty graphics when TERM_PROGRAM is herdr.
-unset TMUX TMUX_PANE WEZTERM_PANE TERM_PROGRAM TERM_PROGRAM_VERSION "${!HERDR_@}" "${!DOTFILES_HERDR_@}"
+# Sourced by every test runner: drops the caller variables tests/caller_env.txt lists (it says why).
+while read -r _name _; do
+  [[ -z $_name || $_name == '#'* ]] && continue
+  if [[ $_name == *'*' ]]; then
+    # shellcheck disable=SC2046  # compgen prints one bare name per line
+    unset $(compgen -v -- "${_name%'*'}")
+  else
+    unset "$_name"
+  fi
+done <"$(dirname "${BASH_SOURCE[0]}")/caller_env.txt"
+unset _name
