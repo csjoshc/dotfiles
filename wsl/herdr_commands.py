@@ -116,7 +116,8 @@ def choose(choices, prompt, letters=False, env=None):
         return None
     result.check_returncode()
     lines = result.stdout.splitlines()
-    if letters and len(lines) == 2 and lines[0] in alphabet:
+    # Enter prints an empty key line, and "" is in every string: it must reach the highlighted row.
+    if letters and len(lines) == 2 and lines[0] and lines[0] in alphabet:
         selected = list(choices)[alphabet.index(lines[0])]
     elif len(lines) == 1 or letters and len(lines) == 2 and not lines[0]:
         selected = lines[-1]
