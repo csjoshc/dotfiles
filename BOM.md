@@ -286,7 +286,10 @@ Apps read these at launch; press-and-hold needs a logout.
 - Link `rex/init.lua` to `~/.config/rex/init.lua` (table above). Rex does not watch the file: run `rex config reload`, or Reload Config from its palette, after an edit.
 - The link must point into a dotfiles checkout: `init.lua` resolves it to find `wsl/rex_commands.py`, and its actions need the tooling interpreter (Python above) and `treehouse`.
 - Theme: Rex ships no Catppuccin. Run Import Catppuccin Themes from the palette (Cmd+Shift+P; the `import_themes` action): it imports `rex/themes/catppuccin-latte` and `catppuccin-mocha`, and Rex files each under the mode it suits, Latte as the light theme and Mocha as the dark one (checked 2026-11-11).
-- Font, pane fading and the Option key are app settings, set by hand in Rex's Settings; nothing here writes them.
+- App settings, which nothing here writes. The app reads its defaults at launch, so quit and reopen it after these (sessions live in the server and stay):
+  `defaults write com.superlogical.rex Workspace.terminalCopyOnSelect -bool true` (Settings > Terminal > Selection: double click, triple click and a drag copy, as in the other terminals);
+  `defaults write com.superlogical.rex Workspace.terminalFontName -string "JetBrains Mono"` and `Workspace.terminalFontPointSize -float 14` (Terminal > Typography).
+  Pane fading and the Option key are set by hand in Rex's Settings.
 - `rex/init.lua` starts `rex/watch.lua` (notifications for a waiting agent, the shared light/dark state) each time the server loads the config: one per user, nothing to link. `pkill -f ' do /.*/rex/watch\.lua --all'` stops it until the next `rex config reload`.
 - Remote Control lets the watcher follow a light/dark toggle made in another terminal and lets Switch Project Workspace show the chosen session: Settings > Server > Client Info > Remote Control, or `defaults write com.superlogical.rex rex.client.remoteControl -bool true`, which a running app picks up at once.
 - Open a Path (Cmd+Shift+O) starts fresh (Brewfile) and Switch Project Workspace lists zoxide's directories; both run in a pane, so they need the login shell's PATH to find fresh, fzf and zoxide.
