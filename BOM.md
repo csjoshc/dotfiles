@@ -288,7 +288,9 @@ Apps read these at launch; press-and-hold needs a logout.
 - Theme: Rex ships no Catppuccin. Run Import Catppuccin Themes from the palette (Cmd+Shift+P; the `import_themes` action), or Settings > Themes > Import Theme once for each of `rex/themes/catppuccin-latte` and `rex/themes/catppuccin-mocha`; then set Settings > Themes > Light Mode > Light theme to the Latte import and Dark Mode > Dark theme to the Mocha one. An import selects the theme it adds, so check both after importing.
 - Font, pane fading and the Option key are app settings, set by hand in Rex's Settings; nothing here writes them.
 - `rex/init.lua` starts `rex/watch.lua` (notifications for a waiting agent, the shared light/dark state) each time the server loads the config: one per user, nothing to link. `pkill -f ' do /.*/rex/watch\.lua --all'` stops it until the next `rex config reload`.
-- For Rex to follow a light/dark toggle made in another terminal, turn on Settings > Server > Client Info > Remote Control by hand.
+- For Rex to follow a light/dark toggle made in another terminal, and for Switch Project Workspace to show the chosen session, turn on Settings > Server > Client Info > Remote Control by hand.
+- Open a Path (Cmd+Shift+O) starts fresh (Brewfile) and Switch Project Workspace lists zoxide's directories; both run in a pane, so they need the login shell's PATH to find fresh, fzf and zoxide.
+- The diff review (Cmd+Shift+V) runs the reviewr plugin's `herdr-reviewr` from `~/.local/bin` (WezTerm above installs it); without it the action says how to install it.
 - The watcher's notifications come from `osascript`: allow notifications for Script Editor in System Settings > Notifications.
 - `rex skill setup` (Install Rex for Agents in the palette) adds Rex's own skill and session-start hook to each agent; those keys are Rex's, not `harness/managed.json` entries.
 - Agent status needs no setup: the hooks below already call `wezterm-notify`, which hands a Rex pane to `rex/notify.sh`.

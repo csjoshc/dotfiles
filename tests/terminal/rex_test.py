@@ -137,6 +137,17 @@ def test_scrollback_reports_a_clipboard_failure_without_losing_the_file(commands
 
 
 @pytest.mark.pure
+def test_review_runs_reviewr_on_the_worktree_root_or_says_how_to_install_it(commands, monkeypatch):
+    monkeypatch.setattr(commands, "worktree_of", lambda path: "/repo" if path.startswith("/repo") else None)
+    monkeypatch.setattr(commands.shutil, "which", lambda name, path=None: f"/bin/{name}")
+    assert commands.run(["review", "/repo/src"], {"PATH": "/usr/bin"}) == {"cwd": "/repo", "command": ["/bin/herdr-reviewr", "/repo"]}
+    assert commands.run(["review", "/tmp"], {"PATH": "/usr/bin"}) == {}
+    monkeypatch.setattr(commands.shutil, "which", lambda name, path=None: None)
+    with pytest.raises(ValueError, match="reviewr is not installed; install it with: herdr plugin install persiyanov/herdr-reviewr --ref"):
+        commands.run(["review", "/repo/src"], {"PATH": "/usr/bin"})
+
+
+@pytest.mark.pure
 def test_an_unknown_mode_is_a_usage_error(commands):
     with pytest.raises(ValueError, match="usage: rex_commands.py"):
         commands.run(["bogus"], {})
