@@ -78,6 +78,25 @@ local function foreground(block_id)
 	return process.foreground
 end
 
+-- The tab (a Rex window) holding a pane, and the terminal panes in it.
+local function tab_of(block_id)
+	for _, window in ipairs(rex.session.view({}).windows) do
+		local blocks, here = {}, false
+		for _, layer in ipairs(window.layers) do
+			for _, block in ipairs(layer.blocks) do
+				here = here or block.block_id == block_id
+				if block.creator_name == TERMINAL then
+					blocks[#blocks + 1] = block.block_id
+				end
+			end
+		end
+		if here then
+			return window, blocks
+		end
+	end
+	error("the pane is in no tab", 0)
+end
+
 -- Split `anchor` and start a fresh copy of the program running as `pid` there, in its own leased
 -- worktree (wsl/rex_commands.py plan). Returns the new block and the directory it started in.
 local function clone_into(pid, anchor, direction, ratio, focus)
@@ -334,21 +353,10 @@ rex.bind("cmd+/", "shortcut_help")
 
 local function pane_picker(mode)
 	return function(ctx)
-		for _, window in ipairs(rex.session.view({}).windows) do
-			local terminals, here = 0, false
-			for _, layer in ipairs(window.layers) do
-				for _, block in ipairs(layer.blocks) do
-					here = here or block.block_id == ctx.block_id
-					terminals = terminals + (block.creator_name == TERMINAL and 1 or 0)
-				end
-			end
-			if here then
-				-- With no other pane there is nothing to choose, and an error would be a dialog.
-				if terminals > 1 then
-					popup(window.window_id, "pick-pane", ctx.session_id, ctx.block_id, mode)
-				end
-				return
-			end
+		local window, terminals = tab_of(ctx.block_id)
+		-- With no other pane there is nothing to choose, and an error would be a dialog.
+		if #terminals > 1 then
+			popup(window.window_id, "pick-pane", ctx.session_id, ctx.block_id, mode)
 		end
 	end
 end
@@ -363,24 +371,6 @@ rex.bind("shift+cmd+j", "swap_pane")
 -- wezterm/lib/broadcast.lua does; keys it does not list reach the focused pane only.
 local BADGE = "● BROADCAST · "
 local broadcasting = {} -- session id -> the window (tab) being broadcast to
-
-local function tab_of(block_id)
-	for _, window in ipairs(rex.session.view({}).windows) do
-		local blocks, here = {}, false
-		for _, layer in ipairs(window.layers) do
-			for _, block in ipairs(layer.blocks) do
-				here = here or block.block_id == block_id
-				if block.creator_name == TERMINAL then
-					blocks[#blocks + 1] = block.block_id
-				end
-			end
-		end
-		if here then
-			return window, blocks
-		end
-	end
-	error("the pane is in no tab", 0)
-end
 
 local function stop_broadcast(ctx)
 	broadcasting[ctx.session_id] = nil
