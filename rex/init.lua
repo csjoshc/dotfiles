@@ -32,9 +32,8 @@ rex.bind("cmd+enter", "client.window.fullscreen.toggle")
 rex.bind("shift+pageup", "client.scroll.page_up")
 rex.bind("shift+pagedown", "client.scroll.page_down")
 
-rex.bind("alt+backspace", "pane.send_key", { key = "alt+backspace" })
--- CSI-u keeps Shift+Enter apart from Return for OMP's multiline composer.
-rex.bind("shift+enter", "com.superlogical.terminal.write", { data = "\27[13;2u" })
+-- Opt+Backspace (delete word) and Shift+Enter (CSI-u, which keeps it apart from Return for OMP's
+-- multiline composer) are bound with the broadcast keys at the end: those send their bytes always.
 
 local TERMINAL = "com.superlogical.terminal"
 -- python3 on the server's PATH is Apple's 3.9; this is the interpreter wezterm/lib/platform.lua names.
@@ -224,6 +223,11 @@ rex.action({
 		-- An error is a dialog, so only a pane that is still there is one.
 		if closed == nil and pcall(tab_of, block) then
 			error(failure, 0)
+		end
+		-- The last pane takes its tab with it, and a session left with no tab shows nothing: it goes too.
+		local view = rex.session.view({})
+		if view and #(view.windows or {}) == 0 then
+			rex.call("session.destroy", { session_id = ctx.session_id })
 		end
 	end,
 })
@@ -494,8 +498,12 @@ rex.action({
 rex.bind("shift+cmd+v", "review")
 
 -- Broadcast (tmux's synchronize-panes): while it is on, what you type also goes to every other pane
--- of the tab. Rex has no catch-all key handler either, so the mode binds each key to mirror, as
+-- of the tab. Rex has no catch-all key handler, so each key to mirror is bound, as
 -- wezterm/lib/broadcast.lua does; keys it does not list reach the focused pane only.
+-- The keys are bound to functions for good, not kept in a key mode: entering a mode raises a panel
+-- listing its keys, 140 rows over the tab, which Hide Key Sequence Hints does not hide, and a key
+-- bound from inside an action never reaches the app (both seen on 0.1.0 build 1925). With
+-- broadcast off a function returns false and Rex sends the key to the pane as if it were unbound.
 local BADGE = "● BROADCAST · "
 local broadcasting = {} -- session id -> the window (tab) being broadcast to
 
@@ -507,72 +515,77 @@ local function stop_broadcast(ctx)
 			rex.session.set_window_label({ window_id = window.window_id, label = window.label:sub(#BADGE + 1) })
 		end
 	end
-	-- No client to ask when the action runs from the CLI.
-	pcall(rex.client.queue, "client.mode.exit")
 end
 
--- The panes a key goes to. After a tab switch, or a reload that forgot the tab, broadcast turns
--- itself off and the key reaches the focused pane only: typing must never leak into another tab.
+-- The panes a key goes to, or nil when it is not this pane's tab being broadcast to. After a tab
+-- switch the broadcast turns itself off: typing must never leak into another tab.
 local function broadcast_targets(ctx)
-	local window, blocks = tab_of(ctx.block_id)
-	if broadcasting[ctx.session_id] == window.window_id then
+	local target = broadcasting[ctx.session_id]
+	if not target then
+		return nil
+	end
+	local found, window, blocks = pcall(tab_of, ctx.block_id)
+	if found and window.window_id == target then
 		return blocks
 	end
 	stop_broadcast(ctx)
-	return { ctx.block_id }
+	return nil
 end
 
 rex.action({
 	name = "broadcast",
 	title = "Toggle Broadcast to Every Pane in the Tab",
 	run = function(ctx)
-		if broadcasting[ctx.session_id] then
+		local window, blocks = tab_of(ctx.block_id)
+		-- A badge with no state is a broadcast a config reload cut short; the press clears it.
+		if broadcasting[ctx.session_id] or (window.label or ""):sub(1, #BADGE) == BADGE then
 			stop_broadcast(ctx)
 			return
 		end
-		local window, blocks = tab_of(ctx.block_id)
 		-- With no other pane there is nothing to mirror to; the missing badge is the answer.
 		if #blocks < 2 then
 			return
 		end
-		rex.client.queue("client.mode.enter", { name = "broadcast" })
 		broadcasting[ctx.session_id] = window.window_id
 		rex.session.set_window_label({ window_id = window.window_id, label = BADGE .. (window.label or "") })
 	end,
 })
 rex.bind("cmd+b", "broadcast")
--- The toggle lives in the mode too, so turning it off never depends on key fallthrough.
-rex.bind("broadcast/cmd+b", "broadcast")
 
+-- Cmd+V stays an action: a function on it, even one that returns false, stops the app's paste.
 rex.action({
-	name = "broadcast_send",
-	title = "Broadcast: Type into Every Pane",
-	args = { data = "string" },
-	repeats = true,
-	run = function(ctx, args)
-		for _, block in ipairs(broadcast_targets(ctx)) do
-			rex.block.call(TERMINAL, "write", { block_id = block, data = args.data })
-		end
-	end,
-})
-
-rex.action({
-	name = "broadcast_paste",
-	title = "Broadcast: Paste into Every Pane",
+	name = "paste",
+	title = "Paste, into Every Pane While Broadcasting",
 	run = function(ctx)
+		local blocks = broadcast_targets(ctx)
+		if not blocks then
+			rex.client.queue("pane.paste")
+			return
+		end
 		local clipboard = rex.exec({ "pbpaste" })
 		if not (clipboard and clipboard.ok) then
 			error("broadcast: cannot read the clipboard", 0)
 		end
-		for _, block in ipairs(broadcast_targets(ctx)) do
+		for _, block in ipairs(blocks) do
 			rex.call("block.event", { session_id = ctx.session_id, block_id = block, event = { type = "paste", payload = { text = clipboard.stdout } } })
 		end
 	end,
 })
-rex.bind("broadcast/cmd+v", "broadcast_paste")
+rex.bind("cmd+v", "paste")
 
-local function mirror(key, data)
-	rex.bind("broadcast/" .. key, "broadcast_send", { data = data })
+-- `own`: the key has no meaning of its own in a terminal (Rex's default, or this file's, gave it
+-- one), so with broadcast off its bytes still go to the pane it was pressed in.
+local function mirror(key, data, own)
+	rex.bind(key, function(ctx)
+		local blocks = broadcast_targets(ctx) or (own and { ctx.block_id })
+		if not blocks then
+			return false
+		end
+		for _, block in ipairs(blocks) do
+			rex.block.call(TERMINAL, "write", { block_id = block, data = data })
+		end
+		return true
+	end)
 end
 
 -- The bytes assume a US-ANSI layout, as the WezTerm table does.
@@ -597,15 +610,15 @@ end
 -- Keys that are not text: the bytes a terminal sends for them, so a shell or an agent cannot tell.
 for _, key in ipairs({
 	{ "space", " " }, { "shift+space", " " }, { "ctrl+space", "\0" },
-	{ "enter", "\r" }, { "shift+enter", "\27[13;2u" },
+	{ "enter", "\r" }, { "shift+enter", "\27[13;2u", true },
 	{ "tab", "\t" }, { "shift+tab", "\27[Z" },
-	{ "backspace", "\127" }, { "alt+backspace", "\27\127" }, { "cmd+backspace", "\21" },
+	{ "backspace", "\127" }, { "alt+backspace", "\27\127", true }, { "cmd+backspace", "\21", true },
 	{ "esc", "\27" }, { "delete", "\27[3~" },
 	{ "up", "\27[A" }, { "down", "\27[B" }, { "right", "\27[C" }, { "left", "\27[D" },
-	{ "alt+left", "\27b" }, { "alt+right", "\27f" },
+	{ "alt+left", "\27b", true }, { "alt+right", "\27f", true },
 	{ "home", "\27[H" }, { "end", "\27[F" }, { "pageup", "\27[5~" }, { "pagedown", "\27[6~" },
 }) do
-	mirror(key[1], key[2])
+	mirror(key[1], key[2], key[3])
 end
 
 -- Watcher: keep this block last. --------------------------------------------------------------

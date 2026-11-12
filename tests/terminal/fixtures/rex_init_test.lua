@@ -116,13 +116,13 @@ local fake = {
 				return args.offset == 6 and { data = "second", eof = true } or { data = "", eof = true }
 			end
 			record(method, args.block_id, (args.data:gsub("%c", function(c)
-				return "^" .. string.char(c:byte() + 64)
+				return c == "\127" and "^?" or "^" .. string.char(c:byte() + 64)
 			end)))
 			return {}
 		end,
 	},
 	call = function(method, args)
-		record(method, args.block_id, args.event and (args.event.type .. ":" .. args.event.payload.text) or "")
+		record(method, args.block_id or args.session_id, args.event and (args.event.type .. ":" .. args.event.payload.text) or "")
 		if method == "block.close" and world.gone then
 			return nil, "block not found: " .. args.block_id
 		end
@@ -189,17 +189,18 @@ end
 case("bindings", function()
 	assert(binds["cmd+e"].action == "clone" and binds["cmd+e"].args.direction == "right")
 	assert(binds["shift+cmd+e"].args.direction == "down")
-	assert(binds["cmd+b"].action == "broadcast" and binds["broadcast/cmd+b"].action == "broadcast")
+	assert(binds["cmd+b"].action == "broadcast" and binds["cmd+v"].action == "paste")
 	assert(binds["cmd+k"] == nil, "Cmd+K stays Rex's session picker")
 	local mirrored = 0
 	for key, bound in pairs(binds) do
-		assert(actions[bound.action] or bound.action:find(".", 1, true), key .. " names no action")
-		if bound.action == "broadcast_send" then
+		assert(not key:match("^[%w_-]+/."), key .. " is in a key mode, which raises Rex's panel of the mode's keys")
+		if type(bound.action) == "function" then
 			mirrored = mirrored + 1
+		else
+			assert(actions[bound.action] or bound.action:find(".", 1, true), key .. " names no action")
 		end
 	end
 	assert(mirrored == 142, "mirrored keys: " .. mirrored)
-	assert(binds["broadcast/ctrl+c"].args.data == "\3" and binds["broadcast/shift+1"].args.data == "!")
 	-- macOS keeps these for itself.
 	for _, key in ipairs({ "cmd+q", "cmd+h", "cmd+m", "cmd+tab", "cmd+space", "shift+cmd+3", "shift+cmd+4", "shift+cmd+5", "ctrl+cmd+q" }) do
 		assert(binds[key] == nil, key .. " is a macOS shortcut")
@@ -288,6 +289,13 @@ case("a pane that closed itself when its agent went is not an error", function()
 	world.windows[1].blocks = { "b" }
 	run("close_pane", "a")
 	same({ "helper agent 42 ", "write a ^C", "helper wait-exit 42 t0 0.3 ", "block.close a " })
+end)
+
+case("closing a session's last pane ends the session", function()
+	world.helper.agent = { start = "t0" }
+	world.windows = {}
+	run("close_pane", "a")
+	same({ "helper agent 42 ", "block.close a ", "session.destroy s " })
 end)
 
 case("a close Rex refuses for a pane that is still there is an error", function()
@@ -442,24 +450,48 @@ case("broadcast in a tab with one pane does nothing", function()
 	same({})
 end)
 
+-- A key bound to a function: what Rex calls when it is pressed in `block`; false leaves it to the pane.
+local function press(key, block, session)
+	return binds[key].action({ session_id = session or "s", block_id = block, client_id = "client" }, {})
+end
+
+case("with broadcast off a typing key is left to the pane, and a key this file gave a meaning still sends it", function()
+	assert(press("x", "a") == false and press("enter", "a") == false and press("ctrl+c", "a") == false)
+	assert(press("shift+enter", "a") == true and press("alt+backspace", "b") == true and press("cmd+backspace", "a") == true)
+	run("paste", "a")
+	same({ "write a ^[[13;2u", "write b ^[^?", "write a ^U", "queue pane.paste " })
+end)
+
 case("broadcast mirrors typing to the tab until it is turned off", function()
 	run("broadcast", "a")
 	assert(world.windows[1].label == "● BROADCAST · one")
-	run("broadcast_send", "b", { data = "x" })
-	run("broadcast_paste", "a")
+	assert(press("x", "b") == true and press("ctrl+c", "a") == true and press("shift+1", "a") == true)
+	run("paste", "a")
 	run("broadcast", "a")
-	assert(world.windows[1].label == "one")
-	same({ "queue client.mode.enter broadcast", "write a x", "write b x", "block.event a paste:clip", "block.event b paste:clip",
-		"queue client.mode.exit " })
+	assert(world.windows[1].label == "one" and press("x", "a") == false)
+	same({ "write a x", "write b x", "write a ^C", "write b ^C", "write a !", "write b !",
+		"block.event a paste:clip", "block.event b paste:clip" })
 end)
 
-case("a key typed in another tab ends the broadcast and stays in its pane", function()
+case("a key typed in another tab ends the broadcast and is left to its pane", function()
 	run("broadcast", "a")
-	run("broadcast_send", "c", { data = "x" })
-	assert(world.windows[1].label == "one")
-	same({ "queue client.mode.enter broadcast", "queue client.mode.exit ", "write c x" })
-	run("broadcast_send", "a", { data = "y" })
-	assert(world.calls[#world.calls] == "write a y" and world.calls[#world.calls - 1] == "queue client.mode.exit ")
+	assert(press("x", "c") == false, "the key must fall through to the focused pane")
+	assert(world.windows[1].label == "one" and press("x", "a") == false)
+	same({})
+end)
+
+case("a key pressed in a session that is not broadcasting falls through", function()
+	run("broadcast", "a")
+	assert(press("x", "a", "other") == false and world.windows[1].label == "● BROADCAST · one")
+	run("broadcast", "a")
+	same({})
+end)
+
+case("a badge left by a reload is cleared by the next press, which starts nothing", function()
+	world.windows[1].label = "● BROADCAST · one"
+	run("broadcast", "a")
+	assert(world.windows[1].label == "one" and press("x", "a") == false)
+	same({})
 end)
 
 -- Loading the file again is what `rex config reload` does; `loader` is its parent process.

@@ -36,6 +36,7 @@ MODIFIERS = {"cmd": "command down", "shift": "shift down", "alt": "option down",
 # macOS virtual key codes on a US-ANSI keyboard.
 KEYS = {"a": 0, "s": 1, "d": 2, "g": 5, "c": 8, "v": 9, "b": 11, "w": 13, "e": 14, "t": 17, "]": 30, "o": 31, "u": 32,
         "[": 33, "enter": 36, "l": 37, "j": 38, "k": 40, "/": 44, "n": 45, "backspace": 51, "esc": 53,
+        "pageup": 116, "pagedown": 121,
         "left": 123, "right": 124, "down": 125, "up": 126}
 SKIPPED = ("Cmd+K session picker, Cmd+P Go to Anything, the palette and its entries (their lists are not on the server)",
            "Cmd+Shift+Up/Down previous and next session (it would move the keys into another session)",
@@ -195,10 +196,28 @@ def scenario(s: Session) -> None:
     first = s.focused()
     # What the editing chords send, shown by cat -v with the tty's own line editing off.
     typed("stty -icanon -echo; cat -v; stty sane")
+    # alt+d is bound nowhere: it shows whether Option reaches programs as Meta.
     for chord, seen in (("shift+enter", "^[[13;2u"), ("alt+backspace", "^[^?"), ("cmd+backspace", "^U"),
-                        ("alt+left", "^[b"), ("alt+right", "^[f")):
+                        ("alt+left", "^[b"), ("alt+right", "^[f"), ("alt+d", "^[d")):
         step(f"{chord} sends {seen}", keys(chord), shows(s, first, seen))
     press("ctrl+c")
+
+    # Every typing key passes through init.lua's broadcast functions; this is what that costs.
+    line = "x" * 60
+    began = time.monotonic()
+    typed(": " + line, enter=False)
+    step("60 typed characters arrive within 3 s", lambda: None, lambda: line in s.screen(first), 3)
+    print(f"      60 characters took {time.monotonic() - began:.2f} s", flush=True)
+    press("ctrl+u")
+    clipboard = subprocess.run(["pbpaste"], capture_output=True, timeout=10).stdout
+    try:
+        pasted = "paste" + uuid.uuid4().hex[:6]
+        subprocess.run(["pbcopy"], input=pasted.encode(), timeout=10, check=False)
+        typed(": ", enter=False)
+        step("cmd+v pastes", keys("cmd+v"), lambda: pasted in s.screen(first))
+        press("ctrl+u")
+    finally:
+        subprocess.run(["pbcopy"], input=clipboard, timeout=10, check=False)
 
     count = len(s.panes())
     step("cmd+d splits right", keys("cmd+d"), lambda: len(s.panes()) == count + 1)
@@ -224,6 +243,35 @@ def scenario(s: Session) -> None:
         step("typing reaches every pane of the tab", lambda: typed(f"echo {mark}"),
              lambda: all(s.screen(block).count(mark) >= 2 for block in s.panes()), 8)
         step("cmd+b turns broadcast off", keys("cmd+b"), lambda: not s.tab()["label"].startswith(BADGE))
+
+        def only_here(text: str) -> bool:
+            here = s.focused()
+            return text in s.screen(here) and not any(text in s.screen(block) for block in s.panes() if block != here)
+        # A reload forgets which tab was broadcasting; the next key must end it, not mirror.
+        press("cmd+b")
+        until(lambda: s.tab()["label"].startswith(BADGE))
+        rex("config", "reload", text=True)
+        time.sleep(2)
+        mark = "uat" + uuid.uuid4().hex[:6]
+        step("after a config reload typing stays in its pane", lambda: typed(f": {mark}"), lambda: only_here(mark), 8)
+        step("and cmd+b clears the badge the reload left", keys("cmd+b"), lambda: not s.tab()["label"].startswith(BADGE))
+        # Typing in another tab must never reach the tab that was broadcasting.
+        press("cmd+b")
+        until(lambda: s.tab()["label"].startswith(BADGE))
+        first_tab, mark = s.tab()["window_id"], "uat" + uuid.uuid4().hex[:6]
+        press("cmd+t")
+        until(lambda: s.tab()["window_id"] != first_tab)
+        time.sleep(1)
+        typed(f": {mark}")
+
+        def stayed() -> bool:
+            view = s.view()
+            other = next(window for window in view["windows"] if window["window_id"] == first_tab)
+            leaked = any(mark in s.screen(block["block_id"]) for layer in other["layers"] for block in layer["blocks"])
+            return mark in s.screen() and not leaked and not other["label"].startswith(BADGE)
+        step("a key typed in another tab ends the broadcast and reaches only that tab", lambda: None, stayed, 8)
+        press("cmd+w")
+        until(lambda: s.tab()["window_id"] == first_tab)
 
     press("alt+cmd+left")
     if s.focused() == s.panes()[0]:
@@ -299,6 +347,16 @@ def scenario(s: Session) -> None:
     step("shift+cmd+l renames the tab", rename, lambda: s.tab()["label"] == "uat-tab")
     tabs = s.tabs()
     step("shift+cmd+w closes the tab", keys("shift+cmd+w"), lambda: len(s.tabs()) == len(tabs) - 1)
+    step("shift+pageup scrolls without typing into the pane", keys("shift+pageup", "shift+pagedown"), lambda: "~" not in s.screen()[-40:])
+
+    # Cmd+W down to the last pane: the session must end with it, not linger empty.
+    def close_all() -> None:
+        for _ in range(40):
+            if s.id not in sessions() or not s.view().get("windows"):
+                return
+            press("cmd+w")
+            time.sleep(.6)
+    step("cmd+w on the last pane ends the session", close_all, lambda: s.id not in sessions(), 10)
 
 
 HOLDER_PREFIX = "bootstrap-fanout-"
