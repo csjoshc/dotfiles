@@ -52,20 +52,7 @@ CSS Grid for complex composition, Flexbox for alignment. Break the grid with ove
 
 ## Avoid AI aesthetic
 
-<!-- merged from addyosmani/agent-skills frontend-ui-engineering -->
-
-Generated UI has tells. Reject these defaults.
-
-| AI default | Why it fails | Use instead |
-|---|---|---|
-| Purple/indigo everywhere | Every AI app looks the same | Project's actual palette |
-| Excess gradients | Visual noise, clashes with system | Flat or subtle, system-driven |
-| `rounded-2xl` on everything | Ignores radius hierarchy | Consistent radius from tokens |
-| Generic hero sections | Template, not content | Content-first layout |
-| Lorem ipsum | Hides wrap/overflow bugs | Realistic copy lengths |
-| Equal oversized padding | No hierarchy, wasted space | Spacing scale |
-| Stock card grids | Ignores info priority | Purpose-driven layout |
-| Heavy stacked shadows | Competes with content | Subtle or none unless spec'd |
+See [craft-floor.md](craft-floor.md) for the bans, floors and the generic-defaults table.
 
 ## WCAG 2.2 AA checklist
 
