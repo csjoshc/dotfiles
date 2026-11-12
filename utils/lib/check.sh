@@ -17,7 +17,7 @@ fi
 . "$REPO/utils/lib/links.sh"
 . "$REPO/utils/lib/status.sh"
 
-names="base-links wsl-base wsl-packages wezterm-shadow brew brew-shadow wezterm-build omp local-llm local-llm-installed guard defaults packs vaults secrets skills app <bundle> login-home"
+names="base-links wsl-base wsl-packages wezterm-shadow brew brew-shadow wezterm-build omp local-llm local-llm-installed rex rex-installed guard defaults packs vaults secrets skills app <bundle> login-home"
 usage() { echo "usage: utils/lib/check.sh <$names>" >&2; exit 2; }
 [[ $# -ge 1 ]] || usage
 
@@ -41,6 +41,8 @@ case $1 in
   omp) omp_status ;;
   local-llm) local_llm_status ;;
   local-llm-installed) local_llm_installed ;;
+  rex) rex_status ;;
+  rex-installed) rex_installed ;;
   guard)
     # Native Windows checks enter WSL without loading the login shell's Node provider.
     if [[ $(uname -s) == Linux ]]; then

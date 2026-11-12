@@ -5,7 +5,7 @@
 #   3 packs   install every registered pack, in NN order                     (private repos)
 #   4 sync    skill links and MCP definitions; native bindings are agent-reconciled
 # Usage: ./bootstrap.sh [--dry-run] [--add-pack <dir> [--order NN]]
-#          [--git-hooks] [--no-sync] [--wezterm] [--local-llm]
+#          [--git-hooks] [--no-sync] [--wezterm] [--rex] [--local-llm]
 #        ./bootstrap.sh --secrets | --fix-links | --remove-pack <name>
 #          | --add-vault <dir> [--update] | --capture-vault <dir> | --remove-vault <dir>
 #          (these run alone and exit)
@@ -21,6 +21,9 @@
 #   --remove-vault unregister a vault; its files are left alone.
 #   --no-sync      skip phase 4.
 #   --wezterm      also install WezTerm nightly (iTerm2 is the default terminal).
+#   --rex          a la carte Rex frontend (a beta Mac app, installed by hand; BOM.md, Rex): link
+#                  rex/init.lua, write the app settings, check and reload the config, import the
+#                  themes. The link is the opt-in that dt looks for; a plain run touches none of it.
 #   --local-llm    a la carte local model: brew install llama.cpp, link `qwen-38`, apply its opencode
 #                  provider and download the weights for this machine's memory (llm/models.json,
 #                  about 17 GB, resumable, sha256-checked). Never started here. The link is the
@@ -43,6 +46,7 @@ DRY=0
 SECRETS=0
 GITHOOKS=0
 WEZTERM=0
+REX=0
 LOCAL_LLM=0
 SYNC=1
 FIXLINKS=0
@@ -56,11 +60,12 @@ ADD_VAULT=""
 CAPTURE_VAULT=""
 REMOVE_VAULT=""
 UPDATE=0
-usage="use dt for status; setup accepts --dry-run, --local-llm, --add-pack <dir> [--order NN], --remove-pack <name>, --add-repo <dir>, --remove-repo <dir>, --add-vault <dir> [--update], --capture-vault <dir>, --remove-vault <dir>, --fix-links, --secrets, --no-sync, --wezterm and/or --git-hooks"
+usage="use dt for status; setup accepts --dry-run, --local-llm, --add-pack <dir> [--order NN], --remove-pack <name>, --add-repo <dir>, --remove-repo <dir>, --add-vault <dir> [--update], --capture-vault <dir>, --remove-vault <dir>, --fix-links, --secrets, --no-sync, --wezterm, --rex and/or --git-hooks"
 while (( $# )); do
   case $1 in
     --dry-run) DRY=1 ;;
     --wezterm) WEZTERM=1 ;;
+    --rex) REX=1 ;;
     --local-llm) LOCAL_LLM=1 ;;
     --secrets) SECRETS=1 ;;
     --git-hooks) GITHOOKS=1 ;;
@@ -88,7 +93,7 @@ vault_actions=0
 (( vault_actions <= 1 )) || { echo "choose one vault action"; exit 2; }
 if (( vault_actions )); then
   [[ -z $ADD_PACK && -z $REMOVE_PACK && -z $ADD_ORDER && $SYNC -eq 1 ]] &&
-    (( ! FIXLINKS && ! SECRETS && ! GITHOOKS && ! WEZTERM )) || {
+    (( ! FIXLINKS && ! SECRETS && ! GITHOOKS && ! WEZTERM && ! REX )) || {
     echo "vault actions run alone (with --dry-run and optional --update)"; exit 2;
   }
 fi
@@ -102,6 +107,7 @@ STAMP="$(date +%Y%m%d-%H%M%S)"
 . "$REPO/utils/lib/vaults.sh"
 . "$REPO/utils/lib/vscode.sh"
 . "$REPO/utils/lib/links.sh"
+. "$REPO/utils/lib/rex.sh"
 . "$REPO/utils/lib/status.sh"
 
 
@@ -262,6 +268,8 @@ if command -v opencode >/dev/null; then
   echo "opencode: restart the service from a fresh shell to load the plugin: opencode service restart"
   echo "opencode: MCP consumers load only named variables via $REPO/skills/shared/credential_exec.py; do not source credential files into the global shell"
 fi
+
+if (( REX )); then rex_setup; fi
 
 # Only with --local-llm, and before harness/ below, which writes the provider once the link exists.
 if (( LOCAL_LLM )); then

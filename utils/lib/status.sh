@@ -98,6 +98,48 @@ local_llm_status() {
   return "$rc"
 }
 
+# Rex is a la carte (./bootstrap.sh --rex, BOM.md): the config link is the opt-in. The app reads
+# these settings when it starts, except Remote Control, which a running app picks up.
+REX_LINK=$HOME/.config/rex/init.lua
+REX_DOMAIN=com.superlogical.rex
+# Key, type and value of each setting bootstrap.sh writes and rex_status checks.
+REX_SETTINGS=(
+  Workspace.terminalCopyOnSelect bool true
+  # The Brewfile's family; plain "JetBrains Mono" is only inside WezTerm, and Rex falls back without a word.
+  Workspace.terminalFontName string "JetBrainsMono Nerd Font"
+  Workspace.terminalFontPointSize float 14
+  rex.client.remoteControl bool true
+)
+rex_installed() { [[ -L $REX_LINK ]]; }
+# rex_setting_is <key> <type> <value>; defaults prints a true bool as 1.
+rex_setting_is() {
+  local got
+  got=$(defaults read "$REX_DOMAIN" "$1" 2>/dev/null) || return 1
+  if [[ $2 == bool ]]; then [[ $got == 1 ]]; else [[ $got == "$3" ]]; fi
+}
+# The app keeps imported themes as JSON inside one defaults key.
+rex_themes_present() {
+  local themes
+  themes=$(defaults export "$REX_DOMAIN" - 2>/dev/null | plutil -extract 'Workspace\.customThemes' raw - 2>/dev/null |
+    base64 -d 2>/dev/null) || return 1
+  [[ $themes == *catppuccin-latte* && $themes == *catppuccin-mocha* ]]
+}
+rex_status() {
+  local i out cli=0 rc=0
+  rex_installed || return 0
+  link_target_matches "$REX_LINK" "$REPO/rex/init.lua" && [[ -e $REX_LINK ]] \
+    || { echo "WRONG    $REX_LINK does not link to $REPO/rex/init.lua"; rc=1; }
+  for (( i = 0; i < ${#REX_SETTINGS[@]}; i += 3 )); do
+    rex_setting_is "${REX_SETTINGS[@]:i:3}" && continue
+    echo "DRIFT    defaults $REX_DOMAIN ${REX_SETTINGS[i]} is not ${REX_SETTINGS[i + 2]} (rerun ./bootstrap.sh --rex)"
+    rc=1
+  done
+  # 127: the app has not installed its server yet, so nothing can load the file.
+  out=$("$REPO/rex/cli.sh" config check 2>&1) || cli=$?
+  if (( cli != 0 && cli != 127 )); then echo "DRIFT    rex config check fails: ${out##*$'\n'} (see rex/cli.sh config check)"; rc=1; fi
+  return "$rc"
+}
+
 # OMP is not a cask, so brew bundle cannot install it. Any version counts: `omp update` moves it,
 # as /update does for the other agents, and the live tests are what catch a breaking release.
 omp_status() {

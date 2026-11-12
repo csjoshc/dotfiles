@@ -13,6 +13,8 @@
   "config/global-agent-rules.md",
   "git/gh-guard.sh",
   "obsidian/*",
+  "rex/cli.sh",
+  "rex/init.lua",
   "utils/lib/check.sh",
   "utils/lib/common.sh",
   "utils/lib/links.sh",
@@ -150,6 +152,13 @@
   "zsh/appearance.zsh",
   "zsh/starship.toml",
   "zsh/zshrc",
+]
+"tests/bootstrap/rex_setup_test.py" = [
+  "rex/cli.sh",
+  "rex/init.lua",
+  "utils/lib/common.sh",
+  "utils/lib/rex.sh",
+  "utils/lib/status.sh",
 ]
 "tests/bootstrap/runtime_test.py" = ["zsh/zshrc"]
 "tests/bootstrap/sandbox_clone_test.py" = ["README.md"]

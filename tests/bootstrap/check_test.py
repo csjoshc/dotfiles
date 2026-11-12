@@ -122,6 +122,24 @@ def defaults_not_false(w: World, broken: bool) -> dict[str, str]:
     return {}
 
 
+REX_CLI = "Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS/rex"
+REX_SETTINGS = 'case $3 in *FontName) echo "JetBrainsMono Nerd Font" ;; *PointSize) echo 14 ;; *) echo {on} ;; esac'
+
+
+def rex(part: str):
+    """A home that opted into Rex: its config linked, the app settings on, a config the server accepts.
+    Broken changes the one part named."""
+    def arrange(w: World, broken: bool) -> dict[str, str]:
+        link = w.home / ".config/rex/init.lua"
+        link.parent.mkdir(parents=True, exist_ok=True)
+        link.unlink(missing_ok=True)
+        link.symlink_to("/elsewhere/init.lua" if broken and part == "link" else REPO / "rex/init.lua")
+        stub(w.bin / "defaults", REX_SETTINGS.format(on=int(not (broken and part == "settings"))))
+        stub(w.home / REX_CLI, "echo 'init.lua:3: unexpected symbol'; exit 1" if broken and part == "config" else "exit 0")
+        return {}
+    return arrange
+
+
 NO_HOMEBREW_GH = not any(Path(p).is_dir() for p in ("/opt/homebrew/opt/gh/bin", "/usr/local/opt/gh/bin"))
 NO_HOMEBREW_OPENCODE = not any(Path(p).is_dir() for p in ("/opt/homebrew/opt/opencode-v2/bin",
                                                           "/usr/local/opt/opencode-v2/bin"))
@@ -143,6 +161,10 @@ CASES = [
     pytest.param(stub_when_broken("home", ".local/bin/cc-safety-net"), "guard",
                  "DRIFT    cc-safety-net is missing or does not block", id="guard-broken"),
     pytest.param(defaults_not_false, "defaults", "DRIFT    defaults -g ", id="defaults-not-false"),
+    pytest.param(rex("link"), "rex", "WRONG    {home}/.config/rex/init.lua", id="rex-linked-elsewhere"),
+    pytest.param(rex("settings"), "rex", "DRIFT    defaults com.superlogical.rex Workspace.terminalCopyOnSelect",
+                 id="rex-setting-off"),
+    pytest.param(rex("config"), "rex", "DRIFT    rex config check fails: init.lua:3", id="rex-config-rejected"),
 ]
 
 
@@ -153,6 +175,16 @@ def test_a_check_is_silent_when_healthy_and_names_its_class(world: World, arrang
     assert healthy.returncode == 0 and line not in healthy.stdout, healthy.stdout + healthy.stderr
     broken = world.run(name, arrange(world, broken=True))
     assert broken.returncode == 1 and line in broken.stdout, broken.stdout + broken.stderr
+
+
+def test_rex_is_checked_only_once_its_config_is_linked(world: World) -> None:
+    # Every setting off and no link: the link is the opt-in, so there is nothing to report.
+    stub(world.bin / "defaults", "echo 0")
+    assert world.run("rex-installed").returncode == 1
+    result = world.run("rex")
+    assert (result.returncode, result.stdout + result.stderr) == (0, "")
+    rex("none")(world, broken=False)
+    assert world.run("rex-installed").returncode == 0
 
 
 @pytest.mark.pure

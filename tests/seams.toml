@@ -53,6 +53,8 @@ obsidian = [
   "obsidian/vault.gitignore",
 ]
 rex = [
+  "rex/cli.sh",
+  "rex/init.lua",
   "rex/notify.sh",
 ]
 skills = [
@@ -80,6 +82,7 @@ utils = [
   "utils/lib/links.sh",
   "utils/lib/mcp_seed.py",
   "utils/lib/packs.sh",
+  "utils/lib/rex.sh",
   "utils/lib/secrets.sh",
   "utils/lib/skills.sh",
   "utils/lib/status.sh",
