@@ -5,9 +5,22 @@
 -- Rex runs a script as Lua 5.1 in the CLI process: no \x escapes.
 --
 -- Seams for tests and trial runs: REX_WATCH_NOTIFIER names a program to run with the title and the
--- body in place of osascript, and REX_WATCH_APPEARANCE=off stops the appearance follow.
+-- body in place of osascript, for every notice, and REX_WATCH_APPEARANCE=off stops the appearance follow.
 
 local NOTIFIER = os.getenv("REX_WATCH_NOTIFIER")
+local APP = "com.superlogical.rex"
+
+-- While Rex is behind another app or a locked screen it posts a status report itself, under its own
+-- name and with a click that opens the tab (Settings > Notifications > Program Activity). In front it
+-- shows only the tab's dot, so that is when this script's notice is the only one. lsappinfo needs no
+-- permission; it names loginwindow as bundleID on a locked screen. An answer that cannot be read
+-- counts as in front: two notices beat none.
+local function rex_in_front()
+	local result = rex.exec({ "/bin/sh", "-c", 'lsappinfo info -only bundleid "$(lsappinfo front)"' }, { timeout = 5 })
+	local answer = result and result.ok and result.stdout or ""
+	local front = answer:match('"CFBundleIdentifier"="([^"]*)"') or answer:match('bundleID="([^"]*)"')
+	return not front or front == APP
+end
 
 local function notify(title, body)
 	-- A record's text is whatever the program in the pane wrote, so it travels as arguments and is
@@ -16,6 +29,8 @@ local function notify(title, body)
 		"-e", "end run", "--", title, body }
 	if NOTIFIER and NOTIFIER ~= "" then
 		argv = { NOTIFIER, title, body }
+	elseif not rex_in_front() then
+		return
 	end
 	local result, failure = rex.exec(argv, { timeout = 10, stdout = false })
 	if not (result and result.ok) then

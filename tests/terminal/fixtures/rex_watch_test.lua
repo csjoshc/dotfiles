@@ -24,6 +24,11 @@ local fake = {
 	end,
 	exec = function(argv, opts)
 		assert(opts.timeout, "a notifier that hangs would hold up every later event")
+		-- The question of which app is in front; everything else is a notifier.
+		if argv[1] == "/bin/sh" then
+			world.probes = world.probes + 1
+			return world.front
+		end
 		world.execs[#world.execs + 1] = argv
 		return world.exec_result
 	end,
@@ -63,6 +68,7 @@ local function load(seams)
 	handlers, timers = {}, {}
 	world = {
 		execs = {}, logs = {}, asked = {}, exec_result = { ok = true, stderr = "" },
+		probes = 0, front = { ok = true, stdout = '"CFBundleIdentifier"="com.superlogical.rex"\n' },
 		view = { label = "work", windows = {
 			{ window_id = "window:01a1-aaaa1111", label = "agents", layers = { { blocks = { { block_id = "a" }, { block_id = "b" } } } } },
 			{ window_id = "window:01a1-bbbb2222", label = "Window bbbb2222", layers = { { blocks = { { block_id = "c" } } } } },
@@ -183,6 +189,30 @@ case("osascript gets the text as its run arguments, never inside the script", fu
 	same(table.concat(argv, "\n", 1, 8), table.concat({ "osascript", "-e", "on run argv", "-e",
 		"display notification (item 2 of argv) with title (item 1 of argv)", "-e", "end run", "--" }, "\n"))
 	assert(#argv == 10 and argv[9] == "A program failed" and argv[10] == hostile .. " (work / agents)")
+end)
+
+case("behind another app, or a locked screen, the notice is left to Rex's own", function()
+	load({ REX_WATCH_NOTIFIER = false })
+	world.front = { ok = true, stdout = '"CFBundleIdentifier"="com.github.wez.wezterm"\n' }
+	report("a", "", { state = "blocked", app = "demo" })
+	world.front = { ok = true, stdout = '[ NULL ]  ASN:0x0-0x2002: (in front) \n    bundleID="com.apple.loginwindow"\n' }
+	report("b", "", { state = "error", app = "demo" })
+	assert(#world.execs == 0 and world.probes == 2, "Rex posts for itself while it is in the background")
+end)
+
+case("a front app that cannot be read still notifies", function()
+	load({ REX_WATCH_NOTIFIER = false })
+	world.front = { ok = false, stderr = "lsappinfo: not found" }
+	report("a", "", { state = "blocked", app = "demo" })
+	world.front = { ok = true, stdout = "" }
+	report("b", "", { state = "blocked", app = "demo" })
+	assert(#world.execs == 2, "two notices beat none")
+end)
+
+case("a named notifier takes every notice and nothing asks which app is in front", function()
+	world.front = { ok = true, stdout = '"CFBundleIdentifier"="com.github.wez.wezterm"\n' }
+	report("a", "", { state = "blocked", app = "demo" })
+	assert(#world.execs == 1 and world.probes == 0)
 end)
 
 case("a removed record and a closed pane are forgotten", function()

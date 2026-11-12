@@ -294,7 +294,7 @@ Do the steps in order. Steps 2 and 6 are the only ones a script does.
    The `rex` CLI is on `PATH` only inside a Rex pane; everywhere else use `rex/cli.sh`, which runs the same binary.
 4. Rerun `./bootstrap.sh --rex` when step 2 ran before the app existed: it reloads the config and imports the themes. If it says the themes were not imported, run Import Catppuccin Themes from the palette (Cmd+Shift+P).
 5. By hand, once:
-   - System Settings > Notifications > Script Editor: allow. The watcher posts through `osascript`.
+   - System Settings > Notifications > Script Editor: allow. While Rex is in front the watcher posts a waiting agent through `osascript`; behind another app Rex posts its own (Settings > Notifications > Program Activity > Show system notifications, on by default).
    - Optional: `rex skill setup` (Install Rex for Agents in the palette) adds Rex's own skill and session-start hook to each agent; those keys are Rex's, not `harness/managed.json` entries.
    - Nothing to set for pane fading or the Option key: the key test saw Option reach programs as Meta.
 6. Verify:
