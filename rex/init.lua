@@ -1,14 +1,16 @@
 --# selene: allow(undefined_variable)
--- Rex key bindings, migrated on 2026-11-11 from the native actions in wezterm/lib/shortcuts.lua.
--- Only chords that differ from Rex's defaults are bound here; the splits, pane focus, zoom,
--- word and line editing, new tab, find and Cmd+1-9 chords already match and stay Rex's own.
--- Cmd+K stays Rex's session picker. Linked to ~/.config/rex/init.lua (BOM.md).
+-- Rex key bindings and actions, migrated on 2026-11-11 from the native actions in
+-- wezterm/lib/shortcuts.lua. Chords whose Rex default already matches (splits, pane focus, zoom,
+-- word and line editing, new tab, find, Cmd+1-9) are not bound here. Cmd+K stays Rex's session
+-- picker. Linked to ~/.config/rex/init.lua (BOM.md); PARITY.md's Rex section maps every behavior.
+-- Rex runs this as Lua 5.1 inside its server: no \x escapes, no rex.sleep, and a PATH of /usr/bin:/bin.
 
 -- iTerm2's stock Cmd+arrows switch tabs; Rex's defaults here are line start/end and split left/right.
 rex.bind("cmd+left", "client.tab.previous")
 rex.bind("cmd+right", "client.tab.next")
 rex.bind("shift+cmd+left", "client.tab.move", { direction = "backward" })
 rex.bind("shift+cmd+right", "client.tab.move", { direction = "forward" })
+rex.bind("shift+cmd+l", "client.tab.rename")
 -- Rex's default closes the window here.
 rex.bind("shift+cmd+w", "client.tab.close")
 
@@ -16,8 +18,394 @@ rex.bind("ctrl+cmd+left", "pane.resize", { direction = "left", amount = 5 })
 rex.bind("ctrl+cmd+right", "pane.resize", { direction = "right", amount = 5 })
 rex.bind("ctrl+cmd+up", "pane.resize", { direction = "up", amount = 3 })
 rex.bind("ctrl+cmd+down", "pane.resize", { direction = "down", amount = 3 })
+rex.bind("shift+cmd+b", "pane.move_to_new_tab")
 
+-- A Rex session is what a Herdr space or a WezTerm workspace was; Rex's defaults here split up and down.
+rex.bind("shift+cmd+up", "session.previous")
+rex.bind("shift+cmd+down", "session.next")
 -- Rex's default splits along the longer side here.
 rex.bind("cmd+enter", "client.window.fullscreen.toggle")
 
 rex.bind("alt+backspace", "pane.send_key", { key = "alt+backspace" })
+-- CSI-u keeps Shift+Enter apart from Return for OMP's multiline composer.
+rex.bind("shift+enter", "com.superlogical.terminal.write", { data = "\27[13;2u" })
+
+local TERMINAL = "com.superlogical.terminal"
+-- python3 on the server's PATH is Apple's 3.9; this is the interpreter wezterm/lib/platform.lua names.
+local PYTHON = os.getenv("HOME") .. "/.local/bin/python3.12"
+-- The checkout this file is linked from, so a worktree's init.lua runs that worktree's helpers.
+local resolved = rex.exec({ "realpath", (debug.getinfo(1, "S").source:gsub("^@", "")) })
+local REPO = resolved and resolved.ok and resolved.stdout:match("^(.*)/rex/[^/]*%s*$")
+
+-- wsl/rex_commands.py answers what Rex cannot: exact argv, worktree leases, files on disk.
+local function helper(arguments, stdin)
+	if not REPO then
+		error("init.lua is not linked from a dotfiles checkout", 0)
+	end
+	local argv = { PYTHON, "-B", REPO .. "/wsl/rex_commands.py" }
+	for _, argument in ipairs(arguments) do
+		argv[#argv + 1] = tostring(argument)
+	end
+	local result, failure = rex.exec(argv, { stdin = stdin, timeout = 25 })
+	if result == nil then
+		error(failure, 0)
+	end
+	if not result.ok then
+		error((result.stderr:gsub("%s+$", "")), 0)
+	end
+	return rex.json.decode(result.stdout)
+end
+
+local function terminal(block_id, method, arguments)
+	arguments = arguments or {}
+	arguments.block_id = block_id
+	local result, failure = rex.block.call(TERMINAL, method, arguments)
+	if result == nil then
+		error(failure, 0)
+	end
+	return result
+end
+
+local function foreground(block_id)
+	local process = terminal(block_id, "process")
+	if not process.foreground then
+		error("the pane has no foreground process", 0)
+	end
+	return process.foreground
+end
+
+-- Split `anchor` and start a fresh copy of the program running as `pid` there, in its own leased
+-- worktree (wsl/rex_commands.py plan). Returns the new block and the directory it started in.
+local function clone_into(pid, anchor, direction, ratio, focus)
+	local plan = helper({ "plan", pid })
+	local created, failure = rex.session.new_split({
+		anchor_id = anchor,
+		direction = direction == "down" and "vertical" or "horizontal",
+		side = "after",
+		ratio = ratio,
+		focus = focus,
+		layout = rex.layout.block({ flavor = TERMINAL .. ".shell", options = { cwd = plan.cwd, command = plan.command } }),
+	})
+	if created == nil then
+		if plan.receipt then
+			pcall(helper, { "rollback" }, rex.json.encode(plan.receipt))
+		end
+		error(failure, 0)
+	end
+	return created.block_ids[1], plan.receipt and plan.cwd
+end
+
+-- Return the pool leases of clones whose program has exited, after the launch that triggered it.
+local function sweep_leases(directory)
+	rex.exec.start({ PYTHON, "-B", REPO .. "/wsl/program_clone_lease.py", "--sweep", directory }, { detach = true, stdout = false, stderr = false })
+end
+
+rex.action({
+	name = "clone",
+	title = "Clone Pane into a New Worktree",
+	description = "Split and start a fresh copy of the pane's program in its own git worktree.",
+	args = { direction = "string" },
+	run = function(ctx, args)
+		local _, leased = clone_into(foreground(ctx.block_id).pid, ctx.block_id, args.direction, nil, true)
+		if leased then
+			sweep_leases(leased)
+		end
+	end,
+})
+rex.bind("cmd+e", "clone", { direction = "right" })
+rex.bind("shift+cmd+e", "clone", { direction = "down" })
+
+-- Smallest pane worth reading, in cells; the same numbers as wezterm/lib/panes.lua.
+local FAN_MIN_COLS, FAN_MIN_ROWS, FAN_MAX_ROWS, FAN_MAX_PANES = 75, 22, 2, 8
+
+rex.action({
+	name = "fan_out",
+	title = "Fan Out into an Even Grid",
+	description = "Fill the pane's space with a grid of clones, each in its own git worktree.",
+	run = function(ctx)
+		local size = terminal(ctx.block_id, "size")
+		local cols = math.max(1, math.floor(size.columns / FAN_MIN_COLS))
+		local rows = math.max(1, math.min(FAN_MAX_ROWS, math.floor(size.rows / FAN_MIN_ROWS)))
+		while cols * rows > FAN_MAX_PANES and cols > 1 do
+			cols = cols - 1
+		end
+		if cols * rows <= 1 then
+			error("fan-out: the pane is already at the minimum readable size", 0)
+		end
+		local pid, leased = foreground(ctx.block_id).pid, nil
+		local function split_even(first, count, direction)
+			local parts, rest = { first }, first
+			for i = 1, count - 1 do
+				local directory
+				rest, directory = clone_into(pid, rest, direction, 1 / (count - i + 1), false)
+				leased = leased or directory
+				parts[#parts + 1] = rest
+			end
+			return parts
+		end
+		-- A failure stops the grid and keeps what already launched: a started program may hold work.
+		local ok, failure = pcall(function()
+			for _, column in ipairs(split_even(ctx.block_id, cols, "right")) do
+				split_even(column, rows, "down")
+			end
+		end)
+		-- After the grid's own leases, so the sweep never contends with them for the pool.
+		if leased then
+			sweep_leases(leased)
+		end
+		if not ok then
+			error("fan-out stopped; created panes retained: " .. tostring(failure), 0)
+		end
+		return { columns = cols, rows = rows }
+	end,
+})
+-- Rex's defaults here are Go to Directory and, while find is open, Find Previous.
+rex.bind("shift+cmd+g", "fan_out")
+
+rex.action({
+	name = "close_pane",
+	title = "Close Pane, Agent Exits First",
+	description = "Close the pane at once; Claude, Codex and Devin get their exit command and up to 5 s first.",
+	run = function(ctx)
+		local block = ctx.block_id
+		-- A pane whose process cannot be read still closes.
+		local read, agent = pcall(function()
+			local pid = foreground(block).pid
+			local found = helper({ "agent", pid })
+			found.pid = pid
+			return found
+		end)
+		if read and agent.exit then
+			-- Ctrl+C clears typed input or interrupts a turn.
+			terminal(block, "write", { data = "\3" })
+			-- A second Ctrl+C on an idle Codex composer quits it; the exit text would then land in the shell.
+			if not helper({ "wait-exit", agent.pid, agent.start, 0.3 }).exited then
+				terminal(block, "write", { data = agent.exit })
+				-- Enter goes separately, or the command arrives as one paste and is not submitted.
+				helper({ "wait-exit", agent.pid, agent.start, 0.2 })
+				terminal(block, "write", { data = "\r" })
+				helper({ "wait-exit", agent.pid, agent.start, 5 })
+			end
+		end
+		local closed, failure = rex.call("block.close", { session_id = ctx.session_id, block_id = block })
+		if closed == nil then
+			error(failure, 0)
+		end
+	end,
+})
+-- Rex's default closes the pane at once, which ends an agent mid-turn.
+rex.bind("cmd+w", "close_pane")
+
+rex.action({
+	name = "pane_to_window",
+	title = "Move Pane to New Window",
+	run = function()
+		rex.client.queue("pane.move_to_new_tab")
+		rex.client.queue("client.tab.move_to_new_window")
+	end,
+})
+-- Rex's default creates a session here; New Session stays in the palette and the sidebar.
+rex.bind("shift+cmd+n", "pane_to_window")
+
+rex.action({
+	name = "save_scrollback",
+	title = "Save Scrollback to Handoff",
+	description = "Write the pane's history to .agent-local/handoff/ and copy the file's path.",
+	run = function(ctx)
+		local part = terminal(ctx.block_id, "format", { format = "text", trim = true })
+		local pieces, read = { part.content }, #part.content
+		-- A history too large for one reply names the rest by id.
+		while part.id do
+			local more = terminal(ctx.block_id, "blob_read", { id = part.id, offset = read })
+			pieces[#pieces + 1] = more.data
+			read = read + #more.data
+			if more.eof or #more.data == 0 then
+				break
+			end
+		end
+		local process = terminal(ctx.block_id, "process")
+		return helper({ "scrollback", process.foreground and process.foreground.cwd or process.home }, table.concat(pieces))
+	end,
+})
+-- Rex's default toggles the toolbar layout here.
+rex.bind("shift+cmd+s", "save_scrollback")
+
+rex.action({
+	name = "toggle_appearance",
+	title = "Toggle Light and Dark Mode",
+	description = "Flip the shared appearance state the other terminals and the prompt read, and Rex with it.",
+	run = function()
+		local mode = helper({ "appearance" }).mode
+		rex.client.queue("client.appearance.switch_mode", { mode = mode })
+		return { mode = mode }
+	end,
+})
+rex.bind("shift+cmd+t", "toggle_appearance")
+
+-- Program status records (OSC 7501), which bin/agent-notify.sh writes for the agent hooks.
+local ATTENTION = { blocked = 1, error = 2, done = 3 }
+
+rex.action({
+	name = "jump_agent",
+	title = "Jump to the Next Agent That Needs You",
+	description = "Focus the next pane whose program is waiting, then failed, then done.",
+	run = function(ctx)
+		local best, rank
+		for _, window in ipairs(rex.session.view({}).windows) do
+			for _, layer in ipairs(window.layers) do
+				for _, block in ipairs(layer.blocks) do
+					local status = block.creator_name == TERMINAL and block.block_id ~= ctx.block_id
+						and rex.block.call(TERMINAL, "program_status", { block_id = block.block_id })
+					for _, record in ipairs(status and status.records or {}) do
+						local found = ATTENTION[record.state]
+						if found and (not rank or found < rank) then
+							best, rank = block.block_id, found
+						end
+					end
+				end
+			end
+		end
+		if not best then
+			error("no agent needs you", 0)
+		end
+		local focused, failure = rex.session.focus_block({ block_id = best })
+		if focused == nil then
+			error(failure, 0)
+		end
+	end,
+})
+-- Rex's default jumps to the next shell prompt here.
+rex.bind("cmd+down", "jump_agent")
+
+-- Broadcast (tmux's synchronize-panes): while it is on, what you type also goes to every other pane
+-- of the tab. Rex has no catch-all key handler either, so the mode binds each key to mirror, as
+-- wezterm/lib/broadcast.lua does; keys it does not list reach the focused pane only.
+local BADGE = "● BROADCAST · "
+local broadcasting = {} -- session id -> the window (tab) being broadcast to
+
+local function tab_of(block_id)
+	for _, window in ipairs(rex.session.view({}).windows) do
+		local blocks, here = {}, false
+		for _, layer in ipairs(window.layers) do
+			for _, block in ipairs(layer.blocks) do
+				here = here or block.block_id == block_id
+				if block.creator_name == TERMINAL then
+					blocks[#blocks + 1] = block.block_id
+				end
+			end
+		end
+		if here then
+			return window, blocks
+		end
+	end
+	error("the pane is in no tab", 0)
+end
+
+local function stop_broadcast(ctx)
+	broadcasting[ctx.session_id] = nil
+	-- Whichever tab carries the badge: a config reload forgets which one it was.
+	for _, window in ipairs(rex.session.view({}).windows) do
+		if window.label:sub(1, #BADGE) == BADGE then
+			rex.session.set_window_label({ window_id = window.window_id, label = window.label:sub(#BADGE + 1) })
+		end
+	end
+	-- No client to ask when the action runs from the CLI.
+	pcall(rex.client.queue, "client.mode.exit")
+end
+
+-- The panes a key goes to. After a tab switch, or a reload that forgot the tab, broadcast turns
+-- itself off and the key reaches the focused pane only: typing must never leak into another tab.
+local function broadcast_targets(ctx)
+	local window, blocks = tab_of(ctx.block_id)
+	if broadcasting[ctx.session_id] == window.window_id then
+		return blocks
+	end
+	stop_broadcast(ctx)
+	return { ctx.block_id }
+end
+
+rex.action({
+	name = "broadcast",
+	title = "Toggle Broadcast to Every Pane in the Tab",
+	run = function(ctx)
+		if broadcasting[ctx.session_id] then
+			stop_broadcast(ctx)
+			return { broadcast = false }
+		end
+		local window, blocks = tab_of(ctx.block_id)
+		if #blocks < 2 then
+			error("broadcast: no other pane in this tab", 0)
+		end
+		rex.client.queue("client.mode.enter", { name = "broadcast" })
+		broadcasting[ctx.session_id] = window.window_id
+		rex.session.set_window_label({ window_id = window.window_id, label = BADGE .. window.label })
+		return { broadcast = true }
+	end,
+})
+rex.bind("cmd+b", "broadcast")
+-- The toggle lives in the mode too, so turning it off never depends on key fallthrough.
+rex.bind("broadcast/cmd+b", "broadcast")
+
+rex.action({
+	name = "broadcast_send",
+	title = "Broadcast: Type into Every Pane",
+	args = { data = "string" },
+	repeats = true,
+	run = function(ctx, args)
+		for _, block in ipairs(broadcast_targets(ctx)) do
+			rex.block.call(TERMINAL, "write", { block_id = block, data = args.data })
+		end
+	end,
+})
+
+rex.action({
+	name = "broadcast_paste",
+	title = "Broadcast: Paste into Every Pane",
+	run = function(ctx)
+		local clipboard = rex.exec({ "pbpaste" })
+		if not (clipboard and clipboard.ok) then
+			error("broadcast: cannot read the clipboard", 0)
+		end
+		for _, block in ipairs(broadcast_targets(ctx)) do
+			rex.call("block.event", { session_id = ctx.session_id, block_id = block, event = { type = "paste", payload = { text = clipboard.stdout } } })
+		end
+	end,
+})
+rex.bind("broadcast/cmd+v", "broadcast_paste")
+
+local function mirror(key, data)
+	rex.bind("broadcast/" .. key, "broadcast_send", { data = data })
+end
+
+-- The bytes assume a US-ANSI layout, as the WezTerm table does.
+for byte = string.byte("a"), string.byte("z") do
+	local letter = string.char(byte)
+	mirror(letter, letter)
+	mirror("shift+" .. letter, letter:upper())
+	mirror("ctrl+" .. letter, string.char(byte - 96))
+end
+local SHIFTED_DIGITS = ")!@#$%^&*("
+for digit = 0, 9 do
+	mirror(tostring(digit), tostring(digit))
+	mirror("shift+" .. digit, SHIFTED_DIGITS:sub(digit + 1, digit + 1))
+end
+for _, key in ipairs({
+	{ "-", "_" }, { "=", "+" }, { "[", "{" }, { "]", "}" }, { "\\", "|" }, { ";", ":" },
+	{ "'", '"' }, { ",", "<" }, { ".", ">" }, { "/", "?" }, { "`", "~" },
+}) do
+	mirror(key[1], key[1])
+	mirror("shift+" .. key[1], key[2])
+end
+-- Keys that are not text: the bytes a terminal sends for them, so a shell or an agent cannot tell.
+for _, key in ipairs({
+	{ "space", " " }, { "shift+space", " " }, { "ctrl+space", "\0" },
+	{ "enter", "\r" }, { "shift+enter", "\27[13;2u" },
+	{ "tab", "\t" }, { "shift+tab", "\27[Z" },
+	{ "backspace", "\127" }, { "alt+backspace", "\27\127" }, { "cmd+backspace", "\21" },
+	{ "esc", "\27" }, { "delete", "\27[3~" },
+	{ "up", "\27[A" }, { "down", "\27[B" }, { "right", "\27[C" }, { "left", "\27[D" },
+	{ "alt+left", "\27b" }, { "alt+right", "\27f" },
+	{ "home", "\27[H" }, { "end", "\27[F" }, { "pageup", "\27[5~" }, { "pagedown", "\27[6~" },
+}) do
+	mirror(key[1], key[2])
+end

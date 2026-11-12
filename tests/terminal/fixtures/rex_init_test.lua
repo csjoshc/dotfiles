@@ -1,0 +1,308 @@
+-- rex/init.lua against a fake `rex` table: what each action asks Rex and the helper for.
+-- Run by tests/terminal/rex_test.py as `lua rex_init_test.lua <init.lua>`; prints "ok <count>".
+local TERMINAL = "com.superlogical.terminal"
+local binds, actions = {}, {}
+local world -- reset per case: panes, helper answers and the calls an action made
+
+local function reset()
+	world = {
+		windows = {
+			{ window_id = "w1", label = "one", blocks = { "a", "b" } },
+			{ window_id = "w2", label = "two", blocks = { "c" } },
+		},
+		process = { foreground = { pid = 42, cwd = "/work" }, home = "/home/me" },
+		size = { columns = 320, rows = 48 },
+		status = {},
+		helper = {},
+		calls = {},
+		splits = 0,
+	}
+end
+
+local function record(...)
+	world.calls[#world.calls + 1] = table.concat({ ... }, " ")
+end
+
+local function run_helper(argv, opts)
+	local mode = argv[4]
+	record("helper", table.concat(argv, " ", 4), opts and opts.stdin or "")
+	local answer = world.helper[mode]
+	if type(answer) == "table" and answer[1] ~= nil then
+		answer = table.remove(answer, 1)
+	end
+	if answer == nil then
+		return { ok = false, stderr = "rex: no answer for " .. mode .. "\n" }
+	end
+	return { ok = true, stdout = answer }
+end
+
+local fake = {
+	bind = function(key, action, args)
+		binds[key] = { action = action, args = args }
+	end,
+	action = function(spec)
+		actions[spec.name] = spec
+	end,
+	json = {
+		encode = function(value)
+			return "json:" .. tostring(value.lease or value)
+		end,
+		decode = function(value)
+			return value
+		end,
+	},
+	layout = {
+		block = function(spec)
+			return spec
+		end,
+	},
+	client = {
+		queue = function(name, args)
+			record("queue", name, args and (args.name or args.mode) or "")
+		end,
+	},
+	session = {
+		view = function()
+			local windows = {}
+			for i, window in ipairs(world.windows) do
+				local blocks = {}
+				for j, id in ipairs(window.blocks) do
+					blocks[j] = { block_id = id, creator_name = TERMINAL }
+				end
+				windows[i] = { window_id = window.window_id, label = window.label, layers = { { blocks = blocks } } }
+			end
+			return { windows = windows }
+		end,
+		new_split = function(args)
+			world.splits = world.splits + 1
+			if world.fail_split == world.splits then
+				return nil, "no room"
+			end
+			local options = args.layout.options
+			record("split", args.anchor_id, args.direction, tostring(args.ratio), tostring(args.focus), tostring(options.cwd), tostring(options.command))
+			return { block_ids = { "new" .. world.splits } }
+		end,
+		set_window_label = function(args)
+			for _, window in ipairs(world.windows) do
+				if window.window_id == args.window_id then
+					window.label = args.label
+				end
+			end
+			return {}
+		end,
+		focus_block = function(args)
+			record("focus", args.block_id)
+			return {}
+		end,
+	},
+	block = {
+		call = function(_, method, args)
+			if method == "process" then
+				return world.process
+			elseif method == "size" then
+				return world.size
+			elseif method == "program_status" then
+				return { records = world.status[args.block_id] or {} }
+			elseif method == "format" then
+				return { content = "first,", id = 7 }
+			elseif method == "blob_read" then
+				return args.offset == 6 and { data = "second", eof = true } or { data = "", eof = true }
+			end
+			record(method, args.block_id, (args.data:gsub("%c", function(c)
+				return "^" .. string.char(c:byte() + 64)
+			end)))
+			return {}
+		end,
+	},
+	call = function(method, args)
+		record(method, args.block_id, args.event and (args.event.type .. ":" .. args.event.payload.text) or "")
+		return {}
+	end,
+}
+fake.exec = setmetatable({
+	start = function(argv)
+		record("start", argv[4], argv[5])
+		return {}
+	end,
+}, {
+	__call = function(_, argv, opts)
+		if argv[1] == "realpath" then
+			return { ok = true, stdout = "/repo/rex/init.lua\n" }
+		elseif argv[1] == "pbpaste" then
+			return { ok = true, stdout = "clip" }
+		end
+		return run_helper(argv, opts)
+	end,
+})
+
+reset()
+-- init.lua reads the global Rex gives every config file.
+-- selene: allow(global_usage)
+_G.rex = fake
+dofile(arg[1])
+
+local count = 0
+local function case(name, body)
+	reset()
+	local ok, failure = pcall(body)
+	if not ok then
+		io.stderr:write(name .. ": " .. tostring(failure) .. "\n" .. table.concat(world.calls, "\n") .. "\n")
+		os.exit(1)
+	end
+	count = count + 1
+end
+
+local function run(name, block, args)
+	return actions[name].run({ session_id = "s", block_id = block or "a", client_id = "client" }, args or {})
+end
+
+local function same(expected)
+	local got = table.concat(world.calls, "\n")
+	assert(got == table.concat(expected, "\n"), "calls differ:\n" .. got)
+end
+
+local function fails(message, ...)
+	local ok, failure = pcall(run, ...)
+	assert(not ok and tostring(failure):find(message, 1, true), "expected failure '" .. message .. "', got " .. tostring(failure))
+end
+
+case("bindings", function()
+	assert(binds["cmd+e"].action == "clone" and binds["cmd+e"].args.direction == "right")
+	assert(binds["shift+cmd+e"].args.direction == "down")
+	assert(binds["cmd+b"].action == "broadcast" and binds["broadcast/cmd+b"].action == "broadcast")
+	assert(binds["cmd+k"] == nil, "Cmd+K stays Rex's session picker")
+	local mirrored = 0
+	for key, bound in pairs(binds) do
+		assert(actions[bound.action] or bound.action:find(".", 1, true), key .. " names no action")
+		if bound.action == "broadcast_send" then
+			mirrored = mirrored + 1
+		end
+	end
+	assert(mirrored == 142, "mirrored keys: " .. mirrored)
+	assert(binds["broadcast/ctrl+c"].args.data == "\3" and binds["broadcast/shift+1"].args.data == "!")
+	-- macOS keeps these for itself.
+	for _, key in ipairs({ "cmd+q", "cmd+h", "cmd+m", "cmd+tab", "cmd+space", "shift+cmd+3", "shift+cmd+4", "shift+cmd+5", "ctrl+cmd+q" }) do
+		assert(binds[key] == nil, key .. " is a macOS shortcut")
+	end
+end)
+
+case("clone starts the leased program and sweeps", function()
+	world.helper.plan = { cwd = "/lease", command = "argv", receipt = { lease = "/lease" } }
+	run("clone", "a", { direction = "right" })
+	same({ "helper plan 42 ", "split a horizontal nil true /lease argv", "start --sweep /lease" })
+end)
+
+case("clone of a shell is a plain split with no sweep", function()
+	world.helper.plan = { cwd = "/work" }
+	run("clone", "a", { direction = "down" })
+	same({ "helper plan 42 ", "split a vertical nil true /work nil" })
+end)
+
+case("a split that fails returns the lease", function()
+	world.helper.plan = { cwd = "/lease", command = "argv", receipt = { lease = "/lease" } }
+	world.helper.rollback = { returned = true }
+	world.fail_split = 1
+	fails("no room", "clone", "a", { direction = "right" })
+	same({ "helper plan 42 ", "helper rollback json:/lease" })
+end)
+
+case("fan-out makes an even 4x2 grid and keeps focus", function()
+	world.helper.plan = { cwd = "/work" }
+	local grid = run("fan_out")
+	assert(grid.columns == 4 and grid.rows == 2)
+	local splits = {}
+	for _, call in ipairs(world.calls) do
+		if call:find("^split") then
+			splits[#splits + 1] = call:match("^split (%S+ %S+ %S+ %S+)")
+		end
+	end
+	assert(table.concat(splits, "|") == "a horizontal 0.25 false|new1 horizontal " .. tostring(1 / 3) .. " false|new2 horizontal 0.5 false|"
+		.. "a vertical 0.5 false|new1 vertical 0.5 false|new2 vertical 0.5 false|new3 vertical 0.5 false", table.concat(splits, "|"))
+end)
+
+case("fan-out refuses a pane with room for one", function()
+	world.size = { columns = 80, rows = 24 }
+	fails("minimum readable size", "fan_out")
+	same({})
+end)
+
+case("fan-out keeps what launched when a cell fails", function()
+	world.helper.plan = { cwd = "/lease", command = "argv", receipt = { lease = "/lease" } }
+	world.helper.rollback = { returned = true }
+	world.fail_split = 2
+	fails("created panes retained", "fan_out")
+	assert(world.calls[#world.calls] == "start --sweep /lease")
+end)
+
+case("close asks an agent to exit first", function()
+	world.helper.agent = { exit = "/exit", start = "t0" }
+	world.helper["wait-exit"] = { { exited = false }, { exited = false }, { exited = true } }
+	run("close_pane")
+	same({ "helper agent 42 ", "write a ^C", "helper wait-exit 42 t0 0.3 ", "write a /exit", "helper wait-exit 42 t0 0.2 ",
+		"write a ^M", "helper wait-exit 42 t0 5 ", "block.close a " })
+end)
+
+case("close sends no exit text once Ctrl+C ended the agent", function()
+	world.helper.agent = { exit = "/quit", start = "t0" }
+	world.helper["wait-exit"] = { exited = true }
+	run("close_pane")
+	same({ "helper agent 42 ", "write a ^C", "helper wait-exit 42 t0 0.3 ", "block.close a " })
+end)
+
+case("close of anything else, or an unreadable pane, is immediate", function()
+	world.helper.agent = { start = "t0" }
+	run("close_pane")
+	same({ "helper agent 42 ", "block.close a " })
+	reset()
+	world.process = {}
+	run("close_pane")
+	same({ "block.close a " })
+end)
+
+case("scrollback joins a history that arrives in parts", function()
+	world.helper.scrollback = { path = "/work/.agent-local/handoff/x.txt" }
+	assert(run("save_scrollback").path == "/work/.agent-local/handoff/x.txt")
+	same({ "helper scrollback /work first,second" })
+end)
+
+case("appearance follows the shared state", function()
+	world.helper.appearance = { mode = "light" }
+	run("toggle_appearance")
+	same({ "helper appearance ", "queue client.appearance.switch_mode light" })
+end)
+
+case("jump prefers waiting over failed over done, in any tab but its own pane", function()
+	world.status = { a = { { state = "blocked" } }, b = { { state = "done" } }, c = { { state = "working" }, { state = "error" } } }
+	run("jump_agent", "a")
+	same({ "focus c" })
+	reset()
+	world.status = { b = { { state = "idle" } } }
+	fails("no agent needs you", "jump_agent", "a")
+end)
+
+case("broadcast needs a second pane", function()
+	fails("no other pane", "broadcast", "c")
+	assert(world.windows[2].label == "two")
+end)
+
+case("broadcast mirrors typing to the tab until it is turned off", function()
+	run("broadcast", "a")
+	assert(world.windows[1].label == "● BROADCAST · one")
+	run("broadcast_send", "b", { data = "x" })
+	run("broadcast_paste", "a")
+	run("broadcast", "a")
+	assert(world.windows[1].label == "one")
+	same({ "queue client.mode.enter broadcast", "write a x", "write b x", "block.event a paste:clip", "block.event b paste:clip",
+		"queue client.mode.exit " })
+end)
+
+case("a key typed in another tab ends the broadcast and stays in its pane", function()
+	run("broadcast", "a")
+	run("broadcast_send", "c", { data = "x" })
+	assert(world.windows[1].label == "one")
+	same({ "queue client.mode.enter broadcast", "queue client.mode.exit ", "write c x" })
+	run("broadcast_send", "a", { data = "y" })
+	assert(world.calls[#world.calls] == "write a y" and world.calls[#world.calls - 1] == "queue client.mode.exit ")
+end)
+
+print("ok " .. count)

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Agent hooks flag their pane through here: it picks the one backend that owns the pane, first match wins.
 #   tmux pane (no explicit id)        wsl/notify.sh: pane options, tint, banner (Mac and WSL)
+#   Rex pane (no explicit id)         rex/notify.sh: a program status record (OSC 7501)
 #   iTerm2 session                    wezterm/notify.sh
 #   WezTerm WSL pane                  the bridge the frontend exports as WEZTERM_WSL_BRIDGE (status file)
 #   native WezTerm pane               wezterm/notify.sh
@@ -22,6 +23,11 @@ if [[ -n ${TMUX-} && -n ${TMUX_PANE-} && -z $explicit ]]; then
   # wezterm/tmux/tmux.conf exports the frontend; a Mac tmux started some other way still gets the WezTerm tint.
   [[ $OSTYPE == darwin* ]] && export BOOTSTRAP_TMUX_FRONTEND=${BOOTSTRAP_TMUX_FRONTEND:-wezterm}
   exec bash "$REPO/wsl/notify.sh" "$state"
+fi
+
+# Rex names its pane in REX_BLOCK; an explicit id is a WezTerm or iTerm2 pane's.
+if [[ -n ${REX_BLOCK-} && -z $explicit ]]; then
+  exec bash "$REPO/rex/notify.sh" "$state"
 fi
 
 pane=${explicit:-${WEZTERM_PANE-}}

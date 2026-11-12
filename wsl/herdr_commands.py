@@ -189,6 +189,15 @@ def workspace(client):
     client.call("workspace.focus", workspace_id=target)
 
 
+def agent_quit_command(argv: list[str]) -> str | None:
+    """What a known agent's composer takes to exit cleanly, or None for any other program."""
+    program = Path(argv[1] if len(argv) > 1 and Path(argv[0]).stem in {"node", "bun"} else argv[0]).stem
+    if program == "devin" and "acp" in argv[1:]:
+        # `devin acp` reads JSON-RPC on stdin; text typed into it is protocol garbage.
+        return None
+    return {"claude": "/exit", "codex": "/quit", "devin": "/exit"}.get(program)
+
+
 def close(client):
     pane = client.current()
     try:
@@ -199,12 +208,7 @@ def close(client):
         # FileNotFoundError, so the transient class is OSError, not just "missing".
         time.sleep(.1)
         before = leases.snapshot(pane["pane_id"], client.env)
-    argv = before["argv"]
-    program = Path(argv[1] if len(argv) > 1 and Path(argv[0]).stem in {"node", "bun"} else argv[0]).stem
-    quit_command = {"claude": "/exit", "codex": "/quit", "devin": "/exit"}.get(program)
-    if quit_command and program == "devin" and "acp" in argv[1:]:
-        # `devin acp` reads JSON-RPC on stdin; text typed into it is protocol garbage.
-        quit_command = None
+    quit_command = agent_quit_command(before["argv"])
     try:
         if quit_command:
             client.call("pane.send_keys", pane_id=pane["pane_id"], keys=["Ctrl+c"])

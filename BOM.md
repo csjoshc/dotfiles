@@ -280,6 +280,15 @@ Apps read these at launch; press-and-hold needs a logout.
 - Agent CLIs (Claude via `https://claude.ai/install.sh`, OMP, OpenCode, Codex, gh) install inside WSL; a Windows install does not put them on the Linux PATH.
 - Footguns: `wezterm/docs/api-gotchas.md`.
 
+## Rex (opt-in, Mac)
+
+- Rex is a beta app installed by hand, not a Brewfile entry; `PARITY.md` ("Rex (opt-in)") maps every behavior and gap.
+- Link `rex/init.lua` to `~/.config/rex/init.lua` (table above). Rex does not watch the file: run `rex config reload`, or Reload Config from its palette, after an edit.
+- The link must point into a dotfiles checkout: `init.lua` resolves it to find `wsl/rex_commands.py`, and its actions need the tooling interpreter (Python above) and `treehouse`.
+- Theme, font, pane fading and the Option key are app settings, set by hand in Rex's Settings; nothing here writes them.
+- `rex skill setup` (Install Rex for Agents in the palette) adds Rex's own skill and session-start hook to each agent; those keys are Rex's, not `harness/managed.json` entries.
+- Agent status needs no setup: the hooks below already call `wezterm-notify`, which hands a Rex pane to `rex/notify.sh`.
+
 ## Agent status and hooks
 
 - `wezterm-notify waiting|error|done` flags the calling pane in either terminal (tint, tab color, badge, notification): orange needs input, red failed, green finished.

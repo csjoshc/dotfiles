@@ -41,7 +41,6 @@ untested = [
   "STANDARDS.md",
   "WINDOWS_FOOTGUNS.md",
   "lua54.yml",
-  "rex/*",
   "selene.toml",
 ]
 # Literal paths only e2e tests read, through a full bootstrap.sh run; `tests/run.sh --changed --e2e` runs them.
@@ -148,6 +147,7 @@ tests = ["tests/terminal"]
 covers = [
   "bin/agent-notify.sh",
   "harness/claude.py",
+  "rex/*",
   "skills/shared/scripts/side-pane.sh",
   "tests/terminal/*",
   "theme/*",

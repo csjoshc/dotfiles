@@ -52,6 +52,9 @@ obsidian = [
   "obsidian/plugins/*",
   "obsidian/vault.gitignore",
 ]
+rex = [
+  "rex/notify.sh",
+]
 skills = [
   "skills/.metadata.json",
   "skills/hooks/adapters/*",

@@ -17,6 +17,7 @@ def test_lua_and_manifest_name_the_same_interpreter_as_the_python_helper():
     lua = (REPO / "wezterm/lib/platform.lua").read_text()
     assert f'"/.local/bin/python{python_runtime.VERSION}"' in lua
     assert '"/usr/bin/python3"' in lua, "Linux keeps the distro interpreter, as tooling_python does"
+    assert f'"/.local/bin/python{python_runtime.VERSION}"' in (REPO / "rex/init.lua").read_text()
     component = next(c for c in json.loads((REPO / "components.json").read_text())["components"]
                      if c["id"] == "python-tooling")
     assert component["platforms"] == ["mac", "linux"], "dt in WSL checks the distro interpreter the same way"
