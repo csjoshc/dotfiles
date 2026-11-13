@@ -281,6 +281,24 @@ class Up:
         self.ledger = {**self.ledger, "status": "ok", "repo": self.repo, "components": components}
 
 
+@dataclass
+class Verified:
+    """One re-observe: the hash when files hash and the check passes; else why, and the check's output."""
+    digest: str | None
+    why: str = ""
+    output: str = ""
+
+
+def verify(up: Up, entry: dict[str, Any]) -> Verified:
+    obs = observe_entry(entry, up.repo, False, lambda: repo_files(up.repo))
+    if obs.get("error") or obs.get("hash") is None:
+        return Verified(None, obs.get("error") or "owned files could not be hashed")
+    check = obs.get("check")
+    if check is not None and not check["ok"]:
+        return Verified(None, f"check {'timed out' if check['timed_out'] else 'failed'}", check["output"].rstrip())
+    return Verified(str(obs["hash"]))
+
+
 def run_apply(up: Up, entry: dict[str, Any]) -> str | None:
     """Run apply, then re-observe; returns the post-apply hash, or None after reporting why it failed."""
     cid = entry["id"]
@@ -293,16 +311,31 @@ def run_apply(up: Up, entry: dict[str, Any]) -> str | None:
         if not result["ok"]:
             up.fail(cid, f"apply failed, ledger unchanged\n{result['output'].rstrip()}")
             return None
-    obs = observe_entry(entry, up.repo, False, lambda: repo_files(up.repo))
-    if obs.get("error") or obs.get("hash") is None:
-        up.fail(cid, obs.get("error") or "owned files could not be hashed")
-        return None
-    check = obs.get("check")
-    if check is not None and not check["ok"]:
-        why = "timed out" if check["timed_out"] else "failed"
-        up.fail(cid, f"check {why} after apply, ledger unchanged\n{check['output'].rstrip()}")
-        return None
-    return str(obs["hash"])
+    seen = verify(up, entry)
+    if seen.digest is None:
+        is_check = seen.why.startswith("check ")
+        up.fail(cid, f"{seen.why} after apply, ledger unchanged\n{seen.output}" if is_check else seen.why)
+    return seen.digest
+
+
+def record_component(up: Up, entry: dict[str, Any], comp: dict[str, Any]) -> None:
+    """Stamp applied without running apply, for what bootstrap just set up; a failing check is reported, not
+    failed, so the caller's own error owns it. A component with no check is trusted, as dt up trusts it."""
+    cid = entry["id"]
+    if not entry["owns"] or comp["state"] not in ("unknown", "changed"):
+        return
+    if comp["current_hash"] is None:
+        up.say(cid, f"not recorded, {comp['reason']}")
+        return
+    if up.dry_run:
+        up.say(cid, "would record")
+        return
+    seen = verify(up, entry)
+    if seen.digest is None:
+        up.say(cid, f"not recorded, {seen.why}" + (f"\n{seen.output}" if seen.output else ""))
+        return
+    up.save(dt_core.with_applied(up.ledger["components"], cid, seen.digest, head_commit(up.repo), now()))
+    up.say(cid, "recorded")
 
 
 def run_activation(up: Up, entry: dict[str, Any], digest: str) -> None:
@@ -387,6 +420,9 @@ def up_parser() -> argparse.ArgumentParser:
     parser.add_argument("--yes", action="append", default=[], metavar="ID", help="apply this risk: ask component unprompted")
     parser.add_argument("--activate", action="append", default=[], metavar="ID", help="run this unsafe activation")
     parser.add_argument("--adopt-repo", action="store_true", help="rewrite the ledger repo after a prompt")
+    parser.add_argument("--record", action="store_true",
+                        help="stamp unknown or changed components whose check passes, running no apply and no "
+                             "activation; a component with no check is stamped (bootstrap runs this last)")
     return parser
 
 
@@ -397,6 +433,9 @@ def up_main(argv: list[str]) -> int:
         manifest = load_manifest(repo)
     except dt_core.ManifestError as exc:
         print(f"dt: manifest: {exc}", file=sys.stderr)
+        return 2
+    if args.record and (args.yes or args.activate):
+        print("dt up: --record runs no apply or activation, so --yes and --activate do not apply", file=sys.stderr)
         return 2
     known = {e["id"] for e in manifest}
     for cid in [*args.ids, *args.yes, *args.activate]:
@@ -411,7 +450,7 @@ def up_main(argv: list[str]) -> int:
         by_id = {c["id"]: c for c in result["components"]}
         for entry in manifest:
             if not args.ids or entry["id"] in args.ids:
-                up_component(up, entry, by_id[entry["id"]])
+                (record_component if args.record else up_component)(up, entry, by_id[entry["id"]])
     except OSError as exc:
         print(f"dt up: {exc}", file=sys.stderr)
         return 1

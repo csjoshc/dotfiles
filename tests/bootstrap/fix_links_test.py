@@ -7,6 +7,7 @@ nothing real is touched.
 
 import filecmp
 import hashlib
+import json
 import os
 import re
 import shutil
@@ -246,12 +247,17 @@ def test_a_second_full_run_on_a_fresh_home_changes_nothing_and_the_install_works
                              env={**os.environ, "HOME": str(home)}, capture_output=True, text=True, check=False).stdout
     assert str(sandbox.repo / "git/gitconfig") in include.splitlines(), include
     assert (home / ".config/git/ignore").samefile(sandbox.repo / "git/ignore")
-    before = snapshot(home)
+    # The run ends with dt up --record, so the next dt starts from a ledger, not every component unknown.
+    ledger = json.loads((home / ".local/state/dotfiles/applied.json").read_text())
+    assert ledger["repo"] == str(sandbox.repo) and "agent-links" in ledger["components"], ledger
+    # skillshare-calls is the stub's own log; the record step's read-only skills check appends to it each run.
+    calls = home / "skillshare-calls"
+    before = [e for e in snapshot(home) if e[1] != calls.name]
     time.sleep(1)  # one tick, so a rewrite cannot hide inside the same mtime
     second = sandbox.result(home, "--no-sync")
     assert (first.returncode, second.returncode) == (0, 0), first.stdout + second.stdout
     assert len([e for e in before if e[0] == "L"]) >= N, "the install produced links to compare"
-    assert snapshot(home) == before
+    assert [e for e in snapshot(home) if e[1] != calls.name] == before
     assert re.findall(r"^(?:link|relink|unlink|backup|prune|write|copy|create|changed|hooks) .*", second.stdout, re.MULTILINE) == []
     assert str(home / ".codex/AGENTS.md") in named("ok", second.stdout), second.stdout
     assert porcelain(sandbox.repo) == ""

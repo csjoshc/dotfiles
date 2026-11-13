@@ -18,6 +18,7 @@
   "skills/.metadata.json",
   "vscode/settings.json",
 ]
+"tests/dt/record_test.py" = []
 "tests/dt/run_test.py" = [
   "tests/dt/dt_platform_test.py",
 ]
