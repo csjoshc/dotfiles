@@ -116,4 +116,3 @@ def test_lint_names_a_store_its_key_cannot_decrypt(home: Home) -> None:
     assert [p for p in home.problems() if str(home.key) in p and "missing" in p]
     subprocess.run(["age-keygen", "-o", str(home.key)], check=True, capture_output=True)
     assert [p for p in home.problems() if "cannot be decrypted" in p and str(home.work) in p]
-
