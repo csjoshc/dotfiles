@@ -42,6 +42,10 @@ Never export a store globally, print values, copy them into config, or fall back
 A consumer is a binding in `~/.config/secrets/bindings.toml`: the store, an `env` map of the names the tool reads to the names the store holds, and the programs it may run.
 `secrets run <binding> -- <command>` delivers it without the command naming a store path, so an agent can call it past the safety-net path deny list; a program outside `allow`, or given as a path, is refused.
 `describe` and `lint` take names from the store itself, so a template entry is optional.
+The credentials sit in the child's environment, not on its command line: a caller's shell expands `"$NPM_TOKEN"` before `secrets run` starts (it is empty there), and an argument holding `${...}` is refused.
+`lint` flags a binding that allows a shell or interpreter, which can print what it is handed, and a bindings file other users can write.
+The file lives under the directory the safety-net path deny and the harness `Read` and `Edit` denies cover, so an agent can run a binding but not widen one.
+The launcher keeps the install cooldown variables and strips a carriage return from a value, so a store saved with Windows line endings still works.
 
 ```toml
 [npm]

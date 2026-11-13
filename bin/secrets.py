@@ -14,7 +14,6 @@ import os
 import re
 import subprocess
 import sys
-import tomllib
 from pathlib import Path
 from typing import TypedDict
 
@@ -32,6 +31,8 @@ COMMANDS = {"describe": "how a tool gets a credential, and what each store holds
             "edit": "change values of an encrypted store in $EDITOR",
             "run": "run a command with one binding's credentials, never naming the store path"}
 BINDING_KEYS = {"store", "env", "allow"}
+# A shell or interpreter in `allow` can print the token it is handed, which defeats the allow list.
+INTERPRETERS = frozenset({"sh", "bash", "zsh", "dash", "fish", "env", "python", "node", "perl", "ruby"})
 
 
 def directory() -> Path:
@@ -74,6 +75,17 @@ class Store(TypedDict):
     names: dict[str, str]
 
 
+def store_names(text: str) -> dict[str, str]:
+    """Every name a store holds and whether it has a value (set, empty, unverified), read in process.
+
+    sops' own sops_* lines are not names; a value holding $ or a backtick is unverified, since sourcing the
+    store would expand it.
+    """
+    names = [m[1] for m in (secrets_advice.ASSIGNMENT.match(line.strip()) for line in text.splitlines())
+             if m and not m[1].startswith("sops_")]
+    return secrets_advice.states(text, "".join(f"{name}=\n" for name in dict.fromkeys(names)))
+
+
 def stores() -> list[Store]:
     found: list[Store] = []
     for name in STORES:
@@ -82,11 +94,8 @@ def stores() -> list[Store]:
         template = shell('secrets_load_template "$1"; cat "$SECRETS_TEMPLATE"', name)
         text = path.read_text() if kind != "missing" else ""
         names = secrets_advice.states(text, template)
-        for line in text.splitlines():
-            match = secrets_advice.ASSIGNMENT.match(line.strip())
-            # sops adds its own sops_* lines; every other name in the store counts without a template entry.
-            if match and not match[1].startswith("sops_") and match[1] not in names:
-                names[match[1]] = "set" if match[2] else "empty"
+        for held, state in store_names(text).items():
+            names.setdefault(held, state)
         found.append({"name": name, "path": str(path), "backend": kind,
                       "names": names if kind != "missing" else dict.fromkeys(names, "missing")})
     return found
@@ -102,13 +111,17 @@ def load_bindings() -> dict[str, dict]:
     if not path.is_file():
         return {}
     try:
+        import tomllib
+    except ImportError:
+        raise ValueError(f"reading {path} needs Python 3.11 or newer; put a newer python3 first on PATH") from None
+    try:
         data = tomllib.loads(path.read_text())
-    except (OSError, tomllib.TOMLDecodeError) as exc:
+    except (OSError, UnicodeError, tomllib.TOMLDecodeError) as exc:
         raise ValueError(f"{path} is not readable TOML: {exc}") from None
     name = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\Z")
     for label, binding in data.items():
         where = f"{path}: binding {label}"
-        if not isinstance(binding, dict) or set(binding) - BINDING_KEYS or not {"store", "env", "allow"} <= set(binding):
+        if not isinstance(binding, dict) or set(binding) != BINDING_KEYS:
             raise ValueError(f"{where} needs exactly store, env and allow")
         if binding["store"] not in STORES:
             raise ValueError(f"{where}: store must be one of {', '.join(STORES)}")
@@ -124,6 +137,26 @@ def load_bindings() -> dict[str, dict]:
     return data
 
 
+def launch_error(label: str, binding: dict, command: list[str]) -> str | None:
+    """Why `command` may not run under this binding, or None."""
+    if not command:
+        return "a command is required after --"
+    # The allow list stops `secrets run npm -- sh -c 'echo $NPM_TOKEN'`; a path would sidestep it.
+    if command[0] not in binding["allow"]:
+        return f"binding {label} runs only {', '.join(binding['allow'])}, not {command[0]}"
+    # The launcher keeps `${NAME}` out of argv so a value never lands in a process listing.
+    if any("${" in arg for arg in command):
+        return ("an argument contains ${...}; the program already has the credentials in its environment, "
+                "so name them inside the program, not on the command line")
+    return None
+
+
+def launch_descriptor(binding: dict, command: list[str]) -> dict:
+    sources = list(dict.fromkeys(binding["env"].values()))
+    return {"version": 1, "file": str(directory() / f"{binding['store']}.env"), "vars": sources,
+            "env": {dest: "${" + src + "}" for dest, src in binding["env"].items()}, "argv": command}
+
+
 def run_command(argv: list[str]) -> int:
     args = run_parser().parse_args(argv)
     command = args.command[1:] if args.command[:1] == ["--"] else args.command
@@ -137,21 +170,21 @@ def run_command(argv: list[str]) -> int:
         known = ", ".join(bindings) or f"none; declare one in {bindings_path()}"
         print(f"secrets: no binding {args.binding}; known: {known}", file=sys.stderr)
         return 1
-    if not command:
-        print("secrets: a command is required after --", file=sys.stderr)
+    error = launch_error(args.binding, binding, command)
+    if error:
+        print(f"secrets: {error}", file=sys.stderr)
         return 1
-    # The allow list stops `secrets run npm -- sh -c 'echo $NPM_TOKEN'`; a path would sidestep it.
-    if command[0] not in binding["allow"]:
-        print(f"secrets: binding {args.binding} runs only {', '.join(binding['allow'])}, not {command[0]}",
-              file=sys.stderr)
-        return 1
-    sources = list(dict.fromkeys(binding["env"].values()))
-    descriptor = {"version": 1, "file": str(directory() / f"{binding['store']}.env"), "vars": sources,
-                  "env": {dest: "${" + src + "}" for dest, src in binding["env"].items()}, "argv": command}
-    encoded = base64.b64encode(json.dumps(descriptor).encode()).decode()
-    code = credential_exec.main(["--descriptor", encoded])
-    print(f"fix: secrets edit {binding['store']}  (set {', '.join(sources)})", file=sys.stderr)
-    return code or 1
+    descriptor = launch_descriptor(binding, command)
+    try:
+        credential_exec.run(["--descriptor", base64.b64encode(json.dumps(descriptor).encode()).decode()])
+    except credential_exec.Failure as exc:
+        print(f"credential_exec: {exc}", file=sys.stderr)
+        # Only a store that lacks a value is fixed by editing it; a missing program or a bad file is not.
+        if "required variable" in str(exc):
+            print(f"fix: secrets edit {binding['store']}  (set {', '.join(descriptor['vars'])})", file=sys.stderr)
+    except (OSError, ValueError):
+        print("credential_exec: cannot execute consumer", file=sys.stderr)
+    return 1
 
 
 def describe(argv: list[str]) -> int:
@@ -185,6 +218,32 @@ def describe(argv: list[str]) -> int:
     print(f"Change a value: {data['edit']}")
     print(f"Check the setup: {data['check']}")
     return 0
+
+
+def binding_problems() -> list[tuple[str, str]]:
+    """What is wrong with bindings.toml and the stores it names, as (problem, fix); reads files, starts no process."""
+    path = bindings_path()
+    if not path.is_file():
+        return []
+    found: list[tuple[str, str]] = []
+    if path.stat().st_mode & 0o022:
+        found.append((f"{path} is writable by other users, who could widen what a binding may run", f"chmod 600 {path}"))
+    try:
+        bindings = load_bindings()
+    except ValueError as exc:
+        return [*found, (str(exc), f"fix {path}")]
+    for label, binding in bindings.items():
+        store = directory() / f"{binding['store']}.env"
+        held = store_names(store.read_text()) if store.is_file() else {}
+        for src in dict.fromkeys(binding["env"].values()):
+            if held.get(src) not in ("set", "unverified"):
+                found.append((f"binding {label} needs {src}, which {binding['store']} does not hold a value for",
+                              f"secrets edit {binding['store']}"))
+        for program in binding["allow"]:
+            if re.sub(r"[\d.]+\Z", "", program) in INTERPRETERS:
+                found.append((f"binding {label} allows {program}, which can print the credentials it is given",
+                              f"allow the tool itself in {path}, not a shell or interpreter"))
+    return found
 
 
 def problems() -> list[dict[str, str]]:
@@ -222,15 +281,8 @@ def problems() -> list[dict[str, str]]:
             if sops(["decrypt"], path.read_bytes()).returncode:
                 add(f"{path} cannot be decrypted with {key()}",
                     "restore the key it was encrypted with, or a line was added outside `secrets edit`")
-    try:
-        held = {s["name"]: s["names"] for s in stores()}
-        for label, binding in load_bindings().items():
-            for src in dict.fromkeys(binding["env"].values()):
-                if held[binding["store"]].get(src) not in ("set", "unverified"):
-                    add(f"binding {label} needs {src}, which {binding['store']} does not hold",
-                        f"secrets edit {binding['store']}")
-    except ValueError as exc:
-        add(str(exc), f"fix {bindings_path()}")
+    for problem, fix in binding_problems():
+        add(problem, fix)
     for line in shell("secrets_hint").splitlines():
         problem, _, fix = line.removeprefix("secrets: ").partition("; ")
         add(problem, fix)

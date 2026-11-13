@@ -13,9 +13,11 @@ import subprocess
 import sys
 from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 import freebuff_stub
 import pytest
+from secrets_box import Box, load_cli
 from shared_tree import clone_renamed
 
 REPO = Path(__file__).resolve().parents[2]
@@ -272,3 +274,27 @@ def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
     for item in items:
         if item.path.is_relative_to(here) and "sandbox" in getattr(item, "fixturenames", ()):
             item.add_marker(pytest.mark.e2e)
+
+
+@pytest.fixture(scope="module")
+def secrets_box(tmp_path_factory: pytest.TempPathFactory) -> Box:
+    """One secrets HOME per module and worker, for tests that only read it (secrets_box.py)."""
+    return Box(tmp_path_factory.mktemp("secrets"))
+
+
+@pytest.fixture
+def secrets_fresh(tmp_path: Path) -> Box:
+    """A secrets HOME this test may change."""
+    return Box(tmp_path)
+
+
+@pytest.fixture(scope="module")
+def secrets_cli() -> Any:
+    return load_cli()
+
+
+@pytest.fixture
+def secrets_home(secrets_fresh: Box, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """secrets_fresh's root as this process's HOME, for tests that call bin/secrets.py's functions."""
+    monkeypatch.setenv("HOME", str(secrets_fresh.root))
+    return secrets_fresh.root

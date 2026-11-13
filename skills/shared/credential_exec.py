@@ -24,6 +24,8 @@ RUNTIME = frozenset((
     "http_proxy", "https_proxy", "all_proxy", "no_proxy",
     "SSL_CERT_FILE", "SSL_CERT_DIR", "REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE",
     "NODE_EXTRA_CA_CERTS",
+    # zsh/zshrc's one-week cooldown for new installs; dropping it would let a launched npm or uv take a day-old release.
+    "NPM_CONFIG_MIN_RELEASE_AGE", "UV_EXCLUDE_NEWER",
 ))
 
 
@@ -107,7 +109,8 @@ def required_values(path, names, env):
         raise Failure(f"{path}: cannot read credential file") from None
     if result.returncode or len(result.stdout.split(b"\0")) != len(names) + 1:
         raise Failure(f"{path}: cannot source credential file")
-    values = dict(zip(names, (os.fsdecode(v) for v in result.stdout.split(b"\0")[:-1]), strict=True))
+    # A store saved with Windows line endings leaves a carriage return on every value, a silent 401.
+    values = dict(zip(names, (os.fsdecode(v).removesuffix("\r") for v in result.stdout.split(b"\0")[:-1]), strict=True))
     for name, value in values.items():
         if not value:
             raise Failure(f"{path}: required variable {name} is empty or missing")

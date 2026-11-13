@@ -162,10 +162,32 @@
 ]
 "tests/bootstrap/runtime_test.py" = ["zsh/zshrc"]
 "tests/bootstrap/sandbox_clone_test.py" = ["README.md"]
+"tests/bootstrap/secrets_bindings_test.py" = [
+  "bin/secrets.py",
+  "skills/shared/credential_exec.py",
+  "tests/secrets_box.py",
+  "utils/tools/secrets_advice.py",
+]
 "tests/bootstrap/secrets_cli_test.py" = [
   "bin/secrets.py",
   "secrets/*",
   "skills/shared/credential_exec.py",
+  "utils/lib/common.sh",
+  "utils/lib/secrets.sh",
+  "utils/tools/secrets_advice.py",
+]
+"tests/bootstrap/secrets_gates_test.py" = [
+  "bin/secrets.py",
+  "config/cc-safety-net/policy.json",
+  "harness/managed.json",
+  "tests/secrets_box.py",
+  "utils/tools/secrets_advice.py",
+]
+"tests/bootstrap/secrets_run_test.py" = [
+  "bin/secrets.py",
+  "secrets/*",
+  "skills/shared/credential_exec.py",
+  "tests/secrets_box.py",
   "utils/lib/common.sh",
   "utils/lib/secrets.sh",
   "utils/tools/secrets_advice.py",
