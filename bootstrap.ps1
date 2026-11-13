@@ -1,6 +1,7 @@
 #Requires -Version 7.3
 <# Windows host setup. Development tools and dotfiles are owned by WSL2.
 Run from PowerShell 7: ./bootstrap.ps1 [-DryRun] [-SkipApps] [-NoPackages] [-NoSync]
+The pack, vault and hooks switches run the Linux dt verbs (dt pack, dt vault, dt hooks) in WSL.
 WSL must already be initialized; this script never resets or converts a distro.
 #>
 [CmdletBinding()]
@@ -49,38 +50,43 @@ try {
     }
     Assert-BootstrapWsl -Distro $Distro
     $linuxRepo = ConvertTo-BootstrapWslPath -Distro $Distro -Path $PSScriptRoot
-    $linuxArgs = @()
-    if ($DryRun) { $linuxArgs += '--dry-run' }
-    if ($NoSync) { $linuxArgs += '--no-sync' }
-    if ($NoPackages) { $linuxArgs += '--no-packages' }
-    foreach ($pair in @(@('AddPack', '--add-pack'), @('RemovePack', '--remove-pack'), @('Order', '--order'),
-                        @('AddVault', '--add-vault'), @('CaptureVault', '--capture-vault'), @('RemoveVault', '--remove-vault'))) {
-        $value = Get-Variable -Name $pair[0] -ValueOnly
-        if ($value) {
-            if ($pair[0] -in @('AddPack', 'AddVault', 'CaptureVault', 'RemoveVault')) {
-                $value = ConvertTo-BootstrapWslPath -Distro $Distro -Path $value
-            }
-            $linuxArgs += @($pair[1], $value)
-        }
+    $setupFlags = @()
+    if ($NoSync) { $setupFlags += '--no-sync' }
+    if ($NoPackages) { $setupFlags += '--no-packages' }
+    if ($AgentHooks) { $setupFlags += '--agent-hooks' }
+    $dry = @(if ($DryRun) { '--dry-run' })
+    # The admin switches are Linux dt verbs; dt pack add registers the pack, then runs bootstrap-wsl.sh itself.
+    $dt = @('python3', '-B', "$linuxRepo/utils/tools/dt.py")
+    $linuxCommand = if ($RemovePack) { $dt + @('pack', 'remove', $RemovePack) + $dry }
+    elseif ($AddVault -or $CaptureVault -or $RemoveVault) {
+        $action, $path = if ($AddVault) { 'add', $AddVault } elseif ($CaptureVault) { 'capture', $CaptureVault } else { 'remove', $RemoveVault }
+        $dt + @('vault', $action, (ConvertTo-BootstrapWslPath -Distro $Distro -Path $path)) + @(if ($Update) { '--update' }) + $dry
     }
-    if ($Update) { $linuxArgs += '--update' }
-    if ($GitHooks) { $linuxArgs += '--git-hooks' }
-    if ($AgentHooks) { $linuxArgs += '--agent-hooks' }
+    elseif ($AddPack) {
+        $dt + @('pack', 'add', (ConvertTo-BootstrapWslPath -Distro $Distro -Path $AddPack)) +
+            @(if ($Order) { '--order', $Order }) + $dry + $setupFlags
+    }
+    else { @('bash', "$linuxRepo/bootstrap-wsl.sh") + $dry + $setupFlags }
     # Windows drops the Importer plugin from vault seeds, comparisons and engine status.
     $skipArg = 'BOOTSTRAP_SKIP_PLUGINS=' + ($script:BootstrapObsidianSkippedPlugins -join ',')
     $removeArg = 'BOOTSTRAP_REMOVE_PLUGINS=' + ($script:BootstrapObsidianRemovedPlugins -join ',')
-    $commandArgs = @('--distribution', $Distro, '--exec', 'env', $skipArg, $removeArg,
-                     'BOOTSTRAP_WSL_WINDOWS_HOST=1', 'bash', "$linuxRepo/bootstrap-wsl.sh") + $linuxArgs
-    if ($DryRun) {
-        Write-Host ('DRY RUN wsl.exe ' + (ConvertTo-Json -Compress -InputObject $commandArgs))
-        Write-Host 'Linux package/configuration plan: run bootstrap-wsl.sh --dry-run inside WSL for details.'
+    $wslPrefix = @('--distribution', $Distro, '--exec', 'env', $skipArg, $removeArg, 'BOOTSTRAP_WSL_WINDOWS_HOST=1')
+    $linuxSteps = @(, $linuxCommand)
+    if ($GitHooks) { $linuxSteps += , ($dt + @('hooks') + $dry) }
+    foreach ($step in $linuxSteps) {
+        $commandArgs = $wslPrefix + $step
+        if ($DryRun) {
+            Write-Host ('DRY RUN wsl.exe ' + (ConvertTo-Json -Compress -InputObject $commandArgs))
+        }
+        else {
+            # Inherit the console so sudo prompts and install progress stay visible.
+            $global:LASTEXITCODE = 0
+            & wsl.exe @commandArgs
+            $what = if ($step[0] -eq 'bash') { 'bootstrap' } else { "dt $($step[3])" }
+            if ($LASTEXITCODE -ne 0) { throw "WSL $what failed (exit $LASTEXITCODE)." }
+        }
     }
-    else {
-        # Inherit the console so sudo prompts and install progress stay visible.
-        $global:LASTEXITCODE = 0
-        & wsl.exe @commandArgs
-        if ($LASTEXITCODE -ne 0) { throw "WSL bootstrap failed (exit $LASTEXITCODE)." }
-    }
+    if ($DryRun) { Write-Host 'Linux package/configuration plan: run the command above inside WSL for details.' }
     if (-not $standalone) {
         Ensure-BootstrapWindowsGitGuard -RepoRoot $PSScriptRoot -DryRun:$DryRun
     }

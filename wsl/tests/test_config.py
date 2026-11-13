@@ -66,6 +66,11 @@ class ConfigTests(unittest.TestCase):
         return subprocess.run(["bash", str(ROOT / "bootstrap-wsl.sh"), *map(str, args)],
                               env=self.env, capture_output=True, text=True)
 
+    def run_admin(self, *args, env=None):
+        """One utils/lib/admin.sh action on Linux, what dt pack, dt vault and dt hooks run."""
+        return subprocess.run(["bash", str(ROOT / "utils/lib/admin.sh"), *map(str, args)],
+                              env=env or self.env, capture_output=True, text=True)
+
     def test_shared_linux_agent_sync_preserves_wsl_dry_run_and_failure_contract(self):
         # Stub the two external boundaries, skillshare (never the real binary) and the MCP seed; the
         # python3 utils/lib/skills.sh runs for its pins is real. This asserts orchestration only.
@@ -126,7 +131,7 @@ class ConfigTests(unittest.TestCase):
         # The Linux import must not pull in WSL's aliases, terminal hooks or shell setup.
         script = r'''
 set -euo pipefail
-REPO=$1; DRY=1; STAMP=test; SYNC=0; HOOKS=0; GITHOOKS=0; INCOMPLETE=0
+REPO=$1; DRY=1; STAMP=test; SYNC=0; HOOKS=0; INCOMPLETE=0
 source "$REPO/$2"
 if [[ $2 == linux/lib/config.sh ]]; then
   ! declare -F wsl_configure >/dev/null
@@ -146,7 +151,6 @@ python3() {
 }
 linux_agent_sync() { echo skill-sync; }
 wsl_agent_hooks() { echo wsl-notifications; }
-wsl_git_hooks() { echo git-hooks; }
 wsl_freebuff_build() { echo freebuff; }
 if [[ $2 == linux/lib/config.sh ]]; then
   linux_configure_shared wsl
@@ -169,19 +173,12 @@ fi
         # The Freebuff step runs for real: the script sets no NO_PACKAGES, so this covers its default.
         self.assertEqual(wsl.stdout.splitlines(), [
             "runtime", "base-links", "login-shell", *shared,
-            "wsl-notifications", "git-hooks", "freebuff",
+            "wsl-notifications", "freebuff",
             "Linux setup applied. Start login zsh; attach sessions with: tmux new-session -A -s main",
         ])
 
-    def test_shared_config_action_rejects_foreign_pack_name(self):
-        script = (
-            'set -euo pipefail; REPO=$1; DRY=1; STAMP=test; INCOMPLETE=0; '
-            'source "$REPO/linux/lib/config.sh"; '
-            'linux_config_action remove-pack ../foreign 50 0'
-        )
-        result = subprocess.run(
-            ["bash", "-c", script, "test", str(ROOT)],
-            env=self.env, capture_output=True, text=True)
+    def test_pack_remove_rejects_a_name_outside_the_registry(self):
+        result = self.run_admin("--dry-run", "pack-remove", "../foreign")
         self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
         self.assertIn("pack: invalid name", result.stderr)
 
@@ -358,7 +355,10 @@ fi
         pack = self.base / "pack"
         (pack / "harness").mkdir(parents=True)
         (pack / "harness/profiles.json").write_text(json.dumps({"claude": ["~/.claude-pack"]}))
-        result = self.run_setup("--add-pack", pack, "--no-packages", "--no-sync")
+        # What dt pack add runs: register, then the full setup with its options.
+        registered = self.run_admin("pack-add", pack)
+        self.assertEqual(registered.returncode, 0, registered.stderr)
+        result = self.run_setup("--no-packages", "--no-sync")
         self.assertEqual(result.returncode, 0, result.stderr)
         checked = subprocess.run(
             ["python3", str(ROOT / "harness/apply.py"), "--profile", "wsl", "--check",
@@ -388,7 +388,7 @@ fi
         (vault / "note.md").write_text("keep my note")
         (vault / ".obsidian").mkdir()
         (vault / ".obsidian/app.json").write_text('{"local":true}')
-        result = self.run_setup("--add-vault", vault)
+        result = self.run_admin("vault-add", vault)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn(".obsidian/workspace.json", (vault / ".gitignore").read_text().splitlines())
         target = vault / ".obsidian/plugins/obsidian-git/data.json"
@@ -398,12 +398,12 @@ fi
         self.assertFalse(data["pullBeforePush"])
         data["autoSaveInterval"] = 17
         target.write_text(json.dumps(data))
-        self.assertEqual(self.run_setup("--add-vault", vault, "--update").returncode, 0)
+        self.assertEqual(self.run_admin("vault-add", vault, "update").returncode, 0)
         self.assertEqual(json.loads(target.read_text())["autoSaveInterval"], 17)
         (vault / ".obsidian/appearance.json").write_text('{"theme":"captured"}')
-        self.assertEqual(self.run_setup("--capture-vault", vault).returncode, 0)
+        self.assertEqual(self.run_admin("vault-capture", vault).returncode, 0)
         self.assertEqual(json.loads((self.payload / "appearance.json").read_text())["theme"], "captured")
-        self.assertEqual(self.run_setup("--remove-vault", vault).returncode, 0)
+        self.assertEqual(self.run_admin("vault-remove", vault).returncode, 0)
         self.assertEqual((vault / "note.md").read_text(), "keep my note")
         self.assertEqual((vault / ".obsidian/app.json").read_text(), '{"local":true}')
         self.assertFalse((vault / ".obsidian/appearance.json").is_symlink())
@@ -416,14 +416,14 @@ fi
         (self.payload / "community-plugins.json").write_text(
             json.dumps(["kept-plugin", "disabled-plugin"]))
         vault = self.home / "capture-plugins"
-        self.assertEqual(self.run_setup("--add-vault", vault).returncode, 0)
+        self.assertEqual(self.run_admin("vault-add", vault).returncode, 0)
         config = vault / ".obsidian"
         (config / "community-plugins.json").write_text(json.dumps(["kept-plugin", "added-plugin"]))
         added = config / "plugins/added-plugin"
         added.mkdir(parents=True)
         (added / "main.js").write_text("added")
 
-        result = self.run_setup("--capture-vault", vault)
+        result = self.run_admin("vault-capture", vault)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertFalse((self.payload / "plugins/disabled-plugin").exists())
         self.assertEqual((self.payload / "plugins/added-plugin/main.js").read_text(), "added")
@@ -439,15 +439,14 @@ fi
         plugins.append("obsidian-importer")
         (self.payload / "community-plugins.json").write_text(json.dumps(plugins))
         vault = self.home / "skipped"
-        with_skip = subprocess.run(["bash", str(ROOT / "bootstrap-wsl.sh"), "--add-vault", str(vault)],
-                                   env=dict(self.env, BOOTSTRAP_SKIP_PLUGINS="obsidian-excalidraw-plugin,obsidian-importer"),
-                                   capture_output=True, text=True)
+        with_skip = self.run_admin("vault-add", vault,
+                                   env=dict(self.env, BOOTSTRAP_SKIP_PLUGINS="obsidian-excalidraw-plugin,obsidian-importer"))
         self.assertEqual(with_skip.returncode, 0, with_skip.stderr)
         enabled = json.loads((vault / ".obsidian/community-plugins.json").read_text())
         self.assertEqual(enabled, ["obsidian-git"])
         self.assertTrue((vault / ".obsidian/plugins/obsidian-importer/main.js").is_file())
         second = self.home / "unskipped"
-        self.assertEqual(self.run_setup("--add-vault", str(second)).returncode, 0)
+        self.assertEqual(self.run_admin("vault-add", str(second)).returncode, 0)
         self.assertIn("obsidian-importer", json.loads((second / ".obsidian/community-plugins.json").read_text()))
 
     def test_bootstrap_remove_plugins_prunes_existing_vault_on_update(self):
@@ -465,8 +464,7 @@ fi
         env = dict(self.env,
                    BOOTSTRAP_SKIP_PLUGINS="obsidian-excalidraw-plugin",
                    BOOTSTRAP_REMOVE_PLUGINS="obsidian-importer")
-        result = subprocess.run(["bash", str(ROOT / "bootstrap-wsl.sh"), "--add-vault", str(vault), "--update"],
-                                env=env, capture_output=True, text=True)
+        result = self.run_admin("vault-add", vault, "update", env=env)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(json.loads((config / "community-plugins.json").read_text()),
                          ["obsidian-git", "obsidian-excalidraw-plugin"])
@@ -481,7 +479,7 @@ fi
         (vault / ".obsidian/plugins/tasknotes").mkdir(parents=True)
         (vault / ".obsidian/plugins/tasknotes/data.json").write_text(
             '{"editorWidth":480,"lastNotifiedReleaseVersion":"4.13.10"}')
-        result = self.run_setup("--add-vault", str(vault))
+        result = self.run_admin("vault-add", str(vault))
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(json.loads((vault / ".obsidian/plugins/tasknotes/data.json").read_text()),
                          {"editorWidth": 480, "lastNotifiedReleaseVersion": "4.13.10"})
@@ -502,13 +500,13 @@ echo engine-status-ok
 
     def test_vault_dry_run_and_duplicate_basename_are_safe(self):
         vault = self.home / "notes"
-        result = self.run_setup("--add-vault", vault, "--dry-run")
+        result = self.run_admin("--dry-run", "vault-add", vault)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(list(self.home.iterdir()), [])
-        self.assertEqual(self.run_setup("--add-vault", vault).returncode, 0)
+        self.assertEqual(self.run_admin("vault-add", vault).returncode, 0)
         other = self.base / "other/notes"
         other.parent.mkdir()
-        self.assertNotEqual(self.run_setup("--add-vault", other).returncode, 0)
+        self.assertNotEqual(self.run_admin("vault-add", other).returncode, 0)
         self.assertFalse(other.exists())
 
 

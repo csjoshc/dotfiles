@@ -14,7 +14,7 @@ from dtcase import ROOT
 from shared_tree import clone_renamed
 from skills_stub import STUB_SKILL, install_step, pin_stub_skill, pinned
 
-# The class setup runs bootstrap.sh --fix-links on a copy of this checkout.
+# The class setup runs utils/lib/admin.sh fix-links on a copy of this checkout.
 pytestmark = pytest.mark.e2e
 
 ANY_STATE = {"ok", "skip"}
@@ -108,7 +108,7 @@ def build_seed(base: Path) -> None:
     stub(package / "dist/bin", "cc-safety-net.js", "echo '{\"permissionDecision\":\"deny\"}'")
     (seed / ".local/bin/cc-safety-net").symlink_to("../lib/node_modules/cc-safety-net/dist/bin/cc-safety-net.js")
     build = {**env_for(base, seed, base / "unused"), "DT_TEST_BREW_MARK": str(base / "brew.mark")}
-    subprocess.run(["./bootstrap.sh", "--fix-links"], cwd=repo, env=build, check=True, capture_output=True,
+    subprocess.run(["utils/lib/admin.sh", "fix-links"], cwd=repo, env=build, check=True, capture_output=True,
                    stdin=subprocess.DEVNULL)
     # Once for the seed; each test's home is a clone of it (the harness reads no per-test variable).
     subprocess.run(["python3", "harness/apply.py", "--profile", "mac"], cwd=repo, env=build, check=True,
@@ -321,7 +321,7 @@ class RealRepoTests(unittest.TestCase):
         (self.repo / "obsidian/community-plugins.json").write_text('["edited"]\n')
         by_id = self.by_id()
         self.assertEqual(by_id["obsidian"]["state"], "changed")
-        self.assertIn("--add-vault", by_id["obsidian"]["hint"])
+        self.assertIn("dt vault add", by_id["obsidian"]["hint"])
         self.assertEqual(by_id["vaults"]["check_output"], vaults_before["check_output"])
         self.assertEqual(by_id["vaults"]["state"], vaults_before["state"])
 
@@ -334,7 +334,7 @@ class RealRepoTests(unittest.TestCase):
 
     def test_dt_link_installed_by_fix_links_resolves_repo(self):
         link = self.home / ".local/bin/dt"
-        self.assertTrue(link.is_symlink(), "bootstrap --fix-links did not link dt")
+        self.assertTrue(link.is_symlink(), "admin.sh fix-links did not link dt")
         self.assertEqual(link.resolve(), (self.repo / "utils/tools/dt.py").resolve())
         self.restrict("omp")
         env = {k: v for k, v in self.env.items() if k != "DT_REPO"}
@@ -354,7 +354,7 @@ class RealRepoTests(unittest.TestCase):
             text = reminder()
         finally:
             (self.repo / ".git/hooks/post-rewrite").write_text("#!/bin/sh\nexit 0\n")
-        self.assertRegex(text, r"dt post-merge.*\./bootstrap\.sh --git-hooks")
+        self.assertRegex(text, r"(?m)dt post-merge.*: dt hooks$")
 
 
 if __name__ == "__main__":

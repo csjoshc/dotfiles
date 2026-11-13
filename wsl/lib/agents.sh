@@ -21,4 +21,3 @@ wsl_agent_hooks() {
   fi
 }
 
-wsl_git_hooks() { linux_git_hooks "$@"; }

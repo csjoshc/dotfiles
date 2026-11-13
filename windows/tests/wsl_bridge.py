@@ -105,7 +105,7 @@ export PATH="$scratch/bin:/usr/bin:/bin"
 if [[ -n $4 ]]; then cp "$4" "$scratch/bin/jq"; chmod +x "$scratch/bin/jq"; fi
 if [[ -n $5 ]]; then export LD_LIBRARY_PATH="$5"; fi
 export BOOTSTRAP_OBSIDIAN_BASE="$2"
-bash "$1/bootstrap-wsl.sh" --add-vault "$3"
+python3 -B "$1/utils/tools/dt.py" vault add "$3"
 '''
             result = subprocess.run(["wsl.exe", "--distribution", DISTRO, "--exec", "bash", "-s", "--",
                                      self.linux_path(ROOT), self.linux_path(payload), self.linux_path(vault),

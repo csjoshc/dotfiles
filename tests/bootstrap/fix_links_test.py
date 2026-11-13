@@ -1,4 +1,4 @@
-"""bootstrap.sh --fix-links, and a full bootstrap's second run on a fresh home.
+"""utils/lib/admin.sh fix-links (the git and agent-links apply step), and a full bootstrap's second run on a fresh home.
 
 Missing links are repaired; a real file or a foreign link at a destination is reported and left alone.
 Every case runs conftest.py's committed repo copy against a throwaway HOME and conftest.py's stubs;
@@ -117,7 +117,7 @@ def sandbox(request, sandbox_base, tmp_path, monkeypatch):
 def new_home(sandbox, name: str) -> Path:
     """A HOME where omp is installed, so harness/ configures it.
 
-    Not Sandbox.home: its ~/AGENTS.md is a base-link destination that --fix-links would skip.
+    Not Sandbox.home: its ~/AGENTS.md is a base-link destination that fix-links would skip.
     """
     home = sandbox.root / name
     (home / ".local/bin").mkdir(parents=True)
@@ -142,7 +142,7 @@ def drift(home: Path) -> list[str]:
 
 def test_a_dry_run_names_the_missing_links_and_creates_nothing(sandbox, healthy):
     missing = drift(healthy)
-    result = sandbox.result(healthy, "--fix-links", "--dry-run")
+    result = sandbox.admin(healthy, "--dry-run", "fix-links")
     assert result.returncode == 0, result.stdout
     assert named("link", result.stdout) == missing, result.stdout
     assert [p for p in missing if os.path.lexists(p)] == []
@@ -150,7 +150,7 @@ def test_a_dry_run_names_the_missing_links_and_creates_nothing(sandbox, healthy)
 
 def test_missing_links_come_back_relative_and_the_base_links_check_passes(sandbox, healthy):
     missing = drift(healthy)
-    result = sandbox.result(healthy, "--fix-links")
+    result = sandbox.admin(healthy, "fix-links")
     assert result.returncode == 0, result.stdout
     assert named("link", result.stdout) == missing, result.stdout
     assert has_line(rf"^base links ok={N} skip=0$", result.stdout), result.stdout
@@ -165,7 +165,7 @@ def test_an_absolute_managed_link_becomes_relative_without_a_backup(sandbox, hea
     link = healthy / ".local/bin/git-tidy"
     link.unlink()
     link.symlink_to(sandbox.repo / "git/tidy.sh")
-    result = sandbox.result(healthy, "--fix-links")
+    result = sandbox.admin(healthy, "fix-links")
     assert result.returncode == 0 and named("relink", result.stdout) == [str(link)], result.stdout
     assert is_relative(link) and link.samefile(sandbox.repo / "git/tidy.sh")
     assert list(link.parent.glob("git-tidy.pre-bootstrap.*")) == []
@@ -177,7 +177,7 @@ def test_an_absolute_directory_link_is_relinked_without_writing_into_its_target(
     link = healthy / ".config/wezterm/tmux"
     link.unlink()
     link.symlink_to(sandbox.repo / "wezterm/tmux")
-    result = sandbox.result(healthy, "--fix-links")
+    result = sandbox.admin(healthy, "fix-links")
     assert result.returncode == 0, result.stdout
     assert is_relative(link) and link.samefile(sandbox.repo / "wezterm/tmux")
     # mv onto a link to a directory moves into that directory, which here is the repo.
@@ -186,8 +186,8 @@ def test_an_absolute_directory_link_is_relinked_without_writing_into_its_target(
 
 def test_a_second_fix_links_changes_nothing(sandbox, healthy):
     drift(healthy)
-    sandbox.result(healthy, "--fix-links")
-    result = sandbox.result(healthy, "--fix-links")
+    sandbox.admin(healthy, "fix-links")
+    result = sandbox.admin(healthy, "fix-links")
     assert result.returncode == 0, result.stdout
     assert re.findall(r"^(?:link|relink|backup) .*", result.stdout, re.MULTILINE) == []
 
@@ -199,7 +199,7 @@ def test_a_real_file_or_a_foreign_link_is_skipped_and_fails_the_run(sandbox, hea
         p.unlink()
     mine.write_text("# mine\n")
     foreign.symlink_to("/elsewhere.gitconfig")
-    result = sandbox.result(healthy, "--fix-links")
+    result = sandbox.admin(healthy, "fix-links")
     assert result.returncode == 1, result.stdout
     assert named("SKIP", result.stdout) == sorted([str(mine), str(foreign)]), result.stdout
     assert named("link", result.stdout) == [str(missing)], "a skip does not stop the other repairs"
@@ -221,7 +221,7 @@ def test_links_into_another_checkout_are_foreign_and_left_alone(sandbox):
     (home / ".gitconfig").write_text(f"# bootstrap: begin\n[include]\n  path = {old}/git/gitconfig\n"
                                      "# bootstrap: end\n[user]\n  name = Preserve\n")
     # The old checkout's gh guard first on PATH, as on the machine it set up.
-    result = sandbox.result(home, "--fix-links", env={"PATH": f"{home / '.local/bin'}{os.pathsep}{os.environ['PATH']}"})
+    result = sandbox.admin(home, "fix-links", env={"PATH": f"{home / '.local/bin'}{os.pathsep}{os.environ['PATH']}"})
     assert result.returncode == 1 and named("SKIP", result.stdout) == [str(home / ".zshrc")], result.stdout
     assert (home / ".zshrc").samefile(old / "zsh/zshrc")
     assert (home / ".local/bin/gh").samefile(old / "git/gh-guard.sh")
@@ -238,9 +238,9 @@ def test_a_second_full_run_on_a_fresh_home_changes_nothing_and_the_install_works
     (pack / "harness/profiles.json").write_text('{"claude": ["~/.acme-claude"]}\n')
     sandbox.stub("claude", "exit 0")
     home = new_home(sandbox, "fresh")
-    first = sandbox.result(home, "--no-sync", "--add-pack", str(pack))
+    first = sandbox.dt(home, "pack", "add", str(pack), "--no-sync")
     assert has_line(r"^git: no ~/\.gitconfig\.local", first.stdout), first.stdout
-    assert not has_line(r"^hook ", first.stdout), "no hooks without --git-hooks"
+    assert not has_line(r"^hook ", first.stdout), "no hooks without dt hooks"
     # bootstrap.sh itself must call guard_rules_sync and git_global_setup (the phase tests call them directly).
     assert (home / ".cc-safety-net/rules/gh-gate/rulebook.json").is_file(), "the rulebook is installed"
     include = subprocess.run(["git", "config", "--global", "--includes", "--get-all", "include.path"],

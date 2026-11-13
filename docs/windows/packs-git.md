@@ -15,7 +15,7 @@ Unregistering prunes owned links and preserves sources.
 Register a pack from Linux, or a Windows-readable pack from PowerShell:
 
 ```sh
-bash ./bootstrap-wsl.sh --add-pack ~/private-pack --order 35
+dt pack add ~/private-pack --order 35
 ```
 
 ```powershell
@@ -36,13 +36,13 @@ Native apps do not inherit Linux secrets automatically.
 Git configuration stays a physical local file with a shared include.
 Configure native Windows and Linux identities/credentials separately; no identity/signing key is guessed.
 Git LFS and ShellCheck are in the Linux package base.
-`--git-hooks` / `-GitHooks` opt into pre-commit installation with working gitleaks.
+`dt hooks` / `-GitHooks` opt into pre-commit installation with working gitleaks.
 The WSL installer also enables the read-only `dt` report after merges and rebases.
 Installation failures fail setup.
 
 ### Guards and templates
 
-`bootstrap-wsl.sh` links the shared Git guards (branch, ref, main-checkout and agent-attribution) and the Git hook template into Linux `~/.config/git/` on every setup, independently of `--git-hooks`.
+`bootstrap-wsl.sh` links the shared Git guards (branch, ref, main-checkout and agent-attribution) and the Git hook template into Linux `~/.config/git/` on every setup, independently of `dt hooks`.
 It also links `git tidy` as `~/.local/bin/git-tidy`, as on macOS.
 It leaves `init.templateDir` and existing repository hooks for manual reconciliation.
 With no existing custom template, select it; preserve a different template and integrate its hooks after review:

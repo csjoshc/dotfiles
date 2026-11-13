@@ -34,12 +34,12 @@ class Phase3:
                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=300)
 
     def add(self, pack: Path, order: str = "50") -> subprocess.CompletedProcess[str]:
-        """What `--add-pack <pack> --order <order>` runs."""
+        """What `dt pack add <pack> --order <order>` runs before its setup."""
         return self.run('pack_add "$1" "$2" && packs_install_all', str(pack), order)
 
 
-def add_with_bootstrap(lib: Phase3, pack: Path, order: str) -> subprocess.CompletedProcess[str]:
-    return lib.box.result(lib.home, "--add-pack", str(pack), "--order", order)
+def add_with_dt(lib: Phase3, pack: Path, order: str) -> subprocess.CompletedProcess[str]:
+    return lib.box.dt(lib.home, "pack", "add", str(pack), "--order", order)
 
 
 def new_pack(root: Path, name: str) -> Path:
@@ -82,10 +82,10 @@ def test_a_dry_run_registers_and_links_nothing_but_plans_the_links(lib, acme):
 
 
 def test_the_wezterm_flag_plans_its_install_alongside_a_pack(sandbox, acme):
-    out = sandbox.run(sandbox.home("w"), "--add-pack", str(acme), "--wezterm", "--dry-run")
+    out = sandbox.dt(sandbox.home("w"), "pack", "add", str(acme), "--wezterm", "--dry-run").stdout
     assert has_line(r"wezterm@nightly|WezTerm installed", out), out
     # A whole-installer run: only bootstrap.sh decides whether WezTerm is planned.
-    out = sandbox.run(sandbox.home("n"), "--add-pack", str(acme), "--dry-run")
+    out = sandbox.dt(sandbox.home("n"), "pack", "add", str(acme), "--dry-run").stdout
     assert not has_line(r"wezterm@nightly|WezTerm installed", out), out
 
 
@@ -93,7 +93,7 @@ def test_adding_a_pack_links_each_piece_into_its_drop_in_point(sandbox, acme):
     # Installed, so harness/ creates and gates the pack's Claude profile.
     sandbox.stub("claude", "exit 0")
     h = sandbox.home("h")
-    sandbox.run(h, "--add-pack", str(acme))
+    sandbox.dt(h, "pack", "add", str(acme))
     links = {
         ".config/bootstrap/packs.d/50-acme-pack": acme,
         ".zshrc.d/50-acme-pack-example.zsh": acme / "shell/example.zsh",
@@ -154,8 +154,8 @@ def test_packs_install_in_order_and_a_new_order_replaces_the_entry(lib, tmp_path
 
 
 @pytest.mark.parametrize("folder, order, reason, add", [
-    # Through bootstrap.sh once, so its `pack_add ... || exit 1` keeps a test.
-    pytest.param("Nope", "50", "is not a directory", add_with_bootstrap, marks=pytest.mark.e2e, id="missing-folder"),
+    # Through dt once, so a refused registration is shown to have stopped before the setup.
+    pytest.param("Nope", "50", "is not a directory", add_with_dt, marks=pytest.mark.e2e, id="missing-folder"),
     pytest.param("BadName", "50", "must be lowercase", Phase3.add, id="uppercase-name"),
     pytest.param("alpha", "5", "--order must be two digits", Phase3.add, id="one-digit-order"),
 ])

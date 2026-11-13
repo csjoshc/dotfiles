@@ -338,7 +338,7 @@ Facts that do not fit a step:
   `config/cc-safety-net/policy.json` links to `~/.cc-safety-net/policy.json` and adds `~/.config/secrets`, `~/.config/sops` (the age key that unlocks the stores) and `~/.secrets` to its built-in `.env`, SSH and cloud-credential rules.
   `config/cc-safety-net/rules/` holds the `gh-gate` rulebook: `gh pr merge` and `gh pr review --approve|-a` are blocked, a second layer behind `skills/hooks/merge-gate.py`, which stays the policy authority.
   Its shell tokenizer also catches what the gate's regex does not (`gh.exe`, quote-split names); the gate alone covers the REST and GraphQL merge routes and `-R` before `pr`.
-  `guard_rules_sync` in `utils/lib/common.sh` copies it to `~/.cc-safety-net/rules/` on each bootstrap and `--fix-links` run; it is a copy, never a link, because cc-safety-net ignores a symlinked rule file without a word.
+  `guard_rules_sync` in `utils/lib/common.sh` copies it to `~/.cc-safety-net/rules/` on each bootstrap run and each `dt up` of the `git` or `agent-links` component; it is a copy, never a link, because cc-safety-net ignores a symlinked rule file without a word.
   It turns a linked rule file back into a real one, and dt reports a rulebook copy that differs from the repo's.
   `gh-gate/rulebook.json` is refreshed on every run; an existing `rule.json` is the user's and is kept, so it must list `gh-gate` (the status probe reports it when it does not).
   Gaps, by design of its exact-token rules: `gh -R o/r pr merge` is missed (an unknown option does not consume its value, so the rule fails open), and REST `gh api .../pulls/N/merge`, GraphQL merge mutations and `git push` to a protected branch cannot be expressed.
@@ -377,9 +377,9 @@ Seeding a vault:
 3. Open the vault once. Settings > Appearance: install theme `AnuPpuccin` and pick it. Settings > Community plugins: Obsidian installs every id in `community-plugins.json` when asked; `obsidian-excalidraw-plugin` is per vault and not listed.
 4. In `plugins/obsidian-git/data.json`, leave auto-sync off in a vault that already has files, and `disablePush: true` until the vault has a remote.
 
-Register and seed a Mac vault with `./bootstrap.sh --add-vault <vault-path>`.
+Register and seed a Mac vault with `dt vault add <vault-path>`.
 It fills missing settings and preserves differing files; `--update` explicitly refreshes shared settings.
-Use `--capture-vault <vault-path>` to copy reviewed vault changes back into `obsidian/`, and `--remove-vault <vault-path>` to unregister without deleting the vault.
+Use `dt vault capture <vault-path>` to copy reviewed vault changes back into `obsidian/`, and `dt vault remove <vault-path>` to unregister without deleting the vault.
 `dt` reports registered vault drift and missing shared settings.
 
 Rules:
@@ -392,7 +392,7 @@ Rules:
 Per-project notes store (optional):
 
 One vault holds the agent notes for every project, one folder per repo: `~/notes/<repo>`.
-Register it once with `./bootstrap.sh --add-vault ~/notes`; a vault per project also registers cleanly, because the project folder names differ.
+Register it once with `dt vault add ~/notes`; a vault per project also registers cleanly, because the project folder names differ.
 
 - The primary checkout reaches its folder through a symlink, never a copy: `mkdir -p .agent-local && ln -s ~/notes/<repo> .agent-local/notes`.
 - The link points inward, so Obsidian indexes only real files under `~/notes`; `.agent-local/` is in the global `git/ignore`, so the link is machine-local state that no clone carries.
@@ -411,8 +411,8 @@ Register it once with `./bootstrap.sh --add-vault ~/notes`; a vault per project 
   Audit with `skillshare sync --dry-run`, repair with `skillshare sync`; procedures and the forbidden commands are in `skills/sync/SKILLS.md`.
 - After skills and private config are in place, reconcile skill links and native MCP bindings using `docs/secrets-summary.md`.
   Bootstrap does not run the legacy MCP generator; do not overwrite scoped native entries with a bulk sync.
-  A definition with `"scope": "repo"` is the exception: `harness/repo_mcp.py` renders it into the project MCP files (`.mcp.json` for Claude and OMP, `.devin/mcp_config.local.json`, `opencode.json`) of every repo registered with `./bootstrap.sh --add-repo <dir>` (links in `~/.config/bootstrap/repos.d/`), adds those paths to the repo's git exclude file, and touches only the store's server names; a file the repo tracks is skipped.
-  Such a server belongs in no user-scope config, so a personal repo never loads it; `--remove-repo <dir>` takes the files back out.
+  A definition with `"scope": "repo"` is the exception: `harness/repo_mcp.py` renders it into the project MCP files (`.mcp.json` for Claude and OMP, `.devin/mcp_config.local.json`, `opencode.json`) of every repo registered with `dt repo add <dir>` (links in `~/.config/bootstrap/repos.d/`), adds those paths to the repo's git exclude file, and touches only the store's server names; a file the repo tracks is skipped.
+  Such a server belongs in no user-scope config, so a personal repo never loads it; `dt repo remove <dir>` takes the files back out.
   `dt` (the `packs` component) reports one that a user-scope config still declares, and a rendered command that is missing or launches through `uvx` or `npx`, which fail offline once their cache is emptied.
 - OpenCode CLI `2.2.3` or newer, installed through the upstream per-user installer under [Apps](#apps), not Homebrew.
   `~/.config/opencode/opencode.json` uses native V2 shapes; convert a V1 `provider`/`agent`/`tools` entry only when it has a V2 equivalent:

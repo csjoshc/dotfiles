@@ -158,7 +158,7 @@ class RepoMcpCase(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn("would", out)
         self.assertFalse((repo / ".mcp.json").exists())
-        # A dry run's pending --add-repo has no registry link yet; --repo still previews it.
+        # A dry run's pending dt repo add has no registry link yet; --repo still previews it.
         pending = self.root / "pending"
         pending.mkdir()
         subprocess.run(["git", "init", "-q", str(pending)], check=True)

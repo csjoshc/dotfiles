@@ -13,7 +13,7 @@
 #   skills/<name>/SKILL.md        definitions for approved native consumers, never shared imports
 #   shell/*.zsh                   ~/.zshrc.d/NN-<pack>-<file>
 #   mcp/*.json                    ~/.secrets/mcp.d/NN-<pack>-<file>; an entry with "scope": "repo"
-#                                 loads only in repos registered with --add-repo (harness/repo_mcp.py)
+#                                 loads only in repos registered with dt repo add (harness/repo_mcp.py)
 #   harness/*.json                ~/.config/bootstrap/harness.d/NN-<pack>-<file>: extra agent
 #                                 profiles, e.g. {"claude": ["~/.g-claude"]}, that harness/ adds its keys to
 #   git/gitconfig.local.example   copied to ~/.gitconfig.local when missing (first pack wins)
@@ -197,7 +197,7 @@ pack_install() { # pack_install <order> <name> <dir>
   PACK_WANTED=()
   echo "== pack $name (order $order) $dir"
   if [[ ! -d $dir ]]; then
-    echo "SKIP     $dir is missing; --remove-pack $name, or restore the folder"
+    echo "SKIP     $dir is missing; dt pack remove $name, or restore the folder"
     # Linux setup treats a missing registered pack as incomplete; dt reports it.
     if [[ $PACK_PLATFORM == linux ]]; then return 1; fi
     return 0
@@ -252,7 +252,7 @@ packs_install_all() {
     # shellcheck disable=SC2034  # read by bootstrap.sh
     if ! pack_install "$order" "$name" "$dir"; then INCOMPLETE=1; failed=1; fi
   done < <(packs_list)
-  (( n )) || echo "packs: none registered (--add-pack <dir>)"
+  (( n )) || echo "packs: none registered (dt pack add <dir>)"
   return "$failed"
 }
 

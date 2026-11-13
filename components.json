@@ -143,12 +143,13 @@
       "owns": [
         "bootstrap.sh",
         "git/**",
+        "utils/lib/admin.sh",
         "utils/lib/common.sh",
         "utils/lib/git_setup.sh",
         "utils/lib/links.sh"
       ],
       "check": ["utils/lib/check.sh", "base-links"],
-      "apply": ["./bootstrap.sh", "--fix-links"],
+      "apply": ["utils/lib/admin.sh", "fix-links"],
       "activate": {"kind": "none", "safe": true},
       "risk": "safe"
     },
@@ -162,17 +163,20 @@
         "config/**",
         "freebuff/**",
         "theme/claude-orange.json",
+        "utils/lib/admin.sh",
         "utils/lib/common.sh",
         "utils/lib/links.sh",
         "utils/tools/dt.py",
+        "utils/tools/dt_admin.py",
         "utils/tools/dt_core.py",
         "utils/tools/dt_process.py",
+        "utils/tools/dt_setup.py",
         "utils/tools/host_platform.py",
         "wezterm/codex-notify.sh",
         "wezterm/notify.sh"
       ],
       "check": ["utils/lib/check.sh", "base-links"],
-      "apply": ["./bootstrap.sh", "--fix-links"],
+      "apply": ["utils/lib/admin.sh", "fix-links"],
       "activate": {"kind": "none", "safe": true},
       "risk": "safe"
     },
@@ -245,7 +249,7 @@
       "check": null,
       "apply": null,
       "activate": {"kind": "restart", "safe": false,
-                   "hint": "run ./bootstrap.sh --add-vault <dir> --update per registered vault"},
+                   "hint": "run dt vault add <dir> --update per registered vault"},
       "risk": "safe"
     },
     {
@@ -432,8 +436,10 @@
         "utils/lib/common.sh",
         "utils/lib/links.sh",
         "utils/tools/dt.py",
+        "utils/tools/dt_admin.py",
         "utils/tools/dt_core.py",
         "utils/tools/dt_process.py",
+        "utils/tools/dt_setup.py",
         "utils/tools/host_platform.py",
         "utils/tools/python_runtime.py",
         "wezterm/herdr/**",

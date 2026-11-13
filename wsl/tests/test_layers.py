@@ -26,7 +26,7 @@ def copy_checkout(dst: Path) -> list[str]:
             continue  # deleted but still in the index
         (dst / rel).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(src, dst / rel, follow_symlinks=False)
-    # wsl_git_hooks installs only into a checkout, and utils/lib/skills.sh asks git what it tracks.
+    # linux_git_hooks installs only into a checkout, and utils/lib/skills.sh asks git what it tracks.
     subprocess.run(["git", "-C", str(dst), "init", "-q"], check=True, capture_output=True,
                    env=dict(os.environ, GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull))
     return pin_stub_skill(dst)
@@ -67,7 +67,7 @@ class LayersTests(unittest.TestCase):
         self.env['PATH'] = str(tools) + ':' + self.env.get('PATH', '/usr/bin:/bin')
 
     def run_layer(self, action, dry=0):
-        pre = 'set -euo pipefail; REPO=$1; DRY=$2; STAMP=test; INCOMPLETE=0; HOOKS=0; GITHOOKS=0; SYNC=1; source "$REPO/utils/lib/common.sh"; source "$REPO/wsl/lib/packs.sh"; source "$REPO/wsl/lib/agents.sh"; '
+        pre = 'set -euo pipefail; REPO=$1; DRY=$2; STAMP=test; INCOMPLETE=0; HOOKS=0; SYNC=1; source "$REPO/utils/lib/common.sh"; source "$REPO/wsl/lib/packs.sh"; source "$REPO/wsl/lib/agents.sh"; '
         return subprocess.run(["bash", "-c", pre + action, "test", str(self.repo), str(dry)], env=self.env, capture_output=True, text=True)
 
     def pack(self, name="private", order="50"):
@@ -205,15 +205,15 @@ class LayersTests(unittest.TestCase):
         gitleaks.write_text('#!/bin/bash\nexit 127\n')
         gitleaks.chmod(0o755)
         self.env.update(PATH=str(tools) + ":/usr/bin:/bin", HOOK_MARKER=str(marker))
-        self.assertNotEqual(self.run_layer("GITHOOKS=1; wsl_git_hooks").returncode, 0)
+        self.assertNotEqual(self.run_layer("linux_git_hooks").returncode, 0)
         self.assertFalse(marker.exists())
         gitleaks.write_text('#!/bin/bash\necho 8.30.1\n')
         gitleaks.chmod(0o755)
-        self.assertEqual(self.run_layer("GITHOOKS=1; wsl_git_hooks").returncode, 0)
+        self.assertEqual(self.run_layer("linux_git_hooks").returncode, 0)
         self.assertEqual(marker.read_text().splitlines(), ["install", "--hook-type", "pre-commit", "--hook-type",
                                                            "post-merge", "--hook-type", "post-rewrite"])
         self.env["HOOK_FAIL"] = "9"
-        self.assertNotEqual(self.run_layer("GITHOOKS=1; wsl_git_hooks").returncode, 0)
+        self.assertNotEqual(self.run_layer("linux_git_hooks").returncode, 0)
 
 
 if __name__ == "__main__":

@@ -215,7 +215,7 @@ jq ". - $REMOVE_PLUGINS_JSON" "$plugins"
                 $linuxVault = ConvertTo-BootstrapWslPath -Path $vault -Distro $Distro
                 $skipArg = 'BOOTSTRAP_SKIP_PLUGINS=' + ($skipped -join ',')
                 $removeArg = 'BOOTSTRAP_REMOVE_PLUGINS=' + ($script:BootstrapObsidianRemovedPlugins -join ',')
-                & wsl.exe --distribution $Distro --exec env $skipArg $removeArg bash "$linuxRepo/bootstrap-wsl.sh" --add-vault $linuxVault --update
+                & wsl.exe --distribution $Distro --exec env $skipArg $removeArg python3 -B "$linuxRepo/utils/tools/dt.py" vault add $linuxVault --update
                 if ($LASTEXITCODE -ne 0) { throw "Obsidian vault bootstrap failed for $vault (exit $LASTEXITCODE)" }
             }
         }
