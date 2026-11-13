@@ -50,11 +50,15 @@ keybindings:
         gh pr checkout {{.PrNumber}} --repo {{.RepoName}} &&
         echo "worktree: {{.RepoPath}}/.worktrees/pr-{{.PrNumber}}"
     # gh-dash shells out to `gh`, so git/gh-guard.sh sees these two with no terminal and refuses.
-    # Your keypress is the approval: the real gh runs in the terminal and asks its own questions.
-    # Agents never drive this TUI; the guard and the gh-gate rulebook still cover their shells.
+    # Your keypress is the approval, so the real gh runs them. Agents never drive this TUI; the
+    # guard and the gh-gate rulebook still cover their shells.
+    # Fixed flags mean merge never prompts; a failure waits for Enter so gh's error stays readable.
     - key: m
-      name: merge (real gh, no guard)
-      command: PATH=/opt/homebrew/bin:/usr/local/bin:$PATH gh pr merge {{.PrNumber}} --repo {{.RepoName}}
+      name: merge commit (real gh, no guard)
+      command: >
+        PATH=/opt/homebrew/bin:/usr/local/bin:$PATH GH_PROMPT_DISABLED=1
+        gh pr merge {{.PrNumber}} --repo {{.RepoName}} --merge --delete-branch=false
+        || { printf '\nmerge failed (above). Enter to return: '; read -r _; exit 1; }
     - key: v
       name: approve (real gh, no guard)
       command: >

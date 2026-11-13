@@ -38,7 +38,8 @@ States, activation and platform limits: [drift detection](docs/dt.md).
   Check with `gh extension list`; upgrade with `gh extension upgrade dash`.
   `c` on a PR checks it out into `.worktrees/pr-N` of the repo in `repoPaths` (add repos there), because the built-in checkout moves the primary clone off main.
   gh-dash runs `gh pr merge` and `gh pr review --approve` as child processes, which `git/gh-guard.sh` refuses without a terminal, so `m` and `v` are rebound to call the real gh ahead of it on PATH.
-  Your keypress is the only approval, and gh asks its own method question; agents never drive the TUI, and the guard and the gh-gate rulebook still cover their shells.
+  Your keypress is the only approval: `m` always makes a merge commit and keeps the branch, with no prompts, and pauses for Enter only when the merge fails.
+  Agents never drive the TUI, and the guard and the gh-gate rulebook still cover their shells.
 - Pins and why:
   - `uv` from Homebrew only. A copy from uv's own installer in `~/.local/bin` shadows it and goes stale.
   - `fzf` 0.48+ (zshrc uses `fzf --zsh`).
