@@ -130,7 +130,6 @@ def test_the_files_a_suite_loads_select_it():
 NOT_READS = {
     ("tests/bootstrap/fix_links_test.py", "wezterm/tmux"),
     ("tests/bootstrap/git_test.py", "utils/lib"),
-    ("tests/bootstrap/layers_test.py", "secrets/work.env.example"),
     ("tests/bootstrap/layers_test.py", "utils/lib"),
     ("tests/dt/hook_test.py", "zsh/zshrc"),
     ("tests/dt/real_repo_test.py", "docs/dt.md"),

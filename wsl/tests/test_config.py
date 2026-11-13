@@ -148,7 +148,6 @@ linux_agent_sync() { echo skill-sync; }
 wsl_agent_hooks() { echo wsl-notifications; }
 wsl_git_hooks() { echo git-hooks; }
 wsl_freebuff_build() { echo freebuff; }
-secrets_hint() { echo secrets-hint; }
 if [[ $2 == linux/lib/config.sh ]]; then
   linux_configure_shared wsl
 else
@@ -170,7 +169,7 @@ fi
         # The Freebuff step runs for real: the script sets no NO_PACKAGES, so this covers its default.
         self.assertEqual(wsl.stdout.splitlines(), [
             "runtime", "base-links", "login-shell", *shared,
-            "wsl-notifications", "git-hooks", "freebuff", "secrets-hint",
+            "wsl-notifications", "git-hooks", "freebuff",
             "Linux setup applied. Start login zsh; attach sessions with: tmux new-session -A -s main",
         ])
 

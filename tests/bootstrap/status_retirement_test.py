@@ -20,26 +20,18 @@ def test_wsl_setup_rejects_status_before_loading_configuration(sandbox):
     assert 'dt' in result.stderr
 
 
-def test_secret_advice_reads_names_without_running_env_file_code(sandbox):
+def test_secrets_check_reports_problems_without_running_env_file_code(sandbox):
     home = sandbox.home('advisory')
     store = home / '.config/secrets'
-    overlays = store / 'templates.d'
-    overlays.mkdir(parents=True)
-    (overlays / 'work.env.example').write_text('EXAMPLE_TOKEN=\n')
-    missing = sandbox.check(home, 'secrets')
-    assert missing.returncode == 0, missing.stderr
-    assert 'work.env is missing' in missing.stdout
+    store.mkdir(parents=True)
+    store.chmod(0o700)
     secret_file = store / 'work.env'
     marker = home / 'env-file-ran'
     secret_file.write_text(f'EXAMPLE_TOKEN=\ntouch "{marker}"\n')
+    secret_file.chmod(0o644)
     before = secret_file.read_bytes()
-    empty = sandbox.check(home, 'secrets')
-    assert empty.returncode == 0, empty.stderr
-    assert 'empty in work.env: EXAMPLE_TOKEN' in empty.stdout
+    result = sandbox.check(home, 'secrets')
+    assert result.returncode == 0, result.stderr
+    assert 'is mode 644' in result.stdout and 'secrets encrypt work' in result.stdout
     assert not marker.exists()
     assert secret_file.read_bytes() == before
-    secret_file.write_text('EXAMPLE_TOKEN="$(printf private-fixture)"\n')
-    expression = sandbox.check(home, 'secrets')
-    assert expression.returncode == 0, expression.stderr
-    assert 'unverified in work.env: EXAMPLE_TOKEN' in expression.stdout
-    assert 'private-fixture' not in expression.stdout + expression.stderr

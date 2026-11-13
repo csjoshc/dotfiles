@@ -163,12 +163,6 @@ def test_a_malformed_bindings_file_is_one_problem_not_a_crash(secrets_cli, secre
 
 
 @pytest.mark.pure
-def test_names_come_from_the_store_and_sops_lines_are_not_names(secrets_cli):
-    text = "A=1\nB=\nexport C=3\n# D=4\n  E=5\nsops_version=3.9.0\nsops_mac=ENC[x]\n1BAD=x\nF=a=b\n"
-    assert secrets_cli.store_names(text) == {"A": "set", "B": "empty", "C": "set", "E": "set", "F": "set"}
-
-
-@pytest.mark.pure
 def test_lint_names_a_bindings_file_someone_else_owns(secrets_cli, secrets_home, monkeypatch):
     monkeypatch.setattr(secrets_cli.os, "getuid", lambda: 0)
     assert [p for p, f in secrets_cli.binding_problems() if "not owned by you" in p]

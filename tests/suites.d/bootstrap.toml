@@ -19,7 +19,6 @@
   "utils/lib/common.sh",
   "utils/lib/links.sh",
   "utils/lib/packs.sh",
-  "utils/lib/secrets.sh",
   "utils/lib/status.sh",
   "utils/lib/vaults.sh",
   "wsl/lib/packages.sh",
@@ -53,7 +52,6 @@
   "utils/lib/common.sh",
   "utils/lib/links.sh",
   "utils/lib/packs.sh",
-  "utils/lib/secrets.sh",
   "utils/lib/status.sh",
   "utils/lib/vaults.sh",
   "utils/tools/dt.py",
@@ -93,7 +91,6 @@
   "utils/lib/common.sh",
   "utils/lib/links.sh",
   "utils/lib/packs.sh",
-  "utils/lib/secrets.sh",
   "utils/lib/status.sh",
   "utils/lib/vaults.sh",
   "work_template/*",
@@ -115,7 +112,6 @@
   "utils/lib/common.sh",
   "utils/lib/links.sh",
   "utils/lib/packs.sh",
-  "utils/lib/secrets.sh",
   "utils/lib/status.sh",
   "utils/lib/vaults.sh",
   "utils/tools/dt.py",
@@ -170,10 +166,8 @@
 ]
 "tests/bootstrap/secrets_cli_test.py" = [
   "bin/secrets.py",
-  "secrets/*",
   "skills/shared/credential_exec.py",
   "utils/lib/common.sh",
-  "utils/lib/secrets.sh",
   "utils/tools/secrets_advice.py",
 ]
 "tests/bootstrap/secrets_gates_test.py" = [
@@ -185,24 +179,9 @@
 ]
 "tests/bootstrap/secrets_run_test.py" = [
   "bin/secrets.py",
-  "secrets/*",
   "skills/shared/credential_exec.py",
   "tests/secrets_box.py",
   "utils/lib/common.sh",
-  "utils/lib/secrets.sh",
-  "utils/tools/secrets_advice.py",
-]
-"tests/bootstrap/secrets_test.py" = [
-  "bootstrap.sh",
-  "secrets/*",
-  "skills/shared/credential_exec.py",
-  "utils/lib/check.sh",
-  "utils/lib/common.sh",
-  "utils/lib/links.sh",
-  "utils/lib/packs.sh",
-  "utils/lib/secrets.sh",
-  "utils/lib/status.sh",
-  "utils/lib/vaults.sh",
   "utils/tools/secrets_advice.py",
 ]
 "tests/bootstrap/skills_sh_test.py" = [
@@ -216,7 +195,6 @@
   "utils/lib/common.sh",
   "utils/lib/links.sh",
   "utils/lib/packs.sh",
-  "utils/lib/secrets.sh",
   "utils/lib/status.sh",
   "utils/lib/vaults.sh",
   "utils/tools/secrets_advice.py",
@@ -228,7 +206,6 @@
   "utils/lib/common.sh",
   "utils/lib/links.sh",
   "utils/lib/packs.sh",
-  "utils/lib/secrets.sh",
   "utils/lib/status.sh",
   "utils/lib/vaults.sh",
 ]

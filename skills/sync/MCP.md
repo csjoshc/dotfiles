@@ -67,8 +67,7 @@ The repo tracks a clean copy, [references/mcp.example.json](references/mcp.examp
 1. From the dotfiles checkout root, run `mkdir -p ~/.secrets && chmod 700 ~/.secrets`, then `cp skills/sync/references/mcp.example.json ~/.secrets/mcp.json && chmod 600 ~/.secrets/mcp.json`.
 2. Keep the servers you use, set `enabled`, and replace the example URL.
 3. Declare credential ownership explicitly.
-   A private pack registers its variable-name templates through the existing overlay convention; values stay outside repositories.
-   `./bootstrap.sh --secrets` preserves values while preparing the owning work/personal stores.
+   Values stay in the owning work or personal store, outside repositories; `secrets edit <work|personal>` creates and changes it.
 4. Reconcile one approved consumer using the workflow below and the dotfiles checkout's `docs/secrets-summary.md`.
 
 Servers that belong to another repo do not go in the shared definition file.

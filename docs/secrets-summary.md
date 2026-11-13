@@ -43,7 +43,7 @@ A consumer is a binding in `~/.config/secrets/bindings.toml`: the store, an `env
 `secrets run <binding> -- <command>` delivers it without the command naming a store path, so an agent can call it past the safety-net path deny list; a program outside `allow`, or given as a path, is refused.
 The program is found in `~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin`, `/usr/bin` and `/bin`, never through the caller's `PATH`, and the child gets that fixed `PATH`, so a caller cannot put its own `npm` or `sops` first.
 The allow list limits which program starts, not what it does: `npm run`, `npm exec`, `make` and `git` hooks can all run code that prints the credentials, so allow the narrowest tool and treat a binding as access to that tool's account.
-`describe` and `lint` take names from the store itself, so a template entry is optional.
+`describe` and `lint` take names from the store itself; no template or pack declares them, and `secrets edit` creates a store that is missing.
 The credentials sit in the child's environment, not on its command line: a caller's shell expands `"$NPM_TOKEN"` before `secrets run` starts (it is empty there), and an argument holding `${...}` is refused.
 `lint` flags a binding that allows a shell or interpreter, which can print what it is handed, and a bindings file other users can write.
 The file lives under the directory the safety-net path deny and the harness `Read` and `Edit` denies cover, so an agent can run a binding but not widen one.

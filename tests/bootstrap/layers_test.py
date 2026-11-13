@@ -16,7 +16,7 @@ import pytest
 
 REPO = Path(__file__).resolve().parents[2]
 # bootstrap.sh's shell options and the libraries it sources before phase 3, so a pack fails as it would there.
-PACKS = 'set -euo pipefail; STAMP=none INCOMPLETE=0; for f in common secrets packs; do . "$REPO/utils/lib/$f.sh"; done; '
+PACKS = 'set -euo pipefail; STAMP=none INCOMPLETE=0; for f in common packs; do . "$REPO/utils/lib/$f.sh"; done; '
 
 
 class Phase3:
@@ -97,7 +97,6 @@ def test_adding_a_pack_links_each_piece_into_its_drop_in_point(sandbox, acme):
     links = {
         ".config/bootstrap/packs.d/50-acme-pack": acme,
         ".zshrc.d/50-acme-pack-example.zsh": acme / "shell/example.zsh",
-        ".config/secrets/templates.d/50-acme-pack-work.env.example": acme / "secrets/work.env.example",
         ".secrets/mcp.d/50-acme-pack-mcp.example.json": acme / "mcp/mcp.example.json",
         ".config/bootstrap/harness.d/50-acme-pack-profiles.json": acme / "harness/profiles.json",
         ".config/wezterm/local.lua": acme / "wezterm/local.lua",
@@ -111,9 +110,7 @@ def test_adding_a_pack_links_each_piece_into_its_drop_in_point(sandbox, acme):
     email = subprocess.run(["git", "config", "--file", str(local), "--get", "user.email"],
                            capture_output=True, text=True, timeout=30, check=False).stdout
     assert email == "", "the identity example is inert"
-    out = sandbox.run(h, "--secrets")
-    assert "EXAMPLE_TOKEN: empty" in out, out
-    assert oct((h / ".config/secrets/work.env").stat().st_mode & 0o777) == "0o600"
+    assert not os.path.lexists(h / ".config/secrets/templates.d"), "a pack declares no secret names; bindings do"
 
 
 @pytest.mark.slow

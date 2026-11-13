@@ -16,7 +16,7 @@ secrets [-h] {describe,lint,encrypt,edit,run}
 
 | Flag | Argument | Meaning |
 |---|---|---|
-| `command` | `{describe,lint,encrypt,edit,run}` | describe: how a tool gets a credential, and what each store holds; lint: check the setup; exit 1 and name each problem with its fix; encrypt: encrypt a plaintext store in place; edit: change values of an encrypted store in $EDITOR; run: run a command with one binding's credentials, never naming the store path |
+| `command` | `{describe,lint,encrypt,edit,run}` | describe: how a tool gets a credential, and what each store holds; lint: check the setup; exit 1 and name each problem with its fix; encrypt: encrypt a plaintext store in place; edit: change values of an encrypted store in $EDITOR; creates the store when it is missing; run: run a command with one binding's credentials, never naming the store path |
 
 ## secrets describe
 
@@ -56,7 +56,7 @@ secrets encrypt [-h] {work,personal}
 
 ## secrets edit
 
-Open an encrypted store in $EDITOR through sops, which re-encrypts it on save.
+Open an encrypted store in $EDITOR through sops, which re-encrypts it on save; creates it when missing.
 
 ```text
 secrets edit [-h] {work,personal}

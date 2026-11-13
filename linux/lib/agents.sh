@@ -25,15 +25,6 @@ linux_agent_sync() {
   echo "MCP bindings: reconcile native entries using docs/secrets-summary.md; no automatic rewrite"
 }
 
-# The shared helper uses BSD stat. Scope the compatibility function to a subshell.
-linux_secrets_setup() (
-  stat() {
-    if [[ ${1:-} == -f && ${2:-} == %Lp ]]; then shift 2; command stat -c %a -- "$@";
-    else command stat "$@"; fi
-  }
-  secrets_setup
-)
-
 linux_git_hooks() {
   ((GITHOOKS)) || return 0
   command -v pre-commit >/dev/null || { linux_layer_failure 'pre-commit is required for --git-hooks'; return 1; }

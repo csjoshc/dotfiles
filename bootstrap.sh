@@ -6,7 +6,7 @@
 #   4 sync    skill links and MCP definitions; native bindings are agent-reconciled
 # Usage: ./bootstrap.sh [--dry-run] [--add-pack <dir> [--order NN]]
 #          [--git-hooks] [--no-sync] [--wezterm] [--rex] [--local-llm]
-#        ./bootstrap.sh --secrets | --fix-links | --remove-pack <name>
+#        ./bootstrap.sh --fix-links | --remove-pack <name>
 #          | --add-vault <dir> [--update] | --capture-vault <dir> | --remove-vault <dir>
 #          (these run alone and exit)
 #   --add-pack     register a pack (a folder laid out as in utils/lib/packs.sh), then run as usual.
@@ -33,9 +33,6 @@
 #   --git-hooks    run `pre-commit install` in this repo, so the gitleaks hook runs on
 #                  commit and dt reports changes after a pull (writes .git/hooks/pre-commit,
 #                  pre-push, post-merge, post-rewrite; opt-in, like the other hooks).
-#   --secrets      only set up ~/.config/secrets/{work,personal}.env from templates plus pack
-#                  overlays (no brew, no links): creates missing files, appends names they lack,
-#                  fixes loose modes, reports set/empty names.
 #   --fix-links    repair base links and refresh managed git config; real
 #                  files and foreign links are reported, never moved aside or replaced
 #                  (the full run owns backing those up, and dt names them first).
@@ -43,7 +40,6 @@
 set -euo pipefail
 
 DRY=0
-SECRETS=0
 GITHOOKS=0
 WEZTERM=0
 REX=0
@@ -60,14 +56,13 @@ ADD_VAULT=""
 CAPTURE_VAULT=""
 REMOVE_VAULT=""
 UPDATE=0
-usage="use dt for status; setup accepts --dry-run, --local-llm, --add-pack <dir> [--order NN], --remove-pack <name>, --add-repo <dir>, --remove-repo <dir>, --add-vault <dir> [--update], --capture-vault <dir>, --remove-vault <dir>, --fix-links, --secrets, --no-sync, --wezterm, --rex and/or --git-hooks"
+usage="use dt for status; setup accepts --dry-run, --local-llm, --add-pack <dir> [--order NN], --remove-pack <name>, --add-repo <dir>, --remove-repo <dir>, --add-vault <dir> [--update], --capture-vault <dir>, --remove-vault <dir>, --fix-links, --no-sync, --wezterm, --rex and/or --git-hooks"
 while (( $# )); do
   case $1 in
     --dry-run) DRY=1 ;;
     --wezterm) WEZTERM=1 ;;
     --rex) REX=1 ;;
     --local-llm) LOCAL_LLM=1 ;;
-    --secrets) SECRETS=1 ;;
     --git-hooks) GITHOOKS=1 ;;
     --no-sync) SYNC=0 ;;
     --fix-links) FIXLINKS=1 ;;
@@ -93,7 +88,7 @@ vault_actions=0
 (( vault_actions <= 1 )) || { echo "choose one vault action"; exit 2; }
 if (( vault_actions )); then
   [[ -z $ADD_PACK && -z $REMOVE_PACK && -z $ADD_ORDER && $SYNC -eq 1 ]] &&
-    (( ! FIXLINKS && ! SECRETS && ! GITHOOKS && ! WEZTERM && ! REX )) || {
+    (( ! FIXLINKS && ! GITHOOKS && ! WEZTERM && ! REX )) || {
     echo "vault actions run alone (with --dry-run and optional --update)"; exit 2;
   }
 fi
@@ -102,7 +97,6 @@ REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 STAMP="$(date +%Y%m%d-%H%M%S)"
 . "$REPO/utils/lib/common.sh"
 . "$REPO/utils/lib/git_setup.sh"
-. "$REPO/utils/lib/secrets.sh"
 . "$REPO/utils/lib/packs.sh"
 . "$REPO/utils/lib/vaults.sh"
 . "$REPO/utils/lib/vscode.sh"
@@ -177,10 +171,6 @@ if [[ -n $CAPTURE_VAULT ]]; then vault_capture "$CAPTURE_VAULT"; exit; fi
 if [[ -n $REMOVE_VAULT ]]; then vault_remove "$REMOVE_VAULT"; exit; fi
 [[ -z $REMOVE_PACK ]] || { pack_remove "$REMOVE_PACK" || exit 1; exit 0; }
 [[ -z $REMOVE_REPO ]] || { repo_remove "$REMOVE_REPO" || exit 1; exit 0; }
-if (( SECRETS )); then
-  secrets_setup
-  exit 0
-fi
 
 [[ "$(uname -s)" == "Darwin" ]] || { echo "macOS only (Windows is not covered yet)"; exit 1; }
 
@@ -342,7 +332,6 @@ else
   echo "Done. Open a new WezTerm window. Machine-specific shell config goes in ~/.zshrc.d/*.zsh."
 fi
 echo "Check configuration and pending activation with dt."
-secrets_hint
 [[ -x $REPO/.git/hooks/pre-commit ]] || (( GITHOOKS )) || echo "The gitleaks pre-commit hook is not enabled in this repo: ./bootstrap.sh --git-hooks"
 dt_hooks=$(git -C "$REPO" rev-parse --path-format=absolute --git-path hooks 2>/dev/null || echo "$REPO/.git/hooks")
 [[ -e $dt_hooks/post-merge && -e $dt_hooks/post-rewrite ]] || (( GITHOOKS )) || echo "The dt post-merge hook is not enabled in this repo: ./bootstrap.sh --git-hooks"

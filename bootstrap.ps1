@@ -17,7 +17,6 @@ param(
     [string]$CaptureVault,
     [string]$RemoveVault,
     [switch]$Update,
-    [switch]$Secrets,
     [switch]$GitHooks,
     [switch]$AgentHooks
 )
@@ -36,9 +35,9 @@ try {
     }
     if ($Order -and (-not $AddPack -or $Order -notmatch '^[0-9]{2}$')) { throw 'Order needs AddPack and exactly two digits.' }
     if ($Update -and -not $AddVault) { throw 'Update only goes with AddVault.' }
-    $standalone = @([bool]$RemovePack, [bool]$AddVault, [bool]$CaptureVault, [bool]$RemoveVault, $Secrets).Where({ $_ }).Count
+    $standalone = @([bool]$RemovePack, [bool]$AddVault, [bool]$CaptureVault, [bool]$RemoveVault).Where({ $_ }).Count
     if ($standalone -gt 1 -or ($standalone -and ($AddPack -or $NoSync -or $NoPackages -or $SkipApps -or $GitHooks -or $AgentHooks))) {
-        throw 'RemovePack, vault actions and Secrets run alone (with Distro and optional DryRun).'
+        throw 'RemovePack and vault actions run alone (with Distro and optional DryRun).'
     }
     if (-not $DryRun) { Assert-BootstrapPrimaryCheckout -RepoRoot $PSScriptRoot }
     $appsModule = Join-Path $PSScriptRoot 'windows/lib/apps.ps1'
@@ -65,7 +64,6 @@ try {
         }
     }
     if ($Update) { $linuxArgs += '--update' }
-    if ($Secrets) { $linuxArgs += '--secrets' }
     if ($GitHooks) { $linuxArgs += '--git-hooks' }
     if ($AgentHooks) { $linuxArgs += '--agent-hooks' }
     # Windows drops the Importer plugin from vault seeds, comparisons and engine status.

@@ -12,7 +12,6 @@
 #   packages.linux                apt package names, one per line               (Linux)
 #   skills/<name>/SKILL.md        definitions for approved native consumers, never shared imports
 #   shell/*.zsh                   ~/.zshrc.d/NN-<pack>-<file>
-#   secrets/*.example             ~/.config/secrets/templates.d/NN-<pack>-<file> (names only)
 #   mcp/*.json                    ~/.secrets/mcp.d/NN-<pack>-<file>; an entry with "scope": "repo"
 #                                 loads only in repos registered with --add-repo (harness/repo_mcp.py)
 #   harness/*.json                ~/.config/bootstrap/harness.d/NN-<pack>-<file>: extra agent
@@ -34,8 +33,9 @@ PACKS_PENDING=()
 PACK_WANTED=()
 
 # Dirs a pack links into, one per line, scanned to find and remove links a pack no longer wants.
+# The templates.d entry is no longer linked into; it stays so a link an earlier run made is pruned.
 pack_dropins() {
-  printf '%s\n' "$HOME/.zshrc.d" "$SECRETS_OVERLAYS" "$HOME/.secrets/mcp.d" "$HOME/.config/bootstrap/harness.d" "$REPO/skills"
+  printf '%s\n' "$HOME/.zshrc.d" "$HOME/.config/secrets/templates.d" "$HOME/.secrets/mcp.d" "$HOME/.config/bootstrap/harness.d" "$REPO/skills"
   [[ $PACK_PLATFORM == linux ]] || printf '%s\n' "$HOME/.config/wezterm"
 }
 
@@ -221,7 +221,6 @@ pack_install() { # pack_install <order> <name> <dir>
   done
 
   for f in "$dir"/shell/*.zsh; do [[ ! -f $f ]] || pack_link "$f" "$HOME/.zshrc.d/$pfx-${f##*/}" || return; done
-  for f in "$dir"/secrets/*.example; do [[ ! -f $f ]] || pack_link "$f" "$SECRETS_OVERLAYS/$pfx-${f##*/}" || return; done
   for f in "$dir"/mcp/*.json; do [[ ! -f $f ]] || pack_link "$f" "$HOME/.secrets/mcp.d/$pfx-${f##*/}" || return; done
   for f in "$dir"/harness/*.json; do
     [[ ! -f $f ]] || pack_link "$f" "$HOME/.config/bootstrap/harness.d/$pfx-${f##*/}" || return
