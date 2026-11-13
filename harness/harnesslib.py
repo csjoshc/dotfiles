@@ -402,7 +402,7 @@ def find_guard(ctx: Context, part: str) -> tuple[Guard | None, list[Result]]:
     except Conflict as exc:
         return None, [Result(part, "conflict", str(exc))]
     if guard is None:
-        return None, [Result(part, "skip", "cc-safety-net is not installed (rerun bootstrap)")]
+        return None, [Result(part, "skip", "cc-safety-net is not installed (run dt setup)")]
     return guard, []
 
 

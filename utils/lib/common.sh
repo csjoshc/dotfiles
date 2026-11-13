@@ -167,16 +167,16 @@ guard_denies() {
 # rules silently then. dt calls this through utils/lib/check.sh; the installer hint names setup commands.
 guard_status() {
   if ! guard_denies "git reset --hard"; then
-    echo "DRIFT    cc-safety-net is missing or does not block (rerun bootstrap.sh, or bootstrap-wsl.sh in WSL)"
+    echo "DRIFT    cc-safety-net is missing or does not block (run dt setup)"
     return 1
   fi
   if ! guard_denies "gh pr merge 1"; then
-    echo "DRIFT    cc-safety-net does not block gh pr merge (rerun bootstrap.sh, or bootstrap-wsl.sh in WSL; ~/.cc-safety-net/rules/rule.json must list gh-gate, and the rules must be real files, not links)"
+    echo "DRIFT    cc-safety-net does not block gh pr merge (run dt setup; ~/.cc-safety-net/rules/rule.json must list gh-gate, and the rules must be real files, not links)"
     return 1
   fi
   # The probe passes on an old copy too, so a rule added after a pull would never go live.
   local installed=${CC_SAFETY_NET_HOME:-$HOME/.cc-safety-net}/rules/gh-gate/rulebook.json
   cmp -s "$REPO/config/cc-safety-net/rules/gh-gate/rulebook.json" "$installed" && return 0
-  echo "DRIFT    $installed is stale (rerun bootstrap.sh, or bootstrap-wsl.sh in WSL)"
+  echo "DRIFT    $installed is stale (run dt setup)"
   return 1
 }

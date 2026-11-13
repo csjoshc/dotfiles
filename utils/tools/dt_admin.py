@@ -1,7 +1,8 @@
 """`dt pack`, `dt repo`, `dt vault` and `dt hooks`: argument checks, then one utils/lib/admin.sh action.
 
-The shell library owns the work (DRY-021); this module turns paths absolute, because admin.sh runs from the
-repo root, and runs the full setup after `pack add`, so the new pack's profiles get the merge gate at once.
+The shell library owns the work (logic stays in shell: docs/decisions/setup-packs.md); this module turns paths
+absolute, because admin.sh runs from the repo root, and runs the full setup after `pack add`, so the new pack's
+profiles get the merge gate at once.
 """
 from __future__ import annotations
 
@@ -94,4 +95,6 @@ def main(argv: list[str], here: str, repo_root: Callable[[], str], is_primary: C
     code = subprocess.run(["bash", os.path.join(repo, "utils/lib/admin.sh"), *dry, *admin_argv(args)], cwd=repo).returncode
     if code or not (args.verb == "pack" and args.action == "add"):
         return code
-    return dt_setup.run_setup(repo, here, dry + dt_setup.setup_flags(args, here, skip=("--dry-run",)))
+    # Read only by a dry run: it registered nothing, so the setup is told which pack to plan (packs_install_all).
+    pending = {"PACK_PENDING_DIR": os.path.abspath(args.dir), "PACK_PENDING_ORDER": args.order or ""}
+    return dt_setup.run_setup(repo, here, dry + dt_setup.setup_flags(args, here, skip=("--dry-run",)), pending)

@@ -81,6 +81,14 @@ def test_a_dry_run_registers_and_links_nothing_but_plans_the_links(lib, acme):
     assert has_line(r"^link .*50-acme-pack-example\.zsh", out), out
 
 
+def test_a_dry_run_through_dt_plans_the_new_packs_links(sandbox, acme):
+    h = sandbox.home("p")
+    out = sandbox.dt(h, "pack", "add", str(acme), "--dry-run").stdout
+    assert not (h / ".config/bootstrap").exists(), "no registry entry"
+    assert has_line(r"^link .*50-acme-pack-example\.zsh", out), out
+    assert "packs: none registered" not in out, out
+
+
 def test_the_wezterm_flag_plans_its_install_alongside_a_pack(sandbox, acme):
     out = sandbox.dt(sandbox.home("w"), "pack", "add", str(acme), "--wezterm", "--dry-run").stdout
     assert has_line(r"wezterm@nightly|WezTerm installed", out), out

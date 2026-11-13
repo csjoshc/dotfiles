@@ -20,7 +20,7 @@ rex_setup() {
   if (( DRY )); then echo "[dry-run] rex/cli.sh config check, then config reload"; return 0; fi
   "$REPO/rex/cli.sh" config check >/dev/null || rc=$?
   if (( rc == 127 )); then
-    echo "rex: install the app and open it once, then rerun ./bootstrap.sh --rex for the themes (BOM.md, Rex)"
+    echo "rex: install the app and open it once, then run dt setup --rex for the themes (BOM.md, Rex)"
     return 0
   fi
   # shellcheck disable=SC2034  # read by bootstrap.sh

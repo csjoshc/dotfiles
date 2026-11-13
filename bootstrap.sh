@@ -110,7 +110,7 @@ if gh auth status >/dev/null 2>&1; then
     run gh extension install dlvhdr/gh-dash || INCOMPLETE=1
   fi
 else
-  echo "skip     gh-dash (gh is not logged in; run gh auth login, then ./bootstrap.sh)"
+  echo "skip     gh-dash (gh is not logged in; run gh auth login, then dt setup)"
 fi
 
 if (( WEZTERM )); then

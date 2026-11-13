@@ -95,7 +95,7 @@ skills_status() {
   if [[ $out != *[![:space:]]* ]] || ! drift=$(jq -r '.targets[] | select(.synced | not)
       | "\(.name)\t\(.error // "\([.items[] | select(.is_sync)] | length) to sync")"' <<<"$out" 2>/dev/null); then
     detail=$(printf '%s\n' "$out" | sed -n '/[[:alnum:]]/{s/^[^[:alnum:]]*//;p;q;}')
-    echo "DRIFT    skillshare diff failed: ${detail:-no output} (link the config with ./bootstrap.sh, or bootstrap-wsl.sh in WSL; not skillshare init)"
+    echo "DRIFT    skillshare diff failed: ${detail:-no output} (link the config with dt setup; not skillshare init)"
     return 1
   fi
   pins=$(skills_pins) || { echo "DRIFT    skills/.metadata.json cannot be read"; return 1; }
