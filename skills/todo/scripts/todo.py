@@ -23,7 +23,7 @@ import subprocess
 import sys
 import tempfile
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
 from enum import StrEnum
 from functools import cache
@@ -355,6 +355,19 @@ class Ticket:
             or self.fields.get("gate") == "true"
             or self.id in {"0G", "1G", "2G", "3G"}
         )
+
+
+@dataclass(frozen=True)
+class FeatureSeen:
+    """What Git and the disk showed of the feature worktree a DAG names, and origin's default branch.
+    It holds no conclusion; feature_errors() judges it. None means not probed: is_dir is read only for
+    a registered path, and the last three only inside one that is also a directory."""
+    default: str  # origin/HEAD's branch; "" when origin has none
+    registered: bool  # Git lists the path as a linked worktree
+    is_dir: bool | None = None
+    branch: str | None = None  # "" when HEAD is detached
+    tip: str | None = None
+    dirty: bool | None = None
 
 
 @dataclass
@@ -829,48 +842,81 @@ def safe_ticket_path(path: Path, root: Path) -> None:
         raise TodoError(f"symlink ticket path: {path}")
 
 
-def gather(dag: Path) -> Facts:
-    dag = dag.resolve()
-    text = read(dag)
-    header, entries = parse_dag(text)
+def primary_checkout(dag: Path, worktrees: list[dict[str, str]]) -> Path:
+    """The primary checkout, which Git lists first; the DAG must be one of its plans."""
+    if not worktrees:
+        raise TodoError("DAG repository has no primary worktree")
+    primary = Path(worktrees[0]["worktree"]).resolve()
+    contained(dag, primary / ".agent-local/plan", "DAG")
+    return primary
+
+
+def observe_drive(dag: Path, header: dict[str, str]) -> tuple[list[dict[str, str]], FeatureSeen]:
+    """Read only: Git's worktree records, and what Git and the disk show of the feature worktree the
+    header names. Past the listing nothing runs unless the DAG belongs to the primary, and nothing runs
+    inside the feature path unless it is registered and a directory."""
     listing = run(dag.parent, "worktree", "list", "--porcelain", "-z")
     worktrees = []
     for record in listing.split("\0\0"):
         fields = dict((line.split(" ", 1) + [""])[:2] for line in record.split("\0") if line)
         if "worktree" in fields:
             worktrees.append(fields)
-    if not worktrees:
-        raise TodoError("DAG repository has no primary worktree")
-    primary = Path(worktrees[0]["worktree"]).resolve()
-    contained(dag, primary / ".agent-local/plan", "DAG")
+    primary = primary_checkout(dag, worktrees)
     feature = absolute(header["Feature-Worktree"], "Feature-Worktree").resolve()
-    registered = next((item for item in worktrees[1:] if Path(item["worktree"]).resolve() == feature), None)
-    errors = []
-    tip = tree = ""
-    branch = header["Feature-Branch"]
+    registered = any(Path(item["worktree"]).resolve() == feature for item in worktrees[1:])
     default = run(primary, "symbolic-ref", "--quiet", "refs/remotes/origin/HEAD", allowed=(0, 1)).strip()
-    if branch in {"main", "master", "trunk", "dev", default.removeprefix("refs/remotes/origin/")}:
+    seen = FeatureSeen(default.removeprefix("refs/remotes/origin/"), registered,
+                       feature.is_dir() if registered else None)
+    if not seen.is_dir:
+        return worktrees, seen
+    return worktrees, replace(
+        seen,
+        branch=run(feature, "symbolic-ref", "--quiet", "--short", "HEAD", allowed=(0, 1)).strip(),
+        tip=run(feature, "rev-parse", "--verify", "HEAD").strip(),
+        dirty=bool(run(feature, "status", "--porcelain=v1", "--untracked-files=all").strip()),
+    )
+
+
+def feature_errors(header: dict[str, str], primary: Path, seen: FeatureSeen) -> tuple[str, ...]:
+    """Why the feature worktree is not the one the DAG names. status prints these; write verbs refuse on them."""
+    branch = header["Feature-Branch"]
+    feature = absolute(header["Feature-Worktree"], "Feature-Worktree").resolve()
+    errors = []
+    if branch in {"main", "master", "trunk", "dev", seen.default}:
         errors.append(f"Feature-Branch {branch} is a default branch")
-    if registered is None or not feature.is_dir():
+    if not seen.registered or not seen.is_dir:
         errors.append(f"Feature-Worktree {feature} is not a linked worktree of {primary}")
     else:
-        actual = run(feature, "symbolic-ref", "--quiet", "--short", "HEAD", allowed=(0, 1)).strip()
-        if actual != branch:
-            errors.append(f"Feature-Branch {branch} is not checked out at {feature} (found {actual or 'detached HEAD'})")
-        tip = run(feature, "rev-parse", "--verify", "HEAD").strip()
-        tree = run(feature, "rev-parse", "HEAD^{tree}").strip()
-        if run(feature, "status", "--porcelain=v1", "--untracked-files=all").strip():
+        if seen.branch != branch:
+            errors.append(
+                f"Feature-Branch {branch} is not checked out at {feature} (found {seen.branch or 'detached HEAD'})")
+        if seen.dirty:
             errors.append(f"Feature-Worktree {feature} is not clean")
+    return tuple(errors)
+
+
+def drive_facts(dag: Path, header: dict[str, str], entries: list[tuple[str, str | None]],
+                worktrees: list[dict[str, str]], seen: FeatureSeen) -> Facts:
+    """Facts from the parsed DAG, the tickets on disk and what observe_drive returned; starts no process."""
+    primary = primary_checkout(dag, worktrees)
     prd = dag.parent / "PRD.md"
     facts = Facts(
         tickets=load_tickets(primary, entries), primary=primary, dag=dag, header=header,
-        feature_errors=tuple(errors), feature_tip=tip, feature_tree=tree, default_ref=default,
+        feature_errors=feature_errors(header, primary, seen), feature_tip=seen.tip or "",
         prd=prd if prd.is_file() else None, worktrees=worktrees,
     )
     for ticket in facts.tickets:
         path = scratch_path(facts, ticket)
         ticket.scratch_present = path.exists() or any(item["worktree"] == str(path) for item in worktrees)
     return facts
+
+
+def gather(dag: Path) -> Facts:
+    """Where every verb starts: read the DAG, observe the repository, build Facts."""
+    dag = dag.resolve()
+    header, entries = parse_dag(read(dag))
+    worktrees, seen = observe_drive(dag, header)
+    return drive_facts(dag, header, entries, worktrees, seen)
 
 
 OWNED_KEYS = {

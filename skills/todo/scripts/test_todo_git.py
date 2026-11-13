@@ -12,6 +12,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 todo = importlib.import_module("todo")
+hand_built = importlib.import_module("hand_built")
 
 
 def setup_git(cwd, *args, input=None):
@@ -83,206 +84,61 @@ def world(built, tmp_path, monkeypatch):
     root = tmp_path / "world"
     enter_world(source, env, monkeypatch)
     relocate(source, root, ("feature", "other"))
-    return root, _plan_files(root)
-
-
-def _plan_files(root):
-    """The example plan and tickets A, B, C under the copied primary; returns the dag path."""
-    primary = root / "repo"
-    plan = primary / ".agent-local/plan/example"
-    tickets = primary / ".agent-local/tickets"
-    plan.mkdir(parents=True)
-    tickets.mkdir(parents=True)
-    (plan / "task-sequence.md").write_text(
-        f"Feature-Worktree: {root}/feature\nFeature-Branch: feature\nBaseline-Log: {plan}/base.log\n"
-        "| Ticket | Path |\n|---|---|\n| A | .agent-local/tickets/a.md |\n| B | - |\n"
-    )
-    for ticket_id in ("A", "B", "C"):
-        (tickets / f"{ticket_id.lower()}.md").write_text(
-            f"---\nid: {ticket_id}\ntitle: {ticket_id}\nStage: NEW\nDepends-On: []\n"
-            "Files:\n  - action: MODIFY\n    path: source.py\n---\n## Scope\nTest\n"
-        )
-    return plan / "task-sequence.md"
+    return root, hand_built.drive_files(root)
 
 
 def snapshot(root):
     return {str(path.relative_to(root)): path.read_bytes() for path in root.rglob("*") if path.is_file()}
 
 
-def test_named_drive_id_lookup_excludes_scratch_and_symlinks(world, capsys):
+@pytest.mark.parametrize("state", hand_built.FEATURE_STATES)
+def test_observed_feature_records_match_the_hand_built_ones(world, monkeypatch, state):
     root, dag = world
-    tickets = root / "repo/.agent-local/tickets"
-    (tickets / "named").mkdir()
-    (tickets / "b.md").rename(tickets / "named/b.md")
-    (tickets / "tdd").mkdir()
-    (tickets / "tdd/duplicate.md").write_bytes((tickets / "named/b.md").read_bytes())
-    (tickets / "escape").symlink_to(root / "other", target_is_directory=True)
-    (tickets / "alias.md").symlink_to(tickets / "named/b.md")
-    assert todo.main(["status", str(dag)]) == 0
-    assert "B\tStage=NEW\tstate=ready" in capsys.readouterr().out
-    (tickets / "named/duplicate.md").write_bytes((tickets / "named/b.md").read_bytes())
-    before = snapshot(root)
-    assert todo.main(["status", str(dag)]) == 1
-    assert "found 2" in capsys.readouterr().err
-    assert snapshot(root) == before
-
-
-@pytest.mark.parametrize("caller", ["feature", "other"])
-def test_status_reads_only_dag_tickets_from_primary_without_writes(world, monkeypatch, capsys, caller):
-    root, dag = world
-    monkeypatch.chdir(root / caller)
-    before = snapshot(root)
+    primary, feature = root / "repo", root / "feature"
+    expected = hand_built.feature_state(state, root, setup_git(primary, "rev-parse", "HEAD").strip())
+    if state == "another-branch":
+        setup_git(feature, "checkout", "-q", "-b", "elsewhere")
+    elif state == "detached":
+        setup_git(feature, "checkout", "-q", "--detach")
+    elif state == "dirty":
+        (feature / "untracked").write_text("dirty")
+    elif state == "default-branch":
+        setup_git(primary, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/feature")
+    elif state == "directory-gone":
+        shutil.rmtree(feature)
+    # The primary is the worktree Git lists first, wherever the caller stands.
+    monkeypatch.chdir(root / "other")
     calls = []
     real = todo.run
 
     def recording(cwd, *args, **kwargs):
-        calls.append(args)
-        return real(cwd, *args, **kwargs)
-
-    monkeypatch.setattr(todo, "run", recording)
-    assert todo.main(["status", str(dag)]) == 0
-    output = capsys.readouterr().out
-    assert f"Primary: {root}/repo\n" in output
-    assert "Feature identity: OK" in output
-    rows = [line for line in output.splitlines() if "\tStage=" in line]
-    assert [row.split("\t")[0] for row in rows] == ["A", "B"]
-    assert all("\tstate=ready\tWorktree=no\tBuilder-Result=-\tReview=-\tLanded=-" in row for row in rows)
-    assert calls and {args[0] for args in calls} <= {"worktree", "rev-parse", "symbolic-ref", "status"}
-    assert all(args[:3] == ("worktree", "list", "--porcelain") for args in calls if args[0] == "worktree")
-    assert snapshot(root) == before
-
-
-def test_status_warns_while_the_baseline_log_is_of_no_commit_on_the_feature_branch(world, capsys):
-    # The DAG's Baseline-Log header is updated by hand, so after a rebase it can keep naming a run of a
-    # tree the branch no longer holds.
-    root, dag = world
-    feature = root / "feature"
-    log = dag.parent / "base.log"
-
-    def warning():
-        assert todo.main(["status", str(dag)]) == 0
-        lines = [line for line in capsys.readouterr().out.splitlines() if line.startswith("WARNING: ")]
-        assert len(lines) <= 1
-        return lines[0] if lines else ""
-
-    assert f"missing Baseline-Log: {log}" in warning()
-    log.write_text(f"state={'0' * 40}\nsuite output\n")
-    tree = todo.run(feature, "rev-parse", "HEAD^{tree}").strip()
-    stale = warning()
-    assert "Baseline-Log is stale" in stale and f"state={'0' * 40}" in stale and f"state={tree}" in stale
-    log.write_text(f"state={tree}\nsuite output\n")
-    assert warning() == ""
-    # A landing adds a commit on top of the tested tree, so the log is still this branch's baseline:
-    # the drive runs it before the first wave and again only after a rebase.
-    (feature / "landed.py").write_text("value = 1\n")
-    setup_git(feature, "add", "landed.py")
-    setup_git(feature, "commit", "-qm", "landed work")
-    assert warning() == ""
-    # The default branch moving changes nothing until the feature is rebased onto it.
-    primary = root / "repo"
-    (primary / "moved.py").write_text("value = 2\n")
-    setup_git(primary, "add", "moved.py")
-    setup_git(primary, "commit", "-qm", "default moved")
-    setup_git(primary, "update-ref", "refs/remotes/origin/main", "HEAD")
-    assert warning() == ""
-    # The rebase rewrites the branch's commits: the tested tree is no longer one of them.
-    setup_git(feature, "rebase", "-q", "origin/main")
-    stale = warning()
-    assert "Baseline-Log is stale" in stale and f"state={tree}" in stale
-    log.write_text(f"state={todo.run(feature, 'rev-parse', 'HEAD^{tree}').strip()}\nsuite output\n")
-    assert warning() == ""
-
-
-@pytest.mark.parametrize("problem", ["missing-header", "ambiguous-id", "outside-path", "symlink", "mismatched-id",
-                                    "missing-ticket", "foreign-dependency", "cycle", "duplicate-field"])
-def test_status_refuses_invalid_drive_without_partial_output_or_writes(world, capsys, problem):
-    root, dag = world
-    tickets = root / "repo/.agent-local/tickets"
-    if problem == "missing-header":
-        dag.write_text("| Ticket | Intent |\n|---|---|\n| A | one |\n")
-    elif problem == "ambiguous-id":
-        (tickets / "duplicate.md").write_bytes((tickets / "b.md").read_bytes())
-    elif problem == "outside-path":
-        dag.write_text(dag.read_text().replace(".agent-local/tickets/a.md", "../outside.md"))
-    elif problem == "symlink":
-        (tickets / "link.md").symlink_to(root / "other/.git")
-        dag.write_text(dag.read_text().replace(".agent-local/tickets/a.md", ".agent-local/tickets/link.md"))
-    elif problem == "mismatched-id":
-        dag.write_text(dag.read_text().replace(".agent-local/tickets/a.md", ".agent-local/tickets/c.md"))
-    elif problem == "missing-ticket":
-        dag.write_text(dag.read_text().replace(".agent-local/tickets/a.md", ".agent-local/tickets/missing.md"))
-    elif problem == "foreign-dependency":
-        (tickets / "a.md").write_text((tickets / "a.md").read_text().replace("Depends-On: []", "Depends-On: [C]"))
-    elif problem == "cycle":
-        for ticket_id, dep in (("a", "B"), ("b", "A")):
-            path = tickets / f"{ticket_id}.md"
-            path.write_text(path.read_text().replace("Depends-On: []", f"Depends-On: [{dep}]"))
-    else:
-        (tickets / "a.md").write_text((tickets / "a.md").read_text().replace("Stage: NEW", "Stage: NEW\nStage: BUILD"))
-    before = snapshot(root)
-    assert todo.main(["status", str(dag)]) == 1
-    output = capsys.readouterr()
-    assert not output.out
-    assert output.err.startswith("todo: ")
-    if problem == "missing-header":
-        assert all(key in output.err for key in ("Feature-Worktree", "Feature-Branch", "Baseline-Log"))
-    assert snapshot(root) == before
-
-
-@pytest.mark.parametrize(("change", "expected"), [
-    ("primary", "not a linked worktree"), ("branch", "checked out"), ("dirty", "not clean"),
-    ("default", "default branch"), ("missing", "not a linked worktree"),
-])
-def test_feature_identity_is_reported_as_fact(world, capsys, change, expected):
-    root, dag = world
-    if change == "primary":
-        dag.write_text(dag.read_text().replace(f"{root}/feature", f"{root}/repo"))
-    elif change == "branch":
-        dag.write_text(dag.read_text().replace("Feature-Branch: feature", "Feature-Branch: other"))
-    elif change == "dirty":
-        (root / "feature/untracked").write_text("dirty")
-    elif change == "default":
-        setup_git(root / "repo", "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/feature")
-    else:
-        dag.write_text(dag.read_text().replace(f"{root}/feature", f"{root}/absent"))
-    before = snapshot(root)
-    assert todo.main(["status", str(dag)]) == 0
-    output = capsys.readouterr().out
-    assert "Feature identity: FAIL" in output and expected in output
-    assert snapshot(root) == before
-
-
-def test_brief_commands_read_only_git_and_match_ticket_inputs(world, monkeypatch, capsys):
-    root, dag = world
-    tickets = root / "repo/.agent-local/tickets"
-    sha = todo.run(root / "feature", "rev-parse", "HEAD").strip()
-    path = tickets / "a.md"
-    path.write_text(path.read_text().replace(
-        "Stage: NEW", f"Stage: BUILD\nWorktree: {root}/other\nBranch: other\nBase: {sha}\n"
-        f"Builder-Result: COMPLETE {sha} (2026-11-05T12:00:00Z)\nReport: {root}/report.md"
-    ))
-    calls = []
-    real = todo.run
-
-    def recording(cwd, *args, **kwargs):
-        calls.append(args)
+        calls.append((cwd, args))
         return real(cwd, *args, **kwargs)
 
     monkeypatch.setattr(todo, "run", recording)
     before = snapshot(root)
-    assert todo.main(["brief", str(dag), "review", "A"]) == 0
-    review = capsys.readouterr().out
-    assert f"**Ticket:** {path}" in review and f"**Commit:** {sha}" in review
+    assert todo.observe_drive(dag, expected.header) == (expected.worktrees, expected.seen)
+    # Nothing runs inside a feature path that is not a registered directory.
+    probes = [(feature, ("symbolic-ref", "--quiet", "--short", "HEAD")), (feature, ("rev-parse", "--verify", "HEAD")),
+              (feature, ("status", "--porcelain=v1", "--untracked-files=all"))]
+    assert calls == [(dag.parent, ("worktree", "list", "--porcelain", "-z")),
+                     (primary, ("symbolic-ref", "--quiet", "refs/remotes/origin/HEAD")),
+                     *(probes if expected.seen.tip else [])]
     assert snapshot(root) == before
-    path.write_text(path.read_text().replace("Stage: BUILD", "Stage: COMPLETE"))
-    gate = tickets / "b.md"
-    gate.write_text(gate.read_text().replace("Stage: NEW", "Stage: NEW\nType: integration-gate")
-                    .replace("Depends-On: []", "Depends-On: [A]"))
+
+
+def test_a_refusal_exits_1_with_the_reason_on_stderr_and_writes_nothing(world, capsys):
+    # red-first: exempt preservation; main's refusal is unchanged, and the cases that showed it now run without Git
+    root, dag = world
+    for name, dependency in (("a", "B"), ("b", "A")):
+        path = root / f"repo/.agent-local/tickets/{name}.md"
+        path.write_text(path.read_text().replace("Depends-On: []", f"Depends-On: [{dependency}]"))
     before = snapshot(root)
-    assert todo.main(["brief", str(dag), "gate", "B"]) == 0
-    output = capsys.readouterr().out
-    assert f"**Slice tickets:** {path}" in output and "GATE B: PASS" in output
-    assert calls and {args[0] for args in calls} <= {"worktree", "rev-parse", "symbolic-ref", "status"}
+    for argv in (["status", str(dag)], ["brief", str(dag), "review", "A"], ["dispatch", str(dag), "A"],
+                 ["record", str(dag), "RESULT: A BUILD stopped"], ["land", str(dag), "A"]):
+        assert todo.main(argv) == 1
+        output = capsys.readouterr()
+        assert (output.out, output.err) == ("", "todo: dependency cycle at A\n")
     assert snapshot(root) == before
 
 
@@ -991,7 +847,7 @@ def reviewed_source(built, tmp_path_factory):
     with pytest.MonkeyPatch.context() as patch:
         enter_world(source, env, patch)
         relocate(source, root, ("feature", "other"))
-        world_dag = _plan_files(root)
+        world_dag = hand_built.drive_files(root)
         prepare_dispatch((root, world_dag))
         with contextlib.redirect_stdout(io.StringIO()):
             assert todo.main(["dispatch", str(world_dag), "A"]) == 0
@@ -1023,14 +879,6 @@ def landing_log(dag, scratch, code=0, name="wave"):
     log.write_text(f"state={todo.run(scratch, 'rev-parse', 'HEAD^{tree}').strip()}\nexternal check\n")
     Path(str(log) + ".exit").write_text(f"{code}\n")
     return log
-
-
-def test_status_ignores_malformed_ids_outside_the_drive(world, capsys):
-    root, dag = world
-    (root / "repo/.agent-local/tickets/foreign.md").write_text("---\nid: [broken\n---\n")
-    assert todo.main(["status", str(dag)]) == 0
-    rows = [line.split("\t")[0] for line in capsys.readouterr().out.splitlines() if "\tStage=" in line]
-    assert rows == ["A", "B"]
 
 
 @pytest.mark.slow
