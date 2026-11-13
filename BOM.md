@@ -157,7 +157,7 @@ Link targets are relative to each destination where the platform supports it.
 | `freebuff/agents/verifier.ts` | `~/.agents/verifier.ts` (runs checks and reports) | `bootstrap.sh` / `bootstrap-wsl.sh` |
 | `bin/memory-context.sh` | `~/.local/bin/agent-memory-context` | `bootstrap.sh` |
 | `bin/notes-store-check.sh` | `~/.local/bin/notes-store-check` | `bootstrap.sh` |
-| `bin/secrets.py` | `~/.local/bin/secrets` (describe, lint, encrypt and edit the credential stores) | `bootstrap.sh` |
+| `bin/secrets.py` | `~/.local/bin/secrets` (describe, lint, encrypt, edit and run with the credential stores) | `bootstrap.sh` |
 | `config/global-agent-rules.md` | `~/AGENTS.md` (the one global agent memory file; the memory skill edits it through this link) | `bootstrap.sh` |
 | `~/AGENTS.md` | `~/.codex/AGENTS.md`, `~/.config/opencode/AGENTS.md`, `~/.AGENTS.md` | `bootstrap.sh` |
 

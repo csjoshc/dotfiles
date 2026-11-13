@@ -11,12 +11,12 @@ Source: `bin/secrets.py`.
 Describe, check and encrypt the credential stores that agents and MCP servers read. Names only, never a value.
 
 ```text
-secrets [-h] {describe,lint,encrypt,edit}
+secrets [-h] {describe,lint,encrypt,edit,run}
 ```
 
 | Flag | Argument | Meaning |
 |---|---|---|
-| `command` | `{describe,lint,encrypt,edit}` | describe: how a tool gets a credential, and what each store holds; lint: check the setup; exit 1 and name each problem with its fix; encrypt: encrypt a plaintext store in place; edit: change values of an encrypted store in $EDITOR |
+| `command` | `{describe,lint,encrypt,edit,run}` | describe: how a tool gets a credential, and what each store holds; lint: check the setup; exit 1 and name each problem with its fix; encrypt: encrypt a plaintext store in place; edit: change values of an encrypted store in $EDITOR; run: run a command with one binding's credentials, never naming the store path |
 
 ## secrets describe
 

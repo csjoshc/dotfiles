@@ -39,6 +39,16 @@ A plaintext store still reads, and `secrets lint` reports it; WSL keeps plaintex
 On WSL, the Linux-side consumer and credential path take priority.
 Never export a store globally, print values, copy them into config, or fall back across accounts.
 `skills/shared/credential_exec.py` is the one tested launch boundary: it decrypts in memory and delivers only the variables a consumer names.
+A consumer is a binding in `~/.config/secrets/bindings.toml`: the store, an `env` map of the names the tool reads to the names the store holds, and the programs it may run.
+`secrets run <binding> -- <command>` delivers it without the command naming a store path, so an agent can call it past the safety-net path deny list; a program outside `allow`, or given as a path, is refused.
+`describe` and `lint` take names from the store itself, so a template entry is optional.
+
+```toml
+[npm]
+store = "work"
+env = { NODE_AUTH_TOKEN = "GIT_READ_NPM", NPM_TOKEN = "GIT_READ_NPM" }
+allow = ["npm", "npx"]
+```
 
 ## Per-consumer procedure
 
