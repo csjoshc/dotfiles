@@ -118,7 +118,8 @@ class Box:
         self.personal = write_private(self.dir / "personal.env", f"PERSONAL_TOKEN={FAKE}_personal\n")
         self.bindings = write_private(self.dir / "bindings.toml", BINDINGS)
         self.bin = root / "bin"
-        write_private(self.bin / "probe", PROBE, 0o700)
+        # secrets run resolves a program from fixed directories, ~/.local/bin among them, never the caller's PATH.
+        write_private(root / ".local/bin/probe", PROBE, 0o700)
         write_private(self.bin / "secrets", f"#!{sys.executable}\nimport runpy, sys\nsys.argv[0] = {str(CLI)!r}\n"
                       f"runpy.run_path({str(CLI)!r}, run_name='__main__')\n", 0o700)
 

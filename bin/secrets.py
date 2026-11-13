@@ -12,6 +12,7 @@ import base64
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -32,7 +33,8 @@ COMMANDS = {"describe": "how a tool gets a credential, and what each store holds
             "run": "run a command with one binding's credentials, never naming the store path"}
 BINDING_KEYS = {"store", "env", "allow"}
 # A shell or interpreter in `allow` can print the token it is handed, which defeats the allow list.
-INTERPRETERS = frozenset({"sh", "bash", "zsh", "dash", "fish", "env", "python", "node", "perl", "ruby"})
+INTERPRETERS = frozenset({"sh", "bash", "zsh", "dash", "fish", "env", "python", "node", "perl", "ruby",
+                          "npx", "xargs", "find", "make", "awk", "ssh"})
 
 
 def directory() -> Path:
@@ -137,6 +139,11 @@ def load_bindings() -> dict[str, dict]:
     return data
 
 
+def trusted_dirs() -> list[str]:
+    """Where `run` looks for a program, in order, and what the child gets as PATH; never the caller's PATH."""
+    return [str(Path.home() / ".local/bin"), "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"]
+
+
 def launch_error(label: str, binding: dict, command: list[str]) -> str | None:
     """Why `command` may not run under this binding, or None."""
     if not command:
@@ -174,7 +181,13 @@ def run_command(argv: list[str]) -> int:
     if error:
         print(f"secrets: {error}", file=sys.stderr)
         return 1
-    descriptor = launch_descriptor(binding, command)
+    # A caller's PATH could put its own `npm` or `sops` first, and either would be handed the credentials.
+    os.environ["PATH"] = os.pathsep.join(trusted_dirs())
+    program = shutil.which(command[0], path=os.environ["PATH"])
+    if not program:
+        print(f"secrets: {command[0]} is not in {', '.join(trusted_dirs())}", file=sys.stderr)
+        return 1
+    descriptor = launch_descriptor(binding, [program, *command[1:]])
     try:
         credential_exec.run(["--descriptor", base64.b64encode(json.dumps(descriptor).encode()).decode()])
     except credential_exec.Failure as exc:
@@ -226,6 +239,8 @@ def binding_problems() -> list[tuple[str, str]]:
     if not path.is_file():
         return []
     found: list[tuple[str, str]] = []
+    if path.stat().st_uid != os.getuid():
+        found.append((f"{path} is not owned by you, so its owner can widen what a binding may run", f"chown $USER {path}"))
     if path.stat().st_mode & 0o022:
         found.append((f"{path} is writable by other users, who could widen what a binding may run", f"chmod 600 {path}"))
     try:

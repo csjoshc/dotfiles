@@ -127,7 +127,8 @@ def test_lint_names_a_bindings_file_other_users_can_write(secrets_cli, secrets_h
 
 
 @pytest.mark.pure
-@pytest.mark.parametrize("program", ["sh", "bash", "zsh", "env", "python", "python3", "python3.12", "node", "perl", "ruby"])
+@pytest.mark.parametrize("program", ["sh", "bash", "zsh", "env", "python", "python3", "python3.12", "node", "perl", "ruby",
+                                     "npx", "xargs", "find", "make", "awk", "ssh"])
 def test_lint_names_a_shell_or_interpreter_in_an_allow_list(secrets_cli, secrets_home, program):
     bindings_file(secrets_home, f'[a]\nstore = "work"\nallow = ["{program}"]\nenv = {{ A = "TOKEN" }}\n')
     assert [p for p, f in secrets_cli.binding_problems() if f"allows {program}" in p]
@@ -165,3 +166,16 @@ def test_a_malformed_bindings_file_is_one_problem_not_a_crash(secrets_cli, secre
 def test_names_come_from_the_store_and_sops_lines_are_not_names(secrets_cli):
     text = "A=1\nB=\nexport C=3\n# D=4\n  E=5\nsops_version=3.9.0\nsops_mac=ENC[x]\n1BAD=x\nF=a=b\n"
     assert secrets_cli.store_names(text) == {"A": "set", "B": "empty", "C": "set", "E": "set", "F": "set"}
+
+
+@pytest.mark.pure
+def test_lint_names_a_bindings_file_someone_else_owns(secrets_cli, secrets_home, monkeypatch):
+    monkeypatch.setattr(secrets_cli.os, "getuid", lambda: 0)
+    assert [p for p, f in secrets_cli.binding_problems() if "not owned by you" in p]
+
+
+@pytest.mark.pure
+def test_programs_resolve_only_from_fixed_directories(secrets_cli, secrets_home):
+    dirs = secrets_cli.trusted_dirs()
+    assert dirs[0] == str(secrets_home / ".local/bin") and all(d.startswith("/") for d in dirs)
+    assert not any(d.endswith(("/tmp", "/.")) or d == "" for d in dirs)

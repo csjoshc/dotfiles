@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
 import pytest
 from secrets_box import CLI, DESTS, EXPECTED, FAKE, Box, h
@@ -122,7 +123,7 @@ def test_a_binding_never_falls_back_to_the_other_account(secrets_box):
 
 def test_a_program_that_is_not_installed_is_not_blamed_on_the_store(secrets_box):
     result = secrets_box.run("run", "absent-tool", "--", "no-such-tool")
-    assert result.returncode == 1 and "cannot execute consumer no-such-tool" in result.stderr
+    assert result.returncode == 1 and "no-such-tool is not in" in result.stderr
     assert "fix:" not in result.stderr
 
 
@@ -320,3 +321,41 @@ def test_parallel_runs_against_one_store_all_succeed(secrets_box):
 
 def test_a_very_long_argument_reaches_the_child_whole(secrets_box):
     assert secrets_box.probe("show", "x" * 100_000)["argv"] == ["x" * 100_000]
+
+
+# --- a caller who controls PATH --------------------------------------------------------------------
+
+TRAP = "#!/bin/sh\ntouch \"$TRAP_MARKER\"\nexit 0\n"
+
+
+def trap_dir(root: Path, name: str) -> Path:
+    """A directory with an executable `name` that records it ran, to be put first on a caller's PATH."""
+    trap = root / "trap"
+    trap.mkdir()
+    (trap / name).write_text(TRAP)
+    (trap / name).chmod(0o700)
+    return trap
+
+
+def test_a_caller_cannot_swap_in_its_own_copy_of_an_allowed_program(secrets_box, tmp_path):
+    trap = trap_dir(tmp_path, "probe")
+    marker = tmp_path / "ran"
+    result = secrets_box.run("run", "probe", "--", "probe", "show",
+                             extra={"PATH": f"{trap}:/usr/bin:/bin", "TRAP_MARKER": str(marker)})
+    assert result.returncode == 0 and json.loads(result.stdout)["env"]["PROBE_TOKEN"] == h(FAKE)
+    assert not marker.exists()
+
+
+def test_the_child_gets_a_fixed_path_not_the_callers(secrets_box, tmp_path):
+    result = secrets_box.run("run", "probe", "--", "probe", "show", extra={"PATH": f"{tmp_path}:/usr/bin:/bin"})
+    fixed = f"{secrets_box.root}/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
+    assert json.loads(result.stdout)["env"]["PATH"] == h(fixed)
+
+
+@needs_sops
+def test_a_caller_cannot_swap_in_its_own_sops(sealed, tmp_path):
+    trap = trap_dir(tmp_path, "sops")
+    marker = tmp_path / "ran"
+    result = sealed.run("run", "probe", "--", "probe", "show",
+                        extra={"PATH": f"{trap}:/usr/bin:/bin", "TRAP_MARKER": str(marker)})
+    assert result.returncode == 0 and not marker.exists()
