@@ -23,5 +23,6 @@
   "tests/dt/dt_platform_test.py",
 ]
 "tests/dt/secrets_advice_test.py" = []
+"tests/dt/setup_test.py" = []
 "tests/dt/status_test.py" = []
 "tests/dt/up_test.py" = []

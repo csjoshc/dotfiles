@@ -23,6 +23,7 @@ Each component is `ok`, `changed`, `unknown`, `drift`, `pending-activation` or `
 Every flag is listed in [dt flags](./cli/dt.md).
 
 `up` records a component in `~/.local/state/dotfiles/applied.json` only after the component's own check passes.
+`dt setup` reruns the full setup for this platform (`bootstrap.sh` on macOS, `bootstrap-wsl.sh` on Linux and WSL) from the primary checkout; native Windows uses `bootstrap.ps1`. Its flags are in [dt setup flags](./cli/dt-setup.md).
 `dt up --record` stamps the same way without running apply or activation; a full bootstrap runs it last, except as a `dt up` apply step.
 Restarting a live service is never automatic: `up` leaves it `pending-activation` with a hint.
 Run apply operations from the primary checkout.
