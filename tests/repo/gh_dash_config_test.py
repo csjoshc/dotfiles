@@ -37,6 +37,18 @@ def test_merge_and_approve_keys_reach_the_real_gh(config: dict):
         assert verb in " ".join(keys[key]["command"].split())
 
 
+def test_merge_key_never_prompts_and_pauses_only_on_failure(config: dict):
+    # gh asks for a method and branch deletion without flags; a failure must stay on screen.
+    command = " ".join({k["key"]: k for k in config["keybindings"]["prs"]}["m"]["command"].split())
+    assert "--merge" in command
+    assert "--squash" not in command and "--rebase" not in command
+    assert "--delete-branch" in command
+    assert "GH_PROMPT_DISABLED=1" in command
+    assert "|| {" in command and "read -r" in command and "exit 1" in command
+    for unsafe in (" & ", "nohup", "disown", "HeadRefName"):
+        assert unsafe not in command, unsafe
+
+
 def test_the_config_is_linked_on_the_mac():
     links = (REPO / "utils/lib/links.sh").read_text()
     assert 'config/gh-dash/config.yml   "$HOME/.config/gh-dash/config.yml"' in links
