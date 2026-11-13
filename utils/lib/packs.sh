@@ -246,6 +246,8 @@ pack_install() { # pack_install <order> <name> <dir>
 # Installs every registered pack in NN order; returns 1 (and sets INCOMPLETE) if any failed.
 packs_install_all() {
   local order name dir n=0 failed=0
+  # dt pack add --dry-run wrote no registration, so it names the pack and this dry run plans it too.
+  if ((DRY)) && [[ -n ${PACK_PENDING_DIR:-} ]]; then pack_add "$PACK_PENDING_DIR" "${PACK_PENDING_ORDER:-$PACK_DEFAULT_ORDER}" >/dev/null || true; fi
   while read -r order name dir; do
     [[ -n $order ]] || continue
     n=$((n + 1))

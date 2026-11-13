@@ -8,7 +8,6 @@
 "." = [
   ".pre-commit-config.yaml",
   "Brewfile",
-  "bootstrap.sh",
 ]
 bin = [
   "bin/secrets.py",

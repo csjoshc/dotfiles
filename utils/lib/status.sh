@@ -133,7 +133,7 @@ rex_status() {
     || { echo "WRONG    $REX_LINK does not link to $REPO/rex/init.lua"; rc=1; }
   for (( i = 0; i < ${#REX_SETTINGS[@]}; i += 3 )); do
     rex_setting_is "${REX_SETTINGS[@]:i:3}" && continue
-    echo "DRIFT    defaults $REX_DOMAIN ${REX_SETTINGS[i]} is not ${REX_SETTINGS[i + 2]} (rerun ./bootstrap.sh --rex)"
+    echo "DRIFT    defaults $REX_DOMAIN ${REX_SETTINGS[i]} is not ${REX_SETTINGS[i + 2]} (run dt setup --rex)"
     rc=1
   done
   # 127: the app has not installed its server yet, so nothing can load the file.
@@ -146,7 +146,7 @@ rex_status() {
 # as /update does for the other agents, and the live tests are what catch a breaking release.
 omp_status() {
   PATH="$HOME/.local/bin:$PATH" omp --version >/dev/null 2>&1 && return 0
-  echo "DRIFT    omp is missing (rerun ./bootstrap.sh)"
+  echo "DRIFT    omp is missing (run dt setup)"
   return 1
 }
 

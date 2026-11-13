@@ -28,6 +28,12 @@ class RecordTests(DtCase):
         self.assertIn("b: not recorded, check failed", result.stdout)
         self.assertEqual(self.states(), {"a": "ok", "b": "unknown", "c": "ok"})
 
+    def test_record_runs_each_check_once(self):
+        runs = self.base / "check-runs"
+        self.set_manifest(component("a", check=sh(f"echo run >> '{runs}'")))
+        self.assertEqual(self.record().returncode, 0)
+        self.assertEqual(runs.read_text().count("run"), 1)
+
     def test_record_never_stamps_activation(self):
         self.set_manifest(component("a", check=["true"], activate={"kind": "reload", "safe": True,
                                                                    "command": ["true"]}))

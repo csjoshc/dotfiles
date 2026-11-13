@@ -50,10 +50,10 @@ def setup_parser(here: str) -> argparse.ArgumentParser:
     return parser
 
 
-def run_setup(repo: str, here: str, flags: list[str]) -> int:
+def run_setup(repo: str, here: str, flags: list[str], extra: dict[str, str] | None = None) -> int:
     """Run this platform's bootstrap script in the foreground and return its exit code."""
     # Without DT_PARENT the bootstrap ends with dt up --record; a dt setup started by dt still records.
-    env = {k: v for k, v in os.environ.items() if k != "DT_PARENT"}
+    env = {**{k: v for k, v in os.environ.items() if k != "DT_PARENT"}, **(extra or {})}
     # No timeout and the terminal's stdin: bootstrap may wait on the Homebrew password or an SSH passphrase.
     try:
         return subprocess.run(["bash", os.path.join(repo, SETUP_SCRIPTS[here][1]), *flags], cwd=repo, env=env).returncode

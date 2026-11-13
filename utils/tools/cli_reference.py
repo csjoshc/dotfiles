@@ -101,13 +101,18 @@ def index(pages: list[tuple[str, str]]) -> str:
     return FRONT + "\n".join(lines) + "\n"
 
 
+# A page that holds several commands; any other page takes its first heading as its title.
+TITLES = {"dt-pack": "dt pack", "dt-repo-vault-hooks": "dt repo, vault and hooks"}
+
+
 def render() -> dict[str, str]:
     os.environ["COLUMNS"] = "1000"  # usage never wraps, so output does not depend on the terminal
     pages: dict[str, str] = {}
+    titles: list[tuple[str, str]] = []
     for name, source, builders in CLIS:
         module = load(source)
-        pages[f"{name}.md"] = page(builders[0][0], source, [(h, getattr(module, b)(*a)) for h, b, *a in builders])
-    titles = [(name, builders[0][0]) for name, _, builders in CLIS]
+        titles.append((name, TITLES.get(name, builders[0][0])))
+        pages[f"{name}.md"] = page(titles[-1][1], source, [(h, getattr(module, b)(*a)) for h, b, *a in builders])
     pages["index.md"] = index(titles)
     return pages
 

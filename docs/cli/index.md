@@ -8,8 +8,8 @@ Each page lists a command's usage and flags as its `--help` prints them.
 
 - [utils/tools/agent_local_prune.py](./agent-local-prune.md)
 - [dt](./dt.md)
-- [dt pack add (macOS)](./dt-pack.md)
-- [dt repo add (macOS only)](./dt-repo-vault-hooks.md)
+- [dt pack](./dt-pack.md)
+- [dt repo, vault and hooks](./dt-repo-vault-hooks.md)
 - [dt setup](./dt-setup.md)
 - [harness/apply.py](./harness-apply.md)
 - [utils/tools/harness_probe.py](./harness-probe.md)

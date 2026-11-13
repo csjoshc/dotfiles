@@ -67,6 +67,15 @@ class AdminTests(DtCase):
                 self.assertEqual(self.run_dt(*args, platform=platform).returncode, 2)
         self.assertEqual(self.calls(), [])
 
+    def test_a_word_that_is_not_a_leading_command_is_an_error_not_the_drift_report(self):
+        for args in (["vaults", "add", "x"], ["hook"], ["--json", "up"]):
+            with self.subTest(args=args):
+                result = self.run_dt(*args)
+                self.assertEqual(result.returncode, 2)
+                self.assertIn(f"unexpected '{args[-1] if args[0] == '--json' else args[0]}'", result.stderr)
+                self.assertEqual(result.stdout, "")
+        self.assertEqual(self.calls(), [])
+
     def test_a_linked_worktree_may_only_dry_run(self):
         self.git("add", "-A")
         self.git("commit", "-q", "-m", "fakes")  # a linked worktree checks out only what is committed
