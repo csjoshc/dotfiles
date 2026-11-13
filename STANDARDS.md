@@ -19,7 +19,7 @@ The project decisions below override shared standards.
   - Commit signing is off for this repo by design (`commit.gpgsign=false` in the repo and account config); do not propose enabling it.
   - WezTerm is the only Windows frontend; do not propose retiring WezTerm.
   - No wrapper CLI, no flag per setup step; a new tool is a Brewfile or `BOM.md` line.
-- **Static analysis:** commits are blocked by pre-commit hooks (`gitleaks`, `ruff --fix`, `mypy`, `edit-check`, `shellcheck -S warning` for bash, `selene` for Lua). Run everything: `pre-commit run -a`. Enable per clone: `pre-commit install` (or `./bootstrap.sh --git-hooks`).
+- **Static analysis:** commits are blocked by pre-commit hooks (`gitleaks`, `ruff --fix`, `mypy`, `edit-check`, `shellcheck -S warning` for bash, `selene` for Lua). Run everything: `pre-commit run -a`. Enable per clone: `pre-commit install` (or `dt hooks`).
   Mechanical rules become hooks or lint config; judgement calls go here.
   Shellcheck runs at the warning tier; `.shellcheckrc` disables only the tests' `$(cmd; echo $?)` and `VAR= cmd` idioms (SC2319, SC1007); zsh files are excluded (shellcheck does not parse zsh).
   mypy runs with `check_untyped_defs`, so the bodies of unannotated functions are type-checked too.

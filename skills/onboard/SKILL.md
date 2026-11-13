@@ -121,7 +121,7 @@ Worktrees get no link of their own: `notes-store-check` resolves them through th
 
 Register a vault that must survive machines once with the platform's dotfiles entry point:
 
-- Mac or Linux outside WSL: `~/dotfiles/bootstrap.sh --add-vault ~/notes`.
+- Mac or Linux outside WSL: `dt vault add ~/notes`.
 - WSL or native Windows: run `./bootstrap.ps1 -AddVault 'C:\Users\<user>\notes'` from the Windows dotfiles checkout in native PowerShell, using the confirmed Windows path.
   Close Obsidian first; this native entry point also registers and verifies the Windows app's startup vault.
 

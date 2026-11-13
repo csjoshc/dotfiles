@@ -7,7 +7,7 @@ tags: [decisions, skills, harness]
 
 Work MCP servers lived in every user-scope config, so a personal repo paid ~2.5k tokens of MCP route index on each turn.
 
-**Decision:** packs mark `"scope": "repo"`; `harness/repo_mcp.py` renders it into project-local MCP files for repos registered with `bootstrap.sh --add-repo`.
+**Decision:** packs mark `"scope": "repo"`; `harness/repo_mcp.py` renders it into project-local MCP files for repos registered with `bootstrap.sh --add-repo` (since 2026-11, `dt repo add`).
 A `~/.config/bootstrap/repos.d/` registry drives re-render when paths change.
 
 Rejected: per-harness launcher (Devin has no config-dir override), committed project MCP files (team repos, machine paths), per-repo hand edits (stale after first path change).

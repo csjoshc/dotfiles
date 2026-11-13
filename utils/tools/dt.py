@@ -3,6 +3,7 @@
 
 `dt` and `dt --json` are read-only. `dt up` applies what changed and is the only writer of the ledger.
 `dt setup` reruns this platform's bootstrap script, which ends by recording through `dt up --record`.
+`dt pack`, `dt repo`, `dt vault` and `dt hooks` run one utils/lib/admin.sh action (dt_admin.py).
 
 Adapters live here (git-aware hasher, ledger reader, check runner, render); the rules live in dt_core.
 Never run this file with python3 -I: that drops the script directory from sys.path and dt_core
@@ -42,6 +43,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any
 
+import dt_admin
 import dt_core
 import dt_process
 import dt_setup
@@ -533,8 +535,11 @@ def main(argv: list[str]) -> int:
         return up_main(argv[1:])
     if argv[:1] == ["lint"]:
         return lint_main(argv[1:])
+    here = PLATFORMS.get(sys.platform, sys.platform)
     if argv[:1] == ["setup"]:
-        return dt_setup.main(argv[1:], PLATFORMS.get(sys.platform, sys.platform), repo_root, is_primary_checkout)
+        return dt_setup.main(argv[1:], here, repo_root, is_primary_checkout)
+    if argv[:1] in (["pack"], ["repo"], ["vault"], ["hooks"]):
+        return dt_admin.main(argv, here, repo_root, is_primary_checkout)
     args = main_parser().parse_args(argv)
     if args.hook:
         try:

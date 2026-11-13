@@ -24,6 +24,8 @@ Every flag is listed in [dt flags](./cli/dt.md).
 
 `up` records a component in `~/.local/state/dotfiles/applied.json` only after the component's own check passes.
 `dt setup` reruns the full setup for this platform (`bootstrap.sh` on macOS, `bootstrap-wsl.sh` on Linux and WSL) from the primary checkout; native Windows uses `bootstrap.ps1`. Its flags are in [dt setup flags](./cli/dt-setup.md).
+`dt pack add|remove`, `dt repo add|remove` (macOS), `dt vault add|capture|remove` and `dt hooks` replace the bootstrap admin flags; `dt pack add` registers the pack, then reruns the full setup.
+Their flags are in [dt pack](./cli/dt-pack.md) and [dt repo, vault and hooks](./cli/dt-repo-vault-hooks.md); on native Windows, `bootstrap.ps1 -AddPack`, `-RemovePack`, `-AddVault`, `-CaptureVault`, `-RemoveVault` and `-GitHooks` run them in WSL.
 `dt up --record` stamps the same way without running apply or activation; a full bootstrap runs it last, except as a `dt up` apply step.
 Restarting a live service is never automatic: `up` leaves it `pending-activation` with a hint.
 Run apply operations from the primary checkout.
@@ -62,7 +64,7 @@ Native Windows guard integrations stay unsupported; see [Windows hooks and guard
 
 ## Git hooks and secrets advice
 
-`./bootstrap.sh --git-hooks` and `./bootstrap-wsl.sh --git-hooks` opt into a read-only `post-merge` and `post-rewrite` report.
+`dt hooks` (macOS and WSL) opts into a read-only `post-merge` and `post-rewrite` report.
 Run Git in the environment that installed the shared checkout's pre-commit hook.
 `dt` prints the problems `secrets lint` finds, such as loose modes, a plaintext store or a binding whose value is missing, without failing the component and never printing values.
 Status reads literal assignments without sourcing env files; shell expressions are reported as unverified.

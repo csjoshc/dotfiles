@@ -229,7 +229,7 @@ $global:hostInstalled = @{}
         result, calls = self.run_host("-AddVault 'C:\\Notes\\My Vault'", apps=True)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn(['vault-startup', 'C:\\Notes\\My Vault', True], calls)
-        seed_index = next(i for i, c in enumerate(calls) if '--add-vault' in c)
+        seed_index = next(i for i, c in enumerate(calls) if c[-4:-2] == ['vault', 'add'])
         self.assertLess(calls.index(['closed']), seed_index)
         self.assertLess(seed_index, next(i for i, c in enumerate(calls) if c[0] == 'vault-startup'))
         self.assertFalse(any(c[0] == 'winget' for c in calls))
@@ -322,16 +322,36 @@ $global:hostInstalled = @{}
         self.assertEqual(calls[-1], ['wsl', '--distribution', 'Ubuntu-24.04', '--exec', 'env',
                                     'BOOTSTRAP_SKIP_PLUGINS=obsidian-excalidraw-plugin',
                                     'BOOTSTRAP_REMOVE_PLUGINS=obsidian-importer',
-                                    'BOOTSTRAP_WSL_WINDOWS_HOST=1', 'bash', '/mnt/c/repo space & dollar$/dotfiles/bootstrap-wsl.sh',
-                                    '--remove-pack', 'name & $x; literal'])
+                                    'BOOTSTRAP_WSL_WINDOWS_HOST=1', 'python3', '-B',
+                                    '/mnt/c/repo space & dollar$/dotfiles/utils/tools/dt.py',
+                                    'pack', 'remove', 'name & $x; literal'])
         self.assertFalse(any('install' in c for c in calls))
+
+    def test_add_pack_runs_dt_pack_add_with_the_setup_options_then_the_windows_steps(self):
+        result, calls = self.run_host("-AddPack x -Order 07 -NoSync -AgentHooks -SkipApps")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        linux = [c for c in calls if 'BOOTSTRAP_WSL_WINDOWS_HOST=1' in c]
+        self.assertEqual([c[c.index('BOOTSTRAP_WSL_WINDOWS_HOST=1') + 1:] for c in linux], [
+            ['python3', '-B', '/mnt/c/repo space & dollar$/dotfiles/utils/tools/dt.py', 'pack', 'add',
+             '/mnt/c/repo space & dollar$/dotfiles', '--order', '07', '--no-sync', '--agent-hooks']])
+
+    def test_git_hooks_runs_dt_hooks_after_the_full_linux_run(self):
+        result, calls = self.run_host("-GitHooks -SkipApps")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        linux = [c[c.index('BOOTSTRAP_WSL_WINDOWS_HOST=1') + 1:] for c in calls if 'BOOTSTRAP_WSL_WINDOWS_HOST=1' in c]
+        self.assertEqual(linux, [['bash', '/mnt/c/repo space & dollar$/dotfiles/bootstrap-wsl.sh'],
+                                 ['python3', '-B', '/mnt/c/repo space & dollar$/dotfiles/utils/tools/dt.py', 'hooks']])
+        result, calls = self.run_host("-GitHooks -SkipApps", fail='wsl')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('WSL bootstrap failed (exit 37)', result.stderr)
+        self.assertFalse(any('hooks' in c for c in calls))
 
     @drive_letters
     def test_windows_action_path_is_converted(self):
         result, calls = self.run_host("-AddVault 'C:\\vault space & $x' -Update")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertTrue(any(c[-1] == 'C:\\vault space & $x' and 'wslpath' in c for c in calls))
-        self.assertEqual(calls[-1][-3:], ['--add-vault', '/mnt/c/repo space & dollar$/dotfiles', '--update'])
+        self.assertEqual(calls[-1][-4:], ['vault', 'add', '/mnt/c/repo space & dollar$/dotfiles', '--update'])
 
     def test_distro_spaces_and_metacharacters_are_literal_arguments(self):
         distro = 'Ubuntu space & $x; literal'

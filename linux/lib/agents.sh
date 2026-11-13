@@ -25,11 +25,10 @@ linux_agent_sync() {
   echo "MCP bindings: reconcile native entries using docs/secrets-summary.md; no automatic rewrite"
 }
 
-linux_git_hooks() {
-  ((GITHOOKS)) || return 0
-  command -v pre-commit >/dev/null || { linux_layer_failure 'pre-commit is required for --git-hooks'; return 1; }
+linux_git_hooks() { # dt hooks, through utils/lib/admin.sh
+  command -v pre-commit >/dev/null || { linux_layer_failure 'pre-commit is required for dt hooks'; return 1; }
   command -v gitleaks >/dev/null && gitleaks version >/dev/null || {
-    linux_layer_failure 'working Linux gitleaks is required for --git-hooks'; return 1;
+    linux_layer_failure 'working Linux gitleaks is required for dt hooks'; return 1;
   }
   [[ -e $REPO/.git && -f $REPO/.pre-commit-config.yaml ]] || return 0
   if ((DRY)); then echo "[dry-run] pre-commit install in $REPO";

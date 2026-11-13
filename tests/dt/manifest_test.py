@@ -100,8 +100,8 @@ def test_every_check_sh_name_is_run_by_a_component():
 
 
 def test_no_hint_or_title_sends_the_user_to_a_bootstrap_script():
-    """dt setup is the rerun. obsidian's hint names the vault refresh flag until dt gets a vault verb."""
+    """dt setup is the rerun and dt vault the vault refresh, so no hint names a bootstrap script."""
     named = [e["id"] for e in manifest()["components"]
              for text in (e.get("title", ""), (e.get("activate") or {}).get("hint", ""))
              if re.search(r"bootstrap(-wsl)?\.sh|rerun bootstrap", text)]
-    assert named == ["obsidian"]
+    assert named == []

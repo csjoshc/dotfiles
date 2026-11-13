@@ -1,6 +1,6 @@
-"""bootstrap.sh vault actions against a throwaway home and the sandbox's repo copy.
+"""dt vault against a throwaway home and the sandbox's repo copy.
 
---capture-vault writes into that copy, so this checkout's obsidian/ is never touched.
+dt vault capture writes into that copy, so this checkout's obsidian/ is never touched.
 """
 
 import os
@@ -20,12 +20,12 @@ def test_a_vault_can_be_registered_updated_captured_and_removed(sandbox):
     env = {"BOOTSTRAP_VAULTS_DIR": str(vaults), "BOOTSTRAP_OBSIDIAN_BASE": str(base)}
 
     def run(*args: str):
-        return sandbox.result(home, *args, env=env)
+        return sandbox.dt(home, "vault", *args, env=env)
 
     def vault_drift(status: str) -> list[str]:
         return [line for line in status.splitlines() if line.startswith("DRIFT")]
 
-    added = run("--add-vault", str(vault))
+    added = run("add", str(vault))
     assert added.returncode == 0, added.stdout
     link = vaults / "notes"
     assert link.is_symlink()
@@ -41,7 +41,7 @@ def test_a_vault_can_be_registered_updated_captured_and_removed(sandbox):
     assert status.returncode == 1 and any("appearance.json" in line for line in vault_drift(status.stdout)), status.stdout
     assert any(line.startswith("vault  notes ") and line.endswith("missing=0") for line in status.stdout.splitlines()), status.stdout
 
-    updated = run("--add-vault", str(vault), "--update")
+    updated = run("add", str(vault), "--update")
     assert updated.returncode == 0, updated.stdout
     assert (vault / ".obsidian/appearance.json").read_text() != '{"theme":"local"}\n'
     assert "obsidian-excalidraw-plugin" in (vault / ".obsidian/community-plugins.json").read_text()
@@ -53,12 +53,12 @@ def test_a_vault_can_be_registered_updated_captured_and_removed(sandbox):
                for line in quiet.stdout.splitlines()), quiet.stdout
 
     (vault / ".obsidian/appearance.json").write_text('{"theme":"captured"}\n')
-    captured = run("--capture-vault", str(vault))
+    captured = run("capture", str(vault))
     assert captured.returncode == 0, captured.stdout
     assert (base / "appearance.json").read_text() == '{"theme":"captured"}\n'
     assert base.is_relative_to(sandbox.root)
 
-    removed = run("--remove-vault", str(vault))
+    removed = run("remove", str(vault))
     assert removed.returncode == 0, removed.stdout
     assert not link.is_symlink() and not link.exists()
     assert vault.is_dir()

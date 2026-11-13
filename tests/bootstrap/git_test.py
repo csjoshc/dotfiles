@@ -1,7 +1,7 @@
 """~/.gitconfig and the repo's git hooks: a real local file with a managed block, never a link into the repo.
 
 The cases run utils/lib/git_setup.sh in bash against a throwaway REPO and HOME with a stub gh and pre-commit;
-two bootstrap.sh runs check that the full run and --git-hooks call it.
+a bootstrap.sh run and a dt hooks run check that only dt hooks calls it.
 """
 
 import os
@@ -204,11 +204,10 @@ def test_only_a_repo_with_a_pre_commit_config_gets_every_hook_type_and_a_dry_run
     assert git_setup.hooks() == [f"{repo} install {HOOK_TYPES}"]
 
 
-def test_git_hooks_install_only_with_the_flag_and_only_in_repos_with_a_config(sandbox):
-    # red-first: exempt characterization of the --git-hooks wiring, cut to one dry run.
-    # The full run without the flag is test_a_full_run_...'s; the library tests cover a real install.
+def test_dt_hooks_installs_the_hooks_in_this_checkout(sandbox):
+    # One dry run through dt; the full run installs none (test_a_full_run_...), the library tests a real install.
     h = sandbox.home("hooks")
-    out = sandbox.run(h, "--dry-run", "--git-hooks")
+    out = sandbox.dt(h, "hooks", "--dry-run").stdout
     assert has_line(rf"^hook +pre-commit install in {re.escape(str(sandbox.repo))}$", out), out
 
 

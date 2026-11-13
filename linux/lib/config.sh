@@ -29,24 +29,3 @@ linux_configure_shared() {
     claude.safety codex.safety devin.safety opencode.safety omp.safety claude.lint devin.lint omp.lint opencode.lint || return
   linux_agent_sync || return
 }
-
-linux_config_action() {
-  local action=$1 value=$2 order=$3 update=$4
-  case $action in
-    add-pack) pack_add "$value" "$order" ;;
-    remove-pack)
-      [[ $value =~ ^[a-z0-9][a-z0-9_-]*$ ]] || { echo 'pack: invalid name' >&2; return 2; }
-      pack_remove "$value" ;;
-    add-vault|capture-vault|remove-vault)
-      linux_command git && linux_command jq || {
-        echo 'vault: Linux git and jq are required; run the package setup first' >&2; return 1;
-      }
-      case $action in
-        add-vault)
-          if ((update)); then vault_add "$value" update; else vault_add "$value"; fi ;;
-        capture-vault) vault_capture "$value" ;;
-        remove-vault) vault_remove "$value" ;;
-      esac ;;
-    *) echo "unknown configuration action: $action" >&2; return 2 ;;
-  esac
-}

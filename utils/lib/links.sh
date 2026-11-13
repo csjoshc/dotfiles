@@ -1,5 +1,5 @@
 # shellcheck shell=bash
-# The base layer's link tables and their path helper, shared by bootstrap.sh (install, --fix-links),
+# The base layer's link tables and their path helper, shared by bootstrap.sh (install) and utils/lib/admin.sh (fix-links),
 # utils/lib/status.sh and wsl/lib/shell.sh. Needs REPO.
 
 # Every link the installs own, as source then target: SHARED_LINKS on both platforms, MAC_LINKS on the
@@ -100,4 +100,27 @@ base_links_install() {
     run mkdir -p "$HOME/.claude"
     (( DRY )) || printf '@%s/AGENTS.md\n' "$HOME" > "$HOME/.claude/CLAUDE.md"
   fi
+}
+
+# Repairs missing base links. A real file or a
+# foreign link at a destination is reported and left alone. Every base link ok counts toward success.
+fix_links() {
+  local i src dst ok=0 skip=0
+  for (( i = 0; i < ${#BASE_LINKS[@]}; i += 2 )); do
+    abs_src "${BASE_LINKS[i]}"
+    src=$REPLY dst=${BASE_LINKS[i + 1]}
+    if [[ -L $dst ]] && link_target_matches "$dst" "$src"; then
+      link_to "$src" "$dst" backup
+      ok=$((ok + 1)); continue
+    fi
+    if [[ -e $dst || -L $dst ]]; then
+      echo "SKIP     $dst exists and is not a link to $src; fix it by hand"
+      skip=$((skip + 1))
+      continue
+    fi
+    link_to "$src" "$dst" backup
+    ok=$((ok + 1))
+  done
+  echo "base links ok=$ok skip=$skip"
+  (( skip == 0 ))
 }

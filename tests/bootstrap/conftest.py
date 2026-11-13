@@ -179,7 +179,18 @@ class Sandbox:
 
     def result(self, home: Path, *args: str, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
         """Runs bootstrap.sh as `home`'s user; stdout holds stdout and stderr interleaved."""
-        cmd = [str(self.repo / "bootstrap.sh"), *args]
+        return self._as_user([str(self.repo / "bootstrap.sh"), *args], home, env)
+
+    def dt(self, home: Path, *args: str, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
+        """Runs the copy's dt (a verb such as `pack add`) as `home`'s user, like result()."""
+        return self._as_user([sys.executable, "-B", str(self.repo / "utils/tools/dt.py"), *args], home,
+                             {"DT_REPO": str(self.repo), **(env or {})})
+
+    def admin(self, home: Path, *args: str, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
+        """Runs one utils/lib/admin.sh action (fix-links, which no user command exposes) like result()."""
+        return self._as_user([str(self.repo / "utils/lib/admin.sh"), *args], home, env)
+
+    def _as_user(self, cmd: list[str], home: Path, env: dict[str, str] | None) -> subprocess.CompletedProcess[str]:
         with subprocess.Popen(
             cmd,
             # No installed apps: the iTerm2 check would otherwise judge this machine.

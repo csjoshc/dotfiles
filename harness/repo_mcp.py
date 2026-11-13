@@ -3,7 +3,7 @@
 
 A definition in the MCP store (`~/.secrets/mcp.json` plus `mcp.d/*.json` drop-ins, the pack
 contract in utils/lib/packs.sh) with `"scope": "repo"` loads only inside repos registered with
-`bootstrap.sh --add-repo <dir>` (links in ~/.config/bootstrap/repos.d), never from a user-scope
+`dt repo add <dir>` (links in ~/.config/bootstrap/repos.d), never from a user-scope
 config. One definition renders to the project files each harness reads:
 
   .mcp.json                      Claude Code and OMP
@@ -312,7 +312,7 @@ def run(home: Path, store: Path, repos_dir: Path, mode: str, forget: Path | None
     results += leaks(servers, user_configs or [])
     repos = sorted(set(registered(repos_dir)) | {Path(os.path.realpath(p)) for p in extra or []})
     if not repos:
-        return results + [Result("repo-mcp", "note", "no repos registered (bootstrap.sh --add-repo <dir>)")]
+        return results + [Result("repo-mcp", "note", "no repos registered (dt repo add <dir>)")]
     for repo in repos:
         if not repo.is_dir():
             results.append(Result("repo-mcp", "conflict", f"{repo}: registered repo is missing"))
@@ -331,7 +331,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--store", help="definition store directory (default ~/.secrets)")
     ap.add_argument("--repos-dir", help="registry of repo links (default ~/.config/bootstrap/repos.d)")
     ap.add_argument("--forget", help="remove the store's servers from this repo's files instead")
-    ap.add_argument("--repo", action="append", default=[], help="also render this repo (a dry run's pending --add-repo)")
+    ap.add_argument("--repo", action="append", default=[], help="also render this repo (a dry run's pending dt repo add)")
     ap.add_argument("--user-config", action="append", default=[],
                     help="a user-scope MCP config to report repo-scoped servers in; never written")
     args = ap.parse_args(argv)

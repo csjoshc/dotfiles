@@ -4,21 +4,10 @@
 #   2 skills  use the shared skills/ directory in this repository
 #   3 packs   install every registered pack, in NN order                     (private repos)
 #   4 sync    skill links and MCP definitions; native bindings are agent-reconciled
-# Usage: ./bootstrap.sh [--dry-run] [--add-pack <dir> [--order NN]]
-#          [--git-hooks] [--no-sync] [--wezterm] [--rex] [--local-llm]
-#        ./bootstrap.sh --fix-links | --remove-pack <name>
-#          | --add-vault <dir> [--update] | --capture-vault <dir> | --remove-vault <dir>
-#          (these run alone and exit)
-#   --add-pack     register a pack (a folder laid out as in utils/lib/packs.sh), then run as usual.
-#                  --order NN (two digits, default 50) sets install order and file-name order.
-#   --remove-pack  unregister a pack and remove the links it made; its folder is left alone.
-#   --add-repo     register a git repo, or a folder of repos, that loads the packs' "scope": "repo" MCP servers
-#                  (harness/repo_mcp.py renders them into its project MCP files), then run as usual.
-#   --remove-repo  remove those files from a repo and unregister it.
-#   --add-vault    seed a vault from obsidian/ and register it; existing settings are kept.
-#   --update       with --add-vault, refresh differing shared settings in that vault.
-#   --capture-vault copy vault changes back into obsidian/; review the diff before committing.
-#   --remove-vault unregister a vault; its files are left alone.
+# Usage: ./bootstrap.sh [--dry-run] [--no-sync] [--wezterm] [--rex] [--local-llm]
+#   After the first run, `dt setup` reruns this with the same options, and dt owns the admin actions:
+#   dt pack, dt repo, dt vault and dt hooks (utils/lib/admin.sh). It ends with dt up --record.
+#   --dry-run      show every step; change nothing.
 #   --no-sync      skip phase 4.
 #   --wezterm      also install WezTerm nightly (iTerm2 is the default terminal).
 #   --rex          a la carte Rex frontend (a beta Mac app, installed by hand; BOM.md, Rex): link
@@ -30,103 +19,37 @@
 #                  opt-in that dt and harness/ look for; a plain run touches none of it.
 #   (harness)      on Mac every harness/apply.py part is applied each run, no opt-out; WSL still
 #                  gates its notify parts behind --agent-hooks.
-#   --git-hooks    run `pre-commit install` in this repo, so the gitleaks hook runs on
-#                  commit and dt reports changes after a pull (writes .git/hooks/pre-commit,
-#                  pre-push, post-merge, post-rewrite; opt-in, like the other hooks).
-#   --fix-links    repair base links and refresh managed git config; real
-#                  files and foreign links are reported, never moved aside or replaced
-#                  (the full run owns backing those up, and dt names them first).
 # Existing files are moved aside (*.pre-bootstrap.<timestamp>), never deleted.
 set -euo pipefail
 
 DRY=0
-GITHOOKS=0
 WEZTERM=0
 REX=0
 LOCAL_LLM=0
 SYNC=1
-FIXLINKS=0
 INCOMPLETE=0
-ADD_PACK=""
-ADD_ORDER=""
-REMOVE_PACK=""
-ADD_REPO=""
-REMOVE_REPO=""
-ADD_VAULT=""
-CAPTURE_VAULT=""
-REMOVE_VAULT=""
-UPDATE=0
-usage="use dt for status; setup accepts --dry-run, --local-llm, --add-pack <dir> [--order NN], --remove-pack <name>, --add-repo <dir>, --remove-repo <dir>, --add-vault <dir> [--update], --capture-vault <dir>, --remove-vault <dir>, --fix-links, --no-sync, --wezterm, --rex and/or --git-hooks"
+usage="accepts --dry-run, --no-sync, --wezterm, --rex and --local-llm; dt pack, dt repo, dt vault and dt hooks do the rest, and dt shows status"
 while (( $# )); do
   case $1 in
     --dry-run) DRY=1 ;;
     --wezterm) WEZTERM=1 ;;
     --rex) REX=1 ;;
     --local-llm) LOCAL_LLM=1 ;;
-    --git-hooks) GITHOOKS=1 ;;
     --no-sync) SYNC=0 ;;
-    --fix-links) FIXLINKS=1 ;;
-    --add-pack) [[ $# -ge 2 ]] || { echo "--add-pack needs a folder"; exit 2; }; ADD_PACK=$2; shift ;;
-    --order) [[ $# -ge 2 ]] || { echo "--order needs two digits"; exit 2; }; ADD_ORDER=$2; shift ;;
-    --remove-pack) [[ $# -ge 2 ]] || { echo "--remove-pack needs a name"; exit 2; }; REMOVE_PACK=$2; shift ;;
-    --add-repo) [[ $# -ge 2 ]] || { echo "--add-repo needs a folder"; exit 2; }; ADD_REPO=$2; shift ;;
-    --remove-repo) [[ $# -ge 2 ]] || { echo "--remove-repo needs a folder"; exit 2; }; REMOVE_REPO=$2; shift ;;
-    --add-vault) [[ $# -ge 2 ]] || { echo "--add-vault needs a folder"; exit 2; }; ADD_VAULT=$2; shift ;;
-    --capture-vault) [[ $# -ge 2 ]] || { echo "--capture-vault needs a folder"; exit 2; }; CAPTURE_VAULT=$2; shift ;;
-    --remove-vault) [[ $# -ge 2 ]] || { echo "--remove-vault needs a folder"; exit 2; }; REMOVE_VAULT=$2; shift ;;
-    --update) UPDATE=1 ;;
     *) echo "unknown option: $1 ($usage)"; exit 2 ;;
   esac
   shift
 done
-[[ -z $ADD_ORDER || -n $ADD_PACK ]] || { echo "--order only goes with --add-pack"; exit 2; }
-[[ $UPDATE -eq 0 || -n $ADD_VAULT ]] || { echo "--update only goes with --add-vault"; exit 2; }
-vault_actions=0
-[[ -z $ADD_VAULT ]] || vault_actions=$((vault_actions + 1))
-[[ -z $CAPTURE_VAULT ]] || vault_actions=$((vault_actions + 1))
-[[ -z $REMOVE_VAULT ]] || vault_actions=$((vault_actions + 1))
-(( vault_actions <= 1 )) || { echo "choose one vault action"; exit 2; }
-if (( vault_actions )); then
-  [[ -z $ADD_PACK && -z $REMOVE_PACK && -z $ADD_ORDER && $SYNC -eq 1 ]] &&
-    (( ! FIXLINKS && ! GITHOOKS && ! WEZTERM && ! REX )) || {
-    echo "vault actions run alone (with --dry-run and optional --update)"; exit 2;
-  }
-fi
-
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 STAMP="$(date +%Y%m%d-%H%M%S)"
 . "$REPO/utils/lib/common.sh"
 . "$REPO/utils/lib/git_setup.sh"
 . "$REPO/utils/lib/packs.sh"
-. "$REPO/utils/lib/vaults.sh"
 . "$REPO/utils/lib/vscode.sh"
 . "$REPO/utils/lib/links.sh"
 . "$REPO/utils/lib/rex.sh"
 . "$REPO/utils/lib/status.sh"
 
-
-# Repairs missing base links. A real file or a
-# foreign link at a destination is reported and left alone. Every base link ok counts toward success.
-fix_links() {
-  local i src dst ok=0 skip=0
-  for (( i = 0; i < ${#BASE_LINKS[@]}; i += 2 )); do
-    abs_src "${BASE_LINKS[i]}"
-    src=$REPLY dst=${BASE_LINKS[i + 1]}
-    if [[ -L $dst ]] && link_target_matches "$dst" "$src"; then
-      link_to "$src" "$dst" backup
-      ok=$((ok + 1)); continue
-    fi
-    if [[ -e $dst || -L $dst ]]; then
-      echo "SKIP     $dst exists and is not a link to $src; fix it by hand"
-      skip=$((skip + 1))
-      continue
-    fi
-    link_to "$src" "$dst" backup
-    ok=$((ok + 1))
-  done
-  echo "base links ok=$ok skip=$skip"
-  (( skip == 0 ))
-}
 
 # git_global_block turns on SSH commit signing only when this key exists, so a new Mac without one
 # would silently make unsigned commits. Generating it prompts for a passphrase; only the login home,
@@ -152,25 +75,6 @@ ssh_key_setup() {
   echo "append   $signers (signing key for $email)"
   (( DRY )) || printf '%s\n' "$line" >>"$signers"
 }
-
-# Modes that run alone, before anything touches the machine.
-if (( FIXLINKS )); then
-  rc=0
-  fix_links || rc=$?
-  git_global_setup
-  # dt's apply for a config/ change lands here; the rules are copies, so fix_links skips them.
-  guard_rules_sync || rc=1
-  exit $rc
-fi
-if [[ -n $ADD_VAULT ]]; then
-  command -v git >/dev/null && command -v jq >/dev/null || { echo 'vault: git and jq are required' >&2; exit 1; }
-  if (( UPDATE )); then vault_add "$ADD_VAULT" update; else vault_add "$ADD_VAULT"; fi
-  exit
-fi
-if [[ -n $CAPTURE_VAULT ]]; then vault_capture "$CAPTURE_VAULT"; exit; fi
-if [[ -n $REMOVE_VAULT ]]; then vault_remove "$REMOVE_VAULT"; exit; fi
-[[ -z $REMOVE_PACK ]] || { pack_remove "$REMOVE_PACK" || exit 1; exit 0; }
-[[ -z $REMOVE_REPO ]] || { repo_remove "$REMOVE_REPO" || exit 1; exit 0; }
 
 [[ "$(uname -s)" == "Darwin" ]] || { echo "macOS only (Windows is not covered yet)"; exit 1; }
 
@@ -280,13 +184,11 @@ if (( LOCAL_LLM )); then
   fi
 fi
 
-# Phase 3, packs: register (once) and install every pack, in NN order.
-[[ -z $ADD_PACK ]] || pack_add "$ADD_PACK" "${ADD_ORDER:-$PACK_DEFAULT_ORDER}" || exit 1
+# Phase 3, packs: install every registered pack (dt pack add), in NN order.
 # A failed pack sets INCOMPLETE; the remaining phases still run.
 packs_install_all || true
 # Repo-scoped MCP servers from the packs' definitions, after their mcp.d links exist.
-[[ -z $ADD_REPO ]] || repo_add "$ADD_REPO" || exit 1
-repos_render "$ADD_REPO" || INCOMPLETE=1
+repos_render || INCOMPLETE=1
 
 # harness/ owns the keys this repo sets in agent configs (harness/managed.json): notify hooks, the
 # merge gate, the cc-safety-net guard, the secret-store read deny and OMP defaults. JSON edits are
@@ -324,7 +226,6 @@ agent_sync() {
   echo "MCP bindings: reconcile native entries using docs/secrets-summary.md; no automatic rewrite"
 }
 agent_sync
-(( GITHOOKS )) && git_hooks
 dt_record
 
 if (( INCOMPLETE )); then
@@ -333,7 +234,7 @@ else
   echo "Done. Open a new WezTerm window. Machine-specific shell config goes in ~/.zshrc.d/*.zsh."
 fi
 echo "Check configuration and pending activation with dt."
-[[ -x $REPO/.git/hooks/pre-commit ]] || (( GITHOOKS )) || echo "The gitleaks pre-commit hook is not enabled in this repo: ./bootstrap.sh --git-hooks"
+[[ -x $REPO/.git/hooks/pre-commit ]] || echo "The gitleaks pre-commit hook is not enabled in this repo: dt hooks"
 dt_hooks=$(git -C "$REPO" rev-parse --path-format=absolute --git-path hooks 2>/dev/null || echo "$REPO/.git/hooks")
-[[ -e $dt_hooks/post-merge && -e $dt_hooks/post-rewrite ]] || (( GITHOOKS )) || echo "The dt post-merge hook is not enabled in this repo: ./bootstrap.sh --git-hooks"
+[[ -e $dt_hooks/post-merge && -e $dt_hooks/post-rewrite ]] || echo "The dt post-merge hook is not enabled in this repo: dt hooks"
 exit "$INCOMPLETE"

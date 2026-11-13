@@ -78,7 +78,9 @@ covers = [
   "skills/.metadata.json",
   "tests/bootstrap/conftest.py",
   "tests/freebuff_stub.py",
+  "utils/lib/admin.sh",
   "utils/lib/check.sh",
+  "utils/tools/dt.py",
 ]
 
 [git]

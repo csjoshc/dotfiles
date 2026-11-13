@@ -330,7 +330,7 @@ class EntryPoint(unittest.TestCase):
         (self.repo / "wsl/lib").mkdir(parents=True)
         (self.repo / "bootstrap-wsl.sh").write_bytes((REPO / "bootstrap-wsl.sh").read_bytes())
         (self.repo / "wsl/lib/packages.sh").write_text('wsl_platform() { :; }\nwsl_install_packages() { echo packages; return "${PACKAGE_EXIT:-0}"; }\nwsl_status_packages() { echo package-status; return "${PACKAGE_EXIT:-0}"; }\n')
-        (self.repo / "wsl/lib/config.sh").write_text('echo config-loaded\nwsl_configure() { echo configure; }\nwsl_config_action() { printf "action <%s> <%s> <%s> <%s>\\n" "$@"; }\ndt_record() { echo record; }\n')
+        (self.repo / "wsl/lib/config.sh").write_text('echo config-loaded\nwsl_configure() { echo configure; }\ndt_record() { echo record; }\n')
 
     def invoke(self, *args, **env):
         return subprocess.run(["bash", str(self.repo / "bootstrap-wsl.sh"), *args], env=dict(os.environ, **env), capture_output=True, text=True)
@@ -345,10 +345,20 @@ class EntryPoint(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertNotIn("config-loaded", result.stdout)
 
-    def test_config_only_preserves_pack_arguments(self):
-        result = self.invoke("--no-packages", "--add-pack", "/home/me/a pack", "--order", "07")
+    def test_no_packages_skips_only_the_package_step(self):
+        # red-first: exempt keeps --no-packages behavior now that the pack arguments it carried moved to dt
+        result = self.invoke("--no-packages")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(result.stdout.splitlines(), ["config-loaded", "action <add-pack> </home/me/a pack> <07> <0>", "configure", "record"])
+        self.assertEqual(result.stdout.splitlines(), ["config-loaded", "configure", "record"])
+
+    def test_the_admin_flags_dt_took_over_exit_2_before_any_step_and_name_dt(self):
+        for args in (["--add-pack", "x"], ["--remove-pack", "x"], ["--order", "07"], ["--add-vault", "x"],
+                     ["--capture-vault", "x"], ["--remove-vault", "x"], ["--update"], ["--git-hooks"]):
+            with self.subTest(args=args):
+                result = self.invoke(*args)
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertEqual(result.stdout, "")
+                self.assertIn("dt pack", result.stderr)
 
     def test_retired_status_does_not_load_packages_or_configuration(self):
         result = self.invoke("--status", PACKAGE_EXIT="1")
@@ -362,15 +372,6 @@ class EntryPoint(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("configuration module missing", result.stderr)
 
-    def test_conflicting_operations_before_provisioning(self):
-        result = subprocess.run(["bash", str(REPO / "bootstrap-wsl.sh"), "--add-vault", "x", "--remove-pack", "sample"],
-                                capture_output=True, text=True)
-        self.assertEqual(result.returncode, 2, result.stderr)
-        self.assertIn('configuration operations must run separately', result.stderr)
-
-    def test_bad_order_before_provisioning(self):
-        result = subprocess.run(["bash", str(REPO / "bootstrap-wsl.sh"), "--order", "abc"], capture_output=True, text=True)
-        self.assertEqual(result.returncode, 2, result.stderr)
 
 
 if __name__ == "__main__":

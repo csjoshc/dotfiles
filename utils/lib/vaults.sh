@@ -4,7 +4,7 @@
 # packs_list().
 #
 # Files are copied, never linked: a vault repo must hold real files to work on Obsidian mobile.
-# --add-vault only fills what is missing; --update also overwrites what differs; --capture-vault
+# vault add only fills what is missing; --update also overwrites what differs; vault capture
 # goes the other way, writing a vault's changes back to the layer that owns each file.
 # Vault-local files (app.json, workspace, bookmarks) live in no layer.
 
