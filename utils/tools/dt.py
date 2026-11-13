@@ -2,6 +2,7 @@
 """dt: show what changed in this checkout since it was last applied on this machine.
 
 `dt` and `dt --json` are read-only. `dt up` applies what changed and is the only writer of the ledger.
+`dt setup` reruns this platform's bootstrap script, which ends by recording through `dt up --record`.
 
 Adapters live here (git-aware hasher, ledger reader, check runner, render); the rules live in dt_core.
 Never run this file with python3 -I: that drops the script directory from sys.path and dt_core
@@ -43,6 +44,7 @@ from typing import Any
 
 import dt_core
 import dt_process
+import dt_setup
 import host_platform
 from dt_process import run
 
@@ -531,6 +533,8 @@ def main(argv: list[str]) -> int:
         return up_main(argv[1:])
     if argv[:1] == ["lint"]:
         return lint_main(argv[1:])
+    if argv[:1] == ["setup"]:
+        return dt_setup.main(argv[1:], PLATFORMS.get(sys.platform, sys.platform), repo_root, is_primary_checkout)
     args = main_parser().parse_args(argv)
     if args.hook:
         try:

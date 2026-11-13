@@ -8,6 +8,7 @@ Each page lists a command's usage and flags as its `--help` prints them.
 
 - [utils/tools/agent_local_prune.py](./agent-local-prune.md)
 - [dt](./dt.md)
+- [dt setup](./dt-setup.md)
 - [harness/apply.py](./harness-apply.md)
 - [utils/tools/harness_probe.py](./harness-probe.md)
 - [secrets](./secrets.md)

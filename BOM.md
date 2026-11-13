@@ -67,7 +67,7 @@ States, activation and platform limits: [drift detection](docs/dt.md).
 ## Local model
 
 Optional: nothing here is installed by a plain `./bootstrap.sh` or `bootstrap-wsl.sh`.
-`./bootstrap.sh --local-llm` (Mac) or `bash bootstrap-wsl.sh --local-llm` (Windows through WSL2, NVIDIA GPU) is the opt-in.
+`dt setup --local-llm` (Mac, or Windows through WSL2 with an NVIDIA GPU) is the opt-in; on a fresh machine pass `--local-llm` to the bootstrap script.
 It installs the server (`brew install llama.cpp`; in WSL the pinned llama.cpp CUDA 12.8 release from `llm/models.json`, under `~/.local/share/local-llm/llama.cpp/`), links `llm/local_llm.py` as `~/.local/bin/qwen-38`, downloads the weights (about 17 GB) and adds the opencode and Codex providers through `harness/apply.py`.
 The `qwen-38` link is the switch: `dt` skips the `local-llm` component and `harness/` skips `opencode.provider` and `codex.provider` where it is absent, and `dt` reports a missing binary or weights where it is present.
 To opt out, remove the link, the `providers.llamacpp` and `model_providers.llamacpp` entries, and `~/.codex/local-qwen.config.toml` by hand.

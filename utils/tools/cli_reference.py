@@ -12,10 +12,11 @@ from types import ModuleType
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / "docs/cli"
 # push_gate.py is a git hook driven by the environment and has no argparse help, so it is not listed.
-# (page, source file, [(heading, parser builder)]); the first builder is the page's main command.
+# (page, source file, [(heading, parser builder, *builder args)]); the first builder is the page's main command.
 CLIS = (
     ("agent-local-prune", "utils/tools/agent_local_prune.py", [("utils/tools/agent_local_prune.py", "build_parser")]),
     ("dt", "utils/tools/dt.py", [("dt", "main_parser"), ("dt up", "up_parser"), ("dt lint", "lint_parser")]),
+    ("dt-setup", "utils/tools/dt_setup.py", [("dt setup", "setup_parser", "mac"), ("dt setup", "setup_parser", "linux")]),
     ("harness-apply", "harness/apply.py", [("harness/apply.py", "build_parser")]),
     ("harness-probe", "utils/tools/harness_probe.py", [("utils/tools/harness_probe.py", "build_parser")]),
     ("secrets", "bin/secrets.py", [("secrets", "build_parser"), ("secrets describe", "describe_parser"),
@@ -92,7 +93,7 @@ def render() -> dict[str, str]:
     pages: dict[str, str] = {}
     for name, source, builders in CLIS:
         module = load(source)
-        pages[f"{name}.md"] = page(builders[0][0], source, [(h, getattr(module, b)()) for h, b in builders])
+        pages[f"{name}.md"] = page(builders[0][0], source, [(h, getattr(module, b)(*a)) for h, b, *a in builders])
     titles = [(name, builders[0][0]) for name, _, builders in CLIS]
     pages["index.md"] = index(titles)
     return pages

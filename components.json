@@ -278,7 +278,7 @@
       "platforms": ["mac"],
       "owns": [],
       "check": ["utils/lib/check.sh", "omp"],
-      "activate": {"kind": "none", "safe": true, "hint": "run ./bootstrap.sh"}
+      "activate": {"kind": "none", "safe": true, "hint": "run dt setup"}
     },
     {
       "id": "cc-safety-net",
@@ -286,7 +286,7 @@
       "platforms": ["mac", "linux"],
       "owns": [],
       "check": ["utils/lib/check.sh", "guard"],
-      "activate": {"kind": "none", "safe": true, "hint": "rerun ./bootstrap.sh on macOS or ./bootstrap-wsl.sh in WSL"}
+      "activate": {"kind": "none", "safe": true, "hint": "run dt setup"}
     },
     {
       "id": "macos-defaults",
@@ -295,7 +295,7 @@
       "installed": ["utils/lib/check.sh", "login-home"],
       "owns": [],
       "check": ["utils/lib/check.sh", "defaults"],
-      "activate": {"kind": "none", "safe": true, "hint": "run ./bootstrap.sh"}
+      "activate": {"kind": "none", "safe": true, "hint": "run dt setup"}
     },
     {
       "id": "wezterm-build",
@@ -307,7 +307,7 @@
     },
     {
       "id": "local-llm",
-      "title": "qwen-38 local model (opt-in: --local-llm on bootstrap.sh or bootstrap-wsl.sh)",
+      "title": "qwen-38 local model (opt-in: dt setup --local-llm)",
       "platforms": ["mac", "linux"],
       "installed": ["utils/lib/check.sh", "local-llm-installed"],
       "owns": [
@@ -315,12 +315,12 @@
       ],
       "check": ["utils/lib/check.sh", "local-llm"],
       "apply": ["python3", "llm/local_llm.py", "pull"],
-      "activate": {"kind": "none", "safe": true, "hint": "a missing llama-server or link: rerun bootstrap with --local-llm"},
+      "activate": {"kind": "none", "safe": true, "hint": "a missing llama-server or link: run dt setup --local-llm"},
       "risk": "ask"
     },
     {
       "id": "rex",
-      "title": "Rex frontend (opt-in: ./bootstrap.sh --rex)",
+      "title": "Rex frontend (opt-in: dt setup --rex)",
       "platforms": ["mac"],
       "installed": ["utils/lib/check.sh", "rex-installed"],
       "owns": [
@@ -358,7 +358,7 @@
         "wsl/lib/packs.sh"
       ],
       "check": ["utils/lib/check.sh", "packs"],
-      "activate": {"kind": "none", "safe": true, "hint": "run ./bootstrap.sh on macOS or ./bootstrap-wsl.sh in WSL"}
+      "activate": {"kind": "none", "safe": true, "hint": "run dt setup"}
     },
     {
       "id": "vaults",
@@ -475,7 +475,7 @@
         "freebuff/patches/**"
       ],
       "check": ["bash", "freebuff/build-herdr.sh", "--installed"],
-      "activate": {"kind": "none", "safe": true, "hint": "run ./bootstrap.sh (./bootstrap-wsl.sh on WSL); it rebuilds the pinned Freebuff release"}
+      "activate": {"kind": "none", "safe": true, "hint": "run dt setup; it rebuilds the pinned Freebuff release"}
     },
     {
       "id": "herdr-runtime",
@@ -492,7 +492,7 @@
       "platforms": ["linux"],
       "owns": [],
       "check": ["bash", "utils/lib/check.sh", "wsl-packages"],
-      "activate": {"kind": "none", "safe": true, "hint": "run ./bootstrap-wsl.sh from the primary checkout to install missing packages"}
+      "activate": {"kind": "none", "safe": true, "hint": "run dt setup from the primary checkout to install missing packages"}
     }
   ]
 }
