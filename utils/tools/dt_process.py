@@ -55,6 +55,7 @@ def run(argv: list[str], cwd: str, timeout: float | None) -> dict[str, Any]:
 
     A temporary file avoids waiting for a daemon that inherits an output pipe.
     Separate process groups leave dt responsible for forwarding interruption cleanup.
+    DT_PARENT=1 tells a bootstrap run as an apply step not to call dt up --record, a second ledger writer.
     """
     cleanup_warning = None
     creationflags = 0
@@ -67,7 +68,7 @@ def run(argv: list[str], cwd: str, timeout: float | None) -> dict[str, Any]:
         try:
             proc = subprocess.Popen(argv, cwd=cwd, stdin=subprocess.DEVNULL, stdout=sink,
                                     stderr=subprocess.STDOUT, start_new_session=sys.platform != "win32",
-                                    creationflags=creationflags)
+                                    creationflags=creationflags, env={**os.environ, "DT_PARENT": "1"})
         except OSError as exc:
             return {"ok": False, "timed_out": False, "output": f"could not run {argv[0]}: {exc}"}
         with _live_lock:

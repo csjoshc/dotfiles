@@ -54,4 +54,5 @@ if ((LOCAL_LLM)); then
       python3 "$REPO/harness/apply.py" --profile wsl --stamp "$STAMP" opencode.provider; } || INCOMPLETE=1
   fi
 fi
+if [[ -z $ACTION || $ACTION == add-pack ]]; then dt_record; fi
 ((INCOMPLETE == 0))

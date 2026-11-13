@@ -8,7 +8,8 @@ Mac unless a line says Windows.
 ## Drift
 
 `dt` is the read-only report for this machine (native Windows: `python -B utils/tools/dt.py`).
-Use `dt up` to apply changes and record them in the machine's ledger; bootstrap alone does not update that ledger.
+Use `dt up` to apply changes and record them in the machine's ledger.
+A full bootstrap run ends with `dt up --record`, which stamps each component whose check passes, so `dt` after setup shows only what still needs work.
 States, activation and platform limits: [drift detection](docs/dt.md).
 
 ## Prerequisites

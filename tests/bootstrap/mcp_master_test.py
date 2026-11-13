@@ -125,8 +125,9 @@ def test_a_run_seeds_the_master_from_the_template_and_installs_skills(sandbox):
     assert f"create   {master} from {sandbox.repo / 'skills/sync/references/mcp.example.json'} " in out, out
     assert starter(master) == STARTER
     # A fresh machine: the pinned skill is installed, then the roots are synced; native MCP bindings are
-    # left to reconciliation.
-    assert skillshare_calls(home) == ["install -g", "sync -g"]
+    # left to reconciliation. The closing dt up --record only reads: its checks call diff.
+    calls = skillshare_calls(home)
+    assert calls[:2] == ["install -g", "sync -g"] and set(calls[2:]) <= {"diff -g --json"}, calls
     assert not (home / "mcp-call").exists()
 
 

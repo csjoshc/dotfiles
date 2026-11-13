@@ -325,6 +325,7 @@ agent_sync() {
 }
 agent_sync
 (( GITHOOKS )) && git_hooks
+dt_record
 
 if (( INCOMPLETE )); then
   echo "Incomplete: setup needs attention; see messages above."

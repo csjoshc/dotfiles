@@ -111,6 +111,15 @@ link_to() {
   run ln -s "$target" "$dst"
 }
 
+# The last step of a full bootstrap: stamp in dt's ledger what this run set up, so the next dt is clean.
+# Under dt up (DT_PARENT, an apply step), dt itself writes the ledger. Never fails the run on its own.
+dt_record() {
+  [[ -z ${DT_PARENT:-} ]] || return 0
+  if (( DRY )); then echo "[dry-run] dt up --record"; return 0; fi
+  python3 -B "$REPO/utils/tools/dt.py" up --record \
+    || echo "WARN     dt up --record failed; run dt to see what is not recorded"
+}
+
 # cc-safety-net, the command guard every agent hook points at (harness/ writes the hooks). One
 # npm install under ~/.local, so a Node switch does not lose it; update with
 # `npm update -g --prefix ~/.local cc-safety-net`.

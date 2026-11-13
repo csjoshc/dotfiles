@@ -330,7 +330,7 @@ class EntryPoint(unittest.TestCase):
         (self.repo / "wsl/lib").mkdir(parents=True)
         (self.repo / "bootstrap-wsl.sh").write_bytes((REPO / "bootstrap-wsl.sh").read_bytes())
         (self.repo / "wsl/lib/packages.sh").write_text('wsl_platform() { :; }\nwsl_install_packages() { echo packages; return "${PACKAGE_EXIT:-0}"; }\nwsl_status_packages() { echo package-status; return "${PACKAGE_EXIT:-0}"; }\n')
-        (self.repo / "wsl/lib/config.sh").write_text('echo config-loaded\nwsl_configure() { echo configure; }\nwsl_config_action() { printf "action <%s> <%s> <%s> <%s>\\n" "$@"; }\n')
+        (self.repo / "wsl/lib/config.sh").write_text('echo config-loaded\nwsl_configure() { echo configure; }\nwsl_config_action() { printf "action <%s> <%s> <%s> <%s>\\n" "$@"; }\ndt_record() { echo record; }\n')
 
     def invoke(self, *args, **env):
         return subprocess.run(["bash", str(self.repo / "bootstrap-wsl.sh"), *args], env=dict(os.environ, **env), capture_output=True, text=True)
@@ -338,7 +338,7 @@ class EntryPoint(unittest.TestCase):
     def test_packages_before_config(self):
         result = self.invoke()
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(result.stdout.splitlines(), ["packages", "config-loaded", "configure"])
+        self.assertEqual(result.stdout.splitlines(), ["packages", "config-loaded", "configure", "record"])
 
     def test_failed_packages_never_load_config(self):
         result = self.invoke(PACKAGE_EXIT="32")
@@ -348,7 +348,7 @@ class EntryPoint(unittest.TestCase):
     def test_config_only_preserves_pack_arguments(self):
         result = self.invoke("--no-packages", "--add-pack", "/home/me/a pack", "--order", "07")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(result.stdout.splitlines(), ["config-loaded", "action <add-pack> </home/me/a pack> <07> <0>", "configure"])
+        self.assertEqual(result.stdout.splitlines(), ["config-loaded", "action <add-pack> </home/me/a pack> <07> <0>", "configure", "record"])
 
     def test_retired_status_does_not_load_packages_or_configuration(self):
         result = self.invoke("--status", PACKAGE_EXIT="1")

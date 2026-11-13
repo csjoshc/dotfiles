@@ -32,6 +32,10 @@
 ]
 # Its full bootstrap.sh runs link every BASE_LINKS source in utils/lib/links.sh (existence only), as
 # link_helpers_test.py below does; a source that goes missing breaks both.
+"tests/bootstrap/dt_record_test.py" = [
+  "utils/lib/common.sh",
+  "utils/tools/dt.py",
+]
 "tests/bootstrap/fix_links_test.py" = [
   "bin/guard/*",
   "bin/memory-context.sh",

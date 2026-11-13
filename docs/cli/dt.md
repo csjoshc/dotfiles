@@ -25,7 +25,7 @@ dt [-h] [--json] [--hook] [hook_args ...]
 Apply what changed and record it in the ledger.
 
 ```text
-dt up [-h] [--dry-run] [--yes ID] [--activate ID] [--adopt-repo] [ids ...]
+dt up [-h] [--dry-run] [--yes ID] [--activate ID] [--adopt-repo] [--record] [ids ...]
 ```
 
 | Flag | Argument | Meaning |
@@ -35,6 +35,7 @@ dt up [-h] [--dry-run] [--yes ID] [--activate ID] [--adopt-repo] [ids ...]
 | `--yes` | `ID` | apply this risk: ask component unprompted |
 | `--activate` | `ID` | run this unsafe activation |
 | `--adopt-repo` |  | rewrite the ledger repo after a prompt |
+| `--record` |  | stamp unknown or changed components whose check passes, running no apply and no activation; a component with no check is stamped (bootstrap runs this last) |
 
 ## dt lint
 
