@@ -15,7 +15,7 @@ The dependency points one way: the pack plugs into bootstrap, and bootstrap neve
 4. Reconcile one consumer using [the credential contract](../docs/secrets-summary.md).
    Credential access must work on macOS and WSL without Keychain; a pack declares no secret names, and the owner adds a binding in `~/.config/secrets/bindings.toml` per tool.
 
-Every later `./bootstrap.sh` re-installs the registered shared drop-ins and reports private skill definitions for native reconciliation.
+Every later `dt setup` re-installs the registered shared drop-ins and reports private skill definitions for native reconciliation.
 `dt` shows the packs and their link health.
 `dt pack remove acme-pack` unregisters it and removes the links it made.
 

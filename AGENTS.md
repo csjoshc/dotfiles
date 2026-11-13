@@ -64,7 +64,7 @@ If requirements are ambiguous or conflict, state your assumption and ask before 
 
 - Authored config, edit these: `wezterm/`, `iterm2/`, `obsidian/`, `zsh/`, `git/`, `fresh/`, `vscode/`; the Claude theme is `theme/claude-orange.json`.
 - Runtime code, tested: `wezterm/lib/*.lua`, `wezterm/tmux/` (the WezTerm tmux backend, Mac and Windows), `iterm2/agent.py` and `iterm2/lib/`, `wezterm/notify.sh`, `wezterm/opencode/`,
-  `rex/` (the opt-in Rex frontend, set up by `./bootstrap.sh --rex`; its helper is `wsl/rex_commands.py`),
+  `rex/` (the opt-in Rex frontend, set up by `dt setup --rex`; its helper is `wsl/rex_commands.py`),
   `wsl/` (the Ubuntu side every Windows frontend attaches to; `bootstrap-wsl.sh` sets it up), `windows/lib/`,
   `harness/` (the one writer of the keys this repo owns in agent configs) and `utils/lib/packs.sh` (macOS and WSL).
 - Facts, read on setup or when asked what drifted: `BOM.md`, `Brewfile`, `vscode/extensions.txt`.
@@ -137,6 +137,7 @@ Standing rules; the history behind each is in `docs/decisions.md`.
 
 - README: touch it only when an existing line becomes wrong.
 - One-time machine setup gets no second wrapper CLI or one-off knobs; facts go in `BOM.md`.
+- After the first bootstrap run every command is `dt`: a new setup or admin action is a `dt` subcommand over a `utils/lib/` function, never a bootstrap flag.
 - No version pins or download scripts for tools Homebrew ships; declare them in the Brewfile.
 - WezTerm is the only terminal on Windows; don't propose retiring it.
 - Packs (`utils/lib/packs.sh`, `work_template/`) stay; base is generic and packs graft on.

@@ -3,7 +3,7 @@ tags: [setup, bootstrap]
 ---
 # Bootstrap setup
 
-Install dotfiles, check drift with [dt](./dt.md), and sync skills and packs.
+Install dotfiles with one bootstrap run, then use [dt](./dt.md) for everything after it: drift, apply, a setup rerun and the pack, repo, vault and hook actions.
 
 ## Bootstrap
 
@@ -12,9 +12,10 @@ Install dotfiles, check drift with [dt](./dt.md), and sync skills and packs.
 ./bootstrap.sh             # apply changes
 ```
 
+After the first run, `dt setup` reruns the script with the same options ([flags](./cli/dt-setup.md)).
 Apps and cask pins live in `BOM.md#tools` and `BOM.md#apps`.
 Bootstrap passes `--no-upgrade` to `brew bundle`; Homebrew may still upgrade required dependencies.
-`./bootstrap.sh --rex` adds the opt-in Rex frontend: its config link, app settings, a config reload and the themes; the ordered steps around it are in `BOM.md#rex-opt-in-mac`.
+`dt setup --rex` adds the opt-in Rex frontend: its config link, app settings, a config reload and the themes; the ordered steps around it are in `BOM.md#rex-opt-in-mac`.
 An existing WezTerm app is left alone; upgrade it deliberately:
 
 ```sh
