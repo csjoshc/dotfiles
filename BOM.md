@@ -157,7 +157,7 @@ Link targets are relative to each destination where the platform supports it.
 | `freebuff/agents/verifier.ts` | `~/.agents/verifier.ts` (runs checks and reports) | `bootstrap.sh` / `bootstrap-wsl.sh` |
 | `bin/memory-context.sh` | `~/.local/bin/agent-memory-context` | `bootstrap.sh` |
 | `bin/notes-store-check.sh` | `~/.local/bin/notes-store-check` | `bootstrap.sh` |
-| `bin/secrets.py` | `~/.local/bin/secrets` (describe, lint, encrypt and edit the credential stores) | `bootstrap.sh` |
+| `bin/secrets.py` | `~/.local/bin/secrets` (describe, lint, encrypt, edit and run with the credential stores) | `bootstrap.sh` |
 | `config/global-agent-rules.md` | `~/AGENTS.md` (the one global agent memory file; the memory skill edits it through this link) | `bootstrap.sh` |
 | `~/AGENTS.md` | `~/.codex/AGENTS.md`, `~/.config/opencode/AGENTS.md`, `~/.AGENTS.md` | `bootstrap.sh` |
 
@@ -433,10 +433,10 @@ Register it once with `./bootstrap.sh --add-vault ~/notes`; a vault per project 
 
 ## Secrets
 
-- Secret names live in templates: the tracked base declares none. A registered pack declares its work or personal names through a `~/.config/secrets/templates.d/NN-<pack>-<file>.example` overlay; without one, `--secrets` prints `skip` for that store and stays silent.
-  Values in the corresponding `~/.config/secrets/{work,personal}.env` files (dir 700, files 600).
+- Secret names live in the stores themselves; nothing else declares them. Values are in `~/.config/secrets/{work,personal}.env` (dir 700, files 600), and `secrets edit <work|personal>` creates a missing one.
+  A tool reaches a credential through a binding in `~/.config/secrets/bindings.toml` (store, env map, allow list); `secrets run <binding> -- <command>` delivers it.
   On Mac each file is encrypted in place with sops (`secrets encrypt <work|personal>`) and unlocked by the age key at `~/.config/sops/age/keys.txt`, which never prompts; the key belongs to this machine, and any copy stays under `~/.config/sops/`, where agents cannot read.
-  `secrets lint` checks the setup, `secrets describe` shows how a tool gets a variable, and `secrets edit` changes a value; `--secrets` never writes into an encrypted file.
+  `secrets lint` checks the setup, `secrets describe` shows how a tool gets a variable, and `secrets edit` changes a value.
   WSL keeps plaintext files until `wsl/packages.tsv` carries sops and age.
   Never print a value.
 - MCP server list in `~/.secrets/mcp.json`, private drop-ins in `~/.secrets/mcp.d/*.json`; template at `~/dotfiles/skills/sync/references/mcp.example.json`.

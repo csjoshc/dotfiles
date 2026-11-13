@@ -238,7 +238,7 @@ $global:hostInstalled = @{}
         self.assertFalse(any(c[0] == 'vault-startup' for c in calls))
 
     def test_invalid_combinations_rejected_before_external_commands(self):
-        for args in ['-Order 12', '-Update', '-Secrets -RemovePack sample', '-AddVault x -NoSync', '-Order xx -AddPack x', '-Distro " "']:
+        for args in ['-Order 12', '-Update', '-AddVault x -NoSync', '-Order xx -AddPack x', '-Distro " "']:
             with self.subTest(args=args):
                 result, calls = self.run_host(args)
                 self.assertNotEqual(result.returncode, 0)

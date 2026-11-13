@@ -26,7 +26,6 @@ wsl_configure() {
   wsl_git_hooks || return
   # shellcheck disable=SC2034  # read by bootstrap-wsl.sh
   wsl_freebuff_build || INCOMPLETE=1
-  secrets_hint
   echo 'Linux setup applied. Start login zsh; attach sessions with: tmux new-session -A -s main'
 }
 

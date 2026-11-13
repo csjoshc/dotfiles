@@ -13,7 +13,7 @@ The dependency points one way: the pack plugs into bootstrap, and bootstrap neve
 3. From `~/dotfiles` run `./bootstrap.sh --add-pack ~/acme-pack --dry-run`, then without `--dry-run`.
    Add `--order 35` to change where it sorts; the default is 50.
 4. Reconcile one consumer using [the credential contract](../docs/secrets-summary.md).
-   Credential access must work on macOS and WSL without Keychain; `./bootstrap.sh --secrets` maintains private-file fallbacks, not encrypted storage.
+   Credential access must work on macOS and WSL without Keychain; a pack declares no secret names, and the owner adds a binding in `~/.config/secrets/bindings.toml` per tool.
 
 Every later `./bootstrap.sh` re-installs the registered shared drop-ins and reports private skill definitions for native reconciliation.
 `dt` shows the packs and their link health.
@@ -28,7 +28,6 @@ Every later `./bootstrap.sh` re-installs the registered shared drop-ins and repo
 | `Brewfile` | `brew bundle` | tools only this pack needs |
 | `skills/<name>/SKILL.md` | approved native consumer roots, reconciled individually | private definitions; never imported into `~/dotfiles/skills` |
 | `shell/*.zsh` | `~/.zshrc.d/NN-<pack>-<file>` | launcher functions, PATH additions |
-| `secrets/*.example` | `~/.config/secrets/templates.d/NN-<pack>-<file>` | secret names, no values; `*personal.env.example` targets personal.env, all other filenames target work.env |
 | `mcp/*.json` | `~/.secrets/mcp.d/NN-<pack>-<file>` | MCP servers, tokens as `${NAME}` placeholders with `credentialSource: "work"` or `"personal"`; `"scope": "repo"` keeps a server out of every user-scope config and renders it into the repos registered with `--add-repo` (Rules) |
 | `harness/profiles.json` | `~/.config/bootstrap/harness.d/NN-<pack>-<file>` | agent profiles the pack launches, e.g. `{"claude": ["~/.g-claude"], "omp": ["~/.omp/profiles/work/agent"]}`; `harness/` adds its gate and status keys there, never the pack's model config |
 | `git/gitconfig.local.example` | copied to `~/.gitconfig.local` if missing | name, email, per-account includes |
@@ -45,8 +44,6 @@ Every later `./bootstrap.sh` re-installs the registered shared drop-ins and repo
 - A legacy shared-store link into the pack blocks installation without deleting it.
   Verify its permitted native readers, then approve retirement of the shared import and any disallowed consumer links before retrying.
 - A link the pack no longer provides (renamed or deleted file) is removed on the next run. Only symlinks that point into the pack are touched.
-- Two packs naming the same secret in the same source: the lower order wins, and that source's base wins over both.
-  The base declares no names; a pack's `secrets/*.example` overlay owns its names, `*personal.env.example` targeting personal and everything else work.
 - Identity is first come: the first pack to run writes `~/.gitconfig.local`, and no pack replaces it.
 - Repo-scoped servers: a `"scope": "repo"` definition loads only inside a registered repo, so a personal checkout never sees work tools and no launcher has to carry them.
   `./bootstrap.sh --add-repo <dir>` registers a git repo, or a folder agents start in (link in `~/.config/bootstrap/repos.d/`); every run then renders the pack's repo-scoped servers into that repo's `.mcp.json` (Claude Code and OMP), `.devin/mcp_config.local.json` and `opencode.json`, and lists those paths in the repo's git exclude file.

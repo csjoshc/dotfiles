@@ -67,13 +67,13 @@ class LayersTests(unittest.TestCase):
         self.env['PATH'] = str(tools) + ':' + self.env.get('PATH', '/usr/bin:/bin')
 
     def run_layer(self, action, dry=0):
-        pre = 'set -euo pipefail; REPO=$1; DRY=$2; STAMP=test; INCOMPLETE=0; HOOKS=0; GITHOOKS=0; SYNC=1; source "$REPO/utils/lib/common.sh"; source "$REPO/utils/lib/secrets.sh"; source "$REPO/wsl/lib/packs.sh"; source "$REPO/wsl/lib/agents.sh"; '
+        pre = 'set -euo pipefail; REPO=$1; DRY=$2; STAMP=test; INCOMPLETE=0; HOOKS=0; GITHOOKS=0; SYNC=1; source "$REPO/utils/lib/common.sh"; source "$REPO/wsl/lib/packs.sh"; source "$REPO/wsl/lib/agents.sh"; '
         return subprocess.run(["bash", "-c", pre + action, "test", str(self.repo), str(dry)], env=self.env, capture_output=True, text=True)
 
     def pack(self, name="private", order="50"):
         p = self.base / "private packs" / name
         p.mkdir(parents=True)
-        for path, data in {"shell/work.zsh": "export WORK=1\n", "skills/private-skill/SKILL.md": "# private\n", "secrets/work.example": "PRIVATE_TOKEN=\n", "mcp/work.json": '{"mcpServers":{}}', "git/gitconfig.local.example": "[user]\n name = Example\n", "pack.sh": "#!/bin/bash\nexit 88\n", "Brewfile": 'abort "never run"\n'}.items():
+        for path, data in {"shell/work.zsh": "export WORK=1\n", "skills/private-skill/SKILL.md": "# private\n", "mcp/work.json": '{"mcpServers":{}}', "git/gitconfig.local.example": "[user]\n name = Example\n", "pack.sh": "#!/bin/bash\nexit 88\n", "Brewfile": 'abort "never run"\n'}.items():
             f = p / path
             f.parent.mkdir(parents=True, exist_ok=True)
             f.write_text(data)
@@ -154,28 +154,6 @@ class LayersTests(unittest.TestCase):
         self.env["SYNC_FAIL"] = "8"
         self.assertNotEqual(self.run_layer("wsl_agent_sync").returncode, 0)
         self.assertFalse((self.home / ".skills").exists())
-
-    def test_secrets_reuses_shared_setup_and_fixes_linux_modes(self):
-        secrets = self.home / ".config/secrets"
-        secrets.mkdir(parents=True)
-        secrets.chmod(0o755)
-        values = {"work": "do-not-print-work-value", "personal": "do-not-print-personal-value"}
-        for source, value in values.items():
-            secret = secrets / f"{source}.env"
-            secret.write_text(f"PRIVATE_TOKEN={value}\n")
-            secret.chmod(0o644)
-        r = self.run_layer("wsl_secrets_setup")
-        self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertEqual(secrets.stat().st_mode & 0o777, 0o700)
-        for source, value in values.items():
-            with self.subTest(source=source):
-                secret = secrets / f"{source}.env"
-                self.assertEqual(secret.stat().st_mode & 0o777, 0o600)
-                self.assertIn(f"PRIVATE_TOKEN={value}\n", secret.read_text())
-                self.assertNotIn(value, r.stdout + r.stderr)
-                for other, other_value in values.items():
-                    if other != source:
-                        self.assertNotIn(other_value, secret.read_text())
 
     def test_hooks_opt_in_safe_merge_backup_idempotence_and_invalid_json(self):
         settings = self.home / ".claude/settings.json"

@@ -5,8 +5,6 @@ wsl_layer_failure() { linux_layer_failure "$@"; }
 wsl_mcp_seed() { linux_mcp_seed "$@"; }
 wsl_agent_sync() { linux_agent_sync "$@"; }
 
-wsl_secrets_setup() { linux_secrets_setup "$@"; }
-
 wsl_agent_hooks() {
   ((HOOKS)) || return 0
   local args=(--profile wsl --stamp "$STAMP")

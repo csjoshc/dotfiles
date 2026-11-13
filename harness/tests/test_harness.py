@@ -653,7 +653,8 @@ class DenyTests(HarnessCase):
         self.apply("claude.deny")
         self.apply("claude.deny", "--stamp", "again")
         permissions = json.loads(path.read_text())["permissions"]
-        self.assertEqual(permissions["deny"], ["Bash(rm:*)", "Read(~/.config/secrets/**)", "Read(~/.config/sops/**)"])
+        self.assertEqual(permissions["deny"], ["Bash(rm:*)", "Read(~/.config/secrets/**)", "Read(~/.config/sops/**)",
+                                               "Edit(~/.config/secrets/**)", "Edit(~/.config/sops/**)"])
         self.assertEqual(permissions["allow"], ["Bash(ls)"])
 
     def test_check_reports_a_removed_secret_read_deny(self):

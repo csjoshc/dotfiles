@@ -62,7 +62,7 @@ Native Windows guard integrations stay unsupported; see [Windows hooks and guard
 
 `./bootstrap.sh --git-hooks` and `./bootstrap-wsl.sh --git-hooks` opt into a read-only `post-merge` and `post-rewrite` report.
 Run Git in the environment that installed the shared checkout's pre-commit hook.
-`dt` prints non-failing `secrets:` advice for missing or empty declared names, never values.
+`dt` prints the problems `secrets lint` finds, such as loose modes, a plaintext store or a binding whose value is missing, without failing the component and never printing values.
 Status reads literal assignments without sourcing env files; shell expressions are reported as unverified.
 Bootstrap status flags are retired on all platforms.
 

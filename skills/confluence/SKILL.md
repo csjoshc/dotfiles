@@ -32,7 +32,7 @@ node ~/dotfiles/skills/diagram/scripts/render.mjs diagram.mmd --for confluence
 
 Launch each approved operation with only `CONFLUENCE_API_TOKEN`, `CONFLUENCE_URL` (Cloud, ends in `/wiki`) and `CONFLUENCE_USERNAME` from its owning credential store.
 The example uses the work store; substitute the explicitly approved store for another account.
-If a required value is missing, run `./bootstrap.sh --secrets` in `~/dotfiles` and fill in that store.
+If a required value is missing, run `secrets edit work` and fill in that store.
 `credential_exec.py` fails before launching Bash when a value is missing and keeps unrelated credentials out of the child environment.
 The sourced REST helper passes authentication to curl through a pipe, not process arguments.
 

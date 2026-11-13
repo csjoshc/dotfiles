@@ -7,13 +7,32 @@ REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 # shellcheck disable=SC2034  # read by utils/lib/common.sh
 STAMP=none DRY=0
 . "$REPO/utils/lib/common.sh"
-. "$REPO/utils/lib/secrets.sh"
 if [[ $(uname -s) == Linux ]]; then
   . "$REPO/wsl/lib/packs.sh"
 else
   . "$REPO/utils/lib/packs.sh"
 fi
 . "$REPO/utils/lib/vaults.sh"
+
+# The user-scope MCP config of each consumer skills/sync/MCP.md reconciles, one path per line.
+mcp_user_configs() {
+  printf '%s\n' \
+    "$HOME/.cursor/mcp.json" \
+    "$HOME/.claude.json" \
+    "$HOME/Library/Application Support/Claude/claude_desktop_config.json" \
+    "$HOME/Library/Application Support/Code/User/mcp.json" \
+    "$HOME/.config/opencode/opencode.json" \
+    "$HOME/.omp/agent/mcp.json" \
+    "$HOME/.codex/config.toml" \
+    "$HOME/.config/devin/mcp_config.json"
+}
+
+# The configs the packs check reads for a repo-scoped server left at user scope (harness/repo_mcp.py).
+# Claude Desktop has no folder scope and VS Code gets no rendered project file, so a server kept
+# in either is the owner's choice (docs/dt.md). Cursor stays: Devin imports its file.
+mcp_scoped_configs() {
+  mcp_user_configs | grep -v -e '/Application Support/Claude/' -e '/Application Support/Code/'
+}
 . "$REPO/utils/lib/links.sh"
 . "$REPO/utils/lib/status.sh"
 
@@ -62,7 +81,8 @@ case $1 in
     python3 -B "$REPO/harness/repo_mcp.py" --check --repos-dir "$REPOS_DIR" "${configs[@]}" || failed=1
     exit "$failed"
     ;;
-  secrets) secrets_hint ;;
+  # Advice only: problems print, the component stays ok.
+  secrets) out=$(python3 -B "$REPO/bin/secrets.py" lint) || printf '%s\n' "$out" ;;
   skills) "$REPO/utils/lib/skills.sh" status ;;
   # Vault drift is reported as a DRIFT line, missing=N with N above 0, or a MISSING word.
   vaults)

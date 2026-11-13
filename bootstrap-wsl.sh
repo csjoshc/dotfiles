@@ -3,7 +3,7 @@
 set -euo pipefail
 DRY=0 HOOKS=0 GITHOOKS=0 SYNC=1 INCOMPLETE=0 LOCAL_LLM=0
 NO_PACKAGES=0 ACTION='' VALUE='' ORDER=50 UPDATE=0
-usage() { printf '%s\n' 'usage: bootstrap-wsl.sh [--dry-run] [--no-packages] [--no-sync] [--git-hooks] [--agent-hooks] [--local-llm]' '       [--add-pack DIR [--order NN]] | --secrets | --remove-pack NAME' '       --add-vault DIR [--update] | --capture-vault DIR | --remove-vault DIR' 'Status: run dt'; }
+usage() { printf '%s\n' 'usage: bootstrap-wsl.sh [--dry-run] [--no-packages] [--no-sync] [--git-hooks] [--agent-hooks] [--local-llm]' '       [--add-pack DIR [--order NN]] | --remove-pack NAME' '       --add-vault DIR [--update] | --capture-vault DIR | --remove-vault DIR' 'Status: run dt'; }
 bad() { printf '%s\n' "$*" >&2; usage >&2; exit 2; }
 operations=0 order_set=0 update_set=0
 while (($#)); do
@@ -15,7 +15,6 @@ while (($#)); do
     --git-hooks) GITHOOKS=1 ;;
     --agent-hooks) HOOKS=1 ;;
     --local-llm) LOCAL_LLM=1 ;;
-    --secrets) ACTION=${1#--}; operations=$((operations+1)) ;;
     --add-pack|--remove-pack|--add-vault|--capture-vault|--remove-vault)
       (($# >= 2)) && [[ -n $2 && $2 != --* ]] || bad "$1 requires a value"
       ACTION=${1#--}; VALUE=$2; operations=$((operations+1)); shift ;;

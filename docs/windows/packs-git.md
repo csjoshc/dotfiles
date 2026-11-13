@@ -8,7 +8,7 @@ tags: [windows, packs, git, secrets]
 Linux packs retain ordered shared drop-ins.
 Add `packages.linux` with one Ubuntu apt package per line, and optionally `pack.linux.sh` for Linux actions.
 Linux never runs a pack's Mac `pack.sh` or Brewfile.
-Shared `.zsh`, secrets templates, MCP overlays and Obsidian assets retain overlay ordering/ownership.
+Shared `.zsh`, MCP overlays and Obsidian assets retain overlay ordering/ownership.
 Private skill definitions remain in the pack for approved native consumers; legacy shared skill imports block setup until their readers are migrated and the imports are retired.
 Unregistering prunes owned links and preserves sources.
 
@@ -26,7 +26,7 @@ Shared skills are versioned under `~/dotfiles/skills`; pack setup follows the ch
 
 ## Secrets
 
-`--secrets` creates/appends names in Linux `~/.config/secrets/work.env`, retaining values and enforcing 700/600 modes.
+`secrets edit work` creates the Linux `~/.config/secrets/work.env` when missing, and `secrets lint` reports loose 700/600 modes.
 Values are never printed.
 Source secrets only in the process/launcher that needs them, following the pack template.
 Native apps do not inherit Linux secrets automatically.

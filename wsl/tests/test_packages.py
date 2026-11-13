@@ -363,7 +363,7 @@ class EntryPoint(unittest.TestCase):
         self.assertIn("configuration module missing", result.stderr)
 
     def test_conflicting_operations_before_provisioning(self):
-        result = subprocess.run(["bash", str(REPO / "bootstrap-wsl.sh"), "--secrets", "--remove-pack", "sample"],
+        result = subprocess.run(["bash", str(REPO / "bootstrap-wsl.sh"), "--add-vault", "x", "--remove-pack", "sample"],
                                 capture_output=True, text=True)
         self.assertEqual(result.returncode, 2, result.stderr)
         self.assertIn('configuration operations must run separately', result.stderr)

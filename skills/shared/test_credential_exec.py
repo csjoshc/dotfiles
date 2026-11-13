@@ -54,6 +54,19 @@ class CredentialExec(Launcher):
         for key in ("HOME", "PATH", "LANG", "TMPDIR", "HTTPS_PROXY", "SSL_CERT_FILE"):
             self.assertEqual(env[key], self.env[key])
 
+    def test_the_install_cooldown_survives_the_clean_environment(self):
+        # zsh/zshrc exports both; losing them would let a launched npm or uv take a day-old release.
+        self.env.update({"NPM_CONFIG_MIN_RELEASE_AGE": "7", "UV_EXCLUDE_NEWER": "1 week"})
+        r = self.run_helper(["--file", str(self.file), "--var", "SHARED"])
+        env = json.loads(r.stdout)["env"]
+        self.assertEqual((env["NPM_CONFIG_MIN_RELEASE_AGE"], env["UV_EXCLUDE_NEWER"]), ("7", "1 week"))
+
+    def test_windows_line_endings_leave_no_carriage_return_on_a_value(self):
+        self.file.write_bytes(b"SHARED=work-value\r\nOTHER='file-only'\r\n")
+        r = self.run_helper(["--file", str(self.file), "--var", "SHARED", "--var", "OTHER"])
+        env = json.loads(r.stdout)["env"]
+        self.assertEqual((env["SHARED"], env["OTHER"]), ("work-value", "file-only"))
+
     def test_source_isolation_and_rotation(self):
         personal = self.home / "personal.env"
         personal.write_text("SHARED=personal-value\n")

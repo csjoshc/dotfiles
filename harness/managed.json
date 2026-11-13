@@ -61,7 +61,9 @@
     },
     "deny": [
       "Read(~/.config/secrets/**)",
-      "Read(~/.config/sops/**)"
+      "Read(~/.config/sops/**)",
+      "Edit(~/.config/secrets/**)",
+      "Edit(~/.config/sops/**)"
     ]
   },
   "codex": {

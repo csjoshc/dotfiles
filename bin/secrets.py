@@ -8,8 +8,11 @@ in memory and hands a consumer only the variables it names.
 from __future__ import annotations
 
 import argparse
+import base64
 import json
 import os
+import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -26,7 +29,12 @@ DOTENV = ["--input-type", "dotenv", "--output-type", "dotenv"]
 COMMANDS = {"describe": "how a tool gets a credential, and what each store holds",
             "lint": "check the setup; exit 1 and name each problem with its fix",
             "encrypt": "encrypt a plaintext store in place",
-            "edit": "change values of an encrypted store in $EDITOR"}
+            "edit": "change values of an encrypted store in $EDITOR; creates the store when it is missing",
+            "run": "run a command with one binding's credentials, never naming the store path"}
+BINDING_KEYS = {"store", "env", "allow"}
+# A shell or interpreter in `allow` can print the token it is handed, which defeats the allow list.
+INTERPRETERS = frozenset({"sh", "bash", "zsh", "dash", "fish", "env", "python", "node", "perl", "ruby",
+                          "npx", "xargs", "find", "make", "awk", "ssh"})
 
 
 def directory() -> Path:
@@ -39,13 +47,6 @@ def env() -> dict[str, str]:
 
 def key() -> Path:
     return Path(credential_exec.age_key(env()))
-
-
-def shell(script: str, *args: str) -> str:
-    """Output of utils/lib/secrets.sh, the one owner of templates, overlays and hints."""
-    source = 'DRY=0; . "$REPO/utils/lib/common.sh"; . "$REPO/utils/lib/secrets.sh"; '
-    return subprocess.run(["bash", "-c", source + script, "secrets", *args], env={**env(), "REPO": str(REPO)},
-                          capture_output=True, text=True, timeout=60, check=False).stdout
 
 
 def backend(path: Path) -> str:
@@ -74,18 +75,119 @@ def stores() -> list[Store]:
     for name in STORES:
         path = directory() / f"{name}.env"
         kind = backend(path)
-        template = shell('secrets_load_template "$1"; cat "$SECRETS_TEMPLATE"', name)
-        names = secrets_advice.states(path.read_text() if kind != "missing" else "", template)
-        found.append({"name": name, "path": str(path), "backend": kind,
-                      "names": names if kind != "missing" else dict.fromkeys(names, "missing")})
+        names = secrets_advice.states(path.read_text()) if kind != "missing" else {}
+        found.append({"name": name, "path": str(path), "backend": kind, "names": names})
     return found
+
+
+def bindings_path() -> Path:
+    return directory() / "bindings.toml"
+
+
+def load_bindings() -> dict[str, dict]:
+    """The consumers in bindings.toml; raises ValueError naming the first malformed entry."""
+    path = bindings_path()
+    if not path.is_file():
+        return {}
+    try:
+        import tomllib
+    except ImportError:
+        raise ValueError(f"reading {path} needs Python 3.11 or newer; put a newer python3 first on PATH") from None
+    try:
+        data = tomllib.loads(path.read_text())
+    except (OSError, UnicodeError, tomllib.TOMLDecodeError) as exc:
+        raise ValueError(f"{path} is not readable TOML: {exc}") from None
+    name = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\Z")
+    for label, binding in data.items():
+        where = f"{path}: binding {label}"
+        if not isinstance(binding, dict) or set(binding) != BINDING_KEYS:
+            raise ValueError(f"{where} needs exactly store, env and allow")
+        if binding["store"] not in STORES:
+            raise ValueError(f"{where}: store must be one of {', '.join(STORES)}")
+        env_map = binding["env"]
+        if (not isinstance(env_map, dict) or not env_map
+                or any(not isinstance(k, str) or not isinstance(v, str) or not name.match(k) or not name.match(v)
+                       for k, v in env_map.items())):
+            raise ValueError(f"{where}: env maps DEST_NAME = \"STORE_NAME\"")
+        allow = binding["allow"]
+        if (not isinstance(allow, list) or not allow
+                or any(not isinstance(a, str) or not a or "/" in a for a in allow)):
+            raise ValueError(f"{where}: allow lists bare program names, such as [\"npm\"]")
+    return data
+
+
+def trusted_dirs() -> list[str]:
+    """Where `run` looks for a program, in order, and what the child gets as PATH; never the caller's PATH."""
+    return [str(Path.home() / ".local/bin"), "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"]
+
+
+def launch_error(label: str, binding: dict, command: list[str]) -> str | None:
+    """Why `command` may not run under this binding, or None."""
+    if not command:
+        return "a command is required after --"
+    # The allow list stops `secrets run npm -- sh -c 'echo $NPM_TOKEN'`; a path would sidestep it.
+    if command[0] not in binding["allow"]:
+        return f"binding {label} runs only {', '.join(binding['allow'])}, not {command[0]}"
+    # The launcher keeps `${NAME}` out of argv so a value never lands in a process listing.
+    if any("${" in arg for arg in command):
+        return ("an argument contains ${...}; the program already has the credentials in its environment, "
+                "so name them inside the program, not on the command line")
+    return None
+
+
+def launch_descriptor(binding: dict, command: list[str]) -> dict:
+    sources = list(dict.fromkeys(binding["env"].values()))
+    return {"version": 1, "file": str(directory() / f"{binding['store']}.env"), "vars": sources,
+            "env": {dest: "${" + src + "}" for dest, src in binding["env"].items()}, "argv": command}
+
+
+def run_command(argv: list[str]) -> int:
+    args = run_parser().parse_args(argv)
+    command = args.command[1:] if args.command[:1] == ["--"] else args.command
+    try:
+        bindings = load_bindings()
+    except ValueError as exc:
+        print(f"secrets: {exc}", file=sys.stderr)
+        return 1
+    binding = bindings.get(args.binding)
+    if not binding:
+        known = ", ".join(bindings) or f"none; declare one in {bindings_path()}"
+        print(f"secrets: no binding {args.binding}; known: {known}", file=sys.stderr)
+        return 1
+    error = launch_error(args.binding, binding, command)
+    if error:
+        print(f"secrets: {error}", file=sys.stderr)
+        return 1
+    # A caller's PATH could put its own `npm` or `sops` first, and either would be handed the credentials.
+    os.environ["PATH"] = os.pathsep.join(trusted_dirs())
+    program = shutil.which(command[0], path=os.environ["PATH"])
+    if not program:
+        print(f"secrets: {command[0]} is not in {', '.join(trusted_dirs())}", file=sys.stderr)
+        return 1
+    descriptor = launch_descriptor(binding, [program, *command[1:]])
+    try:
+        credential_exec.run(["--descriptor", base64.b64encode(json.dumps(descriptor).encode()).decode()])
+    except credential_exec.Failure as exc:
+        print(f"credential_exec: {exc}", file=sys.stderr)
+        # Only a store that lacks a value is fixed by editing it; a missing program or a bad file is not.
+        if "required variable" in str(exc):
+            print(f"fix: secrets edit {binding['store']}  (set {', '.join(descriptor['vars'])})", file=sys.stderr)
+    except (OSError, ValueError):
+        print("credential_exec: cannot execute consumer", file=sys.stderr)
+    return 1
 
 
 def describe(argv: list[str]) -> int:
     args = describe_parser().parse_args(argv)
-    launch = ["python3", str(LAUNCHER), "--file", "<store path>", "--var", "<NAME>", "--", "<command>"]
+    launch = ["secrets", "run", "<binding>", "--", "<command>"]
     found = stores()
+    try:
+        bound = {k: {"store": v["store"], "env": v["env"], "allow": v["allow"]} for k, v in load_bindings().items()}
+    except ValueError as exc:
+        bound = {}
+        print(f"secrets: {exc}", file=sys.stderr)
     data = {"stores": found, "key": {"path": str(key()), "present": key().is_file()}, "launch": launch,
+            "bindings": bound, "bindings_file": str(bindings_path()),
             "mcp": 'a server using ${VAR} declares credentialSource "work" or "personal" in ~/.secrets/mcp.json',
             "edit": "secrets edit <work|personal>", "check": "secrets lint"}
     if args.json:
@@ -96,11 +198,44 @@ def describe(argv: list[str]) -> int:
         names = ", ".join(f"{n} {state}" for n, state in store["names"].items()) or "no names declared"
         print(f"  {store['name']}: {store['path']} [{store['backend']}] {names}")
     print(f"Key: {key()} ({'present' if key().is_file() else 'not created yet'})")
-    print(f"Pass a variable to a tool: {' '.join(launch)}")
+    print(f"Pass credentials to a tool: {' '.join(launch)}")
+    for label, binding in bound.items():
+        env_map = ", ".join(f"{d}<-{src}" for d, src in binding["env"].items())
+        print(f"  {label}: secrets run {label} -- {binding['allow'][0]} ...   [{binding['store']}: {env_map}]")
+    if not bound:
+        print(f"  no bindings; declare one in {bindings_path()}")
     print(f"MCP: {data['mcp']}")
     print(f"Change a value: {data['edit']}")
     print(f"Check the setup: {data['check']}")
     return 0
+
+
+def binding_problems() -> list[tuple[str, str]]:
+    """What is wrong with bindings.toml and the stores it names, as (problem, fix); reads files, starts no process."""
+    path = bindings_path()
+    if not path.is_file():
+        return []
+    found: list[tuple[str, str]] = []
+    if path.stat().st_uid != os.getuid():
+        found.append((f"{path} is not owned by you, so its owner can widen what a binding may run", f"chown $USER {path}"))
+    if path.stat().st_mode & 0o022:
+        found.append((f"{path} is writable by other users, who could widen what a binding may run", f"chmod 600 {path}"))
+    try:
+        bindings = load_bindings()
+    except ValueError as exc:
+        return [*found, (str(exc), f"fix {path}")]
+    for label, binding in bindings.items():
+        store = directory() / f"{binding['store']}.env"
+        held = secrets_advice.states(store.read_text()) if store.is_file() else {}
+        for src in dict.fromkeys(binding["env"].values()):
+            if held.get(src) not in ("set", "unverified"):
+                found.append((f"binding {label} needs {src}, which {binding['store']} does not hold a value for",
+                              f"secrets edit {binding['store']}"))
+        for program in binding["allow"]:
+            if re.sub(r"[\d.]+\Z", "", program) in INTERPRETERS:
+                found.append((f"binding {label} allows {program}, which can print the credentials it is given",
+                              f"allow the tool itself in {path}, not a shell or interpreter"))
+    return found
 
 
 def problems() -> list[dict[str, str]]:
@@ -119,7 +254,7 @@ def problems() -> list[dict[str, str]]:
         path = directory() / f"{name}.env"
         kind = backend(path)
         if kind == "missing":
-            continue  # secrets_hint below names a missing store whose template declares names
+            continue  # an absent store is not a problem; `secrets edit` creates it
         if mode(path) != 0o600:
             add(f"{path} is mode {mode(path):o}, open to other users", f"chmod 600 {path}")
         if kind == "plaintext":
@@ -138,8 +273,7 @@ def problems() -> list[dict[str, str]]:
             if sops(["decrypt"], path.read_bytes()).returncode:
                 add(f"{path} cannot be decrypted with {key()}",
                     "restore the key it was encrypted with, or a line was added outside `secrets edit`")
-    for line in shell("secrets_hint").splitlines():
-        problem, _, fix = line.removeprefix("secrets: ").partition("; ")
+    for problem, fix in binding_problems():
         add(problem, fix)
     return found
 
@@ -156,13 +290,8 @@ def lint(argv: list[str]) -> int:
     return 1 if found else 0
 
 
-def encrypt(argv: list[str]) -> int:
-    name = encrypt_parser().parse_args(argv).store
-    path = directory() / f"{name}.env"
-    kind = backend(path)
-    if kind != "plaintext":
-        print(f"secrets: {path} is already encrypted" if kind == "sops" else f"secrets: {path} does not exist")
-        return 0 if kind == "sops" else 1
+def ensure_key() -> str:
+    """The age recipient of this machine's key, creating the key first when there is none."""
     keygen = credential_exec.program("age-keygen", env())
     if not keygen:
         raise SystemExit("secrets: age is not installed; brew bundle installs it (Brewfile)")
@@ -170,11 +299,14 @@ def encrypt(argv: list[str]) -> int:
         key().parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         subprocess.run([keygen, "-o", str(key())], check=True, capture_output=True, timeout=60)
         print(f"created the age key {key()} for this machine; keep any copy under {key().parent}, where agents cannot read")
-    recipient = subprocess.run([keygen, "-y", str(key())], check=True, capture_output=True, text=True,
-                               timeout=60).stdout.strip()
+    return subprocess.run([keygen, "-y", str(key())], check=True, capture_output=True, text=True,
+                          timeout=60).stdout.strip()
+
+
+def seal(path: Path) -> None:
+    """Replace a plaintext store with its sops ciphertext, only after it reads back to the same values."""
     plain = path.read_bytes()
-    sealed = sops(["encrypt", "--age", recipient], plain)
-    # The store is replaced only by ciphertext that this machine has just read back to the same values.
+    sealed = sops(["encrypt", "--age", ensure_key()], plain)
     if sealed.returncode or sops(["decrypt"], sealed.stdout).stdout.rstrip(b"\n") != plain.rstrip(b"\n"):
         raise SystemExit(f"secrets: {path} did not survive an encrypt and decrypt round trip; left unchanged")
     scratch = path.with_name(f".{path.name}.{os.getpid()}")
@@ -184,6 +316,16 @@ def encrypt(argv: list[str]) -> int:
         os.replace(scratch, path)
     finally:
         scratch.unlink(missing_ok=True)
+
+
+def encrypt(argv: list[str]) -> int:
+    name = encrypt_parser().parse_args(argv).store
+    path = directory() / f"{name}.env"
+    kind = backend(path)
+    if kind != "plaintext":
+        print(f"secrets: {path} is already encrypted" if kind == "sops" else f"secrets: {path} does not exist")
+        return 0 if kind == "sops" else 1
+    seal(path)
     print(f"encrypted {path}; change a value with: secrets edit {name}")
     return 0
 
@@ -191,7 +333,8 @@ def encrypt(argv: list[str]) -> int:
 def edit(argv: list[str]) -> int:
     name = edit_parser().parse_args(argv).store
     path = directory() / f"{name}.env"
-    if backend(path) != "sops":
+    kind = backend(path)
+    if kind == "plaintext":
         print(f"secrets: {path} is not encrypted; run: secrets encrypt {name}", file=sys.stderr)
         return 1
     # sops shows the values to $EDITOR; without a terminal that is a script reading them, not a person.
@@ -201,6 +344,14 @@ def edit(argv: list[str]) -> int:
     program = credential_exec.program("sops", env())
     if not program:
         raise SystemExit("secrets: sops is not installed; brew bundle installs it (Brewfile)")
+    if kind == "missing":
+        directory().mkdir(parents=True, exist_ok=True)
+        directory().chmod(0o700)
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "w") as stub:
+            stub.write(f"# {name} credentials, one NAME=value per line\n")
+        seal(path)
+        print(f"created {path}")
     os.execve(program, [program, *DOTENV, str(path)], {**env(), "SOPS_AGE_KEY_FILE": str(key())})
 
 
@@ -232,14 +383,22 @@ def encrypt_parser() -> argparse.ArgumentParser:
 
 def edit_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="secrets edit", description=(
-        "Open an encrypted store in $EDITOR through sops, which re-encrypts it on save."))
+        "Open an encrypted store in $EDITOR through sops, which re-encrypts it on save; creates it when missing."))
     parser.add_argument("store", choices=STORES, help="the store to edit")
+    return parser
+
+
+def run_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="secrets run", description=(
+        "Run a command with the credentials one binding in bindings.toml names; the command never names a store path."))
+    parser.add_argument("binding", help="a [section] of bindings.toml")
+    parser.add_argument("command", nargs=argparse.REMAINDER, help="-- program and arguments; the program must be in the binding's allow list")
     return parser
 
 
 def main(argv: list[str]) -> int:
     if argv[:1] and argv[0] in COMMANDS:
-        return {"describe": describe, "lint": lint, "encrypt": encrypt, "edit": edit}[argv[0]](argv[1:])
+        return {"describe": describe, "lint": lint, "encrypt": encrypt, "edit": edit, "run": run_command}[argv[0]](argv[1:])
     build_parser().parse_args(argv)
     return 2
 

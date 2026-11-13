@@ -20,11 +20,11 @@ A platform adapter may mirror bootstrap's flags to bridge OS boundaries; `dt` is
 `utils/lib/packs.sh` and `work_template/` are Helm-chart-style integration for work-specific layering.
 Base is generic, packs graft on.
 
-## DRY-017 - `secrets/` stays beside `work_template/secrets/` (2026-11-09)
+## DRY-017 - secret-name templates retired (2026-11-12)
 
-`secrets/*.env.example` is the base template that `utils/lib/secrets.sh` reads in place from the repo, while `work_template/secrets/*.example` is a pack overlay that `utils/lib/packs.sh` links into `~/.config/secrets/templates.d`; they have different owners and consumers, so merging would make the base name a pack.
-
-Rejected: one merged folder; base is generic and packs graft on, so a merged folder would make the base name a pack.
+The base `secrets/*.env.example`, the pack `secrets/*.example` overlays, `utils/lib/secrets.sh` and `bootstrap.sh --secrets` declared names a second time next to the store, which already holds them.
+A store's names now come from the store, and a tool's needs from a binding in `bindings.toml`; `secrets edit` creates a missing store.
+Pack overlay links an earlier run made are pruned, and a pack's own `secrets/*.example` files are no longer read.
 
 
 *See also: [decisions index](../decisions.md)*

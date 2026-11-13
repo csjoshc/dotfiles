@@ -2,7 +2,6 @@
 # Shared Ubuntu home/agent setup. Does not import WSL links, shell changes or notifications.
 # The native entry point must choose a supported harness profile and call runtime preflight.
 . "$REPO/utils/lib/common.sh"
-. "$REPO/utils/lib/secrets.sh"
 . "$REPO/linux/lib/packages.sh"
 . "$REPO/linux/lib/packs.sh"
 . "$REPO/utils/lib/vaults.sh"
@@ -38,7 +37,6 @@ linux_config_action() {
     remove-pack)
       [[ $value =~ ^[a-z0-9][a-z0-9_-]*$ ]] || { echo 'pack: invalid name' >&2; return 2; }
       pack_remove "$value" ;;
-    secrets) linux_secrets_setup ;;
     add-vault|capture-vault|remove-vault)
       linux_command git && linux_command jq || {
         echo 'vault: Linux git and jq are required; run the package setup first' >&2; return 1;
