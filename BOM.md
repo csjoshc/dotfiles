@@ -9,6 +9,7 @@ Mac unless a line says Windows.
 
 `dt` is the read-only report for this machine (native Windows: `python -B utils/tools/dt.py`).
 Use `dt up` to apply changes and record them in the machine's ledger.
+The bootstrap script runs once, on a new machine; after that `dt setup` reruns the full setup, and `dt pack`, `dt repo`, `dt vault` and `dt hooks` are the admin actions.
 A full bootstrap run ends with `dt up --record`, which stamps each component whose check passes, so `dt` after setup shows only what still needs work.
 States, activation and platform limits: [drift detection](docs/dt.md).
 
@@ -294,13 +295,13 @@ Rex is a beta app with its own multiplexer; `PARITY.md` ("Rex (opt-in)") maps ev
 Do the steps in order. Steps 2 and 6 are the only ones a script does.
 
 1. Base first: a plain `./bootstrap.sh` run. The Rex actions need what it installs: the tooling interpreter (Python above), `treehouse`, `fzf`, `zoxide`, fresh, the JetBrains Mono Nerd Font cask and the `wezterm-notify` link the agent hooks call.
-2. `./bootstrap.sh --rex` (`utils/lib/rex.sh`). It is safe before the app exists and safe to rerun:
+2. `dt setup --rex` (`utils/lib/rex.sh`). It is safe before the app exists and safe to rerun:
    - links `rex/init.lua` to `~/.config/rex/init.lua`. The link must point into a dotfiles checkout: `init.lua` resolves it to find `wsl/rex_commands.py`. It is also the opt-in `dt` looks for.
    - writes the app settings (`REX_SETTINGS` in `utils/lib/status.sh`): Copy on selection, font JetBrainsMono Nerd Font at 14, the tabs in a column beside the panes, Remote Control. The app reads them when it starts, Remote Control at once. The font name must be an installed family: plain "JetBrains Mono" exists only inside WezTerm, and Rex falls back to its own font without a word.
    - with the app's server present: `rex config check`, `rex config reload`, and the theme import when the app has no Catppuccin themes (Rex files Latte as the light theme and Mocha as the dark one; the import step has run only from the palette, not from this script).
 3. Install the app by hand (it is not a Brewfile entry; https://www.superlogical.com/rex/docs) and open it once. It installs its server and CLI under `~/Library/Application Support/com.superlogical.rex/`.
    The `rex` CLI is on `PATH` only inside a Rex pane; everywhere else use `rex/cli.sh`, which runs the same binary.
-4. Rerun `./bootstrap.sh --rex` when step 2 ran before the app existed: it reloads the config and imports the themes. If it says the themes were not imported, run Import Catppuccin Themes from the palette (Cmd+Shift+P).
+4. Rerun `dt setup --rex` when step 2 ran before the app existed: it reloads the config and imports the themes. If it says the themes were not imported, run Import Catppuccin Themes from the palette (Cmd+Shift+P).
 5. By hand, once:
    - System Settings > Notifications > Script Editor: allow. While Rex is in front the watcher posts a waiting agent through `osascript`; behind another app Rex posts its own (Settings > Notifications > Program Activity > Show system notifications, on by default).
    - Optional: `rex skill setup` (Install Rex for Agents in the palette) adds Rex's own skill and session-start hook to each agent; those keys are Rex's, not `harness/managed.json` entries.

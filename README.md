@@ -1,7 +1,8 @@
 # Dotfiles
 
 Mac machine setup: install shared tools and apply this repo's shell, Git, terminal, editor, and agent defaults.
-Run it from this checkout on a new machine, then rerun it to apply committed setup changes.
+Run it once from this checkout on a new machine.
+After that every command is `dt`: `dt up` applies committed setup changes and `dt setup` reruns the whole script.
 
 ```sh
 ./bootstrap.sh --dry-run

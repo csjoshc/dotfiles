@@ -3,7 +3,7 @@ tags: [dt, drift, cli]
 ---
 # dt
 
-`dt` reports and applies drift between this repo and the machine.
+`dt` is the one command after the first bootstrap run: it reports and applies drift between this repo and the machine, reruns the full setup and runs the pack, repo, vault and hook actions.
 Run it after `git pull`.
 Probes for agent hooks are in [dt probes](./dt-probes.md).
 
@@ -36,7 +36,7 @@ The manifest is `components.json`; one component is one set of owned paths plus 
 `vscode` and `obsidian` are notify-only: `dt` writes nothing there and shows `pending-activation` with a hint.
 The `herdr-reviewr` component (Mac) is report only: it skips a machine without the reviewr plugin and prints the pinned reinstall command for an off-pin one.
 `dt up` never runs that command, because it is a networked third-party build.
-The `rex` component (Mac) is skipped until `./bootstrap.sh --rex` has linked `~/.config/rex/init.lua`; then it checks the link, the app settings and `rex config check`, and `dt up rex` reloads the config after a pull changes `rex/`.
+The `rex` component (Mac) is skipped until `dt setup --rex` has linked `~/.config/rex/init.lua`; then it checks the link, the app settings and `rex config check`, and `dt up rex` reloads the config after a pull changes `rex/`.
 Claude and OMP include pack-declared profiles; select an OMP profile with `OMP_PROFILE` or `omp --profile <name>`.
 
 ## Harness checks
@@ -49,7 +49,7 @@ On drift, run `dt up harness` or `dt up wsl-harness`; `harness/apply.py` stays t
 
 The `packs` component also runs `harness/repo_mcp.py --check` for the repo-scoped MCP servers.
 It reports a stale rendered project file, a repo-scoped server that a user-scope config still declares, and a rendered command that is missing or launches through `uvx` or `npx`.
-`./bootstrap.sh` re-renders project files; a user-scope entry is removed by hand or with `/sync` (`skills/sync/MCP.md`), never by `dt`.
+`dt setup` re-renders project files; a user-scope entry is removed by hand or with `/sync` (`skills/sync/MCP.md`), never by `dt`.
 Claude Desktop and VS Code are not read: Claude Desktop has no folder scope and VS Code gets no rendered project file, so a server kept in either is the owner's choice.
 Cursor's user config is read even though Cursor gets no project file, because Devin imports it.
 

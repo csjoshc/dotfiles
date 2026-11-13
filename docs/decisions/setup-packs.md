@@ -14,6 +14,7 @@ OMP not pinned either - 18.15.0 ran gateway profile, model routing and merge gat
 Once reconciling after a pull recurs (`dt` owns it), the "one-time" premise died.
 Facts go in `BOM.md`; the agent handles stale state.
 A platform adapter may mirror bootstrap's flags to bridge OS boundaries; `dt` is now the entrance.
+[DRY-024](#dry-024---dt-owns-every-command-after-first-install-2026-11-12) moves the setup rerun and the admin actions into `dt`.
 
 ## DRY-015 - Packs stay permanent (2026-10-22)
 
@@ -61,6 +62,23 @@ Strongest case for binaries: a typed language removes quoting, unset-variable an
 That case is real for a script with branching logic, but no script here has the fix history to pay for a release model, and an agent edit would need a rebuild before every test.
 Reopen when one shell script passes 400 lines with 5 or more `fix` commits in a year, or when the repo starts cutting releases for another reason; port that script to Python first, then to a binary only if Python startup or distribution is the problem.
 Rejected: a Go or Rust rewrite of the shell scripts (the evidence shows no script that justifies a build, signing and download path).
+
+## DRY-024 - dt owns every command after first install (2026-11-12)
+
+Extends [DRY-010](#dry-010---one-time-setup-gets-no-wrapper-cli-2026-10-27): `dt` was the entrance, but a setup rerun was the bootstrap script and the pack, repo, vault and hook actions were its flags, so there were two CLIs to learn.
+A new machine runs one root script once (`./bootstrap.sh`, `bootstrap-wsl.sh` or `bootstrap.ps1`; [DRY-020](#dry-020---root-bootstrap-scripts-stay-at-the-root-2026-11-09) keeps them at the root), and every command after that is `dt`.
+`dt setup` reruns the platform's script with its full-run options, and `dt pack`, `dt repo`, `dt vault` and `dt hooks` are the admin actions.
+The bootstrap flags for those actions are removed, not kept as aliases, and `tests/dt/manifest_test.py` fails a component hint or title that names a bash bootstrap script.
+A bootstrap run ends with `dt up --record`, which stamps each component whose check passes.
+Before that, a new machine showed every owning component as never applied, and the first `dt up` reran most of the setup.
+`dt` stays the only writer of the ledger; bootstrap reaches it by calling `dt`.
+`dt` only routes: the logic stays in the shell libraries ([DRY-021](#dry-021---shell-scripts-stay-shell-not-go-or-rust-binaries-2026-11-10)), with the admin actions in `utils/lib/admin.sh`.
+A new setup or admin action is a `dt` subcommand over a library function, never a bootstrap flag; the scripts keep only options for the full run.
+Two things stay outside `dt`: `secrets` is its own CLI ([DRY-017](#dry-017---secret-name-templates-retired-2026-11-12)), and native Windows has no `dt setup`, so `bootstrap.ps1` keeps its switches as the platform adapter DRY-010 allows and runs the `dt` verbs in WSL.
+Rejected:
+- `dt` does the first install: it needs `python3` and is not on PATH until bootstrap links `~/.local/bin/dt`, so it would need a bash shim that installs Python first, which is bootstrap under another name.
+- `dt` subcommands that forward to bootstrap flags, with both kept: two names for one action.
+- Bootstrap stamps every component when it exits 0: the ledger would claim what no check verified.
 
 ## qwen-38 is llama.cpp behind opencode, not Ollama or Docker Model Runner (2026-11-09)
 
