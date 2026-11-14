@@ -1,176 +1,193 @@
 {
-  "_readme": "Keys this repo owns in each agent harness's native config. harness/*.py apply and check them; wezterm/install.ps1 reads the windows notify entry. Everything else in those files is the user's. The safety parts point each agent at the one cc-safety-net install under ~/.local.",
-  "claude": {
-    "notification_matcher": "^(permission_prompt|elicitation_dialog|elicitation_url_dialog|agent_needs_input)$",
-    "notify": {
-      "mac": {
-        "command": "~/.local/bin/wezterm-notify",
-        "events": {
-          "Notification": "waiting",
-          "StopFailure": "error",
-          "Stop": "done"
-        }
-      },
-      "wsl": {
-        "command": "~/.local/bin/bootstrap-notify",
-        "events": {
-          "UserPromptSubmit": "processing",
-          "PermissionRequest": "waiting",
-          "Notification": "waiting",
-          "Stop": "done",
-          "StopFailure": "error",
-          "PostToolBatch": "processing"
-        }
-      },
-      "windows": {
-        "command": "pwsh -NoProfile -ExecutionPolicy Bypass -File \"{checkout}\\wezterm\\notify.ps1\"",
-        "events": {
-          "Notification": "waiting",
-          "StopFailure": "error",
-          "Stop": "done"
-        }
-      }
-    },
-    "background": {
-      "_why": "iTerm2's cc-status hook only reports status, so tool calls need not wait for it. iTerm2 writes these entries; this repo owns only their async key.",
-      "command": "~/.config/iterm2/cc-status",
-      "events": [
-        "PostToolUse",
-        "PreToolUse"
-      ]
-    },
-    "gate": {
-      "_matcher": "Bash plus the MCP tools merge-gate.py reads (MCP_KNOWN), so other calls start no Python; harness/tests pins the two together. onFailure block: Claude Code otherwise runs a call whose gate timed out or crashed.",
-      "matcher": "^(Bash|mcp__.*_(create_or_update_file|delete_file|enable_auto_merge|merge_pull_request|pull_request_review_write|push_files))$",
-      "timeout": 5,
-      "onFailure": "block",
-      "worktree": {
-        "matcher": "^(Edit|Write|MultiEdit)$",
-        "timeout": 5,
-        "onFailure": "block"
-      }
-    },
-    "safety": {
-      "flag": "--coding-cli",
-      "timeout": 30
-    },
-    "lint": {
-      "_why": "edit_check.py reports lint and type findings on the lines a file-edit tool just changed. It caps each tool at 5 s; this timeout covers several.",
-      "matcher": "^(Edit|Write|MultiEdit)$",
-      "timeout": 15
-    },
-    "deny": [
-      "Read(~/.config/secrets/**)",
-      "Read(~/.config/sops/**)",
-      "Edit(~/.config/secrets/**)",
-      "Edit(~/.config/sops/**)"
-    ]
-  },
-  "codex": {
-    "gate": {
-      "matcher": "^(Bash|mcp__.*)$",
-      "timeout": 5,
-      "worktree": {
-        "matcher": "^(apply_patch|Edit|Write|MultiEdit)$",
-        "timeout": 5
-      }
-    },
-    "safety": {
-      "flag": "--codex",
-      "timeout": 30
-    },
-    "notify_hooks": {
-      "mac": {
-        "PermissionRequest": 5
-      },
-      "wsl": {
-        "UserPromptSubmit": 5,
-        "Interrupt": 3,
-        "Stop": 5,
-        "PermissionRequest": 5
-      }
-    },
-    "config_notify": {
-      "mac": "~/.local/bin/wezterm-notify-codex"
-    },
-    "provider": {
-      "_why": "Codex reads OpenAI-compatible backends from model_providers in config.toml; wire_api is responses because current Codex rejects chat, and llama-server 0.9 serves /v1/responses. Provider id, base_url and model id derive from opencode.provider, the one place for port, model id and context (BOM.md). codex --profile <name> layers <name>.config.toml over the base config, so model and model_provider go in that file, not a [profiles.*] table (which makes -p error out). The qwen-38 link is the opt-in, same switch as opencode.provider.",
-      "profile": "local-qwen",
-      "table": {
-        "name": "llama.cpp (local)",
-        "wire_api": "responses",
-        "requires_openai_auth": false
-      }
+ "_readme": "Keys this repo owns in each agent harness's native config. harness/*.py apply and check them; wezterm/install.ps1 reads the windows notify entry. Everything else in those files is the user's. The safety parts point each agent at the one cc-safety-net install under ~/.local.",
+ "claude": {
+  "notification_matcher": "^(permission_prompt|elicitation_dialog|elicitation_url_dialog|agent_needs_input)$",
+  "notify": {
+   "mac": {
+    "command": "~/.local/bin/wezterm-notify",
+    "events": {
+     "Notification": "waiting",
+     "StopFailure": "error",
+     "Stop": "done"
     }
-  },
-  "opencode": {
-    "deny_read": [
-      "~/.config/secrets/*",
-      "~/.config/sops/*"
-    ],
-    "safety": {
-      "entry": "dist/index.js"
-    },
-    "provider": {
-      "_why": "llm/local_llm.py (qwen-38) reads the port, model id and context from here, so the server and opencode agree. V2 providers shape, unlike the tool-managed V1 provider.ollama. Applied only where `--local-llm` (bootstrap.sh, bootstrap-wsl.sh) linked qwen-38; one context for every host.",
-      "id": "llamacpp",
-      "name": "llama.cpp (local)",
-      "package": "@opencode/ai/providers/openai-compatible",
-      "settings": {"baseURL": "http://127.0.0.1:8089/v1"},
-      "models": {
-        "qwen-38": {"name": "Qwen3.8 35B-A3B (local)", "limit": {"context": 131072, "output": 16384}}
-      }
+   },
+   "wsl": {
+    "command": "~/.local/bin/bootstrap-notify",
+    "events": {
+     "UserPromptSubmit": "processing",
+     "PermissionRequest": "waiting",
+     "Notification": "waiting",
+     "Stop": "done",
+     "StopFailure": "error",
+     "PostToolBatch": "processing"
     }
-  },
-  "omp": {
-    "_defaults": "Set with omp config set only when missing; existing values win. A record value merges per key.",
-    "defaults": {
-      "modelRoles": {
-        "default": "anthropic/claude-sonnet-5-5"
-      },
-      "defaultThinkingLevel": "high",
-      "tools.approvalMode": "yolo",
-      "startup.quiet": true,
-      "todo.enabled": false,
-      "plan.enabled": false,
-      "goal.enabled": false,
-      "astEdit.enabled": false,
-      "debug.enabled": false,
-      "launch.enabled": false,
-      "archive.enabled": false,
-      "lsp.enabled": false,
-      "browser.enabled": false,
-      "task.maxRecursionDepth": 0,
-      "eval.tools.enabled": false
-    },
-    "safety": {
-      "entry": "dist/pi/index.js"
+   },
+   "windows": {
+    "command": "pwsh -NoProfile -ExecutionPolicy Bypass -File \"{checkout}\\wezterm\\notify.ps1\"",
+    "events": {
+     "Notification": "waiting",
+     "StopFailure": "error",
+     "Stop": "done"
     }
+   }
   },
-  "devin": {
-    "attribution": false,
-    "imports": {
-      "_why": "Devin reads OpenCode's V2 mcp.servers map as one server named `servers` with no command, which fails on every start; its own servers come from its mcp_config files (harness/repo_mcp.py renders the repo-scoped ones).",
-      "read_config_from": {
-        "opencode": false
-      }
-    },
-    "gate": {
-      "matcher": "^(exec|write_to_process|mcp_call_tool|mcp__.*)$",
-      "timeout": 5,
-      "worktree": {
-        "matcher": "^(edit|write|apply_patch)$",
-        "timeout": 5
-      }
-    },
-    "safety": {
-      "flag": "--devin",
-      "timeout": 30
-    },
-    "lint": {
-      "_why": "Devin's own lowercase tool names; it does not fire the Claude-format lint group for them, so neither double-fires.",
-      "matcher": "^(edit|write|apply_patch)$",
-      "timeout": 15
-    }
+  "background": {
+   "_why": "iTerm2's cc-status hook only reports status, so tool calls need not wait for it. iTerm2 writes these entries; this repo owns only their async key.",
+   "command": "~/.config/iterm2/cc-status",
+   "events": [
+    "PostToolUse",
+    "PreToolUse"
+   ]
+  },
+  "gate": {
+   "_matcher": "Bash plus the MCP tools merge-gate.py reads (MCP_KNOWN), so other calls start no Python; harness/tests pins the two together. onFailure block: Claude Code otherwise runs a call whose gate timed out or crashed.",
+   "matcher": "^(Bash|mcp__.*_(create_or_update_file|delete_file|enable_auto_merge|merge_pull_request|pull_request_review_write|push_files))$",
+   "timeout": 5,
+   "onFailure": "block",
+   "worktree": {
+    "matcher": "^(Edit|Write|MultiEdit)$",
+    "timeout": 5,
+    "onFailure": "block"
+   }
+  },
+  "safety": {
+   "flag": "--coding-cli",
+   "timeout": 30
+  },
+  "lint": {
+   "_why": "edit_check.py reports lint and type findings on the lines a file-edit tool just changed. It caps each tool at 5 s; this timeout covers several.",
+   "matcher": "^(Edit|Write|MultiEdit)$",
+   "timeout": 15
+  },
+  "deny": [
+   "Read(~/.config/secrets/**)",
+   "Read(~/.config/sops/**)",
+   "Edit(~/.config/secrets/**)",
+   "Edit(~/.config/sops/**)"
+  ],
+  "av": {
+   "_why": "av (agent view) tracks which Claude session runs in which Rex pane so page comments reach the right session; UserPromptSubmit also flushes held page requests.",
+   "command": "~/.local/bin/av",
+   "events": [
+    "SessionStart",
+    "UserPromptSubmit",
+    "SessionEnd"
+   ]
   }
+ },
+ "codex": {
+  "gate": {
+   "matcher": "^(Bash|mcp__.*)$",
+   "timeout": 5,
+   "worktree": {
+    "matcher": "^(apply_patch|Edit|Write|MultiEdit)$",
+    "timeout": 5
+   }
+  },
+  "safety": {
+   "flag": "--codex",
+   "timeout": 30
+  },
+  "notify_hooks": {
+   "mac": {
+    "PermissionRequest": 5
+   },
+   "wsl": {
+    "UserPromptSubmit": 5,
+    "Interrupt": 3,
+    "Stop": 5,
+    "PermissionRequest": 5
+   }
+  },
+  "config_notify": {
+   "mac": "~/.local/bin/wezterm-notify-codex"
+  },
+  "provider": {
+   "_why": "Codex reads OpenAI-compatible backends from model_providers in config.toml; wire_api is responses because current Codex rejects chat, and llama-server 0.9 serves /v1/responses. Provider id, base_url and model id derive from opencode.provider, the one place for port, model id and context (BOM.md). codex --profile <name> layers <name>.config.toml over the base config, so model and model_provider go in that file, not a [profiles.*] table (which makes -p error out). The qwen-38 link is the opt-in, same switch as opencode.provider.",
+   "profile": "local-qwen",
+   "table": {
+    "name": "llama.cpp (local)",
+    "wire_api": "responses",
+    "requires_openai_auth": false
+   }
+  }
+ },
+ "opencode": {
+  "deny_read": [
+   "~/.config/secrets/*",
+   "~/.config/sops/*"
+  ],
+  "safety": {
+   "entry": "dist/index.js"
+  },
+  "provider": {
+   "_why": "llm/local_llm.py (qwen-38) reads the port, model id and context from here, so the server and opencode agree. V2 providers shape, unlike the tool-managed V1 provider.ollama. Applied only where `--local-llm` (bootstrap.sh, bootstrap-wsl.sh) linked qwen-38; one context for every host.",
+   "id": "llamacpp",
+   "name": "llama.cpp (local)",
+   "package": "@opencode/ai/providers/openai-compatible",
+   "settings": {
+    "baseURL": "http://127.0.0.1:8089/v1"
+   },
+   "models": {
+    "qwen-38": {
+     "name": "Qwen3.8 35B-A3B (local)",
+     "limit": {
+      "context": 131072,
+      "output": 16384
+     }
+    }
+   }
+  }
+ },
+ "omp": {
+  "_defaults": "Set with omp config set only when missing; existing values win. A record value merges per key.",
+  "defaults": {
+   "modelRoles": {
+    "default": "anthropic/claude-sonnet-5-5"
+   },
+   "defaultThinkingLevel": "high",
+   "tools.approvalMode": "yolo",
+   "startup.quiet": true,
+   "todo.enabled": false,
+   "plan.enabled": false,
+   "goal.enabled": false,
+   "astEdit.enabled": false,
+   "debug.enabled": false,
+   "launch.enabled": false,
+   "archive.enabled": false,
+   "lsp.enabled": false,
+   "browser.enabled": false,
+   "task.maxRecursionDepth": 0,
+   "eval.tools.enabled": false
+  },
+  "safety": {
+   "entry": "dist/pi/index.js"
+  }
+ },
+ "devin": {
+  "attribution": false,
+  "imports": {
+   "_why": "Devin reads OpenCode's V2 mcp.servers map as one server named `servers` with no command, which fails on every start; its own servers come from its mcp_config files (harness/repo_mcp.py renders the repo-scoped ones).",
+   "read_config_from": {
+    "opencode": false
+   }
+  },
+  "gate": {
+   "matcher": "^(exec|write_to_process|mcp_call_tool|mcp__.*)$",
+   "timeout": 5,
+   "worktree": {
+    "matcher": "^(edit|write|apply_patch)$",
+    "timeout": 5
+   }
+  },
+  "safety": {
+   "flag": "--devin",
+   "timeout": 30
+  },
+  "lint": {
+   "_why": "Devin's own lowercase tool names; it does not fire the Claude-format lint group for them, so neither double-fires.",
+   "matcher": "^(edit|write|apply_patch)$",
+   "timeout": 15
+  }
+ }
 }

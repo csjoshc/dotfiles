@@ -14,6 +14,15 @@ TERM_PROGRAM_VERSION
 HERDR_*
 DOTFILES_HERDR_*
 
+# The agent session and pane a test process is notionally inside: av's registry and hook
+# paths read these, and a test inherits whatever pane ran pytest.
+REX_*
+CLAUDE_CODE_*
+CLAUDE_PID
+CODEX_THREAD_ID
+OPENCODE_SESSION_ID
+AV_*
+
 # Locations that win over HOME. A fake HOME leaves them pointing at the real machine, so a sandboxed
 # bootstrap.sh wrote its hooks into the live ~/.g-claude (CLAUDE_CONFIG_DIR, set by a gateway launcher).
 CLAUDE_CONFIG_DIR

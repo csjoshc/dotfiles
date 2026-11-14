@@ -1,0 +1,28 @@
+# Which paths each av test file reads; tests/suites.toml holds the group. One file per
+# group: a new test file edits only this table.
+[av.files]
+"tests/av/auth_test.py" = ["av/lib/core.py"]
+"tests/av/claude_test.py" = ["av/lib/claude.py"]
+"tests/av/pages_test.py" = [
+  "av/lib/pages.py",
+  "av/lib/render.py",
+  "theme/palette.json",
+]
+"tests/av/registry_test.py" = [
+  "av/lib/core.py",
+  "av/lib/registry.py",
+]
+"tests/av/render_test.py" = ["av/lib/render.py"]
+"tests/av/server_test.py" = [
+  "av/lib/claude.py",
+  "av/lib/core.py",
+  "av/lib/pages.py",
+  "av/lib/registry.py",
+  "av/lib/render.py",
+  "av/lib/server.py",
+  "av/lib/threads.py",
+]
+"tests/av/threads_test.py" = [
+  "av/lib/core.py",
+  "av/lib/threads.py",
+]

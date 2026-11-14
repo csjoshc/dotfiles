@@ -159,6 +159,7 @@ Link targets are relative to each destination where the platform supports it.
 | `freebuff/agents/explorer.ts` | `~/.agents/explorer.ts` (read-only search subagent) | `bootstrap.sh` / `bootstrap-wsl.sh` |
 | `freebuff/agents/verifier.ts` | `~/.agents/verifier.ts` (runs checks and reports) | `bootstrap.sh` / `bootstrap-wsl.sh` |
 | `bin/memory-context.sh` | `~/.local/bin/agent-memory-context` | `bootstrap.sh` |
+| `av/av.py` | `~/.local/bin/av` (markdown/HTML pages that talk back to a running agent) | `bootstrap.sh` |
 | `bin/notes-store-check.sh` | `~/.local/bin/notes-store-check` | `bootstrap.sh` |
 | `bin/secrets.py` | `~/.local/bin/secrets` (describe, lint, encrypt, edit and run with the credential stores) | `bootstrap.sh` |
 | `config/global-agent-rules.md` | `~/AGENTS.md` (the one global agent memory file; the memory skill edits it through this link) | `bootstrap.sh` |
@@ -319,6 +320,19 @@ Facts that do not fit a step:
 - Open a Path (Cmd+Shift+O) and Switch Project Workspace run in a pane, so they find fresh, fzf and zoxide through the login shell's PATH.
 - The diff review (Cmd+Shift+V) runs the reviewr plugin's `herdr-reviewr` from `~/.local/bin` (WezTerm above installs it); without it the action says how to install it.
 - Agent status needs no setup: the hooks below already call `wezterm-notify`, which hands a Rex pane to `rex/notify.sh`.
+
+## av (agent view)
+
+`av` serves rendered markdown (`av doc`) and agent-written HTML (`av page`) on a local
+server, with selection-comments and chat that post back to the bound agent session.
+Inspired by github.com/david-crespo/ah's doc/page slice, reimplemented in stdlib Python
+(av/); the differences and what was deliberately dropped are in `.agent-local/plan/av.md`.
+
+- Deps are Brewfile entries: `cmark-gfm` (page render) and `glow` (`av doc --in split|float|here` in a Rex pane).
+- The link above puts `av` on PATH. State lives in `~/.local/state/av/` (token, registry, thread journals); the API takes a bearer token on 127.0.0.1:7530, pages run on :7531 under HMAC-signed ids.
+- Hooks come from `harness/managed.json`'s `claude.av` part (`av hook agent` on SessionStart, UserPromptSubmit, SessionEnd), applied by `harness/apply.py` like every other owned key. Bypass-permissions sessions need `crossSessionInbound: "accept"` to receive page comments without an approval prompt.
+- Rex is needed only for pane binding (`--in split|float` and finding a shell's agent); a page an agent opens itself binds through `CLAUDE_CODE_SESSION_ID` and works in any terminal.
+- Claude Code only for now; `av/lib/claude.py` is the delivery seam a codex or opencode adapter would mirror.
 
 ## Agent status and hooks
 

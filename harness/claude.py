@@ -104,6 +104,18 @@ def merge_background(data: dict[str, Any], status: str) -> str | None:
     return "MISSING" if missing else None
 
 
+def merge_av(data: dict[str, Any], hook: str, events: list[str]) -> str | None:
+    """The hook that tells av which Claude session runs in which Rex pane; also its
+    held-request flush on each prompt. One command, every event."""
+    labels: list[str | None] = []
+    for event in events:
+        groups = hook_groups(data, event)
+        if not has_hook(groups, hook, lambda m: True):
+            groups.append({"hooks": [{"type": "command", "command": hook}]})
+            labels.append("MISSING")
+    return worst(labels)
+
+
 def merge_deny(data: dict[str, Any]) -> str | None:
     permissions = data.setdefault("permissions", {})
     if not isinstance(permissions, dict) or not isinstance(permissions.setdefault("deny", []), list):
@@ -120,6 +132,8 @@ def run(ctx: Context, parts: set[str]) -> list[Result]:
     owned = [("claude.notify", lambda d: merge_notify(d, ctx.expand(notify["command"]), notify["events"])),
              ("claude.gate", merge_gate), ("claude.deny", merge_deny),
              ("claude.background", lambda d: merge_background(d, status)),
+             ("claude.av", lambda d: merge_av(d, command(ctx.expand(SPEC["av"]["command"]), "hook", "agent"),
+                                              SPEC["av"]["events"])),
              ("claude.lint", lambda d: merge_lint(d, SPEC["lint"]))]
     if guard:
         owned.append(("claude.safety", lambda d: merge_safety(d, guard, SPEC["safety"])))
@@ -132,5 +146,5 @@ def run(ctx: Context, parts: set[str]) -> list[Result]:
     return results + problems + [r for root in roots for r in merge_json(ctx, root / "settings.json", chosen)]
 
 
-PARTS = ("notify", "gate", "safety", "deny", "background", "lint")
+PARTS = ("notify", "gate", "safety", "deny", "background", "lint", "av")
 PACK_PARTS = PARTS  # every part is written to pack profiles too
