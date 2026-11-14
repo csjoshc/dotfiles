@@ -51,15 +51,26 @@ def note_session(
     cwd: str | None = None,
     pid: int | None = None,
     socket: str | None = None,
+    config_dir: str | None = None,
 ) -> None:
-    """`socket` is the inbox an omp session's av extension bound; other harnesses have none."""
+    """`socket` is the inbox an omp session's av extension bound; other harnesses have none.
+    `config_dir` is the CLAUDE_CONFIG_DIR a launcher gave the session."""
+    if config_dir is not None and not isinstance(config_dir, str):
+        raise ValueError("config_dir must be a path")
     with _LOCK:
         data = load()
         row = {"harness": harness, "rex_block": rex_block, "cwd": cwd, "pid": pid, "seen": time.time()}
         if socket:
             row["socket"] = socket
+        if config_dir:
+            row["config_dir"] = config_dir
         data["sessions"][session_id] = row
         save(data)
+
+
+def config_dirs() -> list[str]:
+    """Every CLAUDE_CONFIG_DIR a session reported."""
+    return sorted({s["config_dir"] for s in load()["sessions"].values() if s.get("config_dir")})
 
 
 def session(session_id: str) -> dict[str, Any] | None:

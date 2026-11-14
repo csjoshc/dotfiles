@@ -68,6 +68,9 @@ def session_env() -> dict:
     the commands they spawn; Devin and omp export none, so the harness process above this
     one stands in: its hook or extension reported that pid with the session."""
     found = {"harness": None, "session_id": None, "rex_block": rex.block(), "pid": _pid()}
+    if os.environ.get("CLAUDE_CONFIG_DIR"):
+        # A launcher's profile: the server has no other way to learn where this session's inbox is.
+        found["config_dir"] = os.environ["CLAUDE_CONFIG_DIR"]
     for name, var in (("claude", "CLAUDE_CODE_SESSION_ID"), ("opencode", "OPENCODE_SESSION_ID")):
         if os.environ.get(var):
             return {**found, "harness": name, "session_id": os.environ[var]}
@@ -240,6 +243,7 @@ def cmd_hook(args: argparse.Namespace) -> None:
                 "pid": payload.get("pid") or _pid() or (process and process[1]),
                 "rex_block": rex.block(),
                 "socket": payload.get("socket"),
+                "config_dir": os.environ.get("CLAUDE_CONFIG_DIR"),
             },
         )
         text = "\n".join(result.get("notices") or [])
