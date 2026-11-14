@@ -32,6 +32,7 @@
   "av/avlib/registry.py",
 ]
 "tests/av/render_test.py" = [
+  "av/av.py",
   "av/avlib/pages.py",
   "av/avlib/render.py",
 ]
