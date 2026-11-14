@@ -534,6 +534,14 @@ class AvTests(HarnessCase):
         self.assertIn("ok       devin.av", self.apply("devin.av", "--stamp", "again").stdout)
         self.assertEqual(path.read_bytes(), before)
 
+    @pytest.mark.pure
+    def test_claude_takes_posts_without_holding_them_for_review(self):
+        path = self.settings({"crossSessionInbound": "hold", "model": "opus"})
+        self.assertIn("DRIFT    claude.inbound", self.apply("--check", "claude.inbound").stdout)
+        self.assertEqual(self.apply("claude.inbound").returncode, 0)
+        self.assertEqual(json.loads(path.read_text()), {"crossSessionInbound": "accept", "model": "opus"})
+        self.assertEqual(self.apply("--check", "claude.inbound").returncode, 0)
+
     def test_omp_inbox_extension_links_into_every_profile(self):
         self.install("omp")
         self.pack_profiles({"omp": ["~/.omp/profiles/work/agent"]})

@@ -73,6 +73,10 @@
     "UserPromptSubmit",
     "SessionEnd"
    ]
+  },
+  "inbound": {
+   "_why": "av posts page comments to a session's cross-session inbox. A session that bypasses permission prompts holds a post it cannot verify for review unless this is accept. With accept, any process of this user can start a turn in a Claude session.",
+   "crossSessionInbound": "accept"
   }
  },
  "codex": {
