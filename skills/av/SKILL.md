@@ -21,7 +21,7 @@ The file on disk is the source of truth: the page re-renders when it changes, so
    ```
 
    Each opens a pane beside this one for reading and prints the page URL.
-   Open a file once: every call opens another pane.
+   A file whose pane is still open gets no second one: the call prints the URL and binds the file to this session again.
    The markdown pane follows your edits to the file.
    The HTML pane is a static render that does not follow edits; the browser page (`--in tab`) does.
    Done when the command prints the page URL.

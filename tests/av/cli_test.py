@@ -2,6 +2,7 @@
 
 import io
 import json
+import os
 from argparse import Namespace
 from typing import Any
 
@@ -124,7 +125,9 @@ def test_doc_opens_in_a_pane_bound_with_the_page_url_printed(surfaces, capsys):
     assert record["bound"] == [str(tmp / "plan.md")]
     assert capsys.readouterr().out.strip() == "http://127.0.0.1:7531/p/abc.def/"
     [pane] = record["pane"]
-    assert pane[1] == "run" and pane[2] == f"exec glow --tui {tmp / 'plan.md'}"
+    # av itself is the pane's process first: it marks the pane open, then becomes the renderer
+    opened = f"exec {av.HERE / 'av.py'} pane {av.pane_lock(tmp / 'plan.md')}"
+    assert pane[1] == "run" and pane[2] == f"{opened} glow --tui {tmp / 'plan.md'}"
     # the pane's own status line must not land in stdout, which carries the URL alone
     assert record["pane_stdout"] is av.sys.stderr
     assert record["browser"] == []
@@ -136,7 +139,8 @@ def test_html_page_opens_in_a_pane_as_a_read_only_render(surfaces, capsys):
     assert record["bound"] == [str(tmp / "report.html")]
     [pane] = record["pane"]
     # chat off: the terminal browser can't run the page's comment script, so the pane shows the page alone
-    assert pane[2] == "exec cha 'http://127.0.0.1:7531/p/abc.def/?chat=off'"
+    opened = f"exec {av.HERE / 'av.py'} pane {av.pane_lock(tmp / 'report.html')}"
+    assert pane[2] == f"{opened} cha 'http://127.0.0.1:7531/p/abc.def/?chat=off'"
     assert record["browser"] == []
 
 
@@ -162,3 +166,39 @@ def test_without_the_terminal_browser_an_html_page_opens_in_the_browser(surfaces
     assert record["pane"] == []  # no pane that would only show "command not found"
     assert record["browser"] == ["http://127.0.0.1:7531/p/abc.def/"]
     assert "cha is not installed" in capsys.readouterr().err
+
+
+def test_a_file_whose_pane_is_still_open_gets_no_second_one(surfaces, capsys):
+    cli, record, tmp = surfaces
+    held = av.hold_pane(av.pane_lock(tmp / "plan.md"))  # what the open pane's renderer holds
+    cli("doc", str(tmp / "plan.md"))
+    # bound and printed all the same: a repeat call is how another session takes the file over
+    assert record["bound"] == [str(tmp / "plan.md")]
+    shown = capsys.readouterr()
+    assert shown.out.strip() == "http://127.0.0.1:7531/p/abc.def/"
+    assert "already open" in shown.err
+    assert record["pane"] == [] and record["browser"] == []
+    os.close(held)  # the pane is gone
+    cli("doc", str(tmp / "plan.md"))
+    assert len(record["pane"]) == 1
+
+
+def test_an_open_pane_for_one_file_does_not_stop_another(surfaces):
+    cli, record, tmp = surfaces
+    held = av.hold_pane(av.pane_lock(tmp / "plan.md"))
+    cli("page", str(tmp / "report.html"))
+    os.close(held)
+    assert len(record["pane"]) == 1
+
+
+def test_the_panes_process_takes_the_lock_then_becomes_the_renderer(surfaces, monkeypatch):
+    cli, record, tmp = surfaces
+    lock = av.pane_lock(tmp / "plan.md")
+    seen: dict[str, Any] = {}
+
+    def execvp(program, argv):
+        seen.update(program=program, argv=argv, open=av.pane_open(lock))
+
+    monkeypatch.setattr(av.os, "execvp", execvp)
+    cli("pane", str(lock), "glow", "--tui", "plan.md")
+    assert seen == {"program": "glow", "argv": ["glow", "--tui", "plan.md"], "open": True}
