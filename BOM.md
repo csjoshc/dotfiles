@@ -328,7 +328,10 @@ server, with selection-comments and chat that post back to the bound agent sessi
 Inspired by github.com/david-crespo/ah's doc/page slice, reimplemented in stdlib Python
 (av/); the differences and what was deliberately dropped are in `.agent-local/plan/av.md`.
 
-- Deps are Brewfile entries: `cmark-gfm` (page render) and `glow` (`av doc --in split|float|here` previews).
+- Deps are Brewfile entries: `cmark-gfm` (page render), `glow` (markdown panes) and `chawan` (HTML panes; its binary is `cha`).
+- `av doc` and `av page` open a pane beside the caller by default and print the page URL; `--in tab` opens the browser page, which is where comments are written. With no terminal to split, or the renderer missing, the browser opens instead.
+  - The pane is for reading. The `glow` pane follows edits to the file. The `chawan` pane is a static render: it has no `EventSource`, so the page's script (comments, live reload) cannot run in it, and it shows the page without the chat panel.
+  - On the browser page, comments are drafted and sent together; the agent gets them as one message. "Send now" sends a single comment at once.
 - The link above puts `av` on PATH. State lives in `~/.local/state/av/` (token, registry, thread journals); the API takes a bearer token on 127.0.0.1:7530, pages run on :7531 under HMAC-signed ids.
 - Each harness is wired by a `harness/managed.json` part, applied by `harness/apply.py` like every other owned key; how a request reaches a session is in `av/avlib/harness.py`.
   - Claude Code: `claude.av` runs `av hook agent` on SessionStart, UserPromptSubmit and SessionEnd, and requests go to the session's inbox socket. `claude.inbound` sets `crossSessionInbound: "accept"`, without which a bypass-permissions session holds each post for review; with it, any process of this user can start a turn in a Claude session.

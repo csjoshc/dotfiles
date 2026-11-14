@@ -3,6 +3,7 @@
 import io
 import json
 from argparse import Namespace
+from typing import Any
 
 import pytest
 
@@ -72,3 +73,80 @@ def test_devin_spawn_is_tied_to_its_harness_process(monkeypatch):
         monkeypatch.delenv(var, raising=False)
     monkeypatch.setattr(av, "harness_process", lambda: ("devin", 4242))
     assert av.session_env() == {"harness": "devin", "session_id": None, "rex_block": None, "pid": 4242}
+
+
+@pytest.fixture()
+def surfaces(monkeypatch, tmp_path):
+    """Run `av doc` / `av page` with every outside effect recorded: (run, record)."""
+    record: dict[str, Any] = {"pane": [], "browser": [], "bound": [], "pane_exit": 0, "installed": {"glow", "cha"}}
+    monkeypatch.setattr(av.server, "ensure", lambda: None)
+    # the renderers a host has installed must not decide these tests
+    monkeypatch.setattr(av.shutil, "which", lambda name: f"/bin/{name}" if name in record["installed"] else None)
+
+    def show(path, agent):
+        record["bound"].append(str(path))
+        return {"url": "http://127.0.0.1:7531/p/abc.def/", "id": "abc.def", "agent": None}
+
+    def run(argv, **kwargs):
+        record["pane"].append(argv)
+        record["pane_stdout"] = kwargs.get("stdout")
+        return av.subprocess.CompletedProcess(argv, record["pane_exit"])
+
+    monkeypatch.setattr(av, "show", show)
+    monkeypatch.setattr(av.subprocess, "run", run)
+    monkeypatch.setattr(av, "open_url", lambda url: record["browser"].append(url))
+    (tmp_path / "plan.md").write_text("# plan\n")
+    (tmp_path / "report.html").write_text("<h1>report</h1>")
+
+    def cli(*argv):
+        monkeypatch.setattr("sys.argv", ["av", *argv])
+        av.main()
+
+    return cli, record, tmp_path
+
+
+def test_doc_opens_in_a_pane_bound_with_the_page_url_printed(surfaces, capsys):
+    cli, record, tmp = surfaces
+    cli("doc", str(tmp / "plan.md"))
+    # bound first, so the pane has a page behind it to comment through
+    assert record["bound"] == [str(tmp / "plan.md")]
+    assert capsys.readouterr().out.strip() == "http://127.0.0.1:7531/p/abc.def/"
+    [pane] = record["pane"]
+    assert pane[1] == "run" and pane[2] == f"exec glow --tui {tmp / 'plan.md'}"
+    # the pane's own status line must not land in stdout, which carries the URL alone
+    assert record["pane_stdout"] is av.sys.stderr
+    assert record["browser"] == []
+
+
+def test_html_page_opens_in_a_pane_as_a_read_only_render(surfaces, capsys):
+    cli, record, tmp = surfaces
+    cli("page", str(tmp / "report.html"))
+    assert record["bound"] == [str(tmp / "report.html")]
+    [pane] = record["pane"]
+    # chat off: the terminal browser can't run the page's comment script, so the pane shows the page alone
+    assert pane[2] == "exec cha 'http://127.0.0.1:7531/p/abc.def/?chat=off'"
+    assert record["browser"] == []
+
+
+def test_without_a_pane_the_browser_opens_instead(surfaces, capsys):
+    cli, record, tmp = surfaces
+    record["pane_exit"] = 1  # side-pane found no terminal it can split
+    cli("doc", str(tmp / "plan.md"))
+    assert len(record["pane"]) == 1  # the pane was tried first
+    assert record["browser"] == ["http://127.0.0.1:7531/p/abc.def/"]
+
+
+def test_in_tab_opens_the_browser_and_no_pane(surfaces, capsys):
+    cli, record, tmp = surfaces
+    cli("page", str(tmp / "report.html"), "--in", "tab")
+    assert record["pane"] == []
+    assert record["browser"] == ["http://127.0.0.1:7531/p/abc.def/"]
+
+
+def test_without_the_terminal_browser_an_html_page_opens_in_the_browser(surfaces, capsys):
+    cli, record, tmp = surfaces
+    record["installed"] = {"glow"}
+    cli("page", str(tmp / "report.html"))
+    assert record["pane"] == []  # no pane that would only show "command not found"
+    assert record["browser"] == ["http://127.0.0.1:7531/p/abc.def/"]
+    assert "cha is not installed" in capsys.readouterr().err
