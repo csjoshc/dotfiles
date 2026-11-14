@@ -20,12 +20,9 @@ The file on disk is the source of truth: the page re-renders when it changes, so
    av page <file.html>   # an HTML page you wrote, served with the files beside it
    ```
 
-   Each opens a pane beside this one for reading and prints the page URL.
-   A file whose pane is still open gets no second one: the call prints the URL and binds the file to this session again.
-   The markdown pane follows your edits to the file.
-   The HTML pane is a static render that does not follow edits; the browser page (`--in tab`) does.
+   Each opens the page in the user's browser and prints the page URL.
    Done when the command prints the page URL.
-2. Tell the user it is up in one line, and that `av doc <file> --in tab` (or `av page <file> --in tab`) opens the browser page where they can comment.
+2. Tell the user in one line that the page is open in their browser, where they can comment.
    End the turn.
    Claude Code, omp and opencode sessions get each request as a message of its own, which starts a turn.
    A Devin session gets them with the user's next message, so ask the user to send any message in this pane once they have commented.

@@ -36,10 +36,8 @@ brew "starship"
 # Terminal editor (binary `fresh`); config and themes are linked from fresh/.
 brew "fresh-editor"
 
-# av: rendered markdown pages (cmark-gfm), and the panes it opens by default: markdown (glow), HTML (chawan).
-brew "chawan"
+# av: rendered markdown pages (cmark-gfm).
 brew "cmark-gfm"
-brew "glow"
 # Browser automation for agents, a CLI; replaces the chrome-devtools and playwright MCP servers.
 brew "agent-browser"
 # Links ~/dotfiles/skills into every agent's skill root (config/skillshare.yaml); utils/lib/skills.sh drives it.

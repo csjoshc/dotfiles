@@ -9,16 +9,12 @@ See .agent-local/plan/av.md for the design and what was deliberately left out of
 from __future__ import annotations
 
 import argparse
-import fcntl
 import json
 import os
-import shlex
-import shutil
 import subprocess
 import sys
 import urllib.parse
 import urllib.request
-from hashlib import sha256
 from pathlib import Path
 from typing import NoReturn
 
@@ -127,87 +123,37 @@ def show(path: Path, agent: str | None) -> dict:
     return result
 
 
-def pane_lock(path: Path) -> Path:
-    """The lock a file's reading pane holds while it is open: one per file, like a thread's journal."""
-    locks = core.state_dir() / "panes"
-    locks.mkdir(mode=0o700, exist_ok=True)
-    return locks / (sha256(str(path).encode()).hexdigest() + ".lock")
+# What `--in` takes. `tab` is the browser page; the other three opened reading panes, which are
+# gone. They still parse, so an old command line fails with one line that says what to run
+# rather than with argparse's usage text.
+PLACES = ["tab", "split", "float", "here"]
 
 
-def hold_pane(lock: Path) -> int:
-    """Take the lock on an fd that survives exec. The kernel drops it when the process holding
-    the fd ends, however it ends, so a closed pane never leaves an "open" behind."""
-    fd = os.open(lock, os.O_RDWR | os.O_CREAT, 0o600)
-    fcntl.flock(fd, fcntl.LOCK_SH)
-    os.set_inheritable(fd, True)
-    return fd
+def refuse_pane(place: str) -> None:
+    if place != "tab":
+        die(f"--in {place} was removed; --in tab (or no flag) opens the browser page")
 
 
-def pane_open(lock: Path) -> bool:
-    # Panes share the lock, so taking it exclusively fails while any of them is alive.
-    try:
-        fd = os.open(lock, os.O_RDWR)
-    except FileNotFoundError:
-        return False
-    try:
-        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except BlockingIOError:
-        return True
-    finally:
-        os.close(fd)
-    return False
-
-
-def open_surface(path: Path, args: argparse.Namespace, program: str, target: str | None = None) -> None:
-    """Bind the file to this session, print its page URL, and show it: in a pane beside this
-    one, or in the browser for `--in tab` and when no pane can be opened. The pane is for
-    reading; comments go through the page, which `--in tab` opens. `target` is what the
-    pane's program is given, the page URL when omitted. A file whose pane is still open
-    gets no second one."""
+def open_surface(path: Path, args: argparse.Namespace) -> None:
+    """Bind the file to this session, print its page URL, then open it in the browser."""
     server.ensure()
     result = show(path, args.agent)
     url = result["url"] + ("?chat=off" if not args.chat else "")
-    # stdout is the URL and nothing else: flushed before the pane starts, and side-pane's
-    # own status line goes to stderr, or a redirected stdout gets it first.
+    # stdout is the URL and nothing else, flushed so a reader has it before the browser starts.
     print(url, flush=True)
-    if args.place == "split":
-        lock = pane_lock(path)
-        if pane_open(lock):
-            print(f"av: {path.name} is already open in a pane", file=sys.stderr)
-            return
-        if not shutil.which(program.split()[0]):
-            print(f"av: {program.split()[0]} is not installed; opening the page in the browser", file=sys.stderr)
-        else:
-            side_pane = HERE.parent / "skills" / "shared" / "scripts" / "side-pane.sh"
-            # `exec` makes the renderer the pane's process: quitting it closes the pane rather
-            # than leaving the shell side-pane would otherwise hold open. A terminal browser
-            # can't run the page's comment script, so it gets the page without the chat panel.
-            # `av pane` goes first: it takes the file's pane lock, then becomes the renderer.
-            shown = shlex.quote(target or result["url"] + "?chat=off")
-            held = f"{shlex.quote(str(HERE / 'av.py'))} pane {shlex.quote(str(lock))}"
-            pane = subprocess.run([str(side_pane), "run", f"exec {held} {program} {shown}"], stdout=sys.stderr)
-            if pane.returncode == 0:
-                return
-            print("av: no pane could be opened here; opening the page in the browser", file=sys.stderr)
     open_url(url)
 
 
 def cmd_doc(args: argparse.Namespace) -> None:
+    refuse_pane(args.place)
     path = Path(args.file).resolve()
     if not path.is_file():
         die(f"no such file: {path}")
-    place = args.place
-    if place == "here":
-        os.execvp("glow", ["glow", "--tui", str(path)])
-    if place == "float":
-        blk = rex.block() or die("--in float: not running in Rex")
-        sess = rex.session() or die("--in float: not running in Rex")
-        rex.float_over(sess, blk, path.name, ["glow", "--tui", str(path)])
-        return
-    open_surface(path, args, "glow --tui", str(path))
+    open_surface(path, args)
 
 
 def cmd_page(args: argparse.Namespace) -> None:
+    refuse_pane(args.place)
     target = args.file
     if target.startswith(("http://", "https://")):
         print(target)
@@ -218,15 +164,7 @@ def cmd_page(args: argparse.Namespace) -> None:
         die(f"no such file: {path}")
     if render.kind_of(path) != "page":
         die(f"{path} isn't HTML; use av doc")
-    open_surface(path, args, "cha")
-
-
-def cmd_pane(args: argparse.Namespace) -> None:
-    """What a reading pane runs: mark the file's pane open, then become its renderer."""
-    if not args.program:
-        die("pane: no program to run")
-    hold_pane(Path(args.lock))
-    os.execvp(args.program[0], args.program)
+    open_surface(path, args)
 
 
 def cmd_send(args: argparse.Namespace) -> None:
@@ -330,22 +268,17 @@ def main() -> None:
 
     doc = sub.add_parser("doc", help="render a markdown file")
     doc.add_argument("file")
-    doc.add_argument("--in", dest="place", choices=["tab", "split", "float", "here"], default="split")
+    doc.add_argument("--in", dest="place", choices=PLACES, default="tab")
     doc.add_argument("--no-chat", dest="chat", action="store_false")
     doc.add_argument("--agent")
     doc.set_defaults(fn=cmd_doc)
 
     page = sub.add_parser("page", help="open an HTML file or URL")
     page.add_argument("file")
-    page.add_argument("--in", dest="place", choices=["tab", "split"], default="split")
+    page.add_argument("--in", dest="place", choices=PLACES, default="tab")
     page.add_argument("--no-chat", dest="chat", action="store_false")
     page.add_argument("--agent")
     page.set_defaults(fn=cmd_page)
-
-    pane = sub.add_parser("pane", help="what a reading pane runs (started by doc and page)")
-    pane.add_argument("lock")
-    pane.add_argument("program", nargs=argparse.REMAINDER)
-    pane.set_defaults(fn=cmd_pane)
 
     msg = sub.add_parser("message")
     msub = msg.add_subparsers(dest="action", required=True)

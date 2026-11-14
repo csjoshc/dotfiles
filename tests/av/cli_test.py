@@ -2,7 +2,6 @@
 
 import io
 import json
-import os
 from argparse import Namespace
 from typing import Any
 
@@ -88,28 +87,26 @@ def test_devin_spawn_is_tied_to_its_harness_process(monkeypatch):
     assert av.session_env() == {"harness": "devin", "session_id": None, "rex_block": None, "pid": 4242}
 
 
+PAGE_URL = "http://127.0.0.1:7531/p/abc.def/"
+
+
 @pytest.fixture()
 def surfaces(monkeypatch, tmp_path):
-    """Run `av doc` / `av page` with every outside effect recorded: (run, record)."""
-    record: dict[str, Any] = {"pane": [], "browser": [], "bound": [], "pane_exit": 0, "installed": {"glow", "cha"}}
-    monkeypatch.setattr(av.server, "ensure", lambda: None)
-    # the renderers a host has installed must not decide these tests
-    monkeypatch.setattr(av.shutil, "which", lambda name: f"/bin/{name}" if name in record["installed"] else None)
+    """Run `av doc` / `av page` beside plan.md and report.html, with every outside effect recorded: (run, record)."""
+    record: dict[str, Any] = {"started": [], "bound": [], "browser": []}
+    monkeypatch.setattr(av.server, "ensure", lambda: record["started"].append("server"))
+    # An exec would replace the test process, and the pure guard in conftest.py does not see one.
+    monkeypatch.setattr(av.os, "execvp", lambda program, argv: pytest.fail(f"exec of {program}"))
 
     def show(path, agent):
         record["bound"].append(str(path))
-        return {"url": "http://127.0.0.1:7531/p/abc.def/", "id": "abc.def", "agent": None}
-
-    def run(argv, **kwargs):
-        record["pane"].append(argv)
-        record["pane_stdout"] = kwargs.get("stdout")
-        return av.subprocess.CompletedProcess(argv, record["pane_exit"])
+        return {"url": PAGE_URL, "id": "abc.def", "agent": None}
 
     monkeypatch.setattr(av, "show", show)
-    monkeypatch.setattr(av.subprocess, "run", run)
     monkeypatch.setattr(av, "open_url", lambda url: record["browser"].append(url))
     (tmp_path / "plan.md").write_text("# plan\n")
     (tmp_path / "report.html").write_text("<h1>report</h1>")
+    monkeypatch.chdir(tmp_path)
 
     def cli(*argv):
         monkeypatch.setattr("sys.argv", ["av", *argv])
@@ -118,87 +115,36 @@ def surfaces(monkeypatch, tmp_path):
     return cli, record, tmp_path
 
 
-def test_doc_opens_in_a_pane_bound_with_the_page_url_printed(surfaces, capsys):
+def test_doc_prints_the_page_url_and_opens_the_browser(surfaces, capsys):
     cli, record, tmp = surfaces
-    cli("doc", str(tmp / "plan.md"))
-    # bound first, so the pane has a page behind it to comment through
+    cli("doc", "plan.md")
     assert record["bound"] == [str(tmp / "plan.md")]
-    assert capsys.readouterr().out.strip() == "http://127.0.0.1:7531/p/abc.def/"
-    [pane] = record["pane"]
-    # av itself is the pane's process first: it marks the pane open, then becomes the renderer
-    opened = f"exec {av.HERE / 'av.py'} pane {av.pane_lock(tmp / 'plan.md')}"
-    assert pane[1] == "run" and pane[2] == f"{opened} glow --tui {tmp / 'plan.md'}"
-    # the pane's own status line must not land in stdout, which carries the URL alone
-    assert record["pane_stdout"] is av.sys.stderr
-    assert record["browser"] == []
+    assert capsys.readouterr().out == PAGE_URL + "\n"
+    assert record["browser"] == [PAGE_URL]
 
 
-def test_html_page_opens_in_a_pane_as_a_read_only_render(surfaces, capsys):
+@pytest.mark.parametrize(("command", "file"), [("doc", "plan.md"), ("page", "report.html")])
+def test_in_tab_is_the_same_as_no_flag(surfaces, capsys, command, file):
     cli, record, tmp = surfaces
-    cli("page", str(tmp / "report.html"))
-    assert record["bound"] == [str(tmp / "report.html")]
-    [pane] = record["pane"]
-    # chat off: the terminal browser can't run the page's comment script, so the pane shows the page alone
-    opened = f"exec {av.HERE / 'av.py'} pane {av.pane_lock(tmp / 'report.html')}"
-    assert pane[2] == f"{opened} cha 'http://127.0.0.1:7531/p/abc.def/?chat=off'"
-    assert record["browser"] == []
+    cli(command, file)
+    cli(command, file, "--in", "tab")
+    assert capsys.readouterr().out == (PAGE_URL + "\n") * 2
+    assert record["bound"] == [str(tmp / file)] * 2
+    assert record["browser"] == [PAGE_URL] * 2
 
 
-def test_without_a_pane_the_browser_opens_instead(surfaces, capsys):
-    cli, record, tmp = surfaces
-    record["pane_exit"] = 1  # side-pane found no terminal it can split
-    cli("doc", str(tmp / "plan.md"))
-    assert len(record["pane"]) == 1  # the pane was tried first
-    assert record["browser"] == ["http://127.0.0.1:7531/p/abc.def/"]
-
-
-def test_in_tab_opens_the_browser_and_no_pane(surfaces, capsys):
-    cli, record, tmp = surfaces
-    cli("page", str(tmp / "report.html"), "--in", "tab")
-    assert record["pane"] == []
-    assert record["browser"] == ["http://127.0.0.1:7531/p/abc.def/"]
-
-
-def test_without_the_terminal_browser_an_html_page_opens_in_the_browser(surfaces, capsys):
-    cli, record, tmp = surfaces
-    record["installed"] = {"glow"}
-    cli("page", str(tmp / "report.html"))
-    assert record["pane"] == []  # no pane that would only show "command not found"
-    assert record["browser"] == ["http://127.0.0.1:7531/p/abc.def/"]
-    assert "cha is not installed" in capsys.readouterr().err
-
-
-def test_a_file_whose_pane_is_still_open_gets_no_second_one(surfaces, capsys):
-    cli, record, tmp = surfaces
-    held = av.hold_pane(av.pane_lock(tmp / "plan.md"))  # what the open pane's renderer holds
-    cli("doc", str(tmp / "plan.md"))
-    # bound and printed all the same: a repeat call is how another session takes the file over
-    assert record["bound"] == [str(tmp / "plan.md")]
+@pytest.mark.parametrize("place", ["split", "float", "here"])
+@pytest.mark.parametrize(
+    ("command", "target"),
+    [("doc", "plan.md"), ("page", "report.html"), ("page", "http://localhost:3000/")],
+)
+def test_a_pane_mode_fails_with_one_hint_line_and_opens_nothing(surfaces, capsys, command, target, place):
+    cli, record, _ = surfaces
+    with pytest.raises(SystemExit) as stopped:
+        cli(command, target, "--in", place)
+    assert stopped.value.code == 1
     shown = capsys.readouterr()
-    assert shown.out.strip() == "http://127.0.0.1:7531/p/abc.def/"
-    assert "already open" in shown.err
-    assert record["pane"] == [] and record["browser"] == []
-    os.close(held)  # the pane is gone
-    cli("doc", str(tmp / "plan.md"))
-    assert len(record["pane"]) == 1
-
-
-def test_an_open_pane_for_one_file_does_not_stop_another(surfaces):
-    cli, record, tmp = surfaces
-    held = av.hold_pane(av.pane_lock(tmp / "plan.md"))
-    cli("page", str(tmp / "report.html"))
-    os.close(held)
-    assert len(record["pane"]) == 1
-
-
-def test_the_panes_process_takes_the_lock_then_becomes_the_renderer(surfaces, monkeypatch):
-    cli, record, tmp = surfaces
-    lock = av.pane_lock(tmp / "plan.md")
-    seen: dict[str, Any] = {}
-
-    def execvp(program, argv):
-        seen.update(program=program, argv=argv, open=av.pane_open(lock))
-
-    monkeypatch.setattr(av.os, "execvp", execvp)
-    cli("pane", str(lock), "glow", "--tui", "plan.md")
-    assert seen == {"program": "glow", "argv": ["glow", "--tui", "plan.md"], "open": True}
+    assert shown.out == ""
+    [hint] = shown.err.splitlines()
+    assert hint.startswith("av: ") and f"--in {place}" in hint and "--in tab" in hint
+    assert record == {"started": [], "bound": [], "browser": []}
