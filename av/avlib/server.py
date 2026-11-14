@@ -111,8 +111,8 @@ def canonical(subject: str) -> str:
 def submit_requests(subject: str, items: list[dict[str, Any]]) -> dict[str, Any]:
     """File several requests and deliver them as one message, so comments drafted together
     reach the agent in one turn. Every item is checked before any is written."""
-    if not items:
-        raise ValueError("no requests")
+    if not isinstance(items, list) or not items:
+        raise ValueError("requests must be a non-empty list")
     for item in items:
         if not isinstance(item, dict) or item.get("kind") not in threads.KINDS:
             raise ValueError(f"kind must be one of {threads.KINDS}")

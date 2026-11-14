@@ -338,3 +338,16 @@ def test_a_batch_with_a_bad_request_files_none_of_it(servers, tmp_path, monkeypa
     from avlib import threads
 
     assert threads.Thread(str(subject)).requests == {}
+
+
+@pytest.mark.parametrize("requests", [5, "abc", {"kind": "chat", "text": "x"}, [], None])
+def test_a_batch_that_is_not_a_list_of_requests_is_refused(servers, tmp_path, monkeypatch, requests):
+    """Any page script can post here, so a malformed batch gets a 400, not a crashed handler."""
+    subject = tmp_path / "doc.md"
+    subject.write_text("x")
+    monkeypatch.setattr(claude, "socket_for", lambda sid: None)
+    _, shown = call(servers, "/api/show", {"path": str(subject), "harness": "claude", "session_id": "s1"})
+    signed = json.loads(shown)["id"]
+    c = http.client.HTTPConnection(core.HOST, core.page_port())
+    c.request("POST", f"/p/{signed}/request", json.dumps({"requests": requests}), {"Content-Type": "application/json"})
+    assert c.getresponse().status == 400
