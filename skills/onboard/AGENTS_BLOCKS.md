@@ -2,19 +2,10 @@
 
 ## Contents
 
-- Tokenify block
 - Engineering principles block
 - MCP Tools (optional)
 
 Copy-verbatim blocks appended to `AGENTS.md` after the stack preamble. Extracted from `SKILL.md` for the 500-line budget.
-
-### Tokenify block (optional, on request; append after Engineering principles block - copy verbatim)
-
-```markdown
-# Tokenify
-- Read only what the task needs: skip lock files, build output and large assets; from long logs take the error and stack trace.
-- After 3 failed attempts at one bug, stop and suggest a fresh session with a handoff.
-```
 
 ### Engineering principles block (always add; place right after the Code comments block - copy verbatim)
 
