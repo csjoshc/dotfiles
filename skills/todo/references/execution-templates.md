@@ -173,7 +173,10 @@ The gate ticket is NEW. Every ticket is read only to you.
    - Every gate AC has named evidence, including any required artifact.
    - The checks exercise real services or inputs when the gate requires them.
    - Relevant failure paths have observable assertions.
-3. Report PASS or FAIL with the evidence for each gate AC; on FAIL, name the missing evidence.
+3. Look past the ACs: inspect the real artifacts (the integrated code, what
+   each script reads and writes, the checks' output) for anything no gate AC covers.
+4. Report PASS or FAIL with the evidence for each gate AC; on FAIL, name the missing evidence.
+   List step 3's findings apart, under `Beyond the ACs`; they do not change the verdict.
    Then end your final message with exactly one of these as its last line:
    GATE <gate-id>: PASS
    GATE <gate-id>: FAIL
