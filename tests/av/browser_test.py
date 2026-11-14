@@ -1,0 +1,225 @@
+"""The page in a real Chrome, driven by agent-browser against an av server the test starts on its
+own ports and state directory. What is asserted is what the user and the session see: the panel,
+the thread's journal and the session's inbox."""
+
+import json
+import os
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.request
+import uuid
+from pathlib import Path
+
+import pytest
+from avlib import core, server, threads
+
+AV = Path(__file__).resolve().parents[2] / "av/av.py"
+AGENT_BROWSER = shutil.which("agent-browser")
+pytestmark = [pytest.mark.e2e, pytest.mark.skipif(not AGENT_BROWSER, reason="missing: agent-browser")]
+
+
+def wait_for(read, what, seconds=20, fail=True):
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        found = read()
+        if found:
+            return found
+        time.sleep(0.05)
+    if fail:
+        raise AssertionError(f"timed out waiting for {what}")
+    return None
+
+
+def free_port() -> int:
+    s = socket.socket()
+    s.bind(("127.0.0.1", 0))
+    port = s.getsockname()[1]
+    s.close()
+    return port
+
+
+@pytest.fixture()
+def short_dir():
+    """A unix socket path caps at 104 bytes on macOS; pytest's tmp_path and its HOME are longer."""
+    with tempfile.TemporaryDirectory(prefix="av-", dir="/tmp") as path:
+        yield Path(path)
+
+
+@pytest.fixture()
+def show(tmp_path, monkeypatch):
+    """Binds a file on a server started for this test and returns its page URL. Never `av doc` or
+    `av page`: they run macOS `open`, which would raise the user's own browser."""
+    api_port = free_port()
+    while (page_port := free_port()) != api_port + 1:
+        api_port = page_port
+    monkeypatch.setenv("AV_PORT", str(api_port))
+    token = core.token()  # written before the server starts, so both read the same one
+    output = tmp_path / "server.log"
+    with output.open("w") as log:
+        proc = subprocess.Popen(
+            [sys.executable, str(AV), "server", "run"], stdin=subprocess.DEVNULL, stdout=log, stderr=log
+        )
+
+    def answering():
+        assert proc.poll() is None, f"the av server stopped: {output.read_text()}"
+        return server.healthy()
+
+    def bind(path, **session):
+        request = urllib.request.Request(
+            f"http://{core.HOST}:{api_port}/api/show",
+            data=json.dumps({"path": str(path), **session}).encode(),
+            headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
+        )
+        with urllib.request.urlopen(request, timeout=5) as answer:
+            return json.loads(answer.read())["url"]
+
+    try:
+        wait_for(answering, "the av server to answer")
+        yield bind
+    finally:
+        proc.terminate()
+        proc.wait(timeout=10)
+
+
+@pytest.fixture()
+def page(short_dir):
+    """Runs one agent-browser command in this test's own session and returns its data."""
+    assert AGENT_BROWSER
+    session = f"av-{uuid.uuid4().hex[:12]}"
+    # No AGENT_BROWSER_* setting of the caller (a profile, a browser to attach to) reaches the test.
+    env = {k: v for k, v in os.environ.items() if not k.startswith("AGENT_BROWSER_")}
+    env["AGENT_BROWSER_SOCKET_DIR"] = str(short_dir)
+
+    def run(*args):
+        return subprocess.run(
+            [AGENT_BROWSER, "--session", session, "--json", *args], capture_output=True, text=True, env=env, timeout=90
+        )
+
+    def command(*args):
+        done = run(*args)
+        assert done.returncode == 0, f"agent-browser {' '.join(args)}: {done.stdout}{done.stderr}"
+        return json.loads(done.stdout)["data"]
+
+    launched = run("open", "about:blank")
+    try:
+        if "Auto-launch failed" in launched.stdout:
+            pytest.skip(f"missing: a Chrome agent-browser can drive ({json.loads(launched.stdout)['error']})")
+        assert launched.returncode == 0, f"agent-browser open: {launched.stdout}{launched.stderr}"
+        yield command
+    finally:
+        closed = run("close")
+        assert closed.returncode == 0, f"agent-browser close: {closed.stdout}{closed.stderr}"
+
+
+@pytest.fixture()
+def inbox(tmp_path, short_dir):
+    """A Claude session whose inbox socket the test listens on: (the session as /api/show takes it,
+    the messages received so far)."""
+    listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    listener.bind(str(short_dir / "inbox.sock"))
+    listener.listen()
+    listener.setblocking(False)
+    config = tmp_path / "claude"
+    (config / "sessions").mkdir(parents=True)
+    (config / "sessions" / f"{os.getpid()}.json").write_text(
+        json.dumps({"sessionId": "browser-1", "messagingSocketPath": str(short_dir / "inbox.sock")})
+    )
+
+    def received():
+        # A post is connect, one line, close, all done before the server answers the page: whatever
+        # was posted is already queued here.
+        texts: list[str] = []
+        while True:
+            try:
+                conn, _ = listener.accept()
+            except BlockingIOError:
+                return texts
+            conn.settimeout(5)  # an accepted socket inherits the listener's non-blocking mode on macOS
+            with conn, conn.makefile() as lines:
+                texts += [json.loads(line)["message"]["content"] for line in lines]
+
+    yield {"harness": "claude", "session_id": "browser-1", "config_dir": str(config)}, received
+    listener.close()
+
+
+def comment_on(page, selector, text):
+    """Select the word under an inline element, as a double-click does, and draft a comment on it."""
+    page("dblclick", selector)
+    page("fill", "#av-comment textarea", text)
+    page("click", "#av-comment .av-add")
+
+
+def drafts(page):
+    return page("eval", '[...document.querySelectorAll("#av-drafts li")].map((li) => li.innerText)')["result"]
+
+
+@pytest.mark.skipif(not shutil.which("cmark-gfm"), reason="missing: cmark-gfm")
+def test_two_comments_drafted_on_a_doc_reach_the_session_as_one_message(show, page, inbox, tmp_path):
+    # red-first: exempt preservation; it passed on the client inlined by pages.py and must pass on av/client
+    doc = tmp_path / "plan.md"
+    doc.write_text("# Plan\n\nShip the `alpha` step first.\n\nThen review the **beta** step.\n")
+    subject = server.canonical(str(doc))
+    session, received = inbox
+    page("open", show(doc, **session))
+
+    comment_on(page, ".av-doc code", "rename this step")
+    comment_on(page, ".av-doc strong", "say who reviews")
+    assert len(drafts(page)) == 2
+    assert threads.Thread(subject).requests == {}, "a draft is not filed until Send"
+    page("click", "#av-drafts .av-send-all")
+    wait_for(lambda: drafts(page) == [], "the drafts to clear once the server took them")
+
+    filed = list(threads.Thread(subject).requests.values())
+    assert [(r.kind, r.args["selection"], r.text) for r in filed] == [
+        ("comment", "alpha", "rename this step"),
+        ("comment", "beta", "say who reviews"),
+    ]
+    [message] = received()
+    for request in filed:
+        assert f"Request {request.id}" in message and request.text in message
+
+
+def test_a_reload_keeps_the_draft_and_the_comment_being_typed(show, page, tmp_path):
+    # Its own directory: the watcher follows everything beside the page, and tmp_path holds the server's state.
+    site = tmp_path / "site"
+    site.mkdir()
+    (site / "report.html").write_text(
+        "<html><body><p>Sales rose in <em>March</em> and fell in <strong>April</strong>.</p></body></html>"
+    )
+    page("open", show(site / "report.html"))
+    comment_on(page, "em", "say by how much")
+    page("dblclick", "strong")
+    # Real key events, so text kept only on blur or on Add would be lost here.
+    page("type", "#av-comment textarea", "and say why")
+
+    def box_corner():
+        box = page("get", "box", "#av-comment")
+        return box["x"], box["y"]
+
+    corner = box_corner()
+    page("eval", "window.openedBeforeTheChange = true")
+
+    def reloaded():
+        return not page("eval", "window.openedBeforeTheChange === true")["result"]
+
+    # The watcher's first pass over a new page only records its directory, so a change made before
+    # that pass goes unseen: change the file again until the page reloads.
+    for change in range(8):
+        (site / "figures.csv").write_text(f"change {change}\n")
+        if wait_for(reloaded, "the page to reload", seconds=3, fail=False):
+            break
+    else:
+        raise AssertionError("the page never reloaded after a file beside it changed")
+
+    wait_for(lambda: len(drafts(page)) == 1, "the draft to be listed again")
+    assert '"March"' in drafts(page)[0] and "say by how much" in drafts(page)[0]
+    wait_for(lambda: page("is", "visible", "#av-comment")["visible"], "the comment box to come back")
+    assert page("get", "value", "#av-comment textarea")["value"] == "and say why"
+    assert box_corner() == corner, "the box comes back where it was"
+    page("click", "#av-comment .av-add")
+    second = wait_for(lambda: drafts(page)[1:], "the second draft")[0]
+    assert '"April"' in second and "and say why" in second

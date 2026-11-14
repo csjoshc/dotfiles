@@ -7,11 +7,14 @@ import os
 import socket
 import threading
 from http.server import ThreadingHTTPServer
+from pathlib import Path
 
 import pytest
 from avlib import claude, core, registry, server
 
 pytestmark = pytest.mark.pure
+
+CLIENT = Path(__file__).resolve().parents[2] / "av/client"
 
 
 def free_port() -> int:
@@ -388,3 +391,95 @@ def test_a_config_dir_that_is_not_a_path_is_refused(servers, tmp_path):
     status, _ = call(servers, "/api/show", {"path": str(subject), **session})
     assert status == 400
     assert registry.session("s1") is None
+
+
+def bind(port, subject) -> str:
+    """The signed id of a page opened for `subject`."""
+    _, shown = call(port, "/api/show", {"path": str(subject)})
+    return json.loads(shown)["id"]
+
+
+def page(method, path, body=None):
+    """(status, content type, body) of one request to the pages origin."""
+    data = b"" if body is None else json.dumps(body).encode()
+    head = (
+        f"{method} {path} HTTP/1.1\r\nHost: {core.HOST}:{core.page_port()}\r\n"
+        f"Content-Type: application/json\r\nContent-Length: {len(data)}\r\n\r\n"
+    )
+    with socket.create_connection((core.HOST, core.page_port()), timeout=5) as conn, conn.makefile("rb") as answer:
+        # One write, where http.client makes two: a refused POST is answered with its body unread, and
+        # a body that arrives after the server's one read resets the connection under the answer.
+        conn.sendall(head.encode() + data)
+        status = int(answer.readline().split()[1])
+        content_type = http.client.parse_headers(answer)["Content-Type"]
+        # The event stream never ends; its status and headers are the answer.
+        return status, content_type, b"" if path.endswith("/events") else answer.read()
+
+
+def test_a_client_file_is_served_as_a_script(servers, tmp_path):
+    subject = tmp_path / "doc.md"
+    subject.write_text("x")
+    status, content_type, body = page("GET", f"/p/{bind(servers, subject)}/client/shell.js")
+    assert (status, content_type) == (200, "text/javascript")
+    assert body == (CLIENT / "shell.js").read_bytes()
+
+
+def test_a_path_outside_the_client_directory_is_refused(servers, tmp_path, monkeypatch):
+    subject = tmp_path / "doc.md"
+    subject.write_text("x")
+    client = tmp_path / "av" / "client"
+    client.mkdir(parents=True)
+    for name in ("client/shell.js", "client/.hidden.js", "client/.git/config.js", "private.js"):
+        (client.parent / name).parent.mkdir(exist_ok=True)
+        (client.parent / name).write_text("// served only from inside the client directory")
+    monkeypatch.setattr(server, "CLIENT", client)
+    signed = bind(servers, subject)
+    # a server that refused every client path would pass the rest of this test, so take one first
+    assert page("GET", f"/p/{signed}/client/shell.js")[0] == 200
+    for path in (
+        "../private.js",
+        "%2e%2e/private.js",
+        "..%2fprivate.js",
+        "%2e%2e%2fprivate.js",
+        "x/../../private.js",
+        ".hidden.js",
+        ".git/config.js",
+        "%2ehidden.js",
+        "",
+        ".",
+        "missing.js",
+    ):
+        assert page("GET", f"/p/{signed}/client/{path}")[0] == 404, path
+    assert page("GET", f"/p/{signed}/client")[0] == 404
+
+
+def test_no_page_route_answers_a_badly_signed_id(servers, tmp_path):
+    from avlib import threads
+
+    subject = tmp_path / "doc.html"
+    subject.write_text("<p>x</p>")
+    (tmp_path / "pic.svg").write_text("<svg xmlns='http://www.w3.org/2000/svg'/>")
+    signed = bind(servers, subject)
+    routes = [
+        ("GET", "/p/{}/", None),
+        ("GET", "/p/{}/events", None),
+        ("GET", "/p/{}/asset/pic.svg", None),
+        ("GET", "/p/{}/client/shell.js", None),
+        ("POST", "/p/{}/request", {"kind": "chat", "text": "filed under the real id"}),
+    ]
+    # a server that refused every request would pass the rest of this test, so each route answers first
+    assert [page(method, path.format(signed), body)[0] for method, path, body in routes] == [200] * 5
+    page_id, _, signature = signed.rpartition(".")
+    forged = [
+        page_id,
+        f"{page_id}.",
+        f"{page_id}.{'0' * len(signature)}",
+        f"{page_id}.{signature[:-1]}",
+        f"{page_id}x.{signature}",
+        f"{'0' * len(page_id)}.{signature}",
+    ]
+    for bad in forged:
+        answers = [page(method, path.format(bad), {"kind": "chat", "text": "forged"} if body else None)[0]
+                   for method, path, body in routes]
+        assert answers == [403] * 5, bad
+    assert [r.text for r in threads.Thread(str(subject)).requests.values()] == ["filed under the real id"]

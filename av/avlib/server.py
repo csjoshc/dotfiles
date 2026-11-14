@@ -22,6 +22,9 @@ from typing import Any
 
 from avlib import core, harness, pages, registry, render, threads
 
+# The page client: plain files, served as they are under /p/<signed>/client/.
+CLIENT = Path(__file__).resolve().parents[1] / "client"
+
 SUBSCRIBERS: dict[str, list[queue.Queue]] = {}
 LOCK = threading.Lock()
 
@@ -467,6 +470,8 @@ class Page(BaseHTTPRequestHandler):
             return self._sse(signed, subject)
         if rest.startswith("/asset/"):
             return self._asset(path.parent, rest[len("/asset/") :])
+        if rest.startswith("/client/"):
+            return self._asset(CLIENT, rest[len("/client/") :])
         if rest in ("", "/"):
             try:
                 if render.kind_of(path) == "doc":
