@@ -46,15 +46,6 @@ def session() -> str | None:
     return os.environ.get("REX_SESSION")
 
 
-def split_above(blk: str, label: str, cmd: list[str]) -> None:
-    """A terminal split 35% above the caller's pane, focus staying put (ah's layout)."""
-    proc = _run(
-        ["split", "--block", blk, "--split", "above", "--ratio", "35", "--focus=false", "--label", label, "--", *cmd]
-    )
-    if proc.returncode != 0:
-        raise RuntimeError(f"rex split: {proc.stderr.strip()}")
-
-
 def _window_of(sess: str, blk: str) -> str:
     view = api_call("session.view", {"session_id": sess})
     for window in view.get("windows", []):

@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import shlex
 import subprocess
 import sys
 import urllib.parse
@@ -21,10 +22,10 @@ from typing import NoReturn
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
-from avlib import (
-    core,  # noqa: E402
-    render,  # noqa: E402
-    server,  # noqa: E402
+from avlib import (  # noqa: E402
+    core,
+    render,
+    server,
 )
 from avlib import rex_api as rex  # noqa: E402
 
@@ -102,14 +103,18 @@ def cmd_doc(args: argparse.Namespace) -> None:
     place = args.place
     if place == "here":
         os.execvp("glow", ["glow", "--tui", str(path)])
-    if place in ("split", "float"):
-        blk = rex.block() or die(f"--in {place}: not running in Rex")
-        cmd = ["glow", "--tui", str(path)]
-        if place == "split":
-            rex.split_above(blk, path.name, cmd)
-        else:
-            sess = rex.session() or die("--in float: not running in Rex")
-            rex.float_over(sess, blk, path.name, cmd)
+    if place == "split":
+        side_pane = HERE.parent / "skills" / "shared" / "scripts" / "side-pane.sh"
+        # `exec` runs glow as the pane's process: q closes the pane rather than leaving
+        # the shell side-pane would otherwise hold open.
+        proc = subprocess.run([str(side_pane), "run", f"exec glow --tui {shlex.quote(str(path))}"])
+        if proc.returncode:
+            die("side-pane could not open (no supported terminal)")
+        return
+    if place == "float":
+        blk = rex.block() or die("--in float: not running in Rex")
+        sess = rex.session() or die("--in float: not running in Rex")
+        rex.float_over(sess, blk, path.name, ["glow", "--tui", str(path)])
         return
     server.ensure()
     result = show(path, args.agent)
