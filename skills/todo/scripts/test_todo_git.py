@@ -896,20 +896,42 @@ def test_an_act_refuses_when_its_facts_moved_since_the_plan(drive, world_at, act
 def test_record_is_idempotent_and_starts_no_git_write(drive, world_at, monkeypatch):
     # red-first: exempt preservation; record is unchanged; merges the two record tests
     root, dag = world_at("built")
-    worker, ticket, line = hand_built.worker_path(root), root / hand_built.TICKETS / "a.md", f"RESULT: A COMPLETE {drive.ids['sha']}"
+    tickets, second = root / hand_built.TICKETS, hand_built.worker_path(root, "B")
+    # Ticket B is built beside A, as one commit and its report: both builders return in one message.
+    hand_built.dispatch(root, "B", tip=drive.ids["tip"])
+    dispatched = (tickets / "b.md").read_text()
+    setup_git(root / "repo", "worktree", "add", "-qb", "feature-b", str(second), "feature")
+    (second / "b.py").write_text("value = 2\n")
+    setup_git(second, "add", "b.py")
+    setup_git(second, "commit", "-qm", "builder B")
+    (second / ".agent-local/reviews").mkdir(parents=True)
+    (second / ".agent-local/reviews/B-report.md").write_bytes(REPORT)
+    shas = {"A": drive.ids["sha"], "B": setup_git(second, "rev-parse", "HEAD").strip()}
+    lines = [f"RESULT: {name} COMPLETE {sha}" for name, sha in shas.items()]
     calls = recorded(monkeypatch)
-    assert line in said(["record", str(dag), line])
-    returned = fields(ticket)
-    assert returned["Builder-Result"].startswith(f"COMPLETE {drive.ids['sha']} (") and returned["Stage"] == "BUILD"
-    assert (returned["Report"], returned["Worktree"]) == (str(worker / ".agent-local/reviews/A-report.md"), str(worker))
+    # Every worker the message names is inspected before a ticket is written. B's worker holds a file its
+    # builder did not commit: neither result is recorded, and each builder gets the BUILD line to record instead.
+    (second / "untracked").write_text("builder still running")
+    before, dirty = snapshot(root), f"Worktree is not clean: {second}"
+    assert refused(["record", str(dag), *lines]) == (
+        f"B: {dirty}\nRESULT: B BUILD {dirty}\nRESULT: A BUILD B: {dirty}; RESULT: B BUILD {dirty}")
+    assert snapshot(root) == before
+    (second / "untracked").unlink()
+    assert said(["record", str(dag), *lines]) == "".join(f"{line}: recorded\n" for line in lines)
+    for name, sha in shas.items():
+        worker, returned = hand_built.worker_path(root, name), fields(tickets / f"{name.lower()}.md")
+        assert returned["Builder-Result"].startswith(f"COMPLETE {sha} (") and returned["Stage"] == "BUILD"
+        assert (returned["Report"], returned["Worktree"]) == (
+            str(worker / f".agent-local/reviews/{name}-report.md"), str(worker))
     before = snapshot(root)
     # Without lines on the command line, the message is read from standard input.
-    monkeypatch.setattr(sys, "stdin", io.StringIO(line))
+    monkeypatch.setattr(sys, "stdin", io.StringIO(lines[0]))
     assert "unchanged" in said(["record", str(dag)]) and snapshot(root) == before
     assert calls and git_writes(calls) == []
-    # A message without a result line cannot say which builder sent it. With two in flight, recording a
-    # BUILD line for both would mark a live builder as returned.
-    hand_built.dispatch(root, "B", tip=drive.ids["tip"])
+    # A message without a result line cannot say which builder sent it. B's ticket is put back as its dispatch
+    # wrote it: A's builder has returned and B's has not, so a BUILD line recorded for both would mark a live
+    # builder as returned.
+    (tickets / "b.md").write_text(dispatched)
     before = snapshot(root)
     reason = refused(["record", str(dag), "no builder result"])
     assert "RESULT: A BUILD no recognized" in reason and "RESULT: B BUILD no recognized" in reason
