@@ -177,6 +177,7 @@
 "tests/bootstrap/secrets_gates_test.py" = [
   "bin/secrets.py",
   "config/cc-safety-net/policy.json",
+  "docs/guards.md",
   "harness/managed.json",
   "tests/secrets_box.py",
   "utils/tools/secrets_advice.py",
