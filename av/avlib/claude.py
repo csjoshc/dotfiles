@@ -1,7 +1,7 @@
 """Claude Code delivery: each session binds a cross-session messaging inbox socket and
 records it in <config>/sessions/<pid>.json. Posting is one JSON line on the unix socket.
 Discovery mirrors ah (platform/session.ts): scan every config dir — CLAUDE_CONFIG_DIR
-roots and ~/.claude — so pack profiles work."""
+roots, the ones sessions report and ~/.claude — so pack profiles work."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ import socket
 from dataclasses import dataclass
 from pathlib import Path
 
-from avlib import core
+from avlib import core, registry
 
 
 @dataclass
@@ -24,10 +24,9 @@ class Process:
 
 
 def config_dirs() -> list[Path]:
-    dirs = [Path(os.environ["CLAUDE_CONFIG_DIR"])] if os.environ.get("CLAUDE_CONFIG_DIR") else []
-    home = Path.home() / ".claude"
-    if home not in dirs:
-        dirs.append(home)
+    # A launcher sets CLAUDE_CONFIG_DIR for its own session, so the server rarely inherits it.
+    named = [os.environ.get("CLAUDE_CONFIG_DIR"), *registry.config_dirs()]
+    dirs = dict.fromkeys([Path(d) for d in named if d] + [Path.home() / ".claude"])
     return [d for d in dirs if (d / "sessions").is_dir()]
 
 

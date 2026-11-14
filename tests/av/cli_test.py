@@ -60,6 +60,18 @@ def test_claude_hook_imported_by_devin_stays_silent(posted, monkeypatch, capsys)
     assert posted == []
 
 
+def test_claude_hook_names_its_launchers_config_dir(posted, monkeypatch, capsys):
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", "/profiles/gateway")
+    run_hook(monkeypatch, capsys, "claude", {"hook_event_name": "Stop", "session_id": "c1"})
+    assert posted[0]["config_dir"] == "/profiles/gateway"
+
+
+def test_claude_spawn_names_its_launchers_config_dir(monkeypatch):
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "c1")
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", "/profiles/gateway")
+    assert av.session_env()["config_dir"] == "/profiles/gateway"
+
+
 def test_opencode_spawn_names_its_own_session(monkeypatch):
     monkeypatch.delenv("CLAUDE_CODE_SESSION_ID", raising=False)
     monkeypatch.setenv("OPENCODE_SESSION_ID", "ses_9")

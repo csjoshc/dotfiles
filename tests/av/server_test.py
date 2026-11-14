@@ -357,3 +357,34 @@ def test_a_batch_that_is_not_a_list_of_requests_is_refused(servers, tmp_path, mo
     signed = json.loads(shown)["id"]
     assert post_batch(signed, [{"kind": "chat", "text": "a well-formed batch is taken"}]) == 200
     assert post_batch(signed, requests) == 400
+
+
+def test_request_reaches_a_claude_session_in_its_own_config_dir(servers, tmp_path, monkeypatch):
+    """A gateway launcher sets CLAUDE_CONFIG_DIR for its session only; the server, started
+    from another shell, learns the dir from `av doc` and from each hook."""
+    subject = tmp_path / "doc.md"
+    subject.write_text("x")
+    profile = tmp_path / "profile"
+    (profile / "sessions").mkdir(parents=True)
+    (profile / "sessions" / f"{os.getpid()}.json").write_text(
+        json.dumps({"sessionId": "s1", "messagingSocketPath": "/tmp/s1.sock"})
+    )
+    monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)
+    sent = []
+    monkeypatch.setattr(claude, "post", lambda sock, text: sent.append(sock))
+    session = {"harness": "claude", "session_id": "s1", "config_dir": str(profile)}
+    call(servers, "/api/show", {"path": str(subject), **session})
+    # every hook rewrites the session's row, so it has to name the dir too
+    call(servers, "/api/hook", {"event": "Stop", **session})
+    _, body = call(servers, "/api/request", {"path": str(subject), "kind": "chat", "text": "hi"})
+    assert json.loads(body)["agentConnected"] is True
+    assert sent == ["/tmp/s1.sock"]
+
+
+def test_a_config_dir_that_is_not_a_path_is_refused(servers, tmp_path):
+    subject = tmp_path / "doc.md"
+    subject.write_text("x")
+    session = {"harness": "claude", "session_id": "s1", "config_dir": 5}
+    status, _ = call(servers, "/api/show", {"path": str(subject), **session})
+    assert status == 400
+    assert registry.session("s1") is None

@@ -155,6 +155,7 @@ def handle_hook(
     cwd: str | None,
     pid: int | None,
     sock: str | None,
+    config_dir: str | None,
 ) -> list[str]:
     """Note the session, then hand it the held requests of its files. Returns what the hook
     puts in the agent's context: a line per flushed file, or for a pull harness the
@@ -162,7 +163,7 @@ def handle_hook(
     if event == "SessionEnd":
         registry.drop_session(session_id)
         return []
-    registry.note_session(session_id, name, rex_block, cwd, pid, sock)
+    registry.note_session(session_id, name, rex_block, cwd, pid, sock, config_dir)
     pull = name in harness.PULL
     if event not in ("SessionStart", "UserPromptSubmit") and not (pull and event == "Stop"):
         return []
@@ -197,12 +198,18 @@ def pane_session(rex_block: str, agent: str | None) -> tuple[str | None, list[st
 
 
 def show(
-    subject: str, name: str | None, session_id: str | None, rex_block: str | None, pid: int | None, agent: str | None
+    subject: str,
+    name: str | None,
+    session_id: str | None,
+    rex_block: str | None,
+    pid: int | None,
+    agent: str | None,
+    config_dir: str | None = None,
 ) -> dict[str, Any]:
     """Register a file's page, bind it to a session, return the signed URL."""
     sid: str | None = None
     if session_id:
-        registry.note_session(session_id, harness.check(name), rex_block, None, pid)
+        registry.note_session(session_id, harness.check(name), rex_block, None, pid, config_dir=config_dir)
         sid = session_id
     elif name and pid and not agent:
         # Devin and omp: the spawn names its harness process, which the hook reported.
@@ -352,6 +359,7 @@ class Api(BaseHTTPRequestHandler):
                         body.get("rex_block"),
                         body.get("pid"),
                         body.get("agent"),
+                        body.get("config_dir"),
                     )
                 )
             if parsed.path == "/api/request":
@@ -372,6 +380,7 @@ class Api(BaseHTTPRequestHandler):
                     body.get("cwd"),
                     body.get("pid"),
                     body.get("socket"),
+                    body.get("config_dir"),
                 )
                 return self._ok({"notices": notices})
             if parsed.path == "/api/send":
