@@ -116,3 +116,32 @@ def test_land_writes_a_field_only_into_the_ticket_it_read(tmp_path):
     with pytest.raises(todo.TodoError) as refused:
         todo.land_fields(ticket, {"Landed": f"{CANDIDATE} on feature"})
     assert str(refused.value) == f"cannot read {ticket.path}: [Errno 2] No such file or directory: '{ticket.path}'"
+
+
+class FilledAfterTheLook(type(Path())):  # type: ignore[misc]
+    """An archive path another writer fills right after archive_bytes() looked: the look itself is honest."""
+    other = b""
+
+    def exists(self, **kwargs):
+        there = super().exists(**kwargs)
+        if not there:
+            self.write_bytes(self.other)
+        return there
+
+
+@pytest.mark.parametrize("other", [b"another writer's evidence\n", hand_built.REPORT])
+def test_an_archive_that_appears_during_the_write_is_not_overwritten(tmp_path, other):
+    # red-first: exempt preservation; the refusal is unchanged; the real-git case that reached it retired
+    # The exclusive write finds the file that was not there a moment ago. Other bytes refuse and stay;
+    # the same bytes are the archive already, and no temporary file is left either way.
+    reports = tmp_path.resolve() / "reports"
+    archive = FilledAfterTheLook(reports / "A-1-report.md")
+    archive.other = other
+    reports.mkdir()
+    if other == hand_built.REPORT:
+        todo.archive_bytes(archive, hand_built.REPORT, reports)
+    else:
+        with pytest.raises(todo.TodoError) as refused:
+            todo.archive_bytes(archive, hand_built.REPORT, reports)
+        assert str(refused.value) == f"archive collision: {archive}"
+    assert [(path.name, path.read_bytes()) for path in reports.iterdir()] == [("A-1-report.md", other)]

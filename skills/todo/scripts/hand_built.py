@@ -255,6 +255,23 @@ def record(root: Path, line: str, worker: WorkerState | None = None) -> None:
             change.ticket.path.write_text(todo.updated_text(change.ticket, change.updates))
 
 
+def drive_state(step: str, root: Path) -> Any:
+    """Facts as a write verb gathers them once ticket A's drive has taken a step, in an example drive this
+    writes under root: "dispatched" to a new worker, "built" there as one commit with its report,
+    "recorded" COMPLETE, then "reviewed" as VERIFIED, which is where landing_state() starts."""
+    drive_files(root)
+    prepare_dispatch(root)
+    dispatch(root)
+    built = worker_state("one-commit", root, current_report=REPORT)
+    if step == "dispatched":
+        return write_facts(root, ["A"], {"A": worker_state("fresh", root)})
+    if step != "built":
+        record(root, f"RESULT: A COMPLETE {SHA}", built)
+    if step == "reviewed":
+        record(root, "# VERDICT A: VERIFIED")
+    return write_facts(root, ["A"], {"A": built})
+
+
 # Stand-ins for a landing: the reviewed commit picked onto the feature tip, that candidate's tree, a commit
 # the feature gained after the promotion, the diff the reviewed commit and its pick both make, the builder's
 # report, and the finished log of the agent's test run on the candidate (its exit sidecar holds the code).
@@ -336,11 +353,7 @@ def landing_state(name: str, root: Path, **differs: Any) -> LandingState:
     dispatched, built as one commit, recorded COMPLETE and VERIFIED, then landed as far as the entry says.
     differs changes single facts of the entry."""
     world = {**UNLANDED, **LANDING_STATES[name], **differs}
-    drive_files(root)
-    prepare_dispatch(root)
-    dispatch(root)
-    record(root, f"RESULT: A COMPLETE {SHA}", worker_state("one-commit", root, current_report=REPORT))
-    record(root, "# VERDICT A: VERIFIED")
+    drive_state("reviewed", root)
     reports, path, attempt = (root / DAG).parent / "reports", root / TICKETS / "a.md", world["attempt"]
     scratch, archive = worker_path(root).with_name("example-a-land"), reports / f"A-{attempt}-{CANDIDATE}.log"
     if attempt == "0":

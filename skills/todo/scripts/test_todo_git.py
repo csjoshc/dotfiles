@@ -1,3 +1,12 @@
+"""todo.py against real Git: the contract the rule tests rest on.
+
+The rules run on records built by hand (hand_built.py and the test_todo_*.py files beside this one).
+What only a repository shows is here: the observers return those records, each Git command todo.py
+writes with does what the rules assume, an act looks again before it writes, and main refuses one way.
+One repository is built per session and ticket A is driven through it once per module (`drive`); each
+test works in a copy of the world after the step it needs, so little starts beyond todo.py's own commands.
+"""
+
 import contextlib
 import importlib
 import io
@@ -6,15 +15,20 @@ import re
 import shutil
 import subprocess
 import sys
-from dataclasses import replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import cast
+from typing import Any
 
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 todo = importlib.import_module("todo")
 hand_built = importlib.import_module("hand_built")
+
+REPORT, LATER = hand_built.REPORT, hand_built.LATER
+# The Git commands todo.py reads with; any other may change the repository.
+READS = {"rev-parse", "rev-list", "status", "symbolic-ref", "check-ignore", "diff", "merge-base", "patch-id"}
+STAMP = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{6}\+00:00")
 
 
 def setup_git(cwd, *args, input=None):
@@ -54,9 +68,9 @@ def built(tmp_path_factory):
     return root, env
 
 
-def enter_world(source, env, monkeypatch):
+def enter_world(env, monkeypatch):
     """The process state a test world needs: no caller git config, the built env, and no lsof over the
-    whole machine (1.5 s a call, three a landing); the live-process guard test injects its own list."""
+    whole machine (1.5 s a call, three a landing)."""
     for key in list(os.environ):
         if key.startswith("GIT_"):
             monkeypatch.delenv(key)
@@ -65,99 +79,72 @@ def enter_world(source, env, monkeypatch):
     monkeypatch.setattr(todo, "lsof_output", lambda: "")
 
 
-def relocate(source, root, worktrees):
-    """A copy of a built world at a new root: git's worktree pointers and every absolute path the plan,
-    tickets and reports hold move with it, so two copies never share a worker."""
+def relocate(source, root):
+    """A copy of a world at a new root: Git's worktree pointers and every absolute path the plan, tickets
+    and reports hold move with it, so two copies never share a worker."""
     shutil.copytree(source, root)
-    primary = root / "repo"
-    for name in worktrees:
-        (root / name / ".git").write_text(f"gitdir: {primary}/.git/worktrees/{Path(name).name}\n")
-        (primary / f".git/worktrees/{Path(name).name}/gitdir").write_text(f"{root}/{name}/.git\n")
-    for path in (primary / ".agent-local").rglob("*"):
+    for pointer in (root / "repo/.git/worktrees").glob("*/gitdir"):
+        linked = Path(pointer.read_text().strip().replace(str(source), str(root)))
+        pointer.write_text(f"{linked}\n")
+        linked.write_text(f"gitdir: {pointer.parent}\n")
+    for path in (root / "repo/.agent-local").rglob("*"):
         if path.is_file() and not path.is_symlink():
             text = path.read_bytes()
             if str(source).encode() in text:
                 path.write_bytes(text.replace(str(source).encode(), str(root).encode()))
 
 
-@pytest.fixture
-def world(built, tmp_path, monkeypatch):
-    source, env = built
-    root = tmp_path / "world"
-    enter_world(source, env, monkeypatch)
-    relocate(source, root, ("feature", "other"))
-    return root, hand_built.drive_files(root)
-
-
 def snapshot(root):
     return {str(path.relative_to(root)): path.read_bytes() for path in root.rglob("*") if path.is_file()}
 
 
-def refused(capsys, argv):
-    """The reason todo.main refuses argv with: exit 1, nothing on stdout, one line on stderr."""
-    capsys.readouterr()
-    assert todo.main(argv) == 1
-    output = capsys.readouterr()
-    assert output.out == "" and output.err.startswith("todo: ") and output.err.count("\n") == 1
-    return output.err[len("todo: "):-1]
+def fields(ticket):
+    return todo.parse_ticket(ticket.read_text())
 
 
-@pytest.mark.parametrize("state", hand_built.FEATURE_STATES)
-def test_observed_feature_records_match_the_hand_built_ones(world, monkeypatch, state):
-    root, dag = world
-    primary, feature = root / "repo", root / "feature"
-    expected = hand_built.feature_state(state, root, setup_git(primary, "rev-parse", "HEAD").strip())
-    if state == "another-branch":
-        setup_git(feature, "checkout", "-q", "-b", "elsewhere")
-    elif state == "detached":
-        setup_git(feature, "checkout", "-q", "--detach")
-    elif state == "dirty":
-        (feature / "untracked").write_text("dirty")
-    elif state == "default-branch":
-        setup_git(primary, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/feature")
-    elif state == "directory-gone":
-        shutil.rmtree(feature)
-    # The primary is the worktree Git lists first, wherever the caller stands.
-    monkeypatch.chdir(root / "other")
+def edit(path, old, new):
+    """Replace text that must be there, so a changed fixture cannot turn a case into a no-op."""
+    text = path.read_text()
+    assert old in text
+    path.write_text(text.replace(old, new))
+
+
+def said(argv):
+    """What todo.main prints when it accepts argv."""
+    with contextlib.redirect_stdout(io.StringIO()) as out:
+        assert todo.main(argv) == 0, argv
+    return out.getvalue()
+
+
+def refused(argv):
+    """The reason todo.main refuses argv with: exit 1, nothing on stdout, the reason on stderr after `todo: `."""
+    with contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()) as err:
+        assert todo.main(argv) == 1, argv
+    assert out.getvalue() == "" and err.getvalue().startswith("todo: ") and err.getvalue().endswith("\n")
+    return err.getvalue()[len("todo: "):-1]
+
+
+def recorded(monkeypatch, answers=None):
+    """Every Git command todo.py runs from here on, as (directory, arguments); answers, when given, gets
+    what Git printed for each."""
     calls = []
     real = todo.run
 
     def recording(cwd, *args, **kwargs):
         calls.append((cwd, args))
-        return real(cwd, *args, **kwargs)
+        output = real(cwd, *args, **kwargs)
+        if answers is not None:
+            answers.append(output)
+        return output
 
     monkeypatch.setattr(todo, "run", recording)
-    before = snapshot(root)
-    assert todo.observe_drive(dag, expected.header) == (expected.worktrees, expected.seen)
-    # Nothing runs inside a feature path that is not a registered directory.
-    probes = [(feature, ("symbolic-ref", "--quiet", "--short", "HEAD")), (feature, ("rev-parse", "--verify", "HEAD")),
-              (feature, ("status", "--porcelain=v1", "--untracked-files=all"))]
-    assert calls == [(dag.parent, ("worktree", "list", "--porcelain", "-z")),
-                     (primary, ("symbolic-ref", "--quiet", "refs/remotes/origin/HEAD")),
-                     *(probes if expected.seen.tip else [])]
-    assert snapshot(root) == before
+    return calls
 
 
-def test_a_refusal_exits_1_with_the_reason_on_stderr_and_writes_nothing(world, capsys):
-    # red-first: exempt preservation; main's refusal is unchanged, and the cases that showed it now run without Git
-    root, dag = world
-    # A drive no write verb may touch stops land before anything of the ticket is judged.
-    (root / "feature/untracked").write_text("feature WIP\n")
-    before = snapshot(root)
-    assert refused(capsys, ["land", str(dag), "A"]) == (
-        f"Feature-Worktree {root}/feature is not clean; missing finished Baseline-Log: {dag.parent}/base.log")
-    assert snapshot(root) == before
-    (root / "feature/untracked").unlink()
-    for name, dependency in (("a", "B"), ("b", "A")):
-        path = root / f"repo/.agent-local/tickets/{name}.md"
-        path.write_text(path.read_text().replace("Depends-On: []", f"Depends-On: [{dependency}]"))
-    before = snapshot(root)
-    for argv in (["status", str(dag)], ["brief", str(dag), "review", "A"], ["dispatch", str(dag), "A"],
-                 ["record", str(dag), "RESULT: A BUILD stopped"], ["land", str(dag), "A"]):
-        assert todo.main(argv) == 1
-        output = capsys.readouterr()
-        assert (output.out, output.err) == ("", "todo: dependency cycle at A\n")
-    assert snapshot(root) == before
+def git_writes(calls):
+    """The commands among calls that may change the repository: every one that is not a read."""
+    return [(cwd, args) for cwd, args in calls
+            if args[0] not in READS and args[:2] not in {("worktree", "list"), ("branch", "--list")}]
 
 
 def review(*pairs):
@@ -169,108 +156,451 @@ def review(*pairs):
     return sections + "".join(f"# VERDICT {name}: {outcome}\n" for name, outcome in pairs)
 
 
-def prepare_dispatch(world):
-    root, dag = world
-    hand_built.prepare_dispatch(root)
-    return root, dag
-
-
-def recorded(monkeypatch):
-    """Every Git command todo.py runs from here on, as (directory, arguments)."""
-    calls = []
-    real = todo.run
-
-    def recording(cwd, *args, **kwargs):
-        calls.append((cwd, args))
-        return real(cwd, *args, **kwargs)
-
-    monkeypatch.setattr(todo, "run", recording)
-    return calls
-
-
 def patch_id(primary, old, new):
     diff = setup_git(primary, "diff", "--no-ext-diff", "--no-textconv", "--binary", old, new)
     return setup_git(primary, "patch-id", "--stable", input=diff).split()[0]
 
 
-@pytest.mark.parametrize("state", [name for name in hand_built.WORKER_STATES if name != "another-branch"])
-def test_observed_worker_records_match_the_hand_built_ones(world, monkeypatch, state):
-    root, dag = prepare_dispatch(world)
-    primary, feature, worker = root / "repo", root / "feature", hand_built.worker_path(root)
-    reports, ticket = dag.parent / "reports", root / "repo/.agent-local/tickets/a.md"
+def run_log(dag, tree, code=0):
+    """The finished log of the agent's test run on a candidate: its tree on the first line, and the run's
+    exit code in the sidecar."""
+    log = dag.parent / "reports/wave.log"
+    log.parent.mkdir(exist_ok=True)
+    log.write_text(f"state={tree}\nexternal check\n")
+    Path(f"{log}.exit").write_text(f"{code}\n")
+    return log
 
-    def head(cwd):
-        return setup_git(cwd, "rev-parse", "HEAD").strip()
 
-    def commit(cwd, name):
-        (cwd / name).write_text(f"{name}\n")
-        setup_git(cwd, "add", name)
-        setup_git(cwd, "commit", "-qm", name)
-        return head(cwd)
+@contextlib.contextmanager
+def remembered(answers):
+    """Inside, a command todo.py starts a second time is answered from answers, which keeps each first
+    answer. Only for reads of a repository nothing has written to since the first one."""
+    real = todo.process_run
 
-    commits = {"tip": head(primary)}
-    files = {}
-    hand_built.dispatch(root, tip=commits["tip"])
-    moved_on = state.startswith("rebased")
-    if moved_on or state in {"fresh", "one-commit", "dirty", "two-commits", "locked", "detached"}:
-        setup_git(primary, "worktree", "add", "-qb", "feature-a", str(worker), "feature")
-    if moved_on or state in {"one-commit", "dirty", "two-commits", "detached"}:
-        commits["sha"] = commit(worker, "a.py")
-    if state == "dirty":
-        (worker / "untracked").write_text("dirty")
-    elif state == "two-commits":
-        commits["extra"] = commit(worker, "more.py")
-    elif state == "locked":
-        setup_git(primary, "worktree", "lock", str(worker))
-    elif state == "detached":
-        setup_git(worker, "checkout", "-q", "--detach")
-    elif state == "foreign-registration":
-        setup_git(primary, "worktree", "add", "-qb", "feature-a", str(root / "foreign"), "feature")
-    elif state == "path-only":
-        worker.mkdir(parents=True)
-    elif state == "branch-only":
-        setup_git(primary, "branch", "feature-a", "feature")
-    elif state == "taken-path":
-        setup_git(primary, "worktree", "add", "-qb", "someone-else", str(worker), "feature")
-    elif moved_on:
-        # The reviewed commit and its archived report are recorded, another ticket has landed since, and
-        # the worker was rebased onto the new feature tip. In every state but rebased-unasked the landing
-        # had failed first, and its log is recorded too.
-        reports.mkdir()
-        (reports / "A-1-report.md").write_bytes(b"report")
-        (reports / "A-1-candidate.log").write_text("state=candidate\nfailed\n")
-        (reports / "A-1-candidate.log.exit").write_text("1\n")
-        ejected = state != "rebased-unasked"
-        files = {"archived_report": b"report", **({"landing_exit": "1\n"} if ejected else {})}
-        ticket.write_text(ticket.read_text().replace('Stage: "BUILD"', (
-            f'Stage: "BUILD"\nBuilder-Result: COMPLETE {commits["sha"]}\nReview: VERIFIED\n'
-            f'Report: {reports}/A-1-report.md'
-            + (f"\nLanding-Log: {reports}/A-1-candidate.log" if ejected else ""))))
-        commits["moved"] = commit(feature, "other.py")
-        if state == "rebased":
-            # Until the rebase the branch is still one commit on Base: nothing asks which patch it carries.
-            waiting, unmoved = hand_built.worker_state("one-commit", root, **commits, **files), todo.gather(dag)
-            assert todo.observe_worker(unmoved, unmoved.tickets[0]) == waiting.seen
-        setup_git(worker, "rebase", "-q", "feature")
-        if state == "rebased-changed":
-            (worker / "a.py").write_text("another change\n")
-            setup_git(worker, "commit", "-qa", "--amend", "--no-edit")
-        commits["rebased"] = head(worker)
-        commits["patch"] = patch_id(primary, commits["tip"], commits["sha"])
-        commits["changed"] = patch_id(primary, commits["moved"], commits["rebased"])
-    expected = hand_built.write_facts(
-        root, ["A"], {"A": hand_built.worker_state(state, root, **commits, **files)},
-        tip=commits["tip"], feature_tip=commits.get("moved", ""))
+    def asked(cwd, argv, input=None):
+        key = (cwd, tuple(argv), input)
+        if key not in answers:
+            answers[key] = real(cwd, argv, input)
+        return answers[key]
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(todo, "process_run", asked)
+        yield
+
+
+def observed(dag, log=None, answers=None, landing=False):
+    """What the observers return for ticket A now, by the record's name: the feature, the facts a write
+    verb gathers (put together as gather and gather_write do, with the feature record kept), the worker
+    as read and as judged, the ticket's fields, and for a landing its record and the step that names."""
+    with remembered({} if answers is None else answers):
+        header, entries = todo.parse_dag(todo.read(dag))
+        worktrees, feature = todo.observe_drive(dag, header)
+        facts = todo.drive_facts(dag, header, entries, worktrees, feature)
+        todo.gather_write(facts, ["A"])
+        ticket, worker = facts.tickets[0], facts.workers["A"]
+        records = {"feature": feature, "worktrees": facts.worktrees, "worker read": facts.workers_seen["A"],
+                   "worker": worker, "ticket": ticket.fields, "write errors": facts.write_errors,
+                   "paths": facts.paths, "covering gaps": facts.covering_gaps}
+        if landing:
+            seen = todo.observe_landing(facts, ticket, worker, None, log)
+            records["step"] = str(todo.landing_step(facts, ticket, worker, seen, log))
+            if seen.reviewed_diff:
+                # The stand-in for the patch is one text; the real one is whatever Git prints for a.py,
+                # the same bytes for the reviewed commit and for its pick.
+                assert seen.reviewed_diff == seen.candidate_diff
+                seen = replace(seen, reviewed_diff=hand_built.DIFF, candidate_diff=hand_built.DIFF)
+            records["landing"] = seen
+    return records
+
+
+def plain(records, root, ids):
+    """Records as text that two worlds can be compared in: ROOT for the world's root (casefolded too, as
+    the declared paths are), the hand_built stand-in for each real commit in ids (TIP for "tip", and so
+    on), and hand_built.NOW for a time."""
+    text = {}
+    for name, record in records.items():
+        rooted = repr(record).replace(str(root), "ROOT").replace(str(root).casefold(), "ROOT")
+        text[name] = STAMP.sub(hand_built.NOW, rooted)
+        for commit, real in ids.items():
+            text[name] = text[name].replace(real, getattr(hand_built, commit.upper()))
+    return text
+
+
+def by_hand(moment, root, step=None, **differs):
+    """The records observed() returns, as hand_built.py has them for a moment of ticket A's drive, in an
+    example drive it writes under root. step is the landing step the caller expects there."""
+    if moment in hand_built.LANDING_STATES:
+        state = hand_built.landing_state(moment, root, **differs)
+        facts, landing = state.facts, {"step": step, "landing": state.seen}
+    else:
+        facts, landing = hand_built.drive_state(moment, root), {}
+    feature = hand_built.feature_state("healthy", root, feature_tip=facts.feature_tip).seen
+    return plain({"feature": feature, "worktrees": facts.worktrees, "worker read": facts.workers_seen["A"],
+                  "worker": facts.workers["A"], "ticket": facts.tickets[0].fields,
+                  "write errors": facts.write_errors, "paths": facts.paths,
+                  "covering gaps": facts.covering_gaps, **landing}, root, {})
+
+
+# The Git commands a landing of ticket A writes with, by the name these tests give each write.
+LANDING_COMMANDS = {
+    "scratch-add": ("worktree", "add", "--detach"), "pick": ("cherry-pick",), "promotion": ("merge", "--ff-only"),
+    "scratch-remove": ("worktree", "remove", "{worker}-land"), "worker-remove": ("worktree", "remove", "{worker}"),
+    "branch-delete": ("branch", "-D", "feature-a"),
+}
+# And its writes of the ticket, by what the text holds once written; the later a write, the earlier its row.
+TICKET_WRITES = (("COMPLETE", b'Stage: "COMPLETE"'), ("Report", b"A-1-report.md"), ("Landed", b"\nLanded: "),
+                 ("Landing-Log", b"\nLanding-Log: "))
+
+
+def landing_write(root, boundary, target, content):
+    """The name of the write of ticket A's landing that one call of todo.process_run or todo.atomic_write
+    makes: a Git command, a ticket field, or a copy in the plan's reports/. None for any other call."""
+    worker = str(hand_built.worker_path(root))
+    if boundary == "process_run":
+        command = tuple(content[6:])
+        return next((name for name, shape in LANDING_COMMANDS.items()
+                     if command[:len(shape)] == tuple(word.format(worker=worker) for word in shape)), None)
+    if target == root / hand_built.TICKETS / "a.md":
+        return next((name for name, mark in TICKET_WRITES if mark in content), None)
+    copies = {".log": "log-copy", ".exit": "exit-copy", ".md": "report-copy"}
+    return copies.get(target.suffix) if target.name.startswith("A-1-") else None
+
+
+@contextlib.contextmanager
+def landing_writes(root, after, lost=()):
+    """Inside, call after(name) right after each write of ticket A's landing, within the land call that
+    makes it. A write named in lost is not made: once, it fails with an OSError."""
+    lost = list(lost)
+
+    def watched(boundary, real):
+        def call(*args, **kwargs):
+            write = landing_write(root, boundary, *args[:2])
+            if write in lost:
+                lost.remove(write)
+                raise OSError(f"the {write} write is lost")
+            result = real(*args, **kwargs)
+            if write:
+                after(write)
+            return result
+        return call
+
+    with pytest.MonkeyPatch.context() as patch:
+        for boundary in ("process_run", "atomic_write"):
+            patch.setattr(todo, boundary, watched(boundary, getattr(todo, boundary)))
+        yield
+
+
+class Watch:
+    """The observers' records of one world, kept as they are read: by the hand_built moment's name, what
+    they returned for ticket A there. ids holds the world's real commits, by hand_built's name for each."""
+
+    def __init__(self, root, ids):
+        self.root, self.dag, self.ids = root, root / hand_built.DAG, ids
+        self.records: dict[str, dict[str, Any]] = {}
+        self.answers: dict[Any, Any] = {}
+
+    def look(self, moment, log=None, written=True):
+        """Keep what the observers return now. A landing moment is observed as hand_built.py has it: with
+        the log named only where its --log is. written says the repository may have changed since the
+        last look. A write to a file under .agent-local changes nothing Git answers, so after one alone
+        the observers' Git reads are answered from that look, and Git is asked only what it was not."""
+        if written:
+            self.answers.clear()
+        state = hand_built.LANDING_STATES.get(moment)
+        named = log if state is not None and {**hand_built.UNLANDED, **state}["supplied"] else None
+        before = snapshot(self.root)
+        self.records[moment] = observed(self.dag, named, self.answers, landing=state is not None)
+        # The observers only read, also in the middle of a land call.
+        assert snapshot(self.root) == before, moment
+
+    @contextlib.contextmanager
+    def landing(self, moments, log=None, lost=()):
+        """Inside, look right after each write of the landing that moments names, at the moment that
+        write leaves, and let the land call that made it go on. lost is landing_writes()'s."""
+        def after(write):
+            if write in LANDING_COMMANDS:
+                self.answers.clear()
+            if write in moments:
+                self.look(moments[write], log, written=False)
+
+        with landing_writes(self.root, after, lost):
+            yield
+
+    def plain(self):
+        return {moment: plain(records, self.root, self.ids) for moment, records in self.records.items()}
+
+
+@dataclass
+class Drive:
+    """One real drive of ticket A as far as its first land call: what the tests read of it."""
+    root: Path  # where it ran; the paths in printed and ran are under it
+    after: Path  # a copy of the world after each step, by the step's name
+    env: dict[str, str]
+    ids: dict[str, str] = field(default_factory=dict)  # the real commits: tip, sha, candidate and its tree
+    printed: dict[str, str] = field(default_factory=dict)  # what dispatch, record and land printed
+    ran: dict[str, list[Any]] = field(default_factory=dict)  # the Git commands dispatch and land ran
+    seen: dict[str, dict[str, str]] = field(default_factory=dict)  # Watch.plain() of each moment so far
+
+
+@pytest.fixture(scope="module")
+def drive(built, tmp_path_factory):
+    """Ticket A driven for real, once, as far as its first land call: dispatched, built as one commit,
+    recorded, VERIFIED, and picked onto the feature tip. The other tests start from a copy of the world
+    after the step they need; the full-drive test checks what this half printed, ran and left."""
+    source, env = built
+    base = tmp_path_factory.mktemp("drive").resolve()
+    root = base / "world"
+    drive = Drive(root, base / "after", env)
+    worker, dag = hand_built.worker_path(root), root / hand_built.DAG
+    report = worker / ".agent-local/reviews/A-report.md"
+    with pytest.MonkeyPatch.context() as patch:
+        enter_world(env, patch)
+        relocate(source, root)
+        hand_built.drive_files(root)
+        hand_built.prepare_dispatch(root)
+        patch.chdir(root)
+        drive.ids["tip"] = setup_git(root / "repo", "rev-parse", "HEAD").strip()
+        relocate(root, drive.after / "new")
+        watch, calls = Watch(root, drive.ids), recorded(patch)
+        drive.printed["dispatch"] = said(["dispatch", str(dag), "A"])
+        drive.ran["dispatch"] = list(calls)
+        watch.look("dispatched")
+        relocate(root, drive.after / "dispatched")
+        (worker / "a.py").write_text("value = 1\n")
+        setup_git(worker, "add", "a.py")
+        setup_git(worker, "commit", "-qm", "builder A")
+        report.parent.mkdir(parents=True)
+        report.write_bytes(REPORT)
+        drive.ids["sha"] = setup_git(worker, "rev-parse", "HEAD").strip()
+        watch.look("built")
+        relocate(root, drive.after / "built")
+        drive.printed["record"] = said(["record", str(dag), f"RESULT: A COMPLETE {drive.ids['sha']}"])
+        watch.look("recorded", written=False)
+        said(["record", str(dag), review(("A", "VERIFIED"))])
+        watch.look("verified", written=False)
+        relocate(root, drive.after / "verified")
+        # A pick made in the builder commit's own second would get that commit's id.
+        patch.setenv("GIT_COMMITTER_DATE", "2030-01-01T00:00:00+00:00")
+        del calls[:]
+        with watch.landing({"scratch-add": "scratch-added", "pick": "picked"}):
+            drive.printed["land"] = said(["land", str(dag), "A"])
+        drive.ran["land"] = list(calls)
+        drive.ids["candidate"], drive.ids["tree"] = setup_git(f"{worker}-land", "rev-parse", "HEAD", "HEAD^{tree}").split()
+        relocate(root, drive.after / "picked")
+        drive.seen = watch.plain()
+    return drive
+
+
+@pytest.fixture
+def world_at(drive, tmp_path, monkeypatch):
+    """A private copy of the real drive as it stood after a step ("new": before the dispatch), as its
+    root and its DAG."""
+    def copy(step):
+        root = tmp_path.resolve() / "world"
+        enter_world(drive.env, monkeypatch)
+        relocate(drive.after / step, root)
+        return root, root / hand_built.DAG
+
+    return copy
+
+
+# Each moment of ticket A's drive to COMPLETE, in order, by its hand_built name; from VERIFIED on, with
+# the landing step due there.
+PASSING = {
+    "dispatched": None, "built": None, "recorded": None,
+    "verified": "create the scratch",
+    "scratch-added": "pick",
+    "picked": "ask for the test run",
+    "log-supplied": "archive the evidence",
+    "log-copied": "archive the evidence",
+    "evidence-archived": "promote",
+    "promoted": "record Landed",
+    "promoted-then-advanced": "record Landed",
+    "landed": "archive the report",
+    "report-copied": "archive the report",
+    "report-archived": "remove the scratch",
+    "scratch-removed": "remove the worker",
+    "worker-removed": "delete the branch",
+    "branch-deleted": "complete",
+    "completed": "complete",
+}
+# The moment each write of the landing leaves, once the candidate's test run has passed.
+AFTER = {"log-copy": "log-copied", "exit-copy": "evidence-archived", "promotion": "promoted", "Landed": "landed",
+         "report-copy": "report-copied", "Report": "report-archived", "scratch-remove": "scratch-removed",
+         "worker-remove": "worker-removed", "branch-delete": "branch-deleted", "COMPLETE": "completed"}
+# The same for a test run that failed: the moments, then the writes that leave them.
+FAILING = {
+    "failing-log-supplied": "archive the evidence",
+    "failing-evidence-archived": "record the failed log",
+    "failure-recorded": "archive the report",
+    "failure-report-archived": "remove the scratch",
+    "ejected": "keep the ejected worker",
+}
+AFTER_FAILING = {"exit-copy": "failing-evidence-archived", "Landing-Log": "failure-recorded",
+                 "Report": "failure-report-archived", "scratch-remove": "ejected"}
+
+
+def test_a_full_drive_leaves_the_records_the_rule_tests_build_by_hand(drive, world_at, tmp_path, monkeypatch):
+    # red-first: exempt preservation; todo.py is unchanged; merges the dispatch, landing and record-walk tests
+    tip, sha, candidate, tree = (drive.ids[name] for name in ("tip", "sha", "candidate", "tree"))
+    # The first half ran once for this file. Dispatch cut the worker from the feature tip with one Git
+    # write, left the ticket's body alone, and printed a brief with only the builder's own slots open.
+    primary, worker, brief = drive.root / "repo", hand_built.worker_path(drive.root), drive.printed["dispatch"]
+    assert git_writes(drive.ran["dispatch"]) == [(primary, ("worktree", "add", "-b", "feature-a", str(worker), tip))]
+    for line in (f"**Worktree:** {worker}\n", "**Branch:** feature-a\n", f"**Base:** {tip}\n",
+                 "RESULT: A COMPLETE <full commit sha>"):
+        assert line in brief
+    assert "<absolute" not in brief
+    bodies = [(drive.after / step / hand_built.TICKETS / "a.md").read_text().split("---\n", 2)[2]
+              for step in ("new", "dispatched")]
+    assert bodies[0] == bodies[1]
+    assert f"RESULT: A COMPLETE {sha}" in drive.printed["record"]
+    # The first land call added the scratch at the feature tip, picked the reviewed commit there as a
+    # new commit, and asked for the test run.
+    assert git_writes(drive.ran["land"]) == [
+        (primary, ("worktree", "add", "--detach", f"{worker}-land", tip)), (Path(f"{worker}-land"), ("cherry-pick", sha))]
+    assert drive.printed["land"] == (
+        f"Scratch: {worker}-land\nRun external wave-covering tests through longrun.sh with --dir "
+        f"{(drive.root / hand_built.DAG).parent}/reports.\nNext: python3 {Path(str(todo.__file__)).resolve()} "
+        f"land {drive.root / hand_built.DAG} A --log <log>\n")
+    assert candidate != sha and (drive.after / "picked/repo/.worktrees/example-a-land/a.py").read_text() == "value = 1\n"
+
+    # The second half, here: the test run passed, and its log is given to land.
+    root, dag = world_at("picked")
     monkeypatch.chdir(root)
+    primary, feature, worker = root / "repo", root / "feature", hand_built.worker_path(root)
+    watch, log = Watch(root, dict(drive.ids)), run_log(dag, tree)
+    watch.look("log-supplied", log)
+    calls, command = recorded(monkeypatch), ["land", str(dag), "A", "--log", str(log)]
+    # The write of Landed is lost once the feature is fast-forwarded: main reports it as any refusal.
+    with watch.landing(AFTER, log, lost=["Landed"]):
+        assert refused(command) == "the Landed write is lost"
+    # The feature moved to the tested candidate, and then other work landed on top of it.
+    setup_git(feature, "commit", "--allow-empty", "-qm", "later feature work")
+    watch.ids["later"], under = setup_git(feature, "rev-parse", "HEAD", "HEAD~1").split()
+    assert under == candidate and log.read_text().startswith(f"state={tree}\n")
+    watch.look("promoted-then-advanced")
+    # The same command again finishes the landing, though the feature moved on.
+    with watch.landing(AFTER, log):
+        assert said(command) == f"A: COMPLETE; {candidate} on feature\n"
+
+    seen = {**drive.seen, **watch.plain()}
+    assert list(seen) == list(PASSING)
+    moved = list(PASSING).index("promoted-then-advanced")
+    for number, (moment, step) in enumerate(PASSING.items()):
+        differs = {"feature": LATER} if number >= moved else {}
+        assert seen[moment] == by_hand(moment, tmp_path / f"by-hand-{number}", step, **differs), moment
+    # One fast-forward, to the candidate, and each removal once, over both calls.
+    assert git_writes(calls) == [
+        (feature, ("merge", "--ff-only", candidate)), (primary, ("worktree", "remove", f"{worker}-land")),
+        (primary, ("worktree", "remove", str(worker))), (primary, ("branch", "-D", "feature-a"))]
+    landed = fields(root / hand_built.TICKETS / "a.md")
+    assert landed["Stage"] == "COMPLETE" and landed["Landed"] == f"{candidate} on feature" and "Landing-Log" not in landed
+    assert Path(landed["Report"]).read_bytes() == REPORT
+    assert (dag.parent / f"reports/A-1-{candidate}.log.exit").read_text() == "0\n"
+    assert not worker.exists() and not Path(f"{worker}-land").exists()
+    # Landing a COMPLETE ticket again changes nothing.
     before = snapshot(root)
-    facts = todo.gather(dag)
-    todo.gather_write(facts, ["A"])
-    # The judged worker is compared too: the hand-built facts must be put together the way gather_write does.
-    for name in ("worktrees", "feature_tip", "workers_seen", "workers", "write_errors", "paths", "covering_gaps"):
-        assert getattr(facts, name) == getattr(expected, name), name
+    assert said(["land", str(dag), "A"]) == "A: COMPLETE (unchanged)\n" and snapshot(root) == before
+
+
+def drive_and_worker(dag):
+    """What observe_drive and observe_worker return for ticket A, and the worker judged from it: Git's
+    worktree records, the feature record, the worker as read and the worker as judged."""
+    header, entries = todo.parse_dag(todo.read(dag))
+    worktrees, feature = todo.observe_drive(dag, header)
+    facts = todo.drive_facts(dag, header, entries, worktrees, feature)
+    seen = todo.observe_worker(facts, facts.tickets[0])
+    return worktrees, feature, seen, todo.judge_worker(facts, facts.tickets[0], seen)
+
+
+def by_hand_drive_and_worker(root, feature, worker, tip, feature_tip="", **worker_facts):
+    """The same four as hand_built.py has them for a feature state and a worker state of the drive under root."""
+    state = hand_built.worker_state(worker, root, tip=tip, **worker_facts)
+    facts = hand_built.write_facts(root, ["A"], {"A": state}, feature=feature, tip=tip, feature_tip=feature_tip)
+    return (facts.worktrees, hand_built.feature_state(feature, root, tip, feature_tip).seen,
+            facts.workers_seen["A"], facts.workers["A"])
+
+
+# The states the full drive never passes through. A world holds one of the feature and one of the worker:
+# the two observers read different things, and one worktree listing serves both. Each row is the feature's
+# state, the worker's, and the step of the real drive the world is copied at.
+OFF_PATH = {f"{feature}+{worker}": (feature, worker, step) for feature, worker, step in (
+    ("primary-as-feature", "absent", "new"),
+    ("never-added", "path-only", "new"),
+    ("directory-gone", "branch-only", "new"),
+    ("default-branch", "foreign-registration", "new"),
+    ("another-branch", "locked", "dispatched"),
+    ("detached", "detached", "built"),
+    ("dirty", "dirty", "built"),
+    ("healthy", "two-commits", "built"),
+)}
+# Where the worker states that are not in OFF_PATH are observed: the full drive, the refusal test, the
+# failed landing below and the rebase test. Git shows another-branch only if a checkout happens between
+# the worktree listing and the probe.
+ELSEWHERE = {"fresh", "one-commit", "taken-path", "rebased", "rebased-changed", "rebased-unasked", "another-branch"}
+FEATURE_PROBES = [("symbolic-ref", "--quiet", "--short", "HEAD"), ("rev-parse", "--verify", "HEAD"),
+                  ("status", "--porcelain=v1", "--untracked-files=all")]
+
+
+@pytest.mark.parametrize("state", [*OFF_PATH, "unwritable", "ejected"])
+def test_observed_records_off_the_passing_path_match_the_hand_built_ones(drive, world_at, tmp_path, monkeypatch, state):
+    # red-first: exempt preservation; the observers are unchanged; merges the feature, worker and failing-walk checks
+    assert {row[0] for row in OFF_PATH.values()} == set(hand_built.FEATURE_STATES)
+    assert {row[1] for row in OFF_PATH.values()} | ELSEWHERE == set(hand_built.WORKER_STATES)
+    if state == "unwritable":
+        root, dag = world_at("new")
+        return drive_wide_records_match(root, todo.gather(dag), monkeypatch)
+    if state == "ejected":
+        root, dag = world_at("picked")
+        return a_failed_landing_and_its_rebase_match(drive, root, dag, tmp_path, monkeypatch)
+    named, worker_state, step = OFF_PATH[state]
+    root, dag = world_at(step)
+    primary, feature, worker, tip = root / "repo", root / "feature", hand_built.worker_path(root), drive.ids["tip"]
+    commits = {"sha": drive.ids["sha"], **({"current_report": REPORT} if step == "built" else {})}
+    if step == "new":
+        hand_built.dispatch(root, tip=tip)
+    if worker_state == "path-only":
+        worker.mkdir(parents=True)
+    elif worker_state == "branch-only":
+        setup_git(primary, "branch", "feature-a", "feature")
+    elif worker_state == "foreign-registration":
+        setup_git(primary, "worktree", "add", "-qb", "feature-a", str(root / "foreign"), "feature")
+    elif worker_state == "locked":
+        setup_git(primary, "worktree", "lock", str(worker))
+    elif worker_state == "detached":
+        setup_git(worker, "checkout", "-q", "--detach")
+    elif worker_state == "dirty":
+        (worker / "untracked").write_text("dirty")
+    elif worker_state == "two-commits":
+        (worker / "more.py").write_text("more\n")
+        setup_git(worker, "add", "more.py")
+        setup_git(worker, "commit", "-qm", "more")
+        commits["extra"] = setup_git(worker, "rev-parse", "HEAD").strip()
+    expected = hand_built.feature_state(named, root, tip)
+    if named in {"primary-as-feature", "never-added"}:
+        edit(dag, f"Feature-Worktree: {feature}\n", f"Feature-Worktree: {expected.header['Feature-Worktree']}\n")
+    elif named == "another-branch":
+        setup_git(feature, "checkout", "-q", "-b", "elsewhere")
+    elif named == "detached":
+        setup_git(feature, "checkout", "-q", "--detach")
+    elif named == "dirty":
+        (feature / "untracked").write_text("dirty")
+    elif named == "default-branch":
+        setup_git(primary, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/feature")
+    elif named == "directory-gone":
+        shutil.rmtree(feature)
+    # The primary is the worktree Git lists first, wherever the caller stands.
+    monkeypatch.chdir(root / "other")
+    calls, before = recorded(monkeypatch), snapshot(root)
+    assert drive_and_worker(dag) == by_hand_drive_and_worker(root, named, worker_state, tip, **commits)
     assert snapshot(root) == before
-    if state == "absent":
-        drive_wide_records_match(root, facts, monkeypatch)
+    # Nothing runs inside a feature path that is not a registered directory.
+    named_path = Path(expected.header["Feature-Worktree"])
+    assert calls[:2] == [(dag.parent, ("worktree", "list", "--porcelain", "-z")),
+                         (primary, ("symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"))]
+    assert [args for cwd, args in calls if cwd == named_path and args in FEATURE_PROBES] == (
+        FEATURE_PROBES if expected.seen.tip else [])
 
 
 def drive_wide_records_match(root, facts, monkeypatch):
@@ -301,600 +631,286 @@ def drive_wide_records_match(root, facts, monkeypatch):
         assert todo.observe_scope(facts, ticket) == answer
 
 
-def test_no_command_runs_inside_a_worker_path_before_ownership_holds(world, monkeypatch):
-    root, dag = prepare_dispatch(world)
-    primary, worker = root / "repo", hand_built.worker_path(root)
+def a_failed_landing_and_its_rebase_match(drive, root, dag, tmp_path, monkeypatch):
+    """The candidate's test run failed: the records at each moment of the landing that ejects the ticket,
+    then the worker's once the agent has rebased it onto a feature that moved on."""
+    primary, feature, worker = root / "repo", root / "feature", hand_built.worker_path(root)
+    tip, sha, candidate, tree = (drive.ids[name] for name in ("tip", "sha", "candidate", "tree"))
+    monkeypatch.chdir(root)
+    watch, log = Watch(root, dict(drive.ids)), run_log(dag, tree, code=1)
+    watch.look("failing-log-supplied", log)
+    calls = recorded(monkeypatch)
+    with watch.landing(AFTER_FAILING, log):
+        assert said(["land", str(dag), "A", "--log", str(log)]) == (
+            f"A: landing failed; retained {dag.parent}/reports/A-1-{candidate}.log; after-wave rebase then dispatch --gone\n")
+    seen = watch.plain()
+    assert list(seen) == list(FAILING)
+    for number, (moment, step) in enumerate(FAILING.items()):
+        assert seen[moment] == by_hand(moment, tmp_path / f"by-hand-{number}", step), moment
+    # Only the scratch went: the feature was never moved, and the worker waits for its redispatch.
+    assert git_writes(calls) == [(primary, ("worktree", "remove", f"{worker}-land"))] and worker.exists()
+    # Another ticket lands and the agent rebases the worker onto the new feature tip. A branch that left
+    # Base after a failed landing is asked which patch it carries: the same one, by its patch id.
+    setup_git(feature, "commit", "--allow-empty", "-qm", "another ticket landed")
+    setup_git(worker, "rebase", "-q", "feature")
+    moved, rebased = setup_git(worker, "rev-parse", "feature", "HEAD").split()
+    commits = {"sha": sha, "moved": moved, "rebased": rebased, "patch": patch_id(primary, tip, sha),
+               "current_report": REPORT, "archived_report": REPORT, "landing_exit": "1\n"}
+    assert drive_and_worker(dag) == by_hand_drive_and_worker(root, "healthy", "rebased", tip, moved, **commits)
+    # The agent changes the commit on the way: another patch id.
+    (worker / "a.py").write_text("another change\n")
+    setup_git(worker, "commit", "-qa", "--amend", "--no-edit")
+    commits["rebased"] = setup_git(worker, "rev-parse", "HEAD").strip()
+    commits["changed"] = patch_id(primary, moved, commits["rebased"])
+    assert drive_and_worker(dag) == by_hand_drive_and_worker(root, "healthy", "rebased-changed", tip, moved, **commits)
+
+
+@pytest.mark.parametrize("case", ["removed", "deleted", "dirty", "re-scoped", "half-created"])
+def test_a_redispatch_recovers_the_worker_and_keeps_its_work(drive, world_at, monkeypatch, case):
+    # red-first: exempt preservation; dispatch is unchanged; merges the five redispatch tests
+    root, dag = world_at("new" if case == "half-created" else "built")
+    primary, worker, sha = root / "repo", hand_built.worker_path(root), drive.ids["sha"]
+    ticket, report = root / hand_built.TICKETS / "a.md", worker / ".agent-local/reviews/A-report.md"
+    archive = dag.parent / "reports/A-1-report.md"
+    monkeypatch.chdir(root / "feature")
+    calls = recorded(monkeypatch)
+    if case == "half-created":
+        # `worktree add` ran and the ticket write was lost: dispatch, run again, takes the worker as it is.
+        setup_git(primary, "worktree", "add", "-qb", "feature-a", str(worker), "feature")
+        said(["dispatch", str(dag), "A"])
+        assert git_writes(calls) == [] and fields(ticket)["Dispatches"] == "1"
+        # Its builder returned and is due a redispatch: ticket B may not run beside it on the same file.
+        edit(ticket, 'Stage: "BUILD"', 'Stage: "BUILD"\nBuilder-Result: BUILD fix')
+        edit(root / hand_built.TICKETS / "b.md", "b.py", "./a.py")
+        before = snapshot(root)
+        assert refused(["dispatch", str(dag), "B"]) == "A, B: overlapping Files" and snapshot(root) == before
+        return
+    if case in {"removed", "deleted"}:
+        # The builder's commit failed its review, an earlier report is archived, and the worker is gone:
+        # removed through Git, or deleted by hand, which leaves it registered.
+        archive.parent.mkdir()
+        archive.write_text("kept evidence\n")
+        edit(ticket, 'Stage: "BUILD"',
+             f'Stage: "BUILD"\nBuilder-Result: COMPLETE {sha}\nReview: DRIFT-DETECTED\nReport: {report}')
+        if case == "removed":
+            setup_git(primary, "worktree", "remove", str(worker))
+        else:
+            shutil.rmtree(worker)
+    elif case == "dirty":
+        # The builder stopped mid-edit. Until the agent says it is gone, dispatch prints its brief again
+        # and changes nothing.
+        (worker / "a.py").write_bytes(b"unfinished\x00tracked\n")
+        (worker / "untracked").write_text("builder still running")
+        before = snapshot(root)
+        assert said(["dispatch", str(dag), "A"]) == drive.printed["dispatch"].replace(str(drive.root), str(root))
+        assert snapshot(root) == before
+    else:
+        # The builder returned with a report, and the ticket's scope changed since its dispatch.
+        edit(ticket, 'Stage: "BUILD"', f'Stage: "BUILD"\nBuilder-Result: BUILD fix\nReport: {report}')
+        edit(ticket, "## Scope\nTest\n", "## Scope\nNew scope\n")
+    before = snapshot(root)
+    assert f"**Re-scope:** {'yes' if case == 're-scoped' else 'no'}\n" in said(["dispatch", str(dag), "A", "--gone"])
+    after, again = snapshot(root), fields(ticket)
+    assert again["Dispatches"] == "2" and not {"Builder-Result", "Report", "Review"} & set(again)
+    changed = {Path(name) for name in before.keys() | after.keys() if before.get(name) != after.get(name)}
+    if case in {"removed", "deleted"}:
+        # Recut from its branch, at the builder's commit; a stale registration goes first. The archive stays.
+        stale = [(primary, ("worktree", "remove", str(worker)))] if case == "deleted" else []
+        assert git_writes(calls) == [*stale, (primary, ("worktree", "add", str(worker), "feature-a"))]
+        assert setup_git(worker, "rev-parse", "HEAD").strip() == sha and (worker / "a.py").read_text() == "value = 1\n"
+        assert archive.read_text() == "kept evidence\n"
+    elif case == "dirty":
+        # Resumed in place: nothing but the ticket changed, so the unfinished bytes and the branch are as they were.
+        assert changed == {ticket.relative_to(root)} and git_writes(calls) == []
+    else:
+        # The report of the old scope is archived as a new file, and the worker still holds its own.
+        assert changed == {ticket.relative_to(root), archive.relative_to(root)} and git_writes(calls) == []
+        assert archive.read_bytes() == REPORT
+
+
+def test_a_conflicting_pick_is_aborted_and_the_feature_is_unchanged(drive, world_at):
+    # red-first: exempt preservation; the pick and its abort are unchanged
+    root, dag = world_at("verified")
+    feature, scratch = root / "feature", hand_built.worker_path(root).with_name("example-a-land")
+    (feature / "a.py").write_text("conflicting feature change\n")
+    setup_git(feature, "add", "a.py")
+    setup_git(feature, "commit", "-qm", "conflict")
+    tip = setup_git(feature, "rev-parse", "HEAD").strip()
+    assert refused(["land", str(dag), "A"]).startswith(f"git cherry-pick exited 1 in {scratch}: ")
+    # The scratch is back at the feature tip with nothing of the pick left in it.
+    assert setup_git(scratch, "rev-parse", "HEAD", "feature").split() == [tip, tip]
+    assert not setup_git(scratch, "status", "--porcelain").strip()
+    assert "Landed" not in fields(root / hand_built.TICKETS / "a.md")
+
+
+def test_git_compares_raw_patches_and_keeps_a_patch_id_across_a_rebase(drive, world_at, monkeypatch):
+    # red-first: exempt preservation; the diff and patch-id commands are unchanged
+    root, dag = world_at("verified")
+    primary, feature, worker = root / "repo", root / "feature", hand_built.worker_path(root)
+    tip, sha = drive.ids["tip"], drive.ids["sha"]
+    # A text converter for a.py that leaves a marker when Git runs it, and Git does run it for a plain diff.
+    marker, converter = root / "converter-ran", root / "converter.py"
+    converter.write_text(f"from pathlib import Path\nPath({str(marker)!r}).touch()\nprint('converted')\n")
+    (primary / ".git/info/attributes").write_text("a.py diff=custom\n")
+    with (primary / ".git/config").open("a") as config:
+        config.write(f'[diff "custom"]\n\ttextconv = {sys.executable} {converter}\n')
+    assert "+converted" in setup_git(primary, "diff", tip, sha) and marker.exists()
+    marker.unlink()
+    # The landing compares the reviewed commit with its pick on the bytes of the patch, not on what the
+    # converter makes of them.
+    printed: list[str] = []
+    calls = recorded(monkeypatch, printed)
+    said(["land", str(dag), "A"])
+    diffs = [output for (_, args), output in zip(calls, printed, strict=True) if args[0] == "diff"]
+    assert len(diffs) == 2 and diffs[0] == diffs[1] and "+value = 1\n" in diffs[0] and not marker.exists()
+    assert (worker.with_name("example-a-land") / "a.py").read_text() == "value = 1\n"
+    # Another ticket lands and the worker is rebased onto the new feature tip. No landing failed, so
+    # nothing asks which patch the branch carries; asked, the rebased commit has the reviewed one's patch id.
+    setup_git(feature, "commit", "--allow-empty", "-qm", "another ticket landed")
+    setup_git(worker, "rebase", "-q", "feature")
+    moved, rebased = setup_git(worker, "rev-parse", "feature", "HEAD").split()
+    commits = {"tip": tip, "sha": sha, "moved": moved, "rebased": rebased, "current_report": REPORT}
+    facts = todo.gather(dag)
+    unasked = todo.observe_worker(facts, facts.tickets[0])
+    assert unasked == hand_built.worker_state("rebased-unasked", root, **commits).seen
+    assert todo.observe_rebase(facts, facts.tickets[0], unasked) == hand_built.worker_state(
+        "rebased", root, patch=patch_id(primary, tip, sha), **commits).seen
+    assert not marker.exists()
+
+
+def test_a_refusal_writes_nothing_and_probes_nothing_it_does_not_own(drive, world_at, monkeypatch):
+    # red-first: exempt preservation; main's refusal and the worker probes are unchanged
+    root, dag = world_at("new")
+    primary, worker, tip = root / "repo", hand_built.worker_path(root), drive.ids["tip"]
+    # A drive no write verb may touch stops land before anything of the ticket is judged.
+    (root / "feature/untracked").write_text("feature WIP\n")
+    before = snapshot(root)
+    assert refused(["land", str(dag), "A"]) == f"Feature-Worktree {root}/feature is not clean"
+    assert snapshot(root) == before
+    (root / "feature/untracked").unlink()
+    # Every verb refuses a drive the same way: here a DAG that is no plan of the repository Git lists.
+    stray = primary / "task-sequence.md"
+    stray.write_text(dag.read_text())
+    before = snapshot(root)
+    for argv in (["status", str(stray)], ["brief", str(stray), "review", "A"], ["dispatch", str(stray), "A"],
+                 ["record", str(stray), "RESULT: A BUILD stopped"], ["land", str(stray), "A"]):
+        assert refused(argv) == f"DAG must stay under {primary}/.agent-local/plan: {stray}"
+    assert snapshot(root) == before
+    # Git registers the worker path to another branch: the observer asks for the ticket's branch and runs
+    # nothing inside the path.
     setup_git(primary, "worktree", "add", "-qb", "someone-else", str(worker), "feature")
+    taken = hand_built.worker_state("taken-path", root, tip=tip)
     facts = todo.gather(dag)
     calls = recorded(monkeypatch)
-    seen = todo.observe_worker(facts, facts.tickets[0])
-    assert (seen.exists, seen.git_file, seen.branch, seen.dirty) == (True, True, None, None)
+    assert todo.observe_worker(facts, facts.tickets[0]) == taken.seen
     assert calls == [(primary, ("rev-parse", "--verify", "refs/heads/feature-a"))]
+    assert facts.worktrees == hand_built.write_facts(root, ["A"], {"A": taken}, tip=tip).worktrees
 
 
-def test_a_worker_that_changes_between_plan_and_act_refuses_the_dispatch(world, capsys):
-    root, dag = prepare_dispatch(world)
-    assert todo.main(["dispatch", str(dag), "A"]) == 0
-    capsys.readouterr()
-    worker, ticket = hand_built.worker_path(root), root / "repo/.agent-local/tickets/a.md"
-    report = worker / ".agent-local/reviews/A-report.md"
-    report.parent.mkdir(parents=True)
-    report.write_text("report")
-    ticket.write_text(ticket.read_text().replace(
-        'Stage: "BUILD"', f'Stage: "BUILD"\nBuilder-Result: BUILD fix\nReport: {report}'))
+@contextlib.contextmanager
+def before_the_second_listing(change):
+    """Inside, change() is made once, just before todo.py lists the worktrees for the second time. A land
+    call that promotes lists them as it starts and again when the promotion gathers its own facts."""
+    real, listings = todo.process_run, []
+
+    def listing(cwd, argv, input=None):
+        listings.append(argv[6:8] == ["worktree", "list"])
+        if listings[-1] and sum(listings) == 2:
+            change()
+        return real(cwd, argv, input)
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(todo, "process_run", listing)
+        yield
+
+
+@pytest.mark.parametrize("act", ["dispatch", "promotion", "cleanup"])
+def test_an_act_refuses_when_its_facts_moved_since_the_plan(drive, world_at, act):
+    # red-first: exempt preservation; the acts' second look is unchanged; merges the three act tests
+    root, dag = world_at("built" if act == "dispatch" else "picked")
+    primary, feature, worker = root / "repo", root / "feature", hand_built.worker_path(root)
+    ticket, report = root / hand_built.TICKETS / "a.md", worker / ".agent-local/reviews/A-report.md"
+    archive, candidate = dag.parent / "reports/A-1-report.md", drive.ids["candidate"]
+    if act == "cleanup":
+        # The worker was clean when land judged it and when cleanup began. The builder writes to it while
+        # the scratch is removed: the guard that runs again just before the worker's removal reads it from Git.
+        log, kept = run_log(dag, drive.ids["tree"]), {}
+
+        def builder_writes(write):
+            if write == "scratch-remove":
+                (worker / "a.py").write_bytes(b"uncommitted WIP\n")
+                kept.update(snapshot(worker))
+
+        with landing_writes(root, builder_writes):
+            assert refused(["land", str(dag), "A", "--log", str(log)]) == f"dirty cleanup path: {worker}"
+        assert kept and snapshot(worker) == kept
+        landed = fields(ticket)
+        assert (landed["Stage"], landed["Landed"]) == ("BUILD", f"{candidate} on feature")
+        assert not worker.with_name("example-a-land").exists()
+        # The work is discarded by hand, directory and all. Git still lists the worktree; land removes that
+        # registration and the branch, and completes with the report it archived.
+        shutil.rmtree(worker)
+        said(["land", str(dag), "A"])
+        landed = fields(ticket)
+        assert landed["Stage"] == "COMPLETE" and Path(landed["Report"]).read_bytes() == REPORT
+        assert str(worker) not in setup_git(primary, "worktree", "list", "--porcelain")
+        assert not setup_git(primary, "branch", "--list", "feature-a").strip()
+        return
+
+    def archived():
+        archive.parent.mkdir(exist_ok=True)
+        archive.write_bytes(report.read_bytes())
+
+    def committed():
+        setup_git(worker if act == "dispatch" else feature, "commit", "--allow-empty", "-qm", "after the plan")
+
+    # What was read is compared as well as what was concluded from it: the report's own bytes appearing
+    # in the archive leave the judged worker as planned, and stop the act as the commit does.
+    if act == "promotion":
+        # Land plans on the facts it gathers as it starts. Each change comes once it has decided to promote
+        # the tested candidate: just before the promotion gathers its own facts.
+        log = run_log(dag, drive.ids["tree"])
+        for change in (archived, committed):
+            with before_the_second_listing(change):
+                assert refused(["land", str(dag), "A", "--log", str(log)]) == "identities changed before promotion"
+            assert "Landed" not in fields(ticket) and worker.exists() and Path(f"{worker}-land").exists()
+        # The feature was not fast-forwarded: the commit made here sits on the candidate's parent.
+        assert setup_git(feature, "rev-parse", "HEAD~1").strip() == drive.ids["tip"]
+        return
+    # A returned ticket is planned for its redispatch; each change comes between the plan and the act.
+    edit(ticket, 'Stage: "BUILD"', f'Stage: "BUILD"\nBuilder-Result: BUILD fix\nReport: {report}')
     facts = todo.gather(dag)
     facts.templates = hand_built.TEMPLATES
     todo.gather_write(facts, ["A"])
     changes = todo.plan_dispatch(facts, ["A"], gone=True)
     assert [change.updates["Dispatches"] for change in changes] == ["2"]
-    setup_git(worker, "commit", "--allow-empty", "-qm", "after the plan")
-    before = snapshot(root)
-    with pytest.raises(todo.TodoError) as refused:
-        todo.act_dispatch(facts, changes)
-    assert str(refused.value) == "A: git facts changed before dispatch"
-    assert snapshot(root) == before
-    # What was read is compared as well as what was concluded from it: an archive that appears with the
-    # report's own bytes leaves the judged worker as planned.
-    facts = todo.gather(dag)
-    facts.templates = hand_built.TEMPLATES
-    todo.gather_write(facts, ["A"])
-    changes = todo.plan_dispatch(facts, ["A"], gone=True)
-    (dag.parent / "reports").mkdir()
-    (dag.parent / "reports/A-1-report.md").write_text("report")
-    before = snapshot(root)
-    with pytest.raises(todo.TodoError) as refused:
-        todo.act_dispatch(facts, changes)
-    assert str(refused.value) == "A: git facts changed before dispatch"
-    assert snapshot(root) == before
+    for change in (archived, committed):
+        change()
+        before = snapshot(root)
+        with pytest.raises(todo.TodoError) as stopped:
+            todo.act_dispatch(facts, changes)
+        assert str(stopped.value) == "A: git facts changed before dispatch" and snapshot(root) == before
+        shutil.rmtree(archive.parent, ignore_errors=True)
 
 
-@pytest.mark.slow
-def test_dispatch_cuts_from_feature_tip_and_reprints_without_mutation(world, capsys, monkeypatch):
-    root, dag = prepare_dispatch(world)
-    monkeypatch.chdir(root / "feature")
-    before = (root / "repo/.agent-local/tickets/a.md").read_text()
-    tip = todo.run(root / "feature", "rev-parse", "HEAD").strip()
-    calls = []
-    real = todo.run
-
-    def recording(cwd, *args, **kwargs):
-        calls.append((cwd, args))
-        return real(cwd, *args, **kwargs)
-
-    monkeypatch.setattr(todo, "run", recording)
-    assert todo.main(["dispatch", str(dag), "A"]) == 0
-    output = capsys.readouterr().out
-    worker = root / "repo/.worktrees/example-a"
-    assert f"**Worktree:** {worker}" in output
-    assert "**Branch:** feature-a" in output
-    assert f"**Base:** {tip}" in output
-    assert "RESULT: A COMPLETE <full commit sha>" in output
-    assert "<absolute" not in output
-    ticket = root / "repo/.agent-local/tickets/a.md"
-    fields = todo.parse_ticket(ticket.read_text())
-    assert fields["Dispatches"] == "1" and len(fields["Ticket-Hash"]) == 64
-    assert fields["Stage"] == "BUILD" and fields["Base"] == tip
-    assert ticket.read_text().split("---\n", 2)[2] == before.split("---\n", 2)[2]
-    assert todo.run(worker, "rev-parse", "HEAD").strip() == tip
-    saved = snapshot(root)
-    assert todo.main(["dispatch", str(dag), "A"]) == 0
-    assert capsys.readouterr().out == output
-    assert snapshot(root) == saved
-    assert {args[0] for _, args in calls} <= {
-        "worktree", "rev-parse", "symbolic-ref", "status", "check-ignore", "rev-list",
-    }
-    writes = [(cwd, args) for cwd, args in calls if args[:2] == ("worktree", "add")]
-    assert writes == [(root / "repo", ("worktree", "add", "-b", "feature-a", str(worker), tip))]
-
-
-@pytest.mark.slow
-def test_dispatch_reuses_interrupted_creation_and_checks_active_returned_ownership(world, capsys):
-    root, dag = prepare_dispatch(world)
-    worker = root / "repo/.worktrees/example-a"
-    setup_git(root / "repo", "worktree", "add", "-b", "feature-a", str(worker), "feature")
-    assert todo.main(["dispatch", str(dag), "A"]) == 0
-    capsys.readouterr()
-    a = root / "repo/.agent-local/tickets/a.md"
-    b = root / "repo/.agent-local/tickets/b.md"
-    a.write_text(a.read_text().replace('Stage: "BUILD"', 'Stage: "BUILD"\nBuilder-Result: BUILD fix'))
-    b.write_text(b.read_text().replace("b.py", "./a.py"))
-    before = snapshot(root)
-    assert todo.main(["dispatch", str(dag), "B"]) == 1
-    assert "overlapping Files" in capsys.readouterr().err
-    assert snapshot(root) == before
-
-
-@pytest.mark.slow
-@pytest.mark.parametrize("stale_registration", [False, True])
-def test_dispatch_recovers_missing_owned_worker_preserving_commit_and_archive(world, capsys, stale_registration):
-    root, dag = prepare_dispatch(world)
-    assert todo.main(["dispatch", str(dag), "A"]) == 0
-    capsys.readouterr()
-    worker = root / "repo/.worktrees/example-a"
-    setup_git(worker, "commit", "--allow-empty", "-qm", "builder")
-    sha = todo.run(worker, "rev-parse", "HEAD").strip()
-    a = root / "repo/.agent-local/tickets/a.md"
-    archive = dag.parent / "reports/A-1-report.md"
-    archive.parent.mkdir()
-    archive.write_text("kept evidence\n")
-    a.write_text(a.read_text().replace('Stage: "BUILD"', f'Stage: "BUILD"\nBuilder-Result: COMPLETE {sha}\n'
-                                      f'Review: DRIFT-DETECTED\nReport: {worker}/.agent-local/reviews/A-report.md'))
-    if stale_registration:
-        shutil.rmtree(worker)
-    else:
-        todo.run(root / "repo", "worktree", "remove", str(worker))
-    assert todo.main(["dispatch", str(dag), "A", "--gone"]) == 0
-    output = capsys.readouterr().out
-    assert "**Re-scope:** no" in output
-    assert todo.run(worker, "rev-parse", "HEAD").strip() == sha
-    fields = todo.parse_ticket(a.read_text())
-    assert fields["Dispatches"] == "2" and "Builder-Result" not in fields and "Report" not in fields
-    assert archive.read_text() == "kept evidence\n"
-    before = snapshot(root)
-    assert todo.main(["dispatch", str(dag), "A"]) == 0
-    assert capsys.readouterr().out == output and snapshot(root) == before
-    report = worker / ".agent-local/reviews/A-report.md"
-    report.parent.mkdir(parents=True)
-    report.write_text("resumed evidence\n")
-    assert todo.main(["record", str(dag), f"RESULT: A COMPLETE {sha}"]) == 0
-    capsys.readouterr()
-    assert todo.parse_ticket(a.read_text())["Builder-Result"].startswith(f"COMPLETE {sha} (")
-    assert archive.read_text() == "kept evidence\n"
-
-
-@pytest.mark.slow
-def test_dispatch_gone_rescopes_and_archives_report_without_overwrite(world, capsys, monkeypatch):
-    root, dag = prepare_dispatch(world)
-    assert todo.main(["dispatch", str(dag), "A"]) == 0
-    capsys.readouterr()
-    worker = root / "repo/.worktrees/example-a"
-    a = root / "repo/.agent-local/tickets/a.md"
-    report = worker / ".agent-local/reviews/A-report.md"
-    report.parent.mkdir(parents=True)
-    report.write_text("original report")
-    a.write_text(a.read_text().replace('Stage: "BUILD"', f'Stage: "BUILD"\nBuilder-Result: BUILD fix\n'
-                                      f'Report: {report}').replace("Test\n", "New scope\n"))
-    monkeypatch.chdir(worker)
-    before = snapshot(root)
-    assert todo.main(["dispatch", str(dag), "A", "--gone"]) == 1
-    assert "caller is inside" in capsys.readouterr().err and snapshot(root) == before
-    monkeypatch.chdir(root / "feature")
-    assert todo.main(["dispatch", str(dag), "A", "--gone"]) == 0
-    assert "**Re-scope:** yes" in capsys.readouterr().out
-    assert (dag.parent / "reports/A-1-report.md").read_text() == "original report"
-
-
-@pytest.mark.slow
-def test_confirmed_gone_resume_preserves_dirty_builder_bytes(world, capsys):
-    root, dag = prepare_dispatch(world)
-    assert todo.main(["dispatch", str(dag), "A"]) == 0
-    original = capsys.readouterr().out
-    worker = root / "repo/.worktrees/example-a"
-    (worker / "tracked").write_bytes(b"committed\n")
-    setup_git(worker, "add", "tracked")
-    setup_git(worker, "commit", "-qm", "partial work")
-    (worker / "tracked").write_bytes(b"unfinished\x00tracked\n")
-    (worker / "dirty").write_text("builder still running")
-    before = snapshot(root)
-    assert todo.main(["dispatch", str(dag), "A"]) == 0
-    assert capsys.readouterr().out == original and snapshot(root) == before
-    tip = todo.run(worker, "rev-parse", "HEAD")
-    assert todo.main(["dispatch", str(dag), "A", "--gone"]) == 0
-    assert "**Re-scope:** no" in capsys.readouterr().out
-    assert (worker / "tracked").read_bytes() == b"unfinished\x00tracked\n"
-    assert (worker / "dirty").read_bytes() == b"builder still running"
-    assert todo.run(worker, "rev-parse", "HEAD") == tip
-    assert todo.parse_ticket((root / "repo/.agent-local/tickets/a.md").read_text())["Dispatches"] == "2"
-
-
-def complete_worker(root, ticket_id="A"):
-    worker = root / f"repo/.worktrees/example-{ticket_id.lower()}"
-    setup_git(worker, "commit", "--allow-empty", "-qm", "feat: builder work")
-    report = worker / f".agent-local/reviews/{ticket_id}-report.md"
-    report.parent.mkdir(parents=True)
-    report.write_text("AC evidence\n")
-    return worker, todo.run(worker, "rev-parse", "HEAD").strip(), report
-
-
-@pytest.mark.slow
-def test_record_complete_validates_disk_and_is_idempotent(world, capsys, monkeypatch):
-    # red-first: exempt preservation; reading the message from standard input moved here from a retired case
-    root, dag = prepare_dispatch(world)
-    assert todo.main(["dispatch", str(dag), "A"]) == 0
-    capsys.readouterr()
-    worker, sha, report = complete_worker(root)
-    line = f"RESULT: A COMPLETE {sha}"
-    assert todo.main(["record", str(dag), line]) == 0
-    assert line in capsys.readouterr().out
-    ticket = root / "repo/.agent-local/tickets/a.md"
-    fields = todo.parse_ticket(ticket.read_text())
-    assert fields["Builder-Result"].startswith(f"COMPLETE {sha} (")
-    assert fields["Report"] == str(report) and fields["Stage"] == "BUILD"
-    assert fields["Worktree"] == str(worker)
+def test_record_is_idempotent_and_starts_no_git_write(drive, world_at, monkeypatch):
+    # red-first: exempt preservation; record is unchanged; merges the two record tests
+    root, dag = world_at("built")
+    worker, ticket, line = hand_built.worker_path(root), root / hand_built.TICKETS / "a.md", f"RESULT: A COMPLETE {drive.ids['sha']}"
+    calls = recorded(monkeypatch)
+    assert line in said(["record", str(dag), line])
+    returned = fields(ticket)
+    assert returned["Builder-Result"].startswith(f"COMPLETE {drive.ids['sha']} (") and returned["Stage"] == "BUILD"
+    assert (returned["Report"], returned["Worktree"]) == (str(worker / ".agent-local/reviews/A-report.md"), str(worker))
     before = snapshot(root)
     # Without lines on the command line, the message is read from standard input.
     monkeypatch.setattr(sys, "stdin", io.StringIO(line))
-    assert todo.main(["record", str(dag)]) == 0
-    assert "unchanged" in capsys.readouterr().out and snapshot(root) == before
-
-
-@pytest.mark.slow
-def test_record_preflights_all_results_and_uses_read_only_git(world, capsys, monkeypatch):
-    root, dag = prepare_dispatch(world)
-    assert todo.main(["dispatch", str(dag), "A", "B"]) == 0
-    capsys.readouterr()
-    _, a_sha, _ = complete_worker(root, "A")
-    worker, b_sha, _ = complete_worker(root, "B")
-    (worker / "dirty").write_text("dirty")
-    calls = []
-    real = todo.run
-
-    def recording(cwd, *args, **kwargs):
-        calls.append(args)
-        return real(cwd, *args, **kwargs)
-
-    monkeypatch.setattr(todo, "run", recording)
+    assert "unchanged" in said(["record", str(dag)]) and snapshot(root) == before
+    assert calls and git_writes(calls) == []
+    # A message without a result line cannot say which builder sent it. With two in flight, recording a
+    # BUILD line for both would mark a live builder as returned.
+    hand_built.dispatch(root, "B", tip=drive.ids["tip"])
     before = snapshot(root)
-    assert todo.main(["record", str(dag), f"RESULT: A COMPLETE {a_sha}", f"RESULT: B COMPLETE {b_sha}"]) == 1
-    assert "RESULT: B BUILD" in capsys.readouterr().err and snapshot(root) == before
-    assert {args[0] for args in calls} <= {
-        "worktree", "rev-parse", "symbolic-ref", "status", "check-ignore", "rev-list", "log",
-    }
-    assert all(args[:2] == ("worktree", "list") for args in calls if args[0] == "worktree")
-    assert todo.main(["record", str(dag), "no builder result"]) == 1
-    err = capsys.readouterr().err
-    assert "RESULT: A BUILD no recognized" in err and "RESULT: B BUILD no recognized" in err
-    # Two builders are in flight; recording both lines would mark a live builder as returned.
-    assert "record only the line for the builder that sent this message" in err
-    assert snapshot(root) == before
-
-
-def reviewed_worker(world, capsys, ticket_id="A", content="value = 1\n"):
-    root, dag = world
-    assert todo.main(["dispatch", str(dag), ticket_id]) == 0
-    worker = root / f"repo/.worktrees/example-{ticket_id.lower()}"
-    (worker / f"{ticket_id.lower()}.py").write_text(content)
-    setup_git(worker, "add", ".")
-    worker, sha, report = complete_worker(root, ticket_id)
-    assert todo.main(["record", str(dag), f"RESULT: {ticket_id} COMPLETE {sha}"]) == 0
-    assert todo.main(["record", str(dag), review((ticket_id, "VERIFIED"))]) == 0
-    capsys.readouterr()
-    return worker, sha, report
-
-
-@pytest.fixture(scope="module")
-def reviewed_source(built, tmp_path_factory):
-    """A world with ticket A dispatched, built, recorded COMPLETE and VERIFIED, made once: the 150 git
-    calls that take are the same for every landing test, so each copies this instead of repeating them."""
-    source, env = built
-    root = tmp_path_factory.mktemp("reviewed").resolve() / "world"
-    with pytest.MonkeyPatch.context() as patch:
-        enter_world(source, env, patch)
-        relocate(source, root, ("feature", "other"))
-        world_dag = hand_built.drive_files(root)
-        prepare_dispatch((root, world_dag))
-        with contextlib.redirect_stdout(io.StringIO()):
-            assert todo.main(["dispatch", str(world_dag), "A"]) == 0
-            worker = root / "repo/.worktrees/example-a"
-            (worker / "a.py").write_text("value = 1\n")
-            setup_git(worker, "add", ".")
-            _, sha, _ = complete_worker(root, "A")
-            assert todo.main(["record", str(world_dag), f"RESULT: A COMPLETE {sha}"]) == 0
-            assert todo.main(["record", str(world_dag), review(("A", "VERIFIED"))]) == 0
-    return root, env
-
-
-@pytest.fixture
-def reviewed(reviewed_source, tmp_path, monkeypatch):
-    """(root, dag, worker, sha, report) for a landing test: ticket A reviewed, as reviewed_worker leaves it."""
-    source, env = reviewed_source
-    root = tmp_path / "world"
-    enter_world(source, env, monkeypatch)
-    relocate(source, root, ("feature", "other", "repo/.worktrees/example-a"))
-    worker = root / "repo/.worktrees/example-a"
-    sha = todo.run(worker, "rev-parse", "HEAD").strip()
-    return root, root / "repo/.agent-local/plan/example/task-sequence.md", worker, sha, worker / ".agent-local/reviews/A-report.md"
-
-
-def landing_log(dag, scratch, code=0, name="wave"):
-    archive = dag.parent / "reports"
-    archive.mkdir(exist_ok=True)
-    log = archive / f"{name}.log"
-    log.write_text(f"state={todo.run(scratch, 'rev-parse', 'HEAD^{tree}').strip()}\nexternal check\n")
-    Path(str(log) + ".exit").write_text(f"{code}\n")
-    return log
-
-
-def after(patch, boundary, matches, change=None, fail=None):
-    """Once, right after the first todo.<boundary> call that matches: change the drive, then fail if asked,
-    as another writer or an interruption would at that point of one land call. The list it returns is
-    empty until that call came."""
-    real = getattr(todo, boundary)
-    fired: list[bool] = []
-
-    def hooked(*args, **kwargs):
-        result = real(*args, **kwargs)
-        if not fired and matches(*args[:2]):
-            fired.append(True)
-            if change:
-                change()
-            if fail:
-                raise fail
-        return result
-
-    patch.setattr(todo, boundary, hooked)
-    return fired
-
-
-def landing_writes(root):
-    """Each write of ticket A's landing: the todo boundary it goes through and what tells it from the others."""
-    ticket, worker = root / "repo/.agent-local/tickets/a.md", root / "repo/.worktrees/example-a"
-
-    def git(*shape):
-        return "process_run", lambda cwd, argv: argv[6:6 + len(shape)] == list(shape)
-
-    def file(matches):
-        return "atomic_write", matches
-
-    return {
-        "scratch-add": git("worktree", "add", "--detach"),
-        "log-copy": file(lambda path, data: path.name.startswith("A-1-") and path.suffix == ".log"),
-        "exit-copy": file(lambda path, data: path.name.startswith("A-1-") and path.suffix == ".exit"),
-        "promotion": git("merge", "--ff-only"),
-        "Landed": file(lambda path, data: path == ticket and b"\nLanded: " in data),
-        "Landing-Log": file(lambda path, data: path == ticket and b"\nLanding-Log: " in data),
-        "report-copy": file(lambda path, data: path.name == "A-1-report.md"),
-        "Report": file(lambda path, data: path == ticket and b"A-1-report.md" in data),
-        "scratch-remove": git("worktree", "remove", f"{worker}-land"),
-        "worker-remove": git("worktree", "remove", str(worker)),
-        "branch-delete": git("branch", "-D", "feature-a"),
-    }
-
-
-# One real landing, rerun after an interruption behind each of its writes. Each row: what happens ("-" nothing,
-# "run" a land call that ends by itself, "commit" the feature gains a commit, else the write a land call is
-# interrupted after), the hand_built.LANDING_STATES moment the repository is then at, and the step due there.
-WALKS = {
-    "passing": [
-        ("-", "verified", "create the scratch"),
-        ("scratch-add", "scratch-added", "pick"),
-        ("run", "picked", "ask for the test run"),
-        ("-", "log-supplied", "archive the evidence"),
-        ("log-copy", "log-copied", "archive the evidence"),
-        ("exit-copy", "evidence-archived", "promote"),
-        ("promotion", "promoted", "record Landed"),
-        ("commit", "promoted-then-advanced", "record Landed"),
-        ("Landed", "landed", "archive the report"),
-        ("report-copy", "report-copied", "archive the report"),
-        ("Report", "report-archived", "remove the scratch"),
-        ("scratch-remove", "scratch-removed", "remove the worker"),
-        ("worker-remove", "worker-removed", "delete the branch"),
-        ("branch-delete", "branch-deleted", "complete"),
-        ("run", "completed", "complete"),
-    ],
-    "failing": [
-        ("run", "picked", "ask for the test run"),
-        ("-", "failing-log-supplied", "archive the evidence"),
-        ("exit-copy", "failing-evidence-archived", "record the failed log"),
-        ("Landing-Log", "failure-recorded", "archive the report"),
-        ("Report", "failure-report-archived", "remove the scratch"),
-        ("run", "ejected", "keep the ejected worker"),
-    ],
-}
-STAMP = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{6}\+00:00")
-
-
-@pytest.mark.slow
-@pytest.mark.parametrize("outcome", WALKS)
-def test_observed_landing_records_match_the_hand_built_ones(reviewed, tmp_path, monkeypatch, capsys, outcome):
-    # red-first: exempt preservation; the observer is unchanged; the records were unchecked
-    root, dag, worker, sha, _ = reviewed
-    scratch, feature = root / "repo/.worktrees/example-a-land", root / "feature"
-    monkeypatch.chdir(root)
-    # A pick made in the builder commit's own second would get that commit's id.
-    monkeypatch.setenv("GIT_COMMITTER_DATE", "2030-01-01T00:00:00+00:00")
-    calls = recorded(monkeypatch)
-    # The real commits and the hand-built stand-ins for them, as each becomes known.
-    names = {setup_git(root / "repo", "rev-parse", "HEAD").strip(): hand_built.TIP, sha: hand_built.SHA}
-    differs: dict[str, str] = {}
-    log = None
-
-    def plain(record, base):
-        text = repr(record).replace(str(base), "ROOT")
-        for real, stand_in in names.items():
-            text = text.replace(real, stand_in)
-        return STAMP.sub(hand_built.NOW, text)
-
-    for number, (event, moment, step) in enumerate(WALKS[outcome]):
-        if event == "commit":
-            setup_git(feature, "commit", "--allow-empty", "-qm", "later feature work")
-            names[setup_git(feature, "rev-parse", "HEAD").strip()] = differs["feature"] = hand_built.LATER
-        elif event != "-":
-            argv = ["land", str(dag), "A", *(["--log", str(log)] if event in {"log-copy", "exit-copy"} else [])]
-            capsys.readouterr()
-            if event == "run":
-                assert todo.main(argv) == 0
-            else:
-                # An interruption is an OSError out of the write: main reports it as any refusal.
-                boundary, matches = landing_writes(root)[event]
-                with pytest.MonkeyPatch.context() as patch:
-                    fired = after(patch, boundary, matches, fail=OSError(f"interrupted after {event}"))
-                    assert todo.main(argv) == 1 and fired
-                output = capsys.readouterr()
-                assert (output.out, output.err) == ("", f"todo: interrupted after {event}\n")
-        if moment == "picked":
-            candidate = setup_git(scratch, "rev-parse", "HEAD").strip()
-            assert candidate != sha
-            names[candidate] = hand_built.CANDIDATE
-            names[setup_git(scratch, "rev-parse", "HEAD^{tree}").strip()] = hand_built.TREE
-            log = landing_log(dag, scratch, code=int(outcome == "failing"))
-        built_root = tmp_path / f"hand-built-{number}"
-        expected = hand_built.landing_state(moment, built_root, **differs)
-        named = log if expected.log else None
-        facts = todo.gather(dag)
-        todo.gather_write(facts, ["A"])
-        before = snapshot(root)
-        seen = todo.observe_landing(facts, facts.tickets[0], facts.workers["A"], None, named)
-        assert snapshot(root) == before, moment
-        if seen.reviewed_diff:
-            # The stand-in for the patch is one text; the real one is whatever Git prints for a.py.
-            assert seen.reviewed_diff == seen.candidate_diff
-            seen = replace(seen, reviewed_diff=hand_built.DIFF, candidate_diff=hand_built.DIFF)
-        for name, real, built_record in (
-                ("landing", seen, expected.seen),
-                ("worker read", facts.workers_seen["A"], expected.facts.workers_seen["A"]),
-                ("worker", facts.workers["A"], expected.worker),
-                ("worktrees", facts.worktrees, expected.facts.worktrees),
-                ("feature tip", facts.feature_tip, expected.facts.feature_tip),
-                ("ticket", facts.tickets[0].fields, expected.ticket.fields)):
-            assert plain(real, root) == plain(built_record, built_root), f"{moment}: {name}"
-        assert todo.landing_step(facts, facts.tickets[0], facts.workers["A"], seen, named) == step, moment
-    fields = todo.parse_ticket((root / "repo/.agent-local/tickets/a.md").read_text())
-    picks = [args for _, args in calls if args[0] == "cherry-pick"]
-    merges = [(cwd, args) for cwd, args in calls if args[0] == "merge"]
-    if outcome == "passing":
-        # Ten interruptions later the ticket is COMPLETE on one pick and one fast-forward, though the feature moved on.
-        assert fields["Stage"] == "COMPLETE" and fields["Landed"] == f"{candidate} on feature"
-        assert picks == [("cherry-pick", sha)] and merges == [(feature, ("merge", "--ff-only", candidate))]
-        assert setup_git(feature, "rev-parse", "HEAD~1").strip() == candidate
-        assert not worker.exists() and not scratch.exists()
-        assert not setup_git(root / "repo", "branch", "--list", "feature-a").strip()
-    else:
-        assert fields["Stage"] == "BUILD" and "Landed" not in fields and picks == [("cherry-pick", sha)] and not merges
-        assert Path(fields["Landing-Log"]).name == f"A-1-{candidate}.log" and worker.exists() and not scratch.exists()
-
-
-@pytest.mark.slow
-def test_cleanup_refuses_to_remove_a_real_dirty_worker(reviewed, capsys):
-    # red-first: exempt preservation; the guard is unchanged; no case made the worker dirty during a call
-    root, dag, worker, sha, _ = reviewed
-    scratch, ticket = root / "repo/.worktrees/example-a-land", root / "repo/.agent-local/tickets/a.md"
-    assert todo.main(["land", str(dag), "A"]) == 0
-    log = landing_log(dag, scratch)
-    kept = {}
-
-    def builder_writes():
-        (worker / "a.py").write_bytes(b"uncommitted WIP\n")
-        kept.update(snapshot(worker))
-
-    # The worker was clean when land judged it and when cleanup began. The builder writes to it while the
-    # scratch is removed: the guard that runs again just before the worker's removal reads it from Git.
-    boundary, matches = landing_writes(root)["scratch-remove"]
-    with pytest.MonkeyPatch.context() as patch:
-        after(patch, boundary, matches, change=builder_writes)
-        assert refused(capsys, ["land", str(dag), "A", "--log", str(log)]) == f"dirty cleanup path: {worker}"
-    assert kept and snapshot(worker) == kept
-    fields = todo.parse_ticket(ticket.read_text())
-    assert fields["Stage"] == "BUILD" and fields["Landed"].endswith(" on feature") and not scratch.exists()
-    # A rerun judges the worker first and stops there.
-    assert refused(capsys, ["land", str(dag), "A"]) == "worker is dirty or its reviewed commit changed"
-    assert snapshot(worker) == kept and todo.parse_ticket(ticket.read_text())["Stage"] == "BUILD"
-    # The work is discarded by hand, directory and all. Git still lists the worktree; land removes that
-    # registration and the branch, and completes with the report it archived.
-    shutil.rmtree(worker)
-    assert todo.main(["land", str(dag), "A"]) == 0
-    fields = todo.parse_ticket(ticket.read_text())
-    assert fields["Stage"] == "COMPLETE" and Path(fields["Report"]).read_text() == "AC evidence\n"
-    assert str(worker) not in setup_git(root / "repo", "worktree", "list", "--porcelain")
-    assert not setup_git(root / "repo", "branch", "--list", "feature-a").strip()
-
-
-@pytest.mark.slow
-def test_a_feature_that_moves_before_promotion_is_not_fast_forwarded(reviewed, capsys):
-    # red-first: exempt preservation; the promotion's check is unchanged and had no case
-    root, dag, worker, sha, report = reviewed
-    feature, scratch = root / "feature", root / "repo/.worktrees/example-a-land"
-    assert todo.main(["land", str(dag), "A"]) == 0
-    candidate, parent = setup_git(scratch, "rev-parse", "HEAD", "HEAD~1").split()
-    log = landing_log(dag, scratch)
-    archive = dag.parent / "reports/A-1-report.md"
-
-    def promotion(change):
-        """Land with the passing log, and `change` made once land has decided to promote: just before the
-        promotion gathers its facts again, which is the second worktree listing of the call."""
-        real, listings = todo.process_run, []
-
-        def changed_before_the_second_listing(cwd, argv, input=None):
-            listings.append(argv[6:8] == ["worktree", "list"])
-            if listings[-1] and sum(listings) == 2:
-                change()
-            return real(cwd, argv, input)
-
-        with pytest.MonkeyPatch.context() as patch:
-            patch.setattr(todo, "process_run", changed_before_the_second_listing)
-            return refused(capsys, ["land", str(dag), "A", "--log", str(log)])
-
-    # What was read of the worker changes and what is concluded from it does not: the report's own bytes
-    # appear in the archive. The promotion compares the read as well, so it refuses.
-    assert promotion(lambda: archive.write_bytes(report.read_bytes())) == "identities changed before promotion"
-    assert setup_git(feature, "rev-parse", "HEAD").strip() == parent
-    # The feature gains a commit: it is not fast-forwarded, then or on a rerun that sees the commit from the start.
-    assert promotion(lambda: setup_git(feature, "commit", "--allow-empty", "-qm", "later feature work")) == (
-        "identities changed before promotion")
-    moved = setup_git(feature, "rev-parse", "HEAD").strip()
-    assert moved not in {candidate, parent} and setup_git(feature, "rev-parse", "HEAD~1").strip() == parent
-    assert refused(capsys, ["land", str(dag), "A", "--log", str(log)]) == "feature moved from candidate parent"
-    assert setup_git(feature, "rev-parse", "HEAD").strip() == moved
-    assert "Landed" not in todo.parse_ticket((root / "repo/.agent-local/tickets/a.md").read_text())
-
-
-@pytest.mark.slow
-def test_land_prepares_only_scratch_then_promotes_and_completes(reviewed, capsys):
-    root, dag, worker, sha, report = reviewed
-    feature = root / "feature"
-    before = todo.run(feature, "rev-parse", "HEAD")
-    assert todo.main(["land", str(dag), "A"]) == 0
-    scratch = root / "repo/.worktrees/example-a-land"
-    output = capsys.readouterr().out
-    assert str(scratch) in output and "external" in output and "--log" in output
-    assert f"Next: python3 {Path(cast(str, todo.__file__)).resolve()} land " in output
-    assert todo.run(feature, "rev-parse", "HEAD") == before
-    assert (scratch / "a.py").read_text() == "value = 1\n"
-    candidate = todo.run(scratch, "rev-parse", "HEAD").strip()
-    log = landing_log(dag, scratch)
-    assert todo.main(["land", str(dag), "A", "--log", str(log)]) == 0
-    fields = todo.parse_ticket((root / "repo/.agent-local/tickets/a.md").read_text())
-    assert todo.run(feature, "rev-parse", "HEAD").strip() == candidate
-    assert fields["Stage"] == "COMPLETE" and fields["Landed"] == f"{candidate} on feature"
-    assert Path(fields["Report"]).read_text() == "AC evidence\n"
-    assert not worker.exists() and not scratch.exists()
-    assert not todo.run(root / "repo", "branch", "--list", "feature-a").strip()
-    assert (dag.parent / f"reports/A-1-{candidate}.log.exit").read_text() == "0\n"
-    assert "Landing-Log" not in fields
-    assert todo.main(["land", str(dag), "A"]) == 0
-
-
-@pytest.mark.slow
-def test_conflicting_pick_aborts_only_scratch_and_keeps_feature_clean(reviewed, capsys):
-    root, dag, *_ = reviewed
-    feature = root / "feature"
-    (feature / "a.py").write_text("conflicting feature change\n")
-    setup_git(feature, "add", ".")
-    setup_git(feature, "commit", "-qm", "conflict")
-    tip = todo.run(feature, "rev-parse", "HEAD")
-    assert todo.main(["land", str(dag), "A"]) == 1
-    scratch = root / "repo/.worktrees/example-a-land"
-    assert todo.run(scratch, "rev-parse", "HEAD") == tip == todo.run(feature, "rev-parse", "HEAD")
-    assert not todo.run(scratch, "status", "--porcelain").strip()
-    assert "Landed" not in todo.parse_ticket((root / "repo/.agent-local/tickets/a.md").read_text())
-
-
-@pytest.mark.slow
-def test_landing_never_executes_textconv_and_compares_the_raw_reviewed_patch(world, capsys):
-    root, dag = prepare_dispatch(world)
-    feature = root / "feature"
-    (root / "repo/.gitattributes").write_text("a.py diff=custom\n")
-    (feature / ".gitattributes").write_text("a.py diff=custom\n")
-    (feature / "a.py").write_text("value = 0\n")
-    setup_git(feature, "add", ".")
-    setup_git(feature, "commit", "-qm", "custom diff attribute")
-    marker = root / "converter-ran"
-    converter = root / "converter.py"
-    converter.write_text(f"from pathlib import Path\nPath({str(marker)!r}).touch()\nprint('converted')\n")
-    setup_git(root / "repo", "config", "diff.custom.textconv", f"{sys.executable} {converter}")
-    reviewed_worker(world, capsys)
-    result = todo.main(["land", str(dag), "A"])
-    assert not marker.exists(), "landing ran an arbitrary configured text converter"
-    assert result == 0
-    scratch = root / "repo/.worktrees/example-a-land"
-    assert (scratch / "a.py").read_text() == "value = 1\n"
+    reason = refused(["record", str(dag), "no builder result"])
+    assert "RESULT: A BUILD no recognized" in reason and "RESULT: B BUILD no recognized" in reason
+    assert "record only the line for the builder that sent this message" in reason and snapshot(root) == before

@@ -55,6 +55,7 @@
   "skills/todo/scripts/*",
 ]
 "skills/todo/scripts/test_todo_landing.py" = [
+  "git/tidy.py",
   "skills/todo/references/execution-templates.md",
   "skills/todo/scripts/*",
 ]
