@@ -32,7 +32,6 @@ def test_discovers_live_sessions(tmp_path, monkeypatch):
     procs = claude.processes()
     assert [p.session_id for p in procs] == ["sess-1"]
     assert claude.socket_for("sess-1") == "/tmp/sess-1.sock"
-    assert claude.alive("sess-1")
 
 
 def test_dead_pid_ignored(tmp_path, monkeypatch):
@@ -41,7 +40,6 @@ def test_dead_pid_ignored(tmp_path, monkeypatch):
     write_session(cfg, 4194303, "sess-dead")
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(cfg))
     assert claude.processes() == []
-    assert not claude.alive("sess-dead")
 
 
 def test_malformed_files_skipped(tmp_path, monkeypatch):

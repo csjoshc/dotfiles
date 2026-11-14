@@ -14,6 +14,7 @@ from harnesslib import (
     find_guard,
     gate_command,
     hook_groups,
+    merge_av,
     merge_json,
     merge_lint,
     merge_safety,
@@ -102,18 +103,6 @@ def merge_background(data: dict[str, Any], status: str) -> str | None:
                     hook["async"] = True
                     missing = True
     return "MISSING" if missing else None
-
-
-def merge_av(data: dict[str, Any], hook: str, events: list[str]) -> str | None:
-    """The hook that tells av which Claude session runs in which Rex pane; also its
-    held-request flush on each prompt. One command, every event."""
-    labels: list[str | None] = []
-    for event in events:
-        groups = hook_groups(data, event)
-        if not has_hook(groups, hook, lambda m: True):
-            groups.append({"hooks": [{"type": "command", "command": hook}]})
-            labels.append("MISSING")
-    return worst(labels)
 
 
 def merge_deny(data: dict[str, Any]) -> str | None:

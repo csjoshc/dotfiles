@@ -3,6 +3,7 @@ capability isolation, and an SSE snapshot. In-process servers — no subprocess.
 
 import http.client
 import json
+import os
 import socket
 import threading
 from http.server import ThreadingHTTPServer
@@ -50,6 +51,15 @@ def api(port, method, path, body=None, token=None, host=None):
     return r.status
 
 
+def call(port, path, body):
+    c = http.client.HTTPConnection(core.HOST, port)
+    c.request(
+        "POST", path, json.dumps(body), {"Content-Type": "application/json", "Authorization": f"Bearer {core.token()}"}
+    )
+    r = c.getresponse()
+    return r.status, r.read()
+
+
 def test_health_requires_bearer(servers):
     assert api(servers, "GET", "/health") == 401
     assert api(servers, "GET", "/health", token="wrong") == 401
@@ -68,7 +78,7 @@ def test_show_binds_agent_env_session(servers, tmp_path):
         servers,
         "POST",
         "/api/show",
-        {"path": str(subject), "session_id": "sess-1", "rex_block": "b1", "pid": 1},
+        {"path": str(subject), "harness": "claude", "session_id": "sess-1", "rex_block": "b1", "pid": 1},
         token=core.token(),
     )
     # 200 whether or not claude has the session; the URL comes back signed
@@ -98,7 +108,7 @@ def test_request_delivered_to_bound_session(servers, tmp_path, monkeypatch):
     sent = []
     monkeypatch.setattr(claude, "socket_for", lambda sid: "/tmp/fake.sock" if sid == "s1" else None)
     monkeypatch.setattr(claude, "post", lambda sock, text: sent.append(text))
-    api(servers, "POST", "/api/show", {"path": str(subject), "session_id": "s1"}, token=core.token())
+    api(servers, "POST", "/api/show", {"path": str(subject), "harness": "claude", "session_id": "s1"}, token=core.token())
     c = http.client.HTTPConnection(core.HOST, servers)
     c.request(
         "POST",
@@ -122,14 +132,14 @@ def test_page_capability_isolation(servers, tmp_path, monkeypatch):
     c.request(
         "POST",
         "/api/show",
-        json.dumps({"path": str(a), "session_id": "s1"}),
+        json.dumps({"path": str(a), "harness": "claude", "session_id": "s1"}),
         {"Authorization": f"Bearer {core.token()}"},
     )
     c.getresponse().read()
     c.request(
         "POST",
         "/api/show",
-        json.dumps({"path": str(b), "session_id": "s1"}),
+        json.dumps({"path": str(b), "harness": "claude", "session_id": "s1"}),
         {"Authorization": f"Bearer {core.token()}"},
     )
     id_b = json.loads(c.getresponse().read())["id"]
@@ -159,7 +169,7 @@ def test_sse_snapshot(servers, tmp_path, monkeypatch):
     c.request(
         "POST",
         "/api/show",
-        json.dumps({"path": str(subject), "session_id": "s1"}),
+        json.dumps({"path": str(subject), "harness": "claude", "session_id": "s1"}),
         {"Authorization": f"Bearer {core.token()}"},
     )
     signed = json.loads(c.getresponse().read())["id"]
@@ -206,9 +216,8 @@ def test_hook_registers_and_flushes(servers, tmp_path, monkeypatch):
     subject.write_text("x")
     sent = []
     monkeypatch.setattr(claude, "post", lambda sock, text: sent.append(text))
-    monkeypatch.setattr(claude, "alive", lambda sid: False)
     # a held request on a file bound to a dead session
-    registry.note_session("dead", rex_block="b1")
+    registry.note_session("dead", "claude", rex_block="b1")
     registry.bind(str(subject), "dead")
     monkeypatch.setattr(claude, "socket_for", lambda sid: "/tmp/s.sock" if sid == "live" else None)
     api(servers, "POST", "/api/request", {"path": str(subject), "kind": "chat", "text": "held?"}, token=core.token())
@@ -217,9 +226,71 @@ def test_hook_registers_and_flushes(servers, tmp_path, monkeypatch):
     c.request(
         "POST",
         "/api/hook",
-        json.dumps({"event": "UserPromptSubmit", "session_id": "live", "rex_block": "b1", "cwd": str(tmp_path)}),
+        json.dumps(
+            {
+                "event": "UserPromptSubmit",
+                "harness": "claude",
+                "session_id": "live",
+                "rex_block": "b1",
+                "cwd": str(tmp_path),
+            }
+        ),
         {"Content-Type": "application/json", "Authorization": f"Bearer {core.token()}"},
     )
     r = json.loads(c.getresponse().read())
     assert r["notices"] and sent
     assert "held request" in r["notices"][0]
+
+
+def test_pull_harness_takes_held_requests_from_its_hook_once(servers, tmp_path):
+    """Devin has no inbox: a request stays held until one of its hooks fetches it."""
+    subject = tmp_path / "doc.md"
+    subject.write_text("x")
+    hook = {"harness": "devin", "session_id": "dv", "rex_block": "b1", "pid": os.getpid()}
+    call(servers, "/api/hook", {"event": "SessionStart", **hook})
+    # Devin exports no session id to its tool spawns, so its `av doc` binds through the pane.
+    _, shown = call(servers, "/api/show", {"path": str(subject), "rex_block": "b1"})
+    assert json.loads(shown)["agent"] == "dv"
+    _, filed = call(servers, "/api/request", {"path": str(subject), "kind": "chat", "text": "tighten the intro"})
+    filed = json.loads(filed)
+    assert filed["agentConnected"] is True
+    assert filed["request"]["status"] == "held"
+    _, first = call(servers, "/api/hook", {"event": "Stop", **hook})
+    notices = json.loads(first)["notices"]
+    assert len(notices) == 1
+    assert "tighten the intro" in notices[0] and "av message respond" in notices[0]
+    from avlib import threads
+
+    assert threads.Thread(str(subject)).requests[filed["request"]["id"]].status == "waiting"
+    _, second = call(servers, "/api/hook", {"event": "Stop", **hook})
+    assert json.loads(second)["notices"] == []
+
+
+def test_session_of_an_unknown_harness_is_refused(servers, tmp_path):
+    subject = tmp_path / "doc.md"
+    subject.write_text("x")
+    status, _ = call(servers, "/api/hook", {"event": "SessionStart", "harness": "nope", "session_id": "s"})
+    assert status == 400
+    status, _ = call(servers, "/api/show", {"path": str(subject), "session_id": "s", "harness": "nope"})
+    assert status == 400
+
+
+def test_pane_with_one_reachable_session_needs_no_agent(servers, tmp_path):
+    """A session that died without SessionEnd leaves its row; it must not make the pane ambiguous."""
+    subject = tmp_path / "doc.md"
+    subject.write_text("x")
+    registry.note_session("gone", "devin", rex_block="b1", pid=4194303)
+    registry.note_session("here", "devin", rex_block="b1", pid=os.getpid())
+    _, shown = call(servers, "/api/show", {"path": str(subject), "rex_block": "b1"})
+    assert json.loads(shown)["agent"] == "here"
+
+
+def test_spawn_binds_to_the_session_of_its_harness_process(servers, tmp_path):
+    """Devin and omp export no session id; the process above the spawn is the one its hook reported."""
+    subject = tmp_path / "doc.md"
+    subject.write_text("x")
+    registry.note_session("other", "devin", rex_block="b1", pid=os.getppid())
+    registry.note_session("mine", "devin", rex_block="b1", pid=os.getpid())
+    body = {"path": str(subject), "harness": "devin", "pid": os.getpid(), "rex_block": "b1"}
+    _, shown = call(servers, "/api/show", body)
+    assert json.loads(shown)["agent"] == "mine"

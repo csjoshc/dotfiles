@@ -86,6 +86,16 @@ def scrub_session_env(env: dict[str, str]) -> dict[str, str]:
     return {k: v for k, v in env.items() if k not in SESSION_ENV}
 
 
+def pid_alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
 def page_ids_path() -> Path:
     """page id -> subject file, so a signed id resolves to its file across restarts."""
     return state_dir() / "pages.json"

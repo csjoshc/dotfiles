@@ -1,6 +1,6 @@
-"""OMP: the merge-gate, safety, edit-check and Herdr state links in every profile; Mac notify and defaults in the default one.
+"""OMP: the merge-gate, safety, edit-check, Herdr state and av inbox links in every profile; Mac notify and defaults in the default one.
 
-Pack profiles get the gate, safety, edit-check and Herdr links only: their config (provider, model, effort) belongs to the pack.
+Pack profiles get the gate, safety, edit-check, Herdr and av links only: their config (provider, model, effort) belongs to the pack.
 """
 from __future__ import annotations
 
@@ -46,6 +46,10 @@ def run(ctx: Context, parts: set[str]) -> list[Result]:
     if "herdr" in parts and ctx.profile in {"mac", "wsl"}:
         results += [link(ctx, "omp.herdr", REPO / "wezterm/omp/herdr-state.js",
                          profile_root / "extensions" / "herdr-state.js", profile_root) for profile_root in profiles]
+    # Every profile: omp has no inbox of its own, so this extension is how av posts to a session.
+    if "av" in parts:
+        results += [link(ctx, "omp.av", REPO / "av/adapters/omp/av-inbox.js",
+                         profile_root / "extensions" / "av-inbox.js", profile_root) for profile_root in profiles]
     if "defaults" in parts:
         # Keep lean defaults out of named sessions and pack-owned profiles.
         results += defaults(ctx, ctx.home / ".omp/agent")
@@ -135,5 +139,5 @@ def omp(exe: str, env: dict[str, str], *args: str) -> str:
     return subprocess.run([exe, "config", *args], env=env, capture_output=True, text=True, check=True).stdout
 
 
-PARTS = ("gate", "safety", "lint", "notify", "herdr", "defaults")
-PACK_PARTS = ("gate", "safety", "lint", "herdr")  # the defaults stay out of pack profiles
+PARTS = ("gate", "safety", "lint", "notify", "herdr", "av", "defaults")
+PACK_PARTS = ("gate", "safety", "lint", "herdr", "av")  # the defaults stay out of pack profiles

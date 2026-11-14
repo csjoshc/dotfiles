@@ -188,6 +188,16 @@
    "_why": "Devin's own lowercase tool names; it does not fire the Claude-format lint group for them, so neither double-fires.",
    "matcher": "^(edit|write|apply_patch)$",
    "timeout": 15
+  },
+  "av": {
+   "_why": "Devin has no inbox av can post to. Its hooks tell av which session holds the pane and take the page requests held for it: as context on a prompt, or as the reason a Stop is blocked, which is how a request filed mid-turn is read.",
+   "command": "~/.local/bin/av",
+   "events": [
+    "SessionStart",
+    "UserPromptSubmit",
+    "Stop",
+    "SessionEnd"
+   ]
   }
  }
 }

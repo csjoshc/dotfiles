@@ -1,4 +1,5 @@
-"""Devin CLI: the keys this repo owns in config.json (attribution, imports, merge gate, safety guard, post-edit lint)."""
+"""Devin CLI: the keys this repo owns in config.json (attribution, imports, merge gate, safety guard, post-edit lint,
+av's lifecycle hooks)."""
 from __future__ import annotations
 
 from collections.abc import Callable
@@ -10,9 +11,11 @@ from harnesslib import (
     Conflict,
     Context,
     Result,
+    command,
     find_guard,
     gate_command,
     hook_groups,
+    merge_av,
     merge_json,
     merge_lint,
     merge_safety,
@@ -64,11 +67,13 @@ def run(ctx: Context, parts: set[str]) -> list[Result]:
     guard, results = find_guard(ctx, "devin.safety") if "safety" in parts else (None, [])
     owned: list[tuple[str, Callable[[dict[str, Any]], str | None]]] = [
         ("devin.attribution", merge_attribution), ("devin.imports", merge_imports), ("devin.gate", merge_gate),
-        ("devin.lint", lambda d: merge_lint(d, SPEC["lint"]))]
+        ("devin.lint", lambda d: merge_lint(d, SPEC["lint"])),
+        ("devin.av", lambda d: merge_av(
+            d, command(ctx.expand(SPEC["av"]["command"]), "hook", "agent", "--harness", "devin"), SPEC["av"]["events"]))]
     if guard:
         owned.append(("devin.safety", lambda d: merge_safety(d, guard, SPEC["safety"])))
     chosen = [(name, mutate) for name, mutate in owned if name.split(".")[1] in parts]
     return results + (merge_json(ctx, ctx.root("devin") / "config.json", chosen) if chosen else [])
 
 
-PARTS = ("attribution", "imports", "gate", "safety", "lint")
+PARTS = ("attribution", "imports", "gate", "safety", "lint", "av")

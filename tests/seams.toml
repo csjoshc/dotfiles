@@ -9,6 +9,9 @@
   ".pre-commit-config.yaml",
   "Brewfile",
 ]
+av = [
+  "av/adapters/omp/av-inbox.js",
+]
 bin = [
   "bin/secrets.py",
 ]
