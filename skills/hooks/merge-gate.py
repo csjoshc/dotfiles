@@ -9,6 +9,8 @@ Blocks, for main/master/dev:
 - GitHub MCP merge_pull_request, enable_auto_merge, APPROVE reviews, and file writes to them
 - git push to them (bare, HEAD, --all/--mirror, globs, deletes)
 - on them: merge, cherry-pick, rebase, am, revert, and a pull that can merge
+  (merge and pull pass where the repo's reference-transaction hook runs bin/guard/protect-refs.sh,
+  which refuses them itself; a repo without that hook keeps the text rule)
 - elsewhere: branch -f/-M/-C, checkout -B, switch -C, update-ref, fetch|pull x:main
 - setting core.hooksPath (git -c, GIT_CONFIG_* env, git config), which skips the local hooks
   (env includes the map Devin's exec passes beside the command; so does SKIP= below); reading it passes
@@ -107,6 +109,9 @@ PROBE_BUDGET = 3.0
 STARTED = time.monotonic()
 # History-moving commands that import other work into the current branch.
 LOCAL_MERGERS = {"merge", "cherry-pick", "rebase", "am", "revert"}
+# The ref guard refuses these two before git writes the tree, for any caller, so a repo that has it
+# needs no guess from the command text. The other mergers change the tree before any hook runs.
+GIT_REFUSES_FIRST = {"merge", "pull"}
 CONTINUATIONS = {"--abort", "--quit", "--continue", "--skip"}
 SYNC_SAFE = {"--ff-only", "--rebase", "-r"}  # pull forms that cannot create a merge commit
 
@@ -381,14 +386,34 @@ def force_adds_planning(command: str, cwd: str) -> bool:
     return False
 
 
+def _ref_guarded(repo: str) -> bool:
+    """True when git runs bin/guard/protect-refs.sh on this repo's ref updates.
+
+    The path follows core.hooksPath and linked worktrees. A probe that cannot answer counts as no
+    guard, so the text rule stays on.
+    """
+    try:
+        hook = _git(repo, "rev-parse", "--path-format=absolute", "--git-path", "hooks/reference-transaction")
+    except ProbeFailed:
+        return False
+    if not hook or not os.access(hook, os.X_OK):
+        return False
+    try:
+        with open(hook, errors="replace") as stub:
+            return "protect-refs" in stub.read()
+    except OSError:
+        return False
+
+
 def moves_protected(command: str, cwd: str) -> bool:
     """Any local way to land unreviewed work on a protected branch (push is checked apart)."""
     for repo, sub, args, switched in git_commands(command, cwd):
         if _moves_ref(sub, args):
             return True
-        if _imports_history(sub, args):
-            if _current(repo, switched) in PROTECTED:
-                return True
+        if _imports_history(sub, args) and _current(repo, switched) in PROTECTED:
+            if sub in GIT_REFUSES_FIRST and _ref_guarded(repo):
+                continue
+            return True
     return False
 
 

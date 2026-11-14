@@ -19,6 +19,9 @@ python3 harness/apply.py                       # install or refresh
 ## Merge gate
 
 `skills/hooks/merge-gate.py` blocks merges while unreviewed changes exist.
+It reads the command text, so prose that names a blocked command can trip it.
+Where a repo's `reference-transaction` hook runs `protect-refs` (`BOM.md#git-guards`), the gate leaves `git merge` and `git pull` on a protected branch to that hook, which refuses unreviewed work before git writes the tree.
+A repo without the hook keeps the gate's text rule for both.
 It registers in each repository's hooks per [hook principles](../skills/shared/HOOK_PRINCIPLES.md).
 `/sync hooks` discovers, registers and reports coverage for all harness hooks.
 Install from the approved checkout after merge, not from a feature worktree.
