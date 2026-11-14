@@ -87,6 +87,14 @@ def test_gate_cleanup_is_split_from_evidence_and_handed_to_the_user_once():
     assert "`### Evidence`" in gates and "`### Cleanup`" in gates and "verdict rests on" in gates
     handoff = (SKILLS / "todo/SKILL.md").read_text().split("## Delivery handoff\n", 1)[1].split("\n## ", 1)[0]
     assert "**Cleanup for you:**" in handoff and "once per drive" in handoff
+    # The contract every role reads states the same Verify shape; planning a gate is the ticket writer's
+    # reading alone, so it sits in the guidance behind a pointer.
+    contract = (SKILLS / "shared/TICKET_CONTRACT.md").read_text()
+    verify = next(line for line in contract.splitlines() if line.startswith("3. `## Verify`"))
+    assert "#integration-gates" in verify
+    stated = contract.split("## Integration gates\n", 1)[1].split("\n## ", 1)[0]
+    assert "`### Evidence`" in stated and "`### Cleanup`" in stated
+    assert "ticket-template.md#integration-gates" in stated and "seams" not in stated and "seams" in gates
 
 
 def test_a_decision_question_has_one_fixed_shape_in_the_driver_and_ask_mode():
