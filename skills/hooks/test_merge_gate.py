@@ -452,6 +452,47 @@ def test_hook_lookalikes_pass(cmd: str) -> None:
     assert shell(cmd, tool="Bash") == 0, cmd
 
 
+# Setting core.hooksPath points git at another hooks directory and so skips every local guard; reading it does not.
+@pytest.mark.parametrize("cmd", [
+    "git config core.hooksPath", "git config get core.hooksPath",
+    "git config --show-origin core.hooksPath", "git config --show-scope core.hooksPath",
+    "git config --local core.hooksPath", "git config -f .git/config core.hooksPath",
+    "git config --type=path core.hooksPath", "git config --type path core.hooksPath",
+    "git -C /repo config --show-origin core.hooksPath",
+    "ls .git/hooks | rg -v sample; git config core.hooksPath",
+])
+def test_reading_hooks_path_is_allowed(cmd: str) -> None:
+    assert shell(cmd) == 0, cmd
+
+
+@pytest.mark.parametrize("cmd", [
+    "git config --get core.hooksPath", "git config --get-all core.hooksPath",
+    "git config --default none --get core.hooksPath", "git config --list", "git config get user.name",
+])
+def test_hooks_path_reads_that_always_passed_still_pass(cmd: str) -> None:
+    # red-first: exempt preservation; these read flags were allowed before the bare read was
+    assert shell(cmd) == 0, cmd
+
+
+@pytest.mark.parametrize("cmd", [
+    "git config core.hooksPath /dev/null", "git config --global core.hooksPath ~/hooks",
+    "git config --local core.hooksPath .husky", "git config -f .git/config core.hooksPath /dev/null",
+    "git config --add core.hooksPath /dev/null", "git config --replace-all core.hooksPath /dev/null",
+    "git config --unset core.hooksPath", "git config --unset-all core.hooksPath",
+    "git config set core.hooksPath /dev/null", "git config unset core.hooksPath",
+    "git config --show-origin core.hooksPath /dev/null",
+    "git -c core.hooksPath=/dev/null commit -m x",
+    "GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=/dev/null git commit -m x",
+])
+def test_setting_hooks_path_is_blocked(cmd: str) -> None:
+    # red-first: exempt preservation; allowing reads must not let a write through
+    assert shell(cmd) == 2, cmd
+
+
+def test_a_write_option_beside_a_read_option_is_a_write() -> None:
+    assert shell("git config --get --add core.hooksPath /dev/null") == 2
+
+
 # Devin's exec takes an env map beside the command, so the same opt-outs can arrive there.
 @pytest.mark.parametrize("env", [
     {"SKIP": "ruff,mypy"},

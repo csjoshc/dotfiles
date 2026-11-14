@@ -11,7 +11,7 @@ Blocks, for main/master/dev:
 - on them: merge, cherry-pick, rebase, am, revert, and a pull that can merge
 - elsewhere: branch -f/-M/-C, checkout -B, switch -C, update-ref, fetch|pull x:main
 - setting core.hooksPath (git -c, GIT_CONFIG_* env, git config), which skips the local hooks
-  (env includes the map Devin's exec passes beside the command; so does SKIP= below)
+  (env includes the map Devin's exec passes beside the command; so does SKIP= below); reading it passes
 The same typed into a process (Devin write_to_process; unreadable key mixes block).
 The same inside sh -c, eval, xargs or `side-pane.sh run` text (matched unblanked), inside
 double-quoted $(...) or backticks, and via a full git path.
@@ -224,13 +224,40 @@ def git_commands(command: str, cwd: str,
             switched = names[0] if names else switched
 
 
+# git config options whose next word is their own value, not the key's.
+CONFIG_VALUE_OPTIONS = {"-f", "--file", "--blob", "--type", "--default", "--value", "--url", "--comment"}
+CONFIG_WRITES = {"--add", "--replace-all", "--unset", "--unset-all"}
+CONFIG_READS = {"--get", "--get-all", "--get-regexp", "--list", "-l"}
+
+
+def _sets_hooks_path(args: list[str]) -> bool:
+    """A `git config` call that writes core.hooksPath. A read is not one: the bare key, `get`, --get,
+    --show-origin, with or without a scope or file option."""
+    flags, words, skip = set(), [], False
+    for word in args:
+        if skip:
+            skip = False
+        elif word.startswith("-"):
+            flags.add(word.split("=")[0])
+            skip = word in CONFIG_VALUE_OPTIONS
+        else:
+            words.append(word)
+    key = next((i for i, w in enumerate(words) if w.lower() == "core.hookspath"), None)
+    if key is None:
+        return False
+    if flags & CONFIG_WRITES or words[0] in {"set", "unset"}:
+        return True
+    if flags & CONFIG_READS or words[0] == "get":
+        return False
+    return len(words) > key + 1  # the old form: a value after the key writes it
+
+
 def overrides_hooks(command: str, cwd: str, env: tuple[str, ...] = ()) -> bool:
     """Setting core.hooksPath (-c, env or git config) points git at a hook-less directory."""
     for _, sub, args, _ in git_commands(command, cwd, env):
         if sub == "-c" and "core.hookspath" in args[0].lower():
             return True
-        reading = {"--get", "--get-all", "--get-regexp", "--list", "-l"} & set(args)
-        if sub == "config" and not reading and any(a.lower() == "core.hookspath" for a in args):
+        if sub == "config" and _sets_hooks_path(args):
             return True
     return False
 
