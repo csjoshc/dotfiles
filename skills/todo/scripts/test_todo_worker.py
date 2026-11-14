@@ -1,0 +1,282 @@
+"""todo.py's worker, write-check and dispatch rules on records built by hand: no Git, no process.
+
+hand_built.py holds the records; test_todo_git.py checks that a real repository gives the same ones.
+The expected texts are what dispatch and record printed for these states when the worker inspection
+still ran Git itself.
+"""
+
+import importlib
+import sys
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+todo = importlib.import_module("todo")
+hand_built = importlib.import_module("hand_built")
+
+pytestmark = pytest.mark.pure
+
+TIP, SHA, MOVED = hand_built.TIP, hand_built.SHA, hand_built.MOVED
+REGISTRATION = "foreign, locked or ambiguous registration: {worker} / feature-a"
+SHAPE = "branch must be Base or one commit past Base with matching rebased patch: feature-a"
+REPORT = "{worker}/.agent-local/reviews/A-report.md"
+
+
+@pytest.fixture
+def root(tmp_path):
+    """The example drive, ready to dispatch, in a repository that exists only as hand-built records."""
+    root = tmp_path.resolve()
+    hand_built.drive_files(root)
+    hand_built.prepare_dispatch(root)
+    return root
+
+
+def paths(root):
+    """The names the expected texts are written with."""
+    return {"root": root, "worker": hand_built.worker_path(root), "plan": (root / hand_built.DAG).parent,
+            "reports": (root / hand_built.DAG).parent / "reports"}
+
+
+def ticket(root, name="a"):
+    return root / hand_built.TICKETS / f"{name}.md"
+
+
+def edit(path, old, new):
+    """Replace text that must be there, so a changed fixture cannot turn a case into a no-op."""
+    text = path.read_text()
+    assert old in text
+    path.write_text(text.replace(old, new))
+
+
+def dispatched(root, lines=""):
+    """Ticket A as dispatch leaves it, then the frontmatter lines a later verb or the case adds."""
+    hand_built.dispatch(root)
+    if lines:
+        edit(ticket(root), 'Stage: "BUILD"', 'Stage: "BUILD"\n' + lines.format(**paths(root)))
+
+
+def snapshot(root):
+    return {str(path.relative_to(root)): path.read_bytes() for path in root.rglob("*") if path.is_file()}
+
+
+def plan(root, ids, workers, gone=False, **observed):
+    """What dispatch plans when each ticket's worker is in the named state, with the files read beside Git.
+    A refusal while the facts are judged is dispatch's refusal too."""
+    states = {name: hand_built.worker_state(state, root, name, **files) for name, (state, files) in workers.items()}
+    return todo.plan_dispatch(hand_built.write_facts(root, ids, states, **observed), ids, gone)
+
+
+def refusal(root, ids, workers, gone=False, **observed):
+    before = snapshot(root)
+    with pytest.raises(todo.TodoError) as refused:
+        plan(root, ids, workers, gone, **observed)
+    assert snapshot(root) == before
+    return str(refused.value)
+
+
+# problem: the worker's state, the files read beside Git, and the errors the worker carries.
+OWNERSHIP: dict[str, tuple[str, dict[str, Any], list[str]]] = {
+    "fresh": ("fresh", {}, []),
+    "one-commit": ("one-commit", {}, []),
+    "never-dispatched": ("absent", {}, []),
+    "recorded-branch-differs": ("one-commit", {"entered": False},
+                                ["worker ownership differs: expected {worker} on feature-a"]),
+    "branch-registered-elsewhere": ("foreign-registration", {}, [REGISTRATION]),
+    "path-registered-to-another-branch": ("taken-path", {}, [REGISTRATION]),
+    "locked": ("locked", {}, [REGISTRATION]),
+    "detached": ("detached", {}, [REGISTRATION]),
+    "unregistered-path": ("path-only", {}, ["foreign worker path: {worker}"]),
+    "another-branch-checked-out": ("another-branch", {}, ["worker is on another branch: {worker}"]),
+    "log-of-a-later-attempt": ("one-commit", {"entered": False, "landing_exit": "1\n"},
+                               ["foreign Landing-Log attempt: {reports}/A-2-failed.log"]),
+}
+
+
+@pytest.mark.parametrize("problem", OWNERSHIP)
+def test_worker_errors_name_each_ownership_problem(root, problem):
+    state, files, errors = OWNERSHIP[problem]
+    if problem != "never-dispatched":
+        dispatched(root, "Landing-Log: {reports}/A-2-failed.log" if problem == "log-of-a-later-attempt" else "")
+    if problem == "recorded-branch-differs":
+        edit(ticket(root), "feature-a", "other")
+    facts = hand_built.write_facts(root, ["A"], {"A": hand_built.worker_state(state, root, **files)})
+    assert facts.workers["A"].errors == [error.format(**paths(root)) for error in errors]
+
+
+RETURNED = "Builder-Result: COMPLETE " + SHA + "\nReport: {reports}/A-1-report.md"
+EJECTED = RETURNED.replace("\n", "\nReview: VERIFIED\n") + "\nLanding-Log: {reports}/A-1-candidate.log"
+ARCHIVED: dict[str, Any] = {"archived_report": b"report"}
+EVIDENCE: dict[str, Any] = {**ARCHIVED, "landing_exit": "1\n"}
+# shape: the ticket lines, the worker's state, the feature tip when it moved, and the judged base,
+# count of commits past it and errors.
+SHAPES: dict[str, tuple[str, tuple[str, dict[str, Any]], str, tuple[str, int, list[str]]]] = {
+    "at-base": ("", ("fresh", {}), "", (TIP, 0, [])),
+    "one-commit": ("", ("one-commit", {}), "", (TIP, 1, [])),
+    "two-commits": ("", ("two-commits", {}), "", (TIP, 2, [SHAPE])),
+    "one-commit-on-another-parent": ("", ("one-commit", {}), "", (MOVED, 1, [SHAPE])),
+    "rebased-after-failure": (EJECTED, ("rebased", EVIDENCE), MOVED, (MOVED, 1, [])),
+    "rebased-with-another-patch": (EJECTED, ("rebased-changed", EVIDENCE), MOVED, (TIP, 2, [SHAPE])),
+    "rebased-without-failure": (RETURNED, ("rebased-unasked", ARCHIVED), MOVED, (TIP, 2, [SHAPE])),
+    # The rule on its own: the observer reads no patch ids for a ticket whose landing did not fail.
+    "same-patch-without-failure": (RETURNED, ("rebased", ARCHIVED), MOVED, (TIP, 2, [SHAPE])),
+}
+
+
+@pytest.mark.parametrize("shape", SHAPES)
+def test_branch_shape_accepts_one_commit_or_a_matching_rebase_after_a_landing_failure(root, shape):
+    # red-first: exempt preservation; the shapes dispatch and record accepted before the split, and their text
+    lines, (state, files), feature_tip, expected = SHAPES[shape]
+    dispatched(root, lines)
+    if shape == "one-commit-on-another-parent":
+        edit(ticket(root), f'Base: "{TIP}"', f'Base: "{MOVED}"')
+    facts = hand_built.write_facts(root, ["A"], {"A": hand_built.worker_state(state, root, **files)},
+                                   feature_tip=feature_tip)
+    worker = facts.workers["A"]
+    assert (worker.base, worker.count, worker.errors) == expected
+
+
+WRITE_ERRORS = {
+    "healthy": [],
+    "inside-worker": ["caller is inside recorded worker {worker}"],
+    "agent-local-tracked": [".agent-local/ must be ignored"],
+    "worktrees-tracked": [".worktrees/ must be ignored"],
+    "baseline-unfinished": ["missing finished Baseline-Log: {plan}/base.log"],
+    "sidecar-invalid": ["invalid Baseline-Log exit sidecar: {plan}/base.log"],
+}
+
+
+@pytest.mark.parametrize("state", hand_built.WRITE_STATES)
+def test_write_errors_name_each_unsafe_drive(root, state):
+    # red-first: exempt preservation; the texts the write verbs gave for each drive before the split
+    dispatched(root)
+    facts = hand_built.write_facts(root, ["A"], {"A": hand_built.worker_state("fresh", root)}, write=state)
+    assert facts.write_errors == [error.format(**paths(root)) for error in WRITE_ERRORS[state]]
+
+
+PREFLIGHT = {
+    "overlap": "A, B: overlapping Files",
+    "parent-path": "A, B: overlapping Files",
+    "case-alias": "A, B: overlapping Files",
+    "medium": "A, B: only low Risk tickets may run together",
+    "high": "A, B: only low Risk tickets may run together",
+    "dependency": "B: Depends-On must be COMPLETE",
+    "gate": "B: a gate is reviewed with brief gate, not dispatched",
+    "foreign-branch": "B: worker ownership differs: expected {root}/repo/.worktrees/example-b on feature-b",
+    "dirty-feature": "Feature-Worktree {root}/feature is not clean",
+    "wrong-feature": "Feature-Branch other is not checked out at {root}/feature (found feature)",
+    "primary-feature": "Feature-Worktree {root}/repo is not a linked worktree of {root}/repo",
+    "not-ignored": ".worktrees/ must be ignored",
+    "path-collision": "B: foreign worker path: {root}/repo/.worktrees/example-b",
+    "branch-collision": "B: path or branch collision: {root}/repo/.worktrees/example-b / feature-b",
+    "escape": "B: unsafe Files path: ../outside",
+    "symlink": "owned path must stay under {root}/feature: {root}/feature/escape/b.py",
+    "missing-baseline": "missing finished Baseline-Log: {plan}/base.log",
+}
+
+
+@pytest.mark.parametrize("problem", PREFLIGHT)
+def test_a_wave_refuses_whole_for_each_preflight_problem(root, problem):
+    # red-first: exempt preservation; the reasons dispatch gave for each wave before the split
+    b, dag = ticket(root, "b"), root / hand_built.DAG
+    worker = "absent"
+    observed: dict[str, str] = {}
+    if problem in {"overlap", "parent-path", "case-alias"}:
+        edit(b, "b.py", {"overlap": "a.py", "parent-path": "a.py/child", "case-alias": "A.py"}[problem])
+    elif problem in {"medium", "high"}:
+        edit(b, "Risk: low", f"Risk: {problem}")
+    elif problem == "dependency":
+        edit(b, "Depends-On: []", "Depends-On: [A]")
+    elif problem in {"gate", "foreign-branch"}:
+        edit(b, "Stage: NEW", "Stage: NEW\n" + ("Type: integration-gate" if problem == "gate" else "Branch: someone-else"))
+    elif problem == "dirty-feature":
+        observed = {"feature": "dirty"}
+    elif problem == "wrong-feature":
+        edit(dag, "Feature-Branch: feature", "Feature-Branch: other")
+    elif problem == "primary-feature":
+        edit(dag, f"{root}/feature", f"{root}/repo")
+        observed = {"feature": "primary-as-feature"}
+    elif problem == "not-ignored":
+        observed = {"write": "worktrees-tracked"}
+    elif problem in {"path-collision", "branch-collision"}:
+        worker = "path-only" if problem == "path-collision" else "branch-only"
+    elif problem == "escape":
+        edit(b, "b.py", "../outside")
+    elif problem == "symlink":
+        (root / "feature").mkdir()
+        (root / "feature/escape").symlink_to(root / "other")
+        edit(b, "b.py", "escape/b.py")
+    else:
+        observed = {"write": "baseline-unfinished"}
+    reason = refusal(root, ["A", "B"], {"A": ("absent", {}), "B": (worker, {})}, **observed)
+    assert reason == PREFLIGHT[problem].format(**paths(root))
+
+
+WITH_REPORT: dict[str, Any] = {"current_report": b"report"}
+# problem: the returned ticket's worker, the files read beside Git, and why --gone may not resume it.
+RESUMES: dict[str, tuple[str, dict[str, Any], str]] = {
+    "locked": ("locked", WITH_REPORT, f"A: {REGISTRATION}"),
+    "foreign-registration": ("foreign-registration", {},
+                             f"A: {REGISTRATION}; missing required Report and archive: {REPORT}"),
+    "missing-branch": ("absent", {}, f"A: missing required Report and archive: {REPORT}"),
+    "missing-report": ("fresh", {}, f"A: missing required Report and archive: {REPORT}"),
+    "missing-log": ("fresh", {"entered": False, **WITH_REPORT},
+                    "A: foreign Landing-Log attempt: {reports}/lost; missing required Landing-Log: {reports}/lost"),
+    "archive-collision": ("fresh", {**WITH_REPORT, "archived_report": b"different evidence"},
+                          "A: report archive collision: {reports}/A-1-report.md"),
+    "landed": ("fresh", WITH_REPORT, "A: dispatch requires NEW or unlanded BUILD"),
+    "foreign-path": ("fresh", {"entered": False, **WITH_REPORT},
+                     "A: worker ownership differs: expected {worker} on feature-a; "
+                     "foreign Report: {root}/other/.agent-local/reviews/A-report.md"),
+}
+
+
+@pytest.mark.parametrize("problem", RESUMES)
+def test_an_unsafe_resume_refuses_with_its_reason(root, problem):
+    # red-first: exempt preservation; the reasons dispatch --gone gave for each worker before the split
+    state, files, reason = RESUMES[problem]
+    dispatched(root, f"Builder-Result: BUILD fix\nReport: {REPORT}")
+    if problem == "missing-log":
+        edit(ticket(root), 'Stage: "BUILD"', f'Stage: "BUILD"\nLanding-Log: {paths(root)["reports"]}/lost')
+    elif problem == "landed":
+        edit(ticket(root), 'Stage: "BUILD"', 'Stage: "BUILD"\nLanded: already')
+    elif problem == "foreign-path":
+        edit(ticket(root), str(paths(root)["worker"]), str(root / "other"))
+    assert refusal(root, ["A"], {"A": (state, files)}, gone=True) == reason.format(**paths(root))
+
+
+def test_files_must_stay_inside_the_feature_and_name_their_covering_tests(root):
+    # red-first: exempt preservation; what dispatch refused and planned for these Files before the split
+    new: dict[str, tuple[str, dict[str, Any]]] = {"A": ("absent", {}), "B": ("absent", {})}
+    selects, everything = hand_built.SCOPE["selects"], hand_built.SCOPE["everything"]
+    assert refusal(root, ["A"], new, scope={"A": selects}) == (
+        "A: Files omits the tests covering its paths: suite/a_test.py, skills/x/test_a.py, skills/y/test_b.py; "
+        "add them as VERIFY or MODIFY")
+    assert [change.operation for change in plan(root, ["A"], new, scope={"A": everything})] == ["create"]
+    edit(ticket(root), "    path: a.py\n", "    path: a.py\n  - action: VERIFY\n    path: suite/a_test.py\n"
+         "  - action: VERIFY\n    path: skills/x/test_a.py\n  - action: MODIFY\n    path: skills/y/test_b.py\n")
+    assert [change.operation for change in plan(root, ["A"], new, scope={"A": selects})] == ["create"]
+    # A tracked link inside the feature would let a builder write back through it.
+    (root / "feature").mkdir()
+    (root / "feature/target.py").write_text("owned by feature\n")
+    (root / "feature/link.py").symlink_to(root / "feature/target.py")
+    edit(ticket(root, "b"), "b.py", "link.py")
+    assert refusal(root, ["A", "B"], new) == f"symlink in owned path: {root}/feature/link.py"
+
+
+def test_a_landing_failure_authorizes_only_the_unchanged_patch(root):
+    # red-first: exempt preservation; what dispatch --gone refused and planned after a landing failure before the split
+    named = paths(root)
+    dispatched(root, EJECTED)
+    assert refusal(root, ["A"], {"A": ("rebased-changed", EVIDENCE)}, gone=True, feature_tip=MOVED) == f"A: {SHAPE}"
+    (change,) = plan(root, ["A"], {"A": ("rebased", EVIDENCE)}, gone=True, feature_tip=MOVED)
+    assert (change.operation, change.updates["Base"], change.updates["Dispatches"]) == ("", MOVED, "2")
+    assert f"**Base:** {MOVED}\n" in change.output
+    assert f"**Landing failure (if landing ejected it):** {named['reports']}/A-1-candidate.log\n" in change.output
+    # A failure of an earlier attempt says nothing about the commit this attempt returned.
+    edit(ticket(root), 'Dispatches: "1"', 'Dispatches: "2"')
+    edit(ticket(root), "Review: VERIFIED\n", "")
+    edit(ticket(root), "A-1-report.md", "A-2-report.md")
+    assert refusal(root, ["A"], {"A": ("one-commit", EVIDENCE)}, gone=True) == (
+        "A: returned ticket needs failed review, changed hash or landing failure")

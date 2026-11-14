@@ -370,6 +370,34 @@ class FeatureSeen:
     dirty: bool | None = None
 
 
+@dataclass(frozen=True)
+class WorkerSeen:
+    """What Git and the disk showed of one ticket's worker: its path under .worktrees/ and its branch.
+    It holds no conclusion; judge_worker() derives the Worker the planners read. None means not probed:
+    nothing is read inside the path before check_ownership() finds it is the ticket's own, the commits
+    need a branch, and the next three a branch that left Base on a ticket whose landing failed."""
+    exists: bool  # the worker path is on disk
+    git_file: bool  # and holds a .git file, as a linked worktree does
+    tip: str  # the ticket branch's commit; "" when there is no such branch
+    branch: str | None = None  # checked out in the worker path; "" when HEAD is detached
+    dirty: bool | None = None
+    commits: tuple[str, ...] | None = None  # the commits past Base, each followed by its parents
+    reviewed: tuple[str, ...] | None = None  # the returned commit, followed by its parents
+    rebased: tuple[str, ...] | None = None  # the commits past the feature tip, each followed by its parents
+    patch_ids: tuple[str, str] | None = None  # of the reviewed and the rebased commit; "" for an empty patch
+    current_report: bytes | None = None  # the report in the worker; None when it has none
+    archived_report: bytes | None = None  # this attempt's archived report, read when a Report is recorded
+    landing_exit: str | None = None  # the recorded Landing-Log's exit sidecar; None unless both files exist
+
+
+@dataclass(frozen=True)
+class WriteSeen:
+    """What the drive-wide write check read; drive_write_errors() judges it."""
+    caller: Path  # the directory the command runs from
+    ignored: frozenset[str]  # which of OWNED_DIRS Git ignores in the primary
+    baseline_exit: str | None  # the Baseline-Log's exit sidecar; None unless both files exist
+
+
 @dataclass
 class Facts:
     tickets: list[Ticket] = field(default_factory=list)
@@ -384,6 +412,7 @@ class Facts:
     templates: str = ""
     worktrees: list[dict[str, str]] = field(default_factory=list)
     workers: dict[str, "Worker"] = field(default_factory=dict)
+    workers_seen: dict[str, WorkerSeen] = field(default_factory=dict)
     write_errors: list[str] = field(default_factory=list)
     paths: dict[str, tuple[str, ...]] = field(default_factory=dict)
     covering_gaps: dict[str, list[str]] = field(default_factory=dict)
@@ -392,6 +421,7 @@ class Facts:
 
 @dataclass
 class Worker:
+    """What judge_worker() concludes about a ticket's worker from a WorkerSeen; the planners read this."""
     path: Path
     branch: str
     exists: bool = False
@@ -1007,23 +1037,48 @@ def worker_identity(facts: Facts, ticket: Ticket) -> tuple[Path, str]:
     return path, branch_name(facts.header["Feature-Branch"] + "-" + ticket.id.lower())
 
 
-def rebased_patch_matches(facts: Facts, ticket: Ticket, tip: str) -> bool:
-    """After an ejected landing the agent rebases the worker onto the new feature tip. Accept that
-    only when it is still one commit whose patch-id matches the reviewed commit's."""
+def one_commit_on(commits: tuple[str, ...] | None, parent: str) -> bool:
+    """Whether `rev-list --parents` lines are exactly one commit whose only parent is `parent`."""
+    return commits is not None and len(commits) == 1 and commits[0].split()[1:] == [parent]
+
+
+def returned_sha(ticket: Ticket) -> str:
+    """The commit a recorded COMPLETE result names, or "": the patch a rebased worker must still carry."""
     result = ticket.fields.get("Builder-Result", "").split()
     if len(result) < 2 or result[0] != Result.COMPLETE or not SHA.fullmatch(result[1]):
+        return ""
+    return result[1]
+
+
+def observe_rebase(facts: Facts, ticket: Ticket, seen: WorkerSeen) -> WorkerSeen:
+    """Read only: what rebased_patch_matches() compares. The two diffs and their patch ids are read
+    only for one commit on the feature tip that came from one commit on Base."""
+    old = returned_sha(ticket)
+    if not old:
+        return seen
+    base, primary = required(ticket.fields, "Base"), facts.primary
+    seen = replace(
+        seen, reviewed=tuple(run(primary, "rev-list", "--parents", "-n", "1", old).splitlines()),
+        rebased=tuple(run(primary, "rev-list", "--parents", f"{facts.feature_tip}..{seen.tip}").splitlines()))
+    if not one_commit_on(seen.reviewed, base) or not one_commit_on(seen.rebased, facts.feature_tip):
+        return seen
+    old_patch = run(primary, "diff", "--no-ext-diff", "--no-textconv", "--binary", base, old)
+    new_patch = run(primary, "diff", "--no-ext-diff", "--no-textconv", "--binary", facts.feature_tip, seen.tip)
+    old_id = run(primary, "patch-id", "--stable", input=old_patch).split()
+    new_id = run(primary, "patch-id", "--stable", input=new_patch).split()
+    return replace(seen, patch_ids=(old_id[0] if old_id else "", new_id[0] if new_id else ""))
+
+
+def rebased_patch_matches(facts: Facts, ticket: Ticket, seen: WorkerSeen) -> bool:
+    """After an ejected landing the agent rebases the worker onto the new feature tip. Accept that
+    only when it is still one commit whose patch-id matches the reviewed commit's."""
+    if not returned_sha(ticket):
         return False
-    old = result[1]
     base = required(ticket.fields, "Base")
-    original = run(facts.primary, "rev-list", "--parents", "-n", "1", old).split()
-    candidate = run(facts.primary, "rev-list", "--parents", f"{facts.feature_tip}..{tip}").splitlines()
-    if original[1:] != [base] or len(candidate) != 1 or candidate[0].split()[1:] != [facts.feature_tip]:
+    if not one_commit_on(seen.reviewed, base) or not one_commit_on(seen.rebased, facts.feature_tip):
         return False
-    old_patch = run(facts.primary, "diff", "--no-ext-diff", "--no-textconv", "--binary", base, old)
-    new_patch = run(facts.primary, "diff", "--no-ext-diff", "--no-textconv", "--binary", facts.feature_tip, tip)
-    old_id = run(facts.primary, "patch-id", "--stable", input=old_patch).split()
-    new_id = run(facts.primary, "patch-id", "--stable", input=new_patch).split()
-    return bool(old_id and new_id and old_id[0] == new_id[0])
+    old_id, new_id = seen.patch_ids or ("", "")
+    return bool(old_id and old_id == new_id)
 
 
 def worker_report(worktree: Path, ticket_id: str) -> Path:
@@ -1037,36 +1092,58 @@ def gather_write(facts: Facts, ids: list[str], records: list[Record] | None = No
     selected = selected_tickets(facts, ids)
     outcomes = {record.id: record.outcome for record in records or [] if record.role == "RESULT"}
     facts.now = datetime.now(timezone.utc).isoformat(timespec="microseconds")
-    facts.write_errors.extend(drive_write_errors(facts))
+    facts.write_errors.extend(drive_write_errors(facts, observe_write(facts)))
     if records is None:
         facts.paths.update(declared_paths(facts))
-        facts.covering_gaps.update({t.id: covering_gaps(facts, t) for t in selected
+        facts.covering_gaps.update({t.id: covering_gaps(t, observe_scope(facts, t)) for t in selected
                                     if not t.gate and t.fields.get("Files") and not t.fields.get("Landed")})
     for ticket in selected:
         if records is None or outcomes.get(ticket.id) == Result.COMPLETE:
-            facts.workers[ticket.id] = inspect_worker(facts, ticket)
+            facts.workers_seen[ticket.id] = observe_worker(facts, ticket)
+            facts.workers[ticket.id] = judge_worker(facts, ticket, facts.workers_seen[ticket.id])
         elif ticket.id in outcomes:
             facts.workers[ticket.id] = returned_worker(facts, ticket)
 
 
-def drive_write_errors(facts: Facts) -> list[str]:
-    errors = []
+# The primary's directories this script owns: tickets and plans in one, worker trees in the other.
+OWNED_DIRS = (".agent-local", ".worktrees")
+
+
+def recorded_worktrees(facts: Facts) -> list[tuple[str, Path]]:
+    """Each recorded Worktree as written and as a resolved path; a relative one is refused."""
+    return [(recorded, absolute(recorded, "Worktree").resolve())
+            for ticket in facts.tickets if (recorded := ticket.fields.get("Worktree"))]
+
+
+def observe_write(facts: Facts) -> WriteSeen:
+    """Read only: where the caller stands, whether Git ignores the owned directories, and the
+    baseline log's exit sidecar."""
     caller = Path.cwd().resolve()
-    # A write from inside a worker could remove the caller's own cwd during cleanup.
-    for ticket in facts.tickets:
-        recorded = ticket.fields.get("Worktree")
-        if recorded and caller.is_relative_to(absolute(recorded, "Worktree").resolve()):
-            errors.append(f"caller is inside recorded worker {recorded}")
-    # Tickets and worker trees must never be committed, so refuse a repo that would track them.
-    for name in (".agent-local", ".worktrees"):
-        probe = facts.primary / name / "todo-ignore-probe"
-        if not run(facts.primary, "check-ignore", "--no-index", str(probe), allowed=(0, 1)).strip():
-            errors.append(f"{name}/ must be ignored")
+    recorded_worktrees(facts)  # a relative recorded Worktree refuses before anything is probed
+    ignored = frozenset(
+        name for name in OWNED_DIRS
+        if run(facts.primary, "check-ignore", "--no-index", str(facts.primary / name / "todo-ignore-probe"),
+               allowed=(0, 1)).strip())
     baseline = absolute(facts.header["Baseline-Log"], "Baseline-Log")
     sidecar = Path(str(baseline) + ".exit")
-    if not baseline.is_file() or not sidecar.is_file():
+    return WriteSeen(caller, ignored, read(sidecar) if baseline.is_file() and sidecar.is_file() else None)
+
+
+def drive_write_errors(facts: Facts, seen: WriteSeen) -> list[str]:
+    """Why no write verb may run on this drive, from what observe_write() read."""
+    errors = []
+    # A write from inside a worker could remove the caller's own cwd during cleanup.
+    for recorded, path in recorded_worktrees(facts):
+        if seen.caller.is_relative_to(path):
+            errors.append(f"caller is inside recorded worker {recorded}")
+    # Tickets and worker trees must never be committed, so refuse a repo that would track them.
+    for name in OWNED_DIRS:
+        if name not in seen.ignored:
+            errors.append(f"{name}/ must be ignored")
+    baseline = absolute(facts.header["Baseline-Log"], "Baseline-Log")
+    if seen.baseline_exit is None:
         errors.append(f"missing finished Baseline-Log: {baseline}")
-    elif not re.fullmatch(r"\d+\s*", read(sidecar)):
+    elif not re.fullmatch(r"\d+\s*", seen.baseline_exit):
         errors.append(f"invalid Baseline-Log exit sidecar: {baseline}")
     return errors
 
@@ -1101,22 +1178,67 @@ def returned_worker(facts: Facts, ticket: Ticket) -> Worker:
     return worker
 
 
-def inspect_worker(facts: Facts, ticket: Ticket) -> Worker:
-    """Everything dispatch, record and land check about a ticket's worker. Problems collect in
-    worker.errors; each verb decides which ones refuse it. The order matters: the branch and
-    dirty checks run only on a worker whose ownership checks found nothing."""
-    path, branch = worker_identity(facts, ticket)
-    worker = Worker(path, branch, exists=path.exists())
+def dispatch_attempt(ticket: Ticket) -> str:
+    """The recorded dispatch count, which numbers this attempt's report archive and landing logs."""
     attempt = ticket.fields.get("Dispatches", "0")
     if not re.fullmatch(r"\d+", attempt):
         raise TodoError(f"{ticket.id}: invalid Dispatches")
+    return attempt
+
+
+def observe_worker(facts: Facts, ticket: Ticket) -> WorkerSeen:
+    """Read only: what Git and the disk show of a ticket's worker, for judge_worker() to judge.
+    When a probe runs is itself a rule, decided by the same checks judge_worker() makes: no command
+    runs inside the worker path before check_ownership() finds it is this ticket's own, and the rebase
+    probes run only for a branch that left Base on a ticket whose landing failed."""
+    path, branch = worker_identity(facts, ticket)
+    worker = Worker(path, branch)
+    attempt = dispatch_attempt(ticket)
     check_landing_attempt(ticket, worker, int(attempt))
-    check_ownership(facts, ticket, worker)
-    check_branch_shape(facts, ticket, worker)
-    if worker.tip and worker.count == 1:
-        worker.planning_ids = planning_ids(facts, run(facts.primary, "log", "-1", "--format=%B", worker.tip))
-    load_reports(facts, ticket, worker, attempt)
-    check_landing_log_files(facts, ticket, worker)
+    seen = WorkerSeen(
+        exists=path.exists(), git_file=(path / ".git").is_file(),
+        tip=run(facts.primary, "rev-parse", "--verify", f"refs/heads/{branch}", allowed=(0, 128)).strip())
+    if check_ownership(facts, ticket, worker, seen):
+        seen = replace(
+            seen, branch=run(path, "symbolic-ref", "--quiet", "--short", "HEAD", allowed=(0, 1)).strip(),
+            dirty=bool(run(path, "status", "--porcelain=v1", "--untracked-files=all").strip()))
+    base = ticket.fields.get("Base", facts.feature_tip)
+    if seen.tip:
+        commit_sha(base, "Base")
+        seen = replace(
+            seen, commits=tuple(run(facts.primary, "rev-list", "--parents", f"{base}..{seen.tip}").splitlines()))
+        if seen.tip != base and not one_commit_on(seen.commits, base) and worker.current_failure:
+            seen = observe_rebase(facts, ticket, seen)
+    current = no_symlinks(worker_report(path, ticket.id), facts.primary)
+    if current.is_file():
+        seen = replace(seen, current_report=current.read_bytes())
+    archive = report_archive(facts, ticket, attempt)
+    if ticket.fields.get("Report"):
+        absolute(ticket.fields["Report"], "Report")
+        if archive.is_file():
+            seen = replace(seen, archived_report=archive.read_bytes())
+    if ticket.fields.get("Landing-Log"):
+        log, sidecar = landing_log_files(facts, ticket)
+        if log.is_file() and sidecar.is_file():
+            seen = replace(seen, landing_exit=read(sidecar))
+    return seen
+
+
+def judge_worker(facts: Facts, ticket: Ticket, seen: WorkerSeen) -> Worker:
+    """Everything dispatch, record and land check about a ticket's worker, from what observe_worker()
+    read. Problems collect in worker.errors; each verb decides which ones refuse it. The order matters:
+    the branch and dirty checks apply only to a worker whose ownership checks found nothing."""
+    path, branch = worker_identity(facts, ticket)
+    worker = Worker(path, branch, exists=seen.exists, tip=seen.tip)
+    attempt = dispatch_attempt(ticket)
+    check_landing_attempt(ticket, worker, int(attempt))
+    if check_ownership(facts, ticket, worker, seen):
+        if seen.branch != branch:
+            worker.errors.append(f"worker is on another branch: {path}")
+        worker.dirty = bool(seen.dirty)
+    check_branch_shape(facts, ticket, worker, seen)
+    load_reports(facts, ticket, worker, attempt, seen)
+    check_landing_log_files(facts, ticket, worker, seen)
     return worker
 
 
@@ -1132,8 +1254,10 @@ def check_landing_attempt(ticket: Ticket, worker: Worker, attempt: int) -> None:
         worker.current_failure = int(match[1]) == attempt
 
 
-def check_ownership(facts: Facts, ticket: Ticket, worker: Worker) -> None:
-    """Any recorded Worktree or Branch is this ticket's, and Git registers exactly that pair."""
+def check_ownership(facts: Facts, ticket: Ticket, worker: Worker, seen: WorkerSeen) -> bool:
+    """Any recorded Worktree or Branch is this ticket's, and Git registers exactly that pair.
+    True only when the path on disk is that worktree and nothing so far is wrong with the worker:
+    the one case in which a command may run inside it."""
     fields, path, branch = ticket.fields, worker.path, worker.branch
     if fields.get("Stage") != Stage.NEW or fields.get("Worktree") or fields.get("Branch"):
         if fields.get("Worktree") != str(path) or fields.get("Branch") != branch:
@@ -1146,19 +1270,14 @@ def check_ownership(facts: Facts, ticket: Ticket, worker: Worker) -> None:
                 or registrations[0].get("branch") != f"refs/heads/{branch}"
                 or "locked" in registrations[0]):
             worker.errors.append(f"foreign, locked or ambiguous registration: {path} / {branch}")
-    worker.tip = run(facts.primary, "rev-parse", "--verify", f"refs/heads/{branch}", allowed=(0, 128)).strip()
-    if not worker.exists:
-        return
-    if not worker.registered or not (path / ".git").is_file():
+    if not seen.exists:
+        return False
+    if not worker.registered or not seen.git_file:
         worker.errors.append(f"foreign worker path: {path}")
-    elif not worker.errors:
-        actual = run(path, "symbolic-ref", "--quiet", "--short", "HEAD", allowed=(0, 1)).strip()
-        if actual != branch:
-            worker.errors.append(f"worker is on another branch: {path}")
-        worker.dirty = bool(run(path, "status", "--porcelain=v1", "--untracked-files=all").strip())
+    return not worker.errors
 
 
-def check_branch_shape(facts: Facts, ticket: Ticket, worker: Worker) -> None:
+def check_branch_shape(facts: Facts, ticket: Ticket, worker: Worker, seen: WorkerSeen) -> None:
     """A worker branch sits at Base or one commit past it. After a failed landing the agent rebases
     it onto the new feature tip; that is accepted only when the patch is unchanged."""
     base = ticket.fields.get("Base", facts.feature_tip)
@@ -1166,11 +1285,10 @@ def check_branch_shape(facts: Facts, ticket: Ticket, worker: Worker) -> None:
     if not worker.tip:
         return
     commit_sha(base, "Base")
-    commits = run(facts.primary, "rev-list", "--parents", f"{base}..{worker.tip}").splitlines()
-    worker.count = len(commits)
-    if worker.tip == base or len(commits) == 1 and commits[0].split()[1:] == [base]:
+    worker.count = len(seen.commits or ())
+    if worker.tip == base or one_commit_on(seen.commits, base):
         return
-    if worker.current_failure and rebased_patch_matches(facts, ticket, worker.tip):
+    if worker.current_failure and rebased_patch_matches(facts, ticket, seen):
         worker.base = facts.feature_tip
         worker.count = 1
     else:
@@ -1178,57 +1296,52 @@ def check_branch_shape(facts: Facts, ticket: Ticket, worker: Worker) -> None:
             f"branch must be Base or one commit past Base with matching rebased patch: {worker.branch}")
 
 
-def planning_ids(facts: Facts, message: str) -> tuple[str, ...]:
-    """The ticket ids of this DAG and the ADR-<n> / AP-<n> tokens a commit message names. They are local
-    bookkeeping: a commit ends up on GitHub, where work is referred to by PR number only. A token after
-    a slash is a file name (docs/ADR-12.md), the stable pointer a message may need, so it is not one."""
-    tokens = [*(re.escape(ticket.id) for ticket in facts.tickets), r"(?:ADR|AP)-\d+"]
-    found = re.findall(rf"(?<![A-Za-z0-9_/-])(?:{'|'.join(tokens)})(?![A-Za-z0-9_-])", message)
-    return tuple(sorted(set(found)))
+def report_archive(facts: Facts, ticket: Ticket, attempt: str) -> Path:
+    """Where land archives the report of one dispatch attempt."""
+    return no_symlinks(facts.dag.parent / "reports" / f"{ticket.id}-{attempt}-report.md", facts.primary)
 
 
-def planning_ids_fix(worker: Worker) -> str:
-    return (f"commit message names planning ids ({', '.join(worker.planning_ids)}); they are local bookkeeping "
-            "and stay off GitHub, so amend the message to drop them")
-
-
-def load_reports(facts: Facts, ticket: Ticket, worker: Worker, attempt: str) -> None:
-    """Read the builder's report from the worker, or from the plan's archive once land copied it."""
+def load_reports(facts: Facts, ticket: Ticket, worker: Worker, attempt: str, seen: WorkerSeen) -> None:
+    """The builder's report as read from the worker, or from the plan's archive once land copied it."""
     fields = ticket.fields
     current = no_symlinks(worker_report(worker.path, ticket.id), facts.primary)
-    if current.is_file():
-        worker.current_report = current.read_bytes()
+    worker.current_report = seen.current_report
     report_path = fields.get("Report")
     if fields.get("Builder-Result", "").startswith(f"{Result.COMPLETE} ") and not report_path:
         worker.errors.append("missing required Report for COMPLETE")
-    archive = no_symlinks(facts.dag.parent / "reports" / f"{ticket.id}-{attempt}-report.md", facts.primary)
+    archive = report_archive(facts, ticket, attempt)
     worker.archive = archive
     if not report_path:
         return
     report = absolute(report_path, "Report")
+    recorded = seen.current_report if report == current else seen.archived_report
     if report not in (current, archive):
         worker.errors.append(f"foreign Report: {report}")
-    elif report.is_file():
-        no_symlinks(report, facts.primary)
-        worker.report = report.read_bytes()
-    elif archive.is_file():
-        worker.report = archive.read_bytes()
+    elif recorded is not None:
+        worker.report = recorded
+    elif seen.archived_report is not None:
+        worker.report = seen.archived_report
     else:
         worker.errors.append(f"missing required Report and archive: {report}")
-    if archive.is_file() and worker.report != archive.read_bytes():
+    if seen.archived_report is not None and worker.report != seen.archived_report:
         worker.errors.append(f"report archive collision: {archive}")
 
 
-def check_landing_log_files(facts: Facts, ticket: Ticket, worker: Worker) -> None:
+def landing_log_files(facts: Facts, ticket: Ticket) -> tuple[Path, Path]:
+    """The recorded Landing-Log and its exit sidecar, both kept in the plan's reports/ directory."""
+    reports = facts.dag.parent / "reports"
+    log = no_symlinks(absolute(ticket.fields["Landing-Log"], "Landing-Log"), reports)
+    return log, no_symlinks(Path(str(log) + ".exit"), reports)
+
+
+def check_landing_log_files(facts: Facts, ticket: Ticket, worker: Worker, seen: WorkerSeen) -> None:
     """A recorded Landing-Log is a finished failure kept in the plan's reports/ directory."""
     if not ticket.fields.get("Landing-Log"):
         return
-    reports = facts.dag.parent / "reports"
-    log = no_symlinks(absolute(ticket.fields["Landing-Log"], "Landing-Log"), reports)
-    sidecar = no_symlinks(Path(str(log) + ".exit"), reports)
-    if not log.is_file() or not sidecar.is_file():
+    log, _ = landing_log_files(facts, ticket)
+    if seen.landing_exit is None:
         worker.errors.append(f"missing required Landing-Log: {log}")
-    elif not re.fullmatch(r"[1-9]\d*\s*", read(sidecar)):
+    elif not re.fullmatch(r"[1-9]\d*\s*", seen.landing_exit):
         worker.errors.append(f"Landing-Log is not a finished failure: {log}")
 
 
@@ -1292,20 +1405,31 @@ def check_dispatchable(facts: Facts, ticket: Ticket, worker: Worker) -> None:
         raise TodoError(f"{ticket.id}: after-wave rebase onto the feature tip is required before dispatch")
 
 
-def covering_gaps(facts: Facts, ticket: Ticket) -> list[str]:
-    """Test paths the feature worktree's tests/scope.py selects for the ticket's Files that Files omits.
-    It only reads a path-to-test map, so it is a selector, not a suite; no scope.py means no check."""
+def observe_scope(facts: Facts, ticket: Ticket) -> tuple[str, str] | None:
+    """Read only: what the feature worktree's tests/scope.py prints for the ticket's Files, as (stdout,
+    stderr); None when the feature has no scope.py. It only reads a path-to-test map, so it is a
+    selector, not a suite."""
     feature = Path(facts.header["Feature-Worktree"]).resolve()
     paths = [entry["path"] for entry in ticket.fields["Files"]]
     if not (feature / "tests/scope.py").is_file():
-        return []
+        return None
     result = process_run(feature, [sys.executable, "-B", str(feature / "tests/scope.py"), "--paths", *paths])
     if result.returncode != 0:
         raise TodoError(f"{ticket.id}: tests/scope.py exited {result.returncode}: {result.stderr.strip()}")
-    # A path no group covers selects every group: nothing specific to demand of Files.
-    if "running everything" in result.stderr:
+    return result.stdout, result.stderr
+
+
+def covering_gaps(ticket: Ticket, answer: tuple[str, str] | None) -> list[str]:
+    """Test paths that tests/scope.py's answer selects for the ticket's Files and Files omits;
+    no scope.py means no check."""
+    if answer is None:
         return []
-    tokens = [token for line in result.stdout.splitlines() if line.split(":", 1)[0] in {"pytest", "skills"}
+    stdout, stderr = answer
+    paths = [entry["path"] for entry in ticket.fields["Files"]]
+    # A path no group covers selects every group: nothing specific to demand of Files.
+    if "running everything" in stderr:
+        return []
+    tokens = [token for line in stdout.splitlines() if line.split(":", 1)[0] in {"pytest", "skills"}
               for token in line.split(":", 1)[1].split() if token != "all"]
     return [token for token in tokens
             if not any(path == token or path.startswith(token.rstrip("/") + "/") for path in paths)]
@@ -1394,7 +1518,9 @@ def act_dispatch(facts: Facts, changes: list[Change]) -> str:
         gather_write(fresh, [ticket.id])
         write_guard(fresh)
         worker = fresh.workers[ticket.id]
-        if worker != facts.workers[ticket.id] or fresh.feature_tip != facts.feature_tip:
+        if (worker != facts.workers[ticket.id]
+                or fresh.workers_seen[ticket.id] != facts.workers_seen.get(ticket.id)
+                or fresh.feature_tip != facts.feature_tip):
             raise TodoError(f"{ticket.id}: git facts changed before dispatch")
         if read(ticket.path) != ticket.text:
             raise TodoError(f"{ticket.id}: ticket changed before dispatch")
@@ -2029,6 +2155,15 @@ def stats(paths: list[Path], as_json: bool) -> str:
     return "\n".join(lines) + "\n"
 
 
+def with_build_lines(exc: TodoError, records: list[Record]) -> TodoError:
+    """A refusal to record, followed by the BUILD line to record instead for each COMPLETE result
+    whose line the refusal does not already carry."""
+    hint = "\n".join(f"RESULT: {item.id} BUILD {'; '.join(str(exc).splitlines())}"
+                     for item in records if item.role == "RESULT"
+                     and item.outcome == Result.COMPLETE and f"RESULT: {item.id} BUILD" not in str(exc))
+    return TodoError(f"{exc}\n{hint}".rstrip())
+
+
 def record(facts: Facts, message: str) -> str:
     """Record a returned message's trailing lines. A refusal prints the BUILD line to record instead, so
     a builder whose result cannot be accepted still leaves the ticket looking returned, not lost."""
@@ -2049,10 +2184,7 @@ def record(facts: Facts, message: str) -> str:
         gather_write(facts, [item.id for item in records], records)
         return act_record(facts, plan_record(facts, records), records)
     except TodoError as exc:
-        hint = "\n".join(f"RESULT: {item.id} BUILD {'; '.join(str(exc).splitlines())}"
-                         for item in records if item.role == "RESULT"
-                         and item.outcome == Result.COMPLETE and f"RESULT: {item.id} BUILD" not in str(exc))
-        raise TodoError(f"{exc}\n{hint}".rstrip()) from exc
+        raise with_build_lines(exc, records) from exc
 
 
 def main(argv: list[str] | None = None) -> int:
