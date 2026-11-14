@@ -612,6 +612,24 @@
    "risk": "safe"
   },
   {
+   "id": "gh-guard",
+   "title": "the gh guard is the first gh on PATH",
+   "platforms": [
+    "mac",
+    "linux"
+   ],
+   "owns": [],
+   "check": [
+    "utils/lib/check.sh",
+    "gh-guard"
+   ],
+   "activate": {
+    "kind": "none",
+    "safe": true,
+    "hint": "put ~/.local/bin first on PATH in this shell (BOM.md, Git guards)"
+   }
+  },
+  {
    "id": "brew-shadow",
    "title": "no command shadows Homebrew's",
    "platforms": [

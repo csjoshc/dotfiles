@@ -36,7 +36,7 @@ mcp_scoped_configs() {
 . "$REPO/utils/lib/links.sh"
 . "$REPO/utils/lib/status.sh"
 
-names="base-links wsl-base wsl-packages wezterm-shadow brew brew-shadow wezterm-build omp local-llm local-llm-installed rex rex-installed guard defaults packs vaults secrets skills app <bundle> login-home"
+names="base-links wsl-base wsl-packages wezterm-shadow brew brew-shadow wezterm-build omp local-llm local-llm-installed rex rex-installed guard gh-guard defaults packs vaults secrets skills app <bundle> login-home"
 usage() { echo "usage: utils/lib/check.sh <$names>" >&2; exit 2; }
 [[ $# -ge 1 ]] || usage
 
@@ -68,11 +68,9 @@ case $1 in
       . "$REPO/wsl/lib/packages.sh"
       wsl_runtime_path
     fi
-    failed=0
-    guard_status || failed=1
-    gh_guard_status || failed=1
-    exit "$failed"
+    guard_status
     ;;
+  gh-guard) gh_guard_status ;;
   defaults) macos_defaults_status ;;
   packs)
     failed=0
