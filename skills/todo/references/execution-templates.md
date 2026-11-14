@@ -87,6 +87,7 @@ If a skill tool is unavailable, read `~/dotfiles/skills/tdd/SKILL.md` and
    RESULT: <id> FAILED <one-line reason>
    Use COMPLETE only when verify passed and the commit is on Branch.
    Do not start another ticket.
+   Also write that final message to `<result-file>`.
 
 If tdd or verify fails, end with the BUILD or FAILED line and name the blocker.
 
@@ -126,7 +127,7 @@ used. The ticket is read only to you.
 5. Then follow build-ticket steps 4-8, ending with its result line. If Branch
    already has a commit past Base, fold any new change into it with
    `git commit --amend`, so the ticket stays one commit whose message
-   follows step 6.
+   follows step 6. Also write your final message to `<result-file>`.
 
 Do not re-derive scope or rewrite already-passing code.
 ```
@@ -156,6 +157,7 @@ Per ticket:
    `state=` line or an exit status; `todo.py record` refuses the review
    otherwise. End with one verdict line per ticket, all together:
    # VERDICT <id>: VERIFIED | DRIFT-DETECTED | EVIDENCE-INSUFFICIENT
+   Also write the reply to `<result-file>`, the one file you may write.
 ```
 
 ## slice-gate-review
@@ -187,4 +189,5 @@ The gate ticket is NEW. Every ticket is read only to you.
    GATE <gate-id>: FAIL
    The orchestrator sets Stage from your report.
    Do not start the next slice.
+   Also write that message to `<result-file>`.
 ```

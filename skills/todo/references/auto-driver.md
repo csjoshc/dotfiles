@@ -68,7 +68,8 @@ The steps below are the orchestrator's part, the judgment and the runs the helpe
    on the feature branch so the wave's worktrees start from it.
    `Risk: medium` or higher, mutation hubs, and integration gates run solo.
    Run `python3 ~/dotfiles/skills/todo/scripts/todo.py dispatch <dag> <id>...` for the wave.
-   It refuses the whole wave if any ticket may not start, and prints one brief per ticket.
+   It refuses the whole wave if any ticket may not start, and prints one brief per ticket
+   (`--out <dir>`, on `brief` too: one file each, paths printed).
    Add `--gone` only after the harness reports the builder returned or gone.
 4. **Spawn.** Pick the runner (see Runner selection below). Either way, each
    ticket gets one subagent with the brief printed by `dispatch`, unchanged.
@@ -76,7 +77,8 @@ The steps below are the orchestrator's part, the judgment and the runs the helpe
    subagent to invoke `ui`. As the wave starts, post its ticket ids, an ETA
    as a clock time (from `longrun.sh` history, else the tickets' Verify
    duration comments), and what will wake you. When a builder returns,
-   pass its final message on stdin to `python3 ~/dotfiles/skills/todo/scripts/todo.py record <dag>`
+   record its final message with `python3 ~/dotfiles/skills/todo/scripts/todo.py record <dag> --file <result file>`
+   (the file its brief names; stdin works too)
    at once, so the ticket tells a builder that finished from one that died.
    If it refuses a COMPLETE, record the BUILD line it prints instead.
    Keep builder, reviewer, gate and orchestrator messages separate.
@@ -89,7 +91,7 @@ The steps below are the orchestrator's part, the judgment and the runs the helpe
 5. **Review.** Give the reviewer in `~/dotfiles/skills/shared/EVIDENCE_REVIEWER.md`
    the brief from `python3 ~/dotfiles/skills/todo/scripts/todo.py brief <dag> review <id>...`;
    it checks each ticket on its own worktree's diff from its base.
-   Pass the reviewer's final message, whole, on stdin to `todo.py record <dag>`; it refuses one that fails `reviews/validate.py --skill evidence-review`.
+   Record the reviewer's final message, whole, the same way; `record` refuses one that fails `reviews/validate.py --skill evidence-review`.
    A failed review halts for the user's decision; recording VERIFIED does not land anything.
    Each builder's own logs are its evidence, since no other ticket's edits are in its worktree;
    the parent never re-runs a suite on the same `state=`.

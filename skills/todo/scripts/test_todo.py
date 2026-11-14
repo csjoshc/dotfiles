@@ -133,6 +133,8 @@ def test_dispatch_plan_is_pure_and_templates_fail_closed():
     # The commit a builder makes goes to GitHub, so its message carries no ticket or planning id.
     assert "`feat: <ticket title>`" in changes[0].output and "A: <ticket title>" not in changes[0].output
     assert "No ticket or planning id" in changes[0].output
+    # Each brief names the file its agent also writes its final message to, so record can read it from disk.
+    assert "`/repo/.worktrees/drive-a/.agent-local/reviews/A-1-result.md`" in changes[0].output
     assert ticket.fields["Stage"] == "NEW"
     assert todo.LABELS["build"] == {
         "Ticket", "PRD (if present)", "DAG (if present)", "Exploration notes (if present)",
@@ -332,6 +334,8 @@ def test_review_brief_repeats_inputs_not_instructions_and_preserves_verdict_slot
     assert "# VERDICT <id>: VERIFIED | DRIFT-DETECTED | EVIDENCE-INSUFFICIENT" in output
     # The brief states what record enforces on a PASS row, so the first review is not refused for it.
     assert "`state=` line or an exit status" in output and "refuses" in output
+    assert "`reports/review-A-1+B-1-result.md`, the one file you may write" in output
+    assert [name for name, _ in todo.briefs(facts, "review", ["B", "A"])] == ["review-A+B.md"]
 
 
 def test_gate_brief_fills_gate_and_dependency_paths_and_drops_absent_prd():
@@ -350,6 +354,8 @@ def test_gate_brief_fills_gate_and_dependency_paths_and_drops_absent_prd():
     assert "GATE G: PASS" in output and "GATE G: FAIL" in output
     # The reviewer also inspects the real artifacts for what no AC covers, reported apart from the AC evidence.
     assert "anything no gate AC covers" in output and "`Beyond the ACs`" in output
+    assert f"`reports/gate-G-{'c' * 12}-result.md`" in output
+    assert [name for name, _ in todo.briefs(facts, "gate", ["G"])] == ["gate-G.md"]
     assert not re.findall(r"<[^>]+>", output)
     facts.prd = Path("/plan/PRD.md")
     assert "**PRD parity / demo policy:** /plan/PRD.md" in todo.brief(facts, "gate", ["G"])

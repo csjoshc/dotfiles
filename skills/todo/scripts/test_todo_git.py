@@ -686,6 +686,40 @@ def test_record_review_batch_from_stdin_is_atomic_and_requires_earlier_complete(
 
 
 @pytest.mark.slow
+def test_briefs_go_to_files_and_results_are_recorded_from_the_file_each_brief_names(world, capsys, tmp_path):
+    root, dag = prepare_dispatch(world)
+    out = tmp_path / "briefs"
+    assert todo.main(["dispatch", str(dag), "A", "B", "--out", str(out)]) == 0
+    assert capsys.readouterr().out.splitlines() == [str(out / "build-A.md"), str(out / "build-B.md")]
+    for name in ("A", "B"):
+        # The file holds the brief stdout prints, and names where its builder leaves the final message.
+        assert todo.main(["dispatch", str(dag), name]) == 0
+        assert (out / f"build-{name}.md").read_text() == capsys.readouterr().out
+        worker, sha, _ = complete_worker(root, name)
+        result = worker / f".agent-local/reviews/{name}-1-result.md"
+        assert f"`{result}`" in (out / f"build-{name}.md").read_text()
+        result.write_text(f"Built it.\nRESULT: {name} COMPLETE {sha}\n")
+        assert todo.main(["record", str(dag), "--file", str(result)]) == 0
+        assert f"RESULT: {name} COMPLETE {sha}: recorded" in capsys.readouterr().out
+    assert todo.main(["brief", str(dag), "review", "A", "B", "--out", str(out)]) == 0
+    assert capsys.readouterr().out == f"{out / 'review-A+B.md'}\n"
+    result = dag.parent / "reports/review-A-1+B-1-result.md"
+    assert f"`{result}`" in (out / "review-A+B.md").read_text()
+    result.parent.mkdir()
+    result.write_text(review(("A", "VERIFIED"), ("B", "VERIFIED")))
+    assert todo.main(["record", str(dag), "--file", str(result)]) == 0
+    capsys.readouterr()
+    tickets = root / "repo/.agent-local/tickets"
+    assert all(todo.parse_ticket((tickets / f"{name}.md").read_text())["Review"].startswith("VERIFIED (")
+               for name in ("a", "b"))
+    before = snapshot(root)
+    assert todo.main(["record", str(dag), "--file", str(result), "# VERDICT A: VERIFIED"]) == 1
+    assert "not both" in capsys.readouterr().err
+    assert todo.main(["record", str(dag), "--file", str(out / "missing.md")]) == 1
+    assert "cannot read" in capsys.readouterr().err and snapshot(root) == before
+
+
+@pytest.mark.slow
 @pytest.mark.slow
 @pytest.mark.parametrize("message", [
     "# VERDICT A: VERIFIED",

@@ -51,18 +51,18 @@ CONTEXT_BUDGETS: dict[str, tuple[int, tuple[str, ...]]] = {
         "todo/references/execution-templates.md",
         "verify/SKILL.md",
     )),
-    "reviewer": (6700, (
+    "reviewer": (6750, (
         "shared/CHANGE_QUALITY_PASS.md",
         "shared/EVIDENCE_REVIEWER.md",
         "shared/LONG_RUNNING_CHECKS.md",
         "shared/TICKET_CONTRACT.md",
         "todo/references/execution-templates.md",
     )),
-    "gate-reviewer": (2000, (
+    "gate-reviewer": (2050, (
         "shared/LONG_RUNNING_CHECKS.md",
         "todo/references/execution-templates.md",
     )),
-    "orchestrator": (9400, (
+    "orchestrator": (9450, (
         "shared/ASSUMPTION_TIERS.md",
         "shared/CHANGE_QUALITY_PASS.md",
         "shared/EVIDENCE_REVIEWER.md",

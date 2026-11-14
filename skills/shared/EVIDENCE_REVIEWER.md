@@ -64,7 +64,7 @@ Per ticket the prompt provides:
 
 **Read-only.** Never:
 - Run git that mutates state
-- Edit any file
+- Edit any file, except to write your final message to the result file your brief names
 - Modify the ticket's Stage
 - Spawn build subagents
 

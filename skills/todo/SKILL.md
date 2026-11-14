@@ -62,8 +62,8 @@ See [references/state-detection.md](references/state-detection.md).
 Start every drive with `python3 ~/dotfiles/skills/todo/scripts/todo.py status <dag>`.
 The DAG lives in the primary checkout and names the feature worktree, branch and baseline log.
 Use the helper's `Next:` commands for the selected tickets; a refusal is a boundary to resolve, not a reason to edit fields or repair Git by hand.
-`dispatch` creates or resumes isolated workers and prints their briefs.
-`record` saves returned results and verdicts; `brief` generates review and gate prompts.
+`dispatch` creates or resumes isolated workers and prints their briefs, or writes them to files with `--out <dir>`.
+`record` saves returned results and verdicts, read with `--file` from the result file each brief names; `brief` generates review and gate prompts.
 `land` prepares a scratch candidate, then validates the agent's external test log before advancing the feature branch.
 The helper never runs agents, suites or waits; wave selection, evidence judgment and escalation stay with the orchestrator.
 The [drive loop](references/auto-driver.md) owns the ordering and recovery rules.

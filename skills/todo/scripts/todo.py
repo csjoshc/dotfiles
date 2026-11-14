@@ -541,10 +541,13 @@ def require_filled(output: str, allowed: set[str]) -> str:
     return output + "\n"
 
 
-def brief(facts: Facts, kind: str, ids: list[str]) -> str:
+def briefs(facts: Facts, kind: str, ids: list[str]) -> list[tuple[str, str]]:
+    """Each brief's file name and text: one review brief covers all its tickets, a gate brief one gate.
+    Every brief names a result file under the plan's reports/ for its agent's final message."""
     selected = selected_tickets(facts, ids)
     source = template(facts.templates, kind)
     states = {row.id: row.state for row in plan(facts)}
+    reports = facts.dag.parent / "reports"
     if kind == "review":
         # One review covers several tickets: repeat the label block per ticket, keep the rest once.
         matches = list(LABEL.finditer(source))
@@ -556,29 +559,47 @@ def brief(facts: Facts, kind: str, ids: list[str]) -> str:
             if ticket.gate or states[ticket.id] not in REVIEWABLE:
                 raise TodoError(f"{ticket.id}: review requires a returned COMPLETE build")
             blocks.append(fill_labels(inputs, values))
-        output = source[:start] + "\n\n".join(blocks) + source[end:]
-        allowed = {"<id>", "<Worktree>"}
-    else:
-        if facts.feature_errors:
-            raise TodoError("Feature worktree: " + "; ".join(facts.feature_errors))
-        blocks = []
-        for ticket in selected:
-            if not ticket.gate or states[ticket.id] not in GATEABLE:
-                raise TodoError(f"{ticket.id}: gate needs NEW stage and COMPLETE dependencies")
-            dependencies = ticket.fields.get("Depends-On", [])
-            if not dependencies:
-                raise TodoError(f"{ticket.id}: missing Depends-On for Slice tickets")
-            values = {
-                "Gate ticket": str(ticket.path),
-                "Slice tickets": ", ".join(str(item.path) for item in facts.tickets if item.id in dependencies),
-                "Feature worktree": f"{required(facts.header, 'Feature-Worktree')} at "
-                                    f"{commit_sha(facts.feature_tip, 'Feature tip')}",
-                "PRD parity / demo policy": str(facts.prd) if facts.prd else None,
-            }
-            blocks.append(fill_labels(source, values).replace("<slice-id>", ticket.id).replace("<gate-id>", ticket.id))
-        output = "\n\n".join(blocks)
-        allowed = set()
-    return require_filled(output, allowed)
+        # Named by attempt, so a second review of a redispatched ticket never finds the first one's file.
+        attempts = "+".join(f"{ticket.id}-{ticket.fields.get('Dispatches', '1')}" for ticket in selected)
+        output = (source[:start] + "\n\n".join(blocks) + source[end:]).replace(
+            "<result-file>", str(reports / f"review-{attempts}-result.md"))
+        name = f"review-{'+'.join(ticket.id for ticket in selected)}.md"
+        return [(name, require_filled(output, {"<id>", "<Worktree>"}))]
+    if facts.feature_errors:
+        raise TodoError("Feature worktree: " + "; ".join(facts.feature_errors))
+    parts = []
+    for ticket in selected:
+        if not ticket.gate or states[ticket.id] not in GATEABLE:
+            raise TodoError(f"{ticket.id}: gate needs NEW stage and COMPLETE dependencies")
+        dependencies = ticket.fields.get("Depends-On", [])
+        if not dependencies:
+            raise TodoError(f"{ticket.id}: missing Depends-On for Slice tickets")
+        values = {
+            "Gate ticket": str(ticket.path),
+            "Slice tickets": ", ".join(str(item.path) for item in facts.tickets if item.id in dependencies),
+            "Feature worktree": f"{required(facts.header, 'Feature-Worktree')} at "
+                                f"{commit_sha(facts.feature_tip, 'Feature tip')}",
+            "PRD parity / demo policy": str(facts.prd) if facts.prd else None,
+        }
+        result = reports / f"gate-{ticket.id}-{facts.feature_tip[:12]}-result.md"
+        output = (fill_labels(source, values).replace("<slice-id>", ticket.id).replace("<gate-id>", ticket.id)
+                  .replace("<result-file>", str(result)))
+        parts.append((f"gate-{ticket.id}.md", require_filled(output, set())))
+    return parts
+
+
+def brief(facts: Facts, kind: str, ids: list[str]) -> str:
+    return "\n".join(text for _, text in briefs(facts, kind, ids))
+
+
+def write_briefs(out: Path, parts: list[tuple[str, str]]) -> str:
+    """Write each brief to its own file under out and list the paths, so an agent is pointed at a
+    file and the orchestrator never pastes a brief."""
+    out = out.resolve()
+    out.mkdir(parents=True, exist_ok=True)
+    for name, text in parts:
+        atomic_write(out / name, text.encode())
+    return "".join(f"{out / name}\n" for name, _ in parts)
 
 
 def any_ref(arg: str, cwd: Path) -> bool:
@@ -1178,7 +1199,10 @@ def build_brief(facts: Facts, ticket: Ticket, fields: dict[str, Any], resume: bo
         "Landing failure (if landing ejected it)": fields.get("Landing-Log"),
         "Re-scope": "yes" if rescope else "no",
     }
-    output = fill_labels(template(facts.templates, kind), values).replace("<id>", ticket.id)
+    # Named by attempt, so a resumed builder that writes nothing cannot leave the last attempt's line to record.
+    result = Path(fields["Worktree"]) / ".agent-local/reviews" / f"{ticket.id}-{fields.get('Dispatches', '1')}-result.md"
+    output = (fill_labels(template(facts.templates, kind), values).replace("<id>", ticket.id)
+              .replace("<result-file>", str(result)))
     # These slots are for the builder to fill in its RESULT line, not for the helper.
     return require_filled(output, {"<Worktree>", "<Base>", "<full commit sha>", "<one-line reason>", "<ticket title>"})
 
@@ -1964,9 +1988,12 @@ def main(argv: list[str] | None = None) -> int:
     dispatch_parser.add_argument("dag", type=Path)
     dispatch_parser.add_argument("ids", nargs="+")
     dispatch_parser.add_argument("--gone", action="store_true")
+    for item in (brief_parser, dispatch_parser):
+        item.add_argument("--out", type=Path, metavar="DIR", help="write one file per brief there and print the paths")
     record_parser = commands.add_parser("record")
     record_parser.add_argument("dag", type=Path)
     record_parser.add_argument("lines", nargs="*")
+    record_parser.add_argument("--file", type=Path, help="read the message from this file, not stdin or arguments")
     land_parser = commands.add_parser("land")
     land_parser.add_argument("dag", type=Path)
     land_parser.add_argument("id")
@@ -1985,14 +2012,22 @@ def main(argv: list[str] | None = None) -> int:
         elif args.verb == "land":
             output = land(facts, args.id, args.log)
         elif args.verb == "record":
-            output = record(facts, "\n".join(args.lines) if args.lines else sys.stdin.read())
+            if args.file and args.lines:
+                raise TodoError("pass the message as --file or as arguments, not both")
+            output = record(facts, read(args.file) if args.file
+                            else "\n".join(args.lines) if args.lines else sys.stdin.read())
         else:
             facts.templates = read(Path(__file__).resolve().parents[1] / "references/execution-templates.md")
             if args.verb == "dispatch":
                 gather_write(facts, args.ids)
-                output = act_dispatch(facts, plan_dispatch(facts, args.ids, args.gone))
+                changes = plan_dispatch(facts, args.ids, args.gone)
+                output = act_dispatch(facts, changes)
+                parts = [(f"build-{change.ticket.id}.md", change.output) for change in changes]
             else:
-                output = brief(facts, args.kind, args.ids)
+                parts = briefs(facts, args.kind, args.ids)
+                output = "\n".join(text for _, text in parts)
+            if args.out:
+                output = write_briefs(args.out, parts)
     except (TodoError, OSError) as exc:
         print(f"todo: {exc}", file=sys.stderr)
         return 1

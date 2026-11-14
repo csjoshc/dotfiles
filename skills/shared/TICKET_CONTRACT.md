@@ -71,7 +71,7 @@ At dispatch (`todo.py dispatch <dag> <id>...`):
 A re-dispatch removes `Builder-Result`, `Report` and `Review`, so the ticket reads as in flight again.
 Tickets created before the helper may lack `Dispatches` and `Ticket-Hash`; absence is not a malformed ticket.
 
-When a builder or reviewer returns (`todo.py record <dag>`, with the message on stdin):
+When a builder or reviewer returns (`todo.py record <dag>`, with the message from `--file` or stdin):
 
 - `Builder-Result: <COMPLETE|BUILD|FAILED> <sha or one-line reason> (<ISO time>)`: from the `RESULT:` line that ends the builder's final message.
 - `Report: <absolute path>`: the report the builder wrote to `<worktree>/.agent-local/reviews/<id>-report.md`.
