@@ -232,7 +232,6 @@ Comments include line comments, block comments, docstrings and JSDoc.
 **Excluded (these legitimately reference the dev workstream):**
 
 - `docs/ADR-*.md` and other ADR / RFC files under `docs/`
-- PR descriptions and commit messages
 - Files under `.agent-local/tickets/`, `.agent-local/plan/`, `.agent-local/handoff/`: never committed.
   One in a PR diff is itself a HIGH finding (tracked-but-ignored pre-flight check in `review-operations.md`).
 - Filenames or path-string literals containing `ADR-` or `RFC-` (`docs/ADR-divergence-slice-3.md` is a stable pointer, not an artifact)
