@@ -93,6 +93,59 @@ def test_allows(cmd: str) -> None:
     assert shell(cmd) == 0
 
 
+# The shell drops quotes before gh sees its arguments, so a quoted route or subcommand is the same call.
+@pytest.mark.parametrize("cmd", [
+    "gh api 'repos/o/r/pulls/5/merge' -X PUT",
+    'gh api "repos/o/r/pulls/5/merge" -X PUT',
+    "gh api 'repos/o/r/merges' -f base=main -f head=feat",
+    "gh api -X PATCH 'repos/o/r/git/refs/heads/main' -f sha=abc",
+    "g'h' pr merge 5",
+    "gh 'pr' merge 5",
+    'gh pr "merge" 5',
+    "gh pr review 5 '--approve'",
+])
+def test_quotes_do_not_hide_a_gh_merge_or_approval(cmd: str) -> None:
+    assert shell(cmd) == 2, cmd
+
+
+@pytest.mark.parametrize("cmd", [
+    'gh pr review 5 --comment -b "please do not --approve this yet"',
+    'gh pr create --title "pr merge notes" --body "see repos/o/r/pulls/5/merge"',
+    'gh issue comment 5 --body "gh pr merge stays manual"',
+    'gh pr comment 5 -b "run gh api repos/o/r/pulls/5/merge yourself"',
+    "gh api 'repos/o/r/pulls/5' --jq .mergeable",
+])
+def test_quoted_prose_in_a_gh_call_still_passes(cmd: str) -> None:
+    # red-first: exempt preservation; reading quoted single words must not start reading quoted prose
+    assert shell(cmd) == 0, cmd
+
+
+# A redirect is not a remote or a refspec: `git push > log 2>&1` is a bare push of the current branch.
+@pytest.mark.parametrize("cmd", [
+    "git push > push.log 2>&1",
+    "git push >push.log 2>&1",
+    "git push 2> err.log > out.log",
+    "git push &> push.log",
+    "git push origin > push.log 2>&1",
+    "git push -q >> push.log 2>&1 < /dev/null",
+    "git push>push.log 2>&1",
+    "git push > 'push log.txt'",
+    "git push 2>&1 | tee push.log",
+])
+def test_a_redirect_does_not_hide_a_bare_push_of_main(unguarded: Path, checkout: Path, cmd: str) -> None:
+    assert in_dir(cmd, unguarded, {}) == 2, cmd
+    assert in_dir(cmd, checkout / ".worktrees/feat", {}) == 0, cmd  # the same push from a feature branch
+
+
+def test_a_redirected_push_of_a_feature_branch_passes() -> None:
+    # red-first: exempt preservation; dropping redirect words must not drop the refspec
+    assert shell("git push origin feat/x > push.log 2>&1") == 0
+    assert shell("git push origin main > push.log 2>&1") == 2
+    assert shell("git push origin main>push.log") == 2
+    assert shell("git log -n 5 > main") == 0
+    assert shell("git commit -m 'a > b' && git push origin feat/x") == 0
+
+
 # Calling the real gh by path skips the git/gh-guard.sh wrapper, so the gate is the only guard.
 GH_SPELLINGS = [
     "gh",
