@@ -9,6 +9,8 @@ Follow a different project ticket format when the user or project requests one.
 - State the behavior, affected files and consumers, constraints, and any dependencies.
 - Describe observable outcomes and checks that can fail when the behavior is wrong.
 - Cover relevant boundary failures and recovery.
+- Run every literal shell check of a text AC (`rg`, `grep`, `jq` over wording) against the base when the ticket is written: it must fail there, for the stated reason only.
+  Rewrite one that passes, errors, or matches more than the AC means before dispatch; a too-wide AC regex caused the only retry of a 25-ticket drive.
 - Where the implementation needs tests, name the test file of the script or module the ticket changes; when two tickets would share a test file but no source file, split it by unit under test rather than serialize them.
 - `Files` is complete when the tests that read the changed paths are in it: run the repo's covering-test selector over the planned paths (in `~/dotfiles`, `python3 -B tests/scope.py --paths <paths>`) and add each test file or suite entry it names that the change can break, as a `MODIFY` with `test: true`.
   A builder that finds the file missing stops and returns the ticket; `todo.py stats` counts those as `files-halts`, and they were 8 of the first 9 halts.

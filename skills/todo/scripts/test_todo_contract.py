@@ -103,6 +103,13 @@ def test_a_decision_question_has_one_fixed_shape_in_the_driver_and_ask_mode():
     assert "Recommended: <answer>" not in ask
 
 
+def test_ticket_guidance_runs_each_text_ac_check_against_the_base_when_the_ticket_is_written():
+    # A drive's only retry came from an AC regex that matched more than intended.
+    guidance = (SKILLS / "spec/references/ticket-template.md").read_text()
+    rule = next(line for line in guidance.splitlines() if "literal shell check of a text AC" in line)
+    assert "against the base when the ticket is written" in rule and "for the stated reason only" in rule
+
+
 def test_one_router_names_the_pipeline_phases():
     # WORKFLOW_GATES owns the phase map; the playbook links to it instead of restating the stages.
     playbook = (SKILLS / "PLAYBOOK.md").read_text()
