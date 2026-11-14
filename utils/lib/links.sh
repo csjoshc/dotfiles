@@ -42,6 +42,8 @@ SHARED_LINKS=(
 )
 # shellcheck disable=SC2034  # read through BASE_LINKS
 MAC_LINKS=(
+  # av: markdown/HTML pages that talk back to a running agent session (av/, BOM.md).
+  av/av.py                  "$HOME/.local/bin/av"
   # One notify router for every pane kind (bin/agent-notify.sh); WSL installs it as bootstrap-notify.
   bin/agent-notify.sh         "$HOME/.local/bin/wezterm-notify"
   bin/secrets.py              "$HOME/.local/bin/secrets"

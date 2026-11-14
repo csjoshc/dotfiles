@@ -1,0 +1,91 @@
+"""State paths, the API token, and page-id signatures.
+
+Two origins: the API (port AV_PORT) requires the bearer token on every request; the
+pages origin (AV_PORT+1) serves pages under signed ids that are capabilities for that
+page's thread only. Fixes ah's open control plane: any local process could drive it.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import hmac
+import os
+import secrets
+from pathlib import Path
+
+HOST = "127.0.0.1"
+
+
+def api_port() -> int:
+    return int(os.environ.get("AV_PORT", "7530"))
+
+
+def page_port() -> int:
+    return api_port() + 1
+
+
+def _state() -> Path:
+    return Path(os.environ.get("AV_STATE", Path.home() / ".local" / "state" / "av"))
+
+
+# Env vars a process inherits from the agent session or pane that spawned it. The server
+# scrubs them from children it starts so they never claim a session they are not in.
+SESSION_ENV = (
+    "CLAUDE_CODE_SESSION_ID",
+    "CLAUDE_CODE_MESSAGING_SOCKET",
+    "CLAUDE_CODE_MESSAGING_TOKEN",
+    "CLAUDE_PID",
+    "CODEX_THREAD_ID",
+    "OPENCODE_SESSION_ID",
+    "REX_BLOCK",
+    "REX_SESSION",
+)
+
+
+def state_dir() -> Path:
+    state = _state()
+    state.mkdir(mode=0o700, parents=True, exist_ok=True)
+    return state
+
+
+def token() -> str:
+    path = state_dir() / "token"
+    try:
+        return path.read_text().strip()
+    except FileNotFoundError:
+        pass
+    value = secrets.token_hex(32)
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "w") as f:
+        f.write(value + "\n")
+    return value
+
+
+def check_bearer(header: str | None) -> bool:
+    if not header or not header.startswith("Bearer "):
+        return False
+    return hmac.compare_digest(header[7:].strip(), token())
+
+
+def _sig(page_id: str) -> str:
+    return hmac.new(token().encode(), page_id.encode(), hashlib.sha256).hexdigest()[:24]
+
+
+def sign(page_id: str) -> str:
+    return f"{page_id}.{_sig(page_id)}"
+
+
+def verify(signed: str) -> str | None:
+    page_id, _, sig = signed.rpartition(".")
+    if not page_id or not sig:
+        return None
+    return page_id if hmac.compare_digest(sig, _sig(page_id)) else None
+
+
+def scrub_session_env(env: dict[str, str]) -> dict[str, str]:
+    return {k: v for k, v in env.items() if k not in SESSION_ENV}
+
+
+def page_ids_path() -> Path:
+    """page id -> subject file, so a signed id resolves to its file across restarts."""
+    return state_dir() / "pages.json"

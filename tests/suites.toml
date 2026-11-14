@@ -93,6 +93,14 @@ covers = [
 
 # The not-e2e tests run utils/tools/dt.py on fixture repos and read the manifest and the files it names.
 # The last three wsl/ entries are every wsl/ path but wsl/tests/.
+[av]
+tests = ["tests/av"]
+covers = [
+  "av/*",
+  "tests/av/*",
+  "theme/palette.json",
+]
+
 [dt]
 tests = ["tests/dt"]
 covers = [

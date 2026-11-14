@@ -18,6 +18,7 @@ set -euo pipefail
 mode=${1:-}
 case $mode in run|stage|close) ;; *) echo "usage: side-pane.sh run|stage <cmd> [<cmd> ...] | close <id>" >&2; exit 2 ;; esac
 shift || true
+here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" >/dev/null 2>&1 && pwd)
 if [ "$mode" = close ]; then
   [ "$#" -eq 1 ] || { echo "side-pane: close takes one pane id" >&2; exit 2; }
   cmd=$1
@@ -38,32 +39,10 @@ if [ "$mode" = stage ] && [[ $cmd == *$'\n'* || $cmd == *$'\r'* ]]; then
   echo "side-pane: stage takes a single line" >&2; exit 2
 fi
 # A staged `gh pr merge` must be proven conflict-free first, so the user never gets a merge that
-# GitHub would refuse. UNKNOWN means GitHub is still computing it; retry, then refuse (fail closed).
-check_mergeable() {
-  local -a words sel=()
-  local i state picked=
-  read -ra words <<<"${1#*gh pr merge}"
-  for ((i = 0; i < ${#words[@]}; i++)); do
-    case ${words[i]} in
-      -R|--repo) sel+=(-R "${words[++i]:-}") ;;
-      -*) ;;
-      *) [ -n "$picked" ] || { sel+=("${words[i]}"); picked=1; } ;;
-    esac
-  done
-  for _ in 1 2 3 4 5; do
-    state=$(gh pr view "${sel[@]}" --json mergeable --jq .mergeable 2>&1) || break
-    case $state in
-      MERGEABLE) return 0 ;;
-      CONFLICTING) echo "side-pane: PR has merge conflicts; resolve them, then stage the merge" >&2; return 1 ;;
-    esac
-    sleep "${SIDE_PANE_MERGEABLE_WAIT:-2}"
-  done
-  echo "side-pane: could not prove the PR is conflict-free (${state:-no answer}); not staged" >&2
-  return 1
-}
+# GitHub would refuse. The check lives in side_pane.py with the other parsing backends.
 if [ "$mode" = stage ]; then
   for arg in "$@"; do
-    if [[ $arg == *"gh pr merge"* ]]; then check_mergeable "$arg" || exit 3; fi
+    if [[ $arg == *"gh pr merge"* ]]; then python3 "$here/side_pane.py" mergeable "$arg" || exit 3; fi
   done
 fi
 if [[ -n ${HERDR_SOCKET_PATH:-} && -n ${HERDR_ACTIVE_PANE_ID:-${HERDR_PANE_ID:-}} ]]; then
@@ -119,28 +98,7 @@ wait_for_prompt() {
 }
 
 if [ -n "$in_rex" ]; then
-  split=(rex split -s "$REX_SESSION" -b "$REX_BLOCK" --split=right --ratio 50 --focus=false --cwd "$PWD" --json)
-  if [ "$mode" = run ]; then split+=(-- "$sh" -lc "$held"); fi
-  if ! reply=$("${split[@]}"); then
-    echo "side-pane: rex split failed; run this yourself:" >&2
-    echo "  $cmd" >&2
-    exit 1
-  fi
-  # The reply names the anchor block too, so take the id from "block_ids" only.
-  new_block='"block_ids":[[:space:]]*\[[[:space:]]*"(block:[0-9a-f-]+)"'
-  if [[ ! $reply =~ $new_block ]]; then
-    echo "side-pane: rex split printed no block id; a pane may have opened" >&2
-    exit 1
-  fi
-  pane=${BASH_REMATCH[1]}
-  if [ "$mode" = stage ]; then
-    # Rex starts the shell through login(1), whose "Last login" line lands before the prompt
-    # draws, so that line alone must not end the wait.
-    rex_screen() { rex capture -s "$REX_SESSION" -b "$pane" --trim | grep -v '^Last login: '; }
-    wait_for_prompt rex_screen
-    rex send -s "$REX_SESSION" -b "$pane" -- "$cmd"
-  fi
-  echo "side-pane: Rex pane $pane ($mode)"
+  exec python3 "$here/side_pane.py" rex "$mode" "$cmd"
 # Windows panes expose only the interop wezterm.exe, and its cli cannot reach the mux-less GUI
 # (issue #187), so those panes skip this branch and print the command instead. Adding wezterm.exe
 # here would fail the split rather than fall back.
