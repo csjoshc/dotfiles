@@ -54,6 +54,10 @@
   "skills/todo/references/execution-templates.md",
   "skills/todo/scripts/*",
 ]
+"skills/todo/scripts/test_todo_landing.py" = [
+  "skills/todo/references/execution-templates.md",
+  "skills/todo/scripts/*",
+]
 "skills/todo/scripts/test_todo_record.py" = [
   "skills/shared/TICKET_CONTRACT.md",
   "skills/todo/references/auto-driver.md",

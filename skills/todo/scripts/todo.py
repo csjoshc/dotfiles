@@ -22,7 +22,7 @@ import statistics
 import subprocess
 import sys
 import tempfile
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
 from enum import StrEnum
@@ -396,6 +396,84 @@ class WriteSeen:
     caller: Path  # the directory the command runs from
     ignored: frozenset[str]  # which of OWNED_DIRS Git ignores in the primary
     baseline_exit: str | None  # the Baseline-Log's exit sidecar; None unless both files exist
+
+
+@dataclass(frozen=True)
+class RemovalSeen:
+    """What Git and the disk showed of one owned worktree cleanup may remove: the scratch or the worker.
+    It holds no conclusion; cleanup_guard() judges it. None means not probed: nothing is read inside a
+    path Git does not register as that worktree, and each later value is read only when the one before
+    it leaves the removal safe, the process list last."""
+    caller: Path  # the directory the command runs from, read each time a worktree is looked at
+    exists: bool  # the path is on disk
+    git_file: bool  # and holds a .git file, as a linked worktree does
+    head: str | None = None
+    dirty: bool | None = None
+    durable: tuple[str, ...] | None = None  # the .agent-local entries git tidy keeps a worktree for
+    cwds: tuple[str, ...] | None = None  # the directory each live process runs in
+
+
+@dataclass(frozen=True)
+class CopySeen:
+    """What the disk showed at one path under the plan's reports/ that land archives evidence to. It
+    holds no conclusion; evidence_step() refuses a path that leaves reports/ or passes a symlink.
+    outside and linked are None where the path was not looked at: a promoted candidate's copy that
+    is not the log is refused on its bytes alone."""
+    outside: bool | None  # the path resolves to a place outside reports/
+    linked: bool | None  # the path, or a directory above it up to reports/, is a symlink
+    data: bytes | None  # the file's bytes; None when no file is there, or the path was not read
+
+
+@dataclass(frozen=True)
+class LandingSeen:
+    """What Git and the disk showed of one ticket's landing. It holds no conclusion; landing_step() names
+    the next step from it. None means not read: observe_landing() reads each group only once the rule
+    before it has neither refused nor named a step, and nothing inside a scratch that is not land's own.
+    Each value is read where land read it before it kept a record. What can change and land read again
+    later (the archived log's presence, the caller's directory, the worker branch's tip) is read again
+    there, into a field of its own, so each rule judges the read it always judged; what a commit id
+    fixes is read once. A step leaves in the record what its command or write made, as land took it."""
+    # The scratch.
+    listed: tuple[dict[str, str], ...]  # what Git's worktree list holds for the scratch path
+    exists: bool  # the scratch path is on disk
+    git_file: bool  # and holds a .git file
+    dirty: bool | None = None  # read only inside a scratch that is land's own, and not in one land just added
+    # Read only inside a clean scratch. For one land just added, the commit it was added at; kept when land
+    # removes the scratch, as the commit it held.
+    tip: str | None = None
+    # Land's pick ran in this call, and tip is the commit read right after it. That commit is the candidate
+    # wherever it sits: found back at the feature tip, it is compared and not picked a second time.
+    picked: bool = False
+    # The patch, once a commit is the candidate. The diffs are read only for two single-parent commits.
+    reviewed_parents: tuple[str, ...] | None = None
+    candidate_parents: tuple[str, ...] | None = None
+    reviewed_diff: str | None = None
+    candidate_diff: str | None = None
+    # Whether the plan's reports/ holds a log under the candidate's archive name, looked for with the patch
+    # and only under a scratch at the feature tip that carries it: that log says the promotion was tested.
+    patch_archived: bool | None = None
+    promoted: bool | None = None  # the feature tip contains the candidate
+    # The same question once the promotion is read, asked only when no log is named: a rerun rests on the
+    # archived log. With a log named the archive is next looked at where its copies are read.
+    archived: bool | None = None
+    # The evidence: the log this landing rests on, its exit sidecar, and the tree the log must name.
+    tree: str | None = None
+    log: bytes | None = None
+    log_exit: bytes | None = None
+    # The archive's copies of that log and of its exit sidecar. The sidecar's is looked at only beside a
+    # log copy that is this log, and is None until then.
+    copies: tuple[CopySeen, CopySeen | None] | None = None
+    # Cleanup. The worker and its branch are read only for a landing that passed.
+    failure_edited: bool | None = None  # the ticket file changed under land; read where it already records the failure
+    worktrees: tuple[dict[str, str], ...] | None = None  # Git's worktree records, listed again
+    scratch_removal: RemovalSeen | None = None
+    worker_removal: RemovalSeen | None = None
+    branch_tip: str | None = None  # the worker branch's commit when cleanup begins; "" when the branch is gone
+    report_copy: bytes | None = None  # the archive's copy of the builder's report; None when reports/ has none
+    report_edited: bool | None = None  # as failure_edited; read where the Report already names the archive
+    # The worker branch's commit read again, once the scratch and the worker are gone: the branch may have
+    # moved, or come back, while they were removed. "" when it is gone, as after land deleted it.
+    branch_after: str | None = None
 
 
 @dataclass
@@ -1698,10 +1776,15 @@ def act_record(facts: Facts, changes: list[Change], records: list[Record]) -> st
     return "".join(change.output for change in changes)
 
 
+def scratch_beside(worker: Path) -> Path:
+    """Where a worker's scratch goes, by name alone."""
+    return worker.with_name(worker.name + "-land")
+
+
 def scratch_path(facts: Facts, ticket: Ticket) -> Path:
     """The disposable worktree where land picks and the agent tests a candidate, beside the worker."""
     worker, _ = worker_identity(facts, ticket)
-    return no_symlinks(worker.with_name(worker.name + "-land"), facts.primary)
+    return no_symlinks(scratch_beside(worker), facts.primary)
 
 
 def archive_bytes(path: Path, data: bytes, root: Path) -> None:
@@ -1729,117 +1812,185 @@ def land_fields(ticket: Ticket, updates: dict[str, str | None]) -> None:
     ticket.text, ticket.fields = text, parse_ticket(text)
 
 
-def candidate_patch(facts: Facts, ticket: Ticket, candidate: str) -> str:
-    """The candidate's parent, once its diff is byte-for-byte the reviewed commit's diff. Full diffs,
-    not patch-ids, so whitespace the reviewer saw cannot change on the way to the feature branch."""
-    reviewed = reviewed_commit(ticket)
-    original = run(facts.primary, "rev-list", "--parents", "-n", "1", reviewed).split()
-    picked = run(facts.primary, "rev-list", "--parents", "-n", "1", candidate).split()
-    if original[1:] != [ticket.fields["Base"]] or len(picked) != 2:
-        raise TodoError("candidate or reviewed commit is not a single-parent patch")
-    old = run(facts.primary, "diff", "--no-ext-diff", "--no-textconv", "--binary", original[1], reviewed)
-    new = run(facts.primary, "diff", "--no-ext-diff", "--no-textconv", "--binary", picked[1], candidate)
-    if not old or old != new:
-        raise TodoError("candidate does not contain the exact reviewed patch")
-    return picked[1]
+class Step(StrEnum):
+    """One step of a landing. landing_step() names the next one; land runs it and asks again, so a rerun
+    after an interruption starts at the first step not done. A landing that passes takes them top to
+    bottom; a failing log takes FAILED_LOG in place of PROMOTE and LANDED, and ends at EJECT."""
+    SCRATCH = "create the scratch"
+    PICK = "pick"
+    TEST = "ask for the test run"
+    EVIDENCE = "archive the evidence"
+    FAILED_LOG = "record the failed log"
+    PROMOTE = "promote"
+    LANDED = "record Landed"
+    REPORT = "archive the report"
+    REMOVE_SCRATCH = "remove the scratch"
+    EJECT = "keep the ejected worker"
+    REMOVE_WORKER = "remove the worker"
+    DELETE_BRANCH = "delete the branch"
+    COMPLETE = "complete"
 
 
-def scratch_tip(facts: Facts, scratch: Path) -> str:
-    registrations = [item for item in facts.worktrees if Path(item["worktree"]).resolve() == scratch]
-    if not registrations and not scratch.exists():
-        return ""
-    if (len(registrations) != 1 or registrations[0]["worktree"] != str(scratch)
-            or "detached" not in registrations[0] or "locked" in registrations[0]
-            or not (scratch / ".git").is_file()):
+def known[T](value: T | None) -> T:
+    """A value the observer reads, or an earlier rule requires, before the code that asks for it runs.
+    None here is a bug in this script, not a state of the landing, so it is not a refusal."""
+    if value is None:
+        raise AssertionError("landing value used before it was read")
+    return value
+
+
+def landing_failure(ticket: Ticket, worker: Worker) -> str | None:
+    """The recorded Landing-Log when the worker was judged a failure of this dispatch attempt: its
+    candidate failed the test run. A failure this land call records does not change the answer: the
+    worker is judged once, when the call begins."""
+    return ticket.fields.get("Landing-Log") if worker.current_failure else None
+
+
+def scratch_owned(scratch: Path, seen: LandingSeen) -> bool:
+    """Whether the scratch is the detached, unlocked worktree land adds: the one case in which a
+    command may run inside it."""
+    return (len(seen.listed) == 1 and seen.listed[0]["worktree"] == str(scratch)
+            and "detached" in seen.listed[0] and "locked" not in seen.listed[0] and seen.git_file)
+
+
+def scratch_tip(scratch: Path, seen: LandingSeen) -> str:
+    """The retained scratch's commit, or "" when there is no scratch. A scratch land removed in this
+    call still names the commit it held: the candidate does not change when its scratch goes."""
+    if not seen.listed and not seen.exists:
+        return seen.tip or ""
+    if not scratch_owned(scratch, seen):
         raise TodoError(f"foreign, missing or locked scratch: {scratch}")
-    if run(scratch, "status", "--porcelain=v1", "--untracked-files=all").strip():
+    if seen.dirty:
         raise TodoError(f"dirty scratch: {scratch}")
-    return run(scratch, "rev-parse", "--verify", "HEAD").strip()
+    return known(seen.tip)
 
 
-def landing_evidence(facts: Facts, candidate: str, log: Path) -> tuple[bytes, bytes, int]:
-    """A finished longrun.sh log of the candidate: its first line is state=<tree> for the tree it
-    tested, and its .exit sidecar holds the exit code once the run ends."""
+def landing_candidate(facts: Facts, ticket: Ticket, worker: Worker, seen: LandingSeen, log: Path | None) -> str:
+    """The commit to test and promote. A rerun finds it from the retained scratch, the Landed field or
+    the failed log's name; "" when none of them has it, so a scratch must be added for the pick."""
+    attempt = ticket.fields.get("Dispatches", "0")
+    landed, failure = ticket.fields.get("Landed", ""), landing_failure(ticket, worker)
+    candidate = scratch_tip(scratch_beside(worker.path), seen)
+    if not candidate and landed:
+        candidate = landed.split()[0]
+    if not candidate and failure:
+        match = re.fullmatch(rf"{re.escape(ticket.id)}-{attempt}-([0-9a-f]{{40,64}})\.log", Path(failure).name)
+        if not match:
+            raise TodoError("failed landing has no owned candidate identity")
+        candidate = match[1]
+    if not candidate:
+        if log:
+            raise TodoError("missing scratch candidate; refusing supplied log")
+        if not worker.exists or not worker.tip:
+            raise TodoError("missing worker; dispatch --gone before landing")
+    return candidate
+
+
+def landing_archive(facts: Facts, ticket: Ticket, candidate: str) -> Path:
+    """Where a candidate's landing log is archived: one name per dispatch attempt and commit."""
+    return facts.dag.parent / "reports" / f"{ticket.id}-{ticket.fields.get('Dispatches', '0')}-{candidate}.log"
+
+
+def single_parent_patches(ticket: Ticket, seen: LandingSeen) -> bool:
+    """Whether the reviewed commit sits on Base and the candidate on one parent: what a pick leaves,
+    and the only shape whose diffs are read."""
+    return seen.reviewed_parents == (ticket.fields["Base"],) and len(seen.candidate_parents or ()) == 1
+
+
+def carries_reviewed_patch(ticket: Ticket, seen: LandingSeen) -> bool:
+    """Whether the candidate's diff is byte-for-byte the reviewed commit's diff. Full diffs, not
+    patch-ids, so whitespace the reviewer saw cannot change on the way to the feature branch."""
+    return (single_parent_patches(ticket, seen) and bool(seen.reviewed_diff)
+            and seen.reviewed_diff == seen.candidate_diff)
+
+
+def candidate_patch(ticket: Ticket, seen: LandingSeen) -> str:
+    """The candidate's parent, once the candidate is the reviewed patch on it."""
+    if not single_parent_patches(ticket, seen):
+        raise TodoError("candidate or reviewed commit is not a single-parent patch")
+    if not carries_reviewed_patch(ticket, seen):
+        raise TodoError("candidate does not contain the exact reviewed patch")
+    return known(seen.candidate_parents)[0]
+
+
+def evidence_log(facts: Facts, ticket: Ticket, worker: Worker, seen: LandingSeen, log: Path | None) -> Path | None:
+    """The log this landing rests on: the one supplied, else on a rerun the evidence already archived
+    or the recorded failure. None when the candidate still needs its test run."""
+    if log is not None:
+        return log
+    if seen.archived:
+        return landing_archive(facts, ticket, landing_candidate(facts, ticket, worker, seen, log))
+    if failure := landing_failure(ticket, worker):
+        return Path(failure)
+    if seen.promoted:
+        raise TodoError("promoted candidate lacks archived passing evidence")
+    return None
+
+
+def evidence_files(facts: Facts, log: Path) -> tuple[Path, Path]:
+    """A landing log and its exit sidecar, which both stay in the plan's reports/ directory."""
     root = facts.dag.parent / "reports"
     no_symlinks(absolute(str(log), "landing log"), root)
-    sidecar = no_symlinks(Path(str(log) + ".exit"), root)
-    data, exit_data = log.read_bytes(), sidecar.read_bytes()
-    tree = run(facts.primary, "rev-parse", f"{candidate}^{{tree}}").strip()
-    if not data.splitlines() or data.splitlines()[0] != f"state={tree}".encode():
+    return log, no_symlinks(Path(str(log) + ".exit"), root)
+
+
+def evidence_failed(seen: LandingSeen) -> bool:
+    """Whether the test run failed, from a finished longrun.sh log of the candidate: its first line is
+    state=<tree> for the tree it tested, and its .exit sidecar holds the exit code once the run ends."""
+    data, exit_data = known(seen.log), known(seen.log_exit)
+    if not data.splitlines() or data.splitlines()[0] != f"state={known(seen.tree)}".encode():
         raise TodoError("stale or unknown landing log state")
     if not re.fullmatch(rb"(?:0|[1-9]\d*)\n?", exit_data):
         raise TodoError("landing log needs a finished numeric exit sidecar")
-    return data, exit_data, int(exit_data)
+    failed = bool(int(exit_data))
+    if seen.promoted and failed:
+        raise TodoError("promoted candidate requires archived passing evidence")
+    return failed
 
 
-def cleanup_guard(facts: Facts, path: Path, expected: str, branch: str = "") -> bool:
-    """Whether an owned worktree exists to remove, refusing if removal could lose anything: commits
-    past expected, dirty files, durable .agent-local state, a nested worktree or a process inside."""
-    no_symlinks(path, facts.primary / ".worktrees")
+def unedited(ticket: Ticket, edited: bool | None) -> None:
+    """Refuse a ticket file that changed under land, where land is due to record a field in it."""
+    if known(edited):
+        raise TodoError(f"{ticket.id}: ticket changed during landing")
+
+
+def cleanup_registered(caller: Path, worktrees: Sequence[dict[str, str]], path: Path, branch: str = "") -> bool:
+    """Whether Git registers the owned worktree at path, refusing one cleanup must not touch: the
+    caller's own directory, a worktree with another nested under it, or a registration that is locked
+    or not on branch (detached, for the scratch). Nothing is read inside a path before this holds."""
     safety = tidy_safety()
-    if safety.inside(str(Path.cwd().resolve()), str(path)):
+    if safety.inside(str(caller), str(path)):
         raise TodoError(f"caller is inside cleanup path: {path}")
-    registrations = [item for item in facts.worktrees if Path(item["worktree"]).resolve() == path]
+    registrations = [item for item in worktrees if Path(item["worktree"]).resolve() == path]
     if any(safety.inside(item["worktree"], str(path)) and Path(item["worktree"]).resolve() != path
-           for item in facts.worktrees):
+           for item in worktrees):
         raise TodoError(f"nested worktree under {path}")
     if registrations:
         item = registrations[0]
         if (len(registrations) != 1 or "locked" in item or item["worktree"] != str(path)
                 or (item.get("branch") != f"refs/heads/{branch}" if branch else "detached" not in item)):
             raise TodoError(f"foreign or locked cleanup registration: {path}")
-    if not path.exists():
-        return bool(registrations)
-    if not registrations or not (path / ".git").is_file():
+    return bool(registrations)
+
+
+def cleanup_guard(worktrees: Sequence[dict[str, str]], removal: RemovalSeen, path: Path, expected: str,
+                  branch: str = "") -> bool:
+    """Whether an owned worktree exists to remove, refusing if removal could lose anything: commits
+    past expected, dirty files, durable .agent-local state, a nested worktree or a process inside."""
+    registered = cleanup_registered(removal.caller, worktrees, path, branch)
+    if not removal.exists:
+        return registered
+    if not registered or not removal.git_file:
         raise TodoError(f"foreign cleanup path: {path}")
-    if run(path, "rev-parse", "HEAD").strip() != expected:
+    if removal.head != expected:
         raise TodoError(f"unlanded commits at {path}")
-    if run(path, "status", "--porcelain=v1", "--untracked-files=all").strip():
+    if removal.dirty:
         raise TodoError(f"dirty cleanup path: {path}")
-    durable = safety.durable_entries(str(path))
-    if durable:
-        raise TodoError(f"durable local state at {path}: {', '.join(durable)}")
-    if any(safety.inside(proc.cwd, str(path)) for proc in safety.processes(lsof_output).values() if proc.cwd):
+    if removal.durable:
+        raise TodoError(f"durable local state at {path}: {', '.join(removal.durable)}")
+    if any(tidy_safety().inside(cwd, str(path)) for cwd in known(removal.cwds)):
         raise TodoError(f"live process under {path}")
     return True
-
-
-def finish_landing(facts: Facts, ticket: Ticket, candidate: str, failed: bool) -> str:
-    """After the log is accepted: archive the report, then remove only what the guards prove is safe.
-    A pass also deletes the worker and its branch and sets COMPLETE last, so a crash before that
-    leaves a ticket that land can finish; a failure keeps the worker branch for a corrected redispatch."""
-    worker = facts.workers[ticket.id]
-    scratch = scratch_path(facts, ticket)
-    fresh = gather(facts.dag)
-    scratch_exists = cleanup_guard(fresh, scratch, candidate)
-    worker_exists = False
-    reviewed = reviewed_commit(ticket)
-    if not failed:
-        worker_exists = cleanup_guard(fresh, worker.path, reviewed, worker.branch)
-        tip = run(facts.primary, "rev-parse", "--verify", f"refs/heads/{worker.branch}", allowed=(0, 128)).strip()
-        if tip and tip != reviewed:
-            raise TodoError("worker branch has unlanded commits")
-        if any(item.get("branch") == f"refs/heads/{worker.branch}" and item["worktree"] != str(worker.path)
-               for item in fresh.worktrees):
-            raise TodoError("worker branch checked out at foreign path")
-    if worker.report is None or worker.archive is None:
-        raise TodoError("missing builder report and archive")
-    archive_bytes(worker.archive, worker.report, facts.dag.parent / "reports")
-    land_fields(ticket, {"Report": str(worker.archive)})
-    if scratch_exists:
-        run(facts.primary, "worktree", "remove", str(scratch))
-    if failed:
-        return f"{ticket.id}: landing failed; retained {ticket.fields['Landing-Log']}; after-wave rebase then dispatch --gone\n"
-    if worker_exists:
-        cleanup_guard(gather(facts.dag), worker.path, reviewed, worker.branch)
-        run(facts.primary, "worktree", "remove", str(worker.path))
-    tip = run(facts.primary, "rev-parse", "--verify", f"refs/heads/{worker.branch}", allowed=(0, 128)).strip()
-    if tip:
-        if tip != reviewed:
-            raise TodoError("worker branch moved before deletion")
-        run(facts.primary, "branch", "-D", worker.branch)
-    land_fields(ticket, {"Stage": Stage.COMPLETE, "Completed-At": facts.now})
-    return f"{ticket.id}: COMPLETE; {candidate} on {facts.header['Feature-Branch']}\n"
 
 
 def check_landable(facts: Facts, ticket: Ticket, worker: Worker) -> str:
@@ -1865,65 +2016,401 @@ def check_landable(facts: Facts, ticket: Ticket, worker: Worker) -> str:
     return landed
 
 
-def landing_candidate(facts: Facts, ticket: Ticket, scratch: Path, landed: str, failure: str | None,
-                      log: Path | None) -> str:
-    """The commit to test and promote. A rerun finds it from the retained scratch, the Landed field or
-    the failed log's name; otherwise a new detached scratch at the feature tip receives the reviewed pick."""
-    worker = facts.workers[ticket.id]
-    attempt = ticket.fields.get("Dispatches", "0")
-    candidate = scratch_tip(facts, scratch)
-    if not candidate and landed:
-        candidate = landed.split()[0]
-    if not candidate and failure:
-        match = re.fullmatch(rf"{re.escape(ticket.id)}-{attempt}-([0-9a-f]{{40,64}})\.log", Path(failure).name)
-        if not match:
-            raise TodoError("failed landing has no owned candidate identity")
-        candidate = match[1]
-    if not candidate:
-        if log:
-            raise TodoError("missing scratch candidate; refusing supplied log")
-        if not worker.exists or not worker.tip:
-            raise TodoError("missing worker; dispatch --gone before landing")
-        if worker.planning_ids:
-            raise TodoError(f"{planning_ids_fix(worker)}: dispatch --gone, then record and review the amended commit")
-        run(facts.primary, "worktree", "add", "--detach", str(scratch), facts.feature_tip)
-        candidate = facts.feature_tip
-    if candidate != facts.feature_tip or landed or failure:
-        return candidate
-    # The scratch still sits at the feature tip. Either the pick has not happened yet, or the feature
-    # was already fast-forwarded to it and the Landed write was lost; then passing evidence must exist.
+# The landing decision, as six rules in the order land used to read and judge. Each takes what the
+# observer has read so far and names its step, refuses, or returns None for the next rule.
+
+def scratch_step(facts: Facts, ticket: Ticket, worker: Worker, seen: LandingSeen, log: Path | None) -> Step | None:
+    return None if landing_candidate(facts, ticket, worker, seen, log) else Step.SCRATCH
+
+
+def at_feature_tip(facts: Facts, ticket: Ticket, worker: Worker, seen: LandingSeen, candidate: str) -> bool:
+    """Whether the candidate is a scratch still at the feature tip, with nothing landed or failed. Either
+    the pick has not happened yet, or the feature was already fast-forwarded to it and the Landed write
+    was lost. The commit read after land's own pick is past that question, even at the feature tip."""
+    return (not seen.picked and candidate == facts.feature_tip and not ticket.fields.get("Landed")
+            and not landing_failure(ticket, worker))
+
+
+def pick_step(facts: Facts, ticket: Ticket, worker: Worker, seen: LandingSeen, log: Path | None) -> Step | None:
+    candidate = landing_candidate(facts, ticket, worker, seen, log)
+    if at_feature_tip(facts, ticket, worker, seen, candidate):
+        # A tip without the reviewed patch is picked; one that carries it was promoted, and then passing
+        # evidence must exist.
+        if not carries_reviewed_patch(ticket, seen):
+            if log:
+                raise TodoError("scratch has no picked candidate for supplied log")
+            return Step.PICK
+        if not seen.patch_archived:
+            raise TodoError("promoted patch lacks archived passing evidence")
+    candidate_patch(ticket, seen)
+    return None
+
+
+def ask_step(facts: Facts, ticket: Ticket, worker: Worker, seen: LandingSeen, log: Path | None) -> Step | None:
+    candidate, landed = landing_candidate(facts, ticket, worker, seen, log), ticket.fields.get("Landed", "")
+    if landed and (landed.split()[0] != candidate or not seen.promoted):
+        raise TodoError("Landed candidate does not match feature")
+    if (not seen.promoted and facts.feature_tip != candidate_patch(ticket, seen)
+            and not landing_failure(ticket, worker)):
+        raise TodoError("feature moved from candidate parent")
+    return None if evidence_log(facts, ticket, worker, seen, log) else Step.TEST
+
+
+def evidence_step(facts: Facts, ticket: Ticket, worker: Worker, seen: LandingSeen, log: Path | None) -> Step | None:
+    """Archive the accepted log, then act on its exit code: 0 promotes, any other code ejects the ticket."""
+    fields, reports = ticket.fields, facts.dag.parent / "reports"
+    failed = evidence_failed(seen)
+    archive = landing_archive(facts, ticket, landing_candidate(facts, ticket, worker, seen, log))
+    copies = known(seen.copies)
+    if seen.promoted and copies[0].data != seen.log:
+        raise TodoError("promoted candidate requires archived passing evidence")
+    # The log's copy comes before its sidecar's. Each is a plain file under reports/, and one that is
+    # there must be this evidence. The refusals are no_symlinks()'s, from what was read of the path.
+    for path, held, wanted in ((archive, copies[0], seen.log),
+                               (Path(str(archive) + ".exit"), copies[1], seen.log_exit)):
+        copy = known(held)
+        if known(copy.outside):
+            raise TodoError(f"owned path must stay under {reports}: {path}")
+        if known(copy.linked):
+            raise TodoError(f"symlink in owned path: {path}")
+        if copy.data is None:
+            return Step.EVIDENCE
+        if copy.data != wanted:
+            raise TodoError(f"archive collision: {path}")
+    if failed:
+        return None if fields.get("Landing-Log") == str(archive) else Step.FAILED_LOG
+    if not seen.promoted:
+        return Step.PROMOTE
+    if not fields.get("Landed"):
+        return Step.LANDED
+    return Step.COMPLETE if fields.get("Stage") == Stage.COMPLETE else None
+
+
+def removable(facts: Facts, ticket: Ticket, worker: Worker, seen: LandingSeen, log: Path | None) -> tuple[bool, bool]:
+    """Whether the scratch and the worker are there to remove, refusing what cleanup must not go past.
+    The worker and its branch stay after a failing log, so only a landing that passed judges them."""
+    candidate, reviewed = landing_candidate(facts, ticket, worker, seen, log), reviewed_commit(ticket)
+    worktrees = known(seen.worktrees)
+    failed = evidence_failed(seen)
+    scratch_exists = cleanup_guard(worktrees, known(seen.scratch_removal), scratch_beside(worker.path), candidate)
+    worker_exists = False
+    if not failed:
+        worker_exists = cleanup_guard(worktrees, known(seen.worker_removal), worker.path, reviewed, worker.branch)
+        if seen.branch_tip and seen.branch_tip != reviewed:
+            raise TodoError("worker branch has unlanded commits")
+        if any(item.get("branch") == f"refs/heads/{worker.branch}" and item["worktree"] != str(worker.path)
+               for item in worktrees):
+            raise TodoError("worker branch checked out at foreign path")
+    if worker.report is None or worker.archive is None:
+        raise TodoError("missing builder report and archive")
+    return scratch_exists, worker_exists
+
+
+def cleanup_step(facts: Facts, ticket: Ticket, worker: Worker, seen: LandingSeen, log: Path | None) -> Step | None:
+    """After the log is accepted: archive the report, then remove only what the guards prove is safe.
+    A pass also removes the worker; a failure keeps it and its branch for a corrected redispatch."""
+    failed = evidence_failed(seen)
+    if failed:
+        unedited(ticket, seen.failure_edited)
+    scratch_exists, worker_exists = removable(facts, ticket, worker, seen, log)
+    if seen.report_copy is not None and seen.report_copy != worker.report:
+        raise TodoError(f"archive collision: {worker.archive}")
+    if seen.report_copy is None or ticket.fields.get("Report") != str(worker.archive):
+        return Step.REPORT
+    unedited(ticket, seen.report_edited)
+    if scratch_exists:
+        return Step.REMOVE_SCRATCH
+    if failed:
+        return Step.EJECT
+    return Step.REMOVE_WORKER if worker_exists else None
+
+
+def branch_step(facts: Facts, ticket: Ticket, worker: Worker, seen: LandingSeen, log: Path | None) -> Step:
+    """Once the scratch and the worker are gone: delete the worker branch, then set COMPLETE last, so a
+    crash before that leaves a ticket that land can finish. The tip is the one read again after the
+    removals, whatever cleanup's first read showed: a branch that is there by then is deleted only at
+    the reviewed commit."""
+    tip = known(seen.branch_after)
+    if not tip:
+        return Step.COMPLETE
+    if tip != reviewed_commit(ticket):
+        raise TodoError("worker branch moved before deletion")
+    return Step.DELETE_BRANCH
+
+
+def landing_step(facts: Facts, ticket: Ticket, worker: Worker, seen: LandingSeen, log: Path | None) -> Step:
+    """The one next step of a landing, or a refusal, from the judged worker, the ticket and what
+    observe_landing() read. It starts no process. Nothing done is named again: each step is found
+    undone from the records, which is what makes a rerun after an interruption safe."""
+    check_landable(facts, ticket, worker)
+    return (scratch_step(facts, ticket, worker, seen, log) or pick_step(facts, ticket, worker, seen, log)
+            or ask_step(facts, ticket, worker, seen, log) or evidence_step(facts, ticket, worker, seen, log)
+            or cleanup_step(facts, ticket, worker, seen, log) or branch_step(facts, ticket, worker, seen, log))
+
+
+def observe_scratch(scratch: Path, worktrees: Sequence[dict[str, str]]) -> LandingSeen:
+    """Read only: the scratch's registration among worktrees, and inside a scratch that is land's own
+    whether it is clean and, when it is, its commit."""
+    seen = LandingSeen(listed=tuple(item for item in worktrees if Path(item["worktree"]).resolve() == scratch),
+                       exists=scratch.exists(), git_file=(scratch / ".git").is_file())
+    if not scratch_owned(scratch, seen):
+        return seen
+    seen = replace(seen, dirty=bool(run(scratch, "status", "--porcelain=v1", "--untracked-files=all").strip()))
+    return seen if seen.dirty else replace(seen, tip=run(scratch, "rev-parse", "--verify", "HEAD").strip())
+
+
+def observe_patch(facts: Facts, ticket: Ticket, worker: Worker, seen: LandingSeen, log: Path | None) -> LandingSeen:
+    """Read only: the reviewed commit's and the candidate's parents, and their diffs when each has the
+    one parent a pick leaves. A commit never changes, so each is read once; a pick clears what it read
+    of the commit the scratch sat at. Under a scratch at the feature tip that carries the reviewed
+    patch, also whether its log is archived; no other candidate's archive is looked at here."""
+    primary, reviewed = facts.primary, reviewed_commit(ticket)
+    candidate = landing_candidate(facts, ticket, worker, seen, log)
+    parents, diff = ("rev-list", "--parents", "-n", "1"), ("diff", "--no-ext-diff", "--no-textconv", "--binary")
     try:
-        candidate_patch(facts, ticket, candidate)
+        if seen.reviewed_parents is None:
+            seen = replace(seen, reviewed_parents=tuple(run(primary, *parents, reviewed).split()[1:]))
+        if seen.candidate_parents is None:
+            seen = replace(seen, candidate_parents=tuple(run(primary, *parents, candidate).split()[1:]))
+        if single_parent_patches(ticket, seen):
+            if seen.reviewed_diff is None:
+                seen = replace(seen, reviewed_diff=run(primary, *diff, known(seen.reviewed_parents)[0], reviewed))
+            if seen.candidate_diff is None:
+                seen = replace(seen, candidate_diff=run(primary, *diff, known(seen.candidate_parents)[0], candidate))
     except TodoError:
-        if log:
-            raise TodoError("scratch has no picked candidate for supplied log") from None
-        try:
-            run(scratch, "cherry-pick", reviewed_commit(ticket))
-        except TodoError:
-            run(scratch, "cherry-pick", "--abort", allowed=(0, 128))
+        # For a scratch still at the feature tip, a comparison that fails for any reason counts as no pick:
+        # the value stays unread, the pick rule finds no patch there, and the reads run again after the pick.
+        if not at_feature_tip(facts, ticket, worker, seen, candidate):
             raise
-        return run(scratch, "rev-parse", "HEAD").strip()
-    if not (facts.dag.parent / "reports" / f"{ticket.id}-{attempt}-{candidate}.log").is_file():
-        raise TodoError("promoted patch lacks archived passing evidence")
-    return candidate
+    if (seen.patch_archived is None and at_feature_tip(facts, ticket, worker, seen, candidate)
+            and carries_reviewed_patch(ticket, seen)):
+        seen = replace(seen, patch_archived=landing_archive(facts, ticket, candidate).is_file())
+    return seen
 
 
-def promote(facts: Facts, ticket: Ticket, scratch: Path, candidate: str, parent: str) -> None:
-    """Fast-forward the feature to a tested candidate, after confirming nothing moved since planning."""
+def observe_evidence(facts: Facts, ticket: Ticket, worker: Worker, seen: LandingSeen, log: Path | None) -> LandingSeen:
+    """Read only, and once: the log this landing rests on, its exit sidecar and the candidate's tree.
+    A log that is missing fails here as the file error it is."""
+    if seen.log is not None:
+        return seen
+    candidate = landing_candidate(facts, ticket, worker, seen, log)
+    source, sidecar = evidence_files(facts, known(evidence_log(facts, ticket, worker, seen, log)))
+    data, exit_data = source.read_bytes(), sidecar.read_bytes()
+    return replace(seen, log=data, log_exit=exit_data,
+                   tree=run(facts.primary, "rev-parse", f"{candidate}^{{tree}}").strip())
+
+
+def observe_copy(path: Path, root: Path, data: bytes | None = None) -> CopySeen:
+    """Read only: what no_symlinks() checks of one archive copy under root, and its bytes: data when
+    the caller read them already, else read here, and only at a path that stays under root and
+    passes no symlink."""
+    outside = not path.resolve().is_relative_to(root.resolve())
+    linked = any(part.is_symlink() for part in (path, *path.parents) if part.is_relative_to(root))
+    if data is None and not outside and not linked and path.is_file():
+        data = path.read_bytes()
+    return CopySeen(outside, linked, data)
+
+
+def observe_copies(facts: Facts, ticket: Ticket, worker: Worker, seen: LandingSeen, log: Path | None) -> LandingSeen:
+    """Read only, and once: the archive's copies of the accepted log and its exit sidecar. A promoted
+    candidate's log copy is read whatever its path and compared with the log first: its path is
+    looked at only once it is this log. The sidecar's copy waits for a plain log copy that is this
+    log: until then the log's copy is the one land writes or refuses."""
+    if seen.copies is not None:
+        return seen
+    reports = facts.dag.parent / "reports"
+    archive = landing_archive(facts, ticket, landing_candidate(facts, ticket, worker, seen, log))
+    data = None
+    if seen.promoted:
+        data = archive.read_bytes() if archive.is_file() else None
+        if data != seen.log:
+            return replace(seen, copies=(CopySeen(outside=None, linked=None, data=data), None))
+    held = observe_copy(archive, reports, data)
+    if held.outside or held.linked or held.data != seen.log:
+        return replace(seen, copies=(held, None))
+    return replace(seen, copies=(held, observe_copy(Path(str(archive) + ".exit"), reports)))
+
+
+def observe_removal(facts: Facts, worktrees: Sequence[dict[str, str]], path: Path, expected: str,
+                    branch: str = "") -> RemovalSeen:
+    """Read only: what cleanup_guard() judges of one owned worktree, refusing a symlink on the way to
+    it. git tidy's guards are loaded before the caller's directory is read, so guards that cannot be
+    loaded are reported first. Each later read waits for the one before it to leave the removal safe,
+    so the process list is read last and only for a worktree that is otherwise removable."""
+    no_symlinks(path, facts.primary / ".worktrees")
+    safety = tidy_safety()
+    removal = RemovalSeen(Path.cwd().resolve(), path.exists(), (path / ".git").is_file())
+    if not (cleanup_registered(removal.caller, worktrees, path, branch) and removal.exists and removal.git_file):
+        return removal
+    removal = replace(removal, head=run(path, "rev-parse", "HEAD").strip())
+    if removal.head != expected:
+        return removal
+    removal = replace(removal, dirty=bool(run(path, "status", "--porcelain=v1", "--untracked-files=all").strip()))
+    if removal.dirty:
+        return removal
+    removal = replace(removal, durable=safety.durable_entries(str(path)))
+    if removal.durable:
+        return removal
+    return replace(removal, cwds=tuple(proc.cwd for proc in safety.processes(lsof_output).values() if proc.cwd))
+
+
+def observe_cleanup(facts: Facts, ticket: Ticket, worker: Worker, seen: LandingSeen, log: Path | None) -> LandingSeen:
+    """Read only: what cleanup_step() judges, each part once, and each only after the rule before it
+    found nothing to refuse. Cleanup starts from freshly gathered worktrees. The worker and its branch
+    are read only for a landing that passed. The ticket file is read where land would record a field
+    that is already there: the failed log before the guards, the Report after them and after the
+    archive's copy of the report, which a rerun compares again."""
+    scratch, reviewed = scratch_beside(worker.path), reviewed_commit(ticket)
+    candidate = landing_candidate(facts, ticket, worker, seen, log)
+    failed = evidence_failed(seen)
+    if failed:
+        if seen.failure_edited is None:
+            seen = replace(seen, failure_edited=read(ticket.path) != ticket.text)
+        unedited(ticket, seen.failure_edited)
+    if seen.worktrees is None:
+        scratch_path(facts, ticket)  # a path that became a symlink since land began is refused before the gather
+        seen = replace(seen, worktrees=tuple(gather(facts.dag).worktrees))
+    worktrees = known(seen.worktrees)
+    if seen.scratch_removal is None:
+        seen = replace(seen, scratch_removal=observe_removal(facts, worktrees, scratch, candidate))
+    cleanup_guard(worktrees, known(seen.scratch_removal), scratch, candidate)
+    if not failed:
+        if seen.worker_removal is None:
+            seen = replace(seen, worker_removal=observe_removal(facts, worktrees, worker.path, reviewed, worker.branch))
+        cleanup_guard(worktrees, known(seen.worker_removal), worker.path, reviewed, worker.branch)
+        if seen.branch_tip is None:
+            seen = replace(seen, branch_tip=run(
+                facts.primary, "rev-parse", "--verify", f"refs/heads/{worker.branch}", allowed=(0, 128)).strip())
+    removable(facts, ticket, worker, seen, log)
+    if seen.report_edited is None:
+        archive = no_symlinks(known(worker.archive), facts.dag.parent / "reports")
+        seen = replace(seen, report_copy=archive.read_bytes() if archive.exists() else None)
+        if seen.report_copy == worker.report and ticket.fields.get("Report") == str(archive):
+            seen = replace(seen, report_edited=read(ticket.path) != ticket.text)
+    return seen
+
+
+def observe_landing(facts: Facts, ticket: Ticket, worker: Worker, seen: LandingSeen | None,
+                    log: Path | None) -> LandingSeen:
+    """Read only: fill a LandingSeen as far as landing_step() needs it to name the next step. Each
+    group of reads waits for the rule before it, so a refusal or a step ends the reads there, as it
+    did when land read and judged in turns. seen is None on the first pass; given the record of an
+    earlier pass, only what that record lacks is read."""
+    check_landable(facts, ticket, worker)
+    seen = seen or observe_scratch(scratch_path(facts, ticket), facts.worktrees)
+    if scratch_step(facts, ticket, worker, seen, log):
+        return seen
+    seen = observe_patch(facts, ticket, worker, seen, log)
+    if pick_step(facts, ticket, worker, seen, log):
+        return seen
+    if seen.promoted is None:
+        candidate = landing_candidate(facts, ticket, worker, seen, log)
+        archive = no_symlinks(landing_archive(facts, ticket, candidate), facts.primary)
+        contains = run(facts.primary, "merge-base", candidate, facts.feature_tip, allowed=(0, 1)).strip() == candidate
+        # With no log named, this is where a rerun settles on the archived log. A named log needs no look.
+        seen = replace(seen, promoted=contains, archived=archive.is_file() if log is None else None)
+    if ask_step(facts, ticket, worker, seen, log):
+        return seen
+    seen = observe_evidence(facts, ticket, worker, seen, log)
+    evidence_failed(seen)  # a log that is refused has no copy to read
+    seen = observe_copies(facts, ticket, worker, seen, log)
+    if evidence_step(facts, ticket, worker, seen, log):
+        return seen
+    seen = observe_cleanup(facts, ticket, worker, seen, log)
+    if cleanup_step(facts, ticket, worker, seen, log) or seen.branch_after is not None:
+        return seen
+    # Nothing is left to remove but the branch: its tip is read again here, whatever cleanup's first read showed.
+    return replace(seen, branch_after=run(
+        facts.primary, "rev-parse", "--verify", f"refs/heads/{worker.branch}", allowed=(0, 128)).strip())
+
+
+def promote(facts: Facts, ticket: Ticket, candidate: str, parent: str) -> None:
+    """Fast-forward the feature to a tested candidate, after confirming nothing moved since planning:
+    the feature tip, the worker as judged and as read, the ticket text and the scratch's commit."""
     fresh = gather(facts.dag)
     gather_write(fresh, [ticket.id])
     write_guard(fresh)
+    scratch = scratch_beside(facts.workers[ticket.id].path)
     if (fresh.feature_tip != parent or fresh.workers[ticket.id] != facts.workers[ticket.id]
-            or read(ticket.path) != ticket.text or scratch_tip(fresh, scratch) != candidate):
+            or fresh.workers_seen[ticket.id] != facts.workers_seen.get(ticket.id)
+            or read(ticket.path) != ticket.text
+            or scratch_tip(scratch, observe_scratch(scratch, fresh.worktrees)) != candidate):
         raise TodoError("identities changed before promotion")
     run(Path(facts.header["Feature-Worktree"]), "merge", "--ff-only", candidate)
+
+
+def act_landing(facts: Facts, ticket: Ticket, worker: Worker, seen: LandingSeen, log: Path | None,
+                step: Step) -> LandingSeen:
+    """Run the one step landing_step() named and return the record as that step left it. What a
+    command or a write made is taken from it, as land did before it kept a record; only the picked
+    commit's id is read, since Git chose it. The promotion and the worker's removal first check again
+    on freshly gathered facts. The scratch's removal rests on the guard cleanup ran when it began, and
+    the branch's deletion on the tip read just before it."""
+    primary, reports = facts.primary, facts.dag.parent / "reports"
+    scratch, reviewed = scratch_beside(worker.path), reviewed_commit(ticket)
+    candidate = landing_candidate(facts, ticket, worker, seen, log)
+    archive = landing_archive(facts, ticket, candidate)
+    match step:
+        case Step.SCRATCH:
+            run(primary, "worktree", "add", "--detach", str(scratch), facts.feature_tip)
+            # Nothing is read inside the new scratch before the pick: it is clean unless Git itself wrote there.
+            return LandingSeen(listed=({"worktree": str(scratch), "HEAD": facts.feature_tip, "detached": ""},),
+                               exists=True, git_file=True, tip=facts.feature_tip)
+        case Step.PICK:
+            try:
+                run(scratch, "cherry-pick", reviewed)
+            except TodoError:
+                run(scratch, "cherry-pick", "--abort", allowed=(0, 128))
+                raise
+            # The picked commit is a new candidate: its parents and diff are read next.
+            return replace(seen, tip=run(scratch, "rev-parse", "HEAD").strip(), candidate_parents=None,
+                           candidate_diff=None, picked=True)
+        case Step.EVIDENCE:
+            archive_bytes(archive, known(seen.log), reports)
+            archive_bytes(Path(str(archive) + ".exit"), known(seen.log_exit), reports)
+            # archive_bytes() refused any path that is not plain, and left these bytes at both.
+            return replace(seen, copies=(
+                CopySeen(outside=False, linked=False, data=seen.log),
+                CopySeen(outside=False, linked=False, data=seen.log_exit)))
+        case Step.FAILED_LOG:
+            land_fields(ticket, {"Landing-Log": str(archive)})
+            return replace(seen, failure_edited=False)
+        case Step.PROMOTE:
+            promote(facts, ticket, candidate, candidate_patch(ticket, seen))
+            return replace(seen, promoted=True)
+        case Step.LANDED:
+            land_fields(ticket, {"Landed": f"{candidate} on {facts.header['Feature-Branch']}"})
+            return seen
+        case Step.REPORT:
+            archive_bytes(known(worker.archive), known(worker.report), reports)
+            land_fields(ticket, {"Report": str(worker.archive)})
+            return replace(seen, report_copy=worker.report, report_edited=False)
+        case Step.REMOVE_SCRATCH:
+            run(primary, "worktree", "remove", str(scratch))
+            gone = RemovalSeen(known(seen.scratch_removal).caller, exists=False, git_file=False)
+            return replace(seen, listed=(), exists=False, git_file=False, dirty=None, scratch_removal=gone,
+                           worktrees=tuple(item for item in known(seen.worktrees) if item["worktree"] != str(scratch)))
+        case Step.REMOVE_WORKER:
+            # The guard again, on facts gathered just before the removal.
+            fresh = gather(facts.dag).worktrees
+            again = observe_removal(facts, fresh, worker.path, reviewed, worker.branch)
+            cleanup_guard(fresh, again, worker.path, reviewed, worker.branch)
+            run(primary, "worktree", "remove", str(worker.path))
+            gone = RemovalSeen(again.caller, exists=False, git_file=False)
+            return replace(seen, worker_removal=gone, worktrees=tuple(
+                item for item in known(seen.worktrees) if item["worktree"] != str(worker.path)))
+        case Step.DELETE_BRANCH:
+            run(primary, "branch", "-D", worker.branch)
+            return replace(seen, branch_after="")
+    raise AssertionError(f"land ends at {step}; it is not a step to run")
 
 
 def land(facts: Facts, ticket_id: str, log: Path | None) -> str:
     """Land one VERIFIED ticket so the feature branch only ever moves to a tested combination.
     Without --log: prepare the candidate and print the command for the agent's external test run.
     With --log: accept that run's log, then fast-forward (exit 0) or eject the ticket (nonzero).
-    Every step is idempotent, so after an interruption the agent reruns the same command."""
+    It observes, asks landing_step() for the one next step, runs it and repeats. No step that is done
+    is named again, so after an interruption the agent reruns the same command."""
     ticket = selected_tickets(facts, [ticket_id])[0]
     # Landing is serial: another ticket's retained scratch or unfinished landing must finish first.
     for other in facts.tickets:
@@ -1933,46 +2420,29 @@ def land(facts: Facts, ticket_id: str, log: Path | None) -> str:
     gather_write(facts, [ticket_id])
     write_guard(facts)
     worker = facts.workers[ticket_id]
-    landed = check_landable(facts, ticket, worker)
-    reports = facts.dag.parent / "reports"
-    scratch = scratch_path(facts, ticket)
-    failure = ticket.fields.get("Landing-Log") if worker.current_failure else None
-    candidate = landing_candidate(facts, ticket, scratch, landed, failure, log)
-    parent = candidate_patch(facts, ticket, candidate)
-    attempt = ticket.fields.get("Dispatches", "0")
-    archive = no_symlinks(reports / f"{ticket_id}-{attempt}-{candidate}.log", facts.primary)
-    promoted = run(facts.primary, "merge-base", candidate, facts.feature_tip, allowed=(0, 1)).strip() == candidate
-    if landed and (landed.split()[0] != candidate or not promoted):
-        raise TodoError("Landed candidate does not match feature")
-    if not promoted and facts.feature_tip != parent and not failure:
-        raise TodoError("feature moved from candidate parent")
-    if log is None:
-        # On a rerun, reuse the evidence already archived rather than asking for another test run.
-        if archive.is_file():
-            log = archive
-        elif failure:
-            log = Path(failure)
-        elif promoted:
-            raise TodoError("promoted candidate lacks archived passing evidence")
-        else:
+    seen: LandingSeen | None = None
+    taken: set[Step] = set()
+    while True:
+        seen = observe_landing(facts, ticket, worker, seen, log)
+        step = landing_step(facts, ticket, worker, seen, log)
+        if step in taken:
+            # No step is due twice in one call: named again, its act changed nothing, and asking again would not end.
+            raise AssertionError(f"landing step named twice: {step}")
+        taken.add(step)
+        if step == Step.TEST:
+            scratch, reports = scratch_beside(worker.path), facts.dag.parent / "reports"
             return (f"Scratch: {scratch}\nRun external wave-covering tests through longrun.sh with --dir "
                     f"{reports}.\nNext: python3 {shlex.quote(str(Path(__file__).resolve()))} "
                     f"land {shlex.quote(str(facts.dag))} {ticket_id} --log <log>\n")
-    data, exit_data, code = landing_evidence(facts, candidate, log)
-    if promoted and (code or not archive.is_file() or archive.read_bytes() != data):
-        raise TodoError("promoted candidate requires archived passing evidence")
-    archive_bytes(archive, data, reports)
-    archive_bytes(Path(str(archive) + ".exit"), exit_data, reports)
-    if code:
-        land_fields(ticket, {"Landing-Log": str(archive)})
-        return finish_landing(facts, ticket, candidate, True)
-    if not promoted:
-        promote(facts, ticket, scratch, candidate, parent)
-    if not landed:
-        land_fields(ticket, {"Landed": f"{candidate} on {facts.header['Feature-Branch']}"})
-    if ticket.fields.get("Stage") == Stage.COMPLETE:
-        return f"{ticket_id}: COMPLETE (unchanged)\n"
-    return finish_landing(facts, ticket, candidate, False)
+        if step == Step.EJECT:
+            return f"{ticket.id}: landing failed; retained {ticket.fields['Landing-Log']}; after-wave rebase then dispatch --gone\n"
+        if step == Step.COMPLETE:
+            if ticket.fields.get("Stage") == Stage.COMPLETE:
+                return f"{ticket_id}: COMPLETE (unchanged)\n"
+            candidate = landing_candidate(facts, ticket, worker, seen, log)
+            land_fields(ticket, {"Stage": Stage.COMPLETE, "Completed-At": facts.now})
+            return f"{ticket.id}: COMPLETE; {candidate} on {facts.header['Feature-Branch']}\n"
+        seen = act_landing(facts, ticket, worker, seen, log, step)
 
 
 def next_action(facts: Facts, ticket: Ticket, state: TicketState) -> str:
