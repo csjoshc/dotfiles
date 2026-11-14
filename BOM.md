@@ -193,7 +193,8 @@ Not links, on purpose:
 - `bootstrap-wsl.sh` creates the same five links under Linux `~/.config/git/`.
   WSL template selection and per-repository hook integration remain manual; see `docs/windows.md#packs-secrets-and-git`.
 - Clean install, in order: run `bootstrap.sh` for the links, set `init.templateDir`, then add the per-repo stubs through `/onboard` step 0g.
-- `~/.local/bin/gh` resolves before the real `gh` in each harness's shell environment.
+- `~/.local/bin/gh` must resolve before the real `gh` in a harness's shell environment; `dt` reports a shell where it does not (a `SHADOW   gh` line from the `guard` check, run from that shell).
+  Devin's command shells are one: Devin CLI 3000.12.57 puts `/opt/homebrew/bin` ahead of the PATH a login shell gives it, so `gh` there is the real binary and `merge-gate.py` and cc-safety-net are the only `gh` guards (checked 2026-11-14).
   Recognized merge, auto-merge and approval commands require terminal input and output plus typed confirmation.
 - `init.templateDir` points at `~/.config/git/template`; preserve a different existing template and integrate the guard only after approval.
 - New repositories inherit every executable stub in `git/template/hooks/` from the template.
@@ -204,6 +205,8 @@ Not links, on purpose:
 - The `reference-transaction` stub (same install rules as `pre-push`) runs `protect-refs` on every local ref update.
   A local `main`, `master` or `dev` may only move to a commit its remote-tracking ref already has, or delete nothing.
   Local merges, commits, `update-ref` and `branch -f` onto it fail; a pull after a reviewed merge passes.
+  A merge or pull of unreviewed work is refused before git writes the working tree, so there is nothing to clean up.
+  A refused cherry-pick, revert, rebase or `am` has changed the tree by then, and the message names its `--abort`.
   A repo with no remote-tracking ref for the branch passes.
   There are no exceptions: `~/dotfiles` is guarded like any other repository.
   A missing guard blocks only protected-branch updates, not every ref update.

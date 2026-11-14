@@ -6,6 +6,7 @@ import io
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -242,6 +243,132 @@ def test_tool_dir_on_main_still_blocks_local_merges(checkout: Path, cmd: str) ->
     assert in_dir(cmd, checkout / ".worktrees/feat", {}) == 0  # the same command on feat
 
 
+def install_ref_guard(repo: Path) -> Path:
+    """The template's reference-transaction stub in the repo's hooks, as `git init` leaves it on this machine."""
+    hook = repo / ".git/hooks/reference-transaction"
+    hook.parent.mkdir(exist_ok=True)
+    shutil.copy2(GATE.parents[2] / "git/template/hooks/reference-transaction", hook)
+    return hook
+
+
+def main_repo(path: Path) -> Path:
+    """A repo on main with one commit and no hooks: no template, so the machine's guards stay out."""
+    subprocess.run(["git", "init", "-q", "--template=", "-b", "main", str(path)], check=True)
+    subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "-C", str(path), "commit", "-q",
+                    "--allow-empty", "-m", "base"], check=True)
+    return path
+
+
+# Built once: the gate only reads these repos.
+@pytest.fixture(scope="module")
+def unguarded(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    return main_repo(tmp_path_factory.mktemp("unguarded") / "repo")
+
+
+def guard_home(home: Path) -> Path:
+    """A HOME that holds the shared ref guard where the template's stub looks for it."""
+    link = home / ".config/git/protect-refs"
+    link.parent.mkdir(parents=True)
+    link.symlink_to(GATE.parents[2] / "bin/guard/protect-refs.sh")
+    return home
+
+
+@pytest.fixture(scope="module")
+def guarded_repo(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, Path]:
+    repo = main_repo(tmp_path_factory.mktemp("guarded") / "repo")
+    install_ref_guard(repo)
+    return repo, guard_home(tmp_path_factory.mktemp("guard-home"))
+
+
+@pytest.fixture
+def guarded(guarded_repo: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch) -> Path:
+    """A repo on main with the ref guard's stub, judged from a HOME that holds the guard the stub runs."""
+    repo, home = guarded_repo
+    monkeypatch.setitem(ENV, "HOME", str(home))
+    return repo
+
+
+# The 2026-11-14 false block: a commit message that only mentions the command.
+PROSE_ABOUT_A_MERGE = "git commit -F - <<'EOF'\nfix the guard\n\nOn the main branch and git merge feat, the tree changed.\nEOF"
+
+
+# Where the ref guard is installed, git itself refuses an unreviewed merge or pull before it touches
+# the tree, for any caller. The gate then stops guessing those two from the command text.
+@pytest.mark.parametrize("cmd", ["git merge feat", "git merge --ff-only feat", "git pull origin feat", "git pull",
+                                 PROSE_ABOUT_A_MERGE])
+def test_merge_and_pull_on_main_are_left_to_an_installed_ref_guard(unguarded: Path, guarded: Path, cmd: str) -> None:
+    assert in_dir(cmd, unguarded, {}) == 2  # no guard in this repo: the text rule is the only layer
+    assert in_dir(cmd, guarded, {}) == 0
+
+
+@pytest.mark.parametrize("payload", [
+    {"tool_name": "Bash", "tool_input": {"command": "git merge feat"}, "cwd": "{repo}"},
+    {"tool_name": "exec", "tool_input": {"command": "git merge feat", "workdir": "{repo}"}},
+    {"tool_name": "bash", "tool_input": {"command": "git merge feat", "cwd": "{repo}"}},
+    {"tool_name": "write_to_process", "tool_input": {"text_input": "git merge feat", "bytes_input": "<CR>"},
+     "cwd": "{repo}"},
+], ids=["claude-bash", "codex-devin-exec-workdir", "omp-bash-cwd", "devin-typed"])
+def test_every_harness_payload_reaches_the_installed_ref_guard(guarded: Path, payload: dict) -> None:
+    assert run(json.loads(json.dumps(payload).replace("{repo}", str(guarded)))) == 0
+
+
+@pytest.mark.parametrize("cmd", [
+    "git rebase feat", "git cherry-pick feat", "git am x.patch", "git revert HEAD",  # no hook before the tree changes
+    "git push origin main", "git update-ref refs/heads/main HEAD", "git branch -f main feat",
+    "git checkout -B main feat",
+    "git -c core.hooksPath=/dev/null merge feat", "git merge --no-verify feat",
+])
+def test_an_installed_ref_guard_frees_nothing_but_merge_and_pull(guarded: Path, cmd: str) -> None:
+    # red-first: exempt preservation; the gate keeps every rule git cannot enforce before the tree changes
+    assert in_dir(cmd, guarded, {}) == 2
+
+
+def test_only_a_hook_git_will_run_counts_as_the_ref_guard(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    with_guard, without_guard = str(guard_home(tmp_path / "home")), str(tmp_path / "bare-home")
+    monkeypatch.setitem(ENV, "HOME", with_guard)
+    checkout = main_repo(tmp_path / "repo")
+    hook = checkout / ".git/hooks/reference-transaction"
+    hook.parent.mkdir(exist_ok=True)
+    hook.write_text("#!/bin/sh\nexit 0\n")
+    hook.chmod(0o755)
+    assert in_dir("git merge feat", checkout, {}) == 2  # some other hook
+    install_ref_guard(checkout).chmod(0o644)
+    assert in_dir("git merge feat", checkout, {}) == 2  # the stub, but git will not run it
+    hook.chmod(0o755)
+    assert in_dir("git merge feat", checkout, {}) == 0
+    monkeypatch.setitem(ENV, "HOME", without_guard)
+    assert in_dir("git merge feat", checkout, {}) == 2  # the stub would find no guard to run
+    monkeypatch.setitem(ENV, "HOME", with_guard)
+    subprocess.run(["git", "-C", str(checkout), "config", "core.hooksPath", str(checkout / "elsewhere")], check=True)
+    assert in_dir("git merge feat", checkout, {}) == 2  # git reads its hooks from somewhere else
+
+
+@pytest.mark.pure
+def test_a_guard_probe_that_fails_keeps_the_text_rule(monkeypatch) -> None:
+    # red-first: exempt preservation; an unanswered probe must never read as "the guard is there"
+    gate = load_gate()
+
+    def probe(_repo: str, *args: str) -> str:
+        if "--git-path" in args:
+            raise gate.ProbeFailed("git did not answer")
+        return "main"
+
+    monkeypatch.setattr(gate, "_git", probe)
+    assert gate.reason({"tool_name": "Bash", "tool_input": {"command": "git merge feat"}})
+
+
+# False blocks the gate still makes because it reads the command as text: a `|` inside quotes splits
+# it, and a heredoc body that `git commit -F -` reads is scanned as commands. Seen on 2026-11-14.
+@pytest.mark.xfail(strict=True, reason="needs the gate to read parsed commands, not the command string")
+@pytest.mark.parametrize("cmd", [
+    "rg -n 'gh pr merge|git push|git merge' notes.md | head -5",
+    PROSE_ABOUT_A_MERGE,
+], ids=["quoted-search-pattern", "commit-message-prose"])
+def test_text_that_only_names_a_guarded_command_passes_without_a_ref_guard(unguarded: Path, cmd: str) -> None:
+    # red-first: exempt; pins known false blocks until the gate can tell a command from its data
+    assert in_dir(cmd, unguarded, {}) == 0
+
+
 def test_github_mcp_merge_and_approve_are_blocked() -> None:
     assert run({"tool_name": "mcp__github__merge_pull_request", "tool_input": {}}) == 2
     # Codex 0.163 namespaces MCP tools as mcp__<server>__<tool>; verified live.
@@ -350,7 +477,7 @@ def test_every_guard_protects_the_same_branches():
     root = GATE.parents[2]
     spellings = {
         "bin/guard/protect-branches.sh": r"^\s*(refs/heads/\S+)\) ;;$",
-        "bin/guard/protect-refs.sh": r'case "\$b" in ([\w|]+)\)',
+        "bin/guard/protect-refs.sh": r'^protected\(\) \{ case "\$1" in ([\w|]+)\)',
         "git/template/hooks/reference-transaction": r"refs/heads/\(([\w|]+)\)\$",
         "skills/hooks/merge-gate.py": r"^PROTECTED = \{(.+)\}$",
     }
@@ -450,6 +577,47 @@ def test_skipping_git_hooks_is_blocked(cmd: str) -> None:
 def test_hook_lookalikes_pass(cmd: str) -> None:
     # red-first: exempt; false-positive guards for the new check, so they pass before it too.
     assert shell(cmd, tool="Bash") == 0, cmd
+
+
+# Setting core.hooksPath points git at another hooks directory and so skips every local guard; reading it does not.
+@pytest.mark.parametrize("cmd", [
+    "git config core.hooksPath", "git config get core.hooksPath",
+    "git config --show-origin core.hooksPath", "git config --show-scope core.hooksPath",
+    "git config --local core.hooksPath", "git config -f .git/config core.hooksPath",
+    "git config --type=path core.hooksPath", "git config --type path core.hooksPath",
+    "git -C /repo config --show-origin core.hooksPath",
+    "ls .git/hooks | rg -v sample; git config core.hooksPath",
+])
+def test_reading_hooks_path_is_allowed(cmd: str) -> None:
+    assert shell(cmd) == 0, cmd
+
+
+@pytest.mark.parametrize("cmd", [
+    "git config --get core.hooksPath", "git config --get-all core.hooksPath",
+    "git config --default none --get core.hooksPath", "git config --list", "git config get user.name",
+])
+def test_hooks_path_reads_that_always_passed_still_pass(cmd: str) -> None:
+    # red-first: exempt preservation; these read flags were allowed before the bare read was
+    assert shell(cmd) == 0, cmd
+
+
+@pytest.mark.parametrize("cmd", [
+    "git config core.hooksPath /dev/null", "git config --global core.hooksPath ~/hooks",
+    "git config --local core.hooksPath .husky", "git config -f .git/config core.hooksPath /dev/null",
+    "git config --add core.hooksPath /dev/null", "git config --replace-all core.hooksPath /dev/null",
+    "git config --unset core.hooksPath", "git config --unset-all core.hooksPath",
+    "git config set core.hooksPath /dev/null", "git config unset core.hooksPath",
+    "git config --show-origin core.hooksPath /dev/null",
+    "git -c core.hooksPath=/dev/null commit -m x",
+    "GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=/dev/null git commit -m x",
+])
+def test_setting_hooks_path_is_blocked(cmd: str) -> None:
+    # red-first: exempt preservation; allowing reads must not let a write through
+    assert shell(cmd) == 2, cmd
+
+
+def test_a_write_option_beside_a_read_option_is_a_write() -> None:
+    assert shell("git config --get --add core.hooksPath /dev/null") == 2
 
 
 # Devin's exec takes an env map beside the command, so the same opt-outs can arrive there.

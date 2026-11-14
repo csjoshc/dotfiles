@@ -55,6 +55,67 @@ check_primary() {
   printf '%s\n' "$changes" | head -5 | sed 's/^/  /' >&2
 }
 
+protected() { case "$1" in main|master|dev) return 0 ;; esac; return 1; }
+
+# True when one of the remote tips in $2 already holds commit $1.
+reviewed() {
+  for r in $2; do
+    if [ "$r" = "$1" ] || git merge-base --is-ancestor "$1" "$r" 2>/dev/null; then return 0; fi
+  done
+  return 1
+}
+
+# The commits a pull will merge: the FETCH_HEAD lines (on stdin) not marked not-for-merge.
+# A function, because macOS /bin/sh (bash 3.2) cannot parse a case inside $(...).
+fetched_for_merge() {
+  while IFS= read -r line; do
+    case "$line" in *"${tab}not-for-merge${tab}"*) ;; *) printf '%s\n' "${line%%"$tab"*}" ;; esac
+  done
+}
+
+# git merge and git pull write ORIG_HEAD before they touch the working tree, so unreviewed work is
+# refused here with the tree intact. The branch check below only fires after a fast-forward has
+# rewritten the files (with no MERGE_HEAD to abort), and never for a merge that stops on a conflict.
+merging_unreviewed() {
+  on=$(git symbolic-ref -q --short HEAD) || return 1
+  protected "$on" || return 1
+  remotes=$(git for-each-ref --format='%(objectname)' "refs/remotes/*/$on")
+  [ -n "$remotes" ] || return 1
+  gitdir=$(git rev-parse --absolute-git-dir) || return 1
+  # A rebase writes ORIG_HEAD after it has moved the tree; refusing it here would strand it.
+  [ -d "$gitdir/rebase-merge" ] || [ -d "$gitdir/rebase-apply" ] && return 1
+  case "$GIT_REFLOG_ACTION" in
+    merge\ *) incoming=${GIT_REFLOG_ACTION#merge } ;;
+    *) incoming=$(fetched_for_merge 2>/dev/null <"$gitdir/FETCH_HEAD") ;;
+  esac
+  set -f  # a merge target may be any revision expression, and its characters must not glob
+  for name in $incoming; do
+    commit=$(git rev-parse -q --verify "$name^{commit}") || continue
+    reviewed "$commit" "$remotes" && continue
+    echo "BLOCKED [ref-guard]: $on may only take commits its remote already has, and $name is not one. Nothing was changed. Open a PR and pull after it merges." >&2
+    return 0
+  done
+  set +f
+  return 1
+}
+
+# The abort for what the refused command left half done in this worktree, if anything.
+undo_hint() {
+  if [ -e "$here/MERGE_HEAD" ]; then echo " Undo the half-done merge: git merge --abort"
+  elif [ -e "$here/CHERRY_PICK_HEAD" ]; then echo " Undo the half-done cherry-pick: git cherry-pick --abort"
+  elif [ -e "$here/REVERT_HEAD" ]; then echo " Undo the half-done revert: git revert --abort"
+  elif [ -e "$here/rebase-apply/applying" ]; then echo " Undo the half-done am: git am --abort"
+  elif [ -d "$here/rebase-merge" ] || [ -d "$here/rebase-apply" ]; then echo " Undo the half-done rebase: git rebase --abort"
+  fi
+}
+
+case "$nl$input$nl" in
+  *" ORIG_HEAD$nl"*)
+    case "${GIT_REFLOG_ACTION-}" in
+      merge\ *|pull|pull\ *) merging_unreviewed && exit 1 ;;
+    esac ;;
+esac
+
 held=
 case "$input" in
   *" refs/heads/"*)
@@ -93,18 +154,14 @@ while read -r old new ref; do
     status=1
     continue
   fi
-  case "$b" in main|master|dev) ;; *) continue ;; esac
+  protected "$b" || continue
   if [ "$new" = "$zero" ]; then
     echo "BLOCKED [ref-guard]: cannot delete $b locally." >&2; status=1; continue
   fi
   remotes=$(git for-each-ref --format='%(objectname)' "refs/remotes/*/$b")
   [ -n "$remotes" ] || continue
-  ok=false
-  for r in $remotes; do
-    if [ "$r" = "$new" ] || git merge-base --is-ancestor "$new" "$r" 2>/dev/null; then ok=true; break; fi
-  done
-  [ "$ok" = true ] && continue
-  echo "BLOCKED [ref-guard]: $b may only move to a commit its remote already has. Open a PR and pull after it merges. If a merge was left half done, run: git merge --abort" >&2
+  reviewed "$new" "$remotes" && continue
+  echo "BLOCKED [ref-guard]: $b may only move to a commit its remote already has. Open a PR and pull after it merges.$(undo_hint)" >&2
   status=1
 done <<EOF
 $input

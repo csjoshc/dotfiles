@@ -12,6 +12,18 @@ Shell globs like `cat ~/.ssh/*` and runtime-built paths bypass it.
 A blocked command tells the agent why.
 When one blocks real work, add a rule to `config/cc-safety-net/policy.json` or report upstream.
 
+### Known false blocks
+
+The built-in rule `secret.pattern.env-variant` takes a word that starts with `.env.` for a dotenv file (seen 2026-11-14).
+
+| Blocked | Use instead |
+|---|---|
+| `yq '.env.TRUFFLEHOG_IMAGE' file.yml` | `yq '.["env"].TRUFFLEHOG_IMAGE' file.yml` |
+| A `<<EOF` heredoc whose text holds the word `.env.` | `<<'EOF'`, the right delimiter for text anyway |
+
+Its only switch turns the rule off for real files such as `.env.production` too, so it stays on.
+`tests/bootstrap/secrets_gates_test.py` pins both cases and fails when upstream narrows the rule.
+
 ## Update and verify
 
 ```sh
