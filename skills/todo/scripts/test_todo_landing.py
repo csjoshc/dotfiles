@@ -388,6 +388,17 @@ def test_landing_preconditions_refuse_before_any_step(tmp_path, problem):
     assert refusal(tmp_path, moment, differs, seen) == reason
 
 
+def test_a_message_that_names_planning_ids_stops_only_a_landing_without_its_scratch(tmp_path):
+    # The commit was recorded and VERIFIED before land refused such a message. Land refuses where it would add
+    # the scratch, so a landing that has its scratch goes on as it would have.
+    named = {"message": "A: add value\n\n"}
+    assert refusal(tmp_path, "verified", named) == (
+        "commit message names planning ids (A); they are local bookkeeping and stay off GitHub, so amend the "
+        "message to drop them: dispatch --gone, then record and review the amended commit")
+    assert step(tmp_path, "scratch-added", **named) == "pick"
+    assert step(tmp_path, "picked", **named) == "ask for the test run"
+
+
 def test_landing_is_serial_and_a_failed_combination_never_moves_the_feature(tmp_path):
     # red-first: exempt preservation; what land did for two tickets on real Git
     # Ticket B may not start while A holds a scratch, nor while A is promoted and not yet COMPLETE. Land

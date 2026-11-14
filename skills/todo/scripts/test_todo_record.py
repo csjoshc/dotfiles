@@ -105,6 +105,9 @@ CONTRADICTIONS: dict[str, tuple[str, dict[str, Any], str, str]] = {
                     SHA, "A: foreign Landing-Log attempt: {reports}/B-1-failed.log"),
     "symlink-exit": ("one-commit", BUILT, SHA,
                      "owned path must stay under {reports}: {reports}/A-1-failed.log.exit"),
+    "planning-id": ("one-commit", {**BUILT, "message": "A: builder work\n\nImplements ADR-7.\n\n"}, SHA,
+                    "A: commit message names planning ids (A, ADR-7); they are local bookkeeping and stay off "
+                    "GitHub, so amend the message to drop them"),
 }
 
 

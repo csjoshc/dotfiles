@@ -159,8 +159,8 @@ PREFLIGHT = {
     "overlap": "A, B: overlapping Files",
     "parent-path": "A, B: overlapping Files",
     "case-alias": "A, B: overlapping Files",
-    "medium": "A, B: only low Risk tickets may run together",
-    "high": "A, B: only low Risk tickets may run together",
+    "medium": "A, B: a high Risk ticket runs solo",
+    "high": "A, B: a high Risk ticket runs solo",
     "dependency": "B: Depends-On must be COMPLETE",
     "gate": "B: a gate is reviewed with brief gate, not dispatched",
     "foreign-branch": "B: worker ownership differs: expected {root}/repo/.worktrees/example-b on feature-b",
@@ -178,14 +178,17 @@ PREFLIGHT = {
 
 @pytest.mark.parametrize("problem", PREFLIGHT)
 def test_a_wave_refuses_whole_for_each_preflight_problem(root, problem):
-    # red-first: exempt preservation; the reasons dispatch gave for each wave before the split
+    # red-first: exempt preservation; the reasons dispatch gave before the split, and main's for a high Risk ticket
     b, dag = ticket(root, "b"), root / hand_built.DAG
     worker = "absent"
     observed: dict[str, str] = {}
     if problem in {"overlap", "parent-path", "case-alias"}:
         edit(b, "b.py", {"overlap": "a.py", "parent-path": "a.py/child", "case-alias": "A.py"}[problem])
     elif problem in {"medium", "high"}:
-        edit(b, "Risk: low", f"Risk: {problem}")
+        # B is high Risk, beside a low Risk ticket and beside a medium one.
+        edit(b, "Risk: low", "Risk: high")
+        if problem == "medium":
+            edit(ticket(root), "Risk: low", "Risk: medium")
     elif problem == "dependency":
         edit(b, "Depends-On: []", "Depends-On: [A]")
     elif problem in {"gate", "foreign-branch"}:
@@ -211,6 +214,24 @@ def test_a_wave_refuses_whole_for_each_preflight_problem(root, problem):
         observed = {"write": "baseline-unfinished"}
     reason = refusal(root, ["A", "B"], {"A": ("absent", {}), "B": (worker, {})}, **observed)
     assert reason == PREFLIGHT[problem].format(**paths(root))
+
+
+@pytest.mark.parametrize("risks", ["low+medium", "medium+medium", "low+high", "high+medium", "high+high"])
+def test_a_wave_runs_together_unless_a_ticket_is_high_risk(root, risks):
+    # red-first: exempt preservation; the wave rule is the one main has; its real-git test left for this one
+    new: dict[str, tuple[str, dict[str, Any]]] = {"A": ("absent", {}), "B": ("absent", {})}
+    for name, risk in zip("ab", risks.split("+"), strict=True):
+        if risk != "low":
+            edit(ticket(root, name), "Risk: low", f"Risk: {risk}")
+    if "high" in risks:
+        assert refusal(root, ["A", "B"], new) == "A, B: a high Risk ticket runs solo"
+        # Solo, each of the two is dispatched.
+        assert [[change.operation for change in plan(root, [name], new)] for name in "AB"] == [["create"], ["create"]]
+    else:
+        # Their Files are disjoint (a.py, b.py): both workers are cut in one wave.
+        changes = plan(root, ["A", "B"], new)
+        assert [(change.ticket.id, change.operation, change.updates["Stage"]) for change in changes] == [
+            ("A", "create", "BUILD"), ("B", "create", "BUILD")]
 
 
 WITH_REPORT: dict[str, Any] = {"current_report": b"report"}
@@ -280,3 +301,49 @@ def test_a_landing_failure_authorizes_only_the_unchanged_patch(root):
     edit(ticket(root), "A-1-report.md", "A-2-report.md")
     assert refusal(root, ["A"], {"A": ("one-commit", EVIDENCE)}, gone=True) == (
         "A: returned ticket needs failed review, changed hash or landing failure")
+
+
+# What Git prints for the builder's one commit, and the planning ids that message names.
+NAMED = {
+    "feat: add value\n\nUnblocks B, per ADR-12.\n\n": ("ADR-12", "B"),
+    "AP-3: add value\n\n": ("AP-3",),
+    "A: add value\n\n": ("A",),
+}
+AMEND = ("commit message names planning ids ({ids}); they are local bookkeeping and stay off GitHub, "
+         "so amend the message to drop them")
+
+
+def test_a_commit_message_that_names_planning_ids_is_refused_until_it_is_amended(tmp_path):
+    def verified(drive, message):
+        """Ticket A recorded COMPLETE and VERIFIED in a drive of its own, as a commit from before the check:
+        only its message differs."""
+        return hand_built.landing_state("verified", tmp_path.resolve() / drive, message=message)
+
+    result = todo.parse_records(f"RESULT: A COMPLETE {SHA}")
+    for number, (message, ids) in enumerate(NAMED.items()):
+        state = verified(f"named-{number}", message)
+        assert state.worker.planning_ids == ids
+        root = state.facts.primary.parent
+        fix, before = AMEND.format(ids=", ".join(ids)), snapshot(root)
+        # Landing refuses before it adds a scratch, and so before any step.
+        with pytest.raises(todo.TodoError) as refused:
+            todo.landing_step(state.facts, state.ticket, state.worker, state.seen, state.log)
+        assert str(refused.value) == f"{fix}: dispatch --gone, then record and review the amended commit"
+        # The same result is not recorded again; the builder gets the BUILD line to record instead.
+        with pytest.raises(todo.TodoError) as refused:
+            todo.plan_record(state.facts, result)
+        assert str(refused.value) == f"A: {fix}\nRESULT: A BUILD {fix}"
+        assert snapshot(root) == before
+        # The refusal is not a dead end: the returned ticket may be dispatched again, to amend the message.
+        (change,) = todo.plan_dispatch(state.facts, ["A"], gone=True)
+        assert (change.operation, change.updates["Dispatches"]) == ("", "2")
+        assert "You are resuming a ticket" in change.output
+    # A token after a slash names a committed file, the stable pointer a message may need.
+    for number, message in enumerate((hand_built.MESSAGE, "docs: add docs/ADR-12.md and move notes/A.md\n\n")):
+        state = verified(f"unnamed-{number}", message)
+        assert state.worker.planning_ids == ()
+        assert todo.landing_step(state.facts, state.ticket, state.worker, state.seen, state.log) == "create the scratch"
+        assert [change.updates for change in todo.plan_record(state.facts, result)] == [{}]
+        with pytest.raises(todo.TodoError) as refused:
+            todo.plan_dispatch(state.facts, ["A"], gone=True)
+        assert str(refused.value) == "A: returned ticket needs failed review, changed hash or landing failure"

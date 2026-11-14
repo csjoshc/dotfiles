@@ -18,16 +18,20 @@ TICKETS = "repo/.agent-local/tickets"
 TEMPLATES = (Path(__file__).resolve().parents[1] / "references/execution-templates.md").read_text()
 # Stands in for the repository's one commit; the record check passes the real one.
 TIP = "a" * 40
+# And for that commit's tree, which a feature keeps for as long as only empty commits are added to it.
+TIP_TREE = "4" * 40
 # Stand-ins for the commits of a drive in flight: the builder's commit on TIP, a second one on top of it,
 # the feature tip once another ticket landed, the builder's commit rebased onto that, the patch id of the
 # builder's commit, and the patch id of a rebased commit that no longer carries the same change.
 SHA, EXTRA, MOVED, REBASED, PATCH, CHANGED = "b" * 40, "c" * 40, "d" * 40, "e" * 40, "f" * 40, "9" * 40
 NOW = "2026-11-05T12:00:00.000000+00:00"
+# What Git prints (`log -1 --format=%B`) for the builder's commit: the message it was made with, and a newline.
+MESSAGE = "feat: add value\n\n"
 
 ON_FEATURE = {"branch": "refs/heads/feature"}
 # None is a value the observer did not read: nothing inside a path that is not a registered directory,
 # and not whether it is a directory either when Git does not list it.
-NOT_ENTERED = {"branch": None, "tip": None, "dirty": None}
+NOT_ENTERED = {"branch": None, "tip": None, "tree": None, "dirty": None}
 UNREGISTERED = {"registered": False, "is_dir": None, **NOT_ENTERED}
 # state: the directory the DAG names as Feature-Worktree, what `git worktree list` adds to the feature
 # worktree's path and HEAD, and the FeatureSeen fields that differ from the healthy record.
@@ -37,7 +41,7 @@ FEATURE_STATES: dict[str, tuple[str, dict[str, str], dict[str, Any]]] = {
     "another-branch": ("feature", {"branch": "refs/heads/elsewhere"}, {"branch": "elsewhere"}),
     "detached": ("feature", {"detached": ""}, {"branch": ""}),
     "dirty": ("feature", ON_FEATURE, {"dirty": True}),
-    "default-branch": ("feature", ON_FEATURE, {"default": "feature"}),
+    "default-branch": ("feature", ON_FEATURE, {"default": "refs/remotes/origin/feature"}),
     "never-added": ("absent", ON_FEATURE, UNREGISTERED),
     "directory-gone": ("feature", {**ON_FEATURE, "prunable": "gitdir file points to non-existent location"},
                        {"is_dir": False, **NOT_ENTERED}),
@@ -52,17 +56,19 @@ class FeatureState:
     seen: Any  # todo.FeatureSeen
 
 
-def feature_state(name: str, root: Path, tip: str = TIP, feature_tip: str = "") -> FeatureState:
+def feature_state(name: str, root: Path, tip: str = TIP, feature_tip: str = "", tree: str = "") -> FeatureState:
     """The records of one FEATURE_STATES entry, for the repository under root whose one commit is tip;
-    feature_tip is the feature branch's commit once it has moved on from there."""
+    feature_tip is the feature branch's commit once it has moved on from there, and tree that commit's
+    tree. Left out, the tree is the stand-in for it: the candidate's from the promotion on, TIP_TREE before."""
     directory, listed, differs = FEATURE_STATES[name]
+    tree = tree or (TREE if feature_tip in {CANDIDATE, LATER} else TIP_TREE)
     header = {"Feature-Worktree": f"{root}/{directory}", "Feature-Branch": "feature",
               "Baseline-Log": f"{(root / DAG).parent}/base.log"}
     worktrees = [{"worktree": f"{root}/repo", "HEAD": tip, "branch": "refs/heads/main"},
                  {"worktree": f"{root}/feature", "HEAD": feature_tip or tip, **listed},
                  {"worktree": f"{root}/other", "HEAD": tip, "branch": "refs/heads/other"}]
-    healthy = {"default": "main", "registered": True, "is_dir": True, "branch": "feature",
-               "tip": feature_tip or tip, "dirty": False}
+    healthy = {"default": "refs/remotes/origin/main", "registered": True, "is_dir": True, "branch": "feature",
+               "tip": feature_tip or tip, "tree": tree, "dirty": False}
     return FeatureState(header, worktrees, todo.FeatureSeen(**{**healthy, **differs}))
 
 
@@ -108,17 +114,18 @@ def worker_path(root: Path, ticket_id: str = "A") -> Path:
 
 
 def worker_states(root: Path, ticket_id: str = "A", tip: str = TIP, sha: str = SHA, extra: str = EXTRA,
-                  moved: str = MOVED, rebased: str = REBASED, patch: str = PATCH,
-                  changed: str = CHANGED) -> dict[str, tuple[list[dict[str, str]], dict[str, Any]]]:
+                  moved: str = MOVED, rebased: str = REBASED, patch: str = PATCH, changed: str = CHANGED,
+                  message: str = MESSAGE) -> dict[str, tuple[list[dict[str, str]], dict[str, Any]]]:
     """state: what `git worktree list` holds for the ticket's worker path and branch, and the WorkerSeen
-    fields the observer fills from Git. The file fields (reports, landing log) are the caller's to add."""
+    fields the observer fills from Git. The file fields (reports, landing log) are the caller's to add.
+    The commit's message is read only for a branch that counts as one commit past Base."""
     path, branch = str(worker_path(root, ticket_id)), f"feature-{ticket_id.lower()}"
     ref = {"branch": f"refs/heads/{branch}"}
     here = {"worktree": path, "HEAD": tip, **ref}
     built_here = {**here, "HEAD": sha}
     none = {"exists": False, "git_file": False, "tip": ""}
     fresh = {"exists": True, "git_file": True, "tip": tip, "branch": branch, "dirty": False, "commits": ()}
-    built = {**fresh, "tip": sha, "commits": (f"{sha} {tip}",)}
+    built = {**fresh, "tip": sha, "commits": (f"{sha} {tip}",), "message": message}
     moved_on = {**fresh, "tip": rebased, "commits": (f"{rebased} {moved}", f"{moved} {tip}"),
                 "reviewed": (f"{sha} {tip}",), "rebased": (f"{rebased} {moved}",)}
     return {
@@ -127,7 +134,7 @@ def worker_states(root: Path, ticket_id: str = "A", tip: str = TIP, sha: str = S
         "one-commit": ([built_here], built),
         "dirty": ([built_here], {**built, "dirty": True}),
         "two-commits": ([{**here, "HEAD": extra}],
-                        {**built, "tip": extra, "commits": (f"{extra} {sha}", f"{sha} {tip}")}),
+                        {**built, "tip": extra, "commits": (f"{extra} {sha}", f"{sha} {tip}"), "message": None}),
         "locked": ([{**here, "locked": ""}], {**fresh, **OUTSIDE}),
         "detached": ([{"worktree": path, "HEAD": sha, "detached": ""}], {**built, **OUTSIDE}),
         "foreign-registration": ([{"worktree": f"{root}/foreign", "HEAD": tip, **ref}],
@@ -136,7 +143,8 @@ def worker_states(root: Path, ticket_id: str = "A", tip: str = TIP, sha: str = S
         "branch-only": ([], {**none, "tip": tip, "commits": ()}),
         "taken-path": ([{"worktree": path, "HEAD": tip, "branch": "refs/heads/someone-else"}],
                        {**none, "exists": True, "git_file": True}),
-        "rebased": ([{**here, "HEAD": rebased}], {**moved_on, "patch_ids": (patch, patch)}),
+        # The rebased commit carries the reviewed patch, so it counts as the one commit: its message is read.
+        "rebased": ([{**here, "HEAD": rebased}], {**moved_on, "patch_ids": (patch, patch), "message": message}),
         "rebased-changed": ([{**here, "HEAD": rebased}], {**moved_on, "patch_ids": (patch, changed)}),
         # The same branch on a ticket whose landing did not fail: nothing asks which patch it carries.
         "rebased-unasked": ([{**here, "HEAD": rebased}], {**moved_on, "reviewed": None, "rebased": None}),
@@ -160,7 +168,7 @@ def worker_state(name: str, root: Path, ticket_id: str = "A", *, entered: bool =
                  landing_exit: str | None = None, **commits: str) -> WorkerState:
     """The records of one worker_states() entry, with the files the observer read beside Git.
     entered=False is the same worker on a ticket whose own fields already show a problem, so that
-    no command ran inside the path."""
+    no command ran inside the path. commits are worker_states()'s: the real commits, and the message."""
     listed, fields = worker_states(root, ticket_id, **commits)[name]
     if not entered:
         fields = {**fields, **OUTSIDE}
@@ -296,12 +304,13 @@ READS = ("scratch", "patch", "promotion", "evidence", "cleanup", "branch")
 #   read: the last of READS in the record
 #   parent: the feature tip the candidate was picked onto; MOVED when another ticket landed after the dispatch
 #   attempt: the dispatch count in the archive names; "0" for a ticket from before Dispatches and Ticket-Hash
+#   message: what Git prints for the builder's commit message
 #   edits: (old, new) texts replaced in the ticket file once land's fields are in it
 #   observed: the feature and write states write_facts() takes, when the drive is not a healthy one
 UNLANDED: dict[str, Any] = {
     "scratch": "", "feature": TIP, "archived": (), "code": 0, "supplied": False, "landed": False, "failed": False,
     "complete": False, "report": "worker", "worker": "one-commit", "entered": True, "read": "scratch",
-    "parent": TIP, "attempt": "1", "edits": (), "observed": {}}
+    "parent": TIP, "attempt": "1", "message": MESSAGE, "edits": (), "observed": {}}
 _PICKED = {"scratch": CANDIDATE, "read": "promotion"}
 _TESTED = {**_PICKED, "supplied": True, "read": "evidence"}
 _ARCHIVED = {**_PICKED, "archived": ("log", "exit"), "read": "evidence"}
@@ -377,11 +386,11 @@ def landing_state(name: str, root: Path, **differs: Any) -> LandingState:
     if world["worker"] in {"branch", "directory-gone"}:
         stale = [{**registered, "prunable": "gitdir file points to non-existent location"}]
         worker = WorkerState(stale if world["worker"] == "directory-gone" else [], todo.WorkerSeen(
-            exists=False, git_file=False, tip=SHA, commits=(f"{SHA} {TIP}",), **files))
+            exists=False, git_file=False, tip=SHA, commits=(f"{SHA} {TIP}",), message=world["message"], **files))
     elif world["worker"] == "absent":
         worker = worker_state("absent", root, **files)
     else:
-        worker = worker_state(world["worker"], root, entered=world["entered"],
+        worker = worker_state(world["worker"], root, entered=world["entered"], message=world["message"],
                               current_report=None if world["report"] == "missing" else REPORT, **files)
     listed = ({"worktree": str(scratch), "HEAD": world["scratch"], "detached": ""},) if world["scratch"] else ()
     facts = write_facts(root, ["A"], {"A": worker}, scratch=listed,
@@ -430,3 +439,23 @@ def landing_state(name: str, root: Path, **differs: Any) -> LandingState:
     fields = {key: item for group in READS[:READS.index(world["read"]) + 1] for key, item in groups[group].items()}
     return LandingState(facts, facts.tickets[0], facts.workers["A"], todo.LandingSeen(**fields),
                         reports / "wave.log" if world["supplied"] else None)
+
+
+def baseline_states(tree: str = TREE, left: str = TIP_TREE) -> dict[str, tuple[str | None, dict[str, Any]]]:
+    """state: the Baseline-Log's first line (None: there is no log), and the BaselineSeen fields status reads
+    beside it, for a feature that holds the candidate as its one commit past the default branch. tree is
+    that commit's tree and left the tree of the commit where the feature left the default branch. Git is
+    asked for the trees the branch holds only when the line names another tree than the tip's."""
+    held = {"held": (tree, left)}
+    return {
+        "tip": (f"state={tree}", {}),
+        "earlier-commit": (f"state={left}", held),
+        "another-tree": ("state=base", held),
+        "no-log": (None, {}),
+    }
+
+
+def baseline_seen(name: str, **trees: str) -> Any:
+    """The todo.BaselineSeen of one baseline_states() entry."""
+    line, fields = baseline_states(**trees)[name]
+    return todo.BaselineSeen(first=line, **fields)

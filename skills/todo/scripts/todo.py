@@ -361,13 +361,24 @@ class Ticket:
 class FeatureSeen:
     """What Git and the disk showed of the feature worktree a DAG names, and origin's default branch.
     It holds no conclusion; feature_errors() judges it. None means not probed: is_dir is read only for
-    a registered path, and the last three only inside one that is also a directory."""
-    default: str  # origin/HEAD's branch; "" when origin has none
+    a registered path, and the last four only inside one that is also a directory."""
+    default: str  # the ref origin/HEAD points at; "" when origin has none
     registered: bool  # Git lists the path as a linked worktree
     is_dir: bool | None = None
     branch: str | None = None  # "" when HEAD is detached
     tip: str | None = None
+    tree: str | None = None  # the tip's tree
     dirty: bool | None = None
+
+
+@dataclass(frozen=True)
+class BaselineSeen:
+    """What status read of the Baseline-Log the DAG names, for a feature whose tree was read. It holds
+    no conclusion; baseline_warning() judges it. held is None when Git was not asked: the log is of the
+    feature tip's tree or cannot be read, or origin has no default branch to leave."""
+    first: str | None  # the log's first line; None when the log cannot be read
+    # The trees of the commits the feature added, and of the commit where it left the default branch.
+    held: tuple[str, ...] | None = None
 
 
 @dataclass(frozen=True)
@@ -375,7 +386,8 @@ class WorkerSeen:
     """What Git and the disk showed of one ticket's worker: its path under .worktrees/ and its branch.
     It holds no conclusion; judge_worker() derives the Worker the planners read. None means not probed:
     nothing is read inside the path before check_ownership() finds it is the ticket's own, the commits
-    need a branch, and the next three a branch that left Base on a ticket whose landing failed."""
+    need a branch, the next three a branch that left Base on a ticket whose landing failed, and the
+    message a branch that counts as one commit past Base."""
     exists: bool  # the worker path is on disk
     git_file: bool  # and holds a .git file, as a linked worktree does
     tip: str  # the ticket branch's commit; "" when there is no such branch
@@ -385,6 +397,7 @@ class WorkerSeen:
     reviewed: tuple[str, ...] | None = None  # the returned commit, followed by its parents
     rebased: tuple[str, ...] | None = None  # the commits past the feature tip, each followed by its parents
     patch_ids: tuple[str, str] | None = None  # of the reviewed and the rebased commit; "" for an empty patch
+    message: str | None = None  # the branch commit's message, as `git log --format=%B` prints it
     current_report: bytes | None = None  # the report in the worker; None when it has none
     archived_report: bytes | None = None  # this attempt's archived report, read when a Report is recorded
     landing_exit: str | None = None  # the recorded Landing-Log's exit sidecar; None unless both files exist
@@ -973,14 +986,14 @@ def observe_drive(dag: Path, header: dict[str, str]) -> tuple[list[dict[str, str
     feature = absolute(header["Feature-Worktree"], "Feature-Worktree").resolve()
     registered = any(Path(item["worktree"]).resolve() == feature for item in worktrees[1:])
     default = run(primary, "symbolic-ref", "--quiet", "refs/remotes/origin/HEAD", allowed=(0, 1)).strip()
-    seen = FeatureSeen(default.removeprefix("refs/remotes/origin/"), registered,
-                       feature.is_dir() if registered else None)
+    seen = FeatureSeen(default, registered, feature.is_dir() if registered else None)
     if not seen.is_dir:
         return worktrees, seen
     return worktrees, replace(
         seen,
         branch=run(feature, "symbolic-ref", "--quiet", "--short", "HEAD", allowed=(0, 1)).strip(),
         tip=run(feature, "rev-parse", "--verify", "HEAD").strip(),
+        tree=run(feature, "rev-parse", "HEAD^{tree}").strip(),
         dirty=bool(run(feature, "status", "--porcelain=v1", "--untracked-files=all").strip()),
     )
 
@@ -990,7 +1003,7 @@ def feature_errors(header: dict[str, str], primary: Path, seen: FeatureSeen) -> 
     branch = header["Feature-Branch"]
     feature = absolute(header["Feature-Worktree"], "Feature-Worktree").resolve()
     errors = []
-    if branch in {"main", "master", "trunk", "dev", seen.default}:
+    if branch in {"main", "master", "trunk", "dev", seen.default.removeprefix("refs/remotes/origin/")}:
         errors.append(f"Feature-Branch {branch} is a default branch")
     if not seen.registered or not seen.is_dir:
         errors.append(f"Feature-Worktree {feature} is not a linked worktree of {primary}")
@@ -1011,6 +1024,7 @@ def drive_facts(dag: Path, header: dict[str, str], entries: list[tuple[str, str 
     facts = Facts(
         tickets=load_tickets(primary, entries), primary=primary, dag=dag, header=header,
         feature_errors=feature_errors(header, primary, seen), feature_tip=seen.tip or "",
+        feature_tree=seen.tree or "", default_ref=seen.default,
         prd=prd if prd.is_file() else None, worktrees=worktrees,
     )
     for ticket in facts.tickets:
@@ -1267,8 +1281,9 @@ def dispatch_attempt(ticket: Ticket) -> str:
 def observe_worker(facts: Facts, ticket: Ticket) -> WorkerSeen:
     """Read only: what Git and the disk show of a ticket's worker, for judge_worker() to judge.
     When a probe runs is itself a rule, decided by the same checks judge_worker() makes: no command
-    runs inside the worker path before check_ownership() finds it is this ticket's own, and the rebase
-    probes run only for a branch that left Base on a ticket whose landing failed."""
+    runs inside the worker path before check_ownership() finds it is this ticket's own, the rebase
+    probes run only for a branch that left Base on a ticket whose landing failed, and the commit's
+    message is read only where check_branch_shape() counts one commit past Base."""
     path, branch = worker_identity(facts, ticket)
     worker = Worker(path, branch)
     attempt = dispatch_attempt(ticket)
@@ -1287,6 +1302,10 @@ def observe_worker(facts: Facts, ticket: Ticket) -> WorkerSeen:
             seen, commits=tuple(run(facts.primary, "rev-list", "--parents", f"{base}..{seen.tip}").splitlines()))
         if seen.tip != base and not one_commit_on(seen.commits, base) and worker.current_failure:
             seen = observe_rebase(facts, ticket, seen)
+        worker.tip = seen.tip
+        check_branch_shape(facts, ticket, worker, seen)
+        if worker.count == 1:
+            seen = replace(seen, message=run(facts.primary, "log", "-1", "--format=%B", seen.tip))
     current = no_symlinks(worker_report(path, ticket.id), facts.primary)
     if current.is_file():
         seen = replace(seen, current_report=current.read_bytes())
@@ -1315,6 +1334,7 @@ def judge_worker(facts: Facts, ticket: Ticket, seen: WorkerSeen) -> Worker:
             worker.errors.append(f"worker is on another branch: {path}")
         worker.dirty = bool(seen.dirty)
     check_branch_shape(facts, ticket, worker, seen)
+    worker.planning_ids = planning_ids(facts, seen.message or "")
     load_reports(facts, ticket, worker, attempt, seen)
     check_landing_log_files(facts, ticket, worker, seen)
     return worker
@@ -1372,6 +1392,20 @@ def check_branch_shape(facts: Facts, ticket: Ticket, worker: Worker, seen: Worke
     else:
         worker.errors.append(
             f"branch must be Base or one commit past Base with matching rebased patch: {worker.branch}")
+
+
+def planning_ids(facts: Facts, message: str) -> tuple[str, ...]:
+    """The ticket ids of this DAG and the ADR-<n> / AP-<n> tokens a commit message names. They are local
+    bookkeeping: a commit ends up on GitHub, where work is referred to by PR number only. A token after
+    a slash is a file name (docs/ADR-12.md), the stable pointer a message may need, so it is not one."""
+    tokens = [*(re.escape(ticket.id) for ticket in facts.tickets), r"(?:ADR|AP)-\d+"]
+    found = re.findall(rf"(?<![A-Za-z0-9_/-])(?:{'|'.join(tokens)})(?![A-Za-z0-9_-])", message)
+    return tuple(sorted(set(found)))
+
+
+def planning_ids_fix(worker: Worker) -> str:
+    return (f"commit message names planning ids ({', '.join(worker.planning_ids)}); they are local bookkeeping "
+            "and stay off GitHub, so amend the message to drop them")
 
 
 def report_archive(facts: Facts, ticket: Ticket, attempt: str) -> Path:
@@ -1883,6 +1917,8 @@ def landing_candidate(facts: Facts, ticket: Ticket, worker: Worker, seen: Landin
             raise TodoError("missing scratch candidate; refusing supplied log")
         if not worker.exists or not worker.tip:
             raise TodoError("missing worker; dispatch --gone before landing")
+        if worker.planning_ids:
+            raise TodoError(f"{planning_ids_fix(worker)}: dispatch --gone, then record and review the amended commit")
     return candidate
 
 
@@ -2459,36 +2495,47 @@ def next_action(facts: Facts, ticket: Ticket, state: TicketState) -> str:
     return f"{command} {action.command.format(dag=dag, id=ticket.id)}"
 
 
-def baseline_warning(facts: Facts) -> str:
-    """Why the Baseline-Log is not a run of this feature branch, or "". The DAG header names the log by
-    hand. A landing only adds a commit on top of the tree the log tested, so the log stays the branch's
-    list of known failures; a rebase rewrites those commits, and the log is then of a tree the branch
-    no longer holds."""
+def observe_baseline(facts: Facts) -> BaselineSeen | None:
+    """Read only: the Baseline-Log's first line, and the trees the feature branch holds when that line
+    names another tree than the tip's. None, with nothing read, for a feature whose tree was not read.
+    With no origin/HEAD the commit where the feature left the default branch is unknown, so Git is not
+    asked and only the tip counts."""
     if not facts.feature_tree:
-        return ""
-    log = Path(facts.header["Baseline-Log"])
+        return None
     try:
-        with log.open("rb") as stream:
+        with Path(facts.header["Baseline-Log"]).open("rb") as stream:
             first = stream.readline().decode("utf-8", "replace").strip()
     except OSError:
-        return f"missing Baseline-Log: {log}"
-    if first == f"state={facts.feature_tree}":
+        return BaselineSeen(first=None)
+    if first == f"state={facts.feature_tree}" or not facts.default_ref:
+        return BaselineSeen(first)
+    return BaselineSeen(first, tuple(run(
+        facts.primary, "log", "--boundary", "--format=%T", f"{facts.default_ref}..{facts.feature_tip}",
+        allowed=(0, 128)).split()))
+
+
+def baseline_warning(facts: Facts, seen: BaselineSeen | None) -> str:
+    """Why the Baseline-Log is not a run of this feature branch, or "", from what observe_baseline() read.
+    The DAG header names the log by hand. A landing only adds a commit on top of the tree the log tested,
+    so the log stays the branch's list of known failures; a rebase rewrites those commits, and the log is
+    then of a tree the branch no longer holds."""
+    if not facts.feature_tree or seen is None:
         return ""
-    # The trees of the commits the feature added, and of the commit where it left the default branch.
-    # With no origin/HEAD that commit is unknown, so only the tip counts.
-    held = run(facts.primary, "log", "--boundary", "--format=%T", f"{facts.default_ref}..{facts.feature_tip}",
-               allowed=(0, 128)).split() if facts.default_ref else []
-    if first in {f"state={tree}" for tree in held}:
+    if seen.first is None:
+        return f"missing Baseline-Log: {Path(facts.header['Baseline-Log'])}"
+    if seen.first in {f"state={tree}" for tree in (facts.feature_tree, *(seen.held or ()))}:
         return ""
-    return (f"Baseline-Log is stale: its first line is {first[:80]!r}, the tree of neither the feature tip "
+    return (f"Baseline-Log is stale: its first line is {seen.first[:80]!r}, the tree of neither the feature tip "
             f"(state={facts.feature_tree}) nor an earlier commit the branch holds; run the baseline on the tip, "
             "or name a finished log of that tree")
 
 
-def status(facts: Facts) -> str:
+def status(facts: Facts, baseline: BaselineSeen | None = None) -> str:
+    """The drive as text. baseline is what observe_baseline() read of the Baseline-Log; None, as when
+    the log was not looked at, warns of nothing."""
     lines = [f"Primary: {facts.primary}", *(f"{key}: {facts.header[key]}" for key in HEADER_KEYS)]
     lines.append("Feature identity: " + ("FAIL: " + "; ".join(facts.feature_errors) if facts.feature_errors else "OK"))
-    if warning := baseline_warning(facts):
+    if warning := baseline_warning(facts, baseline):
         lines.append(f"WARNING: {warning}")
     for ticket, state in zip(facts.tickets, plan(facts), strict=True):
         fields = ticket.fields
@@ -2689,7 +2736,7 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         facts = gather(args.dag)
         if args.verb == "status":
-            output = status(facts)
+            output = status(facts, observe_baseline(facts))
         elif args.verb == "land":
             output = land(facts, args.id, args.log)
         elif args.verb == "record":

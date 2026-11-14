@@ -6,6 +6,7 @@ The expected texts are what the verbs printed for these states when gather() sti
 
 import importlib
 import sys
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -25,12 +26,13 @@ def root(tmp_path):
     return tmp_path.resolve()
 
 
-def build(root, state="healthy"):
-    """Facts as gather builds them: the drive on disk and the hand-built records of one repository state."""
+def build(root, state="healthy", feature_tip="", **differs):
+    """Facts as gather builds them: the drive on disk and the hand-built records of one repository state.
+    feature_tip is the feature's commit once it moved on; differs changes fields of the feature record."""
     dag = root / hand_built.DAG
-    records = hand_built.feature_state(state, root)
+    records = hand_built.feature_state(state, root, feature_tip=feature_tip)
     header, entries = todo.parse_dag(dag.read_text())
-    return todo.drive_facts(dag, header, entries, records.worktrees, records.seen)
+    return todo.drive_facts(dag, header, entries, records.worktrees, replace(records.seen, **differs))
 
 
 def snapshot(root):
@@ -173,3 +175,50 @@ def test_briefs_carry_the_ticket_inputs(root):
     assert f"**Slice tickets:** {tickets}/a.md\n" in gate and "GATE B: PASS" in gate
     assert f"**Feature worktree:** {root}/feature at {hand_built.TIP}\n" in gate
     assert snapshot(root) == before
+
+
+STALE = ("Baseline-Log is stale: its first line is {first!r}, the tree of neither the feature tip (state={tree}) nor "
+         "an earlier commit the branch holds; run the baseline on the tip, or name a finished log of that tree")
+# What status prints after "WARNING: " for each state of the baseline log; "" where it prints no warning.
+BASELINE = {
+    "tip": "",
+    "earlier-commit": "",
+    "another-tree": STALE.format(first="state=base", tree=hand_built.TREE),
+    "no-log": "missing Baseline-Log: {log}",
+}
+
+
+def test_status_warns_when_the_baseline_log_is_of_no_tree_the_branch_holds(root):
+    log = hand_built.drive_files(root).parent / "base.log"
+
+    def warnings(facts, seen):
+        lines = todo.status(facts, seen).splitlines()
+        found = [number for number, line in enumerate(lines) if line.startswith("WARNING: ")]
+        # The warning follows the feature's identity, before the tickets.
+        assert found in ([], [5]) and lines[4].startswith("Feature identity: ")
+        return [lines[number].removeprefix("WARNING: ") for number in found]
+
+    # The feature holds the candidate, one commit past the default branch.
+    facts = build(root, feature_tip=hand_built.CANDIDATE)
+    assert set(BASELINE) == set(hand_built.baseline_states())
+    for state, (line, _) in hand_built.baseline_states().items():
+        log.unlink(missing_ok=True)
+        if line is not None:
+            log.write_text(f"{line}\nsuite output\n")
+        seen, warning = hand_built.baseline_seen(state), BASELINE[state].format(log=log)
+        assert warnings(facts, seen) == ([warning] if warning else []), state
+        # Git is asked for the branch's trees only where the record holds them; the rest is read from the log.
+        if seen.held is None:
+            assert todo.observe_baseline(facts) == seen, state
+    # With no origin/HEAD the commit where the feature left the default branch is unknown: only the tip counts.
+    adrift = build(root, feature_tip=hand_built.CANDIDATE, default="")
+    log.write_text(f"state={hand_built.TIP_TREE}\n")
+    seen = todo.observe_baseline(adrift)
+    assert seen == todo.BaselineSeen(first=f"state={hand_built.TIP_TREE}")
+    assert warnings(adrift, seen) == [STALE.format(first=f"state={hand_built.TIP_TREE}", tree=hand_built.TREE)]
+    # A feature that is no linked worktree has no tree to compare the log with: nothing is read, nothing warned.
+    hand_built.drive_files(root / "unlinked", "never-added")
+    unlinked = build(root / "unlinked", "never-added")
+    assert todo.observe_baseline(unlinked) is None and warnings(unlinked, None) == []
+    # Status asked without what it read of the log warns of nothing.
+    assert warnings(facts, None) == []
