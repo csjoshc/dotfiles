@@ -49,6 +49,12 @@ brew_shadow_status() {
       name=${bin##*/}
       [[ -e $prefix/bin/$name ]] || continue
       found=$(command -v "$name" || true)
+      # The linked gh guard only works first on PATH; each harness's shell sets that order itself.
+      if [[ $name == gh && $HOME/.local/bin/gh -ef $REPO/git/gh-guard.sh && ! $found -ef $REPO/git/gh-guard.sh ]]; then
+        echo "SHADOW   gh resolves to $found, ahead of the guard $HOME/.local/bin/gh; put ~/.local/bin first on PATH (BOM.md, Git guards)"
+        bad=$((bad + 1))
+        continue
+      fi
       [[ -z $found || $found == "$prefix/bin/$name" ]] && continue
       [[ $name == gh && $found -ef "$REPO/git/gh-guard.sh" ]] && continue
       echo "SHADOW   $name resolves to $found, not $prefix/bin/$name (brew \"$formula\")"

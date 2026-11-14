@@ -140,6 +140,15 @@ def rex(part: str):
     return arrange
 
 
+def gh_guard_linked(w: World, broken: bool) -> dict[str, str]:
+    """The gh guard linked at ~/.local/bin/gh and first on PATH; broken puts Homebrew's gh ahead of it."""
+    link = w.home / ".local/bin/gh"
+    link.unlink(missing_ok=True)
+    link.symlink_to(REPO / "git/gh-guard.sh")
+    guard_dir = str(w.home / ".local/bin")
+    return {"PATH": f"{SYSTEM_PATH}:{guard_dir}" if broken else f"{guard_dir}:{SYSTEM_PATH}"}
+
+
 NO_HOMEBREW_GH = not any(Path(p).is_dir() for p in ("/opt/homebrew/opt/gh/bin", "/usr/local/opt/gh/bin"))
 NO_HOMEBREW_OPENCODE = not any(Path(p).is_dir() for p in ("/opt/homebrew/opt/opencode-v2/bin",
                                                           "/usr/local/opt/opencode-v2/bin"))
@@ -149,6 +158,9 @@ CASES = [
     pytest.param(lambda w, broken: {"WEZTERM_CONFIG_FILE": "/elsewhere.lua"} if broken else {}, "wezterm-shadow",
                  "SHADOW   WEZTERM_CONFIG_FILE=/elsewhere.lua", id="foreign-config-env"),
     pytest.param(stub_when_broken("bin", "gh", "exit 0"), "brew-shadow", "SHADOW   gh ", id="brew-shadowed-gh",
+                 marks=pytest.mark.skipif(NO_HOMEBREW_GH, reason="brew-shadow needs Homebrew gh")),
+    # The harness's shell decides PATH order, and the guard does nothing unless it comes first.
+    pytest.param(gh_guard_linked, "brew-shadow", "ahead of the guard {home}/.local/bin/gh", id="gh-guard-not-first",
                  marks=pytest.mark.skipif(NO_HOMEBREW_GH, reason="brew-shadow needs Homebrew gh")),
     # The Brewfile names it with its tap, `anomalyco/tap/opencode-v2`; Homebrew's opt dir drops the tap.
     pytest.param(stub_when_broken("bin", "opencode", "exit 0"), "brew-shadow", "SHADOW   opencode ",

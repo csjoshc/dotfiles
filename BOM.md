@@ -193,7 +193,8 @@ Not links, on purpose:
 - `bootstrap-wsl.sh` creates the same five links under Linux `~/.config/git/`.
   WSL template selection and per-repository hook integration remain manual; see `docs/windows.md#packs-secrets-and-git`.
 - Clean install, in order: run `bootstrap.sh` for the links, set `init.templateDir`, then add the per-repo stubs through `/onboard` step 0g.
-- `~/.local/bin/gh` resolves before the real `gh` in each harness's shell environment.
+- `~/.local/bin/gh` must resolve before the real `gh` in a harness's shell environment; `dt` reports a shell where it does not (a `SHADOW   gh` line from the `brew-shadow` check, run from that shell).
+  Devin's command shells are one: Devin CLI 3000.12.57 puts `/opt/homebrew/bin` ahead of the PATH a login shell gives it, so `gh` there is the real binary and `merge-gate.py` and cc-safety-net are the only `gh` guards (checked 2026-11-14).
   Recognized merge, auto-merge and approval commands require terminal input and output plus typed confirmation.
 - `init.templateDir` points at `~/.config/git/template`; preserve a different existing template and integrate the guard only after approval.
 - New repositories inherit every executable stub in `git/template/hooks/` from the template.
