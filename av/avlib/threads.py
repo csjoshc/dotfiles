@@ -52,27 +52,6 @@ def journal_path(subject: str) -> Path:
     return core.state_dir() / "threads" / (sha256(subject.encode()).hexdigest() + ".jsonl")
 
 
-def quote(path: str) -> str:
-    return (
-        f'"{path}"' if not path.replace("/", "").replace("_", "").replace("-", "").replace(".", "").isalnum() else path
-    )
-
-
-def format_request(req: Request) -> str:
-    head = f"Request {req.id}"
-    if req.reply_to:
-        head += f", answering {req.reply_to}"
-    if req.kind == "comment":
-        sel = req.args.get("selection", "")
-        where = ""
-        if req.args.get("prefix") or req.args.get("suffix"):
-            where = f' (after "{req.args.get("prefix", "")}", before "{req.args.get("suffix", "")}")'
-        elif req.args.get("lines"):
-            where = f" on lines {req.args['lines']}"
-        return f'{head}: a comment on the passage "{sel}"{where}:\n{req.text}'
-    return f"{head}: {req.text}"
-
-
 class Thread:
     """One file's thread. `subject` is the file's absolute path."""
 
@@ -161,16 +140,6 @@ class Thread:
         if ids:
             self._append({"type": "interrupted", "ids": ids, "at": _now()})
         return len(ids)
-
-    def outgoing(self, label: str) -> str:
-        """The socket payload carrying every undelivered request, oldest first."""
-        verb = "Doc" if label == "doc" else "Page"
-        lines = [
-            f"{verb} requests for {self.subject} (answer on the page with "
-            f"av message respond {quote(self.subject)} <phase> <request ids>):"
-        ]
-        lines += [format_request(r) for r in self.held()]
-        return "\n".join(lines)
 
     def snapshot(self, connected: bool) -> dict[str, Any]:
         return {

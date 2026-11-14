@@ -7,11 +7,16 @@ from __future__ import annotations
 
 import json
 import os
+import threading
 import time
 from pathlib import Path
 from typing import Any
 
 from avlib import core
+
+# One RMW cycle per call; ThreadingHTTPServer runs handlers concurrently, so each
+# mutator holds this for its whole load-modify-save or a session note can be lost.
+_LOCK = threading.Lock()
 
 
 def _path() -> Path:
@@ -29,32 +34,53 @@ def load() -> dict[str, Any]:
     return data
 
 
-def save(data: dict[str, Any]) -> None:
-    tmp = _path().with_suffix(".tmp")
+def _write(path: Path, data: dict[str, Any]) -> None:
+    tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(data, indent=1) + "\n")
-    os.replace(tmp, _path())
+    os.replace(tmp, path)
+
+
+def save(data: dict[str, Any]) -> None:
+    _write(_path(), data)
 
 
 def note_session(session_id: str, rex_block: str | None = None, cwd: str | None = None, pid: int | None = None) -> None:
-    data = load()
-    data["sessions"][session_id] = {"rex_block": rex_block, "cwd": cwd, "pid": pid, "seen": time.time()}
-    save(data)
+    with _LOCK:
+        data = load()
+        data["sessions"][session_id] = {"rex_block": rex_block, "cwd": cwd, "pid": pid, "seen": time.time()}
+        save(data)
 
 
 def drop_session(session_id: str) -> None:
-    data = load()
-    data["sessions"].pop(session_id, None)
-    data["picks"] = {b: s for b, s in data["picks"].items() if s != session_id}
-    save(data)
+    with _LOCK:
+        data = load()
+        data["sessions"].pop(session_id, None)
+        data["picks"] = {b: s for b, s in data["picks"].items() if s != session_id}
+        save(data)
 
 
 def bind(subject: str, session_id: str) -> None:
-    data = load()
-    data["files"][subject] = session_id
-    sess = data["sessions"].get(session_id)
-    if sess and sess.get("rex_block"):
-        data["picks"][sess["rex_block"]] = session_id
-    save(data)
+    with _LOCK:
+        data = load()
+        data["files"][subject] = session_id
+        sess = data["sessions"].get(session_id)
+        if sess and sess.get("rex_block"):
+            data["picks"][sess["rex_block"]] = session_id
+        save(data)
+
+
+def load_pages() -> dict[str, str]:
+    try:
+        return json.loads(core.page_ids_path().read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def save_page(page_id: str, subject: str) -> None:
+    with _LOCK:
+        pages = load_pages()
+        pages[page_id] = subject
+        _write(core.page_ids_path(), pages)
 
 
 def bound(subject: str) -> str | None:
@@ -70,14 +96,15 @@ def sessions_in(rex_block: str) -> list[str]:
 def resolve_pane(rex_block: str, agent: str | None = None) -> tuple[str | None, list[str]]:
     """The session a shell in `rex_block` means: --agent, the pane's pick, or its only
     session. Returns (session_id, candidates) — session_id None when ambiguous/none."""
-    data = load()
-    candidates = sessions_in(rex_block)
-    if agent:
-        if agent not in data["sessions"] and agent not in candidates:
-            return None, candidates
-        data["picks"][rex_block] = agent
-        save(data)
-        return agent, candidates
+    with _LOCK:
+        data = load()
+        candidates = sessions_in(rex_block)
+        if agent:
+            if agent not in data["sessions"] and agent not in candidates:
+                return None, candidates
+            data["picks"][rex_block] = agent
+            save(data)
+            return agent, candidates
     pick = data["picks"].get(rex_block)
     if pick in candidates:
         return pick, candidates

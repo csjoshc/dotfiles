@@ -1,7 +1,7 @@
 """The thread journal's replay and state machine. Pure: no process starts."""
 
 import pytest
-from avlib import threads
+from avlib import server, threads
 
 pytestmark = pytest.mark.pure
 
@@ -46,7 +46,7 @@ def test_outgoing_format(tmp_path):
     th = threads.Thread(path)
     th.add_request("chat", "say hi")
     th.add_request("comment", "unclear", {"selection": "the bit", "prefix": "pre", "suffix": "post"})
-    out = th.outgoing("doc")
+    out = server.outgoing(th, "doc")
     assert out.startswith(f"Doc requests for {path} (answer on the page with av message respond")
     assert "Request " in out
     assert 'a comment on the passage "the bit" (after "pre", before "post")' in out
@@ -58,9 +58,9 @@ def test_held_requests_go_out_together(tmp_path):
     a = th.add_request("chat", "one")
     b = th.add_request("chat", "two")
     th.mark_delivered([a.id, b.id])
-    assert th.outgoing("doc").count("Request ") == 0  # nothing left to send
+    assert server.outgoing(th, "doc").count("Request ") == 0  # nothing left to send
     th.add_request("chat", "three")
-    assert "three" in th.outgoing("doc")
+    assert "three" in server.outgoing(th, "doc")
 
 
 def test_interrupt_working(tmp_path):

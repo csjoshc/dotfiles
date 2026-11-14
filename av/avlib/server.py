@@ -8,20 +8,19 @@ Client→server is POST; server→client is SSE (thread updates, doc re-renders,
 from __future__ import annotations
 
 import json
+import os
 import queue
+import subprocess
+import sys
 import threading
 import time
 import urllib.parse
+import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
-from avlib import claude
-from avlib import core
-from avlib import pages
-from avlib import registry
-from avlib import render
-from avlib import threads
+from avlib import claude, core, pages, registry, render, threads
 
 SUBSCRIBERS: dict[str, list[queue.Queue]] = {}
 LOCK = threading.Lock()
@@ -36,7 +35,7 @@ def publish(signed: str, event: str, data: dict[str, Any]) -> None:
 
 def publish_thread(subject: str) -> None:
     """Push the thread snapshot to every open page for this file."""
-    for pid, subj in core.load_pages().items():
+    for pid, subj in registry.load_pages().items():
         if subj == subject:
             publish(core.sign(pid), "thread", thread_snapshot(subject))
 
@@ -46,6 +45,38 @@ def thread_snapshot(subject: str) -> dict[str, Any]:
     connected = bool(sid and claude.socket_for(sid))
     snap = threads.Thread(subject).snapshot(connected)
     return snap
+
+
+def _quote(path: str) -> str:
+    return (
+        f'"{path}"' if not path.replace("/", "").replace("_", "").replace("-", "").replace(".", "").isalnum() else path
+    )
+
+
+def _format_request(req: threads.Request) -> str:
+    head = f"Request {req.id}"
+    if req.reply_to:
+        head += f", answering {req.reply_to}"
+    if req.kind == "comment":
+        sel = req.args.get("selection", "")
+        where = ""
+        if req.args.get("prefix") or req.args.get("suffix"):
+            where = f' (after "{req.args.get("prefix", "")}", before "{req.args.get("suffix", "")}")'
+        elif req.args.get("lines"):
+            where = f" on lines {req.args['lines']}"
+        return f'{head}: a comment on the passage "{sel}"{where}:\n{req.text}'
+    return f"{head}: {req.text}"
+
+
+def outgoing(th: threads.Thread, label: str) -> str:
+    """The socket payload carrying every undelivered request, oldest first."""
+    verb = "Doc" if label == "doc" else "Page"
+    lines = [
+        f"{verb} requests for {th.subject} (answer on the page with "
+        f"av message respond {_quote(th.subject)} <phase> <request ids>):"
+    ]
+    lines += [_format_request(r) for r in th.held()]
+    return "\n".join(lines)
 
 
 def try_flush(subject: str) -> bool:
@@ -60,7 +91,7 @@ def try_flush(subject: str) -> bool:
         return False
     kind = render.kind_of(Path(subject))
     try:
-        claude.post(sock, th.outgoing(kind))
+        claude.post(sock, outgoing(th, kind))
     except OSError:
         return False
     th.mark_delivered([r.id for r in held])
@@ -70,8 +101,6 @@ def try_flush(subject: str) -> bool:
 
 def canonical(subject: str) -> str:
     """One thread per file means one spelling: /tmp is /private/tmp on macOS."""
-    import os.path
-
     return os.path.realpath(subject)
 
 
@@ -138,7 +167,7 @@ def show(
     if sid:
         registry.bind(subject, sid)
     page_id = core.secrets.token_hex(12)
-    core.save_page(page_id, subject)
+    registry.save_page(page_id, subject)
     signed = core.sign(page_id)
     url = f"http://{core.HOST}:{core.page_port()}/p/{signed}/"
     # A new binding may unhold requests this file already had.
@@ -164,7 +193,7 @@ def _dir_mtime(path: Path) -> float:
 def watch_loop() -> None:
     while True:
         time.sleep(1.0)
-        for page_id, subject in core.load_pages().items():
+        for page_id, subject in registry.load_pages().items():
             path = Path(subject)
             if not path.exists():
                 continue
@@ -190,7 +219,7 @@ def watch_loop() -> None:
 def sweep_interrupted() -> int:
     """Mark requests left `working` by a crashed server as interrupted. Journal files
     are keyed by a hash of the subject, so this covers registered pages."""
-    return sum(threads.Thread(s).interrupt_working() for s in set(core.load_pages().values()))
+    return sum(threads.Thread(s).interrupt_working() for s in set(registry.load_pages().values()))
 
 
 # --- HTTP handlers ---------------------------------------------------------------
@@ -317,11 +346,7 @@ class Api(BaseHTTPRequestHandler):
                 "From the user, through av: treat it as typed here and answer "
                 "in the terminal, not with SendMessage.\n\n"
             )
-            th = threads.Thread(path)
-            req = th.add_request(kind, header + text, args)
-            connected = try_flush(path)
-            publish_thread(path)
-            return {"request": {"id": req.id}, "agentConnected": connected}
+            return submit_request(path, kind, header + text, args)
         block, agent = body.get("block"), body.get("agent")
         if not block:
             raise ValueError("send: --file or a Rex block is required")
@@ -360,7 +385,7 @@ class Page(BaseHTTPRequestHandler):
         if not page_id:
             self._reject(403, "bad page id")
             return None
-        subject = core.load_pages().get(page_id)
+        subject = registry.load_pages().get(page_id)
         if not subject:
             self._reject(404, "no such page")
             return None
@@ -481,8 +506,6 @@ def serve() -> None:
 
 
 def healthy() -> bool:
-    import urllib.request
-
     req = urllib.request.Request(
         f"http://{core.HOST}:{core.api_port()}/health", headers={"Authorization": f"Bearer {core.token()}"}
     )
@@ -497,9 +520,6 @@ def ensure() -> None:
     """Start the server detached when it isn't answering; hooks and CLI both call this."""
     if healthy():
         return
-    import subprocess
-    import sys
-
     log = (core.state_dir() / "server.log").open("a")
     subprocess.Popen(
         [sys.executable, str(Path(__file__).resolve().parents[1] / "av.py"), "server", "run"],
@@ -507,7 +527,7 @@ def ensure() -> None:
         stderr=log,
         stdin=subprocess.DEVNULL,
         start_new_session=True,
-        env=core.scrub_session_env(dict(__import__("os").environ)),
+        env=core.scrub_session_env(dict(os.environ)),
     )
     for _ in range(30):
         if healthy():

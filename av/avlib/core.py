@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import hashlib
 import hmac
-import json
 import os
 import secrets
 from pathlib import Path
@@ -90,16 +89,3 @@ def scrub_session_env(env: dict[str, str]) -> dict[str, str]:
 def page_ids_path() -> Path:
     """page id -> subject file, so a signed id resolves to its file across restarts."""
     return state_dir() / "pages.json"
-
-
-def load_pages() -> dict[str, str]:
-    try:
-        return json.loads(page_ids_path().read_text())
-    except (OSError, ValueError):
-        return {}
-
-
-def save_page(page_id: str, subject: str) -> None:
-    pages = load_pages()
-    pages[page_id] = subject
-    page_ids_path().write_text(json.dumps(pages, indent=1) + "\n")
