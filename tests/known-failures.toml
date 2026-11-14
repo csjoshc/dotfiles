@@ -35,6 +35,11 @@ why = "documented flake: fails about 1 run in 5 on tmux 3.4, a dead pane's proce
 follow_up = "diagnose the tmux 3.4 reap race; remove this entry in that fix"
 [[failure]]
 kind = "test"
+match = "wsl/tests/test_shell.py::TmuxTests::test_clone_bare_shell_opens_a_shell_without_a_worktree_lease"
+why = "tmux flake seen once under strict load: clone.sh returned a pane id, then display-message -t reported an empty pane_current_path as if the pane were already gone; the suite passed on the immediate rerun"
+follow_up = "diagnose the pane lifetime race (pane dying between clone.sh's print and display-message); remove this entry in that fix"
+[[failure]]
+kind = "test"
 match = "skills/hooks/test_edit_check.py::test_mypy_error_on_changed_line_is_reported"
 why = "pre-existing on main on this machine: the hook's parser does not match mypy 2.1.0's output, so no findings parse"
 follow_up = "update skills/hooks/edit_check.py for the mypy 2.x output format; remove these mypy entries in that fix"
