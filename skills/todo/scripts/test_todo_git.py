@@ -2,9 +2,11 @@ import contextlib
 import importlib
 import io
 import os
+import re
 import shutil
 import subprocess
 import sys
+from dataclasses import replace
 from pathlib import Path
 from typing import cast
 
@@ -91,6 +93,15 @@ def snapshot(root):
     return {str(path.relative_to(root)): path.read_bytes() for path in root.rglob("*") if path.is_file()}
 
 
+def refused(capsys, argv):
+    """The reason todo.main refuses argv with: exit 1, nothing on stdout, one line on stderr."""
+    capsys.readouterr()
+    assert todo.main(argv) == 1
+    output = capsys.readouterr()
+    assert output.out == "" and output.err.startswith("todo: ") and output.err.count("\n") == 1
+    return output.err[len("todo: "):-1]
+
+
 @pytest.mark.parametrize("state", hand_built.FEATURE_STATES)
 def test_observed_feature_records_match_the_hand_built_ones(world, monkeypatch, state):
     root, dag = world
@@ -130,6 +141,13 @@ def test_observed_feature_records_match_the_hand_built_ones(world, monkeypatch, 
 def test_a_refusal_exits_1_with_the_reason_on_stderr_and_writes_nothing(world, capsys):
     # red-first: exempt preservation; main's refusal is unchanged, and the cases that showed it now run without Git
     root, dag = world
+    # A drive no write verb may touch stops land before anything of the ticket is judged.
+    (root / "feature/untracked").write_text("feature WIP\n")
+    before = snapshot(root)
+    assert refused(capsys, ["land", str(dag), "A"]) == (
+        f"Feature-Worktree {root}/feature is not clean; missing finished Baseline-Log: {dag.parent}/base.log")
+    assert snapshot(root) == before
+    (root / "feature/untracked").unlink()
     for name, dependency in (("a", "B"), ("b", "A")):
         path = root / f"repo/.agent-local/tickets/{name}.md"
         path.write_text(path.read_text().replace("Depends-On: []", f"Depends-On: [{dependency}]"))
@@ -587,20 +605,237 @@ def landing_log(dag, scratch, code=0, name="wave"):
     return log
 
 
+def after(patch, boundary, matches, change=None, fail=None):
+    """Once, right after the first todo.<boundary> call that matches: change the drive, then fail if asked,
+    as another writer or an interruption would at that point of one land call. The list it returns is
+    empty until that call came."""
+    real = getattr(todo, boundary)
+    fired: list[bool] = []
+
+    def hooked(*args, **kwargs):
+        result = real(*args, **kwargs)
+        if not fired and matches(*args[:2]):
+            fired.append(True)
+            if change:
+                change()
+            if fail:
+                raise fail
+        return result
+
+    patch.setattr(todo, boundary, hooked)
+    return fired
+
+
+def landing_writes(root):
+    """Each write of ticket A's landing: the todo boundary it goes through and what tells it from the others."""
+    ticket, worker = root / "repo/.agent-local/tickets/a.md", root / "repo/.worktrees/example-a"
+
+    def git(*shape):
+        return "process_run", lambda cwd, argv: argv[6:6 + len(shape)] == list(shape)
+
+    def file(matches):
+        return "atomic_write", matches
+
+    return {
+        "scratch-add": git("worktree", "add", "--detach"),
+        "log-copy": file(lambda path, data: path.name.startswith("A-1-") and path.suffix == ".log"),
+        "exit-copy": file(lambda path, data: path.name.startswith("A-1-") and path.suffix == ".exit"),
+        "promotion": git("merge", "--ff-only"),
+        "Landed": file(lambda path, data: path == ticket and b"\nLanded: " in data),
+        "Landing-Log": file(lambda path, data: path == ticket and b"\nLanding-Log: " in data),
+        "report-copy": file(lambda path, data: path.name == "A-1-report.md"),
+        "Report": file(lambda path, data: path == ticket and b"A-1-report.md" in data),
+        "scratch-remove": git("worktree", "remove", f"{worker}-land"),
+        "worker-remove": git("worktree", "remove", str(worker)),
+        "branch-delete": git("branch", "-D", "feature-a"),
+    }
+
+
+# One real landing, rerun after an interruption behind each of its writes. Each row: what happens ("-" nothing,
+# "run" a land call that ends by itself, "commit" the feature gains a commit, else the write a land call is
+# interrupted after), the hand_built.LANDING_STATES moment the repository is then at, and the step due there.
+WALKS = {
+    "passing": [
+        ("-", "verified", "create the scratch"),
+        ("scratch-add", "scratch-added", "pick"),
+        ("run", "picked", "ask for the test run"),
+        ("-", "log-supplied", "archive the evidence"),
+        ("log-copy", "log-copied", "archive the evidence"),
+        ("exit-copy", "evidence-archived", "promote"),
+        ("promotion", "promoted", "record Landed"),
+        ("commit", "promoted-then-advanced", "record Landed"),
+        ("Landed", "landed", "archive the report"),
+        ("report-copy", "report-copied", "archive the report"),
+        ("Report", "report-archived", "remove the scratch"),
+        ("scratch-remove", "scratch-removed", "remove the worker"),
+        ("worker-remove", "worker-removed", "delete the branch"),
+        ("branch-delete", "branch-deleted", "complete"),
+        ("run", "completed", "complete"),
+    ],
+    "failing": [
+        ("run", "picked", "ask for the test run"),
+        ("-", "failing-log-supplied", "archive the evidence"),
+        ("exit-copy", "failing-evidence-archived", "record the failed log"),
+        ("Landing-Log", "failure-recorded", "archive the report"),
+        ("Report", "failure-report-archived", "remove the scratch"),
+        ("run", "ejected", "keep the ejected worker"),
+    ],
+}
+STAMP = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{6}\+00:00")
+
+
 @pytest.mark.slow
-def test_land_requires_finishing_the_existing_candidate_before_another(world, capsys):
-    root, dag = prepare_dispatch(world)
-    reviewed_worker(world, capsys, "A")
-    reviewed_worker(world, capsys, "B")
+@pytest.mark.parametrize("outcome", WALKS)
+def test_observed_landing_records_match_the_hand_built_ones(reviewed, tmp_path, monkeypatch, capsys, outcome):
+    # red-first: exempt preservation; the observer is unchanged; the records were unchecked
+    root, dag, worker, sha, _ = reviewed
+    scratch, feature = root / "repo/.worktrees/example-a-land", root / "feature"
+    monkeypatch.chdir(root)
+    # A pick made in the builder commit's own second would get that commit's id.
+    monkeypatch.setenv("GIT_COMMITTER_DATE", "2030-01-01T00:00:00+00:00")
+    calls = recorded(monkeypatch)
+    # The real commits and the hand-built stand-ins for them, as each becomes known.
+    names = {setup_git(root / "repo", "rev-parse", "HEAD").strip(): hand_built.TIP, sha: hand_built.SHA}
+    differs: dict[str, str] = {}
+    log = None
+
+    def plain(record, base):
+        text = repr(record).replace(str(base), "ROOT")
+        for real, stand_in in names.items():
+            text = text.replace(real, stand_in)
+        return STAMP.sub(hand_built.NOW, text)
+
+    for number, (event, moment, step) in enumerate(WALKS[outcome]):
+        if event == "commit":
+            setup_git(feature, "commit", "--allow-empty", "-qm", "later feature work")
+            names[setup_git(feature, "rev-parse", "HEAD").strip()] = differs["feature"] = hand_built.LATER
+        elif event != "-":
+            argv = ["land", str(dag), "A", *(["--log", str(log)] if event in {"log-copy", "exit-copy"} else [])]
+            capsys.readouterr()
+            if event == "run":
+                assert todo.main(argv) == 0
+            else:
+                # An interruption is an OSError out of the write: main reports it as any refusal.
+                boundary, matches = landing_writes(root)[event]
+                with pytest.MonkeyPatch.context() as patch:
+                    fired = after(patch, boundary, matches, fail=OSError(f"interrupted after {event}"))
+                    assert todo.main(argv) == 1 and fired
+                output = capsys.readouterr()
+                assert (output.out, output.err) == ("", f"todo: interrupted after {event}\n")
+        if moment == "picked":
+            candidate = setup_git(scratch, "rev-parse", "HEAD").strip()
+            assert candidate != sha
+            names[candidate] = hand_built.CANDIDATE
+            names[setup_git(scratch, "rev-parse", "HEAD^{tree}").strip()] = hand_built.TREE
+            log = landing_log(dag, scratch, code=int(outcome == "failing"))
+        built_root = tmp_path / f"hand-built-{number}"
+        expected = hand_built.landing_state(moment, built_root, **differs)
+        named = log if expected.log else None
+        facts = todo.gather(dag)
+        todo.gather_write(facts, ["A"])
+        before = snapshot(root)
+        seen = todo.observe_landing(facts, facts.tickets[0], facts.workers["A"], None, named)
+        assert snapshot(root) == before, moment
+        if seen.reviewed_diff:
+            # The stand-in for the patch is one text; the real one is whatever Git prints for a.py.
+            assert seen.reviewed_diff == seen.candidate_diff
+            seen = replace(seen, reviewed_diff=hand_built.DIFF, candidate_diff=hand_built.DIFF)
+        for name, real, built_record in (
+                ("landing", seen, expected.seen),
+                ("worker read", facts.workers_seen["A"], expected.facts.workers_seen["A"]),
+                ("worker", facts.workers["A"], expected.worker),
+                ("worktrees", facts.worktrees, expected.facts.worktrees),
+                ("feature tip", facts.feature_tip, expected.facts.feature_tip),
+                ("ticket", facts.tickets[0].fields, expected.ticket.fields)):
+            assert plain(real, root) == plain(built_record, built_root), f"{moment}: {name}"
+        assert todo.landing_step(facts, facts.tickets[0], facts.workers["A"], seen, named) == step, moment
+    fields = todo.parse_ticket((root / "repo/.agent-local/tickets/a.md").read_text())
+    picks = [args for _, args in calls if args[0] == "cherry-pick"]
+    merges = [(cwd, args) for cwd, args in calls if args[0] == "merge"]
+    if outcome == "passing":
+        # Ten interruptions later the ticket is COMPLETE on one pick and one fast-forward, though the feature moved on.
+        assert fields["Stage"] == "COMPLETE" and fields["Landed"] == f"{candidate} on feature"
+        assert picks == [("cherry-pick", sha)] and merges == [(feature, ("merge", "--ff-only", candidate))]
+        assert setup_git(feature, "rev-parse", "HEAD~1").strip() == candidate
+        assert not worker.exists() and not scratch.exists()
+        assert not setup_git(root / "repo", "branch", "--list", "feature-a").strip()
+    else:
+        assert fields["Stage"] == "BUILD" and "Landed" not in fields and picks == [("cherry-pick", sha)] and not merges
+        assert Path(fields["Landing-Log"]).name == f"A-1-{candidate}.log" and worker.exists() and not scratch.exists()
+
+
+@pytest.mark.slow
+def test_cleanup_refuses_to_remove_a_real_dirty_worker(reviewed, capsys):
+    # red-first: exempt preservation; the guard is unchanged; no case made the worker dirty during a call
+    root, dag, worker, sha, _ = reviewed
+    scratch, ticket = root / "repo/.worktrees/example-a-land", root / "repo/.agent-local/tickets/a.md"
     assert todo.main(["land", str(dag), "A"]) == 0
-    before = todo.run(root / "feature", "rev-parse", "HEAD")
-    assert todo.main(["land", str(dag), "B"]) == 1
-    assert "finish landing A" in capsys.readouterr().err
-    assert todo.run(root / "feature", "rev-parse", "HEAD") == before
-    assert not (root / "repo/.worktrees/example-b-land").exists()
-    scratch = root / "repo/.worktrees/example-a-land"
-    assert todo.main(["land", str(dag), "A", "--log", str(landing_log(dag, scratch))]) == 0
-    assert todo.main(["land", str(dag), "B"]) == 0
+    log = landing_log(dag, scratch)
+    kept = {}
+
+    def builder_writes():
+        (worker / "a.py").write_bytes(b"uncommitted WIP\n")
+        kept.update(snapshot(worker))
+
+    # The worker was clean when land judged it and when cleanup began. The builder writes to it while the
+    # scratch is removed: the guard that runs again just before the worker's removal reads it from Git.
+    boundary, matches = landing_writes(root)["scratch-remove"]
+    with pytest.MonkeyPatch.context() as patch:
+        after(patch, boundary, matches, change=builder_writes)
+        assert refused(capsys, ["land", str(dag), "A", "--log", str(log)]) == f"dirty cleanup path: {worker}"
+    assert kept and snapshot(worker) == kept
+    fields = todo.parse_ticket(ticket.read_text())
+    assert fields["Stage"] == "BUILD" and fields["Landed"].endswith(" on feature") and not scratch.exists()
+    # A rerun judges the worker first and stops there.
+    assert refused(capsys, ["land", str(dag), "A"]) == "worker is dirty or its reviewed commit changed"
+    assert snapshot(worker) == kept and todo.parse_ticket(ticket.read_text())["Stage"] == "BUILD"
+    # The work is discarded by hand, directory and all. Git still lists the worktree; land removes that
+    # registration and the branch, and completes with the report it archived.
+    shutil.rmtree(worker)
+    assert todo.main(["land", str(dag), "A"]) == 0
+    fields = todo.parse_ticket(ticket.read_text())
+    assert fields["Stage"] == "COMPLETE" and Path(fields["Report"]).read_text() == "AC evidence\n"
+    assert str(worker) not in setup_git(root / "repo", "worktree", "list", "--porcelain")
+    assert not setup_git(root / "repo", "branch", "--list", "feature-a").strip()
+
+
+@pytest.mark.slow
+def test_a_feature_that_moves_before_promotion_is_not_fast_forwarded(reviewed, capsys):
+    # red-first: exempt preservation; the promotion's check is unchanged and had no case
+    root, dag, worker, sha, report = reviewed
+    feature, scratch = root / "feature", root / "repo/.worktrees/example-a-land"
+    assert todo.main(["land", str(dag), "A"]) == 0
+    candidate, parent = setup_git(scratch, "rev-parse", "HEAD", "HEAD~1").split()
+    log = landing_log(dag, scratch)
+    archive = dag.parent / "reports/A-1-report.md"
+
+    def promotion(change):
+        """Land with the passing log, and `change` made once land has decided to promote: just before the
+        promotion gathers its facts again, which is the second worktree listing of the call."""
+        real, listings = todo.process_run, []
+
+        def changed_before_the_second_listing(cwd, argv, input=None):
+            listings.append(argv[6:8] == ["worktree", "list"])
+            if listings[-1] and sum(listings) == 2:
+                change()
+            return real(cwd, argv, input)
+
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(todo, "process_run", changed_before_the_second_listing)
+            return refused(capsys, ["land", str(dag), "A", "--log", str(log)])
+
+    # What was read of the worker changes and what is concluded from it does not: the report's own bytes
+    # appear in the archive. The promotion compares the read as well, so it refuses.
+    assert promotion(lambda: archive.write_bytes(report.read_bytes())) == "identities changed before promotion"
+    assert setup_git(feature, "rev-parse", "HEAD").strip() == parent
+    # The feature gains a commit: it is not fast-forwarded, then or on a rerun that sees the commit from the start.
+    assert promotion(lambda: setup_git(feature, "commit", "--allow-empty", "-qm", "later feature work")) == (
+        "identities changed before promotion")
+    moved = setup_git(feature, "rev-parse", "HEAD").strip()
+    assert moved not in {candidate, parent} and setup_git(feature, "rev-parse", "HEAD~1").strip() == parent
+    assert refused(capsys, ["land", str(dag), "A", "--log", str(log)]) == "feature moved from candidate parent"
+    assert setup_git(feature, "rev-parse", "HEAD").strip() == moved
+    assert "Landed" not in todo.parse_ticket((root / "repo/.agent-local/tickets/a.md").read_text())
 
 
 @pytest.mark.slow
@@ -630,324 +865,6 @@ def test_land_prepares_only_scratch_then_promotes_and_completes(reviewed, capsys
 
 
 @pytest.mark.slow
-def test_land_refuses_a_commit_message_naming_planning_ids_until_a_redispatch_amends_it(reviewed, capsys):
-    root, dag, worker, sha, _ = reviewed
-    ticket = root / "repo/.agent-local/tickets/a.md"
-    # A commit recorded and VERIFIED before the check existed: only its message differs.
-    for message, named in (("feat: add value\n\nUnblocks B, per ADR-12.", "ADR-12, B"), ("AP-3: add value", "AP-3"),
-                           ("A: add value", "A")):
-        setup_git(worker, "commit", "--amend", "-qm", message)
-        amended = todo.run(worker, "rev-parse", "HEAD").strip()
-        ticket.write_text(ticket.read_text().replace(sha, amended))
-        sha = amended
-        before = snapshot(root)
-        assert todo.main(["land", str(dag), "A"]) == 1
-        err = capsys.readouterr().err
-        assert f"names planning ids ({named})" in err and "amend" in err and "dispatch" in err
-        assert snapshot(root) == before
-    # The refusal is not a dead end: the ticket may be redispatched, amended, reviewed again and landed.
-    assert todo.main(["dispatch", str(dag), "A", "--gone"]) == 0
-    assert "You are resuming a ticket" in capsys.readouterr().out
-    setup_git(worker, "commit", "--amend", "-qm", "feat: add value")
-    sha = todo.run(worker, "rev-parse", "HEAD").strip()
-    assert todo.main(["record", str(dag), f"RESULT: A COMPLETE {sha}"]) == 0
-    assert todo.main(["record", str(dag), review(("A", "VERIFIED"))]) == 0
-    assert todo.main(["land", str(dag), "A"]) == 0
-    assert (root / "repo/.worktrees/example-a-land/a.py").read_text() == "value = 1\n"
-
-
-@pytest.mark.slow
-@pytest.mark.parametrize("fault, boundary, matches", [
-    ("scratch-add", "process_run", lambda root, cwd, argv: argv[6:9] == ["worktree", "add", "--detach"]),
-    ("pick", "process_run", lambda root, cwd, argv: argv[6:7] == ["cherry-pick"] and argv[7] != "--abort"),
-    ("log-copy", "atomic_write", lambda root, path, data: path.name.startswith("A-1-") and path.suffix == ".log"),
-    ("exit-copy", "atomic_write", lambda root, path, data: path.name.startswith("A-1-") and path.suffix == ".exit"),
-    ("ff", "process_run", lambda root, cwd, argv: argv[6:8] == ["merge", "--ff-only"]),
-    ("ff-advanced", "process_run", lambda root, cwd, argv: argv[6:8] == ["merge", "--ff-only"]),
-    ("report-copy", "atomic_write", lambda root, path, data: path.name == "A-1-report.md"),
-    ("report-repoint", "atomic_write",
-     lambda root, path, data: path == root / "repo/.agent-local/tickets/a.md" and b"A-1-report.md" in data),
-    ("scratch-remove", "process_run",
-     lambda root, cwd, argv: argv[6:] == ["worktree", "remove", str(root / "repo/.worktrees/example-a-land")]),
-    ("worker-remove", "process_run",
-     lambda root, cwd, argv: argv[6:] == ["worktree", "remove", str(root / "repo/.worktrees/example-a")]),
-    ("branch-delete", "process_run", lambda root, cwd, argv: argv[6:] == ["branch", "-D", "feature-a"]),
-])
-def test_land_recovers_each_interruption_without_duplicate_pick_or_promotion(
-    reviewed, capsys, monkeypatch, fault, boundary, matches,
-):
-    root, dag, worker, sha, report = reviewed
-    scratch = root / "repo/.worktrees/example-a-land"
-    ticket = root / "repo/.agent-local/tickets/a.md"
-    real_run = todo.process_run
-    calls = []
-    fired = False
-
-    def run(cwd, argv, input=None):
-        calls.append((cwd, argv))
-        return real_run(cwd, argv, input)
-
-    monkeypatch.setattr(todo, "process_run", run)
-    real_boundary = getattr(todo, boundary)
-
-    def interrupt(*args, **kwargs):
-        nonlocal fired
-        result = real_boundary(*args, **kwargs)
-        if not fired and matches(root, *args[:2]):
-            fired = True
-            if fault == "ff-advanced":
-                setup_git(root / "feature", "commit", "--allow-empty", "-qm", "later feature work")
-            raise OSError(f"interrupted after {fault}")
-        return result
-
-    monkeypatch.setattr(todo, boundary, interrupt)
-    preparation_fault = fault in {"scratch-add", "pick"}
-    first = todo.main(["land", str(dag), "A"])
-    if preparation_fault:
-        assert first == 1 and fired
-        assert todo.main(["land", str(dag), "A"]) == 0
-    else:
-        assert first == 0
-    candidate = todo.run(scratch, "rev-parse", "HEAD").strip()
-    log = landing_log(dag, scratch)
-    assert todo.main(["land", str(dag), "A", "--log", str(log)]) == (0 if preparation_fault else 1)
-    assert fired
-    resume = ["land", str(dag), "A"]
-    if fault == "log-copy":
-        resume.extend(["--log", str(log)])
-    assert todo.main(resume) == 0
-    fields = todo.parse_ticket(ticket.read_text())
-    assert fields["Stage"] == "COMPLETE" and fields["Landed"] == f"{candidate} on feature"
-    assert Path(fields["Report"]).read_text() == "AC evidence\n"
-    assert not worker.exists() and not scratch.exists()
-    picks = [argv for _, argv in calls if argv[6:7] == ["cherry-pick"] and argv[-1] != "--abort"]
-    merges = [argv for _, argv in calls if argv[6:8] == ["merge", "--ff-only"]]
-    assert len(picks) == len(merges) == 1
-    for cwd, argv in calls:
-        if argv[0] == "lsof":
-            assert argv == ["lsof", "-d", "cwd", "-FpRcn"] and cwd == Path.cwd().resolve()
-            continue
-        assert argv[:6] == ["git", "--no-optional-locks", "-c", "core.fsmonitor=false", "-C", str(cwd)]
-        assert cwd in {root / "repo", root / "feature", dag.parent, worker, scratch}
-        args = argv[6:]
-        assert args[0] in {"worktree", "symbolic-ref", "rev-parse", "status", "check-ignore", "rev-list", "log",
-                           "diff", "merge-base", "cherry-pick", "merge", "branch"}
-        if args[:2] in (["worktree", "add"], ["worktree", "remove"], ["branch", "-D"]):
-            assert cwd == root / "repo"
-        if args[0] == "cherry-pick":
-            assert cwd == scratch
-        if args[0] == "merge":
-            assert args == ["merge", "--ff-only", candidate] and cwd == root / "feature"
-
-
-@pytest.mark.slow
-@pytest.mark.parametrize("bad", ["missing-log", "missing-exit", "unknown", "stale", "dirty", "moved-feature",
-                                "changed-patch", "foreign-log", "archive-collision"])
-def test_land_rejects_untrusted_evidence_without_feature_mutation(reviewed, capsys, bad):
-    root, dag, *_ = reviewed
-    assert todo.main(["land", str(dag), "A"]) == 0
-    scratch = root / "repo/.worktrees/example-a-land"
-    log = landing_log(dag, scratch)
-    if bad == "missing-log":
-        log.unlink()
-    elif bad == "missing-exit":
-        Path(str(log) + ".exit").unlink()
-    elif bad in {"unknown", "stale"}:
-        log.write_text(f"state={'unknown-123' if bad == 'unknown' else 'a' * 40}\n")
-    elif bad == "dirty":
-        (scratch / "a.py").write_text("dirty\n")
-    elif bad == "moved-feature":
-        setup_git(root / "feature", "commit", "--allow-empty", "-qm", "feature advanced")
-    elif bad == "changed-patch":
-        (scratch / "a.py").write_text("unreviewed\n")
-        setup_git(scratch, "add", ".")
-        setup_git(scratch, "commit", "--amend", "--no-edit", "-q")
-        log = landing_log(dag, scratch)
-    elif bad == "foreign-log":
-        log = root / "foreign.log"
-        log.write_text("state=foreign\n")
-    else:
-        sha = todo.run(scratch, "rev-parse", "HEAD").strip()
-        (dag.parent / f"reports/A-1-{sha}.log").write_text("collision\n")
-    before = todo.run(root / "feature", "rev-parse", "HEAD")
-    fields_before = (root / "repo/.agent-local/tickets/a.md").read_bytes()
-    assert todo.main(["land", str(dag), "A", "--log", str(log)]) == 1
-    assert todo.run(root / "feature", "rev-parse", "HEAD") == before
-    assert (root / "repo/.agent-local/tickets/a.md").read_bytes() == fields_before
-    assert scratch.exists()
-
-
-@pytest.mark.slow
-@pytest.mark.parametrize("guard", ["durable", "live", "nested", "dirty", "foreign", "unlanded"])
-def test_landing_cleanup_preserves_unsafe_worker_state(reviewed, capsys, monkeypatch, guard):
-    root, dag, worker, sha, report = reviewed
-    assert todo.main(["land", str(dag), "A"]) == 0
-    scratch = root / "repo/.worktrees/example-a-land"
-    log = landing_log(dag, scratch)
-    sentinel = worker / ".agent-local/memory.md"
-    if guard == "durable":
-        sentinel.write_bytes(b"never delete this durable state\n")
-    elif guard == "live":
-        safety = todo.tidy_safety()
-        monkeypatch.setattr(safety, "processes", lambda lsof: {7: safety.Process(7, 1, "builder", str(worker))})
-    elif guard == "nested":
-        setup_git(root / "repo", "worktree", "add", "--detach", str(worker / ".worktrees/inner"), sha)
-    elif guard == "dirty":
-        (worker / "a.py").write_bytes(b"uncommitted WIP\n")
-    elif guard == "foreign":
-        setup_git(root / "repo", "worktree", "lock", str(worker))
-    else:
-        setup_git(worker, "commit", "--allow-empty", "-qm", "unlanded work")
-    before = {str(path.relative_to(worker)): path.read_bytes() for path in worker.rglob("*") if path.is_file()}
-    assert todo.main(["land", str(dag), "A", "--log", str(log)]) == 1
-    assert worker.exists()
-    after = {str(path.relative_to(worker)): path.read_bytes() for path in worker.rglob("*") if path.is_file()}
-    assert after == before
-    assert todo.parse_ticket((root / "repo/.agent-local/tickets/a.md").read_text())["Stage"] == "BUILD"
-
-
-def external_wave_check(root, dag, cwd, name):
-    longrun = Path(__file__).resolve().parents[2] / "shared/scripts/longrun.sh"
-    env = {**os.environ, "XDG_STATE_HOME": str(root / "longrun-state")}
-    command = ("from pathlib import Path; "
-               "values=[int(p.read_text().split('=')[1]) for p in Path('.').glob('[ab].py')]; "
-               "assert sum(values) <= 1, 'combined changes exceed capacity'")
-    if name.startswith("alone-") or name == "final-gate":
-        result = subprocess.run([sys.executable, "-c", command], cwd=cwd, env=env,
-                                capture_output=True, text=True, timeout=10)
-        return None, result.returncode
-    state = subprocess.run([str(longrun), "state"], cwd=cwd, env=env,
-                           capture_output=True, text=True, timeout=10)
-    assert state.returncode == 0, state.stderr
-    result = subprocess.run([sys.executable, "-c", command], cwd=cwd, env=env,
-                            capture_output=True, text=True, timeout=10)
-    log = dag.parent / "reports" / f"{name}.log"
-    log.parent.mkdir(exist_ok=True)
-    log.write_text(state.stdout + result.stdout + result.stderr)
-    Path(str(log) + ".exit").write_text(f"{result.returncode}\n")
-    return log, result.returncode
-
-
-@pytest.mark.slow
-def test_two_changes_pass_alone_fail_together_then_correct_without_feature_revert(world, capsys, monkeypatch):
-    monkeypatch.setattr(todo.tidy_safety(), "processes", lambda lsof: {})
-    root, dag = prepare_dispatch(world)
-    first, _, _ = reviewed_worker(world, capsys, "A")
-    second, _, _ = reviewed_worker(world, capsys, "B")
-    for worker, name in ((first, "alone-a"), (second, "alone-b")):
-        _, code = external_wave_check(root, dag, worker, name)
-        assert code == 0
-    assert todo.main(["land", str(dag), "A"]) == 0
-    scratch_a = root / "repo/.worktrees/example-a-land"
-    log, code = external_wave_check(root, dag, scratch_a, "combined-a")
-    assert code == 0
-    assert todo.main(["land", str(dag), "A", "--log", str(log)]) == 0
-    first_tip = todo.run(root / "feature", "rev-parse", "HEAD")
-    assert todo.main(["land", str(dag), "B"]) == 0
-    scratch_b = root / "repo/.worktrees/example-b-land"
-    log, code = external_wave_check(root, dag, scratch_b, "combined-b")
-    assert code == 1
-    real = todo.process_run
-
-    def interrupt(cwd, argv, input=None):
-        if argv[6:] == ["worktree", "remove", str(scratch_b)]:
-            raise OSError("interrupted before failed scratch removal")
-        return real(cwd, argv, input)
-
-    monkeypatch.setattr(todo, "process_run", interrupt)
-    assert todo.main(["land", str(dag), "B", "--log", str(log)]) == 1
-    monkeypatch.setattr(todo, "process_run", real)
-    assert todo.run(root / "feature", "rev-parse", "HEAD") == first_tip
-    assert todo.main(["land", str(dag), "B"]) == 0
-    assert not scratch_b.exists() and second.exists()
-    ticket = root / "repo/.agent-local/tickets/b.md"
-    failed = todo.parse_ticket(ticket.read_text())
-    assert failed["Stage"] == "BUILD" and "Landed" not in failed
-    failure_log = Path(failed["Landing-Log"])
-    assert "combined changes exceed capacity" in failure_log.read_text()
-    assert Path(str(failure_log) + ".exit").read_text() == "1\n"
-    assert Path(failed["Report"]).read_text() == "AC evidence\n"
-    before_rebase = ticket.read_bytes()
-    assert todo.main(["dispatch", str(dag), "B", "--gone"]) == 1
-    assert "after-wave rebase" in capsys.readouterr().err
-    assert ticket.read_bytes() == before_rebase
-    setup_git(second, "rebase", "feature")
-    assert todo.main(["dispatch", str(dag), "B", "--gone"]) == 0
-    assert str(failure_log) in capsys.readouterr().out
-    (second / "b.py").write_text("value = 0\n")
-    setup_git(second, "add", ".")
-    setup_git(second, "commit", "--amend", "--no-edit", "-q")
-    corrected = todo.run(second, "rev-parse", "HEAD").strip()
-    assert todo.main(["record", str(dag), f"RESULT: B COMPLETE {corrected}"]) == 0
-    assert todo.main(["record", str(dag), review(("B", "VERIFIED"))]) == 0
-    assert todo.main(["land", str(dag), "B"]) == 0
-    log, code = external_wave_check(root, dag, scratch_b, "corrected-b")
-    assert code == 0
-    assert todo.main(["land", str(dag), "B", "--log", str(log)]) == 0
-    final = todo.parse_ticket(ticket.read_text())
-    assert final["Stage"] == "COMPLETE" and final["Landing-Log"] == str(failure_log)
-    assert not second.exists() and not scratch_b.exists()
-    assert Path(final["Report"]).name == "B-2-report.md"
-    _, code = external_wave_check(root, dag, root / "feature", "final-gate")
-    assert code == 0
-    assert todo.run(root / "feature", "rev-list", "--count", f"{first_tip.strip()}..HEAD").strip() == "1"
-
-
-@pytest.mark.slow
-def test_land_missing_worker_recovers_surviving_branch_with_report_archive(reviewed, capsys, monkeypatch):
-    root, dag, worker, sha, report = reviewed
-    assert todo.main(["land", str(dag), "A"]) == 0
-    scratch = root / "repo/.worktrees/example-a-land"
-    log = landing_log(dag, scratch)
-    real = todo.process_run
-
-    def interrupt(cwd, argv, input=None):
-        if argv[6:] == ["worktree", "remove", str(worker)]:
-            raise OSError("interrupted before worker removal")
-        return real(cwd, argv, input)
-
-    monkeypatch.setattr(todo, "process_run", interrupt)
-    assert todo.main(["land", str(dag), "A", "--log", str(log)]) == 1
-    monkeypatch.setattr(todo, "process_run", real)
-    shutil.rmtree(worker)
-    assert todo.run(root / "repo", "rev-parse", "feature-a").strip() == sha
-    assert todo.main(["land", str(dag), "A"]) == 0
-    fields = todo.parse_ticket((root / "repo/.agent-local/tickets/a.md").read_text())
-    assert fields["Stage"] == "COMPLETE" and Path(fields["Report"]).is_file()
-    assert not todo.run(root / "repo", "branch", "--list", "feature-a").strip()
-
-
-@pytest.mark.slow
-@pytest.mark.parametrize("boundary", ["review", "foreign-branch", "ownership", "hash", "feature", "caller",
-                                     "missing-report", "foreign-scratch"])
-def test_land_refuses_preconditions_before_any_write(reviewed, capsys, monkeypatch, boundary):
-    root, dag, worker, sha, report = reviewed
-    ticket = root / "repo/.agent-local/tickets/a.md"
-    fields = todo.parse_ticket(ticket.read_text())
-    if boundary == "review":
-        ticket.write_text(ticket.read_text().replace("VERIFIED", "EVIDENCE-INSUFFICIENT"))
-    elif boundary == "foreign-branch":
-        ticket.write_text(ticket.read_text().replace('"feature-a"', '"someone-else"'))
-    elif boundary == "ownership":
-        ticket.write_text(ticket.read_text().replace(str(worker), str(root / "foreign")))
-    elif boundary == "hash":
-        ticket.write_text(ticket.read_text().replace("## Scope\nTest", "## Scope\nChanged"))
-    elif boundary == "feature":
-        (root / "feature/untracked").write_text("feature WIP\n")
-    elif boundary == "caller":
-        monkeypatch.chdir(worker)
-    elif boundary == "missing-report":
-        report.unlink()
-    else:
-        scratch = root / "repo/.worktrees/example-a-land"
-        scratch.mkdir()
-        (scratch / "sentinel").write_bytes(b"foreign directory\n")
-    before = snapshot(root)
-    assert todo.main(["land", str(dag), "A"]) == 1
-    assert snapshot(root) == before and fields["Stage"] == "BUILD"
-
-
-@pytest.mark.slow
 def test_conflicting_pick_aborts_only_scratch_and_keeps_feature_clean(reviewed, capsys):
     root, dag, *_ = reviewed
     feature = root / "feature"
@@ -960,74 +877,6 @@ def test_conflicting_pick_aborts_only_scratch_and_keeps_feature_clean(reviewed, 
     assert todo.run(scratch, "rev-parse", "HEAD") == tip == todo.run(feature, "rev-parse", "HEAD")
     assert not todo.run(scratch, "status", "--porcelain").strip()
     assert "Landed" not in todo.parse_ticket((root / "repo/.agent-local/tickets/a.md").read_text())
-
-
-@pytest.mark.slow
-def test_post_ff_missing_evidence_halts_without_another_pick(reviewed, capsys, monkeypatch):
-    root, dag, *_ = reviewed
-    assert todo.main(["land", str(dag), "A"]) == 0
-    scratch = root / "repo/.worktrees/example-a-land"
-    candidate = todo.run(scratch, "rev-parse", "HEAD").strip()
-    log = landing_log(dag, scratch)
-    real = todo.process_run
-    calls = []
-
-    def interrupt(cwd, argv, input=None):
-        calls.append(argv[6:])
-        result = real(cwd, argv, input)
-        if argv[6:8] == ["merge", "--ff-only"]:
-            raise OSError("ff before Landed")
-        return result
-
-    monkeypatch.setattr(todo, "process_run", interrupt)
-    assert todo.main(["land", str(dag), "A", "--log", str(log)]) == 1
-    (dag.parent / f"reports/A-1-{candidate}.log").unlink()
-    assert todo.main(["land", str(dag), "A"]) == 1
-    assert "evidence" in capsys.readouterr().err
-    assert not any(args[:1] == ["cherry-pick"] for args in calls)
-    assert todo.run(root / "feature", "rev-parse", "HEAD").strip() == candidate
-
-
-@pytest.mark.slow
-def test_failed_scratch_with_durable_state_is_retained_with_failure_evidence(reviewed, capsys):
-    root, dag, *_ = reviewed
-    before = todo.run(root / "feature", "rev-parse", "HEAD")
-    assert todo.main(["land", str(dag), "A"]) == 0
-    scratch = root / "repo/.worktrees/example-a-land"
-    sentinel = scratch / ".agent-local/plan/user.md"
-    sentinel.parent.mkdir(parents=True)
-    sentinel.write_bytes(b"durable planning state\n")
-    log = landing_log(dag, scratch, code=1)
-    assert todo.main(["land", str(dag), "A", "--log", str(log)]) == 1
-    assert "durable local state" in capsys.readouterr().err
-    fields = todo.parse_ticket((root / "repo/.agent-local/tickets/a.md").read_text())
-    assert fields["Stage"] == "BUILD" and Path(fields["Landing-Log"]).is_file()
-    assert sentinel.read_bytes() == b"durable planning state\n"
-    assert todo.run(root / "feature", "rev-parse", "HEAD") == before
-    state = snapshot(root)
-    assert todo.main(["dispatch", str(dag), "A", "--gone"]) == 1
-    assert "retained scratch" in capsys.readouterr().err and snapshot(root) == state
-
-
-@pytest.mark.slow
-def test_report_archive_race_never_overwrites_different_bytes(reviewed, capsys, monkeypatch):
-    root, dag, worker, _, _ = reviewed
-    assert todo.main(["land", str(dag), "A"]) == 0
-    scratch = root / "repo/.worktrees/example-a-land"
-    log = landing_log(dag, scratch)
-    archive = dag.parent / "reports/A-1-report.md"
-    link = todo.os.link
-
-    def raced_link(source, destination):
-        if destination == archive:
-            archive.write_bytes(b"existing user evidence\n")
-        return link(source, destination)
-
-    monkeypatch.setattr(todo.os, "link", raced_link)
-    assert todo.main(["land", str(dag), "A", "--log", str(log)]) == 1
-    assert "archive collision" in capsys.readouterr().err
-    assert archive.read_bytes() == b"existing user evidence\n" and worker.exists() and scratch.exists()
-    assert todo.parse_ticket((root / "repo/.agent-local/tickets/a.md").read_text())["Stage"] == "BUILD"
 
 
 @pytest.mark.slow
@@ -1049,22 +898,3 @@ def test_landing_never_executes_textconv_and_compares_the_raw_reviewed_patch(wor
     assert result == 0
     scratch = root / "repo/.worktrees/example-a-land"
     assert (scratch / "a.py").read_text() == "value = 1\n"
-
-
-@pytest.mark.slow
-def test_legacy_landing_failure_uses_existing_zero_attempt_archive_and_can_resume(reviewed, capsys):
-    root, dag, *_ = reviewed
-    ticket = root / "repo/.agent-local/tickets/a.md"
-    fields = todo.parse_ticket(ticket.read_text())
-    ticket.write_text(ticket.read_text().replace('Dispatches: "1"\n', "")
-                      .replace(f'Ticket-Hash: "{fields["Ticket-Hash"]}"\n', ""))
-    assert todo.main(["land", str(dag), "A"]) == 0
-    scratch = root / "repo/.worktrees/example-a-land"
-    log = landing_log(dag, scratch, code=1)
-    assert todo.main(["land", str(dag), "A", "--log", str(log)]) == 0
-    failed = todo.parse_ticket(ticket.read_text())
-    assert Path(failed["Landing-Log"]).name.startswith("A-0-")
-    assert Path(failed["Report"]).name == "A-0-report.md" and "Dispatches" not in failed
-    assert todo.main(["dispatch", str(dag), "A", "--gone"]) == 0
-    resumed = todo.parse_ticket(ticket.read_text())
-    assert resumed["Dispatches"] == "1" and resumed["Landing-Log"] == failed["Landing-Log"]

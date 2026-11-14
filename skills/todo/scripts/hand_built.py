@@ -258,7 +258,7 @@ def record(root: Path, line: str, worker: WorkerState | None = None) -> None:
 # Stand-ins for a landing: the reviewed commit picked onto the feature tip, that candidate's tree, a commit
 # the feature gained after the promotion, the diff the reviewed commit and its pick both make, the builder's
 # report, and the finished log of the agent's test run on the candidate (its exit sidecar holds the code).
-# Unlike the records above, the landing records are not yet compared with a real repository by test_todo_git.py.
+# test_todo_git.py walks a real landing through each moment of its passing and of its failing path.
 CANDIDATE, TREE, LATER = "1" * 40, "2" * 40, "3" * 40
 DIFF = "diff --git a/a.py b/a.py\n+value = 1\n"
 REPORT = b"AC evidence\n"
@@ -269,14 +269,22 @@ READS = ("scratch", "patch", "promotion", "evidence", "cleanup", "branch")
 # Ticket A VERIFIED and not yet landed, as the facts every landing moment below starts from:
 #   scratch: the commit the scratch worktree sits at; "" when there is none
 #   feature: the feature tip; archived: which of the candidate's log and exit sidecar are in reports/
-#   code: the test run's exit code; supplied: whether --log names that run's log
+#   code: the test run's exit code, which the failed log's sidecar holds too; supplied: whether --log names
+#     that run's log
 #   landed, failed, complete: the Landed and Landing-Log fields and Stage COMPLETE, once land wrote them
-#   report: where the builder's report is: "worker", "copied" to the archive too, or "archived" (Report repointed)
-#   worker: "one-commit" (worktree and branch), "branch" (worktree removed) or "absent" (branch deleted too)
+#   report: where the builder's report is: "worker", "copied" to the archive too, "archived" (Report repointed)
+#     or "missing" (the worker lost it and nothing was archived)
+#   worker: a worker_states() name, "branch" (worktree removed), "absent" (branch deleted too) or "directory-gone"
+#     (the worktree deleted by hand: Git still lists it); entered: whether the observer ran inside it
 #   read: the last of READS in the record
+#   parent: the feature tip the candidate was picked onto; MOVED when another ticket landed after the dispatch
+#   attempt: the dispatch count in the archive names; "0" for a ticket from before Dispatches and Ticket-Hash
+#   edits: (old, new) texts replaced in the ticket file once land's fields are in it
+#   observed: the feature and write states write_facts() takes, when the drive is not a healthy one
 UNLANDED: dict[str, Any] = {
     "scratch": "", "feature": TIP, "archived": (), "code": 0, "supplied": False, "landed": False, "failed": False,
-    "complete": False, "report": "worker", "worker": "one-commit", "read": "scratch"}
+    "complete": False, "report": "worker", "worker": "one-commit", "entered": True, "read": "scratch",
+    "parent": TIP, "attempt": "1", "edits": (), "observed": {}}
 _PICKED = {"scratch": CANDIDATE, "read": "promotion"}
 _TESTED = {**_PICKED, "supplied": True, "read": "evidence"}
 _ARCHIVED = {**_PICKED, "archived": ("log", "exit"), "read": "evidence"}
@@ -333,28 +341,38 @@ def landing_state(name: str, root: Path, **differs: Any) -> LandingState:
     dispatch(root)
     record(root, f"RESULT: A COMPLETE {SHA}", worker_state("one-commit", root, current_report=REPORT))
     record(root, "# VERDICT A: VERIFIED")
-    reports, path = (root / DAG).parent / "reports", root / TICKETS / "a.md"
-    scratch, archive = worker_path(root).with_name("example-a-land"), reports / f"A-1-{CANDIDATE}.log"
+    reports, path, attempt = (root / DAG).parent / "reports", root / TICKETS / "a.md", world["attempt"]
+    scratch, archive = worker_path(root).with_name("example-a-land"), reports / f"A-{attempt}-{CANDIDATE}.log"
+    if attempt == "0":
+        path.write_text("".join(line for line in path.read_text().splitlines(keepends=True)
+                                if not line.startswith(("Dispatches:", "Ticket-Hash:"))))
     # The fields land has written by this moment, put in the way land_fields writes them.
     updates = {"Landing-Log": str(archive) if world["failed"] else None,
                "Landed": f"{CANDIDATE} on feature" if world["landed"] else None,
-               "Report": str(reports / "A-1-report.md") if world["report"] == "archived" else None,
+               "Report": str(reports / f"A-{attempt}-report.md") if world["report"] == "archived" else None,
                "Stage": "COMPLETE" if world["complete"] else None, "Completed-At": NOW if world["complete"] else None}
     ticket = todo.Ticket("A", path, todo.parse_ticket(path.read_text()), text=path.read_text())
-    path.write_text(todo.updated_text(ticket, {key: item for key, item in updates.items() if item}))
+    text = todo.updated_text(ticket, {key: item for key, item in updates.items() if item})
+    for old, new in world["edits"]:
+        assert old in text, old
+        text = text.replace(old, new)
+    path.write_text(text)
     # The worker as observe_worker reads it: its report leaves with the worktree, and the archive stays.
-    files: dict[str, Any] = {"archived_report": None if world["report"] == "worker" else REPORT,
-                             "landing_exit": "1\n" if world["failed"] else None}
-    if world["worker"] == "one-commit":
-        worker = worker_state("one-commit", root, current_report=REPORT, **files)
-    elif world["worker"] == "branch":
-        worker = WorkerState([], todo.WorkerSeen(
+    files: dict[str, Any] = {"archived_report": REPORT if world["report"] in {"copied", "archived"} else None,
+                             "landing_exit": f"{world['code']}\n" if world["failed"] else None}
+    registered = {"worktree": str(worker_path(root)), "HEAD": SHA, "branch": "refs/heads/feature-a"}
+    if world["worker"] in {"branch", "directory-gone"}:
+        stale = [{**registered, "prunable": "gitdir file points to non-existent location"}]
+        worker = WorkerState(stale if world["worker"] == "directory-gone" else [], todo.WorkerSeen(
             exists=False, git_file=False, tip=SHA, commits=(f"{SHA} {TIP}",), **files))
-    else:
+    elif world["worker"] == "absent":
         worker = worker_state("absent", root, **files)
+    else:
+        worker = worker_state(world["worker"], root, entered=world["entered"],
+                              current_report=None if world["report"] == "missing" else REPORT, **files)
     listed = ({"worktree": str(scratch), "HEAD": world["scratch"], "detached": ""},) if world["scratch"] else ()
     facts = write_facts(root, ["A"], {"A": worker}, scratch=listed,
-                        feature_tip="" if world["feature"] == TIP else world["feature"])
+                        feature_tip="" if world["feature"] == TIP else world["feature"], **world["observed"])
     # The candidate is the scratch's commit; once the scratch is gone, the one Landed or the failed log names.
     picked = (world["scratch"] or CANDIDATE) == CANDIDATE
     # The scratch carries the patch at the feature tip with nothing recorded: promoted, and the Landed write lost.
@@ -368,11 +386,11 @@ def landing_state(name: str, root: Path, **differs: Any) -> LandingState:
                     "dirty": False if listed else None, "tip": world["scratch"] or None},
         # The feature tip is the repository's first commit: no parent, so no diff is read for a scratch still there.
         # The archived log is looked for with the patch only under a scratch at the feature tip that carries it.
-        "patch": {"reviewed_parents": (TIP,), "candidate_parents": (TIP,) if picked else (),
+        "patch": {"reviewed_parents": (TIP,), "candidate_parents": (world["parent"],) if picked else (),
                   "reviewed_diff": DIFF if picked else None, "candidate_diff": DIFF if picked else None,
                   "patch_archived": "log" in world["archived"] if lost_landed else None},
         # And again once the promotion is read, only when no log is named.
-        "promotion": {"promoted": world["feature"] != TIP,
+        "promotion": {"promoted": world["feature"] in {CANDIDATE, LATER},
                       "archived": None if world["supplied"] else "log" in world["archived"]},
         # The sidecar's copy is looked at only beside the log's copy.
         "evidence": {"tree": TREE, "log": LOG, "log_exit": exit_code,
@@ -387,13 +405,14 @@ def landing_state(name: str, root: Path, **differs: Any) -> LandingState:
     groups["cleanup"] = {
         "worktrees": tuple(facts.worktrees),
         "failure_edited": False if world["failed"] else None,
-        "report_copy": None if world["report"] == "worker" else REPORT,
+        "report_copy": REPORT if world["report"] in {"copied", "archived"} else None,
         "report_edited": False if world["report"] == "archived" else None,
         "scratch_removal": todo.RemovalSeen(head=world["scratch"], **safe) if listed else gone}
     if not world["code"]:
         # The worker and its branch are read only for a landing that passed.
         groups["cleanup"] |= {
-            "worker_removal": todo.RemovalSeen(head=SHA, **safe) if world["worker"] == "one-commit" else gone,
+            "worker_removal": gone if world["worker"] in {"branch", "absent", "directory-gone"}
+            else todo.RemovalSeen(head=SHA, **safe),
             "branch_tip": "" if world["worker"] == "absent" else SHA}
     fields = {key: item for group in READS[:READS.index(world["read"]) + 1] for key, item in groups[group].items()}
     return LandingState(facts, facts.tickets[0], facts.workers["A"], todo.LandingSeen(**fields),

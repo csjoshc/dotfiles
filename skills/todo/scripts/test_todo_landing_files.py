@@ -1,0 +1,118 @@
+"""What todo.py's landing reads from and writes to the disk, on records built by hand: no Git, no process.
+
+The files are real, under a temporary directory: the archive's copies of the evidence, the paths land owns
+and the ticket it writes its fields into. test_todo_landing.py holds the decision itself.
+"""
+
+import importlib
+import re
+import sys
+import tempfile
+from dataclasses import replace
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+todo = importlib.import_module("todo")
+hand_built = importlib.import_module("hand_built")
+
+pytestmark = pytest.mark.pure
+
+CANDIDATE = hand_built.CANDIDATE
+# The paths the refusals name; ROOT stands for the drive's root.
+REPORTS = "ROOT/repo/.agent-local/plan/example/reports"
+ARCHIVE = f"{REPORTS}/A-1-{CANDIDATE}.log"
+
+
+def landing(tmp_path, moment, **differs):
+    """One moment of the landing as hand-built records, in a drive of its own under tmp_path."""
+    return hand_built.landing_state(moment, Path(tempfile.mkdtemp(dir=tmp_path.resolve())), **differs)
+
+
+def archived(tmp_path, moment="evidence-archived", **differs):
+    """A moment with both copies of the evidence in reports/ and those two files on the disk: the state
+    and the copies' paths."""
+    state = landing(tmp_path, moment, **differs)
+    archive = state.facts.dag.parent / f"reports/A-1-{CANDIDATE}.log"
+    copies = {"log": archive, "exit": Path(f"{archive}.exit")}
+    archive.parent.mkdir()
+    copies["log"].write_bytes(hand_built.LOG)
+    copies["exit"].write_bytes(b"0\n")
+    return state, copies
+
+
+def read_refusal(tmp_path, state, read, seen=None):
+    """What land refuses with once `read`, the function it reads that evidence with, has read the disk:
+    what is read there goes to the decision in place of the hand-built record. ROOT is the drive's root."""
+    with pytest.raises(todo.TodoError) as refused:
+        seen = read(state.facts, state.ticket, state.worker, seen or state.seen, state.log)
+        todo.landing_step(state.facts, state.ticket, state.worker, seen, state.log)
+    return re.sub(rf"{re.escape(str(tmp_path.resolve()))}/[^/' ]+", "ROOT", str(refused.value))
+
+
+@pytest.mark.parametrize("copy", ["log", "exit"])
+def test_a_symlinked_archive_copy_refuses_a_rerun(tmp_path, copy):
+    # red-first: exempt preservation; moved from test_todo_landing.py; the states and texts are the same
+    # Both copies hold the right bytes; one is a symlink to a file beside it in reports/.
+    state, copies = archived(tmp_path, supplied=True)
+    linked = copies[copy]
+    linked.rename(linked.with_name(f"kept-{copy}"))
+    linked.symlink_to(linked.with_name(f"kept-{copy}"))
+    unread = replace(state.seen, copies=None)
+    assert read_refusal(tmp_path, state, todo.observe_copies, unread) == f"symlink in owned path: {ARCHIVE}" + (
+        ".exit" if copy == "exit" else "")
+
+
+@pytest.mark.parametrize("copy", ["log", "exit"])
+def test_an_archive_copy_linked_out_of_its_folder_refuses_a_rerun(tmp_path, copy):
+    # red-first: exempt preservation; moved from test_todo_landing.py; the log's copy is refused as the sidecar's was
+    # One copy is a symlink to the right bytes kept outside reports/: the refusal names the folder it left.
+    state, copies = archived(tmp_path, supplied=True)
+    copies[copy].rename(copies[copy].parents[1] / f"kept-{copy}")
+    copies[copy].symlink_to(copies[copy].parents[1] / f"kept-{copy}")
+    unread = replace(state.seen, copies=None)
+    assert read_refusal(tmp_path, state, todo.observe_copies, unread) == (
+        f"owned path must stay under {REPORTS}: {ARCHIVE}" + (".exit" if copy == "exit" else ""))
+
+
+def test_a_log_copy_linked_out_of_the_repository_refuses_where_land_first_looks_for_it(tmp_path):
+    # red-first: exempt preservation; the look is unchanged and had no test
+    # A rerun without the log looks for the archived one before Git is asked whether the feature holds the
+    # candidate, and refuses a path that leaves the repository there.
+    state, copies = archived(tmp_path, "picked", read="patch")
+    copies["log"].rename(state.facts.primary.parent / "kept.log")
+    copies["log"].symlink_to(state.facts.primary.parent / "kept.log")
+    assert read_refusal(tmp_path, state, todo.observe_landing) == f"owned path must stay under ROOT/repo: {ARCHIVE}"
+
+
+@pytest.mark.parametrize("owned", ["example-a", "example-a-land"])
+def test_a_symlink_at_the_worker_or_the_scratch_path_refuses_before_anything_is_read(tmp_path, owned):
+    # red-first: exempt preservation; the refusal is unchanged
+    # The drive cannot even be gathered: no verb goes past a link where a worktree of its own belongs.
+    link = tmp_path.resolve() / "repo/.worktrees" / owned
+    link.parent.mkdir(parents=True)
+    (link.parent / "elsewhere").mkdir()
+    link.symlink_to(link.parent / "elsewhere")
+    with pytest.raises(todo.TodoError) as refused:
+        hand_built.landing_state("verified", tmp_path.resolve())
+    assert str(refused.value) == f"symlink in owned path: {link}"
+
+
+def test_land_writes_a_field_only_into_the_ticket_it_read(tmp_path):
+    # red-first: exempt preservation; the field write is unchanged
+    # A value no ticket field can hold is refused before the file is touched, and so is any write over a
+    # ticket file that changed, or went, since land read it.
+    ticket = landing(tmp_path, "evidence-archived").ticket
+    with pytest.raises(todo.TodoError) as refused:
+        todo.land_fields(ticket, {"Landing-Log": "plan/odd\x1fname/reports/A-1.log"})
+    assert str(refused.value) == "expected a nonempty single-line string" and ticket.path.read_text() == ticket.text
+    edited = ticket.text.replace("## Scope\nTest", "## Scope\nChanged")
+    ticket.path.write_text(edited)
+    with pytest.raises(todo.TodoError) as refused:
+        todo.land_fields(ticket, {"Landed": f"{CANDIDATE} on feature"})
+    assert str(refused.value) == "A: ticket changed during landing" and ticket.path.read_text() == edited
+    ticket.path.unlink()
+    with pytest.raises(todo.TodoError) as refused:
+        todo.land_fields(ticket, {"Landed": f"{CANDIDATE} on feature"})
+    assert str(refused.value) == f"cannot read {ticket.path}: [Errno 2] No such file or directory: '{ticket.path}'"
