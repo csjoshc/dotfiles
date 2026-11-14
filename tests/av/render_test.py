@@ -19,6 +19,7 @@ def test_render_markdown(tmp_path):
 @pytest.mark.skipif(not shutil.which("node"), reason="Node.js not installed")
 def test_page_client_script_parses(tmp_path):
     """The client is one raw string no linter reads; a stray brace would end commenting on every page."""
+    # red-first: exempt it guards the script's syntax, which is valid before and after this change
     script = tmp_path / "client.js"
     script.write_text('const AV_ID = "x";\n' + pages._CLIENT_JS)
     checked = subprocess.run(["node", "--check", str(script)], capture_output=True, text=True)
