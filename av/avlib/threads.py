@@ -17,9 +17,8 @@ from hashlib import sha256
 from pathlib import Path
 from typing import Any
 
-from avlib import core
+from avlib import core, kinds
 
-KINDS = ("chat", "comment")
 PHASES = ("start", "progress", "reply", "done", "needs-reply", "error")
 DONE = ("done", "error", "interrupted")
 
@@ -103,8 +102,8 @@ class Thread:
     def add_request(
         self, kind: str, text: str, args: dict[str, Any] | None = None, reply_to: str | None = None
     ) -> Request:
-        if kind not in KINDS:
-            raise ValueError(f"kind must be one of {KINDS}")
+        if kind not in kinds.NAMES:
+            raise ValueError(f"kind must be one of {kinds.NAMES}")
         rid = secrets.token_hex(12)
         self._append(
             {

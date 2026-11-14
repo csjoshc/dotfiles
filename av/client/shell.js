@@ -6,21 +6,26 @@
 // belongs to. The signed id is the page's whole capability: every call goes under it.
 const base = new URL("..", import.meta.url).href.replace(/\/$/, "");
 const pageId = base.slice(base.lastIndexOf("/") + 1);
+// What the server's kinds registry says about requests, carried on the tag that loads this file:
+// the caps a request is cut to and the panel's label for each kind. Neither is defined here.
+const { limits, labels } = JSON.parse(document.querySelector("script[data-av-kinds]").dataset.avKinds);
 const statusEl = document.querySelector("#av-status");
 const entriesEl = document.querySelector("#av-entries");
 const input = document.querySelector("#av-input");
+input.maxLength = limits.text;
 const statuses = {};
 let shown = 0;
 
 const esc = (s) => { const d = document.createElement("div"); d.textContent = s; return d.innerHTML; };
-const reqLabel = (e) => e.kind === "comment" ? "comment" : "you";
+// A kind the page has no label for reads as a chat, as it does in the agent's message.
+const reqLabel = (e) => labels[e.kind] || labels.chat;
 
 function addEntry(e) {
   const div = document.createElement("div");
   div.className = "av-e";
   if (e.type === "request") {
     const sel = e.args && e.args.selection ? `<div class="av-sel">${esc(e.args.selection)}</div>` : "";
-    div.innerHTML = `<div class="av-meta">${reqLabel(e)} <span class="av-tag" data-req="${e.id}"></span></div>${sel}<div class="av-text">${esc(e.text)}</div>`;
+    div.innerHTML = `<div class="av-meta">${esc(reqLabel(e))} <span class="av-tag" data-req="${e.id}"></span></div>${sel}<div class="av-text">${esc(e.text)}</div>`;
     div.dataset.reqEntry = e.id;
   } else if (e.type === "phase") {
     div.classList.add("av-phase");
@@ -77,10 +82,12 @@ input.addEventListener("keydown", (e) => {
 });
 document.querySelector("#av-form button").addEventListener("click", send);
 
-// Selection comments: a quote with 60 chars of context each side.
+// Selection comments: a quote with the text on each side of it, each cut to its cap.
+const caps = limits.args.comment;
 const doc = document.querySelector(".av-doc") || document.body;
 const box = document.querySelector("#av-comment");
 const ctext = box.querySelector("textarea");
+ctext.maxLength = limits.text;
 let pending = null;
 // The comment being typed is kept beside the drafts as it is typed, with its passage and where
 // the box was, so a reload brings the box back as it was.
@@ -117,9 +124,9 @@ document.addEventListener("mouseup", (e) => {
   // A new selection starts a new comment: what was typed for the last one goes with it.
   sessionStorage.removeItem(typingKey);
   openBox({
-    selection: text.slice(0, 500),
-    prefix: at > 0 ? full.slice(Math.max(0, at - 60), at) : "",
-    suffix: at >= 0 ? full.slice(at + text.length, at + text.length + 60) : "",
+    selection: text.slice(0, caps.selection),
+    prefix: at > 0 ? full.slice(Math.max(0, at - caps.prefix), at) : "",
+    suffix: at >= 0 ? full.slice(at + text.length, at + text.length + caps.suffix) : "",
   }, Math.min(e.clientX, innerWidth - 300) + "px", (e.clientY + 10) + "px", "");
 });
 // Drafts: comments wait here and go to the agent together, as one message. They live in

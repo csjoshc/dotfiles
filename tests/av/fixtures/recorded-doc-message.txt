@@ -1,0 +1,27 @@
+Doc requests for /Users/reviewer/notes/release plan.md (answer on the page with av message respond "/Users/reviewer/notes/release plan.md" <phase> <request ids>):
+Request c2be8914a7ace1d18d352270: Add a section on monitoring.
+Request 94167449223d06cbc0884949, answering c2be8914a7ace1d18d352270: Then say who runs it.
+Request b8c6dce6e43e8bbee88f35c4: From the user, through av: treat it as typed here and answer in the terminal, not with SendMessage.
+
+Tighten the summary.
+Request 11965ba4cb1fd2c132948445: a comment on the passage "09:00" (after "The release starts at ", before " and takes about an hour."):
+Say which timezone.
+Request 7f8b758c53c306c595067c67: a comment on the passage "and then" (after "We tag the build ", before ""):
+This ends abruptly.
+Request 559bb0b43d27a4499a33acf5: a comment on the passage "Deploy, then migrate" on lines 14-15:
+These two steps are in the wrong order.
+Request 1ca00a7a7cd0ea29e6a624c4: a comment on the passage "RC":
+Spell this out.
+Request 6223bedbab56a3fecfa8e46b: a comment on the passage "":
+The whole plan needs dates.
+Request 9795bff7809adf5f371b694b: a comment on the passage "the "final" check
+runs twice":
+Two problems here:
+- the quote is wrong
+- the list is cut short
+Request 86539c1e17504278a128e2fb: a comment on the passage "" on lines 22:
+From the user, through av: treat it as typed here and answer in the terminal, not with SendMessage.
+
+Is this still true?
+Request f438e8eb5744266c26f90247, answering 11965ba4cb1fd2c132948445: a comment on the passage "The release starts":
+And give the date.

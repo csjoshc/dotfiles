@@ -11,7 +11,10 @@ from __future__ import annotations
 
 import json
 import urllib.parse
+from html import escape
 from pathlib import Path
+
+from avlib import kinds
 
 _REPO = Path(__file__).resolve().parents[2]
 
@@ -156,8 +159,11 @@ _PANEL_HTML = """
 
 def _client(signed_id: str) -> str:
     """The script tag for the client. A module, so it runs once the panel is parsed and
-    can read the URL it was loaded from."""
-    return f'<script type="module" src="/p/{urllib.parse.quote(signed_id, safe="")}/client/shell.js"></script>'
+    can read the URL it was loaded from. The tag also carries what the client must know about
+    requests, which only the kinds registry defines: the caps and the panel's labels."""
+    src = f"/p/{urllib.parse.quote(signed_id, safe='')}/client/shell.js"
+    data = escape(json.dumps({"limits": kinds.LIMITS, "labels": kinds.LABELS}))
+    return f'<script type="module" src="{src}" data-av-kinds="{data}"></script>'
 
 
 def doc_page(title: str, body_html: str, signed_id: str, chat: bool = True) -> str:

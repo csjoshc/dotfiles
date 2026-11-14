@@ -6,15 +6,20 @@ import json
 import os
 import socket
 import threading
+from html.parser import HTMLParser
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
-from avlib import claude, core, registry, server
+from avlib import claude, core, kinds, registry, render, server, threads
 
 pytestmark = pytest.mark.pure
 
 CLIENT = Path(__file__).resolve().parents[2] / "av/client"
+# What the server puts before the text of `av message send --file`.
+SENT_ABOUT_A_FILE = (
+    "From the user, through av: treat it as typed here and answer in the terminal, not with SendMessage.\n\n"
+)
 
 
 def free_port() -> int:
@@ -61,6 +66,10 @@ def call(port, path, body):
     )
     r = c.getresponse()
     return r.status, r.read()
+
+
+def comment(text="x", **args) -> dict:
+    return {"kind": "comment", "text": text, "args": args}
 
 
 def test_health_requires_bearer(servers):
@@ -343,11 +352,26 @@ def test_a_batch_with_a_bad_request_files_none_of_it(servers, tmp_path, monkeypa
     _, shown = call(servers, "/api/show", {"path": str(subject), "harness": "claude", "session_id": "s1"})
     signed = json.loads(shown)["id"]
     # a server that refused every batch would pass the rest of this test, so take one first
-    assert post_batch(signed, [{"kind": "comment", "text": "kept"}]) == 200
-    assert post_batch(signed, [{"kind": "comment", "text": "fine"}, {"kind": "nonsense", "text": "bad kind"}]) == 400
+    assert post_batch(signed, [comment("kept", selection="x")]) == 200
+    fine = comment("fine", selection="x")
+    assert post_batch(signed, [fine, {"kind": "nonsense", "text": "bad kind"}]) == 400
+    assert post_batch(signed, [fine, comment("its passage is over the cap", selection="s" * 501), fine]) == 400
     from avlib import threads
 
     assert [r.text for r in threads.Thread(str(subject)).requests.values()] == ["kept"]
+
+
+def test_a_batch_over_the_turn_cap_is_refused_whole(servers, tmp_path):
+    subject = tmp_path / "doc.md"
+    subject.write_text("x")
+    signed = bind(servers, subject)
+    turn = [comment(f"comment {n}", selection="x") for n in range(51)]
+    assert post_batch(signed, turn) == 400
+    assert threads.Thread(server.canonical(str(subject))).requests == {}
+    assert post_batch(signed, turn[:50]) == 200
+    assert [r.text for r in threads.Thread(server.canonical(str(subject))).requests.values()] == [
+        f"comment {n}" for n in range(50)
+    ]
 
 
 @pytest.mark.parametrize("requests", [5, "abc", {"kind": "chat", "text": "x"}, [], None])
@@ -483,3 +507,106 @@ def test_no_page_route_answers_a_badly_signed_id(servers, tmp_path):
                    for method, path, body in routes]
         assert answers == [403] * 5, bad
     assert [r.text for r in threads.Thread(str(subject)).requests.values()] == ["filed under the real id"]
+
+
+def test_a_message_about_lines_alone_is_filed_as_a_comment(servers, tmp_path):
+    # red-first: exempt preservation; `av message send --file <f> --lines <n>` posts this, and it was filed
+    # as a comment before the kinds registry said what a comment must carry.
+    subject = tmp_path / "doc.md"
+    subject.write_text("x")
+    body = {"text": "Is this still true?", "agent": None, "file": str(subject), "lines": "12-14"}
+    assert call(servers, "/api/send", body)[0] == 200
+    [filed] = threads.Thread(str(subject.resolve())).requests.values()
+    assert (filed.kind, filed.args) == ("comment", {"lines": "12-14"})
+    assert filed.text == SENT_ABOUT_A_FILE + "Is this still true?"
+
+
+def test_a_message_about_a_file_is_checked_as_it_is_filed(servers, tmp_path):
+    """`av message send --file` is filed through the registry too, and its text is counted with the
+    header the server puts before it."""
+    subject = tmp_path / "doc.md"
+    subject.write_text("x")
+
+    def send(**body) -> int:
+        return call(servers, "/api/send", {"agent": None, "file": str(subject), **body})[0]
+
+    room = 10_000 - len(SENT_ABOUT_A_FILE)
+    assert send(text="x" * (room + 1)) == 400
+    assert send(text="x", selection="s" * 501) == 400
+    assert send(text="x", lines="1" * 33) == 400
+    assert threads.Thread(str(subject.resolve())).requests == {}
+    assert send(text="x" * room) == 200
+    [filed] = threads.Thread(str(subject.resolve())).requests.values()
+    assert len(filed.text) == 10_000
+
+
+REFUSED = {
+    "an unknown kind": {"kind": "nonsense", "text": "x"},
+    "a kind that is not a name": {"kind": ["chat"], "text": "x"},
+    "a comment with neither a selection nor lines": comment(),
+    "a comment whose selection is empty": comment(selection="", prefix="before"),
+    "a selection over its cap": comment(selection="s" * 501),
+    "a prefix over its cap": comment(selection="s", prefix="p" * 61),
+    "a suffix over its cap": comment(selection="s", suffix="p" * 61),
+    "lines over their cap": comment(lines="1" * 33),
+    "text over its cap": {"kind": "chat", "text": "x" * 10_001},
+    "an argument a chat does not declare": {"kind": "chat", "text": "x", "args": {"selection": "s"}},
+    "an argument a comment does not declare": comment(selection="s", route="/settings"),
+    "arguments in a list": {"kind": "comment", "text": "x", "args": ["selection"]},
+    "arguments in a string": {"kind": "comment", "text": "x", "args": "selection"},
+    "a selection that is a number": comment(selection=5),
+    "lines that are a list": comment(selection="s", lines=["1", "2"]),
+}
+
+
+@pytest.mark.parametrize("refused", REFUSED.values(), ids=list(REFUSED))
+def test_a_request_the_registry_refuses_is_answered_400_and_not_written(servers, tmp_path, refused):
+    subject = tmp_path / "doc.md"
+    subject.write_text("x")
+    signed = bind(servers, subject)
+    # a server that refused every request would pass the rest of this test, so each origin takes one first
+    assert page("POST", f"/p/{signed}/request", comment("kept", selection="x"))[0] == 200
+    assert call(servers, "/api/request", {"path": str(subject), **comment("kept too", lines="3")})[0] == 200
+    journal = threads.journal_path(server.canonical(str(subject)))
+    written = journal.read_bytes()
+    assert page("POST", f"/p/{signed}/request", refused)[0] == 400
+    assert page("POST", f"/p/{signed}/request", {"requests": [refused]})[0] == 400
+    assert call(servers, "/api/request", {"path": str(subject), **refused})[0] == 400
+    assert journal.read_bytes() == written
+
+
+def carried(html: str) -> dict:
+    """What a served page tells its client about requests, read where the client reads it: the
+    data-av-kinds attribute of the tag that loads the client."""
+    found: list[str] = []
+
+    class Tags(HTMLParser):
+        def handle_starttag(self, tag, attrs):
+            found.extend(value for name, value in attrs if tag == "script" and name == "data-av-kinds" and value)
+
+    Tags().feed(html)
+    [data] = found
+    return json.loads(data)
+
+
+def test_a_served_page_carries_the_registry_limits(servers, tmp_path, monkeypatch):
+    doc = tmp_path / "plan.md"
+    doc.write_text("# Plan\n")
+    report = tmp_path / "report.html"
+    report.write_text("<html><body><p>Sales rose.</p></body></html>")
+    # contract: av/avlib/render.py, render_markdown(path) -> str: the body HTML cmark-gfm prints.
+    # cmark-gfm is a process, which a pure test may not start, and the doc's body is not what is read here.
+    monkeypatch.setattr(render, "render_markdown", lambda path: "<h1>Plan</h1>\n")
+    served = [page("GET", f"/p/{bind(servers, subject)}/") for subject in (doc, report)]
+    assert [status for status, _, _ in served] == [200, 200]
+    on_doc, on_page = (carried(body.decode()) for _, _, body in served)
+    assert on_doc == on_page == {"limits": kinds.LIMITS, "labels": kinds.LABELS}
+    # The numbers and names themselves: a registry that told its pages nothing would pass the line above.
+    assert on_doc == {
+        "limits": {
+            "text": 10_000,
+            "requests": 50,
+            "args": {"chat": {}, "comment": {"selection": 500, "prefix": 60, "suffix": 60, "lines": 32}},
+        },
+        "labels": {"chat": "you", "comment": "comment"},
+    }

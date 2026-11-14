@@ -1,9 +1,14 @@
 """The thread journal's replay and state machine. Pure: no process starts."""
 
+import shutil
+from pathlib import Path
+
 import pytest
 from avlib import server, threads
 
 pytestmark = pytest.mark.pure
+
+FIXTURES = Path(__file__).parent / "fixtures"
 
 
 def make(tmp_path):
@@ -78,3 +83,15 @@ def test_bad_kind_and_phase(tmp_path):
         th.add_request("bogus", "x")
     with pytest.raises(ValueError):
         th.phase([], "bogus")
+
+
+def test_a_recorded_journal_renders_the_recorded_messages():
+    # red-first: exempt preservation; the fixtures are a journal the code before the kinds registry wrote
+    # and the two messages it rendered from it, and the same bytes must come out after.
+    subject = "/Users/reviewer/notes/release plan.md"
+    journal = threads.journal_path(subject)
+    journal.parent.mkdir(parents=True)
+    shutil.copyfile(FIXTURES / "recorded-journal.jsonl", journal)
+    thread = threads.Thread(subject)
+    for label in ("doc", "page"):
+        assert server.outgoing(thread, label).encode() == (FIXTURES / f"recorded-{label}-message.txt").read_bytes()

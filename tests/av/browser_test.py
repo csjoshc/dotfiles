@@ -223,3 +223,46 @@ def test_a_reload_keeps_the_draft_and_the_comment_being_typed(show, page, tmp_pa
     page("click", "#av-comment .av-add")
     second = wait_for(lambda: drafts(page)[1:], "the second draft")[0]
     assert '"April"' in second and "and say why" in second
+
+
+@pytest.mark.skipif(not shutil.which("cmark-gfm"), reason="missing: cmark-gfm")
+def test_a_passage_over_the_cap_is_cut_to_the_cap(show, page, tmp_path):
+    # red-first: exempt preservation; the shell cut a passage at this length before, with the number written
+    # in it. The number now comes from the page, and a shell that does not cut fails here.
+    # Every word differs, so a cut that kept some other part of the paragraph would show.
+    paragraph = " ".join(f"word{n:03}" for n in range(90))
+    assert len(paragraph) > 500
+    doc = tmp_path / "long.md"
+    doc.write_text(f"# Long\n\n{paragraph}\n")
+    page("open", show(doc))
+    # A drag from the paragraph's first character to past its last selects all of it.
+    box = page("get", "box", ".av-doc p")
+    page("mouse", "move", str(box["x"] + 1), str(box["y"] + 5))
+    page("mouse", "down")
+    page("mouse", "move", str(box["x"] + box["width"] - 1), str(box["y"] + box["height"] - 5))
+    page("mouse", "up")
+    page("fill", "#av-comment textarea", "split this up")
+    page("click", "#av-comment .av-add")
+    page("click", "#av-drafts .av-send-all")
+    # The server refuses a passage over the cap and never shortens one, so only the shell can have cut it.
+    wait_for(lambda: drafts(page) == [], "the drafts to clear once the server took them")
+    [filed] = threads.Thread(server.canonical(str(doc))).requests.values()
+    assert filed.args["selection"] == paragraph[:500]
+
+
+def test_requests_are_labelled_by_kind_and_the_text_fields_stop_at_the_text_cap(show, page, tmp_path):
+    site = tmp_path / "site"
+    site.mkdir()
+    (site / "report.html").write_text("<html><body><p>Sales rose in <em>March</em>.</p></body></html>")
+    page("open", show(site / "report.html"))
+    fields = '[...document.querySelectorAll("#av-input, #av-comment textarea")].map((field) => field.maxLength)'
+    assert page("eval", fields)["result"] == [10_000, 10_000]
+    page("fill", "#av-input", "add the totals")
+    page("click", "#av-form button")
+    page("dblclick", "em")
+    page("fill", "#av-comment textarea", "say by how much")
+    page("click", "#av-comment .av-now")
+    # The label is the text before the request's status tag.
+    labels = '[...document.querySelectorAll("#av-entries .av-meta")].map((meta) => meta.firstChild.textContent.trim())'
+    wait_for(lambda: len(page("eval", labels)["result"]) == 2, "both requests to be listed")
+    assert page("eval", labels)["result"] == ["you", "comment"]
