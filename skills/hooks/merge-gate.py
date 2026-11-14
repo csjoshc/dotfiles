@@ -112,6 +112,7 @@ LOCAL_MERGERS = {"merge", "cherry-pick", "rebase", "am", "revert"}
 # The ref guard refuses these two before git writes the tree, for any caller, so a repo that has it
 # needs no guess from the command text. The other mergers change the tree before any hook runs.
 GIT_REFUSES_FIRST = {"merge", "pull"}
+SHARED_REF_GUARD = "~/.config/git/protect-refs"  # what git/template/hooks/reference-transaction runs
 CONTINUATIONS = {"--abort", "--quit", "--continue", "--skip"}
 SYNC_SAFE = {"--ff-only", "--rebase", "-r"}  # pull forms that cannot create a merge commit
 
@@ -389,9 +390,12 @@ def force_adds_planning(command: str, cwd: str) -> bool:
 def _ref_guarded(repo: str) -> bool:
     """True when git runs bin/guard/protect-refs.sh on this repo's ref updates.
 
-    The path follows core.hooksPath and linked worktrees. A probe that cannot answer counts as no
+    The hook path follows core.hooksPath and linked worktrees. The hook is a stub that runs the guard
+    linked under ~/.config/git, so both must be runnable. A probe that cannot answer counts as no
     guard, so the text rule stays on.
     """
+    if not os.access(os.path.expanduser(SHARED_REF_GUARD), os.X_OK):
+        return False
     try:
         hook = _git(repo, "rev-parse", "--path-format=absolute", "--git-path", "hooks/reference-transaction")
     except ProbeFailed:

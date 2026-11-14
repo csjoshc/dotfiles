@@ -265,10 +265,26 @@ def unguarded(tmp_path_factory: pytest.TempPathFactory) -> Path:
     return main_repo(tmp_path_factory.mktemp("unguarded") / "repo")
 
 
+def guard_home(home: Path) -> Path:
+    """A HOME that holds the shared ref guard where the template's stub looks for it."""
+    link = home / ".config/git/protect-refs"
+    link.parent.mkdir(parents=True)
+    link.symlink_to(GATE.parents[2] / "bin/guard/protect-refs.sh")
+    return home
+
+
 @pytest.fixture(scope="module")
-def guarded(tmp_path_factory: pytest.TempPathFactory) -> Path:
+def guarded_repo(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, Path]:
     repo = main_repo(tmp_path_factory.mktemp("guarded") / "repo")
     install_ref_guard(repo)
+    return repo, guard_home(tmp_path_factory.mktemp("guard-home"))
+
+
+@pytest.fixture
+def guarded(guarded_repo: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch) -> Path:
+    """A repo on main with the ref guard's stub, judged from a HOME that holds the guard the stub runs."""
+    repo, home = guarded_repo
+    monkeypatch.setitem(ENV, "HOME", str(home))
     return repo
 
 
@@ -307,19 +323,24 @@ def test_an_installed_ref_guard_frees_nothing_but_merge_and_pull(guarded: Path, 
     assert in_dir(cmd, guarded, {}) == 2
 
 
-def test_only_a_hook_git_will_run_counts_as_the_ref_guard(tmp_path: Path) -> None:
-    # red-first: exempt preservation; a missing, foreign, unrunnable or bypassed hook leaves the text rule on
+def test_only_a_hook_git_will_run_counts_as_the_ref_guard(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    with_guard, without_guard = str(guard_home(tmp_path / "home")), str(tmp_path / "bare-home")
+    monkeypatch.setitem(ENV, "HOME", with_guard)
     checkout = main_repo(tmp_path / "repo")
     hook = checkout / ".git/hooks/reference-transaction"
     hook.parent.mkdir(exist_ok=True)
     hook.write_text("#!/bin/sh\nexit 0\n")
     hook.chmod(0o755)
-    assert in_dir("git merge feat", checkout, {}) == 2
+    assert in_dir("git merge feat", checkout, {}) == 2  # some other hook
     install_ref_guard(checkout).chmod(0o644)
-    assert in_dir("git merge feat", checkout, {}) == 2
+    assert in_dir("git merge feat", checkout, {}) == 2  # the stub, but git will not run it
     hook.chmod(0o755)
+    assert in_dir("git merge feat", checkout, {}) == 0
+    monkeypatch.setitem(ENV, "HOME", without_guard)
+    assert in_dir("git merge feat", checkout, {}) == 2  # the stub would find no guard to run
+    monkeypatch.setitem(ENV, "HOME", with_guard)
     subprocess.run(["git", "-C", str(checkout), "config", "core.hooksPath", str(checkout / "elsewhere")], check=True)
-    assert in_dir("git merge feat", checkout, {}) == 2
+    assert in_dir("git merge feat", checkout, {}) == 2  # git reads its hooks from somewhere else
 
 
 @pytest.mark.pure
@@ -340,7 +361,7 @@ def test_a_guard_probe_that_fails_keeps_the_text_rule(monkeypatch) -> None:
 # it, and a heredoc body that `git commit -F -` reads is scanned as commands. Seen on 2026-11-14.
 @pytest.mark.xfail(strict=True, reason="needs the gate to read parsed commands, not the command string")
 @pytest.mark.parametrize("cmd", [
-    "rg -n 'gh pr merge|git push|git merge' docs/hooks.md | head -5",
+    "rg -n 'gh pr merge|git push|git merge' notes.md | head -5",
     PROSE_ABOUT_A_MERGE,
 ], ids=["quoted-search-pattern", "commit-message-prose"])
 def test_text_that_only_names_a_guarded_command_passes_without_a_ref_guard(unguarded: Path, cmd: str) -> None:
