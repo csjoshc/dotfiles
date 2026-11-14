@@ -19,12 +19,12 @@ from pathlib import Path
 from typing import NoReturn
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE / "lib"))
+sys.path.insert(0, str(HERE))
 
-import core  # noqa: E402
-import render  # noqa: E402
-import rex_api as rex  # noqa: E402
-import server  # noqa: E402
+from avlib import core  # noqa: E402
+from avlib import render  # noqa: E402
+from avlib import rex_api as rex  # noqa: E402
+from avlib import server  # noqa: E402
 
 
 def die(msg: str) -> NoReturn:

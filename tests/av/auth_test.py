@@ -1,7 +1,7 @@
 """Token auth and signed page ids. Pure."""
 
-import core
 import pytest
+from avlib import core
 
 pytestmark = pytest.mark.pure
 

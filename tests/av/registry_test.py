@@ -1,7 +1,7 @@
 """Session/file/pane registry and the explicit (no-guessing) resolve rules. Pure."""
 
 import pytest
-import registry
+from avlib import registry
 
 pytestmark = pytest.mark.pure
 

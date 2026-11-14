@@ -20,8 +20,6 @@ SHARED_LINKS=(
   bin/guard/reject-agent-trailer.sh "$HOME/.config/git/reject-agent-trailer"
   bin/guard/warn-leave-main.sh "$HOME/.config/git/warn-leave-main"
   bin/memory-context.sh       "$HOME/.local/bin/agent-memory-context"
-  # av: markdown/HTML pages that talk back to a running agent session (av/, BOM.md).
-  av/av.py                  "$HOME/.local/bin/av"
   # Agents check the notes-store link before touching the vault (BOM.md#obsidian).
   bin/notes-store-check.sh    "$HOME/.local/bin/notes-store-check"
   # cc-safety-net's user policy: our secret stores on top of its built-in .env and SSH rules.
@@ -44,6 +42,8 @@ SHARED_LINKS=(
 )
 # shellcheck disable=SC2034  # read through BASE_LINKS
 MAC_LINKS=(
+  # av: markdown/HTML pages that talk back to a running agent session (av/, BOM.md).
+  av/av.py                  "$HOME/.local/bin/av"
   # One notify router for every pane kind (bin/agent-notify.sh); WSL installs it as bootstrap-notify.
   bin/agent-notify.sh         "$HOME/.local/bin/wezterm-notify"
   bin/secrets.py              "$HOME/.local/bin/secrets"

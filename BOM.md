@@ -332,7 +332,7 @@ Inspired by github.com/david-crespo/ah's doc/page slice, reimplemented in stdlib
 - The link above puts `av` on PATH. State lives in `~/.local/state/av/` (token, registry, thread journals); the API takes a bearer token on 127.0.0.1:7530, pages run on :7531 under HMAC-signed ids.
 - Hooks come from `harness/managed.json`'s `claude.av` part (`av hook agent` on SessionStart, UserPromptSubmit, SessionEnd), applied by `harness/apply.py` like every other owned key. Bypass-permissions sessions need `crossSessionInbound: "accept"` to receive page comments without an approval prompt.
 - Rex is needed only for pane binding (`--in split|float` and finding a shell's agent); a page an agent opens itself binds through `CLAUDE_CODE_SESSION_ID` and works in any terminal.
-- Claude Code only for now; `av/lib/claude.py` is the delivery seam a codex or opencode adapter would mirror.
+- Claude Code only for now; `av/avlib/claude.py` is the delivery seam a codex or opencode adapter would mirror.
 
 ## Agent status and hooks
 

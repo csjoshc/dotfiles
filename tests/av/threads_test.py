@@ -1,7 +1,7 @@
 """The thread journal's replay and state machine. Pure: no process starts."""
 
 import pytest
-import threads
+from avlib import threads
 
 pytestmark = pytest.mark.pure
 

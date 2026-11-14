@@ -1,8 +1,7 @@
 """Page templates and rendering dispatch. Pure except the cmark-gfm cases."""
 
-import pages
 import pytest
-import render
+from avlib import pages, render
 
 pytestmark = pytest.mark.pure
 

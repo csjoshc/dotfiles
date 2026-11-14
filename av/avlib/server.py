@@ -16,12 +16,12 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
-import claude
-import core
-import pages
-import registry
-import render
-import threads
+from avlib import claude
+from avlib import core
+from avlib import pages
+from avlib import registry
+from avlib import render
+from avlib import threads
 
 SUBSCRIBERS: dict[str, list[queue.Queue]] = {}
 LOCK = threading.Lock()

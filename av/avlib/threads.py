@@ -17,7 +17,7 @@ from hashlib import sha256
 from pathlib import Path
 from typing import Any
 
-import core
+from avlib import core
 
 KINDS = ("chat", "comment")
 PHASES = ("start", "progress", "reply", "done", "needs-reply", "error")

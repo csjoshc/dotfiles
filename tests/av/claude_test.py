@@ -3,8 +3,8 @@
 import json
 import os
 
-import claude
 import pytest
+from avlib import claude
 
 pytestmark = pytest.mark.pure
 

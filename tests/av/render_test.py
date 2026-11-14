@@ -3,7 +3,7 @@
 import shutil
 
 import pytest
-import render
+from avlib import render
 
 
 @pytest.mark.skipif(not shutil.which("cmark-gfm"), reason="cmark-gfm not installed")

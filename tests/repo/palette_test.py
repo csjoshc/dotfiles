@@ -51,9 +51,12 @@ REX_THEMES = {
     " latte.base latte.text latte.overlay2 latte.base latte.surface2 latte.text",
 }
 ROLES = {
-    # av's doc page: the same mocha roles it reads from the palette at runtime, plus its latte set.
-    "av/lib/pages.py": {"base", "blue", "green", "mantle", "mauve", "red", "subtext0", "surface0", "surface1", "text"}
-    | {f"latte.{n}" for n in ("base", "blue", "green", "mantle", "mauve", "red", "subtext0", "surface0", "surface1", "text")},
+    # av's doc page: the mocha roles it reads from the palette at runtime, plus their latte twins.
+    "av/avlib/pages.py": (
+        {"base", "blue", "green", "mantle", "mauve", "red", "subtext0", "surface0", "surface1", "text"}
+        | {f"latte.{n}" for n in ("base", "blue", "green", "mantle", "mauve", "red", "subtext0",
+                                   "surface0", "surface1", "text")}
+    ),
     "iterm2/lib/iterm_profile.py": ANSI | {"sky"} | LATTE_ANSI | {"ink.sky", "latte.overlay2"},
     "iterm2/lib/agent.py": TAB | TINT | TINT_LIGHT,
     "wezterm/lib/look.lua": {"blue", "crust", "mantle", "overlay0", "sky", "subtext0", "surface1", "surface2", "text", "yellow"}

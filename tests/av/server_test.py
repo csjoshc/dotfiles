@@ -7,11 +7,8 @@ import socket
 import threading
 from http.server import ThreadingHTTPServer
 
-import claude
-import core
 import pytest
-import registry
-import server
+from avlib import claude, core, registry, server
 
 pytestmark = pytest.mark.pure
 
@@ -141,7 +138,7 @@ def test_page_capability_isolation(servers, tmp_path, monkeypatch):
         "POST", f"/p/{id_b}/request", json.dumps({"kind": "chat", "text": "hi"}), {"Content-Type": "application/json"}
     )
     assert c2.getresponse().status == 200
-    import threads
+    from avlib import threads
 
     assert [r.kind for r in threads.Thread(str(a)).requests.values()] == []
     assert len(threads.Thread(str(b)).requests) == 1
@@ -198,7 +195,7 @@ def test_respond_records_phase(servers, tmp_path, monkeypatch):
         token=core.token(),
     )
     assert status == 200
-    import threads
+    from avlib import threads
 
     assert threads.Thread(str(subject)).requests[rid].status == "done"
 
