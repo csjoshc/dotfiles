@@ -152,6 +152,32 @@ def test_status_reads_only_dag_tickets_from_primary_without_writes(world, monkey
     assert snapshot(root) == before
 
 
+def test_status_warns_while_the_baseline_log_is_not_of_the_feature_tip(world, capsys):
+    # The DAG's Baseline-Log header is updated by hand, so it can keep naming a run of an older tree.
+    root, dag = world
+    feature = root / "feature"
+    log = dag.parent / "base.log"
+
+    def warning():
+        assert todo.main(["status", str(dag)]) == 0
+        lines = [line for line in capsys.readouterr().out.splitlines() if line.startswith("WARNING: ")]
+        assert len(lines) <= 1
+        return lines[0] if lines else ""
+
+    assert f"missing Baseline-Log: {log}" in warning()
+    log.write_text(f"state={'0' * 40}\nsuite output\n")
+    tree = todo.run(feature, "rev-parse", "HEAD^{tree}").strip()
+    stale = warning()
+    assert "Baseline-Log is stale" in stale and f"state={'0' * 40}" in stale and f"state={tree}" in stale
+    log.write_text(f"state={tree}\nsuite output\n")
+    assert warning() == ""
+    # A landing or a rebase moves the tip; the log that was fresh is then of an older tree.
+    (feature / "landed.py").write_text("value = 1\n")
+    setup_git(feature, "add", "landed.py")
+    setup_git(feature, "commit", "-qm", "landed work")
+    assert f"state={tree}" in warning()
+
+
 @pytest.mark.parametrize("problem", ["missing-header", "ambiguous-id", "outside-path", "symlink", "mismatched-id",
                                     "missing-ticket", "foreign-dependency", "cycle", "duplicate-field"])
 def test_status_refuses_invalid_drive_without_partial_output_or_writes(world, capsys, problem):

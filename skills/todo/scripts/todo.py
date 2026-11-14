@@ -365,6 +365,7 @@ class Facts:
     header: dict[str, str] = field(default_factory=dict)
     feature_errors: tuple[str, ...] = ()
     feature_tip: str = ""
+    feature_tree: str = ""
     prd: Path | None = None
     templates: str = ""
     worktrees: list[dict[str, str]] = field(default_factory=list)
@@ -843,7 +844,7 @@ def gather(dag: Path) -> Facts:
     feature = absolute(header["Feature-Worktree"], "Feature-Worktree").resolve()
     registered = next((item for item in worktrees[1:] if Path(item["worktree"]).resolve() == feature), None)
     errors = []
-    tip = ""
+    tip = tree = ""
     branch = header["Feature-Branch"]
     default = run(primary, "symbolic-ref", "--quiet", "refs/remotes/origin/HEAD", allowed=(0, 1)).strip()
     if branch in {"main", "master", "trunk", "dev", default.removeprefix("refs/remotes/origin/")}:
@@ -855,12 +856,13 @@ def gather(dag: Path) -> Facts:
         if actual != branch:
             errors.append(f"Feature-Branch {branch} is not checked out at {feature} (found {actual or 'detached HEAD'})")
         tip = run(feature, "rev-parse", "--verify", "HEAD").strip()
+        tree = run(feature, "rev-parse", "HEAD^{tree}").strip()
         if run(feature, "status", "--porcelain=v1", "--untracked-files=all").strip():
             errors.append(f"Feature-Worktree {feature} is not clean")
     prd = dag.parent / "PRD.md"
     facts = Facts(
         tickets=load_tickets(primary, entries), primary=primary, dag=dag, header=header,
-        feature_errors=tuple(errors), feature_tip=tip, prd=prd if prd.is_file() else None,
+        feature_errors=tuple(errors), feature_tip=tip, feature_tree=tree, prd=prd if prd.is_file() else None,
         worktrees=worktrees,
     )
     for ticket in facts.tickets:
@@ -1812,9 +1814,28 @@ def next_action(facts: Facts, ticket: Ticket, state: TicketState) -> str:
     return f"{command} {action.command.format(dag=dag, id=ticket.id)}"
 
 
+def baseline_warning(facts: Facts) -> str:
+    """Why the Baseline-Log is not a run of the feature tip, or "". The DAG header names the log by hand,
+    so after a landing or a rebase it can still point at a run of an older tree."""
+    if not facts.feature_tree:
+        return ""
+    log = Path(facts.header["Baseline-Log"])
+    try:
+        with log.open("rb") as stream:
+            first = stream.readline().decode("utf-8", "replace").strip()
+    except OSError:
+        return f"missing Baseline-Log: {log}"
+    if first == f"state={facts.feature_tree}":
+        return ""
+    return (f"Baseline-Log is stale: its first line is {first[:80]!r}, and the feature tip's tree is "
+            f"state={facts.feature_tree}; run the baseline on the tip, or name a finished log of that tree")
+
+
 def status(facts: Facts) -> str:
     lines = [f"Primary: {facts.primary}", *(f"{key}: {facts.header[key]}" for key in HEADER_KEYS)]
     lines.append("Feature identity: " + ("FAIL: " + "; ".join(facts.feature_errors) if facts.feature_errors else "OK"))
+    if warning := baseline_warning(facts):
+        lines.append(f"WARNING: {warning}")
     for ticket, state in zip(facts.tickets, plan(facts), strict=True):
         fields = ticket.fields
         lines.append(
