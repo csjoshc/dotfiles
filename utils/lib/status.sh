@@ -49,12 +49,6 @@ brew_shadow_status() {
       name=${bin##*/}
       [[ -e $prefix/bin/$name ]] || continue
       found=$(command -v "$name" || true)
-      # The linked gh guard only works first on PATH; each harness's shell sets that order itself.
-      if [[ $name == gh && $HOME/.local/bin/gh -ef $REPO/git/gh-guard.sh && ! $found -ef $REPO/git/gh-guard.sh ]]; then
-        echo "SHADOW   gh resolves to $found, ahead of the guard $HOME/.local/bin/gh; put ~/.local/bin first on PATH (BOM.md, Git guards)"
-        bad=$((bad + 1))
-        continue
-      fi
       [[ -z $found || $found == "$prefix/bin/$name" ]] && continue
       [[ $name == gh && $found -ef "$REPO/git/gh-guard.sh" ]] && continue
       echo "SHADOW   $name resolves to $found, not $prefix/bin/$name (brew \"$formula\")"
@@ -62,6 +56,18 @@ brew_shadow_status() {
     done
   done < <(sed -n 's/^brew "\([^"]*\)".*/\1/p' "$REPO/Brewfile")
   (( bad == 0 ))
+}
+
+# Reports a shell where the linked gh guard is not the first gh on PATH: the real gh ahead of it
+# skips the merge confirmation and the signature check. Each harness's shell sets PATH itself, so
+# the answer belongs to the shell dt runs in, not to the machine.
+gh_guard_status() {
+  local guard=$HOME/.local/bin/gh found
+  [[ $guard -ef $REPO/git/gh-guard.sh ]] || return 0
+  found=$(command -v gh || true)
+  [[ -z $found || $found -ef $guard ]] && return 0
+  echo "SHADOW   gh resolves to $found, ahead of the guard $guard; put ~/.local/bin first on PATH (BOM.md, Git guards)"
+  return 1
 }
 
 # Fails only when a Brewfile package is missing. A newer upstream version is advice, printed as one

@@ -68,7 +68,10 @@ case $1 in
       . "$REPO/wsl/lib/packages.sh"
       wsl_runtime_path
     fi
-    guard_status
+    failed=0
+    guard_status || failed=1
+    gh_guard_status || failed=1
+    exit "$failed"
     ;;
   defaults) macos_defaults_status ;;
   packs)

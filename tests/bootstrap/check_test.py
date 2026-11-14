@@ -160,8 +160,8 @@ CASES = [
     pytest.param(stub_when_broken("bin", "gh", "exit 0"), "brew-shadow", "SHADOW   gh ", id="brew-shadowed-gh",
                  marks=pytest.mark.skipif(NO_HOMEBREW_GH, reason="brew-shadow needs Homebrew gh")),
     # The harness's shell decides PATH order, and the guard does nothing unless it comes first.
-    pytest.param(gh_guard_linked, "brew-shadow", "ahead of the guard {home}/.local/bin/gh", id="gh-guard-not-first",
-                 marks=pytest.mark.skipif(NO_HOMEBREW_GH, reason="brew-shadow needs Homebrew gh")),
+    pytest.param(gh_guard_linked, "guard", "ahead of the guard {home}/.local/bin/gh", id="gh-guard-not-first",
+                 marks=pytest.mark.skipif(NO_HOMEBREW_GH, reason="needs a real gh to come first: Homebrew's")),
     # The Brewfile names it with its tap, `anomalyco/tap/opencode-v2`; Homebrew's opt dir drops the tap.
     pytest.param(stub_when_broken("bin", "opencode", "exit 0"), "brew-shadow", "SHADOW   opencode ",
                  id="brew-shadowed-tap-formula",
