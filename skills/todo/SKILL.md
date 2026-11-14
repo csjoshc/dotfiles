@@ -80,10 +80,10 @@ Follow [references/auto-driver.md](references/auto-driver.md).
    Do not ingest every ticket body or maintain a second progress store.
 2. If fresh and the user named work: write a thin DAG + compact tickets, or skip
    tickets for a small change. Proceed with authorized, evidence-supported assumptions.
-3. Spawn one BUILD subagent per implementation ticket. Parallel only when
-   `Depends-On` is satisfied, `Files:` are disjoint, and risk is low.
+3. Spawn one BUILD subagent per implementation ticket. Parallel by default:
+   tickets with satisfied `Depends-On` and disjoint `Files:` share a wave.
    Serialize overlapping files, mutation hubs, integration gates, and
-   medium-or-higher risk. When the harness has a phased subagent runner,
+   high risk. When the harness has a phased subagent runner,
    the wave runs as one throwaway script; tickets stay the only state.
    Each ticket, parallel or solo, builds in its own worktree that
    `todo.py dispatch` prepares. After spec writes a ticket,

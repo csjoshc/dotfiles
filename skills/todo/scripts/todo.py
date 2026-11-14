@@ -1210,8 +1210,8 @@ def build_brief(facts: Facts, ticket: Ticket, fields: dict[str, Any], resume: bo
 
 
 def check_wave(facts: Facts, ids: list[str], selected: list[Ticket]) -> None:
-    """Tickets run at the same time only when every one is low Risk and no two declare overlapping Files,
-    counting workers already out from an earlier dispatch."""
+    """Tickets run at the same time unless one is high Risk or two declare overlapping Files, counting
+    workers already out from an earlier dispatch. A high Risk ticket runs solo."""
     active = [ticket for ticket in facts.tickets if ticket.fields.get("Worktree")
               and not ticket.fields.get("Landed") and ticket.id not in ids]
     together = [*active, *selected]
@@ -1219,8 +1219,8 @@ def check_wave(facts: Facts, ids: list[str], selected: list[Ticket]) -> None:
         for right in together[i + 1:]:
             if left.id not in ids and right.id not in ids:
                 continue
-            if any(ticket.fields.get("Risk", "").lower() != "low" for ticket in (left, right)):
-                raise TodoError(f"{left.id}, {right.id}: only low Risk tickets may run together")
+            if any(ticket.fields.get("Risk", "").lower() == "high" for ticket in (left, right)):
+                raise TodoError(f"{left.id}, {right.id}: a high Risk ticket runs solo")
             if any(a == b or a.startswith(b + "/") or b.startswith(a + "/")
                    for a in facts.paths[left.id] for b in facts.paths[right.id]):
                 raise TodoError(f"{left.id}, {right.id}: overlapping Files")

@@ -332,7 +332,7 @@ def test_dispatch_cuts_from_feature_tip_and_reprints_without_mutation(world, cap
 
 
 @pytest.mark.parametrize("problem", [
-    "overlap", "parent-path", "case-alias", "medium", "high", "dependency", "gate", "foreign-branch",
+    "overlap", "parent-path", "case-alias", "high", "dependency", "gate", "foreign-branch",
     "dirty-feature", "wrong-feature", "primary-feature", "not-ignored", "path-collision",
     "branch-collision", "escape", "symlink", "missing-baseline",
 ])
@@ -343,8 +343,8 @@ def test_dispatch_preflights_entire_wave_without_writes(world, capsys, problem):
     if problem in {"overlap", "parent-path", "case-alias"}:
         b.write_text(b.read_text().replace("b.py", {"overlap": "a.py", "parent-path": "a.py/child",
                                                    "case-alias": "A.py"}[problem]))
-    elif problem in {"medium", "high"}:
-        b.write_text(b.read_text().replace("Risk: low", f"Risk: {problem}"))
+    elif problem == "high":
+        b.write_text(b.read_text().replace("Risk: low", "Risk: high"))
     elif problem in {"dependency", "gate", "foreign-branch"}:
         b.write_text(b.read_text().replace("Depends-On: []", "Depends-On: [A]") if problem == "dependency"
                      else b.read_text().replace("Stage: NEW", "Stage: NEW\n" + (
@@ -372,7 +372,24 @@ def test_dispatch_preflights_entire_wave_without_writes(world, capsys, problem):
     assert todo.main(["dispatch", str(dag), "A", "B"]) == 1
     err = capsys.readouterr().err
     assert err and (problem != "foreign-branch" or "ownership differs" in err)
+    assert problem != "high" or "high Risk ticket runs solo" in err
+    assert problem not in {"overlap", "parent-path", "case-alias"} or "overlapping Files" in err
     assert snapshot(root) == before and "Dispatched-At" not in a.read_text()
+
+
+@pytest.mark.slow
+def test_dispatch_puts_disjoint_medium_risk_tickets_in_one_wave(world, capsys):
+    # Medium risk used to run solo, so tickets on different files built one at a time; only high does now.
+    root, dag = prepare_dispatch(world)
+    tickets = root / "repo/.agent-local/tickets"
+    (tickets / "b.md").write_text((tickets / "b.md").read_text().replace("Risk: low", "Risk: medium"))
+    (tickets / "c.md").write_text((tickets / "b.md").read_text().replace("id: B", "id: C").replace("b.py", "c.py"))
+    dag.write_text(dag.read_text() + "| C | - |\n")
+    assert todo.main(["dispatch", str(dag), "A", "B", "C"]) == 0
+    capsys.readouterr()
+    for name in ("a", "b", "c"):
+        assert todo.parse_ticket((tickets / f"{name}.md").read_text())["Stage"] == "BUILD"
+        assert (root / f"repo/.worktrees/example-{name}/.git").is_file()
 
 
 def fake_scope(root, pytest_line, skills_line="", note=""):
