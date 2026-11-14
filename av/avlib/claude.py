@@ -11,6 +11,8 @@ import socket
 from dataclasses import dataclass
 from pathlib import Path
 
+from avlib import core
+
 
 @dataclass
 class Process:
@@ -19,16 +21,6 @@ class Process:
     cwd: str
     status: str
     socket: str | None
-
-
-def _pid_alive(pid: int) -> bool:
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        return True
-    return True
 
 
 def config_dirs() -> list[Path]:
@@ -47,7 +39,7 @@ def processes() -> list[Process]:
                 pid = int(f.stem)
             except ValueError:
                 continue
-            if not _pid_alive(pid):
+            if not core.pid_alive(pid):
                 continue
             try:
                 raw = json.loads(f.read_text())
@@ -68,10 +60,6 @@ def processes() -> list[Process]:
 
 def by_session(session_id: str) -> Process | None:
     return next((p for p in processes() if p.session_id == session_id), None)
-
-
-def alive(session_id: str) -> bool:
-    return by_session(session_id) is not None
 
 
 def socket_for(session_id: str) -> str | None:

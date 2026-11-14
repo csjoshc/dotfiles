@@ -44,11 +44,33 @@ def save(data: dict[str, Any]) -> None:
     _write(_path(), data)
 
 
-def note_session(session_id: str, rex_block: str | None = None, cwd: str | None = None, pid: int | None = None) -> None:
+def note_session(
+    session_id: str,
+    harness: str,
+    rex_block: str | None = None,
+    cwd: str | None = None,
+    pid: int | None = None,
+    socket: str | None = None,
+) -> None:
+    """`socket` is the inbox an omp session's av extension bound; other harnesses have none."""
     with _LOCK:
         data = load()
-        data["sessions"][session_id] = {"rex_block": rex_block, "cwd": cwd, "pid": pid, "seen": time.time()}
+        row = {"harness": harness, "rex_block": rex_block, "cwd": cwd, "pid": pid, "seen": time.time()}
+        if socket:
+            row["socket"] = socket
+        data["sessions"][session_id] = row
         save(data)
+
+
+def session(session_id: str) -> dict[str, Any] | None:
+    return load()["sessions"].get(session_id)
+
+
+def session_of(harness: str, pid: int) -> str | None:
+    """The session a harness process runs now: its latest row, since /new keeps the process."""
+    rows = load()["sessions"].items()
+    seen = [(s["seen"], sid) for sid, s in rows if s.get("harness") == harness and s.get("pid") == pid]
+    return max(seen)[1] if seen else None
 
 
 def drop_session(session_id: str) -> None:

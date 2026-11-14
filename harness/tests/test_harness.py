@@ -512,6 +512,45 @@ class DevinTests(HarnessCase):
         self.assertTrue(os.access(REPO / "skills/hooks/worktree-guard.py", os.X_OK))
 
 
+class AvTests(HarnessCase):
+    """av reaches each harness its own way; the keys that wire each one in are owned here."""
+
+    def hooks(self, path, event):
+        return [h["command"] for g in json.loads(path.read_text())["hooks"].get(event, []) for h in g["hooks"]]
+
+    @pytest.mark.pure
+    def test_devin_reports_and_takes_requests_on_its_lifecycle_events(self):
+        path = self.home / ".config/devin/config.json"
+        path.parent.mkdir(parents=True)
+        other = {"hooks": [{"type": "command", "command": "/opt/other"}]}
+        path.write_text(json.dumps({"hooks": {"Stop": [other]}}))
+        self.assertEqual(self.apply("devin.av").returncode, 0)
+        av = shlex.quote(str(self.home / ".local/bin/av")) + " hook agent --harness devin"
+        for event in ("SessionStart", "UserPromptSubmit", "SessionEnd"):
+            self.assertEqual(self.hooks(path, event), [av])
+        # Devin has no inbox: a blocked Stop is how it reads requests filed mid-turn.
+        self.assertEqual(self.hooks(path, "Stop"), ["/opt/other", av])
+        before = path.read_bytes()
+        self.assertIn("ok       devin.av", self.apply("devin.av", "--stamp", "again").stdout)
+        self.assertEqual(path.read_bytes(), before)
+
+    @pytest.mark.pure
+    def test_claude_takes_posts_without_holding_them_for_review(self):
+        path = self.settings({"crossSessionInbound": "hold", "model": "opus"})
+        self.assertIn("DRIFT    claude.inbound", self.apply("--check", "claude.inbound").stdout)
+        self.assertEqual(self.apply("claude.inbound").returncode, 0)
+        self.assertEqual(json.loads(path.read_text()), {"crossSessionInbound": "accept", "model": "opus"})
+        self.assertEqual(self.apply("--check", "claude.inbound").returncode, 0)
+
+    def test_omp_inbox_extension_links_into_every_profile(self):
+        self.install("omp")
+        self.pack_profiles({"omp": ["~/.omp/profiles/work/agent"]})
+        self.assertEqual(self.apply("omp.av").returncode, 0)
+        links = [self.home / p / "extensions/av-inbox.js" for p in (".omp/agent", ".omp/profiles/work/agent")]
+        self.assertEqual({link.resolve() for link in links}, {(REPO / "av/adapters/omp/av-inbox.js").resolve()})
+        self.assertEqual(self.apply("--check", "omp.av").returncode, 0)
+
+
 class LintTests(HarnessCase):
     """The lint part: one PostToolUse group that runs edit_check.py after file edits."""
 

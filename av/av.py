@@ -24,6 +24,7 @@ sys.path.insert(0, str(HERE))
 
 from avlib import (  # noqa: E402
     core,
+    harness,
     render,
     server,
 )
@@ -62,7 +63,31 @@ def _pid() -> int | None:
 
 
 def session_env() -> dict:
-    return {"session_id": os.environ.get("CLAUDE_CODE_SESSION_ID"), "rex_block": rex.block(), "pid": _pid()}
+    """The agent session this command runs in. Claude and opencode export a session id to
+    the commands they spawn; Devin and omp export none, so the harness process above this
+    one stands in: its hook or extension reported that pid with the session."""
+    found = {"harness": None, "session_id": None, "rex_block": rex.block(), "pid": _pid()}
+    for name, var in (("claude", "CLAUDE_CODE_SESSION_ID"), ("opencode", "OPENCODE_SESSION_ID")):
+        if os.environ.get(var):
+            return {**found, "harness": name, "session_id": os.environ[var]}
+    process = harness_process()
+    return {**found, "harness": process[0], "pid": process[1]} if process else found
+
+
+def harness_process() -> tuple[str, int] | None:
+    """The nearest Devin or omp process above this command, as (harness, pid)."""
+    ps = subprocess.run(["ps", "-Ao", "pid=,ppid=,comm="], capture_output=True, text=True)
+    table = {}
+    for line in ps.stdout.splitlines():
+        child, parent, comm = line.split(None, 2)
+        table[int(child)] = (int(parent), os.path.basename(comm))
+    pid = os.getppid()
+    while pid in table:
+        above, name = table[pid]
+        if name in ("devin", "omp"):
+            return name, pid
+        pid = above
+    return None
 
 
 def open_url(url: str) -> None:
@@ -184,22 +209,33 @@ def cmd_hook(args: argparse.Namespace) -> None:
         payload = json.load(sys.stdin)
     except ValueError:
         return
+    devin = bool(os.environ.get("DEVIN_PROJECT_DIR"))
+    # Devin can load Claude's hooks from ~/.claude/settings.json; its own entry reports it.
+    if devin and args.harness == "claude":
+        return
+    event = payload.get("hook_event_name", "")
+    process = harness_process() if devin else None
     try:
         server.ensure()
         result = api_post(
             "/api/hook",
             {
-                "event": payload.get("hook_event_name", ""),
+                "event": event,
+                "harness": args.harness,
                 "session_id": payload.get("session_id", ""),
-                "cwd": payload.get("cwd"),
+                # Devin's payload names neither: its project dir and process stand in.
+                "cwd": payload.get("cwd") or os.environ.get("DEVIN_PROJECT_DIR"),
+                "pid": payload.get("pid") or _pid() or (process and process[1]),
                 "rex_block": rex.block(),
-                "pid": _pid(),
+                "socket": payload.get("socket"),
             },
         )
-        notices = result.get("notices") or []
-        event = payload.get("hook_event_name", "")
-        if notices and event in ("SessionStart", "UserPromptSubmit"):
-            print(json.dumps({"hookSpecificOutput": {"hookEventName": event, "additionalContext": "\n".join(notices)}}))
+        text = "\n".join(result.get("notices") or [])
+        if text and event == "Stop":
+            # A blocked stop is how a harness with no inbox reads requests filed mid-turn.
+            print(json.dumps({"decision": "block", "reason": text}))
+        elif text:
+            print(json.dumps({"hookSpecificOutput": {"hookEventName": event, "additionalContext": text}}))
     except Exception:
         pass  # a hook never breaks the session
 
@@ -265,6 +301,9 @@ def main() -> None:
     hook = sub.add_parser("hook")
     hsub = hook.add_subparsers(dest="kind", required=True)
     agent = hsub.add_parser("agent")
+    # The default keeps the hook line already in Claude's settings valid: argparse exits 2
+    # on a bad flag, and exit 2 from a prompt hook blocks the prompt.
+    agent.add_argument("--harness", choices=harness.NAMES, default="claude")
     agent.set_defaults(fn=cmd_hook)
 
     srv = sub.add_parser("server")

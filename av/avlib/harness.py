@@ -1,0 +1,44 @@
+"""How a request reaches a session in each harness.
+
+claude and omp sessions hold an inbox socket and opencode's service takes prompts over
+HTTP; a post starts a turn when the session is idle. devin has no inbox: its hooks take
+held requests at turn boundaries instead (PULL).
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from avlib import claude, core, opencode
+
+NAMES = ("claude", "devin", "omp", "opencode")
+PULL = ("devin",)
+
+
+def check(name: Any) -> str:
+    if name not in NAMES:
+        raise ValueError(f"harness must be one of {NAMES}")
+    return name
+
+
+def reachable(session_id: str, row: dict[str, Any]) -> bool:
+    """Whether a request filed now gets to this session without a new bind."""
+    name = row.get("harness")
+    if name == "claude":
+        return claude.socket_for(session_id) is not None
+    if name == "opencode":
+        return opencode.alive()
+    # devin and omp: the process their hook or extension reported
+    return bool(row.get("pid")) and core.pid_alive(row["pid"])
+
+
+def post(session_id: str, row: dict[str, Any], text: str) -> None:
+    """Raises OSError when the session can't take it; the caller leaves the request held."""
+    name = row.get("harness")
+    if name == "opencode":
+        return opencode.post(session_id, text)
+    # av's omp extension reads Claude's one-line inbox format (av/adapters/omp/av-inbox.js)
+    sock = claude.socket_for(session_id) if name == "claude" else row.get("socket")
+    if not sock:
+        raise OSError(f"no inbox for {session_id}")
+    claude.post(sock, text)

@@ -2,7 +2,26 @@
 # group: a new test file edits only this table.
 [av.files]
 "tests/av/auth_test.py" = ["av/avlib/core.py"]
-"tests/av/claude_test.py" = ["av/avlib/claude.py"]
+"tests/av/claude_test.py" = [
+  "av/avlib/claude.py",
+  "av/avlib/core.py",
+]
+"tests/av/cli_test.py" = [
+  "av/av.py",
+  "av/avlib/harness.py",
+]
+"tests/av/omp_inbox_test.py" = [
+  "av/adapters/omp/av-inbox.js",
+  "av/avlib/claude.py",
+]
+"tests/av/opencode_test.py" = [
+  "av/avlib/core.py",
+  "av/avlib/harness.py",
+  "av/avlib/opencode.py",
+  "av/avlib/registry.py",
+  "av/avlib/server.py",
+  "av/avlib/threads.py",
+]
 "tests/av/pages_test.py" = [
   "av/avlib/pages.py",
   "av/avlib/render.py",
@@ -16,6 +35,7 @@
 "tests/av/server_test.py" = [
   "av/avlib/claude.py",
   "av/avlib/core.py",
+  "av/avlib/harness.py",
   "av/avlib/pages.py",
   "av/avlib/registry.py",
   "av/avlib/render.py",

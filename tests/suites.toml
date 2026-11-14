@@ -124,6 +124,7 @@ covers = [
 [harness]
 tests = ["harness/tests"]
 covers = [
+  "av/adapters/*",
   "components.json",
   "harness/*",
   "llm/local_llm.py",

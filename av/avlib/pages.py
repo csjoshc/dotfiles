@@ -156,7 +156,8 @@ _CLIENT_JS = r"""
     Object.assign(statuses, Object.fromEntries(
       Object.entries(snap.requests).map(([k, v]) => [k, v.status])));
     refreshTags();
-    statusEl.textContent = snap.agentConnected ? "agent connected" : "waiting for an agent";
+    statusEl.textContent = !snap.agentConnected ? "waiting for an agent"
+      : snap.agentPulls ? "agent reads requests at its next turn" : "agent connected";
     statusEl.classList.toggle("av-on", snap.agentConnected);
   });
   es.addEventListener("doc", (ev) => {

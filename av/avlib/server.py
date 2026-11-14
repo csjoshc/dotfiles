@@ -20,7 +20,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
-from avlib import claude, core, pages, registry, render, threads
+from avlib import core, harness, pages, registry, render, threads
 
 SUBSCRIBERS: dict[str, list[queue.Queue]] = {}
 LOCK = threading.Lock()
@@ -40,10 +40,17 @@ def publish_thread(subject: str) -> None:
             publish(core.sign(pid), "thread", thread_snapshot(subject))
 
 
-def thread_snapshot(subject: str) -> dict[str, Any]:
+def reach(subject: str) -> tuple[str, dict[str, Any]] | None:
+    """The session a file is bound to and its registry row, if a request can get to it."""
     sid = registry.bound(subject)
-    connected = bool(sid and claude.socket_for(sid))
-    snap = threads.Thread(subject).snapshot(connected)
+    row = registry.session(sid) if sid else None
+    return (sid, row) if sid and row and harness.reachable(sid, row) else None
+
+
+def thread_snapshot(subject: str) -> dict[str, Any]:
+    target = reach(subject)
+    snap = threads.Thread(subject).snapshot(bool(target))
+    snap["agentPulls"] = bool(target and target[1]["harness"] in harness.PULL)
     return snap
 
 
@@ -69,7 +76,7 @@ def _format_request(req: threads.Request) -> str:
 
 
 def outgoing(th: threads.Thread, label: str) -> str:
-    """The socket payload carrying every undelivered request, oldest first."""
+    """The message carrying every undelivered request, oldest first."""
     verb = "Doc" if label == "doc" else "Page"
     lines = [
         f"{verb} requests for {th.subject} (answer on the page with "
@@ -80,18 +87,15 @@ def outgoing(th: threads.Thread, label: str) -> str:
 
 
 def try_flush(subject: str) -> bool:
-    """Deliver every held request to the bound session. Returns whether it went."""
-    sid = registry.bound(subject)
-    sock = claude.socket_for(sid) if sid else None
+    """Deliver every held request to the bound session. Returns whether the session can be
+    reached; a pull harness's requests stay held until its next hook takes them."""
+    target = reach(subject)
     th = threads.Thread(subject)
     held = th.held()
-    if not held:
-        return bool(sock)
-    if not sock:
-        return False
-    kind = render.kind_of(Path(subject))
+    if not target or not held or target[1]["harness"] in harness.PULL:
+        return bool(target)
     try:
-        claude.post(sock, outgoing(th, kind))
+        harness.post(*target, outgoing(th, render.kind_of(Path(subject))))
     except OSError:
         return False
     th.mark_delivered([r.id for r in held])
@@ -128,42 +132,70 @@ def pending(subject: str) -> list[dict[str, Any]]:
     return [{"id": r.id, "kind": r.kind, "status": r.status, "text": r.text} for r in th.unfinished()]
 
 
-def handle_hook(event: str, session_id: str, rex_block: str | None, cwd: str | None, pid: int | None) -> list[str]:
+def handle_hook(
+    event: str,
+    name: str,
+    session_id: str,
+    rex_block: str | None,
+    cwd: str | None,
+    pid: int | None,
+    sock: str | None,
+) -> list[str]:
+    """Note the session, then hand it the held requests of its files. Returns what the hook
+    puts in the agent's context: a line per flushed file, or for a pull harness the
+    requests themselves, which count as delivered once returned."""
     if event == "SessionEnd":
         registry.drop_session(session_id)
         return []
-    registry.note_session(session_id, rex_block, cwd, pid)
-    if event not in ("SessionStart", "UserPromptSubmit"):
+    registry.note_session(session_id, name, rex_block, cwd, pid, sock)
+    pull = name in harness.PULL
+    if event not in ("SessionStart", "UserPromptSubmit") and not (pull and event == "Stop"):
         return []
     notices = []
     for subject in registry.held_files_for(session_id, rex_block):
-        held = threads.Thread(subject).held()
+        th = threads.Thread(subject)
+        held = th.held()
         if not held:
             continue
-        bound = registry.bound(subject)
-        if bound and bound != session_id and claude.alive(bound):
-            continue  # a live session owns this file; don't steal it
+        owner = reach(subject)
+        if owner and owner[0] != session_id:
+            continue  # a reachable session owns this file; don't steal it
         registry.bind(subject, session_id)
-        if try_flush(subject):
+        if pull:
+            notices.append(outgoing(th, render.kind_of(Path(subject))))
+            th.mark_delivered([r.id for r in held])
+            publish_thread(subject)
+        elif try_flush(subject):
             publish_thread(subject)
             notices.append(f"av: delivered {len(held)} held request(s) for {subject}")
     return notices
 
 
+def pane_session(rex_block: str, agent: str | None) -> tuple[str | None, list[str]]:
+    """registry.resolve_pane, except a pane with one reachable session needs no --agent:
+    a session that died without its SessionEnd leaves its row behind."""
+    if agent is None:
+        live = [sid for sid in registry.sessions_in(rex_block) if harness.reachable(sid, registry.session(sid) or {})]
+        if len(live) == 1:
+            agent = live[0]
+    return registry.resolve_pane(rex_block, agent)
+
+
 def show(
-    subject: str, session_id: str | None, rex_block: str | None, pid: int | None, agent: str | None
+    subject: str, name: str | None, session_id: str | None, rex_block: str | None, pid: int | None, agent: str | None
 ) -> dict[str, Any]:
     """Register a file's page, bind it to a session, return the signed URL."""
-    sid: str | None
+    sid: str | None = None
     if session_id:
-        registry.note_session(session_id, rex_block, None, pid)
+        registry.note_session(session_id, harness.check(name), rex_block, None, pid)
         sid = session_id
-    elif rex_block:
-        sid, candidates = registry.resolve_pane(rex_block, agent)
+    elif name and pid and not agent:
+        # Devin and omp: the spawn names its harness process, which the hook reported.
+        sid = registry.session_of(harness.check(name), pid)
+    if sid is None and rex_block:
+        sid, candidates = pane_session(rex_block, agent)
         if sid is None and agent is None and len(candidates) > 1:
             return {"error": "ambiguous", "candidates": candidates}
-    else:
-        sid = None
     if sid:
         registry.bind(subject, sid)
     page_id = core.secrets.token_hex(12)
@@ -300,6 +332,7 @@ class Api(BaseHTTPRequestHandler):
                 return self._ok(
                     show(
                         canonical(body["path"]),
+                        body.get("harness"),
                         body.get("session_id"),
                         body.get("rex_block"),
                         body.get("pid"),
@@ -318,10 +351,12 @@ class Api(BaseHTTPRequestHandler):
             if parsed.path == "/api/hook":
                 notices = handle_hook(
                     body.get("event", ""),
+                    harness.check(body.get("harness")),
                     body.get("session_id", ""),
                     body.get("rex_block"),
                     body.get("cwd"),
                     body.get("pid"),
+                    body.get("socket"),
                 )
                 return self._ok({"notices": notices})
             if parsed.path == "/api/send":
@@ -350,14 +385,13 @@ class Api(BaseHTTPRequestHandler):
         block, agent = body.get("block"), body.get("agent")
         if not block:
             raise ValueError("send: --file or a Rex block is required")
-        sid, _ = registry.resolve_pane(block, agent)
-        if not sid:
-            return {"agentConnected": False}
-        sock = claude.socket_for(sid)
-        if not sock:
+        sid, _ = pane_session(block, agent)
+        row = registry.session(sid) if sid else None
+        # A pull harness reads requests from a file's thread; a bare message has none to wait in.
+        if not sid or not row or row["harness"] in harness.PULL or not harness.reachable(sid, row):
             return {"agentConnected": False}
         header = "From the user, through av: treat it as typed here.\n\n"
-        claude.post(sock, header + text)
+        harness.post(sid, row, header + text)
         return {"agentConnected": True}
 
 

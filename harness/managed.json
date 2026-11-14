@@ -73,6 +73,10 @@
     "UserPromptSubmit",
     "SessionEnd"
    ]
+  },
+  "inbound": {
+   "_why": "av posts page comments to a session's cross-session inbox. A session that bypasses permission prompts holds a post it cannot verify for review unless this is accept. With accept, any process of this user can start a turn in a Claude session.",
+   "crossSessionInbound": "accept"
   }
  },
  "codex": {
@@ -188,6 +192,16 @@
    "_why": "Devin's own lowercase tool names; it does not fire the Claude-format lint group for them, so neither double-fires.",
    "matcher": "^(edit|write|apply_patch)$",
    "timeout": 15
+  },
+  "av": {
+   "_why": "Devin has no inbox av can post to. Its hooks tell av which session holds the pane and take the page requests held for it: as context on a prompt, or as the reason a Stop is blocked, which is how a request filed mid-turn is read.",
+   "command": "~/.local/bin/av",
+   "events": [
+    "SessionStart",
+    "UserPromptSubmit",
+    "Stop",
+    "SessionEnd"
+   ]
   }
  }
 }

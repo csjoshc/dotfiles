@@ -370,6 +370,18 @@ def merge_lint(data: dict[str, Any], spec: dict[str, Any]) -> str | None:
     return replace_group(hook_groups(data, "PostToolUse"), desired, runs_lint)
 
 
+def merge_av(data: dict[str, Any], hook: str, events: list[str]) -> str | None:
+    """av's hook on a harness's lifecycle events: which session runs in which pane, and the
+    held page requests it picks up. One command, every event."""
+    labels: list[str | None] = []
+    for event in events:
+        groups = hook_groups(data, event)
+        if not any(h.get("command") == hook for g in groups for h in g.get("hooks", [])):
+            groups.append({"hooks": [{"type": "command", "command": hook}]})
+            labels.append("MISSING")
+    return worst(labels)
+
+
 class Guard:
     """The one cc-safety-net install (utils/lib/common.sh guard_install) every agent's safety part points at."""
 

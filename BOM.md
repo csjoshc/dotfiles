@@ -330,9 +330,15 @@ Inspired by github.com/david-crespo/ah's doc/page slice, reimplemented in stdlib
 
 - Deps are Brewfile entries: `cmark-gfm` (page render) and `glow` (`av doc --in split|float|here` previews).
 - The link above puts `av` on PATH. State lives in `~/.local/state/av/` (token, registry, thread journals); the API takes a bearer token on 127.0.0.1:7530, pages run on :7531 under HMAC-signed ids.
-- Hooks come from `harness/managed.json`'s `claude.av` part (`av hook agent` on SessionStart, UserPromptSubmit, SessionEnd), applied by `harness/apply.py` like every other owned key. Bypass-permissions sessions need `crossSessionInbound: "accept"` to receive page comments without an approval prompt.
-- `--in split` goes through `skills/shared/scripts/side-pane.sh`, so it follows the user's terminal (Rex, WezTerm, tmux, iTerm2); `--in float` and finding a shell's agent are Rex-only (`REX_BLOCK`). A page an agent opens itself binds through `CLAUDE_CODE_SESSION_ID` and works in any terminal.
-- Claude Code only for now; `av/avlib/claude.py` is the delivery seam a codex or opencode adapter would mirror.
+- Each harness is wired by a `harness/managed.json` part, applied by `harness/apply.py` like every other owned key; how a request reaches a session is in `av/avlib/harness.py`.
+  - Claude Code: `claude.av` runs `av hook agent` on SessionStart, UserPromptSubmit and SessionEnd, and requests go to the session's inbox socket. `claude.inbound` sets `crossSessionInbound: "accept"`, without which a bypass-permissions session holds each post for review; with it, any process of this user can start a turn in a Claude session.
+  - Devin: `devin.av` runs `av hook agent --harness devin` on SessionStart, UserPromptSubmit, Stop and SessionEnd. Devin has no inbox, so the hook hands over the held requests: with the next prompt, or by blocking a Stop when one was filed mid-turn. An idle Devin session gets nothing until the user sends it a message.
+  - omp: `omp.av` links `av/adapters/omp/av-inbox.js` into every profile's `extensions/`; it binds an inbox socket under `~/.local/state/av/inbox/` and reports the session through the same hook.
+  - opencode: no setup. `av` posts to the background service named in `~/.local/state/opencode/service.json`. With no hooks, a request held while the service was down goes out with the next request or `av doc`.
+- `skills/av/SKILL.md` tells an agent in any harness when to open a page and how to answer its requests.
+- After pulling a change to `av/avlib/`, run `av server stop`; the next `av` command starts the new code.
+- `--in split` goes through `skills/shared/scripts/side-pane.sh`, so it follows the user's terminal (Rex, WezTerm, tmux, iTerm2); `--in float` and finding a shell's agent are Rex-only (`REX_BLOCK`). A page a Claude Code or opencode agent opens itself binds through the session id they export (`CLAUDE_CODE_SESSION_ID`, `OPENCODE_SESSION_ID`) and works in any terminal; Devin and omp export none, so theirs binds through the harness process above the command, whose pid the hook or extension reported.
+- Codex is not wired; upstream posts to it with `codex queue --thread <id> --message <text>`.
 
 ## Agent status and hooks
 
