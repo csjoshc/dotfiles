@@ -40,5 +40,22 @@ Accepted: a rehydrate rewrites `installed_at` (one-line diff, discarded); `skill
 Rejected: `skillshare init` (writes into every detected tool), `follow_source_links` for `.vendor`.
 Amends DRY-012: per-skill links still hold; skillshare's merge mode is the same shape.
 
+## Merge gate keeps reading command text; no shell parser (2026-11-14)
+
+`skills/hooks/merge-gate.py` reads the command string, so text that only names a guarded command can block.
+A spike put `shfmt --to-json` in front of the gate's own rules to see whether a real parse would end that.
+
+- `shfmt` qualifies as a dependency: Homebrew and Ubuntu apt both ship it, versions 3.14.1 and 3.8.0 read 13,027 commands identically, and one read costs about 9 ms on the Mac.
+- tree-sitter-bash does not: no Homebrew formula or apt package carries the grammar, and no hook interpreter has the bindings.
+- The parser reproduced 803 of 805 verdicts the gate's tests record.
+- On 12,546 real commands from cc-safety-net's log, judged as if on `main` in the primary checkout, it cleared 22 false blocks and added 20 blocks, mostly parse errors on nested text that is not shell.
+
+**Decision:** keep the text gate.
+The ref guard already refuses a merge or pull itself where a repo has it, which removed the most common false block.
+About 15 false blocks in 12 days of logs remain, and a port only beats that after more work, for a rewrite of the gate and a new dependency on every machine.
+
+The parse did find two calls the text gate let through, a quoted REST merge route and a bare push followed by a redirect; both are fixed in the gate.
+Reopen when the false blocks pinned as expected failures in `skills/hooks/test_merge_gate.py` become frequent.
+
 
 *See also: [decisions index](../decisions.md)*

@@ -21,6 +21,8 @@ gh (or gh.exe) matches bare, quoted, backslash-escaped, or behind any path endin
 (/opt/homebrew/bin/gh, ~/.local/bin/gh, $HOME/bin/gh). A path-qualified gh skips the
 git/gh-guard.sh wrapper, so this gate is the guard there; the cc-safety-net gh-gate rulebook also
 blocks a plain pr merge, not the API routes. Other words (ghc, gh-foo, a gh/ directory) do not match.
+A quoted single word (a route, a subcommand, a flag) is read as the shell passes it; quoted prose is not.
+A redirect and its target are no arguments: `git push > log 2>&1` is a bare push of the current branch.
 Allowed: a <<'EOF' body that a plain cat or tee copies out, unless a pipe, (...), {...},
 backtick, comment or line continuation could route it to a shell; other bodies are checked.
 Allowed: git pull --ff-only|--rebase, and --abort/--quit/--continue/--skip.
@@ -68,6 +70,14 @@ GH_GRAPHQL = re.compile(GH + r"api\s+graphql\b")
 GRAPHQL_MUTATION = re.compile(
     r"\b(?:mergePullRequest|enablePullRequestAutoMerge)\b|addPullRequestReview[^;&|]*APPROVE")
 QUOTED = re.compile(r"'[^']*'|\"(?:\\.|[^\"\\])*\"")
+# One argument with nothing the shell would act on: a route, a subcommand, a flag, a number.
+PLAIN_WORD = re.compile(r"[\w./:=@%+,~{}?-]+")
+# A redirect outside quotes, with its target: `> log`, `2>&1`, `&>log`, `>> log`, `< in`, `<<'EOF'`.
+# Quoted strings and escapes come first so a `>` inside them is skipped whole. A leading number is a
+# file descriptor only when it starts a word and touches the operator.
+REDIRECT = re.compile(
+    r"'[^']*'|\"(?:\\.|[^\"\\])*\"|\\."
+    r"|(?:(?<![^\s])\d+)?(?:&>>?|[<>]{1,3}[|&-]?)\s*(?:'[^']*'|\"(?:\\.|[^\"\\])*\"|\\.|[^\s'\"<>|&;()])*")
 # Double quotes still run $(...) and backticks, so those strings are never blanked.
 SUBSTITUTION = re.compile(r"\$\(|`")
 # Single quotes only, so nothing expands on the agent's side; side-pane.sh refuses newlines too.
@@ -186,6 +196,14 @@ def _git(repo: str, *args: str) -> str:
     return proc.stdout.strip() if proc.returncode == 0 else ""
 
 
+def _without_redirects(segment: str) -> str:
+    """The command text minus redirects and their targets, which are no arguments of the command.
+
+    `git push > log 2>&1` is a bare push; read as arguments, `>` was the remote and `log` the refspec.
+    """
+    return REDIRECT.sub(lambda m: m.group(0) if m.group(0)[0] in "'\"\\" else " ", segment)
+
+
 def git_commands(command: str, cwd: str,
                  env: tuple[str, ...] = ()) -> Iterator[tuple[str, str, list[str], str | None]]:
     """Yield (repo, subcommand, args, switched_to) for each git call in a shell command line.
@@ -200,6 +218,7 @@ def git_commands(command: str, cwd: str,
                 yield from git_commands(quoted[1:-1], cwd, env)
     # Substitutions, subshells and backticks run their own commands, so their edges split too.
     for segment in re.split(r"&&|\|\||[;|\n`()]|[$<>]\(", command):
+        segment = _without_redirects(segment)
         try:
             words = shlex.split(segment)
         except ValueError:
@@ -440,11 +459,15 @@ def _mcp_tool(name: str) -> str:
 
 
 def _blank(quoted: re.Match[str]) -> str:
-    """'' for quoted text, except what still runs: a quoted gh word or a double-quoted $(...)."""
+    """'' for quoted text, except what still runs: a quoted gh word or a double-quoted $(...).
+
+    A quoted single word loses only its quotes, as it does in the shell: `gh api 'repos/o/r/pulls/5/merge'`
+    and `gh 'pr' merge` are the same calls unquoted. Prose has spaces and is still blanked.
+    """
     text = quoted.group(0)
     if QUOTED_GH.fullmatch(text) or (text[0] == '"' and SUBSTITUTION.search(text)):
         return text
-    return "''"
+    return text[1:-1] if PLAIN_WORD.fullmatch(text[1:-1]) else "''"
 
 
 def reason(payload: dict) -> str | None:

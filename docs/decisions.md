@@ -13,7 +13,7 @@ Reopening one needs failure evidence or a changed precondition.
 |---|---|
 | [Planning and worktrees](./decisions/workflow.md) | DRY-001, DRY-006, DRY-007, DRY-008, DRY-022 |
 | [Tests and CI](./decisions/testing.md) | DRY-003, DRY-004, DRY-005, DRY-019, DRY-023 |
-| [Skills and harness](./decisions/skills-harness.md) | DRY-002, DRY-012, DRY-016 |
+| [Skills and harness](./decisions/skills-harness.md) | DRY-002, DRY-012, DRY-016, merge gate parser |
 | [Terminals](./decisions/terminals.md) | DRY-013, DRY-014, removed frontends |
 | [Setup and packs](./decisions/setup-packs.md) | DRY-009, DRY-010, DRY-015, DRY-017, DRY-018, DRY-020, DRY-021, DRY-024, qwen-38 local model |
 
