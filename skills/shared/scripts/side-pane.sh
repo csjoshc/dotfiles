@@ -154,13 +154,8 @@ end run
 EOF
 )
   echo "side-pane: iTerm2 session $pane ($mode)"
-elif [ "$(uname)" = Darwin ] && [ "$mode" = run ]; then
-  # Outside a known terminal (IDE, desktop app): a new Terminal.app window.
-  osascript -e 'on run argv' -e 'tell application "Terminal" to do script (item 1 of argv)' -e 'end run' \
-    "cd $(printf %q "$PWD") && $cmd" >/dev/null
-  echo "side-pane: Terminal.app window (run)"
-elif [ "$(uname)" = Darwin ]; then
-  # Terminal.app can only run a command, never type one, so staging falls back to the clipboard.
+elif [ "$(uname)" = Darwin ] && [ "$mode" = stage ]; then
+  # Outside a known terminal (IDE, desktop app) there is no pane to type into, so the clipboard carries it.
   printf '%s' "$cmd" | pbcopy
   echo "side-pane: copied to clipboard (stage); paste it into a terminal"
 else
