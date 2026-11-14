@@ -63,7 +63,10 @@ skills = [
   "skills/hooks/merge-gate.py",
   "skills/hooks/merge-gate.sh",
   "skills/hooks/worktree-guard.py",
+  "skills/shared/",
   "skills/shared/credential_exec.py",
+  "skills/shared/scripts/",
+  "skills/shared/scripts/side-pane.sh",
   "skills/sync/*",
 ]
 tests = [
