@@ -88,12 +88,14 @@ merging_unreviewed() {
     merge\ *) incoming=${GIT_REFLOG_ACTION#merge } ;;
     *) incoming=$(fetched_for_merge 2>/dev/null <"$gitdir/FETCH_HEAD") ;;
   esac
+  set -f  # a merge target may be any revision expression, and its characters must not glob
   for name in $incoming; do
     commit=$(git rev-parse -q --verify "$name^{commit}") || continue
     reviewed "$commit" "$remotes" && continue
     echo "BLOCKED [ref-guard]: $on may only take commits its remote already has, and $name is not one. Nothing was changed. Open a PR and pull after it merges." >&2
     return 0
   done
+  set +f
   return 1
 }
 
