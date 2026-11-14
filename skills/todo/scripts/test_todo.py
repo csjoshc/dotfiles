@@ -314,6 +314,8 @@ def test_review_brief_repeats_inputs_not_instructions_and_preserves_verdict_slot
     assert "**Baseline log:** /repo/base.log" in output
     assert set(re.findall(r"<[^>]+>", output)) == {"<Worktree>", "<id>"}
     assert "# VERDICT <id>: VERIFIED | DRIFT-DETECTED | EVIDENCE-INSUFFICIENT" in output
+    # The brief states what record enforces on a PASS row, so the first review is not refused for it.
+    assert "`state=` line or an exit status" in output and "refuses" in output
 
 
 def test_gate_brief_fills_gate_and_dependency_paths_and_drops_absent_prd():

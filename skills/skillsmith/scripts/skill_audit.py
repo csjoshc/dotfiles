@@ -42,7 +42,7 @@ SUBDIR_NAME_RE = re.compile(r"^[a-z0-9_][a-z0-9-]*\.md$")
 # compression pass, and raise one only after showing the role really needs the words. Each list is
 # sorted, one entry per line; the test checks the briefs name nothing outside their role's list.
 CONTEXT_BUDGETS: dict[str, tuple[int, tuple[str, ...]]] = {
-    "builder": (8000, (
+    "builder": (8050, (
         "shared/CHANGE_QUALITY_PASS.md",
         "shared/LONG_RUNNING_CHECKS.md",
         "shared/TICKET_CONTRACT.md",
@@ -51,7 +51,7 @@ CONTEXT_BUDGETS: dict[str, tuple[int, tuple[str, ...]]] = {
         "todo/references/execution-templates.md",
         "verify/SKILL.md",
     )),
-    "reviewer": (6600, (
+    "reviewer": (6700, (
         "shared/CHANGE_QUALITY_PASS.md",
         "shared/EVIDENCE_REVIEWER.md",
         "shared/LONG_RUNNING_CHECKS.md",

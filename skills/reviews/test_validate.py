@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -433,6 +434,22 @@ def test_complete_evidence_review_passes_and_names_its_verdicts():
 def test_malformed_evidence_review_is_refused(old, new, expect):
     problems = review_problems(REVIEW.replace(old, new))
     assert any(expect in problem for problem in problems), problems
+
+
+def test_review_written_from_the_contract_example_passes_and_needs_its_quote():
+    # The reviewer's contract and the recorder must agree: a review that follows the Output contract's
+    # own example is accepted, and the contract states the quote rule that record enforces.
+    contract = (Path(__file__).resolve().parents[1] / "shared/EVIDENCE_REVIEWER.md").read_text()
+    section = contract.split("## Output contract\n", 1)[1].split("\n## When to invoke", 1)[0]
+    example = re.search(r"```markdown\n(.*?)\n```", section, re.S)
+    assert example
+    review = example[1].replace("<ticket-id>", "A").replace(
+        "# VERDICT <id>: VERIFIED | DRIFT-DETECTED | EVIDENCE-INSUFFICIENT", "# VERDICT A: VERIFIED")
+    assert review_problems(review) == []
+    assert "`state=` line" in section and "exit status" in section and "refuses" in section
+    row = next(line for line in review.splitlines() if line.startswith("| AC-1 | PASS |"))
+    unquoted = review.replace(row, "| AC-1 | PASS | the suite ran and every test passed |")
+    assert any("quote a `state=` or exit" in problem for problem in review_problems(unquoted))
 
 
 def test_evidence_review_skill_is_selectable(tmp_path, monkeypatch, capsys):
