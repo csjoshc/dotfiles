@@ -75,12 +75,12 @@ ADR's decision text.
 
 ## Pause output
 
-Show the increment, the questions, and the answer assumed for each.
+Show the increment, then each question in the drive loop's [decision shape](auto-driver.md#halt-output) and nothing else: a `Decide:` line of 10 to 20 words, the problem in 2 to 3 sentences, a `Seen today:` line (the evidence found, or that the case is hypothetical), then short plain options with one marked (recommended).
 
 ```text
 **Increment:** 003-chart-drilldown
-Q1 - <question>: <body>
-Recommended: <answer>
+Q1
+<the question, in the decision shape>
 Waiting on Q1. Starting on the recommendation if you agree.
 ```
 

@@ -89,6 +89,20 @@ def test_gate_cleanup_is_split_from_evidence_and_handed_to_the_user_once():
     assert "**Cleanup for you:**" in handoff and "once per drive" in handoff
 
 
+def test_a_decision_question_has_one_fixed_shape_in_the_driver_and_ask_mode():
+    # Decision prompts grew long and left out whether the case was ever seen; the shape is now fixed.
+    references = SKILLS / "todo/references"
+    driver = (references / "auto-driver.md").read_text().split("## Halt output\n", 1)[1].split("\n## ", 1)[0]
+    ask = (references / "ask-mode.md").read_text().split("## Pause output\n", 1)[1].split("\n## ", 1)[0]
+    for text in (driver, ask):
+        order = [text.index(part) for part in ("Decide:", "10 to 20 words", "2 to 3 sentences", "Seen today:",
+                                               "hypothetical", "(recommended)")]
+        assert order == sorted(order)
+        assert "nothing else" in text
+    assert "before recommending" in driver and "auto-driver.md#halt-output" in ask
+    assert "Recommended: <answer>" not in ask
+
+
 def test_one_router_names_the_pipeline_phases():
     # WORKFLOW_GATES owns the phase map; the playbook links to it instead of restating the stages.
     playbook = (SKILLS / "PLAYBOOK.md").read_text()

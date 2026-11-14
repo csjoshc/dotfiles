@@ -62,7 +62,7 @@ CONTEXT_BUDGETS: dict[str, tuple[int, tuple[str, ...]]] = {
         "shared/LONG_RUNNING_CHECKS.md",
         "todo/references/execution-templates.md",
     )),
-    "orchestrator": (9450, (
+    "orchestrator": (9500, (
         "shared/ASSUMPTION_TIERS.md",
         "shared/CHANGE_QUALITY_PASS.md",
         "shared/EVIDENCE_REVIEWER.md",

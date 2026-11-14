@@ -183,6 +183,18 @@ error-budget | operator-interrupt>
 **Next:** <question or action>
 ```
 
+A decision question has this shape and nothing else:
+
+```text
+Decide: <the decision, 10 to 20 words>
+<The problem, 2 to 3 sentences.>
+Seen today: <evidence found, or "hypothetical, not seen">
+- <Option, a short plain sentence> (recommended)
+- <Option, a short plain sentence>
+```
+
+Search the repo and this run before recommending, so `Seen today:` is a finding.
+
 ## Forbidden
 
 Code refuses each of these; this list only names where.
