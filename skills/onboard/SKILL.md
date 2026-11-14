@@ -62,7 +62,7 @@ The repo must run static analysis as a git commit hook that blocks failing commi
 
 ## 0d. Identifier + doc-staleness audit (forks / inherited projects)
 
-Before declaring onboarding done, run two grep scans: (1) **identifier scope scan** for ADR labels, ticket IDs and gate/slice slugs leaked into committed source; (2) **doc-staleness scan** of `docs/` and README for deleted or renamed entities. Both become handoff debt, not blockers. Add a `STANDARDS.md` / `AGENTS.md` note that planning-system IDs belong in commit messages and PR threads, never committed prose. Commands + template: [`IDENTIFIER_AND_DOC_STALENESS.md`](IDENTIFIER_AND_DOC_STALENESS.md).
+Before declaring onboarding done, run two grep scans: (1) **identifier scope scan** for ADR labels, ticket IDs and gate/slice slugs leaked into committed source; (2) **doc-staleness scan** of `docs/` and README for deleted or renamed entities. Both become handoff debt, not blockers. Add a `STANDARDS.md` / `AGENTS.md` note that planning-system IDs are local bookkeeping: never in committed prose, commit messages or PR text, with PR numbers the only reference on GitHub. Commands + template: [`IDENTIFIER_AND_DOC_STALENESS.md`](IDENTIFIER_AND_DOC_STALENESS.md).
 
 ---
 
@@ -172,7 +172,6 @@ Insertion order is mandatory:
 2. Git workflow block (always)
 3. Code comments block (always)
 4. Engineering principles block (always)
-5. Tokenify block (optional; only on request)
 
 When merging into an existing `AGENTS.md`: keep user sections; append missing parts; deduplicate; preserve headings. Ensure exactly one Git workflow block, placed immediately after the stack preamble, and exactly one Code comments block immediately after it, then exactly one Engineering principles block.
 Reconcile outdated template wording in place: replace "Prefer the shortest solution that is still correct" with the coherent-change wording in [AGENTS_BLOCKS.md](AGENTS_BLOCKS.md), without appending a second principles block or discarding project-specific constraints.
@@ -204,10 +203,10 @@ Same style as the global rules. History behind odd code earns a comment too, wit
 
 Cursor and Copilot have no global file. If the user targets those tools, tell them the base comment and tone rules in `~/AGENTS.md` will not reach them.
 
-### Verbatim blocks (Engineering principles, Tokenify, MCP Tools)
+### Verbatim blocks (Engineering principles, MCP Tools)
 
 Copy the matching blocks from `AGENTS_BLOCKS.md` verbatim. Engineering principles (always) goes right
-after Code comments, then Tokenify (optional) and MCP Tools (optional).
+after Code comments, then MCP Tools (optional).
 
 ## 2-3. Cursor files
 
@@ -262,7 +261,7 @@ The `skills/` subtree of the dotfiles checkout is the shared source; tool-specif
 - [ ] Project-specific STANDARDS.md merged (if exists) or section created
 - [ ] Static analysis enforced via git commit hooks (use existing hook framework if present; otherwise `pre-commit` for Python and/or `husky` for npm). “Run everything” commands documented.
 - [ ] `AGENTS.md` stays at or under 200 lines, with no README duplicates or uncited claims.
-- [ ] `AGENTS.md` exists with the correct stack preamble, exclusion paths, STANDARDS.md reference, and section order: stack preamble -> Git workflow -> Code comments -> Engineering principles -> (optional) Tokenify.
+- [ ] `AGENTS.md` exists with the correct stack preamble, exclusion paths, STANDARDS.md reference, and section order: stack preamble -> Git workflow -> Code comments -> Engineering principles.
 - [ ] Git workflow block present exactly once, immediately after the stack preamble (never-push-to-protected-branch rule, no quick-fix exception).
 - [ ] `core-agent-behavior.mdc` exists with `alwaysApply: true`.
 - [ ] `.cursorignore` contains Universal + every block for a detected stack; Python-only includes `dist/` and `build/`. If the tool cannot write `.cursorignore`, paste the missing block(s) for the user to add manually.

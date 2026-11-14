@@ -72,7 +72,7 @@ After fixes, recheck affected changes and rerun the suites covering them; a
 material scope or design change can require another substantive review.
 Once the 0.2 run has finished, only a correctness bug or a security finding
 blocks the push, overriding `pr-review`'s fix loop; file every other finding
-as a local follow-up ticket named in the PR body. Local readiness does not establish remote
+as a local follow-up ticket, described in the PR body without its id. Local readiness does not establish remote
 CI or merge readiness until the current revision is pushed.
 
 These gates are cheap relative to opening and re-opening a PR. Skipping

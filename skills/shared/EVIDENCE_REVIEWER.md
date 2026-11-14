@@ -64,7 +64,7 @@ Per ticket the prompt provides:
 
 **Read-only.** Never:
 - Run git that mutates state
-- Edit any file
+- Edit any file but the result file your brief names
 - Modify the ticket's Stage
 - Spawn build subagents
 
@@ -208,10 +208,10 @@ Covering a wave: repeat everything above the `---` once per ticket, then all ver
 - Out-of-scope paths/hunks (if any): <explanation and prior user approval for material expansion, or unresolved gap>
 
 ### 2. Per-AC verification
-| AC | Verdict | Evidence (quote from disk) |
+| AC | Verdict (step 2's four) | Evidence (quote from disk) |
 |---|---|---|
-| AC-1 | PASS/PASS-via-skip/FAIL/NO-EVIDENCE | <quote> |
-| AC-2 | ... | ... |
+| AC-1 | PASS | `state=<tree>` opens <log>, `.exit` 0: <quoted result line> |
+| AC-2 | PASS-via-skip | <quoted skip condition> |
 
 ### 3. Artifacts
 | Path | Exists? | Size | Sensible? |
@@ -239,6 +239,7 @@ Covering a wave: repeat everything above the `---` once per ticket, then all ver
 ```
 
 Verdict lines are mandatory, one per ticket; the parent reads them mechanically, and only `VERIFIED` lets it set a builder's ticket `COMPLETE`.
+A PASS row's Evidence quotes its log's `state=` line or an exit status (`.exit` 0); `todo.py record` refuses the review otherwise.
 
 ---
 

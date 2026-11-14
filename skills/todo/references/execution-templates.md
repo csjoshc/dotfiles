@@ -70,9 +70,12 @@ If a skill tool is unavailable, read `~/dotfiles/skills/tdd/SKILL.md` and
    `.cursorignore` lists it.
 5. Review the final diff (`git diff <Base>` plus untracked files) against the
    contract, then invoke verify. Do not claim done until it passes.
-6. Commit the change on Branch as one commit with the message
-   `<id>: <ticket title>` and no agent trailers (co-author or "generated with"
-   lines). Fix what the commit hooks flag in your own files.
+6. Commit the change on Branch as one commit with a conventional-commit
+   subject built from the ticket title (`feat: <ticket title>`, or `fix:`,
+   `docs:`, `test:`, `chore:`). No ticket or planning id (this plan's ticket
+   ids, `ADR-` or `AP-` numbers) in subject or body: those stay local, and
+   `todo.py` refuses a commit that names one. No agent trailers (co-author or
+   "generated with" lines). Fix what the commit hooks flag in your own files.
 7. Write the report to Report: the concise account of the change (not the
    ticket repeated or a file inventory), per-AC evidence (command + result),
    the red output, each log's path with its first line (`state=...`),
@@ -84,6 +87,7 @@ If a skill tool is unavailable, read `~/dotfiles/skills/tdd/SKILL.md` and
    RESULT: <id> FAILED <one-line reason>
    Use COMPLETE only when verify passed and the commit is on Branch.
    Do not start another ticket.
+   Also write that final message to `<result-file>`.
 
 If tdd or verify fails, end with the BUILD or FAILED line and name the blocker.
 
@@ -122,7 +126,8 @@ used. The ticket is read only to you.
 4. Resume tdd at the first un-green AC, applying the shared change-quality pass.
 5. Then follow build-ticket steps 4-8, ending with its result line. If Branch
    already has a commit past Base, fold any new change into it with
-   `git commit --amend`, so the ticket stays one commit.
+   `git commit --amend`, so the ticket stays one commit whose message
+   follows step 6. Also write your final message to `<result-file>`.
 
 Do not re-derive scope or rewrite already-passing code.
 ```
@@ -148,9 +153,11 @@ Per ticket:
    builder's logs are under `<Worktree>/.agent-local/logs`.
 2. Run only the read-only commands it allows. Never edit a ticket or plan
    file: the orchestrator acts on your verdict lines.
-3. Reply in its output contract, ending with one verdict line per ticket,
-   all together:
+3. Reply in its output contract. Each PASS row's Evidence quotes the log's
+   `state=` line or an exit status; `todo.py record` refuses the review
+   otherwise. End with one verdict line per ticket, all together:
    # VERDICT <id>: VERIFIED | DRIFT-DETECTED | EVIDENCE-INSUFFICIENT
+   Also write the reply to `<result-file>`, the one file you may write.
 ```
 
 ## slice-gate-review
@@ -173,10 +180,15 @@ The gate ticket is NEW. Every ticket is read only to you.
    - Every gate AC has named evidence, including any required artifact.
    - The checks exercise real services or inputs when the gate requires them.
    - Relevant failure paths have observable assertions.
-3. Report PASS or FAIL with the evidence for each gate AC; on FAIL, name the missing evidence.
+3. Look past the ACs: inspect the real artifacts (the integrated code, what
+   each script reads and writes, the checks' output) for anything no gate AC covers.
+4. Report PASS or FAIL with the evidence for each gate AC; on FAIL, name the missing evidence.
+   List step 3's findings apart, under `Beyond the ACs`; they do not change the verdict.
+   A Verify `Cleanup` block never decides the verdict: run what you may, list the rest.
    Then end your final message with exactly one of these as its last line:
    GATE <gate-id>: PASS
    GATE <gate-id>: FAIL
    The orchestrator sets Stage from your report.
    Do not start the next slice.
+   Also write that message to `<result-file>`.
 ```

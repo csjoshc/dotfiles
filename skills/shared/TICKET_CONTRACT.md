@@ -71,7 +71,7 @@ At dispatch (`todo.py dispatch <dag> <id>...`):
 A re-dispatch removes `Builder-Result`, `Report` and `Review`, so the ticket reads as in flight again.
 Tickets created before the helper may lack `Dispatches` and `Ticket-Hash`; absence is not a malformed ticket.
 
-When a builder or reviewer returns (`todo.py record <dag>`, with the message on stdin):
+When a builder or reviewer returns (`todo.py record <dag>`, with the message from `--file` or stdin):
 
 - `Builder-Result: <COMPLETE|BUILD|FAILED> <sha or one-line reason> (<ISO time>)`: from the `RESULT:` line that ends the builder's final message.
 - `Report: <absolute path>`: the report the builder wrote to `<worktree>/.agent-local/reviews/<id>-report.md`.
@@ -98,7 +98,7 @@ Required sections, in this order:
 
 1. `## Scope`: what changes, naming the files.
 2. `## Acceptance Criteria → Tests`: the table below.
-3. `## Verify`: one bash block that exits non-zero when any AC fails.
+3. `## Verify`: one bash block that exits non-zero when any AC fails ([two in a gate](#integration-gates)).
    Give each command its expected duration as a comment (`# ~40 s`); outside an integration gate, run only the AC checks and the suites covering the ticket's files.
 4. `## Notes`: implementation anchors (APIs, existing functions, decisions with a one-line reason).
 
@@ -149,16 +149,13 @@ These apply to every ticket unless its body overrides them.
 - **Failure protocol**: when progress stops, the builder ends with a `BUILD` or `FAILED` result line, and its report names the failure, anything the ticket is blocked on, and the next action.
   The orchestrator records that result on the ticket and sets `FAILED` or `BLOCKED` when one applies.
   Preserve pre-existing and other work; do not automatically revert files.
-- **Style**: plain English, one sentence per line in prose, no em dashes, no plan labels (ticket or decision ids) in committed code, comments or test names.
+- **Style**: plain English, one sentence per line in prose, no em dashes, no plan labels (ticket or decision ids) in committed code, comments, test names or commit messages.
 
 ## Integration gates
 
 A ticket with `Type: integration-gate` changes no code and verifies the integration it names.
-Create a gate when separate integration evidence is needed; a slice does not need one by default.
-Use real services or inputs when they are necessary to prove the behavior.
-State the gate's checks and required evidence in its existing AC and Verify sections.
-Plan a gate as checks at the seams its tickets meet plus one smoke run through the assembled path: one AC row per seam (two callers on one lock, a killed holder, the engine stopped), each able to fail.
-The full suite runs once per PR before `pr-create`; a gate repeats it only when the suite is itself the integration under test.
+Its `## Verify` holds two bash blocks: `### Evidence`, which alone decides the verdict, and `### Cleanup`.
+When to create a gate and how to plan its checks: [ticket guidance](../spec/references/ticket-template.md#integration-gates).
 Optional sections:
 
 - `## Silent Failure Detection`: a relevant check for a plausible silent failure.

@@ -25,4 +25,5 @@ The project decisions below override shared standards.
   mypy runs with `check_untyped_defs`, so the bodies of unannotated functions are type-checked too.
   The ratchet (`edit-check`, `skills/hooks/edit_check.py --staged`) holds changed lines to the stricter ruff rules in `[tool.edit_check]` in `pyproject.toml`; untouched lines are not held to them.
   selene lints Lua against `selene.toml`, with the Lua 5.4 standard library in `lua54.yml`.
-- **Identifiers:** planning-system IDs (ticket numbers, ADR labels, slice slugs) belong in commit messages and PR threads, never in committed prose or code.
+- **Identifiers:** planning-system IDs (ticket and gate ids, ADR and AP labels, slice slugs) are local bookkeeping kept in `.agent-local/`: never in committed prose or code, commit subjects or bodies, or PR text.
+  On GitHub refer to PR numbers only; `todo.py land` refuses a ticket commit that names one.

@@ -11,9 +11,9 @@ every future PR.
 The patterns from
 `~/dotfiles/skills/shared/SKILL_NOISE_TERMS.md` (`../shared/SKILL_NOISE_TERMS.md`)
 — ADR labels, ticket IDs, Constitution principles, gate / slice /
-cycle slugs — belong in `.agent-local/tickets/`, `.agent-local/plan/`, and commit messages,
+cycle slugs — belong in `.agent-local/tickets/` and `.agent-local/plan/`,
 **not** in committed source, docstrings, doc bodies, config
-filenames, or test artifact paths. Run:
+filenames, test artifact paths, commit messages or PR text. Run:
 
 ```bash
 # Exclude planning artifacts and historical proof; keep the noise.
@@ -55,9 +55,9 @@ tickets, not silent debt:
 Add a note to `STANDARDS.md` and `AGENTS.md`:
 
 > Identifiers (`ADR-*`, `T-NNN`, `Constitution P\d+`, `Slice N`, gate
-> slugs) are planning-system markers. Keep code explanations
-> self-contained; reference IDs only in commit messages and PR
-> threads.
+> slugs) are planning-system markers and local bookkeeping. Keep code
+> explanations self-contained, and keep the IDs out of commit messages
+> and PR text; on GitHub refer to PR numbers only.
 
 ## Doc-stale-ness scan (documentation tree)
 

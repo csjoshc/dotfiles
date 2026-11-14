@@ -75,6 +75,7 @@ def test_process_boundary_allows_only_bounded_git_state_and_tidy_probe(tmp_path,
         prefix + ["diff", "--ext-diff", "HEAD"],
         prefix + ["diff", "--no-ext-diff", "--binary", "a" * 40, "b" * 40],
         prefix + ["status", "--porcelain", "--ignored"],
+        prefix + ["log", "-p", "a" * 40],
     ):
         with pytest.raises(todo.TodoError, match="unlisted"):
             todo.process_run(tmp_path, argv)
@@ -129,6 +130,11 @@ def test_dispatch_plan_is_pure_and_templates_fail_closed():
     assert changes[0].updates["Base"] == "a" * 40
     assert changes[0].updates["Dispatches"] == "1"
     assert "**Branch:** feature-a" in changes[0].output
+    # The commit a builder makes goes to GitHub, so its message carries no ticket or planning id.
+    assert "`feat: <ticket title>`" in changes[0].output and "A: <ticket title>" not in changes[0].output
+    assert "No ticket or planning id" in changes[0].output
+    # Each brief names the file its agent also writes its final message to, so record can read it from disk.
+    assert "`/repo/.worktrees/drive-a/.agent-local/reviews/A-1-result.md`" in changes[0].output
     assert ticket.fields["Stage"] == "NEW"
     assert todo.LABELS["build"] == {
         "Ticket", "PRD (if present)", "DAG (if present)", "Exploration notes (if present)",
@@ -141,6 +147,21 @@ def test_dispatch_plan_is_pure_and_templates_fail_closed():
     facts.templates = facts.templates.replace("**Exploration notes (if present):**", "**Unrecognized:**")
     with pytest.raises(todo.TodoError, match="labels changed"):
         todo.plan_dispatch(facts, ["A"])
+
+
+@pytest.mark.parametrize(("message", "found"), [
+    ("feat: add the parser", ()),
+    ("T-1: add the parser", ("T-1",)),
+    ("fix(T-2): parser", ("T-2",)),
+    ("feat: add the parser\n\nPart of IG-1; see ADR-12 and AP-3.", ("ADR-12", "AP-3", "IG-1")),
+    ("feat: read T-10, XT-1 and T-1x records; ADR-x stays", ()),
+    # A token inside a path names a committed file, the stable pointer a message may need.
+    ("docs: add docs/ADR-12.md on the cache layout, per ADR-12", ("ADR-12",)),
+    ("docs: add docs/ADR-12.md and move notes/T-1.md", ()),
+])
+def test_planning_ids_are_this_dags_ticket_ids_and_decision_tokens(message, found):
+    facts = todo.Facts(tickets=[todo.Ticket(name, Path(f"/{name}.md"), {}) for name in ("T-1", "T-2", "IG-1")])
+    assert todo.planning_ids(facts, message) == found
 
 
 def test_record_parser_uses_only_trailing_lines_and_keeps_roles_separate():
@@ -314,6 +335,10 @@ def test_review_brief_repeats_inputs_not_instructions_and_preserves_verdict_slot
     assert "**Baseline log:** /repo/base.log" in output
     assert set(re.findall(r"<[^>]+>", output)) == {"<Worktree>", "<id>"}
     assert "# VERDICT <id>: VERIFIED | DRIFT-DETECTED | EVIDENCE-INSUFFICIENT" in output
+    # The brief states what record enforces on a PASS row, so the first review is not refused for it.
+    assert "`state=` line or an exit status" in output and "refuses" in output
+    assert "`reports/review-A-1+B-1-result.md`, the one file you may write" in output
+    assert [name for name, _ in todo.briefs(facts, "review", ["B", "A"])] == ["review-A+B.md"]
 
 
 def test_gate_brief_fills_gate_and_dependency_paths_and_drops_absent_prd():
@@ -330,6 +355,12 @@ def test_gate_brief_fills_gate_and_dependency_paths_and_drops_absent_prd():
     assert f"**Feature worktree:** /repo/feature at {'c' * 40}" in output
     assert "**PRD parity / demo policy:**" not in output
     assert "GATE G: PASS" in output and "GATE G: FAIL" in output
+    # The reviewer also inspects the real artifacts for what no AC covers, reported apart from the AC evidence.
+    assert "anything no gate AC covers" in output and "`Beyond the ACs`" in output
+    assert f"`reports/gate-G-{'c' * 12}-result.md`" in output
+    # Cleanup an agent may not do (deleting a remote branch) must not fail a gate.
+    assert "`Cleanup` block never decides the verdict" in output
+    assert [name for name, _ in todo.briefs(facts, "gate", ["G"])] == ["gate-G.md"]
     assert not re.findall(r"<[^>]+>", output)
     facts.prd = Path("/plan/PRD.md")
     assert "**PRD parity / demo policy:** /plan/PRD.md" in todo.brief(facts, "gate", ["G"])

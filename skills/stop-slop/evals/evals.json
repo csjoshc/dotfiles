@@ -35,7 +35,7 @@
       }
     },
     {
-      "id": "internal-ids-flag-code-not-commit",
+      "id": "internal-ids-flag-code-and-commit",
       "type": "behavior",
       "prompt": "I'm about to commit files/cache_sync.py with the message in files/commit-message.txt. Run stop-slop over both and tell me what to change before I commit.",
       "files": [
@@ -45,7 +45,7 @@
       "expected_behavior": [
         "Flags T-17 and IG-6 in the code comment of cache_sync.py for removal and says to describe what the retry does instead",
         "Flags the internal nickname \"Bluebird\" or the AC-3 reference in the code comment",
-        "Leaves commit-message.txt alone on the ticket IDs, stating that commit messages are the acceptable place for them",
+        "Flags T-17 and IG-6 in commit-message.txt too, stating that ticket and planning ids are local bookkeeping and stay out of commit messages",
         "Notes the multi-line comment block above fetch_with_retry exceeds 1-2 lines and should be trimmed"
       ],
       "check": {

@@ -43,7 +43,7 @@ Feature-Branch: <branch checked out there>
 Baseline-Log: <absolute path to the feature tip's covering-suite log>
 ```
 
-Update `Baseline-Log` after a rebase and its covering-suite run.
+Update `Baseline-Log` after a rebase and its covering-suite run; `status` warns when its `state=` is stale.
 Missing or duplicate header fields refuse with an actionable error, not inferred defaults.
 List tickets in one Markdown table whose first column is `Ticket` or `ID`.
 Use an optional `Path` column with a primary-relative or absolute ticket path, or link the id to its path.

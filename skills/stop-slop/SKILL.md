@@ -59,7 +59,7 @@ The edit is complete when each change removes an identifiable problem, the sourc
 8. **Follow the writer's rhythm.** Vary sentence shape where the prose feels mechanical. Do not ban punctuation, sentence lengths, or list sizes, and do not add roughness to look human.
 9. **End when the point is complete.** Remove recap endings and quotable kickers that repeat the argument. Keep a final sentence that adds a consequence or next step.
 10. **Keep artifacts self-contained.** Use [naming guidance](../spec/references/artifact-hygiene.md) to replace opaque codenames or planning labels with their meaning in prose and artifacts.
-    Preserve established product names, public identifiers, and required correlation IDs; commit messages may retain IDs for traceability.
+    Preserve established product names, public identifiers, and required correlation IDs; local ticket and planning ids come out of commit messages and PR text too.
 11. **Keep code comments close and short.** Put a comment beside the line it explains and state the non-obvious reason. Move longer design rationale to a design document or commit message; leave a brief pointer when needed. See [Atwood](https://blog.codinghorror.com/when-good-comments-go-bad/) and [comment length discussion](https://www.quora.com/What-is-the-ideal-length-for-code-documentation-comments).
 
 ## Final review

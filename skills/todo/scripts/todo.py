@@ -365,6 +365,8 @@ class Facts:
     header: dict[str, str] = field(default_factory=dict)
     feature_errors: tuple[str, ...] = ()
     feature_tip: str = ""
+    feature_tree: str = ""
+    default_ref: str = ""
     prd: Path | None = None
     templates: str = ""
     worktrees: list[dict[str, str]] = field(default_factory=list)
@@ -390,6 +392,7 @@ class Worker:
     base: str = ""
     current_report: bytes | None = None
     current_failure: bool = False
+    planning_ids: tuple[str, ...] = ()
 
 
 @dataclass
@@ -540,10 +543,13 @@ def require_filled(output: str, allowed: set[str]) -> str:
     return output + "\n"
 
 
-def brief(facts: Facts, kind: str, ids: list[str]) -> str:
+def briefs(facts: Facts, kind: str, ids: list[str]) -> list[tuple[str, str]]:
+    """Each brief's file name and text: one review brief covers all its tickets, a gate brief one gate.
+    Every brief names a result file under the plan's reports/ for its agent's final message."""
     selected = selected_tickets(facts, ids)
     source = template(facts.templates, kind)
     states = {row.id: row.state for row in plan(facts)}
+    reports = facts.dag.parent / "reports"
     if kind == "review":
         # One review covers several tickets: repeat the label block per ticket, keep the rest once.
         matches = list(LABEL.finditer(source))
@@ -555,29 +561,47 @@ def brief(facts: Facts, kind: str, ids: list[str]) -> str:
             if ticket.gate or states[ticket.id] not in REVIEWABLE:
                 raise TodoError(f"{ticket.id}: review requires a returned COMPLETE build")
             blocks.append(fill_labels(inputs, values))
-        output = source[:start] + "\n\n".join(blocks) + source[end:]
-        allowed = {"<id>", "<Worktree>"}
-    else:
-        if facts.feature_errors:
-            raise TodoError("Feature worktree: " + "; ".join(facts.feature_errors))
-        blocks = []
-        for ticket in selected:
-            if not ticket.gate or states[ticket.id] not in GATEABLE:
-                raise TodoError(f"{ticket.id}: gate needs NEW stage and COMPLETE dependencies")
-            dependencies = ticket.fields.get("Depends-On", [])
-            if not dependencies:
-                raise TodoError(f"{ticket.id}: missing Depends-On for Slice tickets")
-            values = {
-                "Gate ticket": str(ticket.path),
-                "Slice tickets": ", ".join(str(item.path) for item in facts.tickets if item.id in dependencies),
-                "Feature worktree": f"{required(facts.header, 'Feature-Worktree')} at "
-                                    f"{commit_sha(facts.feature_tip, 'Feature tip')}",
-                "PRD parity / demo policy": str(facts.prd) if facts.prd else None,
-            }
-            blocks.append(fill_labels(source, values).replace("<slice-id>", ticket.id).replace("<gate-id>", ticket.id))
-        output = "\n\n".join(blocks)
-        allowed = set()
-    return require_filled(output, allowed)
+        # Named by attempt, so a second review of a redispatched ticket never finds the first one's file.
+        attempts = "+".join(f"{ticket.id}-{ticket.fields.get('Dispatches', '1')}" for ticket in selected)
+        output = (source[:start] + "\n\n".join(blocks) + source[end:]).replace(
+            "<result-file>", str(reports / f"review-{attempts}-result.md"))
+        name = f"review-{'+'.join(ticket.id for ticket in selected)}.md"
+        return [(name, require_filled(output, {"<id>", "<Worktree>"}))]
+    if facts.feature_errors:
+        raise TodoError("Feature worktree: " + "; ".join(facts.feature_errors))
+    parts = []
+    for ticket in selected:
+        if not ticket.gate or states[ticket.id] not in GATEABLE:
+            raise TodoError(f"{ticket.id}: gate needs NEW stage and COMPLETE dependencies")
+        dependencies = ticket.fields.get("Depends-On", [])
+        if not dependencies:
+            raise TodoError(f"{ticket.id}: missing Depends-On for Slice tickets")
+        values = {
+            "Gate ticket": str(ticket.path),
+            "Slice tickets": ", ".join(str(item.path) for item in facts.tickets if item.id in dependencies),
+            "Feature worktree": f"{required(facts.header, 'Feature-Worktree')} at "
+                                f"{commit_sha(facts.feature_tip, 'Feature tip')}",
+            "PRD parity / demo policy": str(facts.prd) if facts.prd else None,
+        }
+        result = reports / f"gate-{ticket.id}-{facts.feature_tip[:12]}-result.md"
+        output = (fill_labels(source, values).replace("<slice-id>", ticket.id).replace("<gate-id>", ticket.id)
+                  .replace("<result-file>", str(result)))
+        parts.append((f"gate-{ticket.id}.md", require_filled(output, set())))
+    return parts
+
+
+def brief(facts: Facts, kind: str, ids: list[str]) -> str:
+    return "\n".join(text for _, text in briefs(facts, kind, ids))
+
+
+def write_briefs(out: Path, parts: list[tuple[str, str]]) -> str:
+    """Write each brief to its own file under out and list the paths, so an agent is pointed at a
+    file and the orchestrator never pastes a brief."""
+    out = out.resolve()
+    out.mkdir(parents=True, exist_ok=True)
+    for name, text in parts:
+        atomic_write(out / name, text.encode())
+    return "".join(f"{out / name}\n" for name, _ in parts)
 
 
 def any_ref(arg: str, cwd: Path) -> bool:
@@ -606,6 +630,8 @@ GIT_SHAPES: tuple[tuple[GitToken, ...], ...] = (
     ("rev-list", "--parents", any_ref),
     ("rev-list", "--count", any_ref),
     ("rev-list", "--parents", "-n", "1", full_sha),
+    ("log", "-1", "--format=%B", full_sha),
+    ("log", "--boundary", "--format=%T", any_ref),
     ("status", "--porcelain"),
     ("status", "--porcelain=v1", "--untracked-files=all"),
     ("patch-id", "--stable"),
@@ -820,7 +846,7 @@ def gather(dag: Path) -> Facts:
     feature = absolute(header["Feature-Worktree"], "Feature-Worktree").resolve()
     registered = next((item for item in worktrees[1:] if Path(item["worktree"]).resolve() == feature), None)
     errors = []
-    tip = ""
+    tip = tree = ""
     branch = header["Feature-Branch"]
     default = run(primary, "symbolic-ref", "--quiet", "refs/remotes/origin/HEAD", allowed=(0, 1)).strip()
     if branch in {"main", "master", "trunk", "dev", default.removeprefix("refs/remotes/origin/")}:
@@ -832,13 +858,14 @@ def gather(dag: Path) -> Facts:
         if actual != branch:
             errors.append(f"Feature-Branch {branch} is not checked out at {feature} (found {actual or 'detached HEAD'})")
         tip = run(feature, "rev-parse", "--verify", "HEAD").strip()
+        tree = run(feature, "rev-parse", "HEAD^{tree}").strip()
         if run(feature, "status", "--porcelain=v1", "--untracked-files=all").strip():
             errors.append(f"Feature-Worktree {feature} is not clean")
     prd = dag.parent / "PRD.md"
     facts = Facts(
         tickets=load_tickets(primary, entries), primary=primary, dag=dag, header=header,
-        feature_errors=tuple(errors), feature_tip=tip, prd=prd if prd.is_file() else None,
-        worktrees=worktrees,
+        feature_errors=tuple(errors), feature_tip=tip, feature_tree=tree, default_ref=default,
+        prd=prd if prd.is_file() else None, worktrees=worktrees,
     )
     for ticket in facts.tickets:
         path = scratch_path(facts, ticket)
@@ -1040,6 +1067,8 @@ def inspect_worker(facts: Facts, ticket: Ticket) -> Worker:
     check_landing_attempt(ticket, worker, int(attempt))
     check_ownership(facts, ticket, worker)
     check_branch_shape(facts, ticket, worker)
+    if worker.tip and worker.count == 1:
+        worker.planning_ids = planning_ids(facts, run(facts.primary, "log", "-1", "--format=%B", worker.tip))
     load_reports(facts, ticket, worker, attempt)
     check_landing_log_files(facts, ticket, worker)
     return worker
@@ -1103,6 +1132,20 @@ def check_branch_shape(facts: Facts, ticket: Ticket, worker: Worker) -> None:
             f"branch must be Base or one commit past Base with matching rebased patch: {worker.branch}")
 
 
+def planning_ids(facts: Facts, message: str) -> tuple[str, ...]:
+    """The ticket ids of this DAG and the ADR-<n> / AP-<n> tokens a commit message names. They are local
+    bookkeeping: a commit ends up on GitHub, where work is referred to by PR number only. A token after
+    a slash is a file name (docs/ADR-12.md), the stable pointer a message may need, so it is not one."""
+    tokens = [*(re.escape(ticket.id) for ticket in facts.tickets), r"(?:ADR|AP)-\d+"]
+    found = re.findall(rf"(?<![A-Za-z0-9_/-])(?:{'|'.join(tokens)})(?![A-Za-z0-9_-])", message)
+    return tuple(sorted(set(found)))
+
+
+def planning_ids_fix(worker: Worker) -> str:
+    return (f"commit message names planning ids ({', '.join(worker.planning_ids)}); they are local bookkeeping "
+            "and stay off GitHub, so amend the message to drop them")
+
+
 def load_reports(facts: Facts, ticket: Ticket, worker: Worker, attempt: str) -> None:
     """Read the builder's report from the worker, or from the plan's archive once land copied it."""
     fields = ticket.fields
@@ -1161,14 +1204,17 @@ def build_brief(facts: Facts, ticket: Ticket, fields: dict[str, Any], resume: bo
         "Landing failure (if landing ejected it)": fields.get("Landing-Log"),
         "Re-scope": "yes" if rescope else "no",
     }
-    output = fill_labels(template(facts.templates, kind), values).replace("<id>", ticket.id)
+    # Named by attempt, so a resumed builder that writes nothing cannot leave the last attempt's line to record.
+    result = Path(fields["Worktree"]) / ".agent-local/reviews" / f"{ticket.id}-{fields.get('Dispatches', '1')}-result.md"
+    output = (fill_labels(template(facts.templates, kind), values).replace("<id>", ticket.id)
+              .replace("<result-file>", str(result)))
     # These slots are for the builder to fill in its RESULT line, not for the helper.
     return require_filled(output, {"<Worktree>", "<Base>", "<full commit sha>", "<one-line reason>", "<ticket title>"})
 
 
 def check_wave(facts: Facts, ids: list[str], selected: list[Ticket]) -> None:
-    """Tickets run at the same time only when every one is low Risk and no two declare overlapping Files,
-    counting workers already out from an earlier dispatch."""
+    """Tickets run at the same time unless one is high Risk or two declare overlapping Files, counting
+    workers already out from an earlier dispatch. A high Risk ticket runs solo."""
     active = [ticket for ticket in facts.tickets if ticket.fields.get("Worktree")
               and not ticket.fields.get("Landed") and ticket.id not in ids]
     together = [*active, *selected]
@@ -1176,8 +1222,8 @@ def check_wave(facts: Facts, ids: list[str], selected: list[Ticket]) -> None:
         for right in together[i + 1:]:
             if left.id not in ids and right.id not in ids:
                 continue
-            if any(ticket.fields.get("Risk", "").lower() != "low" for ticket in (left, right)):
-                raise TodoError(f"{left.id}, {right.id}: only low Risk tickets may run together")
+            if any(ticket.fields.get("Risk", "").lower() == "high" for ticket in (left, right)):
+                raise TodoError(f"{left.id}, {right.id}: a high Risk ticket runs solo")
             if any(a == b or a.startswith(b + "/") or b.startswith(a + "/")
                    for a in facts.paths[left.id] for b in facts.paths[right.id]):
                 raise TodoError(f"{left.id}, {right.id}: overlapping Files")
@@ -1227,7 +1273,7 @@ def resume_operation(ticket: Ticket, worker: Worker, rescope: bool, gone: bool) 
         raise TodoError(f"{ticket.id}: missing owned branch {worker.branch}")
     returned = bool(fields.get("Builder-Result"))
     failed_review = outcome(fields.get("Review", "")) in FAILED_VERDICTS
-    if returned and not (failed_review or rescope or worker.current_failure
+    if returned and not (failed_review or rescope or worker.current_failure or worker.planning_ids
                          or outcome(fields["Builder-Result"]) in {Result.BUILD, Result.FAILED}):
         raise TodoError(f"{ticket.id}: returned ticket needs failed review, changed hash or landing failure")
     if worker.exists:
@@ -1376,6 +1422,8 @@ def result_updates(facts: Facts, ticket: Ticket, record: Record) -> tuple[dict[s
             errors.append(f"Worktree is not clean: {worker.path}")
         if worker.current_report is None:
             errors.append("builder Report file is missing")
+        if worker.planning_ids:
+            errors.append(planning_ids_fix(worker))
         digest = fields.get("Ticket-Hash")
         if digest:
             if digest != ticket_hash(ticket):
@@ -1664,6 +1712,8 @@ def landing_candidate(facts: Facts, ticket: Ticket, scratch: Path, landed: str, 
             raise TodoError("missing scratch candidate; refusing supplied log")
         if not worker.exists or not worker.tip:
             raise TodoError("missing worker; dispatch --gone before landing")
+        if worker.planning_ids:
+            raise TodoError(f"{planning_ids_fix(worker)}: dispatch --gone, then record and review the amended commit")
         run(facts.primary, "worktree", "add", "--detach", str(scratch), facts.feature_tip)
         candidate = facts.feature_tip
     if candidate != facts.feature_tip or landed or failure:
@@ -1767,9 +1817,37 @@ def next_action(facts: Facts, ticket: Ticket, state: TicketState) -> str:
     return f"{command} {action.command.format(dag=dag, id=ticket.id)}"
 
 
+def baseline_warning(facts: Facts) -> str:
+    """Why the Baseline-Log is not a run of this feature branch, or "". The DAG header names the log by
+    hand. A landing only adds a commit on top of the tree the log tested, so the log stays the branch's
+    list of known failures; a rebase rewrites those commits, and the log is then of a tree the branch
+    no longer holds."""
+    if not facts.feature_tree:
+        return ""
+    log = Path(facts.header["Baseline-Log"])
+    try:
+        with log.open("rb") as stream:
+            first = stream.readline().decode("utf-8", "replace").strip()
+    except OSError:
+        return f"missing Baseline-Log: {log}"
+    if first == f"state={facts.feature_tree}":
+        return ""
+    # The trees of the commits the feature added, and of the commit where it left the default branch.
+    # With no origin/HEAD that commit is unknown, so only the tip counts.
+    held = run(facts.primary, "log", "--boundary", "--format=%T", f"{facts.default_ref}..{facts.feature_tip}",
+               allowed=(0, 128)).split() if facts.default_ref else []
+    if first in {f"state={tree}" for tree in held}:
+        return ""
+    return (f"Baseline-Log is stale: its first line is {first[:80]!r}, the tree of neither the feature tip "
+            f"(state={facts.feature_tree}) nor an earlier commit the branch holds; run the baseline on the tip, "
+            "or name a finished log of that tree")
+
+
 def status(facts: Facts) -> str:
     lines = [f"Primary: {facts.primary}", *(f"{key}: {facts.header[key]}" for key in HEADER_KEYS)]
     lines.append("Feature identity: " + ("FAIL: " + "; ".join(facts.feature_errors) if facts.feature_errors else "OK"))
+    if warning := baseline_warning(facts):
+        lines.append(f"WARNING: {warning}")
     for ticket, state in zip(facts.tickets, plan(facts), strict=True):
         fields = ticket.fields
         lines.append(
@@ -1943,9 +2021,12 @@ def main(argv: list[str] | None = None) -> int:
     dispatch_parser.add_argument("dag", type=Path)
     dispatch_parser.add_argument("ids", nargs="+")
     dispatch_parser.add_argument("--gone", action="store_true")
+    for item in (brief_parser, dispatch_parser):
+        item.add_argument("--out", type=Path, metavar="DIR", help="write one file per brief there and print the paths")
     record_parser = commands.add_parser("record")
     record_parser.add_argument("dag", type=Path)
     record_parser.add_argument("lines", nargs="*")
+    record_parser.add_argument("--file", type=Path, help="read the message from this file, not stdin or arguments")
     land_parser = commands.add_parser("land")
     land_parser.add_argument("dag", type=Path)
     land_parser.add_argument("id")
@@ -1964,14 +2045,22 @@ def main(argv: list[str] | None = None) -> int:
         elif args.verb == "land":
             output = land(facts, args.id, args.log)
         elif args.verb == "record":
-            output = record(facts, "\n".join(args.lines) if args.lines else sys.stdin.read())
+            if args.file and args.lines:
+                raise TodoError("pass the message as --file or as arguments, not both")
+            output = record(facts, read(args.file) if args.file
+                            else "\n".join(args.lines) if args.lines else sys.stdin.read())
         else:
             facts.templates = read(Path(__file__).resolve().parents[1] / "references/execution-templates.md")
             if args.verb == "dispatch":
                 gather_write(facts, args.ids)
-                output = act_dispatch(facts, plan_dispatch(facts, args.ids, args.gone))
+                changes = plan_dispatch(facts, args.ids, args.gone)
+                output = act_dispatch(facts, changes)
+                parts = [(f"build-{change.ticket.id}.md", change.output) for change in changes]
             else:
-                output = brief(facts, args.kind, args.ids)
+                parts = briefs(facts, args.kind, args.ids)
+                output = "\n".join(text for _, text in parts)
+            if args.out:
+                output = write_briefs(args.out, parts)
     except (TodoError, OSError) as exc:
         print(f"todo: {exc}", file=sys.stderr)
         return 1

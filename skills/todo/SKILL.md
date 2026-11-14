@@ -62,8 +62,8 @@ See [references/state-detection.md](references/state-detection.md).
 Start every drive with `python3 ~/dotfiles/skills/todo/scripts/todo.py status <dag>`.
 The DAG lives in the primary checkout and names the feature worktree, branch and baseline log.
 Use the helper's `Next:` commands for the selected tickets; a refusal is a boundary to resolve, not a reason to edit fields or repair Git by hand.
-`dispatch` creates or resumes isolated workers and prints their briefs.
-`record` saves returned results and verdicts; `brief` generates review and gate prompts.
+`dispatch` creates or resumes isolated workers and prints their briefs, or writes them to files with `--out <dir>`.
+`record` saves returned results and verdicts, read with `--file` from the result file each brief names; `brief` generates review and gate prompts.
 `land` prepares a scratch candidate, then validates the agent's external test log before advancing the feature branch.
 The helper never runs agents, suites or waits; wave selection, evidence judgment and escalation stay with the orchestrator.
 The [drive loop](references/auto-driver.md) owns the ordering and recovery rules.
@@ -80,10 +80,10 @@ Follow [references/auto-driver.md](references/auto-driver.md).
    Do not ingest every ticket body or maintain a second progress store.
 2. If fresh and the user named work: write a thin DAG + compact tickets, or skip
    tickets for a small change. Proceed with authorized, evidence-supported assumptions.
-3. Spawn one BUILD subagent per implementation ticket. Parallel only when
-   `Depends-On` is satisfied, `Files:` are disjoint, and risk is low.
+3. Spawn one BUILD subagent per implementation ticket. Parallel by default:
+   tickets with satisfied `Depends-On` and disjoint `Files:` share a wave.
    Serialize overlapping files, mutation hubs, integration gates, and
-   medium-or-higher risk. When the harness has a phased subagent runner,
+   high risk. When the harness has a phased subagent runner,
    the wave runs as one throwaway script; tickets stay the only state.
    Each ticket, parallel or solo, builds in its own worktree that
    `todo.py dispatch` prepares. After spec writes a ticket,
@@ -159,6 +159,7 @@ past it or stopping:
 **Endpoint:** <build | PR | merge-ready>
 **Done:** tickets complete, evidence reviewed, aggregate scope checked
 **Still local:** uncommitted, unpushed, unreviewed, open findings
+**Cleanup for you:** <once per drive: gate cleanup no agent may do (remote branches to delete); omit when none>
 **Next:** <exact command, or the halt question that comes first>
 ```
 

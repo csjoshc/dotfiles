@@ -3,17 +3,34 @@
 Use this when writing tickets for `/todo` or another workflow that uses its ticket format.
 The [ticket contract](../../shared/TICKET_CONTRACT.md) owns the fields, acceptance table, and stage rules.
 Follow a different project ticket format when the user or project requests one.
+Give each ticket a hyphenated id (`T-1`, `IG-1`): `todo.py` refuses a commit message that names a ticket id as a whole word, so an id that is also an ordinary token (`S3`, `2`) would refuse honest messages.
 
 ## Scope and evidence
 
 - State the behavior, affected files and consumers, constraints, and any dependencies.
 - Describe observable outcomes and checks that can fail when the behavior is wrong.
 - Cover relevant boundary failures and recovery.
+- Run every literal shell check of a text AC (`rg`, `grep`, `jq` over wording) against the base when the ticket is written: it must fail there, for the stated reason only.
+  Rewrite one that passes, errors, or matches more than the AC means before dispatch; a too-wide AC regex caused the only retry of a 25-ticket drive.
 - Where the implementation needs tests, name the test file of the script or module the ticket changes; when two tickets would share a test file but no source file, split it by unit under test rather than serialize them.
 - `Files` is complete when the tests that read the changed paths are in it: run the repo's covering-test selector over the planned paths (in `~/dotfiles`, `python3 -B tests/scope.py --paths <paths>`) and add each test file or suite entry it names that the change can break, as a `MODIFY` with `test: true`.
   A builder that finds the file missing stops and returns the ticket; `todo.py stats` counts those as `files-halts`, and they were 8 of the first 9 halts.
 - Record consequential assumptions and applicable documentation updates without repeating the plan.
 - Preserve accepted design decisions and use existing project conventions.
+
+## Integration gates
+
+Create a gate when separate integration evidence is needed; a slice does not need one by default.
+Plan it as checks at the seams its tickets meet plus one smoke run through the assembled path: one AC row per seam (two callers on one lock, a killed holder, the engine stopped), each able to fail.
+Use real services or inputs when they are necessary to prove the behavior.
+The full suite runs once per PR before `pr-create`; a gate repeats it only when the suite is itself the integration under test.
+
+Inside a gate's one `## Verify` section, write two bash blocks, each under its own heading:
+
+- `### Evidence`: the checks behind the gate ACs. The gate verdict rests on this block alone.
+- `### Cleanup`: removing what those checks created (a canary branch, a scratch PR, a temporary resource). It is never an AC.
+  Guard hooks stop an agent from deleting a remote branch and the like, so write such a step as a line for the user, not a command an agent must run.
+  The orchestrator lists those lines once, in the [delivery handoff](../../todo/SKILL.md#delivery-handoff), not after every gate round.
 
 ## Vertical slices + task sizing
 

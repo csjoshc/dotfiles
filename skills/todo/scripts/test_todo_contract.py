@@ -80,6 +80,52 @@ def test_one_branch_per_plan_is_the_only_landing_everywhere():
     assert "Lands:" not in (SKILLS / "todo/evals/evals.json").read_text()
 
 
+def test_gate_cleanup_is_split_from_evidence_and_handed_to_the_user_once():
+    # A gate AC that needs a guarded action (deleting a remote branch) pulled the user in every round.
+    template = (SKILLS / "spec/references/ticket-template.md").read_text()
+    gates = template.split("## Integration gates\n", 1)[1].split("\n## ", 1)[0]
+    assert "`### Evidence`" in gates and "`### Cleanup`" in gates and "verdict rests on" in gates
+    handoff = (SKILLS / "todo/SKILL.md").read_text().split("## Delivery handoff\n", 1)[1].split("\n## ", 1)[0]
+    assert "**Cleanup for you:**" in handoff and "once per drive" in handoff
+    # The contract every role reads states the same Verify shape; planning a gate is the ticket writer's
+    # reading alone, so it sits in the guidance behind a pointer.
+    contract = (SKILLS / "shared/TICKET_CONTRACT.md").read_text()
+    verify = next(line for line in contract.splitlines() if line.startswith("3. `## Verify`"))
+    assert "#integration-gates" in verify
+    stated = contract.split("## Integration gates\n", 1)[1].split("\n## ", 1)[0]
+    assert "`### Evidence`" in stated and "`### Cleanup`" in stated
+    assert "ticket-template.md#integration-gates" in stated and "seams" not in stated and "seams" in gates
+
+
+def test_a_decision_question_has_one_fixed_shape_in_the_driver_and_ask_mode():
+    # Decision prompts grew long and left out whether the case was ever seen; the shape is now fixed.
+    references = SKILLS / "todo/references"
+    driver = (references / "auto-driver.md").read_text().split("## Halt output\n", 1)[1].split("\n## ", 1)[0]
+    ask = (references / "ask-mode.md").read_text().split("## Pause output\n", 1)[1].split("\n## ", 1)[0]
+    for text in (driver, ask):
+        order = [text.index(part) for part in ("Decide:", "10 to 20 words", "2 to 3 sentences", "Seen today:",
+                                               "hypothetical", "(recommended)")]
+        assert order == sorted(order)
+        assert "nothing else" in text
+    assert "before recommending" in driver and "auto-driver.md#halt-output" in ask
+    assert "Recommended: <answer>" not in ask
+
+
+def test_ticket_guidance_runs_each_text_ac_check_against_the_base_when_the_ticket_is_written():
+    # A drive's only retry came from an AC regex that matched more than intended.
+    guidance = (SKILLS / "spec/references/ticket-template.md").read_text()
+    rule = next(line for line in guidance.splitlines() if "literal shell check of a text AC" in line)
+    assert "against the base when the ticket is written" in rule and "for the stated reason only" in rule
+
+
+def test_ticket_guidance_asks_for_ids_a_commit_message_cannot_name_by_accident():
+    # The helper refuses a commit message that names a ticket id as a whole word, and an id that is
+    # also an ordinary token (S3, 2) would refuse honest messages.
+    guidance = (SKILLS / "spec/references/ticket-template.md").read_text()
+    rule = next((line for line in guidance.splitlines() if "hyphenated id" in line), "")
+    assert "`T-1`" in rule and "refuses a commit message" in rule
+
+
 def test_one_router_names_the_pipeline_phases():
     # WORKFLOW_GATES owns the phase map; the playbook links to it instead of restating the stages.
     playbook = (SKILLS / "PLAYBOOK.md").read_text()

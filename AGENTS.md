@@ -46,7 +46,7 @@ If requirements are ambiguous or conflict, state your assumption and ask before 
 - Project-specific: `./STANDARDS.md` (local, authoritative for this repo)
 - Agents: read the matching topic file before blocking on architectural questions; use `standards/PRE_FLIGHT.md` for blocker detection
 - Workflow gates: read `~/dotfiles/skills/onboard/WORKFLOW_GATES.md` at session start and phase transitions.
-- Planning-system IDs belong in commit messages and PR threads, never committed prose or code (see `STANDARDS.md`).
+- Planning-system IDs (ticket, gate, ADR and AP ids) are local bookkeeping: never in committed prose or code, commit messages or PR text; on GitHub refer to PR numbers only (see `STANDARDS.md`).
 
 ## Parallel work (git worktrees)
 
