@@ -23,6 +23,8 @@ BLOCKED = [
     "cd ~/.config && cat secrets/work.env", "ls ~/.config/./secrets", "cp ~/.config/secrets/work.env /tmp/x",
     "cat ~/.config/secrets/bindings.toml", "sops decrypt ~/.config/secrets/work.env", "cat ~/.secrets/mcp.json",
     "cat ~/.config/sops/age/keys.txt", "age-keygen -y ~/.config/sops/age/keys.txt",
+    # A real dotenv variant: the one switch that would silence the false blocks below turns this off too.
+    "cat .env.production",
 ]
 ALLOWED = [
     "secrets run npm -- npm install @c3-e/c3design", "secrets describe --json", "secrets lint", "secrets edit work",
@@ -32,6 +34,14 @@ GAPS = [
     pytest.param("cat ~/.config/*/work.env", id="glob-dir"),
     pytest.param("X=~/.config; cat $X/secrets/work.env", id="variable-indirection"),
 ]
+# Blocked on 2026-11-14 though neither reads a dotenv file: the built-in dotenv-variant rule takes a
+# word that starts with `.env.` for a path, in a yq filter and in the body of a `<<EOF` heredoc.
+FALSE_BLOCKS = [
+    pytest.param("yq '.env.TRUFFLEHOG_IMAGE' .gitlab-ci.yml", id="yq-filter"),
+    pytest.param("cat > report.md <<EOF\nIt flags .env. words\nEOF", id="heredoc-prose"),
+]
+# The spellings docs/guards.md gives for the two above.
+WORKAROUNDS = ["""yq '.["env"].TRUFFLEHOG_IMAGE' .gitlab-ci.yml""", "cat > report.md <<'EOF'\nIt flags .env. words\nEOF"]
 
 
 @pytest.fixture(scope="module")
@@ -40,7 +50,7 @@ def verdicts(tmp_path_factory: pytest.TempPathFactory) -> dict[str, str]:
     home = tmp_path_factory.mktemp("net")
     (home / ".cc-safety-net").mkdir()
     shutil.copy(POLICY, home / ".cc-safety-net/policy.json")
-    commands = [*BLOCKED, *ALLOWED, *(p.values[0] for p in GAPS)]
+    commands = [*BLOCKED, *ALLOWED, *WORKAROUNDS, *(p.values[0] for p in [*GAPS, *FALSE_BLOCKS])]
 
     def judge(command: str) -> str:
         result = subprocess.run(["cc-safety-net", "explain", command], capture_output=True, text=True, timeout=60,
@@ -73,6 +83,22 @@ def test_the_secrets_commands_agents_are_meant_to_run_are_not_blocked(verdicts, 
                                        "the harness Read and Edit deny and the 0600 store mode are what hold")
 def test_known_gaps_in_the_path_deny_stay_named(verdicts, command):
     assert verdicts[command] == "BLOCKED"
+
+
+@needs_safety_net
+@pytest.mark.parametrize("command", FALSE_BLOCKS)
+@pytest.mark.xfail(strict=True, reason="cc-safety-net's secret.pattern.env-variant matches the word, not a file "
+                                       "argument; remove the mark and the workarounds when upstream narrows it")
+def test_a_word_that_only_looks_like_a_dotenv_file_is_not_blocked(verdicts, command):
+    assert verdicts[command] == "ALLOWED"
+
+
+@needs_safety_net
+def test_the_documented_spellings_get_past_the_dotenv_rule(verdicts):
+    # red-first: exempt characterization of cc-safety-net, which this change does not touch
+    assert [verdicts[command] for command in WORKAROUNDS] == ["ALLOWED", "ALLOWED"]
+    documented = (REPO / "docs/guards.md").read_text()
+    assert """yq '.["env"].TRUFFLEHOG_IMAGE'""" in documented and "<<'EOF'" in documented
 
 
 @pytest.mark.pure
