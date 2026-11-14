@@ -294,3 +294,47 @@ def test_spawn_binds_to_the_session_of_its_harness_process(servers, tmp_path):
     body = {"path": str(subject), "harness": "devin", "pid": os.getpid(), "rex_block": "b1"}
     _, shown = call(servers, "/api/show", body)
     assert json.loads(shown)["agent"] == "mine"
+
+
+def test_drafted_comments_reach_the_agent_as_one_message(servers, tmp_path, monkeypatch):
+    """Several comments sent together are one delivery, so the agent handles them in one turn."""
+    subject = tmp_path / "doc.md"
+    subject.write_text("x")
+    sent = []
+    monkeypatch.setattr(claude, "socket_for", lambda sid: "/tmp/fake.sock")
+    monkeypatch.setattr(claude, "post", lambda sock, text: sent.append(text))
+    _, shown = call(servers, "/api/show", {"path": str(subject), "harness": "claude", "session_id": "s1"})
+    signed = json.loads(shown)["id"]
+    drafts = [
+        {"kind": "comment", "text": "tighten this", "args": {"selection": "the intro"}},
+        {"kind": "comment", "text": "cut this", "args": {"selection": "the aside"}},
+        {"kind": "chat", "text": "and check the title"},
+    ]
+    c = http.client.HTTPConnection(core.HOST, core.page_port())
+    c.request("POST", f"/p/{signed}/request", json.dumps({"requests": drafts}), {"Content-Type": "application/json"})
+    r = c.getresponse()
+    body = json.loads(r.read())
+    assert r.status == 200
+    assert len(body["requests"]) == 3 and body["agentConnected"] is True
+    assert len(sent) == 1
+    for text in ("tighten this", "cut this", "and check the title"):
+        assert text in sent[0]
+    assert sent[0].count("Request ") == 3
+    from avlib import threads
+
+    assert [r.status for r in threads.Thread(str(subject)).requests.values()] == ["waiting"] * 3
+
+
+def test_a_batch_with_a_bad_request_files_none_of_it(servers, tmp_path, monkeypatch):
+    subject = tmp_path / "doc.md"
+    subject.write_text("x")
+    monkeypatch.setattr(claude, "socket_for", lambda sid: None)
+    _, shown = call(servers, "/api/show", {"path": str(subject), "harness": "claude", "session_id": "s1"})
+    signed = json.loads(shown)["id"]
+    drafts = [{"kind": "comment", "text": "fine"}, {"kind": "nonsense", "text": "bad kind"}]
+    c = http.client.HTTPConnection(core.HOST, core.page_port())
+    c.request("POST", f"/p/{signed}/request", json.dumps({"requests": drafts}), {"Content-Type": "application/json"})
+    assert c.getresponse().status == 400
+    from avlib import threads
+
+    assert threads.Thread(str(subject)).requests == {}

@@ -52,12 +52,15 @@ def _css() -> str:
   --bg: {d["base"]}; --bg2: {d["mantle"]}; --s0: {d["surface0"]}; --s1: {d["surface1"]};
   --fg: {d["text"]}; --dim: {d["subtext0"]}; --accent: {d["blue"]}; --hi: {d["mauve"]};
   --ok: {d["green"]}; --err: {d["red"]};
+  --btn: var(--accent); --on-btn: var(--bg);
 }}
 @media (prefers-color-scheme: light) {{
   :root {{
     --bg: {l["base"]}; --bg2: {l["mantle"]}; --s0: {l["surface0"]}; --s1: {l["surface1"]};
     --fg: {l["text"]}; --dim: {l["subtext0"]}; --accent: {l["blue"]}; --hi: {l["mauve"]};
     --ok: {l["green"]}; --err: {l["red"]};
+    /* A button label on latte blue is 4.3:1 at best; the text colour as the fill is 7:1. */
+    --btn: var(--fg);
   }}
 }}
 .av-body {{ background: var(--bg); color: var(--fg); font: 16px/1.6 -apple-system, sans-serif;
@@ -92,7 +95,7 @@ def _css() -> str:
 #av-form {{ display: flex; border-top: 1px solid var(--s0); }}
 #av-input {{ flex: 1; background: var(--bg); color: var(--fg); border: 0; padding: .7em .8em;
   font: inherit; font-size: 13px; resize: none; }}
-#av-form button, #av-comment button {{ background: var(--accent); color: var(--bg); border: 0;
+#av-form button, #av-comment button {{ background: var(--btn); color: var(--on-btn); border: 0;
   padding: 0 1em; cursor: pointer; font-weight: 600; }}
 #av-comment {{ position: fixed; z-index: 99999; background: var(--s0); border-radius: 6px;
   padding: .5em; box-shadow: 0 4px 16px rgba(0,0,0,.4); display: none; width: 280px; }}
@@ -100,7 +103,25 @@ def _css() -> str:
   border: 1px solid var(--s1); border-radius: 4px; font: inherit; font-size: 13px; padding: .4em; }}
 #av-comment .av-row {{ display: flex; gap: .4em; margin-top: .4em; justify-content: flex-end; }}
 #av-comment .av-row button {{ padding: .3em .8em; border-radius: 4px; }}
-#av-comment .av-cancel {{ background: var(--s1); color: var(--fg); }}
+#av-comment .av-cancel, #av-comment .av-now {{ background: var(--bg); color: var(--fg);
+  border: 1px solid var(--s1); }}
+#av-drafts {{ border-top: 1px solid var(--s0); padding: .6em .8em; font-size: 13px; max-height: 40vh;
+  overflow-y: auto; }}
+#av-drafts[hidden] {{ display: none; }}
+#av-drafts h2 {{ font-size: 11px; font-weight: 600; margin: 0 0 .4em; }}
+#av-drafts ul {{ list-style: none; margin: 0; padding: 0; }}
+#av-drafts li {{ display: flex; gap: .5em; align-items: flex-start; padding: .4em 0;
+  border-bottom: 1px solid var(--s0); }}
+#av-drafts li > div {{ flex: 1; min-width: 0; overflow-wrap: anywhere; }}
+#av-drafts .av-quote {{ font-size: 12px; font-style: italic; }}
+#av-drafts .av-drop {{ background: var(--bg); border: 1px solid var(--s1); color: var(--fg); border-radius: 4px;
+  padding: .1em .5em; cursor: pointer; font: inherit; font-size: 12px; }}
+#av-drafts .av-send-all {{ background: var(--btn); color: var(--on-btn); border: 0; border-radius: 4px;
+  padding: .45em .8em; margin-top: .6em; cursor: pointer; font-weight: 600; width: 100%; font-size: 13px; }}
+#av-drafts .av-send-all:disabled {{ opacity: .6; cursor: default; }}
+#av-drafts .av-failed {{ border: 1px solid var(--err); border-radius: 4px; padding: .4em .6em; margin: .5em 0 0; }}
+#av-drafts button:focus-visible, #av-comment button:focus-visible {{ outline: 2px solid var(--accent);
+  outline-offset: 2px; }}
 """
 
 
@@ -113,6 +134,7 @@ _CLIENT_JS = r"""
   const entriesEl = document.querySelector("#av-entries");
   const input = document.querySelector("#av-input");
   const statuses = {};
+  let shown = 0;
 
   const esc = (s) => { const d = document.createElement("div"); d.textContent = s; return d.innerHTML; };
   const reqLabel = (e) => e.kind === "comment" ? "comment" : "you";
@@ -151,8 +173,10 @@ _CLIENT_JS = r"""
   const es = new EventSource(`${base}/events`);
   es.addEventListener("thread", (ev) => {
     const snap = JSON.parse(ev.data);
-    if (snap.replay) { entriesEl.innerHTML = ""; snap.entries.forEach(addEntry); }
-    else if (snap.entries.length) addEntry(snap.entries[snap.entries.length - 1]);
+    // One event can carry several new entries: comments sent together land as a batch.
+    if (snap.replay) { entriesEl.innerHTML = ""; shown = 0; }
+    snap.entries.slice(shown).forEach(addEntry);
+    shown = snap.entries.length;
     Object.assign(statuses, Object.fromEntries(
       Object.entries(snap.requests).map(([k, v]) => [k, v.status])));
     refreshTags();
@@ -189,6 +213,8 @@ _CLIENT_JS = r"""
     const sel = window.getSelection();
     if (!sel || sel.isCollapsed || !doc.contains(sel.anchorNode)) { hide(); return; }
     const text = sel.toString();
+    // A double-click between words selects only whitespace: nothing the agent could find.
+    if (!text.trim()) { hide(); return; }
     const full = doc.textContent;
     const at = full.indexOf(text);
     pending = {
@@ -202,12 +228,80 @@ _CLIENT_JS = r"""
     ctext.value = "";
     ctext.focus();
   });
+  // Drafts: comments wait here and go to the agent together, as one message. They live in
+  // sessionStorage so a reload or a re-render of the doc doesn't lose unsent ones.
+  const draftsEl = document.querySelector("#av-drafts");
+  const listEl = draftsEl.querySelector("ul");
+  const sendAll = draftsEl.querySelector(".av-send-all");
+  const failedEl = draftsEl.querySelector(".av-failed");
+  const draftKey = `av-drafts:${AV_ID}`;
+  let drafts = [];
+  try {
+    const stored = JSON.parse(sessionStorage.getItem(draftKey)) || [];
+    drafts = stored.filter((d) => d && typeof d.text === "string" && d.args && typeof d.args.selection === "string");
+  } catch { drafts = []; }
+
+  const showDrafts = () => {
+    sessionStorage.setItem(draftKey, JSON.stringify(drafts));
+    listEl.replaceChildren(...drafts.map((d, i) => {
+      const li = document.createElement("li");
+      const body = document.createElement("div");
+      const quote = document.createElement("div");
+      quote.className = "av-quote";
+      quote.textContent = `"${d.args.selection}"`;
+      const note = document.createElement("div");
+      note.textContent = d.text;
+      body.append(quote, note);
+      const drop = document.createElement("button");
+      drop.className = "av-drop";
+      drop.textContent = "Remove";
+      drop.setAttribute("aria-label", `Remove comment on "${d.args.selection.slice(0, 40)}"`);
+      drop.addEventListener("click", () => { drafts.splice(i, 1); showDrafts(); });
+      li.append(body, drop);
+      return li;
+    }));
+    sendAll.textContent = drafts.length === 1 ? "Send 1 comment" : `Send ${drafts.length} comments`;
+    draftsEl.hidden = drafts.length === 0;
+  };
+
+  sendAll.addEventListener("click", async () => {
+    sendAll.disabled = true;
+    failedEl.hidden = true;
+    try {
+      const r = await fetch(`${base}/request`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ requests: drafts }),
+      });
+      if (!r.ok) throw new Error(`the server answered ${r.status}`);
+      drafts = [];
+    } catch (err) {
+      // fetch rejects with a TypeError when nothing answered at all
+      const why = err instanceof TypeError ? "the page server did not answer" : err.message;
+      failedEl.textContent = `Not sent: ${why}. Your drafts are kept; send again.`;
+      failedEl.hidden = false;
+    }
+    sendAll.disabled = false;
+    showDrafts();
+  });
+
+  const draft = () => {
+    if (!pending || !ctext.value.trim()) return hide();
+    drafts.push({ kind: "comment", text: ctext.value.trim(), args: pending });
+    showDrafts();
+    hide();
+  };
   box.querySelector(".av-cancel").addEventListener("click", hide);
-  box.querySelector(".av-send").addEventListener("click", () => {
+  box.querySelector(".av-add").addEventListener("click", draft);
+  box.querySelector(".av-now").addEventListener("click", () => {
     if (!pending || !ctext.value.trim()) return hide();
     post("comment", ctext.value.trim(), pending);
     hide();
   });
+  ctext.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); draft(); }
+    if (e.key === "Escape") hide();
+  });
+  showDrafts();
 })();
 """
 
@@ -215,6 +309,12 @@ _PANEL_HTML = """
 <aside id="av-panel"{hidden}>
   <div id="av-status">connecting…</div>
   <div id="av-entries"></div>
+  <section id="av-drafts" hidden>
+    <h2>Drafted comments</h2>
+    <ul></ul>
+    <p class="av-failed" role="alert" hidden></p>
+    <button class="av-send-all" type="button">Send comments</button>
+  </section>
   <form id="av-form" onsubmit="return false">
     <textarea id="av-input" rows="2" placeholder="Message the agent…"></textarea>
     <button type="submit">Send</button>
@@ -223,8 +323,9 @@ _PANEL_HTML = """
 <div id="av-comment">
   <textarea rows="3" placeholder="Comment on the selection…"></textarea>
   <div class="av-row">
-    <button class="av-cancel">Cancel</button>
-    <button class="av-send">Send</button>
+    <button class="av-cancel" type="button">Cancel</button>
+    <button class="av-now" type="button">Send now</button>
+    <button class="av-add" type="button">Add comment</button>
   </div>
 </div>
 """
