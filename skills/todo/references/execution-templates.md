@@ -70,9 +70,12 @@ If a skill tool is unavailable, read `~/dotfiles/skills/tdd/SKILL.md` and
    `.cursorignore` lists it.
 5. Review the final diff (`git diff <Base>` plus untracked files) against the
    contract, then invoke verify. Do not claim done until it passes.
-6. Commit the change on Branch as one commit with the message
-   `<id>: <ticket title>` and no agent trailers (co-author or "generated with"
-   lines). Fix what the commit hooks flag in your own files.
+6. Commit the change on Branch as one commit with a conventional-commit
+   subject built from the ticket title (`feat: <ticket title>`, or `fix:`,
+   `docs:`, `test:`, `chore:`). No ticket or planning id (this plan's ticket
+   ids, `ADR-` or `AP-` numbers) in subject or body: those stay local, and
+   `todo.py` refuses a commit that names one. No agent trailers (co-author or
+   "generated with" lines). Fix what the commit hooks flag in your own files.
 7. Write the report to Report: the concise account of the change (not the
    ticket repeated or a file inventory), per-AC evidence (command + result),
    the red output, each log's path with its first line (`state=...`),
@@ -122,7 +125,8 @@ used. The ticket is read only to you.
 4. Resume tdd at the first un-green AC, applying the shared change-quality pass.
 5. Then follow build-ticket steps 4-8, ending with its result line. If Branch
    already has a commit past Base, fold any new change into it with
-   `git commit --amend`, so the ticket stays one commit.
+   `git commit --amend`, so the ticket stays one commit whose message
+   follows step 6.
 
 Do not re-derive scope or rewrite already-passing code.
 ```

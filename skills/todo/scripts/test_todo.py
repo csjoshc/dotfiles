@@ -75,6 +75,7 @@ def test_process_boundary_allows_only_bounded_git_state_and_tidy_probe(tmp_path,
         prefix + ["diff", "--ext-diff", "HEAD"],
         prefix + ["diff", "--no-ext-diff", "--binary", "a" * 40, "b" * 40],
         prefix + ["status", "--porcelain", "--ignored"],
+        prefix + ["log", "-p", "a" * 40],
     ):
         with pytest.raises(todo.TodoError, match="unlisted"):
             todo.process_run(tmp_path, argv)
@@ -129,6 +130,9 @@ def test_dispatch_plan_is_pure_and_templates_fail_closed():
     assert changes[0].updates["Base"] == "a" * 40
     assert changes[0].updates["Dispatches"] == "1"
     assert "**Branch:** feature-a" in changes[0].output
+    # The commit a builder makes goes to GitHub, so its message carries no ticket or planning id.
+    assert "`feat: <ticket title>`" in changes[0].output and "A: <ticket title>" not in changes[0].output
+    assert "No ticket or planning id" in changes[0].output
     assert ticket.fields["Stage"] == "NEW"
     assert todo.LABELS["build"] == {
         "Ticket", "PRD (if present)", "DAG (if present)", "Exploration notes (if present)",
@@ -141,6 +145,18 @@ def test_dispatch_plan_is_pure_and_templates_fail_closed():
     facts.templates = facts.templates.replace("**Exploration notes (if present):**", "**Unrecognized:**")
     with pytest.raises(todo.TodoError, match="labels changed"):
         todo.plan_dispatch(facts, ["A"])
+
+
+@pytest.mark.parametrize(("message", "found"), [
+    ("feat: add the parser", ()),
+    ("T-1: add the parser", ("T-1",)),
+    ("fix(T-2): parser", ("T-2",)),
+    ("feat: add the parser\n\nPart of IG-1; see ADR-12 and AP-3.", ("ADR-12", "AP-3", "IG-1")),
+    ("feat: read T-10, XT-1 and T-1x records; ADR-x stays", ()),
+])
+def test_planning_ids_are_this_dags_ticket_ids_and_decision_tokens(message, found):
+    facts = todo.Facts(tickets=[todo.Ticket(name, Path(f"/{name}.md"), {}) for name in ("T-1", "T-2", "IG-1")])
+    assert todo.planning_ids(facts, message) == found
 
 
 def test_record_parser_uses_only_trailing_lines_and_keeps_roles_separate():

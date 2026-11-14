@@ -149,7 +149,7 @@ These apply to every ticket unless its body overrides them.
 - **Failure protocol**: when progress stops, the builder ends with a `BUILD` or `FAILED` result line, and its report names the failure, anything the ticket is blocked on, and the next action.
   The orchestrator records that result on the ticket and sets `FAILED` or `BLOCKED` when one applies.
   Preserve pre-existing and other work; do not automatically revert files.
-- **Style**: plain English, one sentence per line in prose, no em dashes, no plan labels (ticket or decision ids) in committed code, comments or test names.
+- **Style**: plain English, one sentence per line in prose, no em dashes, no plan labels (ticket or decision ids) in committed code, comments, test names or commit messages.
 
 ## Integration gates
 

@@ -390,6 +390,7 @@ class Worker:
     base: str = ""
     current_report: bytes | None = None
     current_failure: bool = False
+    planning_ids: tuple[str, ...] = ()
 
 
 @dataclass
@@ -606,6 +607,7 @@ GIT_SHAPES: tuple[tuple[GitToken, ...], ...] = (
     ("rev-list", "--parents", any_ref),
     ("rev-list", "--count", any_ref),
     ("rev-list", "--parents", "-n", "1", full_sha),
+    ("log", "-1", "--format=%B", full_sha),
     ("status", "--porcelain"),
     ("status", "--porcelain=v1", "--untracked-files=all"),
     ("patch-id", "--stable"),
@@ -1040,6 +1042,8 @@ def inspect_worker(facts: Facts, ticket: Ticket) -> Worker:
     check_landing_attempt(ticket, worker, int(attempt))
     check_ownership(facts, ticket, worker)
     check_branch_shape(facts, ticket, worker)
+    if worker.tip and worker.count == 1:
+        worker.planning_ids = planning_ids(facts, run(facts.primary, "log", "-1", "--format=%B", worker.tip))
     load_reports(facts, ticket, worker, attempt)
     check_landing_log_files(facts, ticket, worker)
     return worker
@@ -1101,6 +1105,19 @@ def check_branch_shape(facts: Facts, ticket: Ticket, worker: Worker) -> None:
     else:
         worker.errors.append(
             f"branch must be Base or one commit past Base with matching rebased patch: {worker.branch}")
+
+
+def planning_ids(facts: Facts, message: str) -> tuple[str, ...]:
+    """The ticket ids of this DAG and the ADR-<n> / AP-<n> tokens a commit message names. They are local
+    bookkeeping: a commit ends up on GitHub, where work is referred to by PR number only."""
+    tokens = [*(re.escape(ticket.id) for ticket in facts.tickets), r"(?:ADR|AP)-\d+"]
+    found = re.findall(rf"(?<![A-Za-z0-9_-])(?:{'|'.join(tokens)})(?![A-Za-z0-9_-])", message)
+    return tuple(sorted(set(found)))
+
+
+def planning_ids_fix(worker: Worker) -> str:
+    return (f"commit message names planning ids ({', '.join(worker.planning_ids)}); they are local bookkeeping "
+            "and stay off GitHub, so amend the message to drop them")
 
 
 def load_reports(facts: Facts, ticket: Ticket, worker: Worker, attempt: str) -> None:
@@ -1227,7 +1244,7 @@ def resume_operation(ticket: Ticket, worker: Worker, rescope: bool, gone: bool) 
         raise TodoError(f"{ticket.id}: missing owned branch {worker.branch}")
     returned = bool(fields.get("Builder-Result"))
     failed_review = outcome(fields.get("Review", "")) in FAILED_VERDICTS
-    if returned and not (failed_review or rescope or worker.current_failure
+    if returned and not (failed_review or rescope or worker.current_failure or worker.planning_ids
                          or outcome(fields["Builder-Result"]) in {Result.BUILD, Result.FAILED}):
         raise TodoError(f"{ticket.id}: returned ticket needs failed review, changed hash or landing failure")
     if worker.exists:
@@ -1376,6 +1393,8 @@ def result_updates(facts: Facts, ticket: Ticket, record: Record) -> tuple[dict[s
             errors.append(f"Worktree is not clean: {worker.path}")
         if worker.current_report is None:
             errors.append("builder Report file is missing")
+        if worker.planning_ids:
+            errors.append(planning_ids_fix(worker))
         digest = fields.get("Ticket-Hash")
         if digest:
             if digest != ticket_hash(ticket):
@@ -1664,6 +1683,8 @@ def landing_candidate(facts: Facts, ticket: Ticket, scratch: Path, landed: str, 
             raise TodoError("missing scratch candidate; refusing supplied log")
         if not worker.exists or not worker.tip:
             raise TodoError("missing worker; dispatch --gone before landing")
+        if worker.planning_ids:
+            raise TodoError(f"{planning_ids_fix(worker)}: dispatch --gone, then record and review the amended commit")
         run(facts.primary, "worktree", "add", "--detach", str(scratch), facts.feature_tip)
         candidate = facts.feature_tip
     if candidate != facts.feature_tip or landed or failure:

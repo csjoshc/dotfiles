@@ -27,7 +27,7 @@ terminal. Project-level AGENTS.md adds on top.
   git ignore keeps them local (2026-10-15).
 - Replacing a flawed mechanism means retiring the old path and migrating every consumer in the
   same plan; temporary coexistence needs a named removal step - no permanent fallbacks (2026-09-01).
-- PRs carry only trivial cleanup; real engineering goes to a local ticket named in the PR body.
+- PRs carry only trivial cleanup; real engineering goes to a local ticket, described in the PR body without its id.
   Pre-existing red CI that doesn't gate delivery gets noted, not fixed (2026-05-15).
 - Never land commits on main outside a PR; to edit a PR locally, check its branch out in a
   worktree, not a snapshot branch (2026-05-22).

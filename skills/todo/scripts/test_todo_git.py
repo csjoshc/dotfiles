@@ -568,7 +568,7 @@ def test_ejected_rebased_worker_resumes_only_with_matching_patch_and_failure_evi
 
 def complete_worker(root, ticket_id="A"):
     worker = root / f"repo/.worktrees/example-{ticket_id.lower()}"
-    setup_git(worker, "commit", "--allow-empty", "-qm", f"builder {ticket_id}")
+    setup_git(worker, "commit", "--allow-empty", "-qm", "feat: builder work")
     report = worker / f".agent-local/reviews/{ticket_id}-report.md"
     report.parent.mkdir(parents=True)
     report.write_text("AC evidence\n")
@@ -597,7 +597,7 @@ def test_record_complete_validates_disk_and_is_idempotent(world, capsys):
 @pytest.mark.slow
 @pytest.mark.parametrize("problem", [
     "sha", "zero", "two", "dirty", "branch", "base", "invalid-base", "report", "hash", "ownership",
-    "foreign-log", "symlink-exit",
+    "foreign-log", "symlink-exit", "planning-id",
 ])
 def test_record_complete_refuses_disk_contradiction_with_build_line(world, capsys, problem):
     root, dag = prepare_dispatch(world)
@@ -625,6 +625,9 @@ def test_record_complete_refuses_disk_contradiction_with_build_line(world, capsy
             todo.parse_ticket(ticket.read_text())["Base"], "invalid"))
     elif problem == "report":
         report.unlink()
+    elif problem == "planning-id":
+        setup_git(worker, "commit", "--amend", "--allow-empty", "-qm", "A: builder work\n\nImplements ADR-7.")
+        sha = todo.run(worker, "rev-parse", "HEAD").strip()
     elif problem == "hash":
         ticket.write_text(ticket.read_text().replace("Test\n", "changed Scope\n"))
     elif problem in {"foreign-log", "symlink-exit"}:
@@ -642,7 +645,9 @@ def test_record_complete_refuses_disk_contradiction_with_build_line(world, capsy
         ticket.write_text(ticket.read_text().replace("feature-a", "other"))
     before = snapshot(root)
     assert todo.main(["record", str(dag), f"RESULT: A COMPLETE {sha}"]) == 1
-    assert "RESULT: A BUILD " in capsys.readouterr().err
+    err = capsys.readouterr().err
+    assert "RESULT: A BUILD " in err
+    assert problem != "planning-id" or "names planning ids (A, ADR-7)" in err and "amend" in err
     assert snapshot(root) == before and "Builder-Result:" not in ticket.read_text()
     assert todo.main(["record", str(dag), "RESULT: A BUILD disk evidence needs repair"]) == 0
     capsys.readouterr()
@@ -825,7 +830,7 @@ def test_record_preflights_all_results_and_uses_read_only_git(world, capsys, mon
     assert todo.main(["record", str(dag), f"RESULT: A COMPLETE {a_sha}", f"RESULT: B COMPLETE {b_sha}"]) == 1
     assert "RESULT: B BUILD" in capsys.readouterr().err and snapshot(root) == before
     assert {args[0] for args in calls} <= {
-        "worktree", "rev-parse", "symbolic-ref", "status", "check-ignore", "rev-list",
+        "worktree", "rev-parse", "symbolic-ref", "status", "check-ignore", "rev-list", "log",
     }
     assert all(args[:2] == ("worktree", "list") for args in calls if args[0] == "worktree")
     assert todo.main(["record", str(dag), "no builder result"]) == 1
@@ -979,6 +984,33 @@ def test_land_prepares_only_scratch_then_promotes_and_completes(reviewed, capsys
 
 
 @pytest.mark.slow
+def test_land_refuses_a_commit_message_naming_planning_ids_until_a_redispatch_amends_it(reviewed, capsys):
+    root, dag, worker, sha, _ = reviewed
+    ticket = root / "repo/.agent-local/tickets/a.md"
+    # A commit recorded and VERIFIED before the check existed: only its message differs.
+    for message, named in (("feat: add value\n\nUnblocks B, per ADR-12.", "ADR-12, B"), ("AP-3: add value", "AP-3"),
+                           ("A: add value", "A")):
+        setup_git(worker, "commit", "--amend", "-qm", message)
+        amended = todo.run(worker, "rev-parse", "HEAD").strip()
+        ticket.write_text(ticket.read_text().replace(sha, amended))
+        sha = amended
+        before = snapshot(root)
+        assert todo.main(["land", str(dag), "A"]) == 1
+        err = capsys.readouterr().err
+        assert f"names planning ids ({named})" in err and "amend" in err and "dispatch" in err
+        assert snapshot(root) == before
+    # The refusal is not a dead end: the ticket may be redispatched, amended, reviewed again and landed.
+    assert todo.main(["dispatch", str(dag), "A", "--gone"]) == 0
+    assert "You are resuming a ticket" in capsys.readouterr().out
+    setup_git(worker, "commit", "--amend", "-qm", "feat: add value")
+    sha = todo.run(worker, "rev-parse", "HEAD").strip()
+    assert todo.main(["record", str(dag), f"RESULT: A COMPLETE {sha}"]) == 0
+    assert todo.main(["record", str(dag), review(("A", "VERIFIED"))]) == 0
+    assert todo.main(["land", str(dag), "A"]) == 0
+    assert (root / "repo/.worktrees/example-a-land/a.py").read_text() == "value = 1\n"
+
+
+@pytest.mark.slow
 @pytest.mark.parametrize("fault, boundary, matches", [
     ("scratch-add", "process_run", lambda root, cwd, argv: argv[6:9] == ["worktree", "add", "--detach"]),
     ("pick", "process_run", lambda root, cwd, argv: argv[6:7] == ["cherry-pick"] and argv[7] != "--abort"),
@@ -1052,7 +1084,7 @@ def test_land_recovers_each_interruption_without_duplicate_pick_or_promotion(
         assert argv[:6] == ["git", "--no-optional-locks", "-c", "core.fsmonitor=false", "-C", str(cwd)]
         assert cwd in {root / "repo", root / "feature", dag.parent, worker, scratch}
         args = argv[6:]
-        assert args[0] in {"worktree", "symbolic-ref", "rev-parse", "status", "check-ignore", "rev-list",
+        assert args[0] in {"worktree", "symbolic-ref", "rev-parse", "status", "check-ignore", "rev-list", "log",
                            "diff", "merge-base", "cherry-pick", "merge", "branch"}
         if args[:2] in (["worktree", "add"], ["worktree", "remove"], ["branch", "-D"]):
             assert cwd == root / "repo"
