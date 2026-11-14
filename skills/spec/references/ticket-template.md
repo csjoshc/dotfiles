@@ -3,6 +3,7 @@
 Use this when writing tickets for `/todo` or another workflow that uses its ticket format.
 The [ticket contract](../../shared/TICKET_CONTRACT.md) owns the fields, acceptance table, and stage rules.
 Follow a different project ticket format when the user or project requests one.
+Give each ticket a hyphenated id (`T-1`, `IG-1`): `todo.py` refuses a commit message that names a ticket id as a whole word, so an id that is also an ordinary token (`S3`, `2`) would refuse honest messages.
 
 ## Scope and evidence
 

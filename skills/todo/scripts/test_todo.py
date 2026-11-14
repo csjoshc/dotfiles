@@ -155,6 +155,9 @@ def test_dispatch_plan_is_pure_and_templates_fail_closed():
     ("fix(T-2): parser", ("T-2",)),
     ("feat: add the parser\n\nPart of IG-1; see ADR-12 and AP-3.", ("ADR-12", "AP-3", "IG-1")),
     ("feat: read T-10, XT-1 and T-1x records; ADR-x stays", ()),
+    # A token inside a path names a committed file, the stable pointer a message may need.
+    ("docs: add docs/ADR-12.md on the cache layout, per ADR-12", ("ADR-12",)),
+    ("docs: add docs/ADR-12.md and move notes/T-1.md", ()),
 ])
 def test_planning_ids_are_this_dags_ticket_ids_and_decision_tokens(message, found):
     facts = todo.Facts(tickets=[todo.Ticket(name, Path(f"/{name}.md"), {}) for name in ("T-1", "T-2", "IG-1")])

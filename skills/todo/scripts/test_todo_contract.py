@@ -110,6 +110,14 @@ def test_ticket_guidance_runs_each_text_ac_check_against_the_base_when_the_ticke
     assert "against the base when the ticket is written" in rule and "for the stated reason only" in rule
 
 
+def test_ticket_guidance_asks_for_ids_a_commit_message_cannot_name_by_accident():
+    # The helper refuses a commit message that names a ticket id as a whole word, and an id that is
+    # also an ordinary token (S3, 2) would refuse honest messages.
+    guidance = (SKILLS / "spec/references/ticket-template.md").read_text()
+    rule = next((line for line in guidance.splitlines() if "hyphenated id" in line), "")
+    assert "`T-1`" in rule and "refuses a commit message" in rule
+
+
 def test_one_router_names_the_pipeline_phases():
     # WORKFLOW_GATES owns the phase map; the playbook links to it instead of restating the stages.
     playbook = (SKILLS / "PLAYBOOK.md").read_text()

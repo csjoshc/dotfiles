@@ -1132,9 +1132,10 @@ def check_branch_shape(facts: Facts, ticket: Ticket, worker: Worker) -> None:
 
 def planning_ids(facts: Facts, message: str) -> tuple[str, ...]:
     """The ticket ids of this DAG and the ADR-<n> / AP-<n> tokens a commit message names. They are local
-    bookkeeping: a commit ends up on GitHub, where work is referred to by PR number only."""
+    bookkeeping: a commit ends up on GitHub, where work is referred to by PR number only. A token after
+    a slash is a file name (docs/ADR-12.md), the stable pointer a message may need, so it is not one."""
     tokens = [*(re.escape(ticket.id) for ticket in facts.tickets), r"(?:ADR|AP)-\d+"]
-    found = re.findall(rf"(?<![A-Za-z0-9_-])(?:{'|'.join(tokens)})(?![A-Za-z0-9_-])", message)
+    found = re.findall(rf"(?<![A-Za-z0-9_/-])(?:{'|'.join(tokens)})(?![A-Za-z0-9_-])", message)
     return tuple(sorted(set(found)))
 
 
