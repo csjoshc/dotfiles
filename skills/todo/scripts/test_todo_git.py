@@ -152,8 +152,9 @@ def test_status_reads_only_dag_tickets_from_primary_without_writes(world, monkey
     assert snapshot(root) == before
 
 
-def test_status_warns_while_the_baseline_log_is_not_of_the_feature_tip(world, capsys):
-    # The DAG's Baseline-Log header is updated by hand, so it can keep naming a run of an older tree.
+def test_status_warns_while_the_baseline_log_is_of_no_commit_on_the_feature_branch(world, capsys):
+    # The DAG's Baseline-Log header is updated by hand, so after a rebase it can keep naming a run of a
+    # tree the branch no longer holds.
     root, dag = world
     feature = root / "feature"
     log = dag.parent / "base.log"
@@ -171,11 +172,25 @@ def test_status_warns_while_the_baseline_log_is_not_of_the_feature_tip(world, ca
     assert "Baseline-Log is stale" in stale and f"state={'0' * 40}" in stale and f"state={tree}" in stale
     log.write_text(f"state={tree}\nsuite output\n")
     assert warning() == ""
-    # A landing or a rebase moves the tip; the log that was fresh is then of an older tree.
+    # A landing adds a commit on top of the tested tree, so the log is still this branch's baseline:
+    # the drive runs it before the first wave and again only after a rebase.
     (feature / "landed.py").write_text("value = 1\n")
     setup_git(feature, "add", "landed.py")
     setup_git(feature, "commit", "-qm", "landed work")
-    assert f"state={tree}" in warning()
+    assert warning() == ""
+    # The default branch moving changes nothing until the feature is rebased onto it.
+    primary = root / "repo"
+    (primary / "moved.py").write_text("value = 2\n")
+    setup_git(primary, "add", "moved.py")
+    setup_git(primary, "commit", "-qm", "default moved")
+    setup_git(primary, "update-ref", "refs/remotes/origin/main", "HEAD")
+    assert warning() == ""
+    # The rebase rewrites the branch's commits: the tested tree is no longer one of them.
+    setup_git(feature, "rebase", "-q", "origin/main")
+    stale = warning()
+    assert "Baseline-Log is stale" in stale and f"state={tree}" in stale
+    log.write_text(f"state={todo.run(feature, 'rev-parse', 'HEAD^{tree}').strip()}\nsuite output\n")
+    assert warning() == ""
 
 
 @pytest.mark.parametrize("problem", ["missing-header", "ambiguous-id", "outside-path", "symlink", "mismatched-id",

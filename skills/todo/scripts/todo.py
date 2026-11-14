@@ -366,6 +366,7 @@ class Facts:
     feature_errors: tuple[str, ...] = ()
     feature_tip: str = ""
     feature_tree: str = ""
+    default_ref: str = ""
     prd: Path | None = None
     templates: str = ""
     worktrees: list[dict[str, str]] = field(default_factory=list)
@@ -630,6 +631,7 @@ GIT_SHAPES: tuple[tuple[GitToken, ...], ...] = (
     ("rev-list", "--count", any_ref),
     ("rev-list", "--parents", "-n", "1", full_sha),
     ("log", "-1", "--format=%B", full_sha),
+    ("log", "--boundary", "--format=%T", any_ref),
     ("status", "--porcelain"),
     ("status", "--porcelain=v1", "--untracked-files=all"),
     ("patch-id", "--stable"),
@@ -862,8 +864,8 @@ def gather(dag: Path) -> Facts:
     prd = dag.parent / "PRD.md"
     facts = Facts(
         tickets=load_tickets(primary, entries), primary=primary, dag=dag, header=header,
-        feature_errors=tuple(errors), feature_tip=tip, feature_tree=tree, prd=prd if prd.is_file() else None,
-        worktrees=worktrees,
+        feature_errors=tuple(errors), feature_tip=tip, feature_tree=tree, default_ref=default,
+        prd=prd if prd.is_file() else None, worktrees=worktrees,
     )
     for ticket in facts.tickets:
         path = scratch_path(facts, ticket)
@@ -1816,8 +1818,10 @@ def next_action(facts: Facts, ticket: Ticket, state: TicketState) -> str:
 
 
 def baseline_warning(facts: Facts) -> str:
-    """Why the Baseline-Log is not a run of the feature tip, or "". The DAG header names the log by hand,
-    so after a landing or a rebase it can still point at a run of an older tree."""
+    """Why the Baseline-Log is not a run of this feature branch, or "". The DAG header names the log by
+    hand. A landing only adds a commit on top of the tree the log tested, so the log stays the branch's
+    list of known failures; a rebase rewrites those commits, and the log is then of a tree the branch
+    no longer holds."""
     if not facts.feature_tree:
         return ""
     log = Path(facts.header["Baseline-Log"])
@@ -1828,8 +1832,15 @@ def baseline_warning(facts: Facts) -> str:
         return f"missing Baseline-Log: {log}"
     if first == f"state={facts.feature_tree}":
         return ""
-    return (f"Baseline-Log is stale: its first line is {first[:80]!r}, and the feature tip's tree is "
-            f"state={facts.feature_tree}; run the baseline on the tip, or name a finished log of that tree")
+    # The trees of the commits the feature added, and of the commit where it left the default branch.
+    # With no origin/HEAD that commit is unknown, so only the tip counts.
+    held = run(facts.primary, "log", "--boundary", "--format=%T", f"{facts.default_ref}..{facts.feature_tip}",
+               allowed=(0, 128)).split() if facts.default_ref else []
+    if first in {f"state={tree}" for tree in held}:
+        return ""
+    return (f"Baseline-Log is stale: its first line is {first[:80]!r}, the tree of neither the feature tip "
+            f"(state={facts.feature_tree}) nor an earlier commit the branch holds; run the baseline on the tip, "
+            "or name a finished log of that tree")
 
 
 def status(facts: Facts) -> str:
