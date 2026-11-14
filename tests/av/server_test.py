@@ -29,8 +29,9 @@ def servers(monkeypatch):
     monkeypatch.setenv("AV_PORT", str(api_port))
     api = ThreadingHTTPServer((core.HOST, api_port), server.Api)
     page = ThreadingHTTPServer((core.HOST, core.page_port()), server.Page)
+    api.daemon_threads = page.daemon_threads = True
     for s in (api, page):
-        threading.Thread(target=s.serve_forever, daemon=True).start()
+        threading.Thread(target=s.serve_forever, args=(0.02,), daemon=True).start()
     yield api_port
     api.shutdown()
     page.shutdown()
