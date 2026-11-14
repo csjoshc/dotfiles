@@ -177,7 +177,7 @@ class SidePaneRexTests(unittest.TestCase):
         self.root = Path(tmp.name).resolve()
         self.fake("rex", FAKE_REX)
         # A run that misses the Rex branch must end at "no supported terminal", not at the Mac
-        # fallbacks: a real Terminal.app window, or pbcopy over the clipboard.
+        # fallback for stage: pbcopy over the real clipboard.
         self.fake("uname", "#!/bin/sh\necho Linux\n")
         self.calls = self.root / "calls"
         self.env = {"PATH": f"{self.root}:/usr/bin:/bin", "SHELL": "/bin/sh", "REX_SESSION": REX_SESSION,
@@ -263,6 +263,43 @@ class SidePaneRexTests(unittest.TestCase):
         self.assertEqual(result.stdout, f"side-pane: Rex pane {REX_NEW} (run)\n")
         self.launch("close", REX_NEW)
         self.assertEqual([argv[0] for argv in self.argvs()], ["split", "block"])
+
+
+class SidePaneNoTerminalTests(unittest.TestCase):
+    """A Mac shell in no terminal this script can split: an IDE, a desktop app, or a launcher that
+    dropped the pane variables."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.calls = self.root / "calls"
+        fakes = {"uname": "echo Darwin", "osascript": 'echo "osascript $*" >> "$CALLS"',
+                 "pbcopy": 'echo pbcopy >> "$CALLS"; cat > "$CALLS.clip"'}
+        for name, body in fakes.items():
+            (self.root / name).write_text(f"#!/bin/sh\n{body}\n")
+            (self.root / name).chmod(0o755)
+        self.env = {"PATH": f"{self.root}:/usr/bin:/bin", "SHELL": "/bin/sh", "CALLS": str(self.calls),
+                    "HOME": str(self.root)}
+
+    def launch(self, mode):
+        return subprocess.run(["bash", str(SCRIPT), mode, "echo hi"], cwd=self.root, env=self.env,
+                              capture_output=True, text=True, timeout=10)
+
+    def test_run_opens_no_window_and_prints_the_command(self):
+        result = self.launch("run")
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("no supported terminal", result.stderr)
+        self.assertIn("echo hi", result.stderr)
+        self.assertFalse(self.calls.exists(), "no app was asked to open anything")
+
+    def test_stage_copies_the_command_for_pasting(self):
+        # red-first: exempt preservation; the clipboard fallback stays when the Terminal.app one goes
+        result = self.launch("stage")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("copied to clipboard", result.stdout)
+        self.assertEqual(self.calls.read_text(), "pbcopy\n")
+        self.assertEqual(Path(f"{self.calls}.clip").read_text(), "echo hi")
 
 
 if __name__ == "__main__":
