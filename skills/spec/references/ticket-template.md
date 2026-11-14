@@ -15,6 +15,15 @@ Follow a different project ticket format when the user or project requests one.
 - Record consequential assumptions and applicable documentation updates without repeating the plan.
 - Preserve accepted design decisions and use existing project conventions.
 
+## Integration gates
+
+Inside a gate's one `## Verify` section, write two bash blocks, each under its own heading:
+
+- `### Evidence`: the checks behind the gate ACs. The gate verdict rests on this block alone.
+- `### Cleanup`: removing what those checks created (a canary branch, a scratch PR, a temporary resource). It is never an AC.
+  Guard hooks stop an agent from deleting a remote branch and the like, so write such a step as a line for the user, not a command an agent must run.
+  The orchestrator lists those lines once, in the [delivery handoff](../../todo/SKILL.md#delivery-handoff), not after every gate round.
+
 ## Vertical slices + task sizing
 
 Split work by coherent behavior, not by layer or file count.

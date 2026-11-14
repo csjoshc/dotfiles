@@ -80,6 +80,15 @@ def test_one_branch_per_plan_is_the_only_landing_everywhere():
     assert "Lands:" not in (SKILLS / "todo/evals/evals.json").read_text()
 
 
+def test_gate_cleanup_is_split_from_evidence_and_handed_to_the_user_once():
+    # A gate AC that needs a guarded action (deleting a remote branch) pulled the user in every round.
+    template = (SKILLS / "spec/references/ticket-template.md").read_text()
+    gates = template.split("## Integration gates\n", 1)[1].split("\n## ", 1)[0]
+    assert "`### Evidence`" in gates and "`### Cleanup`" in gates and "verdict rests on" in gates
+    handoff = (SKILLS / "todo/SKILL.md").read_text().split("## Delivery handoff\n", 1)[1].split("\n## ", 1)[0]
+    assert "**Cleanup for you:**" in handoff and "once per drive" in handoff
+
+
 def test_one_router_names_the_pipeline_phases():
     # WORKFLOW_GATES owns the phase map; the playbook links to it instead of restating the stages.
     playbook = (SKILLS / "PLAYBOOK.md").read_text()

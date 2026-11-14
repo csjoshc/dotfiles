@@ -355,6 +355,8 @@ def test_gate_brief_fills_gate_and_dependency_paths_and_drops_absent_prd():
     # The reviewer also inspects the real artifacts for what no AC covers, reported apart from the AC evidence.
     assert "anything no gate AC covers" in output and "`Beyond the ACs`" in output
     assert f"`reports/gate-G-{'c' * 12}-result.md`" in output
+    # Cleanup an agent may not do (deleting a remote branch) must not fail a gate.
+    assert "`Cleanup` block never decides the verdict" in output
     assert [name for name, _ in todo.briefs(facts, "gate", ["G"])] == ["gate-G.md"]
     assert not re.findall(r"<[^>]+>", output)
     facts.prd = Path("/plan/PRD.md")

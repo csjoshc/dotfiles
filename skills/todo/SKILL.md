@@ -159,6 +159,7 @@ past it or stopping:
 **Endpoint:** <build | PR | merge-ready>
 **Done:** tickets complete, evidence reviewed, aggregate scope checked
 **Still local:** uncommitted, unpushed, unreviewed, open findings
+**Cleanup for you:** <once per drive: gate cleanup no agent may do (remote branches to delete); omit when none>
 **Next:** <exact command, or the halt question that comes first>
 ```
 
