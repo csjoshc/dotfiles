@@ -108,14 +108,29 @@ def canonical(subject: str) -> str:
     return os.path.realpath(subject)
 
 
+def submit_requests(subject: str, items: list[dict[str, Any]]) -> dict[str, Any]:
+    """File several requests and deliver them as one message, so comments drafted together
+    reach the agent in one turn. Every item is checked before any is written."""
+    if not isinstance(items, list) or not items:
+        raise ValueError("requests must be a non-empty list")
+    for item in items:
+        if not isinstance(item, dict) or item.get("kind") not in threads.KINDS:
+            raise ValueError(f"kind must be one of {threads.KINDS}")
+        if not isinstance(item.get("text"), str) or not item["text"].strip():
+            raise ValueError("a request needs text")
+    th = threads.Thread(subject)
+    filed = [th.add_request(i["kind"], i["text"], i.get("args"), i.get("replyTo")) for i in items]
+    connected = try_flush(subject)
+    publish_thread(subject)
+    requests = [{"id": r.id, "kind": r.kind, "status": r.status} for r in filed]
+    return {"requests": requests, "agentConnected": connected}
+
+
 def submit_request(
     subject: str, kind: str, text: str, args: dict[str, Any] | None = None, reply_to: str | None = None
 ) -> dict[str, Any]:
-    th = threads.Thread(subject)
-    req = th.add_request(kind, text, args, reply_to)
-    connected = try_flush(subject)
-    publish_thread(subject)
-    return {"request": {"id": req.id, "kind": req.kind, "status": req.status}, "agentConnected": connected}
+    result = submit_requests(subject, [{"kind": kind, "text": text, "args": args, "replyTo": reply_to}])
+    return {"request": result["requests"][0], "agentConnected": result["agentConnected"]}
 
 
 def respond(subject: str, phase: str, ids: list[str], text: str | None) -> None:
@@ -488,7 +503,10 @@ class Page(BaseHTTPRequestHandler):
             return self._reject(404, "not found")
         try:
             body = _body(self)
-            result = submit_request(subject, body["kind"], body["text"], body.get("args"), body.get("replyTo"))
+            if "requests" in body:
+                result = submit_requests(subject, body["requests"])
+            else:
+                result = submit_request(subject, body["kind"], body["text"], body.get("args"), body.get("replyTo"))
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.end_headers()

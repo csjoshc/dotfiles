@@ -36,7 +36,8 @@ brew "starship"
 # Terminal editor (binary `fresh`); config and themes are linked from fresh/.
 brew "fresh-editor"
 
-# av: rendered markdown pages (cmark-gfm) and markdown in a Rex split (glow).
+# av: rendered markdown pages (cmark-gfm), and the panes it opens by default: markdown (glow), HTML (chawan).
+brew "chawan"
 brew "cmark-gfm"
 brew "glow"
 # Browser automation for agents, a CLI; replaces the chrome-devtools and playwright MCP servers.

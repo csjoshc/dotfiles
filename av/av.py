@@ -12,6 +12,7 @@ import argparse
 import json
 import os
 import shlex
+import shutil
 import subprocess
 import sys
 import urllib.parse
@@ -121,6 +122,33 @@ def show(path: Path, agent: str | None) -> dict:
     return result
 
 
+def open_surface(path: Path, args: argparse.Namespace, program: str, target: str | None = None) -> None:
+    """Bind the file to this session, print its page URL, and show it: in a pane beside this
+    one, or in the browser for `--in tab` and when no pane can be opened. The pane is for
+    reading; comments go through the page, which `--in tab` opens. `target` is what the
+    pane's program is given, the page URL when omitted."""
+    server.ensure()
+    result = show(path, args.agent)
+    url = result["url"] + ("?chat=off" if not args.chat else "")
+    # stdout is the URL and nothing else: flushed before the pane starts, and side-pane's
+    # own status line goes to stderr, or a redirected stdout gets it first.
+    print(url, flush=True)
+    if args.place == "split":
+        if not shutil.which(program.split()[0]):
+            print(f"av: {program.split()[0]} is not installed; opening the page in the browser", file=sys.stderr)
+        else:
+            side_pane = HERE.parent / "skills" / "shared" / "scripts" / "side-pane.sh"
+            # `exec` makes the renderer the pane's process: quitting it closes the pane rather
+            # than leaving the shell side-pane would otherwise hold open. A terminal browser
+            # can't run the page's comment script, so it gets the page without the chat panel.
+            shown = shlex.quote(target or result["url"] + "?chat=off")
+            pane = subprocess.run([str(side_pane), "run", f"exec {program} {shown}"], stdout=sys.stderr)
+            if pane.returncode == 0:
+                return
+            print("av: no pane could be opened here; opening the page in the browser", file=sys.stderr)
+    open_url(url)
+
+
 def cmd_doc(args: argparse.Namespace) -> None:
     path = Path(args.file).resolve()
     if not path.is_file():
@@ -128,24 +156,12 @@ def cmd_doc(args: argparse.Namespace) -> None:
     place = args.place
     if place == "here":
         os.execvp("glow", ["glow", "--tui", str(path)])
-    if place == "split":
-        side_pane = HERE.parent / "skills" / "shared" / "scripts" / "side-pane.sh"
-        # `exec` runs glow as the pane's process: q closes the pane rather than leaving
-        # the shell side-pane would otherwise hold open.
-        proc = subprocess.run([str(side_pane), "run", f"exec glow --tui {shlex.quote(str(path))}"])
-        if proc.returncode:
-            die("side-pane could not open (no supported terminal)")
-        return
     if place == "float":
         blk = rex.block() or die("--in float: not running in Rex")
         sess = rex.session() or die("--in float: not running in Rex")
         rex.float_over(sess, blk, path.name, ["glow", "--tui", str(path)])
         return
-    server.ensure()
-    result = show(path, args.agent)
-    url = result["url"] + ("?chat=off" if not args.chat else "")
-    print(url)
-    open_url(url)
+    open_surface(path, args, "glow --tui", str(path))
 
 
 def cmd_page(args: argparse.Namespace) -> None:
@@ -159,11 +175,7 @@ def cmd_page(args: argparse.Namespace) -> None:
         die(f"no such file: {path}")
     if render.kind_of(path) != "page":
         die(f"{path} isn't HTML; use av doc")
-    server.ensure()
-    result = show(path, args.agent)
-    url = result["url"] + ("?chat=off" if not args.chat else "")
-    print(url)
-    open_url(url)
+    open_surface(path, args, "cha")
 
 
 def cmd_send(args: argparse.Namespace) -> None:
@@ -266,13 +278,14 @@ def main() -> None:
 
     doc = sub.add_parser("doc", help="render a markdown file")
     doc.add_argument("file")
-    doc.add_argument("--in", dest="place", choices=["tab", "split", "float", "here"], default="tab")
+    doc.add_argument("--in", dest="place", choices=["tab", "split", "float", "here"], default="split")
     doc.add_argument("--no-chat", dest="chat", action="store_false")
     doc.add_argument("--agent")
     doc.set_defaults(fn=cmd_doc)
 
     page = sub.add_parser("page", help="open an HTML file or URL")
     page.add_argument("file")
+    page.add_argument("--in", dest="place", choices=["tab", "split"], default="split")
     page.add_argument("--no-chat", dest="chat", action="store_false")
     page.add_argument("--agent")
     page.set_defaults(fn=cmd_page)
