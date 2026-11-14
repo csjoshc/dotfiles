@@ -204,6 +204,8 @@ Not links, on purpose:
 - The `reference-transaction` stub (same install rules as `pre-push`) runs `protect-refs` on every local ref update.
   A local `main`, `master` or `dev` may only move to a commit its remote-tracking ref already has, or delete nothing.
   Local merges, commits, `update-ref` and `branch -f` onto it fail; a pull after a reviewed merge passes.
+  A merge or pull of unreviewed work is refused before git writes the working tree, so there is nothing to clean up.
+  A refused cherry-pick, revert, rebase or `am` has changed the tree by then, and the message names its `--abort`.
   A repo with no remote-tracking ref for the branch passes.
   There are no exceptions: `~/dotfiles` is guarded like any other repository.
   A missing guard blocks only protected-branch updates, not every ref update.

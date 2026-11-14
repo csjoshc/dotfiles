@@ -350,7 +350,7 @@ def test_every_guard_protects_the_same_branches():
     root = GATE.parents[2]
     spellings = {
         "bin/guard/protect-branches.sh": r"^\s*(refs/heads/\S+)\) ;;$",
-        "bin/guard/protect-refs.sh": r'case "\$b" in ([\w|]+)\)',
+        "bin/guard/protect-refs.sh": r'^protected\(\) \{ case "\$1" in ([\w|]+)\)',
         "git/template/hooks/reference-transaction": r"refs/heads/\(([\w|]+)\)\$",
         "skills/hooks/merge-gate.py": r"^PROTECTED = \{(.+)\}$",
     }
