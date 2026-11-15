@@ -18,7 +18,6 @@ skills/__pycache__/
 skills/*.pyc
 skills/codex-primary-runtime/
 skills/.system/
-skills/archify
 skills/*/evals/runs/
 skills/.trash/
 

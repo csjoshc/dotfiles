@@ -6,10 +6,9 @@ synced/
 __pycache__/
 *.pyc
 
-# Third-party bundles and bytecode; archify is the install skillshare makes from .metadata.json
+# Third-party bundles and bytecode
 codex-primary-runtime/
 .system/
-/archify
 
 # Eval run outputs
 */evals/runs/

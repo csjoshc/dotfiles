@@ -169,7 +169,7 @@ def test_changed_pinned_file_fails_status_and_apply_reinstalls(box: Box) -> None
 
 
 def test_symlinked_pin_is_replaced_by_an_install(box: Box) -> None:
-    """This machine's old skills/archify link: the same files behind a symlink are not the pinned install."""
+    """An old symlinked install: the same files behind a symlink are not the pinned install."""
     skill = box.repo / "skills/alpha"
     target = box.root / "vendor/alpha"
     shutil.move(skill, target)
@@ -306,14 +306,18 @@ def test_apply_fails_when_install_leaves_the_pin_missing(box: Box) -> None:
     assert not (box.repo / "skills/alpha").exists()
 
 
-@pytest.mark.skipif(not (REPO / "skills/archify").is_dir(),
-                    reason="missing: skillshare install of skills/archify (utils/lib/skills.sh apply)")
+PINNED = sorted(json.loads((REPO / "skills/.metadata.json").read_text())["entries"])
+
+
+@pytest.mark.skipif(any(not (REPO / "skills" / name).is_dir() for name in PINNED),
+                    reason="missing: a pinned skillshare install (utils/lib/skills.sh apply)")
 def test_status_passes_against_the_committed_metadata(box: Box) -> None:
-    """The committed pin matches the install skillshare made from it, hash for hash."""
+    """Every committed pin matches the install skillshare made from it, hash for hash."""
     shutil.rmtree(box.repo / "skills")
     (box.repo / "skills").mkdir()
     shutil.copy2(REPO / "skills/.metadata.json", box.repo / "skills/.metadata.json")
-    shutil.copytree(REPO / "skills/archify", box.repo / "skills/archify", symlinks=False)
+    for name in PINNED:
+        shutil.copytree(REPO / "skills" / name, box.repo / "skills" / name, symlinks=False)
     result = box.run("status")
     assert (result.returncode, result.stdout, result.stderr) == (0, "", "")
 

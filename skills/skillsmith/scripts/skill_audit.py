@@ -410,8 +410,8 @@ def owned(path: Path, root: Path, ignores: tuple[str, ...] = ()) -> bool:
     """Upstream and pack-linked trees are not ours, so they are not audited.
 
     Dot directories and symlinked skill roots are always skipped. `--ignore` names the rest,
-    matching a top-level name or a root-relative path: `skills/archify` is the gitignored install
-    skillshare makes from `skills/.metadata.json`, and auditing it reported 43 FAILs no change here
+    matching a top-level name or a root-relative path: a pinned upstream install is the gitignored
+    copy skillshare makes from `skills/.metadata.json`, and auditing one reports FAILs no change here
     could fix.
     """
     rel = path.relative_to(root)
@@ -429,7 +429,7 @@ def owned_files(directory: Path, ignores: tuple[str, ...] = (), *, root: Path | 
     """Every owned file under directory, with exclusions relative to the audit root.
 
     Nested skills sit below their pack's directory, so discovery has to descend; it must not
-    descend into an ignored install like `archify` (hundreds of files) or a linked pack, which
+    descend into an ignored upstream install (often hundreds of files) or a linked pack, which
     would be walked twice.
     """
     root = root if root is not None else directory

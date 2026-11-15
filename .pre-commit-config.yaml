@@ -54,11 +54,9 @@ repos:
         name: skills compliance
         # The skills tree's own lint: frontmatter, names, refs, hidden unicode, line budget.
         # Scoped to the staged files, so a commit pays for the skills it touches, not the tree.
-        # Non-owned trees stay out: dot dirs and symlinked skills skip themselves, --ignore names
-        # the rest, so the gitignored archify install cannot block a commit here.
-        entry: >-
-          python -B skills/skillsmith/scripts/skill_audit.py skills
-          --ignore archify
+        # Non-owned trees stay out: dot dirs and symlinked skills skip themselves; a pinned
+        # upstream install needs an --ignore here so it cannot block a commit.
+        entry: python -B skills/skillsmith/scripts/skill_audit.py skills
         language: python
         files: ^skills/.*\.md$
       - id: syntax-check

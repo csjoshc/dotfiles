@@ -56,17 +56,18 @@ Run `skillshare sync` to repair, or `utils/lib/skills.sh apply` when a pin is al
 
 A skill written straight into `~/.claude/skills/<name>` or another root is shared only once it is in `skills/`.
 `skillshare collect <target>` (`claude`, `codex`, ...) copies that root's unmanaged skills into the source and asks before writing; `--dry-run` previews.
-Then lint it (`python3 -B skills/skillsmith/scripts/skill_audit.py skills --ignore archify`), commit on a branch and run `skillshare sync`.
+Then lint it (`python3 -B skills/skillsmith/scripts/skill_audit.py skills`), commit on a branch and run `skillshare sync`.
 Private pack skills stay in the pack and its approved native roots; do not collect them.
 
 ### Step 3: Pinned upstream skills
 
 `skills/.metadata.json` is the pin: one entry per upstream skill with its repository, commit and a sha256 per file.
-`skills/archify/` is the install skillshare makes from it, gitignored with no `.git`; `skills/.skillignore` hides a machine's old `.vendor/` clone until it is deleted.
+No skill is pinned today.
+A pinned `skills/<name>/` is the install skillshare makes from it, gitignored with no `.git` and passed to `skill_audit.py --ignore`; `skills/.skillignore` hides a machine's old `.vendor/` clone until it is deleted.
 `skillshare install` with no argument rehydrates every missing entry at its pinned commit.
 skillshare's audit blocks only its CRITICAL class (tag-character payloads): bidi and zero-width characters are HIGH and install, and the no-arg rehydrate prints no audit line at all (reproduced in the aggregate review, 2026-11-08).
 The gate for pinned skills is `utils/lib/skills.sh status|apply`: both refuse a pinned file with zero-width, bidi or tag characters, the same rule `skill_audit.py` applies to owned skills, and `apply` checks again after the rehydrate so a freshly installed pin never reaches `sync`.
-A pin bump is a PR: `skillshare uninstall -g archify`, then `skillshare install -g https://github.com/tt-a1i/archify.git/archify --branch <sha> -y`, then commit the metadata (`-g` is explicit global, so a project config in the cwd cannot redirect the install).
+A pin bump is a PR: `skillshare uninstall -g <name>`, then `skillshare install -g <repo-url>/<subdir> --branch <sha> -y`, then commit the metadata (`-g` is explicit global, so a project config in the cwd cannot redirect the install).
 Never `install --force` or `update --force`: `--force` skips the audit block, and `update <name>` refuses a changed copy anyway.
 A rehydrate rewrites `installed_at` in the metadata; `utils/lib/skills.sh apply` says so when it happens, and that one-line diff is discarded, not committed.
 
