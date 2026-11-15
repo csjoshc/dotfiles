@@ -60,7 +60,7 @@ def audit_process(root, *flags):
 
 
 def test_repository_skills_tree_passes():
-    result = audit_process(SKILLS_ROOT, "--ignore", "archify")
+    result = audit_process(SKILLS_ROOT)
     assert result.returncode == 0, result.stdout + result.stderr
     assert "FAIL: 0" in result.stdout
 
@@ -137,8 +137,8 @@ def test_ignored_directory_is_not_audited(tmp_path):
 
 
 def test_staged_file_in_ignored_copied_pack_is_not_audited(tmp_path):
-    staged = write(tmp_path / "archify" / "SKILL.md", "# no frontmatter\n")
-    result = audit(tmp_path, "--ignore", "archify", str(staged))
+    staged = write(tmp_path / "upstream" / "SKILL.md", "# no frontmatter\n")
+    result = audit(tmp_path, "--ignore", "upstream", str(staged))
     assert result.returncode == 0, result.stdout + result.stderr
     assert "No files in scope" in result.stdout
 

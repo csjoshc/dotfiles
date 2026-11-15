@@ -54,7 +54,7 @@ except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
     sys.exit(f"skills/.metadata.json: {type(exc).__name__}: {exc}")
 for name, hashes in items:
     path = os.path.join(root, name)
-    # islink first: isdir follows the link, and the old skills/archify link is exactly the case to catch.
+    # islink first: isdir follows the link, and a machine's old symlinked install is exactly the case to catch.
     if os.path.islink(path):
         print(f"{name}\tsymlink")
         continue

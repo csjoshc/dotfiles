@@ -434,7 +434,7 @@ Register it once with `dt vault add ~/notes`; a vault per project also registers
   Skills and terminal config use the same branch and PR workflow; there is no separate skills checkout to update.
 - skillshare (https://github.com/runkids/skillshare) makes those links: Brewfile on Mac, `wsl/packages.tsv` on WSL (0.28.2 or newer), a GitHub release download on Windows (unverified).
   Its config is `config/skillshare.yaml`, linked to `~/.config/skillshare/config.yaml` by bootstrap ([Links](#links)); it is hand-written, and `skillshare init` must never run here: it syncs into every tool it detects and points `sources.agents` at `~/dotfiles/agents`.
-  `skills/.metadata.json` pins the upstream skills; `skills/archify/` is the gitignored install `utils/lib/skills.sh apply` makes from it, and `dt` reports link and pin drift through `utils/lib/skills.sh status`.
+  `skills/.metadata.json` pins the upstream skills; each pinned `skills/<name>/` (none today) is the gitignored install `utils/lib/skills.sh apply` makes from it, and `dt` reports link and pin drift through `utils/lib/skills.sh status`.
   Audit with `skillshare sync --dry-run`, repair with `skillshare sync`; procedures and the forbidden commands are in `skills/sync/SKILLS.md`.
 - After skills and private config are in place, reconcile skill links and native MCP bindings using `docs/secrets-summary.md`.
   Bootstrap does not run the legacy MCP generator; do not overwrite scoped native entries with a bulk sync.
