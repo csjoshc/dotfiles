@@ -9,6 +9,7 @@ Install steps are in [setup](./setup.md).
 ## Windows Terminal
 Windows bootstrap neither installs Windows Terminal nor touches its user settings, profiles and shortcuts; WezTerm is the only managed frontend.
 An existing Windows Terminal installation, and anything an earlier bootstrap run wrote there (profile, fragment, bindings), stays until you remove it.
+So does the Start Menu shortcut an earlier run created for its toasts, `%APPDATA%\Microsoft\Windows\Start Menu\Programs\Bootstrap Terminal Notifications.lnk`; nothing uses it now.
 VS Code still gets missing-only Windows defaults and Remote WSL, with login zsh as its Linux terminal profile.
 Existing settings and keybindings are preserved.
 

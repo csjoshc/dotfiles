@@ -121,9 +121,23 @@ export default function(pi) {
                                       '--cwd', str(self.root)]
         if multiplexed:
             self.tmux_socket = str(self.root / 'tmux.sock')
-            self.addCleanup(lambda: subprocess.run(['tmux', '-S', self.tmux_socket, 'kill-server'],
-                                                   capture_output=True, timeout=5))
-            args = ['tmux', '-S', self.tmux_socket, '-f',
+            tmux = ['tmux', '-S', self.tmux_socket]
+
+            def stop_server():
+                # kill-server returns before OMP has exited, and OMP still writes under HOME on its
+                # way out: the temporary tree is removed only once the pane's process group is gone.
+                group = subprocess.run([*tmux, 'display-message', '-p', '-t', 'images', '#{pane_pid}'],
+                                       capture_output=True, text=True, timeout=5).stdout.strip()
+                subprocess.run([*tmux, 'kill-server'], capture_output=True, timeout=5)
+                deadline = time.monotonic() + 5
+                while group and time.monotonic() < deadline:
+                    try:
+                        os.killpg(int(group), 0)
+                    except (ProcessLookupError, PermissionError):
+                        return  # macOS reports EPERM for a group that holds only unreaped zombies.
+                    time.sleep(.05)
+            self.addCleanup(stop_server)
+            args = [*tmux, '-f',
                     str(Path(__file__).resolve().parents[2] / 'wsl/tmux.conf'),
                     'new-session', '-s', 'images', shlex.join(args)]
         self.proc = subprocess.Popen(args, env=env, cwd=self.root,
