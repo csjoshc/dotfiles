@@ -207,15 +207,13 @@ def test_status_warns_when_the_baseline_log_is_of_no_tree_the_branch_holds(root)
             log.write_text(f"{line}\nsuite output\n")
         seen, warning = hand_built.baseline_seen(state), BASELINE[state].format(log=log)
         assert warnings(facts, seen) == ([warning] if warning else []), state
-        # Git is asked for the branch's trees only where the record holds them; the rest is read from the log.
-        if seen.held is None:
-            assert todo.observe_baseline(facts) == seen, state
-    # With no origin/HEAD the commit where the feature left the default branch is unknown: only the tip counts.
-    adrift = build(root, feature_tip=hand_built.CANDIDATE, default="")
-    log.write_text(f"state={hand_built.TIP_TREE}\n")
-    seen = todo.observe_baseline(adrift)
-    assert seen == todo.BaselineSeen(first=f"state={hand_built.TIP_TREE}")
-    assert warnings(adrift, seen) == [STALE.format(first=f"state={hand_built.TIP_TREE}", tree=hand_built.TREE)]
+        # A log that is not there is seen as such, and Git is asked nothing about it.
+        if line is None:
+            assert todo.observe_baseline(facts) == seen
+    # A log of the commit where the feature left the default branch counts only while the trees the branch
+    # holds are known. Without origin/HEAD they are not read (test_todo_git.py), and only the tip counts.
+    earlier = todo.BaselineSeen(first=f"state={hand_built.TIP_TREE}", tree=hand_built.TREE)
+    assert warnings(facts, earlier) == [STALE.format(first=f"state={hand_built.TIP_TREE}", tree=hand_built.TREE)]
     # A feature that is no linked worktree has no tree to compare the log with: nothing is read, nothing warned.
     hand_built.drive_files(root / "unlinked", "never-added")
     unlinked = build(root / "unlinked", "never-added")

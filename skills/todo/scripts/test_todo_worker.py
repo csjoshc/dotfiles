@@ -319,6 +319,22 @@ def test_an_unsafe_resume_refuses_with_its_reason(root, problem):
     assert refusal(root, ["A"], {"A": (state, files)}, gone=True) == reason.format(**paths(root))
 
 
+@pytest.mark.parametrize("builder", ["running", "returned"])
+def test_a_worker_that_is_gone_is_recut_only_once_its_builder_is_said_to_be_gone(root, builder):
+    # red-first: exempt preservation; dispatch gave these refusals before this test; none held them
+    dispatched(root, "Builder-Result: BUILD fix" if builder == "returned" else "")
+    # The worker directory is gone and Git lists nothing for it; the branch is still there.
+    branch_only: dict[str, tuple[str, dict[str, Any]]] = {"A": ("branch-only", {})}
+    assert refusal(root, ["A"], branch_only) == (
+        "A: missing worker recovery needs --gone" if builder == "returned"
+        else "A: missing worker; confirm builder gone with --gone")
+    (change,) = plan(root, ["A"], branch_only, gone=True)
+    assert (change.operation, change.updates["Dispatches"]) == ("recover", "2")
+    # With the branch gone too there is nothing to recut the worker from, whatever the agent says.
+    for gone in (False, True):
+        assert refusal(root, ["A"], {"A": ("absent", {})}, gone=gone) == "A: missing owned branch feature-a"
+
+
 def test_files_must_stay_inside_the_feature_and_name_their_covering_tests(root):
     # red-first: exempt preservation; what dispatch refused and planned for these Files before the split
     new: dict[str, tuple[str, dict[str, Any]]] = {"A": ("absent", {}), "B": ("absent", {})}

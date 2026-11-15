@@ -370,32 +370,32 @@ class FeatureSeen:
     is_dir: bool | None = None
     branch: str | None = None  # "" when HEAD is detached
     tip: str | None = None
-    tree: str | None = None  # the tip's tree
     dirty: bool | None = None
 
 
 @dataclass(frozen=True)
 class BaselineSeen:
-    """What status read of the Baseline-Log; baseline_warning() judges it."""
+    """What status read of the Baseline-Log and of the trees it may name; baseline_warning() judges it."""
     first: str | None  # the log's first line; None when the log cannot be read
+    tree: str | None = None  # the feature tip's tree; not read without a log
     # The trees of the commits the feature added, and of the commit where it left the default branch.
     held: tuple[str, ...] | None = None
 
 
 @dataclass(frozen=True)
 class WorkerSeen:
-    """What Git and the disk show of one ticket's worker path and branch; judge_worker() judges it. None: not
-    read. No Git command runs inside the path until check_ownership() finds it is the ticket's own."""
+    """What Git and the disk show of one ticket's worker path and branch. observe_worker() fills what
+    judge_ownership() judges, and observe_work() the rest, for judge_worker(). None: not read."""
     exists: bool  # the worker path is on disk
     tip: str  # the ticket branch's commit; "" when there is no such branch
     git_file: bool | None = None  # the path holds a .git file, as a linked worktree does
     branch: str | None = None  # checked out in the worker path; "" when HEAD is detached
     dirty: bool | None = None
     commits: tuple[str, ...] | None = None  # the commits past Base, each followed by its parents
+    message: str | None = None  # the newest of those commits' message; None when there is none
     reviewed: tuple[str, ...] | None = None  # the returned commit, followed by its parents
     rebased: tuple[str, ...] | None = None  # the commits past the feature tip, each followed by its parents
     patch_ids: tuple[str, str] | None = None  # of the reviewed and the rebased commit; "" for an empty patch
-    message: str | None = None  # the branch commit's message, as `git log --format=%B` prints it
     current_report: bytes | None = None  # the report in the worker; None when it has none
     archived_report: bytes | None = None  # this attempt's archived report, read when a Report is recorded
     landing_exit: str | None = None  # the recorded Landing-Log's exit sidecar; None unless both files exist
@@ -484,7 +484,6 @@ class Facts:
     header: dict[str, str] = field(default_factory=dict)
     feature_errors: tuple[str, ...] = ()
     feature_tip: str = ""
-    feature_tree: str = ""
     default_ref: str = ""
     prd: Path | None = None
     templates: str = ""
@@ -499,11 +498,13 @@ class Facts:
 
 @dataclass
 class Worker:
-    """What judge_worker() concludes about a ticket's worker from a WorkerSeen; the planners read this."""
+    """What judge_ownership() and judge_worker() conclude about a ticket's worker from a WorkerSeen; the
+    planners read this."""
     path: Path
     branch: str
     exists: bool = False
     registered: bool = False
+    owned: bool = False  # the path is the ticket's own worktree: a Git command may run inside it
     tip: str = ""
     count: int = 0
     errors: list[str] = field(default_factory=list)
@@ -747,7 +748,7 @@ GIT_SHAPES: tuple[tuple[GitToken, ...], ...] = (
     ("rev-list", "--parents", any_ref),
     ("rev-list", "--count", any_ref),
     ("rev-list", "--parents", "-n", "1", full_sha),
-    ("log", "-1", "--format=%B", full_sha),
+    ("log", "-z", "--format=%H %P%n%B", any_ref),
     ("log", "--boundary", "--format=%T", any_ref),
     ("status", "--porcelain"),
     ("status", "--porcelain=v2", "--branch", "--untracked-files=all"),
@@ -988,8 +989,7 @@ def observe_drive(dag: Path, header: dict[str, str]) -> tuple[list[dict[str, str
     if not seen.is_dir:
         return worktrees, seen
     branch, tip, dirty = tree_state(feature)
-    return worktrees, replace(seen, branch=branch, tip=tip, dirty=dirty,
-                              tree=run(feature, "rev-parse", "HEAD^{tree}").strip())
+    return worktrees, replace(seen, branch=branch, tip=tip, dirty=dirty)
 
 
 def feature_errors(header: dict[str, str], primary: Path, seen: FeatureSeen) -> tuple[str, ...]:
@@ -1017,8 +1017,7 @@ def drive_facts(dag: Path, header: dict[str, str], entries: list[tuple[str, str 
     prd = dag.parent / "PRD.md"
     facts = Facts(
         tickets=load_tickets(primary, entries), primary=primary, dag=dag, header=header,
-        feature_errors=feature_errors(header, primary, seen), feature_tip=seen.tip or "",
-        feature_tree=seen.tree or "", default_ref=seen.default,
+        feature_errors=feature_errors(header, primary, seen), feature_tip=seen.tip or "", default_ref=seen.default,
         prd=prd if prd.is_file() else None, worktrees=worktrees,
     )
     for ticket in facts.tickets:
@@ -1180,15 +1179,17 @@ def worker_report(worktree: Path, ticket_id: str) -> Path:
 def gather_write(facts: Facts, ids: list[str], records: list[Record] | None = None) -> None:
     """Add what a write verb needs to facts: the time, and what write_facts() composes from the observers."""
     facts.now = datetime.now(UTC).isoformat(timespec="microseconds")
-    write_facts(facts, ids, records, observe_write, observe_scope, observe_worker)
+    write_facts(facts, ids, records, observe_write, observe_scope, observe_worker, observe_work)
 
 
 def write_facts(facts: Facts, ids: list[str], records: list[Record] | None,
                 write_seen: Callable[[Facts], WriteSeen],
                 scope_seen: Callable[[Facts, Ticket], tuple[str, str] | None],
-                worker_seen: Callable[[Facts, Ticket], WorkerSeen]) -> None:
+                worker_seen: Callable[[Facts, Ticket], WorkerSeen],
+                work_seen: Callable[[Facts, Ticket, Worker, WorkerSeen], WorkerSeen]) -> None:
     """Add to facts the drive-wide refusals, the declared Files and each selected worker, judged from what
-    the observers return. With records, only workers a RESULT line names; a non-COMPLETE one needs only its report."""
+    the observers return. With records, only workers a RESULT line names; a non-COMPLETE one needs only its report.
+    A worker is read in two looks: work_seen reads inside its path only once the first look shows it is owned."""
     selected = selected_tickets(facts, ids)
     outcomes = {record.id: record.outcome for record in records or [] if record.role == "RESULT"}
     facts.write_errors.extend(drive_write_errors(facts, write_seen(facts)))
@@ -1198,8 +1199,10 @@ def write_facts(facts: Facts, ids: list[str], records: list[Record] | None,
                                     if not t.gate and t.fields.get("Files") and not t.fields.get("Landed")})
     for ticket in selected:
         if records is None or outcomes.get(ticket.id) == Result.COMPLETE:
-            facts.workers_seen[ticket.id] = worker_seen(facts, ticket)
-            facts.workers[ticket.id] = judge_worker(facts, ticket, facts.workers_seen[ticket.id])
+            seen = worker_seen(facts, ticket)
+            worker = judge_ownership(facts, ticket, seen)
+            seen = facts.workers_seen[ticket.id] = work_seen(facts, ticket, worker, seen)
+            facts.workers[ticket.id] = judge_worker(facts, ticket, worker, seen)
         elif ticket.id in outcomes:
             facts.workers[ticket.id] = returned_worker(facts, ticket)
 
@@ -1286,35 +1289,46 @@ def dispatch_attempt(ticket: Ticket) -> str:
 
 
 def observe_worker(facts: Facts, ticket: Ticket) -> WorkerSeen:
-    """Read only: what Git and the disk show of a ticket's worker. No command runs inside the path before
-    check_ownership() finds it is the ticket's own; the rebase and message reads wait for the checks that need them."""
+    """Read only, the first look: what judge_ownership() needs to tell whose the worker path is. Nothing runs
+    inside the path."""
     path, branch = worker_identity(facts, ticket)
-    worker = Worker(path, branch)
-    attempt = dispatch_attempt(ticket)
-    check_landing_attempt(ticket, worker, int(attempt))
     seen = WorkerSeen(
         exists=path.exists(),
         tip=run(facts.primary, "rev-parse", "--verify", f"refs/heads/{branch}", allowed=(0, 128)).strip())
-    if seen.exists and worker_registrations(facts, worker):
+    if seen.exists and worker_registrations(facts, path, branch):
         seen = replace(seen, git_file=(path / ".git").is_file())
-    if check_ownership(facts, ticket, worker, seen):
-        inside, _, dirty = tree_state(path)
+    return seen
+
+
+def judge_ownership(facts: Facts, ticket: Ticket, seen: WorkerSeen) -> Worker:
+    """The worker rules that need only the first look: a recorded Landing-Log is of this ticket's attempts, and
+    the path is the ticket's own worktree. Problems collect in worker.errors."""
+    path, branch = worker_identity(facts, ticket)
+    worker = Worker(path, branch, exists=seen.exists, tip=seen.tip)
+    check_landing_attempt(ticket, worker, int(dispatch_attempt(ticket)))
+    worker.owned = check_ownership(facts, ticket, worker, seen)
+    return worker
+
+
+def observe_work(facts: Facts, ticket: Ticket, worker: Worker, seen: WorkerSeen) -> WorkerSeen:
+    """Read only, the second look: the rest of what judge_worker() judges. A Git command runs inside the path
+    only when judge_ownership() found it owned, and the rebase is read only after this attempt's failed landing."""
+    if worker.owned:
+        inside, _, dirty = tree_state(worker.path)
         seen = replace(seen, branch=inside, dirty=dirty)
     base = ticket.fields.get("Base", facts.feature_tip)
     if seen.tip:
         commit_sha(base, "Base")
-        seen = replace(
-            seen, commits=tuple(run(facts.primary, "rev-list", "--parents", f"{base}..{seen.tip}").splitlines()))
+        history = run(facts.primary, "log", "-z", "--format=%H %P%n%B", f"{base}..{seen.tip}")
+        commits = [commit.split("\n", 1) for commit in history.split("\0") if commit]
+        seen = replace(seen, commits=tuple(commit[0].strip() for commit in commits),
+                       message=commits[0][1] if commits else None)
         if not sits_on(seen, base) and worker.current_failure:
             seen = observe_rebase(facts, ticket, seen)
-        worker.tip = seen.tip
-        check_branch_shape(facts, ticket, worker, seen)
-        if worker.count == 1:
-            seen = replace(seen, message=run(facts.primary, "log", "-1", "--format=%B", seen.tip))
-    current = no_symlinks(worker_report(path, ticket.id), facts.primary)
+    current = no_symlinks(worker_report(worker.path, ticket.id), facts.primary)
     if current.is_file():
         seen = replace(seen, current_report=current.read_bytes())
-    archive = report_archive(facts, ticket, attempt)
+    archive = report_archive(facts, ticket, dispatch_attempt(ticket))
     if ticket.fields.get("Report"):
         absolute(ticket.fields["Report"], "Report")
         if archive.is_file():
@@ -1326,20 +1340,16 @@ def observe_worker(facts: Facts, ticket: Ticket) -> WorkerSeen:
     return seen
 
 
-def judge_worker(facts: Facts, ticket: Ticket, seen: WorkerSeen) -> Worker:
-    """Everything dispatch, record and land check about a ticket's worker. Problems collect in worker.errors;
-    the branch and dirty checks apply only to a worker whose ownership checks found nothing."""
-    path, branch = worker_identity(facts, ticket)
-    worker = Worker(path, branch, exists=seen.exists, tip=seen.tip)
-    attempt = dispatch_attempt(ticket)
-    check_landing_attempt(ticket, worker, int(attempt))
-    if check_ownership(facts, ticket, worker, seen):
-        if seen.branch != branch:
-            worker.errors.append(f"worker is on another branch: {path}")
+def judge_worker(facts: Facts, ticket: Ticket, worker: Worker, seen: WorkerSeen) -> Worker:
+    """Everything else dispatch, record and land check about a ticket's worker, from the second look. The
+    branch and dirty checks apply only to an owned worker, and a message counts only for a branch of one commit."""
+    if worker.owned:
+        if seen.branch != worker.branch:
+            worker.errors.append(f"worker is on another branch: {worker.path}")
         worker.dirty = bool(seen.dirty)
     check_branch_shape(facts, ticket, worker, seen)
-    worker.planning_ids = planning_ids(facts, seen.message or "")
-    load_reports(facts, ticket, worker, attempt, seen)
+    worker.planning_ids = planning_ids(facts, seen.message or "") if worker.count == 1 else ()
+    load_reports(facts, ticket, worker, dispatch_attempt(ticket), seen)
     check_landing_log_files(facts, ticket, worker, seen)
     return worker
 
@@ -1356,11 +1366,11 @@ def check_landing_attempt(ticket: Ticket, worker: Worker, attempt: int) -> None:
         worker.current_failure = int(match[1]) == attempt
 
 
-def worker_registrations(facts: Facts, worker: Worker) -> list[dict[str, str]]:
+def worker_registrations(facts: Facts, path: Path, branch: str) -> list[dict[str, str]]:
     """What Git's worktree list holds for the worker's path or for its branch. Only a path one of them
     names is looked into for a .git file, so the observer asks here as check_ownership() does."""
-    return [item for item in facts.worktrees if Path(item["worktree"]).resolve() == worker.path
-            or item.get("branch") == f"refs/heads/{worker.branch}"]
+    return [item for item in facts.worktrees if Path(item["worktree"]).resolve() == path
+            or item.get("branch") == f"refs/heads/{branch}"]
 
 
 def check_ownership(facts: Facts, ticket: Ticket, worker: Worker, seen: WorkerSeen) -> bool:
@@ -1370,7 +1380,7 @@ def check_ownership(facts: Facts, ticket: Ticket, worker: Worker, seen: WorkerSe
     if fields.get("Stage") != Stage.NEW or fields.get("Worktree") or fields.get("Branch"):
         if fields.get("Worktree") != str(path) or fields.get("Branch") != branch:
             worker.errors.append(f"worker ownership differs: expected {path} on {branch}")
-    registrations = worker_registrations(facts, worker)
+    registrations = worker_registrations(facts, path, branch)
     if registrations:
         worker.registered = True
         if (len(registrations) != 1 or registrations[0]["worktree"] != str(path)
@@ -2512,18 +2522,19 @@ def next_action(facts: Facts, ticket: Ticket, state: TicketState) -> str:
 
 
 def observe_baseline(facts: Facts) -> BaselineSeen | None:
-    """Read only: the Baseline-Log's first line, and the trees the feature branch holds when that line names
-    another tree than the tip's. None for a feature whose tree was not read."""
-    if not facts.feature_tree:
+    """Read only: the Baseline-Log's first line, the feature tip's tree, and the trees the feature branch holds
+    when that line names another tree than the tip's. None for a feature that was not read."""
+    if not facts.feature_tip:
         return None
     try:
         with Path(facts.header["Baseline-Log"]).open("rb") as stream:
             first = stream.readline().decode("utf-8", "replace").strip()
     except OSError:
         return BaselineSeen(first=None)
-    if first == f"state={facts.feature_tree}" or not facts.default_ref:
-        return BaselineSeen(first)
-    return BaselineSeen(first, tuple(run(
+    seen = BaselineSeen(first, run(facts.primary, "rev-parse", f"{facts.feature_tip}^{{tree}}").strip())
+    if first == f"state={seen.tree}" or not facts.default_ref:
+        return seen
+    return replace(seen, held=tuple(run(
         facts.primary, "log", "--boundary", "--format=%T", f"{facts.default_ref}..{facts.feature_tip}",
         allowed=(0, 128)).split()))
 
@@ -2533,14 +2544,14 @@ def baseline_warning(facts: Facts, seen: BaselineSeen | None) -> str:
     hand. A landing only adds a commit on top of the tree the log tested, so the log stays the branch's
     list of known failures; a rebase rewrites those commits, and the log is then of a tree the branch
     no longer holds."""
-    if not facts.feature_tree or seen is None:
+    if seen is None:
         return ""
     if seen.first is None:
         return f"missing Baseline-Log: {Path(facts.header['Baseline-Log'])}"
-    if seen.first in {f"state={tree}" for tree in (facts.feature_tree, *(seen.held or ()))}:
+    if seen.first in {f"state={tree}" for tree in (seen.tree, *(seen.held or ()))}:
         return ""
     return (f"Baseline-Log is stale: its first line is {seen.first[:80]!r}, the tree of neither the feature tip "
-            f"(state={facts.feature_tree}) nor an earlier commit the branch holds; run the baseline on the tip, "
+            f"(state={seen.tree}) nor an earlier commit the branch holds; run the baseline on the tip, "
             "or name a finished log of that tree")
 
 
