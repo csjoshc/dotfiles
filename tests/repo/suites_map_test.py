@@ -196,4 +196,8 @@ def test_a_tidy_edit_runs_the_git_group_without_the_bootstrap_files():
     selection = selected("git/tidy.py")
     assert selection.groups == ("git", "repo", "skills", "wsl")
     # /todo's cleanup borrows tidy's guards: the real-git file runs them, and so do the landing rules on hand-built records.
-    assert planned("git/tidy.py").skills == ("skills/todo/scripts/test_todo_git.py", "skills/todo/scripts/test_todo_landing.py")
+    assert planned("git/tidy.py").skills == (
+        "skills/todo/scripts/test_todo_git.py",
+        "skills/todo/scripts/test_todo_landing.py",
+        "skills/todo/scripts/test_todo_landing_files.py",
+    )

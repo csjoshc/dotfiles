@@ -1,7 +1,7 @@
 """todo.py's record rules on records built by hand: no Git, no process.
 
-hand_built.py holds the records; test_todo_git.py checks that a real repository gives the same ones.
-The expected texts are what record printed for these states when the worker inspection still ran Git itself.
+hand_built.py holds the records; test_todo_git.py checks that the rules conclude the same from a real
+repository in each state. The expected texts are what record prints for these states.
 """
 
 import importlib

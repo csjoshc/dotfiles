@@ -3,7 +3,7 @@
 The repository is the one test_todo_git.py builds for real: a primary `repo` on main and two linked
 worktrees, `feature` and `other`, each on a branch of its own name, all at one commit.
 The pure test files give these records to the rules. test_todo_git.py puts the real repository into
-each state and requires the observer to return the same record, so a record Git can never produce fails there.
+each state and requires the rules to conclude the same from what the observers read there.
 Imported by the tests beside it, which put this directory on sys.path first.
 """
 

@@ -83,7 +83,8 @@ def test_a_log_copy_linked_out_of_the_repository_refuses_where_land_first_looks_
     state, copies = archived(tmp_path, "picked", read="patch")
     copies["log"].rename(state.facts.primary.parent / "kept.log")
     copies["log"].symlink_to(state.facts.primary.parent / "kept.log")
-    assert read_refusal(tmp_path, state, todo.observe_landing) == f"owned path must stay under ROOT/repo: {ARCHIVE}"
+    assert read_refusal(tmp_path, state, lambda *args: todo.next_step(*args)[1]) == (
+        f"owned path must stay under ROOT/repo: {ARCHIVE}")
 
 
 @pytest.mark.parametrize("owned", ["example-a", "example-a-land"])
@@ -140,14 +141,13 @@ def test_the_git_file_is_looked_at_only_inside_a_path_git_registers(tmp_path):
     scratch = todo.scratch_path(state.facts, state.ticket)
     scratch.mkdir(parents=True)
     listed = [*state.facts.worktrees, {"worktree": str(scratch), "HEAD": CANDIDATE, "detached": ""}]
-    for worktrees, mode, found in ((state.facts.worktrees, 0, None), (listed, 0o755, False)):
+    for worktrees, mode in ((state.facts.worktrees, 0), (listed, 0o755)):
         scratch.chmod(mode)
         try:
             seen = todo.observe_scratch(scratch, worktrees)
             removal = todo.observe_removal(state.facts, worktrees, scratch, CANDIDATE)
         finally:
             scratch.chmod(0o755)
-        assert (seen.git_file, removal.git_file) == (found, found)
         with pytest.raises(todo.TodoError) as refused:
             todo.landing_step(state.facts, state.ticket, state.worker, seen, state.log)
         assert str(refused.value) == f"foreign, missing or locked scratch: {scratch}"

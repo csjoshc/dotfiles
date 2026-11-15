@@ -1,7 +1,7 @@
 """todo.py's drive and feature rules on records built by hand: no Git, no process.
 
-hand_built.py holds the records; test_todo_git.py checks that a real repository gives the same ones.
-The expected texts are what the verbs printed for these states when gather() still judged what it read.
+hand_built.py holds the records; test_todo_git.py checks that the rules conclude the same from a real
+repository in each state. The expected texts are what the verbs print for these states.
 """
 
 import importlib

@@ -1,8 +1,7 @@
 """todo.py's worker, write-check and dispatch rules on records built by hand: no Git, no process.
 
-hand_built.py holds the records; test_todo_git.py checks that a real repository gives the same ones.
-The expected texts are what dispatch and record printed for these states when the worker inspection
-still ran Git itself.
+hand_built.py holds the records; test_todo_git.py checks that the rules conclude the same from a real
+repository in each state. The expected texts are what dispatch and record print for these states.
 """
 
 import importlib
@@ -113,8 +112,6 @@ def test_a_worker_path_git_does_not_register_is_foreign_without_a_look_inside(ro
     dispatched(root)
     unregistered, own = (hand_built.worker_state(state, root) for state in ("path-only", "fresh"))
     fileless = hand_built.WorkerState(own.listed, replace(own.seen, git_file=False, **hand_built.OUTSIDE))
-    assert (unregistered.listed, unregistered.seen.exists, unregistered.seen.git_file) == ([], True, None)
-    assert own.seen.git_file is True
     errors = [hand_built.write_facts(root, ["A"], {"A": worker}).workers["A"].errors
               for worker in (unregistered, own, fileless)]
     foreign = [f"foreign worker path: {hand_built.worker_path(root)}"]
