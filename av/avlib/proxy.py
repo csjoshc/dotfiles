@@ -1,0 +1,198 @@
+"""The app proxy's decisions, as plain functions: which upstream av may forward to, which request is
+refused for its Origin, which headers each side gets, and where a redirect points. No socket, no
+registry read and no environment read here: av's ports, the frame host and the shell's origin come in
+as arguments. The transport that moves the bytes calls these in a fixed order.
+
+A running app is shown in a frame under a page's own hostname, as an HTML file is (content.py). The
+frame host, `<page id>.localhost:<content port>`, forwards each request to the app, the upstream."""
+
+from __future__ import annotations
+
+import ipaddress
+from collections.abc import Collection
+from urllib.parse import urlsplit
+
+# Headers as they were sent: a name can repeat, and the order is kept.
+Headers = list[tuple[str, str]]
+
+# The header every listener of av answers with. `upstream_origin` refuses av's own ports; this is the
+# second guard, for an av server started on other ports.
+MARKER = "X-Av-Listener"
+
+_LOOPBACK_V4 = ipaddress.ip_network("127.0.0.0/8")
+
+_FRAMING = frozenset({
+    "content-security-policy",
+    "content-security-policy-report-only",
+    "x-frame-options",
+})
+
+_HOP_BY_HOP = frozenset({
+    "connection",
+    "keep-alive",
+    "proxy-authenticate",
+    "proxy-authorization",
+    "te",
+    "trailer",
+    "transfer-encoding",
+    "upgrade",
+})
+
+
+def loopback(host: str) -> str | None:
+    """The one spelling of a loopback host, or None for any other host. `host` is as urlsplit gives
+    it: lower case, no brackets. `localhost`, 127.0.0.1 and ::1 are one host, spelled `localhost`.
+    Any other 127.x.x.x address is a host of its own, since another service can listen there. Only
+    these spellings count, and nothing is looked up: a name can point anywhere, and can change after
+    it was checked."""
+    if host in ("localhost", "127.0.0.1", "::1"):
+        return "localhost"
+    try:
+        address = ipaddress.IPv4Address(host)
+    except ValueError:  # a name, or an address not written as four decimal parts
+        return None
+    return host if address in _LOOPBACK_V4 else None
+
+
+def _http_authority(url: str) -> tuple[str, int] | None:
+    """(host, port) of an absolute http:// URL, the host as urlsplit gives it and the port 80 when the
+    URL names none. None for another scheme, no host, a user name, or a port that is no port."""
+    try:
+        parts = urlsplit(url)
+        port = parts.port
+    except ValueError:  # a bracket with no IPv6 address in it, or a port out of range
+        return None
+    if parts.scheme != "http" or not parts.hostname or "@" in parts.netloc or port == 0:
+        return None
+    return parts.hostname, port or 80
+
+
+def upstream_origin(url: str, av_ports: Collection[int]) -> str | None:
+    """The origin of the app a URL names, when av may forward to it: `http://` on a loopback host, by
+    one of the spellings `loopback` takes, on a port that is not one of av's own. None for any other
+    URL. The origin is built from what was checked, so the transport connects to the host and port
+    this decision was made about, not to a second reading of the URL. Port 80 is not named in it,
+    as a browser writes an origin."""
+    authority = _http_authority(url)
+    if authority is None or loopback(authority[0]) is None or authority[1] in av_ports:
+        return None
+    host, port = authority
+    name = f"[{host}]" if ":" in host else host
+    return f"http://{name}" if port == 80 else f"http://{name}:{port}"
+
+
+def _values(headers: Headers, name: str) -> list[str]:
+    """Each value of the header `name`, in the order sent. Header names compare without regard to case."""
+    return [value for sent, value in headers if sent.lower() == name.lower()]
+
+
+def from_av(headers: Headers) -> bool:
+    """Whether an answer carries av's marker header, whatever its value: it came from one of av's own
+    listeners, and such an answer is never passed on."""
+    return bool(_values(headers, MARKER))
+
+
+def origin_ok(headers: Headers, frame_host: str) -> bool:
+    """Whether a request to a frame host may be forwarded, by its Origin alone: no Origin, or the
+    frame host's own. A WebSocket upgrade gets the same rule, since a browser sends its Origin with
+    one. Any other Origin is another site's page asking for the app, and is refused before the
+    upstream hears of it."""
+    return all(origin == f"http://{frame_host}" for origin in _values(headers, "Origin"))
+
+
+def _bare(value: str) -> str:
+    """A header value as it is compared: in lower case and without its parameters."""
+    return value.partition(";")[0].strip().lower()
+
+
+def _listed(headers: Headers, name: str) -> set[str]:
+    """What the header `name` lists: each comma-separated part of each of its values."""
+    return {_bare(part) for value in _values(headers, name) for part in value.split(",")}
+
+
+def _hop_by_hop(headers: Headers) -> set[str]:
+    """The names, in lower case, of the headers that are for one connection and not for the far end:
+    the fixed ones, and each one a Connection header names."""
+    return {*_HOP_BY_HOP, *_listed(headers, "Connection")}
+
+
+def _moved(url: str, origin: str, to: str) -> str:
+    """`url` on the origin `to` when it is on `origin`, with what follows the origin kept to the
+    letter; any other `url` unchanged."""
+    rest = url[len(origin) :]
+    return to + rest if url.startswith(origin) and rest[:1] in ("", "/", "?", "#") else url
+
+
+def is_upgrade(headers: Headers) -> bool:
+    """Whether a request asks to become a WebSocket: `Upgrade: websocket`, and a Connection header
+    that names `upgrade`."""
+    return "websocket" in _listed(headers, "Upgrade") and "upgrade" in _listed(headers, "Connection")
+
+
+def is_document(headers: Headers) -> bool:
+    """Whether a request is for a document, what a frame or a tab shows: Sec-Fetch-Dest says so, and
+    for a client that sends none, an Accept that names text/html."""
+    wanted = _listed(headers, "Sec-Fetch-Dest")
+    if wanted:
+        return not wanted.isdisjoint(("document", "iframe", "frame"))
+    return "text/html" in _listed(headers, "Accept")
+
+
+def request_headers(headers: Headers, frame_host: str, upstream: str) -> Headers:
+    """The headers the upstream gets for a request that came to a frame host, `upstream` being its
+    origin as `upstream_origin` gave it. Hop-by-hop headers are gone, but an upgrade keeps Connection and
+    Upgrade, which its handshake is made of. Host is the upstream's own, since a dev server checks
+    it. An Origin or a Referer that names the frame host names the upstream, as if the page had been
+    opened there. A document request asks for an unencoded body, so the bridge tag can be added to
+    it. Every other header is as it was sent, in the order sent."""
+    frame = f"http://{frame_host}"
+    document = is_document(headers)
+    gone = _hop_by_hop(headers) | {"host"}
+    if is_upgrade(headers):
+        gone -= {"connection", "upgrade"}
+    if document:
+        gone.add("accept-encoding")
+    out = [("Host", upstream.removeprefix("http://"))]
+    for name, value in headers:
+        lower = name.lower()
+        if lower in gone:
+            continue
+        if lower == "origin" and value == frame:
+            value = upstream
+        elif lower == "referer":
+            value = _moved(value, frame, upstream)
+        out.append((name, value))
+    return [*out, ("Accept-Encoding", "identity")] if document else out
+
+
+def is_html(headers: Headers) -> bool:
+    """Whether an answer is an HTML document: its Content-Type has the media type text/html, whatever
+    its parameters or letter case."""
+    return {_bare(value) for value in _values(headers, "Content-Type")} == {"text/html"}
+
+
+def response_headers(headers: Headers, shell_origin: str) -> Headers:
+    """The headers the client gets for an answer of the upstream. Hop-by-hop headers are gone. On an
+    HTML document, what the app says about framing and its whole CSP are gone too, and one policy
+    lets the page's shell alone put it in a frame: the form a file page gets. The whole CSP, so that
+    no script-src of the app stops the bridge. Any other answer keeps them as the upstream sent them."""
+    gone = _hop_by_hop(headers)
+    if not is_html(headers):
+        return [(name, value) for name, value in headers if name.lower() not in gone]
+    gone |= _FRAMING
+    kept = [(name, value) for name, value in headers if name.lower() not in gone]
+    return [*kept, ("Content-Security-Policy", f"frame-ancestors {shell_origin}")]
+
+
+def redirect(location: str, upstream: str, frame_host: str) -> str:
+    """Where a redirect of the upstream points for the client. A Location on the upstream's own
+    origin, under any spelling of its loopback host, points at the frame host with its path, query
+    and fragment kept, so the app stays in its frame. Any other is unchanged: a relative one stays
+    on the frame host as it is, and one to another service leaves it, which the shell reports."""
+    to, own = _http_authority(location), _http_authority(upstream)
+    if to is None or own is None or to[1] != own[1]:
+        return location
+    # One host under each of its loopback spellings; any other host has only its own.
+    if (loopback(to[0]) or to[0]) != (loopback(own[0]) or own[0]):
+        return location
+    return urlsplit(location)._replace(netloc=frame_host).geturl()

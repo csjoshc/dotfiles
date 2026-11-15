@@ -73,6 +73,7 @@
   "av/avlib/render.py",
   "theme/palette.json",
 ]
+"tests/av/proxy_test.py" = ["av/avlib/proxy.py"]
 "tests/av/registry_test.py" = [
   "av/avlib/core.py",
   "av/avlib/registry.py",
