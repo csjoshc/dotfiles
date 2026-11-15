@@ -18,6 +18,7 @@
 "skills/shared/scripts/test_longrun.py" = ["skills/shared/scripts/*"]
 "skills/shared/test_credential_exec.py" = ["skills/shared/credential_exec.py"]
 "skills/skillsmith/test_skill_audit.py" = ["skills/*"]
+"skills/stop-slop/scripts/test_prose_check.py" = ["skills/stop-slop/scripts/*"]
 "skills/tdd/scripts/test_red_first.py" = ["skills/tdd/scripts/*"]
 "skills/tdd/scripts/test_spawn_profile.py" = ["skills/tdd/scripts/spawn_profile.py"]
 "skills/todo/evals/golden/test_golden.py" = [

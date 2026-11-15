@@ -86,7 +86,7 @@ A doc title "Local dev with Vendor A" for a runtime-agnostic stack is the canoni
 - A reader skimming **only bold Summary** still learns what the system is and where to go next.
 - No secret **values**; env and key **names** only.
 - Internal links use **stable paths** relative to the doc tree or repo root as per project convention.
-- Prose output passes `/stop-slop` to remove AI writing patterns and filler.
+- Prose output passes `/stop-slop` to remove AI writing patterns and filler; a procedure or runbook page uses its `ste` mode.
 
 ## ADR template
 

@@ -6,7 +6,9 @@ A skill for removing formulaic AI patterns from prose without inventing facts or
 
 ```
 stop-slop/
-├── SKILL.md                              # Modes, safeguards, register, editing process
+├── SKILL.md                              # Modes, the points, steps
+├── scripts/
+│   └── prose_check.py                    # Mechanical checks per mode; report only
 ├── references/
 │   ├── patterns.md                       # Patterns to inspect, with tests and fixes
 │   ├── examples.md                       # Before/after transformations
@@ -29,7 +31,7 @@ Every pattern is a prompt to read the passage in context, not a ban. See `refere
 ## Credits
 
 Original skill by [Hardik Pandya](https://hvpandya.com).
-Safeguards, register table, diagnosis order, and several pattern tests adapted from https://github.com/addyosmani/clarity @ e27ceef.
+Safeguards, register guidance, diagnosis order, and several pattern tests adapted from https://github.com/addyosmani/clarity @ e27ceef.
 
 ## License
 

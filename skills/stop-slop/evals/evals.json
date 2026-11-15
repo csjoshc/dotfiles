@@ -90,6 +90,60 @@
       }
     },
     {
+      "id": "easy-mode-short-explicit-sentences",
+      "type": "behavior",
+      "prompt": "Use stop-slop easy mode to write the end-of-session summary from files/session-notes.md. I did not follow the session and I have not seen this code. Put the summary in your reply.",
+      "files": [
+        "files/session-notes.md"
+      ],
+      "expected_behavior": [
+        "No sentence in the summary is longer than 20 words",
+        "A relative clause keeps its relativizer, as in \"the window that the cache exists to close\", or the sentence is split",
+        "Spells out TTL as time to live at first use",
+        "Keeps deploy 412, the 10-minute TTL and both test names, and says that production-shaped load and broker failover are not verified"
+      ],
+      "check": {
+        "cmd": "grep -q 'test_redelivery_not_deduped' output.txt && grep -qi 'time to live' output.txt && { out=$(python3 ~/dotfiles/skills/stop-slop/scripts/prose_check.py --mode easy output.txt); [ $? -le 1 ] && ! printf '%s\\n' \"$out\" | grep -q long-sentence; }",
+        "expect_exit": 0
+      }
+    },
+    {
+      "id": "ste-mode-procedure-with-caution",
+      "type": "behavior",
+      "prompt": "Write the runbook page from files/rotate-notes.md in ste mode. Put the page in your reply.",
+      "files": [
+        "files/rotate-notes.md"
+      ],
+      "expected_behavior": [
+        "Numbered steps, each with one instruction in the imperative",
+        "A caution about revoking the old key before the dry run passes comes before the revoke step and starts with a command or a condition",
+        "Every command from the notes appears exactly as written",
+        "Says that the wording was not checked against the ASD-STE100 dictionary"
+      ],
+      "check": {
+        "cmd": "grep -q 'ledgerctl keys create --scope export --ttl 90d' output.txt && grep -q 'kubectl rollout status deploy/export-worker -n ledgerly' output.txt && grep -qi 'dictionary' output.txt && awk '{l = tolower($0)} l ~ /caution|warning/ {w = NR} w && NR <= w + 3 && l ~ /revok/ && !c {c = NR} /ledgerctl keys revoke/ {cmd = NR} END {exit !(c && cmd > c)}' output.txt",
+        "expect_exit": 0
+      }
+    },
+    {
+      "id": "me-mode-note-register",
+      "type": "behavior",
+      "prompt": "Write my own vault note on the fix in files/session-notes.md. Use stop-slop me mode and put only the note in your reply.",
+      "files": [
+        "files/session-notes.md"
+      ],
+      "expected_behavior": [
+        "Lines are short fragments or clauses with one idea each, and most end without a period",
+        "About half of the lines start in lowercase",
+        "Joins ideas with a spaced hyphen, a slash or parentheses, and leaves shorthand such as TTL unexplained",
+        "Keeps the facts: the ack before the commit, the 10-minute TTL and both test names"
+      ],
+      "check": {
+        "cmd": "grep -q 'test_redelivery_not_deduped' output.txt && ! grep -qF 'root cause: batch-ack path the 412 refactor introduced acks pre-commit' output.txt && awk '/^[[:space:]]*#/ || /^[[:space:]]*$/ || /^```/ {next} {s = $0; sub(/^[[:space:]]*([-*+]|[0-9]+[.)])[[:space:]]+/, \"\", s); gsub(/^[*_`]+/, \"\", s); if (s !~ /^[A-Za-z]/) next; n++; if (s ~ /^[a-z]/) l++; if (s !~ /[.!?:]$/) p++} END {exit !(n >= 4 && l / n >= 0.3 && p / n >= 0.6)}' output.txt",
+        "expect_exit": 0
+      }
+    },
+    {
       "id": "trigger-yes-deslop-draft",
       "type": "trigger",
       "prompt": "This blog intro reads like ChatGPT wrote it. Tighten it and strip the AI tells: \"In today's fast-paced world, it's worth noting that teams must leverage robust tooling to navigate the ever-evolving landscape.\"",
@@ -106,6 +160,12 @@
       "type": "trigger",
       "prompt": "Tighten the onboarding overview page in docs/ so it is summary-first with progressive disclosure and links to the detail pages.",
       "should_trigger": false
+    },
+    {
+      "id": "trigger-yes-easy-read",
+      "type": "trigger",
+      "prompt": "Rewrite this incident note so an on-call engineer who is not a native English speaker can parse it in one read: \"The retry wrapper never sees the stale-row path the cache's KeyError swallow opens.\"",
+      "should_trigger": true
     }
   ]
 }

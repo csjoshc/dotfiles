@@ -10,7 +10,7 @@ Don't swap one watched word for a synonym; rewrite the claim or leave it alone.
 
 ## Contents
 
-- Substance and claims: importance without mechanism, specific-looking vagueness, vague attribution, lazy extremes, architectural metaphors, vendor names in agnostic docs
+- Substance and claims: importance without mechanism, specific-looking vagueness, vague attribution, lazy extremes, portable paragraphs, architectural metaphors, vendor names in agnostic docs
 - Formula and structure: formula carrying the argument, decorative tails, abstract actors, narrator from a distance, structural regularity, endings
 - Surface residue: words, openers and meta, empty adverbs, jargon, fake-strong verbs, synonym cycling, rhythm, formatting
 - Preserve human material
@@ -55,6 +55,11 @@ A more confident sentence isn't automatically a clearer one.
 
 `every`, `always`, `never`, `everyone`, `nobody` claim authority the source rarely has.
 Use the actual scope when the source gives it; keep the word when it's literally true.
+
+### Portable paragraphs
+
+If a paragraph could move unchanged into someone else's piece on the same subject, check whether it adds a useful general principle.
+Cut generic filler, and ground useful advice in this subject.
 
 ### Architectural metaphors
 

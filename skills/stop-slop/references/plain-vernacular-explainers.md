@@ -1,6 +1,6 @@
 # Plain vernacular technical explainers
 
-Genre framing for explaining scoped technical work to readers who do not know the codebase. Apply stop-slop Core Rules for voice; use this file for audience, structure, and evidence honesty.
+Genre framing for explaining scoped technical work to readers who do not know the codebase. Apply the stop-slop points for voice; use this file for audience, structure, and evidence honesty.
 
 ## Audience
 
@@ -21,7 +21,7 @@ Use the actual failure mode, such as "merge would have passed with a required re
 ## Evidence honesty
 
 - Separate unit and integration coverage from live workflow proof.
-- When both kinds of evidence matter, a small table can make the distinction clear:
+- Put the evidence in a table with these columns, one row per claim:
 
 | Claim | Proved by tests | Proved by live PR / CI |
 | --- | --- | --- |
