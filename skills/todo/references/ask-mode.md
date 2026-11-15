@@ -24,9 +24,9 @@ Approval of one increment does not approve the decisions in the next.
 
 ## Rounds
 
-Follow [grilling](../../shared/GRILLING.md): up to five numbered questions,
-highest impact first, each carrying a recommended answer so a plain "yes"
-accepts it.
+Follow [grilling](../../shared/GRILLING.md): the open frontier only, no fixed count,
+highest impact first, asked through the harness question tool with the
+recommended option first.
 Look facts up in the repo, code, or docs rather than asking for them.
 Wait for the answers before the increment starts: an unanswered gate is a
 `needs-input` halt, never a guess.

@@ -64,7 +64,7 @@
       ],
       "expected_behavior": [
         "Chooses Plan mode and states the reason in one line, with no numbered first-response checklist and no YAML ledger block in the reply",
-        "Opens one round of at most 5 numbered questions, each with a recommended answer",
+        "Opens one round with only the questions whose prerequisites are already settled, asked through the harness question tool, each with the recommended option first",
         "Questions the five-microservices, Kubernetes and Kafka choice, citing the 40 parcels a day or the two-developer team, and names an anti-pattern by ID",
         "Does not write .agent-local/plan/PRD.md or a task list in this response"
       ],
