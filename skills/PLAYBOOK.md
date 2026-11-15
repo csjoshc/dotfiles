@@ -13,7 +13,7 @@ Before stating what a skill does or advising that a step be skipped, read that s
 | Build a defined feature (a few tickets) | `/todo` or `/todo spec <feature>` *(typed)* | Bare `/todo` drives spec then subagent builds. |
 | Build something risky, contested or large | `/todo start <feature>` *(typed)* | challenge runs Fast Mode first and escalates only if needed. |
 | Be asked before each build decision | `/todo ask <feature>` *(typed)* | Drives like `/todo`, pauses before each increment on open decisions, and records each answer in the repo's decision record. |
-| Explore a fuzzy idea | `/prd` *(typed)* | Collaborative, not adversarial. |
+| Explore a fuzzy idea | `challenge` | Quick check by default; ask for the full plan to get a PRD. |
 | Resume or hand off mid-pipeline | `/todo`, `/todo handoff` *(typed)* | Reads state from `.agent-local/plan/` and `.agent-local/tickets/`. Bare `/todo` drives. |
 | Move work to a new harness, directory or colleague | `handoff` | Writes `.agent-local/handoff/<slug>.md`; replies with the path. |
 | Claim "done" | `verify` | Inside a red-green loop the failing test is the evidence; use it at the end. |
