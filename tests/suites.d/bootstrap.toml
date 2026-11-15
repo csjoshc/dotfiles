@@ -147,6 +147,12 @@
   "utils/lib/mcp_seed.py",
 ]
 "tests/bootstrap/notes_store_test.py" = ["bin/notes-store-check.sh"]
+"tests/bootstrap/paste_rejoin_test.py" = [
+  "wsl/paste_rejoin.py",
+  "wsl/zshrc",
+  "zsh/paste-rejoin.zsh",
+  "zsh/zshrc",
+]
 "tests/bootstrap/prompt_appearance_test.py" = [
   "wsl/zshrc",
   "zsh/appearance.zsh",

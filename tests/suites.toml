@@ -269,6 +269,7 @@ covers = [
   "windows/*",
   "wsl/*",
   "zsh/appearance.zsh",
+  "zsh/paste-rejoin.zsh",
   "zsh/starship.toml",
   "zsh/zprofile",
   "zsh/zshrc",

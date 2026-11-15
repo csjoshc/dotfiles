@@ -28,4 +28,17 @@ Same-day parity trial covered all gaps; the native setup stays as opt-out and Wi
 | Orca (preference preset) | 2026-11-06 | Opt-in; retired early by user |
 | Windows Terminal | 2026-11-07 | Needed own profile, bindings, toast stack; could not take tab color or inline images |
 
+## Wrapped agent commands are rejoined at paste, by a guess (2026-11-14)
+
+Agent TUIs wrap long lines themselves, with real newlines and an indent, so a copied command pastes as several rows and the shell runs each one.
+No terminal can undo that: it only knows the wraps it made itself.
+`zsh/paste-rejoin.zsh` sends a multi-line paste at an empty prompt through `wsl/paste_rejoin.py`, one place for every terminal on Mac and WSL.
+The filter takes the longest row as the pane width, joins a row to the next when the next row's first word would not have fit, and keeps a row apart when it starts with a command.
+Measured on 151 shell blocks from 45 days of Claude Code sessions, wrapped as Claude wraps them: 95% came back running the same at 70 columns and 97% at 100 and 140, and 4 of the 23 multi-line blocks were merged.
+It guesses, so the copied text goes in first and one undo restores it.
+
+Rejected: Trimmy and the other clipboard cleaners (Trimmy merged 9 of the 23 multi-line blocks at 140 columns, worse than no tool, and a clipboard watcher is per OS).
+Rejected: asking the terminal for the real pane width (97 to 100%, but 85% at 70 columns when 2 columns off; each agent has its own margins and each backend its own lookup).
+Not built: matching the paste against the agent's session files (exact, at the cost of a reader per agent on private formats).
+
 *See also: [decisions index](../decisions.md)*
