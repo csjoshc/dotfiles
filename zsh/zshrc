@@ -68,6 +68,8 @@ if [[ -n $HOME/.zcompdump(#qN.mh-24) ]]; then compinit -C; else compinit; fi
 
 (( $+commands[starship] )) && _cached_init "$commands[starship]" init zsh
 . "${${(%):-%x}:A:h}/appearance.zsh"
+# Pasting a command an agent's TUI wrapped over several rows gives the command back in one piece.
+. "${${(%):-%x}:A:h}/paste-rejoin.zsh"
 # Ctrl+R history, Ctrl+T files, Alt+C cd. Needs fzf 0.48+ for `--zsh`.
 (( $+commands[fzf] )) && _cached_init "$commands[fzf]" --zsh
 # z <part of a dir name> jumps to a visited dir; zi picks from history with fzf.

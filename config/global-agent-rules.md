@@ -49,6 +49,9 @@ terminal. Project-level AGENTS.md adds on top.
 - Commands the user must run (merges, sudo, auth): also type them, unrun, into a side pane with
   `~/dotfiles/skills/shared/scripts/side-pane.sh stage`; its header has the rules. Keep the code
   block and quote the `side-pane:` result line (tool output is collapsed) (2026-11-06).
+- Put a command meant for the user in a fenced code block, one command per line, with no `$` prompt
+  or prose inside - they copy it out of the pane, and the paste hook (`zsh/paste-rejoin.zsh`) tells a
+  wrapped row from the next command by its first word (2026-11-14).
 - A visual bug you can't see: take a screenshot (`screencapture -x`) and ask for Screen Recording
   permission before more blind debugging (2026-10-13).
 - An ambiguous model name: ask for the exact repo and quant tag before multi-GB downloads (2026-05-14).
