@@ -23,6 +23,7 @@ sys.path.insert(0, str(HERE))
 
 from avlib import (  # noqa: E402
     core,
+    diff,
     harness,
     render,
     server,
@@ -167,6 +168,34 @@ def cmd_page(args: argparse.Namespace) -> None:
     open_surface(path, args)
 
 
+def cmd_diff(args: argparse.Namespace) -> None:
+    """`git diff <args>` from this directory, written as a page under the repo's .agent-local/av/."""
+    refuse_pane(args.place)
+    top = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True)
+    if top.returncode != 0:
+        die("not inside a git repository")
+    root = Path(top.stdout.strip())
+    # Fixed prefixes and no colour or external tool, whatever the user's git config says, so the
+    # output is the shape diff.parse reads; unquoted paths keep non-ASCII names readable.
+    cmd = ["git", "-c", "core.quotePath=false", "diff", "--no-color", "--no-ext-diff",
+           "--src-prefix=a/", "--dst-prefix=b/", *args.git_args]
+    out = subprocess.run(cmd, capture_output=True, text=True, errors="replace")
+    if out.returncode != 0:
+        die(out.stderr.strip() or f"git diff exited {out.returncode}")
+    files = diff.parse(out.stdout)
+    shown = " ".join(args.git_args)
+    if not files:
+        die(f"no changes for git diff {shown}".rstrip() + " (untracked files need git add -N)")
+    branch = subprocess.run(["git", "branch", "--show-current"], capture_output=True, text=True).stdout.strip()
+    path = diff.page_path(root, args.git_args)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(diff.page(files, f"git diff {shown}".rstrip(), f"{root.name} on {branch or 'a detached HEAD'}"))
+    # The file, for `av message respond`; stdout stays the page URL alone.
+    print(f"av: diff page {path}", file=sys.stderr)
+    if args.open:
+        open_surface(path, args)
+
+
 def cmd_send(args: argparse.Namespace) -> None:
     if args.text is not None:
         text = args.text
@@ -279,6 +308,15 @@ def main() -> None:
     page.add_argument("--no-chat", dest="chat", action="store_false")
     page.add_argument("--agent")
     page.set_defaults(fn=cmd_page)
+
+    dif = sub.add_parser("diff", help="open a git diff as a page")
+    dif.add_argument("git_args", nargs="*", help="what git diff takes; put options after --, as in av diff -- --staged")
+    dif.add_argument("--in", dest="place", choices=PLACES, default="tab")
+    dif.add_argument("--no-chat", dest="chat", action="store_false")
+    dif.add_argument("--no-open", dest="open", action="store_false",
+                     help="rewrite the page only; a page already open re-renders")
+    dif.add_argument("--agent")
+    dif.set_defaults(fn=cmd_diff)
 
     msg = sub.add_parser("message")
     msub = msg.add_subparsers(dest="action", required=True)

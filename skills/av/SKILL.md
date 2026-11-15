@@ -1,6 +1,6 @@
 ---
 name: av
-description: "Opens a markdown file or HTML page in a browser page whose comments come back to this session, and answers those comments on the page. Use when the user should review a doc, plan or generated page, or a message starts with `Doc requests for` or `Page requests for`."
+description: "Opens a markdown file, HTML page or git diff in a browser page whose comments come back to this session, and answers those comments on the page. Use when the user should review a doc, plan, generated page or diff, or a message starts with `Doc requests for` or `Page requests for`."
 ---
 
 # Agent view pages
@@ -26,6 +26,24 @@ The file on disk is the source of truth: the page re-renders when it changes, so
    End the turn.
    Claude Code, omp and opencode sessions get each request as a message of its own, which starts a turn.
    A Devin session gets them with the user's next message, so ask the user to send any message in this pane once they have commented.
+
+## Open a diff
+
+`av diff [<git diff args>]` writes `git diff` as a page and opens it; options go after `--`.
+
+```bash
+av diff main...          # the branch against its base
+av diff -- --staged      # what is staged
+av diff                  # the working tree
+```
+
+It prints the page URL, and the page file's path on stderr (`.agent-local/av/diff-<args>.html`); that path is `<file>` for `av message respond`.
+After more edits, run the same command with `--no-open`: it rewrites the file and the open page re-renders.
+Untracked files are not in `git diff`; `git add -N <file>` first.
+
+A comment on a diff quotes the code only: line numbers and +/- signs are not text.
+Find the quoted passage in the page file; its `<tr>` carries `data-at="<path>:<line>"` (a removed line ends in ` (old)`), which is where the comment points.
+Handle the comment as any other request, editing the source file, not the page.
 
 ## Handle requests
 
