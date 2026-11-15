@@ -28,7 +28,7 @@ from datetime import datetime, timedelta, timezone
 from enum import StrEnum
 from functools import cache
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeVar
 
 
 class TodoError(ValueError):
@@ -1865,7 +1865,10 @@ class Step(StrEnum):
     COMPLETE = "complete"
 
 
-def known[T](value: T | None) -> T:
+T = TypeVar("T")
+
+
+def known(value: T | None) -> T:
     """A value the observer reads, or an earlier rule requires, before the code that asks for it runs.
     None here is a bug in this script, not a state of the landing, so it is not a refusal."""
     if value is None:
