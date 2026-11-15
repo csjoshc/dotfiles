@@ -1,8 +1,9 @@
 """The app proxy's decisions, as plain functions: which upstream av may forward to and at which
 addresses, which request is refused for its Origin, which headers each side gets, which answer is
-held for the bridge tag, and where a redirect points. No socket, no registry read and no environment
-read here: av's ports, the frame host and the shell's origin come in as arguments. The transport that
-moves the bytes (transport.py) calls these in a fixed order.
+held for the bridge tag, where a redirect points, and which answer to the probe of `av page` is an
+app's page. No socket, no registry read and no environment read here: av's ports, the frame host and
+the shell's origin come in as arguments. The transport that moves the bytes (transport.py) calls
+these in a fixed order.
 
 A running app is shown in a frame under a page's own hostname, as an HTML file is (content.py). The
 frame host, `<page id>.localhost:<content port>`, forwards each request to the app, the upstream."""
@@ -230,15 +231,34 @@ def buffered(asked: Headers, status: int, headers: Headers, length: int | None, 
     return length is None or 0 < length <= cap
 
 
+def same_app(url: str, upstream: str) -> bool:
+    """Whether an absolute URL is on an upstream's own origin, under any spelling of its loopback
+    host: http://, the same port, and one host."""
+    to, own = _http_authority(url), _http_authority(upstream)
+    if to is None or own is None or to[1] != own[1]:
+        return False
+    # One host under each of its loopback spellings; any other host has only its own.
+    return (loopback(to[0]) or to[0]) == (loopback(own[0]) or own[0])
+
+
 def redirect(location: str, upstream: str, frame_host: str) -> str:
     """Where a redirect of the upstream points for the client. A Location on the upstream's own
     origin, under any spelling of its loopback host, points at the frame host with its path, query
     and fragment kept, so the app stays in its frame. Any other is unchanged: a relative one stays
     on the frame host as it is, and one to another service leaves it, which the shell reports."""
-    to, own = _http_authority(location), _http_authority(upstream)
-    if to is None or own is None or to[1] != own[1]:
-        return location
-    # One host under each of its loopback spellings; any other host has only its own.
-    if (loopback(to[0]) or to[0]) != (loopback(own[0]) or own[0]):
-        return location
-    return urlsplit(location)._replace(netloc=frame_host).geturl()
+    return urlsplit(location)._replace(netloc=frame_host).geturl() if same_app(location, upstream) else location
+
+
+def probe_refusal(upstream: str, url: str, headers: Headers) -> str | None:
+    """Why `av page` does not show an app with comments, by where its probe ended: `url` is where the
+    last answer came from, or where a redirect pointed that was not followed, and `headers` are that
+    answer's. None for a page av can show: on the app's own origin, an HTML document, and no answer
+    of av itself. The status is not judged: an app's own error page is HTML, and the user can go on
+    from it in the frame."""
+    if not same_app(url, upstream):
+        return "it redirects to another origin"
+    if from_av(headers):
+        return "it is a listener of av itself"
+    if not is_html(headers):
+        return "its answer is not HTML"
+    return None

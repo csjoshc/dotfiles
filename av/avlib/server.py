@@ -20,6 +20,7 @@ import threading
 import time
 import urllib.parse
 import urllib.request
+from collections.abc import Mapping
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
@@ -41,10 +42,23 @@ def publish(signed: str, event: str, data: dict[str, Any]) -> None:
         q.put((event, data))
 
 
+def ports() -> tuple[int, int, int]:
+    """av's own ports: the API's, the shell's and the content's. The one list of them: the listeners
+    bind these, and the admission rule (proxy.upstream_origin) refuses each as an app's address."""
+    return core.api_port(), core.page_port(), core.content_port()
+
+
+def thread_key(row: str) -> str:
+    """The key a page's thread and its binding are kept under, given the page's row. A file's is the
+    row itself. An app's row holds its address as it was opened, and the key holds the one spelling
+    of it (subjects.one), so every spelling of an app reaches one thread."""
+    return subjects.spell(subjects.one(subjects.read(row)))
+
+
 def publish_thread(subject: str) -> None:
-    """Push the thread snapshot to every open page for this file."""
-    for pid, subj in registry.load_pages().items():
-        if subj == subject:
+    """Push the thread snapshot to every open page of this thread."""
+    for pid, row in registry.load_pages().items():
+        if thread_key(row) == subject:
             publish(core.sign(pid), "thread", thread_snapshot(subject))
 
 
@@ -68,13 +82,30 @@ def _quote(path: str) -> str:
     )
 
 
+def _names(subject: str) -> tuple[str, str]:
+    """What a message calls a thread's subject: (as it is shown, as the argument of `av message
+    respond`). A file is its path, quoted as an argument where a shell would split it. An app is its
+    URL, bare in both: an origin holds nothing a shell splits on."""
+    read = subjects.read(subject)
+    if isinstance(read, subjects.App):
+        return subjects.shown(read), subjects.shown(read)
+    return read.path, _quote(read.path)
+
+
+def _label(subject: str) -> str:
+    """Which of the two frozen headers a thread's message starts with: `doc` for a markdown file,
+    `page` for an HTML file or an app."""
+    read = subjects.read(subject)
+    return "page" if isinstance(read, subjects.App) else render.kind_of(Path(read.path))
+
+
 def outgoing(th: threads.Thread, label: str) -> str:
     """The message carrying every undelivered request, oldest first: its header, the line that
     says which lines are data, then the requests."""
     verb = "Doc" if label == "doc" else "Page"
+    shown, argument = _names(th.subject)
     lines = [
-        f"{verb} requests for {th.subject} (answer on the page with "
-        f"av message respond {_quote(th.subject)} <phase> <request ids>):",
+        f"{verb} requests for {shown} (answer on the page with av message respond {argument} <phase> <request ids>):",
         kinds.WHAT_IS_DATA,
     ]
     lines += [kinds.render(r) for r in th.held()]
@@ -90,7 +121,7 @@ def try_flush(subject: str) -> bool:
     if not target or not held or target[1]["harness"] in harness.PULL:
         return bool(target)
     try:
-        harness.post(*target, outgoing(th, render.kind_of(Path(subject))))
+        harness.post(*target, outgoing(th, _label(subject)))
     except OSError:
         return False
     th.mark_delivered([r.id for r in held])
@@ -101,6 +132,53 @@ def try_flush(subject: str) -> bool:
 def canonical(subject: str) -> str:
     """One thread per file means one spelling: /tmp is /private/tmp on macOS."""
     return os.path.realpath(subject)
+
+
+def _row(named: Mapping[str, Any]) -> str:
+    """The row of a page for what a call to the API names: a file by `path`, or an app by `url` and
+    the `project` directory it is opened from. An app is admitted here, before any row is written or
+    looked for: its address is the origin proxy.upstream_origin built from what it checked, never
+    the URL as it was typed. ValueError for an app av may not forward to, or one with no project."""
+    if "url" not in named:
+        return canonical(named["path"])
+    url, project = named["url"], named.get("project")
+    origin = proxy.upstream_origin(url, ports()) if isinstance(url, str) else None
+    if origin is None:
+        raise ValueError(
+            f"{url} is not an app av can show: one is http:// on localhost, 127.x.x.x or [::1], and no port of av's own"
+        )
+    if not isinstance(project, str) or not os.path.isabs(project):
+        raise ValueError("an app is opened from a project: `project` must be the whole path of its directory")
+    return subjects.spell(subjects.App(canonical(project), origin))
+
+
+def _route(url: str) -> str:
+    """Where in an app a URL points: its path, query and fragment. They are no part of the subject;
+    the page's frame opens at them."""
+    parts = urllib.parse.urlsplit(url)
+    query = f"?{parts.query}" if parts.query else ""
+    fragment = f"#{parts.fragment}" if parts.fragment else ""
+    return f"{parts.path or '/'}{query}{fragment}"
+
+
+def _thread_of(named: Mapping[str, Any]) -> str:
+    """The key of the thread a call to the API names. A file's thread is there for the asking. An
+    app's is there once a page was opened for it from that project: any other is refused with the
+    projects that have a thread for the app's origin, and none of those is tried in its place."""
+    key = thread_key(_row(named))
+    app = subjects.read(key)
+    if not isinstance(app, subjects.App):
+        return key
+    opened = {thread_key(row) for row in registry.load_pages().values()}
+    if key in opened:
+        return key
+    url = subjects.shown(app)
+    others = (subjects.read(other) for other in opened)
+    projects = sorted(other.project for other in others if isinstance(other, subjects.App) and other.origin == url)
+    if not projects:
+        raise ValueError(f"no thread for {url} in any project: av page {url} opens one")
+    lines = [f"no thread for {url} in {app.project}. Run this from a project that has one:", *projects]
+    raise ValueError("\n  ".join(lines))
 
 
 def submit_requests(subject: str, items: list[dict[str, Any]]) -> dict[str, Any]:
@@ -173,12 +251,12 @@ def handle_hook(
             continue  # a reachable session owns this file; don't steal it
         registry.bind(subject, session_id)
         if pull:
-            notices.append(outgoing(th, render.kind_of(Path(subject))))
+            notices.append(outgoing(th, _label(subject)))
             th.mark_delivered([r.id for r in held])
             publish_thread(subject)
         elif try_flush(subject):
             publish_thread(subject)
-            notices.append(f"av: delivered {len(held)} held request(s) for {subject}")
+            notices.append(f"av: delivered {len(held)} held request(s) for {_names(subject)[0]}")
     return notices
 
 
@@ -193,15 +271,19 @@ def pane_session(rex_block: str, agent: str | None) -> tuple[str | None, list[st
 
 
 def show(
-    subject: str,
+    row: str,
     name: str | None,
     session_id: str | None,
     rex_block: str | None,
     pid: int | None,
     agent: str | None,
     config_dir: str | None = None,
+    route: str = "/",
 ) -> dict[str, Any]:
-    """Register a file's page, bind it to a session, return the signed URL."""
+    """Register a page, bind its thread to a session, return the signed URL. `row` is what the page
+    shows, as it is stored: a file's path, or an app with its address as it was opened. `route` is
+    where in an app the page's frame opens."""
+    subject = thread_key(row)
     sid: str | None = None
     if session_id:
         registry.note_session(session_id, harness.check(name), rex_block, None, pid, config_dir=config_dir)
@@ -216,10 +298,13 @@ def show(
     if sid:
         registry.bind(subject, sid)
     page_id = core.secrets.token_hex(12)
-    registry.save_page(page_id, subject)
+    registry.save_page(page_id, row)
     signed = core.sign(page_id)
-    url = f"http://{_shell_host(page_id, subject)}/p/{signed}/"
-    # A new binding may unhold requests this file already had.
+    url = f"http://{_shell_host(page_id, row)}/p/{signed}/"
+    if route != "/":
+        # The shell's own URL says where its frame opens: a page's row holds its subject and no more.
+        url += f"?route={urllib.parse.quote(route, safe='')}"
+    # A new binding may unhold requests this thread already had.
     if sid:
         try_flush(subject)
     return {"url": url, "id": signed, "agent": sid}
@@ -242,8 +327,11 @@ def _dir_mtime(path: Path) -> float:
 def watch_loop() -> None:
     while True:
         time.sleep(1.0)
-        for page_id, subject in registry.load_pages().items():
-            path = Path(subject)
+        for page_id, row in registry.load_pages().items():
+            subject = subjects.read(row)
+            if isinstance(subject, subjects.App):
+                continue  # no file to watch: an app's reloads are its own
+            path = Path(subject.path)
             if not path.exists():
                 continue
             try:
@@ -268,7 +356,8 @@ def watch_loop() -> None:
 def sweep_interrupted() -> int:
     """Mark requests left `working` by a crashed server as interrupted. Journal files
     are keyed by a hash of the subject, so this covers registered pages."""
-    return sum(threads.Thread(s).interrupt_working() for s in set(registry.load_pages().values()))
+    keys = {thread_key(row) for row in registry.load_pages().values()}
+    return sum(threads.Thread(key).interrupt_working() for key in keys)
 
 
 # --- HTTP handlers ---------------------------------------------------------------
@@ -285,12 +374,13 @@ def _shell_host(page_id: str, subject: str) -> str:
     return f"{host}:{core.page_port()}"
 
 
-def _frame_address(signed: str, subject: str) -> str:
-    """Where the shell of an HTML page loads its frame from: the page's file on the content port, under
-    the page's own hostname. The same hostname keeps the page's cookies with it; the other port puts
-    the frame on another origin than its shell, so it cannot script the shell or post as it."""
+def _frame_address(signed: str, at: str) -> str:
+    """Where the shell of a framed page loads its frame from: the path `at` on the content port, under
+    the page's own hostname. For an HTML page that is its file, for an app the route it was opened at.
+    The same hostname keeps the page's cookies with it; the other port puts the frame on another
+    origin than its shell, so it cannot script the shell or post as it."""
     page_id = signed.rpartition(".")[0]
-    return f"http://{content.hostname(page_id)}:{core.content_port()}/{urllib.parse.quote(Path(subject).name)}"
+    return f"http://{content.hostname(page_id)}:{core.content_port()}{at}"
 
 
 def _from_its_shell(handler: BaseHTTPRequestHandler) -> bool:
@@ -388,7 +478,7 @@ class Api(_Handler):
             if parsed.path == "/health":
                 return self._ok({"ok": True})
             if parsed.path == "/api/pending":
-                return self._ok({"requests": pending(canonical(qs["path"][0]))})
+                return self._ok({"requests": pending(_thread_of({name: values[0] for name, values in qs.items()}))})
             if parsed.path == "/api/agents":
                 block = qs.get("block", [""])[0]
                 data = registry.load()
@@ -417,23 +507,22 @@ class Api(_Handler):
             if parsed.path == "/api/show":
                 return self._ok(
                     show(
-                        canonical(body["path"]),
+                        _row(body),
                         body.get("harness"),
                         body.get("session_id"),
                         body.get("rex_block"),
                         body.get("pid"),
                         body.get("agent"),
                         body.get("config_dir"),
+                        _route(body["url"]) if "url" in body else "/",
                     )
                 )
             if parsed.path == "/api/request":
                 return self._ok(
-                    submit_request(
-                        canonical(body["path"]), body["kind"], body["text"], body.get("args"), body.get("replyTo")
-                    )
+                    submit_request(_thread_of(body), body["kind"], body["text"], body.get("args"), body.get("replyTo"))
                 )
             if parsed.path == "/api/respond":
-                respond(canonical(body["path"]), body["phase"], body.get("ids") or [], body.get("text"))
+                respond(_thread_of(body), body["phase"], body.get("ids") or [], body.get("text"))
                 return self._ok({})
             if parsed.path == "/api/hook":
                 notices = handle_hook(
@@ -534,22 +623,32 @@ class Page(_Handler):
         resolved = self._subject()
         if not resolved:
             return
-        signed, subject = resolved
-        path = Path(subject)
+        signed, row = resolved
+        subject = subjects.read(row)
         rest = self._rest(signed)
 
         if rest == "/events":
-            return self._sse(signed, subject)
-        if rest.startswith("/asset/"):
-            return self._asset(path.parent, rest[len("/asset/") :])
+            return self._sse(signed, thread_key(row))
+        # The files beside a file. An app has none: what its page loads, its frame host serves.
+        if rest.startswith("/asset/") and isinstance(subject, subjects.File):
+            return self._asset(Path(subject.path).parent, rest[len("/asset/") :])
         if rest.startswith("/client/"):
             return self._asset(CLIENT, rest[len("/client/") :])
         if rest in ("", "/"):
-            chat = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("chat", ["on"])[0] != "off"
+            query = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            chat = query.get("chat", ["on"])[0] != "off"
+            if isinstance(subject, subjects.App):
+                # Anyone can write the shell's URL. Only a route that starts with a slash is taken: what
+                # came before the first slash of the frame's address would be read as part of its host.
+                route = query.get("route", ["/"])[0]
+                at = route if route.startswith("/") else "/"
+                return self._html(pages.framed_page(subjects.shown(subject), _frame_address(signed, at), signed, chat))
+            path = Path(subject.path)
             try:
                 if render.kind_of(path) == "doc":
                     return self._html(pages.doc_page(path.name, render.render_markdown(path), signed, chat))
-                return self._html(pages.framed_page(path.name, _frame_address(signed, subject), signed, chat))
+                at = f"/{urllib.parse.quote(path.name)}"
+                return self._html(pages.framed_page(path.name, _frame_address(signed, at), signed, chat))
             except (OSError, RuntimeError, ValueError) as e:
                 return self._reject(500, str(e))
         return self._reject(404, "not found")
@@ -569,11 +668,12 @@ class Page(_Handler):
         resolved = self._subject()
         if not resolved:
             return
-        signed, subject = resolved
+        signed, row = resolved
         if self._rest(signed) != "/request":
             return self._reject(404, "not found")
         if not _from_its_shell(self):
             return self._reject(403, "only the page's own shell files a request")
+        subject = thread_key(row)
         try:
             body = _body(self)
             if "requests" in body:
@@ -629,7 +729,7 @@ class Content(_Handler):
 
     def _forward(self, page_id: str, spelling: str, app: subjects.App) -> None:
         frame_host = f"{content.hostname(page_id)}:{core.content_port()}"
-        transport.serve(self, frame_host, f"http://{_shell_host(page_id, spelling)}", app.origin)
+        transport.serve(self, frame_host, f"http://{_shell_host(page_id, spelling)}", app.origin, ports())
 
     def do_GET(self) -> None:
         page = self._page()
@@ -683,7 +783,7 @@ def listen() -> list[ThreadingHTTPServer]:
     """The three listeners, bound and not yet serving. A port that is taken stops the server before
     it answers anything: what was bound is closed again, and the error names the port."""
     bound: list[ThreadingHTTPServer] = []
-    for port, handler in ((core.api_port(), Api), (core.page_port(), Page), (core.content_port(), Content)):
+    for port, handler in zip(ports(), (Api, Page, Content), strict=True):
         try:
             httpd = ThreadingHTTPServer((core.HOST, port), handler)
         except OSError as e:

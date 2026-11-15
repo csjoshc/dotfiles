@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""av — agent view: markdown and HTML pages that talk back to a running agent session.
+"""av - agent view: markdown docs, HTML pages and running web apps that talk back to a running agent session.
 
 Each opens in av's own page, the shell, under a signed page id that is a capability for one
-thread. A rendered doc is in its shell; an agent-written HTML page runs in a frame on another
-origin, so only the shell can file a request. The API origin takes a bearer token.
+thread. A rendered doc is in its shell; an agent-written HTML page, or an app running on a loopback
+port, is in a frame on another origin, so only the shell can file a request. An app's thread belongs
+to the project it was opened from, and is named by the app's URL. The API origin takes a bearer token.
 See .agent-local/plan/av.md for the design and what was deliberately left out of ah.
 """
 
@@ -26,8 +27,10 @@ from avlib import (  # noqa: E402
     core,
     diff,
     harness,
+    proxy,
     render,
     server,
+    transport,
 )
 from avlib import rex_api as rex  # noqa: E402
 
@@ -115,7 +118,13 @@ def pick_agent(block: str) -> str:
 
 
 def show(path: Path, agent: str | None) -> dict:
-    body = {"path": str(path), **session_env(), "agent": agent}
+    return bind({"path": str(path)}, agent)
+
+
+def bind(named: dict[str, str], agent: str | None) -> dict:
+    """Open a page for what `named` names as the API takes it, a file or an app, bound to this session:
+    what the API answers."""
+    body = {**named, **session_env(), "agent": agent}
     result = api_post("/api/show", body)
     if result.get("error") == "ambiguous" and body.get("rex_block"):
         body["agent"] = pick_agent(body["rex_block"])
@@ -139,11 +148,49 @@ def refuse_pane(place: str) -> None:
 def open_surface(path: Path, args: argparse.Namespace) -> None:
     """Bind the file to this session, print its page URL, then open it in the browser."""
     server.ensure()
-    result = show(path, args.agent)
-    url = result["url"] + ("?chat=off" if not args.chat else "")
+    open_shell(show(path, args.agent), args)
+
+
+def open_shell(shown: dict, args: argparse.Namespace) -> None:
+    """Print the URL of a page the API opened, then open it in the browser."""
+    url = shown["url"]
+    if not args.chat:
+        # An app's URL already says where its frame opens.
+        url += ("&" if "?" in url else "?") + "chat=off"
     # stdout is the URL and nothing else, flushed so a reader has it before the browser starts.
     print(url, flush=True)
     open_url(url)
+
+
+def git_top() -> str | None:
+    """The top level of the git checkout the caller's directory is in, if it is in one."""
+    top = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True)
+    return top.stdout.strip() if top.returncode == 0 else None
+
+
+def app_named(url: str) -> dict[str, str]:
+    """An app as the API takes it: its URL, and the project the caller is in. The project is the git
+    top level of the caller's directory, or else that directory; the server starts no git."""
+    return {"url": url, "project": git_top() or os.getcwd()}
+
+
+# Why a URL the admission rule refuses (proxy.upstream_origin) opens without comments.
+NOT_AN_APP = "comments need http:// on localhost, 127.x.x.x or [::1], at a port that is not av's own"
+
+
+def open_app(url: str, args: argparse.Namespace) -> None:
+    """`av page <url>`: an app av can show opens in the shell, with comments. Any other URL opens as the
+    browser shows it, with one line that says why."""
+    # The admission rule reads the URL and contacts nothing; only an app it admits is asked for its page.
+    upstream = proxy.upstream_origin(url, server.ports())
+    why = transport.probe(url, upstream) if upstream else NOT_AN_APP
+    if why:
+        print(url, flush=True)
+        print(f"av: {url} opens without comments: {why}", file=sys.stderr)
+        open_url(url)
+        return
+    server.ensure()
+    open_shell(bind(app_named(url), args.agent), args)
 
 
 def cmd_doc(args: argparse.Namespace) -> None:
@@ -158,9 +205,7 @@ def cmd_page(args: argparse.Namespace) -> None:
     refuse_pane(args.place)
     target = args.file
     if target.startswith(("http://", "https://")):
-        print(target)
-        open_url(target)
-        return
+        return open_app(target, args)
     path = Path(target).resolve()
     if not path.is_file():
         die(f"no such file: {path}")
@@ -172,10 +217,7 @@ def cmd_page(args: argparse.Namespace) -> None:
 def cmd_diff(args: argparse.Namespace) -> None:
     """`git diff <args>` from this directory, written as a page under the repo's .agent-local/av/."""
     refuse_pane(args.place)
-    top = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True)
-    if top.returncode != 0:
-        die("not inside a git repository")
-    root = Path(top.stdout.strip())
+    root = Path(git_top() or die("not inside a git repository"))
     # Fixed prefixes and no colour or external tool, whatever the user's git config says, so the
     # output is the shape diff.parse reads; unquoted paths keep non-ASCII names readable, and a blank
     # context line keeps the space diff.parse counts it by.
@@ -222,17 +264,21 @@ def cmd_send(args: argparse.Namespace) -> None:
         print("av: no reachable agent; the request is held", file=sys.stderr)
 
 
+def thread_named(target: str) -> dict[str, str]:
+    """The thread `respond` and `pending` name, as the API takes it: an app's by a URL, for the project
+    the caller is in, or else a file's by its path."""
+    return app_named(target) if target.startswith("http://") else {"path": str(Path(target).resolve())}
+
+
 def cmd_respond(args: argparse.Namespace) -> None:
     text = args.text if args.text is not None else (Path(args.text_file).read_text() if args.text_file else None)
-    path = str(Path(args.file).resolve())
     server.ensure()
-    api_post("/api/respond", {"path": path, "phase": args.phase, "ids": args.ids, "text": text})
+    api_post("/api/respond", {**thread_named(args.file), "phase": args.phase, "ids": args.ids, "text": text})
 
 
 def cmd_pending(args: argparse.Namespace) -> None:
-    path = str(Path(args.file).resolve())
     server.ensure()
-    for req in api_get(f"/api/pending?path={urllib.parse.quote(path)}")["requests"]:
+    for req in api_get(f"/api/pending?{urllib.parse.urlencode(thread_named(args.file))}")["requests"]:
         print(json.dumps(req))
 
 
@@ -304,8 +350,8 @@ def main() -> None:
     doc.add_argument("--agent")
     doc.set_defaults(fn=cmd_doc)
 
-    page = sub.add_parser("page", help="open an HTML file or URL")
-    page.add_argument("file")
+    page = sub.add_parser("page", help="open an HTML file, or a running app by its loopback http:// URL")
+    page.add_argument("file", metavar="file|url")
     page.add_argument("--in", dest="place", choices=PLACES, default="tab")
     page.add_argument("--no-chat", dest="chat", action="store_false")
     page.add_argument("--agent")
@@ -331,14 +377,14 @@ def main() -> None:
     send.add_argument("--agent")
     send.set_defaults(fn=cmd_send)
     resp = msub.add_parser("respond")
-    resp.add_argument("file")
+    resp.add_argument("file", metavar="file|url")
     resp.add_argument("phase", choices=["start", "progress", "reply", "done", "needs-reply", "error"])
     resp.add_argument("ids", nargs="*")
     resp.add_argument("--text")
     resp.add_argument("--text-file")
     resp.set_defaults(fn=cmd_respond)
     pend = msub.add_parser("pending")
-    pend.add_argument("file")
+    pend.add_argument("file", metavar="file|url")
     pend.set_defaults(fn=cmd_pending)
 
     hook = sub.add_parser("hook")

@@ -1,6 +1,21 @@
 # Which paths each av test file reads; tests/suites.toml holds the group. One file per
 # group: a new test file edits only this table.
 [av.files]
+"tests/av/app_cli_test.py" = [
+  "av/av.py",
+  "av/avlib/content.py",
+  "av/avlib/core.py",
+  "av/avlib/harness.py",
+  "av/avlib/kinds.py",
+  "av/avlib/pages.py",
+  "av/avlib/proxy.py",
+  "av/avlib/registry.py",
+  "av/avlib/render.py",
+  "av/avlib/server.py",
+  "av/avlib/subjects.py",
+  "av/avlib/threads.py",
+  "av/avlib/transport.py",
+]
 "tests/av/auth_test.py" = ["av/avlib/core.py"]
 "tests/av/browser_test.py" = [
   "av/av.py",
@@ -110,11 +125,18 @@
   "av/avlib/transport.py",
   "av/client/*",
 ]
-"tests/av/subjects_test.py" = ["av/avlib/subjects.py"]
+"tests/av/subjects_test.py" = [
+  "av/avlib/proxy.py",
+  "av/avlib/subjects.py",
+]
 "tests/av/threads_test.py" = [
   "av/avlib/core.py",
   "av/avlib/kinds.py",
+  "av/avlib/proxy.py",
+  "av/avlib/server.py",
+  "av/avlib/subjects.py",
   "av/avlib/threads.py",
+  "av/avlib/transport.py",
 ]
 "tests/av/transport_test.py" = [
   "av/avlib/content.py",
@@ -124,5 +146,6 @@
   "av/avlib/registry.py",
   "av/avlib/server.py",
   "av/avlib/subjects.py",
+  "av/avlib/threads.py",
   "av/avlib/transport.py",
 ]

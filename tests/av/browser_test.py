@@ -5,11 +5,9 @@ the thread's journal and the session's inbox."""
 import json
 import os
 import shutil
-import socket
 import struct
 import subprocess
 import sys
-import tempfile
 import time
 import urllib.parse
 import urllib.request
@@ -37,13 +35,6 @@ def wait_for(read, what, seconds=20, fail=True):
     if fail:
         raise AssertionError(f"timed out waiting for {what}")
     return None
-
-
-@pytest.fixture()
-def short_dir():
-    """A unix socket path caps at 104 bytes on macOS; pytest's tmp_path and its HOME are longer."""
-    with tempfile.TemporaryDirectory(prefix="av-", dir="/tmp") as path:
-        yield Path(path)
 
 
 @pytest.fixture()
@@ -133,37 +124,6 @@ def page(short_dir):
     finally:
         closed = run("close")
         assert closed.returncode == 0, f"agent-browser close: {closed.stdout}{closed.stderr}"
-
-
-@pytest.fixture()
-def inbox(tmp_path, short_dir):
-    """A Claude session whose inbox socket the test listens on: (the session as /api/show takes it,
-    the messages received so far)."""
-    listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    listener.bind(str(short_dir / "inbox.sock"))
-    listener.listen()
-    listener.setblocking(False)
-    config = tmp_path / "claude"
-    (config / "sessions").mkdir(parents=True)
-    (config / "sessions" / f"{os.getpid()}.json").write_text(
-        json.dumps({"sessionId": "browser-1", "messagingSocketPath": str(short_dir / "inbox.sock")})
-    )
-
-    def received():
-        # A post is connect, one line, close, all done before the server answers the page: whatever
-        # was posted is already queued here.
-        texts: list[str] = []
-        while True:
-            try:
-                conn, _ = listener.accept()
-            except BlockingIOError:
-                return texts
-            conn.settimeout(5)  # an accepted socket inherits the listener's non-blocking mode on macOS
-            with conn, conn.makefile() as lines:
-                texts += [json.loads(line)["message"]["content"] for line in lines]
-
-    yield {"harness": "claude", "session_id": "browser-1", "config_dir": str(config)}, received
-    listener.close()
 
 
 def box_is_open(page):

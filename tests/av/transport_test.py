@@ -13,7 +13,7 @@ import time
 
 import fixture_upstream
 import pytest
-from avlib import content, core, kinds, proxy, registry, server, subjects
+from avlib import content, core, kinds, proxy, registry, server, subjects, threads
 from fixture_upstream import Answer
 
 pytestmark = pytest.mark.pure
@@ -542,6 +542,33 @@ def test_an_upstream_that_answers_with_avs_marker_is_not_proxied(servers, upstre
         status, headers, body = ask(open_app(f"http://127.0.0.1:{port}"), "/health", headers=token)
         assert (status, headers.get_content_type()) == (502, "text/plain"), port
         assert b'"ok"' not in body, port
+
+
+def test_a_stored_page_that_names_avs_own_port_is_refused_before_anything_is_sent(servers, upstream, tmp_path):
+    # Rows a server once run on other ports would have left: each app's address is a listener of this one now.
+    api = core.api_port()
+    token = [("Authorization", f"Bearer {core.token()}")]
+    for port in (api, core.page_port(), core.content_port()):
+        for host in ("127.0.0.1", "localhost", "[::1]"):
+            status, headers, _ = ask(open_app(f"http://{host}:{port}"), "/health", headers=token)
+            assert (status, headers.get_content_type()) == (502, "text/plain"), (host, port)
+    # The API would act on this request before it answered. It carries the API's token, and a frame host
+    # sends a request on under the host of the page's app, which here is the API's own.
+    notes = tmp_path / "notes.md"
+    notes.write_text("x")
+    filing = json.dumps({"path": str(notes), "kind": "chat", "text": "sent to a frame host"}).encode()
+    as_json = [*token, ("Content-Type", "application/json")]
+    status, headers, _ = ask(open_app(f"http://127.0.0.1:{api}"), "/api/request", "POST", as_json, filing)
+    assert (status, headers.get_content_type()) == (502, "text/plain")
+    assert threads.Thread(server.canonical(str(notes))).requests == {}
+    # A server that filed nothing whoever asked would pass the line above: asked itself, the API files it.
+    assert send(api, f"127.0.0.1:{api}", "POST", "/api/request", as_json, filing).status == 200
+    assert [filed.text for filed in threads.Thread(server.canonical(str(notes))).requests.values()] == [
+        "sent to a frame host"
+    ]
+    # A page whose app is no listener of av is served as before.
+    upstream.answers["/"] = Answer(headers=[HTML], body=PAGE)
+    assert ask(open_app(upstream.origin), headers=AS_A_FRAME)[0] == 200
 
 
 def test_a_websocket_through_the_frame_host_echoes_with_its_subprotocol(servers, upstream):

@@ -247,7 +247,7 @@ _SANDBOX = "allow-scripts allow-same-origin allow-forms allow-modals allow-downl
 
 
 def _shell(title: str, subject_html: str, signed_id: str, chat: bool) -> str:
-    """The shell page around what it shows. The title is a file's name, which is text and never markup."""
+    """The shell page around what it shows. The title is a file's name or an app's URL: text, never markup."""
     panel = _PANEL_HTML.format(hidden="" if chat else ' class="av-hidden"')
     return f"""<!doctype html>
 <meta charset="utf-8">
@@ -267,7 +267,7 @@ def doc_page(title: str, body_html: str, signed_id: str, chat: bool = True) -> s
 
 
 def framed_page(title: str, address: str, signed_id: str, chat: bool = True) -> str:
-    """The shell of an HTML page, with the page in one frame. `address` is the page on the content port.
+    """The shell of an HTML page or an app, with it in one frame. `address` is the page on the content port.
     It is in data-src, not src: the client starts the load once it listens, so it misses nothing the
     frame says. No referrer goes with the load: the shell's address holds the signed id."""
     frame = (

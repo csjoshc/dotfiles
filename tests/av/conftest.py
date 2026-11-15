@@ -1,6 +1,9 @@
+import json
+import os
 import secrets
 import socket
 import sys
+import tempfile
 import threading
 from pathlib import Path
 
@@ -75,3 +78,41 @@ def servers(listeners):
     start, _ = listeners
     start()
     return core.api_port()
+
+
+@pytest.fixture()
+def short_dir():
+    """A unix socket path caps at 104 bytes on macOS; pytest's tmp_path and its HOME are longer."""
+    with tempfile.TemporaryDirectory(prefix="av-", dir="/tmp") as path:
+        yield Path(path)
+
+
+@pytest.fixture()
+def inbox(tmp_path, short_dir):
+    """A Claude session whose inbox socket the test listens on: (the session as /api/show takes it,
+    the messages received so far)."""
+    listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    listener.bind(str(short_dir / "inbox.sock"))
+    listener.listen()
+    listener.setblocking(False)
+    config = tmp_path / "claude"
+    (config / "sessions").mkdir(parents=True)
+    (config / "sessions" / f"{os.getpid()}.json").write_text(
+        json.dumps({"sessionId": "inbox-1", "messagingSocketPath": str(short_dir / "inbox.sock")})
+    )
+
+    def received():
+        # A post is connect, one line, close, all done before the server answers the page: whatever
+        # was posted is already queued here.
+        texts: list[str] = []
+        while True:
+            try:
+                conn, _ = listener.accept()
+            except BlockingIOError:
+                return texts
+            conn.settimeout(5)  # an accepted socket inherits the listener's non-blocking mode on macOS
+            with conn, conn.makefile() as lines:
+                texts += [json.loads(line)["message"]["content"] for line in lines]
+
+    yield {"harness": "claude", "session_id": "inbox-1", "config_dir": str(config)}, received
+    listener.close()

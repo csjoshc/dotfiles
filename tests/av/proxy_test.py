@@ -523,3 +523,37 @@ def test_any_other_redirect_is_unchanged():
         assert proxy.redirect(location, UPSTREAM, FRAME) == location, what
     # localhost is not the host of an upstream on another 127.x.x.x address.
     assert proxy.redirect("http://localhost:5173/a", "http://127.0.0.2:5173", FRAME) == "http://localhost:5173/a"
+
+
+def test_a_probe_passes_only_an_html_answer_from_the_app_itself():
+    html = [("Content-Type", "text/html; charset=utf-8")]
+    # Where a probe may end once its redirects were followed: on the app's own origin, under any
+    # spelling of its loopback host.
+    for upstream in ("http://localhost:5173", "http://127.0.0.1:5173", "http://[::1]:5173"):
+        for at in ("http://localhost:5173/", "http://127.0.0.1:5173/login?next=%2F#form", "http://[::1]:5173"):
+            assert proxy.probe_refusal(upstream, at, html) is None, (upstream, at)
+    for as_html in ([("content-type", "TEXT/HTML")], [("Server", "x"), ("Content-Type", "text/html;charset=latin-1")]):
+        assert proxy.probe_refusal(UPSTREAM, f"{UPSTREAM}/", as_html) is None, as_html
+    marked = [*html, (proxy.MARKER, "1")]
+    elsewhere, not_html = "it redirects to another origin", "its answer is not HTML"
+    # (where the probe ended, the headers of the answer there): why it is not shown with comments.
+    refused = {
+        "another port": ("http://localhost:8080/login", html, elsewhere),
+        "port 80": ("http://localhost/login", html, elsewhere),
+        "another loopback address": ("http://127.0.0.2:5173/", html, elsewhere),
+        "a name that starts as localhost": ("http://localhost.example.com:5173/", html, elsewhere),
+        "another site": ("https://example.com/", html, elsewhere),
+        "the app under https": ("https://localhost:5173/", html, elsewhere),
+        "JSON": (f"{UPSTREAM}/", [("Content-Type", "application/json")], not_html),
+        "plain text": (f"{UPSTREAM}/", [("Content-Type", "text/plain; charset=utf-8")], not_html),
+        "a type that starts as HTML's": (f"{UPSTREAM}/", [("Content-Type", "text/html-sandboxed")], not_html),
+        "no content type": (f"{UPSTREAM}/", [], not_html),
+        "HTML with av's marker": (f"{UPSTREAM}/", marked, "it is a listener of av itself"),
+        "av's marker in lower case, on JSON": (
+            f"{UPSTREAM}/api",
+            [("Content-Type", "application/json"), (proxy.MARKER.lower(), "")],
+            "it is a listener of av itself",
+        ),
+    }
+    for what, (at, headers, why) in refused.items():
+        assert proxy.probe_refusal(UPSTREAM, at, headers) == why, what
