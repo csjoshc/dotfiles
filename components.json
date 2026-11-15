@@ -62,8 +62,8 @@
     "mac"
    ],
    "owns": [
+    "lib/python_runtime.py",
     "theme/palette.json",
-    "utils/tools/python_runtime.py",
     "wezterm/herdr/**",
     "wsl/*.py",
     "wsl/*.sh"
@@ -343,7 +343,7 @@
    ],
    "owns": [
     "harness/**",
-    "utils/tools/python_runtime.py",
+    "lib/python_runtime.py",
     "wezterm/omp/herdr-state.js",
     "wezterm/omp/wezterm-notify.js"
    ],
@@ -438,16 +438,16 @@
     "linux"
    ],
    "owns": [
-    "utils/tools/python_runtime.py"
+    "lib/python_runtime.py"
    ],
    "check": [
     "python3",
-    "utils/tools/python_runtime.py",
+    "lib/python_runtime.py",
     "--check"
    ],
    "apply": [
     "python3",
-    "utils/tools/python_runtime.py",
+    "lib/python_runtime.py",
     "--install"
    ],
    "activate": {
@@ -753,8 +753,8 @@
    ],
    "owns": [
     "harness/managed.json",
+    "lib/python_runtime.py",
     "theme/palette.json",
-    "utils/tools/python_runtime.py",
     "wezterm/herdr/**",
     "wezterm/install.ps1",
     "wezterm/lib/**",
@@ -806,6 +806,7 @@
     "freebuff/**",
     "fresh/**",
     "git/**",
+    "lib/python_runtime.py",
     "linux/lib/agents.sh",
     "linux/lib/config.sh",
     "linux/lib/packages.sh",
@@ -820,7 +821,6 @@
     "utils/tools/dt_process.py",
     "utils/tools/dt_setup.py",
     "utils/tools/host_platform.py",
-    "utils/tools/python_runtime.py",
     "wezterm/herdr/**",
     "wezterm/tmux/**",
     "wsl/*.py",
@@ -858,8 +858,8 @@
    ],
    "owns": [
     "harness/**",
+    "lib/python_runtime.py",
     "skills/hooks/**",
-    "utils/tools/python_runtime.py",
     "wezterm/omp/herdr-state.js"
    ],
    "check": [

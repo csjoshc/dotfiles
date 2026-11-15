@@ -136,7 +136,6 @@ NOT_READS = {
     ("tests/dt/real_repo_test.py", "windows/tests/run.ps1"),
     ("tests/bootstrap/skills_sh_test.py", "utils/lib"),
     ("tests/bootstrap/vscode_test.py", "utils/lib"),
-    ("tests/terminal/herdr_test.py", "utils/tools"),
 }
 
 

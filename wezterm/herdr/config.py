@@ -4,7 +4,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
-sys.path.insert(0, str(ROOT.parents[1] / "utils" / "tools"))
+sys.path.insert(0, str(ROOT.parents[1] / "lib"))
 from python_runtime import tooling_python  # noqa: E402
 
 KEYS = """
