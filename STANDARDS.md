@@ -19,11 +19,12 @@ The project decisions below override shared standards.
   - Commit signing is off for this repo by design (`commit.gpgsign=false` in the repo and account config); do not propose enabling it.
   - WezTerm is the only Windows frontend; do not propose retiring WezTerm.
   - No wrapper CLI, no flag per setup step; a new tool is a Brewfile or `BOM.md` line.
-- **Static analysis:** commits are blocked by pre-commit hooks (`gitleaks`, `ruff --fix`, `mypy`, `edit-check`, `shellcheck -S warning` for bash, `selene` for Lua). Run everything: `pre-commit run -a`. Enable per clone: `pre-commit install` (or `dt hooks`).
+- **Static analysis:** commits are blocked by pre-commit hooks (`gitleaks`, `ruff --fix`, `mypy`, `edit-check`, `coupling`, `shellcheck -S warning` for bash, `selene` for Lua). Run everything: `pre-commit run -a`. Enable per clone: `pre-commit install` (or `dt hooks`).
   Mechanical rules become hooks or lint config; judgement calls go here.
   Shellcheck runs at the warning tier; `.shellcheckrc` disables only the tests' `$(cmd; echo $?)` and `VAR= cmd` idioms (SC2319, SC1007); zsh files are excluded (shellcheck does not parse zsh).
   mypy runs with `check_untyped_defs`, so the bodies of unannotated functions are type-checked too.
   The ratchet (`edit-check`, `skills/hooks/edit_check.py --staged`) holds changed lines to the stricter ruff rules in `[tool.edit_check]` in `pyproject.toml`; untouched lines are not held to them.
+  The coupling check (`coupling`, `skills/hooks/coupling.py --staged`) fails a staged change that puts two top-level folders on a loop they were not on: a new link where the folder read already reaches the reader. It is judged against HEAD, and a reason on the line, `link-ok: <reason>`, lets it through.
   selene lints Lua against `selene.toml`, with the Lua 5.4 standard library in `lua54.yml`.
 - **Identifiers:** planning-system IDs (ticket and gate ids, ADR and AP labels, slice slugs) are local bookkeeping kept in `.agent-local/`: never in committed prose or code, commit subjects or bodies, or PR text.
   On GitHub refer to PR numbers only; `todo.py land` refuses a ticket commit that names one.

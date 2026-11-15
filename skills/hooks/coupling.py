@@ -17,10 +17,21 @@ over the CCD of a balanced binary tree with as many folders, (N+1)*log2(N+1) - N
 under it is flatter, over it is more tangled, and a cycle costs most: every folder on it brings all the
 others. Nothing is stored: compare a run on a branch with a run on main.
 
+A change is judged against the commit it starts from, so there is no list to keep:
+loop       a new link between two folders that puts them on a loop they were not on: the folder read
+           already reaches the reader. `--staged` exits 1 on one; a reason on the line that spells the
+           path, as `link-ok: <reason>`, lets it through.
+tangle     a new link between two folders that were on one loop already.
+fan-out    a new link that leaves a folder reading more than three others.
+interface  the first read of a file from outside its folder, along a link that exists.
+skills/hooks/edit_check.py prints all three after an edit, in a repo whose root pyproject sets
+`coupling = true` under [tool.edit_check].
+
 Run inside the checkout:
-python3 -B coupling.py        the measure, each cycle with the cheapest way out of it, and the links whose
-                              removal lowers CCD most
-python3 -B coupling.py A B    the reads behind the link from folder A to folder B
+python3 -B coupling.py           the measure, each cycle with the cheapest way out of it, and the links
+                                 whose removal lowers CCD most
+python3 -B coupling.py A B       the reads behind the link from folder A to folder B
+python3 -B coupling.py --staged  the loops the index adds to HEAD (pre-commit)
 """
 from __future__ import annotations
 
@@ -55,7 +66,11 @@ QUOTED = re.compile(r'"((?:[^"\\]|\\.)*)"|\'([^\']*)\'')
 # a placeholder (`}/`, `)/`), or a bare separator after a concatenation.
 ANCHORED = re.compile(r"(\$\{?[\w:]+\}?[/\\]+|[})\]][/\\]+|[/\\]+)?([\w.-]+(?:[/\\]+[\w.-]+)*)")
 
+ALLOWED = re.compile(r"link-ok:\s*\S")
+GIT_TIMEOUT = 5.0  # seconds per git call; edit_check.py runs this inside a hook the harness kills at 15 s
+
 Graph = Mapping[str, set[str]]
+Finding = tuple[str, int, str, str]  # path, line, code, message
 
 
 @dataclass(frozen=True)
@@ -68,9 +83,17 @@ class Checkout:
     modules: Mapping[str, str]
 
 
-def checkout(root: Path) -> Checkout:
-    tracked = subprocess.run(["git", "-C", str(root), "ls-files"], capture_output=True, text=True, timeout=30,
-                             check=True).stdout.splitlines()
+def git(root: Path, *args: str) -> str | None:
+    """A git command's output in `root`; None when it fails, as `show HEAD:path` does for a new file."""
+    done = subprocess.run(["git", "-C", str(root), *args], capture_output=True, encoding="utf-8", errors="replace",
+                          timeout=GIT_TIMEOUT, check=False)
+    return done.stdout if done.returncode == 0 else None
+
+
+def checkout(root: Path, ref: str | None = None, extra: Iterable[str] = ()) -> Checkout:
+    """The files of the index, or of `ref` (none when there is no such commit), and `extra` paths with them."""
+    listed = git(root, "ls-files") if ref is None else git(root, "ls-tree", "-r", "--name-only", ref)
+    tracked = sorted({*(listed or "").splitlines(), *extra})
     stems = collections.Counter(Path(p).stem for p in tracked if p.endswith(".py"))
     return Checkout(root, frozenset(tracked), frozenset(d.as_posix() for p in tracked for d in Path(p).parents) - {"."},
                     {Path(p).stem: p for p in tracked if p.endswith(".py") and stems[Path(p).stem] == 1})
@@ -203,20 +226,28 @@ def reads(text: str, src: str, repo: Checkout) -> set[str]:
     return {p for piece, bare in spans(text, *syntax) for p in spelled(piece, src, repo, bare)} if syntax else set()
 
 
-def source(path: str, repo: Checkout) -> str | None:
-    """The text of a file the reader takes; None for a test, a link and any other kind of file."""
+def readable(path: str) -> bool:
+    """A file the reader takes: no test, and a suffix it knows or none."""
+    return not is_test(path) and Path(path).suffix in ("", ".py", *SYNTAX)
+
+
+def on_disk(path: str, repo: Checkout) -> str | None:
     file = repo.root / path
-    if is_test(path) or Path(path).suffix not in ("", ".py", *SYNTAX) or file.is_symlink() or not file.is_file():
-        return None
-    return file.read_text(errors="replace")
+    return file.read_text(errors="replace") if file.is_file() and not file.is_symlink() else None
 
 
-def crossings(repo: Checkout) -> list[tuple[str, str]]:
-    """(source, path) for every read by non-test code that leaves the source's top-level folder; a
-    directory ends in `/` and stands for all it holds."""
-    return sorted((src, path if path in repo.files else path + "/") for src in repo.files
-                  if (text := source(src, repo)) is not None
-                  for path in reads(text, src, repo) if folder(path) != folder(src))
+def outside(text: str, src: str, repo: Checkout) -> set[str]:
+    """The reads of one source that leave its top-level folder; a directory ends in `/` and stands for all it holds."""
+    return {path if path in repo.files else path + "/" for path in reads(text, src, repo) if folder(path) != folder(src)}
+
+
+def crossings(repo: Checkout, texts: Mapping[str, str | None] | None = None) -> list[tuple[str, str]]:
+    """(source, path) for every read by non-test code that leaves the source's top-level folder.
+    `texts` stands in for the files on disk: a text by path, or None for a file to leave out."""
+    texts = texts or {}
+    return sorted((src, path) for src in repo.files if readable(src)
+                  for text in [texts[src] if src in texts else on_disk(src, repo)] if text is not None
+                  for path in outside(text, src, repo))
 
 
 def graph(crossings: Iterable[tuple[str, str]]) -> tuple[dict[str, set[str]], dict[tuple[str, str], int]]:
@@ -286,11 +317,118 @@ def way_out(ring: list[str], weight: Mapping[tuple[str, str], int]) -> tuple[lis
     return order, sorted((a, b) for a, b in weight if a in rank and b in rank and rank[a] > rank[b])
 
 
+def route(start: str, goal: str, links: Graph) -> list[str] | None:
+    """The shortest chain of links from `start` to `goal`, both ends included; None when there is none."""
+    chains = collections.deque([[start]])
+    seen = {start}
+    while chains:
+        chain = chains.popleft()
+        for nxt in sorted(links.get(chain[-1], ())):
+            if nxt == goal:
+                return [*chain, nxt]
+            if nxt not in seen:
+                seen.add(nxt)
+                chains.append([*chain, nxt])
+    return None
+
+
+def line_of(text: str, path: str) -> int:
+    """The first line that spells the last part of `path`, or the module name an import gives; 1 when none does."""
+    name = Path(path.rstrip("/")).name
+    rows = text.splitlines()
+    for word in (name, name.removesuffix(".py")):
+        for number, row in enumerate(rows, 1):
+            if word in row:
+                return number
+    return 1
+
+
+def judged(before: Checkout, after: Checkout, old: Mapping[str, str | None],
+           new: Mapping[str, str | None]) -> list[Finding]:
+    """What a change adds to the folder graph, as the module docstring names it. `old` and `new` hold the
+    text of each changed file before and after, None for no file; `before` and `after` are the files of
+    the two states, since a path is a read only where it is tracked."""
+    added = {src: outside(text, src, after) - outside(old.get(src) or "", src, before)
+             for src, text in new.items() if text is not None and readable(src)}
+    if not any(added.values()):
+        return []
+    baseline = crossings(before, old)
+    links, _ = graph(baseline)
+    known = {path for _, path in baseline}
+    now = {a: set(b) for a, b in links.items()}
+    for src, paths in added.items():
+        now.setdefault(folder(src), set()).update(folder(path) for path in paths)
+    found: list[Finding] = []
+    wider: dict[str, tuple[str, int]] = {}  # per folder with a new link, where its first one is
+    for src in sorted(added):
+        text, rows = new[src] or "", (new[src] or "").splitlines()
+        for path in sorted(added[src], key=lambda path: (line_of(text, path), path)):
+            line, a, b = line_of(text, path), folder(src), folder(path)
+            if any(ALLOWED.search(row) for row in rows[max(line - 2, 0):line]):
+                continue
+            if b in links.get(a, ()):
+                if path not in known:
+                    found.append((src, line, "interface", f"first read of {path} from outside {b}, which joins {b}'s interface"))
+                continue
+            wider.setdefault(a, (src, line))
+            back = route(b, a, now)
+            if back and route(a, b, links) and route(b, a, links):
+                found.append((src, line, "tangle", f"{a} now reads {b} inside the loop they are both on ({' -> '.join(back)}); "
+                              "one more link to move before it opens"))
+            elif back:
+                found.append((src, line, "loop", f"{a} now reads {b}, and {b} already reaches {a} ({' -> '.join(back)}); "
+                              "move what both need below them, or say why on this line: link-ok: <reason>"))
+    for a, (src, line) in wider.items():
+        if len(now[a]) > 3:
+            fresh = ", ".join(sorted(now[a] - links.get(a, set())))
+            found.append((src, line, "fan-out", f"{a} now reads {len(now[a])} folders with {fresh}; a tree has 2 or 3"))
+    return sorted(found)
+
+
+def staged(root: Path) -> list[Finding]:
+    """What the index adds to the folder graph of HEAD; nothing in a repo with no commit to start from."""
+    if git(root, "rev-parse", "--verify", "--quiet", "HEAD^{commit}") is None:
+        return []
+    old: dict[str, str | None] = {}
+    new: dict[str, str | None] = {}
+    # --no-renames: a moved file is a file removed and a file added, each judged where it is.
+    fields = (git(root, "diff", "--cached", "--no-renames", "--name-status", "-z") or "").split("\0")
+    for status, path in zip(fields[::2], fields[1::2], strict=False):
+        if readable(path):
+            old[path] = None if status == "A" else git(root, "show", f"HEAD:{path}")
+            new[path] = None if status == "D" else git(root, "show", f":{path}")
+    return judged(checkout(root, "HEAD"), checkout(root), old, new)
+
+
+def edited(root: Path, paths: Iterable[str]) -> list[Finding]:
+    """What the files at `paths`, as they are on disk, add to the folder graph of HEAD; nothing without a HEAD.
+    This runs after every edit, so it stops as soon as no file reads more outside its folder than it did:
+    one git call for a file that reads nothing outside, two for an edit that adds no read."""
+    paths = [path for path in paths if readable(path)]
+    if not paths:
+        return []
+    after = checkout(root, extra=paths)
+    new = {path: text for path in paths if (text := on_disk(path, after)) is not None}
+    old = {path: git(root, "show", f"HEAD:{path}") for path, text in new.items() if outside(text, path, after)}
+    # A first look with one file list: the files of HEAD cost another call, and differ only by what is staged.
+    if all(outside(new[path], path, after) <= outside(text or "", path, after) for path, text in old.items()):
+        return []
+    before = checkout(root, "HEAD")
+    if not before.files:
+        return []
+    old |= {path: git(root, "show", f"HEAD:{path}") for path in new if path not in old}
+    return judged(before, after, old, new)
+
+
 def main(argv: list[str]) -> int:
     top = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True, timeout=30, check=False)
     if top.returncode != 0:
         print("coupling: not inside a git checkout", file=sys.stderr)
         return 2
+    if argv == ["--staged"]:
+        loops = [finding for finding in staged(Path(top.stdout.strip())) if finding[2] == "loop"]
+        print("".join(f"{path}:{line}: {code} {message}\n" for path, line, code, message in loops), end="")
+        return 1 if loops else 0
     repo = checkout(Path(top.stdout.strip()))
     found = crossings(repo)
     if argv:

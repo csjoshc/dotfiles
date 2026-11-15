@@ -63,7 +63,6 @@ covers = [
   "fresh/themes/*",
   "tests/known-failures.toml",
   "tests/repo/*",
-  "tests/seams.toml",
   "tests/suites.d/*",
   "tests/timing-tests.toml",
   "utils/tools/push_gate.py",

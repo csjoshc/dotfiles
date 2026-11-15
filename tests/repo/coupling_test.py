@@ -1,6 +1,7 @@
 """skills/hooks/coupling.py reads every tracked source of this checkout, and its report counts every folder."""
 
 import sys
+import tomllib
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
@@ -23,3 +24,8 @@ def test_the_report_counts_every_top_level_folder(monkeypatch, capsys):
     out = capsys.readouterr().out
     assert out.startswith(f"folders {len({coupling.folder(p) for p in coupling.checkout(REPO).files})}, ")
     assert "\nCCD " in out and " NCCD " in out
+
+
+def test_this_repo_runs_the_check_after_an_edit_and_at_commit():
+    assert tomllib.loads((REPO / "pyproject.toml").read_text())["tool"]["edit_check"]["coupling"] is True
+    assert "entry: python -B skills/hooks/coupling.py --staged\n" in (REPO / ".pre-commit-config.yaml").read_text()
