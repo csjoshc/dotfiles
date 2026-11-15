@@ -98,9 +98,15 @@ def canonical(subject: str) -> str:
 
 def submit_requests(subject: str, items: list[dict[str, Any]]) -> dict[str, Any]:
     """File several requests and deliver them as one message, so comments drafted together
-    reach the agent in one turn. The kinds registry checks every item before any is written."""
+    reach the agent in one turn. Every item is checked before any is written: by the kinds registry,
+    and its replyTo against the thread, which the registry does not read."""
     kinds.check(items)
     th = threads.Thread(subject)
+    for item in items:
+        reply_to = item.get("replyTo")
+        # Ids are given as a batch is written, so an item cannot answer an earlier item of its own batch.
+        if reply_to is not None and (not isinstance(reply_to, str) or reply_to not in th.requests):
+            raise ValueError("replyTo must name a request of this thread")
     filed = [th.add_request(i["kind"], i["text"], i.get("args"), i.get("replyTo")) for i in items]
     connected = try_flush(subject)
     publish_thread(subject)
@@ -266,10 +272,15 @@ def _host_ok(handler: BaseHTTPRequestHandler, port: int) -> bool:
 
 
 def _body(handler: BaseHTTPRequestHandler) -> dict[str, Any]:
+    """The JSON object a POST carries; no body reads as an empty one. A list, a string or a number is
+    refused here, where both origins read a body, so no handler indexes a value that is not an object."""
     length = int(handler.headers.get("Content-Length") or 0)
     if not length:
         return {}
-    return json.loads(handler.rfile.read(length))
+    body = json.loads(handler.rfile.read(length))
+    if not isinstance(body, dict):
+        raise ValueError("the body must be a JSON object")
+    return body
 
 
 class Api(BaseHTTPRequestHandler):

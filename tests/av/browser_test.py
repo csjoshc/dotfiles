@@ -146,11 +146,56 @@ def inbox(tmp_path, short_dir):
     listener.close()
 
 
-def comment_on(page, selector, text):
-    """Select the word under an inline element, as a double-click does, and draft a comment on it."""
-    page("dblclick", selector)
+def add_comment(page, text):
+    """Draft a comment on what is selected."""
     page("fill", "#av-comment textarea", text)
     page("click", "#av-comment .av-add")
+
+
+def comment_on(page, selector, text):
+    """Select the word under an inline element of a doc, as a double-click does, and draft a comment on it."""
+    page("dblclick", selector)
+    add_comment(page, text)
+
+
+# A test's HTML page has the layout the test gives it, so a point on it is known without asking the page: no
+# margin on the body, and every block placed on a row one line high. Never a selector or a script of the test:
+# such a page is to move into a frame on another origin, where neither reaches it.
+PAGE_AT = (0, 0)  # the page's top-left corner in the window
+ROW, WIDTH = 40, 600  # the height and the width of a row in pixels; a row ends left of the panel
+
+
+def placed(row: int) -> str:
+    """The style attribute that puts a block on one row of a test page; row 0 is at the top."""
+    return (
+        f'style="position:absolute;left:0;top:{row * ROW}px;width:{WIDTH}px;height:{ROW}px;margin:0;'
+        f'font:20px/{ROW}px sans-serif;white-space:nowrap"'
+    )
+
+
+def line(row: int, html: str) -> str:
+    """A paragraph on one row of a test page."""
+    return f"<p {placed(row)}>{html}</p>"
+
+
+def html_page(*blocks: str) -> str:
+    return f'<html><body style="margin:0">{"".join(blocks)}</body></html>'
+
+
+def at(row: int, x: int) -> tuple[int, int]:
+    """The point of the window `x` pixels along a row of a test page, half way down the row."""
+    return PAGE_AT[0] + x, PAGE_AT[1] + row * ROW + ROW // 2
+
+
+def select_row(page, row):
+    """Select all the text on one row of a test page: a drag from inside its first letter to past its last."""
+    drag(page, at(row, 1), at(row, WIDTH - 1))
+
+
+def comment_on_row(page, row, text):
+    """Select the text on one row of a test page and draft a comment on it."""
+    select_row(page, row)
+    add_comment(page, text)
 
 
 def drafts(page):
@@ -194,8 +239,7 @@ def after_characters(page, selector, count):
 
 def send_comment(page, doc, text):
     """Comment on what is selected, press Send, and return the one request the journal then holds."""
-    page("fill", "#av-comment textarea", text)
-    page("click", "#av-comment .av-add")
+    add_comment(page, text)
     page("click", "#av-drafts .av-send-all")
     wait_for(lambda: drafts(page) == [], "the drafts to clear once the server took them")
     [filed] = threads.Thread(server.canonical(str(doc))).requests.values()
@@ -228,16 +272,25 @@ def test_two_comments_drafted_on_a_doc_reach_the_session_as_one_message(show, pa
         assert f"Request {request.id}" in message and request.text in message
 
 
-def test_a_reload_keeps_the_draft_and_the_comment_being_typed(show, page, tmp_path):
+MARCH, APRIL = 1, 2  # the rows of the report page that hold a month
+
+
+@pytest.fixture()
+def report_page(show, page, tmp_path):
+    """An open HTML page with a month on each of two rows: the file it was opened from."""
     # Its own directory: the watcher follows everything beside the page, and tmp_path holds the server's state.
     site = tmp_path / "site"
     site.mkdir()
-    (site / "report.html").write_text(
-        "<html><body><p>Sales rose in <em>March</em> and fell in <strong>April</strong>.</p></body></html>"
-    )
+    (site / "report.html").write_text(html_page(line(0, "Sales by month"), line(MARCH, "March"), line(APRIL, "April")))
     page("open", show(site / "report.html"))
-    comment_on(page, "em", "say by how much")
-    page("dblclick", "strong")
+    return site / "report.html"
+
+
+def test_a_reload_keeps_the_draft_and_the_comment_being_typed(page, report_page):
+    # red-first: exempt preservation; what it checks is as it was. Only the way it selects changed: by a place
+    # on the page, not by a selector.
+    comment_on_row(page, MARCH, "say by how much")
+    select_row(page, APRIL)
     # Real key events, so text kept only on blur or on Add would be lost here.
     page("type", "#av-comment textarea", "and say why")
 
@@ -254,7 +307,7 @@ def test_a_reload_keeps_the_draft_and_the_comment_being_typed(show, page, tmp_pa
     # The watcher's first pass over a new page only records its directory, so a change made before
     # that pass goes unseen: change the file again until the page reloads.
     for change in range(8):
-        (site / "figures.csv").write_text(f"change {change}\n")
+        (report_page.parent / "figures.csv").write_text(f"change {change}\n")
         if wait_for(reloaded, "the page to reload", seconds=3, fail=False):
             break
     else:
@@ -322,66 +375,140 @@ def test_a_selection_across_two_paragraphs_carries_text_before_and_after(page, m
 def test_a_selection_across_a_script_on_an_html_page_carries_only_what_is_shown(show, page, tmp_path):
     site = tmp_path / "site"
     site.mkdir()
+    # Each paragraph's first word is in a box of a known width, so the place where the next word starts is known.
+    lead = 150
+    first_word = f'<span style="display:inline-block;width:{lead}px">{{}}</span>'
     # Between the two paragraphs: source the browser runs, a paragraph that is not rendered and one that is
     # invisible. The span around "text" has no box of its own, and its text is shown all the same.
     (site / "report.html").write_text(
-        "<html><body>"
-        '<p id="first">Intro <span style="display: contents">text</span> here.</p>'
-        "<script>var hiddenChartCode = 1;</script>"
-        "<style>.chart { color: teal; }</style>"
-        "<p hidden>Kept for later.</p>"
-        '<p style="visibility: hidden">Seen on hover.</p>'
-        '<p id="second">Outro text <em>here</em>.</p>'
-        "</body></html>"
+        html_page(
+            line(0, first_word.format("Intro ") + '<span style="display: contents">text</span> here.'),
+            "<script>var hiddenChartCode = 1;</script>",
+            "<style>.chart { color: teal; }</style>",
+            "<p hidden>Kept for later.</p>",
+            '<p style="visibility: hidden">Seen on hover.</p>',
+            line(1, first_word.format("Outro") + " text <em>here</em>."),
+        )
     )
     page("open", show(site / "report.html"))
     # The comment box is open from an earlier selection, as it is when the user selects again.
-    page("dblclick", "em")
+    select_row(page, 1)
     wait_for(lambda: page("is", "visible", "#av-comment")["visible"], "the comment box to open")
-    drag(page, after_characters(page, "#first", 6), after_characters(page, "#second", 5))
+    # From before "text" in the first paragraph to after "Outro" in the second.
+    drag(page, at(0, lead + 1), at(1, lead + 1))
     filed = send_comment(page, site / "report.html", "say what changed").args
-    assert filed["selection"] == "text here.Outro"
+    # The source has nothing between the two paragraphs but what is not shown: the space is where they meet.
+    assert filed["selection"] == "text here. Outro"
     assert filed["prefix"] == "Intro "
     # av's stylesheet, panel and comment box follow the page's text in the same body. Nothing of them is
     # left but the line breaks between their elements.
     assert filed["suffix"].rstrip() == " text here."
 
 
-TURN = kinds.TURN_CAP  # the most requests the registry takes in one turn
-PANEL_LINE = "#av-failed"  # the one line the panel has for what went wrong
-# Whether that line is drawn inside the window.
-LINE_IN_VIEW = """(() => {
-  const line = document.querySelector("#av-failed").getBoundingClientRect()
-  return line.height > 0 && line.top >= 0 && line.bottom <= innerHeight
-})()"""
-
-
-@pytest.fixture()
-def report_page(show, page, tmp_path):
-    """An open HTML page with one word in italics and one in bold: the file it was opened from."""
+def test_the_labels_of_an_inline_svg_are_separated_by_one_space(show, page, tmp_path):
     site = tmp_path / "site"
     site.mkdir()
+    # One label to a row, its letters across the middle of the row, each stretched to 100 pixels, so the place
+    # where it ends is known. The source has no white space between two labels.
+    labels = "".join(
+        f'<text x="0" y="{row * ROW + 27}" textLength="100" lengthAdjust="spacingAndGlyphs">{label}</text>'
+        for row, label in enumerate(["North", "South", "East", "West", "Centre"])
+    )
+    chart = (
+        f'<svg style="position:absolute;left:0;top:0" width="{WIDTH}" height="{5 * ROW}" font-size="20">{labels}</svg>'
+    )
+    (site / "chart.html").write_text(html_page(chart))
+    page("open", show(site / "chart.html"))
+    drag(page, at(2, 1), at(2, 99))  # from inside the first letter of "East" to inside its last
+    filed = send_comment(page, site / "chart.html", "move this label").args
+    assert filed["selection"] == "East"
+    assert filed["prefix"] == "North South "
+    assert filed["suffix"].rstrip() == " West Centre"
+
+
+def test_a_word_written_as_two_inline_elements_stays_one_word(show, page, tmp_path):
+    site = tmp_path / "site"
+    site.mkdir()
+    # The source has no white space anywhere. The two cells and the two paragraphs are laid out apart; the two
+    # halves of "March" share a line.
     (site / "report.html").write_text(
-        "<html><body><p>Sales rose in <em>March</em> and fell in <strong>April</strong>.</p></body></html>"
+        html_page(
+            f"<table {placed(0)}><tr><td>North</td><td>South</td></tr></table>",
+            line(1, "<em>Mar</em><strong>ch</strong>"),
+            line(2, "came in under plan"),
+        )
     )
     page("open", show(site / "report.html"))
-    return site / "report.html"
+    select_row(page, 1)
+    filed = send_comment(page, site / "report.html", "say by how much").args
+    assert filed["selection"] == "March"
+    assert filed["prefix"] == "North South "
+    assert filed["suffix"].rstrip() == " came in under plan"
+
+
+@pytest.mark.parametrize(
+    ("details", "passage"),
+    [
+        ("details", "Sales rose. Method Costs fell."),
+        ("details open", "Sales rose. Method figures before rounding Costs fell."),
+    ],
+    ids=["closed", "open"],
+)
+def test_bare_text_in_a_closed_details_is_left_out_of_a_passage(show, page, tmp_path, details, passage):
+    site = tmp_path / "site"
+    site.mkdir()
+    # "figures before rounding" is in no element of its own: its parent is the details, which is rendered
+    # open or closed. Open, the details shows it on the row below its summary.
+    (site / "report.html").write_text(
+        html_page(
+            line(0, "Sales rose."),
+            f"<{details} {placed(1)}><summary>Method</summary>figures before rounding</details>",
+            line(3, "Costs fell."),
+        )
+    )
+    page("open", show(site / "report.html"))
+    drag(page, at(0, 1), at(3, WIDTH - 1))  # from the start of the first paragraph to the end of the second
+    filed = send_comment(page, site / "report.html", "say which figures").args
+    assert filed["selection"] == passage
+    # The selection takes in every text of the page, so the text before and after it has none of the details.
+    assert (filed["prefix"], filed["suffix"].strip()) == ("", "")
+
+
+TURN = kinds.TURN_CAP  # the most requests the registry takes in one turn
+PANEL_LINE = "#av-failed"  # the one line the panel has for what went wrong
+# Where an element of the panel is. `inside`: its rectangle lies in the panel's, cut to the window. `seen`: it
+# is what is found just inside the middle of each of its edges. A box that scrolls can cut an element off and
+# leave its rectangle inside the panel, under what lies below that box; then something else is found there.
+WHERE = """((selector) => {
+  const element = document.querySelector(selector)
+  const box = element.getBoundingClientRect()
+  const panel = document.querySelector("#av-panel").getBoundingClientRect()
+  const inside = box.height > 0 &&
+    box.top >= Math.max(panel.top, 0) && box.bottom <= Math.min(panel.bottom, innerHeight) &&
+    box.left >= Math.max(panel.left, 0) && box.right <= Math.min(panel.right, innerWidth)
+  const [x, y] = [(box.left + box.right) / 2, (box.top + box.bottom) / 2]
+  const edges = [[x, box.top + 1], [x, box.bottom - 1], [box.left + 1, y], [box.right - 1, y]]
+  return { inside, seen: edges.every(([x, y]) => element.contains(document.elementFromPoint(x, y))) }
+})"""
+IN_VIEW = {"inside": True, "seen": True}
+
+
+def where(page, selector):
+    return page("eval", f"{WHERE}({json.dumps(selector)})")["result"]
 
 
 def test_a_full_turn_refuses_another_draft_and_says_so(page, report_page):
-    comment_on(page, "em", "say by how much")
+    comment_on_row(page, MARCH, "say by how much")
     store_drafts(page, TURN - 1)
-    comment_on(page, "em", "the last one a turn holds")
+    comment_on_row(page, MARCH, "the last one a turn holds")
     assert len(drafts(page)) == TURN
 
-    page("dblclick", "strong")
-    page("fill", "#av-comment textarea", "one too many")
-    page("click", "#av-comment .av-add")
+    comment_on_row(page, APRIL, "one too many")
     assert len(drafts(page)) == TURN, "no draft is added to a full turn"
     assert page("is", "visible", PANEL_LINE)["visible"]
     line = page("get", "text", PANEL_LINE)["text"]
     assert "full" in line and str(TURN) in line
-    assert page("eval", LINE_IN_VIEW)["result"], "a drafts list longer than its box does not push the line out of the window"
+    assert where(page, PANEL_LINE) == IN_VIEW, "the line is below a list far longer than its box"
     assert page("is", "visible", "#av-comment")["visible"]
     assert page("get", "value", "#av-comment textarea")["value"] == "one too many"
 
@@ -393,9 +520,28 @@ def test_a_full_turn_refuses_another_draft_and_says_so(page, report_page):
     assert '"April"' in drafts(page)[-1] and "one too many" in drafts(page)[-1]
 
 
+def test_the_send_button_stays_in_view_under_the_line_that_says_what_went_wrong(page, report_page):
+    send = "#av-drafts .av-send-all"
+    comment_on_row(page, MARCH, "say by how much")
+    store_drafts(page, TURN)  # a list many times as tall as the box it is in
+
+    # A full turn takes no more: the line says so.
+    comment_on_row(page, APRIL, "one too many")
+    assert "full" in page("get", "text", PANEL_LINE)["text"]
+    assert (where(page, PANEL_LINE), where(page, send)) == (IN_VIEW, IN_VIEW)
+
+    # Nothing answers the send: the line says the comments were not sent.
+    page("network", "route", "**/request", "--abort")
+    page("click", send)
+    wait_for(lambda: "Not sent" in page("get", "text", PANEL_LINE)["text"], "the line that says the send failed")
+    assert (where(page, PANEL_LINE), where(page, send)) == (IN_VIEW, IN_VIEW)
+
+
 def test_a_refused_send_shows_the_servers_reason(page, report_page):
+    # red-first: exempt preservation; what it checks is as it was. Only the way it selects changed: by a place
+    # on the page, not by a selector.
     # More drafts than a turn holds: the page no longer lets that many be added, but its store can hold them.
-    comment_on(page, "em", "say by how much")
+    comment_on_row(page, MARCH, "say by how much")
     store_drafts(page, TURN + 1)
     page("click", "#av-drafts .av-send-all")
     wait_for(lambda: page("is", "visible", PANEL_LINE)["visible"], "the line that says the send failed")
@@ -416,7 +562,7 @@ def test_a_refused_send_shows_the_servers_reason(page, report_page):
 def test_a_send_nothing_answers_keeps_the_drafts_and_says_to_send_again(page, report_page):
     # red-first: exempt preservation; a send that got no answer read this way before, when a refused send
     # read the same. Only the refused one changed.
-    comment_on(page, "em", "say by how much")
+    comment_on_row(page, MARCH, "say by how much")
     page("network", "route", "**/request", "--abort")  # the post is dropped before it reaches the server
     page("click", "#av-drafts .av-send-all")
     wait_for(lambda: page("is", "visible", PANEL_LINE)["visible"], "the line that says the send failed")
@@ -447,7 +593,7 @@ def test_a_chat_message_nothing_answers_goes_back_in_its_box(page, report_page):
 
 def test_a_comment_sent_now_that_nothing_answers_stays_in_its_box(page, report_page):
     subject = server.canonical(str(report_page))
-    page("dblclick", "em")
+    select_row(page, MARCH)
     page("fill", "#av-comment textarea", "say by how much")
     page("network", "route", "**/request", "--abort")
     page("click", "#av-comment .av-now")
@@ -466,16 +612,14 @@ def test_a_comment_sent_now_that_nothing_answers_stays_in_its_box(page, report_p
     assert not page("is", "visible", PANEL_LINE)["visible"]
 
 
-def test_requests_are_labelled_by_kind_and_the_text_fields_stop_at_the_text_cap(show, page, tmp_path):
-    site = tmp_path / "site"
-    site.mkdir()
-    (site / "report.html").write_text("<html><body><p>Sales rose in <em>March</em>.</p></body></html>")
-    page("open", show(site / "report.html"))
+def test_requests_are_labelled_by_kind_and_the_text_fields_stop_at_the_text_cap(page, report_page):
+    # red-first: exempt preservation; what it checks is as it was. Only the way it selects changed: by a place
+    # on the page, not by a selector.
     fields = '[...document.querySelectorAll("#av-input, #av-comment textarea")].map((field) => field.maxLength)'
     assert page("eval", fields)["result"] == [10_000, 10_000]
     page("fill", "#av-input", "add the totals")
     page("click", "#av-form button")
-    page("dblclick", "em")
+    select_row(page, MARCH)
     page("fill", "#av-comment textarea", "say by how much")
     page("click", "#av-comment .av-now")
     # The label is the text before the request's status tag.

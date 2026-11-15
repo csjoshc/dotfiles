@@ -575,6 +575,74 @@ def test_a_request_the_registry_refuses_is_answered_400_and_not_written(servers,
     assert journal.read_bytes() == written
 
 
+def test_a_reply_to_that_names_no_request_of_the_thread_is_refused(servers, tmp_path):
+    subject, other = tmp_path / "doc.md", tmp_path / "other.md"
+    for file in (subject, other):
+        file.write_text("x")
+    signed = bind(servers, subject)
+    # a server that refused every request would pass the rest of this test, so each origin takes one first
+    assert page("POST", f"/p/{signed}/request", {"kind": "chat", "text": "the first"})[0] == 200
+    assert call(servers, "/api/request", {"path": str(other), "kind": "chat", "text": "in another thread"})[0] == 200
+    [first] = threads.Thread(server.canonical(str(subject))).requests
+    [elsewhere] = threads.Thread(server.canonical(str(other))).requests
+    journal = threads.journal_path(server.canonical(str(subject)))
+    written = journal.read_bytes()
+    fine = {"kind": "chat", "text": "fine on its own"}
+    refused = {
+        "a number": 5,
+        "a list": [first],
+        "an object": {"id": first},
+        "an empty string": "",
+        "a string naming no request": first[:-1],
+        "a request of another thread": elsewhere,
+    }
+    for what, reply_to in refused.items():
+        answer = {"kind": "chat", "text": "an answer", "replyTo": reply_to}
+        assert page("POST", f"/p/{signed}/request", answer)[0] == 400, what
+        assert page("POST", f"/p/{signed}/request", {"requests": [fine, answer]})[0] == 400, what
+        assert call(servers, "/api/request", {"path": str(subject), **answer})[0] == 400, what
+    assert journal.read_bytes() == written
+
+
+def test_a_reply_to_an_earlier_request_of_the_thread_is_filed(servers, tmp_path):
+    # red-first: exempt preservation; an answer to an earlier request was filed before a replyTo was checked,
+    # and the check must not refuse it.
+    subject = tmp_path / "doc.md"
+    subject.write_text("x")
+    signed = bind(servers, subject)
+    assert page("POST", f"/p/{signed}/request", {"kind": "chat", "text": "the first"})[0] == 200
+    [first] = threads.Thread(server.canonical(str(subject))).requests
+    assert page("POST", f"/p/{signed}/request", {"kind": "chat", "text": "from the page", "replyTo": first})[0] == 200
+    batch = [
+        {"kind": "chat", "text": "no answer", "replyTo": None},
+        {"kind": "chat", "text": "in a batch", "replyTo": first},
+    ]
+    assert page("POST", f"/p/{signed}/request", {"requests": batch})[0] == 200
+    through_api = {"path": str(subject), "kind": "chat", "text": "from the API", "replyTo": first}
+    assert call(servers, "/api/request", through_api)[0] == 200
+    filed = threads.Thread(server.canonical(str(subject))).requests.values()
+    assert [(r.text, r.reply_to) for r in filed] == [
+        ("the first", None),
+        ("from the page", first),
+        ("no answer", None),
+        ("in a batch", first),
+        ("from the API", first),
+    ]
+
+
+@pytest.mark.parametrize("body", [["kind", "chat"], "chat", 5], ids=["a list", "a string", "a number"])
+def test_a_json_body_that_is_not_an_object_is_answered_400(servers, tmp_path, body):
+    subject = tmp_path / "doc.md"
+    subject.write_text("x")
+    signed = bind(servers, subject)
+    assert page("POST", f"/p/{signed}/request", body)[0] == 400
+    assert page("POST", f"/p/{signed}/request", {"kind": "chat", "text": "the pages origin still answers"})[0] == 200
+    for path in ("/api/show", "/api/request", "/api/respond", "/api/hook", "/api/send"):
+        assert call(servers, path, body)[0] == 400, path
+    still_answers = {"path": str(subject), "kind": "chat", "text": "the API origin still answers"}
+    assert call(servers, "/api/request", still_answers)[0] == 200
+
+
 def carried(html: str) -> dict:
     """What a served page tells its client about requests, read where the client reads it: the
     data-av-kinds attribute of the tag that loads the client."""

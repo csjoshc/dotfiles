@@ -2,7 +2,7 @@
 // and wrapped user pages both load it; on docs the thread lives beside the text, on user pages
 // in the same panel.
 
-import { cutPassage } from "./capture.js";
+import { cutPassage, shownText } from "./capture.js";
 
 // The server serves this file from /p/<signed id>/client/, so its own URL names the page it
 // belongs to. The signed id is the page's whole capability: every call goes under it.
@@ -145,33 +145,6 @@ try {
 // av's own panel and comment box, which sit in the same body on a wrapped page.
 const NEVER_SHOWN = "script, style, noscript, template, #av-panel, #av-comment";
 
-// The text `doc` shows, and where the two ends of `range` fall in it. One walk over the text nodes
-// gives all three, so the offsets always index the text they come with. Not doc.textContent: on a
-// wrapped page it also holds script and style source, hidden text and av's own markup.
-const shownText = (range) => {
-  const walker = document.createTreeWalker(doc, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, (node) => {
-    if (node.nodeType === Node.TEXT_NODE) {
-      // Asked of each text's own element: visibility is inherited, and a child can turn it back on.
-      const visible = getComputedStyle(node.parentElement).visibility === "visible";
-      return visible ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT;
-    }
-    // An element with no box is not rendered, and neither is anything inside it: rejecting it
-    // leaves all of that out. `display: contents` has no box of its own, but what it holds is laid out.
-    const rendered = node.checkVisibility() || getComputedStyle(node).display === "contents";
-    return node.matches(NEVER_SHOWN) || !rendered ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_SKIP;
-  });
-  let text = "", start = 0, end = 0;
-  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-    // Where the node begins: before the range (-1), inside it (0) or after it (1). An end of the
-    // range that lies in this very node counts the characters up to it instead.
-    const begins = range.comparePoint(node, 0);
-    start += node === range.startContainer ? range.startOffset : begins < 0 ? node.length : 0;
-    end += node === range.endContainer ? range.endOffset : begins <= 0 ? node.length : 0;
-    text += node.data;
-  }
-  return { text, start, end };
-};
-
 // A mouse release that selected nothing is a click away from the comment, and closes the box. Not
 // one in the panel: a full turn is sent or thinned there while the comment waits in the box.
 const clickedAway = (e) => { if (!panel.contains(e.target)) hide(); };
@@ -182,7 +155,7 @@ document.addEventListener("mouseup", (e) => {
   if (!sel || sel.isCollapsed || !doc.contains(sel.anchorNode)) { clickedAway(e); return; }
   // Cut at the two ends of the selection's range: the place selected, not the first place with
   // the same words. Not sel.toString(): it adds line breaks between blocks that the text lacks.
-  const shown = shownText(sel.getRangeAt(0));
+  const shown = shownText(doc, NEVER_SHOWN, sel.getRangeAt(0));
   const passage = cutPassage(shown.text, shown.start, shown.end, caps);
   // A double-click between words selects only whitespace, and a selection in the panel no text of
   // the page: nothing the agent could find.

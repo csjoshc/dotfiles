@@ -142,11 +142,12 @@ def _css() -> str:
 #av-comment .av-row button {{ padding: .3em .8em; border-radius: 4px; }}
 #av-comment .av-cancel, #av-comment .av-now {{ background: var(--bg); color: var(--fg);
   border: 1px solid var(--s1); }}
+/* Only the list scrolls: the line for what went wrong and Send stay in view below it, however long it is. */
 #av-drafts {{ border-top: 1px solid var(--s0); padding: .6em .8em; font-size: 13px; max-height: 40vh;
-  overflow-y: auto; }}
+  display: flex; flex-direction: column; }}
 #av-drafts[hidden] {{ display: none; }}
 #av-drafts h2 {{ font-size: 11px; font-weight: 600; margin: 0 0 .4em; }}
-#av-drafts ul {{ list-style: none; margin: 0; padding: 0; }}
+#av-drafts ul {{ list-style: none; margin: 0; padding: 0; overflow-y: auto; }}
 #av-drafts li {{ display: flex; gap: .5em; align-items: flex-start; padding: .4em 0;
   border-bottom: 1px solid var(--s0); }}
 #av-drafts li > div {{ flex: 1; min-width: 0; overflow-wrap: anywhere; }}
