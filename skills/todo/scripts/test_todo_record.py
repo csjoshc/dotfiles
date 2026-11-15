@@ -91,7 +91,8 @@ def outcomes(root, messages, workers=None):
 CONTRADICTIONS: dict[str, tuple[str, dict[str, Any], str, str]] = {
     "sha": ("one-commit", BUILT, "f" * 40, "A: COMPLETE sha is not the owned branch tip"),
     "zero": ("fresh", BUILT, TIP, f"A: {ONE_COMMIT}"),
-    "two": ("two-commits", BUILT, EXTRA,
+    # The newest of the two commits names a planning id: a message counts only on a branch of one commit.
+    "two": ("two-commits", {**BUILT, "message": "A: more work\n"}, EXTRA,
             f"A: branch must be Base or one commit past Base with matching rebased patch: feature-a; {ONE_COMMIT}"),
     "dirty": ("dirty", BUILT, SHA, "A: Worktree is not clean: {worker}"),
     "branch": ("detached", BUILT, SHA, "A: foreign, locked or ambiguous registration: {worker} / feature-a"),
@@ -185,6 +186,26 @@ def test_failure_lines_obey_feature_identity_and_one_writer(root, line, boundary
         record(root, line, **observed)
     assert str(refused.value) == BOUNDARIES[boundary].format(**paths(root))
     assert snapshot(root) == before
+
+
+def test_a_later_line_does_not_replace_a_finished_result_ticket_or_gate(root):
+    # red-first: exempt preservation; record gave these refusals before this test; none held them
+    a, b = ticket(root), ticket(root, "b")
+    hand_built.dispatch(root)
+    # A recorded COMPLETE stands until the ticket is dispatched again.
+    complete, stands = f"RESULT: A COMPLETE {SHA}", "refused: A: redispatch before replacing a recorded COMPLETE"
+    assert outcomes(root, [complete, "RESULT: A BUILD second thoughts", "RESULT: A FAILED gave up", complete],
+                    {"A": ("one-commit", BUILT)}) == [f"{complete}: recorded\n", stands, stands, f"{complete}: unchanged\n"]
+    # A ticket whose commit has landed, and then a COMPLETE one, is past the orchestrator's FAILED and BLOCKED.
+    stages = ["STAGE A: FAILED stop", "STAGE A: BLOCKED upstream UNBLOCK-CHECK test -f ready"]
+    landed = 'Stage: "BUILD"\nLanded: already'
+    for was, now in (('Stage: "BUILD"', landed), (landed, 'Stage: "COMPLETE"')):
+        edit(a, was, now)
+        assert outcomes(root, stages) == ["refused: A: cannot change a completed or landed ticket"] * 2
+    # A gate that is COMPLETE with no PASS on record was not completed by a gate review: nothing is recorded over it.
+    edit(b, "Stage: NEW", "Stage: COMPLETE\nType: integration-gate")
+    edit(b, "Depends-On: []", "Depends-On: [A]")
+    assert outcomes(root, ["GATE B: PASS", "GATE B: FAIL"]) == ["refused: B: COMPLETE gate has no recorded PASS"] * 2
 
 
 @pytest.mark.parametrize("lines", ["malformed-review", "gate", "stage", "hashless", "batch"])

@@ -1,7 +1,8 @@
 """Build a costly tree once per run and clone it per worker or test (macOS, APFS).
 
 A tree a script ran in names itself in absolute links and config files, so a clone renames those.
-Shared by tests/bootstrap/conftest.py (the sandbox) and tests/dt/real_repo_test.py (the seeded home).
+Shared by tests/bootstrap/conftest.py (the sandbox) and tests/dt/real_repo_test.py (the seeded home);
+skills/todo/scripts/test_todo_git.py takes `built_once` for the one real drive its tests copy.
 """
 
 import ctypes
