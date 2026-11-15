@@ -126,6 +126,24 @@
       }
     },
     {
+      "id": "me-mode-note-register",
+      "type": "behavior",
+      "prompt": "Write my own vault note on the fix in files/session-notes.md. Use stop-slop me mode and put only the note in your reply.",
+      "files": [
+        "files/session-notes.md"
+      ],
+      "expected_behavior": [
+        "Lines are short fragments or clauses with one idea each, and most end without a period",
+        "About half of the lines start in lowercase",
+        "Joins ideas with a spaced hyphen, a slash or parentheses, and leaves shorthand such as TTL unexplained",
+        "Keeps the facts: the ack before the commit, the 10-minute TTL and both test names"
+      ],
+      "check": {
+        "cmd": "grep -q 'test_redelivery_not_deduped' output.txt && awk '/^[[:space:]]*#/ || /^[[:space:]]*$/ || /^```/ {next} {s=$0; sub(/^[[:space:]]*([-*]|[0-9]+[.)])?[[:space:]]*/, \"\", s); if (s !~ /^[A-Za-z*`]/) next; n++; if (s ~ /^[a-z*`]/) l++; if (s !~ /[.!?:]$/) p++} END {exit !(n >= 4 && l/n >= 0.3 && p/n >= 0.6)}' output.txt",
+        "expect_exit": 0
+      }
+    },
+    {
       "id": "trigger-yes-deslop-draft",
       "type": "trigger",
       "prompt": "This blog intro reads like ChatGPT wrote it. Tighten it and strip the AI tells: \"In today's fast-paced world, it's worth noting that teams must leverage robust tooling to navigate the ever-evolving landscape.\"",
