@@ -24,7 +24,7 @@ import sys
 import tempfile
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from functools import cache
 from pathlib import Path
@@ -1184,7 +1184,7 @@ def worker_report(worktree: Path, ticket_id: str) -> Path:
 
 def gather_write(facts: Facts, ids: list[str], records: list[Record] | None = None) -> None:
     """Add what a write verb needs to facts: the time, and what write_facts() composes from the observers."""
-    facts.now = datetime.now(timezone.utc).isoformat(timespec="microseconds")
+    facts.now = datetime.now(UTC).isoformat(timespec="microseconds")
     write_facts(facts, ids, records, observe_write, observe_scope, observe_worker)
 
 
