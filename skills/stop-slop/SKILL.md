@@ -1,6 +1,6 @@
 ---
 name: stop-slop
-description: "Edits or audits prose to remove formulaic AI patterns while keeping the writer's meaning and voice; its `easy` and `ste` modes make text simple to parse. Use when asked to de-slop text, explain technical work in plain language, or write easy-to-read or Simplified Technical English prose."
+description: "Edits or audits prose to remove formulaic AI patterns while keeping the writer's meaning and voice; its `easy` and `ste` modes make text simple to parse, and `me` writes in the user's own voice. Use when asked to de-slop text, explain technical work in plain language, write easy-to-read or Simplified Technical English prose, or draft prose the user will present as their own."
 ---
 
 # Stop slop
@@ -16,8 +16,9 @@ Fix missing substance before surface patterns.
 | Detect | An audit without a rewrite | The piece-level diagnosis, then each offending passage quoted with its pattern and a short fix. Separate a material error from taste. No replacement draft and no guess about who wrote the text. |
 | `easy` | An explanation or report for a reader who is new to the subject, tired or not a native speaker | Edit, plus the `easy` rules |
 | `ste` | A procedure, runbook or reference page | Edit, plus the `ste` rules |
+| `me` | Prose that the user will present as their own | Edit, plus [user voice](references/user-voice.md) |
 
-Apply `easy` or `ste` when the user or the calling skill names it.
+Apply `easy`, `ste` or `me` when the user or the calling skill names it. Apply `me` also to prose that the user will present as their own.
 
 **`easy` rules**
 
@@ -39,7 +40,7 @@ Report that the dictionary was not checked.
 1. **Keep the truth.** Add no fact, name, number, quote or causal claim, and keep each hedge and attribution.
 2. **Mark a gap with `[TK: question]`** when only the writer has the fact. Cut the sentence instead when the user wants only the final text.
 3. **Fix the largest problem first:** missing substance, wrong register, weak development, then surface patterns. Tell the user when a draft is hollow, and ask up to three questions that would fill it.
-4. **Make the smallest edit that works.** A pattern is a reason to look, not a ban ([patterns](references/patterns.md)). Voice, humor and doubt stay.
+4. **Make the smallest edit that works.** A pattern is a reason to look, not a ban ([patterns](references/patterns.md)). Voice, humor and doubt stay, and a writing sample sets the voice.
 5. **Cut words that carry nothing:** throat-clearing, emphasis, puffery, empty adverbs and chat residue.
 6. **Replace formula with the point:** staged openers, false contrasts, forced triads and dramatic fragments.
 7. **Say the relation** with `because`, `although` or `so`. If that would invent the link, there was none.
@@ -53,16 +54,15 @@ Report that the dictionary was not checked.
 1. **Read the whole text.** Done when you can name the reader, the register and the mode.
 2. **Edit by the points,** largest problem first. In Detect mode, report by them and stop.
 3. **Check a file with [prose_check.py](scripts/prose_check.py),** two runs at most:
-   `python3 ~/dotfiles/skills/stop-slop/scripts/prose_check.py --mode <default|easy|ste> <file>`.
+   `python3 ~/dotfiles/skills/stop-slop/scripts/prose_check.py --mode <default|easy|ste> <file>` (`me` checks as `default`).
    A code that ends in `?` is a guess. Fix the real problems, rerun with `--final`, and report what that run still lists. Done when a run prints `clean` or the `--final` run has printed.
-4. **Compare with the source once.** Done when every claim, number, name and link is still there and no stronger. Then stop: more passes flatten the prose.
+4. **Compare with the source once.** Done when every claim, number, name and link is still there and no stronger, and the text still sounds like its writer. Then stop: more passes flatten the prose.
 5. **Return the requested form.** Pasted text gets the rewrite, a brief note and the `[TK]` questions. A file gets prose-only edits and a summary. Text for a PR, commit message or document comes alone.
 
 ## References
 
 - [Examples](references/examples.md) show edits before and after.
 - [Plain vernacular explainers](references/plain-vernacular-explainers.md): follow it when you explain technical work to a reader outside the codebase.
-- [User voice](references/user-voice.md): follow it for prose that the user will present as their own.
 
 Safeguards, register and diagnosis order adapted from https://github.com/addyosmani/clarity @ e27ceef (MIT).
 The `easy` rules counter the features that https://arxiv.org/abs/2610.29162v1 measures in AI text.
