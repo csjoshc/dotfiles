@@ -6,6 +6,7 @@ runs only where Rex is installed.
 """
 import base64
 import importlib
+import io
 import json
 import os
 import pty
@@ -134,6 +135,84 @@ def test_scrollback_reports_a_clipboard_failure_without_losing_the_file(commands
     assert copied == ["/repo/x.txt"]
     monkeypatch.setattr(commands, "copy_text", lambda text: (_ for _ in ()).throw(ValueError("no clipboard")))
     assert commands.save_scrollback("/repo", b"history") == {"path": "/repo/x.txt", "copied": False}
+
+
+SESSION = "0f1e2d3c-4b5a-4978-8695-a4b3c2d1e0f9"
+
+
+def said(role: str, content: object, **flags: bool) -> dict[str, object]:
+    return {"type": role, "message": {"role": role, "content": content}, **flags}
+
+
+@pytest.fixture
+def claude_pane(commands, monkeypatch, tmp_path):
+    """Process 70 is a Claude Code session whose launcher gave it a config directory of its own; returns
+    what a save wrote. Process 71 has a default config directory and no session; process 72 is gone."""
+    config = tmp_path / "launcher-config"
+    (config / "sessions").mkdir(parents=True)
+    (config / "sessions/70.json").write_text(json.dumps({"pid": 70, "sessionId": SESSION, "cwd": "/repo"}))
+    (config / "projects/-repo").mkdir(parents=True)
+    records = [
+        said("user", "first question"),
+        said("assistant", [{"type": "thinking", "thinking": "private reasoning"}]),
+        said("assistant", [{"type": "tool_use", "name": "Bash", "input": {"command": "ls"}}]),
+        said("user", [{"type": "tool_result", "content": "tool output"}]),
+        said("user", "injected skill text", isMeta=True),
+        said("assistant", [{"type": "text", "text": "subagent talk"}], isSidechain=True),
+        # U+2028 is a line break to str.splitlines, and JSON may carry it unescaped inside a string.
+        said("assistant", [{"type": "text", "text": "first answer"}, {"type": "text", "text": "in two\u2028parts"}]),
+        {"type": "mode", "mode": "auto"},
+        said("user", [{"type": "text", "text": "second question"}]),
+    ]
+    # The session appends as it runs, so the last line can be half written.
+    lines = "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in records) + '{"type": "assi'
+    (config / f"projects/-repo/{SESSION}.jsonl").write_text(lines, encoding="utf-8")
+
+    def environ(pid, keys):
+        if pid == 72:
+            raise FileNotFoundError(pid)
+        return {"CLAUDE_CONFIG_DIR": str(config)} if pid == 70 else {"HOME": str(tmp_path / "home")}
+
+    monkeypatch.setattr(commands.procinfo, "environ", environ)
+    monkeypatch.setattr(commands, "copy_text", lambda text: None)
+    saved: list[str] = []
+
+    def export(cwd, history):
+        saved.append(history.decode())
+        return "/repo/x.txt"
+
+    monkeypatch.setattr(commands.scrollback, "export", export)
+    return config, saved
+
+
+@pytest.mark.pure
+def test_a_full_screen_claude_code_pane_saves_its_conversation_ahead_of_the_one_page_it_shows(commands, claude_pane):
+    config, saved = claude_pane
+    assert commands.save_scrollback("/repo", b"the visible page", 70) == {"path": "/repo/x.txt", "copied": True}
+    assert saved == [f"Claude Code session {SESSION}, from {config}/projects/-repo/{SESSION}.jsonl\n\n"
+                     "[user]\nfirst question\n\n"
+                     "[assistant]\nfirst answer\nin two\u2028parts\n\n"
+                     "[user]\nsecond question\n\n"
+                     "[screen]\nthe visible page"]
+
+
+@pytest.mark.pure
+@pytest.mark.parametrize("pid", [71, 72, None], ids=["not a session", "process gone", "not full screen"])
+def test_any_other_pane_saves_what_it_shows(commands, claude_pane, pid):
+    _, saved = claude_pane
+    commands.save_scrollback("/repo", b"the visible page", pid)
+    assert saved == ["the visible page"]
+
+
+@pytest.mark.pure
+@pytest.mark.parametrize("arguments, pid", [(["scrollback", "/repo", "70"], 70), (["scrollback", "/repo"], None)])
+def test_the_scrollback_mode_takes_the_full_screen_program_as_an_optional_pid(commands, monkeypatch, arguments, pid):
+    monkeypatch.setenv("PATH", os.environ["PATH"])  # the mode extends PATH for git; restored after the test
+    monkeypatch.setattr(commands.sys, "stdin", type("Stdin", (), {"buffer": io.BytesIO(b"page")}))
+    monkeypatch.setattr(commands, "save_scrollback", lambda *args: args)
+    assert commands.run(arguments, {"PATH": "/usr/bin"}) == ("/repo", b"page", pid)
+    with pytest.raises(ValueError, match="usage: rex_commands.py"):
+        commands.run(["scrollback", "/repo", "70", "extra"], {"PATH": "/usr/bin"})
 
 
 @pytest.mark.pure
