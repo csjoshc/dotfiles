@@ -57,7 +57,7 @@ class BaseTests(unittest.TestCase):
                         GIT_CONFIG_GLOBAL=str(self.home / ".gitconfig"))
 
     def run_base(self, action="wsl_configure_base", dry=0):
-        script = 'set -euo pipefail; REPO=$1; DRY=$2; STAMP=test; INCOMPLETE=0; source "$REPO/utils/lib/common.sh"; source "$REPO/wsl/lib/shell.sh"; ' + action
+        script = 'set -euo pipefail; REPO=$1; DRY=$2; STAMP=test; INCOMPLETE=0; source "$REPO/utils/lib/common.sh"; source "$REPO/linux/wsl/shell.sh"; ' + action
         return subprocess.run(["bash", "-c", script, "test", str(self.repo), str(dry)], env=self.env, text=True, capture_output=True)
 
     def test_shared_git_setup_does_not_replace_local_identity(self):
@@ -302,7 +302,7 @@ class BaseTests(unittest.TestCase):
 
     def test_wsl_links_match_the_recorded_list(self):
         # red-first: exempt characterization; the WSL list from before it was built from utils/lib/links.sh.
-        script = 'REPO=$1; . "$REPO/utils/lib/common.sh"; . "$REPO/wsl/lib/shell.sh"; wsl_base_links; printf "%s\\0" "${WSL_BASE_LINKS[@]}"'
+        script = 'REPO=$1; . "$REPO/utils/lib/common.sh"; . "$REPO/linux/wsl/shell.sh"; wsl_base_links; printf "%s\\0" "${WSL_BASE_LINKS[@]}"'
         out = subprocess.run(["bash", "-c", script, "test", str(self.repo)], env=self.env,
                              capture_output=True, text=True, check=True).stdout.split("\0")[:-1]
         short = [s.replace(f"{self.repo}/", "").replace(f"{self.home}/", "~/") for s in out]

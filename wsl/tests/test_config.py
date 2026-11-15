@@ -111,12 +111,12 @@ class ConfigTests(unittest.TestCase):
         self.assertIn("/lib/mcp_seed.py --dry-run ", seeded[0])
         self.assertFalse((self.home / ".secrets/mcp.json").exists())
 
-        skipped = invoke("wsl/lib/agents.sh", "wsl_agent_sync", sync=0)
+        skipped = invoke("linux/wsl/agents.sh", "wsl_agent_sync", sync=0)
         self.assertEqual(skipped.returncode, 0, skipped.stderr)
         self.assertIn("sync: skipped", skipped.stdout)
         self.assertEqual((calls("skillshare"), calls("python")), (synced, seeded))
 
-        wsl = invoke("wsl/lib/agents.sh", "wsl_agent_sync")
+        wsl = invoke("linux/wsl/agents.sh", "wsl_agent_sync")
         self.assertEqual(wsl.returncode, 0, wsl.stdout + wsl.stderr)
         self.assertEqual((calls("skillshare"), calls("python")), (synced * 2, seeded * 2))
 
@@ -168,7 +168,7 @@ fi
         shared = ["packs", "guard-install", "guard-rules", "harness", "skill-sync"]
         self.assertEqual(linux.stdout.splitlines(), shared)
 
-        wsl = run("wsl/lib/config.sh")
+        wsl = run("linux/wsl/config.sh")
         self.assertEqual(wsl.returncode, 0, wsl.stdout + wsl.stderr)
         # The Freebuff step runs for real: the script sets no NO_PACKAGES, so this covers its default.
         self.assertEqual(wsl.stdout.splitlines(), [
@@ -484,7 +484,7 @@ fi
         self.assertEqual(json.loads((vault / ".obsidian/plugins/tasknotes/data.json").read_text()),
                          {"editorWidth": 480, "lastNotifiedReleaseVersion": "4.13.10"})
         loop = '''set -euo pipefail
-. "%s/utils/lib/common.sh"; . "%s/wsl/lib/packs.sh"; . "%s/utils/lib/vaults.sh"
+. "%s/utils/lib/common.sh"; . "%s/linux/wsl/packs.sh"; . "%s/utils/lib/vaults.sh"
 VAULT='%s'
 while IFS=$'\\t' read -r rel src; do
   if ! vault_same "$rel" "$src" "$VAULT/.obsidian/$rel"; then

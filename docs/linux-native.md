@@ -17,7 +17,7 @@ This page tracks the target and checks before making the machine an everyday age
   SSH sessions are sessions, not host types.
 
 The first box is a refurbished x86-64 mini PC (~$200, 16+ GB RAM, SSD).
-Start with Ubuntu-based KDE that satisfies the `wsl/lib/packages.sh` requirement (Ubuntu 24.04+).
+Start with Ubuntu-based KDE that satisfies the `linux/wsl/packages.sh` requirement (Ubuntu 24.04+).
 Verify OS release and package names on actual hardware before automating installation.
 This host supplements existing ones; they stay functional while Linux support is developed.
 
@@ -45,14 +45,15 @@ The diagram shows planned ownership.
 | Area | Current owner | Boundary |
 |---|---|---|
 | Mac packages and links | `bootstrap.sh`, `Brewfile`, `utils/lib/links.sh` | No change |
-| Ubuntu package releases | `wsl/lib/packages.sh`, wsl/*.tsv | Share Linux code, not a second downloader |
-| Linux home and packs | `wsl/lib/shell.sh`, config.sh, packs.sh | Extract only paths needed by a second Linux consumer |
+| Ubuntu package releases | `linux/wsl/packages.sh`, wsl/*.tsv | Share Linux code, not a second downloader |
+| Linux home and packs | `linux/wsl/shell.sh`, config.sh, packs.sh | Extract only paths needed by a second Linux consumer |
 | Agents | `harness/apply.py`, managed.json, utils/lib/skills.sh (skillshare) | Reuse owned settings; notification delivery differs by environment |
 | Terminal sessions | `wezterm/lib/`, tmux/, herdr/ | Keep session ownership in tmux or Herdr |
 | File and URL openers | wsl/open-file.py, open-url.py, open-image.py | Linux desktop uses native handlers; remote SSH must not forward to the server's GUI |
 | Drift detection | `utils/tools/dt.py`, components.json | Native Linux checks must not run WSL-only apply commands |
 
 Some files under `wsl/` already implement generic Linux behavior.
+The setup layers are in `linux/`: `linux/lib` is shared, and `linux/wsl` keeps the WSL names over it, so `wsl/` holds only what runs after setup.
 Do not rename wholesale while Windows Terminal retirement is in progress.
 
 ## Delivery steps

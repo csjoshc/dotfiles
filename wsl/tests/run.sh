@@ -30,7 +30,7 @@ for command in node fzf zoxide chafa; do
 done
 # Deterministic syntax gate: every shell script parses before any test runs.
 shopt -s globstar nullglob
-for script in "$REPO"/*.sh "$REPO"/utils/lib/*.sh "$REPO"/wsl/*.sh "$REPO"/linux/lib/*.sh "$REPO"/wsl/lib/*.sh "$REPO"/wsl/tests/*.sh "$REPO"/iterm2/**/*.sh; do
+for script in "$REPO"/*.sh "$REPO"/utils/lib/*.sh "$REPO"/wsl/*.sh "$REPO"/linux/lib/*.sh "$REPO"/linux/wsl/*.sh "$REPO"/wsl/tests/*.sh "$REPO"/iterm2/**/*.sh; do
   bash -n "$script" || { echo "syntax error: $script" >&2; exit 1; }
 done
 cd "$REPO"
@@ -52,9 +52,9 @@ fi
 ((failed == 0)) || exit 1
 ((ACCEPTANCE)) || exit 0
 
-# shellcheck disable=SC2034  # read by wsl/lib/packages.sh
+# shellcheck disable=SC2034  # read by linux/wsl/packages.sh
 DRY=0
-. "$REPO/wsl/lib/packages.sh"
+. "$REPO/linux/wsl/packages.sh"
 wsl_status_packages
 scratch=$(mktemp -d)
 cleanup() {

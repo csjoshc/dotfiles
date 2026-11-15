@@ -67,7 +67,7 @@ class LayersTests(unittest.TestCase):
         self.env['PATH'] = str(tools) + ':' + self.env.get('PATH', '/usr/bin:/bin')
 
     def run_layer(self, action, dry=0):
-        pre = 'set -euo pipefail; REPO=$1; DRY=$2; STAMP=test; INCOMPLETE=0; HOOKS=0; SYNC=1; source "$REPO/utils/lib/common.sh"; source "$REPO/wsl/lib/packs.sh"; source "$REPO/wsl/lib/agents.sh"; '
+        pre = 'set -euo pipefail; REPO=$1; DRY=$2; STAMP=test; INCOMPLETE=0; HOOKS=0; SYNC=1; source "$REPO/utils/lib/common.sh"; source "$REPO/linux/wsl/packs.sh"; source "$REPO/linux/wsl/agents.sh"; '
         return subprocess.run(["bash", "-c", pre + action, "test", str(self.repo), str(dry)], env=self.env, capture_output=True, text=True)
 
     def pack(self, name="private", order="50"):
