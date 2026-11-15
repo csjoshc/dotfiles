@@ -348,12 +348,11 @@ def test_a_selection_across_a_script_on_an_html_page_carries_only_what_is_shown(
 
 
 TURN = kinds.TURN_CAP  # the most requests the registry takes in one turn
-DRAFTS_LINE = "#av-drafts .av-failed"  # the one line the drafts list has for what went wrong
-# Whether that line begins inside the box the drafts list scrolls in.
+PANEL_LINE = "#av-failed"  # the one line the panel has for what went wrong
+# Whether that line is drawn inside the window.
 LINE_IN_VIEW = """(() => {
-  const line = document.querySelector("#av-drafts .av-failed").getBoundingClientRect()
-  const box = document.querySelector("#av-drafts").getBoundingClientRect()
-  return line.top >= box.top && line.top < box.bottom
+  const line = document.querySelector("#av-failed").getBoundingClientRect()
+  return line.height > 0 && line.top >= 0 && line.bottom <= innerHeight
 })()"""
 
 
@@ -379,16 +378,16 @@ def test_a_full_turn_refuses_another_draft_and_says_so(page, report_page):
     page("fill", "#av-comment textarea", "one too many")
     page("click", "#av-comment .av-add")
     assert len(drafts(page)) == TURN, "no draft is added to a full turn"
-    assert page("is", "visible", DRAFTS_LINE)["visible"]
-    line = page("get", "text", DRAFTS_LINE)["text"]
+    assert page("is", "visible", PANEL_LINE)["visible"]
+    line = page("get", "text", PANEL_LINE)["text"]
     assert "full" in line and str(TURN) in line
-    assert page("eval", LINE_IN_VIEW)["result"], "the line is below a list longer than its box: it is scrolled to"
+    assert page("eval", LINE_IN_VIEW)["result"], "a drafts list longer than its box does not push the line out of the window"
     assert page("is", "visible", "#av-comment")["visible"]
     assert page("get", "value", "#av-comment textarea")["value"] == "one too many"
 
     # The way out the line names: with one draft removed, the comment still in the box is added.
     page("click", "#av-drafts .av-drop")
-    assert not page("is", "visible", DRAFTS_LINE)["visible"], "the turn is no longer full"
+    assert not page("is", "visible", PANEL_LINE)["visible"], "the turn is no longer full"
     page("click", "#av-comment .av-add")
     assert len(drafts(page)) == TURN
     assert '"April"' in drafts(page)[-1] and "one too many" in drafts(page)[-1]
@@ -399,8 +398,8 @@ def test_a_refused_send_shows_the_servers_reason(page, report_page):
     comment_on(page, "em", "say by how much")
     store_drafts(page, TURN + 1)
     page("click", "#av-drafts .av-send-all")
-    wait_for(lambda: page("is", "visible", DRAFTS_LINE)["visible"], "the line that says the send failed")
-    line = page("get", "text", DRAFTS_LINE)["text"]
+    wait_for(lambda: page("is", "visible", PANEL_LINE)["visible"], "the line that says the send failed")
+    line = page("get", "text", PANEL_LINE)["text"]
     # The registry's own words for a turn over its cap.
     assert line.startswith(f"Not sent: one turn holds at most {TURN} requests.")
     assert "send again" not in line, "the same drafts would be refused again"
@@ -420,10 +419,51 @@ def test_a_send_nothing_answers_keeps_the_drafts_and_says_to_send_again(page, re
     comment_on(page, "em", "say by how much")
     page("network", "route", "**/request", "--abort")  # the post is dropped before it reaches the server
     page("click", "#av-drafts .av-send-all")
-    wait_for(lambda: page("is", "visible", DRAFTS_LINE)["visible"], "the line that says the send failed")
-    line = page("get", "text", DRAFTS_LINE)["text"]
+    wait_for(lambda: page("is", "visible", PANEL_LINE)["visible"], "the line that says the send failed")
+    line = page("get", "text", PANEL_LINE)["text"]
     assert line.startswith("Not sent: ") and "send again" in line
     assert len(drafts(page)) == 1, "the draft is kept"
+
+
+def test_a_chat_message_nothing_answers_goes_back_in_its_box(page, report_page):
+    subject = server.canonical(str(report_page))
+    page("network", "route", "**/request", "--abort")  # the post is dropped before it reaches the server
+    page("fill", "#av-input", "add the totals")
+    page("click", "#av-form button")
+    wait_for(lambda: page("is", "visible", PANEL_LINE)["visible"], "the line that says the send failed")
+    line = page("get", "text", PANEL_LINE)["text"]
+    assert line.startswith("Not sent: ") and "send again" in line
+    assert page("get", "value", "#av-input")["value"] == "add the totals", "the message is not lost"
+    assert threads.Thread(subject).requests == {}
+
+    # The same Send goes through once the server answers, and the line goes with it.
+    page("network", "unroute", "**/request")
+    page("click", "#av-form button")
+    [filed] = wait_for(lambda: list(threads.Thread(subject).requests.values()), "the message to be filed")
+    assert (filed.kind, filed.text) == ("chat", "add the totals")
+    assert not page("is", "visible", PANEL_LINE)["visible"]
+    assert page("get", "value", "#av-input")["value"] == ""
+
+
+def test_a_comment_sent_now_that_nothing_answers_stays_in_its_box(page, report_page):
+    subject = server.canonical(str(report_page))
+    page("dblclick", "em")
+    page("fill", "#av-comment textarea", "say by how much")
+    page("network", "route", "**/request", "--abort")
+    page("click", "#av-comment .av-now")
+    wait_for(lambda: page("is", "visible", PANEL_LINE)["visible"], "the line that says the send failed")
+    line = page("get", "text", PANEL_LINE)["text"]
+    assert line.startswith("Not sent: ") and "send again" in line
+    assert page("is", "visible", "#av-comment")["visible"], "the box stays open"
+    assert page("get", "value", "#av-comment textarea")["value"] == "say by how much"
+    assert threads.Thread(subject).requests == {}
+
+    page("network", "unroute", "**/request")
+    page("click", "#av-comment .av-now")
+    [filed] = wait_for(lambda: list(threads.Thread(subject).requests.values()), "the comment to be filed")
+    assert (filed.kind, filed.args["selection"], filed.text) == ("comment", "March", "say by how much")
+    wait_for(lambda: not page("is", "visible", "#av-comment")["visible"], "the box to close once the server took it")
+    assert not page("is", "visible", PANEL_LINE)["visible"]
 
 
 def test_requests_are_labelled_by_kind_and_the_text_fields_stop_at_the_text_cap(show, page, tmp_path):

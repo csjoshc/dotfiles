@@ -156,7 +156,9 @@ def _css() -> str:
 #av-drafts .av-send-all {{ background: var(--btn); color: var(--on-btn); border: 0; border-radius: 4px;
   padding: .45em .8em; margin-top: .6em; cursor: pointer; font-weight: 600; width: 100%; font-size: 13px; }}
 #av-drafts .av-send-all:disabled {{ opacity: .6; cursor: default; }}
-#av-drafts .av-failed {{ border: 1px solid var(--err); border-radius: 4px; padding: .4em .6em; margin: .5em 0 0; }}
+/* Its own colour: on a wrapped page the panel's text is the page's, which can be dark on the dark panel. */
+#av-failed {{ border: 1px solid var(--err); border-radius: 4px; padding: .4em .6em; margin: .5em .8em;
+  color: var(--fg); font-size: 13px; overflow-wrap: anywhere; }}
 #av-drafts button:focus-visible, #av-comment button:focus-visible {{ outline: 2px solid var(--accent);
   outline-offset: 2px; }}
 """
@@ -169,9 +171,9 @@ _PANEL_HTML = """
   <section id="av-drafts" hidden>
     <h2>Drafted comments</h2>
     <ul></ul>
-    <p class="av-failed" role="alert" hidden></p>
     <button class="av-send-all" type="button">Send comments</button>
   </section>
+  <p id="av-failed" role="alert" hidden></p>
   <form id="av-form" onsubmit="return false">
     <textarea id="av-input" rows="2" placeholder="Message the agent…"></textarea>
     <button type="submit">Send</button>

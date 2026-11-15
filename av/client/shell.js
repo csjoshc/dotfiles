@@ -46,12 +46,36 @@ function refreshTags() {
   });
 }
 
-function post(kind, text, args) {
-  return fetch(`${base}/request`, {
-    method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ kind, text, args: args || {} }),
-  });
-}
+// The panel has one line for what went wrong. It sits above the form, outside the drafts list, so
+// a list longer than its box cannot scroll it away.
+const failedEl = document.querySelector("#av-failed");
+const say = (line) => {
+  failedEl.textContent = line;
+  failedEl.hidden = false;
+};
+
+// Files one turn of requests, and says so in the panel when the server did not take it. `kept` is
+// where the user still has what they wrote. Resolves to whether the server took the turn.
+const file = async (requests, kept) => {
+  failedEl.hidden = true;
+  let failed;
+  try {
+    const r = await fetch(`${base}/request`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ requests }),
+    });
+    if (r.ok) return true;
+    // A 4xx answer is a refusal, and its body is the server's reason. The same requests would be
+    // refused again, so that line does not say to send again.
+    const reason = r.status >= 400 && r.status < 500 ? (await r.text()).trim() : "";
+    failed = reason ? `${reason}. ${kept}.` : `the server answered ${r.status}. ${kept}; send again.`;
+  } catch {
+    // fetch rejects when nothing answered at all
+    failed = `the page server did not answer. ${kept}; send again.`;
+  }
+  say(`Not sent: ${failed}`);
+  return false;
+};
 
 const es = new EventSource(`${base}/events`);
 es.addEventListener("thread", (ev) => {
@@ -73,11 +97,13 @@ es.addEventListener("doc", (ev) => {
 });
 es.addEventListener("reload", () => location.reload());
 
-const send = () => {
+const send = async () => {
   const text = input.value.trim();
   if (!text) return;
   input.value = "";
-  post("chat", text);
+  if (await file([{ kind: "chat", text }], "Your message is back in its box")) return;
+  // Ahead of whatever was typed while the request was out.
+  input.value = input.value ? `${text}\n${input.value}` : text;
 };
 input.addEventListener("keydown", (e) => {
   if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); }
@@ -171,7 +197,6 @@ document.addEventListener("mouseup", (e) => {
 const draftsEl = document.querySelector("#av-drafts");
 const listEl = draftsEl.querySelector("ul");
 const sendAll = draftsEl.querySelector(".av-send-all");
-const failedEl = draftsEl.querySelector(".av-failed");
 const draftKey = `av-drafts:${pageId}`;
 let drafts = [];
 try {
@@ -194,7 +219,7 @@ const showDrafts = () => {
     drop.className = "av-drop";
     drop.textContent = "Remove";
     drop.setAttribute("aria-label", `Remove comment on "${d.args.selection.slice(0, 40)}"`);
-    // The line above Send was about the drafts as they were: a full turn, or one refused.
+    // The panel's line was about the drafts as they were: a full turn, or one refused.
     drop.addEventListener("click", () => { drafts.splice(i, 1); failedEl.hidden = true; showDrafts(); });
     li.append(body, drop);
     return li;
@@ -203,36 +228,11 @@ const showDrafts = () => {
   draftsEl.hidden = drafts.length === 0;
 };
 
-// The drafts list has one line for what went wrong. It sits below the list, and a long list is
-// taller than its box, so the line is scrolled to.
-const say = (line) => {
-  failedEl.textContent = line;
-  failedEl.hidden = false;
-  failedEl.scrollIntoView({ block: "nearest" });
-};
-
 sendAll.addEventListener("click", async () => {
   sendAll.disabled = true;
-  failedEl.hidden = true;
-  let failed = "";
-  try {
-    const r = await fetch(`${base}/request`, {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ requests: drafts }),
-    });
-    // A 4xx answer is a refusal, and its body is the server's reason. The same drafts would be
-    // refused again, so that line does not say to send again.
-    const reason = r.status >= 400 && r.status < 500 ? (await r.text()).trim() : "";
-    if (r.ok) drafts = [];
-    else if (reason) failed = `${reason}. Your drafts are kept.`;
-    else failed = `the server answered ${r.status}. Your drafts are kept; send again.`;
-  } catch {
-    // fetch rejects when nothing answered at all
-    failed = "the page server did not answer. Your drafts are kept; send again.";
-  }
+  if (await file(drafts, "Your drafts are kept")) drafts = [];
   sendAll.disabled = false;
   showDrafts();
-  if (failed) say(`Not sent: ${failed}`);
 });
 
 const draft = () => {
@@ -249,10 +249,16 @@ const draft = () => {
 };
 box.querySelector(".av-cancel").addEventListener("click", hide);
 box.querySelector(".av-add").addEventListener("click", draft);
-box.querySelector(".av-now").addEventListener("click", () => {
+const sendNow = box.querySelector(".av-now");
+sendNow.addEventListener("click", async () => {
   if (!pending || !ctext.value.trim()) return hide();
-  post("comment", ctext.value.trim(), pending);
-  hide();
+  const passage = pending;
+  sendNow.disabled = true;
+  const taken = await file([{ kind: "comment", text: ctext.value.trim(), args: passage }],
+    "Your comment is still in its box");
+  sendNow.disabled = false;
+  // The box closes once the server has the comment, unless a new selection has opened it again.
+  if (taken && pending === passage) hide();
 });
 ctext.addEventListener("keydown", (e) => {
   if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); draft(); }
