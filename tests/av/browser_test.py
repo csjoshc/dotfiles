@@ -321,3 +321,43 @@ def test_requests_are_labelled_by_kind_and_the_text_fields_stop_at_the_text_cap(
     labels = '[...document.querySelectorAll("#av-entries .av-meta")].map((meta) => meta.firstChild.textContent.trim())'
     wait_for(lambda: len(page("eval", labels)["result"]) == 2, "both requests to be listed")
     assert page("eval", labels)["result"] == ["you", "comment"]
+
+
+# What the browser computed for the fixture doc, in pixels.
+# The four sides of a box run top, right, bottom, left.
+LAYOUT = """(() => {
+  const doc = document.querySelector(".av-doc")
+  const sides = ["top", "right", "bottom", "left"]
+  const style = (element, property) => getComputedStyle(element).getPropertyValue(property)
+  const px = (element, property) => parseFloat(style(element, property))
+  // The width of a border that is drawn as a solid line, and 0 for any other.
+  const solid = (element, side) =>
+    style(element, `border-${side}-style`) === "solid" ? px(element, `border-${side}-width`) : 0
+  const each = (selector, read) =>
+    [...doc.querySelectorAll(selector)].map((element) => [element.tagName, read(element)])
+  return {
+    rules: each("h1, h2", (heading) => solid(heading, "bottom")),
+    cells: each("th, td", (cell) => sides.map((side) => solid(cell, side))),
+    code: each("pre", (block) => sides.map((side) => px(block, `padding-${side}`))),
+    limit: px(doc, "max-width") || 0,  // no limit computes to "none"
+    room: innerWidth - document.querySelector("#av-panel").getBoundingClientRect().width,
+    widest: Math.max(...[...doc.children].map((block) => block.getBoundingClientRect().width)),
+  }
+})()"""
+
+
+@pytest.mark.skipif(not shutil.which("cmark-gfm"), reason="missing: cmark-gfm")
+def test_a_markdown_doc_is_laid_out_like_github(show, page):
+    page("open", show(Path(__file__).parent / "fixtures/markdown-elements.md"))
+    page("set", "viewport", "1800", "1000")
+    seen = page("eval", LAYOUT)["result"]
+
+    assert [tag for tag, _ in seen["rules"]] == ["H1", "H2", "H2"]
+    assert all(rule > 0 for _, rule in seen["rules"]), f"a solid rule under each heading: {seen['rules']}"
+    assert {tag for tag, _ in seen["cells"]} == {"TH", "TD"}
+    assert all(min(borders) > 0 for _, borders in seen["cells"]), f"a border on every side: {seen['cells']}"
+    [(_, padding)] = seen["code"]
+    assert min(padding) > 0, f"padding on every side of the code block: {padding}"
+    # The window has more room for the doc than its limit, and no block is wider than the limit.
+    assert 0 < seen["limit"] < seen["room"], f"a content limit narrower than the window: {seen}"
+    assert 0 < seen["widest"] <= seen["limit"], f"the content stays within the limit: {seen}"
