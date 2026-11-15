@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
-"""Pre-push gate: a pushed branch needs a finished `tests/run.sh --strict` log for its exact tree.
+"""Pre-push gate: a pushed branch needs a finished `tests/run.sh` log for its exact tree.
 
-A push whose changed paths tests/scope.py maps to a subset of groups may instead show a finished
-`tests/run.sh --changed=origin/main` log; a path in `everything` or one no group covers needs --strict.
+A push whose changed paths tests/scope.py maps to a subset of groups needs a `tests/run.sh --changed=origin/main`
+log, which keeps the slow tests of those groups. A path in `everything`, one no group covers, or a push git
+cannot scope needs `tests/run.sh --fast`: every group, without the slow tier. A `--strict` log, the full run a
+user asks for before a merge, satisfies either. A --fast log in which a suite skipped for a missing prerequisite
+does not count: --strict fails such a run itself, and --fast exits 0 on it.
 The map is read from the working tree, not the pushed sha.
 
 pre-commit runs this at the pre-push stage. It reads git's ref list itself and hands the hook only the
@@ -28,10 +31,11 @@ import scope
 ZERO = "0" * 40
 # The merge gate and branch protection own these.
 OPEN = ("refs/heads/main", "refs/heads/master")
-RUN = "~/dotfiles/skills/shared/scripts/longrun.sh start strict --serial strict:2 -- tests/run.sh --strict"
+RUN_FAST = "~/dotfiles/skills/shared/scripts/longrun.sh start fast -- tests/run.sh --fast"
 RUN_CHANGED = ("~/dotfiles/skills/shared/scripts/longrun.sh start changed --serial strict:1 -- "
                "tests/run.sh --changed=origin/main")
-STRICT, CHANGED = ["--strict"], [["--changed=origin/main"], ["--changed"]]  # run.sh's bare --changed is origin/main
+STRICT, FAST = ["--strict"], ["--fast"]
+CHANGED = [["--changed=origin/main"], ["--changed"]]  # run.sh's bare --changed is origin/main
 ALLOWLIST = "tests/known-failures.toml"
 KINDS = ("test",)
 KEYS = {"kind", "match", "why", "follow_up"}
@@ -41,6 +45,7 @@ RUNNING, DIED = "running", "died"
 
 SUITE = re.compile(r"^(pass|fail|skip) ([a-z0-9_]+)\b")
 STRICT_SKIP = re.compile(r"^strict: ([a-z0-9_]+) skipped")
+MISSING = re.compile(r"^skip ([a-z0-9_]+): (missing: .+?)(?: \d+s)?$")
 LONGRUN = re.compile(r"^longrun: \S+ in (.+?): (.*)$")
 PYTEST = re.compile(r"^(?:FAILED|ERROR|SUBFAILED\([^)]*\)) (\S+::\S+)")
 UNITTEST = re.compile(r"^(?:FAIL|ERROR): \S+ \(([^)]+)\)")
@@ -141,14 +146,17 @@ def run_logs(root: Path, tree: str, tails: list[list[str]]) -> Iterator[tuple[Pa
             yield log, RUNNING if job_alive(log) else DIED
 
 
-def failures(text: str, code: int) -> list[tuple[str, str]]:
+def failures(text: str, code: int, missing_fails: bool = False) -> list[tuple[str, str]]:
     """(kind, id) of each failure inside a failing suite's output; a failing suite with none it can
     name, one naming fewer than pytest counted, a suite --strict failed for being skipped, or a nonzero
-    exit with no failing suite is a failure of its own that no entry matches."""
+    exit with no failing suite is a failure of its own that no entry matches. With `missing_fails`, so is
+    a suite the run skipped for a missing prerequisite and --strict did not already fail."""
     found: list[tuple[str, str]] = []
     block: list[tuple[str, str]] = []
     counted = 0
     failed_suite = False
+    missing: dict[str, str] = {}
+    strict_skipped: set[str] = set()
     for line in text.splitlines():
         if match := SUITE.match(line):
             if match[1] == "fail":
@@ -159,14 +167,20 @@ def failures(text: str, code: int) -> list[tuple[str, str]]:
                     found.append(("suite", f"suite {match[2]} names {len(block)} of {counted} failed tests: "
                                   "its log cut the output short"))
                 found += block
+            elif skipped := MISSING.match(line):
+                missing[skipped[1]] = skipped[2]
             block, counted = [], 0
         elif match := STRICT_SKIP.match(line):
             failed_suite = True
+            strict_skipped.add(match[1])
             found.append(("suite", f"suite {match[1]} skipped under --strict"))
         elif match := PYTEST.match(line) or UNITTEST.match(line):
             block.append(("test", match[1]))
         elif match := STATS.match(line):
             counted += sum(int(n) for n in COUNTED.findall(match[1]))
+    if missing_fails:
+        found += [("suite", f"suite {name} skipped ({reason})") for name, reason in missing.items()
+                  if name not in strict_skipped]
     if code and not failed_suite:
         found.append(("run", f"exit {code} with no failing suite"))
     return found
@@ -180,20 +194,21 @@ def listed(failure: tuple[str, str], allowed: list[dict[str, str]]) -> bool:
 def check(refs: list[tuple[str, str]], root: Path, tree_of: Callable[[str], str],
           allowlist_of: Callable[[str], str], paths_of: Callable[[str], list[str] | None] | None = None) -> str:
     """Empty when every ref may be pushed, else why not and what to run. `paths_of` gives a pushed
-    sha's paths changed against origin/main, or None when unknown; without them only --strict counts."""
+    sha's paths changed against origin/main, or None when unknown; without them the push needs the --fast run."""
     problems = []
     for ref, sha in dict.fromkeys(refs):
         tree, allowed = tree_of(sha), entries(allowlist_of(sha))
         paths = paths_of(sha) if paths_of else None
         scoped = paths is not None and subset(paths)
-        tails, kind, run = ([STRICT, *CHANGED], "--changed", RUN_CHANGED) if scoped else ([STRICT], "--strict", RUN)
+        tails, kind, run = (([STRICT, *CHANGED], "--changed", RUN_CHANGED) if scoped
+                            else ([STRICT, FAST], "--fast", RUN_FAST))
         unfinished: dict[str, Path] = {}
         unexplained = None
         for log, code in run_logs(root, tree, tails):
             if isinstance(code, str):
                 unfinished.setdefault(code, log)
                 continue
-            missing = [failure[1] for failure in failures(log.read_text(errors="replace"), code)
+            missing = [failure[1] for failure in failures(log.read_text(errors="replace"), code, not scoped)
                        if not listed(failure, allowed)]
             if not missing:
                 break
@@ -225,7 +240,7 @@ def main(env: dict[str, str], stdin: str, cwd: Path) -> int:
         try:
             fork = git(root, "merge-base", "origin/main", sha)
             return git(root, "diff", "--name-only", "--no-renames", fork, sha).splitlines()
-        except subprocess.CalledProcessError:  # no origin/main to scope against: only --strict counts
+        except subprocess.CalledProcessError:  # no origin/main to scope against: the --fast run of every group
             return None
 
     try:

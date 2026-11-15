@@ -23,7 +23,7 @@ Give each ticket a hyphenated id (`T-1`, `IG-1`): `todo.py` refuses a commit mes
 Create a gate when separate integration evidence is needed; a slice does not need one by default.
 Plan it as checks at the seams its tickets meet plus one smoke run through the assembled path: one AC row per seam (two callers on one lock, a killed holder, the engine stopped), each able to fail.
 Use real services or inputs when they are necessary to prove the behavior.
-The full suite runs once per PR before `pr-create`; a gate repeats it only when the suite is itself the integration under test.
+The full suite runs at most once per PR, before `pr-create` or, where the project's `AGENTS.md` says so, only on the user's request; a gate repeats it only when the suite is itself the integration under test.
 
 Inside a gate's one `## Verify` section, write two bash blocks, each under its own heading:
 

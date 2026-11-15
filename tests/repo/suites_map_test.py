@@ -186,6 +186,13 @@ def test_a_path_no_test_of_a_suite_reads_does_not_select_it():
         assert not_run & set(selected(path).groups) == set(), path
 
 
+def test_a_files_table_edit_runs_the_map_checks_and_the_listed_test_not_every_group():
+    # A new test file edits its group's table, which as an `everything` path sent that change to every group.
+    assert planned("tests/suites.d/bootstrap.toml").pytest == ("tests/repo",)
+    added = planned("tests/suites.d/bootstrap.toml", "tests/bootstrap/main_guard_test.py")
+    assert (added.suites, added.pytest) == (("bootstrap",), ("tests/bootstrap/main_guard_test.py", "tests/repo"))
+
+
 def test_a_skill_reference_edit_runs_only_the_skill_audit():
     result = planned("skills/spec/references/ticket-template.md")
     assert (result.pytest, result.skills) == (("tests/repo",), ("skills/skillsmith/test_skill_audit.py",))

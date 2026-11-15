@@ -24,7 +24,6 @@ everything = [
   "tests/run.sh",
   "tests/scope.py",
   "tests/shared_tree.py",
-  "tests/suites.d/*",
   "tests/suites.toml",
   "tests/suites/*",
   "uv.lock",
@@ -47,6 +46,9 @@ untested = [
 # Literal paths only e2e tests read, through a full bootstrap.sh run; `tests/run.sh --changed --e2e` runs them.
 e2e_only = []
 # Line endings, the palette, list formats and the runner read every file; they take seconds.
+# tests/suites.d/* is covered here, not in `everything`: a files table only picks which of its own group's test
+# files a path runs, and suites_map_test.py fails a test file that names a path its entry leaves out. As an
+# `everything` path it sent each change that adds a test file to every group (docs/decisions/testing.md).
 [repo]
 tests = ["tests/repo"]
 always = true
@@ -62,6 +64,7 @@ covers = [
   "tests/known-failures.toml",
   "tests/repo/*",
   "tests/seams.toml",
+  "tests/suites.d/*",
   "tests/timing-tests.toml",
   "utils/tools/push_gate.py",
 ]
@@ -170,11 +173,13 @@ covers = [
 ]
 
 # The container helper against a fake docker; the suites that run through it select it themselves.
+# windows_reads_test.py (e2e) runs windows/tests/run.ps1 in the container to check the windows group's covers.
 [container]
 tests = ["tests/container"]
 covers = [
   "skills/shared/scripts/gate_lock.py",
   "tests/container/*",
+  "windows/tests/run.ps1",
 ]
 
 # iterm2/agent.py imports wsl/program_clone_lease.py; iterm2/install.sh snapshots it and the other two.
@@ -278,19 +283,17 @@ covers = [
 
 # run.ps1 parses every .ps1 under windows/ and tests/terminal, then runs windows/tests and tests/terminal/unit;
 # dt_platform_test.py runs there only on Windows, so off Windows its inputs belong to the wsl group alone.
-# The host and checkout tests run bootstrap.ps1 and wezterm/install.ps1, whose windows/lib scripts link git,
-# obsidian and vscode files, source utils/lib/common.sh, utils/lib/vaults.sh and utils/lib/packs.sh (via wsl/lib/packs.sh),
-# and read harness/managed.json. The unit tests load tests/terminal's catalog and check that every
-# source it names exists (harness/claude.py).
-# The three wsl/ entries are every wsl/ path but wsl/tests/.
+# These are what the suite reads where tests/run.sh can run it (Linux, or the container). The checkout tests
+# that drive bootstrap.ps1 and wezterm/install.ps1 against wezterm/, wsl/, utils/lib and harness/managed.json
+# need os.name == 'nt' and skip there, as the frontends do; that run is by hand on Windows. A trace of every
+# file syscall of the container run (2026-11-15, docs/decisions/testing.md) read bootstrap.ps1, git/gitconfig and
+# the obsidian and vscode files, and only checked that the sources tests/terminal's catalog names exist, which
+# the terminal group checks natively. tests/container/windows_reads_test.py fails a read that does not select this suite.
 [windows]
 suite = "windows"
 covers = [
-  "bin/guard/*",
   "bootstrap.ps1",
   "git/gitconfig",
-  "harness/claude.py",
-  "harness/managed.json",
   "obsidian/*",
   "skills/shared/scripts/gate_lock.py",
   "tests/container/Dockerfile",
@@ -303,22 +306,8 @@ covers = [
   "tests/terminal/requirements.txt",
   "tests/terminal/scenarios/*",
   "tests/terminal/unit/*",
-  "utils/lib/common.sh",
-  "utils/lib/packs.sh",
-  "utils/lib/vaults.sh",
   "vscode/*",
-  "wezterm/install.ps1",
-  "wezterm/lib/*",
-  "wezterm/notify.ps1",
-  "wezterm/notify.sh",
-  "wezterm/tests/run.ps1",
-  "wezterm/wezterm.lua",
-  "wezterm/wsl.zsh",
-  "wezterm/wsl_bridge.py",
   "windows/*",
-  "wsl/[!t]*",
-  "wsl/t[!e]*",
-  "wsl/terminal_target.py",
 ]
 
 # Each skills test reads its own skill's folder; skill_audit.py reads every skill, so a skill's .md runs it.

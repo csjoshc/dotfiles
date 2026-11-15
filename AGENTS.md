@@ -106,13 +106,13 @@ Process starts are the cost here (about 7 ms each, and spawn throughput stops sc
 Ticket loop: `tests/run.sh --changed` (`--changed=HEAD` on a branch that holds a whole plan, so earlier tickets' paths drop out) runs what `tests/suites.toml` maps the change to and leaves out the `e2e` tier (a `bootstrap.sh` run or a real external tool; `--e2e` keeps it for the selected files); this is what "the suites covering your files" means here.
 `python3 -B tests/scope.py` prints the plan in under a second.
 A new pytest file goes in its group's directory, a new top-level path needs a map entry, or `tests/repo/suites_map_test.py` fails.
-`tests/run.sh --strict` runs once per PR, before `pr-create`, as `longrun.sh start strict --serial strict:2 -- tests/run.sh --strict`: the `strict` queue runs two such jobs per host at a time (three or more full suites overlapping is what makes the tmux and lease tests flake; drop to `strict:1` if they start failing in queued runs); never run `tests/run.sh` or `--skills` inside a ticket.
+`tests/run.sh --strict` is the full run: at most once per PR, before the merge, and only when the user asks for it (2026-11-15), as `longrun.sh start strict --serial strict:2 -- tests/run.sh --strict`: the `strict` queue runs two such jobs per host at a time (three or more full suites overlapping is what makes the tmux and lease tests flake; drop to `strict:1` if they start failing in queued runs); never run `tests/run.sh` or `--skills` inside a ticket.
 Its suites overlap, so it takes as long as the slowest (about 2.5 min).
 A test that depends on wall-clock load carries `@pytest.mark.timing` and a reason in `tests/timing-tests.toml`; `--changed` leaves it out and plain and `--strict` runs keep it (2026-11-09).
 Push gate: a pre-push hook (`utils/tools/push_gate.py`) refuses a non-main branch push until this checkout's `.agent-local/logs` holds a finished longrun log for the pushed tree.
-A push whose changed paths `tests/scope.py` maps to a subset of groups may show a finished `tests/run.sh --changed=origin/main` log; a path in `everything` or one no group covers needs `tests/run.sh --strict`.
+A push whose changed paths `tests/scope.py` maps to a subset of groups needs a finished `tests/run.sh --changed=origin/main` log, which keeps those groups' slow tests; a path in `everything` or one no group covers needs `tests/run.sh --fast` (`longrun.sh start fast -- tests/run.sh --fast`), and a `--strict` log satisfies either.
 A failing log counts only when every test failure is listed, with a reason and follow-up, in `tests/known-failures.toml`.
-Known limits: the gate reads `tests/suites.toml` from the working tree, not the pushed sha, and a `--changed` log whose selected suite skipped for a missing prerequisite still passes (`--strict` turns that skip into a failure).
+Known limits: the gate reads `tests/suites.toml` from the working tree, not the pushed sha, and a `--changed` log whose selected suite skipped for a missing prerequisite still passes (a `--fast` log does not, and `--strict` turns that skip into a failure).
 `tests/run.sh` runs everything (bootstrap, iTerm2, WezTerm, WSL, Windows, skills suites), all tiers.
 A group's `files` table lives in `tests/suites.d/<group>.toml`, not `tests/suites.toml`, so new test files do not conflict.
 Every suite ends `pass`, `fail` or `skip <suite>: <reason>`; `--strict` turns a missing-prerequisite skip (`missing: ...`) into a failure.
@@ -141,7 +141,7 @@ Standing rules; the history behind each is in `docs/decisions.md`.
 - No version pins or download scripts for tools Homebrew ships; declare them in the Brewfile.
 - WezTerm is the only terminal on Windows; don't propose retiring it.
 - Packs (`utils/lib/packs.sh`, `work_template/`) stay; base is generic and packs graft on.
-- No hosted CI; the gate is `tests/run.sh --strict` run locally, Linux and PowerShell parts in the container.
+- No hosted CI; the push gate takes a local `tests/run.sh --changed` or `--fast` log, and the full `tests/run.sh --strict` (Linux and PowerShell parts in the container) runs on request before a merge.
 - Test retirement follows [testing strategy](skills/standards/ARCHITECTURE.md#testing-strategy); cost-tiering method is in `skills/tdd/TEST_CRAFT.md#fast-suites`, measured history in `docs/decisions.md`.
 - tmux flake: `test_tmux_exit` fails about 1 run in 5 on tmux 3.4 (a dead pane's process is never reaped, so no exit status); rerun before debugging.
 - Notes store: `.agent-local/notes` in the primary checkout links to `~/notes/dotfiles` (WSL: `/mnt/c/Users/<user>/notes/dotfiles`); worktrees reach it through `notes-store-check`; recreate the link, never a second copy (`BOM.md`, "Per-project notes store").

@@ -67,7 +67,7 @@ repos:
         stages: [pre-push]
         types_or: [lua, powershell, zsh, shell, javascript, json, toml, plist, yaml]
       - id: push-gate
-        name: push gate (a finished tests/run.sh --strict log for the pushed tree)
+        name: push gate (a finished tests/run.sh log for the pushed tree)
         # Never runs the suite; it names the longrun command to start. No skip switch by design.
         entry: python -B utils/tools/push_gate.py
         language: python

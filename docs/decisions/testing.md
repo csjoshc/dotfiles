@@ -10,6 +10,7 @@ GitHub Actions stopped on 2026-11-04 (billing account not renewed); earlier Mac 
 **Decision:** `tests/run.sh --strict` is the gate, run locally.
 Off Linux, WSL and Windows suites run in a throwaway Ubuntu container replacing hosted jobs.
 Push gate refuses non-main branch pushes until `.agent-local/logs` holds a finished `--strict` log.
+Superseded: the push gate takes a `--changed` or `--fast` log and `--strict` runs on request ([DRY-025](#dry-025---the-full-run-is-on-request-pushes-gate-on-the-changed-scope-or-the-fast-tier-2026-11-15)).
 
 Rejected: `act` (incomplete), Canonical WSL rootfs (plain `ubuntu:24.04` ran everything).
 
@@ -68,8 +69,49 @@ The pre-push hook demanded a finished `tests/run.sh --strict` log for every bran
 A push whose changed paths `tests/scope.py` maps to a subset of groups now may show a finished `tests/run.sh --changed=origin/main` log instead.
 
 **Decision:** a path in `everything` or one no group covers still needs `--strict`, which runs once per PR.
+Superseded: that fallback is `--fast` ([DRY-025](#dry-025---the-full-run-is-on-request-pushes-gate-on-the-changed-scope-or-the-fast-tier-2026-11-15)).
 A missing, wrong-tree, running or failing log is refused with the exact command to run, and main-branch rules are unchanged.
 Known limits: the gate reads `tests/suites.toml` from the working tree, not the pushed sha, and a selected suite that skipped for a missing prerequisite passes under `--changed`.
 The suites map is the folder seam today (deep modules, simple interfaces, mocks at the folder interface); enforcing it is a follow-up.
 
 Rejected: trusting `--changed` for every push (an unmapped path would ship untested).
+
+## DRY-025 - The full run is on request; pushes gate on the changed scope or the fast tier (2026-11-15)
+
+With today's map applied to the 58 merges since 2026-11-10, 25 touched a path that needed `--strict`.
+18 of those only edited the map (`tests/suites.d/*` or `tests/suites.toml`), which adding a test file requires.
+A passing `--strict` run took 165 to 172 s and needs Docker; `--fast` took 51 s on the same machine and needs none.
+5 of the 7 `--strict` logs still on disk exited non-zero.
+
+**Decision:** a push whose paths map to a subset of groups still needs a `--changed=origin/main` log, which keeps the slow tests of those groups.
+A path in `everything`, one no group covers, or a push git cannot scope needs `tests/run.sh --fast`: every group, without the slow and e2e tiers and the container suites.
+`tests/suites.d/*` moved from `everything` to the `repo` group: a files table only picks which of its own group's test files a path runs, and `tests/repo/suites_map_test.py` fails a test file that names a path its entry leaves out.
+A `--fast` log in which a suite skipped for a missing prerequisite does not count, since `--strict` no longer backs it up on every push.
+`tests/run.sh --strict` runs at most once per PR, before the merge, and only when the user asks for it.
+Cost accepted: for a change the map sends to every group, the slow and e2e tiers and the wsl and windows suites run only in that requested run.
+A files-table edit that drops a read `tests/repo/reads.py` cannot see (a run-time path, Lua, PowerShell) is no longer caught by the push that makes it.
+
+The `windows` group now covers only what its suite reads where `tests/run.sh` can run it (Linux, or the container).
+A trace of every file syscall of the container run read `bootstrap.ps1`, `git/gitconfig` and the obsidian and vscode files outside its own folders.
+It only checked that 43 sources named by `tests/terminal`'s catalog exist, which the `terminal` group checks natively.
+The tests that read `wezterm/`, `wsl/`, `utils/lib` and `harness/managed.json` need native Windows and run by hand there.
+`tests/container/windows_reads_test.py` repeats the read trace in the full run and fails a read that does not select the suite.
+
+Replayed over the same 58 merges, by default before and after:
+
+| Per push | Before | After |
+|---|---|---|
+| Full run, every tier and both containers | 25 | 0 |
+| `--fast`, every group without the slow tier | 0 | 13 |
+| Needs a Docker engine | 48 | 29 |
+| Runs the windows suite | 37 | 3 |
+| Runs the whole wezterm suite | 41 | 17 |
+| Tracked paths whose change runs the windows suite | 152 | 69 |
+
+Not done: the `wsl` suite still runs whole.
+A per-file read trace showed 36 of its 38 test files read a median of 9 tracked files, while `test_layers.py` copies the checkout and `test_config.py` reads 522; the run is 25 to 30 s, so a files table would save little.
+The `wezterm` group still covers every `wsl/` path: its Lua builds helper paths at run time and the suite runs natively on macOS, where this trace cannot run.
+
+Rejected:
+- pytest-testmon for selection: in a probe it recorded `av/avlib/*.py` for an in-process test and only the test file for `tests/git/ref_hook_test.py`, which runs `bin/guard/protect-refs.sh`. It cannot see shell, Lua, PowerShell or a script run as a subprocess, and the 533 `pure` tests it can see already run in about 8 s.
+- A warning when the last full run is old: the user chose on request only.
