@@ -23,6 +23,7 @@ REPO = HARNESS.parent
 APPLY = HARNESS / "apply.py"
 GATE = REPO / "skills/hooks/merge-gate.py"
 GATE_ENTRY = REPO / "skills/hooks/merge-gate.sh"
+SAFETY_CHECK = REPO / "skills/hooks/safety-check.sh"
 ADAPTERS = REPO / "skills/hooks/adapters"
 MATCHER = "^(permission_prompt|elicitation_dialog|elicitation_url_dialog|agent_needs_input)$"
 AGENTS = ("claude", "codex", "devin", "opencode", "omp")
@@ -704,6 +705,25 @@ class DenyTests(HarnessCase):
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertIn("MISSING  claude.deny", result.stdout)
 
+    def test_devin_secret_deny_covers_reads_and_writes_beside_user_rules(self):
+        config = self.home / ".config/devin/config.json"
+        config.parent.mkdir(parents=True)
+        config.write_text(json.dumps({"permissions": {"deny": ["Exec(rm)"], "allow": ["Exec(git)"]}}))
+        self.apply("devin.deny")
+        self.apply("devin.deny", "--stamp", "again")
+        permissions = json.loads(config.read_text())["permissions"]
+        self.assertEqual(permissions["deny"], ["Exec(rm)", "Read(~/.config/secrets/**)", "Read(~/.config/sops/**)",
+                                               "Write(~/.config/secrets/**)", "Write(~/.config/sops/**)"])
+        self.assertEqual(permissions["allow"], ["Exec(git)"])
+
+    def test_check_reports_a_removed_devin_secret_deny(self):
+        config = self.home / ".config/devin/config.json"
+        config.parent.mkdir(parents=True)
+        config.write_text(json.dumps({"permissions": {"deny": ["Read(~/.config/secrets/**)"]}}))
+        result = self.apply("--check", "devin.deny")
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("MISSING  devin.deny", result.stdout)
+
     def test_opencode_rules_append_after_user_rules_and_rerun_changes_nothing(self):
         config = self.home / ".config/opencode/opencode.json"
         config.parent.mkdir(parents=True)
@@ -1142,6 +1162,36 @@ class SafetyTests(HarnessCase):
         hook = json.loads((devin / "config.json").read_text())["hooks"]["PreToolUse"][0]["hooks"][0]
         answer = subprocess.run(["/bin/sh", "-c", hook["command"]], capture_output=True, text=True, check=False)
         self.assertEqual(answer.stdout.strip(), "guard hook --devin")
+
+    def test_claude_and_devin_also_get_a_session_start_check_and_codex_does_not(self):
+        _, binary = self.guard()
+        self.settings({})
+        (self.home / ".codex").mkdir()
+        devin = self.home / ".config/devin"
+        devin.mkdir(parents=True)
+        self.assertEqual(self.apply("claude.safety", "codex.safety", "devin.safety").returncode, 0)
+        check = f"/bin/sh {shlex.quote(str(SAFETY_CHECK))} {shlex.quote(str(binary))}"
+        self.assertEqual(self.hook_commands(self.settings(), "SessionStart"), [(None, check + " --coding-cli")])
+        self.assertEqual(self.hook_commands(devin / "config.json", "SessionStart"), [(None, check + " --devin")])
+        # Codex skips a hook it has not been shown in /hooks, so a new registration there would be dead.
+        self.assertNotIn("SessionStart", json.loads((self.home / ".codex/hooks.json").read_text())["hooks"])
+        hook = json.loads((devin / "config.json").read_text())["hooks"]["SessionStart"][0]["hooks"][0]
+        self.assertEqual(hook["timeout"], 10)
+        answer = subprocess.run(["/bin/sh", "-c", hook["command"]], capture_output=True, text=True, check=False)
+        # The stand-in guard blocks nothing, so the registered command reaches it and warns.
+        self.assertIn("did not block", json.loads(answer.stdout)["hookSpecificOutput"]["additionalContext"])
+        before = self.settings().read_bytes()
+        self.assertEqual(self.apply("--check", "claude.safety", "devin.safety").returncode, 0)
+        self.apply("claude.safety", "--stamp", "again")
+        self.assertEqual(self.settings().read_bytes(), before)
+
+    def test_a_config_from_before_the_session_start_check_reports_it_missing(self):
+        _, binary = self.guard()
+        self.settings({"hooks": {"PreToolUse": [{"hooks": [
+            {"type": "command", "command": shlex.quote(str(binary)) + " hook --coding-cli", "timeout": 30}]}]}})
+        result = self.apply("--check", "claude.safety")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("MISSING  claude.safety", result.stdout)
 
     def test_opencode_and_omp_link_the_package_entries(self):
         package, _ = self.guard()

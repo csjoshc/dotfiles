@@ -201,7 +201,7 @@ fi
         self.assertEqual(result.returncode, 0, result.stderr)
         checked = subprocess.run(
             ["python3", str(ROOT / "harness/apply.py"), "--profile", "wsl", "--check",
-             "claude.gate", "claude.deny", "codex.gate", "devin.gate", "opencode.gate",
+             "claude.gate", "claude.deny", "devin.deny", "codex.gate", "devin.gate", "opencode.gate",
              "opencode.permissions", "omp.gate", "claude.lint", "devin.lint", "omp.lint", "opencode.lint"],
             env=self.env, capture_output=True, text=True)
         self.assertEqual(checked.returncode, 0, checked.stdout + checked.stderr)

@@ -40,7 +40,9 @@ class TestGuardStatus(HarnessCase):
             if key not in self.env:
                 self.assertNotIn(key, env)
         settings = json.loads((scratch / 'home/.claude/settings.json').read_text())
-        self.assertEqual(set(settings['hooks']), {'PreToolUse'})
+        # The safety part registers its own SessionStart check; the caller's hook stays out.
+        self.assertEqual(set(settings['hooks']), {'PreToolUse', 'SessionStart'})
+        self.assertNotIn('exit 7', json.dumps(settings))
         self.assertNotIn('env', settings)
         self.assertFalse((scratch / 'home/.claude/.credentials.json').exists())
 

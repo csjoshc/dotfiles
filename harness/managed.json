@@ -52,7 +52,11 @@
   },
   "safety": {
    "flag": "--coding-cli",
-   "timeout": 30
+   "timeout": 30,
+   "check": {
+    "_why": "Claude Code and Devin both run a tool call whose guard hook failed to start, so a guard with no node on a session's PATH, or a broken install, checks nothing without a word. The user chose a warning over a block (2026-11-14): skills/hooks/safety-check.sh runs the guard once at SessionStart on a command it must block and tells the session when it does not. Codex gets none: it skips a hook it has not been shown in /hooks.",
+    "timeout": 10
+   }
   },
   "lint": {
    "_why": "edit_check.py reports lint and type findings on the lines a file-edit tool just changed. It caps each tool at 5 s; this timeout covers several.",
@@ -186,13 +190,23 @@
   },
   "safety": {
    "flag": "--devin",
-   "timeout": 30
+   "timeout": 30,
+   "check": {
+    "_why": "As claude.safety.check: Devin also runs a call whose hook failed to start.",
+    "timeout": 10
+   }
   },
   "lint": {
    "_why": "Devin's own lowercase tool names; it does not fire the Claude-format lint group for them, so neither double-fires.",
    "matcher": "^(edit|write|apply_patch)$",
    "timeout": 15
   },
+  "deny": [
+   "Read(~/.config/secrets/**)",
+   "Read(~/.config/sops/**)",
+   "Write(~/.config/secrets/**)",
+   "Write(~/.config/sops/**)"
+  ],
   "av": {
    "_why": "Devin has no inbox av can post to. Its hooks tell av which session holds the pane and take the page requests held for it: as context on a prompt, or as the reason a Stop is blocked, which is how a request filed mid-turn is read.",
    "command": "~/.local/bin/av",

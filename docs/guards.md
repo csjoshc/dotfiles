@@ -10,6 +10,7 @@ It runs in every agent (`BOM.md#agent-status-and-hooks`).
 It is static command analysis, not a sandbox.
 Shell globs like `cat ~/.ssh/*` and runtime-built paths bypass it.
 A blocked command tells the agent why.
+Two rulebooks in `config/cc-safety-net/rules/` add commands only you run: `gh-gate` (`gh pr merge`, `gh pr review --approve`, `gh gist create`, `gh repo delete`) and `misc` (keychain reads that print a secret).
 When one blocks real work, add a rule to `config/cc-safety-net/policy.json` or report upstream.
 
 ### Known false blocks
@@ -23,6 +24,18 @@ The built-in rule `secret.pattern.env-variant` takes a word that starts with `.e
 
 Its only switch turns the rule off for real files such as `.env.production` too, so it stays on.
 `tests/bootstrap/secrets_gates_test.py` pins both cases and fails when upstream narrows the rule.
+
+### When the guard cannot run
+
+Claude Code and Devin run a tool call whose guard hook failed to start, for example with no `node` on the session's PATH.
+The guard then checks nothing and the call still runs: a warning was chosen over a block (2026-11-14).
+`skills/hooks/safety-check.sh` runs on SessionStart in both, tries the guard on a command it must block, and tells the session to warn you when it does not.
+A guard that breaks mid-session is not noticed until the next session or `dt`.
+Codex, OpenCode and OMP have no such check.
+
+### Harness denies
+
+Claude, OpenCode and Devin also deny their own file tools the secret stores (`~/.config/secrets`, `~/.config/sops`), so those hold when the guard is down.
 
 ## Update and verify
 

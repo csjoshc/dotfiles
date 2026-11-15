@@ -25,7 +25,7 @@ linux_configure_shared() {
   # shellcheck disable=SC2034  # read by the bootstrap caller
   guard_rules_sync || INCOMPLETE=1
   python3 "$REPO/harness/apply.py" "${args[@]}" \
-    claude.gate claude.deny codex.gate devin.gate opencode.gate opencode.permissions omp.gate omp.defaults omp.herdr \
+    claude.gate claude.deny devin.deny codex.gate devin.gate opencode.gate opencode.permissions omp.gate omp.defaults omp.herdr \
     claude.safety codex.safety devin.safety opencode.safety omp.safety claude.lint devin.lint omp.lint opencode.lint || return
   linux_agent_sync || return
 }

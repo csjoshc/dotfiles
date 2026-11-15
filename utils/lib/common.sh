@@ -132,11 +132,16 @@ guard_install() {
 
 # cc-safety-net reads rule files only as real files: it treats a symlink as an unsafe path and then
 # applies no custom rules, without a word. So config/cc-safety-net/rules is copied, never linked.
-# gh-gate is this repo's and is refreshed; rule.json also lists the user's own rulebooks, so an
-# existing one is kept and guard_status reports it when it does not list gh-gate.
+# Each <book>/rulebook.json is this repo's and is refreshed. rule.json also lists the user's own
+# rulebooks, so an existing one keeps its entries and gains the repo's books it does not list yet:
+# kept as it was, a book added after a pull would never go live.
 guard_rules_sync() {
-  local src=$REPO/config/cc-safety-net/rules dst=${CC_SAFETY_NET_HOME:-$HOME/.cc-safety-net}/rules file
-  for file in gh-gate/rulebook.json rule.json; do
+  local src=$REPO/config/cc-safety-net/rules dst=${CC_SAFETY_NET_HOME:-$HOME/.cc-safety-net}/rules file books=()
+  for file in "$src"/*/rulebook.json; do
+    file=${file%/rulebook.json}
+    books+=("${file##*/}")
+  done
+  for file in "${books[@]/%//rulebook.json}" rule.json; do
     # A link would also make cp write through it into its target, so make it a file first.
     if [[ -L $dst/$file ]]; then
       echo "unlink   $dst/$file"
@@ -146,13 +151,58 @@ guard_rules_sync() {
         run rm "$dst/$file" || return 1
       fi
     fi
-    if [[ $file == rule.json && -e $dst/$file ]] || cmp -s "$src/$file" "$dst/$file" 2>/dev/null; then
+    if [[ $file == rule.json && -e $dst/$file ]]; then
+      guard_rules_list "$dst/$file" "${books[@]}" || return 1
+      continue
+    fi
+    if cmp -s "$src/$file" "$dst/$file" 2>/dev/null; then
       echo "ok       $dst/$file"
       continue
     fi
     echo "copy     $dst/$file"
     run mkdir -p "$(dirname "$dst/$file")" && run cp "$src/$file" "$dst/$file" || return 1
   done
+}
+
+# guard_rules_list <rule.json> <book>...: lists the books the file lacks, behind the user's own.
+guard_rules_list() {
+  local listing=$1 added
+  shift
+  if ! added=$(python3 -B - "$listing" "${DRY:-0}" "$@" <<'PY'
+import json
+import os
+import sys
+
+path, dry, books = sys.argv[1], sys.argv[2] == "1", sys.argv[3:]
+try:
+    with open(path, encoding="utf-8") as source:
+        data = json.load(source)
+    rules = data["rules"]
+    if not isinstance(rules, list):
+        raise TypeError("rules is not a list")
+except (OSError, ValueError, KeyError, TypeError):
+    sys.exit(3)
+missing = [book for book in books if book not in rules]
+if missing and not dry:
+    rules += missing
+    # Whole file or nothing: a half-written rule.json turns every custom rule off.
+    with open(path + ".tmp", "w", encoding="utf-8") as out:
+        json.dump(data, out, indent=2)
+        out.write("\n")
+    os.replace(path + ".tmp", path)
+print(" ".join(missing))
+PY
+  ); then
+    echo "WARN     $listing is not a rule list cc-safety-net can read; fix or delete it, then rerun"
+    return 1
+  fi
+  if [[ -z $added ]]; then
+    echo "ok       $listing"
+  elif (( DRY )); then
+    echo "[dry-run] list $added in $listing"
+  else
+    echo "update   $listing (lists $added)"
+  fi
 }
 
 # True when the guard denies this Bash command.
@@ -162,21 +212,33 @@ guard_denies() {
   [[ $(PATH="$HOME/.local/bin:$PATH" cc-safety-net hook --coding-cli <<<"$probe" 2>/dev/null) == *'"deny"'* ]]
 }
 
+# One command each rulebook blocks, as <book>:<command>. tests/bootstrap/gh_gate_rulebook_test.py
+# fails when a book in config/cc-safety-net/rules has no line here.
+GUARD_PROBES=(
+  "gh-gate:gh pr merge 1"
+  "misc:security dump-keychain"
+)
+
 # A missing or broken guard lets every command through without a word, so check that it blocks.
-# The gh probe catches a rulebook that is missing, invalid or a symlink: cc-safety-net drops its
-# rules silently then. dt calls this through utils/lib/check.sh; the installer hint names setup commands.
+# A rulebook's probe catches a book that is missing, invalid, unlisted or a symlink: cc-safety-net
+# drops its rules silently then. dt calls this through utils/lib/check.sh; the installer hint names setup commands.
 guard_status() {
+  local entry book installed
   if ! guard_denies "git reset --hard"; then
     echo "DRIFT    cc-safety-net is missing or does not block (run dt setup)"
     return 1
   fi
-  if ! guard_denies "gh pr merge 1"; then
-    echo "DRIFT    cc-safety-net does not block gh pr merge (run dt setup; ~/.cc-safety-net/rules/rule.json must list gh-gate, and the rules must be real files, not links)"
-    return 1
-  fi
-  # The probe passes on an old copy too, so a rule added after a pull would never go live.
-  local installed=${CC_SAFETY_NET_HOME:-$HOME/.cc-safety-net}/rules/gh-gate/rulebook.json
-  cmp -s "$REPO/config/cc-safety-net/rules/gh-gate/rulebook.json" "$installed" && return 0
-  echo "DRIFT    $installed is stale (run dt setup)"
-  return 1
+  for entry in "${GUARD_PROBES[@]}"; do
+    book=${entry%%:*}
+    if ! guard_denies "${entry#*:}"; then
+      echo "DRIFT    cc-safety-net does not block ${entry#*:} (run dt setup; ~/.cc-safety-net/rules/rule.json must list $book, and the rules must be real files, not links)"
+      return 1
+    fi
+    # The probe passes on an old copy too, so a rule added after a pull would never go live.
+    installed=${CC_SAFETY_NET_HOME:-$HOME/.cc-safety-net}/rules/$book/rulebook.json
+    if ! cmp -s "$REPO/config/cc-safety-net/rules/$book/rulebook.json" "$installed"; then
+      echo "DRIFT    $installed is stale (run dt setup)"
+      return 1
+    fi
+  done
 }

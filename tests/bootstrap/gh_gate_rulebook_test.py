@@ -16,7 +16,9 @@ import pytest
 pytestmark = pytest.mark.e2e
 REPO = Path(__file__).resolve().parents[2]
 RULES = REPO / "config/cc-safety-net/rules"
-COPIED = ["rule.json", "gh-gate/rulebook.json"]
+COPIED = ["rule.json", "gh-gate/rulebook.json", "misc/rulebook.json"]
+FIXTURES = [pytest.param(case, id=f"{book.parent.name}: {case['command']}")
+            for book in sorted(RULES.glob("*/rulebook.json")) for case in json.loads(book.read_text())["tests"]]
 PATH = f"{Path.home() / '.local/bin'}{os.pathsep}{os.environ['PATH']}"
 REAL = shutil.which("cc-safety-net", path=PATH)
 needs_guard = pytest.mark.skipif(REAL is None, reason="cc-safety-net is not installed")
@@ -50,14 +52,43 @@ def test_bootstrap_copies_the_rulebook_as_real_files_and_keeps_the_users_rule_js
         assert f"copy     {rules / rel}\n" in first.stdout
 
     (rules / "gh-gate/rulebook.json").write_text("{}\n")
-    (rules / "rule.json").write_text('{"version": 1, "rules": ["gh-gate", "mine"]}\n')
+    (rules / "rule.json").write_text('{"version": 1, "rules": ["mine"]}\n')
     second = box.run("guard_rules_sync")
     assert second.returncode == 0, second.stdout
     assert (rules / "gh-gate/rulebook.json").read_text() == (RULES / "gh-gate/rulebook.json").read_text()
-    assert "mine" in (rules / "rule.json").read_text()
+    # The user's own rulebook stays first; the repo's go in behind it, or a new one would never go live.
+    assert json.loads((rules / "rule.json").read_text()) == {"version": 1, "rules": ["mine", "gh-gate", "misc"]}
 
     third = box.run("guard_rules_sync")
-    assert [line for line in third.stdout.splitlines() if line.startswith(f"copy     {rules}")] == []
+    assert [line for line in third.stdout.splitlines() if line.startswith(("copy     ", "update   "))] == []
+
+
+def test_sync_leaves_a_rule_json_it_cannot_read_and_says_so(phase) -> None:
+    box = phase("config/cc-safety-net/rules", libs=("utils/lib/common.sh",))
+    listing = box.home / ".cc-safety-net/rules/rule.json"
+    listing.parent.mkdir(parents=True)
+    listing.write_text("{not json\n")
+
+    run = box.run("guard_rules_sync")
+    assert run.returncode != 0 and str(listing) in run.stdout, run.stdout
+    assert listing.read_text() == "{not json\n"
+
+
+def test_a_dry_run_names_the_rulebook_it_would_list_and_writes_nothing(phase) -> None:
+    box = phase("config/cc-safety-net/rules", libs=("utils/lib/common.sh",))
+    listing = box.home / ".cc-safety-net/rules/rule.json"
+    listing.parent.mkdir(parents=True)
+    listing.write_text('{"version": 1, "rules": ["gh-gate"]}\n')
+
+    run = box.run("guard_rules_sync", dry=True)
+    assert run.returncode == 0 and "misc" in run.stdout, run.stdout
+    assert listing.read_text() == '{"version": 1, "rules": ["gh-gate"]}\n'
+
+
+def test_every_shipped_rulebook_has_a_status_probe(tmp_path: Path) -> None:
+    # guard_status probes one blocked command per rulebook; a book without one could go dead unseen.
+    books = shell(tmp_path, 'printf "%s\\n" "${GUARD_PROBES[@]%%:*}"').stdout.split()
+    assert sorted(books) == ["gh-gate", "misc"] == sorted(book.parent.name for book in RULES.glob("*/rulebook.json"))
 
 
 @needs_guard
@@ -69,11 +100,28 @@ def test_the_rulebook_verifies_and_its_fixtures_hold(tmp_path: Path) -> None:
 
 
 @needs_guard
-@pytest.mark.parametrize("case", json.loads((RULES / "gh-gate/rulebook.json").read_text())["tests"],
-                         ids=lambda case: case["command"])
-def test_the_hook_denies_a_merge_in_any_spelling_of_gh(tmp_path: Path, case: dict[str, str]) -> None:
+@pytest.mark.parametrize("case", FIXTURES)
+def test_the_hook_answers_each_rulebook_fixture(tmp_path: Path, case: dict[str, str]) -> None:
+    # red-first: exempt it runs whatever fixtures the rulebooks ship; the test below pins the new rules
     assert shell(tmp_path, "guard_rules_sync").returncode == 0
     assert verdict(tmp_path, case["command"]) == {"blocked": "deny", "allowed": "allow"}[case["expect"]]
+
+
+@needs_guard
+@pytest.mark.parametrize(("command", "answer"), [
+    ("gh gist create notes.md", "deny"),
+    ("gh repo delete o/r --yes", "deny"),
+    ("security find-generic-password -s svc -w", "deny"),
+    ("security find-generic-password -ws svc", "deny"),  # short options joined: version 2 rules miss it
+    ("security find-internet-password -s example.com -g", "deny"),
+    ("security dump-keychain", "deny"),
+    # What agents here do run: a keychain lookup that prints no secret, and a token handed to gh unprinted.
+    ("security find-generic-password -s svc", "allow"),
+    ("GH_TOKEN=$(gh auth token --user u) gh pr view 1", "allow"),
+])
+def test_the_hook_denies_a_public_publish_and_a_keychain_print(tmp_path: Path, command: str, answer: str) -> None:
+    assert shell(tmp_path, "guard_rules_sync").returncode == 0
+    assert verdict(tmp_path, command) == answer
 
 
 @needs_guard
@@ -104,10 +152,22 @@ def test_status_reports_a_rulebook_the_guard_cannot_use(tmp_path: Path) -> None:
 
 
 @needs_guard
-def test_status_reports_a_stale_rulebook_copy_and_sync_refreshes_it(tmp_path: Path) -> None:
+def test_status_reports_a_rulebook_rule_json_does_not_list_and_sync_lists_it(tmp_path: Path) -> None:
     assert shell(tmp_path, "guard_rules_sync").returncode == 0
-    rulebook = tmp_path / ".cc-safety-net/rules/gh-gate/rulebook.json"
-    # Still valid and still blocking a merge, but not what the repo ships after a pull.
+    # What a machine set up before the misc rulebook shipped still has.
+    (tmp_path / ".cc-safety-net/rules/rule.json").write_text('{"version": 1, "rules": ["gh-gate"]}\n')
+    unlisted = shell(tmp_path, "guard_status")
+    assert unlisted.returncode == 1 and "must list misc" in unlisted.stdout, unlisted.stdout
+    assert shell(tmp_path, "guard_rules_sync").returncode == 0
+    assert shell(tmp_path, "guard_status").returncode == 0
+
+
+@needs_guard
+@pytest.mark.parametrize("book", ["gh-gate", "misc"])
+def test_status_reports_a_stale_rulebook_copy_and_sync_refreshes_it(tmp_path: Path, book: str) -> None:
+    assert shell(tmp_path, "guard_rules_sync").returncode == 0
+    rulebook = tmp_path / f".cc-safety-net/rules/{book}/rulebook.json"
+    # Still valid and still blocking, but not what the repo ships after a pull.
     rulebook.write_text(rulebook.read_text() + "\n")
     stale = shell(tmp_path, "guard_status")
     assert stale.returncode == 1 and "stale" in stale.stdout, stale.stdout
