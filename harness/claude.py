@@ -7,7 +7,6 @@ from typing import Any
 from harnesslib import (
     MANAGED,
     WORKTREE_GUARD,
-    Conflict,
     Context,
     Result,
     command,
@@ -15,6 +14,7 @@ from harnesslib import (
     gate_command,
     hook_groups,
     merge_av,
+    merge_deny,
     merge_json,
     merge_lint,
     merge_safety,
@@ -115,21 +115,12 @@ def merge_inbound(data: dict[str, Any]) -> str | None:
     return label
 
 
-def merge_deny(data: dict[str, Any]) -> str | None:
-    permissions = data.setdefault("permissions", {})
-    if not isinstance(permissions, dict) or not isinstance(permissions.setdefault("deny", []), list):
-        raise Conflict("permissions.deny is not a list; left unchanged")
-    missing = [rule for rule in SPEC["deny"] if rule not in permissions["deny"]]
-    permissions["deny"] += missing
-    return "MISSING" if missing else None
-
-
 def run(ctx: Context, parts: set[str]) -> list[Result]:
     notify = SPEC["notify"][ctx.profile]
     guard, results = find_guard(ctx, "claude.safety") if "safety" in parts else (None, [])
     status = ctx.expand(SPEC["background"]["command"])
     owned = [("claude.notify", lambda d: merge_notify(d, ctx.expand(notify["command"]), notify["events"])),
-             ("claude.gate", merge_gate), ("claude.deny", merge_deny),
+             ("claude.gate", merge_gate), ("claude.deny", lambda d: merge_deny(d, SPEC["deny"])),
              ("claude.background", lambda d: merge_background(d, status)),
              ("claude.av", lambda d: merge_av(d, command(ctx.expand(SPEC["av"]["command"]), "hook", "agent"),
                                               SPEC["av"]["events"])),

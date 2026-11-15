@@ -28,6 +28,8 @@ WORKTREE_GUARD = REPO / "skills/hooks/worktree-guard.py"
 GUARD_MARK = "worktree-guard"
 EDIT_CHECK = REPO / "skills/hooks/edit_check.py"
 LINT_MARK = "edit_check"
+SAFETY_CHECK = REPO / "skills/hooks/safety-check.sh"
+CHECK_MARK = "safety-check"
 # Drift words consumed by dt; the rest describe what apply did.
 PROBLEMS = {"MISSING", "DRIFT", "conflict"}
 
@@ -370,6 +372,16 @@ def merge_lint(data: dict[str, Any], spec: dict[str, Any]) -> str | None:
     return replace_group(hook_groups(data, "PostToolUse"), desired, runs_lint)
 
 
+def merge_deny(data: dict[str, Any], rules: list[str]) -> str | None:
+    """The harness's own permission rules that keep its file tools out of the secret stores."""
+    permissions = data.setdefault("permissions", {})
+    if not isinstance(permissions, dict) or not isinstance(permissions.setdefault("deny", []), list):
+        raise Conflict("permissions.deny is not a list; left unchanged")
+    missing = [rule for rule in rules if rule not in permissions["deny"]]
+    permissions["deny"] += missing
+    return "MISSING" if missing else None
+
+
 def merge_av(data: dict[str, Any], hook: str, events: list[str]) -> str | None:
     """av's hook on a harness's lifecycle events: which session runs in which pane, and the
     held page requests it picks up. One command, every event."""
@@ -423,11 +435,22 @@ def runs_safety(group: dict[str, Any]) -> bool:
                for h in group.get("hooks") or [])
 
 
+def runs_safety_check(group: dict[str, Any]) -> bool:
+    return any(isinstance(h, dict) and CHECK_MARK in str(h.get("command", "")) for h in group.get("hooks") or [])
+
+
 def merge_safety(data: dict[str, Any], guard: Guard, spec: dict[str, Any]) -> str | None:
-    """The guard's PreToolUse hook. No matcher, because it also checks file tools for secret paths."""
+    """The guard's PreToolUse hook. No matcher, because it also checks file tools for secret paths.
+
+    Where the spec has `check`, also the SessionStart hook that warns a session whose guard cannot run."""
     desired = {"hooks": [{"type": "command", "command": command(str(guard.binary), "hook", spec["flag"]),
                           "timeout": spec["timeout"]}]}
-    return replace_group(hook_groups(data, "PreToolUse"), desired, runs_safety)
+    labels = [replace_group(hook_groups(data, "PreToolUse"), desired, runs_safety)]
+    if "check" in spec:
+        check = {"hooks": [{"type": "command", "timeout": spec["check"]["timeout"],
+                            "command": command("/bin/sh", str(SAFETY_CHECK), str(guard.binary), spec["flag"])}]}
+        labels.append(replace_group(hook_groups(data, "SessionStart"), check, runs_safety_check))
+    return worst(labels)
 
 
 def worst(labels: list[str | None]) -> str | None:

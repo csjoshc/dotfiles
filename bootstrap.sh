@@ -191,7 +191,7 @@ packs_install_all || true
 repos_render || INCOMPLETE=1
 
 # harness/ owns the keys this repo sets in agent configs (harness/managed.json): notify hooks, the
-# merge gate, the cc-safety-net guard, the secret-store read deny and OMP defaults. JSON edits are
+# merge gate, the cc-safety-net guard, the secret-store denies and OMP defaults. JSON edits are
 # backed up; the rest is the user's. It runs after every agent install above and after packs, so a
 # fresh machine and a new pack's profiles get the merge gate in this run, not the next one.
 harness_args=(--profile mac --stamp "$STAMP")

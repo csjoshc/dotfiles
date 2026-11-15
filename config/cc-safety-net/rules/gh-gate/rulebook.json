@@ -1,8 +1,8 @@
 {
   "rulebook_version": 2,
   "name": "gh-gate",
-  "version": "1.0.0",
-  "description": "Second layer behind skills/hooks/merge-gate.py: gh pr merge and gh pr review --approve.",
+  "version": "1.1.0",
+  "description": "gh calls only the user makes. Second layer behind skills/hooks/merge-gate.py for gh pr merge and gh pr review --approve; the only layer for gh gist create and gh repo delete.",
   "allowed_commands": ["gh"],
   "rules": [
     {
@@ -18,6 +18,20 @@
       "match": {"command_path": ["pr", "review"], "any_args": ["--approve", "-a"]},
       "intent": "manual_only",
       "reason": "Agents never approve. Stage it for the user: run `~/dotfiles/skills/shared/scripts/side-pane.sh stage '<cmd>'` as the whole command, and show the command in a code block."
+    },
+    {
+      "name": "no-gist-create",
+      "command": "gh",
+      "match": {"command_path": ["gist", "create"]},
+      "intent": "manual_only",
+      "reason": "A gist publishes file content outside the repo. Stage it for the user: run `~/dotfiles/skills/shared/scripts/side-pane.sh stage '<cmd>'` as the whole command, and show the command in a code block."
+    },
+    {
+      "name": "no-repo-delete",
+      "command": "gh",
+      "match": {"command_path": ["repo", "delete"]},
+      "intent": "manual_only",
+      "reason": "Agents never delete a repository. Stage it for the user: run `~/dotfiles/skills/shared/scripts/side-pane.sh stage '<cmd>'` as the whole command, and show the command in a code block."
     }
   ],
   "tests": [
@@ -29,6 +43,12 @@
     {"command": "gh pr review 5 -a", "expect": "blocked", "rule": "no-pr-approve"},
     {"command": "gh pr view 5", "expect": "allowed"},
     {"command": "/opt/homebrew/bin/gh pr view 5", "expect": "allowed"},
-    {"command": "gh pr review 5 --comment", "expect": "allowed"}
+    {"command": "gh pr review 5 --comment", "expect": "allowed"},
+    {"command": "gh gist create notes.md", "expect": "blocked", "rule": "no-gist-create"},
+    {"command": "gh gist list", "expect": "allowed"},
+    {"command": "gh gist view abc123", "expect": "allowed"},
+    {"command": "gh repo delete o/r --yes", "expect": "blocked", "rule": "no-repo-delete"},
+    {"command": "gh repo view o/r", "expect": "allowed"},
+    {"command": "GH_TOKEN=$(gh auth token --user u) gh pr view 1", "expect": "allowed"}
   ]
 }

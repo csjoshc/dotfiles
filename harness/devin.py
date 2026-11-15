@@ -1,5 +1,5 @@
 """Devin CLI: the keys this repo owns in config.json (attribution, imports, merge gate, safety guard, post-edit lint,
-av's lifecycle hooks)."""
+secret-store deny rules, av's lifecycle hooks)."""
 from __future__ import annotations
 
 from collections.abc import Callable
@@ -16,6 +16,7 @@ from harnesslib import (
     gate_command,
     hook_groups,
     merge_av,
+    merge_deny,
     merge_json,
     merge_lint,
     merge_safety,
@@ -68,6 +69,7 @@ def run(ctx: Context, parts: set[str]) -> list[Result]:
     owned: list[tuple[str, Callable[[dict[str, Any]], str | None]]] = [
         ("devin.attribution", merge_attribution), ("devin.imports", merge_imports), ("devin.gate", merge_gate),
         ("devin.lint", lambda d: merge_lint(d, SPEC["lint"])),
+        ("devin.deny", lambda d: merge_deny(d, SPEC["deny"])),
         ("devin.av", lambda d: merge_av(
             d, command(ctx.expand(SPEC["av"]["command"]), "hook", "agent", "--harness", "devin"), SPEC["av"]["events"]))]
     if guard:
@@ -76,4 +78,4 @@ def run(ctx: Context, parts: set[str]) -> list[Result]:
     return results + (merge_json(ctx, ctx.root("devin") / "config.json", chosen) if chosen else [])
 
 
-PARTS = ("attribution", "imports", "gate", "safety", "lint", "av")
+PARTS = ("attribution", "imports", "gate", "safety", "lint", "deny", "av")

@@ -96,6 +96,7 @@ Add a hook only when a real failure mode points to it.
 | Hook | Event | Mode | Timeout |
 |---|---|---|---|
 | `merge-gate` | `PreToolUse`: shell and MCP merge, approval, protected-branch push and local merge attempts | halt | 5s |
+| `safety-check` | `SessionStart` in Claude Code and Devin: cc-safety-net blocks a test command in the session's own environment | warn in context | 10s |
 
 Open panes automatically only to stage CLI commands the user must run interactively, such as a guarded `gh pr merge`, sudo or authentication.
 Paste each command without Enter using `side-pane.sh stage`; keep the command visible in chat too.
@@ -114,6 +115,7 @@ Advisory hooks that only print and exit 0 are not shown to the model on
 some harnesses. Don't add one; make it block, or make it a skill step.
 This covers harness hooks only: a git hook's stderr, such as the `post-checkout`
 main-guard warning, reaches the agent in the tool output.
+`safety-check` warns without blocking because `SessionStart` context does reach the model in both harnesses it runs in.
 
 Anti-examples (do NOT add these):
 
