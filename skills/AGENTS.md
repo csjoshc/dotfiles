@@ -33,4 +33,8 @@ When evaluating user ideas or generating recommendations:
 - Plans for this repo state the net skill count and what gets deprecated, show the workflow change
   on a real past project, and prefer editing existing files or `shared/` over new skills - a
   four-new-skill plan was rejected because it didn't map to real use (2026-10-14).
+- `todo/scripts/todo.py` keeps observe, record, rule, act, and its rules start no process. Its tests check
+  what a verb prints, refuses and leaves in the repository, never which git command read a fact, a record's
+  unread fields or exact argv - tests that pinned the reads forced the code to copy `main`'s read order, and
+  batching the reads then broke them (2026-11-15).
 <!-- memory:end -->

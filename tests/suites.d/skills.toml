@@ -46,9 +46,41 @@
   "skills/todo/references/state-detection.md",
   "skills/todo/scripts/*",
 ]
+"skills/todo/scripts/test_todo_drive.py" = [
+  "skills/shared/TICKET_CONTRACT.md",
+  "skills/todo/references/auto-driver.md",
+  "skills/todo/references/execution-templates.md",
+  "skills/todo/references/state-detection.md",
+  "skills/todo/scripts/*",
+]
 "skills/todo/scripts/test_todo_git.py" = [
   "git/tidy.py",
   "skills/shared/scripts/longrun.sh",
   "skills/todo/references/execution-templates.md",
+  "skills/todo/scripts/*",
+]
+"skills/todo/scripts/test_todo_landing.py" = [
+  "git/tidy.py",
+  "skills/todo/references/execution-templates.md",
+  "skills/todo/scripts/*",
+]
+"skills/todo/scripts/test_todo_landing_files.py" = [
+  "git/tidy.py",
+  "skills/todo/references/execution-templates.md",
+  "skills/todo/scripts/*",
+]
+"skills/todo/scripts/test_todo_record.py" = [
+  "skills/reviews/validate.py",
+  "skills/shared/TICKET_CONTRACT.md",
+  "skills/todo/references/auto-driver.md",
+  "skills/todo/references/execution-templates.md",
+  "skills/todo/references/state-detection.md",
+  "skills/todo/scripts/*",
+]
+"skills/todo/scripts/test_todo_worker.py" = [
+  "skills/shared/TICKET_CONTRACT.md",
+  "skills/todo/references/auto-driver.md",
+  "skills/todo/references/execution-templates.md",
+  "skills/todo/references/state-detection.md",
   "skills/todo/scripts/*",
 ]
