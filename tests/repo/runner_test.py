@@ -352,11 +352,10 @@ def test_wsl_runner_runs_parallel_pytest_then_every_ubuntu_check(tmp_path, check
     assert (cwd, strict) == (str(repo), "1")
 
 
-@pytest.fixture
-def scoped(tmp_path):
-    """A repo holding run.sh, scope.py and the suite files with a three-group map and a fake uv that logs its arguments.
-    Returns the repo and a function that runs run.sh there."""
-    repo = tmp_path / "repo"
+@pytest.fixture(scope="session")
+def scoped_template(tmp_path_factory):
+    """The committed repo scoped copies: built once per worker, since its three git starts ran for every test."""
+    repo = tmp_path_factory.mktemp("scoped") / "repo"
     (repo / "tests").mkdir(parents=True)
     for name in ("run.sh", "scope.py"):
         shutil.copy2(RUN.parent / name, repo / "tests" / name)
@@ -373,14 +372,24 @@ def scoped(tmp_path):
     for name in ("a", "b"):
         (repo / "skills" / name).mkdir(parents=True)
         (repo / "skills" / name / f"test_{name}.py").write_text("")
+    for args in (["init", "-q"], ["add", "-A"], ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false",
+                                                 "commit", "-qm", "base"]):
+        subprocess.run(["git", "-C", str(repo), *args], capture_output=True, timeout=30, check=True)
+    return repo
+
+
+@pytest.fixture
+def scoped(scoped_template, tmp_path):
+    """A repo holding run.sh, scope.py and the suite files with a three-group map and a fake uv that logs its arguments.
+    Returns the repo and a function that runs run.sh there."""
+    repo = tmp_path / "repo"
+    # *.lock: background git maintenance may hold one in the template.
+    shutil.copytree(scoped_template, repo, symlinks=True, ignore=shutil.ignore_patterns("*.lock"))
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     log = tmp_path / "uv.log"
     (bin_dir / "uv").write_text(f'#!/bin/sh\necho "$*" >> "{log}"\necho "1 passed"\n')
     (bin_dir / "uv").chmod(0o755)
-    for args in (["init", "-q"], ["add", "-A"], ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false",
-                                                 "commit", "-qm", "base"]):
-        subprocess.run(["git", "-C", str(repo), *args], capture_output=True, timeout=30, check=True)
 
     def run_sh(*args: str, **extra_env: str) -> tuple[subprocess.CompletedProcess[str], dict[str, str]]:
         """run.sh's output and its uv calls, keyed by the suite that made each."""
