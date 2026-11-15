@@ -21,7 +21,7 @@ def open_url(target):
     if sys.platform == 'darwin':
         subprocess.run(['/usr/bin/open', target], check=True, timeout=15)
         return
-    helper = Path(__file__).resolve().parents[1] / 'windows/lib/media.ps1'
+    helper = Path(__file__).resolve().with_name('media.ps1')
     native_helper = subprocess.check_output(['wslpath', '-w', str(helper)], text=True).rstrip('\n')
     def literal(value):
         data = base64.b64encode(value.encode('utf-8')).decode('ascii')

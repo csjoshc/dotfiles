@@ -167,7 +167,7 @@ def test_invalid_image_never_launches(platform, target, tmp_path, monkeypatch, l
 def test_wsl_keeps_encoded_powershell_bridge(name, tmp_path, monkeypatch, launch):
     helper = load_helper(name)
     monkeypatch.setattr(helper.sys, 'platform', 'linux')
-    native_helper = r'C:\dotfiles\windows\lib\media.ps1'
+    native_helper = r'C:\dotfiles\wsl\media.ps1'
     target = "https://example.com/漢字?q=a'b‘quoted’&literal=$();#section"
     outputs = [native_helper + '\n']
     if name == 'open-image':
@@ -192,7 +192,7 @@ def test_wsl_keeps_encoded_powershell_bridge(name, tmp_path, monkeypatch, launch
     assert base64.b64encode(native_helper.encode()).decode() in script
     expected_target = r'C:\images\漢字 quote.png' if name == 'open-image' else target
     assert base64.b64encode(expected_target.encode()).decode() in script
-    expected_paths = [str(ROOT / 'windows/lib/media.ps1')]
+    expected_paths = [str(ROOT / 'wsl/media.ps1')]
     if name == 'open-image':
         expected_paths.insert(0, target)
     assert [call.args[0] for call in convert.call_args_list] == [

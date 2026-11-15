@@ -33,7 +33,7 @@ def open_image(target, cwd):
         return
     base = Path(__file__).resolve().parent
     native_path = subprocess.check_output(['wslpath', '-w', str(path)], text=True).rstrip('\n')
-    helper = subprocess.check_output(['wslpath', '-w', str(base.parent / 'windows/lib/media.ps1')],
+    helper = subprocess.check_output(['wslpath', '-w', str(base / 'media.ps1')],
                                      text=True).rstrip('\n')
     # Encode values as data: PowerShell treats smart apostrophes as quote tokens
     # even inside single-quoted source. EncodedCommand alone does not quote them.

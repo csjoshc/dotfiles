@@ -1,4 +1,5 @@
-# Open media through registered Windows associations.
+# Open media through registered Windows associations. open-image.py and open-url.py beside this file
+# dot-source it in Windows PowerShell 5.1, from WSL; windows/tests/test_media.py holds its contract.
 function Start-BootstrapUrlProcess {
     param([Parameter(Mandatory)][Diagnostics.ProcessStartInfo]$StartInfo)
     [Diagnostics.Process]::Start($StartInfo) | Out-Null

@@ -309,6 +309,7 @@ covers = [
   "tests/terminal/unit/*",
   "vscode/*",
   "windows/*",
+  "wsl/media.ps1",
 ]
 
 # Each skills test reads its own skill's folder; skill_audit.py reads every skill, so a skill's .md runs it.
