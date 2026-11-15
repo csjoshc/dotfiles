@@ -24,6 +24,8 @@ def pin_stub_skill(repo: Path) -> list[str]:
     if not meta.exists():
         return []
     data = json.loads(meta.read_text())
+    # The checkout may pin nothing; one stub pin keeps the install path under test.
+    data["entries"] = data["entries"] or {"stub": {}}
     for entry in data["entries"].values():
         entry["file_hashes"] = {"SKILL.md": "sha256:" + hashlib.sha256(STUB_SKILL.encode()).hexdigest()}
     meta.write_text(json.dumps(data, indent=2) + "\n")
