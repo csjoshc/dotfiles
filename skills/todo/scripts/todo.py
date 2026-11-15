@@ -385,12 +385,14 @@ class BaselineSeen:
 class WorkerSeen:
     """What Git and the disk showed of one ticket's worker: its path under .worktrees/ and its branch.
     It holds no conclusion; judge_worker() derives the Worker the planners read. None means not probed:
-    nothing is read inside the path before check_ownership() finds it is the ticket's own, the commits
-    need a branch, the next three a branch that left Base on a ticket whose landing failed, and the
-    message a branch that counts as one commit past Base."""
+    a .git file is looked for once the branch is read, and only in a path that exists and that Git
+    registers, by the path or by the branch; nothing else is read inside the path before
+    check_ownership() finds it is the ticket's own, the commits need a branch, the next three a branch
+    that left Base on a ticket whose landing failed, and the message a branch that counts as one commit
+    past Base."""
     exists: bool  # the worker path is on disk
-    git_file: bool  # and holds a .git file, as a linked worktree does
     tip: str  # the ticket branch's commit; "" when there is no such branch
+    git_file: bool | None = None  # the path holds a .git file, as a linked worktree does
     branch: str | None = None  # checked out in the worker path; "" when HEAD is detached
     dirty: bool | None = None
     commits: tuple[str, ...] | None = None  # the commits past Base, each followed by its parents
@@ -415,11 +417,12 @@ class WriteSeen:
 class RemovalSeen:
     """What Git and the disk showed of one owned worktree cleanup may remove: the scratch or the worker.
     It holds no conclusion; cleanup_guard() judges it. None means not probed: nothing is read inside a
-    path Git does not register as that worktree, and each later value is read only when the one before
-    it leaves the removal safe, the process list last."""
+    path that is gone or that Git does not register as that worktree; in any other the .git file is
+    looked for first, and each later value is read only when the one before it leaves the removal safe,
+    the process list last."""
     caller: Path  # the directory the command runs from, read each time a worktree is looked at
     exists: bool  # the path is on disk
-    git_file: bool  # and holds a .git file, as a linked worktree does
+    git_file: bool | None = None  # and holds a .git file, as a linked worktree does
     head: str | None = None
     dirty: bool | None = None
     durable: tuple[str, ...] | None = None  # the .agent-local entries git tidy keeps a worktree for
@@ -441,7 +444,8 @@ class CopySeen:
 class LandingSeen:
     """What Git and the disk showed of one ticket's landing. It holds no conclusion; landing_step() names
     the next step from it. None means not read: observe_landing() reads each group only once the rule
-    before it has neither refused nor named a step, and nothing inside a scratch that is not land's own.
+    before it has neither refused nor named a step, looks for a .git file only in a scratch Git lists as
+    land's own, and reads nothing else inside a scratch that is not land's own.
     Each value is read where land read it before it kept a record. What can change and land read again
     later (the archived log's presence, the caller's directory, the worker branch's tip) is read again
     there, into a field of its own, so each rule judges the read it always judged; what a commit id
@@ -449,7 +453,7 @@ class LandingSeen:
     # The scratch.
     listed: tuple[dict[str, str], ...]  # what Git's worktree list holds for the scratch path
     exists: bool  # the scratch path is on disk
-    git_file: bool  # and holds a .git file
+    git_file: bool | None = None  # and holds a .git file
     dirty: bool | None = None  # read only inside a scratch that is land's own, and not in one land just added
     # Read only inside a clean scratch. For one land just added, the commit it was added at; kept when land
     # removes the scratch, as the commit it held.
@@ -1280,17 +1284,21 @@ def dispatch_attempt(ticket: Ticket) -> str:
 
 def observe_worker(facts: Facts, ticket: Ticket) -> WorkerSeen:
     """Read only: what Git and the disk show of a ticket's worker, for judge_worker() to judge.
-    When a probe runs is itself a rule, decided by the same checks judge_worker() makes: no command
-    runs inside the worker path before check_ownership() finds it is this ticket's own, the rebase
-    probes run only for a branch that left Base on a ticket whose landing failed, and the commit's
-    message is read only where check_branch_shape() counts one commit past Base."""
+    When a probe runs is itself a rule, decided by the same checks judge_worker() makes: the worker
+    path is looked into for a .git file once the branch is read, and only where it exists and
+    worker_registrations() finds it registered; no command runs inside it before check_ownership() finds
+    it is this ticket's own, the rebase probes run only for a branch that left Base on a ticket whose
+    landing failed, and the commit's message is read only where check_branch_shape() counts one commit
+    past Base."""
     path, branch = worker_identity(facts, ticket)
     worker = Worker(path, branch)
     attempt = dispatch_attempt(ticket)
     check_landing_attempt(ticket, worker, int(attempt))
     seen = WorkerSeen(
-        exists=path.exists(), git_file=(path / ".git").is_file(),
+        exists=path.exists(),
         tip=run(facts.primary, "rev-parse", "--verify", f"refs/heads/{branch}", allowed=(0, 128)).strip())
+    if seen.exists and worker_registrations(facts, worker):
+        seen = replace(seen, git_file=(path / ".git").is_file())
     if check_ownership(facts, ticket, worker, seen):
         seen = replace(
             seen, branch=run(path, "symbolic-ref", "--quiet", "--short", "HEAD", allowed=(0, 1)).strip(),
@@ -1352,6 +1360,13 @@ def check_landing_attempt(ticket: Ticket, worker: Worker, attempt: int) -> None:
         worker.current_failure = int(match[1]) == attempt
 
 
+def worker_registrations(facts: Facts, worker: Worker) -> list[dict[str, str]]:
+    """What Git's worktree list holds for the worker's path or for its branch. Only a path one of them
+    names is looked into for a .git file, so the observer asks here as check_ownership() does."""
+    return [item for item in facts.worktrees if Path(item["worktree"]).resolve() == worker.path
+            or item.get("branch") == f"refs/heads/{worker.branch}"]
+
+
 def check_ownership(facts: Facts, ticket: Ticket, worker: Worker, seen: WorkerSeen) -> bool:
     """Any recorded Worktree or Branch is this ticket's, and Git registers exactly that pair.
     True only when the path on disk is that worktree and nothing so far is wrong with the worker:
@@ -1360,8 +1375,7 @@ def check_ownership(facts: Facts, ticket: Ticket, worker: Worker, seen: WorkerSe
     if fields.get("Stage") != Stage.NEW or fields.get("Worktree") or fields.get("Branch"):
         if fields.get("Worktree") != str(path) or fields.get("Branch") != branch:
             worker.errors.append(f"worker ownership differs: expected {path} on {branch}")
-    registrations = [item for item in facts.worktrees
-                     if Path(item["worktree"]).resolve() == path or item.get("branch") == f"refs/heads/{branch}"]
+    registrations = worker_registrations(facts, worker)
     if registrations:
         worker.registered = True
         if (len(registrations) != 1 or registrations[0]["worktree"] != str(path)
@@ -1883,11 +1897,17 @@ def landing_failure(ticket: Ticket, worker: Worker) -> str | None:
     return ticket.fields.get("Landing-Log") if worker.current_failure else None
 
 
+def scratch_listed(scratch: Path, seen: LandingSeen) -> bool:
+    """Whether Git lists the scratch, and nothing else at its path, as the detached, unlocked worktree
+    land adds: the one case in which the path is looked into for a .git file."""
+    return (len(seen.listed) == 1 and seen.listed[0]["worktree"] == str(scratch)
+            and "detached" in seen.listed[0] and "locked" not in seen.listed[0])
+
+
 def scratch_owned(scratch: Path, seen: LandingSeen) -> bool:
     """Whether the scratch is the detached, unlocked worktree land adds: the one case in which a
     command may run inside it."""
-    return (len(seen.listed) == 1 and seen.listed[0]["worktree"] == str(scratch)
-            and "detached" in seen.listed[0] and "locked" not in seen.listed[0] and seen.git_file)
+    return scratch_listed(scratch, seen) and bool(seen.git_file)
 
 
 def scratch_tip(scratch: Path, seen: LandingSeen) -> str:
@@ -2188,10 +2208,12 @@ def landing_step(facts: Facts, ticket: Ticket, worker: Worker, seen: LandingSeen
 
 
 def observe_scratch(scratch: Path, worktrees: Sequence[dict[str, str]]) -> LandingSeen:
-    """Read only: the scratch's registration among worktrees, and inside a scratch that is land's own
-    whether it is clean and, when it is, its commit."""
+    """Read only: the scratch's registration among worktrees, its .git file when Git lists it as land's
+    own, and inside a scratch that is land's own whether it is clean and, when it is, its commit."""
     seen = LandingSeen(listed=tuple(item for item in worktrees if Path(item["worktree"]).resolve() == scratch),
-                       exists=scratch.exists(), git_file=(scratch / ".git").is_file())
+                       exists=scratch.exists())
+    if scratch_listed(scratch, seen):
+        seen = replace(seen, git_file=(scratch / ".git").is_file())
     if not scratch_owned(scratch, seen):
         return seen
     seen = replace(seen, dirty=bool(run(scratch, "status", "--porcelain=v1", "--untracked-files=all").strip()))
@@ -2278,8 +2300,11 @@ def observe_removal(facts: Facts, worktrees: Sequence[dict[str, str]], path: Pat
     so the process list is read last and only for a worktree that is otherwise removable."""
     no_symlinks(path, facts.primary / ".worktrees")
     safety = tidy_safety()
-    removal = RemovalSeen(Path.cwd().resolve(), path.exists(), (path / ".git").is_file())
-    if not (cleanup_registered(removal.caller, worktrees, path, branch) and removal.exists and removal.git_file):
+    removal = RemovalSeen(Path.cwd().resolve(), path.exists())
+    if not (cleanup_registered(removal.caller, worktrees, path, branch) and removal.exists):
+        return removal
+    removal = replace(removal, git_file=(path / ".git").is_file())
+    if not removal.git_file:
         return removal
     removal = replace(removal, head=run(path, "rev-parse", "HEAD").strip())
     if removal.head != expected:
@@ -2426,8 +2451,8 @@ def act_landing(facts: Facts, ticket: Ticket, worker: Worker, seen: LandingSeen,
             return replace(seen, report_copy=worker.report, report_edited=False)
         case Step.REMOVE_SCRATCH:
             run(primary, "worktree", "remove", str(scratch))
-            gone = RemovalSeen(known(seen.scratch_removal).caller, exists=False, git_file=False)
-            return replace(seen, listed=(), exists=False, git_file=False, dirty=None, scratch_removal=gone,
+            gone = RemovalSeen(known(seen.scratch_removal).caller, exists=False)
+            return replace(seen, listed=(), exists=False, git_file=None, dirty=None, scratch_removal=gone,
                            worktrees=tuple(item for item in known(seen.worktrees) if item["worktree"] != str(scratch)))
         case Step.REMOVE_WORKER:
             # The guard again, on facts gathered just before the removal.
@@ -2435,7 +2460,7 @@ def act_landing(facts: Facts, ticket: Ticket, worker: Worker, seen: LandingSeen,
             again = observe_removal(facts, fresh, worker.path, reviewed, worker.branch)
             cleanup_guard(fresh, again, worker.path, reviewed, worker.branch)
             run(primary, "worktree", "remove", str(worker.path))
-            gone = RemovalSeen(again.caller, exists=False, git_file=False)
+            gone = RemovalSeen(again.caller, exists=False)
             return replace(seen, worker_removal=gone, worktrees=tuple(
                 item for item in known(seen.worktrees) if item["worktree"] != str(worker.path)))
         case Step.DELETE_BRANCH:

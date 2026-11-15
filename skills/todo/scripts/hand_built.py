@@ -118,12 +118,13 @@ def worker_states(root: Path, ticket_id: str = "A", tip: str = TIP, sha: str = S
                   message: str = MESSAGE) -> dict[str, tuple[list[dict[str, str]], dict[str, Any]]]:
     """state: what `git worktree list` holds for the ticket's worker path and branch, and the WorkerSeen
     fields the observer fills from Git. The file fields (reports, landing log) are the caller's to add.
-    The commit's message is read only for a branch that counts as one commit past Base."""
+    The commit's message is read only for a branch that counts as one commit past Base, and a .git file
+    is looked for only in a path that exists and that Git registers, by the path or by the branch."""
     path, branch = str(worker_path(root, ticket_id)), f"feature-{ticket_id.lower()}"
     ref = {"branch": f"refs/heads/{branch}"}
     here = {"worktree": path, "HEAD": tip, **ref}
     built_here = {**here, "HEAD": sha}
-    none = {"exists": False, "git_file": False, "tip": ""}
+    none = {"exists": False, "git_file": None, "tip": ""}
     fresh = {"exists": True, "git_file": True, "tip": tip, "branch": branch, "dirty": False, "commits": ()}
     built = {**fresh, "tip": sha, "commits": (f"{sha} {tip}",), "message": message}
     moved_on = {**fresh, "tip": rebased, "commits": (f"{rebased} {moved}", f"{moved} {tip}"),
@@ -386,7 +387,7 @@ def landing_state(name: str, root: Path, **differs: Any) -> LandingState:
     if world["worker"] in {"branch", "directory-gone"}:
         stale = [{**registered, "prunable": "gitdir file points to non-existent location"}]
         worker = WorkerState(stale if world["worker"] == "directory-gone" else [], todo.WorkerSeen(
-            exists=False, git_file=False, tip=SHA, commits=(f"{SHA} {TIP}",), message=world["message"], **files))
+            exists=False, git_file=None, tip=SHA, commits=(f"{SHA} {TIP}",), message=world["message"], **files))
     elif world["worker"] == "absent":
         worker = worker_state("absent", root, **files)
     else:
@@ -404,7 +405,8 @@ def landing_state(name: str, root: Path, **differs: Any) -> LandingState:
     log_copy = todo.CopySeen(outside=False, linked=False, data=LOG if "log" in world["archived"] else None)
     exit_copy = todo.CopySeen(outside=False, linked=False, data=exit_code if "exit" in world["archived"] else None)
     groups: dict[str, dict[str, Any]] = {
-        "scratch": {"listed": listed, "exists": bool(listed), "git_file": bool(listed),
+        # A .git file is looked for only in a scratch Git lists as land's own.
+        "scratch": {"listed": listed, "exists": bool(listed), "git_file": True if listed else None,
                     "dirty": False if listed else None, "tip": world["scratch"] or None},
         # The feature tip is the repository's first commit: no parent, so no diff is read for a scratch still there.
         # The archived log is looked for with the patch only under a scratch at the feature tip that carries it.
@@ -422,7 +424,7 @@ def landing_state(name: str, root: Path, **differs: Any) -> LandingState:
     }
     # What cleanup reads of a worktree it may remove, when nothing is in the way and no process is listed.
     safe = {"caller": root, "exists": True, "git_file": True, "dirty": False, "durable": (), "cwds": ()}
-    gone = todo.RemovalSeen(caller=root, exists=False, git_file=False)
+    gone = todo.RemovalSeen(caller=root, exists=False, git_file=None)  # nothing is looked for in a path that is gone
     # The ticket file is read again only where land would record a field it already holds.
     groups["cleanup"] = {
         "worktrees": tuple(facts.worktrees),

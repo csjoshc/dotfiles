@@ -7,6 +7,7 @@ still ran Git itself.
 
 import importlib
 import sys
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -103,6 +104,21 @@ def test_worker_errors_name_each_ownership_problem(root, problem):
         edit(ticket(root), "feature-a", "other")
     facts = hand_built.write_facts(root, ["A"], {"A": hand_built.worker_state(state, root, **files)})
     assert facts.workers["A"].errors == [error.format(**paths(root)) for error in errors]
+
+
+def test_a_worker_path_git_does_not_register_is_foreign_without_a_look_inside(root):
+    # Nothing is looked at inside a path Git does not register, so the record of one holds no answer about
+    # a .git file, and the path is foreign all the same. A registered path is the ticket's own with that
+    # file, and foreign without it.
+    dispatched(root)
+    unregistered, own = (hand_built.worker_state(state, root) for state in ("path-only", "fresh"))
+    fileless = hand_built.WorkerState(own.listed, replace(own.seen, git_file=False, **hand_built.OUTSIDE))
+    assert (unregistered.listed, unregistered.seen.exists, unregistered.seen.git_file) == ([], True, None)
+    assert own.seen.git_file is True
+    errors = [hand_built.write_facts(root, ["A"], {"A": worker}).workers["A"].errors
+              for worker in (unregistered, own, fileless)]
+    foreign = [f"foreign worker path: {hand_built.worker_path(root)}"]
+    assert errors == [foreign, [], foreign]
 
 
 RETURNED = "Builder-Result: COMPLETE " + SHA + "\nReport: {reports}/A-1-report.md"

@@ -99,6 +99,31 @@ def test_a_symlink_at_the_worker_or_the_scratch_path_refuses_before_anything_is_
     assert str(refused.value) == f"symlink in owned path: {link}"
 
 
+def test_the_git_file_is_looked_at_only_inside_a_path_git_registers(tmp_path):
+    # A directory without a .git file sits where land's scratch belongs. First Git registers nothing there
+    # and the directory may not be searched: up to Python 3.13 a look for a file inside it raises. Neither
+    # land nor its cleanup looks, and each record holds no answer. Then Git lists it as land's scratch, and
+    # both look. Either way each rule refuses the path in its own words, and no command runs inside it.
+    state = landing(tmp_path, "verified")
+    scratch = todo.scratch_path(state.facts, state.ticket)
+    scratch.mkdir(parents=True)
+    listed = [*state.facts.worktrees, {"worktree": str(scratch), "HEAD": CANDIDATE, "detached": ""}]
+    for worktrees, mode, found in ((state.facts.worktrees, 0, None), (listed, 0o755, False)):
+        scratch.chmod(mode)
+        try:
+            seen = todo.observe_scratch(scratch, worktrees)
+            removal = todo.observe_removal(state.facts, worktrees, scratch, CANDIDATE)
+        finally:
+            scratch.chmod(0o755)
+        assert (seen.git_file, removal.git_file) == (found, found)
+        with pytest.raises(todo.TodoError) as refused:
+            todo.landing_step(state.facts, state.ticket, state.worker, seen, state.log)
+        assert str(refused.value) == f"foreign, missing or locked scratch: {scratch}"
+        with pytest.raises(todo.TodoError) as refused:
+            todo.cleanup_guard(worktrees, removal, scratch, CANDIDATE)
+        assert str(refused.value) == f"foreign cleanup path: {scratch}"
+
+
 def test_land_writes_a_field_only_into_the_ticket_it_read(tmp_path):
     # red-first: exempt preservation; the field write is unchanged
     # A value no ticket field can hold is refused before the file is touched, and so is any write over a

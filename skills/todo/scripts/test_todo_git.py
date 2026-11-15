@@ -839,11 +839,20 @@ def test_a_refusal_writes_nothing_and_probes_nothing_it_does_not_own(drive, worl
                  ["record", str(stray), "RESULT: A BUILD stopped"], ["land", str(stray), "A"]):
         assert refused(argv) == f"DAG must stay under {primary}/.agent-local/plan: {stray}"
     assert snapshot(root) == before
-    # Git registers the worker path to another branch: the observer asks for the ticket's branch and runs
-    # nothing inside the path.
+    # Git registers the worker path to another branch: the observer asks for the ticket's branch, only then
+    # looks for the path's .git file, and runs nothing inside the path. The file is held back until Git is
+    # asked, so a look made before the question would not find it.
     setup_git(primary, "worktree", "add", "-qb", "someone-else", str(worker), "feature")
     taken = hand_built.worker_state("taken-path", root, tip=tip)
     facts = todo.gather(dag)
+    git_file, ask = worker / ".git", todo.process_run
+    git_file.rename(worker / "held-back")
+
+    def asked(cwd, argv, input=None):
+        (worker / "held-back").rename(git_file)
+        return ask(cwd, argv, input)
+
+    monkeypatch.setattr(todo, "process_run", asked)
     calls = recorded(monkeypatch)
     assert todo.observe_worker(facts, facts.tickets[0]) == taken.seen
     assert calls == [(primary, ("rev-parse", "--verify", "refs/heads/feature-a"))]
