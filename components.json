@@ -756,12 +756,12 @@
     "lib/python_runtime.py",
     "theme/palette.json",
     "wezterm/herdr/**",
-    "wezterm/install.ps1",
     "wezterm/lib/**",
     "wezterm/notify.ps1",
     "wezterm/tmux/**",
     "wezterm/wezterm.lua",
     "wezterm/wsl_bridge.py",
+    "windows/install-wezterm.ps1",
     "windows/lib/host.ps1",
     "wsl/*.py",
     "wsl/*.sh",
@@ -774,7 +774,7 @@
     "-ExecutionPolicy",
     "Bypass",
     "-File",
-    "wezterm/install.ps1",
+    "windows/install-wezterm.ps1",
     "-Check"
    ],
    "apply": [
@@ -784,7 +784,7 @@
     "-ExecutionPolicy",
     "Bypass",
     "-File",
-    "wezterm/install.ps1"
+    "windows/install-wezterm.ps1"
    ],
    "activate": {
     "kind": "restart",

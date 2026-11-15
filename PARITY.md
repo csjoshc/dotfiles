@@ -82,7 +82,7 @@ A missing cell is a known gap, not a bug in the terminal half.
 
 | Agent | waiting (orange) | error (red) | done (green) | Wired by |
 |---|---|---|---|---|
-| Claude Code | `Notification` hook (permission, elicitation and agent-input prompts; not `idle_prompt`) | `StopFailure` hook | `Stop` hook | `harness/apply.py claude.notify` (Mac, WSL), `install.ps1 -AgentHooks` (Windows); both read `harness/managed.json` |
+| Claude Code | `Notification` hook (permission, elicitation and agent-input prompts; not `idle_prompt`) | `StopFailure` hook | `Stop` hook | `harness/apply.py claude.notify` (Mac, WSL), `install-wezterm.ps1 -AgentHooks` (Windows); both read `harness/managed.json` |
 | opencode TUI | `permission.asked`, `form.created` | `session.execution.failed` | `session.execution.succeeded`, top-level session only | `wezterm/opencode/wezterm-notify.js`; `opencode run`, IDE sessions and interrupted runs flag nothing |
 | Codex | `PermissionRequest` hook, only from a foreground `codex --no-daemon` TUI: under the shared background server a hook inherits the server's pane, not the asking one (Mac: `wezterm/codex_hook.py`, unverified against a live approval prompt; WSL: `wsl/codex_notify.py`) | none: no failure event | `agent-turn-complete` | `wezterm-notify-codex` in `~/.codex/config.toml` `notify` for done; `harness/apply.py codex.notify` adds the hook to `~/.codex/hooks.json`, which Codex skips until `/hooks` trusts it; secondary client |
 | OMP | `tool_approval_requested`, `plan_review_requested`, `ask` tool start | `agent_end` with an error stop | `agent_end` that settles the turn (aborted and continuing turns flag nothing) | `wezterm/omp/wezterm-notify.js`, linked by `harness/apply.py omp.notify` (Mac); WSL uses `wsl/omp/bootstrap-notify.js` |

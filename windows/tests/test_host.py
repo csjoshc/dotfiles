@@ -152,8 +152,7 @@ class HostTests(unittest.TestCase):
             for name in ['bootstrap.ps1', 'windows/check.ps1', 'windows/lib/host.ps1', 'windows/packages.json']:
                 shutil.copy2(ROOT / name, repo / name)
             # Exercise the host's invocation contract without installing native WezTerm.
-            (repo / 'wezterm').mkdir()
-            (repo / 'wezterm/install.ps1').write_text(
+            (repo / 'windows/install-wezterm.ps1').write_text(
                 '[CmdletBinding()]\nparam([switch]$DryRun)\n'
                 'Add-Content -LiteralPath $env:HOST_LOG -Value '
                 '(ConvertTo-Json -Compress -InputObject @(\'wezterm-installer\',[bool]$DryRun))\n'

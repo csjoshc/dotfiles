@@ -12,10 +12,10 @@ General commands are in [setup](../setup.md).
 Clone this repository and run:
 
 ```powershell
-pwsh -ExecutionPolicy Bypass -File wezterm\install.ps1           # install everything
-pwsh -ExecutionPolicy Bypass -File wezterm\install.ps1 -DryRun   # preview changes
-pwsh -ExecutionPolicy Bypass -File wezterm\install.ps1 -Check    # health report
-pwsh -ExecutionPolicy Bypass -File wezterm\install.ps1 -AgentHooks  # write Claude hooks from managed.json
+pwsh -ExecutionPolicy Bypass -File windows\install-wezterm.ps1           # install everything
+pwsh -ExecutionPolicy Bypass -File windows\install-wezterm.ps1 -DryRun   # preview changes
+pwsh -ExecutionPolicy Bypass -File windows\install-wezterm.ps1 -Check    # health report
+pwsh -ExecutionPolicy Bypass -File windows\install-wezterm.ps1 -AgentHooks  # write Claude hooks from managed.json
 ```
 
 It installs WezTerm nightly and Git via winget, creates a directory junction at `%USERPROFILE%\.config\wezterm` pointing to the repo's `wezterm/` directory (no developer mode required), and adds an empty `local.lua`.
@@ -43,7 +43,7 @@ Select another supported distro with `-Distro`.
 
 The host executes Linux setup before installing desktop applications.
 Compatible existing tools are preserved; incompatible versions fail before provisioning.
-On a normal host run, `bootstrap.ps1` invokes the existing `wezterm/install.ps1` last, after the WinGet app list and native app configuration, so a WezTerm failure still fails the run without skipping the other apps.
+On a normal host run, `bootstrap.ps1` invokes `windows/install-wezterm.ps1` last, after the WinGet app list and native app configuration, so a WezTerm failure still fails the run without skipping the other apps.
 That installer owns WezTerm nightly and its config junction; `-SkipApps` skips it and `-DryRun` only reports the planned call.
 Required versions/providers live in [the Linux manifest](../../wsl/packages.tsv), [apt list](../../wsl/packages.apt) and [host manifest](../../windows/packages.json).
 

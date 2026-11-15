@@ -1,5 +1,5 @@
 {
- "_readme": "Keys this repo owns in each agent harness's native config. harness/*.py apply and check them; wezterm/install.ps1 reads the windows notify entry. Everything else in those files is the user's. The safety parts point each agent at the one cc-safety-net install under ~/.local.",
+ "_readme": "Keys this repo owns in each agent harness's native config. harness/*.py apply and check them; windows/install-wezterm.ps1 reads the windows notify entry. Everything else in those files is the user's. The safety parts point each agent at the one cc-safety-net install under ~/.local.",
  "claude": {
   "notification_matcher": "^(permission_prompt|elicitation_dialog|elicitation_url_dialog|agent_needs_input)$",
   "notify": {

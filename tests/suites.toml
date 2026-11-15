@@ -285,7 +285,7 @@ covers = [
 # run.ps1 parses every .ps1 under windows/ and tests/terminal, then runs windows/tests and tests/terminal/unit;
 # dt_platform_test.py runs there only on Windows, so off Windows its inputs belong to the wsl group alone.
 # These are what the suite reads where tests/run.sh can run it (Linux, or the container). The checkout tests
-# that drive bootstrap.ps1 and wezterm/install.ps1 against wezterm/, wsl/, utils/lib and harness/managed.json
+# that drive bootstrap.ps1 and windows/install-wezterm.ps1 against wezterm/, wsl/, utils/lib and harness/managed.json
 # need os.name == 'nt' and skip there, as the frontends do; that run is by hand on Windows. A trace of every
 # file syscall of the container run (2026-11-15, docs/decisions/testing.md) read bootstrap.ps1, git/gitconfig and
 # the obsidian and vscode files, and only checked that the sources tests/terminal's catalog names exist, which

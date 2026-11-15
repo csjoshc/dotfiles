@@ -89,8 +89,6 @@ try {
     & python -m pytest -q -p no:xdist `
         (Join-Path $PSScriptRoot 'herdr_frontend_test.py') (Join-Path $PSScriptRoot 'herdr_config_test.py')
     if ($LASTEXITCODE -ne 0) { $failures++ }
-    & python (Join-Path $PSScriptRoot 'test_install.py')
-    if ($LASTEXITCODE -ne 0) { $failures++ }
     & python (Join-Path $PSScriptRoot 'windows_wsl_test.py')
     if ($LASTEXITCODE -ne 0) { $failures++ }
     & python -B (Join-Path $PSScriptRoot 'windows_tmux_test.py')

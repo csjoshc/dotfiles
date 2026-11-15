@@ -8,7 +8,7 @@
 #   4. -AgentHooks: the Windows side of harness/claude.py (same managed.json data). Adds Claude Code's Notification (waiting),
 #      StopFailure (error) and Stop (done) hooks running notify.ps1 to %USERPROFILE%\.claude\
 #      settings.json, keeping everything already there; a backup is written first.
-# Usage: pwsh -ExecutionPolicy Bypass -File wezterm\install.ps1 [-DryRun] [-Check] [-AgentHooks]
+# Usage: pwsh -ExecutionPolicy Bypass -File windows\install-wezterm.ps1 [-DryRun] [-Check] [-AgentHooks]
 #   -Check  read-only report; exits 1 when something is missing or points elsewhere.
 # WSL setup (distro, zsh, hook links) is in BOM.md; this script does not touch WSL.
 [CmdletBinding()]
@@ -20,15 +20,17 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
-$here = Split-Path -Parent $MyInvocation.MyCommand.Path
+$repoRoot = Split-Path -Parent $PSScriptRoot
+# The checkout's config folder, which the junction points at, and the hook script Claude Code runs from it.
+$config = Join-Path $repoRoot 'wezterm'
+$notify = Join-Path $repoRoot 'wezterm\notify.ps1'
 $target = Join-Path $HOME '.config\wezterm'
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
 $problems = 0
 
 # A feature worktree can disappear; it must never become the owner of live links or hooks.
 if (-not $DryRun -and -not $Check) {
-    $repoRoot = Split-Path -Parent $here
-    . (Join-Path $repoRoot 'windows/lib/host.ps1')
+    . (Join-Path $PSScriptRoot 'lib/host.ps1')
     Assert-BootstrapPrimaryCheckout -RepoRoot $repoRoot
 }
 
@@ -45,7 +47,7 @@ function Link-State {
     if (-not $item) { return 'MISSING' }
     if ($item.LinkType -in @('Junction', 'SymbolicLink')) {
         $dest = ($item.Target | Select-Object -First 1)
-        if ($dest -and ((Resolve-Path $dest).Path -eq (Resolve-Path $here).Path)) { return 'ok' }
+        if ($dest -and ((Resolve-Path $dest).Path -eq (Resolve-Path $config).Path)) { return 'ok' }
         return "WRONG -> $dest"
     }
     return 'REPLACED (real directory)'
@@ -60,9 +62,8 @@ $hookCommands = [ordered]@{}
 # Only the hook paths need harness/managed.json, so link install and -Check work without it.
 function Load-Managed {
     try {
-        $managed = (Get-Content -LiteralPath (Join-Path $here '..\harness\managed.json') -Raw | ConvertFrom-Json).claude
-        $checkout = Split-Path -Parent $here
-        $notifyBase = $managed.notify.windows.command.Replace('{checkout}', $checkout)
+        $managed = (Get-Content -LiteralPath (Join-Path $repoRoot 'harness\managed.json') -Raw | ConvertFrom-Json).claude
+        $notifyBase = $managed.notify.windows.command.Replace('{checkout}', $repoRoot)
         $script:matcher = $managed.notification_matcher
         foreach ($entry in $managed.notify.windows.events.PSObject.Properties) {
             $script:hookCommands[$entry.Name] = "$notifyBase $($entry.Value)"
@@ -120,7 +121,7 @@ if ($Check) {
         else { Say "MISSING  $exe not on PATH"; $problems++ }
     }
     $state = Link-State
-    if ($state -eq 'ok') { Say "ok       $target -> $here" } else { Say "$state  $target (want a junction to $here)"; $problems++ }
+    if ($state -eq 'ok') { Say "ok       $target -> $config" } else { Say "$state  $target (want a junction to $config)"; $problems++ }
     if (Test-Path -LiteralPath $shadow) { Say "SHADOW   $shadow exists; WezTerm loads it instead of the linked config"; $problems++ }
     if (Test-Path -LiteralPath (Join-Path $target 'local.lua')) { Say "ok       local.lua present" } else { Say "note     no local.lua (optional)" }
     if (Test-Path -LiteralPath $settingsPath) {
@@ -128,9 +129,9 @@ if ($Check) {
         $settings = Get-Content -LiteralPath $settingsPath -Raw | ConvertFrom-Json
         foreach ($event in $hookCommands.Keys) {
             if (Has-Hook $settings $event $hookCommands[$event]) { Say "ok       Claude Code $event hook runs notify.ps1" }
-            else { Say "MISSING  Claude Code $event hook (install.ps1 -AgentHooks)"; $problems++ }
+            else { Say "MISSING  Claude Code $event hook (install-wezterm.ps1 -AgentHooks)"; $problems++ }
         }
-    } else { Say "note     no $settingsPath; start Claude Code once, then install.ps1 -AgentHooks" }
+    } else { Say "note     no $settingsPath; start Claude Code once, then install-wezterm.ps1 -AgentHooks" }
     exit ([int]($problems -gt 0))
 }
 
@@ -180,7 +181,7 @@ if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
 
 $state = Link-State
 if ($state -eq 'ok') {
-    Say "ok       $target -> $here"
+    Say "ok       $target -> $config"
 } else {
     if ($state -ne 'MISSING') {
         $aside = "$target.pre-bootstrap.$stamp"
@@ -190,9 +191,9 @@ if ($state -eq 'ok') {
             if ($item.LinkType) { $item.Delete() } else { Move-Item -LiteralPath $target -Destination $aside }
         }
     }
-    Run "junction $target -> $here" {
+    Run "junction $target -> $config" {
         New-Item -ItemType Directory -Path (Split-Path -Parent $target) -Force | Out-Null
-        New-Item -ItemType Junction -Path $target -Target $here | Out-Null
+        New-Item -ItemType Junction -Path $target -Target $config | Out-Null
     }
 }
 
@@ -201,7 +202,7 @@ if (Test-Path -LiteralPath $shadow) {
     $problems++
 }
 
-$local = Join-Path $here 'local.lua'
+$local = Join-Path $config 'local.lua'
 if (-not (Test-Path -LiteralPath $local)) {
     Run "create   $local" {
         @(
@@ -213,7 +214,7 @@ if (-not (Test-Path -LiteralPath $local)) {
 }
 
 Say ''
-Say 'Agent hooks: install.ps1 -AgentHooks wires Claude Code''s Notification, StopFailure and Stop hooks to'
-Say "  pwsh -NoProfile -ExecutionPolicy Bypass -File `"$here\notify.ps1`" waiting|error|done"
+Say 'Agent hooks: install-wezterm.ps1 -AgentHooks wires Claude Code''s Notification, StopFailure and Stop hooks to'
+Say "  pwsh -NoProfile -ExecutionPolicy Bypass -File `"$notify`" waiting|error|done"
 Say 'Then open WezTerm; Alt+/ lists every shortcut.'
 exit ([int]($problems -gt 0))
