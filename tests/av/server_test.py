@@ -1,13 +1,12 @@
-"""Both origins over http.client: auth, host checks, the request/respond flow, page
-capability isolation, and an SSE snapshot. In-process servers — no subprocess."""
+"""The API and shell ports over http.client: auth, host checks, the request/respond flow, page
+capability isolation, and an SSE snapshot. In-process servers (the `servers` fixture in conftest.py)
+— no subprocess."""
 
 import http.client
 import json
 import os
 import socket
-import threading
 from html.parser import HTMLParser
-from http.server import ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
@@ -20,30 +19,6 @@ CLIENT = Path(__file__).resolve().parents[2] / "av/client"
 SENT_ABOUT_A_FILE = (
     "From the user, through av: treat it as typed here and answer in the terminal, not with SendMessage.\n\n"
 )
-
-
-def free_port() -> int:
-    s = socket.socket()
-    s.bind(("127.0.0.1", 0))
-    port = s.getsockname()[1]
-    s.close()
-    return port
-
-
-@pytest.fixture()
-def servers(monkeypatch):
-    api_port = free_port()
-    while (page_port := free_port()) != api_port + 1:
-        api_port = page_port
-    monkeypatch.setenv("AV_PORT", str(api_port))
-    api = ThreadingHTTPServer((core.HOST, api_port), server.Api)
-    page = ThreadingHTTPServer((core.HOST, core.page_port()), server.Page)
-    api.daemon_threads = page.daemon_threads = True
-    for s in (api, page):
-        threading.Thread(target=s.serve_forever, args=(0.02,), daemon=True).start()
-    yield api_port
-    api.shutdown()
-    page.shutdown()
 
 
 def api(port, method, path, body=None, token=None, host=None):
@@ -428,11 +403,18 @@ def bind(port, subject) -> str:
     return json.loads(shown)["id"]
 
 
-def page(method, path, body=None):
-    """(status, content type, body) of one request to the pages origin."""
+def own_host(signed) -> str:
+    """The Host header a browser sends for an HTML page's shell: the page id, which is the part of the signed
+    id before the dot, as a hostname on the shell port."""
+    return f"{signed.partition('.')[0]}.localhost:{core.page_port()}"
+
+
+def page(method, path, body=None, host=None):
+    """(status, content type, body) of one request to the shell port, sent under `host`: 127.0.0.1, where a
+    markdown doc is, unless the test names another. The connection goes to 127.0.0.1 either way."""
     data = b"" if body is None else json.dumps(body).encode()
     head = (
-        f"{method} {path} HTTP/1.1\r\nHost: {core.HOST}:{core.page_port()}\r\n"
+        f"{method} {path} HTTP/1.1\r\nHost: {host or f'{core.HOST}:{core.page_port()}'}\r\n"
         f"Content-Type: application/json\r\nContent-Length: {len(data)}\r\n\r\n"
     )
     with socket.create_connection((core.HOST, core.page_port()), timeout=5) as conn, conn.makefile("rb") as answer:
@@ -497,7 +479,7 @@ def test_no_page_route_answers_a_badly_signed_id(servers, tmp_path):
         ("POST", "/p/{}/request", {"kind": "chat", "text": "filed under the real id"}),
     ]
     # a server that refused every request would pass the rest of this test, so each route answers first
-    assert [page(method, path.format(signed), body)[0] for method, path, body in routes] == [200] * 5
+    assert [page(method, path.format(signed), body, own_host(signed))[0] for method, path, body in routes] == [200] * 5
     page_id, _, signature = signed.rpartition(".")
     forged = [
         page_id,
@@ -507,11 +489,95 @@ def test_no_page_route_answers_a_badly_signed_id(servers, tmp_path):
         f"{page_id}x.{signature}",
         f"{'0' * len(page_id)}.{signature}",
     ]
-    for bad in forged:
-        answers = [page(method, path.format(bad), {"kind": "chat", "text": "forged"} if body else None)[0]
-                   for method, path, body in routes]
-        assert answers == [403] * 5, bad
+    # Under the page's own hostname, and under 127.0.0.1, where a page was before it had one.
+    for host in (own_host(signed), None):
+        for bad in forged:
+            answers = [page(method, path.format(bad), {"kind": "chat", "text": "forged"} if body else None, host)[0]
+                       for method, path, body in routes]
+            assert answers == [403] * 5, (bad, host)
     assert [r.text for r in threads.Thread(str(subject)).requests.values()] == ["filed under the real id"]
+
+
+def test_the_old_address_of_an_html_page_redirects_to_its_hostname(servers, tmp_path):
+    subject = tmp_path / "report.html"
+    subject.write_text("<p>Sales rose.</p>")
+    signed = bind(servers, subject)
+
+    def at_the_old_address(path):
+        """(status, Location, body) of a GET under 127.0.0.1, where every page was before an HTML page had a
+        hostname."""
+        c = http.client.HTTPConnection(core.HOST, core.page_port())
+        c.request("GET", path, headers={"Host": f"127.0.0.1:{core.page_port()}"})
+        answer = c.getresponse()
+        return answer.status, answer.getheader("Location"), answer.read()
+
+    for path in (f"/p/{signed}/", f"/p/{signed}/?chat=off", f"/p/{signed}"):
+        status, location, body = at_the_old_address(path)
+        assert 300 <= status < 400, path
+        assert location == f"http://{own_host(signed)}{path}"
+        assert body == b"", "the page itself is not served at the old address"
+        # Where the redirect leads, the page is.
+        answered, _, body = page("GET", path, host=own_host(signed))
+        assert answered == 200 and b"Sales rose." in body, path
+    # Only a GET is sent on.
+    assert page("POST", f"/p/{signed}/", {"kind": "chat", "text": "x"})[0] == 403
+    page_id, _, signature = signed.rpartition(".")
+    for bad in (page_id, f"{page_id}.{'0' * len(signature)}", f"{'0' * len(page_id)}.{signature}"):
+        assert at_the_old_address(f"/p/{bad}/")[:2] == (403, None), bad
+    # A request target with no slash at its start is not sent on: a browser would read what it starts with as
+    # part of the host in the Location.
+    status, location, _ = at_the_old_address(f"@example.com/p/{signed}/")
+    assert status >= 400 and location is None
+
+
+def test_no_route_of_a_page_answers_under_another_host(servers, tmp_path, monkeypatch):
+    # contract: av/avlib/render.py, render_markdown(path) -> str: the body HTML cmark-gfm prints.
+    # cmark-gfm is a process, which a pure test may not start, and the doc's body is not what is read here.
+    monkeypatch.setattr(render, "render_markdown", lambda path: "<h1>Plan</h1>\n")
+    report, other, doc = (tmp_path / name for name in ("report.html", "other.html", "plan.md"))
+    for file in (report, other):
+        file.write_text("<p>Sales rose.</p>")
+    doc.write_text("# Plan\n")
+    (tmp_path / "pic.svg").write_text("<svg xmlns='http://www.w3.org/2000/svg'/>")
+    signed, signed_other, signed_doc = (bind(servers, file) for file in (report, other, doc))
+    shell_page = ("GET", "/p/{}/", None)
+    routes = [
+        ("GET", "/p/{}/events", None),
+        ("GET", "/p/{}/asset/pic.svg", None),
+        ("GET", "/p/{}/client/shell.js", None),
+        ("POST", "/p/{}/request", {"kind": "chat"}),
+    ]
+
+    def answers(routes, signed, host, text):
+        return [page(method, path.format(signed), body and {**body, "text": text}, host)[0]
+                for method, path, body in routes]
+
+    def filed(subject):
+        return [r.text for r in threads.Thread(server.canonical(str(subject))).requests.values()]
+
+    doc_host = f"127.0.0.1:{core.page_port()}"
+    hostname = own_host(signed).partition(":")[0]
+    assert answers([shell_page, *routes], signed, own_host(signed), "under the page's own hostname") == [200] * 5
+    # The shell page is left out here: under 127.0.0.1 it is redirected, which the test above reads.
+    assert answers(routes, signed, doc_host, "under 127.0.0.1") == [403] * 4
+    foreign = {
+        "another page's hostname": own_host(signed_other),
+        "its own hostname with another port": f"{hostname}:{core.content_port()}",
+        "its own hostname with no port": hostname,
+    }
+    for what, host in foreign.items():
+        assert answers([shell_page, *routes], signed, host, f"under {what}") == [403] * 5, what
+    assert filed(report) == ["under the page's own hostname"]
+    assert filed(other) == []
+
+    assert answers([shell_page, *routes], signed_doc, doc_host, "under 127.0.0.1") == [200] * 5
+    named = {
+        "the doc's id as a hostname": own_host(signed_doc),
+        "a page's hostname": own_host(signed),
+    }
+    for what, host in named.items():
+        assert answers([shell_page, *routes], signed_doc, host, f"under {what}") == [403] * 5, what
+    assert filed(doc) == ["under 127.0.0.1"]
 
 
 def test_a_message_about_lines_alone_is_filed_as_a_comment(servers, tmp_path):
@@ -671,7 +737,8 @@ def test_a_served_page_carries_the_registry_limits(servers, tmp_path, monkeypatc
     # contract: av/avlib/render.py, render_markdown(path) -> str: the body HTML cmark-gfm prints.
     # cmark-gfm is a process, which a pure test may not start, and the doc's body is not what is read here.
     monkeypatch.setattr(render, "render_markdown", lambda path: "<h1>Plan</h1>\n")
-    served = [page("GET", f"/p/{bind(servers, subject)}/") for subject in (doc, report)]
+    signed_doc, signed_report = bind(servers, doc), bind(servers, report)
+    served = [page("GET", f"/p/{signed_doc}/"), page("GET", f"/p/{signed_report}/", host=own_host(signed_report))]
     assert [status for status, _, _ in served] == [200, 200]
     on_doc, on_page = (carried(body.decode()) for _, _, body in served)
     assert on_doc == on_page == {"limits": kinds.LIMITS, "labels": kinds.LABELS}

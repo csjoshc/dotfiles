@@ -1,7 +1,9 @@
-"""The two HTTP origins and the delivery loop.
+"""The three loopback listeners and the delivery loop.
 
 API (7530): bearer token on every request — the fix for ah's open control plane.
-Pages (7531): signed page ids are capabilities for their own thread only.
+Shell (7531): signed page ids are capabilities for their own thread only. A markdown doc is on
+127.0.0.1; an HTML page is on its own hostname, `<page id>.localhost`, and answers under no other.
+Content (7532): an HTML page's directory under that same hostname, for a frame to load (content.py).
 Client→server is POST; server→client is SSE (thread updates, doc re-renders, reloads).
 """
 
@@ -20,9 +22,10 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
-from avlib import core, harness, kinds, pages, registry, render, threads
+from avlib import content, core, harness, kinds, pages, registry, render, threads
 
-# The page client: plain files, served as they are under /p/<signed>/client/.
+# The page client: plain files, served as they are under /p/<signed>/client/ on the shell port and
+# under content.PREFIX on the content port.
 CLIENT = Path(__file__).resolve().parents[1] / "client"
 
 SUBSCRIBERS: dict[str, list[queue.Queue]] = {}
@@ -213,7 +216,7 @@ def show(
     page_id = core.secrets.token_hex(12)
     registry.save_page(page_id, subject)
     signed = core.sign(page_id)
-    url = f"http://{core.HOST}:{core.page_port()}/p/{signed}/"
+    url = f"http://{_shell_host(page_id, subject)}/p/{signed}/"
     # A new binding may unhold requests this file already had.
     if sid:
         try_flush(subject)
@@ -273,6 +276,13 @@ def _host_ok(handler: BaseHTTPRequestHandler, port: int) -> bool:
     return handler.headers.get("Host", "") == f"{core.HOST}:{port}"
 
 
+def _shell_host(page_id: str, subject: str) -> str:
+    """host:port of a page's shell, the one address its routes on the shell port answer under: the
+    page's own hostname for an HTML page, 127.0.0.1 for a markdown doc."""
+    host = content.hostname(page_id) if content.is_html(Path(subject)) else core.HOST
+    return f"{host}:{core.page_port()}"
+
+
 def _body(handler: BaseHTTPRequestHandler) -> dict[str, Any]:
     """The JSON object a POST carries; no body reads as an empty one. A list, a string or a number is
     refused here, where both origins read a body, so no handler indexes a value that is not an object."""
@@ -285,7 +295,33 @@ def _body(handler: BaseHTTPRequestHandler) -> dict[str, Any]:
     return body
 
 
-class Api(BaseHTTPRequestHandler):
+MIME = {
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".gif": "image/gif",
+    ".svg": "image/svg+xml",
+    ".css": "text/css",
+    ".js": "text/javascript",
+    ".json": "application/json",
+    ".webp": "image/webp",
+}
+
+
+def _file_in(root: Path, rel: str) -> Path | None:
+    """The file a URL path names under `root`, for every listener that serves files: it must resolve
+    to inside the root, so a symlink that leaves it is refused, be a file, and have no dot-file in its path."""
+    target = (root / urllib.parse.unquote(rel)).resolve()
+    if not str(target).startswith(str(root.resolve()) + "/") or not target.is_file():
+        return None
+    if any(part.startswith(".") for part in target.relative_to(root.resolve()).parts):
+        return None
+    return target
+
+
+class _Handler(BaseHTTPRequestHandler):
+    """What the three listeners share: no request log, and a refusal in plain text."""
+
     def log_message(self, *args: Any) -> None:
         pass
 
@@ -295,6 +331,8 @@ class Api(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(msg.encode())
 
+
+class Api(_Handler):
     def _ok(self, data: Any) -> None:
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
@@ -414,35 +452,43 @@ class Api(BaseHTTPRequestHandler):
         return {"agentConnected": True}
 
 
-class Page(BaseHTTPRequestHandler):
-    def log_message(self, *args: Any) -> None:
-        pass
-
-    def _reject(self, code: int, msg: str) -> None:
-        self.send_response(code)
-        self.send_header("Content-Type", "text/plain")
-        self.end_headers()
-        self.wfile.write(msg.encode())
-
+class Page(_Handler):
     def _subject(self) -> tuple[str, str] | None:
-        """(signed, subject) if the URL carries a valid capability."""
-        if not _host_ok(self, core.page_port()):
-            self._reject(403, "bad host")
+        """(signed, subject) if the URL carries a valid capability and the request came under its page's
+        own host: the page's hostname for an HTML page, 127.0.0.1 for a doc and for a URL that names no page."""
+        # A route starts /p/<signed id>. A request target need not start with a slash, and one that does not
+        # names no route: the redirect below is built from the target, and must lead to no other host.
+        routed = self.path.startswith("/p/")
+        signed = self.path.split("/")[2].split("?")[0] if routed else ""
+        page_id = core.verify(signed)
+        subject = registry.load_pages().get(page_id) if page_id else None
+        loopback = f"{core.HOST}:{core.page_port()}"
+        own = _shell_host(page_id, subject) if page_id and subject else loopback
+        host = self.headers.get("Host", "")
+        if host != own:
+            # A tab opened before HTML pages had hostnames is at 127.0.0.1: its page is sent on to the
+            # hostname. No other route of the page answers there, and nothing answers under any other host.
+            if host == loopback and self.command == "GET" and self._rest(signed) in ("", "/"):
+                self.send_response(302)
+                self.send_header("Location", f"http://{own}{self.path}")
+                self.end_headers()
+            else:
+                self._reject(403, "bad host")
             return None
-        parts = self.path.split("/")
-        if len(parts) < 3 or parts[1] != "p":
+        if not routed:
             self._reject(404, "not found")
             return None
-        signed = parts[2].split("?")[0]
-        page_id = core.verify(signed)
         if not page_id:
             self._reject(403, "bad page id")
             return None
-        subject = registry.load_pages().get(page_id)
         if not subject:
             self._reject(404, "no such page")
             return None
         return signed, subject
+
+    def _rest(self, signed: str) -> str:
+        """What follows /p/<signed> in the URL's path: the route within the page."""
+        return self.path.split(f"/p/{signed}", 1)[1].split("?")[0]
 
     def _html(self, html: str) -> None:
         self.send_response(200)
@@ -456,7 +502,7 @@ class Page(BaseHTTPRequestHandler):
             return
         signed, subject = resolved
         path = Path(subject)
-        rest = self.path.split(f"/p/{signed}", 1)[1].split("?")[0]
+        rest = self._rest(signed)
 
         if rest == "/events":
             return self._sse(signed, subject)
@@ -476,24 +522,11 @@ class Page(BaseHTTPRequestHandler):
         return self._reject(404, "not found")
 
     def _asset(self, root: Path, rel: str) -> None:
-        target = (root / urllib.parse.unquote(rel)).resolve()
-        if not str(target).startswith(str(root.resolve()) + "/") or not target.is_file():
+        target = _file_in(root, rel)
+        if target is None:
             return self._reject(404, "not found")
-        if any(part.startswith(".") for part in target.relative_to(root.resolve()).parts):
-            return self._reject(404, "not found")
-        mime = {
-            ".png": "image/png",
-            ".jpg": "image/jpeg",
-            ".jpeg": "image/jpeg",
-            ".gif": "image/gif",
-            ".svg": "image/svg+xml",
-            ".css": "text/css",
-            ".js": "text/javascript",
-            ".json": "application/json",
-            ".webp": "image/webp",
-        }.get(target.suffix.lower(), "application/octet-stream")
         self.send_response(200)
-        self.send_header("Content-Type", mime)
+        self.send_header("Content-Type", MIME.get(target.suffix.lower(), "application/octet-stream"))
         # SVG can carry script; serve every asset as an unattached resource.
         self.send_header("Content-Security-Policy", "sandbox")
         self.end_headers()
@@ -504,8 +537,7 @@ class Page(BaseHTTPRequestHandler):
         if not resolved:
             return
         signed, subject = resolved
-        rest = self.path.split(f"/p/{signed}", 1)[1].split("?")[0]
-        if rest != "/request":
+        if self._rest(signed) != "/request":
             return self._reject(404, "not found")
         try:
             body = _body(self)
@@ -548,11 +580,57 @@ class Page(BaseHTTPRequestHandler):
                     SUBSCRIBERS[signed].remove(q)
 
 
+class Content(_Handler):
+    """The content port: an HTML page's directory, under that page's own hostname and no other, for a
+    frame to load. The page's file is at /<its file name>, like any file beside it. GET only: this
+    class has no handler for another method, so the base class answers it 501."""
+
+    def do_GET(self) -> None:
+        known = registry.load_pages()
+        page_id = content.named_page(self.headers.get("Host", ""), known, core.content_port())
+        if page_id is None:
+            return self._reject(403, "bad host")
+        path = self.path.split("?")[0]
+        # The reserved prefix is the client's, whatever the page's directory holds under that name.
+        if path.startswith(content.PREFIX):
+            target = _file_in(CLIENT, path[len(content.PREFIX) :])
+        else:
+            target = _file_in(Path(known[page_id]).parent, path[1:])
+        if target is None:
+            return self._reject(404, "not found")
+        body = target.read_bytes()
+        self.send_response(200)
+        if content.is_html(target):
+            body = content.add_bridge(body)
+            # No charset: the document says which it is in.
+            self.send_header("Content-Type", "text/html")
+            # Only the page's own shell may put it in a frame.
+            shell = _shell_host(page_id, known[page_id])
+            self.send_header("Content-Security-Policy", f"frame-ancestors http://{shell}")
+        else:
+            self.send_header("Content-Type", MIME.get(target.suffix.lower(), "application/octet-stream"))
+        self.end_headers()
+        self.wfile.write(body)
+
+
+def listen() -> list[ThreadingHTTPServer]:
+    """The three listeners, bound and not yet serving. A port that is taken stops the server before
+    it answers anything: what was bound is closed again, and the error names the port."""
+    bound: list[ThreadingHTTPServer] = []
+    for port, handler in ((core.api_port(), Api), (core.page_port(), Page), (core.content_port(), Content)):
+        try:
+            httpd = ThreadingHTTPServer((core.HOST, port), handler)
+        except OSError as e:
+            for earlier in bound:
+                earlier.server_close()
+            raise RuntimeError(f"cannot listen on {core.HOST}:{port}: {e.strerror or e}") from e
+        httpd.daemon_threads = True
+        bound.append(httpd)
+    return bound
+
+
 def serve() -> None:
-    api = ThreadingHTTPServer((core.HOST, core.api_port()), Api)
-    page = ThreadingHTTPServer((core.HOST, core.page_port()), Page)
-    api.daemon_threads = page.daemon_threads = True
-    for s in (api, page):
+    for s in listen():
         threading.Thread(target=s.serve_forever, daemon=True).start()
     threading.Thread(target=watch_loop, daemon=True).start()
     sweep_interrupted()

@@ -1,0 +1,68 @@
+"""The content host's decisions, as plain functions: which page a Host header names, and where the
+bridge tag goes in a document. No socket and no registry read here; the listener that calls them is
+in server.py.
+
+An HTML page runs scripts of its own, so it gets a hostname of its own, `<page id>.localhost`: an
+origin and a cookie jar no other page shares. Its shell is that hostname on the shell port and its
+content, for a frame to load, is the same hostname on the content port. A markdown doc runs no
+script and stays on 127.0.0.1."""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+from avlib import render
+
+# The path prefix the content port keeps for av's client files. It wins over a file of the same name
+# in a page's directory.
+PREFIX = "/__av/"
+BRIDGE_TAG = f'<script src="{PREFIX}bridge.js"></script>'.encode()
+
+# What may come before a document's first script and still decide where the tag goes: a comment, which
+# is skipped, then the doctype and the html and head tags. A quoted attribute value may hold a `>`.
+_BEFORE_SCRIPTS = re.compile(
+    rb"<!--.*?-->|<(!doctype|html|head|script)(?=[\s/>])(?:[^>\"']|\"[^\"]*\"|'[^']*')*>",
+    re.IGNORECASE | re.DOTALL,
+)
+
+
+def is_html(path: Path) -> bool:
+    """Whether a file is an HTML page by the rule `av page` uses; only such a subject has a hostname."""
+    try:
+        return render.kind_of(path) == "page"
+    except ValueError:  # neither markdown nor HTML
+        return False
+
+
+def hostname(page_id: str) -> str:
+    return f"{page_id}.localhost"
+
+
+def named_page(host: str, pages: dict[str, str], port: int) -> str | None:
+    """The id of the HTML page a Host header names, given the registry's page id -> subject and the
+    port the request came in on. Only `<page id>.localhost:<port>`, to the letter, names a page. The id
+    cannot be guessed, so this is the content port's access check as well as its routing."""
+    page_id = host.partition(".")[0]
+    subject = pages.get(page_id)
+    if subject is None or not is_html(Path(subject)) or host != f"{hostname(page_id)}:{port}":
+        return None
+    return page_id
+
+
+def add_bridge(document: bytes) -> bytes:
+    """The document with the bridge tag where it runs before every script of the page: after the head
+    tag, else after the html tag, else at the start. A doctype stays ahead of it, since anything before
+    a doctype puts the page in quirks mode. The search stops at the page's first script, so the tag is
+    never put after one or inside one. Bytes in and out: a document can declare any encoding, and its
+    tag names are ASCII bytes in every one a browser reads but UTF-16, which is not handled."""
+    at = 0
+    for found in _BEFORE_SCRIPTS.finditer(document):
+        name = (found.group(1) or b"").lower()
+        if name == b"script":
+            break
+        if name:
+            at = found.end()
+        if name == b"head":
+            break
+    return document[:at] + BRIDGE_TAG + document[at:]

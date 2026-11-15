@@ -2,13 +2,17 @@
 
 import io
 import json
+import os
+import signal
 import socket
 import threading
+import urllib.parse
 from argparse import Namespace
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from typing import Any
 
 import pytest
+from avlib import core, registry
 
 import av
 
@@ -213,3 +217,53 @@ def test_a_server_that_does_not_answer_is_reported_as_unreachable(monkeypatch, c
     status, out, err = run_av(monkeypatch, capsys, "message", "respond", "plan.md", "done", "abc1")
     assert (status, out) == (1, "")
     assert err.startswith("av: server unreachable: ") and len(err.splitlines()) == 1
+
+
+def test_av_page_prints_a_url_on_the_pages_hostname_and_av_doc_one_on_127_0_0_1(servers, monkeypatch, capsys, tmp_path):
+    opened: list[str] = []
+    monkeypatch.setattr(av, "open_url", opened.append)  # the real one runs macOS `open`
+    monkeypatch.setattr(av, "harness_process", lambda: None)  # the real one runs ps
+    files = {"page": tmp_path / "report.html", "doc": tmp_path / "plan.md"}
+    files["page"].write_text("<h1>report</h1>")
+    files["doc"].write_text("# plan\n")
+    printed = {}
+    for command, file in files.items():
+        monkeypatch.setattr("sys.argv", ["av", command, str(file)])
+        av.main()
+        [url] = capsys.readouterr().out.splitlines()
+        printed[command] = urllib.parse.urlsplit(url)
+    assert opened == [url.geturl() for url in printed.values()]
+    # The page id is the one the registry holds for the file; the id in the path is that id, signed.
+    page_ids = {subject: page_id for page_id, subject in registry.load_pages().items()}
+    for command, file in files.items():
+        page_id = page_ids[os.path.realpath(file)]
+        signed = printed[command].path.removeprefix("/p/").removesuffix("/")
+        assert printed[command].path == f"/p/{signed}/" and core.verify(signed) == page_id, command
+        host = f"{page_id}.localhost" if command == "page" else "127.0.0.1"
+        assert (printed[command].scheme, printed[command].netloc) == ("http", f"{host}:{core.page_port()}"), command
+
+
+def test_a_server_that_cannot_bind_a_port_names_it(held_ports, monkeypatch, capsys):
+    api_port, shell_port, content_port = (held.getsockname()[1] for held in held_ports)
+    for free in held_ports[:2]:
+        free.close()  # the content port stays taken, by the third socket
+
+    def started(signum, frame):
+        raise AssertionError("the server started")
+
+    # A server that starts runs until it is stopped: the alarm makes that a failure of this test, not a hang.
+    before = signal.signal(signal.SIGALRM, started)
+    signal.setitimer(signal.ITIMER_REAL, 5)
+    try:
+        status, out, err = run_av(monkeypatch, capsys, "server", "run")
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, before)
+    assert status not in (0, None) and out == ""
+    [line] = err.splitlines()
+    assert line.startswith("av: ") and f"127.0.0.1:{content_port}" in line
+    assert str(api_port) not in line and str(shell_port) not in line
+    # The two ports bound before the one that was taken are free again.
+    for port in (api_port, shell_port):
+        with pytest.raises(ConnectionRefusedError):
+            socket.create_connection(("127.0.0.1", port), timeout=1)

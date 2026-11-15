@@ -1,8 +1,9 @@
 """State paths, the API token, and page-id signatures.
 
-Two origins: the API (port AV_PORT) requires the bearer token on every request; the
-pages origin (AV_PORT+1) serves pages under signed ids that are capabilities for that
-page's thread only. Fixes ah's open control plane: any local process could drive it.
+Three loopback listeners: the API (port AV_PORT) requires the bearer token on every request;
+the shell port (AV_PORT+1) serves pages under signed ids that are capabilities for that page's
+thread only; the content port (AV_PORT+2) serves an HTML page's directory under that page's own
+hostname (avlib/content.py). Fixes ah's open control plane: any local process could drive it.
 """
 
 from __future__ import annotations
@@ -22,6 +23,10 @@ def api_port() -> int:
 
 def page_port() -> int:
     return api_port() + 1
+
+
+def content_port() -> int:
+    return api_port() + 2
 
 
 def _state() -> Path:

@@ -34,14 +34,6 @@ def wait_for(read, what, seconds=20, fail=True):
     return None
 
 
-def free_port() -> int:
-    s = socket.socket()
-    s.bind(("127.0.0.1", 0))
-    port = s.getsockname()[1]
-    s.close()
-    return port
-
-
 @pytest.fixture()
 def short_dir():
     """A unix socket path caps at 104 bytes on macOS; pytest's tmp_path and its HOME are longer."""
@@ -50,15 +42,14 @@ def short_dir():
 
 
 @pytest.fixture()
-def show(tmp_path, monkeypatch):
+def show(tmp_path, held_ports):
     """Binds a file on a server started for this test and returns its page URL. Never `av doc` or
     `av page`: they run macOS `open`, which would raise the user's own browser."""
-    api_port = free_port()
-    while (page_port := free_port()) != api_port + 1:
-        api_port = page_port
-    monkeypatch.setenv("AV_PORT", str(api_port))
+    api_port = core.api_port()
     token = core.token()  # written before the server starts, so both read the same one
     output = tmp_path / "server.log"
+    for held in held_ports:
+        held.close()  # the server's three ports, kept from other processes until it is about to bind them
     with output.open("w") as log:
         proc = subprocess.Popen(
             [sys.executable, str(AV), "server", "run"], stdin=subprocess.DEVNULL, stdout=log, stderr=log

@@ -5,6 +5,7 @@
 "tests/av/browser_test.py" = [
   "av/av.py",
   "av/avlib/claude.py",
+  "av/avlib/content.py",
   "av/avlib/core.py",
   "av/avlib/harness.py",
   "av/avlib/kinds.py",
@@ -22,9 +23,22 @@
 ]
 "tests/av/cli_test.py" = [
   "av/av.py",
+  "av/avlib/content.py",
+  "av/avlib/core.py",
   "av/avlib/harness.py",
+  "av/avlib/registry.py",
+  "av/avlib/render.py",
+  "av/avlib/server.py",
 ]
 "tests/av/client_test.py" = ["av/client/capture.js"]
+"tests/av/content_test.py" = [
+  "av/avlib/content.py",
+  "av/avlib/core.py",
+  "av/avlib/registry.py",
+  "av/avlib/render.py",
+  "av/avlib/server.py",
+  "av/client/*",
+]
 "tests/av/diff_cli_test.py" = [
   "av/av.py",
   "av/avlib/diff.py",
@@ -64,6 +78,7 @@
 ]
 "tests/av/server_test.py" = [
   "av/avlib/claude.py",
+  "av/avlib/content.py",
   "av/avlib/core.py",
   "av/avlib/harness.py",
   "av/avlib/kinds.py",
