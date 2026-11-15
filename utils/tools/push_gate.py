@@ -68,7 +68,8 @@ def pushed(env: dict[str, str], stdin: str, cwd: Path = Path()) -> list[tuple[st
 
 def entries(text: str) -> list[dict[str, str]]:
     """The allowlist: [[failure]] tables with exactly a kind, a match naming a file or module, a reason
-    and a follow-up. Anything else is refused, since a lax entry could excuse a failure nobody reviewed."""
+    and a follow-up, each match listed once. Anything else is refused, since a lax entry could excuse a
+    failure nobody reviewed, and a second copy would outlive the fix that removes the first."""
     listed = tomllib.loads(text).get("failure", [])
     if not isinstance(listed, list) or not all(isinstance(entry, dict) for entry in listed):
         raise ValueError(f"{ALLOWLIST}: failures are [[failure]] tables, one per entry")
@@ -79,6 +80,9 @@ def entries(text: str) -> list[dict[str, str]]:
                              f"follow_up, none blank: {entry}")
         if not NAMED.match(entry["match"]):
             raise ValueError(f"{ALLOWLIST}: match names a test file or module before any wildcard: {entry['match']!r}")
+    matches = [entry["match"] for entry in listed]
+    if twice := sorted({match for match in matches if matches.count(match) > 1}):
+        raise ValueError(f"{ALLOWLIST}: match listed twice: {', '.join(map(repr, twice))}")
     return listed
 
 

@@ -222,6 +222,13 @@ def test_the_allowlist_refuses_shapes_that_excuse_too_much_or_nothing(tmp_path, 
 
 
 @pytest.mark.pure
+def test_the_allowlist_refuses_a_match_listed_twice():
+    # The second copy excuses nothing more, and outlives the fix that removes the first.
+    with pytest.raises(ValueError, match="known-failures.toml: .*listed twice.*test_flake"):
+        push_gate.entries(LISTED + LISTED)
+
+
+@pytest.mark.pure
 def test_an_allowlist_entry_names_a_file_or_module_then_may_wildcard():
     for match in ("skills/todo/scripts/test_todo_git.py::*", "wsl/tests/test_*.py::*::test_flake",
                   "logic_test.LogicTests.test_*"):
