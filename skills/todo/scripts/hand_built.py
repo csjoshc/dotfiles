@@ -229,20 +229,10 @@ def write_facts(root: Path, ids: list[str], workers: dict[str, WorkerState], *, 
     worktrees = [state.worktrees[0], *sorted(linked, key=lambda item: item["worktree"])]
     facts = todo.drive_facts(dag, header, entries, worktrees, state.seen)
     facts.templates = TEMPLATES
-    selected = todo.selected_tickets(facts, ids)
     facts.now = NOW
-    facts.write_errors.extend(todo.drive_write_errors(facts, write_seen(write, root)))
-    if records is None:
-        facts.paths.update(todo.declared_paths(facts))
-        facts.covering_gaps.update({t.id: todo.covering_gaps(t, (scope or {}).get(t.id)) for t in selected
-                                    if not t.gate and t.fields.get("Files") and not t.fields.get("Landed")})
-    outcomes = {record.id: record.outcome for record in records or [] if record.role == "RESULT"}
-    for ticket in selected:
-        if records is None or outcomes.get(ticket.id) == "COMPLETE":
-            facts.workers_seen[ticket.id] = workers[ticket.id].seen
-            facts.workers[ticket.id] = todo.judge_worker(facts, ticket, workers[ticket.id].seen)
-        elif ticket.id in outcomes:
-            facts.workers[ticket.id] = todo.returned_worker(facts, ticket)
+    # The composition is todo.py's own, the one gather_write() runs: only what each observer returns is by hand.
+    todo.write_facts(facts, ids, records, lambda _: write_seen(write, root),
+                     lambda _, ticket: (scope or {}).get(ticket.id), lambda _, ticket: workers[ticket.id].seen)
     return facts
 
 

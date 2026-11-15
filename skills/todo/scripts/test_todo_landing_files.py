@@ -99,6 +99,38 @@ def test_a_symlink_at_the_worker_or_the_scratch_path_refuses_before_anything_is_
     assert str(refused.value) == f"symlink in owned path: {link}"
 
 
+def test_cleanup_refuses_an_owned_path_that_became_a_symlink_before_it_starts_anything(tmp_path):
+    # red-first: exempt preservation; the refusals are unchanged and had no test
+    # Land found no link where its worktrees belong when it began. By the time cleanup begins one is there.
+    # At the scratch's path it is refused before Git is asked for the worktrees again, and at either path
+    # before the worktree is looked into. No process starts, which this tier fails a test for.
+    for owned, unread in (("example-a-land", {"worktrees": None, "scratch_removal": None}),
+                          ("example-a-land", {"scratch_removal": None}),
+                          ("example-a", {"worker_removal": None})):
+        state = landing(tmp_path, "landed")
+        link = state.facts.primary / ".worktrees" / owned
+        link.parent.mkdir()
+        (link.parent / "elsewhere").mkdir()
+        link.symlink_to(link.parent / "elsewhere")
+        assert read_refusal(tmp_path, state, todo.observe_cleanup, replace(state.seen, **unread)) == (
+            f"symlink in owned path: ROOT/repo/.worktrees/{owned}"), unread
+
+
+def test_cleanup_refuses_an_archived_report_that_became_a_symlink(tmp_path):
+    # red-first: exempt preservation; the refusal is unchanged and had no test
+    # The Report field names the archive and the worker was judged on its bytes. Then the archive became a
+    # link to the same bytes, kept beside it: cleanup refuses where it reads the copy, before any removal.
+    state = landing(tmp_path, "report-archived")
+    assert todo.landing_step(state.facts, state.ticket, state.worker, state.seen, state.log) == "remove the scratch"
+    archive = state.facts.dag.parent / "reports/A-1-report.md"
+    archive.parent.mkdir()
+    archive.with_name("kept-report.md").write_bytes(hand_built.REPORT)
+    archive.symlink_to(archive.with_name("kept-report.md"))
+    unread = replace(state.seen, report_copy=None, report_edited=None)
+    assert read_refusal(tmp_path, state, todo.observe_cleanup, unread) == (
+        f"symlink in owned path: {REPORTS}/A-1-report.md")
+
+
 def test_the_git_file_is_looked_at_only_inside_a_path_git_registers(tmp_path):
     # A directory without a .git file sits where land's scratch belongs. First Git registers nothing there
     # and the directory may not be searched: up to Python 3.13 a look for a file inside it raises. Neither

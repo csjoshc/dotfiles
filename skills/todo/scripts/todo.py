@@ -1183,19 +1183,30 @@ def worker_report(worktree: Path, ticket_id: str) -> Path:
 
 
 def gather_write(facts: Facts, ids: list[str], records: list[Record] | None = None) -> None:
-    """Add what a write verb needs to facts: drive-wide refusals, declared Files and each selected worker.
+    """Add what a write verb needs to facts: the time, and what write_facts() composes from the observers."""
+    facts.now = datetime.now(timezone.utc).isoformat(timespec="microseconds")
+    write_facts(facts, ids, records, observe_write, observe_scope, observe_worker)
+
+
+def write_facts(facts: Facts, ids: list[str], records: list[Record] | None,
+                write_seen: Callable[[Facts], WriteSeen],
+                scope_seen: Callable[[Facts, Ticket], tuple[str, str] | None],
+                worker_seen: Callable[[Facts, Ticket], WorkerSeen]) -> None:
+    """Add to facts the drive-wide refusals, the declared Files and each selected worker, from what the
+    three observers return: gather_write() passes the real ones, the rule tests functions that return
+    hand-built records. Each is called where its answer is judged, so the real reads keep their order.
+    It starts no process of its own and reads no clock; facts.now is the caller's.
     With records, inspect only workers a RESULT line names; a non-COMPLETE one needs only its report."""
     selected = selected_tickets(facts, ids)
     outcomes = {record.id: record.outcome for record in records or [] if record.role == "RESULT"}
-    facts.now = datetime.now(timezone.utc).isoformat(timespec="microseconds")
-    facts.write_errors.extend(drive_write_errors(facts, observe_write(facts)))
+    facts.write_errors.extend(drive_write_errors(facts, write_seen(facts)))
     if records is None:
         facts.paths.update(declared_paths(facts))
-        facts.covering_gaps.update({t.id: covering_gaps(t, observe_scope(facts, t)) for t in selected
+        facts.covering_gaps.update({t.id: covering_gaps(t, scope_seen(facts, t)) for t in selected
                                     if not t.gate and t.fields.get("Files") and not t.fields.get("Landed")})
     for ticket in selected:
         if records is None or outcomes.get(ticket.id) == Result.COMPLETE:
-            facts.workers_seen[ticket.id] = observe_worker(facts, ticket)
+            facts.workers_seen[ticket.id] = worker_seen(facts, ticket)
             facts.workers[ticket.id] = judge_worker(facts, ticket, facts.workers_seen[ticket.id])
         elif ticket.id in outcomes:
             facts.workers[ticket.id] = returned_worker(facts, ticket)

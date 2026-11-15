@@ -171,6 +171,45 @@ def test_write_errors_name_each_unsafe_drive(root, state):
     assert facts.write_errors == [error.format(**paths(root)) for error in WRITE_ERRORS[state]]
 
 
+def test_the_write_facts_hold_each_part_gather_write_composes(root):
+    # red-first: exempt preservation; the facts are unchanged: hand_built.py held a copy of the steps that made them
+    # One function of todo.py composes what a write verb needs. gather_write() gives it the real observers,
+    # hand_built.write_facts() the records of this drive: ticket A is out with its builder, B is new.
+    named, selects = paths(root), hand_built.SCOPE["selects"]
+    gaps = ["suite/a_test.py", "skills/x/test_a.py", "skills/y/test_b.py"]
+    dispatched(root)
+    report = hand_built.worker_path(root) / ".agent-local/reviews/A-report.md"
+    report.parent.mkdir(parents=True)
+    report.write_bytes(b"AC evidence\n")
+    # A BUILD or FAILED result is recorded from the report its builder left: the report is attached, and
+    # the worker is not read. Each drive-wide write problem is among the write errors all the same.
+    for outcome in ("BUILD", "FAILED"):
+        returned = todo.parse_records(f"RESULT: A {outcome} stopped")
+        for state, errors in WRITE_ERRORS.items():
+            facts = hand_built.write_facts(root, ["A"], {}, write=state, records=returned)
+            assert facts.write_errors == [error.format(**named) for error in errors], state
+            worker = facts.workers["A"]
+            assert (worker.exists, worker.current_report, worker.errors) == (True, b"AC evidence\n", [])
+            assert (facts.workers_seen, facts.paths, facts.covering_gaps) == ({}, {}, {})
+    # A dispatch holds the declared Files of every ticket of the drive, and of the selected tickets alone
+    # the worker, as read and as judged, and the tests that cover their Files.
+    workers = {"A": hand_built.worker_state("fresh", root), "B": hand_built.worker_state("absent", root, "B")}
+
+    def composed(ids):
+        return hand_built.write_facts(root, ids, workers, scope={"A": selects, "B": selects})
+
+    facts = composed(["A"])
+    assert facts.paths == {name: (f"{root}/feature/{name.lower()}.py".casefold(),) for name in ("A", "B")}
+    assert (list(facts.workers), facts.workers_seen) == (["A"], {"A": workers["A"].seen})
+    assert (facts.covering_gaps, composed(["A", "B"]).covering_gaps) == ({"A": gaps}, {"A": gaps, "B": gaps})
+    # Those tests are asked only of a ticket that may still be built: not of a gate, which is reviewed and
+    # never dispatched, and not of a ticket that has landed.
+    edit(ticket(root, "b"), "Stage: NEW", "Stage: NEW\nType: integration-gate")
+    assert composed(["A", "B"]).covering_gaps == {"A": gaps}
+    edit(ticket(root), 'Stage: "BUILD"', 'Stage: "BUILD"\nLanded: already')
+    assert composed(["A", "B"]).covering_gaps == {}
+
+
 PREFLIGHT = {
     "overlap": "A, B: overlapping Files",
     "parent-path": "A, B: overlapping Files",

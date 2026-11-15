@@ -859,20 +859,25 @@ def test_a_refusal_writes_nothing_and_probes_nothing_it_does_not_own(drive, worl
     assert facts.worktrees == hand_built.write_facts(root, ["A"], {"A": taken}, tip=tip).worktrees
 
 
-@contextlib.contextmanager
-def before_the_second_listing(change):
-    """Inside, change() is made once, just before todo.py lists the worktrees for the second time. A land
-    call that promotes lists them as it starts and again when the promotion gathers its own facts."""
-    real, listings = todo.process_run, []
+# A moment of a todo.py call, as just_before() takes one: the words a Git command begins with, and which start
+# of that command is meant. A land call lists the worktrees as it starts. It lists them a second time when the
+# promotion gathers its own facts or, with nothing to promote, when cleanup begins.
+SECOND_LISTING = (("worktree", "list"), 2)
 
-    def listing(cwd, argv, input=None):
-        listings.append(argv[6:8] == ["worktree", "list"])
-        if listings[-1] and sum(listings) == 2:
+
+@contextlib.contextmanager
+def just_before(moment, change):
+    """Inside, change() is made once, just before todo.py starts the Git command the moment names."""
+    (command, number), real, starts = moment, todo.process_run, []
+
+    def started(cwd, argv, input=None):
+        starts.append(tuple(argv[6:6 + len(command)]) == command)
+        if starts[-1] and sum(starts) == number:
             change()
         return real(cwd, argv, input)
 
     with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(todo, "process_run", listing)
+        patch.setattr(todo, "process_run", started)
         yield
 
 
@@ -883,6 +888,7 @@ def test_an_act_refuses_when_its_facts_moved_since_the_plan(drive, world_at, act
     primary, feature, worker = root / "repo", root / "feature", hand_built.worker_path(root)
     ticket, report = root / hand_built.TICKETS / "a.md", worker / ".agent-local/reviews/A-report.md"
     archive, candidate = dag.parent / "reports/A-1-report.md", drive.ids["candidate"]
+    sidecar = dag.parent / "base.log.exit"
     if act == "cleanup":
         # The worker was clean when land judged it and when cleanup began. The builder writes to it while
         # the scratch is removed: the guard that runs again just before the worker's removal reads it from Git.
@@ -916,33 +922,118 @@ def test_an_act_refuses_when_its_facts_moved_since_the_plan(drive, world_at, act
     def committed():
         setup_git(worker if act == "dispatch" else feature, "commit", "--allow-empty", "-qm", "after the plan")
 
-    # What was read is compared as well as what was concluded from it: the report's own bytes appearing
-    # in the archive leave the judged worker as planned, and stop the act as the commit does.
+    # The second look refuses what the first would have: a drive no write verb may touch, here one whose
+    # baseline log lost its exit sidecar since the plan. And what was read is compared as well as what was
+    # concluded from it: the report's own bytes appearing in the archive leave the judged worker as
+    # planned, and stop the act as the commit does.
+    # Git sees only the commit: until it is made, what the acts ask Git again is answered as it was before.
+    unfinished = f"missing finished Baseline-Log: {dag.parent}/base.log"
+    answers: dict[Any, Any] = {}
     if act == "promotion":
         # Land plans on the facts it gathers as it starts. Each change comes once it has decided to promote
         # the tested candidate: just before the promotion gathers its own facts.
-        log = run_log(dag, drive.ids["tree"])
-        for change in (archived, committed):
-            with before_the_second_listing(change):
-                assert refused(["land", str(dag), "A", "--log", str(log)]) == "identities changed before promotion"
+        log, moved = run_log(dag, drive.ids["tree"]), "identities changed before promotion"
+        for change, reason in ((sidecar.unlink, unfinished), (archived, moved), (committed, moved)):
+            with remembered(answers) if change is not committed else contextlib.nullcontext():
+                with just_before(SECOND_LISTING, change):
+                    assert refused(["land", str(dag), "A", "--log", str(log)]) == reason
             assert "Landed" not in fields(ticket) and worker.exists() and Path(f"{worker}-land").exists()
+            sidecar.write_text("0\n")
         # The feature was not fast-forwarded: the commit made here sits on the candidate's parent.
         assert setup_git(feature, "rev-parse", "HEAD~1").strip() == drive.ids["tip"]
         return
     # A returned ticket is planned for its redispatch; each change comes between the plan and the act.
     edit(ticket, 'Stage: "BUILD"', f'Stage: "BUILD"\nBuilder-Result: BUILD fix\nReport: {report}')
-    facts = todo.gather(dag)
-    facts.templates = hand_built.TEMPLATES
-    todo.gather_write(facts, ["A"])
+    with remembered(answers):
+        facts = todo.gather(dag)
+        facts.templates = hand_built.TEMPLATES
+        todo.gather_write(facts, ["A"])
     changes = todo.plan_dispatch(facts, ["A"], gone=True)
     assert [change.updates["Dispatches"] for change in changes] == ["2"]
-    for change in (archived, committed):
+    moved = "A: git facts changed before dispatch"
+    for change, reason in ((sidecar.unlink, unfinished), (archived, moved), (committed, moved)):
         change()
         before = snapshot(root)
-        with pytest.raises(todo.TodoError) as stopped:
-            todo.act_dispatch(facts, changes)
-        assert str(stopped.value) == "A: git facts changed before dispatch" and snapshot(root) == before
+        with remembered(answers) if change is not committed else contextlib.nullcontext():
+            with pytest.raises(todo.TodoError) as stopped:
+                todo.act_dispatch(facts, changes)
+        assert str(stopped.value) == reason and snapshot(root) == before
         shutil.rmtree(archive.parent, ignore_errors=True)
+        sidecar.write_text("0\n")
+
+
+# Each landing state that land refuses and that only a repository shows. A row is the step the real drive is
+# copied at; the write a first land call loses, which leaves the landing unfinished for the call that is
+# refused (None: there is one call); the moment of that call the state appears just before, as just_before()
+# takes one (None: the state is there before the call); and the refusal.
+# The log is of a test run that failed, so land has no promotion to make and lists the worktrees a second time
+# when cleanup begins: what appears just before that listing is there when cleanup first looks, and the
+# scratch is the one worktree cleanup would remove. The first check-ignore follows land's read of the ticket.
+EDITED = "A: ticket changed during landing"
+REFUSED_LANDINGS: dict[str, tuple[str, str | None, tuple[tuple[str, ...], int] | None, str]] = {
+    "dirty-scratch": ("picked", None, None, "dirty scratch: {scratch}"),
+    "comparison-failed": ("verified", None, None, "scratch has no picked candidate for supplied log"),
+    "unlanded-commit": ("picked", None, SECOND_LISTING, "unlanded commits at {scratch}"),
+    "durable-state": ("picked", None, SECOND_LISTING, "durable local state at {scratch}: plan/"),
+    "live-process": ("picked", None, SECOND_LISTING, "live process under {scratch}"),
+    "edited-during-cleanup": ("picked", "report-copy", (("check-ignore",), 1), EDITED),
+    "edited-with-the-report-archived": ("picked", "scratch-remove", SECOND_LISTING, EDITED),
+}
+
+
+@pytest.mark.parametrize("state", REFUSED_LANDINGS)
+def test_landing_refuses_on_a_repository_what_the_rules_refuse(drive, world_at, monkeypatch, state):
+    # red-first: exempt preservation; the refusals are unchanged; no test observed these states on a repository
+    step, lost, moment, reason = REFUSED_LANDINGS[state]
+    root, dag = world_at(step)
+    ticket, scratch = root / hand_built.TICKETS / "a.md", hand_built.worker_path(root).with_name("example-a-land")
+    log = run_log(dag, drive.ids["tree"], code=1)
+    command = ["land", str(dag), "A", "--log", str(log)]
+    kept: dict[str, bytes] = {}
+
+    def appear():
+        if state == "dirty-scratch":
+            # A file of the candidate was changed in the scratch: what the log speaks for is not the commit.
+            (scratch / "a.py").write_text("dirty\n")
+        elif state == "comparison-failed":
+            # An earlier call added the scratch and stopped before the pick. Git does not answer in time when
+            # asked for a commit's parents, which fails the command: that counts as no pick, not as a refusal
+            # of its own, and a log cannot be the test run of a candidate that was never picked.
+            setup_git(root / "repo", "worktree", "add", "-q", "--detach", str(scratch), "feature")
+            ask = todo.process_run
+
+            def timed_out(cwd, argv, input=None):
+                if argv[6:10] == ["rev-list", "--parents", "-n", "1"]:
+                    raise todo.TodoError(f"command failed in {cwd}: timed out")
+                return ask(cwd, argv, input)
+
+            monkeypatch.setattr(todo, "process_run", timed_out)
+        elif state == "unlanded-commit":
+            setup_git(scratch, "commit", "--allow-empty", "-qm", "unlanded work")
+        elif state == "durable-state":
+            (scratch / ".agent-local/plan").mkdir(parents=True)
+            (scratch / ".agent-local/plan/user.md").write_text("durable planning state\n")
+        elif state == "live-process":
+            safety = todo.tidy_safety()
+            monkeypatch.setattr(safety, "processes", lambda lsof: {7: safety.Process(7, 1, "builder", str(scratch))})
+        else:
+            # Another writer edits the ticket under land: before cleanup reads it where the failed log is
+            # already recorded, or before it reads it again where the Report already names the archive.
+            ticket.write_text(ticket.read_text() + "\nedited\n")
+        kept.update(snapshot(root))
+
+    # A first call that loses a write changes nothing Git answers, so the second call's reads are answered
+    # from the first's.
+    with remembered({}) if lost else contextlib.nullcontext():
+        if lost:
+            with landing_writes(root, lambda write: None, lost=[lost]):
+                assert refused(command) == f"the {lost} write is lost"
+        if moment is None:
+            appear()
+        with just_before(moment, appear) if moment else contextlib.nullcontext():
+            assert refused(command) == reason.format(scratch=scratch)
+    # Nothing was written, and nothing removed, once the state was there.
+    assert kept and snapshot(root) == kept
 
 
 def test_record_is_idempotent_and_starts_no_git_write(drive, world_at, monkeypatch):
