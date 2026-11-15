@@ -44,7 +44,12 @@ def lines(f, evidence=None):
 @pytest.mark.parametrize("branch, evidence", [
     pytest.param(pushed("a", ancestor=True), {}, id="every commit in base"),
     pytest.param(pushed("a"), {"a": tidy.Evidence(patches_in_base=True)}, id="squash of one commit"),
-    pytest.param(pushed("a"), {"a": tidy.Evidence(pr_heads=frozenset({"h-a"}))}, id="merged PR at this head"),
+    pytest.param(pushed("a"), {"a": tidy.Evidence(in_merged_pr=True)}, id="merged PR holds the tip"),
+    # Pushed without -u, so no branch.<name>.remote: the work is in base all the same.
+    pytest.param(pushed("a", remote=False, upstream=""), {"a": tidy.Evidence(in_merged_pr=True)},
+                 id="never pushed from here, merged PR holds the tip"),
+    pytest.param(pushed("a", remote=False, upstream=""), {"a": tidy.Evidence(patches_in_base=True)},
+                 id="never pushed from here, base has the patch"),
 ])
 def test_a_merged_worktree_goes_with_its_branch(branch, evidence):
     assert lines(facts(branch), evidence) == [tidy.Drop("/r/wt-a", "a", "h-a")]
@@ -65,12 +70,20 @@ def test_a_merged_worktree_goes_with_its_branch(branch, evidence):
                  f".agent-local has handoff/, memory.md; move them to {PRIMARY}/.agent-local or delete them",
                  id="durable agent state"),
     pytest.param(pushed("a", ancestor=True, remote=False, upstream=""), {}, "never pushed", id="never pushed"),
+    pytest.param(pushed("a", remote=False, upstream=""), {}, "never pushed", id="never pushed, commits not in base"),
     pytest.param(pushed("a", ancestor=True, upstream="origin/main"), {}, "never pushed", id="cut from base"),
     pytest.param(pushed("a", ancestor=True), {"base_exists": False}, "a not merged into origin/main",
                  id="no base at all"),
 ])
 def test_a_kept_worktree_says_why(branch, f, why):
     assert lines(facts(branch, **f)) == [f"keep {branch.worktree}: {why}"]
+
+
+def test_a_branch_with_no_commits_of_its_own_is_not_merged_whatever_its_tip_reads():
+    """A session cut from base sits at a commit some merged PR contains; only a push says it is done."""
+    fresh = pushed("a", ancestor=True, remote=False, upstream="")
+    assert lines(facts(fresh), {"a": tidy.Evidence(in_merged_pr=True, patches_in_base=True)}) == [
+        "keep /r/wt-a: never pushed"]
 
 
 def test_a_worktree_holding_another_is_kept():
@@ -115,7 +128,7 @@ def test_branches_checked_out_nowhere_go_when_merged_and_say_why_otherwise():
 def test_only_branches_the_merge_check_decides_need_cherry_or_gh():
     f = facts(pushed("held"), pushed("plain"), pushed("done", ancestor=True), pushed("loose", worktree=""),
               pushed("local", remote=False, upstream=""), dirty=frozenset({"/r/wt-held"}))
-    assert tidy.merge_candidates(f) == ["plain", "loose"]
+    assert tidy.merge_candidates(f) == ["plain", "local", "loose"]
     assert tidy.merge_candidates(facts(pushed("plain"), base_exists=False)) == []
 
 
