@@ -27,6 +27,9 @@ It is not under a `skillshare/` directory because skillshare reads `<cwd>/skills
 Bootstrap (phase 4), `bootstrap-wsl.sh` (`linux/lib/agents.sh`) and `dt` run `utils/lib/skills.sh` instead: `status` is the drift check behind `utils/lib/check.sh skills`, and `apply` is the repair behind `dt up`.
 `status` exits 1 when a target is unsynced, a pinned entry is missing, a symlink or changed, or a pinned file holds zero-width, bidi or tag characters (a FAIL line naming the file); `apply` refuses that last case too, removes a stale pin copy, rehydrates it with `skillshare install`, reads the pins again, then runs `skillshare sync`.
 `apply` needs the checkout's git: it refuses to remove a directory git tracks, so a `REPO` that is not a checkout never has a stale pin removed.
+Both also cover the extra agent profiles a pack lists in `~/.config/bootstrap/harness.d/*.json`: each installed profile's `skills` directory is a target of a second skillshare call.
+`utils/lib/skills.sh` writes that call's config itself, because `config/skillshare.yaml` is the same file on every machine and cannot name a pack's profiles.
+The call adds the shared links, removes a link whose skill is gone and keeps what the pack or the user put there.
 Mode is `merge`: one symlink per skill, absolute path, and entries the tool itself installs stay, so Codex's `.system/` survives every run.
 Mac installs skillshare from the Brewfile, WSL from `wsl/packages.tsv` (0.28.2 or newer).
 Windows: install the binary from a GitHub release (https://github.com/runkids/skillshare/releases) and point `SKILLSHARE_CONFIG` at the checkout's `config/skillshare.yaml`, or copy it to `%AppData%\skillshare\config.yaml`; this path is unverified.

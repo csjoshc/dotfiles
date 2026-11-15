@@ -68,3 +68,18 @@ kind = "test"
 match = "wsl/tests/test_procinfo.py::ProcInfoTests::test_terminal_foreground_group_and_tty_identity"
 why = "load flake in the container suite: the foreground process group read raced and returned -1 vs the pane's pgid under concurrent strict runs; unrelated to the diff (harness-only change)"
 follow_up = "retry the pgid read or extend its window in the test; remove this entry in that fix"
+[[failure]]
+kind = "test"
+match = "__main__.TmuxRouteTests.test_looking_at_the_pane_while_it_is_flagged_leaves_no_tint"
+why = "load flake: bin/agent-notify.sh did not return inside the test's 10 s while two other full suites and a local model server ran (load 20 on 16 CPUs); passed in the runs before and after"
+follow_up = "raise the notify timeout in wezterm/tests/tmux_route_test.py or make the route cheaper under load; remove this entry in that fix"
+[[failure]]
+kind = "test"
+match = "__main__.TmuxRouteTests.test_a_banner_goes_to_this_sessions_window_only"
+why = "load flake, same cause as the entry above: bin/agent-notify.sh timed out after 10 s under concurrent strict runs"
+follow_up = "same fix as the entry above; remove this entry with it"
+[[failure]]
+kind = "test"
+match = "__main__.SessionTests.test_focus_hook_does_not_run_a_directory_name"
+why = "load flake: the focus hook's file did not appear inside the test's wait under concurrent strict runs (load 24 on 16 CPUs); passed alone three times straight after"
+follow_up = "lengthen or event-drive the wait in wezterm/tests/tmux_frontend_test.py; remove this entry in that fix"

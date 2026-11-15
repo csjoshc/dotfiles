@@ -11,15 +11,18 @@
 #           commit, reads the pins again, then `skillshare sync`. There is no `update` and no
 #           `--force`: `update <name>` refuses a changed copy and `--force` would also skip
 #           skillshare's audit. --dry-run runs the same removal guards, prints the remove and
-#           install lines and syncs with --dry-run.
+#           install lines and syncs with --dry-run. Both modes then cover the pack profiles.
 # Hidden Unicode (zero-width, bidi and tag characters) in a pinned text file fails status and apply
 # before anything is linked, before and after the rehydrate. skillshare's audit is not that gate: it
 # blocks only its CRITICAL class (tag payloads), classes bidi and zero-width HIGH, and the no-arg
 # rehydrate runs none. The rule is skill_audit.py's for owned skills.
 # The config is the ~/.config/skillshare/config.yaml link to config/skillshare.yaml (utils/lib/links.sh,
-# wsl/lib/shell.sh); nothing here sets SKILLSHARE_CONFIG. -g follows every subcommand (before it,
-# skillshare prints its help and exits 1) so a project config in the caller's cwd never redirects a
-# call. Drift is read from `diff --json`, never from an exit code: `sync --dry-run` exits 0 either way.
+# wsl/lib/shell.sh). -g follows every subcommand (before it, skillshare prints its help and exits 1)
+# so a project config in the caller's cwd never redirects a call. Drift is read from `diff --json`,
+# never from an exit code: `sync --dry-run` exits 0 either way.
+# Pack profiles (skills_profiles below) get a second diff or sync, the only calls that set
+# SKILLSHARE_CONFIG. skillshare's diff does not count a link whose skill is gone, so status passes
+# with one in place; sync removes it.
 # A missing skills/.metadata.json means no pins.
 
 # Run directly, REPO is this checkout; sourced, the caller's (utils/lib/check.sh sets it).
@@ -85,18 +88,62 @@ skills_fail_hidden() {
   echo "FAIL     skills/$1/$2 holds hidden Unicode (zero-width, bidi or tag characters); remove the pin or reinstall"
 }
 
+# "<target>\t<its error, or how many entries to sync>" per unsynced target of the `diff --json` on stdin.
+skills_unsynced() {
+  jq -r '.targets[] | select(.synced | not)
+      | "\(.name)\t\(.error // "\([.items[] | select(.is_sync)] | length) to sync")"' 2>/dev/null
+}
+
+# config/skillshare.yaml is one file for every machine, so it cannot name the extra agent profiles a
+# pack launches (~/.config/bootstrap/harness.d/*.json, which harness/ reads for its keys). Each
+# installed profile's skills directory gets the same links from a second skillshare call, whose
+# config is written here: the first config's source and one target per profile.
+# Prints the directory holding that config.yaml, for the caller to remove, or nothing when no listed
+# profile is installed; 1 with the reason on stdout when a list or the source cannot be read.
+skills_profiles() {
+  local lists=("$HOME"/.config/bootstrap/harness.d/*.json) list listed root roots=() config source dir
+  [[ -e ${lists[0]} ]] || return 0
+  for list in "${lists[@]}"; do
+    listed=$(jq -r '.[] | .[]' "$list" 2>/dev/null) || { echo "$list cannot be read"; return 1; }
+    while IFS= read -r root; do
+      root=${root/#\~\//$HOME/}
+      if [[ -n $root && -d $root ]]; then roots+=("$root"); fi
+    done <<<"$listed"
+  done
+  (( ${#roots[@]} )) || return 0
+  # The source the first call links from, so a run from a worktree never points a profile at the worktree.
+  config=${SKILLSHARE_CONFIG:-$HOME/.config/skillshare/config.yaml}
+  source=$(sed -n '/^sources:/,/^[^[:space:]#]/s/^[[:space:]]*skills:[[:space:]]*//p' "$config" 2>/dev/null | head -n 1)
+  [[ -n $source ]] || { echo "$config names no skills source"; return 1; }
+  dir=$(mktemp -d) || { echo "no temporary directory for the pack profiles config"; return 1; }
+  jq -n --arg source "${source/#\~\//$HOME/}" --arg home "$HOME/" '{sources: {skills: $source}, mode: "merge",
+      targets: ([$ARGS.positional[] | {key: (ltrimstr($home) | gsub("[^A-Za-z0-9]+"; "-") | ltrimstr("-") | rtrimstr("-")),
+                                       value: {skills: {path: (. + "/skills")}}}] | from_entries)}' \
+    --args "${roots[@]}" >"$dir/config.yaml" || { rm -rf "$dir"; echo "the pack profiles config could not be written"; return 1; }
+  echo "$dir"
+}
+
 skills_status() {
-  local out drift pins name detail state bad=0
+  local out drift pins name detail state bad=0 profiles more
   skills_tools || return 1
   # stdout only: a warning on stderr would break jq. The exit code is ignored on purpose: output that is
   # not the JSON (no config, a help page) is the drift. So is no output: jq reads empty input as
   # nothing to report, which would pass a skillshare that crashed onto stderr.
   out=$(skillshare diff -g --json) || true
-  if [[ $out != *[![:space:]]* ]] || ! drift=$(jq -r '.targets[] | select(.synced | not)
-      | "\(.name)\t\(.error // "\([.items[] | select(.is_sync)] | length) to sync")"' <<<"$out" 2>/dev/null); then
+  if [[ $out != *[![:space:]]* ]] || ! drift=$(skills_unsynced <<<"$out"); then
     detail=$(printf '%s\n' "$out" | sed -n '/[[:alnum:]]/{s/^[^[:alnum:]]*//;p;q;}')
     echo "DRIFT    skillshare diff failed: ${detail:-no output} (link the config with dt setup; not skillshare init)"
     return 1
+  fi
+  profiles=$(skills_profiles) || { echo "DRIFT    $profiles"; return 1; }
+  if [[ -n $profiles ]]; then
+    out=$(SKILLSHARE_CONFIG=$profiles/config.yaml skillshare diff -g --json) || true
+    rm -rf "$profiles"
+    if [[ $out != *[![:space:]]* ]] || ! more=$(skills_unsynced <<<"$out"); then
+      echo "DRIFT    skillshare diff failed for the pack profiles in ~/.config/bootstrap/harness.d"
+      return 1
+    fi
+    drift+=$'\n'$more
   fi
   pins=$(skills_pins) || { echo "DRIFT    skills/.metadata.json cannot be read"; return 1; }
   while IFS=$'\t' read -r name detail; do
@@ -137,7 +184,7 @@ skills_remove() {
 }
 
 skills_apply() {
-  local dry=0 prefix= pins name state detail why missing=0 rc=0
+  local dry=0 prefix= pins name state detail why missing=0 rc=0 profiles code=0
   [[ ${1:-} != --dry-run ]] || { dry=1; prefix='[dry-run] '; }
   echo "Skills: $REPO/skills"
   skills_tools || return 1
@@ -178,7 +225,14 @@ skills_apply() {
     git -C "$REPO" diff --quiet -- skills/.metadata.json 2>/dev/null || rc=$?
     (( rc != 1 )) || echo "skills: skillshare rewrote installed_at in skills/.metadata.json; commit or discard that line"
   fi
-  if (( dry )); then skillshare sync -g --dry-run; else skillshare sync -g; fi
+  if (( dry )); then skillshare sync -g --dry-run; else skillshare sync -g; fi || return
+  profiles=$(skills_profiles) || { echo "FAIL     $profiles"; return 1; }
+  [[ -n $profiles ]] || return 0
+  # Not rc: the installed_at note above leaves it at 1 on a run that succeeded.
+  if (( dry )); then SKILLSHARE_CONFIG=$profiles/config.yaml skillshare sync -g --dry-run
+  else SKILLSHARE_CONFIG=$profiles/config.yaml skillshare sync -g; fi || code=$?
+  rm -rf "$profiles"
+  return "$code"
 }
 
 if [[ ${BASH_SOURCE[0]} == "$0" ]]; then

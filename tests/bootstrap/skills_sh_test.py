@@ -36,9 +36,14 @@ MISSING_BINARY = "skills: skillshare not installed (Brewfile / wsl/packages.tsv)
 # Records each call's argv, one per line; `diff` answers with the JSON in $SKILLSHARE_DIFF; `install`
 # copies each pristine skill whose directory is missing, and skips the rest, as skillshare does.
 # SKILLSHARE_INSTALL_FAIL=1 makes `install` create nothing and still exit 0, as v0.29.2 does.
+# A call given a config of its own (the pack profile roots) is marked, answers `diff` from a second
+# file, and leaves a copy of that config and its path beside the call log.
 FAKE = """#!/bin/sh
-echo "$*" >> "$SKILLSHARE_CALLS"
-[ "$1" = diff ] && cat "$SKILLSHARE_DIFF"
+echo "$*${SKILLSHARE_CONFIG:+ [profiles]}" >> "$SKILLSHARE_CALLS"
+if [ -n "${SKILLSHARE_CONFIG:-}" ]; then
+  cp "$SKILLSHARE_CONFIG" "$SKILLSHARE_CALLS.config" && echo "$SKILLSHARE_CONFIG" > "$SKILLSHARE_CALLS.path"
+fi
+[ "$1" = diff ] && cat "$SKILLSHARE_DIFF${SKILLSHARE_CONFIG:+.profiles}"
 if [ "$1" = install ] && [ -z "${SKILLSHARE_INSTALL_FAIL:-}" ]; then
   for d in "$SKILLSHARE_PRISTINE"/*; do
     [ -e "$SKILLSHARE_SKILLS/${d##*/}" ] || cp -R "$d" "$SKILLSHARE_SKILLS/"
@@ -320,6 +325,104 @@ def test_status_passes_against_the_committed_metadata(box: Box) -> None:
         shutil.copytree(REPO / "skills" / name, box.repo / "skills" / name, symlinks=False)
     result = box.run("status")
     assert (result.returncode, result.stdout, result.stderr) == (0, "", "")
+
+
+def pack_profiles(box: Box, listed: str) -> Path:
+    """A pack's profile list in the box's HOME, as utils/lib/packs.sh links it, beside a skillshare config
+    shaped like config/skillshare.yaml; returns that HOME."""
+    home = box.root / "home"
+    (home / ".config/bootstrap/harness.d").mkdir(parents=True)
+    (home / ".config/bootstrap/harness.d/50-work-profiles.json").write_text(listed)
+    (home / ".config/skillshare").mkdir(parents=True)
+    (home / ".config/skillshare/config.yaml").write_text(
+        f"sources:\n  skills: {box.repo}/skills\n# a comment, as the real file has\nmode: merge\n"
+        "targets:\n  claude:\n    skills:\n      path: ~/.claude/skills\n")
+    return home
+
+
+PROFILES = '{"claude": ["~/.g-claude"], "omp": ["~/.omp/profiles/work/agent"]}'
+
+
+@pytest.mark.slow  # four script runs
+def test_pack_profile_roots_are_checked_and_synced_through_a_config_of_their_own(box: Box) -> None:
+    """config/skillshare.yaml is the same on every machine, so it cannot name a pack's profiles."""
+    home = pack_profiles(box, PROFILES)
+    (home / ".g-claude").mkdir()  # the omp profile is not on this machine
+    profiles_diff = Path(f"{box.diff}.profiles")
+    profiles_diff.write_text(json.dumps({"targets": [{"name": "g-claude", "mode": "merge", "synced": True, "items": []}]}))
+    result = box.run("status")
+    assert (result.returncode, result.stdout, result.stderr) == (0, "", "")
+    assert box.took() == ["diff -g --json", "diff -g --json [profiles]"]
+    assert json.loads(Path(f"{box.calls}.config").read_text()) == {
+        "sources": {"skills": f"{box.repo}/skills"}, "mode": "merge",
+        "targets": {"g-claude": {"skills": {"path": f"{home}/.g-claude/skills"}}}}
+    assert not Path(Path(f"{box.calls}.path").read_text().strip()).exists(), "the generated config was left behind"
+
+    profiles_diff.write_text(json.dumps({"targets": [{"name": "g-claude", "mode": "merge", "synced": False, "items": [
+        {"action": "remove", "name": "retired", "kind": "skill", "reason": "orphan", "is_sync": True}]}]}))
+    result = box.run("status")
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert re.search(r"^DRIFT .*\bg-claude\b.*1 to sync", result.stdout, re.M), result.stdout
+    box.took()
+    for args, calls in ((("apply", "--dry-run"), ["sync -g --dry-run", "sync -g --dry-run [profiles]"]),
+                        (("apply",), ["sync -g", "sync -g [profiles]"])):
+        result = box.run(*args)
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert box.took() == calls
+        assert not Path(Path(f"{box.calls}.path").read_text().strip()).exists()
+
+
+def test_no_installed_profile_means_no_second_call(box: Box) -> None:
+    # red-first: exempt a listed profile that is not installed keeps the one call, as before
+    pack_profiles(box, PROFILES)
+    assert box.run("status").returncode == 0
+    assert box.took() == ["diff -g --json"]
+
+
+def test_an_unreadable_profile_list_is_one_line(box: Box) -> None:
+    pack_profiles(box, "{\n")
+    for mode, word in (("status", "DRIFT"), ("apply", "FAIL")):
+        result = box.run(mode)
+        assert result.returncode == 1, result.stdout + result.stderr
+        assert re.search(rf"^{word} .*harness\.d", result.stdout, re.M), result.stdout
+        assert "Traceback" not in result.stderr and "jq:" not in result.stderr, result.stderr
+
+
+@pytest.mark.e2e
+@pytest.mark.skipif(SKILLSHARE is None, reason="missing: skillshare")
+def test_apply_drops_a_retired_skill_from_a_pack_profile_with_the_real_binary(box: Box) -> None:
+    """A profile root keeps its link to a skill this repo removed until something prunes it: the link
+    dangles, and only a sync that names the root does. What the pack linked or the user put there stays."""
+    assert SKILLSHARE is not None
+    (box.bin / "skillshare").unlink()
+    (box.bin / "skillshare").symlink_to(SKILLSHARE)
+    shutil.rmtree(box.repo / "skills")
+    (box.repo / "skills/kept").mkdir(parents=True)
+    (box.repo / "skills/kept/SKILL.md").write_text("---\nname: kept\ndescription: fixture\n---\n")
+    config = box.root / "skillshare.yaml"
+    config.write_text(f"sources:\n  skills: {box.repo / 'skills'}\nmode: merge\n"
+                      f"targets:\n  claude:\n    skills:\n      path: {box.root / 'home/.claude/skills'}\n")
+    env = {**box.env(), "SKILLSHARE_CONFIG": str(config)}
+    home = pack_profiles(box, '{"claude": ["~/.g-claude"]}')
+    root = home / ".g-claude/skills"
+    (root / "mine").mkdir(parents=True)
+    (root / "mine/SKILL.md").write_text("local\n")
+    (box.root / "pack/work").mkdir(parents=True)
+    (box.root / "pack/work/SKILL.md").write_text("---\nname: work\ndescription: fixture\n---\n")
+    (root / "work").symlink_to(box.root / "pack/work")
+    (root / "retired").symlink_to(box.repo / "skills/retired")
+
+    result = box.run("status", env=env)
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert re.search(r"^DRIFT .*\bg-claude\b", result.stdout, re.M), result.stdout
+    result = box.run("apply", env=env)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert not (root / "retired").is_symlink(), "the link to the removed skill is still there"
+    assert (root / "kept").resolve() == (box.repo / "skills/kept").resolve()
+    assert (root / "work").resolve() == (box.root / "pack/work").resolve()
+    assert (root / "mine/SKILL.md").read_text() == "local\n"
+    result = box.run("status", env=env)
+    assert (result.returncode, result.stdout) == (0, ""), result.stdout + result.stderr
 
 
 def skill_md(version: str) -> str:
