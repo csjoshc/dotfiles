@@ -52,10 +52,10 @@ class Branch:
 
 @dataclass(frozen=True)
 class Evidence:
-    """What a pushed branch that is not an ancestor of base has to show it merged."""
+    """What a branch with commits of its own has to show they reached base, pushed or not."""
 
     patches_in_base: bool = False  # git cherry: base has an equivalent patch for every commit
-    pr_heads: frozenset[str] = frozenset()  # heads of this branch's merged PRs, from gh
+    in_merged_pr: bool = False  # gh: a PR merged into base contains the tip, so a squash of several commits too
 
 
 @dataclass(frozen=True)
@@ -100,18 +100,21 @@ Step = Union[Keep, Drop]
 # Decide: pure functions of what gather() read.
 
 def pushed(b: Branch, base: str) -> bool:
-    """Only pushed branches count: a never-pushed branch with no commits is a new session, and a
-    branch cut from base tracks it, which is not a push of its own."""
+    """A branch cut from base tracks it, which is not a push of its own."""
     return b.remote and b.upstream != base
 
 
 def merged(b: Branch, facts: Facts, evidence: dict[str, Evidence]) -> bool:
     """Every commit is in base, or has an equivalent patch there (squash of one commit), or GitHub
-    merged a PR whose head is this exact commit (squash of several)."""
-    if not facts.base_exists or not pushed(b, facts.base):
+    says a PR merged into base contains the tip (squash of several). Whether it was pushed from here
+    matters only without commits of its own: that branch is at a commit base has, as a session that
+    has not committed yet is, so it counts once pushed and not before."""
+    if not facts.base_exists:
         return False
+    if b.ancestor:
+        return pushed(b, facts.base)
     e = evidence.get(b.name, Evidence())
-    return b.ancestor or e.patches_in_base or b.head in e.pr_heads
+    return e.patches_in_base or e.in_merged_pr
 
 
 def linked(facts: Facts) -> list[Worktree]:
@@ -170,8 +173,7 @@ def merge_candidates(facts: Facts) -> list[str]:
     """The branches plan() asks merged() about whose answer needs git cherry or gh."""
     if not facts.base_exists:
         return []
-    return [t[1].name for t in triage(facts)
-            if not isinstance(t, Keep) and pushed(t[1], facts.base) and not t[1].ancestor]
+    return [t[1].name for t in triage(facts) if not isinstance(t, Keep) and not t[1].ancestor]
 
 
 def plan(facts: Facts, evidence: dict[str, Evidence]) -> list[Step]:
@@ -389,24 +391,28 @@ def gather(dry: bool, fresh: int) -> Facts:
 
 def gather_evidence(facts: Facts) -> dict[str, Evidence]:
     names = merge_candidates(facts)
+    default = facts.base.split("/", 1)[-1]
 
     def patches_in_base(name: str) -> bool:
         r = git("cherry", facts.base, name, check=False)
         return r.returncode == 0 and parse_cherry(r.stdout)
 
     local = at_once(patches_in_base, names)
-    heads = at_once(merged_pr_heads, [n for n in names if not local[n]])
-    return {n: Evidence(local[n], heads.get(n, frozenset())) for n in names}
+    asked = at_once(lambda n: in_merged_pr(facts.branches[n].head, default), [n for n in names if not local[n]])
+    return {n: Evidence(local[n], asked.get(n, False)) for n in names}
 
 
-def merged_pr_heads(branch: str) -> frozenset[str]:
-    """No gh, no auth or no network reads as no merged PR, so the local checks decide."""
+def in_merged_pr(sha: str, base: str) -> bool:
+    """True when GitHub lists a merged PR into `base` that contains the commit. A PR merged into
+    another branch does not count. No gh, no auth, no network, or a commit GitHub has never seen
+    (422) reads as no, so the local checks decide."""
     gh = shutil.which("gh")
     if gh is None:
-        return frozenset()
-    r = subprocess.run([gh, "pr", "list", "--head", branch, "--state", "merged", "--json", "headRefOid",
-                        "--jq", ".[].headRefOid"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
-    return frozenset(r.stdout.split()) if r.returncode == 0 else frozenset()
+        return False
+    r = subprocess.run([gh, "api", f"repos/{{owner}}/{{repo}}/commits/{sha}/pulls", "--jq",
+                        ".[] | select(.merged_at != null) | .base.ref"],
+                       stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+    return r.returncode == 0 and base in r.stdout.split("\n")
 
 
 # Act: the only writes.
