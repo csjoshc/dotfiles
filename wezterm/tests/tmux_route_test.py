@@ -6,6 +6,9 @@ import unittest
 from pathlib import Path
 
 NOTIFY = Path(__file__).resolve().parents[2] / "bin/agent-notify.sh"
+# Seconds one run of it may take. It only starts processes, so its time is the machine's load: 1 to 7 s
+# a run beside two full suites (load 25 on 16 CPUs, 2026-11-14), and past 10 s at the worst of that.
+NOTIFY_TIMEOUT = 30
 
 FAKE = """#!/bin/bash
 echo "$(basename "$0") $*" >> "$CALLS"
@@ -42,7 +45,7 @@ class TmuxRouteTests(unittest.TestCase):
 
     def notify(self, verb):
         return subprocess.run(["bash", str(NOTIFY), verb], env=self.env, stdin=subprocess.DEVNULL,
-                              capture_output=True, text=True, timeout=10)
+                              capture_output=True, text=True, timeout=NOTIFY_TIMEOUT)
 
     def test_a_status_lands_on_the_tmux_pane(self):
         result = self.notify("done")

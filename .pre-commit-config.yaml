@@ -12,24 +12,23 @@ repos:
         pass_filenames: false
       - id: ruff
         name: ruff
+        # ruff, mypy and edit-check take every tracked Python file: a `files` pattern once left av/ out,
+        # so no hook ran for a commit that touched only av/ (tests/repo/static_analysis_test.py).
         entry: ruff check --fix
         language: system
         types: [python]
-        files: ^(git|harness|iterm2|skills|tests|wezterm|wsl|windows|utils)/
       - id: mypy
         name: mypy
         entry: mypy
         language: system
         pass_filenames: false
         types: [python]
-        files: ^(git|harness|iterm2|skills|tests|wezterm|wsl|windows|utils)/
       - id: edit-check
         name: edit-check (ratchet on changed lines)
         # Holds staged changed lines to the stricter ruff rules in pyproject's [tool.edit_check].
         entry: python -B skills/hooks/edit_check.py --staged
         language: python
         types: [python]
-        files: ^(git|harness|iterm2|skills|tests|wezterm|wsl|windows|utils)/
       - id: shellcheck
         name: shellcheck
         # Warning tier; .shellcheckrc disables the two test idioms it would otherwise flag.
@@ -60,13 +59,13 @@ repos:
         language: python
         files: ^skills/.*\.md$
       - id: syntax-check
-        name: syntax check (Lua, PowerShell, zsh, bash, JSON, TOML, plist, YAML)
+        name: syntax check (Lua, PowerShell, zsh, bash, JavaScript, JSON, TOML, plist, YAML)
         # Pre-push only: parses every shipped config so Windows/WSL breakage shows up on the Mac.
-        # luac, pwsh and PyYAML are optional; a missing one prints SKIP and does not fail.
+        # luac, pwsh, node and PyYAML are optional; a missing one prints SKIP and does not fail.
         entry: python -B utils/tools/syntax_check.py
         language: python
         stages: [pre-push]
-        types_or: [lua, powershell, zsh, shell, json, toml, plist, yaml]
+        types_or: [lua, powershell, zsh, shell, javascript, json, toml, plist, yaml]
       - id: push-gate
         name: push gate (a finished tests/run.sh --strict log for the pushed tree)
         # Never runs the suite; it names the longrun command to start. No skip switch by design.
