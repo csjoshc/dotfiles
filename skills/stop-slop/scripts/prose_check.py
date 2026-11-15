@@ -71,13 +71,14 @@ THINKERS = frozenset("he she who that which one user developer reviewer engineer
                      "anyone author reader operator owner customer finance".split())
 
 BE = r"(?:is|are|was|were|be|been|being|am)"
-IRREGULAR = ("been|done|gone|known|made|written|taken|given|seen|shown|sent|set|kept|held|built|found|lost|run|put"
+IRREGULAR = ("been|done|gone|known|made|written|taken|given|seen|shown|sent|set|kept|held|built|found|lost|read|run|put"
              "|cut|left|met|paid|sold|told|thought|bought|brought|caught|taught|broken|chosen|driven|fallen|forgotten"
              "|frozen|hidden|spoken|stolen|thrown|begun|drawn|grown|shut|split|spread|stuck|struck|won|understood"
              "|withdrawn|overridden|rewritten")
 PARTICIPLE = rf"(?:\w+ed|{IRREGULAR})"
 PASSIVE = re.compile(rf"\b{BE}\s+(?:not\s+)?(?:\w+ly\s+)?{PARTICIPLE}\b", re.I)
-PERFECT = re.compile(rf"\b(?:has|have|had)\s+(?:not\s+)?(?:\w+ly\s+)?{PARTICIPLE}\b", re.I)
+# `read` after have is most often a noun ("have read access"), so the perfect leaves it out.
+PERFECT = re.compile(rf"\b(?:has|have|had)\s+(?:not\s+)?(?:\w+ly\s+)?(?!read\b){PARTICIPLE}\b", re.I)
 PROGRESSIVE = re.compile(rf"\b{BE}\s+(?:not\s+)?(?:\w+ly\s+)?\w+ing\b", re.I)
 # A gerund after a preposition, or a participle clause after a comma ("after restarting", ", causing").
 ING = re.compile(r"(?:\b(?:by|after|before|when|while|without|for|of|on|in|from|instead of)\s+|,\s+)(\w{2,}ing)\b", re.I)
@@ -246,10 +247,11 @@ def main(argv: list[str] | None = None) -> int:
     total, unreadable = 0, False
     for path in args.paths:
         try:
-            # utf-8-sig drops a byte order mark, which would hide the frontmatter fence.
-            source = sys.stdin.read() if path == "-" else Path(path).read_text(encoding="utf-8-sig", errors="replace")
-        except OSError as error:
-            print(f"prose-check: cannot read {path}: {error.strerror or error}", file=sys.stderr)
+            raw = sys.stdin.buffer.read() if path == "-" else Path(path).read_bytes()
+            source = raw.decode("utf-8-sig")  # drops a byte order mark, which would hide the frontmatter fence
+        except (OSError, UnicodeDecodeError) as error:
+            reason = "not UTF-8 text" if isinstance(error, UnicodeDecodeError) else error.strerror or str(error)
+            print(f"prose-check: cannot read {path}: {reason}", file=sys.stderr)
             unreadable = True
             continue
         findings = check(source, args.mode)

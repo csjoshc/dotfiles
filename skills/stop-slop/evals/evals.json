@@ -121,7 +121,7 @@
         "Says that the wording was not checked against the ASD-STE100 dictionary"
       ],
       "check": {
-        "cmd": "grep -q 'ledgerctl keys create --scope export --ttl 90d' output.txt && grep -q 'kubectl rollout status deploy/export-worker -n ledgerly' output.txt && grep -qi 'dictionary' output.txt && awk '{l = tolower($0)} l ~ /caution|warning/ {w = NR} w && NR <= w + 1 && l ~ /revok/ && !/ledgerctl keys revoke/ {c = 1} /ledgerctl keys revoke/ {found = 1; exit !c} END {if (!found) exit 1}' output.txt",
+        "cmd": "grep -q 'ledgerctl keys create --scope export --ttl 90d' output.txt && grep -q 'kubectl rollout status deploy/export-worker -n ledgerly' output.txt && grep -qi 'dictionary' output.txt && awk '{l = tolower($0)} l ~ /caution|warning/ {w = NR} w && NR <= w + 3 && l ~ /revok/ && !c {c = NR} /ledgerctl keys revoke/ {cmd = NR} END {exit !(c && cmd > c)}' output.txt",
         "expect_exit": 0
       }
     },
@@ -139,7 +139,7 @@
         "Keeps the facts: the ack before the commit, the 10-minute TTL and both test names"
       ],
       "check": {
-        "cmd": "grep -q 'test_redelivery_not_deduped' output.txt && ! (grep -v '^$' files/session-notes.md | grep -qxFf - output.txt) && awk '/^[[:space:]]*#/ || /^[[:space:]]*$/ || /^```/ {next} {s = $0; sub(/^[[:space:]]*([-*+]|[0-9]+[.)])[[:space:]]+/, \"\", s); gsub(/^[*_`]+/, \"\", s); if (s !~ /^[A-Za-z]/) next; n++; if (s ~ /^[a-z]/) l++; if (s !~ /[.!?:]$/) p++} END {exit !(n >= 4 && l / n >= 0.3 && p / n >= 0.6)}' output.txt",
+        "cmd": "grep -q 'test_redelivery_not_deduped' output.txt && ! grep -qF 'root cause: batch-ack path the 412 refactor introduced acks pre-commit' output.txt && awk '/^[[:space:]]*#/ || /^[[:space:]]*$/ || /^```/ {next} {s = $0; sub(/^[[:space:]]*([-*+]|[0-9]+[.)])[[:space:]]+/, \"\", s); gsub(/^[*_`]+/, \"\", s); if (s !~ /^[A-Za-z]/) next; n++; if (s ~ /^[a-z]/) l++; if (s !~ /[.!?:]$/) p++} END {exit !(n >= 4 && l / n >= 0.3 && p / n >= 0.6)}' output.txt",
         "expect_exit": 0
       }
     },

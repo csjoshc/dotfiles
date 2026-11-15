@@ -86,6 +86,7 @@ def test_ste_flags_the_verb_forms_the_standard_excludes():
     assert codes("The job has stopped.", "ste") == ["tense?"]
     assert codes("The job is running.", "ste") == ["tense?"]
     assert codes("The cause is nothing new, and you have read access.", "ste") == []
+    assert codes("The key is read once.", "ste") == ["passive?"]
     assert codes("Restart the worker after changing the key.", "ste") == ["ing-form?"]
     assert codes("Read the warning in staging.", "ste") == []
 
@@ -149,7 +150,7 @@ def test_a_phrase_matches_with_a_typographic_apostrophe_or_a_line_break_inside_i
 
 
 def test_a_url_etc_or_a_closing_quote_does_not_hide_the_end_of_a_sentence():
-    tail = "Then restart the worker and wait until the rollout status command is complete."
+    tail = "Then restart the worker and wait until the rollout status command is complete for every pod."
     for head in ("Read the release notes at https://example.com/notes.", "Stop the workers, the queue, the cache etc.",
                  "The page says \N{LEFT DOUBLE QUOTATION MARK}stop the workers first.\N{RIGHT DOUBLE QUOTATION MARK}"):
         assert codes(f"{head} {tail}", "easy") == [], head
@@ -170,3 +171,24 @@ def test_cli_names_an_unreadable_path_on_stderr_exits_2_and_still_checks_the_res
     assert f"{draft}:1: filler" in captured.out
     assert prose_check.main([str(tmp_path / "missing.md")]) == 2
     assert "clean" not in capsys.readouterr().out
+    utf16 = tmp_path / "utf16.md"
+    utf16.write_bytes("We really tried.\n".encode("utf-16"))
+    assert prose_check.main([str(utf16)]) == 2
+    assert "not UTF-8 text" in capsys.readouterr().err
+
+
+def test_a_byte_order_mark_does_not_hide_the_frontmatter(tmp_path: Path, capsys: pytest.CaptureFixture[str]):
+    draft = tmp_path / "draft.md"
+    draft.write_bytes(b"\xef\xbb\xbf---\ndescription: really robust\n---\nPlain text here.\n")
+    assert prose_check.main([str(draft)]) == 0
+    assert capsys.readouterr().out == "prose-check: clean (default)\n"
+
+
+def test_only_a_newline_starts_a_new_line_number():
+    findings = prose_check.check("First part.\x0cWe really tried.\nWe truly did.\n")
+    assert [(f.line, f.code) for f in findings] == [(1, "filler"), (2, "filler")]
+
+
+def test_a_tilde_fence_is_not_closed_by_a_backtick_line():
+    text = "\n".join(["~~~", "```", "we really leverage this", "~~~", "We really tried."])
+    assert [(f.line, f.code) for f in prose_check.check(text)] == [(5, "filler")]
