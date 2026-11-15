@@ -197,7 +197,7 @@ The `skills/` subtree of the dotfiles checkout is the shared source; tool-specif
 - [ ] Local `STANDARDS.md` indexes the global one, with project decisions merged (0).
 - [ ] Static analysis enforced via git commit hooks (use existing hook framework if present; otherwise `pre-commit` for Python and/or `husky` for npm). “Run everything” commands documented.
 - [ ] `AGENTS.md` stays at or under 200 lines, with no README duplicates or uncited claims.
-- [ ] `AGENTS.md` has the stack preamble, exclusion paths and STANDARDS.md reference, then exactly one each of Git workflow, Code comments and Engineering principles, in that order.
+- [ ] `AGENTS.md` has the stack preamble with its exclusion paths, then exactly one each of Git workflow, Code comments and Engineering principles in that order, and a STANDARDS.md reference.
 - [ ] `core-agent-behavior.mdc` has `alwaysApply: true`; `.cursorignore` has Universal plus each detected stack's block (paste missing blocks if the tool cannot write it); no `.cursorrules` remains.
 - [ ] Cross-tool shims (`.windsurfrules`, `.clinerules`) exist if multi-tool support was requested or defaulted.
 - [ ] Project skill links (`.agents/skills/`, plus `.claude/skills/` for Claude Desktop) exist and are gitignored, and links match [shared/SYMLINK_MAP.md](../shared/SYMLINK_MAP.md).
