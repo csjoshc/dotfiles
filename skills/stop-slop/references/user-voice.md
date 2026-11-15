@@ -9,7 +9,7 @@ Take a sample only from text that the user typed. A large pasted block or a page
 
 - Start with the subject or the action. No warm-up line and no closing line.
 - State the main point first and its limit second. A sentence rarely opens with `While` or `Although`.
-- Give the reason with `since`, `so` or `because`, in its own clause. Parentheses hold only a side fact.
+- Give the reason with `since`, `so` or `because`.
 - Plain verbs lead: use, add, handle, focus on. `very`, `really` and `simply` stay out.
 - `we` for what the system or the team does, `I` for a personal choice or doubt.
 - One name for one thing, from the first use to the last.
@@ -23,13 +23,14 @@ Take a sample only from text that the user typed. A large pasted block or a page
 - Join with a spaced hyphen for a reason or an aside: `cache miss - request goes to origin`. A slash holds alternatives: `request / response`.
 - Define a term as `**Term** - what it does`. State a tradeoff as `good for X but bad for Y`.
 - Keep `e.g.`, `i.e.`, `etc`, `vs`, arrows and inline arithmetic: `10M users x 2 KB = ~20 GB`. Shorthand stays unexplained.
-- A clause with a verb keeps `the` and `a`: `the client keeps sending requests`. Only a verbless fragment drops them: `single point of failure`.
+- A clause with a verb keeps `the` and `a`: `the worker retries each failed job`. Only a verbless fragment drops them: `no shared state`.
 
 ## For a technical reader (PR, message, report, design page)
 
 - Open with the decision or the status, then what you need from the reader.
 - Full sentences with capitals and periods, most under 20 words. A long document keeps that length, and its sentences do not each open with a connective.
-- Keep the terms of the field. Explain a project name or an internal label once.
+- Keep the terms of the field. Explain an established project name once; an internal label gives way to its meaning.
+- A reason gets its own clause. Parentheses hold only a side fact.
 - Contractions and `e.g.` are fine. One spaced hyphen at most in a paragraph.
 
 ## For a non-technical reader

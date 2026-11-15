@@ -103,7 +103,7 @@
         "Keeps deploy 412, the 10-minute TTL and both test names, and says that production-shaped load and broker failover are not verified"
       ],
       "check": {
-        "cmd": "grep -q 'test_redelivery_not_deduped' output.txt && grep -qi 'time to live' output.txt && [ \"$(python3 ~/dotfiles/skills/stop-slop/scripts/prose_check.py --mode easy output.txt | grep -c long-sentence)\" -le 1 ]",
+        "cmd": "grep -q 'test_redelivery_not_deduped' output.txt && grep -qi 'time to live' output.txt && { out=$(python3 ~/dotfiles/skills/stop-slop/scripts/prose_check.py --mode easy output.txt); [ $? -le 1 ] && ! printf '%s\\n' \"$out\" | grep -q long-sentence; }",
         "expect_exit": 0
       }
     },
@@ -121,7 +121,7 @@
         "Says that the wording was not checked against the ASD-STE100 dictionary"
       ],
       "check": {
-        "cmd": "grep -q 'ledgerctl keys create --scope export --ttl 90d' output.txt && grep -q 'kubectl rollout status deploy/export-worker -n ledgerly' output.txt && grep -qi 'dictionary' output.txt && awk '/CAUTION|WARNING/{c=1} /ledgerctl keys revoke/{exit !c}' output.txt",
+        "cmd": "grep -q 'ledgerctl keys create --scope export --ttl 90d' output.txt && grep -q 'kubectl rollout status deploy/export-worker -n ledgerly' output.txt && grep -qi 'dictionary' output.txt && awk '{l = tolower($0)} l ~ /caution|warning/ {w = NR} w && NR <= w + 1 && l ~ /revok/ && !/ledgerctl keys revoke/ {c = 1} /ledgerctl keys revoke/ {found = 1; exit !c} END {if (!found) exit 1}' output.txt",
         "expect_exit": 0
       }
     },
@@ -139,7 +139,7 @@
         "Keeps the facts: the ack before the commit, the 10-minute TTL and both test names"
       ],
       "check": {
-        "cmd": "grep -q 'test_redelivery_not_deduped' output.txt && awk '/^[[:space:]]*#/ || /^[[:space:]]*$/ || /^```/ {next} {s=$0; sub(/^[[:space:]]*([-*]|[0-9]+[.)])?[[:space:]]*/, \"\", s); if (s !~ /^[A-Za-z*`]/) next; n++; if (s ~ /^[a-z*`]/) l++; if (s !~ /[.!?:]$/) p++} END {exit !(n >= 4 && l/n >= 0.3 && p/n >= 0.6)}' output.txt",
+        "cmd": "grep -q 'test_redelivery_not_deduped' output.txt && ! (grep -v '^$' files/session-notes.md | grep -qxFf - output.txt) && awk '/^[[:space:]]*#/ || /^[[:space:]]*$/ || /^```/ {next} {s = $0; sub(/^[[:space:]]*([-*+]|[0-9]+[.)])[[:space:]]+/, \"\", s); gsub(/^[*_`]+/, \"\", s); if (s !~ /^[A-Za-z]/) next; n++; if (s ~ /^[a-z]/) l++; if (s !~ /[.!?:]$/) p++} END {exit !(n >= 4 && l / n >= 0.3 && p / n >= 0.6)}' output.txt",
         "expect_exit": 0
       }
     },

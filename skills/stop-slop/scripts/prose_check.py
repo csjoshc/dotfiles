@@ -5,11 +5,13 @@
 
 Report only; it never edits. A finding is a place to look, not a verdict: the script cannot parse grammar,
 so a code that ends in `?` marks a guess. Code blocks, tables, headings, frontmatter and quoted text are skipped.
-default  em dashes and the stock phrases, watch words and filler that references/patterns.md calls strong tells.
+default  em dashes, and this file's short lists of stock phrases, watch words and filler (references/patterns.md
+         has the full set).
 easy     default, plus sentences over 20 words, a clause that drops `that` before a pronoun subject, and a
          mental-state verb on a subject that cannot think ("the function assumes").
 ste      default, plus the ASD-STE100 limits a script can count: 20 words in a numbered step, 25 in any other
          sentence, 6 sentences in a paragraph, contractions, and passive, perfect, progressive and `-ing` forms.
+A path that cannot be read is named on stderr, and the run then exits 2.
 Two runs per text: the first footer asks for a rerun with --final, and the --final footer says to stop editing.
 """
 from __future__ import annotations
@@ -44,7 +46,7 @@ FORMULA = re.compile(
     r"\bnot (?:just|only|merely|simply) [^.;:\n]{1,60}?,? but\b"
     r"|\b(?:is|was|are|were)(?:n't| not) (?:just |only |about )?[^.!?\n]{1,50}[.!?] (?:It|They|That|This)(?:'s|'re| is| are| was)\b",
     re.I)
-QUOTED = re.compile(r'"[^"\n]{1,200}"|“[^”\n]{1,200}”')
+QUOTED = re.compile(r'"[^"]{1,200}"|“[^”]{1,200}”')
 
 SUBORDINATORS = frozenset("if when once after before because while since unless until although though as so that "
                           "whether whenever where and but or then".split())
@@ -62,14 +64,14 @@ VERB_AFTER_NOUN = re.compile(
     r"\w+(?:s|ed)|caught|found|made|wrote|sent|took|gave|built|held|kept|ran|saw|read|set|put|got|had|did|can|will"
     r"|would|must|should|could|may|might|was|were", re.I)
 MENTAL = re.compile(
-    r"([\w()`.-]+)\s+(?:(?:never|always|also|still|now|silently|simply|just|already|no longer)\s+)?"
+    r"(?<![\w()`.-])([\w()`.-]+)\s+(?:(?:never|always|also|still|now|silently|simply|just|already|no longer)\s+)?"
     r"(swallows|bites|chokes|complains|refuses|wants|knows|thinks|believes|assumes|decides|forgets|remembers|hopes"
     r"|cares|trusts|notices|realizes|pretends)\b")
 THINKERS = frozenset("he she who that which one user developer reviewer engineer person team nobody everyone someone "
                      "anyone author reader operator owner customer finance".split())
 
 BE = r"(?:is|are|was|were|be|been|being|am)"
-IRREGULAR = ("been|done|gone|known|made|written|taken|given|seen|shown|sent|set|kept|held|built|found|lost|read|run|put"
+IRREGULAR = ("been|done|gone|known|made|written|taken|given|seen|shown|sent|set|kept|held|built|found|lost|run|put"
              "|cut|left|met|paid|sold|told|thought|bought|brought|caught|taught|broken|chosen|driven|fallen|forgotten"
              "|frozen|hidden|spoken|stolen|thrown|begun|drawn|grown|shut|split|spread|stuck|struck|won|understood"
              "|withdrawn|overridden|rewritten")
@@ -85,8 +87,8 @@ ING_NOUNS = frozenset("staging logging warning setting string thing nothing anyt
                       "rendering king ring spring bring".split())
 CONTRACTION = re.compile(r"\b\w+(?:n't|'re|'ve|'ll)\b|\b(?:it|that|there|here|what|who|let|he|she)'s\b", re.I)
 
-ABBREVIATION = re.compile(r"\b(?:e\.g|i\.e|etc|vs|cf|Mr|Mrs|Dr|No|Fig|approx)\.", re.I)
-SENTENCE_END = re.compile(r"(?<=[.!?])[\"')\]]*\s+(?=[\"'(\[]*[A-Z0-9`])")
+ABBREVIATION = re.compile(r"\b(?:[Ee]\.g|[Ii]\.e|vs|cf|Mr|Mrs|Dr|Fig|approx)\.")
+SENTENCE_END = re.compile(r"(?<=[.!?])[\"'”’)\]]*\s+(?=[\"'“‘(\[]*[A-Z0-9`])")
 FENCE = re.compile(r"(`{3,}|~{3,})")
 ITEM = re.compile(r"(?:>\s*)*(?:[-*+]|(\d+[.)]))\s+(.*)")
 
@@ -107,13 +109,13 @@ class Finding:
 
 def _inline(text: str) -> str:
     text = re.sub(r"`[^`\n]+`", "CODE", text)
-    text = re.sub(r"!?\[([^\]\n]*)\]\([^)\n]*\)", r"\1", text)
-    text = re.sub(r"https?://\S+", "URL", text)
+    text = re.sub(r"!?\[([^\]\n]{0,300})\]\([^)\n]{0,500}\)", r"\1", text)
+    text = re.sub(r"https?://[^\s<>]*[^\s<>.,;:!?)\]]", "URL", text)
     return re.sub(r"(?<!\w)[*_]{1,3}(?=\S)|(?<=\S)[*_]{1,3}(?!\w)", "", text)
 
 
 def blocks(source: str) -> Iterator[Block]:
-    lines = source.splitlines()
+    lines = [line.rstrip("\r") for line in source.split("\n")]  # splitlines() also breaks on form feeds
     skip_until = 0
     if lines and lines[0].strip() == "---" and "---" in (ln.strip() for ln in lines[1:]):
         skip_until = next(i for i, ln in enumerate(lines[1:], 2) if ln.strip() == "---")
@@ -132,9 +134,12 @@ def blocks(source: str) -> Iterator[Block]:
             yield Block(start, _inline("\n".join(current)), step)
             current = []
         if fence:
-            fence = "" if text.startswith(fence) else fence
+            # Only a bare run of the same character, at least as long, closes a fence (CommonMark).
+            closing = FENCE.fullmatch(text)
+            if closing and closing.group(1)[0] == fence[0] and len(closing.group(1)) >= len(fence):
+                fence = ""
         elif opened:
-            fence = opened.group(1)[:3]
+            fence = opened.group(1)
         elif item:
             start, step, current = number, bool(item.group(1)), [item.group(2)]
         elif not boundary:
@@ -169,7 +174,8 @@ def _word_before(sentence: str, offset: int) -> str:
     return before[-1].lower().strip(",;:(") if before else ""
 
 
-def _easy(sentence: str) -> Iterator[tuple[str, str]]:
+def _easy(sentence: str) -> Iterator[tuple[int, str, str]]:
+    """(offset in the sentence, code, message) for each guess."""
     for match in NO_RELATIVIZER.finditer(sentence):
         head = match.group(1).lower().split()
         # "the worker treats it as": a second head word in -s is a verb, so this is a plain clause.
@@ -181,20 +187,21 @@ def _easy(sentence: str) -> Iterator[tuple[str, str]]:
             verb_fits = any(word and VERB_AFTER_NOUN.fullmatch(word) for word in match.group(4, 5))
         if (verb_fits and not plain_clause and head[-1] not in TIME_NOUNS and not JOINERS.intersection(head)
                 and _word_before(sentence, match.start()) not in SUBORDINATORS):
-            yield "no-relativizer?", f"{_quote(match.group(0))}: add `that` or split the sentence"
+            yield match.start(), "no-relativizer?", f"{_quote(match.group(0))}: add `that` or split the sentence"
     for match in MENTAL.finditer(sentence):
         if match.group(1).lower() not in THINKERS:
-            yield "mental-verb?", f"{_quote(match.group(0))}: say literally what happens"
+            yield match.start(), "mental-verb?", f"{_quote(match.group(0))}: say literally what happens"
 
 
-def _ste(sentence: str) -> Iterator[tuple[str, str]]:
-    for code, pattern in (("contraction", CONTRACTION), ("passive?", PASSIVE), ("tense", PERFECT),
-                          ("tense", PROGRESSIVE)):
+def _ste(sentence: str) -> Iterator[tuple[int, str, str]]:
+    for code, pattern in (("contraction", CONTRACTION), ("passive?", PASSIVE), ("tense?", PERFECT),
+                          ("tense?", PROGRESSIVE)):
         for match in pattern.finditer(sentence):
-            yield code, _quote(match.group(0))
+            if pattern is not PROGRESSIVE or match.group(0).split()[-1].lower() not in ING_NOUNS:
+                yield match.start(), code, _quote(match.group(0))
     for match in ING.finditer(sentence):
         if match.group(1).lower() not in ING_NOUNS:
-            yield "ing-form?", _quote(match.group(0).lstrip(", "))
+            yield match.start(1), "ing-form?", _quote(match.group(0).lstrip(", "))
 
 
 def check(source: str, mode: str = "default") -> list[Finding]:
@@ -203,11 +210,14 @@ def check(source: str, mode: str = "default") -> list[Finding]:
         def line_at(offset: int, block: Block = block) -> int:
             return block.line + block.text.count("\n", 0, offset)
 
-        unquoted = QUOTED.sub(lambda m: '"' + " " * (len(m.group(0)) - 2) + '"', block.text)
-        for offset in (i for i, ch in enumerate(block.text) if ch == "—"):
-            findings.append(Finding(line_at(offset), "em-dash", "use a comma, a colon or two sentences"))
+        # Same length as block.text, so offsets still map to lines: quoted text blanked, wrapped lines joined
+        # and typographic apostrophes made plain, so one pattern matches each phrase.
+        flat = QUOTED.sub(lambda m: m.group(0)[0] + " " * (len(m.group(0)) - 2) + m.group(0)[-1], block.text)
+        flat = flat.replace("\n", " ").replace("’", "'")
+        for offset in (i for i, ch in enumerate(flat) if ch == "—"):
+            findings.append(Finding(line_at(offset), "em-dash", "use a comma or two sentences"))
         for code, pattern in (("stock-phrase", STOCK), ("watch-word", WATCH), ("filler", FILLER), ("formula", FORMULA)):
-            findings.extend(Finding(line_at(m.start()), code, _quote(m.group(0))) for m in pattern.finditer(unquoted))
+            findings.extend(Finding(line_at(m.start()), code, _quote(m.group(0))) for m in pattern.finditer(flat))
         if mode == "default":
             continue
         cap = CAPS[mode][0 if block.step else 1]
@@ -220,22 +230,28 @@ def check(source: str, mode: str = "default") -> list[Finding]:
             line = line_at(offset + len(sentence) - len(sentence.lstrip()))
             if words > cap:
                 findings.append(Finding(line, "long-sentence", f"{words} words (cap {cap}): {_quote(sentence)}"))
-            guesses = (_easy if mode == "easy" else _ste)(unquoted[offset:offset + len(sentence)])
-            findings.extend(Finding(line, code, message) for code, message in guesses)
+            guesses = (_easy if mode == "easy" else _ste)(flat[offset:offset + len(sentence)])
+            findings.extend(Finding(line_at(offset + at), code, message) for at, code, message in guesses)
         if mode == "ste" and count > MAX_PARAGRAPH:
             findings.append(Finding(block.line, "long-paragraph", f"{count} sentences (cap {MAX_PARAGRAPH})"))
     return sorted(findings, key=lambda f: f.line)
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
+    parser = argparse.ArgumentParser(description="Mechanical prose checks; report only.")
     parser.add_argument("--mode", choices=("default", "easy", "ste"), default="default")
     parser.add_argument("--final", action="store_true", help="second and last run for this text")
     parser.add_argument("paths", nargs="+", help="files to check; - reads stdin")
     args = parser.parse_args(argv)
-    total = 0
+    total, unreadable = 0, False
     for path in args.paths:
-        source = sys.stdin.read() if path == "-" else Path(path).read_text(encoding="utf-8")
+        try:
+            # utf-8-sig drops a byte order mark, which would hide the frontmatter fence.
+            source = sys.stdin.read() if path == "-" else Path(path).read_text(encoding="utf-8-sig", errors="replace")
+        except OSError as error:
+            print(f"prose-check: cannot read {path}: {error.strerror or error}", file=sys.stderr)
+            unreadable = True
+            continue
         findings = check(source, args.mode)
         total += len(findings)
         for finding in findings[:MAX_FINDINGS]:
@@ -243,11 +259,14 @@ def main(argv: list[str] | None = None) -> int:
         if len(findings) > MAX_FINDINGS:
             print(f"{path}: +{len(findings) - MAX_FINDINGS} more")
     if not total:
-        print(f"prose-check: clean ({args.mode})")
+        if not unreadable:
+            print(f"prose-check: clean ({args.mode})")
     elif args.final:
         print(f"prose-check: {total} left ({args.mode}). Final run: stop editing and report these.")
     else:
         print(f"prose-check: {total} to inspect ({args.mode}). Fix the real problems, then rerun once with --final.")
+    if unreadable:
+        return 2
     return 1 if total else 0
 
 

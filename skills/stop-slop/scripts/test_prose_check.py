@@ -29,7 +29,7 @@ def test_code_tables_headings_frontmatter_and_quoted_text_are_skipped():
     text = "\n".join([
         "---", "description: really robust", "---", "# A really robust heading", "",
         "```", "leverage = really", "```", "", "| really | robust |", "|---|---|", "",
-        'Cut "let that sink in" and the word "really" when they add nothing.', "Call `leverage_really()` here."])
+        'Cut "let that sink in" and the word "really" when they add nothing.', "Run `we really leverage this` here."])
     assert codes(text, "easy") == []
 
 
@@ -56,9 +56,10 @@ def test_easy_flags_a_clause_that_drops_its_relativizer(sentence: str):
 
 @pytest.mark.parametrize("sentence", [
     "Open the file that you edited.",
-    "When the job ran it wrote a row.",
-    "The worker treats it as a duplicate.",
-    "Every night we run the export.",
+    "When the job ran it wrote a row.",  # the head follows a subordinator
+    "Now the worker drops it again.",  # a second head word in -s is a verb
+    "The first time you run it, it asks for a key.",  # a time noun is no antecedent
+    "Give the user the file path today.",  # no verb follows the second noun
     "This is a private network that you control.",
     "Nothing in the network is public unless you expose it.",
 ])
@@ -82,8 +83,9 @@ def test_ste_caps_a_numbered_step_at_20_words_and_other_sentences_at_25():
 def test_ste_flags_the_verb_forms_the_standard_excludes():
     assert codes("Don't stop the job.", "ste") == ["contraction"]
     assert codes("The key is shown once.", "ste") == ["passive?"]
-    assert codes("The job has stopped.", "ste") == ["tense"]
-    assert codes("The job is running.", "ste") == ["tense"]
+    assert codes("The job has stopped.", "ste") == ["tense?"]
+    assert codes("The job is running.", "ste") == ["tense?"]
+    assert codes("The cause is nothing new, and you have read access.", "ste") == []
     assert codes("Restart the worker after changing the key.", "ste") == ["ing-form?"]
     assert codes("Read the warning in staging.", "ste") == []
 
@@ -118,3 +120,53 @@ def test_cli_lists_at_most_20_findings_per_file(tmp_path: Path, capsys: pytest.C
     assert prose_check.main([str(draft)]) == 1
     out = capsys.readouterr().out.splitlines()
     assert len(out) == prose_check.MAX_FINDINGS + 2 and out[-2].endswith("+5 more") and "25 to inspect" in out[-1]
+
+
+def words(count: int) -> str:
+    return "Alpha " + " ".join(["beta"] * (count - 1)) + "."
+
+
+def test_the_caps_are_exactly_20_and_25_words():
+    assert codes(words(20), "easy") == [] and codes(words(21), "easy") == ["long-sentence"]
+    assert codes(f"1. {words(20)}", "ste") == [] and codes(f"1. {words(21)}", "ste") == ["long-sentence"]
+    assert codes(words(25), "ste") == [] and codes(words(26), "ste") == ["long-sentence"]
+
+
+def test_a_longer_fence_is_not_closed_by_a_shorter_one_inside_it():
+    text = "\n".join(["````markdown", "```python", "we really leverage this", "```", "we truly do", "````", "We really tried."])
+    assert [(f.line, f.code) for f in prose_check.check(text)] == [(7, "filler")]
+
+
+def test_quoted_text_is_skipped_for_em_dashes_and_across_a_line_break():
+    assert codes('He said "wait \N{EM DASH} what" and left.') == []
+    assert codes('The log says "it really\nworks" each time.') == []
+
+
+def test_a_phrase_matches_with_a_typographic_apostrophe_or_a_line_break_inside_it():
+    assert codes("Here\N{RIGHT SINGLE QUOTATION MARK}s the thing about queues.") == ["stock-phrase"]
+    assert codes("Now let that\nsink in for a moment.") == ["stock-phrase"]
+    assert codes("Don\N{RIGHT SINGLE QUOTATION MARK}t stop the job.", "ste") == ["contraction"]
+
+
+def test_a_url_etc_or_a_closing_quote_does_not_hide_the_end_of_a_sentence():
+    tail = "Then restart the worker and wait until the rollout status command is complete."
+    for head in ("Read the release notes at https://example.com/notes.", "Stop the workers, the queue, the cache etc.",
+                 "The page says \N{LEFT DOUBLE QUOTATION MARK}stop the workers first.\N{RIGHT DOUBLE QUOTATION MARK}"):
+        assert codes(f"{head} {tail}", "easy") == [], head
+
+
+def test_a_sentence_level_finding_reports_the_line_of_its_match():
+    findings = prose_check.check("The export reads each row and\nthen opens the file you edited.\n", "easy")
+    assert [(f.line, f.code) for f in findings] == [(2, "no-relativizer?")]
+
+
+def test_cli_names_an_unreadable_path_on_stderr_exits_2_and_still_checks_the_rest(
+        tmp_path: Path, capsys: pytest.CaptureFixture[str]):
+    draft = tmp_path / "draft.md"
+    draft.write_text("We really tried.\n")
+    assert prose_check.main([str(tmp_path / "missing.md"), str(draft)]) == 2
+    captured = capsys.readouterr()
+    assert "cannot read" in captured.err and "missing.md" in captured.err
+    assert f"{draft}:1: filler" in captured.out
+    assert prose_check.main([str(tmp_path / "missing.md")]) == 2
+    assert "clean" not in capsys.readouterr().out
