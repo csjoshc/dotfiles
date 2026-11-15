@@ -69,11 +69,14 @@ def render(mode="dark", home=None):
     # Borders are one cell wide with no dim setting: a bright accent against inactive borders in
     # mantle, the palette colour nearest the pane background, is the only way to mark the active pane.
     # Latte skips the swap: surface1-as-mantle would wash the tab row and borders into the light bar.
+    # Light accents with blue, not ink-sky: a teal border next to a surface1 one reads as the same
+    # mid-tone on the paper background, and Latte blue is the "active" colour the backups already use.
     colors["active_row_bg"] = colors["surface1"]
     if mode != "light":
         colors["surface1"] = colors["mantle"]
+    accent = colors["blue"] if mode == "light" else colors["sky"]
     lines.extend([
-        "[ui]", f"accent = {json.dumps(colors['sky'])}", 'agent_panel_sort = "priority"', 'tab_bar_position = "bottom"',
+        "[ui]", f"accent = {json.dumps(accent)}", 'agent_panel_sort = "priority"', 'tab_bar_position = "bottom"',
         # Runs on the Herdr server with the focused pane's context; tab_status.sh prints "cwd · branch".
         'tab_bar_right = [{ type = "command", command = ' + json.dumps(str(ROOT / "tab_status.sh")) +
         ', interval_seconds = 2, timeout_seconds = 2 }]',

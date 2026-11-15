@@ -92,7 +92,9 @@ def test_active_pane_stands_out_against_dimmed_inactive_borders():
     palette = json.loads((ROOT.parent / "theme/palette.json").read_text())
     dark, light = (tomllib.loads(module.render(mode)) for mode in ("dark", "light"))
     assert dark["ui"]["accent"] == palette["catppuccin_mocha"]["sky"]
-    assert light["ui"]["accent"] == palette["latte_ink"]["sky"]
+    # Latte ink-sky teal reads as the same mid-tone as inactive surface1 borders on the paper
+    # background; light uses the backups' shared "active" blue instead.
+    assert light["ui"]["accent"] == palette["catppuccin_latte"]["blue"]
     assert dark["theme"]["custom"]["surface1"] == palette["catppuccin_mocha"]["mantle"]
     # Light keeps Latte's true surface1 so inactive tabs and borders stay readable on the bar.
     assert light["theme"]["custom"]["surface1"] == palette["catppuccin_latte"]["surface1"]
