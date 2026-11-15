@@ -53,20 +53,21 @@ def _palette() -> tuple[dict[str, str], dict[str, str]]:
         return dark, light
 
 
-def colour_variables() -> str:
+def colour_variables(scope: str = ":root") -> str:
     """The palette as CSS variables, dark and light: the one place a page av writes gets its colours.
     The shell's stylesheet starts with it, and so does a page av writes for a frame (diff.py), where
-    no stylesheet of the shell reaches."""
+    no stylesheet of the shell reaches. `scope` is the selector they are set on: a page's root, or
+    the host of a shadow tree, whose variables stay out of the page around it."""
     d, l = _palette()
     return f"""
-:root {{
+{scope} {{
   --bg: {d["base"]}; --bg2: {d["mantle"]}; --s0: {d["surface0"]}; --s1: {d["surface1"]};
   --fg: {d["text"]}; --dim: {d["subtext0"]}; --accent: {d["blue"]}; --hi: {d["mauve"]};
   --ok: {d["green"]}; --err: {d["red"]};
   --btn: var(--accent); --on-btn: var(--bg);
 }}
 @media (prefers-color-scheme: light) {{
-  :root {{
+  {scope} {{
     --bg: {l["base"]}; --bg2: {l["mantle"]}; --s0: {l["surface0"]}; --s1: {l["surface1"]};
     --fg: {l["text"]}; --dim: {l["subtext0"]}; --accent: {l["blue"]}; --hi: {l["mauve"]};
     --ok: {l["green"]}; --err: {l["red"]};
@@ -77,8 +78,27 @@ def colour_variables() -> str:
 """
 
 
+# How what the user points at is marked: an outline around the element a click would point at, and a
+# tinted box over the target of each draft. The marks lie in a layer over the window that takes no
+# clicks, so nothing of the page under it is changed. The shell draws them for a doc, and the bridge
+# for a framed page.
+_MARKS = """
+.av-marks { position: fixed; inset: 0; overflow: hidden; pointer-events: none; z-index: 2147483646; }
+.av-mark { position: absolute; box-sizing: border-box; border-radius: 3px; }
+.av-hover { outline: 2px solid var(--accent); }
+.av-draft { background: color-mix(in srgb, var(--hi) 35%, transparent); outline: 2px solid var(--hi); }
+"""
+
+
+def marks_style() -> str:
+    """The stylesheet of the overlay the bridge draws in a framed page: the palette and the rules of
+    the marks. The content port sends it with the bridge tag, since a frame is on another origin and
+    reads no stylesheet of the shell. The overlay is a shadow tree, so the colours are set on its host."""
+    return colour_variables(":host") + _MARKS
+
+
 def _css() -> str:
-    return f"""{colour_variables()}
+    return f"""{colour_variables()}{_MARKS}
 .av-body {{ background: var(--bg); color: var(--fg); font: 16px/1.6 -apple-system, sans-serif;
   margin: 0; display: flex; }}
 /* The frame an HTML page runs in fills what the panel leaves. A page that sets no background shows the
@@ -147,7 +167,7 @@ def _css() -> str:
   font: inherit; font-size: 13px; resize: none; }}
 #av-form button, #av-comment button {{ background: var(--btn); color: var(--on-btn); border: 0;
   padding: 0 1em; cursor: pointer; font-weight: 600; }}
-#av-comment {{ position: fixed; z-index: 99999; background: var(--s0); border-radius: 6px;
+#av-comment {{ position: fixed; z-index: 2147483647; background: var(--s0); border-radius: 6px;
   padding: .5em; box-shadow: 0 4px 16px rgba(0,0,0,.4); display: none; width: 280px; }}
 #av-comment textarea {{ width: 100%; box-sizing: border-box; background: var(--bg); color: var(--fg);
   border: 1px solid var(--s1); border-radius: 4px; font: inherit; font-size: 13px; padding: .4em; }}
@@ -209,9 +229,10 @@ _PANEL_HTML = """
 def _client(signed_id: str) -> str:
     """The script tag for the client. A module, so it runs once the panel is parsed and
     can read the URL it was loaded from. The tag also carries what the client must know about
-    requests, which only the kinds registry defines: the caps and the panel's labels."""
+    requests, which only the kinds registry defines: the caps, the panel's labels, and the
+    arguments that sum up what a request points at."""
     src = f"/p/{urllib.parse.quote(signed_id, safe='')}/client/shell.js"
-    data = escape(json.dumps({"limits": kinds.LIMITS, "labels": kinds.LABELS}))
+    data = escape(json.dumps({"limits": kinds.LIMITS, "labels": kinds.LABELS, "summaries": kinds.SUMMARIES}))
     return f'<script type="module" src="{src}" data-av-kinds="{data}"></script>'
 
 
@@ -236,8 +257,8 @@ def _shell(title: str, subject_html: str, signed_id: str, chat: bool) -> str:
 
 
 def doc_page(title: str, body_html: str, signed_id: str, chat: bool = True) -> str:
-    """The shell of a markdown doc, with the doc's rendered text in it."""
-    return _shell(title, f'<main class="av-doc">{body_html}</main>', signed_id, chat)
+    """The shell of a markdown doc, with the doc's rendered text in it and the layer its marks are drawn in."""
+    return _shell(title, f'<main class="av-doc">{body_html}</main><div class="av-marks"></div>', signed_id, chat)
 
 
 def framed_page(title: str, address: str, signed_id: str, chat: bool = True) -> str:

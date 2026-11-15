@@ -1,7 +1,7 @@
 // Capture: turning what the user pointed at into what a request carries, and what the shell and
 // the bridge in a framed page say to each other about it. A decision is a plain function with no
-// DOM in it, so node runs it in tests. What reads a page takes the page's nodes as arguments and
-// touches the DOM only when called, so node can still import this file.
+// DOM in it, so node runs it in tests. What reads a page, or draws over one, takes the page's nodes
+// as arguments and touches the DOM only when called, so node can still import this file.
 
 // The box that lays a text out: its nearest ancestor that is not a piece of a line. Two texts with
 // the same one share a run of inline text.
@@ -71,25 +71,261 @@ export function cutPassage(text, start, end, caps) {
   };
 }
 
+// The attributes a page names an element by, for its tests first and then for itself.
+const IDENTITY = ["data-testid", "data-test-id", "data-test", "data-cy", "data-qa", "name"];
+
+// A class a person wrote reads as words: lower-case words joined by - or _, or one camelCase word.
+// One with a digit or a hash in it (css-1q2w3e, sc-bdVaJa) is a build's, and the next build renames it.
+const meaningful = (name) => /^(?:[a-z]+(?:[-_]+[a-z]+)*|[A-Za-z][a-z]+(?:[A-Z][a-z]+)*)$/.test(name);
+
+const hex = (character) => `\\${character.codePointAt(0).toString(16)} `;
+// A name as a CSS identifier, as the browser's CSS.escape writes one. Node has no CSS.escape.
+const ident = (name) => name
+  .replace(/[^\w\u0080-\uffff-]/g, (character) => (character < " " || character === "\x7f" ? hex(character) : `\\${character}`))
+  .replace(/^(-?)(\d)/, (_, dash, digit) => dash + hex(digit))
+  .replace(/^-$/, "\\-");
+// A value as a CSS string.
+const cssString = (value) => `"${value.replace(/["\\]|[\0-\x1f\x7f]/g, (character) => (
+  character === '"' || character === "\\" ? `\\${character}` : hex(character)))}"`;
+
+const classesOf = (facts) => facts.classes.filter(meaningful).slice(0, 2).map((name) => `.${ident(name)}`);
+
+// The selectors an element can be named by without its place in the page, best first: its id, an
+// identity attribute, its first meaningful class and its first two.
+const named = (facts) => {
+  const tag = ident(facts.tag);
+  const classes = classesOf(facts);
+  return [
+    facts.id && `#${ident(facts.id)}`,
+    ...IDENTITY.filter((name) => facts.attributes[name]).map((name) => `${tag}[${name}=${cssString(facts.attributes[name])}]`),
+    classes.length > 0 && tag + classes[0],
+    classes.length > 1 && tag + classes.join(""),
+  ].filter(Boolean);
+};
+
+// The selector a request carries for an element, or null when none finds it alone. `chain` is the
+// element and then each of its ancestors up to the page's root, each as {tag, id, attributes, classes,
+// position}: `position` is its place among the children of its parent that have its tag, from 1, and 0
+// when it is the only one. `matches(selector)` says how many elements of the page a selector matches.
+// The first candidate that matches exactly one element is taken: a name of the element's own, then
+// a path of places down from its nearest ancestor that has such a name, and last from the root, so
+// an element with no name anywhere above it still gets one. One over `cap` is no candidate: cut, it
+// would find nothing.
+export function chooseSelector(chain, matches, cap) {
+  const alone = (selector) => selector.length <= cap && matches(selector) === 1;
+  let down = ""; // the places from the ancestor being tried down to the element
+  for (const [depth, facts] of chain.entries()) {
+    const root = depth === chain.length - 1;
+    const from = named(facts).find(alone) ?? (root ? ident(facts.tag) : null);
+    if (from && alone(from + down)) return from + down;
+    down = ` > ${ident(facts.tag)}${facts.position ? `:nth-of-type(${facts.position})` : ""}${down}`;
+  }
+  return null;
+}
+
+// The role a tag has when the page gives it none. A tag that is not here has none worth a line.
+const ROLES = {
+  a: "link", button: "button", form: "form", h1: "heading", h2: "heading", h3: "heading", h4: "heading",
+  h5: "heading", h6: "heading", img: "img", input: "textbox", "input:button": "button",
+  "input:checkbox": "checkbox", "input:radio": "radio", "input:submit": "button", li: "listitem",
+  main: "main", nav: "navigation", ol: "list", select: "combobox", table: "table", textarea: "textbox",
+  ul: "list",
+};
+
+// What a request says of an element beside its selector: its tag and text, and bounded facts for
+// the agent to find the code that renders it, each cut to its cap in `caps`. `facts` is what the
+// adapter read: {chain, text, role, type, names, heading, inside}. `chain` is as for chooseSelector;
+// `names` is what could name the element, best first; `inside` is the region around it as {tag, names},
+// or null. A run of white space is the page's layout, not its text: it reads as one space.
+export function describeElement(facts, caps) {
+  const clean = (text) => text.replace(/\s+/g, " ").trim();
+  const called = (names) => names.map(clean).find(Boolean) ?? "";
+  const [own] = facts.chain;
+  // The page's two outermost boxes say nothing of where an element is.
+  const path = facts.chain.filter((step, depth) => depth === 0 || !["html", "body"].includes(step.tag))
+    .map((step) => step.tag + (step.id ? `#${ident(step.id)}` : classesOf(step).join(""))).reverse().join(" > ");
+  const region = facts.inside && [facts.inside.tag, called(facts.inside.names)];
+  return {
+    tag: own.tag.slice(0, caps.tag),
+    text: clean(facts.text).slice(0, caps.text),
+    role: clean(facts.role || ROLES[`${own.tag}:${facts.type}`] || ROLES[own.tag] || "").slice(0, caps.role),
+    name: called(facts.names).slice(0, caps.name),
+    // The end of a path is the element and what is nearest to it: that end is kept.
+    path: path.slice(-caps.path),
+    heading: clean(facts.heading).slice(0, caps.heading),
+    inside: region ? (region[1] ? `${region[0]} "${region[1]}"` : region[0]).slice(0, caps.inside) : "",
+  };
+}
+
+// What a click on `clicked` points at in `page`, or null for the page's own background. In an SVG
+// drawing a shape says nothing by itself: the click points at the nearest group that holds text, a
+// box with its label, or else at the drawing as a whole.
+export function pickTarget(clicked, page) {
+  if (clicked === page || !page.contains(clicked)) return null;
+  let drawing = clicked.closest("svg");
+  if (!drawing) return clicked;
+  for (let outer = drawing; outer; outer = outer.parentElement.closest("svg")) drawing = outer;
+  for (let part = clicked; part !== drawing; part = part.parentElement) {
+    if (part.localName === "g" && part.textContent.trim()) return part;
+  }
+  return drawing;
+}
+
+// A part of a page with a name of its own, which says where an element in it is.
+const REGIONS = "article, aside, details, dialog, fieldset, figure, footer, form, header, main, nav, section, svg, table, [role=dialog]";
+
+// What a page calls an element, best first: its label, its alt text, its caption or heading, the
+// label of a form field, its title.
+const namesOf = (element) => {
+  const labelledBy = (element.getAttribute("aria-labelledby") ?? "").split(/\s+/).filter(Boolean)
+    .map((id) => element.ownerDocument.getElementById(id)?.textContent ?? "");
+  return [
+    element.getAttribute("aria-label"),
+    labelledBy.join(" "),
+    element.getAttribute("alt"),
+    element.querySelector(":scope > :is(legend, caption, figcaption, summary, title, h1, h2, h3, h4, h5, h6)")?.textContent,
+    element.labels?.[0]?.textContent,
+    element.getAttribute("title"),
+  ].map((name) => name ?? "");
+};
+
+// The adapter: reads an element of a page for chooseSelector and describeElement, and returns the
+// two parts of a `picked` message. The shell calls it on a doc and the bridge on a framed page, each
+// with its own `neverShown` (see shownText). `caps` is what the kinds registry allows an element.
+// No decision is made here: what is read goes to the two functions as it is.
+export function readElement(element, neverShown, caps) {
+  const page = element.ownerDocument;
+  const chain = [];
+  for (let step = element; step; step = step.parentElement) {
+    const alike = [...(step.parentElement?.children ?? [])].filter((child) => child.localName === step.localName);
+    chain.push({
+      tag: step.localName,
+      id: step.id,
+      attributes: Object.fromEntries(IDENTITY.map((name) => [name, step.getAttribute(name)])),
+      classes: [...step.classList],
+      position: alike.length > 1 ? alike.indexOf(step) + 1 : 0,
+    });
+  }
+  // A selector the page cannot parse matches nothing.
+  const matches = (selector) => { try { return page.querySelectorAll(selector).length; } catch { return 0; } };
+  const whole = page.createRange();
+  whole.selectNodeContents(element);
+  // The last heading that starts before the element: the one it reads under.
+  const above = [...page.querySelectorAll("h1, h2, h3, h4, h5, h6")]
+    .filter((heading) => heading.compareDocumentPosition(element) & Node.DOCUMENT_POSITION_FOLLOWING);
+  const region = element.parentElement?.closest(REGIONS);
+  const { tag, text, ...description } = describeElement({
+    chain,
+    text: shownText(element, neverShown, whole).text,
+    role: element.getAttribute("role") ?? "",
+    type: element.getAttribute("type") ?? "",
+    names: namesOf(element),
+    heading: above.at(-1)?.textContent ?? "",
+    inside: region ? { tag: region.localName, names: namesOf(region) } : null,
+  }, caps);
+  return { target: { selector: chooseSelector(chain, matches, caps.selector) ?? "", tag, text }, description };
+}
+
+// Draws the marks of an overlay: a box over each target a draft is about, and an outline around
+// the element a click would point at. A target is an element or a range of the page. `layer` lies
+// over the window and takes no clicks, so nothing of the page itself is changed. A target that has
+// left the page, or shows nothing, gets no box.
+export function drawMarks(layer, drafted, hovered) {
+  const boxes = (target, kind) => {
+    // An element is marked whole; a range by each line of its text.
+    const rects = target.nodeType ? [target.getBoundingClientRect()] : [...target.getClientRects()];
+    return rects.filter((rect) => rect.width > 0 && rect.height > 0).map((rect) => {
+      const box = layer.ownerDocument.createElement("div");
+      box.className = `av-mark av-${kind}`;
+      Object.assign(box.style, {
+        left: `${rect.left}px`, top: `${rect.top}px`, width: `${rect.width}px`, height: `${rect.height}px`,
+      });
+      return box;
+    });
+  };
+  layer.replaceChildren(...drafted.flatMap((target) => boxes(target, "draft")), ...(hovered ? boxes(hovered, "hover") : []));
+}
+
+// Calls `draw` whenever the marks may no longer be where their targets are: something scrolled,
+// the window was resized, or `root` changed size as its content was laid out again.
+export function onMoved(root, draw) {
+  const view = root.ownerDocument.defaultView;
+  view.addEventListener("scroll", draw, { capture: true, passive: true });
+  view.addEventListener("resize", draw);
+  new view.ResizeObserver(draw).observe(root);
+}
+
+// The two parts of a `picked` message, and the fields of each: what finds the element, and what is
+// said of it.
+const TARGET = ["selector", "tag", "text"];
+const DESCRIPTION = ["role", "name", "path", "heading", "inside"];
+
+// The fields of one part of a message, when the part holds each of them as a string within its
+// cap in `caps`; null when it does not.
+const strings = (part, fields, caps) => {
+  if (!part || typeof part !== "object") return null;
+  const within = fields.every((field) => typeof part[field] === "string" && part[field].length <= caps[field]);
+  return within ? Object.fromEntries(fields.map((field) => [field, part[field]])) : null;
+};
+
 // A message from a framed page as the shell takes it, or null for one it drops. Any script in the
-// frame can post one, so a message is page data: it is one of the three types the bridge sends, a
-// passage and its context are strings within `caps`, and only the fields of that shape come through.
+// frame can post one, so a message is page data: it is one of the four types the bridge sends, each
+// value it holds is a string within its cap, and only the fields of its shape come through. `caps`
+// is what the kinds registry allows each kind: {comment: {selection, prefix, suffix}, element: {...}}.
 export function bridgeMessage(data, caps) {
   if (!data || typeof data !== "object") return null;
   if (data.type === "ready" || data.type === "escape") return { type: data.type };
-  if (data.type !== "selected" || !data.passage || typeof data.passage !== "object") return null;
-  const { exact, prefix, suffix } = data.passage;
-  const within = (value, cap) => typeof value === "string" && value.length <= cap;
-  if (!within(exact, caps.selection) || !within(prefix, caps.prefix) || !within(suffix, caps.suffix)) return null;
-  // White space alone is nothing the agent could find.
-  return exact.trim() ? { type: "selected", passage: { exact, prefix, suffix } } : null;
+  if (data.type === "selected") {
+    const { selection, prefix, suffix } = caps.comment;
+    const passage = strings(data.passage, ["exact", "prefix", "suffix"], { exact: selection, prefix, suffix });
+    // White space alone is nothing the agent could find.
+    return passage && passage.exact.trim() ? { type: "selected", passage } : null;
+  }
+  if (data.type !== "picked") return null;
+  const target = strings(data.target, TARGET, caps.element);
+  const description = strings(data.description, DESCRIPTION, caps.element);
+  // An element with neither a selector nor text is one the agent could not find, and the registry
+  // would not file.
+  const found = target && (target.selector || target.text.trim());
+  return found && description ? { type: "picked", target, description } : null;
 }
 
-// What the shell tells the bridge once the bridge is ready: the caps to cut a passage to and how the
-// page takes clicks. `interact`: they reach the page.
-// Every message for the frame is built here, with the one origin it may go to: the frame's own, so a
-// frame that has left for another origin is told nothing. A message holds no address, no page id and
-// nothing of the thread: the frame learns nothing about the shell from it.
-export function initMessage(frameOrigin, limits) {
-  return { message: { type: "init", limits, mode: "interact" }, origin: frameOrigin };
+// The request a checked `selected` or `picked` message is about: its kind, and its arguments under
+// the names the kinds registry gives them. A value the page did not have is no argument, so an
+// element no selector finds alone is filed without one.
+export function requestFor(message) {
+  if (message.type === "selected") {
+    const { exact, prefix, suffix } = message.passage;
+    return { kind: "comment", args: { selection: exact, prefix, suffix } };
+  }
+  const held = Object.entries({ ...message.target, ...message.description }).filter(([, value]) => value);
+  return { kind: "element", args: Object.fromEntries(held) };
+}
+
+// Whether two targets are one: the same passage with the same text around it, or the same element.
+// The bridge keeps what it reported, and finds among it the targets a `highlight` names.
+export const sameTarget = (one, other) => ["exact", "prefix", "suffix", ...TARGET].every((field) => one[field] === other[field]);
+
+// Every message for the frame is built below, with the one origin it may go to: the frame's own, so
+// a frame that has left for another origin is told nothing. A message holds no address, no page id
+// and nothing of the thread: the frame learns nothing about the shell from it.
+
+// What the shell tells the bridge once the bridge is ready: the caps to cut what it captures to, and
+// how the page takes clicks. `pick`: a click points at an element. `interact`: it reaches the page.
+export function initMessage(frameOrigin, limits, mode) {
+  return { message: { type: "init", limits, mode }, origin: frameOrigin };
+}
+
+// How the page takes clicks from now on.
+export function modeMessage(frameOrigin, value) {
+  return { message: { type: "mode", value }, origin: frameOrigin };
+}
+
+// The targets to mark in the page: the one of each draft, as the bridge reported it, and so of no
+// draft that was removed or sent. What the user wrote about a target is not in it.
+export function highlightMessage(frameOrigin, drafts) {
+  const targets = drafts.map(({ kind, args }) => (kind === "comment"
+    ? { exact: args.selection, prefix: args.prefix, suffix: args.suffix }
+    : Object.fromEntries(TARGET.map((field) => [field, args[field] ?? ""]))));
+  return { message: { type: "highlight", targets }, origin: frameOrigin };
 }

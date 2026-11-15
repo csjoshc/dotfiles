@@ -40,6 +40,8 @@ class Kind:
     # declares `route` has it written in its request line.
     caps: dict[str, int]
     needs_one_of: tuple[str, ...]  # a request must carry at least one of these, non-empty
+    # What it points at, in a few words: the panel shows the first of these arguments a request holds.
+    summary: tuple[str, ...]
     data: Callable[[dict[str, Any]], list[str]]  # args -> a labelled line for each value the request holds
 
 
@@ -66,21 +68,54 @@ def _passage_data(args: dict[str, Any]) -> list[str]:
     return passage + ([f"lines: {_quoted(lines)}"] if lines else [])
 
 
+def _element_data(args: dict[str, Any]) -> list[str]:
+    selector, tag, text, path = (args.get(name) or "" for name in ("selector", "tag", "text", "path"))
+    # The tag stands where the selector would when no selector matched the element alone. The first
+    # value is always the one of those two, so a request with neither still says which is its text.
+    found_by = selector or tag
+    element = [f"element: {_quoted(found_by)}" + (f" {_quoted(text)}" if text else "")] if found_by or text else []
+    labelled = {"role": "role", "name": "name", "inside": "inside", "under heading": "heading"}
+    about = " · ".join(f"{label}: {_quoted(args[name])}" for label, name in labelled.items() if args.get(name))
+    return element + ([about] if about else []) + ([f"path: {_quoted(path)}"] if path else [])
+
+
 KINDS = {
-    "chat": Kind(label="you", reads_as="a message", caps={}, needs_one_of=(), data=_no_data),
+    "chat": Kind(label="you", reads_as="a message", caps={}, needs_one_of=(), summary=(), data=_no_data),
     "comment": Kind(
         label="comment",
         reads_as="a passage",
         caps={"selection": 500, "prefix": 60, "suffix": 60, "lines": 32, "route": 2048},
         # Not `selection` alone: `av message send --file <f> --lines <n>` comments on lines with no passage.
         needs_one_of=("selection", "lines"),
+        summary=("selection", "lines"),
         data=_passage_data,
+    ),
+    "element": Kind(
+        label="element",
+        reads_as="an element",
+        caps={
+            "selector": 1024,
+            "tag": 64,
+            "text": 200,
+            "role": 32,
+            "name": 120,
+            "path": 512,
+            "heading": 130,
+            "inside": 80,
+            "route": 2048,
+        },
+        # An element no selector matches alone is filed without one, and is found by its text.
+        needs_one_of=("selector", "text"),
+        summary=("text", "name", "selector", "tag"),
+        data=_element_data,
     ),
 }
 NAMES = tuple(KINDS)
-# What every page carries to its client: each cap, and the panel's label for each kind.
+# What every page carries to its client: each cap, the panel's label for each kind, and the arguments
+# that sum up what a request of each kind points at.
 LIMITS = {"text": TEXT_CAP, "requests": TURN_CAP, "args": {name: kind.caps for name, kind in KINDS.items()}}
 LABELS = {name: kind.label for name, kind in KINDS.items()}
+SUMMARIES = {name: list(kind.summary) for name, kind in KINDS.items()}
 
 
 def render(req: Filed) -> str:

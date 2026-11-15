@@ -10,16 +10,21 @@ script and stays on 127.0.0.1."""
 from __future__ import annotations
 
 import re
+from html import escape
 from pathlib import Path
 
-from avlib import render
+from avlib import pages, render
 
 # The path prefix the content port keeps for av's client files. It wins over a file of the same name
 # in a page's directory.
 PREFIX = "/__av/"
 # A module: the bridge imports the capture functions the shell uses. A module runs once the document
 # is parsed, in document order with the page's own modules, so the tag's place puts it first of those.
-BRIDGE_TAG = f'<script type="module" src="{PREFIX}bridge.js"></script>'.encode()
+# The tag carries the stylesheet of what the bridge draws over the page, with the palette's colours:
+# a frame reads no stylesheet of the shell, and no client file holds a colour.
+BRIDGE_TAG = (
+    f'<script type="module" src="{PREFIX}bridge.js" data-av-marks="{escape(pages.marks_style())}"></script>'
+).encode()
 
 # What may come before a document's first script and still decide where the tag goes: a comment, which
 # is skipped, then the doctype and the html and head tags. A quoted attribute value may hold a `>`.

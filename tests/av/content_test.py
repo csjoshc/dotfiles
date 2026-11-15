@@ -57,6 +57,30 @@ def test_the_bridge_tag_is_added_once_before_any_other_script(ahead, rest):
     assert scripts(tagged[len(ahead) : len(tagged) - len(rest)]) == [bridge]
 
 
+def test_the_bridge_tag_carries_the_stylesheet_of_what_the_bridge_draws():
+    class Tag(HTMLParser):
+        attributes: dict = {}
+
+        def handle_starttag(self, tag, attrs):
+            self.attributes = dict(attrs)
+
+    # The tag goes into documents of any encoding as these bytes, so it holds none outside ASCII.
+    assert content.BRIDGE_TAG.isascii()
+    tag = Tag()
+    tag.feed(content.BRIDGE_TAG.decode())
+    style = tag.attributes["data-av-marks"]
+    # The colours are the palette's, dark and light, as the shell's are: no client file holds one.
+    palette = json.loads((Path(__file__).resolve().parents[2] / "theme/palette.json").read_text())
+    for scheme in ("catppuccin_mocha", "catppuccin_latte"):
+        for role in ("blue", "mauve"):
+            assert palette[scheme][role] in style, (scheme, role)
+    # They are set on the host of the bridge's shadow tree, so no variable of av's reaches the page's own
+    # rules, and the marks the bridge draws are styled from them.
+    assert ":host" in style and ":root" not in style
+    for rule in (".av-marks", ".av-hover", ".av-draft"):
+        assert rule in style, rule
+
+
 def test_the_host_header_alone_names_the_page_to_serve():
     pages = {"1f0e": "/site/a/report.html", "77c2": "/site/b/index.HTM", "9d41": "/notes/plan.md"}
     assert content.named_page("1f0e.localhost:7532", pages, 7532) == "1f0e"

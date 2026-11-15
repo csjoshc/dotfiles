@@ -47,6 +47,11 @@ def comment(text="x", **args) -> dict:
     return {"kind": "comment", "text": text, "args": args}
 
 
+def element(said="x", /, **args) -> dict:
+    """An element request. What the user said is positional only: `text` names an argument, the element's own."""
+    return {"kind": "element", "text": said, "args": args}
+
+
 def test_health_requires_bearer(servers):
     assert api(servers, "GET", "/health") == 401
     assert api(servers, "GET", "/health", token="wrong") == 401
@@ -779,6 +784,20 @@ REFUSED = {
     "arguments in a string": {"kind": "comment", "text": "x", "args": "selection"},
     "a selection that is a number": comment(selection=5),
     "lines that are a list": comment(selection="s", lines=["1", "2"]),
+    "an element with neither a selector nor text": element(tag="button", role="button", path="main > button"),
+    "an element whose selector and text are empty": element(selector="", text="", tag="button"),
+    "an element's selector over its cap": element(selector="s" * 1025),
+    "an element's tag over its cap": element(selector="s", tag="t" * 65),
+    "an element's text over its cap": element(text="t" * 201),
+    "an element's role over its cap": element(selector="s", role="r" * 33),
+    "an element's name over its cap": element(selector="s", name="n" * 121),
+    "an element's path over its cap": element(selector="s", path="p" * 513),
+    "an element's heading over its cap": element(selector="s", heading="h" * 131),
+    "an element's enclosing region over its cap": element(selector="s", inside="i" * 81),
+    "an element's route over its cap": element(selector="s", route="/" * 2049),
+    "an argument an element does not declare": element(selector="s", html="<b>Save</b>"),
+    "a passage's argument on an element": element(selector="s", selection="Save"),
+    "an element's selector that is a list": element(selector=["#save"]),
 }
 
 
@@ -790,12 +809,40 @@ def test_a_request_the_registry_refuses_is_answered_400_and_not_written(servers,
     # a server that refused every request would pass the rest of this test, so each origin takes one first
     assert page("POST", f"/p/{signed}/request", comment("kept", selection="x"))[0] == 200
     assert call(servers, "/api/request", {"path": str(subject), **comment("kept too", lines="3")})[0] == 200
+    # and an element with every argument at its cap: one refused below is refused for the one thing wrong with it
+    at_the_caps = {name: "x" * cap for name, cap in kinds.KINDS["element"].caps.items()}
+    assert page("POST", f"/p/{signed}/request", element("kept as well", **at_the_caps))[0] == 200
     journal = threads.journal_path(server.canonical(str(subject)))
     written = journal.read_bytes()
     assert page("POST", f"/p/{signed}/request", refused)[0] == 400
     assert page("POST", f"/p/{signed}/request", {"requests": [refused]})[0] == 400
     assert call(servers, "/api/request", {"path": str(subject), **refused})[0] == 400
     assert journal.read_bytes() == written
+
+
+def test_an_element_request_without_a_selector_is_filed_with_its_text(servers, tmp_path):
+    subject = tmp_path / "report.html"
+    subject.write_text("<p>Sales rose.</p>")
+    signed = bind(servers, subject)
+    # What the shell files for an element no selector matches alone: no selector argument at all.
+    described = {
+        "tag": "button",
+        "text": "Save changes",
+        "role": "button",
+        "name": "Save the profile",
+        "path": "main > form > button",
+        "heading": "Account",
+        "inside": 'form "Profile"',
+    }
+    filed_by_the_page = page("POST", f"/p/{signed}/request", element("Make it secondary.", **described), own_host(signed))
+    assert filed_by_the_page[0] == 200
+    through_the_api = {"path": str(subject), **element("And this one.", text="Cancel")}
+    assert call(servers, "/api/request", through_the_api)[0] == 200
+    held = threads.Thread(server.canonical(str(subject))).requests.values()
+    assert [(r.kind, r.text, r.args) for r in held] == [
+        ("element", "Make it secondary.", described),
+        ("element", "And this one.", {"text": "Cancel"}),
+    ]
 
 
 def test_a_reply_to_that_names_no_request_of_the_thread_is_refused(servers, tmp_path):
@@ -892,13 +939,33 @@ def test_a_served_page_carries_the_registry_limits(servers, tmp_path, monkeypatc
     served = [page("GET", f"/p/{signed_doc}/"), page("GET", f"/p/{signed_report}/", host=own_host(signed_report))]
     assert [status for status, _, _ in served] == [200, 200]
     on_doc, on_page = (carried(body.decode()) for _, _, body in served)
-    assert on_doc == on_page == {"limits": kinds.LIMITS, "labels": kinds.LABELS}
+    assert on_doc == on_page == {"limits": kinds.LIMITS, "labels": kinds.LABELS, "summaries": kinds.SUMMARIES}
     # The numbers and names themselves: a registry that told its pages nothing would pass the line above.
     assert on_doc == {
         "limits": {
             "text": 10_000,
             "requests": 50,
-            "args": {"chat": {}, "comment": {"selection": 500, "prefix": 60, "suffix": 60, "lines": 32, "route": 2048}},
+            "args": {
+                "chat": {},
+                "comment": {"selection": 500, "prefix": 60, "suffix": 60, "lines": 32, "route": 2048},
+                "element": {
+                    "selector": 1024,
+                    "tag": 64,
+                    "text": 200,
+                    "role": 32,
+                    "name": 120,
+                    "path": 512,
+                    "heading": 130,
+                    "inside": 80,
+                    "route": 2048,
+                },
+            },
         },
-        "labels": {"chat": "you", "comment": "comment"},
+        "labels": {"chat": "you", "comment": "comment", "element": "element"},
+        # The arguments the panel sums a request up by, first choice first: an element by its text when it has one.
+        "summaries": {
+            "chat": [],
+            "comment": ["selection", "lines"],
+            "element": ["text", "name", "selector", "tag"],
+        },
     }
