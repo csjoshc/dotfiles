@@ -733,10 +733,6 @@ def full_sha(arg: str, cwd: Path) -> bool:
     return SHA.fullmatch(arg) is not None
 
 
-def absolute_path(arg: str, cwd: Path) -> bool:
-    return Path(arg).is_absolute()
-
-
 def owned_worktree(arg: str, cwd: Path) -> bool:
     return Path(arg).parent == cwd / ".worktrees"
 
@@ -754,15 +750,12 @@ GIT_SHAPES: tuple[tuple[GitToken, ...], ...] = (
     ("log", "-1", "--format=%B", full_sha),
     ("log", "--boundary", "--format=%T", any_ref),
     ("status", "--porcelain"),
-    ("status", "--porcelain=v1", "--untracked-files=all"),
     ("status", "--porcelain=v2", "--branch", "--untracked-files=all"),
     ("patch-id", "--stable"),
-    ("check-ignore", "--no-index", absolute_path),
     ("check-ignore", "--no-index", "--stdin", "-z"),
     ("diff", "--no-ext-diff", "--no-textconv", "--binary", full_sha, full_sha),
     ("merge-base", full_sha, full_sha),
     ("symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"),
-    ("symbolic-ref", "--quiet", "--short", "HEAD"),
     ("worktree", "list", "--porcelain", "-z"),
     ("worktree", "add", "-b", any_ref, owned_worktree, full_sha),
     ("worktree", "add", "--detach", owned_worktree, full_sha),
