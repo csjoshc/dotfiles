@@ -29,8 +29,10 @@ BRIDGE_TAG = (
 
 # What may come before a document's first script and still decide where the tag goes: a comment, which
 # is skipped, then the doctype and the html and head tags. A quoted attribute value may hold a `>`.
+# A closer is optional so that an opener with none matches too, and ends the search: left to fail, the
+# search would start again at each later opener and read to the end of the document every time.
 _BEFORE_SCRIPTS = re.compile(
-    rb"<!--.*?-->|<(!doctype|html|head|script)(?=[\s/>])(?:[^>\"']|\"[^\"]*\"|'[^']*')*>",
+    rb"<!--(?:.*?-->)?|<(!doctype|html|head|script)(?=[\s/>])(?:[^>\"']|\"[^\"]*\"|'[^']*')*>?",
     re.IGNORECASE | re.DOTALL,
 )
 
@@ -68,12 +70,16 @@ def add_bridge(document: bytes) -> bytes:
     """The document with the bridge tag ahead of every script of the page: after the head tag, else
     after the html tag, else at the start. A doctype stays ahead of it, since anything before a doctype
     puts the page in quirks mode. The search stops at the page's first script, so the tag is never put
-    after one or inside one. Bytes in and out: a document can declare any encoding, and its tag names
-    are ASCII bytes in every one a browser reads but UTF-16, which is not handled."""
+    after one or inside one. It stops as well at a comment that never closes, and at a doctype or an
+    html, head or script tag that never closes: a browser reads the rest of the document as part of it,
+    so the tag goes where the search had got to, and the document is read once whatever it holds. Bytes
+    in and out: a document can declare any encoding, and its tag names are ASCII bytes in every one a
+    browser reads but UTF-16, which is not handled."""
     at = 0
     for found in _BEFORE_SCRIPTS.finditer(document):
         name = (found.group(1) or b"").lower()
-        if name == b"script":
+        closed = document.endswith(b">", found.start(), found.end())
+        if name == b"script" or not closed:
             break
         if name:
             at = found.end()

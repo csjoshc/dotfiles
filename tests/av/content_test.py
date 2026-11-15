@@ -3,6 +3,7 @@ own hostname. In-process listeners, no subprocess."""
 
 import http.client
 import json
+import time
 from html.parser import HTMLParser
 from pathlib import Path
 
@@ -55,6 +56,66 @@ def test_the_bridge_tag_is_added_once_before_any_other_script(ahead, rest):
     # The tag is the only change, and it is where it belongs: the page's own bytes are on both sides of it.
     assert tagged.startswith(ahead) and tagged.endswith(rest)
     assert scripts(tagged[len(ahead) : len(tagged) - len(rest)]) == [bridge]
+
+
+# What a real document may hold ahead of its head tag. Each is a document up to where the tag belongs, and
+# HEAD_REST follows it. The search for the tag's place reads past all of these: stopping at one would put
+# the tag ahead of the doctype, and so the page in quirks mode.
+BEFORE_THE_HEAD = {
+    "a byte-order mark": b"\xef\xbb\xbf<!doctype html>\n<html><head>",
+    "an XML declaration": (
+        b'<?xml version="1.0" encoding="UTF-8"?>\n'
+        b'<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN"'
+        b' "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd">\n'
+        b'<html xmlns="http://www.w3.org/1999/xhtml">\n<head>'
+    ),
+    "white space": b"\n\t <!doctype html>\n<html>\n  <head>",
+    "text": b"written by the build\n<!doctype html><html><head>",
+    "a comment that holds a head tag and closes": (
+        b"<!doctype html>\n<!-- the <head>\nis filled in later -->\n<html><head>"
+    ),
+}
+HEAD_REST = b"<title>x</title>" + OWN + b"</head><body><p>x</p></body></html>"
+
+
+@pytest.mark.parametrize("ahead", BEFORE_THE_HEAD.values(), ids=list(BEFORE_THE_HEAD))
+def test_what_comes_before_the_head_does_not_move_the_tag(ahead):
+    assert content.add_bridge(ahead + HEAD_REST) == ahead + content.BRIDGE_TAG + HEAD_REST
+
+
+def tagged_in(document: bytes) -> tuple[bytes, float]:
+    """The document with its tag, and the seconds the one call took."""
+    began = time.perf_counter()
+    tagged = content.add_bridge(document)
+    return tagged, time.perf_counter() - began
+
+
+# The search holds the interpreter, so while it runs no listener of the server answers. Read once, 300 KB
+# takes milliseconds. A search that starts again at every opener, and reads to the end each time, takes
+# over 30 seconds: the bound is that wide so that load on the machine cannot decide these tests.
+def test_a_document_of_comments_that_never_close_is_read_once():
+    tagged, seconds = tagged_in(b"<!-- x " * 43_000)
+    assert (tagged.find(content.BRIDGE_TAG), tagged.count(content.BRIDGE_TAG)) == (0, 1)
+    assert seconds < 2
+
+
+def test_a_comment_that_never_closes_ends_the_search():
+    # A browser reads all that follows such an opener as the comment, so a tag put after this <head> never runs.
+    doctype, rest = b"<!doctype html>", b"\n<!-- left open\n<html><head><title>x</title></head><body></body></html>"
+    assert content.add_bridge(doctype + rest) == doctype + content.BRIDGE_TAG + rest
+
+
+NEVER_CLOSED = {
+    "html openers": b"<html " * 50_000,
+    "an html tag whose attribute opens a quotation mark": b'<html data-x="' + b"x" * 300_000,
+}
+
+
+@pytest.mark.parametrize("document", NEVER_CLOSED.values(), ids=list(NEVER_CLOSED))
+def test_a_tag_that_never_closes_is_read_once(document):
+    tagged, seconds = tagged_in(document)
+    assert (tagged.find(content.BRIDGE_TAG), tagged.count(content.BRIDGE_TAG)) == (0, 1)
+    assert seconds < 2
 
 
 def test_the_bridge_tag_carries_the_stylesheet_of_what_the_bridge_draws():
