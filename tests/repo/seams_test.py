@@ -1,7 +1,6 @@
 """Code in one top-level folder reads another folder only through the paths tests/seams.toml declares.
 
-A read here is the narrower view the list was written against (`crossings` below): Python and shell only.
-reads.crossings() sees more, and nccd.py measures that. A new read of an undeclared path fails
+A read is what reads.py sees in non-test Python and shell sources. A new read of an undeclared path fails
 here until a line in tests/seams.toml makes the dependency a decision; an entry whose last outside reader
 is gone fails too, so the declared interfaces only hold what is in use.
 The ratchet freezes the wide seams, wildcard entries and folder pairs that read each other, in the
@@ -20,27 +19,6 @@ TABLES = tomllib.loads(SEAMS.read_text())
 # Not a folder: the frozen baselines of the ratchet below.
 RATCHET: dict[str, list[str]] = TABLES.pop("ratchet")
 INTERFACES: dict[str, list[str]] = TABLES
-
-
-def crossings() -> list[tuple[str, str]]:
-    """(source, path) for the cross-folder reads of non-test Python and shell: every path a Python string
-    names, mentions included, each import from another directory, and a shell path spelled from `$REPO`.
-    reads.crossings() adds the other languages, data files and paths anchored any other way; the list would
-    need a line for each of those (77 on 2026-11-15), so it stays on this view."""
-    found = set()
-    for src in reads.TRACKED:
-        if reads.is_test(src):
-            continue
-        if src.endswith(".py"):
-            paths = reads.named(src) | reads.imported(src)
-        elif src.endswith((".sh", ".bash", ".zsh")):
-            code = "\n".join(line for line in (reads.REPO / src).read_text().splitlines() if not line.lstrip().startswith("#"))
-            paths = {p for match in reads.PATH_TOKEN.finditer(code) if (match.group(1) or "") in reads.AT_CHECKOUT
-                     for p in reads.paths_in(match.group(0), False)}
-        else:
-            continue
-        found |= {(src, p if p in reads.FILES else p + "/") for p in paths if reads.folder(p) != reads.folder(src)}
-    return sorted(found)
 
 
 def undeclared(crossings: list[tuple[str, str]], interfaces: dict[str, list[str]]) -> list[tuple[str, str]]:
@@ -67,7 +45,7 @@ def ratchet(found: set[str], baseline: list[str]) -> list[tuple[str, str]]:
 
 
 def test_no_code_reads_an_undeclared_path_of_another_folder():
-    misses = undeclared(crossings(), INTERFACES)
+    misses = undeclared(reads.crossings(), INTERFACES)
     assert misses == [], ("these read a path its folder does not declare in tests/seams.toml:\n"
                           + "\n".join(map(" ".join, misses)))
 
@@ -81,20 +59,20 @@ def test_a_read_of_a_private_file_or_of_a_whole_folder_is_undeclared():
 
 
 def test_the_scanner_sees_an_import_a_shell_path_and_a_path_string():
-    found = set(crossings())
+    found = set(reads.crossings())
     assert ("iterm2/agent.py", "wsl/program_clone_lease.py") in found, "an import from another folder"
     assert ("bootstrap.sh", "utils/lib/common.sh") in found, "a shell path spelled from $REPO"
     assert ("harness/codex.py", "wsl/codex_notify.py") in found, "a pathlib join onto the checkout"
 
 
 def test_tests_and_reads_inside_one_folder_are_not_crossings():
-    found = crossings()
+    found = reads.crossings()
     assert [src for src, _ in found if reads.is_test(src)] == []
     assert [(src, path) for src, path in found if reads.folder(src) == reads.folder(path)] == []
 
 
 def test_every_declared_entry_is_in_its_folder_and_still_read_from_outside():
-    read = {path for _, path in crossings()}
+    read = {path for _, path in reads.crossings()}
     entries = [(name, entry) for name, listed in INTERFACES.items() for entry in listed]
     assert [e for name, e in entries if reads.folder(e) != name] == [], "an entry under the wrong folder"
     assert [e for _, e in entries if not any(fnmatch.fnmatchcase(path, e) for path in read)] == [], (
@@ -118,7 +96,7 @@ def test_a_stale_ratchet_entry_is_reported():
 
 def test_the_ratchet_holds():
     breaks = (ratchet(wildcards(INTERFACES), RATCHET["wildcards"])
-              + ratchet(two_way(crossings()), RATCHET["two_way"]))
+              + ratchet(two_way(reads.crossings()), RATCHET["two_way"]))
     assert breaks == [], ("decide these in tests/seams.toml [ratchet]: drop a stale entry, or narrow the new "
                           "seam (a named file, one direction) before adding it:\n" + "\n".join(map(" ".join, breaks)))
 
