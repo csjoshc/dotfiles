@@ -29,7 +29,7 @@ class ClaudeHookFixture(support.ClaudeInputFixture):
         initial = self.initial_settings()
         settings.write_text(json.dumps(initial) + '\n')
         script = ('set -euo pipefail; REPO=$1; DRY=0; STAMP=live; HOOKS=1; '
-                  'source "$REPO/wsl/lib/agents.sh"; wsl_agent_hooks')
+                  'source "$REPO/linux/wsl/agents.sh"; wsl_agent_hooks')
         result = subprocess.run(['bash', '-c', script, 'test', str(support.ROOT)],
                                 env=self.env, capture_output=True, text=True, timeout=10)
         self.assertEqual(result.returncode, 0, result.stderr)

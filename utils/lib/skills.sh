@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The one caller of skillshare: bootstrap.sh (phase 4), wsl/lib/agents.sh and dt through utils/lib/check.sh skills.
+# The one caller of skillshare: bootstrap.sh (phase 4), linux/wsl/agents.sh and dt through utils/lib/check.sh skills.
 # Usage: utils/lib/skills.sh status | apply [--dry-run]; sourced, it defines skills_status and skills_apply.
 #   status  silent and 0 when every target is in sync and every pin matches; 1 with one line per
 #           problem: a target `skillshare diff` reports unsynced, or an entry of
@@ -17,7 +17,7 @@
 # blocks only its CRITICAL class (tag payloads), classes bidi and zero-width HIGH, and the no-arg
 # rehydrate runs none. The rule is skill_audit.py's for owned skills.
 # The config is the ~/.config/skillshare/config.yaml link to config/skillshare.yaml (utils/lib/links.sh,
-# wsl/lib/shell.sh). -g follows every subcommand (before it, skillshare prints its help and exits 1)
+# linux/wsl/shell.sh). -g follows every subcommand (before it, skillshare prints its help and exits 1)
 # so a project config in the caller's cwd never redirects a call. Drift is read from `diff --json`,
 # never from an exit code: `sync --dry-run` exits 0 either way.
 # Pack profiles (skills_profiles below) get a second diff or sync, the only calls that set
@@ -30,7 +30,7 @@
 
 skills_tools() {
   command -v skillshare >/dev/null || { echo "skills: skillshare not installed (Brewfile / wsl/packages.tsv)"; return 1; }
-  command -v jq >/dev/null || { echo "skills: jq not installed (Brewfile / wsl/lib/packages.sh)"; return 1; }
+  command -v jq >/dev/null || { echo "skills: jq not installed (Brewfile / linux/wsl/packages.sh)"; return 1; }
 }
 
 # One "<name>\t<ok|missing|symlink|changed>" or "<name>\thidden\t<file>" line per entry of

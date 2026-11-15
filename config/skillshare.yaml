@@ -1,4 +1,4 @@
-# skillshare's global config: ~/.config/skillshare/config.yaml links here (utils/lib/links.sh, wsl/lib/shell.sh).
+# skillshare's global config: ~/.config/skillshare/config.yaml links here (utils/lib/links.sh, linux/wsl/shell.sh).
 # Hand-written. Never run `skillshare init` against this tree: it syncs into every tool it detects
 # and points sources.agents at ~/dotfiles/agents.
 # `~` on purpose: skillshare expands it with $HOME, so one file serves Mac, WSL and Windows.
