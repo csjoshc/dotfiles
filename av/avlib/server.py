@@ -64,11 +64,13 @@ def _quote(path: str) -> str:
 
 
 def outgoing(th: threads.Thread, label: str) -> str:
-    """The message carrying every undelivered request, oldest first."""
+    """The message carrying every undelivered request, oldest first: its header, the line that
+    says which lines are data, then the requests."""
     verb = "Doc" if label == "doc" else "Page"
     lines = [
         f"{verb} requests for {th.subject} (answer on the page with "
-        f"av message respond {_quote(th.subject)} <phase> <request ids>):"
+        f"av message respond {_quote(th.subject)} <phase> <request ids>):",
+        kinds.WHAT_IS_DATA,
     ]
     lines += [kinds.render(r) for r in th.held()]
     return "\n".join(lines)
