@@ -143,6 +143,7 @@ Standing rules; the history behind each is in `docs/decisions.md`.
 - Packs (`utils/lib/packs.sh`, `work_template/`) stay; base is generic and packs graft on.
 - No hosted CI; the push gate takes a local `tests/run.sh --changed` or `--fast` log, and the full `tests/run.sh --strict` (Linux and PowerShell parts in the container) runs on request before a merge.
 - Test retirement follows [testing strategy](skills/standards/ARCHITECTURE.md#testing-strategy); cost-tiering method is in `skills/tdd/TEST_CRAFT.md#fast-suites`, measured history in `docs/decisions.md`.
+- Folder coupling: `python3 -B tests/repo/nccd.py` prints CCD, NCCD and the cheapest way out of each cycle; a PR that moves a dependency between top-level folders states both numbers before and after ([decision](docs/decisions/testing.md#dry-026---folder-coupling-is-measured-as-nccd-with-no-stored-baseline-2026-11-15)).
 - tmux flake: `test_tmux_exit` fails about 1 run in 5 on tmux 3.4 (a dead pane's process is never reaped, so no exit status); rerun before debugging.
 - Notes store: `.agent-local/notes` in the primary checkout links to `~/notes/dotfiles` (WSL: `/mnt/c/Users/<user>/notes/dotfiles`); worktrees reach it through `notes-store-check`; recreate the link, never a second copy (`BOM.md`, "Per-project notes store").
 
