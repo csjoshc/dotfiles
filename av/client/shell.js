@@ -142,6 +142,7 @@ const panel = document.querySelector("#av-panel");
 const box = document.querySelector("#av-comment");
 const ctext = box.querySelector("textarea");
 ctext.maxLength = limits.text;
+const aboutEl = box.querySelector(".av-about");
 // What the comment box is about: the request it would make, as {kind, args}, and where that is in
 // a doc, an element or a range, for its mark.
 let pending = null;
@@ -158,6 +159,8 @@ const hide = () => {
 const openBox = (request, at, left, top, text) => {
   pending = request;
   pendingAt = at;
+  // The box says what it is about. Set here alone, with the target, and as text: it is page data.
+  aboutEl.textContent = summary(request);
   box.style.display = "block";
   box.style.left = left;
   box.style.top = top;
@@ -222,11 +225,11 @@ let picking = true;
 const leave = () => {
   picking = false;
   hovered = null;
-  hide();
   if (frame) tellFrame(modeMessage(frameOrigin, "interact"));
   else mark();
 };
-document.addEventListener("keydown", (e) => { if (e.key === "Escape") leave(); });
+// Esc pressed in the shell, where the keyboard is after a click, closes the comment box as well.
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") { hide(); leave(); } });
 
 // What `doc` holds that is never text the page shows: source the browser runs or keeps aside.
 const NEVER_SHOWN = "script, style, noscript, template";
@@ -300,8 +303,11 @@ if (frame) {
       unavailable.hidden = true;
       tellFrame(initMessage(frameOrigin, limits, picking ? "pick" : "interact"));
     } else if (message.type === "escape") {
+      // Esc in the page leaves picking and closes no box: nothing a page says discards a comment.
       leave();
-    } else {
+    } else if (!pending) {
+      // Taken only while the box is closed: an open box is about what it shows, so a page that names
+      // another target after the user's click changes neither what is filed nor what was typed.
       // The frame says what was pointed at, not where: the box opens in the frame's corner by the
       // panel, and inside the window when the frame is narrower than the box.
       const corner = frame.getBoundingClientRect();

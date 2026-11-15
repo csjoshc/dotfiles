@@ -169,6 +169,10 @@ def _css() -> str:
   padding: 0 1em; cursor: pointer; font-weight: 600; }}
 #av-comment {{ position: fixed; z-index: 2147483647; background: var(--s0); border-radius: 6px;
   padding: .5em; box-shadow: 0 4px 16px rgba(0,0,0,.4); display: none; width: 280px; }}
+/* What the comment is about, on one line and cut where the box ends: a long passage leaves the box
+   its size, and the buttons in the window. */
+#av-comment .av-about {{ margin-bottom: .4em; font-size: 12px; font-style: italic; white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis; }}
 #av-comment textarea {{ width: 100%; box-sizing: border-box; background: var(--bg); color: var(--fg);
   border: 1px solid var(--s1); border-radius: 4px; font: inherit; font-size: 13px; padding: .4em; }}
 #av-comment .av-row {{ display: flex; gap: .4em; margin-top: .4em; justify-content: flex-end; }}
@@ -216,6 +220,7 @@ _PANEL_HTML = """
   </form>
 </aside>
 <div id="av-comment">
+  <div class="av-about"></div>
   <textarea rows="3" placeholder="Comment on the selection…"></textarea>
   <div class="av-row">
     <button class="av-cancel" type="button">Cancel</button>
