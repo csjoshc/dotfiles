@@ -181,9 +181,18 @@ def real_groups(path: str) -> tuple[str, ...]:
 
 def test_windows_inputs_select_the_windows_suite():
     # windows/tests/test_obsidian.py and the windows/lib/*.ps1 that test_apps and test_host run read these.
-    for path in ("obsidian/community-plugins.json", "bin/guard/protect-branches.sh", "vscode/settings.json",
-                 "windows/lib/apps.ps1", "utils/lib/common.sh", "utils/lib/vaults.sh", "utils/lib/packs.sh", "harness/managed.json"):
+    for path in ("obsidian/community-plugins.json", "vscode/settings.json", "windows/lib/apps.ps1", "bootstrap.ps1",
+                 "git/gitconfig"):
         assert "windows" in real_groups(path), path
+
+
+def test_a_path_the_windows_suite_reads_only_on_windows_does_not_select_it():
+    # Where tests/run.sh runs that suite (Linux, or the container) test_host builds its own bin/guard, and the
+    # tests that reach utils/lib, harness/managed.json, wezterm/ and wsl/ skip: a read trace of the container run
+    # found none of these (docs/decisions/testing.md), and tests/container/windows_reads_test.py repeats it.
+    for path in ("bin/guard/protect-branches.sh", "utils/lib/common.sh", "utils/lib/vaults.sh", "utils/lib/packs.sh",
+                 "harness/managed.json", "wezterm/lib/look.lua", "wsl/herdr_commands.py"):
+        assert "windows" not in real_groups(path), path
 
 
 def test_a_dt_change_selects_wsl_not_windows():

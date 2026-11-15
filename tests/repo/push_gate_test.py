@@ -1,4 +1,4 @@
-"""A branch push needs a finished `tests/run.sh --strict` log for the pushed tree (utils/tools/push_gate.py)."""
+"""A branch push needs a finished `tests/run.sh` log for the pushed tree (utils/tools/push_gate.py)."""
 
 import os
 import subprocess
@@ -24,6 +24,8 @@ match = "wsl/tests/test_flaky.py::FlakyTests::test_flake"
 why = "known flake"
 follow_up = "fix the race"
 """
+FAST = "tests/run.sh --fast"
+FAST_RUN = "~/dotfiles/skills/shared/scripts/longrun.sh start fast -- " + FAST
 
 
 def write_log(root: Path, name: str, tree: str = TREE, command: str = "tests/run.sh --strict",
@@ -64,7 +66,8 @@ def test_push_without_a_log_is_refused_with_the_command(repo, capsys):
     code = push_gate.main({}, f"refs/heads/feature {sha} refs/heads/feature {ZERO}\n", root)
     err = capsys.readouterr().err
     assert code == 1
-    assert "~/dotfiles/skills/shared/scripts/longrun.sh start strict --serial strict:2 -- tests/run.sh --strict" in err
+    # This repo has no origin/main to scope against, so the push needs the run of every group.
+    assert FAST_RUN in err
     assert "A passing log for this tree unblocks the push." in err
 
 
@@ -78,15 +81,15 @@ def test_matching_passing_log_allows_the_push(repo, capsys):
 
 
 @pytest.mark.pure
-def test_stale_running_or_non_strict_logs_do_not_count(tmp_path):
+def test_stale_running_or_narrowed_logs_do_not_count(tmp_path):
     root = tmp_path / "checkout"
     write_log(root, "stale", tree=OTHER)
     write_log(root, "running", code=None)
-    write_log(root, "fast", command="tests/run.sh --fast")
+    write_log(root, "one-suite", command="tests/run.sh --fast --skills")
     write_log(root, "changed", command="tests/run.sh --strict --changed")
     write_log(root, "wrapped", command="known-gate.sh tests/run.sh --strict")
     message = gate(root)
-    assert "no finished `tests/run.sh --strict` log" in message
+    assert "no finished `tests/run.sh --fast` log" in message
     assert "still running" in message and "running.log" in message
     write_log(root, "now-finished", code=0)
     assert gate(root) == ""
@@ -169,7 +172,7 @@ def test_a_log_of_another_checkouts_run_sh_does_not_count(tmp_path):
     # longrun records this checkout's tree, but the absolute run.sh tested the other checkout.
     write_log(root, "elsewhere", command=f"{other}/tests/run.sh --strict")
     write_log(root, "started-elsewhere", ran_in=other)
-    assert "no finished `tests/run.sh --strict` log" in gate(root)
+    assert "no finished `tests/run.sh --fast` log" in gate(root)
     write_log(root, "absolute-here", command=f"{root}/tests/run.sh --strict")
     assert gate(root) == ""
 
@@ -240,8 +243,8 @@ CHANGED_RUN = "~/dotfiles/skills/shared/scripts/longrun.sh start changed --seria
 SUBSET = ["tests/bootstrap/main_guard_test.py"]
 
 
-def scoped(root: Path, paths: list[str], allowlist: str = LISTED) -> str:
-    """The gate for a push whose paths changed against origin/main are `paths`."""
+def scoped(root: Path, paths: list[str] | None, allowlist: str = LISTED) -> str:
+    """The gate for a push whose paths changed against origin/main are `paths`; None when git cannot say."""
     return push_gate.check(BRANCH, root, {SHA: TREE}.__getitem__, lambda sha: allowlist, lambda sha: paths)
 
 
@@ -289,21 +292,41 @@ def test_push_refuses_a_running_changed_log(tmp_path):
 
 
 @pytest.mark.pure
-@pytest.mark.parametrize("paths", [["tests/run.sh"], ["no/such/dir/new_file.xyz"]])
-def test_push_refuses_a_changed_log_when_the_change_needs_strict(tmp_path, paths):
-    # `everything` paths and paths no group covers need the full run.
+@pytest.mark.parametrize("paths", [["tests/run.sh"], ["no/such/dir/new_file.xyz"], None])
+def test_push_refuses_a_changed_log_when_the_change_runs_every_group(tmp_path, paths):
+    # `everything` paths, paths no group covers and an unknown scope need every group, without the slow tier.
     root = tmp_path / "checkout"
     write_log(root, "changed", command=CHANGED)
     message = scoped(root, paths)
-    assert "tests/run.sh --strict" in message and "--changed" not in message
+    assert FAST_RUN in message and "--changed" not in message and "--strict" not in message
 
 
 @pytest.mark.pure
-def test_push_refuses_a_changed_log_when_the_scope_is_unknown(tmp_path):
+@pytest.mark.parametrize("paths", [["tests/run.sh"], ["no/such/dir/new_file.xyz"], None])
+def test_a_fast_log_allows_a_push_that_runs_every_group(tmp_path, paths):
     root = tmp_path / "checkout"
-    write_log(root, "changed", command=CHANGED)
-    message = push_gate.check(BRANCH, root, {SHA: TREE}.__getitem__, lambda sha: LISTED, lambda sha: None)
-    assert "tests/run.sh --strict" in message and "--changed" not in message
+    write_log(root, "fast", command=FAST)
+    assert scoped(root, paths) == ""
+
+
+@pytest.mark.pure
+def test_a_fast_log_whose_suite_skipped_for_a_missing_tool_blocks(tmp_path):
+    # --strict fails such a run itself; --fast exits 0, and no full run backs it up on every push any more.
+    root = tmp_path / "checkout"
+    write_log(root, "fast", command=FAST, body="skip bootstrap: missing: uv 0s\npass skills 30s\n")
+    assert "suite bootstrap skipped (missing: uv)" in scoped(root, ["tests/run.sh"], allowlist="")
+    # A suite --fast leaves out on purpose ran nothing by design, not for a missing tool.
+    write_log(root, "fast", command=FAST, body="skip wsl: left out under --fast (no fast tier) 0s\npass skills 30s\n")
+    assert scoped(root, ["tests/run.sh"]) == ""
+
+
+@pytest.mark.pure
+def test_a_fast_log_does_not_stand_in_for_the_changed_run(tmp_path):
+    # --fast leaves out the slow tests of the groups the change touches; --changed keeps them.
+    # red-first: exempt held before --fast became a log the gate reads; pins that a scoped push still needs --changed
+    root = tmp_path / "checkout"
+    write_log(root, "fast", command=FAST)
+    assert CHANGED_RUN in scoped(root, SUBSET)
 
 
 @pytest.mark.pure
@@ -317,6 +340,7 @@ def test_a_strict_log_satisfies_any_scope(tmp_path, paths):
 @pytest.mark.pure
 def test_subset_reads_the_real_suites_map():
     assert push_gate.subset(SUBSET) is True
+    assert push_gate.subset(["tests/suites.d/bootstrap.toml", *SUBSET]) is True
     assert push_gate.subset(["tests/run.sh"]) is False
     assert push_gate.subset(["no/such/dir/new_file.xyz"]) is False
     assert push_gate.subset([]) is True

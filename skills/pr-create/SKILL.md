@@ -42,10 +42,13 @@ Checklist:
         before the self-review and before drafting the body.
         Skip the start when a finished log for this tree already exists
         (the integration gate's, or an earlier start).
-        In a repo with a pre-push gate that is the whole rule: the pushed
-        tree needs its own finished log (in `~/dotfiles`, the `push-gate`
-        hook wants `tests/run.sh --strict` for the exact tree), so a review
+        In a repo with a pre-push gate, run what the gate names instead:
+        the pushed tree needs its own finished log of that run, so a review
         fix after the start means a new run, and a docs-only diff runs too.
+        In `~/dotfiles` the `push-gate` hook wants
+        `tests/run.sh --changed=origin/main`, or `tests/run.sh --fast` when
+        a path runs every group; the full `tests/run.sh --strict` run waits
+        for the user to ask for it before the merge.
         Without a gate, three shortcuts apply: reuse a log that differs
         only by review fixes whose covering suites you reran; a docs-only
         change (files no suite reads) runs none; a change only to files one

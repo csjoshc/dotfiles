@@ -61,9 +61,9 @@ If a skill tool is unavailable, read `~/dotfiles/skills/tdd/SKILL.md` and
    `--dir <Worktree>/.agent-local/logs`, so each log starts with the `state=`
    of the tree it tested; wait on each per
    `~/dotfiles/skills/shared/LONG_RUNNING_CHECKS.md` and never end your turn
-   while one runs. Never run the project's full suite; it runs once per PR,
-   before `pr-create`. If Verify runs the full suite, run the covering suites
-   instead and name that deviation in your report.
+   while one runs. Never run the project's full suite; it runs at most once
+   per PR, outside the tickets. If Verify runs the full suite, run the covering
+   suites instead and name that deviation in your report.
    Compare failing test ids with Baseline log: an id it lists is pre-existing,
    so report it separately; every other failure is yours.
    In Cursor, read logs through the shell; its Read tool refuses `*.log` when
