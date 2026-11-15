@@ -117,6 +117,47 @@ def test_a_comment_line_is_not_joined_onto_the_command_above_it(path_dir):
     assert rejoin("  " + block.replace("\n", "\n  ")) == block
 
 
+EVALS = "python3 ~/dotfiles/skills/skillsmith/scripts/run_evals.py stop-slop"
+MERGE = "gh pr merge 368 --repo csjoshc/dotfiles --merge && git -C ~/dotfiles pull"
+
+
+# Devin cuts a code row at a fixed column, inside a word if need be, and indents rows by three spaces.
+# The rows below are what a 69-column Devin pane shows: 64 characters of text per row.
+@pytest.mark.pure
+def test_a_row_that_devin_cut_inside_a_word_is_joined_without_a_space(path_dir):
+    assert rejoin(EVALS[:64] + "\n   " + EVALS[64:]) == EVALS
+    assert rejoin("   " + MERGE[:64] + "\n   " + MERGE[64:] + "\n") == MERGE
+
+
+@pytest.mark.pure
+def test_a_space_that_the_cut_moved_to_the_next_row_is_kept(path_dir):
+    text = "uv run pytest -q -p no:xdist tests/api/checkout_session_test.py -k side_pane"
+    cut = text.index(" -k side_pane")
+    assert rejoin("   " + text[:cut] + "\n   " + text[cut:]) == text
+
+
+@pytest.mark.pure
+def test_a_space_that_the_copy_dropped_from_the_end_of_a_cut_row_is_put_back(path_dir):
+    first = "curl -fsSL https://example.com/install.s"  # cut inside a word
+    second = "h --output /tmp/install.sh --retry 3 && "  # cut after a space
+    assert len(first) == len(second) == 40
+    copied = "   " + first + "\n   " + second.rstrip() + "\n   sh /tmp/install.sh"
+    assert rejoin(copied) == first + second + "sh /tmp/install.sh"
+
+
+@pytest.mark.pure
+def test_a_command_after_a_long_devin_row_still_starts_its_own_line(path_dir):
+    command(path_dir, "git")
+    block = "uv run pytest -q -p no:xdist tests/api/checkout_test.py\ngit status"
+    assert rejoin("   " + block.replace("\n", "\n   ")) == block
+
+
+@pytest.mark.pure
+def test_an_indented_line_after_a_full_devin_row_keeps_its_break(path_dir):
+    block = "if git diff --quiet origin/main -- src/api src/web/checkout.ts; then\n  echo unchanged\nfi"
+    assert rejoin("   " + block.replace("\n", "\n   ")) == block
+
+
 class Zsh:
     """An interactive zsh on a pty with the widget loaded; a made-up function key writes the edit buffer to a file."""
 

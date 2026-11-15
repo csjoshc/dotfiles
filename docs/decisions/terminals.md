@@ -36,6 +36,8 @@ No terminal can undo that: it only knows the wraps it made itself.
 The filter takes the longest row as the pane width, joins a row to the next when the next row's first word would not have fit, and keeps a row apart when it starts with a command.
 Measured on 151 shell blocks from 45 days of Claude Code sessions, wrapped as Claude wraps them: 95% came back running the same at 70 columns and 97% at 100 and 140, and 4 of the 23 multi-line blocks were merged.
 It guesses, so the copied text goes in first and one undo restores it.
+Devin cuts a code row at a fixed column, inside a word if need be, and indents it by three spaces where Claude Code uses two.
+A three-space block is therefore joined with no space where a row is full, which `run_evals.py stop-s` / `lop` needed (2026-11-14).
 
 Rejected: Trimmy and the other clipboard cleaners (Trimmy merged 9 of the 23 multi-line blocks at 140 columns, worse than no tool, and a clipboard watcher is per OS).
 Rejected: asking the terminal for the real pane width (97 to 100%, but 85% at 70 columns when 2 columns off; each agent has its own margins and each backend its own lookup).
