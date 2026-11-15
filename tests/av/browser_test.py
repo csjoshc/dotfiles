@@ -157,6 +157,37 @@ def drafts(page):
     return page("eval", '[...document.querySelectorAll("#av-drafts li")].map((li) => li.innerText)')["result"]
 
 
+def drag(page, start, end):
+    """Press the mouse at one (x, y) of the viewport and release it at another."""
+    page("mouse", "move", *map(str, start))
+    page("mouse", "down")
+    page("mouse", "move", *map(str, end))
+    page("mouse", "up")
+
+
+def after_characters(page, selector, count):
+    """The point in the viewport just after the first `count` characters of an element's text."""
+    script = f"""(() => {{
+      const text = document.querySelector({json.dumps(selector)}).firstChild
+      const upTo = document.createRange()
+      upTo.setStart(text, 0)
+      upTo.setEnd(text, {count})
+      const box = upTo.getBoundingClientRect()
+      return [box.right, box.top + box.height / 2]
+    }})()"""
+    return page("eval", script)["result"]
+
+
+def send_comment(page, doc, text):
+    """Comment on what is selected, press Send, and return the one request the journal then holds."""
+    page("fill", "#av-comment textarea", text)
+    page("click", "#av-comment .av-add")
+    page("click", "#av-drafts .av-send-all")
+    wait_for(lambda: drafts(page) == [], "the drafts to clear once the server took them")
+    [filed] = threads.Thread(server.canonical(str(doc))).requests.values()
+    return filed
+
+
 @pytest.mark.skipif(not shutil.which("cmark-gfm"), reason="missing: cmark-gfm")
 def test_two_comments_drafted_on_a_doc_reach_the_session_as_one_message(show, page, inbox, tmp_path):
     # red-first: exempt preservation; it passed on the client inlined by pages.py and must pass on av/client
@@ -237,17 +268,41 @@ def test_a_passage_over_the_cap_is_cut_to_the_cap(show, page, tmp_path):
     page("open", show(doc))
     # A drag from the paragraph's first character to past its last selects all of it.
     box = page("get", "box", ".av-doc p")
-    page("mouse", "move", str(box["x"] + 1), str(box["y"] + 5))
-    page("mouse", "down")
-    page("mouse", "move", str(box["x"] + box["width"] - 1), str(box["y"] + box["height"] - 5))
-    page("mouse", "up")
-    page("fill", "#av-comment textarea", "split this up")
-    page("click", "#av-comment .av-add")
-    page("click", "#av-drafts .av-send-all")
+    drag(page, (box["x"] + 1, box["y"] + 5), (box["x"] + box["width"] - 1, box["y"] + box["height"] - 5))
     # The server refuses a passage over the cap and never shortens one, so only the shell can have cut it.
-    wait_for(lambda: drafts(page) == [], "the drafts to clear once the server took them")
-    [filed] = threads.Thread(server.canonical(str(doc))).requests.values()
-    assert filed.args["selection"] == paragraph[:500]
+    assert send_comment(page, doc, "split this up").args["selection"] == paragraph[:500]
+
+
+@pytest.fixture()
+def marker_twice(show, page, tmp_path):
+    """An open doc of two paragraphs that differ in one word, each with the word "marker" in bold. Its text
+    is the two lines with a line break after each, the way cmark-gfm writes blocks."""
+    doc = tmp_path / "twice.md"
+    doc.write_text("Before one **marker** after one.\n\nBefore two **marker** after two.\n")
+    page("open", show(doc))
+    return doc
+
+
+@pytest.mark.skipif(not shutil.which("cmark-gfm"), reason="missing: cmark-gfm")
+def test_a_comment_on_the_second_occurrence_carries_its_own_context(page, marker_twice):
+    page("dblclick", ".av-doc p:nth-of-type(2) strong")
+    assert send_comment(page, marker_twice, "which marker is this").args == {
+        "selection": "marker",
+        "prefix": "Before one marker after one.\nBefore two ",
+        "suffix": " after two.\n",
+    }
+
+
+@pytest.mark.skipif(not shutil.which("cmark-gfm"), reason="missing: cmark-gfm")
+def test_a_selection_across_two_paragraphs_carries_text_before_and_after(page, marker_twice):
+    # From between "mar" and "ker" in the first paragraph to the same place in the second.
+    first, second = (after_characters(page, f".av-doc p:nth-of-type({n}) strong", 3) for n in (1, 2))
+    drag(page, first, second)
+    assert send_comment(page, marker_twice, "join these two").args == {
+        "selection": "ker after one.\nBefore two mar",
+        "prefix": "Before one mar",
+        "suffix": "ker after two.\n",
+    }
 
 
 def test_requests_are_labelled_by_kind_and_the_text_fields_stop_at_the_text_cap(show, page, tmp_path):

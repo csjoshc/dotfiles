@@ -2,6 +2,8 @@
 // and wrapped user pages both load it; on docs the thread lives beside the text, on user pages
 // in the same panel.
 
+import { cutPassage } from "./capture.js";
+
 // The server serves this file from /p/<signed id>/client/, so its own URL names the page it
 // belongs to. The signed id is the page's whole capability: every call goes under it.
 const base = new URL("..", import.meta.url).href.replace(/\/$/, "");
@@ -112,22 +114,30 @@ try {
   }
 } catch { /* nothing usable was kept */ }
 
+// Where a point of the page falls in the text of `doc`. The text of a range from the start of
+// `doc` to the point is the beginning of doc.textContent, so its length is the offset.
+const offsetInDoc = (node, offset) => {
+  const before = document.createRange();
+  before.selectNodeContents(doc);
+  before.setEnd(node, offset);
+  return before.toString().length;
+};
+
 document.addEventListener("mouseup", (e) => {
   if (box.contains(e.target)) return;
   const sel = window.getSelection();
   if (!sel || sel.isCollapsed || !doc.contains(sel.anchorNode)) { hide(); return; }
-  const text = sel.toString();
+  // Cut at the two ends of the selection's range: the place selected, not the first place with
+  // the same words. Not sel.toString(): it adds line breaks between blocks that the text lacks.
+  const range = sel.getRangeAt(0);
+  const passage = cutPassage(doc.textContent, offsetInDoc(range.startContainer, range.startOffset),
+    offsetInDoc(range.endContainer, range.endOffset), caps);
   // A double-click between words selects only whitespace: nothing the agent could find.
-  if (!text.trim()) { hide(); return; }
-  const full = doc.textContent;
-  const at = full.indexOf(text);
+  if (!passage.exact.trim()) { hide(); return; }
   // A new selection starts a new comment: what was typed for the last one goes with it.
   sessionStorage.removeItem(typingKey);
-  openBox({
-    selection: text.slice(0, caps.selection),
-    prefix: at > 0 ? full.slice(Math.max(0, at - caps.prefix), at) : "",
-    suffix: at >= 0 ? full.slice(at + text.length, at + text.length + caps.suffix) : "",
-  }, Math.min(e.clientX, innerWidth - 300) + "px", (e.clientY + 10) + "px", "");
+  openBox({ selection: passage.exact, prefix: passage.prefix, suffix: passage.suffix },
+    Math.min(e.clientX, innerWidth - 300) + "px", (e.clientY + 10) + "px", "");
 });
 // Drafts: comments wait here and go to the agent together, as one message. They live in
 // sessionStorage so a reload or a re-render of the doc doesn't lose unsent ones.

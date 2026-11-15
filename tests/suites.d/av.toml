@@ -24,6 +24,7 @@
   "av/av.py",
   "av/avlib/harness.py",
 ]
+"tests/av/client_test.py" = ["av/client/capture.js"]
 "tests/av/kinds_test.py" = [
   "av/avlib/core.py",
   "av/avlib/kinds.py",
