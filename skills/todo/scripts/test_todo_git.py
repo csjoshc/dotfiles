@@ -25,6 +25,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 todo = importlib.import_module("todo")
 hand_built = importlib.import_module("hand_built")
 
+# One slow unit: each test works in a copy of the repository the module drives once, which takes over a
+# second to build, so --fast leaves the whole file out.
+pytestmark = pytest.mark.slow
+
 REPORT, LATER = hand_built.REPORT, hand_built.LATER
 # The Git commands todo.py reads with; any other may change the repository.
 READS = {"rev-parse", "rev-list", "log", "status", "symbolic-ref", "check-ignore", "diff", "merge-base", "patch-id"}
