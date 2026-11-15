@@ -26,10 +26,10 @@ backups="$support/bootstrap-backups"
 # Every lib module ships, so a new helper the daemon imports cannot be left behind.
 SNAPSHOT_FILES=(agent.py)
 for f in "$HERE"/lib/*.py; do SNAPSHOT_FILES+=("lib/$(basename "$f")"); done
-SNAPSHOT_FILES+=(lib/program_clone_lease.py lib/opencode_session_owner.py lib/procinfo.py)
+SNAPSHOT_FILES+=(lib/program_clone_lease.py lib/opencode_session_owner.py lib/procinfo.py lib/herdr_backend.py)
 snapshot_source() {
   case $1 in
-    lib/program_clone_lease.py|lib/opencode_session_owner.py|lib/procinfo.py) echo "$HERE/../wsl/${1#lib/}" ;;
+    lib/program_clone_lease.py|lib/opencode_session_owner.py|lib/procinfo.py|lib/herdr_backend.py) echo "$HERE/../wsl/${1#lib/}" ;;
     *) echo "$HERE/$1" ;;
   esac
 }
@@ -42,9 +42,9 @@ sys.path.insert(0, os.path.join(sys.argv[1], "lib"))
 import iterm_profile as p
 mode = sys.argv[2]
 if mode == "profile":
-    sys.stdout.write(json.dumps(p.dynamic_profiles(), indent=2) + "\n")
+    sys.stdout.write(p.dynamic_profiles_json())
 elif mode == "prefs":
-    rows = list(p.PREFERENCES) + [("Default Bookmark Guid", p.GUID)]
+    rows = list(p.preferences()) + [("Default Bookmark Guid", p.GUID)]
     for key, value in rows:
         if isinstance(value, bool):
             print(key, "bool", "true" if value else "false", sep="\t")
@@ -194,7 +194,7 @@ if (( CHECK )); then
   if pgrep -qf -- "$daemon_pattern"; then
     report ok "daemon running"
   else
-    report WARN "daemon not running; its RPC keys (Cmd+E, Cmd+Shift+E/G/N/S, Cmd+/) do nothing until it starts"
+    report WARN "daemon not running; its RPC keys (Cmd+E, Cmd+Shift+E/G/N/S/T, Cmd+/) do nothing until it starts"
   fi
   exit "$bad"
 fi

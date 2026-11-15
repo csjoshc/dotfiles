@@ -82,9 +82,9 @@ function M.foreground(pane)
 	return parsed and type(argv) == "table" and #argv > 0 and argv or nil
 end
 
-function M.configure(config)
+function M.configure(config, default_prog)
 	config.wsl_domains = { { name = "WSL:" .. M.distribution, distribution = M.distribution,
-		default_cwd = "~", default_prog = { "/usr/bin/zsh", "-l" } } }
+		default_cwd = "~", default_prog = default_prog or { "/usr/bin/zsh", "-l" } } }
 	config.default_domain = "WSL:" .. M.distribution
 	-- These variables must cross the Windows/WSL boundary for each newly spawned pane.
 	local inherited = os.getenv("WSLENV") or ""

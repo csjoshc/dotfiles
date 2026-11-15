@@ -5,6 +5,7 @@ import subprocess
 import threading
 import unittest
 import uuid
+from typing import cast
 
 
 class BrowserLaunch(unittest.TestCase):
@@ -25,7 +26,7 @@ class BrowserLaunch(unittest.TestCase):
                 pass
 
         def browser(*args):
-            return subprocess.run([executable, '--session', session, *args],
+            return subprocess.run([cast(str, executable), '--session', session, *args],
                                   capture_output=True, text=True, timeout=40)
 
         with http.server.ThreadingHTTPServer(('127.0.0.1', 0), Page) as server:

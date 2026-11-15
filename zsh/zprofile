@@ -1,0 +1,12 @@
+# Login shells only. Herdr runs its key commands through `zsh -l -c`, and launchd and Finder-started
+# apps spawn login shells too, none of which read .zshrc; without this they see path_helper's PATH
+# and `python3` is Apple's 3.9 (BOM.md, Python). Keep it to PATH: everything else stays in .zshrc,
+# which interactive login shells source after this file. -U keeps the first copy of each entry.
+typeset -U path PATH
+
+for _brew in /opt/homebrew/bin/brew /usr/local/bin/brew; do
+  [[ -x $_brew ]] && { eval "$("$_brew" shellenv)"; break; }
+done
+unset _brew
+
+export PATH="$HOME/.local/bin:$PATH"

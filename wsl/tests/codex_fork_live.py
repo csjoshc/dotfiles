@@ -21,13 +21,18 @@ import threading
 import time
 import unittest
 from pathlib import Path
+from typing import Any, cast
 
 
 class CodexFork(unittest.TestCase):
+    requests: list[tuple[str, str]]
+    # A Popen while the app-server runs, None once stopped.
+    proc: Any
+
     def setUp(self):
         binary = shutil.which('codex')
         self.assertIsNotNone(binary, 'run through configured Linux zsh')
-        self.binary = binary
+        self.binary = cast(str, binary)
         tmp = tempfile.TemporaryDirectory(prefix='bootstrap codex fork ')
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
@@ -183,7 +188,7 @@ resume_cwd = "current"
 
     @staticmethod
     def history_texts(path):
-        result = []
+        result: list[str] = []
         for line in path.read_text().splitlines():
             record = json.loads(line)
             if record.get('type') == 'response_item':
@@ -292,7 +297,7 @@ resume_cwd = "current"
                     status_sent = True
                     typed_at = time.monotonic()
                 if (status_sent and not submitted and '/status' in screen
-                        and time.monotonic() - typed_at >= .3):
+                        and time.monotonic() - cast(float, typed_at) >= .3):
                     os.write(master, b'\r')
                     submitted = True
                 match = re.search(r'Session(?: ID)?:\s*([0-9a-f-]{36})', screen)
@@ -303,18 +308,14 @@ resume_cwd = "current"
 
         child, screen = identify(pane)
         if composer_action:
-            manifest = json.loads((Path(__file__).resolve().parents[2] / 'windows/terminal.json').read_text())
-            binding = (next(item for item in manifest['bindings'] if item['id'] == 'Bootstrap.' + composer_action)
-                       if composer_action != 'BracketedPaste' else None)
-            chord, expected = {'WordBack': ('ctrl+left', 'one Ytwo'),
-                               'WordForward': ('ctrl+right', 'oneY two'),
-                               'WordDelete': ('ctrl+backspace', 'one Y'),
-                               'DeleteLine': ('alt+backspace', 'Y'),
-                               'NewlineOMP': ('shift+enter', 'one two\nY'),
-                               'BracketedPaste': (None, 'one twoα β\nγY')}[composer_action]
-            if binding:
-                self.assertEqual(binding['keys'], chord)
-                self.assertEqual(binding['command']['action'], 'sendInput')
+            # The editing bytes wezterm/lib/shortcuts.lua sends, plus a bracketed paste.
+            payload, expected = {'WordBack': (b'\x1bb', 'one Ytwo'),
+                                 'WordForward': (b'\x1bf', 'oneY two'),
+                                 'WordDelete': (b'\x17', 'one Y'),
+                                 'DeleteLine': (b'\x15', 'Y'),
+                                 'NewlineOMP': (b'\x1b[13;2u', 'one two\nY'),
+                                 'BracketedPaste': (b'\x1b[200~' + 'α β\nγ'.encode() + b'\x1b[201~',
+                                                    'one twoα β\nγY')}[composer_action]
 
             def wait_draft(expected):
                 deadline, draft_screen = time.monotonic() + 5, ''
@@ -339,8 +340,6 @@ resume_cwd = "current"
             wait_draft('one two')
             if composer_action == 'WordForward':
                 os.write(master, b'\x01')  # Put the test cursor at the start.
-            payload = (binding['command']['input'].encode() if binding else
-                       b'\x1b[200~' + 'α β\nγ'.encode() + b'\x1b[201~')
             os.write(master, payload + b'Y')
             wait_draft(expected)
             self.assertEqual(self.history_texts(Path(child['path'])), [])
@@ -382,7 +381,7 @@ resume_cwd = "current"
             self.assertEqual(result.returncode, 0, result.stderr)
             clone_pane = result.stdout.strip()
             self.assertRegex(clone_pane, r'^%\d+$')
-            pool = json.loads(subprocess.check_output([treehouse, 'status', '--json'],
+            pool = json.loads(subprocess.check_output([cast(str, treehouse), 'status', '--json'],
                                                      cwd=self.source, env=macro_env, text=True))
             leased = [entry for entry in pool if entry['status'] == 'leased']
             self.assertEqual(len(leased), 1)

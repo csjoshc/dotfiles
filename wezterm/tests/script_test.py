@@ -1,5 +1,6 @@
 """Drives real panes in an isolated headless mux server: runs notify.sh and reads each pane's
 actual background color back through an OSC 11 query. Run via tests/run.sh."""
+import json
 import os
 import re
 import subprocess
@@ -51,14 +52,24 @@ def notify(state, pane_id, extra_env=None, minimal=False):
     env = dict(ENV)
     if state != "clear": env["WEZTERM_PANE"] = str(pane_id)
     if minimal:  # like the GUI: bare PATH, socket handed over explicitly
-        env = {"HOME": os.environ["HOME"], "PATH": "/usr/bin:/bin", "WEZTERM_UNIX_SOCKET": SOCK}
+        # XDG_STATE_HOME stays: the suite isolates it to a dark temp state, and without it
+        # notify.sh falls back to the user's real appearance file (see run.sh:48).
+        env = {"HOME": os.environ["HOME"], "PATH": "/usr/bin:/bin", "WEZTERM_UNIX_SOCKET": SOCK,
+               "XDG_STATE_HOME": os.environ["XDG_STATE_HOME"]}
         if state != "clear": env["WEZTERM_PANE"] = str(pane_id)
     args = [NOTIFY, state] + ([str(pane_id)] if state == "clear" else [])
+    # No settle time: notify.sh writes the tint to the pane's tty before it exits, and bg() asks on that
+    # same tty, so the answer comes after the tint (or after a stray one on the wrong pane).
     r = subprocess.run(args, env=env, capture_output=True, text=True)
-    time.sleep(0.4)
     return r.returncode
 
-ORANGE, RED, GREEN = "#4a3524", "#4a2430", "#24392a"
+# notify.sh picks tints from the live appearance file, so the expected colours must too
+# (dark = tint.*, light = tint_light.*); a light-mode machine would otherwise fail every tint check.
+_STATE = (os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state")) + "/dotfiles/appearance"
+_light = os.path.exists(_STATE) and open(_STATE).read().strip() == "light"
+_tints = json.load(open(os.path.join(HERE, "..", "..", "theme", "palette.json")))["agent_status"]
+_tints = _tints["tint_light" if _light else "tint"]
+ORANGE, RED, GREEN = _tints["waiting"], _tints["error"], _tints["done"]
 A = Pane("a"); B = Pane("b")
 base_bg = A.bg()
 check("T0 baseline bg readable", base_bg is not None, base_bg)
@@ -107,20 +118,32 @@ check("T7 unknown verb is a silent no-op", rc == 0, rc)
 # must ignore it and use the mux socket, or pane ids do not line up and clear silently does nothing.
 def gui_like(state, pane_id):
     env = {"HOME": os.environ["HOME"], "PATH": "/usr/bin:/bin",
-           "WEZTERM_UNIX_SOCKET": TMP + "/gui-sock-12345", "WEZTERM_NOTIFY_MUX_SOCK": SOCK}
+           "WEZTERM_UNIX_SOCKET": TMP + "/gui-sock-12345", "WEZTERM_NOTIFY_MUX_SOCK": SOCK,
+           "XDG_STATE_HOME": os.environ["XDG_STATE_HOME"]}
     if state != "clear": env["WEZTERM_PANE"] = str(pane_id)
     args = [NOTIFY, state] + ([str(pane_id)] if state == "clear" else [])
-    rc = subprocess.run(args, env=env, capture_output=True).returncode
-    time.sleep(0.4)
-    return rc
+    return subprocess.run(args, env=env, capture_output=True).returncode
 notify("waiting", A.id)
 check("T8 tint set", A.bg() == ORANGE, A.bg())
 rc = gui_like("clear", A.id)
 check("T8 clear with a GUI socket in the env restores the pane", rc == 0 and A.bg() == base_bg, f"rc={rc} bg={A.bg()}")
 gui_like("done", B.id)
+# gui_like routes through the mux socket, so the tint lands asynchronously; poll until it settles.
+t = time.time()
+while time.time() - t < 3 and not (B.bg() == GREEN and A.bg() == base_bg): time.sleep(0.05)
 check("T8 done with a GUI socket in the env tints the right pane", B.bg() == GREEN and A.bg() == base_bg, f"{A.bg()} {B.bg()}")
 gui_like("clear", B.id)
 check("T8 and clears it", B.bg() == base_bg, B.bg())
+
+# T9: agent hooks still fire after the mux server is gone; the CLI must fail at once, not start one.
+none = TMP + "/none.sock"
+start = time.monotonic()
+r = subprocess.run([NOTIFY, "waiting"], capture_output=True, text=True,
+                   env=dict(ENV, WEZTERM_PANE=str(A.id), WEZTERM_UNIX_SOCKET=none, WEZTERM_NOTIFY_MUX_SOCK=none))
+took = time.monotonic() - start
+check("T9 a pane id with no mux server returns at once",
+      r.returncode == 0 and not r.stdout and took < 2 and not os.path.exists(none),
+      f"rc={r.returncode} out={r.stdout!r} took={took:.2f}s sock={os.path.exists(none)}")
 
 A.close(); B.close()
 print(f"SCRIPT TEST: {passed} passed, {len(failed)} failed")

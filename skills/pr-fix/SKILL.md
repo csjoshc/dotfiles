@@ -19,7 +19,7 @@ Reproduce user-facing bugs before fixing them.
 Preserve existing behavior except where the established contract or feedback calls for a correction.
 Treat reviewer suggestions as proposals: verify them and correct a broken suggestion when its intent is clear.
 If a claimed test is stale, strengthen it or add a meaningful test within scope; report any remaining gap.
-Apply the [change-quality pass](../shared/QUALITY_RUBRIC.md#change-quality-pass) before verification.
+Apply the [change-quality pass](../shared/CHANGE_QUALITY_PASS.md) before verification.
 
 Commit local fixes when authorized by the task, respecting explicit no-commit instructions.
-Push only when the user says push; merge or approve only under the user's explicit merge instruction.
+Push the fixes to the PR branch; merge or approve only under the user's explicit merge instruction.

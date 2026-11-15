@@ -38,18 +38,15 @@ def worker(directory, label, nonce):
     request = json.loads((directory / 'request.json').read_text(encoding='utf-8'))
     if request['nonce'] != nonce:
         raise ValueError('Wrong run nonce')
-    frontend = request['frontend']
-    if frontend not in {'Terminal', 'WezTerm'}:
+    if request['frontend'] != 'WezTerm':
         raise ValueError('Unknown frontend')
-    session = os.environ.get('WEZTERM_PANE' if frontend == 'WezTerm' else 'WT_SESSION')
-    profile = os.environ.get('WEZTERM_WSL_BRIDGE' if frontend == 'WezTerm' else 'WT_PROFILE_ID')
-    value = dict(nonce=nonce, label=label, pane_session=session,
-                 profile=profile, tty=os.ttyname(0),
+    value = dict(nonce=nonce, label=label, pane_session=os.environ.get('WEZTERM_PANE'),
+                 profile=os.environ.get('WEZTERM_WSL_BRIDGE'), tty=os.ttyname(0),
                  pid=os.getpid(), cwd=os.getcwd(), data_hex='',
                  started_at=datetime.now(timezone.utc).isoformat())
     size = os.get_terminal_size(0)
     value.update(columns=size.columns, rows=size.lines)
-    if not valid_receipt(value, nonce, request['profile'], frontend):
+    if not valid_receipt(value, nonce, request['profile']):
         raise ValueError('Worker is not in the requested frontend/profile')
     path = directory / (label + '.json')
     if path.exists():
@@ -73,13 +70,12 @@ def worker(directory, label, nonce):
                     raise ValueError('Unexpected UAT agent status')
                 if value.get('agent_status', {}).get('state') != state:
                     import subprocess
-                    hook = REPO / 'wsl/notify.sh'
+                    hook = REPO / 'bin/agent-notify.sh'
                     result = subprocess.run(['bash', str(hook), state], check=False, timeout=15,
                                             env=dict(os.environ, BOOTSTRAP_AGENT_NAME='UAT'))
                     value['agent_status'] = dict(state=state, returncode=result.returncode)
                     value['notification_route'] = {key: os.environ.get(key) for key in (
-                        'WEZTERM_PANE', 'WEZTERM_AGENT_STATUS_DIR', 'WEZTERM_WSL_BRIDGE',
-                        'WT_SESSION', 'BOOTSTRAP_TERMINAL_TARGET', 'TMUX_PANE')}
+                        'WEZTERM_PANE', 'WEZTERM_AGENT_STATUS_DIR', 'WEZTERM_WSL_BRIDGE', 'TMUX_PANE')}
                     write_receipt(path, value)
             size = os.get_terminal_size(0)
             if [size.columns, size.lines] != [value['columns'], value['rows']]:

@@ -1,4 +1,3 @@
-import os
 from src.infra.db import save_order
 from src.util.strings import slugify
 

@@ -8,8 +8,12 @@ import time
 import uuid
 from pathlib import Path
 
+import herdr_worktree
 import opencode_session_owner as ownership
-from program_clone_lease import source_branch
+from herdr_backend import Client as HerdrClient
+from herdr_backend import active as in_herdr
+from herdr_backend import valid_pane as valid_herdr_pane
+from program_clone_lease import source_branch, verify_lease
 
 
 def run(argv, env, cwd=None, timeout=20):
@@ -62,7 +66,7 @@ def verify_target(target, env):
     """Only subdivide a previously verified allocation owned by this transaction."""
     proof = target['proof']
     current = ownership.verify(proof['argv'][0], target['session'], target['pane'],
-                               dict(env, TMUX_PANE=target['pane']))
+                               ownership.pane_environment(env, target['pane']))
     if current != proof:
         raise ValueError('OpenCode fan-out target ownership changed')
 
@@ -77,7 +81,7 @@ def rollback_completed(target, env):
         if service.api('session.context', sessionID=target['session']) != target['context']:
             raise ValueError('new fork history changed')
         info = service.api('session.get', sessionID=target['session'])
-        if {key: info[key] for key in ('title', 'location')} != target['info']:
+        if {key: info[key] for key in ('title', 'location') if key in info} != target['info']:
             raise ValueError('new fork metadata changed')
         git_env = dict(env, GIT_OPTIONAL_LOCKS='0')
         if run(['git', 'status', '--porcelain=v1', '--untracked-files=normal', '--ignored',
@@ -86,7 +90,14 @@ def rollback_completed(target, env):
         if run(['git', 'rev-parse', 'HEAD'], git_env, target['lease']) != target['revision']:
             raise ValueError('new worktree revision changed')
         verify_target(target, env)
-        run(['tmux', 'kill-pane', '-t', target['pane']], env, timeout=4)
+        verify_lease(target, env, run)
+        if in_herdr(env):
+            client = HerdrClient(env)
+            if client.identity != target['proof']['server']:
+                raise ValueError('OpenCode Herdr server changed before cleanup')
+            client.close(target['pane'])
+        else:
+            run(['tmux', 'kill-pane', '-t', target['pane']], env, timeout=4)
         service.api('session.remove', sessionID=target['session'])
         run(['treehouse', 'return', target['lease'], '--if-lease-id=' + target['lease_id'],
              '--if-lease-holder=' + target['holder']], env)
@@ -101,7 +112,7 @@ def clone(argv, env, *, target=None, details=False):
     session = ownership.explicit_session(argv)
     # Validate the mode before any API receipt or worktree acquisition.
     target_argv(argv, session, '/validated-later')
-    binary, pane = argv[0], env.get('TMUX_PANE', '')
+    binary, pane = argv[0], ownership.source_pane(env)
     before = ownership.verify(binary, session, pane, env)
     if before['argv'] != argv or os.path.realpath(os.getcwd()) != before['directory']:
         raise ValueError('OpenCode clone arguments/directory do not match the source launch')
@@ -114,7 +125,7 @@ def clone(argv, env, *, target=None, details=False):
     branch = source_branch(env, run)
     holder = 'bootstrap-opencode-' + uuid.uuid4().hex
     lease, identity, child, created = None, None, None, None
-    succeeded = False
+    succeeded, uncertain = False, False
     try:
         allocation = json.loads(run(['treehouse', 'get', '--lease', '--json', '--lease-holder', holder,
                                      '--no-fetch', '--base', branch], env))
@@ -152,37 +163,51 @@ def clone(argv, env, *, target=None, details=False):
         percent = env.get('BOOTSTRAP_CLONE_PERCENT', '50')
         if direction not in {'right', 'down'} or not re.fullmatch(r'[1-9][0-9]?', percent):
             raise ValueError('OpenCode clone layout is invalid')
-        result = run(['tmux', 'split-window', '-d', '-P', '-F', '#{pane_id}',
-                      '-h' if direction == 'right' else '-v', '-l', percent + '%',
-                      '-t', target['pane'] if target is not None else pane,
-                      '-c', lease, '/usr/bin/env', '--', *target_argv(argv, child, lease)], env)
-        if not re.fullmatch(r'%\d+', result):
+        destination = target['pane'] if target is not None else pane
+        arguments = target_argv(argv, child, lease)
+        if in_herdr(env):
+            uncertain = True
+            result = HerdrClient(env).spawn(destination, lease, direction, arguments, int(percent) / 100)
+            valid = valid_herdr_pane(result)
+        else:
+            result = run(['tmux', 'split-window', '-d', '-P', '-F', '#{pane_id}',
+                          '-h' if direction == 'right' else '-v', '-l', percent + '%',
+                          '-t', destination, '-c', lease, '/usr/bin/env', '--', *arguments], env)
+            valid = bool(re.fullmatch(r'%\d+', result))
+        if not valid or result in {pane, destination}:
             raise ValueError('OpenCode split returned an invalid pane identity')
         created = result
-        child_env = dict(env, TMUX_PANE=created)
+        child_env = ownership.pane_environment(env, created)
         deadline = time.monotonic() + 12
         while time.monotonic() < deadline:
             try:
                 proof = ownership.verify(binary, child, created, child_env)
-                if proof['directory'] == lease and proof['service_id'] == before['service_id']:
+                if (proof['directory'] == lease and proof['service_id'] == before['service_id']
+                        and proof['argv'] == arguments):
                     break
             except (OSError, ValueError, subprocess.SubprocessError):
                 pass
             time.sleep(.1)
         else:
             raise ValueError('OpenCode cloned TUI did not establish ownership of its lease')
+        if in_herdr(env):
+            # Fan-out also comes through this path; report each new pane only after ownership is proven.
+            herdr_worktree.announce(HerdrClient(env), created, lease)
         if details:
             context = service.api('session.context', sessionID=child)
             info = service.api('session.get', sessionID=child)
             result = dict(pane=created, session=child, source_session=session, lease=lease,
                           lease_id=identity, holder=holder, proof=proof, service=service, revision=revision,
-                          context=context, info={key: info[key] for key in ('title', 'location')})
+                          context=context, info={key: info[key] for key in ('title', 'location') if key in info})
         else:
             result = created
         succeeded = True
         return result
     finally:
-        if not succeeded:
+        if not succeeded and uncertain:
+            print('clone-session: uncertain new pane; fork and lease retained for review: ' +
+                  str(child) + ' ' + str(lease), file=sys.stderr)
+        elif not succeeded:
             can_return = True
             if created:
                 try:
@@ -191,7 +216,7 @@ def clone(argv, env, *, target=None, details=False):
                 except (OSError, subprocess.SubprocessError):
                     can_return = False
                     print('clone-session: new pane cleanup requires review', file=sys.stderr)
-            if child:
+            if child and can_return:
                 try:
                     service.api('session.remove', sessionID=child)
                 except (OSError, ValueError, subprocess.SubprocessError):

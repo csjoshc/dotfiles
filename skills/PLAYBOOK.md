@@ -13,7 +13,7 @@ Before stating what a skill does or advising that a step be skipped, read that s
 | Build a defined feature (a few tickets) | `/todo` or `/todo spec <feature>` *(typed)* | Bare `/todo` drives spec then subagent builds. |
 | Build something risky, contested or large | `/todo start <feature>` *(typed)* | challenge runs Fast Mode first and escalates only if needed. |
 | Be asked before each build decision | `/todo ask <feature>` *(typed)* | Drives like `/todo`, pauses before each increment on open decisions, and records each answer in the repo's decision record. |
-| Explore a fuzzy idea | `/prd` *(typed)* | Collaborative, not adversarial. |
+| Explore a fuzzy idea | `challenge` | Quick check by default; ask for the full plan to get a PRD. |
 | Resume or hand off mid-pipeline | `/todo`, `/todo handoff` *(typed)* | Reads state from `.agent-local/plan/` and `.agent-local/tickets/`. Bare `/todo` drives. |
 | Move work to a new harness, directory or colleague | `handoff` | Writes `.agent-local/handoff/<slug>.md`; replies with the path. |
 | Claim "done" | `verify` | Inside a red-green loop the failing test is the evidence; use it at the end. |
@@ -31,18 +31,9 @@ Before stating what a skill does or advising that a step be skipped, read that s
 
 ### Authoring and review workflow map
 
-The [shared change-quality contract](shared/QUALITY_RUBRIC.md#change-quality-pass) owns the rubric.
-This map owns navigation; skills own execution and evals check behavior.
+The [shared change-quality contract](shared/CHANGE_QUALITY_PASS.md) owns the rubric.
+The phase map in [WORKFLOW_GATES](onboard/WORKFLOW_GATES.md#phase-map) owns navigation from establish through review; skills own execution and evals check behavior.
 Carry the same claims forward in the existing ticket, chat brief, or PR body, not a new document per stage.
-
-| Stage | Entry | Application of the contract |
-|---|---|---|
-| Establish | `spec` / `/todo`, or a brief for a small edit | State intent, structure, planned evidence, and delivery boundary before delegation |
-| Implement | `tdd` / `ui` | Produce the evidence and check scope at the first working slice |
-| Prepare handoff | `verify` | Match the account to the final diff and evidence |
-| Request review | `pr-create` | Apply aggregate review budget and present the concise account |
-| Challenge | `pr-review`, or the chosen human/built-in reviewer | Independently assess the same contract |
-| Examine cumulative debt | `cleanup` | Propose separately scoped work rather than expanding the active PR |
 
 Read a cross-skill policy change in this order: shared contract, corrected contradictions, caller wiring, then evals.
 Change obligations in the contract; change when/how they apply in the owning skill.

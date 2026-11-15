@@ -9,7 +9,7 @@ evidenced by the increment's tests and review, never by a quiz.
 
 An increment is one build wave, or one ticket in Lite mode.
 Before it starts, list the decisions it settles that cross the
-[decision boundary](../../shared/QUALITY_RUBRIC.md#change-quality-pass): a new
+[decision boundary](../../shared/CHANGE_QUALITY_PASS.md): a new
 dependency, persistence mechanism, shared mutable state, public contract, or
 responsibility transfer.
 
@@ -41,7 +41,7 @@ order of preference:
 | Repo state | Where the answer goes |
 | --- | --- |
 | An ADR directory (`docs/adr/`, or the path `AGENTS.md` names) | One new numbered file, one paragraph, `Status: accepted` |
-| An existing decision file (`docs/decisions.md`, `DESIGN.md`, `DECISIONS.md`) | A section or row in it, shaped like its neighbours |
+| A single-file decision record (`docs/decisions.md`, `ADR.md`) | One numbered `DRY-NNN` entry (or the repo's chosen numbering), prefixed by date |
 | No record | Create `DECISIONS.md` with one `## <decision> (<date>)` section per decision |
 
 Use a table row only where the file already tables its decisions:
@@ -75,12 +75,12 @@ ADR's decision text.
 
 ## Pause output
 
-Show the increment, the questions, and the answer assumed for each.
+Show the increment, then each question in the drive loop's [decision shape](auto-driver.md#halt-output) and nothing else: a `Decide:` line of 10 to 20 words, the problem in 2 to 3 sentences, a `Seen today:` line (the evidence found, or that the case is hypothetical), then short plain options with one marked (recommended).
 
 ```text
 **Increment:** 003-chart-drilldown
-Q1 - <question>: <body>
-Recommended: <answer>
+Q1
+<the question, in the decision shape>
 Waiting on Q1. Starting on the recommendation if you agree.
 ```
 

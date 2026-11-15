@@ -3,15 +3,12 @@ synced/
 .reports/
 .system/
 .DS_Store
-sync.log
 __pycache__/
 *.pyc
 
 # Third-party bundles and bytecode
 codex-primary-runtime/
 .system/
-.vendor/
-/archify
 
 # Eval run outputs
 */evals/runs/

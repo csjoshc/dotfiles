@@ -1,6 +1,9 @@
-"""Codex: the keys this repo owns in hooks.json (merge gate, safety guard, WSL notify hooks) and config.toml."""
+"""Codex: the keys this repo owns in hooks.json (merge gate, safety guard, reply gate, notify hooks) and config.toml."""
 from __future__ import annotations
 
+import copy
+import json
+import re
 import tomllib
 from pathlib import Path
 from typing import Any
@@ -9,23 +12,29 @@ from harnesslib import (
     ADAPTERS,
     MANAGED,
     REPO,
+    WORKTREE_GUARD,
     Conflict,
     Context,
     Result,
     command,
-    drop_retired,
     find_guard,
     hook_groups,
+    load_text,
     merge_json,
     merge_reply,
     merge_safety,
+    python_command,
     replace_group,
     runs_gate,
+    runs_guard,
+    save_text,
+    show_text_diff,
+    strings,
     worst,
 )
 
 SPEC = MANAGED["codex"]
-NOTIFY_CALLBACK = REPO / "wsl/codex_notify.py"
+NOTIFY_CALLBACK = {"wsl": REPO / "wsl/codex_notify.py", "mac": REPO / "wezterm/codex_hook.py"}
 
 
 def merge_gate(data: dict[str, Any]) -> str | None:
@@ -36,11 +45,20 @@ def merge_gate(data: dict[str, Any]) -> str | None:
         "timeout": gate["timeout"],
         "statusMessage": "merge-gate",
     }]}
-    return replace_group(hook_groups(data, "PreToolUse"), desired, runs_gate)
+    guard = {"matcher": gate["worktree"]["matcher"], "hooks": [{
+        "type": "command",
+        "command": python_command(str(WORKTREE_GUARD)),
+        "timeout": gate["worktree"]["timeout"],
+        "statusMessage": "worktree-guard",
+    }]}
+    groups = hook_groups(data, "PreToolUse")
+    return worst([replace_group(groups, desired, runs_gate),
+                  replace_group(groups, guard, runs_guard)])
 
 
-def merge_notify(data: dict[str, Any], events: dict[str, int]) -> str | None:
-    hook = command("python3", str(NOTIFY_CALLBACK))
+def merge_notify(data: dict[str, Any], profile: str) -> str | None:
+    events: dict[str, int] = SPEC["notify_hooks"][profile]
+    hook = python_command(str(NOTIFY_CALLBACK[profile]))
     labels = []
     for event, timeout in events.items():
         groups = hook_groups(data, event)
@@ -80,6 +98,188 @@ def config_notify(ctx: Context) -> Result:
                   f"{config}: notify should start with {want}; chain another client after --then (BOM.md)")
 
 
+_ABSENT = object()
+_HEADER = re.compile(r"^\s*\[+\s*(.*?)\s*\]+[ \t]*(?:#.*)?$")
+_BARE = re.compile(r"[A-Za-z0-9_-]+")
+
+
+def provider_tables() -> dict[str, dict[str, Any] | None]:
+    """Owned config.toml tables: the provider, plus the legacy in-file profile that must be absent."""
+    src = MANAGED["opencode"]["provider"]
+    table = {"name": SPEC["provider"]["table"]["name"], "base_url": src["settings"]["baseURL"]}
+    table.update({k: v for k, v in SPEC["provider"]["table"].items() if k != "name"})
+    return {f"model_providers.{src['id']}": table, f"profiles.{SPEC['provider']['profile']}": None}
+
+
+def profile_table() -> dict[str, Any]:
+    """The layered <profile>.config.toml that `codex --profile <name>` reads."""
+    src = MANAGED["opencode"]["provider"]
+    return {"model": next(iter(src["models"])), "model_provider": src["id"]}
+
+
+def header_path(line: str) -> list[str] | None:
+    """The key path of a `[a.b]`/`[[a.b]]` header line, or None; quoted segments cover keys like "x@y"."""
+    match = _HEADER.match(line)
+    if not match:
+        return None
+    path = []
+    seg = ""
+    quote = None
+    quoted = False
+    for ch in match.group(1):
+        if quote is not None:
+            if ch == quote:
+                quote = None
+            else:
+                seg += ch
+        elif ch in "\"'":
+            if seg.strip():
+                return None
+            quote, quoted = ch, True
+        elif ch == ".":
+            path.append((seg if quoted else seg.strip(), quoted))
+            seg, quoted = "", False
+        else:
+            seg += ch
+    if quote is not None:
+        return None
+    path.append((seg if quoted else seg.strip(), quoted))
+    names = []
+    for seg, was_quoted in path:
+        if not was_quoted and _BARE.fullmatch(seg) is None:
+            return None
+        names.append(seg)
+    return names
+
+
+def owned(path: list[str], names: set[str]) -> bool:
+    """An owned table owns its subtables too, so a foreign one under it counts as drift."""
+    return any(path == name.split(".") or path[: len(name.split("."))] == name.split(".") for name in names)
+
+
+def drop_tables(text: str, names: set[str]) -> str:
+    out = []
+    lines = text.splitlines(keepends=True)
+    i = 0
+    while i < len(lines):
+        path = header_path(lines[i])
+        if path is None or not owned(path, names):
+            out.append(lines[i])
+            i += 1
+            continue
+        i += 1
+        while i < len(lines):
+            path = header_path(lines[i])
+            if path is not None and not owned(path, names):
+                break
+            i += 1
+    return "".join(out)
+
+
+def get_path(data: dict[str, Any], name: str) -> Any:
+    node = data
+    for segment in name.split("."):
+        if not isinstance(node, dict) or segment not in node:
+            return _ABSENT
+        node = node[segment]
+    return node
+
+
+def set_path(data: dict[str, Any], name: str, table: dict[str, Any]) -> None:
+    node = data
+    segments = name.split(".")
+    for segment in segments[:-1]:
+        node = node.setdefault(segment, {})
+        if not isinstance(node, dict):
+            raise Conflict(f"{name}: a scalar sits where a table belongs; left unchanged")
+    node[segments[-1]] = table
+
+
+def del_path(data: dict[str, Any], name: str) -> None:
+    node, stack = data, []
+    for segment in name.split("."):
+        if not isinstance(node, dict) or segment not in node:
+            return
+        stack.append(node)
+        node = node[segment]
+    for segment in reversed(name.split(".")):
+        parent = stack.pop()
+        del parent[segment]
+        if parent:
+            break
+
+
+def toml_value(value: Any) -> str:
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, str):
+        return json.dumps(value)
+    if isinstance(value, int):
+        return str(value)
+    raise Conflict(f"unsupported TOML value {value!r}; left unchanged")
+
+
+def merge_provider(ctx: Context) -> Result:
+    """model_providers.<id> in config.toml and the <profile>.config.toml codex --profile layers on top."""
+    part = "codex.provider"
+    config = ctx.root("codex") / "config.toml"
+    if not config.parent.is_dir():
+        return Result(part, "skip", f"{config.parent} does not exist")
+    profile = config.with_name(f"{SPEC['provider']['profile']}.config.toml")
+
+    def label(name: str, table: dict[str, Any] | None) -> str | None:
+        current = get_path(data, name)
+        if current is _ABSENT:
+            return "MISSING" if table is not None else None
+        return None if table is not None and current == table else "DRIFT"
+
+    try:
+        text, before = load_text(config)
+        data = tomllib.loads(text)
+        tables = provider_tables()
+        labels = {config: worst([label(name, table) for name, table in tables.items()])}
+        # Whole-file owned; an in-file [profiles.<name>] table would make `codex -p` error out.
+        wanted = "".join(f"{key} = {toml_value(value)}\n" for key, value in profile_table().items())
+        ptext, pbefore = load_text(profile)
+        labels[profile] = None if ptext == wanted else "DRIFT" if pbefore is not None else "MISSING"
+        drift = worst(list(labels.values()))
+        if drift is None:
+            return Result(part, "ok", f"{config}, {profile}")
+        touched = [path for path, mark in labels.items() if mark]
+        if labels[config]:
+            body = drop_tables(text, set(tables)).rstrip("\n")
+            blocks = "".join(f"[{name}]\n" + "\n".join(
+                f"{key} = {toml_value(value)}" for key, value in table.items()) + "\n"
+                             for name, table in tables.items() if table is not None)
+            new = f"{body}\n\n{blocks}" if body else blocks
+            expected = copy.deepcopy(data)
+            for name, table in tables.items():
+                del_path(expected, name) if table is None else set_path(expected, name, table)
+            # A form the scan cannot rewrite (inline table, dotted keys, a fake header inside
+            # a string) fails here instead of writing a file codex cannot read.
+            if tomllib.loads(new) != expected:
+                raise Conflict(f"{config}: merged TOML did not match the expected keys; left unchanged")
+            if ctx.dry:
+                show_text_diff(config, text, new, strings(data) & strings(expected))
+            if not ctx.check and not ctx.dry:
+                save_text(config, new, before, ctx.stamp)
+        if labels[profile]:
+            if ctx.dry:
+                show_text_diff(profile, ptext, wanted, set())
+            if not ctx.check and not ctx.dry:
+                save_text(profile, wanted, pbefore, ctx.stamp)
+        paths = ", ".join(str(path) for path in touched)
+        if ctx.check:
+            return Result(part, drift, f"{paths} ({'not set' if drift == 'MISSING' else 'differs'})")
+        if ctx.dry:
+            return Result(part, "would", f"update {paths}")
+        return Result(part, "changed", f"updated {paths} (backup: *.pre-bootstrap.{ctx.stamp})")
+    except tomllib.TOMLDecodeError as exc:
+        return Result(part, "conflict", f"{config}: invalid TOML ({exc}); left unchanged")
+    except Conflict as exc:
+        return Result(part, "conflict", str(exc))
+
+
 def run(ctx: Context, parts: set[str]) -> list[Result]:
     try:
         return apply(ctx, parts)
@@ -91,8 +291,8 @@ def run(ctx: Context, parts: set[str]) -> list[Result]:
 def apply(ctx: Context, parts: set[str]) -> list[Result]:
     path = ctx.root("codex") / "hooks.json"
     results = []
-    json_parts = [p for p in ("gate", "reply", "safety", "notify", "retired")
-                  if p in parts and (p != "notify" or ctx.profile == "wsl")]
+    json_parts = [p for p in ("gate", "reply", "safety", "notify")
+                  if p in parts and (p != "notify" or ctx.profile in SPEC["notify_hooks"])]
     if json_parts and ctx.root("codex").is_dir() and inline_hooks(ctx):
         results += [Result(f"codex.{p}", "skip", "existing inline hooks in config.toml preserved") for p in json_parts]
         json_parts = []
@@ -100,8 +300,8 @@ def apply(ctx: Context, parts: set[str]) -> list[Result]:
     if "safety" in json_parts:
         guard, skipped = find_guard(ctx, "codex.safety")
         results += skipped
-    owned = [("codex.gate", merge_gate), ("codex.reply", merge_reply), ("codex.notify", lambda d: merge_notify(d, SPEC["notify_hooks"]["wsl"])),
-             ("codex.retired", drop_retired)]
+    owned = [("codex.gate", merge_gate), ("codex.reply", lambda d: merge_reply(d, SPEC["reply"])),
+             ("codex.notify", lambda d: merge_notify(d, ctx.profile))]
     if guard:
         owned.append(("codex.safety", lambda d: merge_safety(d, guard, SPEC["safety"])))
     chosen = [(name, mutate) for name, mutate in owned if name.split(".")[1] in json_parts]
@@ -109,7 +309,10 @@ def apply(ctx: Context, parts: set[str]) -> list[Result]:
         results += merge_json(ctx, path, chosen)
     if "notify" in parts and ctx.profile == "mac":
         results.append(config_notify(ctx))
+    # qwen-38 is a la carte: its link, made by `--local-llm`, is the opt-in (BOM.md, Local model).
+    if "provider" in parts and (ctx.home / ".local/bin/qwen-38").is_symlink():
+        results.append(merge_provider(ctx))
     return results
 
 
-PARTS = ("gate", "reply", "safety", "notify", "retired")
+PARTS = ("gate", "reply", "safety", "notify", "provider")

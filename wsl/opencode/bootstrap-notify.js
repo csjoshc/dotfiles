@@ -24,16 +24,13 @@ export function stateFor(type) {
 }
 
 function validTarget(target) {
-  if (/^\/[^\x00-\x1f\x7f]+,\d+,\d+$/.test(target?.tmux ?? "") &&
-      /^%\d+$/.test(target?.pane ?? "")) return true
-  if (target?.tmux || target?.pane) return false
-  const native = /^v1:[1-9]\d{0,9}:[1-9]\d{0,19}:\d{1,10}:([A-Za-z0-9{}_-]{1,128})$/.exec(target?.native ?? "")
-  return Boolean(native && native[1] === target?.wtSession)
+  return /^\/[^\x00-\x1f\x7f]+,\d+,\d+$/.test(target?.tmux ?? "") &&
+    /^%\d+$/.test(target?.pane ?? "")
 }
 
 function environmentTarget() {
-  return { tmux: process.env.TMUX, pane: process.env.TMUX_PANE,
-    native: process.env.BOOTSTRAP_TERMINAL_TARGET, wtSession: process.env.WT_SESSION }
+  if (process.env.HERDR_ENV === "1") return null
+  return { tmux: process.env.TMUX, pane: process.env.TMUX_PANE }
 }
 
 async function rootSession(ctx, session) {
@@ -62,9 +59,7 @@ export async function handle(ctx, deps, event) {
   if (!validTarget(target)) return
   const title = typeof root.title === 'string' ? root.title.replace(/[\x00-\x1f\x7f-\x9f]/g, '') : ''
   await run(NOTIFY, [state], {
-    env: { ...process.env, TMUX: target.tmux ?? '', TMUX_PANE: target.pane ?? '',
-      BOOTSTRAP_TERMINAL_TARGET: target.tmux ? '' : target.native ?? '',
-      WT_SESSION: target.tmux ? '' : target.wtSession ?? '',
+    env: { ...process.env, TMUX: target.tmux, TMUX_PANE: target.pane,
       BOOTSTRAP_AGENT_NAME: 'OpenCode',
       BOOTSTRAP_AGENT_TASK: Array.from(title).slice(0, 96).join('') },
     timeout: 3000,
@@ -81,14 +76,15 @@ async function sessionTarget(ctx, sessionID) {
     return JSON.parse((await run(process.execPath, args, { timeout: 3000 })).stdout).data
   }
   const shell = await api("shell.create", [], {
-    command: 'printf "%s\\n" "$TMUX" "$TMUX_PANE" "$BOOTSTRAP_TERMINAL_TARGET" "$WT_SESSION"', metadata: { sessionID },
+    command: 'if [ "${HERDR_ENV-}" = 1 ]; then printf "\\n"; else printf "%s\\n" "$TMUX" "$TMUX_PANE"; fi',
+    metadata: { sessionID },
   })
   for (let attempt = 0; attempt < 20; attempt++) {
     await new Promise(resolve => setTimeout(resolve, 100))
     const { output } = await api("shell.output", [`id=${shell.id}`])
     if (output?.endsWith("\n")) {
       const fields = output.replaceAll("\r\n", "\n").split("\n")
-      if (fields.length === 5) return { tmux: fields[0], pane: fields[1], native: fields[2], wtSession: fields[3] }
+      if (fields.length === 3) return { tmux: fields[0], pane: fields[1] }
       return null
     }
   }
@@ -103,8 +99,9 @@ export default {
     if (deps.service) {
       delete process.env.TMUX
       delete process.env.TMUX_PANE
-      delete process.env.BOOTSTRAP_TERMINAL_TARGET
-      delete process.env.WT_SESSION
+      for (const name of Object.keys(process.env)) {
+        if (name.startsWith("HERDR_")) delete process.env[name]
+      }
     } else if (!validTarget(environmentTarget())) return
     const stop = new AbortController()
     const task = (async () => {

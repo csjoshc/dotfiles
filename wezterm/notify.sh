@@ -2,8 +2,8 @@
 # Flag a pane as waiting, failed (error) or done.
 # WezTerm: OSC 11 tint + SetUserVar (wezterm.lua colors the tab).
 # iTerm2:  OSC 11 tint + Session Status (tab dot) + a datagram to the AutoLaunch daemon.
-# Warp:    OSC 777 desktop notification only; it has no tint, user var or pane API (PARITY.md).
-# Silent no-op elsewhere, so it is safe to call from hooks in any terminal.
+# Silent no-op elsewhere. wezterm-notify is bin/agent-notify.sh, which hands only iTerm2 and native
+# WezTerm panes here; tmux and WezTerm WSL panes go to their own backends.
 #
 # Usage: wezterm-notify waiting|error|done   (the pane this process runs in)
 #        wezterm-notify clear <id>           (drop the tint; wezterm.lua / the daemon call this)
@@ -11,46 +11,27 @@ set -u
 # wezterm.lua runs this from the GUI, whose PATH is minimal on macOS and lacks jq.
 PATH=$PATH:/opt/homebrew/bin:/usr/local/bin
 case "${1:-}" in waiting | error | done | clear) ;; *) exit 0 ;; esac
+[[ ${HERDR_ENV:-} == 1 ]] && exit 0
 
-# Dark pane tints, one per kind; the tab colors they echo live in wezterm/lib/agent_status.lua
-# and iterm2/lib/agent.py. Orange needs you, red failed, green finished.
+# Pane tints, one per kind and mode; the tab colors they echo live in wezterm/lib/agent_status.lua
+# and iterm2/lib/agent.py. Orange needs you, red failed, green finished. The mode file is the one
+# Cmd+Shift+T writes (wezterm/lib/look.lua).
+appearance=$(cat "${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles/appearance" 2>/dev/null || true)
 tint() {
+  if [[ $appearance == light ]]; then
+    case "$1" in
+      waiting) printf '#f8e0c8' ;;
+      error) printf '#f6d3dc' ;;
+      done) printf '#d6eed3' ;;
+    esac
+    return
+  fi
   case "$1" in
     waiting) printf '#4a3524' ;;
     error) printf '#4a2430' ;;
     done) printf '#24392a' ;;
   esac
 }
-
-# Inside tmux the pane belongs to tmux; WEZTERM_PANE is whatever the tmux server inherited, so
-# following it would tint some other pane. A clear with an explicit id comes from the GUI instead.
-# tmux stores the status (wsl/notify.sh); here only what the WezTerm Lua did on top of it.
-if [[ -n ${TMUX:-} && -n ${TMUX_PANE:-} && -z ${2:-} ]]; then
-  shared="$(dirname "$(realpath -- "${BASH_SOURCE[0]}")")/../wsl/notify.sh"
-  bash "$shared" "$1" || exit $?
-  [[ $1 == clear ]] && exit 0
-  # Already in front of you (the active pane of a focused client): seen, so no flag at all.
-  if tmux list-clients -F '#{client_flags} #{pane_id}' 2>/dev/null | grep -q "focused.* $TMUX_PANE\$"; then
-    exec bash "$shared" clear
-  fi
-  # The pane-focus-in hook drops this tint again when you look at the pane.
-  dim=$(tmux show-options -gv window-style 2>/dev/null || true)
-  tmux set-option -p -t "$TMUX_PANE" window-style "${dim:+$dim,}bg=$(tint "$1")"
-  tmux set-option -p -t "$TMUX_PANE" window-active-style "bg=$(tint "$1")"
-  # A banner only when no window of this session is in front, like the WezTerm notification pass.
-  # -t: this session's window only; another window must neither hide the banner nor get a copy.
-  if ! tmux list-clients -t "$TMUX_PANE" -F '#{client_flags}' 2>/dev/null | grep -q focused; then
-    case $1 in waiting) title='Agent is waiting' ;; error) title='Agent failed' ;; *) title='Agent finished' ;; esac
-    body=$(tmux display-message -p -t "$TMUX_PANE" '#{?@bootstrap_repo_label,#{@bootstrap_repo_label},#{window_name}}' 2>/dev/null | tr -d ';\000-\037')
-    ttys=$(tmux list-clients -t "$TMUX_PANE" -F '#{client_tty}' 2>/dev/null)
-    # A detached session (its window was closed) still raises one banner, through another window.
-    [[ -n $ttys ]] || ttys=$(tmux list-clients -F '#{client_tty}' 2>/dev/null | head -1)
-    while read -r client_tty; do
-      [[ -w $client_tty ]] && printf '\033]777;notify;%s;%s\033\\' "$title" "$body" > "$client_tty"
-    done <<<"$ttys"
-  fi
-  exit 0
-fi
 
 iterm_session=${ITERM_SESSION_ID:-}
 wez_pane=${2:-${WEZTERM_PANE:-}}
@@ -60,7 +41,7 @@ wez_pane=${2:-${WEZTERM_PANE:-}}
 # A numeric pane id is WezTerm even if this process inherited ITERM_SESSION_ID.
 [[ $wez_pane =~ ^[0-9]+$ ]] && iterm_session=
 # Hooks capture stdout and have no tty of their own, so find the pane's tty on an ancestor.
-# ITERM2_NOTIFY_TTY overrides the lookup (tests); set but unwritable means "no tty". Warp uses it too.
+# ITERM2_NOTIFY_TTY overrides the lookup (tests); set but unwritable means "no tty".
 iterm_tty() {
   local pid=$$ line t ppid i
   if [[ -n ${ITERM2_NOTIFY_TTY+x} ]]; then
@@ -80,19 +61,18 @@ iterm_tty() {
 }
 
 iterm_flag() {
-  local sock payload ts tty status delivered
+  local sock ts tty status delivered
   sock=${ITERM2_NOTIFY_SOCK:-$HOME/Library/Application Support/iTerm2/agent-notify.sock}
   ts=$(date +%s)
-  payload=$(python3 -I -c 'import json,sys; print(json.dumps({"verb":sys.argv[1],"session":sys.argv[2],"ts":int(sys.argv[3])}))' "$1" "$2" "$ts")
   # Exit 0 only when the daemon took the datagram; a stale socket file refuses it.
   delivered=0
-  if [[ -S $sock ]] && python3 -I -c 'import socket,sys
+  if [[ -S $sock ]] && python3 -I -c 'import json,socket,sys
 s=socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
 try:
-    s.sendto(sys.argv[1].encode(), sys.argv[2])
+    s.sendto(json.dumps({"verb":sys.argv[1],"session":sys.argv[2],"ts":int(sys.argv[3])}).encode(), sys.argv[4])
 except OSError:
     sys.exit(1)
-' "$payload" "$sock" 2>/dev/null; then
+' "$1" "$2" "$ts" "$sock" 2>/dev/null; then
     delivered=1
   fi
   # Our ancestor's tty is only this pane; an event aimed at another session gets the datagram only.
@@ -117,7 +97,7 @@ except OSError:
         printf '\e]1337;RequestAttention=once\a'
         ;;
       done)
-        printf '\e]11;%s\e\\' "$(tint done)"
+        printf '\e]11;%s\e\\' "$(tint 'done')"
         printf '\e]21337;status=Done;indicator=#a6e3a1;status-color=#a6e3a1\a'
         ;;
       clear)
@@ -140,28 +120,7 @@ if [[ -n $iterm_session ]]; then
   exit 0
 fi
 
-# Warp parses OSC 777 (rxvt notify) and nothing else this script sends, so there is no tint to
-# clear. Warp's own Notifications setting decides whether it is shown.
-if [[ -z $wez_pane && ${TERM_PROGRAM:-} == WarpTerminal ]]; then
-  [[ $1 == clear ]] && exit 0
-  tty=$(iterm_tty)
-  [[ -n $tty ]] || exit 0
-  case "$1" in
-    waiting) title='Agent waiting' ;;
-    error) title='Agent failed' ;;
-    done) title='Agent done' ;;
-  esac
-  printf '\e]777;notify;%s;%s\a' "$title" "${PWD##*/}" 2>/dev/null >"$tty"
-  exit 0
-fi
-
 [[ -n $wez_pane ]] || exit 0
-
-# A WSL pane is owned by the native GUI, not a Unix mux server. ConPTY cannot
-# carry SetUserVar reliably; share the same status record as notify.ps1.
-if [[ -n ${WEZTERM_WSL_BRIDGE:-} && -n ${WEZTERM_AGENT_STATUS_DIR:-} ]]; then
-  exec python3 "$WEZTERM_WSL_BRIDGE" notify "$1" "$wez_pane"
-fi
 
 wez=/Applications/WezTerm.app/Contents/MacOS/wezterm
 command -v wezterm >/dev/null && wez=wezterm
@@ -174,7 +133,8 @@ case "${WEZTERM_UNIX_SOCKET:-}" in
   "" | */gui-sock-*) [[ -S $mux_sock ]] && export WEZTERM_UNIX_SOCKET=$mux_sock ;;
 esac
 
-tty=$("$wez" cli list --format json 2>/dev/null \
+# Without --no-auto-start a gone mux socket costs ~5 s waiting on a server that never answers.
+tty=$("$wez" cli --no-auto-start list --format json 2>/dev/null \
   | jq -r --argjson p "$wez_pane" '.[] | select(.pane_id == $p) | .tty_name')
 [[ -w $tty ]] || exit 0
 

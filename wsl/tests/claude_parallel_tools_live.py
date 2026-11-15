@@ -4,12 +4,14 @@ import os
 import shlex
 import threading
 import unittest
+from typing import Any
 
 import claude_tool_resume_live as support
 
 
 class ClaudeParallelTools(support.ClaudeToolResumeFixture):
     second_tool = 'mcp__bootstrap-probe__other_echo'
+    tool_response_sent: bool
 
     def write_mcp_server(self, path):
         super().write_mcp_server(path)
@@ -59,7 +61,8 @@ class ClaudeParallelTools(support.ClaudeToolResumeFixture):
             return super().write_provider_response(handler, body)
         self.tool_response_sent = True
         self.advertised.update(tool.get('name') for tool in body.get('tools', []))
-        events = [{'type': 'message_start', 'message': {'id': 'msg_parallel_fixture', 'type': 'message',
+        events: list[dict[str, Any]] = [{
+            'type': 'message_start', 'message': {'id': 'msg_parallel_fixture', 'type': 'message',
             'role': 'assistant', 'content': [], 'model': body['model'], 'stop_reason': None,
             'stop_sequence': None, 'usage': {'input_tokens': 1, 'output_tokens': 0}}}]
         for index, name in enumerate((self.tool_name, self.second_tool)):

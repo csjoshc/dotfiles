@@ -1,12 +1,12 @@
 #Requires -Version 7.3
 <# Windows host setup. Development tools and dotfiles are owned by WSL2.
 Run from PowerShell 7: ./bootstrap.ps1 [-DryRun] [-SkipApps] [-NoPackages] [-NoSync]
+The pack, vault and hooks switches run the Linux dt verbs (dt pack, dt vault, dt hooks) in WSL.
 WSL must already be initialized; this script never resets or converts a distro.
 #>
 [CmdletBinding()]
 param(
     [switch]$DryRun,
-    [switch]$Status,
     [string]$Distro = 'Ubuntu-24.04',
     [switch]$NoSync,
     [switch]$NoPackages,
@@ -18,7 +18,6 @@ param(
     [string]$CaptureVault,
     [string]$RemoveVault,
     [switch]$Update,
-    [switch]$Secrets,
     [switch]$GitHooks,
     [switch]$AgentHooks
 )
@@ -28,10 +27,8 @@ $PSNativeCommandUseErrorActionPreference = $false
 $PSNativeCommandArgumentPassing = 'Standard'
 try {
     if (-not $IsWindows) { throw 'Run bootstrap.ps1 in PowerShell 7.3+ on Windows; use bootstrap-wsl.sh inside WSL.' }
-    # Validate the complete request before any command can mutate this machine.
-    if ([string]::IsNullOrWhiteSpace($Distro) -or $Distro.StartsWith('-') -or $Distro.Contains("`n") -or $Distro.Contains("`r")) {
-        throw 'Distro must be a nonempty WSL distribution name.'
-    }
+    . (Join-Path $PSScriptRoot 'windows/lib/host.ps1')
+    Assert-BootstrapDistro -Distro $Distro
     foreach ($key in 'AddPack', 'RemovePack', 'AddVault', 'CaptureVault', 'RemoveVault', 'Order') {
         if ($PSBoundParameters.ContainsKey($key) -and [string]::IsNullOrWhiteSpace($PSBoundParameters[$key])) {
             throw "$key needs a nonempty value."
@@ -39,11 +36,11 @@ try {
     }
     if ($Order -and (-not $AddPack -or $Order -notmatch '^[0-9]{2}$')) { throw 'Order needs AddPack and exactly two digits.' }
     if ($Update -and -not $AddVault) { throw 'Update only goes with AddVault.' }
-    $standalone = @($Status, [bool]$RemovePack, [bool]$AddVault, [bool]$CaptureVault, [bool]$RemoveVault, $Secrets).Where({ $_ }).Count
+    $standalone = @([bool]$RemovePack, [bool]$AddVault, [bool]$CaptureVault, [bool]$RemoveVault).Where({ $_ }).Count
     if ($standalone -gt 1 -or ($standalone -and ($AddPack -or $NoSync -or $NoPackages -or $SkipApps -or $GitHooks -or $AgentHooks))) {
-        throw 'Status, RemovePack, vault actions and Secrets run alone (with Distro and optional DryRun).'
+        throw 'RemovePack and vault actions run alone (with Distro and optional DryRun).'
     }
-    . (Join-Path $PSScriptRoot 'windows/lib/host.ps1')
+    if (-not $DryRun) { Assert-BootstrapPrimaryCheckout -RepoRoot $PSScriptRoot }
     $appsModule = Join-Path $PSScriptRoot 'windows/lib/apps.ps1'
     if (Test-Path -LiteralPath $appsModule) {
         . $appsModule
@@ -53,42 +50,45 @@ try {
     }
     Assert-BootstrapWsl -Distro $Distro
     $linuxRepo = ConvertTo-BootstrapWslPath -Distro $Distro -Path $PSScriptRoot
-    $linuxArgs = @()
-    if ($DryRun) { $linuxArgs += '--dry-run' }
-    if ($Status) { $linuxArgs += '--status' }
-    if ($NoSync) { $linuxArgs += '--no-sync' }
-    if ($NoPackages) { $linuxArgs += '--no-packages' }
-    foreach ($pair in @(@('AddPack', '--add-pack'), @('RemovePack', '--remove-pack'), @('Order', '--order'),
-                        @('AddVault', '--add-vault'), @('CaptureVault', '--capture-vault'), @('RemoveVault', '--remove-vault'))) {
-        $value = Get-Variable -Name $pair[0] -ValueOnly
-        if ($value) {
-            if ($pair[0] -in @('AddPack', 'AddVault', 'CaptureVault', 'RemoveVault')) {
-                $value = ConvertTo-BootstrapWslPath -Distro $Distro -Path $value
-            }
-            $linuxArgs += @($pair[1], $value)
-        }
+    $setupFlags = @()
+    if ($NoSync) { $setupFlags += '--no-sync' }
+    if ($NoPackages) { $setupFlags += '--no-packages' }
+    if ($AgentHooks) { $setupFlags += '--agent-hooks' }
+    $dry = @(if ($DryRun) { '--dry-run' })
+    # The admin switches are Linux dt verbs; dt pack add registers the pack, then runs bootstrap-wsl.sh itself.
+    $dt = @('python3', '-B', "$linuxRepo/utils/tools/dt.py")
+    $linuxCommand = if ($RemovePack) { $dt + @('pack', 'remove', $RemovePack) + $dry }
+    elseif ($AddVault -or $CaptureVault -or $RemoveVault) {
+        $action, $path = if ($AddVault) { 'add', $AddVault } elseif ($CaptureVault) { 'capture', $CaptureVault } else { 'remove', $RemoveVault }
+        $dt + @('vault', $action, (ConvertTo-BootstrapWslPath -Distro $Distro -Path $path)) + @(if ($Update) { '--update' }) + $dry
     }
-    if ($Update) { $linuxArgs += '--update' }
-    if ($Secrets) { $linuxArgs += '--secrets' }
-    if ($GitHooks) { $linuxArgs += '--git-hooks' }
-    if ($AgentHooks) { $linuxArgs += '--agent-hooks' }
+    elseif ($AddPack) {
+        $dt + @('pack', 'add', (ConvertTo-BootstrapWslPath -Distro $Distro -Path $AddPack)) +
+            @(if ($Order) { '--order', $Order }) + $dry + $setupFlags
+    }
+    else { @('bash', "$linuxRepo/bootstrap-wsl.sh") + $dry + $setupFlags }
     # Windows drops the Importer plugin from vault seeds, comparisons and engine status.
     $skipArg = 'BOOTSTRAP_SKIP_PLUGINS=' + ($script:BootstrapObsidianSkippedPlugins -join ',')
     $removeArg = 'BOOTSTRAP_REMOVE_PLUGINS=' + ($script:BootstrapObsidianRemovedPlugins -join ',')
-    $commandArgs = @('--distribution', $Distro, '--exec', 'env', $skipArg, $removeArg,
-                     'BOOTSTRAP_WSL_WINDOWS_HOST=1', 'bash', "$linuxRepo/bootstrap-wsl.sh") + $linuxArgs
-    if ($DryRun) {
-        Write-Host ('DRY RUN wsl.exe ' + (ConvertTo-Json -Compress -InputObject $commandArgs))
-        Write-Host 'Linux package/configuration plan: run bootstrap-wsl.sh --dry-run inside WSL for details.'
+    $wslPrefix = @('--distribution', $Distro, '--exec', 'env', $skipArg, $removeArg, 'BOOTSTRAP_WSL_WINDOWS_HOST=1')
+    $linuxSteps = @(, $linuxCommand)
+    if ($GitHooks) { $linuxSteps += , ($dt + @('hooks') + $dry) }
+    foreach ($step in $linuxSteps) {
+        $commandArgs = $wslPrefix + $step
+        if ($DryRun) {
+            Write-Host ('DRY RUN wsl.exe ' + (ConvertTo-Json -Compress -InputObject $commandArgs))
+        }
+        else {
+            # Inherit the console so sudo prompts and install progress stay visible.
+            $global:LASTEXITCODE = 0
+            & wsl.exe @commandArgs
+            $what = if ($step[0] -eq 'bash') { 'bootstrap' } else { "dt $($step[3])" }
+            if ($LASTEXITCODE -ne 0) { throw "WSL $what failed (exit $LASTEXITCODE)." }
+        }
     }
-    else {
-        # Inherit the console so sudo prompts and install progress stay visible.
-        $global:LASTEXITCODE = 0
-        & wsl.exe @commandArgs
-        if ($LASTEXITCODE -ne 0) { throw "WSL bootstrap failed (exit $LASTEXITCODE)." }
-    }
-    if (-not $standalone -or $Status) {
-        Ensure-BootstrapWindowsGitGuard -RepoRoot $PSScriptRoot -DryRun:$DryRun -Status:$Status
+    if ($DryRun) { Write-Host 'Linux package/configuration plan: run the command above inside WSL for details.' }
+    if (-not $standalone) {
+        Ensure-BootstrapWindowsGitGuard -RepoRoot $PSScriptRoot -DryRun:$DryRun
     }
     if ($AddVault -and (Test-Path -LiteralPath $appsModule)) {
         Invoke-BootstrapObsidianVaults -RepoRoot $PSScriptRoot -Distro $Distro -VaultPath $AddVault -RegisterOnly -DryRun:$DryRun
@@ -97,8 +97,23 @@ try {
         Install-BootstrapHostApps -RepoRoot $PSScriptRoot -DryRun:$DryRun
     }
     # App configuration follows the successful Linux foundation.
-    if ((-not $standalone -or $Status) -and -not $SkipApps -and (Test-Path -LiteralPath $appsModule)) {
-        Invoke-BootstrapApps -RepoRoot $PSScriptRoot -Distro $Distro -DryRun:$DryRun -Status:$Status
+    if ((-not $standalone) -and -not $SkipApps -and (Test-Path -LiteralPath $appsModule)) {
+        Invoke-BootstrapApps -RepoRoot $PSScriptRoot -Distro $Distro -DryRun:$DryRun
+    }
+    # WezTerm's installer owns its package, config junction and local.lua. It runs last because
+    # it exits 1 on a shadow ~/.wezterm.lua, which must not skip the app configuration above.
+    if (-not $standalone -and -not $SkipApps) {
+        $weztermInstaller = Join-Path $PSScriptRoot 'wezterm/install.ps1'
+        if ($DryRun) {
+            Write-Host "DRY RUN configure native WezTerm via $weztermInstaller"
+        } else {
+            if (-not (Test-Path -LiteralPath $weztermInstaller -PathType Leaf)) {
+                throw "WezTerm installer missing: $weztermInstaller"
+            }
+            $global:LASTEXITCODE = 0
+            & $weztermInstaller
+            if ($LASTEXITCODE -ne 0) { throw "WezTerm installation failed (exit $LASTEXITCODE)." }
+        }
     }
 } catch {
     Write-Error -Message $_ -ErrorAction Continue

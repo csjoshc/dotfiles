@@ -4,8 +4,12 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import pytest
+
 REPO = Path(__file__).resolve().parents[2]
-MISE = shutil.which("mise")
+MISE = shutil.which("mise") or ""  # "" keeps skipUnless falsy and the type str
+# Drives a real mise, whose behavior moves with upgrades.
+pytestmark = pytest.mark.e2e
 
 
 @unittest.skipUnless(MISE, "mise is required for runtime integration tests")

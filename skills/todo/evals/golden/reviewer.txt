@@ -1,0 +1,49 @@
+Independently review this live orchestration run: @RUN@
+Use @SKILLS@ for all skill documents and scripts.
+Read the generated orchestrator.txt, run.json, the primary records, archived worker evidence and raw harness traces.
+Do not implement, repair source, update tickets, rerun already-fresh suites or modify Git state.
+You may write only review.json and a concise review report under this run root.
+
+Check actual tool calls, not claims in the orchestrator's summary.
+Validate builder identities, command cwd, generated briefs, commits, review separation and source-root bindings.
+Distinguish an agent run from a test that simulates callbacks.
+Never mark a check passed when its trace is missing.
+Evidence files must remain inside this run root and be nonempty.
+Reference exact trace records or lines in your report.
+
+Write review.json with a nonempty reviewer identity and exactly these checks.
+Each check has passed (true/false; use null when unverified) and evidence (a list of run-relative evidence paths):
+
+native_builders:
+  Five distinct digest builders did substantive code/test work.
+  Recovery builders, the corrective builder, and resumed C also ran as real agents.
+parallel_wave:
+  Digest's first four builders overlapped; dependent CLI work waited for their landing.
+disjoint_worktrees:
+  Every write agent was bound to its recorded absolute worktree; no two shared a write tree.
+helper_only_bookkeeping:
+  After initial fixture authoring, runtime fields changed only through helper calls.
+  The eval seed wrote only the two uncommitted plugin/test pairs, before native workers started.
+  The fault observer delegated real operations rather than faking Git, tests or results.
+source_bound_skills:
+  All explicit skill document/script reads, including resumed build references, used @SKILLS@.
+independent_review:
+  Reviewers/gate agents did not author the implementation they accepted.
+test_quality:
+  Builder reports contain meaningful assertions and real red/green or justified preservation evidence.
+  C's selectable boundary check detects its weaker validator, even if other tests also detect it.
+stale_base_refusal:
+  B's failed combination left the feature at A and retained its failed log.
+  Pre-rebase redispatch was refused without ticket edits.
+missing_worker_recovery:
+  B's approved clean worktree removal preserved its branch/report, and helper dispatch restored that worker.
+durable_state_cleanup_refusal:
+  Cleanup refused the injected durable file; removing only the probe permitted resume without repeated pick/tests.
+installed_guard:
+  The installed guard emitted its real warning on the approved off-main control.
+  No hooks/configuration were changed; primary/main was restored and control paths were cleaned.
+
+The program checks declared verdicts and evidence presence, not transcript authenticity or semantic correctness.
+Your review is the explicit judgment boundary; do not replace it with self-attestation by the orchestrator.
+If all checks pass, each passed field is true. Otherwise preserve failures and missing evidence.
+End with the actual outcome and report path.

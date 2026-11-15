@@ -1,9 +1,9 @@
 ---
 name: tdd
-description: "Red-green-refactor at agreed seams, including the Prove-It path for bugs. Use when building or fixing something test-first."
+description: "Red-green-refactor at agreed seams, including the Prove-It path for bugs, and the health of the suite it grows: speed, tiers, process budgets. Use when building or fixing something test-first, or when a test suite is slow, sprawling or flaky."
 ---
 
-# Test-Driven Development (TDD)
+# Test-Driven Development (TDD) and suite health
 
 ## What a good test is
 
@@ -21,19 +21,28 @@ More: [shared/TEST_ANTI_PATTERNS.md](../shared/TEST_ANTI_PATTERNS.md).
 
 ## What a good suite is
 
-Three properties, each checkable in any language:
+Four properties, each checkable in any language:
 
-- **Hermetic, so parallel-safe.** A test reads only the fixtures it is given and writes only inside a temp root it created: no network, no shared ports or sockets, no writes into the checkout, the home directory or a global config.
+- **Hermetic, so parallel-safe.** A test writes only inside a temp root it created and reads nothing from the home directory or a global config: no network, no shared ports or sockets, no writes into the checkout.
   Then any order and any degree of parallelism give the same result.
+  A test that needs a real service is an integration test: give each worker its own instance, or keep it in a separately selected suite.
   Prove it by running the suite in parallel and in random order; a test that passes only serially has a hidden shared resource.
 - **Checked like production code.** Tests live in a language the repo lints and type-checks, under the same gates, with a runner that reports each test by name.
   A hand-rolled harness that counts exit codes (shell `check` helpers over `grep -q`) turns a typo, an unset variable or a missing tool into a silent pass or one opaque failure.
 - **Selectable.** Each test runs alone by path and name, and its setup lives in fixtures, never in an earlier test, so the loop runs only what a change touches.
-  A changed-files mode maps paths to the tests that cover them and runs everything when a path maps to nothing; the full suite runs once per PR.
+  A changed-files mode maps paths to the tests that cover them and runs everything when a path maps to nothing.
+  Pin the map with a test per hot source path, and time the loop on a source edit, not a test-only edit: a broad `git/*` cover sent a one-file `git/tidy.py` edit to every shell suite and the 166 s skills run (`tests/repo/suites_map_test.py`, https://github.com/csjoshc/dotfiles/pull/118).
+- **Fast, budgeted in the processes a test starts.** In scripts and runners, wall time goes to starting processes, not to CPU work, so a review counts them.
+  Figures and how to measure: [TEST_CRAFT.md](TEST_CRAFT.md#fast-suites).
+
+## A slow or sprawling suite
+
+Apply the [testing strategy](../standards/ARCHITECTURE.md#testing-strategy) before retiring coverage.
+For measurement, process budgets and cost tiers, use [TEST_CRAFT.md](TEST_CRAFT.md#fast-suites).
 
 ## Rules of the loop
 
-- **Plan evidence first.** Apply the Evidence obligation in the [shared contract](../shared/QUALITY_RUBRIC.md#change-quality-pass) before writing tests; use ticket ACs or the inline brief.
+- **Plan evidence first.** Apply the [testing strategy](../standards/ARCHITECTURE.md#testing-strategy) before adding a regression; use ticket ACs or the inline brief.
 - **Red before green.** For changed behavior, write the failing test first, then only enough code to pass it, with no speculative features.
 - **Prove the red.** Before claiming a cycle done, run `python3 ~/dotfiles/skills/tdd/scripts/red_first.py --worktree`.
   It fails any added or changed test that still passes on base code; `--help` has every shape (Python built in;
@@ -42,7 +51,8 @@ Three properties, each checkable in any language:
   Intentional preservation checks use the supported characterization exemption; do not weaken them to force a failure.
   For changed behavior, fix the assertion rather than exempting it; `WEAK` must be tightened or justified in the PR.
 - **One slice at a time.** One seam, one test, one minimal implementation per cycle.
-- **Check local code quality.** Apply the [change-quality pass](../shared/QUALITY_RUBRIC.md#change-quality-pass) before implementation, at the first green slice, and on the final diff; these are scope checkpoints, not full audits.
+- **Run the cheap tier on every edit.** Mark the tests that start no process (`pure` here), not the costly ones, and keep a guard that fails a marked test when it starts one ([CI_CD.md](CI_CD.md#the-cheap-tier)).
+- **Check local code quality.** Apply the [change-quality pass](../shared/CHANGE_QUALITY_PASS.md) before implementation, at the first green slice, and on the final diff; these are scope checkpoints, not full audits.
 - **Refactor only on green**, as its own phase after the slices pass, running tests after each step.
 
 ## Test paths, dry-run, commits

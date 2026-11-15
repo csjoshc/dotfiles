@@ -1,0 +1,40 @@
+# skillshare's global config: ~/.config/skillshare/config.yaml links here (utils/lib/links.sh, wsl/lib/shell.sh).
+# Hand-written. Never run `skillshare init` against this tree: it syncs into every tool it detects
+# and points sources.agents at ~/dotfiles/agents.
+# `~` on purpose: skillshare expands it with $HOME, so one file serves Mac, WSL and Windows.
+# Not under skillshare/: skillshare treats a <cwd>/skillshare/ dir as its project config (another schema).
+sources:
+  skills: ~/dotfiles/skills
+# One symlink per skill; entries the tool itself installs (Codex .system/) stay.
+mode: merge
+# Each root is the directory that tool's loader reads (skills/shared/SYMLINK_MAP.md). Codex is
+# explicit because skillshare's default for it is ~/.agents/skills.
+targets:
+  claude:
+    skills:
+      path: ~/.claude/skills
+  codex:
+    skills:
+      path: ~/.codex/skills
+  copilot:
+    skills:
+      path: ~/.copilot/skills
+  cursor:
+    skills:
+      path: ~/.cursor/skills
+  devin:
+    skills:
+      path: ~/.config/devin/skills
+  omp:
+    skills:
+      path: ~/.omp/agent/skills
+  opencode:
+    skills:
+      path: ~/.config/opencode/skills
+  universal:
+    skills:
+      path: ~/.agents/skills
+ignore:
+  - .DS_Store
+  - .git/
+  - __pycache__/

@@ -11,6 +11,7 @@ Order actionable fixes by risk and dependency, keeping related tests and consume
 ## Fix and verify
 
 For each independent finding, read its context, reproduce user-facing bugs, apply the smallest coherent correction and run relevant verification.
+A finding names a defect class: fix every listed `instance` and search the change for unlisted ones, or report the ones left with a reason.
 Preserve unrelated edits and behavior outside the established contract.
 Use a suggestion verbatim when correct; when it is broken and its intent is clear, correct it and explain the deviation.
 If a test exposes a source defect, fix the defect when it is in scope instead of changing the expected result to match broken behavior.
@@ -28,4 +29,5 @@ Continue independent fixes where safe.
 
 Run applicable project checks on the final state, inspect all changed hunks and required consumer updates, and recheck areas affected by fixes.
 Report fixed and unresolved findings, commands and results, and pre-existing failures separately.
+A re-review of these fixes is the next `pr-review` round: delta only, inside its three-round cap.
 Follow the invoking task's commit authority and the user's push and merge rules.

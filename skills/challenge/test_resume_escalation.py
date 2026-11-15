@@ -15,7 +15,8 @@ LENSES = (ROOT / "references" / "lenses.md").read_text()
 def section(text: str, heading: str) -> str:
     """Body under a heading, until the next heading of the same or higher level."""
     lines = text.splitlines()
-    start = level = None
+    start: int | None = None
+    level = 0
     for i, line in enumerate(lines):
         if line.startswith("#") and line.lstrip("#").strip() == heading:
             start = i + 1

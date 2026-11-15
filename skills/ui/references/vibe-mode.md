@@ -48,7 +48,7 @@ Apply `technical-standards.md` defaults. Output:
 Apply `technical-standards.md` operational directives:
 - Deep reasoning chain before code: `Audit → Gap analysis → Aesthetic → Approach → Design`
 - Production-grade: real imports, responsive classes, a11y attrs, semantic tokens
-- No placeholder styling; no AI-template tells
+- No placeholder styling; no AI-template tells (see `craft-floor.md`, including copy before layout)
 
 ## Common mistakes
 

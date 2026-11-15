@@ -71,21 +71,14 @@ Record fixed findings in `REVIEW-FIXED`; retain their VALIDATED status as
 historical evidence. Mark deferred debt DEFERRED. Only unresolved findings are
 open; a fixed VALIDATED row is not a blocking finding for the final artifact.
 `cleanup` reports findings without applying dispositions.
+`pr-review` re-reviews fixes in at most three rounds, each after the first on the
+delta only; the ledger records `round` and `reviewed_sha` (`pr-review` SKILL.md,
+Converge).
 
 ### Report — ledger emission
 
-Emit `REVIEW-LEDGER` YAML. Compute counts mechanically from the
-`REVIEW-FINDINGS` blocks:
-
-- `findings_total` = sum of rows across all blocks.
-- `validated` = count with `status: VALIDATED`.
-- `dismissed` = count with `status: DISMISSED`.
-- `deferred` = count with `status: DEFERRED`.
-- `critical` = count of VALIDATED rows with `severity: CRITICAL`.
-- `confidence`:
-  - HIGH if validator passes and all CRITICAL have `proof:`.
-  - MEDIUM if validator passes with warnings.
-  - LOW otherwise.
+Emit `REVIEW-LEDGER` JSON using [SCHEMAS.md](SCHEMAS.md#review-ledger).
+Compute counts mechanically from the `REVIEW-FINDINGS` arrays and apply the schema's confidence rules.
 
 ### Post (pr-review only)
 

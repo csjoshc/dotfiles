@@ -1,0 +1,232 @@
+# Which paths each bootstrap test file reads; tests/suites.toml holds the group. One file per group: a new test file edits only its group's table.
+[bootstrap.files]
+"tests/bootstrap/agents_test.py" = [
+  "bin/memory-context.sh",
+  "config/global-agent-rules.md",
+  "utils/lib/common.sh",
+  "utils/lib/links.sh",
+]
+"tests/bootstrap/brew_drift_test.py" = ["skills/brew-drift/*"]
+"tests/bootstrap/check_test.py" = [
+  "Brewfile",
+  "config/cc-safety-net/*",
+  "config/global-agent-rules.md",
+  "git/gh-guard.sh",
+  "obsidian/*",
+  "rex/cli.sh",
+  "rex/init.lua",
+  "utils/lib/check.sh",
+  "utils/lib/common.sh",
+  "utils/lib/links.sh",
+  "utils/lib/packs.sh",
+  "utils/lib/status.sh",
+  "utils/lib/vaults.sh",
+  "wsl/lib/packages.sh",
+  "wsl/lib/packs.sh",
+  "wsl/lib/shell.sh",
+]
+"tests/bootstrap/commit_msg_guard_test.py" = [
+  "bin/guard/*",
+  "git/gh-guard.sh",
+  "git/template/*",
+]
+# Its full bootstrap.sh runs link every BASE_LINKS source in utils/lib/links.sh (existence only), as
+# link_helpers_test.py below does; a source that goes missing breaks both.
+"tests/bootstrap/dt_record_test.py" = [
+  "utils/lib/common.sh",
+  "utils/tools/dt.py",
+]
+"tests/bootstrap/fix_links_test.py" = [
+  "bin/guard/*",
+  "bin/memory-context.sh",
+  "bin/notes-store-check.sh",
+  "bootstrap.sh",
+  "config/cc-safety-net/policy.json",
+  "config/global-agent-rules.md",
+  "fresh/config.json",
+  "fresh/init.ts",
+  "fresh/themes/*",
+  "git/gh-guard.sh",
+  "git/gitconfig",
+  "git/ignore",
+  "git/template/*",
+  "git/tidy.sh",
+  "theme/claude-orange.json",
+  "utils/lib/check.sh",
+  "utils/lib/common.sh",
+  "utils/lib/links.sh",
+  "utils/lib/packs.sh",
+  "utils/lib/status.sh",
+  "utils/lib/vaults.sh",
+  "utils/tools/dt.py",
+  "wezterm/codex-notify.sh",
+  "wezterm/herdr/*",
+  "wezterm/lib/*",
+  "wezterm/notify.sh",
+  "wezterm/opencode/wezterm-notify.js",
+  "wezterm/tmux/*",
+  "wezterm/wezterm.lua",
+  "wsl/herdr_worktree.py",
+  "zsh/starship.toml",
+  "zsh/zprofile",
+  "zsh/zshrc",
+]
+"tests/bootstrap/freebuff_herdr_test.py" = [
+  "bootstrap.sh",
+  "freebuff/build-herdr.sh",
+  "freebuff/patches/herdr-agent-state.patch",
+]
+"tests/bootstrap/gh_gate_rulebook_test.py" = [
+  "config/cc-safety-net/*",
+  "utils/lib/common.sh",
+]
+"tests/bootstrap/git_test.py" = [
+  "bootstrap.sh",
+  "git/gitconfig*",
+  "git/ignore",
+  "utils/lib/common.sh",
+  "utils/lib/git_setup.sh",
+  "utils/lib/links.sh",
+]
+"tests/bootstrap/layers_test.py" = [
+  "bootstrap.sh",
+  "llm/*",
+  "utils/lib/check.sh",
+  "utils/lib/common.sh",
+  "utils/lib/links.sh",
+  "utils/lib/packs.sh",
+  "utils/lib/status.sh",
+  "utils/lib/vaults.sh",
+  "work_template/*",
+]
+"tests/bootstrap/link_helpers_test.py" = [
+  "bin/guard/*",
+  "bin/memory-context.sh",
+  "bin/notes-store-check.sh",
+  "config/cc-safety-net/policy.json",
+  "config/global-agent-rules.md",
+  "fresh/config.json",
+  "fresh/init.ts",
+  "fresh/themes/*",
+  "git/ignore",
+  "git/template/*",
+  "git/tidy.sh",
+  "theme/claude-orange.json",
+  "utils/lib/check.sh",
+  "utils/lib/common.sh",
+  "utils/lib/links.sh",
+  "utils/lib/packs.sh",
+  "utils/lib/status.sh",
+  "utils/lib/vaults.sh",
+  "utils/tools/dt.py",
+  "wezterm/codex-notify.sh",
+  "wezterm/herdr/*",
+  "wezterm/lib/*",
+  "wezterm/notify.sh",
+  "wezterm/opencode/wezterm-notify.js",
+  "wezterm/tmux/*",
+  "wezterm/wezterm.lua",
+  "wsl/herdr_worktree.py",
+  "wsl/lib/packages.sh",
+  "wsl/lib/packs.sh",
+  "wsl/lib/shell.sh",
+  "zsh/starship.toml",
+  "zsh/zprofile",
+  "zsh/zshrc",
+]
+"tests/bootstrap/live_test.py" = ["tests/live.sh"]
+"tests/bootstrap/main_guard_test.py" = [
+  "bin/guard/*",
+  "git/template/*",
+  "utils/lib/common.sh",
+  "utils/lib/links.sh",
+]
+"tests/bootstrap/mcp_master_test.py" = [
+  "bootstrap.sh",
+  "skills/sync/references/mcp.example.json",
+  "utils/lib/mcp_seed.py",
+]
+"tests/bootstrap/notes_store_test.py" = ["bin/notes-store-check.sh"]
+"tests/bootstrap/paste_rejoin_test.py" = [
+  "wsl/paste_rejoin.py",
+  "wsl/zshrc",
+  "zsh/paste-rejoin.zsh",
+  "zsh/zshrc",
+]
+"tests/bootstrap/prompt_appearance_test.py" = [
+  "wsl/zshrc",
+  "zsh/appearance.zsh",
+  "zsh/starship.toml",
+  "zsh/zshrc",
+]
+"tests/bootstrap/rex_setup_test.py" = [
+  "rex/cli.sh",
+  "rex/init.lua",
+  "utils/lib/common.sh",
+  "utils/lib/rex.sh",
+  "utils/lib/status.sh",
+]
+"tests/bootstrap/runtime_test.py" = ["zsh/zshrc"]
+"tests/bootstrap/sandbox_clone_test.py" = ["README.md"]
+"tests/bootstrap/secrets_bindings_test.py" = [
+  "bin/secrets.py",
+  "skills/shared/credential_exec.py",
+  "tests/secrets_box.py",
+  "utils/tools/secrets_advice.py",
+]
+"tests/bootstrap/secrets_cli_test.py" = [
+  "bin/secrets.py",
+  "skills/shared/credential_exec.py",
+  "utils/lib/common.sh",
+  "utils/tools/secrets_advice.py",
+]
+"tests/bootstrap/secrets_gates_test.py" = [
+  "bin/secrets.py",
+  "config/cc-safety-net/policy.json",
+  "docs/guards.md",
+  "harness/managed.json",
+  "tests/secrets_box.py",
+  "utils/tools/secrets_advice.py",
+]
+"tests/bootstrap/secrets_run_test.py" = [
+  "bin/secrets.py",
+  "skills/shared/credential_exec.py",
+  "tests/secrets_box.py",
+  "utils/lib/common.sh",
+  "utils/tools/secrets_advice.py",
+]
+"tests/bootstrap/skills_sh_test.py" = [
+  "utils/lib/skills.sh",
+  "wsl/packages.tsv",
+]
+"tests/bootstrap/status_retirement_test.py" = [
+  "bootstrap-wsl.sh",
+  "bootstrap.sh",
+  "utils/lib/check.sh",
+  "utils/lib/common.sh",
+  "utils/lib/links.sh",
+  "utils/lib/packs.sh",
+  "utils/lib/status.sh",
+  "utils/lib/vaults.sh",
+  "utils/tools/secrets_advice.py",
+]
+"tests/bootstrap/vaults_test.py" = [
+  "bootstrap.sh",
+  "obsidian/*",
+  "utils/lib/check.sh",
+  "utils/lib/common.sh",
+  "utils/lib/links.sh",
+  "utils/lib/packs.sh",
+  "utils/lib/status.sh",
+  "utils/lib/vaults.sh",
+]
+"tests/bootstrap/vscode_test.py" = [
+  "bootstrap.sh",
+  "utils/lib/common.sh",
+  "utils/lib/vscode.sh",
+  "vscode/*",
+]
+"tests/bootstrap/worktree_state_test.py" = [
+  "bin/notes-store-check.sh",
+  "git/ignore",
+]

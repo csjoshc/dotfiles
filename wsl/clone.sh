@@ -3,6 +3,10 @@
 # into an existing shell or relaunch in the source checkout on a lease failure.
 set -euo pipefail
 fail() { echo "clone: $*" >&2; exit 1; }
+if [[ -n ${HERDR_SOCKET_PATH:-} && -n ${HERDR_ACTIVE_PANE_ID:-${HERDR_PANE_ID:-}} ]]; then
+  script_dir=$(dirname "$(realpath -- "${BASH_SOURCE[0]}")")
+  exec python3 "$script_dir/herdr_commands.py" clone "${BOOTSTRAP_CLONE_DIRECTION:-down}" "$@"
+fi
 [[ -n ${TMUX-} && -n ${TMUX_PANE-} ]] || fail 'run inside tmux'
 [[ $TMUX_PANE =~ ^%[0-9]+$ ]] || fail 'invalid TMUX_PANE'
 # Internal layout controls let fan-out subdivide only the chosen pane subtree.
@@ -25,8 +29,7 @@ if (( $# == 0 )); then
     exec tmux split-window -d -P -F '#{pane_id}' "$split_direction" -l "$split_percent%" -t "$TMUX_PANE" -c "$PWD"
   fi
 fi
-git rev-parse --show-toplevel >/dev/null 2>&1 || fail 'current directory is not a Git worktree'
-# The same argv parser protects both native frontends and tmux. Explicit local
+# The same argv parser protects native WezTerm and tmux. Explicit local
 # sessions use the existing ownership/fork transaction; fresh launches share leases.
 script_dir=$(dirname "$(realpath -- "${BASH_SOURCE[0]}")")
 if [[ ${1##*/} == opencode ]]; then

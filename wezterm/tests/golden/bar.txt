@@ -1,0 +1,30 @@
+[rounded] tabs
+#[fg=#f5a142,bg=#181825]#[fg=#11111b,bg=#f5a142] #[underscore]1#[nounderscore]:   one ·2 #[fg=#f5a142,bg=#181825,none]
+#[fg=#45475a,bg=#181825]#[fg=#a6adc8,bg=#45475a] 2: two #[fg=#45475a,bg=#181825,none]
+#[fg=#f38ba8,bg=#181825]#[fg=#11111b,bg=#f38ba8] 3:  three #[fg=#f38ba8,bg=#181825,none]
+[rounded] right
+#[fg=#f38ba8,bg=#181825]#[fg=#11111b,bg=#f38ba8]#[bold] ● BROADCAST #[fg=#f38ba8,bg=#181825,none]#[default] #[fg=#f5a142,bg=#181825]#[fg=#11111b,bg=#f5a142]#[bold] 1 waiting #[fg=#f5a142,bg=#181825,none]#[default] #[fg=#f38ba8,bg=#181825]#[fg=#11111b,bg=#f38ba8]#[bold] 1 failed #[fg=#f38ba8,bg=#181825,none]#[default] #[fg=#a6e3a1,bg=#181825]#[fg=#11111b,bg=#a6e3a1]#[bold] 1 done #[fg=#a6e3a1,bg=#181825,none]#[default] 
+[rounded] border active
+#[fg=#89b4fa,bg=default]#[fg=#11111b,bg=#89b4fa]#[bold] 1 cat #[fg=#89b4fa,bg=default,none]#[default]
+[rounded] border inactive
+#[fg=#6c7086] 2 cat 
+[slanted] tabs
+#[fg=#f5a142,bg=#181825]#[fg=#11111b,bg=#f5a142] #[underscore]1#[nounderscore]:   one ·2 #[fg=#f5a142,bg=#181825,none]
+#[fg=#45475a,bg=#181825]#[fg=#a6adc8,bg=#45475a] 2: two #[fg=#45475a,bg=#181825,none]
+#[fg=#f38ba8,bg=#181825]#[fg=#11111b,bg=#f38ba8] 3:  three #[fg=#f38ba8,bg=#181825,none]
+[slanted] right
+#[fg=#f38ba8,bg=#181825]#[fg=#11111b,bg=#f38ba8]#[bold] ● BROADCAST #[fg=#f38ba8,bg=#181825,none]#[default] #[fg=#f5a142,bg=#181825]#[fg=#11111b,bg=#f5a142]#[bold] 1 waiting #[fg=#f5a142,bg=#181825,none]#[default] #[fg=#f38ba8,bg=#181825]#[fg=#11111b,bg=#f38ba8]#[bold] 1 failed #[fg=#f38ba8,bg=#181825,none]#[default] #[fg=#a6e3a1,bg=#181825]#[fg=#11111b,bg=#a6e3a1]#[bold] 1 done #[fg=#a6e3a1,bg=#181825,none]#[default] 
+[slanted] border active
+#[fg=#89b4fa,bg=default]#[fg=#11111b,bg=#89b4fa]#[bold] 1 cat #[fg=#89b4fa,bg=default,none]#[default]
+[slanted] border inactive
+#[fg=#6c7086] 2 cat 
+[square] tabs
+#[fg=#f5a142,bg=#181825]█#[fg=#11111b,bg=#f5a142] #[underscore]1#[nounderscore]:   one ·2 #[fg=#f5a142,bg=#181825,none]█
+#[fg=#45475a,bg=#181825]█#[fg=#a6adc8,bg=#45475a] 2: two #[fg=#45475a,bg=#181825,none]█
+#[fg=#f38ba8,bg=#181825]█#[fg=#11111b,bg=#f38ba8] 3:  three #[fg=#f38ba8,bg=#181825,none]█
+[square] right
+#[fg=#f38ba8,bg=#181825]█#[fg=#11111b,bg=#f38ba8]#[bold] ● BROADCAST #[fg=#f38ba8,bg=#181825,none]█#[default] #[fg=#f5a142,bg=#181825]█#[fg=#11111b,bg=#f5a142]#[bold] 1 waiting #[fg=#f5a142,bg=#181825,none]█#[default] #[fg=#f38ba8,bg=#181825]█#[fg=#11111b,bg=#f38ba8]#[bold] 1 failed #[fg=#f38ba8,bg=#181825,none]█#[default] #[fg=#a6e3a1,bg=#181825]█#[fg=#11111b,bg=#a6e3a1]#[bold] 1 done #[fg=#a6e3a1,bg=#181825,none]█#[default] 
+[square] border active
+#[fg=#89b4fa,bg=default]█#[fg=#11111b,bg=#89b4fa]#[bold] 1 cat #[fg=#89b4fa,bg=default,none]█#[default]
+[square] border inactive
+#[fg=#6c7086] 2 cat 

@@ -1,5 +1,4 @@
-"""Exercise configured sendInput bytes in a real zsh editor over a disposable PTY."""
-import json
+"""Exercise the editing bytes wezterm/lib/shortcuts.lua sends in a real zsh editor over a PTY."""
 import os
 import select
 import shutil
@@ -8,9 +7,6 @@ import subprocess
 import tempfile
 import time
 import unittest
-from pathlib import Path
-
-ROOT = Path(__file__).resolve().parents[2]
 
 
 @unittest.skipUnless(os.name == 'posix' and shutil.which('zsh'), 'requires Linux zsh and PTYs')
@@ -55,23 +51,20 @@ class TerminalInputTests(unittest.TestCase):
                     return output
         self.fail(f'Expected {expected!r} from zsh; got {output!r}')
 
-    def check_edit(self, action_id, before, after, prefix=b''):
-        bindings = {b['id']: b for b in json.loads((ROOT / 'windows/terminal.json').read_text())['bindings']}
-        self.assertIn(action_id, bindings, 'missing terminal editing action')
-        action = bindings[action_id]['command']
-        self.assertEqual(action['action'], 'sendInput')
-        self.send(before.encode() + prefix + action['input'].encode() + b'X\x1d')
+    def check_edit(self, payload, before, after, prefix=b''):
+        self.send(before.encode() + prefix + payload + b'X\x1d')
         self.read_until(b'__BUFFER__' + after.encode() + b'__END__')
 
     def test_wordback_moves_over_a_word_in_real_zsh(self):
-        self.check_edit('Bootstrap.WordBack', 'one two', 'one Xtwo')
+        self.check_edit(b'\x1bb', 'one two', 'one Xtwo')
 
     def test_wordforward_moves_over_a_word_in_real_zsh(self):
         # zsh forward-word (the Mac ESC-f binding) moves to the next word start.
-        self.check_edit('Bootstrap.WordForward', 'one two', 'one Xtwo', prefix=b'\x01')
+        self.check_edit(b'\x1bf', 'one two', 'one Xtwo', prefix=b'\x01')
 
     def test_worddelete_removes_previous_word_in_real_zsh(self):
-        self.check_edit('Bootstrap.WordDelete', 'one two', 'one X')
+        # Windows WezTerm sends Ctrl+W because ConPTY consumes ESC+DEL.
+        self.check_edit(b'\x17', 'one two', 'one X')
 
 
 if __name__ == '__main__':

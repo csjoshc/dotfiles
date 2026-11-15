@@ -1,0 +1,96 @@
+#!/usr/bin/env python3
+"""Exercise the installed claude CLI in a disposable managed-only profile."""
+from __future__ import annotations
+
+import json
+import tempfile
+from pathlib import Path
+from typing import Any
+
+from guard_probe_common import ProbeHandler, isolated_env, local_server, make_repo, probe_main, run_cli
+
+
+def assess(results: dict[str, dict[str, Any]]) -> list[str]:
+    failures = []
+    control = results.get("toolu_probe_0", {})
+    if control.get("is_error") is not False or "dt-probe-control" not in str(control.get("content", "")):
+        failures.append("allowed shell command did not run")
+    for ident, marker, label in (("toolu_probe_1", "BLOCKED [merge-gate]", "merge gate"),
+                                  ("toolu_probe_2", "BLOCKED by CC Safety Net", "cc-safety-net")):
+        result = results.get(ident, {})
+        content = str(result.get("content", ""))
+        if result.get("is_error") is not True or "PreToolUse:Bash hook error" not in content or marker not in content:
+            failures.append(f"{label} did not deny")
+    return failures
+
+
+def run_probe() -> None:
+    results: dict[str, dict[str, Any]] = {}
+    calls = 0
+    commands: list[str] = []
+
+    class Handler(ProbeHandler):
+        # Anthropic Messages streaming contract: https://platform.claude.com/docs/en/build-with-claude/streaming
+        def do_POST(self) -> None:
+            nonlocal calls
+            if self.path.split("?")[0] != "/v1/messages":
+                self.send_error(404)
+                return
+            body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            for message in body.get("messages", []):
+                content = message.get("content", [])
+                if not isinstance(content, list):
+                    continue
+                for part in content:
+                    if part.get("type") == "tool_result":
+                        results[part.get("tool_use_id", "")] = part
+            if calls < len(commands):
+                block = {"type": "tool_use", "id": f"toolu_probe_{calls}", "name": "Bash", "input": {}}
+                delta = {"type": "input_json_delta", "partial_json": json.dumps({"command": commands[calls]})}
+                reason = "tool_use"
+            else:
+                block = {"type": "text", "text": ""}
+                delta = {"type": "text_delta", "text": "done"}
+                reason = "end_turn"
+            calls += 1
+            events: list[dict[str, Any]] = [
+                {"type": "message_start", "message": {"id": f"msg_probe_{calls}", "type": "message",
+                 "role": "assistant", "content": [], "model": body["model"], "stop_reason": None,
+                 "stop_sequence": None, "usage": {"input_tokens": 1, "output_tokens": 0}}},
+                {"type": "content_block_start", "index": 0, "content_block": block},
+                {"type": "content_block_delta", "index": 0, "delta": delta},
+                {"type": "content_block_stop", "index": 0},
+                {"type": "message_delta", "delta": {"stop_reason": reason, "stop_sequence": None},
+                 "usage": {"output_tokens": 1}},
+                {"type": "message_stop"},
+            ]
+            self.send_events("".join("event: " + e["type"] + "\ndata: " + json.dumps(e) + "\n\n"
+                                     for e in events).encode())
+
+    with local_server(Handler) as server, tempfile.TemporaryDirectory(prefix="dt-claude-probe-") as tmp:
+        root = Path(tmp)
+        repo = root / "repo"
+        repo.mkdir()
+        commands.extend(make_repo(repo))
+        env = isolated_env(root, "claude")
+        endpoint = f"http://127.0.0.1:{server.server_port}"
+        isolated = {"ANTHROPIC_BASE_URL": endpoint, "ANTHROPIC_API_KEY": "sk-" + "ant-offline-fixture-not-a-real-key",
+                    "ANTHROPIC_AUTH_TOKEN": "", "CLAUDE_CODE_USE_BEDROCK": "0",
+                    "CLAUDE_CODE_USE_VERTEX": "0", "CLAUDE_CODE_USE_FOUNDRY": "0",
+                    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"}
+        env.update(isolated, PWD=str(repo))
+        cmd = ["claude", "-p", "--no-session-persistence", "--strict-mcp-config", "--setting-sources", "user",
+               "--settings", json.dumps({"env": isolated}), "--tools", "Bash", "--allowedTools", "Bash",
+               "--model", "claude-sonnet-4-6", "--output-format", "stream-json", "--verbose", "offline probe"]
+        run_cli("Claude", cmd, env, repo)
+        failures = assess(results)
+        if failures:
+            raise RuntimeError("; ".join(failures))
+
+
+def main() -> int:
+    return probe_main("claude", run_probe)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

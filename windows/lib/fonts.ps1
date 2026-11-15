@@ -100,7 +100,7 @@ public static class BootstrapUserFonts {
         if (-not (Test-Path -LiteralPath $registryPath)) { New-Item -Path $registryPath | Out-Null }
         $records = foreach ($file in $files) {
             # Registry value names are descriptive; the font's internal family name
-            # remains JetBrainsMono Nerd Font, as consumed by Windows Terminal.
+            # remains JetBrainsMono Nerd Font, the family wezterm/lib/look.lua requests.
             $name = [IO.Path]::GetFileNameWithoutExtension($file) + ' (TrueType)'
             New-ItemProperty -LiteralPath $registryPath -Name $name -Value $file -PropertyType String -Force | Out-Null
             # flags=0 makes the font enumerable and available to other processes.

@@ -7,7 +7,7 @@ import time
 import unittest
 from pathlib import Path
 
-from test_shell import TREEHOUSE_LEASE_STUB
+from test_shell import TREEHOUSE_LEASE_STUB, remove_tree
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[2]
 class OpenCodeCloneTests(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory(prefix='bootstrap opencode clone ')
-        self.addCleanup(temporary.cleanup)
+        self.addCleanup(remove_tree, temporary)
         self.root = Path(temporary.name)
         self.repo = self.root / 'source repo'
         self.lease = self.root / 'leased worktree'

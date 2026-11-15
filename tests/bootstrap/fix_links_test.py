@@ -1,12 +1,13 @@
-"""bootstrap.sh --fix-links, and a full bootstrap's second run on a fresh home.
+"""utils/lib/admin.sh fix-links (the git and agent-links apply step), and a full bootstrap's second run on a fresh home.
 
 Missing links are repaired; a real file or a foreign link at a destination is reported and left alone.
-Every case runs conftest.py's committed repo copy, with a stub sync.py, against a throwaway HOME
-and conftest.py's stubs; nothing real is touched.
+Every case runs conftest.py's committed repo copy against a throwaway HOME and conftest.py's stubs;
+nothing real is touched.
 """
 
 import filecmp
 import hashlib
+import json
 import os
 import re
 import shutil
@@ -14,24 +15,27 @@ import subprocess
 import time
 from pathlib import Path
 
+import freebuff_stub
 import pytest
 
 REPO = Path(__file__).resolve().parents[2]
 # Every link starts healthy; these three are the ones drift leaves behind in practice.
 DRIFTED = {
-    ".config/git/warn-leave-main": "git/guard/warn-leave-main.sh",
+    ".config/git/warn-leave-main": "bin/guard/warn-leave-main.sh",
     ".local/bin/git-tidy": "git/tidy.sh",
     ".local/bin/wezterm-notify-codex": "wezterm/codex-notify.sh",
 }
-# Skill links are sync.py's own suite; a fresh --no-sync home has none, so its audit would fail.
-SYNC_STUB = {"skills/sync/sync.py": "import sys\nsys.exit(0)\n"}
 
 
 def base_link_count() -> int:
-    """Entries in BASE_LINKS, so adding a link does not break the counts below."""
-    table = re.search(r"^BASE_LINKS=\(\n(.*?)^\)", (REPO / "lib/links.sh").read_text(), re.MULTILINE | re.DOTALL)
-    assert table, "BASE_LINKS not found in lib/links.sh"
-    return len(re.findall(r"^  [^#]", table.group(1), re.MULTILINE))
+    """Entries in BASE_LINKS (SHARED_LINKS then MAC_LINKS), so adding a link does not break the counts below."""
+    text = (REPO / "utils/lib/links.sh").read_text()
+    count = 0
+    for name in ("SHARED_LINKS", "MAC_LINKS"):
+        table = re.search(rf"^{name}=\(\n(.*?)^\)", text, re.MULTILINE | re.DOTALL)
+        assert table, f"{name} not found in utils/lib/links.sh"
+        count += len(re.findall(r"^  [^#]", table.group(1), re.MULTILINE))
+    return count
 
 
 N = base_link_count()
@@ -83,37 +87,51 @@ def git_global(home: Path, *args: str) -> list[str]:
                           capture_output=True, text=True, timeout=30, check=False).stdout.splitlines()
 
 
+def shell_path(box) -> str:
+    """The shell suite's PATH, for bootstrap.sh and the git and zsh checks alike: the stubs, then
+    Homebrew and the system, so no tool from the caller's own bin dirs answers instead."""
+    return os.pathsep.join([str(box.bin), "/opt/homebrew/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"])
+
+
+@pytest.fixture(scope="session")
+def healthy_base(sandbox_base, build_once):
+    """A home after one full bootstrap, run once per pytest run; each healthy case clones it."""
+    def build(root: Path) -> None:
+        box = sandbox_base.clone(root)
+        result = box.result(new_home(box, "h"), "--no-sync", env={"PATH": shell_path(box)})
+        assert result.returncode == 0, result.stdout
+    return type(sandbox_base)(build_once("fix-links-healthy", build))
+
+
 @pytest.fixture
-def sandbox(sandbox, monkeypatch):
-    # The shell suite's PATH, for bootstrap.sh and the git and zsh checks alike: the stubs, then
-    # Homebrew and the system, so no tool from the caller's own bin dirs answers instead.
-    monkeypatch.setenv("PATH", os.pathsep.join([str(sandbox.bin), "/opt/homebrew/bin", "/usr/bin", "/bin",
-                                                "/usr/sbin", "/sbin"]))
-    # WezTerm sets it in every pane, and --status then reports the linked config as shadowed.
-    monkeypatch.delenv("WEZTERM_CONFIG_FILE", raising=False)
-    sandbox.commit(SYNC_STUB)
-    return sandbox
+def sandbox(request, sandbox_base, tmp_path, monkeypatch):
+    # A case that asks for a healthy home starts from a clone of healthy_base, already bootstrapped.
+    if "healthy" in request.fixturenames:
+        box = request.getfixturevalue("healthy_base").clone(tmp_path)
+    else:
+        box = sandbox_base.clone(tmp_path)
+    monkeypatch.setenv("PATH", shell_path(box))
+    return box
 
 
 def new_home(sandbox, name: str) -> Path:
     """A HOME where omp is installed, so harness/ configures it.
 
-    Not Sandbox.home: its ~/AGENTS.md is a base-link destination that --fix-links would skip.
+    Not Sandbox.home: its ~/AGENTS.md is a base-link destination that fix-links would skip.
     """
     home = sandbox.root / name
     (home / ".local/bin").mkdir(parents=True)
     shutil.copy2(sandbox.bin / "omp", home / ".local/bin/omp")
     (home / ".omp/agent").mkdir(parents=True)
+    sandbox.tooling_python(home)
+    freebuff_stub.install(home)
     return home
 
 
 @pytest.fixture
 def healthy(sandbox) -> Path:
-    """A home after one full bootstrap: every base link starts healthy."""
-    home = new_home(sandbox, "h")
-    result = sandbox.result(home, "--no-sync")
-    assert result.returncode == 0, result.stdout
-    return home
+    """A home after one full bootstrap: every base link starts healthy (the sandbox fixture made it)."""
+    return sandbox.root / "h"
 
 
 def drift(home: Path) -> list[str]:
@@ -124,52 +142,52 @@ def drift(home: Path) -> list[str]:
 
 def test_a_dry_run_names_the_missing_links_and_creates_nothing(sandbox, healthy):
     missing = drift(healthy)
-    result = sandbox.result(healthy, "--fix-links", "--dry-run")
+    result = sandbox.admin(healthy, "--dry-run", "fix-links")
     assert result.returncode == 0, result.stdout
     assert named("link", result.stdout) == missing, result.stdout
     assert [p for p in missing if os.path.lexists(p)] == []
 
 
-def test_missing_links_come_back_relative_and_status_turns_green(sandbox, healthy):
+def test_missing_links_come_back_relative_and_the_base_links_check_passes(sandbox, healthy):
     missing = drift(healthy)
-    result = sandbox.result(healthy, "--fix-links")
+    result = sandbox.admin(healthy, "fix-links")
     assert result.returncode == 0, result.stdout
     assert named("link", result.stdout) == missing, result.stdout
     assert has_line(rf"^base links ok={N} skip=0$", result.stdout), result.stdout
     assert {rel: (healthy / rel).resolve() for rel in DRIFTED} == {
         rel: sandbox.repo / src for rel, src in DRIFTED.items()}
     assert [rel for rel in DRIFTED if not is_relative(healthy / rel)] == []
-    status = sandbox.result(healthy, "--status")
-    assert status.returncode == 0 and has_line(rf"^base links ok={N} problems=0$", status.stdout), status.stdout
+    status = sandbox.check(healthy, "base-links")
+    assert status.returncode == 0 and status.stdout == "", status.stdout
 
 
 def test_an_absolute_managed_link_becomes_relative_without_a_backup(sandbox, healthy):
     link = healthy / ".local/bin/git-tidy"
     link.unlink()
     link.symlink_to(sandbox.repo / "git/tidy.sh")
-    result = sandbox.result(healthy, "--fix-links")
+    result = sandbox.admin(healthy, "fix-links")
     assert result.returncode == 0 and named("relink", result.stdout) == [str(link)], result.stdout
     assert is_relative(link) and link.samefile(sandbox.repo / "git/tidy.sh")
     assert list(link.parent.glob("git-tidy.pre-bootstrap.*")) == []
-    status = sandbox.result(healthy, "--status")
+    status = sandbox.check(healthy, "base-links")
     assert status.returncode == 0, status.stdout
 
 
 def test_an_absolute_directory_link_is_relinked_without_writing_into_its_target(sandbox, healthy):
-    link = healthy / ".config/nvim"
+    link = healthy / ".config/wezterm/tmux"
     link.unlink()
-    link.symlink_to(sandbox.repo / "nvim")
-    result = sandbox.result(healthy, "--fix-links")
+    link.symlink_to(sandbox.repo / "wezterm/tmux")
+    result = sandbox.admin(healthy, "fix-links")
     assert result.returncode == 0, result.stdout
-    assert is_relative(link) and link.samefile(sandbox.repo / "nvim")
+    assert is_relative(link) and link.samefile(sandbox.repo / "wezterm/tmux")
     # mv onto a link to a directory moves into that directory, which here is the repo.
     assert porcelain(sandbox.repo) == ""
 
 
 def test_a_second_fix_links_changes_nothing(sandbox, healthy):
     drift(healthy)
-    sandbox.result(healthy, "--fix-links")
-    result = sandbox.result(healthy, "--fix-links")
+    sandbox.admin(healthy, "fix-links")
+    result = sandbox.admin(healthy, "fix-links")
     assert result.returncode == 0, result.stdout
     assert re.findall(r"^(?:link|relink|backup) .*", result.stdout, re.MULTILINE) == []
 
@@ -181,7 +199,7 @@ def test_a_real_file_or_a_foreign_link_is_skipped_and_fails_the_run(sandbox, hea
         p.unlink()
     mine.write_text("# mine\n")
     foreign.symlink_to("/elsewhere.gitconfig")
-    result = sandbox.result(healthy, "--fix-links")
+    result = sandbox.admin(healthy, "fix-links")
     assert result.returncode == 1, result.stdout
     assert named("SKIP", result.stdout) == sorted([str(mine), str(foreign)]), result.stdout
     assert named("link", result.stdout) == [str(missing)], "a skip does not stop the other repairs"
@@ -203,7 +221,7 @@ def test_links_into_another_checkout_are_foreign_and_left_alone(sandbox):
     (home / ".gitconfig").write_text(f"# bootstrap: begin\n[include]\n  path = {old}/git/gitconfig\n"
                                      "# bootstrap: end\n[user]\n  name = Preserve\n")
     # The old checkout's gh guard first on PATH, as on the machine it set up.
-    result = sandbox.result(home, "--fix-links", env={"PATH": f"{home / '.local/bin'}{os.pathsep}{os.environ['PATH']}"})
+    result = sandbox.admin(home, "fix-links", env={"PATH": f"{home / '.local/bin'}{os.pathsep}{os.environ['PATH']}"})
     assert result.returncode == 1 and named("SKIP", result.stdout) == [str(home / ".zshrc")], result.stdout
     assert (home / ".zshrc").samefile(old / "zsh/zshrc")
     assert (home / ".local/bin/gh").samefile(old / "git/gh-guard.sh")
@@ -213,15 +231,35 @@ def test_links_into_another_checkout_are_foreign_and_left_alone(sandbox):
 
 
 def test_a_second_full_run_on_a_fresh_home_changes_nothing_and_the_install_works(sandbox):
+    # The rerun covers a pack and its Claude profile; without git/ and mcp/ the closing check still holds.
+    pack = sandbox.root / "packs/acme-pack"
+    shutil.copytree(REPO / "work_template", pack, symlinks=True, ignore=shutil.ignore_patterns("git", "mcp"))
+    (pack / "harness").mkdir()
+    (pack / "harness/profiles.json").write_text('{"claude": ["~/.acme-claude"]}\n')
+    sandbox.stub("claude", "exit 0")
     home = new_home(sandbox, "fresh")
-    first = sandbox.result(home, "--no-sync")
-    before = snapshot(home)
+    first = sandbox.dt(home, "pack", "add", str(pack), "--no-sync")
+    assert has_line(r"^git: no ~/\.gitconfig\.local", first.stdout), first.stdout
+    assert not has_line(r"^hook ", first.stdout), "no hooks without dt hooks"
+    # bootstrap.sh itself must call guard_rules_sync and git_global_setup (the phase tests call them directly).
+    assert (home / ".cc-safety-net/rules/gh-gate/rulebook.json").is_file(), "the rulebook is installed"
+    include = subprocess.run(["git", "config", "--global", "--includes", "--get-all", "include.path"],
+                             env={**os.environ, "HOME": str(home)}, capture_output=True, text=True, check=False).stdout
+    assert str(sandbox.repo / "git/gitconfig") in include.splitlines(), include
+    assert (home / ".config/git/ignore").samefile(sandbox.repo / "git/ignore")
+    # The run ends with dt up --record, so the next dt starts from a ledger, not every component unknown.
+    ledger = json.loads((home / ".local/state/dotfiles/applied.json").read_text())
+    assert ledger["repo"] == str(sandbox.repo) and "agent-links" in ledger["components"], ledger
+    # skillshare-calls is the stub's own log; the record step's read-only skills check appends to it each run.
+    calls = home / "skillshare-calls"
+    before = [e for e in snapshot(home) if e[1] != calls.name]
     time.sleep(1)  # one tick, so a rewrite cannot hide inside the same mtime
     second = sandbox.result(home, "--no-sync")
     assert (first.returncode, second.returncode) == (0, 0), first.stdout + second.stdout
     assert len([e for e in before if e[0] == "L"]) >= N, "the install produced links to compare"
-    assert snapshot(home) == before
+    assert [e for e in snapshot(home) if e[1] != calls.name] == before
     assert re.findall(r"^(?:link|relink|unlink|backup|prune|write|copy|create|changed|hooks) .*", second.stdout, re.MULTILINE) == []
+    assert str(home / ".codex/AGENTS.md") in named("ok", second.stdout), second.stdout
     assert porcelain(sandbox.repo) == ""
 
     # Behavior of the result, not the installer's own list.
@@ -240,3 +278,21 @@ def test_a_second_full_run_on_a_fresh_home_changes_nothing_and_the_install_works
     assert {d: (home / d).is_dir() and not (home / d).is_symlink() for d in parents} == dict.fromkeys(parents, True)
     # Secrets and local identity are created by their own steps, not here.
     assert [f for f in (".secrets", ".gitconfig.local", ".config/secrets/work.env") if os.path.lexists(home / f)] == []
+
+
+def test_base_links_install_makes_every_link_and_the_claude_pointer_and_a_second_run_changes_nothing(phase):
+    # Not a full run: the phase alone, on a REPO that holds no sources (link_to never needs one to exist).
+    box = phase(libs=("utils/lib/common.sh", "utils/lib/links.sh"))
+    table = box.run('printf "%s\\n" "${BASE_LINKS[@]}"').stdout.splitlines()
+    pairs = list(zip(table[::2], table[1::2], strict=True))
+    assert len(pairs) == N
+    first = box.run("base_links_install")
+    assert first.returncode == 0, first.stdout
+    for src, dst in pairs:
+        want = src if src.startswith("/") else str(box.repo / src)
+        assert Path(dst).is_symlink() and os.path.abspath(os.path.join(os.path.dirname(dst), os.readlink(dst))) == want, dst
+    assert (box.home / ".claude/CLAUDE.md").read_text() == f"@{box.home}/AGENTS.md\n"
+    before = snapshot(box.home)
+    second = box.run("base_links_install")
+    assert second.returncode == 0 and not has_line(r"^(link|create|backup|relink)", second.stdout), second.stdout
+    assert snapshot(box.home) == before

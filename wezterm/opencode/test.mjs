@@ -10,6 +10,8 @@ assert.equal(verbFor("session.execution.interrupted"), null)
 assert.equal(verbFor("session.idle"), null)
 assert.equal(verbFor("session.step.ended"), null)
 assert.equal(plugin.id, "wezterm-notify")
+// The terminal this runs in must not pick the route.
+for (const name of ["TERM_PROGRAM", "REX_BLOCK", "ITERM_SESSION_ID", "HERDR_ENV"]) delete process.env[name]
 
 const DIR = "/work/a"
 const sessions = {
@@ -92,4 +94,24 @@ assert.deepEqual(r.flagged, [["done", "w0t1p0:ABC"]], "iTerm session ids are acc
 // Outside a terminal nothing subscribes.
 r = await drive([ev("session.execution.succeeded", "top")], { service: false })
 assert.deepEqual(r.flagged, [])
+
+// A Rex pane has no id to pass; only a private server, which runs inside the pane, flags it.
+process.env.REX_BLOCK = "block:1"
+r = await drive([ev("permission.asked", "top"), ev("session.execution.succeeded", "child")], { service: false })
+assert.deepEqual(r.flagged, [["waiting", undefined]])
+r = await drive([ev("permission.asked", "top")], { service: true, panes: {} })
+assert.deepEqual(r.flagged, [], "a session with no env of its own flags nothing")
+// The shared service learns the block from the session's env, so a sub-agent flags its top-level pane.
+const rexPane = "rex\tblock:7\t/opt/rex bin/rex"
+r = await drive([ev("session.execution.succeeded", "top"), ev("permission.asked", "grandchild")], { service: true, panes: { top: rexPane } })
+assert.deepEqual(r.flagged, [["done", rexPane], ["waiting", rexPane]])
+assert.equal(process.env.REX_BLOCK, undefined, "the service drops the REX_BLOCK it started with")
+// A WezTerm pane id inherited from wherever Rex was started does not outrank the Rex pane.
+process.env.REX_BLOCK = "block:1"
+r = await drive([ev("session.execution.succeeded", "top")], { service: false, env: "99" })
+assert.deepEqual(r.flagged, [["done", undefined]])
+delete process.env.REX_BLOCK
+process.env.TERM_PROGRAM = "rex"
+r = await drive([ev("session.execution.failed", "top")], { service: false })
+assert.deepEqual(r.flagged, [["error", undefined]], "TERM_PROGRAM names Rex when REX_BLOCK was dropped")
 console.log("OPENCODE PLUGIN TEST: ok")

@@ -12,6 +12,7 @@ import glob
 import json
 import os
 import socket
+import subprocess
 import sys
 import tempfile
 import time
@@ -42,7 +43,13 @@ from agent import (  # noqa: E402
     tab_summary,
     tint_osc,
 )
-from program_clone_lease import rewrite, validate_session_launch  # noqa: E402
+from program_clone_lease import (  # noqa: E402
+    new_holder,
+    repository_root,
+    rewrite,
+    sweep_later,
+    validate_session_launch,
+)
 
 try:
     import iterm2
@@ -51,6 +58,9 @@ except ImportError:  # pure-helper tests run without the API
 
 SUPPORT = os.path.join(os.environ.get("HOME", ""), "Library", "Application Support", "iTerm2")
 LOCK_PATH = os.path.join(SUPPORT, "bootstrap-daemon.lock")
+PROFILE_PATH = os.path.join(SUPPORT, "DynamicProfiles", "bootstrap.json")
+# install.sh stages here too: iTerm2 loads every file in DynamicProfiles, half-written ones included.
+STAGING = os.path.join(os.environ.get("HOME", ""), "Library", "Application Support", "bootstrap", ".staging")
 CLONE_PREFIX = "bootstrap-clone-"
 
 
@@ -129,8 +139,11 @@ class Daemon:
         self.announced = {}
         self.tab_kind = {}
         self.dimming = P.PANE_DIMMING  # apply_preferences sets this at startup
+        self.mode = P.appearance()
         self.lease_timeout = 20.0
         self.script_dir = tempfile.gettempdir()
+        self.profile_path = PROFILE_PATH
+        self.staging = STAGING
 
     # -- plumbing ---------------------------------------------------------------------------
 
@@ -190,6 +203,10 @@ class Daemon:
         async def bootstrap_shortcut_help(session_id=iterm2.Reference("id?")):
             d.spawn(d.shortcut_help(session_id), "shortcut_help")
 
+        @iterm2.RPC
+        async def bootstrap_toggle_appearance(session_id=iterm2.Reference("id?")):
+            d.spawn(d.toggle_appearance(), "toggle_appearance")
+
         for rpc in (
             bootstrap_clone_right,
             bootstrap_clone_down,
@@ -197,11 +214,12 @@ class Daemon:
             bootstrap_jump_agent,
             bootstrap_save_scrollback,
             bootstrap_shortcut_help,
+            bootstrap_toggle_appearance,
         ):
             await rpc.async_register(self.connection)
 
     async def apply_preferences(self):
-        for key, value in P.PREFERENCES:
+        for key, value in P.preferences(self.mode):
             try:
                 await iterm2.async_set_preference(self.connection, key, value)
             except Exception as err:
@@ -223,7 +241,7 @@ class Daemon:
     async def _paint(self, session, kind):
         # kind is "waiting", "error", "done" or None (clear) for this session's own tint and status pill.
         if kind:
-            await session.async_inject((tint_osc(kind) + status_osc(kind)).encode())
+            await session.async_inject((tint_osc(kind, self.mode) + status_osc(kind)).encode())
         else:
             await session.async_inject((tint_osc("clear") + status_osc("clear") + attention_osc("clear")).encode())
 
@@ -306,6 +324,7 @@ class Daemon:
 
     async def safe_focus(self):
         try:
+            await self.sync_appearance()
             await self.on_focus()
         except Exception:
             log(f"focus update failed:\n{traceback.format_exc()}")
@@ -398,13 +417,56 @@ class Daemon:
         finally:
             sock.close()
 
+    # -- appearance -------------------------------------------------------------------------
+
+    def write_profile(self):
+        # iTerm2 re-reads the Dynamic Profile on change and recolors every pane using it.
+        # install.sh creates the file; without it there is nothing of ours to recolor.
+        text = P.dynamic_profiles_json(self.mode)
+        try:
+            with open(self.profile_path, encoding="utf-8") as f:
+                if f.read() == text:
+                    return
+        except FileNotFoundError:
+            return
+        os.makedirs(self.staging, exist_ok=True)
+        fd, tmp = tempfile.mkstemp(dir=self.staging)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(text)
+        os.replace(tmp, self.profile_path)
+
+    async def set_appearance(self, mode):
+        self.mode = mode
+        self.write_profile()
+        await iterm2.async_set_preference(self.connection, "TabStyleWithAutomaticOption", P.TAB_STYLE[mode])
+        await self.reconcile()  # flagged panes take this mode's tint
+
+    async def sync_appearance(self):
+        # WezTerm's Cmd+Shift+T writes the same file; catch up when iTerm2 gains focus.
+        mode = P.appearance()
+        if mode != self.mode:
+            await self.set_appearance(mode)
+
+    async def toggle_appearance(self):
+        mode = "dark" if P.appearance() == "light" else "light"
+        path = P.appearance_path()
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(mode + "\n")
+        await self.set_appearance(mode)
+
     # -- panes ------------------------------------------------------------------------------
 
     async def _lease(self, cwd):
-        if not cwd or await git(cwd, "rev-parse", "--is-inside-work-tree") is None:
-            return None, "Not a git repo, opened a shell"
+        if not cwd:
+            return None, "Cannot determine the pane directory, opened a shell"
+        try:
+            if await asyncio.to_thread(repository_root, dict(os.environ), cwd) is None:
+                return cwd, None
+        except (OSError, ValueError, subprocess.SubprocessError):
+            return None, "Cannot verify the Git repository, opened a shell"
         branch = await git(cwd, "branch", "--show-current") or ""
-        argv = [TREEHOUSE, "get", "--lease", "--no-fetch"]
+        argv = [TREEHOUSE, "get", "--lease", "--no-fetch", "--lease-holder", new_holder()]
         if branch:
             argv += ["--base", branch]
         code, out, err = await run(*argv, cwd=cwd, timeout=self.lease_timeout)
@@ -412,6 +474,10 @@ class Daemon:
         if code != 0 or not path:
             return None, "No worktree, opened a shell: " + (err.strip() or out.strip() or f"exit {code}")
         return path, None
+
+    async def _sweep(self, cwd: str) -> None:
+        # Idle clone leases go back to the pool after this action, never during its own leases.
+        await asyncio.to_thread(sweep_later, dict(os.environ), cwd)
 
     async def _program(self, session):
         # (argv to relaunch or None for a bare shell, notice when the program could not be read)
@@ -472,6 +538,8 @@ class Daemon:
             cwd = await session.async_get_variable("path") or os.environ.get("HOME", "/")
             argv, notice = await self._program(session)
             await self._split(session, vertical, *await self._destination(cwd, argv, notice))
+            if argv:
+                await self._sweep(cwd)
 
         await self._exclusive(session, work)
 
@@ -517,14 +585,18 @@ class Daemon:
 
             columns = [session]
             grid = [session]
-            for _ in range(cols - 1):
-                columns.append(await cell_split(columns[-1], True))
-                grid.append(columns[-1])
-            for column in columns:
-                cell = column
-                for _ in range(rows - 1):
-                    cell = await cell_split(cell, False)
-                    grid.append(cell)
+            try:
+                for _ in range(cols - 1):
+                    columns.append(await cell_split(columns[-1], True))
+                    grid.append(columns[-1])
+                for column in columns:
+                    cell = column
+                    for _ in range(rows - 1):
+                        cell = await cell_split(cell, False)
+                        grid.append(cell)
+            finally:
+                if argv:
+                    await self._sweep(cwd)
             await self._even_out(session, grid, width // cols, height // rows)
             await session.async_activate()
 
@@ -569,6 +641,7 @@ class Daemon:
     async def shortcut_help(self, session_id):
         session = self.session_for(session_id)
         window_id = session.window.window_id if session is not None and session.window else None
+        lines: list[str]
         lines, group = [], None
         for row_group, keys, desc in P.SHORTCUTS:
             if row_group != group:
@@ -595,6 +668,7 @@ async def main(connection):
     await d.register()  # first, so shortcuts work while the rest starts
     await d.apply_preferences()
     await d.make_default_profile()
+    d.write_profile()  # the mode may have changed while iTerm2 was closed
     await d.reconcile()
     await d.safe_focus()
     d.spawn(d.listen(), "listener")

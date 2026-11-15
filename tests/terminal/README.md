@@ -28,48 +28,49 @@ checks without invoking desktop input. Install screenshot review support with
 Run this yourself from native Windows PowerShell 7 in the dotfiles checkout:
 
 ```powershell
-pwsh -NoProfile -STA -File .\tests\terminal\platforms\windows\run.ps1 -Frontend Terminal
-pwsh -NoProfile -STA -File .\tests\terminal\platforms\windows\run.ps1 -Frontend WezTerm
-pwsh -NoProfile -STA -File .\tests\terminal\platforms\windows\run.ps1 -Frontend WezTerm -Suite Appearance
+pwsh -NoProfile -STA -File .\tests\terminal\platforms\windows\run.ps1
+pwsh -NoProfile -STA -File .\tests\terminal\platforms\windows\run.ps1 -Suite Appearance
+pwsh -NoProfile -STA -File .\tests\terminal\platforms\windows\run.ps1 -Suite All
 ```
 
-Use `-Distro NAME` if the configured Bootstrap profile uses another WSL distribution.
-Requires the configured Bootstrap profile, Windows Terminal stable, WSL Python 3,
+Use `-Distro NAME` if WezTerm's WSL bridge uses a distribution other than Ubuntu-24.04.
+Requires WezTerm nightly under `%LOCALAPPDATA%\Programs`, WSL Python 3,
 Chafa in WSL, and native Windows Python with Pillow for independent screenshot
 review. The Macros suite also requires real tmux, Treehouse and zoxide in WSL.
 No admin rights or settings writes.
 
-Each single frontend/suite invocation opens one disposable window for that frontend. WezTerm uses
-a private GUI process and socket; Terminal uses its configured Bootstrap profile. Leave the keyboard and mouse alone
+Each single suite invocation opens one disposable WezTerm window, using
+a private GUI process and socket in native fallback mode. `-Suite All` runs each suite in turn.
+Leave the keyboard and mouse alone
 until it finishes. Focus loss aborts; do not run from
-a locked desktop, scheduled background job, elevated Terminal or inside WSL. Run it
+a locked desktop, scheduled background job, elevated shell or inside WSL. Run it
 from the checkout under test. An agent may execute it only when the operator
 explicitly requests that desktop run; ordinary unit suites never launch it.
 
 ## What the first probe verifies
 
 - Alt+D / Alt+Shift+D create side-by-side / stacked native panes in the same tab.
-  Accessible pane rectangles and focus establish direction; independent WSL tty, process,
-  WT session, profile and cwd receipts establish distinct usable sessions. The source
+  Mux pane rectangles and focus establish direction; independent WSL tty, process,
+  WezTerm pane, bridge and cwd receipts establish distinct usable sessions. The source
   shell changes to the unique run directory first, exercising non-home cwd inheritance.
-- Ctrl+Shift+W closes each disposable child; the original worker still receives input.
+- Alt+W closes each disposable child; the original worker still receives input.
 - Alt+[/] changes pane focus; Alt+Shift+Enter zooms and restores the active pane.
 - Alt+T opens a distinct tab, Alt+Left/Right route input to the expected workers,
-  Alt+1/2 selects by index, and Ctrl+Shift+W closes the child tab. Rename and
+  Alt+1/2 selects by index, and Alt+W closes the child tab. Rename and
   reordering require the actual tab renamer and exact resulting label/order.
 - Alt+= / Alt+- / Alt+0 change and reset the actual WSL viewport dimensions;
-  Alt+Enter enters fullscreen and restores the prior pane rectangle.
+  Alt+Enter enters fullscreen and restores the prior window rectangle.
 - Unicode, Shift+Enter, Ctrl+C/V, Ctrl+Left/Right/Backspace and Alt+Backspace reach
   WSL as the exact expected bytes. This tests transport, not agent composer semantics.
-- Ctrl+Shift+X then Shift+Home selects the synthetic marker; Alt+C must put that
+- Ctrl+Shift+X, then v and Home, selects the synthetic marker; Alt+C must put that
   exact marker on the actual Windows clipboard, replacing a different sentinel.
 - Alt+V must deliver the exact multiline Unicode/literal payload between bracketed
   paste markers. Review normalizes CR/LF differences; it does not ignore extra bytes.
 
-Only the first window is launched through `wt.exe`; tested actions use native
-`SendInput` key events. The script never uses `wt split-pane/new-tab` as a substitute
-for a passing shortcut. UI Automation reads the disposable window's structure;
-it does not invoke the actions under test or manufacture selections.
+Only the first window is launched from the command line; tested actions use native
+`SendInput` key events. The script never uses `wezterm cli split-pane/spawn` as a substitute
+for a passing shortcut. `wezterm cli list` and UI Automation read the disposable window's
+structure; they do not invoke the actions under test or manufacture selections.
 
 ## Results and iteration
 
@@ -79,7 +80,7 @@ timestamps, actual rectangles and received bytes. Clipboard snapshots stay in me
 It restores captured clipboard formats unless another process changed the clipboard;
 such a change is recorded rather than overwritten. Disposable shells stay open for
 inspection; workers stop after completion or a five-minute limit. Close that test
-window yourself afterward. No existing Terminal window or tmux server is closed.
+window yourself afterward. No existing WezTerm window or tmux server is closed.
 
 Share the run directory (or its ZIP). I can review it and iterate without running
 desktop input myself. Independently recheck any report, offline, with:
@@ -97,10 +98,9 @@ The Native suite defines 39 checks, including native broadcast on/off and active
 Add `-Suite Macros` for 23 checks of real clone/worktree isolation, broadcast,
 selection, status, scrollback, image redraw, fanout and workspace switching.
 The old Word Delete palette diagnostic duplicated the same action and was removed.
-Both frontends share one worker, offline reviewer and scenario driver. Startup and
-read-only observation live in `platforms/windows/frontend.ps1`; guarded native input lives
-in `platforms/windows/input.cs`. WezTerm word arrows retain their native CSI sequences;
-Terminal sends ESC+b/f. Both use Ctrl+W for backward word deletion through ConPTY. The move requires the same downstream
+Startup and read-only observation live in `platforms/windows/frontend.ps1`; guarded native input lives
+in `platforms/windows/input.cs`. Word arrows keep their native CSI sequences, and
+Ctrl+Backspace sends Ctrl+W for backward word deletion through ConPTY. The move requires the same downstream
 process, TTY, session and working directory after movement.
 Tab reordering checks stable native tab identities independently of rename, so a
 global rename hotkey collision cannot hide working reorder actions. Failed input
@@ -141,15 +141,12 @@ even when all four colors are visible. This does not certify `/diagram` integrat
 
 The macro journey keeps the production `inline-image.py --watch` viewer in the
 foreground, captures before/zoomed/restored frames, then exits with q and checks
-the same recorder survives. The viewer also accepts Escape and Ctrl+C. Windows
-Terminal requires tmux 3.6a or newer for negotiated virtual pixel geometry and
-native SIXEL; the Ubuntu 24.04 tmux 3.4 package cannot provide that geometry.
-WezTerm can use pane-scoped passthrough when native tmux image handling is absent.
+the same recorder survives. The viewer also accepts Escape and Ctrl+C.
+WezTerm uses pane-scoped passthrough when native tmux image handling is absent.
 Temporary pane settings and terminal input modes are restored on exit.
 
 The processing and waiting projection checks invoke the production `notify.sh`
 hook from the same live worker. Waiting remains pending while another tab is focused;
-WezTerm clears it when the worker pane is focused, while Windows Terminal clears its
-title/progress projection on the production `clear` hook. The status captures include
+WezTerm clears it when the worker pane is focused. The status captures include
 the application and taskbar. This establishes hook-to-frontend projection, not a real
 agent's approval lifecycle, toast delivery, or keyboard composer UX.

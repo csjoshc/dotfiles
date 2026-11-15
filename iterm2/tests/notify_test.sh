@@ -15,8 +15,18 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 sock=$tmp/agent-notify.sock
 tty=$tmp/tty
+# Dark tints unless a check writes the appearance file; your own mode must not change results.
+export XDG_STATE_HOME=$tmp/state
 # Hooks have no tty; the WezTerm branch must not find a live mux either.
 export WEZTERM_UNIX_SOCKET=$tmp/no-mux.sock WEZTERM_NOTIFY_MUX_SOCK=$tmp/no-mux.sock
+
+# A loaded host can take over a second to start the fake daemon; if notify.sh ran before the
+# socket existed it would paint the tty itself and the delivered checks would fail. Only a hung
+# listener should miss this bound.
+wait_for_socket() {
+  for _ in $(seq 1 200); do [[ -S $1 ]] && return 0; sleep 0.05; done
+  echo "fake daemon never bound $1" >&2
+}
 
 uservar() { # decode the last SetUserVar=agent_status payload in $1
   python3 - "$1" <<'PY'
@@ -36,7 +46,7 @@ except FileNotFoundError:
     pass
 s = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
 s.bind(path)
-s.settimeout(2)
+s.settimeout(10)
 try:
     data, _ = s.recvfrom(4096)
     open(dest, "wb").write(data)
@@ -44,11 +54,16 @@ except socket.timeout:
     open(dest, "wb").write(b"")
 PY
 listener=$!
-for _ in $(seq 1 20); do [[ -S $sock ]] && break; sleep 0.05; done
+wait_for_socket "$sock"
 
-: >"$tty"
-out=$(ITERM_SESSION_ID='w0t1p0:ABC' ITERM2_NOTIFY_SOCK=$sock ITERM2_NOTIFY_TTY=$tty "$notify" waiting)
+# Logs each python3 start; on PATH only for the counted calls, not this suite's own helpers.
+mkdir -p "$tmp/bin"
+printf '#!/bin/sh\necho x >>"%s"\nexec "%s" "$@"\n' "$tmp/py.log" "$(command -v python3)" >"$tmp/bin/python3"
+chmod +x "$tmp/bin/python3"
+: >"$tty" && : >"$tmp/py.log"
+out=$(PATH=$tmp/bin:$PATH ITERM_SESSION_ID='w0t1p0:ABC' ITERM2_NOTIFY_SOCK=$sock ITERM2_NOTIFY_TTY=$tty "$notify" waiting)
 check "iTerm mode keeps stdout empty" "$([[ -z $out ]]; echo $?)"
+check "a delivered event starts one python3" "$([[ $(wc -l <"$tmp/py.log") -eq 1 ]]; echo $?)"
 wait $listener 2>/dev/null || true
 check "datagram names the session" "$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["verb"]=="waiting" and d["session"]=="ABC" and d["ts"]>0' "$tmp/got"; echo $?)"
 ts=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["ts"])' "$tmp/got" 2>/dev/null)
@@ -68,21 +83,22 @@ python3 -I - "$sock2" "$tmp/got2" <<'PY2' &
 import socket, sys
 s = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
 s.bind(sys.argv[1])
-s.settimeout(2)
+s.settimeout(10)
 try:
     open(sys.argv[2], "wb").write(s.recvfrom(4096)[0])
 except socket.timeout:
     open(sys.argv[2], "wb").write(b"")
 PY2
 listener2=$!
-for _ in $(seq 1 20); do [[ -S $sock2 ]] && break; sleep 0.05; done
+wait_for_socket "$sock2"
 (cd "$planted" && ITERM_SESSION_ID='w0t1p0:ABC' ITERM2_NOTIFY_SOCK=$sock2 ITERM2_NOTIFY_TTY=$tty "$notify" waiting >/dev/null 2>&1)
 wait $listener2 2>/dev/null || true
 check "a json.py or socket.py in cwd is never run" "$([[ ! -e $tmp/hijacked-json && ! -e $tmp/hijacked-socket ]]; echo $?)"
 check "and the datagram still arrives" "$(python3 -I -c 'import json,sys; assert json.load(open(sys.argv[1]))["verb"]=="waiting"' "$tmp/got2" 2>/dev/null; echo $?)"
 
-: >"$tty"
-ITERM_SESSION_ID='w0t1p0:ABC' ITERM2_NOTIFY_SOCK=$tmp/missing.sock ITERM2_NOTIFY_TTY=$tty "$notify" waiting >/dev/null
+: >"$tty" && : >"$tmp/py.log"
+PATH=$tmp/bin:$PATH ITERM_SESSION_ID='w0t1p0:ABC' ITERM2_NOTIFY_SOCK=$tmp/missing.sock ITERM2_NOTIFY_TTY=$tty "$notify" waiting >/dev/null
+check "no daemon socket starts no python3" "$([[ $(wc -l <"$tmp/py.log") -eq 0 ]]; echo $?)"
 check "no daemon: waiting OSC 11 tint reaches the tty" "$(grep -q $'\e]11;#4a3524' "$tty"; echo $?)"
 check "no daemon: waiting session status reaches the tty" "$(grep -q 'status=Waiting' "$tty"; echo $?)"
 check "no daemon: waiting requests attention" "$(grep -q 'RequestAttention=once' "$tty"; echo $?)"
@@ -94,8 +110,14 @@ python3 -c 'import socket,sys; s=socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM
 ITERM_SESSION_ID='w0t1p0:ABC' ITERM2_NOTIFY_SOCK=$tmp/dead.sock ITERM2_NOTIFY_TTY=$tty "$notify" waiting >/dev/null
 check "dead socket falls back to the tty tint" "$(grep -q $'\e]11;#4a3524' "$tty"; echo $?)"
 
+mkdir -p "$XDG_STATE_HOME/dotfiles" && echo light >"$XDG_STATE_HOME/dotfiles/appearance"
 : >"$tty"
-out=$(ITERM_SESSION_ID='w0t1p0:ABC' ITERM2_NOTIFY_SOCK=$tmp/missing.sock ITERM2_NOTIFY_TTY=$tty "$notify" done)
+ITERM_SESSION_ID='w0t1p0:ABC' ITERM2_NOTIFY_SOCK=$tmp/missing.sock ITERM2_NOTIFY_TTY=$tty "$notify" waiting >/dev/null
+check "light mode: waiting takes the light tint" "$(grep -q $'\e]11;#f8e0c8' "$tty"; echo $?)"
+rm "$XDG_STATE_HOME/dotfiles/appearance"
+
+: >"$tty"
+out=$(ITERM_SESSION_ID='w0t1p0:ABC' ITERM2_NOTIFY_SOCK=$tmp/missing.sock ITERM2_NOTIFY_TTY=$tty "$notify" 'done')
 check "done tints the tty green without a daemon" "$(grep -q $'\e]11;#24392a' "$tty"; echo $?)"
 check "done sets green indicator" "$(grep -q '#a6e3a1' "$tty"; echo $?)"
 check "done SetUserVar is done:<ts>" "$([[ $(uservar "$tty") =~ ^done:[0-9]+$ ]]; echo $?)"

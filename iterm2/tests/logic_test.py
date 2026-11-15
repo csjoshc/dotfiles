@@ -53,17 +53,21 @@ class ProfileTests(unittest.TestCase):
         self.assertEqual(self.p["Option Key Sends"], 2)
         self.assertEqual(self.p["Right Option Key Sends"], 0)
 
+    def test_option_click_moves_the_cursor(self):
+        self.assertIs(dict(profile.PREFERENCES)["OptionClickMovesCursor"], True)
+
     def test_invoke_action_id(self):
         self.assertEqual(profile.INVOKE, 60)
-        chord = profile._chord(0x41, profile.CMD | profile.SHIFT)
+        chord = profile._chord(profile.DOWN, profile.CMD | profile.FN)
         self.assertEqual(self.keys[chord]["Action"], 60)
         self.assertEqual(self.keys[chord]["Text"], "bootstrap_jump_agent()")
+        # Cmd+Shift+A retired in favour of Cmd+Down.
+        self.assertNotIn(profile._chord(0x41, profile.CMD | profile.SHIFT), self.keys)
 
     def test_shifted_rpc_letters_use_uppercase_character_codes(self):
         entries = (
             ("E", "bootstrap_clone_down()"),
             ("G", "bootstrap_fan_out()"),
-            ("A", "bootstrap_jump_agent()"),
             ("S", "bootstrap_save_scrollback()"),
         )
         for letter, rpc in entries:
@@ -169,7 +173,11 @@ class ProfileTests(unittest.TestCase):
     def test_export_has_unique_behavior_ids_and_named_native_gaps(self):
         rows = profile.binding_records()
         self.assertEqual(len(rows), len({r["id"] for r in rows}))
-        self.assertEqual({r["id"] for r in rows if r["status"] == "unsupported"}, {"pane.pick", "pane.swap"})
+        self.assertEqual({r["id"] for r in rows if r["status"] == "unsupported"},
+                         {"pane.pick", "pane.swap", "agent.previous", "space.previous", "space.next", "review.toggle"})
+        # No agent order in iTerm2, so Cmd+Up keeps its stock scroll-one-line key; no spaces either.
+        self.assertFalse([b for b in profile.BINDINGS if b[1] == profile.UP and b[2] == profile.CMD | profile.FN])
+        self.assertFalse([b for b in profile.BINDINGS if b[1] in (profile.UP, profile.DOWN) and b[2] == profile.CMD | profile.SHIFT | profile.FN])
         self.assertEqual(next(r["chord"] for r in rows if r["id"] == "tab.rename"), "⇧⌘L")
 
     def test_dynamic_profiles_shape(self):
@@ -245,8 +253,8 @@ class AgentLogicTests(unittest.TestCase):
         self.assertIn("status=;", agent.status_osc("clear"))
 
     def test_export_dir(self):
-        self.assertEqual(agent.export_dir("/repo", "/home", "/repo"), "/repo/.handoff")
-        self.assertEqual(agent.export_dir(None, "/home", None), "/home/.handoff")
+        self.assertEqual(agent.export_dir("/repo", "/home", "/repo"), "/repo/.agent-local/handoff")
+        self.assertEqual(agent.export_dir(None, "/home", None), "/home/.agent-local/handoff")
 
     def test_relaunch_argv_skips_only_real_shells(self):
         self.assertIsNone(agent.relaunch_argv(None))

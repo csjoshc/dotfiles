@@ -25,6 +25,13 @@ $target = Join-Path $HOME '.config\wezterm'
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
 $problems = 0
 
+# A feature worktree can disappear; it must never become the owner of live links or hooks.
+if (-not $DryRun -and -not $Check) {
+    $repoRoot = Split-Path -Parent $here
+    . (Join-Path $repoRoot 'windows/lib/host.ps1')
+    Assert-BootstrapPrimaryCheckout -RepoRoot $repoRoot
+}
+
 function Say($line) { Write-Output $line }
 function Run($what, [scriptblock] $block) {
     if ($DryRun) { Say "[dry-run] $what" } else { Say $what; & $block }

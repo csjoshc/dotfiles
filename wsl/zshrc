@@ -31,48 +31,30 @@ HISTSIZE=100000
 SAVEHIST=100000
 setopt SHARE_HISTORY HIST_IGNORE_DUPS HIST_IGNORE_SPACE
 alias ..='cd ..'
+# Freebuff with the subagent agent from ~/.agents; --trust-agents also loads this repo's .agents/mcp.json.
+# Plain `freebuff` gets the home agent too, so this alias is for project-level extensions.
+alias fbs='freebuff --trust-agents'
 autoload -Uz compinit && compinit
 command -v starship >/dev/null && eval "$(starship init zsh)"
 command -v fzf >/dev/null && source <(fzf --zsh)
 command -v zoxide >/dev/null && eval "$(zoxide init zsh)"
 for _f in "$HOME"/.zshrc.d/*.zsh(N); do source "$_f"; done
 unset _f
+. "${${(%):-%x}:A:h}/../zsh/appearance.zsh"
+. "${${(%):-%x}:A:h}/../zsh/paste-rejoin.zsh"
 [[ -r /usr/share/zsh-autosuggestions/zsh-autosuggestions.zsh ]] && {
   source /usr/share/zsh-autosuggestions/zsh-autosuggestions.zsh
   bindkey '^f' autosuggest-accept
 }
 [[ -r /usr/share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh ]] && source /usr/share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh
 # Starting/attaching tmux is explicit: tmux new-session -A -s main.
-
-# Windows Terminal duplicate actions inherit the cwd reported by OSC 9;9.
-# tmux owns its own cwd; do not report a nested pane as the outer WT pane.
-_bootstrap_terminal_cwd() {
-  [[ -n ${WT_SESSION-} && -z ${TMUX-} ]] || return 0
-  [[ $PWD != *[$'\e\a\r\n']* ]] || return 0
-  command -v wslpath >/dev/null || return 0
-  local windows_cwd
-  windows_cwd=$(wslpath -w "$PWD" 2>/dev/null) || return 0
-  [[ -n $windows_cwd && $windows_cwd != *[$'\e\a\r\n']* ]] || return 0
-  printf '\e]9;9;%s\e\\' "$windows_cwd"
-}
 autoload -Uz add-zsh-hook
-add-zsh-hook precmd _bootstrap_terminal_cwd
 
 # Refresh context on the first prompt/cd and after HEAD changes; unchanged
 # prompt redraws never launch the metadata helpers.
 # Resolve through the live zshrc symlink once, rather than spawning readlink
 # for every prompt. The metadata helper already bounds Git/tmux operations.
 _bootstrap_pane_context_script="${${(%):-%x}:A:h}/pane-context.py"
-# A new shell must not inherit another shell's native notification identity.
-unset BOOTSTRAP_TERMINAL_TARGET
-_bootstrap_terminal_target() {
-  unset BOOTSTRAP_TERMINAL_TARGET
-  [[ -n ${WT_SESSION-} && -z ${TMUX-} ]] || return 0
-  local target
-  target=$(command python3 "${_bootstrap_pane_context_script:h}/terminal_target.py" "$$" 2>/dev/null) || return 0
-  [[ -z $target ]] || export BOOTSTRAP_TERMINAL_TARGET=$target
-  return 0
-}
 # Read only Git's small HEAD file at prompts; metadata subprocesses run only
 # when its path/content changes. Linked worktrees and submodules use a gitdir file.
 _bootstrap_git_context_key() {
@@ -98,21 +80,15 @@ _bootstrap_git_context_key() {
   return 0
 }
 _bootstrap_pane_context() {
-  [[ ( -n ${TMUX-} && ${TMUX_PANE-} == %<-> ) ||
-     ( -z ${TMUX-} && -n ${WT_SESSION-} ) ]] || return 0
+  [[ -n ${TMUX-} && ${TMUX_PANE-} == %<-> ]] || return 0
   local REPLY
   _bootstrap_git_context_key
   _bootstrap_context_key=$REPLY
-  if [[ -n ${TMUX-} && ${TMUX_PANE-} == %<-> ]]; then
-    command python3 "$_bootstrap_pane_context_script" "$TMUX_PANE" >/dev/null 2>&1 || true
-  elif [[ -z ${TMUX-} && -n ${WT_SESSION-} ]]; then
-    command python3 "${_bootstrap_pane_context_script:h}/native-notify.py" clear >/dev/null 2>&1 || true
-  fi
+  command python3 "$_bootstrap_pane_context_script" "$TMUX_PANE" >/dev/null 2>&1 || true
   return 0
 }
 _bootstrap_refresh_pane_context() {
-  [[ ( -n ${TMUX-} && ${TMUX_PANE-} == %<-> ) ||
-     ( -z ${TMUX-} && -n ${WT_SESSION-} ) ]] || return 0
+  [[ -n ${TMUX-} && ${TMUX_PANE-} == %<-> ]] || return 0
   local REPLY
   _bootstrap_git_context_key
   [[ ${_bootstrap_context_key-} == $REPLY ]] || _bootstrap_pane_context
@@ -120,7 +96,6 @@ _bootstrap_refresh_pane_context() {
 }
 _bootstrap_initial_pane_context() {
   add-zsh-hook -d precmd _bootstrap_initial_pane_context
-  _bootstrap_terminal_target
   _bootstrap_pane_context
 }
 add-zsh-hook chpwd _bootstrap_pane_context

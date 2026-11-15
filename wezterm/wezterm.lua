@@ -9,6 +9,9 @@ for _, name in ipairs({ "platform", "util", "wsl", "status_files", "look", "sess
 end
 
 local config = wezterm.config_builder()
+for _, name in ipairs({ "frontend", "herdr_frontend" }) do
+	wezterm.add_to_config_reload_watch_list(wezterm.config_dir .. "/lib/" .. name .. ".lua")
+end
 
 -- Optional untracked overlay: return function(config) ... end
 local function finish(cfg)
@@ -19,10 +22,13 @@ local function finish(cfg)
 	return cfg
 end
 
--- Mac uses tmux as the backend unless ~/.config/wezterm/native exists (tmux_frontend.lua);
--- everything below is the native mux setup, the Windows config and the Mac opt-out.
+local selected = require("frontend").selected()
+if selected == "herdr" then
+	require("herdr_frontend").apply(config)
+	return finish(config)
+end
 local tmux_frontend = require("tmux_frontend")
-if tmux_frontend.enabled() then
+if selected == "tmux" then
 	tmux_frontend.apply(config)
 	return finish(config)
 end

@@ -23,8 +23,7 @@ Phase 4: Create PR with rich description
 - NEVER force-push to main/master
 - NEVER commit .env, credentials, or secret files
 - NEVER skip the secrets check (Phase 1.5)
-- NEVER use `git push --force` unless explicitly asked
-- NEVER amend commits that have been pushed to remote
+- NEVER bare `git push --force`; a rewritten pushed branch (amend, rebase) goes up with `--force-with-lease`
 - NEVER leave evidence files (.evidence/) in the final branch HEAD — always remove them after capturing the commit SHA
 - Always verify `git status` shows clean after commit before pushing
 
@@ -38,12 +37,20 @@ Checklist:
 - [ ] 0.1 Run `verify` on the current session's claims. Capture feasible
         missing evidence and surface remaining gaps as warnings in the PR.
 - [ ] 0.2 Run the project's full suite at most once per PR, per
-        `../shared/LONG_RUNNING_CHECKS.md`. A docs-only change (files no
-        suite reads) runs none; a change only to files one suite tests runs
-        that suite instead (skill `.md` files in `~/dotfiles`:
-        `tests/run.sh --skills`). Reuse the integration gate's log when its
-        `state=` matches the tree, or differs only by review fixes whose
-        covering suites you reran.
+        `../shared/LONG_RUNNING_CHECKS.md`. Start it in the background
+        through `longrun.sh` as the first action once the diff is final,
+        before the self-review and before drafting the body.
+        Skip the start when a finished log for this tree already exists
+        (the integration gate's, or an earlier start).
+        In a repo with a pre-push gate that is the whole rule: the pushed
+        tree needs its own finished log (in `~/dotfiles`, the `push-gate`
+        hook wants `tests/run.sh --strict` for the exact tree), so a review
+        fix after the start means a new run, and a docs-only diff runs too.
+        Without a gate, three shortcuts apply: reuse a log that differs
+        only by review fixes whose covering suites you reran; a docs-only
+        change (files no suite reads) runs none; a change only to files one
+        suite tests runs that suite instead.
+        Push only after the run finishes.
 - [ ] 0.3 While it runs, self-review the pending diff with the harness's
         built-in code review if it has one; otherwise run `pr-review --local`
         (no posting). Keep it read-only (findings, no fixes) so the tree
@@ -58,15 +65,15 @@ Checklist:
         `tdd/MOCK_CONTRACT.md`. Report missing contract evidence.
 ```
 
-Before choosing the reviewer in 0.3, apply the completion and review-budget checks in the [change-quality pass](../shared/QUALITY_RUBRIC.md#change-quality-pass) to the aggregate proposed PR.
+Before choosing the reviewer in 0.3, apply the completion and review-budget checks in the [change-quality pass](../shared/CHANGE_QUALITY_PASS.md) to the aggregate proposed PR.
 Reuse current scope evidence from `verify`, but include earlier commits and all pending files against the intended PR target.
 Run one substantive review, not both built-in review and `pr-review`.
 After fixes, recheck affected changes and rerun the suites covering them; a
 material scope or design change can require another substantive review.
-Once the user has approved the push, only a correctness bug or a security
-finding blocks it, overriding `pr-review`'s fix loop; file every other finding
-as a local follow-up ticket named in the PR body. Local readiness does not establish remote
-CI or merge readiness until the current revision is pushed with authorization.
+Once the 0.2 run has finished, only a correctness bug or a security finding
+blocks the push, overriding `pr-review`'s fix loop; file every other finding
+as a local follow-up ticket, described in the PR body without its id. Local readiness does not establish remote
+CI or merge readiness until the current revision is pushed.
 
 These gates are cheap relative to opening and re-opening a PR. Skipping
 them costs far more in review cycles than it saves now.
@@ -107,7 +114,8 @@ Checklist:
 - [ ] 2.1 Stage all relevant files (exclude secrets, build artifacts)
 - [ ] 2.2 Write commit message from diff analysis (why, not what)
 - [ ] 2.3 Commit using HEREDOC format
-- [ ] 2.4 With explicit push approval, push the feature branch through the verified transport
+- [ ] 2.4 Once the 0.2 run has finished, push the feature branch through the verified transport.
+        A pre-push hook failure is yours to fix; the fix changes the tree, so 0.2 runs again before the next push
 ```
 
 Commit message: `type(scope): summary` under 72 chars, body explains why. Types: `feat`, `fix`, `refactor`, `style`, `docs`, `test`, `chore`.

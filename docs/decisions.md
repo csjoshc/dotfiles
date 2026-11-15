@@ -1,76 +1,22 @@
-# Decisions
+---
+tags: [decisions, index]
+---
+# Architecture decisions
 
 Why the standing rules in `AGENTS.md` exist.
-Each entry is a rule an agent should not re-propose changing, with the history that earned it.
+Each decision earned its place through repeated mistakes without it.
+Reopening one needs failure evidence or a changed precondition.
 
-## No macOS CI job (2026-10-28)
+## Index
 
-Hosted macOS runners sat queued 15 minutes and were cancelled twice.
-The Mac gate is `tests/run.sh --strict` run locally.
-CI covers `windows/tests` and `wsl/tests` only.
+| Topic | Decisions |
+|---|---|
+| [Planning and worktrees](./decisions/workflow.md) | DRY-001, DRY-006, DRY-007, DRY-008, DRY-022 |
+| [Tests and CI](./decisions/testing.md) | DRY-003, DRY-004, DRY-005, DRY-019, DRY-023 |
+| [Skills and harness](./decisions/skills-harness.md) | DRY-002, DRY-012, DRY-016, merge gate parser |
+| [Terminals](./decisions/terminals.md) | DRY-013, DRY-014, removed frontends, paste rejoin |
+| [Setup and packs](./decisions/setup-packs.md) | DRY-009, DRY-010, DRY-015, DRY-017, DRY-018, DRY-020, DRY-021, DRY-024, qwen-38 local model |
 
-## No version pins or download scripts for Homebrew tools (2026-11-01)
+DRY-011 is folded into [DRY-003](./decisions/testing.md#dry-003---no-hosted-ci-2026-11-02--2026-11-07).
 
-Declare them in the Brewfile and let `brew upgrade` move them.
-A pin that needs a PR per bump is the wrong tool.
-OMP is not pinned either (2026-11-02): the pin claimed newer builds changed the profile format, but 18.15.0 ran the gateway profile, model routing and merge gate unchanged. `bootstrap.sh` installs the latest when it is missing; `omp update` moves it.
-
-## One-time setup gets no wrapper CLI or one-off knobs (2026-10-27)
-
-A platform adapter may mirror the bootstrap entry point's standing status, dry-run and action flags to bridge the OS boundary.
-Facts go in `BOM.md`; the agent handles stale state.
-Amended 2026-11-03: reconciling after a pull recurs, so it is not one-time setup; `dt` owns it (next entry).
-
-## `dt` is the one entrance for reconciling after a pull (2026-11-03)
-
-After `git pull` an agent had to scan the commit history to learn what needed turning on.
-`dt` compares a content hash of each component's files with a machine-local ledger, runs the component's own check and prints one plan.
-`bootstrap.sh` keeps first install and the one-off actions (packs, vaults, secrets); `dt` never writes vault or editor settings.
-Rejected: extending `bootstrap.sh` with plan flags (a 400-line bash script is the wrong place for hashing and JSON), a catch-all "other files changed" component (noise), and applying vault or VS Code settings from `dt` (it would become a second writer of data the user owns).
-Mac only for now; the WSL and Windows gap is in `PARITY.md#gaps`.
-
-## README stays minimal (2026-10-14)
-
-Touch it only when an existing line becomes wrong.
-A new tool is a Brewfile or `BOM.md` entry; README additions were called fluff.
-
-## WezTerm stays as the Windows fallback (2026-10-21)
-
-It is the terminal that is native on Windows (iTerm2 is Mac only).
-Do not propose retiring it.
-
-## Packs stay (2026-10-22)
-
-`lib/packs.sh` and `work_template/` are the integration point for work-specific layering, Helm-chart style.
-Base stays generic and packs graft on.
-Do not propose removing them.
-
-## Wave removed (2026-11-02)
-
-The Mac and Windows Wave trials were two of seven shortcut targets (five remain), about 2,200 lines and their own reference files, with clone and fan-out still refused upstream.
-Do not re-add a terminal frontend without a written kill-or-keep date and criteria in `PARITY.md`.
-
-## Mac bootstrap applies every agent harness part (2026-11-02)
-
-The Mac `--agent-hooks` flag is gone.
-`bootstrap.sh` applies every `harness/apply.py` part on each run (notify hooks, merge gate, secret-store deny) in one read and one write per file.
-An existing file is backed up as `*.pre-bootstrap.<stamp>` before it changes.
-WSL and native Windows still use the opt-in flag.
-
-## Skill links are per-skill, never a whole-store link (2026-11-02)
-
-A harness skill root is a real directory of per-skill links to `~/dotfiles/skills/<name>`.
-A whole-store link hides native entries such as Codex `.system/`, and a foreign whole-store link cannot be preserved or reported as a conflict.
-`sync.py` creates, repairs and audits per-skill links and does not create whole-store links.
-`shared/` is not a skill, so no skill root exposes `shared/credential_exec.py`.
-Consumers load that helper from `~/dotfiles/skills/shared/credential_exec.py`, the path BOM.md names for GUI MCP bridges.
-Rejected: a whole-store symlink at `~/.skills`, which would hide the native Codex entries and cannot be checked for conflicts.
-
-## tmux is the Mac WezTerm backend (2026-11-03)
-
-The native setup splits state between the WezTerm GUI and its mux server, and that split kept failing: a GUI panic in `wezterm-client` (`domain.rs:624`) on 2026-11-01 and 2026-11-03, a tab left at half the window width after a resize, and divider drags that snapped back.
-None of these can be fixed from config; WezTerm owns that layout logic.
-Under tmux one process owns panes, tabs, layout and agent status, and WezTerm draws a single pane per window.
-A same-day trial on Mac covered every `PARITY.md` row; the remaining differences are named under Gaps.
-The native setup stays as the opt-out (`~/.config/wezterm/native`) and as the Windows frontend; do not delete it while Windows uses it.
-
+*See also: [overview](./overview.md) · [footguns](./footguns.md)*

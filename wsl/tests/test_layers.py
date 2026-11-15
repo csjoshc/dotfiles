@@ -1,17 +1,50 @@
-"""Private Linux layers: real files/Git; only external sync/hook boundaries stubbed."""
+"""Private Linux layers: real files/Git on a copy of the checkout; only external sync/hook boundaries stubbed."""
 import json
 import os
 import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from typing import Any
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tests"))
+from skills_stub import install_step, pin_stub_skill  # noqa: E402
+
+
+def copy_checkout(dst: Path) -> list[str]:
+    """What git sees of the checkout (tracked and untracked, not ignored) as a repo of its own, with
+    skills/.metadata.json pinned to the stub skill; returns the pinned names."""
+    listing = subprocess.run(["git", "-C", str(ROOT), "ls-files", "-coz", "--exclude-standard"], check=True,
+                             capture_output=True).stdout
+    for rel in filter(None, listing.decode().split("\0")):
+        src = ROOT / rel
+        if not os.path.lexists(src):
+            continue  # deleted but still in the index
+        (dst / rel).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(src, dst / rel, follow_symlinks=False)
+    # linux_git_hooks installs only into a checkout, and utils/lib/skills.sh asks git what it tracks.
+    subprocess.run(["git", "-C", str(dst), "init", "-q"], check=True, capture_output=True,
+                   env=dict(os.environ, GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull))
+    return pin_stub_skill(dst)
 
 
 class LayersTests(unittest.TestCase):
+    repo: Path
+    pinned: list[str]
+
+    @classmethod
+    def setUpClass(cls):
+        # One copy per process: the layers write into HOME, and the only write into the copy is the
+        # stub install, which the test that asserts on it removes first.
+        tmp = tempfile.TemporaryDirectory(prefix="bootstrap layers repo ")
+        cls.addClassCleanup(tmp.cleanup)
+        cls.repo = Path(tmp.name) / "repo"
+        cls.pinned = copy_checkout(cls.repo)
+
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory(prefix="bootstrap layers ")
         self.addCleanup(self.tmp.cleanup)
@@ -22,19 +55,25 @@ class LayersTests(unittest.TestCase):
         self.env['CODEX_HOME'] = str(self.home / '.codex')
         tools = self.base / 'tools/bin'
         tools.mkdir(parents=True)
-        python = tools / 'python3'
-        python.write_text(f'''#!/bin/bash\nif [[ $1 == */skills/sync/sync.py ]]; then\n  echo \"$*\" >> \"$HOME/sync-order\"\n  exit \"${{SYNC_FAIL:-0}}\"\nfi\nexec {shlex.quote(sys.executable)} \"$@\"\n''')
-        python.chmod(0o755)
+        (tools / 'python3').symlink_to(sys.executable)
+        # utils/lib/skills.sh's one external boundary: each call lands in $HOME/sync-order, in order, and
+        # `install` writes the stub skill the copy pins.
+        skillshare = tools / 'skillshare'
+        skillshare.write_text('#!/bin/bash\necho "$*" >> "$HOME/sync-order"\n'
+                              '[[ $1 == diff ]] && echo \'{"targets":[]}\'\n'
+                              + install_step(self.pinned, shlex.quote(str(self.repo / "skills")))
+                              + 'exit "${SYNC_FAIL:-0}"\n')
+        skillshare.chmod(0o755)
         self.env['PATH'] = str(tools) + ':' + self.env.get('PATH', '/usr/bin:/bin')
 
     def run_layer(self, action, dry=0):
-        pre = 'set -euo pipefail; REPO=$1; DRY=$2; STAMP=test; INCOMPLETE=0; HOOKS=0; GITHOOKS=0; SYNC=1; source "$REPO/lib/common.sh"; source "$REPO/lib/secrets.sh"; source "$REPO/wsl/lib/packs.sh"; source "$REPO/wsl/lib/agents.sh"; '
-        return subprocess.run(["bash", "-c", pre + action, "test", str(ROOT), str(dry)], env=self.env, capture_output=True, text=True)
+        pre = 'set -euo pipefail; REPO=$1; DRY=$2; STAMP=test; INCOMPLETE=0; HOOKS=0; SYNC=1; source "$REPO/utils/lib/common.sh"; source "$REPO/wsl/lib/packs.sh"; source "$REPO/wsl/lib/agents.sh"; '
+        return subprocess.run(["bash", "-c", pre + action, "test", str(self.repo), str(dry)], env=self.env, capture_output=True, text=True)
 
     def pack(self, name="private", order="50"):
         p = self.base / "private packs" / name
         p.mkdir(parents=True)
-        for path, data in {"shell/work.zsh": "export WORK=1\n", "skills/private-skill/SKILL.md": "# private\n", "secrets/work.example": "PRIVATE_TOKEN=\n", "mcp/work.json": '{"mcpServers":{}}', "git/gitconfig.local.example": "[user]\n name = Example\n", "pack.sh": "#!/bin/bash\nexit 88\n", "Brewfile": 'abort "never run"\n'}.items():
+        for path, data in {"shell/work.zsh": "export WORK=1\n", "skills/private-skill/SKILL.md": "# private\n", "mcp/work.json": '{"mcpServers":{}}', "git/gitconfig.local.example": "[user]\n name = Example\n", "pack.sh": "#!/bin/bash\nexit 88\n", "Brewfile": 'abort "never run"\n'}.items():
             f = p / path
             f.parent.mkdir(parents=True, exist_ok=True)
             f.write_text(data)
@@ -90,7 +129,10 @@ class LayersTests(unittest.TestCase):
     def git(self, *args):
         return subprocess.check_output(["git", *map(str, args)], env=self.env, text=True).strip()
 
-    def test_sync_uses_repository_script_and_private_starter(self):
+    def test_sync_runs_skillshare_and_seeds_private_starter(self):
+        self.assertTrue(self.pinned, "skills/.metadata.json pins nothing")
+        for name in self.pinned:  # a fresh checkout has no install
+            shutil.rmtree(self.repo / "skills" / name, ignore_errors=True)
         r = self.run_layer("wsl_agent_sync")
         self.assertEqual(r.returncode, 0, r.stderr)
         master = self.home / ".secrets/mcp.json"
@@ -98,8 +140,11 @@ class LayersTests(unittest.TestCase):
         self.assertEqual(data["mcpServers"], {})
         self.assertFalse(data["_exampleServers"]["example-http"]["enabled"])
         self.assertEqual(master.stat().st_mode & 0o777, 0o600)
-        self.assertIn(str(ROOT / "skills/sync/sync.py"), (self.home / "sync-order").read_text())
+        # A fresh checkout: the pinned skill is installed, then the roots are synced.
+        self.assertEqual((self.home / "sync-order").read_text().splitlines(), ["install -g", "sync -g"])
         self.assertFalse((self.home / ".skills").exists())
+        self.assertEqual(self.run_layer("wsl_agent_sync", dry=1).returncode, 0)
+        self.assertEqual((self.home / "sync-order").read_text().splitlines()[-1], "sync -g --dry-run")
         master.write_text('{"mcpServers":{"mine":{"command":"keep"}}}')
         before = master.read_bytes()
         self.assertEqual(self.run_layer("wsl_agent_sync").returncode, 0)
@@ -110,33 +155,11 @@ class LayersTests(unittest.TestCase):
         self.assertNotEqual(self.run_layer("wsl_agent_sync").returncode, 0)
         self.assertFalse((self.home / ".skills").exists())
 
-    def test_secrets_reuses_shared_setup_and_fixes_linux_modes(self):
-        secrets = self.home / ".config/secrets"
-        secrets.mkdir(parents=True)
-        secrets.chmod(0o755)
-        values = {"work": "do-not-print-work-value", "personal": "do-not-print-personal-value"}
-        for source, value in values.items():
-            secret = secrets / f"{source}.env"
-            secret.write_text(f"PRIVATE_TOKEN={value}\n")
-            secret.chmod(0o644)
-        r = self.run_layer("wsl_secrets_setup")
-        self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertEqual(secrets.stat().st_mode & 0o777, 0o700)
-        for source, value in values.items():
-            with self.subTest(source=source):
-                secret = secrets / f"{source}.env"
-                self.assertEqual(secret.stat().st_mode & 0o777, 0o600)
-                self.assertIn(f"PRIVATE_TOKEN={value}\n", secret.read_text())
-                self.assertNotIn(value, r.stdout + r.stderr)
-                for other, other_value in values.items():
-                    if other != source:
-                        self.assertNotIn(other_value, secret.read_text())
-
     def test_hooks_opt_in_safe_merge_backup_idempotence_and_invalid_json(self):
         settings = self.home / ".claude/settings.json"
         settings.parent.mkdir()
         waiting = shlex.quote(str(self.home / '.local/bin/bootstrap-notify')) + ' waiting'
-        original = {"theme": "keep", "hooks": {
+        original: dict[str, Any] = {"theme": "keep", "hooks": {
             "Stop": [{"hooks": [{"type": "command", "command": "my-hook"}]}],
             "Notification": [
                 {'hooks': [{'type': 'command', 'command': waiting}]},
@@ -160,7 +183,7 @@ class LayersTests(unittest.TestCase):
         self.assertEqual(data['hooks'].get('PermissionRequest'), [{'hooks': [{
             'type': 'command', 'command': shlex.quote(str(self.home / '.local/bin/bootstrap-notify')) + ' waiting'}]}])
         self.assertEqual(data['hooks'].get('StopFailure'), [{'hooks': [{
-            'type': 'command', 'command': shlex.quote(str(self.home / '.local/bin/bootstrap-notify')) + ' waiting'}]}])
+            'type': 'command', 'command': shlex.quote(str(self.home / '.local/bin/bootstrap-notify')) + ' error'}]}])
         self.assertEqual(data['hooks'].get('PostToolBatch'), [{'hooks': [{
             'type': 'command', 'command': shlex.quote(str(self.home / '.local/bin/bootstrap-notify')) + ' processing'}]}])
         self.assertEqual((settings.parent / "settings.json.pre-bootstrap.test").read_bytes(), before)
@@ -176,20 +199,21 @@ class LayersTests(unittest.TestCase):
         tools.mkdir()
         marker = self.base / "hook-calls"
         precommit = tools / "pre-commit"
-        precommit.write_text('#!/bin/bash\necho installed >> "$HOOK_MARKER"\nexit "${HOOK_FAIL:-0}"\n')
+        precommit.write_text('#!/bin/bash\nprintf "%s\\n" "$@" >> "$HOOK_MARKER"\nexit "${HOOK_FAIL:-0}"\n')
         precommit.chmod(0o755)
         gitleaks = tools / "gitleaks"
         gitleaks.write_text('#!/bin/bash\nexit 127\n')
         gitleaks.chmod(0o755)
         self.env.update(PATH=str(tools) + ":/usr/bin:/bin", HOOK_MARKER=str(marker))
-        self.assertNotEqual(self.run_layer("GITHOOKS=1; wsl_git_hooks").returncode, 0)
+        self.assertNotEqual(self.run_layer("linux_git_hooks").returncode, 0)
         self.assertFalse(marker.exists())
         gitleaks.write_text('#!/bin/bash\necho 8.30.1\n')
         gitleaks.chmod(0o755)
-        self.assertEqual(self.run_layer("GITHOOKS=1; wsl_git_hooks").returncode, 0)
-        self.assertEqual(marker.read_text().splitlines(), ["installed"])
+        self.assertEqual(self.run_layer("linux_git_hooks").returncode, 0)
+        self.assertEqual(marker.read_text().splitlines(), ["install", "--hook-type", "pre-commit", "--hook-type",
+                                                           "post-merge", "--hook-type", "post-rewrite"])
         self.env["HOOK_FAIL"] = "9"
-        self.assertNotEqual(self.run_layer("GITHOOKS=1; wsl_git_hooks").returncode, 0)
+        self.assertNotEqual(self.run_layer("linux_git_hooks").returncode, 0)
 
 
 if __name__ == "__main__":

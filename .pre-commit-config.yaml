@@ -1,6 +1,7 @@
 # Blocks commits with secrets, static-analysis failures or stale terminal references.
 # Static tools are local; the stdlib-only reference hook uses pre-commit's Python environment.
 # Enable: pre-commit install. Run all: pre-commit run -a. Windows/WSL: see docs/windows.md.
+default_stages: [pre-commit]
 repos:
   - repo: local
     hooks:
@@ -14,55 +15,76 @@ repos:
         entry: ruff check --fix
         language: system
         types: [python]
-        files: ^(harness|iterm2|tests|warp|wezterm|wsl|windows|tools)/
+        files: ^(git|harness|iterm2|skills|tests|wezterm|wsl|windows|utils)/
       - id: mypy
         name: mypy
         entry: mypy
         language: system
         pass_filenames: false
         types: [python]
-        files: ^(harness|iterm2|tests|warp|wezterm|wsl|windows|tools)/
+        files: ^(git|harness|iterm2|skills|tests|wezterm|wsl|windows|utils)/
+      - id: edit-check
+        name: edit-check (ratchet on changed lines)
+        # Holds staged changed lines to the stricter ruff rules in pyproject's [tool.edit_check].
+        entry: python -B skills/hooks/edit_check.py --staged
+        language: python
+        types: [python]
+        files: ^(git|harness|iterm2|skills|tests|wezterm|wsl|windows|utils)/
       - id: shellcheck
         name: shellcheck
-        # Errors only: the warning tier flags the tests' `$(cmd; echo $?)` and `VAR= cmd` idioms.
-        entry: shellcheck -S error
+        # Warning tier; .shellcheckrc disables the two test idioms it would otherwise flag.
+        entry: shellcheck -S warning
         language: system
         types: [shell]
-        # Vendored packs are upstream code; first-party skill scripts get linted like the rest.
-        exclude: \.zsh$|^zsh/zshrc$|^skills/\.vendor/
+        exclude: \.zsh$|^zsh/zshrc$
+      - id: selene
+        name: selene
+        # Lua lint configured by selene.toml (Lua 5.4 std in lua54.yml).
+        entry: selene
+        language: rust
+        additional_dependencies: [cli:selene]
+        types: [lua]
       - id: terminal-bindings
         name: terminal binding reference
-        entry: python -B tools/terminal_bindings.py --check
+        entry: python -B utils/tools/terminal_bindings.py --check
         language: python
         pass_filenames: false
-        files: ^(iterm2/lib/iterm_profile\.py|warp/lib/warp_config\.py|wezterm/(lib/(shortcuts|platform)\.lua|export_bindings\.lua)|tools/.*|tests/terminal_bindings_test\.py|docs/terminal-bindings\.(md|json))$
+        files: ^(iterm2/lib/iterm_profile\.py|wezterm/(lib/(shortcuts|platform|herdr_frontend)\.lua|export_bindings\.lua|herdr/bindings\.json)|utils/tools/.*|tests/terminal_bindings_test\.py|docs/terminal-bindings\.(md|json))$
       - id: skill-audit
         name: skills compliance
         # The skills tree's own lint: frontmatter, names, refs, hidden unicode, line budget.
         # Scoped to the staged files, so a commit pays for the skills it touches, not the tree.
-        # Non-owned trees stay out: dot dirs and symlinked skills skip themselves, --ignore names
-        # the rest, so a pack copied in rather than linked cannot block a commit here.
-        entry: >-
-          python -B skills/skillsmith/scripts/skill_audit.py skills
-          --ignore .vendor --ignore archify
+        # Non-owned trees stay out: dot dirs and symlinked skills skip themselves; a pinned
+        # upstream install needs an --ignore here so it cannot block a commit.
+        entry: python -B skills/skillsmith/scripts/skill_audit.py skills
         language: python
         files: ^skills/.*\.md$
       - id: syntax-check
         name: syntax check (Lua, PowerShell, zsh, bash, JSON, TOML, plist, YAML)
         # Pre-push only: parses every shipped config so Windows/WSL breakage shows up on the Mac.
         # luac, pwsh and PyYAML are optional; a missing one prints SKIP and does not fail.
-        entry: python -B tools/syntax_check.py
+        entry: python -B utils/tools/syntax_check.py
         language: python
         stages: [pre-push]
         types_or: [lua, powershell, zsh, shell, json, toml, plist, yaml]
+      - id: push-gate
+        name: push gate (a finished tests/run.sh --strict log for the pushed tree)
+        # Never runs the suite; it names the longrun command to start. No skip switch by design.
+        entry: python -B utils/tools/push_gate.py
+        language: python
+        stages: [pre-push]
+        always_run: true
+        pass_filenames: false
       - id: dt
         name: dt (what changed since the last apply)
-        # Post-merge and post-rewrite only; opt-in with ./bootstrap.sh --git-hooks. The wrapper
+        # Post-merge and post-rewrite only; opt in with the platform's Git hooks setup. The wrapper
         # keeps a missing dt.py a one-line notice, never a failed pull. verbose: pre-commit hides
         # the output of a passing hook, and that one line is the whole point.
         entry: >-
-          sh -c 'python3 -B "$1" --hook || echo "dt: hook failed, run dt"; exit 0' dt tools/dt.py
-        language: system
+          python -B -c "import subprocess, sys;
+          p = subprocess.run([sys.executable, '-B', 'utils/tools/dt.py', '--hook'], stderr=subprocess.DEVNULL);
+          p.returncode and print('dt: hook failed, run dt')"
+        language: python
         stages: [post-merge, post-rewrite]
         pass_filenames: false
         always_run: true

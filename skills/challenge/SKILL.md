@@ -61,7 +61,7 @@ When the open list is empty or deferred, write the drafts straight to disk:
 
 - `.agent-local/plan/PRD.md` using the concise template in `../shared/PRD_TEMPLATES.md#prd-template-concise`. Drop sections that have nothing to say.
 - `.agent-local/plan/task-sequence.md`: ordered stubs with scope, dependencies, and the criteria each slice needs.
-  A refactor that moves or reshapes a list or hub file other tasks also edit goes first, marked `Lands: alone`, so it merges before they build on that file.
+  A refactor that moves or reshapes a list or hub file other tasks also edit goes first, as their dependency, so they build on the landed shape.
   `spec` expands them into tickets; do not write ticket bodies.
   Add an integration gate when separate evidence is needed; follow `../shared/TICKET_CONTRACT.md`.
 
@@ -73,7 +73,6 @@ When the panel already ran, read the synthesis rules in `references/lenses.md` b
 Apply what the lenses agree on, drop preferences, and bring only real trade-offs to the user as forced-choice questions.
 Record each finding as accepted, rejected with a reason, or escalated.
 A finding that leaves a known failure mode open is escalated with the risk named, never rejected or filed as Deferred by you.
-You do not overturn a Decided entry to settle a finding.
 The user's answer goes under Decided before the plan is approved, so the build does not reopen it.
 
 ### 5. Checkpoint and handoff

@@ -8,7 +8,7 @@ populated once the plan is drafted and the user approves it.
 - PRD template
 - Ticket templates
 - §8c risk surface
-- prd-specific templates
+- PRD template (concise)
 
 ---
 
@@ -232,35 +232,7 @@ Rules:
 
 ---
 
-## prd-specific templates
-
-### PRD Output Template
-
-<!-- PRD-CONTRACT-VERSION: 1 -->
-
-# <Feature Title>
-
-## Problem Statement
-<Brief context about the "Why">
-
-## Goals
-- <High-level objective 1>
-- <High-level objective 2>
-
-## Requirements
-- <Requirement 1>
-  ### Acceptance Criteria
-  - <AC 1.1>
-  - <AC 1.2>
-- <Requirement 2>
-- <Requirement 3>
-
-## Verification
-<Recommended manual verification steps>
-
----
-
-### PRD Template (Concise)
+## PRD Template (Concise)
 *Use this when the user wants a lighter-weight PRD.*
 *Adapted from mattpocock/skills to-spec (MIT).*
 
@@ -280,16 +252,3 @@ Confirm the seams with the user.
 5. **Testing Decisions**: the chosen test seams, which modules get tested, prior art in the codebase, and what makes a good test here (external behaviour, not implementation details).
 6. **Out of Scope**: what this spec deliberately leaves out.
 7. **Further Notes**: anything else a builder needs.
-
-### Ticket Template
-
-Each ticket is a vertical slice: a narrow but complete path through every layer it needs, demoable or verifiable on its own, sized for one fresh context window.
-Its file format is [`TICKET_CONTRACT.md`](TICKET_CONTRACT.md); write it there, not from a list here.
-
-### Final Synthesis Checklist
-
-1. Assumptions are explicit.
-2. Unresolved questions are isolated and minimal.
-3. AC is concrete and testable.
-4. Dependencies are acyclic and clear.
-5. Rollout and recovery are covered when needed.

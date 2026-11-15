@@ -7,7 +7,6 @@ import json
 import re
 from pathlib import Path
 
-
 # File extensions that are compressible (natural language)
 COMPRESSIBLE_EXTENSIONS = {".md", ".txt", ".markdown", ".rst"}
 

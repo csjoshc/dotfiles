@@ -10,11 +10,11 @@ that a downstream reader (or external contributor) will encounter. Specifically:
 - **Documentation** — `*.md`, `*.mmd` (Mermaid), `*.rst`; titles, section anchors, link text.
 - **CI/CD** — workflow filenames, job names, step names, summary output.
 - **Test artifact paths** — `proof/<gate-slug>/`, `evidence/<cycle>/`, hardcoded fixture dirs.
-- **PR titles / bodies** — visible to anyone with repo access.
+- **PR titles / bodies / comments and commit messages** — visible to anyone with repo access; refer to PR numbers there.
 
 Presence of any of these in a committed diff is a `scope-leak` finding. They belong in
-`.agent-local/tickets/`, `.agent-local/plan/`, planning artifacts, commit messages, or PR-thread comments — never in
-the long-lived tree.
+`.agent-local/tickets/`, `.agent-local/plan/` and other planning artifacts — never in
+the long-lived tree, a commit message or PR text.
 
 > **Used by**: `pr-review`, `cleanup`, `pr-create` (pre-flight grep), `onboard` (fork audit), `ticket-review` (build-stage scan)
 > **Severity when found**: LOW (one-off comment) · MEDIUM (CI YAML, Makefile, docs, config filename) · HIGH (docstring on a public surface, path literal, identifier name)
@@ -35,7 +35,7 @@ the long-lived tree.
 | Term / Pattern | Explanation |
 |---|---|
 | `Constitution` (capitalized) | Skill-internal policy document name |
-| `Constitution P\d+`, `P\d+\b` (in code/docs) | Constitution principle codes — keep in commit messages, not committed prose |
+| `Constitution P\d+`, `P\d+\b` (in code/docs) | Constitution principle codes — keep in planning artifacts, not committed prose |
 | `P1` … `P23` (standalone or prefixed) | Constitution principle codes |
 | `P1-auth'd`, `P5-retired` etc. | Annotated Constitution references |
 | `MTP` | "Multi-Tier Proof" — skill delivery-cycle jargon |
@@ -98,6 +98,7 @@ the long-lived tree.
 | `E2E validation gap` | Ticket-critic gap label |
 | `Stage gate` (as a noun phrase) | Ticket-critic gate reference |
 | `QUALITY_RUBRIC.md` | Shared-file name in prose |
+| `CHANGE_QUALITY_PASS.md` | Shared-file name in prose |
 
 ---
 
@@ -158,7 +159,7 @@ For each hit, record a `scope-leak` finding:
 - **MEDIUM** — CI YAML, Makefile target name, doc page title/anchor, image filename, Mermaid node label.
 - **LOW** — one-off inline comment, log message at DEBUG, scratch fixture inside `tests/`.
 
-Finding text: `"<term>" is skill-internal scaffolding vocabulary — strip from committed artifacts; keep in .agent-local/tickets/, commit message, or PR-thread comments.`
+Finding text: `"<term>" is skill-internal scaffolding vocabulary — strip from committed artifacts, commit messages and PR text; keep in .agent-local/ planning artifacts.`
 
 ### Why this matters
 

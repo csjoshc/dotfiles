@@ -1,21 +1,65 @@
 #!/usr/bin/env bash
 # Open a pane beside the agent's, starting in $PWD.
-#   run   <cmd>  runs cmd there and keeps the pane open afterwards.
-#   stage <cmd>  types cmd without Enter, so the user reviews and runs it (merges, sudo, auth).
-#   close <id>   closes a pane an earlier call opened, in the same terminal; quiet if it is gone.
+#   run   <cmd> [<cmd>...]  runs the commands there and keeps the pane open afterwards.
+#   stage <cmd> [<cmd>...]  types them joined with && without Enter, so the user reviews and
+#                           runs them (merges, sudo, auth): one pane and one shell, so a cd
+#                           or env var in an earlier command still applies. One action per
+#                           argument, under 80 chars: a wrapped block pasted into Warp ran as two
+#                           commands. A `gh pr merge` is refused (exit 3) unless GitHub reports the
+#                           PR MERGEABLE; on conflicts fix and push them, then stage again. A staged
+#                           squash merge passes --body-file with the branch's commit messages minus
+#                           agent trailers: GitHub's default squash body concatenates them and main
+#                           can't be force-pushed to fix it.
+#   close <id>              closes a pane an earlier call opened, in the same terminal;
+#                           quiet if it is gone.
 # Prints "side-pane: <terminal> <id> (<mode>)"; exit 1 = nothing opened (the command is printed).
 set -euo pipefail
 
-mode=${1:-} cmd=${2:-}
-case $mode in run|stage|close) ;; *) echo "usage: side-pane.sh run|stage <cmd> | close <id>" >&2; exit 2 ;; esac
+mode=${1:-}
+case $mode in run|stage|close) ;; *) echo "usage: side-pane.sh run|stage <cmd> [<cmd> ...] | close <id>" >&2; exit 2 ;; esac
+shift || true
+here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" >/dev/null 2>&1 && pwd)
+if [ "$mode" = close ]; then
+  [ "$#" -eq 1 ] || { echo "side-pane: close takes one pane id" >&2; exit 2; }
+  cmd=$1
+else
+  # Extra arguments join into one && chain: a sequence shares one pane and one shell, so a cd
+  # or env var in one step holds for the next. An arg using &, ; or | gets braces so it stays
+  # a single step of the chain.
+  cmd=
+  for arg in "$@"; do
+    step=$arg
+    if [[ $arg == *['&;|']* ]]; then step="{ $arg; }"; fi
+    cmd=${cmd:+$cmd && }$step
+  done
+fi
 [ -n "$cmd" ] || { echo "side-pane: empty command" >&2; exit 2; }
 # A typed newline is an Enter, so staged text must be one line or it would run unreviewed.
 if [ "$mode" = stage ] && [[ $cmd == *$'\n'* || $cmd == *$'\r'* ]]; then
   echo "side-pane: stage takes a single line" >&2; exit 2
 fi
+# A staged `gh pr merge` must be proven conflict-free first, so the user never gets a merge that
+# GitHub would refuse. The check lives in side_pane.py with the other parsing backends.
+if [ "$mode" = stage ]; then
+  for arg in "$@"; do
+    if [[ $arg == *"gh pr merge"* ]]; then python3 "$here/side_pane.py" mergeable "$arg" || exit 3; fi
+  done
+fi
+if [[ -n ${HERDR_SOCKET_PATH:-} && -n ${HERDR_ACTIVE_PANE_ID:-${HERDR_PANE_ID:-}} ]]; then
+  root=$(dirname "$(realpath -- "${BASH_SOURCE[0]}")")/../../..
+  exec python3 "$root/wsl/herdr_backend.py" side-pane "$mode" "$cmd"
+fi
+# A tmux (or, above, Herdr) session started inside a Rex pane owns the inner pane, so it wins, as in
+# bin/agent-notify.sh. A bare Rex pane goes before WezTerm and iTerm2: a pane id of theirs in a Rex
+# pane was inherited from wherever Rex was started.
+in_rex=
+if [[ -n ${REX_BLOCK:-} && -n ${REX_SESSION:-} && -z ${TMUX:-} ]] && command -v rex >/dev/null; then in_rex=1; fi
 
+# Every wezterm cli call passes --no-auto-start: with the mux gone, it would wait ~5 s for one.
 if [ "$mode" = close ]; then
-  if [ -n "${WEZTERM_PANE:-}" ]; then wezterm cli kill-pane --pane-id "$cmd"
+  # rex resolves a block argument as a label too, so anything but an id could close another pane.
+  if [ -n "$in_rex" ]; then [[ $cmd =~ ^block:[0-9a-f-]+$ ]] && rex block close -s "$REX_SESSION" "$cmd"
+  elif [ -n "${WEZTERM_PANE:-}" ]; then wezterm cli --no-auto-start kill-pane --pane-id "$cmd"
   elif [ -n "${TMUX:-}" ]; then tmux kill-pane -t "$cmd"
   elif [ -n "${ITERM_SESSION_ID:-}" ]; then
     osascript - "$cmd" <<'EOF'
@@ -53,21 +97,26 @@ wait_for_prompt() {
   done
 }
 
-if [ -n "${WEZTERM_PANE:-}" ] && command -v wezterm >/dev/null; then
+if [ -n "$in_rex" ]; then
+  exec python3 "$here/side_pane.py" rex "$mode" "$cmd"
+# Windows panes expose only the interop wezterm.exe, and its cli cannot reach the mux-less GUI
+# (issue #187), so those panes skip this branch and print the command instead. Adding wezterm.exe
+# here would fail the split rather than fall back.
+elif [ -n "${WEZTERM_PANE:-}" ] && command -v wezterm >/dev/null; then
   # The split focuses the new pane and activate-pane also switches tabs, so remember where the
   # user really was (maybe another tab) and go back there, not to the agent's pane.
-  focused=$(wezterm cli list-clients --format json 2>/dev/null | sed -n 's/.*"focused_pane_id": *\([0-9]*\).*/\1/p' | head -1)
-  split=(wezterm cli split-pane --pane-id "$WEZTERM_PANE" --right --percent 50 --cwd "$PWD")
+  focused=$(wezterm cli --no-auto-start list-clients --format json 2>/dev/null | sed -n 's/.*"focused_pane_id": *\([0-9]*\).*/\1/p' | head -1)
+  split=(wezterm cli --no-auto-start split-pane --pane-id "$WEZTERM_PANE" --right --percent 50 --cwd "$PWD")
   if [ "$mode" = run ]; then
     pane=$("${split[@]}" -- "$sh" -lc "$held")
   else
     pane=$("${split[@]}")
   fi
   # Hand focus back before any waiting; typing into a pane does not need it focused.
-  wezterm cli activate-pane --pane-id "${focused:-$WEZTERM_PANE}"
+  wezterm cli --no-auto-start activate-pane --pane-id "${focused:-$WEZTERM_PANE}"
   if [ "$mode" = stage ]; then
-    wait_for_prompt wezterm cli get-text --pane-id "$pane"
-    printf '%s' "$cmd" | wezterm cli send-text --pane-id "$pane" --no-paste
+    wait_for_prompt wezterm cli --no-auto-start get-text --pane-id "$pane"
+    printf '%s' "$cmd" | wezterm cli --no-auto-start send-text --pane-id "$pane" --no-paste
   fi
   echo "side-pane: WezTerm pane $pane ($mode)"
 elif [ -n "${TMUX:-}" ]; then
@@ -105,13 +154,8 @@ end run
 EOF
 )
   echo "side-pane: iTerm2 session $pane ($mode)"
-elif [ "$(uname)" = Darwin ] && [ "$mode" = run ]; then
-  # Outside a known terminal (IDE, desktop app): a new Terminal.app window.
-  osascript -e 'on run argv' -e 'tell application "Terminal" to do script (item 1 of argv)' -e 'end run' \
-    "cd $(printf %q "$PWD") && $cmd" >/dev/null
-  echo "side-pane: Terminal.app window (run)"
-elif [ "$(uname)" = Darwin ]; then
-  # Terminal.app can only run a command, never type one, so staging falls back to the clipboard.
+elif [ "$(uname)" = Darwin ] && [ "$mode" = stage ]; then
+  # Outside a known terminal (IDE, desktop app) there is no pane to type into, so the clipboard carries it.
   printf '%s' "$cmd" | pbcopy
   echo "side-pane: copied to clipboard (stage); paste it into a terminal"
 else

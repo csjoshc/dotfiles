@@ -4,9 +4,13 @@ import shlex
 import signal
 import subprocess
 import time
+import uuid
 from pathlib import Path
 
 import pytest
+
+# Real git, pytest and background processes: seconds a test, so --fast leaves them out.
+pytestmark = pytest.mark.slow
 
 SCRIPT = Path(__file__).with_name("longrun.sh")
 # macOS ships bash 3.2 here; running it directly keeps the script honest about portability.
@@ -47,8 +51,8 @@ def jobs(tmp_path, monkeypatch):
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
     logs = []
 
-    def start(name, cmd, logdir, **env):
-        r = longrun("start", name, "--dir", str(logdir), "--", *cmd, env={**os.environ, **env}, cwd=tmp_path)
+    def start(name, cmd, logdir, *flags, **env):
+        r = longrun("start", name, "--dir", str(logdir), *flags, "--", *cmd, env={**os.environ, **env}, cwd=tmp_path)
         assert r.returncode == 0, r.stderr
         m = re.search(r"log=(\S+)", r.stdout)
         assert m, r.stdout
@@ -70,7 +74,9 @@ def test_wait_returns_the_commands_result_and_the_log_records_it(jobs, tmp_path)
     subprocess.run([*GIT, "-C", str(repo), "init", "-q"], check=True)
     r = longrun("start", "fails", "--dir", str(tmp_path / "logs"), "--", "sh", "-c", "echo boom; exit 3", cwd=repo)
     assert r.returncode == 0, r.stderr
-    log = re.search(r"log=(\S+)", r.stdout).group(1)
+    found = re.search(r"log=(\S+)", r.stdout)
+    assert found, r.stdout
+    log = found.group(1)
     assert re.match(r"longrun: started fails pid=\d+ log=\S+ eta=unknown; next: \S*/longrun.sh wait \S+$", r.stdout)
 
     w = longrun("wait", log, "--max", "0")
@@ -271,3 +277,90 @@ def test_a_relative_dir_ignores_cdpath(jobs, tmp_path):
 
     assert r.returncode == 0, r.stderr
     assert list((here / "logs").glob("rel-*.log")) and not list((tmp_path / "elsewhere" / "logs").iterdir())
+
+
+@pytest.fixture
+def queue_class():
+    """A serial class of this test's own, so its lock never meets a real run's; the lock file is removed after."""
+    name = f"test-{uuid.uuid4().hex[:12]}"
+    yield name
+    for slot in Path("/tmp").glob(f"longrun-{name}-{os.getuid()}.lock.*"):
+        slot.unlink(missing_ok=True)
+
+
+def wait_until(condition, seconds=5):
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        if condition():
+            return True
+        time.sleep(0.05)
+    return False
+
+
+def ran(log):
+    """HOLD prints `held` on a line of its own once it runs; the log's command line also spells the word."""
+    return re.search(r"^held$", Path(log).read_text(), re.M) is not None
+
+
+def test_serial_jobs_of_one_class_run_one_at_a_time_and_say_whom_they_wait_for(jobs, tmp_path, queue_class):
+    rel_a, rel_b = tmp_path / "release-a", tmp_path / "release-b"
+    log_a, out_a = jobs("strict", HOLD, tmp_path / "logs", "--serial", queue_class, RELEASE=str(rel_a))
+    assert "in the " + queue_class + " queue" in out_a
+    assert wait_until(lambda: ran(log_a))
+    log_b, _ = jobs("strict", HOLD, tmp_path / "logs", "--serial", queue_class, RELEASE=str(rel_b))
+
+    # The second job waits for the first and names it by its log, so a waiter can go and read it.
+    assert wait_until(lambda: "waiting for the " + queue_class + " queue (held by strict in " in Path(log_b).read_text())
+    assert f"log {log_a})" in Path(log_b).read_text()
+    time.sleep(0.3)
+    assert not ran(log_b), "the second job ran while the first held the queue"
+    status = longrun("status", "--dir", str(tmp_path / "logs")).stdout
+    assert f"queue {queue_class} slot 1: held by strict in " in status, status
+    assert re.search(r"strict queued \S+ for the " + queue_class + " queue: strict in ", status), status
+
+    rel_a.touch()
+    assert longrun("wait", log_a, "--max", "0").returncode == 0
+    assert wait_until(lambda: ran(log_b))
+    rel_b.touch()
+    w = longrun("wait", log_b, "--max", "0")
+    assert w.returncode == 0
+    assert re.search(r"^waited \d+s for the " + queue_class + " queue$", Path(log_b).read_text(), re.M)
+    assert re.search(r"longrun: exit=0 after \S+ \(\S+ of it queued\)", Path(log_b).read_text())
+    assert f"queue {queue_class} slot 1: free" in longrun("status", "--dir", str(tmp_path / "logs")).stdout
+
+
+def test_a_class_two_wide_runs_two_jobs_and_queues_the_third(jobs, tmp_path, queue_class):
+    rels = [tmp_path / f"release-{i}" for i in range(3)]
+    logs = [jobs("strict", HOLD, tmp_path / "logs", "--serial", f"{queue_class}:2", RELEASE=str(rel))[0] for rel in rels]
+    assert wait_until(lambda: ran(logs[0]) and ran(logs[1]))
+    assert wait_until(lambda: "waiting for the " + queue_class + " queue (held by " in Path(logs[2]).read_text())
+    time.sleep(0.3)
+    assert not ran(logs[2])
+    status = longrun("status", "--dir", str(tmp_path / "logs")).stdout
+    assert status.count(f"queue {queue_class} slot ") == 2 and f"queue {queue_class} slot 2: held by" in status, status
+    # Both holders are named, so the waiter knows what it is behind.
+    assert Path(logs[2]).read_text().count(f"log {tmp_path}") == 2
+    rels[1].touch()
+    assert longrun("wait", logs[1], "--max", "0").returncode == 0
+    assert wait_until(lambda: ran(logs[2]))
+    for rel in (rels[0], rels[2]):
+        rel.touch()
+    assert all(longrun("wait", log, "--max", "0").returncode == 0 for log in logs)
+
+
+def test_the_eta_history_counts_the_run_and_not_the_queue_wait(jobs, tmp_path, queue_class):
+    rel_a = tmp_path / "release-a"
+    log_a, _ = jobs("gated", HOLD, tmp_path / "logs", "--serial", queue_class, RELEASE=str(rel_a))
+    assert wait_until(lambda: ran(log_a))
+    started = time.monotonic()
+    log_b, _ = jobs("gated", ["sh", "-c", "sleep 0.2"], tmp_path / "logs", "--serial", queue_class)
+    assert wait_until(lambda: "waiting for the" in Path(log_b).read_text())
+    time.sleep(3.5)
+    rel_a.touch()
+    assert longrun("wait", log_a, "--max", "0").returncode == 0
+    assert longrun("wait", log_b, "--max", "0").returncode == 0
+    total = time.monotonic() - started
+    history = (tmp_path / "state/longrun/gated.tsv").read_text().splitlines()
+    # Relative, not "<= 1 s": host load stretches the run itself. The queue wait must be missing.
+    assert total - [int(line.split("\t")[1]) for line in history][-1] >= 2, history
+

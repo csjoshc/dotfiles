@@ -1,0 +1,160 @@
+"""Which agent session is where: registry.json maps sessions to Rex blocks and files to
+sessions. Hooks (`av hook agent`) note sessions; `av doc`/`av page` bind files. Binding
+is explicit — no "most recently active" guessing: an ambiguous pane yields a picker on
+a tty or an error naming the candidates plus `--agent`."""
+
+from __future__ import annotations
+
+import json
+import os
+import threading
+import time
+from pathlib import Path
+from typing import Any
+
+from avlib import core
+
+# One RMW cycle per call; ThreadingHTTPServer runs handlers concurrently, so each
+# mutator holds this for its whole load-modify-save or a session note can be lost.
+_LOCK = threading.Lock()
+
+
+def _path() -> Path:
+    return core.state_dir() / "registry.json"
+
+
+def load() -> dict[str, Any]:
+    try:
+        data = json.loads(_path().read_text())
+    except (OSError, ValueError):
+        data = {}
+    data.setdefault("sessions", {})
+    data.setdefault("files", {})
+    data.setdefault("picks", {})
+    return data
+
+
+def _write(path: Path, data: dict[str, Any]) -> None:
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data, indent=1) + "\n")
+    os.replace(tmp, path)
+
+
+def save(data: dict[str, Any]) -> None:
+    _write(_path(), data)
+
+
+def note_session(
+    session_id: str,
+    harness: str,
+    rex_block: str | None = None,
+    cwd: str | None = None,
+    pid: int | None = None,
+    socket: str | None = None,
+    config_dir: str | None = None,
+) -> None:
+    """`socket` is the inbox an omp session's av extension bound; other harnesses have none.
+    `config_dir` is the CLAUDE_CONFIG_DIR a launcher gave the session."""
+    if config_dir is not None and not isinstance(config_dir, str):
+        raise ValueError("config_dir must be a path")
+    with _LOCK:
+        data = load()
+        row = {"harness": harness, "rex_block": rex_block, "cwd": cwd, "pid": pid, "seen": time.time()}
+        if socket:
+            row["socket"] = socket
+        if config_dir:
+            row["config_dir"] = config_dir
+        data["sessions"][session_id] = row
+        save(data)
+
+
+def config_dirs() -> list[str]:
+    """Every CLAUDE_CONFIG_DIR a session reported."""
+    return sorted({s["config_dir"] for s in load()["sessions"].values() if s.get("config_dir")})
+
+
+def session(session_id: str) -> dict[str, Any] | None:
+    return load()["sessions"].get(session_id)
+
+
+def session_of(harness: str, pid: int) -> str | None:
+    """The session a harness process runs now: its latest row, since /new keeps the process."""
+    rows = load()["sessions"].items()
+    seen = [(s["seen"], sid) for sid, s in rows if s.get("harness") == harness and s.get("pid") == pid]
+    return max(seen)[1] if seen else None
+
+
+def drop_session(session_id: str) -> None:
+    with _LOCK:
+        data = load()
+        data["sessions"].pop(session_id, None)
+        data["picks"] = {b: s for b, s in data["picks"].items() if s != session_id}
+        save(data)
+
+
+def bind(subject: str, session_id: str) -> None:
+    with _LOCK:
+        data = load()
+        data["files"][subject] = session_id
+        sess = data["sessions"].get(session_id)
+        if sess and sess.get("rex_block"):
+            data["picks"][sess["rex_block"]] = session_id
+        save(data)
+
+
+def load_pages() -> dict[str, str]:
+    try:
+        return json.loads(core.page_ids_path().read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def save_page(page_id: str, subject: str) -> None:
+    with _LOCK:
+        pages = load_pages()
+        pages[page_id] = subject
+        _write(core.page_ids_path(), pages)
+
+
+def bound(subject: str) -> str | None:
+    return load()["files"].get(subject)
+
+
+def sessions_in(rex_block: str) -> list[str]:
+    data = load()
+    found = [(s["seen"], sid) for sid, s in data["sessions"].items() if s.get("rex_block") == rex_block]
+    return [sid for _, sid in sorted(found, reverse=True)]
+
+
+def resolve_pane(rex_block: str, agent: str | None = None) -> tuple[str | None, list[str]]:
+    """The session a shell in `rex_block` means: --agent, the pane's pick, or its only
+    session. Returns (session_id, candidates) — session_id None when ambiguous/none."""
+    with _LOCK:
+        data = load()
+        candidates = sessions_in(rex_block)
+        if agent:
+            if agent not in data["sessions"] and agent not in candidates:
+                return None, candidates
+            data["picks"][rex_block] = agent
+            save(data)
+            return agent, candidates
+    pick = data["picks"].get(rex_block)
+    if pick in candidates:
+        return pick, candidates
+    return (candidates[0], candidates) if len(candidates) == 1 else (None, candidates)
+
+
+def session_block(session_id: str) -> str | None:
+    sess = load()["sessions"].get(session_id)
+    return sess.get("rex_block") if sess else None
+
+
+def held_files_for(session_id: str, rex_block: str | None) -> list[str]:
+    """Files this session should pick up held requests for: bound to it, or unbound
+    files last touched by a session in its own pane."""
+    data = load()
+    mine = [p for p, s in data["files"].items() if s == session_id]
+    if rex_block:
+        siblings = {sid for sid in sessions_in(rex_block)}
+        mine += [p for p, s in data["files"].items() if s in siblings and p not in mine]
+    return mine

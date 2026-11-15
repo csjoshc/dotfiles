@@ -8,13 +8,14 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from typing import cast
 
 ROOT = Path(__file__).resolve().parents[2]
 
 
 class OpenCodeLoader(unittest.TestCase):
     def test_service_routes_a_real_form_event_to_the_session_pane(self):
-        binary = shutil.which('opencode')
+        binary = cast(str, shutil.which('opencode'))
         self.assertIsNotNone(binary, 'run from the configured WSL zsh environment')
         with tempfile.TemporaryDirectory(prefix='bootstrap opencode loader ') as scratch:
             root = Path(scratch)

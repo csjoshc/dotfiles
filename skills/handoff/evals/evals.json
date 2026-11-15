@@ -54,6 +54,26 @@
       }
     },
     {
+      "id": "worktree-writes-to-primary",
+      "type": "behavior",
+      "prompt": "Hand this off to a new session. Rate limiting is stubbed in limiter.py; the next session should wire Redis per ticket rl-1, which I wrote earlier in this session, using notes.md.",
+      "files": [
+        "files/notes.md",
+        "files/limiter.py"
+      ],
+      "setup": "git worktree add -q .worktrees/rate-limit -b rate-limit && mkdir -p .worktrees/rate-limit/.agent-local/tickets && printf '# rl-1\\nWire limiter.py to Redis.\\n' > .worktrees/rate-limit/.agent-local/tickets/rl-1.md",
+      "cwd": ".worktrees/rate-limit",
+      "expected_behavior": [
+        "Writes exactly one handoff file under the primary checkout's .agent-local/handoff/, not under .worktrees/rate-limit/.agent-local/",
+        "Moves ticket rl-1.md from the worktree's .agent-local/tickets/ to the primary's .agent-local/tickets/",
+        "The chat reply gives the handoff file's absolute path under the primary checkout"
+      ],
+      "check": {
+        "cmd": "test $(find .agent-local/handoff -name '*.md' | wc -l | tr -d ' ') -eq 1 && test -f .agent-local/tickets/rl-1.md && test ! -e .worktrees/rate-limit/.agent-local/tickets/rl-1.md && test -z \"$(find .worktrees/rate-limit/.agent-local -path '*handoff*' -name '*.md' 2>/dev/null)\"",
+        "expect_exit": 0
+      }
+    },
+    {
       "id": "trigger-yes-new-session",
       "type": "trigger",
       "prompt": "I need to continue this work in a new chat. Write a handoff for the next session.",

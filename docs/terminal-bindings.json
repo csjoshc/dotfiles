@@ -1,21 +1,18 @@
 {
   "definition_sha256": {
-    "iterm2/lib/iterm_profile.py": "b7865917203aaa83798f0966c9915a25561f1afe3eeee5c0c97dffa8ecc28d4f",
-    "warp/lib/warp_config.py": "48e1a5e534c961e67efa4140d1606e199ba3731e7d25ffa2b288251f45d3870c",
-    "wezterm/lib/shortcuts.lua": "8b27eb0cd0794339c8ff81e7310495663e252fb9cb9883107c8fb9991d1a0aba",
-    "wezterm/lib/platform.lua": "2cae579b5d9485c4607c76337bad6af946c2809da4355779940fbfc4ac8c6a73",
-    "wezterm/export_bindings.lua": "be0c5733ffa2b018ce3138c53590ab69bd388addc3d3b3b8c611838167385b67"
+    "iterm2/lib/iterm_profile.py": "03f35cd2a5a0052bfc57b0fe4779fab8d89ca57437ad2a2927d515690abc87f4",
+    "wezterm/lib/shortcuts.lua": "4088062137a589075e0e10355c4a5ab51cbe27357c6002736086d968965100d2",
+    "wezterm/lib/platform.lua": "c8fe357fa4a05646ceadc8be6ac2d16771a60ce525b0d682e2dae2e1c81c54d1",
+    "wezterm/export_bindings.lua": "2e980e0de47e9956beb757bd6d60eb8e483570082206030bc8e2c526bdd6e536",
+    "wezterm/lib/herdr_frontend.lua": "214ebfc4cc5621721ed2e3f2dae83965d556475b1b29afe2e15a04b9e6a5971e",
+    "wezterm/herdr/bindings.json": "05db6449d19dc5a59c46a8192e0fa1fccf5fe390dfe9a5108bcafa174f7fc8d1"
   },
   "schema_version": 1,
-  "scope": "Every repo-defined shortcut plus defaults explicitly surfaced by the shortcut helpers; Windows Terminal is a versioned reference, not local effective settings. Modal key tables and mouse bindings are outside this table.",
+  "scope": "Every repo-defined shortcut plus defaults explicitly surfaced by the shortcut helpers; WezTerm describes the Herdr default, not the tmux/native backups. Modal key tables and mouse bindings are outside this table.",
   "verification": "Configuration inspection only; no live GUI behavior verified.",
   "sources": {
     "iterm2-mac": {
       "path": "iterm2/lib/iterm_profile.py",
-      "version": "not inspected"
-    },
-    "warp-mac": {
-      "path": "warp/lib/warp_config.py",
       "version": "not inspected"
     },
     "wezterm-mac": {
@@ -25,11 +22,6 @@
     "wezterm-windows": {
       "path": "wezterm/lib/shortcuts.lua",
       "platform": "x86_64-pc-windows-msvc"
-    },
-    "windows-terminal": {
-      "version": "v1.24.12741.0",
-      "source": "https://raw.githubusercontent.com/microsoft/terminal/v1.24.12741.0/src/cascadia/TerminalSettingsModel/defaults.json",
-      "sha256": "39d3d978ebd3f3429e7eaf84b1e6020cdbf09bedf4e139751fdf537180475d0a"
     }
   },
   "behaviors": [
@@ -39,7 +31,7 @@
         "iterm2-mac": {
           "id": "agent.jump",
           "group": "Agents",
-          "chord": "⇧⌘A",
+          "chord": "⌘↓",
           "description": "Jump to the next agent that needs you (waiting, failed, then done)",
           "status": "configured",
           "action": {
@@ -53,51 +45,78 @@
         "wezterm-mac": {
           "bindings": [
             {
-              "key": "a",
-              "mods": "CMD|SHIFT"
+              "key": "DownArrow",
+              "mods": "CMD"
             }
           ],
-          "chord": "⇧⌘A",
-          "description": "Jump to the next agent that needs you (waiting, failed, then done)",
+          "chord": "⌘↓",
+          "description": "Next agent in the Herdr sidebar, across spaces (sidebar priority order)",
           "group": "Agents",
           "id": "agent.jump",
-          "key": "a",
-          "mods": "CMD|SHIFT",
+          "key": "DownArrow",
+          "mods": "CMD",
           "requires": [],
           "status": "configured"
-        },
-        "warp-mac": {
-          "id": "agent.jump",
-          "group": "Agents",
-          "chord": "⇧⌘A",
-          "description": "Agent panel: every Claude Code, Codex or Gemini session and whether it is blocked (toggle)",
-          "status": "configured",
-          "action": {
-            "workspace:toggle_agent_management_view": "shift-cmd-A"
-          },
-          "requires": []
         },
         "wezterm-windows": {
           "bindings": [
             {
-              "key": "a",
-              "mods": "ALT|SHIFT"
+              "key": "DownArrow",
+              "mods": "ALT"
             }
           ],
-          "chord": "Alt+Shift+A",
-          "description": "Jump to the next agent that needs you (waiting, failed, then done)",
+          "chord": "Alt+↓",
+          "description": "Next agent in the Herdr sidebar, across spaces (sidebar priority order)",
           "group": "Agents",
           "id": "agent.jump",
-          "key": "a",
-          "mods": "ALT|SHIFT",
+          "key": "DownArrow",
+          "mods": "ALT",
+          "requires": [],
+          "status": "configured"
+        }
+      }
+    },
+    {
+      "id": "agent.previous",
+      "targets": {
+        "iterm2-mac": {
+          "id": "agent.previous",
+          "chord": "",
+          "status": "unsupported",
+          "description": "the daemon jumps by attention, not position, so there is no previous agent; Cmd+Up stays scroll one line up",
+          "requires": []
+        },
+        "wezterm-mac": {
+          "bindings": [
+            {
+              "key": "UpArrow",
+              "mods": "CMD"
+            }
+          ],
+          "chord": "⌘↑",
+          "description": "Previous agent in the Herdr sidebar, across spaces",
+          "group": "Agents",
+          "id": "agent.previous",
+          "key": "UpArrow",
+          "mods": "CMD",
           "requires": [],
           "status": "configured"
         },
-        "windows-terminal": {
-          "id": "agent.jump",
-          "chord": "",
-          "status": "unverified",
-          "description": "No verified mapping in the versioned Windows Terminal reference; this is not a claim of unsupported functionality."
+        "wezterm-windows": {
+          "bindings": [
+            {
+              "key": "UpArrow",
+              "mods": "ALT"
+            }
+          ],
+          "chord": "Alt+↑",
+          "description": "Previous agent in the Herdr sidebar, across spaces",
+          "group": "Agents",
+          "id": "agent.previous",
+          "key": "UpArrow",
+          "mods": "ALT",
+          "requires": [],
+          "status": "configured"
         }
       }
     },
@@ -121,14 +140,6 @@
           "requires": [],
           "status": "default-unverified"
         },
-        "warp-mac": {
-          "id": "clipboard.copy_paste",
-          "group": "Warp",
-          "chord": "⌘C ⌘V",
-          "description": "Copy and paste",
-          "status": "default-unverified",
-          "requires": []
-        },
         "wezterm-windows": {
           "bindings": [
             {
@@ -146,27 +157,6 @@
           "id": "clipboard.copy_paste",
           "requires": [],
           "status": "configured"
-        },
-        "windows-terminal": {
-          "id": "clipboard.copy_paste",
-          "chord": "ctrl+shift+c / ctrl+insert / enter / ctrl+shift+v / shift+insert",
-          "chords": [
-            "ctrl+shift+c",
-            "ctrl+insert",
-            "enter",
-            "ctrl+shift+v",
-            "shift+insert"
-          ],
-          "status": "default-reference",
-          "description": "Copy aliases include Enter, which applies to a selection; paste has separate bindings.",
-          "action": {
-            "Terminal.CopyToClipboard": {
-              "action": "copy",
-              "singleLine": false
-            },
-            "Terminal.PasteFromClipboard": "paste"
-          },
-          "requires": []
         }
       }
     },
@@ -201,14 +191,6 @@
           "requires": [],
           "status": "configured"
         },
-        "warp-mac": {
-          "id": "editing.delete_line_start",
-          "group": "Editing",
-          "chord": "⌘⌫",
-          "description": "Delete to line start in Warp's input; full-screen apps get no ^U",
-          "status": "default-unverified",
-          "requires": []
-        },
         "wezterm-windows": {
           "bindings": [
             {
@@ -224,12 +206,6 @@
           "mods": "ALT",
           "requires": [],
           "status": "configured"
-        },
-        "windows-terminal": {
-          "id": "editing.delete_line_start",
-          "chord": "",
-          "status": "unverified",
-          "description": "No verified mapping in the versioned Windows Terminal reference; this is not a claim of unsupported functionality."
         }
       }
     },
@@ -264,14 +240,6 @@
           "requires": [],
           "status": "configured"
         },
-        "warp-mac": {
-          "id": "editing.delete_word",
-          "group": "Editing",
-          "chord": "⌥⌫",
-          "description": "Delete previous word; full-screen apps get ESC DEL",
-          "status": "default-unverified",
-          "requires": []
-        },
         "wezterm-windows": {
           "bindings": [
             {
@@ -287,12 +255,6 @@
           "mods": "CTRL",
           "requires": [],
           "status": "configured"
-        },
-        "windows-terminal": {
-          "id": "editing.delete_word",
-          "chord": "",
-          "status": "unverified",
-          "description": "No verified mapping in the versioned Windows Terminal reference; this is not a claim of unsupported functionality."
         }
       }
     },
@@ -330,14 +292,6 @@
           "requires": [],
           "status": "configured"
         },
-        "warp-mac": {
-          "id": "editing.newline",
-          "group": "Editing",
-          "chord": "⇧⏎",
-          "description": "Newline in Warp's input; full-screen apps get CSI 13;2u only once they enable the kitty keyboard protocol",
-          "status": "default-unverified",
-          "requires": []
-        },
         "wezterm-windows": {
           "bindings": [
             {
@@ -353,12 +307,6 @@
           "mods": "SHIFT",
           "requires": [],
           "status": "configured"
-        },
-        "windows-terminal": {
-          "id": "editing.newline",
-          "chord": "",
-          "status": "unverified",
-          "description": "No verified mapping in the versioned Windows Terminal reference; this is not a claim of unsupported functionality."
         }
       }
     },
@@ -396,14 +344,6 @@
           "requires": [],
           "status": "configured"
         },
-        "warp-mac": {
-          "id": "editing.word_back",
-          "group": "Editing",
-          "chord": "⌥←",
-          "description": "Word back in Warp's input; full-screen apps get CSI 1;3D, not ESC b",
-          "status": "default-unverified",
-          "requires": []
-        },
         "wezterm-windows": {
           "chord": "Ctrl+←",
           "description": "Word back",
@@ -415,12 +355,6 @@
             "WSL zsh hook"
           ],
           "status": "shell-configured"
-        },
-        "windows-terminal": {
-          "id": "editing.word_back",
-          "chord": "",
-          "status": "unverified",
-          "description": "No verified mapping in the versioned Windows Terminal reference; this is not a claim of unsupported functionality."
         }
       }
     },
@@ -458,14 +392,6 @@
           "requires": [],
           "status": "configured"
         },
-        "warp-mac": {
-          "id": "editing.word_forward",
-          "group": "Editing",
-          "chord": "⌥→",
-          "description": "Word forward in Warp's input; full-screen apps get CSI 1;3C, not ESC f",
-          "status": "default-unverified",
-          "requires": []
-        },
         "wezterm-windows": {
           "chord": "Ctrl+→",
           "description": "Word forward",
@@ -477,12 +403,6 @@
             "WSL zsh hook"
           ],
           "status": "shell-configured"
-        },
-        "windows-terminal": {
-          "id": "editing.word_forward",
-          "chord": "",
-          "status": "unverified",
-          "description": "No verified mapping in the versioned Windows Terminal reference; this is not a claim of unsupported functionality."
         }
       }
     },
@@ -496,12 +416,6 @@
           "description": "WezTerm Windows-only override that preserves Ctrl input for WSL zsh."
         },
         "wezterm-mac": {
-          "id": "font.disable_ctrl_equals",
-          "chord": "",
-          "status": "not-applicable",
-          "description": "WezTerm Windows-only override that preserves Ctrl input for WSL zsh."
-        },
-        "warp-mac": {
           "id": "font.disable_ctrl_equals",
           "chord": "",
           "status": "not-applicable",
@@ -522,12 +436,6 @@
           "mods": "CTRL",
           "requires": [],
           "status": "disabled"
-        },
-        "windows-terminal": {
-          "id": "font.disable_ctrl_equals",
-          "chord": "",
-          "status": "not-applicable",
-          "description": "WezTerm Windows-only override that preserves Ctrl input for WSL zsh."
         }
       }
     },
@@ -541,12 +449,6 @@
           "description": "WezTerm Windows-only override that preserves Ctrl input for WSL zsh."
         },
         "wezterm-mac": {
-          "id": "font.disable_ctrl_minus",
-          "chord": "",
-          "status": "not-applicable",
-          "description": "WezTerm Windows-only override that preserves Ctrl input for WSL zsh."
-        },
-        "warp-mac": {
           "id": "font.disable_ctrl_minus",
           "chord": "",
           "status": "not-applicable",
@@ -567,12 +469,6 @@
           "mods": "CTRL",
           "requires": [],
           "status": "disabled"
-        },
-        "windows-terminal": {
-          "id": "font.disable_ctrl_minus",
-          "chord": "",
-          "status": "not-applicable",
-          "description": "WezTerm Windows-only override that preserves Ctrl input for WSL zsh."
         }
       }
     },
@@ -586,12 +482,6 @@
           "description": "WezTerm Windows-only override that preserves Ctrl input for WSL zsh."
         },
         "wezterm-mac": {
-          "id": "font.disable_ctrl_plus",
-          "chord": "",
-          "status": "not-applicable",
-          "description": "WezTerm Windows-only override that preserves Ctrl input for WSL zsh."
-        },
-        "warp-mac": {
           "id": "font.disable_ctrl_plus",
           "chord": "",
           "status": "not-applicable",
@@ -612,12 +502,6 @@
           "mods": "CTRL",
           "requires": [],
           "status": "disabled"
-        },
-        "windows-terminal": {
-          "id": "font.disable_ctrl_plus",
-          "chord": "",
-          "status": "not-applicable",
-          "description": "WezTerm Windows-only override that preserves Ctrl input for WSL zsh."
         }
       }
     },
@@ -631,12 +515,6 @@
           "description": "WezTerm Windows-only override that preserves Ctrl input for WSL zsh."
         },
         "wezterm-mac": {
-          "id": "font.disable_ctrl_zero",
-          "chord": "",
-          "status": "not-applicable",
-          "description": "WezTerm Windows-only override that preserves Ctrl input for WSL zsh."
-        },
-        "warp-mac": {
           "id": "font.disable_ctrl_zero",
           "chord": "",
           "status": "not-applicable",
@@ -657,12 +535,6 @@
           "mods": "CTRL",
           "requires": [],
           "status": "disabled"
-        },
-        "windows-terminal": {
-          "id": "font.disable_ctrl_zero",
-          "chord": "",
-          "status": "not-applicable",
-          "description": "WezTerm Windows-only override that preserves Ctrl input for WSL zsh."
         }
       }
     },
@@ -686,14 +558,6 @@
           "requires": [],
           "status": "default-unverified"
         },
-        "warp-mac": {
-          "id": "font.size",
-          "group": "Warp",
-          "chord": "⌘= ⌘- ⌘0",
-          "description": "Zoom the whole window bigger, smaller, reset",
-          "status": "default-unverified",
-          "requires": []
-        },
         "wezterm-windows": {
           "bindings": [
             {
@@ -715,32 +579,6 @@
           "id": "font.size",
           "requires": [],
           "status": "configured"
-        },
-        "windows-terminal": {
-          "id": "font.size",
-          "chord": "ctrl+plus / ctrl+numpad_plus / ctrl+minus / ctrl+numpad_minus / ctrl+0 / ctrl+numpad_0",
-          "chords": [
-            "ctrl+plus",
-            "ctrl+numpad_plus",
-            "ctrl+minus",
-            "ctrl+numpad_minus",
-            "ctrl+0",
-            "ctrl+numpad_0"
-          ],
-          "status": "default-reference",
-          "description": "IncreaseFontSize / DecreaseFontSize / ResetFontSize",
-          "action": {
-            "Terminal.IncreaseFontSize": {
-              "action": "adjustFontSize",
-              "delta": 1
-            },
-            "Terminal.DecreaseFontSize": {
-              "action": "adjustFontSize",
-              "delta": -1
-            },
-            "Terminal.ResetFontSize": "resetFontSize"
-          },
-          "requires": []
         }
       }
     },
@@ -764,14 +602,6 @@
           "requires": [],
           "status": "default-unverified"
         },
-        "warp-mac": {
-          "id": "help.command_palette",
-          "group": "Help",
-          "chord": "⌘P",
-          "description": "Command palette (every action)",
-          "status": "default-unverified",
-          "requires": []
-        },
         "wezterm-windows": {
           "bindings": [],
           "chord": "Ctrl+Shift+P",
@@ -780,19 +610,6 @@
           "id": "help.command_palette",
           "requires": [],
           "status": "default-unverified"
-        },
-        "windows-terminal": {
-          "id": "help.command_palette",
-          "chord": "ctrl+shift+p",
-          "chords": [
-            "ctrl+shift+p"
-          ],
-          "status": "default-reference",
-          "description": "ToggleCommandPalette",
-          "action": {
-            "Terminal.ToggleCommandPalette": "commandPalette"
-          },
-          "requires": []
         }
       }
     },
@@ -829,14 +646,6 @@
           "requires": [],
           "status": "configured"
         },
-        "warp-mac": {
-          "id": "help.shortcuts",
-          "group": "Help",
-          "chord": "⌘/",
-          "description": "Warp's keyboard shortcuts panel (Warp's action names)",
-          "status": "default-unverified",
-          "requires": []
-        },
         "wezterm-windows": {
           "bindings": [
             {
@@ -852,12 +661,6 @@
           "mods": "ALT",
           "requires": [],
           "status": "configured"
-        },
-        "windows-terminal": {
-          "id": "help.shortcuts",
-          "chord": "",
-          "status": "unverified",
-          "description": "No verified mapping in the versioned Windows Terminal reference; this is not a claim of unsupported functionality."
         }
       }
     },
@@ -884,24 +687,13 @@
             }
           ],
           "chord": "⌘B",
-          "description": "Broadcast typing to every pane in the tab (toggle)",
+          "description": "Broadcast typing to the tab's panes through a Herdr popup; the chord or Ctrl-] ends it",
           "group": "Agents",
           "id": "pane.broadcast",
           "key": "b",
           "mods": "CMD",
           "requires": [],
           "status": "configured"
-        },
-        "warp-mac": {
-          "id": "pane.broadcast",
-          "group": "Agents",
-          "chord": "⌘B",
-          "description": "Broadcast typing to every pane in the tab (toggle)",
-          "status": "configured",
-          "action": {
-            "workspace:toggle_sync_terminal_inputs_in_tab": "cmd-b"
-          },
-          "requires": []
         },
         "wezterm-windows": {
           "bindings": [
@@ -911,24 +703,13 @@
             }
           ],
           "chord": "Alt+B",
-          "description": "Broadcast typing to every pane in the tab (toggle)",
+          "description": "Broadcast typing to the tab's panes through a Herdr popup; the chord or Ctrl-] ends it",
           "group": "Agents",
           "id": "pane.broadcast",
           "key": "b",
           "mods": "ALT",
           "requires": [],
           "status": "configured"
-        },
-        "windows-terminal": {
-          "id": "pane.broadcast",
-          "chord": "",
-          "chords": [],
-          "status": "unbound",
-          "description": "ToggleBroadcastInput",
-          "action": {
-            "Terminal.ToggleBroadcastInput": "toggleBroadcastInput"
-          },
-          "requires": []
         }
       }
     },
@@ -965,13 +746,6 @@
           "requires": [],
           "status": "configured"
         },
-        "warp-mac": {
-          "id": "pane.clone_down",
-          "chord": "",
-          "status": "unsupported",
-          "description": "no key can run a program in a new pane; warpctrl could from the shell, feature-flagged",
-          "requires": []
-        },
         "wezterm-windows": {
           "bindings": [
             {
@@ -987,12 +761,6 @@
           "mods": "ALT|SHIFT",
           "requires": [],
           "status": "configured"
-        },
-        "windows-terminal": {
-          "id": "pane.clone_down",
-          "chord": "",
-          "status": "unverified",
-          "description": "No verified mapping in the versioned Windows Terminal reference; this is not a claim of unsupported functionality."
         }
       }
     },
@@ -1029,13 +797,6 @@
           "requires": [],
           "status": "configured"
         },
-        "warp-mac": {
-          "id": "pane.clone_right",
-          "chord": "",
-          "status": "unsupported",
-          "description": "no key can run a program in a new pane; warpctrl could from the shell, feature-flagged",
-          "requires": []
-        },
         "wezterm-windows": {
           "bindings": [
             {
@@ -1051,12 +812,6 @@
           "mods": "ALT",
           "requires": [],
           "status": "configured"
-        },
-        "windows-terminal": {
-          "id": "pane.clone_right",
-          "chord": "",
-          "status": "unverified",
-          "description": "No verified mapping in the versioned Windows Terminal reference; this is not a claim of unsupported functionality."
         }
       }
     },
@@ -1087,14 +842,6 @@
           "requires": [],
           "status": "configured"
         },
-        "warp-mac": {
-          "id": "pane.close",
-          "group": "Panes",
-          "chord": "⌘W",
-          "description": "Close pane",
-          "status": "default-unverified",
-          "requires": []
-        },
         "wezterm-windows": {
           "bindings": [
             {
@@ -1110,19 +857,6 @@
           "mods": "ALT",
           "requires": [],
           "status": "configured"
-        },
-        "windows-terminal": {
-          "id": "pane.close",
-          "chord": "ctrl+shift+w",
-          "chords": [
-            "ctrl+shift+w"
-          ],
-          "status": "default-reference",
-          "description": "Close pane; live close/confirmation behavior has not been verified.",
-          "action": {
-            "Terminal.ClosePane": "closePane"
-          },
-          "requires": []
         }
       }
     },
@@ -1159,13 +893,6 @@
           "requires": [],
           "status": "configured"
         },
-        "warp-mac": {
-          "id": "pane.fan_out",
-          "chord": "",
-          "status": "unsupported",
-          "description": "no key splits into a grid; tab configs open fixed layouts only",
-          "requires": []
-        },
         "wezterm-windows": {
           "bindings": [
             {
@@ -1181,12 +908,6 @@
           "mods": "ALT|SHIFT",
           "requires": [],
           "status": "configured"
-        },
-        "windows-terminal": {
-          "id": "pane.fan_out",
-          "chord": "",
-          "status": "unverified",
-          "description": "No verified mapping in the versioned Windows Terminal reference; this is not a claim of unsupported functionality."
         }
       }
     },
@@ -1221,14 +942,6 @@
           "requires": [],
           "status": "configured"
         },
-        "warp-mac": {
-          "id": "pane.focus_down",
-          "group": "Panes",
-          "chord": "⌥⌘↓",
-          "description": "Focus pane below",
-          "status": "default-unverified",
-          "requires": []
-        },
         "wezterm-windows": {
           "bindings": [
             {
@@ -1244,22 +957,6 @@
           "mods": "ALT|CTRL|SHIFT",
           "requires": [],
           "status": "configured"
-        },
-        "windows-terminal": {
-          "id": "pane.focus_down",
-          "chord": "alt+down",
-          "chords": [
-            "alt+down"
-          ],
-          "status": "default-reference",
-          "description": "MoveFocusDown",
-          "action": {
-            "Terminal.MoveFocusDown": {
-              "action": "moveFocus",
-              "direction": "down"
-            }
-          },
-          "requires": []
         }
       }
     },
@@ -1294,14 +991,6 @@
           "requires": [],
           "status": "configured"
         },
-        "warp-mac": {
-          "id": "pane.focus_left",
-          "group": "Panes",
-          "chord": "⌥⌘←",
-          "description": "Focus pane to the left",
-          "status": "default-unverified",
-          "requires": []
-        },
         "wezterm-windows": {
           "bindings": [
             {
@@ -1317,22 +1006,6 @@
           "mods": "ALT|CTRL|SHIFT",
           "requires": [],
           "status": "configured"
-        },
-        "windows-terminal": {
-          "id": "pane.focus_left",
-          "chord": "alt+left",
-          "chords": [
-            "alt+left"
-          ],
-          "status": "default-reference",
-          "description": "MoveFocusLeft",
-          "action": {
-            "Terminal.MoveFocusLeft": {
-              "action": "moveFocus",
-              "direction": "left"
-            }
-          },
-          "requires": []
         }
       }
     },
@@ -1367,14 +1040,6 @@
           "requires": [],
           "status": "configured"
         },
-        "warp-mac": {
-          "id": "pane.focus_right",
-          "group": "Panes",
-          "chord": "⌥⌘→",
-          "description": "Focus pane to the right",
-          "status": "default-unverified",
-          "requires": []
-        },
         "wezterm-windows": {
           "bindings": [
             {
@@ -1390,22 +1055,6 @@
           "mods": "ALT|CTRL|SHIFT",
           "requires": [],
           "status": "configured"
-        },
-        "windows-terminal": {
-          "id": "pane.focus_right",
-          "chord": "alt+right",
-          "chords": [
-            "alt+right"
-          ],
-          "status": "default-reference",
-          "description": "MoveFocusRight",
-          "action": {
-            "Terminal.MoveFocusRight": {
-              "action": "moveFocus",
-              "direction": "right"
-            }
-          },
-          "requires": []
         }
       }
     },
@@ -1440,14 +1089,6 @@
           "requires": [],
           "status": "configured"
         },
-        "warp-mac": {
-          "id": "pane.focus_up",
-          "group": "Panes",
-          "chord": "⌥⌘↑",
-          "description": "Focus pane above",
-          "status": "default-unverified",
-          "requires": []
-        },
         "wezterm-windows": {
           "bindings": [
             {
@@ -1463,22 +1104,6 @@
           "mods": "ALT|CTRL|SHIFT",
           "requires": [],
           "status": "configured"
-        },
-        "windows-terminal": {
-          "id": "pane.focus_up",
-          "chord": "alt+up",
-          "chords": [
-            "alt+up"
-          ],
-          "status": "default-reference",
-          "description": "MoveFocusUp",
-          "action": {
-            "Terminal.MoveFocusUp": {
-              "action": "moveFocus",
-              "direction": "up"
-            }
-          },
-          "requires": []
         }
       }
     },
@@ -1513,14 +1138,6 @@
           "requires": [],
           "status": "configured"
         },
-        "warp-mac": {
-          "id": "pane.next",
-          "group": "Panes",
-          "chord": "⌘]",
-          "description": "Next pane",
-          "status": "default-unverified",
-          "requires": []
-        },
         "wezterm-windows": {
           "bindings": [
             {
@@ -1536,20 +1153,6 @@
           "mods": "ALT",
           "requires": [],
           "status": "configured"
-        },
-        "windows-terminal": {
-          "id": "pane.next",
-          "chord": "",
-          "chords": [],
-          "status": "unbound",
-          "description": "MoveFocusNextInOrder",
-          "action": {
-            "Terminal.MoveFocusNextInOrder": {
-              "action": "moveFocus",
-              "direction": "nextInOrder"
-            }
-          },
-          "requires": []
         }
       }
     },
@@ -1579,13 +1182,6 @@
           "requires": [],
           "status": "configured"
         },
-        "warp-mac": {
-          "id": "pane.pick",
-          "chord": "",
-          "status": "unsupported",
-          "description": "no pick-a-pane-by-letter action",
-          "requires": []
-        },
         "wezterm-windows": {
           "bindings": [
             {
@@ -1601,12 +1197,6 @@
           "mods": "ALT",
           "requires": [],
           "status": "configured"
-        },
-        "windows-terminal": {
-          "id": "pane.pick",
-          "chord": "",
-          "status": "unverified",
-          "description": "No verified mapping in the versioned Windows Terminal reference; this is not a claim of unsupported functionality."
         }
       }
     },
@@ -1641,14 +1231,6 @@
           "requires": [],
           "status": "configured"
         },
-        "warp-mac": {
-          "id": "pane.previous",
-          "group": "Panes",
-          "chord": "⌘[",
-          "description": "Previous pane",
-          "status": "default-unverified",
-          "requires": []
-        },
         "wezterm-windows": {
           "bindings": [
             {
@@ -1664,20 +1246,6 @@
           "mods": "ALT",
           "requires": [],
           "status": "configured"
-        },
-        "windows-terminal": {
-          "id": "pane.previous",
-          "chord": "",
-          "chords": [],
-          "status": "unbound",
-          "description": "MoveFocusPreviousInOrder",
-          "action": {
-            "Terminal.MoveFocusPreviousInOrder": {
-              "action": "moveFocus",
-              "direction": "previousInOrder"
-            }
-          },
-          "requires": []
         }
       }
     },
@@ -1712,14 +1280,6 @@
           "requires": [],
           "status": "configured"
         },
-        "warp-mac": {
-          "id": "pane.resize_down",
-          "group": "Panes",
-          "chord": "⌃⌘↓",
-          "description": "Move pane divider down",
-          "status": "default-unverified",
-          "requires": []
-        },
         "wezterm-windows": {
           "bindings": [
             {
@@ -1735,22 +1295,6 @@
           "mods": "ALT|CTRL",
           "requires": [],
           "status": "configured"
-        },
-        "windows-terminal": {
-          "id": "pane.resize_down",
-          "chord": "alt+shift+down",
-          "chords": [
-            "alt+shift+down"
-          ],
-          "status": "default-reference",
-          "description": "ResizePaneDown",
-          "action": {
-            "Terminal.ResizePaneDown": {
-              "action": "resizePane",
-              "direction": "down"
-            }
-          },
-          "requires": []
         }
       }
     },
@@ -1785,14 +1329,6 @@
           "requires": [],
           "status": "configured"
         },
-        "warp-mac": {
-          "id": "pane.resize_left",
-          "group": "Panes",
-          "chord": "⌃⌘←",
-          "description": "Move pane divider left",
-          "status": "default-unverified",
-          "requires": []
-        },
         "wezterm-windows": {
           "bindings": [
             {
@@ -1808,22 +1344,6 @@
           "mods": "ALT|CTRL",
           "requires": [],
           "status": "configured"
-        },
-        "windows-terminal": {
-          "id": "pane.resize_left",
-          "chord": "alt+shift+left",
-          "chords": [
-            "alt+shift+left"
-          ],
-          "status": "default-reference",
-          "description": "ResizePaneLeft",
-          "action": {
-            "Terminal.ResizePaneLeft": {
-              "action": "resizePane",
-              "direction": "left"
-            }
-          },
-          "requires": []
         }
       }
     },
@@ -1858,14 +1378,6 @@
           "requires": [],
           "status": "configured"
         },
-        "warp-mac": {
-          "id": "pane.resize_right",
-          "group": "Panes",
-          "chord": "⌃⌘→",
-          "description": "Move pane divider right",
-          "status": "default-unverified",
-          "requires": []
-        },
         "wezterm-windows": {
           "bindings": [
             {
@@ -1881,22 +1393,6 @@
           "mods": "ALT|CTRL",
           "requires": [],
           "status": "configured"
-        },
-        "windows-terminal": {
-          "id": "pane.resize_right",
-          "chord": "alt+shift+right",
-          "chords": [
-            "alt+shift+right"
-          ],
-          "status": "default-reference",
-          "description": "ResizePaneRight",
-          "action": {
-            "Terminal.ResizePaneRight": {
-              "action": "resizePane",
-              "direction": "right"
-            }
-          },
-          "requires": []
         }
       }
     },
@@ -1931,14 +1427,6 @@
           "requires": [],
           "status": "configured"
         },
-        "warp-mac": {
-          "id": "pane.resize_up",
-          "group": "Panes",
-          "chord": "⌃⌘↑",
-          "description": "Move pane divider up",
-          "status": "default-unverified",
-          "requires": []
-        },
         "wezterm-windows": {
           "bindings": [
             {
@@ -1954,22 +1442,6 @@
           "mods": "ALT|CTRL",
           "requires": [],
           "status": "configured"
-        },
-        "windows-terminal": {
-          "id": "pane.resize_up",
-          "chord": "alt+shift+up",
-          "chords": [
-            "alt+shift+up"
-          ],
-          "status": "default-reference",
-          "description": "ResizePaneUp",
-          "action": {
-            "Terminal.ResizePaneUp": {
-              "action": "resizePane",
-              "direction": "up"
-            }
-          },
-          "requires": []
         }
       }
     },
@@ -2004,14 +1476,6 @@
           "requires": [],
           "status": "configured"
         },
-        "warp-mac": {
-          "id": "pane.split_down",
-          "group": "Panes",
-          "chord": "⇧⌘D",
-          "description": "Split stacked",
-          "status": "default-unverified",
-          "requires": []
-        },
         "wezterm-windows": {
           "bindings": [
             {
@@ -2027,23 +1491,6 @@
           "mods": "ALT|SHIFT",
           "requires": [],
           "status": "configured"
-        },
-        "windows-terminal": {
-          "id": "pane.split_down",
-          "chord": "alt+shift+-",
-          "chords": [
-            "alt+shift+-"
-          ],
-          "status": "default-reference",
-          "description": "Split down, duplicating the profile; does not clone a running program or create a worktree.",
-          "action": {
-            "Terminal.DuplicatePaneDown": {
-              "action": "splitPane",
-              "splitMode": "duplicate",
-              "split": "down"
-            }
-          },
-          "requires": []
         }
       }
     },
@@ -2078,14 +1525,6 @@
           "requires": [],
           "status": "configured"
         },
-        "warp-mac": {
-          "id": "pane.split_right",
-          "group": "Panes",
-          "chord": "⌘D",
-          "description": "Split side by side",
-          "status": "default-unverified",
-          "requires": []
-        },
         "wezterm-windows": {
           "bindings": [
             {
@@ -2101,23 +1540,6 @@
           "mods": "ALT",
           "requires": [],
           "status": "configured"
-        },
-        "windows-terminal": {
-          "id": "pane.split_right",
-          "chord": "alt+shift+plus",
-          "chords": [
-            "alt+shift+plus"
-          ],
-          "status": "default-reference",
-          "description": "Split right, duplicating the profile; does not clone a running program or create a worktree.",
-          "action": {
-            "Terminal.DuplicatePaneRight": {
-              "action": "splitPane",
-              "splitMode": "duplicate",
-              "split": "right"
-            }
-          },
-          "requires": []
         }
       }
     },
@@ -2147,13 +1569,6 @@
           "requires": [],
           "status": "configured"
         },
-        "warp-mac": {
-          "id": "pane.swap",
-          "chord": "",
-          "status": "unsupported",
-          "description": "no swap-panes action",
-          "requires": []
-        },
         "wezterm-windows": {
           "bindings": [
             {
@@ -2169,12 +1584,6 @@
           "mods": "ALT|SHIFT",
           "requires": [],
           "status": "configured"
-        },
-        "windows-terminal": {
-          "id": "pane.swap",
-          "chord": "",
-          "status": "unverified",
-          "description": "No verified mapping in the versioned Windows Terminal reference; this is not a claim of unsupported functionality."
         }
       }
     },
@@ -2209,13 +1618,6 @@
           "requires": [],
           "status": "configured"
         },
-        "warp-mac": {
-          "id": "pane.to_tab",
-          "chord": "",
-          "status": "unsupported",
-          "description": "panes move between tabs only by dragging",
-          "requires": []
-        },
         "wezterm-windows": {
           "bindings": [
             {
@@ -2231,12 +1633,6 @@
           "mods": "ALT|SHIFT",
           "requires": [],
           "status": "configured"
-        },
-        "windows-terminal": {
-          "id": "pane.to_tab",
-          "chord": "",
-          "status": "unverified",
-          "description": "No verified mapping in the versioned Windows Terminal reference; this is not a claim of unsupported functionality."
         }
       }
     },
@@ -2263,20 +1659,13 @@
             }
           ],
           "chord": "⇧⌘N",
-          "description": "Move pane to new window",
+          "description": "Move pane to a new Herdr space",
           "group": "Panes",
           "id": "pane.to_window",
           "key": "n",
           "mods": "CMD|SHIFT",
           "requires": [],
           "status": "configured"
-        },
-        "warp-mac": {
-          "id": "pane.to_window",
-          "chord": "",
-          "status": "unsupported",
-          "description": "panes move to a new window only by dragging",
-          "requires": []
         },
         "wezterm-windows": {
           "bindings": [
@@ -2286,27 +1675,13 @@
             }
           ],
           "chord": "Alt+Shift+N",
-          "description": "Move pane to new window",
+          "description": "Move pane to a new Herdr space",
           "group": "Panes",
           "id": "pane.to_window",
           "key": "n",
           "mods": "ALT|SHIFT",
           "requires": [],
           "status": "configured"
-        },
-        "windows-terminal": {
-          "id": "pane.to_window",
-          "chord": "",
-          "chords": [],
-          "status": "unbound",
-          "description": "Move the active pane into a new window; no default shortcut.",
-          "action": {
-            "Terminal.MovePaneToNewWindow": {
-              "action": "movePane",
-              "window": "new"
-            }
-          },
-          "requires": []
         }
       }
     },
@@ -2341,14 +1716,6 @@
           "requires": [],
           "status": "configured"
         },
-        "warp-mac": {
-          "id": "pane.zoom",
-          "group": "Panes",
-          "chord": "⇧⌘⏎",
-          "description": "Maximize pane (toggle)",
-          "status": "default-unverified",
-          "requires": []
-        },
         "wezterm-windows": {
           "bindings": [
             {
@@ -2364,17 +1731,50 @@
           "mods": "ALT|SHIFT",
           "requires": [],
           "status": "configured"
-        },
-        "windows-terminal": {
-          "id": "pane.zoom",
+        }
+      }
+    },
+    {
+      "id": "review.toggle",
+      "targets": {
+        "iterm2-mac": {
+          "id": "review.toggle",
           "chord": "",
-          "chords": [],
-          "status": "unbound",
-          "description": "TogglePaneZoom",
-          "action": {
-            "Terminal.TogglePaneZoom": "togglePaneZoom"
-          },
+          "status": "unsupported",
+          "description": "reviewr is a Herdr plugin; iTerm2 has no Herdr panes to host it",
           "requires": []
+        },
+        "wezterm-mac": {
+          "bindings": [
+            {
+              "key": "v",
+              "mods": "CMD|SHIFT"
+            }
+          ],
+          "chord": "⇧⌘V",
+          "description": "Toggle the reviewr diff pane (Herdr plugin)",
+          "group": "Panes",
+          "id": "review.toggle",
+          "key": "v",
+          "mods": "CMD|SHIFT",
+          "requires": [],
+          "status": "configured"
+        },
+        "wezterm-windows": {
+          "bindings": [
+            {
+              "key": "v",
+              "mods": "ALT|SHIFT"
+            }
+          ],
+          "chord": "Alt+Shift+V",
+          "description": "Toggle the reviewr diff pane (Herdr plugin)",
+          "group": "Panes",
+          "id": "review.toggle",
+          "key": "v",
+          "mods": "ALT|SHIFT",
+          "requires": [],
+          "status": "configured"
         }
       }
     },
@@ -2409,14 +1809,6 @@
           "requires": [],
           "status": "configured"
         },
-        "warp-mac": {
-          "id": "scrollback.clear",
-          "group": "Window",
-          "chord": "⌘K",
-          "description": "Clear blocks",
-          "status": "default-unverified",
-          "requires": []
-        },
         "wezterm-windows": {
           "bindings": [
             {
@@ -2432,22 +1824,6 @@
           "mods": "ALT",
           "requires": [],
           "status": "configured"
-        },
-        "windows-terminal": {
-          "id": "scrollback.clear",
-          "chord": "ctrl+shift+k",
-          "chords": [
-            "ctrl+shift+k"
-          ],
-          "status": "default-reference",
-          "description": "ClearBuffer",
-          "action": {
-            "Terminal.ClearBuffer": {
-              "action": "clearBuffer",
-              "clear": "all"
-            }
-          },
-          "requires": []
         }
       }
     },
@@ -2458,7 +1834,7 @@
           "id": "scrollback.save_handoff",
           "group": "Panes",
           "chord": "⇧⌘S",
-          "description": "Save scrollback to .handoff/ and copy absolute path",
+          "description": "Save scrollback to .agent-local/handoff/ and copy absolute path; a full-screen app saves only the visible page",
           "status": "configured",
           "action": {
             "Action": 60,
@@ -2476,20 +1852,13 @@
             }
           ],
           "chord": "⇧⌘S",
-          "description": "Save scrollback to .handoff/ and copy absolute path",
+          "description": "Save scrollback to .agent-local/handoff/ and copy absolute path; a full-screen app saves only the visible page",
           "group": "Panes",
           "id": "scrollback.save_handoff",
           "key": "s",
           "mods": "CMD|SHIFT",
           "requires": [],
           "status": "configured"
-        },
-        "warp-mac": {
-          "id": "scrollback.save_handoff",
-          "chord": "",
-          "status": "unsupported",
-          "description": "no action saves output to a file; Copy Command Output (⌥⇧⌘C) copies one block",
-          "requires": []
         },
         "wezterm-windows": {
           "bindings": [
@@ -2499,19 +1868,13 @@
             }
           ],
           "chord": "Alt+Shift+S",
-          "description": "Save scrollback to .handoff/ and copy absolute path",
+          "description": "Save scrollback to .agent-local/handoff/ and copy absolute path; a full-screen app saves only the visible page",
           "group": "Panes",
           "id": "scrollback.save_handoff",
           "key": "s",
           "mods": "ALT|SHIFT",
           "requires": [],
           "status": "configured"
-        },
-        "windows-terminal": {
-          "id": "scrollback.save_handoff",
-          "chord": "",
-          "status": "unverified",
-          "description": "No verified mapping in the versioned Windows Terminal reference; this is not a claim of unsupported functionality."
         }
       }
     },
@@ -2527,21 +1890,18 @@
           "requires": []
         },
         "wezterm-mac": {
-          "bindings": [],
+          "bindings": [
+            {
+              "key": "f",
+              "mods": "CMD"
+            }
+          ],
           "chord": "⌘F",
           "description": "Search the scrollback",
           "group": "WezTerm",
           "id": "scrollback.search",
           "requires": [],
-          "status": "default-unverified"
-        },
-        "warp-mac": {
-          "id": "scrollback.search",
-          "group": "Warp",
-          "chord": "⌘F",
-          "description": "Find",
-          "status": "default-unverified",
-          "requires": []
+          "status": "configured"
         },
         "wezterm-windows": {
           "bindings": [
@@ -2556,19 +1916,6 @@
           "id": "scrollback.search",
           "requires": [],
           "status": "configured"
-        },
-        "windows-terminal": {
-          "id": "scrollback.search",
-          "chord": "ctrl+shift+f",
-          "chords": [
-            "ctrl+shift+f"
-          ],
-          "status": "default-reference",
-          "description": "FindText",
-          "action": {
-            "Terminal.FindText": "find"
-          },
-          "requires": []
         }
       }
     },
@@ -2592,13 +1939,6 @@
           "requires": [],
           "status": "default-unverified"
         },
-        "warp-mac": {
-          "id": "selection.copy_mode",
-          "chord": "",
-          "status": "unsupported",
-          "description": "no keyboard selection over output",
-          "requires": []
-        },
         "wezterm-windows": {
           "bindings": [],
           "chord": "Ctrl+Shift+X",
@@ -2607,19 +1947,6 @@
           "id": "selection.copy_mode",
           "requires": [],
           "status": "default-unverified"
-        },
-        "windows-terminal": {
-          "id": "selection.copy_mode",
-          "chord": "ctrl+shift+m",
-          "chords": [
-            "ctrl+shift+m"
-          ],
-          "status": "default-reference",
-          "description": "ToggleMarkMode",
-          "action": {
-            "Terminal.ToggleMarkMode": "markMode"
-          },
-          "requires": []
         }
       }
     },
@@ -2641,13 +1968,6 @@
           "requires": [],
           "status": "default-unverified"
         },
-        "warp-mac": {
-          "id": "selection.quick_select",
-          "chord": "",
-          "status": "unsupported",
-          "description": "no hint mode; double-click smart-selects paths and URLs",
-          "requires": []
-        },
         "wezterm-windows": {
           "bindings": [],
           "chord": "Ctrl+Shift+Space",
@@ -2656,12 +1976,94 @@
           "id": "selection.quick_select",
           "requires": [],
           "status": "default-unverified"
-        },
-        "windows-terminal": {
-          "id": "selection.quick_select",
+        }
+      }
+    },
+    {
+      "id": "space.next",
+      "targets": {
+        "iterm2-mac": {
+          "id": "space.next",
           "chord": "",
-          "status": "unverified",
-          "description": "No verified mapping in the versioned Windows Terminal reference; this is not a claim of unsupported functionality."
+          "status": "unsupported",
+          "description": "iTerm2 has no spaces (workspaces); Cmd+Shift+Down keeps its stock behavior",
+          "requires": []
+        },
+        "wezterm-mac": {
+          "bindings": [
+            {
+              "key": "DownArrow",
+              "mods": "CMD|SHIFT"
+            }
+          ],
+          "chord": "⇧⌘↓",
+          "description": "Next space (workspace)",
+          "group": "Window",
+          "id": "space.next",
+          "key": "DownArrow",
+          "mods": "CMD|SHIFT",
+          "requires": [],
+          "status": "configured"
+        },
+        "wezterm-windows": {
+          "bindings": [
+            {
+              "key": "DownArrow",
+              "mods": "ALT|SHIFT"
+            }
+          ],
+          "chord": "Alt+Shift+↓",
+          "description": "Next space (workspace)",
+          "group": "Window",
+          "id": "space.next",
+          "key": "DownArrow",
+          "mods": "ALT|SHIFT",
+          "requires": [],
+          "status": "configured"
+        }
+      }
+    },
+    {
+      "id": "space.previous",
+      "targets": {
+        "iterm2-mac": {
+          "id": "space.previous",
+          "chord": "",
+          "status": "unsupported",
+          "description": "iTerm2 has no spaces (workspaces); Cmd+Shift+Up keeps its stock behavior",
+          "requires": []
+        },
+        "wezterm-mac": {
+          "bindings": [
+            {
+              "key": "UpArrow",
+              "mods": "CMD|SHIFT"
+            }
+          ],
+          "chord": "⇧⌘↑",
+          "description": "Previous space (workspace)",
+          "group": "Window",
+          "id": "space.previous",
+          "key": "UpArrow",
+          "mods": "CMD|SHIFT",
+          "requires": [],
+          "status": "configured"
+        },
+        "wezterm-windows": {
+          "bindings": [
+            {
+              "key": "UpArrow",
+              "mods": "ALT|SHIFT"
+            }
+          ],
+          "chord": "Alt+Shift+↑",
+          "description": "Previous space (workspace)",
+          "group": "Window",
+          "id": "space.previous",
+          "key": "UpArrow",
+          "mods": "ALT|SHIFT",
+          "requires": [],
+          "status": "configured"
         }
       }
     },
@@ -2696,17 +2098,6 @@
           "requires": [],
           "status": "configured"
         },
-        "warp-mac": {
-          "id": "tab.close",
-          "group": "Tabs",
-          "chord": "⇧⌘W",
-          "description": "Close tab",
-          "status": "configured",
-          "action": {
-            "workspace:close_active_tab": "shift-cmd-W"
-          },
-          "requires": []
-        },
         "wezterm-windows": {
           "bindings": [
             {
@@ -2722,12 +2113,6 @@
           "mods": "ALT|SHIFT",
           "requires": [],
           "status": "configured"
-        },
-        "windows-terminal": {
-          "id": "tab.close",
-          "chord": "",
-          "status": "unverified",
-          "description": "No verified mapping in the versioned Windows Terminal reference; this is not a claim of unsupported functionality."
         }
       }
     },
@@ -2762,17 +2147,6 @@
           "requires": [],
           "status": "configured"
         },
-        "warp-mac": {
-          "id": "tab.move_left",
-          "group": "Tabs",
-          "chord": "⇧⌘←",
-          "description": "Move tab left",
-          "status": "configured",
-          "action": {
-            "workspace:move_tab_left": "shift-cmd-left"
-          },
-          "requires": []
-        },
         "wezterm-windows": {
           "bindings": [
             {
@@ -2788,20 +2162,6 @@
           "mods": "ALT|SHIFT",
           "requires": [],
           "status": "configured"
-        },
-        "windows-terminal": {
-          "id": "tab.move_left",
-          "chord": "",
-          "chords": [],
-          "status": "unbound",
-          "description": "MoveTabBackward",
-          "action": {
-            "Terminal.MoveTabBackward": {
-              "action": "moveTab",
-              "direction": "backward"
-            }
-          },
-          "requires": []
         }
       }
     },
@@ -2836,17 +2196,6 @@
           "requires": [],
           "status": "configured"
         },
-        "warp-mac": {
-          "id": "tab.move_right",
-          "group": "Tabs",
-          "chord": "⇧⌘→",
-          "description": "Move tab right",
-          "status": "configured",
-          "action": {
-            "workspace:move_tab_right": "shift-cmd-right"
-          },
-          "requires": []
-        },
         "wezterm-windows": {
           "bindings": [
             {
@@ -2862,20 +2211,6 @@
           "mods": "ALT|SHIFT",
           "requires": [],
           "status": "configured"
-        },
-        "windows-terminal": {
-          "id": "tab.move_right",
-          "chord": "",
-          "chords": [],
-          "status": "unbound",
-          "description": "MoveTabForward",
-          "action": {
-            "Terminal.MoveTabForward": {
-              "action": "moveTab",
-              "direction": "forward"
-            }
-          },
-          "requires": []
         }
       }
     },
@@ -2891,21 +2226,18 @@
           "requires": []
         },
         "wezterm-mac": {
-          "bindings": [],
+          "bindings": [
+            {
+              "key": "t",
+              "mods": "CMD"
+            }
+          ],
           "chord": "⌘T",
           "description": "New tab, in the same directory",
           "group": "WezTerm",
           "id": "tab.new",
           "requires": [],
-          "status": "default-unverified"
-        },
-        "warp-mac": {
-          "id": "tab.new",
-          "group": "Warp",
-          "chord": "⌘T",
-          "description": "New tab, in the same directory",
-          "status": "default-unverified",
-          "requires": []
+          "status": "configured"
         },
         "wezterm-windows": {
           "bindings": [
@@ -2920,19 +2252,6 @@
           "id": "tab.new",
           "requires": [],
           "status": "configured"
-        },
-        "windows-terminal": {
-          "id": "tab.new",
-          "chord": "ctrl+shift+t",
-          "chords": [
-            "ctrl+shift+t"
-          ],
-          "status": "default-reference",
-          "description": "OpenNewTab",
-          "action": {
-            "Terminal.OpenNewTab": "newTab"
-          },
-          "requires": []
         }
       }
     },
@@ -2967,17 +2286,6 @@
           "requires": [],
           "status": "configured"
         },
-        "warp-mac": {
-          "id": "tab.next",
-          "group": "Tabs",
-          "chord": "⌘→",
-          "description": "Next tab",
-          "status": "configured",
-          "action": {
-            "workspace:activate_next_tab": "cmd-right"
-          },
-          "requires": []
-        },
         "wezterm-windows": {
           "bindings": [
             {
@@ -2993,19 +2301,6 @@
           "mods": "ALT",
           "requires": [],
           "status": "configured"
-        },
-        "windows-terminal": {
-          "id": "tab.next",
-          "chord": "ctrl+tab",
-          "chords": [
-            "ctrl+tab"
-          ],
-          "status": "default-reference",
-          "description": "NextTab",
-          "action": {
-            "Terminal.NextTab": "nextTab"
-          },
-          "requires": []
         }
       }
     },
@@ -3040,17 +2335,6 @@
           "requires": [],
           "status": "configured"
         },
-        "warp-mac": {
-          "id": "tab.previous",
-          "group": "Tabs",
-          "chord": "⌘←",
-          "description": "Previous tab",
-          "status": "configured",
-          "action": {
-            "workspace:activate_prev_tab": "cmd-left"
-          },
-          "requires": []
-        },
         "wezterm-windows": {
           "bindings": [
             {
@@ -3066,19 +2350,6 @@
           "mods": "ALT",
           "requires": [],
           "status": "configured"
-        },
-        "windows-terminal": {
-          "id": "tab.previous",
-          "chord": "ctrl+shift+tab",
-          "chords": [
-            "ctrl+shift+tab"
-          ],
-          "status": "default-reference",
-          "description": "PrevTab",
-          "action": {
-            "Terminal.PrevTab": "prevTab"
-          },
-          "requires": []
         }
       }
     },
@@ -3113,17 +2384,6 @@
           "requires": [],
           "status": "configured"
         },
-        "warp-mac": {
-          "id": "tab.rename",
-          "group": "Tabs",
-          "chord": "⇧⌘L",
-          "description": "Rename tab",
-          "status": "configured",
-          "action": {
-            "workspace:rename_active_tab": "shift-cmd-L"
-          },
-          "requires": []
-        },
         "wezterm-windows": {
           "bindings": [
             {
@@ -3139,17 +2399,6 @@
           "mods": "ALT|SHIFT",
           "requires": [],
           "status": "configured"
-        },
-        "windows-terminal": {
-          "id": "tab.rename",
-          "chord": "",
-          "chords": [],
-          "status": "unbound",
-          "description": "OpenTabRenamer",
-          "action": {
-            "Terminal.OpenTabRenamer": "openTabRenamer"
-          },
-          "requires": []
         }
       }
     },
@@ -3165,21 +2414,50 @@
           "requires": []
         },
         "wezterm-mac": {
-          "bindings": [],
-          "chord": "⌘1-9",
+          "bindings": [
+            {
+              "key": "1",
+              "mods": "CMD"
+            },
+            {
+              "key": "2",
+              "mods": "CMD"
+            },
+            {
+              "key": "3",
+              "mods": "CMD"
+            },
+            {
+              "key": "4",
+              "mods": "CMD"
+            },
+            {
+              "key": "5",
+              "mods": "CMD"
+            },
+            {
+              "key": "6",
+              "mods": "CMD"
+            },
+            {
+              "key": "7",
+              "mods": "CMD"
+            },
+            {
+              "key": "8",
+              "mods": "CMD"
+            },
+            {
+              "key": "9",
+              "mods": "CMD"
+            }
+          ],
+          "chord": "⌘1 / ⌘2 / ⌘3 / ⌘4 / ⌘5 / ⌘6 / ⌘7 / ⌘8 / ⌘9",
           "description": "Jump to tab 1 to 9",
           "group": "WezTerm",
           "id": "tab.select",
           "requires": [],
-          "status": "default-unverified"
-        },
-        "warp-mac": {
-          "id": "tab.select",
-          "group": "Warp",
-          "chord": "⌘1-9",
-          "description": "Jump to tab 1 to 8; ⌘9 is the last tab",
-          "status": "default-unverified",
-          "requires": []
+          "status": "configured"
         },
         "wezterm-windows": {
           "bindings": [
@@ -3226,62 +2504,57 @@
           "id": "tab.select",
           "requires": [],
           "status": "configured"
-        },
-        "windows-terminal": {
-          "id": "tab.select",
-          "chord": "ctrl+alt+1 / ctrl+alt+2 / ctrl+alt+3 / ctrl+alt+4 / ctrl+alt+5 / ctrl+alt+6 / ctrl+alt+7 / ctrl+alt+8 / ctrl+alt+9",
-          "chords": [
-            "ctrl+alt+1",
-            "ctrl+alt+2",
-            "ctrl+alt+3",
-            "ctrl+alt+4",
-            "ctrl+alt+5",
-            "ctrl+alt+6",
-            "ctrl+alt+7",
-            "ctrl+alt+8",
-            "ctrl+alt+9"
-          ],
-          "status": "default-reference",
-          "description": "Ctrl+Alt+1–8 selects indexed tabs; Ctrl+Alt+9 selects the last tab.",
+        }
+      }
+    },
+    {
+      "id": "window.appearance",
+      "targets": {
+        "iterm2-mac": {
+          "id": "window.appearance",
+          "group": "Window",
+          "chord": "⇧⌘T",
+          "description": "Toggle light and dark mode",
+          "status": "configured",
           "action": {
-            "Terminal.SwitchToTab0": {
-              "action": "switchToTab",
-              "index": 0
-            },
-            "Terminal.SwitchToTab1": {
-              "action": "switchToTab",
-              "index": 1
-            },
-            "Terminal.SwitchToTab2": {
-              "action": "switchToTab",
-              "index": 2
-            },
-            "Terminal.SwitchToTab3": {
-              "action": "switchToTab",
-              "index": 3
-            },
-            "Terminal.SwitchToTab4": {
-              "action": "switchToTab",
-              "index": 4
-            },
-            "Terminal.SwitchToTab5": {
-              "action": "switchToTab",
-              "index": 5
-            },
-            "Terminal.SwitchToTab6": {
-              "action": "switchToTab",
-              "index": 6
-            },
-            "Terminal.SwitchToTab7": {
-              "action": "switchToTab",
-              "index": 7
-            },
-            "Terminal.SwitchToLastTab": {
-              "action": "switchToTab",
-              "index": 4294967295
-            }
+            "Action": 60,
+            "Text": "bootstrap_toggle_appearance()"
           },
-          "requires": []
+          "requires": [
+            "iTerm2 Python runtime and bootstrap daemon"
+          ]
+        },
+        "wezterm-mac": {
+          "bindings": [
+            {
+              "key": "t",
+              "mods": "CMD|SHIFT"
+            }
+          ],
+          "chord": "⇧⌘T",
+          "description": "Toggle light and dark mode",
+          "group": "Window",
+          "id": "window.appearance",
+          "key": "t",
+          "mods": "CMD|SHIFT",
+          "requires": [],
+          "status": "configured"
+        },
+        "wezterm-windows": {
+          "bindings": [
+            {
+              "key": "t",
+              "mods": "ALT|SHIFT"
+            }
+          ],
+          "chord": "Alt+Shift+T",
+          "description": "Toggle light and dark mode",
+          "group": "Window",
+          "id": "window.appearance",
+          "key": "t",
+          "mods": "ALT|SHIFT",
+          "requires": [],
+          "status": "configured"
         }
       }
     },
@@ -3316,14 +2589,6 @@
           "requires": [],
           "status": "configured"
         },
-        "warp-mac": {
-          "id": "window.fullscreen",
-          "group": "Window",
-          "chord": "⌃⌘F",
-          "description": "Toggle fullscreen (macOS menu key; Warp's input owns ⌘⏎)",
-          "status": "default-unverified",
-          "requires": []
-        },
         "wezterm-windows": {
           "bindings": [
             {
@@ -3339,20 +2604,6 @@
           "mods": "ALT",
           "requires": [],
           "status": "configured"
-        },
-        "windows-terminal": {
-          "id": "window.fullscreen",
-          "chord": "alt+enter / f11",
-          "chords": [
-            "alt+enter",
-            "f11"
-          ],
-          "status": "default-reference",
-          "description": "ToggleFullscreen",
-          "action": {
-            "Terminal.ToggleFullscreen": "toggleFullscreen"
-          },
-          "requires": []
         }
       }
     },
@@ -3376,14 +2627,6 @@
           "requires": [],
           "status": "default-unverified"
         },
-        "warp-mac": {
-          "id": "window.new",
-          "group": "Warp",
-          "chord": "⌘N",
-          "description": "New window",
-          "status": "default-unverified",
-          "requires": []
-        },
         "wezterm-windows": {
           "bindings": [
             {
@@ -3397,19 +2640,6 @@
           "id": "window.new",
           "requires": [],
           "status": "configured"
-        },
-        "windows-terminal": {
-          "id": "window.new",
-          "chord": "ctrl+shift+n",
-          "chords": [
-            "ctrl+shift+n"
-          ],
-          "status": "default-reference",
-          "description": "OpenNewWindow",
-          "action": {
-            "Terminal.OpenNewWindow": "newWindow"
-          },
-          "requires": []
         }
       }
     }

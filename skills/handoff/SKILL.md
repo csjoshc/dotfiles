@@ -9,7 +9,10 @@ Write one handoff file so the next session can continue without this conversatio
 
 ## Workflow
 
-1. Take the workspace root from the user's requested location, or from the current working directory. Read the files and artifacts the next session will need. Record unknowns as unknown. Treat work as done only when a file or command shows it.
+1. Take the workspace root from the user's requested location, or from the current working directory.
+   Inside a linked worktree (`git rev-parse --path-format=absolute` gives a `--git-dir` that differs from `--git-common-dir`), the workspace is the primary checkout, the parent of `--git-common-dir`, because the worktree's `.agent-local/` dies with it.
+   Move tickets or plan files this session wrote under the worktree's `.agent-local/` to the same paths in the primary; never overwrite a different file there, report the clash instead.
+   Read the files and artifacts the next session will need. Record unknowns as unknown. Treat work as done only when a file or command shows it.
    Done when you can state the follow-up task and point to the sources it needs.
 2. Fill in [TEMPLATE.md](TEMPLATE.md). Keep goal, current state, next action, constraints and authoritative pointers. Add verification only when a named check is needed. Use absolute paths for local files.
    Done when the draft has those sections, no copied spec bodies, and no empty headings.

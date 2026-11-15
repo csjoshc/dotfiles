@@ -135,9 +135,9 @@ function Invoke-BootstrapObsidianVaults {
 BOOTSTRAP_SKIP_PLUGINS=$1 BOOTSTRAP_REMOVE_PLUGINS=$2
 REPO=$3
 VAULT=$4
-. "$REPO/lib/common.sh"
+. "$REPO/utils/lib/common.sh"
 . "$REPO/wsl/lib/packs.sh"
-. "$REPO/lib/vaults.sh"
+. "$REPO/utils/lib/vaults.sh"
 plugins=
 while IFS=$'\t' read -r rel src; do
   if [[ $rel == vault.gitignore ]]; then
@@ -215,7 +215,7 @@ jq ". - $REMOVE_PLUGINS_JSON" "$plugins"
                 $linuxVault = ConvertTo-BootstrapWslPath -Path $vault -Distro $Distro
                 $skipArg = 'BOOTSTRAP_SKIP_PLUGINS=' + ($skipped -join ',')
                 $removeArg = 'BOOTSTRAP_REMOVE_PLUGINS=' + ($script:BootstrapObsidianRemovedPlugins -join ',')
-                & wsl.exe --distribution $Distro --exec env $skipArg $removeArg bash "$linuxRepo/bootstrap-wsl.sh" --add-vault $linuxVault --update
+                & wsl.exe --distribution $Distro --exec env $skipArg $removeArg python3 -B "$linuxRepo/utils/tools/dt.py" vault add $linuxVault --update
                 if ($LASTEXITCODE -ne 0) { throw "Obsidian vault bootstrap failed for $vault (exit $LASTEXITCODE)" }
             }
         }
@@ -246,7 +246,7 @@ jq ". - $REMOVE_PLUGINS_JSON" "$plugins"
         if (@($enrolled | Where-Object { $_ -isnot [string] }).Count) { throw 'Invalid bootstrap Obsidian enrollment registry' }
     }
     $linuxRepo = ConvertTo-BootstrapWslPath -Path $RepoRoot -Distro $Distro
-    $syncKeysSource = 'REPO=$1; . "$REPO/lib/vaults.sh"; vault_git_sync_keys'
+    $syncKeysSource = 'REPO=$1; . "$REPO/utils/lib/vaults.sh"; vault_git_sync_keys'
     $syncKeysQuery = Invoke-BootstrapCommand -File 'wsl.exe' -Arguments @('--distribution', $Distro, '--exec', 'bash', '-c', $syncKeysSource,
         'bootstrap-obsidian-sync-keys', $linuxRepo)
     if ($syncKeysQuery.ExitCode -ne 0) { throw "Cannot read Obsidian Git sync keys from the shared vault engine: $($syncKeysQuery.Output -join ' ')" }

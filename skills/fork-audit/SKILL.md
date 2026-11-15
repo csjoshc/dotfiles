@@ -29,7 +29,7 @@ Phase 5: fan out intermediates (.docs/)
 
 | Use this skill | Use a different skill |
 |---|---|
-| Documenting a downloaded fork zip | New design from scratch → `prd` or `spec` |
+| Documenting a downloaded fork zip | New design from scratch → `challenge` or `spec` |
 | Auditing a divergent branch (main…feature) | Per-PR review comments → `pr-review` |
 | Publishing a fork's design page to Confluence, backed by layered exec/architect/engineer intermediates | Short single-page onboarding → `docs` |
 | Mermaid for system context, data flow, sequence | Just rendering one diagram → `diagram` |

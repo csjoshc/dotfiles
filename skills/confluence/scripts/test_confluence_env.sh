@@ -14,7 +14,8 @@ check "all three from env" \
   "https://env.example|env-user|env-token"
 out="$(run CONFLUENCE_URL=https://env.example CONFLUENCE_USERNAME=env-user 2>&1)"
 check "missing token is named" "$(echo "$out" | grep -c 'missing: CONFLUENCE_API_TOKEN')" "1"
-check "error points at dotfiles bootstrap" "$(echo "$out" | grep -c '~/dotfiles/bootstrap.sh --secrets')" "1"
+check "error points at secrets edit" "$(echo "$out" | grep -c 'secrets edit work')" "1"
+# shellcheck disable=SC2088  # same literal ~ as above
 check "error drops retired bootstrap path" "$(echo "$out" | grep -c '~/bootstrap')" "0"
 check "error points at work.env" "$(echo "$out" | grep -c 'work.env')" "1"
 check "error points at scoped launch" "$(echo "$out" | grep -c 'credential_exec.py')" "1"

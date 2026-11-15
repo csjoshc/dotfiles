@@ -1,20 +1,22 @@
 """Shared setup for the dt tests: a fixture git repo, a throwaway HOME, a hand-written ledger, and
-tools/dt.py run as a subprocess against them, so nothing touches the real machine.
+utils/tools/dt.py run as a subprocess against them, so nothing touches the real machine.
 """
+import atexit
+import contextlib
+import io
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
-DT = ROOT / "tools/dt.py"
-CORE = ROOT / "tools/dt_core.py"
+DT = ROOT / "utils/tools/dt.py"
 THIS_PLATFORM = {"darwin": "mac", "linux": "linux"}.get(sys.platform, sys.platform)
-# What the git hook runs: python itself failing (missing file) must still end as one line, exit 0.
-HOOK_CMD = 'python3 -B "$1" --hook || echo "dt: hook failed, run dt"; exit 0'
 
 
 def component(cid, owns=None, **extra):
@@ -38,18 +40,46 @@ NOW = "2026-11-03T10:20:30Z"
 
 def load_dt():
     """Import the adapter in-process for the checks no subprocess can reach (write failure, predicate)."""
-    sys.path.insert(0, str(ROOT / "tools"))
+    sys.path.insert(0, str(ROOT / "utils" / "tools"))
     try:
         import dt
     finally:
-        sys.path.remove(str(ROOT / "tools"))
+        sys.path.remove(str(ROOT / "utils" / "tools"))
     return dt
 
 
 
+_TEMPLATE: Path | None = None
+GIT_ENV = {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+
+
+def fixture_repo() -> Path:
+    """The init commit every test starts from, built once per process: six git starts per test cost more
+    than the rest of a typical test, and a copy of a small .git is a few milliseconds."""
+    global _TEMPLATE
+    if _TEMPLATE is None:
+        root = Path(tempfile.mkdtemp(prefix="dt template ")).resolve()
+        atexit.register(shutil.rmtree, root, True)
+        repo = root / "repo"
+        repo.mkdir()
+        env = {"PATH": os.environ["PATH"], "HOME": str(root), **GIT_ENV}
+        setup: list[tuple[str, ...]] = [("init", "-q", "-b", "main"), ("config", "user.email", "t@example.com"),
+                                        ("config", "user.name", "t"), ("config", "maintenance.auto", "false"),
+                                        ("config", "gc.auto", "0")]
+        for args in setup:
+            subprocess.run(["git", *args], cwd=repo, env=env, check=True, capture_output=True)
+        for rel in ("a/one.txt", "b/two.txt", "c/three.txt"):
+            (repo / rel).parent.mkdir(exist_ok=True)
+            (repo / rel).write_text(rel + "\n")
+        for args in [("add", "."), ("commit", "-q", "-m", "init")]:
+            subprocess.run(["git", *args], cwd=repo, env=env, check=True, capture_output=True)
+        _TEMPLATE = repo
+    return _TEMPLATE
+
+
 class DtCase(unittest.TestCase):
     def setUp(self):
-        self.assertTrue(DT.exists(), "tools/dt.py not found")
+        self.assertTrue(DT.exists(), "utils/tools/dt.py not found")
         temp = tempfile.TemporaryDirectory(prefix="dt test ")
         self.addCleanup(temp.cleanup)
         self.base = Path(temp.name).resolve()
@@ -61,14 +91,8 @@ class DtCase(unittest.TestCase):
         self.env = {"PATH": os.environ["PATH"], "HOME": str(self.home), "DT_STATE": str(self.state),
                     "DT_REPO": str(self.repo), "DT_MANIFEST": str(self.manifest),
                     "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
-        self.repo.mkdir()
-        self.git("init", "-q", "-b", "main")
-        self.git("config", "user.email", "t@example.com")
-        self.git("config", "user.name", "t")
-        for rel in ("a/one.txt", "b/two.txt", "c/three.txt"):
-            self.write(rel, rel + "\n")
-        self.git("add", ".")
-        self.git("commit", "-q", "-m", "init")
+        # *.lock: git's background maintenance may hold one in the template while it is copied.
+        shutil.copytree(fixture_repo(), self.repo, symlinks=True, ignore=shutil.ignore_patterns("*.lock"))
         self.set_hooks(True)
 
     def set_hooks(self, present):
@@ -95,8 +119,23 @@ class DtCase(unittest.TestCase):
         self.manifest.write_text(json.dumps({"components": list(components)}))
 
     def dt(self, *args, **env):
-        return subprocess.run([sys.executable, "-B", str(DT), *args], cwd=str(self.base), stdin=subprocess.DEVNULL,
-                              env={**self.env, **env}, text=True, capture_output=True)
+        """dt's main() in this process under the test's env and cwd: a fresh interpreter costs more than the
+        command. What needs a real process (the shipped entry point, a hook run by git) starts its own."""
+        out, err = io.StringIO(), io.StringIO()
+        here = os.getcwd()
+        with contextlib.ExitStack() as stack:
+            stack.enter_context(mock.patch.dict(os.environ, {**self.env, **env}, clear=True))
+            stack.enter_context(mock.patch.object(sys, "stdin", io.StringIO()))
+            stack.enter_context(contextlib.redirect_stdout(out))
+            stack.enter_context(contextlib.redirect_stderr(err))
+            os.chdir(self.base)
+            try:
+                code = load_dt().main(list(args))
+            except SystemExit as exit_:  # argparse exits with its status
+                code = exit_.code if isinstance(exit_.code, int) else int(exit_.code is not None)
+            finally:
+                os.chdir(here)
+        return subprocess.CompletedProcess(["dt", *args], code, out.getvalue(), err.getvalue())
 
     def plan(self, **env):
         result = self.dt("--json", **env)
@@ -128,9 +167,6 @@ class DtCase(unittest.TestCase):
         result = self.dt("--json")
         self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
         self.assertIn(needle, result.stderr)
-
-
-    # ---- dt up (T-3) ----
 
     def up(self, *args, **env):
         return self.dt("up", *args, DT_NOW=NOW, **env)

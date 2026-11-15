@@ -15,8 +15,8 @@ const GATE = join(ROOT, "skills", "hooks", "reply-gate.py")
 const PYTHON = process.platform === "win32" ? ["py", "-3"] : ["python3"]
 const TIMEOUT_MS = 5000 // the gate's own budget in every harness
 
-// The same cap Claude and Codex get from apply.py, read from the one place it is set.
-const maxWords = () => JSON.parse(readFileSync(join(ROOT, "harness", "managed.json"), "utf8")).reply_gate.max_words
+// The same cap Claude and Codex get from apply.py, read from the one place it is set (claude.reply).
+const maxWords = () => JSON.parse(readFileSync(join(ROOT, "harness", "managed.json"), "utf8")).claude.reply.max_words
 
 /** The gate's reason to send the reply back, or null to let it stand. */
 export function verdict(payload) {

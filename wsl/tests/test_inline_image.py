@@ -16,6 +16,7 @@ import time
 import unittest
 import zlib
 from pathlib import Path
+from typing import cast
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -202,8 +203,8 @@ class InlineImageTests(unittest.TestCase):
                         os.kill(proc.pid, signal.SIGWINCH)
                         second = read_frame(master)
                         raster = rb'\"[0-9]+;[0-9]+;([0-9]+);([0-9]+)'
-                        initial_size = re.search(raster, first)
-                        resized = re.search(raster, second)
+                        initial_size = cast(re.Match[bytes], re.search(raster, first))
+                        resized = cast(re.Match[bytes], re.search(raster, second))
                         self.assertIsNotNone(initial_size)
                         self.assertIsNotNone(resized)
                         self.assertGreater(int(resized[1]), int(initial_size[1]))
@@ -216,7 +217,8 @@ class InlineImageTests(unittest.TestCase):
                         if isinstance(exit_input, bytes):
                             self.assertEqual(proc.returncode, 0, error)
                         else:
-                            self.assertNotEqual(proc.returncode, 0)
+                            self.assertEqual(proc.returncode, 130, error)
+                            self.assertNotIn(b'Traceback', error)
                         self.assertEqual(termios.tcgetattr(slave), original)
                         self.assertFalse((Path(temp) / 'BAD').exists())
                     finally:
@@ -232,6 +234,7 @@ class InlineImageTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix='bootstrap inline ') as temp:
             image = Path(temp) / '- café $(touch BAD).png'
             write_png(image)
+            slave: int | None
             master, slave = pty.openpty()
             try:
                 fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack('HHHH', 24, 80, 640, 384))
@@ -251,7 +254,7 @@ class InlineImageTests(unittest.TestCase):
                 self.assertRegex(output, rb'\x1bP[0-9;]*q')
                 self.assertIn(b';2;100;0;0', output)
                 self.assertIn(b'\x1b\\', output)
-                raster = re.search(rb'\"[0-9]+;[0-9]+;([0-9]+);([0-9]+)', output)
+                raster = cast(re.Match[bytes], re.search(rb'\"[0-9]+;[0-9]+;([0-9]+);([0-9]+)', output))
                 self.assertIsNotNone(raster, 'SIXEL must declare its actual raster dimensions')
                 self.assertGreater(int(raster[1]), 100, 'small diagrams should expand to the pane')
                 self.assertGreater(int(raster[2]), 100)

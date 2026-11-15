@@ -1,0 +1,10 @@
+{
+  "version": 3,
+  "theme": "catppuccin-mocha.json",
+  "check_for_updates": false,
+  "self_update": false,
+  "editor": {
+    "nerd_font_icons": true,
+    "use_terminal_bg": true
+  }
+}

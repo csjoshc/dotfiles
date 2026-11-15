@@ -4,6 +4,16 @@ Fenced-block contracts shared by `pr-review` and `cleanup`. A review transcript
 that omits any required block, or emits malformed content inside one, fails
 `reviews/validate.py`.
 
+`REVIEW-FINDINGS`, `REVIEW-FIXED`, and `REVIEW-LEDGER` bodies are JSON only.
+Use arrays for findings and fixes, and an object containing `ledger` for the ledger.
+Quote string keys and values, escape embedded quotes and backslashes, and encode newlines inside strings as `\n`.
+Comments and trailing commas are invalid; YAML bodies are not accepted.
+`REVIEW-PHASE-0` stays a Markdown table and `REVIEW-GATE` stays a single line.
+
+`--skill evidence-review` checks a `/todo` evidence reviewer's message (the output contract in `shared/EVIDENCE_REVIEWER.md`) instead:
+one `# VERDICT <id>:` line and `# Evidence Review - <id>` section per ticket,
+a per-AC table with no empty Evidence cell, `PASS` rows that quote a `state=` or exit line, and no `VERIFIED` over a `FAIL` or `NO-EVIDENCE` row.
+
 ## Contents
 
 - REVIEW-PHASE-0
@@ -50,31 +60,34 @@ the block may be split into multiple blocks by category.
 
 ````markdown
 ```REVIEW-FINDINGS
-- id: F-001
-  category: Bug
-  lens: bug-hunter
-  file: src/api/user.py
-  line: 142
-  rule_code: N/A
-  severity: CRITICAL
-  source: lens-derived
-  checklist_score: 4/5
-  status: VALIDATED
-  evidence: |
-    response.json()["user"] dereferenced without checking status_code
-  proof: |
-    curl -X GET /users/0 returns 404; code path hits line 142 unconditionally
-  suggested_fix: |
-    guard with `if response.ok:` before `.json()`
+[
+  {
+    "id": "F-001",
+    "category": "Bug",
+    "lens": "bug-hunter",
+    "file": "src/api/user.py",
+    "line": 142,
+    "rule_code": "N/A",
+    "severity": "CRITICAL",
+    "source": "lens-derived",
+    "checklist_score": "4/5",
+    "status": "VALIDATED",
+    "blocking": "yes",
+    "evidence": "response.json()[\"user\"] dereferenced without checking status_code",
+    "proof": "curl -X GET /users/0 returns 404; code path hits line 142 unconditionally",
+    "suggested_fix": "guard with `if response.ok:` before `.json()`"
+  }
+]
 ```
 ````
 
+Use `[]` when there are no findings.
 Required fields:
 
 - `id` — stable per run (`F-001`, `F-002`, ...).
 - `category` — Bug | Error Handling | Standards | Test Gap | Scope | Layer | Redundancy | Modularity | **Architectural Drift**.
 - `lens` or `rubric_code` — the specialist or rubric dimension that produced the finding.
-- `file`, `line` — concrete location in changed code (pr-review) or codebase (cleanup).
+- `file`, `line` - concrete location in changed code (pr-review) or codebase (cleanup); `line` is a JSON integer.
 - `rule_code` — for Standards lens, the quoted rule code; `N/A` otherwise.
 - `severity` — LOW | MEDIUM | HIGH | CRITICAL.
 - `source` — tool-flagged | lens-derived | rubric-derived | user-confirmed. See *Source tags*.
@@ -83,11 +96,15 @@ Required fields:
 - `evidence` — literal code or behavior quote.
 - `proof` — required when `severity: CRITICAL`, `category: Architectural Drift`, **or** (`category: Layer` **and** `severity: HIGH` or `CRITICAL`). See *proof requirement* below.
 - `suggested_fix` — concrete remediation. For `category: Architectural Drift` and `category: Layer`, `suggested_fix` must eliminate the quoted evidence pattern — not rename it, relocate it, or wrap it behind a new parameter. A fix that preserves the violation's shape is the five-example failure mode the validator's `structural_findings_have_proof` check does not catch; reviewers must self-enforce.
+- `blocking` (pr-review, required on every `VALIDATED` finding) — `yes` | `no`. `yes` only for a
+  defect the PR must not merge with: a bug, data loss, a security hole or a broken contract. Style,
+  naming, redundancy and refactors are `no`. Only blocking findings start another round.
 
 Optional fields:
 
-- `blocking` — `yes` | `no`, default `no`. `yes` only for a defect the PR must not merge with: a bug,
-  data loss, a security hole or a broken contract. Style, naming, redundancy and refactors are `no`.
+- `instances` - non-empty array of `"path:line"` or `"path:start-end"` strings: every place in the
+  change where the finding's defect class occurs, so one fix covers them all (pr-review).
+- `disposition` - `FIX` | `ESCALATE` | `DEFER` (pr-review, SKILL.md → Fix-first disposition).
 - `decidable_at` — `design` | `diff` | `both`. Signals whether the
   violation should have been caught at /challenge Phase 2 (`design`), is
   only visible post-code (`diff`), or both (policy at `design`,
@@ -134,10 +151,13 @@ Used by `pr-review` only, when a disposition fixed findings. One row per fixed f
 
 ````markdown
 ```REVIEW-FIXED
-- id: F-001
-  commit: 4d06a86
-  verification: |
-    example run under zsh, bash and sh reports exit=3; pre-commit and the skills suite exit 0
+[
+  {
+    "id": "F-001",
+    "commit": "4d06a86",
+    "verification": "example run under zsh, bash and sh reports exit=3; pre-commit and the skills suite exit 0"
+  }
+]
 ```
 ````
 
@@ -152,28 +172,41 @@ A transcript with no fixes has no `REVIEW-FIXED` block.
 
 ## REVIEW-LEDGER
 
-YAML block, emitted once at the end of every review response.
+JSON object, emitted once at the end of every review response.
 
 ````markdown
 ```REVIEW-LEDGER
-ledger:
-  phase: phase-0 | phase-1 | report
-  findings_total: 12
-  validated: 9
-  dismissed: 2
-  deferred: 1
-  critical: 1
-  confidence: LOW | MEDIUM | HIGH
-  plan_present: true | false
+{
+  "ledger": {
+    "phase": "report",
+    "findings_total": 12,
+    "validated": 9,
+    "dismissed": 2,
+    "deferred": 1,
+    "critical": 1,
+    "confidence": "HIGH",
+    "plan_present": true,
+    "round": 1,
+    "reviewed_sha": "4d06a86"
+  }
+}
 ```
 ````
 
 Rules:
 
+- `phase` is `phase-0`, `phase-1`, or `report`; `confidence` is LOW, MEDIUM, or HIGH.
+- `round` and `reviewed_sha` are required for `pr-review`, not `cleanup`. `round` is a JSON
+  integer from 1 to 3 (`pr-review` SKILL.md, Converge); `reviewed_sha` is the 7-40 character hex
+  `HEAD` when the round started, before its own fixes. The next round diffs from it, and
+  `validate.py --prior <previous transcript>` checks that `round` is one more and the sha moved.
+- Counts are JSON integers; `plan_present` is a JSON boolean (`true` or `false`).
+- `findings_total` counts rows across all findings arrays; `validated`, `dismissed`, and `deferred` count their respective statuses.
 - `findings_total == validated + dismissed + deferred`.
 - `confidence: HIGH` only if `phase == report`, validator exits 0, **and**
   `plan_present: true`. Without a linked plan, confidence ceiling is MEDIUM
   because architectural-drift findings cannot be fully assessed.
+- Use MEDIUM when the validator passes with warnings; LOW when it fails.
 - `critical` counts CRITICAL-severity validated findings; all must carry
   `proof:`.
 - `plan_present: true` means the PR body, linked tickets, or branch

@@ -16,35 +16,14 @@ DISTRO = os.environ.get("BOOTSTRAP_TEST_DISTRO", "Ubuntu-24.04")
 
 
 class WslBridge(unittest.TestCase):
-    def test_terminal_profile_launch_honors_home_and_inherited_windows_cwd(self):
-        with tempfile.TemporaryDirectory(prefix='bootstrap terminal cwd & ') as directory:
-            base = Path(directory)
-            env = dict(os.environ, LOCALAPPDATA=str(base / 'local'), BRIDGE_REPO=str(ROOT), BRIDGE_DISTRO=DISTRO)
-            code = ("$ErrorActionPreference='Stop'; "
-                    ". (Join-Path $env:BRIDGE_REPO 'windows/lib/host.ps1'); "
-                    ". (Join-Path $env:BRIDGE_REPO 'windows/lib/apps.ps1'); "
-                    "Set-BootstrapTerminalProfile -Distro $env:BRIDGE_DISTRO; "
-                    "$s=Get-Content -Raw (Join-Path $env:LOCALAPPDATA 'Microsoft/Windows Terminal/settings.json') | ConvertFrom-Json; "
-                    "$s.profiles.list | Where-Object guid -eq $s.defaultProfile | ConvertTo-Json -Compress")
-            result = subprocess.run(['pwsh', '-NoProfile', '-NonInteractive', '-Command', code],
-                                    env=env, capture_output=True, text=True)
-            self.assertEqual(result.returncode, 0, result.stderr)
-            profile = json.loads(result.stdout)
-            home = subprocess.check_output(['wsl.exe', '--distribution', DISTRO, '--cd', '~',
-                                            '--exec', '/bin/pwd'], text=True).strip()
-            self.assertEqual(profile['startingDirectory'], '\\\\wsl.localhost\\' + DISTRO + home.replace('/', '\\'))
-            self.assertTrue(profile['commandline'].endswith(' --exec zsh -l'))
-            self.assertNotIn(' --cd ', profile['commandline'])
-            # Exercise the real WSL cwd boundary without sourcing user startup files.
-            launch = profile['commandline'].rsplit('--exec', 1)[0] + '--exec /bin/pwd'
-            result = subprocess.run(launch, cwd=profile['startingDirectory'], capture_output=True, text=True)
-            self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertEqual(result.stdout.strip(), home)
-            inherited = base / 'inherited space & literal$'
-            inherited.mkdir()
-            result = subprocess.run(launch, cwd=inherited, capture_output=True, text=True)
-            self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertEqual(result.stdout.strip(), self.linux_path(inherited))
+    def test_dt_uses_linux_home_and_runtime_checks(self):
+        root = self.linux_path(ROOT)
+        result = subprocess.run(["wsl.exe", "--distribution", DISTRO, "--exec", "python3", "-B",
+                                 f"{root}/tests/dt/dt_platform_test.py", "WslReport", "-v"],
+                                capture_output=True, text=True, timeout=25)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("test_linked_command_checks_linux_base", result.stderr)
+        self.assertNotIn("skipped", result.stderr)
 
     def linux_path(self, path):
         script = ". (Join-Path $env:BRIDGE_REPO 'windows/lib/host.ps1'); ConvertTo-BootstrapWslPath -Distro $env:BRIDGE_DISTRO -Path $env:BRIDGE_PATH"
@@ -126,7 +105,7 @@ export PATH="$scratch/bin:/usr/bin:/bin"
 if [[ -n $4 ]]; then cp "$4" "$scratch/bin/jq"; chmod +x "$scratch/bin/jq"; fi
 if [[ -n $5 ]]; then export LD_LIBRARY_PATH="$5"; fi
 export BOOTSTRAP_OBSIDIAN_BASE="$2"
-bash "$1/bootstrap-wsl.sh" --add-vault "$3"
+python3 -B "$1/utils/tools/dt.py" vault add "$3"
 '''
             result = subprocess.run(["wsl.exe", "--distribution", DISTRO, "--exec", "bash", "-s", "--",
                                      self.linux_path(ROOT), self.linux_path(payload), self.linux_path(vault),

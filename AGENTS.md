@@ -1,10 +1,9 @@
 # dotfiles
 
-Mac terminal configuration and native Windows Terminal/WezTerm frontends over WSL.
+Mac terminal configuration and a native WezTerm frontend over WSL on Windows.
 An agent sets up a machine by reading `BOM.md` and reconciling it against what is installed.
 There is no installer to run; `bootstrap.sh` is a convenience for the deterministic parts.
 This file adds repo rules on top of the inherited global `~/AGENTS.md`.
-Global agent rules live in `agents/AGENTS.md` here; read it if your harness did not load it at startup.
 
 # Project Context
 
@@ -47,7 +46,7 @@ If requirements are ambiguous or conflict, state your assumption and ask before 
 - Project-specific: `./STANDARDS.md` (local, authoritative for this repo)
 - Agents: read the matching topic file before blocking on architectural questions; use `standards/PRE_FLIGHT.md` for blocker detection
 - Workflow gates: read `~/dotfiles/skills/onboard/WORKFLOW_GATES.md` at session start and phase transitions.
-- Planning-system IDs belong in commit messages and PR threads, never committed prose or code (see `STANDARDS.md`).
+- Planning-system IDs (ticket, gate, ADR and AP ids) are local bookkeeping: never in committed prose or code, commit messages or PR text; on GitHub refer to PR numbers only (see `STANDARDS.md`).
 
 ## Parallel work (git worktrees)
 
@@ -59,13 +58,15 @@ If requirements are ambiguous or conflict, state your assumption and ask before 
 - **No exception for quick, one-off, or corrective tasks.** A single `git checkout`/`git switch`/`git reset --hard` in the shared primary checkout is exactly as disruptive whether the task is large or small. If a task needs a different branch checked out, even briefly, cut a worktree for it.
 - Prefer harness-native isolation when already present; otherwise `git worktree add`. Full playbook: skill companion `onboard/WORKTREES.md` (or repo docs that mirror it).
 - `.agent-local/` is per checkout: handoffs, tickets, plans and `memory.md` belong in the primary checkout, and a worktree's copy dies with it (`git tidy` keeps such a worktree and names the files). The notes vault resolves through the primary's link (`notes-store-check`). Details: `onboard/WORKTREES.md`, "Local state and build output".
+- `/todo` waves give each ticket its own worktree, cut by the orchestrator from the feature branch tip; only the orchestrator writes the plan and tickets in `.agent-local/`, and builders commit on their own branch and report back. Harness subagent isolation is not relied on (`onboard/WORKTREES.md`, Subagent rules).
 
 ## What lives here
 
-- Authored config, edit these: `wezterm/`, `iterm2/`, `warp/`, `obsidian/`, `zsh/`, `git/`, `nvim/`, `vscode/`, `claude/`.
-- Runtime code, tested: `wezterm/lib/*.lua`, `wezterm/tmux/` (the Mac tmux backend), `iterm2/agent.py` and `iterm2/lib/`, `warp/lib/`, `wezterm/notify.sh`, `wezterm/opencode/`,
+- Authored config, edit these: `wezterm/`, `iterm2/`, `obsidian/`, `zsh/`, `git/`, `fresh/`, `vscode/`; the Claude theme is `theme/claude-orange.json`.
+- Runtime code, tested: `av/` (agent view: markdown/HTML pages that talk back to agent sessions), `wezterm/lib/*.lua`, `wezterm/tmux/` (the WezTerm tmux backend, Mac and Windows), `iterm2/agent.py` and `iterm2/lib/`, `wezterm/notify.sh`, `wezterm/opencode/`,
+  `rex/` (the opt-in Rex frontend, set up by `dt setup --rex`; its helper is `wsl/rex_commands.py`),
   `wsl/` (the Ubuntu side every Windows frontend attaches to; `bootstrap-wsl.sh` sets it up), `windows/lib/`,
-  `harness/` (the one writer of the keys this repo owns in agent configs) and `lib/packs.sh` (macOS and WSL).
+  `harness/` (the one writer of the keys this repo owns in agent configs) and `utils/lib/packs.sh` (macOS and WSL).
 - Facts, read on setup or when asked what drifted: `BOM.md`, `Brewfile`, `vscode/extensions.txt`.
 - Terminal behavior map and known gaps: `PARITY.md`.
 
@@ -74,10 +75,10 @@ If requirements are ambiguous or conflict, state your assumption and ask before 
 - iTerm2 and WezTerm are interchangeable: iTerm2 for maturity, WezTerm because it is native on Windows.
   A shortcut or behavior change lands in `iterm2/lib/iterm_profile.py` and `wezterm/lib/` in the same change, or it is not done.
   A gap one terminal cannot close is named in `PARITY.md`, never left implicit.
-- Warp is opt-in on Mac and best effort: a behavior change updates `warp/lib/warp_config.py` or names the Warp gap in `PARITY.md`.
-  Opt-in frontends carry a keep-or-remove date in `PARITY.md`; a new frontend starts there.
-  `tools/terminal_bindings.py` rejects a shortcut behavior with neither a Warp record nor a Warp gap.
-- Windows supports both Windows Terminal with WSL/tmux and native WezTerm with WSL. Frontend adapters own UI behavior; shared Linux process, lease and agent policies live in `wsl/`. Mac-only behavior is marked in `BOM.md`.
+- Opt-in frontends carry a keep-or-remove date in `PARITY.md`; a new frontend starts there.
+  `utils/tools/terminal_bindings.py` rejects a shortcut behavior with neither a record nor a gap in every target.
+- Windows supports native WezTerm with WSL (Herdr default, tmux and native backups). Frontend adapters own UI behavior; shared Linux process, lease and agent policies live in `wsl/`. Mac-only behavior is marked in `BOM.md`.
+- `bin/` and `config/` hold what this repo installs for the user (scripts, git guards, rule files); `utils/` is for internal helpers that are never copied out. A new installed file goes in the first two (see `docs/decisions/setup-packs.md`).
 - Never commit third-party plugin code, themes, plists, sessions, secrets or planning dirs.
   One exception: `obsidian/snippets/AnuPpuccin-extended-colorschemes.css` (upstream copy, see `BOM.md`).
 - Each tool keeps its own theme on purpose (Catppuccin terminals, AnuPpuccin Obsidian, Monokai Dimmed VS Code, Claude orange): the color says which tool is in front.
@@ -91,21 +92,40 @@ If requirements are ambiguous or conflict, state your assumption and ask before 
 Read `BOM.md` top to bottom and reconcile each section.
 Ask before replacing a file that exists and differs; link or install what is missing without asking.
 Say when an edit is already live on this machine through a link.
-When reconciling an existing machine, follow `docs/operations.md#agent-assisted-settings-migration` before editing local settings or switching runtimes.
+When reconciling an existing machine, follow `docs/dt.md#settings-migration` before editing VS Code settings; for general toolchain migration use `mise` commands directly (see `docs/setup.md`).
 
 ## Tests
 
-Static analysis: `pre-commit run -a` (gitleaks, ruff, mypy, shellcheck); hooks block commits once `pre-commit install` has run.
-`tests/run.sh` runs everything (bootstrap, iTerm2, Warp, WezTerm, WSL, then skills suites); each `*_test.sh` also runs alone.
-Every suite ends `pass`, `fail` or `skip <suite>: <reason>`; `--strict` turns a missing-prerequisite skip into a failure, so CI runs it that way.
+Static analysis: `pre-commit run -a` (gitleaks, ruff, mypy, the `edit-check` ratchet, shellcheck, selene); hooks block commits once `pre-commit install` has run.
+Edit loop: the post-edit hook reports lint and type findings on the lines you just changed; fix them from that output instead of rerunning the linters.
+Edit loop: run the test file you changed, `uv run pytest -q -p no:xdist <file>`; `-m pure` narrows it to in-process tests where the file has them; the root `conftest.py` fails a `pure` test that starts a process.
+Fast gate: `tests/run.sh --fast` runs every suite without the `slow` and `e2e` tiers and without the wsl and windows suites; suites run at the same time, and the target is 30 s on an M4 Max (not enforced; `--durations=30` on the pytest runs names what to tier when it drifts).
+`slow` marks a test that needs real git hooks, a tmux or mux server, a wall-clock timeout or an installer run; mark one that takes over 1 s that way.
+`--changed` keeps the slow tests of every group it selects, so a change to a path they cover still runs them; `--fast` is the explicit way to skip them.
+Process starts are the cost here (about 7 ms each, and spawn throughput stops scaling at 4 workers), so drive logic in-process (`DtCase.dt` does) and build fixtures once.
+Ticket loop: `tests/run.sh --changed` (`--changed=HEAD` on a branch that holds a whole plan, so earlier tickets' paths drop out) runs what `tests/suites.toml` maps the change to and leaves out the `e2e` tier (a `bootstrap.sh` run or a real external tool; `--e2e` keeps it for the selected files); this is what "the suites covering your files" means here.
+`python3 -B tests/scope.py` prints the plan in under a second.
+A new pytest file goes in its group's directory, a new top-level path needs a map entry, or `tests/repo/suites_map_test.py` fails.
+`tests/run.sh --strict` runs once per PR, before `pr-create`, as `longrun.sh start strict --serial strict:2 -- tests/run.sh --strict`: the `strict` queue runs two such jobs per host at a time (three or more full suites overlapping is what makes the tmux and lease tests flake; drop to `strict:1` if they start failing in queued runs); never run `tests/run.sh` or `--skills` inside a ticket.
+Its suites overlap, so it takes as long as the slowest (about 2.5 min).
+A test that depends on wall-clock load carries `@pytest.mark.timing` and a reason in `tests/timing-tests.toml`; `--changed` leaves it out and plain and `--strict` runs keep it (2026-11-09).
+Push gate: a pre-push hook (`utils/tools/push_gate.py`) refuses a non-main branch push until this checkout's `.agent-local/logs` holds a finished longrun log for the pushed tree.
+A push whose changed paths `tests/scope.py` maps to a subset of groups may show a finished `tests/run.sh --changed=origin/main` log; a path in `everything` or one no group covers needs `tests/run.sh --strict`.
+A failing log counts only when every test failure is listed, with a reason and follow-up, in `tests/known-failures.toml`.
+Known limits: the gate reads `tests/suites.toml` from the working tree, not the pushed sha, and a `--changed` log whose selected suite skipped for a missing prerequisite still passes (`--strict` turns that skip into a failure).
+`tests/run.sh` runs everything (bootstrap, iTerm2, WezTerm, WSL, Windows, skills suites), all tiers.
+A group's `files` table lives in `tests/suites.d/<group>.toml`, not `tests/suites.toml`, so new test files do not conflict.
+Every suite ends `pass`, `fail` or `skip <suite>: <reason>`; `--strict` turns a missing-prerequisite skip (`missing: ...`) into a failure.
 `tests/live.sh` runs the installed-agent tests (`wsl/tests/*_live.py`) one module at a time, skipping a module when a tool it names is not on PATH; it is the only runner that executes them.
-The WSL suite is Linux only (`wsl/tests/run.sh`, also CI); the skills suite runs in CI too; `windows/tests` needs PowerShell and runs on Windows by hand.
+The `wsl` (`wsl/tests/run.sh`) and `windows` (`windows/tests/run.ps1`) suites run natively on Linux; elsewhere they run in a throwaway Ubuntu container (`tests/container/run.sh`), one at a time across agents through a host-wide lock.
+The container needs a running Docker engine, which `--strict` requires; `--fast` leaves both container suites out.
+Native-only Windows tests and the `wsl.exe` boundary still run by hand on Windows.
 Pytest and xdist come from the `dev` group in `pyproject.toml` and run on the system `python3`: `uv run pytest` runs the testpaths there (`tests/`, `harness/tests/`), `-n auto` for parallel, `--lf` to rerun failures.
 New bootstrap tests are `tests/bootstrap/*_test.py` files on the `sandbox` fixture in `tests/bootstrap/conftest.py`, not new `*_test.sh`; `run_bootstrap` collects them with no edit.
-`tests/run.sh --changed[=REF]` runs only what `tests/suites.toml` maps a change to (`tests/scope.py --paths <p>` shows why); a new pytest file goes in its group's directory under `tests/`, and a new top-level path needs a map entry, or `tests/repo/suites_map_test.py` fails.
 Terminal-agnostic tests go in `tests/`, never under a terminal's folder.
 Runtime integration tests need mise and zsh; they use local synthetic Node installs, not downloads.
-From WezTerm, use `env -u WEZTERM_PANE tests/run.sh`; the iTerm2 notification tests inherit that variable.
+Tests never inherit the caller's pane variables or locations that win over HOME (`CLAUDE_CONFIG_DIR`, `XDG_*`): `tests/caller_env.txt` lists them, every runner drops them through `tests/host_env.sh` and a bare pytest through the root `conftest.py`; a new runner sources it too (2026-11-12).
+The notify suites also read the live appearance file; run them in dark mode (2026-11-06).
 Tests cover runtime code; do not add tests for one-time setup steps.
 Set `WEZTERM_TEST_PWSH` to a PowerShell executable to run the Windows argument and directory integration checks.
 Without it, the Lua parity suite reports that PowerShell execution was skipped.
@@ -117,10 +137,12 @@ Standing rules; the history behind each is in `docs/decisions.md`.
 
 - README: touch it only when an existing line becomes wrong.
 - One-time machine setup gets no second wrapper CLI or one-off knobs; facts go in `BOM.md`.
+- After the first bootstrap run every command is `dt`: a new setup or admin action is a `dt` subcommand over a `utils/lib/` function, never a bootstrap flag.
 - No version pins or download scripts for tools Homebrew ships; declare them in the Brewfile.
-- WezTerm stays as the Windows fallback terminal; don't propose retiring it.
-- Packs (`lib/packs.sh`, `work_template/`) stay; base is generic and packs graft on.
-- No macOS CI job; the Mac gate is `tests/run.sh --strict` run locally.
+- WezTerm is the only terminal on Windows; don't propose retiring it.
+- Packs (`utils/lib/packs.sh`, `work_template/`) stay; base is generic and packs graft on.
+- No hosted CI; the gate is `tests/run.sh --strict` run locally, Linux and PowerShell parts in the container.
+- Test retirement follows [testing strategy](skills/standards/ARCHITECTURE.md#testing-strategy); cost-tiering method is in `skills/tdd/TEST_CRAFT.md#fast-suites`, measured history in `docs/decisions.md`.
 - tmux flake: `test_tmux_exit` fails about 1 run in 5 on tmux 3.4 (a dead pane's process is never reaped, so no exit status); rerun before debugging.
 - Notes store: `.agent-local/notes` in the primary checkout links to `~/notes/dotfiles` (WSL: `/mnt/c/Users/<user>/notes/dotfiles`); worktrees reach it through `notes-store-check`; recreate the link, never a second copy (`BOM.md`, "Per-project notes store").
 
@@ -130,10 +152,10 @@ Standing rules; the history behind each is in `docs/decisions.md`.
 |---|---|
 | Edit `wezterm/` | `wezterm/docs/api-gotchas.md` |
 | Edit `iterm2/` | `iterm2/README.md` |
-| Edit `warp/` | `warp/README.md` |
+| Edit `rex/` | `PARITY.md`, "Rex (opt-in)", and the header of `rex/init.lua` |
 | Edit `obsidian/` or `zsh/` | the header of the file you edit (`zsh/zshrc`) |
-| Change a shortcut | `PARITY.md`, `docs/terminal-bindings.md` |
+| Change a shortcut | `PARITY.md`, `docs/terminal-bindings/index.md` |
 | Windows or WSL | `WINDOWS_FOOTGUNS.md`, `docs/windows.md` |
-| Set up or reconcile a machine | `BOM.md`, then `docs/operations.md` for migration |
-| After a pull, or find drift | `dt` (`dt --json` for agents); `docs/operations.md#after-a-pull-dt`; `./bootstrap.sh --status` until it is retired |
-| Run tests | `tests/run.sh`, the Tests section |
+| Set up or reconcile a machine | `BOM.md`, then `docs/setup.md` for bootstrap and drift checks |
+| After a pull, or find drift | `dt` (`dt --json` for agents); `docs/dt.md` for mode details |
+| Run tests | `tests/run.sh --changed`, then the Tests section |

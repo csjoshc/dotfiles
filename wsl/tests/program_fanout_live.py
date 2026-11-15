@@ -8,6 +8,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from typing import cast
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -43,7 +44,7 @@ class ProgramFanoutLive(unittest.TestCase):
         self.check_fanout(None)
 
     def check_fanout(self, failure):
-        treehouse = shutil.which('treehouse')
+        treehouse = cast(str, shutil.which('treehouse'))
         self.assertIsNotNone(treehouse, 'run in the configured WSL environment')
         with tempfile.TemporaryDirectory(prefix='bootstrap program fanout ') as temporary:
             root = Path(temporary)

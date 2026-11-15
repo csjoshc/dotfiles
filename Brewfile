@@ -9,25 +9,44 @@ brew "fzf"
 brew "zoxide"
 brew "zsh-autosuggestions"
 brew "zsh-syntax-highlighting"
-brew "neovim"
-brew "tree-sitter-cli"
+# Argument completer; zsh/zshrc sources it after compinit so its compdefs shadow stock ones.
+brew "carapace"
 brew "treehouse"
-# The Mac WezTerm backend (wezterm/lib/tmux_frontend.lua): tmux owns panes, tabs and agent status.
+# Mac WezTerm backends (wezterm/lib/frontend.lua): Herdr is the default, tmux the explicit backup.
+# Chafa encodes Kitty graphics for inline images under Herdr.
+brew "herdr"
+brew "chafa"
 brew "tmux"
 brew "git-lfs"
-brew "just"
 brew "yq"
 # Homebrew is the only uv install; a copy from uv's own installer in ~/.local/bin would shadow it.
 brew "uv"
 brew "mise"
 brew "pre-commit"
 brew "gitleaks"
+# Credential stores are sops dotenv files unlocked by an age key on this machine (bin/secrets.py).
+brew "sops"
+brew "age"
 # Pre-commit static analysis (language: system hooks). mypy comes from uv (uv tool install mypy).
 brew "ruff"
 brew "shellcheck"
+brew "lua"
+brew "selene"
 brew "starship"
+# Terminal editor (binary `fresh`); config and themes are linked from fresh/.
+brew "fresh-editor"
+
+# av: rendered markdown pages (cmark-gfm).
+brew "cmark-gfm"
 # Browser automation for agents, a CLI; replaces the chrome-devtools and playwright MCP servers.
 brew "agent-browser"
+# Links ~/dotfiles/skills into every agent's skill root (config/skillshare.yaml); utils/lib/skills.sh drives it.
+brew "skillshare"
+# Builds Freebuff with the Herdr reporter (freebuff/build-herdr.sh); WSL downloads its own.
+brew "bun"
+# OpenCode CLI (binary `opencode`). A third-party tap: a new Mac runs `brew trust anomalyco/tap` first (BOM.md).
+tap "anomalyco/tap"
+brew "anomalyco/tap/opencode-v2"
 
 # WezTerm (wezterm@nightly) is opt-in on Mac: ./bootstrap.sh --wezterm. OMP is not a cask; bootstrap.sh installs it.
 cask "font-jetbrains-mono-nerd-font"

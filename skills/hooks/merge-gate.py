@@ -9,24 +9,32 @@ Blocks, for main/master/dev:
 - GitHub MCP merge_pull_request, enable_auto_merge, APPROVE reviews, and file writes to them
 - git push to them (bare, HEAD, --all/--mirror, globs, deletes)
 - on them: merge, cherry-pick, rebase, am, revert, and a pull that can merge
+  (merge and pull pass where the repo's reference-transaction hook runs bin/guard/protect-refs.sh,
+  which refuses them itself; a repo without that hook keeps the text rule)
 - elsewhere: branch -f/-M/-C, checkout -B, switch -C, update-ref, fetch|pull x:main
 - setting core.hooksPath (git -c, GIT_CONFIG_* env, git config), which skips the local hooks
+  (env includes the map Devin's exec passes beside the command; so does SKIP= below); reading it passes
 The same typed into a process (Devin write_to_process; unreadable key mixes block).
 The same inside sh -c, eval, xargs or `side-pane.sh run` text (matched unblanked), inside
 double-quoted $(...) or backticks, and via a full git path.
-gh matches bare, quoted, or behind any path ending in /gh (/opt/homebrew/bin/gh, ~/.local/bin/gh,
-$HOME/bin/gh). A path-qualified gh skips the git/gh-guard.sh wrapper, so this gate is the only
-guard there. Other words (ghc, gh-foo, a gh/ directory) do not match.
+gh (or gh.exe) matches bare, quoted, backslash-escaped, or behind any path ending in /gh
+(/opt/homebrew/bin/gh, ~/.local/bin/gh, $HOME/bin/gh). A path-qualified gh skips the
+git/gh-guard.sh wrapper, so this gate is the guard there; the cc-safety-net gh-gate rulebook also
+blocks a plain pr merge, not the API routes. Other words (ghc, gh-foo, a gh/ directory) do not match.
+A quoted single word (a route, a subcommand, a flag) is read as the shell passes it; quoted prose is not.
+A redirect and its target are no arguments: `git push > log 2>&1` is a bare push of the current branch.
 Allowed: a <<'EOF' body that a plain cat or tee copies out, unless a pipe, (...), {...},
 backtick, comment or line continuation could route it to a shell; other bodies are checked.
 Allowed: git pull --ff-only|--rebase, and --abort/--quit/--continue/--skip.
-Allowed: a lone `side-pane.sh stage '<cmd>'`, which types cmd unrun for the user to run.
+Allowed: a lone `side-pane.sh stage '<cmd>' ['<cmd>' ...]`; it types the commands unrun.
 Out of scope: programs that call git or the API themselves, and git reset --hard.
 Also blocks (own message, not the merge advice):
 - git switch/checkout that moves the primary checkout off main/master (a linked worktree is fine)
 - git add -f/--force of local planning dirs (.agent-local/, .plan/, .tickets/, .handoff/)
 - skipping hooks: --no-verify on any git call, commit -n, and a SKIP=<ids> prefix (pre-commit)
-A git probe that times out blocks (fail closed).
+A git probe that fails or outlasts PROBE_BUDGET blocks (fail closed), saying to retry.
+Calls no rule can match (no git or gh in the command, no gated MCP tool) exit before any parsing;
+adapters/omp and adapters/opencode skip spawning this gate for them with the same test.
 """
 from __future__ import annotations
 
@@ -34,15 +42,17 @@ import json
 import os
 import re
 import shlex
-import subprocess
 import sys
+import time
+from collections.abc import Iterator
 
 PROTECTED = {"main", "master", "dev"}
 # A `/` before gh makes it path-qualified (/opt/homebrew/bin/gh, ~/.local/bin/gh, $HOME/bin/gh),
 # and a quote after it closes a quoted path; neither matches ghc, gh-foo or a gh/ directory.
-GH = r"(?:^|[;&|(\'\"`/]|\s)gh[\'\"]?(?:\s+-{1,2}\S+(?:\s+[^-\s]\S*)?)*\s+"
-# A quoted gh word (`'gh'`, `"$HOME/.local/bin/gh"`) is a command, so blanking must keep it.
-QUOTED_GH = re.compile(r"""(['"])(?:[^\s'"]*/)?gh\1""")
+GH = r"(?:^|[;&|(\'\"`/\\]|\s)gh(?:\.exe)?[\'\"]?(?:\s+-{1,2}\S+(?:\s+[^-\s]\S*)?)*\s+"
+# A quoted gh word (`'gh'`, `"/opt/my tools/gh"`) is a command, so blanking must keep it; only a
+# path-looking one may hold spaces, so quoted prose that ends in /gh is still blanked.
+QUOTED_GH = re.compile(r"""(['"])(?:[~$/][^'"]*/|[^\s'"]*/)?gh(?:\.exe)?\1""")
 # Matched against the command with quoted text blanked, so `echo 'gh pr merge'` passes.
 PATTERNS = [
     (re.compile(GH + r"pr\s+merge(?:\s|$)"), "gh pr merge"),
@@ -60,10 +70,19 @@ GH_GRAPHQL = re.compile(GH + r"api\s+graphql\b")
 GRAPHQL_MUTATION = re.compile(
     r"\b(?:mergePullRequest|enablePullRequestAutoMerge)\b|addPullRequestReview[^;&|]*APPROVE")
 QUOTED = re.compile(r"'[^']*'|\"(?:\\.|[^\"\\])*\"")
+# One argument with nothing the shell would act on: a route, a subcommand, a flag, a number.
+PLAIN_WORD = re.compile(r"[\w./:=@%+,~{}?-]+")
+# A redirect outside quotes, with its target: `> log`, `2>&1`, `&>log`, `>> log`, `< in`, `<<'EOF'`.
+# Quoted strings and escapes come first so a `>` inside them is skipped whole. A leading number is a
+# file descriptor only when it starts a word and touches the operator.
+REDIRECT = re.compile(
+    r"'[^']*'|\"(?:\\.|[^\"\\])*\"|\\."
+    r"|(?:(?<![^\s])\d+)?(?:&>>?|[<>]{1,3}[|&-]?)\s*(?:'[^']*'|\"(?:\\.|[^\"\\])*\"|\\.|[^\s'\"<>|&;()])*")
 # Double quotes still run $(...) and backticks, so those strings are never blanked.
 SUBSTITUTION = re.compile(r"\$\(|`")
 # Single quotes only, so nothing expands on the agent's side; side-pane.sh refuses newlines too.
-STAGE_ONLY = re.compile(r"^\s*[\w~./-]*side-pane\.sh\s+stage\s+'[^'\n\r]*'\s*$")
+# One or more quoted args: each is one command, and the script joins them with && into one pane.
+STAGE_ONLY = re.compile(r"^\s*[\w~./-]*side-pane\.sh\s+stage\s+(?:'[^'\n\r]*'\s*)+$")
 STAGE_HINT = "~/dotfiles/skills/shared/scripts/side-pane.sh stage '<cmd>'"
 # A heredoc opener; quoted strings and escapes are skipped whole so an opener inside them is
 # not one. $'...' goes first because its \' does not end the string.
@@ -78,6 +97,12 @@ MCP_BLOCKED = {"merge_pull_request", "enable_auto_merge"}
 # GitHub MCP tools that commit straight to args["branch"], skipping review.
 MCP_BRANCH_WRITERS = {"push_files", "create_or_update_file", "delete_file"}
 MCP_KNOWN = MCP_BLOCKED | MCP_BRANCH_WRITERS | {"pull_request_review_write"}
+# Every shell rule needs a git word or gh text. The shell drops quotes and escapes before it
+# runs a word (g'i't is git), so they are dropped before looking. merge-gate-filter.sh and the
+# OMP and OpenCode adapters skip the gate on this same test: a rule without either word must
+# change them too.
+GATED_WORD = re.compile(r"git|gh")
+SHELL_QUOTING = re.compile(r"\\\n|['\"\\]")
 
 
 LINE_END = re.compile(r"<(?:CR|LF)>")
@@ -88,9 +113,16 @@ PRE_COMMIT_SKIP = re.compile(r"SKIP=\S")  # pre-commit's per-hook opt-out; an em
 NO_VERIFY = re.compile(r"--no-veri(?:fy?)?")
 # commit short options that take the rest of their cluster as a value, so `-uno` holds no -n.
 COMMIT_VALUE_SHORTS = set("mFCctSu")
-GIT_TIMEOUT = 1  # seconds per git probe; the hook's own budget is 5s
+# Seconds for all git probes of one call together. Startup plus probes must end inside the 5 s hook
+# timeout: a killed gate explains nothing, and without onFailure: block Claude Code runs the call.
+PROBE_BUDGET = 3.0
+STARTED = time.monotonic()
 # History-moving commands that import other work into the current branch.
 LOCAL_MERGERS = {"merge", "cherry-pick", "rebase", "am", "revert"}
+# The ref guard refuses these two before git writes the tree, for any caller, so a repo that has it
+# needs no guess from the command text. The other mergers change the tree before any hook runs.
+GIT_REFUSES_FIRST = {"merge", "pull"}
+SHARED_REF_GUARD = "~/.config/git/protect-refs"  # what git/template/hooks/reference-transaction runs
 CONTINUATIONS = {"--abort", "--quit", "--continue", "--skip"}
 SYNC_SAFE = {"--ff-only", "--rebase", "-r"}  # pull forms that cannot create a merge commit
 
@@ -145,28 +177,48 @@ def without_data_heredocs(command: str) -> str:
     return command if ROUTES.search("".join(skeleton)) else "".join(kept)
 
 
-def _git(repo: str, *args: str) -> str | None:
-    """Stdout of a git probe, '' when git fails, None on timeout (callers fail closed)."""
+class ProbeFailed(Exception):
+    """A git probe could not answer, so the call is blocked unchecked (fail closed)."""
+
+
+def _git(repo: str, *args: str) -> str:
+    """Stdout of a git probe, '' when git exits non-zero; ProbeFailed when it cannot answer."""
+    import subprocess  # here, not at the top: ~14 ms of startup most calls never need
+
     try:
         proc = subprocess.run(["git", "-C", repo, *args], check=False, capture_output=True,
-                              text=True, timeout=GIT_TIMEOUT)
-    except (OSError, subprocess.TimeoutExpired):
-        return None
+                              text=True, timeout=PROBE_BUDGET - (time.monotonic() - STARTED))
+    except subprocess.TimeoutExpired as exc:
+        raise ProbeFailed(f"git did not answer within {PROBE_BUDGET:g} s "
+                          "(the machine may be busy)") from exc
+    except OSError as exc:
+        raise ProbeFailed(f"git could not run ({exc.strerror})") from exc
     return proc.stdout.strip() if proc.returncode == 0 else ""
 
 
-def git_commands(command: str, cwd: str):
+def _without_redirects(segment: str) -> str:
+    """The command text minus redirects and their targets, which are no arguments of the command.
+
+    `git push > log 2>&1` is a bare push; read as arguments, `>` was the remote and `log` the refspec.
+    """
+    return REDIRECT.sub(lambda m: m.group(0) if m.group(0)[0] in "'\"\\" else " ", segment)
+
+
+def git_commands(command: str, cwd: str,
+                 env: tuple[str, ...] = ()) -> Iterator[tuple[str, str, list[str], str | None]]:
     """Yield (repo, subcommand, args, switched_to) for each git call in a shell command line.
 
-    Quoted text handed to a shell (`bash -c "git merge x"`) is parsed recursively.
+    Quoted text handed to a shell (`bash -c "git merge x"`) is parsed recursively. `env` holds
+    KEY=value words the tool sets for the whole command, checked like a prefix on every git call.
     """
     switched = None  # branch a prior `git checkout|switch` in this command moved to
     if SHELL_WRAPPER.search(command):
         for quoted in QUOTED.findall(command):
             if "git" in quoted:
-                yield from git_commands(quoted[1:-1], cwd)
+                yield from git_commands(quoted[1:-1], cwd, env)
     # Substitutions, subshells and backticks run their own commands, so their edges split too.
     for segment in re.split(r"&&|\|\||[;|\n`()]|[$<>]\(", command):
+        segment = _without_redirects(segment)
         try:
             words = shlex.split(segment)
         except ValueError:
@@ -178,7 +230,7 @@ def git_commands(command: str, cwd: str):
         if at is None:
             continue
         rest, repo = words[at + 1:], cwd
-        for assignment in words[:at]:  # GIT_CONFIG_KEY_0=core.hooksPath git ..., SKIP=ruff git ...
+        for assignment in (*env, *words[:at]):  # GIT_CONFIG_KEY_0=core.hooksPath git ..., SKIP=ruff git ...
             if GIT_CONFIG_ENV.match(assignment):
                 yield repo, "-c", [assignment], switched
             elif PRE_COMMIT_SKIP.match(assignment):
@@ -197,20 +249,47 @@ def git_commands(command: str, cwd: str):
             switched = names[0] if names else switched
 
 
-def overrides_hooks(command: str, cwd: str) -> bool:
+# git config options whose next word is their own value, not the key's.
+CONFIG_VALUE_OPTIONS = {"-f", "--file", "--blob", "--type", "--default", "--value", "--url", "--comment"}
+CONFIG_WRITES = {"--add", "--replace-all", "--unset", "--unset-all"}
+CONFIG_READS = {"--get", "--get-all", "--get-regexp", "--list", "-l"}
+
+
+def _sets_hooks_path(args: list[str]) -> bool:
+    """A `git config` call that writes core.hooksPath. A read is not one: the bare key, `get`, --get,
+    --show-origin, with or without a scope or file option."""
+    flags, words, skip = set(), [], False
+    for word in args:
+        if skip:
+            skip = False
+        elif word.startswith("-"):
+            flags.add(word.split("=")[0])
+            skip = word in CONFIG_VALUE_OPTIONS
+        else:
+            words.append(word)
+    key = next((i for i, w in enumerate(words) if w.lower() == "core.hookspath"), None)
+    if key is None:
+        return False
+    if flags & CONFIG_WRITES or words[0] in {"set", "unset"}:
+        return True
+    if flags & CONFIG_READS or words[0] == "get":
+        return False
+    return len(words) > key + 1  # the old form: a value after the key writes it
+
+
+def overrides_hooks(command: str, cwd: str, env: tuple[str, ...] = ()) -> bool:
     """Setting core.hooksPath (-c, env or git config) points git at a hook-less directory."""
-    for _, sub, args, _ in git_commands(command, cwd):
+    for _, sub, args, _ in git_commands(command, cwd, env):
         if sub == "-c" and "core.hookspath" in args[0].lower():
             return True
-        reading = {"--get", "--get-all", "--get-regexp", "--list", "-l"} & set(args)
-        if sub == "config" and not reading and any(a.lower() == "core.hookspath" for a in args):
+        if sub == "config" and _sets_hooks_path(args):
             return True
     return False
 
 
-def skips_verify(command: str, cwd: str) -> bool:
+def skips_verify(command: str, cwd: str, env: tuple[str, ...] = ()) -> bool:
     """--no-verify on any git call, commit -n, or SKIP=<ids>: each runs git without its hooks."""
-    for _, sub, args, _ in git_commands(command, cwd):
+    for _, sub, args, _ in git_commands(command, cwd, env):
         if sub == "SKIP":
             return True
         for word in args:
@@ -230,8 +309,8 @@ def _dest(spec: str) -> str:
     return spec.lstrip("+").split(":")[-1].removeprefix("refs/heads/")
 
 
-def _current(repo: str, switched: str | None) -> str | None:
-    """Current branch, or None when it cannot be told (callers fail closed)."""
+def _current(repo: str, switched: str | None) -> str:
+    """Current branch; '' when git cannot tell (no repo, unborn HEAD)."""
     return switched or _git(repo, "rev-parse", "--abbrev-ref", "HEAD")
 
 
@@ -281,11 +360,9 @@ PLANNING_DIR = re.compile(r"(?:^|/)\.(?:agent-local|plan|tickets|handoff)(?:/|$)
 BRANCH_CREATING = {"b", "B", "c", "C", "d"}  # short flags: new branch or detach, both leave
 
 
-def _is_primary(repo: str) -> bool | None:
-    """True for the primary checkout, False for a linked worktree or non-repo, None on timeout."""
+def _is_primary(repo: str) -> bool:
+    """True for the primary checkout, False for a linked worktree or non-repo."""
     out = _git(repo, "rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir")
-    if out is None:
-        return None
     lines = out.splitlines()
     return len(lines) == 2 and lines[0] == lines[1]
 
@@ -309,13 +386,7 @@ def leaves_primary_main(command: str, cwd: str) -> bool:
                                                             "--force-create"})
         if not creating and not (names and names[0] not in HOME_BRANCHES):
             continue
-        primary = _is_primary(repo)
-        if primary is False:
-            continue
-        current = switched or _git(repo, "rev-parse", "--abbrev-ref", "HEAD")
-        if primary is None or current is None:
-            return True
-        if current not in HOME_BRANCHES:
+        if not _is_primary(repo) or _current(repo, switched) not in HOME_BRANCHES:
             continue
         if creating or _names_a_ref(repo, names[0]):
             return True
@@ -335,15 +406,37 @@ def force_adds_planning(command: str, cwd: str) -> bool:
     return False
 
 
+def _ref_guarded(repo: str) -> bool:
+    """True when git runs bin/guard/protect-refs.sh on this repo's ref updates.
+
+    The hook path follows core.hooksPath and linked worktrees. The hook is a stub that runs the guard
+    linked under ~/.config/git, so both must be runnable. A probe that cannot answer counts as no
+    guard, so the text rule stays on.
+    """
+    if not os.access(os.path.expanduser(SHARED_REF_GUARD), os.X_OK):
+        return False
+    try:
+        hook = _git(repo, "rev-parse", "--path-format=absolute", "--git-path", "hooks/reference-transaction")
+    except ProbeFailed:
+        return False
+    if not hook or not os.access(hook, os.X_OK):
+        return False
+    try:
+        with open(hook, errors="replace") as stub:
+            return "protect-refs" in stub.read()
+    except OSError:
+        return False
+
+
 def moves_protected(command: str, cwd: str) -> bool:
     """Any local way to land unreviewed work on a protected branch (push is checked apart)."""
     for repo, sub, args, switched in git_commands(command, cwd):
         if _moves_ref(sub, args):
             return True
-        if _imports_history(sub, args):
-            branch = _current(repo, switched)
-            if branch is None or branch in PROTECTED:
-                return True
+        if _imports_history(sub, args) and _current(repo, switched) in PROTECTED:
+            if sub in GIT_REFUSES_FIRST and _ref_guarded(repo):
+                continue
+            return True
     return False
 
 
@@ -366,11 +459,15 @@ def _mcp_tool(name: str) -> str:
 
 
 def _blank(quoted: re.Match[str]) -> str:
-    """'' for quoted text, except what still runs: a quoted gh word or a double-quoted $(...)."""
+    """'' for quoted text, except what still runs: a quoted gh word or a double-quoted $(...).
+
+    A quoted single word loses only its quotes, as it does in the shell: `gh api 'repos/o/r/pulls/5/merge'`
+    and `gh 'pr' merge` are the same calls unquoted. Prose has spaces and is still blanked.
+    """
     text = quoted.group(0)
     if QUOTED_GH.fullmatch(text) or (text[0] == '"' and SUBSTITUTION.search(text)):
         return text
-    return "''"
+    return text[1:-1] if PLAIN_WORD.fullmatch(text[1:-1]) else "''"
 
 
 def reason(payload: dict) -> str | None:
@@ -395,6 +492,8 @@ def reason(payload: dict) -> str | None:
         command = args.get("command") or args.get("cmd") if isinstance(args, dict) else None
     if not isinstance(command, str) or (tool != "write_to_process" and STAGE_ONLY.match(command)):
         return None
+    if not GATED_WORD.search(SHELL_QUOTING.sub("", command)):
+        return None
     # The GraphQL check reads the original: `gh api graphql -F query=@- <<'EOF'` sends its body.
     full, command = command, without_data_heredocs(command)
     bare = command if SHELL_WRAPPER.search(command) else QUOTED.sub(_blank, command)
@@ -410,11 +509,14 @@ def reason(payload: dict) -> str | None:
                   or os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd())
     tool_dir = args.get("workdir") or args.get("cwd")
     cwd = os.path.join(session, os.path.expanduser(str(tool_dir))) if tool_dir else session
+    # Devin's exec sets env beside the command, where SKIP= or GIT_CONFIG_* never shows in its text.
+    tool_env = args.get("env")
+    env = tuple(f"{k}={v}" for k, v in tool_env.items()) if isinstance(tool_env, dict) else ()
     if pushes_to_protected(command, cwd):
         return "git push to a protected branch"
-    if overrides_hooks(command, cwd):
+    if overrides_hooks(command, cwd, env):
         return "overriding core.hooksPath"
-    if skips_verify(command, cwd):
+    if skips_verify(command, cwd, env):
         return ("skipping git hooks (--no-verify, commit -n or SKIP=); fix what the hook "
                 "reports instead")
     if leaves_primary_main(command, cwd):
@@ -434,7 +536,17 @@ def main() -> int:
         payload = json.load(sys.stdin)
     except (json.JSONDecodeError, ValueError):
         return 0
-    found = reason(payload) if isinstance(payload, dict) else None
+    try:
+        found = reason(payload) if isinstance(payload, dict) else None
+    except ProbeFailed as exc:
+        print(f"BLOCKED [merge-gate]: {exc}, so this call was not checked. Nothing ran; retry the "
+              "same command. If it keeps failing, ask the user.", file=sys.stderr)
+        return 2
+    except Exception as exc:
+        # Devin runs a call whose hook exits with anything but 2, so a gate bug must block here.
+        print(f"BLOCKED [merge-gate]: the gate failed ({type(exc).__name__}: {exc}), so this call was "
+              "not checked. Nothing ran; tell the user.", file=sys.stderr)
+        return 2
     if not found:
         return 0
     if found.startswith(OWN_ADVICE):

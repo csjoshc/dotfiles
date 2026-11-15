@@ -175,31 +175,24 @@ concrete reproduction.
 
 ````markdown
 ```REVIEW-FINDINGS
-- id: F-001
-  category: Bug
-  lens: state-concurrency
-  file: src/payments/charge.py
-  line: 84
-  rule_code: ARCH-STATE-RACE
-  severity: CRITICAL
-  source: lens-derived
-  decidable_at: diff
-  checklist_score: 5/5
-  status: VALIDATED
-  evidence: |
-    charge(user_id, amount) reads the idempotency record at line 78,
-    branches on whether it exists, then inserts on line 84. No unique
-    constraint, no row lock, no SELECT FOR UPDATE. Two concurrent
-    requests with the same idempotency key both pass the existence check
-    and both INSERT.
-  proof: |
-    $ pytest tests/payments/test_idempotency.py::test_concurrent_charge -x
-    FAILED — 100 concurrent calls with identical key produced 7 rows in
-    charges table, expected 1. Repro: tests/payments/test_idempotency.py:41.
-  suggested_fix: |
-    Wrap the block in a transaction with `SELECT ... FOR UPDATE` on the
-    idempotency key, OR add a UNIQUE constraint on idempotency_key and
-    treat the constraint violation as "already charged".
+[
+  {
+    "id": "F-001",
+    "category": "Bug",
+    "lens": "state-concurrency",
+    "file": "src/payments/charge.py",
+    "line": 84,
+    "rule_code": "ARCH-STATE-RACE",
+    "severity": "CRITICAL",
+    "source": "lens-derived",
+    "decidable_at": "diff",
+    "checklist_score": "5/5",
+    "status": "VALIDATED",
+    "evidence": "charge(user_id, amount) reads the idempotency record at line 78,\nbranches on whether it exists, then inserts on line 84. No unique\nconstraint, no row lock, no SELECT FOR UPDATE. Two concurrent\nrequests with the same idempotency key both pass the existence check\nand both INSERT.",
+    "proof": "$ pytest tests/payments/test_idempotency.py::test_concurrent_charge -x\nFAILED - 100 concurrent calls with identical key produced 7 rows in\ncharges table, expected 1. Repro: tests/payments/test_idempotency.py:41.",
+    "suggested_fix": "Wrap the block in a transaction with `SELECT ... FOR UPDATE` on the\nidempotency key, OR add a UNIQUE constraint on idempotency_key and\ntreat the constraint violation as \"already charged\"."
+  }
+]
 ```
 ````
 
@@ -207,48 +200,24 @@ concrete reproduction.
 
 ````markdown
 ```REVIEW-FINDINGS
-- id: F-002
-  category: Bug
-  lens: state-concurrency
-  file: src/domain/cart.py
-  line: 14
-  rule_code: ARCH-STATE-DOMAIN-MUTATION
-  severity: CRITICAL
-  source: lens-derived
-  decidable_at: diff
-  checklist_score: 4/5
-  status: VALIDATED
-  evidence: |
-    src/domain/cart.py:5-6:
-        @dataclass
-        class Cart:
-            total_cents: int
-            ...
-    src/domain/cart.py:14:
-        def apply_discount(self, discount: int) -> None:
-            self.total_cents -= discount
-    Caller src/api/checkout.py:42 receives a `Cart` from the repository
-    cache, passes it into `promo.apply(cart)` which calls
-    `apply_discount`, then renders `cart.total_cents` in the response.
-    A concurrent retry of the same checkout re-runs `promo.apply` on
-    the same cached `Cart` instance, double-applying the discount.
-  proof: |
-    $ pytest tests/domain/test_cart.py::test_double_apply_is_idempotent -x
-    FAILED — first apply yields total=9000, second apply on the same
-    instance yields 8100 instead of 9000 (expected idempotent).
-    $ rg -nE "@dataclass\b" src/domain/ -A 1
-    cart.py:5:@dataclass
-    cart.py:6-class Cart:
-    Class is not `frozen=True`. Aliasing across the repository cache
-    and the API response confirmed in
-    tests/domain/test_cart_aliasing.py:18.
-  suggested_fix: |
-    Make `Cart` a `@dataclass(frozen=True)` and change `apply_discount`
-    to return a new `Cart` with the discounted total. Update callers to
-    rebind (`cart = cart.apply_discount(d)`). Fix must eliminate the
-    `self.total_cents -= discount` line — adding `copy.deepcopy` before
-    each mutation preserves the mutable-class shape and only defers
-    the aliasing bug to the next caller who forgets the copy.
+[
+  {
+    "id": "F-002",
+    "category": "Bug",
+    "lens": "state-concurrency",
+    "file": "src/domain/cart.py",
+    "line": 14,
+    "rule_code": "ARCH-STATE-DOMAIN-MUTATION",
+    "severity": "CRITICAL",
+    "source": "lens-derived",
+    "decidable_at": "diff",
+    "checklist_score": "4/5",
+    "status": "VALIDATED",
+    "evidence": "src/domain/cart.py:5-6:\n    @dataclass\n    class Cart:\n        total_cents: int\n        ...\nsrc/domain/cart.py:14:\n    def apply_discount(self, discount: int) -> None:\n        self.total_cents -= discount\nCaller src/api/checkout.py:42 receives a `Cart` from the repository\ncache, passes it into `promo.apply(cart)` which calls\n`apply_discount`, then renders `cart.total_cents` in the response.\nA concurrent retry of the same checkout re-runs `promo.apply` on\nthe same cached `Cart` instance, double-applying the discount.",
+    "proof": "$ pytest tests/domain/test_cart.py::test_double_apply_is_idempotent -x\nFAILED - first apply yields total=9000, second apply on the same\ninstance yields 8100 instead of 9000 (expected idempotent).\n$ rg -nE \"@dataclass\\b\" src/domain/ -A 1\ncart.py:5:@dataclass\ncart.py:6-class Cart:\nClass is not `frozen=True`. Aliasing across the repository cache\nand the API response confirmed in\ntests/domain/test_cart_aliasing.py:18.",
+    "suggested_fix": "Make `Cart` a `@dataclass(frozen=True)` and change `apply_discount`\nto return a new `Cart` with the discounted total. Update callers to\nrebind (`cart = cart.apply_discount(d)`). Fix must eliminate the\n`self.total_cents -= discount` line - adding `copy.deepcopy` before\neach mutation preserves the mutable-class shape and only defers\nthe aliasing bug to the next caller who forgets the copy."
+  }
+]
 ```
 ````
 

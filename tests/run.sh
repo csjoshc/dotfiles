@@ -1,58 +1,115 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2034 # suite files under tests/suites read and set the shared variables
 # Entry point for every test in this repo. Six suites, in order:
-#   bootstrap  one pytest run (pyproject testpaths) alongside the *_test.sh files here: bootstrap.sh,
-#              lib/, harness/ and the shared config, against throwaway homes. No terminal emulator
+#   bootstrap  dt lint, then one pytest run (pyproject testpaths): bootstrap.sh,
+#              utils/lib/, harness/ and the shared config, against throwaway homes. No terminal emulator
 #              involved; they need bash, git, python3, jq and uv (skipped as missing without uv).
 #   iterm2     iterm2/tests: Dynamic Profile, daemon against a fake API, notify dual-mode, installer.
-#   warp       warp/tests: the settings/keybindings merge, the installer and notify.sh's Warp
-#              branch, against a throwaway home. Needs no Warp app.
 #   wezterm    wezterm/tests/run.sh: the Lua config, notify.sh in a private mux, the OMP and opencode
-#              checks. Needs the WezTerm app; skipped with a note when it is not installed.
+#              checks. The app sections need the WezTerm app (macOS); the tmux, Herdr and node checks run anywhere.
 #   wsl        wsl/tests/run.sh: the Ubuntu runtime (zshrc, tmux macros, agent hooks, packages).
-#   skills     every tracked skills/**/test_*.py (merge gate, skillsmith, sync, tdd, reviews) via uv.
-# windows/tests needs PowerShell and runs from Windows by hand.
-# Usage: tests/run.sh [--strict] [--changed[=REF] | --bootstrap | --iterm2 | --warp | --wezterm | --wsl | --skills]
+#   windows    windows/tests/run.ps1: the PowerShell contracts that do not need native Windows.
+#   skills     every tracked skills/**/test_*.py (merge gate, skillsmith, sync, tdd, reviews) via uv,
+#              under xdist, in test repos that read no caller git config (the root conftest.py).
+# wsl and windows run natively on Linux and elsewhere in a throwaway Ubuntu container
+# (tests/container/run.sh), which needs a running Docker engine. The native-only Windows tests
+# (skipped off Windows with a reason) run on Windows by hand.
+# Usage: tests/run.sh [--strict] [--fast] [--changed[=REF] [--e2e] | --bootstrap | --iterm2 | --wezterm | --wsl | --windows | --skills]
+# Suites run at the same time, each one's output held and printed in the order above, so a run takes as long
+# as its slowest suite instead of the sum. A pytest suite gets a private --basetemp: two pytest runs on one
+# basetemp delete each other's temp dirs.
+# --fast is the edit-loop gate: every suite, without the e2e and slow tiers (pytest `-m "not e2e and not slow"`,
+# and the real-mux and real-tmux sections of the wezterm suite), and without the wsl and windows suites
+# (neither has a fast tier, on Linux too) or wezterm's WSL bridge section, so it starts no container.
+# The target is 30 s on a quiet machine; nothing enforces it. When it drifts, `--durations=30` on the
+# pytest runs names the tests to tier: one over 1 s that starts processes is `slow`.
 # --changed runs only what tests/suites.toml maps the change to: the paths that differ from the
 # merge-base with REF (default origin/main), working tree and untracked files included. tests/scope.py
-# prints why each path runs what it runs; a path the map does not know runs everything. CI runs all.
+# prints why each path runs what it runs; a path the map does not know runs everything. It also leaves
+# out the e2e tier (`-m "not e2e"` on both pytest runs) and prints one
+# `changed: left out e2e: ` line naming what it left out. A plain run runs every tier.
+# --changed --e2e keeps the e2e tests of the files it selects and prints `changed: included e2e: ` instead;
+# an e2e_only path then runs what an edit to bootstrap.sh runs. --e2e needs --changed and contradicts --fast.
+# Under --changed the pytest run takes the test files or dirs scope's `pytest:` line names, the skills
+# run the files its `skills:` line names (`all`: every tracked one), and both run changed_workers
+# xdist workers instead of auto. The edit loop is `uv run pytest -q -p no:xdist <file>`.
 # Each suite ends with one line: `pass <suite>`, `fail <suite>` or `skip <suite>: <why>`, then its
 # wall time in whole seconds (`pass bootstrap 312s`). A skip is `unsupported` (this OS cannot run
-# it) or `missing: <prerequisite>`; --strict fails on `missing` so CI cannot go green by not
-# running. Each *_test.sh also runs alone.
+# it), `left out under --fast` (the wsl and windows suites) or `missing: <prerequisite>`; --strict fails on
+# `missing` so a run cannot go green by not running, which makes a Docker engine a --strict
+# prerequisite off Linux.
 # Installed-agent tests (wsl/tests/*_live.py) are not part of this run; tests/live.sh runs them
 # per module, gated on the agent binaries rather than the OS.
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(dirname "$here")
-suites=(bootstrap iterm2 warp wezterm wsl skills)
-strict=0 changed=""
-usage() { echo "usage: tests/run.sh [--strict] [--changed[=REF] | --bootstrap | --iterm2 | --warp | --wezterm | --wsl | --skills]" >&2; exit 2; }
+. "$here/host_env.sh"
+# Each suite is tests/suites/<name>.sh defining run_<name>; a new file needs no edit here.
+suites=(bootstrap iterm2 wezterm wsl windows skills)
+# shellcheck disable=SC1090 # the suite files, by glob
+for f in "$here"/suites/*.sh; do . "$f"; done
+strict=0 changed="" picked=0 fast=0 e2e=""
+usage() { echo "usage: tests/run.sh [--strict] [--fast] [--changed[=REF] [--e2e] | --bootstrap | --iterm2 | --wezterm | --wsl | --windows | --skills]" >&2; exit 2; }
 for arg in "$@"; do
   case $arg in
+    --fast) fast=1 ;;
     --strict) strict=1 ;;
     --changed) changed=origin/main ;;
     --changed=*) changed=${arg#--changed=}; [[ -n $changed ]] || usage ;;
-    --bootstrap) suites=(bootstrap) ;;
-    --iterm2) suites=(iterm2) ;;
-    --warp) suites=(warp) ;;
-    --wezterm) suites=(wezterm) ;;
-    --wsl) suites=(wsl) ;;
-    --skills) suites=(skills) ;;
+    --e2e) e2e=1 ;;
+    --*) n=${arg#--}; [[ -f $here/suites/$n.sh ]] || usage; suites=("$n") picked=1 ;;
     *) usage ;;
   esac
 done
-# Without --changed: every suite, pytest over all of pyproject's testpaths, and every *_test.sh.
-pytest_paths=() shell_suites=1
+[[ -n $changed && $picked == 1 ]] && usage
+# --e2e keeps the e2e tests of a --changed selection, and --fast is the run that leaves them out.
+[[ -n $e2e && ( -z $changed || $fast == 1 ) ]] && usage
+# Without --changed: every suite, pytest over all of pyproject's testpaths and every tier.
+# shellcheck disable=SC2034 # read by the suite files
+pytest_paths=() not_e2e=()
+skills_tests=all workers=auto
+# `-n auto` is 16 workers here, and past 8 they only inflate each test's time (skills: 5.1 s at 4 workers, 4.3 s
+# at 8, 4.7 s at 16): process starts, not cores, are the limit. xdist reads this for `auto`.
+export PYTEST_XDIST_AUTO_NUM_WORKERS=${PYTEST_XDIST_AUTO_NUM_WORKERS:-8}
+# --fast skips the slow tier; --changed and a plain run keep it (a slow test runs when its group is selected).
+no_slow=$fast
+# A --changed selection is mostly small, and auto starts a worker per core; 4 is not yet measured
+# against 8 and auto.
+changed_workers=4
 if [[ -n $changed ]]; then
-  plan=$(python3 -B "$here/scope.py" --base "$changed") || exit 2
+  plan=$(python3 -B "$here/scope.py" --base "$changed" ${e2e:+--e2e}) || exit 2
   read -r -a suites <<<"$(sed -n 's/^suites: //p' <<<"$plan")"
   read -r -a pytest_paths <<<"$(sed -n 's/^pytest: //p' <<<"$plan")"
-  [[ $(sed -n 's/^shell: //p' <<<"$plan") == yes ]] || shell_suites=0
+  skills_tests=$(sed -n 's/^skills: //p' <<<"$plan") workers=$changed_workers
   if [[ ${#suites[@]} -eq 0 ]]; then
     echo "changed: nothing differs from $changed; nothing to run"
     exit 0
   fi
+  runs=""
+  ((${#pytest_paths[@]})) && runs=bootstrap
+  [[ " ${suites[*]} " == *" skills "* ]] && runs+="${runs:+, }skills"
+  if [[ -n $e2e ]]; then
+    [[ -z $runs ]] || echo "changed: included e2e: tests marked e2e in the selected files ($runs)"
+  else
+    not_e2e=(-m "not e2e")
+    [[ -z $runs ]] || echo "changed: left out e2e: tests marked e2e ($runs)"
+  fi
 fi
+
+# --changed also leaves out `timing` tests (tests/timing-tests.toml): they depend on wall-clock load, so they
+# run in plain and --strict runs only. --fast also leaves out the slow tier; the suite files read not_e2e as
+# the pytest -m filter.
+if [[ -n $changed || $no_slow == 1 ]]; then
+  filter="not e2e"
+  [[ -n $e2e ]] && filter="not timing"
+  [[ -n $changed && -z $e2e ]] && filter+=" and not timing"
+  ((no_slow)) && filter+=" and not slow"
+  not_e2e=(-m "$filter")
+fi
+if ((no_slow)); then
+  echo "left out: e2e and slow tests (--fast), and the wsl and windows suites; tests/run.sh without it runs them"
+fi
+export TESTS_FAST=$no_slow  # the shell-driven suites read this
 
 status=0
 passed=0 failed=0 skipped=0
@@ -65,6 +122,14 @@ suite() {
   echo "$out" | tail -4
   grep -q " 0 failed" <<<"$out" || status=1
 }
+# A failing pytest run prints its summary whole, from the short test summary to the
+# end: the push gate reads every FAILED/ERROR id from the log, and a tail cut the first ones off. A run
+# with neither (a crash) prints its last <lines>.
+pytest_summary() { # pytest_summary <output> <lines>
+  local start
+  start=$(grep -nE '^=+ short test summary info' <<<"$1" | head -1 | cut -d: -f1)
+  if [[ -n $start ]]; then tail -n "+$start" <<<"$1"; else tail -n "$2" <<<"$1"; fi
+}
 report() { # report <suite> pass|fail|skip [reason]
   local took=$((SECONDS - started))s
   case $2 in
@@ -75,107 +140,67 @@ report() { # report <suite> pass|fail|skip [reason]
       if [[ $strict -eq 1 && $3 == missing* ]]; then echo "strict: $1 skipped ($3)" >&2; failed=$((failed + 1)); fi ;;
   esac
 }
-
-run_bootstrap() {
-  local out f
-  # Half this suite is pytest; running only the shell half would pass by not running.
-  if ! command -v uv >/dev/null; then
-    report bootstrap skip "missing: uv (Brewfile)"
-    return
-  fi
-  # Every tests/*_test.sh runs at once, alongside pytest: each makes its own mktemp HOME and dirs and
-  # writes nothing into this checkout. Output is buffered per file and printed below in name order.
-  # A file ported to pytest drops out with no edit here; the last port deletes these lines.
-  # --changed leaves these out unless the bootstrap group covers the change.
-  if ((shell_suites)); then
-    shell_out=$(mktemp -d)
-    trap 'rm -rf "$shell_out"' EXIT
-    for f in "$here"/*_test.sh; do "$f" >"$shell_out/${f##*/}" 2>&1 & done
-  fi
-  echo "== dt lint"
-  # DT_REPO unset: lint this repo, not a fixture.
-  env -u DT_REPO -u DT_MANIFEST python3 -B "$repo/tools/dt.py" lint || status=1
-
-  echo "== Python tests (pytest, pyproject testpaths)"
-  # pyproject.toml's testpaths finds every file, so a new one needs no edit here. A file another
-  # suite runs by name is ignored, one per line, or it runs twice.
-  local ignore=(
-    --ignore=tests/terminal_bindings_test.py # wezterm suite
-  )
-  if [[ -n $changed && ${#pytest_paths[@]} -eq 0 ]]; then
-    echo "no pytest group covers this change"
-  elif out=$(cd "$repo" && uv run -q -- python -B -m pytest -q -n auto "${ignore[@]}" \
-               ${pytest_paths[@]+"${pytest_paths[@]}"} 2>&1)
-  then echo "$out" | tail -1
-  else status=1; echo "$out" | tail -25
-  fi
-  ((shell_suites)) || return 0
-  wait
-  for f in "$here"/*_test.sh; do suite "${f##*/}" cat "$shell_out/${f##*/}"; done
+# --fast leaves the wsl and windows suites out on every OS: neither wsl/tests/run.sh nor windows/tests/run.ps1
+# has a fast tier, and each alone is past the 30 s (a container pass off Linux, the same work natively).
+# A suite file starts with `fast_skip <suite> && return`: it reports the skip and succeeds only under --fast.
+fast_skip() {
+  [[ $TESTS_FAST == 1 ]] || return 1
+  report "$1" skip "left out under --fast (no fast tier)"
 }
-
-run_iterm2() {
-  local out
-  echo "== iTerm2 mapping"
-  out=$(python3 -B -I "$repo/iterm2/tests/logic_test.py" 2>&1) || status=1
-  echo "$out" | tail -6
-  echo "== iTerm2 daemon (fake API)"
-  out=$(python3 -B -I "$repo/iterm2/tests/daemon_test.py" 2>&1) || status=1
-  echo "$out" | tail -6
-  # notify.sh detects the hosting terminal; a WezTerm-launched run must not look like WezTerm.
-  suite "iTerm2 notify dual-mode" env -u WEZTERM_PANE "$repo/iterm2/tests/notify_test.sh"
-  suite "iTerm2 installer" "$repo/iterm2/tests/install_test.sh"
-}
-
-run_warp() {
-  local out
-  echo "== Warp merge rules"
-  out=$(python3 -B -I "$repo/warp/tests/config_test.py" 2>&1) || status=1
-  echo "$out" | tail -3
-  suite "Warp installer" "$repo/warp/tests/install_test.sh"
-  suite "Warp notify" "$repo/warp/tests/notify_test.sh"
+# The wsl and windows suites off Linux run <command...> in tests/container/run.sh. Exit 3 is no engine;
+# the helper's own line saying so is dropped, so the skip line is the one place it shows.
+container_suite() { # container_suite <suite> <command...>
+  local name=$1
+  shift
+  "$repo/tests/container/run.sh" "$@" 2>&1 | grep -v '^missing: docker ('
+  case ${PIPESTATUS[0]} in
+    0) ;;
+    3) report "$name" skip "missing: docker (start Docker Desktop or colima start)" ;;
+    *) status=1 ;;
+  esac
 }
 
 # A run_* function either reports its own skip and returns, or lets its tests set `status`.
-run_wezterm() {
-  if [[ ! -x ${WEZTERM_BIN:-/Applications/WezTerm.app/Contents/MacOS/wezterm} ]]; then
-    report wezterm skip "missing: WezTerm.app (./bootstrap.sh --wezterm)"
-    return
-  fi
-  echo "== terminal binding reference"
-  python3 -B -I "$repo/tests/terminal_bindings_test.py" || status=1
-  "$repo/wezterm/tests/run.sh" || status=1
+# A suite whose file never defined its run_* function fails: nothing ran, so it cannot pass (a bare
+# "command not found" left status at 0 and reported pass).
+# Each suite runs in a subshell writing its output and its counts to a file, so the suites overlap.
+results=$(mktemp -d)
+# An interrupt stops the suites too; without it they would write into a deleted $results and keep running.
+# It stops each suite's whole process tree: killing only the suite subshells left their children running,
+# a container helper among them, so its container outlived the run.
+# shellcheck disable=SC2046 # one pid per word
+process_tree() { local p; for p in "$@"; do echo "$p"; process_tree $(pgrep -P "$p"); done; }
+stop_suites() {
+  local pids
+  # shellcheck disable=SC2046 # one pid per word
+  pids=$(process_tree $(jobs -p))
+  # shellcheck disable=SC2086 # one pid per word
+  [[ -z $pids ]] || kill $pids 2>/dev/null
 }
-
-run_wsl() {
-  if [[ $(uname -s) != Linux ]]; then
-    report wsl skip "unsupported (Linux only; run wsl/tests/run.sh in Ubuntu)"
-    return
+trap 'stop_suites; rm -rf "$results"' EXIT
+trap 'exit 130' INT TERM
+run_one() {
+  local s=$1
+  passed=0 failed=0 skipped=0 status=0 skip=0 started=$SECONDS
+  if ! declare -F "run_$s" >/dev/null; then
+    echo "fail $s: tests/suites/$s.sh defines no run_$s"
+    report "$s" fail
+  else
+    "run_$s"
+    if [[ $skip -eq 0 ]]; then
+      if [[ $status -ne 0 ]]; then report "$s" fail; else report "$s" pass; fi
+    fi
   fi
-  local flag=(); [[ $strict -eq 1 ]] && flag=(--strict)
-  "$repo/wsl/tests/run.sh" "${flag[@]}" || status=1
+  echo "$passed $failed $skipped" >"$results/$s.counts"
 }
-
-run_skills() {
-  if ! command -v uv >/dev/null; then
-    report skills skip "missing: uv (Brewfile)"
-    return
-  fi
-  local out tests
-  # Tracked files only: packs link their own skills into skills/, and those are not ours to run.
-  tests=$(git -C "$repo" ls-files 'skills/**/test_*.py')
-  # importlib mode: two test files share the basename test_merge_gate.py.
-  # shellcheck disable=SC2086 # one path per word; tracked paths have no spaces
-  out=$(cd "$repo" && uv run -q -- python -B -m pytest -q -p no:cacheprovider \
-    --import-mode=importlib $tests 2>&1) || status=1
-  echo "$out" | tail -3
-}
-
 for s in "${suites[@]}"; do
-  status=0 skip=0 started=$SECONDS
-  "run_$s"
-  [[ $skip -eq 1 ]] && continue
-  if [[ $status -eq 0 ]]; then report "$s" pass; else report "$s" fail; fi
+  run_one "$s" >"$results/$s.out" 2>&1 &
+done
+wait
+for s in "${suites[@]}"; do
+  cat "$results/$s.out"
+  read -r p f k <"$results/$s.counts" || { echo "fail $s: the suite ended without a result"; f=1 p=0 k=0; }
+  passed=$((passed + p)) failed=$((failed + f)) skipped=$((skipped + k))
 done
 echo "$passed passed, $failed failed, $skipped skipped"
 [[ $failed -eq 0 ]]

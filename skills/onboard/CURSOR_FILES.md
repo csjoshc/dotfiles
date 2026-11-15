@@ -15,11 +15,11 @@ description: Points Cursor at AGENTS.md
 alwaysApply: true
 ---
 
-Read and follow \`AGENTS.md\` in the project root for all project conventions, context exclusions, and operational rules.
+Read and follow `AGENTS.md` in the project root for all project conventions, context exclusions, and operational rules.
 ```
 
 Style and tone rules belong in `AGENTS.md`, not here; a second copy drifts and pulls agents two ways.
-Replace an existing `core-agent-behavior.mdc` that carries its own directives with this pointer.
+Replace an existing `core-agent-behavior.mdc` that carries its own directives with this pointer, after moving any directive the old template did not ship into `AGENTS.md`.
 
 If `.cursor/rules/` does not exist, create it.
 

@@ -1,8 +1,13 @@
 """Tests for skill_audit.py, including the gate over this repository's own skills tree."""
+import contextlib
+import importlib.util
+import io
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
+from unittest import mock
 
 import pytest
 
@@ -26,20 +31,43 @@ def write(path, text):
     return path
 
 
+_MODULE = None
+
+
 def audit(root, *flags):
+    """skill_audit.py's main() in this process: a fresh interpreter per case was most of this file's time.
+    The two tests below that use audit_process cover the script's own exit code."""
+    global _MODULE
+    if _MODULE is None:
+        spec = importlib.util.spec_from_file_location("skill_audit", SCRIPT)
+        assert spec is not None and spec.loader is not None
+        _MODULE = importlib.util.module_from_spec(spec)
+        sys.modules["skill_audit"] = _MODULE  # dataclasses resolves annotations through sys.modules
+        spec.loader.exec_module(_MODULE)
+    argv = [str(SCRIPT), str(root), *flags]
+    out, err = io.StringIO(), io.StringIO()
+    with mock.patch.object(sys, "argv", argv), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        try:
+            code = _MODULE.main()
+        except SystemExit as exc:  # argparse's usage errors
+            code = exc.code if isinstance(exc.code, int) else 1
+    return subprocess.CompletedProcess(argv, code, out.getvalue(), err.getvalue())
+
+
+def audit_process(root, *flags):
     return subprocess.run([sys.executable, "-B", str(SCRIPT), str(root), *flags],
                           capture_output=True, text=True)
 
 
 def test_repository_skills_tree_passes():
-    result = audit(SKILLS_ROOT, "--ignore", ".vendor", "--ignore", "archify")
+    result = audit_process(SKILLS_ROOT)
     assert result.returncode == 0, result.stdout + result.stderr
     assert "FAIL: 0" in result.stdout
 
 
 def test_broken_first_party_skill_fails(tmp_path):
     write(tmp_path / "bad" / "SKILL.md", "# no frontmatter\n")
-    result = audit(tmp_path)
+    result = audit_process(tmp_path)
     assert result.returncode == 1
     assert "[FAIL] bad/SKILL.md :: frontmatter" in result.stdout
 
@@ -76,13 +104,14 @@ def test_generated_links_in_fenced_companions_are_not_audited(tmp_path, opening,
     assert result.returncode == 0, result.stdout + result.stderr
 
 
-def test_vendored_tree_is_not_audited(tmp_path):
+def test_dot_directory_is_not_audited(tmp_path):
+    # red-first: exempt preservation check; the fixture was .vendor, a dot directory this repo no longer has
     write(tmp_path / "good" / "SKILL.md", GOOD_SKILL.format(name="good"))
-    write(tmp_path / ".vendor" / "pack" / "SKILL.md", "# upstream skill, no frontmatter\n")
-    write(tmp_path / ".vendor" / "pack" / "CHANGELOG.md", "no heading\n")
+    write(tmp_path / ".trash" / "pack" / "SKILL.md", "# upstream skill, no frontmatter\n")
+    write(tmp_path / ".trash" / "pack" / "CHANGELOG.md", "no heading\n")
     result = audit(tmp_path)
     assert result.returncode == 0, result.stdout
-    assert ".vendor" not in result.stdout
+    assert ".trash" not in result.stdout
 
 
 def test_symlinked_pack_skill_is_not_audited(tmp_path):
@@ -108,8 +137,8 @@ def test_ignored_directory_is_not_audited(tmp_path):
 
 
 def test_staged_file_in_ignored_copied_pack_is_not_audited(tmp_path):
-    staged = write(tmp_path / "archify" / "SKILL.md", "# no frontmatter\n")
-    result = audit(tmp_path, "--ignore", "archify", str(staged))
+    staged = write(tmp_path / "upstream" / "SKILL.md", "# no frontmatter\n")
+    result = audit(tmp_path, "--ignore", "upstream", str(staged))
     assert result.returncode == 0, result.stdout + result.stderr
     assert "No files in scope" in result.stdout
 
@@ -237,6 +266,73 @@ def test_bash_only_variable_outside_a_harness_shell_example_passes(tmp_path, tex
     write(tmp_path / "good" / "NOTES.md", text)
     result = audit(tmp_path)
     assert result.returncode == 0, result.stdout
+
+
+def test_context_budget_fails_a_role_over_its_word_cap(tmp_path):
+    """A role's required reading is capped; the failure names the largest file so the fix has a target."""
+    write(tmp_path / "good" / "SKILL.md", GOOD_SKILL.format(name="good"))
+    budgets = {"builder": (30, ("good/SKILL.md", "shared/RULES.md"))}
+    audit(tmp_path)  # loads the module
+    module = _MODULE
+    assert module is not None
+    with mock.patch.dict(module.CONTEXT_BUDGETS, budgets, clear=True):
+        rules = write(tmp_path / "shared" / "RULES.md", "# Rules\n\n" + "word " * 40 + "\n")
+        result = audit(tmp_path)
+        assert result.returncode == 1, result.stdout
+        assert "[FAIL] shared/RULES.md :: context-budget" in result.stdout
+        assert "builder loads" in result.stdout and "cap 30" in result.stdout
+        rules.write_text("# Rules\n\nfew words\n")
+        result = audit(tmp_path)
+        assert result.returncode == 0, result.stdout
+        assert "budget builder:" in result.stdout and "(cap 30)" in result.stdout
+        # A role list naming a file that is gone is stale, not a smaller load.
+        rules.unlink()
+        result = audit(tmp_path)
+        assert result.returncode == 1, result.stdout
+        assert ":: context-budget" in result.stdout and "listed file missing: shared/RULES.md" in result.stdout
+        # A tree with none of a role's files is not this pipeline's tree.
+        (tmp_path / "good" / "SKILL.md").unlink()
+        write(tmp_path / "other" / "SKILL.md", GOOD_SKILL.format(name="other"))
+        result = audit(tmp_path)
+        assert result.returncode == 0, result.stdout
+        assert "context-budget" not in result.stdout
+
+
+def test_context_budget_roles_cover_every_file_the_briefs_require():
+    """Each brief in execution-templates.md names the files its reader must load; the matching role
+    list must carry them all, or the budget undercounts what that role really reads."""
+    audit(SKILLS_ROOT / "skillsmith")  # loads the module
+    module = _MODULE
+    assert module is not None
+    templates = (SKILLS_ROOT / "todo/references/execution-templates.md").read_text(encoding="utf-8")
+    briefs = dict(re.findall(r"^## ([a-z-]+)\n\n```\n(.*?)\n```", templates, re.M | re.S))
+    assert set(briefs) == set(module.BRIEF_ROLES)
+    for brief, role in module.BRIEF_ROLES.items():
+        required = set(re.findall(r"~/dotfiles/skills/([\w./-]+\.md)", briefs[brief]))
+        listed = set(module.CONTEXT_BUDGETS[role][1])
+        assert required <= listed, f"{brief}: {required - listed} missing from the {role} budget"
+        assert "todo/references/execution-templates.md" in listed
+    for role, (_, files) in module.CONTEXT_BUDGETS.items():
+        assert list(files) == sorted(files), f"{role}: keep the list sorted"
+        assert all((SKILLS_ROOT / rel).is_file() for rel in files), role
+
+
+def test_change_quality_pass_is_its_own_file():
+    """Every builder, reviewer and orchestrator reads the pass; only cleanup and the review lenses
+    reach the rest of the rubric, so the pass lives alone and the pipeline roles never load the rubric."""
+    audit(SKILLS_ROOT / "skillsmith")  # loads the module
+    module = _MODULE
+    assert module is not None
+    pass_file = SKILLS_ROOT / "shared/CHANGE_QUALITY_PASS.md"
+    assert pass_file.read_text(encoding="utf-8").startswith("# Change-quality pass\n")
+    rubric = (SKILLS_ROOT / "shared/QUALITY_RUBRIC.md").read_text(encoding="utf-8")
+    assert "(CHANGE_QUALITY_PASS.md)" in rubric and "### Change-quality pass" not in rubric
+    stale = [path for path in SKILLS_ROOT.rglob("*.md")
+             if ".vendor" not in path.parts and "QUALITY_RUBRIC.md#change-quality-pass" in path.read_text(encoding="utf-8", errors="ignore")]
+    assert stale == []
+    for role in ("builder", "reviewer", "orchestrator"):
+        files = module.CONTEXT_BUDGETS[role][1]
+        assert "shared/CHANGE_QUALITY_PASS.md" in files and "shared/QUALITY_RUBRIC.md" not in files, role
 
 
 def test_warnings_do_not_fail_the_gate(tmp_path):

@@ -63,7 +63,7 @@ CLAUDE.md template:
 | Tool | File |
 |---|---|
 | Claude Code | `CLAUDE.md` |
-| Cursor | `.cursorrules` or `.cursor/rules/*.md` |
+| Cursor | `.cursor/rules/*.mdc` (legacy `.cursorrules`) |
 | Windsurf | `.windsurfrules` |
 | Copilot | `.github/copilot-instructions.md` |
 | OpenAI Codex | `AGENTS.md` |

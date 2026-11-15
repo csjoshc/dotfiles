@@ -1,4 +1,5 @@
 """Owned single-clone allocations and private fan-out process/lease receipts."""
+import argparse
 import json
 import os
 import re
@@ -6,10 +7,37 @@ import subprocess
 import sys
 import time
 import uuid
+from collections.abc import Callable, Iterator, Mapping
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any, NoReturn
 
 import procinfo
+from herdr_backend import Client as HerdrClient
+from herdr_backend import active as in_herdr
+from herdr_backend import valid_pane as valid_herdr_pane
 from opencode_session_owner import explicit_session
+
+# What modules outside wsl/ may import (wezterm/wsl_bridge.py, wezterm/codex_hook.py, iterm2/agent.py);
+# wsl/ modules may use the rest. The command line is build_parser().
+__all__ = [
+    'allocate',
+    'new_holder',
+    'process',
+    'repository_root',
+    'rewrite',
+    'rollback',
+    'sweep_later',
+    'validate_session_launch',
+]
+
+Env = Mapping[str, str]
+Runner = Callable[..., str]
+HOLDER_PREFIX = 'bootstrap-fanout-'
+# Treehouse lists no process for a lease whose program is still starting; leave young leases alone.
+SWEEP_GRACE = timedelta(minutes=10)
+# GUI-spawned processes inherit a minimal PATH; these are where treehouse and git get installed.
+TOOL_DIRS = ('/opt/homebrew/bin', '/usr/local/bin', str(Path.home() / '.local/bin'), str(Path.home() / '.cargo/bin'))
 
 CODEX_VALUE_OPTIONS = {'-c', '--config', '--enable', '--disable', '--remote', '--remote-auth-token-env',
                        '-i', '--image', '-m', '--model', '--local-provider', '-p', '--profile',
@@ -46,6 +74,19 @@ def run(args, env, cwd=None, timeout=20):
                           capture_output=True, text=True, check=True, timeout=timeout).stdout.strip()
 
 
+def repository_root(env, cwd=None):
+    directory = Path(cwd or os.getcwd()).resolve()
+    try:
+        return Path(run(['git', 'rev-parse', '--show-toplevel'], dict(env, LC_ALL='C'), directory)).resolve()
+    except subprocess.CalledProcessError as error:
+        if (error.returncode != 128 or not (error.stderr or '').startswith(
+                'fatal: not a git repository (or any of the parent directories):')
+                or env.get('GIT_DIR') or env.get('GIT_WORK_TREE')
+                or any(os.path.lexists(parent / '.git') for parent in (directory, *directory.parents))):
+            raise
+        return None
+
+
 def process(pid):
     info = procinfo.stat(pid)
     if info.uid != os.getuid():
@@ -54,11 +95,30 @@ def process(pid):
 
 
 def server(env):
+    if in_herdr(env):
+        return HerdrClient(env).identity
     return run(['tmux', 'display-message', '-p', '#{socket_path}:#{pid}'], env)
 
 
+def pane_pid(pane, env):
+    if in_herdr(env):
+        return HerdrClient(env).process_id(pane)
+    return int(run(['tmux', 'display-message', '-p', '-t', pane, '#{pane_pid}'], env))
+
+
+def close_pane(pane, env):
+    if in_herdr(env):
+        HerdrClient(env).close(pane)
+    else:
+        run(['tmux', 'kill-pane', '-t', pane], env, timeout=4)
+
+
+def valid_pane(pane, env):
+    return valid_herdr_pane(pane) if in_herdr(env) else bool(re.fullmatch(r'%\d+', pane))
+
+
 def snapshot(pane, env):
-    pid = int(run(['tmux', 'display-message', '-p', '-t', pane, '#{pane_pid}'], env))
+    pid = pane_pid(pane, env)
     root = process(pid)
     front = root.tpgid
     fields = process(front)
@@ -67,9 +127,13 @@ def snapshot(pane, env):
     argv = procinfo.argv(front)
     if not argv:
         raise ValueError('foreground argv is unavailable')
-    return dict(pane=pane, root_pid=pid, root_start=root.start, pid=front, start=fields.start,
-                tty=fields.tty, argv=argv, directory=procinfo.cwd(front),
-                executable=procinfo.executable(front), server=server(env))
+    proof = dict(pane=pane, root_pid=pid, root_start=root.start, pid=front, start=fields.start,
+                 tty=fields.tty, argv=argv, directory=procinfo.cwd(front),
+                 executable=procinfo.executable(front), server=server(env))
+    if in_herdr(env):
+        current = HerdrClient(env).get(pane)
+        proof.update(pane=current['pane_id'], terminal_id=current['terminal_id'])
+    return proof
 
 
 def rewrite(argv, lease):
@@ -197,6 +261,10 @@ def verify_pane(receipt, env):
     if 'proof' in receipt:
         if snapshot(pane, env) != receipt['proof']:
             raise ValueError('new pane process changed')
+    elif in_herdr(env):
+        pid = pane_pid(pane, env)
+        if pid != receipt['pane_pid'] or process(pid).start != receipt.get('pane_start'):
+            raise ValueError('new Herdr pane process generation changed')
     else:
         pid, dead = run(['tmux', 'display-message', '-p', '-t', pane,
                          '#{pane_pid} #{pane_dead}'], env).split()
@@ -207,12 +275,28 @@ def verify_pane(receipt, env):
                 raise ValueError('new pane process generation changed')
 
 
+def verify_lease(receipt, env, runner=None):
+    runner = runner or run
+    entries = json.loads(runner(['treehouse', 'status', '--json'], env, receipt['lease']))
+    if not isinstance(entries, list) or not all(
+            isinstance(entry, dict) and isinstance(entry.get('path'), str) for entry in entries):
+        raise ValueError('worktree lease listing is invalid')
+    matches = [entry for entry in entries if os.path.realpath(entry['path']) == receipt['lease']]
+    if (len(matches) != 1 or matches[0]['lease_id'] != receipt['lease_id']
+            or matches[0]['lease_holder'] != receipt['holder']):
+        raise ValueError('new worktree lease ownership changed')
+
+
 def rollback(receipt, env):
     """Reclaim only unchanged new resources; never force dirty/adopted work away."""
     try:
         pane = receipt.get('pane')
         if pane:
             verify_pane(receipt, env)
+        if 'lease' not in receipt:
+            if pane:
+                close_pane(pane, env)
+            return True
         git_env = dict(env, GIT_OPTIONAL_LOCKS='0')
         lease = receipt['lease']
         if (run(['git', 'status', '--porcelain=v1', '--untracked-files=normal', '--ignored',
@@ -221,7 +305,8 @@ def rollback(receipt, env):
             raise ValueError('new worktree changed')
         if pane:
             verify_pane(receipt, env)
-            run(['tmux', 'kill-pane', '-t', pane], env, timeout=4)
+            verify_lease(receipt, env)
+            close_pane(pane, env)
         run(['treehouse', 'return', lease, '--if-lease-id=' + receipt['lease_id'],
              '--if-lease-holder=' + receipt['holder']], env)
         return True
@@ -251,11 +336,14 @@ def allocate(argv, env, cwd=None):
     if not argv:
         raise ValueError('missing clone program')
     validate_session_launch(argv)
-    source = Path(run(['git', 'rev-parse', '--show-toplevel'], env, cwd)).resolve()
+    source = repository_root(env, cwd)
+    if source is None:
+        directory = str(Path(cwd or os.getcwd()).resolve())
+        return dict(cwd=directory, argv=rewrite(argv, directory))
     common = Path(run(['git', 'rev-parse', '--path-format=absolute', '--git-common-dir'], env, cwd)).resolve()
     revision = run(['git', 'rev-parse', 'HEAD'], env, cwd)
     branch = source_branch(env, lambda args, env: run(args, env, cwd))
-    holder = 'bootstrap-fanout-' + uuid.uuid4().hex
+    holder = new_holder()
     receipt = None
     try:
         allocation = json.loads(run(['treehouse', 'get', '--lease', '--json', '--lease-holder', holder,
@@ -279,29 +367,117 @@ def allocate(argv, env, cwd=None):
         raise
 
 
-def clone(argv, env, *, wait_foreground=True):
-    target = env.get('TMUX_PANE', '')
+def new_holder() -> str:
+    """Every frontend labels its leases this way, so the sweep knows which ones it may return."""
+    return HOLDER_PREFIX + uuid.uuid4().hex
+
+
+def idle_clone_leases(entries: object, now: datetime) -> Iterator[dict[str, Any]]:
+    """Pool slots a clone leased, that nothing runs in any more, past the launch grace period."""
+    if not isinstance(entries, list) or not all(
+            isinstance(entry, dict) and isinstance(entry.get('path'), str) for entry in entries):
+        raise ValueError('worktree lease listing is invalid')
+    for entry in entries:
+        holder = str(entry.get('lease_holder') or '')
+        if (entry.get('status') != 'leased' or not holder.startswith(HOLDER_PREFIX)
+                or entry.get('processes') or not isinstance(entry.get('leased_at'), str)):
+            continue
+        try:
+            age = now - datetime.fromisoformat(entry['leased_at'])
+        except (TypeError, ValueError):
+            continue  # An unreadable or naive timestamp cannot prove the grace period has passed.
+        if age >= SWEEP_GRACE:
+            yield entry
+
+
+def reclaimable(path: str, env: Env, runner: Runner) -> bool:
+    """A return resets the slot, so only a clean tree whose HEAD a local branch holds loses nothing.
+
+    A slot git cannot read (gone from disk, locked) is kept; treehouse keeps listing it for review.
+    """
+    git_env = dict(env, GIT_OPTIONAL_LOCKS='0')
+    try:
+        return (not runner(['git', 'status', '--porcelain=v1', '--untracked-files=normal'], git_env, path)
+                and bool(runner(['git', 'for-each-ref', '--format=%(refname)', '--contains', 'HEAD', 'refs/heads/'],
+                                git_env, path)))
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def sweep(env: Env, cwd: str, runner: Runner | None = None) -> list[str]:
+    """Return the clone leases nothing uses; the paths returned."""
+    runner = runner or run
+    entries = json.loads(runner(['treehouse', 'status', '--json'], env, cwd))
+    returned = []
+    for entry in idle_clone_leases(entries, datetime.now(UTC)):
+        if not reclaimable(entry['path'], env, runner):
+            continue
+        try:
+            runner(['treehouse', 'return', entry['path'], '--if-lease-id=' + str(entry.get('lease_id')),
+                    '--if-lease-holder=' + entry['lease_holder']], env, cwd)
+        except subprocess.CalledProcessError:
+            continue  # Taken or changed since the listing; the next sweep sees the current state.
+        returned.append(entry['path'])
+    return returned
+
+
+def sweep_once(env: Env, cwd: str) -> list[str]:
+    """One sweep per repository at a time: a second caller leaves at once."""
+    env = dict(env, PATH=os.pathsep.join([env.get('PATH', ''), *(d for d in TOOL_DIRS if os.path.isdir(d))]))
+    common = Path(run(['git', 'rev-parse', '--path-format=absolute', '--git-common-dir'], env, cwd))
+    with open(common / 'bootstrap-lease-sweep.lock', 'w') as lock:
+        if os.name == 'posix':
+            import fcntl
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except OSError:
+                return []
+        return sweep(env, cwd)
+
+
+def sweep_later(env: Env, cwd: str) -> None:
+    """Sweep in the background once this launch is out of the way; nothing outside a repository.
+
+    Best effort: the launch it follows has already succeeded, so a sweep that cannot start is not an error.
+    """
+    try:
+        if repository_root(env, cwd) is None:
+            return
+        subprocess.Popen([sys.executable, __file__, '--sweep', str(cwd)], env=env, cwd=cwd,
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                         start_new_session=True)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        pass
+
+
+def clone(argv, env, *, wait_foreground=True, cwd=None):
+    target = ((env.get('HERDR_ACTIVE_PANE_ID') or env.get('HERDR_PANE_ID', ''))
+              if in_herdr(env) else env.get('TMUX_PANE', ''))
     origin = env.get('BOOTSTRAP_FANOUT_SOURCE_PANE', target)
     direction = env.get('BOOTSTRAP_CLONE_DIRECTION', 'down')
     percent = env.get('BOOTSTRAP_CLONE_PERCENT', '50')
-    if (not argv or not env.get('TMUX') or not re.fullmatch(r'%\d+', target) or not re.fullmatch(r'%\d+', origin)
+    if (not argv or not (in_herdr(env) or env.get('TMUX')) or not valid_pane(target, env) or not valid_pane(origin, env)
             or direction not in {'right', 'down'} or not re.fullmatch(r'[1-9][0-9]?', percent)):
         raise ValueError('invalid fan-out source/layout')
     validate_session_launch(argv)
     before = snapshot(target, env)
     receipt, succeeded, uncertain = None, False, False
     try:
-        receipt = allocate(argv, env)
+        receipt = allocate(argv, env, cwd)
         receipt.update(origin=origin, target=target, server=before['server'])
-        path = Path(receipt['lease'])
+        path = Path(receipt.get('lease', receipt.get('cwd')))
         arguments = receipt.pop('argv')
         if snapshot(target, env) != before:
             raise ValueError('fan-out target changed before splitting')
-        pane = run(['tmux', 'split-window', '-d', '-P', '-F', '#{pane_id}',
-                    '-h' if direction == 'right' else '-v', '-l', percent + '%',
-                    '-t', target, '-c', str(path), '/usr/bin/env', '--', *arguments], env)
+        if in_herdr(env):
+            uncertain = True
+            pane = HerdrClient(env).spawn(target, str(path), direction, arguments, int(percent) / 100)
+        else:
+            pane = run(['tmux', 'split-window', '-d', '-P', '-F', '#{pane_id}',
+                        '-h' if direction == 'right' else '-v', '-l', percent + '%',
+                        '-t', target, '-c', str(path), '/usr/bin/env', '--', *arguments], env)
         uncertain = True
-        if not re.fullmatch(r'%\d+', pane) or pane in {origin, target}:
+        if not valid_pane(pane, env) or pane in {origin, target}:
             raise ValueError('invalid new pane identity; lease retained for review')
         receipt['pane'] = pane
         if not wait_foreground:
@@ -309,7 +485,7 @@ def clone(argv, env, *, wait_foreground=True):
             # a successful tmux split returns its ID even if the command exits.
             succeeded = True
             return receipt
-        receipt['pane_pid'] = int(run(['tmux', 'display-message', '-p', '-t', pane, '#{pane_pid}'], env))
+        receipt['pane_pid'] = pane_pid(pane, env)
         try:
             receipt['pane_start'] = process(receipt['pane_pid']).start
         except FileNotFoundError:
@@ -331,31 +507,87 @@ def clone(argv, env, *, wait_foreground=True):
     finally:
         if not succeeded and receipt:
             if uncertain:
-                print('fanout: uncertain new pane; lease retained: ' + receipt['lease'], file=sys.stderr)
+                print('fanout: uncertain new pane; allocation retained: ' +
+                      str(receipt.get('lease', receipt.get('cwd'))), file=sys.stderr)
             else:
                 rollback(receipt, env)
 
 
+class _Parser(argparse.ArgumentParser):
+    def error(self, message: str) -> NoReturn:
+        # A refusal like any other: exit 1 with one prefixed stderr line, not argparse's usage and exit 2.
+        raise ValueError(message)
+
+
+def build_parser() -> argparse.ArgumentParser:
+    """The command line wezterm/lib/panes.lua, wsl/fanout.sh and wsl/clone.sh call: one mode per call."""
+    parser = _Parser(prog='program_clone_lease.py', allow_abbrev=False,
+                     description='Clone a pane program into a leased worktree, and the steps around it.')
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--repository-root', metavar='DIR', help='print the repository root of DIR as JSON, null outside one')
+    mode.add_argument('--native-argv', nargs=2, metavar=('DESTINATION', 'ARGV_JSON'),
+                      help='print the JSON argv rewritten to run in DESTINATION')
+    mode.add_argument('--rollback', action='store_true', help='reclaim the unchanged allocation of the receipt on stdin')
+    mode.add_argument('--pane', action='store_true', help='print the pane of the receipt on stdin')
+    mode.add_argument('--sweep', metavar='DIR', help="return the idle clone leases of DIR's repository; print their paths")
+    mode.add_argument('--sweep-later', metavar='DIR', help='start that sweep in the background')
+    mode.add_argument('--single', action='store_true', help='clone PROGRAM into a split of this pane; print the new pane')
+    parser.add_argument('--holder', action='store_true',
+                        help='print a new lease holder label; with --repository-root, on the line after the root')
+    # A positional REMAINDER keeps a `--` inside the program argv on Python 3.12 to 3.15;
+    # an option's REMAINDER drops it on 3.12 (Ubuntu 24.04), so --single is a switch, not a list.
+    parser.add_argument('program', nargs=argparse.REMAINDER, metavar='PROGRAM',
+                        help='the argv to clone: with --single, or alone for one fan-out cell (receipt printed as JSON)')
+    return parser
+
+
+def main(arguments: list[str]) -> int:
+    parser = build_parser()
+    args = parser.parse_args(arguments)
+    env = dict(os.environ)
+    modal = any(getattr(args, name) not in (None, False) for name in
+                ('repository_root', 'native_argv', 'rollback', 'pane', 'sweep', 'sweep_later'))
+    if args.program and (modal or args.holder):
+        parser.error('unrecognized arguments: ' + ' '.join(args.program))
+    if args.holder and (modal or args.single) and args.repository_root is None:
+        parser.error('--holder goes alone or with --repository-root')
+    if args.repository_root is not None:
+        root = repository_root(env, args.repository_root)
+        print(json.dumps(str(root) if root else None))
+    elif args.native_argv:
+        destination, encoded = args.native_argv
+        argv = json.loads(encoded)
+        if not isinstance(argv, list) or not argv or not all(isinstance(arg, str) for arg in argv):
+            raise ValueError('foreground argv is unavailable')
+        validate_session_launch(argv)
+        print(json.dumps(rewrite(argv, destination)))
+    elif args.rollback:
+        return 0 if rollback(json.load(sys.stdin), env) else 1
+    elif args.pane:
+        pane = json.load(sys.stdin)['pane']
+        if not valid_pane(pane, env):
+            raise ValueError('invalid receipt pane')
+        print(pane)
+    elif args.sweep is not None:
+        print('\n'.join(sweep_once(env, args.sweep)))
+    elif args.sweep_later is not None:
+        sweep_later(env, args.sweep_later)
+    elif args.single:
+        print(clone(args.program, env, wait_foreground=False)['pane'])
+        sweep_later(env, os.getcwd())
+    elif not args.holder:
+        # A fan-out cell; fanout.sh sweeps once after the whole grid.
+        print(json.dumps(clone(args.program, env)))
+    if args.holder:
+        print(new_holder())
+    return 0
+
+
 if __name__ == '__main__':
     try:
-        if sys.argv[1:2] == ['--native-argv']:
-            argv = json.loads(sys.argv[3])
-            if not isinstance(argv, list) or not argv or not all(isinstance(arg, str) for arg in argv):
-                raise ValueError('foreground argv is unavailable')
-            validate_session_launch(argv)
-            print(json.dumps(rewrite(argv, sys.argv[2])))
-        elif sys.argv[1:2] == ['--rollback']:
-            sys.exit(0 if rollback(json.load(sys.stdin), dict(os.environ)) else 1)
-        elif sys.argv[1:2] == ['--pane']:
-            pane = json.load(sys.stdin)['pane']
-            if not re.fullmatch(r'%\d+', pane):
-                raise ValueError('invalid receipt pane')
-            print(pane)
-        elif sys.argv[1:2] == ['--single']:
-            print(clone(sys.argv[2:], dict(os.environ), wait_foreground=False)['pane'])
-        else:
-            print(json.dumps(clone(sys.argv[1:], dict(os.environ))))
+        sys.exit(main(sys.argv[1:]))
     except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
         detail = str(error) if isinstance(error, ValueError) else type(error).__name__
-        print(('clone: ' if sys.argv[1:2] == ['--single'] else 'fanout: ') + detail, file=sys.stderr)
+        prefix = {'--single': 'clone: ', '--sweep': 'sweep: '}.get(sys.argv[1] if sys.argv[1:] else '', 'fanout: ')
+        print(prefix + detail, file=sys.stderr)
         sys.exit(1)

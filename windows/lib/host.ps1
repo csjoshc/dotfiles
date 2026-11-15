@@ -1,4 +1,24 @@
 # External commands receive argument arrays, never interpolated shell source.
+function Assert-BootstrapDistro {
+    param([string]$Distro)
+    if ([string]::IsNullOrWhiteSpace($Distro) -or $Distro.StartsWith('-') -or $Distro.Contains("`n") -or $Distro.Contains("`r")) {
+        throw 'Distro must be a nonempty WSL distribution name.'
+    }
+}
+
+function Assert-BootstrapPrimaryCheckout {
+    param([string]$RepoRoot)
+    if (-not (Test-Path -LiteralPath (Join-Path $RepoRoot '.git') -PathType Leaf)) { return }
+    if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
+        throw 'Git is required to verify the primary checkout before updating live configuration.'
+    }
+    $directories = @(& git -C $RepoRoot rev-parse --path-format=absolute --git-dir --git-common-dir 2>$null)
+    if ($LASTEXITCODE -ne 0 -or $directories.Count -ne 2 -or
+        -not [string]::Equals($directories[0], $directories[1], [StringComparison]::OrdinalIgnoreCase)) {
+        throw 'Run setup from the primary checkout; a linked worktree must not own live configuration.'
+    }
+}
+
 # Each entry is one guard the Windows Git hooks exec by name from $HOME/.config/git.
 function Get-BootstrapWindowsGitGuardPaths {
     param([string]$RepoRoot)
@@ -6,17 +26,17 @@ function Get-BootstrapWindowsGitGuardPaths {
     @(
         [pscustomobject]@{
             Label = 'branch guard'
-            Source = Join-Path $RepoRoot 'git/guard/protect-branches.sh'
+            Source = Join-Path $RepoRoot 'bin/guard/protect-branches.sh'
             Link = Join-Path $env:USERPROFILE '.config/git/protect-branches'
         },
         [pscustomobject]@{
             Label = 'ref guard'
-            Source = Join-Path $RepoRoot 'git/guard/protect-refs.sh'
+            Source = Join-Path $RepoRoot 'bin/guard/protect-refs.sh'
             Link = Join-Path $env:USERPROFILE '.config/git/protect-refs'
         },
         [pscustomobject]@{
             Label = 'agent-trailer guard'
-            Source = Join-Path $RepoRoot 'git/guard/reject-agent-trailer.sh'
+            Source = Join-Path $RepoRoot 'bin/guard/reject-agent-trailer.sh'
             Link = Join-Path $env:USERPROFILE '.config/git/reject-agent-trailer'
         }
     )
@@ -39,7 +59,14 @@ function Get-BootstrapWindowsGitGuardState {
     try { $target = [IO.Path]::GetFullPath($linkTarget) }
     catch { return 'drift' }
     $source = [IO.Path]::GetFullPath($Guard.Source)
-    if (-not [string]::Equals($target, $source, [StringComparison]::OrdinalIgnoreCase)) { return 'drift' }
+    if (-not [string]::Equals($target, $source, [StringComparison]::OrdinalIgnoreCase)) {
+        # The guard moves in PRs 297/298 left dangling links in existing Windows profiles.
+        foreach ($retired in @('git/guard', 'utils/bin/guard')) {
+            $previous = [IO.Path]::GetFullPath((Join-Path $RepoRoot "$retired/$([IO.Path]::GetFileName($source))"))
+            if ([string]::Equals($target, $previous, [StringComparison]::OrdinalIgnoreCase)) { return 'retired' }
+        }
+        return 'drift'
+    }
     if (-not $rooted) { return 'ready' }
     # A checkout on another drive (CI runs the repo from D:, the profile is on C:) has no relative
     # path to the profile, so that absolute link is the only possible one and counts as ready.
@@ -64,15 +91,15 @@ function Ensure-BootstrapWindowsGitGuard {
         # Anything that is not this guard's own link belongs to the owner: report it, never replace it.
         if ($state -eq 'drift') { throw "Windows Git guard destination exists and differs; preserved: $($guard.Link)" }
         $relativeTarget = [IO.Path]::GetRelativePath((Split-Path -Parent $guard.Link), $guard.Source)
-        if ($state -eq 'absolute') { $word = 'relink'; $done = 'RELINKED' } else { $word = 'link'; $done = 'LINKED' }
+        $relink = $state -in @('absolute', 'retired')
+        if ($relink) { $word = 'relink'; $done = 'RELINKED' } else { $word = 'link'; $done = 'LINKED' }
         if ($DryRun) { Write-Host "DRY RUN $word Windows Git $($guard.Label) $($guard.Link) -> $relativeTarget"; continue }
         New-Item -ItemType Directory -Force -Path (Split-Path -Parent $guard.Link) | Out-Null
-        # Stage the link so a failed symlink never leaves a guard missing; the absolute link points at
-        # this same guard, so converting it needs no backup.
+        # Create the replacement before removing this checkout's absolute or retired link.
         $staged = "$($guard.Link).$([guid]::NewGuid().ToString('N')).tmp"
         try {
             New-Item -ItemType SymbolicLink -Path $staged -Target $relativeTarget | Out-Null
-            if ($state -eq 'absolute') { Remove-Item -LiteralPath $guard.Link -Force }
+            if ($relink) { Remove-Item -LiteralPath $guard.Link -Force }
             Move-Item -LiteralPath $staged -Destination $guard.Link
         }
         catch {

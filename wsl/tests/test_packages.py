@@ -35,9 +35,9 @@ class Packages(unittest.TestCase):
             self.exe(cmd, 'exit 0')
         for cmd, version in {"uv": "0.13.4", "node": "24.0.0", "npm": "11.0.0",
                              "pre-commit": "4.0.0", "fzf": "0.74.0", "zoxide": "0.10.0",
-                             "starship": "1.27.0", "just": "1.59.0", "gitleaks": "8.30.0",
+                             "starship": "1.27.0", "fresh": "0.5.8", "just": "1.59.0", "gitleaks": "8.30.0",
                              "delta": "0.20.1", "treehouse": "3.1.4",
-                             "omp": "18.12.2", "agent-browser": "0.41.0"}.items():
+                             "omp": "18.12.2", "agent-browser": "0.41.0", "skillshare": "0.29.2"}.items():
             self.exe(cmd, f'echo "{cmd} {version}"')
         self.exe("yq", 'echo "yq (https://github.com/mikefarah/yq/) version v4.54.1"')
         self.exe("uv", 'if [[ $1 == --version ]]; then echo "uv 0.13.4"; else echo "uv $*" >> "$FIXTURE_LOG"; fi')
@@ -52,6 +52,28 @@ class Packages(unittest.TestCase):
     def run_module(self, code, **env):
         return subprocess.run(["bash", "-c", 'set -euo pipefail; REPO=$1; DRY=0; source "$REPO/wsl/lib/packages.sh"; ' + code, "test", str(REPO)],
                               env=dict(self.env, **env), capture_output=True, text=True)
+
+    def test_shared_linux_package_entry_matches_wsl_policy(self):
+        result = subprocess.run(
+            ["bash", "-c", 'set -euo pipefail; REPO=$1; DRY=0; source "$REPO/linux/lib/packages.sh"; '
+             'linux_install_packages; linux_status_packages', "test", str(REPO)],
+            env=self.env, capture_output=True, text=True,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(self.log.exists(), self.log.read_text() if self.log.exists() else "")
+
+    def test_shared_linux_dry_run_keeps_home_and_network_untouched(self):
+        (self.bin / "uv").unlink()
+        self.exe("dpkg-query", "exit 1")
+        result = subprocess.run(
+            ["bash", "-c", 'set -euo pipefail; REPO=$1; DRY=1; source "$REPO/linux/lib/packages.sh"; '
+             'linux_install_packages', "test", str(REPO)],
+            env=self.env, capture_output=True, text=True,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("would apt install:", result.stdout)
+        self.assertFalse(list(self.home.iterdir()))
+        self.assertFalse(self.log.exists())
 
     def test_compatible_existing_is_idempotent(self):
         result = self.run_module("wsl_install_packages")
@@ -308,7 +330,7 @@ class EntryPoint(unittest.TestCase):
         (self.repo / "wsl/lib").mkdir(parents=True)
         (self.repo / "bootstrap-wsl.sh").write_bytes((REPO / "bootstrap-wsl.sh").read_bytes())
         (self.repo / "wsl/lib/packages.sh").write_text('wsl_platform() { :; }\nwsl_install_packages() { echo packages; return "${PACKAGE_EXIT:-0}"; }\nwsl_status_packages() { echo package-status; return "${PACKAGE_EXIT:-0}"; }\n')
-        (self.repo / "wsl/lib/config.sh").write_text('echo config-loaded\nwsl_configure() { echo configure; }\nwsl_config_status() { echo config-status; }\nwsl_config_action() { printf "action <%s> <%s> <%s> <%s>\\n" "$@"; }\n')
+        (self.repo / "wsl/lib/config.sh").write_text('echo config-loaded\nwsl_configure() { echo configure; }\ndt_record() { echo record; }\n')
 
     def invoke(self, *args, **env):
         return subprocess.run(["bash", str(self.repo / "bootstrap-wsl.sh"), *args], env=dict(os.environ, **env), capture_output=True, text=True)
@@ -316,22 +338,33 @@ class EntryPoint(unittest.TestCase):
     def test_packages_before_config(self):
         result = self.invoke()
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(result.stdout.splitlines(), ["packages", "config-loaded", "configure"])
+        self.assertEqual(result.stdout.splitlines(), ["packages", "config-loaded", "configure", "record"])
 
     def test_failed_packages_never_load_config(self):
         result = self.invoke(PACKAGE_EXIT="32")
         self.assertNotEqual(result.returncode, 0)
         self.assertNotIn("config-loaded", result.stdout)
 
-    def test_config_only_preserves_pack_arguments(self):
-        result = self.invoke("--no-packages", "--add-pack", "/home/me/a pack", "--order", "07")
+    def test_no_packages_skips_only_the_package_step(self):
+        # red-first: exempt keeps --no-packages behavior now that the pack arguments it carried moved to dt
+        result = self.invoke("--no-packages")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(result.stdout.splitlines(), ["config-loaded", "action <add-pack> </home/me/a pack> <07> <0>", "configure"])
+        self.assertEqual(result.stdout.splitlines(), ["config-loaded", "configure", "record"])
 
-    def test_status_calls_both_and_propagates_missing_package(self):
+    def test_the_admin_flags_dt_took_over_exit_2_before_any_step_and_name_dt(self):
+        for args in (["--add-pack", "x"], ["--remove-pack", "x"], ["--order", "07"], ["--add-vault", "x"],
+                     ["--capture-vault", "x"], ["--remove-vault", "x"], ["--update"], ["--git-hooks"]):
+            with self.subTest(args=args):
+                result = self.invoke(*args)
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertEqual(result.stdout, "")
+                self.assertIn("dt pack", result.stderr)
+
+    def test_retired_status_does_not_load_packages_or_configuration(self):
         result = self.invoke("--status", PACKAGE_EXIT="1")
-        self.assertEqual(result.returncode, 1)
-        self.assertEqual(result.stdout.splitlines(), ["package-status", "config-loaded", "config-status"])
+        self.assertEqual(result.returncode, 2)
+        self.assertEqual(result.stdout, '')
+        self.assertIn('dt', result.stderr)
 
     def test_missing_config_cannot_succeed(self):
         (self.repo / "wsl/lib/config.sh").unlink()
@@ -339,13 +372,6 @@ class EntryPoint(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("configuration module missing", result.stderr)
 
-    def test_conflicting_operations_before_provisioning(self):
-        result = subprocess.run(["bash", str(REPO / "bootstrap-wsl.sh"), "--status", "--secrets"], capture_output=True, text=True)
-        self.assertEqual(result.returncode, 2, result.stderr)
-
-    def test_bad_order_before_provisioning(self):
-        result = subprocess.run(["bash", str(REPO / "bootstrap-wsl.sh"), "--order", "abc"], capture_output=True, text=True)
-        self.assertEqual(result.returncode, 2, result.stderr)
 
 
 if __name__ == "__main__":

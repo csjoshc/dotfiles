@@ -112,7 +112,7 @@ os.remove(dir .. "/4")
 check("W0 the Windows config loads", win ~= nil and win_platform.is_windows)
 check("Windows uses the same installed Nerd Font family as Terminal", wezterm.to_string(win.font):find("JetBrainsMono Nerd Font", 1, true) ~= nil, wezterm.to_string(win.font))
 
--- Shortcuts: every Mac binding has a Windows counterpart, except the zsh editing keys.
+-- Shortcuts: every Mac binding has a Windows counterpart.
 local MAC_ONLY = {}
 local mac_desc, win_desc = described(mac_rows), described(win_rows)
 local missing = {}
@@ -124,7 +124,11 @@ check("W1 every Mac shortcut is also bound on Windows", #missing == 0, table.con
 check("W1b WSL exposes every Mac word-editing action", (function()
 	return win_desc["Word back"] and win_desc["Word forward"] and win_desc["Delete previous word"]
 end)())
-check("W1c the Windows helper has every Mac action", #win_rows == #mac_rows, #win_rows .. " vs " .. #mac_rows)
+local mac_only_rows = 0
+for desc in pairs(MAC_ONLY) do
+	if mac_desc[desc] then mac_only_rows = mac_only_rows + 1 end
+end
+check("W1c the Windows helper has every Mac action", #win_rows == #mac_rows - mac_only_rows, #win_rows .. " vs " .. #mac_rows)
 check("W1d every Windows help row keeps a gap between key and description", (function()
 	for _, row in ipairs(win_rows) do
 		if not row:find("^%S+%s+.-%s%s+%S") then return false, row end
@@ -134,12 +138,12 @@ end)())
 
 -- Compare the actual action attached to each logical chord, not only the help description. Callback
 -- event IDs are allocated each time the config loads, so compare their Lua bytecode instead.
-local function action_signatures(config, platform, callback_code, reverse)
+local function action_signatures(config, target_platform, callback_code, reverse)
 	local reverse_mods, reverse_phys = {}, {}
 	if reverse then
-		for logical, translated in pairs(platform.mods) do reverse_mods[translated] = logical end
-		reverse_mods[platform.mods.CMD] = "CMD"
-		for logical, translated in pairs(platform.phys) do reverse_phys[translated] = logical end
+		for logical, translated in pairs(target_platform.mods) do reverse_mods[translated] = logical end
+		reverse_mods[target_platform.mods.CMD] = "CMD"
+		for logical, translated in pairs(target_platform.phys) do reverse_phys[translated] = logical end
 	end
 	local out = {}
 	for _, binding in ipairs(config.keys or {}) do
@@ -162,6 +166,7 @@ local mac_only_keys = {
 }
 local action_mismatches, missing_actions, unexpected_mac_only = {}, {}, {}
 for chord, signature in pairs(mac_actions) do
+	-- selene: allow(empty_if) -- the CMD+/ branch skips that chord on purpose
 	if chord == "OPT+Backspace" then
 		-- Windows ConPTY drops the DEL in ESC+DEL; Ctrl+W is zsh backward-kill-word.
 		check("Windows word delete survives ConPTY and Mac retains its natural editing bytes",
@@ -187,7 +192,7 @@ check("W1g Alt+T and Alt+N open WSL even from a PowerShell pane",
 	and win_actions["CMD+n"] == wezterm.to_string(wezterm.action.SpawnCommandInNewWindow({ domain = wsl_domain })),
 	tostring(win_actions["CMD+t"]))
 check("W1h Mac keeps WezTerm's own Cmd+T and Cmd+C", mac_actions["CMD+t"] == nil and mac_actions["CMD+c"] == nil)
-check("W1f only word arrows are handled in zsh rather than terminal bindings", (function()
+check("W1f word arrows (zsh) stay off the Windows bindings", (function()
 	for chord in pairs(mac_only_keys) do
 		if not mac_actions[chord] or win_actions[chord] then return false end
 	end
@@ -282,12 +287,12 @@ check("W8d Mac config has no Windows path rule", (function()
 	for _, r in ipairs(mac.hyperlink_rules or {}) do if r.regex:find("[A-Za-z]:", 1, true) then return false end end
 	return true
 end)())
-local function mouse_signatures(config, platform, callback_code)
+local function mouse_signatures(config, target_platform, callback_code)
 	local out = {}
 	for _, binding in ipairs(config.mouse_bindings or {}) do
 		local event = binding.event.Up and "Up" or (binding.event.Down and "Down")
 		local spec = binding.event[event]
-		local mods = binding.mods == platform.open_mod and "OPEN" or binding.mods
+		local mods = binding.mods:gsub(target_platform.open_mod, "OPEN")
 		local action = wezterm.to_string(binding.action):gsub("user%-defined%-(%d+)", function(id)
 			return "user-defined-callback:" .. (callback_code[id] or ("unmapped:" .. id))
 		end)
@@ -368,7 +373,7 @@ wezterm.action_callback = function(fn) return fn end
 package.loaded.panes = nil
 local panes = require("panes")
 wezterm.action_callback = callback
-local function fan_args(argv)
+local function fan_args(argv, outside_git)
 	local split
 	local pane = {
 		get_foreground_process_info = function() return { argv = argv } end,
@@ -379,21 +384,39 @@ local function fan_args(argv)
 	function pane:split(opts) split = opts; return self end
 	-- A program only relaunches in a leased worktree; answer git and treehouse so the quoting
 	-- under test is reached, and let anything else (the real pwsh below) through.
-	local util, platform = require("util"), require("platform")
-	local run, find_bin, bin_candidates = wezterm.run_child_process, util.find_bin, platform.bin_candidates
-	platform.bin_candidates = function(name) return { [[C:\tools\]] .. name .. ".exe" } end
+	local util, platform_mod = require("util"), require("platform")
+	local run, orig_find_bin, bin_candidates = wezterm.run_child_process, util.find_bin, platform_mod.bin_candidates
+	local real_spawn, sweeps = wezterm.background_child_process, {}
+	platform_mod.bin_candidates = function(name) return { [[C:\tools\]] .. name .. ".exe" } end
 	util.find_bin = function(candidates) return candidates[1] end
 	wezterm.run_child_process = function(args)
 		local line = table.concat(args, " ")
+		if args[3] == "--repository-root" then
+			-- Python's text stdout ends lines with CRLF on Windows.
+			return true, (outside_git and "null" or wezterm.json_encode(dir)) .. "\r\nbootstrap-fanout-0\r\n", ""
+		end
+		if args[3] == "--native-argv" then return true, args[5], "" end
 		if line:find("rev-parse --is-inside-work-tree", 1, true) then return true, "true\n", "" end
 		if line:find("branch --show-current", 1, true) then return true, "main\n", "" end
-		if line:find("treehouse", 1, true) then return true, dir .. "/lease\n", "" end
+		if line:find("treehouse", 1, true) then
+			check("Plain Windows directories never request a worktree", not outside_git)
+			return true, dir .. "/lease\n", ""
+		end
 		return run(args)
 	end
+	-- The idle-lease sweep is a detached process; record the request instead of spawning `python`.
+	wezterm.background_child_process = function(args) sweeps[#sweeps + 1] = args end
 	local window = { toast_notification = function() end }
 	panes.fan_out(window, pane)
-	wezterm.run_child_process, util.find_bin, platform.bin_candidates = run, find_bin, bin_candidates
-	return split and split.args
+	wezterm.run_child_process, util.find_bin, platform_mod.bin_candidates = run, orig_find_bin, bin_candidates
+	wezterm.background_child_process = real_spawn
+	if split and split.args and not outside_git then
+		check("Windows fan-out sweeps idle leases once with the Windows python", #sweeps == 1
+			and sweeps[1][1] == "python" and sweeps[1][3] == "--sweep" and sweeps[1][4] == dir, #sweeps)
+	else
+		check("Windows fan-out without a lease sweeps nothing", #sweeps == 0, #sweeps)
+	end
+	return split and split.args, split and split.cwd
 end
 local relaunched = fan_args({ [[C:\Program Files\agent's\agent.exe]], "--prompt", [[C:\work\ "quoted" $HOME `literal` O'Brien]], "" })
 check("W10d fan-out quotes Windows argv for PowerShell",
@@ -401,6 +424,9 @@ check("W10d fan-out quotes Windows argv for PowerShell",
 	relaunched and relaunched[#relaunched])
 check("W10e a shell in Program Files opens a plain split",
 	fan_args({ [[C:\Program Files\PowerShell\7\pwsh.exe]], "-NoLogo" }) == nil)
+local plain_args, plain_cwd = fan_args({ [[C:\Program Files\agent's\agent.exe]], "literal value" }, true)
+check("Windows fan-out outside Git relaunches in the source directory", plain_cwd == dir and plain_args
+	and plain_args[#plain_args] == [[& 'C:\Program Files\agent''s\agent.exe' 'literal value']])
 
 local pwsh = os.getenv("WEZTERM_TEST_PWSH")
 if pwsh then
@@ -432,8 +458,8 @@ if pwsh then
 		return run(actual)
 	end
 	local target = dir .. "/export O'Brien [notes]"
-	local created = win_platform.mkdir_p(target)
-	check("W13 Windows export creates its directory", created)
+	local export_created = win_platform.mkdir_p(target)
+	check("W13 Windows export creates its directory", export_created)
 	local repeated = win_platform.mkdir_p(target)
 	check("W13b Windows export accepts an existing directory", repeated)
 	local blocked = dir .. "/not a directory"
@@ -530,6 +556,40 @@ check("W14i the Windows load registers it, the Mac load does not", (function()
 	wezterm.on = real_on
 	return not on_mac and registered["update-status"] == true
 end)())
+-- A file-watch reload can read the new mode before the status tick sees a mismatch.
+do
+	local saved_look = package.loaded.look
+	local saved_path = wezterm.GLOBAL.appearance_path
+	local wsl = require("wsl")
+	local saved_call = wsl.call
+	local handlers, calls = {}, {}
+	wezterm.on = function(name, fn) handlers[name] = fn end
+	wezterm.GLOBAL.appearance_path = dir .. "/appearance"
+	local tmux_mode = "dark"
+	wsl.call = function(operation)
+		calls[#calls + 1] = operation
+		if operation == "appearance-apply" then tmux_mode = require("look").mode() end
+		return true, "", ""
+	end
+	for _, mode in ipairs({ "light", "dark" }) do
+		local file = assert(io.open(dir .. "/appearance", "w"))
+		file:write(mode .. "\n")
+		file:close()
+		package.loaded.look = nil
+		handlers = {}
+		local before = #calls
+		require("look").apply({})
+		check("W15 config evaluation does not start appearance helpers (" .. mode .. ")", #calls == before)
+		if handlers["window-config-reloaded"] then handlers["window-config-reloaded"]() end
+		check("W15 reload synchronizes tmux after the GUI already reads " .. mode,
+			#calls == before + 1 and calls[#calls] == "appearance-apply" and tmux_mode == mode)
+	end
+	wsl.call = saved_call
+	wezterm.on = real_on
+	wezterm.GLOBAL.appearance_path = saved_path
+	package.loaded.look = saved_look
+	os.remove(dir .. "/appearance")
+end
 os.getenv = real_getenv
 if sep == "\\" then
 	wezterm.run_child_process({ "cmd.exe", "/c", "rmdir", "/s", "/q", dir })

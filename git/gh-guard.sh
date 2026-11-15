@@ -37,16 +37,32 @@ case $cmd in
 esac
 
 # Agent signatures in posted text go through the same guard commit messages use (one pattern).
-# Read: the body or notes flags of pr, issue and release commands, and every `gh api` field and
-# --input (a commit `message=`, a GraphQL mutation). Not read: text that never appears in the
+# Read: the body, notes, comment and merge-subject flags of pr, issue and release commands, and
+# every non-GET `gh api` field and --input (a commit `message=`, a GraphQL mutation). Not read: text that never appears in the
 # arguments (base64 `content=`, \u escapes) or a script that calls the API itself.
 # This wrapper only runs where `gh` resolves to it first on PATH. The real gh by absolute path, or
 # from a harness whose PATH lacks ~/.local/bin, skips it, and so does the merge confirmation below.
-scan=0 stdin_copy="" text=""
+scan=0 stdin_copy="" text="" comment_value=0 method=""
 trap 'rm -f "$text" "$stdin_copy"' EXIT
+if [[ $cmd == api ]]; then
+  # gh uses the last -X; skip the values of flags that take one, so a field's text is never a method.
+  for ((j = i + 1; j < ${#args[@]}; j++)); do
+    case ${args[j]} in
+      -X|--method) method=${args[j + 1]:-}; j=$((j + 1)) ;;
+      --method=*) method=${args[j]#--method=} ;;
+      -X?*) method=${args[j]#-X} ;;
+      -f|-F|--field|--raw-field|-H|--header|--input|-q|--jq|-t|--template|-p|--preview|--hostname|--cache)
+        j=$((j + 1)) ;;
+    esac
+  done
+fi
 case "$cmd $sub" in
-  "pr create"|"pr edit"|"pr comment"|"pr review"|"issue create"|"issue edit"|"issue comment"|\
-  "release create"|"release edit"|"api "*) scan=1 ;;
+  # On pr review, --comment is the event and takes no value; on close it carries the comment.
+  "pr close"|"issue close") scan=1 comment_value=1 ;;
+  "pr create"|"pr edit"|"pr comment"|"pr review"|"pr merge"|"issue create"|"issue edit"|\
+  "issue comment"|"release create"|"release edit") scan=1 ;;
+  # A GET only reads, so a search may quote a signature; with fields and no -X, gh posts.
+  "api "*) [[ $method == GET ]] || scan=1 ;;
 esac
 
 # add <text>; JSON and GraphQL write newlines as \n and wrap strings in quotes, so API text is
@@ -77,7 +93,7 @@ add_field() { # add_field <key=value> <1 when @file is read, as -F does>
 if (( scan )); then
   guard=$HOME/.config/git/reject-agent-trailer
   if [[ ! -x $guard ]]; then
-    # Same fail-open as the commit-msg stub; --status reports the missing link.
+    # Same fail-open as the commit-msg stub; dt reports the missing link.
     echo "WARNING [gh-guard]: shared guard is missing; run bootstrap.sh for ~/.config/git/reject-agent-trailer." >&2
   else
     text=$(mktemp)
@@ -99,10 +115,14 @@ if (( scan )); then
         esac
       else
         case $a in
-          -b|--body|-n|--notes) add "$next"; j=$((j + 1)) ;;
+          -b|--body|-n|--notes|-t|--subject) add "$next"; j=$((j + 1)) ;;
+          -c|--comment) if ((comment_value)); then add "$next"; j=$((j + 1)); fi ;;
           --body=*) add "${a#--body=}" ;;
           --notes=*) add "${a#--notes=}" ;;
-          -b?*|-n?*) add "$short" ;;
+          --comment=*) add "${a#--comment=}" ;;
+          --subject=*) add "${a#--subject=}" ;;
+          -b?*|-n?*|-t?*) add "$short" ;;
+          -c?*) if ((comment_value)); then add "$short"; fi ;;
           -F|--body-file|--notes-file) add_file "$next"; j=$((j + 1)) ;;
           --body-file=*) add_file "${a#--body-file=}" ;;
           --notes-file=*) add_file "${a#--notes-file=}" ;;

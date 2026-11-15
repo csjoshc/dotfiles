@@ -14,6 +14,9 @@ dev = ["pytest>=9", "pytest-xdist>=3"]
 package = false
 # Tests run on this machine's python3, the one bootstrap.sh and harness/ run under, not a uv download.
 python-preference = "only-system"
+# The zshrc cooldown, pinned here too: uv writes a relative cutoff into uv.lock, so a lock made with
+# UV_EXCLUDE_NEWER and one made without it differ, and every run from the other kind of shell dirtied it.
+exclude-newer = "1 week"
 
 [tool.pytest.ini_options]
 # tests/ names files *_test.py; tests/terminal/unit and harness/tests use test_*.py.
@@ -22,10 +25,21 @@ python_files = ["*_test.py", "test_*.py"]
 testpaths = ["tests", "harness/tests"]
 # A failed test keeps its throwaway HOME under pytest's basetemp for inspection.
 tmp_path_retention_policy = "failed"
+# A pure test runs in-process and starts no process, so `-m pure` is cheap enough for every edit; the root
+# conftest.py fails one that starts a process. Unmarked is the middle tier; slow and e2e follow. `tests/run.sh --fast` runs
+# neither; `--changed` keeps slow for the groups it selects; a plain run and CI keep all.
+markers = [
+  "e2e: a full bootstrap.sh run or a real external tool; runs per PR, not in the ticket loop",
+  "slow: needs real git hooks, a tmux or mux server or a wall-clock timeout; runs when the code it covers changes, not on every edit",
+  "timing: depends on wall-clock load; listed in tests/timing-tests.toml, left out of --changed, run by plain and --strict runs",
+  "pure: in-process only, starts no process",
+]
 
 [tool.ruff]
 line-length = 120
 target-version = "py312"
+# git tidy runs on whichever python3 is on PATH, which can be macOS's 3.9.
+per-file-target-version = { "git/tidy.py" = "py39" }
 
 [tool.ruff.lint]
 # E7 (one statement per line) is off: the WezTerm harness scripts use compact one-liners on purpose.
@@ -39,8 +53,26 @@ select = ["E4", "E9", "F", "I", "B"]
 # Stress harness: env-driven default and a repeat-count loop are intended.
 "wezterm/tests/lifecycle/stress.py" = ["B007", "B008", "B905"]
 
+[tool.edit_check]
+# Ratchet: stricter rules only changed lines must pass (skills/hooks/edit_check.py, per edit and at commit).
+# Annotations on new function signatures, modern syntax for target-version, and no stale noqa comments.
+ruff-select = ["ANN001", "ANN201", "ANN202", "UP", "RUF100"]
+# Tests take fixtures and parametrized args whose annotations add noise, not safety.
+# *_live.py are the installed-agent tests run by tests/live.sh.
+exclude = ["**/test_*.py", "**/*_test.py", "**/*_live.py", "**/conftest.py"]
+
 [tool.mypy]
 # iterm2/agent.py and iterm2/lib/agent.py share a basename; package bases keep them apart.
 explicit_package_bases = true
+# wezterm/herdr/config.py is imported as `config`; the root config/ folder must not shadow it.
+mypy_path = "wezterm/herdr:av"
 ignore_missing_imports = true
-files = ["harness", "iterm2", "tests", "warp", "wezterm", "wsl", "windows", "tools"]
+files = ["av", "git", "harness", "iterm2", "skills", "tests", "wezterm", "wsl", "windows", "utils/tools"]
+# mypy skips unannotated bodies by default, which would leave most tests and scripts unchecked.
+check_untyped_defs = true
+
+# The iTerm2 API's `import iterm2` resolves to this repo's iterm2/ folder under package bases;
+# skipping the bare package makes it Any, while iterm2.lib.* stays checked.
+[[tool.mypy.overrides]]
+module = "iterm2"
+follow_imports = "skip"

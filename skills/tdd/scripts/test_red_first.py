@@ -8,6 +8,9 @@ import pytest
 sys.path.insert(0, str(Path(__file__).parent))
 import red_first  # noqa: E402
 
+# Real git, pytest and background processes: seconds a test, so --fast leaves them out.
+pytestmark = pytest.mark.slow
+
 GIT = ["git", "-c", "commit.gpgsign=false", "-c", "user.name=rf-test", "-c", "user.email=test@invalid"]
 
 CALC = "def add(a, b):\n    return a + b\n"
@@ -75,6 +78,24 @@ def test_tautological_test_is_flagged(repo, capsys):
     t = status(v, "tests/test_sub.py::test_sub_exists")
     assert t["status"] == "flagged"
     assert "passes without the change" in t["detail"]
+
+
+def test_non_test_named_unittest_case_is_judged(repo, capsys):
+    write(repo, "pkg/calc.py", SUB)
+    write(repo, "tests/test_sub.py", "import unittest\n\nfrom pkg.calc import sub\n\n\n"
+          "class CalcChecks(unittest.TestCase):\n"
+          "    def test_tautology(self):\n        self.assertEqual(2 + 2, 4)\n")
+    commit(repo, "add sub with a test that does not pin it")
+    rc, v = run(capsys)
+    assert (rc, v["verdict"]) == (1, "FAIL")
+    assert status(v, "tests/test_sub.py::CalcChecks::test_tautology")["status"] == "flagged"
+
+
+def test_test_defs_sees_aliased_and_inherited_testcase_classes():
+    src = ("from unittest import TestCase as TC\n\n\n"
+           "class Base(TC):\n    def test_base(self):\n        pass\n\n\n"
+           "class Child(Base):\n    def test_child(self):\n        pass\n")
+    assert set(red_first.test_defs(src)) == {"Base::test_base", "Child::test_child"}
 
 
 def test_self_referential_test_is_flagged(repo, capsys):
