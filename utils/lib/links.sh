@@ -28,6 +28,8 @@ SHARED_LINKS=(
   config/global-agent-rules.md "$HOME/AGENTS.md"
   # skillshare's global config; the file says why it is hand-written and never `skillshare init`.
   config/skillshare.yaml      "$HOME/.config/skillshare/config.yaml"
+  # fbs: claim a worktree (treehouse, or .worktrees/ fallback) before Freebuff starts.
+  freebuff/launch.py                "$HOME/.local/bin/freebuff-worktree"
   fresh/config.json                 "$HOME/.config/fresh/config.json"
   fresh/init.ts                     "$HOME/.config/fresh/init.ts"
   fresh/themes                      "$HOME/.config/fresh/themes"
