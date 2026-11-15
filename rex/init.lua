@@ -326,7 +326,13 @@ rex.action({
 			end
 		end
 		local process = terminal(ctx.block_id, "process")
-		helper({ "scrollback", process.foreground and process.foreground.cwd or process.home }, table.concat(pieces))
+		local arguments = { "scrollback", process.foreground and process.foreground.cwd or process.home }
+		-- A full-screen program keeps no scrollback, so the history above is one page. Naming the
+		-- program lets the helper put an agent's own conversation ahead of it.
+		if process.foreground and terminal(ctx.block_id, "modes").screen == "alternate" then
+			arguments[3] = process.foreground.pid
+		end
+		helper(arguments, table.concat(pieces))
 	end,
 })
 -- Rex's default toggles the toolbar layout here.

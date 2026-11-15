@@ -120,6 +120,8 @@ local fake = {
 				return world.whole and { content = "whole" } or { content = "first,", id = 7 }
 			elseif method == "blob_read" then
 				return args.offset == 6 and { data = "second", eof = true } or { data = "", eof = true }
+			elseif method == "modes" then
+				return { screen = world.screen or "primary" }
 			end
 			if world.on_write then
 				world.on_write(args)
@@ -433,6 +435,14 @@ case("scrollback joins a history that arrives in parts", function()
 	world.whole = true
 	run("save_scrollback")
 	same({ "helper scrollback /work whole" })
+end)
+
+case("scrollback of a full-screen program names it, since its history is one page", function()
+	world.helper.scrollback = { path = "x" }
+	world.whole = true
+	world.screen = "alternate"
+	run("save_scrollback")
+	same({ "helper scrollback /work 42 whole" })
 end)
 
 case("appearance follows the shared state", function()

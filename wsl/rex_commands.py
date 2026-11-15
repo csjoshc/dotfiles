@@ -20,6 +20,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
+import agent_transcript
 import appearance
 import procinfo
 import program_clone_lease as leases
@@ -30,7 +31,7 @@ from herdr_commands import ROOT, agent_quit_command, choose, label, project_dire
 Env = dict[str, str]
 SHELLS = frozenset(("sh", "bash", "zsh", "dash", "fish", "ksh"))
 USAGE = ("usage: rex_commands.py plan PID | agent PID | wait-exit PID START SECONDS | rollback | "
-         "scrollback CWD | appearance | review CWD | shortcuts SESSION BLOCK CLIENT | pick-pane SESSION BLOCK jump|swap | "
+         "scrollback CWD [PID] | appearance | review CWD | shortcuts SESSION BLOCK CLIENT | pick-pane SESSION BLOCK jump|swap | "
          "open-path SESSION BLOCK | quick-select SESSION BLOCK copy|url | workspace SESSION BLOCK CLIENT")
 POPUPS = frozenset(("shortcuts", "pick-pane", "open-path", "quick-select", "workspace"))
 TERMINAL = "com.superlogical.terminal"
@@ -112,7 +113,12 @@ def wait_exit(pid: int, start: str, seconds: float) -> bool:
         time.sleep(.05)
 
 
-def save_scrollback(cwd: str, history: bytes) -> dict[str, object]:
+def save_scrollback(cwd: str, history: bytes, pid: int | None = None) -> dict[str, object]:
+    """pid is the pane's full-screen program, whose history is the one page it shows: when that is an
+    agent session, what was said in it goes ahead of the page."""
+    chat = agent_transcript.claude(pid) if pid is not None else None
+    if chat is not None:
+        history = chat.encode() + b"\n[screen]\n" + history
     name = scrollback.export(cwd, history)
     try:
         copy_text(name)
@@ -355,9 +361,9 @@ def run(arguments: list[str], env: Env) -> object:
             return dict(exited=wait_exit(int(pid), start, float(seconds)))
         case ["rollback"]:
             return dict(returned=leases.rollback(json.load(sys.stdin), tool_env(env)))
-        case ["scrollback", cwd]:
+        case ["scrollback", cwd, *pid] if len(pid) < 2:
             os.environ["PATH"] = tool_env(env)["PATH"]
-            return save_scrollback(cwd, sys.stdin.buffer.read())
+            return save_scrollback(cwd, sys.stdin.buffer.read(), int(pid[0]) if pid else None)
         case ["appearance"]:
             return dict(mode=appearance.toggle_system())
         case ["review", cwd]:
