@@ -30,8 +30,8 @@ from functools import cache
 from pathlib import Path
 from typing import Any, TypeVar
 
-# Agents run this file as a command, so main() is the one production entry point. The rule tests also
-# enter at one function for each area; every other name here is internal.
+# Agents run this file as a command, so main() is the one production entry point. The other names are
+# where the rule tests enter each area; a test that calls past them is tied to this file's layout.
 __all__ = ["drive_facts", "landing_step", "main", "next_step", "plan_dispatch", "plan_record", "write_facts"]
 
 
