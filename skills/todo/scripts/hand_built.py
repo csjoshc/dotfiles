@@ -318,7 +318,6 @@ LANDING_STATES: dict[str, dict[str, Any]] = {
     "log-copied": {**_TESTED, "archived": ("log",)},
     "evidence-archived": _ARCHIVED,
     "promoted": _PROMOTED,
-    "promoted-then-advanced": {**_PROMOTED, "feature": LATER},
     # The feature was fast-forwarded and the archived log is gone: nothing vouches for the candidate.
     "promoted-unevidenced": {**_PROMOTED, "archived": (), "read": "patch"},
     "landed": _LANDED,

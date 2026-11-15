@@ -1,7 +1,7 @@
 """todo.py's landing decision on records built by hand: no Git, no process.
 
-hand_built.py holds the records of each moment of ticket A's landing. test_todo_git.py walks a real landing
-and requires the observer to return the same record at each moment.
+hand_built.py holds the records of each moment of ticket A's landing. test_todo_git.py drives a real landing
+through main and checks what it prints and leaves in the repository.
 The steps and the refusals are named here in the decision's own words, so a renamed or reordered one fails.
 """
 
@@ -159,8 +159,7 @@ def replay(tmp_path, moment, supplied, **differs):
     moments = [unnamed({**hand_built.UNLANDED, **facts, **differs}) for facts in hand_built.LANDING_STATES.values()]
     steps: list[str] = []
     while steps[-1:] != ["complete"]:
-        # Every state on the way is a moment hand_built.py names, with or without the log named: the walk in
-        # test_todo_git.py compares each with what a real repository shows after that step.
+        # Every state on the way is a moment hand_built.py names, with or without the log named.
         assert unnamed(world) in moments, steps
         steps.append(step(tmp_path, moment, **world))
         assert steps.count(steps[-1]) == 1, steps

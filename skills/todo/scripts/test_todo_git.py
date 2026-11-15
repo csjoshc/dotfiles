@@ -29,7 +29,7 @@ hand_built = importlib.import_module("hand_built")
 # second to build, so --fast leaves the whole file out.
 pytestmark = pytest.mark.slow
 
-REPORT, LATER = hand_built.REPORT, hand_built.LATER
+REPORT = hand_built.REPORT
 # The Git commands todo.py reads with; any other may change the repository.
 READS = {"rev-parse", "rev-list", "log", "status", "symbolic-ref", "check-ignore", "diff", "merge-base", "patch-id"}
 
@@ -438,7 +438,7 @@ def test_the_rules_conclude_the_same_from_a_real_state_as_from_its_hand_built_re
     assert {row[1] for row in OFF_PATH.values()} | ELSEWHERE == set(hand_built.WORKER_STATES)
     if state == "unwritable":
         root, dag = world_at("new")
-        return drive_wide_records_match(root, todo.gather(dag), monkeypatch)
+        return drive_wide_conclusions_match(root, todo.gather(dag), monkeypatch)
     if state == "ejected":
         root, dag = world_at("picked")
         return a_failed_landing_and_its_rebase_match(drive, root, dag, monkeypatch)
@@ -488,7 +488,7 @@ def test_the_rules_conclude_the_same_from_a_real_state_as_from_its_hand_built_re
     assert any(cwd == named_path and args[0] == "status" for cwd, args in calls) == bool(expected.seen.tip)
 
 
-def drive_wide_records_match(root, facts, monkeypatch):
+def drive_wide_conclusions_match(root, facts, monkeypatch):
     """The two observers that look at the drive, not at a worker, in a real repository without one."""
     primary, plan = root / "repo", (root / hand_built.DAG).parent
     both = ".agent-local/\n.worktrees/\n"
