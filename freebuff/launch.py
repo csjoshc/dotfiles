@@ -3,8 +3,10 @@
 
 Freebuff has no tool-call hook, so this launcher is the enforcement point for `fbs`.
 A linked worktree, a non-repository directory, a feature branch, `login`/`doctor`,
-`--continue`, or an explicit `--cwd` pass through. The primary on main claims a
-treehouse lease (falling back to .worktrees/) and opens Freebuff with --cwd there.
+`--help`/`--version`, `--continue`, or an explicit `--cwd` pass through. The primary on
+main claims a treehouse lease (falling back to .worktrees/) and opens Freebuff with
+--cwd there, and only when a Freebuff exists to run: a lease for a binary that cannot
+start would never be released.
 """
 
 import os
@@ -15,7 +17,7 @@ import time
 from pathlib import Path
 
 PROTECTED = frozenset({"main", "master", "trunk", "dev"})
-PASSTHROUGH = frozenset({"login", "doctor"})
+PASSTHROUGH = frozenset({"login", "doctor", "-h", "--help", "-v", "--version"})  # not a new session: no claim
 
 
 def git(repo: Path, *args: str) -> str | None:
@@ -69,7 +71,8 @@ def claim(repo: Path) -> Path:
 
 
 def binary() -> str | None:
-    return os.environ.get("FREEBUFF_BIN") or shutil.which("freebuff")
+    """The Freebuff to run, only when it exists: a claim made for a binary that cannot start leaks its lease."""
+    return shutil.which(os.environ.get("FREEBUFF_BIN") or "freebuff")
 
 
 def launch_here(argv: list[str]) -> int:
@@ -82,11 +85,7 @@ def launch_here(argv: list[str]) -> int:
     return 1
 
 
-def open_claimed(path: Path, argv: list[str]) -> int:
-    executable = binary()
-    if not executable:
-        print("freebuff-worktree: freebuff is not on PATH", file=sys.stderr)
-        return 1
+def open_claimed(executable: str, path: Path, argv: list[str]) -> int:
     herdr = shutil.which("herdr-worktree")
     if herdr:
         labelled = run([herdr, str(path)], path, timeout=10)
@@ -109,13 +108,17 @@ def main(argv: list[str]) -> int:
     branch = git(repo, "rev-parse", "--abbrev-ref", "HEAD")
     if is_linked(repo) or (branch is not None and branch not in PROTECTED):
         return launch_here(argv)
+    executable = binary()
+    if not executable:
+        print("freebuff-worktree: freebuff is not on PATH", file=sys.stderr)
+        return 1
     try:
         path = claim(repo)
     except (OSError, RuntimeError) as error:
         print(f"freebuff-worktree: cannot claim a worktree: {error}", file=sys.stderr)
         return 1
     print(f"freebuff-worktree: {path}", file=sys.stderr)
-    return open_claimed(path, argv)
+    return open_claimed(executable, path, argv)
 
 
 if __name__ == "__main__":

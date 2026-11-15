@@ -157,7 +157,7 @@ def test_continue_passes_through_even_on_main(tmp_path):
         "cwd": str(repo), "argv": ["--trust-agents", "--continue"]}
 
 
-@pytest.mark.parametrize("args", [("login",), ("doctor",), ("--cwd", "/elsewhere")])
+@pytest.mark.parametrize("args", [("login",), ("doctor",), ("--version",), ("-h",), ("--cwd", "/elsewhere")])
 def test_commands_that_are_not_a_new_session_pass_through(tmp_path, args):
     repo = repo_at(tmp_path / "repo")
     bin_dir = tmp_path / "bin"
@@ -181,6 +181,19 @@ def test_a_failed_claim_exits_instead_of_opening_the_primary(tmp_path):
     assert result.returncode == 1
     assert "cannot claim a worktree" in result.stderr
     assert not call_path.exists()
+
+
+def test_without_a_freebuff_to_run_nothing_is_claimed(tmp_path):
+    """The real binary's absence used to surface only after a lease was taken, which was never released."""
+    repo = repo_at(tmp_path / "repo")
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    treehouse, tree_record = treehouse_fake(bin_dir, tmp_path / "lease")
+    for env in ({"FREEBUFF_BIN": str(bin_dir / "missing")}, {}):
+        result = run(repo, bin_dir, TREEHOUSE_BIN=str(treehouse), **env)
+        assert result.returncode == 1
+        assert "freebuff is not on PATH" in result.stderr
+        assert not tree_record.exists() and not (repo / ".worktrees").exists()
 
 
 def test_a_rex_pane_claims_without_a_herdr_label(tmp_path):
