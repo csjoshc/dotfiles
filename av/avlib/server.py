@@ -20,7 +20,10 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
-from avlib import core, harness, pages, registry, render, threads
+from avlib import core, harness, kinds, pages, registry, render, threads
+
+# The page client: plain files, served as they are under /p/<signed>/client/.
+CLIENT = Path(__file__).resolve().parents[1] / "client"
 
 SUBSCRIBERS: dict[str, list[queue.Queue]] = {}
 LOCK = threading.Lock()
@@ -60,21 +63,6 @@ def _quote(path: str) -> str:
     )
 
 
-def _format_request(req: threads.Request) -> str:
-    head = f"Request {req.id}"
-    if req.reply_to:
-        head += f", answering {req.reply_to}"
-    if req.kind == "comment":
-        sel = req.args.get("selection", "")
-        where = ""
-        if req.args.get("prefix") or req.args.get("suffix"):
-            where = f' (after "{req.args.get("prefix", "")}", before "{req.args.get("suffix", "")}")'
-        elif req.args.get("lines"):
-            where = f" on lines {req.args['lines']}"
-        return f'{head}: a comment on the passage "{sel}"{where}:\n{req.text}'
-    return f"{head}: {req.text}"
-
-
 def outgoing(th: threads.Thread, label: str) -> str:
     """The message carrying every undelivered request, oldest first."""
     verb = "Doc" if label == "doc" else "Page"
@@ -82,7 +70,7 @@ def outgoing(th: threads.Thread, label: str) -> str:
         f"{verb} requests for {th.subject} (answer on the page with "
         f"av message respond {_quote(th.subject)} <phase> <request ids>):"
     ]
-    lines += [_format_request(r) for r in th.held()]
+    lines += [kinds.render(r) for r in th.held()]
     return "\n".join(lines)
 
 
@@ -110,14 +98,8 @@ def canonical(subject: str) -> str:
 
 def submit_requests(subject: str, items: list[dict[str, Any]]) -> dict[str, Any]:
     """File several requests and deliver them as one message, so comments drafted together
-    reach the agent in one turn. Every item is checked before any is written."""
-    if not isinstance(items, list) or not items:
-        raise ValueError("requests must be a non-empty list")
-    for item in items:
-        if not isinstance(item, dict) or item.get("kind") not in threads.KINDS:
-            raise ValueError(f"kind must be one of {threads.KINDS}")
-        if not isinstance(item.get("text"), str) or not item["text"].strip():
-            raise ValueError("a request needs text")
+    reach the agent in one turn. The kinds registry checks every item before any is written."""
+    kinds.check(items)
     th = threads.Thread(subject)
     filed = [th.add_request(i["kind"], i["text"], i.get("args"), i.get("replyTo")) for i in items]
     connected = try_flush(subject)
@@ -467,6 +449,8 @@ class Page(BaseHTTPRequestHandler):
             return self._sse(signed, subject)
         if rest.startswith("/asset/"):
             return self._asset(path.parent, rest[len("/asset/") :])
+        if rest.startswith("/client/"):
+            return self._asset(CLIENT, rest[len("/client/") :])
         if rest in ("", "/"):
             try:
                 if render.kind_of(path) == "doc":

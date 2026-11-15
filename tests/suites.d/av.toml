@@ -2,6 +2,20 @@
 # group: a new test file edits only this table.
 [av.files]
 "tests/av/auth_test.py" = ["av/avlib/core.py"]
+"tests/av/browser_test.py" = [
+  "av/av.py",
+  "av/avlib/claude.py",
+  "av/avlib/core.py",
+  "av/avlib/harness.py",
+  "av/avlib/kinds.py",
+  "av/avlib/pages.py",
+  "av/avlib/registry.py",
+  "av/avlib/render.py",
+  "av/avlib/server.py",
+  "av/avlib/threads.py",
+  "av/client/*",
+  "theme/palette.json",
+]
 "tests/av/claude_test.py" = [
   "av/avlib/claude.py",
   "av/avlib/core.py",
@@ -10,6 +24,12 @@
   "av/av.py",
   "av/avlib/harness.py",
 ]
+"tests/av/client_test.py" = ["av/client/capture.js"]
+"tests/av/kinds_test.py" = [
+  "av/avlib/core.py",
+  "av/avlib/kinds.py",
+  "av/avlib/threads.py",
+]
 "tests/av/omp_inbox_test.py" = [
   "av/adapters/omp/av-inbox.js",
   "av/avlib/claude.py",
@@ -17,12 +37,14 @@
 "tests/av/opencode_test.py" = [
   "av/avlib/core.py",
   "av/avlib/harness.py",
+  "av/avlib/kinds.py",
   "av/avlib/opencode.py",
   "av/avlib/registry.py",
   "av/avlib/server.py",
   "av/avlib/threads.py",
 ]
 "tests/av/pages_test.py" = [
+  "av/avlib/kinds.py",
   "av/avlib/pages.py",
   "av/avlib/render.py",
   "theme/palette.json",
@@ -32,21 +54,23 @@
   "av/avlib/registry.py",
 ]
 "tests/av/render_test.py" = [
-  "av/av.py",
-  "av/avlib/pages.py",
   "av/avlib/render.py",
+  "av/client/*",
 ]
 "tests/av/server_test.py" = [
   "av/avlib/claude.py",
   "av/avlib/core.py",
   "av/avlib/harness.py",
+  "av/avlib/kinds.py",
   "av/avlib/pages.py",
   "av/avlib/registry.py",
   "av/avlib/render.py",
   "av/avlib/server.py",
   "av/avlib/threads.py",
+  "av/client/*",
 ]
 "tests/av/threads_test.py" = [
   "av/avlib/core.py",
+  "av/avlib/kinds.py",
   "av/avlib/threads.py",
 ]

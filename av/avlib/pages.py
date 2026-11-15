@@ -1,14 +1,20 @@
-"""Page templates: the rendered doc shell and the client injected into both docs and
-user HTML. Colors come from theme/palette.json (repo rule); mocha for dark, latte under
-prefers-color-scheme: light.
+"""Page templates: the rendered doc shell, and the panel and stylesheet put into both
+docs and user HTML. Colors come from theme/palette.json (repo rule); mocha for dark,
+latte under prefers-color-scheme: light.
 
-A page's signed id is its whole capability: every client call goes to /p/<signed>/...
-on the pages origin, which can only touch that page's own thread."""
+The client that drives the panel is av/client/shell.js. A page loads it from
+/p/<signed>/client/ on the pages origin, and that URL is how the client learns its
+page's signed id. The signed id is the page's whole capability: every client call
+goes to /p/<signed>/..., which can only touch that page's own thread."""
 
 from __future__ import annotations
 
 import json
+import urllib.parse
+from html import escape
 from pathlib import Path
+
+from avlib import kinds
 
 _REPO = Path(__file__).resolve().parents[2]
 
@@ -65,15 +71,46 @@ def _css() -> str:
 }}
 .av-body {{ background: var(--bg); color: var(--fg); font: 16px/1.6 -apple-system, sans-serif;
   margin: 0; display: flex; }}
-.av-doc {{ max-width: 880px; margin: 0 auto; padding: 2rem 3rem 6rem; flex: 1; min-width: 0; }}
-.av-doc pre {{ background: var(--bg2); padding: 1em; border-radius: 6px; overflow-x: auto; }}
-.av-doc code {{ font-family: ui-monospace, monospace; font-size: .9em; }}
-.av-doc :not(pre) > code {{ background: var(--s0); padding: .15em .4em; border-radius: 4px; }}
-.av-doc blockquote {{ border-left: 3px solid var(--s1); margin-left: 0; padding-left: 1em; color: var(--dim); }}
+/* Doc rules: sizes and spacing as in GitHub's rendered markdown, colours from the palette. */
+.av-doc {{ box-sizing: border-box; max-width: 980px; margin: 0 auto; padding: 45px 45px 6rem; flex: 1; min-width: 0;
+  line-height: 1.5; overflow-wrap: break-word; }}
+.av-doc > :first-child {{ margin-top: 0; }}
+.av-doc :is(h1, h2, h3, h4, h5, h6) {{ margin: 24px 0 16px; font-weight: 600; line-height: 1.25; }}
+.av-doc h1 {{ font-size: 2em; }}
+.av-doc h2 {{ font-size: 1.5em; }}
+.av-doc h3 {{ font-size: 1.25em; }}
+.av-doc h4 {{ font-size: 1em; }}
+.av-doc h5 {{ font-size: .875em; }}
+.av-doc h6 {{ font-size: .85em; }}
+.av-doc :is(h1, h2) {{ padding-bottom: .3em; border-bottom: 1px solid var(--s1); }}
+.av-doc :is(p, ul, ol, table, pre) {{ margin-top: 0; margin-bottom: 16px; }}
+.av-doc :is(ul, ol) {{ padding-left: 2em; }}
+.av-doc :is(ul, ol) :is(ul, ol) {{ margin-bottom: 0; }}
+.av-doc li + li {{ margin-top: .25em; }}
+.av-doc li > p {{ margin-top: 16px; }}
+.av-doc li:has(> input[type="checkbox"]) {{ list-style: none; }}
+.av-doc li > input[type="checkbox"] {{ appearance: none; width: 1em; height: 1em; margin: 0 .2em .25em -1.4em;
+  vertical-align: middle; border: 1px solid var(--dim); border-radius: 3px; }}
+/* The browser's own checkbox is not in palette colours, so the box is drawn here.
+   A ticked one is filled, and the tick is a hole cut in the fill. */
+.av-doc li > input[type="checkbox"]:checked {{ background: var(--accent); border-color: var(--accent);
+  clip-path: polygon(evenodd, 0 0, 100% 0, 100% 100%, 0 100%, 0 0,
+    20% 52%, 42% 74%, 82% 26%, 72% 18%, 42% 54%, 30% 42%, 20% 52%); }}
+/* In a loose list cmark-gfm puts the box before the item's paragraph, not inside it. */
+.av-doc li > input[type="checkbox"] + p {{ display: inline; }}
+.av-doc pre {{ background: var(--bg2); padding: 16px; border-radius: 6px; overflow: auto; line-height: 1.45; }}
+.av-doc code {{ font-family: ui-monospace, monospace; font-size: 85%; }}
+.av-doc :not(pre) > code {{ background: var(--s0); padding: .2em .4em; border-radius: 6px; }}
+.av-doc blockquote {{ margin: 0 0 16px; padding: 0 1em; border-left: .25em solid var(--s1); color: var(--dim); }}
+.av-doc blockquote > :last-child {{ margin-bottom: 0; }}
 .av-doc img {{ max-width: 100%; }}
-.av-doc table {{ border-collapse: collapse; }}
-.av-doc th, .av-doc td {{ border: 1px solid var(--s1); padding: .3em .8em; }}
+.av-doc table {{ display: block; width: max-content; max-width: 100%; overflow: auto; border-collapse: collapse; }}
+.av-doc th, .av-doc td {{ border: 1px solid var(--s1); padding: 6px 13px; }}
+.av-doc th {{ font-weight: 600; }}
+.av-doc tr:nth-child(2n) {{ background: var(--bg2); }}
 .av-doc a {{ color: var(--accent); }}
+.av-doc .footnotes {{ font-size: 12px; border-top: 1px solid var(--s1); }}
+.av-doc .footnotes ol {{ padding-left: 16px; }}
 #av-panel {{ width: 320px; flex: none; background: var(--bg2); border-left: 1px solid var(--s0);
   display: flex; flex-direction: column; height: 100vh; position: sticky; top: 0; }}
 #av-panel.av-float {{ position: fixed; right: 0; top: 0; box-shadow: -4px 0 16px rgba(0,0,0,.35); }}
@@ -125,186 +162,6 @@ def _css() -> str:
 """
 
 
-# The client: panel, SSE thread, selection comments. Rendered for both docs and user
-# pages; on docs the thread lives beside the text, on user pages in the same panel.
-_CLIENT_JS = r"""
-(() => {
-  const base = `${location.origin}/p/${AV_ID}`;
-  const statusEl = document.querySelector("#av-status");
-  const entriesEl = document.querySelector("#av-entries");
-  const input = document.querySelector("#av-input");
-  const statuses = {};
-  let shown = 0;
-
-  const esc = (s) => { const d = document.createElement("div"); d.textContent = s; return d.innerHTML; };
-  const reqLabel = (e) => e.kind === "comment" ? "comment" : "you";
-
-  function addEntry(e) {
-    const div = document.createElement("div");
-    div.className = "av-e";
-    if (e.type === "request") {
-      const sel = e.args && e.args.selection ? `<div class="av-sel">${esc(e.args.selection)}</div>` : "";
-      div.innerHTML = `<div class="av-meta">${reqLabel(e)} <span class="av-tag" data-req="${e.id}"></span></div>${sel}<div class="av-text">${esc(e.text)}</div>`;
-      div.dataset.reqEntry = e.id;
-    } else if (e.type === "phase") {
-      div.classList.add("av-phase");
-      const txt = e.text ? `<div class="av-text">${esc(e.text)}</div>` : "";
-      div.innerHTML = `<div class="av-meta">agent · ${esc(e.phase)}</div>${txt}`;
-    }
-    entriesEl.appendChild(div);
-    entriesEl.scrollTop = entriesEl.scrollHeight;
-  }
-
-  function refreshTags() {
-    document.querySelectorAll("[data-req]").forEach((t) => {
-      const st = statuses[t.dataset.req];
-      t.textContent = st === "waiting" ? "sent" : st || "";
-      t.className = "av-tag" + (st ? " av-" + st : "");
-    });
-  }
-
-  function post(kind, text, args) {
-    return fetch(`${base}/request`, {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ kind, text, args: args || {} }),
-    });
-  }
-
-  const es = new EventSource(`${base}/events`);
-  es.addEventListener("thread", (ev) => {
-    const snap = JSON.parse(ev.data);
-    // One event can carry several new entries: comments sent together land as a batch.
-    if (snap.replay) { entriesEl.innerHTML = ""; shown = 0; }
-    snap.entries.slice(shown).forEach(addEntry);
-    shown = snap.entries.length;
-    Object.assign(statuses, Object.fromEntries(
-      Object.entries(snap.requests).map(([k, v]) => [k, v.status])));
-    refreshTags();
-    statusEl.textContent = !snap.agentConnected ? "waiting for an agent"
-      : snap.agentPulls ? "agent reads requests at its next turn" : "agent connected";
-    statusEl.classList.toggle("av-on", snap.agentConnected);
-  });
-  es.addEventListener("doc", (ev) => {
-    const doc = document.querySelector(".av-doc");
-    if (doc) doc.innerHTML = JSON.parse(ev.data).html;
-  });
-  es.addEventListener("reload", () => location.reload());
-
-  const send = () => {
-    const text = input.value.trim();
-    if (!text) return;
-    input.value = "";
-    post("chat", text);
-  };
-  input.addEventListener("keydown", (e) => {
-    if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); }
-  });
-  document.querySelector("#av-form button").addEventListener("click", send);
-
-  // Selection comments: a quote with 60 chars of context each side.
-  const doc = document.querySelector(".av-doc") || document.body;
-  const box = document.querySelector("#av-comment");
-  const ctext = box.querySelector("textarea");
-  let pending = null;
-  const hide = () => { box.style.display = "none"; pending = null; };
-
-  document.addEventListener("mouseup", (e) => {
-    if (box.contains(e.target)) return;
-    const sel = window.getSelection();
-    if (!sel || sel.isCollapsed || !doc.contains(sel.anchorNode)) { hide(); return; }
-    const text = sel.toString();
-    // A double-click between words selects only whitespace: nothing the agent could find.
-    if (!text.trim()) { hide(); return; }
-    const full = doc.textContent;
-    const at = full.indexOf(text);
-    pending = {
-      selection: text.slice(0, 500),
-      prefix: at > 0 ? full.slice(Math.max(0, at - 60), at) : "",
-      suffix: at >= 0 ? full.slice(at + text.length, at + text.length + 60) : "",
-    };
-    box.style.display = "block";
-    box.style.left = Math.min(e.clientX, innerWidth - 300) + "px";
-    box.style.top = (e.clientY + 10) + "px";
-    ctext.value = "";
-    ctext.focus();
-  });
-  // Drafts: comments wait here and go to the agent together, as one message. They live in
-  // sessionStorage so a reload or a re-render of the doc doesn't lose unsent ones.
-  const draftsEl = document.querySelector("#av-drafts");
-  const listEl = draftsEl.querySelector("ul");
-  const sendAll = draftsEl.querySelector(".av-send-all");
-  const failedEl = draftsEl.querySelector(".av-failed");
-  const draftKey = `av-drafts:${AV_ID}`;
-  let drafts = [];
-  try {
-    const stored = JSON.parse(sessionStorage.getItem(draftKey)) || [];
-    drafts = stored.filter((d) => d && typeof d.text === "string" && d.args && typeof d.args.selection === "string");
-  } catch { drafts = []; }
-
-  const showDrafts = () => {
-    sessionStorage.setItem(draftKey, JSON.stringify(drafts));
-    listEl.replaceChildren(...drafts.map((d, i) => {
-      const li = document.createElement("li");
-      const body = document.createElement("div");
-      const quote = document.createElement("div");
-      quote.className = "av-quote";
-      quote.textContent = `"${d.args.selection}"`;
-      const note = document.createElement("div");
-      note.textContent = d.text;
-      body.append(quote, note);
-      const drop = document.createElement("button");
-      drop.className = "av-drop";
-      drop.textContent = "Remove";
-      drop.setAttribute("aria-label", `Remove comment on "${d.args.selection.slice(0, 40)}"`);
-      drop.addEventListener("click", () => { drafts.splice(i, 1); showDrafts(); });
-      li.append(body, drop);
-      return li;
-    }));
-    sendAll.textContent = drafts.length === 1 ? "Send 1 comment" : `Send ${drafts.length} comments`;
-    draftsEl.hidden = drafts.length === 0;
-  };
-
-  sendAll.addEventListener("click", async () => {
-    sendAll.disabled = true;
-    failedEl.hidden = true;
-    try {
-      const r = await fetch(`${base}/request`, {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ requests: drafts }),
-      });
-      if (!r.ok) throw new Error(`the server answered ${r.status}`);
-      drafts = [];
-    } catch (err) {
-      // fetch rejects with a TypeError when nothing answered at all
-      const why = err instanceof TypeError ? "the page server did not answer" : err.message;
-      failedEl.textContent = `Not sent: ${why}. Your drafts are kept; send again.`;
-      failedEl.hidden = false;
-    }
-    sendAll.disabled = false;
-    showDrafts();
-  });
-
-  const draft = () => {
-    if (!pending || !ctext.value.trim()) return hide();
-    drafts.push({ kind: "comment", text: ctext.value.trim(), args: pending });
-    showDrafts();
-    hide();
-  };
-  box.querySelector(".av-cancel").addEventListener("click", hide);
-  box.querySelector(".av-add").addEventListener("click", draft);
-  box.querySelector(".av-now").addEventListener("click", () => {
-    if (!pending || !ctext.value.trim()) return hide();
-    post("comment", ctext.value.trim(), pending);
-    hide();
-  });
-  ctext.addEventListener("keydown", (e) => {
-    if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); draft(); }
-    if (e.key === "Escape") hide();
-  });
-  showDrafts();
-})();
-"""
-
 _PANEL_HTML = """
 <aside id="av-panel"{hidden}>
   <div id="av-status">connecting…</div>
@@ -331,9 +188,17 @@ _PANEL_HTML = """
 """
 
 
+def _client(signed_id: str) -> str:
+    """The script tag for the client. A module, so it runs once the panel is parsed and
+    can read the URL it was loaded from. The tag also carries what the client must know about
+    requests, which only the kinds registry defines: the caps and the panel's labels."""
+    src = f"/p/{urllib.parse.quote(signed_id, safe='')}/client/shell.js"
+    data = escape(json.dumps({"limits": kinds.LIMITS, "labels": kinds.LABELS}))
+    return f'<script type="module" src="{src}" data-av-kinds="{data}"></script>'
+
+
 def doc_page(title: str, body_html: str, signed_id: str, chat: bool = True) -> str:
     panel = _PANEL_HTML.format(hidden="" if chat else ' class="av-hidden"')
-    script = f"<script>const AV_ID = {json.dumps(signed_id)};</script><script>{_CLIENT_JS}</script>"
     return f"""<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -342,7 +207,7 @@ def doc_page(title: str, body_html: str, signed_id: str, chat: bool = True) -> s
 <body class="av-body">
 <main class="av-doc">{body_html}</main>
 {panel}
-{script}
+{_client(signed_id)}
 """
 
 
@@ -351,10 +216,7 @@ def wrap_user_page(html: str, signed_id: str, chat: bool = True) -> str:
     running; the injected client can only reach this page's thread."""
     cls = "av-float" + ("" if chat else " av-hidden")
     panel = _PANEL_HTML.format(hidden=f' class="{cls}"')
-    inject = (
-        f"<style>{_css()}</style>{panel}"
-        f"<script>const AV_ID = {json.dumps(signed_id)};</script><script>{_CLIENT_JS}</script>"
-    )
+    inject = f"<style>{_css()}</style>{panel}{_client(signed_id)}"
     low = html.lower()
     at = low.rfind("</body>")
     return html[:at] + inject + html[at:] if at >= 0 else html + inject

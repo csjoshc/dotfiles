@@ -331,11 +331,10 @@ server, with selection-comments and chat that post back to the bound agent sessi
 Inspired by github.com/david-crespo/ah's doc/page slice, reimplemented in stdlib Python
 (av/); the differences and what was deliberately dropped are in `.agent-local/plan/av.md`.
 
-- Deps are Brewfile entries: `cmark-gfm` (page render), `glow` (markdown panes) and `chawan` (HTML panes; its binary is `cha`).
-- `av doc` and `av page` open a pane beside the caller by default and print the page URL; `--in tab` opens the browser page, which is where comments are written. With no terminal to split, or the renderer missing, the browser opens instead. A file whose pane is still open gets no second one: the pane's process holds a lock under `~/.local/state/av/panes/` until its renderer exits.
-  - The pane is for reading. The `glow` pane follows edits to the file. The `chawan` pane is a static render: it has no `EventSource`, so the page's script (comments, live reload) cannot run in it, and it shows the page without the chat panel.
+- The one dep is a Brewfile entry: `cmark-gfm` (page render).
+- `av doc` and `av page` open the browser page and print its URL (`--in tab`, the default). `--in split`, `--in float` and `--in here` open nothing and fail with a one-line hint.
   - On the browser page, comments are drafted and sent together; the agent gets them as one message. "Send now" sends a single comment at once.
-- The link above puts `av` on PATH. State lives in `~/.local/state/av/` (token, registry, thread journals, pane locks); the API takes a bearer token on 127.0.0.1:7530, pages run on :7531 under HMAC-signed ids.
+- The link above puts `av` on PATH. State lives in `~/.local/state/av/` (token, registry, thread journals); the API takes a bearer token on 127.0.0.1:7530, pages run on :7531 under HMAC-signed ids.
 - Each harness is wired by a `harness/managed.json` part, applied by `harness/apply.py` like every other owned key; how a request reaches a session is in `av/avlib/harness.py`.
   - Claude Code: `claude.av` runs `av hook agent` on SessionStart, UserPromptSubmit and SessionEnd, and requests go to the session's inbox socket. `claude.inbound` sets `crossSessionInbound: "accept"`, without which a bypass-permissions session holds each post for review; with it, any process of this user can start a turn in a Claude session. A session a launcher starts with its own `CLAUDE_CONFIG_DIR` (a pack's gateway profile) names that directory through the hook and `av doc`: the server reads inbox records from `<config dir>/sessions/` and does not inherit the launcher's environment.
   - Devin: `devin.av` runs `av hook agent --harness devin` on SessionStart, UserPromptSubmit, Stop and SessionEnd. Devin has no inbox, so the hook hands over the held requests: with the next prompt, or by blocking a Stop when one was filed mid-turn. An idle Devin session gets nothing until the user sends it a message.
@@ -343,7 +342,7 @@ Inspired by github.com/david-crespo/ah's doc/page slice, reimplemented in stdlib
   - opencode: no setup. `av` posts to the background service named in `~/.local/state/opencode/service.json`. With no hooks, a request held while the service was down goes out with the next request or `av doc`.
 - `skills/av/SKILL.md` tells an agent in any harness when to open a page and how to answer its requests.
 - After pulling a change to `av/avlib/`, run `av server stop`; the next `av` command starts the new code.
-- `--in split` goes through `skills/shared/scripts/side-pane.sh`, so it follows the user's terminal (Rex, WezTerm, tmux, iTerm2); `--in float` and finding a shell's agent are Rex-only (`REX_BLOCK`). A page a Claude Code or opencode agent opens itself binds through the session id they export (`CLAUDE_CODE_SESSION_ID`, `OPENCODE_SESSION_ID`) and works in any terminal; Devin and omp export none, so theirs binds through the harness process above the command, whose pid the hook or extension reported.
+- Finding a shell's agent is Rex-only (`REX_BLOCK`). A page a Claude Code or opencode agent opens itself binds through the session id they export (`CLAUDE_CODE_SESSION_ID`, `OPENCODE_SESSION_ID`) and works in any terminal; Devin and omp export none, so theirs binds through the harness process above the command, whose pid the hook or extension reported.
 - Codex is not wired; upstream posts to it with `codex queue --thread <id> --message <text>`.
 
 ## Agent status and hooks
