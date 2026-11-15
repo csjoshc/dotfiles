@@ -2,6 +2,10 @@
 [skills.files]
 "skills/challenge/test_resume_escalation.py" = ["skills/challenge/*"]
 "skills/hooks/adapters/codex/test_merge_gate.py" = ["skills/hooks/*"]
+"skills/hooks/adapters/omp/test_omp_reply_gate.py" = [
+  "harness/managed.json",
+  "skills/hooks/*",
+]
 "skills/hooks/test_edit_check.py" = ["skills/hooks/*"]
 "skills/hooks/test_merge_gate.py" = [
   "bin/guard/protect-branches.sh",
@@ -12,6 +16,7 @@
 ]
 "skills/hooks/test_merge_gate_filter.py" = ["skills/hooks/*"]
 "skills/hooks/test_merge_gate_root_cause.py" = ["skills/hooks/*"]
+"skills/hooks/test_reply_gate.py" = ["skills/hooks/*"]
 "skills/hooks/test_safety_check.py" = ["skills/hooks/*"]
 "skills/hooks/test_worktree_guard.py" = ["skills/hooks/*"]
 "skills/reviews/test_validate.py" = ["skills/reviews/*"]
