@@ -2,7 +2,10 @@
 
 import io
 import json
+import socket
+import threading
 from argparse import Namespace
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from typing import Any
 
 import pytest
@@ -148,3 +151,65 @@ def test_a_pane_mode_fails_with_one_hint_line_and_opens_nothing(surfaces, capsys
     [hint] = shown.err.splitlines()
     assert hint.startswith("av: ") and f"--in {place}" in hint and "--in tab" in hint
     assert record == {"started": [], "bound": [], "browser": []}
+
+
+REFUSAL = "selection must be a string of at most 500 characters"
+
+
+@pytest.fixture()
+def refusing_server(monkeypatch):
+    """An API origin that answers every post with 400 and REFUSAL as its body, the way the server refuses one."""
+
+    class Refuse(BaseHTTPRequestHandler):
+        def do_POST(self):
+            self.rfile.read(int(self.headers["Content-Length"]))
+            self.send_response(400)
+            self.send_header("Content-Type", "text/plain")
+            self.end_headers()
+            self.wfile.write(REFUSAL.encode())
+
+        def log_message(self, format, *args):
+            pass  # no request line on the test's stderr
+
+    httpd = HTTPServer(("127.0.0.1", 0), Refuse)
+    threading.Thread(target=httpd.serve_forever, args=(0.02,), daemon=True).start()
+    monkeypatch.setenv("AV_PORT", str(httpd.server_port))
+    # The real one asks /health and, with no answer it likes, starts a server process.
+    monkeypatch.setattr(av.server, "ensure", lambda: None)
+    yield
+    httpd.shutdown()
+    httpd.server_close()
+
+
+def run_av(monkeypatch, capsys, *argv):
+    """Run `av <argv>` to its exit: (exit status, stdout, stderr)."""
+    monkeypatch.setattr("sys.argv", ["av", *argv])
+    with pytest.raises(SystemExit) as stopped:
+        av.main()
+    shown = capsys.readouterr()
+    return stopped.value.code, shown.out, shown.err
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ("message", "send", "--file", "plan.md", "--text", "tighten this"),
+        ("message", "respond", "plan.md", "done", "abc1"),
+    ],
+)
+def test_a_refused_request_prints_the_servers_reason(refusing_server, monkeypatch, capsys, argv):
+    # All of stderr is the reason: nothing calls a server that answered unreachable.
+    assert run_av(monkeypatch, capsys, *argv) == (1, "", f"av: {REFUSAL}\n")
+
+
+def test_a_server_that_does_not_answer_is_reported_as_unreachable(monkeypatch, capsys):
+    # red-first: exempt preservation; this line is the one a refused request used to get too, and it stays
+    # for a server that gives no answer at all.
+    listener = socket.socket()
+    listener.bind(("127.0.0.1", 0))
+    monkeypatch.setenv("AV_PORT", str(listener.getsockname()[1]))
+    listener.close()  # nothing listens on the port any more: a connection to it is refused
+    monkeypatch.setattr(av.server, "ensure", lambda: None)
+    status, out, err = run_av(monkeypatch, capsys, "message", "respond", "plan.md", "done", "abc1")
+    assert (status, out) == (1, "")
+    assert err.startswith("av: server unreachable: ") and len(err.splitlines()) == 1

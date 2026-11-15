@@ -87,6 +87,7 @@ document.querySelector("#av-form button").addEventListener("click", send);
 // Selection comments: a quote with the text on each side of it, each cut to its cap.
 const caps = limits.args.comment;
 const doc = document.querySelector(".av-doc") || document.body;
+const panel = document.querySelector("#av-panel");
 const box = document.querySelector("#av-comment");
 const ctext = box.querySelector("textarea");
 ctext.maxLength = limits.text;
@@ -114,26 +115,52 @@ try {
   }
 } catch { /* nothing usable was kept */ }
 
-// Where a point of the page falls in the text of `doc`. The text of a range from the start of
-// `doc` to the point is the beginning of doc.textContent, so its length is the offset.
-const offsetInDoc = (node, offset) => {
-  const before = document.createRange();
-  before.selectNodeContents(doc);
-  before.setEnd(node, offset);
-  return before.toString().length;
+// What `doc` holds that is never text the page shows: source the browser runs or keeps aside, and
+// av's own panel and comment box, which sit in the same body on a wrapped page.
+const NEVER_SHOWN = "script, style, noscript, template, #av-panel, #av-comment";
+
+// The text `doc` shows, and where the two ends of `range` fall in it. One walk over the text nodes
+// gives all three, so the offsets always index the text they come with. Not doc.textContent: on a
+// wrapped page it also holds script and style source, hidden text and av's own markup.
+const shownText = (range) => {
+  const walker = document.createTreeWalker(doc, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, (node) => {
+    if (node.nodeType === Node.TEXT_NODE) {
+      // Asked of each text's own element: visibility is inherited, and a child can turn it back on.
+      const visible = getComputedStyle(node.parentElement).visibility === "visible";
+      return visible ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT;
+    }
+    // An element with no box is not rendered, and neither is anything inside it: rejecting it
+    // leaves all of that out. `display: contents` has no box of its own, but what it holds is laid out.
+    const rendered = node.checkVisibility() || getComputedStyle(node).display === "contents";
+    return node.matches(NEVER_SHOWN) || !rendered ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_SKIP;
+  });
+  let text = "", start = 0, end = 0;
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    // Where the node begins: before the range (-1), inside it (0) or after it (1). An end of the
+    // range that lies in this very node counts the characters up to it instead.
+    const begins = range.comparePoint(node, 0);
+    start += node === range.startContainer ? range.startOffset : begins < 0 ? node.length : 0;
+    end += node === range.endContainer ? range.endOffset : begins <= 0 ? node.length : 0;
+    text += node.data;
+  }
+  return { text, start, end };
 };
+
+// A mouse release that selected nothing is a click away from the comment, and closes the box. Not
+// one in the panel: a full turn is sent or thinned there while the comment waits in the box.
+const clickedAway = (e) => { if (!panel.contains(e.target)) hide(); };
 
 document.addEventListener("mouseup", (e) => {
   if (box.contains(e.target)) return;
   const sel = window.getSelection();
-  if (!sel || sel.isCollapsed || !doc.contains(sel.anchorNode)) { hide(); return; }
+  if (!sel || sel.isCollapsed || !doc.contains(sel.anchorNode)) { clickedAway(e); return; }
   // Cut at the two ends of the selection's range: the place selected, not the first place with
   // the same words. Not sel.toString(): it adds line breaks between blocks that the text lacks.
-  const range = sel.getRangeAt(0);
-  const passage = cutPassage(doc.textContent, offsetInDoc(range.startContainer, range.startOffset),
-    offsetInDoc(range.endContainer, range.endOffset), caps);
-  // A double-click between words selects only whitespace: nothing the agent could find.
-  if (!passage.exact.trim()) { hide(); return; }
+  const shown = shownText(sel.getRangeAt(0));
+  const passage = cutPassage(shown.text, shown.start, shown.end, caps);
+  // A double-click between words selects only whitespace, and a selection in the panel no text of
+  // the page: nothing the agent could find.
+  if (!passage.exact.trim()) { clickedAway(e); return; }
   // A new selection starts a new comment: what was typed for the last one goes with it.
   sessionStorage.removeItem(typingKey);
   openBox({ selection: passage.exact, prefix: passage.prefix, suffix: passage.suffix },
@@ -167,7 +194,8 @@ const showDrafts = () => {
     drop.className = "av-drop";
     drop.textContent = "Remove";
     drop.setAttribute("aria-label", `Remove comment on "${d.args.selection.slice(0, 40)}"`);
-    drop.addEventListener("click", () => { drafts.splice(i, 1); showDrafts(); });
+    // The line above Send was about the drafts as they were: a full turn, or one refused.
+    drop.addEventListener("click", () => { drafts.splice(i, 1); failedEl.hidden = true; showDrafts(); });
     li.append(body, drop);
     return li;
   }));
@@ -175,28 +203,46 @@ const showDrafts = () => {
   draftsEl.hidden = drafts.length === 0;
 };
 
+// The drafts list has one line for what went wrong. It sits below the list, and a long list is
+// taller than its box, so the line is scrolled to.
+const say = (line) => {
+  failedEl.textContent = line;
+  failedEl.hidden = false;
+  failedEl.scrollIntoView({ block: "nearest" });
+};
+
 sendAll.addEventListener("click", async () => {
   sendAll.disabled = true;
   failedEl.hidden = true;
+  let failed = "";
   try {
     const r = await fetch(`${base}/request`, {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ requests: drafts }),
     });
-    if (!r.ok) throw new Error(`the server answered ${r.status}`);
-    drafts = [];
-  } catch (err) {
-    // fetch rejects with a TypeError when nothing answered at all
-    const why = err instanceof TypeError ? "the page server did not answer" : err.message;
-    failedEl.textContent = `Not sent: ${why}. Your drafts are kept; send again.`;
-    failedEl.hidden = false;
+    // A 4xx answer is a refusal, and its body is the server's reason. The same drafts would be
+    // refused again, so that line does not say to send again.
+    const reason = r.status >= 400 && r.status < 500 ? (await r.text()).trim() : "";
+    if (r.ok) drafts = [];
+    else if (reason) failed = `${reason}. Your drafts are kept.`;
+    else failed = `the server answered ${r.status}. Your drafts are kept; send again.`;
+  } catch {
+    // fetch rejects when nothing answered at all
+    failed = "the page server did not answer. Your drafts are kept; send again.";
   }
   sendAll.disabled = false;
   showDrafts();
+  if (failed) say(`Not sent: ${failed}`);
 });
 
 const draft = () => {
   if (!pending || !ctext.value.trim()) return hide();
+  // The registry refuses a turn of more than limits.requests, so the page stops at that many. The
+  // box stays open with its text: the comment is added once the drafts are sent or one is removed.
+  if (drafts.length >= limits.requests) {
+    return say(`This turn is full: it holds ${limits.requests} comments. ` +
+      "Send them or remove one, then add this comment.");
+  }
   drafts.push({ kind: "comment", text: ctext.value.trim(), args: pending });
   showDrafts();
   hide();

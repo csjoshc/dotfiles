@@ -316,6 +316,10 @@ def main() -> None:
     args = parser.parse_args()
     try:
         args.fn(args)
+    except urllib.error.HTTPError as e:
+        # The server answered and refused: the body of its answer is the reason. First of the two,
+        # because an HTTPError is a URLError.
+        die(e.read().decode(errors="replace").strip() or str(e))
     except urllib.error.URLError as e:
         die(f"server unreachable: {e}")
     except RuntimeError as e:

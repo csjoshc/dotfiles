@@ -15,7 +15,7 @@ import uuid
 from pathlib import Path
 
 import pytest
-from avlib import core, server, threads
+from avlib import core, kinds, server, threads
 
 AV = Path(__file__).resolve().parents[2] / "av/av.py"
 AGENT_BROWSER = shutil.which("agent-browser")
@@ -155,6 +155,20 @@ def comment_on(page, selector, text):
 
 def drafts(page):
     return page("eval", '[...document.querySelectorAll("#av-drafts li")].map((li) => li.innerText)')["result"]
+
+
+def store_drafts(page, count):
+    """Leave `count` drafts in the page's own store, each a copy of the one draft it holds now, and reload so
+    the drafts list holds them: a turn's worth of comments made by hand would take a minute."""
+    script = f"""(() => {{
+      const key = Object.keys(sessionStorage).find((name) => name.startsWith("av-drafts:"))
+      const [draft] = JSON.parse(sessionStorage.getItem(key))
+      const copies = Array.from({{ length: {count} }}, (_, n) => ({{ ...draft, text: `comment ${{n + 1}}` }}))
+      sessionStorage.setItem(key, JSON.stringify(copies))
+    }})()"""
+    page("eval", script)
+    page("reload")
+    wait_for(lambda: len(drafts(page)) == count, f"{count} drafts to be listed")
 
 
 def drag(page, start, end):
@@ -303,6 +317,113 @@ def test_a_selection_across_two_paragraphs_carries_text_before_and_after(page, m
         "prefix": "Before one mar",
         "suffix": "ker after two.\n",
     }
+
+
+def test_a_selection_across_a_script_on_an_html_page_carries_only_what_is_shown(show, page, tmp_path):
+    site = tmp_path / "site"
+    site.mkdir()
+    # Between the two paragraphs: source the browser runs, a paragraph that is not rendered and one that is
+    # invisible. The span around "text" has no box of its own, and its text is shown all the same.
+    (site / "report.html").write_text(
+        "<html><body>"
+        '<p id="first">Intro <span style="display: contents">text</span> here.</p>'
+        "<script>var hiddenChartCode = 1;</script>"
+        "<style>.chart { color: teal; }</style>"
+        "<p hidden>Kept for later.</p>"
+        '<p style="visibility: hidden">Seen on hover.</p>'
+        '<p id="second">Outro text <em>here</em>.</p>'
+        "</body></html>"
+    )
+    page("open", show(site / "report.html"))
+    # The comment box is open from an earlier selection, as it is when the user selects again.
+    page("dblclick", "em")
+    wait_for(lambda: page("is", "visible", "#av-comment")["visible"], "the comment box to open")
+    drag(page, after_characters(page, "#first", 6), after_characters(page, "#second", 5))
+    filed = send_comment(page, site / "report.html", "say what changed").args
+    assert filed["selection"] == "text here.Outro"
+    assert filed["prefix"] == "Intro "
+    # av's stylesheet, panel and comment box follow the page's text in the same body. Nothing of them is
+    # left but the line breaks between their elements.
+    assert filed["suffix"].rstrip() == " text here."
+
+
+TURN = kinds.TURN_CAP  # the most requests the registry takes in one turn
+DRAFTS_LINE = "#av-drafts .av-failed"  # the one line the drafts list has for what went wrong
+# Whether that line begins inside the box the drafts list scrolls in.
+LINE_IN_VIEW = """(() => {
+  const line = document.querySelector("#av-drafts .av-failed").getBoundingClientRect()
+  const box = document.querySelector("#av-drafts").getBoundingClientRect()
+  return line.top >= box.top && line.top < box.bottom
+})()"""
+
+
+@pytest.fixture()
+def report_page(show, page, tmp_path):
+    """An open HTML page with one word in italics and one in bold: the file it was opened from."""
+    site = tmp_path / "site"
+    site.mkdir()
+    (site / "report.html").write_text(
+        "<html><body><p>Sales rose in <em>March</em> and fell in <strong>April</strong>.</p></body></html>"
+    )
+    page("open", show(site / "report.html"))
+    return site / "report.html"
+
+
+def test_a_full_turn_refuses_another_draft_and_says_so(page, report_page):
+    comment_on(page, "em", "say by how much")
+    store_drafts(page, TURN - 1)
+    comment_on(page, "em", "the last one a turn holds")
+    assert len(drafts(page)) == TURN
+
+    page("dblclick", "strong")
+    page("fill", "#av-comment textarea", "one too many")
+    page("click", "#av-comment .av-add")
+    assert len(drafts(page)) == TURN, "no draft is added to a full turn"
+    assert page("is", "visible", DRAFTS_LINE)["visible"]
+    line = page("get", "text", DRAFTS_LINE)["text"]
+    assert "full" in line and str(TURN) in line
+    assert page("eval", LINE_IN_VIEW)["result"], "the line is below a list longer than its box: it is scrolled to"
+    assert page("is", "visible", "#av-comment")["visible"]
+    assert page("get", "value", "#av-comment textarea")["value"] == "one too many"
+
+    # The way out the line names: with one draft removed, the comment still in the box is added.
+    page("click", "#av-drafts .av-drop")
+    assert not page("is", "visible", DRAFTS_LINE)["visible"], "the turn is no longer full"
+    page("click", "#av-comment .av-add")
+    assert len(drafts(page)) == TURN
+    assert '"April"' in drafts(page)[-1] and "one too many" in drafts(page)[-1]
+
+
+def test_a_refused_send_shows_the_servers_reason(page, report_page):
+    # More drafts than a turn holds: the page no longer lets that many be added, but its store can hold them.
+    comment_on(page, "em", "say by how much")
+    store_drafts(page, TURN + 1)
+    page("click", "#av-drafts .av-send-all")
+    wait_for(lambda: page("is", "visible", DRAFTS_LINE)["visible"], "the line that says the send failed")
+    line = page("get", "text", DRAFTS_LINE)["text"]
+    # The registry's own words for a turn over its cap.
+    assert line.startswith(f"Not sent: one turn holds at most {TURN} requests.")
+    assert "send again" not in line, "the same drafts would be refused again"
+    assert len(drafts(page)) == TURN + 1, "every draft is kept"
+    assert threads.Thread(server.canonical(str(report_page))).requests == {}
+
+    # With one draft removed the turn fits, and the same Send goes through.
+    page("click", "#av-drafts .av-drop")
+    page("click", "#av-drafts .av-send-all")
+    wait_for(lambda: drafts(page) == [], "the drafts to clear once the server took them")
+    assert len(threads.Thread(server.canonical(str(report_page))).requests) == TURN
+
+
+def test_a_send_nothing_answers_keeps_the_drafts_and_says_to_send_again(page, report_page):
+    # red-first: exempt preservation; a send that got no answer read this way before, when a refused send
+    # read the same. Only the refused one changed.
+    comment_on(page, "em", "say by how much")
+    page("network", "route", "**/request", "--abort")  # the post is dropped before it reaches the server
+    page("click", "#av-drafts .av-send-all")
+    wait_for(lambda: page("is", "visible", DRAFTS_LINE)["visible"], "the line that says the send failed")
+    line = page("get", "text", DRAFTS_LINE)["text"]
+    assert line.startswith("Not sent: ") and "send again" in line
+    assert len(drafts(page)) == 1, "the draft is kept"
 
 
 def test_requests_are_labelled_by_kind_and_the_text_fields_stop_at_the_text_cap(show, page, tmp_path):

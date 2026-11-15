@@ -67,3 +67,17 @@ def test_a_passage_over_the_cap_is_cut_and_the_text_after_starts_at_its_end(cut)
     text = "aaaa bbbb cccc dddd eeee ffff gggg hhhh"
     # From the first b to the last f is 24 characters. Text after the cut would be "dddd e".
     assert cut(text, 5, 29, caps) == {"exact": "bbbb cccc ", "prefix": "aaa ", "suffix": " gggg "}
+
+
+def test_a_repeated_passage_is_cut_at_its_own_offsets(cut):
+    # red-first: exempt preservation; the cut has gone by offsets since it became a plain function. This pins
+    # it while the offsets change where they come from: a cut that looked for the words would answer with
+    # the first appearance's context.
+    text = "First the marker is set. Later the marker is moved."
+    second = text.rindex("marker")
+    assert second > text.index("marker")
+    assert cut(text, second, second + len("marker"), CAPS) == {
+        "exact": "marker",
+        "prefix": "First the marker is set. Later the ",
+        "suffix": " is moved.",
+    }
