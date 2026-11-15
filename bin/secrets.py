@@ -20,7 +20,7 @@ from typing import TypedDict
 
 REPO = Path(__file__).resolve().parents[1]
 LAUNCHER = REPO / "skills/shared/credential_exec.py"
-sys.path[:0] = [str(LAUNCHER.parent), str(REPO / "utils/tools")]
+sys.path[:0] = [str(LAUNCHER.parent), str(REPO / "bin")]
 import credential_exec  # noqa: E402 - the reader owns where sops and the key are found
 import secrets_advice  # noqa: E402
 

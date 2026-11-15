@@ -139,7 +139,6 @@ wsl = [
 two_way = [
   ". skills",
   ". utils",
-  "bin utils",
   "harness utils",
   "harness wsl",
   "utils wezterm",
