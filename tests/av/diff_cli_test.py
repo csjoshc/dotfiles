@@ -1,0 +1,84 @@
+"""`av diff` against a real repository: git's own output, under settings a user may have, through the
+command to the page file it writes."""
+
+import re
+import subprocess
+from pathlib import Path
+
+import pytest
+
+import av
+
+# Two blank lines above the change, inside the hunk's context.
+BEFORE = "one\n\ntwo\nthree\n\nfour\nfive\nsix\n"
+AFTER = BEFORE.replace("five", "FIVE")
+# The one changed line is line 7 on both sides.
+CHANGED = [("del", "notes.txt:7 (old)"), ("add", "notes.txt:7")]
+
+
+class Repo:
+    """A repository holding notes.txt, committed as BEFORE and edited to AFTER, with the cwd inside it."""
+
+    def __init__(self, root: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]):
+        self.root, self.monkeypatch, self.capsys = root, monkeypatch, capsys
+        self.git("init", "-q", "-b", "main")
+        (root / "notes.txt").write_text(BEFORE)
+        self.git("add", "notes.txt")
+        self.git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "base")
+        (root / "notes.txt").write_text(AFTER)
+        monkeypatch.chdir(root)
+
+    def git(self, *args: str) -> None:
+        done = subprocess.run(["git", *args], cwd=self.root, capture_output=True, text=True, timeout=30)
+        assert done.returncode == 0, done.stderr
+
+    def diff(self, *argv: str) -> tuple[str, str]:
+        """Run `av diff --no-open <argv>`: (stdout, stderr)."""
+        self.monkeypatch.setattr("sys.argv", ["av", "diff", "--no-open", *argv])
+        av.main()
+        shown = self.capsys.readouterr()
+        return shown.out, shown.err
+
+    def changed_rows(self) -> list[tuple[str, str]]:
+        """Each changed row of the page `av diff --no-open` wrote, as (add or del, where the row points).
+        The page is the file named on stderr."""
+        out, err = self.diff()
+        assert out == "", "stdout is for the page URL, and nothing was opened"
+        named = re.fullmatch(r"av: diff page (.+)\n", err)
+        assert named, err
+        return re.findall(r'<tr class="(add|del)" data-at="([^"]*)">', Path(named[1]).read_text())
+
+
+@pytest.fixture()
+def repo(tmp_path, monkeypatch, capsys):
+    return Repo(tmp_path, monkeypatch, capsys)
+
+
+def test_a_blank_context_line_git_prints_empty_does_not_shift_the_line_numbers(repo):
+    # With this setting git writes a blank context line as an empty line, with no space in front.
+    repo.git("config", "diff.suppressBlankEmpty", "true")
+    assert repo.changed_rows() == CHANGED
+
+
+@pytest.mark.parametrize(
+    "setting",
+    [None, "diff.noprefix=true", "diff.mnemonicPrefix=true", "color.ui=always", "diff.external=echo"],
+)
+def test_each_row_points_at_the_files_own_line_whatever_git_is_set_to_print(repo, setting):
+    # red-first: exempt preservation; the command had no test, and its output was already right under these
+    if setting:
+        repo.git("config", *setting.split("="))
+    assert repo.changed_rows() == CHANGED
+
+
+def test_no_changes_is_one_line_on_stderr_and_no_page(repo, capsys):
+    # red-first: exempt preservation; the command had no test
+    (repo.root / "notes.txt").write_text(BEFORE)
+    with pytest.raises(SystemExit) as stopped:
+        repo.diff()
+    assert stopped.value.code == 1
+    shown = capsys.readouterr()
+    assert shown.out == ""
+    [line] = shown.err.splitlines()
+    assert line.startswith("av: no changes for git diff")
+    assert not (repo.root / ".agent-local").exists()
