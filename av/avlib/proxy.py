@@ -1,7 +1,8 @@
-"""The app proxy's decisions, as plain functions: which upstream av may forward to, which request is
-refused for its Origin, which headers each side gets, and where a redirect points. No socket, no
-registry read and no environment read here: av's ports, the frame host and the shell's origin come in
-as arguments. The transport that moves the bytes calls these in a fixed order.
+"""The app proxy's decisions, as plain functions: which upstream av may forward to and at which
+addresses, which request is refused for its Origin, which headers each side gets, which answer is
+held for the bridge tag, and where a redirect points. No socket, no registry read and no environment
+read here: av's ports, the frame host and the shell's origin come in as arguments. The transport that
+moves the bytes (transport.py) calls these in a fixed order.
 
 A running app is shown in a frame under a page's own hostname, as an HTML file is (content.py). The
 frame host, `<page id>.localhost:<content port>`, forwards each request to the app, the upstream."""
@@ -79,6 +80,18 @@ def upstream_origin(url: str, av_ports: Collection[int]) -> str | None:
     host, port = authority
     name = f"[{host}]" if ":" in host else host
     return f"http://{name}" if port == 80 else f"http://{name}:{port}"
+
+
+def addresses(upstream: str) -> list[tuple[str, int]]:
+    """Where the transport connects for an upstream origin: each (address, port) to try, in order.
+    `localhost` is both loopback addresses, since a dev server may listen on either alone, and it is
+    never looked up: a hosts file can point the name anywhere. Any other loopback host is the address
+    it spells. Empty for a URL that names no loopback host, so a connection only ever goes to one."""
+    authority = _http_authority(upstream)
+    if authority is None or loopback(authority[0]) is None:
+        return []
+    host, port = authority
+    return [("::1", port), ("127.0.0.1", port)] if host == "localhost" else [(host, port)]
 
 
 def _values(headers: Headers, name: str) -> list[str]:
@@ -165,6 +178,27 @@ def request_headers(headers: Headers, frame_host: str, upstream: str) -> Headers
     return [*out, ("Accept-Encoding", "identity")] if document else out
 
 
+def request_body(headers: Headers) -> tuple[int | None, bool]:
+    """Where the body of a request ends, for the transport to say again to the upstream: (its length
+    in bytes, whether it comes in chunks). A request that says neither has no body: (None, False).
+    ValueError for one that says two things, or one thing no length can be read from: two lengths
+    that differ, a length and chunks, a length not in digits, an encoding other than chunked. The
+    upstream could read such a body another way than the transport, and take what is left of it for
+    a request of its own."""
+    lengths = {value.strip() for value in _values(headers, "Content-Length")}
+    codings = [value.strip().lower() for value in _values(headers, "Transfer-Encoding")]
+    if codings:
+        if lengths or codings != ["chunked"]:
+            raise ValueError("a body comes in chunks or with one length, not both, and in no other encoding")
+        return None, True
+    if not lengths:
+        return None, False
+    length = lengths.pop()
+    if lengths or not (length.isascii() and length.isdigit()):
+        raise ValueError("a body has one length, in digits")
+    return int(length), False
+
+
 def is_html(headers: Headers) -> bool:
     """Whether an answer is an HTML document: its Content-Type has the media type text/html, whatever
     its parameters or letter case."""
@@ -182,6 +216,14 @@ def response_headers(headers: Headers, shell_origin: str) -> Headers:
     gone |= _FRAMING
     kept = [(name, value) for name, value in headers if name.lower() not in gone]
     return [*kept, ("Content-Security-Policy", f"frame-ancestors {shell_origin}")]
+
+
+def buffered(headers: Headers, length: int | None, cap: int) -> bool:
+    """Whether an answer is held back so the bridge tag can go into it: an HTML document that is not
+    content-encoded and declares no length over `cap`. `length` is None when it declares none: it is
+    then read until it ends or passes the cap, which only the transport can see. Any other answer is
+    passed on as it arrives."""
+    return is_html(headers) and not _values(headers, "Content-Encoding") and (length is None or length <= cap)
 
 
 def redirect(location: str, upstream: str, frame_host: str) -> str:

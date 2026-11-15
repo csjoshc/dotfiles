@@ -1,6 +1,7 @@
 """The app proxy's decisions, each a plain function called with plain values: no listener, no socket and
 no registry. The transport that calls them is tested where it moves bytes."""
 
+import ipaddress
 import socket
 
 import pytest
@@ -123,6 +124,23 @@ def test_avs_own_ports_are_refused_as_an_upstream():
     # A URL with no port is on port 80, so it is refused when av listens there.
     assert proxy.upstream_origin("http://localhost", (80, 81, 82)) is None
     assert proxy.upstream_origin("http://localhost", AV_PORTS) == "http://localhost"
+
+
+def test_an_upstream_is_reached_at_loopback_addresses_alone():
+    # localhost is both loopback addresses and never a name to look up: a hosts file can point it
+    # anywhere, and a dev server may listen on either address alone.
+    assert proxy.addresses("http://localhost:5173") == [("::1", 5173), ("127.0.0.1", 5173)]
+    assert proxy.addresses("http://localhost") == [("::1", 80), ("127.0.0.1", 80)]
+    # Any other loopback host is the one address it spells.
+    assert proxy.addresses("http://127.0.0.1:8000") == [("127.0.0.1", 8000)]
+    assert proxy.addresses("http://127.8.9.10:8000") == [("127.8.9.10", 8000)]
+    assert proxy.addresses("http://[::1]:3000") == [("::1", 3000)]
+    for origin in ALLOWED.values():
+        reached = proxy.addresses(origin)
+        assert reached, origin
+        assert all(ipaddress.ip_address(address).is_loopback for address, _ in reached), origin
+    for what, url in REFUSED.items():
+        assert proxy.addresses(url) == [], what
 
 
 def test_a_response_with_avs_marker_header_is_not_proxied():
@@ -331,6 +349,37 @@ def test_an_upgrade_keeps_the_headers_of_its_handshake():
         assert not proxy.is_upgrade(sent), what
 
 
+def test_a_request_says_once_where_its_body_ends():
+    # (its length, whether it comes in chunks): no body, a length, a length said twice alike, chunks.
+    assert proxy.request_body([("Host", FRAME), ("Accept", "*/*")]) == (None, False)
+    assert proxy.request_body([("Content-Length", "0")]) == (0, False)
+    assert proxy.request_body([("Host", FRAME), ("content-length", "76800")]) == (76800, False)
+    assert proxy.request_body([("Content-Length", "5 ")]) == (5, False)
+    assert proxy.request_body([("Content-Length", "5"), ("CONTENT-LENGTH", "5")]) == (5, False)
+    assert proxy.request_body([("Transfer-Encoding", "chunked")]) == (None, True)
+    assert proxy.request_body([("transfer-encoding", "Chunked")]) == (None, True)
+    # A request the upstream could read another way than the transport did.
+    unclear = {
+        "two lengths that differ": [("Content-Length", "5"), ("Content-Length", "11")],
+        "two lengths in one header": [("Content-Length", "5, 5")],
+        "a length and chunks": [("Content-Length", "5"), ("Transfer-Encoding", "chunked")],
+        "a length that is no number": [("Content-Length", "five")],
+        "a length below zero": [("Content-Length", "-5")],
+        "a length with a sign": [("Content-Length", "+5")],
+        "a length in hex": [("Content-Length", "0x10")],
+        "a length in digits that are not ASCII": [("Content-Length", "\u00b2")],
+        "a length of more digits than a number takes": [("Content-Length", "9" * 5000)],
+        "an empty length": [("Content-Length", "")],
+        "an encoding that is not chunks": [("Transfer-Encoding", "gzip")],
+        "chunks under another encoding": [("Transfer-Encoding", "gzip, chunked")],
+        "chunks said twice": [("Transfer-Encoding", "chunked"), ("Transfer-Encoding", "chunked")],
+    }
+    for what, headers in unclear.items():
+        with pytest.raises(ValueError):
+            proxy.request_body([("Host", FRAME), *headers])
+            pytest.fail(f"taken as a body the transport can frame: {what}")
+
+
 def test_hop_by_hop_headers_are_removed_from_a_response():
     sent = [
         ("Content-Type", "application/json"),
@@ -391,6 +440,29 @@ def test_a_response_that_is_not_html_keeps_its_headers():
         sent = [*content_type, *FRAMING, ("Cache-Control", "no-cache")]
         assert proxy.response_headers(sent, SHELL) == sent, what
         assert not proxy.is_html(sent), what
+
+
+def test_an_html_answer_is_held_for_the_bridge_tag_unless_it_is_encoded_or_over_the_cap():
+    html = [("Content-Type", "text/html; charset=utf-8"), ("Cache-Control", "no-cache")]
+    # A declared length up to the cap, or none: such an answer is read until it ends or passes the cap.
+    for length in (None, 0, 1, 4999, 5000):
+        assert proxy.buffered(html, length, 5000), length
+    for length in (5001, 5_000_000):
+        assert not proxy.buffered(html, length, 5000), length
+    # Any Content-Encoding: the tag cannot go into bytes that are not the document's own.
+    for encoding in ("gzip", "br", "zstd", "deflate", "GZIP", "gzip, br", "identity"):
+        assert not proxy.buffered([*html, ("Content-Encoding", encoding)], 10, 5000), encoding
+        assert not proxy.buffered([("content-encoding", encoding), *html], None, 5000), encoding
+    not_html = {
+        "JSON": [("Content-Type", "application/json")],
+        "plain text": [("Content-Type", "text/plain")],
+        "an event stream": [("Content-Type", "text/event-stream")],
+        "XHTML": [("Content-Type", "application/xhtml+xml")],
+        "no type": [],
+    }
+    for what, content_type in not_html.items():
+        assert not proxy.buffered(content_type, 10, 5000), what
+        assert not proxy.buffered(content_type, None, 5000), what
 
 
 def test_a_redirect_to_the_upstreams_own_origin_points_at_the_frame_host():

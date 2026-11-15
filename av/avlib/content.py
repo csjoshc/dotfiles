@@ -2,10 +2,11 @@
 bridge tag goes in a document. No socket and no registry read here; the listener that calls them is
 in server.py.
 
-An HTML page runs scripts of its own, so it gets a hostname of its own, `<page id>.localhost`: an
-origin and a cookie jar no other page shares. Its shell is that hostname on the shell port and its
-content, for a frame to load, is the same hostname on the content port. A markdown doc runs no
-script and stays on 127.0.0.1."""
+An HTML page runs scripts of its own, and so does a running app, so each gets a hostname of its own,
+`<page id>.localhost`: an origin and a cookie jar no other page shares. Its shell is that hostname on
+the shell port and its content, for a frame to load, is the same hostname on the content port: the
+HTML file's directory, or the app's answers (transport.py). A markdown doc runs no script and stays
+on 127.0.0.1."""
 
 from __future__ import annotations
 
@@ -13,7 +14,7 @@ import re
 from html import escape
 from pathlib import Path
 
-from avlib import pages, render
+from avlib import pages, render, subjects
 
 # The path prefix the content port keeps for av's client files. It wins over a file of the same name
 # in a page's directory.
@@ -35,11 +36,17 @@ _BEFORE_SCRIPTS = re.compile(
 
 
 def is_html(path: Path) -> bool:
-    """Whether a file is an HTML page by the rule `av page` uses; only such a subject has a hostname."""
+    """Whether a file is an HTML page by the rule `av page` uses."""
     try:
         return render.kind_of(path) == "page"
     except ValueError:  # neither markdown nor HTML
         return False
+
+
+def framed(subject: subjects.Subject) -> bool:
+    """Whether a subject is shown in a frame: an app, or an HTML file. Only such a subject has a
+    hostname."""
+    return isinstance(subject, subjects.App) or is_html(Path(subject.path))
 
 
 def hostname(page_id: str) -> str:
@@ -47,12 +54,12 @@ def hostname(page_id: str) -> str:
 
 
 def named_page(host: str, pages: dict[str, str], port: int) -> str | None:
-    """The id of the HTML page a Host header names, given the registry's page id -> subject and the
+    """The id of the framed page a Host header names, given the registry's page id -> subject and the
     port the request came in on. Only `<page id>.localhost:<port>`, to the letter, names a page. The id
     cannot be guessed, so this is the content port's access check as well as its routing."""
     page_id = host.partition(".")[0]
     subject = pages.get(page_id)
-    if subject is None or not is_html(Path(subject)) or host != f"{hostname(page_id)}:{port}":
+    if subject is None or not framed(subjects.read(subject)) or host != f"{hostname(page_id)}:{port}":
         return None
     return page_id
 

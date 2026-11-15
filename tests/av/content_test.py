@@ -7,7 +7,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 
 import pytest
-from avlib import content, core
+from avlib import content, core, subjects
 
 pytestmark = pytest.mark.pure
 
@@ -96,6 +96,30 @@ def test_the_host_header_alone_names_the_page_to_serve():
         "a name under a page's hostname": "www.1f0e.localhost:7532",
         "no id": ".localhost:7532",
         "no header": "",
+    }
+    for what, host in no_page.items():
+        assert content.named_page(host, pages, 7532) is None, what
+
+
+def test_an_app_page_is_named_by_its_own_hostname_alone():
+    shop = subjects.spell(subjects.App("/code/shop", "http://localhost:5173"))
+    # An app is one whatever its project directory is called: this one ends as a markdown doc does.
+    notes = subjects.spell(subjects.App("/code/notes.md", "http://127.0.0.1:8000"))
+    pages = {"a44c": shop, "b7e0": notes, "1f0e": "/site/a/report.html", "9d41": "/notes/plan.md"}
+    assert content.named_page("a44c.localhost:7532", pages, 7532) == "a44c"
+    assert content.named_page("b7e0.localhost:7532", pages, 7532) == "b7e0"
+    assert content.named_page("1f0e.localhost:7532", pages, 7532) == "1f0e"
+    no_page = {
+        "the loopback address": "127.0.0.1:7532",
+        "localhost itself": "localhost:7532",
+        "the upstream's own host and port": "localhost:5173",
+        "the other upstream's own host and port": "127.0.0.1:8000",
+        "the app's hostname under the upstream's port": "a44c.localhost:5173",
+        "the app's hostname under the shell port": "a44c.localhost:7531",
+        "the app's hostname with no port": "a44c.localhost",
+        "a name under the app's hostname": "www.a44c.localhost:7532",
+        "the app's hostname under another name": "a44c.localhost.example.com:7532",
+        "the id of the markdown doc": "9d41.localhost:7532",
     }
     for what, host in no_page.items():
         assert content.named_page(host, pages, 7532) is None, what

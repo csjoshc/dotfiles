@@ -2,8 +2,10 @@
 
 API (7530): bearer token on every request — the fix for ah's open control plane.
 Shell (7531): signed page ids are capabilities for their own thread only. A markdown doc is on
-127.0.0.1; an HTML page is on its own hostname, `<page id>.localhost`, and answers under no other.
-Content (7532): an HTML page's directory under that same hostname, for a frame to load (content.py).
+127.0.0.1; an HTML page or an app is on its own hostname, `<page id>.localhost`, and answers under
+no other.
+Content (7532): what a frame loads, under that same hostname: an HTML page's directory (content.py),
+or a running app, each request sent on to it (transport.py).
 Client→server is POST; server→client is SSE (thread updates, doc re-renders, reloads).
 """
 
@@ -22,7 +24,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
-from avlib import content, core, harness, kinds, pages, registry, render, threads
+from avlib import content, core, harness, kinds, pages, proxy, registry, render, subjects, threads, transport
 
 # The page client: plain files, served as they are under /p/<signed>/client/ on the shell port and
 # under content.PREFIX on the content port.
@@ -278,8 +280,8 @@ def _host_ok(handler: BaseHTTPRequestHandler, port: int) -> bool:
 
 def _shell_host(page_id: str, subject: str) -> str:
     """host:port of a page's shell, the one address its routes on the shell port answer under: the
-    page's own hostname for an HTML page, 127.0.0.1 for a markdown doc."""
-    host = content.hostname(page_id) if content.is_html(Path(subject)) else core.HOST
+    page's own hostname for an HTML page or an app, 127.0.0.1 for a markdown doc."""
+    host = content.hostname(page_id) if content.framed(subjects.read(subject)) else core.HOST
     return f"{host}:{core.page_port()}"
 
 
@@ -342,10 +344,17 @@ def _file_in(root: Path, rel: str) -> Path | None:
 
 
 class _Handler(BaseHTTPRequestHandler):
-    """What the three listeners share: no request log, and a refusal in plain text."""
+    """What the three listeners share: no request log, av's marker on every answer, and a refusal in
+    plain text."""
 
     def log_message(self, *args: Any) -> None:
         pass
+
+    def end_headers(self) -> None:
+        # Every answer passes here, a refusal of the base class included: an app page whose upstream
+        # turns out to be a listener of av is told so by this header, and is not forwarded.
+        self.send_header(proxy.MARKER, "1")
+        super().end_headers()
 
     def _reject(self, code: int, msg: str) -> None:
         self.send_response(code)
@@ -607,21 +616,34 @@ class Page(_Handler):
 
 
 class Content(_Handler):
-    """The content port: an HTML page's directory, under that page's own hostname and no other, for a
-    frame to load. The page's file is at /<its file name>, like any file beside it. GET only: this
-    class has no handler for another method, so the base class answers it 501."""
+    """The content port: a framed page's content, under that page's own hostname and no other, for a
+    frame to load. An HTML file's directory is served by GET only, the file at /<its file name> like
+    any file beside it. An app page takes every method: each request goes on to the app."""
 
-    def do_GET(self) -> None:
+    def _page(self) -> tuple[str, str] | None:
+        """(page id, stored subject) of the page the Host header names, when it names one."""
         known = registry.load_pages()
         page_id = content.named_page(self.headers.get("Host", ""), known, core.content_port())
-        if page_id is None:
+        return (page_id, known[page_id]) if page_id else None
+
+    def _forward(self, page_id: str, spelling: str, app: subjects.App) -> None:
+        frame_host = f"{content.hostname(page_id)}:{core.content_port()}"
+        transport.serve(self, frame_host, f"http://{_shell_host(page_id, spelling)}", app.origin)
+
+    def do_GET(self) -> None:
+        page = self._page()
+        if page is None:
             return self._reject(403, "bad host")
+        page_id, spelling = page
+        subject = subjects.read(spelling)
+        if isinstance(subject, subjects.App):
+            return self._forward(page_id, spelling, subject)
         path = self.path.split("?")[0]
         # The reserved prefix is the client's, whatever the page's directory holds under that name.
         if path.startswith(content.PREFIX):
             target = _file_in(CLIENT, path[len(content.PREFIX) :])
         else:
-            target = _file_in(Path(known[page_id]).parent, path[1:])
+            target = _file_in(Path(subject.path).parent, path[1:])
         if target is None:
             return self._reject(404, "not found")
         body = target.read_bytes()
@@ -631,12 +653,27 @@ class Content(_Handler):
             # No charset: the document says which it is in.
             self.send_header("Content-Type", "text/html")
             # Only the page's own shell may put it in a frame.
-            shell = _shell_host(page_id, known[page_id])
+            shell = _shell_host(page_id, spelling)
             self.send_header("Content-Security-Policy", f"frame-ancestors http://{shell}")
         else:
             self.send_header("Content-Type", MIME.get(target.suffix.lower(), "application/octet-stream"))
         self.end_headers()
         self.wfile.write(body)
+
+    def __getattr__(self, name: str) -> Any:
+        # The base class asks for do_<METHOD> and answers 501 when there is none. This class has
+        # do_GET alone, and one answer to the lookup of any other.
+        if name.startswith("do_"):
+            return self._not_get
+        raise AttributeError(name)
+
+    def _not_get(self) -> None:
+        """Any method but GET: an app page takes it, and nothing else does, as before there were apps."""
+        page = self._page()
+        subject = subjects.read(page[1]) if page else None
+        if page and isinstance(subject, subjects.App):
+            return self._forward(page[0], page[1], subject)
+        self.send_error(501, f"Unsupported method ({self.command!r})")
 
 
 def listen() -> list[ThreadingHTTPServer]:
