@@ -10,7 +10,7 @@
 #   4. -AgentHooks: the Windows side of harness/claude.py (same managed.json data). Adds Claude Code's Notification (waiting),
 #      StopFailure (error) and Stop (done) hooks running notify.ps1 to %USERPROFILE%\.claude\
 #      settings.json, keeping everything already there; a backup is written first.
-# Usage: pwsh -ExecutionPolicy Bypass -File wezterm\install.ps1 [-DryRun] [-Check] [-AgentHooks]
+# Usage: pwsh -ExecutionPolicy Bypass -File windows\install-wezterm.ps1 [-DryRun] [-Check] [-AgentHooks]
 #   -Check  read-only report; exits 1 when something is missing or points elsewhere.
 # WSL setup (distro, zsh, hook links) is in BOM.md; this script does not touch WSL.
 [CmdletBinding()]
@@ -22,19 +22,20 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
-$here = Split-Path -Parent $MyInvocation.MyCommand.Path
+$repoRoot = Split-Path -Parent $PSScriptRoot
+$config = Join-Path $repoRoot 'wezterm'
+$notify = Join-Path $config 'notify.ps1'
 $target = Join-Path $HOME '.config\wezterm'
 # Top-level folders the config climbs to with `..` (tests/repo/windows_reach_test.py holds this to the Lua).
 $siblings = 'herdr', 'wsl'
-$links = [ordered]@{ $target = $here }
-foreach ($name in $siblings) { $links[(Join-Path $HOME ".config\$name")] = Join-Path (Split-Path -Parent $here) $name }
+$links = [ordered]@{ $target = $config }
+foreach ($name in $siblings) { $links[(Join-Path $HOME ".config\$name")] = Join-Path $repoRoot $name }
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
 $problems = 0
 
 # A feature worktree can disappear; it must never become the owner of live links or hooks.
 if (-not $DryRun -and -not $Check) {
-    $repoRoot = Split-Path -Parent $here
-    . (Join-Path $repoRoot 'windows/lib/host.ps1')
+    . (Join-Path $PSScriptRoot 'lib/host.ps1')
     Assert-BootstrapPrimaryCheckout -RepoRoot $repoRoot
 }
 
@@ -83,9 +84,8 @@ $hookCommands = [ordered]@{}
 # Only the hook paths need harness/managed.json, so link install and -Check work without it.
 function Load-Managed {
     try {
-        $managed = (Get-Content -LiteralPath (Join-Path $here '..\harness\managed.json') -Raw | ConvertFrom-Json).claude
-        $checkout = Split-Path -Parent $here
-        $notifyBase = $managed.notify.windows.command.Replace('{checkout}', $checkout)
+        $managed = (Get-Content -LiteralPath (Join-Path $repoRoot 'harness\managed.json') -Raw | ConvertFrom-Json).claude
+        $notifyBase = $managed.notify.windows.command.Replace('{checkout}', $repoRoot)
         $script:matcher = $managed.notification_matcher
         foreach ($entry in $managed.notify.windows.events.PSObject.Properties) {
             $script:hookCommands[$entry.Name] = "$notifyBase $($entry.Value)"
@@ -153,9 +153,9 @@ if ($Check) {
         $settings = Get-Content -LiteralPath $settingsPath -Raw | ConvertFrom-Json
         foreach ($event in $hookCommands.Keys) {
             if (Has-Hook $settings $event $hookCommands[$event]) { Say "ok       Claude Code $event hook runs notify.ps1" }
-            else { Say "MISSING  Claude Code $event hook (install.ps1 -AgentHooks)"; $problems++ }
+            else { Say "MISSING  Claude Code $event hook (install-wezterm.ps1 -AgentHooks)"; $problems++ }
         }
-    } else { Say "note     no $settingsPath; start Claude Code once, then install.ps1 -AgentHooks" }
+    } else { Say "note     no $settingsPath; start Claude Code once, then install-wezterm.ps1 -AgentHooks" }
     exit ([int]($problems -gt 0))
 }
 
@@ -210,7 +210,7 @@ if (Test-Path -LiteralPath $shadow) {
     $problems++
 }
 
-$local = Join-Path $here 'local.lua'
+$local = Join-Path $config 'local.lua'
 if (-not (Test-Path -LiteralPath $local)) {
     Run "create   $local" {
         @(
@@ -222,7 +222,7 @@ if (-not (Test-Path -LiteralPath $local)) {
 }
 
 Say ''
-Say 'Agent hooks: install.ps1 -AgentHooks wires Claude Code''s Notification, StopFailure and Stop hooks to'
-Say "  pwsh -NoProfile -ExecutionPolicy Bypass -File `"$here\notify.ps1`" waiting|error|done"
+Say 'Agent hooks: install-wezterm.ps1 -AgentHooks wires Claude Code''s Notification, StopFailure and Stop hooks to'
+Say "  pwsh -NoProfile -ExecutionPolicy Bypass -File `"$notify`" waiting|error|done"
 Say 'Then open WezTerm; Alt+/ lists every shortcut.'
 exit ([int]($problems -gt 0))

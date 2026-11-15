@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 
 
 class InstallerTests(unittest.TestCase):
@@ -16,7 +16,7 @@ class InstallerTests(unittest.TestCase):
             alias = Path(directory) / 'Microsoft' / 'WindowsApps' / 'winget.exe'
             alias.parent.mkdir(parents=True)
             alias.touch()
-            env = dict(os.environ, LOCALAPPDATA=directory, INSTALLER=str(ROOT / 'install.ps1'))
+            env = dict(os.environ, LOCALAPPDATA=directory, INSTALLER=str(ROOT / 'windows/install-wezterm.ps1'))
             script = r'''
 $env:PATH = Split-Path -Parent (Get-Command pwsh.exe).Source
 function global:wezterm-gui { }

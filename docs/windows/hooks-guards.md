@@ -12,11 +12,11 @@ Run agents inside WSL to get both.
 It installs no command guard and no merge gate.
 
 ```powershell
-pwsh -File wezterm\install.ps1 -AgentHooks
+pwsh -File windows\install-wezterm.ps1 -AgentHooks
 ```
 
 In WSL, `--agent-hooks` merges Claude and Codex notification hooks through `harness/apply.py`, with backups.
-Native `install.ps1` writes only `~/.claude/settings.json`.
+Native `install-wezterm.ps1` writes only `~/.claude/settings.json`.
 Pack profiles in `~/.config/bootstrap/harness.d/` are a macOS and WSL feature, because packs do not install on native Windows.
 Other clients can call the common notification helper; client-specific event integration and Windows toasts are not claimed.
 OMP's missing-only profile defaults are retained.
