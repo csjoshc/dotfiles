@@ -2,8 +2,9 @@
 
 Three loopback listeners: the API (port AV_PORT) requires the bearer token on every request;
 the shell port (AV_PORT+1) serves pages under signed ids that are capabilities for that page's
-thread only; the content port (AV_PORT+2) serves an HTML page's directory under that page's own
-hostname (avlib/content.py). Fixes ah's open control plane: any local process could drive it.
+thread only; the content port (AV_PORT+2) serves what a frame loads under that page's own hostname
+(avlib/content.py): an HTML page's directory, or a running app (avlib/transport.py). Fixes ah's open
+control plane: any local process could drive it.
 """
 
 from __future__ import annotations

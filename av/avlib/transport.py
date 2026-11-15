@@ -1,7 +1,9 @@
 """What moves the bytes of an app page: a request that came to the page's frame host goes on to the app,
 and the app's answer comes back. Every rule is a decision of proxy.py, called here in a fixed order.
 For a request: the Origin rule, then the headers the app gets, and only then the app. For an answer:
-av's marker, then the headers (hop-by-hop, redirect, framing policy), then the body.
+av's marker, then the headers (hop-by-hop, redirect, framing policy), then the body. Past the marker,
+the one answer that goes on as it came is the 101 that accepts a WebSocket handshake, and behind it
+the connection is a pipe. A handshake the app answers any other way gets an answer like every other.
 
 One request to a connection, as on every listener of av, so a body of no declared length ends where
 the connection closes. Where a body ends is said again on each side: a client or the app may send
@@ -27,6 +29,7 @@ from avlib import content, kinds, proxy
 BLOCK = 64 * 1024  # bytes moved at one time, and the most one line of a head or a chunk may hold
 CONNECT_TIMEOUT = 3.0  # seconds an app has to take a connection before it counts as not answering
 LINGER = 2.0  # seconds a client has to go quiet or close, after an answer of the frame host's own
+SWITCHING = b"HTTP/1.1 101"  # how the one answer that accepts a WebSocket handshake begins
 FROM_AV = "the app's address is a listener of av itself, and av does not forward to av"
 
 # What a frame shows when its app is not answering. No colour of its own: the browser's, light or dark.
@@ -71,7 +74,9 @@ def serve(handler: BaseHTTPRequestHandler, frame_host: str, shell: str, upstream
             headers = [*_with_length(proxy.request_headers(asked, frame_host, upstream), None), *framing]
             with contextlib.closing(_connect(upstream)) as app:
                 _ask(handler, app, headers, body)
-                if proxy.is_upgrade(asked):
+                # Only a 101 turns the connection into a pipe. Any other answer to a handshake is an
+                # answer like every other, and the connection ends behind it.
+                if proxy.is_upgrade(asked) and _accepted(app.sock):
                     _open(handler, app.sock)
                 else:
                     _pass_on(handler, app, frame_host, shell, upstream)
@@ -182,15 +187,15 @@ def _pass_on(
         return _begin(handler, answer, headers)
     length = answer.length  # None when the app sends chunks, or closes where the body ends
     blocks = _blocks(answer)
-    if proxy.buffered(sent, length, kinds.HTML_CAP):
+    if proxy.buffered(handler.headers.items(), answer.status, sent, length, kinds.HTML_CAP):
         try:
             held = answer.read(kinds.HTML_CAP + 1)
         except (OSError, http.client.HTTPException) as e:
             raise _Down from e
-        if len(held) <= kinds.HTML_CAP:
+        if 0 < len(held) <= kinds.HTML_CAP:
             held = content.add_bridge(held)
             length = len(held)
-        # Over the cap, what was held goes out as it came, and the rest behind it.
+        # With no byte in it, or over the cap, what was held goes out as it came, and the rest behind it.
         blocks = itertools.chain([held], blocks)
     _begin(handler, answer, _with_length(headers, length))
     for block in blocks:
@@ -218,10 +223,21 @@ def _with_length(headers: proxy.Headers, length: int | None) -> proxy.Headers:
     return kept if length is None else [*kept, ("Content-Length", str(length))]
 
 
+def _accepted(app: socket.socket) -> bool:
+    """Whether the app accepts a handshake: its answer begins with `SWITCHING`. Those bytes are looked
+    at and left in the socket, since the two kinds of answer are read two ways: a 101 raw, for the
+    pipe, and any other as every answer is."""
+    try:
+        return app.recv(len(SWITCHING), socket.MSG_PEEK | socket.MSG_WAITALL) == SWITCHING
+    except OSError as e:
+        raise _Down from e
+
+
 def _open(handler: BaseHTTPRequestHandler, app: socket.socket) -> None:
-    """A WebSocket: pass the app's answer to the handshake on, then copy bytes both ways until either
-    side closes. The answer goes on as it came, status line included: a browser takes `HTTP/1.1 101`
-    and no other, and the headers an upgrade is made of are the ones any other answer loses."""
+    """A WebSocket the app accepted: pass its answer to the handshake on, then copy bytes both ways
+    until either side closes. The answer goes on as it came, status line included: a browser takes
+    `HTTP/1.1 101` and no other, and the headers an upgrade is made of are the ones any other answer
+    loses."""
     try:
         head, behind = _head(app)
     except OSError as e:

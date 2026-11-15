@@ -218,12 +218,16 @@ def response_headers(headers: Headers, shell_origin: str) -> Headers:
     return [*kept, ("Content-Security-Policy", f"frame-ancestors {shell_origin}")]
 
 
-def buffered(headers: Headers, length: int | None, cap: int) -> bool:
-    """Whether an answer is held back so the bridge tag can go into it: an HTML document that is not
-    content-encoded and declares no length over `cap`. `length` is None when it declares none: it is
-    then read until it ends or passes the cap, which only the transport can see. Any other answer is
-    passed on as it arrives."""
-    return is_html(headers) and not _values(headers, "Content-Encoding") and (length is None or length <= cap)
+def buffered(asked: Headers, status: int, headers: Headers, length: int | None, cap: int) -> bool:
+    """Whether an answer is held back so the bridge tag can go into it: a whole HTML document, sent
+    for a document request, that is not content-encoded and declares a length of one byte up to
+    `cap`. `asked` is the request's headers and `status` the answer's: HTML a script fetched is that
+    script's to read, and a 206 is a part of a document, placed by its Content-Range. `length` is
+    None when the answer declares none: it is then read until it ends or passes the cap, and only the
+    transport sees whether it held a byte. Any other answer is passed on as it arrives."""
+    if not is_document(asked) or status == 206 or not is_html(headers) or _values(headers, "Content-Encoding"):
+        return False
+    return length is None or 0 < length <= cap
 
 
 def redirect(location: str, upstream: str, frame_host: str) -> str:

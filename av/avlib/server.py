@@ -618,7 +618,8 @@ class Page(_Handler):
 class Content(_Handler):
     """The content port: a framed page's content, under that page's own hostname and no other, for a
     frame to load. An HTML file's directory is served by GET only, the file at /<its file name> like
-    any file beside it. An app page takes every method: each request goes on to the app."""
+    any file beside it. An app page takes every method: each request goes on to the app. Under either
+    kind of page the reserved prefix is av's client files, by GET only."""
 
     def _page(self) -> tuple[str, str] | None:
         """(page id, stored subject) of the page the Host header names, when it names one."""
@@ -636,12 +637,13 @@ class Content(_Handler):
             return self._reject(403, "bad host")
         page_id, spelling = page
         subject = subjects.read(spelling)
-        if isinstance(subject, subjects.App):
-            return self._forward(page_id, spelling, subject)
         path = self.path.split("?")[0]
-        # The reserved prefix is the client's, whatever the page's directory holds under that name.
+        # The reserved prefix is the client's, whatever the page's directory holds under that name,
+        # and whatever its app answers there: the app is not asked.
         if path.startswith(content.PREFIX):
             target = _file_in(CLIENT, path[len(content.PREFIX) :])
+        elif isinstance(subject, subjects.App):
+            return self._forward(page_id, spelling, subject)
         else:
             target = _file_in(Path(subject.path).parent, path[1:])
         if target is None:
@@ -668,10 +670,11 @@ class Content(_Handler):
         raise AttributeError(name)
 
     def _not_get(self) -> None:
-        """Any method but GET: an app page takes it, and nothing else does, as before there were apps."""
+        """Any method but GET: an app page takes it, and nothing else does, as before there were apps.
+        The reserved prefix is no part of an app: there it is refused as a file page refuses it."""
         page = self._page()
         subject = subjects.read(page[1]) if page else None
-        if page and isinstance(subject, subjects.App):
+        if page and isinstance(subject, subjects.App) and not self.path.startswith(content.PREFIX):
             return self._forward(page[0], page[1], subject)
         self.send_error(501, f"Unsupported method ({self.command!r})")
 

@@ -9,10 +9,11 @@ import json
 import secrets
 import socket
 import threading
+import time
 
 import fixture_upstream
 import pytest
-from avlib import content, core, kinds, proxy, registry, subjects
+from avlib import content, core, kinds, proxy, registry, server, subjects
 from fixture_upstream import Answer
 
 pytestmark = pytest.mark.pure
@@ -29,6 +30,10 @@ AS_A_FRAME = [
     ("Accept", "text/html,application/xhtml+xml,*/*;q=0.8"),
     ("Accept-Encoding", "gzip, deflate, br, zstd"),
 ]
+# What a browser sends for a script a page loads.
+AS_A_SCRIPT = [("Sec-Fetch-Dest", "script"), ("Accept", "*/*")]
+# A file the app has itself, at whatever path a test puts it.
+THEIRS = Answer(headers=[("Content-Type", "text/javascript")], body=b"// the app's own file at this path")
 
 
 @pytest.fixture()
@@ -136,6 +141,62 @@ def test_an_app_page_gets_the_bridge_tag_and_is_otherwise_the_upstreams(servers,
         assert headers.get_all("Transfer-Encoding") is None, path
     # A document is asked for unencoded, so the tag can go into it.
     assert [request.values("Accept-Encoding") for request in upstream.requests] == [["identity"], ["identity"]]
+
+
+def test_a_client_file_under_the_reserved_prefix_is_avs_on_an_app_page(servers, upstream):
+    app = open_app(upstream.origin)
+    files = {f"{content.PREFIX}{file.name}": file.read_bytes() for file in server.CLIENT.glob("*.js")}
+    # The script the bridge tag names is one of them.
+    assert any(f'src="{path}"'.encode() in content.BRIDGE_TAG for path in files)
+    for path, own in files.items():
+        # The app answers at the same path, as a dev server that answers every path does.
+        upstream.answers[path] = THEIRS
+        status, headers, body = ask(app, f"{path}?v=1", headers=AS_A_SCRIPT)
+        assert (status, headers.get_content_type()) == (200, "text/javascript"), path
+        assert body == own, path
+    assert upstream.accepted() == 0
+    # Only the prefix is reserved: the same file name anywhere else is the app's.
+    upstream.answers["/scripts/bridge.js"] = THEIRS
+    assert ask(app, "/scripts/bridge.js?v=1", headers=AS_A_SCRIPT)[2] == THEIRS.body
+    assert upstream.accepted() == 1
+
+
+def test_a_path_under_the_reserved_prefix_is_never_asked_of_the_app(servers, upstream):
+    app = open_app(upstream.origin)
+    # No client file: a missing one, the directory itself, and paths that leave it for a file of av's.
+    for rest in ("missing.js", "", ".", "../avlib/server.py", "%2e%2e/av.py"):
+        path = f"{content.PREFIX}{rest}"
+        # The app would answer at the path, were it asked.
+        upstream.answers[path] = THEIRS
+        status, _, body = ask(app, path, headers=AS_A_SCRIPT)
+        assert (status, THEIRS.body in body) == (404, False), path
+    assert upstream.accepted() == 0
+    # The prefix ends with its slash: the same name with nothing behind it is the app's path.
+    outside = content.PREFIX.rstrip("/")
+    upstream.answers[outside] = THEIRS
+    assert ask(app, outside, headers=AS_A_SCRIPT)[::2] == (200, THEIRS.body)
+    assert upstream.accepted() == 1
+
+
+def test_any_other_method_on_the_reserved_prefix_is_refused_on_an_app_page(servers, upstream, tmp_path):
+    (tmp_path / "report.html").write_text("<p>quarterly figures</p>")
+    file_page = open_file(tmp_path / "report.html").partition(".")[0]
+    app = open_app(upstream.origin)
+    methods = ("POST", "PUT", "DELETE", "HEAD", "OPTIONS")
+    # A client file, and a path that names none. The app would answer at both.
+    for path in (f"{content.PREFIX}bridge.js", f"{content.PREFIX}missing.js"):
+        upstream.answers[path] = THEIRS
+        for method in methods:
+            status, _, body = ask(app, path, method)
+            # The status a file page gives the same request.
+            assert status == ask(file_page, path, method)[0] == 501, (method, path)
+            assert THEIRS.body not in body, (method, path)
+    assert upstream.accepted() == 0
+    # Outside the prefix an app page takes each of them.
+    upstream.answers["/scripts/bridge.js"] = THEIRS
+    for method in methods:
+        assert ask(app, "/scripts/bridge.js", method)[0] == 200, method
+    assert upstream.accepted() == len(methods)
 
 
 def test_an_app_page_may_be_framed_only_by_its_own_shell(servers, upstream):
@@ -344,6 +405,54 @@ def test_html_over_the_cap_passes_through_without_the_tag(servers, upstream, mon
     assert ask(app, headers=AS_A_FRAME)[2].count(content.BRIDGE_TAG) == 1
 
 
+def test_html_a_script_fetched_passes_without_the_bridge_tag(servers, upstream):
+    # A piece of HTML a script puts into the page, and a whole page a router fetches ahead of a visit.
+    piece = b"<li>caf\xe9</li>"
+    upstream.answers["/items"] = Answer(headers=[HTML], body=piece)
+    upstream.answers["/settings"] = Answer(headers=[HTML], body=PAGE)
+    app = open_app(upstream.origin)
+    # What a browser sends for a fetch that takes HTML.
+    as_a_fetch = [("Sec-Fetch-Dest", "empty"), ("Accept", "text/html, */*;q=0.1")]
+    for path, sent in (("/items", piece), ("/settings", PAGE)):
+        status, headers, body = ask(app, path, headers=as_a_fetch)
+        assert (status, headers.get_all("Content-Type")) == (200, ["text/html; charset=latin-1"]), path
+        assert body == sent, path
+        assert headers.get_all("Content-Length") == [str(len(sent))], path
+        # The same path as the document of a frame gets the tag.
+        document = ask(app, path, headers=AS_A_FRAME)[2]
+        assert document.count(content.BRIDGE_TAG) == 1, path
+        assert document.replace(content.BRIDGE_TAG, b"") == sent, path
+
+
+def test_a_part_of_an_html_document_passes_without_the_bridge_tag(servers, upstream):
+    # The first bytes of the page, its head tag among them: where the tag would go in the whole of it.
+    part, its_range = PAGE[:60], f"bytes 0-59/{len(PAGE)}"
+    assert b"<head>" in part
+    upstream.answers["/"] = Answer(206, [HTML, ("Content-Range", its_range)], part)
+    status, headers, body = ask(open_app(upstream.origin), headers=[*AS_A_FRAME, ("Range", "bytes=0-59")])
+    assert upstream.requests[-1].values("Range") == ["bytes=0-59"]
+    assert (status, body) == (206, part)
+    assert headers.get_all("Content-Range") == [its_range]
+    assert headers.get_all("Content-Length") == [str(len(part))]
+
+
+def test_an_html_answer_of_no_bytes_stays_empty(servers, upstream):
+    at_once = threading.Event()
+    at_once.set()
+    empty = {
+        "a length of 0 declared": Answer(headers=[HTML]),
+        "no length declared": Answer(headers=[HTML], release=at_once),
+    }
+    app = open_app(upstream.origin)
+    for what, answer in empty.items():
+        upstream.answers["/"] = answer
+        status, headers, body = ask(app, headers=AS_A_FRAME)
+        assert (status, headers.get_all("Content-Type")) == (200, ["text/html; charset=latin-1"]), what
+        assert body == b"", what
+        # A length, where the answer names one, is of the body that was sent.
+        assert headers.get_all("Content-Length") in (None, ["0"]), what
+
+
 def test_a_redirect_to_the_apps_own_origin_stays_on_the_frame_host(servers, upstream):
     app = open_app(upstream.origin)
     # The app's own origin under each spelling of its loopback host, by each status that redirects.
@@ -474,6 +583,30 @@ def test_a_websocket_through_the_frame_host_echoes_with_its_subprotocol(servers,
     assert upstream.hung_up.wait(5)
 
 
+def test_an_accepted_handshake_that_arrives_in_parts_still_opens(servers):
+    listening = socket.create_server((core.HOST, 0))
+    accepting = b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n"
+
+    def answer_in_parts():
+        accepted, _ = listening.accept()
+        accepted.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        accepted.recv(65536)
+        # The status line in three writes: its first bytes alone do not say whether it is a 101.
+        for part in (accepting[:5], accepting[5:10], accepting[10:]):
+            accepted.sendall(part)
+            time.sleep(0.05)
+        accepted.sendall(fixture_upstream.frame(b"open"))
+        accepted.recv(65536)  # nothing, once the client has gone
+        accepted.close()
+
+    threading.Thread(target=answer_in_parts, daemon=True).start()
+    with Opened(open_app(f"http://127.0.0.1:{listening.getsockname()[1]}"), "/hmr") as opened:
+        assert opened.status_line == "HTTP/1.1 101 Switching Protocols"
+        assert opened.headers.get_all("Upgrade") == ["websocket"]
+        assert fixture_upstream.read_frame(opened.stream) == (fixture_upstream.TEXT, b"open")
+    listening.close()
+
+
 def whole(page_id, request: bytes) -> tuple[bytes, bytes]:
     """(head, body) of the answer to a request written by hand, read until the frame host closes the
     connection: what http.client would not send, or would not show."""
@@ -482,6 +615,73 @@ def whole(page_id, request: bytes) -> tuple[bytes, bytes]:
         with sock.makefile("rb") as stream:
             head, _, body = stream.read().partition(b"\r\n\r\n")
     return head, body
+
+
+def test_a_handshake_the_app_does_not_accept_gets_an_ordinary_answer(servers, upstream):
+    app = open_app(upstream.origin)
+    own = f"http://{frame_host(app)}"
+    # What the app says of its connection to the frame host, which is for no client.
+    per_hop = [("Connection", "keep-alive, X-Per-Hop"), ("Keep-Alive", "timeout=5"), ("X-Per-Hop", "1")]
+    its_policy = ("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'")
+    upstream.answers["/hmr"] = Answer(404, [("Content-Type", "text/plain"), *per_hop], b"no socket at this path")
+    upstream.answers["/"] = Answer(headers=[HTML, its_policy, *per_hop], body=PAGE)
+    upstream.answers["/old"] = Answer(302, [("Location", f"{upstream.origin}/login?next=%2Fhmr"), *per_hop], b"moved")
+    # For each path: the app's status and body, then the policy and the Location the client gets.
+    shell_only = [f"frame-ancestors http://{app}.localhost:{core.page_port()}"]
+    answered = {
+        "/hmr": ("404", b"no socket at this path", None, None),
+        "/": ("200", PAGE, shell_only, None),
+        "/old": ("302", b"moved", None, [f"{own}/login?next=%2Fhmr"]),
+    }
+    for path, (status, body, policy, location) in answered.items():
+        with Opened(app, path, [("Origin", own)]) as opened:
+            assert opened.status_line.split()[1] == status, path
+            for name in ("Connection", "Keep-Alive", "X-Per-Hop"):
+                assert opened.headers.get_all(name) is None, (path, name)
+            assert opened.headers.get_all("Content-Security-Policy") == policy, path
+            assert opened.headers.get_all("Location") == location, path
+            assert len(opened.headers.get_all(proxy.MARKER) or []) == 1, path
+            # The body is the app's, a page with no bridge tag: a handshake asks for no document.
+            assert opened.headers.get_all("Content-Length") == [str(len(body))], path
+            assert opened.stream.read() == body, path
+    # Each was a handshake when the app got it: the app is the one that did not accept.
+    assert [request.values("Upgrade") for request in upstream.requests] == [["websocket"]] * 3
+
+
+def test_a_refused_handshake_leaves_no_pipe_to_the_app(servers, upstream):
+    upstream.answers["/hmr"] = Answer(404, [("Content-Type", "text/plain")], b"no socket at this path")
+    upstream.answers["/api/items"] = Answer(201, [("Content-Type", "application/json")], b'{"saved": true}')
+    app = open_app(upstream.origin)
+    # A key of sixteen fixed bytes: a random one could spell the HOST that `whole` fills in.
+    key = base64.b64encode(bytes(range(16)))
+    handshake = (
+        b"GET /hmr HTTP/1.1\r\nHost: HOST\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n"
+        b"Sec-WebSocket-Version: 13\r\nSec-WebSocket-Key: " + key + b"\r\n\r\n"
+    )
+    # A second request behind the handshake, in the same write. A pipe would carry it to the app as it
+    # is: under another site's Origin, which the frame host refuses on a request of its own.
+    second = (
+        b"POST /api/items HTTP/1.1\r\nHost: HOST\r\nOrigin: https://example.com\r\n"
+        b"Connection: close\r\nContent-Length: 2\r\n\r\n{}"
+    )
+    head, body = whole(app, handshake + second)
+    assert head.split()[1] == b"404"
+    # One answer, and the connection ended behind it.
+    assert body == b"no socket at this path"
+    assert [(request.method, request.target) for request in upstream.requests] == [("GET", "/hmr")]
+    assert upstream.accepted() == 1
+
+
+def test_a_handshake_answered_with_avs_marker_is_refused(servers, upstream):
+    held = b"<p>what a listener of av holds</p>"
+    upstream.answers["/hmr"] = Answer(headers=[HTML, (proxy.MARKER, "1")], body=held)
+    upstream.answers["/gone"] = Answer(404, [("Content-Type", "text/plain"), (proxy.MARKER.lower(), "")], held)
+    app = open_app(upstream.origin)
+    for path in ("/hmr", "/gone"):
+        with Opened(app, path) as opened:
+            assert opened.status_line.split()[1] == "502", path
+            assert opened.headers.get_content_type() == "text/plain", path
+            assert held not in opened.stream.read(), path
 
 
 def test_an_answer_with_no_body_is_passed_on_with_its_headers(servers, upstream):

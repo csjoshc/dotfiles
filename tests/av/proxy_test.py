@@ -442,17 +442,35 @@ def test_a_response_that_is_not_html_keeps_its_headers():
         assert not proxy.is_html(sent), what
 
 
-def test_an_html_answer_is_held_for_the_bridge_tag_unless_it_is_encoded_or_over_the_cap():
+def test_only_a_whole_html_answer_to_a_document_request_is_held_for_the_bridge_tag():
+    document = [("Sec-Fetch-Dest", "iframe"), ("Accept", "text/html,*/*;q=0.8")]
     html = [("Content-Type", "text/html; charset=utf-8"), ("Cache-Control", "no-cache")]
-    # A declared length up to the cap, or none: such an answer is read until it ends or passes the cap.
-    for length in (None, 0, 1, 4999, 5000):
-        assert proxy.buffered(html, length, 5000), length
-    for length in (5001, 5_000_000):
-        assert not proxy.buffered(html, length, 5000), length
+    # A declared length of one byte up to the cap, or none: such an answer is read until it ends or
+    # passes the cap. A declared length of 0 is a body the tag would be the whole of.
+    for length in (None, 1, 4999, 5000):
+        assert proxy.buffered(document, 200, html, length, 5000), length
+    for length in (0, 5001, 5_000_000):
+        assert not proxy.buffered(document, 200, html, length, 5000), length
+    # Whatever its status, an error page too. But a 206 is a part of a document, placed by its range.
+    for status in (201, 404, 500):
+        assert proxy.buffered(document, status, html, 10, 5000), status
+    for length in (None, 10):
+        assert not proxy.buffered(document, 206, html, length, 5000), length
+    # HTML that was not asked for as a document is for a script to read: the app's bytes and no other.
+    not_documents = {
+        "a fetch that would take HTML": [("Sec-Fetch-Dest", "empty"), ("Accept", "text/html")],
+        "a script": [("Sec-Fetch-Dest", "script"), ("Accept", "*/*")],
+        "a WebSocket handshake": [("Sec-Fetch-Dest", "websocket"), ("Upgrade", "websocket"), ("Connection", "Upgrade")],
+        "no Sec-Fetch-Dest and an Accept of any type": [("Accept", "*/*")],
+        "no Sec-Fetch-Dest and no Accept": [],
+    }
+    for what, asked in not_documents.items():
+        assert not proxy.buffered(asked, 200, html, 10, 5000), what
+        assert not proxy.buffered(asked, 200, html, None, 5000), what
     # Any Content-Encoding: the tag cannot go into bytes that are not the document's own.
     for encoding in ("gzip", "br", "zstd", "deflate", "GZIP", "gzip, br", "identity"):
-        assert not proxy.buffered([*html, ("Content-Encoding", encoding)], 10, 5000), encoding
-        assert not proxy.buffered([("content-encoding", encoding), *html], None, 5000), encoding
+        assert not proxy.buffered(document, 200, [*html, ("Content-Encoding", encoding)], 10, 5000), encoding
+        assert not proxy.buffered(document, 200, [("content-encoding", encoding), *html], None, 5000), encoding
     not_html = {
         "JSON": [("Content-Type", "application/json")],
         "plain text": [("Content-Type", "text/plain")],
@@ -461,8 +479,8 @@ def test_an_html_answer_is_held_for_the_bridge_tag_unless_it_is_encoded_or_over_
         "no type": [],
     }
     for what, content_type in not_html.items():
-        assert not proxy.buffered(content_type, 10, 5000), what
-        assert not proxy.buffered(content_type, None, 5000), what
+        assert not proxy.buffered(document, 200, content_type, 10, 5000), what
+        assert not proxy.buffered(document, 200, content_type, None, 5000), what
 
 
 def test_a_redirect_to_the_upstreams_own_origin_points_at_the_frame_host():

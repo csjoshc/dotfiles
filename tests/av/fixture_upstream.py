@@ -121,7 +121,8 @@ class _Handler(BaseHTTPRequestHandler):
         self.wfile.write(("\r\n".join(lines) + "\r\n\r\n").encode("latin-1"))
 
     def _chunk(self, part: bytes) -> None:
-        self.wfile.write(f"{len(part):x}\r\n".encode() + part + b"\r\n")
+        if part:  # a chunk of no bytes is the one that ends a body
+            self.wfile.write(f"{len(part):x}\r\n".encode() + part + b"\r\n")
 
     def _answer(self) -> None:
         # The target as it came: http.server folds a leading `//` of `self.path` into one slash.
@@ -135,9 +136,10 @@ class _Handler(BaseHTTPRequestHandler):
             return self._send(204, [])
         request = Request(self.command, target, self.headers.items(), body)
         self.app.requests.append(request)
-        if "websocket" in " ".join(request.values("Upgrade")).lower():
-            return self._echo(request)
         answer = self.app.answers.get(target.partition("?")[0])
+        # A handshake at a path no test gave an answer for opens the echo.
+        if answer is None and "websocket" in " ".join(request.values("Upgrade")).lower():
+            return self._echo(request)
         if answer is None:
             answer = Answer(404, [("Content-Type", "text/plain")], b"the app has nothing at this path")
         headers = list(answer.headers)
@@ -181,7 +183,8 @@ class _Handler(BaseHTTPRequestHandler):
 
 class Upstream:
     """The app, serving from the moment it is made until `stop`, or the end of its `with` block.
-    `answers` maps a path, without its query, to what the app answers there; any other path is a 404."""
+    `answers` maps a path, without its query, to what the app answers there, to a WebSocket handshake
+    too; any other path is a 404, or the echo for a handshake."""
 
     def __init__(self, host: str = "127.0.0.1") -> None:
         self.answers: dict[str, Answer] = {}
