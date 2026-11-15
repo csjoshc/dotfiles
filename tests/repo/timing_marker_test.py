@@ -1,0 +1,55 @@
+"""The `timing` marker, tests/timing-tests.toml and `run.sh --changed` agree on which tests depend on wall-clock load."""
+
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tomllib
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[2]
+LIST = REPO / "tests/timing-tests.toml"
+# runner_test.py pins that `run.sh --changed` passes exactly this to pytest.
+CHANGED_FILTER = "not e2e and not timing"
+FIXTURE = "import pytest\n\n\ndef test_plain():\n    pass\n\n\n@pytest.mark.timing\ndef test_clock():\n    pass\n"
+
+
+def pytest_run(*args: str, cwd: Path = REPO) -> subprocess.CompletedProcess[str]:
+    return subprocess.run([sys.executable, "-B", "-m", "pytest", "-p", "no:cacheprovider", "-p", "no:xdist", *args],
+                          cwd=cwd, capture_output=True, text=True, timeout=120, check=False,
+                          env={**os.environ, "COLUMNS": "300"})
+
+
+def problems(marked: set[str], listed: set[str]) -> list[str]:
+    return [f"marked but not listed: {i}" for i in sorted(marked - listed)] + [
+        f"listed but missing or not marked timing: {i}" for i in sorted(listed - marked)]
+
+
+def test_changed_deselects_timing(tmp_path: Path):
+    for name in ("pyproject.toml", "conftest.py"):
+        shutil.copy2(REPO / name, tmp_path / name)
+    (tmp_path / "tests").mkdir()
+    shutil.copy2(REPO / "tests/caller_env.txt", tmp_path / "tests/caller_env.txt")  # conftest.py reads it
+    (tmp_path / "tests/clock_test.py").write_text(FIXTURE)
+    changed = pytest_run("-m", CHANGED_FILTER, cwd=tmp_path)
+    assert "1 passed, 1 deselected" in changed.stdout, changed.stdout
+    plain = pytest_run(cwd=tmp_path)
+    assert "2 passed" in plain.stdout and "deselected" not in plain.stdout, plain.stdout
+
+
+def test_unlisted_timing_test_fails():
+    assert problems({"tests/a_test.py::test_x"}, set()) == ["marked but not listed: tests/a_test.py::test_x"]
+
+
+def test_listed_but_missing_fails():
+    assert problems(set(), {"tests/a_test.py::gone"}) == [
+        "listed but missing or not marked timing: tests/a_test.py::gone"]
+
+
+def test_every_timing_test_is_listed_and_every_listed_test_is_one():
+    listed = {t["id"] for t in tomllib.loads(LIST.read_text()).get("test", [])}
+    assert all(t.get("reason") for t in tomllib.loads(LIST.read_text()).get("test", []))
+    out = pytest_run("--collect-only", "-q", "-m", "timing").stdout
+    marked = {line for line in out.splitlines() if re.match(r"\S+\.py::\S", line)}
+    assert problems(marked, listed) == []

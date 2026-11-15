@@ -1,24 +1,28 @@
-"""Claude Code: the keys this repo owns in settings.json (notify hooks, merge gate, safety guard, deny rules, retired hooks,
-async on iTerm2's per-call status hooks)."""
+"""Claude Code: the keys this repo owns in settings.json (notify hooks, merge gate, safety guard, post-edit lint,
+deny rules, async on iTerm2's per-call status hooks)."""
 from __future__ import annotations
 
 from typing import Any
 
 from harnesslib import (
-    GATE,
     MANAGED,
-    Conflict,
+    WORKTREE_GUARD,
     Context,
     Result,
     command,
-    drop_retired,
     find_guard,
+    gate_command,
     hook_groups,
+    merge_av,
+    merge_deny,
     merge_json,
+    merge_lint,
     merge_safety,
     pack_profiles,
+    python_command,
     replace_group,
     runs_gate,
+    runs_guard,
     worst,
 )
 
@@ -46,10 +50,21 @@ def merge_notification(groups: list[Any], hook: str) -> str | None:
 
 
 def merge_notify(data: dict[str, Any], notify: str, events: dict[str, str]) -> str | None:
-    labels = []
+    prefix = command(notify) + " "
+    labels: list[str | None] = []
     for event, state in events.items():
-        hook = command(notify) + " " + state
+        hook = prefix + state
         groups = hook_groups(data, event)
+        # A state changed in managed.json replaces the old command; leaving both runs both states.
+        stale = False
+        for group in groups:
+            kept = [h for h in group.get("hooks", [])
+                    if not (str(h.get("command", "")).startswith(prefix) and h.get("command") != hook)]
+            stale = stale or len(kept) != len(group.get("hooks", []))
+            group["hooks"] = kept
+        groups[:] = [g for g in groups if g.get("hooks")]
+        if stale:
+            labels.append("DRIFT")
         if event == "Notification":
             labels.append(merge_notification(groups, hook))
             continue
@@ -64,9 +79,15 @@ def merge_notify(data: dict[str, Any], notify: str, events: dict[str, str]) -> s
 def merge_gate(data: dict[str, Any]) -> str | None:
     gate = SPEC["gate"]
     desired = {"matcher": gate["matcher"],
-               "hooks": [{"type": "command", "command": command("python3", str(GATE)), "timeout": gate["timeout"],
+               "hooks": [{"type": "command", "command": gate_command(), "timeout": gate["timeout"],
                           "onFailure": gate["onFailure"]}]}
-    return replace_group(hook_groups(data, "PreToolUse"), desired, runs_gate)
+    guard = {"matcher": gate["worktree"]["matcher"],
+             "hooks": [{"type": "command", "command": python_command(str(WORKTREE_GUARD)),
+                        "timeout": gate["worktree"]["timeout"],
+                        "onFailure": gate["worktree"]["onFailure"]}]}
+    groups = hook_groups(data, "PreToolUse")
+    return worst([replace_group(groups, desired, runs_gate),
+                  replace_group(groups, guard, runs_guard)])
 
 
 def merge_background(data: dict[str, Any], status: str) -> str | None:
@@ -84,13 +105,14 @@ def merge_background(data: dict[str, Any], status: str) -> str | None:
     return "MISSING" if missing else None
 
 
-def merge_deny(data: dict[str, Any]) -> str | None:
-    permissions = data.setdefault("permissions", {})
-    if not isinstance(permissions, dict) or not isinstance(permissions.setdefault("deny", []), list):
-        raise Conflict("permissions.deny is not a list; left unchanged")
-    missing = [rule for rule in SPEC["deny"] if rule not in permissions["deny"]]
-    permissions["deny"] += missing
-    return "MISSING" if missing else None
+def merge_inbound(data: dict[str, Any]) -> str | None:
+    """Let av's posts into a session's inbox through; see `inbound` in managed.json."""
+    wanted = SPEC["inbound"]["crossSessionInbound"]
+    if data.get("crossSessionInbound") == wanted:
+        return None
+    label = "DRIFT" if "crossSessionInbound" in data else "MISSING"
+    data["crossSessionInbound"] = wanted
+    return label
 
 
 def run(ctx: Context, parts: set[str]) -> list[Result]:
@@ -98,8 +120,12 @@ def run(ctx: Context, parts: set[str]) -> list[Result]:
     guard, results = find_guard(ctx, "claude.safety") if "safety" in parts else (None, [])
     status = ctx.expand(SPEC["background"]["command"])
     owned = [("claude.notify", lambda d: merge_notify(d, ctx.expand(notify["command"]), notify["events"])),
-             ("claude.gate", merge_gate), ("claude.deny", merge_deny), ("claude.retired", drop_retired),
-             ("claude.background", lambda d: merge_background(d, status))]
+             ("claude.gate", merge_gate), ("claude.deny", lambda d: merge_deny(d, SPEC["deny"])),
+             ("claude.background", lambda d: merge_background(d, status)),
+             ("claude.av", lambda d: merge_av(d, command(ctx.expand(SPEC["av"]["command"]), "hook", "agent"),
+                                              SPEC["av"]["events"])),
+             ("claude.inbound", merge_inbound),
+             ("claude.lint", lambda d: merge_lint(d, SPEC["lint"]))]
     if guard:
         owned.append(("claude.safety", lambda d: merge_safety(d, guard, SPEC["safety"])))
     chosen = [(name, mutate) for name, mutate in owned if name.split(".")[1] in parts]
@@ -111,5 +137,5 @@ def run(ctx: Context, parts: set[str]) -> list[Result]:
     return results + problems + [r for root in roots for r in merge_json(ctx, root / "settings.json", chosen)]
 
 
-PARTS = ("notify", "gate", "safety", "deny", "retired", "background")
+PARTS = ("notify", "gate", "safety", "deny", "background", "lint", "av", "inbound")
 PACK_PARTS = PARTS  # every part is written to pack profiles too

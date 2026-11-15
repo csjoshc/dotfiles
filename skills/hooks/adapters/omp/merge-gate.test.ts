@@ -1,12 +1,11 @@
 // The OMP adapter maps tool_call to the gate payload and blocks by returning {block, reason}.
 // Run with the runtime OMP itself uses: BUN_BE_BUN=1 omp test hooks/adapters/omp
 import { afterEach, describe, expect, test } from "bun:test"
-import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { mkdtempSync, readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { pathToFileURL } from "node:url"
 import {
-  ALLOW, DENY, GATE, HANG, SLOW, corpusCommands, gateStatus, gatedMcpNames, inBatches, primaryCheckout,
+  ALLOW, DENY, GATE, HANG, SLOW, corpusCommands, gateStatus, gatedMcpNames, inBatches, loadAdapter, primaryCheckout,
 } from "../test-support"
 
 const ADAPTER = join(import.meta.dir, "merge-gate.ts")
@@ -23,15 +22,8 @@ type Handler = (event: unknown, ctx: { cwd: string }) => Promise<Verdict>
 
 /** Loads a copy of the adapter whose ../../merge-gate.py is `gate`; returns a call runner. */
 async function load(gate: string) {
-  const root = mkdtempSync(join(tmpdir(), "merge-gate-omp-"))
+  const { module: extension, root } = await loadAdapter(ADAPTER, "omp", gate)
   roots.push(root)
-  const holder = join(root, "hooks", "adapters", "omp")
-  mkdirSync(holder, { recursive: true })
-  copyFileSync(ADAPTER, join(holder, "merge-gate.ts"))
-  const script = join(root, "hooks", "merge-gate.py")
-  writeFileSync(script, gate)
-  chmodSync(script, 0o755)
-  const extension = (await import(pathToFileURL(join(holder, "merge-gate.ts")).href)).default
   let handler: Handler = async () => undefined
   extension({ on: (_name: string, fn: Handler) => { handler = fn } })
   const call = (toolName: string, input: unknown) => handler({ toolName, toolCallId: "1", input }, { cwd: root })

@@ -8,6 +8,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from typing import IO, cast
 
 from mcp_support import scoped_command, write_server
 
@@ -38,26 +39,27 @@ class OmpMcp(unittest.TestCase):
             config = root / 'config.yml'
             config.write_text('startup:\n  checkUpdate: false\n  quiet: true\nmarketplace:\n  autoUpdate: off\n')
             env = {key: os.environ[key] for key in ('PATH','LANG') if key in os.environ}
-            env.update(HOME=str(home), PI_CODING_AGENT_DIR=str(home / '.omp/agent'),
+            env.update(HOME=str(home),
                        XDG_CONFIG_HOME=str(home / '.config'), XDG_DATA_HOME=str(home / '.local/share'),
                        XDG_STATE_HOME=str(home / '.local/state'), XDG_CACHE_HOME=str(home / '.cache'),
                        OMP_SKIP_SETUP='1', BOOTSTRAP_UNRELATED_TOKEN='inherited')
             def discover():
                 report.unlink(missing_ok=True)
                 with (root / 'stderr.log').open('w+') as log:
-                    process = subprocess.Popen([binary,'--mode','rpc','--no-session','--no-skills',
+                    process = subprocess.Popen([cast(str, binary),'--mode','rpc','--no-session','--no-skills',
                         '--no-rules','--no-lsp','--no-title','--no-extensions','--extension',str(extension),
                         '--config',str(config),'--model','openai/gpt-5.2','--cwd',str(root)],
                         env=env,cwd=root,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=log)
                     try:
-                        process.stdin.write(b'{"id":"probe","type":"prompt","message":"/bootstrap-mcp-probe"}\n')
-                        process.stdin.flush()
+                        cast(IO[bytes], process.stdin).write(
+                            b'{"id":"probe","type":"prompt","message":"/bootstrap-mcp-probe"}\n')
+                        cast(IO[bytes], process.stdin).flush()
                         deadline = time.monotonic()+15
                         while time.monotonic()<deadline:
                             self.assertIsNone(process.poll(),'private OMP exited before MCP discovery')
                             if report.exists(): return json.loads(report.read_text())
-                            if select.select([process.stdout],[],[],.05)[0]:
-                                os.read(process.stdout.fileno(),65536)
+                            if select.select([cast(IO[bytes], process.stdout)],[],[],.05)[0]:
+                                os.read(cast(IO[bytes], process.stdout).fileno(),65536)
                         log.seek(0)
                         self.fail('MCP discovery timed out: '+log.read()[-2000:])
                     finally:

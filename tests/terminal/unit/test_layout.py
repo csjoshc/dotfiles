@@ -16,6 +16,7 @@ class LayoutTests(unittest.TestCase):
         self.assertFalse(any(name.split('.')[0] in {'platforms', 'subprocess', 'termios', 'ctypes'}
                              for name in imports))
         spec = importlib.util.spec_from_file_location('portable_review', path)
+        assert spec is not None and spec.loader is not None
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
         self.assertTrue(callable(module.evaluate))

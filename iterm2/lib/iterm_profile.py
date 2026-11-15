@@ -52,6 +52,9 @@ PREFERENCES = (
     ("TabStyleWithAutomaticOption", 1),
     ("AppleWindowTabbingMode", "manual"),
     ("NSScrollAnimationEnabled", False),
+    # Stock default, managed so a toggled-off install converges. iTerm2 skips it while the app
+    # reports mouse clicks (Herdr, mouse-mode tmux); WezTerm has no equivalent (PARITY.md).
+    ("OptionClickMovesCursor", True),
 )
 
 # Catppuccin Mocha, matching wezterm/lib/look.lua.
@@ -184,7 +187,7 @@ BINDINGS = (
     ("Panes", DOWN, CMD | CTRL | FN, _divider("Down"), "Move pane divider down", "pane.resize_down"),
     ("Panes", ord("B"), CMD | SHIFT, _menu("Move Session to Tab"), "Break pane out into its own tab", "pane.to_tab"),
     ("Panes", ord("N"), CMD | SHIFT, _menu("Move Session to Window"), "Move pane to new window", "pane.to_window"),
-    ("Panes", ord("S"), CMD | SHIFT, _rpc("bootstrap_save_scrollback"), "Save scrollback to .handoff/ and copy absolute path", "scrollback.save_handoff"),
+    ("Panes", ord("S"), CMD | SHIFT, _rpc("bootstrap_save_scrollback"), "Save scrollback to .agent-local/handoff/ and copy absolute path; a full-screen app saves only the visible page", "scrollback.save_handoff"),
     ("Panes", RETURN, CMD | SHIFT, _menu("Maximize Active Pane"), "Zoom pane (toggle)", "pane.zoom"),
     ("Window", RETURN, CMD, {"Action": TOGGLE_FULLSCREEN, "Text": ""}, "Toggle fullscreen", "window.fullscreen"),
     ("Window", ord("k"), CMD, _menu("Clear Buffer"), "Clear scrollback", "scrollback.clear"),
@@ -195,7 +198,7 @@ BINDINGS = (
     ("Editing", DELETE, OPT, {"Action": SEND_HEX, "Text": "0x1b 0x7f"}, "Delete previous word", "editing.delete_word"),
     # CSI-u keeps Shift+Enter distinct for OMP's multiline composer; plain Return is untouched.
     ("Editing", RETURN, SHIFT, _escape("[13;2u"), "Insert newline in OMP", "editing.newline"),
-    ("Agents", ord("A"), CMD | SHIFT, _rpc("bootstrap_jump_agent"), "Jump to the next agent that needs you (waiting, failed, then done)", "agent.jump"),
+    ("Agents", DOWN, CMD | FN, _rpc("bootstrap_jump_agent"), "Jump to the next agent that needs you (waiting, failed, then done)", "agent.jump"),
     ("Agents", ord("b"), CMD, BROADCAST, "Broadcast typing to every pane in the tab (toggle)", "pane.broadcast"),
     ("Help", ord("/"), CMD, _rpc("bootstrap_shortcut_help"), "Show this shortcut list", "help.shortcuts"),
 )
@@ -204,6 +207,10 @@ BINDINGS = (
 GAPS = {
     "pane.pick": "iTerm2 has no pick-a-pane-by-letter action",
     "pane.swap": "iTerm2 has no swap-with-pane-by-letter action",
+    "agent.previous": "the daemon jumps by attention, not position, so there is no previous agent; Cmd+Up stays scroll one line up",
+    "space.previous": "iTerm2 has no spaces (workspaces); Cmd+Shift+Up keeps its stock behavior",
+    "space.next": "iTerm2 has no spaces (workspaces); Cmd+Shift+Down keeps its stock behavior",
+    "review.toggle": "reviewr is a Herdr plugin; iTerm2 has no Herdr panes to host it",
 }
 
 # Stock iTerm2 keys worth listing next to ours.

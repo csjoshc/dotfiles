@@ -8,17 +8,21 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import freebuff_stub
 import pytest
 from dtcase import ROOT
+from shared_tree import clone_renamed
+from skills_stub import STUB_SKILL, install_step, pin_stub_skill, pinned
 
-# The class setup runs bootstrap.sh --fix-links on a copy of this checkout.
+# The class setup runs utils/lib/admin.sh fix-links on a copy of this checkout.
 pytestmark = pytest.mark.e2e
 
 ANY_STATE = {"ok", "skip"}
 
 
 def copy_checkout(dst: Path) -> None:
-    """Copy what git would see of this checkout (tracked and untracked, not ignored), then commit it."""
+    """Copy what git would see of this checkout (tracked and untracked, not ignored), pin the stub skill
+    in place of the real install, then commit it."""
     listing = subprocess.run(["git", "ls-files", "-co", "--exclude-standard", "-z"], cwd=ROOT, check=True,
                              capture_output=True).stdout
     for rel in filter(None, listing.decode().split("\0")):
@@ -27,10 +31,88 @@ def copy_checkout(dst: Path) -> None:
             continue  # deleted but still in the index
         (dst / rel).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(src, dst / rel, follow_symlinks=False)
+    pin_stub_skill(dst)
     env = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
     for args in (["init", "-q", "-b", "main"], ["add", "-A"],
                  ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "commit", "-qm", "copy"]):
         subprocess.run(["git", *args], cwd=dst, env=env, check=True, capture_output=True)
+
+
+def stub(directory, name, body):
+    path = Path(directory) / name
+    path.write_text(f"#!/bin/sh\n{body}\n")
+    path.chmod(0o755)
+
+
+def git(repo, *args):
+    env = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+    return subprocess.run(["git", *args], cwd=repo, env=env, check=True, text=True, capture_output=True).stdout
+
+
+def env_for(base, home, state):
+    # No WEZTERM_CONFIG_FILE: these tests usually run inside WezTerm, which sets it.
+    return {"PATH": f"{base / 'bin'}:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin", "HOME": str(home),
+            "USER": os.environ.get("USER", "t"), "DT_STATE": str(state),
+            "BOOTSTRAP_APPS_DIR": str(base / "apps"), "GIT_CONFIG_GLOBAL": os.devnull,
+            "GIT_CONFIG_NOSYSTEM": "1"}
+
+
+def build_seed(base: Path) -> None:
+    """The checkout copy, stubs and bootstrapped, harness-applied seed home that every worker clones.
+
+    Built once per run (`build_once`); the checkout copy names no path under `base`, so a clone skips it.
+    """
+    repo = base / "repo"
+    repo.mkdir()
+    copy_checkout(repo)
+    for name in pinned(repo):  # installed, as utils/lib/skills.sh apply leaves a machine
+        (repo / "skills" / name).mkdir()
+        (repo / "skills" / name / "SKILL.md").write_text(STUB_SKILL)
+    for name in ("post-merge", "post-rewrite"):  # installed, so the header stays "dirty: N"
+        (repo / ".git/hooks" / name).write_text("#!/bin/sh\nexit 0\n")
+    # A clone has new inodes and ctimes; without these its first status re-reads every file.
+    git(repo, "config", "core.checkStat", "minimal")
+    git(repo, "config", "core.trustCtime", "false")
+    bin_dir = base / "bin"
+    bin_dir.mkdir()
+    (bin_dir / "python3").symlink_to(sys.executable)
+    # The check reads (`bundle check`, `bundle list`); any other `bundle` call is the apply.
+    stub(bin_dir, "brew", 'case "$1 $2" in "bundle check"|"bundle list") ;; bundle*) touch "$DT_TEST_BREW_MARK" ;; esac; exit 0')
+    stub(bin_dir, "code", "exit 0")
+    stub(bin_dir, "defaults", "echo 0")
+    stub(bin_dir, "dscl", 'echo "NFSHomeDirectory: $HOME"')
+    stub(bin_dir, "omp", f'[ "$1" = --version ] && {{ echo omp/0.0.0; exit 0; }}\n'
+                         f"exec python3 '{ROOT}/harness/tests/fake_omp.py' \"$@\"")
+    # utils/lib/skills.sh drives skillshare, which would link the seed home's roots; the stub reports every
+    # target in sync, writes the stub skill on `install` (bin/ and repo/ are siblings in every clone of
+    # the seed) and records its argv when a test asks for it.
+    stub(bin_dir, "skillshare", '[ -n "$DT_TEST_SKILLSHARE_CALLS" ] && echo "$*" >> "$DT_TEST_SKILLSHARE_CALLS"\n'
+                                '[ "$1" = diff ] && echo \'{"targets":[]}\'\n'
+                                + install_step(pinned(repo), '"$(dirname "$0")/../repo/skills"') + 'exit 0')
+    homes = base / "homes"
+    seed = homes / "seed"
+    (seed / ".local/bin").mkdir(parents=True)
+    (seed / ".omp/agent").mkdir(parents=True)
+    shutil.copy2(bin_dir / "omp", seed / ".local/bin/omp")
+    # The python-tooling check probes this interpreter's version (utils/tools/python_runtime.py).
+    stub(seed / ".local/bin", "python3.12", '[ "$1" = -c ] && { echo 3.12; exit 0; }\nexec python3 "$@"')
+    freebuff_stub.install(seed)
+    # An npm-shaped guard (harness finds it by the package.json two levels above the real file)
+    # that blocks like the real one when the guard check probes `cc-safety-net hook`.
+    package = seed / ".local/lib/node_modules/cc-safety-net"
+    (package / "dist/bin").mkdir(parents=True)
+    (package / "dist/pi").mkdir()
+    (package / "dist/index.js").write_text("\n")  # the opencode and omp plugins link to these
+    (package / "dist/pi/index.js").write_text("\n")
+    (package / "package.json").write_text('{"name": "cc-safety-net"}\n')
+    stub(package / "dist/bin", "cc-safety-net.js", "echo '{\"permissionDecision\":\"deny\"}'")
+    (seed / ".local/bin/cc-safety-net").symlink_to("../lib/node_modules/cc-safety-net/dist/bin/cc-safety-net.js")
+    build = {**env_for(base, seed, base / "unused"), "DT_TEST_BREW_MARK": str(base / "brew.mark")}
+    subprocess.run(["utils/lib/admin.sh", "fix-links"], cwd=repo, env=build, check=True, capture_output=True,
+                   stdin=subprocess.DEVNULL)
+    # Once for the seed; each test's home is a clone of it (the harness reads no per-test variable).
+    subprocess.run(["python3", "harness/apply.py", "--profile", "mac"], cwd=repo, env=build, check=True,
+                   capture_output=True, stdin=subprocess.DEVNULL)
 
 
 @unittest.skipUnless(sys.platform == "darwin", "the seeded HOME and stubs model a Mac; Linux and WSL: "
@@ -39,72 +121,36 @@ class RealRepoTests(unittest.TestCase):
     """dt against a copy of this repo's real components.json, a seeded HOME and stub commands.
 
     Nothing here touches the real machine: HOME, state, apps dir and every command that talks to the
-    system (brew, defaults, dscl, omp, the skills sync) are throwaway stubs.
+    system (brew, defaults, dscl, omp, skillshare) are throwaway stubs.
     """
 
-    @classmethod
-    def setUpClass(cls):
-        cls._temp = tempfile.TemporaryDirectory(prefix="dtreal-")
-        cls.base = Path(cls._temp.name).resolve()
-        cls.repo = cls.base / "repo"
-        cls.repo.mkdir()
-        copy_checkout(cls.repo)
-        for name in ("post-merge", "post-rewrite"):  # installed, so the header stays "dirty: N"
-            (cls.repo / ".git/hooks" / name).write_text("#!/bin/sh\nexit 0\n")
-        cls.bin = cls.base / "bin"
-        cls.bin.mkdir()
-        (cls.bin / "python3").symlink_to(sys.executable)
-        cls.stub(cls.bin, "brew", 'if [ "$1" = bundle ] && [ "$2" != check ]; then touch "$DT_TEST_BREW_MARK"; fi; exit 0')
-        cls.stub(cls.bin, "code", "exit 0")
-        cls.stub(cls.bin, "defaults", "echo 0")
-        cls.stub(cls.bin, "dscl", 'echo "NFSHomeDirectory: $HOME"')
-        cls.stub(cls.bin, "omp", f'[ "$1" = --version ] && {{ echo omp/0.0.0; exit 0; }}\n'
-                                 f"exec python3 '{ROOT}/harness/tests/fake_omp.py' \"$@\"")
-        # The skills sync talks to the network; its own suite covers it. A stub that passes stands in.
-        (cls.repo / "skills/sync/sync.py").write_text("import sys\nsys.exit(0)\n")
-        cls.git("-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "commit", "-qam", "stub sync")
-        cls.homes = cls.base / "homes"
-        cls.homes.mkdir()
-        cls.seed = cls.homes / "seed"
-        (cls.seed / ".local/bin").mkdir(parents=True)
-        (cls.seed / ".omp/agent").mkdir(parents=True)
-        shutil.copy2(cls.bin / "omp", cls.seed / ".local/bin/omp")
-        # An npm-shaped guard (harness finds it by the package.json two levels above the real file)
-        # that blocks like the real one when the guard check probes `cc-safety-net hook`.
-        package = cls.seed / ".local/lib/node_modules/cc-safety-net"
-        (package / "dist/bin").mkdir(parents=True)
-        (package / "dist/pi").mkdir()
-        (package / "dist/index.js").write_text("\n")  # the opencode and omp plugins link to these
-        (package / "dist/pi/index.js").write_text("\n")
-        (package / "package.json").write_text('{"name": "cc-safety-net"}\n')
-        cls.stub(package / "dist/bin", "cc-safety-net.js", "echo '{\"permissionDecision\":\"deny\"}'")
-        (cls.seed / ".local/bin/cc-safety-net").symlink_to("../lib/node_modules/cc-safety-net/dist/bin/cc-safety-net.js")
-        build = {**cls.env_for(cls.seed, cls.base / "unused"), "DT_TEST_BREW_MARK": str(cls.base / "brew.mark")}
-        subprocess.run(["./bootstrap.sh", "--fix-links"], cwd=cls.repo, env=build, check=True, capture_output=True,
-                       stdin=subprocess.DEVNULL)
+    base: Path
+    repo: Path
+    bin: Path
+    homes: Path
+    seed: Path
+    _n: int
 
+    @pytest.fixture(scope="class", autouse=True)
     @classmethod
-    def tearDownClass(cls):
-        cls._temp.cleanup()
-
-    @staticmethod
-    def stub(directory, name, body):
-        path = Path(directory) / name
-        path.write_text(f"#!/bin/sh\n{body}\n")
-        path.chmod(0o755)
+    def _tree(cls, request, build_once):
+        """Each worker's own clone of the seed tree, which is built once per run (a method of the class so
+        the attributes land on it; unittest's setUpClass cannot take build_once)."""
+        seed_root = build_once("real-repo", build_seed)
+        with tempfile.TemporaryDirectory(prefix="dtreal-") as temp:
+            cls.base = Path(temp).resolve()
+            clone_renamed(seed_root, cls.base, skip=("repo",))
+            cls.repo, cls.bin, cls.homes = cls.base / "repo", cls.base / "bin", cls.base / "homes"
+            cls.seed = cls.homes / "seed"
+            yield
 
     @classmethod
     def git(cls, *args):
-        env = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
-        return subprocess.run(["git", *args], cwd=cls.repo, env=env, check=True, text=True, capture_output=True).stdout
+        return git(cls.repo, *args)
 
     @classmethod
     def env_for(cls, home, state):
-        # No WEZTERM_CONFIG_FILE: these tests usually run inside WezTerm, which sets it.
-        return {"PATH": f"{cls.bin}:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin", "HOME": str(home),
-                "USER": os.environ.get("USER", "t"), "DT_STATE": str(state),
-                "BOOTSTRAP_APPS_DIR": str(cls.base / "apps"), "GIT_CONFIG_GLOBAL": os.devnull,
-                "GIT_CONFIG_NOSYSTEM": "1"}
+        return env_for(cls.base, home, state)
 
     def setUp(self):
         self.git("reset", "-q", "--hard")
@@ -113,15 +159,12 @@ class RealRepoTests(unittest.TestCase):
         type(self)._n = self.n
         # Same depth as the seed home, so its relative links still reach the repo copy.
         self.home = self.homes / f"h{self.n}"
-        shutil.copytree(self.seed, self.home, symlinks=True)
+        clone_renamed(self.seed, self.home)
         self.apps = self.base / f"apps{self.n}"
         self.apps.mkdir()
         self.state = self.base / f"state{self.n}/applied.json"
         self.env = {**self.env_for(self.home, self.state), "BOOTSTRAP_APPS_DIR": str(self.apps),
                     "DT_TEST_BREW_MARK": str(self.base / f"brew{self.n}.mark")}
-        # The harness keys hold absolute home paths, so they are written per home, not copied.
-        subprocess.run(["python3", "harness/apply.py", "--profile", "mac"], cwd=self.repo, env=self.env, check=True,
-                       capture_output=True, stdin=subprocess.DEVNULL)
 
     def restrict(self, *ids):
         """Plan only these entries of the real manifest: the base-links check alone costs seconds per component."""
@@ -131,7 +174,7 @@ class RealRepoTests(unittest.TestCase):
         self.env["DT_MANIFEST"] = str(path)
 
     def dt(self, *args, env=None):
-        return subprocess.run([sys.executable, "-B", str(self.repo / "tools/dt.py"), *args], cwd=str(self.base),
+        return subprocess.run([sys.executable, "-B", str(self.repo / "utils/tools/dt.py"), *args], cwd=str(self.base),
                               stdin=subprocess.DEVNULL, env={**self.env, **(env or {})}, text=True,
                               capture_output=True)
 
@@ -154,15 +197,26 @@ class RealRepoTests(unittest.TestCase):
     def by_id(self, env=None):
         return {c["id"]: c for c in self.plan(env)["components"]}
 
+    def manifest_ids(self):
+        return [e["id"] for e in json.loads((self.repo / "components.json").read_text())["components"]]
+
     def test_clean_seeded_home_is_ok_or_skip_everywhere(self):
+        # Every row but brew-shadow: bin/ shadows Homebrew's skillshare on purpose, so on a machine that has
+        # the formula that check reports the stub; the test below keeps it to the stubs.
+        self.restrict(*(cid for cid in self.manifest_ids() if cid != "brew-shadow"))
         self.stamp_all()
         result = self.dt("--json")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         bad = {c["id"]: c["state"] for c in json.loads(result.stdout)["components"] if c["state"] not in ANY_STATE}
         self.assertEqual(bad, {})
 
+    def test_brew_shadow_names_only_the_fixture_stubs(self):
+        self.restrict("brew-shadow")
+        out = self.by_id()["brew-shadow"]["check_output"]
+        self.assertEqual([line for line in out.splitlines() if str(self.bin) not in line], [], out)
+
     def test_a_removed_link_reaches_dt_as_drift(self):
-        """lib/check.sh's classes are owned by tests/bootstrap/check_test.py; this row runs one through dt."""
+        """utils/lib/check.sh's classes are owned by tests/bootstrap/check_test.py; this row runs one through dt."""
         self.restrict("git")
         (self.home / ".config/git/ignore").unlink()
         self.stamp_all()
@@ -193,6 +247,26 @@ class RealRepoTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("skipped", result.stdout)
         self.assertFalse(Path(self.env["DT_TEST_BREW_MARK"]).exists(), "brew bundle ran without --yes brew")
+
+    def test_skills_component_checks_and_applies_through_skillshare(self):
+        """The real manifest's skills row: utils/lib/check.sh skills and utils/lib/skills.sh apply, both through skillshare.
+
+        The pinned install is removed first, as a fresh clone lacks it, so the apply installs it before the sync.
+        """
+        self.restrict("skills")
+        names = pinned(self.repo)
+        self.assertTrue(names, "skills/.metadata.json pins nothing")
+        for name in names:
+            shutil.rmtree(self.repo / "skills" / name)
+        calls = self.base / f"skillshare{self.n}.calls"
+        env = {"DT_TEST_SKILLSHARE_CALLS": str(calls)}
+        result = self.dt("up", "skills", env=env)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("up skills: applied", result.stdout)
+        # The plan's check, the apply, then the check dt re-observes with before it stamps the ledger.
+        self.assertEqual(calls.read_text().splitlines(), ["diff -g --json", "install -g", "sync -g", "diff -g --json"])
+        self.assertEqual(self.by_id(env)["skills"]["state"], "ok")
+        self.assertEqual((self.repo / "skills" / names[0] / "SKILL.md").read_text(), STUB_SKILL)
 
     # Notify-only owners.
     NOTIFY_SET = ("vscode", "obsidian", "vaults", "git", "agent-links", "zsh")
@@ -226,10 +300,10 @@ class RealRepoTests(unittest.TestCase):
         (self.repo / "vscode/settings.json").write_text('{"edited": true}\n')
         result = self.dt("up", "vscode")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn("docs/operations.md#agent-assisted-settings-migration", result.stdout)
+        self.assertIn("docs/dt.md#settings-migration", result.stdout)
         comp = self.by_id()["vscode"]
         self.assertEqual(comp["state"], "pending-activation")
-        self.assertIn("agent-assisted-settings-migration", comp["hint"])
+        self.assertIn("docs/dt.md#settings-migration", comp["hint"])
 
     def test_activate_records_notify_only_without_writing(self):
         self.notify_setup()
@@ -247,21 +321,21 @@ class RealRepoTests(unittest.TestCase):
         (self.repo / "obsidian/community-plugins.json").write_text('["edited"]\n')
         by_id = self.by_id()
         self.assertEqual(by_id["obsidian"]["state"], "changed")
-        self.assertIn("--add-vault", by_id["obsidian"]["hint"])
+        self.assertIn("dt vault add", by_id["obsidian"]["hint"])
         self.assertEqual(by_id["vaults"]["check_output"], vaults_before["check_output"])
         self.assertEqual(by_id["vaults"]["state"], vaults_before["state"])
 
     def test_common_sh_edit_marks_link_owners(self):
         self.notify_setup()
-        with open(self.repo / "lib/common.sh", "a") as fh:
+        with open(self.repo / "utils/lib/common.sh", "a") as fh:
             fh.write("# edited\n")
         states = self.states()
         self.assertEqual((states["git"], states["agent-links"], states["vscode"]), ("changed", "changed", "ok"))
 
     def test_dt_link_installed_by_fix_links_resolves_repo(self):
         link = self.home / ".local/bin/dt"
-        self.assertTrue(link.is_symlink(), "bootstrap --fix-links did not link dt")
-        self.assertEqual(link.resolve(), (self.repo / "tools/dt.py").resolve())
+        self.assertTrue(link.is_symlink(), "admin.sh fix-links did not link dt")
+        self.assertEqual(link.resolve(), (self.repo / "utils/tools/dt.py").resolve())
         self.restrict("omp")
         env = {k: v for k, v in self.env.items() if k != "DT_REPO"}
         result = subprocess.run([str(link), "--json"], cwd=str(self.base), env=env, stdin=subprocess.DEVNULL,
@@ -280,7 +354,7 @@ class RealRepoTests(unittest.TestCase):
             text = reminder()
         finally:
             (self.repo / ".git/hooks/post-rewrite").write_text("#!/bin/sh\nexit 0\n")
-        self.assertRegex(text, r"dt post-merge.*\./bootstrap\.sh --git-hooks")
+        self.assertRegex(text, r"(?m)dt post-merge.*: dt hooks$")
 
 
 if __name__ == "__main__":

@@ -37,6 +37,56 @@ NAME_ALLOW = {"README.md", "TEMPLATE.md", "SKILL.md"}
 TOP_LEVEL_NAME_RE = re.compile(r"^[A-Z0-9][A-Z0-9_]*\.md$")
 SUBDIR_NAME_RE = re.compile(r"^[a-z0-9_][a-z0-9-]*\.md$")
 
+# Words a pipeline role must read before it sees any code: the files its brief or SKILL.md names
+# unconditionally (the ticket, diff and repo come on top). Caps are a ratchet: lower one after a
+# compression pass, and raise one only after showing the role really needs the words. Each list is
+# sorted, one entry per line; the test checks the briefs name nothing outside their role's list.
+CONTEXT_BUDGETS: dict[str, tuple[int, tuple[str, ...]]] = {
+    "builder": (8050, (
+        "shared/CHANGE_QUALITY_PASS.md",
+        "shared/LONG_RUNNING_CHECKS.md",
+        "shared/TICKET_CONTRACT.md",
+        "tdd/SKILL.md",
+        "tdd/WORKFLOW.md",
+        "todo/references/execution-templates.md",
+        "verify/SKILL.md",
+    )),
+    "reviewer": (6700, (
+        "shared/CHANGE_QUALITY_PASS.md",
+        "shared/EVIDENCE_REVIEWER.md",
+        "shared/LONG_RUNNING_CHECKS.md",
+        "shared/TICKET_CONTRACT.md",
+        "todo/references/execution-templates.md",
+    )),
+    "gate-reviewer": (2050, (
+        "shared/LONG_RUNNING_CHECKS.md",
+        "todo/references/execution-templates.md",
+    )),
+    "orchestrator": (9450, (
+        "shared/ASSUMPTION_TIERS.md",
+        "shared/CHANGE_QUALITY_PASS.md",
+        "shared/EVIDENCE_REVIEWER.md",
+        "shared/TICKET_CONTRACT.md",
+        "todo/SKILL.md",
+        "todo/references/auto-driver.md",
+        "todo/references/prompt-templates.md",
+        "todo/references/state-detection.md",
+    )),
+    "pr-reviewer": (7850, (
+        "pr-review/SKILL.md",
+        "pr-review/references/review-lenses.md",
+        "pr-review/references/review-operations.md",
+        "pr-review/references/review-standards.md",
+    )),
+}
+# Which role reads each brief template in todo/references/execution-templates.md.
+BRIEF_ROLES = {
+    "build-ticket": "builder",
+    "build-ticket-resume": "builder",
+    "evidence-review": "reviewer",
+    "slice-gate-review": "gate-reviewer",
+}
+
 SHELL_FENCE_LANGS = {"sh", "bash", "shell", "zsh"}
 BASH_ONLY_RE = re.compile(r"\b(PIPESTATUS|BASH_SOURCE|BASH_REMATCH)\b")
 BASH_SHEBANG_RE = re.compile(r"^#!\s*(/usr/bin/env\s+bash|/bin/bash)\b")
@@ -330,12 +380,39 @@ def audit_pool(pool: Path, root: Path | None = None, ignores: tuple[str, ...] = 
     return issues
 
 
-def owned(path: Path, root: Path, ignores: tuple[str, ...] = ()) -> bool:
-    """Vendored and pack-linked trees are not ours, so they are not audited.
+def audit_budgets(root: Path) -> tuple[list[Issue], list[str]]:
+    """Each role's required reading against its cap. A role with none of its files under root is not
+    this tree's (tests audit scratch trees); one with some missing has a stale list, which would
+    undercount, so that fails too. The issue points at the largest file: the place to cut."""
+    issues: list[Issue] = []
+    loads: list[str] = []
+    for role, (cap, files) in CONTEXT_BUDGETS.items():
+        paths = [root / rel for rel in files]
+        present = [path for path in paths if path.is_file()]
+        if not present:
+            continue
+        if len(present) != len(paths):
+            missing = ", ".join(rel for rel, path in zip(files, paths, strict=True) if not path.is_file())
+            issues.append(Issue("FAIL", present[0], "context-budget", f"{role}: listed file missing: {missing}"))
+            continue
+        words = {path: len(path.read_text(encoding="utf-8", errors="ignore").split()) for path in paths}
+        total = sum(words.values())
+        loads.append(f"budget {role}: {total} words (cap {cap})")
+        if total > cap:
+            largest = max(words, key=words.__getitem__)
+            issues.append(Issue("FAIL", largest, "context-budget",
+                                f"{role} loads {total} words, cap {cap}; largest file {words[largest]} words. "
+                                "Compress, or move a branch only some readers reach into a companion."))
+    return issues, loads
 
-    Dot directories and symlinked skill roots are always skipped: `skills/archify` links into the
-    gitignored `.vendor/`, and auditing it reported 43 FAILs no change here could fix.
-    `--ignore` names the rest, matching a top-level name or a root-relative path.
+
+def owned(path: Path, root: Path, ignores: tuple[str, ...] = ()) -> bool:
+    """Upstream and pack-linked trees are not ours, so they are not audited.
+
+    Dot directories and symlinked skill roots are always skipped. `--ignore` names the rest,
+    matching a top-level name or a root-relative path: a pinned upstream install is the gitignored
+    copy skillshare makes from `skills/.metadata.json`, and auditing one reports FAILs no change here
+    could fix.
     """
     rel = path.relative_to(root)
     if not rel.parts:
@@ -352,7 +429,8 @@ def owned_files(directory: Path, ignores: tuple[str, ...] = (), *, root: Path | 
     """Every owned file under directory, with exclusions relative to the audit root.
 
     Nested skills sit below their pack's directory, so discovery has to descend; it must not
-    descend into `.vendor` (thousands of files) or a linked pack, which would be walked twice.
+    descend into an ignored upstream install (often hundreds of files) or a linked pack, which
+    would be walked twice.
     """
     root = root if root is not None else directory
     if not owned(directory, root, ignores):
@@ -431,6 +509,8 @@ def main() -> int:
         all_issues.extend(audit_skill(skill, root, ignores))
     for pool in pools:
         all_issues.extend(audit_pool(pool, root, ignores))
+    budget_issues, loads = audit_budgets(root)
+    all_issues.extend(budget_issues)
 
     fails = [i for i in all_issues if i.severity == "FAIL"]
     warns = [i for i in all_issues if i.severity == "WARN"]
@@ -438,6 +518,8 @@ def main() -> int:
     scope_note = f" (scoped to {len(scopes)} entries)" if scoped else ""
     print(f"Audited {len(skills)} skills and {len(pools)} shared pools in {root}{scope_note}")
     print(f"FAIL: {len(fails)}  WARN: {len(warns)}")
+    for load in loads:
+        print(load)
 
     for issue in sorted(all_issues, key=lambda x: (x.severity != "FAIL", str(x.file), x.rule)):
         rel = issue.file.relative_to(root).as_posix()

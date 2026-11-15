@@ -73,10 +73,10 @@ agent harness:
 
 | Harness | Detected by | Path | Your next step |
 |---------|-------------|------|----------------|
-| Shows images from the read tool inline (oh-my-pi) | `OMPCODE=1` | **inline**: prints the PNG path only | Read the printed `preview:` file so it appears in the transcript |
+| Shows images from the read tool inline (OMP) | `OMPCODE=1` | **inline**: prints the PNG path only | Read the printed `preview:` file so it appears in the transcript |
 | Captures tool output and repaints (Claude Code, others) | anything else | **pane**: `imgcat` in one right-hand iTerm2 split pane, else macOS Preview | Cite the printed `preview:` line; you can't see the pane |
 
-`DIAGRAM_PREVIEW=inline|pane` overrides detection. oh-my-pi also sets `CLAUDECODE=1`,
+`DIAGRAM_PREVIEW=inline|pane` overrides detection. OMP also sets `CLAUDECODE=1`,
 so detection checks `OMPCODE` first.
 
 Pane path details: the pane is reused on later renders in the same tab (id saved in

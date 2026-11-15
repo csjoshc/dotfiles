@@ -4,14 +4,15 @@ import json
 import math
 import sys
 from pathlib import Path
+from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from catalog import MACRO_CASES, SUITES
+from catalog import FRONTENDS, MACRO_CASES, SUITES
 from fixtures.receipts import write_receipt
 from scenarios.native import KEYS, PASTE
 
 
-def check_macro(case, evidence, nonce, profile, frontend):
+def check_macro(case: str, evidence: dict[str, Any], nonce: str, profile: str) -> bool:
     if case.startswith('shell-'):
         return evidence['actual'] == {'shell-word-left': 'one Xtwo', 'shell-word-right': 'one Xtwo',
                                      'shell-delete-word': 'one ', 'shell-delete-line': ''}[case]
@@ -20,14 +21,14 @@ def check_macro(case, evidence, nonce, profile, frontend):
                                                  for row in evidence['returns'])
     if case in {'macro-clone-right', 'macro-clone-down', 'macro-menu-clone', 'macro-fanout', 'macro-source'}:
         source, fixture = evidence['source'], evidence['fixture']
-        if not (valid_receipt(source, nonce, profile, frontend) and source['head'] == fixture['head']
+        if not (valid_receipt(source, nonce, profile) and source['head'] == fixture['head']
                 and source['common'] == fixture['common'] and source['cwd'] == fixture['repo']
                 and source['private_uncommitted'] is True):
             return False
         if case == 'macro-source':
             return True
         children = evidence['children'] if case == 'macro-fanout' else [evidence['child']]
-        if not children or any(not valid_receipt(child, nonce, profile, frontend)
+        if not children or any(not valid_receipt(child, nonce, profile)
             or child['pid'] == source['pid'] or child['tty'] == source['tty'] or child['pane'] == source['pane']
             or not child['cwd'].startswith(fixture['pool'] + '/') or child['private_uncommitted'] is not False
             or child['head'] != source['head'] or child['common'] != source['common']
@@ -44,10 +45,10 @@ def check_macro(case, evidence, nonce, profile, frontend):
         return second[axis] >= first[axis] + first[size] and abs(first[cross] - second[cross]) <= 1
     if case == 'macro-broadcast':
         return evidence == dict(on_source='42', on_child='42', off_source='', off_child='53')
-    if case in {'macro-command-palette', 'macro-shortcut-help'}:
-        if case == 'macro-shortcut-help' and frontend == 'WezTerm':
-            return (evidence['help_filter'] == 'Font size bigger' and evidence['received'] == '48'
-                    and evidence['same_source'] is True)
+    if case == 'macro-shortcut-help':
+        return (evidence['help_filter'] == 'Font size bigger' and evidence['received'] == '48'
+                and evidence['same_source'] is True)
+    if case == 'macro-command-palette':
         return evidence['after_width'] < evidence['before_width'] and evidence['same_source'] is True
     if case == 'macro-select-pane':
         return evidence['selected'] == evidence['target'] != evidence['origin'] and evidence['cancelled'] == evidence['target']
@@ -62,7 +63,7 @@ def check_macro(case, evidence, nonce, profile, frontend):
     if case == 'macro-quick-select':
         return evidence['clipboard'] == 'UI_TOKEN_' + nonce + '.txt'
     if case == 'macro-scrollback':
-        return (evidence['path'].startswith(evidence['repo'] + '/.handoff/')
+        return (evidence['path'].startswith(evidence['repo'] + '/.agent-local/handoff/')
                 and evidence['clipboard'] == evidence['path'] and 'TRACE_' + nonce in evidence['text'])
     if case == 'macro-help':
         return evidence['opened_mode'] == 1 and evidence['closed_mode'] == 0 and evidence['received'] == '48'
@@ -75,18 +76,17 @@ def check_macro(case, evidence, nonce, profile, frontend):
     return False
 
 
-def valid_receipt(value, nonce, profile, frontend="Terminal"):
+def valid_receipt(value: object, nonce: str, profile: str) -> bool:
     return (isinstance(value, dict) and isinstance(value.get('profile'), str)
             and isinstance(value.get('tty'), str) and isinstance(value.get('cwd'), str)
             and value.get('nonce') == nonce and value['profile'].lower() == profile.lower()
-            and bool(value.get('pane_session'))
-            and (frontend != 'WezTerm' or str(value['pane_session']).isdigit())
+            and bool(value.get('pane_session')) and str(value['pane_session']).isdigit()
             and value.get('tty', '').startswith('/dev/pts/')
             and type(value.get('pid')) is int and value['pid'] > 0
             and value.get('cwd', '').startswith('/'))
 
 
-def check(case, evidence, nonce, profile, frontend="Terminal"):
+def check(case: str, evidence: dict[str, Any], nonce: str, profile: str) -> bool:
     """Reject missing, contradictory or wrong-layer evidence; never trust 'sent'."""
     try:
         if case.startswith('restart-'):
@@ -97,28 +97,23 @@ def check(case, evidence, nonce, profile, frontend="Terminal"):
                       and len(workers) == 2 and {row['receipt']['label'] for row in workers} == {'source', 'moved'}
                       and len({row['receipt']['pid'] for row in workers}) == 2
                       and all(row['alive'] is False
-                          and valid_receipt(row['receipt'], nonce, profile, frontend) for row in workers)
+                          and valid_receipt(row['receipt'], nonce, profile) for row in workers)
                       and any(row['receipt'] == before for row in workers))
             if case == 'restart-close':
                 return closed
             snapshots = evidence['before_snapshot'], evidence['after_snapshot']
-            fresh = (closed and valid_receipt(before, nonce, profile, frontend)
-                     and valid_receipt(after, nonce, profile, frontend)
+            fresh = (closed and valid_receipt(before, nonce, profile)
+                     and valid_receipt(after, nonce, profile)
                      and before['pid'] != after['pid'] and before['started_at'] < after['started_at']
                      and before['cwd'] == after['cwd'] and after['label'] == 'source'
                      and evidence['new_handle'] not in evidence['old_handles']
                      and type(evidence['old_process']) is int and type(evidence['new_process']) is int
-                     and (frontend != 'WezTerm' or evidence['old_process'] != evidence['new_process'])
-                     and (frontend != 'Terminal' or before['pane_session'] != after['pane_session'])
+                     and evidence['old_process'] != evidence['new_process']
                      and snapshots[0] == snapshots[1] and bool(snapshots[0]['sources'])
                      and bool(snapshots[0]['settings']))
             if case == 'restart-reopen':
                 return fresh
             if case == 'restart-clean-state':
-                if frontend == 'Terminal':
-                    return (fresh and bool(evidence['initial_titles'])
-                            and all(title and not title.startswith(('[processing]', '[waiting]', '[done]', '[failed]'))
-                                    for title in evidence['initial_titles']))
                 old_shell, new_shell = evidence['old_shell'], evidence['new_shell']
                 fields = {'pid', 'start', 'tty', 'cwd', 'busy'}
                 if any(set(shell) != fields | {'worker_pid'} or type(shell['pid']) is not int
@@ -144,11 +139,11 @@ def check(case, evidence, nonce, profile, frontend="Terminal"):
                 return fresh and bytes.fromhex(evidence['hex']) == ('REOPEN_' + nonce).encode()
             return False
         if case in MACRO_CASES:
-            return check_macro(case, evidence, nonce, profile, frontend)
+            return check_macro(case, evidence, nonce, profile)
         if case == 'agent-processing':
             receipt = evidence['receipt']
             state = case.removeprefix('agent-')
-            return (valid_receipt(receipt, nonce, profile, frontend)
+            return (valid_receipt(receipt, nonce, profile)
                     and receipt['agent_status'] == dict(state=state, returncode=0)
                     and len(evidence['titles']) == 1
                     and evidence['titles'][0].startswith(f'[{state}] UAT · '))
@@ -156,9 +151,9 @@ def check(case, evidence, nonce, profile, frontend="Terminal"):
             receipt = evidence['receipt']
             clear = evidence['clear_receipt']
             route = receipt['notification_route']
-            if not (valid_receipt(receipt, nonce, profile, frontend)
+            if not (valid_receipt(receipt, nonce, profile)
                     and receipt['agent_status'] == dict(state='waiting', returncode=0)
-                    and valid_receipt(clear, nonce, profile, frontend)
+                    and valid_receipt(clear, nonce, profile)
                     and clear['agent_status'] == dict(state='clear', returncode=0)
                     and clear['pane_session'] == receipt['pane_session']
                     and clear['pid'] == receipt['pid']
@@ -166,28 +161,20 @@ def check(case, evidence, nonce, profile, frontend="Terminal"):
                     and evidence['focused_tab'] == evidence['target_tab']
                     and evidence['status_visible'] is True):
                 return False
-            if frontend == 'WezTerm':
-                return (route['WEZTERM_PANE'] == receipt['pane_session']
-                        and bool(route['WEZTERM_AGENT_STATUS_DIR'])
-                        and evidence['cleared_after_focus'] is True
-                        and evidence['cleared_after_signal'] is True
-                        and all(isinstance(evidence.get(key), dict) for key in (
-                            'background_window', 'focused_window', 'clear_window',
-                            'background_capture', 'focused_capture', 'clear_capture'))
-                        and evidence['screenshots'] == ['agent-waiting-focused.png',
-                                                        'agent-waiting-cleared.png'])
-            return (bool(route['WT_SESSION']) and not route['TMUX_PANE']
-                    and evidence['target_title'].startswith('[waiting] UAT · ')
-                    and not evidence['clear_title'].startswith('[waiting] UAT · ')
-                    and evidence['cleared_after_focus'] is False
+            return (route['WEZTERM_PANE'] == receipt['pane_session']
+                    and bool(route['WEZTERM_AGENT_STATUS_DIR'])
+                    and evidence['cleared_after_focus'] is True
                     and evidence['cleared_after_signal'] is True
+                    and all(isinstance(evidence.get(key), dict) for key in (
+                        'background_window', 'focused_window', 'clear_window',
+                        'background_capture', 'focused_capture', 'clear_capture'))
                     and evidence['screenshots'] == ['agent-waiting-focused.png',
                                                     'agent-waiting-cleared.png'])
         if case == 'font-fallback':
             expected = 'Ag\u03b1\u2713\u26a0\uf0fc'
             requested = evidence['requested_family']
             resolved = evidence['resolved']
-            return (frontend == 'WezTerm' and requested == 'JetBrains Mono'
+            return (requested == 'JetBrains Mono'
                     and evidence['text'] == expected and len(resolved) == len(expected)
                     and [row['char'] for row in resolved] == list(expected)
                     and all(type(row['glyph']) is int and row['glyph'] > 0
@@ -198,13 +185,13 @@ def check(case, evidence, nonce, profile, frontend="Terminal"):
         if case == 'image-transport':
             before, after = evidence['before'], evidence['after']
             image = after['image']
-            return (valid_receipt(before, nonce, profile, frontend) and valid_receipt(after, nonce, profile, frontend)
+            return (valid_receipt(before, nonce, profile) and valid_receipt(after, nonce, profile)
                     and all(before[k] == after[k] for k in ('pid', 'tty', 'pane_session', 'cwd'))
                     and image['returncode'] == 0 and len(image['sha256']) == 64
                     and all(character in '0123456789abcdef' for character in image['sha256']))
         if case == 'move-pane-window':
             before, after = evidence['before'], evidence['after']
-            return (valid_receipt(before, nonce, profile, frontend) and valid_receipt(after, nonce, profile, frontend)
+            return (valid_receipt(before, nonce, profile) and valid_receipt(after, nonce, profile)
                     and all(before[k] == after[k] for k in ('pid', 'tty', 'pane_session', 'cwd'))
                     and evidence['hex'] == '4d' and evidence['old_handle'] != evidence['new_handle']
                     and evidence['old']['tabs'] == evidence['new']['tabs'] == 1
@@ -213,17 +200,14 @@ def check(case, evidence, nonce, profile, frontend="Terminal"):
             return (evidence['source'] == ('42' if case == 'broadcast-on' else '')
                     and evidence['child'] == ('42' if case == 'broadcast-on' else '53'))
         if case in KEYS:
-            expected = KEYS[case]
-            if frontend == 'WezTerm' and case in {'word-left', 'word-right'}:
-                expected = '\x1b[1;5D' if case == 'word-left' else '\x1b[1;5C'
-            return bytes.fromhex(evidence['hex']) == expected.encode('utf-8')
+            return bytes.fromhex(evidence['hex']) == KEYS[case].encode('utf-8')
         if case == 'copy':
             return evidence['text'] == 'UAT_' + nonce
         if case == 'paste':
             actual = bytes.fromhex(evidence['hex']).replace(b'\r\n', b'\n').replace(b'\r', b'\n')
             return actual == b'\x1b[200~' + PASTE.encode('utf-8') + b'\x1b[201~'
         if case == 'source-ready':
-            return (valid_receipt(evidence, nonce, profile, frontend) and evidence['label'] == 'source'
+            return (valid_receipt(evidence, nonce, profile) and evidence['label'] == 'source'
                     and evidence['cwd'].endswith('/.plan/live/terminal-uat-' + nonce))
         if case in {'move-tab-left', 'move-tab-right'}:
             before, after = evidence['before_ids'], evidence['tab_ids']
@@ -236,7 +220,7 @@ def check(case, evidence, nonce, profile, frontend="Terminal"):
             return evidence['tabs'] == 1 and len(evidence['panes']) == (1 if case == 'zoom-pane' else 2)
         if case.startswith('font-'):
             before, after = evidence['before'], evidence['after']
-            if not (valid_receipt(before, nonce, profile, frontend) and valid_receipt(after, nonce, profile, frontend)
+            if not (valid_receipt(before, nonce, profile) and valid_receipt(after, nonce, profile)
                     and before['pid'] == after['pid'] and before['pane_session'] == after['pane_session']):
                 return False
             if case == 'font-reset':
@@ -245,19 +229,16 @@ def check(case, evidence, nonce, profile, frontend="Terminal"):
             return (after['columns'] < before['columns'] if case == 'font-larger'
                     else after['columns'] > before['columns'])
         if case in {'fullscreen', 'restore-fullscreen'}:
-            before = evidence['before']['window'] if frontend == 'WezTerm' else evidence['before']['panes'][0]
-            after = evidence['after']['window'] if frontend == 'WezTerm' else evidence['after']['panes'][0]
+            before, after = evidence['before']['window'], evidence['after']['window']
             if case == 'fullscreen':
-                if frontend == 'WezTerm':
-                    return (after['x'] == after['y'] == 0 and after['h'] > before['h']
-                            and evidence['after']['panes'][0]['h'] > evidence['before']['panes'][0]['h'])
-                return after['y'] < before['y'] and after['h'] > before['h']
+                return (after['x'] == after['y'] == 0 and after['h'] > before['h']
+                        and evidence['after']['panes'][0]['h'] > evidence['before']['panes'][0]['h'])
             return all(abs(before[key] - after[key]) <= 2 for key in ('x', 'y', 'w', 'h'))
         if case in {'close-right', 'close-down', 'close-tab'}:
             return evidence['tabs'] == 1 and len(evidence['panes']) == 1
         if case in {'split-right', 'split-down', 'new-tab'}:
             source, child = evidence['source'], evidence['child']
-            if not (valid_receipt(source, nonce, profile, frontend) and valid_receipt(child, nonce, profile, frontend)
+            if not (valid_receipt(source, nonce, profile) and valid_receipt(child, nonce, profile)
                     and source['label'] == 'source' and source['pid'] != child['pid']
                     and source['pane_session'] != child['pane_session'] and source['tty'] != child['tty']
                     and source['cwd'] == child['cwd']):
@@ -303,7 +284,7 @@ def check_image_pixels(path):
 
 
 def evaluate(report):
-    if report.get('frontend', 'Terminal') not in {'Terminal', 'WezTerm'}:
+    if report.get('frontend') not in FRONTENDS:
         raise ValueError('Unknown frontend')
     if report.get('suite', 'Native') not in SUITES:
         raise ValueError('Unknown desktop suite')
@@ -315,7 +296,7 @@ def evaluate(report):
     by_id = {row['id']: row for row in rows}
     return [dict(id=case, status=('not_run' if case not in by_id else
                  'pass' if check(case, by_id[case].get('evidence', {}),
-                                 report['nonce'], report['profile'], report.get('frontend', 'Terminal')) else 'fail')) for case in cases]
+                                 report['nonce'], report['profile']) else 'fail')) for case in cases]
 
 
 def check_performance(evidence):
@@ -389,7 +370,7 @@ def review_report(report, directory):
             path = (directory / extra).resolve()
             if not path.is_relative_to(directory) or not screenshot_visible(path):
                 artifacts.append(f"{row['id']}: missing, escaped or blank follow-up screenshot")
-        if row['id'] == 'agent-waiting' and row['status'] == 'pass' and report.get('frontend') == 'WezTerm':
+        if row['id'] == 'agent-waiting' and row['status'] == 'pass':
             evidence = observed.get('evidence', {})
             try:
                 paths = [(directory / name).resolve() for name in (

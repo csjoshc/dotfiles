@@ -13,7 +13,7 @@ local ok, err = pcall(function()
 		{ words = "fan", key = "g", mods = platform.mods["CMD|SHIFT"] },
 		{ words = "broadcast", key = "b", mods = platform.mods.CMD },
 		{ words = "scrollback", key = "s", mods = platform.mods["CMD|SHIFT"] },
-		{ words = "agent", key = "a", mods = platform.mods["CMD|SHIFT"] },
+		{ words = "agent", key = "DownArrow", mods = platform.mods["CMD"] },
 		{ words = "move pane to new window", key = "n", mods = platform.mods["CMD|SHIFT"] },
 	}
 	for _, item in ipairs(expected) do

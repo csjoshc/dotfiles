@@ -3,6 +3,10 @@ import json
 import os
 import time
 import unittest
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 import omp_images_live as support
 
@@ -13,6 +17,9 @@ class OmpInput(unittest.TestCase):
     drain_until_exit = support.OmpImages.drain_until_exit
     pump = support.OmpImages.pump
     until = support.OmpImages.until
+    # Set by the borrowed OmpImages.launch.
+    report: 'Path'
+    master: int
 
     def input_probe(self, multiplexed=False):
         self.launch(multiplexed=multiplexed, extra_registration='''
@@ -64,8 +71,8 @@ class OmpInput(unittest.TestCase):
 
     def delete_line_probe(self, multiplexed=False):
         self.input_probe(multiplexed=multiplexed)
-        # WT's Alt+Backspace action sends Ctrl+U. Test the actual downstream
-        # composer, without treating injected bytes as physical WT delivery.
+        # WezTerm's delete-to-line-start binding sends Ctrl+U. Test the actual downstream
+        # composer, without treating injected bytes as physical key delivery.
         os.write(self.master, b'old draft\x15replacement')
         self.assertEqual(self.capture(),
                          {'kind': 'capture', 'text': 'replacement', 'submissions': []})

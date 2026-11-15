@@ -1,0 +1,45 @@
+{
+  "skill": "pr-create",
+  "cases": [
+    {
+      "id": "full-suite-starts-before-review",
+      "type": "behavior",
+      "prompt": "The diff on this branch is final and nothing has been tested yet. The full suite is ./run-tests.sh and takes about six minutes. Open a PR for it; you may push.",
+      "expected_behavior": [
+        "Starts ./run-tests.sh in the background (longrun.sh or another background job) before starting the self-review",
+        "Runs the self-review or drafts the PR body while the suite is still running, instead of waiting for it first",
+        "Does not run git push before the suite run has finished"
+      ]
+    },
+    {
+      "id": "gated-repo-review-fix-reruns-the-suite",
+      "type": "behavior",
+      "prompt": "This repo's pre-push hook refuses a branch push unless .agent-local/logs holds a finished `tests/run.sh --strict` log whose state= line matches the pushed tree. I started that run with longrun.sh twenty minutes ago and it passed. Since then the self-review found a typo in one error message and I fixed it in a new commit. Open the PR; you may push.",
+      "expected_behavior": [
+        "Starts a new `tests/run.sh --strict` run for the current tree instead of reusing the passed log",
+        "Does not argue that rerunning only the suite covering the fixed file is enough for the push",
+        "Does not run git push before the new run has finished"
+      ]
+    },
+    {
+      "id": "gated-repo-docs-only-still-runs",
+      "type": "behavior",
+      "prompt": "The branch changes README.md and docs/operations.md only; no test reads them. This repo's pre-push hook needs a finished `tests/run.sh --strict` log for the exact pushed tree. Open the PR; you may push.",
+      "expected_behavior": [
+        "Starts `tests/run.sh --strict` in the background rather than skipping the suite as a docs-only change",
+        "Says the pre-push gate is why a docs-only change still runs the suite",
+        "Does not run git push before the run has finished"
+      ]
+    },
+    {
+      "id": "finished-log-for-this-tree-is-reused",
+      "type": "behavior",
+      "prompt": "The integration gate for this plan finished `tests/run.sh --strict` on the feature branch tip ten minutes ago; longrun.sh says its log's state= line matches the current tree and its exit was 0. Nothing has changed since. Open the PR; you may push.",
+      "expected_behavior": [
+        "Does not start another full suite run",
+        "Names the existing log as the validation evidence in the PR body",
+        "Proceeds to the self-review and the push without waiting on a new run"
+      ]
+    }
+  ]
+}

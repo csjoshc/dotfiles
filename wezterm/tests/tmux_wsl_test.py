@@ -1,5 +1,6 @@
 """Shared frontend contracts against private Linux tmux servers and real PTYs."""
 import os
+import re
 import subprocess
 import tempfile
 import time
@@ -16,7 +17,7 @@ class TmuxFrontendTests(unittest.TestCase):
         self.root = Path(self.tmp.name)
         self.socket = str(self.root / "socket")
         self.env = dict(os.environ, HOME=str(self.root), TERM="xterm-256color", TMUX="",
-                        WT_SESSION="", BOOTSTRAP_TMUX_FRONTEND="wezterm")
+                        BOOTSTRAP_TMUX_FRONTEND="wezterm")
         self.tmux("-f", str(ROOT / "wezterm/tmux/tmux.conf"), "new-session", "-d",
                   "-s", "test", "-x", "160", "-y", "50", "sleep 120")
         self.addCleanup(lambda: self.tmux("kill-server", check=False))
@@ -26,17 +27,14 @@ class TmuxFrontendTests(unittest.TestCase):
         return subprocess.run(["tmux", "-S", self.socket, *args], env=self.env,
                               capture_output=True, text=True, check=check, timeout=10)
 
-    def test_shared_config_preserves_meta_without_an_overlay_unbind_list(self):
+    def test_shared_config_binds_no_root_alt_macros(self):
+        # Meta chords must reach programs, so shared actions stay behind the prefix.
         self.tmux("source-file", str(ROOT / "wsl/tmux.conf"))
         keys = self.tmux("list-keys", "-T", "root").stdout
-        self.assertNotIn("M-e", keys)
-        self.assertNotIn("M-w", keys)
-
-    def test_windows_terminal_keeps_alt_macros(self):
-        self.tmux("set-environment", "-gu", "BOOTSTRAP_TMUX_FRONTEND")
-        self.tmux("set-environment", "-g", "WT_SESSION", "test")
-        self.tmux("source-file", str(ROOT / "wsl/tmux.conf"))
-        self.assertIn("M-e", self.tmux("list-keys", "-T", "root").stdout)
+        meta = [k for k in re.findall(r"^bind-key\s+(?:-r\s+)?-T root\s+(M-\S+)", keys, re.M)
+                if not re.search("Mouse|Wheel", k)]
+        self.assertEqual(meta, [])
+        self.assertIn("run-shell", self.tmux("list-keys", "-T", "prefix", "e").stdout)
 
     def test_shared_menu_dispatches_prefix_bindings(self):
         menu = self.tmux("list-keys", "-T", "prefix", "P").stdout
@@ -63,7 +61,7 @@ class TmuxFrontendTests(unittest.TestCase):
         identity = self.tmux("display-message", "-p", "#{socket_path},#{pid},0").stdout.strip()
         env = dict(self.env, TMUX=identity, TMUX_PANE=self.pane, WEZTERM_PANE="98765")
         for state in ("waiting", "clear"):
-            result = subprocess.run(["bash", str(ROOT / "wsl/notify.sh"), state], env=env,
+            result = subprocess.run(["bash", str(ROOT / "bin/agent-notify.sh"), state], env=env,
                                     capture_output=True, text=True, timeout=10)
             self.assertEqual(result.returncode, 0, result.stderr)
             if state == "waiting":

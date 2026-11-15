@@ -1,5 +1,5 @@
 {
-  "_readme": "The one colour list for the terminals, tmux and the prompt. Runtime files keep their own native format; tests/repo/palette_test.py fails when one uses a colour that is not here, or an agent-status colour other than the one named here. Claude keeps its own orange theme on purpose (claude/themes).",
+  "_readme": "The one colour list for the terminals, tmux and the prompt. Runtime files keep their own native format; tests/repo/palette_test.py fails when one uses a colour that is not here, or an agent-status colour other than the one named here. Claude keeps its own orange theme on purpose (theme/claude-orange.json).",
   "catppuccin_mocha": {
     "rosewater": "#f5e0dc",
     "pink": "#f5c2e7",
@@ -18,6 +18,7 @@
     "overlay0": "#6c7086",
     "surface2": "#585b70",
     "surface1": "#45475a",
+    "surface0": "#313244",
     "base": "#1e1e2e",
     "mantle": "#181825",
     "crust": "#11111b"

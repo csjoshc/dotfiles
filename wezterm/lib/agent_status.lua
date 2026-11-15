@@ -184,7 +184,7 @@ local function console_host_title(title)
 end
 
 -- The task summary an agent put in its title, minus the agent's own name and default titles.
-local function task_summary(agent, title)
+local function task_summary(title)
 	local text = plain_title(title)
 	text = text:gsub("^[Oo][Cc]%s*|%s*", "")
 	text = text:gsub("^[Oo][Mm][Pp]%s*|%s*", "")
@@ -224,7 +224,7 @@ local function tab_label(pane_info)
 		if dir then parts[#parts + 1] = dir end
 	end
 	if agent then
-		local summary = task_summary(agent, pane_info.title or "")
+		local summary = task_summary(pane_info.title or "")
 		if summary ~= "" then
 			parts[#parts + 1] = summary
 		end

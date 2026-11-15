@@ -5,6 +5,7 @@ test normalizes what it finds to lowercase #rrggbb. A new colour goes into the p
 Every tracked file is scanned except EXEMPT, so a new file with colours cannot slip past: it fails
 until ROLES says which palette roles it uses. A colour shared by two roles (red is also tab.error)
 passes when either is declared.
+The Rex themes are pinned slot by slot: the app imports the files, so nothing else reads them.
 """
 import json
 import re
@@ -35,19 +36,38 @@ TINT = {"tint.waiting", "tint.error", "tint.done"}
 TINT_LIGHT = {"tint_light.waiting", "tint_light.error", "tint_light.done"}
 LATTE_ANSI = {f"latte.{n}" for n in ("base", "blue", "mauve", "red", "subtext0", "subtext1", "surface1",
                                       "surface2", "text")} | {f"ink.{n}" for n in ("green", "teal", "yellow")}
+# Ghostty-format files Rex imports (BOM.md). Palette names for colours 0-15, then REX_KEYS, as the
+# WezTerm schemes fill them: the built-in Catppuccin ones (dumped from wezterm 20261010), with
+# look.lua's ink accents and grey cursor in light mode. iTerm2's profile differs: Latte's dark greys
+# sit on 0 and 8, and Mocha's cursor text is base.
+# The files carry no comment lines: the import is unverified and Ghostty's own theme files have none.
+REX_KEYS = ("background", "foreground", "cursor-color", "cursor-text", "selection-background",
+            "selection-foreground")
+REX_THEMES = {
+    "rex/themes/catppuccin-mocha": "surface1 red green yellow blue pink teal subtext1"
+    " surface2 red green yellow blue pink teal subtext0 base text rosewater crust surface2 text",
+    "rex/themes/catppuccin-latte": "latte.surface1 latte.red ink.green ink.yellow latte.blue latte.mauve ink.teal"
+    " latte.subtext1 latte.surface2 latte.red ink.green ink.yellow latte.blue latte.mauve ink.teal latte.subtext0"
+    " latte.base latte.text latte.overlay2 latte.base latte.surface2 latte.text",
+}
 ROLES = {
+    # av's doc page: the mocha roles it reads from the palette at runtime, plus their latte twins.
+    "av/avlib/pages.py": (
+        {"base", "blue", "green", "mantle", "mauve", "red", "subtext0", "surface0", "surface1", "text"}
+        | {f"latte.{n}" for n in ("base", "blue", "green", "mantle", "mauve", "red", "subtext0",
+                                   "surface0", "surface1", "text")}
+    ),
     "iterm2/lib/iterm_profile.py": ANSI | {"sky"} | LATTE_ANSI | {"ink.sky", "latte.overlay2"},
     "iterm2/lib/agent.py": TAB | TINT | TINT_LIGHT,
-    "wezterm/lib/look.lua": {"blue", "crust", "mantle", "overlay0", "subtext0", "surface1", "surface2", "text", "yellow"}
-    | {f"latte.{n}" for n in ("base", "blue", "mantle", "mauve", "overlay0", "overlay2", "subtext0", "surface1", "surface2", "text")}
-    | {f"ink.{n}" for n in ("green", "teal", "yellow")},
+    "wezterm/lib/look.lua": {"blue", "crust", "mantle", "overlay0", "sky", "subtext0", "surface1", "surface2", "text", "yellow"}
+    | {f"latte.{n}" for n in ("base", "blue", "mantle", "mauve", "overlay0", "overlay1", "overlay2", "subtext1", "surface2", "text")}
+    | {f"ink.{n}" for n in ("green", "sky", "teal", "yellow")},
     "wezterm/lib/agent_status.lua": TAB | {"crust", "overlay0"},
     "wezterm/lib/broadcast.lua": {"crust", "red"},
     "wezterm/notify.sh": TAB | TINT | TINT_LIGHT,
-    "wezterm/wsl_bridge.py": TINT,
-    "warp/lib/warp_config.py": ANSI - {"base"} | {"mantle"},
-    "windows/terminal.json": ANSI | {"mantle", "overlay0", "overlay1"},
-    "wsl/tmux.conf": TAB | {"base", "blue", "crust", "mantle", "overlay1", "surface1", "surface2", "text"},
+    "wezterm/wsl_bridge.py": TINT | TINT_LIGHT,
+    "wsl/theme-dark.conf": TAB | {"base", "blue", "crust", "mantle", "overlay1", "surface1", "surface2", "text"},
+    "wsl/theme-light.conf": {f"latte.{n}" for n in ("base", "blue", "mantle", "red", "subtext0", "surface1", "surface2", "text")} | {"ink.green", "ink.yellow"},
     "wsl/notify.sh": TINT,
     "wezterm/tmux/tmux.conf": TAB | {"crust"},
     "wezterm/tmux/theme-dark.conf": TINT | {"base", "blue", "crust", "mantle", "overlay0", "subtext0", "surface1",
@@ -57,10 +77,11 @@ ROLES = {
                                                                           "text")},
     "zsh/starship.toml": {"blue", "mauve", "overlay0", "red", "yellow"}
     | {f"latte.{n}" for n in ("blue", "mauve", "red", "subtext0")} | {"ink.yellow"},
+    **{path: set(names.split()) for path, names in REX_THEMES.items()},
 }
 # Not terminal colours: the palette itself, tools that keep their own theme on purpose (AGENTS.md),
 # diagram render themes, and test fixtures, which may use any colour.
-EXEMPT = ("theme/palette.json", "claude/themes/", "obsidian/", "skills/diagram/palettes/")
+EXEMPT = ("theme/palette.json", "theme/claude-orange.json", "obsidian/", "skills/diagram/palettes/")
 # Code and config that a terminal, tmux or prompt reads; prose and SVG docs show colours on purpose.
 CODE = (".py", ".lua", ".sh", ".zsh", ".conf", ".toml", ".json", ".yaml", ".yml", ".ps1", ".js", ".mjs", ".ts")
 HEX = re.compile(r"(?<![0-9A-Za-z])#([0-9A-Fa-f]{6})(?![0-9A-Za-z])")
@@ -79,11 +100,11 @@ def colours(path: str) -> set[str]:
 
 
 def scanned() -> dict[str, set[str]]:
-    """Tracked code files with at least one colour, minus EXEMPT and tests. zsh/zshrc has no suffix."""
+    """Tracked code files with a colour, minus EXEMPT and tests. zsh/zshrc and the Rex themes have no suffix."""
     listed = subprocess.run(["git", "-C", str(ROOT), "ls-files"], capture_output=True, text=True, check=True)
     found = {}
     for path in listed.stdout.splitlines():
-        if path.startswith(EXEMPT) or is_test(path) or not (path.endswith(CODE) or path.startswith("zsh/")):
+        if path.startswith(EXEMPT) or is_test(path) or not (path.endswith(CODE) or path.startswith(("zsh/", "rex/themes/"))):
             continue
         try:
             hexes = colours(path)
@@ -129,8 +150,7 @@ class PaletteTests(unittest.TestCase):
 
     def test_scan_catches_every_native_format(self):
         self.assertIn("#1e1e2e", colours("iterm2/lib/iterm_profile.py"))
-        self.assertIn("#89b4fa", colours("wsl/tmux.conf"))
-        self.assertIn("#f38ba8", colours("windows/terminal.json"))
+        self.assertIn("#89b4fa", colours("wsl/theme-dark.conf"))
 
     def test_agent_status_colours_match_on_every_frontend(self):
         tab, tint = STATUS["tab"], STATUS["tint"]
@@ -148,14 +168,30 @@ class PaletteTests(unittest.TestCase):
             self.assertEqual(theme, dict(want), mode)
         bridge = read("wezterm/wsl_bridge.py")
         self.assertEqual(kind_colours(bridge, "colors ="), dict(tint))
-        summary = {k: c for c, k in re.findall(r"#\[fg=(#[0-9a-f]{6})\]#\{E:@agents_(\w+)\}", read("wsl/tmux.conf"))}
+        summary = {k: c for c, k in re.findall(r"#\[fg=(#[0-9a-f]{6})\]#\{E:@agents_(\w+)\}", read("wsl/theme-dark.conf"))}
         self.assertEqual(summary, {k: tab[k] for k in ("waiting", "done", "processing", "error")})
-        tmux = dict(re.findall(r"@bootstrap_agent\},(\w+)\},#\[fg=(#[0-9a-f]{6})\]", read("wsl/tmux.conf")))
+        tmux = dict(re.findall(r"@bootstrap_agent\},(\w+)\},#\[fg=(#[0-9a-f]{6})\]", read("wsl/theme-dark.conf")))
         self.assertEqual({k: tmux.get(k) for k in kinds}, {k: tab[k] for k in kinds})
         pill = dict(re.findall(r"#\{==:#\{E:@bar_kind\},(\w+)\},(#[0-9a-f]{6})", read("wezterm/tmux/tmux.conf")))
         self.assertEqual(pill, {k: tab[k] for k in kinds})
         badge = dict(re.findall(r"@bar_seg_(\w+) '#\[fg=(#[0-9a-f]{6})", read("wezterm/tmux/tmux.conf")))
         self.assertEqual({k: badge[k] for k in kinds}, {k: tab[k] for k in kinds})
+
+    def test_rex_themes_fill_each_slot_from_the_palette(self):
+        role_hex = {role: colour for colour, roles in HEX_ROLES.items() for role in roles}
+        slots = [f"palette = {n}=" for n in range(16)] + [f"{key} = " for key in REX_KEYS]
+        for path, names in REX_THEMES.items():
+            want = [slot + role_hex[name] for slot, name in zip(slots, names.split(), strict=True)]
+            self.assertEqual(read(path).splitlines(), want, path)
+
+    def test_rex_latte_takes_the_accents_and_cursor_wezterm_sets(self):
+        look, latte = read("wezterm/lib/look.lua"), read("rex/themes/catppuccin-latte").splitlines()
+        ink = kind_colours(look, "ink = {")
+        for slot, name in ((2, "green"), (3, "yellow"), (5, "magenta"), (6, "cyan")):
+            for n in (slot, slot + 8):
+                self.assertEqual(latte[n], f"palette = {n}={ink[name]}")
+        [(cursor, cursor_text)] = re.findall(r'cursor_fg = "(#[0-9a-f]{6})", "#[0-9a-f]{6}", "(#[0-9a-f]{6})"', look)
+        self.assertEqual(latte[18:20], [f"cursor-color = {cursor}", f"cursor-text = {cursor_text}"])
 
 if __name__ == "__main__":
     unittest.main()

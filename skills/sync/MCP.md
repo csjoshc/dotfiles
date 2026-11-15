@@ -45,13 +45,17 @@ That keeps one auth path per account (`GH_CONFIG_DIR`), skips a ~25k-token tool 
       "allowedTools": [ ... ],    // sync MCP extension — NOT synced to targets
       "personal": true,           // sync MCP extension: opts the server in to Codex (personal only)
       "credentialSource": "work",
-      "names": { "<target>": "<name>" }  // sync MCP extension: name this tool already uses for the server
+      "names": { "<target>": "<name>" },  // sync MCP extension: name this tool already uses for the server
+      "scope": "repo"             // sync MCP extension: render into registered repos only, never a user-scope config
     }
   }
 }
 ```
 
-`enabled`, `allowedTools`, `personal`, `credentialSource` and `names` are definition metadata, not native MCP fields.
+`enabled`, `allowedTools`, `personal`, `credentialSource`, `names` and `scope` are definition metadata, not native MCP fields.
+`scope: "repo"` hands the server to `~/dotfiles/harness/repo_mcp.py`, which renders it into the project MCP files of repos registered with `dt repo add`; such a server is removed from, and never reconciled into, a user-scope config.
+`dt` reports one that is still in a user-scope config under its `packs` component; remove that entry with the named-consumer workflow below.
+Claude Desktop and VS Code are outside that check: neither gets a rendered project file, so a server kept there is the owner's choice.
 `credentialSource` selects work or personal ownership; it never selects an inherited environment fallback.
 Omit it only for credential-free or native-authentication bindings.
 
@@ -63,9 +67,8 @@ The repo tracks a clean copy, [references/mcp.example.json](references/mcp.examp
 1. From the dotfiles checkout root, run `mkdir -p ~/.secrets && chmod 700 ~/.secrets`, then `cp skills/sync/references/mcp.example.json ~/.secrets/mcp.json && chmod 600 ~/.secrets/mcp.json`.
 2. Keep the servers you use, set `enabled`, and replace the example URL.
 3. Declare credential ownership explicitly.
-   A private pack registers its variable-name templates through the existing overlay convention; values stay outside repositories.
-   `./bootstrap.sh --secrets` preserves values while preparing the owning work/personal stores.
-4. Reconcile one approved consumer using the workflow below and the dotfiles checkout's `docs/operations.md#secrets`.
+   Values stay in the owning work or personal store, outside repositories; `secrets edit <work|personal>` creates and changes it.
+4. Reconcile one approved consumer using the workflow below and the dotfiles checkout's `docs/secrets-summary.md`.
 
 Servers that belong to another repo do not go in the shared definition file.
 Put them in `~/.secrets/mcp.d/*.json`, which has the same schema and is read after the master in file-name order.
@@ -116,7 +119,7 @@ Precedence when the same name appears in multiple scopes: **Local → Project �
    Before approved retirement, audit every known reader of the old helper, credential store and transport.
 
 There is no bulk MCP writer.
-Native bindings are reconciled individually; `sync.py` manages shared skills, not MCP configuration.
+Native bindings are reconciled individually; skillshare manages shared skills, not MCP configuration (its `sync --all` is forbidden, [SKILLS.md](SKILLS.md)).
 
 ### 2. Toggle a server
 
@@ -187,9 +190,9 @@ These paths and schema differences inform reconciliation of the installed consum
 ### Cline, Roo
 - Root key `mcpServers`; check the installed schema before reconciliation.
 
-### Oh My Pi (OMP)
+### OMP
 - User config: `~/.omp/agent/mcp.json`, root key `mcpServers`.
-- Reconcile the effective OMP agent directory, including a wrapper-selected `PI_CODING_AGENT_DIR`, without replacing local model/authentication settings.
+- Reconcile the effective OMP agent directory, including named profiles selected with `OMP_PROFILE` (see `docs/dt.md#omp-profiles`), without replacing local model/authentication settings.
 - OMP uses typed `stdio`, `http` and `sse` entries with `command`/`args`/`env` or `url`/`headers`.
 - File-backed stdio credentials enter through the scoped startup helper; native OAuth remains with OMP.
 - Existing OMP-only servers and OMP fields such as `enabled`, `timeout`, `auth`, `oauth`, `instructions` and `requestIdFormat` are preserved when a shared entry is updated.
@@ -235,6 +238,8 @@ For Claude Code:
 | `docker` stdio server fails to connect | Docker daemon off, image unavailable, or missing child credential | Verify the runtime and use scoped startup to supply only the named `-e VAR` credentials |
 | Entry exists in master but doesn't appear | Disabled intent or native binding not reconciled | Review `enabled` and reconcile that consumer |
 | Tool returns stale config after edit | MCP servers only load at session startup | Restart Claude Code (exit + relaunch) |
+| Server exits before its handshake in every harness; its stderr says `No solution found when resolving tool dependencies` | The definition launches through `uvx` (or `npx`), which resolves the tool from a cache that a uv upgrade or a cache clean emptied | Install the tool (`uv tool install <name>==<version>`) and point the definition's `command` at the installed binary; `dt` names such a definition |
+| GUI MCP child exits `Errno 2` on `~/.skills/shared/credential_exec.py` | skillshare links skills per directory and does not create `~/.skills`; `shared/` is not a skill | Point that consumer at `~/dotfiles/skills/shared/credential_exec.py`. `utils/lib/check.sh secrets` reports any known config that still has the old path |
 
 ## Secret hygiene
 
@@ -282,7 +287,7 @@ No generator run is needed for a value rotation.
 
 Skills and MCP servers sync to different sets of tools, because each tool reads them from different places.
 
-| Tool | Skills (`sync.py`) | Native MCP reconciliation |
+| Tool | Skills (`skillshare sync`) | Native MCP reconciliation |
 |---|---|---|
 | Claude Code | yes | yes |
 | opencode | yes | yes |

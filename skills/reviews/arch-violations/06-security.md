@@ -126,35 +126,24 @@ concrete reproduction.
 
 ````markdown
 ```REVIEW-FINDINGS
-- id: F-001
-  category: Bug
-  lens: security-architecture
-  file: src/api/documents.py
-  line: 73
-  rule_code: ARCH-SEC-IDOR
-  severity: CRITICAL
-  source: lens-derived
-  decidable_at: diff
-  checklist_score: 5/5
-  status: VALIDATED
-  evidence: |
-    GET /documents/{id} at line 73 fetches the Document by primary key
-    and returns the full body without any owner or tenant check. Other
-    handlers in the same file (e.g., /folders/{id}, line 41) call
-    `require_owner(request.user, folder)` before returning. This route
-    omits the check.
-  proof: |
-    $ curl -H "Authorization: Bearer <user-A-token>" \
-           https://local/documents/$(doc-id-owned-by-user-B)
-    → 200 OK, returns user B's private document contents. Expected 403.
-    Regression test: tests/api/test_documents.py::test_cross_tenant_read_denied
-    — currently failing.
-  suggested_fix: |
-    Replace the naked `Document.get(id)` with a helper that takes
-    (request.user, id) and filters by owner_id/tenant_id at the query
-    level, raising 403 on miss. Apply the same pattern to every
-    handler in this file. AGENTS.md already documents the pattern for
-    /folders/.
+[
+  {
+    "id": "F-001",
+    "category": "Bug",
+    "lens": "security-architecture",
+    "file": "src/api/documents.py",
+    "line": 73,
+    "rule_code": "ARCH-SEC-IDOR",
+    "severity": "CRITICAL",
+    "source": "lens-derived",
+    "decidable_at": "diff",
+    "checklist_score": "5/5",
+    "status": "VALIDATED",
+    "evidence": "GET /documents/{id} at line 73 fetches the Document by primary key\nand returns the full body without any owner or tenant check. Other\nhandlers in the same file (e.g., /folders/{id}, line 41) call\n`require_owner(request.user, folder)` before returning. This route\nomits the check.",
+    "proof": "$ curl -H \"Authorization: Bearer <user-A-token>\" \\\n       https://local/documents/$(doc-id-owned-by-user-B)\n→ 200 OK, returns user B's private document contents. Expected 403.\nRegression test: tests/api/test_documents.py::test_cross_tenant_read_denied\n- currently failing.",
+    "suggested_fix": "Replace the naked `Document.get(id)` with a helper that takes\n(request.user, id) and filters by owner_id/tenant_id at the query\nlevel, raising 403 on miss. Apply the same pattern to every\nhandler in this file. AGENTS.md already documents the pattern for\n/folders/."
+  }
+]
 ```
 ````
 

@@ -8,6 +8,9 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from typing import cast
+
+import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -25,6 +28,21 @@ sys.exit(int(os.environ.get("LEASE_EXIT","0")))
 '''
 
 
+def remove_tree(tmp):
+    """Clean up a temp dir that a launch may still be writing into.
+
+    clone.sh and fanout.sh start a detached lease sweep that creates .git/bootstrap-lease-sweep.lock
+    in the source repo, and it can land while rmtree walks .git (ENOTEMPTY). Once it has written
+    its one file the next attempt succeeds.
+    """
+    for _ in range(50):
+        try:
+            return tmp.cleanup()
+        except OSError:
+            time.sleep(.1)
+    tmp.cleanup()
+
+
 class BaseTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory(prefix="bootstrap shell ")
@@ -33,15 +51,30 @@ class BaseTests(unittest.TestCase):
         self.home.mkdir()
         self.repo = Path(self.tmp.name) / "repo with spaces"
         self.repo.mkdir()
-        for name in ["wsl", "lib", "git", "zsh", "nvim", "agents", "tools"]:
+        for name in ["wsl", "linux", "utils", "git", "zsh", "bin", "config", "fresh"]:
             shutil.copytree(ROOT / name, self.repo / name)
         self.env = dict(os.environ, HOME=str(self.home), GIT_CONFIG_NOSYSTEM="1",
                         GIT_CONFIG_GLOBAL=str(self.home / ".gitconfig"))
 
     def run_base(self, action="wsl_configure_base", dry=0):
-        script = 'set -euo pipefail; REPO=$1; DRY=$2; STAMP=test; INCOMPLETE=0; source "$REPO/lib/common.sh"; source "$REPO/wsl/lib/shell.sh"; ' + action
+        script = 'set -euo pipefail; REPO=$1; DRY=$2; STAMP=test; INCOMPLETE=0; source "$REPO/utils/lib/common.sh"; source "$REPO/wsl/lib/shell.sh"; ' + action
         return subprocess.run(["bash", "-c", script, "test", str(self.repo), str(dry)], env=self.env, text=True, capture_output=True)
 
+    def test_shared_git_setup_does_not_replace_local_identity(self):
+        subprocess.run(["git", "config", "--global", "user.email", "local@example.invalid"],
+                       env=self.env, check=True)
+        result = self.run_base("linux_git_setup")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        configured = subprocess.run(["git", "config", "--global", "--get", "user.email"],
+                                    env=self.env, capture_output=True, text=True, check=True)
+        self.assertEqual(configured.stdout.strip(), "local@example.invalid")
+        includes = subprocess.run(
+            ["git", "config", "--file", str(self.home / ".gitconfig"), "--get-all", "include.path"],
+            env=self.env, capture_output=True, text=True, check=True)
+        self.assertEqual(includes.stdout.strip(), str(self.repo / "git/gitconfig"))
+        self.assertEqual(self.run_base("linux_git_setup").returncode, 0)
+
+    @pytest.mark.slow
     def test_base_links_backups_rerun_and_real_git_identity(self):
         (self.home / ".zshrc").write_text("old shell\n")
         subprocess.run(["git", "config", "--global", "user.name", "Actual User"], env=self.env, check=True)
@@ -50,7 +83,7 @@ class BaseTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual((self.home / ".zshrc.pre-bootstrap.test").read_text(), "old shell\n")
         self.assertEqual((self.home / ".zshrc").resolve(), (self.repo / "wsl/zshrc").resolve())
-        self.assertEqual((self.home / "AGENTS.md").resolve(), (self.repo / "agents/AGENTS.md").resolve())
+        self.assertEqual((self.home / "AGENTS.md").resolve(), (self.repo / "config/global-agent-rules.md").resolve())
         self.assertFalse(os.path.isabs(os.readlink(self.home / ".zshrc")))
         self.assertFalse(os.path.isabs(os.readlink(self.home / ".codex/AGENTS.md")))
         self.assertEqual((self.home / ".AGENTS.md").resolve(), (self.home / "AGENTS.md").resolve())
@@ -77,6 +110,7 @@ class BaseTests(unittest.TestCase):
         self.assertEqual(self.run_base().returncode, 0)
         self.assertEqual(self.run_base('wsl_shell_status').returncode, 0)
 
+    @pytest.mark.slow
     def test_base_setup_does_not_create_a_checkout_alias(self):
         shortcut = self.home / 'bootstrap'
         shortcut.mkdir()
@@ -141,6 +175,7 @@ class BaseTests(unittest.TestCase):
         self.assertEqual(self.run_base().returncode, 0)
         self.assertEqual(self.run_base('wsl_shell_status').returncode, 0)
 
+    @pytest.mark.slow
     def test_file_opener_is_linked_with_backup_and_rerun(self):
         helper = self.home / '.local/bin/bootstrap-open-file'
         helper.parent.mkdir(parents=True)
@@ -177,8 +212,20 @@ class BaseTests(unittest.TestCase):
         self.assertEqual(self.run_base().returncode, 0)
         self.assertEqual(self.run_base('wsl_shell_status').returncode, 0)
 
+    def test_fresh_editor_config_and_herdr_worktree_links(self):
+        result = self.run_base()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for target, source in [(self.home / '.config/fresh/config.json', 'fresh/config.json'),
+                               (self.home / '.config/fresh/init.ts', 'fresh/init.ts'),
+                               (self.home / '.config/fresh/themes', 'fresh/themes'),
+                               (self.home / '.local/bin/herdr-worktree', 'wsl/herdr_worktree.py')]:
+            with self.subTest(target=target):
+                self.assertTrue(target.is_symlink())
+                self.assertEqual(target.resolve(), (self.repo / source).resolve())
+        self.assertEqual(self.run_base().returncode, 0)
+        self.assertEqual(self.run_base('wsl_shell_status').returncode, 0)
+
     def test_base_setup_without_neovim_preserves_existing_editor_config(self):
-        shutil.rmtree(self.repo / "nvim")
         editor = self.home / ".config/nvim"
         editor.mkdir(parents=True)
         (editor / "init.lua").write_text("-- my existing editor\n")
@@ -253,12 +300,58 @@ class BaseTests(unittest.TestCase):
         self.assertEqual(self.run_base("wsl_default_shell").returncode, 0)
         self.assertEqual((self.home / "changes").read_text(), "changed\n")
 
+    def test_wsl_links_match_the_recorded_list(self):
+        # red-first: exempt characterization; the WSL list from before it was built from utils/lib/links.sh.
+        script = 'REPO=$1; . "$REPO/utils/lib/common.sh"; . "$REPO/wsl/lib/shell.sh"; wsl_base_links; printf "%s\\0" "${WSL_BASE_LINKS[@]}"'
+        out = subprocess.run(["bash", "-c", script, "test", str(self.repo)], env=self.env,
+                             capture_output=True, text=True, check=True).stdout.split("\0")[:-1]
+        short = [s.replace(f"{self.repo}/", "").replace(f"{self.home}/", "~/") for s in out]
+        self.assertEqual(sorted(zip(short[::2], short[1::2], strict=True)), sorted([
+            ("bin/agent-notify.sh", "~/.local/bin/bootstrap-notify"),
+            ("bin/guard/protect-branches.sh", "~/.config/git/protect-branches"),
+            ("bin/guard/protect-refs.sh", "~/.config/git/protect-refs"),
+            ("bin/guard/reject-agent-trailer.sh", "~/.config/git/reject-agent-trailer"),
+            ("bin/guard/warn-leave-main.sh", "~/.config/git/warn-leave-main"),
+            ("bin/memory-context.sh", "~/.local/bin/agent-memory-context"),
+            ("bin/notes-store-check.sh", "~/.local/bin/notes-store-check"),
+            ("config/cc-safety-net/policy.json", "~/.cc-safety-net/policy.json"),
+            ("config/global-agent-rules.md", "~/AGENTS.md"),
+            ("config/skillshare.yaml", "~/.config/skillshare/config.yaml"),
+            ("fresh/config.json", "~/.config/fresh/config.json"),
+            ("fresh/init.ts", "~/.config/fresh/init.ts"),
+            ("fresh/themes", "~/.config/fresh/themes"),
+            ("git/ignore", "~/.config/git/ignore"),
+            ("git/template", "~/.config/git/template"),
+            ("git/tidy.sh", "~/.local/bin/git-tidy"),
+            ("utils/tools/dt.py", "~/.local/bin/dt"),
+            ("wsl/clone.sh", "~/.local/bin/bootstrap-clone"),
+            ("wsl/fanout.sh", "~/.local/bin/bootstrap-fanout"),
+            ("wsl/herdr_worktree.py", "~/.local/bin/herdr-worktree"),
+            ("wsl/inline-image.py", "~/.local/bin/bootstrap-inline-image"),
+            ("wsl/jump-agent.py", "~/.local/bin/bootstrap-jump-agent"),
+            ("wsl/omp/bootstrap-notify.js", "~/.omp/agent/extensions/bootstrap-notify.js"),
+            ("wsl/open-file.py", "~/.local/bin/bootstrap-open-file"),
+            ("wsl/open-image.py", "~/.local/bin/bootstrap-open-image"),
+            ("wsl/opencode/bootstrap-notify.js", "~/.config/opencode/plugins/bootstrap-notify.js"),
+            ("wsl/quick-select.py", "~/.local/bin/bootstrap-quick-select"),
+            ("wsl/scrollback.py", "~/.local/bin/bootstrap-save-scrollback"),
+            ("wsl/select-pane.py", "~/.local/bin/bootstrap-select-pane"),
+            ("wsl/tmux.conf", "~/.tmux.conf"),
+            ("wsl/workspace.py", "~/.local/bin/bootstrap-workspace"),
+            ("wsl/zshrc", "~/.zshrc"),
+            ("zsh/starship.toml", "~/.config/starship.toml"),
+            ("~/AGENTS.md", "~/.AGENTS.md"),
+            ("~/AGENTS.md", "~/.codex/AGENTS.md"),
+            ("~/AGENTS.md", "~/.config/opencode/AGENTS.md"),
+        ]))
+
     def test_missing_source_and_foreign_git_symlink_fail_without_dangling_links(self):
+        # red-first: exempt characterization; validation runs over the whole list before any link.
         (self.repo / "zsh/starship.toml").unlink()
         p = self.run_base()
         self.assertNotEqual(p.returncode, 0)
-        self.assertIn("starship.toml", p.stdout + p.stderr)
-        self.assertFalse((self.home / ".config/starship.toml").is_symlink())
+        self.assertIn(f"base: missing {self.repo}/zsh/starship.toml", p.stderr)
+        self.assertEqual([path for path in self.home.rglob("*") if path.is_symlink()], [])
         other = self.home / "foreign"
         other.write_text("[user]\n name = Keep\n")
         (self.home / ".gitconfig").symlink_to(other)
@@ -273,7 +366,7 @@ class BaseTests(unittest.TestCase):
         result = self.run_base()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual((self.home / "AGENTS.md.pre-bootstrap.test").read_text(), "my memory\n")
-        self.assertEqual(memory.resolve(), (self.repo / "agents/AGENTS.md").resolve())
+        self.assertEqual(memory.resolve(), (self.repo / "config/global-agent-rules.md").resolve())
         self.assertEqual(subprocess.check_output(["git", "config", "--includes", "--global", "user.email"], env=self.env, text=True).strip(), "local@example.com")
         self.assertEqual(subprocess.check_output(["git", "config", "--includes", "--global", "commit.gpgsign"], env=self.env, text=True).strip(), "false")
 
@@ -382,7 +475,7 @@ class BaseTests(unittest.TestCase):
 class TmuxTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory(prefix="bootstrap tmux ")
-        self.addCleanup(self.tmp.cleanup)
+        self.addCleanup(remove_tree, self.tmp)
         self.root = Path(self.tmp.name)
         self.socket = str(self.root / "socket")
         self.tmux("-f", str(ROOT / "wsl/tmux.conf"), "new-session", "-d", "-s", "test", "sleep 120")
@@ -550,7 +643,7 @@ class TmuxTests(unittest.TestCase):
                                   'setInterval(()=>{},10000);\n')
             agent.unlink()
             agent.symlink_to(entrypoint)
-            argv = [shutil.which('node'), str(agent)]
+            argv = [cast(str, shutil.which('node')), str(agent)]
         env = dict(self.env, PATH=str(bindir) + ':' + os.environ['PATH'], LEASE=str(lease))
         for option in options:
             if '{}' in option:

@@ -7,6 +7,7 @@ import subprocess
 import time
 import unittest
 from pathlib import Path
+from typing import cast
 
 import test_shell as support
 
@@ -15,9 +16,13 @@ class TreehouseLeases(unittest.TestCase):
     setUp = support.TmuxTests.setUp
     tmux = support.TmuxTests.tmux
     helper = support.TmuxTests.helper
+    # Set by the borrowed TmuxTests.setUp.
+    root: Path
+    env: dict[str, str]
+    pane: str
 
     def test_real_treehouse_clones_use_distinct_leases_at_the_source_revision(self):
-        treehouse = shutil.which('treehouse')
+        treehouse = cast(str, shutil.which('treehouse'))
         self.assertIsNotNone(treehouse, 'requires installed Treehouse')
         repo = self.root / 'source repo'
         home = self.root / 'private home'

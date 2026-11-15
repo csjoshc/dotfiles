@@ -7,9 +7,11 @@ Mac unless a line says Windows.
 
 ## Drift
 
-`dt` is the read-only report for this machine (native Windows: `pwsh -File tools/dt.ps1`).
-It checks base links, WezTerm shadows and build, Brewfile shadows, packs and vaults, then one `ok`, `skip` or `DRIFT` line per component: iTerm2 and Warp (`install.sh --check`), OMP (installed or not), the macOS defaults below, skill links (`skills/sync/sync.py --audit`) and agent harness configs (`harness/apply.py --check`).
-It exits 1 on any drift; rerunning `./bootstrap.sh` repairs what it owns, and a second run changes nothing (`tests/bootstrap/fix_links_test.py`).
+`dt` is the read-only report for this machine (native Windows: `python -B utils/tools/dt.py`).
+Use `dt up` to apply changes and record them in the machine's ledger.
+The bootstrap script runs once, on a new machine; after that `dt setup` reruns the full setup, and `dt pack`, `dt repo`, `dt vault` and `dt hooks` are the admin actions.
+A full bootstrap run ends with `dt up --record`, which stamps each component whose check passes, so `dt` after setup shows only what still needs work.
+States, activation and platform limits: [drift detection](docs/dt.md).
 
 ## Prerequisites
 
@@ -19,15 +21,34 @@ It exits 1 on any drift; rerunning `./bootstrap.sh` repairs what it owns, and a 
 - Homebrew installs bottles and casks without Xcode or Command Line Tools; a formula built from source needs compatible tools.
   macOS requires admin authorization to install or switch Apple developer tools, so prefer bottles when available.
   The OpenCode CLI uses its upstream per-user installer and does not need Xcode or Homebrew.
-- Windows uses WezTerm as its terminal; see [Windows](#windows) for the WSL and native host requirements.
+- Windows prerequisites and frontend: [Windows](#windows).
 
 ## Tools
 
-- `brew bundle --file=Brewfile`. The Brewfile only adds; a cask for an app that was hand-installed may error, which is fine, skip it.
+- Bootstrap runs `brew bundle --no-upgrade --file=Brewfile`.
+  Resolve bundle failures, including conflicts with hand-installed apps; they leave setup incomplete.
+  See [bootstrap setup](docs/setup.md) for upgrade behavior.
 - `mypy` 2.1.0 via `uv tool install mypy==2.1.0`; `~/.local/bin` must be on PATH before enabling the system-language pre-commit hooks.
+- `selene` (Brewfile) supplies post-edit Lua linting on Mac; the pre-commit hook builds its own copy in a managed Rust environment on every platform.
+  `lua` (Brewfile) is optional: the post-edit hook and the pre-push syntax check use its `luac` when present and skip it otherwise.
+- Tests need a `docker` CLI with a running engine: off Linux, the `wsl` and `windows` suites run in an Ubuntu container (`tests/container/run.sh`), and `tests/run.sh --strict` fails without one.
+  On a Mac with no engine, `brew install colima docker` and `colima start`; use Docker Desktop instead where the employer licenses it, never both.
+  Neither is in the Brewfile: which engine a machine may run depends on its license.
+- On a Linux host the `windows` suite runs natively, so it needs PowerShell 7 (`pwsh`) on PATH; without it `tests/run.sh --strict` fails with `missing: pwsh`.
+- gh-dash (`gh dash`, alias `ghd`) is a gh extension: `bootstrap.sh` runs `gh extension install dlvhdr/gh-dash` once gh is logged in (Homebrew has no formula).
+  Check with `gh extension list`; upgrade with `gh extension upgrade dash`.
+  `c` on a PR checks it out into `.worktrees/pr-N` of the repo in `repoPaths` (add repos there), because the built-in checkout moves the primary clone off main.
+  gh-dash runs `gh pr merge` and `gh pr review --approve` as child processes, which `git/gh-guard.sh` refuses without a terminal, so `m` and `v` are rebound to call the real gh ahead of it on PATH.
+  Your keypress is the only approval: `m` always makes a merge commit and keeps the branch, with no prompts, and pauses for Enter only when the merge fails.
+  Agents never drive the TUI, and the guard and the gh-gate rulebook still cover their shells.
 - Pins and why:
   - `uv` from Homebrew only. A copy from uv's own installer in `~/.local/bin` shadows it and goes stale.
   - `fzf` 0.48+ (zshrc uses `fzf --zsh`).
+  - Python 3.11+ (`tomllib`) as `python3` in your shell; Homebrew's comes with the Brewfile.
+  - Python 3.12 for tooling that starts outside your shell: `uv python install 3.12` puts `~/.local/bin/python3.12` there (`dt up python-tooling`; `utils/tools/python_runtime.py` is the one place that names it).
+    Herdr runs its macros through a login shell, the WezTerm GUI starts with `/usr/bin:/bin`, and agent apps launched from Finder do too, where `python3` is Apple's 3.9; rendered commands name the uv interpreter instead.
+    Versioned name only: `python3` stays Homebrew's. In WSL the distro's `/usr/bin/python3` (3.12, `wsl/packages.apt`) plays this role; `dt` checks it the same way and downloads nothing there.
+    Left on `python3` on purpose: the tmux configs, since every server that loads them starts from a configured shell (`attach.sh` on Mac and Windows, your login zsh in WSL) and the Mac overlay sources `wsl/tmux.conf`; and the iTerm2 daemon, which runs on iTerm2's own runtime (a uv venv, 3.12 on 2026-11-08) and spawns its helpers with `sys.executable`.
 - Optional reference-workstation CLI tools, not in the Brewfile: install the Homebrew formulae with `brew install actionlint git-filter-repo semgrep trivy grype syft kubernetes-cli helm kind ollama ffmpeg`.
 - Node comes from mise, never Homebrew: `mise use -g node@24` sets the global default in `~/.config/mise/config.toml`.
   Projects pin their own with `.nvmrc` or `mise.toml`; npm globals live per Node version, so reinstall them after an upgrade.
@@ -38,22 +59,53 @@ It exits 1 on any drift; rerunning `./bootstrap.sh` repairs what it owns, and a 
 | App | How | Note |
 |---|---|---|
 | iTerm2 | cask `iterm2` | default terminal on Mac |
-| WezTerm | cask `wezterm@nightly` | opt-in on Mac, the terminal on Windows; the stable cask is years old |
-| Warp | by hand (`brew install --cask warp` or the download) | opt-in on Mac; `bootstrap.sh` configures it when `/Applications/Warp.app` exists |
+| WezTerm | cask `wezterm@nightly` | opt-in on Mac; see [Windows](#windows) for Windows setup; the stable cask is years old |
 | Obsidian | cask `obsidian` | |
 | VS Code | cask `visual-studio-code` | |
 | Codex CLI | cask `codex` | not `npm i -g @openai/codex`: an npm global lives under one mise Node version |
-| OpenCode desktop | cask `opencode-desktop` | CLI: `curl -fsSL https://opencode.ai/v2/install | bash`; installs a prebuilt binary to `~/.opencode/bin` |
-| Fonts | cask `font-jetbrains-mono-nerd-font` | terminals and editors assume `JetBrainsMonoNF`; Windows install details are owned by `windows/lib/fonts.ps1` |
+| OpenCode desktop | cask `opencode-desktop` | CLI: formula `anomalyco/tap/opencode-v2` (binary `opencode`), in the Brewfile. The tap is third-party, and Homebrew refuses to load a formula from a tap it does not trust, so run `brew trust anomalyco/tap` once on a new Mac. A leftover `~/.opencode/bin` from the upstream installer is no longer on PATH and can be deleted |
+| Fonts | cask `font-jetbrains-mono-nerd-font` | terminal font names vary by frontend (`PARITY.md`); `windows/lib/fonts.ps1` owns Windows installation |
+
+## Local model
+
+Optional: nothing here is installed by a plain `./bootstrap.sh` or `bootstrap-wsl.sh`.
+`dt setup --local-llm` (Mac, or Windows through WSL2 with an NVIDIA GPU) is the opt-in; on a fresh machine pass `--local-llm` to the bootstrap script.
+It installs the server (`brew install llama.cpp`; in WSL the pinned llama.cpp CUDA 12.8 release from `llm/models.json`, under `~/.local/share/local-llm/llama.cpp/`), links `llm/local_llm.py` as `~/.local/bin/qwen-38`, downloads the weights (about 17 GB) and adds the opencode and Codex providers through `harness/apply.py`.
+The `qwen-38` link is the switch: `dt` skips the `local-llm` component and `harness/` skips `opencode.provider` and `codex.provider` where it is absent, and `dt` reports a missing binary or weights where it is present.
+To opt out, remove the link, the `providers.llamacpp` and `model_providers.llamacpp` entries, and `~/.codex/local-qwen.config.toml` by hand.
+`llm/models.json` holds the tiers and pins each file by revision, size and sha256.
+A tier names a host kind, the least memory it needs and the `llama-server` flags that place the model; the largest tier the host fits wins, and `qwen-38 plan` says when none does.
+- `mac`, 32 GB or more: `-ngl 99` with the Q8_0 MTP head; about 17.8 GB resident, 54-57 tok/s short and about 33 tok/s at 40k tokens of context on an M4 Max.
+- `mac`, 24 GB: no MTP head, `--fit on --fit-target 256`.
+  Model, 128k q8_0 KV cache and compute buffers come to 15.4 GiB on Metal, inside the roughly 16 GiB working set macOS gives a 24 GB Mac (two thirds of RAM).
+  The head would add 1.5-2 GiB, so `--fit` would push expert layers to the CPU, and that measured 3x slower (54 to 13-20 tok/s), so the head is left out; without it everything stays on the GPU at 40-42 tok/s short and 31 tok/s at 30k tokens, 16.6 GB resident.
+  Measured on a 64 GB M4 Max with `llama-fit-params` and `--fit-target` set to leave a 16 GiB budget, not on a 24 GB machine: that leaves the real RAM pressure (macOS plus apps in the other 7 GB) untested.
+  Raising the limit (`sudo sysctl iogpu.wired_limit_mb=...`) is not needed and not set here.
+- `cuda` (Linux or WSL2): an NVIDIA GPU with 12 GB VRAM or more and 24 GB RAM visible to Linux (WSL2 defaults to half the host's RAM, so 64 GB hosts clear it); no `-ngl`, `--fit on --fit-target 512` and no MTP head, for the 24 GB Mac's reason: spilled experts cost more than the head gains.
+  Not measured on a GPU: on Metal the 128k context needs about 15.4 GiB, and a 16 GB card also needs CUDA's own buffers, so expect a spill of at most a few expert layers.
+Both run the same 128k context, so the opencode context limit stays one value.
+The server runs inside WSL, next to opencode, so the provider URL is plain `localhost`; a Windows-side server would need mirrored networking or a firewall rule and a second config.
+Keep the weights on WSL's own disk (the default path does), never under `/mnt/c`.
+Today's model is the IsValorum abliterated APEX-I MiniPlus V2.1 quant of the Qwen3.8-35B-A3B distill (14.7 GB, 3B active parameters) with its MTP draft head and chat template, under `~/.local/share/local-llm/`.
+`harness/managed.json` `opencode.provider` is the one place for the port (8089), model id (`qwen-38`) and context (131072); `harness/apply.py` writes it as `providers.llamacpp` and `llm/local_llm.py` reads it for the server flags.
+`codex.provider` derives from that same spec: `harness/apply.py` writes `model_providers.llamacpp` into `~/.codex/config.toml` (`wire_api = "responses"`: current Codex rejects `chat`, and llama-server serves `/v1/responses`) and `model`/`model_provider` into `~/.codex/local-qwen.config.toml`, the file `codex --profile local-qwen` layers over the base config.
+`qwen-38` starts `llama-server` in the background (log in `~/.local/state/local-llm/`), waits for `/health`, then runs `opencode mini -m llamacpp/qwen-38`; `qwen-38 up` only starts it, and the opencode TUI picks `llamacpp/qwen-38` from `/models`.
+Memory: one slot, q8_0 KV cache, and `--sleep-idle-seconds 900` unloads the weights after idle time, so a server left running holds none.
+Docker Model Runner is not used: on a Mac it wraps the same llama.cpp but needs Docker Desktop, which the Tools section keeps off machines by license.
+Ollama stays for its own models; it has no MTP or per-flag control over this model.
+Not exercised by bootstrap or tests: loading the model and a chat turn, and the whole `cuda` tier (no WSL machine was available when it was written).
+Bumping the model means a new revision and hashes in `llm/models.json`.
 
 ## Windows
 
 - WSL2 with an initialized Ubuntu-24.04 distro; `bootstrap.ps1` configures its Linux environment and native host.
 - PowerShell 7.3+.
-- WezTerm via `winget install wezterm` or the nightly from https://wezfurlong.org/wezterm/install/windows.html; Windows uses WezTerm as its terminal.
+- WezTerm runs login zsh in WSL; setup and differences are in `docs/windows.md`.
+- Fresh is installed **inside WSL**, not as a native Windows editor: `wsl/packages.tsv` declares the SHA256-checked Linux musl archive (`fresh` >= 0.5.8). `bootstrap-wsl.sh` installs it into `~/.local/bin` when missing; `fresh --version` reports the installed version.
+- WezTerm via `winget install wezterm` or the nightly from https://wezfurlong.org/wezterm/install/windows.html.
 - Native host apps are declared in `windows/packages.json` and installed by `bootstrap.ps1`.
 - JetBrainsMono Nerd Font is installed per-user; `windows/lib/fonts.ps1` owns its version, files and registration details.
-- Obsidian vault settings are authored in `obsidian/` and shared through `lib/vaults.sh`; first Windows enrollment pauses Git automation before launch.
+- Obsidian vault settings are authored in `obsidian/` and shared through `utils/lib/vaults.sh`; first Windows enrollment pauses Git automation before launch.
 
 Optional reference-workstation apps, not in the Brewfile: `brew install --cask docker-desktop cursor postman google-chrome slack figma github claude iina licecap`.
 These extras are not installed by `brew bundle`; install only the apps needed on the machine.
@@ -71,40 +123,53 @@ Link targets are relative to each destination where the platform supports it.
 
 | Source | Destination | Created by |
 |---|---|---|
-| `git/guard/protect-branches.sh` | Windows: `%USERPROFILE%\.config\git\protect-branches` | `bootstrap.ps1` |
-| `git/guard/protect-refs.sh` | Windows: `%USERPROFILE%\.config\git\protect-refs` | `bootstrap.ps1` |
-| `git/guard/reject-agent-trailer.sh` | Windows: `%USERPROFILE%\.config\git\reject-agent-trailer` | `bootstrap.ps1` |
+| `bin/guard/protect-branches.sh` | Windows: `%USERPROFILE%\.config\git\protect-branches` | `bootstrap.ps1` |
+| `bin/guard/protect-refs.sh` | Windows: `%USERPROFILE%\.config\git\protect-refs` | `bootstrap.ps1` |
+| `bin/guard/reject-agent-trailer.sh` | Windows: `%USERPROFILE%\.config\git\reject-agent-trailer` | `bootstrap.ps1` |
 | `zsh/zshrc` | `~/.zshrc` | `bootstrap.sh` |
+| `zsh/zprofile` | `~/.zprofile` | `bootstrap.sh` (login shells get Homebrew and `~/.local/bin` on PATH; see Python above) |
 | `zsh/starship.toml` | `~/.config/starship.toml` | `bootstrap.sh` |
 | `git/ignore` | `~/.config/git/ignore` | `bootstrap.sh` |
 | `git/gh-guard.sh` | `~/.local/bin/gh` | agent |
-| `git/guard/protect-branches.sh` | `~/.config/git/protect-branches` | `bootstrap.sh` / `bootstrap-wsl.sh` |
-| `git/guard/protect-refs.sh` | `~/.config/git/protect-refs` | `bootstrap.sh` / `bootstrap-wsl.sh` |
-| `git/guard/warn-leave-main.sh` | `~/.config/git/warn-leave-main` | `bootstrap.sh` / `bootstrap-wsl.sh` |
-| `git/guard/reject-agent-trailer.sh` | `~/.config/git/reject-agent-trailer` | `bootstrap.sh` / `bootstrap-wsl.sh` |
+| `bin/guard/protect-branches.sh` | `~/.config/git/protect-branches` | `bootstrap.sh` / `bootstrap-wsl.sh` |
+| `bin/guard/protect-refs.sh` | `~/.config/git/protect-refs` | `bootstrap.sh` / `bootstrap-wsl.sh` |
+| `bin/guard/warn-leave-main.sh` | `~/.config/git/warn-leave-main` | `bootstrap.sh` / `bootstrap-wsl.sh` |
+| `bin/guard/reject-agent-trailer.sh` | `~/.config/git/reject-agent-trailer` | `bootstrap.sh` / `bootstrap-wsl.sh` |
 | `git/template` | `~/.config/git/template` | `bootstrap.sh` / `bootstrap-wsl.sh` |
 | `git/tidy.sh` | `~/.local/bin/git-tidy` (run as `git tidy`) | `bootstrap.sh` / `bootstrap-wsl.sh` |
-| `tools/dt.py` | `~/.local/bin/dt` | `bootstrap.sh` / `bootstrap-wsl.sh` |
-| `tools/dt.ps1` | Run from the primary Windows checkout with `pwsh -File tools/dt.ps1` | Native PowerShell + Python |
-| `nvim` | `~/.config/nvim` | `bootstrap.sh` |
+| `utils/tools/dt.py` | `~/.local/bin/dt` | `bootstrap.sh` / `bootstrap-wsl.sh` |
+| `config/skillshare.yaml` | `~/.config/skillshare/config.yaml` (hand-written; never `skillshare init`) | `bootstrap.sh` / `bootstrap-wsl.sh` |
+| `config/gh-dash/config.yml` | `~/.config/gh-dash/config.yml` | `bootstrap.sh` |
+| `fresh/config.json` | `~/.config/fresh/config.json` | `bootstrap.sh` / `bootstrap-wsl.sh` |
+| `fresh/init.ts` | `~/.config/fresh/init.ts` (follows the shared light/dark state with the Catppuccin themes) | `bootstrap.sh` / `bootstrap-wsl.sh` |
+| `fresh/themes` | `~/.config/fresh/themes` | `bootstrap.sh` / `bootstrap-wsl.sh` |
 | `wezterm/wezterm.lua` | `~/.config/wezterm/wezterm.lua` | `bootstrap.sh` |
 | `wezterm/lib` | `~/.config/wezterm/lib` | `bootstrap.sh` |
+| `wezterm/herdr` | `~/.config/wezterm/herdr` | `bootstrap.sh` |
+| `wsl/herdr_worktree.py` | `~/.local/bin/herdr-worktree` (shows an agent's claimed worktree in Herdr's sidebar) | `bootstrap.sh` / `bootstrap-wsl.sh` |
 | `wezterm/tmux` | `~/.config/wezterm/tmux` | `bootstrap.sh` |
-| `wezterm/notify.sh` | `~/.local/bin/wezterm-notify` | `bootstrap.sh` |
+| `rex/init.lua` | `~/.config/rex/init.lua` (Mac; Rex key bindings, opt-in frontend in `PARITY.md`) | `bootstrap.sh --rex` |
+| `bin/agent-notify.sh` | `~/.local/bin/wezterm-notify` (WSL: `~/.local/bin/bootstrap-notify`; picks the tmux, iTerm2, WezTerm or WSL bridge backend per call) | `bootstrap.sh` / `bootstrap-wsl.sh` |
 | `wezterm/codex-notify.sh` | `~/.local/bin/wezterm-notify-codex` | `bootstrap.sh` |
 | `wezterm/opencode/wezterm-notify.js` | `~/.config/opencode/plugins/wezterm-notify.js` | `bootstrap.sh` |
 | `wezterm/omp/wezterm-notify.js` | `~/.omp/agent/extensions/wezterm-notify.js` | `harness/apply.py omp.notify` (Mac) |
-| `claude/themes/claude-orange.json` | `~/.claude/themes/claude-orange.json` | `bootstrap.sh` |
-| `agents/memory-context.sh` | `~/.local/bin/agent-memory-context` | `bootstrap.sh` |
-| `agents/notes-store-check.sh` | `~/.local/bin/notes-store-check` | `bootstrap.sh` |
-| `agents/AGENTS.md` | `~/AGENTS.md` (the one global agent memory file; the memory skill edits it through this link) | `bootstrap.sh` |
+| `wezterm/omp/herdr-state.js` | `extensions/herdr-state.js` in `~/.omp/agent` and each pack OMP profile | `harness/apply.py omp.herdr` (Mac and WSL) |
+| `theme/claude-orange.json` | `~/.claude/themes/claude-orange.json` | `bootstrap.sh` |
+| `freebuff/agents/buffy-subagents.ts` | `~/.agents/buffy-subagents.ts` (overrides the bundled root template, adding `spawn_agents`) | `bootstrap.sh` / `bootstrap-wsl.sh` |
+| `freebuff/agents/explorer.ts` | `~/.agents/explorer.ts` (read-only search subagent) | `bootstrap.sh` / `bootstrap-wsl.sh` |
+| `freebuff/agents/verifier.ts` | `~/.agents/verifier.ts` (runs checks and reports) | `bootstrap.sh` / `bootstrap-wsl.sh` |
+| `bin/memory-context.sh` | `~/.local/bin/agent-memory-context` | `bootstrap.sh` |
+| `av/av.py` | `~/.local/bin/av` (markdown/HTML pages that talk back to a running agent) | `bootstrap.sh` |
+| `bin/notes-store-check.sh` | `~/.local/bin/notes-store-check` | `bootstrap.sh` |
+| `bin/secrets.py` | `~/.local/bin/secrets` (describe, lint, encrypt, edit and run with the credential stores) | `bootstrap.sh` |
+| `config/global-agent-rules.md` | `~/AGENTS.md` (the one global agent memory file; the memory skill edits it through this link) | `bootstrap.sh` |
 | `~/AGENTS.md` | `~/.codex/AGENTS.md`, `~/.config/opencode/AGENTS.md`, `~/.AGENTS.md` | `bootstrap.sh` |
 
 Not links, on purpose:
 
 - `~/.claude/CLAUDE.md` holds one line, `@~/AGENTS.md`. Never create `CLAUDE.local.md`; it stops Claude Code reading `AGENTS.md`.
 - `bootstrap.sh` wires Claude Code, Codex and opencode to `~/AGENTS.md`, and Freebuff to the same file through `~/.AGENTS.md`.
-  Cursor loads the workspace `AGENTS.md`, which points at `agents/AGENTS.md`.
+  Devin loads `~/AGENTS.md` through its import of `~/.claude/CLAUDE.md`, so it has no link of its own; Cursor has no global file.
 - `~/.gitconfig` is a real file. It includes `git/gitconfig` and holds machine parts: the real `gh` binary, not the guard wrapper, as credential helper by absolute path (GUI apps lack Homebrew on PATH), SSH signing only when `~/.ssh/id_ed25519.pub` exists (gpgsign with no key fails every commit).
 - Signing defaults precede the `git/gitconfig` include so local per-account settings can disable signing.
 - `~/.gitconfig.local` holds name, email and per-account `includeIf`; template in `git/gitconfig.local.example`. Without it commits fail loudly (`useConfigOnly`), which is intended.
@@ -112,10 +177,10 @@ Not links, on purpose:
 - `zsh/zshrc` caches `brew shellenv`, starship, fzf and zoxide init in `${XDG_CACHE_HOME:-~/.cache}/zsh-init/`, rebuilt when a binary moves or changes; delete the folder to force a rebuild.
   `mise activate` stays uncached because its output embeds the current `PATH`.
 - Windows: `wezterm/install.ps1` junctions `wezterm/` to `%USERPROFILE%\.config\wezterm`; it also finds WinGet's App Execution Alias when WindowsApps is absent from `PATH`.
-- Native PowerShell: the agent adds `agent-memory-context` to the existing all-hosts profile, invoking `agents/memory-context.sh` from the primary checkout through Git Bash.
+- Native PowerShell: the agent adds `agent-memory-context` to the existing all-hosts profile, invoking `bin/memory-context.sh` from the primary checkout through Git Bash.
   The profile also adds `%USERPROFILE%\.local\bin` to its process PATH when missing, so shells launched by an existing app can find the installed tools.
   Claude and Codex SessionStart callbacks invoke that function; reconcile Codex trust through `/hooks` before claiming it runs.
-- WSL (`Ubuntu-24.04`): `~/.zshrc.d/50-wezterm.zsh` -> `<checkout>/wezterm/wsl.zsh` and `~/.local/bin/wezterm-notify` -> `<checkout>/wezterm/notify.sh`, using the `/mnt/<drive>` path of the Windows checkout.
+- WSL (`Ubuntu-24.04`): `~/.zshrc.d/50-wezterm.zsh` -> `<checkout>/wezterm/wsl.zsh` and `~/.local/bin/wezterm-notify` -> `<checkout>/bin/agent-notify.sh`, using the `/mnt/<drive>` path of the Windows checkout.
 - WSL Linux Git diffs use `delta`, installed by `bootstrap-wsl.sh` from the release manifest in `wsl/packages.tsv`.
 
 ## Git guards
@@ -128,7 +193,8 @@ Not links, on purpose:
 - `bootstrap-wsl.sh` creates the same five links under Linux `~/.config/git/`.
   WSL template selection and per-repository hook integration remain manual; see `docs/windows.md#packs-secrets-and-git`.
 - Clean install, in order: run `bootstrap.sh` for the links, set `init.templateDir`, then add the per-repo stubs through `/onboard` step 0g.
-- `~/.local/bin/gh` resolves before the real `gh` in each harness's shell environment.
+- `~/.local/bin/gh` must resolve before the real `gh` in a harness's shell environment; `dt` reports a shell where it does not (the `gh-guard` component, judged for the shell `dt` runs in).
+  Devin's command shells are one: Devin CLI 3000.12.57 puts `/opt/homebrew/bin` ahead of the PATH a login shell gives it, so `gh` there is the real binary and `merge-gate.py` and cc-safety-net are the only `gh` guards (checked 2026-11-14).
   Recognized merge, auto-merge and approval commands require terminal input and output plus typed confirmation.
 - `init.templateDir` points at `~/.config/git/template`; preserve a different existing template and integrate the guard only after approval.
 - New repositories inherit every executable stub in `git/template/hooks/` from the template.
@@ -139,6 +205,8 @@ Not links, on purpose:
 - The `reference-transaction` stub (same install rules as `pre-push`) runs `protect-refs` on every local ref update.
   A local `main`, `master` or `dev` may only move to a commit its remote-tracking ref already has, or delete nothing.
   Local merges, commits, `update-ref` and `branch -f` onto it fail; a pull after a reviewed merge passes.
+  A merge or pull of unreviewed work is refused before git writes the working tree, so there is nothing to clean up.
+  A refused cherry-pick, revert, rebase or `am` has changed the tree by then, and the message names its `--abort`.
   A repo with no remote-tracking ref for the branch passes.
   There are no exceptions: `~/dotfiles` is guarded like any other repository.
   A missing guard blocks only protected-branch updates, not every ref update.
@@ -181,11 +249,42 @@ Apps read these at launch; press-and-hold needs a logout.
 
 - Config is linked, so edits are live; WezTerm reloads on save.
 - `~/.config/wezterm/local.lua` is the per-machine override and must `return function(config) ... end`.
-- On Mac and Windows, WezTerm runs tmux by default (`wezterm/lib/tmux_frontend.lua`, `wezterm/tmux/`). Each WezTerm window attaches to a session on the `wezterm` server. On Windows that server runs in WSL.
-  An empty `~/.config/wezterm/native` file switches back to the native mux setup; `WEZTERM_FRONTEND=native|tmux` overrides both for a shell launch or a test.
-  Either switch takes effect when WezTerm restarts (quit the app), not on a config reload; on Mac the `tmux` link `bootstrap.sh` adds does too.
-  Panes open in the native mux server stay there after the switch; finish them first, or switch back to reach them.
-  Requires Homebrew `tmux` on Mac and Ubuntu `tmux` in WSL (`wsl/packages.apt`).
+- WezTerm defaults to Herdr on Mac and Windows; Windows runs Herdr inside WSL.
+  Homebrew supplies `herdr` on Mac (`Brewfile`), without a version pin or a second installer.
+  Homebrew `chafa` supplies the Mac media adapter; WSL already declares it in its package inventory.
+  Install the Linux binary inside WSL using the upstream instructions: https://herdr.dev/docs/install/
+  WSL bootstrap does not download Herdr; `dt` checks the Linux `herdr --version` prerequisite.
+  The Windows executable is not a substitute for the Linux runtime.
+  `WEZTERM_FRONTEND=herdr|tmux|native` takes precedence over the `frontend` file in the WezTerm config directory.
+  The file contains one of those words; without it, the old empty `native` marker still selects the native backup.
+  Restart WezTerm after changing selection; existing servers and panes are never migrated or terminated.
+  Missing Herdr fails visibly instead of silently starting tmux.
+  Keep Homebrew `tmux` on Mac and Ubuntu `tmux` in WSL (`wsl/packages.apt`) for the explicit backup.
+  Mac setup links the entire `wezterm/herdr/` directory; Windows setup junctions the entire `wezterm/` directory.
+  Python entry points resolve those links back to the checkout to load `wsl/` helpers and `theme/palette.json`; do not copy just the launch script.
+  The iTerm2 daemon snapshot includes `herdr_backend.py` because its shared lease helper imports it, even in native mode.
+  Herdr config is generated privately under `~/.local/state/dotfiles/herdr` (`XDG_STATE_HOME`) and shares the manual appearance state.
+  Herdr owns detection, attention and notifications; existing managed hooks no-op there and remain available for backups.
+  No Herdr hook installer competes with `harness/managed.json`.
+  Herdr identifies `omp` but ships no screen manifest for it and loads no local one, so `harness/apply.py omp.herdr` links `wezterm/omp/herdr-state.js`, which reports OMP's state to its Herdr pane; do not also run `herdr integration install omp`.
+- Freebuff reports its own pane state to Herdr (idle, working, blocked, released on exit) and, in a Rex pane (`REX_BLOCK` or `TERM_PROGRAM=rex`), as OSC 7501 records written to `/dev/tty` (idle, working, blocked with kind question, done when a turn settles, cleared on exit); the `~/.agents` files only add agents, so no link carries this.
+  The published binary has no reporter, so `freebuff/build-herdr.sh` builds one: it clones the public mirror at `5d8bd24`, applies `freebuff/patches/herdr-agent-state.patch`, inlines the public client env, and installs the build next to the launcher's metadata, so plain `freebuff` reports with no wrapper or alias. `bootstrap.sh` and `bootstrap-wsl.sh` run it; bun comes from the Brewfile on Mac, and on WSL the script installs bun 1.3.14 if missing.
+  It pins npm `freebuff@0.2.36`; a newer release needs a new mirror snapshot, a rebased patch and `RELEASE`/`BASE` bumped together, so dt reports the missing build until then.
+  The reviewr plugin (https://github.com/persiyanov/herdr-reviewr, Cmd+Shift+V) is not in Homebrew; install it once on Mac and inside WSL with the command the missing-plugin notification shows (`INSTALL` in `wezterm/herdr/reviewr_plugin.py`), `herdr plugin install persiyanov/herdr-reviewr --ref <COMMIT>`.
+  `wezterm/herdr/reviewr_plugin.py` holds the pinned commit and why it was chosen; it builds that command for both, so the pin lives only there.
+  Check the preview shows that commit before confirming: its build step downloads the release binary and checks it only against a checksum from the same release.
+  Neither bootstrap nor `dt up` runs it, because it runs third-party build code from the network; to upgrade, change the pin and rerun the command (it replaces the old install), not `herdr plugin update`.
+  It installs under `$XDG_CONFIG_HOME/herdr/plugins` (not our private `HERDR_CONFIG_PATH`) and links `herdr-reviewr` into `~/.local/state/herdr/plugins/persiyanov.reviewr/bin` and, when it exists, `~/.local/bin`.
+  Once it is installed, the next WezTerm reload links `~/.config/herdr/plugins/config/persiyanov.reviewr/config.toml` to `~/.local/state/dotfiles/herdr/reviewr.toml`, which `attach.py` keeps on the Herdr theme name.
+  An existing file or other link there is never replaced: a real file keeps your own settings but stops the light/dark switch, and `dt` reports it.
+  On Mac and WSL the `herdr-reviewr` component of `dt` skips a machine without the plugin (an opt-in install, read from Herdr's `plugins.json`) and reports another commit or a missing or foreign config link.
+  The chord opens reviewr's pane itself, split right on the focused pane's claimed worktree (`PARITY.md`, Diff review), so reviewr's `toggle_placement` and `toggle_direction` settings do not apply to it.
+  reviewr knows only literal forge hosts, so an `origin` on an SSH alias (`github-second`) reads as an unsupported host.
+  An `upstream` remote with the github.com URL (`git config remote.upstream.skipFetchAll true`) clears that error, but the PR tab still finds no PR: it matches the branch's head through its tracking remote, whose push and fetch URLs are the alias (`Remotes::resolve` in reviewr's `src/git.rs`). Matching needs `origin` itself on github.com, or reviewr resolving SSH aliases.
+  To run the opt-in acceptance test, set `REVIEWR_HERDR_TEST_PLUGIN` to the install's `checkout` directory (`herdr plugin list --json`, `source.managed_path`); the test links it into a private server without the networked build.
+  Move-to-window (Cmd+Shift+N) moves the pane into a new Herdr space in the same window; every window attaches to the same server, so no GUI is launched.
+  Headless config inspection starts nothing.
+  Accepted gaps and outstanding Windows/visual acceptance are recorded in `PARITY.md`.
 - The tab bar layout was checked on nightly `20261010-083911-e2a98e1b`; after an upgrade look at the tab bar once.
 - `~/.wezterm.lua` or `WEZTERM_CONFIG_FILE` shadows the linked config; neither should exist.
 - Windows opens `Ubuntu-24.04` WSL login zsh (`WEZTERM_WSL_DISTRO` overrides); PowerShell stays in the launch menu.
@@ -194,41 +293,106 @@ Apps read these at launch; press-and-hold needs a logout.
 - Agent CLIs (Claude via `https://claude.ai/install.sh`, OMP, OpenCode, Codex, gh) install inside WSL; a Windows install does not put them on the Linux PATH.
 - Footguns: `wezterm/docs/api-gotchas.md`.
 
-## Warp
+## Rex (opt-in, Mac)
 
-- `warp/install.sh` writes `~/.warp/themes/bootstrap.yaml` and sets only the keys in `warp/lib/warp_config.py`: `SETTINGS` in `~/.warp/settings.toml`, `BINDINGS` and `UNBIND` in `~/.warp/keybindings.yaml`. Everything else in those files is yours. `--check` reports drift; a managed key changed in Warp's Settings is drift.
-- Settings and the theme apply live; quit and reopen Warp after an install that changes the key bindings.
-- Python 3.11+ (`tomllib`) as `python3`; Homebrew's comes with the Brewfile.
-- Footguns: `warp/README.md`.
+Rex is a beta app with its own multiplexer; `PARITY.md` ("Rex (opt-in)") maps every behavior and gap, and what was tried and dropped.
+Do the steps in order. Steps 2 and 6 are the only ones a script does.
+
+1. Base first: a plain `./bootstrap.sh` run. The Rex actions need what it installs: the tooling interpreter (Python above), `treehouse`, `fzf`, `zoxide`, fresh, the JetBrains Mono Nerd Font cask and the `wezterm-notify` link the agent hooks call.
+2. `dt setup --rex` (`utils/lib/rex.sh`). It is safe before the app exists and safe to rerun:
+   - links `rex/init.lua` to `~/.config/rex/init.lua`. The link must point into a dotfiles checkout: `init.lua` resolves it to find `wsl/rex_commands.py`. It is also the opt-in `dt` looks for.
+   - writes the app settings (`REX_SETTINGS` in `utils/lib/status.sh`): Copy on selection, font JetBrainsMono Nerd Font at 14, the tabs in a column beside the panes, Remote Control. The app reads them when it starts, Remote Control at once. The font name must be an installed family: plain "JetBrains Mono" exists only inside WezTerm, and Rex falls back to its own font without a word.
+   - with the app's server present: `rex config check`, `rex config reload`, and the theme import when the app has no Catppuccin themes (Rex files Latte as the light theme and Mocha as the dark one; the import step has run only from the palette, not from this script).
+3. Install the app by hand (it is not a Brewfile entry; https://www.superlogical.com/rex/docs) and open it once. It installs its server and CLI under `~/Library/Application Support/com.superlogical.rex/`.
+   The `rex` CLI is on `PATH` only inside a Rex pane; everywhere else use `rex/cli.sh`, which runs the same binary.
+4. Rerun `dt setup --rex` when step 2 ran before the app existed: it reloads the config and imports the themes. If it says the themes were not imported, run Import Catppuccin Themes from the palette (Cmd+Shift+P).
+5. By hand, once:
+   - System Settings > Notifications > Script Editor: allow. While Rex is in front the watcher posts a waiting agent through `osascript`; behind another app Rex posts its own (Settings > Notifications > Program Activity > Show system notifications, on by default).
+   - Optional: `rex skill setup` (Install Rex for Agents in the palette) adds Rex's own skill and session-start hook to each agent; those keys are Rex's, not `harness/managed.json` entries.
+   - Nothing to set for pane fading or the Option key: the key test saw Option reach programs as Meta.
+6. Verify:
+   - `rex/cli.sh config check` exits 0, and `dt` shows `rex` as `ok` (the link, the settings and that check).
+   - `python3 tests/terminal/rex_uat.py` presses every chord (about two minutes; it takes the keyboard), `... mouse` takes the pointer, `... leases` and `... agents devin` use neither. Last runs: 51 of 51, 12 of 12, 6 of 6, 9 of 9.
+     The terminal that runs them needs Accessibility (System Settings > Privacy & Security), Screen Recording for the failure screenshots, and `swiftc` (Xcode command line tools) for `mouse`, which finds the pane on screen from a screenshot. `... agents codex` needs Codex to trust the primary checkout already.
+
+Facts that do not fit a step:
+
+- Rex does not watch its config. After an edit run `rex/cli.sh config reload`; after a pull, `dt up rex` does.
+- `rex/init.lua` starts `rex/watch.lua` (notifications for a waiting agent, the shared light/dark state) each time the server loads the config: one per user, nothing to link. `pkill -f ' do /.*/rex/watch\.lua --all'` stops it until the next reload.
+- Remote Control is what lets the watcher follow a light/dark toggle made in another terminal and lets Switch Project Workspace show the chosen session.
+- Open a Path (Cmd+Shift+O) and Switch Project Workspace run in a pane, so they find fresh, fzf and zoxide through the login shell's PATH.
+- The diff review (Cmd+Shift+V) runs the reviewr plugin's `herdr-reviewr` from `~/.local/bin` (WezTerm above installs it); without it the action says how to install it.
+- Agent status needs no setup: the hooks below already call `wezterm-notify`, which hands a Rex pane to `rex/notify.sh`.
+
+## av (agent view)
+
+`av` serves rendered markdown (`av doc`) and agent-written HTML (`av page`) on a local
+server, with selection-comments and chat that post back to the bound agent session.
+Inspired by github.com/david-crespo/ah's doc/page slice, reimplemented in stdlib Python
+(av/); the differences and what was deliberately dropped are in `.agent-local/plan/av.md`.
+
+- The one dep is a Brewfile entry: `cmark-gfm` (page render).
+- `av doc` and `av page` open the browser page and print its URL (`--in tab`, the default). `--in split`, `--in float` and `--in here` open nothing and fail with a one-line hint.
+  - On the browser page, comments are drafted and sent together; the agent gets them as one message. "Send now" sends a single comment at once.
+- `av diff [<git diff args>]` renders `git diff` as a page under the repo's `.agent-local/av/` (`av diff main...`, `av diff -- --staged`); the same arguments rewrite the file, so an open page re-renders. Untracked files need `git add -N` first.
+- The link above puts `av` on PATH. State lives in `~/.local/state/av/` (token, registry, thread journals); the API takes a bearer token on 127.0.0.1:7530, pages run on :7531 under HMAC-signed ids.
+- Each harness is wired by a `harness/managed.json` part, applied by `harness/apply.py` like every other owned key; how a request reaches a session is in `av/avlib/harness.py`.
+  - Claude Code: `claude.av` runs `av hook agent` on SessionStart, UserPromptSubmit and SessionEnd, and requests go to the session's inbox socket. `claude.inbound` sets `crossSessionInbound: "accept"`, without which a bypass-permissions session holds each post for review; with it, any process of this user can start a turn in a Claude session. A session a launcher starts with its own `CLAUDE_CONFIG_DIR` (a pack's gateway profile) names that directory through the hook and `av doc`: the server reads inbox records from `<config dir>/sessions/` and does not inherit the launcher's environment.
+  - Devin: `devin.av` runs `av hook agent --harness devin` on SessionStart, UserPromptSubmit, Stop and SessionEnd. Devin has no inbox, so the hook hands over the held requests: with the next prompt, or by blocking a Stop when one was filed mid-turn. An idle Devin session gets nothing until the user sends it a message.
+  - omp: `omp.av` links `av/adapters/omp/av-inbox.js` into every profile's `extensions/`; it binds an inbox socket under `~/.local/state/av/inbox/` and reports the session through the same hook.
+  - opencode: no setup. `av` posts to the background service named in `~/.local/state/opencode/service.json`. With no hooks, a request held while the service was down goes out with the next request or `av doc`.
+- `skills/av/SKILL.md` tells an agent in any harness when to open a page and how to answer its requests.
+- After pulling a change to `av/avlib/`, run `av server stop`; the next `av` command starts the new code.
+- Finding a shell's agent is Rex-only (`REX_BLOCK`). A page a Claude Code or opencode agent opens itself binds through the session id they export (`CLAUDE_CODE_SESSION_ID`, `OPENCODE_SESSION_ID`) and works in any terminal; Devin and omp export none, so theirs binds through the harness process above the command, whose pid the hook or extension reported.
+- Codex is not wired; upstream posts to it with `codex queue --thread <id> --message <text>`.
 
 ## Agent status and hooks
 
 - `wezterm-notify waiting|error|done` flags the calling pane in either terminal (tint, tab color, badge, notification): orange needs input, red failed, green finished.
 - Claude Code needs three hooks in `~/.claude/settings.json`: `Notification` runs `wezterm-notify waiting`, `StopFailure` runs `wezterm-notify error`, `Stop` runs `wezterm-notify done`. `harness/apply.py claude.notify` (run by `bootstrap.sh`) adds them without touching anything else.
-- Codex: `notify` in `~/.codex/config.toml` runs `~/.local/bin/wezterm-notify-codex` (done only; Codex has no approval or failure event). An existing `notify` command keeps working chained after `--then`; the header of `wezterm/codex-notify.sh` shows both forms. Ask before replacing a `notify` that is already set.
+- Codex: `notify` in `~/.codex/config.toml` runs `~/.local/bin/wezterm-notify-codex` (done only; `notify` has no approval or failure event). Approvals come from a `PermissionRequest` hook that `harness/apply.py codex.notify` adds to `~/.codex/hooks.json`; it flags only a foreground `codex --no-daemon` TUI, and Codex skips it until `/hooks` trusts it. An existing `notify` command keeps working chained after `--then`; the header of `wezterm/codex-notify.sh` shows both forms. Ask before replacing a `notify` that is already set.
 - opencode loads the plugin from the link above once at service start: `opencode service restart` after linking.
 - Which agent raises which flag, per terminal: the matrix in `PARITY.md`.
-- `harness/` is the one writer of the keys this repo owns in agent configs, listed as data in `harness/managed.json`: Claude notify hooks, merge gate and `Read(~/.config/secrets/**)` deny; Codex merge gate and WSL lifecycle hooks; the Devin CLI merge gate; OpenCode skill and secret-store rules and the gate plugin; the OMP gate extension and config defaults; and in every agent, a `safety` part pointing it at cc-safety-net.
-  Extra profiles a pack launches (a gateway `CLAUDE_CONFIG_DIR`, a second `PI_CODING_AGENT_DIR`) are listed in the pack's `harness/profiles.json`, linked into `~/.config/bootstrap/harness.d/`; they get the Claude keys and the OMP gate once their directory exists (created up front when the agent is installed), never the OMP defaults.
-  A hook script this repo deletes goes into `retired_hooks` there, so every run removes its stale registrations.
+- `harness/` is the one writer of the keys this repo owns in agent configs, listed as data in `harness/managed.json`: Claude notify hooks, merge gate and `Read(~/.config/secrets/**)` deny; Codex merge gate, WSL lifecycle hooks and the Mac permission hook; the Devin CLI merge gate, attribution setting and `Read` and `Write` denies for the secret stores; OpenCode skill and secret-store rules and the gate plugin; the OMP gate and Herdr state extensions and config defaults; and in every agent, a `safety` part pointing it at cc-safety-net.
+  A `lint` part runs `skills/hooks/edit_check.py` after file edits: a PostToolUse hook in Claude and Devin, an extension link in every OMP profile, and a plugin link in OpenCode (`opencode service restart` after linking); Codex is not wired yet.
+  Extra profiles a pack launches (a gateway `CLAUDE_CONFIG_DIR`, a separate OMP agent directory) are listed in the pack's `harness/profiles.json`, linked into `~/.config/bootstrap/harness.d/`; they get the Claude keys and the OMP gate, safety, lint and Herdr links once their directory exists (created up front when the agent is installed), never the OMP defaults.
+  Their `skills` directories get the shared skill links from `utils/lib/skills.sh`, like the roots in `config/skillshare.yaml`.
+  Beside every gate runs `skills/hooks/worktree-guard.py` on the file-edit tools: it blocks a write in the primary checkout while it is on main, and exempts `.agent-local/` and `.handoff/` there.
+  A hook script this repo deletes has no removal pass to fall back on: the agent config that still names it is one hook that cannot run, and that cleanup went when every machine's apply check came back clean.
+
+
 - cc-safety-net (https://github.com/kenryu42/cc-safety-net) blocks destructive git and filesystem commands and secret reads in every agent, beside the merge gate.
-  It is one npm install under `~/.local` (`guard_install` in `lib/common.sh`, run by `bootstrap.sh` and the WSL setup); it updates only when you run `npm update -g --prefix ~/.local cc-safety-net`.
+  It is one npm install under `~/.local` (`guard_install` in `utils/lib/common.sh`, run by `bootstrap.sh` and the WSL setup); it updates only when you run `npm update -g --prefix ~/.local cc-safety-net`.
   The `safety` parts write a hook running `~/.local/bin/cc-safety-net hook --<agent>` for Claude, Codex and Devin, and link its package entry into the OpenCode plugins and OMP extensions folders; its own installer and `doctor` are not used.
-  `agents/cc-safety-net/policy.json` links to `~/.cc-safety-net/policy.json` and adds `~/.config/secrets` and `~/.secrets` to its built-in `.env`, SSH and cloud-credential rules.
-  `agents/cc-safety-net/rules/` holds the `gh-gate` rulebook: `gh pr merge` and `gh pr review --approve|-a` are blocked, a second layer behind `skills/hooks/merge-gate.py`, which stays the policy authority.
-  Its shell tokenizer also catches what the gate's regex does not (`gh.exe`, quote-split names); the gate alone covers the REST and GraphQL merge routes and `-R` before `pr`.
-  `guard_rules_sync` in `lib/common.sh` copies it to `~/.cc-safety-net/rules/` on each bootstrap and `--fix-links` run; it is a copy, never a link, because cc-safety-net ignores a symlinked rule file without a word.
+  Claude and Devin run a tool call whose guard hook failed to start, so their `safety` part also registers `skills/hooks/safety-check.sh` on SessionStart: it runs the guard once on a command it must block and, when it does not, tells the session to warn you (a warning by choice, not a block).
+  Codex has no such check, because it skips a hook it has not been shown in `/hooks`.
+  `config/cc-safety-net/policy.json` links to `~/.cc-safety-net/policy.json` and adds `~/.config/secrets`, `~/.config/sops` (the age key that unlocks the stores) and `~/.secrets` to its built-in `.env`, SSH and cloud-credential rules.
+  `config/cc-safety-net/rules/` holds two rulebooks.
+  `gh-gate` blocks `gh pr merge` and `gh pr review --approve|-a`, a second layer behind `skills/hooks/merge-gate.py`, which stays the policy authority, and `gh gist create` and `gh repo delete`, which nothing else covers.
+  `misc` holds the rules for other commands: `security find-generic-password|find-internet-password -w|-g` and `security dump-keychain`, which print keychain secrets into the transcript.
+  It uses version 1 rules, which expand joined short options (`-ws`); version 2 rules compare whole tokens and miss them.
+  cc-safety-net's shell tokenizer also catches what the gate's regex does not (`gh.exe`, quote-split names); the gate alone covers the REST and GraphQL merge routes and `-R` before `pr`.
+  `guard_rules_sync` in `utils/lib/common.sh` copies them to `~/.cc-safety-net/rules/` on each bootstrap run and each `dt up` of the `git` or `agent-links` component; it is a copy, never a link, because cc-safety-net ignores a symlinked rule file without a word.
   It turns a linked rule file back into a real one, and dt reports a rulebook copy that differs from the repo's.
-  `gh-gate/rulebook.json` is refreshed on every run; an existing `rule.json` is the user's and is kept, so it must list `gh-gate` (the status probe reports it when it does not).
+  Each `rulebook.json` is refreshed on every run; an existing `rule.json` keeps the user's own entries and gains the repo's rulebooks it does not list yet, so one added after a pull goes live (the status probe reports a rulebook that is still unlisted).
   Gaps, by design of its exact-token rules: `gh -R o/r pr merge` is missed (an unknown option does not consume its value, so the rule fails open), and REST `gh api .../pulls/N/merge`, GraphQL merge mutations and `git push` to a protected branch cannot be expressed.
   Those stay with the merge gate, and an invalid `rule.json` silently turns the rules off, which only the status probe notices.
-  `dt` checks that it blocks a probe (`git reset --hard`, then `gh pr merge 1`), because a missing guard lets every command through silently.
+  The same `-R o/r` form of `gh gist create` and `gh repo delete` is missed too, and no second layer covers those.
+  `dt` checks that it blocks a probe (`git reset --hard`, then one command per rulebook: `gh pr merge 1`, `security dump-keychain`), because a missing guard lets every command through silently.
   `python3 harness/apply.py --check` reports drift, `--dry-run` previews and no argument applies; `bootstrap.sh` applies every part on each run; WSL applies `omp.defaults` on every run and the notify parts with `--agent-hooks`.
   Codex `config.toml` `notify` is checked, never written.
   `wezterm/install.ps1 -AgentHooks` reads the Windows entry of the same file.
+- Devin's user config has top-level `attribution: false`, owned by `devin.attribution` in `harness/managed.json`.
+  This suppresses generated attribution in commits and PRs, matching the repository's commit-message policy.
+  To change only this setting, run `python3 harness/apply.py devin.attribution`; add `--check` to report drift without writing.
+  Start a new Devin session after changing it so the session loads the updated setting.
+- Devin's user config has `read_config_from.opencode: false`, owned by `devin.imports` (Mac): Devin reads OpenCode's V2 `mcp.servers` map as one server named `servers` that fails on every start.
+  Its own servers come from `~/.config/devin/mcp_config.json` and each registered repo's `.devin/mcp_config.local.json`.
 - OMP config defaults are the `omp.defaults` part of `harness/managed.json`: set with `omp config set` only when missing, existing values win, in `~/.omp/agent` only; a pack's profiles keep the pack's own config.
-  `modelRoles.default` needs the Anthropic `/login`; `browser.enabled` is off because `agent-browser` replaces OMP's Puppeteer tool; `task.maxRecursionDepth` `0` means no subagents.
-  - Why the lean tool set: measured on the gateway profile with `tools/harness_probe.py`, about 15% fewer first-turn tokens (1.6k, excluding `~/AGENTS.md`), and the three-task eval still passed 3/3.
+  Read-only presence checks require Mike Farah yq >=4.47.1 for spec-correct YAML merge aliases.
+  A missing or incompatible parser, or invalid YAML, reports a conflict without config writes.
+  `modelRoles.default` needs the Anthropic `/login`; `browser.enabled` is off because `agent-browser` replaces OMP's Puppeteer tool; `task.maxRecursionDepth` `0` means no subagents; `eval.tools.enabled` is off because `bash` and `python3` cover scripted work without OMP's persistent kernel (about 560 tokens of tool schema per turn).
+  - Why the lean tool set: measured on the gateway profile with `utils/tools/harness_probe.py`, about 15% fewer first-turn tokens (1.6k, excluding `~/AGENTS.md`), and the three-task eval still passed 3/3.
     `grep`, `glob`, `fetch`, `web_search`, `ask` and skills stay on; `--no-skills --tools read,bash,edit,write` is the per-session leaner variant (about 27% fewer).
   - Dropping the gateway profile's `chrome-devtools` MCP entry and `browser.enabled` cut its first turn from 10.7k to 9.4k tokens (about 12%); the MCP entry is not managed.
 
@@ -248,22 +412,22 @@ Seeding a vault:
 3. Open the vault once. Settings > Appearance: install theme `AnuPpuccin` and pick it. Settings > Community plugins: Obsidian installs every id in `community-plugins.json` when asked; `obsidian-excalidraw-plugin` is per vault and not listed.
 4. In `plugins/obsidian-git/data.json`, leave auto-sync off in a vault that already has files, and `disablePush: true` until the vault has a remote.
 
-Register and seed a Mac vault with `./bootstrap.sh --add-vault <vault-path>`.
+Register and seed a Mac vault with `dt vault add <vault-path>`.
 It fills missing settings and preserves differing files; `--update` explicitly refreshes shared settings.
-Use `--capture-vault <vault-path>` to copy reviewed vault changes back into `obsidian/`, and `--remove-vault <vault-path>` to unregister without deleting the vault.
+Use `dt vault capture <vault-path>` to copy reviewed vault changes back into `obsidian/`, and `dt vault remove <vault-path>` to unregister without deleting the vault.
 `dt` reports registered vault drift and missing shared settings.
 
 Rules:
 
 - Files are copied, not linked: a vault must hold real files to work on mobile.
-- Vault-local, never seeded or copied back: `app.json`, `workspace*`, `bookmarks`, and the obsidian-git sync keys listed by `GIT_SYNC_KEYS` in `lib/vaults.sh`.
+- Vault-local, never seeded or copied back: `app.json`, `workspace*`, `bookmarks`, and the obsidian-git sync keys listed by `GIT_SYNC_KEYS` in `utils/lib/vaults.sh`.
 - Pulling a change back from a vault means copying the edited `data.json` or snippet into `obsidian/` and reviewing the diff.
 - `snippets/AnuPpuccin-extended-colorschemes.css` is from the AnuPpuccin repo; snippets have no in-app install, so it stays tracked.
 
 Per-project notes store (optional):
 
 One vault holds the agent notes for every project, one folder per repo: `~/notes/<repo>`.
-Register it once with `./bootstrap.sh --add-vault ~/notes`; a vault per project also registers cleanly, because the project folder names differ.
+Register it once with `dt vault add ~/notes`; a vault per project also registers cleanly, because the project folder names differ.
 
 - The primary checkout reaches its folder through a symlink, never a copy: `mkdir -p .agent-local && ln -s ~/notes/<repo> .agent-local/notes`.
 - The link points inward, so Obsidian indexes only real files under `~/notes`; `.agent-local/` is in the global `git/ignore`, so the link is machine-local state that no clone carries.
@@ -276,18 +440,26 @@ Register it once with `./bootstrap.sh --add-vault ~/notes`; a vault per project 
 - `~/dotfiles/skills` is the shared skills tree tracked in this repo.
   Native consumers use per-skill links; private definitions stay in their owning packs and approved native roots.
   Skills and terminal config use the same branch and PR workflow; there is no separate skills checkout to update.
-- After skills and private config are in place, reconcile skill links and native MCP bindings using `docs/operations.md#secrets`.
+- skillshare (https://github.com/runkids/skillshare) makes those links: Brewfile on Mac, `wsl/packages.tsv` on WSL (0.28.2 or newer), a GitHub release download on Windows (unverified).
+  Its config is `config/skillshare.yaml`, linked to `~/.config/skillshare/config.yaml` by bootstrap ([Links](#links)); it is hand-written, and `skillshare init` must never run here: it syncs into every tool it detects and points `sources.agents` at `~/dotfiles/agents`.
+  `skills/.metadata.json` pins the upstream skills; each pinned `skills/<name>/` (none today) is the gitignored install `utils/lib/skills.sh apply` makes from it, and `dt` reports link and pin drift through `utils/lib/skills.sh status`.
+  Audit with `skillshare sync --dry-run`, repair with `skillshare sync`; procedures and the forbidden commands are in `skills/sync/SKILLS.md`.
+- After skills and private config are in place, reconcile skill links and native MCP bindings using `docs/secrets-summary.md`.
   Bootstrap does not run the legacy MCP generator; do not overwrite scoped native entries with a bulk sync.
-- opencode `2.2.3` or newer (`brew upgrade opencode-v2`); `~/.config/opencode/opencode.json` uses native V2 shapes, and a V1 `provider`/`agent`/`tools` entry is converted only when it has a V2 equivalent:
+  A definition with `"scope": "repo"` is the exception: `harness/repo_mcp.py` renders it into the project MCP files (`.mcp.json` for Claude and OMP, `.devin/mcp_config.local.json`, `opencode.json`) of every repo registered with `dt repo add <dir>` (links in `~/.config/bootstrap/repos.d/`), adds those paths to the repo's git exclude file, and touches only the store's server names; a file the repo tracks is skipped.
+  Such a server belongs in no user-scope config, so a personal repo never loads it; `dt repo remove <dir>` takes the files back out.
+  `dt` (the `packs` component) reports one that a user-scope config still declares, and a rendered command that is missing or launches through `uvx` or `npx`, which fail offline once their cache is emptied.
+- OpenCode CLI `2.2.3` or newer, installed through the upstream per-user installer under [Apps](#apps), not Homebrew.
+  `~/.config/opencode/opencode.json` uses native V2 shapes; convert a V1 `provider`/`agent`/`tools` entry only when it has a V2 equivalent:
   - `mcp.servers.<name>` with `disabled`, never `mcp.<name>` with `enabled`. `opencode mcp list --print-logs` must show the servers and no warnings.
   - Top-level `permissions` rules, in this order, existing rules kept: `external_directory * ask` (V2 allows it by default), the `~/dotfiles/skills/*` `external_directory` and `read` allows, `shell git push * deny` (a deny that saved approvals cannot override), then one `deny` per MCP tool glob that is off by default.
   - No `agent.build` block restating V2's allow-all base policy, and no `tool_output` or `compaction` overrides: no eval backs them (arXiv 2602.11988: extra context files raised cost over 20% without raising success).
   - Tool-managed `provider.ollama` stays in V1 shape; V2 does not accept mixed shapes inside one provider entry.
   - Windows: the same file on the Ubuntu side, or a named gap in `PARITY.md`.
-- Ask the agent to run `/sync hooks` to reconcile Git guards and native hooks for installed harnesses; the Python sync commands do not install hooks.
+- Ask the agent to run `/sync hooks` to reconcile Git guards and native hooks for installed harnesses; skillshare does not install hooks.
 - Browser automation is the `agent-browser` CLI (Brewfile; `wsl/packages.tsv` on Linux), driven through the `browser` skill; no browser MCP server in any coding harness.
   It uses the installed Chrome; run `agent-browser install` only where Chrome is absent. `agent-browser doctor --offline --quick` checks the install.
-  opencode gained nothing measurable (`tools/harness_probe.py`: 16.3k to 16.2k first-turn tokens) because its MCP tools were already denied and routed through Code Mode; the win there is no Node MCP process or spare Chrome per session. Harnesses that load MCP schemas directly drop ~17k tokens per turn.
+  opencode gained nothing measurable (`utils/tools/harness_probe.py`: 16.3k to 16.2k first-turn tokens) because its MCP tools were already denied and routed through Code Mode; the win there is no Node MCP process or spare Chrome per session. Harnesses that load MCP schemas directly drop ~17k tokens per turn.
   Claude Desktop has no shell, so it alone binds `agent-browser mcp --tools core`.
   Windows native shells: install the official `agent-browser-win32-x64.exe` release asset as `%USERPROFILE%\.local\bin\agent-browser.exe`, verify its GitHub release SHA-256, and add that directory to user PATH.
   WSL: run `agent-browser install` for Chrome for Testing; its NSS and audio dependencies are in `wsl/packages.apt`. Verify an actual `open` and `snapshot -i`; the quick doctor can miss missing shared libraries.
@@ -297,8 +469,11 @@ Register it once with `./bootstrap.sh --add-vault ~/notes`; a vault per project 
 
 ## Secrets
 
-- Secret names live in templates: the tracked base declares none. A registered pack declares its work or personal names through a `~/.config/secrets/templates.d/NN-<pack>-<file>.example` overlay; without one, `--secrets` prints `skip` for that store and stays silent.
-  Values in the corresponding `~/.config/secrets/{work,personal}.env` files (dir 700, files 600).
+- Secret names live in the stores themselves; nothing else declares them. Values are in `~/.config/secrets/{work,personal}.env` (dir 700, files 600), and `secrets edit <work|personal>` creates a missing one.
+  A tool reaches a credential through a binding in `~/.config/secrets/bindings.toml` (store, env map, allow list); `secrets run <binding> -- <command>` delivers it.
+  On Mac each file is encrypted in place with sops (`secrets encrypt <work|personal>`) and unlocked by the age key at `~/.config/sops/age/keys.txt`, which never prompts; the key belongs to this machine, and any copy stays under `~/.config/sops/`, where agents cannot read.
+  `secrets lint` checks the setup, `secrets describe` shows how a tool gets a variable, and `secrets edit` changes a value.
+  WSL keeps plaintext files until `wsl/packages.tsv` carries sops and age.
   Never print a value.
 - MCP server list in `~/.secrets/mcp.json`, private drop-ins in `~/.secrets/mcp.d/*.json`; template at `~/dotfiles/skills/sync/references/mcp.example.json`.
   Servers using `${VAR}` references must declare `credentialSource: "work"` or `"personal"`.

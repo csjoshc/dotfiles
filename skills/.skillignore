@@ -1,0 +1,9 @@
+# Discovery descends into hidden dirs: a machine that still has the old pinned clone under .vendor
+# would otherwise get it linked as .vendor__archify__archify. skillshare does not read .gitignore,
+# so the machine-local names skills/.gitignore ignores are repeated here.
+.reports
+.system
+.trash
+.vendor
+codex-primary-runtime
+synced

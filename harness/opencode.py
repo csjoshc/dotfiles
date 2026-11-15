@@ -1,4 +1,4 @@
-"""OpenCode: the keys this repo owns in opencode.json (skill and secret rules), the gate and safety plugins."""
+"""OpenCode: the keys this repo owns in opencode.json (skill and secret rules, the local llama.cpp provider), the gate, safety and edit-check plugins."""
 from __future__ import annotations
 
 from pathlib import Path
@@ -21,38 +21,52 @@ def deny_rules(ctx: Context) -> list[dict[str, str]]:
     return [{"action": "read", "resource": ctx.expand(r), "effect": "deny"} for r in SPEC["deny_read"]]
 
 
-def merge_permissions(data: dict[str, Any], wanted: list[dict[str, str]], legacy_home: Path) -> str | None:
+def merge_permissions(data: dict[str, Any], wanted: list[dict[str, str]]) -> str | None:
     rules = data.get("permissions") or []
     if not isinstance(rules, list):
         raise Conflict("permissions is not a list; left unchanged")
     if not all(isinstance(r, dict) for r in rules):
         raise Conflict("permissions has an entry that is not a rule object; left unchanged")
-    legacy = {"~/.skills/*", str(legacy_home / ".skills" / "*")}
-    kept = [r for r in rules if not (r.get("action") in {"external_directory", "read"}
-                                     and r.get("resource") in legacy and r.get("effect") == "allow")]
     # Appended last, so a later broad rule the user wrote cannot be shadowed by reordering ours.
-    kept += [r for r in wanted if r not in kept]
-    v1 = (data.get("permission") or {}).get("external_directory")
-    stale_v1 = isinstance(v1, dict) and any(p in v1 for p in ("~/.skills/**", str(legacy_home / ".skills" / "**")))
-    if isinstance(v1, dict):
-        for p in ("~/.skills/**", str(legacy_home / ".skills" / "**")):
-            v1.pop(p, None)
-    if kept == rules and not stale_v1:
+    kept = list(rules) + [r for r in wanted if r not in rules]
+    if kept == rules:
         return None
     data["permissions"] = kept
     return "MISSING" if len(kept) > len(rules) else "DRIFT"
 
 
+def merge_provider(data: dict[str, Any]) -> str | None:
+    providers = data.get("providers", {})
+    if not isinstance(providers, dict):
+        raise Conflict("providers is not an object; left unchanged")
+    # Whole-entry ownership: a partly edited entry is drift, and the key is ours alone.
+    wanted = {k: v for k, v in SPEC["provider"].items() if k not in ("id", "_why")}
+    if providers.get(SPEC["provider"]["id"]) == wanted:
+        return None
+    label = "DRIFT" if SPEC["provider"]["id"] in providers else "MISSING"
+    data["providers"] = {**providers, SPEC["provider"]["id"]: wanted}
+    return label
+
+
 def run(ctx: Context, parts: set[str]) -> list[Result]:
     root = ctx.root("opencode")
     results = []
+    # One merge_json call: separate calls on a file the first one creates would back up that new file.
+    edits = []
     if "permissions" in parts:
         wanted = skills_rules() + deny_rules(ctx)
-        results += merge_json(ctx, root / "opencode.json",
-                              [("opencode.permissions", lambda d: merge_permissions(d, wanted, ctx.home))])
+        edits.append(("opencode.permissions", lambda d: merge_permissions(d, wanted)))
+    # qwen-38 is a la carte: its link, made by `./bootstrap.sh --local-llm`, is the opt-in.
+    if "provider" in parts and (ctx.home / ".local/bin/qwen-38").is_symlink():
+        edits.append(("opencode.provider", merge_provider))
+    if edits:
+        results += merge_json(ctx, root / "opencode.json", edits)
     if "gate" in parts:
         results.append(link(ctx, "opencode.gate", ADAPTERS / "opencode" / "merge-gate.ts",
                             root / "plugins" / "merge-gate.ts", root))
+    if "lint" in parts:
+        results.append(link(ctx, "opencode.lint", ADAPTERS / "opencode" / "edit-check.ts",
+                            root / "plugins" / "edit-check.ts", root))
     if "safety" in parts:
         guard, skipped = find_guard(ctx, "opencode.safety")
         results += skipped
@@ -62,4 +76,4 @@ def run(ctx: Context, parts: set[str]) -> list[Result]:
     return results
 
 
-PARTS = ("permissions", "gate", "safety")
+PARTS = ("permissions", "provider", "gate", "safety", "lint")

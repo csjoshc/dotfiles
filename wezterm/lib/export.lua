@@ -13,22 +13,22 @@ local function git(cwd, ...)
 	return ok and (out:gsub("%s+$", "")) or nil
 end
 
--- <repo>/.handoff, matching the handoff skill, or ~/.handoff outside a repo. The repo's local
--- exclude file hides it from git, so a saved transcript is never committed by accident.
+-- <repo>/.agent-local/handoff, matching the handoff skill, or ~/.agent-local/handoff outside a
+-- repo. The repo's local exclude file hides it from git, so a transcript is never committed.
 local function export_dir(cwd)
 	local root = cwd and git(cwd, "rev-parse", "--show-toplevel")
 	if not root or root == "" then
-		return platform.home .. "/.handoff"
+		return platform.home .. "/.agent-local/handoff"
 	end
 	local exclude = git(cwd, "rev-parse", "--path-format=absolute", "--git-path", "info/exclude")
-	if exclude and git(cwd, "check-ignore", "-q", ".handoff/x") == nil then
+	if exclude and git(cwd, "check-ignore", "-q", ".agent-local/handoff/x") == nil then
 		local f = io.open(require("wsl").native_path(exclude), "a")
 		if f then
-			f:write("\n.handoff/\n")
+			f:write("\n.agent-local/handoff/\n")
 			f:close()
 		end
 	end
-	return root .. "/.handoff"
+	return root .. "/.agent-local/handoff"
 end
 
 M.save_scrollback = wezterm.action_callback(function(window, pane)

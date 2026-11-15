@@ -12,14 +12,19 @@ import subprocess
 import sys
 import tempfile
 import termios
+import threading
 import time
 import unittest
+from contextlib import ExitStack
 from pathlib import Path
+from typing import cast
 
-WEZ = Path(__file__).resolve().parents[1]
+# wezterm/tests/run.sh runs this with -I, which keeps the script directory off sys.path.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from wezterm_support import WEZ, WEZTERM, show_keys  # noqa: E402  (needs the sys.path above)
+
 TMUX_DIR = WEZ / "tmux"
-WEZTERM = os.environ.get("WEZTERM_TEST_BIN") or shutil.which("wezterm") or "/Applications/WezTerm.app/Contents/MacOS/wezterm"
-TMUX = shutil.which("tmux")
+TMUX = shutil.which("tmux") or ""  # "" keeps skipUnless falsy and the type str
 # What tmux draws for the tab list: each tab's format, the current one's for the current tab.
 TABS = "#{W:#{E:window-status-format},#{E:window-status-current-format}}"
 
@@ -30,15 +35,6 @@ spec.loader.exec_module(bar)
 sys.path.insert(0, str(WEZ.parent / "wsl"))
 import procinfo  # noqa: E402
 import project_label  # noqa: E402
-
-
-def show_keys(config_dir, frontend):
-    env = {k: v for k, v in os.environ.items() if not k.startswith("WEZTERM_")}
-    if frontend:
-        env["WEZTERM_FRONTEND"] = frontend
-    run = subprocess.run([WEZTERM, "--config-file", str(config_dir / "wezterm.lua"), "show-keys"],
-                         env=env, capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL)
-    return run.stdout + run.stderr
 
 
 @unittest.skipUnless(Path(WEZTERM).exists() or shutil.which("wezterm"), "WezTerm not installed")
@@ -65,6 +61,36 @@ class ConfigSelectionTests(unittest.TestCase):
         # Ctrl+Tab is the next tab (user key 13), as it is natively.
         self.assertRegex(tmux, r'CTRL +Tab +-> +SendString\("\\u\{1b\}\[9013~"\)')
 
+    def test_cmd_up_and_down_switch_spaces_only_where_the_backend_has_them(self):
+        # Herdr spaces and native workspaces switch; tmux leaves the keys unbound because cycling
+        # sessions would share one session between windows and orphan the one left behind.
+        herdr, native, tmux = (self.default_table(show_keys(WEZ, f)) for f in ("herdr", "native", "tmux"))
+        for key, herdr_input, step in (("UpArrow", "(", -1), ("DownArrow", ")", 1)):
+            with self.subTest(key=key):
+                self.assertRegex(herdr, rf'\n\s*SHIFT \| SUPER +{key} +-> +SendString\("\\u\{{2\}}{re.escape(herdr_input)}"\)')
+                self.assertRegex(native, rf"\n\s*SHIFT \| SUPER +{key} +-> +SwitchWorkspaceRelative\({step}\)")
+                self.assertNotRegex(tmux, rf"\n\s*SHIFT \| SUPER +{key} ")
+        self.assertNotIn("SwitchWorkspaceRelative", tmux)
+
+    def test_cmd_up_and_down_walk_agents_only_where_the_backend_orders_them(self):
+        # Herdr's sidebar orders agents across spaces; the backups jump by attention, so only Down exists.
+        herdr, native, tmux = (self.default_table(show_keys(WEZ, f)) for f in ("herdr", "native", "tmux"))
+        self.assertRegex(herdr, r'\n\s*SUPER +UpArrow +-> +SendString\("\\u\{2\}\\u\{10\}"\)')
+        self.assertRegex(herdr, r'\n\s*SUPER +DownArrow +-> +SendString\("\\u\{2\}N"\)')
+        self.assertRegex(native, r'\n\s*SUPER +DownArrow +-> +EmitEvent\("user-defined-\d+"\)')
+        self.assertRegex(tmux, r'\n\s*SUPER +DownArrow +-> +SendString\("\\u\{1b\}\[9040~"\)')
+        for table in (native, tmux):
+            self.assertNotRegex(table, r"\n\s*SUPER +UpArrow ")
+            self.assertNotRegex(table, r"\n\s*(SUPER +A|SHIFT \| SUPER +[aA]) ")
+
+    def test_review_chord_exists_only_under_herdr(self):
+        # reviewr is a Herdr plugin; the backups have no review pane, so the chord stays free.
+        herdr, native, tmux = (self.default_table(show_keys(WEZ, f)) for f in ("herdr", "native", "tmux"))
+        # WezTerm folds Shift into the key: Cmd+Shift+V shows as SUPER V.
+        self.assertRegex(herdr, r'\n\s*SUPER +V +-> +SendString\("\\u\{2\}r"\)')
+        for table in (native, tmux):
+            self.assertNotRegex(table, r"\n\s*(SUPER +V|SHIFT \| SUPER +[vV]) ")
+
     def test_native_opt_out_keeps_native_splits(self):
         out = show_keys(WEZ, "native")
         self.assertIn("SplitHorizontal", out)
@@ -74,9 +100,9 @@ class ConfigSelectionTests(unittest.TestCase):
     def test_native_file_switches_the_mac_default(self):
         with tempfile.TemporaryDirectory() as tmp:
             config = Path(tmp)
-            for name in ("wezterm.lua", "lib", "tmux"):
+            for name in ("wezterm.lua", "lib", "tmux", "herdr"):
                 (config / name).symlink_to(WEZ / name)
-            self.assertRegex(show_keys(config, None), self.TMUX_SPLIT)
+            self.assertIn(r'SendString("\u{2}v")', show_keys(config, None))
             (config / "native").touch()
             self.assertIn("SplitHorizontal", show_keys(config, None))
 
@@ -91,23 +117,28 @@ class ConfigSelectionTests(unittest.TestCase):
 local wezterm = require("wezterm")
 package.path = package.path .. ";{WEZ}/lib/?.lua"
 wezterm.config_dir = {str(config)!r}
-local first = require("tmux_frontend").enabled()
+local first = require("frontend").selected()
 io.open(wezterm.config_dir .. "/native", "w"):close()
-package.loaded.tmux_frontend = nil -- a reload loads the module afresh
-wezterm.log_error("FRONTEND " .. tostring(first) .. " " .. tostring(require("tmux_frontend").enabled()))
+package.loaded.frontend = nil -- a reload loads the module afresh
+wezterm.log_error("FRONTEND " .. tostring(first) .. " " .. tostring(require("frontend").selected()))
 return {{}}
 """)
-            self.assertIn("FRONTEND true true", show_keys(config, None))
+            self.assertIn("FRONTEND herdr herdr", show_keys(config, None))
 
     @unittest.skipUnless(sys.platform == "darwin", "the fallback guards the Mac default")
-    def test_missing_tmux_link_falls_back_to_native(self):
+    def test_missing_herdr_link_fails_without_silently_changing_backend(self):
         with tempfile.TemporaryDirectory() as tmp:
             config = Path(tmp)
-            for name in ("wezterm.lua", "lib"):
-                (config / name).symlink_to(WEZ / name)
+            (config / "lib").symlink_to(WEZ / "lib")
+            (config / "wezterm.lua").write_text(f"""
+local ok, result = pcall(dofile, "{WEZ}/wezterm.lua")
+print("CONFIG:" .. tostring(ok) .. ":" .. tostring(result))
+return {{}}
+""")
             out = show_keys(config, None)
-            self.assertIn("SplitHorizontal", out)
-            self.assertIn("run bootstrap.sh", out)
+            self.assertIn("CONFIG:false:", out)
+            self.assertIn("Herdr configuration missing", out)
+            self.assertNotIn("Using the native setup", out)
 
 
 class KeyMapTests(unittest.TestCase):
@@ -115,7 +146,6 @@ class KeyMapTests(unittest.TestCase):
 
     def setUp(self):
         self.lua = (WEZ / "lib/tmux_frontend.lua").read_text()
-        self.conf = (TMUX_DIR / "tmux.conf").read_text()
         self.shortcuts = (WEZ / "lib/shortcuts.lua").read_text()
 
     def test_every_overridden_behavior_exists_in_shortcuts(self):
@@ -123,38 +153,50 @@ class KeyMapTests(unittest.TestCase):
         overridden = set(re.findall(r'\["([a-z_.]+)"\] =', self.lua))
         self.assertEqual(overridden - bound, set())
 
+    @unittest.skipUnless(TMUX, "tmux is required")
+    @unittest.skipUnless(Path(WEZTERM).exists() or shutil.which("wezterm"), "WezTerm not installed")
     def test_every_user_key_sent_is_declared_and_bound_in_tmux(self):
-        sent = {int(n) for n in re.findall(r"user\((\d+)\)", self.lua)}
-        sent |= {2 + i for i in range(1, 10)}  # Cmd+1..9, built in a loop
-        pairs = re.findall(r'user-keys\[(\d+)\] "\\e\[9(\d{3})~"', self.conf)
-        self.assertTrue(pairs)
-        self.assertEqual([(int(n), int(code)) for n, code in pairs], [(int(n), int(n)) for n, _ in pairs],
+        out = show_keys(WEZ, "tmux")
+        user_key = r'SendString\("\\u\{1b\}\[9(\d{3})~"\)'
+        sent = {int(n) for n in re.findall(user_key, out)}
+        self.assertTrue(sent, "no tmux user keys sent by WezTerm")
+        if sys.platform == "darwin":
+            for key in "123456789":  # Cmd+1..9, built in a loop
+                self.assertRegex(ConfigSelectionTests.default_table(out), rf"(?m)^\s*SUPER +{key} +-> +{user_key}")
+        options, keys = self.tmux_keymap()
+        declared = {int(n): code for n, code in re.findall(r"^user-keys\[(\d+)\] (.+)$", options, re.M)}
+        self.assertEqual(sent - declared.keys(), set(), "sent but not declared in user-keys")
+        self.assertEqual({n: declared[n] for n in sent}, {n: rf"\033[{9000 + n}~" for n in sent},
                          "user-keys[n] must send ESC [ 9000+n ~")
-        declared = {int(n) for n, _ in pairs}
-        bound = {int(n) for n in re.findall(r"bind-key -n User(\d+) ", self.conf)}
-        self.assertEqual(sent - declared, set(), "sent but not declared in user-keys")
+        bound = {int(n) for n in re.findall(r"-T root\s+User(\d+)\s", keys)}
         self.assertEqual(sent - bound, set(), "sent but not bound")
 
-    @unittest.skipUnless(TMUX, "tmux is required")
-    def test_option_chords_reach_programs(self):
-        # WezTerm's left Option sends ESC+key, so a root M- binding (ours, or the Alt-as-Cmd ones
-        # wsl/tmux.conf sets for Windows Terminal) would steal Option+key from every program.
-        self.assertEqual(set(re.findall(r'\] = (\w+)\(', self.lua)), {"user"})
+    def tmux_keymap(self):
         server, env = f"wezterm-keys-{os.getpid()}", {k: v for k, v in os.environ.items() if k != "TMUX"}
         try:
             subprocess.run([TMUX, "-L", server, "-f", str(TMUX_DIR / "tmux.conf"), "new-session", "-d"],
                            env=env, check=True, capture_output=True, timeout=10)
+            options = subprocess.run([TMUX, "-L", server, "show-options", "-s", "user-keys"], env=env,
+                                     check=True, capture_output=True, text=True, timeout=10).stdout
             keys = subprocess.run([TMUX, "-L", server, "list-keys"], env=env,
-                                  capture_output=True, text=True, timeout=10).stdout
+                                  check=True, capture_output=True, text=True, timeout=10).stdout
+            return options, keys
         finally:
             subprocess.run([TMUX, "-L", server, "kill-server"], env=env, capture_output=True, timeout=10)
+
+    @unittest.skipUnless(TMUX, "tmux is required")
+    def test_option_chords_reach_programs(self):
+        # WezTerm's left Option sends ESC+key, so any root M- binding would steal Option+key
+        # from every program.
+        self.assertEqual(set(re.findall(r'\] = (\w+)\(', self.lua)), {"user"})
+        _, keys = self.tmux_keymap()
         meta = [k for k in re.findall(r"^bind-key\s+(?:-r\s+)?-T root\s+(M-\S+)", keys, re.M)
                 if not re.search("Mouse|Wheel", k)]
         self.assertTrue(re.search(r"-T root\s+User37\s", keys), "user keys not loaded")
         self.assertEqual(meta, [])
         # The P menu dispatches keys; one that sends a dropped M- key types ESC+key into the pane.
         menu = re.search(r"-T prefix\s+P\s+display-menu (.*)", keys)
-        self.assertTrue(menu, "no P menu")
+        assert menu, "no P menu"
         self.assertNotRegex(menu.group(1), r"send-keys -K \S+ \S+ M-")
         bound = set(re.findall(r"-T root\s+(User\d+)\s", keys))
         self.assertLessEqual(set(re.findall(r"(User\d+)", menu.group(1))), bound)
@@ -238,7 +280,7 @@ class TabFormatTests(unittest.TestCase):
     def program(self, name, title):
         """The first tab runs a program called `name` (tmux names a pane by its executable)."""
         path = self.root / name
-        shutil.copy(shutil.which("sleep"), path)
+        shutil.copy(cast(str, shutil.which("sleep")), path)  # sleep is always on PATH
         if sys.platform == "darwin":
             # A copy keeps Apple's platform signature, and tmux then cannot read its directory.
             subprocess.run(["codesign", "-s", "-", "-f", str(path)], check=True, capture_output=True)
@@ -523,7 +565,52 @@ class OverflowTests(unittest.TestCase):
         self.assertIn(b"<", out, "no marker for the tabs hidden on the left")
 
 
-@unittest.skipUnless(TMUX and shutil.which("script"), "tmux and script(1) are required")
+class _PtyWindow:
+    """A child on a pty: writes go to the master, output is kept for OSC 52 checks."""
+
+    def __init__(self, proc, master):
+        self.proc = proc
+        self.master = master
+        self.output = bytearray()
+        self.stdin = os.fdopen(os.dup(master), "wb", buffering=0)
+        self.reader = threading.Thread(target=self.drain, daemon=True)
+        self.reader.start()
+
+    def drain(self):
+        while True:
+            try:
+                data = os.read(self.master, 65536)
+            except OSError:
+                return
+            if not data:
+                return
+            self.output += data
+
+    def poll(self):
+        return self.proc.poll()
+
+    def terminate(self):
+        self.proc.terminate()
+
+    def kill(self):
+        self.proc.kill()
+
+    def wait(self, timeout=None):
+        code = self.proc.wait(timeout)
+        self.reader.join(5)
+        return code
+
+    def close(self):
+        if not self.stdin.closed:
+            self.stdin.close()
+        try:
+            os.close(self.master)
+        except OSError:
+            pass
+        self.reader.join(5)
+
+
+@unittest.skipUnless(TMUX, "tmux is required")
 class SessionTests(unittest.TestCase):
     """attach.sh against a private server: cold start, detach on close, reattach, prune."""
 
@@ -538,20 +625,24 @@ class SessionTests(unittest.TestCase):
     def tmux(self, *args):
         return subprocess.run([TMUX, "-L", self.server, *args], capture_output=True, text=True).stdout
 
-    def window(self, seconds, screen="/dev/null"):
-        """A WezTerm window for `seconds`: attach.sh on a pseudo-terminal, then closed."""
-        cmd = ["script", "-q", screen, "bash", str(TMUX_DIR / "attach.sh")]
-        proc = subprocess.Popen(["perl", "-e", f"alarm {seconds}; exec @ARGV", *cmd], env=self.env,
-                                stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        self.addCleanup(self.reap, proc)
-        return proc
+    def window(self, seconds):
+        """A WezTerm window for `seconds`: attach.sh on a pty, output kept for OSC 52."""
+        master, slave = pty.openpty()
+        fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 40, 120, 0, 0))
+        proc = subprocess.Popen(
+            ["perl", "-e", f"alarm {seconds}; exec @ARGV", "bash", str(TMUX_DIR / "attach.sh")],
+            env=self.env, stdin=slave, stdout=slave, stderr=slave)
+        os.close(slave)
+        window = _PtyWindow(proc, master)
+        self.addCleanup(self.reap, window)
+        return window
 
     @staticmethod
-    def reap(proc):
-        proc.stdin.close()
-        if proc.poll() is None:
-            proc.kill()
-        proc.wait(10)
+    def reap(window):
+        if window.poll() is None:
+            window.kill()
+        window.wait(10)
+        window.close()
 
     def sessions(self):
         return [line.split() for line in self.tmux("list-sessions", "-F", "#{session_id} #{session_attached}").splitlines()]
@@ -564,16 +655,46 @@ class SessionTests(unittest.TestCase):
         self.fail(what)
 
     def test_cold_start_close_and_reopen_keep_one_session(self):
-        first = self.window(3)
+        first = self.window(30)
         # One sessions() per poll: a second call can find the list emptied and raise IndexError.
         self.wait(lambda: (s := self.sessions()) and s[0][1] == "1", "no session on cold start")
         self.assertEqual(self.tmux("show-options", "-gv", "status-position").strip(), "top")
         session = self.sessions()[0][0]
+        # Close it now: waiting out the alarm, which only bounds a hung window, cost 3 s a run.
+        first.terminate()
         first.wait(10)
         self.wait(lambda: (s := self.sessions()) and s[0][1] == "0", "closing did not detach")
         self.window(3)
         self.wait(lambda: (s := self.sessions()) and s[0][1] == "1", "reopen did not attach")
         self.assertEqual([s[0] for s in self.sessions()], [session])
+
+    def test_user_programs_are_available_after_cold_start_and_stale_server_reattach(self):
+        with ExitStack() as cleanup:
+            home = Path(cleanup.enter_context(tempfile.TemporaryDirectory()))
+            cleanup.callback(self.tmux, "kill-server")
+            bindir = home / ".local/bin"
+            bindir.mkdir(parents=True)
+            program = bindir / "user-agent"
+            program.write_text('#!/bin/sh\nprintf launched > "$1"\n')
+            program.chmod(0o755)
+            minimal = "/usr/bin:/bin:/usr/sbin:/sbin"
+            self.env.update(HOME=str(home), PATH=minimal, PYTHONDONTWRITEBYTECODE="1")
+            first = self.window(30)
+            self.wait(lambda: (s := self.sessions()) and s[0][1] == "1", "no cold attach")
+            session = self.sessions()[0][0]
+            self.tmux("new-window", "-d", "-t", session, "sleep 60")
+            for phase in ("cold", "reattached"):
+                with self.subTest(phase=phase):
+                    marker = home / phase
+                    self.tmux("run-shell", "user-agent " + shlex.quote(str(marker)))
+                    self.assertTrue(marker.exists(), f"{phase}: tmux cannot launch a user-installed program")
+                if phase == "cold":
+                    first.terminate()
+                    first.wait(10)
+                    self.wait(lambda: self.sessions() == [[session, "0"]], "close did not detach")
+                    self.tmux("set-environment", "-g", "PATH", minimal)
+                    self.window(30)
+                    self.wait(lambda: self.sessions() == [[session, "1"]], "did not reattach the existing server")
 
     def test_move_to_window_works_from_a_session_the_workspace_picker_made(self):
         self.env["WEZTERM_UNIX_SOCKET"] = "/gui.sock"
@@ -680,25 +801,52 @@ class SessionTests(unittest.TestCase):
         # OSC 52 and wiped the Mac clipboard after every focus click.
         self.tmux("-f", str(TMUX_DIR / "tmux.conf"), "new-session", "-d", "-s", "k", "-c", "/tmp",
                   "printf 'hello world\\n'; exec sleep 300")
-        with tempfile.NamedTemporaryFile() as screen:
-            proc = self.window(30, screen.name)
-            self.wait(lambda: any(s[1] == "1" for s in self.sessions()), "no attach")
-            # pane_top counts from below the top status line, and SGR rows count from 1.
-            row = int(self.tmux("display-message", "-p", "-t", "k", "#{pane_top}")) + 2
+        proc = self.window(30)
+        self.wait(lambda: any(s[1] == "1" for s in self.sessions()), "no attach")
+        # pane_top counts from below the top status line, and SGR rows count from 1.
+        row = int(self.tmux("display-message", "-p", "-t", "k", "#{pane_top}")) + 2
 
-            # Press, a drag that stays on the cell, release: a click with a small jitter. Then a
-            # drag over "hello". Each OSC 52 is one clipboard write; only the drag may make one.
-            for code, column, end in [(0, 5, "M"), (32, 5, "M"), (0, 5, "m"),
-                                      (0, 1, "M"), (32, 3, "M"), (32, 6, "M"), (0, 6, "m")]:
-                proc.stdin.write(f"\x1b[<{code};{column};{row}{end}".encode())
-                proc.stdin.flush()
-                time.sleep(0.15)
-            self.wait(lambda: "hello" in self.tmux("show-buffer"), "a drag over 'hello' did not copy it")
-            # script(1) on macOS writes its file only as it exits.
-            self.tmux("kill-server")
-            proc.wait(10)
-            writes = re.findall(rb"\x1b\]52;[^;]*;([^\x07\x1b]*)", Path(screen.name).read_bytes())
-            self.assertEqual(writes, [b"aGVsbG8="], "a click wrote the clipboard")
+        # Press, a drag that stays on the cell, release: a click with a small jitter. Then a
+        # drag over "hello". Each OSC 52 is one clipboard write; only the drag may make one.
+        for code, column, end in [(0, 5, "M"), (32, 5, "M"), (0, 5, "m"),
+                                  (0, 1, "M"), (32, 3, "M"), (32, 6, "M"), (0, 6, "m")]:
+            proc.stdin.write(f"\x1b[<{code};{column};{row}{end}".encode())
+            proc.stdin.flush()
+            time.sleep(0.15)
+        self.wait(lambda: "hello" in self.tmux("show-buffer"), "a drag over 'hello' did not copy it")
+        self.tmux("kill-server")
+        proc.wait(10)
+        writes = re.findall(rb"\x1b\]52;[^;]*;([^\x07\x1b]*)", bytes(proc.output))
+        self.assertEqual(writes, [b"aGVsbG8="], "a click wrote the clipboard")
+
+    def test_option_click_on_the_cursor_row_sends_arrows_to_the_clicked_cell(self):
+        # The program never echoes, so its cursor stays on "l" (x=11) and every click measures from it.
+        # It runs in the inactive right pane, so the click must use pane-relative cells and focus it.
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp) / "keys"
+            program = f"printf 'prompt> hello world\\033[8D'; stty raw -echo; exec cat > {shlex.quote(str(log))}"
+            self.tmux("-f", str(TMUX_DIR / "tmux.conf"), "new-session", "-d", "-s", "o", "-c", "/tmp", "sleep 300")
+            pane = self.tmux("split-window", "-h", "-d", "-P", "-F", "#{pane_id}", "-t", "o:", program).strip()
+            proc = self.window(30)
+            self.wait(lambda: any(s[1] == "1" for s in self.sessions()), "no attach")
+            self.wait(lambda: self.tmux("display-message", "-p", "-t", pane, "#{cursor_x}").strip() == "11"
+                      and log.exists(), "the program did not start")
+            left, top = map(int, self.tmux("display-message", "-p", "-t", pane, "#{pane_left} #{pane_top}").split())
+            row = top + 2
+
+            def alt_click(x, y):
+                # SGR button 8 is Meta: the left button with Option (Alt off the Mac) held.
+                for end in "Mm":
+                    proc.stdin.write(f"\x1b[<8;{left + x + 1};{row + y}{end}".encode())
+                    proc.stdin.flush()
+                    time.sleep(0.15)
+
+            alt_click(14, 1)  # another row: refused, so nothing may arrive
+            alt_click(14, 0)
+            alt_click(8, 0)
+            expected = b"\x1b[C" * 3 + b"\x1b[D" * 3
+            self.wait(lambda: len(log.read_bytes()) >= len(expected), "the clicks sent too few arrows")
+            self.assertEqual(log.read_bytes(), expected)
 
     def test_close_pane_closes_a_plain_program_at_once(self):
         self.tmux("-f", str(TMUX_DIR / "tmux.conf"), "new-session", "-d", "-s", "c")

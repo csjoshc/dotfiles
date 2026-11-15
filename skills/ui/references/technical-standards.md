@@ -1,6 +1,22 @@
 # Technical Standards — Implementer Defaults
 
 Defaults when DESIGN.md is silent or when running Vibe Mode without a spec. Adapt to the project's CSS approach. Tailwind v4 (`@theme`) and v3 (`darkMode: "class"`) both supported.
+Forms, content and performance rules borrow from vercel-labs/web-interface-guidelines (MIT).
+
+## Contents
+
+- Colors
+- Typography
+- Components
+- Forms and interaction
+- Content
+- Performance
+- Layout
+- Text and overflow
+- Accessibility
+- Avoid AI aesthetic
+- WCAG 2.2 AA checklist
+- Operational Directives
 
 ## Colors
 
@@ -21,14 +37,35 @@ Project's existing component hierarchy and usage patterns drive structure. Extra
 State catalog per component:
 - Default / hover / focus / pressed / disabled / loading / error
 
-## Motion
+Interactive widgets (dialog, menu, toast, drawer, command menu) and all motion follow [components-and-motion.md](components-and-motion.md).
 
-- framer-motion for layout animations and page transitions
-- CSS `transition-*` for micro-interactions (hover, focus, color)
-- Always honor `prefers-reduced-motion: reduce`
-- Stagger and `layoutId` over isolated fades
-- Duration scale: 100 / 200 / 350ms (fast / normal / slow)
-- Easing: `cubic-bezier(0.4, 0, 0.2, 1)` standard, `(0, 0, 0.2, 1)` enter, `(0.4, 0, 1, 1)` exit
+## Forms and interaction
+
+- Mobile inputs at 16px or larger so iOS doesn't zoom; never disable zoom (`maximum-scale=1`, `user-scalable=no`)
+- Correct `type`, `inputmode`, `autocomplete` and `name`; spellcheck off for emails, codes and usernames
+- Accept any typing and validate after; errors sit inline next to the field, and submit focuses the first one
+- Submit stays enabled until the request starts, then shows a spinner beside the original label
+- Enter submits a focused input; Cmd/Ctrl+Enter submits a `<textarea>`
+- Checkbox and radio labels share one hit target with the control
+- Destructive actions confirm or offer Undo; warn before navigating away from unsaved changes
+- URL holds shareable state (filters, tabs, pagination, open panels); Back restores scroll
+- Navigation uses `<a>` or the router `<Link>` so Cmd-click and middle-click work
+- Autofocus only a single primary input on desktop
+
+## Content
+
+- Design empty, sparse, dense and error states for every view; no dead ends without a next step
+- Skeletons match the final layout so loading causes no shift
+- `<title>` names the current view; a skip link reaches `<main>`; heading anchors get `scroll-margin-top`
+- Format dates, times and numbers with `Intl.*` in the user's locale
+- Use `…` not `...`; non-breaking space in `10&nbsp;MB` and `⌘&nbsp;K`; `translate="no"` on code and brand names
+- Respect `env(safe-area-inset-*)` on fixed bars and full-bleed layouts
+
+## Performance
+
+- Explicit `width` and `height` (or `aspect-ratio`) on images and media; preload above-the-fold images, lazy-load the rest
+- Batch DOM reads before writes; lay out with flex or grid, not JS measurement
+- Prefer muted looping `<video>` over animated GIFs, with a still for reduced motion
 
 ## Layout
 
@@ -52,20 +89,7 @@ CSS Grid for complex composition, Flexbox for alignment. Break the grid with ove
 
 ## Avoid AI aesthetic
 
-<!-- merged from addyosmani/agent-skills frontend-ui-engineering -->
-
-Generated UI has tells. Reject these defaults.
-
-| AI default | Why it fails | Use instead |
-|---|---|---|
-| Purple/indigo everywhere | Every AI app looks the same | Project's actual palette |
-| Excess gradients | Visual noise, clashes with system | Flat or subtle, system-driven |
-| `rounded-2xl` on everything | Ignores radius hierarchy | Consistent radius from tokens |
-| Generic hero sections | Template, not content | Content-first layout |
-| Lorem ipsum | Hides wrap/overflow bugs | Realistic copy lengths |
-| Equal oversized padding | No hierarchy, wasted space | Spacing scale |
-| Stock card grids | Ignores info priority | Purpose-driven layout |
-| Heavy stacked shadows | Competes with content | Subtle or none unless spec'd |
+See [craft-floor.md](craft-floor.md) for the bans, floors and the generic-defaults table.
 
 ## WCAG 2.2 AA checklist
 

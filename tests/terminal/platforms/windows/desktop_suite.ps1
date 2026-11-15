@@ -13,7 +13,7 @@ function Invoke-UatDesktopSuite {
     # Give the real login shell its first prompt; its startup is part of this probe.
     Start-Sleep -Seconds 2
     $report.current_case='source-ready'
-    # Use a non-home cwd, then let the actual shell's precmd publish it to WT.
+    # Use a non-home cwd, then let the actual shell's precmd publish it to WezTerm.
     # Changing cwd inside Python would bypass the inheritance path under test.
     $quotedRun = "'" + $linuxRun.Replace("'", "'\''") + "'"
     [BootstrapUatInput]::Text("cd -- $quotedRun")
@@ -84,13 +84,7 @@ function Invoke-UatDesktopSuite {
     $report.current_case='rename-tab'
     try {
         Send-UatChord @(0x12,0x10,0x4C)
-        if ($Frontend -eq 'Terminal') { $null=Wait-Uat {
-            $root=[Windows.Automation.AutomationElement]::FromHandle($windowHandle)
-            @($root.FindAll([Windows.Automation.TreeScope]::Descendants,
-                [Windows.Automation.PropertyCondition]::new(
-                    [Windows.Automation.AutomationElement]::ControlTypeProperty,
-                    [Windows.Automation.ControlType]::Edit)) | Where-Object { $_.Current.HasKeyboardFocus }).Count -eq 1
-        } 'tab renamer focus' } else { Start-Sleep -Milliseconds 500 }
+        Start-Sleep -Milliseconds 500
         Send-UatChord @(0x11,0x41)
         [BootstrapUatInput]::Text("UAT_TAB_$nonce")
         Send-UatChord @(0x0D)
@@ -150,7 +144,7 @@ function Invoke-UatDesktopSuite {
     $normal=Get-UatState
     $report.current_case='fullscreen'
     Send-UatChord @(0x12,0x0D)
-    $null=Wait-UatLayout $fullscreenTabs 1 # WT hides the tab strip; WezTerm's mux retains tabs.
+    $null=Wait-UatLayout 1 1 # The mux keeps reporting the tab while fullscreen.
     Add-UatCase 'fullscreen' @{before=$normal;after=(Get-UatState)}
     $report.current_case='restore-fullscreen'
     Send-UatChord @(0x12,0x0D)
@@ -170,8 +164,7 @@ function Invoke-UatDesktopSuite {
     $script:clipboardOwned=$true; $script:clipboardSequence=[BootstrapUatInput]::GetClipboardSequenceNumber()
     Send-UatChord @(0x11,0x10,0x58) # Actual mark-mode binding, not UIA Select().
     Start-Sleep -Milliseconds 200
-    if ($Frontend -eq 'WezTerm') { [BootstrapUatInput]::Text('v'); Send-UatChord @(0x24) }
-    else { Send-UatChord @(0x10,0x24) }
+    [BootstrapUatInput]::Text('v'); Send-UatChord @(0x24)
     Start-Sleep -Milliseconds 200
     Send-UatChord @(0x12,0x43)
     $null = Wait-Uat { (Read-UatClipboard) -cne "sentinel-$nonce" } 'keyboard selection + Alt+C'
@@ -179,7 +172,7 @@ function Invoke-UatDesktopSuite {
     Add-UatCase 'copy' @{ text=(Read-UatClipboard) }
     # The normal copy action already dismisses selection. An extra Escape can
     # arrive asynchronously in WSL and contaminate the following paste receipt.
-    if ($Frontend -eq 'WezTerm') { Send-UatChord @(0x1B); Start-Sleep -Milliseconds 250 }
+    Send-UatChord @(0x1B); Start-Sleep -Milliseconds 250
     $report.current_case='paste'
     [BootstrapUatInput]::Guard()
     [Windows.Forms.Clipboard]::SetText("one two α β`nγ literal `$value;[x]")
@@ -201,7 +194,7 @@ function Invoke-UatDesktopSuite {
             $candidate=[Windows.Automation.AutomationElement]::FromHandle($foreground)
             if ($candidate.Current.ProcessId -eq $owner.Id) { $candidate }
         }
-    } 'new Terminal window from active-pane move'
+    } 'new WezTerm window from active-pane move'
     $oldState=Get-UatState
     $windowHandle=[IntPtr]$newWindow.Current.NativeWindowHandle
     $script:windowHandle=$windowHandle

@@ -1,0 +1,2 @@
+# Test idioms: $(cmd; echo $?) captures a status (SC2319); VAR= cmd clears a var for one run (SC1007).
+disable=SC2319,SC1007

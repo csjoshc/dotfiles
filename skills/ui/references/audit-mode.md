@@ -5,7 +5,7 @@ Audit only. Do not edit the implementation while reviewing it.
 ## Choose the review rubric
 
 1. Read project instructions and identify the relevant routes and UI source roots.
-2. If a root `DESIGN.md` exists, use it as the visual source of truth. Otherwise use the user's stated criteria, brand materials, and established product patterns. If none define the visual direction, review hierarchy, responsive behavior, interaction states, semantics, and accessibility without prescribing a redesign.
+2. If a root `DESIGN.md` exists, use it as the visual source of truth. Otherwise use the user's stated criteria, brand materials, and established product patterns. If none define the visual direction, audit against [craft-floor.md](craft-floor.md) and review hierarchy, responsive behavior, interaction states, semantics, and accessibility without prescribing a redesign.
 3. Skip generated and dependency directories such as `node_modules/`, `dist/`, `build/`, `.next/`, and `.cache/`.
 
 ## Gather evidence

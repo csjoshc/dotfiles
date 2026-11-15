@@ -1,12 +1,13 @@
 # Ticket contract
 
 The one definition of a `.agent-local/tickets/NNN-slug.md` file.
-spec writes it; `/tdd` and `/todo` read it.
+spec writes it, a `/todo` drive's orchestrator updates it, and `/tdd` and `/todo` read it.
 No other file restates this schema; link here instead.
 
 ## Contents
 
 - Frontmatter
+- Fields the orchestrator writes
 - Body
 - Checks
 - Defaults
@@ -34,18 +35,62 @@ Read-First:
 ```
 
 Required: `id`, `title`, `Stage`, `Depends-On` (may be `[]`), `Files` (at least one entry).
-`Stage` is `NEW` at write, `BUILD` when a subagent starts, `COMPLETE` after
-verified ACs, or `FAILED` / `BLOCKED`.
+`Stage` is `NEW` at write, `BUILD` at dispatch, `COMPLETE` after verified ACs, or `FAILED` / `BLOCKED`.
+After `NEW`, the drive's orchestrator sets every `Stage` value, and builders report a result line instead of editing the ticket ([Fields the orchestrator writes](#fields-the-orchestrator-writes)).
 `Files[].action` is `CREATE | MODIFY | VERIFY | DELETE`; add a `description` only when the path doesn't say enough.
+`dispatch` refuses a ticket whose `Files` omits a test `tests/scope.py --paths` selects.
 Use file count as a review signal, not an automatic split or approval gate.
 Keep tests and required consumer migrations with the behavior they validate.
 
-Optional: `Blocks`, `Type` (`integration-gate` for gates), `Gate` (the gate that validates this ticket), `Validates` (on a gate: the tickets it proves), `Read-First`, `Assumptions-Validated` (PRD assumption ids), `Regression-Baseline` (commands that must stay green), `Lands`.
-`Lands` is `alone | with-plan`: `alone` merges as its own PR off the default branch once its checks pass; `with-plan`, the default, merges with the rest of the plan.
+Optional: `Risk` (`low | medium | high`, required for helper dispatch), `Blocks`, `Type` (`integration-gate` for gates), `Gate` (the gate that validates this ticket), `Validates` (on a gate: the tickets it proves), `Read-First`, `Assumptions-Validated` (PRD assumption ids), `Regression-Baseline` (commands that must stay green).
+Every ticket lands on the plan's one feature branch; work that must ship on its own is its own plan, not a ticket field.
 A `BLOCKED` ticket also needs `Blocked-By` (what it waits for) and `Unblock-Check` (one command that exits 0 once unblocked).
 
 Paths are repo-relative, or absolute for other repos.
 A `MODIFY`, `VERIFY` or `Read-First` path must exist now or be created by a ticket this one depends on, directly or transitively.
+
+## Fields the orchestrator writes
+
+The orchestrator is the agent that runs a `/todo` drive and dispatches one builder subagent per ticket, or the session running `/todo manual`, which does the same bookkeeping while the user runs each stage.
+It is the only writer of these fields; builders and reviewers read tickets and never edit them.
+
+`todo.py` writes every field below; the orchestrator passes it results and never edits them by hand.
+The checks behind each write live in `todo/scripts/todo.py`, and a refusal names the boundary to resolve.
+
+At dispatch (`todo.py dispatch <dag> <id>...`):
+
+- `Stage: BUILD`
+- `Worktree: <absolute path>`: the worktree the builder works in.
+- `Branch: <name>`: the branch checked out there.
+- `Base: <full sha>`: the feature-branch commit the builder starts from.
+- `Dispatched-At: <ISO time>`
+- `Dispatches: <n>`: incremented on every dispatch, including resumes.
+- `Ticket-Hash: <sha256>`: the work definition's `Files`, `Depends-On`, Scope, Acceptance Criteria → Tests and Verify.
+  Notes and orchestrator fields do not change this hash; a changed hash makes the next dispatch a re-scope.
+
+A re-dispatch removes `Builder-Result`, `Report` and `Review`, so the ticket reads as in flight again.
+Tickets created before the helper may lack `Dispatches` and `Ticket-Hash`; absence is not a malformed ticket.
+
+When a builder or reviewer returns (`todo.py record <dag>`, with the message from `--file` or stdin):
+
+- `Builder-Result: <COMPLETE|BUILD|FAILED> <sha or one-line reason> (<ISO time>)`: from the `RESULT:` line that ends the builder's final message.
+- `Report: <absolute path>`: the report the builder wrote to `<worktree>/.agent-local/reviews/<id>-report.md`.
+- `Review: <verdict> (<ISO time>)`: the independent reviewer's VERIFIED, DRIFT-DETECTED or EVIDENCE-INSUFFICIENT.
+
+While landing (`todo.py land <dag> <id>`, then again with `--log <log>`):
+
+- `Landing-Log: <absolute path>`: the archived log of a failed candidate; the feature does not move.
+- `Landed: <sha> on <feature branch>`: written once, right after the feature fast-forwards to a tested candidate; a rebase writes no ticket field.
+- `Report: <absolute path>`: repointed at the plan folder's copy, because landing removes the worker.
+- `Stage: COMPLETE`
+- `Completed-At: <date>`
+
+Completion is written last, so an interrupted landing is finished by rerunning the same command.
+
+When the orchestrator decides a ticket failed or is blocked (`todo.py record <dag> 'STAGE <id>: FAILED <reason>'` or `'STAGE <id>: BLOCKED <blocked-by> UNBLOCK-CHECK <command>'`):
+
+- `Blocked-By: <reason>`: the condition preventing progress.
+- `Unblock-Check: <command>`: the check that establishes when the block is resolved.
 
 ## Body
 
@@ -53,14 +98,14 @@ Required sections, in this order:
 
 1. `## Scope`: what changes, naming the files.
 2. `## Acceptance Criteria → Tests`: the table below.
-3. `## Verify`: one bash block that exits non-zero when any AC fails.
+3. `## Verify`: one bash block that exits non-zero when any AC fails ([two in a gate](#integration-gates)).
    Give each command its expected duration as a comment (`# ~40 s`); outside an integration gate, run only the AC checks and the suites covering the ticket's files.
 4. `## Notes`: implementation anchors (APIs, existing functions, decisions with a one-line reason).
 
 Optional, only when they have content: `## Not Doing`, `## Docs to Update`, `## Assumptions`, `## Failure Protocol` (only to override the default).
 Name documentation updates when existing documentation would become inaccurate; record them in Scope or Notes, or use `## Docs to Update` when a separate list helps.
 
-Establish the [authoring contract](QUALITY_RUBRIC.md#change-quality-pass) in these existing sections before delegation.
+Establish the [authoring contract](CHANGE_QUALITY_PASS.md) in these existing sections before delegation.
 Scope holds intent and delivery; Notes holds structure, consumers, and approved decisions; ACs/Verify hold the evidence obligations.
 No extra table columns or contract document are required.
 
@@ -101,24 +146,27 @@ These apply to every ticket unless its body overrides them.
 - **Test evidence**: record the checks and results required to verify each AC; retain red and green evidence when test-first work requires it.
 - **Mutation**: use a targeted mutation when needed to assess test sensitivity; see `tdd/MUTATION.md`.
 - **Test pattern**: `/tdd` Phase 0 picks it from the tier and the AC (`tdd/SCOPING.md`).
-- **Failure protocol**: when progress stops, leave the ticket `BUILD` or mark it `FAILED` or `BLOCKED` as appropriate, and report the failure and next action.
+- **Failure protocol**: when progress stops, the builder ends with a `BUILD` or `FAILED` result line, and its report names the failure, anything the ticket is blocked on, and the next action.
+  The orchestrator records that result on the ticket and sets `FAILED` or `BLOCKED` when one applies.
   Preserve pre-existing and other work; do not automatically revert files.
-- **Style**: plain English, one sentence per line in prose, no em dashes, no plan labels (ticket or decision ids) in committed code, comments or test names.
+- **Style**: plain English, one sentence per line in prose, no em dashes, no plan labels (ticket or decision ids) in committed code, comments, test names or commit messages.
 
 ## Integration gates
 
 A ticket with `Type: integration-gate` changes no code and verifies the integration it names.
-Create a gate when separate integration evidence is needed; a slice does not need one by default.
-Use real services or inputs when they are necessary to prove the behavior.
-State the gate's checks and required evidence in its existing AC and Verify sections.
-A gate's Verify runs the project's full suite (for example `tests/run.sh --strict`).
+Its `## Verify` holds two bash blocks: `### Evidence`, which alone decides the verdict, and `### Cleanup`.
+When to create a gate and how to plan its checks: [ticket guidance](../spec/references/ticket-template.md#integration-gates).
 Optional sections:
 
 - `## Silent Failure Detection`: a relevant check for a plausible silent failure.
 - `## Proof`: required artifacts and results when the gate needs them.
 
 Review the evidence independently when feasible; otherwise record an inline review and its limits.
-Set `Stage: COMPLETE` only after the required checks pass.
+The orchestrator passes `GATE <id>: PASS` or `GATE <id>: FAIL` to `todo.py record <dag>`.
+The gate's dependencies must already be COMPLETE.
+PASS writes `Review: PASS`, `Stage: COMPLETE` and `Completed-At`.
+FAIL writes `Review: FAIL`, leaves the gate `NEW` and halts the drive.
+A later PASS replaces FAIL; changing away from PASS refuses.
 
 ## Feature gates
 

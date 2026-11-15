@@ -445,7 +445,7 @@ w = mk_window(0, false, { mk_tab(10, 0, { DEAD }) })
 check("S14 a dead pane never breaks the notification pass", pcall(update_status, w, DEAD))
 
 
--- ---- J1..J6: jump to the next agent that needs you (Cmd+Shift+A), across tabs
+-- ---- J1..J6: jump to the next agent that needs you (Cmd+Down), across tabs
 local function key_action(key, mods)
 	for _, k in ipairs(config.keys) do
 		if k.key == key and k.mods == mods then return callback_of[k.action] end
@@ -462,8 +462,10 @@ do
 	local ok = detach and pcall(detach, {}, pane)
 	check("Cmd+Shift+N moves only the supplied pane into a new window", ok and moved == pane and calls == 1)
 end
-local jump = key_action("a", platform.mods["CMD|SHIFT"])
-check("J0 Cmd+Shift+A is bound to a callback", jump ~= nil)
+local jump = key_action("DownArrow", platform.mods["CMD"])
+check("J0 Cmd+Down is bound to a callback", jump ~= nil)
+check("J0b Cmd+Shift+A is retired and Cmd+Up stays unbound without an agent order",
+	key_action("a", platform.mods["CMD|SHIFT"]) == nil and key_action("UpArrow", platform.mods["CMD"]) == nil)
 
 if jump then
 	reset()
@@ -471,16 +473,16 @@ if jump then
 	local P2 = mk_pane(2, { agent_status = "done:" .. (os.time() - 50) })
 	local P3 = mk_pane(3, { agent_status = "waiting:" .. (os.time() - 10) })
 	local P4 = mk_pane(4, { agent_status = "waiting:" .. (os.time() - 40) })
-	local tA, tB = mk_tab(10, 0, { A, P2 }), mk_tab(11, 0, { P3, P4 })
-	w = mk_window(0, true, { tA, tB })
+	local tab_a, tab_b = mk_tab(10, 0, { A, P2 }), mk_tab(11, 0, { P3, P4 })
+	w = mk_window(0, true, { tab_a, tab_b })
 	jump(w, A)
 	check("J1 goes to the oldest waiting pane, switching tabs first", activated[1] == "tab11" and activated[2] == "pane4", table.concat(activated, ","))
 
 	reset()
 	A = mk_pane(1, {})
 	P2 = mk_pane(2, { agent_status = "done:" .. (os.time() - 50) })
-	tA = mk_tab(10, 0, { A, P2 })
-	w = mk_window(0, true, { tA })
+	tab_a = mk_tab(10, 0, { A, P2 })
+	w = mk_window(0, true, { tab_a })
 	jump(w, A)
 	check("J2 falls back to a finished pane when nothing is waiting", activated[2] == "pane2", table.concat(activated, ","))
 
@@ -488,8 +490,8 @@ if jump then
 	A = mk_pane(1, {})
 	P2 = mk_pane(2, { agent_status = "done:" .. (os.time() - 50) })
 	P3 = mk_pane(3, { agent_status = "error:" .. (os.time() - 10) })
-	tA = mk_tab(10, 0, { A, P2, P3 })
-	w = mk_window(0, true, { tA })
+	tab_a = mk_tab(10, 0, { A, P2, P3 })
+	w = mk_window(0, true, { tab_a })
 	jump(w, A)
 	check("J2b a failed pane comes before a finished one", activated[2] == "pane3", table.concat(activated, ","))
 
@@ -497,31 +499,31 @@ if jump then
 	A = mk_pane(1, { agent_status = "waiting:" .. os.time() })
 	P2 = mk_pane(2, { agent_status = "waiting:" .. os.time() })
 	globals["seen_2"] = P2.vars.agent_status
-	tA = mk_tab(10, 0, { A, P2 })
-	w = mk_window(0, true, { tA })
+	tab_a = mk_tab(10, 0, { A, P2 })
+	w = mk_window(0, true, { tab_a })
 	jump(w, A)
 	check("J3 skips the focused pane and panes already seen", #activated == 0, table.concat(activated, ","))
 
 	reset()
 	A = mk_pane(1, {})
-	tA = mk_tab(10, 0, { A })
-	w = mk_window(0, true, { tA })
+	tab_a = mk_tab(10, 0, { A })
+	w = mk_window(0, true, { tab_a })
 	check("J4 nothing to jump to is a quiet no-op", pcall(jump, w, A) and #activated == 0, #activated)
 
 	reset()
 	A = mk_pane(1, {})
 	local DEADP = mk_pane(2, {}, { dead = true })
 	P3 = mk_pane(3, { agent_status = "waiting:" .. os.time() })
-	tA = mk_tab(10, 0, { A, DEADP, P3 })
-	w = mk_window(0, true, { tA })
+	tab_a = mk_tab(10, 0, { A, DEADP, P3 })
+	w = mk_window(0, true, { tab_a })
 	pcall(jump, w, A)
 	check("J5 a dead pane in the tab does not stop the jump", activated[2] == "pane3", table.concat(activated, ","))
 
 	reset()
 	A = mk_pane(1, {})
 	P2 = mk_pane(2, { agent_status = "waiting:" .. (os.time() - 5) })
-	tA = mk_tab(10, 0, { A, P2 })
-	w = mk_window(0, true, { tA })
+	tab_a = mk_tab(10, 0, { A, P2 })
+	w = mk_window(0, true, { tab_a })
 	jump(w, A)
 	activated = {}
 	jump(w, P2)
@@ -571,7 +573,7 @@ if help then
 	check("H5 WezTerm defaults include new-tab and copy-mode actions", has("New tab, in the same directory") and has("Copy mode"), #lines)
 	if platform.is_mac then
 		-- macOS modifier order: control, option, shift, command.
-		check("H6m Mac rows use glyphs in macOS order", has("⇧⌘D", "Split stacked") and has("⇧⌘A", "waiting")
+		check("H6m Mac rows use glyphs in macOS order", has("⇧⌘D", "Split stacked") and has("⌘↓", "waiting")
 			and has("⌥⌘←") and has("⇧⌘⏎") and has("⌘T") and has("⌃⇧X"), #lines)
 	end
 	-- every binding in config.keys must be explained: same count of non-default rows. Windows
@@ -833,48 +835,86 @@ end
 -- Paths under /work/ are git repos; `treehouse` answers each lease request. Discovery is forced
 -- too: on Windows the Mac candidate paths cannot exist, which would tie the test to a local install.
 -- Returns the function that restores the real process runner and discovery.
-local native_python = platform.is_windows and "python" or "python3"
+-- The interpreter the config names (platform.lua) and the one this host can actually run the policy
+-- with: dt up installs the former, so the suite treats it as present unless a case says otherwise.
+local native_python, host_python = platform.python, platform.is_windows and "python" or "python3"
+local runtime_missing = false
 local function mock_lease_pool(cwd, treehouse)
 	local run = wezterm.run_child_process
 	local util = require("util")
-	local find_bin = util.find_bin
+	local find_bin, exists = util.find_bin, util.exists
 	util.find_bin = function(candidates)
 		if candidates[1] and candidates[1]:find("treehouse", 1, true) then return candidates[1] end
 		return find_bin(candidates)
 	end
+	util.exists = function(path)
+		if path == native_python then return not runtime_missing end
+		return exists(path)
+	end
 	wezterm.run_child_process = function(args)
 		local line = table.concat(args, " ")
+		if args[3] == "--repository-root" then
+			local root = cwd:find("^/work/") and wezterm.json_encode(cwd) or "null"
+			if args[5] ~= "--holder" then return true, root, "" end
+			-- The lease label comes from the real script, so E3c checks the prefix it owns.
+			local ok, holder, err = run({ host_python, args[2], "--holder" })
+			check("the lease script prints a holder label", ok, err)
+			return true, root .. "\n" .. (holder or ""), ""
+		end
 		if args[3] == "--native-argv" then
-			return run({ native_python, args[2], args[3], args[4], args[5] })
+			-- The GUI hangs on an executable that is missing, so the platform python is load-bearing.
+			check("native argv uses the platform python", args[1] == native_python, args[1])
+			return run({ host_python, args[2], args[3], args[4], args[5] })
 		end
 		if line:find("rev-parse --is-inside-work-tree", 1, true) then
 			if cwd:find("^/work/") then return true, "true\n", "" end
 			return false, "", "fatal: not a git repository (or any of the parent directories): .git"
 		end
 		if line:find("branch --show-current", 1, true) then return true, "main\n", "" end
-		if line:find("treehouse", 1, true) then return treehouse() end
+		if line:find("treehouse", 1, true) then return treehouse(args) end
 		return false, "", "unexpected: " .. line
 	end
 	return function()
 		wezterm.run_child_process = run
-		util.find_bin = find_bin
+		util.find_bin, util.exists = find_bin, exists
 	end
+end
+
+-- Background sweeps of idle pool leases started for `cwd` (wezterm.background_child_process is
+-- recorded in `clears`).
+local function sweeps(cwd)
+	local n = 0
+	for _, args in ipairs(clears) do
+		if args[3] == "--sweep" and args[4] == cwd then n = n + 1 end
+	end
+	return n
+end
+
+-- The lease label every frontend uses; the sweep returns only leases carrying it.
+local function labelled(args)
+	for i, arg in ipairs(args) do
+		if arg == "--lease-holder" then return (args[i + 1] or ""):find("^bootstrap%-fanout%-%x+$") ~= nil end
+	end
+	return false
 end
 
 -- ---- E1..E3: the clone shortcut starts a worktree; outside a git repo it clones in place and says so
 local clone_e = key_action("e", platform.mods.CMD)
 check("E0 the platform clone shortcut is bound to a callback", clone_e ~= nil)
 if clone_e then
-	local function run_clone(cwd, treehouse_ok, treehouse_out, treehouse_err, dimensions, action)
+	local lease_args
+	local function run_clone(cwd, treehouse_ok, treehouse_out, treehouse_err, dimensions, action, argv)
 		local ran_treehouse = false
-		local restore = mock_lease_pool(cwd, function()
+		lease_args = nil
+		local restore = mock_lease_pool(cwd, function(args)
 			ran_treehouse = true
+			lease_args = args
 			return treehouse_ok, treehouse_out, treehouse_err
 		end)
 		reset()
 		local p = mk_pane(1, {})
 		function p:get_dimensions() return dimensions or { cols = 160, viewport_rows = 44 } end
-		function p:get_foreground_process_info() return { argv = { "claude" } } end
+		function p:get_foreground_process_info() return { argv = argv or { "claude" } } end
 		function p:get_current_working_dir() return { file_path = cwd } end
 		local win = mk_window(0, true, {})
 		win.performed = {}
@@ -887,20 +927,45 @@ if clone_e then
 	local win, ran = run_clone("/tmp/notes", false, "", "not in a git or jj repository: git rev-parse --show-toplevel: fatal: not a git repository")
 	local msg = win.toasts[1] and win.toasts[1].message or ""
 	check("E1 outside a git repo it still splits", #win.performed == 1, #win.performed)
-	check("E1b and toasts a short plain message", #win.toasts == 1 and msg:find("Not a git repo", 1, true) ~= nil, msg)
+	local plain_split = splits[win.performed[1][1]]
+	check("E1b and relaunches the program in the same directory", plain_split and plain_split.command
+		and plain_split.command.cwd == "/tmp/notes" and plain_split.command.args ~= nil and #win.toasts == 0)
 	check("E1c without git's raw error text", msg:find("fatal", 1, true) == nil and msg:find("rev-parse", 1, true) == nil, msg)
 	check("E1d and does not ask treehouse for a lease", not ran)
+	check("E1e and sweeps no pool", #clears == 0, #clears)
+
+	win = run_clone("/tmp/notes", false, "", "", nil, nil, { "codex", "resume", "source-session" })
+	local resumed = splits[win.performed[1][1]]
+	check("A plain-directory clone still rejects unsafe saved-session replay", resumed and resumed.command
+		and resumed.command.args == nil and #win.toasts == 1)
 
 	win = run_clone("/work/myrepo", false, "", "pool exhausted")
 	msg = win.toasts[1] and win.toasts[1].message or ""
 	check("E2 a real lease failure inside a repo keeps its reason", msg:find("pool exhausted", 1, true) ~= nil, msg)
 	local failed = splits[win.performed[1][1]]
 	check("E2b and does not relaunch the agent in the same checkout", failed and failed.command and failed.command.args == nil, failed and failed.command and tostring(failed.command.args))
+	check("E2c and still sweeps idle leases, which is what frees an exhausted pool", sweeps("/work/myrepo") == 1, #clears)
 
 	win = run_clone("/work/myrepo", true, "/work/pool/wt1\n", "")
 	check("E3 a successful lease splits without a toast", #win.performed == 1 and #win.toasts == 0, #win.toasts)
 	local ok_split = splits[win.performed[1][1]]
 	check("E3b and relaunches the program in the leased worktree", ok_split and ok_split.command and ok_split.command.args ~= nil and ok_split.command.cwd == "/work/pool/wt1", ok_split and ok_split.command and tostring(ok_split.command.cwd))
+	check("E3c the lease carries the clone label the sweep recognises", lease_args and labelled(lease_args), lease_args and table.concat(lease_args, " "))
+	check("E3d and one background sweep follows the split", sweeps("/work/myrepo") == 1 and #clears == 1, #clears)
+	check("E3e the sweep runs the platform python on the lease policy", clears[1] and clears[1][1] == native_python
+		and clears[1][2]:find("program_clone_lease.py", 1, true) ~= nil, clears[1] and table.concat(clears[1], " "))
+
+	if platform.is_mac then
+		runtime_missing = true
+		win, ran = run_clone("/work/myrepo", true, "/work/pool/wt1\n", "")
+		runtime_missing = false
+		msg = win.toasts[1] and win.toasts[1].message or ""
+		check("E3f without the tooling interpreter a clone opens a shell and says how to install it",
+			#win.performed == 1 and not ran and msg:find("dt up python%-tooling") ~= nil, msg)
+		local shell_split = splits[win.performed[1][1]]
+		check("E3g and never relaunches the agent in the checkout", shell_split and shell_split.command
+			and shell_split.command.args == nil and shell_split.command.cwd == "/work/myrepo")
+	end
 
 	for _, case in ipairs({
 		{ name = "narrow", dims = { cols = 2, viewport_rows = 44 }, action = clone_e },
@@ -918,10 +983,12 @@ if clone_e then
 	wsl.is_pane = function() return true end
 	wsl.foreground = function() return { "omp" } end
 	wsl.state = function() return nil end
-	wsl.call = function(operation)
+	local bridge_sweeps = {}
+	wsl.call = function(operation, ...)
 		if operation == "clone" then
 			return true, wezterm.json_encode({ lease = "/work/pool/wt1", cwd = "/work/pool/wt1/src", argv = { "omp" } }), ""
 		end
+		if operation == "sweep" then bridge_sweeps[#bridge_sweeps + 1] = { ... }; return true, "", "" end
 		return false, "", "unexpected"
 	end
 	win = run_clone("/work/myrepo/src", true, "", "")
@@ -929,6 +996,8 @@ if clone_e then
 	local script = ok_split and ok_split.command and ok_split.command.args and ok_split.command.args[3]
 	check("WSL clone pins the leased subdirectory before starting the app",
 		script and script:find("cd -- " .. wezterm.shell_quote_arg("/work/pool/wt1/src") .. " && ", 1, true) == 1, script)
+	check("WSL clone sweeps its Linux pool through the bridge, once, by source pane, never a native python",
+		#bridge_sweeps == 1 and bridge_sweeps[1][1] == 1 and #clears == 0, #bridge_sweeps .. " " .. #clears)
 	wsl.is_pane, wsl.foreground, wsl.call, wsl.state = old_is_pane, old_foreground, old_call, old_state
 
 	-- E4: On Mac, a mux-server pane reports no process, so recover its program from the tty's
@@ -988,7 +1057,7 @@ if fan then
 			local child = mk_pane(next_id, {})
 			child.opts = opts
 			-- A new WSL pane has not published its working directory yet.
-			function child:get_current_working_dir() return nil end
+			child.get_current_working_dir = function() return nil end
 			attach_split(child)
 			self.splits[#self.splits + 1] = child
 			activated[#activated + 1] = "pane" .. child.id
@@ -1044,11 +1113,13 @@ if fan then
 	check("F4 each agent cell gets its own leased worktree", distinct_n == #split_opts and not distinct["/work/myrepo"], distinct_n .. "/" .. #split_opts)
 	check("F4b one lease per new program", lease_calls == #split_opts, lease_calls)
 	check("F4c a fully leased fan-out does not toast", #win.toasts == 0, #win.toasts)
+	check("F4d one sweep after the whole grid, never one per cell", sweeps("/work/myrepo") == 1 and #clears == 1, #clears)
 	check("F3 focus returns to the original pane after the splits", activated[#activated] == "pane1", activated[#activated])
 
 	origin = run_fan(300, 44, { "-zsh" }, "/work/myrepo")
 	split_opts = {}; collect(origin)
 	check("F5 a bare shell fans out in place without leases", lease_calls == 0 and count(function(o) return o.cwd == "/work/myrepo" and o.args == nil end) == #split_opts, lease_calls)
+	check("F5b and without a sweep", #clears == 0, #clears)
 
 	local total = #split_opts
 	origin, win = run_fan(300, 44, { "claude" }, "/work/myrepo", 1)
@@ -1057,11 +1128,14 @@ if fan then
 	check("F6b only the leased cell runs the agent", count(runs_claude) == 1 and count(function(o) return o.cwd == "/work/pool/wt1" end) == 1, count(runs_claude))
 	check("F6c the rest are plain shells in the source folder", count(function(o) return o.cwd == "/work/myrepo" and o.args == nil end) == total - 1)
 	check("F6d and the reason is toasted once", #win.toasts == 1 and win.toasts[1].message:find("pool exhausted", 1, true) ~= nil, #win.toasts)
+	check("F6e and the exhausted pool gets one sweep", sweeps("/work/myrepo") == 1 and #clears == 1, #clears)
 
 	origin, win = run_fan(300, 44, { "claude" }, "/tmp/notes")
 	split_opts = {}; collect(origin)
-	check("F7 an agent outside a repo fans out as shells that say so", lease_calls == 0 and count(runs_claude) == 0 and #split_opts == total
-		and #win.toasts == 1 and win.toasts[1].message:find("Not a git repo", 1, true) ~= nil, count(runs_claude) .. " " .. #win.toasts)
+	check("F7 an agent outside a repo fans out in place without leases", lease_calls == 0
+		and count(function(o) return runs_claude(o) and o.cwd == "/tmp/notes" end) == total
+		and #split_opts == total and #win.toasts == 0, count(runs_claude) .. " " .. #win.toasts)
+	check("F7b and without a sweep", #clears == 0, #clears)
 	origin, win = run_fan(300, 44, { "claude" }, nil)
 	split_opts = {}; collect(origin)
 	check("F8 unknown cwd never relaunches the agent without a lease", #split_opts == total and count(runs_claude) == 0
@@ -1111,11 +1185,17 @@ if fan then
 	-- Every WSL program subdivision uses the shared owned-lease transaction.
 	local wsl = require("wsl")
 	local old_is_pane, old_foreground, old_call = wsl.is_pane, wsl.foreground, wsl.call
-	local allocations = 0
+	local allocations, bridge_sweeps = 0, 0
 	wsl.is_pane = function() return true end
 	wsl.foreground = function() return { "claude" } end
 	wsl.call = function(operation, source)
-		assert(operation == "clone" and source == 1, "each lease must come from the original source")
+		assert(source == 1, "each bridge call names the original source pane")
+		if operation == "sweep" then
+			assert(allocations == 7, "the sweep follows the grid's own leases")
+			bridge_sweeps = bridge_sweeps + 1
+			return true, "", ""
+		end
+		assert(operation == "clone", "each lease must come from the original source")
 		allocations = allocations + 1
 		return true, wezterm.json_encode({ lease = "/work/lease" .. allocations, cwd = "/work/lease" .. allocations .. "/src", argv = { "claude" } })
 	end
@@ -1129,6 +1209,7 @@ if fan then
 		leases[opts.cwd] = true
 	end
 	check("WSL fan-out allocates once per new program", allocations == #split_opts and allocations == 7, allocations)
+	check("WSL fan-out sweeps its Linux pool once through the bridge, never a native python", bridge_sweeps == 1 and #clears == 0, bridge_sweeps .. " " .. #clears)
 	local returned
 	wsl.call = function(operation, payload)
 		if operation == "return" then returned = wezterm.json_parse(payload); return true end
@@ -1181,7 +1262,7 @@ reset()
 A = mk_pane(1, {})
 B = mk_pane(2, {})
 t1 = mk_tab(10, 0, { A, B })
-local txt = title_of(format_tab(tab_info(t1, A, false), {}, { {}, {}, {} }, {}, false, 60))
+txt = title_of(format_tab(tab_info(t1, A, false), {}, { {}, {}, {} }, {}, false, 60))
 check("U6 a background tab counts its own panes, not the active tab's", txt:find("\u{b7}2", 1, true) ~= nil
 	and txt:find("\u{b7}3", 1, true) == nil, txt)
 local solo_tab = mk_tab(11, 0, { A })
@@ -1326,24 +1407,24 @@ if require("platform").is_mac then
 	if click then
 		-- Drives the production open-uri handler the way WezTerm does when the click lands on a link.
 		local function click_link(mods)
-			local w = { toasts = 0 }
-			function w:keyboard_modifiers() return mods end
-			function w:perform_action() self.result = handlers["open-uri"](self, {}, "https://example.com/docs") end
-			function w:copy_to_clipboard(text) self.copied = text end
-			function w:toast_notification() self.toasts = self.toasts + 1 end
+			local link_win = { toasts = 0 }
+			function link_win:keyboard_modifiers() return mods end
+			function link_win:perform_action() self.result = handlers["open-uri"](self, {}, "https://example.com/docs") end
+			function link_win:copy_to_clipboard(text) self.copied = text end
+			function link_win:toast_notification() self.toasts = self.toasts + 1 end
 			selection_action, selection_action_mode = nil, nil
-			local ok, err = pcall(click, w, {})
+			local ok, err = pcall(click, link_win, {})
 			check("V14 plain click callback runs without error (" .. mods .. ")", ok, tostring(err))
-			return w
+			return link_win
 		end
-		local w = click_link("NONE")
+		local clicked = click_link("NONE")
 		check("V15 plain click completes the selection to clipboard and primary",
 			selection_action == "CompleteSelectionOrOpenLinkAtMouseCursor" and selection_action_mode == "ClipboardAndPrimarySelection",
 			tostring(selection_action) .. " " .. tostring(selection_action_mode))
-		check("V16 plain click on a link copies it and opens nothing", w.copied == "https://example.com/docs" and w.result == false and w.toasts == 1,
-			tostring(w.copied))
-		w = click_link("SUPER")
-		check("V17 Cmd+click on a link leaves it to WezTerm's opener", w.copied == nil and w.result == nil)
+		check("V16 plain click on a link copies it and opens nothing", clicked.copied == "https://example.com/docs" and clicked.result == false and clicked.toasts == 1,
+			tostring(clicked.copied))
+		clicked = click_link("SUPER")
+		check("V17 Cmd+click on a link leaves it to WezTerm's opener", clicked.copied == nil and clicked.result == nil)
 	end
 	for _, streak in ipairs({ 2, 3 }) do
 		local copy = multi[streak] and callback_of[multi[streak].action]
@@ -1406,6 +1487,8 @@ for _, message in ipairs(closed_logs) do
 		message:find("receiving from an empty and closed channel", 1, true) ~= nil, message)
 end
 
+check("typing keeps the scroll position", config.scroll_to_bottom_on_input == false)
+
 do
 	local save = key_action("s", platform.mods["CMD|SHIFT"])
 	check("scrollback shortcut invokes a callback", save ~= nil)
@@ -1431,7 +1514,7 @@ do
 		end
 		local ok, err = pcall(save, window, pane)
 		check("scrollback export runs", ok, err)
-		local prefix = home .. "/.handoff/scrollback-"
+		local prefix = home .. "/.agent-local/handoff/scrollback-"
 		check("scrollback clipboard contains the absolute saved path",
 			window.copied and window.copied:sub(1, #prefix) == prefix
 				and window.copied:match("scrollback%-%d+%-%d+%.txt$") ~= nil, window.copied)
@@ -1450,29 +1533,32 @@ do
 		check("failed scrollback write leaves the clipboard alone", ok and window.copied == nil, err)
 		check("failed scrollback write reports the error",
 			#window.toasts == 1 and window.toasts[1].message:find("disk full", 1, true) ~= nil)
-		local listed, paths = pcall(wezterm.read_dir, home .. "/.handoff")
+		local listed, paths = pcall(wezterm.read_dir, home .. "/.agent-local/handoff")
 		if listed then
 			for _, path in ipairs(paths) do os.remove(path) end
 		end
 		if platform.is_windows then
 			wezterm.run_child_process({ "cmd.exe", "/c", "rmdir", "/s", "/q", home })
 		else
-			wezterm.run_child_process({ "rmdir", home .. "/.handoff", home })
+			wezterm.run_child_process({ "rmdir", home .. "/.agent-local/handoff", home .. "/.agent-local", home })
 		end
 	end
 end
 
 -- ---- G1..G4: closing an agent pane asks the agent to exit first; other panes close at once
 do
-	local panes = require("panes")
-	check("G1 claude, codex and npm codex are agents",
-		panes.agent_exit_command({ "claude", "--resume" }) == "/exit"
-		and panes.agent_exit_command({ "/opt/homebrew/bin/codex" }) == "/quit"
-		and panes.agent_exit_command({ "node", "/usr/lib/node_modules/@openai/codex/bin/codex.js" }) == "/quit"
-		and panes.agent_exit_command("claude --append-system-prompt be terse") == "/exit")
-	check("G2 shells and other programs are not agents",
-		panes.agent_exit_command({ "zsh" }) == nil and panes.agent_exit_command(nil) == nil
-		and panes.agent_exit_command({ "vim", "claude" }) == nil)
+	local panes_mod = require("panes")
+	check("G1 claude, codex, npm codex and devin are agents",
+		panes_mod.agent_exit_command({ "claude", "--resume" }) == "/exit"
+		and panes_mod.agent_exit_command({ "/opt/homebrew/bin/codex" }) == "/quit"
+		and panes_mod.agent_exit_command({ "node", "/usr/lib/node_modules/@openai/codex/bin/codex.js" }) == "/quit"
+		and panes_mod.agent_exit_command({ "devin" }) == "/exit"
+		and panes_mod.agent_exit_command("claude --append-system-prompt be terse") == "/exit")
+	check("G2 shells, other programs and devin acp are not agents",
+		panes_mod.agent_exit_command({ "zsh" }) == nil and panes_mod.agent_exit_command(nil) == nil
+		and panes_mod.agent_exit_command({ "devin", "acp" }) == nil
+		and panes_mod.agent_exit_command({ "devin", "acp", "--agent-type", "codemap" }) == nil
+		and panes_mod.agent_exit_command({ "vim", "claude" }) == nil)
 	local close = key_action("w", platform.mods.CMD)
 	check("G3 the close shortcut is a callback", close ~= nil)
 	if close then

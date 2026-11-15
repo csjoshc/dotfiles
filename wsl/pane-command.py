@@ -7,14 +7,21 @@ import sys
 from pathlib import Path
 
 import procinfo
+from herdr_backend import Client, active
 
 
-def foreground(pane):
-    if not re.fullmatch(r'%\d+', pane):
-        raise ValueError('invalid pane id')
-    pid = int(subprocess.check_output(['tmux', 'display-message', '-p', '-t', pane,
-                                       '#{pane_pid}'], text=True).strip())
+def foreground(pane, env=None):
+    env = os.environ if env is None else env
+    if active(env):
+        pid = Client(env).process_id(pane)
+    else:
+        if not re.fullmatch(r'%\d+', pane):
+            raise ValueError('invalid pane id')
+        pid = int(subprocess.check_output(['tmux', 'display-message', '-p', '-t', pane,
+                                           '#{pane_pid}'], text=True).strip())
     source = procinfo.stat(pid)
+    if active(env) and source.uid != os.getuid():
+        raise ValueError('Herdr process belongs to another user')
     pgid = source.tpgid
     if pgid <= 0:
         raise ValueError('pane has no foreground process group')

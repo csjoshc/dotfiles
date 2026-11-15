@@ -13,6 +13,7 @@ import sys
 import tempfile
 import time
 from pathlib import Path
+from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from fixtures.image import create_image
@@ -83,7 +84,7 @@ def tmux(fixture, *argv):
 
 
 def observe(directory, fixture):
-    empty = dict(panes=[], all_panes=[], workers=[], exports=[], active=None)
+    empty: dict[str, Any] = dict(panes=[], all_panes=[], workers=[], exports=[], active=None)
     if not Path(fixture['socket']).exists():
         return empty  # A real typed launch may not have created its server yet.
     clients = tmux(fixture, 'list-clients', '-F', '#{client_name}\t#{session_name}\t#{window_id}\t#{pane_id}').splitlines()
@@ -108,7 +109,7 @@ def observe(directory, fixture):
         receipt = json.loads(path.read_text())
         if receipt.get('nonce') == fixture['nonce'] and not receipt.get('stopped_at') and Path('/proc', str(receipt['pid'])).exists():
             receipts.append(receipt)
-    exports = [dict(path=str(path), text=path.read_text()) for path in Path(fixture['repo']).glob('.handoff/*.txt')]
+    exports = [dict(path=str(path), text=path.read_text()) for path in Path(fixture['repo']).glob('.agent-local/handoff/*.txt')]
     sessions = tmux(fixture, 'list-sessions', '-F', '#{session_id}\t#{session_name}').splitlines()
     return dict(client=client, session=session, sessions=sessions, active=active, window=window,
                 panes=[row for row in panes if row['window'] == window], all_panes=panes,
@@ -144,11 +145,8 @@ def worker(directory, fixture):
     import tty
     if not os.environ.get('TMUX') or not os.isatty(0):
         raise ValueError('Macro recorder requires its real tmux PTY')
-    request = json.loads((directory / 'request.json').read_text(encoding='utf-8-sig'))
-    wezterm = request['frontend'] == 'WezTerm'
     value = dict(nonce=fixture['nonce'], pid=os.getpid(), tty=os.ttyname(0), cwd=os.getcwd(),
-                 profile=os.environ.get('WEZTERM_WSL_BRIDGE' if wezterm else 'WT_PROFILE_ID'),
-                 pane_session=os.environ.get('WEZTERM_PANE' if wezterm else 'WT_SESSION'),
+                 profile=os.environ.get('WEZTERM_WSL_BRIDGE'), pane_session=os.environ.get('WEZTERM_PANE'),
                  pane=os.environ['TMUX_PANE'], argv=sys.argv, data_hex='',
                  head=command(['git', 'rev-parse', 'HEAD']),
                  common=command(['git', 'rev-parse', '--path-format=absolute', '--git-common-dir']),

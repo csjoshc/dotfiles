@@ -1,10 +1,11 @@
 """The layering in bootstrap.sh: base, then the skills repo, then registered packs, then the agent-sync call-out.
 
-Covers lib/packs.sh and work_template/. The dry run, the fresh-home add, the skills dry run and one refusal
+Covers utils/lib/packs.sh and work_template/. The --wezterm dry run, the fresh-home add, the skills dry run and one refusal
 run bootstrap.sh; the rest call what its phase 3 calls, in a clone of conftest.py's sandbox. All use a
 throwaway HOME with its stubs; nothing real is touched.
 """
 
+import json
 import os
 import re
 import shutil
@@ -15,11 +16,11 @@ import pytest
 
 REPO = Path(__file__).resolve().parents[2]
 # bootstrap.sh's shell options and the libraries it sources before phase 3, so a pack fails as it would there.
-PACKS = 'set -euo pipefail; STAMP=none INCOMPLETE=0; for f in common secrets packs; do . "$REPO/lib/$f.sh"; done; '
+PACKS = 'set -euo pipefail; STAMP=none INCOMPLETE=0; for f in common packs; do . "$REPO/utils/lib/$f.sh"; done; '
 
 
 class Phase3:
-    """lib/packs.sh in a sandbox clone, run as the user of one HOME there."""
+    """utils/lib/packs.sh in a sandbox clone, run as the user of one HOME there."""
 
     def __init__(self, box) -> None:
         self.box, self.home = box, box.home("h")
@@ -33,12 +34,12 @@ class Phase3:
                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=300)
 
     def add(self, pack: Path, order: str = "50") -> subprocess.CompletedProcess[str]:
-        """What `--add-pack <pack> --order <order>` runs."""
+        """What `dt pack add <pack> --order <order>` runs before its setup."""
         return self.run('pack_add "$1" "$2" && packs_install_all', str(pack), order)
 
 
-def add_with_bootstrap(lib: Phase3, pack: Path, order: str) -> subprocess.CompletedProcess[str]:
-    return lib.box.result(lib.home, "--add-pack", str(pack), "--order", order)
+def add_with_dt(lib: Phase3, pack: Path, order: str) -> subprocess.CompletedProcess[str]:
+    return lib.box.dt(lib.home, "pack", "add", str(pack), "--order", order)
 
 
 def new_pack(root: Path, name: str) -> Path:
@@ -72,26 +73,38 @@ def acme(tmp_path) -> Path:
     return pack
 
 
-def test_a_dry_run_registers_and_links_nothing_but_plans_the_links(sandbox, acme):
-    h = sandbox.home("h")
-    out = sandbox.run(h, "--add-pack", str(acme), "--dry-run")
+def test_a_dry_run_registers_and_links_nothing_but_plans_the_links(lib, acme):
+    h = lib.home
+    out = lib.run('pack_add "$1" "$2" && packs_install_all', str(acme), "50", dry=True).stdout
     assert not (h / ".config/bootstrap").exists(), "no registry entry"
     assert not (h / ".zshrc.d/50-acme-pack-example.zsh").is_symlink()
     assert has_line(r"^link .*50-acme-pack-example\.zsh", out), out
-    assert not has_line(r"wezterm@nightly|WezTerm installed", out), out
-    out = sandbox.run(h, "--add-pack", str(acme), "--wezterm", "--dry-run")
+
+
+def test_a_dry_run_through_dt_plans_the_new_packs_links(sandbox, acme):
+    h = sandbox.home("p")
+    out = sandbox.dt(h, "pack", "add", str(acme), "--dry-run").stdout
+    assert not (h / ".config/bootstrap").exists(), "no registry entry"
+    assert has_line(r"^link .*50-acme-pack-example\.zsh", out), out
+    assert "packs: none registered" not in out, out
+
+
+def test_the_wezterm_flag_plans_its_install_alongside_a_pack(sandbox, acme):
+    out = sandbox.dt(sandbox.home("w"), "pack", "add", str(acme), "--wezterm", "--dry-run").stdout
     assert has_line(r"wezterm@nightly|WezTerm installed", out), out
+    # A whole-installer run: only bootstrap.sh decides whether WezTerm is planned.
+    out = sandbox.dt(sandbox.home("n"), "pack", "add", str(acme), "--dry-run").stdout
+    assert not has_line(r"wezterm@nightly|WezTerm installed", out), out
 
 
 def test_adding_a_pack_links_each_piece_into_its_drop_in_point(sandbox, acme):
     # Installed, so harness/ creates and gates the pack's Claude profile.
     sandbox.stub("claude", "exit 0")
     h = sandbox.home("h")
-    sandbox.run(h, "--add-pack", str(acme))
+    sandbox.dt(h, "pack", "add", str(acme))
     links = {
         ".config/bootstrap/packs.d/50-acme-pack": acme,
         ".zshrc.d/50-acme-pack-example.zsh": acme / "shell/example.zsh",
-        ".config/secrets/templates.d/50-acme-pack-work.env.example": acme / "secrets/work.env.example",
         ".secrets/mcp.d/50-acme-pack-mcp.example.json": acme / "mcp/mcp.example.json",
         ".config/bootstrap/harness.d/50-acme-pack-profiles.json": acme / "harness/profiles.json",
         ".config/wezterm/local.lua": acme / "wezterm/local.lua",
@@ -105,9 +118,7 @@ def test_adding_a_pack_links_each_piece_into_its_drop_in_point(sandbox, acme):
     email = subprocess.run(["git", "config", "--file", str(local), "--get", "user.email"],
                            capture_output=True, text=True, timeout=30, check=False).stdout
     assert email == "", "the identity example is inert"
-    out = sandbox.run(h, "--secrets")
-    assert "EXAMPLE_TOKEN: empty" in out, out
-    assert oct((h / ".config/secrets/work.env").stat().st_mode & 0o777) == "0o600"
+    assert not os.path.lexists(h / ".config/secrets/templates.d"), "a pack declares no secret names; bindings do"
 
 
 @pytest.mark.slow
@@ -130,6 +141,7 @@ def test_a_failing_pack_brew_only_warns(lib, acme):
     assert has_line(r"^WARN .*brew bundle failed for acme-pack", result.stdout), result.stdout
 
 
+@pytest.mark.slow
 def test_private_skills_stay_in_the_pack(lib, acme):
     out = lib.add(acme).stdout
     assert has_line(r"skills: reconcile .*native", out), out
@@ -150,8 +162,8 @@ def test_packs_install_in_order_and_a_new_order_replaces_the_entry(lib, tmp_path
 
 
 @pytest.mark.parametrize("folder, order, reason, add", [
-    # Through bootstrap.sh once, so its `pack_add ... || exit 1` keeps a test.
-    pytest.param("Nope", "50", "is not a directory", add_with_bootstrap, marks=pytest.mark.e2e, id="missing-folder"),
+    # Through dt once, so a refused registration is shown to have stopped before the setup.
+    pytest.param("Nope", "50", "is not a directory", add_with_dt, marks=pytest.mark.e2e, id="missing-folder"),
     pytest.param("BadName", "50", "must be lowercase", Phase3.add, id="uppercase-name"),
     pytest.param("alpha", "5", "--order must be two digits", Phase3.add, id="one-digit-order"),
 ])
@@ -191,9 +203,51 @@ def test_removing_a_pack_drops_its_links_and_keeps_the_folder(lib, tmp_path):
     assert result.returncode != 0 and "is not registered" in result.stdout, result.stdout
 
 
+@pytest.mark.slow
+def test_the_packs_check_flags_a_repo_scoped_server_left_in_a_user_scope_config(lib):
+    store, cursor = lib.home / ".secrets", lib.home / ".cursor/mcp.json"
+    store.mkdir(exist_ok=True)
+    cursor.parent.mkdir()
+    (store / "mcp.json").write_text(json.dumps({"mcpServers": {"example": {"command": "/bin/sh", "scope": "repo"}}}))
+    cursor.write_text(json.dumps({"mcpServers": {"example": {"command": "/bin/sh"}}}))
+    status = lib.box.check(lib.home, "packs")
+    assert status.returncode == 1, status.stdout
+    assert f"DRIFT    repo-mcp: {cursor}: repo-scoped example " in status.stdout, status.stdout
+    cursor.write_text(json.dumps({"mcpServers": {}}))
+    status = lib.box.check(lib.home, "packs")
+    assert status.returncode == 0 and "DRIFT" not in status.stdout, status.stdout
+
+
+@pytest.mark.slow
+def test_the_packs_check_leaves_claude_desktop_and_vs_code_to_their_owner(lib):
+    # Neither app gets a rendered project file, so a server kept there is a choice, not a leftover.
+    store, support = lib.home / ".secrets", lib.home / "Library/Application Support"
+    store.mkdir(exist_ok=True)
+    (store / "mcp.json").write_text(json.dumps({"mcpServers": {"example": {"command": "/bin/sh", "scope": "repo"}}}))
+    for rel, key in (("Claude/claude_desktop_config.json", "mcpServers"), ("Code/User/mcp.json", "servers")):
+        (support / rel).parent.mkdir(parents=True)
+        (support / rel).write_text(json.dumps({key: {"example": {"command": "/bin/sh"}}}))
+    status = lib.box.check(lib.home, "packs")
+    assert status.returncode == 0 and "DRIFT" not in status.stdout, status.stdout
+
+
+def test_a_folder_that_is_not_a_git_repo_can_be_registered(lib, tmp_path):
+    folder = tmp_path / "repos parent"
+    folder.mkdir()
+    result = lib.run('repo_add "$1"', str(folder))
+    assert result.returncode == 0, result.stdout
+    link = lib.home / ".config/bootstrap/repos.d/repos parent"
+    assert link.is_symlink() and link.samefile(folder)
+    result = lib.run('repo_add "$1"', str(tmp_path / "absent"))
+    assert result.returncode != 0 and "is not a directory" in result.stdout, result.stdout
+
+
+@pytest.mark.slow
 def test_the_packs_check_shows_the_layers_and_flags_a_missing_pack_folder(lib, tmp_path):
     pack = new_pack(tmp_path, "stat-pack")
     lib.add(pack)
+    # The template's repo-scoped http example needs its bridge installed, or the check names it.
+    lib.box.stub("mcp-remote", "exit 0")
     status = lib.box.check(lib.home, "packs")
     assert status.returncode == 0 and has_line(r"^base ", status.stdout), status.stdout
     assert has_line(r"^pack 50 +stat-pack .*links ok=[1-9][0-9]* broken=0", status.stdout), status.stdout
@@ -231,3 +285,21 @@ def test_the_pack_hook_gets_its_context_and_dry_run(lib, tmp_path):
     log.write_text("")
     lib.run("packs_install_all", dry=True)
     assert log.read_text().splitlines() == [f"{context} args=--dry-run"]
+
+
+def test_rex_is_a_la_carte(sandbox):
+    h = sandbox.home("h")
+    plain = sandbox.run(h, "--dry-run")
+    assert not has_line(r"\.config/rex/", plain), plain
+    out = sandbox.run(h, "--rex", "--dry-run")
+    assert has_line(r"link .*\.config/rex/init", out), out
+    assert not (h / ".config/rex").exists(), "a dry run links nothing"
+
+
+def test_the_local_model_is_a_la_carte(sandbox):
+    h = sandbox.home("h")
+    plain = sandbox.run(h, "--dry-run")
+    assert not has_line(r"qwen-38|local_llm", plain), plain
+    out = sandbox.run(h, "--local-llm", "--dry-run")
+    assert has_line(r"qwen-38", out) and has_line(r"local_llm\.py pull", out), out
+    assert not (h / ".local/bin/qwen-38").is_symlink(), "a dry run links nothing"

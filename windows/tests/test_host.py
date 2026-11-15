@@ -9,8 +9,14 @@ import tempfile
 import threading
 import unittest
 from pathlib import Path
+from typing import IO, cast
 
 ROOT = Path(__file__).resolve().parents[2]
+# bootstrap.ps1 and windows/check.ps1 refuse a non-Windows host by reading $IsWindows; the external
+# commands they then run are faked below, so off Windows the runner sets it (it is only read-only, not
+# constant) and the orchestration contract runs under Linux pwsh. Only drive-letter paths stay native.
+FAKE_WINDOWS = '' if os.name == 'nt' else 'Set-Variable -Name IsWindows -Value $true -Force -Scope Global\n'
+drive_letters = unittest.skipUnless(os.name == 'nt', "feeds a C:\\ path into -AddVault; Linux pwsh has no C: drive")
 
 
 class HostTests(unittest.TestCase):
@@ -19,10 +25,10 @@ class HostTests(unittest.TestCase):
             self.skipTest("PowerShell is unavailable")
         with tempfile.TemporaryDirectory(prefix="bootstrap guard ") as tmp:
             root = Path(tmp) / "repo"
-            (root / "git/guard").mkdir(parents=True)
+            (root / "bin/guard").mkdir(parents=True)
             (root / ".git").mkdir()
             for name in ("protect-branches.sh", "protect-refs.sh", "reject-agent-trailer.sh"):
-                (root / "git/guard" / name).write_text("#!/bin/sh\n")
+                (root / "bin/guard" / name).write_text("#!/bin/sh\n")
             profile = Path(tmp) / "profile"
             env = dict(os.environ, USERPROFILE=str(profile))
             script = f". '{ROOT / 'windows/lib/host.ps1'}'; Ensure-BootstrapWindowsGitGuard -RepoRoot '{root}'"
@@ -33,21 +39,21 @@ class HostTests(unittest.TestCase):
                 link = profile / f".config/git/{name}"
                 target = os.readlink(link)
                 self.assertFalse(Path(target).is_absolute(), target)
-                self.assertEqual((link.parent / target).resolve(), (root / f"git/guard/{name}.sh").resolve())
+                self.assertEqual((link.parent / target).resolve(), (root / f"bin/guard/{name}.sh").resolve())
 
     def test_git_guard_relinks_an_absolute_target(self):
         if not shutil.which("pwsh"):
             self.skipTest("PowerShell is unavailable")
         with tempfile.TemporaryDirectory(prefix="bootstrap guard absolute ") as tmp:
             root = Path(tmp) / "repo"
-            (root / "git/guard").mkdir(parents=True)
+            (root / "bin/guard").mkdir(parents=True)
             (root / ".git").mkdir()
             for name in ("protect-branches.sh", "protect-refs.sh", "reject-agent-trailer.sh"):
-                (root / "git/guard" / name).write_text("#!/bin/sh\n")
+                (root / "bin/guard" / name).write_text("#!/bin/sh\n")
             profile = Path(tmp) / "profile"
             link = profile / ".config/git/protect-branches"
             link.parent.mkdir(parents=True)
-            os.symlink(root / "git/guard/protect-branches.sh", link)
+            os.symlink(root / "bin/guard/protect-branches.sh", link)
             env = dict(os.environ, USERPROFILE=str(profile))
             script = (f". '{ROOT / 'windows/lib/host.ps1'}'; "
                       f"$g = Get-BootstrapWindowsGitGuardPaths -RepoRoot '{root}' | Select-Object -First 1; "
@@ -60,7 +66,33 @@ class HostTests(unittest.TestCase):
             self.assertIn("RELINKED", result.stdout)
             target = os.readlink(link)
             self.assertFalse(Path(target).is_absolute(), target)
-            self.assertEqual((link.parent / target).resolve(), (root / "git/guard/protect-branches.sh").resolve())
+            self.assertEqual((link.parent / target).resolve(), (root / "bin/guard/protect-branches.sh").resolve())
+
+    def test_git_guard_migrates_retired_paths_in_the_same_checkout(self):
+        if not shutil.which("pwsh"):
+            self.skipTest("PowerShell is unavailable")
+        for retired in ("git/guard", "utils/bin/guard"):
+            with self.subTest(retired=retired), tempfile.TemporaryDirectory(prefix="guard retired ") as tmp:
+                root = Path(tmp) / "repo"
+                (root / "bin/guard").mkdir(parents=True)
+                (root / ".git").mkdir()
+                profile = Path(tmp) / "profile"
+                names = ("protect-branches", "protect-refs", "reject-agent-trailer")
+                for name in names:
+                    (root / f"bin/guard/{name}.sh").write_text("#!/bin/sh\n")
+                    link = profile / f".config/git/{name}"
+                    link.parent.mkdir(parents=True, exist_ok=True)
+                    os.symlink(os.path.relpath(root / retired / f"{name}.sh", link.parent), link)
+                env = dict(os.environ, USERPROFILE=str(profile))
+                script = (f". '{ROOT / 'windows/lib/host.ps1'}'; "
+                          f"Ensure-BootstrapWindowsGitGuard -RepoRoot '{root}'")
+                result = subprocess.run(["pwsh", "-NoProfile", "-NonInteractive", "-Command", script],
+                                        env=env, text=True, capture_output=True)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                for name in names:
+                    link = profile / f".config/git/{name}"
+                    self.assertEqual(link.resolve(), root / f"bin/guard/{name}.sh")
+                    self.assertFalse(Path(os.readlink(link)).is_absolute())
 
     def test_git_guard_preserves_old_bootstrap_target(self):
         if not shutil.which("pwsh"):
@@ -68,12 +100,12 @@ class HostTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="bootstrap guard migration ") as tmp:
             base = Path(tmp)
             root = base / "dotfiles"
-            (root / "git/guard").mkdir(parents=True)
+            (root / "bin/guard").mkdir(parents=True)
             (root / ".git").mkdir()
             for name in ("protect-branches.sh", "protect-refs.sh", "reject-agent-trailer.sh"):
-                (root / "git/guard" / name).write_text("#!/bin/sh\n")
+                (root / "bin/guard" / name).write_text("#!/bin/sh\n")
             profile = base / "profile"
-            old_source = profile / "bootstrap/git/guard/protect-branches.sh"
+            old_source = profile / "bootstrap/bin/guard/protect-branches.sh"
             old_source.parent.mkdir(parents=True)
             old_source.write_text("#!/bin/sh\n")
             link = profile / ".config/git/protect-branches"
@@ -93,10 +125,10 @@ class HostTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="bootstrap guard foreign ") as tmp:
             base = Path(tmp)
             root = base / "dotfiles"
-            (root / "git/guard").mkdir(parents=True)
+            (root / "bin/guard").mkdir(parents=True)
             (root / ".git").mkdir()
             for name in ("protect-branches.sh", "protect-refs.sh", "reject-agent-trailer.sh"):
-                (root / "git/guard" / name).write_text("#!/bin/sh\n")
+                (root / "bin/guard" / name).write_text("#!/bin/sh\n")
             profile = base / "profile"
             foreign = profile / "private/guard.sh"
             foreign.parent.mkdir(parents=True)
@@ -119,6 +151,14 @@ class HostTests(unittest.TestCase):
             (repo / 'windows/lib').mkdir(parents=True)
             for name in ['bootstrap.ps1', 'windows/check.ps1', 'windows/lib/host.ps1', 'windows/packages.json']:
                 shutil.copy2(ROOT / name, repo / name)
+            # Exercise the host's invocation contract without installing native WezTerm.
+            (repo / 'wezterm').mkdir()
+            (repo / 'wezterm/install.ps1').write_text(
+                '[CmdletBinding()]\nparam([switch]$DryRun)\n'
+                'Add-Content -LiteralPath $env:HOST_LOG -Value '
+                '(ConvertTo-Json -Compress -InputObject @(\'wezterm-installer\',[bool]$DryRun))\n'
+                "if ($env:HOST_FAIL -eq 'wezterm') { exit 42 }\n"
+                'exit 0\n')
             if apps:
                 exe = repo / 'local/Programs/Obsidian/Obsidian.exe'
                 exe.parent.mkdir(parents=True)
@@ -138,8 +178,9 @@ function Invoke-BootstrapApps { param($RepoRoot,$Distro,[switch]$DryRun,[switch]
 ''')
             env = dict(os.environ, HOST_LOG=str(log), HOST_REPO=str(repo), HOST_DISTRO=distro,
                        HOST_MISSING=str(int(missing)), HOST_VERSION=str(version),
-                       HOST_FAIL=fail, HOST_INSTALLED=str(int(installed)), LOCALAPPDATA=str(repo / 'local'))
-            runner = r'''
+                       HOST_FAIL=fail, HOST_INSTALLED=str(int(installed)), LOCALAPPDATA=str(repo / 'local'),
+                       USERPROFILE=str(Path(tmp) / 'profile'))  # the git guard links land here, not in ~
+            runner = FAKE_WINDOWS + r'''
 function global:wsl.exe {
     $a = @($args)
     Add-Content -LiteralPath $env:HOST_LOG -Value (ConvertTo-Json -Compress -InputObject (@('wsl') + $a))
@@ -162,24 +203,33 @@ function global:winget.exe {
 }
 $global:hostInstalled = @{}
 & (Join-Path $env:HOST_REPO ''' + repr('windows/check.ps1' if checker else 'bootstrap.ps1') + ''') ''' + args
+
+            def fixture_state():
+                return {p: (p.stat().st_size, p.stat().st_mtime_ns) for p in repo.rglob('*')}
+
+            before = fixture_state() if '-DryRun' in args else None
             result = subprocess.run(["pwsh", "-NoProfile", "-NonInteractive", "-Command", runner],
                                     env=env, text=True, capture_output=True)
+            if before is not None:
+                self.assertEqual(before, fixture_state(), 'dry-run changed its source fixture')
             calls = [json.loads(s) for s in log.read_text(encoding="utf-8-sig").splitlines()] if log.exists() else []
             return result, calls
 
     def test_dry_run_does_not_install_or_execute_linux(self):
-        before = {p: (p.stat().st_size, p.stat().st_mtime_ns) for p in ROOT.rglob('*') if p.is_file() and '.git' not in p.parts}
+        # red-first: exempt preserves dry-run behavior while moving its scan into the fixture
         result, calls = self.run_host('-DryRun')
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertFalse(any('install' in c or 'bash' in c for c in calls), calls)
         self.assertIn('bootstrap-wsl.sh', result.stdout)
-        self.assertEqual(before, {p: (p.stat().st_size, p.stat().st_mtime_ns) for p in before})
+        self.assertIn('DRY RUN configure native WezTerm', result.stdout)
+        self.assertFalse(any(c[0] == 'wezterm-installer' for c in calls))
 
+    @drive_letters
     def test_add_vault_also_selects_native_startup_after_successful_seed(self):
         result, calls = self.run_host("-AddVault 'C:\\Notes\\My Vault'", apps=True)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn(['vault-startup', 'C:\\Notes\\My Vault', True], calls)
-        seed_index = next(i for i, c in enumerate(calls) if '--add-vault' in c)
+        seed_index = next(i for i, c in enumerate(calls) if c[-4:-2] == ['vault', 'add'])
         self.assertLess(calls.index(['closed']), seed_index)
         self.assertLess(seed_index, next(i for i, c in enumerate(calls) if c[0] == 'vault-startup'))
         self.assertFalse(any(c[0] == 'winget' for c in calls))
@@ -188,7 +238,7 @@ $global:hostInstalled = @{}
         self.assertFalse(any(c[0] == 'vault-startup' for c in calls))
 
     def test_invalid_combinations_rejected_before_external_commands(self):
-        for args in ['-Order 12', '-Update', '-Secrets -RemovePack sample', '-AddVault x -NoSync', '-Order xx -AddPack x', '-Distro " "']:
+        for args in ['-Order 12', '-Update', '-AddVault x -NoSync', '-Order xx -AddPack x', '-Distro " "']:
             with self.subTest(args=args):
                 result, calls = self.run_host(args)
                 self.assertNotEqual(result.returncode, 0)
@@ -211,11 +261,32 @@ $global:hostInstalled = @{}
         self.assertEqual(result.returncode, 0, result.stderr)
         installs = [c for c in calls if c[0:2] == ['winget', 'install']]
         self.assertEqual({c[c.index('--id') + 1] for c in installs},
-                         {'Microsoft.WindowsTerminal', 'Obsidian.Obsidian', 'Microsoft.VisualStudioCode', 'Git.Git'})
+                         {'Obsidian.Obsidian', 'Microsoft.VisualStudioCode', 'Git.Git'})
         for call in installs:
             self.assertIn('--exact', call)
             self.assertIn('--no-upgrade', call)
             self.assertEqual(call[call.index('--source') + 1], 'winget')
+
+    def test_host_invokes_existing_wezterm_installer_after_packages_and_app_config(self):
+        result, calls = self.run_host(apps=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        wezterm = calls.index(['wezterm-installer', False])
+        winget = [i for i, call in enumerate(calls) if call[:2] == ['winget', 'install']]
+        self.assertTrue(winget)
+        self.assertLess(max(winget), wezterm)
+        self.assertLess(calls.index(['apps', False]), wezterm)
+
+    def test_wezterm_failure_fails_the_run_after_app_config(self):
+        # The installer exits 1 on a shadow ~/.wezterm.lua; that must not skip Obsidian, VS Code or Git.
+        result, calls = self.run_host(apps=True, fail='wezterm')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('WezTerm installation failed (exit 42)', result.stderr)
+        self.assertLess(calls.index(['apps', False]), calls.index(['wezterm-installer', False]))
+
+    def test_skip_apps_preserves_wezterm_and_host_app_state(self):
+        result, calls = self.run_host('-SkipApps')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(any(call[0] in ('winget', 'wezterm-installer') for call in calls))
 
     def test_existing_installs_are_preserved(self):
         result, calls = self.run_host(installed=True)
@@ -230,9 +301,11 @@ $global:hostInstalled = @{}
     def test_dt_windows_check_uses_linux_dt_without_setup_or_installation(self):
         result, calls = self.run_host(checker=True, apps=True)
         self.assertEqual(result.returncode, 0, result.stderr)
-        linux = next(c for c in calls if 'python3' in c)
-        self.assertEqual(linux[-3:], ['python3', '-B', '/mnt/c/repo space & dollar$/dotfiles/tools/dt.py'])
-        self.assertIn('DT_MANIFEST', linux)
+        linux = next(c for c in calls if any('utils/tools/dt.py' in str(argument) for argument in c))
+        self.assertEqual(linux[:6], ['wsl', '--distribution', 'Ubuntu-24.04', '--exec', 'bash', '-lc'])
+        self.assertIn("python3 -B '/mnt/c/repo space & dollar$/dotfiles/utils/tools/dt.py'", linux[6])
+        self.assertIn('DT_MANIFEST', linux[6])
+        self.assertTrue(linux[6].startswith('exec env -u DT_REPO'), linux[6])
         self.assertFalse(any('install' in c or 'bootstrap-wsl.sh' in str(c) for c in calls), calls)
         self.assertEqual(calls[-1], ['apps', True])
 
@@ -249,15 +322,36 @@ $global:hostInstalled = @{}
         self.assertEqual(calls[-1], ['wsl', '--distribution', 'Ubuntu-24.04', '--exec', 'env',
                                     'BOOTSTRAP_SKIP_PLUGINS=obsidian-excalidraw-plugin',
                                     'BOOTSTRAP_REMOVE_PLUGINS=obsidian-importer',
-                                    'BOOTSTRAP_WSL_WINDOWS_HOST=1', 'bash', '/mnt/c/repo space & dollar$/dotfiles/bootstrap-wsl.sh',
-                                    '--remove-pack', 'name & $x; literal'])
+                                    'BOOTSTRAP_WSL_WINDOWS_HOST=1', 'python3', '-B',
+                                    '/mnt/c/repo space & dollar$/dotfiles/utils/tools/dt.py',
+                                    'pack', 'remove', 'name & $x; literal'])
         self.assertFalse(any('install' in c for c in calls))
 
+    def test_add_pack_runs_dt_pack_add_with_the_setup_options_then_the_windows_steps(self):
+        result, calls = self.run_host("-AddPack x -Order 07 -NoSync -AgentHooks -SkipApps")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        linux = [c for c in calls if 'BOOTSTRAP_WSL_WINDOWS_HOST=1' in c]
+        self.assertEqual([c[c.index('BOOTSTRAP_WSL_WINDOWS_HOST=1') + 1:] for c in linux], [
+            ['python3', '-B', '/mnt/c/repo space & dollar$/dotfiles/utils/tools/dt.py', 'pack', 'add',
+             '/mnt/c/repo space & dollar$/dotfiles', '--order', '07', '--no-sync', '--agent-hooks']])
+
+    def test_git_hooks_runs_dt_hooks_after_the_full_linux_run(self):
+        result, calls = self.run_host("-GitHooks -SkipApps")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        linux = [c[c.index('BOOTSTRAP_WSL_WINDOWS_HOST=1') + 1:] for c in calls if 'BOOTSTRAP_WSL_WINDOWS_HOST=1' in c]
+        self.assertEqual(linux, [['bash', '/mnt/c/repo space & dollar$/dotfiles/bootstrap-wsl.sh'],
+                                 ['python3', '-B', '/mnt/c/repo space & dollar$/dotfiles/utils/tools/dt.py', 'hooks']])
+        result, calls = self.run_host("-GitHooks -SkipApps", fail='wsl')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('WSL bootstrap failed (exit 37)', result.stderr)
+        self.assertFalse(any('hooks' in c for c in calls))
+
+    @drive_letters
     def test_windows_action_path_is_converted(self):
         result, calls = self.run_host("-AddVault 'C:\\vault space & $x' -Update")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertTrue(any(c[-1] == 'C:\\vault space & $x' and 'wslpath' in c for c in calls))
-        self.assertEqual(calls[-1][-3:], ['--add-vault', '/mnt/c/repo space & dollar$/dotfiles', '--update'])
+        self.assertEqual(calls[-1][-4:], ['vault', 'add', '/mnt/c/repo space & dollar$/dotfiles', '--update'])
 
     def test_distro_spaces_and_metacharacters_are_literal_arguments(self):
         distro = 'Ubuntu space & $x; literal'
@@ -279,7 +373,7 @@ exit $r.ExitCode'''
             self.assertEqual(json.loads(result.stdout), ['', 'a b', 'literal "quotes"', 'x & $y; `z'])
 
     def test_command_failures_propagate(self):
-        for failure in ['winget', 'wsl']:
+        for failure in ['winget', 'wsl', 'wezterm']:
             with self.subTest(failure=failure):
                 result, calls = self.run_host(fail=failure)
                 self.assertNotEqual(result.returncode, 0)
@@ -289,6 +383,7 @@ exit $r.ExitCode'''
         result, calls = self.run_host(fail='wsl')
         self.assertNotEqual(result.returncode, 0)
         self.assertFalse(any(c[0] == 'winget' for c in calls))
+        self.assertFalse(any(c[0] == 'wezterm-installer' for c in calls))
 
     def test_successful_install_must_pass_post_install_detection(self):
         result, calls = self.run_host(fail='false-success')
@@ -312,8 +407,8 @@ exit $r.ExitCode'''
                 'while not pathlib.Path(sys.argv[1]).exists() and time.monotonic()<deadline: time.sleep(.05)\n',
                 encoding='utf-8')
             env = dict(os.environ, HOST_REPO=str(repo), HOST_PYTHON=sys.executable,
-                       HOST_PROGRESS=str(child), HOST_RELEASE=str(release))
-            runner = r'''
+                       HOST_PROGRESS=str(child), HOST_RELEASE=str(release), USERPROFILE=str(Path(tmp) / 'profile'))
+            runner = FAKE_WINDOWS + r'''
 function global:wsl.exe {
     $global:LASTEXITCODE = 0
     if ($args -contains '--list') { '* Ubuntu-24.04 Running 2' }
@@ -324,8 +419,9 @@ function global:wsl.exe {
 '''
             proc = subprocess.Popen(['pwsh', '-NoProfile', '-Command', runner], env=env,
                                     stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-            lines = queue.Queue()
-            reader = threading.Thread(target=lambda: lines.put(proc.stdout.readline()), daemon=True)
+            lines: queue.Queue[str] = queue.Queue()
+            # stdout=PIPE above, so it is never None.
+            reader = threading.Thread(target=lambda: lines.put(cast(IO[str], proc.stdout).readline()), daemon=True)
             reader.start()
             progress = None
             running = False

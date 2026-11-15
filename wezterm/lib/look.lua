@@ -7,6 +7,9 @@ local M = {}
 -- Light or dark: one word every frontend reads (iTerm2's daemon, notify.sh, tmux.conf). Missing
 -- or anything else means dark. Cmd+Shift+T flips it.
 M.STATE = (os.getenv("XDG_STATE_HOME") or (wezterm.home_dir .. "/.local/state")) .. "/dotfiles/appearance"
+if platform.is_windows and wezterm.GLOBAL.appearance_path then
+	M.STATE = wezterm.GLOBAL.appearance_path
+end
 
 function M.mode()
 	local file = io.open(M.STATE, "r")
@@ -24,6 +27,8 @@ local THEMES = {
 		scheme = "Catppuccin Mocha",
 		bar = "#181825",
 		active = { "#89b4fa", "#11111b" },
+		-- sky: Herdr's ui.accent; its titlebar title matches the active tab, not the pill blue.
+		sky = "#89dceb",
 		-- subtext0: dimmer than the terminal text so the blue active pill carries the focus.
 		inactive = { "#45475a", "#a6adc8" },
 		hover = { "#585b70", "#cdd6f4" },
@@ -40,10 +45,13 @@ local THEMES = {
 		ink = { green = "#327c21", yellow = "#996114", magenta = "#8839ef", cyan = "#13797e" },
 		bar = "#e6e9ef",
 		active = { "#1e66f5", "#eff1f5" },
-		inactive = { "#bcc0cc", "#6c6f85" },
-		hover = { "#acb0be", "#4c4f69" },
-		quiet = "#9ca0b0",
-		help = { group = "#9ca0b0", keys = "#996114", desc = "#4c4f69" },
+		-- ink.sky: the latte_ink override Herdr's accent uses, not plain latte sky.
+		sky = "#0374a1",
+		-- surface2: one step darker than surface1 so inactive pills separate from the mantle bar.
+		inactive = { "#acb0be", "#5c5f77" },
+		hover = { "#9ca0b0", "#4c4f69" },
+		quiet = "#8c8fa1",
+		help = { group = "#8c8fa1", keys = "#996114", desc = "#4c4f69" },
 		-- 0.45 turns Latte's background mid-grey; a light overcast reads as dimmed.
 		inactive_pane = { saturation = 0.7, brightness = 0.85 },
 		-- Opaque paper, as in Obsidian: on a light background any wallpaper shows as grey haze.
@@ -68,6 +76,13 @@ M.tab_bar = {
 
 -- Writes the other mode; the reload re-reads it here and tmux_frontend.lua re-themes tmux.
 M.toggle = wezterm.action_callback(function()
+	if platform.is_windows then
+		local wsl = require("wsl")
+		local ok, _, err = wsl.call("appearance-toggle", os.getenv("WEZTERM_TMUX_SERVER") or "wezterm")
+		if not ok then wezterm.log_error("look: appearance toggle failed: " .. tostring(err)); return end
+		wezterm.reload_configuration()
+		return
+	end
 	local next_mode = M.mode() == "light" and "dark" or "light"
 	wezterm.run_child_process({ "mkdir", "-p", (M.STATE:gsub("/[^/]*$", "")) })
 	local file, err = io.open(M.STATE, "w")
@@ -81,6 +96,29 @@ M.toggle = wezterm.action_callback(function()
 end)
 
 function M.apply(config)
+	if platform.is_windows then
+		-- A file-watch reload already reads the new mode, so the status tick sees no mismatch.
+		wezterm.on("window-config-reloaded", function()
+			local wsl = require("wsl")
+			local ok, _, err = wsl.call("appearance-apply", os.getenv("WEZTERM_TMUX_SERVER") or "wezterm")
+			if not ok then wezterm.log_error("look: appearance apply failed: " .. tostring(err)) end
+		end)
+		wezterm.on("update-status", function()
+			local now = os.time()
+			if now - (wezterm.GLOBAL.appearance_checked or 0) < 5 then return end
+			wezterm.GLOBAL.appearance_checked = now
+			if not wezterm.GLOBAL.appearance_path then
+				local wsl = require("wsl")
+				local ok, path = wsl.call("appearance-path")
+				if not ok or not path or not path:match("^/") then return end
+				wezterm.GLOBAL.appearance_path = wsl.native_path(path:gsub("[%s]+$", ""))
+				M.STATE = wezterm.GLOBAL.appearance_path
+			end
+			if M.mode() ~= (M.theme == THEMES.light and "light" or "dark") then
+				wezterm.reload_configuration()
+			end
+		end)
+	end
 	-- A toggle from iTerm2 writes the same file; watching it keeps this window in step.
 	local watched = io.open(M.STATE, "r")
 	if watched then
@@ -107,6 +145,8 @@ function M.apply(config)
 	config.font_size = 14.0
 	-- The default 60 fps cap shows rapid scrolling at half a 120Hz display's refresh rate.
 	config.max_fps = 120
+	-- Typing a reply must not jump away from the question an inline agent (Devin) just asked.
+	config.scroll_to_bottom_on_input = false
 	config.animation_fps = 60
 	if platform.is_mac then
 		-- Metal through wgpu; the OpenGL default is what makes fast scrolling look uneven.
@@ -140,7 +180,8 @@ function M.apply(config)
 		-- Native window controls sit above the tabs so moving the window has its own drag target.
 		-- Changing this on a live window leaves a stale layout with no tab bar; open a new window.
 		-- Match the terminal background without replacing native title-bar handling with
-		-- integrated buttons and WezTerm's tab-strip drag path.
+		-- integrated buttons and WezTerm's tab-strip drag path. The native alternative is a
+		-- transparent titlebar whose text colour follows the system, not the scheme.
 		config.window_decorations = "TITLE|RESIZE|MACOS_USE_BACKGROUND_COLOR_AS_TITLEBAR_COLOR"
 		-- The former 0.6cell left border reserved space for traffic lights inside the tab strip.
 		-- The former 6.5pt top border aligned the tabs with those integrated controls.

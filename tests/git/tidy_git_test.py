@@ -36,9 +36,14 @@ WORLD = {
     "squashed": ("squash", 1, True, False, False),  # main has an equivalent patch
     "multi": ("squash", 2, False, False, False),  # two commits squashed: only the merged PR shows it
     "onward": ("squash", 3, False, False, False),  # its PR merged at commit 2, then commit 3 was pushed
-    "open": ("none", 1, False, False, False),  # open PR
+    "open": ("none", 1, False, False, False),  # its PR was merged into another branch, not main
     "base": ("none", 1, False, False, False),  # named like the primary's file "base", which once made git log fatal
+    # Never pushed from here: no branch.<name>.remote, as after `git push origin HEAD` without -u.
+    "unpushed": ("squash", 1, True, False, False),  # main has an equivalent patch
+    "elsewhere": ("squash", 2, True, False, False),  # a merged PR holds its tip
+    "wip": ("none", 1, True, False, False),  # commits main lacks
 }
+UNPUSHED = ("unpushed", "elsewhere", "wip")
 
 
 def git(cwd: Path, *args: str, env: dict[str, str] | None = None, input: str | None = None) -> str:
@@ -116,7 +121,8 @@ def built(tmp_path_factory) -> World:
     heads = dict(line.split() for line in run("for-each-ref", "--format=%(refname:lstrip=2) %(objectname)").splitlines())
     live = ["main"] + [n for n, (_, _, gone, _, _) in WORLD.items() if not gone]
     config = f'[remote "origin"]\n\turl = {origin}\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n'
-    config += "".join(f'[branch "{n}"]\n\tremote = origin\n\tmerge = refs/heads/{n}\n' for n in ["main", *WORLD])
+    config += "".join(f'[branch "{n}"]\n\tremote = origin\n\tmerge = refs/heads/{n}\n'
+                      for n in ["main", *WORLD] if n not in UNPUSHED)
     # cut tracks origin/main, as `git worktree add -b cut <p> origin/main` does; fresh tracks nothing.
     config += '[branch "cut"]\n\tremote = origin\n\tmerge = refs/heads/main\n'
     with open(world.primary / ".git/config", "a") as f:
@@ -144,10 +150,11 @@ def built(tmp_path_factory) -> World:
     (world.wt("scratch") / ".agent-local/notes").symlink_to("../../vault")  # relative, so copies keep it
     (world.primary / "base").write_text("parked\n")
     run("stash", "push", "-q", "-m", "parked")
-    for state, branch, head in [("merged", "multi", heads["multi"]), ("merged", "onward", heads["pr-onward"]),
-                                ("open", "open", heads["open"])]:
-        (world.root / "prs" / state).mkdir(parents=True, exist_ok=True)
-        (world.root / "prs" / state / branch).write_text(head + "\n")
+    # The merged PRs' records, by commit: the base each was merged into.
+    (world.root / "prs" / "merged").mkdir(parents=True)
+    for tip, base in [(heads["multi"], "main"), (heads["pr-onward"], "main"), (heads["elsewhere"], "main"),
+                      (heads["open"], "feature")]:
+        (world.root / "prs" / "merged" / tip).write_text(base + "\n")
     return world
 
 
@@ -155,13 +162,11 @@ def built(tmp_path_factory) -> World:
 def bin_dir(tmp_path_factory) -> Path:
     """Stubs written once: a new executable's first run costs ~50 ms on macOS (the exec policy check)."""
     d = tmp_path_factory.mktemp("bin")
-    # Fake gh: `pr list --head B --state S` prints the heads recorded in $TIDY_PRS/S/B, as --jq would.
-    (d / "gh").write_text('#!/bin/sh\nhead= state=open\n'
-                          'while [ $# -gt 0 ]; do case $1 in --head) head=$2; shift ;; --state) state=$2; shift ;;'
-                          ' esac; shift; done\n'
-                          'while read -r line; do echo "$line"; done <"$TIDY_PRS/$state/$head" 2>/dev/null\n'
-                          'exit 0\n')
-    (d / "git-tidy").symlink_to(REPO / "git/tidy.sh")  # as lib/links.sh installs it
+    # Fake gh: `api repos/{owner}/{repo}/commits/<sha>/pulls` prints what its --jq would, the bases of the
+    # merged PRs recorded in $TIDY_PRS/merged/<sha>; a commit with none is GitHub's 422.
+    (d / "gh").write_text('#!/bin/sh\ncase $2 in */commits/*/pulls) sha=${2#*/commits/}; sha=${sha%/pulls} ;; esac\n'
+                          'cat "$TIDY_PRS/merged/$sha" 2>/dev/null || exit 1\n')
+    (d / "git-tidy").symlink_to(REPO / "git/tidy.sh")  # as utils/lib/links.sh installs it
     (d / "noauth").mkdir()
     (d / "noauth/gh").write_text('#!/bin/sh\necho "gh auth login" >&2\nexit 4\n')
     for stub in (d / "gh", d / "noauth/gh"):
@@ -219,8 +224,8 @@ def snapshot(world: World) -> tuple[list[str], str, str]:
 @pytest.mark.slow
 def test_git_tidy_from_a_worktree_after_a_merge(world, other_session):
     w = world.root
-    removed = [f"removed worktree {w}/wt-scratch", *(f"removed branch {n}" for n in ("scratch", "stale", "squashed",
-                                                                                      "multi"))]
+    removed = [f"removed worktree {w}/wt-scratch", *(f"removed branch {n}" for n in (
+        "scratch", "stale", "squashed", "multi", "unpushed", "elsewhere"))]
     kept = [
         f"keep {w}/wt-mine: you are in it (this shell or a parent process)",
         f"keep {w}/wt-busy: in use by sleep (pid {other_session.pid})",
@@ -231,6 +236,7 @@ def test_git_tidy_from_a_worktree_after_a_merge(world, other_session):
         "keep branch open: not merged into origin/main",
         "keep branch base: not merged into origin/main",
         "keep branch cut: never pushed",
+        "keep branch wip: never pushed",
         "keep branch fresh: never pushed",
         "keep stash stash@{0} (ago): On main: parked",
     ]
@@ -241,11 +247,13 @@ def test_git_tidy_from_a_worktree_after_a_merge(world, other_session):
     worktrees, refs, head = snapshot(world)
     assert worktrees == [f"wt-{n}" for n in ("busy", "dirty", "handoff", "mine", "recent")]
     assert sorted(line.split()[0] for line in refs.splitlines()) == [f"refs/heads/{n}" for n in (
-        "base", "busy", "cut", "dirty", "fresh", "handoff", "main", "mine", "onward", "open", "recent")] + ["refs/stash"]
+        "base", "busy", "cut", "dirty", "fresh", "handoff", "main", "mine", "onward", "open", "recent", "wip")] + [
+        "refs/stash"]
     assert head == "ref: refs/heads/main\n"
     assert (w / "vault/n.md").read_text() == "note\n"
 
 
+@pytest.mark.slow
 def test_a_dangling_origin_head_falls_back_to_origin_main_and_no_base_merges_nothing(built, tools, tmp_path,
                                                                                     monkeypatch, capsys):
     world = World(tmp_path)
@@ -262,12 +270,15 @@ def test_a_dangling_origin_head_falls_back_to_origin_main_and_no_base_merges_not
 
 
 def test_without_a_working_gh_no_pr_counts_as_merged(built, tools, bin_dir, monkeypatch):
-    head = built.git("rev-parse", "multi").strip()
-    assert tidy.merged_pr_heads("multi") == {head}
+    multi = built.git("rev-parse", "multi").strip()
+    assert tidy.in_merged_pr(multi, "main")
+    # A PR merged into another branch is not in main.
+    assert not tidy.in_merged_pr(built.git("rev-parse", "open").strip(), "main")
+    assert not tidy.in_merged_pr(built.git("rev-parse", "wip").strip(), "main")  # GitHub has never seen it
     monkeypatch.setenv("PATH", f"{bin_dir / 'noauth'}{os.pathsep}{os.environ['PATH']}")
-    assert tidy.merged_pr_heads("multi") == frozenset()
+    assert not tidy.in_merged_pr(multi, "main")
     monkeypatch.setenv("PATH", str(built.root / "prs"))  # no gh anywhere on it
-    assert tidy.merged_pr_heads("multi") == frozenset()
+    assert not tidy.in_merged_pr(multi, "main")
 
 
 @pytest.mark.skipif(not Path("/usr/bin/python3").exists(), reason="no system python3")

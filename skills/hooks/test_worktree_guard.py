@@ -1,0 +1,100 @@
+"""worktree-guard blocks edits in the primary checkout while it is on a protected branch."""
+
+import contextlib
+import importlib.util
+import io
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+from unittest import mock
+
+import pytest
+
+GUARD = Path(__file__).with_name("worktree-guard.py")
+ENV = {k: v for k, v in os.environ.items() if k not in {"DEVIN_PROJECT_DIR", "CLAUDE_PROJECT_DIR"}}
+
+_spec = importlib.util.spec_from_file_location("worktree_guard", GUARD)
+assert _spec and _spec.loader
+guard = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(guard)
+# The guard fails open when git outlasts its 2 s probe budget, so under host load a test that
+# expects a block read exit 0. A long budget keeps these tests about the decision, not the speed.
+setattr(guard, "BUDGET", 60.0)  # noqa: B010 - a loaded module has no declared BUDGET for mypy
+
+
+def run(payload: dict | str, cwd: Path) -> tuple[int, str]:
+    stdin = payload if isinstance(payload, str) else json.dumps(payload)
+    stderr = io.StringIO()
+    with (mock.patch.object(sys, "stdin", io.StringIO(stdin)), mock.patch.dict(os.environ, ENV, clear=True),
+          contextlib.chdir(cwd), contextlib.redirect_stderr(stderr)):
+        return guard.main(), stderr.getvalue()
+
+
+def git(repo: Path, *args: str) -> None:
+    subprocess.run(["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@example.com",
+                    *args], check=True, capture_output=True, text=True, env=ENV)
+
+
+def edit(path: Path, cwd: Path, tool: str = "Edit") -> tuple[int, str]:
+    return run({"tool_name": tool, "tool_input": {"file_path": str(path)}, "cwd": str(cwd)}, cwd)
+
+
+@pytest.fixture
+def repo(tmp_path: Path) -> Path:
+    root = tmp_path / "repo"
+    root.mkdir()
+    git(root, "init", "-b", "main")
+    git(root, "commit", "--allow-empty", "-m", "init")
+    return root
+
+
+def test_a_write_in_the_primary_on_main_is_blocked(repo: Path):
+    code, err = edit(repo / "BOM.md", repo)
+    assert code == 2
+    assert "primary checkout on main" in err
+    assert "worktree" in err
+
+
+def test_a_write_in_the_primary_on_a_feature_branch_is_allowed(repo: Path):
+    git(repo, "switch", "-c", "feat/x")
+    assert edit(repo / "BOM.md", repo)[0] == 0
+
+
+def test_a_write_in_a_linked_worktree_is_allowed(repo: Path, tmp_path: Path):
+    work = tmp_path / "work"
+    git(repo, "worktree", "add", "-b", "feat/x", str(work))
+    assert edit(work / "BOM.md", work)[0] == 0
+
+
+def test_the_target_path_decides_when_the_session_sits_in_the_primary(repo: Path, tmp_path: Path):
+    work = tmp_path / "work"
+    git(repo, "worktree", "add", "-b", "feat/x", str(work))
+    assert edit(work / "BOM.md", repo)[0] == 0
+
+
+def test_planning_state_in_the_primary_is_exempt(repo: Path):
+    assert edit(repo / ".agent-local/plan/PRD.md", repo)[0] == 0
+
+
+def test_apply_patch_reads_the_file_header(repo: Path):
+    patch = "*** Begin Patch\n*** Update File: {name}\n@@\n-x\n+y\n*** End Patch"
+    blocked = {"tool_name": "apply_patch", "tool_input": {"input": patch.format(name="BOM.md")},
+               "cwd": str(repo)}
+    assert run(blocked, repo)[0] == 2
+    exempt = {**blocked, "tool_input": {"input": patch.format(name=".agent-local/x")}}
+    assert run(exempt, repo)[0] == 0
+
+
+def test_outside_a_repository_nothing_is_blocked(tmp_path: Path):
+    assert edit(tmp_path / "x.md", tmp_path)[0] == 0
+
+
+def test_a_shell_call_is_not_this_guard_s_business(repo: Path):
+    payload = {"tool_name": "Bash", "tool_input": {"command": "touch x"}, "cwd": str(repo)}
+    assert run(payload, repo)[0] == 0
+
+
+def test_a_malformed_payload_fails_open(repo: Path):
+    assert run("{not json", repo)[0] == 0

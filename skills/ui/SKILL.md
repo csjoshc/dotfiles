@@ -22,8 +22,10 @@ When a request combines implementation and review, implement first and verify th
 - For a new direction, inspect the product and its content, then make a concrete choice and proceed. Use the [decision matrix](references/decision-matrix.md) as inspiration when the direction is unclear. Ask one focused question only when a consequential decision cannot be inferred from the project or request.
 - Prefer existing assets and design tokens. Use external reference images only when they materially improve the requested UI; respect their licenses and attribution requirements.
 - Preserve the requested feature and avoid unrelated redesign. If a ticket or acceptance criteria were supplied, treat them as the scope and use the caller’s TDD/test sequence.
-- Apply the [change-quality pass](../shared/QUALITY_RUBRIC.md#change-quality-pass) before editing, when the requested surface first works, and on the final diff; reuse a current pass from the caller.
-- Run relevant existing UI tests before adding custom browser automation. Read [technical-standards.md](references/technical-standards.md) when implementation needs design, accessibility, responsive, or motion guidance; adapt those defaults to the project.
+- Apply the [change-quality pass](../shared/CHANGE_QUALITY_PASS.md) before editing, when the requested surface first works, and on the final diff; reuse a current pass from the caller.
+- Read [craft-floor.md](references/craft-floor.md) before building or restyling UI, and audit against it when no `DESIGN.md` defines the direction. Project specs override its floors, not its bans.
+- Run relevant existing UI tests before adding custom browser automation. Read [technical-standards.md](references/technical-standards.md) when implementation needs design, accessibility, forms, or responsive guidance; adapt those defaults to the project.
+- Read [components-and-motion.md](references/components-and-motion.md) before hand-building an interactive widget or adding motion.
 - When the app can run and browser tools are available, inspect the changed UI at 375px and 1280px widths, in each theme the app ships (checked separately, never inferred from the other), and with reduced motion when the change adds motion; confirm sticky or fixed bars hide neither content nor keyboard focus. Fix defects introduced by this change or required by the request; report unrelated visual defects separately. Capture the changed surface again and report any remaining issue. Call the Skill tool with `browser` for live browser work.
 - Inspect each capture and identify the claim, route, viewport and state it shows.
 - If rendered-browser evidence cannot be collected, state the concrete blocker and use available automated checks. Do not imply visual verification succeeded.
@@ -40,4 +42,6 @@ Finish when the requested UI outcome is implemented or audited, relevant checks 
 - [vibe-mode.md](references/vibe-mode.md): implementation when no spec exists.
 - [audit-mode.md](references/audit-mode.md): evidence-based conformance audit.
 - [testing.md](references/testing.md): existing E2E tests, custom Playwright, and defect reports.
+- [craft-floor.md](references/craft-floor.md): quality floor and AI-tell bans.
 - [technical-standards.md](references/technical-standards.md): conditional implementation guidance.
+- [components-and-motion.md](references/components-and-motion.md): library picks and motion rules.

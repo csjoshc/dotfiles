@@ -1,9 +1,8 @@
-"""Secret hygiene that needs no bootstrap.sh run: the base templates, and no key-shaped string in the repo.
+"""Secret hygiene that needs no bootstrap.sh run: no key-shaped string in the repo.
 
 Every key sample here is built at runtime, so a literal key added to this file fails the scan too.
 """
 
-import re
 import subprocess
 from pathlib import Path
 
@@ -17,30 +16,6 @@ SHAPES = (
     r"eyJ[A-Za-z0-9_-]{15,}\.[A-Za-z0-9_-]{10,}|sk-[A-Za-z0-9_-]{20,}|"
     r"ATATT[A-Za-z0-9_=-]{20,}|AIza[0-9A-Za-z_-]{30,})"
 )
-
-
-def names(path: Path) -> list[str]:
-    return re.findall(r"^([A-Za-z_][A-Za-z0-9_]*)=", path.read_text(), re.M)
-
-
-@pytest.mark.pure
-def test_the_base_templates_declare_no_names_and_hold_only_comments_or_empty_assignments():
-    # red-first: exempt characterization of the retired shell secrets suite
-    paths = (REPO / "secrets/work.env.example", REPO / "secrets/personal.env.example")
-    assert [names(path) for path in paths] == [[], []]
-    bad = [
-        line for path in paths for line in path.read_text().splitlines()
-        if not re.match(r"^(#.*|\s*|[A-Z][A-Z0-9_]*=)$", line)
-    ]
-    assert bad == []
-    prev = ""
-    bare = 0
-    for path in paths:
-        for line in path.read_text().splitlines():
-            if re.match(r"^[A-Z]", line) and not prev.startswith("#"):
-                bare += 1
-            prev = line
-    assert bare == 0
 
 
 def test_the_repo_has_no_secret_shaped_strings():

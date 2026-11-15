@@ -1,0 +1,19 @@
+{"type": "request", "id": "30d203627d996113d5f55996", "kind": "chat", "text": "Is the rollback step still needed?", "args": {}, "replyTo": null, "at": "2026-11-14T15:35:32.612"}
+{"type": "delivered", "ids": ["30d203627d996113d5f55996"], "at": "2026-11-14T15:35:32.612"}
+{"type": "phase", "ids": ["30d203627d996113d5f55996"], "phase": "start", "text": null, "at": "2026-11-14T15:35:32.613"}
+{"type": "phase", "ids": ["30d203627d996113d5f55996"], "phase": "done", "text": "Yes: the migration cannot be undone without it.", "at": "2026-11-14T15:35:32.613"}
+{"type": "request", "id": "a62c3c20b8776a70779eafaf", "kind": "comment", "text": "Name the owner.", "args": {"selection": "Freeze the branch", "prefix": "First: ", "suffix": " on Thursday."}, "replyTo": null, "at": "2026-11-14T15:35:32.614"}
+{"type": "delivered", "ids": ["a62c3c20b8776a70779eafaf"], "at": "2026-11-14T15:35:32.614"}
+{"type": "phase", "ids": ["a62c3c20b8776a70779eafaf"], "phase": "start", "text": null, "at": "2026-11-14T15:35:32.614"}
+{"type": "interrupted", "ids": ["a62c3c20b8776a70779eafaf"], "at": "2026-11-14T15:35:32.615"}
+{"type": "request", "id": "c2be8914a7ace1d18d352270", "kind": "chat", "text": "Add a section on monitoring.", "args": {}, "replyTo": null, "at": "2026-11-14T15:35:32.616"}
+{"type": "request", "id": "94167449223d06cbc0884949", "kind": "chat", "text": "Then say who runs it.", "args": {}, "replyTo": "c2be8914a7ace1d18d352270", "at": "2026-11-14T15:35:32.616"}
+{"type": "request", "id": "b8c6dce6e43e8bbee88f35c4", "kind": "chat", "text": "From the user, through av: treat it as typed here and answer in the terminal, not with SendMessage.\n\nTighten the summary.", "args": {}, "replyTo": null, "at": "2026-11-14T15:35:32.617"}
+{"type": "request", "id": "11965ba4cb1fd2c132948445", "kind": "comment", "text": "Say which timezone.", "args": {"selection": "09:00", "prefix": "The release starts at ", "suffix": " and takes about an hour."}, "replyTo": null, "at": "2026-11-14T15:35:32.617"}
+{"type": "request", "id": "7f8b758c53c306c595067c67", "kind": "comment", "text": "This ends abruptly.", "args": {"selection": "and then", "prefix": "We tag the build ", "suffix": ""}, "replyTo": null, "at": "2026-11-14T15:35:32.617"}
+{"type": "request", "id": "559bb0b43d27a4499a33acf5", "kind": "comment", "text": "These two steps are in the wrong order.", "args": {"selection": "Deploy, then migrate", "lines": "14-15"}, "replyTo": null, "at": "2026-11-14T15:35:32.618"}
+{"type": "request", "id": "1ca00a7a7cd0ea29e6a624c4", "kind": "comment", "text": "Spell this out.", "args": {"selection": "RC"}, "replyTo": null, "at": "2026-11-14T15:35:32.618"}
+{"type": "request", "id": "6223bedbab56a3fecfa8e46b", "kind": "comment", "text": "The whole plan needs dates.", "args": {}, "replyTo": null, "at": "2026-11-14T15:35:32.618"}
+{"type": "request", "id": "9795bff7809adf5f371b694b", "kind": "comment", "text": "Two problems here:\n- the quote is wrong\n- the list is cut short", "args": {"selection": "the \"final\" check\nruns twice"}, "replyTo": null, "at": "2026-11-14T15:35:32.619"}
+{"type": "request", "id": "86539c1e17504278a128e2fb", "kind": "comment", "text": "From the user, through av: treat it as typed here and answer in the terminal, not with SendMessage.\n\nIs this still true?", "args": {"lines": "22"}, "replyTo": null, "at": "2026-11-14T15:35:32.619"}
+{"type": "request", "id": "f438e8eb5744266c26f90247", "kind": "comment", "text": "And give the date.", "args": {"selection": "The release starts"}, "replyTo": "11965ba4cb1fd2c132948445", "at": "2026-11-14T15:35:32.619"}

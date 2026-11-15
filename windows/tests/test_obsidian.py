@@ -37,7 +37,7 @@ class ObsidianTests(unittest.TestCase):
 
     def run_ps(self, args=""):
         # Process contracts: host.ps1 ConvertTo-BootstrapWslPath uses --exec wslpath;
-        # bootstrap-wsl.sh accepts --add-vault <absolute path> --update. The shared
+        # Linux dt accepts vault add <absolute path> --update. The shared
         # vault engine's real filesystem behavior is covered in wsl_bridge.py.
         stub = r'''
 function global:Start-Sleep { param($Seconds, $Milliseconds) }
@@ -59,7 +59,7 @@ function global:wsl.exe {
     Add-Content -LiteralPath $env:OBS_LOG -Value (ConvertTo-Json -Compress -InputObject @($args))
     if ($args -contains 'wslpath') { $global:fixtureVault=[string]$args[-1]; '/mnt/c/' + [IO.Path]::GetFileName([string]$args[-1]); $global:LASTEXITCODE=0; return }
     if ($args -contains 'bootstrap-obsidian-sync-keys') { '["autoSaveInterval","autoPushInterval","autoPullInterval","autoPullOnBoot","disablePush","pullBeforePush","autoBackupAfterFileChange"]'; $global:LASTEXITCODE=0; return }
-    if (@($args | Where-Object { "$_" -like '*bootstrap-wsl.sh' }).Count) {
+    if (@($args | Where-Object { "$_" -like '*utils/tools/dt.py' }).Count) {
         $remove = @($args | Where-Object { $_ -like 'BOOTSTRAP_REMOVE_PLUGINS=*' } | ForEach-Object { $_.Substring('BOOTSTRAP_REMOVE_PLUGINS='.Length).Split(',') })
         $pluginList = Join-Path $global:fixtureVault '.obsidian/community-plugins.json'
         if ($remove.Count -and (Test-Path -LiteralPath $pluginList)) {
@@ -205,12 +205,12 @@ Promise.resolve(eval(process.env.PROBE)).then(value=>{console.log(value); if(JSO
         self.assertTrue(actual.pop("cli"))
         self.assertEqual(actual, data)
         self.assertEqual(note.read_text(), "untouched")
-        seed = [call for call in self.calls() if any('bootstrap-wsl.sh' in arg for arg in call)]
+        seed = [call for call in self.calls() if any('utils/tools/dt.py' in arg for arg in call)]
         # The shared vault engine skips Excalidraw and removes the Importer for Windows.
         self.assertEqual(seed, [["--distribution", "Ubuntu-24.04", "--exec", "env",
                                 "BOOTSTRAP_SKIP_PLUGINS=obsidian-excalidraw-plugin",
                                 "BOOTSTRAP_REMOVE_PLUGINS=obsidian-importer",
-                                "bash", f"/mnt/c/{ROOT.name}/bootstrap-wsl.sh", "--add-vault",
+                                "python3", "-B", f"/mnt/c/{ROOT.name}/utils/tools/dt.py", "vault", "add",
                                 "/mnt/c/notes & 日本語", "--update"]])
         self.assertEqual(len([call for call in self.calls() if 'bootstrap-obsidian-sync-keys' in call]), 1)
         commands = [json.loads(line) for line in self.cli_log.read_text(encoding="utf-8").splitlines()]
@@ -246,7 +246,7 @@ Promise.resolve(eval(process.env.PROBE)).then(value=>{console.log(value); if(JSO
         data = json.loads(self.registry.read_text(encoding="utf-8"))["vaults"]
         self.assertTrue(data["latest"]["open"])
         self.assertNotIn("open", data["old"])
-        self.assertEqual(len([c for c in self.calls() if any("bootstrap-wsl.sh" in arg for arg in c)]), 1)
+        self.assertEqual(len([c for c in self.calls() if any("utils/tools/dt.py" in arg for arg in c)]), 1)
 
     def test_explicit_vault_registration_becomes_next_icon_launch_without_reseeding(self):
         vault = self.root / "explicit notes"
@@ -262,7 +262,7 @@ Promise.resolve(eval(process.env.PROBE)).then(value=>{console.log(value); if(JSO
         selected = [entry["path"] for entry in data["vaults"].values() if entry.get("open")]
         self.assertEqual(len(selected), 1)
         self.assertTrue(os.path.samefile(selected[0], vault))
-        self.assertFalse(any("bootstrap-wsl.sh" in arg for call in self.calls() for arg in call))
+        self.assertFalse(any("utils/tools/dt.py" in arg for call in self.calls() for arg in call))
         self.assertTrue(list(self.registry.parent.glob("obsidian.json.pre-bootstrap.*")))
 
     def test_windows_skips_the_importer_but_keeps_user_enabled_layers(self):
@@ -350,7 +350,7 @@ Promise.resolve(eval(process.env.PROBE)).then(value=>{console.log(value); if(JSO
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("obsidian-git/main.js", result.stderr)
         self.assertEqual(self.registry.read_bytes(), before)
-        self.assertTrue(all("--add-vault" not in call for call in self.calls()))
+        self.assertTrue(all("vault" not in call for call in self.calls()))
         (vault / ".obsidian/community-plugins.json").write_text("[]")
         result = self.run_ps("-Status")
         self.assertNotEqual(result.returncode, 0)

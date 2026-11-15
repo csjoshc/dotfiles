@@ -130,31 +130,24 @@ Prose alone never satisfies proof.
 
 ````markdown
 ```REVIEW-FINDINGS
-- id: F-001
-  category: Error Handling
-  lens: error-handling
-  file: src/services/inventory_sync.py
-  line: 132
-  rule_code: ARCH-ERR-SWALLOW
-  severity: HIGH
-  source: lens-derived
-  decidable_at: diff
-  checklist_score: 4/5
-  status: VALIDATED
-  evidence: |
-    sync_batch() wraps each row update in `try/except: log.warning(...)`
-    and continues the loop. On a failed update the row is counted toward
-    `rows_synced` and the caller receives a success response. Next
-    sync treats the stale row as current.
-  proof: |
-    $ pytest tests/services/test_inventory_sync.py::test_partial_failure_is_reported -x
-    FAILED — injected DB failure on row 5 of 10; sync_batch returned
-    rows_synced=10, status="ok". Expected rows_synced=9 and a partial
-    error shape. Repro at tests/services/test_inventory_sync.py:58.
-  suggested_fix: |
-    Distinguish recoverable per-row errors from caller contract: collect
-    failed row IDs into `failures`, return `{rows_synced, failures}`, and
-    emit a metric per failure. Do not count failed rows as synced.
+[
+  {
+    "id": "F-001",
+    "category": "Error Handling",
+    "lens": "error-handling",
+    "file": "src/services/inventory_sync.py",
+    "line": 132,
+    "rule_code": "ARCH-ERR-SWALLOW",
+    "severity": "HIGH",
+    "source": "lens-derived",
+    "decidable_at": "diff",
+    "checklist_score": "4/5",
+    "status": "VALIDATED",
+    "evidence": "sync_batch() wraps each row update in `try/except: log.warning(...)`\nand continues the loop. On a failed update the row is counted toward\n`rows_synced` and the caller receives a success response. Next\nsync treats the stale row as current.",
+    "proof": "$ pytest tests/services/test_inventory_sync.py::test_partial_failure_is_reported -x\nFAILED - injected DB failure on row 5 of 10; sync_batch returned\nrows_synced=10, status=\"ok\". Expected rows_synced=9 and a partial\nerror shape. Repro at tests/services/test_inventory_sync.py:58.",
+    "suggested_fix": "Distinguish recoverable per-row errors from caller contract: collect\nfailed row IDs into `failures`, return `{rows_synced, failures}`, and\nemit a metric per failure. Do not count failed rows as synced."
+  }
+]
 ```
 ````
 

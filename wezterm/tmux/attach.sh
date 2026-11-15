@@ -4,6 +4,7 @@
 # pruning tabs that hold only idle shells in $HOME (prune.lua). attach.sh SESSION attaches one.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd -P)
+export PATH="$HOME/.local/bin:$PATH"
 # Launched from the Dock, WezTerm hands over macOS's minimal PATH; the tmux server and every job it
 # runs (bar.py, hooks, helpers) inherit this one, so add Homebrew before the server starts.
 if [[ $(uname -s) == Darwin ]]; then
@@ -15,8 +16,8 @@ t() { "${WEZTERM_TMUX_BIN:-tmux}" -L "$server" -f "$here/tmux.conf" "$@"; }
 # The WezTerm GUI's own socket, so a tmux binding can open a new WezTerm window. Sent with the
 # attach itself: a bare start-server exits at once when no session exists yet. The global copy
 # serves sessions made without attach.sh, such as the workspace picker's.
-note=()
-[[ -n ${WEZTERM_UNIX_SOCKET:-} ]] && note=(';' set-option @wezterm_gui_sock "$WEZTERM_UNIX_SOCKET"
+note=(';' set-environment -g PATH "$PATH")
+[[ -n ${WEZTERM_UNIX_SOCKET:-} ]] && note+=(';' set-option @wezterm_gui_sock "$WEZTERM_UNIX_SOCKET"
   ';' set-option -g @wezterm_gui_sock "$WEZTERM_UNIX_SOCKET")
 
 if (( $# )); then

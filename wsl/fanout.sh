@@ -3,6 +3,10 @@
 # Optional argv, like bootstrap-clone; otherwise inspect the foreground program.
 set -euo pipefail
 fail() { echo "fanout: $*" >&2; exit 1; }
+if [[ -n ${HERDR_SOCKET_PATH:-} && -n ${HERDR_ACTIVE_PANE_ID:-${HERDR_PANE_ID:-}} ]]; then
+  script_dir=$(dirname "$(realpath -- "${BASH_SOURCE[0]}")")
+  exec python3 "$script_dir/herdr_commands.py" fanout "$@"
+fi
 [[ -n ${TMUX-} && ${TMUX_PANE-} =~ ^%[0-9]+$ ]] || fail 'run inside tmux'
 script_dir=$(dirname "$(realpath -- "${BASH_SOURCE[0]}")")
 if (( $# == 0 )); then
@@ -39,7 +43,9 @@ rollback() {
     echo 'fanout: failed; new-resource cleanup attempted; retained allocations are reported above' >&2
   fi
 }
-trap rollback EXIT
+# Once per grid, not per cell: a sweep during the grid's own leases would contend for the pool.
+sweep() { python3 "$script_dir/program_clone_lease.py" --sweep-later "$PWD" || true; }
+trap 'rollback; sweep' EXIT
 clone_to() {
   local target=$1 direction=$2 percent=$3
   shift 3

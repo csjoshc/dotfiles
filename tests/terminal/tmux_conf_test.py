@@ -18,7 +18,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 CONFS = [ROOT / "wsl" / "tmux.conf", ROOT / "wezterm" / "tmux" / "tmux.conf"]
-TMUX = shutil.which("tmux")
+TMUX = shutil.which("tmux") or ""  # "" keeps skipUnless falsy and the type str
 # Values tmux makes itself: ids, counts, flags and tty or socket paths, never shell syntax.
 SAFE = {"pane_id", "window_id", "session_id", "client_name", "client_tty", "socket_path", "pane_pid",
         "window_index", "pane_index", "window_panes", "synchronize-panes", "automatic-rename"}

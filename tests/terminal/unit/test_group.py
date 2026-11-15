@@ -18,15 +18,13 @@ SPEC.loader.exec_module(catalog)
 
 class GroupRunnerTests(unittest.TestCase):
     def test_matrix_expands_only_current_registered_suites(self):
-        self.assertEqual(catalog.suite_matrix('Both', 'Macros'), [
-            dict(frontend=frontend, suite='Macros')
-            for frontend in ('Terminal', 'WezTerm')])
-        with self.assertRaises(ValueError):
-            catalog.suite_matrix('Both', 'All')
-        self.assertEqual(catalog.suite_matrix('Terminal', 'Native'),
-                         [dict(frontend='Terminal', suite='Native')])
-        with self.assertRaises(ValueError):
-            catalog.suite_matrix('Both', 'Agents')
+        self.assertEqual(catalog.suite_matrix('WezTerm', 'All'), [
+            dict(frontend='WezTerm', suite=suite) for suite in ('Native', 'Macros', 'Appearance')])
+        self.assertEqual(catalog.suite_matrix('WezTerm', 'Native'),
+                         [dict(frontend='WezTerm', suite='Native')])
+        for frontend, suite in (('Both', 'Macros'), ('Terminal', 'Native'), ('WezTerm', 'Agents')):
+            with self.subTest(frontend=frontend, suite=suite), self.assertRaises(ValueError):
+                catalog.suite_matrix(frontend, suite)
 
     def fake_group(self, root, mode):
         script = root / 'probe.ps1'
@@ -71,11 +69,11 @@ function Invoke-UatChild {
     if($mode -eq 'duplicate' -and $script:count -eq 1){$lines+= "Evidence: $run"}
     return @{exit_code= $(if($mode -eq 'first-fails' -and $script:count -eq 1){1}else{0});lines=$lines}
 }
-$result=Invoke-UatGroup -Repo $repo -Driver 'unused.ps1' -Distro 'offline' -Frontend Both -Suite Macros
-if($script:count -ne 2){throw 'independent second suite was not dispatched'}
+$result=Invoke-UatGroup -Repo $repo -Driver 'unused.ps1' -Distro 'offline' -Frontend WezTerm -Suite All
+if($script:count -ne 3){throw 'independent later suites were not dispatched'}
 if($script:reviews -ne 1){throw 'current reviewer was not independently invoked'}
 $manifest=Get-Content -Raw (Join-Path $result.directory 'group.json') | ConvertFrom-Json
-if($manifest.runs.Count -ne 2 -or $manifest.runs[1].exit_code -ne 0){throw 'lost child bookkeeping'}
+if($manifest.runs.Count -ne 3 -or $manifest.runs[1].exit_code -ne 0){throw 'lost child bookkeeping'}
 $result | ConvertTo-Json -Depth 5
 """.replace('__GROUP__', str(ROOT / 'platforms/windows/group.ps1').replace("'", "''"))
             .replace('__REPO__', str(root).replace("'", "''")).replace('__MODE__', mode), encoding='utf-8')
@@ -91,11 +89,12 @@ $result | ConvertTo-Json -Depth 5
             result = self.fake_group(Path(temp), 'first-fails')
             self.assertEqual(result['exit_code'], 1)
             manifest = json.loads((Path(result['directory']) / 'group.json').read_text(encoding='utf-8-sig'))
-            self.assertEqual([row['exit_code'] for row in manifest['runs']], [1, 0])
+            self.assertEqual([row['exit_code'] for row in manifest['runs']], [1, 0, 0])
+            suites = ('Native', 'Macros', 'Appearance')
             with zipfile.ZipFile(result['archive']) as archive:
                 self.assertEqual(set(archive.namelist()), {
-                    'group.json', 'review.log', 'logs/Terminal-Macros.log', 'logs/WezTerm-Macros.log',
-                    *{f'runs/{frontend}-Macros/{name}' for frontend in ('Terminal', 'WezTerm')
+                    'group.json', 'review.log', *{f'logs/WezTerm-{suite}.log' for suite in suites},
+                    *{f'runs/WezTerm-{suite}/{name}' for suite in suites
                       for name in ('report.json', 'review.json', 'case.png')}})
                 self.assertTrue(all(not name.startswith(('/', '..')) for name in archive.namelist()))
 
@@ -125,7 +124,7 @@ $result | ConvertTo-Json -Depth 5
             result = self.fake_group(Path(temp), 'incomplete')
             self.assertEqual(result['exit_code'], 1)
             manifest = json.loads((Path(result['directory']) / 'group.json').read_text(encoding='utf-8-sig'))
-            self.assertEqual([row['exit_code'] for row in manifest['runs']], [0, 0])
+            self.assertEqual([row['exit_code'] for row in manifest['runs']], [0, 0, 0])
             self.assertEqual(manifest['review_exit_code'], 1)
             self.assertFalse(manifest['complete'])
             self.assertIn('not full parity', manifest['scope'])

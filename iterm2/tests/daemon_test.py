@@ -6,6 +6,7 @@ import glob
 import importlib.util
 import json
 import os
+import re
 import shlex
 import shutil
 import socket
@@ -15,6 +16,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from typing import Any
 from unittest.mock import patch
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -25,7 +27,7 @@ import fake_iterm2 as fake  # noqa: E402
 sys.modules["iterm2"] = fake
 _spec = importlib.util.spec_from_file_location("bootstrap_daemon", os.path.join(ROOT, "agent.py"))
 assert _spec is not None and _spec.loader is not None
-daemon = importlib.util.module_from_spec(_spec)
+daemon: Any = importlib.util.module_from_spec(_spec)  # tests reassign its module globals
 _spec.loader.exec_module(daemon)
 import iterm_profile as profile  # noqa: E402  (daemon put lib/ on sys.path)
 
@@ -60,6 +62,9 @@ class Base(unittest.TestCase):
         self.lease_log = os.path.join(self.tmp.name, "lease.log")
         self.real_treehouse = daemon.TREEHOUSE
         self.addCleanup(setattr, daemon, "TREEHOUSE", self.real_treehouse)
+        # The pool sweep is a detached process; record where it was asked for instead of running it.
+        self.sweeps: list[str] = []
+        self.enterContext(patch.object(daemon, "sweep_later", lambda env, cwd: self.sweeps.append(cwd)))
 
     def fake_treehouse(self, body):
         path = os.path.join(self.tmp.name, "treehouse")
@@ -69,10 +74,15 @@ class Base(unittest.TestCase):
         daemon.TREEHOUSE = path
 
     def leases(self):
+        # Every lease carries the clone label the sweep recognises; callers compare the rest.
         if not os.path.exists(self.lease_log):
             return []
         with open(self.lease_log) as f:
-            return f.read().splitlines()
+            lines = f.read().splitlines()
+        label = r" --lease-holder bootstrap-fanout-[0-9a-f]{32}(?= |$)"
+        for line in lines:
+            self.assertRegex(line, label)
+        return [re.sub(label, "", line) for line in lines]
 
     def repo(self):
         path = os.path.realpath(os.path.join(self.tmp.name, "repo"))
@@ -123,6 +133,7 @@ class RegistrationTests(Base):
         self.assertIsNotNone(again)
         again.close()
 
+    @unittest.skipUnless(sys.platform == "darwin", "procargs reads sysctl KERN_PROCARGS2, macOS only")
     def test_procargs_reads_this_process(self):
         argv = self.real_procargs(os.getpid())
         self.assertEqual(argv[-len(sys.argv):], sys.argv)
@@ -158,9 +169,9 @@ class ScrollbackTests(Base):
         nested.mkdir()
         self.origin.variables["path"] = str(nested)
         run(self.d.save_scrollback(self.origin.session_id))
-        self.assert_saved_scrollback(repo / ".handoff")
-        self.assertFalse((nested / ".handoff").exists())
-        self.assertFalse((self.home / ".handoff").exists())
+        self.assert_saved_scrollback(repo / ".agent-local" / "handoff")
+        self.assertFalse((nested / ".agent-local" / "handoff").exists())
+        self.assertFalse((self.home / ".agent-local" / "handoff").exists())
 
     def test_save_scrollback_copies_home_path_without_repo(self):
         for cwd in (str(self.home), None):
@@ -169,14 +180,14 @@ class ScrollbackTests(Base):
                 self.origin.injected.clear()
                 with patch.object(daemon.time, "strftime", return_value="scrollback-20261029-010203.txt"):
                     run(self.d.save_scrollback(self.origin.session_id))
-                self.assert_saved_scrollback(self.home / ".handoff")
+                self.assert_saved_scrollback(self.home / ".agent-local" / "handoff")
 
     def test_save_scrollback_does_not_copy_after_write_failure(self):
         with patch("builtins.open", side_effect=OSError("disk full")):
             with self.assertRaisesRegex(OSError, "disk full"):
                 run(self.d.save_scrollback(self.origin.session_id))
         self.assertEqual(self.origin.injected, [])
-        self.assertEqual(list((self.home / ".handoff").iterdir()), [])
+        self.assertEqual(list((self.home / ".agent-local" / "handoff").iterdir()), [])
 
 
 class CloneTests(Base):
@@ -200,6 +211,7 @@ class CloneTests(Base):
         self.assertNotIn("bootstrap:", script)
         self.assertEqual(self.leases(), [f"{repo} get --lease --no-fetch --base feat/x"])
         self.assertEqual(self.origin.injected, [])
+        self.assertEqual(self.sweeps, [repo], "idle leases are swept once the clone is placed")
 
     def test_split_command_really_runs_the_program_and_removes_its_script(self):
         # Run the Command string the way iTerm2 would, with an empty zsh config and no tty.
@@ -248,6 +260,7 @@ class CloneTests(Base):
         self.assertEqual(values["custom_directory"], self.tmp.name)
         self.assertNotIn("command", values)
         self.assertEqual(self.leases(), [])
+        self.assertEqual(self.sweeps, [])
 
     def test_failed_lease_opens_visible_plain_shell_in_source_folder(self):
         repo = self.repo()
@@ -261,13 +274,14 @@ class CloneTests(Base):
         self.assertIn("No worktree, opened a shell: pool exhausted", script)
         self.assertNotIn("\nclaude", script)
 
-    def test_outside_a_repo_opens_visible_plain_shell(self):
+    def test_outside_a_repo_clones_the_program_without_a_worktree(self):
         self.fake_treehouse("exit 0")
         self.origin.variables.update({"path": self.tmp.name, "jobPid": 42})
         self.argv = ["claude"]
         run(self.d.clone(None, True))
         script = self.script_of(self.tab.sessions[-1])
-        self.assertIn("Not a git repo, opened a shell", script)
+        self.assertIn("\nclaude\n", script)
+        self.assertEqual(self.tab.sessions[-1].created_with["values"]["custom_directory"], self.tmp.name)
         self.assertEqual(self.leases(), [])
 
     def test_unreadable_program_opens_visible_plain_shell(self):
@@ -348,6 +362,7 @@ class FanOutTests(Base):
             self.assertIn("\nclaude\n", self.script_of(cell))
         self.assertEqual(sorted(cwds), [f"{self.tmp.name}/wt-{n}" for n in (1, 2, 3)])
         self.assertEqual(self.leases(), [f"{repo} get --lease --no-fetch --base feat/x"] * 3)
+        self.assertEqual(self.sweeps, [repo], "one sweep after the grid, never one per cell")
         verticals = [c.created_with["vertical"] for c in self.tab.sessions[1:]]
         self.assertEqual(sorted(verticals), [False, False, True])
         layout = self.tab.layouts[-1]
@@ -388,6 +403,7 @@ class FanOutTests(Base):
             self.assertEqual(cell.created_with["values"]["custom_directory"], self.tmp.name)
             self.assertNotIn("command", cell.created_with["values"])
         self.assertEqual(self.leases(), [])
+        self.assertEqual(self.sweeps, [])
 
     def test_fan_out_keeps_the_grid_but_opens_shells_where_a_lease_fails(self):
         repo = self.repo()
@@ -406,16 +422,16 @@ class FanOutTests(Base):
             self.assertIn("No worktree, opened a shell: pool exhausted", script)
         self.assertIs(self.tab.current_session, self.origin)
 
-    def test_fan_out_of_an_agent_outside_a_repo_opens_shells_that_say_so(self):
+    def test_fan_out_of_an_agent_outside_a_repo_runs_in_the_source_directory(self):
         self.fake_treehouse("exit 0")
         self.origin.variables.update({"path": self.tmp.name, "jobPid": 42})
-        self.argv = ["claude"]
+        self.argv = ["claude", "--model", "literal value"]
         run(self.d.fan_out(None))
         self.assertEqual(len(self.tab.sessions), 4)
         for cell in self.tab.sessions[1:]:
             script = self.script_of(cell)
-            self.assertIn("Not a git repo, opened a shell", script)
-            self.assertNotIn("\nclaude", script)
+            self.assertIn(shlex.join(self.argv), script)
+            self.assertEqual(cell.created_with["values"]["custom_directory"], self.tmp.name)
         self.assertEqual(self.leases(), [])
 
     def test_failed_fan_out_split_reports_the_retained_lease(self):
@@ -424,7 +440,7 @@ class FanOutTests(Base):
         self.fake_treehouse(f"echo {leased}")
         self.origin.variables.update({"path": repo, "jobPid": 42})
         self.argv = ["claude"]
-        messages = []
+        messages: list[str] = []
         old_log = daemon.log
         daemon.log = messages.append
         self.addCleanup(setattr, daemon, "log", old_log)

@@ -23,15 +23,18 @@ function M.apply(config, actions)
 
 	-- `mac_mods` is a Mac chord (CMD, CMD|SHIFT, CMD|OPT, CMD|CTRL, OPT, SHIFT); the bound chord is
 	-- its platform translation. `only` restricts a binding to one OS (a value in platform).
+	-- An override of `false` leaves the chord unbound for a frontend with no such concept; a native
+	-- action of `false` binds it only where a frontend supplies one.
 	local function bind(behavior, group, mac_mods, key, desc, action, only)
-		if only and not platform[only] then
+		if (only and not platform[only]) or override[behavior] == false or (action == false and not override[behavior]) then
 			return
 		end
 		action = override[behavior] or action
+		desc = (actions.descriptions or {})[behavior] or desc
 		assert(action, "missing native action for " .. behavior)
 		local mods = assert(platform.mods[mac_mods], "no platform mapping for " .. mac_mods)
 		keys[#keys + 1] = { key = platform.phys[key] or key, mods = mods, action = action }
-		records[#records + 1] = { id = behavior, group = group, mods = mods, key = platform.phys[key] or key, desc = desc, status = "configured",
+		records[#records + 1] = { id = behavior, group = group, mods = mods, key = platform.phys[key] or key, desc = desc, status = (actions.statuses or {})[behavior] or "configured",
 			bindings = { { key = platform.phys[key] or key, mods = mods } } }
 		help[#help + 1] = { id = "bound:" .. behavior, group = group, mods = mods, key = key, desc = desc }
 	end
@@ -79,15 +82,19 @@ function M.apply(config, actions)
 		tab:activate()
 	end))
 	bind("pane.to_window", "Panes", "CMD|SHIFT", "n", "Move pane to new window", actions.move_pane_to_new_window)
-	bind("scrollback.save_handoff", "Panes", "CMD|SHIFT", "s", "Save scrollback to .handoff/ and copy absolute path", actions.save_scrollback)
+	bind("scrollback.save_handoff", "Panes", "CMD|SHIFT", "s", "Save scrollback to .agent-local/handoff/ and copy absolute path; a full-screen app saves only the visible page", actions.save_scrollback)
 	bind("pane.zoom", "Panes", "CMD|SHIFT", "Enter", "Zoom pane (toggle)", act.TogglePaneZoomState)
 	-- Default Cmd+W closes the whole tab; iTerm2 closes just the pane.
 	bind("pane.close", "Panes", "CMD", "w", "Close pane; an agent exits first", actions.close_pane)
+	-- Herdr's reviewr plugin only. Not R: the NVIDIA overlay owns Alt+Shift+R on Windows (above).
+	bind("review.toggle", "Panes", "CMD|SHIFT", "v", "Toggle the reviewr diff pane (Herdr plugin)", false)
 
+	-- Herdr spaces and native workspaces; Cmd+Left/Right walk tabs, Cmd+Up/Down walk agents.
+	bind("space.previous", "Window", "CMD|SHIFT", "UpArrow", "Previous space (workspace)", act.SwitchWorkspaceRelative(-1))
+	bind("space.next", "Window", "CMD|SHIFT", "DownArrow", "Next space (workspace)", act.SwitchWorkspaceRelative(1))
 	bind("window.fullscreen", "Window", "CMD", "Enter", "Toggle fullscreen", act.ToggleFullScreen)
 	bind("scrollback.clear", "Window", "CMD", "k", "Clear scrollback", act.ClearScrollback("ScrollbackAndViewport"))
-	-- Mac only until WSL tmux and Windows Terminal get a light theme (PARITY.md gaps).
-	bind("window.appearance", "Window", "CMD|SHIFT", "t", "Toggle light and dark mode", require("look").toggle, "is_mac")
+	bind("window.appearance", "Window", "CMD|SHIFT", "t", "Toggle light and dark mode", require("look").toggle)
 
 	-- Word and delete keys send the bytes iTerm2's "Natural Text Editing" preset does, which
 	-- zsh's emacs keymap understands. Windows maps word deletion to Ctrl+Backspace; its
@@ -107,7 +114,10 @@ function M.apply(config, actions)
 	-- CSI-u preserves Shift+Enter for OMP's multiline composer; plain Return stays untouched.
 	bind("editing.newline", "Editing", "SHIFT", "Enter", "Insert newline in OMP", act.SendString("\x1b[13;2u"))
 
-	bind("agent.jump", "Agents", "CMD|SHIFT", "a", "Jump to the next agent that needs you (waiting, failed, then done)", actions.jump_to_next_agent)
+	-- Herdr walks its agent sidebar, every space included; the other frontends have no agent order,
+	-- so Down jumps by attention and Up stays unbound there.
+	bind("agent.previous", "Agents", "CMD", "UpArrow", "Previous agent in the sidebar", false)
+	bind("agent.jump", "Agents", "CMD", "DownArrow", "Jump to the next agent that needs you (waiting, failed, then done)", actions.jump_to_next_agent)
 	bind("pane.broadcast", "Agents", BROADCAST.mac_mods, BROADCAST.key, "Broadcast typing to every pane in the tab (toggle)", actions.toggle_broadcast)
 
 	-- A WezTerm default you rely on, listed in the helper. { mac, linux, windows } spellings.

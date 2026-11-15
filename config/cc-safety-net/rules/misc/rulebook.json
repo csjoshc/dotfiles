@@ -1,0 +1,46 @@
+{
+  "rulebook_version": 1,
+  "name": "misc",
+  "version": "1.0.0",
+  "description": "Commands other than gh that only the user runs. Today: keychain reads that print a secret into the transcript. Version 1 rules on purpose: they expand short options, so -ws is caught as -w; version 2 compares whole tokens and lets it through.",
+  "allowed_commands": ["security"],
+  "rules": [
+    {
+      "name": "no-keychain-print",
+      "command": "security",
+      "subcommand": "find-generic-password",
+      "block_args": ["-w", "-g"],
+      "intent": "manual_only",
+      "reason": "Prints a keychain secret into the transcript. If the user needs it, stage it for them: run `~/dotfiles/skills/shared/scripts/side-pane.sh stage '<cmd>'` as the whole command."
+    },
+    {
+      "name": "no-keychain-print-internet",
+      "command": "security",
+      "subcommand": "find-internet-password",
+      "block_args": ["-w", "-g"],
+      "intent": "manual_only",
+      "reason": "Prints a keychain secret into the transcript. If the user needs it, stage it for them: run `~/dotfiles/skills/shared/scripts/side-pane.sh stage '<cmd>'` as the whole command."
+    },
+    {
+      "name": "no-keychain-dump",
+      "command": "security",
+      "subcommand": "dump-keychain",
+      "block_args": ["dump-keychain"],
+      "intent": "manual_only",
+      "reason": "Dumps keychain items into the transcript. If the user needs it, stage it for them: run `~/dotfiles/skills/shared/scripts/side-pane.sh stage '<cmd>'` as the whole command."
+    }
+  ],
+  "tests": [
+    {"command": "security find-generic-password -s 'Claude Code-credentials' -w", "expect": "blocked", "rule": "no-keychain-print"},
+    {"command": "security find-generic-password -ws svc", "expect": "blocked", "rule": "no-keychain-print"},
+    {"command": "security find-generic-password -gs svc", "expect": "blocked", "rule": "no-keychain-print"},
+    {"command": "/usr/bin/security find-generic-password -a me -ws svc", "expect": "blocked", "rule": "no-keychain-print"},
+    {"command": "security find-internet-password -s example.com -w", "expect": "blocked", "rule": "no-keychain-print-internet"},
+    {"command": "security dump-keychain", "expect": "blocked", "rule": "no-keychain-dump"},
+    {"command": "security dump-keychain -d login.keychain", "expect": "blocked", "rule": "no-keychain-dump"},
+    {"command": "security find-generic-password -s svc", "expect": "allowed"},
+    {"command": "security find-generic-password -s word-with-w", "expect": "allowed"},
+    {"command": "security add-generic-password -s svc -a me -w", "expect": "allowed"},
+    {"command": "security list-keychains", "expect": "allowed"}
+  ]
+}

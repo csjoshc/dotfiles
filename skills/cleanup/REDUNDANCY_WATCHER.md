@@ -10,9 +10,7 @@ description: >-
 
 # redundancy-watcher
 
-Stops duplication before it lands. Cleanup-time dedup always loses to
-write-time refusal — once a second implementation exists, tests depend on
-it and the duplicate becomes permanent.
+Apply the [testing strategy](../standards/ARCHITECTURE.md#testing-strategy) to test duplication and retirement.
 
 ## Contents
 
@@ -39,7 +37,6 @@ Invoke before:
 
 Skip only for:
 
-- Test files (test-file duplication is inherent to test isolation)
 - Generated files (codegen output, migrations)
 - One-off scripts in `scripts/` or `tools/`
 

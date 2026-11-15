@@ -9,7 +9,7 @@ run_bootstrap() {
   fi
   echo "== dt lint"
   # DT_REPO unset: lint this repo, not a fixture.
-  env -u DT_REPO -u DT_MANIFEST python3 -B "$repo/tools/dt.py" lint || status=1
+  env -u DT_REPO -u DT_MANIFEST python3 -B "$repo/utils/tools/dt.py" lint || status=1
 
   echo "== Python tests (pytest, pyproject testpaths)"
   # pyproject.toml's testpaths finds every file, so a new one needs no edit here. A file another
@@ -31,7 +31,7 @@ run_bootstrap() {
       rm -rf "$basetemp"
     else
       status=1
-      echo "$out" | tail -25
+      pytest_summary "$out" 25
       echo "failed tests' temp dirs kept in $basetemp"
     fi
   fi

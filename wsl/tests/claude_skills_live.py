@@ -1,7 +1,7 @@
 """Native Claude skill discovery from actual synchronized metadata, without a turn.
 
 Private metadata snapshot protects the authoritative store from app-side writes.
-Skill instructions/resources are not executed; physical WT rendering stays pending.
+Skill instructions/resources are not executed.
 """
 import hashlib
 import os

@@ -96,6 +96,7 @@ Add a hook only when a real failure mode points to it.
 | Hook | Event | Mode | Timeout |
 |---|---|---|---|
 | `merge-gate` | `PreToolUse`: shell and MCP merge, approval, protected-branch push and local merge attempts | halt | 5s |
+| `safety-check` | `SessionStart` in Claude Code and Devin: cc-safety-net blocks a test command in the session's own environment | warn in context | 10s |
 
 Open panes automatically only to stage CLI commands the user must run interactively, such as a guarded `gh pr merge`, sudo or authentication.
 Paste each command without Enter using `side-pane.sh stage`; keep the command visible in chat too.
@@ -114,6 +115,7 @@ Advisory hooks that only print and exit 0 are not shown to the model on
 some harnesses. Don't add one; make it block, or make it a skill step.
 This covers harness hooks only: a git hook's stderr, such as the `post-checkout`
 main-guard warning, reaches the agent in the tool output.
+`safety-check` warns without blocking because `SessionStart` context does reach the model in both harnesses it runs in.
 
 Anti-examples (do NOT add these):
 
@@ -130,9 +132,9 @@ The owner merges and approves in their own terminal, where the `gh` wrapper asks
 What it blocks and what stays out of scope is listed in the `merge-gate.py` docstring; the code is the single source.
 Land work by pushing a branch, opening a PR and letting the owner merge it; `~/dotfiles/skills` has no exception.
 On a block the agent stages the command for the owner with `~/dotfiles/skills/shared/scripts/side-pane.sh stage '<cmd>'` and shows it in a code block.
-That call types the command without Enter, so it is the one sanctioned retry; the gate allows it only as a lone single-quoted call, and `side-pane.sh` refuses multi-line text.
+That call types the commands without Enter, so it is the one sanctioned retry; the gate allows it only as a lone call of single-quoted arguments (one per command, joined with ` && `), and `side-pane.sh` refuses multi-line text.
 Any other attempt to run the command is a workaround.
-Git probes inside the gate time out at 1s (the hook's budget is 5s), and a timeout blocks.
+Git probes share the gate's `PROBE_BUDGET` (3 s, inside the hook's 5 s timeout); a timeout blocks.
 
 ## Guard sync
 
@@ -174,10 +176,10 @@ Matchers, timeouts and commands live in `harness/managed.json`; the table keeps 
 |---|---|---|
 | Claude Code | `hooks.PreToolUse` in the active profile's `settings.json` | Command receives `tool_name` and `tool_input`; exit 2 blocks |
 | Devin CLI | `hooks.PreToolUse` in `~/.config/devin/config.json` | Same command payload and exit 2 as Claude. Verified live 2026-10-22 for `write_to_process` |
-| OMP | Extension `merge-gate.ts` in the active agent dir's `extensions/`, a symlink to `hooks/adapters/omp/merge-gate.ts`; default `~/.omp/agent`, or wherever `PI_CODING_AGENT_DIR` points | `pi.on("tool_call")` gets `{toolName, input}` and `ctx.cwd`; return `{block, reason}`; a throw or timeout also blocks. Shell is `bash`, MCP is `mcp__<server>_<tool>`. Verified live 2026-10-22 with `omp -p -e` |
+| OMP | Extension `merge-gate.ts` in the active agent dir's `extensions/`, a symlink to `hooks/adapters/omp/merge-gate.ts`; default `~/.omp/agent` | `omp.on("tool_call")` gets `{toolName, input}` and `ctx.cwd`; return `{block, reason}`; a throw or timeout also blocks. Shell is `bash`, MCP is `mcp__<server>_<tool>`. Verified live 2026-10-22 with `omp -p -e` |
 | Codex | `hooks.PreToolUse` in `~/.codex/hooks.json` | The adapter `hooks/adapters/codex/merge-gate.sh` translates the gate's exit 2 into `hookSpecificOutput.permissionDecision: deny` because Codex fails open on a nonzero hook exit or unparseable output; every adapter failure path answers deny. MCP tools arrive as `mcp__<server>__<tool>`. Verified live 2026-10-22 on `codex exec` 0.163.0 |
 | OpenCode | Plugin file in `~/.config/opencode/plugins/`, symlinked to `hooks/adapters/opencode/merge-gate.ts` | V2 plugin hooks `execute.before` and throws to block; the hook fires for shell, built-in, MCP and code-mode inner tool calls. Shell is `shell`, MCP flattens to `<server>_<tool>` or `<server>.<tool>`. Every adapter failure path blocks, so `--auto` and permission prompts cannot bypass it. Verified live 2026-10-22 on 2.0.32 |
-| Cursor, pi, VS Code/Copilot, other installed harnesses | Resolve from the installed version's documentation | Until an adapter is implemented and demonstrated, report `native gate unverified` rather than copying Claude's schema |
+| Cursor, Pi (the separate upstream app), VS Code/Copilot, other installed harnesses | Resolve from the installed version's documentation | Until an adapter is implemented and demonstrated, report `native gate unverified` rather than copying Claude's schema |
 
 Codex trusts a hook definition by hash and skips an untrusted one silently: after installing, changing or re-pointing a Codex registration, run `/hooks` once in a real session.
 An untrusted hook is not partial protection; it is no protection.
@@ -188,9 +190,11 @@ For a Git operation targeting another checkout, use `git -C <checkout> <subcomma
 Without an explicit `-C`, a history-changing command is judged against the session `cwd` and remains blocked when that is a protected branch.
 
 Native registrations resolve the same `hooks/merge-gate.py` policy script by absolute path.
+Claude Code and Devin register it behind `hooks/merge-gate.sh`, and Codex behind its adapter; both source `hooks/merge-gate-filter.sh`, which allows a shell call naming neither `git` nor `gh` without starting Python, the gate's own first check, as the OMP and OpenCode adapters do in process.
 Adapters translate each harness's event and deny contract instead of maintaining another policy parser.
 Devin may also import Claude hooks; inspect effective registrations before adding a second copy.
-A launcher that sets a config-dir variable (`CLAUDE_CONFIG_DIR`, `PI_CODING_AGENT_DIR`) or a profile has its own settings and extensions.
+A launcher that selects a config directory or profile has its own settings and extensions.
+OMP's supported profile layout is documented in `docs/dt.md#omp-profiles`; pack-declared profiles use `~/.config/bootstrap/harness.d/` from harness/managed.json.
 Register the gate in every active one, not only the default; the dir comes from the launcher, so read it before assuming a path.
 For another hook-capable harness, adapt only the event payload and deny response; reuse the existing gate rather than maintaining another policy parser.
 `hooks/adapters/omp/merge-gate.ts` is the reference adapter: it pipes the payload to `merge-gate.py`, maps exit 2 to a block, and fails closed on any error.

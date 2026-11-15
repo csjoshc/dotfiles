@@ -107,32 +107,24 @@ Prose alone never satisfies proof.
 
 ````markdown
 ```REVIEW-FINDINGS
-- id: F-001
-  category: Redundancy
-  lens: redundancy-watcher
-  file: src/clients/retry.py
-  line: 1
-  rule_code: ARCH-MOD-DUP
-  severity: MEDIUM
-  source: tool-flagged
-  decidable_at: diff
-  checklist_score: 4/5
-  status: VALIDATED
-  evidence: |
-    Two independent retry implementations: src/clients/retry.py
-    (exponential, max 3) and src/integrations/vendor_client.py:40-88
-    (linear, max 5). Both wrap outbound HTTP calls; neither references
-    the other.
-  proof: |
-    $ jscpd --min-lines 15 --format python src/
-    → duplicate block src/clients/retry.py:12-48 ≡
-      src/integrations/vendor_client.py:40-76
-    $ rg -nl "def .*retry|Retry\(" src/ | wc -l
-    → 2 retry call sites with divergent backoff strategies.
-  suggested_fix: |
-    Consolidate into src/clients/retry.py. Have vendor_client import it.
-    Document the default policy in AGENTS.md so the next integration
-    reuses the same module.
+[
+  {
+    "id": "F-001",
+    "category": "Redundancy",
+    "lens": "redundancy-watcher",
+    "file": "src/clients/retry.py",
+    "line": 1,
+    "rule_code": "ARCH-MOD-DUP",
+    "severity": "MEDIUM",
+    "source": "tool-flagged",
+    "decidable_at": "diff",
+    "checklist_score": "4/5",
+    "status": "VALIDATED",
+    "evidence": "Two independent retry implementations: src/clients/retry.py\n(exponential, max 3) and src/integrations/vendor_client.py:40-88\n(linear, max 5). Both wrap outbound HTTP calls; neither references\nthe other.",
+    "proof": "$ jscpd --min-lines 15 --format python src/\n→ duplicate block src/clients/retry.py:12-48 ≡\n  src/integrations/vendor_client.py:40-76\n$ rg -nl \"def .*retry|Retry\\(\" src/ | wc -l\n→ 2 retry call sites with divergent backoff strategies.",
+    "suggested_fix": "Consolidate into src/clients/retry.py. Have vendor_client import it.\nDocument the default policy in AGENTS.md so the next integration\nreuses the same module."
+  }
+]
 ```
 ````
 

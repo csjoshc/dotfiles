@@ -8,11 +8,7 @@ local result = {}
 for target, triple in pairs({ ["wezterm-mac"] = "aarch64-apple-darwin", ["wezterm-windows"] = "x86_64-pc-windows-msvc" }) do
     for key, value in pairs(platform.detect(triple)) do platform[key] = value end
     -- Custom callbacks are identified by behavior; they are not executed during inspection.
-    local actions = {}
-    for _, name in ipairs({ "fan_out", "clone_right", "clone_down", "close_pane", "move_pane_to_new_window", "save_scrollback", "jump_to_next_agent", "toggle_broadcast" }) do
-        actions[name] = wezterm.action.Nop
-    end
-    result[target] = shortcuts.apply({}, actions)
+    result[target] = shortcuts.apply({}, require("herdr_frontend").shortcut_options(root .. "/herdr"))
 end
 print("BINDINGS_JSON:" .. wezterm.json_encode(result))
 return {}

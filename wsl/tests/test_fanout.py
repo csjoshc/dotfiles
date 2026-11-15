@@ -7,10 +7,14 @@ import time
 import unittest
 from pathlib import Path
 
+import pytest
 import test_shell as support
 
 
 class FanoutTests(unittest.TestCase):
+    root: Path
+    pane: str
+    env: dict[str, str]
     setUp = support.TmuxTests.setUp
     tmux = support.TmuxTests.tmux
     helper = support.TmuxTests.helper
@@ -29,12 +33,18 @@ class FanoutTests(unittest.TestCase):
                              'if a[0]=="return":\n'
                              ' with open(os.environ["COUNTER"]+".returns","a") as f: f.write(json.dumps(a)+"\\n")\n'
                              ' sys.exit(0)\n'
+                             # Rollback re-reads the pool to prove it still owns a lease before returning it.
+                             'leases=Path(os.environ["COUNTER"]+".leases")\n'
+                             'if a[0]=="status":\n'
+                             ' rows=leases.read_text().splitlines() if leases.exists() else []\n'
+                             ' print(json.dumps([json.loads(r) for r in rows])); sys.exit(0)\n'
                              'p=Path(os.environ["COUNTER"])\nn=int(p.read_text())+1 if p.exists() else 1\n'
                              'p.write_text(str(n))\n'
                              'if str(n)==os.environ.get("FAIL_LEASE_AT"): sys.exit(2)\n'
                              'lease=str(Path(os.environ["LEASE_ROOT"])/("lease"+str(n)))\n'
-                             'print(json.dumps(dict(path=lease,lease_id="lease-"+str(n),'
-                             'lease_holder=a[a.index("--lease-holder")+1])) if "--json" in a else lease)\n')
+                             'row=dict(path=lease,lease_id="lease-"+str(n),lease_holder=a[a.index("--lease-holder")+1])\n'
+                             'with open(leases,"a") as f: f.write(json.dumps(row)+"\\n")\n'
+                             'print(json.dumps(row) if "--json" in a else lease)\n')
         treehouse.chmod(0o755)
         self.records = self.root / 'records'
         self.records.mkdir()
@@ -50,6 +60,29 @@ class FanoutTests(unittest.TestCase):
         return self.tmux('display-message', '-p', '-t', pane,
                          '#{pane_left},#{pane_top},#{pane_width},#{pane_height}').stdout.strip()
 
+    @pytest.mark.slow
+    def test_plain_directory_clone_and_fanout_preserve_program_arguments_without_leases(self):
+        directory = self.root / "plain O'Brien folder"
+        directory.mkdir()
+        record = self.root / 'record.py'
+        record.write_text('import json,os,sys,time\nfrom pathlib import Path\n'
+                          'Path(__file__).with_name(os.environ["TMUX_PANE"]+".json").write_text('
+                          'json.dumps([os.getcwd(),sys.argv[1:]]))\ntime.sleep(60)\n')
+        args = ['space value', '$(touch injected)', "a'b; c"]
+        self.tmux('resize-window', '-x', '160', '-y', '60')
+        for helper in ('clone.sh', 'fanout.sh'):
+            with self.subTest(helper=helper):
+                result = self.helper(helper, sys.executable, str(record), *args, cwd=directory)
+                self.assertEqual(result.returncode, 0, result.stderr)
+        deadline = time.monotonic() + 5
+        while len(list(self.root.glob('%*.json'))) < 2 and time.monotonic() < deadline:
+            time.sleep(.02)
+        records = [json.loads(path.read_text()) for path in self.root.glob('%*.json')]
+        self.assertEqual(len(records), 2)
+        self.assertEqual(records, [[str(directory.resolve()), args]] * 2)
+        self.assertEqual(list(directory.iterdir()), [])
+
+    @pytest.mark.slow
     def test_grid_caps_at_eight_and_every_clone_uses_a_different_worktree(self):
         self.prepare()
         self.tmux('resize-window', '-x', '400', '-y', '100')

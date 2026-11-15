@@ -1,0 +1,7 @@
+std = "lua54"
+
+[lints]
+# Compact one-liners are deliberate, as E7 is off for Python.
+multiple_statements = "allow"
+# Homebrew's selene lacks the lua52+ parser feature, so it flags valid \u{...} escapes.
+bad_string_escape = "allow"

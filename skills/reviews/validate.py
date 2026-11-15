@@ -11,24 +11,20 @@ Usage:
     python3 validate.py --transcript <path> --skill cleanup
     python3 validate.py --transcript <path> --skill pr-review
     python3 validate.py --transcript <path> --skill pr-review --local
+    python3 validate.py --transcript <round-2 path> --skill pr-review --prior <round-1 path>
+    python3 validate.py --transcript <evidence-reviewer message> --skill evidence-review
 
-Stdlib-only. Uses a minimal YAML subset parser for REVIEW-LEDGER and
-REVIEW-FINDINGS blocks (flat dicts, lists of dicts with literal-block
-strings). If pyyaml is installed it will be used instead.
+Stdlib-only. REVIEW-FINDINGS, REVIEW-LEDGER and REVIEW-FIXED bodies are JSON.
 """
 from __future__ import annotations
 
 import argparse
+import json
 import re
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
-
-try:
-    import yaml as _yaml  # type: ignore[import-not-found]
-except ImportError:
-    _yaml = None
 
 # ── Check registry ───────────────────────────────────────────────────────────
 
@@ -48,142 +44,15 @@ _ALLOWED_SOURCES = {"tool-flagged", "lens-derived", "rubric-derived", "user-conf
 _ALLOWED_PHASE_0_STATUSES = {"OPEN", "RESOLVED", "OVERRIDDEN"}
 _ALLOWED_CONFIDENCES = {"LOW", "MEDIUM", "HIGH"}
 
+_ALLOWED_DISPOSITIONS = {"FIX", "ESCALATE", "DEFER"}
+_MAX_ROUNDS = 3
+_SHA_RE = re.compile(r"[0-9a-f]{7,40}")
+_INSTANCE_RE = re.compile(r"\S+:\d+(?:-\d+)?")
+
 _REQUIRED_LEDGER_KEYS = {
     "phase", "findings_total", "validated", "dismissed",
     "deferred", "critical", "confidence", "plan_present",
 }
-
-
-# ── Minimal YAML subset parser ──────────────────────────────────────────────
-
-def _parse_scalar(s: str) -> Any:
-    s = s.strip()
-    if s == "":
-        return ""
-    if s.lower() in ("true", "false"):
-        return s.lower() == "true"
-    if s.lower() in ("null", "~"):
-        return None
-    try:
-        return int(s)
-    except ValueError:
-        pass
-    try:
-        return float(s)
-    except ValueError:
-        pass
-    if len(s) >= 2 and s[0] == s[-1] and s[0] in ('"', "'"):
-        return s[1:-1]
-    return s
-
-
-def _yaml_subset_load(text: str) -> Any:
-    """Parse the YAML subset we emit: flat dicts + lists-of-dicts with
-    literal-block (`|`) strings. Not a general YAML parser."""
-    if _yaml is not None:
-        return _yaml.safe_load(text)
-
-    lines = text.splitlines()
-    i = 0
-
-    def skip_blank(idx: int) -> int:
-        while idx < len(lines) and lines[idx].strip() == "":
-            idx += 1
-        return idx
-
-    def indent_of(line: str) -> int:
-        return len(line) - len(line.lstrip(" "))
-
-    def parse_block(indent: int, idx: int) -> tuple[Any, int]:
-        idx = skip_blank(idx)
-        if idx >= len(lines):
-            return None, idx
-
-        line = lines[idx]
-        cur_indent = indent_of(line)
-        if cur_indent < indent:
-            return None, idx
-
-        stripped = line.strip()
-        if stripped.startswith("- "):
-            return parse_list(indent, idx)
-        else:
-            return parse_dict(indent, idx)
-
-    def parse_list(indent: int, idx: int) -> tuple[list[Any], int]:
-        out: list[Any] = []
-        while idx < len(lines):
-            idx = skip_blank(idx)
-            if idx >= len(lines):
-                break
-            line = lines[idx]
-            cur_indent = indent_of(line)
-            stripped = line.strip()
-            if cur_indent < indent or not stripped.startswith("- "):
-                break
-            # Treat the rest of the line as the first key of a dict item
-            rest = stripped[2:]
-            pseudo_line = (" " * (cur_indent + 2)) + rest
-            replaced = lines[:idx] + [pseudo_line] + lines[idx + 1:]
-            lines[:] = replaced
-            item, idx = parse_dict(cur_indent + 2, idx)
-            out.append(item)
-        return out, idx
-
-    def parse_dict(indent: int, idx: int) -> tuple[dict[str, Any], int]:
-        out: dict[str, Any] = {}
-        while idx < len(lines):
-            idx = skip_blank(idx)
-            if idx >= len(lines):
-                break
-            line = lines[idx]
-            cur_indent = indent_of(line)
-            if cur_indent < indent:
-                break
-            if cur_indent > indent:
-                break
-            stripped = line.strip()
-            if stripped.startswith("- "):
-                break
-            if ":" not in stripped:
-                idx += 1
-                continue
-            key, _, rest = stripped.partition(":")
-            key = key.strip()
-            rest = rest.rstrip()
-            if rest.lstrip().startswith("|"):
-                idx += 1
-                block_lines: list[str] = []
-                block_indent: int | None = None
-                while idx < len(lines):
-                    l2 = lines[idx]
-                    if l2.strip() == "":
-                        block_lines.append("")
-                        idx += 1
-                        continue
-                    ind2 = indent_of(l2)
-                    if ind2 <= cur_indent:
-                        break
-                    if block_indent is None:
-                        block_indent = ind2
-                    block_lines.append(l2[block_indent:])
-                    idx += 1
-                while block_lines and block_lines[-1] == "":
-                    block_lines.pop()
-                out[key] = "\n".join(block_lines)
-                continue
-            value = rest.strip()
-            if value == "":
-                idx += 1
-                child, idx = parse_block(cur_indent + 2, idx)
-                out[key] = child if child is not None else {}
-            else:
-                out[key] = _parse_scalar(value)
-                idx += 1
-        return out, idx
-
-    result, _ = parse_block(0, i)
-    return result
 
 
 # ── Data model ───────────────────────────────────────────────────────────────
@@ -207,6 +76,8 @@ class Transcript:
                             # file or other document containing REVIEW-FINDINGS
                             # few-shots but no full transcript envelope.
     repo: Path | None = None  # repo root for on-disk proof verification
+    prior: dict[str, Any] | None = None  # previous round's ledger ({} when it had none)
+    parse_errors: list[str] = field(default_factory=list)
 
 
 # ── Parsing ──────────────────────────────────────────────────────────────────
@@ -233,15 +104,15 @@ def parse_phase_0_table(block: str) -> list[dict[str, str]]:
         cells = [c.strip() for c in raw.strip("|").split("|")]
         if len(cells) != len(header):
             continue
-        rows.append(dict(zip(header, cells)))
+        rows.append(dict(zip(header, cells, strict=True)))
     return rows
 
 
 def parse_findings_block(block: str) -> list[Finding]:
-    parsed = _yaml_subset_load(block)
-    if not isinstance(parsed, list):
-        return []
-    return [Finding(fields=item) for item in parsed if isinstance(item, dict)]
+    parsed = json.loads(block)
+    if not isinstance(parsed, list) or not all(isinstance(item, dict) for item in parsed):
+        raise ValueError("expected a JSON array of objects")
+    return [Finding(fields=item) for item in parsed]
 
 
 def parse_transcript(
@@ -253,25 +124,40 @@ def parse_transcript(
     for m in _PHASE_0_RE.finditer(text):
         t.phase_0_rows.extend(parse_phase_0_table(m.group(1)))
 
-    for m in _FINDINGS_RE.finditer(text):
-        t.findings.extend(parse_findings_block(m.group(1)))
+    for i, m in enumerate(_FINDINGS_RE.finditer(text), 1):
+        try:
+            t.findings.extend(parse_findings_block(m.group(1)))
+        except ValueError as exc:
+            t.parse_errors.append(f"REVIEW-FINDINGS block {i}: {exc}")
 
     ledger_m = _LEDGER_RE.search(text)
     if ledger_m:
-        parsed = _yaml_subset_load(ledger_m.group(1))
-        if isinstance(parsed, dict) and isinstance(parsed.get("ledger"), dict):
+        try:
+            parsed = json.loads(ledger_m.group(1))
+            if not isinstance(parsed, dict) or not isinstance(parsed.get("ledger"), dict):
+                raise ValueError('expected a JSON object containing a "ledger" object')
             t.ledger = parsed["ledger"]
+        except ValueError as exc:
+            t.parse_errors.append(f"REVIEW-LEDGER: {exc}")
 
     for m in _GATE_RE.finditer(text):
         t.gate_lines.append(m.group(0))
 
-    for m in _FIXED_RE.finditer(text):
-        t.fixed_blocks.append(_yaml_subset_load(m.group(1)))
+    for i, m in enumerate(_FIXED_RE.finditer(text), 1):
+        try:
+            t.fixed_blocks.append(json.loads(m.group(1)))
+        except json.JSONDecodeError as exc:
+            t.parse_errors.append(f"REVIEW-FIXED block {i}: {exc}")
 
     return t
 
 
 # ── Checks ───────────────────────────────────────────────────────────────────
+
+@check
+def machine_blocks_parse(t: Transcript) -> list[str]:
+    return t.parse_errors
+
 
 @check
 def required_blocks_present(t: Transcript) -> list[str]:
@@ -317,7 +203,7 @@ def gate_lines_present(t: Transcript) -> list[str]:
 def phase_0_resolved_before_proceeding(t: Transcript) -> list[str]:
     if t.skill != "cleanup":
         return []
-    errors = []
+    errors: list[str] = []
     # LOW/MEDIUM rows are reported as data; only HIGH/CRITICAL must be closed first.
     open_rows = [
         r for r in t.phase_0_rows
@@ -393,7 +279,40 @@ def findings_shape(t: Transcript) -> list[str]:
             errors.append(
                 f"finding {fid}: source '{src}' not in {sorted(_ALLOWED_SOURCES)}"
             )
+        inst = f.fields.get("instances")
+        if inst is not None and not (
+            isinstance(inst, list) and inst
+            and all(isinstance(i, str) and _INSTANCE_RE.fullmatch(i) for i in inst)
+        ):
+            errors.append(
+                f"finding {fid}: instances must be a non-empty array of "
+                f"\"path:line\" or \"path:start-end\" strings"
+            )
+        disp = f.fields.get("disposition")
+        if disp is not None and disp not in _ALLOWED_DISPOSITIONS:
+            errors.append(f"finding {fid}: disposition '{disp}' not in {sorted(_ALLOWED_DISPOSITIONS)}")
     return errors
+
+
+@check
+def validated_findings_set_blocking(t: Transcript) -> list[str]:
+    """Only blocking findings start another pr-review round, so an omitted field would
+    silently let a real defect skip re-review."""
+    if t.skill != "pr-review" or t.fragment:
+        return []
+    return [
+        f"finding {f.fields.get('id', '<?>')}: VALIDATED pr-review finding needs `blocking: yes|no`"
+        for f in t.findings
+        if str(f.fields.get("status", "")).upper() == "VALIDATED"
+        and f.fields.get("blocking") not in {"yes", "no"}
+    ]
+
+
+def _needs_proof(f: Finding) -> bool:
+    """A VALIDATED finding that is CRITICAL, or Layer at HIGH or CRITICAL."""
+    sev = str(f.fields.get("severity", "")).upper()
+    return str(f.fields.get("status", "")).upper() == "VALIDATED" and (
+        sev == "CRITICAL" or (f.fields.get("category") == "Layer" and sev == "HIGH"))
 
 
 @check
@@ -411,22 +330,14 @@ def structural_findings_have_proof(t: Transcript) -> list[str]:
     See SCHEMAS.md "Proof requirement (structural findings)"."""
     errors = []
     for f in t.findings:
-        sev = str(f.fields.get("severity", "")).upper()
-        st = str(f.fields.get("status", "")).upper()
-        cat = str(f.fields.get("category", ""))
-        if st != "VALIDATED":
-            continue
-        needs_proof = (
-            sev == "CRITICAL"
-            or (cat == "Layer" and sev in {"HIGH", "CRITICAL"})
-        )
-        if not needs_proof:
+        if not _needs_proof(f):
             continue
         proof = f.fields.get("proof")
         if not proof or not str(proof).strip():
             fid = f.fields.get("id", "<?>")
+            sev = str(f.fields.get("severity", "")).upper()
             if sev == "CRITICAL":
-                reason = f"CRITICAL+VALIDATED (severity rule)"
+                reason = "CRITICAL+VALIDATED (severity rule)"
             else:
                 reason = f"Layer+{sev}+VALIDATED (Layer-HIGH rule)"
             errors.append(
@@ -460,16 +371,7 @@ def proof_targets_exist(t: Transcript) -> list[str]:
     _EXTS = {"py", "sh", "lua", "ts", "tsx", "js", "mjs", "md", "toml"}
     _TOKEN_TAIL = ".,;:'\"()[]{}`"
     for f in t.findings:
-        sev = str(f.fields.get("severity", "")).upper()
-        st = str(f.fields.get("status", "")).upper()
-        cat = str(f.fields.get("category", ""))
-        if st != "VALIDATED":
-            continue
-        needs_proof = (
-            sev == "CRITICAL"
-            or (cat == "Layer" and sev in {"HIGH", "CRITICAL"})
-        )
-        if not needs_proof:
+        if not _needs_proof(f):
             continue
         fid = f.fields.get("id", "<?>")
         proof = str(f.fields.get("proof", ""))
@@ -588,6 +490,40 @@ def ledger_shape(t: Transcript) -> list[str]:
 
 
 @check
+def review_round_within_cap(t: Transcript) -> list[str]:
+    """pr-review converges in at most three rounds; the ledger carries the counter
+    and the head each round reviewed, so the next round can diff from it."""
+    if t.skill != "pr-review" or t.fragment or t.ledger is None:
+        return []
+    errors = []
+    rnd = t.ledger.get("round")
+    # bool is an int subclass; `true` must not pass as round 1.
+    if not isinstance(rnd, int) or isinstance(rnd, bool) or not 1 <= rnd <= _MAX_ROUNDS:
+        errors.append(
+            f"REVIEW-LEDGER.round={rnd!r}: must be an integer from 1 to {_MAX_ROUNDS}; "
+            f"past round {_MAX_ROUNDS}, escalate instead of reviewing again"
+        )
+    sha = t.ledger.get("reviewed_sha")
+    if not isinstance(sha, str) or not _SHA_RE.fullmatch(sha):
+        errors.append(f"REVIEW-LEDGER.reviewed_sha={sha!r}: must be the 7-40 hex commit this round reviewed")
+    if t.prior is None:
+        return errors
+    if not t.prior:
+        return errors + ["--prior: the previous round's transcript has no REVIEW-LEDGER"]
+    prev_round, prev_sha = t.prior.get("round"), t.prior.get("reviewed_sha")
+    if (not isinstance(prev_round, int) or isinstance(prev_round, bool)
+            or not isinstance(prev_sha, str) or not _SHA_RE.fullmatch(prev_sha)):
+        return errors + [f"--prior: the previous ledger has no valid round/reviewed_sha "
+                         f"({prev_round!r}, {prev_sha!r})"]
+    if rnd != prev_round + 1:
+        errors.append(f"REVIEW-LEDGER.round={rnd!r} but the previous round was {prev_round}")
+    # Either side may be abbreviated, so a prefix match is the same commit.
+    if isinstance(sha, str) and (sha.startswith(prev_sha) or prev_sha.startswith(sha)):
+        errors.append(f"REVIEW-LEDGER.reviewed_sha={sha!r} is the head the previous round already reviewed")
+    return errors
+
+
+@check
 def ledger_counts_match_findings(t: Transcript) -> list[str]:
     if t.ledger is None:
         return []
@@ -645,6 +581,60 @@ def fixed_findings_resolve(t: Transcript) -> list[str]:
     return errors
 
 
+# ── Evidence review (shared/EVIDENCE_REVIEWER.md output contract) ────────────
+
+_VERDICT_LINE_RE = re.compile(r"^# VERDICT ([A-Za-z0-9_-]+): (VERIFIED|DRIFT-DETECTED|EVIDENCE-INSUFFICIENT)$", re.MULTILINE)
+_REVIEW_HEADING_RE = re.compile(r"^# Evidence Review\s*[-\u2013\u2014]+\s*(\S+)\s*$", re.MULTILINE)
+_AC_VERDICTS = {"PASS", "PASS-via-skip", "FAIL", "NO-EVIDENCE"}
+# A PASS must quote the log's `state=` line or an exit status, not just say it passed.
+_PASS_QUOTE_RE = re.compile(r"state=\S|\bexit(?:ed)?\b\W{0,3}\d|\.exit\b")
+
+
+def evidence_verdicts(text: str) -> dict[str, str]:
+    return {m[1]: m[2] for m in _VERDICT_LINE_RE.finditer(text)}
+
+
+def _ac_rows(section: str) -> list[tuple[str, str, str]]:
+    """(AC, verdict, evidence) per `| AC-n | ... |` line; extra `|` in the evidence stay in it."""
+    rows = []
+    for line in section.splitlines():
+        cells = [c.strip() for c in line.strip().strip("|").split("|")] if line.strip().startswith("|") else []
+        if len(cells) >= 2 and re.fullmatch(r"AC-[\w.]+", cells[0]):
+            rows.append((cells[0], cells[1], " | ".join(cells[2:]).strip()))
+    return rows
+
+
+def evidence_review_problems(text: str) -> list[str]:
+    """What is wrong with an evidence reviewer's message: a verdict line and a section with a filled
+    per-AC table for every ticket, PASS rows quoting the log, and no VERIFIED over a failed AC."""
+    verdicts = evidence_verdicts(text)
+    if not verdicts:
+        return ["no `# VERDICT <id>: <verdict>` line"]
+    problems: list[str] = []
+    if len(_VERDICT_LINE_RE.findall(text)) != len(verdicts):
+        problems.append("a ticket has two `# VERDICT` lines")
+    headings = list(_REVIEW_HEADING_RE.finditer(text))
+    sections = {m[1]: text[m.end():(headings[i + 1].start() if i + 1 < len(headings) else len(text))]
+                for i, m in enumerate(headings)}
+    for ticket_id, verdict in verdicts.items():
+        if ticket_id not in sections:
+            problems.append(f"{ticket_id}: no `# Evidence Review - {ticket_id}` section")
+            continue
+        rows = _ac_rows(sections[ticket_id])
+        if not rows:
+            problems.append(f"{ticket_id}: no per-AC rows (`| AC-n | verdict | evidence |`)")
+        for ac, ac_verdict, evidence in rows:
+            if ac_verdict not in _AC_VERDICTS:
+                problems.append(f"{ticket_id} {ac}: AC verdict {ac_verdict!r} not in {sorted(_AC_VERDICTS)}")
+            elif not evidence:
+                problems.append(f"{ticket_id} {ac}: empty Evidence cell")
+            elif ac_verdict == "PASS" and not _PASS_QUOTE_RE.search(evidence):
+                problems.append(f"{ticket_id} {ac}: PASS evidence must quote a `state=` or exit line")
+            if verdict == "VERIFIED" and ac_verdict in {"FAIL", "NO-EVIDENCE"}:
+                problems.append(f"{ticket_id} {ac}: VERIFIED with a {ac_verdict} row")
+    return problems
+
+
 # ── Runner ───────────────────────────────────────────────────────────────────
 
 def run(t: Transcript) -> int:
@@ -671,7 +661,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Reviews pre-post validator")
     parser.add_argument("--transcript", required=True, help="Path to review transcript or catalog file")
     parser.add_argument(
-        "--skill", choices=["pr-review", "cleanup"], default=None,
+        "--skill", choices=["pr-review", "cleanup", "evidence-review"], default=None,
         help="Which skill produced the transcript (auto-detects if omitted)",
     )
     parser.add_argument(
@@ -689,6 +679,10 @@ def main() -> int:
         help="Repository root for on-disk proof verification (default: none; "
              "pass the reviewed repo to enable path-existence checks).",
     )
+    parser.add_argument(
+        "--prior", default=None,
+        help="pr-review: the previous round's transcript; the round must follow it.",
+    )
     args = parser.parse_args()
 
     transcript_path = Path(args.transcript)
@@ -699,14 +693,25 @@ def main() -> int:
     if skill is None:
         skill = "cleanup" if "REVIEW-PHASE-0" in text else "pr-review"
 
-    backend = "pyyaml" if _yaml is not None else "stdlib-subset"
+    if skill == "evidence-review":
+        problems = evidence_review_problems(text)
+        print("\n".join(problems) or "evidence review is well formed")
+        return 1 if problems else 0
+
     mode = "fragment" if fragment else "transcript"
-    print(f"reviews validator (mode: {mode}, skill: {skill}, yaml backend: {backend})")
+    print(f"reviews validator (mode: {mode}, skill: {skill})")
     print("=" * 40)
     transcript = parse_transcript(
         text, skill=skill, fragment=fragment, local=args.local,
         repo=Path(args.repo).resolve() if args.repo else None,
     )
+    if args.prior:
+        try:
+            prior_text = Path(args.prior).read_text(encoding="utf-8")
+        except OSError as exc:
+            print(f"--prior: cannot read {args.prior}: {exc}")
+            return 1
+        transcript.prior = parse_transcript(prior_text, skill="pr-review").ledger or {}
     return run(transcript)
 
 

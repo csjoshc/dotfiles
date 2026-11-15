@@ -1,8 +1,7 @@
-"""Publish a native shell's terminal identity without guessing a service's tty."""
+"""Verify a WSL shell's controlling PTY so the WezTerm bridge never writes to a reused tty."""
 import os
 import re
 import stat
-import sys
 from pathlib import Path
 
 
@@ -27,23 +26,6 @@ def shell_identity(pid):
     return fields[19], tty
 
 
-def publish(pid):
-    session = os.environ.get('WT_SESSION', '')
-    if os.environ.get('TMUX') or not re.fullmatch(r'[A-Za-z0-9{}_\-]{1,128}', session):
-        raise ValueError('expected a native Windows Terminal shell')
-    start, tty = shell_identity(pid)
-    return f'v1:{pid}:{start}:{tty.rsplit("/", 1)[1]}:{session}'
-
-
-def open_target(token):
-    if not re.fullmatch(r'v1:[1-9]\d{0,9}:[1-9]\d{0,19}:\d{1,10}:[A-Za-z0-9{}_\-]{1,128}', token):
-        raise ValueError('invalid native terminal identity')
-    _, pid, _, pts, _ = token.split(':')
-    if publish(int(pid)) != token:
-        raise ValueError('native terminal identity is stale or mismatched')
-    return open_shell(int(pid), token.split(':')[2], '/dev/pts/' + pts)
-
-
 def open_shell(pid, start, tty):
     """Hold the verified slave open so its PTY number cannot be reused during a write."""
     if shell_identity(pid) != (start, tty):
@@ -61,13 +43,3 @@ def open_shell(pid, start, tty):
     except BaseException:
         os.close(fd)
         raise
-
-
-if __name__ == '__main__':
-    try:
-        if len(sys.argv) != 2:
-            raise ValueError('usage: python3 terminal_target.py SHELL_PID')
-        print(publish(int(sys.argv[1])))
-    except (OSError, ValueError, IndexError) as error:
-        print(f'terminal-target: {error}', file=sys.stderr)
-        sys.exit(1)

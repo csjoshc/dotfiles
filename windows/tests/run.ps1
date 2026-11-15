@@ -15,10 +15,13 @@ python -m unittest discover -s $PSScriptRoot -p 'test_*.py' -v
 $failures = [int]($LASTEXITCODE -ne 0)
 python -m unittest discover -s (Join-Path $PSScriptRoot '../../tests/terminal/unit') -p 'test_*.py' -v
 if ($LASTEXITCODE -ne 0) { $failures++ }
-python -B (Join-Path $PSScriptRoot '../../tests/dt/dt_platform_test.py') -v
-if ($LASTEXITCODE -ne 0) { $failures++ }
+# Off Windows this would repeat the Linux run wsl/tests/run.sh already does.
+if ($IsWindows) {
+    python -B (Join-Path $PSScriptRoot '../../tests/dt/dt_platform_test.py') -v
+    if ($LASTEXITCODE -ne 0) { $failures++ }
+}
 if ($AllFrontends) {
-    # Shared Linux policy runs once; each native frontend keeps its own transport gate.
+    # WezTerm keeps its own transport gate; shared Linux policy runs once after it.
     # Desktop UAT remains a separate explicit operator action.
     $root = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
     $savedDistro = $env:WEZTERM_WSL_DISTRO

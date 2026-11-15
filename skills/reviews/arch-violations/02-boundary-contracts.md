@@ -176,32 +176,24 @@ and see the same evidence.
 
 ````markdown
 ```REVIEW-FINDINGS
-- id: F-001
-  category: Architectural Drift
-  lens: layer-boundary-critic
-  file: src/http/orders.py
-  line: 58
-  rule_code: ARCH-BND-TRANSPORT
-  severity: HIGH
-  source: lens-derived
-  decidable_at: both
-  checklist_score: 4/5
-  status: VALIDATED
-  evidence: |
-    POST /orders handler inlines the discount-eligibility rule
-    (lines 58-91) and calls the DB directly. The same rule is not
-    reachable from the nightly reconciliation job, which duplicates
-    the logic in src/jobs/reconcile.py:212.
-  proof: |
-    Plan ARCHITECTURE-DECISIONS block (.plans/orders-v2.md §3):
-    "All order eligibility rules live in domain/orders/policy.py;
-    transports delegate." The http handler bypasses the policy module.
-    Reproduce: `rg -n "eligible_for_discount" src/` → two definitions,
-    one in http/, one in jobs/, none in domain/orders/policy.py.
-  suggested_fix: |
-    Move the rule to domain/orders/policy.py as `is_eligible_for_discount`.
-    Have both the HTTP handler and the reconcile job call it. Delete the
-    duplicate in jobs/.
+[
+  {
+    "id": "F-001",
+    "category": "Architectural Drift",
+    "lens": "layer-boundary-critic",
+    "file": "src/http/orders.py",
+    "line": 58,
+    "rule_code": "ARCH-BND-TRANSPORT",
+    "severity": "HIGH",
+    "source": "lens-derived",
+    "decidable_at": "both",
+    "checklist_score": "4/5",
+    "status": "VALIDATED",
+    "evidence": "POST /orders handler inlines the discount-eligibility rule\n(lines 58-91) and calls the DB directly. The same rule is not\nreachable from the nightly reconciliation job, which duplicates\nthe logic in src/jobs/reconcile.py:212.",
+    "proof": "Plan ARCHITECTURE-DECISIONS block (.plans/orders-v2.md §3):\n\"All order eligibility rules live in domain/orders/policy.py;\ntransports delegate.\" The http handler bypasses the policy module.\nReproduce: `rg -n \"eligible_for_discount\" src/` → two definitions,\none in http/, one in jobs/, none in domain/orders/policy.py.",
+    "suggested_fix": "Move the rule to domain/orders/policy.py as `is_eligible_for_discount`.\nHave both the HTTP handler and the reconcile job call it. Delete the\nduplicate in jobs/."
+  }
+]
 ```
 ````
 
@@ -209,41 +201,24 @@ and see the same evidence.
 
 ````markdown
 ```REVIEW-FINDINGS
-- id: F-002
-  category: Standards
-  lens: layer-boundary-critic
-  file: src/use_cases/shipping_cost.py
-  line: 23
-  rule_code: ARCH-BND-DEMETER
-  severity: MEDIUM
-  source: lens-derived
-  decidable_at: diff
-  checklist_score: 4/5
-  status: VALIDATED
-  evidence: |
-    src/use_cases/shipping_cost.py:23:
-        rate = order.user.address.country.tax_rate
-    Four-deep attribute chain across three collaborator boundaries
-    (order → user → address → country). The matching test fixture at
-    tests/use_cases/test_shipping_cost.py:41 mirrors the chain:
-        mock_order.user.address.country.tax_rate = 0.08
-    The nested mock is a picture of the coupling, not an incidental
-    test detail.
-  proof: |
-    $ rg -nE "\.\w+\.\w+\.\w+\.\w+" src/use_cases/shipping_cost.py
-    23:    rate = order.user.address.country.tax_rate
-    $ rg -nE "\.\w+\.\w+\.\w+\s*=" tests/use_cases/test_shipping_cost.py
-    41:    mock_order.user.address.country.tax_rate = 0.08
-    Chain depth matches between production and test, confirming the
-    coupling shape rather than a one-off.
-  suggested_fix: |
-    Add a `tax_rate_for(order)` method to the order aggregate (or an
-    `OrderTaxPort`) and have the use-case call that. Tests mock the
-    port, not the attribute chain. Fix must delete the
-    `order.user.address.country` dereference — replacing the leaf name
-    (`.tax_rate` → `.tax_rate_value`) or wrapping the chain behind a
-    helper that still reads through the same attributes preserves the
-    violation.
+[
+  {
+    "id": "F-002",
+    "category": "Standards",
+    "lens": "layer-boundary-critic",
+    "file": "src/use_cases/shipping_cost.py",
+    "line": 23,
+    "rule_code": "ARCH-BND-DEMETER",
+    "severity": "MEDIUM",
+    "source": "lens-derived",
+    "decidable_at": "diff",
+    "checklist_score": "4/5",
+    "status": "VALIDATED",
+    "evidence": "src/use_cases/shipping_cost.py:23:\n    rate = order.user.address.country.tax_rate\nFour-deep attribute chain across three collaborator boundaries\n(order → user → address → country). The matching test fixture at\ntests/use_cases/test_shipping_cost.py:41 mirrors the chain:\n    mock_order.user.address.country.tax_rate = 0.08\nThe nested mock is a picture of the coupling, not an incidental\ntest detail.",
+    "proof": "$ rg -nE \"\\.\\w+\\.\\w+\\.\\w+\\.\\w+\" src/use_cases/shipping_cost.py\n23:    rate = order.user.address.country.tax_rate\n$ rg -nE \"\\.\\w+\\.\\w+\\.\\w+\\s*=\" tests/use_cases/test_shipping_cost.py\n41:    mock_order.user.address.country.tax_rate = 0.08\nChain depth matches between production and test, confirming the\ncoupling shape rather than a one-off.",
+    "suggested_fix": "Add a `tax_rate_for(order)` method to the order aggregate (or an\n`OrderTaxPort`) and have the use-case call that. Tests mock the\nport, not the attribute chain. Fix must delete the\n`order.user.address.country` dereference - replacing the leaf name\n(`.tax_rate` → `.tax_rate_value`) or wrapping the chain behind a\nhelper that still reads through the same attributes preserves the\nviolation."
+  }
+]
 ```
 ````
 
@@ -251,39 +226,24 @@ and see the same evidence.
 
 ````markdown
 ```REVIEW-FINDINGS
-- id: F-003
-  category: Layer
-  lens: layer-boundary-critic
-  file: src/services/order_service.py
-  line: 18
-  rule_code: ARCH-BND-EAGER-INIT
-  severity: HIGH
-  source: lens-derived
-  decidable_at: both
-  checklist_score: 4/5
-  status: VALIDATED
-  evidence: |
-    src/services/order_service.py:18:
-        def __init__(self, db=None, stripe=None):
-            self.db = db or PostgresClient()
-            self.stripe = stripe or StripeClient(api_key=os.environ["STRIPE_KEY"])
-    Every production caller invokes `OrderService()` with no arguments.
-    The `or Client()` fallback opens a TCP connection and reads env
-    vars at construction time. Test suite monkey-patches the module
-    attributes to avoid real clients.
-  proof: |
-    $ rg -n "OrderService\(" src/ | grep -v order_service.py
-    src/bootstrap/app.py:34:    service = OrderService()
-    src/jobs/reconcile.py:12:    svc = OrderService()
-    No call site injects the dependencies.
-    $ rg -n "monkeypatch\.setattr.*order_service\.(Postgres|Stripe)Client" tests/
-    tests/services/test_order_service.py:8
-    tests/services/test_order_service.py:19
-    tests/services/test_order_service.py:31
-    Three tests patch module-level attributes — the X-ray of coupling.
-  suggested_fix: |
-    Give client construction and cleanup an owner that can handle failure.
-    Pass clients in or defer creation if that fits the application lifecycle.
+[
+  {
+    "id": "F-003",
+    "category": "Layer",
+    "lens": "layer-boundary-critic",
+    "file": "src/services/order_service.py",
+    "line": 18,
+    "rule_code": "ARCH-BND-EAGER-INIT",
+    "severity": "HIGH",
+    "source": "lens-derived",
+    "decidable_at": "both",
+    "checklist_score": "4/5",
+    "status": "VALIDATED",
+    "evidence": "src/services/order_service.py:18:\n    def __init__(self, db=None, stripe=None):\n        self.db = db or PostgresClient()\n        self.stripe = stripe or StripeClient(api_key=os.environ[\"STRIPE_KEY\"])\nEvery production caller invokes `OrderService()` with no arguments.\nThe `or Client()` fallback opens a TCP connection and reads env\nvars at construction time. Test suite monkey-patches the module\nattributes to avoid real clients.",
+    "proof": "$ rg -n \"OrderService\\(\" src/ | grep -v order_service.py\nsrc/bootstrap/app.py:34:    service = OrderService()\nsrc/jobs/reconcile.py:12:    svc = OrderService()\nNo call site injects the dependencies.\n$ rg -n \"monkeypatch\\.setattr.*order_service\\.(Postgres|Stripe)Client\" tests/\ntests/services/test_order_service.py:8\ntests/services/test_order_service.py:19\ntests/services/test_order_service.py:31\nThree tests patch module-level attributes - the X-ray of coupling.",
+    "suggested_fix": "Give client construction and cleanup an owner that can handle failure.\nPass clients in or defer creation if that fits the application lifecycle."
+  }
+]
 ```
 ````
 

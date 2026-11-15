@@ -5,9 +5,10 @@ Authoritative symlink mapping for all AI coding agents. Used by `onboard` and `s
 ## Global Symlinks
 
 Native skill roots are real directories containing per-skill links to the versioned skills tree at `~/dotfiles/skills`.
+skillshare writes them from `~/dotfiles/config/skillshare.yaml`, one target per skill root below; ChatGPT is a manual copy.
 Private pack skills stay in their owning packs and approved native consumer roots.
-Before any manual link or copy below, run `python3 ~/dotfiles/skills/sync/sync.py --audit` successfully.
-An external skill import blocks sync until its native readers are verified and its shared import is retired with approval.
+Before any manual link or copy below, run `skillshare sync --dry-run` and read its plan; `skillshare sync` applies it.
+Pinned upstream skills are real copies recorded in `~/dotfiles/skills/.metadata.json`, so they link like any other skill ([sync/SKILLS.md](../sync/SKILLS.md)).
 
 | Tool / Platform | Global Path | Target |
 | :--- | :--- | :--- |
@@ -16,7 +17,8 @@ An external skill import blocks sync until its native readers are verified and i
 | **Cursor (Skills)** | `~/.cursor/skills/<name>` | `~/dotfiles/skills/<name>` |
 | **Claude Code** | `~/.claude/skills/<name>` | `~/dotfiles/skills/<name>` |
 | **OpenCode** | `~/.config/opencode/skills/<name>` | `~/dotfiles/skills/<name>` |
-| **Freebuff** | `~/.agents/skills/<name>` | `~/dotfiles/skills/<name>` |
+| **OMP** | `~/.omp/agent/skills/<name>` | `~/dotfiles/skills/<name>` (OMP-local skills stay in place) |
+| **Freebuff** | `~/.agents/skills/<name>` | `~/dotfiles/skills/<name>` (skillshare's `universal` target) |
 | **Copilot / VS Code** | `~/.copilot/skills/<name>` | `~/dotfiles/skills/<name>` |
 | **Devin CLI** | `~/.config/devin/skills/<name>` | `~/dotfiles/skills/<name>` (per-skill, see Devin note) |
 | **ChatGPT** | `~/Documents/ChatGPT/CustomInstructions` | `~/dotfiles/skills` (manual sync) |
@@ -31,14 +33,16 @@ Codex installs system-managed skills (`imagegen`, `openai-docs`, `plugin-creator
 
 To preserve codex-only content while still syncing shared skills, `~/.codex/skills/` is a real directory containing **per-skill symlinks** to `~/dotfiles/skills/<name>/`. Codex-managed skills coexist as plain directories.
 
-Use the sync script for Codex links so it preserves `.system/` and native skills:
+Use skillshare for Codex links so `.system/` and native skills survive:
 
 ```bash
-python3 ~/dotfiles/skills/sync/sync.py --audit || exit 1
-python3 ~/dotfiles/skills/sync/sync.py
+skillshare sync --dry-run
+skillshare sync
 ```
 
-The audit reports drift without writing. Repair adds missing per-skill links and removes stale managed links; Codex-only skills are untouched.
+The dry run reports drift without writing.
+Repair adds missing per-skill links and removes stale managed links; the config's `mode: merge` keeps every entry skillshare did not create, so Codex-only skills are untouched.
+The config names `~/.codex/skills` explicitly because skillshare's default root for Codex is `~/.agents/skills`.
 
 ## Global Memory File
 
@@ -50,8 +54,8 @@ The audit reports drift without writing. Repair adds missing per-skill links and
 | **Claude Code** | `~/.claude/CLAUDE.md` | `@<absolute home path>/AGENTS.md` import (Claude Code reads only a project-level AGENTS.md, and only when no CLAUDE.md or CLAUDE.local.md is in that folder or above) |
 | **Codex** | `~/.codex/AGENTS.md` | Symlink |
 | **OpenCode** | `~/.config/opencode/AGENTS.md` | Symlink |
-| **Freebuff** | `~/.AGENTS.md` | Symlink (Freebuff reads only the home dot-file, never `~/AGENTS.md`; created by bootstrap, not `sync.py`) |
-| **Devin CLI** | `~/.config/devin/AGENTS.md` | Symlink (Devin does not walk up to `~/AGENTS.md`); created by bootstrap, not `sync.py` |
+| **Freebuff** | `~/.AGENTS.md` | Symlink (Freebuff reads only the home dot-file, never `~/AGENTS.md`; created by bootstrap, not skillshare) |
+| **Devin CLI** | `~/.claude/CLAUDE.md` | Devin imports the Claude file, so it loads `~/AGENTS.md` through it; no link of its own, because a second one made Devin load the rules twice |
 | **Cursor / Copilot** | (none) | No global file; use project `AGENTS.md` |
 
 Projects inherit `~/AGENTS.md` from the home directory; keep project-specific rules in the repo root `AGENTS.md` without a symlink to the global file.
@@ -60,36 +64,27 @@ Projects inherit `~/AGENTS.md` from the home directory; keep project-specific ru
 
 | Tool / Platform | Project Path | Target | Method | Purpose |
 | :--- | :--- | :--- | :--- | :--- |
-| **Universal Shim** | `.skills/<name>` | `~/dotfiles/skills/<name>` | Relative per-skill links inside a real `.skills/` directory | General discovery (primary onboarding output) |
-| **Claude Code** | `.claude/skills` | `~/dotfiles/skills` | **Filtered copy** (see sync/SKILLS.md) | Materializes upstream skill links for sandboxed projects |
+| **Universal** | `.agents/skills/<name>` | `~/dotfiles/skills/<name>` | `skillshare project add --target universal` + `skillshare sync` | General discovery (primary onboarding output) |
+| **Claude Code** | `.claude/skills/<name>` | `~/dotfiles/skills/<name>` | `skillshare project add --target claude --skills-mode copy` + `skillshare sync` | A copy, because Claude Desktop's sandbox cannot follow symlinks out of the workspace |
 | **Cursor** | `.cursor/rules/master` | `~/dotfiles/skills` | Symlink | .mdc indexing |
 | **VS Code / Copilot** | `.vscode/skills` | `~/dotfiles/skills` | Symlink | Copilot workspace settings |
 | **Aider** | `.aider.conf.yml` | (Refers to AGENTS.md) | Config | Config-based |
 | **Windsurf** | `.windsurfrules` | (Refers to AGENTS.md) | Shim file | Shim file |
 | **Cline** | `.clinerules` | (Refers to AGENTS.md) | Shim file | Shim file |
 
-**Note:** All project-level skill folders (`.skills/`, `.claude/skills/`, etc.) MUST be added to the project's `.gitignore` and `.cursorignore`.
-Claude Desktop is sandboxed and cannot follow symlinks outside the workspace; use the filtered `rsync -aL` command in [sync/SKILLS.md](../sync/SKILLS.md) and re-copy when the shared skills tree changes.
-The global directory of per-skill links (`~/.claude/skills/<name> → ~/dotfiles/skills/<name>`) is unaffected.
+**Note:** Add `.agents/skills/` and `.claude/skills/` to the project's `.gitignore` and `.cursorignore` by hand; skillshare does not touch either file.
+The global directory of per-skill links (`~/.claude/skills/<name>` to `~/dotfiles/skills/<name>`) is unaffected.
 
-## Setup: Project `.skills` Link
+## Setup: Project skill links
 
-When onboarding a project, use `sync.py --project` to create a real `.skills/` directory containing one relative link per shared skill.
-This preserves the universal skill discovery path without a whole-store symlink.
-
-### macOS / Linux
+When onboarding a project, register it with skillshare on this machine only, then sync; the committed config stays clean (state in `~/.local/state/skillshare/projects/`).
+Run from the project root:
 
 ```bash
-python3 ~/dotfiles/skills/sync/sync.py --project "$PWD"
+skillshare project add "$PWD" --target universal --machine-local
+skillshare sync
 ```
 
-### Windows PowerShell
-
-```powershell
-python "$HOME/dotfiles/skills/sync/sync.py" --project (Get-Location).Path
-```
-
-It preserves existing physical entries inside `.skills`, adds or repairs shared per-skill links, and converts an existing whole-store link only when it points to the old or current shared skill store.
-Foreign whole-store links are preserved and reported as conflicts.
-Global repair uses `python "$HOME/dotfiles/skills/sync/sync.py"`; append `--audit` for a check without writes.
-Each OS uses its own home and interpreter.
+Claude Desktop gets its copy the same way, with `--target claude --skills-mode copy`; rerun `skillshare sync` when the shared skills tree changes.
+Do not create a whole-store `.skills` symlink: it hides native entries and cannot be reported as a conflict.
+Windows is unverified; the same commands apply once skillshare reads the checkout's `config/skillshare.yaml` ([sync/SKILLS.md](../sync/SKILLS.md)).

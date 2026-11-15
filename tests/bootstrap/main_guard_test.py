@@ -1,4 +1,4 @@
-"""git/guard/warn-leave-main.sh through the template post-checkout hook.
+"""bin/guard/warn-leave-main.sh through the template post-checkout hook.
 
 Throwaway repos and a throwaway HOME, so the real ~/.config/git is never read.
 """
@@ -57,8 +57,8 @@ def warned(text: str) -> bool:
 def guard(tmp_path: Path):
     home = tmp_path / "home"
     (home / ".config/git").mkdir(parents=True)
-    (home / ".config/git/warn-leave-main").symlink_to(REPO / "git/guard/warn-leave-main.sh")
-    (home / ".config/git/protect-refs").symlink_to(REPO / "git/guard/protect-refs.sh")
+    (home / ".config/git/warn-leave-main").symlink_to(REPO / "bin/guard/warn-leave-main.sh")
+    (home / ".config/git/protect-refs").symlink_to(REPO / "bin/guard/protect-refs.sh")
     env = git_env(home)
     configure(home, REPO / "git/template")
     return home, env, tmp_path
@@ -147,6 +147,24 @@ def test_pack_refs_and_gc_pass_but_deleting_main_is_blocked(guard):
     new_repo(env, loose, "main")
     rc, loose_out = git(env, "update-ref", "-d", "refs/heads/main", cwd=loose)
     assert rc != 0 and "cannot delete main" in loose_out, loose_out
+
+
+def test_protected_refs_allow_remote_history_and_remoteless_commits(guard):
+    branch = "main"
+    _home, env, tmp = guard
+    repo = tmp / "protected"
+    new_repo(env, repo, branch)
+    first = rev(env, repo, "HEAD")
+    rc, out = git(env, "commit", "-q", "--allow-empty", "-m", "remoteless", cwd=repo)
+    assert rc == 0, out
+    second = rev(env, repo, "HEAD")
+    rc, out = git(env, "update-ref", f"refs/remotes/origin/{branch}", second, cwd=repo)
+    assert rc == 0, out
+    rc, out = git(env, "commit", "-q", "--allow-empty", "-m", "unreviewed", cwd=repo)
+    assert rc != 0 and "remote already has" in out, out
+    for revision in (first, second):
+        rc, out = git(env, "update-ref", f"refs/heads/{branch}", revision, cwd=repo)
+        assert rc == 0, out
 
 
 def rev(env: dict[str, str], repo: Path, ref: str) -> str:
@@ -246,26 +264,26 @@ def test_a_worktree_commit_reports_the_primary_checkout_off_main(leases):
     assert f"WARNING [primary-check]: {primary} is on side, not main" in out, out
 
 
-def test_bootstrap_links_the_guards_and_a_new_repo_runs_them(sandbox):
+def test_bootstrap_links_the_guards_and_a_new_repo_runs_them(phase, tmp_path):
     # red-first: exempt characterization of the shell suite this file replaced
-    sandbox.stub("gh", "exit 0")
-    home = sandbox.home("fresh")
-    # The guard links are phase 1; phase 4's skill links are sync.py's own suite.
-    install = sandbox.result(home, "--no-sync")
+    # The guard links come from base_links_install (phase 1); phase 4's skill links are skills_sh_test.py's.
+    box = phase("bin/guard", "git/template", libs=("utils/lib/common.sh", "utils/lib/links.sh"))
+    home = box.home
+    install = box.run("base_links_install")
     assert install.returncode == 0, install.stdout
     pairs = {
-        "protect-branches": "guard/protect-branches.sh",
-        "protect-refs": "guard/protect-refs.sh",
-        "warn-leave-main": "guard/warn-leave-main.sh",
-        "reject-agent-trailer": "guard/reject-agent-trailer.sh",
-        "template": "template",
+        "protect-branches": "bin/guard/protect-branches.sh",
+        "protect-refs": "bin/guard/protect-refs.sh",
+        "warn-leave-main": "bin/guard/warn-leave-main.sh",
+        "reject-agent-trailer": "bin/guard/reject-agent-trailer.sh",
+        "template": "git/template",
     }
     for name, rel in pairs.items():
-        assert sandbox.points_at(home / ".config/git" / name) == str(sandbox.repo / "git" / rel), name
+        assert box.points_at(f".config/git/{name}") == str(box.repo / rel), name
     # No rerun here: fix_links_test's rerun fails on any link or backup line, these included.
     env = git_env(home)
     configure(home, home / ".config/git/template")
-    repo = sandbox.root / "fresh-repo"
+    repo = tmp_path / "fresh-repo"
     new_repo(env, repo, "main")
     _rc, out = git(env, "switch", "-c", "x", cwd=repo)
     assert warned(out), out

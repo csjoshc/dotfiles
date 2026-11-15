@@ -1,6 +1,7 @@
 """Installed Claude private composer acceptance; no real credentials/inference.
 
-Private config and rejecting localhost gateway. Physical WT input remains pending.
+Private config and rejecting localhost gateway. Bytes go straight to a pty, so physical
+key delivery stays untested.
 """
 import fcntl
 import http.server
@@ -25,6 +26,8 @@ ROOT = Path(__file__).resolve().parents[2]
 class ClaudeInputFixture(unittest.TestCase):
     bare = True
     tool_names = ''
+    requests: list[tuple[str, str]]
+    submitted: list[str]
     tmux = terminal_support.OpenCodeInput.tmux
     close_client = terminal_support.OpenCodeInput.close_client
     pump = terminal_support.OpenCodeInput.pump
@@ -206,25 +209,19 @@ class ClaudeInput(ClaudeInputFixture):
     def test_bracketed_unicode_paste_retains_multiple_lines_through_tmux(self):
         self.check_edit('BracketedPaste')
 
-    def check_edit(self, action):
-        manifest = json.loads((ROOT / 'windows/terminal.json').read_text())
-        binding = (next(item for item in manifest['bindings'] if item['id'] == 'Bootstrap.' + action)
-                   if action != 'BracketedPaste' else None)
-        chord, expected = {'WordBack': ('ctrl+left', 'one Ytwo'),
-                           'WordForward': ('ctrl+right', 'oneY two'),
-                           'WordDelete': ('ctrl+backspace', 'one Y'),
-                           'DeleteLine': ('alt+backspace', 'Y'),
-                           'NewlineOMP': ('shift+enter', 'one two\nY'),
-                           'BracketedPaste': (None, 'one twoα β\nγY')}[action]
-        if binding:
-            self.assertEqual(binding['keys'], chord)
-            self.assertEqual(binding['command']['action'], 'sendInput')
+    def check_edit(self: ClaudeInputFixture, action):
+        # The editing bytes wezterm/lib/shortcuts.lua sends, plus a bracketed paste.
+        payload, expected = {'WordBack': (b'\x1bb', 'one Ytwo'),
+                             'WordForward': (b'\x1bf', 'oneY two'),
+                             'WordDelete': (b'\x17', 'one Y'),
+                             'DeleteLine': (b'\x15', 'Y'),
+                             'NewlineOMP': (b'\x1b[13;2u', 'one two\nY'),
+                             'BracketedPaste': (b'\x1b[200~' + 'α β\nγ'.encode() + b'\x1b[201~',
+                                                'one twoα β\nγY')}[action]
         os.write(self.master, b'one two')
         self.wait(lambda screen: 'one two' in screen, 'initial draft')
         if action == 'WordForward':
             os.write(self.master, b'\x01')  # Fixture setup: cursor to line start.
-        payload = (binding['command']['input'].encode() if binding else
-                   b'\x1b[200~' + 'α β\nγ'.encode() + b'\x1b[201~')
         os.write(self.master, payload + b'Y')
         self.wait(lambda screen: all(line in screen for line in expected.splitlines()), action + ' edit')
         self.pump(.2)

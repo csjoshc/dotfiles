@@ -24,10 +24,11 @@ Keep detailed commands, outputs, regression results and applicable UI proof inli
 Identify the tested commit and update the evidence when it no longer applies to the diff.
 Check links and access before relying on them; local files alone are not reviewer-accessible.
 Do not publish secrets, private overlays or work-only logs.
+Ticket and planning ids (`T-n`, `IG-n`, `ADR-n`, `AP-n` and the like) are local bookkeeping: none in the PR title, body or comments, or in commit messages; refer to other work by PR number only.
 Capture feasible evidence before opening the PR; identify missing evidence as a warning and do not present a future CI link as proof.
 If a PR comment is the evidence location, create the PR as a draft, attach and link the comment, then verify access before marking it ready for review.
 
 Use a small visual only when it clarifies the change.
 Include a reviewer test plan or intentional exclusions when they add useful context.
 For production-bound changes include the pre-launch checklist and rollback plan from [PRODUCTION_CHECKLIST.md](PRODUCTION_CHECKLIST.md), with consequential risk and rollback visible in the body.
-Retain the evidence and review obligations in the [shared contract](../shared/QUALITY_RUBRIC.md#change-quality-pass).
+Retain the evidence and review obligations in the [shared contract](../shared/CHANGE_QUALITY_PASS.md).

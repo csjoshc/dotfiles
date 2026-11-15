@@ -1,0 +1,240 @@
+#!/usr/bin/env python3
+"""Pre-push gate: a pushed branch needs a finished `tests/run.sh --strict` log for its exact tree.
+
+A push whose changed paths tests/scope.py maps to a subset of groups may instead show a finished
+`tests/run.sh --changed=origin/main` log; a path in `everything` or one no group covers needs --strict.
+The map is read from the working tree, not the pushed sha.
+
+pre-commit runs this at the pre-push stage. It reads git's ref list itself and hands the hook only the
+first pushed ref, as PRE_COMMIT_* variables; run as a plain git pre-push hook, it reads every ref on stdin.
+Logs are longrun.sh logs in this checkout's .agent-local/logs. A failing log still counts when every
+failure it shows is listed in the pushed tree's tests/known-failures.toml and it shows as many as pytest
+counted. It never runs the suite.
+"""
+
+import fnmatch
+import os
+import re
+import shlex
+import subprocess
+import sys
+import tomllib
+from collections.abc import Callable, Iterator
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tests"))
+import scope
+
+ZERO = "0" * 40
+# The merge gate and branch protection own these.
+OPEN = ("refs/heads/main", "refs/heads/master")
+RUN = "~/dotfiles/skills/shared/scripts/longrun.sh start strict --serial strict:2 -- tests/run.sh --strict"
+RUN_CHANGED = ("~/dotfiles/skills/shared/scripts/longrun.sh start changed --serial strict:1 -- "
+               "tests/run.sh --changed=origin/main")
+STRICT, CHANGED = ["--strict"], [["--changed=origin/main"], ["--changed"]]  # run.sh's bare --changed is origin/main
+ALLOWLIST = "tests/known-failures.toml"
+KINDS = ("test",)
+KEYS = {"kind", "match", "why", "follow_up"}
+# A match names a file or module (a `/` or `.`) before its first wildcard, so no entry excuses everything.
+NAMED = re.compile(r"[^*?\[]*[/.]")
+RUNNING, DIED = "running", "died"
+
+SUITE = re.compile(r"^(pass|fail|skip) ([a-z0-9_]+)\b")
+STRICT_SKIP = re.compile(r"^strict: ([a-z0-9_]+) skipped")
+LONGRUN = re.compile(r"^longrun: \S+ in (.+?): (.*)$")
+PYTEST = re.compile(r"^(?:FAILED|ERROR|SUBFAILED\([^)]*\)) (\S+::\S+)")
+UNITTEST = re.compile(r"^(?:FAIL|ERROR): \S+ \(([^)]+)\)")
+# pytest's last line (`2 failed, 9 passed, 1 error in 4.2s`); a suite naming fewer ids than it counts
+# cut its output short, and the ids it dropped could be anything.
+STATS = re.compile(r"^=*\s*((?:\d+ \w+(?:, )?)+) in \d+\.\d+s")
+COUNTED = re.compile(r"(\d+) (?:failed|errors?)\b")
+
+
+def git(cwd: Path, *args: str) -> str:
+    return subprocess.run(["git", "-C", str(cwd), *args], check=True, capture_output=True, text=True).stdout.strip()
+
+
+def pushed(env: dict[str, str], stdin: str, cwd: Path = Path()) -> list[tuple[str, str]]:
+    """(remote ref, local sha) of each pushed ref that needs a log."""
+    if "PRE_COMMIT_REMOTE_BRANCH" in env:
+        # A push that starts at a root commit gets no TO_REF from pre-commit.
+        sha = env.get("PRE_COMMIT_TO_REF") or git(cwd, "rev-parse", env["PRE_COMMIT_LOCAL_BRANCH"])
+        refs = [(env["PRE_COMMIT_REMOTE_BRANCH"], sha)]
+    else:
+        refs = [(parts[2], parts[1]) for line in stdin.splitlines() if len(parts := line.split()) == 4]
+    return [(ref, sha) for ref, sha in refs
+            if sha != ZERO and ref not in OPEN and not ref.startswith("refs/tags/")]
+
+
+def entries(text: str) -> list[dict[str, str]]:
+    """The allowlist: [[failure]] tables with exactly a kind, a match naming a file or module, a reason
+    and a follow-up. Anything else is refused, since a lax entry could excuse a failure nobody reviewed."""
+    listed = tomllib.loads(text).get("failure", [])
+    if not isinstance(listed, list) or not all(isinstance(entry, dict) for entry in listed):
+        raise ValueError(f"{ALLOWLIST}: failures are [[failure]] tables, one per entry")
+    for entry in listed:
+        if (set(entry) != KEYS or entry["kind"] not in KINDS
+                or not all(isinstance(entry[key], str) and entry[key].strip() for key in KEYS - {"kind"})):
+            raise ValueError(f"{ALLOWLIST}: each entry has exactly kind ({' or '.join(KINDS)}), match, why and "
+                             f"follow_up, none blank: {entry}")
+        if not NAMED.match(entry["match"]):
+            raise ValueError(f"{ALLOWLIST}: match names a test file or module before any wildcard: {entry['match']!r}")
+    return listed
+
+
+def job_alive(log: Path) -> bool:
+    """longrun.sh's own test, so a job it would report dead is dead here too: <log>.pid holds the pid and
+    the start time ps gave it; a killed job never writes .exit, and its pid may be reused since."""
+    pid_file = log.with_name(log.name + ".pid")
+    fields = pid_file.read_text(errors="replace").split(maxsplit=3) if pid_file.is_file() else []
+    if len(fields) < 3 or not fields[0].isdigit():
+        return False
+    try:
+        os.kill(int(fields[0]), 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        pass
+    if len(fields) < 4:
+        return True
+    started = subprocess.run(["ps", "-o", "lstart=", "-p", fields[0]], capture_output=True, text=True).stdout
+    return started.split() == fields[3].split()
+
+
+def subset(paths: list[str]) -> bool:
+    """True when scope.py maps these changed paths to some groups, not everything or an unmatched path."""
+    suites_map = scope.load(scope.HERE / "suites.toml")
+    picked = scope.select(paths, suites_map.groups, suites_map.untested, suites_map.everything, suites_map.e2e_only)
+    return not picked.unmatched and all(why != ("everything",) for _, why in picked.reasons)
+
+
+def run_logs(root: Path, tree: str, tails: list[list[str]]) -> Iterator[tuple[Path, int | str]]:
+    """Newest first: each log of `tests/run.sh <tail>` run from this checkout on this tree, with its
+    exit code once finished, else RUNNING or DIED. A log from another checkout's run.sh vouches for that
+    checkout, not this tree."""
+    logs = root / ".agent-local/logs"
+    if not logs.is_dir():
+        return
+    for log in sorted(logs.glob("*.log"), key=lambda path: path.stat().st_mtime, reverse=True):
+        with log.open(errors="replace") as stream:
+            state, command = stream.readline().strip(), stream.readline().rstrip("\n")
+        match = LONGRUN.match(command)
+        if state != f"state={tree}" or not match:
+            continue
+        try:
+            argv = shlex.split(match[2])
+        except ValueError:  # an unrelated command line that does not parse is not a strict run
+            continue
+        here = Path(match[1])
+        if (argv[1:] not in tails or os.path.realpath(here) != os.path.realpath(root)
+                or os.path.realpath(here / os.path.expanduser(argv[0])) != os.path.realpath(root / "tests/run.sh")):
+            continue
+        sidecar = log.with_name(log.name + ".exit")
+        code = sidecar.read_text().strip() if sidecar.is_file() else ""
+        if re.fullmatch(r"-?\d+", code):
+            yield log, int(code)
+        else:
+            yield log, RUNNING if job_alive(log) else DIED
+
+
+def failures(text: str, code: int) -> list[tuple[str, str]]:
+    """(kind, id) of each failure inside a failing suite's output; a failing suite with none it can
+    name, one naming fewer than pytest counted, a suite --strict failed for being skipped, or a nonzero
+    exit with no failing suite is a failure of its own that no entry matches."""
+    found: list[tuple[str, str]] = []
+    block: list[tuple[str, str]] = []
+    counted = 0
+    failed_suite = False
+    for line in text.splitlines():
+        if match := SUITE.match(line):
+            if match[1] == "fail":
+                failed_suite = True
+                if not block:
+                    found.append(("suite", f"suite {match[2]} failed with no test id it names"))
+                elif len(block) < counted:
+                    found.append(("suite", f"suite {match[2]} names {len(block)} of {counted} failed tests: "
+                                  "its log cut the output short"))
+                found += block
+            block, counted = [], 0
+        elif match := STRICT_SKIP.match(line):
+            failed_suite = True
+            found.append(("suite", f"suite {match[1]} skipped under --strict"))
+        elif match := PYTEST.match(line) or UNITTEST.match(line):
+            block.append(("test", match[1]))
+        elif match := STATS.match(line):
+            counted += sum(int(n) for n in COUNTED.findall(match[1]))
+    if code and not failed_suite:
+        found.append(("run", f"exit {code} with no failing suite"))
+    return found
+
+
+def listed(failure: tuple[str, str], allowed: list[dict[str, str]]) -> bool:
+    kind, name = failure
+    return any(entry["kind"] == kind and fnmatch.fnmatchcase(name, entry["match"]) for entry in allowed)
+
+
+def check(refs: list[tuple[str, str]], root: Path, tree_of: Callable[[str], str],
+          allowlist_of: Callable[[str], str], paths_of: Callable[[str], list[str] | None] | None = None) -> str:
+    """Empty when every ref may be pushed, else why not and what to run. `paths_of` gives a pushed
+    sha's paths changed against origin/main, or None when unknown; without them only --strict counts."""
+    problems = []
+    for ref, sha in dict.fromkeys(refs):
+        tree, allowed = tree_of(sha), entries(allowlist_of(sha))
+        paths = paths_of(sha) if paths_of else None
+        scoped = paths is not None and subset(paths)
+        tails, kind, run = ([STRICT, *CHANGED], "--changed", RUN_CHANGED) if scoped else ([STRICT], "--strict", RUN)
+        unfinished: dict[str, Path] = {}
+        unexplained = None
+        for log, code in run_logs(root, tree, tails):
+            if isinstance(code, str):
+                unfinished.setdefault(code, log)
+                continue
+            missing = [failure[1] for failure in failures(log.read_text(errors="replace"), code)
+                       if not listed(failure, allowed)]
+            if not missing:
+                break
+            unexplained = unexplained or (log, missing)
+        else:
+            if unexplained:
+                log, missing = unexplained
+                problems.append(f"push-gate: {ref}: the {kind} log for this tree fails on entries not in "
+                                f"{ALLOWLIST}:\n  " + "\n  ".join(missing) + f"\n  ({log})\n"
+                                "Fix them, or list each with a reason and follow-up, then run:\n  " + run)
+            else:
+                waiting = (f"One is still running: {unfinished[RUNNING]}; wait for it.\n" if RUNNING in unfinished
+                           else f"One died without finishing: {unfinished[DIED]}; start a new run.\n" if DIED in unfinished
+                           else "")
+                problems.append(f"push-gate: {ref}: no finished `tests/run.sh {kind}` log for tree {tree} "
+                                f"in {root / '.agent-local/logs'}.\n{waiting}Run:\n  {run}\nA passing log for this tree unblocks the push.")
+    return "\n".join(problems)
+
+
+def main(env: dict[str, str], stdin: str, cwd: Path) -> int:
+    root = Path(git(cwd, "rev-parse", "--show-toplevel"))
+
+    def allowlist_of(sha: str) -> str:
+        # The pushed tree's own list, so an uncommitted edit cannot excuse a failure.
+        shown = subprocess.run(["git", "-C", str(root), "show", f"{sha}:{ALLOWLIST}"], capture_output=True, text=True)
+        return shown.stdout if shown.returncode == 0 else ""
+
+    def paths_of(sha: str) -> list[str] | None:
+        try:
+            fork = git(root, "merge-base", "origin/main", sha)
+            return git(root, "diff", "--name-only", "--no-renames", fork, sha).splitlines()
+        except subprocess.CalledProcessError:  # no origin/main to scope against: only --strict counts
+            return None
+
+    try:
+        message = check(pushed(env, stdin, root), root,
+                        lambda sha: git(root, "rev-parse", f"{sha}^{{tree}}"), allowlist_of, paths_of)
+    except (OSError, ValueError, subprocess.CalledProcessError) as error:
+        message = f"push-gate: cannot check this push: {error}"
+    if message:
+        print(message, file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    # A terminal stdin means `pre-commit run` by hand, which has no refs to hand over.
+    sys.exit(main(dict(os.environ), "" if sys.stdin.isatty() else sys.stdin.read(), Path.cwd()))

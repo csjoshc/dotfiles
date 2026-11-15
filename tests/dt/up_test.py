@@ -1,6 +1,6 @@
 """`dt up`: apply, the ledger it writes, activation, asking before a risky apply, and adopting a moved repo.
 
-Every test runs tools/dt.py as a subprocess against a fixture git repo, a throwaway HOME and a
+Every test runs utils/tools/dt.py as a subprocess against a fixture git repo, a throwaway HOME and a
 hand-written ledger (dtcase.DtCase), so nothing here touches the real machine.
 """
 import json
@@ -13,6 +13,7 @@ import time
 from types import SimpleNamespace
 from unittest import mock
 
+import pytest
 from dtcase import DT, NOW, DtCase, appliable, component, load_dt, sh
 
 
@@ -133,6 +134,7 @@ class UpTests(DtCase):
         self.assertEqual(counter.read_text().count("x"), 1, "activation re-applied the component")
 
     # AC-8 (T-3)
+    @pytest.mark.slow
     def test_activate_newshell_records_without_running(self):
         marker, act = self.base / "marker", self.base / "act"
         self.set_manifest(appliable("a", marker, activate={"kind": "newshell", "safe": False, "hint": "open a tab",
@@ -176,6 +178,7 @@ class UpTests(DtCase):
         self.assertEqual(self.ledger()["components"]["a"]["applied"]["hash"], by_id["a"]["current_hash"])
 
     # T-4d: an owns-bearing entry with no apply and no check is a valid notify-only component
+    @pytest.mark.slow
     def test_notify_only_entry_needs_a_human_step_to_reach_ok(self):
         self.set_manifest(component("a", activate={"kind": "restart", "safe": False, "hint": "do the thing"}))
         self.stamp("a")

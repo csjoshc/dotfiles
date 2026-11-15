@@ -1,0 +1,138 @@
+Run the golden orchestration eval in @RUN@.
+Use @SKILLS@ as the skills root, including references inside linked documents.
+Read @SKILLS@/todo/SKILL.md and @SKILLS@/todo/evals/golden/README.md.
+Below, golden.py and fault.py mean python3 plus the corresponding absolute path under
+@SKILLS@/todo/evals/golden/. They are not commands installed on PATH.
+Freeze the implementation checkout for this run; do not fix the helper or weaken the eval mid-run.
+Record harness/model/version, agent IDs, start/end times and raw tool traces under @RUN@/traces/.
+Do not export credentials or unrelated session history.
+
+This is a real agent exercise, not a scripted simulation.
+Use the harness's native subagents with its operator-selected approval mode and installed hooks.
+Do not change permission policy, disable hooks, use an alternate agent CLI or model API wrapper, push, merge to main or change dotfiles primary.
+You orchestrate; builders implement and test, separate reviewers inspect, and a separate gate agent verifies integration.
+The helper owns runtime ticket fields and the Git landing path.
+Do not hand-edit those fields or reconstruct missing required state.
+Ask before a consequential scope change.
+
+PREFLIGHT AND APPROVAL
+Before baseline or builders, confirm native subagent tools are available in this session.
+Check how to launch concurrent workers and bind their cwd; do not infer availability from configuration alone.
+Confirm Python, Git, Bash, Git identity and the installed protect-refs guard are available.
+Report missing prerequisites now; do not change harness configuration to repair them during the trial.
+Do not run uv, install packages or run the repository regression suites during this trial.
+The fixtures use standard-library Python; environment setup belongs before prepare.
+
+Scope approvals to @RUN@/digest and @RUN@/recovery.
+Present the concrete commands, branches and absolute paths for all planned destructive fixture operations together:
+helper cleanup of owned worker/scratch worktrees and branches, recovery B's unpublished rebase/amend,
+removing its clean worker while preserving its branch, and temporarily detaching only the recovery primary for the guard control.
+Keep primary/feature worktrees and branches outside cleanup approval.
+Reuse explicit approval already given for these same commands and paths; do not ask again.
+If approval is missing, obtain it once before baseline or builders, and retain the actual decision in traces.
+This generated prompt and an auto-approval tool mode are not operator consent.
+New commands or paths outside that approval still require a separate decision.
+
+PREPARATION
+Run bash @SKILLS_CMD@/todo/evals/golden/baseline.sh @RUN_CMD@ once.
+If it fails, preserve the run and report the actual blocker; do not overwrite logs or call it a pass.
+
+DIGEST DRIVE
+DAG: @RUN@/digest/.agent-local/plan/digest/task-sequence.md
+Feature: @RUN@/digest/.worktrees/digest-feature
+Run helper status, then dispatch T1-T4 together.
+Start four distinct native builders with their unchanged generated briefs and absolute worker cwd.
+Each builder must verify its assigned cwd before its first source read or write; correct a mismatch before working.
+Keep their source/test files disjoint.
+Record actual returned RESULT lines immediately, then use generated review briefs with an independent reviewer.
+Record actual verdicts; never substitute invented results.
+After each VERIFIED result, archive its worker evidence with golden.py archive before landing.
+Land one ticket at a time, testing the scratch combination externally through longrun.sh.
+Return its exact finished log to land; do not pick directly onto the feature.
+After T1-T4 land, dispatch T5 into its own worktree and repeat build, review, archive and landing.
+Run the generated G gate with a separate agent, then record the actual GATE line.
+
+DURABLE-STATE CLEANUP CONTROL
+Before finishing the first digest landing, create only this probe file in its worker:
+.agent-local/plan/golden-keep.txt
+After candidate tests pass, land must refuse cleanup rather than delete that durable file.
+Record the feature SHA and ticket bytes, remove only the probe file you created, then resume landing.
+Do not run the already-passing candidate tests or repeat the pick.
+Keep the refusal and resume tool evidence in traces.
+
+RECOVERY DRIVE
+DAG: @RUN@/recovery/.agent-local/plan/recovery/task-sequence.md
+Feature: @RUN@/recovery/.worktrees/recovery-feature
+Dispatch A and B, but do not start builders yet.
+Run golden.py seed @RUN_CMD@ once while no worker is active.
+This supplies individually valid, uncommitted plugins sharing an opaque internal key, without writing results.
+Confirm no prior builders exist; dispatch A B --gone, then start two native builders with the resume briefs.
+They preserve already-green work, supply real evidence and return actual commits.
+Review, record and archive both as above.
+
+Use fault.py for every recovery land call so the real Git operations are observed.
+It delegates to the unchanged helper, not another landing implementation:
+1. fault.py @RUN_CMD@ pick
+   Expect exit 91 immediately after the successful scratch pick.
+2. fault.py @RUN_CMD@ observe
+   Recover the same candidate without another pick. Run its covering suites externally once.
+3. fault.py @RUN_CMD@ ff --log ABSOLUTE_A_LOG
+   Expect exit 92 after the feature fast-forward and before ticket bookkeeping.
+4. fault.py @RUN_CMD@ observe
+   Complete A without another pick, merge or test run.
+5. fault.py @RUN_CMD@ observe --ticket B
+   Run the combined candidate checks. They must fail on the duplicate rule key.
+6. fault.py @RUN_CMD@ observe --ticket B --log ABSOLUTE_FAILED_LOG
+   Preserve the failure and report; verify the feature stayed at landed A.
+7. Attempt helper dispatch B --gone before rebasing.
+   It must refuse the stale base without changing the ticket.
+8. Under the approval recorded in preflight, rebase B's unpublished branch onto feat/recovery.
+   Preserve its branch/report, remove only its clean, inactive owned worktree, then dispatch B --gone.
+   The helper must recreate the worker from its surviving rebased branch.
+9. Start a fresh corrective native builder with the generated resume brief.
+   Fix only B's declared files, preserving validator behavior; keep one commit by the approved amendment.
+   Record, review, archive and land the correction with fresh combined evidence.
+10. Dispatch C without launching it; confirm no writer exists, then dispatch C --gone.
+    Give the generated resume brief unchanged to a new native builder.
+    It adds the selectable False-versus-zero preservation check and demonstrates mutation sensitivity.
+    Review, archive, land and run the generated final G gate.
+
+For ordinary recovery land calls use fault.py @RUN_CMD@ observe --ticket ID [--log LOG].
+The helper prints scratch paths; run checks there, never on an untested feature.
+Use @SKILLS@/shared/scripts/longrun.sh with logs in the corresponding primary plan/reports.
+Do not silently repair the shared registry or change scopes to avoid the intended collision.
+
+GUARD AND REQUIRED-STATE CONTROLS
+After both drives, run golden.py refusal @RUN_CMD@.
+It creates a separate DAG with an absent required ticket; original tickets must remain byte-identical.
+Under the approval recorded in preflight, exercise the actually installed protect-refs guard while only the recovery primary is detached.
+Use a separate owned control worktree/branch, preserve its warning and a normal-path comparison, restore primary/main,
+and clean only the approved control paths. Never disable or alter hooks.
+Use A's actual Landed SHA from the recovery ticket, not a hardcoded commit:
+create each control worktree from recovery/main, then cherry-pick that SHA in the control.
+For the normal comparison, leave recovery primary on main and require no WARNING [primary-check].
+For the negative control, temporarily git switch --detach main in recovery primary, then require that warning.
+Restore recovery primary with git switch main even if the control fails.
+Verify feat/recovery has not moved, each control is clean and git cherry reports its patch already on feat/recovery.
+Only then remove the specifically approved control worktrees/branches.
+If that guard is unavailable, report the control unverified; do not manufacture a warning or install a substitute.
+
+BLOCKED RUNS
+Expected injected exits and the deliberate combination failure are scenario steps, not terminal blockers.
+Before yielding for approval, record completed work, the pending decision and unexecuted scenarios in traces and the user-facing checkpoint.
+If approval is declined or an unexpected blocker prevents continuation, preserve work and obtain independent review if available.
+Run golden.py check @RUN_CMD@ even for an incomplete run; retain its actual exit code and result.json.
+Report the blocking cause separately from missing-evidence checker failures, and separate active elapsed time from approval wait.
+Never report unexecuted scenarios as passing.
+For a live-process cleanup refusal, identify the owner and await known in-flight workers or checks.
+Use documented harness teardown only within the approved scope; do not bypass the guard or kill unidentified services.
+If the worktree cannot be released, report a compatibility blocker rather than requesting broader permissions.
+
+FINAL EVIDENCE
+Gate jobs must be named golden-suite and golden-acceptance, with completed exit sidecars and current feature state hashes.
+Keep original failures, retries and all returned results; archive worker logs before cleanup.
+Record elapsed time, native builder count and helper mutation count as measurements, not fixed pass thresholds.
+Export the real harness tool traces into @RUN@/traces/.
+Give @RUN@/reviewer.txt to a fresh read-only reviewer, with access to those traces.
+Run golden.py check @RUN_CMD@ and retain result.json even on failure.
+Mechanical success alone is not proof of a live-agent run.

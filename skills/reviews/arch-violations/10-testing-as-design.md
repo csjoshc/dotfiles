@@ -115,36 +115,24 @@ Prose alone never satisfies proof.
 
 ````markdown
 ```REVIEW-FINDINGS
-- id: F-001
-  category: Test Gap
-  lens: testing-as-design
-  file: tests/services/test_checkout.py
-  line: 1
-  rule_code: ARCH-TEST-NO-FAILURE-PATH
-  severity: HIGH
-  source: lens-derived
-  decidable_at: diff
-  checklist_score: 4/5
-  status: VALIDATED
-  evidence: |
-    tests/services/test_checkout.py covers 6 cases, all asserting
-    successful checkout against various cart shapes. There is no test
-    for: payment-gateway timeout, payment-gateway decline, duplicate
-    webhook delivery, inventory-reservation failure mid-checkout. The
-    production handler catches these and continues; no test asserts
-    what the caller sees on failure.
-  proof: |
-    $ rg -n "raises|pytest.raises|assertRaises" tests/services/test_checkout.py
-    → 0 matches.
-    $ rg -n "timeout|decline|duplicate|reservation.*fail" tests/services/test_checkout.py
-    → 0 matches.
-    Incident INC-2031 (2026-03-14) was a production outage rooted in
-    payment-gateway-timeout behavior that these tests do not exercise.
-  suggested_fix: |
-    Add parameterized failure-path tests: timeout → 504 to caller +
-    no charge persisted; decline → 402 + structured error; duplicate
-    webhook → idempotent no-op + single charge. Document the failure
-    modes in .plans/checkout.md so future edits must extend the list.
+[
+  {
+    "id": "F-001",
+    "category": "Test Gap",
+    "lens": "testing-as-design",
+    "file": "tests/services/test_checkout.py",
+    "line": 1,
+    "rule_code": "ARCH-TEST-NO-FAILURE-PATH",
+    "severity": "HIGH",
+    "source": "lens-derived",
+    "decidable_at": "diff",
+    "checklist_score": "4/5",
+    "status": "VALIDATED",
+    "evidence": "tests/services/test_checkout.py covers 6 cases, all asserting\nsuccessful checkout against various cart shapes. There is no test\nfor: payment-gateway timeout, payment-gateway decline, duplicate\nwebhook delivery, inventory-reservation failure mid-checkout. The\nproduction handler catches these and continues; no test asserts\nwhat the caller sees on failure.",
+    "proof": "$ rg -n \"raises|pytest.raises|assertRaises\" tests/services/test_checkout.py\n→ 0 matches.\n$ rg -n \"timeout|decline|duplicate|reservation.*fail\" tests/services/test_checkout.py\n→ 0 matches.\nIncident INC-2031 (2026-03-14) was a production outage rooted in\npayment-gateway-timeout behavior that these tests do not exercise.",
+    "suggested_fix": "Add parameterized failure-path tests: timeout → 504 to caller +\nno charge persisted; decline → 402 + structured error; duplicate\nwebhook → idempotent no-op + single charge. Document the failure\nmodes in .plans/checkout.md so future edits must extend the list."
+  }
+]
 ```
 ````
 

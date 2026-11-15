@@ -1,4 +1,4 @@
--- Checks lib/links.lua: target parsing, rule table and the open-uri handler. Run via tests/run.sh, or:
+-- Checks wezterm/lib/links.lua: target parsing, rule table and the open-uri handler. Run via tests/run.sh, or:
 --   wezterm --config-file $PWD/tests/links_test.lua show-keys 2>&1 | grep -E "LINKS TEST|FAIL"   (absolute path: lib/ is found from it)
 local wezterm = require("wezterm")
 local here = wezterm.config_file:gsub("\\", "/"):gsub("/tests/[^/]*$", "")
@@ -11,9 +11,8 @@ wezterm.on = function(name, fn) if name == "open-uri" then handler = fn end end
 local spawned = {}
 wezterm.background_child_process = function(args) spawned[#spawned + 1] = args end
 
--- action_callback returns an opaque action in WezTerm; keep the function so the plain-click path can run.
-local click_cb
-wezterm.action_callback = function(fn) click_cb = fn return { callback = fn } end
+-- action_callback returns an opaque action in WezTerm; keep the function so the click paths can run.
+wezterm.action_callback = function(fn) return { callback = fn } end
 
 local links = require("links")
 local config = {}
@@ -67,33 +66,37 @@ check("L26 folder rule cannot start mid-word", dir_rule ~= nil and dir_rule:sub(
 -- Click behavior: Cmd is the mouse-reporting bypass key, so Cmd+click stays in WezTerm even over a TUI.
 -- WezTerm strips that key before matching, so the plain-click binding tells Cmd+click from a click.
 -- The bypass key itself is set in shortcuts.lua and checked by logic_test V10.
-local bound = {}
-local function bind_key(b)
-	local ev = b.event.Up and "Up" or (b.event.Down and "Down")
-	if not ev then
-		return
+local function left_clicks(cfg)
+	local bound = {}
+	for _, b in ipairs(cfg.mouse_bindings or {}) do
+		local ev = b.event.Up and "Up" or (b.event.Down and "Down")
+		local spec = ev and b.event[ev]
+		if spec and spec.button == "Left" and spec.streak == 1 then
+			bound[ev .. ":" .. b.mods .. ":" .. tostring(b.mouse_reporting == true)] = b
+		end
 	end
-	local spec = b.event[ev]
-	if spec.button == "Left" and spec.streak == 1 then
-		bound[ev .. ":" .. b.mods .. ":" .. tostring(b.mouse_reporting == true)] = b
-	end
+	return bound
 end
-for _, b in ipairs(config.mouse_bindings or {}) do
-	bind_key(b)
-end
+local bound = left_clicks(config)
+local SIDE = platform.open_mod .. "|SHIFT"
 check("L14 plain and platform-open clicks are bound", bound["Up:NONE:false"] ~= nil and bound["Up:" .. platform.open_mod .. ":false"] ~= nil)
 check("L27 platform-open click Down is Nop so it never reaches a TUI", bound["Down:" .. platform.open_mod .. ":false"] ~= nil and bound["Down:" .. platform.open_mod .. ":false"].action == wezterm.action.Nop)
 check("L28 TUI-captured clicks are not intercepted", bound["Down:NONE:true"] == nil and bound["Up:NONE:true"] == nil)
 check("L30 focusing a pane does not forward the click", config.swallow_mouse_click_on_pane_focus == true)
+check("L31 the side-pane chord is bound with a Nop Down, and bare Shift (the chord as a TUI sees it) is bound too",
+	bound["Up:" .. SIDE .. ":false"] ~= nil and bound["Down:" .. SIDE .. ":false"].action == wezterm.action.Nop
+	and bound["Up:SHIFT:false"] ~= nil and bound["Down:SHIFT:false"] ~= nil)
 
 -- A fake window whose performed click reaches the open-uri handler for `uri`, as WezTerm does on a link.
-local function click(mods, uri)
+-- `binding` is the Up binding WezTerm matched (the plain click by default), `mods` what the keyboard holds.
+local function click(mods, uri, binding)
 	local win = { copied = nil, toasts = 0 }
 	function win:keyboard_modifiers() return mods end
 	function win:copy_to_clipboard(text) self.copied = text end
 	function win:toast_notification() self.toasts = self.toasts + 1 end
-	function win:perform_action(_, p) self.result = handler(self, p, uri) end
-	click_cb(win, pane)
+	function win:perform_action(_, target) self.result = handler(self, target, uri) end
+	local matched = binding or bound["Up:NONE:false"]
+	matched.action.callback(win, pane)
 	return win
 end
 
@@ -118,6 +121,39 @@ w = click(platform.open_mod, "fileline:/no/such/dir")
 check("L24 platform-open click on a missing path opens nothing", w.result == false and #spawned == before + 2)
 w = click("ALT|" .. platform.open_mod, "fileline:" .. here .. "/wezterm.lua")
 check("L25 platform-open modifier with another modifier still opens", w.copied == nil and #spawned == before + 3)
+
+-- Side pane: the chord hands the clicked text, unresolved, to the frontend's side_open along with
+-- fresh's path; a frontend without one, or no fresh, falls back to the ordinary open.
+local real_find_bin = util.find_bin
+util.find_bin = function() return "/opt/homebrew/bin/fresh" end
+w = click(SIDE, "fileline:" .. here .. "/wezterm.lua:7", bound["Up:" .. SIDE .. ":false"])
+check("L32 without a side_open the chord opens like the platform-open click", w.result == false and #spawned == before + 4
+	and table.concat(spawned[#spawned], " "):find("%-%-goto") ~= nil)
+
+local side_calls, side_config = {}, {}
+links.apply(side_config, { side_open = function(_, _, editor, target) side_calls[#side_calls + 1] = { editor, target } end })
+local side = left_clicks(side_config)
+w = click(SIDE, "fileline:src/a.ts:42:7", side["Up:" .. SIDE .. ":false"])
+check("L33 the chord sends the raw text and fresh to side_open, spawns nothing and is handled",
+	#side_calls == 1 and side_calls[1][1] == "/opt/homebrew/bin/fresh" and side_calls[1][2] == "src/a.ts:42:7"
+	and #spawned == before + 4 and w.result == false and w.copied == nil, side_calls[1] and side_calls[1][2])
+w = click("SHIFT|" .. platform.open_mod, "fileline:src/a.ts", side["Up:SHIFT:false"])
+check("L34 the chord stripped to Shift by a mouse-capturing TUI still goes to the side pane",
+	#side_calls == 2 and side_calls[2][2] == "src/a.ts", #side_calls)
+w = click("SHIFT", "fileline:" .. here .. "/wezterm.lua", side["Up:SHIFT:false"])
+check("L35 a bare Shift click opens the editor as WezTerm's own binding does", #side_calls == 2 and #spawned == before + 5)
+w = click(SIDE, "https://example.com/docs", side["Up:" .. SIDE .. ":false"])
+check("L36 the chord on a URL is left to WezTerm's browser opener", #side_calls == 2 and w.result == nil)
+util.find_bin = function() return nil end
+w = click(SIDE, "fileline:" .. here .. "/wezterm.lua", side["Up:" .. SIDE .. ":false"])
+check("L37 without fresh the chord opens like the platform-open click", #side_calls == 2 and #spawned == before + 6 and w.result == false)
+util.find_bin = real_find_bin
+local performed = {}
+local down = { keyboard_modifiers = function() return "SHIFT" end, perform_action = function(_, action) performed[#performed + 1] = wezterm.to_string(action) end }
+side["Down:SHIFT:false"].action.callback(down, pane)
+down.keyboard_modifiers = function() return SIDE end
+side["Down:SHIFT:false"].action.callback(down, pane)
+check("L38 Shift Down extends the selection only without the open key", #performed == 1 and performed[1]:find("ExtendSelectionToMouseCursor") ~= nil, performed[1])
 
 io.stderr:write(string.format("LINKS TEST: %d passed, %d failed\n", passed, #failures))
 for _, f in ipairs(failures) do io.stderr:write("  FAIL " .. f .. "\n") end

@@ -1,6 +1,6 @@
 """`dt lint`: every tracked file is owned by a component or listed as unowned, and no glob is dead.
 
-Every test runs tools/dt.py as a subprocess against a fixture git repo, a throwaway HOME and a
+Every test runs utils/tools/dt.py as a subprocess against a fixture git repo, a throwaway HOME and a
 hand-written ledger (dtcase.DtCase), so nothing here touches the real machine.
 """
 import json
@@ -41,8 +41,8 @@ class LintTests(DtCase):
         self.assertIn("b/two.txt", result.stdout + result.stderr)
 
     def test_lint_exempts_shared_check_dispatcher(self):
-        self.write("lib/check.sh", "#!/bin/sh\n")
-        result = self.lint(component("a", check=["lib/check.sh", "x"]), component("b"), component("c"), unowned=["lib/**"])
+        self.write("utils/lib/check.sh", "#!/bin/sh\n")
+        result = self.lint(component("a", check=["utils/lib/check.sh", "x"]), component("b"), component("c"), unowned=["utils/lib/**"])
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_lint_allows_unowned_glob(self):
@@ -50,8 +50,8 @@ class LintTests(DtCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def sourcing_fixture(self, owner_of_lib=None, unowned=None):
-        self.write("s/run.sh", '#!/bin/sh\n. "$REPO/lib/x.sh"\n', 0o755)
-        self.write("lib/x.sh", "x=1\n")
+        self.write("s/run.sh", '#!/bin/sh\n. "$REPO/utils/lib/x.sh"\n', 0o755)
+        self.write("utils/lib/x.sh", "x=1\n")
         comps = [component("a"), component("b"), component("c"), component("s", apply=["./s/run.sh"])]
         if owner_of_lib:
             comps.append(component("lib", owns=owner_of_lib))
@@ -60,10 +60,10 @@ class LintTests(DtCase):
     def test_lint_flags_unowned_sourced_file(self):
         result = self.sourcing_fixture()
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
-        self.assertRegex(result.stdout, r"component 's' apply runs s/run\.sh, which sources lib/x\.sh")
+        self.assertRegex(result.stdout, r"component 's' apply runs s/run\.sh, which sources utils/lib/x\.sh")
 
     def test_lint_accepts_sourced_file_that_is_owned_or_listed_unowned(self):
-        for kwargs in ({"owner_of_lib": ["lib/**"]}, {"unowned": ["lib/**"]}):
+        for kwargs in ({"owner_of_lib": ["utils/lib/**"]}, {"unowned": ["utils/lib/**"]}):
             with self.subTest(kwargs):
                 result = self.sourcing_fixture(**kwargs)
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)

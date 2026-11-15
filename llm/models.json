@@ -1,0 +1,86 @@
+{
+  "_readme": "Local model tiers for qwen-38 (llm/local_llm.py). A tier names a model, a host kind (mac: unified memory; cuda: Linux/WSL with an NVIDIA GPU), the least memory it needs and the llama-server flags that place it. The largest tier a machine fits wins. Files are pinned to a revision and a sha256 so a re-uploaded repo never changes what runs; bump both together.",
+  "sampling": {
+    "temp": 0.6,
+    "top_p": 0.95,
+    "top_k": 20,
+    "min_p": 0.05,
+    "repeat_penalty": 1.0
+  },
+  "idle_seconds": 900,
+  "servers": {
+    "cuda": {
+      "_why": "llama.cpp has no Linux package with CUDA, so the release tarball is pinned here; cudart carries the CUDA 12.8 runtime libraries (libcuda itself comes from the Windows driver in WSL).",
+      "tag": "b12233",
+      "assets": {
+        "llama-b12233-bin-ubuntu-cuda-12.8-x64.tar.gz": {
+          "sha256": "92315fbe31bf5d290a27b33d7093661b84221bf132f75dc61a4d928f2e6bcbf9"
+        },
+        "cudart-llama-b12233-bin-ubuntu-cuda-12.8-x64.tar.gz": {
+          "sha256": "ba3a71df281cab80eb8e4e76a5544a83b5d032b5f836729c56d0613dcf3f4015"
+        }
+      }
+    }
+  },
+  "models": {
+    "qwen-38": {
+      "name": "Qwen3.8-35B-A3B Distill, APEX-I MiniPlus V2.1, abliterated (IsValorum)",
+      "repo": "IsValorum/Qwen3.8-35B-A3B-Distill-MTP-APEX-I-MiniPlus-V2.1-Abliterated-GGUF",
+      "revision": "7f0e96dd37314615a443b66fb6a3b9beeb90cbe1",
+      "model": "Qwen3.8-35B-A3B-Distill.APEX-I-MiniPlus-V2.1-Abliterated.gguf",
+      "template": "chat_template.jinja",
+      "files": {
+        "Qwen3.8-35B-A3B-Distill.APEX-I-MiniPlus-V2.1-Abliterated.gguf": {
+          "size": 14658690144,
+          "sha256": "0dae47840f8115d894e74c5cd1a6aca27e01feaa4f07890a50bdcf7db4c56227"
+        },
+        "mtp-Qwen3.8-35B-A3B-Distill-Q8_0.gguf": {
+          "size": 1990650112,
+          "sha256": "6dc07405819c36492fc32ce40a2c709f647e0d2284facbbb6cca72b929e25021"
+        },
+        "chat_template.jinja": {
+          "size": 10475,
+          "sha256": "b134449d7291ad029c7d4d3dfd8a81dfce5ca48489bf5513464a8d969175244e"
+        }
+      }
+    }
+  },
+  "tiers": [
+    {
+      "use": "qwen-38",
+      "host": "mac",
+      "min_ram_gb": 32,
+      "mtp": "mtp-Qwen3.8-35B-A3B-Distill-Q8_0.gguf",
+      "_args": "Everything on Metal, with the MTP head: about 17.8 GB resident, 50+ tok/s on an M4 Max.",
+      "args": [
+        "-ngl",
+        "99"
+      ]
+    },
+    {
+      "use": "qwen-38",
+      "host": "mac",
+      "min_ram_gb": 24,
+      "_args": "No MTP head: model, 128k q8_0 KV and compute buffers are 15.4 GiB on Metal, which fits the ~16 GiB working set macOS gives a 24 GB Mac; the head's extra 1.5-2 GiB would force --fit to push expert layers to the CPU, which measured 3x slower (54 to 13-20 tok/s). A 256 MiB margin keeps everything on the GPU.",
+      "args": [
+        "--fit",
+        "on",
+        "--fit-target",
+        "256"
+      ]
+    },
+    {
+      "use": "qwen-38",
+      "host": "cuda",
+      "min_vram_gb": 12,
+      "min_ram_gb": 24,
+      "_args": "No MTP head, for the same reason as the 24 GB Mac tier. --fit still spills the few expert layers a 16 GB card cannot hold, keeping 512 MiB free.",
+      "args": [
+        "--fit",
+        "on",
+        "--fit-target",
+        "512"
+      ]
+    }
+  ]
+}

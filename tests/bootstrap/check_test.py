@@ -1,4 +1,4 @@
-"""lib/check.sh owns status-class detection: each check is silent on a healthy home and names its class
+"""utils/lib/check.sh owns status-class detection: each check is silent on a healthy home and names its class
 once one thing breaks. The checkout's check.sh runs against a throwaway HOME and stub commands.
 """
 
@@ -12,12 +12,12 @@ from pathlib import Path
 import pytest
 
 REPO = Path(__file__).resolve().parents[2]
-CHECK = REPO / "lib/check.sh"
+CHECK = REPO / "utils/lib/check.sh"
 SYSTEM_PATH = "/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 # Each BASE_LINKS pair, source made absolute, then the gh-gate rulebook guard_status compares.
-LINKED_HOME = ('DRY=0 STAMP=test; . lib/common.sh; . lib/links.sh; guard_rules_sync >/dev/null\n'
+LINKED_HOME = ('DRY=0 STAMP=test; . utils/lib/common.sh; . utils/lib/links.sh; guard_rules_sync >/dev/null\n'
                'for ((i=0; i<${#BASE_LINKS[@]}; i+=2)); do\n'
-               '  printf "%s\\0%s\\0" "$(abs_src "${BASE_LINKS[i]}")" "${BASE_LINKS[i+1]}"\n'
+               '  abs_src "${BASE_LINKS[i]}"; printf "%s\\0%s\\0" "$REPLY" "${BASE_LINKS[i+1]}"\n'
                'done')
 
 pytestmark = pytest.mark.skipif(sys.platform != "darwin", reason="the cases model a Mac: defaults, Homebrew")
@@ -110,17 +110,8 @@ def gone_entry(var: str, entry: str):
     return arrange
 
 
-def agents_md_over_cap(w: World, broken: bool) -> dict[str, str]:
-    # check.sh resolves REPO from its own path, so a copy of lib/ reads the copy's agents/AGENTS.md.
-    shutil.copytree(REPO / "lib", w.root / "repo/lib", dirs_exist_ok=True)
-    (w.root / "repo/agents").mkdir(exist_ok=True)
-    (w.root / "repo/agents/AGENTS.md").write_text("- line\n" * (101 if broken else 100))
-    w.check = w.root / "repo/lib/check.sh"
-    return {}
-
-
 def other_wezterm_build(w: World, broken: bool) -> dict[str, str]:
-    known = re.search(r"^WEZTERM_KNOWN_GOOD=(\S+)", (REPO / "lib/status.sh").read_text(), re.M)
+    known = re.search(r"^WEZTERM_KNOWN_GOOD=(\S+)", (REPO / "utils/lib/status.sh").read_text(), re.M)
     assert known
     stub(w.bin / "wezterm", f"echo 'wezterm {'20990101-000000-deadbeef' if broken else known[1]}'")
     return {"WEZTERM_APP": str(w.bin / "wezterm")}
@@ -131,15 +122,50 @@ def defaults_not_false(w: World, broken: bool) -> dict[str, str]:
     return {}
 
 
+REX_CLI = "Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS/rex"
+REX_SETTINGS = 'case $3 in *FontName) echo "JetBrainsMono Nerd Font" ;; *PointSize) echo 14 ;; *tabStyle) echo vertical ;; *) echo {on} ;; esac'
+
+
+def rex(part: str):
+    """A home that opted into Rex: its config linked, the app settings on, a config the server accepts.
+    Broken changes the one part named."""
+    def arrange(w: World, broken: bool) -> dict[str, str]:
+        link = w.home / ".config/rex/init.lua"
+        link.parent.mkdir(parents=True, exist_ok=True)
+        link.unlink(missing_ok=True)
+        link.symlink_to("/elsewhere/init.lua" if broken and part == "link" else REPO / "rex/init.lua")
+        stub(w.bin / "defaults", REX_SETTINGS.format(on=int(not (broken and part == "settings"))))
+        stub(w.home / REX_CLI, "echo 'init.lua:3: unexpected symbol'; exit 1" if broken and part == "config" else "exit 0")
+        return {}
+    return arrange
+
+
+def gh_guard_linked(w: World, broken: bool) -> dict[str, str]:
+    """The gh guard linked at ~/.local/bin/gh and first on PATH; broken puts Homebrew's gh ahead of it."""
+    link = w.home / ".local/bin/gh"
+    link.unlink(missing_ok=True)
+    link.symlink_to(REPO / "git/gh-guard.sh")
+    guard_dir = str(w.home / ".local/bin")
+    return {"PATH": f"{SYSTEM_PATH}:{guard_dir}" if broken else f"{guard_dir}:{SYSTEM_PATH}"}
+
+
 NO_HOMEBREW_GH = not any(Path(p).is_dir() for p in ("/opt/homebrew/opt/gh/bin", "/usr/local/opt/gh/bin"))
+NO_HOMEBREW_OPENCODE = not any(Path(p).is_dir() for p in ("/opt/homebrew/opt/opencode-v2/bin",
+                                                          "/usr/local/opt/opencode-v2/bin"))
 CASES = [
     pytest.param(stub_when_broken("home", ".wezterm.lua", "return {}"), "wezterm-shadow",
                  "SHADOW   {home}/.wezterm.lua", id="home-wezterm-lua"),
     pytest.param(lambda w, broken: {"WEZTERM_CONFIG_FILE": "/elsewhere.lua"} if broken else {}, "wezterm-shadow",
                  "SHADOW   WEZTERM_CONFIG_FILE=/elsewhere.lua", id="foreign-config-env"),
-    pytest.param(agents_md_over_cap, "agents-md-length", "LONG     ", id="agents-md-over-cap"),
     pytest.param(stub_when_broken("bin", "gh", "exit 0"), "brew-shadow", "SHADOW   gh ", id="brew-shadowed-gh",
                  marks=pytest.mark.skipif(NO_HOMEBREW_GH, reason="brew-shadow needs Homebrew gh")),
+    # The harness's shell decides PATH order, and the guard does nothing unless it comes first.
+    pytest.param(gh_guard_linked, "gh-guard", "ahead of the guard {home}/.local/bin/gh", id="gh-guard-not-first",
+                 marks=pytest.mark.skipif(NO_HOMEBREW_GH, reason="needs a real gh to come first: Homebrew's")),
+    # The Brewfile names it with its tap, `anomalyco/tap/opencode-v2`; Homebrew's opt dir drops the tap.
+    pytest.param(stub_when_broken("bin", "opencode", "exit 0"), "brew-shadow", "SHADOW   opencode ",
+                 id="brew-shadowed-tap-formula",
+                 marks=pytest.mark.skipif(NO_HOMEBREW_OPENCODE, reason="brew-shadow needs Homebrew opencode-v2")),
     pytest.param(other_wezterm_build, "wezterm-build", "BUILD    WezTerm is ", id="other-wezterm-build"),
     pytest.param(gone_entry("BOOTSTRAP_PACKS_DIR", "50-gone"), "packs", "MISSING", id="pack-folder-gone"),
     pytest.param(gone_entry("BOOTSTRAP_VAULTS_DIR", "gone"), "vaults", "MISSING", id="vault-folder-gone"),
@@ -147,6 +173,10 @@ CASES = [
     pytest.param(stub_when_broken("home", ".local/bin/cc-safety-net"), "guard",
                  "DRIFT    cc-safety-net is missing or does not block", id="guard-broken"),
     pytest.param(defaults_not_false, "defaults", "DRIFT    defaults -g ", id="defaults-not-false"),
+    pytest.param(rex("link"), "rex", "WRONG    {home}/.config/rex/init.lua", id="rex-linked-elsewhere"),
+    pytest.param(rex("settings"), "rex", "DRIFT    defaults com.superlogical.rex Workspace.terminalCopyOnSelect",
+                 id="rex-setting-off"),
+    pytest.param(rex("config"), "rex", "DRIFT    rex config check fails: init.lua:3", id="rex-config-rejected"),
 ]
 
 
@@ -159,10 +189,20 @@ def test_a_check_is_silent_when_healthy_and_names_its_class(world: World, arrang
     assert broken.returncode == 1 and line in broken.stdout, broken.stdout + broken.stderr
 
 
+def test_rex_is_checked_only_once_its_config_is_linked(world: World) -> None:
+    # Every setting off and no link: the link is the opt-in, so there is nothing to report.
+    stub(world.bin / "defaults", "echo 0")
+    assert world.run("rex-installed").returncode == 1
+    result = world.run("rex")
+    assert (result.returncode, result.stdout + result.stderr) == (0, "")
+    rex("none")(world, broken=False)
+    assert world.run("rex-installed").returncode == 0
+
+
 @pytest.mark.pure
 def test_every_problem_word_has_a_case() -> None:
-    words = set(re.findall(r'echo "([A-Z]{3,})\s', (REPO / "lib/status.sh").read_text()))
-    words |= set(re.findall(r'echo "pack [^"]* ([A-Z]{3,}) ', (REPO / "lib/packs.sh").read_text()))
+    words = set(re.findall(r'echo "([A-Z]{3,})\s', (REPO / "utils/lib/status.sh").read_text()))
+    words |= set(re.findall(r'echo "pack [^"]* ([A-Z]{3,}) ', (REPO / "utils/lib/packs.sh").read_text()))
     covered = set(BROKEN_HOME) | {str(case.values[2]).split()[0] for case in CASES}
     assert words and words <= covered, f"problem words with no case: {sorted(words - covered)}"
 
@@ -197,9 +237,36 @@ def test_login_home_is_true_only_in_the_users_own_home(tmp_path: Path) -> None:
     assert run_check(CHECK, tmp_path, "login-home", env={"USER": "nobody"}).returncode == 1
 
 
+def brew_world(tmp_path: Path, *, missing: bool, outdated: str) -> subprocess.CompletedProcess[str]:
+    """A stub brew: the Brewfile lists codex, a tap formula and visual-studio-code; `outdated` is what brew reports."""
+    check = "echo '→ Cask codex needs to be installed or updated.'; exit 1" if missing else "exit 0"
+    stub(tmp_path / "bin/brew", f'case "$1 $2" in\n'
+                                f'  "bundle check") {check} ;;\n'
+                                f'  "bundle list") printf "codex\\nanomalyco/tap/opencode-v2\\nvisual-studio-code\\n" ;;\n'
+                                f'  "outdated --quiet") printf "{outdated}" ;;\n'
+                                f'esac')
+    return run_check(CHECK, tmp_path, "brew", path=f"{tmp_path / 'bin'}:{SYSTEM_PATH}")
+
+
+def test_brew_warns_about_outdated_brewfile_packages_without_failing(tmp_path: Path) -> None:
+    result = brew_world(tmp_path, missing=False, outdated="ollama\\ncodex\\nopencode-v2\\n")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert result.stdout == "outdated: codex, opencode-v2; brew upgrade codex opencode-v2\n", result.stdout
+
+
+def test_brew_is_silent_when_nothing_in_the_brewfile_is_outdated(tmp_path: Path) -> None:
+    result = brew_world(tmp_path, missing=False, outdated="ollama\\n")
+    assert (result.returncode, result.stdout) == (0, ""), result.stdout + result.stderr
+
+
+def test_brew_fails_when_a_brewfile_package_is_missing(tmp_path: Path) -> None:
+    result = brew_world(tmp_path, missing=True, outdated="")
+    assert result.returncode == 1 and "codex needs to be installed" in result.stdout, result.stdout + result.stderr
+
+
 @pytest.mark.parametrize("argv", [("no-such-check",), ()], ids=["unknown", "missing"])
 def test_an_unknown_or_missing_name_is_a_usage_error(tmp_path: Path, argv: tuple[str, ...]) -> None:
     # red-first: exempt characterization of the shell suite this file replaced
     # dt reads exit 1 as drift, so a mistyped name must not exit 1.
     result = run_check(CHECK, tmp_path, *argv)
-    assert result.returncode == 2 and result.stderr.startswith("usage: lib/check.sh <"), result.stderr
+    assert result.returncode == 2 and result.stderr.startswith("usage: utils/lib/check.sh <"), result.stderr

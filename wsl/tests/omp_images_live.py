@@ -16,6 +16,7 @@ import time
 import unittest
 import zlib
 from pathlib import Path
+from typing import cast
 
 
 def red_png():
@@ -102,19 +103,19 @@ export default function(pi) {
         config = self.root / 'config.yml'
         config.write_text('startup:\n  checkUpdate: false\n  quiet: true\nmarketplace:\n  autoUpdate: off\n')
         # Inherit no provider credentials, user config, extensions or auth stores.
+        # No TERM_PROGRAM: a named host (WezTerm picks Kitty) skips the DA1 SIXEL probe under test.
         env = {name: os.environ[name] for name in ('PATH', 'LANG') if name in os.environ}
-        env.update(HOME=str(home), PI_CODING_AGENT_DIR=str(home / '.omp/agent'),
+        env.update(HOME=str(home),
                    XDG_CONFIG_HOME=str(home / '.config'), XDG_DATA_HOME=str(home / '.local/share'),
                    XDG_STATE_HOME=str(home / '.local/state'), XDG_CACHE_HOME=str(home / '.cache'),
-                   TERM='xterm-256color', WT_SESSION='bootstrap-offline-probe',
-                   TERM_PROGRAM='windows_terminal', TERM_PROGRAM_VERSION='1.24.12741.0', OMP_SKIP_SETUP='1')
+                   TERM='xterm-256color', OMP_SKIP_SETUP='1')
         if forced is not None:
-            env['PI_FORCE_IMAGE_PROTOCOL'] = forced
+            (home / '.env').write_text('OMP_FORCE_IMAGE_PROTOCOL=' + forced + '\n')
         env.update(extra_env or {})
         self.master, slave = pty.openpty()
         self.addCleanup(os.close, self.master)
         fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack('HHHH', 60, 160, 1600, 960))
-        args = [binary, '--no-session', '--no-skills', '--no-rules', '--no-lsp',
+        args = [cast(str, binary), '--no-session', '--no-skills', '--no-rules', '--no-lsp',
                                       '--no-title', '--no-extensions', '--extension', str(extension),
                                       '--no-tools', '--config', str(config), '--model', 'openai/gpt-5.2',
                                       '--cwd', str(self.root)]

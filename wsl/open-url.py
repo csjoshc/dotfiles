@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Open an HTTP(S) URL through Windows' registered browser association."""
+"""Open an HTTP(S) URL through the Mac or Windows browser association."""
 import base64
 import subprocess
 import sys
@@ -18,6 +18,9 @@ def validate_url(target):
 
 def open_url(target):
     validate_url(target)
+    if sys.platform == 'darwin':
+        subprocess.run(['/usr/bin/open', target], check=True, timeout=15)
+        return
     helper = Path(__file__).resolve().parents[1] / 'windows/lib/media.ps1'
     native_helper = subprocess.check_output(['wslpath', '-w', str(helper)], text=True).rstrip('\n')
     def literal(value):

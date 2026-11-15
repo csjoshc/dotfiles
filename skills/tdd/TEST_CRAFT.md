@@ -3,7 +3,7 @@
 ## Contents
 
 - FIRST principles and flaky tests
-- Fast suites: process budgets, long poles, timing, the order to fix a slow suite
+- Fast suites: process starts, long poles, timing, the order to fix a slow suite
 - Test smells, asserts per test
 - Coverage and testability
 - Mocks: test double taxonomy and drawbacks
@@ -52,29 +52,46 @@ At load 9-12 on 16 cores one start cost git 20-40 ms, python3 40-90 ms, ps 73 ms
 
 - **Measure.** `/usr/bin/time -l` gives wall against user + sys; a wide gap means waiting on process starts or on one long test.
   A PATH shim per hot command counts its execs, but the counts are floors: they miss absolute paths, `sys.executable` and tests that set PATH themselves.
+  Log one line per start: a shim that writes `$*` splits a multi-line `python3 -c` over many lines, which is how the installer tests read as about 100 Python starts each when they made 27 (iTerm2) and 38 (Warp), most inside the installers.
+  An unset variable can fake a speed-up too: without `USER`, `iterm2/install.sh` died at once under `set -u`, and its test "ran" in 1.6 s instead of 7.4 s.
 - **Count first.** `skills/tdd/scripts/spawn_profile.py` is a pytest plugin that prints the commands and tests that cost the most process time (usage in its docstring).
   The `dotfiles` suite ran about 1,370 starts at 54 ms each before it was fixed; the table named every fix below.
 - **Know the machine's ceiling.** On an M4 Max a start cost about 7 ms, and spawns per second stopped growing at 4 workers (about 450 for `true`, 300 for `git`).
   Cap `-n auto` where more workers only slow each test: 8 here, since the skills suite took 5.1 s at 4 workers, 4.3 s at 8 and 4.7 s at 16.
 - **Build a fixture once and copy it.** Six `git` starts per test built the same repo each time; one template per process, copied with `shutil.copytree` (ignore `*.lock`, which background `git maintenance` may hold), took `tests/dt` from 55 s to 33 s serial (`tests/dt/dtcase.py`).
+  Session scope means once per xdist worker, so cases spread over 8 workers can build one costly fixture 8 times, and the wall then depends on which workers draw them.
+  Build it under a file lock in the run's shared temp dir instead (`build_once` in `tests/conftest.py`, helpers in `tests/shared_tree.py`): with the sandbox's repo copy built once per run, `tests/bootstrap` on 8 workers went from 48 s to 38 s.
+  A tree a script ran in names itself in absolute links and config files, so a clone of it must rename those, or the clone points at the base.
+  `tests/dt/real_repo_test.py` builds its checkout copy, `utils/lib/admin.sh fix-links` and `harness/apply.py` seed once per run the same way, and each worker clones it: at `-n 8` it went from 17.6-23.1 s to 10.7-12.3 s and sys CPU from 55 s to 16-19 s, at `-n 4` from 11.7-19.2 s to 10.9-11.5 s; serial it is unchanged (28 s, 63 processes), since one worker already built once.
+  Six `--fix-links` cases now clone one bootstrapped home: the e2e bootstrap tier went from 55 `bootstrap.sh` runs and 114 s to 50 runs and 98 s serial.
 - **Drive a CLI's `main()` in process.** A fresh interpreter per case was most of the time of 477 merge-gate tests: run `main()` with a cleared env, the cwd, stdin and stderr patched (`skills/hooks/test_merge_gate.py`, `DtCase.dt`): 50 s to 6 s.
   Keep a few real-process tests for the entry point, stdin and import cost, and run a mutant of the code under test to prove the in-process path still fails.
-- **Give slow tests a tier, not a deletion.** A test that needs real git hooks, a tmux or mux server, a wall-clock timeout or an installer, and takes over 1 s, is marked `slow` and runs when its group is selected or in a plain run; a `--fast` gate that skips `slow` and `e2e` holds the loop under 30 s.
-  Give the tier its own budget so a slow test cannot hide in the cheap one.
+- **Start a Python test double without `site`.** A fake that needs only the stdlib runs as `python3 -I -S`: the fake `omp` went from 54 to 29 ms a call, and a first `bootstrap.sh` run makes 16 calls (`tests/bootstrap/conftest.py`).
+- **Give slow tests a tier.** A test that needs real git hooks, a tmux or mux server, a wall-clock timeout or an installer, and takes over 1 s, is marked `slow` and runs when its group is selected or in a plain run; a `--fast` gate that skips `slow` and `e2e` holds the loop under 30 s.
 - **A test of a decision must not wait on the clock.** The merge gate fails closed when a git probe passes 3 s; under load that flipped allow cases to block.
   The decision tests raise the limit and the limit keeps its own test.
-- **Overlap suites, but measure them alone.** Independent suites run at the same time (a run takes as long as its slowest); a mode that enforces per-test budgets runs them one at a time, since overlap makes the budget measure contention.
-- **A build-once copy pays only where the build cost more than the copy.** `tests/repo/runner_test.py` committed its repo with three git starts per test; built once per worker and copied, a run starts 3 git processes instead of 45.
-  The serial wall did not move (8.2 to 8.6 s both ways), since copying a fresh `.git` costs about what three small git starts do; under 8 workers the near-budget `--changed` cases ran about 0.1 s faster each.
+- **Overlap suites.** Independent suites run at the same time, so a run takes as long as its slowest.
+  A test that asserts a wall-clock window is marked `timing` and listed in `tests/timing-tests.toml`; the `--changed` loop leaves it out and a plain or `--strict` run keeps it.
+- **Declare the folder seam in the suites map.** The target is deep modules behind simple interfaces, with mocks only at a folder's interface, so a change inside a folder needs only that folder's suites.
+  Today `tests/suites.toml` is the declared seam: it maps paths to the groups that cover them, and the push gate accepts a `--changed` log for a subset push on that basis.
+  Known limits: the gate reads the map from the working tree, not the pushed sha, and a selected suite that skipped for a missing prerequisite passes under `--changed`.
+  Each folder's interface is declared in `tests/seams.toml`, and `tests/repo/seams_test.py` fails when code in one folder reads an undeclared path of another.
+  It sees Python strings and imports and shell paths spelled from `$REPO` (`tests/repo/reads.py`), not paths built at run time or Lua, PowerShell and JavaScript sources.
 - **Keep the test map from being a merge hotspot.** One file of every test's reads conflicts on every PR; one small file per group does not (`tests/suites.d/`).
 - **Skip what the test does not exercise.** A git call no assertion reads runs with `-c core.hooksPath=/dev/null`, and a test of one hook starts its repo from a template holding only that hook (`tests/bootstrap/main_guard_test.py`); one `git switch` runs the `reference-transaction` hook in `git/template` 14 times.
 - **Merge cases one process can judge.** Run them as one call with a subtest per case, so a failure still names the case (`tests/bootstrap/commit_msg_guard_test.py`).
+- **Copy a home instead of re-applying to it.** A tool that writes absolute paths into a home need not run per test: apply it to a seed once, copy the seed and rename the seed's path in its links and files (`clone_renamed` in `tests/shared_tree.py`).
+  The renamed copy matched a per-home `harness/apply.py` byte for byte, and `tests/dt/real_repo_test.py` went from 12 `apply.py` runs and 37 s to 1 run and 25 s serial; without the rename its clean-home case fails.
 - **Isolate the caller's config once, at the root.** The code under test starts its own git processes, so a `--template=` on the test's `git init` misses them; the root `conftest.py` gives every run an empty HOME instead.
   Before it, `skills/sync/test_skill_sources.py` took 26-28 s with the user's git config and 7-8 s without, and signed its test commits with the user's SSH key.
 - **One test per case.** Wall is at least the longest single test, and xdist cannot split one: the status-class loop in `tests/dt/real_repo_test.py` ran 20 rows through `setUp()` in one test and took 324 s under load, longer than the rest of its group.
 - **Make races deterministic.** A fixed short timeout fails under load; start the timer only once the process it bounds has written a file the test watches (`tests/dt/dt_platform_test.py`).
-  When two tests own one racy behavior, delete the copy instead of fixing both: `tests/dt/up_test.py` dropped its kill check because `dt_platform_test.py` owns it.
+- **Fence on the channel instead of sleeping.** A fixed `sleep(0.4)` after each of 24 notify calls was most of the mux script test; the probe's colour query goes over the same tty the tint was written to, so its answer already follows the tint (`wezterm/tests/script_test.py`): 13.5 s to 4.8 s, and a stray tint on the other pane still fails 4 checks.
+  An alarm that closes a window is the same cost: close it when the test is ready, and keep the alarm only as a bound for a hung client (`test_cold_start_close_and_reopen_keep_one_session`, 3.4 s to 0.4 s).
+  Measure before sharing servers: the mux server was already one per run, and a tmux client call costs 19 ms.
 - **Compare speed only against itself, in one window.** Other load swung the `tests/git` suite from 1.7 s to 6.3 s within half an hour; alternate old and new runs, print the load, and report the spread.
+- **Run `main()` in process only when the test reads what Python writes.** `redirect_stdout` catches Python's writes, not a child's on fd 1 and 2, and an `exec` would replace the test runner.
+  `skills/skillsmith/test_skill_audit.py` moved in process (49 processes to 2, which keep the exit code covered); `skills/shared/test_credential_exec.py` execs and checks what reaches the fds, and a test that reaches a child with inherited fds stays a real process too.
 
 ---
 
@@ -84,7 +101,7 @@ Patterns that make tests harder to maintain — treat as warnings, not absolute 
 
 - **Obscure test** — long, complex test that checks multiple things; a test should ideally verify one behavior
 - **Conditional logic** — `if`/`else` or loops in test code; test logic should be linear
-- **Code duplication** — repeated setup blocks across test methods; extract to `@BeforeEach` / fixtures
+- **Code duplication** - review under the [testing strategy](../standards/ARCHITECTURE.md#testing-strategy).
 
 Like production code, tests should be refactored regularly.
 
@@ -173,7 +190,7 @@ See [MOCK_CONTRACT.md](./MOCK_CONTRACT.md) for rules on when mocks require a rea
 
 ## DAMP over DRY in tests
 
-Production code prefers DRY. Tests prefer **DAMP** (Descriptive And Meaningful Phrases). Each test should read like a self-contained spec — the reader shouldn't have to chase shared helpers to understand what's being verified.
+**DAMP** (Descriptive And Meaningful Phrases) keeps each test readable under the [testing strategy](../standards/ARCHITECTURE.md#testing-strategy).
 
 ```python
 # DAMP — each test stands alone
@@ -185,8 +202,6 @@ def test_trims_whitespace_from_titles():
     task = create_task(title="  Buy groceries  ", assignee="user-1")
     assert task.title == "Buy groceries"
 ```
-
-Duplication in tests is fine when it makes each test independently legible. Extract shared setup only when the duplication actively obscures intent.
 
 ---
 

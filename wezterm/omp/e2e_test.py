@@ -15,6 +15,7 @@ import sys
 import tempfile
 import time
 from pathlib import Path
+from typing import Any
 
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "../.."))
 WEZ = "/Applications/WezTerm.app/Contents/MacOS/wezterm"
@@ -92,11 +93,15 @@ def tui_e2e(omp):
     socket_path = os.path.join(tmp, "mux.sock")
     runtime = os.path.join(tmp, "runtime")
     cwd = os.path.join(tmp, "work")
-    runtime_agent = os.path.join(tmp, "omp-agent")
+    runtime_home = os.path.join(tmp, "home")
+    runtime_agent = os.path.join(runtime_home, ".omp", "agent")
     os.makedirs(runtime)
     os.makedirs(cwd)
     os.makedirs(runtime_agent)
-    env = dict(os.environ, XDG_RUNTIME_DIR=runtime, WEZTERM_UNIX_SOCKET=socket_path,
+    # Inherited agent and XDG overrides can escape the temporary HOME into real user data.
+    env = {key: os.environ[key] for key in ("PATH", "HOME", "USER", "LOGNAME", "SHELL", "LANG", "TMPDIR")
+           if key in os.environ}
+    env.update(XDG_RUNTIME_DIR=runtime, WEZTERM_UNIX_SOCKET=socket_path,
                WEZTERM_MUX_SOCKET=socket_path, BOOTSTRAP_ZSHRC=ZSHRC, TERM="xterm-256color")
     env.pop("WEZTERM_PANE", None)
     server = None
@@ -145,7 +150,7 @@ def tui_e2e(omp):
                                   env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         if not until(lambda: os.path.exists(socket_path), 8):
             return int(not check("private production-config WezTerm mux starts", False))
-        listed = None
+        listed: Any = None  # the parsed `cli list` JSON, set by has_initial_window
         def has_initial_window():
             nonlocal listed
             result = cli("list", "--format", "json")
@@ -158,7 +163,7 @@ def tui_e2e(omp):
             return int(not check("private mux exposes initial pane", False))
         window = listed[0]["window_id"]
         spawned = cli("spawn", "--window-id", str(window), "--cwd", cwd, "--", "/usr/bin/env",
-                      "BOOTSTRAP_ZSHRC=" + ZSHRC, "PI_CODING_AGENT_DIR=" + runtime_agent,
+                      "BOOTSTRAP_ZSHRC=" + ZSHRC, "HOME=" + runtime_home, "OMP_PROFILE=default",
                       "TERM=xterm-256color", "zsh", "-f", "-c",
                       'source "$BOOTSTRAP_ZSHRC"; exec omp --no-session '
                       '--model openai-codex/gpt-6-luna --thinking medium')
@@ -268,7 +273,7 @@ def tui_e2e(omp):
 def profile_snapshot(root):
     paths = ["config.yml", "themes", "mcp.json", "auth.json", "credentials.json",
              "sessions", "history.db"]
-    snapshot = {}
+    snapshot: dict[str, str | None] = {}
     for rel in paths:
         path = Path(root, rel)
         if path.is_file():

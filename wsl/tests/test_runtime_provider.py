@@ -30,8 +30,8 @@ class RuntimeProvider(unittest.TestCase):
 set -euo pipefail
 REPO=$1
 . "$2/wsl/lib/packages.sh"
-wsl_base_ready() { :; }
-wsl_apt_missing() { :; }
+linux_base_ready() { :; }
+linux_apt_missing() { :; }
 wsl_status_packages
 [[ $- == *u* ]]
 [[ $(command -v node) == "$HOME/.nvm/versions/node/v24.22.0/bin/node" ]]

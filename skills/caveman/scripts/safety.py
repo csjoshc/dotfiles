@@ -8,7 +8,6 @@ Exits 0 if safe to compress. Non-zero with reason on failure.
 import sys
 from pathlib import Path
 
-
 MAX_SIZE_BYTES = 500_000
 
 SENSITIVE_PATTERNS = [

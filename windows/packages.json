@@ -1,6 +1,5 @@
 {
   "apps": [
-    { "id": "Microsoft.WindowsTerminal" },
     { "id": "Git.Git" },
     { "id": "Obsidian.Obsidian" },
     { "id": "Microsoft.VisualStudioCode" }

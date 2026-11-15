@@ -5,6 +5,7 @@ import test_shell as support
 
 
 class AgentSummaryTests(unittest.TestCase):
+    pane: str
     setUp = support.TmuxTests.setUp
     tmux = support.TmuxTests.tmux
 

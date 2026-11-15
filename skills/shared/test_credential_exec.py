@@ -3,16 +3,20 @@ import base64
 import json
 import os
 import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from typing import Any
 
 HELPER = Path(__file__).with_name("credential_exec.py")
 
 
-class CredentialExec(unittest.TestCase):
+class Launcher(unittest.TestCase):
+    """A synthetic home, a private store and a child that prints its environment and arguments."""
+
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
@@ -34,6 +38,8 @@ class CredentialExec(unittest.TestCase):
                                "--", *self.command, *args], check=False, env=self.env,
                               capture_output=True, text=True)
 
+
+class CredentialExec(Launcher):
     def test_required_only_clean_environment_and_literal_arguments(self):
         r = self.run_helper(["--file", str(self.file), "--var", "SHARED", "--set", "REGION=local"],
                             ["${SHARED}", "a b; $HOME"])
@@ -47,6 +53,19 @@ class CredentialExec(unittest.TestCase):
             self.assertNotIn(key, env)
         for key in ("HOME", "PATH", "LANG", "TMPDIR", "HTTPS_PROXY", "SSL_CERT_FILE"):
             self.assertEqual(env[key], self.env[key])
+
+    def test_the_install_cooldown_survives_the_clean_environment(self):
+        # zsh/zshrc exports both; losing them would let a launched npm or uv take a day-old release.
+        self.env.update({"NPM_CONFIG_MIN_RELEASE_AGE": "7", "UV_EXCLUDE_NEWER": "1 week"})
+        r = self.run_helper(["--file", str(self.file), "--var", "SHARED"])
+        env = json.loads(r.stdout)["env"]
+        self.assertEqual((env["NPM_CONFIG_MIN_RELEASE_AGE"], env["UV_EXCLUDE_NEWER"]), ("7", "1 week"))
+
+    def test_windows_line_endings_leave_no_carriage_return_on_a_value(self):
+        self.file.write_bytes(b"SHARED=work-value\r\nOTHER='file-only'\r\n")
+        r = self.run_helper(["--file", str(self.file), "--var", "SHARED", "--var", "OTHER"])
+        env = json.loads(r.stdout)["env"]
+        self.assertEqual((env["SHARED"], env["OTHER"]), ("work-value", "file-only"))
 
     def test_source_isolation_and_rotation(self):
         personal = self.home / "personal.env"
@@ -128,6 +147,7 @@ class CredentialExec(unittest.TestCase):
         self.assertNotIn("OTHER", got["env"])
 
     def test_descriptor_rejects_unsafe_or_incomplete_contract(self):
+        change: dict[str, Any]
         for change in ({"argv": self.command + ["${SHARED}"]},
                        {"vars": []}, {"version": 2}, {"file": None},
                        {"env": {"RENAMED": "${UNDECLARED}"}},
@@ -186,3 +206,81 @@ class CredentialExec(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class EncryptedStore(Launcher):
+    """The same launcher over a sops dotenv store; a stub stands in for sops, so no real key is needed."""
+
+    def setUp(self):
+        super().setUp()
+        self.plain = "SHARED=from-sops\nDERIVED=\"${SHARED}-suffix\"\n"
+        self.file.write_text("SHARED=ENC[AES256_GCM,data:synthetic]\nsops_version=3.13.3\n")
+        self.file.chmod(0o600)
+        self.bin = self.home / "bin"
+        self.bin.mkdir()
+        self.calls = self.home / "sops-calls"
+        self.stub(f'printf "%s " "$@" "key=$SOPS_AGE_KEY_FILE" >> "{self.calls}"; cat >/dev/null; printf %s "$PLAIN"')
+        self.env.update(PATH=f"{self.bin}:/usr/bin:/bin", SOPS_AGE_KEY_FILE=str(self.home / "keys.txt"))
+
+    def stub(self, body):
+        script = self.bin / "sops"
+        script.write_text("#!/bin/sh\nPLAIN=" + shlex.quote(self.plain) + "\n" + body + "\n")
+        script.chmod(0o755)
+
+    def test_values_come_from_the_decrypted_store_and_the_key_path_stays_out_of_the_consumer(self):
+        r = self.run_helper(["--file", str(self.file), "--var", "SHARED", "--var", "DERIVED"])
+        self.assertEqual(r.returncode, 0, r.stderr)
+        env = json.loads(r.stdout)["env"]
+        self.assertEqual((env["SHARED"], env["DERIVED"]), ("from-sops", "from-sops-suffix"))
+        self.assertNotIn("SOPS_AGE_KEY_FILE", env)
+        self.assertEqual(self.calls.read_text(),
+                         f"decrypt --input-type dotenv --output-type dotenv /dev/stdin key={self.home / 'keys.txt'} ")
+
+    def test_a_store_that_does_not_decrypt_fails_closed_without_its_ciphertext(self):
+        self.stub("cat >/dev/null; echo 'synthetic sops detail' >&2; exit 128")
+        r = self.run_helper(["--file", str(self.file), "--var", "SHARED"])
+        self.assertEqual(r.returncode, 1)
+        self.assertEqual(r.stdout, "")
+        self.assertIn("cannot decrypt credential file", r.stderr)
+        self.assertNotIn("ENC[", r.stderr)
+        self.assertNotIn("synthetic sops detail", r.stderr)
+
+    def test_a_plaintext_store_never_runs_sops(self):
+        # red-first: exempt the plaintext path is unchanged; this pins that it stays off sops
+        self.file.write_text("SHARED=work-value\n")
+        r = self.run_helper(["--file", str(self.file), "--var", "SHARED"])
+        self.assertEqual(json.loads(r.stdout)["env"]["SHARED"], "work-value")
+        self.assertFalse(self.calls.exists())
+
+
+@unittest.skipUnless(shutil.which("sops") and shutil.which("age-keygen"), "needs sops and age (Brewfile)")
+class RealSopsStore(Launcher):
+    """One round trip through the real sops and a throwaway age key."""
+
+    def setUp(self):
+        super().setUp()
+        key = self.home / "keys.txt"
+        subprocess.run(["age-keygen", "-o", str(key)], check=True, capture_output=True)
+        recipient = subprocess.run(["age-keygen", "-y", str(key)], check=True, capture_output=True, text=True).stdout.strip()
+        self.file.write_text('SHARED=work-value\nexport QUOTED="two words"\nDERIVED="${SHARED}-suffix"\n')
+        subprocess.run(["sops", "encrypt", "--age", recipient, "--input-type", "dotenv", "--output-type", "dotenv",
+                        "-i", str(self.file)], check=True, capture_output=True)
+        # PATH stays without Homebrew, as in a GUI app; the helper finds sops in its fallback dirs.
+        self.env["SOPS_AGE_KEY_FILE"] = str(key)
+
+    def test_an_encrypted_store_delivers_literal_quoted_and_derived_values(self):
+        self.assertNotIn("work-value", self.file.read_text())
+        r = self.run_helper(["--file", str(self.file), "--var", "SHARED", "--var", "QUOTED", "--var", "DERIVED"])
+        self.assertEqual(r.returncode, 0, r.stderr)
+        env = json.loads(r.stdout)["env"]
+        self.assertEqual((env["SHARED"], env["QUOTED"], env["DERIVED"]),
+                         ("work-value", "two words", "work-value-suffix"))
+
+    def test_a_line_added_outside_sops_or_a_missing_key_fails_closed(self):
+        with self.file.open("a") as store:
+            store.write("ADDED=by-hand\n")
+        self.assertEqual(self.run_helper(["--file", str(self.file), "--var", "SHARED"]).returncode, 1)
+        self.env["SOPS_AGE_KEY_FILE"] = str(self.home / "no-such-key.txt")
+        r = self.run_helper(["--file", str(self.file), "--var", "SHARED"])
+        self.assertEqual((r.returncode, r.stdout), (1, ""))
+        self.assertIn("cannot decrypt credential file", r.stderr)

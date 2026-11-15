@@ -7,18 +7,23 @@
 # edits here) maps each test file of a group to what its tests and the code they run read; a path
 # only `files` entries match runs those files, and the group's `covers` keep what every file shares.
 # A file with e2e tests also names bootstrap.sh; what only a full bootstrap.sh run reaches is `e2e_only`.
-# --changed leaves out the e2e tier: `-m "not e2e"` on both pytest runs.
-# A plain run and CI run every tier; `uv run pytest -q -p no:xdist <file>` is the edit loop.
+# --changed leaves out the e2e tier: `-m "not e2e"` on both pytest runs. --changed --e2e keeps the e2e tests
+# of the files it selects, and an `e2e_only` path then runs what an edit to bootstrap.sh runs.
+# A plain run runs every tier; `uv run pytest -q -p no:xdist <file>` is the edit loop.
 # `covers` came from what each group's tests and the code they run reference; when unsure, a path goes
 # to the broader group, since an extra run costs seconds and a skipped test costs a bug.
 
 # A change here runs every group: the runner, the selector, this map and what every pytest run loads.
 everything = [
   "conftest.py",
+  "git/ignore",
   "pyproject.toml",
+  "tests/caller_env.txt",
   "tests/conftest.py",
+  "tests/host_env.sh",
   "tests/run.sh",
   "tests/scope.py",
+  "tests/shared_tree.py",
   "tests/suites.d/*",
   "tests/suites.toml",
   "tests/suites/*",
@@ -28,21 +33,19 @@ everything = [
 untested = [
   ".cursor/*",
   ".cursorignore",
+  ".gitignore",
   ".gitleaks.toml",
+  ".shellcheckrc",
   "AGENTS.md",
-  "BOM.md",
   "GEMINI.md",
   "PARITY.md",
-  "README.md",
   "STANDARDS.md",
   "WINDOWS_FOOTGUNS.md",
-  "bootstrap.ps1",
+  "lua54.yml",
+  "selene.toml",
 ]
-# Literal paths only e2e tests read, through a full bootstrap.sh run; `tests/run.sh --bootstrap` runs them.
-e2e_only = [
-  "nvim/init.lua",
-  "nvim/nvim-pack-lock.json",
-]
+# Literal paths only e2e tests read, through a full bootstrap.sh run; `tests/run.sh --changed --e2e` runs them.
+e2e_only = []
 # Line endings, the palette, list formats and the runner read every file; they take seconds.
 [repo]
 tests = ["tests/repo"]
@@ -50,33 +53,67 @@ always = true
 covers = [
   ".editorconfig",
   ".gitattributes",
+  "BOM.md",
+  "config/skillshare.yaml",
+  "docs/*",
+  "fresh/config.json",
+  "fresh/init.ts",
+  "fresh/themes/*",
+  "tests/known-failures.toml",
   "tests/repo/*",
+  "tests/seams.toml",
+  "tests/timing-tests.toml",
+  "utils/tools/push_gate.py",
 ]
 
+# Every file here loads conftest.py, whose sandbox runs harness/tests/fake_omp.py as omp and utils/lib/check.sh,
+# and pins skills/.metadata.json's entries to a stub in its copy of the checkout.
 [bootstrap]
 tests = ["tests/bootstrap"]
 covers = [
+  "config/skillshare.yaml",
+  "freebuff/*",
+  "harness/omp.py",
+  "harness/tests/fake_omp.py",
+  "skills/.metadata.json",
   "tests/bootstrap/conftest.py",
+  "tests/freebuff_stub.py",
+  "tests/skills_stub.py",
+  "utils/lib/admin.sh",
+  "utils/lib/check.sh",
+  "utils/tools/dt.py",
 ]
 
 [git]
 tests = ["tests/git"]
 covers = [
+  "bin/guard/*",
   "git/*",
   "tests/git/*",
 ]
 
-# The not-e2e tests run tools/dt.py on fixture repos and read the manifest and the files it names.
+# The not-e2e tests run utils/tools/dt.py on fixture repos and read the manifest and the files it names.
 # The last three wsl/ entries are every wsl/ path but wsl/tests/.
+[av]
+tests = ["tests/av"]
+covers = [
+  "av/*",
+  "tests/av/*",
+  "theme/palette.json",
+]
+
 [dt]
 tests = ["tests/dt"]
 covers = [
   ".pre-commit-config.yaml",
   "components.json",
   "iterm2/install.sh",
-  "lib/*",
+  "linux/*",
   "tests/dt/*",
-  "tools/*",
+  "tests/freebuff_stub.py",
+  "tests/skills_stub.py",
+  "utils/lib/*",
+  "utils/tools/*",
   "wezterm/lib/panes.lua",
   "wezterm/tmux/tmux.conf",
   "wsl/[!t]*",
@@ -84,19 +121,29 @@ covers = [
   "wsl/terminal_target.py",
 ]
 
-# harness/tests/test_guard_status.py runs tools/dt.py on the real harness component.
+# harness/tests/test_guard_status.py runs utils/tools/dt.py on the real harness component.
 [harness]
 tests = ["harness/tests"]
 covers = [
-  "claude/*",
+  "av/adapters/*",
   "components.json",
   "harness/*",
-  "lib/packs.sh",
-  "secrets/*",
+  "llm/local_llm.py",
   "skills/hooks/*",
-  "tools/dt.py",
-  "tools/dt_core.py",
+  "utils/lib/packs.sh",
+  "utils/tools/dt.py",
+  "utils/tools/dt_core.py",
+  "wezterm/codex_hook.py",
   "wezterm/omp/*",
+]
+
+# llm/local_llm.py reads harness/managed.json for the port, model id and context.
+[llm]
+tests = ["tests/llm"]
+covers = [
+  "harness/managed.json",
+  "llm/*",
+  "tests/llm/*",
 ]
 
 [skills_shared]
@@ -110,12 +157,24 @@ covers = [
 [terminal]
 tests = ["tests/terminal"]
 covers = [
+  "bin/agent-notify.sh",
   "harness/claude.py",
+  "harness/managed.json",
+  "rex/*",
+  "skills/shared/scripts/side-pane.sh",
   "tests/terminal/*",
   "theme/*",
   "wezterm/*",
   "windows/*",
   "wsl/*",
+]
+
+# The container helper against a fake docker; the suites that run through it select it themselves.
+[container]
+tests = ["tests/container"]
+covers = [
+  "skills/shared/scripts/gate_lock.py",
+  "tests/container/*",
 ]
 
 # iterm2/agent.py imports wsl/program_clone_lease.py; iterm2/install.sh snapshots it and the other two.
@@ -126,17 +185,10 @@ covers = [
   "iterm2/*",
   "theme/*",
   "wezterm/notify.sh",
+  "wsl/herdr_backend.py",
   "wsl/opencode_session_owner.py",
   "wsl/procinfo.py",
   "wsl/program_clone_lease.py",
-]
-
-[warp]
-suite = "warp"
-covers = [
-  "theme/*",
-  "warp/*",
-  "wezterm/notify.sh",
 ]
 
 # The tmux tests load wsl/tmux.conf and the helpers it binds, and wezterm/omp/e2e_test.py reads zsh/zshrc.
@@ -144,12 +196,16 @@ covers = [
 [wezterm]
 suite = "wezterm"
 covers = [
-  "docs/terminal-bindings.md",
+  "bin/agent-notify.sh",
+  "docs/terminal-bindings.json",
+  "docs/terminal-bindings/*",
   "iterm2/*",
+  "skills/shared/scripts/gate_lock.py",
+  "tests/container/Dockerfile",
+  "tests/container/run.sh",
   "tests/terminal_bindings_test.py",
   "theme/*",
-  "tools/terminal_bindings.py",
-  "warp/*",
+  "utils/tools/terminal_bindings.py",
   "wezterm/*",
   "windows/*",
   "wsl/[!t]*",
@@ -158,30 +214,111 @@ covers = [
   "zsh/zshrc",
 ]
 
-# Linux only; on a Mac run.sh reports it unsupported in no time, so a broad list costs nothing there.
+# Native on Linux, in the container elsewhere: a path here costs a container pass, so the list is what
+# wsl/tests and the Ubuntu checks after them read. utils/tools/dt.py and dt_platform_test.py (wsl_configure_base,
+# utils/lib/check.sh, harness/apply.py --check) read the harness, lib, tools and agents entries; test_config and
+# test_layers read obsidian, secrets and the skills entries; the syntax gate reads iterm2's scripts.
+# link_helpers_test.py links every BASE_LINKS source in utils/lib/links.sh and fails on a missing one, so
+# those sources (fresh, wezterm, zshrc) stay here even though only their existence is read.
 [wsl]
 suite = "wsl"
 covers = [
-  ".github/*",
-  ".gitignore",
   ".pre-commit-config.yaml",
-  "Brewfile",
-  "agents/*",
+  "bin/*",
   "bootstrap-wsl.sh",
-  "claude/*",
-  "docs/*",
+  "components.json",
+  "config/*",
+  "fresh/config.json",
+  "fresh/init.ts",
+  "fresh/themes/*",
   "git/*",
-  "harness/*",
-  "iterm2/*",
-  "lib/*",
+  "harness/[!t]*",
+  "harness/tests/fake_omp.py",
+  "iterm2/*.sh",
+  "linux/*",
   "obsidian/*",
-  "secrets/*",
-  "skills/*",
+  "skills/.metadata.json",
+  "skills/hooks/*",
+  "skills/shared/credential_exec.py",
+  "skills/shared/scripts/gate_lock.py",
+  "skills/sync/references/mcp.example.json",
+  "tests/bootstrap/commit_msg_guard_test.py",
+  "tests/bootstrap/conftest.py",
+  "tests/bootstrap/link_helpers_test.py",
+  "tests/bootstrap/notes_store_test.py",
+  "tests/container/Dockerfile",
+  "tests/container/run.sh",
+  "tests/dt/dt_platform_test.py",
+  "tests/dt/dtcase.py",
+  "tests/freebuff_stub.py",
+  "tests/git/*",
+  "tests/skills_stub.py",
+  "tests/terminal/tmux_conf_test.py",
   "theme/*",
-  "tools/*",
+  "utils/lib/*",
+  "utils/tools/dt*",
+  "utils/tools/secrets_advice.py",
+  "wezterm/codex-notify.sh",
+  "wezterm/herdr/*",
+  "wezterm/lib/*",
+  "wezterm/notify.sh",
+  "wezterm/opencode/wezterm-notify.js",
+  "wezterm/tests/tmux_wsl_test.py",
+  "wezterm/tmux/*",
+  "wezterm/wezterm.lua",
+  "wezterm/wsl_bridge.py",
   "windows/*",
   "wsl/*",
-  "zsh/*",
+  "zsh/appearance.zsh",
+  "zsh/paste-rejoin.zsh",
+  "zsh/starship.toml",
+  "zsh/zprofile",
+  "zsh/zshrc",
+]
+
+# run.ps1 parses every .ps1 under windows/ and tests/terminal, then runs windows/tests and tests/terminal/unit;
+# dt_platform_test.py runs there only on Windows, so off Windows its inputs belong to the wsl group alone.
+# The host and checkout tests run bootstrap.ps1 and wezterm/install.ps1, whose windows/lib scripts link git,
+# obsidian and vscode files, source utils/lib/common.sh, utils/lib/vaults.sh and utils/lib/packs.sh (via wsl/lib/packs.sh),
+# and read harness/managed.json. The unit tests load tests/terminal's catalog and check that every
+# source it names exists (harness/claude.py).
+# The three wsl/ entries are every wsl/ path but wsl/tests/.
+[windows]
+suite = "windows"
+covers = [
+  "bin/guard/*",
+  "bootstrap.ps1",
+  "git/gitconfig",
+  "harness/claude.py",
+  "harness/managed.json",
+  "obsidian/*",
+  "skills/shared/scripts/gate_lock.py",
+  "tests/container/Dockerfile",
+  "tests/container/run.sh",
+  "tests/terminal/assertions/*",
+  "tests/terminal/catalog.py",
+  "tests/terminal/coverage.py",
+  "tests/terminal/fixtures/*",
+  "tests/terminal/platforms/windows/*",
+  "tests/terminal/requirements.txt",
+  "tests/terminal/scenarios/*",
+  "tests/terminal/unit/*",
+  "utils/lib/common.sh",
+  "utils/lib/packs.sh",
+  "utils/lib/vaults.sh",
+  "vscode/*",
+  "wezterm/install.ps1",
+  "wezterm/lib/*",
+  "wezterm/notify.ps1",
+  "wezterm/notify.sh",
+  "wezterm/tests/run.ps1",
+  "wezterm/wezterm.lua",
+  "wezterm/wsl.zsh",
+  "wezterm/wsl_bridge.py",
+  "windows/*",
+  "wsl/[!t]*",
+  "wsl/t[!e]*",
+  "wsl/terminal_target.py",
 ]
 
 # Each skills test reads its own skill's folder; skill_audit.py reads every skill, so a skill's .md runs it.

@@ -16,12 +16,20 @@ from typing import Any
 
 HARNESS = Path(__file__).resolve().parent
 REPO = HARNESS.parent
+sys.path.insert(0, str(REPO / "utils" / "tools"))
+from python_runtime import tooling_python  # noqa: E402
+
 MANAGED = json.loads((HARNESS / "managed.json").read_text(encoding="utf-8"))
 GATE = REPO / "skills/hooks/merge-gate.py"
+GATE_ENTRY = REPO / "skills/hooks/merge-gate.sh"
 ADAPTERS = REPO / "skills/hooks/adapters"
 GATE_MARK = "merge-gate"
-# Hooks this repo used to register; apply removes them so a deleted script never runs (or fails).
-RETIRED = tuple(MANAGED["retired_hooks"])
+WORKTREE_GUARD = REPO / "skills/hooks/worktree-guard.py"
+GUARD_MARK = "worktree-guard"
+EDIT_CHECK = REPO / "skills/hooks/edit_check.py"
+LINT_MARK = "edit_check"
+SAFETY_CHECK = REPO / "skills/hooks/safety-check.sh"
+CHECK_MARK = "safety-check"
 # Drift words consumed by dt; the rest describe what apply did.
 PROBLEMS = {"MISSING", "DRIFT", "conflict"}
 
@@ -63,20 +71,9 @@ class Context:
     def root(self, name: str) -> Path:
         xdg = Path(os.environ.get("XDG_CONFIG_HOME") or self.home / ".config")
         if name == "omp":
-            base = Path(os.path.normpath(self.home / (os.environ.get("PI_CONFIG_DIR") or ".omp").lstrip("/")))
-            selected = omp_profile(os.environ.get("OMP_PROFILE", os.environ.get("PI_PROFILE", "")))
-            if selected:
-                # OMP's named profile takes precedence over PI_CODING_AGENT_DIR.
-                return base / "profiles" / selected / "agent"
-            override = os.environ.get("PI_CODING_AGENT_DIR")
-            try:
-                previous = omp_profile(os.environ.get("PI_PROFILE", ""))
-            except Conflict:
-                previous = None
-            # Switching back to default discards the directory OMP exported for its old profile.
-            if override and previous and Path(override) == base / "profiles" / previous / "agent":
-                override = None
-            return Path(override) if override else base / "agent"
+            base = self.home / ".omp"
+            selected = omp_profile(os.environ.get("OMP_PROFILE", ""))
+            return base / "profiles" / selected / "agent" if selected else base / "agent"
         return {
             "claude": Path(os.environ.get("CLAUDE_CONFIG_DIR") or self.home / ".claude"),
             "codex": Path(os.environ.get("CODEX_HOME") or self.home / ".codex"),
@@ -91,7 +88,7 @@ class Context:
 def pack_profiles(ctx: Context, harness: str) -> tuple[list[Path], list[Result]]:
     """Extra profile roots packs declare for one harness, and a conflict per unreadable drop-in.
 
-    A pack ships harness/profiles.json, e.g. {"claude": ["~/.g-claude"]}; lib/packs.sh links it
+    A pack ships harness/profiles.json, e.g. {"claude": ["~/.g-claude"]}; utils/lib/packs.sh links it
     into ~/.config/bootstrap/harness.d. The pack owns those profiles; this repo only adds its keys.
     """
     roots: list[Path] = []
@@ -105,7 +102,15 @@ def pack_profiles(ctx: Context, harness: str) -> tuple[list[Path], list[Result]]
             # A relative entry would resolve against the caller's cwd, often this repo.
             if not all(p.is_absolute() for p in expanded):
                 raise ValueError(f"{harness} lists a path that is neither absolute nor ~/")
-        except (OSError, ValueError, AttributeError) as exc:
+            if harness == "omp":
+                base = ctx.home / ".omp"
+                for root in expanded:
+                    if root == base / "agent":
+                        continue
+                    if (root.name != "agent" or root.parent.parent != base / "profiles"
+                            or omp_profile(root.parent.name) is None):
+                        raise ValueError("use a standard OMP profile: ~/.omp/profiles/<name>/agent")
+        except (OSError, ValueError, AttributeError, Conflict) as exc:
             problems.append(Result(f"{harness}.profiles", "conflict", f"{path}: {exc}; its profiles skipped"))
             continue
         roots += expanded
@@ -146,6 +151,18 @@ def command(*words: str) -> str:
     return " ".join(shlex.quote(w) for w in words)
 
 
+def python_command(*words: str) -> str:
+    """A hook on the tooling interpreter: hooks start inside the agent's process, whose PATH is
+    whatever launched it (BOM.md, Python). Resolved per call, so HOME decides at apply time."""
+    return command(tooling_python(), *words)
+
+
+def gate_command() -> str:
+    """The merge gate behind its shell filter, which answers most shell calls without starting
+    the tooling interpreter (skills/hooks/merge-gate-filter.sh)."""
+    return command("/bin/sh", str(GATE_ENTRY), tooling_python())
+
+
 class Conflict(Exception):
     pass
 
@@ -172,7 +189,24 @@ def chmod(stream, mode: int) -> None:
         os.fchmod(stream.fileno(), mode)
 
 
+def load_text(path: Path) -> tuple[str, bytes | None]:
+    """The decoded text and its exact bytes (None when absent); never follows a symlink."""
+    if path.is_symlink():
+        raise Conflict(f"{path} is a symlink; left unchanged")
+    if not path.exists():
+        return "", None
+    raw = path.read_bytes()
+    try:
+        return raw.decode("utf-8"), raw
+    except UnicodeDecodeError as exc:
+        raise Conflict(f"{path}: not UTF-8 ({exc}); left unchanged") from exc
+
+
 def save(path: Path, data: dict[str, Any], before: bytes | None, stamp: str) -> None:
+    save_text(path, json.dumps(data, indent=2) + "\n", before, stamp)
+
+
+def save_text(path: Path, text: str, before: bytes | None, stamp: str) -> None:
     """Back up the exact old bytes once per run, then replace atomically, keeping the file mode."""
     mode = path.stat().st_mode & 0o777 if before is not None else 0o600
     if before is not None:
@@ -185,8 +219,7 @@ def save(path: Path, data: dict[str, Any], before: bytes | None, stamp: str) -> 
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as stream:
             chmod(stream, mode)
-            json.dump(data, stream, indent=2)
-            stream.write("\n")
+            stream.write(text)
         # Another writer (the harness itself) may have saved while we merged.
         now = path.read_bytes() if path.exists() and not path.is_symlink() else None
         if path.is_symlink() or now != before:
@@ -226,6 +259,23 @@ def show_diff(path: Path, data: dict[str, Any], before: bytes | None) -> None:
         return [] if value is None else (json.dumps(masked(value, hide), indent=2) + "\n").splitlines(keepends=True)
 
     sys.stderr.writelines(difflib.unified_diff(render(old), render(data), f"{path} (current)", f"{path} (after apply)"))
+
+
+def show_text_diff(path: Path, old: str, new: str, hide: set[str]) -> None:
+    """A dry-run diff for a text file (TOML); shared strings are masked like show_diff.
+
+    TOML values appear quoted, so `"s"` masks exactly; a bare value shorter than 4 chars would
+    only star out noise (and "" would star every character), so only longer ones mask bare.
+    """
+    def masked(text: str) -> list[str]:
+        for secret in sorted(hide, key=len, reverse=True):
+            text = text.replace(f'"{secret}"', '"***"')
+            if len(secret) >= 4:
+                text = text.replace(secret, "***")
+        return text.splitlines(keepends=True)
+
+    sys.stderr.writelines(difflib.unified_diff(masked(old), masked(new),
+                                               f"{path} (current)", f"{path} (after apply)"))
 
 
 def merge_json(ctx: Context, path: Path, parts: list[tuple[str, Any]]) -> list[Result]:
@@ -307,8 +357,45 @@ def runs_gate(group: dict[str, Any]) -> bool:
     return any(isinstance(h, dict) and GATE_MARK in str(h.get("command", "")) for h in group.get("hooks") or [])
 
 
+def runs_guard(group: dict[str, Any]) -> bool:
+    return any(isinstance(h, dict) and GUARD_MARK in str(h.get("command", "")) for h in group.get("hooks") or [])
+
+
+def runs_lint(group: dict[str, Any]) -> bool:
+    return any(isinstance(h, dict) and LINT_MARK in str(h.get("command", "")) for h in group.get("hooks") or [])
+
+
+def merge_lint(data: dict[str, Any], spec: dict[str, Any]) -> str | None:
+    """The PostToolUse group that runs edit_check.py after the harness's file-edit tools."""
+    desired = {"matcher": spec["matcher"],
+               "hooks": [{"type": "command", "command": python_command(str(EDIT_CHECK)), "timeout": spec["timeout"]}]}
+    return replace_group(hook_groups(data, "PostToolUse"), desired, runs_lint)
+
+
+def merge_deny(data: dict[str, Any], rules: list[str]) -> str | None:
+    """The harness's own permission rules that keep its file tools out of the secret stores."""
+    permissions = data.setdefault("permissions", {})
+    if not isinstance(permissions, dict) or not isinstance(permissions.setdefault("deny", []), list):
+        raise Conflict("permissions.deny is not a list; left unchanged")
+    missing = [rule for rule in rules if rule not in permissions["deny"]]
+    permissions["deny"] += missing
+    return "MISSING" if missing else None
+
+
+def merge_av(data: dict[str, Any], hook: str, events: list[str]) -> str | None:
+    """av's hook on a harness's lifecycle events: which session runs in which pane, and the
+    held page requests it picks up. One command, every event."""
+    labels: list[str | None] = []
+    for event in events:
+        groups = hook_groups(data, event)
+        if not any(h.get("command") == hook for g in groups for h in g.get("hooks", [])):
+            groups.append({"hooks": [{"type": "command", "command": hook}]})
+            labels.append("MISSING")
+    return worst(labels)
+
+
 class Guard:
-    """The one cc-safety-net install (lib/common.sh guard_install) every agent's safety part points at."""
+    """The one cc-safety-net install (utils/lib/common.sh guard_install) every agent's safety part points at."""
 
     def __init__(self, binary: Path, package: Path):
         self.binary = binary  # the PATH entry, so a node upgrade that moves it shows as drift
@@ -339,7 +426,7 @@ def find_guard(ctx: Context, part: str) -> tuple[Guard | None, list[Result]]:
     except Conflict as exc:
         return None, [Result(part, "conflict", str(exc))]
     if guard is None:
-        return None, [Result(part, "skip", "cc-safety-net is not installed (rerun bootstrap)")]
+        return None, [Result(part, "skip", "cc-safety-net is not installed (run dt setup)")]
     return guard, []
 
 
@@ -348,11 +435,22 @@ def runs_safety(group: dict[str, Any]) -> bool:
                for h in group.get("hooks") or [])
 
 
+def runs_safety_check(group: dict[str, Any]) -> bool:
+    return any(isinstance(h, dict) and CHECK_MARK in str(h.get("command", "")) for h in group.get("hooks") or [])
+
+
 def merge_safety(data: dict[str, Any], guard: Guard, spec: dict[str, Any]) -> str | None:
-    """The guard's PreToolUse hook. No matcher, because it also checks file tools for secret paths."""
+    """The guard's PreToolUse hook. No matcher, because it also checks file tools for secret paths.
+
+    Where the spec has `check`, also the SessionStart hook that warns a session whose guard cannot run."""
     desired = {"hooks": [{"type": "command", "command": command(str(guard.binary), "hook", spec["flag"]),
                           "timeout": spec["timeout"]}]}
-    return replace_group(hook_groups(data, "PreToolUse"), desired, runs_safety)
+    labels = [replace_group(hook_groups(data, "PreToolUse"), desired, runs_safety)]
+    if "check" in spec:
+        check = {"hooks": [{"type": "command", "timeout": spec["check"]["timeout"],
+                            "command": command("/bin/sh", str(SAFETY_CHECK), str(guard.binary), spec["flag"])}]}
+        labels.append(replace_group(hook_groups(data, "SessionStart"), check, runs_safety_check))
+    return worst(labels)
 
 
 def worst(labels: list[str | None]) -> str | None:
@@ -361,33 +459,3 @@ def worst(labels: list[str | None]) -> str | None:
     if not present:
         return None
     return "DRIFT" if "DRIFT" in present else "MISSING"
-
-
-def drop_retired(data: dict[str, Any]) -> str | None:
-    """Remove hook entries that run a retired script; a group they leave empty goes too."""
-    hooks = data.get("hooks")
-    if not isinstance(hooks, dict):
-        return None
-    removed = False
-    for event, groups in list(hooks.items()):
-        if not isinstance(groups, list):
-            continue
-        kept_groups = []
-        for group in groups:
-            entries = group.get("hooks") if isinstance(group, dict) else None
-            if isinstance(entries, list):
-                kept = [h for h in entries
-                        if not (isinstance(h, dict) and any(
-                            r in str(h.get("command", "")).replace("\\", "/") for r in RETIRED
-                        ))]
-                if len(kept) != len(entries):
-                    removed = True
-                    if not kept:
-                        continue
-                    group["hooks"] = kept
-            kept_groups.append(group)
-        if kept_groups:
-            hooks[event] = kept_groups
-        elif groups:
-            del hooks[event]
-    return "DRIFT" if removed else None

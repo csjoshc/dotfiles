@@ -1,7 +1,7 @@
 """The post-merge hook: one line naming what a pull changed, never a failed pull, and the header's
 report on whether the hook is installed.
 
-Every test runs tools/dt.py as a subprocess against a fixture git repo, a throwaway HOME and a
+Every test runs utils/tools/dt.py as a subprocess against a fixture git repo, a throwaway HOME and a
 hand-written ledger (dtcase.DtCase), so nothing here touches the real machine.
 """
 import re
@@ -70,7 +70,7 @@ class HookTests(DtCase):
     def hook_fixture(self, dt_repo=None):
         """Give the fixture repo an upstream clone and plain post-merge/post-rewrite stubs, like T-4c installs."""
         tools = self.base / "tools"
-        shutil.copytree(ROOT / "tools", tools, ignore=shutil.ignore_patterns("__pycache__"))
+        shutil.copytree(ROOT / "utils" / "tools", tools, ignore=shutil.ignore_patterns("__pycache__"))
         self.hooked_dt = tools / "dt.py"
         stub = f'#!/bin/sh\npython3 -B "{self.hooked_dt}" --hook "$@" || echo "dt: hook failed, run dt"\nexit 0\n'
         for name in ("post-merge", "post-rewrite"):
@@ -225,14 +225,14 @@ class HookTests(DtCase):
     def dt_hook_block(self):
         text = (ROOT / ".pre-commit-config.yaml").read_text()
         match = re.search(r"^      - id: dt\n(?:        .*\n)+", text, re.M)
-        self.assertIsNotNone(match, "no dt hook in .pre-commit-config.yaml")
+        assert match, "no dt hook in .pre-commit-config.yaml"
         return match.group(0)
 
     @pytest.mark.slow
     def test_precommit_config_declares_dt_hook_stages(self):
         block = self.dt_hook_block()
         self.assertRegex(block, r"stages: \[post-merge, post-rewrite\]")
-        self.assertIn("tools/dt.py", block)
+        self.assertIn("utils/tools/dt.py", block)
         self.assertIn("--hook", block)
         self.assertRegex(block, r"language: python")
         self.assertRegex(block, r"pass_filenames: false")
@@ -244,7 +244,7 @@ class HookTests(DtCase):
     def test_precommit_post_merge_stage_runs_hook_when_available(self):
         if not shutil.which("pre-commit"):
             self.skipTest("pre-commit not installed")
-        shutil.copytree(ROOT / "tools", self.repo / "tools", ignore=shutil.ignore_patterns("__pycache__"))
+        shutil.copytree(ROOT / "utils" / "tools", self.repo / "utils" / "tools", ignore=shutil.ignore_patterns("__pycache__"))
         shutil.copy2(ROOT / ".pre-commit-config.yaml", self.repo / ".pre-commit-config.yaml")
         self.set_manifest(component("a"))
         self.git("add", ".")

@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 SPEC = importlib.util.spec_from_file_location(
@@ -18,6 +18,45 @@ SPEC.loader.exec_module(OWNER)
 
 
 class OpenCodeSessionOwnerTests(unittest.TestCase):
+    def test_herdr_receipt_accepts_moved_alias_but_rejects_changed_identity(self):
+        env = dict(HERDR_SOCKET_PATH='/private/herdr.sock', HERDR_PANE_ID='wA:pB',
+                   TMUX='/outer', TMUX_PANE='%7')
+        before = dict(argv=['opencode', '-s', 'ses_source'], directory='/project',
+                      pane='wC:pD', terminal_id='terminal', server='socket-generation')
+        for changed in ('none', 'socket', 'terminal', 'move', 'process', 'extra'):
+            with self.subTest(changed=changed):
+                service = Mock(pid=12, start='start', identity='service')
+                receipt = '/private/herdr.sock\nwA:pB\n'
+                if changed == 'socket':
+                    receipt = '/foreign/herdr.sock\nwA:pB\n'
+                if changed == 'extra':
+                    receipt += '%7\n'
+
+                def api(operation, *args, receipt=receipt, **kwargs):
+                    return {'session.get': {'id': 'ses_source', 'location': {'directory': '/project'}},
+                            'session.active': [], 'shell.create': {'id': 'receipt'},
+                            'shell.output': {'output': receipt}, 'shell.remove': None}[operation]
+
+                service.api.side_effect = api
+                client = Mock(identity='socket-generation')
+                client.get.return_value = dict(
+                    pane_id='wE:pF' if changed == 'move' else 'wC:pD',
+                    terminal_id='other' if changed == 'terminal' else 'terminal')
+                after = dict(before, pid=999) if changed == 'process' else before
+                with patch.object(OWNER, 'snapshot', side_effect=[before, after]), \
+                     patch.object(OWNER, 'Service', return_value=service), \
+                     patch.object(OWNER, 'HerdrClient', return_value=client):
+                    if changed == 'none':
+                        proof = OWNER.verify('opencode', 'ses_source', 'wA:pB', env)
+                        self.assertEqual(proof['pane'], 'wC:pD')
+                    else:
+                        with self.assertRaises(ValueError):
+                            OWNER.verify('opencode', 'ses_source', 'wA:pB', env)
+                create = next(call for call in service.api.call_args_list if call.args[0] == 'shell.create')
+                self.assertEqual(create.args[1]['command'],
+                                 'printf "%s\\n" "$HERDR_SOCKET_PATH" "$HERDR_PANE_ID"')
+                service.api.assert_any_call('shell.remove', id='receipt', **{'location[directory]': '/project'})
+
     def test_explicit_session_parser_preserves_prompt_values_and_rejects_other_modes(self):
         for args in [
             ['opencode', '--session', 'ses_example'],

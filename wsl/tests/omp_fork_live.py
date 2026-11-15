@@ -30,11 +30,12 @@ class OmpFork(unittest.TestCase):
         self.root = Path(tmp.name)
         home = self.root / 'private home'
         home.mkdir()
+        (home / '.env').write_text('OMP_FORCE_IMAGE_PROTOCOL=none\n')
         self.env = {key: os.environ[key] for key in ('PATH', 'LANG') if key in os.environ}
-        self.env.update(HOME=str(home), PI_CODING_AGENT_DIR=str(home / '.omp/agent'),
+        self.env.update(HOME=str(home),
                         XDG_CONFIG_HOME=str(home / '.config'), XDG_DATA_HOME=str(home / '.local/share'),
                         XDG_STATE_HOME=str(home / '.local/state'), XDG_CACHE_HOME=str(home / '.cache'),
-                        TERM='xterm-256color', OMP_SKIP_SETUP='1', PI_FORCE_IMAGE_PROTOCOL='none')
+                        TERM='xterm-256color', OMP_SKIP_SETUP='1')
         self.config = self.root / 'config.yml'
         self.config.write_text('startup:\n  checkUpdate: false\n  quiet: true\nmarketplace:\n  autoUpdate: off\n')
         self.source = self.root / 'source repo'

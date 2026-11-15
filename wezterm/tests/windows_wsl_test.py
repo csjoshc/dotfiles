@@ -147,8 +147,8 @@ local state = wsl.state(pane)
 check("native Lua reads bridge metadata", state and state.cwd == cwd and type(state.pid) == "number")
 check("metadata overrides stale OSC 7 cwd", util.pane_cwd(pane) == cwd, util.pane_cwd(pane))
 callback(window, pane)
-check("export reports a real Linux repo file", saved and saved:sub(1, #cwd + 10) ==
-  cwd .. "/.handoff/", toast)
+check("export reports a real Linux repo file", saved and saved:sub(1, #cwd + 22) ==
+  cwd .. "/.agent-local/handoff/", toast)
 if saved then
   local file = io.open(wsl.native_path(saved), "r")
   local text = file and file:read("*a")
@@ -156,8 +156,8 @@ if saved then
   check("export writes exact scrollback through UNC", text ==
     "acceptance scrollback ‘quote’\nsecond line\n", text)
 end
-ok, out, err = wsl.run({ "git", "check-ignore", ".handoff/x" }, cwd)
-check("export adds working local Git exclusion", ok and out:match("%.handoff/x"), err)
+ok, out, err = wsl.run({ "git", "check-ignore", ".agent-local/handoff/x" }, cwd)
+check("export adds working local Git exclusion", ok and out:find(".agent-local/handoff/x", 1, true), out .. err)
 ok, out, err = wsl.run({ "git", "status", "--porcelain" }, cwd)
 check("export leaves disposable Git repo clean", ok and out == "", out .. err)
 -- Exercise the actual hook entry point, including its WSL branch selection,
@@ -166,7 +166,7 @@ local status_files = require("status_files")
 for _, verb in ipairs({ "waiting", "done", "clear" }) do
   ok, out, err = wsl.run({ "/usr/bin/env", "WEZTERM_PANE=987654323",
     "WEZTERM_WSL_BRIDGE=" .. wsl.linux_path(wezterm.config_dir .. "/wsl_bridge.py"),
-    "/bin/bash", wsl.linux_path(wezterm.config_dir .. "/notify.sh"), verb }, cwd)
+    "/bin/bash", wsl.linux_path(wezterm.config_dir .. "/../bin/agent-notify.sh"), verb }, cwd)
   check("notify.sh " .. verb .. " succeeds without terminal output", ok and out == "", out .. err)
   local status = status_files.read(987654323)
   check("native status reads notify.sh " .. verb,
@@ -209,7 +209,7 @@ local focused_window = {
 }
 ok, out, err = wsl.run({ "/usr/bin/env", "WEZTERM_PANE=987654324",
   "WEZTERM_WSL_BRIDGE=" .. wsl.linux_path(wezterm.config_dir .. "/wsl_bridge.py"),
-  "/bin/bash", wsl.linux_path(wezterm.config_dir .. "/notify.sh"), "waiting" }, cwd)
+  "/bin/bash", wsl.linux_path(wezterm.config_dir .. "/../bin/agent-notify.sh"), "waiting" }, cwd)
 check("real PTY receives waiting tint", ok and select(1,
   wsl.run({ "/usr/bin/python3", helper, "expect", "waiting" }, cwd)), err)
 -- Background API adapter: execute the exact queued argv using the real native

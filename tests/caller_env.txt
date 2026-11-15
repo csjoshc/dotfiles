@@ -1,0 +1,52 @@
+# Variables no test inherits from the shell, agent or pane that started it. tests/host_env.sh unsets them
+# for every runner, the root conftest.py for any pytest run; NAME_* drops every variable with that prefix.
+# A test that wants one sets it itself. tests/repo/caller_env_test.py fails on a location variable the
+# code reads that is missing here.
+
+# The calling pane's terminal: routes the notify helpers to the live tmux or WezTerm pane, no-ops them
+# inside Herdr, and switches the image tests to Kitty graphics when TERM_PROGRAM is herdr.
+TMUX
+TMUX_PANE
+WEZTERM_PANE
+WEZTERM_CONFIG_FILE
+TERM_PROGRAM
+TERM_PROGRAM_VERSION
+HERDR_*
+DOTFILES_HERDR_*
+
+# The agent session and pane a test process is notionally inside: av's registry and hook
+# paths read these, and a test inherits whatever pane ran pytest.
+REX_*
+CLAUDE_CODE_*
+CLAUDE_PID
+CODEX_THREAD_ID
+OPENCODE_SESSION_ID
+AV_*
+
+# Locations that win over HOME. A fake HOME leaves them pointing at the real machine, so a sandboxed
+# bootstrap.sh wrote its hooks into the live ~/.g-claude (CLAUDE_CONFIG_DIR, set by a gateway launcher).
+CLAUDE_CONFIG_DIR
+CLAUDE_PROJECT_DIR
+CODEX_HOME
+DEVIN_PROJECT_DIR
+OMP_PROFILE
+OPENCODE_CONFIG
+OPENCODE_CONFIG_DIR
+GH_CONFIG_DIR
+SKILLSHARE_CONFIG
+CC_SAFETY_NET_HOME
+SOPS_AGE_KEY_FILE
+XDG_CONFIG_HOME
+XDG_STATE_HOME
+XDG_DATA_HOME
+XDG_CACHE_HOME
+WEZTERM_AGENT_STATUS_DIR
+LONGRUN_DIR
+NVM_DIR
+LINUX_PACKAGE_DIR
+BOOTSTRAP_APPS_DIR
+BOOTSTRAP_PACKS_DIR
+PACK_PENDING_DIR
+BOOTSTRAP_REPOS_DIR
+BOOTSTRAP_VAULTS_DIR
+BOOTSTRAP_VSCODE_USER_DIR

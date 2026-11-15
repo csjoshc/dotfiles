@@ -18,13 +18,14 @@ export function settledVerb(event) {
 // A notifier must never break the agent, so errors and timeouts are dropped.
 const send = (verb) => execFile(NOTIFY, [verb], { timeout: 3000 }, () => {})
 
-export default function weztermNotify(pi, deps = { send }) {
+export default function weztermNotify(omp, deps = { send }) {
+  if (process.env.HERDR_ENV === "1") return
   // Headless child runners share the pane's env, so only an interactive session may flag it.
   const flag = (verb) => (_event, ctx) => ctx.hasUI && deps.send(verb)
-  pi.on("tool_approval_requested", flag("waiting"))
-  pi.on("plan_review_requested", flag("waiting"))
-  pi.on("tool_execution_start", (e, ctx) => e.toolName === "ask" && flag("waiting")(e, ctx))
-  pi.on("agent_end", (e, ctx) => {
+  omp.on("tool_approval_requested", flag("waiting"))
+  omp.on("plan_review_requested", flag("waiting"))
+  omp.on("tool_execution_start", (e, ctx) => e.toolName === "ask" && flag("waiting")(e, ctx))
+  omp.on("agent_end", (e, ctx) => {
     const verb = settledVerb(e)
     if (verb) flag(verb)(e, ctx)
   })

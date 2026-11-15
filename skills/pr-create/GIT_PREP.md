@@ -18,7 +18,7 @@
 4. Keep account selection, including `GH_CONFIG_DIR`, scoped consistently across verification and Git/`gh` operations, using native shell syntax.
    Never globally switch accounts or copy credentials between machines/environments; ask before login, persistent Git/SSH edits or remote changes.
    Never print secrets.
-5. Push only the feature branch with explicit approval; retain hooks and default-branch/force-push protections.
+5. Push only the feature branch; retain hooks and default-branch protections.
    A one-shot URL avoids remote edits but leaves the stored remote/upstream unchanged.
    Use `--repo OWNER/REPO` for PR operations in the verified account context.
 
@@ -62,7 +62,7 @@ EOF
 )"
 ```
 
-Run the push only after the user explicitly says to push:
+Push once the suite run has finished; a rewritten branch uses `--force-with-lease`, never bare `--force`:
 
 ```bash
 git push -u origin HEAD

@@ -2,6 +2,7 @@
   "mcpServers": {
     "example": {
       "credentialSource": "work",
+      "scope": "repo",
       "url": "https://mcp.example.com",
       "headers": {
         "Authorization": "Bearer ${EXAMPLE_TOKEN}"

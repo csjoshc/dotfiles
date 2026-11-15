@@ -74,7 +74,7 @@ def project_label(cwd=None, budget=2):
 
 
 def agent_title(state):
-    """Bound and sanitize the same agent/project title for both native frontends."""
+    """Bound and sanitize the agent/project title the WezTerm bridge sets on its tab."""
     title = project_label()
     agent = clean(os.environ.get('BOOTSTRAP_AGENT_NAME', ''))[:32]
     if agent:

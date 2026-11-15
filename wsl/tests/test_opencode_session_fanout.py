@@ -5,7 +5,7 @@ import sys
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 ROOT = Path(__file__).resolve().parents[1]
 SPEC = importlib.util.spec_from_file_location('opencode_session_fanout', ROOT / 'opencode_session_fanout.py')
@@ -19,6 +19,20 @@ finally:
 
 
 class OpenCodeFanoutTests(unittest.TestCase):
+    def test_herdr_dimensions_override_inherited_outer_tmux(self):
+        env = dict(HERDR_SOCKET_PATH='/private/herdr.sock', HERDR_PANE_ID='wA:pB',
+                   HERDR_ACTIVE_PANE_ID='wC:pD', TMUX_PANE='%1')
+        client = Mock()
+        client.dimensions.return_value = (160, 60)
+        with patch.object(FANOUT, 'HerdrClient', return_value=client), \
+             patch.object(FANOUT.factory, 'run') as run, \
+             patch.object(FANOUT.factory, 'clone', return_value={'pane': 'wE:pF'}) as clone, \
+             redirect_stdout(io.StringIO()):
+            FANOUT.fanout(['opencode', '-s', 'ses_original'], env)
+        client.dimensions.assert_called_once_with('wC:pD')
+        run.assert_not_called()
+        self.assertEqual(clone.call_count, 3)
+
     def test_grid_matches_readability_thresholds_and_eight_cell_limit(self):
         for size, expected in [((74, 21), (1, 1)), ((149, 43), (1, 1)),
                                ((150, 44), (2, 2)), ((900, 30), (8, 1)),
@@ -30,6 +44,8 @@ class OpenCodeFanoutTests(unittest.TestCase):
             with self.subTest(fail=fail):
                 argv = ['opencode', '-s', 'ses_original']
                 env = {'TMUX_PANE': '%1'}
+                calls: list[tuple[str, str]]
+                returned: list[str]
                 calls, returned = [], []
 
                 def clone(arguments, child_env, *, target, details, argv=argv, calls=calls, fail=fail):

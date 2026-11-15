@@ -8,6 +8,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from typing import IO, cast
 
 
 class CodexSkills(unittest.TestCase):
@@ -31,21 +32,21 @@ class CodexSkills(unittest.TestCase):
                        XDG_CONFIG_HOME=str(home / '.config'), XDG_DATA_HOME=str(home / '.local/share'),
                        XDG_STATE_HOME=str(home / '.local/state'), XDG_CACHE_HOME=str(home / '.cache'))
             with (root / 'stderr.log').open('w+') as log:
-                process = subprocess.Popen([binary, 'app-server', '--listen', 'stdio://'],
+                process = subprocess.Popen([cast(str, binary), 'app-server', '--listen', 'stdio://'],
                     env=env, cwd=root, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=log)
                 pending = b''
                 try:
                     def send(value):
-                        process.stdin.write(json.dumps(value).encode() + b'\n')
-                        process.stdin.flush()
+                        cast(IO[bytes], process.stdin).write(json.dumps(value).encode() + b'\n')
+                        cast(IO[bytes], process.stdin).flush()
                     def receive(identifier):
                         nonlocal pending
                         deadline = time.monotonic() + 15
                         while time.monotonic() < deadline:
                             self.assertIsNone(process.poll(), 'private Codex app-server exited')
-                            if not select.select([process.stdout], [], [], .1)[0]:
+                            if not select.select([cast(IO[bytes], process.stdout)], [], [], .1)[0]:
                                 continue
-                            pending += os.read(process.stdout.fileno(), 65536)
+                            pending += os.read(cast(IO[bytes], process.stdout).fileno(), 65536)
                             while b'\n' in pending:
                                 line, pending = pending.split(b'\n', 1)
                                 response = json.loads(line)

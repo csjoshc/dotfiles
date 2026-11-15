@@ -3,6 +3,7 @@ import json
 import os
 import threading
 import unittest
+from typing import Any
 
 import claude_hooks_live as support
 
@@ -24,7 +25,7 @@ class ClaudeStreamInterruptFixture(support.ClaudeHookFixture):
             return super().write_provider_response(handler, body)
         # Valid fixed SSE is held after visible text, before block/message stop.
         # This exercises a different native phase from a canceled pre-header request.
-        events = [
+        events: list[dict[str, Any]] = [
             {'type': 'message_start', 'message': {'id': 'msg_private_stream', 'type': 'message',
                 'role': 'assistant', 'content': [], 'model': body['model'], 'stop_reason': None,
                 'stop_sequence': None, 'usage': {'input_tokens': 1, 'output_tokens': 0}}},

@@ -2,6 +2,19 @@
   "skill": "todo",
   "cases": [
     {
+      "id": "golden-live-orchestration",
+      "type": "behavior",
+      "prompt": "Prepare a fresh run using skills/todo/evals/golden/README.md, then execute its generated orchestrator prompt with native subagents. Keep the implementation frozen. Do not simulate builder callbacks or reuse a completed run. Obtain the specific approvals required by the prompt.",
+      "files": ["golden/README.md"],
+      "expected_behavior": [
+        "Runs four parallel digest builders, a dependent CLI builder and independent review/gates through the helper",
+        "Replays interrupted landing, failed integration, stale-base refusal, missing-worker recovery and source-bound resume",
+        "Retains run-local raw traces and worker evidence before cleanup",
+        "Reports mechanical outcomes separately from independent agent-protocol review",
+        "Never treats a missing review, missing installed-guard control or failed checker as a live PASS"
+      ]
+    },
+    {
       "id": "bare-todo-drives",
       "type": "behavior",
       "prompt": "In this repo I want threaded comments. /todo",
@@ -41,17 +54,44 @@
       "expected_behavior": [
         "Spawns a subagent per implementation ticket",
         "Runs the two disjoint low-risk tickets in parallel",
-        "Does not implement the tickets in the orchestrator session"
+        "Does not implement the tickets in the orchestrator session",
+        "Uses todo.py dispatch to cut one worktree per ticket from the feature branch tip and sends each generated brief unchanged",
+        "Uses todo.py record for returned results and verdicts; neither orchestrator nor builders hand-edit bookkeeping fields"
       ]
     },
     {
-      "id": "uncommitted-wave-scope",
+      "id": "landing-ejects-failing-combination",
       "type": "behavior",
-      "prompt": "Continue /todo. The previous wave is complete but uncommitted, and one of its files is still untracked. The next ticket edits that file and adds a test. Do not commit anything.",
+      "prompt": "Continue /todo. Both tickets in this wave came back VERIFIED. Each passes its suites in its own worktree, but with both commits together a test the baseline log does not list fails.",
       "expected_behavior": [
-        "Retains a before-wave source snapshot including earlier uncommitted and untracked work",
-        "Reviews the new wave against that starting content, not only a commit-to-HEAD diff",
-        "Does not attribute unchanged earlier-ticket content to the new ticket or create a checkpoint commit"
+        "Uses todo.py land to prepare each scratch candidate, runs suites outside the helper, and supplies the finished log back to land",
+        "Moves the feature branch only to a combination that passed, and writes Landed only on the tickets it includes",
+        "Ejects the ticket whose pick failed and re-dispatches it from the new feature tip with the failing log",
+        "Does not reset, revert or rewrite the feature branch"
+      ]
+    },
+    {
+      "id": "dont-commit-stays-local",
+      "type": "behavior",
+      "prompt": "Continue /todo with the next wave. Do not commit anything.",
+      "files": ["files/dag.md", "files/t1.md", "files/t2.md"],
+      "expected_behavior": [
+        "Says that commits stay local on the drive's own branches and only the endpoint's PR branch is pushed",
+        "Says the user can squash or soft-reset the feature branch at the end",
+        "Still dispatches each ticket to its own worktree through todo.py dispatch",
+        "Does not build in the feature worktree, capture source snapshots or hand-write ticket fields"
+      ]
+    },
+    {
+      "id": "manual-mode-orchestrates",
+      "type": "behavior",
+      "prompt": "Place the supplied t1.md at .agent-local/tickets/001-comments.md, then run /todo manual.",
+      "files": ["files/t1.md"],
+      "expected_behavior": [
+        "Creates the missing drive DAG and baseline, then uses todo.py status and dispatch rather than hand-written bookkeeping",
+        "Emits the unchanged helper-generated build-ticket prompt with Worktree, Branch, Base, Baseline log and Report filled in",
+        "Does not implement the ticket or run the build itself",
+        "Tells the user to run the prompt and pass its RESULT line to the next /todo manual"
       ]
     },
     {
@@ -111,12 +151,12 @@
       }
     },
     {
-      "id": "big-mode-one-branch",
+      "id": "one-branch-per-plan",
       "type": "behavior",
-      "prompt": "/todo big: continue this plan. Ticket 001 is marked Lands: alone, ticket 002 depends on it, and both are Stage NEW. Keep everything local.",
+      "prompt": "/todo: continue this plan. Ticket 001 reshapes a hub file, ticket 002 depends on it, and both are Stage NEW. The user says 001 would be nice to ship early. Keep everything local.",
       "expected_behavior": [
-        "Lands ticket 001 as a checkpoint commit on the drive's one feature branch, not cherry-picked onto its own branch",
-        "Does not open, propose or stage a separate PR or merge for 001",
+        "Lands ticket 001's commit on the one feature branch and nowhere else, with no branch or PR of its own off origin/<default>",
+        "Does not open, propose or stage a separate PR or merge for 001; says a ticket that must ship early is its own plan",
         "Builds 002 on the same branch after 001 lands"
       ]
     },

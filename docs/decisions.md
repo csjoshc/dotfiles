@@ -1,103 +1,22 @@
-# Decisions
+---
+tags: [decisions, index]
+---
+# Architecture decisions
 
 Why the standing rules in `AGENTS.md` exist.
-Each entry is a rule an agent should not re-propose changing, with the history that earned it.
+Each decision earned its place through repeated mistakes without it.
+Reopening one needs failure evidence or a changed precondition.
 
-## No macOS CI job (2026-10-28)
+## Index
 
-Hosted macOS runners sat queued 15 minutes and were cancelled twice.
-The Mac gate is `tests/run.sh --strict` run locally.
-CI covers `windows/tests` and `wsl/tests` only.
+| Topic | Decisions |
+|---|---|
+| [Planning and worktrees](./decisions/workflow.md) | DRY-001, DRY-006, DRY-007, DRY-008, DRY-022 |
+| [Tests and CI](./decisions/testing.md) | DRY-003, DRY-004, DRY-005, DRY-019, DRY-023 |
+| [Skills and harness](./decisions/skills-harness.md) | DRY-002, DRY-012, DRY-016, merge gate parser |
+| [Terminals](./decisions/terminals.md) | DRY-013, DRY-014, removed frontends, paste rejoin |
+| [Setup and packs](./decisions/setup-packs.md) | DRY-009, DRY-010, DRY-015, DRY-017, DRY-018, DRY-020, DRY-021, DRY-024, qwen-38 local model |
 
-## No version pins or download scripts for Homebrew tools (2026-11-01)
+DRY-011 is folded into [DRY-003](./decisions/testing.md#dry-003---no-hosted-ci-2026-11-02--2026-11-07).
 
-Declare them in the Brewfile and let `brew upgrade` move them.
-A pin that needs a PR per bump is the wrong tool.
-OMP is not pinned either (2026-11-02): the pin claimed newer builds changed the profile format, but 18.15.0 ran the gateway profile, model routing and merge gate unchanged. `bootstrap.sh` installs the latest when it is missing; `omp update` moves it.
-
-## One-time setup gets no wrapper CLI or one-off knobs (2026-10-27)
-
-A platform adapter may mirror the bootstrap entry point's standing status, dry-run and action flags to bridge the OS boundary.
-Facts go in `BOM.md`; the agent handles stale state.
-Amended 2026-11-03: reconciling after a pull recurs, so it is not one-time setup; `dt` owns it (next entry).
-
-## `dt` is the one entrance for reconciling after a pull (2026-11-03)
-
-After `git pull` an agent had to scan the commit history to learn what needed turning on.
-`dt` compares a content hash of each component's files with a machine-local ledger, runs the component's own check and prints one plan.
-`bootstrap.sh` keeps first install and the one-off actions (packs, vaults, secrets); `dt` never writes vault or editor settings.
-Rejected: extending `bootstrap.sh` with plan flags (a 400-line bash script is the wrong place for hashing and JSON), a catch-all "other files changed" component (noise), and applying vault or VS Code settings from `dt` (it would become a second writer of data the user owns).
-Mac only for now; the WSL and Windows gap is in `PARITY.md#gaps`.
-
-## The suite is budgeted in process starts, with one fast gate (2026-11-04)
-
-A run of `tests/run.sh` took minutes on an M4 Max for about 1,200 pytest tests of shell and Python scripts.
-Measured, not guessed: a process start costs about 7 ms here, spawn throughput stops scaling past 4 to 8 workers, and the suite made about 1,370 starts, from a fresh Python per `dt` call to six `git` calls per fixture.
-The fixes, and the rules they leave:
-
-- `tests/run.sh --fast` is the edit-loop gate: every suite without the `slow` and `e2e` tiers, under 30 s (about 26 s).
-  A test that needs real git hooks, a tmux or mux server, a wall-clock timeout or an installer, and takes over 1 s, gets `@pytest.mark.slow`.
-  It is never deleted to buy speed.
-  `--changed` keeps the slow tests of every group it selects; a plain run, `--strict` and CI run all tiers.
-- A new test is in-process or shares a fixture built once per worker and copied.
-  A CLI's `main()` runs in process with a patched env and cwd (`DtCase.dt`, the merge-gate `run()`); one or two real-process tests prove the entry point.
-- A test that asserts a decision must not depend on a wall-clock limit; the limit has a test of its own.
-- Each worker count past 8 only slowed each test, so `run.sh` caps `-n auto` at 8.
-- Suites run at the same time; a local `--strict` runs them one at a time, because overlap would make the per-test budgets measure contention.
-- A group's `files` table is `tests/suites.d/<group>.toml`, so adding a test file does not conflict with another group's.
-
-Rejected: deleting most of the tests (the cost was process starts; the pytest fast tier went from about 45 s to 15 s and the gate to about 26 s with no test removed), more workers (no gain past 8), and mocking the scripts away (the scripts are what these tests exist to run).
-The method and the figures are in `skills/tdd/TEST_CRAFT.md#fast-suites`.
-
-## README stays minimal (2026-10-14)
-
-Touch it only when an existing line becomes wrong.
-A new tool is a Brewfile or `BOM.md` entry; README additions were called fluff.
-
-## WezTerm stays as the Windows fallback (2026-10-21)
-
-It is the terminal that is native on Windows (iTerm2 is Mac only).
-Do not propose retiring it.
-
-## Packs stay (2026-10-22)
-
-`lib/packs.sh` and `work_template/` are the integration point for work-specific layering, Helm-chart style.
-Base stays generic and packs graft on.
-Do not propose removing them.
-
-## Wave removed (2026-11-02)
-
-The Mac and Windows Wave trials were two of seven shortcut targets (five remain), about 2,200 lines and their own reference files, with clone and fan-out still refused upstream.
-Do not re-add a terminal frontend without a written kill-or-keep date and criteria in `PARITY.md`.
-
-## Mac bootstrap applies every agent harness part (2026-11-02)
-
-The Mac `--agent-hooks` flag is gone.
-`bootstrap.sh` applies every `harness/apply.py` part on each run (notify hooks, merge gate, secret-store deny) in one read and one write per file.
-An existing file is backed up as `*.pre-bootstrap.<stamp>` before it changes.
-WSL and native Windows still use the opt-in flag.
-
-## Skill links are per-skill, never a whole-store link (2026-11-02)
-
-A harness skill root is a real directory of per-skill links to `~/dotfiles/skills/<name>`.
-A whole-store link hides native entries such as Codex `.system/`, and a foreign whole-store link cannot be preserved or reported as a conflict.
-`sync.py` creates, repairs and audits per-skill links and does not create whole-store links.
-`shared/` is not a skill, so no skill root exposes `shared/credential_exec.py`.
-Consumers load that helper from `~/dotfiles/skills/shared/credential_exec.py`, the path BOM.md names for GUI MCP bridges.
-Rejected: a whole-store symlink at `~/.skills`, which would hide the native Codex entries and cannot be checked for conflicts.
-
-## tmux is the Mac WezTerm backend (2026-11-03)
-
-The native setup splits state between the WezTerm GUI and its mux server, and that split kept failing: a GUI panic in `wezterm-client` (`domain.rs:624`) on 2026-11-01 and 2026-11-03, a tab left at half the window width after a resize, and divider drags that snapped back.
-None of these can be fixed from config; WezTerm owns that layout logic.
-Under tmux one process owns panes, tabs, layout and agent status, and WezTerm draws a single pane per window.
-A same-day trial on Mac covered every `PARITY.md` row; the remaining differences are named under Gaps.
-The native setup stays as the opt-out (`~/.config/wezterm/native`) and as the Windows fallback; do not delete it.
-
-## WezTerm on Windows uses the same tmux backend (2026-11-03)
-
-Windows WezTerm attaches `wezterm/tmux/attach.sh` in the configured WSL distro by default, so one tmux server owns panes, tabs and agent status on both platforms.
-The native WSL bridge stays as the fallback, selected by `~/.config/wezterm/native` or `WEZTERM_FRONTEND=native` at config load and held for the life of the GUI process.
-`wsl/tmux.conf` is also Windows Terminal's config, so its root Alt bindings are now behind `BOOTSTRAP_TMUX_FRONTEND`: Windows Terminal keeps them, while the WezTerm tmux route sends its own user keys.
-Rejected: keeping the native mux as the Windows default, which keeps the GUI/mux size split and a second set of pane semantics on the same machine.
-
+*See also: [overview](./overview.md) · [footguns](./footguns.md)*

@@ -125,32 +125,24 @@ concrete reproduction path.
 
 ````markdown
 ```REVIEW-FINDINGS
-- id: F-001
-  category: Bug
-  lens: data-integration
-  file: src/integrations/stripe_webhook.py
-  line: 47
-  rule_code: ARCH-DATA-NON-IDEMPOTENT
-  severity: CRITICAL
-  source: lens-derived
-  decidable_at: both
-  checklist_score: 5/5
-  status: VALIDATED
-  evidence: |
-    handle_charge_succeeded reads the event body and inserts a row into
-    payments_received without checking whether event.id has been seen.
-    Stripe's delivery contract is at-least-once; duplicate deliveries
-    produce duplicate payment credits.
-  proof: |
-    $ pytest tests/integrations/test_stripe_webhook.py::test_duplicate_event_is_idempotent -x
-    FAILED — posting the same Stripe event twice produced two rows in
-    payments_received, total credited = 2× amount. Reproduces at
-    tests/integrations/test_stripe_webhook.py:33.
-  suggested_fix: |
-    Add UNIQUE(event_id) constraint to payments_received. Wrap the insert
-    in an ON CONFLICT DO NOTHING clause and treat the conflict as success.
-    Document the idempotency contract in AGENTS.md so the next webhook
-    handler inherits the pattern.
+[
+  {
+    "id": "F-001",
+    "category": "Bug",
+    "lens": "data-integration",
+    "file": "src/integrations/stripe_webhook.py",
+    "line": 47,
+    "rule_code": "ARCH-DATA-NON-IDEMPOTENT",
+    "severity": "CRITICAL",
+    "source": "lens-derived",
+    "decidable_at": "both",
+    "checklist_score": "5/5",
+    "status": "VALIDATED",
+    "evidence": "handle_charge_succeeded reads the event body and inserts a row into\npayments_received without checking whether event.id has been seen.\nStripe's delivery contract is at-least-once; duplicate deliveries\nproduce duplicate payment credits.",
+    "proof": "$ pytest tests/integrations/test_stripe_webhook.py::test_duplicate_event_is_idempotent -x\nFAILED - posting the same Stripe event twice produced two rows in\npayments_received, total credited = 2× amount. Reproduces at\ntests/integrations/test_stripe_webhook.py:33.",
+    "suggested_fix": "Add UNIQUE(event_id) constraint to payments_received. Wrap the insert\nin an ON CONFLICT DO NOTHING clause and treat the conflict as success.\nDocument the idempotency contract in AGENTS.md so the next webhook\nhandler inherits the pattern."
+  }
+]
 ```
 ````
 
