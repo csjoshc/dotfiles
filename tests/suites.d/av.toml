@@ -43,7 +43,12 @@
   "av/av.py",
   "av/avlib/diff.py",
 ]
-"tests/av/diff_test.py" = ["av/avlib/diff.py"]
+"tests/av/diff_test.py" = [
+  "av/avlib/diff.py",
+  "av/avlib/kinds.py",
+  "av/avlib/pages.py",
+  "theme/palette.json",
+]
 "tests/av/kinds_test.py" = [
   "av/avlib/core.py",
   "av/avlib/kinds.py",

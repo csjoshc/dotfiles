@@ -17,7 +17,9 @@ from avlib import render
 # The path prefix the content port keeps for av's client files. It wins over a file of the same name
 # in a page's directory.
 PREFIX = "/__av/"
-BRIDGE_TAG = f'<script src="{PREFIX}bridge.js"></script>'.encode()
+# A module: the bridge imports the capture functions the shell uses. A module runs once the document
+# is parsed, in document order with the page's own modules, so the tag's place puts it first of those.
+BRIDGE_TAG = f'<script type="module" src="{PREFIX}bridge.js"></script>'.encode()
 
 # What may come before a document's first script and still decide where the tag goes: a comment, which
 # is skipped, then the doctype and the html and head tags. A quoted attribute value may hold a `>`.
@@ -51,11 +53,11 @@ def named_page(host: str, pages: dict[str, str], port: int) -> str | None:
 
 
 def add_bridge(document: bytes) -> bytes:
-    """The document with the bridge tag where it runs before every script of the page: after the head
-    tag, else after the html tag, else at the start. A doctype stays ahead of it, since anything before
-    a doctype puts the page in quirks mode. The search stops at the page's first script, so the tag is
-    never put after one or inside one. Bytes in and out: a document can declare any encoding, and its
-    tag names are ASCII bytes in every one a browser reads but UTF-16, which is not handled."""
+    """The document with the bridge tag ahead of every script of the page: after the head tag, else
+    after the html tag, else at the start. A doctype stays ahead of it, since anything before a doctype
+    puts the page in quirks mode. The search stops at the page's first script, so the tag is never put
+    after one or inside one. Bytes in and out: a document can declare any encoding, and its tag names
+    are ASCII bytes in every one a browser reads but UTF-16, which is not handled."""
     at = 0
     for found in _BEFORE_SCRIPTS.finditer(document):
         name = (found.group(1) or b"").lower()

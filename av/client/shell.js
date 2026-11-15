@@ -1,8 +1,9 @@
-// The page client: the panel, the thread over SSE, and comments on selected text. Rendered docs
-// and wrapped user pages both load it; on docs the thread lives beside the text, on user pages
-// in the same panel.
+// The shell's client: the panel, the thread over SSE, and comments on selected text. The shell of
+// a markdown doc and of an HTML page both load it. A doc's text is in the shell, and a selection
+// is read here; an HTML page runs in a frame on another origin, and its bridge (bridge.js) reports
+// a selection from there. Only this file files a request.
 
-import { cutPassage, shownText } from "./capture.js";
+import { bridgeMessage, cutPassage, initMessage, shownText } from "./capture.js";
 
 // The server serves this file from /p/<signed id>/client/, so its own URL names the page it
 // belongs to. The signed id is the page's whole capability: every call goes under it.
@@ -95,7 +96,12 @@ es.addEventListener("doc", (ev) => {
   const doc = document.querySelector(".av-doc");
   if (doc) doc.innerHTML = JSON.parse(ev.data).html;
 });
-es.addEventListener("reload", () => location.reload());
+// The stream reconnects by itself. An `open` after an `error` means the server was away and is back:
+// the shell reloads, so it shows what the server serves now. The drafts and the comment being typed
+// come back from the page's own store.
+let lost = false;
+es.addEventListener("error", () => { lost = true; });
+es.addEventListener("open", () => { if (lost) location.reload(); });
 
 const send = async () => {
   const text = input.value.trim();
@@ -112,7 +118,8 @@ document.querySelector("#av-form button").addEventListener("click", send);
 
 // Selection comments: a quote with the text on each side of it, each cut to its cap.
 const caps = limits.args.comment;
-const doc = document.querySelector(".av-doc") || document.body;
+// A doc's rendered text. The shell of an HTML page has none: that page's text is in the frame.
+const doc = document.querySelector(".av-doc");
 const panel = document.querySelector("#av-panel");
 const box = document.querySelector("#av-comment");
 const ctext = box.querySelector("textarea");
@@ -141,9 +148,8 @@ try {
   }
 } catch { /* nothing usable was kept */ }
 
-// What `doc` holds that is never text the page shows: source the browser runs or keeps aside, and
-// av's own panel and comment box, which sit in the same body on a wrapped page.
-const NEVER_SHOWN = "script, style, noscript, template, #av-panel, #av-comment";
+// What `doc` holds that is never text the page shows: source the browser runs or keeps aside.
+const NEVER_SHOWN = "script, style, noscript, template";
 
 // A mouse release that selected nothing is a click away from the comment, and closes the box. Not
 // one in the panel: a full turn is sent or thinned there while the comment waits in the box.
@@ -152,7 +158,7 @@ const clickedAway = (e) => { if (!panel.contains(e.target)) hide(); };
 document.addEventListener("mouseup", (e) => {
   if (box.contains(e.target)) return;
   const sel = window.getSelection();
-  if (!sel || sel.isCollapsed || !doc.contains(sel.anchorNode)) { clickedAway(e); return; }
+  if (!doc || !sel || sel.isCollapsed || !doc.contains(sel.anchorNode)) { clickedAway(e); return; }
   // Cut at the two ends of the selection's range: the place selected, not the first place with
   // the same words. Not sel.toString(): it adds line breaks between blocks that the text lacks.
   const shown = shownText(doc, NEVER_SHOWN, sel.getRangeAt(0));
@@ -165,6 +171,66 @@ document.addEventListener("mouseup", (e) => {
   openBox({ selection: passage.exact, prefix: passage.prefix, suffix: passage.suffix },
     Math.min(e.clientX, innerWidth - 300) + "px", (e.clientY + 10) + "px", "");
 });
+
+// The frame of an HTML page. Its address gives its origin, which the shell uses both ways: the only
+// origin a message is taken from, and the only one a message is posted to.
+const frame = document.querySelector(".av-frame");
+if (frame) {
+  const address = frame.dataset.src;
+  const frameOrigin = new URL(address).origin;
+  const unavailable = document.querySelector("#av-unavailable");
+  // Each document the frame loads says `ready` once, around the frame's load event. A load with no
+  // `ready` is a page the bridge is not in: its tag was blocked, or a link took the frame to a file
+  // that is not HTML or to another site. The bridge posts before the load event; the wait covers a
+  // `ready` delivered after it.
+  const READY_WAIT_MS = 1000;
+  let unmatched = false; // a `ready` came that no load has been matched with yet
+  let waiting = 0; // the timer of a load still waiting for its `ready`
+
+  window.addEventListener("message", (event) => {
+    // Any window can post here. Only the frame's own window, while it holds a document of the frame's
+    // origin, is the page; what it says is still page data, so bridgeMessage checks it.
+    if (event.source !== frame.contentWindow || event.origin !== frameOrigin) return;
+    const message = bridgeMessage(event.data, caps);
+    if (!message) return;
+    if (message.type === "ready") {
+      if (waiting) { clearTimeout(waiting); waiting = 0; } else unmatched = true;
+      unavailable.hidden = true;
+      const init = initMessage(frameOrigin, limits);
+      frame.contentWindow.postMessage(init.message, init.origin);
+    } else if (message.type === "escape") {
+      hide();
+    } else {
+      // A selection in the page sets what the comment box is about, as one in a doc does, and
+      // nothing more: the comment's text, Add and Send stay the user's. A new selection starts a new
+      // comment, so what was typed for the last one goes with it.
+      const { exact, prefix, suffix } = message.passage;
+      sessionStorage.removeItem(typingKey);
+      // The frame says what was selected, not where: the box opens in the frame's corner by the panel,
+      // and inside the window when the frame is narrower than the box.
+      const corner = frame.getBoundingClientRect();
+      const left = Math.max(0, corner.right - 300);
+      openBox({ selection: exact, prefix, suffix }, left + "px", (corner.top + 10) + "px", "");
+    }
+  });
+  frame.addEventListener("load", () => {
+    if (unmatched) { unmatched = false; return; }
+    clearTimeout(waiting);
+    waiting = setTimeout(() => { waiting = 0; unavailable.hidden = false; }, READY_WAIT_MS);
+  });
+  // The shell cannot reload a frame on another origin through its window: it sets the address again.
+  // Also the first load, which starts here, after the listeners above: nothing the frame says is missed.
+  const loadFrame = () => {
+    unmatched = false;
+    clearTimeout(waiting);
+    waiting = 0;
+    frame.src = address;
+  };
+  // A file beside the page changed: the frame reloads, and the shell with its drafts stays.
+  es.addEventListener("reload", loadFrame);
+  loadFrame();
+}
+
 // Drafts: comments wait here and go to the agent together, as one message. They live in
 // sessionStorage so a reload or a re-render of the doc doesn't lose unsent ones.
 const draftsEl = document.querySelector("#av-drafts");

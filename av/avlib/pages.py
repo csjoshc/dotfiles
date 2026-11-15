@@ -1,9 +1,11 @@
-"""Page templates: the rendered doc shell, and the panel and stylesheet put into both
-docs and user HTML. Colors come from theme/palette.json (repo rule); mocha for dark,
-latte under prefers-color-scheme: light.
+"""Page templates: the shell, av's own page. It holds the panel, the comment box and the
+stylesheet, beside a markdown doc's rendered text or the frame an HTML page runs in.
+Nothing of an HTML page's markup is in the shell: the page is on another origin, in the frame.
+Colors come from theme/palette.json (repo rule); mocha for dark, latte under
+prefers-color-scheme: light.
 
 The client that drives the panel is av/client/shell.js. A page loads it from
-/p/<signed>/client/ on the pages origin, and that URL is how the client learns its
+/p/<signed>/client/ on the shell port, and that URL is how the client learns its
 page's signed id. The signed id is the page's whole capability: every client call
 goes to /p/<signed>/..., which can only touch that page's own thread."""
 
@@ -51,7 +53,10 @@ def _palette() -> tuple[dict[str, str], dict[str, str]]:
         return dark, light
 
 
-def _css() -> str:
+def colour_variables() -> str:
+    """The palette as CSS variables, dark and light: the one place a page av writes gets its colours.
+    The shell's stylesheet starts with it, and so does a page av writes for a frame (diff.py), where
+    no stylesheet of the shell reaches."""
     d, l = _palette()
     return f"""
 :root {{
@@ -69,8 +74,16 @@ def _css() -> str:
     --btn: var(--fg);
   }}
 }}
+"""
+
+
+def _css() -> str:
+    return f"""{colour_variables()}
 .av-body {{ background: var(--bg); color: var(--fg); font: 16px/1.6 -apple-system, sans-serif;
   margin: 0; display: flex; }}
+/* The frame an HTML page runs in fills what the panel leaves. A page that sets no background shows the
+   frame's own, so that is the browser's page colour, as it was when the page was the top window. */
+.av-frame {{ flex: 1; min-width: 0; height: 100vh; border: 0; background: Canvas; }}
 /* Doc rules: sizes and spacing as in GitHub's rendered markdown, colours from the palette. */
 .av-doc {{ box-sizing: border-box; max-width: 980px; margin: 0 auto; padding: 45px 45px 6rem; flex: 1; min-width: 0;
   line-height: 1.5; overflow-wrap: break-word; }}
@@ -113,10 +126,10 @@ def _css() -> str:
 .av-doc .footnotes ol {{ padding-left: 16px; }}
 #av-panel {{ width: 320px; flex: none; background: var(--bg2); border-left: 1px solid var(--s0);
   display: flex; flex-direction: column; height: 100vh; position: sticky; top: 0; }}
-#av-panel.av-float {{ position: fixed; right: 0; top: 0; box-shadow: -4px 0 16px rgba(0,0,0,.35); }}
 #av-panel.av-hidden {{ display: none; }}
 #av-status {{ padding: .5em .8em; font-size: 12px; color: var(--dim); border-bottom: 1px solid var(--s0); }}
 #av-status.av-on {{ color: var(--ok); }}
+#av-unavailable {{ margin: 0; padding: .5em .8em; font-size: 12px; border-bottom: 1px solid var(--s0); }}
 #av-entries {{ flex: 1; overflow-y: auto; padding: .8em; }}
 .av-e {{ margin-bottom: .8em; font-size: 13px; }}
 .av-e .av-meta {{ color: var(--dim); font-size: 11px; margin-bottom: 2px; }}
@@ -157,7 +170,8 @@ def _css() -> str:
 #av-drafts .av-send-all {{ background: var(--btn); color: var(--on-btn); border: 0; border-radius: 4px;
   padding: .45em .8em; margin-top: .6em; cursor: pointer; font-weight: 600; width: 100%; font-size: 13px; }}
 #av-drafts .av-send-all:disabled {{ opacity: .6; cursor: default; }}
-/* Its own colour: on a wrapped page the panel's text is the page's, which can be dark on the dark panel. */
+/* Its own colour is the one the shell's body already has: the rule is from when the panel was put
+   into a page and took that page's text colour. */
 #av-failed {{ border: 1px solid var(--err); border-radius: 4px; padding: .4em .6em; margin: .5em .8em;
   color: var(--fg); font-size: 13px; overflow-wrap: anywhere; }}
 #av-drafts button:focus-visible, #av-comment button:focus-visible {{ outline: 2px solid var(--accent);
@@ -168,6 +182,7 @@ def _css() -> str:
 _PANEL_HTML = """
 <aside id="av-panel"{hidden}>
   <div id="av-status">connecting…</div>
+  <p id="av-unavailable" role="status" hidden>Comments are unavailable on this page.</p>
   <div id="av-entries"></div>
   <section id="av-drafts" hidden>
     <h2>Drafted comments</h2>
@@ -200,26 +215,37 @@ def _client(signed_id: str) -> str:
     return f'<script type="module" src="{src}" data-av-kinds="{data}"></script>'
 
 
-def doc_page(title: str, body_html: str, signed_id: str, chat: bool = True) -> str:
+# What the frame of an HTML page may do: all a page could do as the top window, but navigate that window.
+# No allow-top-navigation, so a page cannot put itself where the shell is.
+_SANDBOX = "allow-scripts allow-same-origin allow-forms allow-modals allow-downloads allow-popups"
+
+
+def _shell(title: str, subject_html: str, signed_id: str, chat: bool) -> str:
+    """The shell page around what it shows. The title is a file's name, which is text and never markup."""
     panel = _PANEL_HTML.format(hidden="" if chat else ' class="av-hidden"')
     return f"""<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{title}</title>
+<title>{escape(title)}</title>
 <style>{_css()}</style>
 <body class="av-body">
-<main class="av-doc">{body_html}</main>
+{subject_html}
 {panel}
 {_client(signed_id)}
 """
 
 
-def wrap_user_page(html: str, signed_id: str, chat: bool = True) -> str:
-    """Inject the panel + client into an agent-written HTML page. Its own scripts keep
-    running; the injected client can only reach this page's thread."""
-    cls = "av-float" + ("" if chat else " av-hidden")
-    panel = _PANEL_HTML.format(hidden=f' class="{cls}"')
-    inject = f"<style>{_css()}</style>{panel}{_client(signed_id)}"
-    low = html.lower()
-    at = low.rfind("</body>")
-    return html[:at] + inject + html[at:] if at >= 0 else html + inject
+def doc_page(title: str, body_html: str, signed_id: str, chat: bool = True) -> str:
+    """The shell of a markdown doc, with the doc's rendered text in it."""
+    return _shell(title, f'<main class="av-doc">{body_html}</main>', signed_id, chat)
+
+
+def framed_page(title: str, address: str, signed_id: str, chat: bool = True) -> str:
+    """The shell of an HTML page, with the page in one frame. `address` is the page on the content port.
+    It is in data-src, not src: the client starts the load once it listens, so it misses nothing the
+    frame says. No referrer goes with the load: the shell's address holds the signed id."""
+    frame = (
+        f'<iframe class="av-frame" title="{escape(title)}" sandbox="{_SANDBOX}" referrerpolicy="no-referrer" '
+        f'data-src="{escape(address)}"></iframe>'
+    )
+    return _shell(title, frame, signed_id, chat)

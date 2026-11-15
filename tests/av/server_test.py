@@ -135,11 +135,11 @@ def test_page_capability_isolation(servers, tmp_path, monkeypatch):
         {"Authorization": f"Bearer {core.token()}"},
     )
     id_b = json.loads(c.getresponse().read())["id"]
+    # red-first: exempt preservation; what it checks is as it was. Only its post changed: it now carries the
+    # headers of a post from the page's own shell, which the filing endpoint requires.
     # page B's signed id can't post into A's thread
     c2 = http.client.HTTPConnection(core.HOST, core.page_port())
-    c2.request(
-        "POST", f"/p/{id_b}/request", json.dumps({"kind": "chat", "text": "hi"}), {"Content-Type": "application/json"}
-    )
+    c2.request("POST", f"/p/{id_b}/request", json.dumps({"kind": "chat", "text": "hi"}), as_the_shell())
     assert c2.getresponse().status == 200
     from avlib import threads
 
@@ -302,8 +302,10 @@ def test_drafted_comments_reach_the_agent_as_one_message(servers, tmp_path, monk
         {"kind": "comment", "text": "cut this", "args": {"selection": "the aside"}},
         {"kind": "chat", "text": "and check the title"},
     ]
+    # red-first: exempt preservation; what it checks is as it was. Only its post changed: it now carries the
+    # headers of a post from the page's own shell, which the filing endpoint requires.
     c = http.client.HTTPConnection(core.HOST, core.page_port())
-    c.request("POST", f"/p/{signed}/request", json.dumps({"requests": drafts}), {"Content-Type": "application/json"})
+    c.request("POST", f"/p/{signed}/request", json.dumps({"requests": drafts}), as_the_shell())
     r = c.getresponse()
     body = json.loads(r.read())
     assert r.status == 200
@@ -319,7 +321,7 @@ def test_drafted_comments_reach_the_agent_as_one_message(servers, tmp_path, monk
 
 def post_batch(signed, requests) -> int:
     c = http.client.HTTPConnection(core.HOST, core.page_port())
-    c.request("POST", f"/p/{signed}/request", json.dumps({"requests": requests}), {"Content-Type": "application/json"})
+    c.request("POST", f"/p/{signed}/request", json.dumps({"requests": requests}), as_the_shell())
     r = c.getresponse()
     r.read()
     return r.status
@@ -409,22 +411,48 @@ def own_host(signed) -> str:
     return f"{signed.partition('.')[0]}.localhost:{core.page_port()}"
 
 
-def page(method, path, body=None, host=None):
-    """(status, content type, body) of one request to the shell port, sent under `host`: 127.0.0.1, where a
-    markdown doc is, unless the test names another. The connection goes to 127.0.0.1 either way."""
+def as_the_shell(host=None) -> dict:
+    """The headers a browser sends with a filing post a page's own shell makes: JSON, from the shell's own
+    origin, which is the host the page is under: 127.0.0.1 unless the test names another."""
+    origin = f"http://{host or f'{core.HOST}:{core.page_port()}'}"
+    return {"Content-Type": "application/json", "Origin": origin, "Sec-Fetch-Site": "same-origin"}
+
+
+def send(port, method, path, host, headers, body=None):
+    """(status, content type, body) of one request to a listener, sent under `host`. The connection goes to
+    127.0.0.1 whatever the Host header names. A header whose value is None is left out."""
     data = b"" if body is None else json.dumps(body).encode()
-    head = (
-        f"{method} {path} HTTP/1.1\r\nHost: {host or f'{core.HOST}:{core.page_port()}'}\r\n"
-        f"Content-Type: application/json\r\nContent-Length: {len(data)}\r\n\r\n"
-    )
-    with socket.create_connection((core.HOST, core.page_port()), timeout=5) as conn, conn.makefile("rb") as answer:
+    sent = {"Host": host, "Content-Length": len(data), **headers}
+    head = f"{method} {path} HTTP/1.1\r\n" + "".join(f"{k}: {v}\r\n" for k, v in sent.items() if v is not None)
+    with socket.create_connection((core.HOST, port), timeout=5) as conn, conn.makefile("rb") as answer:
         # One write, where http.client makes two: a refused POST is answered with its body unread, and
         # a body that arrives after the server's one read resets the connection under the answer.
-        conn.sendall(head.encode() + data)
+        conn.sendall(head.encode() + b"\r\n" + data)
         status = int(answer.readline().split()[1])
         content_type = http.client.parse_headers(answer)["Content-Type"]
         # The event stream never ends; its status and headers are the answer.
         return status, content_type, b"" if path.endswith("/events") else answer.read()
+
+
+def page(method, path, body=None, host=None, headers=None):
+    """(status, content type, body) of one request to the shell port, sent under `host`: 127.0.0.1, where a
+    markdown doc is, unless the test names another. It is sent as the page's own shell sends it; `headers`
+    replaces a header of those, and None as its value leaves that one out."""
+    host = host or f"{core.HOST}:{core.page_port()}"
+    return send(core.page_port(), method, path, host, {**as_the_shell(host), **(headers or {})}, body)
+
+
+def tags(html: str, name: str) -> list[dict]:
+    """The attributes of each `name` element of a document, in document order."""
+    found: list[dict] = []
+
+    class Tags(HTMLParser):
+        def handle_starttag(self, tag, attrs):
+            if tag == name:
+                found.append(dict(attrs))
+
+    Tags().feed(html)
+    return found
 
 
 def test_a_client_file_is_served_as_a_script(servers, tmp_path):
@@ -516,9 +544,9 @@ def test_the_old_address_of_an_html_page_redirects_to_its_hostname(servers, tmp_
         assert 300 <= status < 400, path
         assert location == f"http://{own_host(signed)}{path}"
         assert body == b"", "the page itself is not served at the old address"
-        # Where the redirect leads, the page is.
+        # Where the redirect leads, the page's shell is.
         answered, _, body = page("GET", path, host=own_host(signed))
-        assert answered == 200 and b"Sales rose." in body, path
+        assert answered == 200 and len(tags(body.decode(), "iframe")) == 1, path
     # Only a GET is sent on.
     assert page("POST", f"/p/{signed}/", {"kind": "chat", "text": "x"})[0] == 403
     page_id, _, signature = signed.rpartition(".")
@@ -578,6 +606,129 @@ def test_no_route_of_a_page_answers_under_another_host(servers, tmp_path, monkey
     for what, host in named.items():
         assert answers([shell_page, *routes], signed_doc, host, f"under {what}") == [403] * 5, what
     assert filed(doc) == ["under 127.0.0.1"]
+
+
+def test_the_shell_of_an_html_page_frames_it_from_the_content_port(servers, tmp_path):
+    site = tmp_path / "site"
+    site.mkdir()
+    # A name a URL cannot hold as it is.
+    report = site / "third quarter #3.html"
+    report.write_text('<html><body><h1 id="headline">Sales rose.</h1><script>var chartCode = 1</script></body></html>')
+    signed = bind(servers, report)
+    status, content_type, body = page("GET", f"/p/{signed}/", host=own_host(signed))
+    assert (status, content_type) == (200, "text/html; charset=utf-8")
+    shell = body.decode()
+    for its_own in ("Sales rose.", "headline", "chartCode"):
+        assert its_own not in shell, "the shell holds nothing of the page's markup"
+    [frame] = tags(shell, "iframe")
+    host = f"{signed.partition('.')[0]}.localhost:{core.content_port()}"
+    # The shell loads the frame from data-src once it listens for the frame's first message.
+    assert frame["data-src"] == f"http://{host}/third%20quarter%20%233.html"
+    # At that address the content port serves the page's file.
+    at_the_address = send(core.content_port(), "GET", "/third%20quarter%20%233.html", host, {})
+    assert at_the_address[0] == 200 and b"Sales rose." in at_the_address[2]
+
+
+def test_a_shell_page_may_not_be_framed(servers, tmp_path, monkeypatch):
+    # contract: av/avlib/render.py, render_markdown(path) -> str: the body HTML cmark-gfm prints.
+    # cmark-gfm is a process, which a pure test may not start, and the doc's body is not what is read here.
+    monkeypatch.setattr(render, "render_markdown", lambda path: "<h1>Plan</h1>\n")
+    doc, report = tmp_path / "plan.md", tmp_path / "report.html"
+    doc.write_text("# Plan\n")
+    report.write_text("<p>Sales rose.</p>")
+    signed_doc, signed_report = bind(servers, doc), bind(servers, report)
+    for signed, host in ((signed_doc, f"{core.HOST}:{core.page_port()}"), (signed_report, own_host(signed_report))):
+        c = http.client.HTTPConnection(core.HOST, core.page_port(), timeout=5)
+        c.request("GET", f"/p/{signed}/", headers={"Host": host})
+        answer = c.getresponse()
+        assert answer.status == 200 and b"av-panel" in answer.read()
+        # One policy, and no one is in it: not the page's own origin either.
+        assert answer.headers.get_all("Content-Security-Policy") == ["frame-ancestors 'none'"]
+
+
+def test_a_filing_post_that_is_not_a_same_origin_json_post_is_refused(servers, tmp_path):
+    doc, report, other = (tmp_path / name for name in ("plan.md", "report.html", "other.html"))
+    doc.write_text("# Plan\n")
+    for file in (report, other):
+        file.write_text("<p>Sales rose.</p>")
+    signed_doc, signed_report, signed_other = (bind(servers, file) for file in (doc, report, other))
+    shells = {doc: (signed_doc, f"{core.HOST}:{core.page_port()}"), report: (signed_report, own_host(signed_report))}
+    for subject, (signed, host) in shells.items():
+        name = host.partition(":")[0]
+        not_from_the_shell = {
+            "the origin of another site": {"Origin": "http://evil.example"},
+            "the origin of another page's shell": {"Origin": f"http://{own_host(signed_other)}"},
+            "a null origin": {"Origin": "null"},
+            "the shell's host with no port": {"Origin": f"http://{name}"},
+            # Where the page's own frame is.
+            "the shell's host with the content port": {"Origin": f"http://{name}:{core.content_port()}"},
+            "the shell's host with the API port": {"Origin": f"http://{name}:{core.api_port()}"},
+            "the shell's host under https": {"Origin": f"https://{host}"},
+            "no Origin": {"Origin": None},
+            "no Sec-Fetch-Site": {"Sec-Fetch-Site": None},
+            # What a browser says of a post from the page's frame: the same host on another port.
+            "a same-site post": {"Sec-Fetch-Site": "same-site"},
+            "a cross-site post": {"Sec-Fetch-Site": "cross-site"},
+            "a post no page made": {"Sec-Fetch-Site": "none"},
+            # The three content types a form or a beacon can send to another origin unasked.
+            "plain text": {"Content-Type": "text/plain"},
+            "a form's fields": {"Content-Type": "application/x-www-form-urlencoded"},
+            "a form's parts": {"Content-Type": "multipart/form-data; boundary=x"},
+            "no content type": {"Content-Type": None},
+        }
+        path = f"/p/{signed}/request"
+        assert page("POST", path, {"kind": "chat", "text": "from the shell"}, host)[0] == 200
+        as_utf8 = {"Content-Type": "application/json; charset=utf-8"}
+        assert page("POST", path, {"kind": "chat", "text": "from the shell too"}, host, as_utf8)[0] == 200
+        journal = threads.journal_path(server.canonical(str(subject)))
+        written = journal.read_bytes()
+        for what, header in not_from_the_shell.items():
+            assert page("POST", path, {"kind": "chat", "text": what}, host, header)[0] == 403, (what, host)
+            in_a_batch = {"requests": [{"kind": "chat", "text": what}]}
+            assert page("POST", path, in_a_batch, host, header)[0] == 403, (what, host)
+        assert journal.read_bytes() == written, host
+
+
+def test_a_post_a_frame_can_make_files_nothing(servers, tmp_path):
+    # red-first: exempt preservation; each of these posts was refused before a page ran in a frame. This pins
+    # that the frame's origin, which holds the page id and is on the page's own host, opens none of them.
+    reports = []
+    for name in ("north", "south"):
+        (tmp_path / name).mkdir()
+        reports.append(tmp_path / name / "report.html")
+        reports[-1].write_text("<p>Sales rose.</p>")
+    signed, signed_other = (bind(servers, report) for report in reports)
+    # A server that filed nothing at all would pass the rest of this test, so each page's shell files first.
+    for own in (signed, signed_other):
+        assert page("POST", f"/p/{own}/request", {"kind": "chat", "text": "from the shell"}, own_host(own))[0] == 200
+    journals = [threads.journal_path(server.canonical(str(report))) for report in reports]
+    written = [journal.read_bytes() for journal in journals]
+
+    # A frame knows its own hostname, and so its page id, and can work out the ports. It does not know the
+    # signed id: its referrer is empty.
+    page_id, other_id = (own.partition(".")[0] for own in (signed, signed_other))
+    shell, content, api = core.page_port(), core.content_port(), core.api_port()
+    request = {"kind": "chat", "text": "from the frame", "path": str(reports[0])}
+    # (port, the Host header, path, what a browser says of a post there from the frame)
+    reached = [
+        (shell, f"{page_id}.localhost:{shell}", "/request", "same-site"),
+        (shell, f"{page_id}.localhost:{shell}", f"/p/{page_id}/request", "same-site"),
+        (shell, f"{page_id}.localhost:{shell}", f"/p/{page_id}./request", "same-site"),
+        (api, f"{core.HOST}:{api}", "/api/request", "cross-site"),
+        (content, f"{other_id}.localhost:{content}", "/request", "cross-site"),
+        (content, f"{other_id}.localhost:{content}", "/report.html", "cross-site"),
+    ]
+    for port, host, path, site in reached:
+        for content_type in ("application/json", "text/plain"):
+            headers = {
+                "Content-Type": content_type,
+                "Origin": f"http://{page_id}.localhost:{content}",
+                "Sec-Fetch-Site": site,
+            }
+            status, _, _ = send(port, "POST", path, host, headers, request)
+            assert status >= 400, (host, path, content_type)
+    assert [journal.read_bytes() for journal in journals] == written
+    assert sorted(journals[0].parent.iterdir()) == sorted(journals), "no other thread was written either"
 
 
 def test_a_message_about_lines_alone_is_filed_as_a_comment(servers, tmp_path):

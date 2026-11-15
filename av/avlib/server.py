@@ -283,6 +283,28 @@ def _shell_host(page_id: str, subject: str) -> str:
     return f"{host}:{core.page_port()}"
 
 
+def _frame_address(signed: str, subject: str) -> str:
+    """Where the shell of an HTML page loads its frame from: the page's file on the content port, under
+    the page's own hostname. The same hostname keeps the page's cookies with it; the other port puts
+    the frame on another origin than its shell, so it cannot script the shell or post as it."""
+    page_id = signed.rpartition(".")[0]
+    return f"http://{content.hostname(page_id)}:{core.content_port()}/{urllib.parse.quote(Path(subject).name)}"
+
+
+def _from_its_shell(handler: BaseHTTPRequestHandler) -> bool:
+    """Whether a POST to a page's filing endpoint is one the page's own shell made. Page.do_POST asks
+    after the Host header was found to be the shell's own, so the shell's origin is http://<that host>.
+    A browser sets Origin and Sec-Fetch-Site itself, and no script can change them: a page in a frame,
+    on the shell's hostname but another port, sends another Origin and `same-site`. A form or a beacon
+    can post to another origin unasked, but never as JSON. A missing header is a refusal, not a pass."""
+    headers = handler.headers
+    return (
+        headers.get_content_type() == "application/json"
+        and headers.get("Origin") == f"http://{headers.get('Host')}"
+        and headers.get("Sec-Fetch-Site") == "same-origin"
+    )
+
+
 def _body(handler: BaseHTTPRequestHandler) -> dict[str, Any]:
     """The JSON object a POST carries; no body reads as an empty one. A list, a string or a number is
     refused here, where both origins read a body, so no handler indexes a value that is not an object."""
@@ -491,8 +513,11 @@ class Page(_Handler):
         return self.path.split(f"/p/{signed}", 1)[1].split("?")[0]
 
     def _html(self, html: str) -> None:
+        """Answer with a shell page. No page may put a shell in a frame, where it could lay its own
+        content over the panel and have the user's clicks land on Send."""
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Security-Policy", "frame-ancestors 'none'")
         self.end_headers()
         self.wfile.write(html.encode())
 
@@ -511,12 +536,11 @@ class Page(_Handler):
         if rest.startswith("/client/"):
             return self._asset(CLIENT, rest[len("/client/") :])
         if rest in ("", "/"):
+            chat = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("chat", ["on"])[0] != "off"
             try:
                 if render.kind_of(path) == "doc":
-                    chat = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("chat", ["on"])[0] != "off"
                     return self._html(pages.doc_page(path.name, render.render_markdown(path), signed, chat))
-                chat = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("chat", ["on"])[0] != "off"
-                return self._html(pages.wrap_user_page(path.read_text(), signed, chat))
+                return self._html(pages.framed_page(path.name, _frame_address(signed, subject), signed, chat))
             except (OSError, RuntimeError, ValueError) as e:
                 return self._reject(500, str(e))
         return self._reject(404, "not found")
@@ -539,6 +563,8 @@ class Page(_Handler):
         signed, subject = resolved
         if self._rest(signed) != "/request":
             return self._reject(404, "not found")
+        if not _from_its_shell(self):
+            return self._reject(403, "only the page's own shell files a request")
         try:
             body = _body(self)
             if "requests" in body:

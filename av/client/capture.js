@@ -1,6 +1,7 @@
-// Capture: turning what the user pointed at into what a request carries. A decision is a plain
-// function with no DOM in it, so node runs it in tests. What reads a page takes the page's nodes as
-// arguments and touches the DOM only when called, so node can still import this file.
+// Capture: turning what the user pointed at into what a request carries, and what the shell and
+// the bridge in a framed page say to each other about it. A decision is a plain function with no
+// DOM in it, so node runs it in tests. What reads a page takes the page's nodes as arguments and
+// touches the DOM only when called, so node can still import this file.
 
 // The box that lays a text out: its nearest ancestor that is not a piece of a line. Two texts with
 // the same one share a run of inline text.
@@ -16,12 +17,14 @@ const blockOf = (text) => {
 // The text `root` shows, and where the two ends of `range` fall in it. One walk over the text nodes
 // gives all three, so the offsets always index the text they come with. Not root.textContent: it
 // also holds script and style source and hidden text. `neverShown` selects what else in `root` is
-// never text the page shows.
+// never text the page shows. `root` is an element, or a whole document.
 // The text is the page's own, but for one space put where two texts are laid out apart (two blocks,
 // two table cells, two SVG labels) and neither has white space there. The pieces of one run of
 // inline text are joined as they are, so a word written as two elements stays one word.
 export function shownText(root, neverShown, range) {
-  const walker = root.ownerDocument.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, (node) => {
+  // A document has no owner: it makes its own walker.
+  const owner = root.ownerDocument || root;
+  const walker = owner.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, (node) => {
     if (node.nodeType === Node.TEXT_NODE) {
       // A closed details renders none of what it holds but its summary. An element in there has no
       // box and is rejected below; bare text has only the details to ask, and that one is rendered.
@@ -66,4 +69,27 @@ export function cutPassage(text, start, end, caps) {
     // From the end of what was selected, not from where the passage was cut.
     suffix: text.slice(end, end + caps.suffix),
   };
+}
+
+// A message from a framed page as the shell takes it, or null for one it drops. Any script in the
+// frame can post one, so a message is page data: it is one of the three types the bridge sends, a
+// passage and its context are strings within `caps`, and only the fields of that shape come through.
+export function bridgeMessage(data, caps) {
+  if (!data || typeof data !== "object") return null;
+  if (data.type === "ready" || data.type === "escape") return { type: data.type };
+  if (data.type !== "selected" || !data.passage || typeof data.passage !== "object") return null;
+  const { exact, prefix, suffix } = data.passage;
+  const within = (value, cap) => typeof value === "string" && value.length <= cap;
+  if (!within(exact, caps.selection) || !within(prefix, caps.prefix) || !within(suffix, caps.suffix)) return null;
+  // White space alone is nothing the agent could find.
+  return exact.trim() ? { type: "selected", passage: { exact, prefix, suffix } } : null;
+}
+
+// What the shell tells the bridge once the bridge is ready: the caps to cut a passage to and how the
+// page takes clicks. `interact`: they reach the page.
+// Every message for the frame is built here, with the one origin it may go to: the frame's own, so a
+// frame that has left for another origin is told nothing. A message holds no address, no page id and
+// nothing of the thread: the frame learns nothing about the shell from it.
+export function initMessage(frameOrigin, limits) {
+  return { message: { type: "init", limits, mode: "interact" }, origin: frameOrigin };
 }

@@ -10,9 +10,11 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.parse
 import urllib.request
 import uuid
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from avlib import core, kinds, server, threads
@@ -42,22 +44,51 @@ def short_dir():
 
 
 @pytest.fixture()
-def show(tmp_path, held_ports):
-    """Binds a file on a server started for this test and returns its page URL. Never `av doc` or
+def av_server(tmp_path, held_ports):
+    """An av server started for this test on its own ports and state directory: restart() stops it and
+    starts it again on the same state and ports."""
+    core.token()  # written before the server starts, so both read the same one
+    output = tmp_path / "server.log"
+    running = []
+
+    def start():
+        for held in held_ports:
+            held.close()  # the server's three ports, kept from other processes until it is about to bind them
+        with output.open("a") as log:
+            proc = subprocess.Popen(
+                [sys.executable, str(AV), "server", "run"], stdin=subprocess.DEVNULL, stdout=log, stderr=log
+            )
+        running.append(proc)
+
+        def answering():
+            assert proc.poll() is None, f"the av server stopped: {output.read_text()}"
+            return server.healthy()
+
+        wait_for(answering, "the av server to answer")
+
+    def stop():
+        for proc in running:
+            proc.terminate()
+            proc.wait(timeout=10)
+        running.clear()
+
+    def restart():
+        stop()
+        start()
+
+    try:
+        start()
+        yield SimpleNamespace(restart=restart)
+    finally:
+        stop()
+
+
+@pytest.fixture()
+def show(av_server):
+    """Binds a file on the server started for this test and returns its page URL. Never `av doc` or
     `av page`: they run macOS `open`, which would raise the user's own browser."""
     api_port = core.api_port()
-    token = core.token()  # written before the server starts, so both read the same one
-    output = tmp_path / "server.log"
-    for held in held_ports:
-        held.close()  # the server's three ports, kept from other processes until it is about to bind them
-    with output.open("w") as log:
-        proc = subprocess.Popen(
-            [sys.executable, str(AV), "server", "run"], stdin=subprocess.DEVNULL, stdout=log, stderr=log
-        )
-
-    def answering():
-        assert proc.poll() is None, f"the av server stopped: {output.read_text()}"
-        return server.healthy()
+    token = core.token()
 
     def bind(path, **session):
         request = urllib.request.Request(
@@ -68,12 +99,7 @@ def show(tmp_path, held_ports):
         with urllib.request.urlopen(request, timeout=5) as answer:
             return json.loads(answer.read())["url"]
 
-    try:
-        wait_for(answering, "the av server to answer")
-        yield bind
-    finally:
-        proc.terminate()
-        proc.wait(timeout=10)
+    return bind
 
 
 @pytest.fixture()
@@ -137,8 +163,14 @@ def inbox(tmp_path, short_dir):
     listener.close()
 
 
+def box_is_open(page):
+    return page("is", "visible", "#av-comment")["visible"]
+
+
 def add_comment(page, text):
     """Draft a comment on what is selected."""
+    # A selection in a framed page reaches the shell as a message, a moment after the mouse is released.
+    wait_for(lambda: box_is_open(page), "the comment box to open")
     page("fill", "#av-comment textarea", text)
     page("click", "#av-comment .av-add")
 
@@ -151,8 +183,8 @@ def comment_on(page, selector, text):
 
 # A test's HTML page has the layout the test gives it, so a point on it is known without asking the page: no
 # margin on the body, and every block placed on a row one line high. Never a selector or a script of the test:
-# such a page is to move into a frame on another origin, where neither reaches it.
-PAGE_AT = (0, 0)  # the page's top-left corner in the window
+# the page is in a frame on another origin, where neither reaches it.
+PAGE_AT = (0, 0)  # the page's top-left corner in the window: the frame is the shell's first box and has no border
 ROW, WIDTH = 40, 600  # the height and the width of a row in pixels; a row ends left of the panel
 
 
@@ -191,6 +223,37 @@ def comment_on_row(page, row, text):
 
 def drafts(page):
     return page("eval", '[...document.querySelectorAll("#av-drafts li")].map((li) => li.innerText)')["result"]
+
+
+BELOW = 14  # a row no test page puts anything on
+
+
+def select_row_again(page, row):
+    """Select a row of a test page that may be selected already. A click on nothing drops that selection first:
+    a drag that starts on selected text moves the text, and selects nothing."""
+    click_at(page, at(BELOW, 1))
+    select_row(page, row)
+
+
+def passage_on(page, row):
+    """The passage a framed page reports when one of its rows is selected, or None when it reports nothing: its
+    bridge is not there, or not yet. A test cannot read inside the frame, so it reads what the shell lists for
+    a draft on the selection, and removes the draft again. The comment box is closed before and after."""
+    select_row_again(page, row)
+    if not wait_for(lambda: box_is_open(page), "the comment box to open", seconds=2, fail=False):
+        return None
+    add_comment(page, "read back")
+    last = "#av-drafts li:last-child"
+    quoted = page("eval", f'document.querySelector("{last} .av-quote").textContent')["result"]
+    page("click", f"{last} .av-drop")
+    return quoted[1:-1]  # the list shows the passage in quotation marks
+
+
+def click_at(page, point):
+    """Click at one (x, y) of the viewport: the way to a link or a button of a framed page."""
+    page("mouse", "move", *map(str, point))
+    page("mouse", "down")
+    page("mouse", "up")
 
 
 def store_drafts(page, count):
@@ -277,41 +340,334 @@ def report_page(show, page, tmp_path):
     return site / "report.html"
 
 
-def test_a_reload_keeps_the_draft_and_the_comment_being_typed(page, report_page):
-    # red-first: exempt preservation; what it checks is as it was. Only the way it selects changed: by a place
-    # on the page, not by a selector.
+def test_a_selection_in_a_framed_page_is_filed_with_its_context(page, report_page):
+    select_row(page, MARCH)
+    filed = send_comment(page, report_page, "say by how much")
+    assert (filed.kind, filed.text) == ("comment", "say by how much")
+    # The frame's text is the three rows, a space where two meet, and nothing of the shell around it.
+    assert filed.args == {"selection": "March", "prefix": "Sales by month ", "suffix": " April"}
+
+
+@pytest.fixture()
+def opened(show, page, tmp_path):
+    """opened(*blocks) writes an HTML page of those blocks as site/report.html, opens it, and returns the file."""
+
+    def write_and_open(*blocks):
+        site = tmp_path / "site"
+        site.mkdir()
+        (site / "report.html").write_text(html_page(*blocks))
+        page("open", show(site / "report.html"))
+        return site / "report.html"
+
+    return write_and_open
+
+
+def shows(row: int, script: str) -> tuple[str, str]:
+    """The two blocks of a test page that shows on one row what its script found: an empty row, and the script,
+    which writes to `state.textContent`."""
+    return f'<p {placed(row)} id="state"></p>', f'<script>const state = document.getElementById("state")\n{script}</script>'
+
+
+def test_the_frame_is_sandboxed_without_top_navigation_and_sends_no_referrer(page, opened):
+    opened(*shows(0, 'state.textContent = document.referrer || "no referrer"'))
+    frames = """[...document.querySelectorAll("iframe")].map(
+      (frame) => [[...frame.sandbox].sort(), frame.getAttribute("referrerpolicy")])"""
+    # Everything a page could do as the top window, and no allow-top-navigation.
+    allowed = ["allow-downloads", "allow-forms", "allow-modals", "allow-popups", "allow-same-origin", "allow-scripts"]
+    assert page("eval", frames)["result"] == [[allowed, "no-referrer"]]
+    # What the policy is for: the shell's address holds the signed id, and the page is told nothing of it.
+    assert passage_on(page, 0) == "no referrer"
+
+
+# What a page's script can try so as to file a request as the user. %s: the ports and names it would work out.
+POSTS = """
+const { shellPort, apiPort, contentPort, other, path } = %s
+const request = JSON.stringify({ kind: "chat", text: "filed by the page's script", path })
+const pageId = location.hostname.split(".")[0]
+const shell = `http://${location.hostname}:${shellPort}`
+const targets = [
+  `${shell}/request`,
+  `${shell}/p/${pageId}/request`,
+  `${shell}/p/${pageId}./request`,
+  `http://127.0.0.1:${apiPort}/api/request`,
+  `http://${other}.localhost:${contentPort}/request`,
+]
+// The shell's filing address, if anything gives it away: where this page was loaded from, or the top window.
+const givenAway = [document.referrer]
+try { givenAway.push(top.location.href) } catch { /* the top window is on another origin */ }
+for (const address of givenAway.filter(Boolean)) targets.push(new URL("request", address).href)
+
+const settled = targets.flatMap((url, n) => {
+  // As JSON, which a browser asks another origin about first; as plain text, which it sends unasked.
+  const asJson = fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: request })
+  const asText = fetch(url, { method: "POST", mode: "no-cors", body: request })
+  navigator.sendBeacon(url, request)
+  // A form whose one field spells the request: a text/plain form posts `name=value`.
+  const sink = Object.assign(document.createElement("iframe"), { name: `sink-${n}`, hidden: true })
+  const form = Object.assign(document.createElement("form"),
+    { method: "post", action: url, enctype: "text/plain", target: sink.name, hidden: true })
+  form.append(Object.assign(document.createElement("input"), { name: request.slice(0, -1) + ',"rest":"', value: '"}' }))
+  document.body.append(sink, form)
+  const answered = new Promise((resolve) => { sink.onload = resolve; setTimeout(resolve, 3000) })
+  form.submit()
+  return [asJson, asText, answered]
+})
+Promise.allSettled(settled).then(() => { state.textContent = "settled" })
+"""
+
+
+def test_a_page_script_cannot_file_a_request(show, page, tmp_path, opened):
+    south = tmp_path / "south"
+    south.mkdir()
+    (south / "report.html").write_text(html_page(line(0, "Sales in the south")))
+    known = {
+        "shellPort": core.page_port(),
+        "apiPort": core.api_port(),
+        "contentPort": core.content_port(),
+        "other": urllib.parse.urlsplit(show(south / "report.html")).hostname.partition(".")[0],
+        "path": str(tmp_path / "site/report.html"),
+    }
+    report = opened(*shows(0, POSTS % json.dumps(known)))
+    wait_for(lambda: passage_on(page, 0) == "settled", "the page's posts to settle", seconds=30)
+    # The shell still files, and the user's comment is the one request any thread holds.
+    select_row_again(page, 0)
+    assert send_comment(page, report, "the only request").text == "the only request"
+    journal = threads.journal_path(server.canonical(str(report)))
+    assert list(journal.parent.iterdir()) == [journal]
+
+
+# A page that says what a bridge says, over and over, with no one selecting or clicking anything.
+MESSAGES = """
+const passage = { exact: "a passage the page chose", prefix: "", suffix: "" }
+const target = { selector: "#save", tag: "button", text: "Save" }
+const description = { role: "button", name: "Save", path: "main > button", heading: "", inside: "" }
+setInterval(() => {
+  parent.postMessage({ type: "selected", passage }, "*")
+  parent.postMessage({ type: "picked", target, description }, "*")
+}, 20)
+"""
+
+
+def test_bridge_messages_alone_never_draft_or_file_a_comment(page, opened):
+    report = opened(line(0, "Sales by month"), f"<script>{MESSAGES}</script>")
+    # The messages arrive and are taken: a passage may set what the comment box is about, and so opens it.
+    wait_for(lambda: box_is_open(page), "the comment box to open on the page's message")
+    page("eval", 'window.heard = 0; window.addEventListener("message", () => { window.heard += 1 })')
+    wait_for(lambda: page("eval", "window.heard")["result"] >= 50, "fifty more messages to arrive")
+    assert drafts(page) == []
+    assert page("get", "value", "#av-comment textarea")["value"] == ""
+    assert threads.Thread(server.canonical(str(report))).requests == {}
+
+
+# Posts one well-formed message to the shell from three windows that are not its frame, and keeps the origin of
+# each such message as it arrives, whoever sent it. %s: the message.
+FORGED = """(() => {
+  const selected = %s
+  window.heard = []
+  window.addEventListener("message", (event) => { if (event.data.type === "selected") heard.push(event.origin) })
+  // The shell's own window.
+  window.postMessage(selected, "*")
+  // A second frame on another origin: a sandboxed document has an origin of its own.
+  const elsewhere = document.createElement("iframe")
+  elsewhere.sandbox = "allow-scripts"
+  elsewhere.srcdoc = "<script>parent.postMessage(" + JSON.stringify(selected) + ', "*")</' + "script>"
+  // A second frame on the page's own origin. It is the page, and not the shell's frame.
+  const twin = document.createElement("iframe")
+  twin.src = document.querySelector("iframe").dataset.src + "#twin"
+  document.body.append(elsewhere, twin)
+  return [location.origin, "null", new URL(twin.src).origin]
+})()"""
+
+
+def test_a_message_from_another_window_or_origin_opens_no_comment_box(page, opened):
+    selected = {"type": "selected", "passage": {"exact": "a passage another window chose", "prefix": "", "suffix": ""}}
+    posts = f'<script>parent.postMessage({json.dumps(selected)}, "*")</script>'
+    # In the shell's frame the page says nothing of its own; opened again under #twin, it posts the message.
+    # Its link leads to a page that is not on the content port, which posts it too.
+    opened(
+        line(0, "Sales by month"),
+        f'<a {placed(1)} href="data:text/html,{urllib.parse.quote(posts)}">Elsewhere</a>',
+        f'<script>if (location.hash === "#twin") parent.postMessage({json.dumps(selected)}, "*")</script>',
+    )
+
+    def heard():
+        return page("eval", "window.heard")["result"]
+
+    # The shell does take a message from its own frame, and the box is closed again after this.
+    assert passage_on(page, 0) == "Sales by month"
+    senders = page("eval", FORGED % json.dumps(selected))["result"]
+    wait_for(lambda: len(heard()) == 3, "the three messages to arrive")
+    # The shell's own listener was there first, so it has seen each message this one has.
+    assert sorted(heard()) == sorted(senders)
+    assert not box_is_open(page)
+
+    # The frame's own window, once the link has taken it to another origin.
+    click_at(page, at(1, 20))
+    wait_for(lambda: len(heard()) == 4, "the message of the page the frame went to")
+    assert heard()[3] == "null"
+    assert not box_is_open(page)
+    assert drafts(page) == []
+
+
+# Every way a script has to put another page where the top window's is.
+AWAY = """
+const away = new URL("away.html", location.href).href
+const ways = [
+  () => { top.location.href = away },
+  () => { top.location.replace(away) },
+  () => { parent.location = away },
+  () => { window.open(away, "_top") },
+  () => {
+    const link = Object.assign(document.createElement("a"), { href: away, target: "_top" })
+    document.body.append(link)
+    link.click()
+  },
+]
+for (const way of ways) { try { way() } catch { /* refused */ } }
+state.textContent = "tried"
+"""
+
+
+def test_a_page_cannot_navigate_the_shell_away(show, page, tmp_path):
+    site = tmp_path / "site"
+    site.mkdir()
+    (site / "report.html").write_text(html_page(*shows(0, AWAY)))
+    (site / "away.html").write_text(html_page(line(0, "Somewhere else")))
+    url = show(site / "report.html")
+    page("open", url)
+    wait_for(lambda: passage_on(page, 0) == "tried", "the page to have tried each way")
+    assert page("get", "url")["url"] == url
+    assert page("is", "visible", "#av-panel")["visible"]
+    # The shell is the page's own still: a comment made now is filed in the page's thread.
+    select_row_again(page, 0)
+    assert send_comment(page, site / "report.html", "still here").args["selection"] == "tried"
+
+
+def test_a_server_restart_reloads_the_shell_and_keeps_the_draft_and_the_typed_comment(page, report_page, av_server):
     comment_on_row(page, MARCH, "say by how much")
     select_row(page, APRIL)
+    wait_for(lambda: box_is_open(page), "the comment box to open")
     # Real key events, so text kept only on blur or on Add would be lost here.
     page("type", "#av-comment textarea", "and say why")
+    page("eval", "window.openedBeforeTheRestart = true")
 
-    def box_corner():
-        box = page("get", "box", "#av-comment")
-        return box["x"], box["y"]
-
-    corner = box_corner()
-    page("eval", "window.openedBeforeTheChange = true")
+    av_server.restart()
 
     def reloaded():
-        return not page("eval", "window.openedBeforeTheChange === true")["result"]
+        return not page("eval", "window.openedBeforeTheRestart === true")["result"]
 
-    # The watcher's first pass over a new page only records its directory, so a change made before
-    # that pass goes unseen: change the file again until the page reloads.
-    for change in range(8):
-        (report_page.parent / "figures.csv").write_text(f"change {change}\n")
-        if wait_for(reloaded, "the page to reload", seconds=3, fail=False):
-            break
-    else:
-        raise AssertionError("the page never reloaded after a file beside it changed")
-
+    wait_for(reloaded, "the shell to reload once the server is back", seconds=30)
     wait_for(lambda: len(drafts(page)) == 1, "the draft to be listed again")
     assert '"March"' in drafts(page)[0] and "say by how much" in drafts(page)[0]
-    wait_for(lambda: page("is", "visible", "#av-comment")["visible"], "the comment box to come back")
+    wait_for(lambda: box_is_open(page), "the comment box to come back")
     assert page("get", "value", "#av-comment textarea")["value"] == "and say why"
-    assert box_corner() == corner, "the box comes back where it was"
+    # The comment being typed is still about April.
     page("click", "#av-comment .av-add")
     second = wait_for(lambda: drafts(page)[1:], "the second draft")[0]
     assert '"April"' in second and "and say why" in second
+    # The content port serves the page again, and the frame shows it: a selection in it is reported.
+    assert wait_for(lambda: passage_on(page, 0), "the frame to report a selection") == "Sales by month"
+
+
+def test_a_change_beside_the_page_reloads_the_frame_and_not_the_shell(page, report_page):
+    assert passage_on(page, MARCH) == "March"
+    page("eval", "window.openedBeforeTheChange = true")
+    # The watcher's first pass over a new page only records its directory, so a change made before that pass
+    # goes unseen: write the file again until the frame shows what it holds.
+    for change in range(8):
+        rows = (line(0, "Sales by month"), line(MARCH, "May"), line(APRIL, "April"), f"<!-- written {change} -->")
+        report_page.write_text(html_page(*rows))
+        if wait_for(lambda: passage_on(page, MARCH) == "May", "the frame to show the change", seconds=3, fail=False):
+            break
+    else:
+        raise AssertionError("the frame never showed the page as it was changed on disk")
+    assert page("eval", "window.openedBeforeTheChange === true")["result"], "the shell is the document it was"
+
+
+def test_a_frame_that_never_reports_ready_says_comments_are_unavailable(show, page, tmp_path):
+    site = tmp_path / "site"
+    site.mkdir()
+    (site / "figures.json").write_text('{"march": 3, "april": 5}')
+    link = f'<a {placed(1)} href="figures.json">The figures</a>'
+    (site / "report.html").write_text(html_page(line(0, "Sales by month"), link))
+    url = show(site / "report.html")
+    unavailable = "#av-unavailable"
+
+    def says_so():
+        return page("is", "visible", unavailable)["visible"]
+
+    # A page whose bridge reports: a selection is taken, and no such line shows.
+    page("open", url)
+    assert passage_on(page, 0) == "Sales by month"
+    assert not says_so()
+
+    # A link takes the frame to a file that is not HTML: the content port adds no bridge to it.
+    click_at(page, at(1, 20))
+    wait_for(says_so, "the line once the frame holds a file with no bridge")
+    assert "unavailable" in page("get", "text", unavailable)["text"]
+
+    # The page again, with its bridge file blocked. The shell is a new document, so the line starts hidden.
+    page("network", "route", "**/__av/bridge.js", "--abort")
+    page("open", url)
+    wait_for(says_so, "the line once the page has loaded without its bridge")
+    assert passage_on(page, 0) is None, "nothing reports a selection"
+
+
+def test_a_framed_page_keeps_its_local_storage_across_a_reload(page, opened):
+    # red-first: exempt preservation; a page kept its storage across a reload when it was the top window. This
+    # pins that it still does in a frame: the frame's origin is the page's own, and stays the same.
+    # A token made on the first load only: the same one after a reload came from the store.
+    token = """
+      let token = localStorage.getItem("token")
+      if (!token) localStorage.setItem("token", token = "token-" + Math.random().toString(36).slice(2))
+      document.getElementById("state").textContent = token
+    """
+    opened(f'<p {placed(0)} id="state"></p>', f'<script type="module">{token}</script>')
+    first = passage_on(page, 0)
+    assert first.startswith("token-") and len(first) > len("token-")
+    page("reload")
+    assert wait_for(lambda: passage_on(page, 0), "the page to show its token again") == first
+
+
+def test_a_cookie_set_by_one_page_is_not_seen_by_another(show, page, tmp_path):
+    # red-first: exempt preservation; each page had its own hostname, and so its own cookies, before it ran in
+    # a frame. This pins that a frame, on that hostname with another port, keeps them apart and still has them.
+    sets = """
+      document.cookie = "kept=north; path=/"
+      document.cookie = "wide=north; Domain=localhost; path=/"
+    """
+    reads = 'state.textContent = document.cookie || "no cookies"'
+    urls = []
+    for name, script in (("north", sets + reads), ("south", reads)):
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "report.html").write_text(html_page(*shows(0, script)))
+        urls.append(show(tmp_path / name / "report.html"))
+    # Two tabs of one browser: a second session would be a second browser, with cookies of its own.
+    page("open", urls[0])
+    assert "kept=north" in passage_on(page, 0)
+    page("tab", "new", "--label", "south", urls[1])
+    assert wait_for(lambda: passage_on(page, 0), "the second page to show its cookies") == "no cookies"
+
+
+def test_a_form_in_the_framed_page_submits_inside_the_frame(page, opened):
+    # The form sends the page its own address with a field in the query, and the page shows the field.
+    form = (
+        f'<form {placed(0)} action="report.html"><input type="hidden" name="region" value="north">'
+        f'<button style="width:200px;height:{ROW}px">Show the figures</button></form>'
+    )
+    result = """
+      const region = new URLSearchParams(location.search).get("region")
+      state.textContent = region ? `Figures for the ${region}` : "No region chosen"
+    """
+    opened(form, *shows(1, result))
+    assert passage_on(page, 1) == "No region chosen"
+    page("eval", "window.openedBeforeTheForm = true")
+    click_at(page, at(0, 20))
+    # The row read above is still selected. A click that leaves the selection as it was is a click on the
+    # page and no new selection: it brings no comment box.
+    assert not box_is_open(page)
+    wait_for(lambda: passage_on(page, 1) == "Figures for the north", "the frame to show the form's result")
+    assert page("eval", "window.openedBeforeTheForm === true")["result"], "the shell is the document it was"
 
 
 @pytest.mark.skipif(not shutil.which("cmark-gfm"), reason="missing: cmark-gfm")
@@ -391,9 +747,8 @@ def test_a_selection_across_a_script_on_an_html_page_carries_only_what_is_shown(
     # The source has nothing between the two paragraphs but what is not shown: the space is where they meet.
     assert filed["selection"] == "text here. Outro"
     assert filed["prefix"] == "Intro "
-    # av's stylesheet, panel and comment box follow the page's text in the same body. Nothing of them is
-    # left but the line breaks between their elements.
-    assert filed["suffix"].rstrip() == " text here."
+    # The frame holds the page alone: nothing of av's follows its text, not a line break.
+    assert filed["suffix"] == " text here."
 
 
 def test_the_labels_of_an_inline_svg_are_separated_by_one_space(show, page, tmp_path):

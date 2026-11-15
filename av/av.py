@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """av — agent view: markdown and HTML pages that talk back to a running agent session.
 
-Rendered docs and agent-written pages are served on a local pages origin whose signed
-page ids are capabilities for one thread each; the API origin takes a bearer token.
+Each opens in av's own page, the shell, under a signed page id that is a capability for one
+thread. A rendered doc is in its shell; an agent-written HTML page runs in a frame on another
+origin, so only the shell can file a request. The API origin takes a bearer token.
 See .agent-local/plan/av.md for the design and what was deliberately left out of ah.
 """
 
