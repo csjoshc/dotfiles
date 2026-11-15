@@ -15,33 +15,7 @@ overrule it. A skipped re-check caps ledger confidence at MEDIUM.
 
 PR mode posts GitHub review comments. Local mode reviews the branch diff plus
 uncommitted work and reports in chat; nothing leaves the machine. For codebase
-audits not tied to a change, use `cleanup`.
-
-## Contents
-
-- When to use
-- Invocation
-- Workflow summary
-- Output contracts
-- Mandatory companions
-- Fix-first disposition
-- Scope boundary
-- Output rules
-
----
-
-## When to Use
-
-- Reviewing an open pull request
-- Reviewing your own branch or working tree before pushing (local mode)
-- Preparing code review feedback before posting
-- Auditing a PR diff for bugs, standards, tests, error handling, or scope drift
-- Posting inline PR comments and a summary review
-
-Do not use for:
-
-- Full codebase audits unrelated to a PR → use `cleanup`
-- Editing ticket/spec markdown → use `ticket-review`
+audits not tied to a change, use `cleanup`; for ticket or spec markdown, use `ticket-review`.
 
 ---
 
@@ -62,21 +36,8 @@ pushing, or when the current branch has no PR. Base defaults to the merge-base
 with the remote default branch. Context commands are in
 `references/review-operations.md` → Local mode.
 
-### Diff pane
-
-Review in the current session by default.
-Open a diff pane only when the user explicitly requests one:
-
-```bash
-~/dotfiles/skills/shared/scripts/side-diff.sh <base>...<head>
-```
-
-For a PR that isn't checked out, run `git fetch origin <base> pull/<N>/head` and pass `origin/<base>...FETCH_HEAD`.
-It picks Rex, WezTerm, tmux or iTerm2 from the environment and uses delta with navigation enabled.
-With no terminal it can split, it prints the command for the user to run and exits 1.
-Delta is required; install it through the repository's package setup if missing.
-Done when it prints `side-pane: <where>`.
-On exit 1, report the diagnostic and any fallback command printed.
+Review in the current session; open a diff pane only when the user asks for one
+([references/diff-pane.md](references/diff-pane.md)).
 
 ---
 
@@ -129,16 +90,9 @@ Validate before reporting: run `python3 ~/dotfiles/skills/reviews/validate.py --
 (add `--local` in local mode, and `--prior <previous round's transcript>` from round 2);
 exit 0 required before posting or reporting.
 
-Transcript-carrying rules (unchanged): every finding carries `source`
-(`tool-flagged` for pre-flight results) and `checklist_score: N/M`; structural
-findings require a `proof:` field - a path in the reviewed repo, a failing
-test, or a CI link, verified for on-disk existence by the validator when
-`--repo` is passed. The proof rule fires on `severity: CRITICAL` (any
-category), `category: Architectural Drift`, or `category: Layer` at
-`HIGH`/`CRITICAL`. `category` is exactly one of Bug | Error Handling |
-Standards | Test Gap | Scope | Layer | Redundancy | Modularity |
-Architectural Drift. `line` is the new-file line number, not the diff-text
-position.
+Finding fields (`source`, `checklist_score`, `category`, the `proof:` rule) are in
+[SCHEMAS.md](../reviews/SCHEMAS.md). `line` is the new-file line number, not the
+diff-text position.
 
 Fixed phase sequence is documented in
 [`~/dotfiles/skills/reviews/RUNBOOK.md`](../reviews/RUNBOOK.md).
@@ -150,16 +104,6 @@ Fixed phase sequence is documented in
 Use alongside the specialist lenses in `references/review-lenses.md`. Apply only when relevant to the diff.
 
 Operate as `Mode: Reviewer`: hunt **EO&D** (errors, omissions, discrepancies) from the diff and on-disk artifacts — not from author narrative or checkbox status. Same vocabulary as `shared/EVIDENCE_REVIEWER.md`.
-
-<!-- pattern: common-rationalizations -->
-### Common Rationalizations
-
-| Rationalization | Reality |
-|---|---|
-| "The diff is small, low risk" | Small diffs hide load-bearing assumptions. Read what surrounds the change. |
-| "Author said it was tested" | Verify the test exists and exercises the new path. Trust but check. |
-| "Style is fine, ship it" | Convention drift compounds. Flag it now or refactor later. |
-| "Performance is premature optimization" | If the diff adds an N+1 or sync I/O on a hot path, flag it. |
 
 <!-- pattern: trusted-untrusted-boundary -->
 ### Trusted vs untrusted boundaries (security lens)
@@ -283,16 +227,6 @@ Report whether unresolved findings block merging. Request changes only for a
 blocking finding. Do not approve a PR unless the user says `merge #N` in that turn.
 
 Review red or pending CI and report its state; required CI gates still apply to merge readiness.
-
-## Scope Boundary
-
-| In scope                           | Out of scope                             |
-| ---------------------------------- | ---------------------------------------- |
-| PR diff review                     | Full repo health audit                   |
-| GitHub inline comments             | Ticket editing                           |
-| Code-review findings with evidence | Generic “LGTM” approval without evidence |
-
----
 
 ## Output Rules
 

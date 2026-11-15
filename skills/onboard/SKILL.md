@@ -23,6 +23,7 @@ Companion files:
 - Symlink map: [shared/SYMLINK_MAP.md](../shared/SYMLINK_MAP.md)
 - Workflow routing: [WORKFLOW_GATES.md](WORKFLOW_GATES.md) — which skills and shared checks fit each phase, not an installed orchestrator. Link it from the project AGENTS.md. Load when setting up the agent loop for a repo, not for file-level onboarding.
 - Hook principles: [shared/HOOK_PRINCIPLES.md](../shared/HOOK_PRINCIPLES.md) — read before adding any hook; decision rule and minimal safe catalogue.
+- Notes store: [NOTES_STORE.md](NOTES_STORE.md) — step 0h, only when the user asks for a notes vault.
 
 ---
 
@@ -82,12 +83,7 @@ Concurrent sessions (or a parent plus **write** subagents) sharing one working t
 
 ## 0f. Git push discipline (required)
 
-Onboarding must guarantee every project's `AGENTS.md` states that agents never push directly to the protected/default branch, with no exception for trivial, corrective, or "quick fix" changes.
-
-**Onboarding actions (do these; this block is unconditional, not stack-dependent):**
-
-1. Merge the **Git workflow block** (see section 1) into `AGENTS.md`, inserted after the stack preamble; dedupe if an equivalent rule already exists.
-2. The rule holds even when a direct push would technically succeed (branch protection may not be configured to block it) — that is not permission to use it.
+Every project's `AGENTS.md` gets the **Git workflow block** from section 1, unconditionally and regardless of stack; dedupe an equivalent rule.
 
 ---
 
@@ -108,52 +104,7 @@ Do it when a commit or push is first attempted in a repo with a GitHub remote, a
 
 ## 0h. Notes store link (optional, only when the user asks for a notes vault)
 
-Choose the vault before discovering the project's folder:
-
-- Mac or Linux outside WSL: `~/notes`.
-- WSL: the Windows user's `%USERPROFILE%\notes`, viewed through its Windows mount, for example `/mnt/c/Users/<user>/notes`.
-  Confirm the Windows profile path; the WSL username may differ.
-  Follow `docs/windows.md#obsidian-vaults` in the dotfiles repo for Windows setup.
-  A WSL-home `~/notes` target fails `notes-store-check` with exit 4 unless it resolves into `/mnt/`.
-
-List folders in that vault, then ask for the folder name if the repo name matches none.
-Worktrees get no link of their own: `notes-store-check` resolves them through the primary checkout's link.
-
-Register a vault that must survive machines once with the platform's dotfiles entry point:
-
-- Mac or Linux outside WSL: `dt vault add ~/notes`.
-- WSL or native Windows: run `./bootstrap.ps1 -AddVault 'C:\Users\<user>\notes'` from the Windows dotfiles checkout in native PowerShell, using the confirmed Windows path.
-  Close Obsidian first; this native entry point also registers and verifies the Windows app's startup vault.
-
-Set `notes_folder` for the current platform, replacing the placeholders.
-On Mac or Linux outside WSL:
-
-```sh
-notes_folder="$HOME/notes/<repo>"
-```
-
-On WSL, use the confirmed Windows mount and chosen repo folder:
-
-```sh
-notes_folder='/mnt/c/Users/<user>/notes/<repo>'
-```
-
-Link it from the primary checkout only (the first entry of `git worktree list`):
-
-```sh
-primary=$(git worktree list --porcelain 2>/dev/null | sed -n '1s/^worktree //p')
-mkdir -p "${primary:-.}/.agent-local"
-ln -s "$notes_folder" "${primary:-.}/.agent-local/notes"
-```
-
-Stop and ask when `.agent-local/notes` is a real directory: replacing it discards notes that never reached the vault.
-Reuse an existing link when it resolves to the chosen folder; compare any other target before changing it.
-`git clean -xdf` removes the link and keeps the vault.
-Name the chosen target and its platform path in the repo's `AGENTS.md` so the next agent recreates the link instead of writing a second copy.
-
-Done when the primary checkout's `.agent-local/notes` is a symlink to the chosen vault folder, the WSL target resolves under `/mnt/`, and `AGENTS.md` names the target.
-Run `notes-store-check` once when the helper is on PATH; it must exit 0.
-Report an unavailable helper as a verification gap.
+Follow [NOTES_STORE.md](NOTES_STORE.md): it picks the vault per platform, links `.agent-local/notes` from the primary checkout and names the target in `AGENTS.md`.
 
 ---
 
@@ -165,24 +116,15 @@ This is the **single source of truth** read by every tool. All other instruction
 
 Create **`AGENTS.md`** at the project root using the appropriate stack template below.
 
-The **Git workflow block** and **Code comments block** (below) are unconditional — always merge them into every project's `AGENTS.md`, regardless of stack.
-
-Insertion order is mandatory:
-1. stack preamble
-2. Git workflow block (always)
-3. Code comments block (always)
-4. Engineering principles block (always)
-
-When merging into an existing `AGENTS.md`: keep user sections; append missing parts; deduplicate; preserve headings. Ensure exactly one Git workflow block, placed immediately after the stack preamble, and exactly one Code comments block immediately after it, then exactly one Engineering principles block.
+Mandatory order, every stack: stack preamble, then exactly one each of the Git workflow, Code comments and Engineering principles blocks.
+When merging into an existing `AGENTS.md`: keep user sections and headings, append missing parts, deduplicate.
 Reconcile outdated template wording in place: replace "Prefer the shortest solution that is still correct" with the coherent-change wording in [AGENTS_BLOCKS.md](AGENTS_BLOCKS.md), without appending a second principles block or discarding project-specific constraints.
 
 ### Stack-specific preamble (pick one)
 
 Read [STACK_PREAMBLES.md](STACK_PREAMBLES.md) once the stack is detected. It holds the verbatim `# Project Context` templates for npm only, Python only, npm + Python (with the optional monorepo subtree bullet), and neither. Copy the one that matches.
 
-### Git workflow block (always add — copy verbatim, stack-agnostic)
-
-Place immediately after the stack preamble in every project, regardless of stack:
+### Git workflow block (copy verbatim)
 
 ```markdown
 ## Git workflow
@@ -191,9 +133,9 @@ Place immediately after the stack preamble in every project, regardless of stack
 - This applies to agents and subagents equally — a "quick fix" is not an exception.
 ```
 
-### Code comments block (always add — copy verbatim, stack-agnostic)
+### Code comments block (copy verbatim)
 
-The base comment style (plain English, 1-2 lines, why not what) lives in the global `~/AGENTS.md`. Do not restate it here. Add only the project delta, immediately after the Git workflow block, regardless of stack:
+The base comment style lives in the global `~/AGENTS.md`; add only this project delta:
 
 ```markdown
 ## Code comments
@@ -205,8 +147,7 @@ Cursor and Copilot have no global file. If the user targets those tools, tell th
 
 ### Verbatim blocks (Engineering principles, MCP Tools)
 
-Copy the matching blocks from `AGENTS_BLOCKS.md` verbatim. Engineering principles (always) goes right
-after Code comments, then MCP Tools (optional).
+Copy the matching blocks from `AGENTS_BLOCKS.md` verbatim: Engineering principles (always), then MCP Tools (optional).
 
 ## 2-3. Cursor files
 
@@ -229,14 +170,10 @@ context exclusions, and operational rules.
 - **Windsurf**: `.windsurfrules`
 - **Cline**: `.clinerules`
 
-### Native Support (No Shim Needed)
-
-| Tool | How it picks up `AGENTS.md` |
-|------|----------------------------|
-| **OpenCode** | Reads `AGENTS.md` natively. |
-| **GitHub Copilot** | Reads `AGENTS.md` natively. |
-| **Claude Code** | Reads `AGENTS.md` natively (v2.1.277+) unless a `CLAUDE.md` or `CLAUDE.local.md` is in that folder or above. Add no project `CLAUDE.md` unless something needs it (then make it `@AGENTS.md`); never add `CLAUDE.local.md`. |
-| **Aider** | Add `read: AGENTS.md` to `.aider.conf.yml`. |
+No shim for OpenCode and GitHub Copilot (they read `AGENTS.md` natively).
+Aider: add `read: AGENTS.md` to `.aider.conf.yml`.
+Claude Code reads `AGENTS.md` natively (v2.1.277+) unless a `CLAUDE.md` or `CLAUDE.local.md` is in that folder or above.
+Add no project `CLAUDE.md` unless something needs it (then make it `@AGENTS.md`); never add `CLAUDE.local.md`.
 
 ---
 
@@ -257,35 +194,21 @@ The `skills/` subtree of the dotfiles checkout is the shared source; tool-specif
 
 - [ ] Target root is not `~` or under `~/dotfiles/skills`; `~/AGENTS.md` untouched.
 - [ ] Stack detection recorded (npm / python / both / neither), including **nested** paths and **Python-without-manifest** when applicable.
-- [ ] Global STANDARDS.md checked (`~/dotfiles/skills/STANDARDS.md`)
-- [ ] Project-specific STANDARDS.md merged (if exists) or section created
+- [ ] Local `STANDARDS.md` indexes the global one, with project decisions merged (0).
 - [ ] Static analysis enforced via git commit hooks (use existing hook framework if present; otherwise `pre-commit` for Python and/or `husky` for npm). “Run everything” commands documented.
 - [ ] `AGENTS.md` stays at or under 200 lines, with no README duplicates or uncited claims.
-- [ ] `AGENTS.md` exists with the correct stack preamble, exclusion paths, STANDARDS.md reference, and section order: stack preamble -> Git workflow -> Code comments -> Engineering principles.
-- [ ] Git workflow block present exactly once, immediately after the stack preamble (never-push-to-protected-branch rule, no quick-fix exception).
-- [ ] `core-agent-behavior.mdc` exists with `alwaysApply: true`.
-- [ ] `.cursorignore` contains Universal + every block for a detected stack; Python-only includes `dist/` and `build/`. If the tool cannot write `.cursorignore`, paste the missing block(s) for the user to add manually.
-- [ ] No `.cursorrules` remains; its rules live in `AGENTS.md`.
+- [ ] `AGENTS.md` has the stack preamble, exclusion paths and STANDARDS.md reference, then exactly one each of Git workflow, Code comments and Engineering principles, in that order.
+- [ ] `core-agent-behavior.mdc` has `alwaysApply: true`; `.cursorignore` has Universal plus each detected stack's block (paste missing blocks if the tool cannot write it); no `.cursorrules` remains.
 - [ ] Cross-tool shims (`.windsurfrules`, `.clinerules`) exist if multi-tool support was requested or defaulted.
-- [ ] `.agents/skills/` holds the project's per-skill links, and `.claude/skills/` is skillshare's copy for Claude Desktop (sync/SKILLS.md step 4, run from the project root); both are gitignored. Claude Code CLI uses the global links.
-- [ ] Global and Project symlinks audited against [shared/SYMLINK_MAP.md](../shared/SYMLINK_MAP.md).
+- [ ] Project skill links (`.agents/skills/`, plus `.claude/skills/` for Claude Desktop) exist and are gitignored, and links match [shared/SYMLINK_MAP.md](../shared/SYMLINK_MAP.md).
 - [ ] The effective hooks directory has the stubs listed in `~/dotfiles/BOM.md#git-guards` (0g).
-- [ ] `.worktrees/` (or existing `worktrees/`) is gitignored; `AGENTS.md` includes the Parallel work (git worktrees) block; [`WORKTREES.md`](WORKTREES.md) is the operator playbook.
-- [ ] When a notes store was requested: the primary checkout's `.agent-local/notes` is a symlink to the chosen repo folder in the platform's vault (`~/notes` on Mac/Linux, Windows-hosted under `/mnt/` on WSL); registration used the platform entry point, `AGENTS.md` names the target, and the helper passed once or its absence is reported (0h).
+- [ ] `.worktrees/` (or existing `worktrees/`) is gitignored and `AGENTS.md` has the Parallel work block.
+- [ ] Notes store, when requested: the done line in [NOTES_STORE.md](NOTES_STORE.md) holds (0h).
 
 ---
 
 ## Notes for the agent
 
-- `STANDARDS.md` (global: `~/dotfiles/skills/STANDARDS.md`, an index into `~/dotfiles/skills/standards/`) is the **architectural oracle** — agents read the matching topic file before blocking on assumptions.
 - Future stacks (Rust, Go, Java, etc.) become new labeled blocks in [STACK_PREAMBLES.md](STACK_PREAMBLES.md), not ad hoc edits.
-- Exact patterns live in this skill and its companions; copy blocks verbatim. The `AGENTS.md` exclusion list is a soft ignore for tools without an ignore file.
-- Never replace a user's `AGENTS.md` / `.cursorignore` / Cursor rules / `STANDARDS.md` wholesale; merge and dedupe.
-- When a user switches tools mid-session (e.g. rate-limited on Claude, jumps to Codex), the new agent reads `AGENTS.md` (or its shim) automatically — no manual re-onboarding needed for baseline project knowledge. Use `/todo` for `.agent-local/tickets/` workflow and `Stage:` transitions when continuing across sessions or agents.
-- **Nested layouts:** Do not conclude "npm only" just because the workspace root lacks `package.json`; nested `package.json` still means npm. Same for Python manifests or backend `.py` trees under a subfolder.
-- **STANDARDS.md lifecycle:**
-  - Global index and topic files live in `~/dotfiles/skills`; they are not recreated per project
-  - Extended with project-specific sections per project
-  - Updated when agents block on questions humans have already decided
-  - Reviewed every 3 months or when onboarding to significantly different project
-- **Parallel worktrees:** Onboarding installs ignore + `AGENTS.md` rules only. Creating/removing worktrees and binding session cwd is an operator/runtime step — see [`WORKTREES.md`](WORKTREES.md). Never nest a new worktree inside an already-linked worktree.
+- The `AGENTS.md` exclusion list is a soft ignore for tools without an ignore file.
+- Update the project `STANDARDS.md` when agents block on questions humans have already decided.
