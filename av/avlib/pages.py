@@ -147,8 +147,14 @@ def _css() -> str:
 #av-panel {{ width: 320px; flex: none; background: var(--bg2); border-left: 1px solid var(--s0);
   display: flex; flex-direction: column; height: 100vh; position: sticky; top: 0; }}
 #av-panel.av-hidden {{ display: none; }}
-#av-status {{ padding: .5em .8em; font-size: 12px; color: var(--dim); border-bottom: 1px solid var(--s0); }}
+/* The panel's first row: what the session is doing, and the Comment toggle. */
+#av-head {{ display: flex; align-items: center; padding-right: .8em; border-bottom: 1px solid var(--s0); }}
+#av-status {{ flex: 1; padding: .5em .8em; font-size: 12px; color: var(--dim); }}
 #av-status.av-on {{ color: var(--ok); }}
+/* Filled while a click on the page points at an element, outlined while clicks are the page's own. */
+#av-pick {{ background: var(--bg); color: var(--fg); border: 1px solid var(--s1); border-radius: 4px;
+  padding: .1em .7em; cursor: pointer; font: inherit; font-size: 12px; font-weight: 600; }}
+#av-pick[aria-pressed="true"] {{ background: var(--btn); border-color: var(--btn); color: var(--on-btn); }}
 #av-unavailable {{ margin: 0; padding: .5em .8em; font-size: 12px; border-bottom: 1px solid var(--s0); }}
 #av-entries {{ flex: 1; overflow-y: auto; padding: .8em; }}
 .av-e {{ margin-bottom: .8em; font-size: 13px; }}
@@ -198,14 +204,17 @@ def _css() -> str:
    into a page and took that page's text colour. */
 #av-failed {{ border: 1px solid var(--err); border-radius: 4px; padding: .4em .6em; margin: .5em .8em;
   color: var(--fg); font-size: 13px; overflow-wrap: anywhere; }}
-#av-drafts button:focus-visible, #av-comment button:focus-visible {{ outline: 2px solid var(--accent);
-  outline-offset: 2px; }}
+#av-pick:focus-visible, #av-drafts button:focus-visible, #av-comment button:focus-visible {{
+  outline: 2px solid var(--accent); outline-offset: 2px; }}
 """
 
 
 _PANEL_HTML = """
 <aside id="av-panel"{hidden}>
-  <div id="av-status">connecting…</div>
+  <div id="av-head">
+    <div id="av-status">connecting…</div>
+    <button id="av-pick" type="button" aria-pressed="{picking}">Comment</button>
+  </div>
   <p id="av-unavailable" role="status" hidden>Comments are unavailable on this page.</p>
   <div id="av-entries"></div>
   <section id="av-drafts" hidden>
@@ -246,9 +255,10 @@ def _client(signed_id: str) -> str:
 _SANDBOX = "allow-scripts allow-same-origin allow-forms allow-modals allow-downloads allow-popups"
 
 
-def _shell(title: str, subject_html: str, signed_id: str, chat: bool) -> str:
-    """The shell page around what it shows. The title is a file's name or an app's URL: text, never markup."""
-    panel = _PANEL_HTML.format(hidden="" if chat else ' class="av-hidden"')
+def _shell(title: str, subject_html: str, signed_id: str, chat: bool, picking: bool = True) -> str:
+    """The shell page around what it shows. The title is a file's name or an app's URL: text, never markup.
+    `picking` is how the page opens, and the Comment toggle says it: on, a click points at an element."""
+    panel = _PANEL_HTML.format(hidden="" if chat else ' class="av-hidden"', picking="true" if picking else "false")
     return f"""<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -266,12 +276,14 @@ def doc_page(title: str, body_html: str, signed_id: str, chat: bool = True) -> s
     return _shell(title, f'<main class="av-doc">{body_html}</main><div class="av-marks"></div>', signed_id, chat)
 
 
-def framed_page(title: str, address: str, signed_id: str, chat: bool = True) -> str:
+def framed_page(title: str, address: str, signed_id: str, chat: bool = True, app: bool = False) -> str:
     """The shell of an HTML page or an app, with it in one frame. `address` is the page on the content port.
     It is in data-src, not src: the client starts the load once it listens, so it misses nothing the
-    frame says. No referrer goes with the load: the shell's address holds the signed id."""
+    frame says. No referrer goes with the load: the shell's address holds the signed id.
+    An app is there to be used: its shell opens with the Comment toggle off, and its frame says it holds
+    an app, whose comments keep the route they were made on."""
     frame = (
         f'<iframe class="av-frame" title="{escape(title)}" sandbox="{_SANDBOX}" referrerpolicy="no-referrer" '
-        f'data-src="{escape(address)}"></iframe>'
+        f'data-src="{escape(address)}"{" data-app" if app else ""}></iframe>'
     )
-    return _shell(title, frame, signed_id, chat)
+    return _shell(title, frame, signed_id, chat, picking=not app)

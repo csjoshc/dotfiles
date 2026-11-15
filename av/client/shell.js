@@ -1,8 +1,8 @@
 // The shell's client: the panel, the thread over SSE, and comments on what the user points at, a
-// passage they select or an element they click. The shell of a markdown doc and of an HTML page
-// both load it. A doc's text is in the shell, and what is pointed at is read here; an HTML page runs
-// in a frame on another origin, and its bridge (bridge.js) reports it from there. Only this file
-// files a request.
+// passage they select or an element they click. The shell of a markdown doc, of an HTML page and of
+// an app all load it. A doc's text is in the shell, and what is pointed at is read here; an HTML page
+// or an app runs in a frame on another origin, and its bridge (bridge.js) reports it from there. Only
+// this file files a request.
 
 import {
   bridgeMessage, cutPassage, drawMarks, highlightMessage, initMessage, modeMessage, onMoved, pickTarget,
@@ -218,18 +218,22 @@ const mark = () => {
   else if (doc) drawMarks(marks, drafts.flatMap((made) => places.get(made) ?? []), hovered);
 };
 
-// A page opens ready to pick: a click points at an element and does not reach the page. Esc, in the
-// shell or in the frame, leaves picking, and clicks are the page's again. Nothing here turns picking
-// back on; a reload of the shell does.
-let picking = true;
-const leave = () => {
-  picking = false;
+// The Comment toggle is the one switch of picking: while it is on, a click points at an element and
+// does not reach the page. The server says on it how the page opens: an HTML file and a doc ready to
+// pick, an app in normal use. Pressing it turns picking on or off. Esc, in the shell or in the frame,
+// turns it off, and clicks are the page's again.
+const toggle = document.querySelector("#av-pick");
+let picking = toggle.getAttribute("aria-pressed") === "true";
+const setPicking = (on) => {
+  picking = on;
+  toggle.setAttribute("aria-pressed", String(on));
   hovered = null;
-  if (frame) tellFrame(modeMessage(frameOrigin, "interact"));
+  if (frame) tellFrame(modeMessage(frameOrigin, on ? "pick" : "interact"));
   else mark();
 };
+toggle.addEventListener("click", () => setPicking(!picking));
 // Esc pressed in the shell, where the keyboard is after a click, closes the comment box as well.
-document.addEventListener("keydown", (e) => { if (e.key === "Escape") { hide(); leave(); } });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") { hide(); setPicking(false); } });
 
 // What `doc` holds that is never text the page shows: source the browser runs or keeps aside.
 const NEVER_SHOWN = "script, style, noscript, template";
@@ -283,6 +287,9 @@ if (doc) {
 
 if (frame) {
   const address = frame.dataset.src;
+  // Whether the frame holds an app: the server says so on the frame. A comment on an app keeps the
+  // route it was made on, which tells the app's screens apart; one on an HTML file carries none.
+  const app = frame.hasAttribute("data-app");
   const unavailable = document.querySelector("#av-unavailable");
   // Each document the frame loads says `ready` once, around the frame's load event. A load with no
   // `ready` is a page the bridge is not in: its tag was blocked, or a link took the frame to a file
@@ -303,11 +310,12 @@ if (frame) {
       unavailable.hidden = true;
       tellFrame(initMessage(frameOrigin, limits, picking ? "pick" : "interact"));
     } else if (message.type === "escape") {
-      // Esc in the page leaves picking and closes no box: nothing a page says discards a comment.
-      leave();
+      // Esc in the page turns the toggle off and closes no box: nothing a page says discards a comment.
+      setPicking(false);
     } else if (!pending) {
       // Taken only while the box is closed: an open box is about what it shows, so a page that names
       // another target after the user's click changes neither what is filed nor what was typed.
+      if (!app) delete message.route;
       // The frame says what was pointed at, not where: the box opens in the frame's corner by the
       // panel, and inside the window when the frame is narrower than the box.
       const corner = frame.getBoundingClientRect();

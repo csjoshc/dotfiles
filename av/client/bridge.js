@@ -1,6 +1,7 @@
 // The bridge: av's script in a framed page, loaded by the tag the content port adds. It tells the
 // page's shell that it is here, which passage the user selected, which element they clicked while
-// picking, and that Esc was pressed. It marks the targets the shell names, in an overlay of its own.
+// picking, the route the page was on each time, and that Esc was pressed. It marks the targets the
+// shell names, in an overlay of its own.
 // That is all it can do: a frame has no way to file a request, and the shell treats each message as
 // page data.
 
@@ -40,6 +41,9 @@ let drafted = [];
 let hovered = null;
 
 const tell = (message) => { if (shell) window.parent.postMessage(message, shell); };
+// The route the page is on: its path, query and fragment, cut to `cap`. Read when the user points,
+// so a navigation the app made without loading a page is in it.
+const route = (cap) => (location.pathname + location.search + location.hash).slice(0, cap);
 const draw = () => drawMarks(layer, drafted.map((report) => report.at), hovered);
 
 window.addEventListener("message", (event) => {
@@ -97,7 +101,7 @@ document.addEventListener("mouseup", () => {
   // A double-click between words selects only white space: nothing the agent could find.
   if (!passage.exact.trim()) return;
   last = { target: passage, at: seen };
-  tell({ type: "selected", passage });
+  tell({ type: "selected", passage, route: route(caps.comment.route) });
 });
 
 // First of all the listeners a click meets, so that none of the page's hears a click made to point.
@@ -110,7 +114,7 @@ window.addEventListener("click", (event) => {
   if (selecting || !target) return;
   const picked = readElement(target, NEVER_SHOWN, caps.element);
   last = { target: picked.target, at: target };
-  tell({ type: "picked", ...picked });
+  tell({ type: "picked", ...picked, route: route(caps.element.route) });
 }, true);
 
 window.addEventListener("mouseover", (event) => {

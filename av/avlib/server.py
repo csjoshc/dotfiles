@@ -642,7 +642,9 @@ class Page(_Handler):
                 # came before the first slash of the frame's address would be read as part of its host.
                 route = query.get("route", ["/"])[0]
                 at = route if route.startswith("/") else "/"
-                return self._html(pages.framed_page(subjects.shown(subject), _frame_address(signed, at), signed, chat))
+                # The page is told it shows an app: it opens in normal use, and its comments keep their route.
+                shell = pages.framed_page(subjects.shown(subject), _frame_address(signed, at), signed, chat, app=True)
+                return self._html(shell)
             path = Path(subject.path)
             try:
                 if render.kind_of(path) == "doc":

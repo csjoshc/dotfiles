@@ -268,37 +268,49 @@ const strings = (part, fields, caps) => {
   return within ? Object.fromEntries(fields.map((field) => [field, part[field]])) : null;
 };
 
+// The route a message says its page was on, as the part of the checked message that holds it: {route}
+// for a string within `cap`, {} for a message that names none, as a doc's own capture does, and null
+// for any other value.
+const routeOf = (data, cap) => {
+  if (data.route === undefined) return {};
+  return typeof data.route === "string" && data.route.length <= cap ? { route: data.route } : null;
+};
+
 // A message from a framed page as the shell takes it, or null for one it drops. Any script in the
 // frame can post one, so a message is page data: it is one of the four types the bridge sends, each
 // value it holds is a string within its cap, and only the fields of its shape come through. `caps`
-// is what the kinds registry allows each kind: {comment: {selection, prefix, suffix}, element: {...}}.
+// is what the kinds registry allows each kind: {comment: {selection, prefix, suffix, route}, element: {...}}.
 export function bridgeMessage(data, caps) {
   if (!data || typeof data !== "object") return null;
   if (data.type === "ready" || data.type === "escape") return { type: data.type };
   if (data.type === "selected") {
     const { selection, prefix, suffix } = caps.comment;
     const passage = strings(data.passage, ["exact", "prefix", "suffix"], { exact: selection, prefix, suffix });
+    const route = routeOf(data, caps.comment.route);
     // White space alone is nothing the agent could find.
-    return passage && passage.exact.trim() ? { type: "selected", passage } : null;
+    return passage && passage.exact.trim() && route ? { type: "selected", passage, ...route } : null;
   }
   if (data.type !== "picked") return null;
   const target = strings(data.target, TARGET, caps.element);
   const description = strings(data.description, DESCRIPTION, caps.element);
+  const route = routeOf(data, caps.element.route);
   // An element with neither a selector nor text is one the agent could not find, and the registry
   // would not file.
   const found = target && (target.selector || target.text.trim());
-  return found && description ? { type: "picked", target, description } : null;
+  return found && description && route ? { type: "picked", target, description, ...route } : null;
 }
 
 // The request a checked `selected` or `picked` message is about: its kind, and its arguments under
 // the names the kinds registry gives them. A value the page did not have is no argument, so an
-// element no selector finds alone is filed without one.
+// element no selector finds alone is filed without one, and a message with no route makes a request
+// with none.
 export function requestFor(message) {
+  const { route } = message;
   if (message.type === "selected") {
     const { exact, prefix, suffix } = message.passage;
-    return { kind: "comment", args: { selection: exact, prefix, suffix } };
+    return { kind: "comment", args: { selection: exact, prefix, suffix, ...(route ? { route } : {}) } };
   }
-  const held = Object.entries({ ...message.target, ...message.description }).filter(([, value]) => value);
+  const held = Object.entries({ ...message.target, ...message.description, route }).filter(([, value]) => value);
   return { kind: "element", args: Object.fromEntries(held) };
 }
 

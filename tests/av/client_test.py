@@ -335,7 +335,6 @@ def test_a_bridge_message_of_the_wrong_shape_or_over_a_cap_is_dropped(answers):
                 "target": {**TARGET, "html": "<b>Save</b>", "comment": "a comment the page wrote"},
                 "description": {**DESCRIPTION, "source": "src/Profile.tsx"},
                 "text": "a comment the page wrote",
-                "route": "/settings",
                 "send": True,
             },
             PICKED,
@@ -408,6 +407,58 @@ def test_a_checked_message_becomes_the_request_the_comment_box_is_about(answers)
             "args": {"tag": "button", "text": "Save changes", "role": "button", "path": "main > form#profile > button#save"},
         },
     ]
+
+
+# Where in an app the user pointed: the path, query and fragment of its page, as the bridge reads them.
+ROUTE = "/settings?tab=2#billing"
+
+
+def test_a_route_the_page_reports_becomes_an_argument_of_the_request(answers):
+    # A cap of its own for each kind: the route of a passage is held to the comment's, of an element to the element's.
+    caps = {**ARGS, "comment": {**ARGS["comment"], "route": 30}, "element": {**ARGS["element"], "route": 40}}
+    passage_at_its_cap, element_at_its_cap = "/" + "p" * 29, "/" + "e" * 39
+    reported = [
+        {**SELECTED, "route": ROUTE},
+        {**PICKED, "route": ROUTE},
+        {**SELECTED, "route": passage_at_its_cap},
+        {**PICKED, "route": element_at_its_cap},
+        # A markdown doc has no route, and its own capture reports none.
+        SELECTED,
+        PICKED,
+    ]
+    checked = answers("bridgeMessage", [[message, caps] for message in reported])
+    assert checked == reported
+    passage = {"selection": "the passage", "prefix": "before ", "suffix": " after"}
+    assert answers("requestFor", [[message] for message in checked]) == [
+        {"kind": "comment", "args": {**passage, "route": ROUTE}},
+        {"kind": "element", "args": {**TARGET, **DESCRIPTION, "route": ROUTE}},
+        {"kind": "comment", "args": {**passage, "route": passage_at_its_cap}},
+        {"kind": "element", "args": {**TARGET, **DESCRIPTION, "route": element_at_its_cap}},
+        {"kind": "comment", "args": passage},
+        {"kind": "element", "args": {**TARGET, **DESCRIPTION}},
+    ]
+
+
+def test_a_route_of_the_wrong_shape_or_over_its_cap_drops_the_message(answers):
+    caps = {**ARGS, "comment": {**ARGS["comment"], "route": 30}, "element": {**ARGS["element"], "route": 40}}
+    not_a_string = {
+        "a number": 5,
+        "null": None,
+        "true": True,
+        "a list": [ROUTE],
+        # It has a length under the cap, and is no string.
+        "an object with a length": {"length": 3},
+    }
+    dropped = {
+        **{f"a passage whose route is {what}": {**SELECTED, "route": route} for what, route in not_a_string.items()},
+        **{f"an element whose route is {what}": {**PICKED, "route": route} for what, route in not_a_string.items()},
+        "a passage whose route is over its cap": {**SELECTED, "route": "/" + "p" * 30},
+        # Within the element's cap, and over the comment's: each kind is held to its own.
+        "a passage whose route is within an element's cap": {**SELECTED, "route": "/" + "p" * 39},
+        "an element whose route is over its cap": {**PICKED, "route": "/" + "e" * 40},
+    }
+    checked = answers("bridgeMessage", [[message, caps] for message in dropped.values()])
+    assert dict(zip(dropped, checked, strict=True)) == dict.fromkeys(dropped)
 
 
 PAGE_ID = "5f0e9c2a7b1d4e6f8a3c0b9d"

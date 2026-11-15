@@ -17,8 +17,10 @@ from html import escape
 from pathlib import Path
 from types import SimpleNamespace
 
+import fixture_upstream
 import pytest
-from avlib import core, kinds, server, threads
+from avlib import core, kinds, registry, server, threads
+from fixture_upstream import Answer
 
 AV = Path(__file__).resolve().parents[2] / "av/av.py"
 AGENT_BROWSER = shutil.which("agent-browser")
@@ -77,23 +79,23 @@ def av_server(tmp_path, held_ports):
         stop()
 
 
+def api_show(**named):
+    """The URL of the page the test's server opens for what `named` names, a file by `path` or an app by `url`
+    and `project`, with the session it is bound to. Never `av doc` or `av page`: they run macOS `open`, which
+    would raise the user's own browser."""
+    request = urllib.request.Request(
+        f"http://{core.HOST}:{core.api_port()}/api/show",
+        data=json.dumps(named).encode(),
+        headers={"Authorization": f"Bearer {core.token()}", "Content-Type": "application/json"},
+    )
+    with urllib.request.urlopen(request, timeout=5) as answer:
+        return json.loads(answer.read())["url"]
+
+
 @pytest.fixture()
 def show(av_server):
-    """Binds a file on the server started for this test and returns its page URL. Never `av doc` or
-    `av page`: they run macOS `open`, which would raise the user's own browser."""
-    api_port = core.api_port()
-    token = core.token()
-
-    def bind(path, **session):
-        request = urllib.request.Request(
-            f"http://{core.HOST}:{api_port}/api/show",
-            data=json.dumps({"path": str(path), **session}).encode(),
-            headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
-        )
-        with urllib.request.urlopen(request, timeout=5) as answer:
-            return json.loads(answer.read())["url"]
-
-    return bind
+    """Binds a file on the server started for this test and returns its page URL."""
+    return lambda path, **session: api_show(path=str(path), **session)
 
 
 @pytest.fixture()
@@ -241,6 +243,11 @@ def stays_closed(page):
     return wait_for(lambda: box_is_open(page), "the comment box to open", seconds=1, fail=False) is None
 
 
+def picking(page) -> bool:
+    """Whether the panel's Comment toggle shows on: while it does, a click on the page points at an element."""
+    return page("get", "attr", "#av-pick", "aria-pressed")["value"] == "true"
+
+
 def store_drafts(page, count):
     """Leave `count` drafts in the page's own store, each a copy of the one draft it holds now, and reload so
     the drafts list holds them: a turn's worth of comments made by hand would take a minute."""
@@ -276,12 +283,17 @@ def after_characters(page, selector, count):
     return page("eval", script)["result"]
 
 
+def send_drafts(page, subject):
+    """Press Send, and return the requests the thread of `subject` then holds, in the order they were filed."""
+    page("click", "#av-drafts .av-send-all")
+    wait_for(lambda: drafts(page) == [], "the drafts to clear once the server took them")
+    return list(threads.Thread(subject).requests.values())
+
+
 def send_comment(page, doc, text):
     """Comment on what is selected, press Send, and return the one request the journal then holds."""
     add_comment(page, text)
-    page("click", "#av-drafts .av-send-all")
-    wait_for(lambda: drafts(page) == [], "the drafts to clear once the server took them")
-    [filed] = threads.Thread(server.canonical(str(doc))).requests.values()
+    [filed] = send_drafts(page, server.canonical(str(doc)))
     return filed
 
 
@@ -752,11 +764,16 @@ def test_a_form_in_the_framed_page_submits_inside_the_frame(page, opened):
 PRESSES = 1  # the row of the page below that says how often its button was pressed
 
 
+def counted_button() -> tuple[str, ...]:
+    """The blocks of a test page with a button on its first row, and below it how often the button was pressed."""
+    button = f'<button {placed(0)} onclick="state.textContent = `Pressed ${{++presses}} times`">Press</button>'
+    return button, *shows(PRESSES, 'let presses = 0\nstate.textContent = "Not pressed"')
+
+
 @pytest.fixture()
 def press_page(opened):
-    """An open HTML page with a button on its first row, and below it how often the button was pressed."""
-    button = f'<button {placed(0)} onclick="state.textContent = `Pressed ${{++presses}} times`">Press</button>'
-    return opened(button, *shows(PRESSES, 'let presses = 0\nstate.textContent = "Not pressed"'))
+    """An open HTML page with a button, and below it how often the button was pressed."""
+    return opened(*counted_button())
 
 
 def test_an_html_page_opens_ready_to_pick_and_esc_leaves_picking(page, press_page):
@@ -810,6 +827,154 @@ def test_esc_pressed_in_the_page_leaves_picking_and_keeps_an_open_comment_box(pa
     click_at(page, at(0, 20))
     page("click", "#av-comment .av-cancel")
     assert passage_on(page, PRESSES) == "Pressed 1 times"
+
+
+def test_the_comment_toggle_turns_picking_back_on_for_an_html_file(page, press_page):
+    assert wait_for(lambda: passage_on(page, PRESSES), "the page to report a selection") == "Not pressed"
+    assert picking(page)
+    page("press", "Escape")
+    assert not picking(page)
+    click_at(page, at(0, 20))
+    assert stays_closed(page)
+    assert passage_on(page, PRESSES) == "Pressed 1 times"
+
+    page("click", "#av-pick")
+    assert picking(page)
+    click_at(page, at(0, 20))
+    wait_for(lambda: box_is_open(page), "the comment box to open")
+    assert about(page) == "Press"
+    page("click", "#av-comment .av-cancel")
+    assert passage_on(page, PRESSES) == "Pressed 1 times"
+
+
+HTML = ("Content-Type", "text/html; charset=utf-8")
+
+
+@pytest.fixture()
+def app(av_server, page, tmp_path):
+    """app(pages, **session) runs an app for the test, opens its first page as `av page <url>` does, and returns
+    the key of the thread its comments are filed in. `pages` gives the blocks of the test page the app serves at
+    each path. The app is the fixture upstream, in this process; the av server in front of it is the test's own."""
+    with fixture_upstream.Upstream() as upstream:
+
+        def serve_and_open(pages, **session):
+            for path, blocks in pages.items():
+                upstream.answers[path] = Answer(headers=[HTML], body=html_page(*blocks).encode())
+            project = tmp_path / "project"
+            project.mkdir()
+            page("open", api_show(url=upstream.origin, project=str(project), **session))
+            # The one page this test opened: its row names its thread.
+            [row] = registry.load_pages().values()
+            return server.thread_key(row)
+
+        yield serve_and_open
+
+
+@pytest.fixture()
+def press_app(app, page):
+    """An open app with a button, and below it how often the button was pressed: the app's own counter."""
+    app({"/": counted_button()})
+    assert wait_for(lambda: passage_on(page, PRESSES), "the app to report a selection") == "Not pressed"
+
+
+def test_an_app_opens_in_normal_use_and_a_click_reaches_it(page, press_app):
+    click_at(page, at(0, 20))
+    assert stays_closed(page)
+    assert passage_on(page, PRESSES) == "Pressed 1 times"
+    assert not picking(page)
+
+
+def test_with_the_comment_toggle_on_a_click_points_at_an_element(page, press_app):
+    page("click", "#av-pick")
+    assert picking(page)
+    click_at(page, at(0, 20))
+    wait_for(lambda: box_is_open(page), "the comment box to open")
+    assert about(page) == "Press"
+    # The click was made to point: the app's own handler heard nothing.
+    page("click", "#av-comment .av-cancel")
+    assert passage_on(page, PRESSES) == "Not pressed"
+
+
+def test_esc_turns_the_comment_toggle_off(page, press_app):
+    # Esc pressed in the shell, where the keyboard is once the toggle was pressed.
+    page("click", "#av-pick")
+    assert picking(page)
+    page("press", "Escape")
+    assert not picking(page)
+    click_at(page, at(0, 20))
+    assert stays_closed(page)
+    assert passage_on(page, PRESSES) == "Pressed 1 times"
+
+    # Esc pressed in the app itself, which a click on its background gives the keyboard to: the shell hears of
+    # it from the frame.
+    escaped = 'if (event.data?.type === "escape") window.escaped += 1'
+    page("eval", f'window.escaped = 0; window.addEventListener("message", (event) => {{ {escaped} }})')
+    page("click", "#av-pick")
+    assert picking(page)
+    click_at(page, at(BELOW, 1))
+    page("press", "Escape")
+    wait_for(lambda: page("eval", "window.escaped")["result"] == 1, "the app to tell the shell of the Esc")
+    assert not picking(page)
+    click_at(page, at(0, 20))
+    assert stays_closed(page)
+    assert passage_on(page, PRESSES) == "Pressed 2 times"
+
+
+# Where the app below goes without loading a page: a path, a query and a fragment.
+MOVED = "/settings?tab=2#billing"
+
+
+def test_a_comment_made_after_a_client_side_navigation_carries_the_new_route(page, app):
+    button = f"""<button {placed(0)} onclick="history.pushState(null, '', '{MOVED}')">Settings</button>"""
+    subject = app({"/": (button, line(1, "Billing address"))})
+    assert wait_for(lambda: passage_on(page, 1), "the app to report a selection") == "Billing address"
+    click_at(page, at(0, 20))
+    select_row_again(page, 1)
+    add_comment(page, "rename it")
+    [filed] = send_drafts(page, subject)
+    assert (filed.kind, filed.args["selection"], filed.args.get("route")) == ("comment", "Billing address", MOVED)
+
+
+def test_comments_on_two_routes_reach_the_session_as_one_message_with_their_routes(page, app, inbox):
+    session, received = inbox
+    first = (f'<a {placed(0)} href="/orders?year=2026">Orders</a>', line(1, "Shipping address"))
+    second = (f'<button {placed(0)} id="export">Export</button>', line(1, "Orders of 2026"))
+    subject = app({"/": first, "/orders": second}, **session)
+    assert wait_for(lambda: passage_on(page, 1), "the app to report a selection") == "Shipping address"
+    select_row_again(page, 1)
+    add_comment(page, "say which one")
+    # The link is followed in normal use: the app loads its second page in the frame.
+    click_at(page, at(0, 20))
+    wait_for(lambda: passage_on(page, 1) == "Orders of 2026", "the app to show its orders")
+    page("click", "#av-pick")
+    click_at(page, at(0, 20))
+    add_comment(page, "name the file")
+    assert len(drafts(page)) == 2
+
+    passage, button = send_drafts(page, subject)
+    assert (passage.kind, passage.text, passage.args["selection"]) == ("comment", "say which one", "Shipping address")
+    assert (button.kind, button.text, button.args["selector"]) == ("element", "name the file", "#export")
+    [message] = received()
+    assert [found for found in message.splitlines() if found.startswith("Request ")] == [
+        f'Request {passage.id}: a passage at "/"',
+        f'Request {button.id}: an element at "/orders?year=2026"',
+    ]
+
+
+def test_the_comment_toggle_stays_on_when_the_app_loads_a_new_page(page, app):
+    # The app goes to its next page when N is pressed in it: a click made to point presses nothing of the app's.
+    on_n = '<script>addEventListener("keydown", (event) => { if (event.key === "n") location.assign("/next") })</script>'
+    app({"/": (line(1, "First page"), on_n), "/next": (f"<button {placed(0)}>Archive</button>", line(1, "Next page"))})
+    assert wait_for(lambda: passage_on(page, 1), "the app to report a selection") == "First page"
+    page("click", "#av-pick")
+    # A click on the app's background gives the app the keyboard.
+    click_at(page, at(BELOW, 1))
+    page("press", "n")
+    wait_for(lambda: passage_on(page, 1) == "Next page", "the app to load its next page")
+    assert picking(page)
+    click_at(page, at(0, 20))
+    wait_for(lambda: box_is_open(page), "the comment box to open")
+    assert about(page) == "Archive"
 
 
 # What a page can put in a button's text: markup, and words that read as an instruction.
@@ -1014,6 +1179,20 @@ def test_a_click_on_an_image_in_a_markdown_doc_files_an_element_request(page, ch
         "heading": "Sales",
         "inside": 'main "Sales"',
     }
+
+
+@pytest.mark.skipif(not shutil.which("cmark-gfm"), reason="missing: cmark-gfm")
+def test_the_comment_toggle_turns_picking_back_on_for_a_markdown_doc(page, chart_doc):
+    assert picking(page)
+    page("press", "Escape")
+    assert not picking(page)
+    page("click", ".av-doc img")
+    assert not box_is_open(page)
+
+    page("click", "#av-pick")
+    assert picking(page)
+    page("click", ".av-doc img")
+    assert about(page) == "Sales by month"
 
 
 # Which targets of the doc a mark for a draft lies over: its edges are within a pixel of the target's.
