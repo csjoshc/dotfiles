@@ -4,8 +4,6 @@ The tree is built once per pytest run, shared by every xdist worker, and cloned 
 """
 
 import contextlib
-import hashlib
-import json
 import os
 import shutil
 import signal
@@ -19,20 +17,11 @@ import freebuff_stub
 import pytest
 from secrets_box import Box, load_cli
 from shared_tree import clone_renamed
+from skills_stub import install_step, pin_stub_skill
 
 REPO = Path(__file__).resolve().parents[2]
 # A real run takes seconds; this only keeps a hung bootstrap from stalling the suite.
 TIMEOUT = 300
-# skills/.metadata.json pins each upstream skill by the hashes of its gitignored install, which the copy
-# does not hold and the stub cannot fetch. The copy pins the same names to this one file, which the stub's
-# `install` writes, so a run installs then syncs as on a fresh machine and stays offline.
-STUB_SKILL = "# stub of the install skillshare makes from skills/.metadata.json\n"
-
-
-def pinned(repo: Path) -> list[str]:
-    """The entry names of repo's skills/.metadata.json; none without the file."""
-    meta = repo / "skills/.metadata.json"
-    return sorted(json.loads(meta.read_text())["entries"]) if meta.exists() else []
 
 
 class Sandbox:
@@ -79,14 +68,12 @@ class Sandbox:
         # utils/lib/skills.sh drives skillshare; without this stub a run would call the real binary against
         # the throwaway HOME, which has no config. It records each call's argv to $HOME/skillshare-calls,
         # answers `diff --json` with no targets, so `status` parses it as in sync, and on `install` writes
-        # the stub skill the copy pins (bin/ and repo/ are siblings in the base and in every clone).
-        names = " ".join(pinned(REPO))
+        # the stub skill the copy pins (bin/ and repo/ are siblings in the base and in every clone), so a
+        # run installs then syncs as on a fresh machine and stays offline.
+        self.repo, names = self._copy_repo()
         self.stub("skillshare", 'echo "$*" >> "$HOME/skillshare-calls"\n'
                                 '[ "$1" = diff ] && echo \'{"targets":[]}\'\n'
-                                f'if [ "$1" = install ]; then for n in {names}; do\n'
-                                f'  d="$(dirname "$0")/../repo/skills/$n" && mkdir -p "$d" && printf \'%s\\n\' \'{STUB_SKILL.rstrip()}\' > "$d/SKILL.md"\n'
-                                'done; fi\nexit 0')
-        self.repo = self._copy_repo()
+                                + install_step(names, '"$(dirname "$0")/../repo/skills"') + 'exit 0')
         return self
 
     def clone(self, root: Path) -> "Sandbox":
@@ -124,9 +111,9 @@ class Sandbox:
         freebuff_stub.install(home)
         return home
 
-    def _copy_repo(self) -> Path:
+    def _copy_repo(self) -> tuple[Path, list[str]]:
         """A committed copy of this checkout, so a clean-tree check does not depend on your working
-        tree and a stray write lands in the copy.
+        tree and a stray write lands in the copy; returned with the skill names it pins to the stub.
 
         The copy holds what `git add -A` would commit: tracked and untracked files, not ignored ones.
         """
@@ -140,19 +127,14 @@ class Sandbox:
                 continue
             (copy / rel).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(src, copy / rel, follow_symlinks=False)
-        meta = copy / "skills/.metadata.json"
-        if meta.exists():
-            data = json.loads(meta.read_text())
-            for entry in data["entries"].values():
-                entry["file_hashes"] = {"SKILL.md": "sha256:" + hashlib.sha256(STUB_SKILL.encode()).hexdigest()}
-            meta.write_text(json.dumps(data, indent=2) + "\n")
+        names = pin_stub_skill(copy)
         self.git(copy, "init", "-q")
         # A clone has new inodes and ctimes; without these its first status re-reads every file.
         self.git(copy, "config", "core.checkStat", "minimal")
         self.git(copy, "config", "core.trustCtime", "false")
         self.git(copy, "add", "-A")
         self.git(copy, "commit", "-qm", "copy")
-        return copy
+        return copy, names
 
     def commit(self, files: dict[str, str]) -> None:
         """Rewrites repo-relative `files` in the copy and commits them, so the copy stays clean.

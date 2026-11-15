@@ -1,7 +1,8 @@
 """A checkout copy whose skills/.metadata.json pins one stub file, and the shell step a fake skillshare uses to write it.
 
 skills/.metadata.json pins each upstream skill by the hashes of its gitignored install, which a copy of the
-checkout does not hold and a stub cannot fetch. Shared by tests/dt/real_repo_test.py and wsl/tests/test_layers.py.
+checkout does not hold and a stub cannot fetch. Shared by tests/bootstrap/conftest.py, tests/dt/real_repo_test.py
+and wsl/tests/test_layers.py.
 """
 
 import hashlib
@@ -24,8 +25,12 @@ def pin_stub_skill(repo: Path) -> list[str]:
     if not meta.exists():
         return []
     data = json.loads(meta.read_text())
-    # The checkout may pin nothing; one stub pin keeps the install path under test.
-    data["entries"] = data["entries"] or {"stub": {}}
+    if not data["entries"]:
+        # The checkout may pin nothing; one stub pin keeps the install path under test. Its install is
+        # ignored like a real pin's, or a `git clean` in the copy (tests/dt/real_repo_test.py) removes it.
+        data["entries"] = {"stub": {}}
+        with open(repo / "skills/.gitignore", "a") as ignore:
+            ignore.write("/stub\n")
     for entry in data["entries"].values():
         entry["file_hashes"] = {"SKILL.md": "sha256:" + hashlib.sha256(STUB_SKILL.encode()).hexdigest()}
     meta.write_text(json.dumps(data, indent=2) + "\n")
