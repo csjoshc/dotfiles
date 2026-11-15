@@ -53,9 +53,9 @@ setopt SHARE_HISTORY HIST_IGNORE_DUPS HIST_IGNORE_SPACE
 alias ..='cd ..'
 # gh-dash: PR, issue and notification dashboard (config/gh-dash/config.yml).
 alias ghd='gh dash'
-# Freebuff with the subagent agent from ~/.agents; --trust-agents also loads this repo's .agents/mcp.json.
-# Plain `freebuff` gets the home agent too, so this alias is for project-level extensions.
-alias fbs='freebuff --trust-agents'
+# Freebuff with the subagent agent from ~/.agents; freebuff-worktree also loads this repo's .agents/mcp.json.
+# On the primary checkout of main it claims a worktree first, so the session starts isolated.
+alias fbs='freebuff-worktree'
 
 # Without this, none of Homebrew's completion files (git, gh, rg, kubectl...) are loaded.
 # -C skips the full scan when the dump is under a day old; the scan costs ~100-200ms per shell.

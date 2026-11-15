@@ -25,6 +25,10 @@
   "av/avlib/harness.py",
 ]
 "tests/av/client_test.py" = ["av/client/capture.js"]
+"tests/av/diff_cli_test.py" = [
+  "av/av.py",
+  "av/avlib/diff.py",
+]
 "tests/av/diff_test.py" = ["av/avlib/diff.py"]
 "tests/av/kinds_test.py" = [
   "av/avlib/core.py",

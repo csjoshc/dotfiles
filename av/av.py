@@ -176,9 +176,10 @@ def cmd_diff(args: argparse.Namespace) -> None:
         die("not inside a git repository")
     root = Path(top.stdout.strip())
     # Fixed prefixes and no colour or external tool, whatever the user's git config says, so the
-    # output is the shape diff.parse reads; unquoted paths keep non-ASCII names readable.
-    cmd = ["git", "-c", "core.quotePath=false", "diff", "--no-color", "--no-ext-diff",
-           "--src-prefix=a/", "--dst-prefix=b/", *args.git_args]
+    # output is the shape diff.parse reads; unquoted paths keep non-ASCII names readable, and a blank
+    # context line keeps the space diff.parse counts it by.
+    cmd = ["git", "-c", "core.quotePath=false", "-c", "diff.suppressBlankEmpty=false", "diff", "--no-color",
+           "--no-ext-diff", "--src-prefix=a/", "--dst-prefix=b/", *args.git_args]
     out = subprocess.run(cmd, capture_output=True, text=True, errors="replace")
     if out.returncode != 0:
         die(out.stderr.strip() or f"git diff exited {out.returncode}")

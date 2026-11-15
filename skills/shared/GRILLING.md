@@ -12,31 +12,37 @@ Map the plan as a design tree: every decision branches into the decisions that h
 The **frontier** is every open decision whose prerequisites are already settled.
 Those are the questions you can ask now without guessing at answers you haven't heard yet.
 
-A question whose answer depends on another question still open in this round belongs to a later round.
+The tree is fog of war: you only see the nodes next to what is settled.
+An answer can reveal new questions, make planned ones moot, or merge two into one.
+So there is no fixed number of questions per round and no fixed number of rounds.
+Do not ask a question just because it might matter; ask it when its prerequisites are settled and it still matters.
+A question whose answer depends on another question still open belongs to a later round, even if you can guess the branch.
 
 ## Rounds
 
 1. Compute the frontier.
-2. Ask the whole frontier in one round, up to 5 questions. If the frontier holds more, ask the 5 with the highest impact and carry the rest to the next round.
-3. Number each question and give your recommended answer.
-4. Word each question so "yes" accepts your recommendation.
-5. Wait for the user's answers, then recompute the frontier. Settled decisions push it outward and unblock what depended on them.
+2. Ask the whole frontier in one round, highest impact first.
+   A round is as small as the frontier: one question is fine, and an empty frontier ends the interview.
+   If the frontier is larger than the question tool's cap, ask the highest-impact ones and carry the rest.
+3. Ask through the harness's structured question tool (Claude Code: `AskUserQuestion`; other harnesses: their equivalent).
+   Fall back to numbered plain text only when the harness has none.
+4. Put your recommended answer first, label it "(Recommended)", and make it the one a plain accept picks.
+5. Wait for the answers, then recompute the frontier before asking anything else.
+   Settled decisions push it outward and unblock what depended on them.
 
-When a decision is genuinely open (no clearly better option), still recommend one, and list the 2-3 concrete options with their trade-offs in the question body.
+When a decision is genuinely open (no clearly better option), still recommend one, and give each option its trade-off in the option description.
 
-Format a round like so:
+### Structured prompt shape
 
-```
-**Q1 - <question title>**: <question body, may include options and trade-offs>
-
-Recommended: <your answer>
-
----
-
-**Q2 - <question title>**: <question body>
-
-Recommended: <your answer>
-```
+- One tool call per round; one entry per frontier question, each with a short `header` (a chip of at most 12 characters), a full question that stands alone, and 2-4 options.
+  Do not add an "Other" option: the tool provides it.
+- Option label: 1-5 words.
+  Option description: what it means, the trade-off, and the cost if wrong.
+- Use multi-select only when the options are not mutually exclusive.
+- Use previews only to compare concrete artifacts (layouts, snippets, configs).
+- Never bundle an irreversible step (merge, push, delete) with another choice in one question.
+- The user can type a different answer under "Other"; treat it as the answer, not as a failed prompt.
+- State each load-bearing recommendation's reasoning in the option description, not in text above the prompt, so the user does not scroll.
 
 ## Facts are your job, decisions are the user's
 

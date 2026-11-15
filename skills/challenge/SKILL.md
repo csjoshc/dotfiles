@@ -41,7 +41,8 @@ No phase announcements, no per-response checklists.
 
 ### 2. Interrogate
 
-Ask in rounds per `../shared/GRILLING.md`: up to 5 questions, each with your recommended answer, so "yes" accepts it.
+Ask in rounds per `../shared/GRILLING.md`: the current frontier of the decision graph, through the harness question tool, with your recommended option first.
+There is no fixed question count; later questions appear only once earlier answers settle their prerequisites.
 Cover the problem, the 1-3 real users, the one flow that must work end to end (the minimum testable product), then the design.
 Requirements come before components, but do not stall design talk the user opens early; record it and keep going.
 

@@ -30,6 +30,8 @@ EDIT_CHECK = REPO / "skills/hooks/edit_check.py"
 LINT_MARK = "edit_check"
 SAFETY_CHECK = REPO / "skills/hooks/safety-check.sh"
 CHECK_MARK = "safety-check"
+REPLY_GATE = REPO / "skills/hooks/reply-gate.py"
+REPLY_MARK = "/hooks/reply-gate.py"  # a path component, so a stale checkout's entry still matches
 # Drift words consumed by dt; the rest describe what apply did.
 PROBLEMS = {"MISSING", "DRIFT", "conflict"}
 
@@ -370,6 +372,29 @@ def merge_lint(data: dict[str, Any], spec: dict[str, Any]) -> str | None:
     desired = {"matcher": spec["matcher"],
                "hooks": [{"type": "command", "command": python_command(str(EDIT_CHECK)), "timeout": spec["timeout"]}]}
     return replace_group(hook_groups(data, "PostToolUse"), desired, runs_lint)
+
+
+def merge_reply(data: dict[str, Any], spec: dict[str, Any]) -> str | None:
+    """The Stop hook that sends an over-long reply back once. Claude and Codex share its contract.
+
+    Stop exit 2 means "keep going" on both, and python exits 2 for a missing file, so a moved or
+    deleted checkout must exit 0 in the shell before python runs. Only our own entry is swapped:
+    a group may also hold another tool's hook.
+    """
+    cap = MANAGED["claude"]["reply"]["max_words"]
+    desired = {"type": "command", "timeout": spec["timeout"],
+               "command": command("/bin/sh", "-c", '[ -f "$2" ] || exit 0; exec "$@"', "reply-gate",
+                                  tooling_python(), str(REPLY_GATE), "--max-words", str(cap))}
+    groups = hook_groups(data, "Stop")
+    for group in groups:
+        for i, hook in enumerate(group.get("hooks", [])):
+            if REPLY_MARK in str(hook.get("command", "")):
+                if hook == desired:
+                    return None
+                group["hooks"][i] = desired
+                return "DRIFT"
+    groups.append({"hooks": [desired]})
+    return "MISSING"
 
 
 def merge_deny(data: dict[str, Any], rules: list[str]) -> str | None:

@@ -22,10 +22,10 @@ import hashlib
 import json
 import os
 import shutil
-import tarfile
 import signal
 import subprocess
 import sys
+import tarfile
 import time
 import urllib.error
 import urllib.request

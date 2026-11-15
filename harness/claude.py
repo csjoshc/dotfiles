@@ -1,5 +1,5 @@
 """Claude Code: the keys this repo owns in settings.json (notify hooks, merge gate, safety guard, post-edit lint,
-deny rules, async on iTerm2's per-call status hooks)."""
+reply gate, deny rules, async on iTerm2's per-call status hooks)."""
 from __future__ import annotations
 
 from typing import Any
@@ -17,6 +17,7 @@ from harnesslib import (
     merge_deny,
     merge_json,
     merge_lint,
+    merge_reply,
     merge_safety,
     pack_profiles,
     python_command,
@@ -125,7 +126,8 @@ def run(ctx: Context, parts: set[str]) -> list[Result]:
              ("claude.av", lambda d: merge_av(d, command(ctx.expand(SPEC["av"]["command"]), "hook", "agent"),
                                               SPEC["av"]["events"])),
              ("claude.inbound", merge_inbound),
-             ("claude.lint", lambda d: merge_lint(d, SPEC["lint"]))]
+             ("claude.lint", lambda d: merge_lint(d, SPEC["lint"])),
+             ("claude.reply", lambda d: merge_reply(d, SPEC["reply"]))]
     if guard:
         owned.append(("claude.safety", lambda d: merge_safety(d, guard, SPEC["safety"])))
     chosen = [(name, mutate) for name, mutate in owned if name.split(".")[1] in parts]
@@ -137,5 +139,5 @@ def run(ctx: Context, parts: set[str]) -> list[Result]:
     return results + problems + [r for root in roots for r in merge_json(ctx, root / "settings.json", chosen)]
 
 
-PARTS = ("notify", "gate", "safety", "deny", "background", "lint", "av", "inbound")
+PARTS = ("notify", "gate", "safety", "deny", "background", "lint", "reply", "av", "inbound")
 PACK_PARTS = PARTS  # every part is written to pack profiles too

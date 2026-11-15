@@ -97,6 +97,21 @@ Add a hook only when a real failure mode points to it.
 |---|---|---|---|
 | `merge-gate` | `PreToolUse`: shell and MCP merge, approval, protected-branch push and local merge attempts | halt | 5s |
 | `safety-check` | `SessionStart` in Claude Code and Devin: cc-safety-net blocks a test command in the session's own environment | warn in context | 10s |
+| `reply-gate` | `Stop`: a final reply over the word cap, code fences excluded | block once | 5s |
+
+`reply-gate` is a deliberate exception to "reserve `halt` for unambiguous, user-visible harms".
+The owner asked for a mechanical backstop to the brevity rule in `~/AGENTS.md`, which agents drift from in long sessions.
+Its answers to the escalation questions below:
+
+- Failure mode: long, unfocused replies that cost the reader attention, which an instruction alone does not hold.
+- Frequency: the check runs every turn and adds about 0.2 s, mostly Python startup; it blocks only a reply over `claude.reply.max_words` in `harness/managed.json`.
+- False positives: a long answer the user asked for is sent back once.
+  The rewrite turn always passes, and the block text tells the agent to write a requested document to a file.
+- Miss cost: reader time, not data.
+- Skill instead: a skill cannot make the agent stop, and this hook costs at most one extra turn, never a loop.
+
+The hook fires after the first draft is on screen, so it shortens what follows, not that draft.
+Length is a proxy for focus; the hook cannot tell a rambling reply from a dense long one.
 
 Open panes automatically only to stage CLI commands the user must run interactively, such as a guarded `gh pr merge`, sudo or authentication.
 Paste each command without Enter using `side-pane.sh stage`; keep the command visible in chat too.
@@ -203,6 +218,24 @@ If no blocking hook is supported, record that limitation and retain shared CLI c
 Windows-native shells need a separately verified wrapper integration; the macOS bootstrap links are not Windows coverage.
 The Codex and OpenCode adapters are macOS/Linux verified only: neither has been exercised on Windows, and both assume `python3` on PATH.
 Codex Cloud and OpenCode remote sessions run no local hooks at all; only server-side branch protection covers those.
+
+### Reply gate registrations
+
+`hooks/reply-gate.py --max-words N` reads a Stop-style payload and prints `{"decision": "block", "reason": ...}` for a reply over the cap.
+It reads `last_assistant_message` and `stop_hook_active`, passes the rewrite turn, and exits 1 (never 2) on a bad payload.
+The registered command is `/bin/sh -c` with a `[ -f script ] || exit 0` guard in front of the tooling interpreter, because Stop exit 2 means "keep going" and python exits 2 for a missing file; a moved or deleted checkout therefore passes instead of looping.
+The cap is `claude.reply.max_words` in `harness/managed.json`; `apply.py` writes it into the Claude and Codex commands and the OMP extension reads it there.
+
+| Harness | Registration | Status |
+|---|---|---|
+| Claude Code | `hooks.Stop` in `settings.json`, `apply.py claude.reply` | Verified live 2026-11-03 on 2.1.318 with `claude -p`: a 58-word reply was sent back once and the rewrite turn passed |
+| Codex | `hooks.Stop` in `~/.codex/hooks.json`, `apply.py codex.reply` | Same payload and output per the Codex hooks docs; registered / unverified live (the live probe needs the real auth file, which the safety guard refused). Run `/hooks` once to trust it |
+| Devin CLI | none | Imports `~/.claude/settings.json` hooks by default, so the Claude entry may already apply; unverified (a headless run refuses an untrusted workspace) |
+| OMP | Extension `reply-gate.js`, a link made by `apply.py omp.reply` | `agent_end` plus `pi.sendUserMessage(..., {deliverAs: "followUp"})` starts one more turn. The extension acts only when `ctx.hasUI`, like the notify extension, so child runners are left alone. Verified live 2026-11-03 on 18.12.2 in an interactive tmux session: a 578-word reply got one follow-up and the rewrite turn passed |
+| OpenCode, Cursor, others | none | Not built: no verified way to send a follow-up after a finished turn |
+
+Claude Code, Codex and OMP all send the verdict back as a new turn, so the user sees the first draft and then the rewrite.
+Known gaps, filed as a local follow-up ticket: Claude and Codex also gate headless runs (`claude -p`, `codex exec`) while OMP gates interactive sessions only; the notify hooks flag "done" on the first draft; and WSL applies an explicit part list in `linux/lib/config.sh` with no `reply`, so the gate is Mac-only until it is added there.
 
 ### Evidence and limits
 

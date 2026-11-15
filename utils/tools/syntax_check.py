@@ -20,11 +20,11 @@ PWSH_PARSE = (
 skipped: set[str] = set()
 
 
-def run(tool: str, args: list[str], path: str, why: str) -> str | None:
+def run(tool: str, args: list[str], path: str, why: str, stdin: str | None = None) -> str | None:
     if not shutil.which(tool):
         skipped.add(f"{tool} not installed: {why} not checked")
         return None
-    done = subprocess.run([tool, *args], capture_output=True, text=True, cwd=ROOT)
+    done = subprocess.run([tool, *args], capture_output=True, text=True, cwd=ROOT, input=stdin)
     return "" if done.returncode == 0 else (done.stderr + done.stdout).strip() or "failed"
 
 
@@ -48,6 +48,10 @@ def check(path: str) -> str | None:
         return run("zsh", ["-n", path], path, "zsh")
     if ext == ".sh" or file.read_bytes()[:64].startswith((b"#!/bin/sh", b"#!/usr/bin/env bash", b"#!/bin/bash")):
         return run("bash", ["-n", path], path, "bash")
+    if ext in (".js", ".mjs"):
+        # Every script here is an ES module. Given a `.js` path, node decides that from a package.json or by
+        # guessing, and older versions do not guess; on stdin the type is stated.
+        return run("node", ["--input-type=module", "--check"], path, "JavaScript", file.read_text(encoding="utf-8"))
     try:
         if ext == ".json":
             json.loads(strip_jsonc(file.read_text(encoding="utf-8")))
