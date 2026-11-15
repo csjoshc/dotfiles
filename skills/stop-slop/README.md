@@ -6,7 +6,9 @@ A skill for removing formulaic AI patterns from prose without inventing facts or
 
 ```
 stop-slop/
-├── SKILL.md                              # Modes, safeguards, register, editing process
+├── SKILL.md                              # Modes, the points, steps
+├── scripts/
+│   └── prose_check.py                    # Mechanical checks per mode; report only
 ├── references/
 │   ├── patterns.md                       # Patterns to inspect, with tests and fixes
 │   ├── examples.md                       # Before/after transformations
