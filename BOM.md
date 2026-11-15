@@ -330,8 +330,9 @@ Facts that do not fit a step:
 
 ## av (agent view)
 
-`av` serves rendered markdown (`av doc`) and agent-written HTML (`av page`) on a local
-server, with selection-comments and chat that post back to the bound agent session.
+`av` serves rendered markdown (`av doc`), agent-written HTML (`av page <file>`) and a running web app
+(`av page http://localhost:<port>`) on a local server, with comments on selected text and on clicked
+elements, and chat, that post back to the bound agent session.
 Inspired by github.com/david-crespo/ah's doc/page slice, reimplemented in stdlib Python
 (av/); the differences and what was deliberately dropped are in `.agent-local/plan/av.md`.
 
@@ -339,13 +340,19 @@ Inspired by github.com/david-crespo/ah's doc/page slice, reimplemented in stdlib
 - `av doc` and `av page` open the browser page and print its URL (`--in tab`, the default). `--in split`, `--in float` and `--in here` open nothing and fail with a one-line hint.
   - On the browser page, comments are drafted and sent together; the agent gets them as one message. "Send now" sends a single comment at once.
 - `av diff [<git diff args>]` renders `git diff` as a page under the repo's `.agent-local/av/` (`av diff main...`, `av diff -- --staged`); the same arguments rewrite the file, so an open page re-renders. Untracked files need `git add -N` first.
-- The link above puts `av` on PATH. State lives in `~/.local/state/av/` (token, registry, thread journals); the API takes a bearer token on 127.0.0.1:7530, pages run on :7531 under HMAC-signed ids, and :7532 is the content port. A markdown doc's address is 127.0.0.1; an HTML page's is a hostname of its own, `<page id>.localhost`, and the content port serves that page's directory under the same hostname.
+- The link above puts `av` on PATH. State lives in `~/.local/state/av/` (token, registry, thread journals); the API takes a bearer token on 127.0.0.1:7530, pages run on :7531 under HMAC-signed ids, and :7532 is the content port. A markdown doc's address is 127.0.0.1.
+  An HTML page and an app each get a hostname of their own, `<page id>.localhost`: av's own page, with the panel, is there on :7531, and the HTML page or the app runs inside it in a frame on :7532.
+  The frame is on another origin, so a script in it cannot file a request: only av's own page does.
+  For an HTML page the content port serves the page's directory; for an app it is a loopback proxy to the app's port, WebSockets included.
+- The app view (`av page <url>` and the proxy behind it) has a review date: 2026-12-15, 30 days counted from its merge.
+  It counts as used when at least one request was filed on an app thread in those 30 days; with none, the proxy is removed.
+  Look in the thread journals, `~/.local/state/av/threads/`: a comment made on an app is a `request` line whose `args` hold a `route`.
 - Each harness is wired by a `harness/managed.json` part, applied by `harness/apply.py` like every other owned key; how a request reaches a session is in `av/avlib/harness.py`.
   - Claude Code: `claude.av` runs `av hook agent` on SessionStart, UserPromptSubmit and SessionEnd, and requests go to the session's inbox socket. `claude.inbound` sets `crossSessionInbound: "accept"`, without which a bypass-permissions session holds each post for review; with it, any process of this user can start a turn in a Claude session. A session a launcher starts with its own `CLAUDE_CONFIG_DIR` (a pack's gateway profile) names that directory through the hook and `av doc`: the server reads inbox records from `<config dir>/sessions/` and does not inherit the launcher's environment.
   - Devin: `devin.av` runs `av hook agent --harness devin` on SessionStart, UserPromptSubmit, Stop and SessionEnd. Devin has no inbox, so the hook hands over the held requests: with the next prompt, or by blocking a Stop when one was filed mid-turn. An idle Devin session gets nothing until the user sends it a message.
   - omp: `omp.av` links `av/adapters/omp/av-inbox.js` into every profile's `extensions/`; it binds an inbox socket under `~/.local/state/av/inbox/` and reports the session through the same hook.
   - opencode: no setup. `av` posts to the background service named in `~/.local/state/opencode/service.json`. With no hooks, a request held while the service was down goes out with the next request or `av doc`.
-- `skills/av/SKILL.md` tells an agent in any harness when to open a page and how to answer its requests.
+- `skills/av/SKILL.md` tells an agent in any harness when to open a page and how to answer its requests, and lists the limits of pages and of the app view.
 - After pulling a change to `av/avlib/`, run `av server stop`; the next `av` command starts the new code.
 - Finding a shell's agent is Rex-only (`REX_BLOCK`). A page a Claude Code or opencode agent opens itself binds through the session id they export (`CLAUDE_CODE_SESSION_ID`, `OPENCODE_SESSION_ID`) and works in any terminal; Devin and omp export none, so theirs binds through the harness process above the command, whose pid the hook or extension reported.
 - Codex is not wired; upstream posts to it with `codex queue --thread <id> --message <text>`.
