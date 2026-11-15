@@ -63,6 +63,11 @@
    "matcher": "^(Edit|Write|MultiEdit)$",
    "timeout": 15
   },
+  "reply": {
+   "_why": "skills/hooks/reply-gate.py sends a final reply over max_words back once for a rewrite (skills/shared/HOOK_PRINCIPLES.md). max_words here is the one cap: codex.reply and the OMP extension read it too.",
+   "max_words": 350,
+   "timeout": 5
+  },
   "deny": [
    "Read(~/.config/secrets/**)",
    "Read(~/.config/sops/**)",
@@ -95,6 +100,10 @@
   "safety": {
    "flag": "--codex",
    "timeout": 30
+  },
+  "reply": {
+   "_why": "As claude.reply, whose max_words it uses.",
+   "timeout": 5
   },
   "notify_hooks": {
    "mac": {

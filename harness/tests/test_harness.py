@@ -409,6 +409,18 @@ class GateTests(HarnessCase):
         self.assertEqual(link.resolve(), (ADAPTERS / "omp/merge-gate.ts").resolve())
         self.assertEqual(self.apply("--check", "omp.gate").returncode, 0)
 
+    def test_omp_reply_link_reaches_every_profile_and_a_stale_one_is_repointed(self):
+        self.install("omp")
+        self.pack_profiles({"omp": ["~/.omp/profiles/work/agent"]})
+        extensions = self.home / ".omp/agent/extensions"
+        extensions.mkdir(parents=True)
+        (extensions / "reply-gate.js").symlink_to("/tmp/not-the-adapter.js")
+        self.assertIn("DRIFT", self.apply("--check", "omp.reply").stdout)
+        self.assertEqual(self.apply("omp.reply").returncode, 0)
+        links = [self.home / p / "extensions/reply-gate.js" for p in (".omp/agent", ".omp/profiles/work/agent")]
+        self.assertEqual({link.resolve() for link in links}, {(ADAPTERS / "omp/reply-gate.js").resolve()})
+        self.assertEqual(self.apply("--check", "omp.reply").returncode, 0)
+
     def test_omp_notify_link_is_mac_only(self):
         (self.home / ".omp/agent").mkdir(parents=True)
         link = self.home / ".omp/agent/extensions/wezterm-notify.js"
@@ -429,6 +441,99 @@ class GateTests(HarnessCase):
         self.assertEqual(self.apply("omp.herdr").returncode, 0)
         self.assertEqual({link.resolve() for link in links}, {(REPO / "wezterm/omp/herdr-state.js").resolve()})
         self.assertEqual(self.apply("--check", "omp.herdr").returncode, 0)
+
+
+class ReplyGateTests(HarnessCase):
+    CAP = harnesslib.MANAGED["claude"]["reply"]["max_words"]
+
+    def verdict(self, command, words):
+        payload = json.dumps({"hook_event_name": "Stop", "last_assistant_message": " ".join(["word"] * words)})
+        result = subprocess.run(["/bin/sh", "-c", command], input=payload, capture_output=True,
+                                text=True, check=False, cwd="/")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return json.loads(result.stdout)["decision"] if result.stdout else None
+
+    def test_claude_registration_sends_a_long_reply_back_and_passes_a_short_one(self):
+        self.settings()
+        self.assertEqual(self.apply("claude.reply").returncode, 0)
+        hook = json.loads(self.settings().read_text())["hooks"]["Stop"][0]["hooks"][0]
+        self.assertEqual(hook["timeout"], harnesslib.MANAGED["claude"]["reply"]["timeout"])
+        self.assertEqual(self.verdict(hook["command"], self.CAP + 1), "block")
+        self.assertIsNone(self.verdict(hook["command"], self.CAP))
+
+    def test_claude_keeps_other_stop_hooks_and_a_second_apply_changes_nothing(self):
+        foreign = {"hooks": [{"type": "command", "command": "/bin/true"}]}
+        path = self.settings({"hooks": {"Stop": [foreign]}})
+        self.assertIn("MISSING", self.apply("--check", "claude.reply").stdout)
+        self.apply("claude.reply")
+        groups = json.loads(path.read_text())["hooks"]["Stop"]
+        self.assertEqual((len(groups), groups[0]), (2, foreign))
+        before = path.read_bytes()
+        self.assertEqual(self.apply("--check", "claude.reply").returncode, 0)
+        self.apply("claude.reply", "--stamp", "again")
+        self.assertEqual(path.read_bytes(), before)
+
+    def test_claude_stale_checkout_is_repointed_without_duplicating(self):
+        stale = {"hooks": [{"type": "command", "timeout": 5,
+                            "command": "python3 /old/worktree/hooks/reply-gate.py --max-words 9"}]}
+        path = self.settings({"hooks": {"Stop": [stale]}})
+        self.assertIn("DRIFT", self.apply("--check", "claude.reply").stdout)
+        self.apply("claude.reply")
+        groups = json.loads(path.read_text())["hooks"]["Stop"]
+        self.assertEqual(len(groups), 1)
+        self.assertIn(str(harnesslib.REPLY_GATE), groups[0]["hooks"][0]["command"])
+
+    def test_a_moved_checkout_exits_zero_not_pythons_two(self):
+        # Stop exit 2 means "keep going", so a missing script must never reach python.
+        self.settings()
+        self.apply("claude.reply")
+        command = self.commands("Stop")[0].replace(str(harnesslib.REPLY_GATE), "/nonexistent/hooks/reply-gate.py")
+        result = subprocess.run(["/bin/sh", "-c", command], input="{}", capture_output=True, text=True,
+                                check=False, cwd="/")
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (0, "", ""))
+
+    def test_only_our_entry_is_replaced_and_lookalike_hooks_are_left_alone(self):
+        lookalike = {"hooks": [{"type": "command", "command": "/bin/my-reply-gate-logger.sh"},
+                               {"type": "command", "command": "/bin/keep-me"}]}
+        stale = {"hooks": [{"type": "command", "command": "/bin/other-tool"},
+                           {"type": "command", "command": "python3 /old/skills/hooks/reply-gate.py --max-words 9"}]}
+        path = self.settings({"hooks": {"Stop": [lookalike, stale]}})
+        self.apply("claude.reply")
+        groups = json.loads(path.read_text())["hooks"]["Stop"]
+        self.assertEqual(groups[0], lookalike)
+        self.assertEqual(groups[1]["hooks"][0]["command"], "/bin/other-tool")
+        self.assertIn(str(harnesslib.REPLY_GATE), groups[1]["hooks"][1]["command"])
+        self.assertEqual(len(groups), 2)
+
+    def test_notify_and_reply_share_the_stop_event(self):
+        self.settings()
+        self.assertEqual(self.apply("claude.notify", "claude.reply").returncode, 0)
+        commands = self.commands("Stop")
+        self.assertEqual(sum("reply-gate" in c for c in commands), 1)
+        self.assertEqual(sum("wezterm-notify" in c for c in commands), 1)
+
+    def test_a_pack_profile_gets_the_reply_hook(self):
+        self.settings()
+        self.pack_profiles({"claude": ["~/.g-claude"]})
+        (self.home / ".g-claude").mkdir()
+        self.assertEqual(self.apply("claude.reply").returncode, 0)
+        hook = json.loads((self.home / ".g-claude/settings.json").read_text())["hooks"]["Stop"][0]["hooks"][0]
+        self.assertEqual(self.verdict(hook["command"], self.CAP + 1), "block")
+
+    def test_codex_registration_answers_block_and_pass_and_is_idempotent(self):
+        codex = self.home / ".codex"
+        codex.mkdir()
+        (codex / "hooks.json").write_text(json.dumps({"description": "mine", "hooks": {"PreToolUse": []}}))
+        result = self.apply("codex.reply")
+        self.assertIn("/hooks", result.stdout)
+        data = json.loads((codex / "hooks.json").read_text())
+        self.assertEqual((data["description"], data["hooks"]["PreToolUse"]), ("mine", []))
+        command = data["hooks"]["Stop"][0]["hooks"][0]["command"]
+        self.assertEqual(self.verdict(command, self.CAP + 1), "block")
+        self.assertIsNone(self.verdict(command, 1))
+        before = (codex / "hooks.json").read_bytes()
+        self.apply("codex.reply", "--stamp", "again")
+        self.assertEqual((codex / "hooks.json").read_bytes(), before)
 
 
 class DevinTests(HarnessCase):

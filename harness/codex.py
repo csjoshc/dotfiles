@@ -1,4 +1,4 @@
-"""Codex: the keys this repo owns in hooks.json (merge gate, safety guard, notify hooks) and config.toml."""
+"""Codex: the keys this repo owns in hooks.json (merge gate, safety guard, reply gate, notify hooks) and config.toml."""
 from __future__ import annotations
 
 import copy
@@ -21,6 +21,7 @@ from harnesslib import (
     hook_groups,
     load_text,
     merge_json,
+    merge_reply,
     merge_safety,
     python_command,
     replace_group,
@@ -290,7 +291,7 @@ def run(ctx: Context, parts: set[str]) -> list[Result]:
 def apply(ctx: Context, parts: set[str]) -> list[Result]:
     path = ctx.root("codex") / "hooks.json"
     results = []
-    json_parts = [p for p in ("gate", "safety", "notify")
+    json_parts = [p for p in ("gate", "reply", "safety", "notify")
                   if p in parts and (p != "notify" or ctx.profile in SPEC["notify_hooks"])]
     if json_parts and ctx.root("codex").is_dir() and inline_hooks(ctx):
         results += [Result(f"codex.{p}", "skip", "existing inline hooks in config.toml preserved") for p in json_parts]
@@ -299,7 +300,8 @@ def apply(ctx: Context, parts: set[str]) -> list[Result]:
     if "safety" in json_parts:
         guard, skipped = find_guard(ctx, "codex.safety")
         results += skipped
-    owned = [("codex.gate", merge_gate), ("codex.notify", lambda d: merge_notify(d, ctx.profile))]
+    owned = [("codex.gate", merge_gate), ("codex.reply", lambda d: merge_reply(d, SPEC["reply"])),
+             ("codex.notify", lambda d: merge_notify(d, ctx.profile))]
     if guard:
         owned.append(("codex.safety", lambda d: merge_safety(d, guard, SPEC["safety"])))
     chosen = [(name, mutate) for name, mutate in owned if name.split(".")[1] in json_parts]
@@ -313,4 +315,4 @@ def apply(ctx: Context, parts: set[str]) -> list[Result]:
     return results
 
 
-PARTS = ("gate", "safety", "notify", "provider")
+PARTS = ("gate", "reply", "safety", "notify", "provider")
