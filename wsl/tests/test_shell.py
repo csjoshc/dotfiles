@@ -51,7 +51,7 @@ class BaseTests(unittest.TestCase):
         self.home.mkdir()
         self.repo = Path(self.tmp.name) / "repo with spaces"
         self.repo.mkdir()
-        for name in ["wsl", "linux", "utils", "git", "zsh", "bin", "config", "fresh"]:
+        for name in ["wsl", "linux", "utils", "git", "zsh", "bin", "config", "fresh", "freebuff"]:
             shutil.copytree(ROOT / name, self.repo / name)
         self.env = dict(os.environ, HOME=str(self.home), GIT_CONFIG_NOSYSTEM="1",
                         GIT_CONFIG_GLOBAL=str(self.home / ".gitconfig"))
@@ -317,6 +317,7 @@ class BaseTests(unittest.TestCase):
             ("config/cc-safety-net/policy.json", "~/.cc-safety-net/policy.json"),
             ("config/global-agent-rules.md", "~/AGENTS.md"),
             ("config/skillshare.yaml", "~/.config/skillshare/config.yaml"),
+            ("freebuff/launch.py", "~/.local/bin/freebuff-worktree"),
             ("fresh/config.json", "~/.config/fresh/config.json"),
             ("fresh/init.ts", "~/.config/fresh/init.ts"),
             ("fresh/themes", "~/.config/fresh/themes"),

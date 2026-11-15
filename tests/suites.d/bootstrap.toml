@@ -76,6 +76,10 @@
   "freebuff/build-herdr.sh",
   "freebuff/patches/herdr-agent-state.patch",
 ]
+"tests/bootstrap/freebuff_launch_test.py" = [
+  "freebuff/launch.py",
+  "wsl/herdr_worktree.py",
+]
 "tests/bootstrap/gh_gate_rulebook_test.py" = [
   "config/cc-safety-net/*",
   "utils/lib/common.sh",
