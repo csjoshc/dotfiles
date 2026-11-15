@@ -32,7 +32,7 @@ Same-day parity trial covered all gaps; the native setup stays as opt-out and Wi
 
 Agent TUIs wrap long lines themselves, with real newlines and an indent, so a copied command pastes as several rows and the shell runs each one.
 No terminal can undo that: it only knows the wraps it made itself.
-`zsh/paste-rejoin.zsh` sends a multi-line paste at an empty prompt through `wsl/paste_rejoin.py`, one place for every terminal on Mac and WSL.
+`zsh/paste-rejoin.zsh` sends a multi-line paste at an empty prompt through `zsh/paste_rejoin.py`, one place for every terminal on Mac and WSL.
 The filter takes the longest row as the pane width, joins a row to the next when the next row's first word would not have fit, and keeps a row apart when it starts with a command.
 Measured on 151 shell blocks from 45 days of Claude Code sessions, wrapped as Claude wraps them: 95% came back running the same at 70 columns and 97% at 100 and 140, and 4 of the 23 multi-line blocks were merged.
 It guesses, so the copied text goes in first and one undo restores it.
