@@ -26,24 +26,25 @@ wsl_platform
 [[ -f $REPO/linux/wsl/config.sh ]] || { echo 'WSL configuration module missing; checkout the complete bootstrap repository' >&2; exit 1; }
 . "$REPO/linux/wsl/config.sh"
 wsl_configure
-# A la carte (BOM.md, Local model): the qwen-38 link is the opt-in that dt and harness/ look for, so it
-# is made after the pinned llama.cpp is in, and before the provider that only an opted-in machine gets.
+# Keep the inference endpoint profile available on every WSL machine; model files remain opt-in.
+link_to "$REPO/llm/local_llm.py" "$HOME/.local/bin/qwen-38" backup
+
+# A la carte (BOM.md, Local model): only an inference host installs the CUDA server and large weights.
 if ((LOCAL_LLM)); then
-  if ((DRY)); then echo '[dry-run] qwen-38: install llama.cpp CUDA, link qwen-38, pull weights, configure OpenCode, OMP and Codex, start the server'
+  if ((DRY)); then echo '[dry-run] qwen-38: install llama.cpp CUDA, pull weights, configure OpenCode, OMP and Codex, start the server'
   else
     llm=$REPO/llm/local_llm.py
-    { python3 "$llm" install-server && link_to "$llm" "$HOME/.local/bin/qwen-38" backup && python3 "$llm" pull; } || INCOMPLETE=1
+    { python3 "$llm" install-server && python3 "$llm" pull; } || INCOMPLETE=1
   fi
 fi
 
-# A normal bootstrap activates an already-installed profile without making every machine download it.
-if link_target_matches "$HOME/.local/bin/qwen-38" "$REPO/llm/local_llm.py"; then
-  args=(--profile wsl --stamp "$STAMP" opencode.provider codex.provider omp.provider)
-  ((DRY)) && args+=(--dry-run)
-  python3 "$REPO/harness/apply.py" "${args[@]}" || INCOMPLETE=1
-  if ((DRY)); then echo '[dry-run] qwen-38 up'
-  else "$HOME/.local/bin/qwen-38" up || INCOMPLETE=1
-  fi
+# Client providers are available on every WSL bootstrap; only a host with local model files starts it.
+args=(--profile wsl --stamp "$STAMP" opencode.provider codex.provider omp.provider)
+((DRY)) && args+=(--dry-run)
+python3 "$REPO/harness/apply.py" "${args[@]}" || INCOMPLETE=1
+if ((DRY)); then echo '[dry-run] start inference only when model files are present'
+else
+  if "$HOME/.local/bin/qwen-38" has-model; then "$HOME/.local/bin/qwen-38" up || INCOMPLETE=1; fi
 fi
 dt_record
 ((INCOMPLETE == 0))

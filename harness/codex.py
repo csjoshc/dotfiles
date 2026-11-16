@@ -24,6 +24,7 @@ from harnesslib import (
     merge_reply,
     merge_safety,
     python_command,
+    qwen_base_url,
     replace_group,
     runs_gate,
     runs_guard,
@@ -103,10 +104,10 @@ _HEADER = re.compile(r"^\s*\[+\s*(.*?)\s*\]+[ \t]*(?:#.*)?$")
 _BARE = re.compile(r"[A-Za-z0-9_-]+")
 
 
-def provider_tables() -> dict[str, dict[str, Any] | None]:
+def provider_tables(ctx: Context) -> dict[str, dict[str, Any] | None]:
     """Owned config.toml tables: the provider, plus the legacy in-file profile that must be absent."""
     src = MANAGED["opencode"]["provider"]
-    table = {"name": SPEC["provider"]["table"]["name"], "base_url": src["settings"]["baseURL"]}
+    table = {"name": SPEC["provider"]["table"]["name"], "base_url": qwen_base_url(ctx)}
     table.update({k: v for k, v in SPEC["provider"]["table"].items() if k != "name"})
     return {f"model_providers.{src['id']}": table, f"profiles.{SPEC['provider']['profile']}": None}
 
@@ -236,7 +237,7 @@ def merge_provider(ctx: Context) -> Result:
     try:
         text, before = load_text(config)
         data = tomllib.loads(text)
-        tables = provider_tables()
+        tables = provider_tables(ctx)
         labels = {config: worst([label(name, table) for name, table in tables.items()])}
         # Whole-file owned; an in-file [profiles.<name>] table would make `codex -p` error out.
         wanted = "".join(f"{key} = {toml_value(value)}\n" for key, value in profile_table().items())
@@ -309,7 +310,7 @@ def apply(ctx: Context, parts: set[str]) -> list[Result]:
         results += merge_json(ctx, path, chosen)
     if "notify" in parts and ctx.profile == "mac":
         results.append(config_notify(ctx))
-    # qwen-38 stays opt-in; its link activates this profile on every bootstrap (BOM.md, Local model).
+    # Bootstrap installs the client profile independently of model weights (BOM.md, Qwen inference endpoint).
     if "provider" in parts and (ctx.home / ".local/bin/qwen-38").is_symlink():
         results.append(merge_provider(ctx))
     return results

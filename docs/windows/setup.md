@@ -55,7 +55,8 @@ Linked worktrees support read-only previews and tests.
 
 - `-NoPackages` / `--no-packages` configure already installed tools and initialize the existing Linux Node provider before installing the command guard.
 - `-NoSync` / `--no-sync` skip external agent sync.
-- `-LocalLlm` / `--local-llm` installs the shared Qwen server and configures OpenCode, OMP and Codex in WSL.
+- Normal bootstrap makes the Qwen inference profile available in WSL; `-LocalLlm` / `--local-llm` installs the model weights and server for a WSL inference host.
+- To publish an inference host, check `tailscale serve status`, then run `tailscale serve --bg --https=8443 8089` on the host OS after `qwen-38 up` in WSL. Restrict the tailnet policy to intended clients on TCP 8443. To use it from a client, run `qwen-38 connect https://<inference-host>.<tailnet>.ts.net:8443` in WSL. This configures the model endpoint only; it does not connect to a remote development machine.
 - `-SkipApps` skips the desktop layer on an ordinary host run.
 
 ## Drift after a pull

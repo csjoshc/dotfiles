@@ -80,7 +80,14 @@ Rejected:
 - `dt` subcommands that forward to bootstrap flags, with both kept: two names for one action.
 - Bootstrap stamps every component when it exits 0: the ledger would claim what no check verified.
 
-## qwen-38 is llama.cpp behind opencode, not Ollama or Docker Model Runner (2026-11-09)
+## qwen-38 is an inference endpoint, not a remote development host (2026-11-16)
+
+`qwen-38` runs llama.cpp as an OpenAI-compatible model endpoint. Coding clients connect to that API; the server does not launch OpenCode or host remote development sessions.
+Tailscale Serve publishes the loopback-bound API to the tailnet over HTTPS, and the client bootstrap stores a per-user HTTPS Tailscale hostname as the endpoint.
+The inference host's tailnet policy must grant only intended clients access to TCP 8443 (or the selected port); a broad allow-all grant must be removed or replaced because grants are additive.
+Model installation remains opt-in; all normal bootstraps reconcile the small client profile without downloading model weights.
+
+## qwen-38 uses llama.cpp, not Ollama or Docker Model Runner (2026-11-09)
 
 The model is a Qwen3.8-35B-A3B MoE: 14.7 GB of weights but 3B active parameters, so a 64 GB Mac generates at interactive speed and the dense 27B alternative would not.
 llama.cpp is used directly because it takes the MTP draft head as a speculative-decoding model, the repo's own chat template, q8_0 KV cache and `--sleep-idle-seconds`; Ollama's Modelfile exposes none of those for this GGUF.

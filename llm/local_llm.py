@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""qwen-38: run the local Qwen3.8 model on llama.cpp and use it from opencode.
+"""qwen-38: serve the local Qwen3.8 model as an inference endpoint.
 
-  qwen-38 [ARGS...]  start the server if it is down, then run `opencode mini` on it (ARGS go to opencode)
+  qwen-38            start the local inference server
   qwen-38 up         start the server in the background and wait until it is healthy; the full TUI
                      picks it from /models as llamacpp/qwen-38 (its flags have no model option)
   qwen-38 stop       stop the server this command started
@@ -10,9 +10,12 @@
   qwen-38 plan       print the tier chosen for this machine's memory
   qwen-38 check      print one problem line per missing piece (binary, files); exit 1 if any (dt)
   qwen-38 install-server  Linux/WSL only: install the pinned llama.cpp CUDA build (Mac uses Homebrew)
+  qwen-38 connect URL    save a private Tailscale Serve endpoint and apply it to installed clients
+  qwen-38 endpoint       print the configured inference endpoint
+  qwen-38 has-model      exit 0 only when this host has the model files for its hardware tier
 
 The model id, port and context come from llm/provider.json, which harnesslib merges into the agent
-renders as opencode.provider, so the server and opencode cannot disagree. Tiers and pins are in llm/models.json: the Mac keeps the whole model
+renders as opencode.provider, so the server and clients cannot disagree. Tiers and pins are in llm/models.json: the Mac keeps the whole model
 in unified memory, an NVIDIA box (WSL2 on Windows) lets llama.cpp spill a few expert layers to RAM, and both
 run the same 128k context.
 """
@@ -33,6 +36,9 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 REPO = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO / "lib"))
+from qwen_endpoint import read_endpoint, write_endpoint  # noqa: E402
+
 CONFIG = json.loads((REPO / "llm/models.json").read_text(encoding="utf-8"))
 PROVIDER = json.loads((REPO / "llm/provider.json").read_text(encoding="utf-8"))
 ALIAS, MODEL = next(iter(PROVIDER["models"].items()))
@@ -279,6 +285,29 @@ def check() -> int:
     return 1 if problems else 0
 
 
+def has_model() -> bool:
+    tier = pick_tier(host_info())
+    return bool(tier and present(tier))
+
+
+def connect(url: str) -> int:
+    try:
+        path = write_endpoint(Path.home(), url)
+    except (OSError, ValueError) as exc:
+        return print(f"cannot save endpoint: {exc}", file=sys.stderr) or 1
+    print(f"saved    {read_endpoint(Path.home(), URL)}")
+    apply = REPO / "harness/apply.py"
+    try:
+        result = subprocess.run([sys.executable, str(apply), "codex.provider", "opencode.provider", "omp.provider"],
+                                check=False, timeout=30)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        print(f"endpoint saved at {path}; provider apply failed: {exc}", file=sys.stderr)
+        return 1
+    if result.returncode:
+        print(f"endpoint saved at {path}; rerun dt up harness after resolving the apply errors", file=sys.stderr)
+    return result.returncode
+
+
 def main(argv: list[str]) -> int:
     cmd = argv[0] if argv else ""
     if cmd == "plan":
@@ -296,12 +325,22 @@ def main(argv: list[str]) -> int:
         install_server()
     elif cmd == "check":
         return check()
+    elif cmd == "has-model":
+        return 0 if has_model() else 1
+    elif cmd == "endpoint":
+        try:
+            print(read_endpoint(Path.home(), URL))
+        except ValueError as exc:
+            return print(exc, file=sys.stderr) or 1
+    elif cmd == "connect" and len(argv) == 2:
+        return connect(argv[1])
     elif cmd == "status":
         return status()
     else:
-        opencode = shutil.which("opencode") or sys.exit("opencode not found")
+        if cmd not in ("", "up") or len(argv) > 1:
+            return print("usage: qwen-38 [up|stop|status|pull|plan|check|has-model|connect URL|endpoint]",
+                         file=sys.stderr) or 2
         up()
-        os.execv(opencode, [opencode, "mini", "-m", f"{PROVIDER['id']}/{ALIAS}", *argv])
     return 0
 
 

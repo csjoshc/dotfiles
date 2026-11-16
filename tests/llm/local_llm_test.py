@@ -133,3 +133,33 @@ def test_the_health_probe_ignores_proxy_environment(monkeypatch):
     opener = llm.urllib.request.build_opener(llm.urllib.request.ProxyHandler({}))
     assert not any(isinstance(h, llm.urllib.request.ProxyHandler) and h.proxies for h in opener.handlers)
     assert not any(isinstance(h, llm.urllib.request.ProxyHandler) and h.proxies for h in llm.OPENER.handlers)
+
+
+def test_endpoint_is_saved_only_as_an_https_tailnet_origin(tmp_path, monkeypatch):
+    monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
+    path = llm.write_endpoint(tmp_path, "https://qwen.tailnet.ts.net/")
+    assert path == tmp_path / ".config/local-llm/endpoint"
+    assert path.read_text() == "https://qwen.tailnet.ts.net\n"
+    assert llm.read_endpoint(tmp_path, llm.URL) == "https://qwen.tailnet.ts.net"
+
+
+@pytest.mark.parametrize("url", [
+    "http://qwen.tailnet.ts.net", "https://qwen.example.com", "https://user@qwen.tailnet.ts.net",
+    "https://qwen.tailnet.ts.net/v1", "https://qwen.tailnet.ts.net:0", "https://qwen.tailnet.ts.net:65536",
+    "https://qwen.tailnet.ts.net?x=1",
+])
+def test_endpoint_rejects_nonprivate_or_noncanonical_urls(tmp_path, url):
+    with pytest.raises(ValueError):
+        llm.write_endpoint(tmp_path, url)
+
+
+def test_endpoint_accepts_tailscale_serve_https_port(tmp_path):
+    assert llm.write_endpoint(tmp_path, "https://qwen.tailnet.ts.net:8443").read_text() == \
+        "https://qwen.tailnet.ts.net:8443\n"
+
+
+def test_default_command_starts_only_the_inference_server(monkeypatch):
+    calls = []
+    monkeypatch.setattr(llm, "up", lambda: calls.append("up"))
+    assert llm.main([]) == 0
+    assert calls == ["up"]

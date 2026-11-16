@@ -96,15 +96,16 @@ wezterm_build_status() {
   return 1
 }
 
-# qwen-38 is a la carte (./bootstrap.sh --local-llm): the link is the opt-in. Once it exists, the
-# server binary and the weights must too.
+# The qwen-38 CLI and client profiles are normal bootstrap content; only local model files are opt-in.
 LOCAL_LLM_LINK=$HOME/.local/bin/qwen-38
-local_llm_installed() { [[ -L $LOCAL_LLM_LINK ]]; }
+qwen_cli_installed() { link_target_matches "$LOCAL_LLM_LINK" "$REPO/llm/local_llm.py"; }
+local_llm_installed() { qwen_cli_installed && python3 "$REPO/llm/local_llm.py" has-model; }
 local_llm_status() {
   local out rc=0
+  [[ -L $LOCAL_LLM_LINK ]] || return 0
+  qwen_cli_installed \
+    || { echo "WRONG    $LOCAL_LLM_LINK does not link to $REPO/llm/local_llm.py"; return 1; }
   local_llm_installed || return 0
-  link_target_matches "$LOCAL_LLM_LINK" "$REPO/llm/local_llm.py" && [[ -e $LOCAL_LLM_LINK ]] \
-    || { echo "WRONG    $LOCAL_LLM_LINK does not link to $REPO/llm/local_llm.py"; rc=1; }
   out=$(python3 "$REPO/llm/local_llm.py" check) || rc=1
   [[ -z $out ]] || printf '%s\n' "$out"
   return "$rc"
