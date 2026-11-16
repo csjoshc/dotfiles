@@ -26,6 +26,14 @@ def _age(stamp: str | None, now: datetime) -> timedelta | None:
     return now - (then if then.tzinfo else then.replace(tzinfo=UTC))
 
 
+def in_the_way(bead: str, data: dict) -> list[str]:
+    """What keeps bd from closing this bead: its live blockers, then its live children. bd refuses
+    `bd close` while either is there (without --force), so no close is handed over until they are gone."""
+    live = {i["id"] for i in data["issues"] if i.get("status") in LIVE}
+    children = sorted(child for child, parent in data["parents"].items() if parent == bead and child in live)
+    return [*data["blocked"].get(bead, []), *children]
+
+
 def findings(data: dict, now: datetime) -> list[dict]:
     """The findings over the board's shaped data, bead by bead in its order, the tracker's own last."""
     out: list[dict] = []
@@ -43,7 +51,12 @@ def findings(data: dict, now: datetime) -> list[dict]:
         pull = data["pulls"].get(bead)
         if live and pull and pull["state"] == "merged":
             number = pull["number"]
-            find(bead, "merged", f"PR #{number} is merged and the task is not closed.", f'bd close {bead} --reason "PR #{number} merged"')
+            held_by = in_the_way(bead, data)
+            if held_by:
+                # Merged with work still open under or before it: closing is a decision, not one call.
+                find(bead, "merged", f"PR #{number} is merged, and {', '.join(held_by)} still keeps the task open.")
+            else:
+                find(bead, "merged", f"PR #{number} is merged and the task is not closed.", f'bd close {bead} --reason "PR #{number} merged"')
         quiet = _age(i.get("updated_at"), now)
         if i.get("status") == "in_progress" and quiet is not None and quiet >= STALE:
             find(bead, "stale-claim", f"Claimed, with no update for {quiet.days} days.", f"bd unclaim {bead}")

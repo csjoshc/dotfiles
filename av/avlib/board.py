@@ -435,13 +435,18 @@ def _next_steps(i: dict, data: dict) -> list[tuple[str, str]]:
     """The bd calls that move this task on from where it stands, as (what it does, the command). The
     board writes nothing: it hands over the command to run, or to give an agent."""
     bead = i["id"]
+    # bd refuses to close a task that still waits on another or has open children: no Finish until then.
+    finish = [] if sweep.in_the_way(bead, data) else [("Finish it", f'bd close {bead} --reason ""')]
     return {
         "ready": [("Start it", f"bd update {bead} --claim")],
-        "running": [("Note progress", f'bd note {bead} ""'), ("Finish it", f'bd close {bead} --reason ""'), ("Hand it back", f"bd unclaim {bead}")],
+        # The note's text is a stand-in to write over; bd refuses a note with none.
+        "running": [("Note progress", f'bd note {bead} "{NOTE}"'), *finish, ("Hand it back", f"bd unclaim {bead}")],
         "queued": [("Start it", f"bd update {bead} --claim")],
         "done": [("Reopen it", f"bd reopen {bead}")],
     }.get(state(i, data), [])
 
+
+NOTE = "what is done, what is next"
 
 # The verb a next step asks for. `Note progress` has none: a note is its text, which a press cannot give.
 _STEPS = {"Start it": "claim", "Finish it": "close", "Hand it back": "unclaim", "Reopen it": "reopen"}

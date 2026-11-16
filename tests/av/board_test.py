@@ -268,7 +268,8 @@ def test_details_hand_over_the_bd_call_that_moves_a_task_on():
     steps = {i["id"]: [command for _, command in board._next_steps(i, data)] for i in data["issues"]}
     assert steps == {
         "p-go": ["bd update p-go --claim"],
-        "p-run": ['bd note p-run ""', 'bd close p-run --reason ""', "bd unclaim p-run"],
+        # bd refuses a note with no text, so the note comes with a stand-in to write over.
+        "p-run": ['bd note p-run "what is done, what is next"', 'bd close p-run --reason ""', "bd unclaim p-run"],
         # Nothing moves a blocked task but its blockers.
         "p-stuck": [],
         "p-done": ["bd reopen p-done"],
