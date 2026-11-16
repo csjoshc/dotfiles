@@ -1,0 +1,118 @@
+"""The beads a /todo drive leaves behind: one function per step, each saying whether it happened.
+
+The only place /todo builds a `bd` call. The projection is one-way: markdown tickets stay the record
+of a drive, and nothing here reads a bead to learn a ticket's state. A step that did not happen is
+an answer, never an exception, so a drive goes on without its beads when `bd` is missing or refuses.
+
+Every step takes its runner first: the arguments after `bd` in, (True, what bd printed) or
+(False, why not) out. `runner` is the real one; fake_beads.py is a tracker in memory that is one too.
+The module reads no clock: the caller passes the project, the time and every text.
+Calls checked against bd 1.3.4; test_beads.py runs them on the installed `bd`.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import subprocess
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+
+Runner = Callable[[list[str]], tuple[bool, str]]
+
+TIMEOUT = 15
+# The metadata key a touch writes its time to.
+TOUCHED = "todo_touched"
+# What `bd create --silent` prints: the tracker's prefix, a hash or number, and one `.n` per parent above.
+BEAD_ID = re.compile(r"[A-Za-z0-9_]+(-[A-Za-z0-9]+)+(\.\d+)*")
+
+
+@dataclass(frozen=True)
+class Step:
+    happened: bool
+    bead: str = ""  # the bead the step made, found or changed
+    reason: str = ""  # why it did not happen, in one line: bd's own words where it gave any
+
+
+def runner(project: Path) -> Runner:
+    """The runner that starts `bd` in `project`."""
+
+    def run(args: list[str]) -> tuple[bool, str]:
+        try:
+            out = subprocess.run(["bd", *args], cwd=project, capture_output=True, text=True, timeout=TIMEOUT)
+        except subprocess.TimeoutExpired:
+            return False, f"bd gave no answer in {TIMEOUT} s"
+        except OSError as err:
+            return False, f"bd did not start: {err}"
+        except UnicodeDecodeError:
+            return False, "bd's answer was not text"
+        if out.returncode:
+            said = [line.strip() for line in (out.stderr + out.stdout).splitlines() if line.strip()]
+            return False, said[0] if said else f"bd exited {out.returncode}"
+        return True, out.stdout
+
+    return run
+
+
+def epic(run: Runner, dag: str, title: str) -> Step:
+    """The plan's epic bead, the one whose `spec_id` is the DAG path: found, or made when there is none."""
+    ok, text = run(["list", "--spec", dag, "--all", "--json"])  # --all: a closed epic is still the plan's
+    if not ok:
+        return Step(False, reason=text)
+    try:
+        # --spec matches by prefix, so it also returns the epic of a plan whose path starts with this one.
+        found = [b["id"] for b in json.loads(text) if b["spec_id"] == dag and b["issue_type"] == "epic"]
+    except (ValueError, TypeError, KeyError):
+        # No epic is made on an answer that cannot be read: the plan may have one, and would get a second.
+        return Step(False, reason="bd list printed no list of beads")
+    if found:
+        return Step(True, found[0])
+    return _made(run(["create", title, "-t", "epic", "--spec-id", dag, "--silent"]))
+
+
+def ticket(run: Runner, epic_bead: str, ticket_file: str, title: str) -> Step:
+    """A new bead under the epic that names the ticket file as its `spec_id`."""
+    return _made(run(["create", title, "--parent", epic_bead, "--spec-id", ticket_file, "--silent"]))
+
+
+def claim(run: Runner, bead: str) -> Step:
+    return _did(bead, run(["update", bead, "--claim"]))
+
+
+def note(run: Runner, bead: str, text: str) -> Step:
+    return _did(bead, run(["note", bead, text]))
+
+
+def release(run: Runner, bead: str) -> Step:
+    return _did(bead, run(["unclaim", bead]))
+
+
+def close(run: Runner, bead: str, reason: str) -> Step:
+    return _did(bead, run(["close", bead, "--reason", reason]))
+
+
+def link(run: Runner, bead: str, pull: int) -> Step:
+    """The pull request the bead tracks, as the `gh-<n>` the board reads."""
+    return _did(bead, run(["update", bead, "--external-ref", f"gh-{pull}"]))
+
+
+def touch(run: Runner, bead: str, at: str) -> Step:
+    """Moves the bead's update time, which is how a claim shows it is alive. bd moves it only when a
+    field changes (a claim repeated by its holder changes none), so `at` must differ from the last touch."""
+    return _did(bead, run(["update", bead, "--set-metadata", f"{TOUCHED}={at}"]))
+
+
+def _did(bead: str, answer: tuple[bool, str]) -> Step:
+    ok, text = answer
+    return Step(True, bead) if ok else Step(False, reason=text)
+
+
+def _made(answer: tuple[bool, str]) -> Step:
+    """One create call sets the spec with the bead: a bead made without its spec could not be found again."""
+    ok, text = answer
+    if not ok:
+        return Step(False, reason=text)
+    if not BEAD_ID.fullmatch(text.strip()):
+        return Step(False, reason=f"bd create printed no bead id: {text.strip()[:80]!r}")
+    return Step(True, text.strip())

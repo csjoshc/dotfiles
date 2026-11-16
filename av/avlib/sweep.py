@@ -2,12 +2,15 @@
 
 A finding is {bead, rule, what, command}: the bead it is about ("" when it is about the tracker as a
 whole), the rule that found it, one sentence saying what is wrong, and the command to run ("" when
-the fix needs a decision). Sweep reports and runs nothing: the board shows the command to copy, and
-`av board sweep` prints it.
+the fix needs a decision). `findings` reports and runs nothing: the board shows the command to copy,
+and `av board sweep` prints it. `apply` runs the two fixes that follow from facts, through the runner
+it is given; nothing here starts a process.
 """
 
 from __future__ import annotations
 
+import shlex
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 
 LIVE = ("open", "in_progress")  # the statuses of a bead that is not finished
@@ -15,6 +18,9 @@ STALE = timedelta(days=2)  # a claim with no update for this long may be dead
 OLD = timedelta(days=90)  # closed this long ago, a bead is only weight in the export
 # `bd prune` deletes for good, and only with --force; without it the same call is a preview.
 PRUNE = f"bd prune --older-than {OLD.days}d --force"
+# The rules whose fix needs no one's decision: the pull merged, or the claim went quiet. A finished
+# parent may get more children, a missing ticket has no one fix, and a prune deletes for good.
+APPLIED = ("merged", "stale-claim")
 
 
 def _age(stamp: str | None, now: datetime) -> timedelta | None:
@@ -73,3 +79,18 @@ def findings(data: dict, now: datetime) -> list[dict]:
     if old:
         find("", "old-closed", f"{old} task{' was' if old == 1 else 's were'} closed {OLD.days} days ago or more.", PRUNE)
     return out
+
+
+def apply(found: list[dict], run: Callable[[list[str]], bool]) -> list[dict]:
+    """Run the fix of each `merged` and `stale-claim` finding that has a command; the ones bd accepted.
+    `run` takes the call as argv and says whether bd did it. A refused fix stays a finding."""
+    applied = []
+    for f in found:
+        if f["rule"] not in APPLIED or not f["command"] or not run(shlex.split(f["command"])):
+            continue
+        if f["rule"] == "stale-claim":
+            # After the release, never before: a note moves the bead's update time, so one written
+            # ahead of a refused release would hide the quiet claim from the next sweep.
+            run(["bd", "note", f["bead"], f"Released by the board: no update for {STALE.days} days."])
+        applied.append(f)
+    return applied

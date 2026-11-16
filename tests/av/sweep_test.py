@@ -115,3 +115,56 @@ def test_beads_closed_ninety_days_ago_are_counted_once():
     issues.append(_issue("p-3", status="closed", closed_at="2026-01-01T00:00:00Z"))
     [found] = sweep.findings(_data(issues), NOW)
     assert found["what"].startswith("2 ")
+
+
+def _found(bead, rule, command=""):
+    return {"bead": bead, "rule": rule, "what": "w", "command": command}
+
+
+def _runner(refuse=()):
+    """A runner that records each call it gets, and refuses the ones whose verb is in `refuse`."""
+    calls: list[list[str]] = []
+
+    def run(argv):
+        calls.append(argv)
+        return argv[1] not in refuse
+
+    return calls, run
+
+
+def test_a_merged_finding_with_a_command_is_applied():
+    merged = _found("p-1", "merged", 'bd close p-1 --reason "PR #417 merged"')
+    calls, run = _runner()
+    assert sweep.apply([merged], run) == [merged]
+    assert calls == [["bd", "close", "p-1", "--reason", "PR #417 merged"]]
+
+
+def test_a_stale_claim_is_released_with_a_note_from_the_board():
+    stale = _found("p-1", "stale-claim", "bd unclaim p-1")
+    calls, run = _runner()
+    assert sweep.apply([stale], run) == [stale]
+    [release, note] = calls
+    assert release == ["bd", "unclaim", "p-1"]
+    assert note[:3] == ["bd", "note", "p-1"] and len(note) == 4
+    assert "board" in note[3] and "2 days" in note[3]
+
+
+def test_only_the_two_safe_fixes_are_ever_run():
+    found = [
+        # Merged with something still in its way: a decision, so no command.
+        _found("p-1", "merged"),
+        _found("p-2", "parent-done", 'bd close p-2 --reason "all children closed"'),
+        _found("p-3", "missing-ticket"),
+        _found("", "old-closed", sweep.PRUNE),
+    ]
+    calls, run = _runner()
+    assert sweep.apply(found, run) == []
+    assert calls == []
+
+
+def test_a_fix_bd_refuses_is_not_applied():
+    found = [_found("p-1", "merged", 'bd close p-1 --reason "PR #417 merged"'), _found("p-2", "stale-claim", "bd unclaim p-2")]
+    calls, run = _runner(refuse=("close", "unclaim"))
+    assert sweep.apply(found, run) == []
+    # Each fix was tried once, and the release that did not happen got no note.
+    assert [argv[1:3] for argv in calls] == [["close", "p-1"], ["unclaim", "p-2"]]

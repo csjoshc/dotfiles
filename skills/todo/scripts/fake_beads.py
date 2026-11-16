@@ -1,0 +1,112 @@
+"""FakeBeads: a beads tracker in memory that is a runner for beads.py, so tests give it the same
+arguments the real `bd` gets.
+
+It answers only the calls beads.py makes and raises on any other, so a new call in beads.py fails
+its tests until the fake learns it. It refuses what bd 1.3.4 refuses, in bd's words.
+test_beads.py runs one script of every step on this and on the installed `bd` and requires the two
+exports to agree. Ids differ from bd's, which are hashes: `t-1`, and `t-1.1` for a child.
+"""
+
+from __future__ import annotations
+
+import json
+from datetime import datetime, timedelta
+
+LIVE = ("open", "in_progress")
+
+
+class FakeBeads:
+    def __init__(self, now: datetime, prefix: str = "t") -> None:
+        self.now, self.prefix = now, prefix
+        self.beads: dict[str, dict] = {}
+
+    def pass_time(self, **spent: float) -> None:
+        self.now += timedelta(**spent)
+
+    def export(self) -> str:
+        """What `bd export` prints: one bead a line."""
+        return "".join(json.dumps(b) + "\n" for b in self.beads.values())
+
+    def __call__(self, args: list[str]) -> tuple[bool, str]:
+        match args:
+            case ["list", "--spec", spec, "--all", "--json"]:
+                return True, json.dumps([b for b in self.beads.values() if b["spec_id"].startswith(spec)])
+            case ["create", title, "-t", "epic", "--spec-id", spec, "--silent"]:
+                return self._create(title, "epic", None, spec)
+            case ["create", title, "--parent", parent, "--spec-id", spec, "--silent"]:
+                return self._create(title, "task", parent, spec)
+            case ["update" | "note" | "unclaim" | "close", bead, *_] if bead not in self.beads:
+                return False, f'no issue found matching "{bead}"'
+            case ["update", bead, "--claim"]:
+                return self._claim(self.beads[bead])
+            case ["update", bead, "--external-ref", ref]:
+                return self._set(self.beads[bead], external_ref=ref)
+            case ["update", bead, "--set-metadata", pair]:
+                key, _, value = pair.partition("=")
+                return self._set(self.beads[bead], metadata={**self.beads[bead].get("metadata", {}), key: value})
+            case ["note", bead, text]:
+                return self._note(self.beads[bead], text)
+            case ["unclaim", bead]:
+                return self._unclaim(self.beads[bead])
+            case ["close", bead, "--reason", reason]:
+                return self._close(self.beads[bead], reason)
+        raise ValueError(f"FakeBeads does not know this call: bd {args!r}")
+
+    def _create(self, title: str, kind: str, parent: str | None, spec: str) -> tuple[bool, str]:
+        if not title.strip():
+            return False, "Error: title cannot be empty or whitespace-only"
+        if parent is None:
+            bead = f"{self.prefix}-{sum('.' not in b for b in self.beads) + 1}"
+        elif parent in self.beads:
+            bead = f"{parent}.{sum(_parent(b) == parent for b in self.beads.values()) + 1}"
+        else:
+            return False, f"Error: parent issue {parent} not found"
+        stamp = self.now.isoformat()
+        self.beads[bead] = {
+            "_type": "issue", "id": bead, "title": title, "spec_id": spec, "status": "open", "priority": 2,
+            "issue_type": kind, "created_at": stamp, "updated_at": stamp, "dependencies": [],
+        }  # fmt: skip
+        if parent:
+            self.beads[bead]["dependencies"].append({"issue_id": bead, "depends_on_id": parent, "type": "parent-child"})
+        return True, bead + "\n"
+
+    def _set(self, b: dict, **fields: object) -> tuple[bool, str]:
+        """bd moves a bead's update time only when a field changes."""
+        if any(b.get(k) != v for k, v in fields.items()):
+            b.update(fields, updated_at=self.now.isoformat())
+        return True, f"✓ Updated issue: {b['id']} — {b['title']}\n"
+
+    def _claim(self, b: dict) -> tuple[bool, str]:
+        if b["status"] == "closed":
+            return False, f"Error updating {b['id']}: issue not claimable: status closed"
+        if b["status"] == "open":
+            return self._set(b, status="in_progress", assignee="tester", started_at=self.now.isoformat())
+        return self._set(b)
+
+    def _note(self, b: dict, text: str) -> tuple[bool, str]:
+        if not text.strip():
+            return False, "Error: note text cannot be empty"
+        self._set(b, notes=(b.get("notes", "") + "\n" + text).strip())
+        return True, f"✓ Note added to {b['id']} — {b['title']}\n"
+
+    def _unclaim(self, b: dict) -> tuple[bool, str]:
+        if b["status"] == "closed":
+            return False, f"Error unclaiming {b['id']}: cannot unclaim closed issue {b['id']}"
+        if not b.get("assignee"):
+            return False, f"Error unclaiming {b['id']}: issue {b['id']} is not assigned"
+        del b["assignee"]
+        b.pop("started_at", None)
+        self._set(b, status="open")
+        return True, f"✓ Unclaimed {b['id']}\n"
+
+    def _close(self, b: dict, reason: str) -> tuple[bool, str]:
+        children = sum(_parent(c) == b["id"] and c["status"] in LIVE for c in self.beads.values())
+        if b["status"] in LIVE and children:
+            return False, f"cannot close {b['id']}: {children} open child issue(s); close children first or use --force to override"
+        if b["status"] in LIVE:  # a closed bead keeps its first reason
+            self._set(b, status="closed", closed_at=self.now.isoformat(), close_reason=reason)
+        return True, f"✓ Closed {b['id']} — {b['title']}: {reason}\n"
+
+
+def _parent(b: dict) -> str | None:
+    return next((d["depends_on_id"] for d in b["dependencies"] if d["type"] == "parent-child"), None)

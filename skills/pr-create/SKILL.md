@@ -156,6 +156,7 @@ Checklist:
 Title: `<type>(<scope>): <summary>`.
 Use the compact body and evidence guidance in [PR_BODY.md](PR_BODY.md).
 Keep production rollback and consequential risks visible in the body.
+Once the pull request exists for a `/todo` drive's branch, run `python3 ~/dotfiles/skills/todo/scripts/todo.py link <dag> <number>`, so the board shows it on the plan.
 
 ## Conditional Paths
 

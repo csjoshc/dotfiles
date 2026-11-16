@@ -1,0 +1,186 @@
+"""What a drive leaves in the beads tracker, on records built by hand and the tracker in fake_beads.py:
+no Git, no process.
+
+Each test puts a ticket where a verb leaves it (hand_built.py), runs the bead steps todo.main runs once
+that verb succeeded, and asks what the tracker and the ticket then hold. test_todo_git.py proves the
+wiring through main on a real repository.
+"""
+
+import importlib
+import json
+import sys
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+todo = importlib.import_module("todo")
+hand_built = importlib.import_module("hand_built")
+fake_beads = importlib.import_module("fake_beads")
+
+pytestmark = pytest.mark.pure
+
+edit, ticket = hand_built.edit, hand_built.ticket
+DAG = ".agent-local/plan/example/task-sequence.md"
+
+
+@pytest.fixture
+def root(tmp_path):
+    root = tmp_path.resolve()
+    hand_built.drive_files(root)
+    hand_built.prepare_dispatch(root)
+    return root
+
+
+@pytest.fixture
+def bd(monkeypatch) -> Any:
+    """The tracker of the drive's primary checkout, in memory."""
+    tracker = fake_beads.FakeBeads(datetime(2026, 11, 5, 12, 0, tzinfo=UTC))
+    monkeypatch.setattr(todo, "tracker", lambda project: tracker)
+    return tracker
+
+
+def fields(root, name="a"):
+    return todo.parse_ticket(ticket(root, name).read_text())
+
+
+def beads(bd):
+    return {bead["id"]: bead for bead in map(json.loads, bd.export().splitlines())}
+
+
+def dispatch(root, ticket_id="A", worker="absent"):
+    """Dispatch one ticket as the verb does once its second look agrees: the planner's change written
+    to the ticket, then the bead steps."""
+    facts = hand_built.write_facts(root, [ticket_id], {ticket_id: hand_built.worker_state(worker, root, ticket_id)})
+    changes = todo.plan_dispatch(facts, [ticket_id])
+    for change in changes:
+        change.ticket.path.write_text(todo.updated_text(change.ticket, change.updates))
+    todo.dispatch_beads(facts, changes)
+
+
+def record(root, line):
+    """Record one orchestrator line the same way."""
+    records = todo.parse_records(line)
+    facts = hand_built.write_facts(root, [item.id for item in records], {}, records=records)
+    changes = todo.plan_record(facts, records)
+    for change in changes:
+        if change.updates:
+            change.ticket.path.write_text(todo.updated_text(change.ticket, change.updates))
+    todo.record_beads(facts, changes, records)
+
+
+def drive(root):
+    """Facts of the drive on disk, as status reads them."""
+    state = hand_built.feature_state("healthy", root)
+    header, entries = todo.parse_dag((root / hand_built.DAG).read_text())
+    return todo.drive_facts(root / hand_built.DAG, header, entries, state.worktrees, state.seen)
+
+
+def test_a_dispatched_ticket_gets_a_claimed_bead_under_its_plans_epic(root, bd, capsys):
+    dispatch(root)
+    bead = fields(root)["Bead"]
+    held, (epic,) = beads(bd)[bead], [item for item in beads(bd).values() if item["issue_type"] == "epic"]
+    assert (held["status"], held["assignee"], held["spec_id"], held["title"]) == (
+        "in_progress", "tester", ".agent-local/tickets/a.md", "A: A")
+    assert held["dependencies"] == [{"issue_id": bead, "depends_on_id": epic["id"], "type": "parent-child"}]
+    assert (epic["spec_id"], epic["title"]) == (DAG, "example")
+    assert capsys.readouterr().err == ""
+
+
+def test_the_tickets_of_a_plan_share_one_epic(root, bd):
+    dispatch(root, "A")
+    dispatch(root, "B")
+    kinds = [(item["issue_type"], item["spec_id"]) for item in beads(bd).values()]
+    assert sorted(kinds) == [("epic", DAG), ("task", ".agent-local/tickets/a.md"), ("task", ".agent-local/tickets/b.md")]
+    (epic,) = [item["id"] for item in beads(bd).values() if item["issue_type"] == "epic"]
+    for name in ("a", "b"):
+        assert beads(bd)[fields(root, name)["Bead"]]["dependencies"][0]["depends_on_id"] == epic
+
+
+def test_a_ticket_dispatched_again_keeps_its_bead(root, bd, capsys):
+    dispatch(root)
+    bead = fields(root)["Bead"]
+    record(root, "STAGE A: FAILED the builder halted")
+    assert "assignee" not in beads(bd)[bead]
+    count = len(beads(bd))
+    # Dispatch refuses a FAILED ticket: putting it back to NEW is the user's decision, made by hand.
+    edit(ticket(root), 'Stage: "FAILED"', 'Stage: "NEW"')
+    dispatch(root)
+    assert fields(root)["Bead"] == bead and fields(root)["Dispatches"] == "2"
+    assert len(beads(bd)) == count and beads(bd)[bead]["status"] == "in_progress" and beads(bd)[bead]["assignee"]
+    assert capsys.readouterr().err == ""
+
+
+def test_a_failed_or_blocked_ticket_leaves_a_note_and_releases_its_bead(root, bd, capsys):
+    dispatch(root, "A")
+    dispatch(root, "B")
+    record(root, "STAGE A: FAILED the builder halted")
+    record(root, "STAGE B: BLOCKED needs a decision UNBLOCK-CHECK test -f decided")
+    failed, blocked = (beads(bd)[fields(root, name)["Bead"]] for name in ("a", "b"))
+    assert failed["notes"] == "FAILED: the builder halted"
+    assert blocked["notes"] == "BLOCKED: needs a decision UNBLOCK-CHECK test -f decided"
+    assert [(item["status"], "assignee" in item) for item in (failed, blocked)] == [("open", False)] * 2
+    # The same line again changes no ticket, and so leaves no second note.
+    record(root, "STAGE A: FAILED the builder halted")
+    assert beads(bd)[fields(root)["Bead"]]["notes"] == "FAILED: the builder halted"
+    assert capsys.readouterr().err == ""
+
+
+def test_bead_is_an_orchestrator_field_outside_the_ticket_hash(root, bd):
+    facts = drive(root)
+    before = todo.ticket_hash(facts.tickets[0])
+    dispatch(root)
+    after = drive(root).tickets[0]
+    assert after.fields["Bead"] and after.fields["Ticket-Hash"] == before == todo.ticket_hash(after)
+    # The helper's writer takes the field, and nothing else of a ticket changes with it.
+    text = todo.updated_text(after, {"Bead": "t-9"})
+    assert todo.parse_ticket(text) == {**after.fields, "Bead": "t-9"}
+    assert "Bead" in todo.OWNED_KEYS
+
+
+def four_tickets(root, bd):
+    """A drive of four: N is NEW, HELD is in flight with a bead, BARE is in flight with none, DONE is COMPLETE."""
+    dag = root / hand_built.DAG
+    dag.write_text(dag.read_text().replace("| B | - |\n", "".join(
+        f"| {name} | .agent-local/tickets/{name.lower()}.md |\n" for name in ("N", "HELD", "BARE", "DONE"))))
+    source = ticket(root).read_text()
+    epic = todo.projection().epic(bd, DAG, "example").bead
+    made = {}
+    for name, stage in (("N", "NEW"), ("HELD", "BUILD"), ("BARE", "BUILD"), ("DONE", "COMPLETE")):
+        text = source.replace("id: A", f"id: {name}").replace("Stage: NEW", f"Stage: {stage}")
+        if name in ("HELD", "DONE"):
+            made[name] = todo.projection().ticket(bd, epic, f".agent-local/tickets/{name.lower()}.md", name).bead
+            assert todo.projection().claim(bd, made[name]).happened
+            text = text.replace(f"Stage: {stage}", f"Stage: {stage}\nBead: {made[name]}")
+        ticket(root, name.lower()).write_text(text)
+    assert todo.projection().close(bd, made["DONE"], "landed").happened
+    return made
+
+
+def test_status_warns_of_a_dispatched_ticket_with_no_bead(root, bd):
+    four_tickets(root, bd)
+    lines = todo.status(drive(root)).splitlines()
+    warnings = [line for line in lines if line.startswith("WARNING:")]
+    assert warnings == ["WARNING: BARE: dispatched with no Bead, so it is not on the board; "
+                        "a dispatch gives it one (dispatch --gone once its builder is gone)"]
+    assert lines.index(warnings[0]) == 5
+    # Every other line is what status prints when BARE has a bead too.
+    edit(ticket(root, "bare"), "Stage: BUILD", "Stage: BUILD\nBead: t-1.9")
+    assert todo.status(drive(root)).splitlines() == [line for line in lines if line not in warnings]
+
+
+def test_status_touches_the_bead_of_each_ticket_in_flight(root, bd, capsys):
+    made = four_tickets(root, bd)
+    before = beads(bd)
+    bd.pass_time(hours=30)
+    facts = drive(root)
+    facts.now = bd.now.isoformat()
+    todo.touch_beads(facts)
+    after = beads(bd)
+    assert {name for name in before if after[name] != before[name]} == {made["HELD"]}
+    held = after[made["HELD"]]
+    assert held["updated_at"] == bd.now.isoformat() and (held["status"], held["assignee"]) == ("in_progress", "tester")
+    # BARE has no bead to touch; status says so on stdout, once, and the touch adds nothing.
+    assert capsys.readouterr().err == ""
