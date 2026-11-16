@@ -1,8 +1,9 @@
 // The bridge: av's script in a framed page, loaded by the tag the content port adds. It tells the
 // page's shell that it is here, which passage the user selected, which element they clicked while
 // picking, the route the page was on each time, and that Esc or the Comment key was pressed. In
-// normal use it reports a press on an ask button and the route it was made on, which only a board
-// page's shell takes. It marks the targets the shell names, in an overlay of its own.
+// normal use it reports a press on a board button and the route it was made on, which only a board
+// page's shell takes, and it passes the server's answer to a step on to the page, for the button to
+// show. It marks the targets the shell names, in an overlay of its own.
 // That is all it can do: a frame has no way to file a request, and the shell treats each message as
 // page data.
 
@@ -30,6 +31,8 @@ const NEVER_SHOWN = "script, style, noscript, template, av-overlay";
 // caps what is captured is cut to. The bridge holds no number of its own.
 let shell = null;
 let caps = null;
+// The caps of a press on a board button, which only a board's shell says: without them no press is reported.
+let press = null;
 // How the page takes clicks, as the shell says in `init` and `mode`. While picking, a click points
 // at an element and does not reach the page.
 let picking = false;
@@ -55,6 +58,7 @@ window.addEventListener("message", (event) => {
   if (type === "init") {
     shell = event.origin;
     caps = event.data.limits.args;
+    press = event.data.press ?? null;
     picking = event.data.mode === "pick";
   } else if (event.origin !== shell) {
     return;
@@ -67,6 +71,14 @@ window.addEventListener("message", (event) => {
     for (const el of [document.documentElement, overlay]) {
       if (THEMES.includes(event.data.value)) el.dataset.avTheme = event.data.value;
       else delete el.dataset.avTheme;
+    }
+  } else if (type === "answered") {
+    // What the server answered a step with. The bridge changes nothing of the page: it says so on each
+    // button of that step, and the page's own script shows it.
+    const { verb, bead, done, said } = event.data;
+    for (const button of document.querySelectorAll("[data-av-ask]")) {
+      if (button.dataset.avAsk !== verb || button.dataset.bead !== bead) continue;
+      button.dispatchEvent(new CustomEvent("av-answered", { bubbles: true, detail: { done, said } }));
     }
   } else if (type === "highlight") {
     // A target is found among what was reported, never looked for in the page again. The last
@@ -122,10 +134,10 @@ window.addEventListener("click", (event) => {
     // In normal use a press on an ask button is reported, and still reaches the page. Only a click
     // the user made: one a script dispatched is not trusted. What is read is the button's three
     // attributes and nothing else of the page.
-    const pressed = caps && event.isTrusted && event.target instanceof Element && event.target.closest("[data-av-ask]");
+    const pressed = press && event.isTrusted && event.target instanceof Element && event.target.closest("[data-av-ask]");
     if (!pressed) return;
     const held = { verb: pressed.dataset.avAsk, bead: pressed.dataset.bead ?? "", detail: pressed.dataset.detail ?? "" };
-    const ask = Object.fromEntries(Object.entries(held).map(([name, value]) => [name, value.slice(0, caps.ask[name])]));
+    const ask = Object.fromEntries(Object.entries(held).map(([name, value]) => [name, value.slice(0, press[name])]));
     // With the route the page is on: the shell takes an ask only from the file it opened.
     tell({ type: "asked", ask, route: route(caps.comment.route) });
     return;

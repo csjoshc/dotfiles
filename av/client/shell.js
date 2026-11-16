@@ -2,11 +2,12 @@
 // passage they select or an element they click. The shell of a markdown doc, of an HTML page and of
 // an app all load it. A doc's text is in the shell, and what is pointed at is read here; an HTML page
 // or an app runs in a frame on another origin, and its bridge (bridge.js) reports it from there. Only
-// this file files a request.
+// this file files a request, and only it has the server run a step of a board.
 
 import {
-  askRequest, bridgeMessage, cutPassage, drawMarks, highlightMessage, initMessage, keepsRoute, modeMessage, onMoved,
-  pickKey, pickTarget, quoteRequest, readElement, requestFor, shownText, takesAsk, themeMessage,
+  answeredMessage, askRequest, bridgeMessage, cutPassage, drawMarks, highlightMessage, initMessage, keepsRoute,
+  modeMessage, onMoved, pickKey, pickTarget, quoteRequest, readElement, requestFor, shownText, stepBody, takesAsk,
+  themeMessage,
 } from "./capture.js";
 
 // The server serves this file from /p/<signed id>/client/, so its own URL names the page it
@@ -15,9 +16,10 @@ const base = new URL("..", import.meta.url).href.replace(/\/$/, "");
 const pageId = base.slice(base.lastIndexOf("/") + 1);
 // What the server's kinds registry says about requests, carried on the tag that loads this file:
 // the caps a request is cut to, the panel's label for each kind, and the arguments that sum up what
-// a request of each kind points at, and the verbs of an ask with the text each is filed under. None
-// is defined here.
-const { limits, labels, summaries, asks } = JSON.parse(document.querySelector("script[data-av-kinds]").dataset.avKinds);
+// a request of each kind points at, and the verbs of an ask with the text each is filed under. A
+// board's page carries `steps` as well: the verbs the server runs on a press, and the caps of a
+// press's fields. None is defined here.
+const { limits, labels, summaries, asks, steps } = JSON.parse(document.querySelector("script[data-av-kinds]").dataset.avKinds);
 const statusEl = document.querySelector("#av-status");
 const entriesEl = document.querySelector("#av-entries");
 const input = document.querySelector("#av-input");
@@ -332,6 +334,28 @@ if (frame) {
   // Whether the frame holds a project's board, the page av generates: the server says so on the
   // frame, and refuses an ask filed on any other page whatever a client does.
   const board = frame.hasAttribute("data-board");
+  // What a press on a board button may hold: a step the server runs, or an ask filed for the agent.
+  const press = board && steps ? { verbs: [...steps.verbs, ...Object.keys(asks)], caps: steps.caps } : null;
+  // Has the server run the step of a press, and tells the frame what bd answered, for the pressed
+  // button to show. No request is filed: no agent is part of a step. What bd refused is also said in
+  // the panel's line, which a reload of the frame leaves where it is.
+  const run = async (step) => {
+    failedEl.hidden = true;
+    let answer;
+    try {
+      const r = await fetch(`${base}/act`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(step),
+      });
+      // An answer that is not 200 is the server's refusal, and its body the reason.
+      answer = r.ok ? await r.json() : { done: false, said: (await r.text()).trim() || `the server answered ${r.status}` };
+    } catch {
+      answer = { done: false, said: "the page server did not answer" };
+    }
+    const told = answeredMessage(frameOrigin, step, answer);
+    if (frame.contentWindow) tellFrame(told);
+    if (!told.message.done) say(`Not done (${step.verb} ${step.bead}): ${told.message.said || "bd gave no answer"}`);
+  };
   const opened = new URL(address).pathname;
   const unavailable = document.querySelector("#av-unavailable");
   // Each document the frame loads says `ready` once, around the frame's load event. A load with no
@@ -346,17 +370,20 @@ if (frame) {
     // Any window can post here. Only the frame's own window, while it holds a document of the frame's
     // origin, is the page; what it says is still page data, so bridgeMessage checks it.
     if (event.source !== frame.contentWindow || event.origin !== frameOrigin) return;
-    const message = bridgeMessage(event.data, caps, board ? asks : null);
+    const message = bridgeMessage(event.data, caps, press);
     if (!message) return;
     if (message.type === "asked") {
-      // A press on a button of the board, in normal use: filed at once, with no box and no draft.
+      // A press on a button of the board, in normal use: taken at once, with no box and no draft.
       // With the toggle on, the bridge reports that click as a pick and never as an ask.
-      // Only from the board itself: a file a link took the frame to asks for nothing.
-      if (!picking && takesAsk(message.route, opened)) file([askRequest(message, asks)], "Nothing was asked");
+      // Only from the board itself: a file a link took the frame to runs and asks for nothing.
+      if (picking || !takesAsk(message.route, opened)) return;
+      // A step is run by the server, from its verb and its bead alone. Any other verb is asked of the agent.
+      if (steps.verbs.includes(message.ask.verb)) run(stepBody(message));
+      else file([askRequest(message, asks)], "Nothing was asked");
     } else if (message.type === "ready") {
       if (waiting) { clearTimeout(waiting); waiting = 0; } else unmatched = true;
       unavailable.hidden = true;
-      tellFrame(initMessage(frameOrigin, limits, picking ? "pick" : "interact"));
+      tellFrame(initMessage(frameOrigin, limits, picking ? "pick" : "interact", press?.caps));
       tellFrame(themeMessage(frameOrigin, theme));
     } else if (message.type === "escape") {
       // Esc in the page turns the toggle off and closes no box: nothing a page says discards a comment.

@@ -12,7 +12,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 
 import pytest
-from avlib import board, claude, core, deliver, kinds, registry, render, server, subjects, threads
+from avlib import act, board, claude, core, deliver, kinds, registry, render, server, subjects, threads
 from opened import open_page
 
 pytestmark = pytest.mark.pure
@@ -1030,6 +1030,118 @@ def test_an_asks_text_is_the_one_its_verb_has(servers, tmp_path):
         ("ask", "Finish it", "p-3"),
         ("ask", "Reopen it", "p-4"),
     ]
+
+
+class Bd:
+    """A project's tracker for a step: one bead, `p-1`, and every call the runner got."""
+
+    def __init__(self, monkeypatch) -> None:
+        self.calls: list[tuple[Path, list[str]]] = []
+        self.answer = (0, "claimed p-1\n")
+        # contract: av/avlib/board.py, _bd(project, *args) -> str | None: bd's output, here of `bd export`.
+        monkeypatch.setattr(board, "_bd", lambda project, *args: json.dumps({"_type": "issue", "id": "p-1"}) + "\n")
+        # contract: av/avlib/act.py, _bd(project, argv) -> (exit status, what bd printed).
+        monkeypatch.setattr(act, "_bd", self.run)
+
+    def run(self, project: Path, argv: list[str]) -> tuple[int, str]:
+        self.calls.append((project, argv))
+        return self.answer
+
+
+STEP = {"verb": "claim", "bead": "p-1"}
+
+
+def test_a_step_posted_by_a_boards_shell_runs_in_its_project(servers, tmp_path, monkeypatch):
+    bd = Bd(monkeypatch)
+    project = tmp_path / "proj"
+    path = board_page(project)
+    signed = open_page(path)
+    status, content_type, body = page("POST", f"/p/{signed}/act", STEP, own_host(signed))
+    assert (status, content_type, json.loads(body)) == (200, "application/json", {"done": True, "said": "claimed p-1"})
+    assert bd.calls == [(project, ["bd", "update", "p-1", "--claim"])]
+    # What bd refuses is an answer too, in bd's words; whatever else the post held is no part of the call.
+    bd.answer = (1, "cannot close p-1: <b>1 open child</b>\n")
+    more = {"verb": "close", "bead": "p-1", "detail": "bd close p-1 --reason x --force", "text": "close them all"}
+    status, _, body = page("POST", f"/p/{signed}/act", more, own_host(signed))
+    assert (status, json.loads(body)) == (200, {"done": False, "said": "cannot close p-1: <b>1 open child</b>"})
+    assert bd.calls[1:] == [(project, ["bd", "close", "p-1", "--reason", "Closed from the board"])]
+    # A step files no request, and the board's client is told the steps the server runs.
+    assert not threads.Thread(deliver.canonical(str(path))).requests
+    _, _, shell = page("GET", f"/p/{signed}/", host=own_host(signed))
+    assert carried(shell.decode())["steps"] == act.CLIENT
+    # No route of the API runs one.
+    for route in ("/api/act", f"/p/{signed}/act", "/act"):
+        assert call(servers, route, {"path": str(path), **STEP})[0] in (403, 404), route
+    assert len(bd.calls) == 2
+
+
+def test_a_step_is_refused_on_a_page_that_is_not_a_board(servers, tmp_path, monkeypatch):
+    bd = Bd(monkeypatch)
+    report = tmp_path / "report.html"
+    report.write_text("<html><body><p>Sales rose.</p></body></html>")
+    named_alike = tmp_path / "site" / "board" / "index.html"
+    beside = board.page_path(tmp_path / "proj").with_name("spec-x.html")
+    for other in (named_alike, beside):
+        other.parent.mkdir(parents=True)
+        other.write_text("<html><body><p>Not a board.</p></body></html>")
+    doc = tmp_path / "plan.md"
+    doc.write_text("# Plan\n")
+    for subject in (report, named_alike, beside, doc):
+        signed = open_page(subject)
+        host = None if subject == doc else own_host(signed)
+        # The page is there and takes what any page may: the refusal below is of the step.
+        assert page("POST", f"/p/{signed}/request", comment("kept", selection="x"), host)[0] == 200
+        status, _, reason = page("POST", f"/p/{signed}/act", STEP, host)
+        assert (status, reason.strip()) == (400, b"only a board page runs a step"), subject
+    assert bd.calls == []
+
+
+def test_a_step_not_posted_by_the_pages_own_shell_runs_nothing(servers, tmp_path, monkeypatch):
+    bd = Bd(monkeypatch)
+    signed = open_page(board_page(tmp_path / "proj"))
+    host = own_host(signed)
+    name = host.partition(":")[0]
+    not_from_the_shell = {
+        "no Origin": {"Origin": None},
+        "the origin of another site": {"Origin": "http://evil.example"},
+        # Where the board's own frame is, and what a browser says of a post from it.
+        "the origin of its frame": {"Origin": f"http://{name}:{core.content_port()}"},
+        "a same-site post": {"Sec-Fetch-Site": "same-site"},
+        "no Sec-Fetch-Site": {"Sec-Fetch-Site": None},
+        "plain text": {"Content-Type": "text/plain"},
+        "a form's fields": {"Content-Type": "application/x-www-form-urlencoded"},
+        "no content type": {"Content-Type": None},
+    }
+    for what, header in not_from_the_shell.items():
+        assert page("POST", f"/p/{signed}/act", STEP, host, header)[0] == 403, what
+    # Under another host than the page's own, the shell's headers open nothing either.
+    assert page("POST", f"/p/{signed}/act", STEP)[0] == 403
+    assert bd.calls == []
+    assert page("POST", f"/p/{signed}/act", STEP, host)[0] == 200 and len(bd.calls) == 1
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"bead": "p-1"},
+        {"verb": "claim"},
+        {"verb": ["claim"], "bead": "p-1"},
+        {"verb": "claim", "bead": 1},
+        {"verb": "claim", "bead": ["p-1"]},
+        {"verb": "claim", "bead": {"id": "p-1"}},
+        ["claim", "p-1"],
+        {},
+        # Well formed, and refused by act: a verb outside the four, a bead the tracker does not hold.
+        {"verb": "merge", "bead": "p-1"},
+        {"verb": "claim", "bead": "p"},
+        {"verb": "claim", "bead": "p-1 --force"},
+    ],
+)
+def test_a_step_with_a_malformed_body_is_answered_400(servers, tmp_path, monkeypatch, body):
+    bd = Bd(monkeypatch)
+    signed = open_page(board_page(tmp_path / "proj"))
+    assert page("POST", f"/p/{signed}/act", body, own_host(signed))[0] == 400
+    assert bd.calls == []
 
 
 def carried(html: str) -> dict:

@@ -233,14 +233,16 @@ _PANEL_HTML = """
 """
 
 
-def _client(signed_id: str) -> str:
+def _client(signed_id: str, steps: dict | None = None) -> str:
     """The script tag for the client. A module, so it runs once the panel is parsed and
     can read the URL it was loaded from. The tag also carries what the client must know about
     requests, which only the kinds registry defines: the caps, the panel's labels, and the
-    arguments that sum up what a request points at, and the verbs of an ask with the text each is filed under."""
+    arguments that sum up what a request points at, and the verbs of an ask with the text each is filed under.
+    A board's page carries `steps` too: the verbs the server runs on a press and the caps of a press,
+    as act.py defines them and the server hands them over."""
     src = f"/p/{urllib.parse.quote(signed_id, safe='')}/client/shell.js"
     carried = {"limits": kinds.LIMITS, "labels": kinds.LABELS, "summaries": kinds.SUMMARIES, "asks": kinds.ASKS}
-    data = escape(json.dumps(carried))
+    data = escape(json.dumps(carried | ({"steps": steps} if steps else {})))
     return f'<script type="module" src="{src}" data-av-kinds="{data}"></script>'
 
 
@@ -249,7 +251,7 @@ def _client(signed_id: str) -> str:
 _SANDBOX = "allow-scripts allow-same-origin allow-forms allow-modals allow-downloads allow-popups"
 
 
-def _shell(title: str, subject_html: str, signed_id: str, chat: bool) -> str:
+def _shell(title: str, subject_html: str, signed_id: str, chat: bool, steps: dict | None = None) -> str:
     """The shell page around what it shows. The title is a file's name or an app's URL: text, never markup.
     Every page opens with the Comment toggle off: reading, selecting to copy and clicking are the
     page's own until `c` or the toggle says a comment is meant."""
@@ -262,7 +264,7 @@ def _shell(title: str, subject_html: str, signed_id: str, chat: bool) -> str:
 <body class="av-body">
 {subject_html}
 {panel}
-{_client(signed_id)}
+{_client(signed_id, steps)}
 """
 
 
@@ -271,14 +273,17 @@ def doc_page(title: str, body_html: str, signed_id: str, chat: bool = True) -> s
     return _shell(title, f'<main class="av-doc">{body_html}</main><div class="av-marks"></div>', signed_id, chat)
 
 
-def framed_page(title: str, address: str, signed_id: str, chat: bool = True, app: bool = False, board: bool = False) -> str:
+def framed_page(
+    title: str, address: str, signed_id: str, chat: bool = True, app: bool = False, steps: dict | None = None
+) -> str:
     """The shell of an HTML page or an app, with it in one frame. `address` is the page on the content port.
     It is in data-src, not src: the client starts the load once it listens, so it misses nothing the
     frame says. No referrer goes with the load: the shell's address holds the signed id.
     An app's frame says it holds an app, whose comments keep the route they were made on. A board's says
-    it holds a board: the one page whose buttons file an ask (server.py decides which page that is)."""
+    it holds a board: the one page whose buttons run a step or file an ask. The server decides which page
+    that is, and gives `steps` for it and no other: what act.py tells a board's client."""
     frame = (
         f'<iframe class="av-frame" title="{escape(title)}" sandbox="{_SANDBOX}" referrerpolicy="no-referrer" '
-        f'data-src="{escape(address)}"{" data-app" if app else ""}{" data-board" if board else ""}></iframe>'
+        f'data-src="{escape(address)}"{" data-app" if app else ""}{" data-board" if steps else ""}></iframe>'
     )
-    return _shell(title, frame, signed_id, chat)
+    return _shell(title, frame, signed_id, chat, steps)

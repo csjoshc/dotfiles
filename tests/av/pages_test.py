@@ -1,10 +1,12 @@
 """Page templates and rendering dispatch. Pure except the cmark-gfm cases."""
 
+import json
 import re
+from html import unescape
 from html.parser import HTMLParser
 
 import pytest
-from avlib import pages, render
+from avlib import act, pages, render
 
 pytestmark = pytest.mark.pure
 
@@ -67,10 +69,29 @@ def test_a_framed_page_has_the_panel_and_one_frame_that_cannot_move_the_top_wind
 
 
 def test_only_the_frame_of_a_board_says_it_holds_one():
-    [frame] = frames(pages.framed_page("index.html", ADDRESS, "s.ig", board=True))
+    [frame] = frames(pages.framed_page("index.html", ADDRESS, "s.ig", steps=act.CLIENT))
     assert "data-board" in frame and "data-app" not in frame
     for other in (pages.framed_page("report.html", ADDRESS, "s.ig"), pages.framed_page("app", ADDRESS, "s.ig", app=True)):
         assert "data-board" not in frames(other)[0]
+
+
+def _carried(html: str) -> dict:
+    """What a page tells its client, read where the client reads it."""
+    [data] = re.findall(r'data-av-kinds="([^"]*)"', html)
+    return json.loads(unescape(data))
+
+
+def test_a_boards_client_is_told_the_steps_the_server_runs():
+    on_board = _carried(pages.framed_page("index.html", ADDRESS, "s.ig", steps=act.CLIENT))
+    # The four verbs, and the caps a press is cut to: the table itself, written out.
+    assert on_board["steps"] == {
+        "verbs": ["claim", "close", "unclaim", "reopen"],
+        "caps": {"verb": 16, "bead": 200, "detail": 2048},
+    }
+    # No other page is told of any step.
+    others = (pages.framed_page("report.html", ADDRESS, "s.ig"), pages.framed_page("app", ADDRESS, "s.ig", app=True), pages.doc_page("t", "", "s.ig"))
+    for other in others:
+        assert "steps" not in _carried(other) and set(_carried(other)) < set(on_board)
 
 
 def test_a_framed_page_without_chat_hides_the_panel():

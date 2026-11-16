@@ -1881,16 +1881,62 @@ ASKED = 1  # the row of a page with an ask button that the test selects to learn
 
 
 def ask_button() -> tuple[str, ...]:
-    """The blocks of a test page with the board's own ask button on its first row, sized to the row, and a
-    line of text below it."""
+    """The blocks of a test page with the board's own Start it button on its first row, sized to the row, a
+    line of text below it, and the board's own script, which shows on the button what a press came to."""
     button = board._ask("claim", "p-1", "bd update p-1 --claim")
-    return f"<style>button {{ width: 200px; height: {ROW}px }}</style>", f"<div {placed(0)}>{button}</div>", line(ASKED, "Tasks")
+    sized = f"<style>button {{ width: 200px; height: {ROW}px; overflow: hidden }}</style>"
+    return sized, f"<div {placed(0)}>{button}</div>", line(ASKED, "Tasks"), f"<script>{board._JS}</script>"
+
+
+# A `bd` for the server the test starts, which is a process of its own: first on its PATH. It holds one
+# bead, p-1, and writes the directory and the arguments of every call to a file. With a file `refuses`
+# beside it, it refuses every call but `export` in that file's words.
+BD = """#!/bin/sh
+here=$(dirname "$0")
+[ "$1" = export ] && { echo '{"_type": "issue", "id": "p-1", "status": "open"}'; exit 0; }
+echo "$(pwd -P)|$*" >> "$here/calls"
+[ -f "$here/refuses" ] && { cat "$here/refuses" >&2; exit 1; }
+echo "done: $*"
+"""
 
 
 @pytest.fixture()
-def board_page(show, page, tmp_path):
+def bd(tmp_path, monkeypatch):
+    """A stub `bd` first on PATH; ask for it before the fixture that starts the server. Its `calls()` are the
+    writes that reached it, as (directory, arguments), and `refuse(words)` has it refuse from then on."""
+    bin = tmp_path / "bin"
+    bin.mkdir()
+    (bin / "bd").write_text(BD)
+    (bin / "bd").chmod(0o755)
+    monkeypatch.setenv("PATH", f"{bin}{os.pathsep}{os.environ['PATH']}")
+
+    def calls() -> list[tuple[str, str]]:
+        log = bin / "calls"
+        return [tuple(line.split("|", 1)) for line in log.read_text().splitlines()] if log.exists() else []
+
+    return SimpleNamespace(calls=calls, refuse=(bin / "refuses").write_text)
+
+
+def button_reads(page) -> str:
+    """What the button on the first row of a test page reads now: a click with the Comment toggle on points
+    at it, and the comment box says what it is about. "" while the button takes no click, as it does until
+    its step is answered. The toggle is left off, and no comment is made."""
+    comment_mode(page)
+    try:
+        click_at(page, at(0, 20))
+        if not wait_for(lambda: box_is_open(page), "the comment box to open", seconds=1, fail=False):
+            return ""
+        read = about(page)
+        page("click", "#av-comment .av-cancel")
+        return read
+    finally:
+        comment_mode(page, False)
+
+
+@pytest.fixture()
+def board_page(bd, show, page, tmp_path):
     """A project's board page, open in normal use with its bridge there: the file `av board` writes, holding
-    one ask button."""
+    one step button."""
     path = board.page_path(tmp_path / "proj")
     path.parent.mkdir(parents=True)
     path.write_text(html_page(*ask_button()))
@@ -1900,19 +1946,42 @@ def board_page(show, page, tmp_path):
     return path
 
 
-def test_a_press_on_a_board_button_files_an_ask(page, board_page):
+def test_a_press_on_a_board_button_runs_its_bd_call(page, board_page, bd, tmp_path):
     subject = deliver.canonical(str(board_page))
+    assert button_reads(page) == "Run"
     click_at(page, at(0, 20))
-    wait_for(lambda: threads.Thread(subject).requests, "the ask to be filed")
-    # One press, one request, and nothing for the user to type or send.
-    assert stays_closed(page)
+    wait_for(bd.calls, "the bd call to run")
+    # The button says what came of it.
+    wait_for(lambda: button_reads(page) == "Done", "the button to show the answer")
+    # One press, one call, in the board's project: its verb's own, whatever the button says beside it.
+    assert bd.calls() == [(str((tmp_path / "proj").resolve()), "update p-1 --claim")]
+    # No agent is part of it: nothing is filed, nothing drafted, and nothing went wrong.
+    assert threads.Thread(subject).requests == {}
     assert drafts(page) == []
-    [filed] = threads.Thread(subject).requests.values()
-    assert (filed.kind, filed.text) == ("ask", "Start it")
-    assert filed.args == {"verb": "claim", "bead": "p-1", "detail": "bd update p-1 --claim"}
-    # The panel lists it as it lists any request: its label, the bead it is about, and its text.
-    listed = wait_for(lambda: page("get", "text", "#av-entries")["text"], "the panel to list the ask")
-    assert listed.split() == ["ask", "held", "p-1", "Start", "it"]  # held: no agent is bound
+    assert page("get", "text", "#av-entries")["text"].strip() == ""
+    assert page("is", "visible", "#av-failed")["visible"] is False
+
+
+def test_a_step_bd_refuses_says_so_on_the_button_and_in_the_panel(page, board_page, bd):
+    words = "cannot claim p-1: <b>held</b> by <img src=x onerror=alert(1)> & co"
+    bd.refuse(words + "\n")
+    click_at(page, at(0, 20))
+    line_says = lambda: page("is", "visible", "#av-failed")["visible"] and page("get", "text", "#av-failed")["text"]  # noqa: E731
+    assert wait_for(line_says, "the panel to say bd refused") == f"Not done (claim p-1): {words}"
+    # As text: bd's words made no element, in the panel or on the button.
+    assert page("eval", 'document.querySelectorAll("#av-failed *").length')["result"] == 0
+    assert button_reads(page) == words
+    assert bd.calls() == [(str(board_page.parents[3].resolve()), "update p-1 --claim")]
+    assert threads.Thread(deliver.canonical(str(board_page))).requests == {}
+    # A reload of the frame, as the watcher makes when the page is written again, leaves the panel's line.
+    # Written until the frame shows it: the watcher's first pass over a new page only records its directory.
+    for change in range(8):
+        board_page.write_text(board_page.read_text() + f"<!-- written {change} -->")
+        if wait_for(lambda: button_reads(page) == "Run", "the frame to reload", seconds=3, fail=False):
+            break
+    else:
+        raise AssertionError("the frame never reloaded")
+    assert line_says() == f"Not done (claim p-1): {words}"
 
 
 # A page that says what the bridge of a board says when its button is pressed, over and over.
@@ -1922,18 +1991,21 @@ setInterval(() => { parent.postMessage({ type: "asked", ask }, "*") }, 20)
 """
 
 
-def test_a_page_that_is_not_a_board_cannot_ask(page, opened):
+def test_a_page_that_is_not_a_board_runs_no_bd_call(bd, page, opened):
+    # red-first: exempt a refusal; before a board button ran anything, no page could reach bd at all. This pins
+    # that the step route opens for no page but a board, whatever the page's script and buttons say.
     report = opened(*ask_button(), f"<script>{ASKS}</script>")
-    # In normal use, where a board's button would file its ask.
+    # In normal use, where a board's button would run its step.
     comment_mode(page, False)
     page("eval", 'window.heard = 0; window.addEventListener("message", () => { window.heard += 1 })')
     wait_for(lambda: page("eval", "window.heard")["result"] >= 50, "fifty messages to arrive")
-    # Nor does a press the user makes on a button that says it asks.
+    # Nor does a press the user makes on a button that says it runs one.
     wait_for(lambda: passage_on(page, ASKED) == "Tasks", "the page to report a selection")
     click_at(page, at(0, 20))
     assert stays_closed(page)
     assert drafts(page) == []
     assert page("is", "visible", "#av-failed")["visible"] is False
+    assert bd.calls() == []
     assert threads.Thread(deliver.canonical(str(report))).requests == {}
 
 
@@ -1965,40 +2037,42 @@ def on_a_ticket(page, board_page):
     return board_page
 
 
-def test_a_file_beside_the_board_cannot_ask_from_the_boards_frame(page, on_a_ticket):
-    # In normal use, where a press on the board's own button files its ask.
+def test_a_file_beside_the_board_runs_no_bd_call_from_the_boards_frame(page, on_a_ticket, bd):
+    # red-first: exempt a refusal; before a board button ran anything, no page could reach bd at all. This pins
+    # that a file the board's frame was taken to runs nothing through the board's shell.
+    # In normal use, where a press on the board's own button runs its step.
     page("eval", 'window.heard = 0; window.addEventListener("message", () => { window.heard += 1 })')
     wait_for(lambda: page("eval", "window.heard")["result"] >= 50, "fifty messages to arrive")
     assert stays_closed(page)
     assert drafts(page) == []
     assert page("is", "visible", "#av-failed")["visible"] is False
+    assert bd.calls() == []
     assert threads.Thread(deliver.canonical(str(on_a_ticket))).requests == {}
 
 
-def test_the_board_asks_again_once_its_frame_is_back_on_it(page, on_a_ticket):
-    subject = deliver.canonical(str(on_a_ticket))
+def test_the_board_runs_a_press_again_once_its_frame_is_back_on_it(page, on_a_ticket, bd):
     click_at(page, at(0, 20))
     wait_for(lambda: passage_on(page, ASKED) == "Tasks", "the frame to show the board again")
+    assert bd.calls() == []
     click_at(page, at(0, 20))
-    wait_for(lambda: threads.Thread(subject).requests, "the ask to be filed")
-    assert stays_closed(page)
+    wait_for(lambda: button_reads(page) == "Done", "the button to show the answer")
     # The one press, and nothing the ticket page said while the frame showed it.
-    [filed] = threads.Thread(subject).requests.values()
-    assert (filed.kind, filed.text, filed.args["bead"]) == ("ask", "Start it", "p-1")
+    assert [args for _, args in bd.calls()] == ["update p-1 --claim"]
+    assert threads.Thread(deliver.canonical(str(on_a_ticket))).requests == {}
 
 
 def test_in_comment_mode_a_click_on_an_ask_button_is_a_pick(page, board_page):
     comment_mode(page)
     click_at(page, at(0, 20))
     wait_for(lambda: box_is_open(page), "the comment box to open")
-    assert about(page) == "Ask"
-    add_comment(page, "what does this ask for?")
-    assert '"Ask"' in drafts(page)[0]
+    assert about(page) == "Run"
+    add_comment(page, "what does this run?")
+    assert '"Run"' in drafts(page)[0]
     assert stays_closed(page)
     assert threads.Thread(deliver.canonical(str(board_page))).requests == {}
 
 
-def test_the_hub_link_opens_the_repos_board(show, page, tmp_path):
+def test_the_hub_link_opens_the_repos_board(bd, show, page, tmp_path):
     # The board of a project, registered as `av board` leaves it, and the hub's own link to it on the first
     # row of a page at the hub's path: the test knows where that row is, and cannot read inside a frame.
     path = board.page_path(tmp_path / "proj")
@@ -2019,13 +2093,9 @@ def test_the_hub_link_opens_the_repos_board(show, page, tmp_path):
     tabs = wait_for(lambda: (found := page("tab", "list")["tabs"]) and len(found) == 2 and found, "a second tab")
     assert [tab["url"] for tab in tabs] == [hub_url, board_url]
     page("tab", tabs[1]["tabId"])
-    # There the board is a page of av like any other: its bridge reports a selection, and its button asks.
+    # There the board is a page of av like any other: its bridge reports a selection, and its button runs its step.
     wait_for(lambda: passage_on(page, ASKED) == "Tasks", "the board to report a selection")
     comment_mode(page, False)
     click_at(page, at(0, 20))
-    subject = deliver.canonical(str(path))
-    wait_for(lambda: threads.Thread(subject).requests, "the ask to be filed")
-    [filed] = threads.Thread(subject).requests.values()
-    assert (filed.kind, filed.args["bead"]) == ("ask", "p-1")
-    listed = wait_for(lambda: page("get", "text", "#av-entries")["text"], "the panel to list the ask")
-    assert listed.split() == ["ask", "held", "p-1", "Start", "it"]
+    wait_for(bd.calls, "the bd call to run")
+    assert bd.calls() == [(str((tmp_path / "proj").resolve()), "update p-1 --claim")]

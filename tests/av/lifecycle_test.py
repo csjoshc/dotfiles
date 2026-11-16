@@ -15,7 +15,7 @@ from html import unescape
 from pathlib import Path
 
 import pytest
-from avlib import board, pulls
+from avlib import act, board, pulls
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -223,26 +223,44 @@ def test_a_thread_of_work_from_scaffold_to_done_shows_in_the_right_view_at_each_
     assert {world.state(bead) for bead in (a, b, epic)} == {"done"}
 
 
-def test_an_ask_names_the_verb_of_the_command_beside_it(world: World):
+def test_a_press_on_each_step_does_what_the_command_beside_it_does(world: World, monkeypatch: pytest.MonkeyPatch):
     _thread(world)
-    calls = {"claim": "bd update {} --claim", "close": "bd close {} --reason", "unclaim": "bd unclaim {}", "reopen": "bd reopen {}"}
-    asked = set()
-    for move in ("", "bd update t-1.1 --claim", "three days", 'bd close t-1.1 --reason "x"', "merge", "bd update t-1.2 --claim"):
-        if move == "three days":
-            world.bd.pass_time(days=3)
-        elif move == "merge":
-            world.gh[7] = "merged"
-        elif move:
-            assert world.bd.run(move) == 0
-        for offer in world.offers():
-            if offer["ask"] == "merge":
-                # The pull to merge, as gh gave it: an open pull on a live task.
-                assert offer["detail"] == "https://example.test/pull/7" and world.gh[7] == "open"
-            elif offer["ask"]:
-                assert offer["command"].startswith(calls[offer["ask"]].format(offer["bead"])), offer
-                assert offer["detail"] == offer["command"]
-            asked.add(offer["ask"])
-    assert asked == {"", "claim", "close", "unclaim", "reopen", "merge"}
+    monkeypatch.setattr(act, "_bd", lambda project, argv: (world.bd.run(argv), ""))
+    drift = {"the pull merges": lambda w: w.gh.update({7: "merged"}), "three days pass": lambda w: w.bd.pass_time(days=3)}
+    seen, queue, pressed = {world.key()}, [(world.bd, dict(world.gh), "the scaffold")], set()
+    while queue:
+        tracker, listed, path = queue.pop(0)
+        world.bd, world.gh = tracker, listed
+        offers = [o for o in world.offers() if o["command"]]
+        for offer in offers:
+            if offer["ask"] in ("", "merge"):
+                continue
+            # Two copies of the tracker: the command beside the button on one, the press on the other.
+            by_hand, world.bd = copy.deepcopy(tracker), copy.deepcopy(tracker)
+            assert by_hand.run(offer["command"]) == 0
+            answer = act.step(world.root, offer["ask"], offer["bead"])
+            assert answer.done and world.bd.beads == by_hand.beads, f"{path} -> {offer}"
+            pressed.add((offer["label"], offer["ask"]))
+        moves = [(f"{o['label']} on {o['bead']}", o["command"]) for o in offers]
+        for what, command in [*moves, *((name, None) for name in drift)]:
+            world.bd, world.gh = copy.deepcopy(tracker), dict(listed)
+            if command is None:
+                drift[what](world)
+            else:
+                world.bd.run(command)
+            if world.key() not in seen and path.count("->") < 6:
+                seen.add(world.key())
+                queue.append((world.bd, dict(world.gh), f"{path} -> {what}"))
+    assert len(seen) > 20, "the walk should reach the thread's states, not stop at the first"
+    # Every step button and both fixes of the sweep were pressed somewhere on the way.
+    assert pressed == {
+        ("Start it", "claim"),
+        ("Finish it", "close"),
+        ("Hand it back", "unclaim"),
+        ("Reopen it", "reopen"),
+        ("sweep", "close"),
+        ("sweep", "unclaim"),
+    }
 
 
 @pytest.fixture()

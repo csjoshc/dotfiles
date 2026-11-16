@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import Any
 
 from avlib import (
+    act,
     board,
     content,
     core,
@@ -175,7 +176,7 @@ def _frame_address(signed: str, at: str) -> str:
 
 
 def _from_its_shell(handler: BaseHTTPRequestHandler) -> bool:
-    """Whether a POST to a page's filing endpoint is one the page's own shell made. Page.do_POST asks
+    """Whether a POST to a page's filing or step endpoint is one the page's own shell made. Page.do_POST asks
     after the Host header was found to be the shell's own, so the shell's origin is http://<that host>.
     A browser sets Origin and Sec-Fetch-Site itself, and no script can change them: a page in a frame,
     on the shell's hostname but another port, sends another Origin and `same-site`. A form or a beacon
@@ -373,11 +374,26 @@ class Api(_Handler):
         return {"agentConnected": True}
 
 
-def _is_board(row: str) -> bool:
-    """Whether a page's row names the board page of a project: the file `av board` writes there. The
-    server tells it by the page's subject, never by anything the page says."""
+def _board_project(row: str) -> Path | None:
+    """The project whose board page a page's row names, when it names one: the file `av board` writes
+    there. The server tells it by the page's subject, never by anything the page says."""
     subject = subjects.read(row)
-    return isinstance(subject, subjects.File) and board.is_page(Path(subject.path))
+    return board.project_of(Path(subject.path)) if isinstance(subject, subjects.File) else None
+
+
+def _is_board(row: str) -> bool:
+    return _board_project(row) is not None
+
+
+def _step(row: str, body: dict[str, Any]) -> dict[str, Any]:
+    """Have act run the step a board's shell posted, in that board's project, and answer what bd said.
+    Raises ValueError when the page is no board, and when act refuses the verb or the bead. Only the
+    verb and the bead are read: nothing else a post holds reaches act."""
+    project = _board_project(row)
+    if project is None:
+        raise ValueError("only a board page runs a step")
+    answer = act.step(project, body.get("verb"), body.get("bead"))
+    return {"done": answer.done, "said": answer.said}
 
 
 def _asks_on_a_board(row: str, items: Any) -> None:
@@ -477,7 +493,7 @@ class Page(_Handler):
                 if render.kind_of(path) == "doc":
                     return self._html(pages.doc_page(path.name, render.render_markdown(path), signed, chat))
                 at = f"/{urllib.parse.quote(path.name)}"
-                return self._html(pages.framed_page(path.name, _frame_address(signed, at), signed, chat, board=_is_board(row)))
+                return self._html(pages.framed_page(path.name, _frame_address(signed, at), signed, chat, steps=act.CLIENT if _is_board(row) else None))
             except (OSError, RuntimeError, ValueError) as e:
                 return self._reject(500, str(e))
         return self._reject(404, "not found")
@@ -498,17 +514,21 @@ class Page(_Handler):
         if not resolved:
             return
         signed, row = resolved
-        if self._rest(signed) != "/request":
+        rest = self._rest(signed)
+        if rest not in ("/request", "/act"):
             return self._reject(404, "not found")
         if not _from_its_shell(self):
-            return self._reject(403, "only the page's own shell files a request")
+            return self._reject(403, "only the page's own shell files a request or runs a step")
         subject = deliver.thread_key(row)
         try:
             body = _body(self)
-            _asks_on_a_board(row, body["requests"] if "requests" in body else [body])
-            if "requests" in body:
+            if rest == "/act":
+                result = _step(row, body)
+            elif "requests" in body:
+                _asks_on_a_board(row, body["requests"])
                 result = deliver.submit_requests(subject, body["requests"])
             else:
+                _asks_on_a_board(row, [body])
                 result = deliver.submit_request(subject, body["kind"], body["text"], body.get("args"), body.get("replyTo"))
             self.send_response(200)
             self.send_header("Content-Type", "application/json")

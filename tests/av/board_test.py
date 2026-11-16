@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import threading
 import time
 from datetime import UTC, datetime, timedelta
@@ -473,6 +474,35 @@ def test_details_offer_the_asks_for_a_task_in_its_state(tmp_path: Path, monkeypa
     assert "<span>Merge PR #417</span>" in board._detail(by_id["p-pull"], data)
     # Every command keeps its Copy, with the ask beside it.
     assert board._detail(by_id["p-run"], data).count("data-copy=") == 4  # the id and three commands
+
+
+def _buttons(html: str) -> list[tuple[str, str, str]]:
+    """The ask buttons of a piece of the page as a user meets them: (verb, what it reads, its label)."""
+    found = re.findall(r'<button [^>]*data-av-ask="([^"]+)"[^>]*aria-label="([^"]*)">([^<]*)</button>', html)
+    return [(verb, text, unescape(label)) for verb, label, text in found]
+
+
+def test_a_step_button_says_what_it_runs(tmp_path: Path, monkeypatch):
+    issues = [
+        _issue("p-go"),
+        _issue("p-run", status="in_progress", updated_at="2026-11-10T00:00:00Z", external_ref="gh-417"),
+        _issue("p-done", status="closed", closed_at="2026-11-10T00:00:00Z"),
+    ]
+    _, data = _collected(tmp_path, monkeypatch, issues, _NOON, [_pull(417)])
+    data["ready"] = {"p-go"}
+    assert {i["id"]: _buttons(board._detail(i, data)) for i in data["issues"]} == {
+        "p-go": [("claim", "Run", "Start p-go: runs bd now")],
+        "p-run": [
+            ("close", "Run", "Finish p-run: runs bd now"),
+            ("unclaim", "Run", "Hand back p-run: runs bd now"),
+            # A merge is still asked of the agent.
+            ("merge", "Ask", "Ask the agent to merge p-run"),
+        ],
+        "p-done": [("reopen", "Run", "Reopen p-done: runs bd now")],
+    }
+    # A fix on a Needs attention row is the same step, run the same way.
+    view = board._view(data, "attention", "Needs attention", set(), hidden=False)
+    assert _buttons(view) == [("unclaim", "Run", "Hand back p-run: runs bd now")]
 
 
 def test_only_findings_with_a_safe_fix_offer_an_ask(tmp_path: Path, monkeypatch):
