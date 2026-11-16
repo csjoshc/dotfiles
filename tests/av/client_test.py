@@ -582,6 +582,7 @@ def test_messages_to_the_frame_name_its_origin_and_hold_no_address_or_thread_con
     built = {
         "init": answers("initMessage", [[FRAME, limits, "pick"]])[0],
         "mode": answers("modeMessage", [[FRAME, "interact"]])[0],
+        "theme": answers("themeMessage", [[FRAME, "light"]])[0],
         "highlight": answers("highlightMessage", [[FRAME, DRAFTS]])[0],
     }
     for name, sent in built.items():
@@ -594,3 +595,4 @@ def test_messages_to_the_frame_name_its_origin_and_hold_no_address_or_thread_con
     # no address, no id, nothing of the thread.
     assert built["init"]["message"] == {"type": "init", "limits": limits, "mode": "pick"}
     assert built["mode"]["message"] == {"type": "mode", "value": "interact"}
+    assert built["theme"]["message"] == {"type": "theme", "value": "light"}

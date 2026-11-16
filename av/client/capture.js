@@ -376,6 +376,11 @@ export function modeMessage(frameOrigin, value) {
   return { message: { type: "mode", value }, origin: frameOrigin };
 }
 
+// The theme the user chose with the panel's toggle: "light", "dark", or "" for the system's.
+export function themeMessage(frameOrigin, value) {
+  return { message: { type: "theme", value }, origin: frameOrigin };
+}
+
 // The targets to mark in the page: the one of each draft, as the bridge reported it, and so of no
 // draft that was removed or sent. What the user wrote about a target is not in it.
 export function highlightMessage(frameOrigin, drafts) {
