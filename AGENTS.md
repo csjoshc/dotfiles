@@ -103,26 +103,25 @@ It also reports an edit that adds a link between top-level folders: a new loop, 
 Edit loop: run the test file you changed, `uv run pytest -q -p no:xdist <file>`; `-m pure` narrows it to in-process tests where the file has them; the root `conftest.py` fails a `pure` test that starts a process.
 Fast gate: `tests/run.sh --fast` runs every suite without the `slow` and `e2e` tiers and without the wsl and windows suites; suites run at the same time, and the target is 30 s on an M4 Max (not enforced; `--durations=30` on the pytest runs names what to tier when it drifts).
 `slow` marks a test that needs real git hooks, a tmux or mux server, a wall-clock timeout or an installer run; mark one that takes over 1 s that way.
-`--changed` keeps the slow tests of every group it selects, so a change to a path they cover still runs them; `--fast` is the explicit way to skip them.
+A test-impact unit keeps the slow tests of its file, so a change to a path they read still runs them; `--fast` is the explicit way to skip them.
 Process starts are the cost here (about 7 ms each, and spawn throughput stops scaling at 4 workers), so drive logic in-process (`DtCase.dt` does) and build fixtures once.
-Ticket loop: `tests/run.sh --changed` (`--changed=HEAD` on a branch that holds a whole plan, so earlier tickets' paths drop out) runs what `tests/suites.toml` maps the change to and leaves out the `e2e` tier (a `bootstrap.sh` run or a real external tool; `--e2e` keeps it for the selected files); this is what "the suites covering your files" means here.
-`python3 -B tests/scope.py` prints the plan in under a second.
-A new pytest file goes in its group's directory, a new top-level path needs a map entry, or `tests/repo/suites_map_test.py` fails.
+Ticket loop: `test-impact run` reruns the units whose inputs the change touched and leaves out the `e2e` tier (a `bootstrap.sh` run or a real external tool) and `timing` tests; this is what "the suites covering your files" means here.
+`test-impact stale` prints what would run and why in under a second, and `python3 -B tests/scope.py --paths <paths>` the test files that read those paths, which a ticket's `Files` must name.
+A new pytest file under `tests/`, `harness/tests/` or `skills/` is a unit at once; there is no map to add it to.
 `tests/run.sh --strict` is the full run: at most once per PR, before the merge, and only when the user asks for it (2026-11-15), as `longrun.sh start strict --serial strict:2 -- tests/run.sh --strict`: the `strict` queue runs two such jobs per host at a time (three or more full suites overlapping is what makes the tmux and lease tests flake; drop to `strict:1` if they start failing in queued runs); never run `tests/run.sh` or `--skills` inside a ticket.
 Its suites overlap, so it takes as long as the slowest (about 2.5 min).
-A test that depends on wall-clock load carries `@pytest.mark.timing` and a reason in `tests/timing-tests.toml`; `--changed` leaves it out and plain and `--strict` runs keep it (2026-11-09).
+A test that depends on wall-clock load carries `@pytest.mark.timing` and a reason in `tests/timing-tests.toml`; a test-impact unit leaves it out and `tests/run.sh` keeps it (2026-11-09).
 Narrow runs: `test-impact run` (`skills/shared/scripts/impact.py`, units in `test-impact.toml`) reruns only the units whose inputs changed: each pytest file, each test file of the iterm2 and wezterm suites (`iterm2/tests/run.sh <file>`, `wezterm/tests/run.sh <file>`; a new one needs a section there), `dt lint`, and the wsl and windows suites; the wsl suite's checks are units inside the `wsl` unit (`inside = "wsl"`), so one container run reruns only the checks whose inputs changed (`test-impact stale --inside wsl` lists them). A unit's inputs are the files its last passing run read, taken from access times, so there is no map to keep; `test-impact stale` lists what would run and why, and `test-impact radius` the files that rerun most.
-A removed or renamed file reruns every unit; most changes still start the container, since some wsl check reads two thirds of the files, but only for the checks that read the change.
+A removed or renamed file reruns every unit; a change to wsl/, skills/ or the shared libraries still starts the container, since the remaining wsl checks read them, but only for the checks that read the change.
 A test that works in a copy of the checkout takes it with `impact.copy_checkout()` and tells what it read there (`tests/bootstrap/conftest.py`); one that runs in the container goes through `tests/container/run.sh`, which tells what was read there.
 `test-impact prove` runs each unit with every file it is not recorded to read scrambled and fails one that notices; run it after changing how a test reaches its files.
 Push gate: a pre-push hook (`utils/tools/push_gate.py`) fetches origin/main and requires a non-main pushed commit to contain it (offline it warns and uses the local origin/main), then lets it through when no test-impact unit is stale for the pushed commit; otherwise it wants a finished longrun log for the pushed tree in this checkout's `.agent-local/logs`, by the rules that follow.
 A second pre-push hook prints CCD and NCCD against `origin/main` (`coupling --against origin/main`) and fails a new loop, or a rise in NCCD that comes with a new link carrying no `link-ok:` reason.
-A push whose changed paths `tests/scope.py` maps to a subset of groups needs a finished `tests/run.sh --changed=origin/main` log, which keeps those groups' slow tests; a path in `everything` or one no group covers needs `tests/run.sh --fast` (`longrun.sh start fast -- tests/run.sh --fast`), and a `--strict` log satisfies either.
+That log is of `tests/run.sh --fast` (`longrun.sh start fast -- tests/run.sh --fast`) or of `--strict`.
 A failing log counts only when every test failure is listed, with a reason, follow-up and a `review_by` date at most 30 days ahead, in `tests/known-failures.toml`; past its date an entry excuses nothing (unused, it only warns), so renew it after a re-check or remove it.
 Staged `gh pr merge` commands also require the PR head to contain its base; merges clicked in the GitHub web UI are not checked.
-Known limits: the gate reads `tests/suites.toml` from the working tree, not the pushed sha, and a `--changed` log whose selected suite skipped for a missing prerequisite still passes (a `--fast` log does not, and `--strict` turns that skip into a failure).
+A `--fast` log whose suite skipped for a missing prerequisite does not count, and `--strict` turns that skip into a failure.
 `tests/run.sh` runs everything (bootstrap, iTerm2, WezTerm, WSL, Windows, skills suites), all tiers.
-A group's `files` table lives in `tests/suites.d/<group>.toml`, not `tests/suites.toml`, so new test files do not conflict.
 Every suite ends `pass`, `fail` or `skip <suite>: <reason>`; `--strict` turns a missing-prerequisite skip (`missing: ...`) into a failure.
 `tests/live.sh` runs the installed-agent tests (`wsl/tests/*_live.py`) one module at a time, skipping a module when a tool it names is not on PATH; it is the only runner that executes them.
 The `wsl` (`wsl/tests/run.sh`) and `windows` (`windows/tests/run.ps1`) suites run natively on Linux; elsewhere they run in a throwaway Ubuntu container (`tests/container/run.sh`), one at a time across agents through a host-wide lock.
@@ -149,7 +148,7 @@ Standing rules; the history behind each is in `docs/decisions.md`.
 - No version pins or download scripts for tools Homebrew ships; declare them in the Brewfile.
 - WezTerm is the only terminal on Windows; don't propose retiring it.
 - Packs (`utils/lib/packs.sh`, `work_template/`) stay; base is generic and packs graft on.
-- No hosted CI; the push gate takes a local `tests/run.sh --changed` or `--fast` log, and the full `tests/run.sh --strict` (Linux and PowerShell parts in the container) runs on request before a merge.
+- No hosted CI; the push gate takes a commit with no stale test-impact unit, or a local `tests/run.sh --fast` log, and the full `tests/run.sh --strict` (Linux and PowerShell parts in the container) runs on request before a merge.
 - Test retirement follows [testing strategy](skills/standards/ARCHITECTURE.md#testing-strategy); cost-tiering method is in `skills/tdd/TEST_CRAFT.md#fast-suites`, measured history in `docs/decisions.md`.
 - Folder coupling: `python3 -B skills/hooks/coupling.py` prints CCD, NCCD and the cheapest way out of each cycle; a PR that moves a dependency between top-level folders states both numbers before and after ([decision](docs/decisions/testing.md#dry-026---folder-coupling-is-measured-as-nccd-with-no-stored-baseline-2026-11-15)).
 - tmux flake: `test_tmux_exit` fails about 1 run in 5 on tmux 3.4 (a dead pane's process is never reaped, so no exit status); rerun before debugging.
@@ -167,4 +166,4 @@ Standing rules; the history behind each is in `docs/decisions.md`.
 | Windows or WSL | `WINDOWS_FOOTGUNS.md`, `docs/windows.md` |
 | Set up or reconcile a machine | `BOM.md`, then `docs/setup.md` for bootstrap and drift checks |
 | After a pull, or find drift | `dt` (`dt --json` for agents); `docs/dt.md` for mode details |
-| Run tests | `tests/run.sh --changed`, then the Tests section |
+| Run tests | `test-impact run`, then the Tests section |

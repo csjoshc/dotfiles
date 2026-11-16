@@ -311,3 +311,19 @@ The windows suite is still one unit of 35 s, stale in 9 of the last 49 merges.
 Rejected:
 - A unit per check on the host: 48 container starts, one at a time.
 - Tracing each check inside one pytest run: imports are cached per process, so the second file's reads would be missing.
+
+## DRY-031 - The hand-written test map and `--changed` are gone (2026-11-15)
+
+[DRY-027](#dry-027---tests-are-selected-by-what-they-read-recorded-when-they-pass-2026-11-15) left `tests/suites.toml`, `tests/suites.d/` and `tests/run.sh --changed` in place until selection by what a test reads had been in use, so the push gate had two ways through and every new test file needed a map entry.
+With the suites split into units ([DRY-029](#dry-029---each-test-file-of-the-iterm2-and-wezterm-suites-is-a-unit-2026-11-15), [DRY-030](#dry-030---the-wsl-suites-checks-are-units-inside-the-wsl-unit-2026-11-15)), `test-impact run` was faster than `--changed` on each of seven one-line edits timed back to back, from 4.5 s against 18 s to 17 s against 66 s.
+
+**Decision:** the map goes: `tests/suites.toml`, `tests/suites.d/`, `tests/repo/suites_map_test.py`, `tests/repo/reads.py` and `tests/container/windows_reads_test.py`.
+`tests/run.sh` has no `--changed` and no `--e2e`; it runs every suite, with `--fast` or `--strict`.
+The push gate passes a commit with no stale test-impact unit, or one with a `--fast` or `--strict` log for its tree; the `--changed` log rule is gone.
+`tests/scope.py` stays as 40 lines, because `skills/todo/scripts/todo.py` asks it which tests a ticket's `Files` must name: it now answers from test-impact's records (`test-impact readers PATH...`), and leaves out a test that reads over 100 files, which is a check on the whole repo.
+
+The change removes 1,921 lines and adds 193; 828 of the removed lines are the map itself.
+
+Cost accepted: `scope.py` answers from the last passing run, so a test file that has never passed is not named.
+A ticket's builder who ran `--changed=<Base>` now runs `test-impact run`, which judges the checkout against every record and not against one base commit.
+The e2e tier runs only in `tests/run.sh` without `--fast`; `--changed --e2e` was the one narrow way to run it.
