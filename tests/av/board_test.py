@@ -286,3 +286,63 @@ def test_a_view_with_no_tasks_says_how_to_add_one():
 def test_snapshot_path_lives_next_to_the_page(tmp_path: Path):
     snap = board.page_path(tmp_path)
     assert snap.name == "index.html" and board.snapshot_path(snap).name == "snapshot.txt"
+
+
+def _tracked(tmp_path: Path, monkeypatch, issues, listed):
+    """board.collect over these issues with gh answering `listed`; the calls to gh are returned too."""
+    answers = {"export": "\n".join(json.dumps(i) for i in issues), "ready": "[]"}
+    calls: list[Path] = []
+
+    def gh(project):
+        calls.append(project)
+        return json.dumps(listed)
+
+    monkeypatch.setattr(board, "_bd", lambda project, *args: answers[args[0]])
+    monkeypatch.setattr(board.pulls, "_gh", gh)
+    got = board.collect(tmp_path, tmp_path / "out" / "index.html")
+    assert got is not None
+    return got[0], got[1], calls
+
+
+def _pull(number, state="OPEN", draft=False):
+    return {"number": number, "state": state, "isDraft": draft, "url": f"https://github.com/o/r/pull/{number}", "title": "t"}
+
+
+def test_gh_is_not_asked_when_no_bead_tracks_a_pull(tmp_path: Path, monkeypatch):
+    issues = [_issue("p-1"), _issue("p-2", external_ref="jira-9"), _issue("p-3", external_ref="gh-x")]
+    _, data, calls = _tracked(tmp_path, monkeypatch, issues, [_pull(417)])
+    assert calls == [] and data["pulls"] == {}
+    assert not (tmp_path / "out").exists()
+
+
+def test_details_link_the_pull_a_bead_tracks_and_say_its_state(tmp_path: Path, monkeypatch):
+    issues = [_issue("p-1", external_ref="gh-417"), _issue("p-2", external_ref="GH-12")]
+    _, data, calls = _tracked(tmp_path, monkeypatch, issues, [_pull(417, "MERGED"), _pull(12, draft=True)])
+    assert calls == [tmp_path]
+    assert data["pulls"]["p-1"] == {"number": 417, "state": "merged", "url": "https://github.com/o/r/pull/417"}
+    by_id = {i["id"]: i for i in data["issues"]}
+    link = '<dt>Tracks</dt><dd><a href="https://github.com/o/r/pull/{0}" target="_blank" rel="noopener">PR #{0}</a> {1}</dd>'
+    assert link.format(417, "merged") in board._detail(by_id["p-1"], data)
+    assert link.format(12, "draft") in board._detail(by_id["p-2"], data)
+
+
+def test_a_pull_that_merges_moves_the_snapshot(tmp_path: Path, monkeypatch):
+    issues = [_issue("p-1", external_ref="gh-417")]
+    before, _, _ = _tracked(tmp_path, monkeypatch, issues, [_pull(417)])
+    # Within the minute gh is not asked again, and the same answer is the same snapshot.
+    assert _tracked(tmp_path, monkeypatch, issues, [_pull(417, "MERGED")])[0] == before
+    old = (tmp_path / "out" / ".pulls.json").stat().st_mtime - 61
+    os.utime(tmp_path / "out" / ".pulls.json", (old, old))
+    after, data, _ = _tracked(tmp_path, monkeypatch, issues, [_pull(417, "MERGED")])
+    assert after != before and data["pulls"]["p-1"]["state"] == "merged"
+
+
+def test_a_ref_gh_does_not_know_is_shown_as_written(tmp_path: Path, monkeypatch):
+    issues = [_issue("p-1", external_ref="gh-999"), _issue("p-2", external_ref="jira-9")]
+    _, data, _ = _tracked(tmp_path, monkeypatch, issues, [_pull(417)])
+    by_id = {i["id"]: i for i in data["issues"]}
+    assert "<dt>Tracks</dt><dd><code>gh-999</code></dd>" in board._detail(by_id["p-1"], data)
+    assert "<dt>Tracks</dt><dd><code>jira-9</code></dd>" in board._detail(by_id["p-2"], data)
+    # Data shaped without collect (no gh answer at all) renders the same way.
+    bare = _shape(issues)
+    assert "<dt>Tracks</dt><dd><code>gh-999</code></dd>" in board._detail(bare["issues"][0], bare)

@@ -24,7 +24,7 @@ import time
 from html import escape
 from pathlib import Path
 
-from avlib import pages, render
+from avlib import pages, pulls, render
 
 POLL = 2.0  # seconds between bd reads in the watcher
 # One board per repo. Its own directory keeps the dir-mtime reload off pages for diffs.
@@ -65,14 +65,23 @@ def spec_page_name(spec: str) -> str:
     return "spec-" + re.sub(r"[^A-Za-z0-9]+", "-", spec.rsplit(".", 1)[0]).strip("-") + ".html"
 
 
-def collect(project: Path) -> tuple[str, dict] | None:
+def tracked_pulls(project: Path, issues: list[dict], cache: Path) -> dict[str, dict]:
+    """bead id -> the pull request its `gh-<number>` ref names, for the ones gh knows. No such ref, no gh call."""
+    wanted = {i["id"]: n for i in issues if (n := pulls.number(i.get("external_ref"))) is not None}
+    known = pulls.read(project, cache) if wanted else {}
+    return {bead: known[n] for bead, n in wanted.items() if n in known}
+
+
+def collect(project: Path, page: Path | None = None) -> tuple[str, dict] | None:
     """(raw snapshot, shaped data); the raw text is what a change is told from."""
     exported, ready = _bd(project, "export"), _bd(project, "ready", "--json")
     if exported is None or ready is None:
         return None
     data = shape(exported, ready)
     data["specs"] = spec_files(project, data["issues"])
+    data["pulls"] = tracked_pulls(project, data["issues"], (page or page_path(project)).with_name(pulls.CACHE))
     stamps = "".join(f"{spec} {path.stat().st_mtime_ns}\n" for spec, path in sorted(data["specs"].items()))
+    stamps += "".join(f"{bead} {p['state']} {p['url']}\n" for bead, p in sorted(data["pulls"].items()))
     return exported + ready + stamps, data
 
 
@@ -106,6 +115,7 @@ def shape(exported: str, ready: str) -> dict:
         "edges": edges,
         "layers": layers(known, edges),
         "specs": {},
+        "pulls": {},
         "prefix": _shared_prefix(known),
     }
 
@@ -380,7 +390,11 @@ def _detail(i: dict, data: dict) -> str:
             shown = f'<a href="{spec_page_name(spec)}">{shown}</a>'
         rows.append(("Ticket", shown))
     if ref := i.get("external_ref"):
-        rows.append(("Tracks", f"<code>{escape(ref)}</code>"))
+        shown = f"<code>{escape(ref)}</code>"
+        if pull := data["pulls"].get(bead):
+            # The URL is gh's own answer; the page is framed, so the pull request opens beside it.
+            shown = f'<a href="{escape(pull["url"])}" target="_blank" rel="noopener">PR #{pull["number"]}</a> {escape(pull["state"])}'
+        rows.append(("Tracks", shown))
     facts = [f"{i.get('issue_type') or 'task'} · P{i.get('priority', '?')}"]
     running = i.get("status") == "in_progress"
     if running:
@@ -818,7 +832,7 @@ def _write(path: Path, text: str) -> None:
 def refresh(project: Path, path: Path | None = None) -> Path | None:
     """Regenerate the page when the snapshot moved; the dir watcher reloads the open page."""
     path = path or page_path(project)
-    got = collect(project)
+    got = collect(project, path)
     if got is None:
         return None
     text, data = got

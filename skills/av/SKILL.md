@@ -74,6 +74,7 @@ Handle the comment as any other request, editing the source file, not the page.
 
 The board reads only. A `c`-pick on a graph node, a table row or the task details lands the bead id in the request (its `name`); answer it by acting on the bead with `bd`, not by editing the page.
 The graph and the table run in dependency order (`bd dep add <later> <earlier>`), a live parent gets a tab of its own, and the task details link the ticket file a bead names (`bd update <id> --spec-id <path.md>`).
+A bead tracks a pull request through `bd update <id> --external-ref gh-<number>`: the details link it and say whether it is open, a draft, merged or closed.
 
 The board shows only what `bd` holds, and nothing writes a bead for you. When you work on one, say so in the tracker as you go:
 
