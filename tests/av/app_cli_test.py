@@ -294,7 +294,7 @@ def test_pending_by_url_lists_the_unfinished_requests_of_the_projects_app_thread
     status, out, err = cli("message", "pending", upstream.origin)
     assert (status, err) == (0, "")
     [line] = out.splitlines()
-    assert json.loads(line) == {"id": unfinished, "kind": "chat", "status": "held", "text": "still to do"}
+    assert json.loads(line) == {"id": unfinished, "kind": "chat", "status": "held", "text": "still to do", "args": {}}
 
 
 def test_a_url_with_no_thread_in_this_project_fails_and_lists_the_threads_of_its_origin(cli, upstream, tmp_path):

@@ -997,16 +997,43 @@ def file_in_shell(signed, text) -> dict:
     return json.loads(body)
 
 
-def pending_of(port, **named) -> list[str]:
-    """The text of each request `/api/pending` lists for what `named` names: a file by `path`, an app
-    by `url` and `project`."""
+def listed_as_pending(port, **named) -> list[dict]:
+    """Each request `/api/pending` lists for what `named` names: a file by `path`, an app by `url` and
+    `project`."""
     c = http.client.HTTPConnection(core.HOST, port)
     query = urllib.parse.urlencode(named)
     c.request("GET", f"/api/pending?{query}", headers={"Authorization": f"Bearer {core.token()}"})
     answer = c.getresponse()
     body = answer.read()
     assert answer.status == 200, body
-    return [request["text"] for request in json.loads(body)["requests"]]
+    return json.loads(body)["requests"]
+
+
+def pending_of(port, **named) -> list[str]:
+    """The text of each request `/api/pending` lists."""
+    return [request["text"] for request in listed_as_pending(port, **named)]
+
+
+def test_pending_lists_each_request_with_what_it_points_at(servers, tmp_path):
+    # An agent that reads its unfinished requests after a restart has only this list: a comment's words
+    # say nothing without the passage or the element they are about.
+    subject = tmp_path / "report.html"
+    subject.write_text("<p>Sales rose.</p><button id='save'>Save</button>")
+    about_a_passage = {"selection": "Sales rose.", "prefix": "", "suffix": " Save"}
+    about_an_element = {"selector": "#save", "tag": "button", "text": "Save", "role": "button"}
+    filed = [
+        comment("Say by how much.", **about_a_passage),
+        element("Make it secondary.", **about_an_element),
+        {"kind": "chat", "text": "And thanks."},
+    ]
+    for request in filed:
+        assert call(servers, "/api/request", {"path": str(subject), **request})[0] == 200
+    listed = listed_as_pending(servers, path=str(subject))
+    assert [(request["kind"], request["text"], request["args"]) for request in listed] == [
+        ("comment", "Say by how much.", about_a_passage),
+        ("element", "Make it secondary.", about_an_element),
+        ("chat", "And thanks.", {}),
+    ]
 
 
 def test_the_shell_of_an_app_frames_it_from_the_content_port(servers, tmp_path):

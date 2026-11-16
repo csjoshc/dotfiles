@@ -216,8 +216,10 @@ def respond(subject: str, phase: str, ids: list[str], text: str | None) -> None:
 
 
 def pending(subject: str) -> list[dict[str, Any]]:
+    """Each unfinished request, with `args`: what a comment points at, which its `text` does not say.
+    An agent that asks after a restart has no delivered message to read that in."""
     th = threads.Thread(subject)
-    return [{"id": r.id, "kind": r.kind, "status": r.status, "text": r.text} for r in th.unfinished()]
+    return [{"id": r.id, "kind": r.kind, "status": r.status, "text": r.text, "args": r.args} for r in th.unfinished()]
 
 
 def handle_hook(
