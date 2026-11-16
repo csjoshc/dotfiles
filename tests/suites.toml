@@ -42,6 +42,7 @@ untested = [
   "WINDOWS_FOOTGUNS.md",
   "lua54.yml",
   "selene.toml",
+  "test-impact.toml",
 ]
 # Literal paths only e2e tests read, through a full bootstrap.sh run; `tests/run.sh --changed --e2e` runs them.
 e2e_only = []
