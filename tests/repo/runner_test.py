@@ -134,7 +134,8 @@ def test_terminating_the_runner_stops_container_suites(tmp_path):
             time.sleep(0.1)
         proc.wait(timeout=10)
     finally:
-        with contextlib.suppress(ProcessLookupError):
+        # macOS answers EPERM, not ESRCH, for a group whose members have all exited.
+        with contextlib.suppress(ProcessLookupError, PermissionError):
             os.killpg(proc.pid, signal.SIGKILL)  # a red run leaves the helper and its fake container behind
         Path(f"/tmp/dotfiles-container-gate-{uid}.lock").unlink(missing_ok=True)
 
