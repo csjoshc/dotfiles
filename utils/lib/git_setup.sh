@@ -54,8 +54,9 @@ git_global_setup() {
 # into each repo's .git/hooks; pre-commit install is safe to repeat.
 git_hooks() {
   command -v pre-commit >/dev/null || { echo "git-hooks: pre-commit not installed (brew bundle adds it)"; return; }
-  # -e, not -d: in a git worktree .git is a file pointing at the main repo.
-  [[ -f $REPO/.pre-commit-config.yaml && -e $REPO/.git ]] || return 0
+  # -e, not -d: in a git worktree .git is a file pointing at the main repo. A tar export has files but no
+  # .git and gets no hooks; the config the hooks need ships in every checkout that holds this script.
+  [[ -e $REPO/.git ]] || return 0
   echo "hook     pre-commit install in $REPO"
   (( DRY )) || (cd "$REPO" && pre-commit install --hook-type pre-commit --hook-type pre-push \
     --hook-type post-merge --hook-type post-rewrite >/dev/null)

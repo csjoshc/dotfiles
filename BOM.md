@@ -25,7 +25,7 @@ States, activation and platform limits: [drift detection](docs/dt.md).
 
 ## Tools
 
-- Bootstrap runs `brew bundle --no-upgrade --file=Brewfile`.
+- Bootstrap runs `brew bundle --no-upgrade --file=packages/Brewfile`.
   Resolve bundle failures, including conflicts with hand-installed apps; they leave setup incomplete.
   See [bootstrap setup](docs/setup.md) for upgrade behavior.
 - `mypy` 2.1.0 via `uv tool install mypy==2.1.0`; `~/.local/bin` must be on PATH before enabling the system-language pre-commit hooks.

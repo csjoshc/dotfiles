@@ -54,7 +54,7 @@ brew_shadow_status() {
       echo "SHADOW   $name resolves to $found, not $prefix/bin/$name (brew \"$formula\")"
       bad=$((bad + 1))
     done
-  done < <(sed -n 's/^brew "\([^"]*\)".*/\1/p' "$REPO/Brewfile")
+  done < <(sed -n 's/^brew "\([^"]*\)".*/\1/p' "$REPO/packages/Brewfile")
   (( bad == 0 ))
 }
 
@@ -74,9 +74,9 @@ gh_guard_status() {
 # `outdated:` line that dt shows without failing: an upgrade can wait out the 7-day rule.
 brew_bundle_status() {
   local missing listed outdated
-  missing=$(brew bundle check --no-upgrade --verbose --file="$REPO/Brewfile" 2>&1) || { echo "$missing"; return 1; }
+  missing=$(brew bundle check --no-upgrade --verbose --file="$REPO/packages/Brewfile" 2>&1) || { echo "$missing"; return 1; }
   # Brewfile names keep their tap (`tap/name`) and brew outdated may not, so compare the last part.
-  listed=$(brew bundle list --formula --cask --file="$REPO/Brewfile" 2>/dev/null | sed 's|.*/||' | sort -u)
+  listed=$(brew bundle list --formula --cask --file="$REPO/packages/Brewfile" 2>/dev/null | sed 's|.*/||' | sort -u)
   outdated=$(brew outdated --quiet 2>/dev/null | sed 's|.*/||' | sort -u | comm -12 - <(printf '%s\n' "$listed") |
     paste -sd' ' -)
   [[ -z $outdated ]] || echo "outdated: ${outdated// /, }; brew upgrade $outdated"

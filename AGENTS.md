@@ -67,7 +67,7 @@ If requirements are ambiguous or conflict, state your assumption and ask before 
   `rex/` (the opt-in Rex frontend, set up by `dt setup --rex`; its helper is `wsl/rex_commands.py`),
   `wsl/` (the Ubuntu side every Windows frontend attaches to; `bootstrap-wsl.sh` sets it up from the layers in `linux/lib` and `linux/wsl`), `windows/lib/`,
   `harness/` (the one writer of the keys this repo owns in agent configs) and `utils/lib/packs.sh` (macOS and WSL).
-- Facts, read on setup or when asked what drifted: `BOM.md`, `Brewfile`, `vscode/extensions.txt`.
+- Facts, read on setup or when asked what drifted: `BOM.md`, `packages/Brewfile`, `vscode/extensions.txt`.
 - Terminal behavior map and known gaps: `PARITY.md`.
 
 ## Rules
