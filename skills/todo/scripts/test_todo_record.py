@@ -17,6 +17,8 @@ hand_built = importlib.import_module("hand_built")
 
 pytestmark = pytest.mark.pure
 
+edit, snapshot, ticket, paths = hand_built.edit, hand_built.snapshot, hand_built.ticket, hand_built.paths
+
 TIP, SHA, EXTRA, NOW = hand_built.TIP, hand_built.SHA, hand_built.EXTRA, hand_built.NOW
 BUILT: dict[str, Any] = {"current_report": b"AC evidence\n"}
 ONE_COMMIT = "owned Worktree must contain exactly one commit past recorded Base"
@@ -31,29 +33,8 @@ def root(tmp_path):
     return root
 
 
-def paths(root):
-    """The names the expected texts are written with."""
-    return {"root": root, "worker": hand_built.worker_path(root),
-            "reports": (root / hand_built.DAG).parent / "reports"}
-
-
-def ticket(root, name="a"):
-    return root / hand_built.TICKETS / f"{name}.md"
-
-
 def fields(root, name="a"):
     return todo.parse_ticket(ticket(root, name).read_text())
-
-
-def edit(path, old, new):
-    """Replace text that must be there, so a changed fixture cannot turn a case into a no-op."""
-    text = path.read_text()
-    assert old in text
-    path.write_text(text.replace(old, new))
-
-
-def snapshot(root):
-    return {str(path.relative_to(root)): path.read_bytes() for path in root.rglob("*") if path.is_file()}
 
 
 def record(root, message, workers=None, **observed):
