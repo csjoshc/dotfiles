@@ -225,6 +225,23 @@ def test_every_check_of_the_wsl_suite_is_a_unit_inside_the_wsl_unit():
     assert len(listed.stdout.split()) > 40 and [unit["name"] for unit in inside if "name" in unit] == ["shell syntax"]
 
 
+def test_every_check_of_the_windows_suite_is_a_unit_inside_the_windows_unit():
+    # Same contract as the wsl one above, for windows/tests/run.ps1 -List. Without pwsh (a Mac runs the
+    # suite in the container) the same files are enumerated here by the patterns -List uses.
+    repo = RUN.parents[1]
+    if pwsh := shutil.which("pwsh"):
+        listed = subprocess.run([pwsh, "-NoProfile", "-File", repo / "windows/tests/run.ps1", "-List"],
+                                capture_output=True, text=True, timeout=30, check=True).stdout.split()
+    else:
+        listed = sorted(str(path.relative_to(repo)) for pattern in
+                        ("windows/tests/test_*.py", "tests/terminal/unit/test_*.py") for path in repo.glob(pattern))
+    inside = [unit for unit in tomllib.loads((repo / "test-impact.toml").read_text())["unit"]
+              if unit.get("inside") == "windows"]
+    globs = [glob for unit in inside for glob in unit.get("files", ())]
+    assert [path for path in listed if not any(fnmatch.fnmatchcase(path, glob) for glob in globs)] == []
+    assert len(listed) >= 13 and [unit["name"] for unit in inside if "name" in unit] == ["powershell syntax"]
+
+
 def test_strict_reaches_the_wezterm_suite_as_wezterm_test_strict(scoped, tmp_path):
     # tests/suites/wezterm.sh hands --strict on; the bridge check reads it to fail on a missing engine.
     repo, run_sh = scoped
