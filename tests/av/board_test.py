@@ -750,3 +750,31 @@ def test_a_board_has_one_watcher_and_a_live_pid_is_not_one(tmp_path: Path, monke
         page.unlink()
         first.join(5)
     assert not board.watch_running(tmp_path)
+
+
+def test_a_refresh_runs_no_fix_for_a_finding_that_needs_a_decision(tmp_path: Path, monkeypatch):
+    answers = _answers(monkeypatch, _issue("p-1"), _issue("p-1.1", status="closed", deps=[("p-1", "parent-child")]))
+    calls: list[tuple[str, ...]] = []
+    # red-first: exempt the board ran no fix before either; this holds the new refresh to the two safe rules
+    # Only the two reads have an answer: a write that reached the tracker would raise here.
+
+    def read(_project: Path, *args: str) -> str:
+        calls.append(args)
+        return answers[args[0]]
+
+    monkeypatch.setattr(board, "_bd", read)
+    page = board.refresh(tmp_path)
+    assert page is not None
+    assert 'bd close p-1 --reason "all children closed"' in unescape(page.read_text())
+    assert calls == [("export",), ("ready", "--json")]
+
+
+def test_the_quiet_mark_and_the_sweep_share_one_threshold(monkeypatch):
+    held = _shape([_issue("p-1", status="in_progress", updated_at="2026-11-16T09:00:00Z")])
+    held["findings"] = []
+    mark = 'hasAttribute("data-running") && s >= {}'
+    assert mark.format(2 * 86400) in board.page(held, "proj") and "no update in 2 days or more" in board.page(held, "proj")
+    monkeypatch.setattr(board.sweep, "STALE", timedelta(days=3))
+    html = board.page(held, "proj")
+    assert mark.format(3 * 86400) in html and "no update in 3 days or more" in html
+    assert mark.format(2 * 86400) not in html and "2 days" not in html

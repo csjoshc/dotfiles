@@ -4,8 +4,10 @@ Rendered like a diff page (diff.py): a generated HTML file under .agent-local/av
 directory the server's mtime watcher already reloads on change, so "live" is a detached `av board
 --watch` that rewrites it when `bd export` output changes. A graph node, a table row and the
 side panel of a task are each named by bead id: the shell's `c`-pick lands that id in the request's
-attributes, so a comment on any of them is a comment on that bead. The page reads and never writes;
-changing a bead is the agent's or `bd`'s job, not the board's.
+attributes, so a comment on any of them is a comment on that bead. The page reads and never writes.
+A refresh writes two things to the tracker, the fixes that follow from facts (`sweep.apply`): it
+closes a task whose pull merged and releases a claim gone quiet. Any other change to a bead is the
+agent's or `bd`'s job, not the board's.
 
 Order is the point of the page: `layers` puts every issue after what blocks it and after its
 parent, the graph draws that left to right, and the table lists the tasks in the same order with
@@ -60,6 +62,11 @@ def _bd(project: Path, *args: str) -> str | None:
     except (OSError, subprocess.TimeoutExpired):
         return None
     return out.stdout if out.returncode == 0 else None
+
+
+def _fix(project: Path, argv: list[str]) -> bool:
+    """Run one of the sweep's fixes, a `bd` call as argv; whether bd did it."""
+    return _bd(project, *argv[1:]) is not None
 
 
 def spec_files(project: Path, issues: list[dict]) -> dict[str, Path]:
@@ -269,7 +276,7 @@ def progress(i: dict, data: dict) -> tuple[int, int] | None:
 
 def _ago(stamp: str | None, running: bool = False) -> str:
     """A time the script words as "3h ago". `running` marks the last move of a task someone holds: the
-    script flags one that has not moved in a day."""
+    script flags one that has not moved for `sweep.STALE`."""
     if not stamp:
         return ""
     return f'<time class="ago" datetime="{escape(stamp)}"{" data-running" if running else ""}>{escape(stamp[:10])}</time>'
@@ -568,7 +575,7 @@ def page(data: dict, project_name: str) -> str:
 </aside>
 </div>
 </main>
-<script>{_AGO_JS}{_JS}</script>
+<script>{_ago_js()}{_JS}</script>
 </body>
 """
 
@@ -598,7 +605,8 @@ def spec_page(spec: str, path: Path, beads: list[str]) -> str:
 """
 
 
-# Words each `_ago` time as "3h ago". Its own script: the board and the hub both run it.
+# Words each `_ago` time as "3h ago". Its own script: the board and the hub both run it. QUIET_SECONDS and QUIET_DAYS are
+# `sweep.STALE`, filled in by `_ago_js`: the mark and the sweep's release have one threshold.
 _AGO_JS = r"""
 const UNITS = [["d", 86400], ["h", 3600], ["m", 60]];
 const ago = () => {
@@ -607,13 +615,19 @@ const ago = () => {
     const [unit, size] = UNITS.find(([, size]) => s >= size) ?? ["m", 60];
     t.textContent = s < 60 ? "just now" : Math.floor(s / size) + unit + " ago";
     t.title = new Date(t.dateTime).toLocaleString();
-    // Held, and not moved in a day: its claim may be dead (bd reclaim hands such a task back).
-    const stale = t.hasAttribute("data-running") && s > 86400;
+    // Held, and not moved for as long as the sweep waits: the next refresh releases the claim.
+    const stale = t.hasAttribute("data-running") && s >= QUIET_SECONDS;
     t.classList.toggle("orch-stale", stale);
-    if (stale) t.title += " · held, no update in over a day";
+    if (stale) t.title += " · held, no update in QUIET_DAYS days or more";
   }
 };
 """
+
+
+def _ago_js() -> str:
+    quiet = sweep.STALE
+    return _AGO_JS.replace("QUIET_SECONDS", str(int(quiet.total_seconds()))).replace("QUIET_DAYS", str(quiet.days))
+
 
 # Inlined at render: the page is one file that needs nothing beside it.
 _JS = (Path(__file__).resolve().parents[1] / "client" / "board.js").read_text()
@@ -811,10 +825,15 @@ def _write(path: Path, text: str) -> None:
         part.replace(path)
 
 
-def refresh(project: Path, path: Path | None = None) -> Path | None:
-    """Regenerate the page when the snapshot moved; the dir watcher reloads the open page."""
+def refresh(project: Path, path: Path | None = None, now: datetime | None = None) -> Path | None:
+    """Apply the sweep's two safe fixes, then regenerate the page when the snapshot moved; the dir
+    watcher reloads the open page. `now` is `collect`'s."""
     path = path or page_path(project)
-    got = collect(project, path)
+    got = collect(project, path, now)
+    # Before the snapshot is compared, and read again after: the page and the snapshot are of the
+    # tracker as the fixes left it. A fix bd refuses stays a finding and is tried on the next refresh.
+    if got is not None and sweep.apply(got[1]["findings"], lambda argv: _fix(project, argv)):
+        got = collect(project, path, now)
     if got is None:
         return None
     text, data = got
@@ -949,6 +968,6 @@ def hub(repos: list[dict], written: datetime) -> str:
 <p class="orch-hint orch-small orch-muted">Written {_ago(written.isoformat())}, and not kept current: <code>av board --all</code> writes it again.</p>
 </section>
 </main>
-<script>{_AGO_JS}ago(); setInterval(ago, 60000);</script>
+<script>{_ago_js()}ago(); setInterval(ago, 60000);</script>
 </body>
 """

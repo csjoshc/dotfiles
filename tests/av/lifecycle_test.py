@@ -243,3 +243,89 @@ def test_an_ask_names_the_verb_of_the_command_beside_it(world: World):
                 assert offer["detail"] == offer["command"]
             asked.add(offer["ask"])
     assert asked == {"", "claim", "close", "unclaim", "reopen", "merge"}
+
+
+@pytest.fixture()
+def fixes(world: World, monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
+    """The board's own fixes run on the world's tracker; every call that reached it, in order."""
+    calls: list[list[str]] = []
+
+    def fix(_project: Path, argv: list[str]) -> bool:
+        calls.append(argv)
+        return world.bd.run(argv) == 0
+
+    monkeypatch.setattr(board, "_fix", fix)
+    return calls
+
+
+def _refreshed(world: World) -> str:
+    """The page a refresh at the tracker's time writes."""
+    path = board.refresh(world.root, world.root / "board" / "index.html", world.bd.now)
+    assert path is not None
+    return path.read_text()
+
+
+def _attention(html: str) -> str:
+    view = re.search(r'<div class="orch-view" data-run="attention".*?</table>', html, re.S)
+    return view[0] if view else ""
+
+
+def _shown(html: str, bead: str) -> str:
+    """The state the page's details give a task."""
+    detail = re.search(rf'<article class="orch-detail" id="b-{re.escape(bead)}".*?</article>', html, re.S)
+    assert detail is not None
+    return re.findall(r'data-state="([a-z]+)"', detail[0])[0]
+
+
+def test_a_refresh_closes_a_task_whose_pull_merged(world: World, fixes):
+    task = world.bd.create("one task", external_ref="gh-7")
+    world.bd.run(f"bd update {task} --claim")
+    world.gh[7] = "merged"
+    html = _refreshed(world)
+    assert fixes == [["bd", "close", task, "--reason", "PR #7 merged"]]
+    assert world.bd.beads[task]["status"] == "closed"
+    # The page is of the tracker after the fix: the task is done and nothing needs attention.
+    assert _shown(html, task) == "done" and _attention(html) == ""
+    assert world.state(task) == "done" and world.findings() == []
+
+
+def test_a_refresh_releases_a_claim_quiet_for_two_days(world: World, fixes):
+    quiet, fresh = world.bd.create("quiet"), world.bd.create("fresh")
+    world.bd.run(f"bd update {quiet} --claim")
+    world.bd.pass_time(days=1)
+    world.bd.run(f"bd update {fresh} --claim")
+    world.bd.pass_time(days=1)
+    html = _refreshed(world)
+    assert [argv[1:3] for argv in fixes] == [["unclaim", quiet], ["note", quiet]]
+    assert "board" in world.bd.beads[quiet]["notes"] and "notes" not in world.bd.beads[fresh]
+    assert (world.state(quiet), world.state(fresh)) == ("ready", "running")
+    assert (_shown(html, quiet), _shown(html, fresh)) == ("ready", "running") and _attention(html) == ""
+
+
+def test_a_refresh_leaves_a_merged_task_that_something_still_keeps_open(world: World, fixes):
+    names = _thread(world)  # b waits on a and tracks pull 7; the parent tracks pull 8
+    world.bd.beads[names["epic"]]["external_ref"] = "gh-8"
+    world.gh.update({7: "merged", 8: "merged"})
+    before = copy.deepcopy(world.bd.beads)
+    html = _refreshed(world)
+    assert fixes == [] and world.bd.beads == before
+    view = _attention(html)
+    assert all(f'data-task="{names[held]}"' in view for held in ("epic", "b")) and view.count("Needs a decision") == 2
+
+
+def test_a_fix_the_tracker_refuses_stays_a_finding(world: World, monkeypatch: pytest.MonkeyPatch):
+    task = world.bd.create("one task", external_ref="gh-7")
+    world.gh[7] = "merged"
+    asked: list[list[str]] = []
+
+    def refuse(_project: Path, argv: list[str]) -> bool:
+        asked.append(argv)
+        return False
+
+    monkeypatch.setattr(board, "_fix", refuse)
+    for _ in range(2):
+        view = _attention(_refreshed(world))
+        assert f'data-task="{task}"' in view and "PR #7 merged" in unescape(view)
+        assert world.bd.beads[task]["status"] == "open"
+    # No memory of the refusal: the same close is asked for on each refresh.
+    assert asked == [["bd", "close", task, "--reason", "PR #7 merged"]] * 2

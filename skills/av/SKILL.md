@@ -72,13 +72,16 @@ Handle the comment as any other request, editing the source file, not the page.
 
 `av board` renders the repo's beads issues as a page and opens it; a watcher rewrites it on `bd` changes, so the page stays current while it's open.
 
-The board reads only: an `Ask` button beside a next step or a finding files a request to you (Handle requests), and writes nothing itself. A `c`-pick on a graph node, a table row or the task details lands the bead id in the request (its `name`); answer it by acting on the bead with `bd`, not by editing the page.
+The page reads only: an `Ask` button beside a next step or a finding files a request to you (Handle requests), and writes nothing itself. A `c`-pick on a graph node, a table row or the task details lands the bead id in the request (its `name`); answer it by acting on the bead with `bd`, not by editing the page.
 The graph and the table run in dependency order (`bd dep add <later> <earlier>`), a live parent gets a tab of its own, and the task details link the ticket file a bead names (`bd update <id> --spec-id <path.md>`).
 A bead tracks a pull request through `bd update <id> --external-ref gh-<number>`: the details link it and say whether it is open, a draft, merged or closed.
 
 `av board sweep` prints what on the board needs attention, one finding per line as `<bead or ->`, the rule and `<bd command or ->`, separated by tabs (`--json` adds the sentence saying what is wrong); the board lists the same findings under Needs attention.
 The rules: a live bead whose pull request merged, a claim with no update for 2 days, a live parent whose children are all closed, a `spec_id` naming a `.md` file that is not there, and beads closed 90 days ago or more.
-Sweep runs nothing. For a finding with a command, run the command; for one without (`-`), ask the user what to do. The `bd prune` command deletes beads for good: run it only when the user says so.
+`av board sweep` runs nothing. For a finding with a command, run the command; for one without (`-`), ask the user what to do. The `bd prune` command deletes beads for good: run it only when the user says so.
+The board applies two of the fixes on its own, each time it is refreshed (every `av board`, and the watcher while the page is open): it closes a live bead whose pull request merged and that nothing keeps open, and it releases a claim with no update for 2 days.
+The bead says so: the close reason names the pull request (`PR #<number> merged`), and a released bead gets a note that the board released it. `bd reopen <id>` undoes the close and a new claim (`bd update <id> --claim`) the release; a note on a bead you still hold keeps its claim.
+A fix `bd` refuses stays a finding, and so does every other rule.
 
 `av board --all` opens the hub: one row for each repo whose board av has opened, with its task counts by state, its findings, its last update and a link to that board; it is written when the command runs, is not kept current, and has no `Ask` buttons.
 
