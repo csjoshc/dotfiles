@@ -554,6 +554,28 @@ def test_a_highlighted_target_is_the_one_the_bridge_reported(answers):
     assert same == [n == m for n in range(3) for m in range(3)]
 
 
+def test_a_phase_quotes_the_comment_and_where_it_pointed(answers):
+    from avlib import kinds
+
+    quote = lambda request: answers("quoteRequest", [[request, kinds.SUMMARIES]])[0]  # noqa: E731
+    picked_msg = {**PICKED, "route": "/app"}
+    element = answers("requestFor", [[picked_msg]])[0]
+    element["text"] = "make\n\n  it wider"  # newlines collapse into one line of the quote
+    # The summary names the element's text; inside, the heading and the route still say where it sat.
+    assert quote(element) == '"make it wider" — Save changes · form "Profile" · Account · /app'
+    comment = answers("requestFor", [[{**SELECTED, "route": "/app"}]])[0]
+    assert quote({**comment, "text": "what?"}) == '"what?" — the passage · /app'
+    assert quote({"kind": "chat", "args": {}, "text": "hi"}) == '"hi"'
+    # A long comment is cut, and the same place said twice is said once.
+    long_text = "x" * 300
+    clipped = quote({**element, "text": long_text})
+    assert clipped.startswith('"' + "x" * 159 + "…") and clipped.endswith("· /app")
+    assert quote({"kind": "element", "args": {
+        "selector": "a", "label": "a", "route": "/app", "inside": "/app",
+        "heading": "h1", "description": "",
+    }, "text": "go"}) == '"go" — a · /app · h1'
+
+
 def test_messages_to_the_frame_name_its_origin_and_hold_no_address_or_thread_content(answers):
     limits = {"text": 10_000, "requests": 50, "args": ARGS}
     # Every message the shell builds for its frame.
