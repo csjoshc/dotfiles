@@ -1,4 +1,5 @@
 """Private Linux layers: real files/Git on a copy of the checkout; only external sync/hook boundaries stubbed."""
+import importlib.util
 import json
 import os
 import shlex
@@ -14,21 +15,20 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests"))
 from skills_stub import install_step, pin_stub_skill  # noqa: E402
 
+_spec = importlib.util.spec_from_file_location("impact", ROOT / "skills/shared/scripts/impact.py")
+assert _spec and _spec.loader
+impact = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(impact)
+
 
 def copy_checkout(dst: Path) -> list[str]:
     """What git sees of the checkout (tracked and untracked, not ignored) as a repo of its own, with
     skills/.metadata.json pinned to the stub skill; returns the pinned names."""
-    listing = subprocess.run(["git", "-C", str(ROOT), "ls-files", "-coz", "--exclude-standard"], check=True,
-                             capture_output=True).stdout
-    for rel in filter(None, listing.decode().split("\0")):
-        src = ROOT / rel
-        if not os.path.lexists(src):
-            continue  # deleted but still in the index
-        (dst / rel).parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(src, dst / rel, follow_symlinks=False)
+    impact.copy_checkout(ROOT, dst)
     # linux_git_hooks installs only into a checkout, and utils/lib/skills.sh asks git what it tracks.
     subprocess.run(["git", "-C", str(dst), "init", "-q"], check=True, capture_output=True,
                    env=dict(os.environ, GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull))
+    impact.mark_unread(ROOT, dst)  # from here on test-impact counts a read in the copy
     return pin_stub_skill(dst)
 
 
@@ -44,6 +44,8 @@ class LayersTests(unittest.TestCase):
         cls.addClassCleanup(tmp.cleanup)
         cls.repo = Path(tmp.name) / "repo"
         cls.pinned = copy_checkout(cls.repo)
+        # Before the copy goes: test-impact is told which of its files these tests read.
+        cls.addClassCleanup(impact.report_reads, ROOT, cls.repo)
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory(prefix="bootstrap layers ")

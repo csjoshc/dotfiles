@@ -199,3 +199,51 @@ Rejected:
 - Selecting from the static reads of `coupling.py`: too wide, as above, and blind to paths built at run time.
 - pytest-testmon: Python only, and blind to a script run as a subprocess ([DRY-025](#dry-025---the-full-run-is-on-request-pushes-gate-on-the-changed-scope-or-the-fast-tier-2026-11-15)).
 - A file-system tracer (`fs_usage`, `dtruss`, `strace`): needs root on macOS.
+
+## DRY-028 - A unit's record is proved by scrambling what it does not list (2026-11-15)
+
+[DRY-027](#dry-027---tests-are-selected-by-what-they-read-recorded-when-they-pass-2026-11-15) takes a unit's inputs from the access times in its clone.
+Nothing checked that a record was complete beyond 24 emptied files, and a record that lacks an input keeps its unit skipped when that input changes.
+`test-impact prove` now checks every record, and its first run found three kinds of read that left no trace:
+
+- A cache left in the clone. A test that starts Python with an environment of its own wrote `__pycache__` into the clone, and the next unit's import was answered from it: `tests/bootstrap/secrets_cli_test.py` had no record of `bin/secrets_advice.py`.
+- A second container. The wezterm suite's bridge section runs in one, and only the wsl and windows units reported what a container read; no unit listed `tests/container/Dockerfile`.
+- A skip. A suite that skips for a missing app or engine exits 0, so its unit was recorded as passed.
+
+Two more made records wide, not short.
+A test that copies the checkout read every file (`tests/bootstrap/conftest.py`, `wsl/tests/test_layers.py`), so three units were stale on any change.
+On macOS a file that was written, renamed into place or mapped into memory has its access time moved again up to a second later, which gave units git's index and stray files as inputs.
+
+**Decision:** `test-impact prove` runs each unit in a clone where every file its record does not list holds text no test can use, committed, so a copy or an archive taken from git holds it too; the unit must pass and read none of them.
+The clone's HEAD holds every file, uncommitted ones included, and `$TEST_IMPACT_ROOT` names the clone to the unit.
+A test that works in a copy takes it from git (`copy_checkout()`, which reads no file), marks it once it is set up, and tells what was read in it before it goes; a file the test wrote there counts as read.
+`tests/container/run.sh` traces every run on the clone and tells what was read in the container and what the image is built from; `tests/container/traced.sh` is gone.
+What a unit leaves in its clone is removed before the next unit, ignored files too, except what `keep` names (`.venv`).
+A unit starts 1.25 s after a file in its clone was last written or git's index last read (macOS only), and the tool calls no git command between units.
+Records are kept per way of tracing: the trace's version, `[env]` and `keep` are part of their key, so a record an older trace made is never read.
+The suites run under `--strict`, and the slowest unit starts first.
+
+Measured on this machine (M4 Max) under load from other sessions (load average 6 to 18 on 16 cores); the estimates use one table of seconds per unit, so they differ only in what is stale:
+
+| | Before | After |
+|---|---|---|
+| `prove`, 146 units | 5 unproved once the check existed | 146 proved |
+| Inputs of `tests/bootstrap/layers_test.py` | 1,247 | 52 |
+| Inputs of the `windows` unit | 84, with the list of file names | 95, without it |
+| One-file edit, estimated over every file: median | 23 s | 21 s |
+| One-file edit: files that need no Docker | 0 of 1,034 | 229 of 1,033 |
+| One-file edit: files under 5 s | 0 | 192 |
+| Replay of the last 60 merges, estimated: median, mean | 89 s, 108 s | 62 s, 91 s |
+| Replay: merges that need Docker | 60 | 56 |
+| An edit to `docs/dt.md`, timed | 27 s or more (the `wsl` unit) | 4.6 s |
+| An edit to `av/avlib/pages.py`, timed | 30 s | 23 s |
+
+Cost accepted: each run waits 1.25 s once on macOS, and `prove` takes as long as a run of everything (285 s here).
+The `wsl` unit still reads 687 of 1,033 files (`test_config.py` runs `bootstrap-wsl.sh` over `skills/`, `test_shell.py` copies nine folders, one test parses every Python file), so most changes rerun it; the wezterm suite is one 60 s unit that a new file anywhere reruns, because one section starts a shell whose prompt asks git for the status.
+Splitting both into units per test file is the next change.
+Not proved: a dependency on a file's existence alone, which is why a removed or renamed file still reruns every unit.
+
+Rejected:
+- Putting a file's access time back after copying it: with xdist in the wsl suite, that erases a read another worker made in between.
+- A copy made of hard links, so a read in the copy shows on the file: a write in the copy would land in the checkout.
+- Counting the two extra variables as caller state (`tests/caller_env.txt`): the sandbox fixture needs `TEST_IMPACT_ROOT` to tell the clone from a repository a test made, so `tests/repo/caller_env_test.py` lists it as no location of the caller's.

@@ -12,8 +12,21 @@ file exists, or links to it), so a file that is removed or renamed reruns every 
 Not seen: anything outside the checkout (tool versions, the network, the clock), and a read that a cache
 answers. Turn such caches off under [env]; a full run stays the backstop.
 
+Two kinds of test read files where access times in the clone do not show it, and each has to say so.
+A unit's command finds the clone in $TEST_IMPACT_ROOT, and the file to say it in in $TEST_IMPACT_READS:
+- One that runs elsewhere (a container): it writes the paths it read there, one per line (`dir/` for a
+  directory it listed, `:names` for git's index), to that file.
+- One that works in a copy of the checkout: the clone's HEAD holds every file, uncommitted ones too, so the
+  copy can come from git (`git archive HEAD`), which reads none of them; what is then read in the copy has to
+  be told. `test-impact copy DIR` makes such a copy and `test-impact reads DIR` tells, before the copy is
+  removed; in Python, copy_checkout(), mark_unread() and report_reads() here.
+`test-impact prove` checks all of this: it runs each unit with every file its record does not list replaced
+by text no test can use, and the unit must pass without reading one of them.
+
 test-impact.toml at the root of the repo:
   jobs = 4                        # clones that run units at the same time
+  keep = [".venv"]                # what a unit may leave in its clone for the next one; anything else it leaves is
+                                  # removed, since a cache (a .pyc) answers a read without the file being read
   [env]                           # set for every unit; {scratch}, here and in `run`, is a directory made for that one run
   PYTHONPYCACHEPREFIX = "{scratch}/pyc"   # a cached .pyc answers an import without the source being read
   [[unit]]
@@ -23,16 +36,20 @@ test-impact.toml at the root of the repo:
   [[unit]]
   name = "lint"
   run = "make lint"
-A command that runs its tests in a sandbox of its own (a container) writes the paths they read, one per
-line, to the file $TEST_IMPACT_READS names.
 
-test-impact run [--all] [UNIT...]  run the stale units, or every one with --all; exit 1 when a unit fails
+test-impact run [--all] [UNIT...]  run the stale units, the slowest first, or every one with --all; exit 1
+                                   when a unit fails
 test-impact stale [--tree REV]     the stale units, each with the first input that changed; with --tree, for
                                    that commit and its own test-impact.toml (what a push gate asks)
 test-impact why UNIT               every input of one unit that changed
 test-impact inputs UNIT            what its last passing run read
 test-impact radius                 how many units a change to one file reruns, and the files that rerun most
-Records live under the repo's git directory (test-impact/), shared by its worktrees.
+test-impact prove [UNIT...]        rerun each unit with the files it is not recorded to read scrambled; exit 1
+                                   when one fails or reads one of them, so its record misses an input
+test-impact copy DIR               a copy of the checkout for a test to work in (see above)
+test-impact reads DIR              tell which files of that copy were read
+Records live under the repo's git directory (test-impact/), shared by its worktrees; a change to [env] or
+`keep` starts them over, since it changes what a trace can see.
 """
 from __future__ import annotations
 
@@ -59,6 +76,14 @@ CONFIG = "test-impact.toml"
 OLD = 946684800  # 2000-01-01: a read moves an access time that is older than the modification time
 NAMES = ":names"  # the input that stands for the list of file names, for a unit that read git's index
 KEPT = 8  # passing records kept per unit, so switching between branches does not rerun what passed there
+TRACE = 2  # raise it when the trace sees a kind of read it missed before: every record made until then is dropped
+BASE = "refs/test-impact/base"  # in a clone: the checkout's commit, under the commit of its uncommitted files
+# On macOS a file that was written, put in place by a rename, or mapped into memory (git maps its index) has
+# its access time moved once more, up to about a second later (measured on APFS: 1.03 s at most), which would
+# read as the next unit's doing. So a unit waits this long after such a file was last touched. Linux moves the
+# time when the file is read and not again.
+SETTLE = 1.25 if sys.platform == "darwin" else 0.0
+SCRAMBLED = b"\0test-impact prove: this file is not an input of the unit under proof\n"
 
 
 def git(root: Path, *args: str) -> str:
@@ -122,14 +147,18 @@ def units(config: dict, files: list[str]) -> dict[str, str]:
 class Store:
     """The passing records of each unit: what it read, with the hash each input had."""
 
-    def __init__(self, root: Path) -> None:
+    def __init__(self, root: Path, config: dict) -> None:
         self.dir = (root / git(root, "rev-parse", "--git-common-dir").strip()).resolve() / "test-impact"
         (self.dir / "records").mkdir(parents=True, exist_ok=True)
         (self.dir / ".metadata_never_index").touch()  # Spotlight reads what it indexes, which would count as a read
         self.gone: dict[str, list[str]] = {}
+        # A record holds only for the way it was traced: one made before a cache was turned off under [env],
+        # or by an older trace that missed a kind of read, lacks inputs, and would keep its unit skipped.
+        self.traced = json.dumps([TRACE, config.get("env", {}), config.get("keep", [])], sort_keys=True)
 
     def path(self, name: str, command: str) -> Path:
-        return self.dir / "records" / (hashlib.blake2b(f"{name}\0{command}".encode(), digest_size=10).hexdigest() + ".json")
+        key = f"{self.traced}\0{name}\0{command}"
+        return self.dir / "records" / (hashlib.blake2b(key.encode(), digest_size=10).hexdigest() + ".json")
 
     def records(self, name: str, command: str) -> list[dict]:
         try:
@@ -183,23 +212,55 @@ def times_move(folder: Path) -> bool:
         return os.stat(probe.name).st_atime > OLD + 1
 
 
-def sync(slot: Path, root: Path, files: list[str]) -> None:
-    """Make the clone at `slot` match the checkout: its commit, its refs, and every uncommitted file."""
+def commit_all(slot: Path, message: str) -> None:
+    """Commit what the clone holds beyond its HEAD, with no hook, signature or identity of the machine's."""
+    git(slot, "add", "-A")
+    if git(slot, "status", "--porcelain"):
+        git(slot, "-c", "user.name=test-impact", "-c", "user.email=test-impact@localhost", "-c", "commit.gpgsign=false",
+            "-c", "core.hooksPath=/dev/null", "commit", "-q", "--no-verify", "-m", message)
+
+
+def sweep(slot: Path, names: set[str], keep: list[str]) -> None:
+    """Remove from the clone what is not a file of the checkout, ignored files too: a cache one unit left
+    (a .pyc) would answer the next unit's read with no file being read. `keep` names what may stay."""
+    folders = {str(parent) for name in names for parent in Path(name).parents}
+    for folder, subfolders, files in os.walk(slot):
+        inside = Path(folder).relative_to(slot)
+        for name in [*subfolders, *files]:
+            path = (inside / name).as_posix()
+            if path == ".git" or any(fnmatch.fnmatchcase(path, glob) for glob in keep):
+                subfolders[:] = [sub for sub in subfolders if sub != name]
+            elif path not in names and path not in folders:  # a tracked link to a directory is a name
+                target = slot / path
+                shutil.rmtree(target) if target.is_dir() and not target.is_symlink() else target.unlink()
+                subfolders[:] = [sub for sub in subfolders if sub != name]
+
+
+def sync(slot: Path, root: Path, files: list[str], keep: list[str]) -> None:
+    """Make the clone at `slot` match the checkout: its commit, its refs, and every uncommitted file, which a
+    commit on top holds, so that a unit can take any file from git (`git archive HEAD`) without reading it."""
     fresh = not (slot / ".git").exists()
     if fresh:
         slot.parent.mkdir(parents=True, exist_ok=True)
-        subprocess.run(["git", "clone", "-q", "--shared", "--no-checkout", str(root), str(slot)], check=True)
+        # No template: the machine's hooks have no place in a clone that only runs tests.
+        subprocess.run(["git", "clone", "-q", "--shared", "--no-checkout", "--template=", str(root), str(slot)], check=True)
         # A reset access time moves the change time, and git would read every file to see what changed.
         git(slot, "config", "core.trustctime", "false")
         # Background maintenance after a fetch or a checkout reads the index while a unit is being traced.
         git(slot, "config", "gc.auto", "0")
         git(slot, "config", "maintenance.auto", "false")
     head = git(root, "rev-parse", "HEAD").strip()
-    moved = fresh or git(slot, "rev-parse", "HEAD").strip() != head
+    was = subprocess.run(["git", "-C", str(slot), "rev-parse", "-q", "--verify", BASE], capture_output=True, text=True, check=False)
+    moved = fresh or was.stdout.strip() != head
     common = (root / git(root, "rev-parse", "--git-common-dir").strip()).resolve()
     git(slot, "fetch", "-q", "--no-tags", str(common), "+refs/remotes/origin/*:refs/remotes/origin/*")
-    git(slot, "checkout", "-q", "-f", "--detach", head)
-    git(slot, "clean", "-q", "-fd")
+    if moved:
+        git(slot, "checkout", "-q", "-f", "--detach", head)
+        git(slot, "update-ref", BASE, head)
+    else:
+        git(slot, "reset", "-q", "--soft", head)  # the last run's commit on top goes; its files stay to be compared
+    sweep(slot, set(files), keep)
+    newest = time.time() if moved else 0.0
     for name in files:
         source, target = root / name, slot / name
         if source.is_symlink() or not target.is_file() or target.is_symlink() or not filecmp.cmp(source, target, shallow=False):
@@ -207,64 +268,181 @@ def sync(slot: Path, root: Path, files: list[str]) -> None:
             if os.path.lexists(target):
                 target.unlink()
             shutil.copy2(source, target, follow_symlinks=False)
-    for name in set(listed(slot)) - set(files):
-        (slot / name).unlink()
-    if moved:
-        # Files git wrote in the same second as its index look changed to it, and it reads them to check.
-        time.sleep(1.1)
+            newest = max(newest, os.lstat(target).st_mtime)
+    # Files written in the same second as git's index look changed to it, and it reads them to check.
+    time.sleep(max(0.0, min(1.1, newest + 1.1 - time.time())))
+    commit_all(slot, "the checkout's uncommitted files")
     subprocess.run(["git", "-C", str(slot), "update-index", "-q", "--refresh"], check=False, capture_output=True)
 
 
-def traced(slot: Path, command: str, env: dict[str, str], log: Path) -> tuple[int, list[str], float]:
-    """Run one unit in its clone; its exit status, the paths it read, and the seconds it took."""
-    names = listed(slot)
-    folders = sorted({str(parent) + "/" for name in names for parent in Path(name).parents})
-    index = Path(git(slot, "rev-parse", "--git-dir").strip()) / "index"
-    index = index if index.is_absolute() else slot / index
-    paths = [index, *(slot / name for name in [*names, *folders])]
-    # A file written a moment ago gets its access time moved again shortly after (seen on APFS, about 0.1 s
-    # later), which would read as the unit's doing. So set the times back until they stay back.
+def set_back(paths: list[Path], still: float = 0.15) -> None:
+    """Give each path an access time that a read will move."""
+    # A time that SETTLE did not wait out moves again shortly after, so set the times back until they stay
+    # back for `still` seconds.
     for _ in range(20):
         for path in paths:
             with contextlib.suppress(OSError):
                 os.utime(path, (OLD, os.lstat(path).st_mtime), follow_symlinks=False)
-        time.sleep(0.15)
-        paths = [path for path in paths if os.path.lexists(path) and os.lstat(path).st_atime > OLD + 1]
+        time.sleep(still)
+        paths = [path for path in paths if was_read(path)]
         if not paths:
             break
+
+
+def was_read(path: Path) -> bool:
+    return os.path.lexists(path) and os.lstat(path).st_atime > OLD + 1
+
+
+def in_unit(root: Path) -> bool:
+    """Whether `root` is the clone a unit is running in: a repository one of its tests made is not."""
+    clone = os.environ.get("TEST_IMPACT_ROOT")
+    return bool(clone and os.environ.get("TEST_IMPACT_READS") and os.path.exists(clone) and os.path.samefile(root, clone))
+
+
+def committed(root: Path) -> list[str]:
+    """Every file and directory (`dir/`) of the checkout's commit, asked of git in a way that reads no file and no index."""
+    names = [name for name in git(root, "ls-tree", "-r", "-z", "--name-only", "HEAD").split("\0") if name]
+    return sorted({*names, *(str(parent) + "/" for name in names for parent in Path(name).parents)})
+
+
+def copy_checkout(root: Path, copy: Path) -> None:
+    """A copy at `copy` of what `git add -A` would commit of the checkout at `root`, for a test that runs in one.
+
+    Inside a unit the files come from git, so the copy is not a read of every file; mark_unread() and
+    report_reads() then tell which of them the test read. Outside one, they are copied as they are on disk.
+    """
+    copy.mkdir(parents=True, exist_ok=True)
+    if not in_unit(root):
+        for name in listed(root):
+            (copy / name).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(root / name, copy / name, follow_symlinks=False)
+        return
+    with subprocess.Popen(["git", "-C", str(root), "archive", "HEAD"], stdout=subprocess.PIPE) as archive:
+        subprocess.run(["tar", "-x", "-C", str(copy)], stdin=archive.stdout, check=True)
+    if archive.returncode:
+        raise subprocess.CalledProcessError(archive.returncode, archive.args)
+
+
+def mark_unread(root: Path, copy: Path) -> None:
+    """From here on a read in the copy counts. Call it once the copy is set up: after a step that reads all of
+    it for no result of its own (`git add`), and before the first step whose reads a test depends on."""
+    if in_unit(root):
+        # Every file of the copy was written a moment ago, so the late moves get longer to stop than in a clone.
+        time.sleep(SETTLE)
+        set_back([copy / name for name in committed(root)], still=SETTLE / 2.5 or 0.15)
+
+
+def report_reads(root: Path, copy: Path) -> None:
+    """Tell test-impact what was read in the copy since it was made or marked; call it before the copy goes."""
+    if in_unit(root):
+        # A file the test wrote in the copy counts too: what it holds now came from the checkout's file. Every
+        # other file still has the time of the commit it was taken from.
+        taken = int(git(root, "show", "-s", "--format=%ct", "HEAD"))
+        read = [name for name in committed(root) if was_read(copy / name) or (
+            not name.endswith("/") and os.path.lexists(copy / name) and int(os.lstat(copy / name).st_mtime) != taken)]
+        with open(os.environ["TEST_IMPACT_READS"], "a") as out:
+            out.write("".join(f"{name}\n" for name in read))
+
+
+def scramble(slot: Path, root: Path, keep: set[str], files: list[str]) -> set[str]:
+    """For `prove`: in the clone, every file outside `keep` gets content no unit can use, and HEAD holds that.
+    Returns the files that now hold it."""
+    scrambled = set()
+    for name in files:
+        target = slot / name
+        # git's own files stay: a clone that ignores nothing would commit the caches a unit left in it.
+        if target.is_symlink() or Path(name).name in (".gitignore", ".gitattributes"):
+            continue
+        if name in keep:
+            if not filecmp.cmp(root / name, target, shallow=False):
+                shutil.copy2(root / name, target)
+        else:
+            scrambled.add(name)
+            if target.read_bytes() != SCRAMBLED:
+                target.write_bytes(SCRAMBLED)
+                os.utime(target, (OLD, OLD + 2))  # not the second git writes its index in, or git reads it to check
+    commit_all(slot, "prove: every file that is not an input, scrambled")
+    subprocess.run(["git", "-C", str(slot), "update-index", "-q", "--refresh"], check=False, capture_output=True)
+    return scrambled
+
+
+def traced(slot: Path, names: list[str], command: str, env: dict[str, str], log: Path) -> tuple[int, list[str], float, list[str]]:
+    """Run one unit in its clone, which holds `names`: its exit status, the paths it read, the seconds it
+    took, and the files and directories (`dir/`) of the clone it wrote to or removed."""
+    folders = sorted({str(parent) + "/" for name in names for parent in Path(name).parents})
+    index = slot / ".git/index"  # no git call here: git maps its index into memory, and that moves the time again later
+    paths = [slot / name for name in [*names, *folders]]
+    set_back([index, *paths])
+    written = [os.lstat(path).st_mtime_ns if os.path.lexists(path) else 0 for path in paths]
     with tempfile.TemporaryDirectory(prefix="test-impact-") as scratch, log.open("w") as out:
         reported = Path(scratch) / "reads"
         reported.touch()
         given = {key: value.replace("{scratch}", scratch) for key, value in env.items()}
         start = time.monotonic()
         code = subprocess.run(command.replace("{scratch}", scratch), shell=True, cwd=slot, stdout=out, stderr=subprocess.STDOUT, check=False,
-                              env={**os.environ, **given, "TEST_IMPACT_READS": str(reported)}).returncode
+                              env={**os.environ, **given, "TEST_IMPACT_READS": str(reported), "TEST_IMPACT_ROOT": str(slot)}).returncode
         seconds = time.monotonic() - start
-        said = reported.read_text().split("\n")
-    read = {name for name in [*names, *folders] if os.path.lexists(slot / name) and os.lstat(slot / name).st_atime > OLD + 1}
-    if index.stat().st_atime > OLD + 1:  # checked before any git call of ours reads it
+        said = {line.strip() for line in reported.read_text().split("\n")} - {""}
+    read = {name for name in [*names, *folders] if was_read(slot / name)}
+    if was_read(index):
         read.add(NAMES)
-    return code, sorted(read | {name.strip().removeprefix("./") for name in said if name.strip()}), seconds
+    wrote = [name for name, path, was in zip([*names, *folders], paths, written, strict=True)
+             if was != (os.lstat(path).st_mtime_ns if os.path.lexists(path) else 0)]
+    return code, sorted(read | {name if name == "./" else name.removeprefix("./") for name in said}), seconds, wrote
 
 
-def run(root: Path, config: dict, store: Store, wanted: dict[str, str], now: dict[str, str], files: list[str]) -> int:
+def held(records: list[dict], now: dict[str, str], store: Store) -> dict | None:
+    """The record that still holds for the checkout, if one does."""
+    return next((record for record in records if not changed(record, now, store)), None)
+
+
+def run(root: Path, config: dict, store: Store, wanted: dict[str, str], now: dict[str, str], files: list[str],
+        prove: bool = False) -> int:
+    """Run each unit in a clone and record a pass; or, to prove, run it with every file its record does not
+    list scrambled, which it must not notice. Returns how many failed."""
     slots = store.dir / "slots" / hashlib.blake2b(str(root).encode(), digest_size=6).hexdigest()
     (store.dir / "logs").mkdir(exist_ok=True)
     slots.mkdir(parents=True, exist_ok=True)
     env = {key: str(value) for key, value in config.get("env", {}).items()}
-    queue = iter(sorted(wanted.items()))
+    keep, names = list(config.get("keep", [])), set(files)
+    # The slowest first, so the last worker to finish is not one that started a long unit late; a unit never timed is first.
+    took = {name: next(iter(store.records(name, command)), {}).get("seconds", float("inf")) for name, command in wanted.items()}
+    queue = iter(sorted(wanted.items(), key=lambda unit: (-took[unit[0]], unit[0])))
     failed: list[str] = []
 
     def worker(number: int) -> None:
         slot = slots / str(number)
-        ready = False
+        quiet = None  # when the clone is as the checkout: the time by which no access time in it moves by itself
         for name, command in queue:  # each worker takes the next unit; next() on an iterator is atomic
-            if not ready:
-                sync(slot, root, files)
-                ready = True
+            if quiet is None:
+                sync(slot, root, files, keep)
+                quiet = time.monotonic() + SETTLE
             log = store.dir / "logs" / (store.path(name, command).stem + ".log")
-            code, read, seconds = traced(slot, command, env, log)
-            if code == 0:
+            if prove:
+                inputs = set((held(store.records(name, command), now, store) or {"inputs": {}})["inputs"])
+                scrambled = scramble(slot, root, inputs, files)
+                quiet = time.monotonic() + SETTLE
+            time.sleep(max(0.0, quiet - time.monotonic()))
+            code, read, seconds, wrote = traced(slot, files, command, env, log)
+            if any(not path.endswith("/") for path in wrote):
+                quiet = None  # the next unit gets the files back as they were
+            else:
+                sweep(slot, names, keep)
+                if wrote or NAMES in read:  # something was left in a directory, or git's index was read
+                    quiet = time.monotonic() + SETTLE
+            if prove:
+                # Only a scrambled file counts. A directory holds the names it held, so a listing the record
+                # lacks is nothing this run can judge, and on macOS a directory's time was seen to move in a
+                # unit that lists none.
+                strays = sorted(scrambled.intersection(read))
+                if code == 0 and not strays:
+                    print(f"proved {name} {seconds:.1f}s", flush=True)
+                    continue
+                failed.append(name)
+                why = f"read what its record does not list: {', '.join(strays[:10])}" if strays else "read nothing new"
+                tail = "\n".join(log.read_text(errors="replace").splitlines()[-30:]) if code else ""
+                print(f"unproved {name} (exit {code}, {why}){'; the end of ' + str(log) + ':' if code else ''}\n{tail}".rstrip(), flush=True)
+            elif code == 0:
                 store.add(name, command, {path: now[path] for path in read if path in now}, seconds, now)
                 print(f"pass {name} {seconds:.1f}s", flush=True)
             else:
@@ -295,7 +473,8 @@ def stale_units(root: Path, tree: str | None = None) -> dict[str, list[str]] | N
     if text is None:
         return None
     found = blobs(root, tree)
-    return dict(reasons(units(tomllib.loads(text), sorted(found)), Store(root), state(found)))
+    config = tomllib.loads(text)
+    return dict(reasons(units(config, sorted(found)), Store(root, config), state(found)))
 
 
 def reasons(all_units: dict[str, str], store: Store, now: dict[str, str]) -> Iterator[tuple[str, list[str]]]:
@@ -324,13 +503,22 @@ def radius(all_units: dict[str, str], store: Store, files: list[str]) -> str:
 
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="test-impact", description=(__doc__ or "").split("\n", 1)[0])
-    parser.add_argument("action", choices=("run", "stale", "why", "inputs", "radius"))
+    parser.add_argument("action", choices=("run", "stale", "why", "inputs", "radius", "prove", "copy", "reads"))
     parser.add_argument("names", nargs="*", metavar="UNIT")
     parser.add_argument("--all", action="store_true", help="run: every unit, stale or not")
     parser.add_argument("--tree", metavar="REV", help="stale: judge this commit, not the checkout")
     args = parser.parse_args(argv)
     top = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True, check=False)
     root = Path(top.stdout.strip())
+    if args.action in ("copy", "reads"):
+        if top.returncode != 0 or len(args.names) != 1:
+            parser.error(f"{args.action} takes one directory, inside a git checkout")
+        if args.action == "reads":
+            report_reads(root, Path(args.names[0]))
+        else:
+            copy_checkout(root, Path(args.names[0]))
+            mark_unread(root, Path(args.names[0]))
+        return 0
     text = settings(root, args.tree) if top.returncode == 0 else None
     if text is None:
         print(f"test-impact: no {CONFIG} at the root of a git checkout here", file=sys.stderr)
@@ -338,7 +526,7 @@ def main(argv: list[str]) -> int:
     config = tomllib.loads(text)
     found = blobs(root, args.tree)
     files = sorted(found)
-    all_units, store, now = units(config, files), Store(root), state(found)
+    all_units, store, now = units(config, files), Store(root, config), state(found)
     unknown = sorted(set(args.names) - set(all_units))
     if unknown:
         print(f"test-impact: no unit named {', '.join(unknown)}", file=sys.stderr)
@@ -361,8 +549,15 @@ def main(argv: list[str]) -> int:
     if not times_move(store.dir):
         print("test-impact: this filesystem does not move access times (mounted noatime?), so reads cannot be seen", file=sys.stderr)
         return 2
-    wanted = picked if args.all else {name: picked[name] for name in why}
     start = time.monotonic()
+    if args.action == "prove":
+        for name in why:
+            print(f"stale {name}: run it first")
+        wanted = {name: picked[name] for name in picked if name not in why}
+        failures = run(root, config, store, wanted, now, files, prove=True) if wanted else 0
+        print(f"test-impact: {len(wanted) - failures} proved, {failures + len(why)} not in {time.monotonic() - start:.0f}s")
+        return 1 if failures or why else 0
+    wanted = picked if args.all else {name: picked[name] for name in why}
     failures = run(root, config, store, wanted, now, files) if wanted else 0
     print(f"test-impact: {len(wanted) - failures} passed, {failures} failed, {len(picked) - len(wanted)} unchanged "
           f"in {time.monotonic() - start:.0f}s")

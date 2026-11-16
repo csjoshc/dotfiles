@@ -4,12 +4,13 @@ The tree is built once per pytest run, shared by every xdist worker, and cloned 
 """
 
 import contextlib
+import importlib.util
 import os
 import shutil
 import signal
 import subprocess
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
@@ -20,6 +21,10 @@ from shared_tree import clone_renamed
 from skills_stub import install_step, pin_stub_skill
 
 REPO = Path(__file__).resolve().parents[2]
+_spec = importlib.util.spec_from_file_location("impact", REPO / "skills/shared/scripts/impact.py")
+assert _spec and _spec.loader
+impact = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(impact)
 # A real run takes seconds; this only keeps a hung bootstrap from stalling the suite.
 TIMEOUT = 300
 
@@ -27,6 +32,9 @@ TIMEOUT = 300
 class Sandbox:
     """A temp dir whose bin/ shadows each external command bootstrap.sh runs, a committed copy of this
     checkout whose bootstrap.sh runs, and homes to run it in. Built once per process, cloned per test."""
+
+    # The checkout copies made since the last test ended, for test-impact to be told what was read in each.
+    copies: list[Path] = []
 
     def __init__(self, root: Path) -> None:
         self.root = root
@@ -84,6 +92,7 @@ class Sandbox:
         """
         # The checkout copy names no sandbox, and walking it would cost more than the clone.
         clone_renamed(self.root, root, skip=("repo",))
+        Sandbox.copies.append(root / "repo")
         return Sandbox(root)
 
     def stub(self, name: str, body: str) -> None:
@@ -118,22 +127,18 @@ class Sandbox:
         The copy holds what `git add -A` would commit: tracked and untracked files, not ignored ones.
         """
         copy = self.root / "repo"
-        listed = subprocess.run(["git", "-C", str(REPO), "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
-                                capture_output=True, text=True, timeout=30, check=True).stdout
-        for rel in filter(None, listed.split("\0")):
-            src = REPO / rel
-            # Tracked but deleted in the working tree.
-            if not os.path.lexists(src):
-                continue
-            (copy / rel).parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(src, copy / rel, follow_symlinks=False)
-        names = pin_stub_skill(copy)
+        impact.copy_checkout(REPO, copy)
         self.git(copy, "init", "-q")
         # A clone has new inodes and ctimes; without these its first status re-reads every file.
         self.git(copy, "config", "core.checkStat", "minimal")
         self.git(copy, "config", "core.trustCtime", "false")
         self.git(copy, "add", "-A")
         self.git(copy, "commit", "-qm", "copy")
+        # `git add` read every file to commit it, which says nothing about what a test needs of the copy; from
+        # here on test-impact counts a read in it. The pin is the first: it reads the file it rewrites.
+        impact.mark_unread(REPO, copy)
+        names = pin_stub_skill(copy)
+        self.git(copy, "commit", "-q", "--amend", "-am", "copy")
         return copy, names
 
     def commit(self, files: dict[str, str]) -> None:
@@ -248,10 +253,20 @@ def phase(tmp_path: Path) -> Callable[..., Phase]:
 
 
 @pytest.fixture(scope="session")
-def sandbox_base(build_once: Callable[[str, Callable[[Path], object]], Path]) -> Sandbox:
+def sandbox_base(build_once: Callable[[str, Callable[[Path], object]], Path]) -> Iterator[Sandbox]:
     if sys.platform != "darwin":
         pytest.skip("bootstrap.sh is macOS only")
-    return Sandbox(build_once("sandbox", Sandbox.build))
+    base = Sandbox(build_once("sandbox", Sandbox.build))
+    yield base
+    impact.report_reads(REPO, base.repo)
+
+
+# A test's clones go with its tmp_path, so test-impact is told what was read in them before the fixtures
+# are torn down: a clone starts with the access times of the tree it was cloned from.
+@pytest.hookimpl(tryfirst=True)
+def pytest_runtest_teardown() -> None:
+    while Sandbox.copies:
+        impact.report_reads(REPO, Sandbox.copies.pop())
 
 
 @pytest.fixture
