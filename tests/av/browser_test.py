@@ -19,7 +19,7 @@ from types import SimpleNamespace
 
 import fixture_upstream
 import pytest
-from avlib import core, deliver, kinds, registry, threads
+from avlib import board, core, deliver, kinds, registry, threads
 from fixture_upstream import Answer
 
 import av
@@ -1873,3 +1873,74 @@ def test_the_theme_toggle_tells_a_framed_page_and_a_page_that_loads_later(page, 
     wait_for(lambda: passage_on(page, 0) == "theme light", "the reloaded page to be told the theme")
     page("click", "#av-theme")
     wait_for(lambda: passage_on(page, 0) == "theme system", "the framed page to follow the system again")
+
+
+ASKED = 1  # the row of a page with an ask button that the test selects to learn the page's bridge is there
+
+
+def ask_button() -> tuple[str, ...]:
+    """The blocks of a test page with the board's own ask button on its first row, sized to the row, and a
+    line of text below it."""
+    button = board._ask("claim", "p-1", "bd update p-1 --claim")
+    return f"<style>button {{ width: 200px; height: {ROW}px }}</style>", f"<div {placed(0)}>{button}</div>", line(ASKED, "Tasks")
+
+
+@pytest.fixture()
+def board_page(show, page, tmp_path):
+    """A project's board page, open in normal use with its bridge there: the file `av board` writes, holding
+    one ask button."""
+    path = board.page_path(tmp_path / "proj")
+    path.parent.mkdir(parents=True)
+    path.write_text(html_page(*ask_button()))
+    page("open", show(path))
+    wait_for(lambda: passage_on(page, ASKED) == "Tasks", "the page to report a selection")
+    assert not picking(page)
+    return path
+
+
+def test_a_press_on_a_board_button_files_an_ask(page, board_page):
+    subject = deliver.canonical(str(board_page))
+    click_at(page, at(0, 20))
+    wait_for(lambda: threads.Thread(subject).requests, "the ask to be filed")
+    # One press, one request, and nothing for the user to type or send.
+    assert stays_closed(page)
+    assert drafts(page) == []
+    [filed] = threads.Thread(subject).requests.values()
+    assert (filed.kind, filed.text) == ("ask", "Start it")
+    assert filed.args == {"verb": "claim", "bead": "p-1", "detail": "bd update p-1 --claim"}
+    # The panel lists it as it lists any request: its label, the bead it is about, and its text.
+    listed = wait_for(lambda: page("get", "text", "#av-entries")["text"], "the panel to list the ask")
+    assert listed.split() == ["ask", "held", "p-1", "Start", "it"]  # held: no agent is bound
+
+
+# A page that says what the bridge of a board says when its button is pressed, over and over.
+ASKS = """
+const ask = { verb: "claim", bead: "p-1", detail: "bd update p-1 --claim" }
+setInterval(() => { parent.postMessage({ type: "asked", ask }, "*") }, 20)
+"""
+
+
+def test_a_page_that_is_not_a_board_cannot_ask(page, opened):
+    report = opened(*ask_button(), f"<script>{ASKS}</script>")
+    # In normal use, where a board's button would file its ask.
+    comment_mode(page, False)
+    page("eval", 'window.heard = 0; window.addEventListener("message", () => { window.heard += 1 })')
+    wait_for(lambda: page("eval", "window.heard")["result"] >= 50, "fifty messages to arrive")
+    # Nor does a press the user makes on a button that says it asks.
+    wait_for(lambda: passage_on(page, ASKED) == "Tasks", "the page to report a selection")
+    click_at(page, at(0, 20))
+    assert stays_closed(page)
+    assert drafts(page) == []
+    assert page("is", "visible", "#av-failed")["visible"] is False
+    assert threads.Thread(deliver.canonical(str(report))).requests == {}
+
+
+def test_in_comment_mode_a_click_on_an_ask_button_is_a_pick(page, board_page):
+    comment_mode(page)
+    click_at(page, at(0, 20))
+    wait_for(lambda: box_is_open(page), "the comment box to open")
+    assert about(page) == "Ask"
+    add_comment(page, "what does this ask for?")
+    assert '"Ask"' in drafts(page)[0]
+    assert stays_closed(page)
+    assert threads.Thread(deliver.canonical(str(board_page))).requests == {}

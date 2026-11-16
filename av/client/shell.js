@@ -5,7 +5,7 @@
 // this file files a request.
 
 import {
-  bridgeMessage, cutPassage, drawMarks, highlightMessage, initMessage, keepsRoute, modeMessage, onMoved,
+  askRequest, bridgeMessage, cutPassage, drawMarks, highlightMessage, initMessage, keepsRoute, modeMessage, onMoved,
   pickKey, pickTarget, quoteRequest, readElement, requestFor, shownText, themeMessage,
 } from "./capture.js";
 
@@ -15,8 +15,9 @@ const base = new URL("..", import.meta.url).href.replace(/\/$/, "");
 const pageId = base.slice(base.lastIndexOf("/") + 1);
 // What the server's kinds registry says about requests, carried on the tag that loads this file:
 // the caps a request is cut to, the panel's label for each kind, and the arguments that sum up what
-// a request of each kind points at. None is defined here.
-const { limits, labels, summaries } = JSON.parse(document.querySelector("script[data-av-kinds]").dataset.avKinds);
+// a request of each kind points at, and the verbs of an ask with the text each is filed under. None
+// is defined here.
+const { limits, labels, summaries, asks } = JSON.parse(document.querySelector("script[data-av-kinds]").dataset.avKinds);
 const statusEl = document.querySelector("#av-status");
 const entriesEl = document.querySelector("#av-entries");
 const input = document.querySelector("#av-input");
@@ -328,6 +329,9 @@ if (frame) {
   // route it was made on, which tells the app's screens apart. One on an HTML file carries none,
   // unless a link took the frame to another file than the one it opened at.
   const app = frame.hasAttribute("data-app");
+  // Whether the frame holds a project's board, the page av generates: the server says so on the
+  // frame, and refuses an ask filed on any other page whatever a client does.
+  const board = frame.hasAttribute("data-board");
   const opened = new URL(address).pathname;
   const unavailable = document.querySelector("#av-unavailable");
   // Each document the frame loads says `ready` once, around the frame's load event. A load with no
@@ -342,9 +346,13 @@ if (frame) {
     // Any window can post here. Only the frame's own window, while it holds a document of the frame's
     // origin, is the page; what it says is still page data, so bridgeMessage checks it.
     if (event.source !== frame.contentWindow || event.origin !== frameOrigin) return;
-    const message = bridgeMessage(event.data, caps);
+    const message = bridgeMessage(event.data, caps, board ? asks : null);
     if (!message) return;
-    if (message.type === "ready") {
+    if (message.type === "asked") {
+      // A press on a button of the board, in normal use: filed at once, with no box and no draft.
+      // With the toggle on, the bridge reports that click as a pick and never as an ask.
+      if (!picking) file([askRequest(message, asks)], "Nothing was asked");
+    } else if (message.type === "ready") {
       if (waiting) { clearTimeout(waiting); waiting = 0; } else unmatched = true;
       unavailable.hidden = true;
       tellFrame(initMessage(frameOrigin, limits, picking ? "pick" : "interact"));

@@ -91,6 +91,17 @@ def test_a_ticket_path_that_names_no_file_is_found(tmp_path: Path):
     assert "tickets/gone.md" in found["what"]
 
 
+def test_a_closed_bead_with_a_missing_ticket_is_not_found():
+    issues = [
+        _issue("p-1", spec_id="tickets/gone.md"),
+        _issue("p-2", status="in_progress", spec_id="tickets/gone-too.md", updated_at="2026-11-16T09:00:00Z"),
+        # Its ticket file left with its worktree: nothing to act on.
+        _issue("p-3", status="closed", spec_id="tickets/left.md", closed_at="2026-11-10T00:00:00Z"),
+    ]
+    found = sweep.findings(_data(issues), NOW)
+    assert [(f["bead"], f["rule"]) for f in found] == [("p-1", "missing-ticket"), ("p-2", "missing-ticket")]
+
+
 def test_beads_closed_ninety_days_ago_are_counted_once():
     issues = [
         _issue("p-1", status="closed", closed_at="2026-08-08T12:00:00Z"),

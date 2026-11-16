@@ -52,7 +52,8 @@ def findings(data: dict, now: datetime) -> list[dict]:
             count = "Its one child is" if len(kids) == 1 else f"All {len(kids)} of its children are"
             find(bead, "parent-done", f"{count} closed and the task is not.", f'bd close {bead} --reason "all children closed"')
         spec = i.get("spec_id") or ""
-        if spec.endswith(".md") and spec not in data["specs"]:
+        # Live beads only: a closed one whose ticket left with its worktree is nothing to act on.
+        if live and spec.endswith(".md") and spec not in data["specs"]:
             find(bead, "missing-ticket", f"Its ticket, {spec}, names no file in the project.")
         shut = None if live else _age(i.get("closed_at"), now)
         old += shut is not None and shut >= OLD

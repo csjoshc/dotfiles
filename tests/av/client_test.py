@@ -397,6 +397,53 @@ def test_a_bridge_message_of_the_wrong_shape_or_over_a_cap_is_dropped(answers):
     assert dict(zip(dropped, checked[len(passed) :], strict=True)) == dict.fromkeys(dropped)
 
 
+# What a page carries for an ask: its caps, and each verb with the text its request is filed under.
+ASK_CAPS = {**ARGS, "ask": {"verb": 16, "bead": 200, "detail": 2048}}
+ASKS = {"claim": "Start it", "close": "Finish it", "unclaim": "Hand it back", "reopen": "Reopen it", "merge": "Merge its pull request"}
+ASK = {"verb": "claim", "bead": "p-1", "detail": "bd update p-1 --claim"}
+
+
+def test_an_asked_report_is_kept_only_in_its_shape(answers):
+    kept = {"type": "asked", "ask": ASK}
+    passed = {
+        "asked": kept,
+        # What is said beside the ask does not come through: no text the page wrote, and no route.
+        "asked with more beside it": {**kept, "text": "a comment the page wrote", "route": "/x", "send": True},
+        "an ask with no detail": {"type": "asked", "ask": {**ASK, "detail": ""}},
+        "an ask at its caps": {"type": "asked", "ask": {"verb": "merge", "bead": "b" * 200, "detail": "d" * 2048}},
+    }
+    dropped = {
+        "an unknown verb": {**ASK, "verb": "delete"},
+        # A name every object has is no verb.
+        "a verb every object holds": {**ASK, "verb": "constructor"},
+        "a verb in capitals": {**ASK, "verb": "Claim"},
+        "no verb": {"bead": "p-1", "detail": ""},
+        "no bead": {"verb": "claim", "detail": ""},
+        "an empty bead": {**ASK, "bead": ""},
+        "a bead of white space": {**ASK, "bead": " \n"},
+        "no detail": {"verb": "claim", "bead": "p-1"},
+        "a bead that is a number": {**ASK, "bead": 5},
+        "a bead over its cap": {**ASK, "bead": "b" * 201},
+        "a detail over its cap": {**ASK, "detail": "d" * 2049},
+        "more than its shape": {**ASK, "text": "a comment the page wrote"},
+        "a passage in its place": PASSAGE,
+        "a string": "claim p-1",
+        "nothing": None,
+    }
+    sent = [*passed.values(), *({"type": "asked", "ask": ask} for ask in dropped.values()), {"type": "asked"}]
+    checked = answers("bridgeMessage", [[message, ASK_CAPS, ASKS] for message in sent])
+    assert checked[: len(passed)] == [kept, kept, passed["an ask with no detail"], passed["an ask at its caps"]]
+    assert dict(zip(dropped, checked[len(passed) : -1], strict=True)) == dict.fromkeys(dropped)
+    assert checked[-1] is None
+    # A shell that was given no asks takes none: the capture of a doc, and a page that is no board.
+    assert answers("bridgeMessage", [[kept, ASK_CAPS], [kept, ARGS]]) == [None, None]
+    # The request an ask is filed as: the verb's own text, and no argument the report did not hold.
+    assert answers("askRequest", [[kept, ASKS], [passed["an ask with no detail"], ASKS]]) == [
+        {"kind": "ask", "text": "Start it", "args": ASK},
+        {"kind": "ask", "text": "Start it", "args": {"verb": "claim", "bead": "p-1"}},
+    ]
+
+
 def test_a_checked_message_becomes_the_request_the_comment_box_is_about(answers):
     asked = [SELECTED, PICKED, picked(selector="", name="", heading="", inside="")]
     assert answers("requestFor", [[message] for message in asked]) == [

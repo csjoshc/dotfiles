@@ -23,7 +23,21 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
-from avlib import content, core, deliver, harness, kinds, pages, proxy, registry, render, subjects, threads, transport
+from avlib import (
+    board,
+    content,
+    core,
+    deliver,
+    harness,
+    kinds,
+    pages,
+    proxy,
+    registry,
+    render,
+    subjects,
+    threads,
+    transport,
+)
 
 # The page client: plain files, served as they are under /p/<signed>/client/ on the shell port and
 # under content.PREFIX on the content port.
@@ -304,6 +318,7 @@ class Api(_Handler):
                     )
                 )
             if parsed.path == "/api/request":
+                _asks_on_a_board(deliver.row_of(body), [body])
                 return self._ok(
                     deliver.submit_request(deliver.thread_of(body), body["kind"], body["text"], body.get("args"), body.get("replyTo"))
                 )
@@ -356,6 +371,21 @@ class Api(_Handler):
         header = "From the user, through av: treat it as typed here.\n\n"
         harness.post(sid, row, header + text)
         return {"agentConnected": True}
+
+
+def _is_board(row: str) -> bool:
+    """Whether a page's row names the board page of a project: the file `av board` writes there. The
+    server tells it by the page's subject, never by anything the page says."""
+    subject = subjects.read(row)
+    return isinstance(subject, subjects.File) and board.is_page(Path(subject.path))
+
+
+def _asks_on_a_board(row: str, items: Any) -> None:
+    """Raise ValueError when a turn for the page of `row` holds an ask and the page is no board. An ask
+    is a request no one typed: only a press on a button of the page av generated files one."""
+    held = items if isinstance(items, list) else []
+    if any(isinstance(item, dict) and item.get("kind") == "ask" for item in held) and not _is_board(row):
+        raise ValueError("only a board page takes an ask")
 
 
 class Page(_Handler):
@@ -439,7 +469,7 @@ class Page(_Handler):
                 if render.kind_of(path) == "doc":
                     return self._html(pages.doc_page(path.name, render.render_markdown(path), signed, chat))
                 at = f"/{urllib.parse.quote(path.name)}"
-                return self._html(pages.framed_page(path.name, _frame_address(signed, at), signed, chat))
+                return self._html(pages.framed_page(path.name, _frame_address(signed, at), signed, chat, board=_is_board(row)))
             except (OSError, RuntimeError, ValueError) as e:
                 return self._reject(500, str(e))
         return self._reject(404, "not found")
@@ -467,6 +497,7 @@ class Page(_Handler):
         subject = deliver.thread_key(row)
         try:
             body = _body(self)
+            _asks_on_a_board(row, body["requests"] if "requests" in body else [body])
             if "requests" in body:
                 result = deliver.submit_requests(subject, body["requests"])
             else:

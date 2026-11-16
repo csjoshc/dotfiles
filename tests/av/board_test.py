@@ -4,6 +4,7 @@ import json
 import os
 from datetime import UTC, datetime, timedelta
 from html import escape, unescape
+from html.parser import HTMLParser
 from pathlib import Path
 
 import pytest
@@ -418,3 +419,93 @@ def test_a_finding_that_time_creates_moves_the_snapshot(tmp_path: Path, monkeypa
     assert _collected(tmp_path, monkeypatch, issues, _NOON + timedelta(hours=1))[0] == before
     after, data = _collected(tmp_path, monkeypatch, issues, _NOON + timedelta(days=1))
     assert after != before and [f["rule"] for f in data["findings"]] == ["stale-claim"]
+
+
+def _asks(html: str) -> list[tuple[str, str, str]]:
+    """The ask buttons of a piece of the page, as (verb, bead, detail), in document order."""
+    found: list[tuple[str, str, str]] = []
+
+    class Buttons(HTMLParser):
+        def handle_starttag(self, tag, attrs):
+            held = dict(attrs)
+            if "data-av-ask" in held:
+                assert tag == "button" and held["type"] == "button"
+                found.append((held["data-av-ask"] or "", held.get("data-bead") or "", held.get("data-detail") or ""))
+
+    Buttons().feed(html)
+    return found
+
+
+def test_details_offer_the_asks_for_a_task_in_its_state(tmp_path: Path, monkeypatch):
+    issues = [
+        _issue("p-go"),
+        _issue("p-run", status="in_progress", updated_at="2026-11-16T09:00:00Z"),
+        _issue("p-done", status="closed", closed_at="2026-11-10T00:00:00Z"),
+        _issue("p-stuck", deps=[("p-go", "blocks")]),
+        _issue("p-pull", status="in_progress", updated_at="2026-11-16T09:00:00Z", external_ref="gh-417"),
+        # A draft is not ready to merge, a merged pull has nothing left to merge, and a closed task is not live.
+        _issue("p-draft", status="in_progress", updated_at="2026-11-16T09:00:00Z", external_ref="gh-12"),
+        _issue("p-merged", status="in_progress", updated_at="2026-11-16T09:00:00Z", external_ref="gh-9"),
+        _issue("p-shut", status="closed", closed_at="2026-11-10T00:00:00Z", external_ref="gh-5"),
+    ]
+    listed = [_pull(417), _pull(12, draft=True), _pull(9, "MERGED"), _pull(5)]
+    _, data = _collected(tmp_path, monkeypatch, issues, _NOON, listed)
+    data["ready"] = {"p-go"}
+
+    def running(bead):
+        return [("close", bead, f'bd close {bead} --reason ""'), ("unclaim", bead, f"bd unclaim {bead}")]
+
+    assert {i["id"]: _asks(board._detail(i, data)) for i in data["issues"]} == {
+        "p-go": [("claim", "p-go", "bd update p-go --claim")],
+        # Note progress needs the note's text: it is no one-press ask.
+        "p-run": running("p-run"),
+        "p-done": [("reopen", "p-done", "bd reopen p-done")],
+        "p-stuck": [],
+        "p-pull": [*running("p-pull"), ("merge", "p-pull", "https://github.com/o/r/pull/417")],
+        "p-draft": running("p-draft"),
+        "p-merged": running("p-merged"),
+        "p-shut": [("reopen", "p-shut", "bd reopen p-shut")],
+    }
+    by_id = {i["id"]: i for i in data["issues"]}
+    assert "<span>Merge PR #417</span>" in board._detail(by_id["p-pull"], data)
+    # Every command keeps its Copy, with the ask beside it.
+    assert board._detail(by_id["p-run"], data).count("data-copy=") == 4  # the id and three commands
+
+
+def test_only_findings_with_a_safe_fix_offer_an_ask(tmp_path: Path, monkeypatch):
+    issues = [
+        _issue("p-1", external_ref="gh-417"),
+        _issue("p-2", status="in_progress", updated_at="2026-11-10T00:00:00Z"),
+        _issue("p-3"),
+        _issue("p-3.1", status="closed", closed_at="2026-01-01T00:00:00Z", deps=[("p-3", "parent-child")]),
+        _issue("p-4", spec_id="tickets/gone.md"),
+    ]
+    _, data = _collected(tmp_path, monkeypatch, issues, _NOON, [_pull(417, "MERGED")])
+    assert [f["rule"] for f in data["findings"]] == ["merged", "stale-claim", "parent-done", "missing-ticket", "old-closed"]
+    view = board._view(data, "attention", "Needs attention", set(), hidden=False)
+    assert _asks(view) == [
+        ("close", "p-1", 'bd close p-1 --reason "PR #417 merged"'),
+        ("unclaim", "p-2", "bd unclaim p-2"),
+        ("close", "p-3", 'bd close p-3 --reason "all children closed"'),
+    ]
+
+
+def test_the_attention_view_keeps_the_boards_completion(tmp_path: Path, monkeypatch):
+    issues = [
+        _issue("p-1", status="in_progress", updated_at="2026-11-10T00:00:00Z"),
+        _issue("p-2", deps=[("p-3", "blocks")]),
+        _issue("p-3", status="closed", closed_at="2026-11-10T00:00:00Z"),
+        _issue("p-4"),
+    ]
+    _, data = _collected(tmp_path, monkeypatch, issues, _NOON)
+    assert len(data["findings"]) == 1
+    html = board.page(data, "proj")
+    counts = {}
+    for view in html.split('<div class="orch-view" ')[1:]:
+        head = view.split(">")[0]
+        counts[head.split('data-run="')[1].split('"')[0]] = (
+            head.split('data-done="')[1].split('"')[0],
+            head.split('data-total="')[1].split('"')[0],
+        )
+    # One of four is done; the one finding is no count of tasks.
+    assert counts["all"] == counts["attention"] == ("1", "4")

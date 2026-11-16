@@ -40,6 +40,11 @@ def page_path(top: Path) -> Path:
     return top.joinpath(*_DIR, "index.html")
 
 
+def is_page(path: Path) -> bool:
+    """Whether a file is the board page of a project: the one place `page_path` puts one."""
+    return len(path.parents) > len(_DIR) and path == page_path(path.parents[len(_DIR)])
+
+
 def pid_path(top: Path) -> Path:
     return top.joinpath(*_DIR, "watch.pid")
 
@@ -330,12 +335,27 @@ def _table(data: dict, run: str, rows: list[tuple[dict, int]]) -> str:
     )
 
 
-def _command(command: str) -> str:
-    """A command to run, with the button that copies it."""
+def _ask(verb: str, bead: str, detail: str) -> str:
+    """The button that asks the agent to do one thing to one bead. The board still writes nothing: av's
+    bridge reports the press to the shell, which files it as a request (kinds.ASKS has the verbs)."""
     return (
-        f'<span class="orch-command"><code>{escape(command)}</code>'
-        f'<button class="orch-copy" type="button" data-copy="{escape(command)}" aria-label="Copy command: {escape(command)}">Copy</button></span>'
+        f'<button class="orch-copy" type="button" data-av-ask="{escape(verb)}" data-bead="{escape(bead)}" '
+        f'data-detail="{escape(detail)}" aria-label="Ask the agent to {escape(verb)} {escape(bead)}">Ask</button>'
     )
+
+
+def _command(command: str, ask: str = "") -> str:
+    """A command to run, with the button that copies it, and the one that asks the agent for it when it has one."""
+    return (
+        f'<span class="orch-command"><code>{escape(command)}</code><span class="orch-buttons">'
+        f'<button class="orch-copy" type="button" data-copy="{escape(command)}" aria-label="Copy command: {escape(command)}">Copy</button>'
+        f"{ask}</span></span>"
+    )
+
+
+# The verb a finding's command runs, for the rules whose fix is one safe call on one bead. A missing
+# ticket needs a decision, and pruning old beads deletes for good: neither is asked for by one press.
+_FIXES = {"merged": "close", "stale-claim": "unclaim", "parent-done": "close"}
 
 
 def _attention(data: dict, title: str, hidden: bool) -> str:
@@ -355,12 +375,15 @@ def _attention(data: dict, title: str, hidden: bool) -> str:
                 f'aria-pressed="false">{_code(bead, data["prefix"])}'
                 f'<span class="orch-row-title">{escape(by_id[bead].get("title") or "(untitled)")}</span></button>'
             )
-        fix = _command(f["command"]) if f["command"] else "Needs a decision"
+        verb = _FIXES.get(f["rule"])
+        fix = _command(f["command"], _ask(verb, bead, f["command"]) if verb else "") if f["command"] else "Needs a decision"
         out.append(f'<tr><td>{task}</td><td>{escape(f["what"])}</td><td>{fix}</td></tr>')
     first = next((f["bead"] for f in found if f["bead"]), "")
+    # The masthead's completion is the board's, as `All tasks` counts it: findings are not tasks done.
+    states = [state(i, data) for i, _ in ordered(data, runs(data)[0][2])]
     return (
         f'<div class="orch-view" data-run="attention" data-title="{escape(title)}" data-initial="{escape(first)}" '
-        f'data-done="0" data-total="{len(found)}"{" hidden" if hidden else ""}>'
+        f'data-done="{states.count("done")}" data-total="{len(states)}"{" hidden" if hidden else ""}>'
         f'<section class="orch-panel"><div class="orch-section-bar"><h2>{escape(title)}</h2>'
         f'<span class="orch-section-meta">{len(found)} finding{"" if len(found) == 1 else "s"}</span></div>'
         '<table class="orch-table orch-sweep"><thead><tr><th scope="col">Task</th><th scope="col">What is wrong</th>'
@@ -417,6 +440,10 @@ def _next_steps(i: dict, data: dict) -> list[tuple[str, str]]:
     }.get(state(i, data), [])
 
 
+# The verb a next step asks for. `Note progress` has none: a note is its text, which a press cannot give.
+_STEPS = {"Start it": "claim", "Finish it": "close", "Hand it back": "unclaim", "Reopen it": "reopen"}
+
+
 def _detail(i: dict, data: dict) -> str:
     """What the side panel shows of one issue. Named by its bead, so a `c`-pick on it is a comment on that bead."""
     bead, prefix = i["id"], data["prefix"]
@@ -459,9 +486,14 @@ def _detail(i: dict, data: dict) -> str:
         f'<div class="orch-field"><h4>{k.replace("_", " ").capitalize()}</h4><p>{escape(i[k])}</p></div>' for k in _META[1:] if i.get(k)
     )
     steps = "".join(
-        f"<li><span>{label}</span>{_command(command)}</li>"
+        f"<li><span>{label}</span>{_command(command, _ask(_STEPS[label], bead, command) if label in _STEPS else '')}</li>"
         for label, command in _next_steps(i, data)
     )
+    pull = data["pulls"].get(bead)
+    if pull and pull["state"] == "open" and i.get("status") in _LIVE:
+        # Open and not a draft (pulls.py tells those apart). The agent merges it, through the repo's merge gate.
+        merge = f'<span class="orch-command"><code>{escape(pull["url"])}</code>{_ask("merge", bead, pull["url"])}</span>'
+        steps += f'<li><span>Merge PR #{pull["number"]}</span>{merge}</li>'
     return (
         f'<article class="orch-detail" id="b-{escape(bead)}" name="{escape(bead)}" data-task="{escape(bead)}" hidden>'
         f'<div class="orch-detail-head"><span><code translate="no">{escape(bead)}</code>'
@@ -652,6 +684,13 @@ document.addEventListener("click", (event) => {
     setTimeout(() => { copy.textContent = "Copy"; }, 1500);
     return;
   }
+  const ask = event.target.closest("[data-av-ask]");
+  if (ask) {
+    // av's bridge reports the press to the shell, which files the request: the page says only that it was made.
+    ask.textContent = "Asked";
+    setTimeout(() => { ask.textContent = "Ask"; }, 1500);
+    return;
+  }
   const pick = event.target.closest("[data-task]:is(button)");
   if (pick) go(read().view.dataset.run, pick.dataset.task);
 });
@@ -817,6 +856,7 @@ progress::-moz-progress-bar { background: var(--done); border-radius: 4px; }
 .orch-command { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 3px 4px 3px 8px;
   background: var(--canvas); border: 1px solid var(--line); border-radius: 4px; }
 .orch-command code { color: var(--ink); min-width: 0; }
+.orch-buttons { display: flex; flex: none; }
 .orch-detail { padding: 14px var(--panel-padding) 15px; }
 .orch-detail-head { display: flex; justify-content: space-between; align-items: center; gap: 6px;
   margin-bottom: 8px; color: var(--muted-ink); }
