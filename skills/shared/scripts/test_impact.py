@@ -115,6 +115,17 @@ def test_stale_and_why_name_the_input_that_changed_and_inputs_lists_what_a_unit_
     assert capsys.readouterr().out == "checks/greet.check\nsrc/greet.sh\n"
 
 
+def test_radius_counts_the_units_each_file_reruns(repo, capsys):
+    ran(capsys)
+    # Of 8 files: greet.sh is read by two units, sum.sh and each of the four checks by one, the other two by none.
+    assert impact.main(["radius"]) == 0
+    assert capsys.readouterr().out == "5 units; a change to one file reruns 0.9 of them on average (median 1)\n"
+    (repo / "test-impact.toml").write_text('[[unit]]\nname = "one"\nrun = "cat src/greet.sh >/dev/null"\n')
+    ran(capsys)
+    assert impact.main(["radius"]) == 0
+    assert capsys.readouterr().out.splitlines()[1:] == ["files that rerun more than half of the units:", "     1  src/greet.sh"]
+
+
 def test_all_runs_every_unit_and_a_name_runs_that_one(repo, capsys):
     ran(capsys)
     assert len(ran(capsys, "run", "--all")[1]) == 5

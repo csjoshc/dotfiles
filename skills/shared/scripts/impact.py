@@ -31,6 +31,7 @@ test-impact stale [--tree REV]     the stale units, each with the first input th
                                    that commit and its own test-impact.toml (what a push gate asks)
 test-impact why UNIT               every input of one unit that changed
 test-impact inputs UNIT            what its last passing run read
+test-impact radius                 how many units a change to one file reruns, and the files that rerun most
 Records live under the repo's git directory (test-impact/), shared by its worktrees.
 """
 from __future__ import annotations
@@ -304,9 +305,26 @@ def reasons(all_units: dict[str, str], store: Store, now: dict[str, str]) -> Ite
             yield name, why
 
 
+def radius(all_units: dict[str, str], store: Store, files: list[str]) -> str:
+    """How far one file's change reaches, from each unit's newest record: the sign of a suite that is
+    turning back into "run everything"."""
+    readers = dict.fromkeys(files, 0)
+    for name, command in all_units.items():
+        for path in next(iter(store.records(name, command)), {"inputs": {}})["inputs"]:
+            if path in readers:
+                readers[path] += 1
+    counts = sorted(readers.values())
+    middle = counts[len(counts) // 2] if len(counts) % 2 else (counts[len(counts) // 2 - 1] + counts[len(counts) // 2]) / 2
+    wide = sorted(((count, path) for path, count in readers.items() if count > len(all_units) / 2), reverse=True)
+    lines = [f"{len(all_units)} units; a change to one file reruns {sum(counts) / len(counts):.1f} of them on average (median {middle:g})"]
+    if wide:
+        lines += ["files that rerun more than half of the units:", *(f"  {count:4d}  {path}" for count, path in wide)]
+    return "\n".join(lines)
+
+
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="test-impact", description=(__doc__ or "").split("\n", 1)[0])
-    parser.add_argument("action", choices=("run", "stale", "why", "inputs"))
+    parser.add_argument("action", choices=("run", "stale", "why", "inputs", "radius"))
     parser.add_argument("names", nargs="*", metavar="UNIT")
     parser.add_argument("--all", action="store_true", help="run: every unit, stale or not")
     parser.add_argument("--tree", metavar="REV", help="stale: judge this commit, not the checkout")
@@ -326,6 +344,9 @@ def main(argv: list[str]) -> int:
         print(f"test-impact: no unit named {', '.join(unknown)}", file=sys.stderr)
         return 2
     picked = {name: all_units[name] for name in args.names} if args.names else all_units
+    if args.action == "radius":
+        print(radius(all_units, store, files))
+        return 0
     if args.action == "inputs":
         for name, command in picked.items():
             print("".join(f"{path}\n" for path in sorted(next(iter(store.records(name, command)), {"inputs": {}})["inputs"])), end="")

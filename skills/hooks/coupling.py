@@ -32,6 +32,9 @@ python3 -B coupling.py           the measure, each cycle with the cheapest way o
                                  whose removal lowers CCD most
 python3 -B coupling.py A B       the reads behind the link from folder A to folder B
 python3 -B coupling.py --staged  the loops the index adds to HEAD (pre-commit)
+python3 -B coupling.py --against REF  CCD and NCCD at the merge-base with REF and now, and what the change
+                                 adds; exit 1 on a new loop, or when NCCD rose and a new link (a tangle or a
+                                 fan-out) has no `link-ok:` reason (pre-push)
 """
 from __future__ import annotations
 
@@ -400,6 +403,25 @@ def staged(root: Path) -> list[Finding]:
     return judged(checkout(root, "HEAD"), checkout(root), old, new)
 
 
+def against(root: Path, base: str) -> tuple[list[Finding], tuple[int, float], tuple[int, float]]:
+    """What the files on disk add to the folder graph of commit `base`, and (CCD, NCCD) then and now."""
+    old: dict[str, str | None] = {}
+    new: dict[str, str | None] = {}
+    fields = (git(root, "diff", "--no-renames", "--name-status", "-z", base) or "").split("\0")
+    untracked = [path for path in (git(root, "ls-files", "-o", "--exclude-standard", "-z") or "").split("\0") if path]
+    before, after = checkout(root, base), checkout(root, extra=untracked)
+    for status, path in [*zip(fields[::2], fields[1::2], strict=False), *(("A", path) for path in untracked)]:
+        if readable(path):
+            old[path] = None if status == "A" else git(root, "show", f"{base}:{path}")
+            new[path] = None if status == "D" else on_disk(path, after)
+
+    def measure(repo: Checkout, texts: Mapping[str, str | None]) -> tuple[int, float]:
+        nodes = sorted({folder(path) for path in repo.files})
+        total = ccd(graph(crossings(repo, texts))[0], nodes)
+        return total, total / tree_ccd(len(nodes))
+    return judged(before, after, old, new), measure(before, old), measure(after, {})
+
+
 def edited(root: Path, paths: Iterable[str]) -> list[Finding]:
     """What the files at `paths`, as they are on disk, add to the folder graph of HEAD; nothing without a HEAD.
     This runs after every edit, so it stops as soon as no file reads more outside its folder than it did:
@@ -425,6 +447,16 @@ def main(argv: list[str]) -> int:
     if top.returncode != 0:
         print("coupling: not inside a git checkout", file=sys.stderr)
         return 2
+    if argv[:1] == ["--against"] and len(argv) == 2:
+        base = git(Path(top.stdout.strip()), "merge-base", argv[1], "HEAD")
+        if base is None:
+            print(f"coupling: no merge-base with {argv[1]}", file=sys.stderr)
+            return 2
+        added, (was, was_n), (now, now_n) = against(Path(top.stdout.strip()), base.strip())
+        print(f"CCD {was} -> {now}, NCCD {was_n:.2f} -> {now_n:.2f}")
+        print("".join(f"{path}:{line}: {code} {message}\n" for path, line, code, message in added), end="")
+        rose = now_n > was_n + 1e-9 and any(code in ("tangle", "fan-out") for _, _, code, _ in added)
+        return 1 if rose or any(code == "loop" for _, _, code, _ in added) else 0
     if argv == ["--staged"]:
         loops = [finding for finding in staged(Path(top.stdout.strip())) if finding[2] == "loop"]
         print("".join(f"{path}:{line}: {code} {message}\n" for path, line, code, message in loops), end="")
