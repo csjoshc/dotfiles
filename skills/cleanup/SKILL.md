@@ -37,6 +37,8 @@ Do not offer to post them yourself.
 
 ## Mandatory Pre-Reads
 
+Check the [standards index](../STANDARDS.md) and apply the guidance relevant to the audit.
+
 Load on every invocation:
 
 1. **`AGENTS.md`** in the repo root — exclusions, layer map, agent rules.
