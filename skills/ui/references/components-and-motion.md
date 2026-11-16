@@ -16,6 +16,7 @@ Precedence: the project's `DESIGN.md`, its motion tokens and its installed libra
 | Need | Pick |
 |---|---|
 | Dialog, popover, menu, select, combobox, tooltip, tabs, accordion | Base UI (`@base-ui/react`); Radix where already installed |
+| Focus, selection, popup, typeahead or drag-and-drop behavior outside React (Vue, Svelte, Solid, Web Components) | UI SDK (`@ui-sdk/core` plus the framework's adapter); beta, APIs may change |
 | Drawer or bottom sheet | Base UI Drawer; Vaul only where already installed (unmaintained) |
 | Toast | Sonner |
 | Command menu (Cmd+K) | cmdk |
@@ -25,6 +26,8 @@ Precedence: the project's `DESIGN.md`, its motion tokens and its installed libra
 | Drag and drop | dnd kit |
 | Lists over ~50 rows | Virtuoso (`react-virtuoso`) |
 | Theme switching without a flash (Next.js) | next-themes |
+
+UI SDK ships no styling and its primitives are composed, not imported; `npx skills add vercel-labs/ui --skill ui-sdk` installs its authoring guide before first use.
 
 Common hand-builds to replace: a toast built on a modal, a `<div>` dropdown with manual focus handling, a number animated by re-rendering text, a 1,000-row list rendered directly.
 
