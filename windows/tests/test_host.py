@@ -327,6 +327,13 @@ $global:hostInstalled = @{}
                                     'pack', 'remove', 'name & $x; literal'])
         self.assertFalse(any('install' in c for c in calls))
 
+    def test_local_llm_option_is_forwarded_to_wsl_setup(self):
+        result, calls = self.run_host('-LocalLlm -NoPackages -SkipApps')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        linux = next(c for c in calls if 'BOOTSTRAP_WSL_WINDOWS_HOST=1' in c)
+        self.assertEqual(linux[-4:], ['bash', '/mnt/c/repo space & dollar$/dotfiles/bootstrap-wsl.sh',
+                                      '--no-packages', '--local-llm'])
+
     def test_add_pack_runs_dt_pack_add_with_the_setup_options_then_the_windows_steps(self):
         result, calls = self.run_host("-AddPack x -Order 07 -NoSync -AgentHooks -SkipApps")
         self.assertEqual(result.returncode, 0, result.stderr)

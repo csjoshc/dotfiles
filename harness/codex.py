@@ -309,7 +309,7 @@ def apply(ctx: Context, parts: set[str]) -> list[Result]:
         results += merge_json(ctx, path, chosen)
     if "notify" in parts and ctx.profile == "mac":
         results.append(config_notify(ctx))
-    # qwen-38 is a la carte: its link, made by `--local-llm`, is the opt-in (BOM.md, Local model).
+    # qwen-38 stays opt-in; its link activates this profile on every bootstrap (BOM.md, Local model).
     if "provider" in parts and (ctx.home / ".local/bin/qwen-38").is_symlink():
         results.append(merge_provider(ctx))
     return results

@@ -13,10 +13,9 @@
 #   --rex          a la carte Rex frontend (a beta Mac app, installed by hand; BOM.md, Rex): link
 #                  rex/init.lua, write the app settings, check and reload the config, import the
 #                  themes. The link is the opt-in that dt looks for; a plain run touches none of it.
-#   --local-llm    a la carte local model: brew install llama.cpp, link `qwen-38`, apply its opencode
-#                  provider and download the weights for this machine's memory (llm/models.json,
-#                  about 17 GB, resumable, sha256-checked). Never started here. The link is the
-#                  opt-in that dt and harness/ look for; a plain run touches none of it.
+#   --local-llm    a la carte local model: brew install llama.cpp, link `qwen-38`, apply its harness
+#                  profiles and download the weights for this machine's memory (llm/models.json,
+#                  about 17 GB, resumable, sha256-checked). The server starts on bootstrap when linked.
 #   (harness)      on Mac every harness/apply.py part is applied each run, no opt-out; WSL still
 #                  gates its notify parts behind --agent-hooks.
 # Existing files are moved aside (*.pre-bootstrap.<timestamp>), never deleted.
@@ -175,11 +174,13 @@ fi
 
 if (( REX )); then rex_setup; fi
 
-# Only with --local-llm, and before harness/ below, which writes the provider once the link exists.
+# Only with --local-llm; harness/ below writes providers after the link exists.
 if (( LOCAL_LLM )); then
   command -v llama-server >/dev/null || run brew install llama.cpp
   link_to "$REPO/llm/local_llm.py" "$HOME/.local/bin/qwen-38" backup
-  if (( DRY )); then echo "[dry-run] python3 llm/local_llm.py pull"
+  if (( DRY )); then
+    echo "[dry-run] python3 llm/local_llm.py pull"
+    echo "[dry-run] configure OpenCode, OMP and Codex profiles; start qwen-38 after installation"
   else python3 "$REPO/llm/local_llm.py" pull || INCOMPLETE=1
   fi
 fi
@@ -197,6 +198,13 @@ repos_render || INCOMPLETE=1
 harness_args=(--profile mac --stamp "$STAMP")
 (( DRY )) && harness_args+=(--dry-run)
 python3 "$REPO/harness/apply.py" "${harness_args[@]}" || INCOMPLETE=1
+
+# The model remains opt-in, but once installed every normal bootstrap reconciles its providers and starts it.
+if link_target_matches "$HOME/.local/bin/qwen-38" "$REPO/llm/local_llm.py"; then
+  if (( DRY )); then echo "[dry-run] qwen-38 up"
+  else "$HOME/.local/bin/qwen-38" up || INCOMPLETE=1
+  fi
+fi
 
 vscode_setup
 

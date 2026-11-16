@@ -1,6 +1,6 @@
 #Requires -Version 7.3
 <# Windows host setup. Development tools and dotfiles are owned by WSL2.
-Run from PowerShell 7: ./bootstrap.ps1 [-DryRun] [-SkipApps] [-NoPackages] [-NoSync]
+Run from PowerShell 7: ./bootstrap.ps1 [-DryRun] [-SkipApps] [-NoPackages] [-NoSync] [-LocalLlm]
 The pack, vault and hooks switches run the Linux dt verbs (dt pack, dt vault, dt hooks) in WSL.
 WSL must already be initialized; this script never resets or converts a distro.
 #>
@@ -10,6 +10,7 @@ param(
     [string]$Distro = 'Ubuntu-24.04',
     [switch]$NoSync,
     [switch]$NoPackages,
+    [switch]$LocalLlm,
     [switch]$SkipApps,
     [string]$AddPack,
     [string]$RemovePack,
@@ -37,7 +38,7 @@ try {
     if ($Order -and (-not $AddPack -or $Order -notmatch '^[0-9]{2}$')) { throw 'Order needs AddPack and exactly two digits.' }
     if ($Update -and -not $AddVault) { throw 'Update only goes with AddVault.' }
     $standalone = @([bool]$RemovePack, [bool]$AddVault, [bool]$CaptureVault, [bool]$RemoveVault).Where({ $_ }).Count
-    if ($standalone -gt 1 -or ($standalone -and ($AddPack -or $NoSync -or $NoPackages -or $SkipApps -or $GitHooks -or $AgentHooks))) {
+    if ($standalone -gt 1 -or ($standalone -and ($AddPack -or $NoSync -or $NoPackages -or $LocalLlm -or $SkipApps -or $GitHooks -or $AgentHooks))) {
         throw 'RemovePack and vault actions run alone (with Distro and optional DryRun).'
     }
     if (-not $DryRun) { Assert-BootstrapPrimaryCheckout -RepoRoot $PSScriptRoot }
@@ -54,6 +55,7 @@ try {
     if ($NoSync) { $setupFlags += '--no-sync' }
     if ($NoPackages) { $setupFlags += '--no-packages' }
     if ($AgentHooks) { $setupFlags += '--agent-hooks' }
+    if ($LocalLlm) { $setupFlags += '--local-llm' }
     $dry = @(if ($DryRun) { '--dry-run' })
     # The admin switches are Linux dt verbs; dt pack add registers the pack, then runs bootstrap-wsl.sh itself.
     $dt = @('python3', '-B', "$linuxRepo/utils/tools/dt.py")

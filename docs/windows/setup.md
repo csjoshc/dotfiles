@@ -55,6 +55,7 @@ Linked worktrees support read-only previews and tests.
 
 - `-NoPackages` / `--no-packages` configure already installed tools and initialize the existing Linux Node provider before installing the command guard.
 - `-NoSync` / `--no-sync` skip external agent sync.
+- `-LocalLlm` / `--local-llm` installs the shared Qwen server and configures OpenCode, OMP and Codex in WSL.
 - `-SkipApps` skips the desktop layer on an ordinary host run.
 
 ## Drift after a pull

@@ -68,8 +68,8 @@ def run(ctx: Context, parts: set[str]) -> list[Result]:
     if "av" in parts:
         results += [link(ctx, "omp.av", REPO / "av/adapters/omp/av-inbox.js",
                          profile_root / "extensions" / "av-inbox.js", profile_root) for profile_root in profiles]
-    # qwen-38 is a la carte: its link, made by `--local-llm`, is the opt-in, the same switch as
-    # opencode.provider and codex.provider. The default profile only: a pack owns its providers.
+    # qwen-38 stays opt-in; its link activates this provider on every bootstrap. The default profile
+    # only: a pack owns its providers.
     if "provider" in parts and (ctx.home / ".local/bin/qwen-38").is_symlink():
         results.append(provider(ctx, root))
     if "defaults" in parts:
