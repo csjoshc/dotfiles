@@ -37,7 +37,8 @@ class Packages(unittest.TestCase):
                              "pre-commit": "4.0.0", "fzf": "0.74.0", "zoxide": "0.10.0",
                              "starship": "1.27.0", "fresh": "0.5.8", "just": "1.59.0", "gitleaks": "8.30.0",
                              "delta": "0.20.1", "treehouse": "3.1.4",
-                             "omp": "18.12.2", "agent-browser": "0.41.0", "skillshare": "0.29.2"}.items():
+                             "omp": "18.12.2", "agent-browser": "0.41.0", "skillshare": "0.29.2",
+                             "sops": "3.9.0", "age": "1.2.0", "age-keygen": "1.2.0"}.items():
             self.exe(cmd, f'echo "{cmd} {version}"')
         self.exe("yq", 'echo "yq (https://github.com/mikefarah/yq/) version v4.54.1"')
         self.exe("uv", 'if [[ $1 == --version ]]; then echo "uv 0.13.4"; else echo "uv $*" >> "$FIXTURE_LOG"; fi')
