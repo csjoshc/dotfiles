@@ -50,8 +50,9 @@ KEYS = {"kind", "match", "why", "follow_up", "review_by"}
 TEXT = ("match", "why", "follow_up")
 # The furthest review date an entry may carry, so each one is looked at again within a month.
 HORIZON = timedelta(days=30)
-# A match names a file or module (a `/` or `.`) before its first wildcard, so no entry excuses everything.
-NAMED = re.compile(r"[^*?\[]*[/.]")
+# A match names a test file (a directory with no wildcard, then a file name that starts with a letter of its
+# own, up to `.py::`) or a module (up to its first dot), so no entry excuses a directory: not `wsl/*`.
+NAMED = re.compile(r"(?:[^*?\[]*/)?[^*?\[/][^/]*\.py::|[^*?\[/.]+\.")
 RUNNING, DIED = "running", "died"
 
 SUITE = re.compile(r"^(pass|fail|skip) ([a-z0-9_]+)\b")
@@ -64,6 +65,9 @@ UNITTEST = re.compile(r"^(?:FAIL|ERROR): \S+ \(([^)]+)\)")
 # cut its output short, and the ids it dropped could be anything.
 STATS = re.compile(r"^=*\s*((?:\d+ \w+(?:, )?)+) in \d+\.\d+s")
 COUNTED = re.compile(r"(\d+) (?:failed|errors?)\b")
+# unittest's last line (`FAILED (failures=2, errors=1)`), counted the same way.
+UNITTEST_STATS = re.compile(r"^FAILED \((.+)\)$")
+UNITTEST_COUNTED = re.compile(r"(?:failures|errors)=(\d+)")
 
 
 def git(cwd: Path, *args: str) -> str:
@@ -188,6 +192,8 @@ def failures(text: str, code: int) -> list[tuple[str, str]]:
             block.append(("test", match[1]))
         elif match := STATS.match(line):
             counted += sum(int(n) for n in COUNTED.findall(match[1]))
+        elif match := UNITTEST_STATS.match(line):
+            counted += sum(int(n) for n in UNITTEST_COUNTED.findall(match[1]))
     found += [("suite", f"suite {name} skipped ({reason})") for name, reason in missing.items()
               if name not in strict_skipped]
     if code and not failed_suite:

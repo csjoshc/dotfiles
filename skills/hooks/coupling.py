@@ -110,6 +110,44 @@ def changes(root: Path, *args: str) -> list[str]:
     return out.split("\0")
 
 
+def blobs(root: Path, names: list[str]) -> dict[str, str | None]:
+    """The text of each object git names (`HEAD:path`, `:path`), None for one there is not, in one git call
+    for all of them: a commit of 200 files paid 400 process starts. A call that fails ends the run."""
+    done = subprocess.run(["git", "-C", str(root), "cat-file", "--batch"], input="".join(f"{name}\n" for name in names).encode(),
+                          capture_output=True, timeout=GIT_TIMEOUT, check=False)
+    if done.returncode != 0:
+        raise SystemExit(f"coupling: git cat-file --batch failed in {root}")
+    found: dict[str, str | None] = {}
+    rest = done.stdout
+    for name in names:
+        head, _, rest = rest.partition(b"\n")
+        if head.endswith(b" missing"):
+            found[name] = None
+            continue
+        size = int(head.rsplit(b" ", 1)[1])
+        found[name], rest = rest[:size].decode("utf-8", "replace"), rest[size + 1:]
+    return found
+
+
+def changed(root: Path, fields: Iterable[tuple[str, str]], then: str, now: str | Checkout) -> tuple[dict[str, str | None], dict[str, str | None]]:
+    """The text of each changed file a gate reads, before and after: (status, path) pairs, the files then at
+    `then:path`, and the files now at `now:path`, or on disk for a checkout. A Python file that does not
+    parse ends the run: read as a file with no reads, it would hide the link it adds."""
+    pairs = [(status, path) for status, path in fields if readable(path)]
+    texts = blobs(root, [f"{then}:{path}" for status, path in pairs if status != "A"]
+                  + [f"{now}:{path}" for status, path in pairs if status != "D" and isinstance(now, str)])
+    old = {path: None if status == "A" else texts[f"{then}:{path}"] for status, path in pairs}
+    new = {path: None if status == "D" else texts[f"{now}:{path}"] if isinstance(now, str) else on_disk(path, now)
+           for status, path in pairs}
+    for path, text in new.items():
+        if path.endswith(".py") and text is not None:
+            try:
+                ast.parse(text)
+            except SyntaxError as exc:
+                raise SystemExit(f"coupling: {path}:{exc.lineno}: does not parse, so what it reads cannot be judged") from None
+    return old, new
+
+
 def listed(root: Path, paths: Iterable[str]) -> Checkout:
     """A checkout at `root` that tracks `paths`."""
     tracked = sorted(set(paths))
@@ -487,28 +525,18 @@ def staged(root: Path) -> list[Finding]:
     """What the index adds to the folder graph of HEAD; nothing in a repo with no commit to start from."""
     if git(root, "rev-parse", "--verify", "--quiet", "HEAD^{commit}") is None:
         return []
-    old: dict[str, str | None] = {}
-    new: dict[str, str | None] = {}
     # --no-renames: a moved file is a file removed and a file added, each judged where it is.
     fields = changes(root, "diff", "--cached", "--no-renames", "--name-status", "-z")
-    for status, path in zip(fields[::2], fields[1::2], strict=False):
-        if readable(path):
-            old[path] = None if status == "A" else git(root, "show", f"HEAD:{path}")
-            new[path] = None if status == "D" else git(root, "show", f":{path}")
+    old, new = changed(root, zip(fields[::2], fields[1::2], strict=False), "HEAD", "")
     return judged(checkout(root, "HEAD"), checkout(root), old, new)
 
 
 def against(root: Path, base: str) -> tuple[list[Finding], tuple[int, float], tuple[int, float]]:
     """What the files on disk add to the folder graph of commit `base`, and (CCD, NCCD) then and now."""
-    old: dict[str, str | None] = {}
-    new: dict[str, str | None] = {}
     fields = changes(root, "diff", "--no-renames", "--name-status", "-z", base)
     untracked = [path for path in changes(root, "ls-files", "-o", "--exclude-standard", "-z") if path]
     before, after = checkout(root, base), checkout(root, extra=untracked)
-    for status, path in [*zip(fields[::2], fields[1::2], strict=False), *(("A", path) for path in untracked)]:
-        if readable(path):
-            old[path] = None if status == "A" else git(root, "show", f"{base}:{path}")
-            new[path] = None if status == "D" else on_disk(path, after)
+    old, new = changed(root, [*zip(fields[::2], fields[1::2], strict=False), *(("A", path) for path in untracked)], base, after)
 
     def measure(repo: Checkout, texts: Mapping[str, str | None]) -> tuple[int, float]:
         nodes = sorted({folder(path) for path in repo.files})

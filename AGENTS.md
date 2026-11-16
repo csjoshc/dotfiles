@@ -120,6 +120,7 @@ A second pre-push hook prints CCD and NCCD against `origin/main` (`coupling --ag
 That log is of `tests/run.sh --fast` (`longrun.sh start fast -- tests/run.sh --fast`) or of `--strict`.
 A failing log counts only when every test failure is listed, with a reason, follow-up and a `review_by` date at most 30 days ahead, in `tests/known-failures.toml`; past its date an entry excuses nothing (unused, it only warns), so renew it after a re-check or remove it.
 Staged `gh pr merge` commands also require the PR head to contain its base; merges clicked in the GitHub web UI are not checked.
+Run by pre-commit, the hook is handed only the first ref of a push, so `git push origin a b` checks `a` alone; push one branch at a time.
 A `--fast` log whose suite skipped for a missing prerequisite does not count, and `--strict` turns that skip into a failure.
 `tests/run.sh` runs everything (bootstrap, iTerm2, WezTerm, WSL, Windows, skills suites), all tiers.
 Every suite ends `pass`, `fail` or `skip <suite>: <reason>`; `--strict` turns a missing-prerequisite skip (`missing: ...`) into a failure.
