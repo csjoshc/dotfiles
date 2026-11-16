@@ -70,13 +70,13 @@ Handle the comment as any other request, editing the source file, not the page.
 
 `av board` renders the repo's beads issues as a page and opens it; a watcher rewrites it on `bd` changes, so the page stays current while it's open.
 
-The board reads only. A `c`-pick on a card or a graph node lands the bead id in the request (its `name`); answer it by acting on the bead with `bd`, not by editing the page.
-The graph and each lane run in dependency order (`bd dep add <later> <earlier>`), and a card links the ticket file its bead names (`bd update <id> --spec-id <path.md>`).
+The board reads only. A `c`-pick on a graph node, a table row or the task details lands the bead id in the request (its `name`); answer it by acting on the bead with `bd`, not by editing the page.
+The graph and the table run in dependency order (`bd dep add <later> <earlier>`), a live parent gets a tab of its own, and the task details link the ticket file a bead names (`bd update <id> --spec-id <path.md>`).
 
 The board shows only what `bd` holds, and nothing writes a bead for you. When you work on one, say so in the tracker as you go:
 
 - Start: `bd update <id> --claim` (in progress, under your name).
-- Progress: `bd note <id> "<what is done, what is next>"`; `- [ ]` boxes in the description or acceptance criteria count on the card as they are ticked.
+- Progress: `bd note <id> "<what is done, what is next>"`; `- [ ]` boxes in the description or acceptance criteria count in the task details as they are ticked.
 - Waiting on another bead: `bd dep add <id> <blocker>`; hand it back with `bd unclaim <id>`.
 - Done: `bd close <id> --reason "<what shipped>"`.
 
