@@ -505,7 +505,7 @@ def coupled(tmp_path: Path) -> Path:
     return root
 
 
-COUPLING = "edit-check: this edit adds coupling between top-level folders:"
+COUPLING = "edit-check: this edit adds coupling between top-level folders, or between files inside one:"
 
 
 def test_an_edit_that_closes_a_loop_between_folders_is_reported(coupled: Path) -> None:

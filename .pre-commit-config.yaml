@@ -30,9 +30,10 @@ repos:
         language: python
         types: [python]
       - id: coupling
-        name: coupling (no new loop between top-level folders)
+        name: coupling (no new loop between top-level folders, or between files inside one)
         # Fails a staged change that puts two folders on a loop they were not on: a new link where the
-        # folder read already reaches the reader. Judged against HEAD, so no list (skills/hooks/coupling.py).
+        # folder read already reaches the reader. The same for two files of one folder. Judged against HEAD,
+        # so no list (skills/hooks/coupling.py).
         entry: python -B skills/hooks/coupling.py --staged
         language: python
         pass_filenames: false
@@ -78,8 +79,9 @@ repos:
         types_or: [lua, powershell, zsh, shell, javascript, json, toml, plist, yaml]
       - id: coupling-against
         name: coupling (the folder graph against origin/main)
-        # Prints CCD and NCCD at the merge-base and now. Fails a new loop between top-level folders, and a
-        # rise in NCCD that comes with a new link carrying no `link-ok:` reason (skills/hooks/coupling.py).
+        # Prints CCD and NCCD at the merge-base and now. Fails a new loop, between top-level folders or between
+        # files inside one, and a rise in NCCD that comes with a new link carrying no `link-ok:` reason
+        # (skills/hooks/coupling.py).
         entry: python -B skills/hooks/coupling.py --against origin/main
         language: python
         stages: [pre-push]

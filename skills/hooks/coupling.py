@@ -3,12 +3,14 @@
 
 A read is a tracked path the code anchors: a whole string or a bare word, or a path after a variable, a
 `/` or a `..` (`$REPO/wsl/notify.sh`, `REPO .. "/wsl/notify.sh"`, `../harness/managed.json`). A path inside
-a sentence, a comment or a docstring is a mention and is left out. A Python import from another directory
-is a read too.
+a sentence, a comment or a docstring is a mention and is left out. A Python import is a read too: of the
+module beside the source, as on sys.path, else of the one file in the checkout of that name, alone (`lease`)
+or with its package (`avlib.core`).
 Read this way: Python, shell (a shebang or an rc name marks a file with no suffix), Lua, PowerShell,
 JavaScript and TypeScript, and the JSON, TOML, YAML and tmux files that name paths as data.
 Not seen: a path built at run time, a file reached through an installed link (`~/.local/bin/...`), a glob
 under a one-word dir (`wsl/*.py`), prose (Markdown), and what a test reads, since no code depends on a test.
+Nor, between files of one folder, a Lua `require` or a shell file sourced by its bare name (`. "$here/lib.sh"`).
 
 The measure is Lakos's (Large-Scale C++ Software Design, 1996, chapter 4), with a top-level folder as his
 component; `.` is the files at the checkout root. CCD (cumulative component dependency) is, for each
@@ -20,7 +22,8 @@ others. Nothing is stored: compare a run on a branch with a run on main.
 A change is judged against the commit it starts from, so there is no list to keep:
 loop       a new link between two folders that puts them on a loop they were not on: the folder read
            already reaches the reader. `--staged` exits 1 on one; a reason on the line that spells the
-           path, as `link-ok: <reason>`, lets it through.
+           path, as `link-ok: <reason>`, lets it through. The same holds one level down, between two
+           files of one top-level folder: a file that now reads a file which already reaches it.
 tangle     a new link between two folders that were on one loop already.
 fan-out    a new link that leaves a folder reading more than three others.
 interface  the first read of a file from outside its folder, along a link that exists.
@@ -31,15 +34,17 @@ Run inside the checkout:
 python3 -B coupling.py           the measure, each cycle with the cheapest way out of it, and the links
                                  whose removal lowers CCD most
 python3 -B coupling.py A B       the reads behind the link from folder A to folder B
+python3 -B coupling.py A         the same measure inside folder A, with its files as the components
 python3 -B coupling.py --staged  the loops the index adds to HEAD (pre-commit)
 python3 -B coupling.py --against REF  CCD and NCCD at the merge-base with REF and now, and what the change
-                                 adds; exit 1 on a new loop, or when NCCD rose and a new link (a tangle or a
-                                 fan-out) has no `link-ok:` reason (pre-push)
+                                 adds; exit 1 on a new loop, between folders or inside one, or when NCCD rose
+                                 and a new link (a tangle or a fan-out) has no `link-ok:` reason (pre-push)
 """
 from __future__ import annotations
 
 import ast
 import collections
+import contextlib
 import itertools
 import math
 import posixpath
@@ -79,7 +84,8 @@ Finding = tuple[str, int, str, str]  # path, line, code, message
 @dataclass(frozen=True)
 class Checkout:
     """A checkout's tracked files, the directories that hold them, and each Python module one file alone names
-    (two files share `conftest` or `run`, so those name neither)."""
+    (two files share `conftest` or `run`, so those name neither). A file is named with its directory too
+    (`avlib.core`, and `avlib` for its `__init__.py`) when one directory of that name holds Python."""
     root: Path
     files: frozenset[str]
     dirs: frozenset[str]
@@ -93,13 +99,21 @@ def git(root: Path, *args: str) -> str | None:
     return done.stdout if done.returncode == 0 else None
 
 
+def listed(root: Path, paths: Iterable[str]) -> Checkout:
+    """A checkout at `root` that tracks `paths`."""
+    tracked = sorted(set(paths))
+    python = [Path(p) for p in tracked if p.endswith(".py")]
+    stems = collections.Counter(p.stem for p in python)
+    homes = collections.Counter(d.name for d in {p.parent for p in python})
+    packaged = {f"{p.parent.name}.{p.stem}".removesuffix(".__init__"): p.as_posix() for p in python if p.parent.name and homes[p.parent.name] == 1}
+    return Checkout(root, frozenset(tracked), frozenset(d.as_posix() for p in tracked for d in Path(p).parents) - {"."},
+                    packaged | {p.stem: p.as_posix() for p in python if stems[p.stem] == 1})
+
+
 def checkout(root: Path, ref: str | None = None, extra: Iterable[str] = ()) -> Checkout:
     """The files of the index, or of `ref` (none when there is no such commit), and `extra` paths with them."""
-    listed = git(root, "ls-files") if ref is None else git(root, "ls-tree", "-r", "--name-only", ref)
-    tracked = sorted({*(listed or "").splitlines(), *extra})
-    stems = collections.Counter(Path(p).stem for p in tracked if p.endswith(".py"))
-    return Checkout(root, frozenset(tracked), frozenset(d.as_posix() for p in tracked for d in Path(p).parents) - {"."},
-                    {Path(p).stem: p for p in tracked if p.endswith(".py") and stems[Path(p).stem] == 1})
+    names = git(root, "ls-files") if ref is None else git(root, "ls-tree", "-r", "--name-only", ref)
+    return listed(root, {*(names or "").splitlines(), *extra})
 
 
 def folder(path: str) -> str:
@@ -157,6 +171,39 @@ def imports(tree: ast.Module) -> list[str]:
         elif isinstance(node, ast.ImportFrom) and node.module:
             names.append(node.module)
     return names
+
+
+def module_file(name: str, base: str, relative: bool, repo: Checkout) -> str | None:
+    """The tracked file a dotted module name means from directory `base`: beside it first, then, unless the
+    import is relative, the one file in the checkout of that name."""
+    parts = name.split(".") if name else []
+    if not relative and (not parts or parts[0] in sys.stdlib_module_names):
+        return None
+    beside = posixpath.normpath(posixpath.join(base, *parts))
+    for path in ((f"{beside}.py",) if parts else ()) + (f"{beside}/__init__.py",):
+        if path in repo.files:
+            return path
+    return None if relative else repo.modules.get(".".join(parts[-2:]))
+
+
+def imported(tree: ast.Module, src: str, repo: Checkout) -> Iterator[tuple[str, int]]:
+    """(file, line) for each import that names one tracked file. `from pkg import name` is the module
+    pkg/name.py when there is one, else the file of pkg itself."""
+    here = posixpath.dirname(src)
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            wanted = [(alias.lineno, [alias.name]) for alias in node.names]
+        elif isinstance(node, ast.ImportFrom):
+            module = node.module or ""
+            wanted = [(alias.lineno, [f"{module}.{alias.name}".lstrip("."), module]) for alias in node.names]
+        else:
+            continue
+        level = getattr(node, "level", 0)
+        base = posixpath.normpath(posixpath.join(here, *[".."] * (level - 1))) if level else here
+        for line, names in wanted:
+            found = next((path for name in names if (path := module_file(name, base, bool(level), repo))), None)
+            if found:
+                yield found, line
 
 
 def marks(src: str, text: str) -> tuple[str | None, str | None] | None:
@@ -221,10 +268,7 @@ def reads(text: str, src: str, repo: Checkout) -> set[str]:
         except SyntaxError:  # an edit in progress: nothing can be said about it yet
             return set()
         found = {p for piece, at_root in strings(tree) for p in spelled(piece, src, repo, at_root=at_root)}
-        # A same-directory module wins the name, as it does on sys.path.
-        return found | {repo.modules[name] for name in imports(tree)
-                        if name in repo.modules and name not in sys.stdlib_module_names
-                        and Path(src).with_name(f"{name}.py").as_posix() not in repo.files}
+        return found | {path for path, _ in imported(tree, src, repo)}
     syntax = marks(src, text)
     return {p for piece, bare in spans(text, *syntax) for p in spelled(piece, src, repo, bare)} if syntax else set()
 
@@ -242,6 +286,26 @@ def on_disk(path: str, repo: Checkout) -> str | None:
 def outside(text: str, src: str, repo: Checkout) -> set[str]:
     """The reads of one source that leave its top-level folder; a directory ends in `/` and stands for all it holds."""
     return {path if path in repo.files else path + "/" for path in reads(text, src, repo) if folder(path) != folder(src)}
+
+
+def inside(text: str, src: str, repo: Checkout) -> set[str]:
+    """The source files one source reads in its own top-level folder: the links a loop between files is made of."""
+    return {path for path in reads(text, src, repo) if folder(path) == folder(src) and path != src
+            and path in repo.files and readable(path)}
+
+
+def linked(text: str, src: str, repo: Checkout) -> set[str]:
+    """Every read of one source that can add a link: what leaves its top-level folder, and each file inside it."""
+    return outside(text, src, repo) | inside(text, src, repo)
+
+
+def within(repo: Checkout, top: str, texts: Mapping[str, str | None] | None = None) -> dict[str, set[str]]:
+    """Each source file of top-level folder `top`, with the files of that folder it reads; `texts` as in crossings.
+    A file that is read and has no text here (a link, or gone from disk) is in it too, reading nothing."""
+    texts = texts or {}
+    found = {src: inside(text, src, repo) for src in sorted(repo.files) if folder(src) == top and readable(src)
+             for text in [texts[src] if src in texts else on_disk(src, repo)] if text is not None}
+    return found | {path: set() for read in found.values() for path in read if path not in found}
 
 
 def crossings(repo: Checkout, texts: Mapping[str, str | None] | None = None) -> list[tuple[str, str]]:
@@ -335,8 +399,14 @@ def route(start: str, goal: str, links: Graph) -> list[str] | None:
     return None
 
 
-def line_of(text: str, path: str) -> int:
-    """The first line that spells the last part of `path`, or the module name an import gives; 1 when none does."""
+def line_of(text: str, path: str, src: str, repo: Checkout) -> int:
+    """The line of the import in `src` that reads `path`, else the first line that spells the last part of
+    `path`; 1 when none does."""
+    if src.endswith(".py"):
+        with contextlib.suppress(SyntaxError):
+            lines = [line for found, line in imported(ast.parse(text), src, repo) if found == path]
+            if lines:
+                return min(lines)
     name = Path(path.rstrip("/")).name
     rows = text.splitlines()
     for word in (name, name.removesuffix(".py")):
@@ -346,27 +416,52 @@ def line_of(text: str, path: str) -> int:
     return 1
 
 
+def looped(before: Checkout, after: Checkout, old: Mapping[str, str | None], new: Mapping[str, str | None]) -> list[Finding]:
+    """The loops a change adds between the files of one top-level folder: a file now reads one that already
+    reaches it. A loop is not new when it has no more files than one that held every file of it that was
+    there before: a link added inside it, or a file renamed on it."""
+    added = {src: inside(text, src, after) - inside(old.get(src) or "", src, before)
+             for src, text in new.items() if text is not None and readable(src)}
+    found: list[Finding] = []
+    for top in sorted({folder(src) for src, paths in added.items() if paths}):
+        was, now = within(before, top, old), within(after, top, new)
+        rings = [set(ring) for ring in cycles(was, sorted(was))]
+        for ring in cycles(now, sorted(now)):
+            kept = set(ring) & set(was)
+            if kept and any(kept <= held and len(ring) <= len(held) for held in rings):
+                continue
+            for src in sorted(set(ring) & set(added)):
+                text = new[src] or ""
+                for path in sorted(added[src] & set(ring)):
+                    line, back = line_of(text, path, src, after), route(path, src, now) or []
+                    if not any(ALLOWED.search(row) for row in text.splitlines()[max(line - 2, 0):line]):
+                        found.append((src, line, "loop", f"this file now reads {path}, which already reaches it ({' -> '.join(back)}); "
+                                      "move what both need below them, or say why on this line: link-ok: <reason>"))
+    return found
+
+
 def judged(before: Checkout, after: Checkout, old: Mapping[str, str | None],
            new: Mapping[str, str | None]) -> list[Finding]:
-    """What a change adds to the folder graph, as the module docstring names it. `old` and `new` hold the
-    text of each changed file before and after, None for no file; `before` and `after` are the files of
-    the two states, since a path is a read only where it is tracked."""
-    added = {src: outside(text, src, after) - outside(old.get(src) or "", src, before)
-             for src, text in new.items() if text is not None and readable(src)}
+    """What a change adds to the folder graph, and the loops it adds between the files of one folder, as the
+    module docstring names them. `old` and `new` hold the text of each changed file before and after, None
+    for no file; `before` and `after` are the files of the two states, since a path is a read only where it
+    is tracked."""
+    sources = {src: text for src, text in new.items() if text is not None and readable(src)}
+    found = looped(before, after, old, new)
+    added = {src: outside(text, src, after) - outside(old.get(src) or "", src, before) for src, text in sources.items()}
     if not any(added.values()):
-        return []
+        return sorted(found)
     baseline = crossings(before, old)
     links, _ = graph(baseline)
     known = {path for _, path in baseline}
     now = {a: set(b) for a, b in links.items()}
     for src, paths in added.items():
         now.setdefault(folder(src), set()).update(folder(path) for path in paths)
-    found: list[Finding] = []
     wider: dict[str, tuple[str, int]] = {}  # per folder with a new link, where its first one is
     for src in sorted(added):
-        text, rows = new[src] or "", (new[src] or "").splitlines()
-        for path in sorted(added[src], key=lambda path: (line_of(text, path), path)):
-            line, a, b = line_of(text, path), folder(src), folder(path)
+        text, rows = sources[src], sources[src].splitlines()
+        for path in sorted(added[src], key=lambda path: (line_of(text, path, src, after), path)):
+            line, a, b = line_of(text, path, src, after), folder(src), folder(path)
             if any(ALLOWED.search(row) for row in rows[max(line - 2, 0):line]):
                 continue
             if b in links.get(a, ()):
@@ -423,17 +518,18 @@ def against(root: Path, base: str) -> tuple[list[Finding], tuple[int, float], tu
 
 
 def edited(root: Path, paths: Iterable[str]) -> list[Finding]:
-    """What the files at `paths`, as they are on disk, add to the folder graph of HEAD; nothing without a HEAD.
-    This runs after every edit, so it stops as soon as no file reads more outside its folder than it did:
-    one git call for a file that reads nothing outside, two for an edit that adds no read."""
+    """What the files at `paths`, as they are on disk, add to the graphs of HEAD; nothing without a HEAD.
+    This runs after every edit, so it stops as soon as no file reads more than it did: one git call for a
+    file that reads nothing, two for an edit that adds no read."""
     paths = [path for path in paths if readable(path)]
     if not paths:
         return []
     after = checkout(root, extra=paths)
     new = {path: text for path in paths if (text := on_disk(path, after)) is not None}
-    old = {path: git(root, "show", f"HEAD:{path}") for path, text in new.items() if outside(text, path, after)}
+    now = {path: linked(text, path, after) for path, text in new.items()}
+    old = {path: git(root, "show", f"HEAD:{path}") for path in new if now[path]}
     # A first look with one file list: the files of HEAD cost another call, and differ only by what is staged.
-    if all(outside(new[path], path, after) <= outside(text or "", path, after) for path, text in old.items()):
+    if all(now[path] <= linked(text or "", path, after) for path, text in old.items()):
         return []
     before = checkout(root, "HEAD")
     if not before.files:
@@ -462,6 +558,19 @@ def main(argv: list[str]) -> int:
         print("".join(f"{path}:{line}: {code} {message}\n" for path, line, code, message in loops), end="")
         return 1 if loops else 0
     repo = checkout(Path(top.stdout.strip()))
+    if len(argv) == 1:
+        files = within(repo, argv[0].rstrip("/") or ".")
+        if not files:
+            print(f"coupling: no source files in top-level folder {argv[0]}", file=sys.stderr)
+            return 2
+        total, tree = ccd(files, sorted(files)), tree_ccd(len(files))
+        print(f"files {len(files)}, links {sum(map(len, files.values()))} (a tree has {len(files) - 1})")
+        print(f"CCD {total}, balanced binary tree {tree:.0f}, NCCD {total / tree:.2f}")
+        print("".join(f"cycle of {len(ring)}: {' '.join(ring)}\n" for ring in cycles(files, sorted(files))), end="")
+        wide = sorted((src for src in files if len(files[src]) > 3), key=lambda src: (-len(files[src]), src))
+        if wide:
+            print("reads more than three: " + ", ".join(f"{src} {len(files[src])}" for src in wide))
+        return 0
     found = crossings(repo)
     if argv:
         print("".join(f"{src} -> {path}\n" for src, path in found if [folder(src), folder(path)] == argv[:2]), end="")
