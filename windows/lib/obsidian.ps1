@@ -136,7 +136,7 @@ BOOTSTRAP_SKIP_PLUGINS=$1 BOOTSTRAP_REMOVE_PLUGINS=$2
 REPO=$3
 VAULT=$4
 . "$REPO/utils/lib/common.sh"
-. "$REPO/wsl/lib/packs.sh"
+. "$REPO/linux/wsl/packs.sh"
 . "$REPO/utils/lib/vaults.sh"
 plugins=
 while IFS=$'\t' read -r rel src; do

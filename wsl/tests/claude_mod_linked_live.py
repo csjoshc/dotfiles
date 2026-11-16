@@ -43,7 +43,7 @@ class ClaudeLinkedMod(support.ClaudeApprovalInterrupt):
         notifier.parent.mkdir(parents=True)
         notifier.symlink_to(terminal.ROOT / 'wsl/notify.sh')
         script = ('set -euo pipefail; REPO=$1; DRY=0; STAMP=linked; HOOKS=1; '
-                  'source "$2/wsl/lib/agents.sh"; wsl_agent_hooks')
+                  'source "$2/linux/wsl/agents.sh"; wsl_agent_hooks')
         result = subprocess.run(['bash', '-c', script, 'test', str(private_repo), str(terminal.ROOT)],
                                 env=self.env, capture_output=True, text=True, timeout=30)
         self.assertEqual(result.returncode, 0, result.stderr)

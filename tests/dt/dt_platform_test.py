@@ -157,7 +157,7 @@ class WslReport(unittest.TestCase):
             manifest.write_text(json.dumps({"components": [c for c in registry["components"] if c["id"] in names]}),
                                 encoding="utf-8")
             install = ('set -euo pipefail; REPO=$1; DRY=0; STAMP=test; INCOMPLETE=0; '
-                       'source "$REPO/utils/lib/common.sh"; source "$REPO/wsl/lib/shell.sh"; wsl_configure_base')
+                       'source "$REPO/utils/lib/common.sh"; source "$REPO/linux/wsl/shell.sh"; wsl_configure_base')
             subprocess.run(["bash", "-c", install, "dt", str(ROOT)], env=env, check=True, capture_output=True)
             dt_link = home / ".local/bin/dt"
             self.assertTrue(dt_link.is_symlink())
@@ -186,7 +186,7 @@ class WslReport(unittest.TestCase):
             manifest.write_text(json.dumps({"components": [c for c in registry["components"] if c["id"] in names]}),
                                 encoding="utf-8")
             install = ('set -euo pipefail; REPO=$1; DRY=0; STAMP=test; INCOMPLETE=0; '
-                       'source "$REPO/utils/lib/common.sh"; source "$REPO/wsl/lib/shell.sh"; wsl_configure_base')
+                       'source "$REPO/utils/lib/common.sh"; source "$REPO/linux/wsl/shell.sh"; wsl_configure_base')
             subprocess.run(["bash", "-c", install, "dt", str(ROOT)], env=env, check=True, capture_output=True)
             dt_link = home / ".local/bin/dt"
             env["PYTHONDONTWRITEBYTECODE"] = "1"
