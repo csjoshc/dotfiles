@@ -13,6 +13,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -25,6 +26,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 from avlib import (  # noqa: E402
+    board,
     core,
     diff,
     harness,
@@ -273,6 +275,24 @@ def cmd_diff(args: argparse.Namespace) -> None:
         open_surface(path, args)
 
 
+def cmd_board(args: argparse.Namespace) -> None:
+    """The repo's beads issues as a live page; a detached `--watch` loop keeps it current."""
+    if args.watch:
+        board.watch(Path(args.watch))
+        return
+    refuse_pane(args.place)
+    if shutil.which("bd") is None:
+        die("bd not found; brew install beads")
+    root = Path(git_top() or die("not inside a git repository"))
+    path = board.refresh(root)
+    if path is None:
+        die(f"no beads database under {root} (bd init)")
+    board.ensure_watcher(root)
+    # The file, for `av message respond`; stdout stays the page URL alone.
+    print(f"av: board page {path}", file=sys.stderr)
+    open_surface(path, args)
+
+
 def cmd_send(args: argparse.Namespace) -> None:
     if args.text is not None:
         text = args.text
@@ -416,6 +436,13 @@ def main() -> None:
                      help="rewrite the page only; a page already open re-renders")
     dif.add_argument("--agent")
     dif.set_defaults(fn=cmd_diff)
+
+    brd = sub.add_parser("board", help="open the repo's beads issues as a live page")
+    brd.add_argument("--in", dest="place", choices=PLACES, default="tab")
+    brd.add_argument("--no-chat", dest="chat", action="store_false")
+    brd.add_argument("--agent")
+    brd.add_argument("--watch", metavar="DIR", help=argparse.SUPPRESS)
+    brd.set_defaults(fn=cmd_board)
 
     msg = sub.add_parser("message")
     msub = msg.add_subparsers(dest="action", required=True)

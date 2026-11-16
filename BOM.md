@@ -362,6 +362,14 @@ Inspired by github.com/david-crespo/ah's doc/page slice, reimplemented in stdlib
 - Finding a shell's agent is Rex-only (`REX_BLOCK`). A page a Claude Code or opencode agent opens itself binds through the session id they export (`CLAUDE_CODE_SESSION_ID`, `OPENCODE_SESSION_ID`) and works in any terminal; Devin and omp export none, so theirs binds through the harness process above the command, whose pid the hook or extension reported.
 - Codex is not wired; upstream posts to it with `codex queue --thread <id> --message <text>`.
 
+## Tickets (beads)
+
+`bd` (Brewfile) is the ticket store under trial; `.agent-local/tickets/` stays canonical until beads earns the slot.
+- Init is `bd init --skip-agents --skip-hooks --setup-exclude`: a plain `bd init` rewrites AGENTS.md and installs agent hooks (the one-writer rule), and `--stealth` writes the *global* gitignore, which would hide `.beads/` in every repo. `.git/info/exclude` carries `.beads` instead.
+- `.beads` is a symlink to `.agent-local/beads/`: per-checkout state that dies with the worktree like the rest of `.agent-local/`.
+- Board: `av board` renders the tracker as a live read-mostly page (a watcher rewrites `.agent-local/av/board/index.html` on `bd` changes, which av's dir-mtime reload picks up); `c`-pick a card comments on that bead. It draws the dependency order as a graph, lists the tasks in that order with a tab per live parent, and links a bead's `spec_id` ticket file as a page beside it. State is by convention (`skills/av/SKILL.md`: claim, note, close); no hook writes a bead. Third-party boards (beadside, Beadazzle, scotty) can sit behind `av page http://localhost:<port>` instead if the thin one ever falls short.
+- `llm` and `repomix` (Brewfile): one-shot model calls an agent makes itself — a cross-model review pass, drift classification — and repo packing for such a prompt. `llm` can front the local llama.cpp server (`qwen-38 up`, `~/.config/io.datasette.llm/extra-openai-models.yaml`) or a keyed provider; skill scripts still never call a model themselves.
+
 ## Agent status and hooks
 
 - `wezterm-notify waiting|error|done` flags the calling pane in either terminal (tint, tab color, badge, notification): orange needs input, red failed, green finished.

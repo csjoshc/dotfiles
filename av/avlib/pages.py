@@ -37,6 +37,7 @@ def _palette() -> tuple[dict[str, str], dict[str, str]]:
             "mauve": "#cba6f7",
             "green": "#a6e3a1",
             "red": "#f38ba8",
+            "yellow": "#f9e2af",
         }
         light = {
             "base": "#eff1f5",
@@ -49,6 +50,7 @@ def _palette() -> tuple[dict[str, str], dict[str, str]]:
             "mauve": "#8839ef",
             "green": "#40a02b",
             "red": "#d20f39",
+            "yellow": "#df8e1d",
         }
         return dark, light
 
@@ -63,14 +65,14 @@ def colour_variables(scope: str = ":root") -> str:
 {scope} {{
   --bg: {d["base"]}; --bg2: {d["mantle"]}; --s0: {d["surface0"]}; --s1: {d["surface1"]};
   --fg: {d["text"]}; --dim: {d["subtext0"]}; --accent: {d["blue"]}; --hi: {d["mauve"]};
-  --ok: {d["green"]}; --err: {d["red"]};
+  --ok: {d["green"]}; --err: {d["red"]}; --warn: {d["yellow"]};
   --btn: var(--accent); --on-btn: var(--bg);
 }}
 @media (prefers-color-scheme: light) {{
   {scope} {{
     --bg: {l["base"]}; --bg2: {l["mantle"]}; --s0: {l["surface0"]}; --s1: {l["surface1"]};
     --fg: {l["text"]}; --dim: {l["subtext0"]}; --accent: {l["blue"]}; --hi: {l["mauve"]};
-    --ok: {l["green"]}; --err: {l["red"]};
+    --ok: {l["green"]}; --err: {l["red"]}; --warn: {l["yellow"]};
     /* A button label on latte blue is 4.3:1 at best; the text colour as the fill is 7:1. */
     --btn: var(--fg);
   }}

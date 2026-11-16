@@ -40,6 +40,11 @@ brew "fresh-editor"
 brew "cmark-gfm"
 # Browser automation for agents, a CLI; replaces the chrome-devtools and playwright MCP servers.
 brew "agent-browser"
+# Agent ticket tracker (`bd`); the database lives under .agent-local/beads (BOM.md).
+brew "beads"
+# One-shot model calls an agent makes itself (local llama.cpp or a keyed provider), and repo-to-prompt packing.
+brew "llm"
+brew "repomix"
 # Links ~/dotfiles/skills into every agent's skill root (config/skillshare.yaml); utils/lib/skills.sh drives it.
 brew "skillshare"
 # Builds Freebuff with the Herdr reporter (freebuff/build-herdr.sh); WSL downloads its own.

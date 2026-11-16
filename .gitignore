@@ -25,3 +25,10 @@ skills/.trash/
 !skills/cleanup/evals/files/.agent-local/
 !skills/cleanup/evals/files/.agent-local/plan/
 !skills/cleanup/evals/files/.agent-local/plan/x.md
+
+# Beads / Dolt files (added by bd init)
+.dolt/
+*.db
+.beads-credential-key
+.beads/proxieddb/
+*.gate.lock*
