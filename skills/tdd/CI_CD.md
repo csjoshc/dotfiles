@@ -15,11 +15,11 @@ Reference for running tests locally and in CI pipelines.
 
 ## Push gate in this repo
 
-Without hosted CI, the pre-push hook is the gate: it wants a finished local log for the pushed tree.
-A push whose changed paths the suites map (`tests/suites.toml`) sends to a subset of groups needs a `tests/run.sh --changed=origin/main` log.
-A path the map lists as `everything`, or one no group covers, needs a `tests/run.sh --fast` log: every group, without the slow tier.
+Without hosted CI, the pre-push hook is the gate.
+It passes a commit for which no `test-impact` unit is stale: every test unit has a passing run whose inputs, the files that run read, are the files of that commit.
+Otherwise it wants a finished `tests/run.sh --fast` log for the pushed tree: every suite, without the slow tier.
 The full `tests/run.sh --strict` run happens at most once per PR, before the merge, and only when the user asks for it.
-The suites map is the folder seam; the folder-level target (deep modules, mocks only at the folder interface) is a target, not enforced.
+There is no map from paths to tests to keep; the folder-level target (deep modules, mocks only at the folder interface) is a target, measured by `coupling`.
 
 ---
 

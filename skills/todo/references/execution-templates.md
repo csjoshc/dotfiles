@@ -55,7 +55,7 @@ If a skill tool is unavailable, read `~/dotfiles/skills/tdd/SKILL.md` and
    (`pre-commit run -a` where the project uses pre-commit; stage new files
    first, since `-a` skips untracked files), the ticket's Verify commands with
    <Base> replaced by Base, and the suites covering the files you changed
-   since Base (in ~/dotfiles: `tests/run.sh --changed=<Base>`).
+   since Base (in ~/dotfiles: `test-impact run`).
    Run pre-commit and each suite through
    `~/dotfiles/skills/shared/scripts/longrun.sh` with
    `--dir <Worktree>/.agent-local/logs`, so each log starts with the `state=`

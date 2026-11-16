@@ -30,8 +30,8 @@ Four properties, each checkable in any language:
 - **Checked like production code.** Tests live in a language the repo lints and type-checks, under the same gates, with a runner that reports each test by name.
   A hand-rolled harness that counts exit codes (shell `check` helpers over `grep -q`) turns a typo, an unset variable or a missing tool into a silent pass or one opaque failure.
 - **Selectable.** Each test runs alone by path and name, and its setup lives in fixtures, never in an earlier test, so the loop runs only what a change touches.
-  A changed-files mode maps paths to the tests that cover them and runs everything when a path maps to nothing.
-  Pin the map with a test per hot source path, and time the loop on a source edit, not a test-only edit: a broad `git/*` cover sent a one-file `git/tidy.py` edit to every shell suite and the 166 s skills run (`tests/repo/suites_map_test.py`, https://github.com/csjoshc/dotfiles/pull/118).
+  A changed-files mode reruns the tests whose inputs changed; take the inputs from what each test read when it last passed (`test-impact`), not from a hand-kept map of paths to tests, which drifts and goes wide.
+  Time the loop on a source edit, not a test-only edit: under such a map a broad `git/*` cover sent a one-file `git/tidy.py` edit to every shell suite and the 166 s skills run (https://github.com/csjoshc/dotfiles/pull/118).
 - **Fast, budgeted in the processes a test starts.** In scripts and runners, wall time goes to starting processes, not to CPU work, so a review counts them.
   Figures and how to measure: [TEST_CRAFT.md](TEST_CRAFT.md#fast-suites).
 
