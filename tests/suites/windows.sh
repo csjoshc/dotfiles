@@ -1,5 +1,5 @@
 # shellcheck shell=bash disable=SC2154,SC2034 # run.sh defines and reads the shared variables
-# Sourced by tests/run.sh, which defines repo, changed, workers, not_e2e, status, suite and report.
+# Sourced by tests/run.sh, which defines repo, workers, not_e2e, status, suite and report.
 # windows/tests/run.ps1 under PowerShell 7: native on Linux, elsewhere in the Ubuntu container
 # (tests/container/run.sh); --fast leaves it out on both. Without -AllFrontends: the frontends need Windows and WSL.
 run_windows() {

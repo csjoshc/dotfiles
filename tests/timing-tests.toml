@@ -1,5 +1,5 @@
-# Tests marked `timing`: they depend on wall-clock load, so `tests/run.sh --changed` leaves them out
-# and plain and --strict runs keep them. One entry per test, with the reason it cannot be made deterministic:
+# Tests marked `timing`: they depend on wall-clock load, so test-impact's units leave them out
+# (test-impact.toml) and `tests/run.sh`, plain, --fast or --strict, keeps them. One entry per test, with the reason it cannot be made deterministic:
 #   [[test]]
 #   id = "tests/repo/example_test.py::test_name"
 #   reason = "asserts a 50 ms window"

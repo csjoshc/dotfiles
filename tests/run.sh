@@ -14,7 +14,7 @@
 # wsl and windows run natively on Linux and elsewhere in a throwaway Ubuntu container
 # (tests/container/run.sh), which needs a running Docker engine. The native-only Windows tests
 # (skipped off Windows with a reason) run on Windows by hand.
-# Usage: tests/run.sh [--strict] [--fast] [--changed[=REF] [--e2e] | --bootstrap | --iterm2 | --wezterm | --wsl | --windows | --skills]
+# Usage: tests/run.sh [--strict] [--fast] [--bootstrap | --iterm2 | --wezterm | --wsl | --windows | --skills]
 # Suites run at the same time, each one's output held and printed in the order above, so a run takes as long
 # as its slowest suite instead of the sum. A pytest suite gets a private --basetemp: two pytest runs on one
 # basetemp delete each other's temp dirs.
@@ -23,17 +23,9 @@
 # (neither has a fast tier, on Linux too) or wezterm's WSL bridge section, so it starts no container.
 # The target is 30 s on a quiet machine; nothing enforces it. When it drifts, `--durations=30` on the
 # pytest runs names the tests to tier: one over 1 s that starts processes is `slow`.
-# The push gate (utils/tools/push_gate.py) takes a --fast log for a change the map sends to every group.
-# --changed runs only what tests/suites.toml maps the change to: the paths that differ from the
-# merge-base with REF (default origin/main), working tree and untracked files included. tests/scope.py
-# prints why each path runs what it runs; a path the map does not know runs everything. It also leaves
-# out the e2e tier (`-m "not e2e"` on both pytest runs) and prints one
-# `changed: left out e2e: ` line naming what it left out. A plain run runs every tier.
-# --changed --e2e keeps the e2e tests of the files it selects and prints `changed: included e2e: ` instead;
-# an e2e_only path then runs what an edit to bootstrap.sh runs. --e2e needs --changed and contradicts --fast.
-# Under --changed the pytest run takes the test files or dirs scope's `pytest:` line names, the skills
-# run the files its `skills:` line names (`all`: every tracked one), and both run changed_workers
-# xdist workers instead of auto. The edit loop is `uv run pytest -q -p no:xdist <file>`.
+# The push gate (utils/tools/push_gate.py) takes a --fast log for a commit with a stale test-impact unit.
+# A run of only what a change can reach is `test-impact run` (skills/shared/scripts/impact.py), not a mode
+# of this script; the edit loop is `uv run pytest -q -p no:xdist <file>`.
 # Each suite ends with one line: `pass <suite>`, `fail <suite>` or `skip <suite>: <why>`, then its
 # wall time in whole seconds (`pass bootstrap 312s`). A skip is `unsupported` (this OS cannot run
 # it), `left out under --fast` (the wsl and windows suites) or `missing: <prerequisite>`; --strict fails on
@@ -49,64 +41,26 @@ repo=$(dirname "$here")
 suites=(bootstrap iterm2 wezterm wsl windows skills)
 # shellcheck disable=SC1090 # the suite files, by glob
 for f in "$here"/suites/*.sh; do . "$f"; done
-strict=0 changed="" picked=0 fast=0 e2e=""
-usage() { echo "usage: tests/run.sh [--strict] [--fast] [--changed[=REF] [--e2e] | --bootstrap | --iterm2 | --wezterm | --wsl | --windows | --skills]" >&2; exit 2; }
+strict=0 fast=0
+usage() { echo "usage: tests/run.sh [--strict] [--fast] [--bootstrap | --iterm2 | --wezterm | --wsl | --windows | --skills]" >&2; exit 2; }
 for arg in "$@"; do
   case $arg in
     --fast) fast=1 ;;
     --strict) strict=1 ;;
-    --changed) changed=origin/main ;;
-    --changed=*) changed=${arg#--changed=}; [[ -n $changed ]] || usage ;;
-    --e2e) e2e=1 ;;
-    --*) n=${arg#--}; [[ -f $here/suites/$n.sh ]] || usage; suites=("$n") picked=1 ;;
+    --*) n=${arg#--}; [[ -f $here/suites/$n.sh ]] || usage; suites=("$n") ;;
     *) usage ;;
   esac
 done
-[[ -n $changed && $picked == 1 ]] && usage
-# --e2e keeps the e2e tests of a --changed selection, and --fast is the run that leaves them out.
-[[ -n $e2e && ( -z $changed || $fast == 1 ) ]] && usage
-# Without --changed: every suite, pytest over all of pyproject's testpaths and every tier.
+# Every suite, pytest over all of pyproject's testpaths; every tier unless --fast.
 # shellcheck disable=SC2034 # read by the suite files
-pytest_paths=() not_e2e=()
-skills_tests=all workers=auto
+not_e2e=()
+workers=auto
 # `-n auto` is 16 workers here, and past 8 they only inflate each test's time (skills: 5.1 s at 4 workers, 4.3 s
 # at 8, 4.7 s at 16): process starts, not cores, are the limit. xdist reads this for `auto`.
 export PYTEST_XDIST_AUTO_NUM_WORKERS=${PYTEST_XDIST_AUTO_NUM_WORKERS:-8}
-# --fast skips the slow tier; --changed and a plain run keep it (a slow test runs when its group is selected).
+# --fast skips the e2e and slow tiers, which the suite files read as the pytest -m filter; a plain run keeps both.
 no_slow=$fast
-# A --changed selection is mostly small, and auto starts a worker per core; 4 is not yet measured
-# against 8 and auto.
-changed_workers=4
-if [[ -n $changed ]]; then
-  plan=$(python3 -B "$here/scope.py" --base "$changed" ${e2e:+--e2e}) || exit 2
-  read -r -a suites <<<"$(sed -n 's/^suites: //p' <<<"$plan")"
-  read -r -a pytest_paths <<<"$(sed -n 's/^pytest: //p' <<<"$plan")"
-  skills_tests=$(sed -n 's/^skills: //p' <<<"$plan") workers=$changed_workers
-  if [[ ${#suites[@]} -eq 0 ]]; then
-    echo "changed: nothing differs from $changed; nothing to run"
-    exit 0
-  fi
-  runs=""
-  ((${#pytest_paths[@]})) && runs=bootstrap
-  [[ " ${suites[*]} " == *" skills "* ]] && runs+="${runs:+, }skills"
-  if [[ -n $e2e ]]; then
-    [[ -z $runs ]] || echo "changed: included e2e: tests marked e2e in the selected files ($runs)"
-  else
-    not_e2e=(-m "not e2e")
-    [[ -z $runs ]] || echo "changed: left out e2e: tests marked e2e ($runs)"
-  fi
-fi
-
-# --changed also leaves out `timing` tests (tests/timing-tests.toml): they depend on wall-clock load, so they
-# run in plain and --strict runs only. --fast also leaves out the slow tier; the suite files read not_e2e as
-# the pytest -m filter.
-if [[ -n $changed || $no_slow == 1 ]]; then
-  filter="not e2e"
-  [[ -n $e2e ]] && filter="not timing"
-  [[ -n $changed && -z $e2e ]] && filter+=" and not timing"
-  ((no_slow)) && filter+=" and not slow"
-  not_e2e=(-m "$filter")
-fi
+((no_slow)) && not_e2e=(-m "not e2e and not slow")
 if ((no_slow)); then
   echo "left out: e2e and slow tests (--fast), and the wsl and windows suites; tests/run.sh without it runs them"
 fi

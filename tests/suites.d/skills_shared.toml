@@ -1,6 +1,0 @@
-# What each skills_shared test file reads beyond the group's covers; tests/suites.toml holds the group. One file per group: a new test file edits only its group's table.
-[skills_shared.files]
-"tests/skills_shared/example_tool_test.py" = []
-"tests/skills_shared/side_diff_test.py" = ["git/gitconfig"]
-"tests/skills_shared/side_pane_backend_test.py" = []
-"tests/skills_shared/side_pane_test.py" = []
