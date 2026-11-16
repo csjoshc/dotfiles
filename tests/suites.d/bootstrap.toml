@@ -6,7 +6,6 @@
   "utils/lib/common.sh",
   "utils/lib/links.sh",
 ]
-"tests/bootstrap/brew_drift_test.py" = ["skills/brew-drift/*"]
 "tests/bootstrap/check_test.py" = [
   "Brewfile",
   "config/cc-safety-net/*",
