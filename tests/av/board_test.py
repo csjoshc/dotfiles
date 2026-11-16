@@ -509,3 +509,162 @@ def test_the_attention_view_keeps_the_boards_completion(tmp_path: Path, monkeypa
         )
     # One of four is done; the one finding is no count of tasks.
     assert counts["all"] == counts["attention"] == ("1", "4")
+
+
+class _Rows(HTMLParser):
+    """The hub's table as the reader sees it: per body row, the text of each cell and the links in the row."""
+
+    def __init__(self):
+        super().__init__()
+        self.rows: list[dict] = []
+        self.body = self.cell = False
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "tbody":
+            self.body = True
+        elif self.body and tag == "tr":
+            self.rows.append({"cells": [], "links": []})
+        elif self.body and tag == "td":
+            self.rows[-1]["cells"].append("")
+            self.cell = True
+        elif self.body and tag == "a":
+            self.rows[-1]["links"].append(dict(attrs))
+
+    def handle_endtag(self, tag):
+        if tag == "tbody":
+            self.body = False
+        elif tag == "td":
+            self.cell = False
+
+    def handle_data(self, data):
+        if self.body and self.cell:
+            self.rows[-1]["cells"][-1] += data
+
+
+def _hub_rows(html: str) -> list[dict]:
+    parser = _Rows()
+    parser.feed(html)
+    return parser.rows
+
+
+WRITTEN = datetime(2026, 3, 1, 12, 0, tzinfo=UTC)
+NORTH_URL, SOUTH_URL = "http://p-north.localhost:7531/p/n.sig/", "http://p-south.localhost:7531/p/s.sig/"
+
+
+def _north() -> dict:
+    """A repo with one task in each state but two done, and one finding."""
+    data = _shape(
+        [
+            _issue("n-run", status="in_progress", updated_at="2026-02-27T09:30:00Z"),
+            _issue("n-go", updated_at="2026-02-20T00:00:00Z"),
+            _issue("n-stuck", deps=[("n-go", "blocks")]),
+            _issue("n-later"),
+            _issue("n-done", status="closed", updated_at="2026-01-05T00:00:00Z"),
+            _issue("n-gone", status="closed"),
+        ],
+        ready=["n-go"],
+    )
+    data["findings"] = [{"bead": "n-run", "rule": "stale-claim", "what": "Claimed.", "command": "bd unclaim n-run"}]
+    return data
+
+
+def test_the_hub_lists_each_repo_with_counts_and_a_link_to_its_board():
+    south = _shape([_issue("s-1", updated_at="2026-02-28T08:00:00Z"), _issue("s-2")], ready=["s-1", "s-2"])
+    html = board.hub(
+        [
+            {"project": Path("/work/north"), "url": NORTH_URL, "data": _north()},
+            {"project": Path("/work/south"), "url": SOUTH_URL, "data": south},
+        ],
+        WRITTEN,
+    )
+    north_row, south_row = _hub_rows(html)
+    # Repo, then the states as the head names them, then findings.
+    assert [h.lower() for h in _texts(html, "th")[:7]] == ["repo", "done", "running", "ready", "blocked", "queued", "findings"]
+    assert north_row["cells"][:7] == ["north", "2", "1", "1", "1", "1", "1"]
+    assert south_row["cells"][:7] == ["south", "0", "0", "2", "0", "0", "0"]
+    # The last update of any bead in the repo, as a time the page words.
+    assert 'datetime="2026-02-27T09:30:00Z"' in html and 'datetime="2026-02-28T08:00:00Z"' in html
+    for row, url in ((north_row, NORTH_URL), (south_row, SOUTH_URL)):
+        [link] = row["links"]
+        assert (link["href"], link["target"]) == (url, "_blank")
+    # When it was written, and no button that asks: the hub is no board page.
+    assert f'datetime="{WRITTEN.isoformat()}"' in html
+    assert "data-av-ask" not in html
+
+
+def _texts(html: str, tag: str) -> list[str]:
+    """The text of every `tag` element, in page order."""
+    found: list[str] = []
+
+    class Reader(HTMLParser):
+        depth = 0
+
+        def handle_starttag(self, name, attrs):
+            if name == tag:
+                found.append("")
+                self.depth += 1
+
+        def handle_endtag(self, name):
+            if name == tag:
+                self.depth -= 1
+
+        def handle_data(self, data):
+            if self.depth:
+                found[-1] += data
+
+    Reader().feed(html)
+    return [text.strip() for text in found]
+
+
+def test_the_hub_keeps_a_repo_whose_tracker_cannot_be_read():
+    html = board.hub(
+        [
+            {"project": Path("/work/broken"), "url": SOUTH_URL, "data": None},
+            {"project": Path("/work/north"), "url": NORTH_URL, "data": _north()},
+        ],
+        WRITTEN,
+    )
+    broken, north_row = _hub_rows(html)
+    assert broken["cells"][0] == "broken"
+    assert "could not be read" in broken["cells"][1]
+    assert [link["href"] for link in broken["links"]] == [SOUTH_URL]
+    assert north_row["cells"][:7] == ["north", "2", "1", "1", "1", "1", "1"]
+    assert [link["href"] for link in north_row["links"]] == [NORTH_URL]
+
+
+def test_the_hub_escapes_repo_names():
+    name = '<img src=x onerror="alert(1)">'
+    html = board.hub([{"project": Path("/work/a&b") / name, "url": NORTH_URL + "?a=1&b=<2>", "data": _north()}], WRITTEN)
+    assert "<img" not in html and "&b=<2>" not in html and "/work/a&b" not in html
+    [row] = _hub_rows(html)
+    # The parser hands back what was escaped: the name as it is on disk, the address as it was given.
+    assert row["cells"][0] == name
+    assert row["links"][0]["href"] == NORTH_URL + "?a=1&b=<2>"
+    assert escape(str(Path("/work/a&b") / name)) in html
+
+
+def test_the_hub_is_no_board_page_and_has_a_directory_of_its_own(tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("AV_STATE", str(tmp_path / "state"))
+    path = board.hub_path()
+    assert not board.is_page(path)
+    # The content port serves a page's whole directory: the hub's holds no state file of av's.
+    assert path.parent != tmp_path / "state" and path.is_relative_to(tmp_path / "state")
+
+
+def test_registered_boards_are_read_from_the_page_registry(tmp_path: Path, monkeypatch):
+    from avlib import registry
+
+    monkeypatch.setenv("AV_STATE", str(tmp_path / "state"))
+    north, south, gone = (tmp_path / name for name in ("north", "south", "gone"))
+    for project in (north, south):
+        board.page_path(project).parent.mkdir(parents=True)
+        board.page_path(project).write_text("<p>board</p>")
+    (tmp_path / "notes.html").write_text("<p>notes</p>")
+    registry.save_page("old", str(board.page_path(north)))
+    registry.save_page("doc", str(tmp_path / "notes.html"))
+    registry.save_page("app", "app:http://localhost:5173 " + str(north))
+    registry.save_page("lost", str(board.page_path(gone)))
+    registry.save_page("south", str(board.page_path(south)))
+    registry.save_page("new", str(board.page_path(north)))
+    # One per repo whose page file is there, by the page it was last opened under.
+    assert board.registered() == {north: "new", south: "south"}

@@ -11,6 +11,9 @@ Order is the point of the page: `layers` puts every issue after what blocks it a
 parent, the graph draws that left to right, and the table lists the tasks in the same order with
 children under their parent. A live parent gets a view of its own: one thread of work, its graph
 and its tasks.
+
+`av board --all` writes the hub: one row for each repo whose board is among av's pages, with its
+counts and a link to that board. It is written once per run, with no watcher, and takes no asks.
 """
 
 from __future__ import annotations
@@ -25,7 +28,7 @@ from datetime import UTC, datetime
 from html import escape
 from pathlib import Path
 
-from avlib import pages, pulls, render, sweep
+from avlib import core, pages, pulls, registry, render, subjects, sweep
 
 POLL = 2.0  # seconds between bd reads in the watcher
 # One board per repo. Its own directory keeps the dir-mtime reload off pages for diffs.
@@ -558,7 +561,7 @@ def page(data: dict, project_name: str) -> str:
 </aside>
 </div>
 </main>
-<script>{_JS}</script>
+<script>{_AGO_JS}{_JS}</script>
 </body>
 """
 
@@ -587,6 +590,23 @@ def spec_page(spec: str, path: Path, beads: list[str]) -> str:
 </body>
 """
 
+
+# Words each `_ago` time as "3h ago". Its own script: the board and the hub both run it.
+_AGO_JS = r"""
+const UNITS = [["d", 86400], ["h", 3600], ["m", 60]];
+const ago = () => {
+  for (const t of document.querySelectorAll("time.ago")) {
+    const s = (Date.now() - Date.parse(t.dateTime)) / 1000;
+    const [unit, size] = UNITS.find(([, size]) => s >= size) ?? ["m", 60];
+    t.textContent = s < 60 ? "just now" : Math.floor(s / size) + unit + " ago";
+    t.title = new Date(t.dateTime).toLocaleString();
+    // Held, and not moved in a day: its claim may be dead (bd reclaim hands such a task back).
+    const stale = t.hasAttribute("data-running") && s > 86400;
+    t.classList.toggle("orch-stale", stale);
+    if (stale) t.title += " · held, no update in over a day";
+  }
+};
+"""
 
 # The address says which view and which task are shown (#run=<view>&task=<bead>), so a reload by the dir
 # watcher, a link from a ticket page and the back button all land on the same thing. The script also
@@ -713,19 +733,6 @@ addEventListener("hashchange", show);
 addEventListener("resize", () => place(read().view));
 addEventListener("scroll", () => sessionStorage.setItem(KEY, JSON.stringify({ hash: location.hash, y: scrollY })), { passive: true });
 
-const UNITS = [["d", 86400], ["h", 3600], ["m", 60]];
-const ago = () => {
-  for (const t of document.querySelectorAll("time.ago")) {
-    const s = (Date.now() - Date.parse(t.dateTime)) / 1000;
-    const [unit, size] = UNITS.find(([, size]) => s >= size) ?? ["m", 60];
-    t.textContent = s < 60 ? "just now" : Math.floor(s / size) + unit + " ago";
-    t.title = new Date(t.dateTime).toLocaleString();
-    // Held, and not moved in a day: its claim may be dead (bd reclaim hands such a task back).
-    const stale = t.hasAttribute("data-running") && s > 86400;
-    t.classList.toggle("orch-stale", stale);
-    if (stale) t.title += " · held, no update in over a day";
-  }
-};
 addEventListener("DOMContentLoaded", () => {
   let y = 0;
   try {
@@ -886,6 +893,12 @@ progress::-moz-progress-bar { background: var(--done); border-radius: 4px; }
 .orch-doc ul, .orch-doc ol { padding-left: 1.4em; }
 .orch-doc a { color: var(--accent); }
 .orch-doc pre { background: var(--canvas); border: 1px solid var(--line); border-radius: var(--radius); padding: .7em; overflow-x: auto; }
+.orch-hub-scroll { overflow-x: auto; }
+.orch-table.orch-hub { table-layout: auto; min-width: 760px; }
+.orch-table.orch-hub th { white-space: nowrap; }
+.orch-table.orch-hub :is(th, td):nth-child(n+2) { display: table-cell; width: auto; text-align: right; font-size: 12px; }
+.orch-table.orch-hub td[colspan] { text-align: left; }
+.orch-table.orch-hub th .orch-mark { margin-right: 4px; vertical-align: -2px; }
 @media (max-width: 825px) {
   .orch-layout { grid-template-columns: minmax(0, 1fr); }
   .orch-side { position: static; max-height: none; }
@@ -979,3 +992,62 @@ def ensure_watcher(top: Path) -> None:
         stderr=log,
         start_new_session=True,
     )
+
+
+def hub_path() -> Path:
+    """Where the hub is written: av's state, since it is of no one repo. A directory of its own,
+    because a page's whole directory is served to its frame, and av's state holds the token."""
+    return core.state_dir() / "hub" / "index.html"
+
+
+def registered() -> dict[Path, str]:
+    """project -> the page id its board was last opened under, for each board page among av's pages
+    whose file is still there. The page registry is the list: no second one is kept."""
+    found: dict[Path, str] = {}
+    for page_id, row in registry.load_pages().items():
+        subject = subjects.read(row)
+        if isinstance(subject, subjects.File) and is_page(path := Path(subject.path)) and path.is_file():
+            found[path.parents[len(_DIR)]] = page_id  # a later row is a later opening
+    return found
+
+
+def hub(repos: list[dict], written: datetime) -> str:
+    """The hub page over `repos`, each {project, url, data}: the repo's directory, the address of its
+    board page, and what `collect` shaped for it, or None when its tracker could not be read. The
+    counts are of every task in the tracker, by state in the legend's order."""
+    out = []
+    for repo in sorted(repos, key=lambda r: (r["project"].name, str(r["project"]))):
+        project, data = repo["project"], repo["data"]
+        name = escape(project.name)
+        if data is None:
+            cells = f'<td colspan="{len(_STATES) + 2}">Its tracker could not be read (<code>bd export</code> failed there).</td>'
+        else:
+            states = [state(i, data) for i in data["issues"]]
+            cells = "".join(f'<td class="orch-mono">{states.count(s)}</td>' for s in _STATES)
+            last = max((i.get("updated_at") or "" for i in data["issues"]), default="")
+            cells += f'<td class="orch-mono">{len(data["findings"])}</td><td>{_ago(last) or "—"}</td>'
+        # The page is framed: the board opens in a tab of its own, under the page it already has.
+        link = (
+            f'<a class="orch-ref" href="{escape(repo["url"])}" target="_blank" rel="noopener" '
+            f'aria-label="Open the board of {name}">Open board</a>'
+        )
+        out.append(f'<tr><td><code translate="no" title="{escape(str(project))}">{name}</code></td>{cells}<td>{link}</td></tr>')
+    heads = "".join(f'<th scope="col">{_mark(s)}{_STATES[s]}</th>' for s in _STATES)
+    return f"""<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Boards</title>
+<style>{pages.colour_variables()}{_CSS}</style>
+<body>
+<main class="orch-main">
+<div class="orch-mast"><h1>Boards</h1></div>
+<section class="orch-panel">
+<div class="orch-section-bar"><h2>Repos</h2><span class="orch-section-meta">{len(out)} repo{"" if len(out) == 1 else "s"}</span></div>
+<div class="orch-hub-scroll"><table class="orch-table orch-hub"><thead><tr><th scope="col">Repo</th>{heads}<th scope="col">Findings</th>
+<th scope="col">Updated</th><th scope="col">Board</th></tr></thead><tbody>{"".join(out)}</tbody></table></div>
+<p class="orch-hint orch-small orch-muted">Written {_ago(written.isoformat())}, and not kept current: <code>av board --all</code> writes it again.</p>
+</section>
+</main>
+<script>{_AGO_JS}ago(); setInterval(ago, 60000);</script>
+</body>
+"""

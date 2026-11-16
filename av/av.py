@@ -19,6 +19,7 @@ import sys
 import time
 import urllib.parse
 import urllib.request
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import NoReturn
 
@@ -28,6 +29,7 @@ sys.path.insert(0, str(HERE))
 from avlib import (  # noqa: E402
     board,
     core,
+    deliver,
     diff,
     harness,
     proxy,
@@ -283,6 +285,10 @@ def cmd_board(args: argparse.Namespace) -> None:
     refuse_pane(args.place)
     if shutil.which("bd") is None:
         die("bd not found; brew install beads")
+    if args.all:
+        if args.action:
+            die(f"board {args.action} is of one repo; run it without --all")
+        return open_hub(args)
     root = Path(git_top() or die("not inside a git repository"))
     if args.action == "sweep":
         # A report on stdout and nothing else: no page, no watcher, and no fix is run.
@@ -300,6 +306,26 @@ def cmd_board(args: argparse.Namespace) -> None:
     board.ensure_watcher(root)
     # The file, for `av message respond`; stdout stays the page URL alone.
     print(f"av: board page {path}", file=sys.stderr)
+    open_surface(path, args)
+
+
+def open_hub(args: argparse.Namespace) -> None:
+    """`av board --all`: every repo with a board among av's pages, on one page written now. Each repo
+    is read with the `bd` calls its own board makes, and linked by the page that board already has: a
+    new page for it would bind another repo's board to this session."""
+    boards = board.registered()
+    if not boards:
+        die("no board is registered with av; run av board in a repo first")
+    repos = []
+    for project, page_id in boards.items():
+        got = board.collect(project)
+        host = deliver.shell_host(page_id, str(board.page_path(project)))
+        repos.append({"project": project, "url": f"http://{host}/p/{core.sign(page_id)}/", "data": got[1] if got else None})
+    path = board.hub_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(board.hub(repos, datetime.now(UTC)))
+    # The file, for `av message respond`; stdout stays the page URL alone.
+    print(f"av: hub page {path}", file=sys.stderr)
     open_surface(path, args)
 
 
@@ -451,6 +477,8 @@ def main() -> None:
     brd.add_argument("action", nargs="?", choices=["sweep"],
                      help="sweep: print what needs attention as <bead>, <rule>, <bd command>, and open nothing")
     brd.add_argument("--json", action="store_true", help="with sweep: the findings as a JSON list")
+    brd.add_argument("--all", action="store_true",
+                     help="open the hub instead: every repo with a board registered with av, its counts and a link to its board")
     brd.add_argument("--in", dest="place", choices=PLACES, default="tab")
     brd.add_argument("--no-chat", dest="chat", action="store_false")
     brd.add_argument("--agent")

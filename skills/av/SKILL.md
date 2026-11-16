@@ -80,6 +80,8 @@ A bead tracks a pull request through `bd update <id> --external-ref gh-<number>`
 The rules: a live bead whose pull request merged, a claim with no update for 2 days, a live parent whose children are all closed, a `spec_id` naming a `.md` file that is not there, and beads closed 90 days ago or more.
 Sweep runs nothing. For a finding with a command, run the command; for one without (`-`), ask the user what to do. The `bd prune` command deletes beads for good: run it only when the user says so.
 
+`av board --all` opens the hub: one row for each repo whose board av has opened, with its task counts by state, its findings, its last update and a link to that board; it is written when the command runs, is not kept current, and has no `Ask` buttons.
+
 The board shows only what `bd` holds, and nothing writes a bead for you. When you work on one, say so in the tracker as you go:
 
 - Start: `bd update <id> --claim` (in progress, under your name).
