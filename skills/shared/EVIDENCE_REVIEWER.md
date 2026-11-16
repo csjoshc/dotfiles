@@ -195,7 +195,7 @@ Final message, exactly this structure.
 Covering a wave: repeat everything above the `---` once per ticket, then all verdict lines together at the very end.
 
 ```markdown
-# Evidence Review — <ticket-id>
+# Evidence Review - <ticket-id>
 
 **Reviewed:** <worktree> at <base>..<commit>
 **Reviewed at:** <ISO-date>
@@ -216,7 +216,7 @@ Covering a wave: repeat everything above the `---` once per ticket, then all ver
 ### 3. Artifacts
 | Path | Exists? | Size | Sensible? |
 |---|---|---|---|
-| <path> | yes/no | <bytes> | yes/no — <reason> |
+| <path> | yes/no | <bytes> | yes/no: <reason> |
 
 ### 4. Deviations
 - <list each deviation with necessity, scope impact, and required approval evidence>

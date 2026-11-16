@@ -210,6 +210,15 @@
    "matcher": "^(edit|write|apply_patch)$",
    "timeout": 15
   },
+  "unattended": {
+   "_why": "An approval prompt has no timeout: one shown at night held a whole drive for seven hours. skills/hooks/unattended-prompt.py notes when the user writes to a session and answers a prompt nobody is there to see: the Mac idle, or that session not written to, for ten minutes. Otherwise it stays silent.",
+   "events": [
+    "PermissionRequest",
+    "UserPromptSubmit"
+   ],
+   "matcher": "",
+   "timeout": 5
+  },
   "deny": [
    "Read(~/.config/secrets/**)",
    "Read(~/.config/sops/**)",

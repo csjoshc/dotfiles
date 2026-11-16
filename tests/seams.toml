@@ -67,6 +67,7 @@ skills = [
   "skills/hooks/merge-gate.sh",
   "skills/hooks/reply-gate.py",
   "skills/hooks/safety-check.sh",
+  "skills/hooks/unattended-prompt.py",
   "skills/hooks/worktree-guard.py",
   "skills/shared/credential_exec.py",
   "skills/sync/*",

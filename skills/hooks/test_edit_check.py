@@ -363,6 +363,16 @@ def test_shell_warning_on_changed_line_is_reported(repo: Path) -> None:
 
 
 @needs("shellcheck")
+def test_a_variable_read_by_a_sourced_file_is_not_reported_and_that_files_own_finding_stays_its_own(repo: Path) -> None:
+    # utils/lib/admin.sh sets DRY for the libraries it sources. Judged alone it was "unused", so the
+    # commit hook's verdict turned on which other files were in the same call.
+    committed(repo, "lib.sh", "#!/bin/sh\nleft_over=1\necho \"$flag\"\n")
+    path = committed(repo, "main.sh", "#!/bin/sh\n. ./lib.sh\n")
+    path.write_text("#!/bin/sh\nflag=1\n. ./lib.sh\n")
+    assert edit(path) == ""
+
+
+@needs("shellcheck")
 def test_repo_shellcheckrc_is_respected(repo: Path, configured: Path) -> None:
     for root in (repo, configured):
         committed(root, "rc.sh", "#!/bin/sh\necho hi\n").write_text("#!/bin/sh\necho hi\nx=1\n")

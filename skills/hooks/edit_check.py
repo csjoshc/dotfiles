@@ -280,12 +280,14 @@ def mypy_findings(root: Path, rel: Path) -> list[Finding]:
 
 def shellcheck_findings(root: Path, rel: Path) -> list[Finding]:
     # shellcheck finds the repo's .shellcheckrc itself, walking up from the file.
-    proc = run_tool(["shellcheck", "-S", "warning", "-f", "json1", rel.as_posix()], root, ok=(0, 1))
+    # -x, as the commit hook has: a variable set for a sourced library is used there, not "unused".
+    # With it shellcheck also reports the sourced files' own findings, which are not this file's lines.
+    proc = run_tool(["shellcheck", "-S", "warning", "-x", "-f", "json1", rel.as_posix()], root, ok=(0, 1))
     if proc is None:
         return []
     try:
         return [Finding(rel.as_posix(), int(item["line"]), f"SC{item['code']}", str(item["message"]))
-                for item in json.loads(proc.stdout)["comments"]]
+                for item in json.loads(proc.stdout)["comments"] if item["file"] == rel.as_posix()]
     except (ValueError, KeyError, TypeError):
         raise _failed("shellcheck", proc) from None
 
