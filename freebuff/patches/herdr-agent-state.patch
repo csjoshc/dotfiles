@@ -440,6 +440,243 @@ index cde2491f3..2a9890535 100644
    test('allows only one installed controller at a time', () => {
      const fixture = createFixture()
      fixture.controller.dispose()
+diff --git a/cli/src/utils/clipboard-image.ts b/cli/src/utils/clipboard-image.ts
+index 655a96993..68ec94c2b 100644
+--- a/cli/src/utils/clipboard-image.ts
++++ b/cli/src/utils/clipboard-image.ts
+@@ -1,5 +1,5 @@
+ import { spawnSync } from 'child_process'
+-import { existsSync, mkdirSync, statSync, writeFileSync } from 'fs'
++import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'fs'
+ import os from 'os'
+ import path from 'path'
+ 
+@@ -173,30 +173,35 @@ function readImageLinux(): ClipboardImageResult {
+     const tempDir = getClipboardTempDir()
+     const filename = generateImageFilename()
+     const imagePath = path.join(tempDir, filename)
+-    
++
+     // Try xclip first
+     let result = spawnSync('xclip', [
+       '-selection', 'clipboard',
+       '-t', 'image/png',
+       '-o',
+     ], { timeout: 5000, maxBuffer: 50 * 1024 * 1024 })
+-    
++
+     if (result.status === 0 && result.stdout && result.stdout.length > 0) {
+       writeFileSync(imagePath, result.stdout)
+       return { success: true, imagePath, filename }
+     }
+-    
++
+     // Try wl-paste for Wayland
+     result = spawnSync('wl-paste', ['--type', 'image/png'], {
+       timeout: 5000,
+       maxBuffer: 50 * 1024 * 1024,
+     })
+-    
++
+     if (result.status === 0 && result.stdout && result.stdout.length > 0) {
+       writeFileSync(imagePath, result.stdout)
+       return { success: true, imagePath, filename }
+     }
+-    
++
++    if (isWSL()) {
++      const windowsResult = readImageWindowsVia('powershell.exe')
++      if (windowsResult.success) return windowsResult
++    }
++
+     return {
+       success: false,
+       error: 'No image found in clipboard or failed to read',
+@@ -209,20 +214,42 @@ function readImageLinux(): ClipboardImageResult {
+   }
+ }
+ 
++let _isWSL: boolean | undefined
++
++function isWSL(): boolean {
++  if (_isWSL !== undefined) return _isWSL
++  if (process.platform !== 'linux') {
++    _isWSL = false
++    return _isWSL
++  }
++  if (process.env.WSL_DISTRO_NAME || process.env.WSL_INTEROP) {
++    _isWSL = true
++    return _isWSL
++  }
++  try {
++    _isWSL = readFileSync('/proc/version', 'utf-8').toLowerCase().includes('microsoft')
++  } catch {
++    _isWSL = false
++  }
++  return _isWSL
++}
++
+ /**
+- * Check if clipboard contains an image (Windows)
++ * Check if the Windows clipboard contains an image via PowerShell.
++ * On native Windows this runs `powershell`; on WSL it runs `powershell.exe`,
++ * which reads the Windows clipboard the user actually copied into.
+  */
+-function hasImageWindows(): boolean {
++function hasImageWindowsVia(exe: string): boolean {
+   try {
+     const script = `
+       Add-Type -AssemblyName System.Windows.Forms
+       if ([System.Windows.Forms.Clipboard]::ContainsImage()) { Write-Output "true" } else { Write-Output "false" }
+     `
+-    const result = spawnSync('powershell', ['-STA', '-Command', script], {
++    const result = spawnSync(exe, ['-NoProfile', '-STA', '-Command', script], {
+       encoding: 'utf-8',
+       timeout: 5000,
+     })
+-    
++
+     return result.stdout?.trim() === 'true'
+   } catch {
+     return false
+@@ -230,34 +257,37 @@ function hasImageWindows(): boolean {
+ }
+ 
+ /**
+- * Read image from clipboard (Windows)
++ * Read an image from the Windows clipboard via PowerShell and save it to the
++ * temp directory as PNG. Base64 transfer avoids Windows-to-WSL path translation.
+  */
+-function readImageWindows(): ClipboardImageResult {
++function readImageWindowsVia(exe: string): ClipboardImageResult {
+   try {
+     const tempDir = getClipboardTempDir()
+     const filename = generateImageFilename()
+     const imagePath = path.join(tempDir, filename)
+-    
++
+     const script = `
+       Add-Type -AssemblyName System.Windows.Forms
+       $img = [System.Windows.Forms.Clipboard]::GetImage()
+       if ($img -ne $null) {
+-        $img.Save('${imagePath.replace(/\\/g, '\\\\')}', [System.Drawing.Imaging.ImageFormat]::Png)
+-        Write-Output "success"
+-      } else {
+-        Write-Output "no image"
++        $ms = New-Object System.IO.MemoryStream
++        $img.Save($ms, [System.Drawing.Imaging.ImageFormat]::Png)
++        [Convert]::ToBase64String($ms.ToArray())
+       }
+     `
+-    
+-    const result = spawnSync('powershell', ['-STA', '-Command', script], {
++
++    const result = spawnSync(exe, ['-NoProfile', '-STA', '-Command', script], {
+       encoding: 'utf-8',
+       timeout: 10000,
++      maxBuffer: 100 * 1024 * 1024,
+     })
+-    
+-    if (result.stdout?.trim() === 'success' && existsSync(imagePath)) {
++
++    const data = result.stdout?.trim()
++    if (data) {
++      writeFileSync(imagePath, Buffer.from(data, 'base64'))
+       return { success: true, imagePath, filename }
+     }
+-    
++
+     return {
+       success: false,
+       error: 'No image in clipboard or failed to save',
+@@ -270,6 +300,20 @@ function readImageWindows(): ClipboardImageResult {
+   }
+ }
+ 
++/**
++ * Check if clipboard contains an image (Windows)
++ */
++function hasImageWindows(): boolean {
++  return hasImageWindowsVia('powershell')
++}
++
++/**
++ * Read image from clipboard (Windows)
++ */
++function readImageWindows(): ClipboardImageResult {
++  return readImageWindowsVia('powershell')
++}
++
+ /**
+  * Check if clipboard contains an image (cross-platform)
+  */
+@@ -280,7 +324,7 @@ export function hasClipboardImage(): boolean {
+     case 'darwin':
+       return hasImageMacOS()
+     case 'linux':
+-      return hasImageLinux()
++      return hasImageLinux() || (isWSL() && hasImageWindowsVia('powershell.exe'))
+     case 'win32':
+       return hasImageWindows()
+     default:
+@@ -450,7 +494,7 @@ function readClipboardFilePathMacOS(): string | null {
+  * Read file path from clipboard when a file has been copied (Windows).
+  * Returns the file path if found, null otherwise.
+  */
+-function readClipboardFilePathWindows(): string | null {
++function readClipboardFilePathWindowsVia(exe: string): string | null {
+   try {
+     const script = `
+       Add-Type -AssemblyName System.Windows.Forms
+@@ -459,16 +503,20 @@ function readClipboardFilePathWindows(): string | null {
+         Write-Output $files[0]
+       }
+     `
+-    const result = spawnSync('powershell', ['-STA', '-Command', script], {
++    const result = spawnSync(exe, ['-NoProfile', '-STA', '-Command', script], {
+       encoding: 'utf-8',
+       timeout: 1000,
+     })
+-    
++
+     if (result.status === 0 && result.stdout) {
+       const filePath = result.stdout.trim()
+       if (filePath && existsSync(filePath)) {
+         return filePath
+       }
++      if (exe === 'powershell.exe' && filePath) {
++        const wslPath = windowsPathToWsl(filePath)
++        if (wslPath && existsSync(wslPath)) return wslPath
++      }
+     }
+     return null
+   } catch {
+@@ -476,6 +524,16 @@ function readClipboardFilePathWindows(): string | null {
+   }
+ }
+ 
++function windowsPathToWsl(filePath: string): string | null {
++  const match = filePath.match(/^([A-Za-z]):[\\/](.*)$/)
++  if (!match) return null
++  return `/mnt/${match[1].toLowerCase()}/${match[2].replace(/\\/g, '/')}`
++}
++
++function readClipboardFilePathWindows(): string | null {
++  return readClipboardFilePathWindowsVia('powershell')
++}
++
+ /**
+  * Read file path from clipboard when a file has been copied (Linux).
+  * Returns the file path if found, null otherwise.
+@@ -534,7 +592,7 @@ export function readClipboardFilePath(): string | null {
+     case 'win32':
+       return readClipboardFilePathWindows()
+     case 'linux':
+-      return readClipboardFilePathLinux()
++      return readClipboardFilePathLinux() || (isWSL() ? readClipboardFilePathWindowsVia('powershell.exe') : null)
+     default:
+       return null
+   }
 diff --git a/cli/src/utils/exit-cleanly.ts b/cli/src/utils/exit-cleanly.ts
 index d6a9485fc..e546a58b4 100644
 --- a/cli/src/utils/exit-cleanly.ts
