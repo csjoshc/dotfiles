@@ -180,6 +180,7 @@ A unit may depend on a file it never opens, so a removed or renamed file reruns 
 The push gate lets a commit through when no unit is stale for it (`test-impact stale --tree`), and keeps the log rule as the other way through.
 A pre-push hook runs `coupling.py --against origin/main`: it prints CCD and NCCD on both sides and fails a new loop, or a rise in NCCD with a new link that gives no reason.
 The tool reads no code and knows no language, so any repo with a `test-impact.toml` can use it; `utils/lib/links.sh` links it and `coupling` into `~/.local/bin`.
+Porting it to another repo needs no `.gitignore` for the tool — every record lives under `.git/test-impact/` — but the workflow's `.agent-local/` (run logs) and `.worktrees/` (linked checkouts) do; here `.agent-local/` comes from the user's global gitignore, which CI and other machines do not share.
 
 Measured on this machine (M4 Max), on the tree of this change:
 
