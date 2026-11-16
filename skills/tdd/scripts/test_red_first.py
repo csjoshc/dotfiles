@@ -38,12 +38,15 @@ def repo(tmp_path, monkeypatch):
     """main has pkg.calc.add and a passing test; HEAD is a branch off main."""
     r = tmp_path / "repo"
     r.mkdir()
-    git(r, "init", "-q", "-b", "main")
+    # No template: the machine's guard hooks have no place in a throwaway repo.
+    git(r, "init", "-q", "--template=", "-b", "main")
     write(r, "pkg/__init__.py", "")
     write(r, "pkg/calc.py", CALC)
     write(r, "tests/test_calc.py", TEST_ADD)
-    # The runner's own venv has pytest; red_first looks for <repo>/.venv.
+    # The runner's own venv has pytest; red_first looks for <repo>/.venv. The fixture tests need no
+    # third-party plugins, so the pytest subprocesses the gate runs skip autoloading them.
     (r / ".venv").symlink_to(sys.prefix)
+    monkeypatch.setenv("PYTEST_DISABLE_PLUGIN_AUTOLOAD", "1")
     write(r, ".git/info/exclude", ".venv\n")
     commit(r, "base")
     git(r, "checkout", "-q", "-b", "slice")

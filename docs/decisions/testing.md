@@ -347,3 +347,18 @@ The checks that need native Windows (`dt_platform_test.py`, the `-AllFrontends` 
 Measured on this change's tree: the `windows` unit with every check stale ran in 18 s, and with none stale in 3.6 s; `test-impact prove` on the unit proved all 14 checks in 15 s.
 
 Cost accepted: each check starts its own `python -m unittest`, so a whole run of the checks is slower than the suite's two discover runs; `tests/run.sh --windows` keeps the fast way.
+
+## DRY-033 - A removed file reruns its readers and its directory's listers, not every unit (2026-11-15)
+
+[DRY-027](#dry-027---tests-are-selected-by-what-they-read-recorded-when-they-pass-2026-11-15) reran every unit when a file was removed or renamed, because a unit may depend on a file it never opened and a stat moves no access time, so no record could rule the dependence out.
+11 of the last 60 merges held a removal, and each paid for a run of everything.
+
+**Decision:** a removal reruns the units that recorded the file and the ones that recorded a directory whose list of names it was in.
+A `dir/` input already hashes the names in the directory, so those units are stale on their inputs alone; `changed()` looks up the names that are gone only to print `file (removed)` as the reason for a unit already stale.
+A directory removed whole reaches the units that read it, a file under it, or the list of names it was in.
+A unit that read neither cannot miss the file: a stat was its only invisible channel, and the full run stays the backstop for it.
+
+Measured on this machine, with every unit recorded: deleting `utils/tools/dt.py` made 16 of 174 units stale, deleting `wezterm/tests/logic_test.lua` made 19; under the old rule each made all 174.
+
+Cost accepted: a dependence on existence alone (`stat`, which moves no access time) is no longer chased and waits for `tests/run.sh`.
+On macOS execve() of a file moves its directory's access time, so a directory that holds a script a unit runs (`wezterm/tests/`, `wsl/tests/`, `iterm2/tests/`, `wsl/`) is an input of it whether the unit listed it or only ran the script — the two cannot be told apart at the access-time level — and a removal under such a directory still reruns that unit, as the `logic_test.lua` row shows.

@@ -137,6 +137,11 @@ class TmuxShortcutTests(unittest.TestCase):
     def panes(self):
         return self.tmux('list-panes', '-F', '#{pane_id}').stdout.splitlines()
 
+    def pane_paths(self):
+        # tmux lists a pane before its spawn's cwd is visible to osdep_get_cwd;
+        # until then pane_current_path expands to '', so poll it on fresh panes.
+        return self.tmux('list-panes', '-F', '#{pane_current_path}').stdout.splitlines()
+
     def marker_foregrounds(self):
         """Read the actual client's SGR state at each test text marker."""
         result: dict[bytes, tuple[int, ...] | None]
@@ -324,8 +329,8 @@ class TmuxShortcutTests(unittest.TestCase):
         self.until(menu_rendered)
         os.write(self.master, b'g')
         self.until(lambda: len(self.panes()) == 4)
-        self.assertEqual(set(self.tmux('list-panes', '-F', '#{pane_current_path}').stdout.splitlines()),
-                         {str(self.repo), *(str(self.root / f'lease{i}') for i in range(1, 4))})
+        self.until(lambda: set(self.pane_paths()) ==
+                   {str(self.repo), *(str(self.root / f'lease{i}') for i in range(1, 4))})
         self.assertEqual(self.tmux('display-message', '-p', '-t', self.pane, '#{pane_pid}').stdout.strip(), original_pid)
 
     def test_prefix_shift_p_menu_dispatches_the_current_g_binding(self):
@@ -350,8 +355,7 @@ class TmuxShortcutTests(unittest.TestCase):
         original_pid=self.tmux('display-message','-p','-t',self.pane,'#{pane_pid}').stdout.strip()
         os.write(self.master,b'\x02G')
         self.until(lambda: len(self.panes())==4)
-        self.assertEqual(set(self.tmux('list-panes','-F','#{pane_current_path}').stdout.splitlines()),
-                         {str(self.repo),*(str(self.root/f'lease{i}') for i in range(1,4))})
+        self.until(lambda: set(self.pane_paths())=={str(self.repo),*(str(self.root/f'lease{i}') for i in range(1,4))})
         self.assertEqual(self.tmux('display-message','-p','-t',self.pane,'#{pane_pid}').stdout.strip(),original_pid)
         positions=self.tmux('list-panes','-F','#{pane_left}:#{pane_top}').stdout.splitlines()
         self.assertEqual(len({position.split(':')[0] for position in positions}),2)
@@ -410,8 +414,7 @@ class TmuxShortcutTests(unittest.TestCase):
     def test_prefix_e_clones_right_into_a_new_lease(self):
         os.write(self.master, b'\x02e')
         self.until(lambda: len(self.panes()) == 2)
-        self.assertIn(str(self.root / 'lease1'),
-                      self.tmux('list-panes', '-F', '#{pane_current_path}').stdout.splitlines())
+        self.until(lambda: str(self.root / 'lease1') in self.pane_paths())
         heights = self.tmux('list-panes', '-F', '#{pane_height}').stdout.splitlines()
         self.assertEqual(heights[0], heights[1])
         self.assertEqual(self.tmux('display-message', '-p', '-t', self.pane,
@@ -420,8 +423,7 @@ class TmuxShortcutTests(unittest.TestCase):
     def test_prefix_shift_e_clones_down_into_a_new_lease(self):
         os.write(self.master, b'\x02E')
         self.until(lambda: len(self.panes()) == 2)
-        self.assertIn(str(self.root / 'lease1'),
-                      self.tmux('list-panes', '-F', '#{pane_current_path}').stdout.splitlines())
+        self.until(lambda: str(self.root / 'lease1') in self.pane_paths())
         widths = self.tmux('list-panes', '-F', '#{pane_width}').stdout.splitlines()
         self.assertEqual(widths[0], widths[1])
         self.assertEqual(self.tmux('display-message', '-p', '-t', self.pane,
@@ -740,8 +742,8 @@ class TmuxShortcutTests(unittest.TestCase):
         pick('project with spaces')
         self.until(lambda: session() != existing)
         created = session()
-        self.assertEqual(self.tmux('list-clients', '-F',
-                                  '#{pane_current_path}').stdout.strip(), str(project))
+        self.until(lambda: self.tmux('list-clients', '-F',
+                                     '#{pane_current_path}').stdout.strip() == str(project))
         self.assertEqual(self.tmux('show-options', '-qv', '-t', created,
                                   '@bootstrap_project').stdout.strip(), str(project))
         before = self.tmux('list-sessions', '-F', '#{session_id}').stdout

@@ -681,9 +681,17 @@ class TmuxTests(unittest.TestCase):
                            'zsh', '-f').stdout.strip()
         result = self.helper('clone.sh', env=dict(self.env, TMUX_PANE=source), cwd=self.root)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertRegex(result.stdout.strip(), r'^%\d+$')
-        self.assertEqual(self.tmux('display-message', '-p', '-t', result.stdout.strip(),
-                                  '#{pane_current_path}').stdout.strip(), str(self.root))
+        pane = result.stdout.strip()
+        self.assertRegex(pane, r'^%\d+$')
+        # tmux lists a pane before its spawn's cwd is visible to osdep_get_cwd;
+        # until then pane_current_path expands to '', so poll it on fresh panes.
+        for _ in range(100):
+            path = self.tmux('display-message', '-p', '-t', pane,
+                             '#{pane_current_path}', check=False).stdout.strip()
+            if path == str(self.root):
+                break
+            time.sleep(.02)
+        self.assertEqual(path, str(self.root))
 
     def test_clone_requires_real_different_worktree_and_preserves_argv(self):
         repo = self.root / "source repo"
