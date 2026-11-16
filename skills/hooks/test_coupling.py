@@ -287,6 +287,13 @@ def test_a_staged_link_that_closes_a_loop_fails_the_commit_and_names_the_route(l
     assert "link-ok: <reason>" in lines[0]
 
 
+def test_a_listing_git_cannot_give_ends_the_check_instead_of_passing_it(layered, monkeypatch, capsys):
+    whole = coupling.git
+    monkeypatch.setattr(coupling, "git", lambda root, *args: None if args[0] == "diff" else whole(root, *args))
+    with pytest.raises(SystemExit, match="coupling: git diff --cached"):
+        staged(layered, {"lib/common.sh": '. "$REPO/app/run.sh"\n'}, monkeypatch, capsys)
+
+
 def test_two_staged_files_that_close_a_loop_between_them_both_fail(layered, monkeypatch, capsys):
     edits = {"leaf/run.sh": '. "$REPO/lib/private.sh"\n', "lib/private.sh": 'cat "$REPO/leaf/data.json"\n'}
     status, lines = staged(layered, edits, monkeypatch, capsys)
