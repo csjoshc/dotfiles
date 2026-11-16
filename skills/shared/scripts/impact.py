@@ -73,6 +73,11 @@ test-impact copy DIR               a copy of the checkout for a test to work in 
 test-impact reads DIR              tell which files of that copy were read
 Records live under the repo's git directory (test-impact/), shared by its worktrees; a change to [env] or
 `keep` starts them over, since it changes what a trace can see.
+
+Porting to another repo: commit test-impact.toml and ignore nothing for the tool itself — everything it
+makes lives under .git/test-impact/. The workflow's own dirs do want .gitignore entries: .agent-local/
+(run logs) and .worktrees/ (linked checkouts). This repo also gets .agent-local/ from the user's global
+gitignore, so a new repo needs the line where that file does not reach (CI, other machines, other users).
 """
 from __future__ import annotations
 
