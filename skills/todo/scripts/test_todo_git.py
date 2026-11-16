@@ -1095,11 +1095,13 @@ def failing_bd(how):
             raise FileNotFoundError(2, "No such file or directory", "bd")
         if how == "times out":
             raise subprocess.TimeoutExpired(argv, kwargs["timeout"])
+        if how == "answers in bytes that are no text":
+            raise UnicodeDecodeError("utf-8", b"\xff", 0, 1, "invalid start byte")
         return subprocess.CompletedProcess(argv, 1, "", "Error: no beads database found\n")
     return run
 
 
-@pytest.mark.parametrize("how", ["missing", "refuses", "times out"])
+@pytest.mark.parametrize("how", ["missing", "refuses", "times out", "answers in bytes that are no text"])
 def test_a_tracker_that_fails_changes_no_verbs_result(drive, world_at, monkeypatch, how):
     """Each verb runs twice in the same world, at the same path: with a tracker that works, and through
     todo.py's own runner with a `bd` that fails. The ticket's bead is recorded by hand where the verb is
@@ -1155,11 +1157,43 @@ def test_a_tracker_that_fails_changes_no_verbs_result(drive, world_at, monkeypat
     assert [code for code, _, _ in working.values()] == [0] * 5 and working["land"][2]["Stage"] == "COMPLETE"
     assert failing == working
     reason = {"missing": "bd did not start: [Errno 2] No such file or directory: 'bd'",
-              "refuses": "Error: no beads database found", "times out": "bd gave no answer in 15 s"}[how]
+              "refuses": "Error: no beads database found", "times out": "bd gave no answer in 15 s",
+              "answers in bytes that are no text": "bd's answer was not text"}[how]
     plan = ".agent-local/plan/example/task-sequence.md"
     assert warned == {verb: [f"todo: warning: {who}: bead step '{step}' did not happen: {reason}"]
                       for verb, who, step in (("dispatch", "A", "epic"), ("link", plan, "link"), ("status", "A", "touch"),
                                               ("record", "A", "note"), ("land", "A", "close"))}
+
+
+@pytest.mark.parametrize("verb", ["dispatch", "status", "record", "link"])
+def test_a_bead_step_that_raises_changes_no_verbs_result(world_at, monkeypatch, verb):
+    """Whatever goes wrong in the bead steps, a fault of their own code included, the verb has done its
+    work by then: it prints what it would have and exits as it would have, with one warning line."""
+    step = "new" if verb in ("dispatch", "link") else "dispatched"
+    argv = {"dispatch": ["dispatch", "A"], "status": ["status"], "link": ["link", "7"],
+            "record": ["record", "STAGE A: FAILED the builder halted"]}[verb]
+
+    def run(broken):
+        root, dag = world_at(step)
+        monkeypatch.chdir(root)
+        bd = tracked(monkeypatch, root / "repo")
+        if step == "dispatched":
+            edit(root / (hand_built.TICKETS + "/a.md"), "\nBranch: ", '\nBead: "t-1.1"\nBranch: ')
+        if broken:
+            def tracker(project):
+                raise RuntimeError("a fault in the bead code")
+            monkeypatch.setattr(todo, "tracker", tracker)
+        code, out, err = outcome([argv[0], str(dag), *argv[1:]])
+        shutil.rmtree(root)
+        del bd
+        return code, out, err
+
+    code, out, quiet = run(broken=False)
+    assert code == 0
+    again, same, warned = run(broken=True)
+    assert (again, same) == (code, out)
+    [line] = [w for w in warned if w not in quiet]
+    assert line.startswith("todo: warning: ") and line.endswith("RuntimeError: a fault in the bead code")
 
 
 def test_link_puts_the_pull_request_on_the_plans_epic(world_at, monkeypatch, capsys):

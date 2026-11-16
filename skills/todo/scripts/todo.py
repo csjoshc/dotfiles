@@ -31,7 +31,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
-from functools import cache
+from functools import cache, wraps
 from pathlib import Path
 from typing import Any, TypeVar
 
@@ -1694,6 +1694,20 @@ def bead_warning(who: str, step: str, reason: str) -> None:
     print(f"todo: warning: {who}: bead step '{step}' did not happen: {reason}", file=sys.stderr)
 
 
+def after_the_verb(steps: Callable[..., None]) -> Callable[..., None]:
+    """The bead steps of a verb run once its own work is written, and nothing in them may undo that:
+    whatever they raise, a fault of this code included, becomes one warning line and the verb ends as it would have."""
+
+    @wraps(steps)
+    def run(*args: Any) -> None:
+        try:
+            steps(*args)
+        except Exception as exc:  # noqa: BLE001 - the verb's result is already decided
+            print(f"todo: warning: bead steps stopped: {type(exc).__name__}: {exc}", file=sys.stderr)
+
+    return run
+
+
 def bead_steps(facts: Facts, ticket: Ticket, bead: str, *steps: tuple[str, ...]) -> None:
     """Run steps of beads.py on a ticket's bead, each given as its name and the texts it takes, in order
     up to the first that does not happen. That one gets the verb's one warning line for the ticket;
@@ -1735,6 +1749,7 @@ def new_bead(facts: Facts, ticket: Ticket) -> str:
     return made.bead
 
 
+@after_the_verb
 def dispatch_beads(facts: Facts, changes: list[Change]) -> None:
     """After dispatch wrote its tickets: each one's bead, made when the ticket names none, is held.
     A reprinted brief changed nothing and gets no step."""
@@ -1907,6 +1922,7 @@ def act_record(facts: Facts, changes: list[Change], records: list[Record]) -> st
     return "".join(change.output for change in changes)
 
 
+@after_the_verb
 def record_beads(facts: Facts, changes: list[Change], records: list[Record]) -> None:
     """After record wrote its tickets: a ticket the orchestrator's FAILED or BLOCKED line changed says so
     on its bead and lets it go. A gate has no bead: it is never dispatched."""
@@ -2609,6 +2625,7 @@ def land(facts: Facts, ticket_id: str, log: Path | None) -> str:
         seen = act_landing(facts, ticket, worker, seen, log, step)
 
 
+@after_the_verb
 def landed_bead(facts: Facts, ticket_id: str) -> None:
     """After land: a ticket it left COMPLETE has its bead closed, naming what landed. A rerun on a
     COMPLETE ticket closes it again, which is how a close that did not happen is made up."""
@@ -2623,6 +2640,7 @@ def in_flight(facts: Facts) -> list[Ticket]:
     return [ticket for ticket in facts.tickets if ticket.fields.get("Stage") == Stage.BUILD and not ticket.gate]
 
 
+@after_the_verb
 def touch_beads(facts: Facts) -> None:
     """After status: the bead of each ticket in flight is touched, so a drive someone still looks at
     keeps its claims and the board releases only one that went quiet. One with no Bead is status's own line."""
@@ -2637,7 +2655,11 @@ def link(dag: Path, pull: str) -> None:
     if not re.fullmatch(r"[1-9][0-9]*", pull):
         raise TodoError(f"link: the pull request must be a positive number: {pull}")
     dag = dag.resolve()
-    primary = plan_primary(dag)
+    link_epic(dag, plan_primary(dag), int(pull))
+
+
+@after_the_verb
+def link_epic(dag: Path, primary: Path, pull: int) -> None:
     steps, run, spec = projection(), tracker(primary), os.path.relpath(dag, primary)
 
     def find_only(args: list[str]) -> tuple[bool, str]:
@@ -2645,7 +2667,7 @@ def link(dag: Path, pull: str) -> None:
         return (False, "the plan has no epic; dispatching a ticket makes it") if args[:1] == ["create"] else run(args)
 
     epic = steps.epic(find_only, spec, "")
-    did = steps.link(run, epic.bead, int(pull)) if epic.happened else epic
+    did = steps.link(run, epic.bead, pull) if epic.happened else epic
     if not did.happened:
         bead_warning(spec, "link", did.reason)
 

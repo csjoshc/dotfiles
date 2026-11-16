@@ -45,6 +45,8 @@ def runner(project: Path) -> Runner:
             return False, f"bd gave no answer in {TIMEOUT} s"
         except OSError as err:
             return False, f"bd did not start: {err}"
+        except UnicodeDecodeError:
+            return False, "bd's answer was not text"
         if out.returncode:
             said = [line.strip() for line in (out.stderr + out.stdout).splitlines() if line.strip()]
             return False, said[0] if said else f"bd exited {out.returncode}"
