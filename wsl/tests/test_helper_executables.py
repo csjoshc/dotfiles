@@ -22,6 +22,10 @@ class HelperExecutableTests(unittest.TestCase):
                 paths = [source, *(path for path in siblings if path != source)]
                 subprocess.run(['git', 'checkout-index', '--prefix=' + temp + '/', '--', *paths],
                                cwd=ROOT, check=True, capture_output=True)
+                # git hands these over without a file being read, and test-impact takes what a test
+                # depends on from the files it read: `test-impact prove` failed this test until it read them.
+                for path in paths:
+                    (ROOT / path).read_bytes()
                 env = dict(os.environ, HOME=temp, TMUX='', TMUX_PANE='')
                 try:
                     # cwd outside any repo: notes-store-check resolves the cwd repo's primary checkout.

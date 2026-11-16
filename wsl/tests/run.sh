@@ -3,18 +3,41 @@
 # --strict fails (instead of skipping) when node is missing; tests/run.sh --strict passes it.
 # --no-shared leaves out the Linux runs of tests other suites own (the Ubuntu checks below, tmux_wsl_test.py
 # aside); tests/run.sh passes it on native Linux, where its bootstrap suite runs those files already.
+# One test file (wsl/tests/test_config.py), or --syntax for the shell syntax gate, runs that check alone, and
+# --list prints the files. test-impact.toml makes each a unit inside the `wsl` unit: started in that unit's
+# clone with no file, this script hands over to `test-impact run --inside wsl`, which runs only the checks
+# whose inputs changed (and so the shared ones too, whatever --no-shared says).
 set -euo pipefail
 REPO=$(cd "$(dirname "$0")/../.." && pwd)
 . "$REPO/tests/host_env.sh"
-STRICT=0 SHARED=1 ACCEPTANCE=0
+STRICT=0 SHARED=1 ACCEPTANCE=0 ONLY=""
 for arg in "$@"; do
   case $arg in
     --strict) STRICT=1 ;;
     --no-shared) SHARED=0 ;;
     --acceptance) ACCEPTANCE=1 ;;
-    *) echo 'usage: wsl/tests/run.sh [--strict] [--no-shared] [--acceptance]' >&2; exit 2 ;;
+    --syntax|--list) ONLY=$arg ;;
+    -*) echo 'usage: wsl/tests/run.sh [--strict] [--no-shared] [--acceptance] [--syntax | --list | <test file>]' >&2; exit 2 ;;
+    *) ONLY=$arg ;;
   esac
 done
+cd "$REPO"
+shopt -s nullglob  # globstar only in the gate: --list also runs on the Mac, whose bash 3.2 has none
+# The suite's test files, by how each runs. tests/repo/runner_test.py holds test-impact.toml to --list.
+own=(wsl/tests/test_*.py)
+# The wezterm suite owns this one, and that suite never runs on Linux, so it stays under --no-shared.
+overlay=wezterm/tests/tmux_wsl_test.py
+# Ubuntu-only checks: Ubuntu's tmux is older than the Mac's, WSL sources utils/lib/common.sh
+# (bash 5, GNU readlink), and git-tidy reads /proc on Linux.
+conf=tests/terminal/tmux_conf_test.py
+platform=tests/dt/dt_platform_test.py
+shared=(tests/bootstrap/commit_msg_guard_test.py tests/bootstrap/link_helpers_test.py tests/git)
+shared_files=("${shared[@]:0:2}" tests/git/*_test.py)
+notes=tests/bootstrap/notes_store_test.py
+if [[ $ONLY == --list ]]; then
+  printf '%s\n' "${own[@]}" "$overlay" "$conf" "$platform" "${shared_files[@]}" "$notes"
+  exit 0
+fi
 # The suite drives procfs, Linux tty ioctls and /etc/os-release; elsewhere it hangs instead of failing.
 [[ $(uname -s) == Linux ]] || { echo 'wsl/tests/run.sh: Linux only' >&2; exit 2; }
 for command in uv python3 git jq zsh tmux; do
@@ -29,25 +52,37 @@ for command in node fzf zoxide chafa; do
   command -v "$command" >/dev/null || echo "optional test prerequisite missing: $command (dependent tests skip)" >&2
 done
 # Deterministic syntax gate: every shell script parses before any test runs.
-shopt -s globstar nullglob
-for script in "$REPO"/*.sh "$REPO"/utils/lib/*.sh "$REPO"/wsl/*.sh "$REPO"/linux/lib/*.sh "$REPO"/wsl/lib/*.sh "$REPO"/wsl/tests/*.sh "$REPO"/iterm2/**/*.sh; do
-  bash -n "$script" || { echo "syntax error: $script" >&2; exit 1; }
-done
-cd "$REPO"
+syntax() {
+  local script
+  shopt -s globstar
+  for script in "$REPO"/*.sh "$REPO"/utils/lib/*.sh "$REPO"/wsl/*.sh "$REPO"/linux/lib/*.sh "$REPO"/wsl/lib/*.sh "$REPO"/wsl/tests/*.sh "$REPO"/iterm2/**/*.sh; do
+    bash -n "$script" || { echo "syntax error: $script" >&2; return 1; }
+  done
+}
+# Root conftest isolates fixtures from the caller's Git config and hooks.
+pytest() { uv run -q -- python -B -m pytest -q -p no:cacheprovider "$@"; }
+if [[ -n $ONLY ]]; then
+  [[ $ONLY == --syntax ]] && { syntax; exit; }
+  case " ${own[*]} " in *" $ONLY "*) WSL_TEST_STRICT=$STRICT pytest -p no:xdist "$ONLY"; exit ;; esac
+  case " ${shared_files[*]} " in *" $ONLY "*) pytest -p no:xdist "$ONLY"; exit ;; esac
+  case " $overlay $conf $notes " in *" $ONLY "*) python3 -B -I "$ONLY"; exit ;; esac
+  [[ $ONLY == "$platform" ]] && { uv run -q -- python -B "$platform" -v; exit; }
+  echo "wsl/tests/run.sh: no check runs $ONLY" >&2
+  exit 2
+fi
+if [[ -n ${TEST_IMPACT_READS-} && $REPO -ef ${TEST_IMPACT_ROOT-} ]]; then
+  exec python3 -B skills/shared/scripts/impact.py run --inside wsl
+fi
+syntax || exit 1
 # Every check runs even after one fails, so one run reports all of them.
 failed=0
-# Root conftest isolates fixtures from the caller's Git config and hooks.
-WSL_TEST_STRICT=$STRICT uv run -q -- python -B -m pytest -q -p no:cacheprovider -n auto --maxprocesses 8 wsl/tests/test_*.py || failed=1
-# The wezterm suite owns this one, and that suite never runs on Linux, so it stays under --no-shared.
-python3 -B -I wezterm/tests/tmux_wsl_test.py || failed=1
+WSL_TEST_STRICT=$STRICT pytest -n auto --maxprocesses 8 "${own[@]}" || failed=1
+python3 -B -I "$overlay" || failed=1
 if ((SHARED)); then
-  # Ubuntu-only checks: Ubuntu's tmux is older than the Mac's, WSL sources utils/lib/common.sh
-  # (bash 5, GNU readlink), and git-tidy reads /proc on Linux.
-  python3 -B -I tests/terminal/tmux_conf_test.py || failed=1
-  uv run -q -- python -B tests/dt/dt_platform_test.py -v || failed=1
-  uv run -q -- python -B -m pytest -q -p no:cacheprovider \
-    tests/bootstrap/commit_msg_guard_test.py tests/bootstrap/link_helpers_test.py tests/git || failed=1
-  python3 -B -I tests/bootstrap/notes_store_test.py || failed=1
+  python3 -B -I "$conf" || failed=1
+  uv run -q -- python -B "$platform" -v || failed=1
+  pytest "${shared[@]}" || failed=1
+  python3 -B -I "$notes" || failed=1
 fi
 ((failed == 0)) || exit 1
 ((ACCEPTANCE)) || exit 0

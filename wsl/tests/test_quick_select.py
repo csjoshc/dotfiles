@@ -1,5 +1,6 @@
 """Token extraction for the tmux quick-copy picker; real picker keys tested separately."""
 import importlib.util
+import sys
 import unittest
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
@@ -9,6 +10,9 @@ if TYPE_CHECKING:
     from importlib.machinery import ModuleSpec
 
 ROOT = Path(__file__).resolve().parents[2]
+# quick-select.py imports herdr_backend from its own folder, as it does when tmux runs it by path. Run alone,
+# this file had no such path and failed; in the whole suite another test file had added it.
+sys.path.insert(0, str(ROOT / "wsl"))
 
 
 class QuickSelectTests(unittest.TestCase):

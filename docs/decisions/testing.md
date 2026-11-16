@@ -273,3 +273,41 @@ Measured as in [DRY-028](#dry-028---a-units-record-is-proved-by-scrambling-what-
 
 Cost accepted: each unit pays the runner's start (`reap.sh`, a temp directory), under 0.2 s.
 The median one-file edit stays at 21 s, because the `wsl` unit reads two thirds of the files; it is the next change.
+
+## DRY-030 - The wsl suite's checks are units inside the wsl unit (2026-11-15)
+
+The `wsl` unit read 692 of 1,046 files, so an edit to two files in three reran the whole suite in the container: about 20 s, and the median cost of any one-file edit.
+Its 48 checks do not share those inputs: three of them read 120 files or more (`test_config.py` 528, `test_shell.py` 213, `dt_platform_test.py` 181), and the median check reads 9.
+A unit per check on the host would start one container each, one at a time through the container gate.
+
+**Decision:** a unit can run units of its own where it runs.
+A `[[unit]]` with `inside = "wsl"` is not run here; the `wsl` unit's command runs `test-impact run --inside wsl` in its clone, natively on Linux or in the container.
+That run keeps its records in the store of the run that started it (`$TEST_IMPACT_STORE`, which `tests/container/run.sh` mounts), reruns only its stale units in clones of its own, and tells the outer run every input of all of them, so the `wsl` unit is stale exactly when a check is.
+`prove` reaches them the same way (`$TEST_IMPACT_PROVE`).
+`wsl/tests/run.sh` takes one test file, or `--syntax`, and runs that check alone; started in a unit's clone with neither, it hands over to that run.
+`wsl/tests/run.sh --list` prints the suite's files, and `tests/repo/runner_test.py` fails when `test-impact.toml`'s globs miss one.
+Run by hand, or by `tests/run.sh --wsl`, the suite runs whole with xdist as before.
+
+Two tests were wrong in ways one unit hid.
+`wsl/tests/test_quick_select.py` failed alone: it relied on a path another test file added.
+`wsl/tests/test_helper_executables.py` takes helpers from git's index, so no file was read and `prove` failed it; it now reads what it takes.
+
+Measured as in [DRY-029](#dry-029---each-test-file-of-the-iterm2-and-wezterm-suites-is-a-unit-2026-11-15), against the tree of that change; a stale `wsl` unit is counted as 4 s for the container and its clones plus its stale checks, 2 s when none is stale:
+
+| | Before | After |
+|---|---|---|
+| The `wsl` unit with nothing stale inside, timed | 20 s | 2 s |
+| An edit to `wsl/tests/test_shell.py`, timed | 20 s | 13 s |
+| `prove` of the `wsl` unit: checks proved | 1, the suite | 48 |
+| One-file edit, estimated over every file: median, mean | 21 s, 18.5 s | 14 s, 14.6 s |
+| One-file edit: files under 15 s | 249 of 1,046 | 839 |
+| Replay of the last 60 merges, estimated: median, mean | 45 s, 79 s | 43 s, 77 s |
+
+Cost accepted: a whole run of the checks takes about 40 s this way, against 23 s for the suite with xdist, since each check starts pytest; `tests/run.sh --wsl` keeps the fast way.
+The container still starts for 71% of files, because `test_config.py` runs `bootstrap-wsl.sh` over all of `skills/` and `test_program_clone_lease.py` parses every Python file; narrowing those two tests is a change to the tests, not to the tool.
+The records directory is mounted writable into the container.
+The windows suite is still one unit of 35 s, stale in 9 of the last 49 merges.
+
+Rejected:
+- A unit per check on the host: 48 container starts, one at a time.
+- Tracing each check inside one pytest run: imports are cached per process, so the second file's reads would be missing.

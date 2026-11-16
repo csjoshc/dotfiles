@@ -3,6 +3,7 @@ duration, and --strict turns a missing-prerequisite skip into a failure so a run
 """
 
 import contextlib
+import fnmatch
 import json
 import os
 import re
@@ -11,6 +12,7 @@ import signal
 import subprocess
 import sys
 import time
+import tomllib
 import uuid
 from pathlib import Path
 
@@ -210,6 +212,17 @@ def test_one_app_test_file_without_the_app_is_a_note_that_only_strict_fails():
     assert (plain.returncode, "== links: skipped (no WezTerm app" in plain.stdout) == (0, True), plain.stdout
     strict = one_file(WEZTERM, "wezterm/tests/links_test.lua", WEZTERM_BIN="/nonexistent/wezterm", WEZTERM_TEST_STRICT="1")
     assert (strict.returncode, "== links: skipped (no WezTerm app" in strict.stdout) == (1, True), strict.stdout
+
+
+def test_every_check_of_the_wsl_suite_is_a_unit_inside_the_wsl_unit():
+    # test-impact.toml names them by glob; wsl/tests/run.sh says which files the suite runs. The other way
+    # round needs no test: a unit the runner has no check for fails when it runs.
+    repo = RUN.parents[1]
+    listed = subprocess.run([repo / "wsl/tests/run.sh", "--list"], capture_output=True, text=True, timeout=30, check=True)
+    inside = [unit for unit in tomllib.loads((repo / "test-impact.toml").read_text())["unit"] if unit.get("inside") == "wsl"]
+    globs = [glob for unit in inside for glob in unit.get("files", ())]
+    assert [path for path in listed.stdout.split() if not any(fnmatch.fnmatchcase(path, glob) for glob in globs)] == []
+    assert len(listed.stdout.split()) > 40 and [unit["name"] for unit in inside if "name" in unit] == ["shell syntax"]
 
 
 def test_strict_reaches_the_wezterm_suite_as_wezterm_test_strict(scoped, tmp_path):

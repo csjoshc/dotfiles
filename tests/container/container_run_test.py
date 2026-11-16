@@ -161,7 +161,8 @@ def test_under_test_impact_a_run_reports_what_the_container_read_and_what_its_im
     reads, log = tmp_path / "reads", Path(env["FAKE_DOCKER_DIR"])
     reads.write_text("told before\n")
     (log / "test-impact-reads").write_text("src/a.sh\nsrc/\n")
-    result, calls = run_once(repo, {**env, "TEST_IMPACT_READS": str(reads), "TEST_IMPACT_ROOT": str(repo)})
+    result, calls = run_once(repo, {**env, "TEST_IMPACT_READS": str(reads), "TEST_IMPACT_ROOT": str(repo),
+                                    "TEST_IMPACT_STORE": str(tmp_path / "store")})
     assert result.returncode == 0, result.stderr
     told = reads.read_text().splitlines()
     assert (told[:3], sorted(told[3:])) == (["told before", "src/a.sh", "src/"], BUILD_CONTEXT)
@@ -170,6 +171,8 @@ def test_under_test_impact_a_run_reports_what_the_container_read_and_what_its_im
     # Kept until its reads are out, so no --rm; the paths the command itself tells go to the same file in there.
     assert "--rm" not in run and {"TEST_IMPACT_READS=/tmp/test-impact-reads", "TEST_IMPACT_ROOT=/home/tester/work"} <= set(run)
     assert calls[-2:] == [f"cp {name}:/tmp/test-impact-reads -", f"rm -f {name}"]
+    # For a command that runs units of its own in there: their records are kept on the host.
+    assert f"{tmp_path / 'store'}:/test-impact-store" in run and "TEST_IMPACT_STORE=/test-impact-store" in run
 
 
 def test_under_test_impact_the_tree_is_head_and_the_index_is_not_read(repo: Path, env: dict[str, str], tmp_path: Path):
