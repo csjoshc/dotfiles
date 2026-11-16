@@ -12,7 +12,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 
 import pytest
-from avlib import claude, core, kinds, registry, render, server, subjects, threads
+from avlib import claude, core, deliver, kinds, registry, render, server, subjects, threads
 from opened import open_page
 
 pytestmark = pytest.mark.pure
@@ -357,9 +357,9 @@ def test_a_batch_over_the_turn_cap_is_refused_whole(servers, tmp_path):
     signed = open_page(subject)
     turn = [comment(f"comment {n}", selection="x") for n in range(51)]
     assert post_batch(signed, turn) == 400
-    assert threads.Thread(server.canonical(str(subject))).requests == {}
+    assert threads.Thread(deliver.canonical(str(subject))).requests == {}
     assert post_batch(signed, turn[:50]) == 200
-    assert [r.text for r in threads.Thread(server.canonical(str(subject))).requests.values()] == [
+    assert [r.text for r in threads.Thread(deliver.canonical(str(subject))).requests.values()] == [
         f"comment {n}" for n in range(50)
     ]
 
@@ -583,7 +583,7 @@ def test_no_route_of_a_page_answers_under_another_host(servers, tmp_path, monkey
                 for method, path, body in routes]
 
     def filed(subject):
-        return [r.text for r in threads.Thread(server.canonical(str(subject))).requests.values()]
+        return [r.text for r in threads.Thread(deliver.canonical(str(subject))).requests.values()]
 
     doc_host = f"127.0.0.1:{core.page_port()}"
     hostname = own_host(signed).partition(":")[0]
@@ -684,7 +684,7 @@ def test_a_filing_post_that_is_not_a_same_origin_json_post_is_refused(servers, t
         assert page("POST", path, {"kind": "chat", "text": "from the shell"}, host)[0] == 200
         as_utf8 = {"Content-Type": "application/json; charset=utf-8"}
         assert page("POST", path, {"kind": "chat", "text": "from the shell too"}, host, as_utf8)[0] == 200
-        journal = threads.journal_path(server.canonical(str(subject)))
+        journal = threads.journal_path(deliver.canonical(str(subject)))
         written = journal.read_bytes()
         for what, header in not_from_the_shell.items():
             assert page("POST", path, {"kind": "chat", "text": what}, host, header)[0] == 403, (what, host)
@@ -705,7 +705,7 @@ def test_a_post_a_frame_can_make_files_nothing(servers, tmp_path):
     # A server that filed nothing at all would pass the rest of this test, so each page's shell files first.
     for own in (signed, signed_other):
         assert page("POST", f"/p/{own}/request", {"kind": "chat", "text": "from the shell"}, own_host(own))[0] == 200
-    journals = [threads.journal_path(server.canonical(str(report))) for report in reports]
+    journals = [threads.journal_path(deliver.canonical(str(report))) for report in reports]
     written = [journal.read_bytes() for journal in journals]
 
     # A frame knows its own hostname, and so its page id, and can work out the ports. It does not know the
@@ -811,7 +811,7 @@ def test_a_request_the_registry_refuses_is_answered_400_and_not_written(servers,
     # and an element with every argument at its cap: one refused below is refused for the one thing wrong with it
     at_the_caps = {name: "x" * cap for name, cap in kinds.KINDS["element"].caps.items()}
     assert page("POST", f"/p/{signed}/request", element("kept as well", **at_the_caps))[0] == 200
-    journal = threads.journal_path(server.canonical(str(subject)))
+    journal = threads.journal_path(deliver.canonical(str(subject)))
     written = journal.read_bytes()
     assert page("POST", f"/p/{signed}/request", refused)[0] == 400
     assert page("POST", f"/p/{signed}/request", {"requests": [refused]})[0] == 400
@@ -837,7 +837,7 @@ def test_an_element_request_without_a_selector_is_filed_with_its_text(servers, t
     assert filed_by_the_page[0] == 200
     through_the_api = {"path": str(subject), **element("And this one.", text="Cancel")}
     assert call(servers, "/api/request", through_the_api)[0] == 200
-    held = threads.Thread(server.canonical(str(subject))).requests.values()
+    held = threads.Thread(deliver.canonical(str(subject))).requests.values()
     assert [(r.kind, r.text, r.args) for r in held] == [
         ("element", "Make it secondary.", described),
         ("element", "And this one.", {"text": "Cancel"}),
@@ -852,9 +852,9 @@ def test_a_reply_to_that_names_no_request_of_the_thread_is_refused(servers, tmp_
     # a server that refused every request would pass the rest of this test, so each origin takes one first
     assert page("POST", f"/p/{signed}/request", {"kind": "chat", "text": "the first"})[0] == 200
     assert call(servers, "/api/request", {"path": str(other), "kind": "chat", "text": "in another thread"})[0] == 200
-    [first] = threads.Thread(server.canonical(str(subject))).requests
-    [elsewhere] = threads.Thread(server.canonical(str(other))).requests
-    journal = threads.journal_path(server.canonical(str(subject)))
+    [first] = threads.Thread(deliver.canonical(str(subject))).requests
+    [elsewhere] = threads.Thread(deliver.canonical(str(other))).requests
+    journal = threads.journal_path(deliver.canonical(str(subject)))
     written = journal.read_bytes()
     fine = {"kind": "chat", "text": "fine on its own"}
     refused = {
@@ -880,7 +880,7 @@ def test_a_reply_to_an_earlier_request_of_the_thread_is_filed(servers, tmp_path)
     subject.write_text("x")
     signed = open_page(subject)
     assert page("POST", f"/p/{signed}/request", {"kind": "chat", "text": "the first"})[0] == 200
-    [first] = threads.Thread(server.canonical(str(subject))).requests
+    [first] = threads.Thread(deliver.canonical(str(subject))).requests
     assert page("POST", f"/p/{signed}/request", {"kind": "chat", "text": "from the page", "replyTo": first})[0] == 200
     batch = [
         {"kind": "chat", "text": "no answer", "replyTo": None},
@@ -889,7 +889,7 @@ def test_a_reply_to_an_earlier_request_of_the_thread_is_filed(servers, tmp_path)
     assert page("POST", f"/p/{signed}/request", {"requests": batch})[0] == 200
     through_api = {"path": str(subject), "kind": "chat", "text": "from the API", "replyTo": first}
     assert call(servers, "/api/request", through_api)[0] == 200
-    filed = threads.Thread(server.canonical(str(subject))).requests.values()
+    filed = threads.Thread(deliver.canonical(str(subject))).requests.values()
     assert [(r.text, r.reply_to) for r in filed] == [
         ("the first", None),
         ("from the page", first),
@@ -908,11 +908,11 @@ def test_a_page_directory_that_links_back_to_itself_is_still_watched(tmp_path):
 
 
 def test_a_page_that_takes_no_event_is_dropped_and_keeps_no_more_of_them():
-    waiting: queue.Queue = queue.Queue(server.BACKLOG)
-    server.SUBSCRIBERS["asleep"] = [waiting]
-    for _ in range(server.BACKLOG + 5):
-        server.publish("asleep", "doc", {"html": "<p>x</p>"})
-    assert server.SUBSCRIBERS.pop("asleep") == [] and waiting.qsize() == server.BACKLOG
+    waiting: queue.Queue = queue.Queue(deliver.BACKLOG)
+    deliver.SUBSCRIBERS["asleep"] = [waiting]
+    for _ in range(deliver.BACKLOG + 5):
+        deliver.publish("asleep", "doc", {"html": "<p>x</p>"})
+    assert deliver.SUBSCRIBERS.pop("asleep") == [] and waiting.qsize() == deliver.BACKLOG
 
 
 def test_a_body_longer_than_the_cap_is_refused_unread(servers):

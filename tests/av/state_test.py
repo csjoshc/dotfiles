@@ -8,7 +8,7 @@ import os
 import time
 
 import pytest
-from avlib import core, registry, server, subjects, threads
+from avlib import core, deliver, registry, server, subjects, threads
 
 import av
 
@@ -134,7 +134,7 @@ def test_orphan_journal_deleted_once_it_went_quiet():
 def test_quiet_app_thread_reaped(tmp_path):
     subject = subjects.spell(subjects.App(str(tmp_path), "http://localhost:5173"))
     registry.save_page("p1", subject)
-    journal = threads.journal_path(server.thread_key(subject))
+    journal = threads.journal_path(deliver.thread_key(subject))
     journal.parent.mkdir(parents=True, exist_ok=True)
     journal.touch()
     _age(journal)
