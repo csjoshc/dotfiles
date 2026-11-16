@@ -14,57 +14,56 @@ appearance = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(appearance)
 
 
-class StateTests(unittest.TestCase):
-    def test_gui_bridge_finds_installed_tmux_without_a_login_path(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            installed = root / '.local/bin/tmux'
-            installed.parent.mkdir(parents=True)
-            installed.write_text('#!/bin/sh\nprintf "%s\\n" "$*" >> "$FAKE_TMUX_LOG"\n')
-            installed.chmod(0o755)
-            system = root / 'bin/tmux'
-            system.parent.mkdir()
-            system.write_text('#!/bin/sh\necho "incompatible tmux" >&2\nexit 1\n')
-            system.chmod(0o755)
-            state = root / 'state/dotfiles/appearance'
-            state.parent.mkdir(parents=True)
-            env = dict(os.environ, HOME=tmp, PATH=str(system.parent) + ':/usr/bin:/bin',
-                       XDG_STATE_HOME=str(root / 'state'), WEZTERM_AGENT_STATUS_DIR=str(root / 'status'),
-                       FAKE_TMUX_LOG=str(root / 'tmux.log'))
-            bridge = MODULE.parents[1] / 'wezterm/wsl_bridge.py'
-            for mode in ('dark', 'light'):
-                state.write_text(mode + '\n')
-                result = subprocess.run([sys.executable, str(bridge), 'appearance-apply', 'gui-server'],
-                                        env=env, capture_output=True, text=True, timeout=10, check=False)
-                self.assertEqual(result.returncode, 0, result.stderr)
-                self.assertTrue((root / 'tmux.log').exists(), 'installed tmux was not called')
-                self.assertIn(f'-L gui-server source-file {MODULE.parents[1]}/wezterm/tmux/theme-{mode}.conf',
-                              (root / 'tmux.log').read_text())
+FAKE_TMUX = ('#!/bin/sh\n'
+             'printf "%s\\n" "$*" >> "$FAKE_TMUX_LOG"\n'
+             'case "$*" in *show-environment*) printf "WEZTERM_TMUX_DIR=%s\\n" "$FAKE_TMUX_DIR";; esac\n')
 
+
+class StateTests(unittest.TestCase):
     def test_command_updates_shared_state_and_syncs_tmux(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             binary = root / 'bin'
             binary.mkdir()
             tmux = binary / 'tmux'
-            tmux.write_text('#!/bin/sh\nprintf "%s\\n" "$*" >> "$FAKE_TMUX_LOG"\nexit 0\n')
+            tmux.write_text(FAKE_TMUX)
             tmux.chmod(0o755)
+            tmux_dir = root / 'tmux-themes'
             env = dict(os.environ, PATH=str(binary) + os.pathsep + os.environ['PATH'],
                        XDG_STATE_HOME=str(root / 'state'), FAKE_TMUX_LOG=str(root / 'tmux.log'),
-                       WEZTERM_TMUX_SERVER='custom-server')
+                       FAKE_TMUX_DIR=str(tmux_dir), WEZTERM_TMUX_SERVER='custom-server')
             env.pop('TMUX', None)
             for mode in ('light', 'dark'):
                 result = subprocess.run([sys.executable, str(MODULE), 'toggle'], env=env,
                                         capture_output=True, text=True, timeout=10, check=True)
                 self.assertEqual(result.stdout.strip(), mode)
                 self.assertEqual((root / 'state/dotfiles/appearance').read_text(), mode + '\n')
-            self.assertIn('-L custom-server source-file', (root / 'tmux.log').read_text())
-            env['WEZTERM_AGENT_STATUS_DIR'] = str(root / 'status')
-            bridge = MODULE.parents[1] / 'wezterm/wsl_bridge.py'
-            result = subprocess.run([sys.executable, str(bridge), 'appearance-toggle', 'custom-server'], env=env,
-                                    capture_output=True, text=True, timeout=10, check=True)
-            self.assertEqual(result.stdout.strip(), 'light')
-            self.assertEqual((root / 'state/dotfiles/appearance').read_text(), 'light\n')
+            log = (root / 'tmux.log').read_text()
+            # sync_wezterm asks the server for its config dir instead of naming a checkout path.
+            self.assertIn('-L custom-server show-environment -g WEZTERM_TMUX_DIR', log)
+            for mode in ('light', 'dark'):
+                self.assertIn(f'-L custom-server source-file {tmux_dir}/theme-{mode}.conf', log)
+
+    def test_sync_wezterm_uses_the_theme_directory_the_server_publishes(self):
+        server = f'appearance-{os.getpid()}'
+        tmux = ['tmux', '-L', server]
+
+        def option(name):
+            return subprocess.run(tmux + ['show-options', '-gqv', name],
+                                  capture_output=True, text=True, check=True).stdout.strip()
+
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / 'theme-light.conf').write_text("set -g @test_theme_marker 'yes'\n")
+            try:
+                subprocess.run(tmux + ['new-session', '-d'], check=True, capture_output=True)
+                # No WEZTERM_TMUX_DIR (our tmux.conf sets it): a foreign server is left alone.
+                appearance.sync_wezterm('light', server=server)
+                self.assertEqual(option('@test_theme_marker'), '')
+                subprocess.run(tmux + ['set-environment', '-g', 'WEZTERM_TMUX_DIR', tmp], check=True)
+                appearance.sync_wezterm('light', server=server)
+                self.assertEqual(option('@test_theme_marker'), 'yes')
+            finally:
+                subprocess.run(tmux + ['kill-server'], capture_output=True, check=False)
 
     def test_toggle_is_atomic_and_cycles_modes(self):
         with tempfile.TemporaryDirectory() as tmp:

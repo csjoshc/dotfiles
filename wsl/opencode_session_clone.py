@@ -8,6 +8,7 @@ import time
 import uuid
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "herdr"))
 import herdr_worktree
 import opencode_session_owner as ownership
 from herdr_backend import Client as HerdrClient

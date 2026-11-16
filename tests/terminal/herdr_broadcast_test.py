@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 @pytest.fixture
 def relay(monkeypatch):
-    monkeypatch.syspath_prepend(str(ROOT / "wsl"))
+    monkeypatch.syspath_prepend(str(ROOT / "herdr"))
     return importlib.import_module("herdr_broadcast")
 
 

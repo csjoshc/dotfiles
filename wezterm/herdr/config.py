@@ -4,6 +4,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
+CORE = ROOT.parents[1] / "herdr"  # herdr/: the shared core this adapter renders a config for
 sys.path.insert(0, str(ROOT.parents[1] / "lib"))
 from python_runtime import tooling_python  # noqa: E402
 
@@ -36,7 +37,7 @@ def render(mode="dark", home=None):
                 reload_config="prefix+ctrl+r", open_notification_target="prefix+a",
                 focus_agent="prefix+alt+1..9", toggle_sidebar="prefix+space",
                 new_workspace="prefix+w", previous_workspace="prefix+ctrl+[", next_workspace="prefix+ctrl+]")
-    bindings = json.loads((ROOT / "bindings.json").read_text())
+    bindings = json.loads((CORE / "bindings.json").read_text())
     commands = []
     for binding in bindings:
         chord = "prefix+" + binding["key"]
@@ -78,11 +79,11 @@ def render(mode="dark", home=None):
     lines.extend([
         "[ui]", f"accent = {json.dumps(accent)}", 'agent_panel_sort = "priority"', 'tab_bar_position = "bottom"',
         # Runs on the Herdr server with the focused pane's context; tab_status.sh prints "cwd · branch".
-        'tab_bar_right = [{ type = "command", command = ' + json.dumps(str(ROOT / "tab_status.sh")) +
+        'tab_bar_right = [{ type = "command", command = ' + json.dumps(str(CORE / "tab_status.sh")) +
         ', interval_seconds = 2, timeout_seconds = 2 }]',
         'tab_bar_right_separator = " · "',
         'window_title = "{workspace} - Herdr"', "show_agent_labels_on_pane_borders = true",
-        # $worktree comes from wsl/herdr_worktree.py; Herdr hides the row while it is unset.
+        # $worktree comes from herdr/herdr_worktree.py; Herdr hides the row while it is unset.
         "[ui.sidebar.agents]", 'rows = [["state_icon", "machine", "workspace", "tab"], ["agent"], '
         f'[{{ token = "$worktree", fg = {json.dumps(colors["mauve"])} }}]]',
         "[ui.toast]", 'delivery = "terminal"',

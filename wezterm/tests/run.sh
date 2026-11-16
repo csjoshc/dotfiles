@@ -12,7 +12,8 @@
 #   script_test.py   notify.sh against real panes in an isolated headless mux server
 #   tmux_route_test.py  notify.sh inside tmux publishes to the tmux pane
 #   tmux_frontend_test.py  the tmux default: config switch, key map, tab bar, sessions (macOS frontend)
-#   tmux_wsl_test.py  the overlay over wsl/tmux.conf: Meta keys reach programs, no root Alt macros
+#   tests/terminal/tmux_wsl_test.py  the overlay over wsl/tmux.conf: Meta keys reach programs,
+#                                    no root Alt macros (cross-folder, lives in tests/)
 #   codex_notify_test.sh  codex-notify.sh against a fake wezterm-notify and chained client
 #   wsl_bridge.sh  runs wsl_bridge_test.py (wsl_bridge.py and wsl.zsh) in tests/container/run.sh's Ubuntu
 #                  image; no engine is a note, a failure when WEZTERM_TEST_STRICT=1
@@ -152,9 +153,11 @@ if want tests/tmux_frontend_test.py && ! slow "tmux frontend"; then
     echo "== tmux frontend: skipped (macOS frontend)"
   fi
 fi
-if want tests/tmux_wsl_test.py && ! slow "tmux WSL overlay"; then
+# The overlay test lives in tests/terminal/ (it reads wsl/ and wezterm/ both); its selector is the full path.
+if [[ -z $only || $only == tests/terminal/tmux_wsl_test.py ]] && ! slow "tmux WSL overlay"; then
+  ran=1
   echo "== tmux WSL overlay"
-  named wezterm/tests/tmux_wsl_test.py python3 -B -I "$here/tmux_wsl_test.py" || status=1
+  named tests/terminal/tmux_wsl_test.py python3 -B -I "$here/../../tests/terminal/tmux_wsl_test.py" || status=1
 fi
 
 if want tests/codex_notify_test.sh; then

@@ -14,6 +14,7 @@ from functools import cache
 from pathlib import Path
 from typing import Any, NoReturn
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "herdr"))
 import procinfo
 from herdr_backend import Client as HerdrClient
 from herdr_backend import active as in_herdr
@@ -43,7 +44,7 @@ FREEBUFF_HOLDER = 'freebuff'
 SWEEP_GRACE = timedelta(minutes=10)
 # GUI-spawned processes inherit a minimal PATH; these are where treehouse and git get installed.
 TOOL_DIRS = ('/opt/homebrew/bin', '/usr/local/bin', str(Path.home() / '.local/bin'), str(Path.home() / '.cargo/bin'))
-HERDR_PLUGIN = Path(__file__).resolve().parents[1] / 'wezterm/herdr/herdr-plugin.toml'
+HERDR_PLUGIN = Path(__file__).resolve().parents[1] / 'herdr/herdr-plugin.toml'
 # Seconds a new pane gets to exec past its launcher and hold still; past it the clone fails, never guesses.
 FOREGROUND_WAIT = 5
 

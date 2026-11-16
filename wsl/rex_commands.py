@@ -20,6 +20,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "herdr"))
 import agent_transcript
 import appearance
 import procinfo
@@ -346,7 +347,7 @@ def review(cwd: str, env: Env) -> dict[str, object]:
         return {}
     binary = shutil.which("herdr-reviewr", path=tool_env(env)["PATH"])
     if binary is None:
-        pin = runpy.run_path(str(ROOT.parent / "wezterm/herdr/reviewr_plugin.py"))
+        pin = runpy.run_path(str(ROOT.parent / "herdr/reviewr_plugin.py"))
         raise ValueError(f"reviewr is not installed; install it with: {pin['INSTALL']} (BOM.md, WezTerm section)")
     return dict(cwd=root, command=[binary, root])
 

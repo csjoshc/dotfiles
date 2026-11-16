@@ -4,7 +4,9 @@ local act = wezterm.action
 local M = {}
 
 function M.shortcut_options(dir)
-	local file = assert(io.open(dir .. "/bindings.json", "r"), "Herdr configuration missing; run bootstrap.sh")
+	-- bindings.json lives in the shared herdr/ core: dir links into the checkout at wezterm/herdr,
+	-- so the core is two directories up and back down (the junction on Windows resolves the same).
+	local file = assert(io.open(dir .. "/../../herdr/bindings.json", "r"), "Herdr configuration missing; run bootstrap.sh")
 	local bindings = wezterm.json_parse(file:read("*a"))
 	file:close()
 	local actions, codes = {}, {}
@@ -36,7 +38,7 @@ end
 function M.apply(config)
 	local dir = wezterm.config_dir .. "/herdr"
 	local shortcuts, codes = M.shortcut_options(dir)
-	wezterm.add_to_config_reload_watch_list(dir .. "/bindings.json")
+	wezterm.add_to_config_reload_watch_list(dir .. "/../../herdr/bindings.json")
 	wezterm.add_to_config_reload_watch_list(dir .. "/config.py")
 	require("look").apply(config)
 	local look = require("look")

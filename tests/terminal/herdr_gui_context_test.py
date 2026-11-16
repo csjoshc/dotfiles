@@ -18,6 +18,7 @@ def load(path, name):
 @pytest.fixture
 def modules(monkeypatch):
     monkeypatch.syspath_prepend(str(ROOT / "wsl"))
+    monkeypatch.syspath_prepend(str(ROOT / "herdr"))
     monkeypatch.syspath_prepend(str(ROOT / "wezterm/herdr"))
     return (load("wsl/herdr_commands.py", "herdr_commands_context"),
             load("wezterm/herdr/attach.py", "herdr_attach_context"))
@@ -46,7 +47,7 @@ def test_to_window_moves_the_pane_into_a_new_space_on_the_same_server(modules):
 
 @pytest.mark.pure
 def test_to_window_binding_runs_the_space_macro():
-    bindings = json.loads((ROOT / "wezterm/herdr/bindings.json").read_text())
+    bindings = json.loads((ROOT / "herdr/bindings.json").read_text())
     assert [b["macro"] for b in bindings if b.get("behavior") == "pane.to_window"] == [["to-space"]]
 
 

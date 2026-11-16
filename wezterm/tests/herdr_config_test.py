@@ -30,7 +30,7 @@ def test_generated_configuration_keeps_native_attention_and_all_macro_bindings()
     commands = {entry["key"]: entry for entry in config["keys"]["command"]}
     # Herdr runs these through a login shell, so the interpreter is the tooling one, never PATH's python3.
     interpreter = shlex.quote(module.tooling_python())
-    for binding in json.loads((ROOT / "herdr/bindings.json").read_text()):
+    for binding in json.loads((ROOT.parent / "herdr/bindings.json").read_text()):
         if "macro" in binding:
             command = commands["prefix+" + binding["key"]]
             assert command["type"] == ("popup" if binding.get("popup") else "shell")

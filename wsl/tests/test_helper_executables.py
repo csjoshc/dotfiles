@@ -16,8 +16,9 @@ class HelperExecutableTests(unittest.TestCase):
                     ('bin/notes-store-check.sh', 'is missing', 1)]
         for source, diagnostic, code in expected:
             with self.subTest(source=source), tempfile.TemporaryDirectory(prefix='bootstrap executable ') as temp:
-                # Installed helpers link into the checkout, so sibling modules (herdr_backend) are present.
-                siblings = subprocess.run(['git', 'ls-files', '--', f':(glob){Path(source).parent}/*.py'],
+                # Installed helpers link into the checkout, so their sys.path insert finds herdr_backend in herdr/.
+                siblings = subprocess.run(['git', 'ls-files', '--', f':(glob){Path(source).parent}/*.py',
+                                           'herdr/*.py'],
                                           cwd=ROOT, check=True, capture_output=True, text=True).stdout.split()
                 paths = [source, *(path for path in siblings if path != source)]
                 subprocess.run(['git', 'checkout-index', '--prefix=' + temp + '/', '--', *paths],

@@ -27,7 +27,7 @@ shopt -s nullglob  # globstar only in the gate: --list also runs on the Mac, who
 # The suite's test files, by how each runs. tests/repo/runner_test.py holds test-impact.toml to --list.
 own=(wsl/tests/test_*.py)
 # The wezterm suite owns this one, and that suite never runs on Linux, so it stays under --no-shared.
-overlay=wezterm/tests/tmux_wsl_test.py
+overlay=tests/terminal/tmux_wsl_test.py
 # Ubuntu-only checks: Ubuntu's tmux is older than the Mac's, WSL sources utils/lib/common.sh
 # (bash 5, GNU readlink), and git-tidy reads /proc on Linux.
 conf=tests/terminal/tmux_conf_test.py
@@ -56,7 +56,7 @@ done
 syntax() {
   local script
   shopt -s globstar
-  for script in "$REPO"/*.sh "$REPO"/utils/lib/*.sh "$REPO"/wsl/*.sh "$REPO"/linux/lib/*.sh "$REPO"/linux/wsl/*.sh "$REPO"/wsl/tests/*.sh "$REPO"/iterm2/**/*.sh; do
+  for script in "$REPO"/*.sh "$REPO"/utils/lib/*.sh "$REPO"/wsl/*.sh "$REPO"/herdr/*.sh "$REPO"/linux/lib/*.sh "$REPO"/linux/wsl/*.sh "$REPO"/wsl/tests/*.sh "$REPO"/iterm2/**/*.sh; do
     bash -n "$script" || { echo "syntax error: $script" >&2; return 1; }
   done
 }

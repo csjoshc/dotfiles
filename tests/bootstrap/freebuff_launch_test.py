@@ -214,7 +214,7 @@ def test_a_rex_pane_claims_without_a_herdr_label(tmp_path):
     bin_dir.mkdir()
     # herdr-worktree's shebang finds python3 on PATH; the test PATH would otherwise give Apple's 3.9.
     (bin_dir / "python3").symlink_to(sys.executable)
-    (bin_dir / "herdr-worktree").symlink_to(REPO / "wsl/herdr_worktree.py")
+    (bin_dir / "herdr-worktree").symlink_to(REPO / "herdr/herdr_worktree.py")
     record = bin_dir / "freebuff.json"
     binary = fake(bin_dir / "freebuff", "import json, os, sys\n"
                   f"json.dump({{'cwd': os.getcwd(), 'rex': os.environ.get('REX_BLOCK')}}, open({str(record)!r}, 'w'))")

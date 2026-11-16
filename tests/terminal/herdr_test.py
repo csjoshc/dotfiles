@@ -92,8 +92,8 @@ manifest_check = false
 
 
 def load_backend():
-    sys.path.insert(0, str(ROOT / "wsl"))
-    spec = importlib.util.spec_from_file_location("herdr_backend", ROOT / "wsl/herdr_backend.py")
+    sys.path.insert(0, str(ROOT / "herdr"))
+    spec = importlib.util.spec_from_file_location("herdr_backend", ROOT / "herdr/herdr_backend.py")
     assert spec and spec.loader
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -176,7 +176,7 @@ def test_exact_argv_launch_preserves_process_identity_and_split_geometry(herdr):
     home, path, env = herdr
     origin = api(path, "workspace.create", {"cwd": str(home), "focus": True})["root_pane"]["pane_id"]
     backend = load_backend().Client(dict(env, HERDR_SOCKET_PATH=str(path), HERDR_PANE_ID=origin))
-    api(path, "plugin.link", {"path": str(ROOT / "wezterm/herdr")})
+    api(path, "plugin.link", {"path": str(ROOT / "herdr")})
     script = home / "argv.py"
     receipt = home / "argv.json"
     script.write_text("import json,pathlib,sys,time\n"
@@ -273,7 +273,7 @@ def test_shared_clone_receipts_protect_herdr_process_and_terminal_ownership(herd
     home, path, env = herdr
     monkeypatch.chdir(home)
     origin = api(path, "workspace.create", {"cwd": str(home), "focus": True})["root_pane"]["pane_id"]
-    api(path, "plugin.link", {"path": str(ROOT / "wezterm/herdr")})
+    api(path, "plugin.link", {"path": str(ROOT / "herdr")})
     backend = load_backend().Client(dict(env, HERDR_SOCKET_PATH=str(path), HERDR_PANE_ID=origin))
     import program_clone_lease as lease
 
@@ -310,7 +310,7 @@ def test_full_history_uses_revision_guarded_selection_without_truncation(herdr):
 def test_existing_clone_entrypoint_replays_the_herdr_foreground_not_outer_tmux(herdr):
     home, path, env = herdr
     origin = api(path, "workspace.create", {"cwd": str(home), "focus": True})["root_pane"]["pane_id"]
-    api(path, "plugin.link", {"path": str(ROOT / "wezterm/herdr")})
+    api(path, "plugin.link", {"path": str(ROOT / "herdr")})
     backend = load_backend().Client(dict(env, HERDR_SOCKET_PATH=str(path), HERDR_PANE_ID=origin))
     script = home / "foreground.py"
     script.write_text("import time\ntime.sleep(30)\n")
@@ -460,7 +460,7 @@ def test_close_requests_a_codex_style_process_to_save_before_its_pane_disappears
         pytest.skip("Node.js not installed")
     home, path, env = herdr
     origin = api(path, "workspace.create", {"cwd": str(home), "focus": True})["root_pane"]["pane_id"]
-    api(path, "plugin.link", {"path": str(ROOT / "wezterm/herdr")})
+    api(path, "plugin.link", {"path": str(ROOT / "herdr")})
     backend = load_backend().Client(dict(env, HERDR_SOCKET_PATH=str(path), HERDR_PANE_ID=origin))
     record = home / "graceful-close"
     script = home / "codex.js"
@@ -683,7 +683,7 @@ def test_linked_worktree_helper_reaches_pane_get_and_its_sidebar_row_passes_conf
     pane = api(path, "workspace.create", {"cwd": str(repo), "focus": False})["root_pane"]["pane_id"]
     # Run it the way agents do: through a ~/.local/bin style link, with the agent's cwd at the root.
     (tmp_path / "bin").mkdir()
-    (tmp_path / "bin/herdr-worktree").symlink_to(ROOT / "wsl/herdr_worktree.py")
+    (tmp_path / "bin/herdr-worktree").symlink_to(ROOT / "herdr/herdr_worktree.py")
     pane_env = dict(git_env, HERDR_SOCKET_PATH=str(path), HERDR_PANE_ID=pane)
     for args, expected in (([str(tree)], "slot-1@feat/x"), (["--clear"], None)):
         result = subprocess.run([str(tmp_path / "bin/herdr-worktree"), *args], env=pane_env, cwd=repo,
@@ -713,9 +713,9 @@ def test_gui_edit_macro_opens_the_claimed_worktrees_file_beside_the_focused_pane
         subprocess.run(["git", *args], env=git_env, check=True, capture_output=True, timeout=5)
     for base in (repo, tree):
         (base / "notes.md").write_text(base.name + "\n")
-    api(path, "plugin.link", {"path": str(ROOT / "wezterm/herdr")})
+    api(path, "plugin.link", {"path": str(ROOT / "herdr")})
     origin = api(path, "workspace.create", {"cwd": str(repo), "focus": True})["root_pane"]["pane_id"]
-    claim = subprocess.run([sys.executable, str(ROOT / "wsl/herdr_worktree.py"), str(tree)], cwd=repo,
+    claim = subprocess.run([sys.executable, str(ROOT / "herdr/herdr_worktree.py"), str(tree)], cwd=repo,
                            env=dict(git_env, HERDR_SOCKET_PATH=str(path), HERDR_PANE_ID=origin),
                            capture_output=True, text=True, timeout=10)
     assert claim.returncode == 0, claim.stderr
@@ -758,7 +758,7 @@ def test_review_opens_the_claimed_worktree_not_the_agents_checkout_and_toggles_i
     workspace = api(path, "workspace.create", {"cwd": str(repo), "focus": True})["workspace"]["workspace_id"]
     agent = api(path, "pane.list", {"workspace_id": workspace})["panes"][0]["pane_id"]
     pane_env = dict(git_env, HERDR_SOCKET_PATH=str(path), HERDR_PANE_ID=agent)
-    claim = subprocess.run([sys.executable, str(ROOT / "wsl/herdr_worktree.py"), str(tree)], env=pane_env,
+    claim = subprocess.run([sys.executable, str(ROOT / "herdr/herdr_worktree.py"), str(tree)], env=pane_env,
                            cwd=repo, capture_output=True, text=True, timeout=10)
     assert claim.returncode == 0, claim.stderr
 
@@ -779,7 +779,7 @@ def test_review_opens_the_claimed_worktree_not_the_agents_checkout_and_toggles_i
 def test_session_owner_snapshot_pins_herdr_terminal_and_process_generations(herdr):
     home, path, env = herdr
     origin = api(path, "workspace.create", {"cwd": str(home), "focus": True})["root_pane"]["pane_id"]
-    api(path, "plugin.link", {"path": str(ROOT / "wezterm/herdr")})
+    api(path, "plugin.link", {"path": str(ROOT / "herdr")})
     backend = load_backend().Client(dict(env, HERDR_SOCKET_PATH=str(path), HERDR_PANE_ID=origin))
     import opencode_session_owner as owner
 
@@ -828,7 +828,7 @@ def test_real_git_leases_rollback_only_unchanged_herdr_allocations(herdr, privat
     _, path, _ = herdr
     repo, env = private_git
     origin = api(path, "workspace.create", {"cwd": str(repo), "focus": False})["root_pane"]["pane_id"]
-    api(path, "plugin.link", {"path": str(ROOT / "wezterm/herdr")})
+    api(path, "plugin.link", {"path": str(ROOT / "herdr")})
     backend = load_backend().Client(dict(env, HERDR_SOCKET_PATH=str(path), HERDR_PANE_ID=origin))
     import program_clone_lease as leases
 
@@ -859,7 +859,7 @@ def test_uncertain_herdr_launch_retains_its_real_lease_and_running_process(herdr
     _, path, _ = herdr
     repo, env = private_git
     origin = api(path, "workspace.create", {"cwd": str(repo), "focus": False})["root_pane"]["pane_id"]
-    api(path, "plugin.link", {"path": str(ROOT / "wezterm/herdr")})
+    api(path, "plugin.link", {"path": str(ROOT / "herdr")})
     backend = load_backend().Client(dict(env, HERDR_SOCKET_PATH=str(path), HERDR_PANE_ID=origin))
     import program_clone_lease as leases
 
@@ -889,7 +889,7 @@ def test_resumed_opencode_forks_and_rolls_back_with_real_herdr_ownership(herdr, 
     repo, env = private_git
     binary = os.environ["OPENCODE_HERDR_TEST_BIN"]
     origin = api(path, "workspace.create", {"cwd": str(repo), "focus": False})["root_pane"]["pane_id"]
-    api(path, "plugin.link", {"path": str(ROOT / "wezterm/herdr")})
+    api(path, "plugin.link", {"path": str(ROOT / "herdr")})
     backend = load_backend().Client(dict(env, HERDR_SOCKET_PATH=str(path), HERDR_PANE_ID=origin))
     import opencode_session_clone as factory
     import opencode_session_fanout as fanout
