@@ -29,11 +29,11 @@ wsl_configure
 # A la carte (BOM.md, Local model): the qwen-38 link is the opt-in that dt and harness/ look for, so it
 # is made after the pinned llama.cpp is in, and before the provider that only an opted-in machine gets.
 if ((LOCAL_LLM)); then
-  if ((DRY)); then echo '[dry-run] qwen-38: install llama.cpp CUDA, link qwen-38, pull weights, add the opencode provider'
+  if ((DRY)); then echo '[dry-run] qwen-38: install llama.cpp CUDA, link qwen-38, pull weights, add the opencode and omp providers'
   else
     llm=$REPO/llm/local_llm.py
     { python3 "$llm" install-server && link_to "$llm" "$HOME/.local/bin/qwen-38" backup && python3 "$llm" pull &&
-      python3 "$REPO/harness/apply.py" --profile wsl --stamp "$STAMP" opencode.provider; } || INCOMPLETE=1
+      python3 "$REPO/harness/apply.py" --profile wsl --stamp "$STAMP" opencode.provider omp.provider; } || INCOMPLETE=1
   fi
 fi
 dt_record
